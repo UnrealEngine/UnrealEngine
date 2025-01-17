@@ -1111,6 +1111,11 @@ void FGenerationHelper::NotifyStartQueueGeneratedPackages(UCookOnTheFlyServer& C
 	SetKeepForQueueResults();
 }
 
+bool FGenerationHelper::FDirectorAPI::HasStartedQueueGeneratedPackages() const
+{
+	return GenerationHelper.GetOwnerInfo().SavedOnWorker.IsValid();
+}
+
 void FGenerationHelper::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 {
 	bHasFinishedQueueGeneratedPackages = true;

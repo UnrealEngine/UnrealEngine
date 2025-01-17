@@ -201,6 +201,7 @@ public:
 	TArrayView<FCookGenerationInfo> GetPackagesToGenerate();
 	/** Return the GenerationInfo used to save the generator package's UPackage. Does not call Initialize. */
 	FCookGenerationInfo& GetOwnerInfo();
+	const FCookGenerationInfo& GetOwnerInfo() const;
 	/** Return owner FPackageData. Does not call Initialize. */
 	FPackageData& GetOwner();
 	/** Return the GenerationInfo for the given PackageData, or null if not found. */
@@ -435,6 +436,27 @@ public:
 	/** Debug setting that forces an otherwise unspecified order. Generated packages save before their generator does. */
 	static bool IsGeneratedSavedFirst();
 
+	/**
+	 * An API to access data that's only available on the CookDirector (or SingleProcess cook). This is present for
+	 * readability at callsites, it just accesses data on the GenerationHelper.
+	 */
+	struct FDirectorAPI
+	{
+	public:
+		/** Report whether NotifyStartQueueGeneratedPackages has been called. Returns false on CookWorkers. */
+		bool HasStartedQueueGeneratedPackages() const;
+
+	private:
+		explicit FDirectorAPI(FGenerationHelper& InGenerationHelper);
+		FDirectorAPI(const FDirectorAPI&) = delete;
+		FDirectorAPI(FDirectorAPI&&) = delete;
+
+		FGenerationHelper& GenerationHelper;
+
+		friend struct FGenerationHelper;
+	};
+	FDirectorAPI GetDirectorAPI() const;
+
 private:
 	enum class EInitializeStatus : uint8
 	{
@@ -629,6 +651,11 @@ inline UE::Cook::FCookGenerationInfo& FGenerationHelper::GetOwnerInfo()
 	return OwnerInfo;
 }
 
+inline const UE::Cook::FCookGenerationInfo& FGenerationHelper::GetOwnerInfo() const
+{
+	return OwnerInfo;
+}
+
 inline UE::Cook::FPackageData& FGenerationHelper::GetOwner()
 {
 	return *OwnerInfo.PackageData;
@@ -764,6 +791,16 @@ inline FWorkerId FGenerationHelper::GetWorkerIdThatSavedGenerator() const
 inline int32& FGenerationHelper::GetMPCookNextAssignmentIndex()
 {
 	return MPCookNextAssignmentIndex;
+}
+
+inline FGenerationHelper::FDirectorAPI FGenerationHelper::GetDirectorAPI() const
+{
+	return FDirectorAPI(const_cast<FGenerationHelper&>(*this));
+}
+
+inline FGenerationHelper::FDirectorAPI::FDirectorAPI(FGenerationHelper& InGenerationHelper)
+	: GenerationHelper(InGenerationHelper)
+{
 }
 
 } // namespace UE::Cook

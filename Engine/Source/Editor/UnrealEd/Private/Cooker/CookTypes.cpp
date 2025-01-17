@@ -84,6 +84,7 @@ const TCHAR* LexToString(ESuppressCookReason Reason)
 	case ESuppressCookReason::MultiprocessAssignmentError: return TEXT("MultiprocessAssignmentError");
 	case ESuppressCookReason::RetractedByCookDirector: return TEXT("RetractedByCookDirector");
 	case ESuppressCookReason::CookFilter: return TEXT("CookFilter");
+	case ESuppressCookReason::NotYetReadyForRequest: return TEXT("NotYetReadyForRequest");
 	default: return TEXT("Invalid");
 	}
 }
@@ -178,6 +179,7 @@ EStateChangeReason ConvertToStateChangeReason(ESuppressCookReason Reason)
 	case ESuppressCookReason::CookCanceled: return EStateChangeReason::CookerShutdown;
 	case ESuppressCookReason::MultiprocessAssignmentError: return EStateChangeReason::ReassignAbortedPackages;
 	case ESuppressCookReason::RetractedByCookDirector: return EStateChangeReason::Retraction;
+	case ESuppressCookReason::NotYetReadyForRequest: return EStateChangeReason::Retraction;
 	default: return EStateChangeReason::CookSuppressed;
 	}
 }

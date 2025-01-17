@@ -169,6 +169,7 @@ namespace UE::Cook
 		MultiprocessAssignmentError,
 		RetractedByCookDirector,
 		CookFilter,
+		NotYetReadyForRequest,
 		Count,
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};

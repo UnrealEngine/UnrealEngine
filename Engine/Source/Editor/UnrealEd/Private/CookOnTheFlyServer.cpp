@@ -2753,6 +2753,32 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		{
 			continue;
 		}
+		if (PackageData->IsGenerated() && !CookWorkerClient)
+		{
+			// We only need to check for this on the CookDirector (or in SPCook), because it is at the start of making
+			// every package active. CookWorkers do not have the information they need to check for this.
+			// 
+			// Generated packages cannot be requested before their generator queues them for some generators,
+			// because some generators require that they save on the same CooKWorker as the generator
+			// (EGeneratedRequiresGenerator::Save) and we don't know that assignment yet, and some generators require
+			// that the generator run BeginCacheCookedPlatformData before calling ShouldSplit
+			// (RequiresCachedCookedPlatformDataBeforeSplit).
+			// Generated packages being queued before their generator queues them can occur during IterativeValidate
+			// incremental cooks: if the generator is up to date, the incremental cook will explore the generator and
+			// all of its generated packages, but IterativeValidate will decide they need to be cooked and will queue
+			// them for cooking all at the same time.
+			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetParentGenerationHelper();
+			if (!CookWorkerClient &&
+				(!ParentGenerationHelper || !ParentGenerationHelper->GetDirectorAPI().HasStartedQueueGeneratedPackages()))
+			{
+				// If the generated package's generator has not yet called QueueGeneratedPackages, temporarily demote the
+				// generated package back to Idle; it will be requeued during QueueGeneratedPackages. Also reset its
+				// reachability, so that we don't early exit from that upcoming QueueDiscoveredPackage call.
+				PackageData->ResetReachable(EReachability::Runtime);
+				DemoteToIdle(*PackageData, ESendFlags::QueueAdd, ESuppressCookReason::NotYetReadyForRequest);
+				continue;
+			}
+		}
 		if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
 		{
 			ESuppressCookReason SuppressCookReason = PackageData->HasAnyCommittedPlatforms()
@@ -2851,6 +2877,8 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 		bool bPrintDiagnostic = !bCookListMode &
 			!!((GCookProgressDisplay & ((int32)ECookProgressDisplayMode::Instigators | (int32)ECookProgressDisplayMode::PackageNames)));
 
+		// Suppress the message if it's a temporary demotion
+		bPrintDiagnostic &= (Reason != ESuppressCookReason::NotYetReadyForRequest);
 		// Suppress the message in cases that cause large spam like NotInCurrentPlugin for DLC cooks.
 		bPrintDiagnostic &= (Reason != ESuppressCookReason::NotInCurrentPlugin);
 		// Iterative cooks: suppress the diagnostic for packages that were iteratively skipped
