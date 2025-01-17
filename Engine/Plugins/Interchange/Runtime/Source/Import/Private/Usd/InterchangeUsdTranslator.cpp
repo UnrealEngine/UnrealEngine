@@ -2472,6 +2472,13 @@ namespace UE::InterchangeUsdTranslator::Private
 				SceneNode->AddInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32)PrimPurpose);
 			}
 
+			// Store our prim kind as well, if we have any (this becomes the empty string if the prim has no authored kind)
+			const FString KindString = UsdToUnreal::ConvertToken(IUsdPrim::GetKind(Prim));
+			if (!KindString.IsEmpty())
+			{
+				SceneNode->AddStringAttribute(UE::Interchange::USD::KindIdentifier, KindString);
+			}
+
 			// If we're an Xformable, get our transform.
 			// All SceneNodes should have their LocalTransform set though.
 			// Not setting will cause ensure hits in Skeleton generations for example.
