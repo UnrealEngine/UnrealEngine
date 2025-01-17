@@ -1362,16 +1362,17 @@ namespace UE::UsdGeomMeshConversion::Private
 				PointsPrimvar.Get(&InOutMeshData.Points, Options.TimeCode);
 				InOutMeshData.PointInterpolation = GetAttrInterpolation(PointsPrimvar, pxr::UsdGeomTokens->vertex);
 				PointsPrimvar.GetIndices(&InOutMeshData.PointIndices, Options.TimeCode);
-
-				if (bProcessSkeletalAttributes)
-				{
-					SkinningQuery->ComputeSkinnedPoints(MeshToSkeletonRestPose, &InOutMeshData.Points, Options.TimeCode);
-				}
 			}
 			else if (pxr::UsdAttribute PointsAttr = UsdMesh.GetPointsAttr())
 			{
 				PointsAttr.Get(&InOutMeshData.Points, Options.TimeCode);
 				InOutMeshData.PointInterpolation = GetAttrInterpolation(PointsAttr, pxr::UsdGeomTokens->vertex);
+			}
+
+			//Apply Skinning if applicable.
+			if (bProcessSkeletalAttributes)
+			{
+				SkinningQuery->ComputeSkinnedPoints(MeshToSkeletonRestPose, &InOutMeshData.Points, Options.TimeCode);
 			}
 
 			// Normals
