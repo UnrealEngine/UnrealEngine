@@ -84,6 +84,7 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	// TODO: Initialize the enumerator array - currently not used
 	UeEnum->Initialize(FUtf8String(QualifiedName), MoveTemp(NameValuePairs), UEnum::ECppForm::EnumClass);
 	UeEnum->CppType = FString(UeName);
+	EnumRemoveFlags(UeEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
 
 	return UeEnum;
 }
