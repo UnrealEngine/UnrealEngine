@@ -32,13 +32,13 @@ enum EMaterialExposedViewProperty : int
 	/** Offset of the temporal sample for this frame in pixel size. */
 	MEVP_TemporalSampleOffset UMETA(DisplayName = "Temporal Sample Offset"),
 	/** Mip Level that Runtime Virtual Texture Output is rendering to. */
-	MEVP_RuntimeVirtualTextureOutputLevel UMETA(DisplayName = "Virtual Texture Output Level"),
+	MEVP_RuntimeVirtualTextureOutputLevel UMETA(DisplayName = "Runtime Virtual Texture Output Level"),
 	/** World space derivatives for Runtime Virtual Texture Output. */
-	MEVP_RuntimeVirtualTextureOutputDerivative UMETA(DisplayName = "Virtual Texture Output Derivative"),
+	MEVP_RuntimeVirtualTextureOutputDerivative UMETA(DisplayName = "Runtime Virtual Texture Output Derivative"),
 	/** Pre Exposure */
 	MEVP_PreExposure UMETA(DisplayName = "Pre-Exposure"),
 	/** Maximum mip level of Runtime Virtual Texture that Runtime Virtual Texture Output is rendering to. */
-	MEVP_RuntimeVirtualTextureMaxLevel UMETA(DisplayName = "Virtual Texture Max Level"),
+	MEVP_RuntimeVirtualTextureMaxLevel UMETA(DisplayName = "Runtime Virtual Texture Max Level"),
 	/** Screen percentage at which the rendering resolution happens, to allow tech-art to remain consistent with dynamic resolution. */
 	MEVP_ResolutionFraction UMETA(DisplayName = "ScreenPercentage / 100"),
 	/** Post process volume user flags, useful for varying the behavior of a material per view */

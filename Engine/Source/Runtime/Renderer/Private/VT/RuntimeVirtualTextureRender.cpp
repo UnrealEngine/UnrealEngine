@@ -132,6 +132,7 @@ namespace RuntimeVirtualTexture
 
 	/** Parameters used when writing to the virtual texture. */
 	BEGIN_UNIFORM_BUFFER_STRUCT(FRuntimeVirtualTexturePassParameters, )
+		SHADER_PARAMETER(FVector4f, MipLevel)
 		SHADER_PARAMETER(FVector4f, CustomMaterialData)
 		SHADER_PARAMETER(FVector4f, DebugParams)
 		SHADER_PARAMETER(FVector2f, PackHeight)
@@ -1575,7 +1576,6 @@ namespace RuntimeVirtualTexture
 		View->ViewRect = View->UnconstrainedViewRect;
 		View->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
 		View->SetupUniformBufferParameters(nullptr, 0, *View->CachedViewUniformShaderParameters);
-		View->CachedViewUniformShaderParameters->RuntimeVirtualTextureMipLevel = MipLevelParameter;
 		View->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*View->CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
 
 		// Build graph
@@ -1599,6 +1599,7 @@ namespace RuntimeVirtualTexture
 			PassParameters->Scene = SceneRenderer->GetSceneUniformBufferRef(GraphBuilder);
 
 			FRuntimeVirtualTexturePassParameters* RuntimeVirtualTexturePassParameters = GraphBuilder.AllocParameters<FRuntimeVirtualTexturePassParameters>();
+			RuntimeVirtualTexturePassParameters->MipLevel = MipLevelParameter;
 			RuntimeVirtualTexturePassParameters->CustomMaterialData = CustomMaterialData;
 			RuntimeVirtualTexturePassParameters->DebugParams = CVarVTMipColors.GetValueOnRenderThread() ? GetMipLevelColor(vLevel) : FixedColor;
 			RuntimeVirtualTexturePassParameters->PackHeight = FVector2f(WorldHeightPackParameter);	// LWC_TODO: Precision loss

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Expose public values from the runtime virtual texture output pass to the material shaders.
+
 #pragma once
 
 #include "Common.ush"
@@ -25,6 +27,15 @@
 #if !defined(OUT_DISPLACEMENT)
 #define OUT_DISPLACEMENT 0
 #endif
+
+float4 GetRuntimeVirtualTextureMipLevel()
+{
+#if IS_VIRTUAL_TEXTURE_MATERIAL
+	return RuntimeVirtualTexturePassParameters.MipLevel;
+#else
+	return 0;
+#endif
+}
 
 float4 GetRuntimeVirtualTextureCustomData()
 {
