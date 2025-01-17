@@ -26,7 +26,7 @@ namespace UE
 /** Query if InstanceDataObject support is available generally. */
 UE_API bool IsInstanceDataObjectSupportEnabled();
 /** Query if InstanceDataObject support is enabled for a specific object. */
-bool IsInstanceDataObjectSupportEnabled(const UObject* Object);
+UE_API bool IsInstanceDataObjectSupportEnabled(const UObject* Object);
 /** Query if uninitialized alert UI is enabled **/
 UE_API bool IsUninitializedAlertUIEnabled();
 
