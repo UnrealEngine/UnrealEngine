@@ -1096,11 +1096,6 @@ int32 FWindowsPlatformMisc::GetMaxPathLength()
 
 		FLongPathsEnabled()
 		{
-			if (FParse::Param( FCommandLine::Get(), TEXT("NoLongPaths")))
-			{
-				bValue = false;
-				return;
-			}
 			HMODULE Handle = GetModuleHandle(TEXT("ntdll.dll"));
 			if (Handle == NULL)
 			{
