@@ -5,6 +5,7 @@
 #include "PCGModule.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeGraph.h"
+#include "Compute/PCGComputeKernel.h"
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
@@ -69,16 +70,22 @@ void UPCGDataLabelResolverDataInterface::GetHLSL(FString& OutHLSL, FString const
 UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataLabelResolverDataInterface::CreateDataProvider);
-	check(ConsumerSettings);
+
+	check(Kernel);
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	const UPCGComputeGraph* ComputeGraph = Binding ? Binding->Graph.Get() : nullptr;
+	const UPCGComputeGraph* ComputeGraph = Binding->Graph.Get();
 	check(ComputeGraph);
+
+	const TArray<FString>& StringTable = Binding->GetStringTable();
+
+	FPCGDataCollectionDesc PinDataDesc;
+	ensure(Binding->GetKernelPinDataDesc_GameThread(Kernel, PinLabel, bIsInput, PinDataDesc));
 
 	UPCGDataLabelResolverDataProvider* Provider = NewObject<UPCGDataLabelResolverDataProvider>();
 
-	const FPCGPinDataLabels* FoundPinDataLabels = ComputeGraph->GetDataLabelsStaticTable().Find(ConsumerSettings);
-	if (const FPCGDataLabels* FoundLabels = FoundPinDataLabels ? FoundPinDataLabels->PinToDataLabels.Find(InputPinLabel) : nullptr)
+	const FPCGPinDataLabels* FoundPinDataLabels = ComputeGraph->GetStaticDataLabelsTable().Find(Kernel->GetKernelIndex());
+	if (const FPCGDataLabels* FoundLabels = FoundPinDataLabels ? FoundPinDataLabels->PinToDataLabels.Find(PinLabel) : nullptr)
 	{
 		TArray<int32> DataIdToDataIndexMap;
 		DataIdToDataIndexMap.SetNumUninitialized(FoundLabels->Labels.Num());
@@ -91,14 +98,15 @@ UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TOb
 			// Initialize with invalid indices. The data IDs are not ordered.
 			DataIdToDataIndexMap[LabelIndex] = INDEX_NONE;
 
-			// TODO: In order to support data labels on GPU <-> GPU edges, we have to get the tags from data descriptions
-			// instead of from the CPU tagged data.
-			for (int32 InputDataIndex = 0; InputDataIndex < Binding->InputDataCollection.TaggedData.Num(); ++InputDataIndex)
+			for (int32 InputDataIndex = 0; InputDataIndex < PinDataDesc.DataDescs.Num(); ++InputDataIndex)
 			{
-				if (Binding->InputDataCollection.TaggedData[InputDataIndex].Tags.Contains(PrefixedLabel))
+				for (const int32 TagStringKey : PinDataDesc.DataDescs[InputDataIndex].TagStringKeys)
 				{
-					DataIdToDataIndexMap[LabelIndex] = InputDataIndex;
-					break;
+					if (StringTable[TagStringKey] == PrefixedLabel)
+					{
+						DataIdToDataIndexMap[LabelIndex] = InputDataIndex;
+						break;
+					}
 				}
 			}
 

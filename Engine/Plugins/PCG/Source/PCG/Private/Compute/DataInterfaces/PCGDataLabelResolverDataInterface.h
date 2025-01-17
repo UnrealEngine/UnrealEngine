@@ -28,11 +28,17 @@ public:
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
+	/** Label of the pin being resolved. */
 	UPROPERTY()
-	TObjectPtr<const UPCGSettings> ConsumerSettings = nullptr;
+	FName PinLabel;
 
+	/** Whether the pin is an input or output pin. */
 	UPROPERTY()
-	FName InputPinLabel;
+	bool bIsInput = false;
+
+	/** Kernel that owns the pin being resolved. */
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> Kernel = nullptr;
 };
 
 UCLASS()

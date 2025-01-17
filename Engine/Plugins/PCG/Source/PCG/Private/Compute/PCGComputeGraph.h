@@ -12,6 +12,7 @@
 
 #include "PCGComputeGraph.generated.h"
 
+class UPCGComputeKernel;
 class UPCGDataBinding;
 class UPCGNode;
 class UPCGPin;
@@ -79,13 +80,13 @@ public:
 	//~End UComputeGraph interface
 
 	/** Get the attribute table collated statically during compilation. */
-	const FPCGKernelAttributeTable& GetAttributeStaticTable() const { return AttributeStaticTable; }
+	const FPCGKernelAttributeTable& GetStaticAttributeTable() const { return StaticAttributeTable; }
 
-	// TODO: Should be map from BindingIndex->Labels, but needs GPU compiler flow tweaked so that kernel index are available at DI creation time.
 	/** Get the data labels collated statically during compilation. */
-	const TMap<TSoftObjectPtr<const UPCGSettings>, FPCGPinDataLabels>& GetDataLabelsStaticTable() const { return DataLabelsStaticTable; }
+	const TMap</*KernelIndex*/int32, FPCGPinDataLabels>& GetStaticDataLabelsTable() const { return StaticDataLabelsTable; }
 
-	const TArray<FString>& GetStringTable() const { return StringTable; }
+	/** Get the strings collated statically during compilation. */
+	const TArray<FString>& GetStaticStringTable() const { return StringTable; }
 
 	// Get description of data produced or consumed by a pin on a kernel.
 	bool ComputeKernelBindingDataDesc(int32 InKernelIndex, FName InPinLabel, bool bInIsInputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
@@ -122,11 +123,11 @@ protected:
 
 	/** Global attribute information collated during compilation. */
 	UPROPERTY()
-	FPCGKernelAttributeTable AttributeStaticTable;
+	FPCGKernelAttributeTable StaticAttributeTable;
 
 	/** Global data label information collated during compilation. */
 	UPROPERTY()
-	TMap<TSoftObjectPtr<const UPCGSettings>, FPCGPinDataLabels> DataLabelsStaticTable;
+	TMap</*KernelIndex*/int32, FPCGPinDataLabels> StaticDataLabelsTable;
 
 	/** String table collated during compilation. */
 	UPROPERTY()

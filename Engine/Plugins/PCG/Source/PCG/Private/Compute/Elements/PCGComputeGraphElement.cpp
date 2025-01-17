@@ -158,7 +158,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		UPCGDataBinding* DataBinding = FPCGContext::NewObject_AnyThread<UPCGDataBinding>(Context);
 		Context->DataBinding.Reset(DataBinding);
 
-		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context->SourceComponent, Context->InputData, Context->ComputeGraph->GetAttributeStaticTable());
+		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context->SourceComponent, Context->InputData);
 
 		// Perform validation after input data is initialized.
 		if (!Context->ComputeGraph->IsGraphValid(InContext, /*bQuiet=*/false))
@@ -479,11 +479,11 @@ bool FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContex
 			UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(InContext);
 			if (Readback.bComplete)
 			{
-				if (Readback.Data)
+				if (Readback.TaggedData.Data)
 				{
-					if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Readback.Data->GetClass()))
+					if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Readback.TaggedData.Data->GetClass()))
 					{
-						DataVis->ExecuteDebugDisplay(InContext, ProducerSettings, Readback.Data, InContext->GetTargetActor(nullptr));
+						DataVis->ExecuteDebugDisplay(InContext, ProducerSettings, Readback.TaggedData.Data, InContext->GetTargetActor(nullptr));
 					}
 				}
 
@@ -553,13 +553,12 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 		if (Proxy && ProducerSettings)
 		{
 			UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(InContext);
-			if (ensure(Readback.bComplete && Readback.Data))
+			if (ensure(Readback.bComplete && Readback.TaggedData.Data))
 			{
 				FPCGDataCollection& DataCollection = SettingsToDataCollection.FindOrAdd(ProducerSettings);
-				FPCGTaggedData Data;
-				Data.Data = Readback.Data;
-				Data.Pin = DataToInspect.PinLabel;
-				DataCollection.TaggedData.Add(Data);
+				FPCGTaggedData TaggedData = Readback.TaggedData;
+				TaggedData.Pin = DataToInspect.PinLabel;
+				DataCollection.TaggedData.Add(TaggedData);
 			}
 		}
 	}

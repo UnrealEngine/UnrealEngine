@@ -669,14 +669,25 @@ FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int InElementCount)
 	InitializeAttributeDescs(/*InData=*/nullptr, /*InBinding*/nullptr);
 }
 
-FPCGDataDesc::FPCGDataDesc(const UPCGData* InData, const UPCGDataBinding* InBinding)
+FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding)
 {
-	check(InData);
+	check(InTaggedData.Data);
 
-	Type = InData->GetDataType();
-	ElementCount = PCGComputeHelpers::GetElementCount(InData);
+	Type = InTaggedData.Data->GetDataType();
+	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
 
-	InitializeAttributeDescs(InData, InBinding);
+	TagStringKeys.Reserve(InTaggedData.Tags.Num());
+
+	for (const FString& Tag : InTaggedData.Tags)
+	{
+		const int Index = InBinding->GetStringTable().IndexOfByKey(Tag);
+		if (Index != INDEX_NONE)
+		{
+			TagStringKeys.Add(Index);
+		}
+	}
+
+	InitializeAttributeDescs(InTaggedData.Data, InBinding);
 }
 
 uint64 FPCGDataDesc::ComputePackedSize() const
@@ -889,7 +900,7 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 			continue;
 		}
 
-		CollectionDesc.DataDescs.Emplace(Data.Data, InBinding);
+		CollectionDesc.DataDescs.Emplace(Data, InBinding);
 	}
 
 	return CollectionDesc;
@@ -905,13 +916,13 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromInputDataCollectionAndIn
 
 	for (const FPCGTaggedData& Data : DataForPin)
 	{
-		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedInDataCollection(Data.Data->GetDataType()))
+		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedAsInput(Data.Data->GetDataType()))
 		{
 			continue;
 		}
 
 		FPCGDataDesc DataDesc;
-		if (ensure(PCGComputeHelpers::ComputeDataDescription(Data.Data, InBinding, DataDesc)))
+		if (ensure(PCGComputeHelpers::ComputeDataDescription(Data, InBinding, DataDesc)))
 		{
 			CollectionDesc.DataDescs.Add(MoveTemp(DataDesc));
 		}
@@ -1031,7 +1042,7 @@ static uint32 GetElementDataStartAddressUints(const uint32* InPackedDataCollecti
 	return InPackedDataCollection[ReadAddressBytes >> 2] >> 2;
 }
 
-void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InDataCollection, FName InPin, const TArray<FString>& InStringTable, TArray<uint32>& OutPackedDataCollection) const
+void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InDataCollection, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedDataCollection) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDesc::PackDataCollection);
 
@@ -1194,10 +1205,10 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 				else
 				{
 					// Pack attribute. Validate first element only for perf.
-					ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, Points[0].MetadataEntry, InStringTable, OutPackedDataCollection, AddressUints));
+					ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, Points[0].MetadataEntry, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
 					for (uint32 ElementIndex = 1; ElementIndex < NumElements; ++ElementIndex)
 					{
-						PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, Points[ElementIndex].MetadataEntry, InStringTable, OutPackedDataCollection, AddressUints);
+						PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, Points[ElementIndex].MetadataEntry, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
 					}
 				}
 			}
@@ -1215,10 +1226,10 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 				uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeDesc.Index);
 
 				// Pack attribute. Validate first element only for perf.
-				ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InStringTable, OutPackedDataCollection, AddressUints));
+				ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
 				for (int32 ElementIndex = 1; ElementIndex < DataDesc.ElementCount; ++ElementIndex)
 				{
-					PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/ElementIndex, InStringTable, OutPackedDataCollection, AddressUints);
+					PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/ElementIndex, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
 				}
 			}
 		}
@@ -1312,6 +1323,14 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 			FPCGTaggedData& OutTaggedData = OutData.Emplace_GetRef();
 			OutTaggedData.Data = OutPointData;
 			OutTaggedData.Pin = InPin;
+
+			for (const int32 TagStringKey : DataDesc.TagStringKeys)
+			{
+				if (ensure(InStringTable.IsValidIndex(TagStringKey)))
+				{
+					OutTaggedData.Tags.Add(InStringTable[TagStringKey]);
+				}
+			}
 
 			// No work to do if there are no elements to process.
 			if (NumElements == 0)
@@ -1621,13 +1640,13 @@ FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPo
 {
 }
 
-bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InDataIndex, const UPCGData*& OutData)
+bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData)
 {
 	UE::TScopeLock Lock(ReadbackLock);
 
 	if (bReadbackDataProcessed)
 	{
-		OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex].Get() : nullptr;
+		OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex] : FPCGTaggedData();
 		return true;
 	}
 
@@ -1686,7 +1705,7 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 	if (!bReadbackDataArrived)
 	{
-		OutData = nullptr;
+		OutData = FPCGTaggedData();
 		return false;
 	}
 
@@ -1703,18 +1722,19 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 		if (Result != EPCGUnpackDataCollectionResult::Success)
 		{
-			OutData = nullptr;
+			OutData = FPCGTaggedData();
 			return true;
 		}
 
 		ReadbackData.Reset();
 		for (const FPCGTaggedData& TaggedData : DataFromGPU.TaggedData)
 		{
-			ReadbackData.Add(TStrongObjectPtr<const UPCGData>(TaggedData.Data));
+			ReadbackData.Add(TaggedData);
+			ReadbackDataRefs.Add(TStrongObjectPtr<const UPCGData>(TaggedData.Data));
 		}
 	}
 
-	OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex].Get() : nullptr;
+	OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex] : FPCGTaggedData();
 	return true;
 }
 

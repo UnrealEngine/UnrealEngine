@@ -15,8 +15,7 @@
 void UPCGDataBinding::Initialize(
 	const UPCGComputeGraph* InComputeGraph,
 	TWeakObjectPtr<UPCGComponent> InSourceComponent,
-	const FPCGDataCollection& InComputeGraphElementInputData,
-	const FPCGKernelAttributeTable& InAttributeStaticTable)
+	const FPCGDataCollection& InComputeGraphElementInputData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::Initialize);
 	check(InComputeGraph);
@@ -24,7 +23,11 @@ void UPCGDataBinding::Initialize(
 	Graph = InComputeGraph;
 	SourceComponent = InSourceComponent;
 
-	AttributeTable = InAttributeStaticTable;
+	AttributeTable = InComputeGraph->GetStaticAttributeTable();
+
+	// String table always contains empty string in index 0 (and string key attributes are 0-initialized), and then any strings known statically at compilation time.
+	StringTable = { FString() };
+	StringTable.Append(Graph->GetStaticStringTable());
 
 	InitializeInputData(InComputeGraphElementInputData);
 
@@ -151,15 +154,15 @@ void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGra
 		}
 	}
 
-	// Augment static string table with attributes incoming from CPU.
-	AddInputDataAttributesToTable(InComputeGraphElementInputData);
-
-	BuildStringTable();
+	// Augment static tables with data incoming from CPU.
+	AddInputDataAttributesToTable();
+	AddInputDataStringsToTable();
+	AddInputDataTagsToTable();
 }
 
-void UPCGDataBinding::AddInputDataAttributesToTable(const FPCGDataCollection& InComputeGraphElementInputData)
+void UPCGDataBinding::AddInputDataAttributesToTable()
 {
-	for (const FPCGTaggedData& Data : InComputeGraphElementInputData.TaggedData)
+	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
 		{
@@ -204,16 +207,10 @@ void UPCGDataBinding::AddInputDataAttributesToTable(const FPCGDataCollection& In
 	}
 }
 
-void UPCGDataBinding::BuildStringTable()
+void UPCGDataBinding::AddInputDataStringsToTable()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::BuildStringTable);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::AddInputDataStringsToTable);
 	check(Graph);
-
-	// String table always contains empty string in index 0 (and string key attributes are 0-initialized).
-	StringTable = { FString() };
-
-	// Add any strings known statically at compilation time.
-	StringTable.Append(Graph->GetStringTable());
 
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
@@ -300,6 +297,17 @@ void UPCGDataBinding::BuildStringTable()
 	}
 }
 
+void UPCGDataBinding::AddInputDataTagsToTable()
+{
+	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
+	{
+		for (const FString& Tag : Data.Tags)
+		{
+			StringTable.AddUnique(Tag);
+		}
+	}
+}
+
 void UPCGDataBinding::DebugLogDataDescriptions()
 {
 #if PCG_KERNEL_LOGGING_ENABLED
@@ -325,8 +333,20 @@ void UPCGDataBinding::DebugLogDataDescriptions()
 			UE_LOG(LogPCG, Display, TEXT("\t\tData Index %d"), DataIndex);
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *PCGDataTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(DataDesc.Type)).ToString());
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tElementCount: %d"), DataDesc.ElementCount);
+
+			{
+				FString TagStringKeys;
+				for (int32 TagStringKey : DataDesc.TagStringKeys)
+				{
+					TagStringKeys += TEXT(", ");
+					TagStringKeys += FString::Format(TEXT("{0}"), { TagStringKey });
+				}
+
+				UE_LOG(LogPCG, Display, TEXT("\t\t\tTag String Keys%s"), *TagStringKeys);
+			}
+
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tAttributes (%d)"), DataDesc.AttributeDescs.Num());
-				
+
 			for (int32 AttributeIndex = 0; AttributeIndex < DataDesc.AttributeDescs.Num(); ++AttributeIndex)
 			{
 				const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttributeIndex];

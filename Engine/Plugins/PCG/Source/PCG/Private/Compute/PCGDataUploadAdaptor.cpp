@@ -122,9 +122,9 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBind
 
 		bool bAllDataReady = true;
 
-		for (FPCGTaggedData& Data : Binding->InputDataCollection.TaggedData)
+		for (FPCGTaggedData& TaggedData : Binding->InputDataCollection.TaggedData)
 		{
-			if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
+			if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 			{
 				UPCGProxyForGPUData::FReadbackResult Result = Proxy->GetCPUData(nullptr);
 				if (!Result.bComplete)
@@ -133,7 +133,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBind
 				}
 				else
 				{
-					Data.Data = Result.Data;
+					TaggedData = Result.TaggedData;
 				}
 			}
 		}
@@ -143,7 +143,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBind
 			return false;
 		}
 
-		TargetDataCollectionDesc.PackDataCollection(Binding->InputDataCollection, InputPinLabel, Binding->GetStringTable(), PackedDataCollection);
+		TargetDataCollectionDesc.PackDataCollection(Binding->InputDataCollection, InputPinLabel, Binding, PackedDataCollection);
 	}
 
 	return true;

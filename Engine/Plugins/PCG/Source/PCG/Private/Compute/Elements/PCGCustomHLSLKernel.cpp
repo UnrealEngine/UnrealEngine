@@ -553,14 +553,14 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 	for (const FPCGKernelAttributeKey& AttributeKey : Settings->KernelAttributeKeys)
 	{
 		const FString SourceDefinition = PCGCustomHLSLKernel::GetKernelAttributeKeyAsString(AttributeKey);
-		const FString AttributeIndexAsString = FString::FromInt(InComputeGraph->GetAttributeStaticTable().GetAttributeId(AttributeKey));
+		const FString AttributeIndexAsString = FString::FromInt(InComputeGraph->GetStaticAttributeTable().GetAttributeId(AttributeKey));
 
 		Source.ReplaceInline(*SourceDefinition, *AttributeIndexAsString);
 		Functions.ReplaceInline(*SourceDefinition, *AttributeIndexAsString);
 	}
 
 	// We inject data IDs directly into the source. They will get remapped to data indices using a label resolver data interface.
-	if (const FPCGPinDataLabels* PinToDataLabels = InComputeGraph->GetDataLabelsStaticTable().Find(Settings))
+	if (const FPCGPinDataLabels* PinToDataLabels = InComputeGraph->GetStaticDataLabelsTable().Find(KernelIndex))
 	{
 		for (const TPair<FName, FPCGDataLabels>& Pair : PinToDataLabels->PinToDataLabels)
 		{

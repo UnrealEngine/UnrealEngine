@@ -90,6 +90,22 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			{
 				ResultDataDesc.AttributeDescs = TargetDesc.AttributeDescs;
 			}
+
+			if (Settings->TagInheritance == EPCGCopyPointsTagInheritanceMode::Source || Settings->TagInheritance == EPCGCopyPointsTagInheritanceMode::Both)
+			{
+				for (const int32 SourceTagStringKey : SourceDesc.TagStringKeys)
+				{
+					ResultDataDesc.TagStringKeys.AddUnique(SourceTagStringKey);
+				}
+			}
+			
+			if (Settings->TagInheritance == EPCGCopyPointsTagInheritanceMode::Target || Settings->TagInheritance == EPCGCopyPointsTagInheritanceMode::Both)
+			{
+				for (const int32 TargetTagStringKey : TargetDesc.TagStringKeys)
+				{
+					ResultDataDesc.TagStringKeys.AddUnique(TargetTagStringKey);
+				}
+			}
 		}
 	}
 
