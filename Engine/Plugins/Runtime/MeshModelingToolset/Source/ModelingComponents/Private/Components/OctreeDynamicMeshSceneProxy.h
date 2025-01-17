@@ -96,9 +96,12 @@ public:
 			ColorOverlay = Mesh->Attributes()->PrimaryColors();
 		}
 
+		const bool bTrackTriangles = false;
+		const bool bParallel = true;
 		InitializeBuffersFromOverlays(RenderBuffers, Mesh,
 			Mesh->TriangleCount(), Mesh->TriangleIndicesItr(),
-			UVOverlay, NormalOverlay, ColorOverlay, MakeTangentsFunc());
+			UVOverlay, NormalOverlay, ColorOverlay, MakeTangentsFunc(), 
+			bTrackTriangles, bParallel);
 
 		ENQUEUE_RENDER_COMMAND(FOctreeDynamicMeshSceneProxyInitializeSingle)(
 			[this, RenderBuffers](FRHICommandListImmediate& RHICmdList)
@@ -136,9 +139,13 @@ public:
 			FMeshRenderBufferSet* RenderBuffers = AllocateNewRenderBufferSet();
 			RenderBuffers->Material = GetMaterial(0);
 
+			const bool bTrackTriangles = false;
+			const bool bParallel = true;
+
 			InitializeBuffersFromOverlays(RenderBuffers, Mesh,
 				Tris.Num(), Tris,
-				UVOverlay, NormalOverlay, ColorOverlay, TangentsFunc);
+				UVOverlay, NormalOverlay, ColorOverlay, TangentsFunc, 
+				bTrackTriangles, bParallel);
 
 			ENQUEUE_RENDER_COMMAND(FOctreeDynamicMeshSceneProxyInitializeFromDecomposition)(
 				[this, SetID, RenderBuffers](FRHICommandListImmediate& RHICmdList)

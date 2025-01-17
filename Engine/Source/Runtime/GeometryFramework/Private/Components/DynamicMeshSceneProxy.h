@@ -216,9 +216,12 @@ public:
 		}
 		TUniqueFunction<void(int, int, int, const FVector3f&, FVector3f&, FVector3f&)> TangentsFunc = MakeTangentsFunc();
 
+		const bool bTrackTriangles = false;
+		const bool bParallel = true;
 		InitializeBuffersFromOverlays(RenderBuffers, Mesh,
 			Mesh->TriangleCount(), Mesh->TriangleIndicesItr(),
-			UVOverlays, NormalOverlay, ColorOverlay, TangentsFunc);
+			UVOverlays, NormalOverlay, ColorOverlay, TangentsFunc,
+			bTrackTriangles, bParallel);
 
 		ENQUEUE_RENDER_COMMAND(FDynamicMeshSceneProxyInitializeSingle)(
 			[RenderBuffers](FRHICommandListImmediate& RHICmdList)
@@ -306,9 +309,12 @@ public:
 					}
 				}
 
+				const bool bTrackTriangles = false;
+				const bool bParallel = true;
 				InitializeBuffersFromOverlays(RenderBuffers, Mesh,
 					Triangles.Num(), Triangles,
-					UVOverlays, NormalOverlay, ColorOverlay, TangentsFunc);
+					UVOverlays, NormalOverlay, ColorOverlay, TangentsFunc,
+					bTrackTriangles, bParallel);
 
 				RenderBuffers->Triangles = Triangles;
 
