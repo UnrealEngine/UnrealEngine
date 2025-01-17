@@ -43,7 +43,36 @@ ECheckBoxState FSkeletonTreePhysicsBodyItem::IsItemDisplayed() const
 
 const FSlateBrush* FSkeletonTreePhysicsBodyItem::GetBrush() const
 {
-	return BodySetup->PhysicsType == EPhysicsType::PhysType_Kinematic ? FAppStyle::GetBrush("PhysicsAssetEditor.Tree.KinematicBody") : FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Body");
+	if (BodySetup)
+	{
+		if (BodySetup->AggGeom.GetElementCount() > 1)
+		{
+			if (BodySetup->PhysicsType == EPhysicsType::PhysType_Kinematic)
+			{
+				return FAppStyle::GetBrush("PhysicsAssetEditor.Tree.BodyMultipleKinematic");
+			}
+			else if (BodySetup->PhysicsType == EPhysicsType::PhysType_Simulated)
+			{
+				return FAppStyle::GetBrush("PhysicsAssetEditor.Tree.BodyMultipleSimulated");
+			}
+
+			check(BodySetup->PhysicsType == EPhysicsType::PhysType_Default);
+			return FAppStyle::GetBrush("PhysicsAssetEditor.Tree.BodyMultipleDefault");
+		}
+
+		if (BodySetup->PhysicsType == EPhysicsType::PhysType_Kinematic)
+		{
+			return FAppStyle::GetBrush("PhysicsAssetEditor.Tree.BodySingleKinematic");
+		}
+		else if (BodySetup->PhysicsType == EPhysicsType::PhysType_Simulated)
+		{
+			return FAppStyle::GetBrush("PhysicsAssetEditor.Tree.BodySingleSimulated");
+		}
+
+		check(BodySetup->PhysicsType == EPhysicsType::PhysType_Default);
+	}
+
+	return 	FAppStyle::GetBrush("PhysicsAssetEditor.Tree.BodySingleDefault");
 }
 
 FSlateColor FSkeletonTreePhysicsBodyItem::GetTextColor() const
