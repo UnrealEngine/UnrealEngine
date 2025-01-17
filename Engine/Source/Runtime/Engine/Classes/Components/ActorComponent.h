@@ -1423,6 +1423,11 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // UActorComponent inlines
 
+FORCEINLINE bool UActorComponent::CanEverAffectNavigation() const
+{
+	return bCanEverAffectNavigation;
+}
+
 FORCEINLINE_DEBUGGABLE bool UActorComponent::IsNetSimulating() const
 {
 	return GetIsReplicated() && GetOwnerRole() != ROLE_Authority;

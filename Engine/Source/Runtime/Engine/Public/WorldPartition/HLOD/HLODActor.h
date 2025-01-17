@@ -102,10 +102,6 @@ protected:
 	{
 		return false;
 	}
-	ENGINE_API virtual bool CanActorTypeEverAffectNavigation() const override
-	{
-		return false;
-	}
 	virtual bool IsRuntimeOnly() const override { return true; }
 #if WITH_EDITOR
 	ENGINE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;

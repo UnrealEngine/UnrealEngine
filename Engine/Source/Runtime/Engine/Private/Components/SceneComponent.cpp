@@ -3090,7 +3090,7 @@ bool USceneComponent::InternalSetWorldLocationAndRotation(FVector NewLocation, c
 		UpdateComponentToWorldWithParent(GetAttachParent(),GetAttachSocketName(), SkipPhysicsToEnum(bNoPhysics), RelativeRotationCache.GetCachedQuat(), Teleport);
 
 		// we need to call this even if this component itself is not navigation relevant
-		if (IsRegistered() && CanEverAffectNavigation())
+		if (IsRegistered() && bCanEverAffectNavigation)
 		{
 			PostUpdateNavigationData();
 		}

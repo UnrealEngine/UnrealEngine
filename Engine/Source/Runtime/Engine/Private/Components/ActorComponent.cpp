@@ -2932,13 +2932,6 @@ void UActorComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector&
 	}
 }
 
-bool UActorComponent::CanEverAffectNavigation() const
-{
-	const AActor* Actor = GetOwner();
-	const bool bOwnerCanEverAffectNavigation = Actor ? Actor->CanActorTypeEverAffectNavigation() : true;
-	return bCanEverAffectNavigation && bOwnerCanEverAffectNavigation;
-}
-
 void UActorComponent::SetCanEverAffectNavigation(bool bRelevant)
 {
 	if (bCanEverAffectNavigation != bRelevant)
@@ -2954,7 +2947,7 @@ void UActorComponent::HandleCanEverAffectNavigationChange(bool bForceUpdate)
 	// update octree if already registered
 	if (bRegistered || bForceUpdate)
 	{
-		if (CanEverAffectNavigation())
+		if (bCanEverAffectNavigation)
 		{
 			// Update cached value
 			bNavigationRelevant = IsNavigationRelevant();
