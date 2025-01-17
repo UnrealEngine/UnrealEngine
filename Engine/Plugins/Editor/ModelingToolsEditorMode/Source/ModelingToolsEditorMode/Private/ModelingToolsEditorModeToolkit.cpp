@@ -179,7 +179,11 @@ FModelingToolsEditorModeToolkit::FModelingToolsEditorModeToolkit()
 	CurrentPreset = MakeShared<FAssetData>();
 	
 #if ENABLE_STYLUS_SUPPORT
-	StylusInputHandler = MakeUnique<UE::Modeling::FStylusInputHandler>();
+	// Do not initialize StylusInput for headless editor instances.
+	if (!GUsingNullRHI)
+	{
+		StylusInputHandler = MakeUnique<UE::Modeling::FStylusInputHandler>();
+	}
 #endif
 }
 
@@ -666,7 +670,7 @@ void FModelingToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitT
 	ModelingCustomizationSettings->OnSettingChanged().AddSP(SharedThis(this),  &FModelingToolsEditorModeToolkit::UpdateSelectionColors);
 
 #if ENABLE_STYLUS_SUPPORT
-	if (InitToolkitHost)
+	if (StylusInputHandler && InitToolkitHost)
 	{
 		StylusInputHandler->RegisterWindow(InitToolkitHost->GetParentWidget());
 	}

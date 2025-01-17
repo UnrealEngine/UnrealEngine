@@ -20,6 +20,7 @@ public class ModelingToolsEditorMode : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"RHI",
 				"Slate",
 				"SlateCore",
 				"Engine",
