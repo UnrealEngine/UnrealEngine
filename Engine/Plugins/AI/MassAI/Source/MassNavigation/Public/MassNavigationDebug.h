@@ -9,7 +9,7 @@
 
 namespace UE::MassNavigation::Debug
 {
-	MASSNAVIGATION_API struct FDebugContext
+	struct MASSNAVIGATION_API FDebugContext
 	{
 		FDebugContext(const UObject* InLogOwner, const FLogCategoryBase& InCategory, const UWorld* InWorld, const FMassEntityHandle InEntity)
 			: LogOwner(InLogOwner)
