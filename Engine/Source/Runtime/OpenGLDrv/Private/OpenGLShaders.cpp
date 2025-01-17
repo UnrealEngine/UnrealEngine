@@ -2957,6 +2957,7 @@ FOpenGLLinkedProgram* FOpenGLBoundShaderState::FindOrCreateLinkedProgram(FOpenGL
 		{
 			StaticLastReleasedPrograms[Index] = nullptr;
 			GetOpenGLProgramsCache().Touch(Prog);
+			Prog->UpdateShaders<FOpenGLLinkedProgram::FGraphicsProgram>(VertexShader, PixelShader, GeometryShader);
 			return Prog;
 		}
 	}
