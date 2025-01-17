@@ -33,6 +33,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshLODResourcesToDynamicMesh.h"
 #include "StaticMeshOperations.h"
+#include "Internationalization/Text.h"
 
 #define LOCTEXT_NAMESPACE "ModelingComponents_SceneComponentToDynamicMesh"
 
@@ -818,6 +819,10 @@ bool SceneComponentToDynamicMesh(USceneComponent* Component, const FToMeshOption
 		{
 			OutErrorMessage = LOCTEXT("CopyMeshFromComponent_MissingRestCollection", "GeometryCollectionComponent has null Rest Collection object");
 		}
+	}
+	else
+	{
+		OutErrorMessage = FText::FormatOrdered(LOCTEXT("CopyMeshFromComponent_UnsupportedComponentType", "Scene Component \"{0}\" has unsupported type"), FText::FromName(Component->GetFName()));
 	}
 
 	// transform mesh to world
