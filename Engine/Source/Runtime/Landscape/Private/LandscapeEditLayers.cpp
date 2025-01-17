@@ -86,6 +86,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "UnrealEdGlobals.h" // GUnrealEd
 #include "Editor/UnrealEdEngine.h"
 #include "VisualLogger/VisualLogger.h"
+#include "LandscapeTextureStorageProvider.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "Landscape"
@@ -7748,9 +7749,8 @@ int32 ALandscape::RegenerateLayersHeightmaps(const FUpdateLayersContentContext& 
 			if (CPUReadback == nullptr)
 			{
 				FLandscapeEditLayerReadback* NewCPUReadback = new FLandscapeEditLayerReadback();
-				const uint8* LockedMip = ComponentHeightmap->Source.LockMip(0);
-				const uint64 Hash = FLandscapeEditLayerReadback::CalculateHash(LockedMip, ComponentHeightmap->Source.GetSizeX() * ComponentHeightmap->Source.GetSizeY() * sizeof(FColor));
-				ComponentHeightmap->Source.UnlockMip(0);
+				// gather the existing hash, pre-readback
+				const uint64 Hash = ULandscapeTextureHash::CalculateTextureHash64(ComponentHeightmap, ELandscapeTextureType::Heightmap);
 				NewCPUReadback->SetHash(Hash);
 				Proxy->HeightmapsCPUReadback.Add(ComponentHeightmap, NewCPUReadback);
 			}
@@ -8203,103 +8203,6 @@ void ALandscape::OnDirtyHeightmap(FTextureToComponentHelper const& MapHelper, UT
 	}
 }
 
-bool ALandscape::HasTextureDataChanged(TArrayView<const FColor> InOldData, TArrayView<const FColor> InNewData, bool bInIsWeightmap, uint64 InPreviousHash, uint64 InNewHash, TOptional<uint8>& OutChangedWeightmapChannelsMasks) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::HasTextureDataChanged);
-
-	if (InPreviousHash != InNewHash)
-	{
-		int32 TextureSize = InOldData.Num();
-		check(TextureSize == InNewData.Num());
-
-		// If necessary, perform a deep comparison to avoid taking into account precision issues as actual changes :
-		if (bInIsWeightmap)
-		{
-			int32 DirtyWeightmapThreshold = CVarLandscapeDirtyWeightmapThreshold.GetValueOnGameThread();
-			if ((DirtyWeightmapThreshold > 0) || OutChangedWeightmapChannelsMasks.IsSet())
-			{
-				bool bHasChanged = false;
-
-				TRACE_CPUPROFILER_EVENT_SCOPE(DeepCompareWeightmap);
-				for (int32 Index = 0; Index < TextureSize; ++Index)
-				{
-					const FColor& OldColor = InOldData[Index];
-					const FColor& NewColor = InNewData[Index];
-					if (OldColor != NewColor)
-					{
-						auto DiffChannel = [DirtyWeightmapThreshold](uint8 InOldValue, uint8 InNewValue) -> bool
-							{
-								uint8 Diff = (InNewValue > InOldValue) ? (InNewValue - InOldValue) : (InOldValue - InNewValue);
-								return (Diff > DirtyWeightmapThreshold);
-							};
-
-						uint8 DiffMask = ((uint8)(DiffChannel(OldColor.R, NewColor.R) ? 1 : 0) << 0)
-							| ((uint8)(DiffChannel(OldColor.G, NewColor.G) ? 1 : 0) << 1)
-							| ((uint8)(DiffChannel(OldColor.B, NewColor.B) ? 1 : 0) << 2)
-							| ((uint8)(DiffChannel(OldColor.A, NewColor.A) ? 1 : 0) << 3);
-
-						if (DiffMask != 0)
-						{
-							bHasChanged = true;
-							if (OutChangedWeightmapChannelsMasks.IsSet())
-							{
-								*OutChangedWeightmapChannelsMasks |= DiffMask;
-							}
-							else
-							{
-								// no need to report which channel has been changed, early out : 
-								return true;
-							}
-						}
-					}
-				}
-
-				return bHasChanged;
-			}
-		}
-		else
-		{
-			int32 DirtyHeightmapHeightThreshold = CVarLandscapeDirtyHeightmapHeightThreshold.GetValueOnGameThread();
-			int32 DirtyHeightmapNormalThreshold = CVarLandscapeDirtyHeightmapNormalThreshold.GetValueOnGameThread();
-			if (DirtyHeightmapHeightThreshold > 0 || DirtyHeightmapNormalThreshold > 0)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(DeepCompareHeightmap);
-				for (int32 Index = 0; Index < TextureSize; ++Index)
-				{
-					const FColor& OldColor = InOldData[Index];
-					const FColor& NewColor = InNewData[Index];
-					if (OldColor != NewColor)
-					{
-						uint16 OldHeight = ((static_cast<uint16>(OldColor.R) << 8) | static_cast<uint16>(OldColor.G));
-						uint16 NewHeight = ((static_cast<uint16>(NewColor.R) << 8) | static_cast<uint16>(NewColor.G));
-						if (uint16 Diff = (NewHeight > OldHeight) ? (NewHeight - OldHeight) : (OldHeight - NewHeight); Diff > DirtyHeightmapHeightThreshold)
-						{
-							return true;
-						}
-						if (uint8 Diff = (NewColor.B > OldColor.B) ? (NewColor.B - OldColor.B) : (OldColor.B - NewColor.B); Diff > DirtyHeightmapNormalThreshold)
-						{
-							return true;
-						}
-						if (uint8 Diff = (NewColor.A > OldColor.A) ? (NewColor.A - OldColor.A) : (OldColor.A - NewColor.A); Diff > DirtyHeightmapNormalThreshold)
-						{
-							return true;
-						}
-					}
-				}
-
-				// No significant difference detected : 
-				return false;
-			}
-		}
-
-		// Hash is different and we don't need a deep comparison :
-		return true;
-	}
-
-	// Hash is identical :
-	return false;
-}
-
 bool ALandscape::ResolveLayersTexture(
 	FTextureToComponentHelper const& MapHelper,
 	FLandscapeEditLayerReadback* InCPUReadback,
@@ -8316,7 +8219,7 @@ bool ALandscape::ResolveLayersTexture(
 
 	bool bUserTriggered = false;
 
-	if (TArray<ULandscapeComponent*> const* Components = bIsWeightmap ? MapHelper.WeightmapToComponents.Find(InOutputTexture) : MapHelper.HeightmapToComponents.Find(InOutputTexture))
+	if (TArray<ULandscapeComponent*> const * Components = bIsWeightmap ? MapHelper.WeightmapToComponents.Find(InOutputTexture) : MapHelper.HeightmapToComponents.Find(InOutputTexture))
 	{
 		for (ULandscapeComponent* Component : *Components)
 		{
@@ -8345,25 +8248,29 @@ bool ALandscape::ResolveLayersTexture(
 		TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_PerformReadbacks);
 
 		// Copy final result to texture source.
-		TArray<TArray<FColor>> const& OutMipsData = InCPUReadback->GetResult(CompletedReadbackNum - 1);
+		TArray<TArray<FColor>> const& NewMipsData = InCPUReadback->GetResult(CompletedReadbackNum - 1);
+
+		ELandscapeTextureType TextureType = bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap;
 
 		// Keep track if we locked the texture for write or not.  bChanged implies bLockedForWrite, but not the other way around.  We might have
 		// bLockedForWrite because of a data hash change, but bChanged=false due to the threshold check.
 		bool bLockedForWrite = false;
+		uint64 NewHash = 0;
+		uint64 OldHash = InCPUReadback->GetHash();
 
-		for (int8 MipIndex = 0; MipIndex < OutMipsData.Num(); ++MipIndex)
+		for (int8 MipIndex = 0; MipIndex < NewMipsData.Num(); ++MipIndex)
 		{
-			int32 TextureSize = OutMipsData[MipIndex].Num();
-			if (TextureSize > 0)
+			int32 MipTexels = NewMipsData[MipIndex].Num();
+			if (MipTexels > 0)
 			{
-				uint8* TextureData = nullptr;
+				FColor* MipDataWriteable = nullptr;
+				const FColor* NewMipData = NewMipsData[MipIndex].GetData();
 
 				// Do dirty detection on first mip.
 				// Don't do this for intermediate renders.
 				if (MipIndex == 0 && !bIntermediateRender)
 				{
-					uint64 OldHash = InCPUReadback->GetHash();
-					uint64 NewHash = FLandscapeEditLayerReadback::CalculateHash((uint8*)OutMipsData[MipIndex].GetData(), TextureSize * sizeof(FColor));
+					NewHash = ULandscapeTextureHash::CalculateTextureHash64(NewMipData, MipTexels, TextureType);
 
 					// If the last readback bypassed the hash test because it was an intermediate render, force a lock and copy to restore the "correct" non-intermediate data.  The regular
 					// significance test and conditional notification can proceed as normal.
@@ -8378,35 +8285,52 @@ bool ALandscape::ResolveLayersTexture(
 					{
 						// Defer locking the texture for ReadWrite until after we know that the data is changing at all.  Unlocking after a ReadWrite causes an 
 						// expensive rehashing using the slower hash function used in IoHash.  
-						TextureData = InOutputTexture->Source.LockMip(MipIndex);
-						check(!bLockedForWrite);
-						bLockedForWrite = true;
+						const FColor* OldMipDataReadOnly = (const FColor*) InOutputTexture->Source.LockMipReadOnly(MipIndex);
+						check(OldMipDataReadOnly);
 
-						if (HasTextureDataChanged(MakeArrayView(reinterpret_cast<const FColor*>(TextureData), TextureSize), MakeArrayView(OutMipsData[MipIndex].GetData(), TextureSize), bIsWeightmap, OldHash, NewHash, ChangedChannelsMask))
+						if (ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
 						{
-							bChanged |= InCPUReadback->SetHash(NewHash);
-							check(bChanged);
-						}
+							// convert the lock to a read/write lock (first have to release the existing read-only lock, then acquire a new read/write lock)
+							InOutputTexture->Source.UnlockMip(MipIndex);
+							OldMipDataReadOnly = nullptr;
+							MipDataWriteable = (FColor*) InOutputTexture->Source.LockMip(MipIndex);
+							check(!bLockedForWrite);
+							bLockedForWrite = true;
 
-						if (bChanged)
-						{
+							InCPUReadback->SetHash(NewHash);
+							bChanged = true;
+
 							// We're about to modify the texture's source data, the texture needs to know so that it can handle properly update cached platform data (additionally, the package needs to be dirtied) :
+							ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 							if (GetDefault<ULandscapeSettings>()->LandscapeDirtyingMode == ELandscapeDirtyingMode::InLandscapeModeAndUserTriggeredChanges)
 							{
-								FLandscapeDirtyOnlyInModeScope Scope(GetLandscapeInfo(), !bUserTriggered);
-								GetLandscapeInfo()->ModifyObject(InOutputTexture);
+								FLandscapeDirtyOnlyInModeScope Scope(LandscapeInfo, !bUserTriggered);
+								LandscapeInfo->ModifyObject(InOutputTexture);
+								if (ULandscapeTextureHash* TextureHash = InOutputTexture->GetAssetUserData<ULandscapeTextureHash>())
+								{
+									LandscapeInfo->ModifyObject(TextureHash);
+								}
 							}
 							else
 							{
-								GetLandscapeInfo()->ModifyObject(InOutputTexture);
+								LandscapeInfo->ModifyObject(InOutputTexture);
+								if (ULandscapeTextureHash* TextureHash = InOutputTexture->GetAssetUserData<ULandscapeTextureHash>())
+								{
+									LandscapeInfo->ModifyObject(TextureHash);
+								}
 							}
+						}
+						else
+						{
+							// release the read-only lock
+							InOutputTexture->Source.UnlockMip(MipIndex);
 						}
 					}
 				}
 				else if (bLockedForWrite || bIntermediateRender)
 				{
 					// If we locked mip 0, lock the rest too, even though FTextureSource isn't tracking mip-level locking.
-					TextureData = InOutputTexture->Source.LockMip(MipIndex);
+					MipDataWriteable = (FColor*) InOutputTexture->Source.LockMip(MipIndex);
 					bLockedForWrite = true;
 
 					if (MipIndex == 0 && bIntermediateRender)
@@ -8420,21 +8344,24 @@ bool ALandscape::ResolveLayersTexture(
 
 				if (bChanged)
 				{
-					check(bLockedForWrite && TextureData);
+					// issue callbacks before overwriting the MipData (so the callback can compare old vs new)
+					check(bLockedForWrite && MipDataWriteable);
 					if (bIsWeightmap)
 					{
-						OnDirtyWeightmap(MapHelper, InOutputTexture, (FColor*)TextureData, OutMipsData[MipIndex].GetData(), MipIndex, ChangedChannelsMask.Get(0));
+						// NOTE: comparing the New and Old data can be misleading when bOldDataIsFromIntermediateRender
+						OnDirtyWeightmap(MapHelper, InOutputTexture, (FColor*)MipDataWriteable, NewMipData, MipIndex, ChangedChannelsMask.Get(0));
 					}
 					else
 					{
-						OnDirtyHeightmap(MapHelper, InOutputTexture, (FColor*)TextureData, OutMipsData[MipIndex].GetData(), MipIndex);
+						// NOTE: comparing the New and Old data can be misleading when bOldDataIsFromIntermediateRender
+						OnDirtyHeightmap(MapHelper, InOutputTexture, (FColor*)MipDataWriteable, NewMipData, MipIndex);
 					}
 				}
 
 				if (bLockedForWrite)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(ReadbackToCPU);
-					FMemory::Memcpy(TextureData, OutMipsData[MipIndex].GetData(), OutMipsData[MipIndex].Num() * sizeof(FColor));
+					FMemory::Memcpy(MipDataWriteable, NewMipData, MipTexels * sizeof(FColor));
 				}
 			}
 		}
@@ -8442,18 +8369,23 @@ bool ALandscape::ResolveLayersTexture(
 		if (bLockedForWrite)
 		{
 			// Unlock all mips at once because there's a lock counter in FTextureSource that recomputes the content hash when reaching 0 (which means we'd recompute the hash several times over if we Lock/Unlock/Lock/Unloc/... for each mip ):
-			for (int8 MipIndex = 0; MipIndex < OutMipsData.Num(); ++MipIndex)
+			for (int8 MipIndex = 0; MipIndex < NewMipsData.Num(); ++MipIndex)
 			{
-				if (OutMipsData[MipIndex].Num() > 0)
+				if (NewMipsData[MipIndex].Num() > 0)
 				{
 					InOutputTexture->Source.UnlockMip(MipIndex);
 				}
 			}
+
+			check(!bIntermediateRender || !bChanged);	// intermediate renders should not be considered changed (we keep the same old hash)
+
+			// update the hash (New hash if it's considered changed, otherwise continue to use the old hash)
+			// this must happen after UnlockMip, so the SourceID is up to date.
+			ULandscapeTextureHash::SetHash64(InOutputTexture, bChanged ? NewHash : OldHash, ELandscapeTextureUsage::FinalData, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap);
 		}
 
 		// change lighting guid to be the hash of the source data (so we can use lighting guid to detect when it actually changes)
-		// TODO [chris.tchou] we should check(InOutputTexture->Source.bGuidIsHash); .. but it's not a public value currently.
-		InOutputTexture->SetLightingGuid(InOutputTexture->Source.GetId());
+		InOutputTexture->SetLightingGuid(ULandscapeTextureHash::GetHash(InOutputTexture));
 
 		// Find out whether some channels from this weightmap are now all zeros : 
 		static constexpr uint32 AllChannelsAllZerosMask = 15;
@@ -8463,7 +8395,7 @@ bool ALandscape::ResolveLayersTexture(
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_AnalyzeWeightmap);
 			const FColor* TextureData = reinterpret_cast<const FColor*>(InOutputTexture->Source.LockMipReadOnly(0));
-			const int32 TexSize = OutMipsData[0].Num();
+			const int32 TexSize = NewMipsData[0].Num();
 			// We can stop iterating as soon as all of the channels are non-zero :
 			for (int32 Index = 0; (Index < TexSize) && (AllZerosTextureChannelMask != 0); ++Index)
 			{
@@ -9724,10 +9656,8 @@ void ALandscape::PrepareLayersWeightmapsLocalMergeRenderThreadData(const FUpdate
 						{
 							// Lazily create the readback objects as required (ReallocateLayersWeightmaps might have created new weightmaps)
 							FLandscapeEditLayerReadback* NewCPUReadback = new FLandscapeEditLayerReadback();
-							const uint8* LockedMip = ComponentWeightmap->Source.LockMipReadOnly(0);
-							const uint64 Hash = FLandscapeEditLayerReadback::CalculateHash(LockedMip, ComponentWeightmap->Source.GetSizeX() * ComponentWeightmap->Source.GetSizeY() * sizeof(FColor));
+							const uint64 Hash = ULandscapeTextureHash::CalculateTextureHash64(ComponentWeightmap, ELandscapeTextureType::Weightmap);
 							NewCPUReadback->SetHash(Hash);
-							ComponentWeightmap->Source.UnlockMip(0);
 							CPUReadback = &Proxy->WeightmapsCPUReadback.Add(ComponentWeightmap, NewCPUReadback);
 						}
 						check(*CPUReadback != nullptr);
@@ -10226,10 +10156,8 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 					if (CPUReadback == nullptr)
 					{
 						FLandscapeEditLayerReadback* NewCPUReadback = new FLandscapeEditLayerReadback();
-						const uint8* LockedMip = WeightmapTexture->Source.LockMipReadOnly(0);
-						const uint64 Hash = FLandscapeEditLayerReadback::CalculateHash(LockedMip, WeightmapTexture->Source.GetSizeX() * WeightmapTexture->Source.GetSizeY() * sizeof(FColor));
+						const uint64 Hash = ULandscapeTextureHash::CalculateTextureHash64(WeightmapTexture, ELandscapeTextureType::Weightmap);
 						NewCPUReadback->SetHash(Hash);
-						WeightmapTexture->Source.UnlockMip(0);
 						Proxy->WeightmapsCPUReadback.Add(WeightmapTexture, NewCPUReadback);
 					}
 				}
@@ -10554,10 +10482,8 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 							{
 								// Lazily create the readback objects as required (ReallocateLayersWeightmaps might have created new weightmaps)
 								FLandscapeEditLayerReadback* NewCPUReadback = new FLandscapeEditLayerReadback();
-								const uint8* LockedMip = Weightmap->Source.LockMipReadOnly(0);
-								const uint64 Hash = FLandscapeEditLayerReadback::CalculateHash(LockedMip, Weightmap->Source.GetSizeX() * Weightmap->Source.GetSizeY() * sizeof(FColor));
+								const uint64 Hash = ULandscapeTextureHash::CalculateTextureHash64(Weightmap, ELandscapeTextureType::Weightmap);
 								NewCPUReadback->SetHash(Hash);
-								Weightmap->Source.UnlockMip(0);
 								CPUReadback = &Proxy->WeightmapsCPUReadback.Add(Weightmap, NewCPUReadback);
 							}
 							check(*CPUReadback != nullptr);
@@ -11976,6 +11902,8 @@ bool ALandscapeProxy::HasLayersContent() const
 
 void ALandscapeProxy::UpdateCachedHasLayersContent(bool InCheckComponentDataIntegrity)
 {
+	// TODO: do we need to update the texture types here?
+
 	// In the case of InCheckComponentDataIntegrity we will loop through all components to make sure they all have the same state and in the other case we will assume that the 1st component represent the state of all the others.
 	bHasLayersContent = (!LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr)) ? LandscapeComponents[0]->HasLayersData() : false;
 

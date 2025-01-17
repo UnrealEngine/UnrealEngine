@@ -16,6 +16,7 @@
 #include "Materials/MaterialInstance.h"
 #include "Stats/Stats.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "LandscapeTextureHash.h"
 #include "SceneInterface.h"
 
 #define LOCTEXT_NAMESPACE "Landscape"
@@ -151,16 +152,14 @@ namespace UE::Landscape
 		// Take into account any material state change : (excluding texture state)
 		Hash = FCrc::TypeCrc32(Material->ComputeAllStateCRC(), Hash);
 
-		// hash the heightmap texture (we use Source Id as it is a content hash, lighting guid is random)
-		const UTexture2D* Heightmap = Component->GetHeightmap();
-		check(Heightmap->Source.IsValid());
-		Hash = FCrc::TypeCrc32(Heightmap->Source.GetId(), Hash);
+		// hash the heightmap texture (we use the component's heightmap texture hash that ignores normals)
+		Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Component->GetHeightmap()), Hash);
 
 		// hash the weightmap textures
 		for (UTexture2D* Weightmap : Component->GetWeightmapTextures())
 		{
 			check(Weightmap->Source.IsValid());
-			Hash = FCrc::TypeCrc32(Weightmap->Source.GetId(), Hash);
+			Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Weightmap), Hash);
 		}
 	#endif // WITH_EDITOR
 

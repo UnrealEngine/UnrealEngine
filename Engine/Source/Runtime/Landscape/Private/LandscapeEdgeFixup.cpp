@@ -10,6 +10,8 @@
 #include "TextureResource.h"
 #include "Hash/xxhash.h"
 #include "Streaming/TextureMipDataProvider.h"
+#include "LandscapeTextureHash.h"
+
 
 // enables verbose debug spew
 //#define ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW 1
@@ -350,7 +352,7 @@ void FHeightmapTextureEdgeSnapshot::CaptureEdgeDataFromHeightmapSource_Internal(
 
 	TArray64<uint8> MipData;
 	verify(Source.GetMipData(MipData, 0));
-	TextureSourceID = Source.GetId();
+	TextureSourceID = ULandscapeTextureHash::GetHash(InHeightmap);
 	FIXUP_DEBUG_LOG_DETAIL(TEXT("    CaptureEdgeDataFromHeightmapSource_Internal %p (%s) - ID %s"), InHeightmap, *LandscapeGridScale.ToString(), *TextureSourceID.ToString());
 
 	TArrayView64<FHeightmapTexel> TexelData((FHeightmapTexel*) MipData.GetData(), MipData.Num() / sizeof(FHeightmapTexel));
@@ -753,7 +755,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 			ActiveGroup->DisableAndUnmap(this);
 
 			FIXUP_DEBUG_LOG_DETAIL(TEXT("    DisableAndUnmap %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d"),
-				ActiveComponent, GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
+				ActiveComponent.Get(), GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
 				ActiveGroup->XYToEdgeFixupMap.Num(), ActiveGroup->AllRegisteredFixups.Num());
 		}
 		else
@@ -762,7 +764,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 			ActiveGroup->Unmap(this);
 
 			FIXUP_DEBUG_LOG_DETAIL(TEXT("    Unmap %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d"),
-				ActiveComponent, GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this, 
+				ActiveComponent.Get(), GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
 				ActiveGroup->XYToEdgeFixupMap.Num(), ActiveGroup->AllRegisteredFixups.Num());
 		}
 	}
@@ -796,7 +798,7 @@ void ULandscapeHeightmapTextureEdgeFixup::RequestEdgeTexturePatchingForNeighbors
 			if (ULandscapeHeightmapTextureEdgeFixup* Neighbor = ActiveGroup->GetNeighborEdgeFixup(GroupCoord, NeighborIndex))
 			{
 				FIXUP_DEBUG_LOG_DETAIL(TEXT("  %s Neighbor %p (%d,%d) flagged for edge texture patching"), 
-					*GetDirectionString(NeighborIndex), Neighbor->ActiveComponent, Neighbor->GroupCoord.X, Neighbor->GroupCoord.Y);
+					*GetDirectionString(NeighborIndex), Neighbor->ActiveComponent.Get(), Neighbor->GroupCoord.X, Neighbor->GroupCoord.Y);
 				check(ActiveGroup->AllRegisteredFixups.Contains(Neighbor));
 				check(Neighbor->bMapped);
 				ActiveGroup->HeightmapsNeedingEdgeTexturePatching.Add(Neighbor);
@@ -1167,7 +1169,7 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdge_Internal(UE::Landscap
 						constexpr uint32 SourcePitch = 4;
 						FUpdateTextureRegion2D UpdateRegion(DstStartX, DstStartY, SrcStartX, SrcStartY, SrcWidth, SrcHeight);
 
-						FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureEdge_Internal [RHIUpdateTexture2D] res:%p e:%d mip:%d len:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, EdgeIndex, MipIndex, MipEdgeLength,
+						FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureEdge_Internal [RHIUpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, EdgeIndex, MipIndex,
 							UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.SrcX, UpdateRegion.SrcY, UpdateRegion.Width, UpdateRegion.Height);
 
 						RHIUpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Buffer);
@@ -1371,10 +1373,10 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	ENeighborFlags ChangedEdges = ENeighborFlags::None;
 
 	// no need to update if source ID matches (we assume texture has not actually changed)		
-	FGuid HeightmapSourceID = HeightmapTexture->Source.GetId();
+	FGuid HeightmapSourceID = ULandscapeTextureHash::GetHash(HeightmapTexture);
 	if (HeightmapSourceID != EdgeSnapshot->TextureSourceID)
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %s --> %s)"), ActiveComponent, HeightmapTexture,
+		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %s --> %s)"), ActiveComponent.Get(), HeightmapTexture.Get(),
 			*EdgeSnapshot->TextureSourceID.ToString(), *HeightmapSourceID.ToString());
 			
 		// create a new edge data
@@ -1397,7 +1399,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	}
 	else
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- SourceID matches (%s)"), ActiveComponent, HeightmapTexture, *EdgeSnapshot->TextureSourceID.ToString());
+		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- SourceID matches (%s)"), ActiveComponent.Get(), HeightmapTexture, *EdgeSnapshot->TextureSourceID.ToString());
 	}
 
 	bUpdateGPUEdgeHashes = false;

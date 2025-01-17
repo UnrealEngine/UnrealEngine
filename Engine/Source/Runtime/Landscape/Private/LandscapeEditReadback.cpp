@@ -332,13 +332,6 @@ FLandscapeEditLayerReadback::~FLandscapeEditLayerReadback()
 	ensure(!bLastReadbackWasIntermediate);  // Expecting intermediate render data to always be cleaned up by a regular render.  It shouldn't escape the lifetime of this object.
 }
 
-uint64 FLandscapeEditLayerReadback::CalculateHash(const uint8* InMipData, int32 InSizeInBytes)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeEditLayerReadback::CalculateHash);
-
-	return CityHash64(reinterpret_cast<const char*>(InMipData), InSizeInBytes);
-}
-
 bool FLandscapeEditLayerReadback::SetHash(uint64 InHash)
 {
 	const bool bChanged = InHash != Hash;

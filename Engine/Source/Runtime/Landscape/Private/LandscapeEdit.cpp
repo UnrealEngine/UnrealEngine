@@ -90,6 +90,7 @@ LandscapeEdit.cpp: Landscape editing
 #include "ShaderPlatformCachedIniValue.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "LandscapeTextureStorageProvider.h"
 #endif
 #include "Algo/Compare.h"
 #include "LandscapeProxy.h"
@@ -1183,7 +1184,8 @@ TArray<UTexture*> ULandscapeComponent::RepairInvalidTextures()
 		if (!IsValidLandscapeTextureSourceData(*Texture))
 		{
 			UE_LOG(LogLandscape, Error, TEXT("Invalid data found in texture %s from landscape component %s : clearing data."), *Texture->GetName(), *GetPathName());
-			CreateEmptyTextureMips(CastChecked<UTexture2D>(Texture), true);
+			const bool bClear = true;
+			CreateEmptyTextureMips(CastChecked<UTexture2D>(Texture), ELandscapeTextureUsage::Unknown, ELandscapeTextureType::Unknown, bClear);
 			Texture->PostEditChange();
 			InvalidTextures.Add(Texture);
 		}
@@ -2593,7 +2595,7 @@ void ULandscapeComponent::GenerateHeightmapMips(TArray<FColor*>& HeightmapTextur
 	}
 }
 
-void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, bool bClear /*= false*/)
+void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, ELandscapeTextureUsage TextureUsage, ELandscapeTextureType TextureType, bool bClear /*= false*/)
 {
 	check( Texture->Source.IsValid() );
 	ETextureSourceFormat Format = Texture->Source.GetFormat();
@@ -2604,12 +2606,18 @@ void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, bool bClea
 	{
 		Texture->Source.Init2DWithMipChain(SizeU, SizeV, Format);
 		int32 NumMips = Texture->Source.GetNumMips();
-		for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
+		if (NumMips > 0)
 		{
-			uint8* MipData = Texture->Source.LockMip(MipIndex);
-			check( MipData );
-			FMemory::Memzero(MipData, Texture->Source.CalcMipSize(MipIndex));
-			Texture->Source.UnlockMip(MipIndex);
+			Texture->Source.LockMip(0); // taking an outer lock ensures we don't do expensive re-hashing until all mip modification is complete
+			for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
+			{
+				uint8* MipData = Texture->Source.LockMip(MipIndex);
+				check( MipData );
+				FMemory::Memzero(MipData, Texture->Source.CalcMipSize(MipIndex));
+				Texture->Source.UnlockMip(MipIndex);
+			}
+			Texture->Source.UnlockMip(0); // release outer lock
+			ULandscapeTextureHash::UpdateHash(Texture, TextureUsage, TextureType);
 		}
 	}
 	else
@@ -2622,6 +2630,7 @@ void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, bool bClea
 		check( MipData );
 		FMemory::Memcpy(MipData, TopMipData.GetData(), TopMipData.Num());
 		Texture->Source.UnlockMip(0);
+		ULandscapeTextureHash::CheckHashIsUpToDate(Texture);	
 	}
 }
 
@@ -2644,6 +2653,8 @@ void ULandscapeComponent::GenerateMipsTempl(int32 InNumSubsections, int32 InSubs
 	{
 		Texture->Source.UnlockMip(i);
 	}
+
+	// Note that we do not need to update the heightmap hash here (even if it was a heightmap) because the hash is only based on mip 0, which we don't change in this function
 }
 
 void ULandscapeComponent::GenerateWeightmapMips(int32 InNumSubsections, int32 InSubsectionSizeQuads, UTexture2D* WeightmapTexture, FColor* BaseMipData)
@@ -3816,7 +3827,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 		{
 			HeightmapInfo.HeightmapTexture->Source.UnlockMip(i);
 		}
-
+		ULandscapeTextureHash::UpdateHash(HeightmapInfo.HeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap);
 		HeightmapInfo.HeightmapTexture->BeginCachePlatformData();
 		HeightmapInfo.HeightmapTexture->ClearAllCachedCookedPlatformData();
 		PendingTexturePlatformDataCreation.Add(HeightmapInfo.HeightmapTexture);
@@ -6002,7 +6013,8 @@ void ALandscape::SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* Targ
 
 		// Create the new heightmap texture
 		NewHeightmapTexture = DstProxy->CreateLandscapeTexture(HeightmapSizeU, HeightmapSizeV, TEXTUREGROUP_Terrain_Heightmap, TSF_BGRA8);
-		ULandscapeComponent::CreateEmptyTextureMips(NewHeightmapTexture, true);
+		const bool bClear = true;
+		ULandscapeComponent::CreateEmptyTextureMips(NewHeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap, bClear);
 		NewHeightmapTexture->PostEditChange();
 
 		Comp->HeightmapScaleBias = NewHeightmapScaleBias;
@@ -6131,7 +6143,8 @@ void ALandscape::SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* Targ
 					{
 						// no mipchain required as these layer weight maps are used in layer compositing to generate a final set of weight maps to be used for rendering
 						UTexture2D* LayerHeightmapTexture = DstProxy->CreateLandscapeTexture(HeightmapSizeU, HeightmapSizeV, TEXTUREGROUP_Terrain_Heightmap, TSF_BGRA8, /* OptionalOverrideOuter = */ nullptr, /* bCompress = */ false, /* bMipChain = */ false);
-						ULandscapeComponent::CreateEmptyTextureMips(LayerHeightmapTexture, true);
+						const bool bClear = true;
+						ULandscapeComponent::CreateEmptyTextureMips(LayerHeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap, bClear);
 						LayerHeightmapTexture->PostEditChange();
 						// Set Layer heightmap texture
 						LayerData.HeightmapData.Texture = LayerHeightmapTexture;
@@ -7507,7 +7520,8 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			// Alloc dummy mips
 			if (bIsFinalWeightmap)
 			{
-				CreateEmptyTextureMips(CurrentWeightmapTexture, true);
+				const bool bClear = true;
+				CreateEmptyTextureMips(CurrentWeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Weightmap, bClear);
 			}
 			else
 			{
@@ -7764,11 +7778,13 @@ void ULandscapeComponent::InitHeightmapData(TArray<FColor>& Heights, bool bUpdat
 			SimpleCollisionMipLevel > CollisionMipLevel ? HeightmapTextureMipData[SimpleCollisionMipLevel] : nullptr);
 	}
 
+	UTexture2D* Heightmap = GetHeightmap();
 	for (int32 i = 0; i < HeightmapTextureMipData.Num(); i++)
 	{
-		GetHeightmap()->Source.UnlockMip(i);
+		Heightmap->Source.UnlockMip(i);
 	}
-	GetHeightmap()->PostEditChange();
+	ULandscapeTextureHash::UpdateHash(Heightmap, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap);
+	Heightmap->PostEditChange();
 }
 
 void ULandscapeComponent::InitWeightmapData(TArray<ULandscapeLayerInfoObject*>& LayerInfos, TArray<TArray<uint8> >& WeightmapData)
@@ -8016,7 +8032,8 @@ void ULandscapeComponent::GenerateMobilePlatformPixelData(bool bIsCooking, const
 		for (int32 i = 0; i < NumWeightTextures; ++i)
 		{
 			UTexture2D* CurrentWeightmapTexture  = GetLandscapeProxy()->CreateLandscapeTexture(WeightmapSize, WeightmapSize, TEXTUREGROUP_Terrain_Weightmap, TSF_BGRA8);
-			CreateEmptyTextureMips(CurrentWeightmapTexture, true);
+			const bool bClear = true;
+			CreateEmptyTextureMips(CurrentWeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Weightmap, bClear);
 			MobileWeightmapTextures[i] = CurrentWeightmapTexture;
 		}
 	}

@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/NameTypes.h"
 #include "AssetRegistry/AssetData.h"
+#include "LandscapeTextureHash.h"
 
 class ULevel;
 enum EShaderPlatform : uint16;
@@ -37,6 +38,8 @@ struct FTextureCopyRequest
 	UTexture2D* Source = nullptr;
 	UTexture* Destination = nullptr;
 	int8 DestinationSlice = 0;
+	ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown;
+	ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown;
 };
 
 uint32 GetTypeHash(const FTextureCopyRequest& InKey);

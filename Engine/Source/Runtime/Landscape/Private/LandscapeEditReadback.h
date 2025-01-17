@@ -19,9 +19,6 @@ public:
 	FLandscapeEditLayerReadback();
 	~FLandscapeEditLayerReadback();
 
-	/** Hash function to generate a hash used to detect change in read back data. This expects to take raw data from first mip. */
-	static uint64 CalculateHash(const uint8* InMipData, int32 InSizeInBytes);
-
 	/** Update the stored hash value. Return true if this changes the value. */
 	bool SetHash(uint64 InHash);
 	/** Get the stored hash value. */

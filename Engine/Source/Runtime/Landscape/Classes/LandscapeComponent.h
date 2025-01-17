@@ -46,6 +46,8 @@ struct FLandscapeEditDataInterface;
 struct FLandscapeMobileRenderData;
 class ULandscapeHeightmapTextureEdgeFixup;
 struct FLandscapeGroup;
+enum class ELandscapeTextureUsage : uint8;
+enum class ELandscapeTextureType : uint8;
 
 //
 // FLandscapeEditToolRenderData
@@ -1085,9 +1087,11 @@ public:
 	void GenerateHeightmapMips(TArray<FColor*>& HeightmapTextureMipData, int32 ComponentX1=0, int32 ComponentY1=0, int32 ComponentX2=MAX_int32, int32 ComponentY2=MAX_int32, FLandscapeTextureDataInfo* TextureDataInfo=nullptr);
 
 	/**
-	 * Generate empty mipmaps for weightmap
+	 * if bClear is true, clears all mips on the specified texture to zero
+	 * if bClear is false, clears all mips EXCEPT MIP 0 to zero
+	 * Updates the texture hash appropriately for the given usage and texture type
 	 */
-	LANDSCAPE_API static void CreateEmptyTextureMips(UTexture2D* Texture, bool bClear = false);
+	LANDSCAPE_API static void CreateEmptyTextureMips(UTexture2D* Texture, ELandscapeTextureUsage TextureUsage, ELandscapeTextureType TextureType, bool bClear = false);
 
 	/**
 	 * Generate mipmaps for weightmap

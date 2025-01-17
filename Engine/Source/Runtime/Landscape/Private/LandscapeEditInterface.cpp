@@ -22,6 +22,7 @@ LandscapeEditInterface.cpp: Landscape editing interface
 #include "LandscapeRender.h"
 #include "LandscapePrivate.h"
 #include "ComponentReregisterContext.h"
+#include "LandscapeTextureHash.h"
 #include "Algo/Transform.h"
 #include "TextureCompiler.h"
 
@@ -4894,7 +4895,8 @@ void FLandscapeEditDataInterface::SetXYOffsetDataTempl(int32 X1, int32 Y1, int32
 					int32 WeightmapSize = (Component->SubsectionSizeQuads+1) * Component->NumSubsections;
 					XYOffsetTexture = Component->GetLandscapeProxy()->CreateLandscapeTexture(WeightmapSize, WeightmapSize, TEXTUREGROUP_Terrain_Weightmap, TSF_BGRA8);
 					// Alloc dummy mips
-					ULandscapeComponent::CreateEmptyTextureMips(XYOffsetTexture, true);
+					const bool bClear = true;
+					ULandscapeComponent::CreateEmptyTextureMips(XYOffsetTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Unknown, bClear);
 
 					// TODO: we flag somewhere that we need to use XYOffset Factory, so we can recompute shaders based on this change
 
@@ -5694,8 +5696,10 @@ void FLandscapeEditDataInterface::GetXYOffsetDataFast(const int32 X1, const int3
 // FLandscapeTextureDataInfo
 //
 
-FLandscapeTextureDataInfo::FLandscapeTextureDataInfo(UTexture2D* InTexture, bool bShouldDirtyPackage)
-:	Texture(InTexture)
+FLandscapeTextureDataInfo::FLandscapeTextureDataInfo(UTexture2D* InTexture, bool bShouldDirtyPackage, ELandscapeTextureUsage InTextureUsage, ELandscapeTextureType InTextureType)
+	: Texture(InTexture)
+	, TextureUsage(InTextureUsage)
+	, TextureType(InTextureType)
 {
 	MipInfo.AddZeroed(Texture->Source.GetNumMips());
 	Texture->SetFlags(RF_Transactional);
@@ -5774,6 +5778,7 @@ FLandscapeTextureDataInfo::~FLandscapeTextureDataInfo()
 		}
 	}
 	Texture->ClearFlags(RF_Transactional);
+	ULandscapeTextureHash::UpdateHash(Texture, TextureUsage, TextureType);
 }
 
 #endif // WITH_EDITOR

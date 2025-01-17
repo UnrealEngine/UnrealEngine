@@ -21,6 +21,7 @@ LandscapeEdit.h: Classes for the editor to access to Landscape data
 
 #if WITH_EDITOR
 #include "Containers/ArrayView.h"
+#include "LandscapeTextureHash.h"
 #endif
 
 #include "Landscape.h"
@@ -54,7 +55,7 @@ struct FLandscapeTextureDataInfo
 		bool bFull;
 	};
 
-	FLandscapeTextureDataInfo(UTexture2D* InTexture, bool bShouldDirtyPackage);
+	FLandscapeTextureDataInfo(UTexture2D* InTexture, bool bShouldDirtyPackage, ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown, ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown);
 	virtual ~FLandscapeTextureDataInfo();
 
 	// returns true if we need to block on the render thread before unlocking the mip data
@@ -113,6 +114,8 @@ struct FLandscapeTextureDataInfo
 private:
 	UTexture2D* Texture;
 	TArray<FMipInfo> MipInfo;
+	ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown;
+	ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown;
 };
 
 struct FLandscapeTextureDataInterface

@@ -569,7 +569,7 @@ FGuid ALandscapeProxy::GetNaniteContentId() const
 		static FGuid ExportRawMeshGuid("36208D9A475B4D93B33BF84FFEDA1536");
 		ContentStateAr << ExportRawMeshGuid;
 
-		FGuid HeightmapGuid = Component->GetHeightmap()->Source.GetId();
+		FGuid HeightmapGuid = ULandscapeTextureHash::GetHash(Component->GetHeightmap());
 		ContentStateAr << HeightmapGuid;
 
 		// Take into account the Heightmap offset per component
@@ -1268,15 +1268,23 @@ void ULandscapeComponent::PostLoad()
 
 		// Remove standalone flags from data textures to ensure data is unloaded in the editor when reverting an unsaved level.
 		// Previous version of landscape set these flags on creation.
-		if (HeightmapTexture && HeightmapTexture->HasAnyFlags(RF_Standalone))
+		if (HeightmapTexture)
 		{
-			HeightmapTexture->ClearFlags(RF_Standalone);
+			ULandscapeTextureHash::SetInitialStateOnPostLoad(HeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap);
+			if (HeightmapTexture->HasAnyFlags(RF_Standalone))
+			{
+				HeightmapTexture->ClearFlags(RF_Standalone);
+			}
 		}
 		for (int32 Idx = 0; Idx < WeightmapTextures.Num(); Idx++)
 		{
-			if (WeightmapTextures[Idx] && WeightmapTextures[Idx]->HasAnyFlags(RF_Standalone))
+			ULandscapeTextureHash::SetInitialStateOnPostLoad(WeightmapTextures[Idx], ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Weightmap);
+			if (WeightmapTextures[Idx])
 			{
-				WeightmapTextures[Idx]->ClearFlags(RF_Standalone);
+				if (WeightmapTextures[Idx]->HasAnyFlags(RF_Standalone))
+				{
+					WeightmapTextures[Idx]->ClearFlags(RF_Standalone);
+				}
 			}
 		}
 
@@ -2593,7 +2601,7 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 			}
 
 			NewLayerHeightmap->Source.UnlockMip(0);
-
+			ULandscapeTextureHash::UpdateHash(NewLayerHeightmap, ELandscapeTextureUsage::EditLayerData, ELandscapeTextureType::Heightmap);
 			NewLayerHeightmap->UpdateResource();
 		}
 
@@ -6386,7 +6394,7 @@ void ALandscapeProxy::SerializeStateHashes(FArchive& Ar)
 
 void ULandscapeComponent::SerializeStateHashes(FArchive& Ar)
 {
-	FGuid HeightmapGuid = HeightmapTexture->Source.GetId();
+	FGuid HeightmapGuid = ULandscapeTextureHash::GetHash(HeightmapTexture);
 	Ar << HeightmapGuid;
 	for (auto WeightmapTexture : WeightmapTextures)
 	{

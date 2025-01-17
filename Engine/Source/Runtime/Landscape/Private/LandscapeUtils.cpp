@@ -110,12 +110,16 @@ uint32 GetTypeHash(const FTextureCopyRequest& InKey)
 {
 	uint32 Hash = ::GetTypeHash(InKey.Source);
 	uint32 HashSlice = ::GetTypeHash(InKey.DestinationSlice);
-	return HashCombine(Hash, ::GetTypeHash(InKey.Destination));
+	return HashCombine(Hash, ::GetTypeHash(InKey.Destination)) ^ (HashSlice << 4) ^ ((uint32) InKey.TextureUsage << 2) ^ ((uint32) InKey.TextureType);
 }
 
 bool operator==(const FTextureCopyRequest& InEntryA, const FTextureCopyRequest& InEntryB)
 {
-	return (InEntryA.Source == InEntryB.Source) && (InEntryA.Destination == InEntryB.Destination) && (InEntryA.DestinationSlice == InEntryB.DestinationSlice);
+	return (InEntryA.Source == InEntryB.Source) &&
+			(InEntryA.Destination == InEntryB.Destination) &&
+			(InEntryA.DestinationSlice == InEntryB.DestinationSlice) &&
+			(InEntryA.TextureUsage == InEntryB.TextureUsage) &&
+			(InEntryA.TextureType == InEntryB.TextureType);
 }
 
 bool FBatchTextureCopy::AddWeightmapCopy(UTexture* InDestination, int8 InDestinationSlice, int8 InDestinationChannel, const ULandscapeComponent* InComponent, ULandscapeLayerInfoObject* InLayerInfo)
@@ -163,6 +167,8 @@ struct FDestinationDataMipNumber
 {
 	TArray<uint8*> DestinationDataPtr;
 	int32 MipNumber = 0;
+	ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown;
+	ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown;
 };
 
 bool FBatchTextureCopy::ProcessTextureCopies()
@@ -184,6 +190,8 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 
 		FDestinationDataMipNumber& DestinationData = Destinations.Add(CopyRequest.Key.Destination);
 		DestinationData.MipNumber = CopyRequest.Key.Destination->Source.GetNumMips();
+		DestinationData.TextureUsage = CopyRequest.Key.TextureUsage;
+		DestinationData.TextureType = CopyRequest.Key.TextureType;
 	}
 
 	// Decompress (if needed) and get the source textures ready for access
@@ -259,6 +267,8 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 		{
 			Destination.Key->Source.UnlockMip(MipLevel);
 		}
+
+		ULandscapeTextureHash::UpdateHash(CastChecked<UTexture2D>(Destination.Key), Destination.Value.TextureUsage, Destination.Value.TextureType);
 	}
 
 	return true;
