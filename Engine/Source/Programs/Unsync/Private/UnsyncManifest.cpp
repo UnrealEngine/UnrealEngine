@@ -174,7 +174,7 @@ UpdateDirectoryManifestBlocks(FDirectoryManifest& Result, const FPath& Root, con
 
 	uint32 NumProcessedFiles = 0;
 
-	const uint32		MaxConcurrentFiles = 8;	 // quickly diminishing returns past 8 concurrent files
+	const uint32		MaxConcurrentFiles = Params.bAllowStreaming ? 16 : 8;
 	FSchedulerSemaphore Semaphore(*GScheduler, MaxConcurrentFiles);
 	FTaskGroup			TaskGroup = GScheduler->CreateTaskGroup(&Semaphore);
 
@@ -280,7 +280,7 @@ CreateDirectoryManifest(const FPath& Root, const FComputeBlocksParams& Params)
 
 	FTimePoint TimeBegin = TimePointNow();
 
-	const uint32		MaxConcurrentFiles = 8;	 // quickly diminishing returns past 8 concurrent files
+	const uint32		MaxConcurrentFiles = Params.bAllowStreaming ? 16 : 8;
 	FSchedulerSemaphore Semaphore(*GScheduler, MaxConcurrentFiles);
 	FTaskGroup			TaskGroup = GScheduler->CreateTaskGroup(&Semaphore);
 

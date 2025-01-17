@@ -40,6 +40,7 @@ namespace unsync {
 
 bool GDryRun = false;
 bool GExperimental = false;
+bool GExperimentalStreaming = false;
 
 FBlock128
 ToBlock128(const FGenericBlock& GenericBlock)

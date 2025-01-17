@@ -17,6 +17,7 @@
 #if UNSYNC_COMPILER_MSVC
 #	pragma warning(disable : 4100)	 // unreferenced formal parameter
 #	define UNSYNC_ATTRIB_FORCEINLINE [[msvc::forceinline]]
+#	define UNSYNC_ATTRIB_NOINLINE	  __declspec(noinline)
 #	define UNSYNC_THIRD_PARTY_INCLUDES_START \
 		__pragma(warning(push)) \
 		__pragma(warning(disable : 4458)) \
@@ -25,6 +26,7 @@
 #	define UNSYNC_THIRD_PARTY_INCLUDES_END __pragma(warning(pop))
 #else
 #	define UNSYNC_ATTRIB_FORCEINLINE __attribute__((always_inline))
+#	define UNSYNC_ATTRIB_NOINLINE	  __attribute__((noinline))
 #	define UNSYNC_THIRD_PARTY_INCLUDES_START \
 		_Pragma("GCC diagnostic push") \
 		_Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"") \

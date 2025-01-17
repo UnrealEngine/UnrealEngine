@@ -22,6 +22,7 @@ namespace unsync {
 
 extern bool GDryRun;
 extern bool GExperimental;
+extern bool GExperimentalStreaming;
 
 class FProxy;
 class FProxyPool;
@@ -152,6 +153,8 @@ struct FComputeBlocksParams
 	FOnBlockGenerated OnBlockGenerated;
 
 	bool bAllowThreading = true;
+
+	bool bAllowStreaming = GExperimentalStreaming;
 };
 
 
