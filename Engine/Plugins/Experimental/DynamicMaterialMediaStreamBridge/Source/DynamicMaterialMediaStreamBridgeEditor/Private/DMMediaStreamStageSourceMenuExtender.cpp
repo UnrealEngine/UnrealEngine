@@ -98,8 +98,8 @@ void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_AddLayer(UToolMenu* InMen
 	AdvancedSection.Context.AddObject(MenuContext);
 
 	AdvancedSection.AddMenuEntry("MediaStream",
-		LOCTEXT("ChangeSourceMediaStream", "Media Stream"),
-		LOCTEXT("ChangeSourceMediaStreamTooltip", "Add a new layer based on a Media Stream."),
+		LOCTEXT("AddLayerMediaStream", "Media Stream"),
+		LOCTEXT("AddLayerMediaStreamTooltip", "Add a new layer based on a Media Stream."),
 		GetDefault<UDMMaterialValueMediaStream>()->GetComponentIcon(),
 		FUIAction(
 			FExecuteAction::CreateRaw(this,
