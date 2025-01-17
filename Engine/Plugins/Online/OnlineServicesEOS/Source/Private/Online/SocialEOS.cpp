@@ -4,7 +4,7 @@
 
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOS.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
 
@@ -434,6 +434,11 @@ void FSocialEOS::HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data
 
 		BroadcastRelationshipUpdated(LocalAccountId, FriendAccountId, EOSEFriendStatusToERelationship(PreviousStatus), EOSEFriendStatusToERelationship(CurrentStatus));
 	});
+}
+
+FAccountId FSocialEOS::FindAccountId(const EOS_EpicAccountId EpicAccountId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), EpicAccountId);
 }
 
 /* UE::Online */ }

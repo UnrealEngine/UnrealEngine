@@ -34,7 +34,7 @@ struct FEOSExternalAuthTranslationTraits
 	EOS_ELinkAccountFlags LinkAccountFlags = EOS_ELinkAccountFlags::EOS_LA_NoFlags;
 };
 
-class FEOSAuthLoginOptionsCommon : public EOS_Auth_LoginOptions
+class ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon : public EOS_Auth_LoginOptions
 {
 public:
 	FEOSAuthLoginOptionsCommon(const FEOSAuthLoginOptionsCommon&) = delete;
@@ -57,4 +57,5 @@ protected:
 	TArray<char> IdUtf8;
 	TArray<char> TokenUtf8;
 };
+
 }

@@ -36,6 +36,8 @@ public:
 protected:
 	void HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data);
 
+	FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId);
+
 	TMap<FAccountId, TMap<FAccountId, TSharedRef<FFriend>>> FriendsLists;
 	EOS_HFriends FriendsHandle = nullptr;
 	EOS_HUI UIHandle = nullptr;

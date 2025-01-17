@@ -22,6 +22,7 @@ public class OnlineServicesEOS : ModuleRules
 				"CoreUObject",
 				"EOSSDK",
 				"EOSShared",
+				"OnlineServicesEpicCommon"
 			}
 		);
 	}

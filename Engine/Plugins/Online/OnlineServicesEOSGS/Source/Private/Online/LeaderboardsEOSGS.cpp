@@ -5,7 +5,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOSGS.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
 
@@ -142,7 +142,9 @@ void QueryLeaderboardsEOS(EOS_HLeaderboards LeaderboardsHandle, const FAccountId
 	EOS_Async(EOS_Leaderboards_QueryLeaderboardRanks, LeaderboardsHandle, Options, MoveTemp(Promise));
 }
 
-void ReadEntriesInRange(EOS_HLeaderboards LeaderboardsHandle, uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries)
+}
+
+void FLeaderboardsEOSGS::ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries)
 {
 	for (uint32 i = StartIndex; i <= EndIndex; ++i)
 	{
@@ -156,15 +158,13 @@ void ReadEntriesInRange(EOS_HLeaderboards LeaderboardsHandle, uint32 StartIndex,
 		if (CopyResult == EOS_EResult::EOS_Success)
 		{
 			FLeaderboardEntry& LeaderboardEntry = OutEntries.Emplace_GetRef();
-			LeaderboardEntry.AccountId = FindAccountIdChecked(LeaderboardRecord->UserId);
+			LeaderboardEntry.AccountId = FindAccountIdChecked(Services.GetServicesProvider(), LeaderboardRecord->UserId);
 			LeaderboardEntry.Rank = LeaderboardRecord->Rank;
 			LeaderboardEntry.Score = LeaderboardRecord->Score;
 
 			EOS_Leaderboards_LeaderboardRecord_Release(LeaderboardRecord);
 		}
 	}
-}
-
 }
 
 TOnlineAsyncOpHandle<FReadEntriesAroundRank> FLeaderboardsEOSGS::ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params)
@@ -204,7 +204,7 @@ TOnlineAsyncOpHandle<FReadEntriesAroundRank> FLeaderboardsEOSGS::ReadEntriesArou
 			int32 StartIndex = Params.Rank;
 			int32 EndIndex = StartIndex + Params.Limit;
 			EndIndex = FMath::Clamp(EndIndex, 0, EOS_LEADERBOARD_MAX_ENTRIES-1);
-			Private::ReadEntriesInRange(LeaderboardsHandle, StartIndex, EndIndex, Result.Entries);
+			ReadEntriesInRange(StartIndex, EndIndex, Result.Entries);
 			InAsyncOp.SetResult(MoveTemp(Result));
 		})
 		.Enqueue(GetSerialQueue());
@@ -259,7 +259,7 @@ TOnlineAsyncOpHandle<FReadEntriesAroundUser> FLeaderboardsEOSGS::ReadEntriesArou
 				StartIndex = FMath::Clamp(StartIndex, 0, EOS_LEADERBOARD_MAX_ENTRIES - 1);
 				int32 EndIndex = StartIndex + Params.Limit;
 				EndIndex = FMath::Clamp(EndIndex, 0, EOS_LEADERBOARD_MAX_ENTRIES - 1);
-				Private::ReadEntriesInRange(LeaderboardsHandle, StartIndex, EndIndex, Result.Entries);
+				ReadEntriesInRange(StartIndex, EndIndex, Result.Entries);
 
 				EOS_Leaderboards_LeaderboardRecord_Release(LeaderboardRecord);
 			}

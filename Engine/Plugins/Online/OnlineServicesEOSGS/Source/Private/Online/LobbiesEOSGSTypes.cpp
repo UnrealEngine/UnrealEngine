@@ -4,7 +4,7 @@
 
 #include "EOSShared.h"
 #include "Online/AuthEOSGS.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineUtils.h"
 #include <eos_lobby.h>
@@ -922,7 +922,7 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyInviteDataEOS>>> FLobbyInvi
 		}
 
 		// Once the lobby data has been resolved the FAccountId for the sender is expected to be in the AccountID cache.
-		const FAccountId SenderAccountId = FindAccountId(Sender);
+		const FAccountId SenderAccountId = FindAccountId(LocalAccountId.GetOnlineServicesType(), Sender);
 		if (!SenderAccountId.IsValid())
 		{
 			UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyInviteDataEOS::CreateFromInviteId] Failed: Unable to find account id for sender. User[%s], InviteId[%s], Lobby[%s]"),

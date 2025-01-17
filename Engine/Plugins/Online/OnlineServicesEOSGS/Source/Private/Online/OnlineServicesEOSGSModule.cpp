@@ -2,6 +2,7 @@
 
 #include "Online/OnlineServicesEOSGSModule.h"
 
+#include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
@@ -34,11 +35,23 @@ int FOnlineServicesEOSGSModule::GetRegistryPriority()
 
 void FOnlineServicesEOSGSModule::StartupModule()
 {
+	const bool bEnableEOSSplitPlugins = FParse::Param(FCommandLine::Get(), TEXT("EnableEOSSplitPlugins"));
+	if (bEnableEOSSplitPlugins)
+	{
+		FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesEpicGameInternal"));
+		FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesEpicAccountInternal"));
+
+		UE_LOG(LogOnlineServices, Verbose, TEXT("EnableEOSSplitPlugins launch parameter detected. Loading OnlineServicesEpicGameInternal and OnlineServicesEpicAccountInternal modules. Skipping FOnlineServicesEOSGSModule startup."));
+		return;
+	}
+
 	FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesInterface"));
 	FModuleManager::Get().LoadModuleChecked(TEXT("EOSShared"));
 
 	FOnlineServicesRegistry::Get().RegisterServicesFactory(EOnlineServices::Epic, MakeUnique<FOnlineServicesFactoryEOSGS>(), GetRegistryPriority());
-	FOnlineIdRegistryRegistry::Get().RegisterAccountIdRegistry(EOnlineServices::Epic, &FOnlineAccountIdRegistryEOSGS::Get(), GetRegistryPriority());
+
+	static FOnlineAccountIdRegistryEOSGS AccountIdRegistry(EOnlineServices::Epic);
+	FOnlineIdRegistryRegistry::Get().RegisterAccountIdRegistry(EOnlineServices::Epic, &AccountIdRegistry, GetRegistryPriority());
 	FOnlineIdRegistryRegistry::Get().RegisterSessionIdRegistry(EOnlineServices::Epic, &FOnlineSessionIdRegistryEOSGS::Get(), GetRegistryPriority());
 	FOnlineIdRegistryRegistry::Get().RegisterSessionInviteIdRegistry(EOnlineServices::Epic, &FOnlineSessionInviteIdRegistryEOSGS::Get(), GetRegistryPriority());
 

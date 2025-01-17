@@ -17,6 +17,21 @@ FOnlineAccountIdRegistryEOSGS::FOnlineAccountIdRegistryEOSGS()
 
 }
 
+FOnlineAccountIdRegistryEOSGS::FOnlineAccountIdRegistryEOSGS(EOnlineServices Services)
+	: Registry(Services)
+{
+
+}
+
+FAccountId FOnlineAccountIdRegistryEOSGS::FindOrAddAccountId(const EOS_ProductUserId ProductUserId)
+{
+	if (ensure(EOS_ProductUserId_IsValid(ProductUserId)))
+	{
+		return Registry.FindOrAddHandle(ProductUserId);
+	}
+	return Registry.GetInvalidHandle();
+}
+
 FAccountId FOnlineAccountIdRegistryEOSGS::FindAccountId(const EOS_ProductUserId ProductUserId) const
 {
 	return Registry.FindHandle(ProductUserId);
@@ -83,29 +98,22 @@ FAccountId FOnlineAccountIdRegistryEOSGS::FromReplicationData(const TArray<uint8
 
 IOnlineAccountIdRegistryEOSGS& FOnlineAccountIdRegistryEOSGS::GetRegistered()
 {
-	IOnlineAccountIdRegistry* Registry = FOnlineIdRegistryRegistry::Get().GetAccountIdRegistry(EOnlineServices::Epic);
+	return FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices::Epic);
+}
+
+IOnlineAccountIdRegistryEOSGS& FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices Services)
+{
+	check(Services == EOnlineServices::Epic || Services == EOnlineServices::EpicGame);
+
+	IOnlineAccountIdRegistry* Registry = FOnlineIdRegistryRegistry::Get().GetAccountIdRegistry(Services);
 	check(Registry);
+	
 	return *static_cast<IOnlineAccountIdRegistryEOSGS*>(Registry);
-}
-
-FOnlineAccountIdRegistryEOSGS& FOnlineAccountIdRegistryEOSGS::Get()
-{
-	static FOnlineAccountIdRegistryEOSGS Instance;
-	return Instance;
-}
-
-FAccountId FOnlineAccountIdRegistryEOSGS::FindOrAddAccountId(const EOS_ProductUserId ProductUserId)
-{
-	if (ensure(EOS_ProductUserId_IsValid(ProductUserId)))
-	{
-		return Registry.FindOrAddHandle(ProductUserId);
-	}
-	return Registry.GetInvalidHandle();
 }
 
 EOS_ProductUserId GetProductUserId(const FAccountId& AccountId)
 {
-	return FOnlineAccountIdRegistryEOSGS::GetRegistered().GetProductUserId(AccountId);
+	return FOnlineAccountIdRegistryEOSGS::GetRegistered(AccountId.GetOnlineServicesType()).GetProductUserId(AccountId);
 }
 
 EOS_ProductUserId GetProductUserIdChecked(const FAccountId& AccountId)
@@ -117,12 +125,22 @@ EOS_ProductUserId GetProductUserIdChecked(const FAccountId& AccountId)
 
 FAccountId FindAccountId(const EOS_ProductUserId ProductUserId)
 {
-	return FOnlineAccountIdRegistryEOSGS::GetRegistered().FindAccountId(ProductUserId);
+	return FindAccountId(EOnlineServices::Epic, ProductUserId);
+}
+
+FAccountId FindAccountId(EOnlineServices Services, const EOS_ProductUserId ProductUserId)
+{
+	return FOnlineAccountIdRegistryEOSGS::GetRegistered(Services).FindAccountId(ProductUserId);
 }
 
 FAccountId FindAccountIdChecked(const EOS_ProductUserId ProductUserId)
 {
-	FAccountId Result = FindAccountId(ProductUserId);
+	return FindAccountIdChecked(EOnlineServices::Epic, ProductUserId);
+}
+
+FAccountId FindAccountIdChecked(EOnlineServices Services, const EOS_ProductUserId ProductUserId)
+{
+	FAccountId Result = FindAccountId(Services, ProductUserId);
 	check(Result.IsValid());
 	return Result;
 }

@@ -30,6 +30,8 @@ public:
 	virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
 
 private:
+	void ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries);
+
 	EOS_HLeaderboards LeaderboardsHandle = nullptr;
 };
 

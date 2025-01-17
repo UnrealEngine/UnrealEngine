@@ -38,6 +38,8 @@ public:
 protected:
 	void HandleAchievementsUnlocked(const EOS_Achievements_OnAchievementsUnlockedCallbackV2Info* Data);
 
+	FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
+
 	EOS_HAchievements AchievementsHandle = nullptr;
 
 	using FAchievementDefinitionMap = TMap<FString, FAchievementDefinition>;

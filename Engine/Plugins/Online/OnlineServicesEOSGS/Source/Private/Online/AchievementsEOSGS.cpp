@@ -6,7 +6,7 @@
 #include "IEOSSDKManager.h"
 #include "Online/AchievementsErrors.h"
 #include "Online/AuthEOSGS.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
 
@@ -430,6 +430,11 @@ void FAchievementsEOSGS::HandleAchievementsUnlocked(const EOS_Achievements_OnAch
 
 		OnAchievementStateUpdatedEvent.Broadcast(EventParams);
 	}
+}
+
+FAccountId FAchievementsEOSGS::FindAccountId(const EOS_ProductUserId ProductUserId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), ProductUserId);
 }
 
 /* UE::Online */ }

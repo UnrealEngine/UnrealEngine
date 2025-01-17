@@ -30,11 +30,8 @@ FOnlineServicesEOSGS::FOnlineServicesEOSGS(FName InInstanceName, FName InInstanc
 
 bool FOnlineServicesEOSGS::PreInit()
 {
-	FOnlineServicesEOSGSPlatformFactory& PlatformFactory = FOnlineServicesEOSGSPlatformFactory::Get();
-	EOSPlatformHandle = PlatformFactory.CreatePlatform(InstanceName, InstanceConfigName);
-	if (!EOSPlatformHandle)
+	if(!Super::PreInit())
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] InstanceName=%s InstanceConfigName=%s EOSPlatformHandle=nullptr."), __FUNCTION__, *InstanceName.ToString(), *InstanceConfigName.ToString());
 		return false;
 	}
 	
@@ -56,6 +53,7 @@ bool FOnlineServicesEOSGS::PreInit()
 void FOnlineServicesEOSGS::Destroy()
 {
 	Super::Destroy();
+
 #if WITH_ENGINE
 	if (SocketSubsystem)
 	{

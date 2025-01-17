@@ -32,6 +32,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "OnlineServicesEpicCommon",
+			"Enabled": true
+		},
+		{
 			"Name": "OnlineServices",
 			"Enabled": true
 		},

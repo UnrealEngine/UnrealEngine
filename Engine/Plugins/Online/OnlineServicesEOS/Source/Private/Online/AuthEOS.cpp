@@ -9,7 +9,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthErrors.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
 #include "Online/OnlineUtils.h"
@@ -51,7 +51,7 @@ namespace ELinkAccountTag
 const FName InternalAccount = TEXT("InternalAccount");
 }
 
-FAuthEOS::FAuthEOS(FOnlineServicesEOS& InServices)
+FAuthEOS::FAuthEOS(FOnlineServicesCommon& InServices)
 	: Super(InServices)
 {
 }
@@ -60,7 +60,7 @@ void FAuthEOS::Initialize()
 {
 	Super::Initialize();
 
-	UserInfoHandle = EOS_Platform_GetUserInfoInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
+	UserInfoHandle = EOS_Platform_GetUserInfoInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(UserInfoHandle != nullptr);
 }
 
@@ -740,7 +740,7 @@ TFuture<TArray<FAccountId>> FAuthEOS::ResolveAccountIds(const FAccountId& LocalA
 
 	// If we failed to find all the handles, we need to query, which requires a valid LocalAccountId
 	// Note this is unavailable on Dedicated Servers as well, unlike EOS_Connect_QueryProductUserIdMappings
-	if (!ValidateOnlineId(LocalAccountId))
+	if (!FOnlineAccountIdRegistryEOS::ValidateOnlineId(LocalAccountId))
 	{
 		checkNoEntry();
 		return MakeFulfilledPromise<TArray<FAccountId>>().GetFuture();
@@ -843,7 +843,7 @@ TFuture<TArray<FAccountId>> FAuthEOS::ResolveAccountIds(const FAccountId& LocalA
 	}
 
 	// If we failed to find all the handles, we need to query, which requires a valid LocalAccountId
-	if (!(IsRunningDedicatedServer() || ValidateOnlineId(LocalAccountId)))
+	if (!(IsRunningDedicatedServer() || FOnlineAccountIdRegistryEOS::ValidateOnlineId(LocalAccountId)))
 	{
 		checkNoEntry();
 		return MakeFulfilledPromise<TArray<FAccountId>>().GetFuture();
@@ -951,6 +951,16 @@ TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EO
 FAccountId FAuthEOS::CreateAccountId(const EOS_EpicAccountId EpicAccountId, const EOS_ProductUserId ProductUserId)
 {
 	return FOnlineAccountIdRegistryEOS::Get().FindOrAddAccountId(EpicAccountId, ProductUserId);
+}
+
+FAccountId FAuthEOS::FindAccountId(const EOS_ProductUserId ProductUserId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), ProductUserId);
+}
+
+FAccountId FAuthEOS::FindAccountId(const EOS_EpicAccountId EpicAccountId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), EpicAccountId);
 }
 
 /* UE::Online */ }

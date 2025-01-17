@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Online/OnlineServicesCommon.h"
+#include "Online/OnlineServicesEpicCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME
@@ -17,14 +17,15 @@ using IEOSPlatformHandlePtr = TSharedPtr<class IEOSPlatformHandle>;
 
 namespace UE::Online {
 
-class ONLINESERVICESEOSGS_API FOnlineServicesEOSGS : public FOnlineServicesCommon
+class ONLINESERVICESEOSGS_API FOnlineServicesEOSGS : public FOnlineServicesEpicCommon
 {
 public:
-	using Super = FOnlineServicesCommon;
+	using Super = FOnlineServicesEpicCommon;
 
 	FOnlineServicesEOSGS(FName InstanceName, FName InstanceConfigName);
 	virtual ~FOnlineServicesEOSGS() = default;
 
+	virtual bool PreInit() override;
 	virtual void Destroy() override;
 	virtual void RegisterComponents() override;
 	virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
@@ -36,7 +37,7 @@ public:
 	static const TCHAR* GetConfigNameStatic() { return GetServiceConfigNameStatic(); }
 	static const TCHAR* GetServiceConfigNameStatic() { return TEXT("EOS"); }
 
-	bool PreInit();
+
 
 protected:
 	IEOSPlatformHandlePtr EOSPlatformHandle;

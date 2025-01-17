@@ -5,7 +5,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOS.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
 
@@ -724,6 +724,11 @@ void FPresenceEOS::HandlePresenceChanged(const EOS_Presence_PresenceChangedCallb
 		TArray<EOS_EpicAccountId>& PendingPresenceUpdateArray = PendingPresenceUpdates.FindOrAdd(Data->LocalUserId);
 		PendingPresenceUpdateArray.Add(Data->PresenceUserId);
 	}
+}
+
+FAccountId FPresenceEOS::FindAccountId(const EOS_EpicAccountId EpicAccountId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), EpicAccountId);
 }
 
 /* UE::Online */ }

@@ -8,7 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "Online/AuthErrors.h"
 #include "Online/EOSAuthLoginOptionsCommon.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
 #include "Online/OnlineUtils.h"
@@ -437,7 +437,7 @@ void FAccountInfoRegistryEOS::DoUnregister(const TSharedRef<FAccountInfo>& Accou
 	}
 }
 
-FAuthEOSGS::FAuthEOSGS(FOnlineServicesEOSGS& InServices)
+FAuthEOSGS::FAuthEOSGS(FOnlineServicesCommon& InServices)
 	: Super(InServices)
 {
 }
@@ -446,10 +446,10 @@ void FAuthEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	AuthHandle = EOS_Platform_GetAuthInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
+	AuthHandle = EOS_Platform_GetAuthInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(AuthHandle != nullptr);
 
-	ConnectHandle = EOS_Platform_GetConnectInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
+	ConnectHandle = EOS_Platform_GetConnectInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(ConnectHandle != nullptr);
 
 	RegisterHandlers();
@@ -1514,7 +1514,7 @@ void FAuthEOSGS::InitializeConnectLoginRecoveryTimer(const TSharedRef<FAccountIn
 
 FAccountId FAuthEOSGS::CreateAccountId(const EOS_ProductUserId ProductUserId)
 {
-	return FOnlineAccountIdRegistryEOSGS::Get().FindOrAddAccountId(ProductUserId);
+	return FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
 }
 
 FAuthEOSGS::FUserScopedData* FAuthEOSGS::GetUserScopedData(FPlatformUserId PlatformUserId)

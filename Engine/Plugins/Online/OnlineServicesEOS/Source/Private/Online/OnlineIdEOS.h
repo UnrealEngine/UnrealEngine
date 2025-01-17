@@ -35,6 +35,7 @@ public:
 	// End IOnlineAccountIdRegistry
 
 	// Begin IOnlineAccountRegistryEOSGS
+	virtual FAccountId FindOrAddAccountId(const EOS_ProductUserId ProductUserId) override;
 	virtual FAccountId FindAccountId(const EOS_ProductUserId ProductUserId) const override;
 	virtual EOS_ProductUserId GetProductUserId(const FAccountId& AccountId) const override;
 	// End IOnlineAccountRegistryEOSGS
@@ -46,6 +47,12 @@ public:
 	FOnlineAccountIdDataEOS GetAccountIdData(const FAccountId& AccountId) const;
 
 	static FOnlineAccountIdRegistryEOS& Get();
+
+	template<typename IdType>
+	static inline bool ValidateOnlineId(const TOnlineId<IdType> OnlineId)
+	{
+		return OnlineId.IsValid() && (OnlineId.GetOnlineServicesType() == EOnlineServices::Epic);
+	}
 
 private:
 	friend class FAuthEOS;

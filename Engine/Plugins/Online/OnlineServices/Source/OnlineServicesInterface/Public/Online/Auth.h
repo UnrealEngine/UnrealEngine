@@ -192,6 +192,24 @@ struct FAuthLogout
 	};
 };
 
+struct FAuthCreateAccount
+{
+	static constexpr TCHAR Name[] = TEXT("CreateAccount");
+
+	struct Params
+	{
+		/** The PlatformUserId of the Local User making the request. */
+		FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
+		/** The id associated with external auth data used to continue a previous login attempt. */
+		FLoginContinuationId ContinuationId;
+	};
+
+	struct Result
+	{
+		TSharedRef<const FAccountInfo> AccountInfo;
+	};
+};
+
 struct FAuthLinkAccount
 {
 	static constexpr TCHAR Name[] = TEXT("LinkAccount");
@@ -452,7 +470,7 @@ public:
 	 * 
 	 * Returns Errors::InvalidUser when no user has been associated with the provided credentials.
 	 * GetLinkAccountContinuationId can then be used to retrieve a continuance token which can be
-	 * used to call LinkAccount to associate credentials with the service.
+	 * passed to either CreateAccount or LinkAccount.
 	 */
 	virtual TOnlineAsyncOpHandle<FAuthLogin> Login(FAuthLogin::Params&& Params) = 0;
 
@@ -460,6 +478,11 @@ public:
 	 * Concludes the auth session for the local user.
 	 */
 	virtual TOnlineAsyncOpHandle<FAuthLogout> Logout(FAuthLogout::Params&& Params) = 0;
+
+	/**
+	* Create a new account and link it to an external auth method using a continuation token from a previous login attempt.
+	*/
+	virtual TOnlineAsyncOpHandle<FAuthCreateAccount> CreateAccount(FAuthCreateAccount::Params&& Params) = 0;
 
 	/**
 	 * Link a logged in account to an external auth method using a continuation token from a previous login attempt.
@@ -629,6 +652,15 @@ BEGIN_ONLINE_STRUCT_META(FAuthLogout::Params)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FAuthLogout::Result)
+END_ONLINE_STRUCT_META()
+
+BEGIN_ONLINE_STRUCT_META(FAuthCreateAccount::Params)
+	ONLINE_STRUCT_FIELD(FAuthCreateAccount::Params, PlatformUserId),
+	ONLINE_STRUCT_FIELD(FAuthCreateAccount::Params, ContinuationId)
+END_ONLINE_STRUCT_META()
+
+BEGIN_ONLINE_STRUCT_META(FAuthCreateAccount::Result)
+	ONLINE_STRUCT_FIELD(FAuthCreateAccount::Result, AccountInfo)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FAuthLinkAccount::Params)

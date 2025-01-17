@@ -2,6 +2,7 @@
 
 #include "Online/OnlineServicesEOSModule.h"
 
+#include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
 #include "Online/OnlineExecHandler.h"
 #include "Online/OnlineIdEOS.h"
@@ -34,6 +35,13 @@ int FOnlineServicesEOSModule::GetRegistryPriority()
 
 void FOnlineServicesEOSModule::StartupModule()
 {
+	const bool bEnableEOSSplitPlugins = FParse::Param(FCommandLine::Get(), TEXT("EnableEOSSplitPlugins"));
+	if (bEnableEOSSplitPlugins)
+	{
+		UE_LOG(LogOnlineServices, Verbose, TEXT("EnableEOSSplitPlugins launch parameter detected. Skipping FOnlineServicesEOSModule startup."));
+		return;
+	}
+
 	FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesEOSGS"));
 
 	// Making sure we load the module at this point will avoid errors while cooking

@@ -12,6 +12,7 @@ public class OnlineServicesEOSGS : ModuleRules
 				"Core",
 				"EOSSDK",
 				"OnlineServicesInterface",
+				"OnlineServicesEpicCommon",
 				"OnlineServicesCommon",
 				"OnlineServicesCommonEngineUtils",
 				"OnlineBase",

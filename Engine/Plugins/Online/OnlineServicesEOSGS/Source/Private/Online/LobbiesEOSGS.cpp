@@ -5,7 +5,7 @@
 #include "EOSShared.h"
 #include "Online/AuthEOSGS.h"
 #include "Online/LobbiesEOSGSTypes.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
 
@@ -2125,6 +2125,11 @@ TOnlineAsyncOpHandle<FLobbiesProcessLobbyNotificationImpl> FLobbiesEOSGS::Proces
 	.Enqueue(GetSerialQueue());
 
 	return Op->GetHandle();
+}
+
+FAccountId FLobbiesEOSGS::FindAccountId(const EOS_ProductUserId ProductUserId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), ProductUserId);
 }
 
 /* UE::Online */ }

@@ -191,7 +191,7 @@ class ONLINESERVICESEOSGS_API FAuthEOSGS : public FAuthCommon
 public:
 	using Super = FAuthCommon;
 
-	FAuthEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
+	FAuthEOSGS(FOnlineServicesCommon& InOwningSubsystem);
 	virtual ~FAuthEOSGS() = default;
 
 	// Begin IOnlineComponent

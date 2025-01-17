@@ -85,6 +85,7 @@ void FAuthCommon::RegisterCommands()
 {
 	RegisterCommand(&FAuthCommon::Login);
 	RegisterCommand(&FAuthCommon::Logout);
+	RegisterCommand(&FAuthCommon::CreateAccount);
 	RegisterCommand(&FAuthCommon::LinkAccount);
 	RegisterCommand(&FAuthCommon::ModifyAccountAttributes);
 	RegisterCommand(&FAuthCommon::QueryExternalServerAuthTicket);
@@ -110,6 +111,13 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthCommon::Login(FAuthLogin::Params&& Params)
 TOnlineAsyncOpHandle<FAuthLogout> FAuthCommon::Logout(FAuthLogout::Params&& Params)
 {
 	TOnlineAsyncOpRef<FAuthLogout> Operation = GetOp<FAuthLogout>(MoveTemp(Params));
+	Operation->SetError(Errors::NotImplemented());
+	return Operation->GetHandle();
+}
+
+TOnlineAsyncOpHandle<FAuthCreateAccount> FAuthCommon::CreateAccount(FAuthCreateAccount::Params&& Params)
+{
+	TOnlineAsyncOpRef<FAuthCreateAccount> Operation = GetOp<FAuthCreateAccount>(MoveTemp(Params));
 	Operation->SetError(Errors::NotImplemented());
 	return Operation->GetHandle();
 }

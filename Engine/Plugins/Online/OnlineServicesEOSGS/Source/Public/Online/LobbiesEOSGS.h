@@ -215,6 +215,8 @@ private:
 	void HandleLobbyInviteAccepted(const EOS_Lobby_LobbyInviteAcceptedCallbackInfo* Data);
 	void HandleJoinLobbyAccepted(const EOS_Lobby_JoinLobbyAcceptedCallbackInfo* Data);
 
+	FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
+
 protected:
 #if !UE_BUILD_SHIPPING
 	static void CheckMetadata();

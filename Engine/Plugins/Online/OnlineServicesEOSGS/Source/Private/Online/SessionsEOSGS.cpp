@@ -7,7 +7,7 @@
 #include "Online/AuthEOSGS.h"
 #include "Online/LobbiesCommonTypes.h"
 #include "Online/NboSerializerEOSGSSvc.h"
-#include "Online/OnlineErrorEOSGS.h"
+#include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineServicesEOSGS.h"
 #include "Online/SessionsEOSGSTypes.h"
 
@@ -1621,6 +1621,11 @@ void FSessionsEOSGS::ReadSessionFromPacket(FNboSerializeFromBuffer& Packet, FSes
 	SerializeFromBuffer(Packet, Session.OwnerAccountId);
 	SerializeFromBuffer(Packet, Session.SessionInfo.SessionId);
 	SerializeFromBuffer(Packet, Session.SessionMembers);
+}
+
+FAccountId FSessionsEOSGS::FindAccountId(const EOS_ProductUserId ProductUserId)
+{
+	return UE::Online::FindAccountId(Services.GetServicesProvider(), ProductUserId);
 }
 
 /* UE::Online */ }

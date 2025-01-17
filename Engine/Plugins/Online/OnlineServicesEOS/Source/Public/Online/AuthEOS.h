@@ -21,7 +21,7 @@ class ONLINESERVICESEOS_API FAuthEOS : public FAuthEOSGS
 public:
 	using Super = FAuthEOSGS;
 
-	FAuthEOS(FOnlineServicesEOS& InOwningSubsystem);
+	FAuthEOS(FOnlineServicesCommon& InOwningSubsystem);
 	virtual ~FAuthEOS() = default;
 
 	// Begin IOnlineComponent
@@ -51,6 +51,9 @@ public:
 protected:
 	void ProcessSuccessfulLogin(TOnlineAsyncOp<FAuthLogin>& InAsyncOp);
 	void OnEASLoginStatusChanged(FAccountId LocalAccountId, ELoginStatus PreviousStatus, ELoginStatus CurrentStatus);
+
+	FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
+	FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId);
 
 	static FAccountId CreateAccountId(const EOS_EpicAccountId EpicAccountId, const EOS_ProductUserId ProductUserId);
 

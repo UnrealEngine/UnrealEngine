@@ -279,6 +279,8 @@ private:
 	virtual void AppendSessionToPacket(FNboSerializeToBuffer& Packet, const FSessionLAN& Session) override;
 	virtual void ReadSessionFromPacket(FNboSerializeFromBuffer& Packet, FSessionLAN& Session) override;
 
+	FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
+
 protected:
 	EOS_HSessions SessionsHandle = nullptr;
 

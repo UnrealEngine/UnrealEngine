@@ -40,6 +40,8 @@ protected:
 
 	void HandlePresenceChanged(const EOS_Presence_PresenceChangedCallbackInfo* Data);
 
+	FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId);
+
 	EOS_HPresence PresenceHandle = nullptr;
 
 	/** Login status changed event handle */
