@@ -2639,6 +2639,13 @@ bool UObject::IsInBlueprint() const
 
 void UObject::DestroyNonNativeProperties()
 {
+	if (HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+	{
+		// Object was constructed in a transaction that was aborted.
+		// Return as the object is unlikely to be in a valid state.
+		return;
+	}
+
 	// Destroy properties that won't be destroyed by the native destructor
 	GetClass()->DestroyPersistentUberGraphFrame(this);
 

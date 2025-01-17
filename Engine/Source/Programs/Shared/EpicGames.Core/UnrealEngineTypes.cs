@@ -685,6 +685,21 @@ namespace EpicGames.Core
 		ReachabilityFlag2 = 1 << 2,
 
 		/// <summary>
+		/// Object was constructed in an AutoRTFM transaction that has been aborted
+		/// </summary>
+		AutoRTFMConstructionAborted = 1 << 17,
+
+		/// <summary>
+		/// Object is no longer owned by this process
+		/// </summary>
+		Remote = 1 << 18,
+
+		/// <summary>
+		/// Object referenced by remote process
+		/// </summary>
+		RemoteReference = 1 << 19,
+		
+		/// <summary>
 		/// Object is ready to be imported by another package during loading
 		/// </summary>
 		LoaderImport = 1 << 20,
@@ -693,6 +708,11 @@ namespace EpicGames.Core
 		/// Garbage from logical point of view and should not be referenced. This flag is mirrored in EObjectFlags as RF_Garbage for performance
 		/// </summary>
 		Garbage = 1 << 21,
+
+		/// <summary>
+		/// Object is being asynchronously loaded
+		/// </summary>
+		AsyncLoadingPhase1 = 1 << 22,
 
 		/// <summary>
 		/// External reference to object in cluster exists

@@ -3834,6 +3834,17 @@ UObject* StaticAllocateObject
 #endif
 				RemoteId);
 		};
+		if (!bWasConstructedOnOldObject)
+		{
+			// If the object was freshly constructed inside a transaction, then
+			// mark the AutoRTFMConstructionAborted bit if the transaction is
+			// aborted. This is used to prevent aborted objects from being
+			// returned from global lists, e.g. ForEachObjectOfClass().
+			UE_AUTORTFM_ONABORT(Obj)
+			{
+				Obj->SetInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted);
+			};
+		}
 	}
 	else
 	{

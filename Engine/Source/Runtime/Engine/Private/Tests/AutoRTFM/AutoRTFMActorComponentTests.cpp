@@ -143,6 +143,17 @@ private:
 	const int32 TestLine;
 };
 
+// Calls ForEachObjectOfClass() to count the number of AAutoRTFMTestActor instances currently alive.
+size_t CountAAutoRTFMTestActors()
+{
+	size_t Count = 0;
+	ForEachObjectOfClass(AAutoRTFMTestActor::StaticClass(), [&](UObject* const Obj)
+	{
+		Count++;
+	});
+	return Count;
+};
+
 // General tests for calling RegisterComponent() and UnregisterComponent() in transactions.
 // See: SOL-6709
 AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
@@ -534,6 +545,49 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructCameraShake) // SOL-7529
 
 	TestTrueExpr(nullptr == New);
 	TestTrueExpr(123 == Old->ShakeScale);
+}
+
+AUTORTFM_ACTOR_COMPONENT_TEST(ForEachObjectOfClass_Fresh)
+{
+	const size_t InitialCount = CountAAutoRTFMTestActors();
+
+	TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount);
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		AAutoRTFMTestActor* Object = NewObject<AAutoRTFMTestActor>();
+		TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1);
+		AutoRTFM::AbortTransaction();
+	});
+
+	TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount);
+}
+
+AUTORTFM_ACTOR_COMPONENT_TEST(ForEachObjectOfClass_Reconstructed)
+{
+	const size_t InitialCount = CountAAutoRTFMTestActors();
+	
+	TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount);
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FName Name = TEXT("MyObject");
+		UObject* Outer = static_cast<UObject*>(GetTransientPackage());
+		AAutoRTFMTestActor* Old = NewObject<AAutoRTFMTestActor>(Outer, Name);
+		TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AAutoRTFMTestActor* New = NewObject<AAutoRTFMTestActor>(Outer, Name);
+			TestTrueExpr(Old == New);
+			TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
+			AutoRTFM::AbortTransaction();
+		});
+
+		TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
+	});
+
+	TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
 }
 
 }  // anonymous namespace
