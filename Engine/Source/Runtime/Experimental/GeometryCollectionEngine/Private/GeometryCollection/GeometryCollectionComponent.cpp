@@ -4978,7 +4978,10 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 			InitializeEmbeddedGeometry();
 		}
 
-		InitializeCustomRenderer();
+		if (IsRegistered())
+		{
+			InitializeCustomRenderer();
+		}
 
 		if (CustomRenderer)
 		{
