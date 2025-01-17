@@ -176,7 +176,7 @@ namespace EpicGames.Core
 			{
 				Task Callback(ReadOnlyMemory<byte> data)
 				{
-					hasher.Update(data.Span);
+					hasher.UpdateWithJoin(data.Span);
 					return Task.CompletedTask;
 				}
 
