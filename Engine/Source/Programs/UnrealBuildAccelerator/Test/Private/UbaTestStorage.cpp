@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaStorageClient.h"

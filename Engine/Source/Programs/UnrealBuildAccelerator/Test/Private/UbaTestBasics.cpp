@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFileAccessor.h"
 #include "UbaPathUtils.h"
@@ -11,6 +9,7 @@
 #include "UbaFile.h"
 #include "UbaLogger.h"
 #include "UbaRootPaths.h"
+#include "UbaTest.h"
 #include "UbaThread.h"
 #include "UbaTimer.h"
 #include "UbaDirectoryIterator.h"
@@ -27,7 +26,7 @@
 
 namespace uba
 {
-	bool TestTime(Logger& logger, const StringBufferBase& rootDir)
+	bool TestTime(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 #if 0
 		LoggerWithWriter consoleLogger(g_consoleLogWriter); (void)consoleLogger;
@@ -51,7 +50,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestEvents(Logger& logger, const StringBufferBase& rootDir)
+	bool TestEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		for (u32 i=0; i!=2; ++i)
 		{
@@ -97,7 +96,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestPaths(Logger& logger, const StringBufferBase& rootDir)
+	bool TestPaths(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		const tchar* workingDir = IsWindows ? TC("e:\\dev\\") : TC("/dev/bar/");
 		tchar buffer[1024];
@@ -138,7 +137,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestFiles(Logger& logger, const StringBufferBase& rootDir)
+	bool TestFiles(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		StringBuffer<> testFileName(rootDir);
 		testFileName.Append(TC("UbaTestFile"));
@@ -257,7 +256,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestOverlappedIO(Logger& logger, const StringBufferBase& rootDir)
+	bool TestOverlappedIO(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		StringBuffer<> testFileName(rootDir);
 		testFileName.Append(TC("UbaTestFile"));
@@ -281,7 +280,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestMemoryBlock(Logger& logger, const StringBufferBase& rootDir)
+	bool TestMemoryBlock(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		{
 			MemoryBlock block(1024 * 1024);
@@ -303,7 +302,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestParseArguments(Logger& logger, const StringBufferBase& rootDir)
+	bool TestParseArguments(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		auto ParseArguments = [](Vector<TString>& a, const tchar* args) { uba::ParseArguments(args, [&](const tchar* arg, u32 argLen) { a.push_back({arg, argLen}); }); };
 
@@ -356,7 +355,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestBinaryWriter(Logger& logger, const StringBufferBase& rootDir)
+	bool TestBinaryWriter(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		auto testString = [&](const tchar* str)
 		{
@@ -388,7 +387,7 @@ namespace uba
 	}
 
 	#if PLATFORM_WINDOWS
-	bool TestKnownSystemFiles(Logger& logger, const StringBufferBase& rootDir)
+	bool TestKnownSystemFiles(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		for (auto systemFile : g_knownSystemFiles)
 			if (!IsKnownSystemFile(systemFile))
@@ -399,7 +398,7 @@ namespace uba
 	}
 	#endif
 
-	bool TestRootPaths(Logger& logger, const StringBufferBase& rootDir)
+	bool TestRootPaths(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		#if PLATFORM_WINDOWS
 		const tchar root1[] = TC("c:\\temp\\");
@@ -490,7 +489,7 @@ namespace uba
 	}
 #endif
 
-	bool TestBinDependencies(Logger& logger, const StringBufferBase& rootDir)
+	bool TestBinDependencies(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 
 #if PLATFORM_WINDOWS

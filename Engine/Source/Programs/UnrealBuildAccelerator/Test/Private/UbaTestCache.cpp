@@ -1,22 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "UbaCacheClient.h"
 #include "UbaCacheEntry.h"
 #include "UbaCacheServer.h"
+#include "UbaConfig.h"
 #include "UbaCompactTables.h"
+#include "UbaHashMap.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkServer.h"
 #include "UbaRootPaths.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
-#include "UbaHashMap.h"
+#include "UbaTest.h"
 
 namespace uba
 {
-	bool TestCacheEntry(Logger& logger, const StringBufferBase& rootDir)
+	bool TestCacheEntry(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		CacheEntries entries;
 
@@ -59,7 +59,7 @@ namespace uba
 		storage.InvalidateCachedFileInfo(GetKeyAndFixedName(fixedFilePath, fileName.data));
 	}
 
-	bool TestCompactPathTable(Logger& logger, const StringBufferBase& rootDir)
+	bool TestCompactPathTable(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		for (u32 version=0; version<=CacheBucketVersion; ++version)
 		{
@@ -93,7 +93,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestCompactCasKeyTable(Logger& logger, const StringBufferBase& rootDir)
+	bool TestCompactCasKeyTable(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		CompactCasKeyTable table;
 		u32 offset0 = table.AddNoLock(CasKeyZero, 0);
@@ -119,7 +119,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestHashTable(Logger& logger, const StringBufferBase& rootDir)
+	bool TestHashTable(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		{
 			MemoryBlock memoryBlock(1024*1024);

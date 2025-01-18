@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
+#include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaSessionServer.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageServer.h"
 #include "UbaStorageClient.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -257,7 +257,7 @@ namespace uba
 		const tchar* clangPath = TC("c:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\Llvm\\bin\\clang-cl.exe");
 #elif PLATFORM_MAC
 		StringBuffer<MaxPath> xcodePath;
-		ExecuteCommand(logger, "/usr/bin/xcrun -f clang++", xcodePath);
+		ExecuteCommand(logger, "/usr/bin/xcrun -r clang++", xcodePath);
 		const tchar* clangPath = xcodePath.data;
 #else
 		const tchar* clangPath = TC("/usr/bin/clang++");

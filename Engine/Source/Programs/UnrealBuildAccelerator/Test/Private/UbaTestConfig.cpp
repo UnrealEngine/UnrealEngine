@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "UbaConfig.h"
+#include "UbaLogger.h"
 #include "UbaPlatform.h"
 
 namespace uba
 {
-	bool TestLoadConfig(Logger& logger, const StringBufferBase& rootDir)
+	bool TestLoadConfig(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		static const char* configText =
 			"RootDir = \"e:\\foo\"\r\n"
@@ -39,7 +38,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestSaveConfig(Logger& logger, const StringBufferBase& rootDir)
+	bool TestSaveConfig(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		Vector<char> data;
 		{

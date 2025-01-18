@@ -1,14 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "UbaCrypto.h"
 #include "UbaLogger.h"
 #include "UbaStringBuffer.h"
 
 namespace uba
 {
-	bool TestCrypto(Logger& logger, const StringBufferBase& rootDir)
+	bool TestCrypto(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		u64 key128[] = { 0x1234567812345678llu, 0x1234567812345678llu };
 
