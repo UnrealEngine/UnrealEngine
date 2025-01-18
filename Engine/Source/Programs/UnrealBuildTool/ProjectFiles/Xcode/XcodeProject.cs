@@ -373,6 +373,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public bool bForDistribution = false;
 
 		/// <summary>
+		///  Used to force not using the entitlements
+		/// </summary>
+		public bool bNoEntitlements = false;
+
+		/// <summary>
 		/// Override for bundle identifier
 		/// </summary>
 		public string BundleIdentifier = "";
@@ -414,7 +419,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			return bIsAppBundle;
 		}
 
-		public UnrealData(FileReference XcodeProjectFileLocation, bool bIsForDistribution, string BundleID, string AppName, bool bMakeProjectPerTarget)
+		public UnrealData(FileReference XcodeProjectFileLocation, bool bIsForDistribution, bool bForceNoEntitlements, string BundleID, string AppName, bool bMakeProjectPerTarget)
 		{
 			// the .xcodeproj is actually a directory
 			this.XcodeProjectFileLocation = new DirectoryReference(XcodeProjectFileLocation.FullName);
@@ -428,6 +433,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			this.bMakeProjectPerTarget = bMakeProjectPerTarget;
 			bForDistribution = bIsForDistribution;
+			bNoEntitlements = bForceNoEntitlements;
 			BundleIdentifier = BundleID;
 			DisplayName = String.IsNullOrEmpty(AppName) ? "$(UE_PRODUCT_NAME)" : AppName;
 		}
@@ -2109,7 +2115,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 
 				// programs almost never want entitlements, so handle them specially
-				if (UnrealData.TargetRules.Type == TargetType.Program && !bUseEntitlementsForPrograms)
+				if ((UnrealData.bNoEntitlements) || (UnrealData.TargetRules.Type == TargetType.Program && !bUseEntitlementsForPrograms))
 				{
 					EntitlementsMetadata = null;
 				}
@@ -2348,14 +2354,15 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <param name="InitFilePath">The path to the project file on disk</param>
 		/// <param name="BaseDir">The base directory for files within this project</param>
 		/// <param name="bIsForDistribution">True for distribution builds</param>
+		/// <param name="bForceNoEntitlements">True to force disable entitlements</param>
 		/// <param name="BundleID">Override option for bundle identifier</param>
 		/// <param name="AppName"></param>
 		/// <param name="bMakeProjectPerTarget"></param>
 		/// <param name="SingleTargetName"></param>
-		public XcodeProjectFile(FileReference InitFilePath, DirectoryReference BaseDir, bool bIsForDistribution, string BundleID, string AppName, bool bMakeProjectPerTarget, string? SingleTargetName)
+		public XcodeProjectFile(FileReference InitFilePath, DirectoryReference BaseDir, bool bIsForDistribution, bool bForceNoEntitlements, string BundleID, string AppName, bool bMakeProjectPerTarget, string? SingleTargetName)
 			: base(InitFilePath, BaseDir)
 		{
-			UnrealData = new UnrealData(InitFilePath, bIsForDistribution, BundleID, AppName, bMakeProjectPerTarget);
+			UnrealData = new UnrealData(InitFilePath, bIsForDistribution, bForceNoEntitlements, BundleID, AppName, bMakeProjectPerTarget);
 
 			// create the container for all the files that will 
 			SharedFileCollection = new XcodeFileCollection(this);

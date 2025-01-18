@@ -44,6 +44,11 @@ namespace UnrealBuildTool
 		bool bForDistribution = false;
 
 		/// <summary>
+		/// Don't use entitlements
+		/// </summary>
+		bool bNoEntitlements = false;
+
+		/// <summary>
 		/// Override BundleID
 		/// </summary>
 		string BundleIdentifier = "";
@@ -102,10 +107,13 @@ namespace UnrealBuildTool
 			: base(InOnlyGameProject)
 		{
 			SingleGameProject = InOnlyGameProject;
-
 			if (CommandLine.HasOption("-distribution"))
 			{
 				bForDistribution = true;
+			}
+			if (CommandLine.HasOption("-noEntitlements"))
+			{
+				bNoEntitlements = true;
 			}
 			if (CommandLine.HasValue("-bundleID="))
 			{
@@ -204,7 +212,7 @@ namespace UnrealBuildTool
 			// unfortunately, we can't read the project configs now because we don't have enough information to 
 			// find the .uproject file for that would make this project (we could change the high level to pass it 
 			// down but it would touch all project generators - not worth it if we end up removing the legacy)
-			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, bForDistribution, BundleIdentifier, AppName, bMakeProjectPerTarget, SingleTargetName);
+			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, bForDistribution, bNoEntitlements, BundleIdentifier, AppName, bMakeProjectPerTarget, SingleTargetName);
 		}
 
 		private bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
