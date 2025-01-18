@@ -40,6 +40,7 @@ public class FractureEditor : ModuleRules
 				"PropertyEditor",
 				"GeometryCore",
 				"DataflowEngine",
+				"DataflowEditor",
 				"DynamicMesh",
 				"MeshDescription",
 				"StaticMeshDescription",

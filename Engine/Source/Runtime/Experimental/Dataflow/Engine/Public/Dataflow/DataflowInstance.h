@@ -112,6 +112,12 @@ public:
 
 	DATAFLOWENGINE_API void SyncVariables();
 
+	/** 
+	* Update the asset by re-evaluating the dataflow
+	* return true if the dataflow has been proeprly evaluated and the asset updated
+	*/
+	DATAFLOWENGINE_API bool UpdateOwnerAsset() const;
+
 #if WITH_EDITOR
 	DATAFLOWENGINE_API TSharedPtr<FStructOnScope> MakeStructOnScope() const;
 #endif 

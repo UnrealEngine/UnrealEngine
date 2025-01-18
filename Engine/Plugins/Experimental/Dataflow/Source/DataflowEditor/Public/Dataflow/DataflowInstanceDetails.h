@@ -28,7 +28,7 @@ class FDataflowInstanceDetailCustomization : public IDetailCustomization
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	FDataflowInstanceDetailCustomization(bool bOnlyShowVariableOverrides);
+	DATAFLOWEDITOR_API FDataflowInstanceDetailCustomization(bool bOnlyShowVariableOverrides);
 
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;

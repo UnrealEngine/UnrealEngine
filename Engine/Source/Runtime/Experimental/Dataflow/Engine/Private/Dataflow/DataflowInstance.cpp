@@ -2,6 +2,7 @@
 
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowObjectInterface.h"
 
 namespace UE::Dataflow::InstanceUtils
 {
@@ -358,4 +359,28 @@ const FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides() cons
 void FDataflowInstance::SyncVariables()
 {
 	VariableOverrides.SyncVariables();
+}
+
+bool FDataflowInstance::UpdateOwnerAsset() const
+{
+	if (DataflowAsset && DataflowAsset->Dataflow && Owner)
+	{
+		if (const TSharedPtr<FDataflowNode> Node = DataflowAsset->Dataflow->FindFilteredNode(FDataflowTerminalNode::StaticType(), DataflowTerminal))
+		{
+			if (const FDataflowTerminalNode* TerminalNode = Node->AsType<const FDataflowTerminalNode>())
+			{
+				UE::Dataflow::FEngineContext Context(Owner.Get());
+				// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
+				//       Therefore the Evaluate method has to be called for whichever value of bActive.
+				//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
+				TerminalNode->Evaluate(Context);
+				if (TerminalNode->IsActive() && Owner)
+				{
+					TerminalNode->SetAssetValue(Owner, Context);
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }

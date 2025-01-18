@@ -7,12 +7,14 @@
 #include "EditorModeManager.h"
 
 #include "Engine/Selection.h"
+#include "Dataflow/DataflowInstanceDetails.h"
 #include "FractureEditorMode.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "IDetailsView.h"
 #include "IDetailRootObjectCustomization.h"
+#include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -247,6 +249,73 @@ void FFractureEditorModeToolkit::UpdateAssetPanelFromSettings()
 	}
 }
 
+void FFractureEditorModeToolkit::CreateVariableOverrideDetailView()
+{
+	FDetailsViewArgs DetailsViewArgs;
+	{
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+		DetailsViewArgs.bHideSelectionTip = true;
+		DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+		DetailsViewArgs.bShowOptions = false;
+		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
+		DetailsViewArgs.bShowKeyablePropertiesOption = false;
+		DetailsViewArgs.bShowModifiedPropertiesOption = false;
+		DetailsViewArgs.bAllowFavoriteSystem = false;
+		DetailsViewArgs.bShowAnimatedPropertiesOption = false;
+	}
+
+	FStructureDetailsViewArgs StructureViewArgs;
+	{
+		StructureViewArgs.bShowObjects = true;
+		StructureViewArgs.bShowAssets = true;
+		StructureViewArgs.bShowClasses = true;
+		StructureViewArgs.bShowInterfaces = true;
+	}
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	OverridesDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, nullptr);
+
+	auto MakeDataflowInstanceDetailCustomizationLambda = []()
+		{
+			constexpr bool bOnlyShowVariableOverrides = true;
+			return MakeShared<FDataflowInstanceDetailCustomization>(bOnlyShowVariableOverrides);
+		};
+	FOnGetDetailCustomizationInstance DataflowInstanceDetailsCustomizationInstance = FOnGetDetailCustomizationInstance::CreateLambda(MakeDataflowInstanceDetailCustomizationLambda);
+	OverridesDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyLayout(FDataflowInstance::StaticStruct(), DataflowInstanceDetailsCustomizationInstance);
+
+	OverridesDetailsView->GetOnFinishedChangingPropertiesDelegate().AddRaw(this, &FFractureEditorModeToolkit::OverridesDetailsViewFinishedChangingProperties);
+
+	RefreshVariableOverrideDetailView(nullptr);
+}
+
+void FFractureEditorModeToolkit::RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection)
+{
+	if (RestCollection == nullptr)
+	{
+		OverridesDetailsView->GetDetailsView()->SetObject(nullptr);
+		OverridesDetailsView->SetStructureData(nullptr);
+		return;
+	}
+	// we only get a const collection from the component, but the fracture editor needs to be able to edit the variables 
+	UGeometryCollection* EditableRestCollection = const_cast<UGeometryCollection*>(RestCollection);
+	if (const IDataflowInstanceInterface* Interface = EditableRestCollection)
+	{
+		OverridesDetailsView->GetDetailsView()->SetObject(EditableRestCollection);
+		TSharedPtr<FStructOnScope> StructOnScope = Interface->GetDataflowInstance().MakeStructOnScope();
+		OverridesDetailsView->SetStructureData(StructOnScope);
+	}
+}
+
+void FFractureEditorModeToolkit::OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	// get the displayed asset from the settings
+	UFractureSettings* FractureSettings = GetMutableDefault<UFractureSettings>();
+	if (FractureSettings->RestCollection.IsValid())
+	{
+		FractureSettings->RestCollection->GetDataflowInstance().UpdateOwnerAsset();
+	}
+}
 
 void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)
 {
@@ -292,6 +361,8 @@ void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	OutlinerDetailsView = EditModule.CreateDetailView(DetailsViewArgs);
 	EditModule.RegisterCustomClassLayout("OutlinerSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FOutlinerSettingsCustomization::MakeInstance, this));
 	OutlinerDetailsView->SetObject(GetMutableDefault<UOutlinerSettings>());
+
+	CreateVariableOverrideDetailView();
 
 	AssetLocationModes.Reset();
 	AssetLocationModes.Add(MakeShared<FString>(TEXT("Source Asset Folder")));
@@ -383,6 +454,15 @@ void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 					+SScrollBox::Slot()
 					[
 						DetailsView.ToSharedRef()
+					]
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0)
+				[
+					SNew(SScrollBox)
+					+ SScrollBox::Slot()
+					[
+						OverridesDetailsView->GetWidget().ToSharedRef()
 					]
 				]
 				+SVerticalBox::Slot()
@@ -1796,6 +1876,8 @@ void FFractureEditorModeToolkit::SetOutlinerComponents(const TArray<UGeometryCol
 		FractureSettings->RestCollection = Component->GetRestCollection();
 		break;
 	}
+
+	RefreshVariableOverrideDetailView(FractureSettings->RestCollection.Get());
 
 	if (ActiveTool != nullptr)
 	{

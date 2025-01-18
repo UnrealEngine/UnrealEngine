@@ -15,9 +15,11 @@
 
 class IDetailsView;
 class IPropertyHandle;
+class IStructureDetailsView;
 class SScrollBox;
 class FFractureToolContext;
 class FGeometryCollection;
+struct FPropertyChangedEvent;
 class SGeometryCollectionOutliner;
 class SGeometryCollectionHistogram;
 class SGeometryCollectionStatistics;
@@ -241,7 +243,11 @@ private:
 	void OnProjectSettingsModified();
 
 	void UpdateOutlinerHeader();
-	
+
+	void CreateVariableOverrideDetailView();
+	void RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection);
+	void OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
+
 private:
 	TObjectPtr<UFractureModalTool> ActiveTool;
 
@@ -251,7 +257,7 @@ private:
 	FDelegateHandle ProjectSettingsModifiedHandle;
 
 	TSharedPtr<IDetailsView> DetailsView;
-	TSharedPtr<IDetailsView> ViewSettingsDetailsView;
+	TSharedPtr<IStructureDetailsView> OverridesDetailsView;
 	TSharedPtr<IDetailsView> HistogramDetailsView;
 	TSharedPtr<IDetailsView> OutlinerDetailsView;
 	TSharedPtr<SWidget> ToolkitWidget;
