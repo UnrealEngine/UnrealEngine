@@ -4,17 +4,10 @@
 #include "UbaNetworkServer.h"
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
+#include "UbaTest.h"
 
 namespace uba
 {
-	using RunProcessFunction = Function<ProcessHandle(const ProcessStartInfo&)>;
-	using TestSessionFunction = Function<bool(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)>;
-	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool enableDetour = true);
-	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll = true);
-	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
-	const tchar* GetSystemApplication();
-	const tchar* GetSystemArguments();
-
 	bool TestLocalSchedule(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
