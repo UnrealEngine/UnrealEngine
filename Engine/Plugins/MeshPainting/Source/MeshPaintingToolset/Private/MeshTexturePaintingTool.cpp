@@ -1224,11 +1224,8 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 			TextureData->PaintingTexture2D->PreEditChange(nullptr);
 
 			// Store source art
-			// @@ use FMipLock.Image instead
-			FColor* Colors = (FColor*)TextureData->PaintingTexture2D->Source.LockMip(0);
-			check(TextureData->PaintingTexture2D->Source.CalcMipSize(0) == TexturePixels.Num() * sizeof(FColor));
-			FMemory::Memcpy(Colors, TexturePixels.GetData(), TexturePixels.Num() * sizeof(FColor));
-			TextureData->PaintingTexture2D->Source.UnlockMip(0);
+			FImageView ImageView(TexturePixels.GetData(), TexWidth, TexHeight, EGammaSpace::sRGB);
+			TextureData->PaintingTexture2D->Source.Init(ImageView);
 
 			TextureData->PaintingTexture2D->bHasBeenPaintedInEditor = true;
 
