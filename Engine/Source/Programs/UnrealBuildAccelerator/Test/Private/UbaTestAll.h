@@ -2,20 +2,9 @@
 
 #pragma once
 
-#define CHECK_TRUE(x) \
-	if (!(x)) \
-		return logger.Error(TC("Failed %s (%s:%u)"), TC(#x), __FILE__, __LINE__);
-
-#include "UbaTestBasics.h"
-#include "UbaTestCache.h"
-#include "UbaTestConfig.h"
-#include "UbaTestCrypto.h"
-#include "UbaTestNetwork.h"
-#include "UbaTestScheduler.h"
-#include "UbaTestSession.h"
-#include "UbaTestStorage.h"
-#include "UbaTestStress.h"
-#include "UbaTestStdOut.h"
+#include "UbaFile.h"
+#include "UbaStringBuffer.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -113,6 +102,10 @@ namespace uba
 		UBA_WINDOWS_TESTS \
 		UBA_LINUX_TESTS \
 		UBA_MAC_TESTS \
+
+	#define UBA_TEST(x) bool x(LoggerWithWriter& logger, const StringBufferBase& testRootDir);
+	UBA_TESTS
+	#undef UBA_TEST
 
 
 	#define UBA_TEST(x) \
