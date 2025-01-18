@@ -116,7 +116,7 @@ void InitRemoteObjects()
 	}
 	if (!UE::RemoteObject::Transfer::FetchDeferredRPCDelegate.IsBound())
 	{
-		UE::RemoteObject::Transfer::FetchDeferredRPCDelegate.BindStatic([](FRemoteServerId) { return TTuple<FRemoteServerId, TFunction<void(void)>>(); });
+		UE::RemoteObject::Transfer::FetchDeferredRPCDelegate.BindStatic([](FRemoteWorkPriority) { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
 	}
 	if (!UE::RemoteObject::Transfer::PhysicsQueryTickDelegate.IsBound())
 	{

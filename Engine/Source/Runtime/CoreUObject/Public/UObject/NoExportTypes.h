@@ -3442,6 +3442,15 @@ struct FRemoteServerId
 };
 
 USTRUCT(noexport, BlueprintType)
+struct FRemoteWorkPriority
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 PackedData;
+};
+
+USTRUCT(noexport, BlueprintType)
 struct FRemoteObjectReference
 {
 	GENERATED_BODY()

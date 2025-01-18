@@ -70,7 +70,7 @@ FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId D
 	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s_%s.remote"), *ObjectId.ToString(), *DestinationServerId.ToString())));
 }
 
-void LoadObjectFromDisk(uint32 RequestToken, FRemoteServerId RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
+void LoadObjectFromDisk(uint32 RequestToken, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
 {
 	const FString Filename(GenerateRemoteObjectFilename(ObjectId, CurrentOwnerServerId));
 	TUniquePtr<FArchive> FileReader{ IFileManager::Get().CreateFileReader(*Filename) };
@@ -737,14 +737,7 @@ FRemoteObjectData* SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObj
 
 	if (GRemoteObjectsMigrateFullHierarchy)
 	{
-		// If the object we want to migrate is a default subobject, make sure we migrate its parent too 
-		// so that it can safely be reconstructed on the other end (otherwise its outer may be missing)
-		while (Object && Object->IsDefaultSubobject())
-		{
-			Object = Object->GetOuter();
-		}
-		// Sanity check because by definition default subobjects should always have an outer
-		checkf(Object, TEXT("Attempted to migrate default subobject (%s) hierarchy but it doesn't have an outer or all outers are also default subobjects"), *GetPathNameSafe(InObject));
+		Object = FindCanonicalRootObjectForSerialization(Object);
 	}
 	
 	{
@@ -873,6 +866,19 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<UObject*>& Out
 	}
 	checkf(RequestedObjectIndex >= 0, TEXT("Received remote object data but the requested object (%s) was not deserialized"), *RequestedObjectId.ToString());
 	return RequestedObjectIndex;
+}
+
+UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
+{
+	while (Object && Object->IsDefaultSubobject())
+	{
+		Object = Object->GetOuter();
+	}
+
+	// Sanity check because by definition default subobjects should always have an outer
+	checkf(Object, TEXT("Attempted to migrate default subobject (%s) hierarchy but it doesn't have an outer or all outers are also default subobjects"), *GetPathNameSafe(Object));
+
+	return Object;
 }
 
 } // namespace UE::RemoteObject::Serialization

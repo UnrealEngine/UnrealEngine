@@ -71,11 +71,17 @@ namespace UE::RemoteObject::Serialization
 	*/
 	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<UObject*>& OutReceivedObjects);
 
+	/**
+	* Finds the canonical 'root' object that is used for remote object serialization
+	* - we trace up the chain of Outer pointers until we reach the first non default subobject
+	*/
+	UObject* FindCanonicalRootObjectForSerialization(UObject* Object);
+
 } // namespace UE::RemoveObject::Serialization
 
 
 namespace UE::RemoteObject::Serialization::Disk
 {
-	void LoadObjectFromDisk(uint32 RequestToken, FRemoteServerId RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId);
+	void LoadObjectFromDisk(uint32 RequestToken, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId);
 	void SaveObjectToDisk(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemoteObjectData& ObjectData);
 }
