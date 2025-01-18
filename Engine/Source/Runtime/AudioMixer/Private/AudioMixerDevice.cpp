@@ -114,6 +114,15 @@ FAutoConsoleVariableRef CVarAudioMixerPatchBufferBlocks(
 	TEXT("Determines the number of blocks that fit in a patch buffer."),
 	ECVF_Default);
 
+static int32 UpdateModulatorsOnAudioThread = 1;
+FAutoConsoleVariableRef CVarUpdateModulatorsOnAudioThread(
+	TEXT("au.sh.UpdateModulatorsOnAudioThread"),
+	UpdateModulatorsOnAudioThread,
+	TEXT("Allows submix modulators to be update on the audio thread instead of the audio render thread. (Default 1).\n")
+	TEXT("0: Disabled, 1: Enabled"),
+	ECVF_Default);
+
+
 // Link to "Audio" profiling category
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
 
@@ -1686,6 +1695,7 @@ namespace Audio
 	void FMixerDevice::UpdateSubmixModulationSettings(USoundSubmix* InSoundSubmix, const TSet<TObjectPtr<USoundModulatorBase>>& InOutputModulation, const TSet<TObjectPtr<USoundModulatorBase>>& InWetLevelModulation, const TSet<TObjectPtr<USoundModulatorBase>>& InDryLevelModulation)
 	{
 		TWeakObjectPtr<USoundSubmix> SubmixWeakPtr = InSoundSubmix;
+
 		if (!IsInAudioThread())
 		{
 			FAudioThread::RunCommandOnAudioThread([ThisDeviceID = DeviceID, SubmixWeakPtr, OutMod = InOutputModulation, WetMod = InWetLevelModulation, DryMod = InDryLevelModulation]()
@@ -1708,14 +1718,32 @@ namespace Audio
 
 			if (SubmixWeakPtr.IsValid())
 			{
-				AudioRenderThreadCommand([MixerSubmixWeakPtr, VolumeMod = InOutputModulation, WetMod = InWetLevelModulation, DryMod = InDryLevelModulation]()
+				// Originally this use the codepath where `MixerSubmixPtr->UpdateModulationSettings(...)`
+				// was called on the AudioRenderThread. Looking at other implementations of modulation
+				// updating, it looks like the proper call of that function should happen on the Audio
+				// Thread. This is being put in as a fix to FORT-842951 shortly before
+				// release and so it is enable by default via cvar. Assuming there are not more crashes
+				// in this callstack, this cvar disablement should be removed. 
+				if (UpdateModulatorsOnAudioThread)
 				{
 					FMixerSubmixPtr MixerSubmixPtr = MixerSubmixWeakPtr.Pin();
 				    if (MixerSubmixPtr.IsValid())
 				    {
-						MixerSubmixPtr->UpdateModulationSettings(VolumeMod, WetMod, DryMod);
+						MixerSubmixPtr->UpdateModulationSettings(InOutputModulation, InWetLevelModulation, InDryLevelModulation);
 					}
-				});
+
+				}
+				else
+				{
+					AudioRenderThreadCommand([MixerSubmixWeakPtr, VolumeMod = InOutputModulation, WetMod = InWetLevelModulation, DryMod = InDryLevelModulation]()
+					{
+						FMixerSubmixPtr MixerSubmixPtr = MixerSubmixWeakPtr.Pin();
+					    if (MixerSubmixPtr.IsValid())
+					    {
+							MixerSubmixPtr->UpdateModulationSettings(VolumeMod, WetMod, DryMod);
+						}
+					});
+				}
 			}
 		}
 	}
