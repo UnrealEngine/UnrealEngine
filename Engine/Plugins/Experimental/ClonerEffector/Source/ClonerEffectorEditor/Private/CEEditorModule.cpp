@@ -2,6 +2,7 @@
 
 #include "CEEditorModule.h"
 
+#include "CEEditorThrottleManager.h"
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/CEClonerActor.h"
 #include "Cloner/Customizations/CEEditorClonerActorDetailCustomization.h"
@@ -49,35 +50,42 @@ void FCEEditorModule::StartupModule()
 	// Custom cloner track
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
 	ClonerTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FMovieSceneClonerTrackEditor::CreateTrackEditor));
+
+	// Disable slate throttling for interactive changes
+	ThrottleManager = MakeShared<FCEEditorThrottleManager>();
+	ThrottleManager->Init();
 }
 
 void FCEEditorModule::ShutdownModule()
 {
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized())
+	if (UObjectInitialized())
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			// Cloner customization
+			PropertyModule->UnregisterCustomClassLayout(ACEClonerActor::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEClonerComponent::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEClonerEffectorExtension::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEClonerSplineLayout::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEClonerMeshLayout::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEClonerLifetimeExtension::StaticClass()->GetFName());
 
-		// Cloner customization
-		PropertyModule.UnregisterCustomClassLayout(ACEClonerActor::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEClonerComponent::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEClonerEffectorExtension::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEClonerSplineLayout::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEClonerMeshLayout::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEClonerLifetimeExtension::StaticClass()->GetFName());
-
-		// Effector customization
-		PropertyModule.UnregisterCustomClassLayout(ACEEffectorActor::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEEffectorComponent::StaticClass()->GetFName());
-		PropertyModule.UnregisterCustomClassLayout(UCEEffectorBoundType::StaticClass()->GetFName());
+			// Effector customization
+			PropertyModule->UnregisterCustomClassLayout(ACEEffectorActor::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEEffectorComponent::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCEEffectorBoundType::StaticClass()->GetFName());
+		}
 	}
 
 	// Custom cloner track
-	if (FModuleManager::Get().IsModuleLoaded("Sequencer"))
+	if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
 	{
-		ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-		SequencerModule.UnRegisterTrackEditor(ClonerTrackCreateEditorHandle);
+		SequencerModule->UnRegisterTrackEditor(ClonerTrackCreateEditorHandle);
 		ClonerTrackCreateEditorHandle.Reset();
 	}
+
+	ThrottleManager.Reset();
+	ThrottleManager = nullptr;
 }
 
 IMPLEMENT_MODULE(FCEEditorModule, ClonerEffectorEditor)

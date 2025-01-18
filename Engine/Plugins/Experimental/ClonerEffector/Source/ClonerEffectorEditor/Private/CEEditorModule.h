@@ -4,6 +4,8 @@
 
 #include "Modules/ModuleManager.h"
 
+class FCEEditorThrottleManager;
+
 class FCEEditorModule : public IModuleInterface
 {
 public:
@@ -14,4 +16,5 @@ public:
 
 protected:
 	FDelegateHandle ClonerTrackCreateEditorHandle;
+	TSharedPtr<FCEEditorThrottleManager> ThrottleManager;
 };
