@@ -79,14 +79,6 @@ namespace Gauntlet
 		public static string GetCsvToolPath(string ToolName)
 		{
 			string Extension = BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? ".exe" : ".dll";
-			if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Apple))
-			{
-				return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNet", "CsvTools", "Mac",  ToolName) + Extension;
-			}
-			if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Unix))
-			{
-				return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNet","CSVTools", "Linux", ToolName) + Extension;
-			}
 			return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNet", "CsvTools", ToolName) + Extension;
 		}
 

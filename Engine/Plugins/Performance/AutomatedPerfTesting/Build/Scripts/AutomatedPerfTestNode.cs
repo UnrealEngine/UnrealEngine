@@ -350,13 +350,9 @@ namespace AutomatedPerfTest
 			{
 			 	perfreportExe = "PerfreportTool.exe";
 			}
-			else if (OperatingSystem.IsLinux())
+			else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
 			{
-				perfreportExe = Path.Combine("Linux", "PerfreportTool.dll");
-			}
-			else if (OperatingSystem.IsMacOS())
-			{
-				perfreportExe = Path.Combine("Mac", "PerfreportTool.dll");
+				perfreportExe = Path.Combine("PerfreportTool.dll");
 			}
 
 			var ToolPath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "CsvTools", perfreportExe);
