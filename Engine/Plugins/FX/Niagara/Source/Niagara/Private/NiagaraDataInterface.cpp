@@ -294,14 +294,35 @@ void UNiagaraDataInterface::GetFeedback(UNiagaraDataInterface* DataInterface, TA
 void UNiagaraDataInterface::GetFunctionSignatures(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
 #if WITH_EDITORONLY_DATA
-	// Until we can eliminate GetFunctions() we just call it, and let it's base implementation call
-	// GetFunctionsInternal().  When GetFunctions() is deleted we can just call GetFunctionsInternal()
-	// directly here.
-	//GetFunctionsInternal(OutFunctions);
+	// only cache things if we're dealing with the CDO
+	if (HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
+	{
+		{
+			UE::TReadScopeLock ReadLock(CachedFunctionSignatureLock);
+			if (!CachedFunctionSignatures.IsEmpty())
+			{
+				OutFunctions = CachedFunctionSignatures;
+				return;
+			}
+		}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // to be removed when GetFunctions is removed
-	const_cast<UNiagaraDataInterface*>(this)->GetFunctions(OutFunctions);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS // to be removed when GetFunctions is removed
+		{
+			UE::TWriteScopeLock WriteLock(CachedFunctionSignatureLock);
+
+			if (CachedFunctionSignatures.IsEmpty())
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS // to be removed when GetFunctions is removed
+				const_cast<UNiagaraDataInterface*>(this)->GetFunctions(CachedFunctionSignatures);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS // to be removed when GetFunctions is removed
+			}
+
+			OutFunctions = CachedFunctionSignatures;
+		}
+	}
+	else
+	{
+		return GetClass()->GetDefaultObject<UNiagaraDataInterface>()->GetFunctionSignatures(OutFunctions);
+	}
 #endif
 }
 

@@ -941,6 +941,11 @@ private:
 #if WITH_EDITOR
 	FSimpleMulticastDelegate OnErrorsRefreshedDelegate;
 #endif
+
+#if WITH_EDITORONLY_DATA
+	mutable FRWLock CachedFunctionSignatureLock;
+	mutable TArray<FNiagaraFunctionSignature> CachedFunctionSignatures;
+#endif
 };
 
 /** Helper class for decoding NDI parameters into a usable struct type. */
