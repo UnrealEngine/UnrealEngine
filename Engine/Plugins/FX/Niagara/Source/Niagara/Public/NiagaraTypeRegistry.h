@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Async/TransactionallySafeMutex.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
 #include "UObject/GCObject.h"
@@ -116,10 +116,11 @@ private:
 	int32 RegisterTypeInternal(const FNiagaraTypeDefinition& NewType);
 	const FNiagaraTypeDefinition& GetRegisteredType(int32 TypeIndex) const;
 
-	// The spinlock is used for accessing the RegisteredTypes array in performance critical areas (resolve TypeDefinitionHandles being the
-	// most common).
-	mutable UE::FTransactionallySafeMutex RegisteredTypesLock; 
+	mutable FTransactionallySafeRWLock RegisteredTypesLock;
 	FRegisteredTypesArray RegisteredTypes;
+
+	// atomic index that is incremented each time types may have been invalidated
+	std::atomic<uint32> RegisteredTypesGeneration = {0};
 
 	// Covers manipulation of all of the containers populated during registration (except for RegisteredTypes which is handled
 	// by it's own lock so that we can provide a fast path for the common case of reading the array)
@@ -158,7 +159,7 @@ private:
 		TArray<FNiagaraTypeDefinition> LocalCopy;
 
 		{
-			UE::TScopeLock Lock(RegisteredTypesLock);
+			UE::TReadScopeLock Lock(RegisteredTypesLock);
 			LocalCopy.Reserve(RegisteredTypes.Num());
 			Algo::TransformIf(RegisteredTypes, LocalCopy,
 				[Select](const TUniquePtr<FNiagaraTypeDefinition>& DefPtr) -> bool
@@ -179,4 +180,17 @@ private:
 			}
 		}
 	}
+};
+
+// helper class to trigger access to a TLS of NiagaraTypeDefinition.  While constructed, the current thread
+// will get lock-free access (minus the first call) to a registered type.  Destruction clears the TLS to avoid
+// any potential fallout of holding onto stale pointers or taking up too m
+class FNiagaraTypeRegistryTLSProxy final
+{
+public:
+	NIAGARA_API FNiagaraTypeRegistryTLSProxy();
+	NIAGARA_API ~FNiagaraTypeRegistryTLSProxy();
+
+private:
+	const uint32 CallingThreadId;
 };

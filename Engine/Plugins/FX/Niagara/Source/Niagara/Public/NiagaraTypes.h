@@ -837,16 +837,16 @@ public:
 		{
 			return FName();
 		}
-		return ClassStructOrEnum->GetFName();
+		return ClassStructOrEnum.GetFName();
 	}
 
-	FString GetName()const
+	FString GetName() const
 	{
 		if (IsValid() == false)
 		{
 			return TEXT("Invalid");
 		}
-		return ClassStructOrEnum->GetName();
+		return ClassStructOrEnum.GetName();
 	}
 
 	UStruct* GetStruct() const
