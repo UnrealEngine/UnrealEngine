@@ -4958,6 +4958,11 @@ void UGeometryCollectionComponent::ApplyAssetDefaults()
 
 void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* RestCollectionIn, bool bApplyAssetDefaults)
 {
+	if (CustomRenderer)
+	{
+		UnregisterCustomRenderer();
+	}
+
 	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::SetRestCollection()"), this);
 	if (RestCollectionIn)
 	{
@@ -4985,7 +4990,6 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 
 		if (CustomRenderer)
 		{
-			UnregisterCustomRenderer();
 			RegisterCustomRenderer();
 			RefreshCustomRenderer();
 		}

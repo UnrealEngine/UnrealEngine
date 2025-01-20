@@ -28,6 +28,7 @@ void FGeometryCollectionThumbnailScene::SetGeometryCollection(UGeometryCollectio
 	if (UGeometryCollectionComponent* Component = PreviewActor->GetGeometryCollectionComponent())
 	{
 		Component->SetRestCollection(GeometryCollection);
+		Component->ForceNativeRendering(true);
 
 		if (GeometryCollection)
 		{
