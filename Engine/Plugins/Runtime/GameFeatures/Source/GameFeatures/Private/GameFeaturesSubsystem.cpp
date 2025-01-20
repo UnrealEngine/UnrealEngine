@@ -559,7 +559,7 @@ void UGameFeaturesSubsystem::AddGameFeatureToAssetManager(const UGameFeatureData
 	// We just mounted the folder that contains these primary assets and the editor background scan may not
 	// not be finished by the time this is called, but a rescan will happen later in OnAssetRegistryFilesLoaded 
 	// as long as LocalAssetRegistry.IsLoadingAssets() is true.
-	const bool bForceSynchronousScan = !LocalAssetRegistry.IsLoadingAssets();
+	const bool bForceSynchronousScan = !LocalAssetRegistry.IsGathering();
 
 	for (FPrimaryAssetTypeInfo TypeInfo : GameFeatureToAdd->GetPrimaryAssetTypesToScan())
 	{
