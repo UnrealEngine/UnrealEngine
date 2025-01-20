@@ -668,7 +668,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	// Initialize for the init frame.
 	ensure(Exec.ActiveFrames.Num() == 0);
 	FStateTreeExecutionFrame& InitFrame = Exec.ActiveFrames.AddDefaulted_GetRef();
-	InitFrame.FrameId = UE::StateTree::FActiveFrameId(InstanceDataStorage->GenerateUniqueId());
+	InitFrame.FrameID = UE::StateTree::FActiveFrameID(InstanceDataStorage->GenerateUniqueId());
 	InitFrame.StateTree = &RootStateTree;
 	InitFrame.RootState = FStateTreeStateHandle::Root;
 	InitFrame.ActiveStates = {};
@@ -1448,7 +1448,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(TConstArrayView<FStateTreeEx
 	{
 		FStateTreeTemporaryInstanceData* TempData = TempInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& Data)
 		{
-			return Data.FrameId == Frame.FrameId && Data.DataHandle == DataHandle;
+			return Data.FrameID == Frame.FrameID && Data.DataHandle == DataHandle;
 		});
 		return TempData ? &TempData->Instance : nullptr;
 	};
@@ -2180,13 +2180,13 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(TConstArrayView<FStateTre
 		{
 			const FStateTreeExecutionFrame& PrevFrame = PrevFrames[FrameIndex];
 
-			if (PrevFrame.FrameId == NewFrame.FrameId)
+			if (PrevFrame.FrameID == NewFrame.FrameID)
 			{
 				checkf(PrevFrame.RootState == NewFrame.RootState && PrevFrame.StateTree == NewFrame.StateTree, TEXT("If the Id matches, then the root and the tree must also match."));
 
 				for (int32 StateIndex = 0; StateIndex < NewFrame.ActiveStates.Num(); ++StateIndex)
 				{
-					if (!PrevFrame.ActiveStates.IsValidIndex(StateIndex) || PrevFrame.ActiveStates.StateIds[StateIndex] != NewFrame.ActiveStates.StateIds[StateIndex])
+					if (!PrevFrame.ActiveStates.IsValidIndex(StateIndex) || PrevFrame.ActiveStates.StateIDs[StateIndex] != NewFrame.ActiveStates.StateIDs[StateIndex])
 					{
 						UniqueStates = TConstArrayView<FStateTreeStateHandle>(&NewFrame.ActiveStates[StateIndex], NewFrame.ActiveStates.Num() - StateIndex);
 						break;
@@ -2297,7 +2297,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 			const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
 
 			// Add only enabled States to the list of active States
-			if (State.bEnabled && !CurrentFrame.ActiveStates.Push(CurrentHandle, NextFrame.ActiveStates.StateIds[StateIndex]))
+			if (State.bEnabled && !CurrentFrame.ActiveStates.Push(CurrentHandle, NextFrame.ActiveStates.StateIDs[StateIndex]))
 			{
 				STATETREE_LOG(Error, TEXT("%hs: Reached max execution depth when trying to enter state '%s'.  '%s' using StateTree '%s'."),
 					__FUNCTION__, *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
@@ -3332,7 +3332,7 @@ void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FSt
 	for (int32 Index = TempInstances.Num() - 1; Index >= 0; Index--)
 	{
 		FStateTreeTemporaryInstanceData& TempInstance = TempInstances[Index];
-		if (TempInstance.FrameId != CurrentFrame.FrameId)
+		if (TempInstance.FrameID != CurrentFrame.FrameID)
 		{
 			continue;
 		}
@@ -3880,7 +3880,7 @@ void FStateTreeExecutionContext::SetupNextTransition(const FStateTreeExecutionFr
 	}
 	else
 	{
-		NewFrame.ActiveStates = FStateTreeActiveStates(NextState, UE::StateTree::FActiveStateId::Invalid);
+		NewFrame.ActiveStates = FStateTreeActiveStates(NextState, UE::StateTree::FActiveStateID::Invalid);
 	}
 }
 
@@ -4238,7 +4238,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 									// Delay state added, skip requesting the transition.
 									continue;
 								}
-								// Fallthrough to request transition if duration was zero. 
+								// Fallthrough to request transition if duration was zero.
 							}
 							else
 							{
@@ -4768,7 +4768,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	}
 
 	// Activate/Push a new state
-	if (!CurrentFrame.ActiveStates.Push(NextStateHandle, UE::StateTree::FActiveStateId(InstanceDataStorage->GenerateUniqueId())))
+	if (!CurrentFrame.ActiveStates.Push(NextStateHandle, UE::StateTree::FActiveStateID(InstanceDataStorage->GenerateUniqueId())))
 	{
 		STATETREE_LOG(Error, TEXT("%hs: Reached max execution depth when trying to select state %s from '%s'.  '%s' using StateTree '%s'."),
 			__FUNCTION__, *GetSafeStateName(CurrentFrame, NextStateHandle), *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
@@ -4834,7 +4834,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				FStateTreeExecutionFrame NewFrame;
 				NewFrame.StateTree = CurrentFrame.StateTree;
 				NewFrame.RootState = NextState.LinkedState;
-				NewFrame.FrameId = UE::StateTree::FActiveFrameId(InstanceDataStorage->GenerateUniqueId());
+				NewFrame.FrameID = UE::StateTree::FActiveFrameID(InstanceDataStorage->GenerateUniqueId());
 				NewFrame.ExternalDataBaseIndex = CurrentFrame.ExternalDataBaseIndex;
 
 				// Check and prevent recursion.
@@ -4857,7 +4857,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 					});
 				if (ExistingFrame)
 				{
-					// Note. Do not copy the FrameId. This is a new frame and the enter/exit state should be executed.
+					// Note. Do not copy the FrameID. This is a new frame and the enter/exit state should be executed.
 					NewFrame.ActiveInstanceIndexBase = ExistingFrame->ActiveInstanceIndexBase;
 					NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 					NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
@@ -4911,7 +4911,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 				
 			FStateTreeExecutionFrame NewFrame;
-			NewFrame.FrameId = UE::StateTree::FActiveFrameId(InstanceDataStorage->GenerateUniqueId());
+			NewFrame.FrameID = UE::StateTree::FActiveFrameID(InstanceDataStorage->GenerateUniqueId());
 			NewFrame.StateTree = NextLinkedStateAsset;
 			NewFrame.RootState = FStateTreeStateHandle::Root;
 			NewFrame.bIsGlobalFrame = true;
@@ -4938,7 +4938,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			bool bStartedTemporaryEvaluatorsAndGlobalTasks = false;
 			if (ExistingFrame)
 			{
-				// Note. Do not copy the FrameId. This is a new frame and the enter/exit state should be executed.
+				// Note. Do not copy the FrameID. This is a new frame and the enter/exit state should be executed.
 				NewFrame.ActiveInstanceIndexBase = ExistingFrame->ActiveInstanceIndexBase;
 				NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 				NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;

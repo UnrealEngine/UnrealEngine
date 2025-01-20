@@ -12,24 +12,24 @@ struct FStateTreeExecutionFrame;
 
 namespace UE::StateTree
 {
-	/** A unique id for FStateTreeExecutionFrame. */
-	struct FActiveFrameId
+	/** A unique ID for FStateTreeExecutionFrame. */
+	struct FActiveFrameID
 	{
 	private:
 		static constexpr uint32 InvalidValue = 0;
 
 	public:
-		static const FActiveFrameId Invalid;
+		static const FActiveFrameID Invalid;
 
-		explicit FActiveFrameId() = default;		
-		explicit FActiveFrameId(uint32 NewId)
-			: Value(NewId)
+		explicit FActiveFrameID() = default;
+		explicit FActiveFrameID(uint32 NewID)
+			: Value(NewID)
 		{
-			check(NewId != InvalidValue);
+			check(NewID != InvalidValue);
 		}
 
-		[[nodiscard]] bool operator==(const FActiveFrameId&) const = default;
-		[[nodiscard]] bool operator!=(const FActiveFrameId&) const = default;
+		[[nodiscard]] bool operator==(const FActiveFrameID&) const = default;
+		[[nodiscard]] bool operator!=(const FActiveFrameID&) const = default;
 
 		[[nodiscard]] bool IsValid() const
 		{
@@ -40,24 +40,24 @@ namespace UE::StateTree
 		uint32 Value = InvalidValue;
 	};
 	
-	/** A unique id for FStateTreeActiveStates state. */
-	struct FActiveStateId
+	/** A unique ID for FStateTreeActiveStates state. */
+	struct FActiveStateID
 	{
 	private:
 		static constexpr uint32 InvalidValue = 0;
 
 	public:
-		static const FActiveStateId Invalid;
+		static const FActiveStateID Invalid;
 
-		explicit FActiveStateId() = default;
-		explicit FActiveStateId(uint32 NewId)
-			: Value(NewId)
+		explicit FActiveStateID() = default;
+		explicit FActiveStateID(uint32 NewID)
+			: Value(NewID)
 		{
-			check(NewId != InvalidValue);
+			check(NewID != InvalidValue);
 		}
 		
-		[[nodiscard]] bool operator==(const FActiveStateId&) const = default;
-		[[nodiscard]] bool operator!=(const FActiveStateId&) const = default;
+		[[nodiscard]] bool operator==(const FActiveStateID&) const = default;
+		[[nodiscard]] bool operator!=(const FActiveStateID&) const = default;
 
 		[[nodiscard]] bool IsValid() const
 		{
@@ -89,8 +89,8 @@ namespace UE::StateTree
 		/** An state entry in the state path. */
 		struct FElement
 		{
-			explicit FElement(FStateTreeStateHandle InHandle, FActiveStateId InStateId)
-				: ActiveStateId(InStateId)
+			explicit FElement(FStateTreeStateHandle InHandle, FActiveStateID InStateID)
+				: ActiveStateID(InStateID)
 				, TreeStateIndex(InHandle)
 			{}
 
@@ -102,9 +102,9 @@ namespace UE::StateTree
 				return TreeStateIndex.IsValid();
 			}
 
-			[[nodiscard]] FActiveStateId GetActiveStateId() const
+			[[nodiscard]] FActiveStateID GetActiveStateID() const
 			{
-				return ActiveStateId;
+				return ActiveStateID;
 			}
 
 			[[nodiscard]] FStateTreeStateHandle GetHandle() const
@@ -113,8 +113,8 @@ namespace UE::StateTree
 			}
 
 		private:
-			/** The unique id of the state for this instance. */
-			FActiveStateId ActiveStateId;
+			/** The unique ID of the state for this instance. */
+			FActiveStateID ActiveStateID;
 			/** The index of the state inside the state tree asset. */
 			FStateTreeStateHandle TreeStateIndex;
 		};
@@ -143,7 +143,7 @@ namespace UE::StateTree
 		[[nodiscard]] bool Matches(FElement Other) const;
 
 		/** @return true if the last element in the path matches. */
-		[[nodiscard]] bool Matches(FActiveStateId Other) const;
+		[[nodiscard]] bool Matches(FActiveStateID Other) const;
 
 		/** @return the path where the 2 paths intersect. */
 		[[nodiscard]] const TArrayView<const FElement> Intersect(const FActiveStatePath& Other) const;
@@ -158,7 +158,7 @@ namespace UE::StateTree
 		[[nodiscard]] bool Contains(FElement Other) const;
 
 		/** @return true if this path contains anywhere the other element. */
-		[[nodiscard]] bool Contains(FActiveStateId Other) const;
+		[[nodiscard]] bool Contains(FActiveStateID Other) const;
 
 		/** @return debugging information about the path. */
 		[[nodiscard]] TValueOrError<FString, void> Describe() const;

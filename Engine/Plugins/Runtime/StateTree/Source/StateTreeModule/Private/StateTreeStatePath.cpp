@@ -7,8 +7,8 @@
 
 namespace UE::StateTree
 {
-	const FActiveFrameId FActiveFrameId::Invalid = FActiveFrameId();
-	const FActiveStateId FActiveStateId::Invalid = FActiveStateId();
+	const FActiveFrameID FActiveFrameID::Invalid = FActiveFrameID();
+	const FActiveStateID FActiveStateID::Invalid = FActiveStateID();
 
 	FActiveStatePath::FActiveStatePath(TNotNull<const UStateTree*> InStateTree, const TArrayView<const FElement> InElements)
 		: StateTree(InStateTree)
@@ -56,14 +56,14 @@ namespace UE::StateTree
 		return States.Num() > 0 && States.Last() == Other;
 	}
 	
-	bool FActiveStatePath::Matches(FActiveStateId Other) const
+	bool FActiveStatePath::Matches(FActiveStateID Other) const
 	{
-		return States.Num() > 0 && States.Last().GetActiveStateId() == Other;
+		return States.Num() > 0 && States.Last().GetActiveStateID() == Other;
 	}
 
 	const TArrayView<const FActiveStatePath::FElement> FActiveStatePath::Intersect(const FActiveStatePath& Other) const
 	{
-		// If the id is the same, then are equal.
+		// If the ID is the same, then are equal.
 		if (States.Num() == Other.States.Num()
 			&& States.Num() > 0
 			&& States.Last() == Other.States.Last())
@@ -101,13 +101,13 @@ namespace UE::StateTree
 		return false;
 	}
 
-	bool FActiveStatePath::Contains(FActiveStateId Other) const
+	bool FActiveStatePath::Contains(FActiveStateID Other) const
 	{
 		if (Other.IsValid())
 		{
 			for (int32 Index = States.Num() - 1; Index >= 0; --Index)
 			{
-				if (States[Index].GetActiveStateId() == Other)
+				if (States[Index].GetActiveStateID() == Other)
 				{
 					return true;
 				}

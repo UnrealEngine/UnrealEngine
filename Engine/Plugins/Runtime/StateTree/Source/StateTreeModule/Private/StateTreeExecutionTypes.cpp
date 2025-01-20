@@ -115,7 +115,7 @@ UE::StateTree::FActiveStatePath FStateTreeExecutionState::GetActiveStatePath() c
 	{
 		for (int32 StateIndex = 0; StateIndex < Frame.ActiveStates.Num(); ++StateIndex)
 		{
-			Elements.Emplace(Frame.ActiveStates.States[StateIndex], Frame.ActiveStates.StateIds[StateIndex]);
+			Elements.Emplace(Frame.ActiveStates.States[StateIndex], Frame.ActiveStates.StateIDs[StateIndex]);
 		}
 	}
 

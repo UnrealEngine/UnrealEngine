@@ -256,7 +256,7 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 {
 	FStateTreeTemporaryInstanceData* TempInstance = TemporaryInstances.FindByPredicate([&Frame, &OwnerNodeIndex, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
 	{
-		return TempInstance.FrameId == Frame.FrameId
+		return TempInstance.FrameID == Frame.FrameID
 				&& TempInstance.OwnerNodeIndex == OwnerNodeIndex
 				&& TempInstance.DataHandle == DataHandle;
 	});
@@ -272,7 +272,7 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 	{
 		TempInstance = &TemporaryInstances.AddDefaulted_GetRef();
 		check(TempInstance);
-		TempInstance->FrameId = Frame.FrameId;
+		TempInstance->FrameID = Frame.FrameID;
 		TempInstance->OwnerNodeIndex = OwnerNodeIndex;
 		TempInstance->DataHandle = DataHandle;
 		TempInstance->Instance = NewInstanceData;
@@ -293,7 +293,7 @@ FStructView FStateTreeInstanceStorage::GetMutableTemporaryStruct(const FStateTre
 {
 	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
 	{
-		return TempInstance.FrameId == Frame.FrameId
+		return TempInstance.FrameID == Frame.FrameID
 				&& TempInstance.DataHandle == DataHandle;
 	});
 	return ExistingInstance ? FStructView(ExistingInstance->Instance) : FStructView();
@@ -303,7 +303,7 @@ UObject* FStateTreeInstanceStorage::GetMutableTemporaryObject(const FStateTreeEx
 {
 	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
 	{
-		return TempInstance.FrameId == Frame.FrameId
+		return TempInstance.FrameID == Frame.FrameID
 				&& TempInstance.DataHandle == DataHandle;
 	});
 	if (ExistingInstance)

@@ -301,11 +301,11 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	UE_DEPRECATED(5.6, "Use the constructor with FActiveStateId.")
 	explicit FStateTreeActiveStates(const FStateTreeStateHandle StateHandle)
 	{
-		Push(StateHandle, UE::StateTree::FActiveStateId::Invalid);
+		Push(StateHandle, UE::StateTree::FActiveStateID::Invalid);
 	}
-	explicit FStateTreeActiveStates(const FStateTreeStateHandle StateHandle, UE::StateTree::FActiveStateId StateId)
+	explicit FStateTreeActiveStates(const FStateTreeStateHandle StateHandle, UE::StateTree::FActiveStateID StateID)
 	{
-		Push(StateHandle, StateId);
+		Push(StateHandle, StateID);
 	}
 	
 	/** Resets the active state array to empty. */
@@ -318,11 +318,11 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	/** Pushes new state at the back of the array and returns true if there was enough space. */
 	bool Push(const FStateTreeStateHandle StateHandle)
 	{
-		return Push(StateHandle, UE::StateTree::FActiveStateId::Invalid);
+		return Push(StateHandle, UE::StateTree::FActiveStateID::Invalid);
 	}
 
 	/** Pushes new state at the back of the array and returns true if there was enough space. */
-	bool Push(const FStateTreeStateHandle StateHandle, UE::StateTree::FActiveStateId StateId)
+	bool Push(const FStateTreeStateHandle StateHandle, UE::StateTree::FActiveStateID StateID)
 	{
 		if ((NumStates + 1) > MaxStates)
 		{
@@ -330,7 +330,7 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 		}
 		
 		States[NumStates] = StateHandle;
-		StateIds[NumStates] = StateId;
+		StateIDs[NumStates] = StateID;
 		++NumStates;
 		
 		return true;
@@ -340,11 +340,11 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	/** Pushes new state at the front of the array and returns true if there was enough space. */
 	bool PushFront(const FStateTreeStateHandle StateHandle)
 	{
-		return PushFront(StateHandle, UE::StateTree::FActiveStateId::Invalid);
+		return PushFront(StateHandle, UE::StateTree::FActiveStateID::Invalid);
 	}
 
 	/** Pushes new state at the front of the array and returns true if there was enough space. */
-	bool PushFront(const FStateTreeStateHandle StateHandle, UE::StateTree::FActiveStateId StateId)
+	bool PushFront(const FStateTreeStateHandle StateHandle, UE::StateTree::FActiveStateID StateID)
 	{
 		if ((NumStates + 1) > MaxStates)
 		{
@@ -355,10 +355,10 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 		for (int32 Index = (int32)NumStates - 1; Index > 0; Index--)
 		{
 			States[Index] = States[Index - 1];
-			StateIds[Index] = StateIds[Index - 1];
+			StateIDs[Index] = StateIDs[Index - 1];
 		}
 		States[0] = StateHandle;
-		StateIds[0] = StateId;
+		StateIDs[0] = StateID;
 		
 		return true;
 	}
@@ -385,7 +385,7 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 			for (int32 Index = NumStates; Index < NewNum; Index++)
 			{
 				States[Index] = FStateTreeStateHandle::Invalid;
-				StateIds[Index] = UE::StateTree::FActiveStateId::Invalid;
+				StateIDs[Index] = UE::StateTree::FActiveStateID::Invalid;
 			}
 		}
 		NumStates = static_cast<uint8>(NewNum);
@@ -470,7 +470,7 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	FORCEINLINE const FStateTreeStateHandle* begin() const { return &States[0]; }
 	FORCEINLINE const FStateTreeStateHandle* end  () const { return &States[0] + Num(); }
 
-	UE::StateTree::FActiveStateId StateIds[MaxStates];
+	UE::StateTree::FActiveStateID StateIDs[MaxStates];
 
 	UPROPERTY(VisibleDefaultsOnly, Category = Default)
 	FStateTreeStateHandle States[MaxStates];
@@ -783,7 +783,7 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 	FStateTreeActiveStates ActiveStates;
 
 	/** Unique frame id for this frame. Can be used to identify the frame. */
-	UE::StateTree::FActiveFrameId FrameId;
+	UE::StateTree::FActiveFrameID FrameID;
 
 	/** First index of the external data for this frame. */
 	UPROPERTY()

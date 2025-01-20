@@ -54,7 +54,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeTemporaryInstanceData& operator=(FStateTreeTemporaryInstanceData&& Other) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE::StateTree::FActiveFrameId FrameId;
+	UE::StateTree::FActiveFrameID FrameID;
 
 	UPROPERTY()
 	FStateTreeDataHandle DataHandle = FStateTreeDataHandle::Invalid;
