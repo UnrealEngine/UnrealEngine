@@ -85,6 +85,9 @@ namespace Chaos::CVars
 	/** Cvar to enable/disable computing max iterations if island is dirty */
 	bool bChaosSolverComputeIterationSettings = true;
 	FAutoConsoleVariableRef CVarChaosSolverComputeIterationSettingsEnabled(TEXT("p.Chaos.Solver.ComputeIterationSettings.Enabled"), bChaosSolverComputeIterationSettings, TEXT("Recompute iteration settings every time an island is changed"));
+
+	bool bChaosRandomizeConstraintOrder = false;
+	FAutoConsoleVariableRef CVarChaosRandomizeConstraintOrder(TEXT("p.Chaos.Solver.RandomizeConstraintOrder"), bChaosRandomizeConstraintOrder, TEXT("Randomize constraint order for testing"));
 }
 
 
@@ -2013,6 +2016,22 @@ namespace Chaos::Private
 		}
 	}
 
+	void FPBDIslandManager::RandomizeIslandEdges(FPBDIsland* Island)
+	{
+		for (int32 ContainerIndex = 0; ContainerIndex < Island->ContainerEdges.Num(); ++ContainerIndex)
+		{
+			TArray<FPBDIslandConstraint*>& ContainerConstraints = Island->ContainerEdges[ContainerIndex];
+			for (int32 SwapIndex = 0; SwapIndex < ContainerConstraints.Num(); ++SwapIndex)
+			{
+				const int32 IndexA = FMath::RandRange(0, ContainerConstraints.Num() - 1);
+				const int32 IndexB = FMath::RandRange(0, ContainerConstraints.Num() - 1);
+				Swap(ContainerConstraints[IndexA], ContainerConstraints[IndexB]);
+				ContainerConstraints[IndexA]->IslandArrayIndex = IndexA;
+				ContainerConstraints[IndexB]->IslandArrayIndex = IndexB;
+			}
+		}
+	}
+
 	void FPBDIslandManager::ProcessWakes()
 	{
 		for (FPBDIsland* Island : Islands)
@@ -2096,6 +2115,12 @@ namespace Chaos::Private
 						}
 					}
 				}
+			}
+
+			// Randomize constraint order for testing
+			if (CVars::bChaosRandomizeConstraintOrder)
+			{
+				RandomizeIslandEdges(Island);
 			}
 
 			Island->Flags.bWasSleeping = Island->Flags.bIsSleeping;

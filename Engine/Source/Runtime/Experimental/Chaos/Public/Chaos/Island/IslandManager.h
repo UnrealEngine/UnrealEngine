@@ -580,6 +580,7 @@ namespace Chaos::Private
 		// Sorting
 		CHAOS_API void AssignIslandLevels(FPBDIsland* Island);
 		CHAOS_API void SortIslandEdges(FPBDIsland* Island);
+		CHAOS_API void RandomizeIslandEdges(FPBDIsland* Island);
 
 		// Sleeping
 		CHAOS_API void ProcessSleep(const FRealSingle Dt);
