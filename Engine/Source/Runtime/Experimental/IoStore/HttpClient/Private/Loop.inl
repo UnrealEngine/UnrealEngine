@@ -33,7 +33,7 @@ static FOutcome DoSend(FActivity* Activity, FPeerType& Peer)
 
 	if (Outcome.IsError())
 	{
-		Activity_SetError(Activity, Outcome.GetMessage().GetData());
+		Activity_SetError(Activity, Outcome);
 		return Outcome;
 	}
 
@@ -84,7 +84,7 @@ static FOutcome DoRecvPeer(FActivity* Activity, FPeerType& Peer, int32& MaxRecvS
 
 	if (Outcome.IsError())
 	{
-		Activity_SetError(Activity, Outcome.GetMessage().GetData());
+		Activity_SetError(Activity, Outcome);
 		return Outcome;
 	}
 
@@ -121,7 +121,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FPeerType& Peer)
 
 		if (Outcome.IsError())
 		{
-			Activity_SetError(Activity, Outcome.GetMessage().GetData());
+			Activity_SetError(Activity, Outcome);
 			return Outcome;
 		}
 

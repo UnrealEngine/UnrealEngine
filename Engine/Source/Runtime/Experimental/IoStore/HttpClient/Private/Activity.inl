@@ -180,12 +180,19 @@ static void Activity_Free(FActivity* Activity)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void Activity_SetError(FActivity* Activity, const char* Reason)
+static void Activity_SetError(FActivity* Activity, const char* Reason, int32 Code=-1)
 {
 	Activity->IsKeepAlive = 0;
 	Activity->ErrorReason = Reason;
 
-	Activity_ChangeState(Activity, FActivity::EState::Failed, LastSocketResult());
+	Code = (Code < 0) ? LastSocketResult() : Code;
+	Activity_ChangeState(Activity, FActivity::EState::Failed, Code);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void Activity_SetError(FActivity* Activity, const FOutcome& Outcome)
+{
+	Activity_SetError(Activity, Outcome.GetMessage().GetData(), Outcome.GetResult());
 }
 
 // }}}

@@ -380,7 +380,8 @@ FOutcome FSocket::Send(const char* Data, uint32 Size)
 		Result = getsockopt(Socket, SOL_SOCKET, SO_ERROR, (char*)&Error, &ErrorSize);
 		if (Result < 0 || Error != 0)
 		{
-			return FOutcome::Error("Error while connecting");
+			Result = (Result < 0) ? LastSocketResult() : Error;
+			return FOutcome::Error("Error while connecting", Result);
 		}
 
 		return FOutcome::Waiting();
