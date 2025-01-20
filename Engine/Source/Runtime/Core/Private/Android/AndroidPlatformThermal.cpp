@@ -38,6 +38,7 @@ namespace UE
 			static constexpr int PeriodEnumToS[NumPeriods] = { 1,5,10 };
 			static_assert(NumPeriods == 3); // update PeriodEnumToS if this changes.
 			double LastCallTime = 0;
+			FCriticalSection ThermalCS;
 
 			FAndroidPlatformThermal::EForecastPeriod PeriodToRead = FAndroidPlatformThermal::EForecastPeriod::ONE_SEC;
 
@@ -46,7 +47,6 @@ namespace UE
 
 			FAndroidThermalManagerImpl() : ActivityClass(FJavaClassObject::GetGameActivity())
 			{
-				check(IsInGameThread());
 				ThermalHeadroomMethod = ActivityClass.GetClassMethod("AndroidThunkJava_getThermalHeadroom", "(I)F");
 			}
 
@@ -64,16 +64,19 @@ namespace UE
 
 			const FThermalInfo& UpdateAndGetThermalInfo()
 			{
-				check(IsInGameThread());
 				float CurrentTime = (float)FPlatformTime::Seconds();
 				if (CurrentTime > LastCallTime + CallRateLimitSeconds)
 				{
-					/// thermal headroom docs state we should not call this API more than once per second.
-					float RecentThermalReading = ActivityClass.CallMethod<float>(ThermalHeadroomMethod, PeriodEnumToS[PeriodToRead]);
-					ThermalInfo.HeadroomForecasts[PeriodToRead] = RecentThermalReading;
+					if (ThermalCS.TryLock())
+					{
+						/// thermal headroom docs state we should not call this API more than once per second.
+						float RecentThermalReading = ActivityClass.CallMethod<float>(ThermalHeadroomMethod, PeriodEnumToS[PeriodToRead]);
+						ThermalInfo.HeadroomForecasts[PeriodToRead] = RecentThermalReading;
 
-					LastCallTime = CurrentTime;
-					PeriodToRead = (FAndroidPlatformThermal::EForecastPeriod)((int)(PeriodToRead+1) % NumPeriods);
+						LastCallTime = CurrentTime;
+						PeriodToRead = (FAndroidPlatformThermal::EForecastPeriod)((int)(PeriodToRead+1) % NumPeriods);
+						ThermalCS.Unlock();
+					}
 				}
 				return ThermalInfo;
 			}
