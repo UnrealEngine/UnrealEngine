@@ -276,7 +276,7 @@ private:
 
 	TMap<TObjectKey<UNiagaraParameterCollection>, FNiagaraCompilationNPCHandle> DigestedParameterCollections;
 
-	UE::Tasks::FTask MasterCompilationTask;
+	UE::Tasks::FTask ParentCompilationTask;
 
 	bool bAborting = false;
 

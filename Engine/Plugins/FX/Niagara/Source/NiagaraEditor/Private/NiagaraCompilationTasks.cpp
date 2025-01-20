@@ -1933,11 +1933,11 @@ bool FNiagaraSystemCompilationTask::AreResultsPending() const
 void FNiagaraSystemCompilationTask::WaitTillCompileCompletion()
 {
 	const FTimespan WaitTimeout = FTimespan::FromMilliseconds(50.0);
-	while (!MasterCompilationTask.IsCompleted())
+	while (!ParentCompilationTask.IsCompleted())
 	{
 		// if the wait doesn't complete the task then we need to make sure to poke the
 		// compilation manager since there we may be waiting on it
-		if (!MasterCompilationTask.Wait(WaitTimeout))
+		if (!ParentCompilationTask.Wait(WaitTimeout))
 		{
 			FNiagaraSystemCompilingManager::Get().AdvanceAsyncTasks();
 		}
@@ -2793,7 +2793,7 @@ UE::Tasks::FTask FNiagaraSystemCompilationTask::BeginTasks()
 
 			FTask InnerTask = Launch(UE_SOURCE_LOCATION, [Self]
 			{
-				Self->MasterCompilationTask = Self->IssueCompilationTasks();
+				Self->ParentCompilationTask = Self->IssueCompilationTasks();
 			}, CompilationTaskPrerequisites);
 		}
 		else

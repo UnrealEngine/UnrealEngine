@@ -184,7 +184,7 @@ private:
 
 // helper class to trigger access to a TLS of NiagaraTypeDefinition.  While constructed, the current thread
 // will get lock-free access (minus the first call) to a registered type.  Destruction clears the TLS to avoid
-// any potential fallout of holding onto stale pointers or taking up too m
+// any potential fallout of holding onto stale pointers or taking up too much memory bloat
 class FNiagaraTypeRegistryTLSProxy final
 {
 public:
