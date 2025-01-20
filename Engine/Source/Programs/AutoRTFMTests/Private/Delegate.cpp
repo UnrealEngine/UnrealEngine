@@ -4,6 +4,8 @@
 #include <AutoRTFM/AutoRTFMTesting.h>
 #include "Delegates/Delegate.h"
 #include "Utils.h"
+#include "MyAutoRTFMTestObject.h"
+#include "UObject/GCObject.h"
 
 TEST_CASE("Delegate.Broadcast")
 {
@@ -336,5 +338,97 @@ TEST_CASE("Delegate.CauseCompaction")
 		AutoRTFM::Testing::Abort([&] { AutoRTFM::OnAbort([&] { Delegate.Broadcast(); }); AutoRTFM::AbortTransaction(); });
 
 		Delegate.Broadcast();
+	}
+}
+
+TEST_CASE("Delegate.RemoveAll")
+{
+	// Tests are sensitive to retries. Disable for these tests.
+	AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+	SECTION("Transact")
+	{
+		TMulticastDelegate<void()> Delegate;
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+		bool bExecutedOnce = false;
+		
+		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
+		Delegate.AddLambda([&]
+		{
+			REQUIRE(!bExecutedOnce);
+			bExecutedOnce = true;
+			Delegate.RemoveAll(Object);
+		});
+			
+		REQUIRE(Delegate.IsBoundToObject(Object));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Delegate.IsBoundToObject(Object));
+			Delegate.Broadcast();
+			REQUIRE(!Delegate.IsBoundToObject(Object));
+		});
+
+		REQUIRE(!Delegate.IsBoundToObject(Object));
+	}
+	
+	SECTION("OnCommit")
+	{
+		TMulticastDelegate<void()> Delegate;
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+		bool bExecutedOnce = false;
+		
+		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
+		Delegate.AddLambda([&]
+		{
+			REQUIRE(!bExecutedOnce);
+			bExecutedOnce = true;
+			Delegate.RemoveAll(Object);
+		});
+			
+		REQUIRE(Delegate.IsBoundToObject(Object));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				REQUIRE(Delegate.IsBoundToObject(Object));
+				Delegate.Broadcast();
+				REQUIRE(!Delegate.IsBoundToObject(Object));
+			});
+		});
+
+		REQUIRE(!Delegate.IsBoundToObject(Object));
+	}
+
+	SECTION("OnAbort")
+	{
+		TMulticastDelegate<void()> Delegate;
+		UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>();
+		bool bExecutedOnce = false;
+		
+		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
+		Delegate.AddLambda([&]
+		{
+			REQUIRE(!bExecutedOnce);
+			bExecutedOnce = true;
+			Delegate.RemoveAll(Object);
+		});
+			
+		REQUIRE(Delegate.IsBoundToObject(Object));
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(Delegate.IsBoundToObject(Object));
+				Delegate.Broadcast();
+				REQUIRE(!Delegate.IsBoundToObject(Object));
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(!Delegate.IsBoundToObject(Object));
 	}
 }

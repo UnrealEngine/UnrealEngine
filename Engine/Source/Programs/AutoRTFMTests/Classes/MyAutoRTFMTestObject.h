@@ -16,4 +16,6 @@ public:
 	int Value;
 
 	static FConstructorCallback* ConstructorCallback;
+
+	void DoNothing() const {}
 };

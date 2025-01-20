@@ -135,7 +135,7 @@ public:
 		FWriteAccessScope WriteScope = GetWriteAccessScope();
 
 		int32 Result = 0;
-		if (InvocationListLockCount > 0)
+		if (ShouldSkipCompactionUnderAutoRTFM() || (InvocationListLockCount > 0))
 		{
 			for (UnicastDelegateType& DelegateBaseRef : InvocationList)
 			{
@@ -320,15 +320,11 @@ private:
 
 	inline bool ShouldSkipCompactionUnderAutoRTFM() const
 	{
-		// #jira FORT-837323 - have to compact under AutoRTFM while we fix a suspected
-		// gnarly race condition between callers of a multicast delegate.
-		return false;
-
 		// As a performance optimization for the AutoRTFM runtime, we *always*
 		// skip compacting a multicast delegate when called via the AutoRTFM
 		// runtime. We skip calls both in the bodies of transactions themselves,
 		// and also those that are called as part of on-commit or on-abort calls.
-		//return AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting();
+		return AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting();
 	}
 
 	/**
@@ -406,8 +402,7 @@ private:
 			return;
 		}
 		
-		UE_AUTORTFM_OPEN_NO_VALIDATION { ++InvocationListLockCount; };
-		UE_AUTORTFM_ONABORT(this) { --InvocationListLockCount; };
+		++InvocationListLockCount;
 	}
 
 	/** Decrements the lock counter for the invocation list. */
@@ -418,7 +413,7 @@ private:
 			return;
 		}
 		
-		UE_AUTORTFM_ONCOMMIT(this) { --InvocationListLockCount; };
+		--InvocationListLockCount;
 	}
 
 	/** Returns the lock counter for the invocation list. */
