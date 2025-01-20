@@ -148,6 +148,9 @@ public:
 	{
 		bLoopPlayback.store(bInLoop);
 	}
+
+	/** Retrieve the current recording's name. */
+	FString GetRecordingName() const;
 	
 	/** Delegate called when playback is finished (if recording is not set to loop). */
 	FTSSimpleMulticastDelegate& OnPlaybackFinished()

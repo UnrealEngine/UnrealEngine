@@ -184,14 +184,21 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 				if (!RecordingPlayer->PreparePlayback(RecordingToPlay.Get()))
 				{
 					// Something failed during playback, cancel out.
-					const FString FileName = RecordingToPlay.IsValid() ? RecordingToPlay.Get()->GetName() : "Unknown";
-					UE_LOG(LogLiveLinkHub, Error, TEXT("Playback failed for '%s', the file may be corrupted or unsupported."), *FileName);
+					UE_LOG(LogLiveLinkHub, Error, TEXT("Playback failed for '%s', the file may be corrupted or unsupported."), *GetRecordingName());
 					return;
 				}
 
+				const FQualifiedFrameTime RecordingLength = GetLength();
+				if (RecordingLength.AsSeconds() <= 0.0)
+				{
+					// No point in continuing with an empty recording. Prevent bIsReady from being set, so the playback widget can't be used.
+					UE_LOG(LogLiveLinkHub, Warning, TEXT("Recording '%s' is empty."), *GetRecordingName());
+					return;
+				}
+				
 				// The start and end of playback.
 				SetSelectionStartTime(FQualifiedFrameTime(FFrameTime::FromDecimal(0.f), GetFrameRate()));
-				SetSelectionEndTime(GetLength());
+				SetSelectionEndTime(RecordingLength);
 		
 				// The range the user sees.
 				SliderViewRange = TRange<double>(SelectionStartTime.AsSeconds(), SelectionEndTime.AsSeconds());
@@ -470,6 +477,11 @@ FFrameRate FLiveLinkHubPlaybackController::GetFrameRate() const
 UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> FLiveLinkHubPlaybackController::GetBufferedFrameRanges() const
 {
 	return RecordingPlayer->GetBufferedFrameRanges();
+}
+
+FString FLiveLinkHubPlaybackController::GetRecordingName() const
+{
+	return RecordingToPlay.IsValid() ? RecordingToPlay.Get()->GetName() : "Unknown";
 }
 
 void FLiveLinkHubPlaybackController::Start()
