@@ -480,3 +480,5 @@ bool ReadFromCsvBin(FCsvProfilerCapture& OutCapture, const TCHAR* FilePath, TArr
 }
 
 }
+
+#undef LOCTEXT_NAMESPACE
