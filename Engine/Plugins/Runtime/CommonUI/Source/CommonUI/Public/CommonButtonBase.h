@@ -22,6 +22,15 @@ class SBox;
 class UCommonActionWidget;
 class UInputAction;
 
+enum class EHoverEventSource : uint8
+{
+	Unknown,
+	MouseEvent,
+	InteractabilityChanged,
+	SelectionChanged,
+	SimulationForTouch,
+};
+
 class COMMONUI_API FCommonButtonMetaData : public ISlateMetaData
 {
 public:
@@ -529,6 +538,10 @@ protected:
 	UFUNCTION()
 	COMMONUI_API virtual void OnInputMethodChanged(ECommonInputType CurrentInputType);
 
+	/** This should be used as a check before calling NativeOnHovered and NativeOnUnhovered.
+	returns false if this button is set to explicitly block hover events on touch.*/
+	COMMONUI_API bool ShouldProcessHoverEvent(EHoverEventSource HoverReason);
+	
 	/** If HoldData is valid, assigns its values to Keyboard and Mouse, Gamepad and Touch, based off the Current Input Type. */
     UFUNCTION()
 	COMMONUI_API virtual void UpdateHoldData(ECommonInputType CurrentInputType);
@@ -797,7 +810,7 @@ protected:
 	TSubclassOf<UCommonUIHoldData> HoldData;
 	
 	/** True if this button should play the hover effect when pressed by a touch input */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, AdvancedDisplay, meta = (EditCondition="IsHoverSimulationOnTouchAvailable()", EditConditionHides))
 	bool bSimulateHoverOnTouchInput = true;
 
 private:
@@ -921,6 +934,9 @@ private:
 	//Set this to Game for special cases where an input action needs to be set for an in-game button.
 	UPROPERTY(EditAnywhere, Category = Input, AdvancedDisplay)
 	ECommonInputMode InputModeOverride = ECommonInputMode::Menu;
+
+	UFUNCTION()
+	bool IsHoverSimulationOnTouchAvailable() const;
 	
 	void BuildStyles();
 	void SetButtonStyle();
