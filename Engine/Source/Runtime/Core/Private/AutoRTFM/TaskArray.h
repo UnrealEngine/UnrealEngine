@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Templates/Function.h"
 #include "Utils.h"
+#include <type_traits>
 
 namespace AutoRTFM
 {
@@ -353,19 +354,25 @@ private:
 		{
 			FBitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(*Pair.Key);
 
-			if (KeyedElement->Num() > 0)
+			if (KeyedElement && KeyedElement->Num() > 0)
 			{
 				const bool bFirst = KeyedElement->BitAt(0);
 				KeyedElement->RemoveFirst();
 
 				if (bFirst)
 				{
-					static const TFunction<void()> EmptyFunctor = [] {};
-
 					// We have a deferred signal to pop this element, so do it now.
 					*Pair.Key = SKey{};
-					Pair.Val->Reset();
-					*Pair.Val = EmptyFunctor;
+					if constexpr (std::is_invocable_v<InElementType>)
+					{
+						static const TFunction<void()> EmptyFunctor = [] {};
+						Pair.Val->Reset();
+						*Pair.Val = EmptyFunctor;
+					}
+					else
+					{
+						*Pair.Val = {};
+					}
 					return;
 				}
 			}
@@ -380,6 +387,10 @@ private:
 		if (Pair.Key)
 		{
 			FBitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(*Pair.Key);
+			if (!KeyedElement)
+			{
+				return;
+			}
 
 			const int32 Num = KeyedElement->Num();
 
@@ -390,12 +401,19 @@ private:
 
 				if (bLast)
 				{
-					static const TFunction<void()> EmptyFunctor = [] {};
-
 					// We have a deferred signal to pop this element, so do it now.
 					*Pair.Key = SKey{};
-					Pair.Val->Reset();
-					*Pair.Val = EmptyFunctor;
+					if constexpr (std::is_invocable_v<InElementType>)
+					{
+						static const TFunction<void()> EmptyFunctor = [] {};
+						Pair.Val->Reset();
+						*Pair.Val = EmptyFunctor;
+					}
+					else
+					{
+						*Pair.Val = {};
+					}
+
 					return;
 				}
 			}
