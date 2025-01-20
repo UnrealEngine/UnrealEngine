@@ -9,49 +9,10 @@ struct CORE_API FFortniteSeasonBranchObjectVersion
 {
 	enum Type
 	{
-		// Before any version changes were made
-		BeforeCustomVersionWasAdded = 0,
+		#define DEFINE_FORTNITE_SEASON_VERSIONS
+		#include "UObject/FortniteSeasonBranchObjectVersions.inl"
+		#undef DEFINE_FORTNITE_SEASON_VERSIONS
 
-		// Added FWorldDataLayersActorDesc
-		AddedWorldDataLayersActorDesc,
-
-		// Fixed FDataLayerInstanceDesc
-		FixedDataLayerInstanceDesc,
-
-		// Serialize DataLayerAssets in WorldPartitionActorDesc
-		WorldPartitionActorDescSerializeDataLayerAssets,
-
-		// Remapped bEvaluateWorldPositionOffset to bEvaluateWorldPositionOffsetInRayTracing
-		RemappedEvaluateWorldPositionOffsetInRayTracing,
-
-		// Serialize native and base class for actor descriptors
-		WorldPartitionActorDescNativeBaseClassSerialization,
-
-		// Serialize tags for actor descriptors
-		WorldPartitionActorDescTagsSerialization,
-
-		// Serialize property map for actor descriptors
-		WorldPartitionActorDescPropertyMapSerialization,
-
-		// Added ability to mark shapes as probes
-		AddShapeIsProbe,
-
-		// Transfer PhysicsAsset SolverSettings (iteration counts etc) to new structure
-		PhysicsAssetNewSolverSettings,
-		
-		// Chaos GeometryCollection now saves levels attribute values
-		ChaosGeometryCollectionSaveLevelsAttribute,
-
-		// Serialize actor transform for actor descriptors
-		WorldPartitionActorDescActorTransformSerialization,
-
-		// Changing Chaos::FImplicitObjectUnion to store an int32 vs a uint16 for NumLeafObjects.
-		ChaosImplicitObjectUnionLeafObjectsToInt32,
-
-		// Chaos Visual Debugger : Adding serialization for properties that were being recorded, but not serialized
-		CVDSerializationFixMissingSerializationProperties,
-
-		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
 	};
@@ -64,3 +25,7 @@ struct CORE_API FFortniteSeasonBranchObjectVersion
 private:
 	FFortniteSeasonBranchObjectVersion() {}
 };
+
+#define CHECK_FORTNITE_SEASON_VERSIONS
+#include "UObject/FortniteSeasonBranchObjectVersions.inl"
+#undef CHECK_FORTNITE_SEASON_VERSIONS
