@@ -61,6 +61,8 @@ public:
 	virtual bool AddConnection(FDataflowConnection* InOutput) override;
 	virtual bool RemoveConnection(FDataflowConnection* InOutput) override;
 
+	virtual void GetConnections(TArray<FDataflowConnection*>& OutConnections) const override;
+
 	FDataflowOutput* GetConnection() { return Connection; }
 	const FDataflowOutput* GetConnection() const { return Connection; }
 	bool HasAnyConnections() const { return Connection != nullptr; }
@@ -120,6 +122,15 @@ namespace UE::Dataflow
 			: FConnectionParameters(InType, InName, InOwner, InProperty, InOffset, InGuid)
 		{}
 	};
+
+	struct FArrayOutputParameters : public FOutputParameters
+	{
+		FArrayOutputParameters()
+			: FOutputParameters()
+		{}
+		const FArrayProperty* ArrayProperty = nullptr;
+		uint32 InnerOffset = INDEX_NONE;
+	};
 }
 
 USTRUCT()
@@ -169,6 +180,8 @@ public:
 	DATAFLOWCORE_API virtual bool AddConnection(FDataflowConnection* InOutput) override;
 
 	DATAFLOWCORE_API virtual bool RemoveConnection(FDataflowConnection* InInput) override;
+
+	virtual void GetConnections(TArray<FDataflowConnection*>& OutConnections) const override;
 
 	UE_DEPRECATED(5.5, "Use SetPassthroughInput instead")
 	virtual void SetPassthroughOffset(const uint32 InPassthroughOffset)
@@ -271,6 +284,33 @@ private:
 
 template<>
 struct TStructOpsTypeTraits<FDataflowOutput> : public  TStructOpsTypeTraitsBase2<FDataflowOutput>
+{
+	enum
+	{
+		WithCopy = false,
+	};
+};
+
+USTRUCT()
+struct FDataflowArrayOutput : public FDataflowOutput
+{
+	GENERATED_USTRUCT_BODY()
+
+private:
+	int32 Index;
+	uint32 ElementOffset; // Offset to Property inside an array element
+	const FArrayProperty* ArrayProperty = nullptr;
+
+public:
+	explicit FDataflowArrayOutput(int32 InIndex = INDEX_NONE, const UE::Dataflow::FArrayOutputParameters& Param = {});
+
+	DATAFLOWCORE_API virtual void* RealAddress() const override;
+	virtual int32 GetContainerIndex() const override { return Index; }
+	virtual uint32 GetContainerElementOffset() const override { return ElementOffset; }
+};
+
+template<>
+struct TStructOpsTypeTraits<FDataflowArrayOutput> : public  TStructOpsTypeTraitsBase2<FDataflowArrayOutput>
 {
 	enum
 	{

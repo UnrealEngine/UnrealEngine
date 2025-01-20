@@ -134,7 +134,6 @@ struct FDataflowConnection
 protected:
 	FName Type;
 	FName OriginalType;
-	FName Name;
 	FDataflowNode* OwningNode = nullptr;
 	const FProperty* Property = nullptr;
 	FGuid  Guid;
@@ -145,6 +144,9 @@ protected:
 	bool bHasConcreteType : 1 = false;
 	bool bCanHidePin:1 = false;
 	bool bPinIsHidden:1 = false;
+
+private:
+	FName Name;
 
 	/** Lock the type from being changed */
 	bool bLockType:1 = false;
@@ -174,12 +176,6 @@ protected:
 	*/
 	DATAFLOWCORE_API bool IsExtendedType(FName InType) const;
 
-	/** 
-	* Set the concrete type of an anytype connection 
-	* @return true if the type was effectivelly changed
-	*/
-	DATAFLOWCORE_API bool SetConcreteType(FName InType);
-
 	/**
 	* reset the output to its original type 
 	* no-op for non enytypes types
@@ -187,6 +183,9 @@ protected:
 	* @return true if the change was made 
 	*/
 	DATAFLOWCORE_API bool ResetToOriginalType();
+
+	/* Rename the connection */
+	DATAFLOWCORE_API void Rename(FName NewName);
 
 public:
 	FDataflowConnection() {};
@@ -216,6 +215,18 @@ public:
 		return UE::Dataflow::FConnectionKey(GetOffset(), GetContainerIndex(), GetContainerElementOffset());
 	}
 
+	/**
+	* Set the concrete type of an anytype connection
+	* Changing the type may fail or assert if :
+	*	- the connection is connected to another one, 
+	*	- the type is incompatible with the original type 
+	*	- the type has any type dependencies connected
+	*	- the type is locked ( see LockType() )
+	* (see IsSafeToTryChangingType)
+	* @return true if the type was effectivelly changed
+	*/
+	DATAFLOWCORE_API bool SetConcreteType(FName InType);
+
 	void LockType() { bLockType = true; }
 	void UnlockType() { bLockType = false; }
 
@@ -242,6 +253,7 @@ public:
 	virtual bool IsConnected() const { return false; }
 	virtual bool AddConnection(FDataflowConnection* In) { return false; };
 	virtual bool RemoveConnection(FDataflowConnection* In) { return false; }
+	virtual void GetConnections(TArray<FDataflowConnection*>& OutConnections) const {};
 
 	DATAFLOWCORE_API bool IsAnyType() const { return bIsAnyType; }
 	DATAFLOWCORE_API static bool IsAnyType(const FName& InType);

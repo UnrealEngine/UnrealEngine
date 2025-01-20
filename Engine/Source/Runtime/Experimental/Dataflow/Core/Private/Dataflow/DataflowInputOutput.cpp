@@ -54,6 +54,11 @@ bool FDataflowInput::RemoveConnection(FDataflowConnection* InOutput)
 	return false;
 }
 
+void FDataflowInput::GetConnections(TArray<FDataflowConnection*>& OutConnections) const
+{
+	OutConnections.Add(Connection);
+}
+
 TArray< FDataflowOutput* > FDataflowInput::GetConnectedOutputs()
 {
 	TArray<FDataflowOutput* > RetList;
@@ -137,7 +142,7 @@ void* FDataflowArrayInput::RealAddress() const
 	{
 		if (ArrayProperty)
 		{
-			if (const void* const AddressAtIndex = ArrayProperty->GetValueAddressAtIndex_Direct(ArrayProperty->Inner, ContainerRealAddress, Index))
+			if (void* const AddressAtIndex = ArrayProperty->GetValueAddressAtIndex_Direct(ArrayProperty->Inner, ContainerRealAddress, Index))
 			{
 				return (void*)((size_t)AddressAtIndex + (size_t)ElementOffset);
 			}
@@ -205,6 +210,11 @@ bool FDataflowOutput::AddConnection(FDataflowConnection* InOutput)
 bool FDataflowOutput::RemoveConnection(FDataflowConnection* InInput)
 {
 	Connections.RemoveSwap((FDataflowInput*)InInput); return true;
+}
+
+void FDataflowOutput::GetConnections(TArray<FDataflowConnection*>& OutConnections) const
+{
+	OutConnections.Append(Connections);
 }
 
 FDataflowOutput& FDataflowOutput::SetPassthroughInput(const UE::Dataflow::FConnectionReference& Reference)
@@ -412,4 +422,28 @@ void FDataflowOutput::FixAndPropagateType(FName InType)
 			}
 		}
 	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FDataflowArrayOutput::FDataflowArrayOutput(int32 InIndex, const UE::Dataflow::FArrayOutputParameters& Param)
+	: FDataflowOutput(Param)
+	, Index(InIndex)
+	, ElementOffset(Param.InnerOffset)
+	, ArrayProperty(Param.ArrayProperty)
+{}
+
+void* FDataflowArrayOutput::RealAddress() const
+{
+	if (void* ContainerRealAddress = Super::RealAddress())
+	{
+		if (ArrayProperty)
+		{
+			if (void* const AddressAtIndex = ArrayProperty->GetValueAddressAtIndex_Direct(ArrayProperty->Inner, ContainerRealAddress, Index))
+			{
+				return (void*)((size_t)AddressAtIndex + (size_t)ElementOffset);
+			}
+		}
+	}
+	return nullptr;
 }

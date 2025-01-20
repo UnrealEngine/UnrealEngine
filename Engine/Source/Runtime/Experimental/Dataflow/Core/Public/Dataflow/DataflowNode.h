@@ -49,9 +49,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Will be made private in 5.7, use Get/Set methods instead.")
 	UE::Dataflow::FTimestamp LastModifiedTimestamp;
 
-	UE_DEPRECATED(5.5, "Inputs type has changed and has been made private")
+	UE_DEPRECATED(5.5, "Inputs type has changed and has been made private (see ExpandedInputs)")
 	TMap< int, FDataflowInput* > Inputs;
-	UE_DEPRECATED(5.5, "Will be made private in 5.7, use Get/Set methods instead.")
+	UE_DEPRECATED(5.6, "Outputs type has changed and has been made private (see ExpandedOutputs)")
 	TMap< int, FDataflowOutput* > Outputs;
 
 	UE_DEPRECATED(5.6, "Will be made private in 5.8, use IsActive function instead.")
@@ -201,6 +201,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API const FDataflowOutput* FindOutput(const UE::Dataflow::FConnectionReference& Reference) const;
 	DATAFLOWCORE_API const FDataflowOutput* FindOutput(const FGuid& InGuid) const;
 
+	DATAFLOWCORE_API bool TryRenameInput(const UE::Dataflow::FConnectionReference& Reference, FName NewName);
+	DATAFLOWCORE_API bool TryRenameInput(FDataflowInput& InputToRename, FName NewName);
+	DATAFLOWCORE_API bool TryRenameOutput(const UE::Dataflow::FConnectionReference& Reference, FName NewName);
+	DATAFLOWCORE_API bool TryRenameOutput(FDataflowOutput& OutputToRename, FName NewName);
+
 	/** Return a property's byte offset from the dataflow base node address using the full property name (must includes its parent struct property names). Does not work with array properties.*/
 	uint32 GetPropertyOffset(const FName& PropertyFullName) const;
 
@@ -309,6 +314,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Input;
 	}
 
+	template<typename T>
+	FDataflowOutput& RegisterOutputArrayConnection(const UE::Dataflow::TConnectionReference<T>& Reference, const FName& ElementPropertyName = NAME_None,
+		const FName& ArrayPropertyName = NAME_None)
+	{
+		FDataflowOutput& Output = RegisterOutputArrayConnectionInternal(Reference, ElementPropertyName, ArrayPropertyName);
+		if constexpr (std::is_base_of_v<FDataflowAnyType, T>)
+		{
+			Output.SetTypePolicy(T::FPolicyType::GetInterface());
+		}
+		return Output;
+	}
+
+	template<typename T>
+	FDataflowOutput& FindOrRegisterOutputArrayConnection(const UE::Dataflow::TConnectionReference<T>& Reference, const FName& ElementPropertyName = NAME_None,
+		const FName& ArrayPropertyName = NAME_None)
+	{
+		if (FDataflowOutput* const FoundOutput = FindOutput(Reference))
+		{
+			return *FoundOutput;
+		}
+
+		FDataflowOutput& Output = RegisterOutputArrayConnectionInternal(Reference, ElementPropertyName, ArrayPropertyName);
+		if constexpr (std::is_base_of_v<FDataflowAnyType, T>)
+		{
+			Output.SetTypePolicy(T::FPolicyType::GetInterface());
+		}
+		return Output;
+	}
+
 	/** Unregister the input connection if one exists matching this property, and then invalidate the graph. */
 	void UnregisterInputConnection(const UE::Dataflow::FConnectionReference& Reference)
 	{
@@ -322,6 +356,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API void UnregisterInputConnection(const UE::Dataflow::FConnectionKey& Key);
 	/** Unregister the connection if one exists matching this pin, then invalidate the graph. */
 	DATAFLOWCORE_API void UnregisterPinConnection(const UE::Dataflow::FPin& Pin);
+
+	void UnregisterOutputConnection(const UE::Dataflow::FConnectionReference& Reference)
+	{
+		UnregisterOutputConnection(GetKeyFromReference(Reference));
+	}
+	DATAFLOWCORE_API void UnregisterOutputConnection(const UE::Dataflow::FConnectionKey& Key);
 
 	//
 	// Evaluation
@@ -527,9 +567,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return;
 			}
 		}
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until Outputs becomes private
-		for (const TPair<int32, FDataflowOutput*>& Elem : Outputs)
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		for (const TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& Elem : ExpandedOutputs)
 		{
 			if (Function(Elem.Value) == false)
 			{
@@ -667,8 +705,8 @@ protected:
 
 	DATAFLOWCORE_API FDataflowInput& RegisterInputConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& PropertyName = NAME_None);
 	DATAFLOWCORE_API FDataflowOutput& RegisterOutputConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& PropertyName = NAME_None);
-	DATAFLOWCORE_API FDataflowInput& RegisterInputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None,
-		const FName& ArrayPropertyName = NAME_None);
+	DATAFLOWCORE_API FDataflowInput& RegisterInputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None, const FName& ArrayPropertyName = NAME_None);
+	DATAFLOWCORE_API FDataflowOutput& RegisterOutputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None, const FName& ArrayPropertyName = NAME_None);
 
 private:
 
@@ -698,6 +736,9 @@ private:
 	bool bHasValidConnections = true;
 	TMap<UE::Dataflow::FConnectionKey, FDataflowInput*> ExpandedInputs;
 	TMap<uint32, const FArrayProperty*> InputArrayProperties; // Used to calculate ContainerElementOffsets
+
+	TMap<UE::Dataflow::FConnectionKey, FDataflowOutput*> ExpandedOutputs;
+	TMap<uint32, const FArrayProperty*> OutputArrayProperties; // Used to calculate ContainerElementOffsets
 
 	UPROPERTY()
 	FInstancedPropertyBag FrozenProperties;  // Property bag for frozen outputs

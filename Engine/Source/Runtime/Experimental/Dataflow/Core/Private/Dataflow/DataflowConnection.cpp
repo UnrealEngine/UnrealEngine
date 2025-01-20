@@ -14,12 +14,12 @@ const UE::Dataflow::FPin UE::Dataflow::FPin::InvalidPin = { UE::Dataflow::FPin::
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, FName InType, FName InName, FDataflowNode* InOwningNode, const FProperty* InProperty, FGuid InGuid)
 	: Type(InType)
 	, OriginalType(InType)
-	, Name(InName)
 	, OwningNode(InOwningNode)
 	, Property(InProperty)
 	, Guid(InGuid)
 	, Offset(OwningNode ? OwningNode->GetPropertyOffset(Name) : INDEX_NONE)
 	, Direction(InDirection)
+	, Name(InName)
 {
 	InitFromType();
 }
@@ -27,12 +27,12 @@ FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirect
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, const UE::Dataflow::FConnectionParameters& Params)
 	: Type(Params.Type)
 	, OriginalType(Params.Type)
-	, Name(Params.Name)
 	, OwningNode(Params.Owner)
 	, Property(Params.Property)
 	, Guid(Params.Guid)
 	, Offset(Params.Offset)
 	, Direction(InDirection)
+	, Name(Params.Name)
 {
 	InitFromType();
 }
@@ -159,6 +159,11 @@ bool FDataflowConnection::ResetToOriginalType()
 	}
 
 	return false;
+}
+
+void FDataflowConnection::Rename(FName NewName)
+{
+	Name = NewName;
 }
 
 bool FDataflowConnection::IsAnytypeDependencyConnected() const
