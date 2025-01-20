@@ -140,12 +140,7 @@ void MeshRepresentation::SetupEmbreeScene(
 
 	const FStaticMeshSectionArray& Sections = SourceMeshData.IsValid() ? SourceMeshData.Sections : LODModel.Sections;
 
-	TArray<FkDOPBuildCollisionTriangle<uint32> > BuildTriangles;
-
 #if USE_EMBREE
-	EmbreeScene.bUseEmbree = true;
-
-	if (EmbreeScene.bUseEmbree)
 	{
 		EmbreeScene.EmbreeDevice = rtcNewDevice(nullptr);
 		rtcSetDeviceErrorFunction(EmbreeScene.EmbreeDevice, EmbreeErrorFunc, nullptr);
@@ -305,7 +300,6 @@ void MeshRepresentation::SetupEmbreeScene(
 			}
 		}
 
-		if (EmbreeScene.bUseEmbree)
 		{
 			EmbreeIndices[FilteredTriangleIndex * 3 + 0] = I0;
 			EmbreeIndices[FilteredTriangleIndex * 3 + 1] = I1;
@@ -320,19 +314,9 @@ void MeshRepresentation::SetupEmbreeScene(
 			Desc.ElementIndex = bGenerateAsIfTwoSided || bTriangleIsTwoSided ? 1 : 0;
 			EmbreeScene.Geometry.TriangleDescs.Add(Desc);
 		}
-		else
-		{
-			BuildTriangles.Add(FkDOPBuildCollisionTriangle<uint32>(
-				// Store bGenerateAsIfTwoSided in material index
-				bGenerateAsIfTwoSided || bTriangleIsTwoSided ? 1 : 0,
-				FVector(V0),
-				FVector(V1),
-				FVector(V2)));
-		}
 	}
 
 #if USE_EMBREE
-	if (EmbreeScene.bUseEmbree)
 	{
 		RTCGeometry Geometry = rtcNewGeometry(EmbreeScene.EmbreeDevice, RTC_GEOMETRY_TYPE_TRIANGLE);
 		EmbreeScene.Geometry.InternalGeometry = Geometry;
@@ -362,11 +346,7 @@ void MeshRepresentation::SetupEmbreeScene(
 			return;
 		}
 	}
-	else
 #endif
-	{
-		EmbreeScene.kDopTree.Build(BuildTriangles);
-	}
 
 	// bMostlyTwoSided
 	{
@@ -395,10 +375,7 @@ void MeshRepresentation::SetupEmbreeScene(
 void MeshRepresentation::DeleteEmbreeScene(FEmbreeScene& EmbreeScene)
 {
 #if USE_EMBREE
-	if (EmbreeScene.bUseEmbree)
-	{
-		rtcReleaseScene(EmbreeScene.EmbreeScene);
-		rtcReleaseDevice(EmbreeScene.EmbreeDevice);
-	}
+	rtcReleaseScene(EmbreeScene.EmbreeScene);
+	rtcReleaseDevice(EmbreeScene.EmbreeDevice);
 #endif
 }

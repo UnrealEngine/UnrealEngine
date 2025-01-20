@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MeshUtilities.h"
-#include "kDOP.h"
 
 #if USE_EMBREE
 	#include <embree3/rtcore.h>
@@ -15,48 +14,6 @@
 #endif
 
 class FSourceMeshDataForDerivedDataTask;
-
-class FMeshBuildDataProvider
-{
-public:
-
-	/** Initialization constructor. */
-	FMeshBuildDataProvider(
-		const TkDOPTree<const FMeshBuildDataProvider, uint32>& InkDopTree) :
-		kDopTree(InkDopTree)
-	{}
-
-	// kDOP data provider interface.
-
-	FORCEINLINE const TkDOPTree<const FMeshBuildDataProvider, uint32>& GetkDOPTree(void) const
-	{
-		return kDopTree;
-	}
-
-	FORCEINLINE const FMatrix& GetLocalToWorld(void) const
-	{
-		return FMatrix::Identity;
-	}
-
-	FORCEINLINE const FMatrix& GetWorldToLocal(void) const
-	{
-		return FMatrix::Identity;
-	}
-
-	FORCEINLINE FMatrix GetLocalToWorldTransposeAdjoint(void) const
-	{
-		return FMatrix::Identity;
-	}
-
-	FORCEINLINE float GetDeterminant(void) const
-	{
-		return 1.0f;
-	}
-
-private:
-
-	const TkDOPTree<const FMeshBuildDataProvider, uint32>& kDopTree;
-};
 
 struct FEmbreeTriangleDesc
 {
@@ -81,17 +38,12 @@ struct FEmbreeGeometry
 class FEmbreeScene
 {
 public:
-	bool bUseEmbree = false;
 	int32 NumIndices = 0;
 	bool bMostlyTwoSided = false;
 
-	// Embree
 	RTCDevice EmbreeDevice = nullptr;
 	RTCScene EmbreeScene = nullptr;
 	FEmbreeGeometry Geometry;
-
-	// DOP tree fallback
-	TkDOPTree<const FMeshBuildDataProvider, uint32> kDopTree;
 };
 
 #if USE_EMBREE

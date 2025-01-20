@@ -290,8 +290,6 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 			bIncludeTranslucentTriangles,
 			EmbreeScene);
 
-		check(EmbreeScene.bUseEmbree);
-
 		// If Embree setup fails, there will be no scene to operate on. Early out.
 		if (!EmbreeScene.EmbreeScene)
 		{
