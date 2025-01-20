@@ -3040,6 +3040,28 @@ void FNiagaraCompilationNodeFunctionCall::MultiFindParameterMapDefaultValues(ENi
 	}
 }
 
+struct FNiagaraCompilationNodeCustomHlsl::FIndexedTokenLess
+{
+	FIndexedTokenLess(TConstArrayView<FString> InStringsView)
+	: StringsView(InStringsView)
+	{}
+
+	bool operator()(int32 LhsIndex, int32 RhsIndex) const
+	{
+		return StringsView[LhsIndex].Compare(StringsView[RhsIndex]) < 0;
+	}
+
+	TConstArrayView<FString> StringsView;
+};
+
+struct FNiagaraCompilationNodeCustomHlsl::FStringViewLess
+{
+	bool operator()(FStringView LhsValue, FStringView RhsValue) const
+	{
+		return LhsValue.Compare(RhsValue) < 0;
+	}
+};
+
 FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const UNiagaraNodeCustomHlsl* InNode, FNiagaraCompilationGraphCreateContext& Context)
 	: FNiagaraCompilationNodeFunctionCall(InNode, Context, ENodeType::CustomHlsl)
 {
@@ -3048,11 +3070,19 @@ FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const UNiag
 	CustomHlsl = InNode->GetCustomHlsl();
 	TArray<FStringView> TokenViews;
 	InNode->GetTokens(TokenViews, false, false);
-	Tokens.Reserve(TokenViews.Num());
+
+	const int32 TokenCount = TokenViews.Num();
+	Tokens.Reserve(TokenCount);
+	SortedTokenIndices.Reserve(TokenCount);
+
+	int32 TokenIt = 0;
 	for (const FStringView View : TokenViews)
 	{
 		Tokens.Push(FString(View));
+		SortedTokenIndices.Add(TokenIt++);
 	}
+	Algo::StableSort(SortedTokenIndices, FIndexedTokenLess(Tokens));
+
 	InNode->GetIncludeFilePaths(CustomIncludePaths);
 
 	bCallsImpureFunctions = InNode->CallsImpureDataInterfaceFunctions();
@@ -3064,6 +3094,7 @@ FNiagaraCompilationNodeCustomHlsl::FNiagaraCompilationNodeCustomHlsl(const FNiag
 	, Signature(InNode.Signature)
 	, CustomHlsl(InNode.CustomHlsl)
 	, Tokens(InNode.Tokens)
+	, SortedTokenIndices(InNode.SortedTokenIndices)
 	, CustomIncludePaths(InNode.CustomIncludePaths)
 	, bCallsImpureFunctions(InNode.bCallsImpureFunctions)
 {
@@ -3144,6 +3175,19 @@ void FNiagaraCompilationNodeCustomHlsl::BuildParameterMapHistory(FParameterMapHi
 			}
 		}
 	}
+}
+
+bool FNiagaraCompilationNodeCustomHlsl::TokensContainsName(FName InName) const
+{
+	FNameBuilder NameBuilder(InName);
+	FStringView NameBuilderView = NameBuilder.ToView();
+
+	int32 SearchStartIndex = Algo::LowerBoundBy(SortedTokenIndices, NameBuilderView, [this](int32 TokenIndex) -> FStringView
+	{
+		return Tokens[TokenIndex];
+	}, FStringViewLess());
+
+	return Tokens.IsValidIndex(SearchStartIndex) && Tokens[SortedTokenIndices[SearchStartIndex]].StartsWith(NameBuilderView);
 }
 
 FNiagaraCompilationNodeIf::FNiagaraCompilationNodeIf(const UNiagaraNodeIf* InNode, FNiagaraCompilationGraphCreateContext& Context)

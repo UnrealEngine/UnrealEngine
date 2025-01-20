@@ -57,12 +57,7 @@ void FNiagaraCompilationDigestBridge::CustomHlslReferencesTokens(const FCustomHl
 
 	for (int32 i = 0; i < TokenStrings.Num(); i++)
 	{
-		FNameBuilder NameBuilder(TokenStrings[i]);
-		FStringView NameString(NameBuilder.ToView());
-		Results[i] = CustomNode->Tokens.ContainsByPredicate([NameString](const FString& Token) -> bool
-			{
-				return Token.Contains(NameString);
-			});
+		Results[i] = CustomNode->TokensContainsName(TokenStrings[i]);
 	}
 }
 
@@ -124,6 +119,11 @@ TArray<FNiagaraVariableBase> FNiagaraCompilationDigestBridge::GraphGetStaticSwit
 void FNiagaraCompilationDigestBridge::FindOutputNodes(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, TArray<const FOutputNode*>& OutputNodes)
 {
 	Graph->FindOutputNodes(ScriptUsage, OutputNodes);
+}
+
+const FNiagaraCompilationDigestBridge::FOutputNode* FNiagaraCompilationDigestBridge::FindOutputNode(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, const FGuid& UsageId)
+{
+	return Graph->FindOutputNode(ScriptUsage, UsageId);
 }
 
 void FNiagaraCompilationDigestBridge::FindOutputNodes(const FGraph* Graph, TArray<const FOutputNode*>& OutputNodes)

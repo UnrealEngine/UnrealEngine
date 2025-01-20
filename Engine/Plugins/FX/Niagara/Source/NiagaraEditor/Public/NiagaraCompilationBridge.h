@@ -159,6 +159,7 @@ struct FNiagaraCompilationGraphBridge
 	static TArray<FNiagaraVariableBase> GraphGetStaticSwitchInputs(const FGraph* Graph);
 	static void FindOutputNodes(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, TArray<const FOutputNode*>& OutputNodes);
 	static void FindOutputNodes(const FGraph* Graph, TArray<const FOutputNode*>& OutputNodes);
+	static const FOutputNode* FindOutputNode(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, const FGuid& UsageId);
 	static void BuildTraversal(const FGraph* Graph, const FNode* OutputNode, TArray<const FNode*>& TraversedNodes);
 	static const FGraph* GetEmitterGraph(const FEmitterNode* EmitterNode);
 	static FString GetEmitterUniqueName(const FEmitterNode* EmitterNode);
@@ -289,6 +290,7 @@ struct FNiagaraCompilationDigestBridge
 	static TArray<FNiagaraVariableBase> GraphGetStaticSwitchInputs(const FGraph* Graph);
 	static void FindOutputNodes(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, TArray<const FOutputNode*>& OutputNodes);
 	static void FindOutputNodes(const FGraph* Graph, TArray<const FOutputNode*>& OutputNodes);
+	static const FOutputNode* FindOutputNode(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, const FGuid& UsageId);
 	static void BuildTraversal(const FGraph* Graph, const FNode* OutputNode, TArray<const FNode*>& TraversedNodes);
 	static const FGraph* GetEmitterGraph(const FEmitterNode* EmitterNode);
 	static FNiagaraEmitterID GetEmitterID(const FEmitterNode* EmitterNode);

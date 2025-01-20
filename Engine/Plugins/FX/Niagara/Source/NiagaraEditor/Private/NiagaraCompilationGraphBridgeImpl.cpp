@@ -194,9 +194,9 @@ TArray<FNiagaraVariableBase> FNiagaraCompilationGraphBridge::GraphGetStaticSwitc
 
 	StaticSwitchInputs.Reserve(Variables.Num());
 	Algo::Transform(Variables, StaticSwitchInputs, [](const FNiagaraVariable& InVar) -> FNiagaraVariableBase
-		{
-			return InVar;
-		});
+	{
+		return InVar;
+	});
 
 	return StaticSwitchInputs;
 }
@@ -207,9 +207,9 @@ void FNiagaraCompilationGraphBridge::FindOutputNodes(const FGraph* Graph, ENiaga
 	Graph->FindOutputNodes(ScriptUsage, MutableOutputNodes);
 	OutputNodes.Reserve(MutableOutputNodes.Num());
 	Algo::Transform(MutableOutputNodes, OutputNodes, [](FOutputNode* OutputNode) -> const FOutputNode*
-		{
-			return OutputNode;
-		});
+	{
+		return OutputNode;
+	});
 }
 
 void FNiagaraCompilationGraphBridge::FindOutputNodes(const FGraph* Graph, TArray<const FOutputNode*>& OutputNodes)
@@ -218,9 +218,21 @@ void FNiagaraCompilationGraphBridge::FindOutputNodes(const FGraph* Graph, TArray
 	Graph->FindOutputNodes(MutableOutputNodes);
 	OutputNodes.Reserve(MutableOutputNodes.Num());
 	Algo::Transform(MutableOutputNodes, OutputNodes, [](FOutputNode* OutputNode) -> const FOutputNode*
-		{
-			return OutputNode;
-		});
+	{
+		return OutputNode;
+	});
+}
+
+const FNiagaraCompilationGraphBridge::FOutputNode* FNiagaraCompilationGraphBridge::FindOutputNode(const FGraph* Graph, ENiagaraScriptUsage ScriptUsage, const FGuid& UsageId)
+{
+	TArray<FOutputNode*> MutableOutputNodes;
+	Graph->FindOutputNodes(MutableOutputNodes);
+	UNiagaraNodeOutput** FoundEntry = Algo::FindByPredicate(MutableOutputNodes, [ScriptUsage, UsageId](FOutputNode* OutputNode) -> bool
+	{
+		return OutputNode->GetUsage() == ScriptUsage && OutputNode->GetUsageId() == UsageId;
+	});
+
+	return FoundEntry ? *FoundEntry : nullptr;
 }
 
 void FNiagaraCompilationGraphBridge::BuildTraversal(const FGraph* Graph, const FNode* OutputNode, TArray<const FNode*>& TraversedNodes)
@@ -229,9 +241,9 @@ void FNiagaraCompilationGraphBridge::BuildTraversal(const FGraph* Graph, const F
 	Graph->BuildTraversal(MutableTraversedNodes, const_cast<FNode*>(OutputNode), true);
 	TraversedNodes.Reserve(MutableTraversedNodes.Num());
 	Algo::Transform(MutableTraversedNodes, TraversedNodes, [](UNiagaraNode* Node) -> const FNode*
-		{
-			return Node;
-		});
+	{
+		return Node;
+	});
 }
 
 const UNiagaraGraph* FNiagaraCompilationGraphBridge::GetEmitterGraph(const FEmitterNode* EmitterNode)

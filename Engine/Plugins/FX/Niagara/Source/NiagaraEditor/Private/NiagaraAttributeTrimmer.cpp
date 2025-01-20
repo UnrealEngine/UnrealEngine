@@ -21,11 +21,11 @@ template<typename GraphBridge>
 class FNiagaraAttributeTrimmerHelper<GraphBridge>::FFunctionInputResolver
 {
 public:
-	FFunctionInputResolver(const FGraph* Graph, ENiagaraScriptUsage Usage)
+	FFunctionInputResolver(const FGraph* Graph, ENiagaraScriptUsage Usage, const FGuid& UsageId)
 	{
 		TMap<FName, FModuleScopedPin> UnresolvedInputs;
 
-		Traverse(TEXT(""), Graph, Usage, UnresolvedInputs);
+		Traverse(TEXT(""), Graph, Usage, UsageId, UnresolvedInputs);
 	}
 
 	FModuleScopedPin ResolveInput(const FModuleScopedPin& Input) const
@@ -39,14 +39,17 @@ public:
 	}
 
 private:
-	void Traverse(FString Namespace, const FGraph* Graph, ENiagaraScriptUsage Usage, TMap<FName, FModuleScopedPin>& UnresolvedInputs)
+	void Traverse(FStringView Namespace, const FGraph* Graph, ENiagaraScriptUsage Usage, const FGuid& UsageId, TMap<FName, FModuleScopedPin>& UnresolvedInputs)
 	{
-		const FString NamespacePrefix = (Namespace.Len() > 0) ? (Namespace + TEXT(".")) : TEXT("");
+		FNameBuilder NamespacePrefix;
+		if (Namespace.Len() > 0)
+		{
+			NamespacePrefix << Namespace;
+			NamespacePrefix << TEXT(".");
+		}
+		const FName NamespaceFName(Namespace);
 
-		TArray<const FOutputNode*> OutputNodes;
-		GraphBridge::FindOutputNodes(Graph, Usage, OutputNodes);
-
-		for (const FOutputNode* OutputNode : OutputNodes)
+		if (const FOutputNode* OutputNode = GraphBridge::FindOutputNode(Graph, Usage, UsageId))
 		{
 			TArray<const FNode*> TraversedNodes;
 			GraphBridge::BuildTraversal(Graph, OutputNode, TraversedNodes);
@@ -57,15 +60,19 @@ private:
 				{
 					if (const FGraph* FunctionGraph = GraphBridge::GetFunctionNodeGraph(FunctionNode))
 					{
+						FNameBuilder NamespacedFunction;
+						NamespacedFunction << NamespacePrefix.ToView();
+						NamespacedFunction << GraphBridge::GetFunctionName(FunctionNode);
+
 						TMap<FName, FModuleScopedPin> FunctionInputs;
-						Traverse(NamespacePrefix + GraphBridge::GetFunctionName(FunctionNode), FunctionGraph, GraphBridge::GetFunctionUsage(FunctionNode), FunctionInputs);
+						Traverse(NamespacedFunction.ToView(), FunctionGraph, GraphBridge::GetFunctionUsage(FunctionNode), FGuid(), FunctionInputs);
 
 						// resolve any of the UnresolvedInputs that we've accumulated
 						for (const FInputPin* NodePin : GraphBridge::GetInputPins(FunctionNode))
 						{
 							if (FModuleScopedPin* InnerPin = FunctionInputs.Find(NodePin->PinName))
 							{
-								FunctionInputMap.Add(*InnerPin, FModuleScopedPin(NodePin, *Namespace));
+								FunctionInputMap.Add(*InnerPin, FModuleScopedPin(NodePin, NamespaceFName));
 								FunctionInputs.Remove(NodePin->PinName);
 							}
 						}
@@ -79,7 +86,7 @@ private:
 						check(OutputPinCount == 0);
 						++OutputPinCount;
 
-						UnresolvedInputs.Add(GraphBridge::GetInputVariable(InputNode).GetName(), FModuleScopedPin(InputNodePin, *Namespace));
+						UnresolvedInputs.Add(GraphBridge::GetInputVariable(InputNode).GetName(), FModuleScopedPin(InputNodePin, NamespaceFName));
 					}
 				}
 			}
@@ -93,10 +100,10 @@ template<typename GraphBridge>
 class FNiagaraAttributeTrimmerHelper<GraphBridge>::FImpureFunctionParser
 {
 public:
-	FImpureFunctionParser(const FGraph* Graph, ENiagaraScriptUsage Usage, FTrimAttributeCache& InCache)
+	FImpureFunctionParser(const FGraph* Graph, ENiagaraScriptUsage Usage, const FGuid& UsageId, FTrimAttributeCache& InCache)
 		: Cache(InCache)
 	{
-		Traverse(TEXT(""), Graph, Usage);
+		Traverse(TEXT(""), Graph, Usage, UsageId);
 	}
 
 	const TArray<FModuleScopedPin>& ReadFunctionInputs() const
@@ -105,14 +112,11 @@ public:
 	}
 
 private:
-	void Traverse(FString Namespace, const FGraph* Graph, ENiagaraScriptUsage Usage)
+	void Traverse(FString Namespace, const FGraph* Graph, ENiagaraScriptUsage Usage, const FGuid& UsageId)
 	{
 		const FString NamespacePrefix = (Namespace.Len() > 0) ? (Namespace + TEXT(".")) : TEXT("");
 
-		TArray<const FOutputNode*> OutputNodes;
-		GraphBridge::FindOutputNodes(Graph, Usage, OutputNodes);
-
-		for (const FOutputNode* OutputNode : OutputNodes)
+		if (const FOutputNode* OutputNode = GraphBridge::FindOutputNode(Graph, Usage, UsageId))
 		{
 			TArray<const FNode*> TraversedNodes;
 			GraphBridge::BuildTraversal(Graph, OutputNode, TraversedNodes);
@@ -123,7 +127,7 @@ private:
 				{
 					if (const FGraph* FunctionGraph = GraphBridge::GetFunctionNodeGraph(FunctionNode))
 					{
-						Traverse(NamespacePrefix + GraphBridge::GetFunctionName(FunctionNode), FunctionGraph, GraphBridge::GetFunctionUsage(FunctionNode));
+						Traverse(NamespacePrefix + GraphBridge::GetFunctionName(FunctionNode), FunctionGraph, GraphBridge::GetFunctionUsage(FunctionNode), FGuid());
 					}
 
 					bool bEvaluatePins = false;
@@ -677,7 +681,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 
 	for (const FParamMapHistory* ParamMap : LocalParamHistories)
 	{
-		FFunctionInputResolver InputResolver(GraphBridge::GetGraph(CompileDuplicateData), ParamMap->OriginatingScriptUsage);
+		FFunctionInputResolver InputResolver(GraphBridge::GetGraph(CompileDuplicateData), ParamMap->OriginatingScriptUsage, ParamMap->UsageGuid);
 
 		const int32 VariableCount = ParamMap->Variables.Num();
 
@@ -702,7 +706,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 			}
 		}
 
-		FImpureFunctionParser ImpureFunctionParser(GraphBridge::GetGraph(CompileDuplicateData), ParamMap->OriginatingScriptUsage, Cache);
+		FImpureFunctionParser ImpureFunctionParser(GraphBridge::GetGraph(CompileDuplicateData), ParamMap->OriginatingScriptUsage, ParamMap->UsageGuid, Cache);
 		for (const FModuleScopedPin& RequiredFunctionInput : ImpureFunctionParser.ReadFunctionInputs())
 		{
 			FDependencyChain Dependencies;
