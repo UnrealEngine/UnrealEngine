@@ -928,6 +928,7 @@ bool FPCGMatchAndSetAttributesElement::PrepareDataInternal(FPCGContext* InContex
 			}
 			else
 			{
+				delete Partition;
 				return EPCGTimeSliceInitResult::AbortExecution;
 			}
 		}
