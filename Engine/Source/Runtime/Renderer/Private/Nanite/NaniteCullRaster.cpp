@@ -2834,7 +2834,7 @@ void CollectRasterPSOInitializersForPipeline(
 			RasterPipeline.bWPOEnabled = !bForceDisableWPOOrDisplacement;
 			RasterPipeline.bDisplacementEnabled = !bForceDisableWPOOrDisplacement;
 			RasterPipeline.bPerPixelEval = !bForceDisablePixelEval;
-			RasterPipeline.bSkinnedMesh = false; //bSkinnedMesh;
+			RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
 			if (RasterPipeline.bSkinnedMesh)
 			{
 				RasterPipeline.bSplineMesh = false;

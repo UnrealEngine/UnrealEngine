@@ -34,6 +34,7 @@ struct FPSOPrecacheParams
 		bDefaultMaterial = false;
 		bCanvasMaterial = false;
 		bSplineMesh = false;
+		bSkinnedMesh = false;
 		bRenderInMainPass = true;
 		bRenderInDepthPass = true;
 		bStaticLighting = true;
@@ -111,6 +112,7 @@ struct FPSOPrecacheParams
 			uint64 bCanvasMaterial : 1;
 
 			uint64 bSplineMesh : 1;
+			uint64 bSkinnedMesh : 1;
 			
 			uint64 bRenderInMainPass : 1;
 			uint64 bRenderInDepthPass : 1;
@@ -131,7 +133,7 @@ struct FPSOPrecacheParams
 
 			uint64 BasePassPixelFormat : 16;
 
-			uint64 Unused : 19;
+			uint64 Unused : 18;
 		};
 		uint64 Data;
 	};

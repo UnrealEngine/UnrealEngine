@@ -49,6 +49,7 @@
 #include "TransformStateStream.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "NaniteSceneProxy.h"
+#include "NaniteVertexFactory.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
 
@@ -656,9 +657,19 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 
 	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
 	PrecachePSOParams.bCastShadow = PrecachePSOParams.bCastShadow && bAnySectionCastsShadows;
+	PrecachePSOParams.bSkinnedMesh = true;
 
 	// Skinned assets shouldn't need dynamic indirect lighting but MDCs for LumenCardCapture can still be setup and created (but not actually used) causing PSO precache misses
 	//PrecachePSOParams.bAffectDynamicIndirectLighting = false;
+	
+	bool bHasValidNaniteMaterials = false;
+	if (ShouldNaniteSkin() && !ShouldCPUSkin())
+	{
+		Nanite::FMaterialAudit NaniteMaterials{};
+		AuditMaterials(this, NaniteMaterials, true /* Set material usage flags */);
+		const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(GetWorld(), false /* force Nanite for masked */);
+		bHasValidNaniteMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed);
+	}
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFsPerMaterials)
 	{
@@ -672,6 +683,11 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 		ComponentParams.MaterialInterface = MaterialInterface;
 		ComponentParams.VertexFactoryDataList = VFsPerMaterial.VertexFactoryDataList;
 		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
+
+		if (bHasValidNaniteMaterials)
+		{
+			ComponentParams.VertexFactoryDataList.Add(&FNaniteVertexFactory::StaticType);
+		}
 	}
 
 	UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
@@ -684,6 +700,11 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 		ComponentParams.VertexFactoryDataList = VFsPerMaterials[0].VertexFactoryDataList;
 		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
 		ComponentParams.PSOPrecacheParams.bCastShadow = false;
+
+		if (bHasValidNaniteMaterials)
+		{
+			ComponentParams.VertexFactoryDataList.Add(&FNaniteVertexFactory::StaticType);
+		}
 	}
 }
 
