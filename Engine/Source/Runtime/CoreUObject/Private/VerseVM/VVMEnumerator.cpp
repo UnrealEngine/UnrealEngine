@@ -6,7 +6,9 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEnumeration.h"
+#include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMUniqueString.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -28,9 +30,11 @@ uint32 VEnumerator::GetTypeHashImpl()
 
 void VEnumerator::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	GetEnumeration()->AppendQualifiedName(Builder);
 	Builder << UTF8TEXT('.');
 	Builder << GetName()->AsStringView();
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 } // namespace Verse

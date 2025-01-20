@@ -48,14 +48,14 @@ void VOption::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 	}
 	else
 	{
-		if (!IsCellFormat(Format))
+		if (!IsCellFormat(Format) && Format != EValueStringFormat::JSON)
 		{
 			Builder << UTF8TEXT("option{");
 		}
 
 		GetValue().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 
-		if (!IsCellFormat(Format))
+		if (!IsCellFormat(Format) && Format != EValueStringFormat::JSON)
 		{
 			Builder << UTF8TEXT('}');
 		}

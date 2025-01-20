@@ -253,12 +253,14 @@ void VRational::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationC
 	Reduce(Context);
 	NormalizeSigns(Context);
 
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	Numerator.Get().AppendDecimalToString(Builder, Context);
 	if (!Numerator.Get().IsZero() && Denominator.Get() != VInt(1))
 	{
 		Builder << UTF8TEXT('/');
 		Denominator.Get().AppendDecimalToString(Builder, Context);
 	}
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 } // namespace Verse

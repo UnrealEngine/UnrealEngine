@@ -42,6 +42,7 @@ bool VConstrainedInt::SubsumesImpl(FAllocationContext Context, VValue Value)
 
 void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	if (GetMin().IsUninitialized() && GetMax().IsUninitialized())
 	{
 		Builder << UTF8TEXT("int");
@@ -53,7 +54,6 @@ void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 	else
 	{
 		Builder << UTF8TEXT("type{");
-
 		if (GetMin().IsUninitialized())
 		{
 			Builder << UTF8TEXT(":int<=");
@@ -74,9 +74,9 @@ void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 			Builder << UTF8TEXT("..");
 			GetMax().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
-
 		Builder << UTF8TEXT('}');
 	}
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 } // namespace Verse

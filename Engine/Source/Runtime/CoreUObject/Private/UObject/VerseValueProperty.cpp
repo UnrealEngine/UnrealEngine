@@ -2,13 +2,15 @@
 
 #include "UObject/VerseValueProperty.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMWriteBarrier.h"
-#include "VerseVM/Inline/VVMValueInline.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
@@ -99,6 +101,34 @@ void TFVersePropertyBase<T>::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, i
 	{
 		Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + FProperty::GetOffset_ForGC() + Idx * sizeof(TCppType), UE::GC::EMemberType::VerseValue));
 	}
+}
+
+void VersePropertyToJSON(FUtf8StringBuilderBase& OutJSON, const FProperty* Property, const void* InValue, const uint32 RecursionDepth)
+{
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	AutoRTFM::Open([&] {
+		Context.EnterVM([&] {
+			if (const FVRestValueProperty* VRestValueProp = CastField<FVRestValueProperty>(Property))
+			{
+				const Verse::VRestValue* RestValue = static_cast<const Verse::VRestValue*>(InValue);
+				RestValue->AppendToString(OutJSON, Context, Verse::EValueStringFormat::JSON, RecursionDepth + 1);
+			}
+			else if (const FVValueProperty* VValueProp = CastField<FVValueProperty>(Property))
+			{
+				const Verse::TWriteBarrier<Verse::VValue>* Value = static_cast<const Verse::TWriteBarrier<Verse::VValue>*>(InValue);
+				Value->Get().AppendToString(OutJSON, Context, Verse::EValueStringFormat::JSON, RecursionDepth + 1);
+			}
+			else if (const FVCellProperty* VCellProp = CastField<FVCellProperty>(Property))
+			{
+				const Verse::TWriteBarrier<Verse::VCell>* Cell = static_cast<const Verse::TWriteBarrier<Verse::VCell>*>(InValue);
+				Cell->Get()->AppendToString(OutJSON, Context, Verse::EValueStringFormat::JSON, RecursionDepth + 1);
+			}
+			else
+			{
+				V_DIE("Could not convert Verse property to string - Unknown property type!");
+			}
+		});
+	});
 }
 
 IMPLEMENT_FIELD(FVCellProperty)

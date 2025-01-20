@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMFloatPrinting.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -30,6 +31,8 @@ void VConstrainedFloat::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAll
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
 	const bool bUnconstrainedMax = GetMax().IsNaN()
 								|| (GetMax().IsInfinite() && !bUnconstrainedMin);
+
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	if (bUnconstrainedMin && bUnconstrainedMax)
 	{
 		Builder << UTF8TEXT("float");
@@ -60,6 +63,7 @@ void VConstrainedFloat::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAll
 		AppendDecimalToString(Builder, GetMax());
 		Builder << UTF8TEXT('}');
 	}
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 } // namespace Verse

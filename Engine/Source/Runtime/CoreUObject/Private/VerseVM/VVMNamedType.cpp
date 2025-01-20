@@ -7,6 +7,7 @@
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -42,7 +43,9 @@ VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, 
 
 void VNamedType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	AppendQualifiedName(Builder);
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 void VNamedType::AppendQualifiedName(FUtf8StringBuilderBase& Builder) const

@@ -6,6 +6,7 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -38,13 +39,9 @@ void VNativeFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 	}
 	else
 	{
-		VValue SelfValue = Self.Get();
-		if (!SelfValue.IsUninitialized() && !(SelfValue.IsLogic() && !SelfValue.AsBool()))
-		{
-			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-			Builder << UTF8TEXT('.');
-		}
+		Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 		Builder << Name->AsStringView();
+		Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	}
 }
 

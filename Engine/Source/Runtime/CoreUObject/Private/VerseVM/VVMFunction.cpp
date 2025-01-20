@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -44,13 +45,9 @@ void VFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationC
 	}
 	else
 	{
-		VValue SelfValue = Self.Get();
-		if (!SelfValue.IsUninitialized() && !(SelfValue.IsLogic() && !SelfValue.AsBool()))
-		{
-			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-			Builder << UTF8TEXT('.');
-		}
+		Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 		Builder << Procedure->Name->AsStringView();
+		Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	}
 }
 

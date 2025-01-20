@@ -93,10 +93,14 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	VEmergentType* EmergentType = GetEmergentType();
+	const bool bJSON = Format == EValueStringFormat::JSON;
 
 	if (!IsCellFormat(Format))
 	{
-		EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
+		if (!bJSON)
+		{
+			EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
+		}
 		Builder << UTF8TEXT("{");
 	}
 
@@ -108,8 +112,16 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 		Separator = UTF8TEXT(", ");
 
 		VUniqueString* FieldName = It->Key.Get();
-		Builder << FieldName->AsStringView();
-		Builder << UTF8TEXT(" := ");
+		if (bJSON)
+		{
+			FieldName->AppendToString(Builder, Context, Format, RecursionDepth);
+			Builder << UTF8TEXT(": ");
+		}
+		else
+		{
+			Builder << FieldName->AsStringView();
+			Builder << UTF8TEXT(" := ");
+		}
 
 		FOpResult FieldResult = LoadField(Context, *FieldName);
 		if (FieldResult.IsReturn())
@@ -118,7 +130,7 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 		}
 		else
 		{
-			Builder << "(error)";
+			Builder << "\"(error)\"";
 		}
 	}
 

@@ -139,4 +139,11 @@ public:
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
 };
 
+COREUOBJECT_API inline bool IsVerseProperty(const FProperty* Property)
+{
+	return Property->IsA<FVRestValueProperty>() || Property->IsA<FVValueProperty>() || Property->IsA<FVCellProperty>();
+}
+
+COREUOBJECT_API void VersePropertyToJSON(FUtf8StringBuilderBase& OutJSON, const FProperty* Property, const void* InValue, const uint32 RecursionDepth = 0);
+
 #endif // WITH_VERSE_VM

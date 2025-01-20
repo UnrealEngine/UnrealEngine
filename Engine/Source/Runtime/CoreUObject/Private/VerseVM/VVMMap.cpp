@@ -87,9 +87,10 @@ void VMapBase::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Vi
 
 void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
+	const bool bJSON = Format == EValueStringFormat::JSON;
 	if (!IsCellFormat(Format))
 	{
-		Builder << UTF8TEXT("map{");
+		Builder << (bJSON ? UTF8TEXT("{") : UTF8TEXT("map{"));
 	}
 
 	FUtf8StringView Separator = UTF8TEXT("");
@@ -99,7 +100,7 @@ void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCo
 		Separator = UTF8TEXT(", ");
 
 		Pair.Key.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-		Builder << UTF8TEXT(" => ");
+		Builder << (bJSON ? UTF8TEXT(": ") : UTF8TEXT(" => "));
 		Pair.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
 	}
 

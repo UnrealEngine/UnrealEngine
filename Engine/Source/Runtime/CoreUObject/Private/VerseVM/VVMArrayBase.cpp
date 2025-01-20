@@ -147,7 +147,12 @@ void VArrayBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 	FUtf8StringView Terminator = UTF8TEXT("");
 	if (!IsCellFormat(Format))
 	{
-		if (Num() == 1)
+		if (Format == EValueStringFormat::JSON)
+		{
+			Builder << UTF8TEXT("[");
+			Terminator = UTF8TEXT("]");
+		}
+		else if (Num() == 1)
 		{
 			Builder << UTF8TEXT("array{");
 			Terminator = UTF8TEXT("}");

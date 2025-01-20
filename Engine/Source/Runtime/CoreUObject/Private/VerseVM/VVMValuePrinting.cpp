@@ -62,7 +62,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	// Don't deeply recurse into data structures to guard against reference cycles.
 	if (RecursionDepth > 10)
 	{
-		Builder << UTF8TEXT("...");
+		Builder << UTF8TEXT("\"...\"");
 		return;
 	}
 
@@ -77,10 +77,6 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 			AsInt().AppendDecimalToString(Builder, Context);
 		}
 	}
-	else if (IsFloat())
-	{
-		AppendDecimalToString(Builder, AsFloat());
-	}
 	else if (IsCell())
 	{
 		AsCell().AppendToString(Builder, Context, Format, RecursionDepth);
@@ -88,18 +84,6 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	else if (IsUObject())
 	{
 		::Verse::AppendToString(Builder, AsUObject(), Format, RecursionDepth);
-	}
-	else if (IsRoot())
-	{
-		Builder.Appendf(UTF8TEXT("Root(%u)"), GetSplitDepth());
-	}
-	else if (IsChar())
-	{
-		AppendVerseToString(Builder, AsChar());
-	}
-	else if (IsChar32())
-	{
-		AppendVerseToString(Builder, AsChar32());
 	}
 	else if (IsPlaceholder())
 	{
@@ -109,7 +93,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 		{
 			if (Pointee.IsPlaceholder())
 			{
-				Builder << UTF8TEXT('_');
+				Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"_\"") : UTF8TEXT("_"));
 			}
 			else
 			{
@@ -130,13 +114,35 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 			Builder.Append(TEXT(")"));
 		}
 	}
-	else if (IsUninitialized())
-	{
-		Builder.Append(UTF8TEXT("Uninitialized"));
-	}
 	else
 	{
-		V_DIE("Unhandled Verse value encoding: 0x%" PRIxPTR, GetEncodedBits());
+		const bool bNeedsQuotes = Format == EValueStringFormat::JSON && (!IsFloat() || !AsFloat().IsFinite());
+		Builder.Append(bNeedsQuotes ? UTF8TEXT("\"") : UTF8TEXT(""));
+		if (IsFloat())
+		{
+			AppendDecimalToString(Builder, AsFloat());
+		}
+		else if (IsChar())
+		{
+			AppendVerseToString(Builder, AsChar());
+		}
+		else if (IsChar32())
+		{
+			AppendVerseToString(Builder, AsChar32());
+		}
+		else if (IsRoot())
+		{
+			Builder.Appendf(UTF8TEXT("Root(%u)"), GetSplitDepth());
+		}
+		else if (IsUninitialized())
+		{
+			Builder.Append(UTF8TEXT("Uninitialized"));
+		}
+		else
+		{
+			V_DIE("Unhandled Verse value encoding: 0x%" PRIxPTR, GetEncodedBits());
+		}
+		Builder.Append(bNeedsQuotes ? UTF8TEXT("\"") : UTF8TEXT(""));
 	}
 }
 
@@ -150,7 +156,7 @@ void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext C
 	// Don't deeply recurse into data structures to guard against reference cycles.
 	if (RecursionDepth > 10)
 	{
-		Builder << UTF8TEXT("...");
+		Builder << UTF8TEXT("\"...\"");
 		return;
 	}
 
@@ -196,8 +202,9 @@ void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext C
 
 void VCell::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
+	Builder << UTF8TEXT("\"");
 	Builder << GetEmergentType()->CppClassInfo->DebugName();
-	Builder << UTF8TEXT("{}");
+	Builder << UTF8TEXT("\{}\"");
 }
 
 void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
