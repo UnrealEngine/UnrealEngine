@@ -188,6 +188,7 @@ namespace UE::Cook
 	class FRequestQueue;
 	class FSaveCookedPackageContext;
 	class FSoftGCHistory;
+	class FStallDetector;
 	class FWorkerRequestsLocal;
 	class FWorkerRequestsRemote;
 	class ICookOnTheFlyRequestManager;
@@ -865,6 +866,8 @@ public:
 		const FGenericMemoryStats& AllocatorStatsAfterGC,
 		float GCDurationSeconds);
 	UNREALED_API bool NeedsDiagnosticSecondGC() const;
+
+	bool IsStalled();
 
 	/**
 	 * RequestPackage to be cooked
@@ -1661,6 +1664,8 @@ private:
 	int32 PhaseTransitionFence = -1;
 	EIdleStatus IdleStatus = EIdleStatus::Done;
 	TUniquePtr<UE::Cook::FODSCClientData> ODSCClientData;
+
+	TUniquePtr<UE::Cook::FStallDetector> StallDetector;
 
 	friend FAssetRegistryGenerator;
 	friend FIterativeValidatePackageWriter;

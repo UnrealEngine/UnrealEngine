@@ -45,6 +45,7 @@
 #include "Cooker/NetworkFileCookOnTheFlyRequestManager.h"
 #include "Cooker/OnDemandShaderCompilation.h"
 #include "Cooker/PackageTracker.h"
+#include "Cooker/StallDetector.h"
 #include "Cooker/WorkerRequestsLocal.h"
 #include "Cooker/WorkerRequestsRemote.h"
 #include "CookerSettings.h"
@@ -5657,6 +5658,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	AssetRegistry = IAssetRegistry::Get();
 	CachedDependencies = MakeUnique<UE::Cook::FCachedDependencies>();
 	GCDiagnosticContext = MakeUnique<UE::Cook::FCookGCDiagnosticContext>();
+	StallDetector = MakeUnique<UE::Cook::FStallDetector>();
 
 	if (!IsCookWorkerMode())
 	{
@@ -12825,6 +12827,11 @@ void UCookOnTheFlyServer::BroadcastCookFinished()
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	}
 	UE::Cook::FDelegates::CookFinished.Broadcast(*this);
+}
+
+bool UCookOnTheFlyServer::IsStalled()
+{
+	return StallDetector->IsStalled(PackageDatas->GetNumCooked(), PackageDatas->GetMonitor().GetNumInProgress());
 }
 
 #undef LOCTEXT_NAMESPACE
