@@ -920,13 +920,25 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 				ObjectNode->AddStateParam(StateIndex, State.RuntimeParameters[ParamIndex]);
 			}
 
+			const FMutableLODSettings& LODSettings = GenerationContext.CompilationContext.Object->LODSettings;
 			const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext.Options.TargetPlatform;
+			const FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
 
-			int32 NumExtraLODsToBuildAfterFirstLOD = 0;
-			if (const int32* AuxNumExtraLODs = State.NumExtraLODsToBuildPerPlatform.Find(TargetPlatform->PlatformName()))
+			int32 MinQualityLevelLOD = INT32_MAX;
+			int32 MaxQualityLevelLOD = 0;
+
+			for (const int32& QualitySetting : SupportedQualityLevels)
 			{
-				NumExtraLODsToBuildAfterFirstLOD = *AuxNumExtraLODs;
+				if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualitySetting))
+				{
+					int32 QualityLod = LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualitySetting);
+					MinQualityLevelLOD = FMath::Min(MinQualityLevelLOD, QualityLod);
+					MaxQualityLevelLOD = FMath::Max(MaxQualityLevelLOD, QualityLod);
+				}
 			}
+
+			// Generate the difference between the maximum and minimum LODs found.
+			const int32 NumExtraLODsToBuildAfterFirstLOD = MinQualityLevelLOD != INT32_MAX ? MaxQualityLevelLOD - MinQualityLevelLOD : 0;
 
 			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, NumExtraLODsToBuildAfterFirstLOD);
 
