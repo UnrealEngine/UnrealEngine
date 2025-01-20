@@ -13,12 +13,28 @@ enum class EPropertyAnimatorCoreSystemMode : uint8
 {
 	/** Local time of the machine */
 	LocalTime,
-	/** Universal time = Greenwich Mean Time */
-	UtcTime,
 	/** Specified duration elapsing until it reaches 0 */
 	Countdown,
 	/** Current time elapsed since the time source is active */
 	Stopwatch
+};
+
+/** Enumerates all possible format interpretation in countdown mode */
+UENUM(BlueprintType)
+enum class EPropertyAnimatorCoreSystemCountdownFormat : uint8
+{
+	/**
+	 * Default: format time provided is the duration of the countdown (relative)
+	 * eg: if current time is 10:00:00 and format is set to 12:00:00,
+	 * then countdown duration will be 12 hours until it reaches 0
+	 */
+	Duration,
+	/**
+	 * Format time provided is the target time (absolute)
+	 * eg: if current time is 10:00.00 and format is set to 12:00:00,
+	 * then countdown is 02:00:00 since 2 hours remains before reaching target time
+	 */
+	Target
 };
 
 /** System time source that support various option */
@@ -36,6 +52,18 @@ public:
 	EPropertyAnimatorCoreSystemMode GetMode() const
 	{
 		return Mode;
+	}
+
+	void SetUseUtc(bool bInUseUtc);
+	bool GetUseUtc() const
+	{
+		return bUseUtc;
+	}
+
+	void SetCountdownFormat(EPropertyAnimatorCoreSystemCountdownFormat InFormat);
+	EPropertyAnimatorCoreSystemCountdownFormat GetCountdownFormat() const
+	{
+		return CountdownFormat;
 	}
 
 	void SetCountdownDuration(const FTimespan& InTimeSpan);
@@ -67,13 +95,22 @@ protected:
 	//~ End UPropertyAnimatorTimeSourceBase
 
 	void OnModeChanged();
+	void SetActivationTime();
 
 	/** Machine time mode to use */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator")
 	EPropertyAnimatorCoreSystemMode Mode = EPropertyAnimatorCoreSystemMode::LocalTime;
 
+	/** Use universal time for calculations = greenwich mean time */
+	UPROPERTY(EditInstanceOnly, Setter="SetUseUtc", Getter="GetUseUtc", Category="Animator")
+	bool bUseUtc = false;
+
+	/* Format interpretation for the countdown */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(EditCondition="Mode == EPropertyAnimatorCoreSystemMode::Countdown", EditConditionHides))
+	EPropertyAnimatorCoreSystemCountdownFormat CountdownFormat = EPropertyAnimatorCoreSystemCountdownFormat::Duration;
+
 	/**
-	* Countdown duration format : 
+	* Countdown time format (duration or target) : 
 	* 120 = 2 minutes
 	* 02:00 = 2 minutes
 	* 00:02:00 = 2 minutes
@@ -81,8 +118,8 @@ protected:
 	* 1h = 1 hour
 	* 120s = 2 minutes
 	*/
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(EditCondition="Mode == EPropertyAnimatorCoreSystemMode::Countdown", EditConditionHides))
-	FString CountdownDuration = TEXT("1m");
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Countdown Time", Category="Animator", meta=(EditCondition="Mode == EPropertyAnimatorCoreSystemMode::Countdown", EditConditionHides))
+	FString CountdownDuration = TEXT("23:59:59");
 
 private:
 	UPROPERTY(Transient)

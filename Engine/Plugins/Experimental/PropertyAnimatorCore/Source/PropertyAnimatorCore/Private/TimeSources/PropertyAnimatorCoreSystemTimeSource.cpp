@@ -8,26 +8,31 @@
 
 bool UPropertyAnimatorCoreSystemTimeSource::UpdateEvaluationData(FPropertyAnimatorCoreTimeSourceEvaluationData& OutData)
 {
+	const FDateTime CurrentTime = bUseUtc ? FDateTime::UtcNow() : FDateTime::Now();
+
 	switch(Mode)
 	{
 	case EPropertyAnimatorCoreSystemMode::LocalTime:
 		{
-			OutData.TimeElapsed = (FDateTime::Now() - FDateTime::MinValue()).GetTotalSeconds();
-		}
-		break;
-	case EPropertyAnimatorCoreSystemMode::UtcTime:
-		{
-			OutData.TimeElapsed = (FDateTime::UtcNow() - FDateTime::MinValue()).GetTotalSeconds();
+			OutData.TimeElapsed = (CurrentTime - FDateTime::MinValue()).GetTotalSeconds();
 		}
 		break;
 	case EPropertyAnimatorCoreSystemMode::Countdown:
 		{
-			OutData.TimeElapsed = (CountdownTimeSpan - (FDateTime::Now() - ActivationTime)).GetTotalSeconds();
+			if (CountdownFormat == EPropertyAnimatorCoreSystemCountdownFormat::Target)
+			{
+				const FDateTime TargetTime = CurrentTime.GetDate() + CountdownTimeSpan;
+				OutData.TimeElapsed = (TargetTime - CurrentTime).GetTotalSeconds();
+			}
+			else
+			{
+				OutData.TimeElapsed = (CountdownTimeSpan - (CurrentTime - ActivationTime)).GetTotalSeconds();
+			}
 		}
 		break;
 	case EPropertyAnimatorCoreSystemMode::Stopwatch:
 		{
-			OutData.TimeElapsed = (FDateTime::Now() - ActivationTime).GetTotalSeconds();
+			OutData.TimeElapsed = (CurrentTime - ActivationTime).GetTotalSeconds();
 		}
 		break;
 	}
@@ -39,7 +44,7 @@ void UPropertyAnimatorCoreSystemTimeSource::OnTimeSourceActive()
 {
 	Super::OnTimeSourceActive();
 
-	ActivationTime = FDateTime::Now();
+	SetActivationTime();
 	OnModeChanged();
 }
 
@@ -48,6 +53,14 @@ bool UPropertyAnimatorCoreSystemTimeSource::ImportPreset(const UPropertyAnimator
 	if (Super::ImportPreset(InPreset, InValue) && InValue->IsObject())
 	{
 		const TSharedPtr<FPropertyAnimatorCorePresetObjectArchive> ObjectArchive = InValue->AsMutableObject();
+
+		bool bUseUtcValue = bUseUtc;
+		ObjectArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, bUseUtc), bUseUtcValue);
+		SetUseUtc(bUseUtcValue);
+		
+		uint64 CountdownFormatValue = static_cast<uint64>(CountdownFormat);
+		ObjectArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, CountdownFormat), CountdownFormatValue);
+		SetCountdownFormat(static_cast<EPropertyAnimatorCoreSystemCountdownFormat>(CountdownFormatValue));
 
 		FString CountdownValue = CountdownDuration;
 		ObjectArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, CountdownDuration), CountdownValue);
@@ -70,6 +83,8 @@ bool UPropertyAnimatorCoreSystemTimeSource::ExportPreset(const UPropertyAnimator
 		const TSharedPtr<FPropertyAnimatorCorePresetObjectArchive> ObjectArchive = OutValue->AsMutableObject();
 
 		ObjectArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, Mode), static_cast<uint64>(Mode));
+		ObjectArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, bUseUtc), bUseUtc);
+		ObjectArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, CountdownFormat), static_cast<uint64>(CountdownFormat));
 		ObjectArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreSystemTimeSource, CountdownDuration), CountdownDuration);
 
 		return true;
@@ -87,6 +102,22 @@ void UPropertyAnimatorCoreSystemTimeSource::SetMode(EPropertyAnimatorCoreSystemM
 
 	Mode = InMode;
 	OnModeChanged();
+}
+
+void UPropertyAnimatorCoreSystemTimeSource::SetUseUtc(bool bInUseUtc)
+{
+	if (bUseUtc == bInUseUtc)
+	{
+		return;
+	}
+
+	bUseUtc = bInUseUtc;
+	SetActivationTime();
+}
+
+void UPropertyAnimatorCoreSystemTimeSource::SetCountdownFormat(EPropertyAnimatorCoreSystemCountdownFormat InFormat)
+{
+	CountdownFormat = InFormat;
 }
 
 void UPropertyAnimatorCoreSystemTimeSource::SetCountdownDuration(const FTimespan& InTimeSpan)
@@ -122,6 +153,10 @@ void UPropertyAnimatorCoreSystemTimeSource::PostEditChangeProperty(FPropertyChan
 	{
 		OnModeChanged();
 	}
+	else if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreSystemTimeSource, bUseUtc))
+	{
+		SetActivationTime();
+	}
 }
 #endif
 
@@ -131,6 +166,11 @@ void UPropertyAnimatorCoreSystemTimeSource::OnModeChanged()
 	{
 		CountdownTimeSpan = ParseTime(CountdownDuration);
 	}
+}
+
+void UPropertyAnimatorCoreSystemTimeSource::SetActivationTime()
+{
+	ActivationTime = bUseUtc ? FDateTime::UtcNow() : FDateTime::Now();
 }
 
 FTimespan UPropertyAnimatorCoreSystemTimeSource::ParseTime(const FString& InFormat)
