@@ -554,6 +554,25 @@ public:
 	}
 
 	/**
+	 * Finds element within the array starting from the end.
+	 *
+	 * @param Item Item to look for.
+	 * @returns Index of the found element. INDEX_NONE otherwise.
+	 */
+	[[nodiscard]] SizeType FindLast(const ElementType& Item) const
+	{
+		for (const ElementType* RESTRICT Start = GetData(), *RESTRICT Data = Start + ArrayNum; Data != Start; )
+		{
+			--Data;
+			if (*Data == Item)
+			{
+				return static_cast<SizeType>(Data - Start);
+			}
+		}
+		return static_cast<SizeType>(INDEX_NONE);
+	}
+
+	/**
 	 * Finds element within the array starting from StartIndex and going backwards. Uses predicate to match element.
 	 *
 	 * @param Pred Predicate taking array element and returns true if element matches search criteria, false otherwise.
