@@ -21,9 +21,14 @@ struct FPCGMatchAndSetAttributesExecutionState
 
 struct FPCGMatchAndSetAttributesIterationState
 {
+	~FPCGMatchAndSetAttributesIterationState();
+
 	int CurrentIndex = 0;
 	const UPCGData* InData = nullptr;
 	UPCGData* OutData = nullptr;
+
+	FPCGMatchAndSetPartition* Partition = nullptr;
+	bool bIsPartitionOwner = false;
 };
 
 UENUM()
