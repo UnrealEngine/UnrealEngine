@@ -200,6 +200,13 @@ private:
 	void HandleRateChanges();
 	void HandleSeekRequest(const FSeekRequest& InSeekRequest);
 
+	const int32 kCodecTrackIndexMap[(int32) ElectraProtronUtils::FCodecInfo::EType::MAX] =
+	{
+		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video),
+		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio),
+		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Subtitle),
+		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Timecode)
+	};
 
 	FConfig Config;
 
