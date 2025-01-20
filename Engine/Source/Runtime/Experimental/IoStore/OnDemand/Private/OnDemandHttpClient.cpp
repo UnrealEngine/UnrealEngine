@@ -462,6 +462,19 @@ bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 	return bIsIdle == false;
 }
 
+void FMultiEndpointHttpClient::UpdateConnection(const FOnDemandHostGroup& HostGroup)
+{
+	if (FConnection* Connection = FindConnection(HostGroup))
+	{
+		Connection->CurrentHost = HostGroup.PrimaryHostIndex();
+
+		if (Connection->Pools[Connection->CurrentHost].IsValid() == false)
+		{
+			Connection->Pools[Connection->CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+		}
+	}
+}
+
 void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 {
 	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::IssueRequest);
@@ -551,14 +564,7 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 		FAnsiStringView HostUrl = Request.Connection.HostGroup.CycleHost(Connection.CurrentHost);
 		if (Connection.Pools[Connection.CurrentHost].IsValid() == false)
 		{
-			HTTP::FConnectionPool::FParams Params;
-			ensure(Params.SetHostFromUrl(HostUrl) >= 0);
-			if (Config.ReceiveBufferSize >= 0)
-			{
-				Params.RecvBufSize = Config.ReceiveBufferSize;
-			}
-			Params.ConnectionCount = uint16(Config.MaxConnectionCount);
-			Connection.Pools[Connection.CurrentHost] = MakeUnique<HTTP::FConnectionPool>(Params);
+			Connection.Pools[Connection.CurrentHost] = CreateConnection(HostUrl);
 		}
 	}
 
@@ -566,6 +572,19 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 	Request.RetryCount++;
 	Request.Host = Connection.CurrentHost;
 	Retries.Emplace(MoveTemp(Request));
+}
+
+TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAnsiStringView HostUrl) const
+{
+	HTTP::FConnectionPool::FParams Params;
+	ensure(Params.SetHostFromUrl(HostUrl) >= 0);
+	if (Config.ReceiveBufferSize >= 0)
+	{
+		Params.RecvBufSize = Config.ReceiveBufferSize;
+	}
+	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
+
+	return MakeUnique<HTTP::FConnectionPool>(Params);
 }
 
 FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(const FOnDemandHostGroup& HostGroup)
@@ -589,16 +608,24 @@ FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(c
 	Conn.Pools.SetNum(HostGroup.Hosts().Num());
 	Conn.CurrentHost = HostGroup.PrimaryHostIndex();
 
-	HTTP::FConnectionPool::FParams Params;
-	ensure(Params.SetHostFromUrl(HostGroup.PrimaryHost()) >= 0);
-	if (Config.ReceiveBufferSize >= 0)
-	{
-		Params.RecvBufSize = Config.ReceiveBufferSize;
-	}
-	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
-
-	Conn.Pools[Conn.CurrentHost] = MakeUnique<HTTP::FConnectionPool>(Params);
+	Conn.Pools[Conn.CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
 	return Conn;
+}
+
+FMultiEndpointHttpClient::FConnection* FMultiEndpointHttpClient::FindConnection(const FOnDemandHostGroup& HostGroup)
+{
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::FindConnection);
+
+	for (TUniquePtr<FConnection>& Conn : Connections)
+	{
+		check(Conn.IsValid());
+		if (Conn->HostGroup == HostGroup)
+		{
+			return Conn.Get();
+		}
+	}
+
+	return nullptr;
 }
 
 void FMultiEndpointHttpClient::Log(const FRequest& Request)

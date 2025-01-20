@@ -124,11 +124,13 @@ public:
 
 	static TUniquePtr<FMultiEndpointHttpClient> Create(const FMultiEndpointHttpClientConfig& Config);
 
-	void Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
-	void Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
+	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
+	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
 
 	bool Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond);
 	bool Tick() { return Tick(-1, 0); }
+
+	void UpdateConnection(const FOnDemandHostGroup& HostGroup);
 
 private:
 	using FHttpConnectionPools = TArray<TUniquePtr<HTTP::FConnectionPool>, TInlineAllocator<4>>;
@@ -153,16 +155,20 @@ private:
 		int32				Host = INDEX_NONE;
 	};
 
-									FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
-	void							IssueRequest(FRequest&& Request);
-	void							RetryRequest(FRequest&& Request);
-	FConnection&					GetConnection(const FOnDemandHostGroup& Endpoint);
-	void							Log(const FRequest& Request);
+										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
+	void								IssueRequest(FRequest&& Request);
+	void								RetryRequest(FRequest&& Request);
 
-	FMultiEndpointHttpClientConfig	Config;
-	TArray<TUniquePtr<FConnection>>	Connections;
-	HTTP::FEventLoop				EventLoop;
-	TArray<FRequest>				Retries;
+	TUniquePtr<HTTP::FConnectionPool>	CreateConnection(FAnsiStringView HostUrl) const;
+	FConnection&						GetConnection(const FOnDemandHostGroup& HostGroup);
+	FConnection*						FindConnection(const FOnDemandHostGroup& HostGroup);
+
+	void								Log(const FRequest& Request);
+
+	FMultiEndpointHttpClientConfig		Config;
+	TArray<TUniquePtr<FConnection>>		Connections;
+	HTTP::FEventLoop					EventLoop;
+	TArray<FRequest>					Retries;
 
 #if UE_HTTPCLIENT_THREADSAFE_CHECKS
 	uint32							OwningThread = 0;
