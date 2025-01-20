@@ -48,7 +48,7 @@ static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetPreferAsyncCompute(
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetViewRect(
-	TEXT("r.VolumetricRenderTarget.ViewRect"), 0,
+	TEXT("r.VolumetricRenderTarget.ViewRect"), 1,
 	TEXT("Enable ViewRect support: does not reallocate new render targets when dynamic resolution changes"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
