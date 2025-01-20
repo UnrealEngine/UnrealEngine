@@ -46,17 +46,17 @@ void UTG_Node::PostEditUndo()
 
 void UTG_Node::OnPostUndo()
 {
-	if(IsValidChecked(this))
+	if (IsValidChecked(this))
 	{
 		// We dont know what got modified.
 		// For now, just copying all the values from the expression.
-		for(const auto& Pin : Pins)
+		for (const auto& Pin : Pins)
 		{
-			// exclude the case of input textures 
-			if(!(Pin->IsInput() && Pin->IsArgTexture()))
+			/// exclude the case of input textures but only for expressions that can't handle it (MaterialID change made by Zohaib Javed in CL: 31512086)
+			if (!(Pin->IsInput() && Pin->IsArgTexture() && Expression && Expression->IgnoreInputTextureOnUndo()))
 			{
 				auto Arg = Pin->GetArgument();
-				Pin->EditSelfVar()->CopyFrom(GetExpression(), Arg);	
+				Pin->EditSelfVar()->CopyFrom(GetExpression(), Arg);
 			}
 		}
 

@@ -148,6 +148,8 @@ protected:
 	// this call can be modified in a specific class to get a differnet behavior, see Expression_Dot for an example.
 	virtual FTG_Variant::EType EvalExpressionCommonOutputVariantType() const;
 
+	virtual bool IgnoreInputTextureOnUndo() const { return false; }
+
 
 	// In some cases, evaluation or change in the Expression needs to be feedback to the matching pin's value
 	// This is not needed for the standard flow of evaluation but is sometime required for coupled member.
