@@ -1,22 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaOperatorStackExtension.h"
-#include "AvaEditorCommands.h"
+
 #include "AvaLevelViewportCommands.h"
-#include "AvaOperatorStackTabSpawner.h"
-#include "Components/PropertyAnimatorCoreComponent.h"
+#include "DetailView/AvaDetailsExtension.h"
 #include "EditorModeManager.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "LevelEditor.h"
-#include "Modifiers/ActorModifierCoreBase.h"
-#include "Modifiers/ActorModifierCoreComponent.h"
 #include "Selection.h"
 #include "Subsystems/OperatorStackEditorSubsystem.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
-#include "Widgets/SAvaOperatorStackTab.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SOperatorStackEditorWidget.h"
 
 #define LOCTEXT_NAMESPACE "AvaOperatorStackExtension"
@@ -26,49 +23,68 @@ FAvaOperatorStackExtension::FAvaOperatorStackExtension()
 {
 }
 
-TSharedPtr<SDockTab> FAvaOperatorStackExtension::OpenTab()
+TSharedPtr<SDockTab> FAvaOperatorStackExtension::FindOrOpenTab(bool bInOpen) const
 {
 	const TSharedPtr<IAvaEditor>& Editor = GetEditor();
-
 	if (!Editor.IsValid())
 	{
 		return nullptr;
 	}
 
-	TSharedPtr<FTabManager> TabManager = Editor->GetTabManager();
-
+	const TSharedPtr<FTabManager> TabManager = Editor->GetTabManager();
 	if (!TabManager.IsValid())
 	{
 		return nullptr;
 	}
 
-	return TabManager->TryInvokeTab(FAvaOperatorStackTabSpawner::GetTabID());
+	TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(UOperatorStackEditorSubsystem::TabId);
+
+	if (!Tab.IsValid() && bInOpen)
+	{
+		Tab = TabManager->TryInvokeTab(UOperatorStackEditorSubsystem::TabId);
+	}
+
+	if (!Tab.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedRef<SOperatorStackEditorWidget> Widget = StaticCastSharedRef<SOperatorStackEditorWidget>(Tab->GetContent());
+
+	if (const TSharedPtr<FAvaDetailsExtension> DetailsExtension = Editor->FindExtension<FAvaDetailsExtension>())
+	{
+		Widget->SetKeyframeHandler(DetailsExtension->GetDetailsKeyframeHandler());
+	}
+
+	return Tab;
 }
 
 void FAvaOperatorStackExtension::Activate()
 {
 	FAvaEditorExtension::Activate();
 
-	USelection::SelectionChangedEvent.AddSP(this, &FAvaOperatorStackExtension::OnSelectionChanged);
+	if (!FindOrOpenTab(/** Open */false))
+	{
+		UOperatorStackEditorSubsystem::OnOperatorStackSpawned().AddSP(this, &FAvaOperatorStackExtension::OnOperatorStackSpawned);
+	}
 }
 
 void FAvaOperatorStackExtension::Deactivate()
 {
 	FAvaEditorExtension::Deactivate();
 
-	USelection::SelectionChangedEvent.RemoveAll(this);
+	UOperatorStackEditorSubsystem::OnOperatorStackSpawned().RemoveAll(this);
 }
 
 void FAvaOperatorStackExtension::RegisterTabSpawners(const TSharedRef<IAvaEditor>& InEditor) const
 {
-	InEditor->AddTabSpawner<FAvaOperatorStackTabSpawner>(InEditor);
 }
 
 void FAvaOperatorStackExtension::ExtendLevelEditorLayout(FLayoutExtender& InExtender) const
 {
 	InExtender.ExtendLayout(LevelEditorTabIds::LevelEditorSceneOutliner
 		, ELayoutExtensionPosition::After
-		, FTabManager::FTab(FAvaOperatorStackTabSpawner::GetTabID(), ETabState::ClosedTab));
+		, FTabManager::FTab(UOperatorStackEditorSubsystem::TabId, ETabState::ClosedTab));
 }
 
 void FAvaOperatorStackExtension::ExtendToolbarMenu(UToolMenu& InMenu)
@@ -77,7 +93,7 @@ void FAvaOperatorStackExtension::ExtendToolbarMenu(UToolMenu& InMenu)
 
 	FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		TEXT("OpenOperatorStackButton"),
-		FExecuteAction::CreateSPLambda(this, [this]() { OpenTab(); }),
+		FExecuteAction::CreateSPLambda(this, [this]() { FindOrOpenTab(/** Open */true); }),
 		LOCTEXT("OpenOperatorStackLabel", "Operator Stack"),
 		LOCTEXT("OpenOperatorStackTooltip", "Open the operator stack tab."),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.UserDefinedStruct")
@@ -97,69 +113,6 @@ void FAvaOperatorStackExtension::BindCommands(const TSharedRef<FUICommandList>& 
 
 	AnimatorCommands->MapAction(ViewportCommands.EnableAnimators
 		, FExecuteAction::CreateSP(this, &FAvaOperatorStackExtension::EnableAnimators, true));
-}
-
-void FAvaOperatorStackExtension::OnSelectionChanged(UObject* InSelection)
-{
-	const USelection* Selection = Cast<USelection>(InSelection);
-
-	if (!Selection || Selection->Num() == 0)
-	{
-		return;
-	}
-
-	const UObject* LastSelectedObject = Selection->GetSelectedObject(Selection->Num() - 1);
-
-	if (!LastSelectedObject)
-	{
-		return;
-	}
-
-	const UOperatorStackEditorSubsystem* OperatorStackEditorSubsystem = UOperatorStackEditorSubsystem::Get();
-
-	if (!OperatorStackEditorSubsystem)
-	{
-		return;
-	}
-
-	FName ActiveCustomization;
-	if (LastSelectedObject->IsA<UActorModifierCoreBase>()
-		|| LastSelectedObject->IsA<UActorModifierCoreComponent>())
-	{
-		ActiveCustomization = TEXT("Modifiers");
-	}
-	else if (LastSelectedObject->IsA<UPropertyAnimatorCoreBase>()
-		|| LastSelectedObject->IsA<UPropertyAnimatorCoreComponent>())
-	{
-		ActiveCustomization = TEXT("Animators");
-	}
-
-	if (ActiveCustomization.IsNone())
-	{
-		return;
-	}
-
-	// Lets invoke the operator stack tab
-	const TSharedPtr<SDockTab> InvokedTab = OpenTab();
-
-	if (!InvokedTab.IsValid())
-	{
-		return;
-	}
-
-	// Find the avalanche operator stack and set the active customization
-	OperatorStackEditorSubsystem->ForEachCustomizationWidget([ActiveCustomization](TSharedRef<SOperatorStackEditorWidget> InWidget)->bool
-	{
-		if (InWidget->GetPanelTag() == SAvaOperatorStackTab::PanelTag)
-		{
-			InWidget->SetActiveCustomization(ActiveCustomization);
-
-			// Stop looping for customization widgets
-			return false;
-		}
-
-		return true;
-	});
 }
 
 void FAvaOperatorStackExtension::EnableAnimators(bool bInEnable) const
@@ -200,6 +153,12 @@ void FAvaOperatorStackExtension::EnableAnimators(bool bInEnable) const
 	{
 		AnimatorSubsystem->SetLevelAnimatorsEnabled(World, bInEnable, true);
 	}
+}
+
+void FAvaOperatorStackExtension::OnOperatorStackSpawned(TSharedRef<SOperatorStackEditorWidget> InWidget)
+{
+	// Init tab with MD
+	FindOrOpenTab(/** Open */false);
 }
 
 #undef LOCTEXT_NAMESPACE

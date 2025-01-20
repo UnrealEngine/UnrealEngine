@@ -81,6 +81,7 @@ protected:
 	virtual void PostEditImport() override;
 	virtual void PostDuplicate(EDuplicateMode::Type InMode) override;
 #if WITH_EDITOR
+	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -119,6 +120,8 @@ protected:
 	/** Evaluate only specified animators */
 	bool EvaluateAnimators();
 
+	void InitAnimatorComponent();
+
 	/** Finds a cached time source with this name or creates a new one */
 	UPropertyAnimatorCoreTimeSourceBase* FindOrAddTimeSource(FName InTimeSourceName);
 
@@ -152,7 +155,7 @@ private:
 	TSet<TObjectPtr<UPropertyAnimatorCoreBase>> Animators;
 
 	/** Transient copy of property animators when changes are detected to see the diff only */
-	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonTransactional)
 	TArray<TObjectPtr<UPropertyAnimatorCoreBase>> PropertyAnimatorsInternal;
 
 	/** Cached time sources used by this animator component */

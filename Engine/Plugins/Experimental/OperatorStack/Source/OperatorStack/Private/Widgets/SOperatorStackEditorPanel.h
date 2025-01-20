@@ -28,46 +28,37 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
+	//~ Begin SOperatorStackEditorWidget
 	virtual void SetContext(const FOperatorStackEditorContext& InContext) override;
-
 	virtual void SetActiveCustomization(const FName& InCustomization) override;
-
-	virtual void SetToolbarCustomization(const TArray<FName>& InCustomizations) override;
-
+	virtual void SetToolbarCustomizations(const TArray<FName>& InCustomizations) override;
+	virtual void GetToolbarCustomizations(TArray<UOperatorStackEditorStackCustomization*>& OutCustomizations) override;
 	virtual void ShowToolbarCustomization(FName InCustomization) override;
-
 	virtual void HideToolbarCustomization(FName InCustomization) override;
-
 	virtual void SetToolbarVisibility(bool bInVisible) override;
-
 	virtual void SetKeyframeHandler(TSharedPtr<IDetailKeyframeHandler> InKeyframeHandler) override;
-
 	virtual void SetDetailColumnSize(TSharedPtr<FDetailColumnSizeData> InDetailColumnSize) override;
-
 	virtual void SetPanelTag(FName InTag) override;
-
 	virtual void RefreshContext() override;
+	virtual FOperatorStackEditorContextPtr GetContext() const override
+	{
+		return Context;
+	}
+	virtual int32 GetPanelId() const override
+	{
+		return PanelId;
+	}
+	virtual FName GetPanelTag() const override
+	{
+		return PanelTag;
+	}
+	//~ End SOperatorStackEditorWidget
 
 	const FOperatorStackEditorTree& GetItemTree(UOperatorStackEditorStackCustomization* InCustomization);
 
 	void SaveItemExpansionState(uint32 InItem, bool bInExpanded);
 
 	bool GetItemExpansionState(uint32 InItem, bool& bOutExpanded);
-
-	virtual FOperatorStackEditorContextPtr GetContext() const override
-	{
-		return Context;
-	}
-
-	virtual int32 GetPanelId() const override
-	{
-		return PanelId;
-	}
-
-	virtual FName GetPanelTag() const override
-	{
-		return PanelTag;
-	}
 
 	TSharedPtr<IDetailKeyframeHandler> GetKeyframeHandler() const
 	{

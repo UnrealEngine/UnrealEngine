@@ -36,6 +36,20 @@ UActorModifierCoreEditorStackCustomization::UActorModifierCoreEditorStackCustomi
 {
 	// for stack and modifiers
 	RegisterCustomizationFor(UActorModifierCoreBase::StaticClass());
+
+	// Modifiers delegates
+	UActorModifierCoreStack::OnModifierAdded().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierUpdated);
+	UActorModifierCoreStack::OnModifierMoved().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierUpdated);
+	UActorModifierCoreStack::OnModifierRemoved().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierRemoved);
+	UActorModifierCoreStack::OnModifierReplaced().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierUpdated);
+}
+
+UActorModifierCoreEditorStackCustomization::~UActorModifierCoreEditorStackCustomization()
+{
+	UActorModifierCoreStack::OnModifierAdded().RemoveAll(this);
+	UActorModifierCoreStack::OnModifierMoved().RemoveAll(this);
+	UActorModifierCoreStack::OnModifierRemoved().RemoveAll(this);
+	UActorModifierCoreStack::OnModifierReplaced().RemoveAll(this);
 }
 
 bool UActorModifierCoreEditorStackCustomization::GetRootItem(const FOperatorStackEditorContext& InContext, FOperatorStackEditorItemPtr& OutRootItem) const
@@ -473,6 +487,17 @@ void UActorModifierCoreEditorStackCustomization::OnDropItem(const TArray<FOperat
 	Super::OnDropItem(InDraggedItems, InDropZoneItem, InZone);
 }
 
+bool UActorModifierCoreEditorStackCustomization::ShouldFocusCustomization(const FOperatorStackEditorContext& InContext) const
+{
+	if (InContext.GetItems().IsEmpty())
+	{
+		return false;
+	}
+	
+	return InContext.GetItems().Last().IsValid()
+		&& (InContext.GetItems().Last()->IsA<UActorModifierCoreBase>() || InContext.GetItems().Last()->IsA<UActorModifierCoreComponent>());
+}
+
 void UActorModifierCoreEditorStackCustomization::FillStackHeaderMenu(UToolMenu* InToolMenu) const
 {
 	if (!InToolMenu)
@@ -846,6 +871,22 @@ void UActorModifierCoreEditorStackCustomization::ToggleModifierProfilingAction(F
 	for (UActorModifierCoreStack* ModifierStack : InItem->GetAsArray<UActorModifierCoreStack>())
 	{
 		ModifierStack->SetModifierProfiling(!ModifierStack->IsModifierProfiling());
+	}
+}
+
+void UActorModifierCoreEditorStackCustomization::OnModifierUpdated(UActorModifierCoreBase* InModifier)
+{
+	if (InModifier)
+	{
+		RefreshActiveSelection(InModifier->GetRootModifierStack(), /** Force */false);
+	}
+}
+
+void UActorModifierCoreEditorStackCustomization::OnModifierRemoved(UActorModifierCoreBase* InModifier)
+{
+	if (InModifier)
+	{
+		RefreshActiveSelection(InModifier->GetRootModifierStack(), /** Force */true);
 	}
 }
 

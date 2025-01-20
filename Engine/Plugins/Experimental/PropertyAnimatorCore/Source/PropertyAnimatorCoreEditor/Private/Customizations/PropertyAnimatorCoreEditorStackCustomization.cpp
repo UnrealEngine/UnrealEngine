@@ -30,6 +30,18 @@ UPropertyAnimatorCoreEditorStackCustomization::UPropertyAnimatorCoreEditorStackC
 {
 	RegisterCustomizationFor(UPropertyAnimatorCoreBase::StaticClass());
 	RegisterCustomizationFor(UPropertyAnimatorCoreComponent::StaticClass());
+
+	// Animator delegates
+	UPropertyAnimatorCoreBase::OnPropertyAnimatorAdded().AddUObject(this, &UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorUpdated);
+	UPropertyAnimatorCoreBase::OnPropertyAnimatorRemoved().AddUObject(this, &UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorRemoved);
+	UPropertyAnimatorCoreBase::OnPropertyAnimatorRenamed().AddUObject(this, &UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorUpdated);
+}
+
+UPropertyAnimatorCoreEditorStackCustomization::~UPropertyAnimatorCoreEditorStackCustomization()
+{
+	UPropertyAnimatorCoreBase::OnPropertyAnimatorAdded().RemoveAll(this);
+	UPropertyAnimatorCoreBase::OnPropertyAnimatorRemoved().RemoveAll(this);
+	UPropertyAnimatorCoreBase::OnPropertyAnimatorRenamed().RemoveAll(this);
 }
 
 bool UPropertyAnimatorCoreEditorStackCustomization::GetRootItem(const FOperatorStackEditorContext& InContext, FOperatorStackEditorItemPtr& OutRootItem) const
@@ -325,6 +337,17 @@ const FSlateBrush* UPropertyAnimatorCoreEditorStackCustomization::GetIcon() cons
 	return FSlateIconFinder::FindIconForClass(UPropertyAnimatorCoreBase::StaticClass()).GetIcon();
 }
 
+bool UPropertyAnimatorCoreEditorStackCustomization::ShouldFocusCustomization(const FOperatorStackEditorContext& InContext) const
+{
+	if (InContext.GetItems().IsEmpty())
+	{
+		return false;
+	}
+	
+	return InContext.GetItems().Last().IsValid()
+		&& (InContext.GetItems().Last()->IsA<UPropertyAnimatorCoreComponent>() || InContext.GetItems().Last()->IsA<UPropertyAnimatorCoreBase>());
+}
+
 void UPropertyAnimatorCoreEditorStackCustomization::RemoveAnimatorAction(FOperatorStackEditorItemPtr InItem) const
 {
 	if (!InItem.IsValid() || !InItem->HasValue())
@@ -502,6 +525,22 @@ void UPropertyAnimatorCoreEditorStackCustomization::FillAnimatorContextActionMen
 	const FToolMenuEntry RemoveAnimatorMenuEntry = FToolMenuEntry::InitMenuEntryWithCommandList(DeleteCommand, Commands);
 
 	InToolMenu->AddMenuEntry(RemoveAnimatorMenuEntry.Name, RemoveAnimatorMenuEntry);
+}
+
+void UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator)
+{
+	if (InComponent)
+	{
+		RefreshActiveSelection(InComponent, /** Force */false);
+	}
+}
+
+void UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator)
+{
+	if (InComponent)
+	{
+		RefreshActiveSelection(InComponent, /** Force */true);
+	}
 }
 
 TSharedRef<FUICommandList> UPropertyAnimatorCoreEditorStackCustomization::CreateAnimatorCommands(FOperatorStackEditorItemPtr InItem)

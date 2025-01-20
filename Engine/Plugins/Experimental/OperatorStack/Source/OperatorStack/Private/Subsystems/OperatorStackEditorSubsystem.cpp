@@ -2,13 +2,19 @@
 
 #include "Subsystems/OperatorStackEditorSubsystem.h"
 
-#include "Editor.h"
 #include "Customizations/OperatorStackEditorStackCustomization.h"
+#include "Editor.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SOperatorStackEditorPanel.h"
 #include "Widgets/SOperatorStackEditorWidget.h"
+#include "Widgets/Tabs/OperatorStackEditorTabInstance.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOperatorStackEditorSubsystem, Log, All);
+
+const FName UOperatorStackEditorSubsystem::TabId = TEXT("OperatorStackEditorTab");
+UOperatorStackEditorSubsystem::FOnOperatorStackSpawned UOperatorStackEditorSubsystem::OnOperatorStackSpawnedDelegate;
 
 UOperatorStackEditorSubsystem* UOperatorStackEditorSubsystem::Get()
 {
@@ -24,13 +30,23 @@ void UOperatorStackEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	Super::Initialize(Collection);
 
 	ScanForStackCustomizations();
+
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+	LevelEditorModule.OnLevelEditorCreated().AddUObject(this, &UOperatorStackEditorSubsystem::OnLevelEditorCreated);
 }
 
 void UOperatorStackEditorSubsystem::Deinitialize()
 {
-	CustomizationStacks.Empty();
-
 	Super::Deinitialize();
+
+	CustomizationStacks.Empty();
+	CustomizationWidgets.Empty();
+	TabInstances.Empty();
+	
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+	{
+		LevelEditorModule->OnLevelEditorCreated().RemoveAll(this);
+	}
 }
 
 bool UOperatorStackEditorSubsystem::RegisterStackCustomization(const TSubclassOf<UOperatorStackEditorStackCustomization> InStackCustomizationClass)
@@ -110,6 +126,36 @@ TSharedPtr<SOperatorStackEditorWidget> UOperatorStackEditorSubsystem::FindWidget
 	return nullptr;
 }
 
+TArray<TSharedPtr<SOperatorStackEditorWidget>> UOperatorStackEditorSubsystem::FindWidgets(const UWorld* InContext)
+{
+	TArray<TSharedPtr<SOperatorStackEditorWidget>> Widgets;
+	Widgets.Reserve(TabInstances.Num());
+
+	if (IsValid(InContext))
+	{
+		for (TSharedPtr<FOperatorStackEditorTabInstance>& TabInstance : TabInstances)
+		{
+			if (!TabInstance.IsValid())
+			{
+				continue;
+			}
+
+			TSharedPtr<ILevelEditor> LevelEditor = TabInstance->GetLevelEditor();
+			if (!LevelEditor.IsValid())
+			{
+				continue;
+			}
+
+			if (LevelEditor->GetWorld() == InContext)
+			{
+				Widgets.Emplace(TabInstance->GetOperatorStackEditorWidget());
+			}
+		}
+	}
+
+	return Widgets;
+}
+
 bool UOperatorStackEditorSubsystem::ForEachCustomization(TFunctionRef<bool(UOperatorStackEditorStackCustomization*)> InFunction) const
 {
 	TArray<UOperatorStackEditorStackCustomization*> Customizations;
@@ -159,6 +205,34 @@ bool UOperatorStackEditorSubsystem::ForEachCustomizationWidget(TFunctionRef<bool
 	return true;
 }
 
+void UOperatorStackEditorSubsystem::RefreshCustomizationWidget(UObject* InContext, bool bInForce)
+{
+	if (IsValid(InContext))
+	{
+		for (TSharedPtr<FOperatorStackEditorTabInstance>& TabInstance : TabInstances)
+		{
+			if (TabInstance.IsValid() && TabInstance->RefreshTab(InContext, bInForce))
+			{
+				return;
+			}
+		}
+	}
+}
+
+void UOperatorStackEditorSubsystem::FocusCustomizationWidget(const UObject* InContext, FName InIdentifier)
+{
+	if (IsValid(InContext))
+	{
+		for (TSharedPtr<FOperatorStackEditorTabInstance>& TabInstance : TabInstances)
+		{
+			if (TabInstance.IsValid() && TabInstance->FocusTab(InContext, InIdentifier))
+			{
+				return;
+			}
+		}
+	}
+}
+
 UOperatorStackEditorStackCustomization* UOperatorStackEditorSubsystem::GetCustomization(const FName& InName) const
 {
 	if (const TObjectPtr<UOperatorStackEditorStackCustomization>* Customization = CustomizationStacks.Find(InName))
@@ -184,4 +258,22 @@ void UOperatorStackEditorSubsystem::ScanForStackCustomizations()
 void UOperatorStackEditorSubsystem::OnWidgetDestroyed(int32 InPanelId)
 {
 	CustomizationWidgets.Remove(InPanelId);
+}
+
+void UOperatorStackEditorSubsystem::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor)
+{
+	for (TArray<TSharedPtr<FOperatorStackEditorTabInstance>>::TIterator It(TabInstances); It; ++It)
+	{
+		if (!It->IsValid() || !(*It)->GetLevelEditor().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (InLevelEditor.IsValid())
+	{
+		const TSharedRef<FOperatorStackEditorTabInstance> TabInstance = MakeShared<FOperatorStackEditorTabInstance>(InLevelEditor.ToSharedRef());
+		TabInstances.Emplace(TabInstance);
+		TabInstance->RegisterTab();
+	}
 }

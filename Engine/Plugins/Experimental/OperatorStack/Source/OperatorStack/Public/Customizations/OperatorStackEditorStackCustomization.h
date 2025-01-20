@@ -120,6 +120,18 @@ public:
 
 	/** Get the displayed icon of this customization */
 	OPERATORSTACKEDITOR_API virtual const FSlateBrush* GetIcon() const;
+	
+	/** Refresh the selection linked to this context */
+	OPERATORSTACKEDITOR_API void RefreshActiveSelection(UObject* InContext, bool bInForce) const;
+
+	/** Switches section of operator stack and select this customization for this context */
+	OPERATORSTACKEDITOR_API void FocusCustomization(const UObject* InContext) const;
+
+	/** Whether new context should focus on this customization in the widget */
+	virtual bool ShouldFocusCustomization(const FOperatorStackEditorContext& InContext) const
+	{
+		return false;
+	};
 
 private:
 	/** Unique identifier of this customization */

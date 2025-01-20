@@ -7,6 +7,7 @@
 
 class FDetailColumnSizeData;
 class IDetailKeyframeHandler;
+class UOperatorStackEditorStackCustomization;
 struct FOperatorStackEditorContext;
 
 /** Main operator stack widget created, only exposed function */
@@ -17,7 +18,10 @@ public:
 	virtual void SetActiveCustomization(const FName& InCustomization) {}
 
 	/** Sets the customization to show in the toolbar, overrides order */
-	virtual void SetToolbarCustomization(const TArray<FName>& InCustomizations) {}
+	virtual void SetToolbarCustomizations(const TArray<FName>& InCustomizations) {}
+
+	/** Get all the customizations object active on this widget */
+	virtual void GetToolbarCustomizations(TArray<UOperatorStackEditorStackCustomization*>& OutCustomizations) {}
 
 	/** Show the customization in the panel */
 	virtual void ShowToolbarCustomization(FName InCustomization) {}

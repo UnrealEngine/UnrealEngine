@@ -25,12 +25,14 @@ public class OperatorStackEditor : ModuleRules
 				"EditorSubsystem",
 				"Engine",
 				"InputCore",
+				"LevelEditor",
 				"Projects",
 				"PropertyEditor",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
 				"ToolWidgets",
+				"TypedElementRuntime",
 				"UnrealEd",
 				"WorkspaceMenuStructure"
 			}

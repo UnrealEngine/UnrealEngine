@@ -34,6 +34,7 @@ public:
 	static inline const FString PropertiesWrapperPrefix = TEXT("ActorModifierCoreEditorPropertiesWrapper");
 
 	UActorModifierCoreEditorStackCustomization();
+	virtual ~UActorModifierCoreEditorStackCustomization() override;
 
 	//~ Begin UOperatorStackEditorStackCustomization
 	virtual bool GetRootItem(const FOperatorStackEditorContext& InContext, FOperatorStackEditorItemPtr& OutRootItem) const override;
@@ -45,6 +46,7 @@ public:
 	virtual bool OnIsItemDraggable(const FOperatorStackEditorItemPtr& InDragItem) override;
 	virtual TOptional<EItemDropZone> OnItemCanAcceptDrop(const TArray<FOperatorStackEditorItemPtr>& InDraggedItems, const FOperatorStackEditorItemPtr& InDropZoneItem, EItemDropZone InZone) override;
 	virtual void OnDropItem(const TArray<FOperatorStackEditorItemPtr>& InDraggedItems, const FOperatorStackEditorItemPtr& InDropZoneItem, EItemDropZone InZone) override;
+	virtual bool ShouldFocusCustomization(const FOperatorStackEditorContext& InContext) const override;
 	//~ UOperatorStackEditorStackCustomization
 
 protected:
@@ -72,6 +74,9 @@ protected:
 	/** Toggle the profiling for a whole stack */
 	bool IsModifierProfiling(FOperatorStackEditorItemPtr InItem) const;
 	void ToggleModifierProfilingAction(FOperatorStackEditorItemPtr InItem) const;
+
+	void OnModifierUpdated(UActorModifierCoreBase* InModifier);
+	void OnModifierRemoved(UActorModifierCoreBase* InModifier);
 
 	TSharedRef<FUICommandList> CreateModifierCommands(FOperatorStackEditorItemPtr InItem);
 

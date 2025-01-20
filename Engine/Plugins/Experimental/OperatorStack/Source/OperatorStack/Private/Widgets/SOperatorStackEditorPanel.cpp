@@ -92,7 +92,7 @@ void SOperatorStackEditorPanel::SetActiveCustomization(const FName& InCustomizat
 	}
 }
 
-void SOperatorStackEditorPanel::SetToolbarCustomization(const TArray<FName>& InCustomizations)
+void SOperatorStackEditorPanel::SetToolbarCustomizations(const TArray<FName>& InCustomizations)
 {
 	if (!WidgetToolbar.IsValid() || !WidgetSwitcher.IsValid())
 	{
@@ -123,6 +123,15 @@ void SOperatorStackEditorPanel::SetToolbarCustomization(const TArray<FName>& InC
 	}
 
 	UpdateSlots();
+}
+
+void SOperatorStackEditorPanel::GetToolbarCustomizations(TArray<UOperatorStackEditorStackCustomization*>& OutCustomizations)
+{
+	OutCustomizations.Empty(CustomizationStacks.Num());
+	Algo::Transform(CustomizationStacks, OutCustomizations, [](const TSharedRef<SOperatorStackEditorStack>& InStack)
+	{
+		return InStack->GetStackCustomization();
+	});
 }
 
 void SOperatorStackEditorPanel::ShowToolbarCustomization(FName InCustomization)
@@ -281,7 +290,7 @@ void SOperatorStackEditorPanel::UpdateSlots()
 
 			check(Customization)
 
-			CustomizationTrees.Add(Customization, FOperatorStackEditorTree(Customization, Context));
+			FOperatorStackEditorTree& ItemTree = CustomizationTrees.Add(Customization, FOperatorStackEditorTree(Customization, Context));
 
 			TSharedRef<SOperatorStackEditorStack> Stack = SNew(SOperatorStackEditorStack, SharedThis(this), Customization, nullptr);
 			CustomizationStacks.Add(Stack);
@@ -289,6 +298,11 @@ void SOperatorStackEditorPanel::UpdateSlots()
 			Box->SetContent(
 				Stack
 			);
+
+			if (Context.IsValid() && Customization->ShouldFocusCustomization(*Context))
+			{
+				SetActiveCustomization(Customization->GetIdentifier());
+			}
 		}
 	}
 }

@@ -2,6 +2,7 @@
 
 #include "Customizations/OperatorStackEditorStackCustomization.h"
 #include "Styling/SlateIconFinder.h"
+#include "Subsystems/OperatorStackEditorSubsystem.h"
 
 bool UOperatorStackEditorStackCustomization::RegisterCustomizationFor(const UStruct* InItemDefinition)
 {
@@ -72,4 +73,38 @@ bool UOperatorStackEditorStackCustomization::IsCustomizationSupportedFor(const F
 const FSlateBrush* UOperatorStackEditorStackCustomization::GetIcon() const
 {
 	return FSlateIconFinder::FindIconBrushForClass(GetClass());
+}
+
+void UOperatorStackEditorStackCustomization::RefreshActiveSelection(UObject* InContext, bool bInForce) const
+{
+	if (!IsValid(InContext))
+	{
+		return;
+	}
+
+	UOperatorStackEditorSubsystem* Subsystem = UOperatorStackEditorSubsystem::Get();
+
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	Subsystem->RefreshCustomizationWidget(InContext, bInForce);
+	Subsystem->FocusCustomizationWidget(InContext, Identifier);
+}
+
+void UOperatorStackEditorStackCustomization::FocusCustomization(const UObject* InContext) const
+{
+	if (!IsValid(InContext))
+	{
+		return;
+	}
+
+	UOperatorStackEditorSubsystem* Subsystem = UOperatorStackEditorSubsystem::Get();
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	Subsystem->FocusCustomizationWidget(InContext, Identifier);
 }

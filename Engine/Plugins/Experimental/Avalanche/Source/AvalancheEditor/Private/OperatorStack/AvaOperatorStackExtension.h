@@ -5,6 +5,7 @@
 #include "IAvaEditorExtension.h"
 
 class SDockTab;
+class SOperatorStackEditorWidget;
 
 class FAvaOperatorStackExtension : public FAvaEditorExtension
 {
@@ -13,7 +14,7 @@ public:
 
 	FAvaOperatorStackExtension();
 
-	TSharedPtr<SDockTab> OpenTab();
+	TSharedPtr<SDockTab> FindOrOpenTab(bool bInOpen) const;
 
 	//~ Begin IAvaEditorExtension
 	virtual void Activate() override;
@@ -25,8 +26,8 @@ public:
 	//~ End IAvaEditorExtension
 
 private:
-	void OnSelectionChanged(UObject* InSelection);
 	void EnableAnimators(bool bInEnable) const;
+	void OnOperatorStackSpawned(TSharedRef<SOperatorStackEditorWidget> InWidget);
 
 	TSharedRef<FUICommandList> AnimatorCommands;
 };

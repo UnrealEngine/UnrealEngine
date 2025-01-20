@@ -232,22 +232,7 @@ void UPropertyAnimatorCoreComponent::OnComponentCreated()
 {
 	Super::OnComponentCreated();
 
-	if (AActor* OwningActor = GetOwner())
-	{
-		// For spawnable templates, restore and resolve properties owner
-		constexpr bool bForceRestore = true;
-
-		for (const TObjectPtr<UPropertyAnimatorCoreBase>& Animator : PropertyAnimators)
-		{
-			if (Animator)
-			{
-				Animator->RestoreProperties(bForceRestore);
-				Animator->ResolvePropertiesOwner(OwningActor);
-			}
-		}
-	}
-
-	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr);
+	InitAnimatorComponent();
 }
 
 UPropertyAnimatorCoreComponent* UPropertyAnimatorCoreComponent::FindOrAdd(AActor* InActor)
@@ -393,11 +378,23 @@ FName UPropertyAnimatorCoreComponent::GetPropertyAnimatorsPropertyName()
 	return GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreComponent, PropertyAnimators);
 }
 
+void UPropertyAnimatorCoreComponent::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	PropertyAnimatorsInternal = PropertyAnimators;
+}
+
 void UPropertyAnimatorCoreComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	OnAnimatorsEnabledChanged();
+	if (!bRegistered && IsValid(this))
+	{
+		UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr);
+	}
+
+	OnAnimatorsChanged();
 }
 
 void UPropertyAnimatorCoreComponent::PreEditChange(FProperty* PropertyAboutToChange)
@@ -537,6 +534,26 @@ bool UPropertyAnimatorCoreComponent::EvaluateAnimators()
 	}
 
 	return true;
+}
+
+void UPropertyAnimatorCoreComponent::InitAnimatorComponent()
+{
+	if (AActor* OwningActor = GetOwner())
+	{
+		// For spawnable templates, restore and resolve properties owner
+		constexpr bool bForceRestore = true;
+
+		for (const TObjectPtr<UPropertyAnimatorCoreBase>& Animator : PropertyAnimators)
+		{
+			if (Animator)
+			{
+				Animator->RestoreProperties(bForceRestore);
+				Animator->ResolvePropertiesOwner(OwningActor);
+			}
+		}
+	}
+
+	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr);
 }
 
 TArray<FName> UPropertyAnimatorCoreComponent::GetTimeSourceNames() const
