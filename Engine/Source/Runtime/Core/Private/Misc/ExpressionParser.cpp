@@ -300,9 +300,21 @@ void TExpressionTokenConsumer<CharType>::Add(const TStringToken<CharType>& Sourc
 }
 
 template <typename CharType>
+void TTokenDefinitions<CharType>::IgnoreWhitespace()
+{
+	bIgnoreWhitespace = true;
+}
+
+template <typename CharType>
 void TTokenDefinitions<CharType>::DefineToken(TFunction<TExpressionDefinition<CharType>>&& Definition)
 {
 	Definitions.Emplace(MoveTemp(Definition));
+}
+
+template <typename CharType>
+bool TTokenDefinitions<CharType>::DoesIgnoreWhitespace()
+{
+	return bIgnoreWhitespace;
 }
 
 template <typename CharType>

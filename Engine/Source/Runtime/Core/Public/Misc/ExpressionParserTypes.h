@@ -504,19 +504,13 @@ public:
 	TTokenDefinitions() = default;
 
 	/** Define the grammar to ignore whitespace between tokens, unless explicitly included in a token */
-	void IgnoreWhitespace()
-	{
-		bIgnoreWhitespace = true;
-	}
+	CORE_API void IgnoreWhitespace();
 
 	/** Define a token by way of a function to be invoked to attempt to parse a token from a stream */
 	CORE_API void DefineToken(TFunction<TExpressionDefinition<CharType>>&& Definition);
 
 	/** Check if the grammar ignores whitespace */
-	bool DoesIgnoreWhitespace()
-	{
-		return bIgnoreWhitespace;
-	}
+	CORE_API bool DoesIgnoreWhitespace();
 
 	/** Consume a token for the specified consumer */
 	CORE_API TOptional<FExpressionError> ConsumeTokens(TExpressionTokenConsumer<CharType>& Consumer) const;
