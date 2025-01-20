@@ -13,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "LevelSequence.h"
+#include "Misc/ExpressionParserTypes.h"
 #include "MovieScene.h"
 #include "MovieSceneSequencePlayer.h"
 #include "Slate/SceneViewport.h"

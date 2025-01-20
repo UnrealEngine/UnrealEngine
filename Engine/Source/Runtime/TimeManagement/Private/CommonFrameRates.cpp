@@ -2,6 +2,7 @@
 
 #include "CommonFrameRates.h"
 #include "Algo/Find.h"
+#include "Internationalization/Internationalization.h"
 
 #define LOCTEXT_NAMESPACE "CommonFrameRates"
 

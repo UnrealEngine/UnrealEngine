@@ -8,7 +8,6 @@
 #include "Math/Range.h"
 #include "Math/RangeBound.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/ExpressionParserTypes.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
 #include "Templates/ValueOrError.h"
@@ -322,6 +321,7 @@ inline bool FFrameRate::IsFactorOf(FFrameRate Other) const
 
 /**
  * Attempt to parse a frame rate from a string
+ * Note: user code may need to #include "Misc/ExpressionParserTypes.h"
  */
 CORE_API TValueOrError<FFrameRate, FExpressionError> ParseFrameRate(const TCHAR* FrameRateString);
 
@@ -329,3 +329,7 @@ CORE_API TValueOrError<FFrameRate, FExpressionError> ParseFrameRate(const TCHAR*
  * Common Lex::TryParseString overload for FFrameRate
  */
 CORE_API bool TryParseString(FFrameRate& OutFrameRate, const TCHAR* InString);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+# include "ExpressionParserTypes.h"
+#endif

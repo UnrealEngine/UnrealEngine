@@ -89,7 +89,6 @@
 #include "Logging/LogVerbosity.h"
 #include "Logging/TokenizedMessage.h"
 #include "Math/Axis.h"
-#include "Math/BasicMathExpressionEvaluator.h"
 #include "Math/Box.h"
 #include "Math/Box2D.h"
 #include "Math/BoxSphereBounds.h"
@@ -164,7 +163,6 @@
 #include "Misc/EngineVersionBase.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Exec.h"
-#include "Misc/ExpressionParserTypes.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/FilterCollection.h"
@@ -257,4 +255,8 @@
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "Templates/IsTriviallyDestructible.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Math/BasicMathExpressionEvaluator.h"
 #endif

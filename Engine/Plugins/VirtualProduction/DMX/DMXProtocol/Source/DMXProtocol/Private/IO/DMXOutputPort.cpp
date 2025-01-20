@@ -14,8 +14,9 @@
 #include "IO/DMXOutputPortConfig.h"
 #include "IO/DMXPortManager.h"
 #include "IO/DMXRawListener.h"
-#include <limits>
+#include "Misc/ExpressionParserTypes.h"
 #include "Misc/FrameRate.h"
+#include <limits>
 
 
 #define LOCTEXT_NAMESPACE "DMXOutputPort"
