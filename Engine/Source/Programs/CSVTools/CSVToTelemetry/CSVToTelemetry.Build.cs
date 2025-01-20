@@ -15,6 +15,7 @@ public class CSVToTelemetry : ModuleRules
 			"BuildSettings",
 			"Core",
 			"CoreUObject",
+			"CSVUtils",
 			"Horde",
 			"HTTP",
 			"Projects",

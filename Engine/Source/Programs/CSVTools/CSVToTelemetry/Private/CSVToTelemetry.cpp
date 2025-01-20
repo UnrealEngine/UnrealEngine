@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CSVToTelemetry.h"
+#include "CSVProfilerUtils.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "Analytics.h"
 #include "AnalyticsET.h"
@@ -12,34 +13,19 @@
 DEFINE_LOG_CATEGORY_STATIC(LogCSVToTelemetry, Log, All);
 IMPLEMENT_APPLICATION(CSVToTelemetry, "CSVToTelemetry");
 
-
-
-INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-
-	// Allows this program to accept a project argument on the commandline and use project-specific config
-	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
-
-	// start up the main loop,
-	GEngineLoop.PreInit(ArgC, ArgV);
-
 	int32 Result = 1;
 
-	FString FilePath;
 	FString EventName;
-
-	if (FParse::Value(FCommandLine::Get(), TEXT("csv="), FilePath)==false)
-	{
-		UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a CSV file with -csv=[fillename]"));
-	}
 
 	if (FParse::Value(FCommandLine::Get(), TEXT("event="), EventName) == false)
 	{
 		UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a Event name with -event=[eventname]"));
+		return Result;
 	}
-	
-	if (FilePath.Len()>0 && EventName.Len()>0)
+
+	if (FilePath.Len() > 0)
 	{
 		TArray<FString> Rows;
 
@@ -62,9 +48,18 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 				FString Columns;
 
-				uint32 SchemaVersion(0);
-				FParse::Value(FCommandLine::Get(), TEXT("schema="), SchemaVersion);
-				
+				int32 SchemaVersion(-1);
+
+				TSharedPtr<IAnalyticsProvider> Provider = FStudioTelemetry::Get().GetProvider().Pin();
+				TArray<FAnalyticsEventAttribute> DefaultAttributes = Provider->GetDefaultEventAttributesSafe();
+
+				if (FParse::Value(FCommandLine::Get(), TEXT("schema="), SchemaVersion) == true)
+				{
+					DefaultAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+				}
+
+				Provider->SetDefaultEventAttributes(MoveTemp(DefaultAttributes));
+
 				if (FParse::Value(FCommandLine::Get(), TEXT("columns="), Columns) == true)
 				{
 					// We have specified the CSV columns on the command line 
@@ -98,19 +93,13 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 							TArray<FAnalyticsEventAttribute> Attributes;
 
-							// If we've specified a non-zero schema version then add that
-							if (SchemaVersion != 0)
-							{
-								Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
-							}
-
 							// Add the Key/Value pair to the attribute list
 							for (int32 i = 0; i < ValueArray.Num(); ++i)
 							{
 								ValueArray[i].RemoveSpacesInline();
 								Attributes.Emplace(KeyArray[i], ValueArray[i]);
 							}
-	
+
 							// Keep track of the total data we're uploading
 							TotalUploadSize += KeySize + ValueSize;
 
@@ -140,12 +129,121 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 	}
 
+	return Result;
+}
+
+static int GenerateTelemetryFromCSVProfileFile(const FString& FilePath)
+{
+	int32 Result = 1;
+
+	FString EventName;
+
+	if (FParse::Value(FCommandLine::Get(), TEXT("event="), EventName) == false)
+	{
+		UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a Event name with -event=[eventname]"));
+		return Result;
+	}
+
+	CsvUtils::FCsvProfilerCapture Capture;
+
+	if (FilePath.Len() > 0)
+	{
+		if (FilePath.Contains(".bin"))
+		{
+			// Binary CSV file
+			CsvUtils::ReadFromCsvBin(Capture, *FilePath);
+		}
+		else
+		{
+			// Text CSV file
+			CsvUtils::ReadFromCsv(Capture, *FilePath);
+		}
+	}
+
+	if (Capture.Events.Num())
+	{
+		FStudioTelemetry::Get().StartSession();
+
+		if (FStudioTelemetry::Get().IsSessionRunning())
+		{
+			TSharedPtr<IAnalyticsProvider> Provider = FStudioTelemetry::Get().GetProvider().Pin();
+			TArray<FAnalyticsEventAttribute> DefaultAttributes = Provider->GetDefaultEventAttributesSafe();
+
+			for (TMap<FString, FString>::TConstIterator It(Capture.Metadata); It; ++It)
+			{
+				DefaultAttributes.Emplace(It->Key, It->Value);
+			}
+
+			Provider->SetDefaultEventAttributes(MoveTemp(DefaultAttributes));
+
+			for (const CsvUtils::FCsvProfilerEvent& Event : Capture.Events)
+			{
+				int32 Frame = Event.Frame;
+
+				TArray<FAnalyticsEventAttribute> Attributes;
+
+				Attributes.Emplace(TEXT("Name"), Event.Name);
+
+				for (TMap<FString, CsvUtils::FCsvProfilerSample>::TConstIterator It(Capture.Samples); It; ++It)
+				{
+					const FString& Name = It->Key;
+					const CsvUtils::FCsvProfilerSample& Sample = It->Value;
+
+					if (Frame < Sample.Values.Num())
+					{
+						Attributes.Emplace(Name, Sample.Values[Frame]);
+					}
+				}
+
+				FStudioTelemetry::Get().RecordEvent(EventName, Attributes);
+			}
+
+			FStudioTelemetry::Get().FlushEvents();
+			FStudioTelemetry::Get().EndSession();
+
+			Result = 0;
+		}
+	}
+
+	return Result;
+}
+
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+
+	FDateTime StartTime = FDateTime::UtcNow();
+
+	// Allows this program to accept a project argument on the command-line and use project-specific config
+	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
+
+	// start up the main loop,
+	GEngineLoop.PreInit(ArgC, ArgV);
+
+	int32 Result = 1;
+
+	FString FilePath;
+	
+	if (FParse::Value(FCommandLine::Get(), TEXT("csvprofile="), FilePath) == true)
+	{
+		Result = GenerateTelemetryFromCSVProfileFile(FilePath);
+	}
+	else if (FParse::Value(FCommandLine::Get(), TEXT("csv="), FilePath)==true)
+	{
+		Result = GenerateTelemetryFromCSVFile(FilePath);
+	}
+
 	if (Result!=0)
 	{
 		// Always show the usage example if we have not been successful
 		UE_LOG(LogCSVToTelemetry, Display, TEXT("Usage CSVToTelemetry.exe -csv=[filename] -event=[eventname] ( -schema=[value] -columns=[name1|name2|....] )"));
 	}
-
+	else
+	{
+		// Upload completed successfully
+		UE_LOG(LogCSVToTelemetry, Display, TEXT("CSVToTelemetry upload succeeded in %0.2f seconds"), (FDateTime::UtcNow() - StartTime).GetTotalSeconds());
+	}
+	
 	if (FParse::Param(FCommandLine::Get(), TEXT("fastexit")))
 	{
 		FPlatformMisc::RequestExitWithStatus(true, Result);
