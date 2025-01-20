@@ -482,19 +482,30 @@ public:
 	/**
 	 * Generate an FText representing the passed in string
 	 */
+	[[nodiscard]] static CORE_API FText FromString( const ANSICHAR* String );
+	[[nodiscard]] static CORE_API FText FromString( const UTF8CHAR* String );
+	[[nodiscard]] static CORE_API FText FromString( const WIDECHAR* String );
+	[[nodiscard]] static CORE_API FText FromString( const FAnsiString& String );
 	[[nodiscard]] static CORE_API FText FromString( const FString& String );
 	[[nodiscard]] static CORE_API FText FromString( FString&& String );
+	[[nodiscard]] static CORE_API FText FromString( const FUtf8String& String );
 
 	/**
 	 * Generate a FText representing the passed string view
 	 */
-	[[nodiscard]] static CORE_API FText FromStringView(FStringView InString);
+	[[nodiscard]] static CORE_API FText FromStringView(FAnsiStringView InString);
+	[[nodiscard]] static CORE_API FText FromStringView(FUtf8StringView InString);
+	[[nodiscard]] static CORE_API FText FromStringView(FWideStringView InString);
 
 	/**
 	 * Generate a culture invariant FText representing the passed in string
 	 */
-	[[nodiscard]] static CORE_API FText AsCultureInvariant( const TCHAR* String );
-	[[nodiscard]] static CORE_API FText AsCultureInvariant( FStringView String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( const ANSICHAR* String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( const UTF8CHAR* String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( const WIDECHAR* String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( FAnsiStringView String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( FUtf8StringView String );
+	[[nodiscard]] static CORE_API FText AsCultureInvariant( FWideStringView String );
 	[[nodiscard]] static CORE_API FText AsCultureInvariant( FString&& String );
 
 	/**
