@@ -300,6 +300,12 @@ void TExpressionTokenConsumer<CharType>::Add(const TStringToken<CharType>& Sourc
 }
 
 template <typename CharType>
+TTokenStream<CharType>& TExpressionTokenConsumer<CharType>::GetStream()
+{
+	return Stream;
+}
+
+template <typename CharType>
 void TTokenDefinitions<CharType>::IgnoreWhitespace()
 {
 	bIgnoreWhitespace = true;

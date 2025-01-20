@@ -474,10 +474,7 @@ public:
 	CORE_API void Add(const TStringToken<CharType>& SourceToken, FExpressionNode&& Node);
 
 	/** Get the expression stream */
-	TTokenStream<CharType>& GetStream()
-	{
-		return Stream;
-	}
+	CORE_API TTokenStream<CharType>& GetStream();
 
 private:
 	/** Array of added tokens */
