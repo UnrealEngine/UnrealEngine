@@ -170,6 +170,9 @@ void FAnimNode_OffsetRootBone::Evaluate_AnyThread(FPoseContext& Output)
 		// Apply the offset as is (component space) in manual mode
 		RootMotionTransformDelta = FTransform(GetRotationDelta(), GetTranslationDelta());
 	}
+
+	RootMotionTransformDelta.NormalizeRotation();
+	
 	float MaxTranslationOffset = GetMaxTranslationError();
 	
 	bool bCollisionDetected = false;
