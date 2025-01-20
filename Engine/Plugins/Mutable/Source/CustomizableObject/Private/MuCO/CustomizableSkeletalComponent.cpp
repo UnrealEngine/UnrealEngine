@@ -43,33 +43,6 @@ USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetSkeletalMesh() const
 }
 
 
-void UCustomizableSkeletalComponentPrivate::SetSkeletalMesh(USkeletalMesh* SkeletalMesh)
-{
-	if (InstanceUsage)
-	{
-		InstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
-	}
-}
-
-
-void UCustomizableSkeletalComponentPrivate::SetPhysicsAsset(UPhysicsAsset* PhysicsAsset)
-{
-	if (InstanceUsage)
-	{
-		InstanceUsage->GetPrivate()->SetPhysicsAsset(PhysicsAsset);
-	}
-}
-
-
-void UCustomizableSkeletalComponentPrivate::SetPendingSetSkeletalMesh(bool bIsActive)
-{
-	if (InstanceUsage)
-	{
-		InstanceUsage->GetPrivate()->SetPendingSetSkeletalMesh(bIsActive);
-	}
-}
-
-
 USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetAttachedSkeletalMesh() const
 {
 	if (InstanceUsage)
@@ -168,23 +141,6 @@ const UCustomizableSkeletalComponentPrivate* UCustomizableSkeletalComponent::Get
 }
 
 
-#if WITH_EDITOR
-void UCustomizableSkeletalComponentPrivate::EditorUpdateComponent()
-{
-	if (InstanceUsage)
-	{
-		InstanceUsage->GetPrivate()->EditorUpdateComponent();
-	}
-}
-#endif
-
-
-bool& UCustomizableSkeletalComponentPrivate::PendingSetSkeletalMesh()
-{
-	return GetPublic()->bPendingSetSkeletalMesh;	
-}
-
-
 UCustomizableSkeletalComponent* UCustomizableSkeletalComponentPrivate::GetPublic()
 {
 	UCustomizableSkeletalComponent* Public = StaticCast<UCustomizableSkeletalComponent*>(GetOuter());
@@ -207,13 +163,6 @@ void UCustomizableSkeletalComponent::OnAttachmentChanged()
 {
 	Super::OnAttachmentChanged();
 
-	if (Cast<USkeletalMeshComponent>(GetAttachParent()))
-	{
-		GetPrivate()->SetPendingSetSkeletalMesh(true);
-	}
-	else if(!GetAttachParent())
-	{
-		DestroyComponent();
-	}
+	GetPrivate()->InstanceUsage->AttachTo(Cast<USkeletalMeshComponent>(GetAttachParent()));
 }
 

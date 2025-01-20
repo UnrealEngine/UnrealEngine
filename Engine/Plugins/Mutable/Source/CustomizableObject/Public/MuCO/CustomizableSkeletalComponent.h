@@ -44,9 +44,6 @@ public:
 	FCustomizableSkeletalComponentUpdatedDelegate UpdatedDelegate;
 
 private:
-	// Used to replace the SkeletalMesh of the parent component by the ReferenceSkeletalMesh or the generated SkeletalMesh 
-	bool bPendingSetSkeletalMesh = false;
-
 	UPROPERTY()
 	bool bSkipSkipSetSkeletalMeshOnAttach = false;
 	

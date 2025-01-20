@@ -287,7 +287,7 @@ public:
 	void ReleaseMutableResources(bool bCalledFromBeginDestroy, const UCustomizableObjectInstance& Instance);
 
 	/** Set the reference SkeletalMesh, or an empty mesh, to all actors using this instance. */
-	void SetDefaultSkeletalMesh(bool bSetEmptyMesh = false) const;
+	void SetReferenceSkeletalMesh() const;
 
 	const TArray<FAnimInstanceOverridePhysicsAsset>* GetGeneratedPhysicsAssetsForAnimInstance(TSubclassOf<UAnimInstance> AnimInstance) const;
 
@@ -414,6 +414,10 @@ public:
 	bool bShowOnlyRelevantParameters = true;
 	bool bShowUISections = false;
 	bool bShowUIThumbnails = false;
+
+	/** Automatic update required.
+	 * Set to true when a Customizable Object Instance Usage requires an automatic update (e.g., component reattached). */
+	bool bAutomaticUpdateRequired = false;
 	
 	// TEMP VARIABLE to check the Min desired LODs for this instance
 	TWeakObjectPtr<UCustomizableObjectInstanceUsage> NearestToActor;

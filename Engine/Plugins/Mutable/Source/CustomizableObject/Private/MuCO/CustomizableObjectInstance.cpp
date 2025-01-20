@@ -3080,7 +3080,7 @@ void UCustomizableInstancePrivate::DiscardResources()
 }
 
 
-void UCustomizableInstancePrivate::SetDefaultSkeletalMesh(bool bSetEmptyMesh) const
+void UCustomizableInstancePrivate::SetReferenceSkeletalMesh() const
 {
 	UCustomizableObjectInstance* Instance = Cast<UCustomizableObjectInstance>(GetOuter());
 	if (!Instance)
@@ -3117,16 +3117,14 @@ void UCustomizableInstancePrivate::SetDefaultSkeletalMesh(bool bSetEmptyMesh) co
 		{
 			continue;
 		}
-
-		USkeletalMesh* SkeletalMesh = nullptr;
 		
-		if (!bSetEmptyMesh)
+		if (USkeletalMeshComponent* Parent = CustomizableObjectInstanceUsage->GetAttachParent())
 		{
-			// Force load the reference mesh if necessary. 
-			SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+			Parent->EmptyOverrideMaterials();
+			
+			USkeletalMesh* SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+			Parent->SetSkeletalMesh(SkeletalMesh);
 		}
-		
-		CustomizableObjectInstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
 	}
 }
 

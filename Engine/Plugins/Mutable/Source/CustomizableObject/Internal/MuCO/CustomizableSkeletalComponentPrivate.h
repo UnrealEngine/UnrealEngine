@@ -25,18 +25,6 @@ public:
 
 	USkeletalMesh* GetAttachedSkeletalMesh() const;
 	
-	void SetSkeletalMesh(USkeletalMesh* SkeletalMesh);
-	
-	void SetPhysicsAsset(UPhysicsAsset* PhysicsAsset);
-	
-	void SetPendingSetSkeletalMesh(bool bIsActive);
-
-#if WITH_EDITOR
-	void EditorUpdateComponent();
-#endif
-
-	bool& PendingSetSkeletalMesh();
-	
 	UCustomizableSkeletalComponent* GetPublic();
 	
 	const UCustomizableSkeletalComponent* GetPublic() const;

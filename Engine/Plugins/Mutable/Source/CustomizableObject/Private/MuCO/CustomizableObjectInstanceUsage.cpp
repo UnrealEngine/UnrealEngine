@@ -22,14 +22,6 @@
 #include "Stats/Stats.h"
 
 
-ETickableTickType UCustomizableObjectInstanceUsagePrivate::GetTickableTickType() const
-{ 
-	return (HasAnyFlags(RF_ClassDefaultObject))
-		? ETickableTickType::Never
-		: ETickableTickType::Conditional;
-}
-
-
 void UCustomizableObjectInstanceUsagePrivate::Callbacks()
 {
 	for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
@@ -144,32 +136,6 @@ FName UCustomizableObjectInstanceUsage::GetComponentName() const
 }
 
 
-void UCustomizableObjectInstanceUsagePrivate::SetPendingSetSkeletalMesh(bool bIsActive)
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
-	{
-		CustomizableSkeletalComponent->GetPrivate()->PendingSetSkeletalMesh() = bIsActive;
-	}
-	else
-	{
-		bUsedPendingSetSkeletalMesh = bIsActive;
-	}
-}
-
-
-bool UCustomizableObjectInstanceUsagePrivate::GetPendingSetSkeletalMesh() const
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->GetPrivate()->PendingSetSkeletalMesh();
-	}
-	else
-	{
-		return bUsedPendingSetSkeletalMesh;
-	}
-}
-
-
 UCustomizableSkeletalComponent* UCustomizableObjectInstanceUsagePrivate::GetCustomizableSkeletalComponent() const
 {
 	return Cast<UCustomizableSkeletalComponent>(GetPublic()->GetOuter()->GetOuter());
@@ -247,24 +213,18 @@ bool UCustomizableObjectInstanceUsage::GetSkipSetSkeletalMeshOnAttach() const
 
 void UCustomizableObjectInstanceUsage::AttachTo(USkeletalMeshComponent* SkeletalMeshComponent)
 {
-	if (GetPrivate()->GetCustomizableSkeletalComponent())
+	if (IsValid(SkeletalMeshComponent))
 	{
-		UE_LOG(LogMutable, Error, TEXT("Cannot change the attachment of a UCustomizableObjectInstanceUsage that has been automatically created by a CustomizableSkeletalComponent. Reattach the CustomizableSkeletalComponent instead."));
-		ensure(false);
+		UsedSkeletalMeshComponent = SkeletalMeshComponent;
 	}
 	else
 	{
-		if (IsValid(SkeletalMeshComponent))
-		{
-			UsedSkeletalMeshComponent = SkeletalMeshComponent;
-		}
-		else
-		{
-			UsedSkeletalMeshComponent = nullptr;
-		}
+		UsedSkeletalMeshComponent = nullptr;
+	}
 
-		// To mimic the behavior of UCustomizableSkeletalComponent::OnAttachmentChanged()
-		GetPrivate()->SetPendingSetSkeletalMesh(true);
+	if (!GetSkipSetSkeletalMeshOnAttach())
+	{
+		GetPrivate()->bPendingSetSkeletalMesh = true;
 	}
 }
 
@@ -289,128 +249,6 @@ USkeletalMesh* UCustomizableObjectInstanceUsagePrivate::GetSkeletalMesh() const
 	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
 
 	return CustomizableObjectInstance ? CustomizableObjectInstance->GetComponentMeshSkeletalMesh(GetPublic()->GetComponentName()) : nullptr;
-}
-
-
-bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* SkeletalMesh)
-{
-	if (CurrentSkeletalMesh == SkeletalMesh)
-	{
-		return false;
-	}
-
-	if (!CurrentSkeletalMesh || !SkeletalMesh)
-	{
-		return SkeletalMesh != nullptr;
-	}
-
-	if (CurrentSkeletalMesh->GetLODNum() != SkeletalMesh->GetLODNum())
-	{
-		return true;
-	}
-
-	const FSkeletalMeshRenderData* CurrentRenderData = CurrentSkeletalMesh->GetResourceForRendering();
-	const FSkeletalMeshRenderData* NewRenderData = SkeletalMesh->GetResourceForRendering();
-	if (!CurrentRenderData || !NewRenderData)
-	{
-		return false;
-	}
-
-	const int32 NumLODs = SkeletalMesh->GetLODNum();
-	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-	{
-		if (CurrentRenderData->LODRenderData[LODIndex].RequiredBones != NewRenderData->LODRenderData[LODIndex].RequiredBones)
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-
-void UCustomizableObjectInstanceUsagePrivate::SetSkeletalMeshAndOverrideMaterials(USkeletalMeshComponent& Parent, USkeletalMesh* SkeletalMesh, 
-	const UCustomizableObjectInstance& CustomizableObjectInstance, bool* bOutSkeletalMeshUpdated, bool* bOutMaterialsUpdated)
-{
-	if (SkeletalMesh != Parent.GetSkeletalMeshAsset())
-	{
-		Parent.SetSkeletalMesh(SkeletalMesh, RequiresReinitPose(Parent.GetSkeletalMeshAsset(), SkeletalMesh));
-
-		if (bOutSkeletalMeshUpdated)
-		{
-			*bOutSkeletalMeshUpdated = true;
-		}
-	}
-
-	SetPendingSetSkeletalMesh(false);
-
-	TArray<TObjectPtr<UMaterialInterface>> OldOverridenMaterials = Parent.OverrideMaterials;
-
-	if (Parent.HasOverrideMaterials())
-	{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (Parent.GetClass()->GetFName() != FName(TEXT("SkeletalMeshComponentBudgeted"))) // Reduce unnecessary logging
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Attaching Customizable Skeletal Component to Skeletal Mesh Component with overriden materials! Deleting overrides."));
-		}
-#endif
-
-		// For some reason the reference skeletal mesh materials are added as override materials, clear them if necessary
-		Parent.EmptyOverrideMaterials();
-	}
-
-	const UCustomizableObject* CustomizableObject = CustomizableObjectInstance.GetCustomizableObject();
-	if (!CustomizableObject)
-	{
-		return;
-	}
-	
-	const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
-	const bool bUseOverrideMaterials = !bIsTransientMesh || (CustomizableObject->bEnableMeshCache && UCustomizableObjectSystem::IsMeshCacheEnabled());
-
-	if (bUseOverrideMaterials)
-	{
-		if (FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance.GetPrivate()->GetComponentData(GetPublic()->GetComponentName()))
-		{
-			for (int32 Index = 0; Index < ComponentData->OverrideMaterials.Num(); ++Index)
-			{
-				Parent.SetMaterial(Index, ComponentData->OverrideMaterials[Index]);
-			}
-		}
-	}
-
-	if (bOutMaterialsUpdated)
-	{
-		*bOutMaterialsUpdated = OldOverridenMaterials != Parent.OverrideMaterials;
-	}
-}
-
-
-void UCustomizableObjectInstanceUsagePrivate::SetSkeletalMesh(USkeletalMesh* SkeletalMesh, bool* bOutSkeletalMeshUpdated, bool* bOutMaterialsUpdated)
-{
-	USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(GetPublic()->GetAttachParent());
-	const UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (Parent && CustomizableObjectInstance)
-	{
-		SetSkeletalMeshAndOverrideMaterials(*Parent, SkeletalMesh, *CustomizableObjectInstance, bOutSkeletalMeshUpdated, bOutMaterialsUpdated);
-	}
-}
-
-void UCustomizableObjectInstanceUsagePrivate::SetPhysicsAsset(UPhysicsAsset* PhysicsAsset, bool* bOutPhysicsAssetUpdated)
-{
-	USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(GetPublic()->GetAttachParent());
-
-	if (Parent && Parent->GetWorld() &&
-		PhysicsAsset != Parent->GetPhysicsAsset())
-	{
-		Parent->SetPhysicsAsset(PhysicsAsset, true);
-		
-		if (bOutPhysicsAssetUpdated)
-		{
-			*bOutPhysicsAssetUpdated = true;
-		}
-	}
 }
 
 
@@ -472,50 +310,6 @@ void UCustomizableObjectInstanceUsagePrivate::UpdateDistFromComponentToLevelEdit
 			float SquareDist = FVector::DistSquared(CameraPosition, ParentActor->GetActorLocation());
 			CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer = 
 				FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-		}
-
-		USkeletalMesh* AttachedSkeletalMesh = GetAttachedSkeletalMesh();
-		const FName& ComponentName = GetPublic()->GetComponentName();
-
-		const bool bInstanceGenerated = CustomizableObjectInstance->GetPrivate()->SkeletalMeshStatus != ESkeletalMeshStatus::NotGenerated;
-		USkeletalMesh* GeneratedSkeletalMesh = bInstanceGenerated ? CustomizableObjectInstance->GetComponentMeshSkeletalMesh(ComponentName) :
-			CustomizableObjectInstance->GetCustomizableObject()->GetComponentMeshReferenceSkeletalMesh(ComponentName);
-
-		if (AttachedSkeletalMesh != GeneratedSkeletalMesh)
-		{
-			SetSkeletalMesh(GeneratedSkeletalMesh);
-		}
-	}
-}
-
-
-void UCustomizableObjectInstanceUsagePrivate::EditorUpdateComponent()
-{
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
-	{
-		CustomizableObjectInstance->GetPrivate()->SetCOInstanceFlags(UsedByComponent);
-
-		USkeletalMeshComponent* SkeletalMeshComponent = GetPublic()->GetAttachParent();
-		AActor* ParentActor = SkeletalMeshComponent ? SkeletalMeshComponent->GetAttachmentRootActor() : nullptr;
-		
-		if (ParentActor)
-		{
-			USkeletalMesh* AttachedSkeletalMesh = GetAttachedSkeletalMesh();
-			const FName& ComponentName = GetPublic()->GetComponentName();
-
-			const bool bInstanceGenerated = CustomizableObjectInstance->GetPrivate()->SkeletalMeshStatus != ESkeletalMeshStatus::NotGenerated;
-			USkeletalMesh* GeneratedSkeletalMesh = bInstanceGenerated ?
-				CustomizableObjectInstance->GetComponentMeshSkeletalMesh(ComponentName) :
-				GetPublic()->GetSkipSetReferenceSkeletalMesh() ?
-					nullptr :
-					CustomizableObjectInstance->GetCustomizableObject()->GetComponentMeshReferenceSkeletalMesh(ComponentName);
-
-			if (AttachedSkeletalMesh != GeneratedSkeletalMesh)
-			{
-				SetSkeletalMesh(GeneratedSkeletalMesh);
-			}
 		}
 	}
 }
@@ -587,99 +381,7 @@ void UCustomizableObjectInstanceUsagePrivate::UpdateDistFromComponentToPlayer(co
 				}
 			}
 		}
-
-		const FName& ComponentName = GetPublic()->GetComponentName();
-
-		if (ParentActor && GetAttachedSkeletalMesh() == nullptr && CustomizableObjectInstance->GetComponentMeshSkeletalMesh(ComponentName))
-		{
-			SetSkeletalMesh(CustomizableObjectInstance->GetComponentMeshSkeletalMesh(ComponentName));
-		}
 	}
-}
-
-
-void UCustomizableObjectInstanceUsagePrivate::Tick(float DeltaTime)
-{
-	if (!IsValid(this))
-	{
-		return;
-	}
-
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (!GetPendingSetSkeletalMesh() || GetPublic()->GetSkipSetSkeletalMeshOnAttach() || !CustomizableObjectInstance || !IsValid(CustomizableObjectInstance))
-	{
-		return;
-	}
-	
-	UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
-	if (!CustomizableObject || !IsValid(CustomizableObject))
-	{
-		return;
-	}	
-
-	if (USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(GetPublic()->GetAttachParent()))
-	{
-		const FName& ComponentName = GetPublic()->GetComponentName();
-
-		USkeletalMesh* SkeletalMesh = nullptr;
-
-		bool bInstanceGenerated = CustomizableObjectInstance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success;
-		
-#if WITH_EDITOR
-		bInstanceGenerated = bInstanceGenerated && !IsNetMode(NM_DedicatedServer);
-#endif
-		
-		if (bInstanceGenerated)
-		{
-			// Generated SkeletalMesh to set, can be null if the component is empty
-			SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(ComponentName);
-		}
-		else
-		{
-			// If not generated yet, conditionally set the SkeletalMesh of reference
-			if (!bInstanceGenerated && !GetPublic()->GetSkipSetReferenceSkeletalMesh() && 
-				CustomizableObject->bEnableUseRefSkeletalMeshAsPlaceholder)
-			{
-				// Can be nullptr
-				SkeletalMesh = CustomizableObject->GetComponentMeshReferenceSkeletalMesh(ComponentName);
-			}
-		}
-
-		// Set SkeletalMesh
-		if (bInstanceGenerated || SkeletalMesh)
-		{
-			SetSkeletalMeshAndOverrideMaterials(*Parent, SkeletalMesh, *CustomizableObjectInstance, nullptr, nullptr);
-		}
-		else
-		{
-			SetPendingSetSkeletalMesh(false);
-		}
-	}
-}
-
-
-TStatId UCustomizableObjectInstanceUsagePrivate::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UCustomizableObjectInstanceUsage, STATGROUP_Tickables);
-}
-
-
-bool UCustomizableObjectInstanceUsagePrivate::IsTickableWhenPaused() const
-{
-	return true;
-}
-
-
-bool UCustomizableObjectInstanceUsagePrivate::IsTickableInEditor() const
-{
-	return true;
-}
-
-
-bool UCustomizableObjectInstanceUsagePrivate::IsTickable() const
-{
-	return !HasAnyFlags(RF_BeginDestroyed);
 }
 
 
@@ -696,3 +398,4 @@ bool UCustomizableObjectInstanceUsagePrivate::IsNetMode(ENetMode InNetMode) cons
 
 	return false;
 }
+

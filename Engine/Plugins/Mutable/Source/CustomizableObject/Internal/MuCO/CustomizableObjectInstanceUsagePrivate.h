@@ -14,47 +14,27 @@ class USkeletalMesh;
 class USkeletalMeshComponent;
 
 UCLASS()
-class CUSTOMIZABLEOBJECT_API UCustomizableObjectInstanceUsagePrivate : public UObject, public FTickableGameObject
+class CUSTOMIZABLEOBJECT_API UCustomizableObjectInstanceUsagePrivate : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	// FTickableGameObject interface
-	virtual void Tick(float DeltaTime) override;
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual TStatId GetStatId() const override;
-	virtual bool IsTickableWhenPaused() const override;
-	virtual bool IsTickableInEditor() const override;
-	virtual bool IsTickable() const override;
-	
 	// Own interface
 	
 	/** Common end point of all updates. Even those which failed. */
 	void Callbacks();
 
-	void SetSkeletalMeshAndOverrideMaterials(USkeletalMeshComponent& Parent, USkeletalMesh* SkeletalMesh, const UCustomizableObjectInstance& CustomizableObjectInstance, bool* bOutSkeletalMeshUpdated, bool* bOutMaterialsUpdated);
-
 #if WITH_EDITOR
 	// Used to generate instances outside the CustomizableObject editor and PIE
 	void UpdateDistFromComponentToLevelEditorCamera(const FVector& CameraPosition);
-	void EditorUpdateComponent();
 #endif
 
 	USkeletalMesh* GetSkeletalMesh() const;
 
 	USkeletalMesh* GetAttachedSkeletalMesh() const;
-
-	void SetSkeletalMesh(USkeletalMesh* SkeletalMesh, bool* bOutSkeletalMeshUpdated = nullptr, bool* bOutMaterialsUpdated = nullptr);
-
-	void SetPhysicsAsset(UPhysicsAsset* PhysicsAsset, bool* bOutPhysicsAssetUpdated = nullptr);
-
-	void UpdateDistFromComponentToPlayer(const AActor* const Pawn, bool bForceEvenIfNotBegunPlay = false);
-
-	/** Set to true to replace the SkeletalMesh of the parent component by the ReferenceSkeletalMesh or the generated SkeletalMesh. */
-	void SetPendingSetSkeletalMesh(bool bIsActive);
 	
-	bool GetPendingSetSkeletalMesh() const;
-
+	void UpdateDistFromComponentToPlayer(const AActor* const Pawn, bool bForceEvenIfNotBegunPlay = false);
+	
 	/** Return a valid pointer if this Usage is being used inside a UCustomizableSkeletalComponent. Nullptr if it is being used in Standalone mode. */
 	UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent() const;
 	
@@ -64,7 +44,7 @@ public:
 
 	// Returns true if the NetMode of the associated UCustomizableSkeletalComponent (or the associated SkeletalMeshComponent if the former does not exist) is equal to InNetMode
 	bool IsNetMode(ENetMode InNetMode) const;
-	
-	// Used to replace the SkeletalMesh of the parent component by the ReferenceSkeletalMesh or the generated SkeletalMesh 
-	bool bUsedPendingSetSkeletalMesh = false;
+
+	/** Used to replace the Skeletal Mesh of the parent component by the Reference Skeletal Mesh or the generated Skeletal Mesh. */ 
+	bool bPendingSetSkeletalMesh = true;
 };

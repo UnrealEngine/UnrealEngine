@@ -59,7 +59,6 @@ static TAutoConsoleVariable<bool> CVarOnlyUpdateCloseCustomizableObjects(
 #if WITH_EDITOR
 void UCustomizableInstanceLODManagementBase::EditorUpdateComponent(UCustomizableObjectInstanceUsage* InstanceUsage)
 {
-	InstanceUsage->GetPrivate()->EditorUpdateComponent();
 }
 #endif
 
@@ -175,12 +174,6 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 									break;
 								}
 							}
-						}
-
-						// Blueprint instances
-						else if (WorldType == EWorldType::EditorPreview)
-						{
-							CustomizableObjectInstanceUsage->GetPrivate()->EditorUpdateComponent();
 						}
 					}
 	#endif // WITH_EDITOR
@@ -384,7 +377,6 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 
 				if (WorldType == EWorldType::EditorPreview || (!World && !bAttachParentActor))
 				{
-					CustomizableObjectInstanceUsage->GetPrivate()->EditorUpdateComponent();
 					continue;
 				}
 

@@ -853,6 +853,8 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 			PrivateInstance->CommittedDescriptor = Context->MoveCommittedDescriptor();
 			PrivateInstance->CommittedDescriptorHash = Context->GetCapturedDescriptorHash();
 
+			PrivateInstance->bAutomaticUpdateRequired = false;
+
 			if (SystemPrivate)
 			{
 				// Cache new Texture FParameters
@@ -982,6 +984,43 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 }
 
 
+bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* SkeletalMesh)
+{
+	if (CurrentSkeletalMesh == SkeletalMesh)
+	{
+		return false;
+	}
+
+	if (!CurrentSkeletalMesh || !SkeletalMesh)
+	{
+		return SkeletalMesh != nullptr;
+	}
+
+	if (CurrentSkeletalMesh->GetLODNum() != SkeletalMesh->GetLODNum())
+	{
+		return true;
+	}
+
+	const FSkeletalMeshRenderData* CurrentRenderData = CurrentSkeletalMesh->GetResourceForRendering();
+	const FSkeletalMeshRenderData* NewRenderData = SkeletalMesh->GetResourceForRendering();
+	if (!CurrentRenderData || !NewRenderData)
+	{
+		return false;
+	}
+
+	const int32 NumLODs = SkeletalMesh->GetLODNum();
+	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+	{
+		if (CurrentRenderData->LODRenderData[LODIndex].RequiredBones != NewRenderData->LODRenderData[LODIndex].RequiredBones)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+
 /** Update the given Instance Skeletal Meshes */
 void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 {
@@ -991,6 +1030,9 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	UCustomizableObjectInstance* CustomizableObjectInstance = Context->Instance.Get();
 	check(CustomizableObjectInstance);
+
+	UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
+	check(CustomizableObject);
 
 	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Pair : CustomizableObjectInstance->GetPrivate()->SkeletalMeshes)
 	{
@@ -1006,37 +1048,85 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	check(CustomizableObjectInstancePrivateData != nullptr);
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
 	{
-		UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage = *It;
+		UCustomizableObjectInstanceUsage* Usage = *It;
 
+		if (!IsValid(Usage))
+		{
+			continue;
+		}
+		
 #if WITH_EDITOR
-		if (IsValid(CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+		if (Usage->GetPrivate()->IsNetMode(NM_DedicatedServer))
 		{
 			continue;
 		}
 #endif
 
-		bool bSkeletalMeshUpdated = false;
-		bool bMaterialsUpdated = false;
-		bool bPhysicsAssetUpdated = false;	
-		
-		if (IsValid(CustomizableObjectInstanceUsage) &&
-			CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() == CustomizableObjectInstance)
+		if (Usage->GetCustomizableObjectInstance() != CustomizableObjectInstance)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_SetSkeletalMesh);
+			continue;
+		}
 
-			USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(CustomizableObjectInstanceUsage->GetComponentName());
-			CustomizableObjectInstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh, &bSkeletalMeshUpdated, &bMaterialsUpdated);
+		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(Usage->GetAttachParent());
+		if (!Parent)
+		{
+			continue;
+		}
 
-			if (CustomizableObjectInstancePrivateData->HasCOInstanceFlags(ReplacePhysicsAssets) &&
-				SkeletalMesh)
+		MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_SetSkeletalMesh);
+
+		bool bAttachedParentUpdated = false;
+
+		Usage->GetPrivate()->bPendingSetSkeletalMesh = false;
+
+		USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(Usage->GetComponentName());
+		if (SkeletalMesh != Parent->GetSkeletalMeshAsset())
+		{
+			Parent->SetSkeletalMesh(SkeletalMesh, RequiresReinitPose(Parent->GetSkeletalMeshAsset(), SkeletalMesh));
+			bAttachedParentUpdated = true;
+		}
+
+		TArray<TObjectPtr<UMaterialInterface>> OldOverridenMaterials = Parent->OverrideMaterials;
+
+		if (Parent->HasOverrideMaterials())
+		{
+			UE_LOG(LogMutable, Warning, TEXT("Attaching Customizable Skeletal Component to Skeletal Mesh Component with overriden materials! Deleting overrides."));
+			Parent->EmptyOverrideMaterials();
+		}
+
+		const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
+		const bool bUseOverrideMaterials = !bIsTransientMesh || (CustomizableObject->bEnableMeshCache && UCustomizableObjectSystem::IsMeshCacheEnabled());
+		if (bUseOverrideMaterials)
+		{
+			if (FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(Usage->GetComponentName()))
 			{
-				CustomizableObjectInstanceUsage->GetPrivate()->SetPhysicsAsset(SkeletalMesh->GetPhysicsAsset(), &bPhysicsAssetUpdated);	
+				for (int32 Index = 0; Index < ComponentData->OverrideMaterials.Num(); ++Index)
+				{
+					Parent->SetMaterial(Index, ComponentData->OverrideMaterials[Index]);
+				}
 			}
 		}
 
-		if (bSkeletalMeshUpdated || bMaterialsUpdated || bPhysicsAssetUpdated)
+		if (OldOverridenMaterials != Parent->OverrideMaterials)
 		{
-			Context->AttachedParentUpdated.Add(CustomizableObjectInstanceUsage);
+			bAttachedParentUpdated = true;
+		}
+
+		if (CustomizableObjectInstancePrivateData->HasCOInstanceFlags(ReplacePhysicsAssets) &&
+			SkeletalMesh &&
+			Parent->GetWorld())
+		{
+			UPhysicsAsset* PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
+			if (PhysicsAsset != Parent->GetPhysicsAsset())
+			{
+				Parent->SetPhysicsAsset(PhysicsAsset, true);
+				bAttachedParentUpdated = true;
+			}
+		}
+
+		if (bAttachedParentUpdated)
+		{
+			Context->AttachedParentUpdated.Add(Usage);
 		}
 	}
 }
@@ -1190,7 +1280,8 @@ EUpdateRequired UCustomizableObjectSystemPrivate::IsUpdateRequired(const UCustom
 	const bool bNoInitialUpdate = bOnlyUpdateIfNotGenerated && bIsGenerated;
 
 	if (bNoUpdateLODs &&
-		bNoInitialUpdate)
+		bNoInitialUpdate &&
+		!Private->bAutomaticUpdateRequired)
 	{
 		return EUpdateRequired::NoUpdate;
 	}
@@ -1264,7 +1355,7 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 	{
 		// Mutable is disabled. Set the reference SkeletalMesh and finish the update with success to avoid breaking too many things.
 		Context->UpdateResult = EUpdateResult::Success;
-		Instance->GetPrivate()->SetDefaultSkeletalMesh();
+		Instance->GetPrivate()->SetReferenceSkeletalMesh();
 		FinishUpdateGlobal(Context);
 		return;
 	}
@@ -2924,6 +3015,15 @@ namespace impl
 			return;
 		}
 
+		UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
+		if (!CustomizableObject)
+		{
+			System->ClearCurrentMutableOperation();
+			OperationData->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(OperationData);
+			return;
+		}
+		
 		UCustomizableObjectSystemPrivate * CustomizableObjectSystemPrivateData = System->GetPrivate();
 
 		// Actual work
@@ -3702,6 +3802,52 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 
 	Private->UpdateStats();
 
+	for (TObjectIterator<UCustomizableObjectInstanceUsage> Usage; Usage; ++Usage)
+	{
+		UCustomizableObjectInstanceUsagePrivate* UsagePrivate = Usage->GetPrivate();
+		
+		if (!UsagePrivate->bPendingSetSkeletalMesh)
+		{
+			continue;
+		}
+
+		UsagePrivate->bPendingSetSkeletalMesh = false;
+
+		UCustomizableObjectInstance* Instance = Usage->GetCustomizableObjectInstance();
+		if (!Instance)
+		{
+			continue;
+		}
+		
+		Instance->GetPrivate()->SetCOInstanceFlags(UsedByComponent);
+
+		UCustomizableObject* Object = Instance->GetCustomizableObject();
+		if (!Object)
+		{
+			continue;
+		}
+
+		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(Usage->GetAttachParent());
+		if (!Parent)
+		{
+			continue;
+		}
+		
+		if (!Usage->GetSkipSetReferenceSkeletalMesh() &&
+			Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+		{
+			const FName& ComponentName = Usage->GetComponentName();
+			
+			if (USkeletalMesh* SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName))
+			{
+				Parent->EmptyOverrideMaterials();
+				Parent->SetSkeletalMesh(SkeletalMesh);
+			}
+		}
+		
+		Instance->GetPrivate()->bAutomaticUpdateRequired = true;
+	}
+	
 	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
 	
 	bool bPendingCompilation = false;
@@ -3960,6 +4106,7 @@ void UCustomizableObjectSystem::DiscardInstances()
 					for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
 					{
 						UCustomizableObjectInstanceUsage* InstanceUsage = *It;
+
 						if (InstanceUsage->GetCustomizableObjectInstance() != COI)
 						{
 							continue;
@@ -3971,20 +4118,24 @@ void UCustomizableObjectSystem::DiscardInstances()
 							continue;
 						}
 #endif
-
-						const FName& ComponentName = InstanceUsage->GetComponentName();
-						const int32 ObjectComponentIndex = COI->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-						if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+						
+						if (USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent()))
 						{
-							USkeletalMesh* SkeletalMesh = nullptr;
-					
-							if (IsReplaceDiscardedWithReferenceMeshEnabled())
+							const FName& ComponentName = InstanceUsage->GetComponentName();
+							const int32 ObjectComponentIndex = ModelResources.ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+							if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
 							{
-								// Force load the reference mesh if necessary. 
-								SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+								USkeletalMesh* SkeletalMesh = nullptr;
+					
+								if (IsReplaceDiscardedWithReferenceMeshEnabled())
+								{
+									// Force load the reference mesh if necessary. 
+									SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+								}
+
+								Parent->EmptyOverrideMaterials();
+								Parent->SetSkeletalMesh(SkeletalMesh);
 							}
-		
-							InstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
 						}
 					
 						for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
