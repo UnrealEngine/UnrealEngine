@@ -348,6 +348,11 @@ void FTG_VariantArray::Set(int Index, const FTG_Texture& Tex)
 	Array[Index].EditTexture() = Tex;
 }
 
+void FTG_VariantArray::CopyFrom(const FTG_VariantArray& RHS)
+{
+	Array = RHS.GetArray();
+}
+
 void FTG_VariantArray::SetViewIndex(int Index)
 {
 	check(Index >= 0 && Index < Array.Num());

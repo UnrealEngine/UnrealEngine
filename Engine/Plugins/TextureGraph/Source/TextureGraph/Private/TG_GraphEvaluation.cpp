@@ -714,7 +714,7 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 				const FTG_Texture& ArrayTexture = ArrayValue.GetTexture();
 				FString ToType = OutputVar.Value.Argument.GetCPPTypeName().ToString();
 
-				if (ToType.Find("FTG_Variant") >= 0)
+				if (ToType == TEXT("FTG_Variant"))
 					OutputVar.Value.Var->EditAs<FTG_Variant>().EditTexture().Descriptor = ArrayTexture.Descriptor;
 				else if (ToType == TEXT("FTG_Texture"))
 					OutputVar.Value.Var->EditAs<FTG_Texture>().Descriptor = ArrayTexture.Descriptor;
@@ -724,6 +724,8 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 
 	for (int VarIndex = 0; VarIndex < MaxCount; VarIndex++)
 	{
+		FTG_Variant::EType CommonVariantType = FTG_Variant::EType::Invalid;
+
 		/// Run through array inputs, one at a time
 		for (int ArrayIndex = 0; ArrayIndex < ArrayInputs.Num(); ArrayIndex++)
 		{
@@ -746,11 +748,17 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 					->ReportWarning((int32)ETextureGraphErrorType::INPUT_ARRAY_WARNING, ErrorMsg, InNode);
 			}
 
+			const FTG_Variant& Variant = VarArray.GetArray()[VarArrayIndex];
+			if (Variant.GetType() > CommonVariantType)
+				CommonVariantType = Variant.GetType();
+
 			FTG_Evaluation::TransferVarToPin(ArrayPin, InContext, VarArrayIndex);
 		}
 
 		/// Now we evaluate the expression
 		UTG_Expression* Expression = InNode->GetExpression();
+		Expression->ResetCommonInputVariantType(CommonVariantType);
+
 		/// Trigger the Evaluation
 		Expression->SetupAndEvaluate(InContext);
 
@@ -783,6 +791,10 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 
 				/// We just copy it over in the array
 				ArrayOutput->Set(VarIndex, VariantVar.GetAs<FTG_Variant>());
+			}
+			else if (FromType == TEXT("FTG_VariantArray"))
+			{
+				ArrayOutput->CopyFrom(OutputVar.Value.Var->GetAs<FTG_VariantArray>());
 			}
 			else
 			{

@@ -199,6 +199,7 @@ public:
 	void SetNum(int Count);
 	void Set(int Index, const FTG_Variant& Var);
 	void Set(int Index, const FTG_Texture& Tex);
+	void CopyFrom(const FTG_VariantArray& RHS);
 	void SetViewIndex(int Index);
 
 	FORCEINLINE bool IsTexture()
