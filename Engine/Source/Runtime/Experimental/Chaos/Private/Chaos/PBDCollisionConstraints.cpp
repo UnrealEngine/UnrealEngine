@@ -404,6 +404,11 @@ namespace Chaos
 		ConstraintAllocator.SetIsDeterministic(bInIsDeterministic);
 	}
 
+	bool FPBDCollisionConstraints::GetIsDeterministic() const
+	{
+		return bIsDeterministic;
+	}
+
 	void FPBDCollisionConstraints::DisableHandles()
 	{
 		check(NumConstraints() == 0);

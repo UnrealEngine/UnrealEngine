@@ -86,6 +86,12 @@ public:
 	void SetIsDeterministic(const bool bInIsDeterministic);
 
 	/**
+	 * @brief Get determinism.
+	 * Support for determinism requires that we sort active constraints each tick, so there is additional cost.
+	*/
+	bool GetIsDeterministic() const;
+
+	/**
 	 *  Clears the list of active constraints.
 	 * @todo(chaos): This is only required because of the way events work (see AdvanceOneTimeStepTask::DoWork)
 	*/

@@ -93,59 +93,30 @@ namespace Chaos
 		void FCollisionConstraintAllocator::ProcessNewConstraints()
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Collisions_ProcessNewConstraints);
-
 			FMemMark Mark(FMemStack::Get());
-			TArray<FPBDCollisionConstraint*, TMemStackAllocator<>> NewConstraints;
 
-			// Count the constraints so we can initialize the array
-			int32 NumNewConstraints = 0;
-			for (TUniquePtr<FCollisionContextAllocator>& ContextAllocator : ContextAllocators)
+			if (!ContextAllocators.IsEmpty())
 			{
-				NumNewConstraints += ContextAllocator->NewActiveConstraints.Num();
-			}
-			NewConstraints.Reserve(NumNewConstraints);
-
-			// Collect the constraints
-			int32 NewConstraintBegin = 0;
-			for (TUniquePtr<FCollisionContextAllocator>& ContextAllocator : ContextAllocators)
-			{
-				NewConstraints.Append(ContextAllocator->NewActiveConstraints);
-				ContextAllocator->NewActiveConstraints.Reset();
-			}
-			check(NewConstraints.Num() == NumNewConstraints);
-
-			// For deterministic behaviour we need to sort the constraints so that any systems that iterate over
-			// active constraints will do so in a repeatable way.
-			// @todo(chaos): we could sort each context's array and then process them in order here instead
-			// @todo(chaos): if the context held the sort keys as well we could avoid some cache misses?
-			if (bIsDeteministic)
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_Collisions_SortConstraints);
-
-				NewConstraints.Sort(
-					[](const FPBDCollisionConstraint& L, const FPBDCollisionConstraint& R)
-					{
-						return L.GetCollisionSortKey() < R.GetCollisionSortKey();
-					});
-			}
-
-			// Add the constraints to the active list (and the CCD list if appropriate)
-			for (FPBDCollisionConstraint* Constraint : NewConstraints)
-			{
-				FPBDCollisionConstraintContainerCookie& Cookie = Constraint->GetContainerCookie();
-
-				// Add the constraint to the active list and update its epoch
-				checkSlow(ActiveConstraints.Find(Constraint) == INDEX_NONE);
-				Cookie.ConstraintIndex = ActiveConstraints.Add(Constraint);
-
-				// If the constraint uses CCD, keep it in another list so we don't have to search the full list for CCD contacts
-				if (Constraint->GetCCDEnabled())
+				const TArray<FPBDCollisionConstraint*>& NewConstraints = ContextAllocators[0]->NewActiveConstraints;
+				// Add the constraints to the active list (and the CCD list if appropriate)
+				for (FPBDCollisionConstraint* Constraint : NewConstraints)
 				{
-					checkSlow(ActiveCCDConstraints.Find(Constraint) == INDEX_NONE);
-					Cookie.CCDConstraintIndex = ActiveCCDConstraints.Add(Constraint);
-				}
+					FPBDCollisionConstraintContainerCookie& Cookie = Constraint->GetContainerCookie();
 
-				Cookie.LastUsedEpoch = CurrentEpoch;
+					// Add the constraint to the active list and update its epoch
+					checkSlow(ActiveConstraints.Find(Constraint) == INDEX_NONE);
+					Cookie.ConstraintIndex = ActiveConstraints.Add(Constraint);
+
+					// If the constraint uses CCD, keep it in another list so we don't have to search the full list for CCD contacts
+					if (Constraint->GetCCDEnabled())
+					{
+						checkSlow(ActiveCCDConstraints.Find(Constraint) == INDEX_NONE);
+						Cookie.CCDConstraintIndex = ActiveCCDConstraints.Add(Constraint);
+					}
+
+					Cookie.LastUsedEpoch = CurrentEpoch;
+				}
+				ContextAllocators[0]->NewActiveConstraints.Reset();
 			}
 		}
 

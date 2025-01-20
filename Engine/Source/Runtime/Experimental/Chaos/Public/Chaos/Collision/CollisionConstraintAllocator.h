@@ -16,6 +16,7 @@
 namespace Chaos
 {
 	class FPBDCollisionConstraints;
+	class FSpatialAccelerationBroadPhase;
 
 	namespace Private
 	{
@@ -130,6 +131,10 @@ namespace Chaos
 
 		private:
 			friend class Private::FCollisionConstraintAllocator;
+			friend class FSortConstraintTask;
+			friend class FMergeConstraintsTask;
+			friend class Chaos::FSpatialAccelerationBroadPhase;
+			
 
 			void Reset()
 			{

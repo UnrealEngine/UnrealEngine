@@ -337,6 +337,45 @@ namespace Chaos
 			FChaosVDContext CVDContext;
 #endif
 		};
+
+		class FSortConstraintTask
+		{
+		public:
+			FSortConstraintTask(Private::FBroadPhaseContext& InBroadPhaseContext);
+
+			TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FSortConstraintTask, STATGROUP_TaskGraphTasks); }
+			static CHAOS_API ENamedThreads::Type GetDesiredThread();
+			static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
+			void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) { Process(); }
+		private:
+			void Process();
+			Private::FBroadPhaseContext& BroadPhaseContext;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			FChaosVDContext CVDContext;
+#endif
+		};
+
+		class FMergeConstraintsTask
+		{
+		public:
+			FMergeConstraintsTask(Private::FBroadPhaseContext& InBroadPhaseContext, Private::FBroadPhaseContext& InOtherBroadPhaseContext, bool bNeedSorting);
+
+			TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FMergeConstraintsTask, STATGROUP_TaskGraphTasks); }
+			static CHAOS_API ENamedThreads::Type GetDesiredThread();
+			static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
+			void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) { Process(); }
+		private:
+			void Process();
+			Private::FBroadPhaseContext& BroadPhaseContext;
+			Private::FBroadPhaseContext& OtherBroadPhaseContext;
+			bool bNeedSorting;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			FChaosVDContext CVDContext;
+#endif
+		};
+
 	}
 
 	/**
@@ -416,11 +455,11 @@ namespace Chaos
 				CVD_GET_WRAPPED_CURRENT_CONTEXT(CVDContext);
 
 				FGraphEventArray NextPendingTasks;
-				const int32 NumContextTask = ProduceOverlapTasks.Num();
+				const int32 NumContextTask = PendingTasks.Num();
 				check(NumContextTask <= NumActiveBroadphaseContexts);
 				for (int32 ContextIndex = 0; ContextIndex < NumContextTask; ContextIndex++)
 				{
-					const FGraphEventArray Prereq = { ProduceOverlapTasks[ContextIndex] };
+					const FGraphEventArray Prereq = { PendingTasks[ContextIndex] };
 					const FGraphEventRef PendingTask = TGraphTask<Private::FAssignMidPhaseTask>::CreateTask(&Prereq).ConstructAndDispatchWhenReady(*this, BroadphaseContexts[ContextIndex]);
 					NextPendingTasks.Add(PendingTask);
 				}
@@ -458,9 +497,10 @@ namespace Chaos
 			// For that we would need to queue and redistribute the NarrowPhases, but currently each
 			// MidPhase runs the NarrowPhase in ProcessMidPhase
 			RedistributeMidPhasesInContexts();
-			const int32 NumContextTask = ProduceOverlapTasks.Num();
+			const int32 NumContextTask = PendingTasks.Num();
 			FGraphEventArray ProcessMidPhaseTasks;
-			ProcessMidPhaseTasks.Reserve(NumContextTask);
+			PendingTasks.Reset();
+			ContextsWithConstraints.Reset();
 			check(NumContextTask <= NumActiveBroadphaseContexts);
 			for (int32 ContextIndex = 0; ContextIndex < NumContextTask; ContextIndex++)
 			{
@@ -468,10 +508,57 @@ namespace Chaos
 				if (!BroadphaseContexts[ContextIndex].Overlaps.IsEmpty())
 				{
 					const FGraphEventRef ProcessMidPhaseTask = TGraphTask<Private::FProcessMidPhaseTask>::CreateTask().ConstructAndDispatchWhenReady(*this, BroadphaseContexts[ContextIndex], Dt);
-					ProcessMidPhaseTasks.Add(ProcessMidPhaseTask);
+					PendingTasks.Add(ProcessMidPhaseTask);
+					ContextsWithConstraints.Add(ContextIndex);
 				}
 			}
-			FTaskGraphInterface::Get().WaitUntilTasksComplete(ProcessMidPhaseTasks);
+		}
+
+		void GatherConstraints(bool bIsDeterministic)
+		{
+			SCOPE_CYCLE_COUNTER(STAT_Collisions_NarrowPhase);
+			if (bIsDeterministic)
+			{
+				FGraphEventArray ProcessSorting;
+				for (int32 ContextIndex = 0; ContextIndex < PendingTasks.Num(); ContextIndex++)
+				{
+					FGraphEventArray Prereq = { PendingTasks[ContextIndex] };
+					const FGraphEventRef SortConstraintTask = TGraphTask<Private::FSortConstraintTask>::CreateTask(&Prereq).ConstructAndDispatchWhenReady(BroadphaseContexts[ContextsWithConstraints[ContextIndex]]);
+					ProcessSorting.Add(SortConstraintTask);
+				}
+				PendingTasks = MoveTemp(ProcessSorting);
+			}
+			// Create a binary tree of task to merge all sorted constraints
+			int32 NeighborStep = 1;
+			while (PendingTasks.Num() >= 2)
+			{
+				int32 NumProcessSorting = PendingTasks.Num();
+				FGraphEventArray ProcessMerging;
+				// We merge data in the context that have a power of 2 index, so for first layer 0, 2, 4..., for the second layer 0, 4, 8... and so on.
+				for (int32 ProcessIndex = 0, ContextIndex = 0; ProcessIndex < NumProcessSorting - 1; ProcessIndex += 2, ContextIndex += 2*NeighborStep)
+				{
+					FGraphEventArray Prereq = { PendingTasks[ProcessIndex], PendingTasks[ProcessIndex + 1] };
+					const FGraphEventRef MergeConstraintTask = TGraphTask<Private::FMergeConstraintsTask>::CreateTask(&Prereq).ConstructAndDispatchWhenReady(BroadphaseContexts[ContextsWithConstraints[ContextIndex]], BroadphaseContexts[ContextsWithConstraints[ContextIndex + NeighborStep]], bIsDeterministic);
+					ProcessMerging.Add(MergeConstraintTask);
+				}
+				// Add the last one for odd process number
+				if (NumProcessSorting % 2 == 1)
+				{
+					ProcessMerging.Add(PendingTasks[NumProcessSorting - 1]);
+				}
+				PendingTasks = MoveTemp(ProcessMerging);
+				NeighborStep *= 2;
+			}
+			ensure(PendingTasks.Num() <= 1);
+
+			FTaskGraphInterface::Get().WaitUntilTasksComplete(PendingTasks);
+
+			// Lets move all constraints in the first allocator to be picked up by the CollisionConstraintAllocator
+			if (!ContextsWithConstraints.IsEmpty() && ContextsWithConstraints[0] != 0)
+			{
+				BroadphaseContexts[0].CollisionContext.Allocator->NewActiveConstraints = 
+					MoveTemp(BroadphaseContexts[ContextsWithConstraints[0]].CollisionContext.Allocator->NewActiveConstraints);
+			}
 		}
 
 		/** @brief This function is the outer loop of collision detection. It loops over the
@@ -496,7 +583,7 @@ namespace Chaos
 			}
 
 			// The number of contexts that may have new overlaps in them
-			NumActiveBroadphaseContexts = !!GSingleThreadedPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor*(FTaskGraphInterface::Get().GetNumWorkerThreads()-1), Chaos::MaxNumWorkers), 1);
+			NumActiveBroadphaseContexts = !!GSingleThreadedPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * (FTaskGraphInterface::Get().GetNumWorkerThreads() - 1), Chaos::MaxNumWorkers), 1);
 			NumActiveBroadphaseContexts = FMath::Max(1, NumActiveBroadphaseContexts);
 
 			BroadphaseContexts.SetNum(NumActiveBroadphaseContexts);
@@ -512,7 +599,7 @@ namespace Chaos
 			using TSOA = typename ViewType::TSOA;
 			using THandle = typename TSOA::THandleType;
 			using THandleBase = typename THandle::THandleBase;
-			ProduceOverlapTasks.Reset();
+			PendingTasks.Reset();
 
 			int32 ContextIndex = 0;
 
@@ -615,21 +702,21 @@ namespace Chaos
 				int32 LastIndex = (BatchIndex + 1) * ParticleByContext;
 				LastIndex = BatchIndex == NumBatch - 1 ? FMath::Min(NumParticles, LastIndex) : LastIndex;
 
-				if (ContextIndex >= ProduceOverlapTasks.Num())
+				if (ContextIndex >= PendingTasks.Num())
 				{
 					FGraphEventRef PendingTask = TGraphTask<Private::FProduceOverlapTask<bOnlyRigid, THandle, LambdaType, SpatialAccelerationType>>::CreateTask().
 						ConstructAndDispatchWhenReady(*this, BroadphaseContexts[ContextIndex],
 							InSpatialAcceleration, Dt, ReturnHandle, BatchIndex * ParticleByContext, LastIndex);
-					ProduceOverlapTasks.Add(PendingTask);
+					PendingTasks.Add(PendingTask);
 				}
 				else
 				{
 					// If all context threads has been filled, create other tasks and link them to the previous one, 
-					FGraphEventArray Prereq = { ProduceOverlapTasks[ContextIndex] };
+					FGraphEventArray Prereq = { PendingTasks[ContextIndex] };
 					FGraphEventRef PendingTask = TGraphTask<Private::FProduceOverlapTask<bOnlyRigid, THandle, LambdaType, SpatialAccelerationType>>::CreateTask(&Prereq).
 						ConstructAndDispatchWhenReady(*this, BroadphaseContexts[ContextIndex],
 							InSpatialAcceleration, Dt, ReturnHandle, BatchIndex * ParticleByContext, LastIndex);
-					ProduceOverlapTasks[ContextIndex] = PendingTask;
+					PendingTasks[ContextIndex] = PendingTask;
 				}
 			}
 		}
@@ -870,7 +957,8 @@ namespace Chaos
 		int32 NumBroadPhasePairs;
 		int32 NumMidPhases;
 
-		FGraphEventArray ProduceOverlapTasks;
+		FGraphEventArray PendingTasks;
+		TArray<int32> ContextsWithConstraints;
 
 		template<bool bOnlyRigid, typename THandle, typename LambdaHandle, typename SpatialAccelerationType>
 		friend class Private::FProduceOverlapTask;
