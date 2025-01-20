@@ -206,8 +206,6 @@ void UDMMaterialValueMediaStream::UnsubscribeFromPlayerChange()
 void UDMMaterialValueMediaStream::OnSourceChanged(UMediaStream* InMediaStream)
 {
 	UpdatePlayer();
-
-	Update(this, EDMUpdateType::RefreshDetailView);
 }
 
 void UDMMaterialValueMediaStream::UpdatePlayer()

@@ -38,8 +38,8 @@ bool FMediaStreamModule::CanAutoplay() const
 void FMediaStreamModule::StartupModule()
 {
 	FMediaStreamSchemeHandlerManager& SchemeHandlerManager = FMediaStreamSchemeHandlerManager::Get();
-	SchemeHandlerManager.RegisterSchemeHandler<FMediaStreamAssetSchemeHandler>();
 	SchemeHandlerManager.RegisterSchemeHandler<FMediaStreamFileSchemeHandler>();
+	SchemeHandlerManager.RegisterSchemeHandler<FMediaStreamAssetSchemeHandler>();
 	SchemeHandlerManager.RegisterSchemeHandler<FMediaStreamManagedSchemeHandler>();
 	SchemeHandlerManager.RegisterSchemeHandler<FMediaStreamSubobjectSchemeHandler>();
 
