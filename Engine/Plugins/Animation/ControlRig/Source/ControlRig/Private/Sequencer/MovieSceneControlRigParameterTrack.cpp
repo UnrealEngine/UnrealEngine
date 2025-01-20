@@ -25,6 +25,8 @@
 
 namespace UE::MovieScene
 {
+	MOVIESCENETRACKS_API extern bool (*ShouldUseLegacyControlRigTemplate)();
+
 	bool GUseLegacyControlRigTemplate = true;
 	FAutoConsoleVariableRef CVarUseLegacyControlRigTemplate(
 		TEXT("ControlRig.UseLegacySequencerTemplate"),
@@ -73,6 +75,8 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Additive);
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Absolute);
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Override);
+
+	UE::MovieScene::ShouldUseLegacyControlRigTemplate = &UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate;
 }
 
 void UMovieSceneControlRigParameterTrack::BeginDestroy()

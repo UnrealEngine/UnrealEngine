@@ -58,7 +58,13 @@ DECLARE_CYCLE_STAT(TEXT("Evaluate skeletal animations"), MovieSceneEval_Evaluate
 namespace UE::MovieScene
 {
 
+MOVIESCENETRACKS_API bool (*ShouldUseLegacyControlRigTemplate)() = nullptr;
+
 bool GAnimationUIFlickerFix = false;
+bool AnimationUIFlickerFixActive()
+{
+	 return GAnimationUIFlickerFix == true || (ShouldUseLegacyControlRigTemplate && !ShouldUseLegacyControlRigTemplate());
+}
 FAutoConsoleVariableRef CVarAnimationUIFlickerFix(
 	TEXT("Sequencer.Animation.UIFlickerFix"),
 	GAnimationUIFlickerFix,
@@ -557,7 +563,7 @@ private:
 			return;
 		}
 
-		if (GAnimationUIFlickerFix == false)
+		if (!AnimationUIFlickerFixActive())
 		{
 			// Cache pre-animated state for this bound object before doing anything.
 			// We don't yet track what entities have already started animated vs. entities that just started this frame,
@@ -1241,7 +1247,7 @@ void UMovieSceneSkeletalAnimationSystem::OnRun(FSystemTaskPrerequisites& InPrere
 	TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
 	if (Runner->GetCurrentPhase() == ESystemPhase::Instantiation)
 	{
-		if (GAnimationUIFlickerFix == true)
+		if (AnimationUIFlickerFixActive())
 		{
 			// Begin tracking pre-animated state for all bound skel animation components
 			TSharedPtr<FPreAnimatedSkeletalAnimationStorage> PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedSkeletalAnimationStorage>();
