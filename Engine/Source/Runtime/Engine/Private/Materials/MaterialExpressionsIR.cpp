@@ -824,7 +824,7 @@ void UMaterialExpressionTextureCoordinate::Build(UE::MIR::FEmitter& Emitter)
 {
 	if (UnMirrorU || UnMirrorV)
 	{
-		Emitter.Error("unmirroring unsupported");
+		Emitter.Error(TEXT("Unmirroring unsupported"));
 	}
 
 	MIR::FValue* OutputValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));

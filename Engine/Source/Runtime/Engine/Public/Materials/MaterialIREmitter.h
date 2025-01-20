@@ -176,7 +176,7 @@ public:
 		Error(FString::Printf(Format, Args...));
 	}
 
-	void Error(FString Message);
+	void Error(FStringView Message);
 	
 	struct FPrivate;
 
