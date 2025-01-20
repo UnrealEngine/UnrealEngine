@@ -5,6 +5,7 @@
 #include "Templates/FunctionFwd.h"
 #include "Templates/SharedPointerFwd.h"
 
+class FString;
 class FText;
 class FUICommandInfo;
 struct FLinearColor;
@@ -43,6 +44,11 @@ public:
 	virtual FText GetLabelForFunction(const TSharedRef<ITweenFunction>& InFunction) const = 0;
 	/** @return The description to displayed, e.g. in tool tips. */
 	virtual FText GetToolTipForFunction(const TSharedRef<ITweenFunction>& InFunction) const = 0;
+
+	/** @return Identifier that uniquely identifies this function. Used e.g. to encode the function type in a config file. */
+	virtual FString GetFunctionIdentifier(const TSharedRef<ITweenFunction>& InFunction) const = 0;
+	/** @return The function identified by the InIdentifier (as returned by a call to GetFunctionIdentifier). */
+	TWEENINGUTILSEDITOR_API TSharedPtr<ITweenFunction> FindFunctionByIdentifier(const FString& InIdentifier) const;
 
 	virtual ~ITweenFunctionContainer() = default;
 };

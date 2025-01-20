@@ -2,6 +2,7 @@
 
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
 
+#include "Containers/UnrealString.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Math/Abstraction/BuiltInTweenFunction.h"
 #include "Misc/Optional.h"
@@ -42,30 +43,36 @@ TSharedPtr<ITweenFunction> FBuiltInTweenFunctionContainer::GetFunction(int32 InI
 TSharedPtr<FUICommandInfo> FBuiltInTweenFunctionContainer::GetCommandForFunction(const TSharedRef<ITweenFunction>& InFunction) const
 {
 	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? TweeningUtilsEditor::GetCommandForBlendFunction(*Function) : nullptr;
+	return Function ? GetCommandForBlendFunction(*Function) : nullptr;
 }
 
 const FSlateBrush* FBuiltInTweenFunctionContainer::GetIconForFunction(const TSharedRef<ITweenFunction>& InFunction) const
 {
 	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? TweeningUtilsEditor::GetUntintedIconForTweenFunction(*Function) : nullptr;
+	return Function ? GetUntintedIconForTweenFunction(*Function) : nullptr;
 }
 
 FLinearColor FBuiltInTweenFunctionContainer::GetColorForFunction(const TSharedRef<ITweenFunction>& InFunction) const
 {
 	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? TweeningUtilsEditor::GetTintColorForTweenFunction(*Function) : FLinearColor::White;
+	return Function ? GetTintColorForTweenFunction(*Function) : FLinearColor::White;
 }
 
 FText FBuiltInTweenFunctionContainer::GetLabelForFunction(const TSharedRef<ITweenFunction>& InFunction) const
 {
 	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? TweeningUtilsEditor::GetLabelForBlendFunction(*Function) : FText::GetEmpty();
+	return Function ? GetLabelForBlendFunction(*Function) : FText::GetEmpty();
 }
 	
 FText FBuiltInTweenFunctionContainer::GetToolTipForFunction(const TSharedRef<ITweenFunction>& InFunction) const
 {
 	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? TweeningUtilsEditor::GetDescriptionForBlendFunction(*Function) : FText::GetEmpty();
+	return Function ? GetDescriptionForBlendFunction(*Function) : FText::GetEmpty();
+}
+
+FString FBuiltInTweenFunctionContainer::GetFunctionIdentifier(const TSharedRef<ITweenFunction>& InFunction) const
+{
+	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
+	return Function ? BlendFunctionToString(*Function) : FString();
 }
 }

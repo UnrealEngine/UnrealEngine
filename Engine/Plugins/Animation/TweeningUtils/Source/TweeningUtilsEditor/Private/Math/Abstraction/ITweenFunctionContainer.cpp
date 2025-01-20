@@ -19,4 +19,17 @@ int32 ITweenFunctionContainer::IndexOf(const TSharedRef<ITweenFunction>& InFunct
 	}
 	return INDEX_NONE;
 }
+
+TSharedPtr<ITweenFunction> ITweenFunctionContainer::FindFunctionByIdentifier(const FString& InIdentifier) const
+{
+	for (int32 Index = 0; Index < NumFunctions(); ++Index)
+	{
+		const TSharedPtr<ITweenFunction> Function = GetFunction(Index);
+		if (GetFunctionIdentifier(Function.ToSharedRef()) == InIdentifier)
+		{
+			return Function;
+		}
+	}
+	return nullptr;
+}
 }

@@ -55,6 +55,10 @@ public:
 	 */
 	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, TAttribute<TOptional<float>> InOverrideSliderPosition = {}) const;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const TSharedRef<ITweenFunction>&);
+	/** Invoked when the tween function is changed by this controller. */
+	FOnTweenFunctionChanged& OnTweenFunctionChanged() { return OnTweenFunctionChangedDelegate; }
+
 private:
 
 	/** Receives the blend values */
@@ -63,6 +67,9 @@ private:
 	const TSharedRef<FUICommandList> CommandList;
 	/** Holds the functions that can be selected and gives us information about how to display them. */
 	const TSharedRef<ITweenFunctionContainer> TweenFunctions;
+
+	/** Invoked when the tween function is changed by this controller. */
+	FOnTweenFunctionChanged OnTweenFunctionChangedDelegate;
 
 	/** Creates the drop-down list for selecting the tween mode. */
 	TSharedRef<SWidget> MakeTweenModeMenu() const;

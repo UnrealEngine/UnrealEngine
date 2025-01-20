@@ -30,6 +30,7 @@ public:
 	virtual FLinearColor GetColorForFunction(const TSharedRef<ITweenFunction>& InFunction) const override;
 	virtual FText GetLabelForFunction(const TSharedRef<ITweenFunction>& InFunction) const override;
 	virtual FText GetToolTipForFunction(const TSharedRef<ITweenFunction>& InFunction) const override;
+	virtual FString GetFunctionIdentifier(const TSharedRef<ITweenFunction>& InFunction) const override;
 	//~ Begin ITweenFunctionContainer Interface
 
 private:

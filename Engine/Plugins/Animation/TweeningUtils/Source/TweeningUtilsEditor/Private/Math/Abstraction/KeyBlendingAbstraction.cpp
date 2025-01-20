@@ -8,6 +8,7 @@
 #include "Math/Color.h"
 #include "Math/KeyBlendInfo.h"
 #include "Math/KeyBlendingFunctions.h"
+#include "Misc/Optional.h"
 #include "Styling/SlateBrush.h"
 #include "Templates/SharedPointer.h"
 #include "TweeningUtilsCommands.h"
@@ -27,6 +28,7 @@ struct FStaticBlendFunctionData
 	const FText Label;
 	const FText Abbreviation;
 	const FText Description;
+	const FString StringEncoding;
 	const FString StyleBaseName;
 	
 	FStaticBlendFunctionData(
@@ -35,7 +37,8 @@ struct FStaticBlendFunctionData
 		TSharedPtr<FUICommandInfo> InCommand,
 		FText InLabel,
 		FText InAbbreviation,
-		FText InDescription
+		FText InDescription,
+		FString InStringEncoding
 		)
 		: Type(InType)
 		, EvaluationFunctionPtr(InEvaluationFunctionPtr)
@@ -43,6 +46,7 @@ struct FStaticBlendFunctionData
 		, Label(MoveTemp(InLabel))
 		, Abbreviation(MoveTemp(InAbbreviation))
 		, Description(MoveTemp(InDescription))
+		, StringEncoding(MoveTemp(InStringEncoding))
 		, StyleBaseName(FString::Printf(TEXT("TweeningUtils.%s"), InCommand ? *InCommand->GetCommandName().ToString() : TEXT("")))
 	{
 		check(InCommand.IsValid());
@@ -71,42 +75,66 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			EBlendFunction::BlendNeighbor, &Blend_Neighbor, FTweeningUtilsCommands::Get().SetTweenBlendNeighbor,
 			LOCTEXT("BlendNeighbor.Label", "Blend Neighbor"),
 			LOCTEXT("BlendNeighbour.Abbreviation", "BN"),
-			LOCTEXT("BlendNeighbour.Description", "Blend to the next or previous values for selected keys.")
+			LOCTEXT("BlendNeighbour.Description", "Blend to the next or previous values for selected keys."),
+			TEXT("BlendNeighbour")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::PushPull, &Blend_PushPull, FTweeningUtilsCommands::Get().SetTweenPushPull,
 			LOCTEXT("PushPull.Label", "Push / Pull"),
 			LOCTEXT("PushPull.Abbreviation", "PP"),
-			LOCTEXT("PushPull.Description", "Push or pull the values to the interpolation between the previous and next keys")
+			LOCTEXT("PushPull.Description", "Push or pull the values to the interpolation between the previous and next keys"),
+			TEXT("PushPull")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::BlendEase, &Blend_Ease, FTweeningUtilsCommands::Get().SetTweenBlendEase,
 			LOCTEXT("BlendEase.Label", "Blend Ease"),
 			LOCTEXT("BlendEase.Abbreviation", "BE"),
-			LOCTEXT("BlendEase.Description", "Blend with an ease falloff to the next or previous value for selected keys")
+			LOCTEXT("BlendEase.Description", "Blend with an ease falloff to the next or previous value for selected keys"),
+			TEXT("BlendEase")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::ControlsToTween, &Blend_ControlsToTween, FTweeningUtilsCommands::Get().SetControlsToTween,
 			LOCTEXT("ControlsToTween.Label", "Tween"),
 			LOCTEXT("ControlsToTween.Abbreviation", "TW"),
-			LOCTEXT("ControlsToTween.Description", "Interpolates between the previous and next keys")
+			LOCTEXT("ControlsToTween.Description", "Interpolates between the previous and next keys"),
+			TEXT("Tween")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::BlendRelative, &Blend_Relative, FTweeningUtilsCommands::Get().SetTweenBlendRelative,
 			LOCTEXT("BlendRelative.Label", "Blend Relative"),
 			LOCTEXT("BlendRelative.Abbreviation", "BR"),
-			LOCTEXT("BlendRelative.Description", "Blend relative to the next or previous value for selected keys")
+			LOCTEXT("BlendRelative.Description", "Blend relative to the next or previous value for selected keys"),
+			TEXT("BlendRelative")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::SmoothRough, &Blend_SmoothRough, FTweeningUtilsCommands::Get().SetTweenSmoothRough,
 			LOCTEXT("SmoothRough.Label", "Smooth Rough"),
 			LOCTEXT("SmoothRough.Abbreviation", "SR"),
-			LOCTEXT("SmoothRough.Description", "Make selected keys smooth or rough")
+			LOCTEXT("SmoothRough.Description", "Make selected keys smooth or rough"),
+			TEXT("SmoothRough")
 		)
 	};
 
 	const int32 Index = static_cast<int32>(InFunction);
 	return Data[Index];
+}
+
+FString BlendFunctionToString(EBlendFunction InFunction)
+{
+	return GetFunctionData(InFunction).StringEncoding;
+}
+
+TOptional<EBlendFunction> LexBlendFunction(const FString& InString)
+{
+	for (int32 FuncIndex = 0; FuncIndex < static_cast<int32>(EBlendFunction::Num); ++FuncIndex)
+	{
+		const EBlendFunction Function = static_cast<EBlendFunction>(FuncIndex);
+		if (InString == GetFunctionData(Function).StringEncoding)
+		{
+			return Function;
+		}
+	}
+	return {};
 }
 	
 double EvaluateBlend(EBlendFunction InFunction, const FKeyBlendInfo& InBlendInfo)

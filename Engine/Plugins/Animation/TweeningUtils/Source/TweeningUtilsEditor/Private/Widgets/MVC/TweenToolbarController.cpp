@@ -104,7 +104,9 @@ FSlateIcon FTweenToolbarController::GetIconForComboBox() const
 
 void FTweenToolbarController::SetBlendFunction(TSharedPtr<ITweenFunction> InFunction) const
 {
-	TweenModel->SetTweenFunction(InFunction.ToSharedRef());
+	const TSharedRef<ITweenFunction> FunctionRef = InFunction.ToSharedRef();
+	TweenModel->SetTweenFunction(FunctionRef);
+	OnTweenFunctionChangedDelegate.Broadcast(FunctionRef);
 }
 
 bool FTweenToolbarController::IsBlendFunctionSelected(TSharedPtr<ITweenFunction> InFunction) const

@@ -4,6 +4,7 @@
 
 #include "ContextAwareTweeningModel.h"
 #include "CurveEditor.h"
+#include "CurveEditorToolsUserSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
@@ -74,13 +75,26 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 		using namespace TweeningUtilsEditor;
 		using FModel = FContextAwareTweeningModel;
 
-		const TSharedRef<ITweenFunction> InitialFunction = BlendFunctionContainer->GetFunction(0).ToSharedRef();
+		const TSharedPtr<ITweenFunction> PreferredFunction = BlendFunctionContainer->FindFunctionByIdentifier(
+			UCurveEditorToolsUserSettings::Get()->GetPreferredTweenFunction()
+			);
+		const TSharedRef<ITweenFunction> InitialFunction = PreferredFunction
+			? PreferredFunction.ToSharedRef() : BlendFunctionContainer->GetFunction(0).ToSharedRef();
+		
 		const TSharedRef<TTransactionalTweenModelProxy<FModel>> TweenModel = MakeShared<TTransactionalTweenModelProxy<FModel>>(
 			WeakCurveEditor, InitialFunction
 			);
 		TweenControllers.Emplace(TweenModel, InCommandList, BlendFunctionContainer);
+		TweenControllers->ToolbarController.OnTweenFunctionChanged().AddRaw(this, &FTweenEditorExtension::OnTweenFunctionSelected);
+		
 		return true;
 	}
 	return false;
+}
+
+void FTweenEditorExtension::OnTweenFunctionSelected(const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InFunction) const
+{
+	const FString& FunctionConfigId = BlendFunctionContainer->GetFunctionIdentifier(InFunction);
+	UCurveEditorToolsUserSettings::Get()->SetPreferredTweenFunction(FunctionConfigId);
 }
 }

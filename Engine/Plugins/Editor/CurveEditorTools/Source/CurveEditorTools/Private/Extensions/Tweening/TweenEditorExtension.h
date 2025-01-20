@@ -13,6 +13,7 @@ class FCurveEditor;
 class FExtender;
 namespace UE::TweeningUtilsEditor { class FBuiltInTweenFunctionContainer; }
 namespace UE::TweeningUtilsEditor { class FFunctionBasedTweenModel; }
+namespace UE::TweeningUtilsEditor { class ITweenFunction; }
 namespace UE::TweeningUtilsEditor { class ITweenFunctionContainer; }
 
 namespace UE::CurveEditorTools
@@ -40,13 +41,13 @@ private:
 	struct FTweenControllers
 	{
 		/** Manages the toolbar widget */
-		const TweeningUtilsEditor::FTweenToolbarController ToolbarController;
+		TweeningUtilsEditor::FTweenToolbarController ToolbarController;
 
 		/** Cycles functions (Shift + U). */
-		const TweeningUtilsEditor::FCycleFunctionController CycleFunctionController;
+		TweeningUtilsEditor::FCycleFunctionController CycleFunctionController;
 
 		/** Allows indirect movement of the slider by using u + Move Mouse */
-		const TweeningUtilsEditor::FTweenMouseSlidingController MouseSlidingController;
+		TweeningUtilsEditor::FTweenMouseSlidingController MouseSlidingController;
 		
 		explicit FTweenControllers(
 			const TSharedRef<TweeningUtilsEditor::FFunctionBasedTweenModel>& InTweenModel,
@@ -59,6 +60,9 @@ private:
 
 	/** Makes sure that ToolbarController is created. */
 	bool InitControllers(TSharedRef<FUICommandList> InCommandList);
+	
+	/** Invoked when the combo button selects a tween function. */
+	void OnTweenFunctionSelected(const TSharedRef<TweeningUtilsEditor::ITweenFunction>& Shared) const;
 };
 }
 
