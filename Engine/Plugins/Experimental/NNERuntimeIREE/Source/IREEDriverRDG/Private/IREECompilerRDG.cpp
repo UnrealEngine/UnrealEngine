@@ -152,6 +152,17 @@ namespace UE::IREE::Compiler
 					return false;
 				}
 
+				if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(ShaderPlatform) == ERHIFeatureSupport::RuntimeGuaranteed)
+				{
+					HlslSource.ReplaceInline(TEXT("min16float2"), TEXT("float16_t2"));
+				}
+
+				if (FDataDrivenShaderPlatformInfo::GetIsLanguageSony(ShaderPlatform))
+				{
+					// No support for C99 long long and long double data types.
+					HlslSource.ReplaceInline(TEXT("ull"), TEXT("ul"));
+				}
+
 				const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
 
 				const FString HlslEntryPointName = TEXT("main");

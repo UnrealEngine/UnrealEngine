@@ -7,6 +7,7 @@
 #include "GlobalShader.h"
 #include "Shader.h"
 #if WITH_EDITOR
+#include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderCompiler.h"
 #endif
 
@@ -151,6 +152,11 @@ protected:
 	void SetupCompileEnvironment(EShaderPlatform InPlatform, const FNNERuntimeIREEResource* Kernel, FShaderCompilerEnvironment& OutEnvironment) const
 	{
 		ModifyCompilationEnvironment(FNNERuntimeIREEShaderPermutationParameters(InPlatform), OutEnvironment);
+
+		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(InPlatform) == ERHIFeatureSupport::RuntimeGuaranteed)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
+		}
 	}
 #endif // WITH_EDITOR
 };
