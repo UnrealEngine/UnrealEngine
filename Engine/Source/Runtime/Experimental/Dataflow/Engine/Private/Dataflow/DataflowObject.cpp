@@ -405,6 +405,7 @@ void UDataflow::RefreshEdNode(TObjectPtr<UDataflowEdNode> EdNode)
 	if (EdNode)
 	{
 		EdNode->UpdatePinsFromDataflowNode();
+		EdNode->UpdatePinsConnectionsFromDataflowNode();
 		if (Nodes.Contains(EdNode))
 		{
 			NotifyNodeChanged(EdNode);
