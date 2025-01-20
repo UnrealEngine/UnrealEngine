@@ -6,11 +6,13 @@
 #include "Tasks/Task.h"
 #include "Services/Interfaces/ISubmitToolService.h"
 
+class FProcessWrapper;
+
 class FCredentialsService : public ISubmitToolService
 {
 public:
 	FCredentialsService(const FOAuthTokenParams& InOAuthParameters);
-	~FCredentialsService() = default;
+	virtual ~FCredentialsService();
 
 	bool HasCredentials() const
 	{
@@ -74,6 +76,7 @@ private:
 	static const FString GetKeyFilepath();
 
 	UE::Tasks::TTask<bool> GetOIDCTask;
+	TUniquePtr<FProcessWrapper> OIDCProcess;
 	FString OIDCToken;
 	FDateTime TokenExpiration;
 	const FOAuthTokenParams Parameters;

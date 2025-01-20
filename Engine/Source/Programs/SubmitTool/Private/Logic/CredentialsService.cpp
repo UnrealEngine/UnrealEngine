@@ -29,6 +29,16 @@ FCredentialsService::FCredentialsService(const FOAuthTokenParams& InOAuthParamet
 	LoadCredentials();
 }
 
+FCredentialsService::~FCredentialsService()
+{
+	if(OIDCProcess.IsValid())
+	{
+		OIDCProcess->Stop();
+	}
+
+	GetOIDCTask.Wait();
+}
+
 void FCredentialsService::LoadKey()
 {
 	if(!IFileManager::Get().FileExists(*GetKeyFilepath()))
@@ -159,15 +169,20 @@ void FCredentialsService::GetOIDCToken()
 					}
 					});
 
-				FProcessWrapper GetToken = FProcessWrapper(TEXT("Oidc"), Parameters.OAuthTokenTool, FString::Printf(TEXT("%s"), *Parameters.OAuthArgs), FOnCompleted(), OutputLineProcess);
-				GetToken.Start(true);
+				OIDCProcess = MakeUnique<FProcessWrapper>(TEXT("Oidc"), Parameters.OAuthTokenTool, FString::Printf(TEXT("%s"), *Parameters.OAuthArgs), FOnCompleted(), OutputLineProcess);
+				OIDCProcess->Start(true);
 
-				if(GetToken.ExitCode != 0)
+				if(!OIDCProcess.IsValid() || OIDCProcess->ExitCode != 0)
 				{
 					UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't obtain OIDC credentials"));
+					if(OIDCProcess.IsValid())
+					{
+						OIDCProcess = nullptr;
+					}
 					return false;
 				}
 
+				OIDCProcess = nullptr;
 				return true;
 			});
 	}
