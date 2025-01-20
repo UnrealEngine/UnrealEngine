@@ -23,6 +23,7 @@ public:
 	FLeafMemberBinding			GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
 	FRangeMemberBinding			GrabRange();			// @pre PeekKind() == EMemberKind::Range
 	FStructMemberBinding		GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
+	FStructSchemaId				GrabSuper();			// @pre First grab and has declared super
 	void						SkipMember();
 
 protected: // for unit tests

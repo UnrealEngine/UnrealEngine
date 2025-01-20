@@ -115,6 +115,15 @@ void FMemberVisitor::SkipMember()
 	++MemberIdx;
 }
 
+FStructSchemaId FMemberVisitor::GrabSuper()
+{
+	check(MemberIdx == 0);
+	checkSlow(Schema.Members[0].AsByte() == SuperStructType.AsByte());
+	MemberIdx = 1;
+	InnerSchemaIdx = 1;
+	return static_cast<FStructSchemaId>(Schema.GetInnerSchemas()[0]);
+}
+
 FSchemaId FMemberVisitor::GrabInnerSchema()
 {
 	check(InnerSchemaIdx < Schema.NumInnerSchemas);

@@ -59,15 +59,15 @@ static bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const voi
 	return bDiff;
 }
 
-static bool DiffMembers(const FSchemaBinding& Schema, const void* A, const void* B, FDiffContext& Ctx);
+static bool DiffMembers(FStructSchemaId BindId, const void* A, const void* B, FDiffContext& Ctx);
 
-inline bool DiffStruct(FStructSchemaId Id, const void* A, const void* B, FDiffContext& Ctx)
+inline bool DiffStruct(FStructSchemaId BindId, const void* A, const void* B, FDiffContext& Ctx)
 {
-	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(Id))
+	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(BindId))
 	{
 		return Custom->DiffCustom(A, B);
 	}
-	return DiffMembers(Ctx.Schemas.GetStruct(Id), A, B, Ctx);
+	return DiffMembers(BindId, A, B, Ctx);
 }
 
 static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const void* OwnerB, FDiffContext& Ctx, FMemberId Name)
@@ -82,24 +82,42 @@ static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const vo
 	return false;
 }
 
-static bool DiffMembers(const FSchemaBinding& Schema, const void* A, const void* B, FDiffContext& Ctx)
+static bool DiffMember(/* in-out */ FMemberVisitor& It, const void* A, const void* B, FDiffContext& Ctx, FMemberId Name)
 {
-	const FStructDeclaration& Declaration = Ctx.Types.Get(Schema.DeclId);
-	TConstArrayView<FMemberId> MemberOrder = Declaration.GetMemberOrder();
-
-	bool bDiff = false;
-	for (FMemberVisitor It(Schema); !bDiff && It.HasMore(); )
+	switch (It.PeekKind())
 	{
-		FMemberId Name = MemberOrder[It.GetIndex()];
-		switch (It.PeekKind())
+	case EMemberKind::Leaf:		return DiffMember(It.GrabLeaf(), A, B, Ctx, Name);
+	case EMemberKind::Range:	return DiffMember(It.GrabRange(), A, B, Ctx, Name);
+	case EMemberKind::Struct:	return DiffMember(It.GrabStruct(), A, B, Ctx, Name);
+	}
+	return true;
+}
+
+
+static bool DiffMembers(FStructSchemaId BindId, const void* A, const void* B, FDiffContext& Ctx)
+{
+	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(BindId);
+	const FStructDeclaration& Declaration = Ctx.Types.Get(Schema.DeclId);
+	
+	FMemberVisitor It(Schema);
+	if (Schema.HasSuper())
+	{
+		if (DiffMembers(It.GrabSuper(), A, B, Ctx))
 		{
-			case EMemberKind::Leaf:		bDiff = DiffMember(It.GrabLeaf(), A, B, Ctx, Name);	break;
-			case EMemberKind::Range:	bDiff = DiffMember(It.GrabRange(), A, B, Ctx, Name);	break;
-			case EMemberKind::Struct:	bDiff = DiffMember(It.GrabStruct(), A, B, Ctx, Name);	break;
+			return true;
 		}
 	}
 
-	return bDiff;
+	for (FMemberId Name : Declaration.GetMemberOrder())
+	{
+		if (DiffMember(/* in-out */It, A, B, Ctx, Name))
+		{
+			return true;
+		}
+	}
+
+	check(!It.HasMore());
+	return false;
 }
 
 static bool DiffItem(const void* A, const void* B, FDiffContext& Ctx, FRangeMemberBinding Range)
@@ -121,7 +139,7 @@ bool DiffStructs(FStructSchemaId BindId, const void* A, const void* B, FDiffCont
 		// Currently no way for DiffCustom to emit deeper diff into
 		return Custom->DiffCustom(A, B);
 	}
-	return DiffMembers(Ctx.Schemas.GetStruct(BindId), A, B, Ctx);
+	return DiffMembers(BindId, A, B, Ctx);
 }
 
 } // namespace PlainProps

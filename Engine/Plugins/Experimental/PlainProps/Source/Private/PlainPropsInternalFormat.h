@@ -50,6 +50,12 @@ static_assert(offsetof(FSchemaBatch, NumStructSchemas) == 16,					"Add binary fo
 
 //////////////////////////////////////////////////////////////////////////
 
+// Direct super schema id is always written to enable inheritance analysis
+// 
+// No		No inheritance
+// Unused	Super member missing, due to all instances being empty
+// Used		Super member exists, but IsDynamic or with a static non-direct ancestor id
+// Reused	Super member exists, with the static id of the direct super struct
 enum class ESuper : uint8 { No, Unused, Used, Reused };
 
 inline bool UsesSuper(ESuper Inheritance)				{ return Inheritance == ESuper::Used   || Inheritance == ESuper::Reused; }

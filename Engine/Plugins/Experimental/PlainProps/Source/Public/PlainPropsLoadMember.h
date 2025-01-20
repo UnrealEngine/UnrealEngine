@@ -17,6 +17,11 @@ struct FSchemaLoadHandle
 {
 	FStructSchemaId						LoadId;
 	const FLoadBatch&					Batch;
+
+	// Experimental API to help bypass FMemberLoader overhead for dense struct ranges
+	//
+	// @pre Out.Num() must equal number of members
+	PLAINPROPS_API void	GetInnerLoadIds(TArrayView<FOptionalSchemaId> Out) const;
 };
 
 // Usable via FMemberLoader or [ConstructAnd]LoadStruct()

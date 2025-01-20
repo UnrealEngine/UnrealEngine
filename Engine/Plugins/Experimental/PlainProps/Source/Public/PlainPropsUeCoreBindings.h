@@ -598,6 +598,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 		}
 	}
 
+	// Todo: Reimplement with Assign/Remove/Insert like SaveSetDelta in PlainPropsUObjectBindings.cpp
 	inline void SaveDelta(FMemberBuilder& Dst, const SetType& Src, const SetType* Default, const FSaveContext& Ctx, const TMemberSerializer<KeyType>& Keys) const
 	{
 		if (Src.IsEmpty())
@@ -927,7 +928,7 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 //		}
 //	}
 //
-//	virtual FBuiltStruct*	SaveStruct(const void* Src, const FDebugIds& Debug) const override
+//	virtual FBuiltStruct*	SaveStruct(const void* Src, FDebugIds Debug) const override
 //	{
 //		...
 //	}

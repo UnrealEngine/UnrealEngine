@@ -250,14 +250,7 @@ inline void FMemberReader::SkipSchema(FMemberType InnermostType)
 {
 	if (InnermostType.IsStruct())
 	{
-		if (InnermostType.AsStruct().IsDynamic)
-		{
-			(void)ValueIt.Grab<uint32>();
-		}
-		else
-		{
-			++InnerSchemaIdx;
-		}
+		InnerSchemaIdx += !InnermostType.AsStruct().IsDynamic;
 	}
 	else
 	{

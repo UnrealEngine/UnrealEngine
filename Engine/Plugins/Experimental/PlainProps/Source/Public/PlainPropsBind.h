@@ -271,7 +271,7 @@ class FCustomBindingMap
 {
 public:
 	UE_NONCOPYABLE(FCustomBindingMap);
-	explicit FCustomBindingMap(const FDebugIds& Dbg) : Debug(Dbg) {}
+	explicit FCustomBindingMap(FDebugIds Dbg) : Debug(Dbg) {}
 	~FCustomBindingMap() { FMemory::Free(Values); }
 
 	void							Bind(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, FInnersHandle LoweredInners);
@@ -284,7 +284,7 @@ private:
 	ICustomBinding**				Values = nullptr;
 	uint32							MaxValues = 0;
 public:
-	const FDebugIds&				Debug;
+	FDebugIds						Debug;
 };
 
 class FCustomBindings
@@ -300,7 +300,7 @@ public:
 
 	virtual FCustomBindingHandle				Find(FStructSchemaId BindId) const = 0;
 protected:
-	FCustomBindings(TArray<FInnerStruct>& Inners, const FDebugIds& Dbg) : Map(Dbg), BottomInners(Inners) {}
+	FCustomBindings(TArray<FInnerStruct>& Inners, FDebugIds Dbg) : Map(Dbg), BottomInners(Inners) {}
 	FCustomBindings(const FCustomBindings* Under) : Map(Under->Map.Debug), BottomInners(Under->BottomInners) {}
 	~FCustomBindings() = default;
 
@@ -931,6 +931,7 @@ FStructSchemaId BindCustomStructOnce()
 }
 
 inline constexpr FMemberBindType DefaultStructBindType = FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
+inline constexpr FMemberBindType SuperStructBindType = FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
 
 template<class Struct, class CustomBinding, class Runtime>
 FMemberBindType BindMemberStruct(FOptionalSchemaId& OutSchema)

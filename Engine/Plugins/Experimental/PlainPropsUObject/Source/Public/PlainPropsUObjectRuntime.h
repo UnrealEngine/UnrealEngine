@@ -120,8 +120,9 @@ struct FCommonMemberIds
 	
 	FMemberId					Key;
 	FMemberId					Value;
-	FMemberId					Add;
-	FMemberId					Del;
+	FMemberId					Assign;
+	FMemberId					Remove;
+	FMemberId					Insert;
 	FMemberId					Id;
 	FMemberId					Object;
 	FMemberId					Function;
@@ -138,7 +139,6 @@ struct FGlobals
 	FDeclarations				Types;
 	FSchemaBindings				Schemas;
 	FCustomBindingsBottom		Customs;
-	FCustomBindingsOverlay		DeltaCustoms;
 	FDefaultStructs				Defaults;
 	FCommonScopeIds				Scopes;
 	FCommonStructIds			Structs;
@@ -175,7 +175,6 @@ struct FDeltaRuntime : FDefaultRuntime
 {
 	template<class T> using CustomBindings = TCustomDeltaBind<T>;
 
-	static FCustomBindings&		GetCustoms()		{ return GUE.DeltaCustoms; }
 	static IDefaultStructs*		GetDefaults()		{ return &GUE.Defaults; }
 };
 

@@ -550,9 +550,11 @@ public:
 	using SchemaType = decltype(IteratorType::Schema);
 	TStructuralRangeView(uint64 N, FMemoryView D, SchemaType S) : NumItems(N), Data(D), Schema(S) {}
 
-	uint64			Num() const		{ return NumItems; }
-	IteratorType	begin() const	{ return IteratorType(Schema, Data); }
-	IteratorType	end() const		{ return IteratorType(Schema, FMemoryView(Data.GetDataEnd(), 0)); }
+	uint64				Num() const			{ return NumItems; }
+	const SchemaType&	GetSchema() const	{ return Schema; }
+	IteratorType		begin() const		{ return IteratorType(Schema, Data); }
+	IteratorType		end() const			{ return IteratorType(Schema, FMemoryView(Data.GetDataEnd(), 0)); }
+
 
 private:
 	uint64				NumItems;
