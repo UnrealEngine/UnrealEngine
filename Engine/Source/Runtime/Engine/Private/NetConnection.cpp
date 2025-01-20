@@ -94,9 +94,9 @@ static TAutoConsoleVariable<int32> CVarNetPacketOrderMaxMissingPackets(TEXT("net
 static TAutoConsoleVariable<int32> CVarNetPacketOrderMaxCachedPackets(TEXT("net.PacketOrderMaxCachedPackets"), 32,
 	TEXT("(NOTE: Must be power of 2!) The maximum number of packets to cache while waiting for missing packet sequences, before treating missing packets as lost."));
 
-#if !UE_BUILD_SHIPPING
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 static TAutoConsoleVariable<int32> CVarDisableBandwithThrottling(TEXT("net.DisableBandwithThrottling"), 0,
-	TEXT("Forces IsNetReady to always return true. Not available in shipping builds."));
+	TEXT("Forces IsNetReady to always return true. Not available in shipping or test builds."));
 #endif
 
 TAutoConsoleVariable<int32> CVarNetEnableCongestionControl(TEXT("net.EnableCongestionControl"), 0,
@@ -122,6 +122,16 @@ DECLARE_CYCLE_STAT(TEXT("NetConnection SendAcks"), Stat_NetConnectionSendAck, ST
 DECLARE_CYCLE_STAT(TEXT("NetConnection Tick"), Stat_NetConnectionTick, STATGROUP_Net);
 DECLARE_CYCLE_STAT(TEXT("NetConnection ReceivedNak"), Stat_NetConnectionReceivedNak, STATGROUP_Net);
 DECLARE_CYCLE_STAT(TEXT("NetConnection NetConnectionReceivedAcks"), Stat_NetConnectionReceivedAcks, STATGROUP_Net);
+
+namespace NetConnectionHelper
+{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	bool HasDisabledBandwidthThrottling()
+	{
+		return CVarDisableBandwithThrottling.GetValueOnAnyThread() > 0;
+	}
+#endif
+}
 
 namespace UE::Net::Connection::Private
 {
@@ -2564,7 +2574,7 @@ bool UNetConnection::IsNetReady() const
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (CVarDisableBandwithThrottling.GetValueOnAnyThread() > 0)
+	if (NetConnectionHelper::HasDisabledBandwidthThrottling())
 	{
 		return true;
 	}

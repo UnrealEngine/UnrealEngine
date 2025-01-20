@@ -67,6 +67,10 @@ namespace NetConnectionHelper
 {
 	/** Number of bits to use in the packet header for sending the milliseconds on the clock when the packet is sent */
 	inline constexpr int32 NumBitsForJitterClockTimeInHeader = 10;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	ENGINE_API bool HasDisabledBandwidthThrottling();
+#endif
 }
 
 extern ENGINE_API TAutoConsoleVariable<int32> CVarNetEnableCongestionControl;

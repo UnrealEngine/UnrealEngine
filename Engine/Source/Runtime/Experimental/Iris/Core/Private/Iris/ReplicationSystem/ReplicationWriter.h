@@ -241,8 +241,10 @@ private:
 
 		// How many packets have we written to?
 		uint32 NumWrittenPacketsInThisBatch = 0U;
-		bool bCanWriteMoreData = false;
-		
+
+		// How many packets are we allowed to send in this batch. Based off the netspeed limit. When 0 = unlimited packets
+		uint32 MaxPacketsToSend = 1U;
+
 		EDataStreamWriteMode WriteMode = EDataStreamWriteMode::Full;	
 	
 		// Whether we're running low on ReplicationRecords or not. If starving only OOB and huge objects are sent, if at all possible.
@@ -485,15 +487,31 @@ private:
 	// Write objects recursive
 	EWriteObjectStatus WriteObjectInBatch(FNetSerializationContext& Context, uint32 InternalIndex, uint32 WriteObjectFlags, FBatchInfo& OutBatchInfo);
 
+	enum class EWriteStatus : int32
+	{
+		// Stream is full and we should stop serializing more objects
+		Abort = -1,
+		// Object was skipped and won't be retried again. Ex: failed dependency, waiting for creation confirmation or buffer won't fit the object and its the last packet to send.
+		Skipped = 0,
+		// Object was successfully written
+		Written = 1,
+	};
+
 	// Write destruction info for an object that should be destroyed
 	// returns > 1 if Objects was written, 0 if the objects was skipped (failed dependency or waiting for creation confirmation) -1 if the stream is full and we should stop
-	int WriteDestructionInfo(FNetSerializationContext& Context, uint32 InternalIndex);
+	EWriteStatus WriteDestructionInfo(FNetSerializationContext& Context, uint32 InternalIndex);
+
+	struct FWriteBatchResult
+	{
+		EWriteStatus Status = EWriteStatus::Skipped;
+		uint32 NumWritten = 0;
+	};
 
 	// Write Object and any subobject(s) to stream as an atomic batch
 	// returns > 1 if Objects was written, 0 if the objects was skipped (failed dependency or waiting for creation confirmation) -1 if the stream is full and we should stop
-	int WriteObjectBatch(FNetSerializationContext& Context, uint32 InternalIndex, uint32 WriteObjectFlags);
+	FWriteBatchResult WriteObjectBatch(FNetSerializationContext& Context, FInternalNetRefIndex InternalIndex, uint32 WriteObjectFlags);
 
-	int PrepareAndSendHugeObjectPayload(FNetSerializationContext& Context, uint32 InternalIndex);
+	EWriteStatus PrepareAndSendHugeObjectPayload(FNetSerializationContext& Context, FInternalNetRefIndex InternalIndex);
 
 	// Write OOBAttachments
 	uint32 WriteOOBAttachments(FNetSerializationContext& Context);
@@ -502,7 +520,7 @@ private:
 	uint32 WriteObjects(FNetSerializationContext& Context);
 
 	// Updates ReplicationInfos, pushes ReplicationRecords etc after a successful call to WriteObjectInBatch() on a top level object
-	int HandleObjectBatchSuccess(const FBatchInfo& BatchInfo, FBatchRecord& OutRecord);
+	uint32 HandleObjectBatchSuccess(const FBatchInfo& BatchInfo, FBatchRecord& OutRecord);
 
 	// Determines the best course of action after a WriteObjectBatch() call failed.
 	EWriteObjectRetryMode HandleObjectBatchFailure(EWriteObjectStatus WriteObjectStatus, const FBatchInfo& BatchInfo, const FBitStreamInfo& BatchBitStreamInfo);

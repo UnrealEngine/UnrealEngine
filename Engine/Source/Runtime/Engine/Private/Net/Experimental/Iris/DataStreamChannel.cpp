@@ -40,6 +40,14 @@ namespace UE::Net::Private
 		IrisPacketSequenceSafetyMargin,
 		TEXT("How many packets to spare before considering packet sequence full. This allows a few non-DataStreamChannel packets to be sent without messing up packet acking."
 		));
+
+	/**
+	 * net.Iris.ReplicationWriterMaxAllowedPacketsIfNotHugeObject
+	 * Limit the amount of packets that can be sent in a single batch even if the netspeed allows it.
+	 */
+	static int32 GReplicationWriterMaxAllowedPacketsIfNotHugeObject = 3;
+	static FAutoConsoleVariableRef CVarReplicationWriterMaxAllowedPacketsIfNotHugeObject(TEXT("net.Iris.ReplicationWriterMaxAllowedPacketsIfNotHugeObject"), GReplicationWriterMaxAllowedPacketsIfNotHugeObject,
+		TEXT("Allow ReplicationWriter to overcommit data if we have more data to write."));
 }
 
 UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializer)
@@ -270,19 +278,34 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	const int64 MaxBunchBits = MaxBytes*8;
 
 	// Try to determine if we have headroom to write more than a single packet if needed.
-	UDataStream::FBeginWriteParameters BeginWriteParams;
-	BeginWriteParams.WriteMode = WriteMode;
+	UDataStream::FBeginWriteParameters BeginWriteParams
+	{
+		.WriteMode = WriteMode,
+	};
 
 	if (WriteMode == EDataStreamWriteMode::Full)
 	{
 		int32 CurrentQueuedBits = Connection->QueuedBits + Connection->SendBuffer.GetNumBits();
+		
+		// If the connection hasn't gone over the limit yet (negative = bits allowed to send)
 		if (CurrentQueuedBits < 0)
 		{
-			const int32 NumBunchesThatMightBeWritten = (-CurrentQueuedBits) / MaxBunchBits;
+			const int32 MaxAllowedPackets = FMath::Min((-CurrentQueuedBits) / MaxBunchBits, UE::Net::Private::GReplicationWriterMaxAllowedPacketsIfNotHugeObject);
 
-			// Indicate that DataStream can request more data
-			BeginWriteParams.bCanWriteMoreData = NumBunchesThatMightBeWritten > 1;
+			BeginWriteParams.MaxPackets = (uint32)FMath::Max(MaxAllowedPackets, 1);
 		}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (NetConnectionHelper::HasDisabledBandwidthThrottling())
+		{
+			BeginWriteParams.MaxPackets = 0U;
+		}
+#endif
+	}
+	else
+	{
+		// Only allow 1 packet for PostTickDispatch
+		BeginWriteParams.MaxPackets = 1U;
 	}
 
 	// Currently we want to use a full bunch so we flush if we have to
@@ -387,21 +410,19 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		return;
 	}
 
-
 	bool bContinueWriting = false;
 	do 
 	{
-		bContinueWriting = false;
-
 		// Write data until we are not allowed to write more
 		const UDataStream::EWriteResult Result = WriteDataFunction();
 
-		if (Result == UDataStream::EWriteResult::HasMoreData)
+		if (Result == UDataStream::EWriteResult::HasMoreData && IsNetReady() && !IsPacketWindowFull())
 		{
-			if (IsNetReady() && !IsPacketWindowFull())
-			{
-				bContinueWriting = true;
-			}
+			bContinueWriting = true;
+		}
+		else
+		{
+			bContinueWriting = false;
 		}
 
 	}

@@ -98,7 +98,9 @@ public:
 	struct FBeginWriteParameters
 	{
 		UE::Net::EDataStreamWriteMode WriteMode = UE::Net::EDataStreamWriteMode::Full;
-		bool bCanWriteMoreData = false;
+
+		// Default to sending 1 packet per write. If 0 = unlimited packets
+		uint32 MaxPackets = 1U;
 	};
 
 public:
