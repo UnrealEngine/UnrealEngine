@@ -302,7 +302,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			}
 		}
 
-		return true;
+		return Super::CanBindToContextStructInternal(InStruct, InStructIndex);
 	}
 
 	virtual bool CanAcceptPropertyOrChildrenInternal(const FProperty& SourceProperty, TConstArrayView<FBindingChainElement, int> InBindingChain) override

@@ -357,27 +357,27 @@ void FCachedBindingData::AddBinding(TConstArrayView<FBindingChainElement> InBind
  	// Remove struct index.
 	const TConstArrayView<FBindingChainElement> SourceBindingChain(InBindingChain.begin() + 1, InBindingChain.Num() - 1);
 
+	// GetBindingDataViewByID can fail but we still need to call AddBindingInternal
 	FPropertyBindingDataView DataView;
-	if (BindingOwner->GetBindingDataViewByID(StructID, DataView))
+	BindingOwner->GetBindingDataViewByID(StructID, DataView);
+
+	// If SourceBindingChain is empty at this stage, it means that the binding points to the source struct itself.
+	FPropertyBindingPath SourcePath;
+	MakeStructPropertyPathFromBindingChain(StructID, SourceBindingChain, DataView, SourcePath);
+
+	UObject* BindingOwnerObject = WeakBindingsOwner.GetObject();
+	BindingOwnerObject->Modify();
+
+	// Allow derived classes to handle the bindings
+	const bool bBindingHandled = AddBindingInternal(BindableStruct, SourcePath, TargetPath);
+	if (bBindingHandled == false)
 	{
-		// If SourceBindingChain is empty at this stage, it means that the binding points to the source struct itself.
-		FPropertyBindingPath SourcePath;
-		MakeStructPropertyPathFromBindingChain(StructID, SourceBindingChain, DataView, SourcePath);
-
-		UObject* BindingOwnerObject = WeakBindingsOwner.GetObject();
-		BindingOwnerObject->Modify();
-
-		// Allow derived classes to handle the bindings
-		const bool bBindingHandled = AddBindingInternal(BindableStruct, SourcePath, TargetPath);
-		if (bBindingHandled == false)
-		{
-			EditorBindings->AddBinding(SourcePath, TargetPath);
-		}
-
-		UpdateData();
-
-		BindingOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
+		EditorBindings->AddBinding(SourcePath, TargetPath);
 	}
+
+	UpdateData();
+
+	BindingOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
 }
 
 bool FCachedBindingData::HasBinding(const FPropertyBindingBindingCollection::ESearchMode SearchMode) const
@@ -652,12 +652,7 @@ bool FCachedBindingData::CanBindToContextStruct(const UStruct* InStruct, int32 I
 {
 	ConditionallyUpdateData();
 
-	if (CanBindToContextStructInternal(InStruct, InStructIndex))
-	{
-		return ArePropertyAndContextStructCompatible(InStruct, PropertyHandle->GetProperty());
-	}
-
-	return false;
+	return CanBindToContextStructInternal(InStruct, InStructIndex);
 }
 
 void FCachedBindingData::GetSourceDataViewForNewBinding(TNotNull<IPropertyBindingBindingCollectionOwner*> InBindingsOwner, TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor
@@ -832,6 +827,15 @@ bool FCachedBindingData::CanCreateParameter(const FPropertyBindingBindableStruct
 		return false;
 	}
 
+	// Is the type supported by the property bag
+	{
+		FPropertyBagPropertyDesc Desc = FPropertyBagPropertyDesc(Property->GetFName(), Property);
+		if (Desc.ValueType == EPropertyBagPropertyType::None)
+		{
+			return false;
+		}
+	}
+
 	IPropertyBindingBindingCollectionOwner* BindingsOwner = WeakBindingsOwner.Get();
 	if (BindingsOwner == nullptr)
 	{
@@ -857,7 +861,7 @@ bool FCachedBindingData::CanCreateParameter(const FPropertyBindingBindableStruct
 		return false;
 	}
 
-	// Allow derived c.lasses to push overrides
+	// Allow derived classes to push overrides
 	AddPropertyInfoOverride(*Property, OutPropertyInfoOverrides);
 
 	return true;
@@ -913,7 +917,7 @@ UStruct* FCachedBindingData::ResolveIndirection(TConstArrayView<FBindingChainEle
 
 bool FCachedBindingData::CanBindToContextStructInternal(const UStruct* InStruct, int32 InStructIndex)
 {
-	return true;
+	return ArePropertyAndContextStructCompatible(InStruct, PropertyHandle->GetProperty());
 }
 
 bool FCachedBindingData::GetPropertyFunctionText(FConstStructView InPropertyFunctionStructView, FText& OutText) const
@@ -1473,6 +1477,15 @@ bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IProperty
 	else if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(Property))
 	{
 		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(InterfaceProperty->InterfaceClass))
+		{
+			return false;
+		}
+	}
+
+	// Is the type supported by the property bag
+	{
+		FPropertyBagPropertyDesc Desc = FPropertyBagPropertyDesc(Property->GetFName(), Property);
+		if (Desc.ValueType == EPropertyBagPropertyType::None)
 		{
 			return false;
 		}
