@@ -16,7 +16,8 @@ namespace UE::Mass::StateTree
 {
 	bool bDynamicSTProcessorsEnabled = false;
 	FAutoConsoleVariableRef CVarDynamicSTEnabled(TEXT("ai.mass.DynamicSTProcessorsEnabled"), bDynamicSTProcessorsEnabled
-		, TEXT("Whether Dynamic ST processors will be created per distinct ST requirements."), ECVF_Default);
+		, TEXT("Whether Dynamic ST processors will be created per distinct ST requirements. Can only be set via code or ini.")
+		, ECVF_ReadOnly);
 }
 
 void UMassStateTreeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -150,6 +151,7 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 		DynamicProcessor = NewObject<UMassStateTreeProcessor>(this, DynamicProcessorClass);
 		checkf(DynamicProcessor, TEXT("Failed to spawn an instance of %s"), *GetNameSafe(DynamicProcessorClass));
 		DynamicProcessor->SetExecutionRequirements(FragmentRequirements, SubsystemRequirements);
+		DynamicProcessor->CallInitialize(this, ĘntityManager.ToSharedRef());
 
 		SimulationSubsystem->RegisterDynamicProcessor(*DynamicProcessor);
 

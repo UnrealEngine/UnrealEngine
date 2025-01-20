@@ -233,9 +233,7 @@ UMassStateTreeProcessor::UMassStateTreeProcessor(const FObjectInitializer& Objec
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Tasks);
 
-	if (UE::Mass::StateTree::bDynamicSTProcessorsEnabled
-		// we're not setting the values for CDO to keep it "default"
-		&& HasAnyFlags(RF_ClassDefaultObject) == false)
+	if (UE::Mass::StateTree::bDynamicSTProcessorsEnabled)
 	{
 		bAutoRegisterWithProcessingPhases = false;
 		bAllowMultipleInstances = true;
