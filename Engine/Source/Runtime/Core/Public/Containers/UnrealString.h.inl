@@ -30,11 +30,11 @@
 	#error "UnrealString.h.inl should only be included after defining UE_STRING_DEPRECATED"
 #endif
 
-struct PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatArg);
+struct FStringFormatArg;
 template<typename InKeyType,typename InValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
 
-typedef TMap<UE_STRING_CLASS, PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatArg)> PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments);
-typedef TArray< PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatArg)> PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatOrderedArguments);
+using PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments) = TMap<UE_STRING_CLASS, FStringFormatArg>;
+using FStringFormatOrderedArguments = TArray<FStringFormatArg>;
 
 [[nodiscard]] UE_STRING_CHARTYPE*       GetData(UE_STRING_CLASS&);
 [[nodiscard]] const UE_STRING_CHARTYPE* GetData(const UE_STRING_CLASS&);
@@ -62,10 +62,6 @@ private:
 	/** Array holding the character data */
 	typedef TArray<ElementType, AllocatorType> DataType;
 	DataType Data;
-
-	/** Like the TIsCharEncodingCompatibleWithTCHAR trait, but for the element type of the string */
-	template <typename SrcEncoding>
-	using TIsCharEncodingCompatibleWithPrintfFmt = TIsCharEncodingCompatibleWith<SrcEncoding, UE_STRING_PRINTF_FMT_CHARTYPE>;
 
 public:
 	[[nodiscard]] UE_STRING_CLASS() = default;
@@ -1606,7 +1602,7 @@ public:
 	 * @param InOrderedArguments	An array of ordered arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	[[nodiscard]] static CORE_API UE_STRING_CLASS Format(const ElementType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatOrderedArguments)& InOrderedArguments);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS Format(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
 
 	/** Returns a string containing only the Ch character */
 	[[nodiscard]] static CORE_API UE_STRING_CLASS Chr( ElementType Ch );

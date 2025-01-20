@@ -93,14 +93,14 @@ template<typename T>
 struct TFormatSpecifier
 {
 	template <typename CharType = TCHAR>
-	FORCEINLINE static constexpr TCHAR const* GetFormatSpecifier()
+	FORCEINLINE static constexpr decltype(auto) GetFormatSpecifier()
 	{
 		// Force the template instantiation to be dependent upon T so the compiler cannot automatically decide that this template can never be instantiated.
 		// If the static_assert below were a constant 0 or something not dependent on T, compilers are free to detect this and fail to compile the template.
 		// As specified in the C++ standard s14.6p8. A compiler is free to give a diagnostic here or not. MSVC ignores it, and clang/gcc instantiates the 
 		// template and triggers the static_assert.
 		static_assert(sizeof(T) < 0, "Format specifier not supported for this type."); // request for a format specifier for a type we do not know about
-		return TEXT("Unknown");
+		return CHARTEXT(CharType, "Unknown"); \
 	}
 };
 #define Expose_TFormatSpecifier(type, format) \
@@ -110,22 +110,7 @@ struct TFormatSpecifier<type> \
 	template <typename CharType = TCHAR> \
 	FORCEINLINE static constexpr decltype(auto) GetFormatSpecifier() \
 	{ \
-        if constexpr (std::is_same_v<CharType, WIDECHAR>) \
-        { \
-            return WIDETEXT(format); \
-        } \
-        else if constexpr (std::is_same_v<CharType, UTF8CHAR>) \
-        { \
-            return UTF8TEXT(format); \
-        } \
-		else if constexpr (std::is_same_v<CharType, ANSICHAR>) \
-        { \
-            return format; \
-        } \
-        else \
-        { \
-            static_assert(sizeof(CharType) == 0, "Unsupported char type"); \
-        } \
+		return CHARTEXT(CharType, format); \
 	} \
 };
 

@@ -8,7 +8,7 @@
 #define LOCTEXT_NAMESPACE "ExpressionParser"
 
 class FExpressionNode;
-class FExpressionToken;
+template <typename CharType> class TExpressionToken;
 struct FOperatorFunctionID;
 
 namespace Impl
@@ -38,7 +38,10 @@ namespace Impl
 		{
 		}
 
-		const T* Access() const { return &Value; }
+		const T* Access() const
+		{
+			return &Value;
+		}
 
 		virtual void Reseat(uint8* Dst) override
 		{
@@ -281,8 +284,8 @@ const T* FExpressionNode::Cast() const
 
 // End FExpresionNode
 
-template<typename ContextType>
-FExpressionResult TOperatorJumpTable<ContextType>::ExecBinary(const FExpressionToken& Operator, const FExpressionToken& L, const FExpressionToken& R, const ContextType* Context) const
+template<typename ContextType, typename CharType>
+FExpressionResult TOperatorJumpTable<ContextType, CharType>::ExecBinary(const TExpressionToken<CharType>& Operator, const TExpressionToken<CharType>& L, const TExpressionToken<CharType>& R, const ContextType* Context) const
 {
 	FOperatorFunctionID ID = { Operator.Node.GetTypeId(), L.Node.GetTypeId(), R.Node.GetTypeId() };
 	if (const auto* Func = BinaryOps.Find(ID))
@@ -297,8 +300,8 @@ FExpressionResult TOperatorJumpTable<ContextType>::ExecBinary(const FExpressionT
 	return MakeError(FText::Format(LOCTEXT("BinaryExecutionError", "Binary operator {0} cannot operate on {1} and {2}"), Args));
 }
 
-template<typename ContextType>
-bool TOperatorJumpTable<ContextType>::ShouldShortCircuit(const FExpressionToken& Operator, const FExpressionToken& L, const ContextType* Context) const
+template<typename ContextType, typename CharType>
+bool TOperatorJumpTable<ContextType, CharType>::ShouldShortCircuit(const TExpressionToken<CharType>& Operator, const TExpressionToken<CharType>& L, const ContextType* Context) const
 {
 	FOperatorFunctionID ID = { Operator.Node.GetTypeId(), L.Node.GetTypeId(), FGuid() };
 	if (const auto* Func = BinaryShortCircuits.Find(ID))
@@ -309,8 +312,8 @@ bool TOperatorJumpTable<ContextType>::ShouldShortCircuit(const FExpressionToken&
 	return false;
 }
 
-template<typename ContextType>
-FExpressionResult TOperatorJumpTable<ContextType>::ExecPreUnary(const FExpressionToken& Operator, const FExpressionToken& R, const ContextType* Context) const
+template<typename ContextType, typename CharType>
+FExpressionResult TOperatorJumpTable<ContextType, CharType>::ExecPreUnary(const TExpressionToken<CharType>& Operator, const TExpressionToken<CharType>& R, const ContextType* Context) const
 {
 	FOperatorFunctionID ID = { Operator.Node.GetTypeId(), FGuid(), R.Node.GetTypeId() };
 	if (const auto* Func = PreUnaryOps.Find(ID))
@@ -324,8 +327,8 @@ FExpressionResult TOperatorJumpTable<ContextType>::ExecPreUnary(const FExpressio
 	return MakeError(FText::Format(LOCTEXT("PreUnaryExecutionError", "Pre-unary operator {0} cannot operate on {1}"), Args));
 }
 
-template<typename ContextType>
-FExpressionResult TOperatorJumpTable<ContextType>::ExecPostUnary(const FExpressionToken& Operator, const FExpressionToken& L, const ContextType* Context) const
+template<typename ContextType, typename CharType>
+FExpressionResult TOperatorJumpTable<ContextType, CharType>::ExecPostUnary(const TExpressionToken<CharType>& Operator, const TExpressionToken<CharType>& L, const ContextType* Context) const
 {
 	FOperatorFunctionID ID = { Operator.Node.GetTypeId(), L.Node.GetTypeId(), FGuid() };
 	if (const auto* Func = PostUnaryOps.Find(ID))
@@ -339,9 +342,9 @@ FExpressionResult TOperatorJumpTable<ContextType>::ExecPostUnary(const FExpressi
 	return MakeError(FText::Format(LOCTEXT("PostUnaryExecutionError", "Post-unary operator {0} cannot operate on {1}"), Args));
 }
 
-template<typename ContextType>
+template<typename ContextType, typename CharType>
 template<typename OperatorType, typename FuncType>
-void TOperatorJumpTable<ContextType>::MapPreUnary(FuncType InFunc)
+void TOperatorJumpTable<ContextType, CharType>::MapPreUnary(FuncType InFunc)
 {
 	using OperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 
@@ -354,9 +357,9 @@ void TOperatorJumpTable<ContextType>::MapPreUnary(FuncType InFunc)
 	PreUnaryOps.Add(ID, Impl::WrapUnaryFunction<OperandType, ContextType>(InFunc));
 }
 
-template<typename ContextType>
+template<typename ContextType, typename CharType>
 template<typename OperatorType, typename FuncType>
-void TOperatorJumpTable<ContextType>::MapPostUnary(FuncType InFunc)
+void TOperatorJumpTable<ContextType, CharType>::MapPostUnary(FuncType InFunc)
 {
 	using OperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 
@@ -369,9 +372,9 @@ void TOperatorJumpTable<ContextType>::MapPostUnary(FuncType InFunc)
 	PostUnaryOps.Add(ID, Impl::WrapUnaryFunction<OperandType, ContextType>(InFunc));
 }
 
-template<typename ContextType>
+template<typename ContextType, typename CharType>
 template<typename OperatorType, typename FuncType>
-void TOperatorJumpTable<ContextType>::MapBinary(FuncType InFunc)
+void TOperatorJumpTable<ContextType, CharType>::MapBinary(FuncType InFunc)
 {
 	using LeftOperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 	using RightOperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg2>;
@@ -385,9 +388,9 @@ void TOperatorJumpTable<ContextType>::MapBinary(FuncType InFunc)
 	BinaryOps.Add(ID, Impl::WrapBinaryFunction<LeftOperandType, RightOperandType, ContextType>(InFunc));
 }
 
-template<typename ContextType>
+template<typename ContextType, typename CharType>
 template<typename OperatorType, typename FuncType>
-void TOperatorJumpTable<ContextType>::MapShortCircuit(FuncType InFunc)
+void TOperatorJumpTable<ContextType, CharType>::MapShortCircuit(FuncType InFunc)
 {
 	using OperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 

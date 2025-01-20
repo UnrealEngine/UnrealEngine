@@ -6,10 +6,9 @@
 #include "Containers/Ticker.h"
 #include "GameSettingFilterState.h"
 #include "GameplayTagContainer.h"
+#include "Misc/ExpressionParserTypesFwd.h"
 
 #include "GameSettingPanel.generated.h"
-
-struct FCompiledToken;
 
 class UGameSetting;
 class UGameSettingDetailView;

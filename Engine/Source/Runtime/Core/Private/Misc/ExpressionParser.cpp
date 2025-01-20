@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/ExpressionParser.h"
+
+#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Math/BasicMathExpressionEvaluator.h"
@@ -8,48 +11,54 @@
 #define LOCTEXT_NAMESPACE "ExpressionParser"
 
 
-
-FTokenStream::FTokenStream(const TCHAR* In)
+template <typename CharType>
+TTokenStream<CharType>::TTokenStream(const CharType* In)
 	: Start(In)
-	, End(Start + FCString::Strlen(Start))
+	, End(Start + TCString<CharType>::Strlen(Start))
 	, ReadPos(In)
 {
 }
 
-bool FTokenStream::IsReadPosValid(const TCHAR* InPos, int32 MinNumChars) const
+template <typename CharType>
+bool TTokenStream<CharType>::IsReadPosValid(const CharType* InPos, int32 MinNumChars) const
 {
 	return InPos >= Start && InPos <= End - MinNumChars;
 }
 
-TCHAR FTokenStream::PeekChar(int32 Offset) const
+template <typename CharType>
+CharType TTokenStream<CharType>::PeekChar(int32 Offset) const
 {
 	if (ReadPos + Offset < End)
 	{
 		return *(ReadPos + Offset);
 	}
 
-	return TEXT('\0');
+	return CHARTEXT(CharType, '\0');
 }
 
-int32 FTokenStream::CharsRemaining() const
+template <typename CharType>
+int32 TTokenStream<CharType>::CharsRemaining() const
 {
 	return UE_PTRDIFF_TO_INT32(End - ReadPos);
 }
 
-bool FTokenStream::IsEmpty() const
+template <typename CharType>
+bool TTokenStream<CharType>::IsEmpty() const
 {
 	return ReadPos == End;
 }
 
-int32 FTokenStream::GetPosition() const
+template <typename CharType>
+int32 TTokenStream<CharType>::GetPosition() const
 {
 	return UE_PTRDIFF_TO_INT32(ReadPos - Start);
 }
 
-FString FTokenStream::GetErrorContext() const
+template <typename CharType>
+FString TTokenStream<CharType>::GetErrorContext() const
 {
-	const TCHAR* StartPos = ReadPos;
-	const TCHAR* EndPos = StartPos;
+	const CharType* StartPos = ReadPos;
+	const CharType* EndPos = StartPos;
 
 	// Skip over any leading whitespace
 	while (FChar::IsWhitespace(*EndPos))
@@ -73,16 +82,17 @@ FString FTokenStream::GetErrorContext() const
 }
 
 /** Parse out a token */
-TOptional<FStringToken> FTokenStream::ParseToken(TFunctionRef<EParseState(TCHAR)> Pred, FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::ParseToken(TFunctionRef<EParseState(CharType)> Pred, TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
 	if (!IsReadPosValid(OptReadPos))
 	{
-		return TOptional<FStringToken>();
+		return {};
 	}
 
-	FStringToken Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
+	TStringToken<CharType> Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
 
 	while (Token.GetTokenEndPos() != End)
 	{
@@ -90,7 +100,7 @@ TOptional<FStringToken> FTokenStream::ParseToken(TFunctionRef<EParseState(TCHAR)
 		
 		if (State == EParseState::Cancel)
 		{
-			return TOptional<FStringToken>();
+			return {};
 		}
 		
 		if (State == EParseState::Continue || State == EParseState::StopAfter)
@@ -114,19 +124,21 @@ TOptional<FStringToken> FTokenStream::ParseToken(TFunctionRef<EParseState(TCHAR)
 		}
 		return Token;
 	}
-	return TOptional<FStringToken>();
+
+	return {};
 }
 
-TOptional<FStringToken> FTokenStream::ParseSymbol(FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::ParseSymbol(TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
 	if (!IsReadPosValid(OptReadPos))
 	{
-		return TOptional<FStringToken>();
+		return {};
 	}
 	
-	FStringToken Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
+	TStringToken<CharType> Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
 	++Token.TokenEnd;
 
 	if (Accumulate)
@@ -137,16 +149,17 @@ TOptional<FStringToken> FTokenStream::ParseSymbol(FStringToken* Accumulate) cons
 	return Token;
 }
 
-TOptional<FStringToken> FTokenStream::ParseSymbol(TCHAR Symbol, FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::ParseSymbol(CharType Symbol, TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
 	if (!IsReadPosValid(OptReadPos))
 	{
-		return TOptional<FStringToken>();
+		return {};
 	}
 	
-	FStringToken Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
+	TStringToken<CharType> Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
 
 	if (*Token.TokenEnd == Symbol)
 	{
@@ -160,27 +173,28 @@ TOptional<FStringToken> FTokenStream::ParseSymbol(TCHAR Symbol, FStringToken* Ac
 		return Token;
 	}
 
-	return TOptional<FStringToken>();
+	return {};
 }
 
-TOptional<FStringToken> FTokenStream::ParseToken(const TCHAR* Symbol, FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::ParseToken(const CharType* Symbol, TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
-	const int32 Len = FCString::Strlen(Symbol);
+	const int32 Len = TCString<CharType>::Strlen(Symbol);
 	if (!IsReadPosValid(OptReadPos, Len))
 	{
-		return TOptional<FStringToken>();
+		return {};
 	}
 
 	if (*OptReadPos != *Symbol)
 	{
-		return TOptional<FStringToken>();		
+		return {};
 	}
 
-	FStringToken Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
+	TStringToken<CharType> Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
 	
-	if (FCString::Strncmp(Token.GetTokenEndPos(), Symbol, Len) == 0)
+	if (TCString<CharType>::Strncmp(Token.GetTokenEndPos(), Symbol, Len) == 0)
 	{
 		Token.TokenEnd += Len;
 
@@ -192,22 +206,23 @@ TOptional<FStringToken> FTokenStream::ParseToken(const TCHAR* Symbol, FStringTok
 		return Token;
 	}
 
-	return TOptional<FStringToken>();
+	return {};
 }
 
-TOptional<FStringToken> FTokenStream::ParseTokenIgnoreCase(const TCHAR* Symbol, FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::ParseTokenIgnoreCase(const CharType* Symbol, TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
-	const int32 Len = FCString::Strlen(Symbol);
+	const int32 Len = TCString<CharType>::Strlen(Symbol);
 	if (!IsReadPosValid(OptReadPos, Len))
 	{
-		return TOptional<FStringToken>();
+		return {};
 	}
 
-	FStringToken Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
-	
-	if (FCString::Strnicmp(OptReadPos, Symbol, Len) == 0)
+	TStringToken<CharType> Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
+
+	if (TCString<CharType>::Strnicmp(OptReadPos, Symbol, Len) == 0)
 	{
 		Token.TokenEnd += Len;
 
@@ -219,28 +234,30 @@ TOptional<FStringToken> FTokenStream::ParseTokenIgnoreCase(const TCHAR* Symbol, 
 		return Token;
 	}
 
-	return TOptional<FStringToken>();
+	return {};
 }
 
-TOptional<FStringToken> FTokenStream::ParseWhitespace(FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::ParseWhitespace(TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
 	if (IsReadPosValid(OptReadPos))
 	{
-		return ParseToken([](TCHAR InC){ return FChar::IsWhitespace(InC) ? EParseState::Continue : EParseState::StopBefore; }, Accumulate);
+		return ParseToken([](CharType InC){ return TChar<CharType>::IsWhitespace(InC) ? EParseState::Continue : EParseState::StopBefore; }, Accumulate);
 	}
 
-	return TOptional<FStringToken>();
+	return {};
 }
 
-TOptional<FStringToken> FTokenStream::GenerateToken(int32 NumChars, FStringToken* Accumulate) const
+template <typename CharType>
+TOptional<TStringToken<CharType>> TTokenStream<CharType>::GenerateToken(int32 NumChars, TStringToken<CharType>* Accumulate) const
 {
-	const TCHAR* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
+	const CharType* OptReadPos = Accumulate ? Accumulate->GetTokenEndPos() : ReadPos;
 
 	if (IsReadPosValid(OptReadPos, NumChars))
 	{
-		FStringToken Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
+		TStringToken<CharType> Token(OptReadPos, 0, UE_PTRDIFF_TO_INT32(OptReadPos - Start));
 		Token.TokenEnd += NumChars;
 		if (Accumulate)
 		{
@@ -249,10 +266,11 @@ TOptional<FStringToken> FTokenStream::GenerateToken(int32 NumChars, FStringToken
 		return Token;
 	}
 
-	return TOptional<FStringToken>();	
+	return {};
 }
 
-void FTokenStream::SetReadPos(const FStringToken& Token)
+template <typename CharType>
+void TTokenStream<CharType>::SetReadPos(const TStringToken<CharType>& Token)
 {
 	if (ensure(IsReadPosValid(Token.TokenEnd, 0)))
 	{
@@ -260,36 +278,42 @@ void FTokenStream::SetReadPos(const FStringToken& Token)
 	}
 }
 
-FExpressionTokenConsumer::FExpressionTokenConsumer(const TCHAR* InExpression)
+template <typename CharType>
+TExpressionTokenConsumer<CharType>::TExpressionTokenConsumer(const CharType* InExpression)
 	: Stream(InExpression)
-{}
-
-TArray<FExpressionToken> FExpressionTokenConsumer::Extract()
 {
-	TArray<FExpressionToken> Swapped;
+}
+
+template <typename CharType>
+TArray<TExpressionToken<CharType>> TExpressionTokenConsumer<CharType>::Extract()
+{
+	TArray<TExpressionToken<CharType>> Swapped;
 	Swap(Swapped, Tokens);
 	return Swapped;
 }
 
-void FExpressionTokenConsumer::Add(const FStringToken& SourceToken, FExpressionNode&& Node)
+template <typename CharType>
+void TExpressionTokenConsumer<CharType>::Add(const TStringToken<CharType>& SourceToken, FExpressionNode&& Node)
 {
 	Stream.SetReadPos(SourceToken);
 	Tokens.Emplace(SourceToken, MoveTemp(Node));
 }
 
-void FTokenDefinitions::DefineToken(TFunction<FExpressionDefinition>&& Definition)
+template <typename CharType>
+void TTokenDefinitions<CharType>::DefineToken(TFunction<TExpressionDefinition<CharType>>&& Definition)
 {
 	Definitions.Emplace(MoveTemp(Definition));
 }
 
-TOptional<FExpressionError> FTokenDefinitions::ConsumeToken(FExpressionTokenConsumer& Consumer) const
+template <typename CharType>
+TOptional<FExpressionError> TTokenDefinitions<CharType>::ConsumeToken(TExpressionTokenConsumer<CharType>& Consumer) const
 {
 	auto& Stream = Consumer.GetStream();
 	
 	// Skip over whitespace
 	if (bIgnoreWhitespace)
 	{
-		TOptional<FStringToken> Whitespace = Stream.ParseWhitespace();
+		TOptional<TStringToken<CharType>> Whitespace = Stream.ParseWhitespace();
 		if (Whitespace.IsSet())
 		{
 			Stream.SetReadPos(Whitespace.GetValue());
@@ -299,7 +323,7 @@ TOptional<FExpressionError> FTokenDefinitions::ConsumeToken(FExpressionTokenCons
 	if (Stream.IsEmpty())
 	{
 		// Trailing whitespace in the expression.
-		return TOptional<FExpressionError>();
+		return {};
 	}
 
 	const auto* Pos = Stream.GetRead();
@@ -316,7 +340,7 @@ TOptional<FExpressionError> FTokenDefinitions::ConsumeToken(FExpressionTokenCons
 		// If the stream has moved on, the definition added one or more tokens, so 
 		else if (Stream.GetRead() != Pos)
 		{
-			return TOptional<FExpressionError>();
+			return {};
 		}
 	}
 
@@ -327,7 +351,8 @@ TOptional<FExpressionError> FTokenDefinitions::ConsumeToken(FExpressionTokenCons
 	return FExpressionError(FText::Format(LOCTEXT("LexicalError", "Unrecognized token '{0}' at character {1}"), Args));
 }
 
-TOptional<FExpressionError> FTokenDefinitions::ConsumeTokens(FExpressionTokenConsumer& Consumer) const
+template <typename CharType>
+TOptional<FExpressionError> TTokenDefinitions<CharType>::ConsumeTokens(TExpressionTokenConsumer<CharType>& Consumer) const
 {
 	auto& Stream = Consumer.GetStream();
 	while(!Stream.IsEmpty())
@@ -339,7 +364,7 @@ TOptional<FExpressionError> FTokenDefinitions::ConsumeTokens(FExpressionTokenCon
 		}
 	}
 
-	return TOptional<FExpressionError>();
+	return {};
 }
 
 FExpressionNode::~FExpressionNode()
@@ -428,16 +453,18 @@ const FOpParameters* FExpressionGrammar::GetBinaryOperatorDefParameters(const FG
 	return BinaryOperators.Find(InTypeId);
 }
 
-struct FExpressionCompiler
+template <typename CharType>
+struct TExpressionCompiler
 {
-	FExpressionCompiler(const FExpressionGrammar& InGrammar, TArray<FExpressionToken>& InTokens)
-		: Grammar(InGrammar), Tokens(InTokens)
+	TExpressionCompiler(const FExpressionGrammar& InGrammar, TArray<TExpressionToken<CharType>>& InTokens)
+		: Grammar(InGrammar)
+		, Tokens(InTokens)
 	{
 		CurrentTokenIndex = 0;
 		Commands.Reserve(Tokens.Num());
 	}
 
-	TValueOrError<TArray<FCompiledToken>, FExpressionError> Compile()
+	TValueOrError<TArray<TCompiledToken<CharType>>, FExpressionError> Compile()
 	{
 		auto Error = CompileGroup(nullptr, nullptr);
 		if (Error.IsSet())
@@ -449,21 +476,37 @@ struct FExpressionCompiler
 
 	struct FWrappedOperator : FNoncopyable
 	{
-		FWrappedOperator(FCompiledToken InToken, int32 InPrecedence = 0, int32 InShortCircuitIndex = INDEX_NONE)
-			: Token(MoveTemp(InToken)), Precedence(InPrecedence), ShortCircuitIndex(InShortCircuitIndex)
-		{}
+		explicit FWrappedOperator(TCompiledToken<CharType> InToken, int32 InPrecedence = 0, int32 InShortCircuitIndex = INDEX_NONE)
+			: Token(MoveTemp(InToken))
+			, Precedence(InPrecedence)
+			, ShortCircuitIndex(InShortCircuitIndex)
+		{
+		}
 
-		FWrappedOperator(FWrappedOperator&& In) : Token(MoveTemp(In.Token)), Precedence(In.Precedence) {}
-		FWrappedOperator& operator=(FWrappedOperator&& In) { Token = MoveTemp(In.Token); Precedence = In.Precedence; return *this; }
+		FWrappedOperator(FWrappedOperator&& In)
+			: Token(MoveTemp(In.Token))
+			, Precedence(In.Precedence)
+		{
+		}
 
-		FCompiledToken Steal() { return MoveTemp(Token); }
+		FWrappedOperator& operator=(FWrappedOperator&& In)
+		{
+			Token = MoveTemp(In.Token);
+			Precedence = In.Precedence;
+			return *this;
+		}
 
-		FCompiledToken Token;
+		TCompiledToken<CharType> Steal()
+		{
+			return MoveTemp(Token);
+		}
+
+		TCompiledToken<CharType> Token;
 		int32 Precedence;
 		int32 ShortCircuitIndex;
 	};
 
-	TOptional<FExpressionError> CompileGroup(const FExpressionToken* GroupStart, const FGuid* StopAt)
+	TOptional<FExpressionError> CompileGroup(const TExpressionToken<CharType>* GroupStart, const FGuid* StopAt)
 	{
 		enum class EState { PreUnary, PostUnary, Binary };
 
@@ -516,7 +559,7 @@ struct FExpressionCompiler
 				if (Grammar.HasPreUnaryOperator(TypeId))
 				{
 					// Make this a unary op
-					OperatorStack.Emplace(FCompiledToken(FCompiledToken::PreUnaryOperator, MoveTemp(Token)));
+					OperatorStack.Emplace(TCompiledToken<CharType>(TCompiledToken<CharType>::PreUnaryOperator, MoveTemp(Token)));
 				}
 				else if (Grammar.GetBinaryOperatorDefParameters(TypeId))
 				{
@@ -534,12 +577,12 @@ struct FExpressionCompiler
 					}
 
 					// Make this a post-unary op
-					OperatorStack.Emplace(FCompiledToken(FCompiledToken::PostUnaryOperator, MoveTemp(Token)));
+					OperatorStack.Emplace(TCompiledToken<CharType>(TCompiledToken<CharType>::PostUnaryOperator, MoveTemp(Token)));
 				}
 				else
 				{
 					// Not an operator, so treat it as an ordinary token
-					Commands.Add(FCompiledToken(FCompiledToken::Operand, MoveTemp(Token)));
+					Commands.Add(TCompiledToken<CharType>(TCompiledToken<CharType>::Operand, MoveTemp(Token)));
 					State = EState::PostUnary;
 				}
 			}
@@ -554,7 +597,7 @@ struct FExpressionCompiler
 					}
 
 					// Make this a post-unary op
-					OperatorStack.Emplace(FCompiledToken(FCompiledToken::PostUnaryOperator, MoveTemp(Token)));
+					OperatorStack.Emplace(TCompiledToken<CharType>(TCompiledToken<CharType>::PostUnaryOperator, MoveTemp(Token)));
 				}
 				else
 				{
@@ -575,12 +618,12 @@ struct FExpressionCompiler
 						int32 ShortCircuitIndex = INDEX_NONE;
 						if (OpParms->bCanShortCircuit)
 						{
-							Commands.Add(FCompiledToken(FCompiledToken::ShortCircuit, FExpressionToken(Token.Context, Token.Node.Copy()), Commands.Num()));
+							Commands.Add(TCompiledToken<CharType>(TCompiledToken<CharType>::ShortCircuit, TExpressionToken<CharType>(Token.Context, Token.Node.Copy()), Commands.Num()));
 							ShortCircuitIndex = Commands.Num() - 1;
 						}
 
 						// Add the operator itself to the op stack
-						OperatorStack.Emplace(FCompiledToken(FCompiledToken::BinaryOperator, MoveTemp(Token)), OpParms->Precedence, ShortCircuitIndex);
+						OperatorStack.Emplace(TCompiledToken<CharType>(TCompiledToken<CharType>::BinaryOperator, MoveTemp(Token)), OpParms->Precedence, ShortCircuitIndex);
 
 						// Check for a unary op again
 						State = EState::PreUnary;
@@ -589,7 +632,7 @@ struct FExpressionCompiler
 					{
 						// Just add the token. It's possible that this is a syntax error (there's no binary operator specified between two tokens),
 						// But we don't have enough information at this point to say whether or not it is an error
-						Commands.Add(FCompiledToken(FCompiledToken::Operand, MoveTemp(Token)));
+						Commands.Add(TCompiledToken<CharType>(TCompiledToken<CharType>::Operand, MoveTemp(Token)));
 						State = EState::PreUnary;
 					}
 				}
@@ -611,7 +654,7 @@ struct FExpressionCompiler
 			PopOperator();
 		}
 
-		return TOptional<FExpressionError>();
+		return {};
 	}
 
 
@@ -620,19 +663,20 @@ private:
 	int32 CurrentTokenIndex;
 
 	/** Working structures */
-	TArray<FCompiledToken> Commands;
+	TArray<TCompiledToken<CharType>> Commands;
 
 private:
 	/** Const data provided by the parser */
 	const FExpressionGrammar& Grammar;
-	TArray<FExpressionToken>& Tokens;
+	TArray<TExpressionToken<CharType>>& Tokens;
 };
 
 namespace ExpressionParser
 {
-	LexResultType Lex(const TCHAR* InExpression, const FTokenDefinitions& TokenDefinitions)
+	template <typename CharType>
+	TLexResultType<CharType> Lex(const CharType* InExpression, const TTokenDefinitions<CharType>& TokenDefinitions)
 	{
-		FExpressionTokenConsumer TokenConsumer(InExpression);
+		TExpressionTokenConsumer<CharType> TokenConsumer(InExpression);
 		
 		TOptional<FExpressionError> Error = TokenDefinitions.ConsumeTokens(TokenConsumer);
 		if (Error.IsSet())
@@ -643,9 +687,10 @@ namespace ExpressionParser
 		return MakeValue(TokenConsumer.Extract());
 	}
 
-	CompileResultType Compile(const TCHAR* InExpression, const FTokenDefinitions& InTokenDefinitions, const FExpressionGrammar& InGrammar)
+	template <typename CharType>
+	TCompileResultType<CharType> Compile(const CharType* InExpression, const TTokenDefinitions<CharType>& InTokenDefinitions, const FExpressionGrammar& InGrammar)
 	{
-		TValueOrError<TArray<FExpressionToken>, FExpressionError> Result = Lex(InExpression, InTokenDefinitions);
+		TValueOrError<TArray<TExpressionToken<CharType>>, FExpressionError> Result = Lex(InExpression, InTokenDefinitions);
 
 		if (!Result.IsValid())
 		{
@@ -655,14 +700,16 @@ namespace ExpressionParser
 		return Compile(MoveTemp(Result.GetValue()), InGrammar);
 	}
 
-	CompileResultType Compile(TArray<FExpressionToken> InTokens, const FExpressionGrammar& InGrammar)
+	template <typename CharType>
+	TCompileResultType<CharType> Compile(TArray<TExpressionToken<CharType>> InTokens, const FExpressionGrammar& InGrammar)
 	{
-		return FExpressionCompiler(InGrammar, InTokens).Compile();
+		return TExpressionCompiler<CharType>(InGrammar, InTokens).Compile();
 	}
 
-	FExpressionResult Evaluate(const TCHAR* InExpression, const FTokenDefinitions& InTokenDefinitions, const FExpressionGrammar& InGrammar, const IOperatorEvaluationEnvironment& InEnvironment)
+	template <typename CharType>
+	FExpressionResult Evaluate(const CharType* InExpression, const TTokenDefinitions<CharType>& InTokenDefinitions, const FExpressionGrammar& InGrammar, const TIOperatorEvaluationEnvironment<CharType>& InEnvironment)
 	{
-		TValueOrError<TArray<FCompiledToken>, FExpressionError> CompilationResult = Compile(InExpression, InTokenDefinitions, InGrammar);
+		TValueOrError<TArray<TCompiledToken<CharType>>, FExpressionError> CompilationResult = Compile(InExpression, InTokenDefinitions, InGrammar);
 
 		if (!CompilationResult.IsValid())
 		{
@@ -672,16 +719,17 @@ namespace ExpressionParser
 		return Evaluate(CompilationResult.GetValue(), InEnvironment);
 	}
 
-	FExpressionResult Evaluate(const TArray<FCompiledToken>& CompiledTokens, const IOperatorEvaluationEnvironment& InEnvironment)
+	template <typename CharType>
+	FExpressionResult Evaluate(const TArray<TCompiledToken<CharType>>& CompiledTokens, const TIOperatorEvaluationEnvironment<CharType>& InEnvironment)
 	{
 		// Evaluation strategy: the supplied compiled tokens are const. To avoid copying the whole array, we store a separate array of
 		// any tokens that are generated at runtime by the evaluator. The operand stack will consist of indices into either the CompiledTokens
 		// array, or the RuntimeGeneratedTokens (where Index >= CompiledTokens.Num())
-		TArray<FExpressionToken> RuntimeGeneratedTokens;
+		TArray<TExpressionToken<CharType>> RuntimeGeneratedTokens;
 		TArray<int32> OperandStack;
 
 		/** Get the token pertaining to the specified operand index */
-		auto GetToken = [&](int32 Index) -> const FExpressionToken& {
+		auto GetToken = [&](int32 Index) -> const TExpressionToken<CharType>& {
 			if (Index < CompiledTokens.Num())
 			{
 				return CompiledTokens[Index];
@@ -691,7 +739,7 @@ namespace ExpressionParser
 		};
 
 		/** Add a new token to the runtime generated array */
-		auto AddToken = [&](FExpressionToken&& In) -> int32 {
+		auto AddToken = [&](TExpressionToken<CharType>&& In) -> int32 {
 			auto Index = CompiledTokens.Num() + RuntimeGeneratedTokens.Num();
 			RuntimeGeneratedTokens.Emplace(MoveTemp(In));
 			return Index;
@@ -704,21 +752,21 @@ namespace ExpressionParser
 
 			switch(Token.Type)
 			{
-			case FCompiledToken::Benign:
+			case TCompiledToken<CharType>::Benign:
 				continue;
 
-			case FCompiledToken::Operand:
+			case TCompiledToken<CharType>::Operand:
 				OperandStack.Push(Index);
 				continue;
 
-			case FCompiledToken::ShortCircuit:
+			case TCompiledToken<CharType>::ShortCircuit:
 				if (OperandStack.Num() >= 1 && Token.ShortCircuitIndex.IsSet() && InEnvironment.ShouldShortCircuit(Token, GetToken(OperandStack.Last())))
 				{
 					Index = Token.ShortCircuitIndex.GetValue();
 				}
 				continue;
 
-			case FCompiledToken::BinaryOperator:
+			case TCompiledToken<CharType>::BinaryOperator:
 				if (OperandStack.Num() >= 2)
 				{
 					// Binary
@@ -729,7 +777,7 @@ namespace ExpressionParser
 					if (OpResult.IsValid())
 					{
 						// Inherit the LHS context
-						OperandStack.Push(AddToken(FExpressionToken(L.Context, MoveTemp(OpResult.GetValue()))));
+						OperandStack.Push(AddToken(TExpressionToken<CharType>(L.Context, MoveTemp(OpResult.GetValue()))));
 					}
 					else
 					{
@@ -744,26 +792,26 @@ namespace ExpressionParser
 				}
 				break;
 			
-			case FCompiledToken::PostUnaryOperator:
-			case FCompiledToken::PreUnaryOperator:
+			case TCompiledToken<CharType>::PostUnaryOperator:
+			case TCompiledToken<CharType>::PreUnaryOperator:
 
 				if (OperandStack.Num() >= 1)
 				{
 					const auto& Operand = GetToken(OperandStack.Pop());
 
-					FExpressionResult OpResult = (Token.Type == FCompiledToken::PreUnaryOperator) ?
+					FExpressionResult OpResult = (Token.Type == TCompiledToken<CharType>::PreUnaryOperator) ?
 						InEnvironment.ExecPreUnary(Token, Operand) :
 						InEnvironment.ExecPostUnary(Token, Operand);
 
 					if (OpResult.IsValid())
 					{
 						// Inherit the LHS context
-						OperandStack.Push(AddToken(FExpressionToken(Operand.Context, MoveTemp(OpResult.GetValue()))));
+						OperandStack.Push(AddToken(TExpressionToken<CharType>(Operand.Context, MoveTemp(OpResult.GetValue()))));
 					}
 					else
 					{
 						return MakeError(OpResult.GetError());
-					}			
+					}
 				}
 				else
 				{
@@ -782,7 +830,39 @@ namespace ExpressionParser
 
 		return MakeError(LOCTEXT("SyntaxError_InvalidExpression", "Could not evaluate expression"));
 	}
+
+	template TLexResultType<ANSICHAR> Lex<ANSICHAR>(const ANSICHAR* InExpression, const TTokenDefinitions<ANSICHAR>& TokenDefinitions);
+	template TLexResultType<UTF8CHAR> Lex<UTF8CHAR>(const UTF8CHAR* InExpression, const TTokenDefinitions<UTF8CHAR>& TokenDefinitions);
+	template TLexResultType<WIDECHAR> Lex<WIDECHAR>(const WIDECHAR* InExpression, const TTokenDefinitions<WIDECHAR>& TokenDefinitions);
+
+	template TCompileResultType<ANSICHAR> Compile<ANSICHAR>(const ANSICHAR* InExpression, const TTokenDefinitions<ANSICHAR>& TokenDefinitions, const FExpressionGrammar& InGrammar);
+	template TCompileResultType<UTF8CHAR> Compile<UTF8CHAR>(const UTF8CHAR* InExpression, const TTokenDefinitions<UTF8CHAR>& TokenDefinitions, const FExpressionGrammar& InGrammar);
+	template TCompileResultType<WIDECHAR> Compile<WIDECHAR>(const WIDECHAR* InExpression, const TTokenDefinitions<WIDECHAR>& TokenDefinitions, const FExpressionGrammar& InGrammar);
+
+	template TCompileResultType<ANSICHAR> Compile<ANSICHAR>(TArray<TExpressionToken<ANSICHAR>> InTokens, const FExpressionGrammar& InGrammar);
+	template TCompileResultType<UTF8CHAR> Compile<UTF8CHAR>(TArray<TExpressionToken<UTF8CHAR>> InTokens, const FExpressionGrammar& InGrammar);
+	template TCompileResultType<WIDECHAR> Compile<WIDECHAR>(TArray<TExpressionToken<WIDECHAR>> InTokens, const FExpressionGrammar& InGrammar);
+
+	template FExpressionResult Evaluate<ANSICHAR>(const ANSICHAR* InExpression, const TTokenDefinitions<ANSICHAR>& InTokenDefinitions, const FExpressionGrammar& InGrammar, const TIOperatorEvaluationEnvironment<ANSICHAR>& InEnvironment);
+	template FExpressionResult Evaluate<UTF8CHAR>(const UTF8CHAR* InExpression, const TTokenDefinitions<UTF8CHAR>& InTokenDefinitions, const FExpressionGrammar& InGrammar, const TIOperatorEvaluationEnvironment<UTF8CHAR>& InEnvironment);
+	template FExpressionResult Evaluate<WIDECHAR>(const WIDECHAR* InExpression, const TTokenDefinitions<WIDECHAR>& InTokenDefinitions, const FExpressionGrammar& InGrammar, const TIOperatorEvaluationEnvironment<WIDECHAR>& InEnvironment);
+
+	template FExpressionResult Evaluate<ANSICHAR>(const TArray<TCompiledToken<ANSICHAR>>& CompiledTokens, const TIOperatorEvaluationEnvironment<ANSICHAR>& InEnvironment);
+	template FExpressionResult Evaluate<UTF8CHAR>(const TArray<TCompiledToken<UTF8CHAR>>& CompiledTokens, const TIOperatorEvaluationEnvironment<UTF8CHAR>& InEnvironment);
+	template FExpressionResult Evaluate<WIDECHAR>(const TArray<TCompiledToken<WIDECHAR>>& CompiledTokens, const TIOperatorEvaluationEnvironment<WIDECHAR>& InEnvironment);
 }
+
+template class TTokenStream<ANSICHAR>;
+template class TTokenStream<UTF8CHAR>;
+template class TTokenStream<WIDECHAR>;
+
+template class TExpressionTokenConsumer<ANSICHAR>;
+template class TExpressionTokenConsumer<UTF8CHAR>;
+template class TExpressionTokenConsumer<WIDECHAR>;
+
+template class TTokenDefinitions<ANSICHAR>;
+template class TTokenDefinitions<WIDECHAR>;
+template class TTokenDefinitions<UTF8CHAR>;
 
 #if WITH_DEV_AUTOMATION_TESTS
 

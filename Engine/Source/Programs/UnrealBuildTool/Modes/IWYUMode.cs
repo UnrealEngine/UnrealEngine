@@ -823,6 +823,7 @@ namespace UnrealBuildTool
 					GetInfo("Containers/ContainersFwd.h", "Source/Runtime/Core/Public/Containers/ContainersFwd.h"),
 					GetInfo("Misc/OptionalFwd.h", "Source/Runtime/Core/Public/Misc/OptionalFwd.h"),
 					GetInfo("Templates/SharedPointerFwd.h", "Source/Runtime/Core/Public/Templates/SharedPointerFwd.h"),
+					GetInfo("Misc/ExpressionParserTypesFwd.h", "Source/Runtime/Core/Public/Misc/ExpressionParserTypesFwd.h"),
 				}
 			);
 
@@ -835,6 +836,8 @@ namespace UnrealBuildTool
 				{ "TOptional", SpecialIncludes["Misc/OptionalFwd.h"] },
 				{ "TSharedPtr", SpecialIncludes["Templates/SharedPointerFwd.h"] },
 				{ "TSharedRef", SpecialIncludes["Templates/SharedPointerFwd.h"] },
+				{ "TCompiledToken", SpecialIncludes["Misc/ExpressionParserTypesFwd.h"] },
+				{ "TExpressionToken", SpecialIncludes["Misc/ExpressionParserTypesFwd.h"] },
 			};
 
 			// Add all .generated.h files as entries in the lookup and explicitly add the includes they have which will never be removed

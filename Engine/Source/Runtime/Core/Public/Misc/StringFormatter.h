@@ -9,11 +9,12 @@
 struct FStringFormatArg;
 
 /** A string formatter is responsible for formatting string patterns using a set of named, or ordered arguments */
-class FStringFormatter
+template <typename CharType>
+class TStringFormatter
 {
 public:
 
-	CORE_API FStringFormatter();
+	CORE_API TStringFormatter();
 
 	/**
 	 * Format the specified string using the specified arguments. Replaces instances of { Argument } with keys in the map matching 'Argument'
@@ -21,7 +22,7 @@ public:
 	 * @param InArgs			A map of named arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	FString Format(const TCHAR* InExpression, const TMap<FString, FStringFormatArg>& InArgs) const
+	TString<CharType> Format(const CharType* InExpression, const TMap<TString<CharType>, FStringFormatArg>& InArgs) const
 	{
 		auto Result = FormatInternal(InExpression, InArgs, false);
 		if (ensure(Result.IsValid()))
@@ -38,7 +39,7 @@ public:
 	 * @param InArgs			An array of ordered arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	FString Format(const TCHAR* InExpression, const TArray<FStringFormatArg>& InArgs) const
+	TString<CharType> Format(const CharType* InExpression, const TArray<FStringFormatArg>& InArgs) const
 	{
 		auto Result = FormatInternal(InExpression, InArgs, false);
 		if (ensure(Result.IsValid()))
@@ -55,7 +56,7 @@ public:
 	 * @param InArgs			A map of named arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text, or an error where InExpression is ill-formed, or contains undefined arguments
 	*/
-	TValueOrError<FString, FExpressionError> FormatStrict(const TCHAR* InExpression, const TMap<FString, FStringFormatArg>& InArgs) const
+	TValueOrError<TString<CharType>, FExpressionError> FormatStrict(const CharType* InExpression, const TMap<TString<CharType>, FStringFormatArg>& InArgs) const
 	{
 		return FormatInternal(InExpression, InArgs, true);
 	}
@@ -66,7 +67,7 @@ public:
 	 * @param InArgs			An array of ordered arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text, or an error where InExpression is ill-formed, or contains undefined arguments
 	 */
-	TValueOrError<FString, FExpressionError> FormatStrict(const TCHAR* InExpression, const TArray<FStringFormatArg>& InArgs) const
+	TValueOrError<TString<CharType>, FExpressionError> FormatStrict(const CharType* InExpression, const TArray<FStringFormatArg>& InArgs) const
 	{
 		return FormatInternal(InExpression, InArgs, true);
 	}
@@ -74,14 +75,18 @@ public:
 private:
 
 	/** Internal formatting logic */
-	CORE_API TValueOrError<FString, FExpressionError> FormatInternal(const TCHAR* InExpression, const TMap<FString, FStringFormatArg>& InArgs, bool bStrict) const;
-	CORE_API TValueOrError<FString, FExpressionError> FormatInternal(const TCHAR* InExpression, const TArray<FStringFormatArg>& InArgs, bool bStrict) const;
+	CORE_API TValueOrError<TString<CharType>, FExpressionError> FormatInternal(const CharType* InExpression, const TMap<TString<CharType>, FStringFormatArg>& InArgs, bool bStrict) const;
+	CORE_API TValueOrError<TString<CharType>, FExpressionError> FormatInternal(const CharType* InExpression, const TArray<FStringFormatArg>& InArgs, bool bStrict) const;
 
 	/** Token definitions for lenient lexers */
-	FTokenDefinitions NamedDefinitions;
-	FTokenDefinitions OrderedDefinitions;
+	TTokenDefinitions<CharType> NamedDefinitions;
+	TTokenDefinitions<CharType> OrderedDefinitions;
 
 	/** Token definitions for strict lexers */
-	FTokenDefinitions StrictNamedDefinitions;
-	FTokenDefinitions StrictOrderedDefinitions;
+	TTokenDefinitions<CharType> StrictNamedDefinitions;
+	TTokenDefinitions<CharType> StrictOrderedDefinitions;
 };
+
+extern template class TStringFormatter<ANSICHAR>;
+extern template class TStringFormatter<UTF8CHAR>;
+extern template class TStringFormatter<WIDECHAR>;

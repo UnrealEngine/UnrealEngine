@@ -1,13 +1,13 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Filters/SFilterSearchBox.h"
 #include "Framework/Text/TextLayout.h"
+#include "Misc/ExpressionParserTypesFwd.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FExpressionToken;
 class FSequencerFilterSuggestionListEntryBase;
 class FTextFilterExpressionEvaluator;
 class ISequencerFilterBar;
@@ -164,10 +164,10 @@ private:
 	/** Provides default value suggestions, if no suggestions are provided */
 	void DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
 
-	bool IsOperatorToken(const FExpressionToken& InToken);
-	bool IsLogicalOperatorToken(const FExpressionToken& InToken);
+	bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
+	bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);
 
-	int32 FindTokenIndex(const TArray<FExpressionToken>& ExpressionTokens, const int32 InIndexToFind);
+	int32 FindTokenIndex(const TArray<TExpressionToken<TCHAR>>& ExpressionTokens, const int32 InIndexToFind);
 
 	const FTextFilterExpressionEvaluator* GetTextFilterExpressionEvaluator() const;
 
