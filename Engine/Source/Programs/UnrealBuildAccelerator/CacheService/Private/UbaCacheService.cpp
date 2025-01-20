@@ -346,8 +346,7 @@ namespace uba
 			}
 		}
 
-		storageServer.SaveCasTable(true);
-		cacheServer.Save();
+		cacheServer.RunMaintenance(false, {});
 		return 0;
 	}
 }

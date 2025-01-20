@@ -21,6 +21,9 @@ namespace uba
 		u32 Add(const tchar* str, u64 strLen, u32& outRequiredPathTableSize);
 		u32 AddNoLock(const tchar* str, u64 strLen);
 
+		struct AddContext;
+		u32 AddNoLock(AddContext& context, u32 offset);
+
 		void AddCommonStringSegments();
 
 		bool GetString(StringBufferBase& out, u64 offset) const;
@@ -42,8 +45,24 @@ namespace uba
 		template<typename Func>
 		bool TraversePaths(const Func& func) const;
 
+		void InitMem();
+
+		enum { MaxSegments = 48 }; // This number is arbitrary.. don't know how many folders/dots deep something can be. We want it to be as low as possible to catch corrupt tables
+		struct AddContext
+		{
+			const CompactPathTable& fromTable;
+			StringBuffer<> path;
+			u32 fromOffsets[MaxSegments] = { 0 };
+			u32 toOffsets[MaxSegments] = { 0 };
+			u32 pathOffsets[MaxSegments] = { 0 };
+			u32 offsetsCount = 1;
+		};
+
 	private:
 		u32 InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen);
+		u32 InternalAddWithNewSegment(u32 offset, u32 parentOffset, bool separator, const StringView& segment);
+		void InternalAddWithExistingSegment(u32 offset, u32 parentOffset, bool separator, u32 segmentOffset);
+
 		ReaderWriterLock m_lock;
 		MemoryBlock m_pathTableMem;
 		HashMap<StringKey, u32, true> m_offsets;

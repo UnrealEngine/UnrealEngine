@@ -61,6 +61,52 @@ namespace uba
 
 	bool TestCompactPathTable(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
+		for (u32 useCommon=0; useCommon<=1; ++useCommon)
+		{
+			const tchar* pathsStr[] =
+			{
+				TC("Foo/Bar/Meh.h"),
+				TC("Foo/Bar/Meh.cpp"),
+				TC("Foo/Bar/Moo.h"),
+				TC("Foo/Boo/Rud.h"),
+				TC("Foo/Boo/Rud.cpp"),
+				TC(")/Boo/Rud.cpp"),
+				TC("%/cl.cpp"),
+				TC(")/Boo/Rud.inl"),
+			};
+			constexpr u32 PathCount = sizeof_array(pathsStr);
+
+			StringBuffer<128> paths[PathCount];
+			for (u32 i=0;i!=PathCount; ++i)
+				paths[i].Append(pathsStr[i]).FixPathSeparators();
+
+			CompactPathTable table(CaseInsensitiveFs, 0, 0, 3);
+			table.InitMem();
+			if (useCommon)
+				table.AddCommonStringSegments();
+
+			u32 offsets[PathCount];
+			for (u32 i=0;i!=PathCount; ++i)
+				offsets[i] = table.AddNoLock(paths[i].data, paths[i].count);
+
+			CompactPathTable table2(CaseInsensitiveFs, 0, 0, 3);
+			table2.InitMem();
+			if (useCommon)
+				table2.AddCommonStringSegments();
+
+			CompactPathTable::AddContext context{table};
+			for (u32 i=0;i!=PathCount; ++i)
+			{
+				u32 offsets2 = table2.AddNoLock(context, offsets[i]);
+
+				StringBuffer<> temp;
+				if (!table2.GetString(temp, offsets2))
+					return logger.Error(TC("Error getting offset %u from table2"), offsets2);
+				if (!temp.Equals(paths[i].data))
+					return logger.Error(TC("Error adding %s to table2. Found %s"), paths[i].data, temp.data);
+			}
+		}
+
 		for (u32 version=0; version<=CacheBucketVersion; ++version)
 		{
 			CompactPathTable table(CaseInsensitiveFs, 0, 0, version);

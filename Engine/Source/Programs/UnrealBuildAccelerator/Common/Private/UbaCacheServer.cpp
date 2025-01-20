@@ -83,13 +83,19 @@ namespace uba
 			}
 		}
 
-		static constexpr UBA_FORCEINLINE u64 CountBits(u64 bits)
+		static UBA_FORCEINLINE u64 CountBits(u64 bits)
 		{
+			#if defined(__clang__)
+			return __builtin_popcountll(bits);
+			#elif PLATFORM_WINDOWS && defined(_M_X64)
+			return __popcnt64(bits);
+			#else
 			// https://en.wikipedia.org/wiki/Hamming_weight
 			bits -= (bits >> 1) & 0x5555555555555555ull;
 			bits = (bits & 0x3333333333333333ull) + ((bits >> 2) & 0x3333333333333333ull);
 			bits = (bits + (bits >> 4)) & 0x0f0f0f0f0f0f0f0full;
 			return (bits * 0x0101010101010101) >> 56;
+			#endif
 		}
 
 		static UBA_FORCEINLINE u64 FindFirstBit(u64 v)
@@ -640,6 +646,8 @@ namespace uba
 		bool entriesAdded = addsSinceMaintenance != 0;
 		m_addsSinceMaintenance = 0;
 
+		bool allowSave = true;
+
 		u64 startTime = GetTime();
 
 		if (m_shouldWipe)
@@ -1044,10 +1052,13 @@ namespace uba
 			}
 
 			// Add drop cas as work so it can run in the background
-			for (auto& casKey : deletedCasFiles)
+			if (allowSave)
 			{
-				++activeDropCount;
-				m_server.AddWork([&, key = casKey](const WorkContext&) { m_storage.DropCasFile(key, true, TC("")); --activeDropCount; }, 1, TC(""));
+				for (auto& casKey : deletedCasFiles)
+				{
+					++activeDropCount;
+					m_server.AddWork([&, key = casKey](const WorkContext&) { m_storage.DropCasFile(key, true, TC("")); --activeDropCount; }, 1, TC(""));
+				}
 			}
 			++deleteIteration;
 		}
@@ -1145,11 +1156,11 @@ namespace uba
 
 				oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits(), TC("OldToNewPathOffset"));
 
+				CompactPathTable::AddContext context { pathTable };
 				StringBuffer<> temp;
 				usedPathOffsets.Traverse([&](u32 pathOffset)
 				{
-					pathTable.GetString(temp.Clear(), pathOffset);
-					u32 newPathOffset = newPathTable.AddNoLock(temp.data, temp.count);
+					u32 newPathOffset = newPathTable.AddNoLock(context, pathOffset);
 
 					#if 0
 					StringBuffer<> test;
@@ -1240,7 +1251,7 @@ namespace uba
 		if (TimeToMs(dropCasDuration) > 10)
 			m_logger.Detail(TC("  Done deleting cas files (%s)"), TimeToText(dropCasDuration).str);
 
-		if (entriesAdded || deletedCasCount || deleteEntryCount || forceAllSteps)
+		if (allowSave && (entriesAdded || deletedCasCount || deleteEntryCount || forceAllSteps))
 		{
 			u64 saveStart = GetTime();
 			m_logger.Detail(TC("  Saving to disk (v%u)"), CacheFileVersion);

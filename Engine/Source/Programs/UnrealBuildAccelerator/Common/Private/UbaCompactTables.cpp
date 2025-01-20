@@ -19,6 +19,14 @@ namespace uba
 		m_segmentOffsets.Init(reserveSegmentCount);
 	}
 
+	void CompactPathTable::InitMem()
+	{
+		if (!m_pathTableMem.memory)
+			m_pathTableMem.Init(PathTableMaxSize);
+		if (!m_pathTableMem.writtenSize)
+			m_pathTableMem.AllocateNoLock(1, 1, TC("CompactPathTable"));
+	}
+
 	u32 CompactPathTable::Add(const tchar* str, u64 strLen)
 	{
 		SCOPED_WRITE_LOCK(m_lock, lock);
@@ -36,10 +44,7 @@ namespace uba
 
 	u32 CompactPathTable::AddNoLock(const tchar* str, u64 strLen)
 	{
-		if (!m_pathTableMem.memory)
-			m_pathTableMem.Init(PathTableMaxSize);
-		if (!m_pathTableMem.writtenSize)
-			m_pathTableMem.AllocateNoLock(1, 1, TC("CompactPathTable"));
+		InitMem();
 
 		const tchar* stringKeyString = str;
 		StringBuffer<MaxPath> tempStringKeyStr;
@@ -47,6 +52,150 @@ namespace uba
 			stringKeyString = tempStringKeyStr.Append(str).MakeLower().data;
 
 		return InternalAdd(str, stringKeyString, strLen);
+	}
+
+	u32 CompactPathTable::AddNoLock(AddContext& context, u32 offset)
+	{
+		auto& table = context.fromTable;
+
+		if (m_version < 3)
+		{
+			StringBuffer<> temp;
+			table.GetString(temp, offset);
+			return InternalAdd(temp.data, temp.data, temp.count);
+		}
+
+		u32 offsets[MaxSegments];
+		bool separators[MaxSegments];
+
+		u32 parentOffset = 0;
+		u32 pathOffset = 0;
+
+		BinaryReader reader(table.m_pathTableMem.memory, 0, table.m_pathTableMem.writtenSize);
+		u32 offsetCount = 0;
+
+		u32 isChild = 0;
+
+		u32* fromOffsets = context.fromOffsets;
+		u32* toOffsets = context.toOffsets;
+		u32* pathOffsets = context.pathOffsets;
+		u32 searchIndex = context.offsetsCount - 1;
+
+		// Traverse backwards in old tree. Early out if context already have entry
+		while (true)
+		{
+			UBA_ASSERT(offsetCount < sizeof_array(offsets));
+			reader.SetPosition(offset);
+			u64 parentRelativeOffset = reader.Read7BitEncoded();
+			u32 readPos = u32(reader.GetPosition());
+			offsets[offsetCount++] = readPos;
+			separators[offsetCount] = parentRelativeOffset & 1;
+			parentRelativeOffset >>= 1;
+			if (parentRelativeOffset == offset || offsetCount == (MaxSegments-1))
+				break;
+			offset -= u32(parentRelativeOffset);
+
+			while (readPos < fromOffsets[searchIndex])
+				--searchIndex;
+			if (readPos == fromOffsets[searchIndex])
+			{
+				parentOffset = toOffsets[searchIndex];
+				pathOffset = pathOffsets[searchIndex];
+				isChild = 1;
+				--offsetCount;
+				break;
+			}
+		}
+
+		if (offsetCount == (MaxSegments-1))
+			return false;
+
+		if (!isChild)
+			searchIndex = 0;
+
+		u32 pathPositions[MaxSegments];
+		pathPositions[offsetCount] = pathOffset;
+
+		auto& path = context.path;
+		path.Resize(pathOffset);
+		
+		u32 oldSegOffsets[MaxSegments];
+
+		// Create full string and store path positions
+		for (u32 i=offsetCount;i; --i)
+		{
+			reader.SetPosition(offsets[i - 1]);
+			u32 oldSegOffset = u32(reader.Read7BitEncoded());
+			oldSegOffsets[i] = oldSegOffset;
+			if (oldSegOffset != 0)
+				reader.SetPosition(oldSegOffset);
+
+			if (pathOffset)
+				path.Append(separators[i] ? '.' : PathSeparator);
+
+			reader.ReadString(path);
+
+			pathOffset = 1;
+
+			pathPositions[i - 1] = path.count;
+		}
+
+		// Go backwards to figure out how many new entries to add
+		u32 newOffsetIndices[MaxSegments];
+		u32 newOffsetCount = 0;
+		for (u32 i=offsetCount;i; --i)
+		{
+			StringKey key = ToStringKeyNoCheck(path.data, pathPositions[newOffsetCount]);
+			bool added = false;
+			newOffsetIndices[newOffsetCount] = m_offsets.InsertIndex(key, added); // m_offsets might re-allocate so we need to track index instead
+			if (!added)
+			{
+				parentOffset = m_offsets.GetValueFromIndex(newOffsetIndices[newOffsetCount]);
+				isChild = 1;
+				break;
+			}
+			++newOffsetCount;
+		}
+
+		// Go forward and add new entries
+		for (u32 i=newOffsetCount;i; --i)
+		{
+			u32 iMinusOne = i - 1;
+
+			offset = u32(m_pathTableMem.writtenSize);
+			m_offsets.GetValueFromIndex(newOffsetIndices[iMinusOne]) = offset;
+
+			bool separator = separators[i];
+
+			if (oldSegOffsets[i] && oldSegOffsets[i] < m_commonSize)
+			{
+				InternalAddWithExistingSegment(offset, parentOffset, separator, oldSegOffsets[i]);
+			}
+			else
+			{
+				StringView segment(path.data + pathPositions[i] + isChild, pathPositions[iMinusOne] - pathPositions[i] - isChild);
+				StringKey segmentKey = ToStringKeyNoCheck(segment.data, segment.count);
+				bool added = false;
+				u32& strOffset = m_segmentOffsets.Insert(segmentKey, added);
+
+				if (added)
+					strOffset = InternalAddWithNewSegment(offset, parentOffset, separator, segment);
+				else
+					InternalAddWithExistingSegment(offset, parentOffset, separator, strOffset);
+			}
+
+			searchIndex++;
+			fromOffsets[searchIndex] = offsets[iMinusOne];
+			toOffsets[searchIndex] = offset;
+			pathOffsets[searchIndex] = pathPositions[iMinusOne];
+
+			isChild = 1;
+			parentOffset = offset;
+		}
+
+		context.offsetsCount = searchIndex + 1;
+
+		return offset;
 	}
 
 	void CompactPathTable::AddCommonStringSegments()
@@ -91,10 +240,7 @@ namespace uba
 		};
 		// 124 bytes used
 
-		if (!m_pathTableMem.memory)
-			m_pathTableMem.Init(PathTableMaxSize);
-		if (!m_pathTableMem.writtenSize)
-			m_pathTableMem.AllocateNoLock(1, 1, TC("CompactPathTable"));
+		InitMem();
 
 		auto addSegments = [this](const tchar** segments, u64 segmentCount)
 			{
@@ -147,32 +293,14 @@ namespace uba
 			StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
 			added = false;
 			u32& strOffset = m_segmentOffsets.Insert(segmentKey, added);
-			if (added)
-			{
-				offset = u32(m_pathTableMem.writtenSize);
-				u32 parentRelativeOffset = ((offset - parentOffset) << 1) + (parentSeparator == '.');
-
-				// Put string directly after current element and set segment offset to 0
-				u64 bytesForString = GetStringWriteSize(seg, segLen);
-				u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
-				u64 memSize = bytesForParent + 1 + bytesForString;
-			
-				BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable")), 0, memSize);
-				writer.Write7BitEncoded(parentRelativeOffset);
-				writer.Write7BitEncoded(0);
-				writer.WriteString(seg, segLen);
-				strOffset = offset + bytesForParent + 1;
-				return offset;
-			}
 
 			offset = u32(m_pathTableMem.writtenSize);
-			u32 parentRelativeOffset = ((offset - parentOffset) << 1) + (parentSeparator == '.');
 
-			u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
-			u64 memSize = bytesForParent + Get7BitEncodedCount(strOffset);
-			BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable")), 0, memSize);
-			writer.Write7BitEncoded(parentRelativeOffset);
-			writer.Write7BitEncoded(strOffset);
+			if (added)
+				strOffset = InternalAddWithNewSegment(offset, parentOffset, parentSeparator == '.', StringView(seg, u32(segLen)));
+			else
+				InternalAddWithExistingSegment(offset, parentOffset, parentSeparator == '.', strOffset);
+
 			return offset;
 		}
 
@@ -245,6 +373,34 @@ namespace uba
 		return offset;
 	}
 
+	u32 CompactPathTable::InternalAddWithNewSegment(u32 offset, u32 parentOffset, bool separator, const StringView& segment)
+	{
+		u32 parentRelativeOffset = ((offset - parentOffset) << 1) + separator;
+
+		// Put string directly after current element and set segment offset to 0
+		u64 bytesForString = GetStringWriteSize(segment.data, segment.count);
+		u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
+		u64 memSize = bytesForParent + 1 + bytesForString;
+	
+		BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable")), 0, memSize);
+		writer.Write7BitEncoded(parentRelativeOffset);
+		writer.Write7BitEncoded(0);
+		writer.WriteString(segment);
+		return offset + bytesForParent + 1;
+	}
+
+	void CompactPathTable::InternalAddWithExistingSegment(u32 offset, u32 parentOffset, bool separator, u32 segmentOffset)
+	{
+		u32 parentRelativeOffset = ((offset - parentOffset) << 1) + separator;
+
+		u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
+		u64 memSize = bytesForParent + Get7BitEncodedCount(segmentOffset);
+		BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable")), 0, memSize);
+		writer.Write7BitEncoded(parentRelativeOffset);
+		writer.Write7BitEncoded(segmentOffset);
+	}
+
+
 	bool CompactPathTable::GetString(StringBufferBase& out, u64 offset) const
 	{
 		#if UBA_DEBUG
@@ -254,10 +410,8 @@ namespace uba
 		}
 		#endif
 
-		enum { MaxSegments = 50 }; // This number is arbitrary.. don't know how many folders/dots deep something can be. We want it to be as low as possible to catch corrupt tables
-		u32 offsets[MaxSegments + 1];
-		bool separators[MaxSegments + 1];
-		offsets[0] = u32(offset);
+		u32 offsets[MaxSegments];
+		bool separators[MaxSegments];
 		u32 offsetCount = 0;
 
 		BinaryReader reader(m_pathTableMem.memory, offset, m_pathTableMem.writtenSize);
@@ -270,33 +424,33 @@ namespace uba
 				UBA_ASSERT(offsetCount < sizeof_array(offsets));
 				reader.SetPosition(offset);
 				u64 parentRelativeOffset = reader.Read7BitEncoded();
+				offsets[offsetCount-1] = u32(reader.GetPosition());
 				separators[offsetCount] = parentRelativeOffset & 1;
 				parentRelativeOffset >>= 1;
-				if (parentRelativeOffset == offset || offsetCount == MaxSegments)
+				if (parentRelativeOffset == offset || offsetCount == (MaxSegments-1))
 					break;
 				offset -= parentRelativeOffset;
-				offsets[offsetCount] = u32(offset);
 				++offsetCount;
 			}
 		}
 		else
 		{
-			while (offset || offsetCount == MaxSegments)
+			while (offset && offsetCount < (MaxSegments-1))
 			{
 				++offsetCount;
 				UBA_ASSERT(offsetCount < sizeof_array(offsets));
 				reader.SetPosition(offset);
 				offset = (u32)reader.Read7BitEncoded();
+				offsets[offsetCount-1] = u32(reader.GetPosition());
 				separators[offsetCount] = 0;
 				if (m_version >= 2)
 				{
 					separators[offsetCount] = offset & 1;
 					offset >>= 1;
 				}
-				offsets[offsetCount] = u32(offset);
 			}
 		}
-		if (offsetCount == MaxSegments)
+		if (offsetCount == (MaxSegments-1))
 			return false;
 
 		{
@@ -304,7 +458,6 @@ namespace uba
 			for (u32 i=offsetCount;i; --i)
 			{
 				reader.SetPosition(offsets[i-1]);
-				reader.Read7BitEncoded();
 				u32 strOffset = u32(reader.Read7BitEncoded());
 				if (strOffset != 0)
 					reader.SetPosition(strOffset);

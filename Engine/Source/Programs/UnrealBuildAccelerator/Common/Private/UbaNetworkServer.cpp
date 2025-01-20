@@ -868,7 +868,6 @@ namespace uba
 			worker->m_context->connection = nullptr;
 			worker->m_context->workAvailable.Set();
 		}
-		UBA_ASSERT(m_createdWorkerCount);
 	}
 
 	void NetworkServer::DoWork(u32 count)
