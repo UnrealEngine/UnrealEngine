@@ -1150,7 +1150,7 @@ FCbObject FZenStoreWriter::GetOplogAttachment(FName PackageName, FUtf8StringView
 		}
 		AttachmentHash = Existing.Hash;
 	}
-	TIoStatusOr<FIoBuffer> BufferResult = HttpClient->ReadOpLogAttachment(WriteToString<48>(AttachmentHash));
+	TIoStatusOr<FIoBuffer> BufferResult = HttpClient->ReadChunk(AttachmentHash);
 	if (!BufferResult.IsOk())
 	{
 		return FCbObject();
@@ -1163,6 +1163,117 @@ FCbObject FZenStoreWriter::GetOplogAttachment(FName PackageName, FUtf8StringView
 
 	FSharedBuffer SharedBuffer = IoBufferToSharedBuffer(Buffer);
 	return FCbObject(SharedBuffer);
+}
+
+void FZenStoreWriter::GetOplogAttachments(TArrayView<FName> PackageNames,
+	TArrayView<FUtf8StringView> AttachmentKeys,
+	TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback)
+{
+	const int MaximumHashCount = PackageNames.Num() * AttachmentKeys.Num();
+	TArray<FIoHash> AttachmentHashes;
+	AttachmentHashes.Reserve(MaximumHashCount);
+	struct FAttachmentHashParam
+	{
+		FName PackageName;
+		FUtf8StringView AttachmentKey;
+	};
+	TMultiMap<FIoHash, FAttachmentHashParam> AttachmentHashParams;
+	AttachmentHashParams.Reserve(MaximumHashCount);
+
+	TArray<FAttachmentHashParam> InvalidAttachmentHashParams;
+	InvalidAttachmentHashParams.Reserve(MaximumHashCount);
+
+	TArray<const UTF8CHAR*, TInlineAllocator<2>> AttachmentIds;
+	for (FUtf8StringView AttachmentKey : AttachmentKeys)
+	{
+		AttachmentIds.Add(UE::FZenStoreHttpClient::FindAttachmentId(AttachmentKey));
+	}
+
+	{
+		FReadScopeLock _(EntriesLock);
+
+		for (FName PackageName : PackageNames)
+		{
+			const int32* Idx = PackageNameToIndex.Find(PackageName);
+
+			for (int32 InputAttachmentIndex = 0; InputAttachmentIndex < AttachmentKeys.Num(); ++InputAttachmentIndex)
+			{
+				FUtf8StringView AttachmentKey = AttachmentKeys[InputAttachmentIndex];
+				const UTF8CHAR* AttachmentId = AttachmentIds[InputAttachmentIndex];
+
+				FIoHash AttachmentHash;
+				ON_SCOPE_EXIT
+				{
+					if (AttachmentHash.IsZero())
+					{
+						InvalidAttachmentHashParams.Emplace(PackageName, AttachmentKey);
+					}
+					else
+					{
+						AttachmentHashes.Add(AttachmentHash);
+						AttachmentHashParams.Emplace(AttachmentHash, FAttachmentHashParam{PackageName, AttachmentKey});
+					}
+				};
+
+				if (!Idx || !AttachmentId)
+				{
+					continue;
+				}
+
+				FUtf8StringView AttachmentIdView(AttachmentId);
+
+				const FOplogCookInfo& CookInfo = CookedPackagesInfo[*Idx];
+				int32 AttachmentIndex = Algo::LowerBound(CookInfo.Attachments, AttachmentIdView,
+					[](const FOplogCookInfo::FAttachment& Existing, FUtf8StringView AttachmentIdView)
+					{
+						return FUtf8StringView(Existing.Key).Compare(AttachmentIdView, ESearchCase::IgnoreCase) < 0;
+					});
+				if (AttachmentIndex == CookInfo.Attachments.Num())
+				{
+					continue;
+				}
+				const FOplogCookInfo::FAttachment& Existing = CookInfo.Attachments[AttachmentIndex];
+				if (!FUtf8StringView(Existing.Key).Equals(AttachmentIdView, ESearchCase::IgnoreCase))
+				{
+					continue;
+				}
+				AttachmentHash = Existing.Hash;
+			}
+		}
+	}
+
+	// Invoke the callback for all invalid attachment hashes
+	for (FAttachmentHashParam& InvalidAttachmentHashParam : InvalidAttachmentHashParams)
+	{
+		Callback(InvalidAttachmentHashParam.PackageName, InvalidAttachmentHashParam.AttachmentKey, FCbObject());
+	}
+	
+	if (AttachmentHashes.IsEmpty())
+	{
+		return;
+	}
+
+	HttpClient->ReadChunks(AttachmentHashes, [Callback,&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+	{
+		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
+		{
+			const FAttachmentHashParam& Param = It.Value();
+			if (!Result.IsOk())
+			{
+				Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
+				continue;
+			}
+
+			FIoBuffer Buffer = Result.ConsumeValueOrDie();
+			if (Buffer.DataSize() == 0)
+			{
+				Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
+				continue;
+			}
+			FSharedBuffer SharedBuffer = IoBufferToSharedBuffer(Buffer);
+			Callback(Param.PackageName, Param.AttachmentKey, FCbObject(SharedBuffer));
+		}
+	});
 }
 
 IPackageWriter::ECommitStatus FZenStoreWriter::GetCommitStatus(FName PackageName)

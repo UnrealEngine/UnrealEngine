@@ -348,6 +348,14 @@ public:
 	virtual FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey) = 0;
 
 	/**
+	 * Callback is called for every cross product pair of PackageNames X AttachmentKeys. The Attachment object
+	 * passed to the callback is empty if not found.
+	 */
+	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
+		TArrayView<FUtf8StringView> AttachmentKeys,
+		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback) = 0;
+
+	/**
 	 * Report commit status for the given package. If cooking incrementally, this reports the status
 	 * from a previous cook if it has not yet been committed in the current cook.
 	 */

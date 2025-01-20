@@ -90,6 +90,12 @@ public:
 	{
 		return Inner->GetOplogAttachment(PackageName, AttachmentKey);
 	}
+	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
+		TArrayView<FUtf8StringView> AttachmentKeys,
+		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback) override
+	{
+		return Inner->GetOplogAttachments(PackageNames, AttachmentKeys, Callback);
+	}
 	virtual ECommitStatus GetCommitStatus(FName PackageName) override
 	{
 		return Inner->GetCommitStatus(PackageName);
@@ -246,6 +252,12 @@ public:
 	virtual FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey) override
 	{
 		return Inner->GetOplogAttachment(PackageName, AttachmentKey);
+	}
+	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
+		TArrayView<FUtf8StringView> AttachmentKeys,
+		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback) override
+	{
+		return Inner->GetOplogAttachments(PackageNames, AttachmentKeys, Callback);
 	}
 	virtual ECommitStatus GetCommitStatus(FName PackageName) override
 	{

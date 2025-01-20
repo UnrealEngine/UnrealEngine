@@ -130,6 +130,7 @@ FZenStoreHttpClient::TryCreateProject(FStringView InProjectId,
 
 	ProjectPath = WriteToString<128>("/prj/", InProjectId);
 	OplogPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId);
+	OplogRpcPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
 	OplogNewEntryPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/new");
 	OplogPrepNewEntryPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/prep");
 
@@ -285,6 +286,17 @@ bool FZenStoreHttpClient::Post(Zen::FZenHttpRequest& Request, FStringView Uri, F
 	{
 		Request.Reset();
 		Res = Request.PerformBlockingPost(Uri, Payload);
+	}
+	return Res == Zen::FZenHttpRequest::Result::Success;
+}
+
+bool FZenStoreHttpClient::Rpc(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView RpcRequestObject, FCbPackage &OutResponse)
+{
+	Zen::FZenHttpRequest::Result Res = Request.PerformRpc(Uri, RpcRequestObject, OutResponse);
+	if (ShouldRecoverAndRetry(Request))
+	{
+		Request.Reset();
+		Res = Request.PerformRpc(Uri, RpcRequestObject, OutResponse);
 	}
 	return Res == Zen::FZenHttpRequest::Result::Success;
 }
@@ -524,6 +536,149 @@ TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadChunk(const FIoChunkId& Id, uint
 	TStringBuilder<128> ChunkUri;
 	ChunkUri << OplogPath << '/' << Id;
 	return ReadOpLogUri(ChunkUri, Offset, Size);
+}
+
+TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadChunk(const FIoHash& RawHash, uint64 Offset, uint64 Size)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_ReadChunk);
+	TStringBuilder<128> ChunkUri;
+	ChunkUri << OplogPath << '/' << RawHash;
+	return ReadOpLogUri(ChunkUri, Offset, Size);
+}
+
+static void SerializeRequest(FCbWriter& Writer, const FIoChunkId& ChunkId)
+{
+	Writer << "Oid" << ChunkId;
+}
+
+static void SerializeRequest(FCbWriter& Writer, const FIoHash& RawHash)
+{
+	Writer << "RawHash" << RawHash;
+}
+
+static void DeserializeResponse(const FCbObjectView ChunkObject, FIoChunkId& ChunkId)
+{
+	FCbObjectId ObjectId = ChunkObject[ANSITEXTVIEW("Id")].AsObjectId();
+	ChunkId.Set(ObjectId.GetView());
+}
+
+static void DeserializeResponse(const FCbObjectView ChunkObject, FIoHash& RawHash)
+{
+	RawHash = ChunkObject[ANSITEXTVIEW("Id")].AsHash();
+}
+
+static const TCHAR* DescribeRequest(const FIoChunkId& ChunkId)
+{
+	return TEXT("Oid");
+}
+
+static const TCHAR* DescribeRequest(const FIoHash& RawHash)
+{
+	return TEXT("RawHash");
+}
+
+template<typename T>
+void FZenStoreHttpClient::ReadChunks_Internal(TConstArrayView<T> Requests, TFunctionRef<void(const T& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_ReadChunks_Internal);
+	FCbWriter Writer;
+	Writer.BeginObject();
+	Writer << "method" << "getchunks";
+
+	Writer.BeginObject("Request");
+	Writer.BeginArray("Chunks");
+
+	TSet<T> InProgressRequests;
+	for (const T& Request : Requests)
+	{
+		InProgressRequests.Add(Request);
+	}
+	for (const T& Request : InProgressRequests)
+	{
+		Writer.BeginObject();
+		SerializeRequest(Writer, Request);
+		Writer.EndObject();
+	}
+
+	Writer.EndArray();
+	Writer.EndObject();
+	Writer.EndObject();
+
+	UE::Zen::FZenScopedRequestPtr ZenHttpRequest(RequestPool.Get());
+	FCbPackage ResultPackage;
+	if (Rpc(*ZenHttpRequest, OplogRpcPath, Writer.Save().AsObjectView(), ResultPackage))
+	{
+		const FCbObjectView ResultObjectView(ResultPackage.GetObject());
+		for (FCbFieldView ChunkField : ResultObjectView[ANSITEXTVIEW("Chunks")])
+		{
+			const FCbObjectView ChunkObject(ChunkField.AsObjectView());
+			T Response;
+			DeserializeResponse(ChunkObject, Response);
+
+			ON_SCOPE_EXIT
+			{
+				InProgressRequests.Remove(Response);
+			};
+
+			const FIoHash RawHash = ChunkObject[ANSITEXTVIEW("RawHash")].AsHash();
+			if (const FCbAttachment* Attachment = ResultPackage.FindAttachment(RawHash))
+			{
+				if (const FCompressedBuffer& Compressed = Attachment->AsCompressedBinary(); !Compressed.IsNull())
+				{
+					FIoBuffer Decompressed(Compressed.GetRawSize());
+					if (!FCompressedBufferReader(Compressed).TryDecompressTo(Decompressed.GetMutableView()))
+					{
+						ChunkCallback(Response, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::CompressionError) << TEXT("Failed to decompress, ")
+							<< DescribeRequest(Response) << TEXT("=") << *WriteToString<32>(Response)));
+					}
+					else
+					{
+						// Completion status - success
+						ChunkCallback(Response, Decompressed);
+					}
+				}
+				else if (const FSharedBuffer& Uncompressed = Attachment->AsBinary(); !Uncompressed.IsNull())
+				{
+					// Completion status - success
+					ChunkCallback(Response, FIoBuffer(FIoBuffer::Clone, Uncompressed.GetData(), Uncompressed.GetSize()));
+				}
+				else
+				{
+					ChunkCallback(Response, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Unexpected attachment type, ")
+						<< DescribeRequest(Response) << TEXT("=") << *WriteToString<32>(Response)));
+				}
+			}
+			else
+			{
+				ChunkCallback(Response, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Attachment not found, ")
+					<< DescribeRequest(Response) << TEXT("=") << *WriteToString<32>(Response)));
+			}
+		}
+
+		for (const T& InProgressRequest : InProgressRequests)
+		{
+			ChunkCallback(InProgressRequest, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Missing response, ")
+				<< DescribeRequest(InProgressRequest) << TEXT("=") << *WriteToString<32>(InProgressRequest)));
+		}
+	}
+	else
+	{
+		for (const T& InProgressRequest : InProgressRequests)
+		{
+			ChunkCallback(InProgressRequest, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Transport/request failure, ")
+				<< DescribeRequest(InProgressRequest) << TEXT("=") << *WriteToString<32>(InProgressRequest)));
+		}
+	}
+}
+
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TFunctionRef<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+{
+	return ReadChunks_Internal(Ids, ChunkCallback);
+}
+
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoHash> RawHashes, TFunctionRef<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+{
+	return ReadChunks_Internal(RawHashes, ChunkCallback);
 }
 
 TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadOpLogAttachment(FStringView Id)
@@ -799,6 +954,27 @@ TIoStatusOr<uint64> FZenStoreHttpClient::GetChunkSize(const FIoChunkId& Id)
 TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadChunk(const FIoChunkId& Id, uint64 Offset, uint64 Size)
 {
 	return FIoBuffer();
+}
+
+TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadChunk(const FIoHash& RawHash, uint64 Offset, uint64 Size)
+{
+	return FIoBuffer();
+}
+
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TFunctionRef<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+{
+	for (const FIoChunkId& Id : Ids)
+	{
+		ChunkCallback(Id, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Unsupported, Oid=") << *WriteToString<32>(Id)));
+	}
+}
+
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoHash> RawHashes, TFunctionRef<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+{
+	for (const FIoHash& RawHash : RawHashes)
+	{
+		ChunkCallback(RawHash, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Unsupported, RawHash=") << *WriteToString<32>(RawHash)));
+	}
 }
 
 TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadOpLogAttachment(FStringView Id)

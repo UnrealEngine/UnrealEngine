@@ -58,7 +58,9 @@ public:
 
 	bool IsValid() const;
 	void CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
-	FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey);
+	void GetOplogAttachments(TArrayView<FName> PackageName,
+		TArrayView<FUtf8StringView> AttachmentKeys,
+		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback);
 
 private:
 	struct FOplogEntry
@@ -1017,41 +1019,70 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 	ICookedPackageWriter* PackageWriter,
 	TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback)
 {
-	for (FName PackageName : PackageNames)
+	struct FInProgressResult
 	{
-		FCbObject DependenciesObj;
-		FCbObject BuildDefinitionsObj;
-		IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
-		if (TargetPlatform)
+		FIncrementalCookAttachments Result;
+		int ReceivedAttachmentCount = 0;
+	};
+	TMap<FName, FInProgressResult> InProgressResults;
+	TArray<FUtf8StringView> RequestedAttachments = {CookDependenciesAttachmentKey, BuildDefinitionsAttachmentKey};
+
+	if (TargetPlatform || GEditorDomainOplog)
+	{
+		auto OnOplogAttachment = 
+		[PackageWriter, Callback = MoveTemp(Callback), RequestedAttachmentNum = RequestedAttachments.Num(), &InProgressResults]
+		(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)
 		{
-			check(PackageWriter);
-			CommitStatus = PackageWriter->GetCommitStatus(PackageName);
-			DependenciesObj = PackageWriter->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
-			BuildDefinitionsObj = PackageWriter->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
+			FInProgressResult& InProgressResult = InProgressResults.FindOrAdd(PackageName);
+			InProgressResult.ReceivedAttachmentCount++;
+			if (AttachmentKey == CookDependenciesAttachmentKey)
+			{
+				if (PackageWriter)
+				{
+					InProgressResult.Result.CommitStatus = PackageWriter->GetCommitStatus(PackageName);
+				}
+				else
+				{
+					InProgressResult.Result.CommitStatus = Attachment ? IPackageWriter::ECommitStatus::Success
+					: IPackageWriter::ECommitStatus::NotCommitted;
+				}
+
+				if (LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.Dependencies))
+				{
+					InProgressResult.Result.Dependencies.PackageName = PackageName;
+				}
+			}
+			else if (AttachmentKey == BuildDefinitionsAttachmentKey)
+			{
+				LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.BuildDefinitions);
+			}
+
+			if (InProgressResult.ReceivedAttachmentCount == RequestedAttachmentNum)
+			{
+				Callback(PackageName, MoveTemp(InProgressResult.Result));
+				InProgressResults.Remove(PackageName);
+			}
+		};
+
+		if (PackageWriter)
+		{
+			PackageWriter->GetOplogAttachments(PackageNames,
+				RequestedAttachments,OnOplogAttachment);
 		}
 		else
 		{
-			if (!GEditorDomainOplog)
-			{
-				Callback(PackageName, FIncrementalCookAttachments());
-				continue;
-			}
-			DependenciesObj = GEditorDomainOplog->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
-			BuildDefinitionsObj = GEditorDomainOplog->GetOplogAttachment(PackageName, BuildDefinitionsAttachmentKey);
-			CommitStatus = DependenciesObj ? IPackageWriter::ECommitStatus::Success
-				: IPackageWriter::ECommitStatus::NotCommitted;
+			GEditorDomainOplog->GetOplogAttachments(PackageNames,
+				RequestedAttachments,OnOplogAttachment);
 		}
-
-		FIncrementalCookAttachments Result;
-		if (LoadFromCompactBinary(DependenciesObj, Result.Dependencies))
-		{
-			Result.Dependencies.PackageName = PackageName;
-		}
-		LoadFromCompactBinary(MoveTemp(BuildDefinitionsObj), Result.BuildDefinitions);
-		Result.CommitStatus = CommitStatus;
-
-		Callback(PackageName, MoveTemp(Result));
 	}
+	else
+	{
+		for (FName PackageName : PackageNames)
+		{
+			Callback(PackageName, FIncrementalCookAttachments());
+		}
+	}
+	check(InProgressResults.Num() == 0);
 }
 
 bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses, const FAssetPackageData* OverrideAssetPackageData)
@@ -1318,51 +1349,115 @@ FSharedBuffer IoBufferToSharedBuffer(FIoBuffer& InBuffer)
 	return FSharedBuffer{ FSharedBuffer::TakeOwnership(DataPtr, DataSize, FMemory::Free) };
 };
 
-FCbObject FEditorDomainOplog::GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey)
+void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
+	TArrayView<FUtf8StringView> AttachmentKeys,
+	TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback)
 {
-	FScopeLock ScopeLock(&Lock);
-	InitializeRead();
-
-	FOplogEntry* Entry = Entries.Find(PackageName);
-	if (!Entry)
+	const int MaximumHashCount = PackageNames.Num() * AttachmentKeys.Num();
+	TArray<FIoHash> AttachmentHashes;
+	AttachmentHashes.Reserve(MaximumHashCount);
+	struct FAttachmentHashParam
 	{
-		return FCbObject();
+		FName PackageName;
+		FUtf8StringView AttachmentKey;
+	};
+	TMultiMap<FIoHash, FAttachmentHashParam> AttachmentHashParams;
+	AttachmentHashParams.Reserve(MaximumHashCount);
+
+	TArray<FAttachmentHashParam> InvalidAttachmentHashParams;
+	InvalidAttachmentHashParams.Reserve(MaximumHashCount);
+
+	TArray<const UTF8CHAR*, TInlineAllocator<2>> AttachmentIds;
+	for (FUtf8StringView AttachmentKey : AttachmentKeys)
+	{
+		AttachmentIds.Add(UE::FZenStoreHttpClient::FindAttachmentId(AttachmentKey));
 	}
 
-	const UTF8CHAR* AttachmentId = UE::FZenStoreHttpClient::FindAttachmentId(AttachmentKey);
-	if (!AttachmentId)
 	{
-		return FCbObject();
-	}
-	FUtf8StringView AttachmentIdView(AttachmentId);
+		FScopeLock _(&Lock);
+		InitializeRead();
 
-	int32 AttachmentIndex = Algo::LowerBound(Entry->Attachments, AttachmentIdView,
-		[](const FOplogEntry::FAttachment& Existing, FUtf8StringView AttachmentIdView)
+		for (FName PackageName : PackageNames)
 		{
-			return FUtf8StringView(Existing.Key).Compare(AttachmentIdView, ESearchCase::IgnoreCase) < 0;
-		});
-	if (AttachmentIndex == Entry->Attachments.Num())
-	{
-		return FCbObject();
-	}
-	const FOplogEntry::FAttachment& Existing = Entry->Attachments[AttachmentIndex];
-	if (!FUtf8StringView(Existing.Key).Equals(AttachmentIdView, ESearchCase::IgnoreCase))
-	{
-		return FCbObject();
-	}
-	TIoStatusOr<FIoBuffer> BufferResult = HttpClient.ReadOpLogAttachment(WriteToString<48>(Existing.Hash));
-	if (!BufferResult.IsOk())
-	{
-		return FCbObject();
-	}
-	FIoBuffer Buffer = BufferResult.ValueOrDie();
-	if (Buffer.DataSize() == 0)
-	{
-		return FCbObject();
+			FOplogEntry* Entry = Entries.Find(PackageName);
+
+			for (int32 InputAttachmentIndex = 0; InputAttachmentIndex < AttachmentKeys.Num(); ++InputAttachmentIndex)
+			{
+				FUtf8StringView AttachmentKey = AttachmentKeys[InputAttachmentIndex];
+				const UTF8CHAR* AttachmentId = AttachmentIds[InputAttachmentIndex];
+
+				FIoHash AttachmentHash;
+				ON_SCOPE_EXIT
+				{
+					if (AttachmentHash.IsZero())
+					{
+						InvalidAttachmentHashParams.Emplace(PackageName, AttachmentKey);
+					}
+					else
+					{
+						AttachmentHashes.Add(AttachmentHash);
+						AttachmentHashParams.Emplace(AttachmentHash, FAttachmentHashParam{PackageName, AttachmentKey});
+					}
+				};
+
+				if (!Entry || !AttachmentId)
+				{
+					continue;
+				}
+
+				FUtf8StringView AttachmentIdView(AttachmentId);
+
+				int32 AttachmentIndex = Algo::LowerBound(Entry->Attachments, AttachmentIdView,
+					[](const FOplogEntry::FAttachment& Existing, FUtf8StringView AttachmentIdView)
+					{
+						return FUtf8StringView(Existing.Key).Compare(AttachmentIdView, ESearchCase::IgnoreCase) < 0;
+					});
+				if (AttachmentIndex == Entry->Attachments.Num())
+				{
+					continue;
+				}
+				const FOplogEntry::FAttachment& Existing = Entry->Attachments[AttachmentIndex];
+				if (!FUtf8StringView(Existing.Key).Equals(AttachmentIdView, ESearchCase::IgnoreCase))
+				{
+					continue;
+				}
+				AttachmentHash = Existing.Hash;
+			}
+		}
 	}
 
-	FSharedBuffer SharedBuffer = IoBufferToSharedBuffer(Buffer);
-	return FCbObject(SharedBuffer);
+	// Invoke the callback for all invalid attachment hashes
+	for (FAttachmentHashParam& InvalidAttachmentHashParam : InvalidAttachmentHashParams)
+	{
+		Callback(InvalidAttachmentHashParam.PackageName, InvalidAttachmentHashParam.AttachmentKey, FCbObject());
+	}
+	
+	if (AttachmentHashes.IsEmpty())
+	{
+		return;
+	}
+
+	HttpClient.ReadChunks(AttachmentHashes, [Callback,&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+	{
+		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
+		{
+			const FAttachmentHashParam& Param = It.Value();
+			if (!Result.IsOk())
+			{
+				Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
+				continue;
+			}
+
+			FIoBuffer Buffer = Result.ConsumeValueOrDie();
+			if (Buffer.DataSize() == 0)
+			{
+				Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
+				continue;
+			}
+			FSharedBuffer SharedBuffer = IoBufferToSharedBuffer(Buffer);
+			Callback(Param.PackageName, Param.AttachmentKey, FCbObject(SharedBuffer));
+		}
+	});
 }
 
 void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments)

@@ -4,6 +4,7 @@
 
 #include "Async/Future.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/CriticalSection.h"
@@ -11,6 +12,7 @@
 #include "IO/IoDispatcher.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinaryPackage.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
 class FCbPackage;
@@ -51,6 +53,12 @@ public:
 
 	TIoStatusOr<uint64> GetChunkSize(const FIoChunkId& Id);
 	TIoStatusOr<FIoBuffer> ReadChunk(const FIoChunkId& Id, uint64 Offset = 0, uint64 Size = ~0ull);
+	TIoStatusOr<FIoBuffer> ReadChunk(const FIoHash& RawHash, uint64 Offset = 0, uint64 Size = ~0ull);
+	// TODO: Expand API to add partial chunk requests and ModTag field
+	UE_INTERNAL void ReadChunks(TConstArrayView<FIoChunkId> Ids, TFunctionRef<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback);
+	UE_INTERNAL void ReadChunks(TConstArrayView<FIoHash> RawHashes, TFunctionRef<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)> ChunkCallback);
+
+	UE_DEPRECATED(5.6, "Use ReadChunk(FIoHash) instead")
 	TIoStatusOr<FIoBuffer> ReadOpLogAttachment(FStringView Id);
 
 #if UE_WITH_ZEN
@@ -76,8 +84,12 @@ private:
 	bool Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType);
 	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj);
 	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FMemoryView Payload);
+	bool Rpc(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView RpcRequestObject, FCbPackage &OutResponse);
 	bool Delete(Zen::FZenHttpRequest& Request, FStringView Uri);
 	bool ShouldRecoverAndRetry(Zen::FZenHttpRequest& Request);
+
+	template<typename T>
+	void ReadChunks_Internal(TConstArrayView<T> Requests, TFunctionRef<void(const T& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback);
 
 	static const uint32 PoolEntryCount;
 	struct SaltGenerator
@@ -99,6 +111,7 @@ private:
 	SaltGenerator SaltGen;
 	FString ProjectPath;
 	FString OplogPath;
+	FString OplogRpcPath;
 	FString OplogNewEntryPath;
 	FString OplogPrepNewEntryPath;
 	FString TempDirPath;
