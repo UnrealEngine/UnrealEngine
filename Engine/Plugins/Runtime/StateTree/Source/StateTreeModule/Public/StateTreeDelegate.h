@@ -78,6 +78,7 @@ private:
 	FStateTreeDelegateDispatcher Dispatcher;
 
 	/** The generated ID of the listener. */
+	UPROPERTY()
 	int32 ID = 0;
 
 	friend struct FStateTreePropertyBindingCompiler;
