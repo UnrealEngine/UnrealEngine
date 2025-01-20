@@ -12,6 +12,8 @@
 #include "Online/SessionsEOSGS.h"
 #include "Online/TitleFileEOSGS.h"
 #include "Online/UserFileEOSGS.h"
+#include "Online/PlayerReportsEOSGS.h"
+#include "Online/PlayerSanctionsEOSGS.h"
 #include "IEOSSDKManager.h"
 
 #if WITH_ENGINE
@@ -92,6 +94,8 @@ void FOnlineServicesEOSGS::RegisterComponents()
 	Components.Register<FLobbiesEOSGS>(*this);
 	Components.Register<FStatsEOSGS>(*this);
 	Components.Register<FSessionsEOSGS>(*this);
+	Components.Register<FPlayerReportsEOSGS>(*this);
+	Components.Register<FPlayerSanctionsEOSGS>(*this);
 	if (EOS_Platform_GetTitleStorageInterface(*GetEOSPlatformHandle()))
 	{
 		Components.Register<FTitleFileEOSGS>(*this);
@@ -171,6 +175,17 @@ TOnlineResult<FGetResolvedConnectString> FOnlineServicesEOSGS::GetResolvedConnec
 
 	// No valid lobby or session id set
 	return TOnlineResult<FGetResolvedConnectString>(Errors::InvalidParams());
+}
+
+// Get specific OnlineServiesEOSGS interfaces
+IPlayerReportsPtr FOnlineServicesEOSGS::GetPlayerReportsInterface()
+{
+	return IPlayerReportsPtr(AsShared(), Get<IPlayerReports>());
+}
+
+IPlayerSanctionsPtr FOnlineServicesEOSGS::GetPlayerSanctionsInterface()
+{
+	return IPlayerSanctionsPtr(AsShared(), Get<IPlayerSanctions>());
 }
 
 /* UE::Online */ }

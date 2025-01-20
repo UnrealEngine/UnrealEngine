@@ -17,6 +17,9 @@ using IEOSPlatformHandlePtr = TSharedPtr<class IEOSPlatformHandle>;
 
 namespace UE::Online {
 
+using IPlayerReportsPtr = TSharedPtr<class IPlayerReports>;
+using IPlayerSanctionsPtr = TSharedPtr<class IPlayerSanctions>;
+
 class ONLINESERVICESEOSGS_API FOnlineServicesEOSGS : public FOnlineServicesEpicCommon
 {
 public:
@@ -30,6 +33,9 @@ public:
 	virtual void RegisterComponents() override;
 	virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
 	virtual EOnlineServices GetServicesProvider() const override { return EOnlineServices::Epic; }
+
+	IPlayerReportsPtr GetPlayerReportsInterface();
+	IPlayerSanctionsPtr GetPlayerSanctionsInterface(); 
 
 	UE_DEPRECATED(5.5, "Please call GetServiceConfigNameStatic instead")
 	static const TCHAR* GetConfigNameStatic() { return GetServiceConfigNameStatic(); }
