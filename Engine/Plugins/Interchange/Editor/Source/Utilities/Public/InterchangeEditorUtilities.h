@@ -15,7 +15,9 @@ public:
 
 protected:
 
-	virtual bool SaveAsset(UObject* Asset) override;
+	virtual bool SaveAsset(UObject* Asset) const override;
 
-	virtual bool IsRuntimeOrPIE() override;
+	virtual bool IsRuntimeOrPIE() const override;
+
+	virtual bool ClearEditorSelection() const override;
 };

@@ -13,7 +13,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeEditorUtilities)
 
-bool UInterchangeEditorUtilities::SaveAsset(UObject* Asset)
+bool UInterchangeEditorUtilities::SaveAsset(UObject* Asset) const
 {
 	TArray<UPackage*> PackagesToSave;
 	PackagesToSave.Add(Asset->GetPackage());
@@ -21,11 +21,20 @@ bool UInterchangeEditorUtilities::SaveAsset(UObject* Asset)
 	return (ReturnCode == FEditorFileUtils::PR_Success);
 }
 
-bool UInterchangeEditorUtilities::IsRuntimeOrPIE()
+bool UInterchangeEditorUtilities::IsRuntimeOrPIE() const
 {
 #if WITH_EDITOR
 	return (GEditor && GEditor->PlayWorld) || GIsPlayInEditorWorld || IsRunningGame();
 #else
 	return true;
 #endif // WITH_EDITOR
+}
+
+bool UInterchangeEditorUtilities::ClearEditorSelection() const
+{
+	if(GEditor)
+	{
+		GEditor->SelectNone(true, true, false);
+	}
+	return true;
 }

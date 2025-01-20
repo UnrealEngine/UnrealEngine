@@ -24,17 +24,11 @@ public:
 
 	virtual UClass* GetFactoryClass() const override;
 
+	virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
+
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 
-protected:
-	//////////////////////////////////////////////////////////////////////////
-	// Interchange actor factory interface begin
-
-	virtual UObject* ProcessActor(class AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params) override;
-
-	// Interchange actor factory interface end
-	//////////////////////////////////////////////////////////////////////////
 };
 
 

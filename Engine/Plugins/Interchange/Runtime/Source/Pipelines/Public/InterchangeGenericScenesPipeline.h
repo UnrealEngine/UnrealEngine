@@ -12,6 +12,7 @@
 #include "InterchangeGenericScenesPipeline.generated.h"
 
 class ALevelInstance;
+class FPreviewScene;
 class UInterchangeActorFactoryNode;
 class UInterchangeLevelFactoryNode;
 class UInterchangeLevelInstanceActorFactoryNode;
@@ -24,14 +25,18 @@ UENUM(BlueprintType)
 enum class EInterchangeSceneHierarchyType : uint8
 {
 	CreateLevelActors UMETA(DisplayName = "Create level actors", ToolTip = "Create actors in the current editor world for all scene nodes in the source hierarchy."),
-	CreateLevelInstanceActor UMETA(DisplayName = "Create a level instance actor", ToolTip = "Create a world containing all scene nodes in the source hierarchy and reference the world has a level instance actor in the current editor world."),
+	CreateLevelInstanceActor UMETA(DisplayName = "Create a level instance actor", ToolTip = "Create a level instance actor referencing a new/existing world containing all scene nodes in the source hierarchy."),
+	CreatePackedActor UMETA(DisplayName = "Create a packed level actor", ToolTip = "Create a packed level actor blueprint which packed all meshes from a new/existing world containing all scene nodes in the source hierarchy.")
 };
 
 UCLASS(BlueprintType, editinlinenew)
 class INTERCHANGEPIPELINES_API UInterchangeGenericLevelPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
+
 public:
+	virtual ~UInterchangeGenericLevelPipeline();
+
 	/** The name of the pipeline that will be display in the import dialog. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (StandAlonePipelineProperty = "True", PipelineInternalEditionData = "True"))
 	FString PipelineDisplayName;
@@ -130,6 +135,8 @@ protected:
 
 	void CacheActiveJointUids();
 	TArray<FString> Cached_ActiveJointUids;
+
+	FPreviewScene* PreviewScene = nullptr;
 };
 
 

@@ -232,6 +232,19 @@ public:
 		 * Get all assets we are importing the actor could point on
 		 */
 		TArray<TObjectPtr<UObject>> ImportAssets;
+
+		/**
+		 * true if we are re-importing
+		 */
+		bool bIsReimport = false;
+
+		/*
+		 * This represent the async helper unique id in case a factory need to retrieve the asynchelper associate to the import task
+		 * 
+		 * TODO create a base class for FAsyncHelper in Interchange/Core so we can reference it here instead of using the unique identifier.
+		 * The asynchelper is currently declare in Interchange/Engine so we can't refer to it here.
+		 */
+		int32 AsyncHelperUid = INDEX_NONE;
 	};
 
 	/**

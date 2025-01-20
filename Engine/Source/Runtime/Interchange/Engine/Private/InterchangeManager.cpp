@@ -1054,8 +1054,8 @@ UInterchangeManager& UInterchangeManager::GetInterchangeManager()
 				InterchangeManager->WaitUntilAllTasksDone(bCancel);
 			}
 
-			//Task should have been cancel in the Engine pre exit callback
-			ensure(InterchangeManager->ImportTasks.Num() == 0);
+			//Task should have been cancel in the Engine pre exit callback.
+			ensure(InterchangeManager->GetImportTaskCount() == 0);
 			InterchangeManager->OnPreDestroyInterchangeManager.Broadcast();
 
 			if (InterchangeManager->QueuedPostImportTasksTickerHandle.IsValid())
@@ -1481,7 +1481,7 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 
 		if (Notification.IsValid())
 		{
-			int32 ImportTaskNumber = ImportTasks.Num() + QueueTaskCount;
+			int32 ImportTaskNumber = GetImportTaskCount() + QueueTaskCount;
 			FString ImportTaskNumberStr = TEXT(" (") + FString::FromInt(ImportTaskNumber) + TEXT(")");
 			Notification->SetProgressText(FText::FromString(ImportTaskNumberStr));
 		}
@@ -1489,10 +1489,10 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 		{
 			bool bCanShowNotification = false;
 			{
-				int32 ImportTaskCount = ImportTasks.Num();
+				int32 ImportTaskCount = GetImportTaskCount();
 				for (int32 TaskIndex = 0; TaskIndex < ImportTaskCount; ++TaskIndex)
 				{
-					TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = ImportTasks[TaskIndex];
+					TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = GetImportTaskForIndex(TaskIndex);
 					if (AsyncHelper.IsValid())
 					{
 						//Allow notification if at least one task is not automated
@@ -1558,7 +1558,7 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 		}
 	}
 
-	while (!QueuedTasks.IsEmpty() && (ImportTasks.Num() < MaxNumWorker || bCancelAllTasks))
+	while (!QueuedTasks.IsEmpty() && (GetImportTaskCount() < MaxNumWorker || bCancelAllTasks))
 	{
 		FQueuedTaskData QueuedTaskData;
 		if (QueuedTasks.Dequeue(QueuedTaskData))
@@ -1566,7 +1566,7 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 			QueueTaskCount = FMath::Clamp(QueueTaskCount-1, 0, MAX_int32);
 			check(QueuedTaskData.AsyncHelper.IsValid());
 
-			int32 AsyncHelperIndex = ImportTasks.Add(QueuedTaskData.AsyncHelper);
+			int32 AsyncHelperIndex = AddImportTask(QueuedTaskData.AsyncHelper);
 			SetActiveMode(true);
 			//Update the asynchronous notification
 			UpdateNotification();
@@ -2452,7 +2452,8 @@ bool UInterchangeManager::IsObjectBeingImported(UObject* Object) const
 	{
 		return false;
 	}
-
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (const TSharedPtr < UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper : ImportTasks)
 	{
 		if (AsyncHelper->IsImportingObject(Object))
@@ -2460,6 +2461,7 @@ bool UInterchangeManager::IsObjectBeingImported(UObject* Object) const
 			return true;
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return false;
 }
@@ -2482,7 +2484,7 @@ bool UInterchangeManager::EnqueuePostImportTask(TSharedPtr<FInterchangePostImpor
 				while (!QueuedPostImportTasks.IsEmpty())
 				{
 					//Wait next frame if we are importing assets or scenes
-					if (!QueuedTasks.IsEmpty() || ImportTasks.Num() > 0)
+					if (!QueuedTasks.IsEmpty() || GetImportTaskCount() > 0)
 					{
 						break;
 					}
@@ -2688,7 +2690,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 		ForEachResult(AsyncHelperPtr->SceneImportResult->GetResults()->GetResults());
 	}
 
-	ImportTasks.RemoveSingle(AsyncHelper.Pin());
+	RemoveImportTask(AsyncHelper.Pin());
 	//Make sure the async helper is destroy, if not destroy its because we are canceling the import and we still have a shared ptr on it
 	{
 		TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelperSharedPtr = AsyncHelper.Pin();
@@ -2698,7 +2700,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 		}
 	}
 
-	int32 ImportTaskNumber = ImportTasks.Num() + QueueTaskCount;
+	int32 ImportTaskNumber = GetImportTaskCount() + QueueTaskCount;
 	FString ImportTaskNumberStr = TEXT(" (") + FString::FromInt(ImportTaskNumber) + TEXT(")");
 	if (ImportTaskNumber == 0)
 	{
@@ -2750,6 +2752,21 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 
 	//Start some task if there is some waiting
 	StartQueuedTasks();
+}
+
+TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::GetAsyncHelper(int32 UniqueId)
+{
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for (TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper : ImportTasks)
+	{
+		if (AsyncHelper.IsValid() && AsyncHelper->UniqueId == UniqueId)
+		{
+			return AsyncHelper;
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return nullptr;
 }
 
 UInterchangeTranslatorBase* UInterchangeManager::GetTranslatorForSourceData(const UInterchangeSourceData* SourceData) const
@@ -2918,13 +2935,16 @@ void UInterchangeManager::CancelAllTasks()
 	StartQueuedTasks(bCancelAllTasks);
 
 	//Set the cancel state on all running tasks
-	int32 ImportTaskCount = ImportTasks.Num();
-	for (int32 TaskIndex = 0; TaskIndex < ImportTaskCount; ++TaskIndex)
 	{
-		TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = ImportTasks[TaskIndex];
-		if (AsyncHelper.IsValid())
+		FScopeLock Lock(&ImportTasksLock);
+		int32 ImportTaskCount = GetImportTaskCount();
+		for (int32 TaskIndex = 0; TaskIndex < ImportTaskCount; ++TaskIndex)
 		{
-			AsyncHelper->InitCancel();
+			TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = GetImportTaskForIndex(TaskIndex);
+			if (AsyncHelper.IsValid())
+			{
+				AsyncHelper->InitCancel();
+			}
 		}
 	}
 	for (TPair<UClass*, TArray<FQueuedTaskData>>& ClassAndTasks : NonParallelTranslatorQueueTasks)
@@ -2954,9 +2974,9 @@ void UInterchangeManager::WaitUntilAllTasksDone(bool bCancel)
 		CancelAllTasks();
 	}
 
-	while (ImportTasks.Num() > 0)
+	while (GetImportTaskCount())
 	{
-		TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = ImportTasks[0];
+		TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = GetImportTaskForIndex(0);
 		if (AsyncHelper.IsValid())
 		{
 			TWeakPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> WeakAsyncHelper = AsyncHelper;
@@ -3015,4 +3035,82 @@ TOptional<bool> UInterchangeManager::GetReplaceExistingAlldialogAnswer()
 		Result = (UE::Interchange::Private::StaticHelpers::bReplaceExistingAllDialogAnswer == 1);
 	}
 	return Result;
+}
+
+int32 UInterchangeManager::GetImportTaskCount() const
+{
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return ImportTasks.Num();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::GetImportTaskForIndex(int32 Index) const
+{
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ImportTasks.IsValidIndex(Index))
+	{
+		return ImportTasks[Index];
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return nullptr;
+}
+
+TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::GetImportTaskForAsyncHelperUniqueId(int32 AsyncHelperUniqueId) const
+{
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper : ImportTasks)
+	{
+		if (AsyncHelper.IsValid() && AsyncHelper->UniqueId == AsyncHelperUniqueId)
+		{
+			return AsyncHelper;
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return nullptr;
+}
+
+int32 UInterchangeManager::AddImportTask(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ImportTask)
+{
+	if (!ImportTask.IsValid())
+	{
+		return INDEX_NONE;
+	}
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return ImportTasks.Add(ImportTask);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UInterchangeManager::RemoveImportTask(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ImportTask)
+{
+	FScopeLock Lock(&ImportTasksLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ImportTask.IsValid())
+	{
+		ImportTasks.RemoveSingle(ImportTask);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UInterchangeManager::RemoveImportTask(int32 AsyncHelperUniqueId)
+{
+	FScopeLock Lock(&ImportTasksLock);
+	TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ToRemoveAsyncHelper;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper : ImportTasks)
+	{
+		if (AsyncHelper.IsValid() && AsyncHelper->UniqueId == AsyncHelperUniqueId)
+		{
+			ToRemoveAsyncHelper = AsyncHelper;
+			break;
+		}
+	}
+	if (ToRemoveAsyncHelper.IsValid())
+	{
+		ImportTasks.Remove(ToRemoveAsyncHelper);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

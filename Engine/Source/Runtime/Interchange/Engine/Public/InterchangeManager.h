@@ -268,14 +268,14 @@ namespace UE
 
 			struct FImportedObjectInfo
 			{
-				UObject* ImportedObject = nullptr; // The object that was imported.
+				FSoftObjectPath ImportedObject; // The object that was imported.
 				UInterchangeFactoryBase* Factory = nullptr; //The factory that created the imported object.
 				UInterchangeFactoryBaseNode* FactoryNode = nullptr; //The node that describes the object.
 				bool bIsReimport;
 				mutable bool bPostEditChangeCalled = false; //This field is set by the PreCompletionTask and need to be mutable
 			};
 
-			FImportedObjectInfo& AddDefaultImportedAssetGetRef(int32 SourceIndex);
+			INTERCHANGEENGINE_API FImportedObjectInfo& AddDefaultImportedAssetGetRef(int32 SourceIndex);
 			const FImportedObjectInfo* FindImportedAssets(int32 SourceIndex, TFunction< bool(const FImportedObjectInfo& ImportedObjects) > Predicate) const;
 			void IterateImportedAssets(int32 SourceIndex, TFunction< void(const TArray<FImportedObjectInfo>& ImportedObjects) > Callback) const;
 			void IterateImportedAssetsPerSourceIndex(TFunction< void(int32 SourceIndex, const TArray<FImportedObjectInfo>& ImportedObjects) > Callback) const;
@@ -768,6 +768,12 @@ public:
 	/** Delete the specified AsyncHelper and remove it from the array that was holding it. */
 	INTERCHANGEENGINE_API void ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
 
+	/**
+	 * Return a pointer to an FImportAsyncHelper that is the specified UniqueId. Return an empty shared pointer if the unique id is not matching any async helper
+	 * The return asynchelper should be release before the end of the import process to make sure all resource are release when the import is completed.
+	 */
+	INTERCHANGEENGINE_API TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> GetAsyncHelper(int32 UniqueId);
+
 	/*
 	 * Return the first translator that can translate the source data.
 	 * @Param SourceData - The source data that you want a translator for.
@@ -892,6 +898,15 @@ protected:
 	ImportInternal(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters, const UE::Interchange::EImportType ImportType);
 
 	TOptional<FString> ValidateReimportParameter(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters, bool bRunSynchronous);
+
+	int32 GetImportTaskCount() const;
+	TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> GetImportTaskForIndex(int32 Index) const;
+	TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> GetImportTaskForAsyncHelperUniqueId(int32 AsyncHelperUniqueId) const;
+	/* Return the index in the ImportTasks array */
+	int32 AddImportTask(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ImportTask);
+	void RemoveImportTask(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ImportTask);
+	void RemoveImportTask(int32 AsyncHelperUniqueId);
+
 private:
 
 	static bool bIsCreatingSingleton;
@@ -917,7 +932,10 @@ private:
 	//Ticker which is on only if we have some QueuedPostImportTasks
 	FTSTicker::FDelegateHandle	QueuedPostImportTasksTickerHandle;
 
+	/** Critical section to make the import tasks array thread safe */
+	mutable FCriticalSection ImportTasksLock;
 	//By using pointer, there is no issue if the array get resized.
+	UE_DEPRECATED(5.6, "Use the provided API to manipulate the Import tasks array. This array need to be thread safe")
 	TArray<TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> > ImportTasks;
 
 	TSharedPtr<FAsyncTaskNotification> Notification = nullptr;
