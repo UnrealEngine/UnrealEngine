@@ -41,17 +41,24 @@ void ConstructUVerseClassNoInit(
 		InClassVTableHelperCtorCaller,
 		MoveTemp(InCppClassStaticFunctions),
 		InSuperClassFn,
-		InWithinClassFn);
+		InWithinClassFn,
+		[](UVerseClass* VerseClass) {
+			VerseClass->SolClassFlags |= VCLASS_UHTNative;
+		});
 }
 
 void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FEnumParams& Params)
 {
-	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params);
+	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params, [](UVerseEnum* VerseEnum) {
+		EnumAddFlags(VerseEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
+	});
 }
 
 void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FStructParams& Params)
 {
-	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params);
+	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct) {
+		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
+	});
 }
 
 } // namespace Verse::CodeGen::Private

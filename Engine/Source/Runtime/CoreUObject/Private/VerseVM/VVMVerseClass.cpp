@@ -69,7 +69,6 @@ UVerseClass::UVerseClass(
 		InClassConstructor,
 		InClassVTableHelperCtorCaller,
 		MoveTemp(InCppClassStaticFunctions))
-	, SolClassFlags(VCLASS_UHTNative)
 {
 }
 

@@ -12,7 +12,6 @@
 
 UVerseEnum::UVerseEnum(const FObjectInitializer& ObjectInitialzer)
 	: UEnum(ObjectInitialzer)
-	, VerseEnumFlags(EVerseEnumFlags::UHTNative)
 {
 }
 

@@ -6669,12 +6669,12 @@ namespace UECodeGen_Private
 
 	void ConstructUEnum(UEnum*& OutEnum, const FEnumParams& Params)
 	{
-		ConstructUEnumHelper<UEnum>(OutEnum, Params);
+		ConstructUEnumHelper<UEnum>(OutEnum, Params, [](UEnum*) {});
 	}
 
 	void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params)
 	{
-		ConstructUScriptStructHelper<UScriptStruct>(OutStruct, Params);
+		ConstructUScriptStructHelper<UScriptStruct>(OutStruct, Params, [](UScriptStruct*) {});
 	}
 
 	void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params)

@@ -7277,7 +7277,8 @@ void GetPrivateStaticClassBody(
 		InClassVTableHelperCtorCaller,
 		MoveTemp(InCppClassStaticFunctions),
 		InSuperClassFn,
-		InWithinClassFn);
+		InWithinClassFn,
+		[](UClass*) {});
 }
 
 /*-----------------------------------------------------------------------------

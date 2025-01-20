@@ -34,8 +34,9 @@ void AddMetaData(UObject* Object, const FMetaDataPairParam* MetaDataArray, int32
  * @param InCppClassStaticFunctions Function pointers for the class's version of Unreal's reflected static functions
  * @param InSuperClassFn Super class function pointer
  * @param InWithinClassFn Within class function pointer
+ * *param InPostNewFn Invoked after the a new instance is created
  */
-template<typename UClassClass>
+template<typename UClassClass, typename PostNewFn>
 void ConstructUClassNoInitHelper(
 	const TCHAR* PackageName,
 	const TCHAR* Name,
@@ -50,7 +51,8 @@ void ConstructUClassNoInitHelper(
 	UClass::ClassVTableHelperCtorCallerType InClassVTableHelperCtorCaller,
 	FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions,
 	UClass::StaticClassFunctionType InSuperClassFn,
-	UClass::StaticClassFunctionType InWithinClassFn
+	UClass::StaticClassFunctionType InWithinClassFn,
+	PostNewFn&& InPostNewFn
 )
 {
 #if WITH_RELOAD
@@ -109,6 +111,7 @@ void ConstructUClassNoInitHelper(
 		);
 	check(NewClass);
 	ReturnClass = NewClass; // This must be done here or recursive calls cause problems
+	InPostNewFn(NewClass);
 
 	InitializePrivateStaticClass(
 		UClass::StaticClass,
@@ -123,8 +126,8 @@ void ConstructUClassNoInitHelper(
 	RegisterNativeFunc();
 }
 
-template<typename UEnumClass>
-void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params)
+template<typename UEnumClass, typename PostNewFn>
+void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params, PostNewFn&& InPostNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;
 
@@ -137,6 +140,7 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params)
 
 	UEnumClass* NewEnum = new (EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UEnumClass(FObjectInitializer());
 	OutEnum = NewEnum;
+	InPostNewFn(NewEnum);
 
 	TArray<TPair<FName, int64>> EnumNames;
 	EnumNames.Reserve(Params.NumEnumerators);
@@ -159,8 +163,8 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params)
 #endif
 }
 
-template<typename UScriptStructClass>
-void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const FStructParams& Params)
+template<typename UScriptStructClass, typename PostNewFn>
+void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const FStructParams& Params, PostNewFn&& InPostNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;
 	UScriptStruct* (*SuperFunc)() = Params.SuperFunc;
@@ -177,6 +181,7 @@ void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const FStructParams
 
 	UScriptStructClass* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStructClass(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.SizeOf, Params.AlignOf);
 	OutStruct = NewStruct;
+	InPostNewFn(NewStruct);
 
 	ConstructFProperties(NewStruct, Params.PropertyArray, Params.NumProperties);
 	NewStruct->StaticLink();

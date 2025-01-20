@@ -32,7 +32,6 @@ UVerseStruct::UVerseStruct(
 		InStructFlags,
 		ExplicitSize,
 		ExplicitAlignment)
-	, VerseClassFlags(VCLASS_UHTNative)
 {
 	// Mark this instance in such a way to prevent the loader from loading this UHT generated VNI object
 	SetFlags(RF_WasLoaded | RF_LoadCompleted);

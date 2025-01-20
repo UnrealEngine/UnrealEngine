@@ -36,7 +36,7 @@ public:
 	UVerseEnum(const FObjectInitializer& ObjectInitialzer);
 
 	UPROPERTY()
-	EVerseEnumFlags VerseEnumFlags;
+	EVerseEnumFlags VerseEnumFlags = EVerseEnumFlags::None;
 
 	UPROPERTY()
 	FUtf8String QualifiedName;
