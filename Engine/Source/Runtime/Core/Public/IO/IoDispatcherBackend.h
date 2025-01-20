@@ -136,7 +136,7 @@ struct FIoRequestListTraits
 
 } // namespace UE::Private
 
-using FIoRequestList = TInstrusiveList<UE::Private::FIoRequestListTraits>;
+using FIoRequestList = TIntrusiveList<UE::Private::FIoRequestListTraits>;
 
 DECLARE_DELEGATE(FWakeUpIoDispatcherThreadDelegate);
 
