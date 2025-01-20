@@ -99,13 +99,52 @@ struct NANITEDISPLACEDMESH_API FNaniteDisplacedMeshParams
 
 	void ClearInvalidAssetsForDisplacement();
 
-	// Does the settings would result in the creation of some rendering data
+	/*
+	 * Does the settings would result in the creation of some rendering data
+	 */
 	bool IsDisplacementRequired() const;
 
 	static bool CanUseAssetForDisplacement(const UObject* InAsset);
 
 #endif // WITH_EDITORONLY_DATA
 };
+
+#if WITH_EDITOR && WITH_EDITORONLY_DATA
+struct NANITEDISPLACEDMESH_API FValidatedNaniteDisplacedMeshParams
+{
+	FValidatedNaniteDisplacedMeshParams(const FNaniteDisplacedMeshParams& InParams)
+		: ValidatedParams(InParams)
+	{
+		ValidatedParams.ClearInvalidAssetsForDisplacement();
+	}
+
+	FValidatedNaniteDisplacedMeshParams(FNaniteDisplacedMeshParams&& InParams)
+		: ValidatedParams(MoveTemp(InParams))
+	{
+		ValidatedParams.ClearInvalidAssetsForDisplacement();
+	}
+
+	/*
+	 * Does the settings would result in the creation of some rendering data
+	 */
+	bool IsDisplacementRequired() const;
+
+	operator const FNaniteDisplacedMeshParams&() const
+	{
+		return ValidatedParams;
+	}
+
+	// Consume the validated nanite displaced mesh params
+	FNaniteDisplacedMeshParams ConvertToNaniteDisplacedMeshParams()
+	{
+		return MoveTemp(ValidatedParams);
+	}
+
+private:
+	FNaniteDisplacedMeshParams ValidatedParams;
+};
+
+#endif //WITH_EDITOR && WITH_EDITORONLY_DATA
 
 struct FNaniteData
 {

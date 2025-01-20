@@ -8,12 +8,14 @@
 #include "NaniteDisplacedMeshLog.h"
 
 #include "AssetToolsModule.h"
+#include "Containers/StringFwd.h"
 #include "DerivedDataBuildVersion.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
+#include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
 
 #include "Rendering/NaniteResources.h"
@@ -67,6 +69,11 @@ UObject* UNaniteDisplacedMeshFactory::FactoryCreateNew(UClass* Class, UObject* I
 
 UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDisplacedMesh, const FNaniteDisplacedMeshParams& InParameters, const FString& DisplacedMeshFolder, ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting, bool* bOutCreatedNewMesh)
 {
+	return LinkDisplacedMeshAsset(ExistingDisplacedMesh, FValidatedNaniteDisplacedMeshParams(InParameters), DisplacedMeshFolder, LinkDisplacedMeshAssetSetting, bOutCreatedNewMesh);
+}
+
+UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDisplacedMesh, FValidatedNaniteDisplacedMeshParams&& InParameters, const FString& DisplacedMeshFolder, ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting, bool* bOutCreatedNewMesh)
+{
 	checkf(GEditor, TEXT("There is no need to run that code if we don't have the editor"));
 
 	if (bOutCreatedNewMesh)
@@ -74,10 +81,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		*bOutCreatedNewMesh = false;
 	}
 
-	FNaniteDisplacedMeshParams CleanedParamerters = InParameters;
-	CleanedParamerters.ClearInvalidAssetsForDisplacement();
-
-	if (!CleanedParamerters.IsDisplacementRequired())
+	if (!InParameters.IsDisplacementRequired())
 	{
 		return nullptr;
 	}
@@ -85,7 +89,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 	FNaniteDisplacedMeshEditorModule& NaniteDisplacedMeshEditorModule = FNaniteDisplacedMeshEditorModule::GetModule();
 	if (NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.IsBound())
 	{
-		return NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.Execute(CleanedParamerters, DisplacedMeshFolder, LinkDisplacedMeshAssetSetting);
+		return NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.Execute(InParameters, DisplacedMeshFolder, LinkDisplacedMeshAssetSetting);
 	}
 
 	using namespace UE::NaniteDisplacedMesh;
@@ -102,7 +106,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			// Persistent asset
 			if (bCanLinkAgainstPresistentAsset)
 			{
-				if (ExistingDisplacedMesh->Parameters == CleanedParamerters)
+				if (ExistingDisplacedMesh->Parameters == InParameters)
 				{
 					return ExistingDisplacedMesh;
 				}
@@ -113,7 +117,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			// Transient asset
 			if (bCanLinkAgainstTransientAsset)
 			{
-				if (ExistingDisplacedMesh->Parameters == CleanedParamerters)
+				if (ExistingDisplacedMesh->Parameters == InParameters)
 				{
 					return ExistingDisplacedMesh;
 				}
@@ -123,7 +127,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 	// Either the displaced mesh asset is stale (wrong permutation), or it is null.
 	// In either case, find or create the correct displaced mesh asset permutation.
-	FString DisplacedMeshName = GenerateLinkedDisplacedMeshAssetName(CleanedParamerters);
+	FString DisplacedMeshName = GenerateLinkedDisplacedMeshAssetName(InParameters);
 
 	// Generate unique asset path
 	FString DisplacedAssetPath = FPaths::Combine(DisplacedMeshFolder, DisplacedMeshName);
@@ -138,7 +142,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 			// The asset path may match, but someone could have (incorrectly) directly modified the parameters
 			// on the displaced mesh asset.
-			if (LoadedDisplacedMesh->Parameters == CleanedParamerters)
+			if (LoadedDisplacedMesh->Parameters == InParameters)
 			{
 				return LoadedDisplacedMesh;
 			}
@@ -155,10 +159,10 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 				);
 
 				// If this check assert we will need to update how we generate the id because we have a hash collision.
-				check(LoadedDisplacedMeshId != GetAggregatedIdString(CleanedParamerters));
+				check(LoadedDisplacedMeshId != GetAggregatedIdString(InParameters));
 
 				LoadedDisplacedMesh->PreEditChange(nullptr);
-				LoadedDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
+				LoadedDisplacedMesh->Parameters = InParameters.ConvertToNaniteDisplacedMeshParams();
 				LoadedDisplacedMesh->bIsEditable = false;
 				LoadedDisplacedMesh->PostEditChange();
 
@@ -211,7 +215,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		// We want the garbage collector to be able to clean the temp assets when they are no longer referred
 		TempNaniteDisplacedMesh->ClearFlags(RF_Standalone);
 		TempNaniteDisplacedMesh->bIsEditable = false;
-		TempNaniteDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
+		TempNaniteDisplacedMesh->Parameters = InParameters.ConvertToNaniteDisplacedMeshParams();
 		TempNaniteDisplacedMesh->PostEditChange();
 
 		if (bOutCreatedNewMesh)
@@ -231,7 +235,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		if (UObject* Asset = AssetTools.CreateAsset(DisplacedMeshName, DisplacedMeshFolder, UNaniteDisplacedMesh::StaticClass(), DisplacedMeshFactory.Get()))
 		{
 			UNaniteDisplacedMesh* NewDisplacedMesh = CastChecked<UNaniteDisplacedMesh>(Asset);
-			NewDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
+			NewDisplacedMesh->Parameters = InParameters.ConvertToNaniteDisplacedMeshParams();
 
 			if (UEditorLoadingAndSavingUtils::SavePackages({ NewDisplacedMesh->GetPackage() }, /*bOnlyDirty=*/ false))
 			{
@@ -259,9 +263,54 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 	return nullptr;
 }
 
-NANITEDISPLACEDMESHEDITOR_API const TCHAR* LinkedDisplacedMeshAssetNamePrefix = TEXT("NaniteDisplacedMesh_");
+FString GetSuggestedDisplacedMeshFolder(const FString& InSubPathForDisplacedMesh, const FValidatedNaniteDisplacedMeshParams& InParameters)
+{
+	if (InParameters.IsDisplacementRequired())
+	{
+		const FNaniteDisplacedMeshParams& Params = InParameters;
+		if (const UPackage* Package = Params.BaseMesh->GetPackage())
+		{
+			const FString Path = Package->GetName();
+			FStringView MountPath = FPathViews::GetMountPointNameFromPath(Path, nullptr, false);
+			if (MountPath.Len() < Path.Len())
+			{
+				MountPath = FStringView(MountPath.GetData(), MountPath.Len() + 1);
+			}
 
-NANITEDISPLACEDMESHEDITOR_API FString GenerateLinkedDisplacedMeshAssetName(const FNaniteDisplacedMeshParams& InParameters)
+			for (const FNaniteDisplacedMeshDisplacementMap& DisplacementMap : Params.DisplacementMaps)
+			{
+				if (DisplacementMap.Texture)
+				{
+					if (const UPackage* TexturePackage = DisplacementMap.Texture->GetPackage())
+					{
+						const FString TexturePackagePath = TexturePackage->GetPathName();
+						if (!FStringView(TexturePackagePath).StartsWith(MountPath))
+						{
+							MountPath.Reset();
+							break;
+						}
+					}
+				}
+			}
+
+			if (!MountPath.IsEmpty())
+			{
+				FString Output;
+				Output.Reserve(MountPath.Len() + InSubPathForDisplacedMesh.Len());
+				Output.Append(MountPath);
+				Output.Append(InSubPathForDisplacedMesh);
+				return Output;
+			}
+
+		}
+	}
+
+	return FString();
+}
+
+const TCHAR* LinkedDisplacedMeshAssetNamePrefix = TEXT("NaniteDisplacedMesh_");
+
+FString GenerateLinkedDisplacedMeshAssetName(const FNaniteDisplacedMeshParams& InParameters)
 {
 	TStringBuilder<512> StringBuilder;
 

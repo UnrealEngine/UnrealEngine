@@ -485,7 +485,7 @@ UNaniteDisplacedMesh* UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMes
 		Module.OnLinkDisplacedMeshOverride.Unbind();
 
 		bool bCreatedNewAsset = false;
-		UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(nullptr, Parameters, Folder, ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset, &bCreatedNewAsset);
+		UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(nullptr, FValidatedNaniteDisplacedMeshParams(Parameters), Folder, ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset, &bCreatedNewAsset);
 		if (NaniteDisplacedMesh != nullptr)
 		{
 			const FString PackageName = NaniteDisplacedMesh->GetPackage()->GetPathName();
@@ -511,7 +511,7 @@ UNaniteDisplacedMesh* UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMes
 		FNaniteDisplacedMeshEditorModule& Module = FNaniteDisplacedMeshEditorModule::GetModule();
 		Module.OnLinkDisplacedMeshOverride.Unbind();
 
-		UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(nullptr, Parameters, Folder, LinkDisplacedMeshAssetSetting);
+		UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(nullptr, FValidatedNaniteDisplacedMeshParams(Parameters), Folder, LinkDisplacedMeshAssetSetting);
 	
 		Module.OnLinkDisplacedMeshOverride.BindUObject(this, &UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMesh);
 		return NaniteDisplacedMesh;

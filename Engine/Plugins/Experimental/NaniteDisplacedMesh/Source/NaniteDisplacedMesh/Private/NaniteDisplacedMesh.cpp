@@ -31,7 +31,7 @@
 #endif
 
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_EDITORONLY_DATA
 
 namespace UE::NaniteDisplacedMesh::Private
 {
@@ -630,6 +630,23 @@ bool FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(const UObject* InAss
 		}
 	}
 	else
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FValidatedNaniteDisplacedMeshParams::IsDisplacementRequired() const
+{
+	// We always need a valid base mesh for displacement, and non-zero magnitude on at least one displacement map
+	bool bApplyDisplacement = false;
+	for (const FNaniteDisplacedMeshDisplacementMap& DisplacementMap : ValidatedParams.DisplacementMaps)
+	{
+		bApplyDisplacement = bApplyDisplacement || (DisplacementMap.Magnitude > 0.0f && IsValid(DisplacementMap.Texture));
+	}
+
+	if (!IsValid(ValidatedParams.BaseMesh) || !bApplyDisplacement || ValidatedParams.RelativeError <= 0.0f)
 	{
 		return false;
 	}

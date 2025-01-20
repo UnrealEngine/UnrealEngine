@@ -7,6 +7,7 @@
 
 class UNaniteDisplacedMesh;
 struct FNaniteDisplacedMeshParams;
+struct FValidatedNaniteDisplacedMeshParams;
 
 UCLASS(hidecategories = Object)
 class NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMeshFactory : public UFactory
@@ -31,6 +32,7 @@ enum class ELinkDisplacedMeshAssetSetting : uint8
 	LinkAgainstExistingPersistentAsset,
 };
 
+UE_DEPRECATED(5.6, "Use the other override with the FValidatedNaniteDisplacedMeshParams as second the argument type instead")
 NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMesh* LinkDisplacedMeshAsset(
 	UNaniteDisplacedMesh* ExistingDisplacedMesh,
 	const FNaniteDisplacedMeshParams& InParameters,
@@ -38,6 +40,20 @@ NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMesh* LinkDisplacedMeshAsset(
 	ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting = ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset,
 	bool* bOutCreatedNewMesh = nullptr
 );
+
+NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMesh* LinkDisplacedMeshAsset(
+	UNaniteDisplacedMesh* ExistingDisplacedMesh,
+	FValidatedNaniteDisplacedMeshParams&& InParameters,
+	const FString& DisplacedMeshFolder,
+	ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting = ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset,
+	bool* bOutCreatedNewMesh = nullptr
+);
+
+/**
+ * Suggest a path to store the displaced base on if the asset used to generate the mesh all live in the same plugin.
+ * @return A non empty string if it has a folder suggestion for the displaced mesh
+ */
+NANITEDISPLACEDMESHEDITOR_API FString GetSuggestedDisplacedMeshFolder(const FString& InSubPathForDisplacedMesh, const FValidatedNaniteDisplacedMeshParams& InParameters);
 
 extern NANITEDISPLACEDMESHEDITOR_API const TCHAR* LinkedDisplacedMeshAssetNamePrefix;
 
