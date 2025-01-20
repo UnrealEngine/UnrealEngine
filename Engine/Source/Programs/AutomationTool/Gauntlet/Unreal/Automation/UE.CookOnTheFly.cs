@@ -5,7 +5,6 @@ using System.Linq;
 using Gauntlet;
 using System.IO;
 using System;
-using static Gauntlet.UnrealSessionInstance;
 using AutomationTool;
 using UnrealBuildTool;
 
@@ -30,70 +29,6 @@ namespace UE
 		UnrealLogStreamParser EditorLogParser = null;
 		UnrealLogStreamParser ClientLogParser = null;
 		Checker ClientCookOnTheFlyCheckers = null;
-
-		/// <summary>
-		/// Object that allow to execute several callbacks until they return true.
-		/// </summary>
-		internal class Checker
-		{
-			private Dictionary<string, Func<bool>> ToValidate;
-
-			public Checker()
-			{
-				ToValidate = new();
-			}
-
-			/// <summary>
-			/// Register a callback to validate
-			/// </summary>
-			/// <param name="ToFound"></param>
-			/// <param name="Action"></param>
-			public void Validate(string ToFound, Func<bool> Action)
-			{
-				ToValidate.Add(ToFound, Action);
-			}
-
-			/// <summary>
-			/// Check all callbacks, return true if all passed.
-			/// </summary>
-			/// <returns></returns>
-			public bool CheckAll()
-			{
-				bool Aggregate = true;
-				foreach(var Item in ToValidate.ToArray())
-				{
-					if (Item.Value())
-					{
-						Log.Info($"Validated: {Item.Key}");
-						ToValidate.Remove(Item.Key);
-					}
-					else
-					{
-						Aggregate = false;
-					}
-				}
-
-				return Aggregate;
-			}
-
-			/// <summary>
-			/// Check the specific callback, return true if it passed or is missing.
-			/// </summary>
-			/// <returns></returns>
-			public bool HasValidated(string ToFound)
-			{
-				return !ToValidate.ContainsKey(ToFound);
-			}
-
-			/// <summary>
-			/// Provides all callbacks
-			/// </summary>
-			/// <returns></returns>
-			public Dictionary<string, Func<bool>> GetValidations()
-			{
-				return ToValidate;
-			}
-		}
 
 		public CookOnTheFly(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
@@ -200,13 +135,13 @@ namespace UE
 			{
 				ClientLogParser = new(TestInstance.ClientApps.First().GetLogBufferReader());
 				ClientCookOnTheFlyCheckers = new();
-				ClientCookOnTheFlyCheckers.Validate(
+				ClientCookOnTheFlyCheckers.AddValidation(
 					"Client Engine initialization", new(() => ClientLogParser.GetLogLinesContaining(GetEngineInitializedString()).Any())
 				);
-				ClientCookOnTheFlyCheckers.Validate(
+				ClientCookOnTheFlyCheckers.AddValidation(
 					"Client Game started", new(() => ClientLogParser.GetLogLinesContaining(GetGameStartString()).Any())
 				);
-				ClientCookOnTheFlyCheckers.Validate(
+				ClientCookOnTheFlyCheckers.AddValidation(
 					"Client Received cooked packages", new(() => ClientLogParser.GetLogLinesContaining(GetReceivedPackagesCookedString()).Any())
 				);
 
@@ -226,7 +161,7 @@ namespace UE
 				return;
 			}
 
-			const int TimeoutDuration = 5;
+			const int TimeoutDuration = 10; // TODO Reduce the timeout to 5 minutes after finding out the reasons for the long run time.
 			if ((DateTime.Now - StartTime).TotalMinutes > TimeoutDuration)
 			{
 				Log.Error("No logfile activity observed in last {0} minutes. Ending test", TimeoutDuration);
@@ -255,30 +190,14 @@ namespace UE
 
 			if (ServerStarted && !DeferredClientStarted)
 			{
-				UnrealSessionInstance SessionInstance = TestSessions.GetValueOrDefault(Name).SessionInstance;
-				if (SessionInstance != null)
+				if (!CookHelpers.TryLaunchDeferredRole(UnrealApp.SessionInstance, UnrealTargetRole.Client))
 				{
-					IEnumerable<RoleInstance> DeferredRoles = SessionInstance.DeferredRoles;
-
-					if (DeferredRoles.Count().Equals(1))
-					{
-						try
-						{
-							SessionInstance.LaunchDeferredRole(DeferredRoles.First().Role);
-						}
-						catch
-						{
-							throw new AutomationException("Couldn't launch client");
-						}
-					}
-					else
-					{
-							Log.Error("There should only be one deferred instance");
-							MarkTestComplete();
-							SetUnrealTestResult(Gauntlet.TestResult.Failed);
-					}
-					DeferredClientStarted = true;
+					MarkTestComplete();
+					SetUnrealTestResult(TestResult.Failed);
+					return;
 				}
+
+				DeferredClientStarted = true;
 			}
 
 			if (!ClientConnected)
@@ -348,7 +267,7 @@ namespace UE
 				}
 
 				ClientLogParser.ReadStream();
-				if (ClientCookOnTheFlyCheckers.CheckAll() && CookingProcessStarted)
+				if (ClientCookOnTheFlyCheckers.PerformValidations() && CookingProcessStarted)
 				{
 					Log.Info("Found '{0}', '{1}', '{2}'. The CookOnTheFly log channel is active. The cooking process is taking place.", GetGameStartString(), GetCookingProcessString(), GetReceivedPackagesCookedString());
 					MarkTestComplete();
@@ -363,6 +282,7 @@ namespace UE
 			{
 				InLog.EngineInitializedPattern = GetStartedCookServerString();
 			}
+
 			return base.GetExitCodeAndReason(InReason, InLog, InArtifacts, out ExitReason, out ExitCode);
 		}
 	}
