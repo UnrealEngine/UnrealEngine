@@ -117,7 +117,8 @@ public class EOSSDK : ModuleRules
 				return "EOSSDK";
             }
 			
-			return String.Format("EOSSDK-{0}-Shipping", EOSSDKPlatformName);
+			string ArchSuffix = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";		
+			return String.Format("EOSSDK-{0}-Shipping{1}", EOSSDKPlatformName, ArchSuffix);
 		}
 	}
 

@@ -1203,12 +1203,6 @@ namespace UnrealBuildTool
 							"MediaIOFramework",
 							"Composure",
 
-							// EOSSDK
-							"Fab",
-							"EOSReservedHooks",
-							"OnlineSubsystemEOS",
-							"OnlineServicesEOS",
-
 							// sce lib
 							"WinDualShock",
 						});
