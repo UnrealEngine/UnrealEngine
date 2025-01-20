@@ -23,6 +23,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Component Settings|Tags", meta = (DisplayAfter = "ComponentClass"))
 	TArray<FName> ComponentTags;
 
+	UPROPERTY(EditAnywhere, Category="Component Settings|Tags", meta = (DisplayAfter = "ComponentTags", Tooltip="Comma-separated tag list. Normally should be left empty, and used as a property override instead."))
+	FString AdditionalCommaSeparatedTags;
+
 	PCG_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
 

@@ -2,6 +2,8 @@
 
 #include "MeshSelectors/PCGISMDescriptor.h"
 
+#include "Helpers/PCGHelpers.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGISMDescriptor)
@@ -29,6 +31,13 @@ void FPCGSoftISMComponentDescriptor::InitFrom(const UStaticMeshComponent* Compon
 void FPCGSoftISMComponentDescriptor::InitComponent(UInstancedStaticMeshComponent* ISMComponent) const
 {
 	ISMComponent->ComponentTags = ComponentTags;
+
+	const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(AdditionalCommaSeparatedTags);
+	for (const FString& AdditionalTag : AdditionalTags)
+	{
+		ISMComponent->ComponentTags.Emplace(AdditionalTag);
+	}
+
 	Super::InitComponent(ISMComponent);
 }
 

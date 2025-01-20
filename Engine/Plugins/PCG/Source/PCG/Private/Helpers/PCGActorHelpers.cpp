@@ -103,6 +103,12 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 		{
 			ISMC->ComponentTags.AddUnique(ComponentTag);
 		}
+
+		const TArray<FString> AdditionalComponentTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(InParams.Descriptor.AdditionalCommaSeparatedTags);
+		for (const FString& AdditionalComponentTag : AdditionalComponentTags)
+		{
+			ISMC->ComponentTags.AddUnique(FName(AdditionalComponentTag));
+		}
 	};
 
 	// If the component class is invalid, default to HISM.
