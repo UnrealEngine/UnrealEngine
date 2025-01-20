@@ -116,7 +116,12 @@ namespace UE::PixelStreaming2
 			FAVResult DecodeResult;
 			if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
 			{
-				FResolvableVideoResourceRHI& DecoderResource = VideoResources.GetOrCreate();
+				// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping.
+				// Note: GetOrCreate currently has a sync issue where old frames are displayed.
+				// By flip flopping VideoResourceIndex, old frames may be overwritten with a new frame texture.
+				// This results in low latency but overwritten frames and resolves old frames accidentally being shown out of order.
+				// FResolvableVideoResourceRHI& DecoderResource = VideoResources.GetOrCreate();
+				FResolvableVideoResourceRHI& DecoderResource = VideoResourcesRHI[VideoResourceIndex++ % 2];
 				DecodeResult = Decoder->ReceiveFrame(DecoderResource);
 
 				if (DecodeResult.IsSuccess())
@@ -126,7 +131,12 @@ namespace UE::PixelStreaming2
 			}
 			else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
 			{
-				FResolvableVideoResourceCPU& DecoderResource = VideoResources.GetOrCreate();
+				// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping.
+				// Note: GetOrCreate currently has a sync issue where old frames are displayed.
+				// By flip flopping VideoResourceIndex, old frames may be overwritten with a new frame texture.
+				// This results in low latency but overwritten frames and resolves old frames accidentally being shown out of order.
+				// FResolvableVideoResourceCPU& DecoderResource = VideoResources.GetOrCreate();
+				FResolvableVideoResourceCPU& DecoderResource = VideoResourcesCPU[VideoResourceIndex++ % 2];
 				DecodeResult = Decoder->ReceiveFrame(DecoderResource);
 
 				if (DecodeResult.IsSuccess())

@@ -90,8 +90,14 @@ namespace UE::PixelStreaming2
 								 // We only support RHI and CPU resources so if we create one that isn't this type it will error (on purpose)
 								 void>::type>::type; 
 
-		ResourcePoolType VideoResources;
+		// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping
+		// ResourcePoolType VideoResources;
 		// clang-format on
+
+		// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping
+		TStaticArray<FResolvableVideoResourceRHI, 2> VideoResourcesRHI;
+		TStaticArray<FResolvableVideoResourceCPU, 2> VideoResourcesCPU;
+		std::atomic<uint32>							 VideoResourceIndex;
 
 	private:
 		bool LateInitDecoder();
