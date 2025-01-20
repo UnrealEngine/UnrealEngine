@@ -60,8 +60,8 @@ Name | Description
 `build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
 `compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `ddc` | [EmptyPluginConfig](#emptypluginconfig)<br>Configuration for the ddc plugin
-`experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 `symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
@@ -421,45 +421,6 @@ Name | Description
 Empty implementation of
 
 
-## ExperimentalConfig
-
-Configuration for the experimental plugin
-
-Name | Description
----- | -----------
-`slack` | [SlackConfig](#slackconfig)<br>Configuration for sending experimental Job Summary Slack notifications
-
-## SlackConfig
-
-Configuration for the experimental Slack notifications
-
-Name | Description
----- | -----------
-`jobNotifications` | [JobNotificationConfig](#jobnotificationconfig)`[]`<br>List of configurations for sending out job summary notifications
-
-## JobNotificationConfig
-
-Configuration for the job notification
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>Whether or not the current configuration is enabled
-`template` | `string`<br>Identifier of the template this notification applies to
-`platformPattern` | `string`<br>Regex pattern of the platforms this notification will include
-`notificationFormats` | [NotificationFormatConfig](#notificationformatconfig)`[]`<br>List of formats to be applied for this notification
-`channels` | `string[]`<br>List of Slack channel or user identifiers the notification will be sent to
-`streams` | `string[]`<br>List of streams this notification will be used for
-
-## NotificationFormatConfig
-
-Configuration for the format of the notification group
-
-Name | Description
----- | -----------
-`group` | `string`<br>Name of the group
-`stepPattern` | `string`<br>Regex pattern to determine if a job step belongs within the group
-`alternativePlatformPattern` | `string`<br>Optional regex pattern to override the
-
 ## SecretsConfig
 
 Configuration for the secrets system
@@ -498,6 +459,45 @@ Name | Description
 ---- | -----------
 `Text` | Secret is a plain text value which will be stored using the external secret key
 `Json` | Secret is a JSON formatted string containing key/value pairs
+
+## ExperimentalConfig
+
+Configuration for the experimental plugin
+
+Name | Description
+---- | -----------
+`slack` | [SlackConfig](#slackconfig)<br>Configuration for sending experimental Job Summary Slack notifications
+
+## SlackConfig
+
+Configuration for the experimental Slack notifications
+
+Name | Description
+---- | -----------
+`jobNotifications` | [JobNotificationConfig](#jobnotificationconfig)`[]`<br>List of configurations for sending out job summary notifications
+
+## JobNotificationConfig
+
+Configuration for the job notification
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>Whether or not the current configuration is enabled
+`template` | `string`<br>Identifier of the template this notification applies to
+`platformPattern` | `string`<br>Regex pattern of the platforms this notification will include
+`notificationFormats` | [NotificationFormatConfig](#notificationformatconfig)`[]`<br>List of formats to be applied for this notification
+`channels` | `string[]`<br>List of Slack channel or user identifiers the notification will be sent to
+`streams` | `string[]`<br>List of streams this notification will be used for
+
+## NotificationFormatConfig
+
+Configuration for the format of the notification group
+
+Name | Description
+---- | -----------
+`group` | `string`<br>Name of the group
+`stepPattern` | `string`<br>Regex pattern to determine if a job step belongs within the group
+`alternativePlatformPattern` | `string`<br>Optional regex pattern to override the
 
 ## StorageConfig
 
