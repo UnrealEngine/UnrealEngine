@@ -650,25 +650,13 @@ bool UChildActorComponent::IsChildActorReplicated() const
 	return (bChildActorClassReplicated || bChildActorTemplateReplicated);
 }
 
-bool UChildActorComponent::IsBeingRemovedFromLevel() const
+bool UChildActorComponent::IsLevelBeingRemoved() const
 {
 	if (AActor* MyOwner = GetOwner())
 	{
 		if (ULevel* MyLevel = MyOwner->GetLevel())
 		{
-			if (MyLevel->bIsBeingRemoved)
-			{
-				return true;
-			}
-
-#if WITH_EDITOR
-			// In the editor, the child actor can already be removed from the world if the component owner was removed first
-			UWorld* MyWorld = MyLevel->GetWorld();
-			if (MyWorld && !MyWorld->IsGameWorld() && !MyLevel->Actors.Contains(ChildActor))
-			{
-				return true;
-			}
-#endif
+			return MyLevel->bIsBeingRemoved;
 		}
 	}
 
@@ -695,7 +683,7 @@ void UChildActorComponent::OnChildActorDestroyed(AActor* Actor)
 		return;
 	}
 
-	if (Actor && (Actor->HasAuthority() || !IsChildActorReplicated()) && !IsBeingRemovedFromLevel())
+	if (Actor && (Actor->HasAuthority() || !IsChildActorReplicated()) && !IsLevelBeingRemoved())
 	{
 		UWorld* World = Actor->GetWorld();
 		// World may be nullptr during shutdown
@@ -918,7 +906,7 @@ void UChildActorComponent::DestroyChildActor()
 	// If the level is being removed then don't destroy the child actor so re-adding it doesn't
 	// need to create a new actor
 
-	if (ChildActor && (ChildActor->HasAuthority() || !IsChildActorReplicated()) && !IsBeingRemovedFromLevel())
+	if (ChildActor && (ChildActor->HasAuthority() || !IsChildActorReplicated()) && !IsLevelBeingRemoved())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_DestroyChildActor);
 

@@ -228,7 +228,7 @@ public:
 private:
 	ENGINE_API bool IsChildActorReplicated() const;
 
-	ENGINE_API bool IsBeingRemovedFromLevel() const;
+	ENGINE_API bool IsLevelBeingRemoved() const;
 
 	UFUNCTION()
 	void OnRep_ChildActor();
