@@ -115,7 +115,7 @@ protected:
 	bool bRandomTimeOffset = false;
 
 	/** Seed to generate per property time offset */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(EditCondition="bRandomTimeOffset"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Seed, EditCondition="bRandomTimeOffset"))
 	int32 Seed = 0;
 
 private:
