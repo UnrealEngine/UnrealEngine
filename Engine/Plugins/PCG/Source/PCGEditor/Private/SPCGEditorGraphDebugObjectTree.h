@@ -57,6 +57,7 @@ public:
 	virtual const UObject* GetObject() const  = 0;
 	virtual const UPCGGraph* GetPCGGraph() const { return nullptr; }
 	virtual bool IsLoopIteration() const { return false; }
+	virtual const FSlateBrush* GetIcon() const;
 
 	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
@@ -84,6 +85,7 @@ public:
 	virtual UPCGComponent* GetPCGComponent() const override { return nullptr; }
 	virtual const UObject* GetObject() const override { return Actor.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
+	virtual const FSlateBrush* GetIcon() const override;
 
 protected:
 	virtual FPCGStack* GetMutablePCGStack() override { return &PCGStack; }
@@ -128,6 +130,13 @@ protected:
 	bool bIsDebuggable = false;
 };
 
+enum class EPCGEditorSubgraphNodeType : uint8
+{
+	StaticSubgraph = 0,
+	DynamicSubgraph,
+	LoopSubgraph
+};
+
 class FPCGEditorGraphDebugObjectItem_PCGSubgraph : public FPCGEditorGraphDebugObjectItem
 {
 public:
@@ -137,13 +146,13 @@ public:
 		const FPCGStack& InPCGStack,
 		bool bInIsDebuggable,
 		bool bInHasInspectionData,
-		bool bInIsDynamic)
+		EPCGEditorSubgraphNodeType InSubgraphType)
 		: FPCGEditorGraphDebugObjectItem(bInHasInspectionData)
 		, PCGNode(InPCGNode)
 		, PCGGraph(InPCGGraph)
 		, PCGStack(InPCGStack)
 		, bIsDebuggable(bInIsDebuggable)
-		, bIsDynamic(bInIsDynamic)
+		, SubgraphType(InSubgraphType)
 	{}
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
@@ -151,8 +160,9 @@ public:
 	virtual const UObject* GetObject() const override { return PCGNode.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual bool IsDebuggable() const override { return bIsDebuggable; }
-	virtual bool IsDynamic() const override { return bIsDynamic; }
+	virtual bool IsDynamic() const override { return SubgraphType != EPCGEditorSubgraphNodeType::StaticSubgraph; }
 	virtual const UPCGGraph* GetPCGGraph() const override { return PCGGraph.Get(); }
+	virtual const FSlateBrush* GetIcon() const override;
 
 protected:
 	virtual FPCGStack* GetMutablePCGStack() override { return &PCGStack; }
@@ -162,7 +172,7 @@ protected:
 
 	FPCGStack PCGStack;
 	bool bIsDebuggable = false;
-	bool bIsDynamic = false;
+	EPCGEditorSubgraphNodeType SubgraphType = EPCGEditorSubgraphNodeType::StaticSubgraph;
 };
 
 class FPCGEditorGraphDebugObjectItem_PCGLoopIndex : public FPCGEditorGraphDebugObjectItem
@@ -205,12 +215,16 @@ protected:
 class SPCGEditorGraphDebugObjectItemRow : public SCompoundWidget
 {
 public:
-	using FDoubleClickFunc = TFunction<void(FPCGEditorGraphDebugObjectItemPtr)>;
+	DECLARE_DELEGATE_OneParam(FPCGDebugObjectItemRowAction, const FPCGEditorGraphDebugObjectItemPtr&);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FPCGDebugObjectItemRowPredicate, const FPCGEditorGraphDebugObjectItemPtr&);
 
 	SLATE_BEGIN_ARGS(SPCGEditorGraphDebugObjectItemRow)
-		: _OnDoubleClickFunc()
 	{}
-		SLATE_ARGUMENT(FDoubleClickFunc, OnDoubleClickFunc)
+		SLATE_EVENT(FPCGDebugObjectItemRowAction, OnDoubleClick)
+		SLATE_EVENT(FPCGDebugObjectItemRowAction, OnJumpTo)
+		SLATE_EVENT(FPCGDebugObjectItemRowPredicate, CanJumpTo)
+		SLATE_EVENT(FPCGDebugObjectItemRowAction, OnFocus)
+		SLATE_EVENT(FPCGDebugObjectItemRowPredicate, CanFocus)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, FPCGEditorGraphDebugObjectItemPtr InItem);
@@ -219,11 +233,24 @@ public:
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 	//~End SWidget Interface
 
+	FReply FocusClicked() const;
+	FReply JumpToClicked() const;
+	bool IsJumpToEnabled() const;
+	bool IsFocusEnabled() const;
+
 private:
 	FPCGEditorGraphDebugObjectItemPtr Item;
-	
+
 	/** Invoked when the user double clicks on the row. */
-	FDoubleClickFunc DoubleClickFunc;
+	FPCGDebugObjectItemRowAction OnDoubleClick;
+	/** Invoked when the 'Jump To' action is clicked on the row buttons. */
+	FPCGDebugObjectItemRowAction OnJumpTo;
+	/** Invoked when the 'Go to node' action is clicked on the row buttons. */
+	FPCGDebugObjectItemRowAction OnFocus;
+	/** Controls whether the jump to button will be enabled or not. */
+	FPCGDebugObjectItemRowPredicate CanJumpTo;
+	/** Controls whether the 'go to node' button will be enabled or not. */
+	FPCGDebugObjectItemRowPredicate CanFocus;
 };
 
 class SPCGEditorGraphDebugObjectTree : public SCompoundWidget
@@ -285,7 +312,7 @@ private:
 	/** If the stack matches to an item, Expands the tree view to make that item visible and select it, and return true. Otherwise, return false. */
 	bool SetDebugObjectFromStack(const FPCGStack& InStack);
 	/** Expands the tree view to make an item visible and select it. */
-	void ExpandAndSelectDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem);
+	void ExpandAndSelectDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 
 	/** Expand the given row and select the deepest entry as the debug object if it is unambiguous (the only entry at its level in the tree). */
 	void ExpandAndSelectFirstLeafDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem);
@@ -295,6 +322,11 @@ private:
 	/** Jump-to context menu command. */
 	void ContextMenu_JumpToGraphInTree();
 	bool ContextMenu_JumpToGraphInTree_CanExecute() const;
+
+	void JumpToGraphInTree(const FPCGEditorGraphDebugObjectItemPtr& Item);
+	bool CanJumpToGraphInTree(const FPCGEditorGraphDebugObjectItemPtr& Item) const;
+	void FocusOnItem(const FPCGEditorGraphDebugObjectItemPtr& Item);
+	bool CanFocusOnItem(const FPCGEditorGraphDebugObjectItemPtr& Item) const;
 
 	TWeakPtr<FPCGEditor> PCGEditor;
 
@@ -313,18 +345,11 @@ private:
 	/** Used to retain item selection state across tree refreshes. */
 	FPCGStack SelectedStack;
 
-	/** Stack before it was culled so it's in the local state. */
-	FPCGStack SelectedStackBeforeCulling;
-
 	/** Used to retain item selection state across tree refreshes if the SelectedStack is invalidated (e.g. through BP reconstruction). */
 	TWeakObjectPtr<const UPCGGraph> SelectedGraph = nullptr;
 	TWeakObjectPtr<const AActor> SelectedOwner = nullptr;
 	uint32 SelectedGridSize = PCGHiGenGrid::UnboundedGridSize();
 	FIntVector SelectedGridCoord = FIntVector::ZeroValue;
 	TWeakObjectPtr<const UPCGComponent> SelectedOriginalComponent = nullptr;
-
-	/** The previous stack that the user selected. */
-	FPCGStack PreviouslySelectedStack;
-
 	TWeakObjectPtr<const UPCGNode> PCGNodeBeingInspected = nullptr;
 };

@@ -2840,8 +2840,10 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 			// If we're inspecting, we'll try to find a match in the stacks for subgraphs instead of relying on the static/template subgraph
 			if (GetStackBeingInspected() && DebugObjectTreeWidget)
 			{
-				DebugObjectTreeWidget->GetFirstStackFromSelection(PCGNode, /*Graph=*/nullptr, StackToInspect);
-				Object = const_cast<UPCGGraph*>(StackToInspect.GetGraphForCurrentFrame());
+				if (DebugObjectTreeWidget->GetFirstStackFromSelection(PCGNode, /*Graph=*/nullptr, StackToInspect))
+				{
+					Object = const_cast<UPCGGraph*>(StackToInspect.GetGraphForCurrentFrame());
+				}
 			}
 
 			if (Object)
