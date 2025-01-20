@@ -35,7 +35,7 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		EShaderPlatform ShaderPlatform;
 	};
 
-	FNiagaraSystemCompilationTask(FNiagaraCompilationTaskHandle InTaskHandle, UNiagaraSystem* InSystem);
+	FNiagaraSystemCompilationTask(FNiagaraCompilationTaskHandle InTaskHandle, UNiagaraSystem* InSystem, ENiagaraCompileRIParamMode InRIParamMode);
 
 	void Abort();
 
@@ -47,7 +47,7 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 	UE::Tasks::FTask BuildRapidIterationParametersAsync();
 	void BuildAndApplyRapidIterationParameters();
-	void IssueCompilationTasks();
+	UE::Tasks::FTask IssueCompilationTasks();
 	void IssuePostResultsProcessedTasks();
 	bool HasOutstandingCompileTasks() const;
 	FString GetDescription() const;
@@ -195,7 +195,6 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		FDDCTaskInfo DDCTaskInfo;
 
 		TUniquePtr<UE::Tasks::FTaskEvent> CompileResultsReadyEvent;
-		TUniquePtr<UE::Tasks::FTaskEvent> CompileResultsProcessedEvent;
 		TMap<FName, UNiagaraDataInterface*> NamedDataInterfaces;
 		TArray<FNiagaraVariable> BakedRapidIterationParameters; // todo - remove and have the data pulled directly from the precompile data
 		double TaskStartTime = 0;
@@ -242,6 +241,8 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 	int32 TasksAwaitingDDCGetResults = 0;
 	bool bCompileForEdit = false;
 
+	const ENiagaraCompileRIParamMode RIParamMode;
+
 	void Tick();
 	bool Poll(FNiagaraSystemAsyncCompileResults& Results) const;
 	bool CanRemove() const;
@@ -254,6 +255,7 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 	void GetAvailableCollections(TArray<FNiagaraCompilationNPCHandle>& OutCollections) const;
 
 	bool GenerateCompileMetaData() const;
+	const FGuid& GetCompilationTaskId() const;
 
 	UE::DerivedData::FRequestOwner DDCRequestOwner;
 
@@ -274,9 +276,13 @@ private:
 
 	TMap<TObjectKey<UNiagaraParameterCollection>, FNiagaraCompilationNPCHandle> DigestedParameterCollections;
 
-	UE::Tasks::FTaskEvent CompileCompletionEvent = UE::Tasks::FTaskEvent(UE_SOURCE_LOCATION);
+	UE::Tasks::FTask MasterCompilationTask;
 
 	bool bAborting = false;
 
 	bool bGenerateCompileMetaData = false;
+
+	// Guid just to track this specific compilation task.  Used in the DDC metadata to help see if in the case of a problem whether
+	// the data pulled from DDC all came from the same job.
+	FGuid CompilationTaskId;
 };

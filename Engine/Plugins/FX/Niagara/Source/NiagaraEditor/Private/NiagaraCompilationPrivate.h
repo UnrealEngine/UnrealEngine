@@ -343,3 +343,20 @@ protected:
 private:
 	TArray<TWeakObjectPtr<UNiagaraScriptSource>> TrackedScriptSourceCopies;
 };
+
+enum class ENiagaraCompileRIParamMode : uint8
+{
+	// the issue here is that we aren't strictly allowed to call ComputeVMCompilationId on the worker threads which leaves us in a
+	// state where we could have broken RI parameters.  We ensure that the RI parameters are up to date before we begin.  This is a
+	// costly operation, but sadly seems necessary for some content.
+	GameThread = 0,
+
+	// for now we need RI generation to be synchronous to match the behavior of the default
+	// compilation mode.  In the future we need to get RI preparation out of the compilation
+	// and instead we are provided with overridden RI values and don't need to feed back the
+	// entire list of RI parameters.
+	WorkerThread_Synchronous,
+
+	// desirable behavior that currently doesn't work
+	WorkerThread_Asynchronous,
+};

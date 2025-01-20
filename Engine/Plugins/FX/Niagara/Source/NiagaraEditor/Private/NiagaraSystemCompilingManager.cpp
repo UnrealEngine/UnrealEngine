@@ -7,10 +7,11 @@
 #include "NiagaraCompilationTasks.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraShaderType.h"
+#include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "ShaderCompiler.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
-#include "Misc/ScopeRWLock.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraCompilationManager"
 
@@ -102,11 +103,14 @@ FNiagaraShaderMapId BuildShaderMapId(FNiagaraShaderType* ShaderType, const ITarg
 	return ShaderMapId;
 }
 
-void EnsureTargetPlatformsLoaded(const FNiagaraSystemCompilationTask& CompilationTask)
+void EnsureGlobalsInitialized(const FNiagaraSystemCompilationTask& CompilationTask)
 {
 	// in order to work around the fact that the target platform API is not thread safe we need to make sure that the target platform and the
 	// various shader formats it handles has been initialized
 	GetTargetPlatformManagerRef().ShaderFormatVersion(TEXT("VVM_1_0"));
+
+	// additionally, make sure that some shader compiler internals are also initialized appropriately
+	GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory();
 }
 
 };
@@ -129,7 +133,12 @@ FTextFormat FNiagaraSystemCompilingManager::GetAssetNameFormat() const
 
 TArrayView<FName> FNiagaraSystemCompilingManager::GetDependentTypeNames() const
 {
-	return {};
+	static FName DependentTypeNames[] =
+	{
+		FShaderCompilingManager::GetStaticAssetTypeName(),
+	};
+
+	return TArrayView<FName>(DependentTypeNames);
 }
 
 int32 FNiagaraSystemCompilingManager::GetNumRemainingAssets() const
@@ -464,7 +473,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 			QueuedRequests.Add(RequestHandle);
 			CompilationTask = SystemRequestMap.Add(
 				RequestHandle,
-				MakeShared<FNiagaraSystemCompilationTask, ESPMode::ThreadSafe>(RequestHandle, System));
+				MakeShared<FNiagaraSystemCompilationTask, ESPMode::ThreadSafe>(RequestHandle, System, CompileOptions.RIParamMode));
 		}
 
 		CompilationTask->PrepareStartTime = FPlatformTime::Seconds();
@@ -481,7 +490,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 			CompilationTask->AddScript(ScriptToCompile.EmitterIndex, ScriptToCompile.Script, ScriptToCompile.CompileId, ScriptToCompile.bRequiresCompilation, ScriptToCompile.ShaderRequests);
 		}
 
-		NiagaraSystemCompilingManagerImpl::EnsureTargetPlatformsLoaded(*CompilationTask);
+		NiagaraSystemCompilingManagerImpl::EnsureGlobalsInitialized(*CompilationTask);
 
 		CompilationTask->QueueStartTime = FPlatformTime::Seconds();
 	}
@@ -538,6 +547,12 @@ void FNiagaraSystemCompilingManager::AbortSystemCompile(FNiagaraCompilationTaskH
 	{
 		TaskPtr->Abort();
 	}
+}
+
+void FNiagaraSystemCompilingManager::AdvanceAsyncTasks()
+{
+	GShaderCompilingManager->ProcessAsyncResults(true /*TimeSlice*/, false /*BlockOnGlobalShaderCompletion*/);
+	ProcessAsyncTasks(true /*bLimitExecutionTime*/);
 }
 
 void FNiagaraSystemCompilingManager::QueueGameThreadFunction(FGameThreadFunction GameThreadTask)
@@ -633,11 +648,6 @@ FNiagaraCompilationTaskHandle FNiagaraEditorModule::RequestCompileSystem(UNiagar
 	ParameterCollectionAssetCache.RefreshCache(!FUObjectThreadContext::Get().IsRoutingPostLoad /*bAllowLoading*/);
 	const TArray<TWeakObjectPtr<UNiagaraParameterCollection>>& Collections = ParameterCollectionAssetCache.Get();
 	CompileOptions.ParameterCollections = ParameterCollectionAssetCache.Get();
-
-	// the issue here is that we aren't strictly allowed to call ComputeVMCompilationId on the worker threads which leaves us in a
-	// state where we could have broken RI parameters.  We ensure that the RI parameters are up to date before we begin.  This is a
-	// costly operation, but sadly seems necessary for some content.
-	System->PrepareRapidIterationParametersForCompilation();
 
 	return FNiagaraSystemCompilingManager::Get().AddSystem(System, CompileOptions);
 }

@@ -21,6 +21,7 @@ public:
 		EShaderPlatform PreviewShaderPlatform = EShaderPlatform::SP_NumPlatforms;
 		ERHIFeatureLevel::Type PreviewFeatureLevel = ERHIFeatureLevel::Num;
 		bool bForced = false;
+		ENiagaraCompileRIParamMode RIParamMode = ENiagaraCompileRIParamMode::GameThread;
 	};
 
 	static FNiagaraSystemCompilingManager& Get();
@@ -28,6 +29,8 @@ public:
 	FNiagaraCompilationTaskHandle AddSystem(UNiagaraSystem* System, FCompileOptions CompileOptions);
 	bool PollSystemCompile(FNiagaraCompilationTaskHandle TaskHandle, bool bPeek, bool bWait, FNiagaraSystemAsyncCompileResults& Results);
 	void AbortSystemCompile(FNiagaraCompilationTaskHandle TaskHandle);
+
+	void AdvanceAsyncTasks();
 
 	using FGameThreadFunction = TFunction<void()>;
 	void QueueGameThreadFunction(FGameThreadFunction GameThreadTask);
