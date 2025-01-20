@@ -3161,4 +3161,40 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LotsOfObjectsCanBeFilteredOutViaHyste
 	}
 }
 
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwningConnectionIsSetProperly)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create object with subobject
+	UReplicatedTestObject* ServerObject1 = Server->CreateObject();
+	UReplicatedTestObject* ServerObject1SubObject = Server->CreateSubObject(ServerObject1->NetRefHandle, 0, 0);
+	Server->ReplicationSystem->SetOwningNetConnection(ServerObject1->NetRefHandle, Client->ConnectionIdOnServer);
+
+	Server->UpdateAndSend({Client});
+
+	// Delete subobject 
+	Server->DestroyObject(ServerObject1SubObject);
+	
+	// Create new subobject
+	ServerObject1SubObject = Server->CreateSubObject(ServerObject1->NetRefHandle, 0, 0);
+
+	// Update twice to have the subobject internal index available for reuse
+	Server->UpdateAndSend({Client});
+	Server->UpdateAndSend({Client});
+
+	// Create another object with subobject
+	UReplicatedTestObject* ServerObject2 = Server->CreateObject();
+	UReplicatedTestObject* ServerObject2SubObject = Server->CreateSubObject(ServerObject2->NetRefHandle, 0, 0);
+	Server->ReplicationSystem->SetOwningNetConnection(ServerObject2->NetRefHandle, Client->ConnectionIdOnServer);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify all objects have the correct owning connection
+	UE_NET_ASSERT_EQ(Server->ReplicationSystem->GetOwningNetConnection(ServerObject1->NetRefHandle), Client->ConnectionIdOnServer);
+	UE_NET_ASSERT_EQ(Server->ReplicationSystem->GetOwningNetConnection(ServerObject1SubObject->NetRefHandle), Client->ConnectionIdOnServer);
+
+	UE_NET_ASSERT_EQ(Server->ReplicationSystem->GetOwningNetConnection(ServerObject2->NetRefHandle), Client->ConnectionIdOnServer);
+	UE_NET_ASSERT_EQ(Server->ReplicationSystem->GetOwningNetConnection(ServerObject2SubObject->NetRefHandle), Client->ConnectionIdOnServer);
+}
+
 } // end namespace UE::Net::Private

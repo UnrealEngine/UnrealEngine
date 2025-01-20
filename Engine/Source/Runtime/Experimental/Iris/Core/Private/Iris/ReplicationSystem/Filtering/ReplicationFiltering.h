@@ -63,6 +63,9 @@ public:
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
 	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
+	/** Called when when one or more NetRefInternalIndices have been freed and can be re-assigned to new objects. */
+	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
+
 	/**
 	 * Executes group, owner and connection filtering then any dynamic filters.
 	 * At the end any object that is not relevant to at least one connection will be removed from the scoped object list.

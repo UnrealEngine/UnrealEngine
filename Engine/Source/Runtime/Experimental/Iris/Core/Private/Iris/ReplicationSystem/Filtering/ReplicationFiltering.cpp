@@ -318,6 +318,15 @@ void FReplicationFiltering::OnMaxInternalNetRefIndexIncreased(FInternalNetRefInd
 	}
 }
 
+void FReplicationFiltering::OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)
+{
+	// Clear owner info just as the index is freed. We want to keep the owner info even when an object goes out of scope so that state flushing works as expected.
+	for (const FInternalNetRefIndex ObjectIndex : FreedIndices)
+	{
+		ObjectIndexToOwningConnection[ObjectIndex] = UE::Net::InvalidConnectionId;
+	}
+}
+
 void FReplicationFiltering::Filter()
 {
 #if UE_NET_IRIS_CSV_STATS
@@ -978,7 +987,6 @@ void FReplicationFiltering::UpdateObjectsInScope()
 				DeletedObjects ^= LeastSignificantBit;
 
 				const uint32 ObjectIndex = BitOffset + FPlatformMath::CountTrailingZeros(LeastSignificantBit);
-				ObjectIndexToOwningConnection[ObjectIndex] = 0U;
 
 				// Free per object info if present
 				FreePerObjectInfoForObject(ObjectIndex);

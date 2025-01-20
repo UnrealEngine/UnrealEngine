@@ -78,6 +78,24 @@ void FReplicationConditionals::OnMaxInternalNetRefIndexIncreased(FInternalNetRef
 	}
 }
 
+void FReplicationConditionals::OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)
+{
+	IRIS_PROFILER_SCOPE(FReplicationConditionals_OnInternalNetRefIndicesFreed);
+	for (const FInternalNetRefIndex ObjectIndex : FreedIndices)
+	{
+		ClearPerObjectInfo(ObjectIndex);
+	}
+
+	const FNetBitArray& ValidConnections = ReplicationConnections->GetValidConnections();
+	if (ValidConnections.FindLastOne() != FNetBitArrayBase::InvalidIndex)
+	{
+		for (const FInternalNetRefIndex ObjectIndex : FreedIndices)
+		{
+			ClearConnectionInfosForObject(ValidConnections, ObjectIndex);
+		}
+	}
+}
+
 void FReplicationConditionals::MarkLifeTimeConditionalsDirtyForObjectsInGroup(FNetObjectGroupHandle GroupHandle)
 {
 	IRIS_PROFILER_SCOPE(MarkLifeTimeConditionalsDirtyForObjectsInGroup)
@@ -538,7 +556,6 @@ bool FReplicationConditionals::SetPropertyDynamicCondition(FInternalNetRefIndex 
 
 void FReplicationConditionals::Update()
 {
-	UpdateObjectsInScope();
 	if (bEnableUpdateObjectsWithDirtyConditionals)
 	{
 		UpdateAndResetObjectsWithDirtyConditionals();
@@ -783,68 +800,6 @@ bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingC
 	return bMaskWasModified;
 }
 
-void FReplicationConditionals::UpdateObjectsInScope()
-{
-	IRIS_PROFILER_SCOPE(FReplicationConditionals_UpdateObjectsInScope);
-
-	const FNetBitArrayView ObjectsInScope = NetRefHandleManager->GetCurrentFrameScopableInternalIndices();
-	const FNetBitArrayView PrevObjectsInScope = NetRefHandleManager->GetPrevFrameScopableInternalIndices();
-
-	const uint32 WordCountForModifiedWords = Align(FPlatformMath::Max(MaxInternalNetRefIndex, 1U), 32U)/32U;
-	TArray<uint32> ModifiedWords;
-	ModifiedWords.SetNumUninitialized(WordCountForModifiedWords);
-	uint32* ModifiedWordsStorage = ModifiedWords.GetData();
-	uint32 ModifiedWordIndex = 0U;
-	const uint32* ObjectsInScopeStorage = ObjectsInScope.GetData();
-	const uint32* PrevObjectsInScopeStorage = PrevObjectsInScope.GetData();
-	{
-		for (uint32 WordIt = 0U, WordEndIt = WordCountForModifiedWords; WordIt != WordEndIt; ++WordIt)
-		{
-			const bool bWordDiffers = ObjectsInScopeStorage[WordIt] != PrevObjectsInScopeStorage[WordIt];
-			ModifiedWordsStorage[ModifiedWordIndex] = WordIt;
-			ModifiedWordIndex += bWordDiffers;
-		}
-	}
-
-	// If the scope didn't change there's nothing for us to do.
-	if (ModifiedWordIndex == 0U)
-	{
-		return;
-	}
-
-	{
-		const FNetBitArray& ValidConnections = ReplicationConnections->GetValidConnections();
-		const uint32 MaxValidConnectionId = ValidConnections.FindLastOne();
-
-		for (uint32 WordIt = 0U, WordEndIt = ModifiedWordIndex; WordIt != WordEndIt; ++WordIt)
-		{
-			const uint32 WordIndex = ModifiedWordsStorage[WordIt];
-			const uint32 PrevExistingObjects = PrevObjectsInScopeStorage[WordIndex];
-			const uint32 ExistingObjects = ObjectsInScopeStorage[WordIndex];
-
-			const uint32 BitOffset = WordIndex*32U;
-
-			// Clear info for deleted objects.
-			{
-				uint32 DeletedObjects = PrevExistingObjects & ~ExistingObjects;
-				for (; DeletedObjects; )
-				{
-					const uint32 LeastSignificantBit = DeletedObjects & uint32(-int32(DeletedObjects));
-					DeletedObjects ^= LeastSignificantBit;
-
-					const uint32 ObjectIndex = BitOffset + FPlatformMath::CountTrailingZeros(LeastSignificantBit);
-					ClearPerObjectInfo(ObjectIndex);
-					if (MaxValidConnectionId != ~0U)
-					{
-						ClearConnectionInfosForObject(ValidConnections, MaxValidConnectionId, ObjectIndex);
-					}
-				}
-			}
-		}
-
-	}
-}
-
 void FReplicationConditionals::UpdateAndResetObjectsWithDirtyConditionals()
 {
 	IRIS_PROFILER_SCOPE(FReplicationConditionals_UpdateAndResetObjectsWithDirtyConditionals);
@@ -913,7 +868,7 @@ void FReplicationConditionals::ClearPerObjectInfo(FInternalNetRefIndex ObjectInd
 	DynamicConditions.Remove(ObjectIndex);
 }
 
-void FReplicationConditionals::ClearConnectionInfosForObject(const FNetBitArray& ValidConnections, uint32 MaxConnectionId, FInternalNetRefIndex ObjectIndex)
+void FReplicationConditionals::ClearConnectionInfosForObject(const FNetBitArray& ValidConnections, FInternalNetRefIndex ObjectIndex)
 {
 	IRIS_PROFILER_SCOPE(FReplicationConditionals_ClearConnectionInfosForObject);
 

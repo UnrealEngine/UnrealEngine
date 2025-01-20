@@ -57,6 +57,9 @@ public:
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
 	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
+	/** Called when when one or more NetRefInternalIndices have been freed and can be re-assigned to new objects. */
+	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
+
 	void AddConnection(uint32 ConnectionId);
 	void RemoveConnection(uint32 ConnectionId);
 
@@ -117,7 +120,6 @@ private:
 	};
 
 private:
-	void UpdateObjectsInScope();
 	void UpdateAndResetObjectsWithDirtyConditionals();
 
 	FConditionalsMask GetLifetimeConditionals(uint32 ReplicatingConnectionId, FInternalNetRefIndex ParentObjectIndex, bool bInitialState) const;
@@ -125,7 +127,7 @@ private:
 	FPerObjectInfo* GetPerObjectInfo(FInternalNetRefIndex ObjectIndex);
 	const FPerObjectInfo* GetPerObjectInfo(FInternalNetRefIndex ObjectIndex) const;
 	void ClearPerObjectInfo(FInternalNetRefIndex ObjectIndex);
-	void ClearConnectionInfosForObject(const FNetBitArray& ValidConnections, uint32 MaxConnectionId, FInternalNetRefIndex ObjectIndex);
+	void ClearConnectionInfosForObject(const FNetBitArray& ValidConnections, FInternalNetRefIndex ObjectIndex);
 
 	void GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals, const FInternalNetRefIndex ParentObjectIndex, FSubObjectsToReplicateArray& OutSubObjectsToReplicate);
 

@@ -558,6 +558,9 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 {
 	IRIS_PROFILER_SCOPE(FNetRefHandleManager_DestroyObjectsPendingDestroy);
 
+	TArray<FInternalNetRefIndex> FreedInternalIndices;
+	FreedInternalIndices.Reserve(PendingDestroyInternalIndices.Num());
+
 	// Destroy Objects pending destroy
 	for (int32 It = PendingDestroyInternalIndices.Num() - 1; It >= 0; --It)
 	{
@@ -565,11 +568,18 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 		// If we have subobjects pending tear off and such then wait before destroying the parent.
 		if (ReplicatedObjectRefCount[InternalIndex] == 0 && GetSubObjects(InternalIndex).Num() <= 0)
 		{
+			FreedInternalIndices.Add(InternalIndex);
+
 			InternalDestroyNetObject(InternalIndex);
 			PendingDestroyInternalIndices.RemoveAtSwap(It);
 		}
 	}
 	CSV_CUSTOM_STAT(IrisCommon, PendingDestroyInternalIndicesCount, (float)PendingDestroyInternalIndices.Num(), ECsvCustomStatOp::Set);
+
+	if (OnInternalNetRefIndicesFreed.IsBound())
+	{
+		OnInternalNetRefIndicesFreed.Broadcast(MakeConstArrayView(FreedInternalIndices));
+	}
 }
 
 bool FNetRefHandleManager::AddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags)

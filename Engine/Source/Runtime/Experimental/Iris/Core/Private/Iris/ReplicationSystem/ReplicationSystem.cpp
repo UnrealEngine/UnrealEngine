@@ -147,6 +147,7 @@ public:
 			NetRefHandleManager.Init(NetRefHandleManagerInitParams);
 
 			NetRefHandleManager.GetOnMaxInternalNetRefIndexIncreasedDelegate().AddRaw(this, &FReplicationSystemImpl::OnMaxInternalNetRefIndexIncreased);
+			NetRefHandleManager.GetOnInternalNetRefIndicesFreedDelegate().AddRaw(this, &FReplicationSystemImpl::OnInternalNetRefIndicesFreed);
 		}
 
 		// Note that Params.MaxReplicatedObjectCount was just a suggestion for the NetRefHandleManager.
@@ -324,6 +325,7 @@ public:
 		}
 
 		ReplicationSystemInternal.GetNetRefHandleManager().GetOnMaxInternalNetRefIndexIncreasedDelegate().RemoveAll(this);
+		ReplicationSystemInternal.GetNetRefHandleManager().GetOnInternalNetRefIndicesFreedDelegate().RemoveAll(this);
 		ReplicationSystemInternal.GetNetRefHandleManager().Deinit();
 	}
 
@@ -337,6 +339,12 @@ public:
 		ReplicationSystemInternal.GetFiltering().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 		ReplicationSystemInternal.GetConditionals().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 		ReplicationSystemInternal.GetPrioritization().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
+	}
+
+	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)
+	{
+		ReplicationSystemInternal.GetFiltering().OnInternalNetRefIndicesFreed(FreedIndices);
+		ReplicationSystemInternal.GetConditionals().OnInternalNetRefIndicesFreed(FreedIndices);
 	}
 
 	void StartPreSendUpdate()
