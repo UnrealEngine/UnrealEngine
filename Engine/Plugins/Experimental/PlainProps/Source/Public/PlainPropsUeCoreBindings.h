@@ -162,22 +162,33 @@ struct TStringBinding : ILeafRangeBinding
 	
 	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
 	{
-		const TArray<CharType>& Src = static_cast<const StringType*>(Range)->GetCharArray();
-		int32 SrcLen = Src.Num() - 1;
+		const TArray<CharType>& SrcArray = static_cast<const StringType*>(Range)->GetCharArray();
+		const CharType* Src = SrcArray.GetData();
+		int32 SrcLen = SrcArray.Num() - 1;
 		if (SrcLen <= 0)
 		{
 		}
 		else if constexpr (sizeof(CharType) == sizeof(char8_t))
 		{
 			char8_t* Utf8 = Out.AllocateRange<char8_t>(SrcLen);
-			FMemory::Memcpy(Utf8, Src.GetData(), SrcLen);
+			FMemory::Memcpy(Utf8, Src, SrcLen);
 		}
 		else
 		{
-			int32 Utf8Len = FPlatformString::ConvertedLength<UTF8CHAR>(Src.GetData(), SrcLen);
+			int32 Utf8Len = FPlatformString::ConvertedLength<UTF8CHAR>(Src, SrcLen);
 			char8_t* Utf8 = Out.AllocateRange<char8_t>(Utf8Len);
-			UTF8CHAR* Utf8End = FPlatformString::Convert(reinterpret_cast<UTF8CHAR*>(Utf8), Utf8Len, Src.GetData(), SrcLen);	
-			check((char8_t*)Utf8End - Utf8 == Utf8Len);
+			if (Utf8Len == SrcLen)
+			{
+				for (int32 Idx = 0; Idx < SrcLen; ++Idx)
+				{
+					Utf8[Idx] = static_cast<char8_t>(Src[Idx]);
+				}
+			}
+			else
+			{
+				UTF8CHAR* Utf8End = FPlatformString::Convert(reinterpret_cast<UTF8CHAR*>(Utf8), Utf8Len, Src, SrcLen);	
+				check((char8_t*)Utf8End - Utf8 == Utf8Len);
+			}
 		}
 	}
 
@@ -194,17 +205,29 @@ struct TStringBinding : ILeafRangeBinding
 		}
 		else if constexpr (sizeof(CharType) == sizeof(char8_t))
 		{
-			Dst.SetNum(SrcLen + 1);
+			Dst.SetNumUninitialized(SrcLen + 1);
 			FMemory::Memcpy(Dst.GetData(), Src, SrcLen);
 			Dst[SrcLen] = CharType('\0');	
 		}
 		else
 		{
 			int32 DstLen = FPlatformString::ConvertedLength<CharType>(Src, SrcLen);
-			Dst.SetNum(DstLen + 1);
-			CharType* DstEnd = FPlatformString::Convert(Dst.GetData(), DstLen, Src, SrcLen);
-			check(DstEnd - Dst.GetData() == DstLen);
-			*DstEnd = '\0';
+			Dst.SetNumUninitialized(DstLen + 1);
+			if (DstLen == SrcLen)
+			{
+				CharType* Out = Dst.GetData();
+				for (int32 Idx = 0; Idx < SrcLen; ++Idx)
+				{
+					Out[Idx] = static_cast<CharType>(Src[Idx]);
+				}
+				Out[SrcLen] = '\0';
+			}
+			else
+			{
+				CharType* DstEnd = FPlatformString::Convert(Dst.GetData(), DstLen, Src, SrcLen);
+				check(DstEnd - Dst.GetData() == DstLen);
+				*DstEnd = '\0';
+			}
 		}
 	}
 

@@ -6,6 +6,7 @@
 #include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
+#include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/Set.h"
 #include "Misc/Optional.h"
@@ -67,7 +68,7 @@ public:
 	bool						IsSparseSchema() const	{ return (Handle & SparseSchemaMask) == SparseSchemaMask; }
 	bool						IsMemcpy() const		{ return (Handle & LoMask) == MemcpyMask; }
 	bool						IsCustom() const		{ return (Handle & LoMask) == CustomMask; }
-	FLoadStructMemcpy			AsMemcpy() const		{ check(IsMemcpy()); return { static_cast<uint32>(Handle >> 32), static_cast<uint32>(Handle) >> 1 }; }
+	FLoadStructMemcpy			AsMemcpy() const		{ check(IsMemcpy()); return { static_cast<uint32>(Handle >> 32), static_cast<uint32>(Handle) >> 2 }; }
 	const FSchemaBinding&		AsSchema() const		{ check(IsSchema()); return *AsPtr<FSchemaBinding>(); }
 	const ICustomBinding&		AsCustom() const;
 
@@ -401,10 +402,42 @@ template<class LoadIdBinder>
 	return FLoadStructPlan(To, ELeafWidth::B32, !From.IsDense);
 }
 
-[[nodiscard]] static TOptional<FLoadStructMemcpy> TryMakeMemcpyPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds)
+[[nodiscard]] static TOptional<FLoadStructMemcpy> TryMakeMemcpyPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToNames)
 {
-	// todo
-	return NullOpt;
+	// Can't memcopy sparse members nor range-bound members nor super structs
+	if (!From.IsDense || From.NumRangeTypes > 0 || UsesSuper(From.Inheritance))
+	{
+		return NullOpt;
+	}
+
+	// Can't memcpy non-contiguous members
+	TConstArrayView<FMemberId> FromNames = From.GetMemberNames();
+	int32 SkipToIdx = ToNames.Find(FromNames[0]);
+	check(SkipToIdx != INDEX_NONE);
+	if (!Algo::Compare(FromNames, ToNames.Slice(SkipToIdx, FromNames.Num())))
+	{	
+		return NullOpt;
+	}
+	
+	// Check all schema members are contiguous leaves
+	const uint32* OffsetIt = To.GetOffsets() + SkipToIdx;
+	const uint32 StartPos = *OffsetIt;
+	uint32 EndPos = *OffsetIt;
+	for (FMemberType Member : From.GetMemberTypes())
+	{
+		// Note: By adding FStructType::IsDense flag and some struct size lookup, memcpying of nested non-dynamic non-custom-bound structs might be possible
+		uint32 Offset = *OffsetIt++;
+		if (Offset != EndPos ||	// Non-contiguous or padded
+			Member.IsStruct() || // Nested dtructs have a skippable size prefix that can't be memcopied
+			Member.AsLeaf().Type == ELeafType::Bool) // bool values are stored as bits, see FBitCacheReader
+		{
+			return NullOpt;
+		}
+
+		EndPos += SizeOf(Member.AsLeaf().Width);
+	}
+
+	return FLoadStructMemcpy(EndPos - StartPos, StartPos);
 }
 
 template<class LoadIdBinder>
@@ -1093,8 +1126,10 @@ void LoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadB
 	}
 	else if (Plan.IsMemcpy())
 	{
-		Src.CheckSize(Plan.AsMemcpy().Size);
-		FMemory::Memcpy(static_cast<uint8*>(Dst) + Plan.AsMemcpy().Offset, Src.Peek(), Plan.AsMemcpy().Size);
+		static_assert(PLATFORM_LITTLE_ENDIAN);
+		FLoadStructMemcpy MemcpyPlan = Plan.AsMemcpy();
+		Src.CheckSize(MemcpyPlan.Size);
+		FMemory::Memcpy(static_cast<uint8*>(Dst) + MemcpyPlan.Offset, Src.Peek(), MemcpyPlan.Size);
 	}
 	else
 	{

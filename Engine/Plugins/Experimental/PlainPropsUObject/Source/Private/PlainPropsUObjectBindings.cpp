@@ -3876,6 +3876,38 @@ static bool IncludeClass(UClass* Class)
 	return true;
 }
 
+FORCENOINLINE static void SavePlainProps(FBatchSaver& Batch, TConstArrayView<FInstance> Instances)
+{
+	for (const FInstance& Instance : Instances)
+	{	
+		Batch.Save(Instance.Id, Instance.Orig, Instance.Base);
+	}
+}
+
+FORCENOINLINE static void LoadPlainProps(FMemoryBatchLoader& Batch, TConstArrayView<FInstance> Instances)
+{
+	for (const FInstance& Instance : Instances)
+	{	
+		Batch.Load(Instance.PP);
+	}
+}
+
+FORCENOINLINE static void SaveTps(FPropertyWriter& Archive, TConstArrayView<FInstance> Instances)
+{
+	for (const FInstance& Instance : Instances)
+	{
+		Archive.WriteProperties(Instance.Orig, Instance.Base);
+	}
+}
+
+FORCENOINLINE static void LoadTps(FPropertyReader& Archive, TConstArrayView<FInstance> Instances)
+{
+	for (const FInstance& Instance : Instances)
+	{
+		Archive.ReadProperties(Instance.TPS, Instance.Base);
+	}
+}
+
 static int32 Roundtrip()
 {
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering all non-empty UObjects...");
@@ -3913,20 +3945,14 @@ static int32 Roundtrip()
 	TCustomPropertyBindings<FMemoryPropertyBatch> Customs(Plain.Properties, GUE.Customs);
 	{
 		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
-		for (const FInstance& Instance : Instances)
-		{	
-			Batch.Save(Instance.Id, Instance.Orig, Instance.Base);
-		}
+		SavePlainProps(Batch, Instances);
 		Plain.Data = Batch.Write(/* out */ Plain.RuntimeIds);
 	}
 
 	// Load
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from PlainProps...");
 	FMemoryBatchLoader Batch(Customs.Overlay, MakeMemoryView(Plain.Data), Plain.RuntimeIds);
-	for (const FInstance& Instance : Instances)
-	{
-		Batch.Load(Instance.PP);
-	}
+	LoadPlainProps(Batch, Instances);
 
 	// Diff original vs PlainProps
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via PlainProps...");
@@ -3950,19 +3976,13 @@ static int32 Roundtrip()
 	FArchivedProperties Tps;
 	{
 		FPropertyWriter Archive(/* out */ Tps);
-		for (const FInstance& Instance : Instances)
-		{
-			Archive.WriteProperties(Instance.Orig, Instance.Base);
-		}
+		SaveTps(Archive, Instances);
 	}
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from TPS archive...");
 	{
 		FPropertyReader Archive(Tps);
-		for (const FInstance& Instance : Instances)
-		{
-			Archive.ReadProperties(Instance.TPS, Instance.Base);
-		}
+		LoadTps(Archive, Instances);
 	}
 
 	// Diff original vs TPS
