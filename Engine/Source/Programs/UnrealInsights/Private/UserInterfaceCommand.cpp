@@ -300,6 +300,7 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 			TraceInsightsFrontendModule.RunAutomationTests(AutomationTests);
 		}
 	}
+	UE_LOG(LogInit, Display, TEXT("Insights slate application initialized successfully."));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

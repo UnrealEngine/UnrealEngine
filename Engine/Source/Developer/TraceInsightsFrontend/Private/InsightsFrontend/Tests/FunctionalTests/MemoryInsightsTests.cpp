@@ -33,7 +33,7 @@ void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 	{
 		AutomationWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
 		const FString AutomationWindowName = TEXT("Automation");
-		if (AutomationWindow->GetTitle().ToString().Contains(AutomationWindowName))
+		if (AutomationWindow && AutomationWindow->GetTitle().ToString().Contains(AutomationWindowName))
 		{
 			AutomationWindow->Minimize();
 		}
@@ -104,7 +104,7 @@ void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 				return false;
 			};
 
-			if (!Driver->Wait(Until::Condition(TraceWaiter, FWaitTimeout::InSeconds(10))))
+			if (!Driver->Wait(Until::Condition(TraceWaiter, FWaitTimeout::InSeconds(30))))
 			{
 				AddError("Live trace should appear");
 				FPlatformProcess::TerminateProc(EditorHandle);
@@ -125,7 +125,7 @@ void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 			// Test live trace
 			FString TraceParameters = FString::Printf(TEXT("-InsightsTest -ABSLOG=\"%s\" -AutoQuit -ExecOnAnalysisCompleteCmd=\"Automation RunTests System.Insights.Trace.Analysis.MemoryInsights.UploadMemoryInsightsLLMXMLReportsTrace\" -OpenTraceFile=\"%s\""), *TestLogPath, *StoreTracePath);
 			UE::Insights::FMiscUtils::OpenUnrealInsights(*TraceParameters);
-			bool bLineFound = Utils.FileContainsString(TestLogPath, SuccessTestResult, 60.0f);
+			bool bLineFound = Utils.FileContainsString(TestLogPath, SuccessTestResult, 120.0f);
 			TestTrue("Test for live trace should pass", bLineFound);
 
 			IFileManager::Get().DeleteDirectory(*LogDirPath, false, true);
@@ -133,7 +133,7 @@ void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 
 			// Test stopped trace 
 			UE::Insights::FMiscUtils::OpenUnrealInsights(*TraceParameters);
-			bLineFound = Utils.FileContainsString(TestLogPath, SuccessTestResult, 60.0f);
+			bLineFound = Utils.FileContainsString(TestLogPath, SuccessTestResult, 120.0f);
 			TestTrue("Test for stopped trace should pass", bLineFound);
 
 			IFileManager::Get().DeleteDirectory(*LogDirPath, false, true);
@@ -145,8 +145,11 @@ void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 	{
 		Driver.Reset();
 		IAutomationDriverModule::Get().Disable();
-		AutomationWindow->Restore();
-		AutomationWindow.Reset();
+		if (AutomationWindow)
+		{
+			AutomationWindow->Restore();
+			AutomationWindow.Reset();
+		}
 	});
 }
 

@@ -143,22 +143,22 @@ bool EnumerateEventsToFile::RunTest(const FString& Parameters)
 		const TraceServices::ITimingProfilerTimerReader* TimerReader;
 		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
 
-		FString EnumeratedEventsStr;
+		FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateEventsToFile.txt");
+		TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath));
 		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[Session, &EnumeratedEventsStr, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+			[Session, &Ar, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 			{
 				Timeline.EnumerateEvents(-1.0, Session->GetDurationSeconds() + 1.0,
-					[&EnumeratedEventsStr, TimerReader](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
+					[&Ar, TimerReader](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
 					{
 						const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
 
-						EnumeratedEventsStr.Appendf(TEXT("%s %f %f %d\n"), Timer->Name, EventStartTime, EventEndTime, EventDepth);
+						(*Ar) << FString::Printf(TEXT("%s %f %f %d\n"), Timer->Name, EventStartTime, EventEndTime, EventDepth).GetCharArray();
 						return TraceServices::EEventEnumerate::Continue;
 					});
 			});
 
-		FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateEventsToFile.txt");
-		FFileHelper::SaveStringToFile(EnumeratedEventsStr, *FilePath);
+		Ar->Close();
 	}
 
 	return !HasAnyErrors();
@@ -184,22 +184,22 @@ bool EnumerateScopesToFile::RunTest(const FString& Parameters)
 		const TraceServices::ITimingProfilerTimerReader* TimerReader;
 		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
 
-		FString EnumeratedEventsStr;
+		FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateScopesToFile.txt");
+		TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath));
 		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[Session, &EnumeratedEventsStr, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+			[Session, &Ar, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 			{
 				Timeline.EnumerateEvents(-1.0, Session->GetDurationSeconds() + 1.0,
-					[&EnumeratedEventsStr, TimerReader](bool bStart, double Time, const TraceServices::FTimingProfilerEvent& Event)
+					[&Ar, TimerReader](bool bStart, double Time, const TraceServices::FTimingProfilerEvent& Event)
 					{
 						const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
 
-						EnumeratedEventsStr.Appendf(TEXT("%s %d %f\n"), Timer->Name, (int32)bStart, Time);
+						(*Ar) << FString::Printf(TEXT("%s %d %f\n"), Timer->Name, (int32)bStart, Time).GetCharArray();
 						return TraceServices::EEventEnumerate::Continue;
 					});
 			});
 
-		FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateScopesToFile.txt");
-		FFileHelper::SaveStringToFile(EnumeratedEventsStr, *FilePath);
+		Ar->Close();
 	}
 
 	return !HasAnyErrors();

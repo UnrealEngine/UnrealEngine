@@ -66,12 +66,12 @@ bool FCommandsExportThreadsDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
-	const FString StoreTracePath = TEXT("/tmp/CommandsExportTest_5.4.utrace");
-	const FString TestResultsDirPath = TEXT("/tmp/TestResults");
+	const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
+	const FString TestResultsDirPath = TEXT("TestResults");
 	const FString CmdThreadLogPath = TestResultsDirPath / TEXT("Logs/cmd_treads.log");
 	const FString ExportThreadsReportPath = TestResultsDirPath / TEXT("SingleCommand/Threads.csv");
 	const FString ExportThreadsTask = TEXT("TimingInsights.ExportThreads ") + ExportThreadsReportPath;
-	double Timeout = 10.0;
+	double Timeout = 30.0;
 
 	UTEST_TRUE(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath));
 	PlatformFile.CopyFile(*StoreTracePath, *SourceTracePath);
@@ -97,12 +97,12 @@ bool FCommandsExportTimersDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
-	const FString StoreTracePath = TEXT("/tmp/CommandsExportTest_5.4.utrace");
-	const FString TestResultsDirPath = TEXT("/tmp/TestResults");
+	const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
+	const FString TestResultsDirPath = TEXT("TestResults");
 	const FString CmdTimersLogPath = TestResultsDirPath / TEXT("Logs/cmd_timers.log");
 	const FString ExportTimersReportPath = TestResultsDirPath / TEXT("SingleCommand/Timers.csv");
 	const FString ExportTimersTask = TEXT("TimingInsights.ExportTimers ") + ExportTimersReportPath;
-	double Timeout = 10.0;
+	double Timeout = 30.0;
 
 	UTEST_TRUE(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath));
 	PlatformFile.CopyFile(*StoreTracePath, *SourceTracePath);
@@ -128,12 +128,12 @@ bool FCommandsExportTimingEventsDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
-	const FString StoreTracePath = TEXT("/tmp/CommandsExportTest_5.4.utrace");
-	const FString TestResultsDirPath = TEXT("/tmp/TestResults");
+	const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
+	const FString TestResultsDirPath = TEXT("TestResults");
 	const FString CmdTimingEventsLogPath = TestResultsDirPath / TEXT("Logs/cmd_timing_events.log");
 	const FString ExportTimingEventsReportPath = TestResultsDirPath / TEXT("SingleCommand/TimingEvents.txt");
 	const FString ExportTimingEventsTask = TEXT("TimingInsights.ExportTimingEvents " + ExportTimingEventsReportPath);
-	double Timeout = 10.0;
+	double Timeout = 30.0;
 
 	UTEST_TRUE(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath));
 	PlatformFile.CopyFile(*StoreTracePath, *SourceTracePath);
@@ -159,12 +159,12 @@ bool FCommandsExportFilteredTimingEventsDataTest::RunTest(const FString& Paramet
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
-	const FString StoreTracePath = TEXT("/tmp/CommandsExportTest_5.4.utrace");
-	const FString TestResultsDirPath = TEXT("/tmp/TestResults");
+	const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
+	const FString TestResultsDirPath = TEXT("TestResults");
 	const FString CmdTimingEventsNonDefaultLogPath = TestResultsDirPath / TEXT("Logs/cmd_timing_non_default.log");
 	const FString ExportTimingEventsNonDefaultReportPath = TestResultsDirPath / TEXT("SingleCommand/TimingEventsNonDefault.csv");
 	const FString ExportTimingEventsBorderedTask = TEXT("TimingInsights.ExportTimingEvents " + ExportTimingEventsNonDefaultReportPath + " -columns=ThreadId,ThreadName,TimerId,TimerName,StartTime,EndTime,Duration,Depth -threads=GameThread -timers=* -startTime=10 -endTime=20");
-	double Timeout = 10.0;
+	double Timeout = 30.0;
 
 	UTEST_TRUE(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath));
 	PlatformFile.CopyFile(*StoreTracePath, *SourceTracePath);
@@ -212,11 +212,11 @@ bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameter
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
 	const FString SourceExportPath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Rsp/export.rsp");
-	const FString StoreTracePath = TEXT("/tmp/CommandsExportTest_5.4.utrace");
-	const FString LogResultExportPath = TEXT("/tmp/export.rsp");
-	const FString TestResultsDirPath = TEXT("/tmp/TestResults");
+	const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
+	const FString LogResultExportPath = TEXT("export.rsp");
+	const FString TestResultsDirPath = TEXT("TestResults");
 	const FString CmdExportLogPath = TestResultsDirPath / TEXT("Logs/cmd_export.log");
-	double Timeout = 10.0;
+	double Timeout = 30.0;
 
 	UTEST_TRUE(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath));
 	UTEST_TRUE(TEXT("Export in project exists"), PlatformFile.FileExists(*SourceExportPath));
@@ -236,21 +236,21 @@ bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameter
 
 	const TArray<FStringView> ExpectedThreadsElementsRsp =
 	{
-		TEXTVIEW("/tmp/TestResults/RSPtest/CSV/Threads_rsp.csv"),
-		TEXTVIEW("/tmp/TestResults/RSPtest/TSV/Threads_rsp.tsv"),
-		TEXTVIEW("/tmp/TestResults/RSPtest/TXT/Threads_rsp.txt"),
+		TEXTVIEW("/TestResults/RSPtest/CSV/Threads_rsp.csv"),
+		TEXTVIEW("/TestResults/RSPtest/TSV/Threads_rsp.tsv"),
+		TEXTVIEW("/TestResults/RSPtest/TXT/Threads_rsp.txt"),
 	};
 	const TArray<FStringView> ExpectedTimersElementsRsp =
 	{
-		TEXTVIEW("/tmp/TestResults/RSPtest/CSV/Timers_rsp.csv"),
-		TEXTVIEW("/tmp/TestResults/RSPtest/TSV/Timers_rsp.tsv"),
-		TEXTVIEW("/tmp/TestResults/RSPtest/TXT/Timers_rsp.txt"),
+		TEXTVIEW("/TestResults/RSPtest/CSV/Timers_rsp.csv"),
+		TEXTVIEW("/TestResults/RSPtest/TSV/Timers_rsp.tsv"),
+		TEXTVIEW("/TestResults/RSPtest/TXT/Timers_rsp.txt"),
 	};
 	const TArray<FStringView> ExpectedTimingEventsRsp =
 	{
-		TEXTVIEW("/tmp/TestResults/RSPtest/CSV/TimingEvents_rsp.csv"),
-		TEXTVIEW("/tmp/TestResults/RSPtest/TSV/TimingEvents_rsp.tsv"),
-		TEXTVIEW("/tmp/TestResults/RSPtest/TXT/TimingEvents_rsp.txt"),
+		TEXTVIEW("/TestResults/RSPtest/CSV/TimingEvents_rsp.csv"),
+		TEXTVIEW("/TestResults/RSPtest/TSV/TimingEvents_rsp.tsv"),
+		TEXTVIEW("/TestResults/RSPtest/TXT/TimingEvents_rsp.txt"),
 	};
 	const TMap<FStringView, TArray<FStringView>> ExpectedElementsRspMap =
 	{
