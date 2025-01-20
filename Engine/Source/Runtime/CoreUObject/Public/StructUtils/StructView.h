@@ -183,6 +183,13 @@ public:
 		}
 	}
 
+	/** Simplified accessor for members of the guaranteed minimum structure type */
+	BaseStructT* operator->() const
+	{
+		check(IsValid());
+		return GetPtr();
+	}
+
 	/** Comparison operators. Note: it does not compare the internal structure itself */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	bool operator==(const TStructView<T>& Other) const
@@ -393,6 +400,13 @@ struct TConstStructView : FConstStructView
 		{
 			return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
 		}
+	}
+
+	/** Simplified accessor for members of the guaranteed minimum structure type */
+	BaseStructT* operator->() const
+	{
+		check(IsValid());
+		return GetPtr();
 	}
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
