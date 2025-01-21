@@ -52,12 +52,6 @@ void ULandscapeTextureHash::SetInitialStateOnPostLoad(UTexture2D* LandscapeTextu
 		TextureHash->TextureUsage = TextureUsage;
 		TextureHash->RecentlySerializedHashes.Add(LandscapeTextureSourceId, LandscapeTextureSourceId);
 	}
-	else
-	{
-		// TextureHash serialization should ensure this
-		check(TextureHash->RecentlySerializedHashes.Contains(TextureHash->LastSourceID));
-		check(TextureHash->RecentlySerializedHashes[TextureHash->LastSourceID] == TextureHash->TextureHashGUID);
-	}
 }
 
 void ULandscapeTextureHash::CheckHashIsUpToDate(UTexture2D* LandscapeTexture)
