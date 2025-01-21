@@ -22,7 +22,6 @@ public class UbaCoordinatorHorde : ModuleRules
 			"Sockets",
 			"SSL",
 			"OpenSSL",
-			"XmlParser",
 		});
 
 		PrivateIncludePathModuleNames.AddRange(new string[] {

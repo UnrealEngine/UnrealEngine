@@ -5,11 +5,16 @@
 #include "Containers/Array.h"
 #include "HAL/Thread.h"
 #include "UbaBase.h"
-#include "UbaHordeConfig.h"
 
 class FEvent;
 class FUbaHordeMetaClient;
 namespace uba { class NetworkServer; }
+
+enum class EHordeTransportEncryption
+{
+	None,
+	AES,
+};
 
 class FUbaHordeAgentManager
 {
@@ -17,10 +22,16 @@ public:
 	UBACOORDINATORHORDE_API FUbaHordeAgentManager(const FString& InWorkingDir, const FString& BinariesPath);
 	UBACOORDINATORHORDE_API ~FUbaHordeAgentManager();
 
+	void SetPool(const FString& InPool) { Pool = InPool; }
+	void SetMaxCoreCount(uint32 Count) { MaxCores = Count; }
+	void SetEncryption(EHordeTransportEncryption InEncryption) { Encryption = InEncryption; }
+	void SetUbaHost(const FAnsiString& InHost) { UbaHost = InHost; }
+	void SetUbaPort(uint32 InPort) { UbaPort = InPort; }
+
 	UBACOORDINATORHORDE_API void SetTargetCoreCount(uint32 Count);
 
-	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters);
-	UBACOORDINATORHORDE_API void SetAddClientCallback(FAddClientCallback* Callback, void* UserData);
+	using AddClientCallback = bool(void* userData, const uba::tchar* ip, uint16 port);
+	UBACOORDINATORHORDE_API void SetAddClientCallback(AddClientCallback* callback, void* userData);
 
 	// Returns the number of agents currently handled by this agent manager.
 	UBACOORDINATORHORDE_API int32 GetAgentCount() const;
@@ -41,6 +52,12 @@ private:
 	FString WorkingDir;
 	FString BinariesPath;
 
+	FString Pool;
+	FAnsiString UbaHost;
+	uint32 UbaPort = 7001;
+	uint32 MaxCores = 500; // Assume 500 by default in case this configuration is missing but a UBA pool was found
+	EHordeTransportEncryption Encryption = EHordeTransportEncryption::None;
+
 	TUniquePtr<FUbaHordeMetaClient> HordeMetaClient;
 
 	FCriticalSection BundleRefPathsLock;
@@ -55,8 +72,8 @@ private:
 	TAtomic<uint32> ActiveCoreCount;
 	TAtomic<bool> bAskForAgents;
 
-	FAddClientCallback* AddClientCallback = nullptr;
-	void* AddClientUserData = nullptr;
+	AddClientCallback* m_callback = nullptr;
+	void* m_userData = nullptr;
 
 	FUbaHordeAgentManager(const FUbaHordeAgentManager&) = delete;
 	void operator=(const FUbaHordeAgentManager&) = delete;

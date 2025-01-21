@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaHordeMetaClient.h"
-#include "UbaHordeConfig.h"
 #include "Horde.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/ScopeExit.h"
 #include "HttpServerConstants.h"
 
 DEFINE_LOG_CATEGORY(LogUbaHorde);
@@ -37,133 +35,56 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 	return true;
 }
 
-FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, bool bExclusiveAccess)
+static const TCHAR* LexToString(EHordeTransportEncryption InTransportEncrypted)
 {
-	// Construct JSON body for Horde request, e.g. '{ "connection": { "modePreference": "relay", "encryption": "aes" } }'
-	const TSharedPtr<FJsonObject> RequestJNode = MakeShared<FJsonObject>();
+	switch (InTransportEncrypted)
 	{
-		if (!PoolId.IsEmpty() || bExclusiveAccess)
-		{
-			const TSharedPtr<FJsonObject> RequirementsJNode = MakeShared<FJsonObject>();
-			{
-				if (!PoolId.IsEmpty())
-				{
-					RequirementsJNode->SetStringField(TEXT("pool"), PoolId);
-				}
-				RequirementsJNode->SetBoolField(TEXT("exclusive"), bExclusiveAccess);
-			}
-			RequestJNode->SetObjectField(TEXT("requirements"), RequirementsJNode);
-		}
+	case EHordeTransportEncryption::None:	break;
+	case EHordeTransportEncryption::AES:	return TEXT("aes");
+	}
+	return TEXT("");
+}
 
-		const TSharedPtr<FJsonObject> ConnectionJNode = MakeShared<FJsonObject>();
-		{
-			ConnectionJNode->SetStringField(TEXT("modePreference"), LexToString(ConnectionMode));
-			if (Encryption != EUbaHordeEncryption::None)
-			{
-				ConnectionJNode->SetStringField(TEXT("encryption"), LexToString(Encryption));
-			}
+static void BuildHordeRequestJsonBody(TStringBuilder<1024>& RequestJsonBody, const FString& InPoolId, EHordeTransportEncryption InTransportEncrypted)
+{
+	RequestJsonBody.AppendChar(TEXT('{'));
 
-			const TSharedPtr<FJsonObject> PortsJNode = MakeShared<FJsonObject>();
-			{
-				PortsJNode->SetNumberField(TEXT("UbaPort"), (double)FHordeRemoteMachineInfo::UbaPort);
-				PortsJNode->SetNumberField(TEXT("UbaProxyPort"), (double)FHordeRemoteMachineInfo::UbaProxyPort);
-			}
-			ConnectionJNode->SetObjectField(TEXT("ports"), PortsJNode);
-		}
-		RequestJNode->SetObjectField(TEXT("connection"), ConnectionJNode);
+	// Append requirements: pool ID and whether it should be allocated exclusively for this request
+	RequestJsonBody.Appendf(TEXT("\"requirements\":{\"pool\":\"%s\",\"exclusive\":true}"), *InPoolId);
+
+	// Append connection information if encryption is enabled
+	if (InTransportEncrypted != EHordeTransportEncryption::None)
+	{
+		RequestJsonBody.Appendf(TEXT(",\"connection\":{\"encryption\":\"%s\",\"modePreference\":\"Direct\"}"), LexToString(InTransportEncrypted));
 	}
 
-	FString JsonContent;
-	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonContent);
-	FJsonSerializer::Serialize(RequestJNode.ToSharedRef(), JsonWriter);
-	return JsonContent;
+	RequestJsonBody.AppendChar(TEXT('}'));
 }
 
-TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::RequestClusterId(const FString& HordeRequestJsonBody)
-{
-	TSharedPtr<HordeClusterPromise> Promise = MakeShared<HordeClusterPromise, ESPMode::ThreadSafe>();
-
-	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), TEXT("api/v2/compute/_cluster"));
-
-	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
-	Request->SetContentAsString(HordeRequestJsonBody);
-	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-
-	Request->OnProcessRequestComplete().BindLambda(
-		[this, Promise](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
-		{
-			FHordeClusterInfo Info;
-
-			ON_SCOPE_EXIT
-			{
-				Promise->SetValue(MakeTuple(HttpResponse, Info));
-			};
-
-			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
-			{
-				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde"));
-				return;
-			}
-
-			const EHttpServerResponseCodes ResponseCode = (EHttpServerResponseCodes)HttpResponse->GetResponseCode();
-			const FString ResponseStr = HttpResponse->GetContentAsString();
-
-			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
-				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
-			{
-				// Service Unavailable
-				UE_LOG(LogUbaHorde, Display, TEXT("Horde agent request returned with HTTP/%d: %s"), ResponseCode, *ResponseStr);
-				return;
-			}
-
-			TSharedPtr<FJsonValue> OutJson;
-			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseStr);
-
-			if (!FJsonSerializer::Deserialize(Reader, OutJson, FJsonSerializer::EFlags::None))
-			{
-				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body: %s"), *ResponseStr);
-				return;
-			}
-
-			TSharedPtr<FJsonValue> ClusterIdValue = OutJson->AsObject()->TryGetField(TEXT("clusterId"));
-			if (!ClusterIdValue.Get())
-			{
-				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body: %s"), *ResponseStr);
-				return;
-			}
-
-			// Successfully return resolved cluster ID
-			Info.ClusterId = ClusterIdValue->AsString();
-		});
-
-	Request->ProcessRequest();
-
-	return Promise;
-}
-
-TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::RequestMachine(const FString& HordeRequestJsonBody, const TCHAR* ClusterId)
+TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::RequestMachine(const FString& PoolId, const TCHAR* Machine, EHordeTransportEncryption Encryption)
 {
 	TSharedPtr<HordeMachinePromise> Promise = MakeShared<HordeMachinePromise, ESPMode::ThreadSafe>();
 
-	const FString ResourcePath = FString::Format(TEXT("api/v2/compute/{0}"), { ClusterId != nullptr && *ClusterId != TEXT('\0') ? ClusterId : TEXT("default")});
+	const FString ResourcePath = FString::Format(TEXT("api/v2/compute/{0}"), { Machine != nullptr ? Machine : TEXT("default") });
+
 	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), *ResourcePath);
 
 	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
-	Request->SetContentAsString(HordeRequestJsonBody);
+
+	// Post JSON document with constraints to acquire a Horde agent. Use pool of agents (e.g. "BoxLinux" or "BoxWin")
+	// and require exclusive access or UbaStorage will fail to initialize the next time we connect to the same machine.
+	TStringBuilder<1024> RequestJsonBody;
+	BuildHordeRequestJsonBody(RequestJsonBody, PoolId, Encryption);
+
+	Request->SetContentAsString(RequestJsonBody.ToString());
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 
+	UE_LOG(LogUbaHorde, Log, TEXT("Requesting Horde agent with JSON descriptor: '%s'"), RequestJsonBody.ToString());
+
 	Request->OnProcessRequestComplete().BindLambda(
-		[this, Promise, ClusterId = FString(ClusterId)](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		[this, Promise, Encryption](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			FHordeRemoteMachineInfo Info;
-
-			ON_SCOPE_EXIT
-			{
-				Promise->SetValue(MakeTuple(HttpResponse, Info));
-			};
-
 			Info.Ip = TEXT("");
 			Info.Port = 0xFFFF;
 			Info.bRunsWindowOS = false;
@@ -172,6 +93,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
 			{
 				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde"));
+				Promise->SetValue(MakeTuple(HttpResponse, Info));
 				return;
 			}
 
@@ -183,6 +105,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			{
 				// Service Unavailable
 				UE_LOG(LogUbaHorde, Display, TEXT("Horde agent request returned with HTTP/%d: %s"), ResponseCode, *ResponseStr);
+				Promise->SetValue(MakeTuple(HttpResponse, Info));
 				return;
 			}
 
@@ -193,6 +116,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			{
 				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
 				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body: %s"), *ResponseStr);
+				Promise->SetValue(MakeTuple(HttpResponse, Info));
 				return;
 			}
 
@@ -204,36 +128,8 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			{
 				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
 				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body: %s"), *ResponseStr);
+				Promise->SetValue(MakeTuple(HttpResponse, Info));
 				return;
-			}
-
-			// Check for optional port mapping array
-			if (TSharedPtr<FJsonValue> PortsValue = OutJson->AsObject()->TryGetField(TEXT("ports")))
-			{
-				for (auto Iter = PortsValue->AsObject()->Values.CreateConstIterator(); Iter; ++Iter)
-				{
-					FHordeRemoteMachineInfo::FPortInfo& PortInfo = Info.Ports.Add(Iter.Key());
-					if (TSharedPtr<FJsonValue> PortInfoPortValue = Iter.Value()->AsObject()->TryGetField(TEXT("port")))
-					{
-						PortInfo.Port = (uint16)PortInfoPortValue->AsNumber();
-					}
-					if (TSharedPtr<FJsonValue> PortInfoAgentPortValue = Iter.Value()->AsObject()->TryGetField(TEXT("agentPort")))
-					{
-						PortInfo.AgentPort = (uint16)PortInfoAgentPortValue->AsNumber();
-					}
-				}
-			}
-
-			// Check for connection mode and address - "connectionAddress" field is meaningless without a mode other than the default one
-			if (TSharedPtr<FJsonValue> ConnectionModeValue = OutJson->AsObject()->TryGetField(TEXT("connectionMode")))
-			{
-				if (LexFromString(Info.ConnectionMode, *ConnectionModeValue->AsString()))
-				{
-					if (TSharedPtr<FJsonValue> ConnectionAddressValue = OutJson->AsObject()->TryGetField(TEXT("connectionAddress")))
-					{
-						Info.ConnectionAddress = ConnectionAddressValue->AsString();
-					}
-				}
 			}
 
 			FString OsFamily(TEXT("UNKNOWN-OS"));
@@ -284,38 +180,29 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			FString IpString = IpValue->AsString();
 			uint16 PortNumber = (uint16)PortValue->AsNumber();
 
-			// Return final response information
-			Info.Ip = IpString;
-			Info.Port = PortNumber;
-			FString::ToHexBlob(NonceString, Info.Nonce, HORDE_NONCE_SIZE);
-
-			FString HordeMachineSummary = FString::Printf(TEXT("UBA Horde machine assigned (%s) on '%s' [%s:%u]"), *OsFamily, *ClusterId, *Info.GetConnectionAddress(), (uint32)Info.GetConnectionPort().Port);
+			FString HordeMachineSummary = FString::Printf(TEXT("UBA Horde machine assigned (%s) [%s:%u]"), *OsFamily, *IpString, (uint32)PortNumber);
 
 #if WITH_SSL
-			if (TSharedPtr<FJsonValue> EncryptionValue = OutJson->AsObject()->TryGetField(TEXT("encryption")))
+			if (Encryption == EHordeTransportEncryption::AES)
 			{
-				if (LexFromString(Info.Encryption, *EncryptionValue->AsString()))
+				TSharedPtr<FJsonValue> KeyValue = OutJson->AsObject()->TryGetField(TEXT("key"));
+				FString KeyString = KeyValue ? KeyValue->AsString() : FString();
+				if (KeyString.IsEmpty())
 				{
-					if (Info.Encryption == EUbaHordeEncryption::AES)
-					{
-						TSharedPtr<FJsonValue> KeyValue = OutJson->AsObject()->TryGetField(TEXT("key"));
-						FString KeyString = KeyValue ? KeyValue->AsString() : FString();
-						if (KeyString.IsEmpty())
-						{
-							HordeMachineSummary += TEXT(" [AES key missing]");
-						}
-						else if (KeyString.Len() != sizeof(Info.Key) * 2)
-						{
-							HordeMachineSummary += TEXT(" [AES key corrupted]");
-						}
-						else
-						{
-							FString::ToHexBlob(KeyString, Info.Key, sizeof(Info.Key));
-							HordeMachineSummary += TEXT(" [AES key received]");
-						}
-					}
+					HordeMachineSummary += TEXT(" [AES key missing]");
+				}
+				else if (KeyString.Len() != sizeof(Info.Key) * 2)
+				{
+					HordeMachineSummary += TEXT(" [AES key corrupted]");
+				}
+				else
+				{
+					FString::ToHexBlob(KeyString, Info.Key, sizeof(Info.Key));
+					HordeMachineSummary += TEXT(" [AES key received]");
 				}
 			}
+
+			Info.Encryption = Encryption;
 #endif
 
 			if (TSharedPtr<FJsonValue> LeaseIdValue = OutJson->AsObject()->TryGetField(TEXT("leaseId")))
@@ -324,6 +211,13 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			}
 
 			UE_LOG(LogUbaHorde, Display, TEXT("%s"), *HordeMachineSummary);
+
+			// Return final response information
+			Info.Ip = IpString;
+			Info.Port = PortNumber;
+			FString::ToHexBlob(NonceString, Info.Nonce, HORDE_NONCE_SIZE);
+
+			Promise->SetValue(MakeTuple(HttpResponse, Info));
 		});
 
 	Request->ProcessRequest();

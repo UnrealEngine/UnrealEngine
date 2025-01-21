@@ -8,7 +8,6 @@
 #include "Misc/CoreMisc.h"
 #include "UbaControllerModule.h"
 #include "UbaHordeAgentManager.h"
-#include "UbaHordeConfig.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaSessionServerCreateInfo.h"
 #include "UbaStringConversion.h"
@@ -155,7 +154,11 @@ FUbaJobProcessor::FUbaJobProcessor(
 			checkf(false, TEXT("%s"), UBASTRING_TO_TCHAR(text));
 		});
 
-	MaxLocalParallelJobs = FUbaHordeConfig::Get().HordeMaxLocalCores;
+	if (!GConfig->GetInt(TEXT("UbaController"), TEXT("MaxLocalParallelJobs"), MaxLocalParallelJobs, GEngineIni))
+	{
+		MaxLocalParallelJobs = -1;
+	}
+
 	if (MaxLocalParallelJobs == -1)
 	{
 		MaxLocalParallelJobs = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
@@ -320,6 +323,23 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 
 FString GetUbaBinariesPath();
 
+static bool ParseHordeTransportEncryption(EHordeTransportEncryption& OutEncryption, const TCHAR* InName)
+{
+	if (FCString::Stricmp(InName, TEXT("NONE")) == 0)
+	{
+		OutEncryption = EHordeTransportEncryption::None;
+	}
+	else if (FCString::Stricmp(InName, TEXT("AES")) == 0)
+	{
+		OutEncryption = EHordeTransportEncryption::AES;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
 void FUbaJobProcessor::StartUba()
 {
 	checkf(UbaServer == nullptr, TEXT("FUbaJobProcessor::StartUba() was called twice before FUbaJobProcessor::ShutDownUba()"));
@@ -369,16 +389,80 @@ void FUbaJobProcessor::StartUba()
 		NetworkServer_StartListen(UbaServer, uba::DefaultPort, nullptr); // Start listen so any helper on the LAN can join in
 	}
 
-	// Only request Horde agents if Horde is enabled for UBA
-	if (FUbaHordeConfig::Get().IsHordeEnabled())
-	{
-		HordeAgentManager = MakeUnique<FUbaHordeAgentManager>(ControllerModule.GetWorkingDirectory(), GetUbaBinariesPath());
+	HordeAgentManager = MakeUnique<FUbaHordeAgentManager>(ControllerModule.GetWorkingDirectory(), GetUbaBinariesPath());
 
-		auto AddClientCallback = [](void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters)
+	auto AddClientCallback = [](void* userData, const uba::tchar* ip, uint16 port)
+		{
+			return NetworkServer_AddClient((uba::NetworkServer*)userData, ip, port, nullptr);
+		};
+	HordeAgentManager->SetAddClientCallback(AddClientCallback, UbaServer);
+
+	FString HordeConfig;
+	if (GConfig->GetString(TEXT("UbaController"), TEXT("Horde"), HordeConfig, GEngineIni))
+	{
+		HordeConfig.TrimStartInline();
+		HordeConfig.TrimEndInline();
+		HordeConfig.RemoveFromStart(TEXT("("));
+		HordeConfig.RemoveFromEnd(TEXT(")"));
+
+		FString Pool;
+		bool FoundPool = false;
+
+		#if PLATFORM_MAC
+		FoundPool = FParse::Value(*HordeConfig, TEXT("MacPool="), Pool);
+		#endif
+
+		if (!FoundPool)
+		{
+			FoundPool = FParse::Value(*HordeConfig, TEXT("Pool="), Pool);
+		}
+
+		if (FoundPool)
+		{
+			UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Pool: \"%s\""), *Pool);
+			HordeAgentManager->SetPool(Pool);
+		}
+
+		uint32 MaxCores = 0;
+		if (FParse::Value(*HordeConfig, TEXT("MaxCores="), MaxCores))
+		{
+			UE_LOG(LogUbaController, Log, TEXT("Found UBA controller MaxCores: \"%u\""), MaxCores);
+			HordeAgentManager->SetMaxCoreCount(MaxCores);
+		}
+
+		FString EncryptionName;
+		if (FParse::Value(*HordeConfig, TEXT("Encryption="), EncryptionName))
+		{
+			EHordeTransportEncryption Encryption = EHordeTransportEncryption::None;
+			if (ParseHordeTransportEncryption(Encryption, *EncryptionName))
 			{
-				return NetworkServer_AddClient(reinterpret_cast<uba::NetworkServer*>(UserData), Ip, Port, Crypto16Characters);
-			};
-		HordeAgentManager->SetAddClientCallback(AddClientCallback, UbaServer);
+				HordeAgentManager->SetEncryption(Encryption);
+				UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Encryption: \"%s\""), *EncryptionName);
+			}
+			else
+			{
+				UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Encryption with unrecognized identifier: \"%s\""), *EncryptionName);
+			}
+		}
+	}
+
+	FString Host;
+	if (GConfig->GetString(TEXT("UbaController"), TEXT("Host"), Host, GEngineIni))
+	{
+		UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Host: \"%s\""), *Host);
+		HordeAgentManager->SetUbaHost(StringCast<ANSICHAR>(*Host).Get());
+	}
+
+	int32 Port = 0;
+	if (GConfig->GetInt(TEXT("UbaController"), TEXT("Port"), Port, GEngineIni))
+	{
+		UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Port: \"%d\""), Port);
+		HordeAgentManager->SetUbaPort(Port);
+	}
+	
+	if (GConfig->GetBool(TEXT("UbaController"), TEXT("bForceRemote"), bForceRemote, GEngineIni))
+	{
+		UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Force Remote: [%s]"), bForceRemote ? TEXT("True") : TEXT("False"));
 	}
 
 	UE_LOG(LogUbaController, Display, TEXT("Created UBA storage server: RootDir=%s"), *RootDir);
@@ -418,21 +502,21 @@ uint32 FUbaJobProcessor::Run()
 	{
 		const float ElapsedSeconds = (FPlatformTime::Cycles() - LastTimeSinceHadJobs) * FPlatformTime::GetSecondsPerCycle();
 
-		uint32 NumQueuedJobs = 0;
-		uint32 NumActiveLocalJobs = 0;
-		uint32 NumActiveRemoteJobs = 0;
-		uint32 NumFinishedJobs = 0;
+		uint32 queued = 0;
+		uint32 activeLocal = 0;
+		uint32 activeRemote = 0;
+		uint32 finished = 0;
 
 		FScopeLock lock(&bShouldProcessJobsLock);
 
 		if (UbaScheduler)
 		{
-			Scheduler_GetStats(UbaScheduler, NumQueuedJobs, NumActiveLocalJobs, NumActiveRemoteJobs, NumFinishedJobs);
+			Scheduler_GetStats(UbaScheduler, queued, activeLocal, activeRemote, finished);
 		}
-		const uint32 NumActiveJobs = NumActiveLocalJobs + NumActiveRemoteJobs;
+		uint32 active = activeLocal + activeRemote;
 
 		// We don't want to hog up Horde resources.
-		if (bShouldProcessJobs && ElapsedSeconds > UbaJobProcessorOptions::MaxTimeWithoutTasks && (NumQueuedJobs + NumActiveJobs) == 0)
+		if (bShouldProcessJobs && ElapsedSeconds > UbaJobProcessorOptions::MaxTimeWithoutTasks && (queued + active) == 0)
 		{
 			// If we're optimizing job starting, we only want to shutdown UBA if all the processes have terminated
 			bShouldProcessJobs = false;
@@ -440,7 +524,7 @@ uint32 FUbaJobProcessor::Run()
 		}
 
 		// Check if we have new tasks to process
-		if ((ControllerModule.HasTasksDispatchedOrPending() || (NumQueuedJobs + NumActiveJobs) != 0))
+		if ((ControllerModule.HasTasksDispatchedOrPending() || (queued + active) != 0))
 		{
 			if (!bShouldProcessJobs)
 			{
@@ -455,20 +539,18 @@ uint32 FUbaJobProcessor::Run()
 
 		if (bShouldProcessJobs)
 		{
-			const int32 MaxAvailableLocalCores = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
-			const int32 LocalCoresToNotUse = 1 + (int32)NumActiveRemoteJobs / 30; // Use one core per 30 remote ones
-			const int32 MaxLocalCoresToUse = FMath::Clamp(MaxAvailableLocalCores - LocalCoresToNotUse, 0, MaxLocalParallelJobs);
-			const int32 MaxRemoteCoresToRequest = FMath::Max(0, (int32)(NumQueuedJobs + NumActiveJobs) - MaxLocalCoresToUse);
+			int32 MaxPossible = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
+			int32 LocalCoresToNotUse = 1 + activeRemote / 30; // Use one core per 30 remote ones
+			int32 MaxLocal = FMath::Max(0, MaxPossible - LocalCoresToNotUse);
+			MaxLocal = FMath::Min(MaxLocal, MaxLocalParallelJobs);
+			Scheduler_SetMaxLocalProcessors(UbaScheduler, bForceRemote ? 0 : MaxLocal);
 
-			Scheduler_SetMaxLocalProcessors(UbaScheduler, MaxLocalCoresToUse);
+			int32 TargetCoreCount = FMath::Max(0, int32(queued + active) - MaxLocal);
 
-			if (HordeAgentManager)
-			{
-				HordeAgentManager->SetTargetCoreCount(MaxRemoteCoresToRequest);
-			}
+			HordeAgentManager->SetTargetCoreCount(TargetCoreCount);
 			
 			// TODO: Not sure this is a good idea in a cooking scenario where number of queued processes are going up and down
-			SessionServer_SetMaxRemoteProcessCount(UbaSessionServer, MaxRemoteCoresToRequest);
+			SessionServer_SetMaxRemoteProcessCount(UbaSessionServer, TargetCoreCount);
 
 			UpdateStats();
 		}
@@ -578,9 +660,7 @@ void FUbaJobProcessor::HandleTaskQueueUpdated(const FString& InputFileName)
 	{
 		FDistributedBuildTask* Task = nullptr;
 		if (!ControllerModule.PendingRequestedCompilationTasks.Dequeue(Task) || !Task)
-		{
 			break;
-		}
 		RunTaskWithUba(Task);
 	}
 }
@@ -610,12 +690,9 @@ bool FUbaJobProcessor::PollStats(FDistributedBuildStats& OutStats)
 
 void FUbaJobProcessor::UpdateStats()
 {
-	if (HordeAgentManager)
-	{
-		FScopeLock StatsLockGuard(&StatsLock);
+	FScopeLock StatsLockGuard(&StatsLock);
 
-		// Update maximum
-		Stats.MaxRemoteAgents = FMath::Max(Stats.MaxRemoteAgents, (uint32)HordeAgentManager->GetAgentCount());
-		Stats.MaxActiveAgentCores = FMath::Max(Stats.MaxActiveAgentCores, HordeAgentManager->GetActiveCoreCount());
-	}
+	// Update maximum
+	Stats.MaxRemoteAgents = FMath::Max(Stats.MaxRemoteAgents, (uint32)HordeAgentManager->GetAgentCount());
+	Stats.MaxActiveAgentCores = FMath::Max(Stats.MaxActiveAgentCores, HordeAgentManager->GetActiveCoreCount());
 }

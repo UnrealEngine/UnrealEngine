@@ -14,12 +14,12 @@ FUbaHordeComputeTransport::FUbaHordeComputeTransport(const FHordeRemoteMachineIn
 	Socket = SocketSubsystem->CreateSocket(TEXT("Stream"), TEXT(""));
 	TSharedPtr<FInternetAddr> InternetAddr;
 
-	TSharedPtr<FInternetAddr> Address = SocketSubsystem->GetAddressFromString(MachineInfo.GetConnectionAddress());
-	Address->SetPort(MachineInfo.GetConnectionPort().Port);
+	TSharedPtr<FInternetAddr> Address = SocketSubsystem->GetAddressFromString(MachineInfo.Ip);
+	Address->SetPort(MachineInfo.Port);
 
 	if (!Socket->Connect(*Address))
 	{
-		UE_LOG(LogUbaHorde, Display, TEXT("Failed to connect to Horde compute service [%s]"), *Address->ToString(true));
+		UE_LOG(LogUbaHorde, Display, TEXT("Failed to connect to Horde Agent [%s:%d]"), *MachineInfo.Ip, (int32)MachineInfo.Port);
 
 		SocketSubsystem->DestroySocket(Socket);
 
@@ -43,12 +43,12 @@ size_t FUbaHordeComputeTransport::Send(const void* Data, size_t Size)
 	if (!Socket->Send((const uint8*)Data, Size, NumBytesSent))
 	{
 		// We can't log this since the other side could have disconnected us (causing recv to fail). This happens often in the horde setup
-		//UE_LOG(LogUbaHorde, Error, TEXT("Failed to send data to the Horde compute service: %llu %s"), (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
+		//UE_LOG(LogUbaHorde, Error, TEXT("Failed to send data to the Horde Agent: %llu %s"), (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
 		bHasErrors = true;
 		return 0;
 	}
 
-	UE_LOG(LogUbaHorde, Verbose, TEXT("Sent message to Horde compute service: %d %s"), NumBytesSent, NumBytesSent == 1 ? TEXT("byte") : TEXT("bytes"));
+	UE_LOG(LogUbaHorde, Verbose, TEXT("Sent message to horde agent: %d %s"), NumBytesSent, NumBytesSent == 1 ? TEXT("byte") : TEXT("bytes"));
 
 	return NumBytesSent;
 }
@@ -61,11 +61,11 @@ size_t FUbaHordeComputeTransport::Recv(void* Data, size_t Size)
 	{
 		// We can't log this since the other side could have disconnected us (causing recv to fail). This happens often in the horde setup
 		//if (!bIsClosed)
-		//	UE_LOG(LogUbaHorde, Error, TEXT("Failed to receive data from the Horde compute service: %llu %s"), (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
+		//	UE_LOG(LogUbaHorde, Error, TEXT("Failed to receive data from the Horde Agent: %llu %s"), (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
 		return 0;
 	}
 
-	UE_LOG(LogUbaHorde, Verbose, TEXT("Received message from Horde compute service: %d %s"), NumBytesRead, NumBytesRead == 1 ? TEXT("byte") : TEXT("bytes"));
+	UE_LOG(LogUbaHorde, Verbose, TEXT("Received message from horde agent: %d %s"), NumBytesRead, NumBytesRead == 1 ? TEXT("byte") : TEXT("bytes"));
 
 	return NumBytesRead;
 }

@@ -117,10 +117,10 @@ public:
 	HORDE_API void UploadFiles(const char* Path, const char* Locator);
 
 	// Deletes files matching a set of wildcards
-	HORDE_API void DeleteFiles(const char* const * Paths, size_t Count);
+	HORDE_API void DeleteFiles(const char** Paths, size_t Count);
 
 	// Executes a process on the remote machine
-	HORDE_API void Execute(const char* Exe, const char* const * Args, size_t NumArgs, const char* WorkingDir, const char* const * EnvVars, size_t NumEnvVars, EExecuteProcessFlags Flags);
+	HORDE_API void Execute(const char* Exe, const char** Args, size_t NumArgs, const char* WorkingDir, const char** EnvVars, size_t NumEnvVars, EExecuteProcessFlags Flags);
 
 	// Writes a blob requested by the remote
 	HORDE_API void Blob(const unsigned char* Data, size_t Length);

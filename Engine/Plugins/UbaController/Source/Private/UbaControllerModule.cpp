@@ -4,7 +4,6 @@
 #include "HttpModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UbaJobProcessor.h"
-#include "UbaHordeConfig.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -91,7 +90,32 @@ static bool IsUbaControllerEnabled()
 	{
 		return false;
 	}
-	return true;
+
+	// Check if UbaController is enabled via command line argument
+	if (FParse::Param(FCommandLine::Get(), TEXT("Uba")))
+	{
+		return true;
+	}
+
+	// Check if UbaController is enabled via INI configuration in [UbaController] section.
+	FString EnabledState;
+	GConfig->GetString(TEXT("UbaController"), TEXT("Enabled"), EnabledState, GEngineIni);
+
+	// This "Enabled" parameter is a tri-state so we have to parse it as a string.
+	// Those strings can include the comments (starting with ';') from the INI file, so we have to trim that section from the string.
+	const int32 EnabledStateCommentPosition = EnabledState.Find(TEXT(";"));
+	if (EnabledStateCommentPosition != INDEX_NONE)
+	{
+		EnabledState.RemoveAt(EnabledStateCommentPosition, EnabledState.Len() - EnabledStateCommentPosition);
+		EnabledState.RemoveSpacesInline();
+	}
+
+	if (EnabledState.Equals(TEXT("True"), ESearchCase::IgnoreCase) || (EnabledState.Equals(TEXT("BuildMachineOnly"), ESearchCase::IgnoreCase) && GIsBuildMachine))
+	{
+		return true;
+	}
+
+	return false;
 }
 
 bool FUbaControllerModule::IsSupported()
