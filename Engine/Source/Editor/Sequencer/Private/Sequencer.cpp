@@ -10689,6 +10689,7 @@ void FSequencer::CopySelectedKeys()
 	TSharedRef<FMovieSceneClipboard> Clipboard = MakeShareable( new FMovieSceneClipboard(Builder.Commit(TOptional<FFrameNumber>())) );
 	
 	Clipboard->GetEnvironment().TickResolution = GetFocusedTickResolution();
+	Clipboard->GetEnvironment().TimeTransform = GetFocusedMovieSceneSequenceTransform().LinearTransform;
 
 	if (Clipboard->GetKeyTrackGroups().Num())
 	{
