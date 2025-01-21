@@ -20,8 +20,8 @@ namespace UE::EditorPixelStreaming2
 		virtual void StartStreaming(EPixelStreaming2EditorStreamTypes InStreamType) override;
 		virtual void StopStreaming() override;
 
-		virtual void												  StartSignalling() override;
-		virtual void												  StopSignalling() override;
+		virtual void											StartSignalling() override;
+		virtual void											StopSignalling() override;
 		virtual TSharedPtr<UE::PixelStreaming2Servers::IServer> GetSignallingServer() override;
 
 		virtual void	SetSignallingDomain(const FString& InSignallingDomain) override;
@@ -37,6 +37,11 @@ namespace UE::EditorPixelStreaming2
 		void MaybeResizeEditor(TSharedPtr<SWindow> RootWindow);
 		void DisableCPUThrottlingSetting();
 		void RestoreCPUThrottlingSetting();
+
+#if WITH_EDITOR
+		void OnBeginPIE(bool bIsSimulating);
+		void OnEndPIE(bool bIsSimulating);
+#endif
 
 		TSharedPtr<FPixelStreaming2Toolbar> Toolbar;
 		// Signalling/webserver
@@ -55,6 +60,10 @@ namespace UE::EditorPixelStreaming2
 #endif
 		// The streamer used by the PixelStreaming2Editor module
 		TSharedPtr<IPixelStreaming2Streamer> EditorStreamer;
+
+#if WITH_EDITOR
+		TSharedPtr<IPixelStreaming2Streamer> PIEStreamer;
+#endif
 
 		bool bOldCPUThrottlingSetting = false;
 	};
