@@ -4814,9 +4814,10 @@ class FConsoleObjectShadowData
 {
 protected:
 	
-	FConsoleObjectShadowData(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior)
+	FConsoleObjectShadowData(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior, const TCHAR* InDeprecationMessage = nullptr)
 		: ShadowName(CVarToShadow)
 		, DeprecatedVersion(InDeprecatedVersion)
+		, DeprecationMessage(InDeprecationMessage)
 		, LookupBehavior(InLookupBehavior)
 		, UsageBehavior(InUsageBehavior)
 		, bHasLooked(false)
@@ -4877,13 +4878,20 @@ protected:
 					Arguments.Add(TEXT("ShadowName"), FText::FromString(ShadowName));
 
 					FText Message;
-					if (LookupBehavior == EShadowCVarBehavior::Assert)
+					if (DeprecationMessage.IsEmpty())
 					{
-						Message = FText::Format(LOCTEXT("FailedShadowCVarLookup_Assert", "Attempted to delay-load real CVar '{ThisName}' for shadowed CVar '{ShadowName}' failed."), Arguments);
+						if (LookupBehavior == EShadowCVarBehavior::Assert)
+						{
+							Message = FText::Format(LOCTEXT("FailedShadowCVarLookup_Assert", "Attempted to delay-load real CVar '{ThisName}' for shadowed CVar '{ShadowName}' failed."), Arguments);
+						}
+						else
+						{
+							Message = FText::Format(LOCTEXT("FailedShadowCVarLookup", "Attempted to delay-load real CVar '{ThisName}' for shadowed CVar '{ShadowName}' failed. Uses of '{ThisName}' will do nothing."), Arguments);
+						}
 					}
 					else
 					{
-						Message = FText::Format(LOCTEXT("FailedShadowCVarLookup", "Attempted to delay-load real CVar '{ThisName}' for shadowed CVar '{ShadowName}' failed. Uses of '{ThisName}' will do nothing."), Arguments);
+						Message = FText::FromString(DeprecationMessage);
 					}
 
 					switch (LookupBehavior)
@@ -4928,14 +4936,22 @@ protected:
 				Arguments.Add(TEXT("DeprecatedVersion"), FText::FromString(DeprecatedVersion));
 
 				FText Message;
-				if (DeprecatedVersion != TEXT(""))
+				if (DeprecationMessage.IsEmpty())
 				{
-					Message = FText::Format(LOCTEXT("ShadowCVarUsage_Deprecated", "Using a deprecated (as of UE {DeprecatedVersion}) CVar: '{ThisName}'. It will be removed in the future. Change all uses to '{ShadowName}' instead."), Arguments);
+					if (DeprecatedVersion != TEXT(""))
+					{
+						Message = FText::Format(LOCTEXT("ShadowCVarUsage_Deprecated", "Using a deprecated (as of UE {DeprecatedVersion}) CVar: '{ThisName}'. It will be removed in the future. Change all uses to '{ShadowName}' instead."), Arguments);
+					}
+					else
+					{
+						Message = FText::Format(LOCTEXT("ShadowCVarUsage", "Using a shadowed CVar '{ThisName}'. It is recommended to change all uses to '{ShadowName}' instead."), Arguments);
+					}
 				}
 				else
 				{
-					Message = FText::Format(LOCTEXT("ShadowCVarUsage", "Using a shadowed CVar '{ThisName}'. It is recommended to change all uses to '{ShadowName}' instead."), Arguments);
+					Message = FText::FromString(DeprecationMessage);
 				}
+
 				switch (UsageBehavior)
 				{
 				case EShadowCVarBehavior::Warn:
@@ -4961,6 +4977,7 @@ protected:
 
 	FString ShadowName;
 	FString DeprecatedVersion;
+	FString DeprecationMessage;
 	EShadowCVarBehavior LookupBehavior;
 	EShadowCVarBehavior UsageBehavior;
 	mutable uint8 bHasLooked : 1;
@@ -4972,8 +4989,8 @@ protected:
 class FConsoleVariableShadow : public FConsoleObjectShadowData, public IConsoleVariable
 {
 public:
-	FConsoleVariableShadow(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior)
-		: FConsoleObjectShadowData(CVarToShadow, InDeprecatedVersion, InLookupBehavior, InUsageBehavior)
+	FConsoleVariableShadow(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior, const TCHAR* InDeprecationMessage)
+		: FConsoleObjectShadowData(CVarToShadow, InDeprecatedVersion, InLookupBehavior, InUsageBehavior, InDeprecationMessage)
 		, RealVariable(nullptr)
 	{
 
@@ -5267,8 +5284,8 @@ private:
 struct FConsoleCommandShadow : public FConsoleObjectShadowData, public IConsoleCommand
 {
 
-	FConsoleCommandShadow(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior)
-		: FConsoleObjectShadowData(CVarToShadow, InDeprecatedVersion, InLookupBehavior, InUsageBehavior)
+	FConsoleCommandShadow(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior, const TCHAR* InDeprecationMessage)
+		: FConsoleObjectShadowData(CVarToShadow, InDeprecatedVersion, InLookupBehavior, InUsageBehavior, InDeprecationMessage)
 		, RealCommand(nullptr)
 	{
 
@@ -5360,24 +5377,24 @@ private:
 
 
 
-FAutoConsoleVariableShadow::FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior)
+FAutoConsoleVariableShadow::FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior, const TCHAR* DeprecationMessage)
 {
 #if !NO_CVARS
-	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, nullptr, LookupFailureBehavior, EShadowCVarBehavior::NoMessaging));
+	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, nullptr, LookupFailureBehavior, EShadowCVarBehavior::NoMessaging, DeprecationMessage));
 #endif
 }
 
-FAutoConsoleVariableDeprecated::FAutoConsoleVariableDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior,  EShadowCVarBehavior LookupFailureBehavior)
+FAutoConsoleVariableDeprecated::FAutoConsoleVariableDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior,  EShadowCVarBehavior LookupFailureBehavior, const TCHAR* DeprecationMessage)
 {
 #if !NO_CVARS
-	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, DeprecatedAtVersion, LookupFailureBehavior, UsageBehavior));
+	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, DeprecatedAtVersion, LookupFailureBehavior, UsageBehavior, DeprecationMessage));
 #endif
 }
 
-FAutoConsoleCommandDeprecated::FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, EShadowCVarBehavior LookupFailureBehavior)
+FAutoConsoleCommandDeprecated::FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, EShadowCVarBehavior LookupFailureBehavior, const TCHAR* DeprecationMessage)
 {
 #if !NO_CVARS
-	GetManager().AddShadowConsoleObject(Name, new FConsoleCommandShadow(CVarToShadow, DeprecatedAtVersion, LookupFailureBehavior, UsageBehavior));
+	GetManager().AddShadowConsoleObject(Name, new FConsoleCommandShadow(CVarToShadow, DeprecatedAtVersion, LookupFailureBehavior, UsageBehavior, DeprecationMessage));
 #endif
 }
 

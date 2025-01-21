@@ -2244,8 +2244,9 @@ public:
 		 * @param Name The name of this cvar
 		 * @param CVarToShadow The name of the existing cvar that this one will shadow
 		 * @param LookupFailureBehavior How to handle failure of looking up the CVarToShadow name - defaults to ensure
+		 * @param DeprecationMessage Optional deprecation message - defaults to empty, auto-generated.
 		 */
-		CORE_API FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior=EShadowCVarBehavior::Ensure);
+		CORE_API FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior=EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
 };
 
 /**
@@ -2265,8 +2266,9 @@ public:
 	 * @param DeprecatedAtVersion THe first UE version when this was deprecated
 	 * @param UsageBehavior How to handle uses of the shadowed cvar by the deprecated name - defaults to ensure
 	 * @param LookupFailureBehavior How to handle failure of looking up the CVarToShadow name - defaults to ensure
+	 * @param DeprecationMessage Optional deprecation message - defaults to empty, auto-generated.
 	 */
-	CORE_API FAutoConsoleVariableDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior=EShadowCVarBehavior::Ensure, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure);
+	CORE_API FAutoConsoleVariableDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior=EShadowCVarBehavior::Ensure, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
 };
 
 /**
@@ -2281,8 +2283,9 @@ public:
 	 * @param DeprecatedAtVersion THe first UE version when this was deprecated
 	 * @param UsageBehavior How to handle uses of the shadowed cvar by the deprecated name - defaults to ensure
 	 * @param LookupFailureBehavior How to handle failure of looking up the CVarToShadow name - defaults to ensure
+	 * @param DeprecationMessage Optional deprecation message - defaults to empty, auto-generated.
 	 */
-	CORE_API FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure);
+	CORE_API FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
 };
 
 
