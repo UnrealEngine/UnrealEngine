@@ -3,9 +3,15 @@
 #pragma once
 
 #include "EdGraph/EdGraph.h"
-#include "StructUtils/PropertyBag.h"
 
 #include "DataflowSubGraph.generated.h"
+
+struct FDataflowSubGraphInputNode;
+struct FDataflowSubGraphOutputNode;
+
+class UDataflowSubGraph;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnDataflowSubGraphLoaded, const UDataflowSubGraph&);
 
 UCLASS(MinimalAPI)
 class UDataflowSubGraph : public UEdGraph
@@ -13,10 +19,14 @@ class UDataflowSubGraph : public UEdGraph
 	GENERATED_UCLASS_BODY()
 
 public:
-	const FInstancedPropertyBag& GetInputs() const { return Inputs; }
-	const FInstancedPropertyBag& GetOutputs() const { return Outputs; }
+	FDataflowSubGraphInputNode* GetInputNode() const;
+	FDataflowSubGraphOutputNode* GetOutputNode() const;
 
-private: 
-	FInstancedPropertyBag Inputs;
-	FInstancedPropertyBag Outputs;
+	FDelegateHandle AddOnSubGraphLoadedHandler(const FOnDataflowSubGraphLoaded::FDelegate& InHandler);
+	void RemoveOnSubGraphLoadedHandler(FDelegateHandle Handle);
+
+private:
+	virtual void PostLoad() override;
+
+	FOnDataflowSubGraphLoaded OnSubGraphLoaded;
 };

@@ -7,6 +7,7 @@
 
 #include "Dataflow/DataflowTextureAssetNodes.h"
 #include "Dataflow/DataflowVariableNodes.h"
+#include "Dataflow/DataflowSubGraphNodes.h"
 
 /**
  * The public interface to this module
@@ -21,6 +22,7 @@ public:
 	{
 		UE::Dataflow::RegisterTextureAssetNodes();
 		UE::Dataflow::RegisterVariableNodes();
+		UE::Dataflow::RegisterSubGraphNodes();
 	}
 
 	virtual void ShutdownModule() override { }
