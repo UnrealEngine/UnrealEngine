@@ -393,7 +393,8 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 						}
 					}
 					return false;
-				});
+				},
+				ESelectInfo::OnMouseClick);
 			}
 
 			if (PhysicsAssetGraph.IsValid())

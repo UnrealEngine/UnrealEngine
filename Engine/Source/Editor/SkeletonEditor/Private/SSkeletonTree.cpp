@@ -2368,7 +2368,7 @@ void SSkeletonTree::OnPreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkel
 	}
 }
 
-void SSkeletonTree::SelectItemsBy(TFunctionRef<bool(const TSharedRef<ISkeletonTreeItem>&, bool&)> Predicate) const
+void SSkeletonTree::SelectItemsBy(TFunctionRef<bool(const TSharedRef<ISkeletonTreeItem>&, bool&)> Predicate, const ESelectInfo::Type SelectInfo) const
 {
 	TArray<TPair<TSharedPtr<ISkeletonTreeItem>, bool>> ItemsToSelect;
 	TSharedPtr<ISkeletonTreeItem> ScrollItem = nullptr;
@@ -2393,7 +2393,7 @@ void SSkeletonTree::SelectItemsBy(TFunctionRef<bool(const TSharedRef<ISkeletonTr
 		{
 			TSharedPtr<ISkeletonTreeItem> Item = ItemPair.Key;
 
-			SkeletonTreeView->SetItemSelection(Item, true);
+			SkeletonTreeView->SetItemSelection(Item, true, SelectInfo);
 			if (ItemPair.Value)
 			{
 				if(Item->GetChildren().Num() == 0)
