@@ -30,7 +30,7 @@ const JIRA_REGEX = /^\s*#jira\s+(.*)/i
 
 type EdgeIntegrationResult = 'ok' | 'shelved' | 'nothing to do' | 'skipped' | 'error'
 
-class EdgeIntegrationDetails {
+export class EdgeIntegrationDetails {
 	result: EdgeIntegrationResult
 	message = ''
 	cl = -1 // either submitted or shelved cl (may need Change in shelved case, let's see)
