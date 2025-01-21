@@ -63,7 +63,7 @@ void FAgentMessageChannel::UploadFiles(const char* Path, const char* Locator)
 	FlushMessage();
 }
 
-void FAgentMessageChannel::DeleteFiles(const char** Paths, size_t Count)
+void FAgentMessageChannel::DeleteFiles(const char* const * Paths, size_t Count)
 {
 	size_t RequiredSize = 10;
 	for (size_t Idx = 0; Idx < Count; Idx++)
@@ -80,7 +80,7 @@ void FAgentMessageChannel::DeleteFiles(const char** Paths, size_t Count)
 	FlushMessage();
 }
 
-void FAgentMessageChannel::Execute(const char* Exe, const char** Args, size_t NumArgs, const char* WorkingDir, const char** EnvVars, size_t NumEnvVars, EExecuteProcessFlags Flags)
+void FAgentMessageChannel::Execute(const char* Exe, const char* const * Args, size_t NumArgs, const char* WorkingDir, const char* const * EnvVars, size_t NumEnvVars, EExecuteProcessFlags Flags)
 {
 	size_t RequiredSize = 50 + strlen(Exe);
 	for (size_t Idx = 0; Idx < NumArgs; Idx++)
