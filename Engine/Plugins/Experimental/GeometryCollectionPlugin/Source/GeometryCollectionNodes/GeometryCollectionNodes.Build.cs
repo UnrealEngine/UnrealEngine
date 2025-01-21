@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"DataflowNodes",
 					"GeometryCollectionEngine",
 					"GeometryCore",
+					"GeometryDataflowNodes",
 					"Voronoi",
 					"GeometryFramework",
 					"MeshDescription",

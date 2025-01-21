@@ -63,6 +63,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "GeometryDataflow",
+			"Enabled": true
+		},
+		{
 			"Name": "Fracture",
 			"Enabled": true
 		}

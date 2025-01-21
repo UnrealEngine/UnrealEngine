@@ -11,6 +11,11 @@
 
 #include "GeometryCollectionMeshNodes.generated.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+// Some mesh-specific nodes have been moved to their own plugin
+#include "Dataflow/MeshBooleanNodes.h"
+#endif
+
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 namespace Dataflow = UE::Dataflow;
 #else
@@ -476,58 +481,6 @@ public:
 
 };
 
-
-UENUM(BlueprintType)
-enum class EMeshBooleanOperationEnum : uint8
-{
-	Dataflow_MeshBoolean_Union UMETA(DisplayName = "Union"),
-	Dataflow_MeshBoolean_Intersect UMETA(DisplayName = "Intersect"),
-	Dataflow_MeshBoolean_Difference UMETA(DisplayName = "Difference"),
-	//~~~
-	//256th entry
-	Dataflow_Max                UMETA(Hidden)
-};
-
-/**
- *
- * Mesh boolean (Union, Intersect, Difference) between two meshes
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FMeshBooleanDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshBooleanDataflowNode, "MeshBoolean", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), "Mesh")
-
-public:
-	/** Boolean operation */
-	UPROPERTY(EditAnywhere, Category = "Boolean");
-	EMeshBooleanOperationEnum Operation = EMeshBooleanOperationEnum::Dataflow_MeshBoolean_Intersect;
-
-	/** Mesh input */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
-	TObjectPtr<UDynamicMesh> Mesh1;
-
-	/** Mesh input */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
-	TObjectPtr<UDynamicMesh> Mesh2;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-	FMeshBooleanDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Mesh1);
-		RegisterInputConnection(&Mesh2);
-		RegisterOutputConnection(&Mesh);
-	}
-
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-};
 
 
 /**
