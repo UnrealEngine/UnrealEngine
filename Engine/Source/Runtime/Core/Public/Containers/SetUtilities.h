@@ -88,13 +88,6 @@ FORCEINLINE void MoveByRelocate(T& A, T& B)
 class FSetElementId
 {
 public:
-
-	template<typename,typename,typename>
-	friend class TSet;
-
-	template <typename, typename>
-	friend class TScriptSet;
-
 	/** Default constructor. */
 	FORCEINLINE FSetElementId() = default;
 
@@ -105,7 +98,7 @@ public:
 	}
 
 	/** Comparison operators. */
-	[[nodiscard]] FORCEINLINE friend bool operator==(const FSetElementId& A,const FSetElementId& B)
+	[[nodiscard]] FORCEINLINE friend bool operator==(const FSetElementId& A, const FSetElementId& B)
 	{
 		return A.Index == B.Index;
 	}
