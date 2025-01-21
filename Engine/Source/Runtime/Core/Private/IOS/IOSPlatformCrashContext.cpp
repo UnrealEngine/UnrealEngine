@@ -12,6 +12,7 @@
 #include "HAL/PlatformOutputDevices.h"
 
 #include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
 
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
