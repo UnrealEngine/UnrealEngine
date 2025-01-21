@@ -8,7 +8,29 @@
 #include "OutputLogMenuContext.generated.h"
 
 
+class SConsoleInputBox;
 class SOutputLog;
+
+
+UCLASS()
+class UConsoleInputBoxMenuContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Init(const TSharedRef<SConsoleInputBox>& InConsoleInputBox)
+	{
+		WeakConsoleInputBox = InConsoleInputBox;
+	}
+
+	TSharedPtr<SConsoleInputBox> GetConsoleInputBox() const
+	{
+		return WeakConsoleInputBox.Pin();
+	}
+
+private:
+	TWeakPtr<SConsoleInputBox> WeakConsoleInputBox;
+};
 
 
 UCLASS()
