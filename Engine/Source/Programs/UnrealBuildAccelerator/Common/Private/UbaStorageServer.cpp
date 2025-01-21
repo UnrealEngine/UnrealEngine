@@ -791,7 +791,7 @@ namespace uba
 							// Unless writeReceivedCasFilesToDisk is set this is extremely unlikely to happen. "PerModuleInline.gen.cpp" seems to be the only one (they are supposed to all be the same)
 							writer.WriteU16(u16(~0));
 							writer.WriteBool(m_traceStore);
-							m_logger.Detail(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
+							m_logger.Detail(TC("Client %u Store request of %s which already exists in casdb (%s)"), connectionInfo.GetId(), CasKeyString(casKey).str, hint.data);
 							return true;
 						}
 					}
@@ -809,13 +809,13 @@ namespace uba
 						CasEntryAccessed(casEntry);
 						writer.WriteU16(u16(~0));
 						writer.WriteBool(m_traceStore);
-						m_logger.Detail(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
+						m_logger.Detail(TC("Client %u Store request of %s which was just added to casdb (%s)"), connectionInfo.GetId(), CasKeyString(casKey).str, hint.data);
 						return true;
 					}
 				}
 				if (!fileSize)
 				{
-					m_logger.Error(TC("Store from client is of 0 size (%s)"), hint.data);
+					m_logger.Error(TC("Client %u Store is of 0 size (%s)"), connectionInfo.GetId(), hint.data);
 					casEntry.verified = false;
 					return false;
 				}

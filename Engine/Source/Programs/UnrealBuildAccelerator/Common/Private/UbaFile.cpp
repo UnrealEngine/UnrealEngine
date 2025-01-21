@@ -185,10 +185,7 @@ namespace uba
 		struct stat attr;
 		int res = fstat(asFileDescriptor(hFile), &attr);
 		if (res != 0)
-		{
-			UBA_ASSERTF(false, TC("GetFileInformationByHandle (fstat) error handling not implemented"));
-			return false;
-		}
+			return logger.Error(TC("GetFileInformationByHandle (fstat) failed on %s (%s)"), fileName, strerror(errno));
 		out.lastWriteTime = FromTimeSpec(attr.st_mtimespec);
 		out.attributes = attr.st_mode;
 		out.volumeSerialNumber = attr.st_dev;
@@ -214,7 +211,8 @@ namespace uba
 		int res = stat(fileName, &attr);
 		if (res != 0)
 		{
-			UBA_ASSERTF(errno == ENOENT, TC("GetFileInformation: stat failed for file %s and this error handling not implemented (%s)"), fileName, strerror(errno));
+			if (errno != ENOENT)
+				logger.Warning(TC("GetFileInformation: stat failed for file %s and this error handling not implemented (%s)"), fileName, strerror(errno));
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return false;
 		}

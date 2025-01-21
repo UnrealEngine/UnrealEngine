@@ -457,7 +457,7 @@ void CloseCaches()
 		FileInfo& info = it.second;
 		if (info.fileMapMem)
 		{
-			DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"%llu (%ls) (%ls)", uintptr_t(info.fileMapMem), info.name, info.originalName);
+			DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"0x%llx (%ls) (%ls)", uintptr_t(info.fileMapMem), info.name, info.originalName);
 			True_UnmapViewOfFile(info.fileMapMem);
 		}
 		if (info.trueFileMapHandle != 0)

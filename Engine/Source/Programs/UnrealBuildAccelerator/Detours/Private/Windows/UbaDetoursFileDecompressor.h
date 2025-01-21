@@ -387,8 +387,9 @@ namespace uba
 				{
 					SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock3);
 					auto insres = g_mappedFileTable.m_memLookup.try_emplace(info.fileMapMem);
-					UBA_ASSERTF(insres.second, TC("Failed to add memory 0x%llx for %s"), u64(info.fileMapMem), info.originalName);
-					insres.first->second = 1;
+					UBA_ASSERTF(insres.second, TC("Failed to add memory 0x%llx for %s"), u64(info.fileMapMem), info.originalName);(void)insres;
+					//auto& entry = insres.first->second;
+					//entry.refCount = 1;
 				}
 
 				preload.event.Set();

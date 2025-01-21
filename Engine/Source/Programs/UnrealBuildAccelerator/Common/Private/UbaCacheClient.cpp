@@ -994,6 +994,7 @@ namespace uba
 			StorageImpl::CasEntry* casEntry;
 			if (m_storage.HasCasFile(casKey, &casEntry))
 			{
+				SCOPED_READ_LOCK(casEntry->lock, lock);
 				UBA_ASSERT(!IsNormalized(casKey));
 				StringBuffer<> casKeyFileName;
 				if (!m_storage.GetCasFileName(casKeyFileName, casKey))
@@ -1021,7 +1022,7 @@ namespace uba
 					fileSize = file.GetSize();
 				}
 
-				if (!SendFile(logger, m_client, casKey, fileData, fileSize, casKeyFileName.data))
+				if (!SendFile(logger, m_client, casKey, fileData, fileSize, path.data))
 					return false;
 
 				outBytesSent += fileSize;
@@ -1072,7 +1073,7 @@ namespace uba
 				u8* dataToSend = block.memory;
 				u64 sizeToSend = block.writtenSize;
 
-				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, TC("SendCacheEntry")))
+				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, path.data))
 					return m_logger.Warning(TC("Failed to send cas content for file %s"), path.data);
 
 				outBytesSent += sender.m_bytesSent;

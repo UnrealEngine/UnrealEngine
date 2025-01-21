@@ -1527,7 +1527,7 @@ namespace uba
 			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
 			auto insres = inputs.insert(casKeyOffset);
 			if (!insres.second)
-				return m_logger.Warning(TC("Client %u Input file %s exists more than once in cache entry (CasKey: %s ClientVersion: %u PathtableVersion: %u)"), clientId, path.data, CasKeyString(casKey).str, clientVersion, connectionBucket.pathTable.GetVersion());
+				return m_logger.Warning(TC("Client %u Input file %s exists more than once in cache entry (PathOffset %u, CasKey: %s CasKeyOffset: %u ClientVersion: %u PathtableVersion: %u)"), clientId, path.data, pathOffset, CasKeyString(casKey).str, casKeyOffset, clientVersion, connectionBucket.pathTable.GetVersion());
 
 			bytesForInput += Get7BitEncodedCount(casKeyOffset);
 

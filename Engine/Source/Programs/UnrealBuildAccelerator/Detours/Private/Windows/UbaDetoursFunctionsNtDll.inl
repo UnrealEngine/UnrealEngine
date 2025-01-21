@@ -832,6 +832,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 					dh->fileObject->deleteOnClose = isDeleteOnClose;
 					tempFileInfo->originalName = _wcsdup(fileName.data);
 					tempFileInfo->name = L"GETATTRIBUTES";
+					tempFileInfo->refCount = 1;
 					*hFileHandle = makeDetouredHandle(dh);
 					//SetLastError(ERROR_SUCCESS); // Don't think this is needed
 					DEBUG_LOG_DETOURED(funcName, L"GETATTRIBUTES %llu, (%ls) -> Success", uintptr_t(*hFileHandle), fileName.data);
@@ -1019,6 +1020,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			fo->desiredAccess = DesiredAccess;
 			fo->closeId = closeId;
 			fo->fileInfo = &info;
+			InterlockedIncrement(&info.refCount);
 			fo->deleteOnClose = isDeleteOnClose;
 			auto dh = new DetouredHandle(HandleType_File, th);
 			dh->dirTableOffset = dirTableOffset;
@@ -1469,8 +1471,10 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		//UBA_ASSERTF(fo->newName.empty(), L"Got close of file that was renamed but had no closeId. Old: %ls New: %ls", fi.originalName, fo->newName.c_str());
 	}
 
+	auto fiRefCount = InterlockedDecrement(&fi.refCount);
+
 	// TODO: Can't free here..... Might still be open with CreateFileMapping or MapViewOfFile
-	if (fo->wasUsed && fi.freeFileMapOnClose)
+	if (!fiRefCount && fo->wasUsed && fi.freeFileMapOnClose)
 		g_fileDecompressor.ReturnMemory(fi);
 
 	DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);

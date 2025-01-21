@@ -7,6 +7,7 @@
 
 namespace uba
 {
+	struct DetouredHandle;
 	struct MemoryFile;
 
 
@@ -57,6 +58,7 @@ namespace uba
 		u64 fileMapMemSize = 0;
 
 		#if PLATFORM_WINDOWS
+		u32 refCount = 0;
 		u32 fileMapDesiredAccess = PAGE_READONLY;
 		u32 fileMapViewDesiredAccess = FILE_MAP_READ; // This is the parameter to MapViewOfFile
 		#endif
@@ -79,7 +81,8 @@ namespace uba
 		ReaderWriterLock m_lookupLock;
 		GrowingUnorderedMap<StringKey, FileInfo> m_lookup;
 		ReaderWriterLock m_memLookupLock;
-		UnorderedMap<const void*, int> m_memLookup;
+		struct Entry { int refCount = 0; DetouredHandle* handle = nullptr; };
+		UnorderedMap<const void*, Entry> m_memLookup;
 	};
 
 	enum : u8 { AccessFlag_Read = 1, AccessFlag_Write = 2 };

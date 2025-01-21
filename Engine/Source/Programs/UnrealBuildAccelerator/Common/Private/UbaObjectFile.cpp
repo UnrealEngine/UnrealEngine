@@ -60,7 +60,7 @@ namespace uba
 					OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None, NULL, 0, NULL, NULL, decoderMem, decoredMemSize);
 				if (decompLen != decompressedBlockSize)
 				{
-					logger.Error(TC("Failed to decompress file %s"), hint);
+					logger.Error(TC("Failed to decompress file %s (Compressed size %llu)"), hint, dataSize);
 					return nullptr;
 				}
 
@@ -86,7 +86,7 @@ namespace uba
 		{
 			if (ownsData)
 				free(data);
-			logger.Error(TC("Unknown object file format. Maybe msvc FE IL? (%s)"), hint);
+			logger.Error(TC("Unknown object file format (Size %llu). Maybe msvc FE IL? (%s)"), dataSize, hint);
 			return nullptr;
 		}
 

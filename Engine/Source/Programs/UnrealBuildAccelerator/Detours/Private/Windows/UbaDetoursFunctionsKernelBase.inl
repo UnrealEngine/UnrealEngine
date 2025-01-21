@@ -193,7 +193,7 @@ HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwS
 {
 	DETOURED_CALL(CreateFileW);
 	DEBUG_LOG_DETOURED(L"CreateFileW", L"%ls", lpFileName);
-	u32 disallowDetour = Equals(lpFileName, L"nul");
+	u32 disallowDetour = !lpFileName || Equals(lpFileName, L"nul");
 	t_disallowDetour += disallowDetour;
 	t_createFileFileName = lpFileName;
 	HANDLE h = True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
@@ -2314,14 +2314,15 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 {
 	DETOURED_CALL(CreateFileMappingW);
 	HANDLE trueHandle = hFile;
+	FileObject* fo = nullptr;
 	if (isDetouredHandle(hFile))
 	{
 		auto& dh = asDetouredHandle(hFile);
 
-		FileObject& fo = *dh.fileObject;
-		fo.wasUsed = true;
+		fo = dh.fileObject;
+		fo->wasUsed = true;
 
-		FileInfo& fi = *fo.fileInfo;
+		FileInfo& fi = *fo->fileInfo;
 		if (fi.memoryFile || fi.isFileMap)
 		{
 			auto mdh = new DetouredHandle(HandleType_FileMapping);
@@ -2367,6 +2368,9 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 			ToInvestigate(L"Mapping already exists");
 		auto detouredHandle = new DetouredHandle(HandleType_FileMapping);
 		detouredHandle->trueHandle = mappingHandle;
+		//detouredHandle->fileObject = fo;
+		//if (fo)
+		//	InterlockedIncrement(&fo->refCount);
 		mappingHandle = makeDetouredHandle(detouredHandle);
 	}
 	DEBUG_LOG_TRUE(L"CreateFileMappingW", L"File %llu, Size: %llu (%s) -> %llu", uintptr_t(hFile), ToLargeInteger(dwMaximumSizeHigh, dwMaximumSizeLow).QuadPart, HandleToName(hFile), u64(mappingHandle));
@@ -2482,7 +2486,15 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), u64(mem));
 
 			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
-			++g_mappedFileTable.m_memLookup[mem];
+			auto& entry = g_mappedFileTable.m_memLookup[mem];
+			if (!entry.handle)
+			{
+				InterlockedIncrement(&dh.fileObject->refCount);
+				auto newDh = new DetouredHandle(dh.type);
+				newDh->fileObject = dh.fileObject;
+				entry.handle = newDh;
+			}
+			++entry.refCount;
 			return mem;
 		}
 		UBA_ASSERT(dh.trueHandle != INVALID_HANDLE_VALUE);
@@ -2511,8 +2523,13 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 		auto it = g_mappedFileTable.m_memLookup.find(lpBaseAddress);
 		if (it != g_mappedFileTable.m_memLookup.end())
 		{
-			if (!--it->second)
+			auto& entry = it->second;
+			if (!--entry.refCount)
+			{
+				if (entry.handle)
+					Detoured_NtClose(makeDetouredHandle(entry.handle));
 				g_mappedFileTable.m_memLookup.erase(it);
+			}
 			SetLastError(ERROR_SUCCESS);
 			return true;
 		}
@@ -2977,7 +2994,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	StringBuffer<512> application;
 	if (lpApplicationName && *lpApplicationName)
 	{
-		FixPath(application, lpApplicationName);
+		if (lpApplicationName[1] == ':') // Only fixup absolute paths (since we want to devirtualize them
+			FixPath(application, lpApplicationName);
+		else
+			application.Append(lpApplicationName);
 		UBA_ASSERTF(application.count, TC("Invalid application name from application field: %s"), lpApplicationName);
 	}
 	else
@@ -2987,7 +3007,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			temp.Append(originalCmd.data+1, commandLineWithoutApplication.data - originalCmd.data - 2);
 		else
 			temp.Append(originalCmd.data, commandLineWithoutApplication.data - originalCmd.data - 1);
-		FixPath(application, temp.data);
+		if (temp[1] == ':')
+			FixPath(application, temp.data);
+		else
+			application.Append(temp.data);
 		UBA_ASSERTF(application.count, TC("Invalid application from command line (name: %s)"), originalCmd.data);
 	}
 	DevirtualizePath(application);
@@ -3880,7 +3903,15 @@ BOOL Detoured_IsProcessorFeaturePresent(DWORD ProcessorFeature)
 {
 	DETOURED_CALL(IsProcessorFeaturePresent);
 	auto res = True_IsProcessorFeaturePresent(ProcessorFeature);
-	DEBUG_LOG_TRUE(L"IsProcessorFeaturePresent", L"%u -> %ls", res, ToString(res));
+	DEBUG_LOG_TRUE(L"IsProcessorFeaturePresent", L"%u -> %ls", ProcessorFeature, ToString(res));
+	return res;
+}
+
+BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
+{
+	DETOURED_CALL(UnmapViewOfFile2);
+	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
+	DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res));
 	return res;
 }
 

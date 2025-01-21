@@ -250,7 +250,7 @@ namespace uba
 		}
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, LogEntryType_Info);
-		LoggerWithWriter logger(logWriter, TC(""));
+		LoggerWithWriter logger(logWriter, TC("UbaObjTool"));
 
 		if (!objFilesToStrip.empty())
 		{
