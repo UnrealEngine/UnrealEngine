@@ -318,33 +318,32 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 	bool bCreateRedirector = false;
 	UObject* OldOuter = nullptr;
 
-	AutoRTFM::Open([&]()
+	if (!(Flags & REN_NonTransactional))
 	{
-		if (!(Flags & REN_NonTransactional))
+		// Mark touched packages as dirty.
+		if (Flags & REN_DoNotDirty)
 		{
-			// Mark touched packages as dirty.
-			if (Flags & REN_DoNotDirty)
-			{
-				// This will only mark dirty if in a transaction,
-				// the object is transactional, and the object is
-				// not in a PlayInEditor package.
-				Modify(false);
-			}
-			else
-			{
-				// This will maintain previous behavior...
-				// Which was to directly call MarkPackageDirty
-				Modify(true);
-			}
+			// This will only mark dirty if in a transaction,
+			// the object is transactional, and the object is
+			// not in a PlayInEditor package.
+			Modify(false);
 		}
-		if (NewOuter)
+		else
 		{
-			if (!(Flags & REN_DoNotDirty))
-			{
-				NewOuter->MarkPackageDirty();
-			}
+			// This will maintain previous behavior...
+			// Which was to directly call MarkPackageDirty
+			Modify(true);
 		}
+	}
+	if (NewOuter)
+	{
+		if (!(Flags & REN_DoNotDirty))
+		{
+			NewOuter->MarkPackageDirty();
+		}
+	}
 
+	{
 		// Ensure that between StaticFindObjectFast and completion of LowLevelRename nothing else modifies
 		// the UObject hash tables.
 		FScopedUObjectHashTablesLock HashTablesLock;
@@ -386,7 +385,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 		UE::CoreUObject::Private::UpdateRenamedObject(this, NewName, NewOuter);
 #endif
 		LowLevelRename(NewName, NewOuter);
-	});
+	}
 
 	// Create the redirector AFTER renaming the object. Two objects of different classes may not have the same fully qualified name.
 	if (bCreateRedirector)

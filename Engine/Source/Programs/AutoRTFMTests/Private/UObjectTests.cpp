@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "AutoRTFM/ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
@@ -21,10 +22,10 @@ TEST_CASE("UObject.NewObject")
 	{
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		AutoRTFM::Commit([&]
-			{
-				Object = NewObject<UMyAutoRTFMTestObject>();
-			});
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object = NewObject<UMyAutoRTFMTestObject>();
+		});
 
 		REQUIRE(nullptr != Object);
 		REQUIRE(42 == Object->Value);
@@ -34,11 +35,11 @@ TEST_CASE("UObject.NewObject")
 	{
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
-			{
-				Object = NewObject<UMyAutoRTFMTestObject>();
-				AutoRTFM::AbortTransaction();
-			}));
+		AutoRTFM::Testing::Abort([&]
+		{
+			Object = NewObject<UMyAutoRTFMTestObject>();
+			AutoRTFM::AbortTransaction();
+		});
 
 		REQUIRE(nullptr == Object);
 	}
@@ -51,10 +52,10 @@ TEST_CASE("UObject.NewObjectWithOuter")
 		UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		AutoRTFM::Commit([&]
-			{
-				Object = NewObject<UMyAutoRTFMTestObject>(Outer);
-			});
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object = NewObject<UMyAutoRTFMTestObject>(Outer);
+		});
 
 		REQUIRE(nullptr != Object);
 		REQUIRE(42 == Object->Value);
@@ -67,14 +68,52 @@ TEST_CASE("UObject.NewObjectWithOuter")
 		UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
-			{
-				Object = NewObject<UMyAutoRTFMTestObject>(Outer);
-				AutoRTFM::AbortTransaction();
-			}));
+		AutoRTFM::Testing::Abort([&]
+		{
+			Object = NewObject<UMyAutoRTFMTestObject>(Outer);
+			AutoRTFM::AbortTransaction();
+		});
 
 		REQUIRE(nullptr == Object);
 		REQUIRE(42 == Outer->Value);
+	}
+}
+
+TEST_CASE("UObject.Rename")
+{
+	SECTION("Rename")
+	{
+		UMyAutoRTFMTestObject* OuterA = NewObject<UMyAutoRTFMTestObject>();
+		UMyAutoRTFMTestObject* OuterB = NewObject<UMyAutoRTFMTestObject>();
+		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>(OuterA);
+		REQUIRE(Object->IsInOuter(OuterA));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+		});
+
+		REQUIRE(nullptr != Object);
+		REQUIRE(!Object->IsInOuter(OuterA));
+		REQUIRE(Object->IsInOuter(OuterB));
+	}
+
+	SECTION("Abort")
+	{
+		UMyAutoRTFMTestObject* OuterA = NewObject<UMyAutoRTFMTestObject>();
+		UMyAutoRTFMTestObject* OuterB = NewObject<UMyAutoRTFMTestObject>();
+		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>(OuterA);
+		REQUIRE(Object->IsInOuter(OuterA));
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(nullptr != Object);
+		REQUIRE(Object->IsInOuter(OuterA));
+		REQUIRE(!Object->IsInOuter(OuterB));
 	}
 }
 
@@ -136,10 +175,10 @@ TEST_CASE("UObject.MarkAsReachable")
 			return true;
 		}
 
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			Object->MarkAsReachable();
-		}));
+		});
 
 		return false;
 	});
@@ -184,7 +223,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 	{
 		SECTION("Commit")
 		{
-			AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				REQUIRE(FTestAnnotation() == AnnotationMap.GetAnnotation(Key));
 				AnnotationMap.AddAnnotation(Key, ValueA);
@@ -196,7 +235,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 
 		SECTION("Abort")
 		{
-			AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Abort([&]
 			{
 				AnnotationMap.AddAnnotation(Key, ValueA);
 				AutoRTFM::AbortTransaction();
@@ -212,7 +251,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 
 		SECTION("Commit")
 		{
-			AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				REQUIRE(ValueB == AnnotationMap.GetAnnotation(Key));
 				AnnotationMap.AddAnnotation(Key, ValueA);
@@ -224,7 +263,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 
 		SECTION("Abort")
 		{
-			AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Abort([&]
 			{
 				AnnotationMap.AddAnnotation(Key, ValueA);
 				AutoRTFM::AbortTransaction();
@@ -254,7 +293,7 @@ TEST_CASE("UObject.AnnotationMap")
 
 	UObject* Key = NewObject<UMyAutoRTFMTestObject>();
 
-	AutoRTFM::Transact([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		UObject* Value = NewObject<UMyAutoRTFMTestObject>();
 		AnnotationMap.GetAnnotation(Key);
@@ -278,21 +317,19 @@ TEST_CASE("UObject.AtomicallySetFlags")
 
 	REQUIRE(Object->HasAllFlags(OldFlags) & !Object->HasAllFlags(FlagsToAdd));
 
-	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Object->AtomicallySetFlags(FlagsToAdd);
-			AutoRTFM::AbortTransaction();
-		});
+	AutoRTFM::Testing::Abort([&]
+	{
+		Object->AtomicallySetFlags(FlagsToAdd);
+		AutoRTFM::AbortTransaction();
+	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	REQUIRE(Object->HasAllFlags(OldFlags) & !Object->HasAllFlags(FlagsToAdd));
 
-	Result = AutoRTFM::Transact([&]
-		{
-			Object->AtomicallySetFlags(FlagsToAdd);
-		});
+	AutoRTFM::Testing::Commit([&]
+	{
+		Object->AtomicallySetFlags(FlagsToAdd);
+	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 	REQUIRE(Object->HasAllFlags(OldFlags) & Object->HasAllFlags(FlagsToAdd));
 }
 
@@ -310,21 +347,19 @@ TEST_CASE("UObject.AtomicallyClearFlags")
 
 	REQUIRE(Object->HasAllFlags(OldFlags) & !Object->HasAllFlags(FlagsToClear));
 
-	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Object->AtomicallyClearFlags(FlagsToClear);
-			AutoRTFM::AbortTransaction();
-		});
+	AutoRTFM::Testing::Abort([&]
+	{
+		Object->AtomicallyClearFlags(FlagsToClear);
+		AutoRTFM::AbortTransaction();
+	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	REQUIRE(Object->HasAllFlags(OldFlags) & !Object->HasAllFlags(FlagsToClear));
 
-	Result = AutoRTFM::Transact([&]
-		{
-			Object->AtomicallyClearFlags(FlagsToClear);
-		});
+	AutoRTFM::Testing::Commit([&]
+	{
+		Object->AtomicallyClearFlags(FlagsToClear);
+	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 	REQUIRE(Object->HasAnyFlags(OldFlags) & !Object->HasAllFlags(FlagsToClear));
 }
 
@@ -355,7 +390,7 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		
 		static void CtorCreateInnerTransact(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
-			AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 				CreateObjectWithCtor(nullptr);
@@ -377,145 +412,137 @@ TEST_CASE("UObject.FUObjectThreadContext")
 
 	SECTION("Transact(UObjectCtor(Abort))")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-				
-				Fns::CreateObjectWithCtor(Fns::CtorAbort);
-				FAIL(/* unreachable */);
-			});
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			Fns::CreateObjectWithCtor(Fns::CtorAbort);
+			FAIL(/* unreachable */);
+		});
+
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
-
 	SECTION("Transact(UObjectCtor(), Abort)")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 				
-				NewObject<UMyAutoRTFMTestObject>();
+			NewObject<UMyAutoRTFMTestObject>();
 
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 
-				AutoRTFM::AbortTransaction();
-				FAIL(/* unreachable */);
-			});
+			AutoRTFM::AbortTransaction();
+			FAIL(/* unreachable */);
+		});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 
 	SECTION("Transact(Open(UObjectCtor(Abort)), UObjectCtor(Abort))")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 				
-				AutoRTFM::Open([&]
-				{
-					AutoRTFM::AbortTransaction();
-				});
-
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-				Fns::CreateObjectWithCtor(Fns::CtorAbort);
-				FAIL(/* unreachable */);
+			AutoRTFM::Open([&]
+			{
+				AutoRTFM::AbortTransaction();
 			});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+			Fns::CreateObjectWithCtor(Fns::CtorAbort);
+			FAIL(/* unreachable */);
+		});
+
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 
 	SECTION("Transact(Open(UObjectCtor(Transact(UObjectCtor))), UObjectCtor(Abort))")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 				
-				AutoRTFM::Open([&]
-				{
-					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerTransact);
-				});
-
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-				Fns::CreateObjectWithCtor(Fns::CtorAbort);
-				FAIL(/* unreachable */);
+			AutoRTFM::Open([&]
+			{
+				Fns::CreateObjectWithCtor(Fns::CtorCreateInnerTransact);
 			});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+			Fns::CreateObjectWithCtor(Fns::CtorAbort);
+			FAIL(/* unreachable */);
+		});
+
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 
 	SECTION("Transact(Open(UObjectCtor(Transact(UObjectCtor))), Abort)")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 				
-				AutoRTFM::Open([&]
-				{
-					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerTransact);
-				});
-
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-				AutoRTFM::AbortTransaction();
-				FAIL(/* unreachable */);
+			AutoRTFM::Open([&]
+			{
+				Fns::CreateObjectWithCtor(Fns::CtorCreateInnerTransact);
 			});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+			AutoRTFM::AbortTransaction();
+			FAIL(/* unreachable */);
+		});
+
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 
 	SECTION("Transact(Open(UObjectCtor(Close(UObjectCtor))), UObjectCtor(Abort))")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 				
-				AutoRTFM::Open([&]
-				{
-					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerClosed);
-				});
-
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-				Fns::CreateObjectWithCtor(Fns::CtorAbort);
-				FAIL(/* unreachable */);
+			AutoRTFM::Open([&]
+			{
+				Fns::CreateObjectWithCtor(Fns::CtorCreateInnerClosed);
 			});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+			Fns::CreateObjectWithCtor(Fns::CtorAbort);
+			FAIL(/* unreachable */);
+		});
+
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 	
 	SECTION("Transact(Open(UObjectCtor(Close(UObjectCtor))), Abort)")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				REQUIRE(AutoRTFM::IsClosed());
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AutoRTFM::IsClosed());
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 				
-				AutoRTFM::Open([&]
-				{
-					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerClosed);
-				});
-
-				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-				AutoRTFM::AbortTransaction();
-				FAIL(/* unreachable */);
+			AutoRTFM::Open([&]
+			{
+				Fns::CreateObjectWithCtor(Fns::CtorCreateInnerClosed);
 			});
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+			AutoRTFM::AbortTransaction();
+			FAIL(/* unreachable */);
+		});
+
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 }

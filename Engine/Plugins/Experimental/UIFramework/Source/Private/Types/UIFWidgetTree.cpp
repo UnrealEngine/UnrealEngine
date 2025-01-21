@@ -222,18 +222,7 @@ void FUIFrameworkWidgetTree::AuthorityAddChildInternal(UUIFrameworkWidget* Paren
 			//If the outer is the transient package, then there are no replication owner yet and it safe to rename it with the correct new outer.
 			//If the Outer is not the transient, then the widget got replicated with another player.There are no "reset" and we should duplicate and delete the object.
 			//For now only do the rename.It works but it is not the best.
-
-			UObject* OldOuter = Child->GetOuter();
-
-			UE_AUTORTFM_OPEN
-			{
-				Child->Rename(nullptr, ReplicatedOwner);
-			};
-
-			UE_AUTORTFM_ONABORT(Child, OldOuter)
-			{
-				Child->Rename(nullptr, OldOuter);
-			};
+ 			Child->Rename(nullptr, ReplicatedOwner);
 		}
 	}
 
