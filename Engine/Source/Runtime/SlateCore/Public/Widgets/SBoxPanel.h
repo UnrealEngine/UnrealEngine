@@ -33,176 +33,32 @@ protected:
 	 * child should be arranged on the screen.
 	 */
 	template<typename SlotType>
-	class TSlot : public TBasicLayoutWidgetSlot<SlotType>
+	class TSlot : public TBasicLayoutWidgetSlot<SlotType>, public TResizingWidgetSlotMixin<SlotType>
 	{
 	public:
-		SLATE_SLOT_BEGIN_ARGS(TSlot, TBasicLayoutWidgetSlot<SlotType>)
-			SLATE_ARGUMENT(TOptional<FSizeParam>, SizeParam)
-			TAttribute<float> _MinSize;
-			TAttribute<float> _MaxSize;
+		SLATE_SLOT_BEGIN_ARGS_OneMixin(TSlot, TBasicLayoutWidgetSlot<SlotType>, TResizingWidgetSlotMixin<SlotType>)
 		SLATE_SLOT_END_ARGS()
 
 	protected:
 		/** Default values for a slot. */
 		TSlot()
 			: TBasicLayoutWidgetSlot<SlotType>(HAlign_Fill, VAlign_Fill)
-			, SizeRule(FSizeParam::SizeRule_Stretch)
-			, SizeValue(*this, 1.f)
-			, ShrinkSizeValue(*this, 1.f)
-			, MinSize(*this, 0.0f)
-			, MaxSize(*this, 0.0f)
-		{ }
+			, TResizingWidgetSlotMixin<SlotType>()
+		{
+		}
 
 	public:
 		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 		{
 			TBasicLayoutWidgetSlot<SlotType>::Construct(SlotOwner, MoveTemp(InArgs));
-			if (InArgs._MinSize.IsSet())
-			{
-				SetMinSize(MoveTemp(InArgs._MinSize));
-			}
-			if (InArgs._MaxSize.IsSet())
-			{
-				SetMaxSize(MoveTemp(InArgs._MaxSize));
-			}
-			if (InArgs._SizeParam.IsSet())
-			{
-				SetSizeParam(MoveTemp(InArgs._SizeParam.GetValue()));
-			}
+			TResizingWidgetSlotMixin<SlotType>::ConstructMixin(SlotOwner, MoveTemp(InArgs));
 		}
 
 		static void RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer)
 		{
 			TBasicLayoutWidgetSlot<SlotType>::RegisterAttributes(AttributeInitializer);
-			SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(TSlot<SlotType>, AttributeInitializer, "Slot.MinSize", MinSize, EInvalidateWidgetReason::Layout);
-			SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(TSlot<SlotType>, AttributeInitializer, "Slot.MaxSize", MaxSize, EInvalidateWidgetReason::Layout);
-			SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(TSlot<SlotType>, AttributeInitializer, "Slot.SizeValue", SizeValue, EInvalidateWidgetReason::Layout)
-				.UpdatePrerequisite("Slot.MinSize")
-				.UpdatePrerequisite("Slot.MaxSize");
-			SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(TSlot<SlotType>, AttributeInitializer, "Slot.ShrinkSizeValue", ShrinkSizeValue, EInvalidateWidgetReason::Layout)
-				.UpdatePrerequisite("Slot.MinSize")
-				.UpdatePrerequisite("Slot.MaxSize");
+			TResizingWidgetSlotMixin<SlotType>::RegisterAttributesMixin(AttributeInitializer);
 		}
-
-		/** Get the space rule this slot should occupy along panel's direction. */
-		FSizeParam::ESizeRule GetSizeRule() const
-		{
-			return SizeRule;
-		}
-
-		/**
-		 * Get the size parameter for the space rule.
-		 * Used for size rule SizeRule_Stretch and SizeRule_StretchContent. 
-		 */
-		float GetSizeValue() const
-		{
-			return SizeValue.Get();
-		}
-
-		/**
-		 * Get the size parameter for the space rule, used when the slot size is shrinking below desired size.
-		 * Used for size rule SizeRule_StretchContent.
-		 */
-		float GetShrinkSizeValue() const
-		{
-			return ShrinkSizeValue.Get();
-		}
-
-		/** Get the min size the slot can be.*/
-		float GetMinSize() const
-		{
-			return MinSize.Get();
-		}
-
-		/** Get the max size the slot can be.*/
-		float GetMaxSize() const
-		{
-			return MaxSize.Get();
-		}
-
-	public:
-		/** Set the size Param of the slot, It could be a FStretch, FStretchContent, or a FAuto. */
-		void SetSizeParam(FSizeParam InSizeParam)
-		{
-			SizeRule = InSizeParam.SizeRule;
-
-			// ShrinkSizeValue is only used for StretchContent.
-			// If ShrinkValue is not set, make it equal to the Value. 
-			if (SizeRule == FSizeParam::SizeRule_StretchContent)
-			{
-				if (InSizeParam.ShrinkValue.IsSet())
-				{
-					ShrinkSizeValue.Assign(*this, MoveTemp(InSizeParam.ShrinkValue));
-				}
-				else
-				{
-					ShrinkSizeValue.Assign(*this, InSizeParam.Value); // Make copy, let SizeValue use move.
-				}
-			}
-			else
-			{
-				ShrinkSizeValue.Set(*this, 1.f); // Reset
-			}
-			
-			SizeValue.Assign(*this, MoveTemp(InSizeParam.Value));
-		}
-
-		/**
-		 * The widget's DesiredSize will be used as the space required.
-		 */
-		void SetSizeToAuto()
-		{
-			SetSizeParam(FAuto());
-		}
-
-		/**
-		 * The available space will be distributed proportionately to each slots stretch coefficient.
-		 * A slot with coefficient of 2 will get assigned twice as much available space as slot with coefficient 1. 
-		 * @param InStretchCoefficient Stretch coefficient for this slot.  
-		 */
-		void SetSizeToStretch(TAttribute<float> InStretchCoefficient)
-		{
-			SetSizeParam(FStretch(MoveTemp(InStretchCoefficient)));
-		}
-
-		/**
-		 * The widget's content size is adjusted proportionally to fit the available space.
-		 * The slots size starts at DesiredSize, and a slot with coefficient of 2 will get adjusted twice as much as slot with coefficient 1 to fit the available space.
-		 * @param InStretchCoefficient Stretch coefficient for this slot.
-		 * @param InShrinkStretchCoefficient If specified, this stretch coefficient is used when the slots is shrinking below desired size. Otherwise InStretchCoefficient is used for both shrink and grow.  
-		 */
-		void SetSizeToStretchContent(TAttribute<float> InStretchCoefficient, TAttribute<float> InShrinkStretchCoefficient = TAttribute<float>())
-		{
-			SetSizeParam(FStretchContent(MoveTemp(InStretchCoefficient), MoveTemp(InShrinkStretchCoefficient)));
-		}
-
-		/** Set the min size in SlateUnit this slot can be. */
-		void SetMinSize(TAttribute<float> InMinSize)
-		{
-			MinSize.Assign(*this, MoveTemp(InMinSize));
-		}
-
-		/** Set the max size in SlateUnit this slot can be. */
-		void SetMaxSize(TAttribute<float> InMaxSize)
-		{
-			MaxSize.Assign(*this, MoveTemp(InMaxSize));
-		}
-
-	private:
-		/** The sizing rule to use, see ESizeRule for more info how the different rules work. */
-		FSizeParam::ESizeRule SizeRule;
-
-		/** The actual value this size parameter stores. */
-		typename TBasicLayoutWidgetSlot<SlotType>::template TSlateSlotAttribute<float> SizeValue;
-
-		/** The actual value this size parameter stores, used for shrinking (negative if not defined, use SizeValue). */
-		typename TBasicLayoutWidgetSlot<SlotType>::template TSlateSlotAttribute<float> ShrinkSizeValue;
-
-		/** The min size that this slot can be */
-		typename TBasicLayoutWidgetSlot<SlotType>::template TSlateSlotAttribute<float> MinSize;
-
-		/** The max size that this slot can be (0 if no max) */
-		typename TBasicLayoutWidgetSlot<SlotType>::template TSlateSlotAttribute<float> MaxSize;
 	};
 
 public:

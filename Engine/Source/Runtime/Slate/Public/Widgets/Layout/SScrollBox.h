@@ -72,14 +72,10 @@ class SScrollBox : public SCompoundWidget
 {
 public:
 	/** A Slot that provides layout options for the contents of a scrollable box. */
-	class FSlot : public TBasicLayoutWidgetSlot<FSlot>
+	class FSlot : public TBasicLayoutWidgetSlot<FSlot>, public TResizingWidgetSlotMixin<FSlot>
 	{
 	public:
-		SLATE_SLOT_BEGIN_ARGS(FSlot, TBasicLayoutWidgetSlot<FSlot>)
-			SLATE_ARGUMENT(TOptional<FSizeParam>, SizeParam)
-			TAttribute<float> _MinSize;
-			TAttribute<float> _MaxSize;
-
+		SLATE_SLOT_BEGIN_ARGS_OneMixin(FSlot, TBasicLayoutWidgetSlot<FSlot>, TResizingWidgetSlotMixin<FSlot>)
 			/** The widget's DesiredSize will be used as the space required. */
 			FSlotArguments& AutoSize()
 			{
@@ -93,12 +89,12 @@ public:
 				_SizeParam = FStretch(MoveTemp(InStretchCoefficient));
 				return Me();
 			}
-			
+
 			/**
 			 * The widget's content size is adjusted proportionally to fit the available space.
 			 * The slots size starts at DesiredSize, and a slot with coefficient of 2 will get adjusted twice as much as slot with coefficient 1 to fit the available space.
 			 * @param InStretchCoefficient Stretch coefficient for this slot.
-			 * @param InShrinkStretchCoefficient If specified, this stretch coefficient is used when the slots is shrinking below desired size. Otherwise InStretchCoefficient is used for both shrink and grow.  
+			 * @param InShrinkStretchCoefficient If specified, this stretch coefficient is used when the slots is shrinking below desired size. Otherwise InStretchCoefficient is used for both shrink and grow.
 			 */
 			FSlotArguments& FillContentSize(TAttribute<float> InStretchCoefficient, TAttribute<float> InShrinkStretchCoefficient = TAttribute<float>())
 			{
@@ -124,109 +120,13 @@ public:
 		/** Default values for a slot. */
 		FSlot()
 			: TBasicLayoutWidgetSlot<FSlot>(HAlign_Fill, VAlign_Fill)
-			, SizeRule(FSizeParam::SizeRule_Auto)
-			, SizeValue(*this, 1.f)
-			, ShrinkSizeValue(*this, 1.f)
-			, MinSize(*this, 0.0f)
-			, MaxSize(*this, 0.0f)
-		{ }
+			, TResizingWidgetSlotMixin<SScrollBox::FSlot>()
+		{
+			this->SizeRule = FSizeParam::SizeRule_Auto;
+		}
 
 		SLATE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
 		static SLATE_API void RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer);
-
-		/** Get the space rule this slot should occupy along scrollbox's direction. */
-		FSizeParam::ESizeRule GetSizeRule() const
-		{
-			return SizeRule;
-		}
-
-		/** Get the space rule value this slot should occupy along scrollbox's direction. */
-		float GetSizeValue() const
-		{
-			return SizeValue.Get();
-		}
-
-		/**
-		 * Get the size parameter for the space rule, used when the slot size is shrinking below desired size.
-		 * Used for size rule SizeRule_StretchContent.
-		 */
-		float GetShrinkSizeValue() const
-		{
-			return ShrinkSizeValue.Get();
-		}
-
-		/** Get the min size the slot can be.*/
-		float GetMinSize() const
-		{
-			return MinSize.Get();
-		}
-		
-		/** Get the max size the slot can be.*/
-		float GetMaxSize() const
-		{
-			return MaxSize.Get();
-		}
-
-		/** Set the size Param of the slot, It could be a FStretch, FStretchContent, or a FAuto. */
-		void SetSizeParam(FSizeParam InSizeParam)
-		{
-			SizeRule = InSizeParam.SizeRule;
-
-			// ShrinkSizeValue is only used for StretchContent.
-			// If ShrinkValue is not set, make it equal to the Value. 
-			if (SizeRule == FSizeParam::SizeRule_StretchContent)
-			{
-				if (InSizeParam.ShrinkValue.IsSet())
-				{
-					ShrinkSizeValue.Assign(*this, MoveTemp(InSizeParam.ShrinkValue));
-				}
-				else
-				{
-					ShrinkSizeValue.Assign(*this, InSizeParam.Value); // Make copy, let SizeValue use move.
-				}
-			}
-			else
-			{
-				ShrinkSizeValue.Set(*this, 1.f); // Reset
-			}
-
-			SizeValue.Assign(*this, MoveTemp(InSizeParam.Value));
-		}
-
-		/** The widget's DesiredSize will be used as the space required. */
-		void SetSizeToAuto()
-		{
-			SetSizeParam(FAuto());
-		}
-
-		/** The available space will be distributed proportionately. */
-		void SetSizeToStretch(TAttribute<float> StretchCoefficient)
-		{
-			SetSizeParam(FStretch(MoveTemp(StretchCoefficient)));
-		}
-
-		/**
-		 * The widget's content size is adjusted proportionally to fit the available space.
-		 * The slots size starts at DesiredSize, and a slot with coefficient of 2 will get adjusted twice as much as slot with coefficient 1 to fit the available space.
-		 * @param InStretchCoefficient Stretch coefficient for this slot.
-		 * @param InShrinkStretchCoefficient If specified, this stretch coefficient is used when the slots is shrinking below desired size. Otherwise InStretchCoefficient is used for both shrink and grow.  
-		 */
-		void SetSizeToStretchContent(TAttribute<float> InStretchCoefficient, TAttribute<float> InShrinkStretchCoefficient = TAttribute<float>())
-		{
-			SetSizeParam(FStretchContent(MoveTemp(InStretchCoefficient), MoveTemp(InShrinkStretchCoefficient)));
-		}
-
-		/** Set the min size in SlateUnit this slot can be. */
-		void SetMinSize(TAttribute<float> InMinSize)
-		{
-			MinSize.Assign(*this, MoveTemp(InMinSize));
-		}
-
-		/** Set the max size in SlateUnit this slot can be. */
-		void SetMaxSize(TAttribute<float> InMaxSize)
-		{
-			MaxSize.Assign(*this, MoveTemp(InMaxSize));
-		}
 
 	private:
 		/**
@@ -237,24 +137,8 @@ public:
 		 * peers' SizeRule_Auto requirements have been satisfied.
 		 */
 
-		 /** The sizing rule to use. */
-		FSizeParam::ESizeRule SizeRule;
-
 		/** Flag indicating if the ShrinkSizeValue value is set. */
 		bool bIsShrinkSizeValueSet;
-		
-		/** The actual value this size parameter stores. */
-		typename TBasicLayoutWidgetSlot<FSlot>::template TSlateSlotAttribute<float> SizeValue;
-
-		/** The actual value this size parameter stores, used for shrinking (negative if not defined, use SizeValue). */
-		typename TBasicLayoutWidgetSlot<FSlot>::template TSlateSlotAttribute<float> ShrinkSizeValue;
-
-		/** The min size that this slot can be */
-		typename TBasicLayoutWidgetSlot<FSlot>::template TSlateSlotAttribute<float> MinSize;
-
-		/** The max size that this slot can be (0 if no max) */
-		typename TBasicLayoutWidgetSlot<FSlot>::template TSlateSlotAttribute<float> MaxSize;
-
 	};
 
 	SLATE_BEGIN_ARGS(SScrollBox)
