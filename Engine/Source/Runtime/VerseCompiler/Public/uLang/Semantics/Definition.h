@@ -61,6 +61,11 @@ struct SQualifier
         return _Type == EType::Unknown;
     }
 
+    bool IsLocal() const
+    {
+        return _Type == EType::Local;
+    }
+
     bool operator==(const SQualifier& Other) const
     {
         return _Type == Other._Type && _Definition == Other._Definition;
