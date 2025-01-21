@@ -210,12 +210,16 @@ const FString FValidatorBase::GetStatusText() const
 
 const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() const
 {
+	const TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	FString ChangelistNumber = ChangelistService->GetCLID();
+
 	return MakeAnalyticsEventAttributeArray(
 		TEXT("ValidatorID"), *GetValidatorNameId().ToString(),
 		TEXT("ValidatorName"), *GetValidatorName(),
 		TEXT("Status"), GetHasPassed(),
 		TEXT("Runtime"), RunTime,
-		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName()
+		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName(),
+		TEXT("PendingChangelist"), MoveTemp(ChangelistNumber)
 		);
 }
 
