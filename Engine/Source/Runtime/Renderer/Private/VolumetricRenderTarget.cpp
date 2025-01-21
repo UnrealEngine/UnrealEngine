@@ -29,12 +29,12 @@ static TAutoConsoleVariable<float> CVarVolumetricRenderTargetUvNoiseSampleAccept
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetMode(
 	TEXT("r.VolumetricRenderTarget.Mode"), 0,
-	TEXT("Sets the algorithm for rendering volumetric clouds. [0] trace quarter resolution + reconstruct at half resolution + upsample [1] trace half res + upsample [2] trace at quarter resolution + reconstruct full resolution (cannot intersect with opaque meshes and forces UpsamplingMode=2 [3] Cinematic mode with tracing done at full reoslution in render target so that clouds can also be applied on translucent.)"),
+	TEXT("[0] trace quarter resolution + reconstruct at half resolution + upsample [1] trace half res + upsample [2] trace at quarter resolution + reconstruct full resolution (cannot intersect with opaque meshes and forces UpsamplingMode=2 [3] Cinematic mode with tracing done at full reoslution in render target so that clouds can also be applied on translucent.)"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetUpsamplingMode(
 	TEXT("r.VolumetricRenderTarget.UpsamplingMode"), 4,
-	TEXT("Used in compositing the volumetric render target over the scene. [0] bilinear [1] bilinear + jitter [2] nearest + depth test [3] bilinear + jitter + keep closest [4] bilateral upsampling"),
+	TEXT("Used in compositing volumetric RT over the scene. [0] bilinear [1] bilinear + jitter [2] nearest + depth test [3] bilinear + jitter + keep closest [4] bilaterial upsampling"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<float> CVarVolumetricRenderTargetScale(
@@ -60,16 +60,6 @@ static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetReprojectionBoxCons
 static TAutoConsoleVariable<float> CVarVolumetricRenderTargetMinimumDistanceKmToEnableReprojection(
 	TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 0.0f,
 	TEXT("This is the distance in kilometer at which the `cloud surface` must be before we enable reprojection of the previous frame data. One could start with a value of 4km. This helps hide reprojection issues due to imperfect approximation of cloud depth as a single front surface, especially visible when flying through the cloud layer. It is not perfect but will help in lots of cases. The problem when using this method: clouds will look noisier when closer to that distance."),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
-static TAutoConsoleVariable<float> CVarVolumetricRenderTargetThresholdToNearFarUpsamplingCm(
-	TEXT("r.VolumetricRenderTarget.ThresholdToNearFarUpsamplingCm"), 100000.0,
-	TEXT("The distance threshold in centimeters that will trigger upsampling. Enabled when the near to far tracing distance is larger than the threshold. Use in conjunction with r.VolumetricRenderTarget.ImprovedLargeScaleDistanceReconstruction for higher quality results."),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
-static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetImprovedLargeScaleDistanceReconstruction(
-	TEXT("r.VolumetricRenderTarget.ImprovedLargeScaleDistanceReconstruction"), 0,
-	TEXT("Enable extra floating point precision (32-bit) for the depth buffer that is used for reconstruction. Disabled by default."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetSimulateNullResolution(
@@ -105,11 +95,6 @@ bool IsVolumetricRenderTargetAsyncCompute()
 	const bool bCloudComputePathDisabled = CVar && CVar->GetInt() > 1;
 
 	return GSupportsEfficientAsyncCompute && CVarVolumetricRenderTargetPreferAsyncCompute.GetValueOnRenderThread() > 0 && !bCloudComputePathDisabled;
-}
-
-bool IsImprovedLargeScaleDistanceReconstructionEnabled()
-{
-	return CVarVolumetricRenderTargetImprovedLargeScaleDistanceReconstruction.GetValueOnRenderThread() > 0;
 }
 
 static bool ShouldViewComposeVolumetricRenderTarget(const FViewInfo& ViewInfo)
@@ -391,8 +376,10 @@ FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateVolumetricTracin
 
 	if (!VolumetricTracingRTDepth.IsValid())
 	{
+		EPixelFormat DepthDataFormat = Mode == 0 ? PF_FloatRGBA : PF_G16R16F; // Mode 0 supports MinAndMax depth tracing when the compute path is used so always allocate a 4-components texture in this case.
+
 		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::Create2DDesc(
-			VolumetricTracingRTResolution, PF_G16R16F, FClearValueBinding(FLinearColor(63000.0f, 63000.0f, 63000.0f, 63000.0f)),
+			VolumetricTracingRTResolution, DepthDataFormat, FClearValueBinding(FLinearColor(63000.0f, 63000.0f, 63000.0f, 63000.0f)),
 			TexCreate_None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV, false);
 		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc, VolumetricTracingRTDepth, TEXT("VolumetricRenderTarget.TracingDepth"));
 	}
@@ -670,8 +657,7 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 	class FHistoryAvailable : SHADER_PERMUTATION_BOOL("PERMUTATION_HISTORY_AVAILABLE");
 	class FReprojectionBoxConstraint : SHADER_PERMUTATION_BOOL("PERMUTATION_REPROJECTION_BOX_CONSTRAINT");
 	class FCloudMinAndMaxDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_CLOUD_MIN_AND_MAX_DEPTH");
-	class FImprovedLargeDistanceReconstruction : SHADER_PERMUTATION_BOOL("PERMUTATION_LARGE_DISTANCE_RECONSTRUCTION");
-	using FPermutationDomain = TShaderPermutationDomain<FHistoryAvailable, FReprojectionBoxConstraint, FCloudMinAndMaxDepth, FImprovedLargeDistanceReconstruction>;
+	using FPermutationDomain = TShaderPermutationDomain<FHistoryAvailable, FReprojectionBoxConstraint, FCloudMinAndMaxDepth>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -681,7 +667,6 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PreviousFrameVolumetricTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PreviousFrameVolumetricDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResDepthTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, QuarterResMinMaxDepthTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, LinearTextureSampler)
 		RENDER_TARGET_BINDING_SLOTS()
 		SHADER_PARAMETER(FVector4f, DstVolumetricTextureSizeAndInvSize)
@@ -698,7 +683,6 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 		SHADER_PARAMETER(float, MinimumDistanceKmToEnableReprojection)
 		SHADER_PARAMETER(float, HistoryPreExposureCorrection)
 		SHADER_PARAMETER(FVector2f, PreviousFrameVolumetricTextureUVScale)
-		SHADER_PARAMETER(float, ThresholdToNearFarUpsamplingCm)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -727,7 +711,6 @@ void ReconstructVolumetricRenderTarget(
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef HalfResolutionDepthCheckerboardMinMaxTexture,
-	FRDGTextureRef QuarterResolutionDepthMinMaxTexture,
 	bool bWaitFinishFence)
 {
 	if (!AnyViewRequiresProcessing(Views))
@@ -778,7 +761,6 @@ void ReconstructVolumetricRenderTarget(
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FHistoryAvailable>(VolumetricCloudRT.GetHistoryValid());
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FReprojectionBoxConstraint>(CVarVolumetricRenderTargetReprojectionBoxConstraint.GetValueOnAnyThread() > 0);
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FCloudMinAndMaxDepth>(ShouldVolumetricCloudTraceWithMinMaxDepth(ViewInfo));
-		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FImprovedLargeDistanceReconstruction>(IsImprovedLargeScaleDistanceReconstructionEnabled());
 		TShaderMapRef<FReconstructVolumetricRenderTargetPS> PixelShader(ViewInfo.ShaderMap, PermutationVector);
 
 		FReconstructVolumetricRenderTargetPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReconstructVolumetricRenderTargetPS::FParameters>();
@@ -796,10 +778,8 @@ void ReconstructVolumetricRenderTarget(
 		PassParameters->DownSampleFactor = TracingVolumetricCloudRTDownSample;
 		PassParameters->VolumetricRenderTargetMode = VolumetricCloudRT.GetMode();
 		PassParameters->HalfResDepthTexture = (VolumetricCloudRT.GetMode() == 0 || VolumetricCloudRT.GetMode() == 3) ? HalfResolutionDepthCheckerboardMinMaxTexture : SceneDepthTexture;
-		PassParameters->QuarterResMinMaxDepthTexture = QuarterResolutionDepthMinMaxTexture != nullptr && VolumetricCloudRT.GetMode() == 0 ? QuarterResolutionDepthMinMaxTexture : SystemTextures.Black;
 		PassParameters->MinimumDistanceKmToEnableReprojection = FMath::Max(0.0f, CVarVolumetricRenderTargetMinimumDistanceKmToEnableReprojection.GetValueOnRenderThread());
 		PassParameters->HistoryPreExposureCorrection = ViewInfo.PreExposure / VolumetricCloudRT.GetPrevViewExposure();
-		PassParameters->ThresholdToNearFarUpsamplingCm = FMath::Max(0.0f, CVarVolumetricRenderTargetThresholdToNearFarUpsamplingCm.GetValueOnRenderThread());
 
 		const bool bVisualizeConservativeDensity = ShouldViewVisualizeVolumetricCloudConservativeDensity(ViewInfo, ViewInfo.Family->EngineShowFlags);
 		PassParameters->HalfResDepthTexture = bVisualizeConservativeDensity ?

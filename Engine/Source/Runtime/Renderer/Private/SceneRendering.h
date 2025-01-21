@@ -3018,7 +3018,7 @@ void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder);
 FRDGTextureRef CreateHalfResolutionDepthCheckerboardMinMax(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureRef SceneDepth);
 
 /** Creates a half resolution depth buffer storing the min and max depth for each 2x2 pixel quad of a half resolution buffer. */
-FRDGTextureRef CreateQuarterResolutionDepthMinMax(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureRef DepthTexture);
+FRDGTextureRef CreateQuarterResolutionDepthMinAndMax(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureRef DepthTexture);
 
 inline const FSceneTexturesConfig& FViewInfo::GetSceneTexturesConfig() const
 {

@@ -25,7 +25,6 @@ void ReconstructVolumetricRenderTarget(
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef HalfResolutionDepthCheckerboardMinMaxTexture,
-	FRDGTextureRef QuarterResolutionDepthMinMaxTexture,
 	bool bWaitFinishFence);
 
 void ComposeVolumetricRenderTargetOverScene(
@@ -52,5 +51,3 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 bool ShouldViewRenderVolumetricCloudRenderTarget(const FViewInfo& ViewInfo);
 bool IsVolumetricRenderTargetEnabled();
 bool IsVolumetricRenderTargetAsyncCompute();
-
-bool IsImprovedLargeScaleDistanceReconstructionEnabled();
