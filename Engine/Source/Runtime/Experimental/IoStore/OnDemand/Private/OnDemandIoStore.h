@@ -320,8 +320,15 @@ public:
 
 	FIoStatus							Initialize();
 	FIoStatus							InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig);
+
 	FOnDemandChunkInfo					GetStreamingChunkInfo(const FIoChunkId& ChunkId);
 	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId);
+
+#if !UE_BUILD_SHIPPING
+	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */
+	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
+#endif //!UE_BUILD_SHIPPING
+
 	void								ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
 	void								CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);

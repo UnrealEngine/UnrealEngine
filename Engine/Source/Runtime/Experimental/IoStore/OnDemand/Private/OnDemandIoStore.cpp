@@ -819,6 +819,34 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 	return GetChunkInfo(ChunkId, EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand);
 }
 
+#if !UE_BUILD_SHIPPING
+TArray<FIoChunkId> FOnDemandIoStore::DebugFindStreamingChunkIds(int32 NumToFind)
+{
+	TArray<FIoChunkId> IdsContainer;
+	IdsContainer.Reserve(NumToFind);
+
+	TUniqueLock Lock(ContainerMutex);
+
+	for (FSharedOnDemandContainer& Container : Containers)
+	{
+		if (EnumHasAllFlags(Container->Flags, EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand))
+		{
+			for(const FIoChunkId& Id : Container->ChunkIds)
+			{
+				IdsContainer.Add(Id);
+
+				if (IdsContainer.Num() == NumToFind)
+				{
+					return IdsContainer;
+				}
+			}
+		}
+	}
+
+	return IdsContainer;
+}
+#endif
+
 FIoStatus FOnDemandIoStore::InitializeInstallCache()
 {
 	if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
