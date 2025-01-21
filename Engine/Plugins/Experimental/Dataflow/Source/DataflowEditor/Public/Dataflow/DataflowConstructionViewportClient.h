@@ -72,6 +72,7 @@ private:
 	virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
+	virtual float GetMinimumOrthoZoom() const override;
 
 	TUniquePtr<IClickDragBehaviorTarget> OrthoScrollBehaviorTarget;
 	TArray<TObjectPtr<UInputBehavior>> BehaviorsFor2DMode;

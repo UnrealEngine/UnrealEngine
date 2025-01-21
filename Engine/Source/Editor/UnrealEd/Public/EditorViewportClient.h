@@ -1765,7 +1765,7 @@ private:
 	virtual void BeginCameraMovement(bool bHasMovement) {}
 	virtual void EndCameraMovement() {}
 
-	UNREALED_API float GetMinimumOrthoZoom() const;
+	UNREALED_API virtual float GetMinimumOrthoZoom() const;
 
 public:
 	static UNREALED_API const uint32 MaxCameraSpeeds;

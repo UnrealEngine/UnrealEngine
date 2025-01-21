@@ -343,6 +343,12 @@ void FDataflowConstructionViewportClient::DrawCanvas(FViewport& InViewport, FSce
 	}
 }
 
+float FDataflowConstructionViewportClient::GetMinimumOrthoZoom() const
+{
+	// Ignore ULevelEditorViewportSettings::MinimumOrthographicZoom in this viewport client
+	return 1.0f;
+}
+
 void FDataflowConstructionViewportClient::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FDataflowEditorViewportClientBase::AddReferencedObjects(Collector);
