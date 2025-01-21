@@ -399,24 +399,50 @@ FORCEINLINE_DEBUGGABLE void FRHICommandListBase::TrackNopAccess(const FRHIRender
 	checkSlow(NeedsAllPlanes());
 	if (InInfo.DepthStencilRenderTarget.DepthStencilTarget)
 	{
-		TRHIResourceState<FRHICmdListBaseArrayAllocator>* TrackedResourceState = TrackedResources.Find(InInfo.DepthStencilRenderTarget.DepthStencilTarget);
-
 		ERHIAccess NopState = ERHIAccess::Unknown;
-		if (TrackedResourceState)
+
+		if (ActiveTransitionContainer* TransitionArray = ActiveTransitions.Find(InInfo.DepthStencilRenderTarget.DepthStencilTarget))
 		{
-			if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth())
+			for (const FRHITransitionInfo* TransitionInfo : *TransitionArray)
 			{
-				const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kDepthPlaneSlice);
-				NopState = TrackedResourceState->GetSubresourceState(SubResourceIndex);
-			}
-			else if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil())
-			{
-				const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kStencilPlaneSlice);
-				NopState = TrackedResourceState->GetSubresourceState(SubResourceIndex);
+				if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth())
+				{
+					if (TransitionInfo->IsAllPlaneSlices() || TransitionInfo->PlaneSlice == FRHISubresourceRange::kDepthPlaneSlice)
+					{
+						NopState = TransitionInfo->AccessBefore;
+						break;
+					}
+				}
+				else if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil())
+				{
+					if (TransitionInfo->IsAllPlaneSlices() || TransitionInfo->PlaneSlice == FRHISubresourceRange::kStencilPlaneSlice)
+					{
+						NopState = TransitionInfo->AccessBefore;
+						break;
+					}
+				}
 			}
 		}
 
-		// Note: even if PreviousState is a valid state we cannot write into TransitionInfo since we are recording the cmdlist
+		if (NopState == ERHIAccess::Unknown)
+		{
+			TRHIResourceState<FRHICmdListBaseArrayAllocator>* TrackedResourceState = TrackedResources.Find(InInfo.DepthStencilRenderTarget.DepthStencilTarget);
+			if (TrackedResourceState)
+			{
+				if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth())
+				{
+					const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kDepthPlaneSlice);
+					NopState = TrackedResourceState->GetSubresourceState(SubResourceIndex);
+				}
+				else if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil())
+				{
+					const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kStencilPlaneSlice);
+					NopState = TrackedResourceState->GetSubresourceState(SubResourceIndex);
+				}
+			}
+		}
+
+		// Note: even if the state is a valid state we cannot write into FRHIRenderPassInfo since we are recording the cmdlist
 		RenderPassInfoToPatch.Push(FRenderPassPatchInfo((FRHIRenderPassInfo*)&InInfo, NopState));
 	}
 }

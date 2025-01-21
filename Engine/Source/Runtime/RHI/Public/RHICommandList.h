@@ -1579,11 +1579,13 @@ private:
 
 	// Transitions with Unknown or Discard (when needed) that will patched at Dispatch time
 	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> TransitionInfoToPatch;
-	// Transitions with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
+	// (NeedsAllPlanes) Transitions with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
 	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> PlaneTransitionInfoToPatch;
-	// RenderPassInfo with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
+	// (NeedsAllPlanes) RenderPassInfo with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
 	TArray<FRenderPassPatchInfo, FRHICmdListBaseArrayAllocator> RenderPassInfoToPatch;
-	
+	// (NeedsAllPlanes) Track transitions happening over multiple command lists
+	static TMap<FRHIViewableResource*, TArray<FRHITransitionInfo>> GlobalActiveTransitions;
+
 	// This will scan the array and keep track of transitions that needs patching later at Dispatch time
 	RHI_API void TrackResourceStateBegin(TArrayView<const FRHITransition*> Transitions);
 	RHI_API void TrackResourceStateEnd(TArrayView<const FRHITransition*> Transitions);
@@ -1598,6 +1600,10 @@ private:
 
 	// (NeedsAllPlanes) Resource needs tracking while it's transitioning in case a RenderPass queries its state between Begin and End
 	RHI_API static bool TrackTransitioningResource(const FRHITransitionCreateInfoData& TransitionCreateInfoData, const FRHITransitionInfo& TransitionInfo);
+	// (NeedsAllPlanes) Track transitions that happen over multiple cmdlists for resources flagged by TrackTransitioningResource
+	using ActiveTransitionContainer = TArray<const FRHITransitionInfo*, TInlineAllocator<2>>;
+	TMap<FRHIViewableResource*, ActiveTransitionContainer, FRHICmdListBaseSetAllocator> ActiveTransitions;
+	TMap<FRHIViewableResource*, ActiveTransitionContainer, FRHICmdListBaseSetAllocator> ClosedTransitions;
 
 protected:
 	inline void ResolveNopAccessInPlace(FRHIRenderPassInfo& InInfo);
@@ -4363,6 +4369,7 @@ public:
 		// will need tracking to resolve the RHIAccess for the missing plane
 		const bool bNeedsNopResolve = NeedsAllPlanes() &&
 			InInfo.DepthStencilRenderTarget.DepthStencilTarget &&
+			IsStencilFormat(InInfo.DepthStencilRenderTarget.DepthStencilTarget->GetDesc().Format) &&
 			(!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth() ||
 			 !InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil());
 
