@@ -168,6 +168,7 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 				.Visibility(EVisibility::Collapsed)
 				.Font(InArgs._Font)
 				.SelectAllTextWhenFocused(true)
+				.Text(this, &SSpinBox<NumericType>::GetValueAsText)
 				.OnIsTypedCharValid(this, &SSpinBox<NumericType>::IsCharacterValid)
 				.OnTextChanged(this, &SSpinBox<NumericType>::TextField_OnTextChanged)
 				.OnTextCommitted(this, &SSpinBox<NumericType>::TextField_OnTextCommitted)
@@ -601,7 +602,14 @@ FReply SSpinBox<NumericType>::OnMouseWheel(const FGeometry& MyGeometry, const FP
 		const double NewValue = InternalValue + (Sign * Step);
 		const NumericType RoundedNewValue = RoundIfIntegerValue(NewValue);
 
+		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
+
+		// First SetText is to update the value before calling CommitValue. Otherwise, when the text lose
+		// focus from the CommitValue, it will override the value we just committed.
+		// The second SetText is to update the text to the InternalValue since it could have been clamped.
+		EditableText->SetText(FText::FromString(Interface->ToString((NumericType)NewValue)));
 		CommitValue(RoundedNewValue, NewValue, CommittedViaSpin, ETextCommit::OnEnter);
+		EditableText->SetText(FText::FromString(Interface->ToString((NumericType)InternalValue)));
 
 		return FReply::Handled();
 	}
@@ -853,7 +861,6 @@ template <typename NumericType>
 void SSpinBox<NumericType>::EnterTextMode()
 {
 	TextBlock->SetVisibility(EVisibility::Collapsed);
-	EditableText->SetText(GetValueAsText());
 	EditableText->SetVisibility(EVisibility::Visible);
 }
 
@@ -937,10 +944,6 @@ void SSpinBox<NumericType>::TextField_OnTextCommitted(const FText& NewText, ETex
 	{
 		CommitValue(NewValue.GetValue(), (double)NewValue.GetValue(), CommittedViaTypeIn, CommitInfo);
 	}
-	else if (IsInTextMode())
-	{
-		EditableText->SetText(GetValueAsText());
-	}
 }
 
 template <typename NumericType>
@@ -1013,12 +1016,6 @@ void SSpinBox<NumericType>::CommitValue(NumericType NewValue, double NewSpinValu
 	if (!ValueAttribute.IsBound())
 	{
 		ValueAttribute.Set(NewValue);
-	}
-
-	if (IsInTextMode())
-	{
-		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
-		EditableText->SetText(FText::FromString(Interface->ToString((NumericType)NewValue)));
 	}
 
 	// Update the cache of the external value to what the user believes the value is now.
