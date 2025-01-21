@@ -53,6 +53,7 @@ DEFINE_LOG_CATEGORY(LogNetSubObject);
 DEFINE_LOG_CATEGORY(LogRep);
 DEFINE_LOG_CATEGORY(LogNetPlayerMovement);
 DEFINE_LOG_CATEGORY(LogNetTraffic);
+DEFINE_LOG_CATEGORY(LogNetLifecycle);
 DEFINE_LOG_CATEGORY(LogRepTraffic);
 DEFINE_LOG_CATEGORY(LogNetDormancy);
 DEFINE_LOG_CATEGORY(LogSecurity);
@@ -2344,6 +2345,8 @@ void UActorChannel::Init( UNetConnection* InConnection, int32 InChannelIndex, EC
 	bForceCompareProperties	= false;
 	bActorIsPendingKill		= false;
 	CustomTimeDilation		= 1.0f;
+
+	UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::Init: ChIndex: %d Actor: %s"), ChIndex, *GetFullNameSafe(Actor));
 }
 
 void UActorChannel::SetClosingFlag()
@@ -2371,6 +2374,8 @@ void UActorChannel::BreakAndReleaseReferences()
 
 int64 UActorChannel::Close(EChannelCloseReason Reason)
 {
+	UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::Close: ChIndex: %d Actor: %s"), ChIndex, *GetFullNameSafe(Actor));
+
 	FScopedRepContext RepContext(Connection, Actor);
 
 	UE_LOG(LogNetTraffic, Log, TEXT("UActorChannel::Close: ChIndex: %d, Actor: %s, Reason: %s"), ChIndex, *GetFullNameSafe(Actor), LexToString(Reason));
@@ -2567,6 +2572,8 @@ void UActorChannel::DestroyActorAndComponents()
 
 bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseReason)
 {
+	UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::CleanUp: ChIndex: %d Actor: %s"), ChIndex, *GetFullNameSafe(Actor));
+
 	SCOPE_CYCLE_COUNTER(Stat_ActorChanCleanUp);
 
 	checkf(Connection != nullptr, TEXT("UActorChannel::CleanUp: Connection is null!"));
@@ -3277,6 +3284,8 @@ void UActorChannel::ProcessBunch( FInBunch & Bunch )
 		}
 		else
 		{
+			UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::ProcessBunch: Creating ChIndex: %d Actor: %s"), ChIndex, *NewChannelActor->GetName());
+
 			if (UE::Net::bDiscardTornOffActorRPCs && NewChannelActor->GetTearOff())
 			{
 				UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessBunch: SerializeNewActor received an open bunch for a torn off actor. Actor: %s, Channel: %i"), *GetFullNameSafe(NewChannelActor), ChIndex);

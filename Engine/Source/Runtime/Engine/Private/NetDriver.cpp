@@ -802,6 +802,8 @@ void UNetDriver::AddNetworkActor(AActor* Actor)
 	LLM_SCOPE(ELLMTag::Networking);
 	ensureMsgf(Actor == nullptr || !(Actor->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)), TEXT("%s is a CDO or Archetype and should not be replicated."), *GetFullNameSafe(Actor));
 
+	UE_LOG(LogNetLifecycle, Log, TEXT("Registering for replication: Actor: %s"), *GetFullNameSafe(Actor));
+
 #if UE_WITH_IRIS
 	// We currently only want to do this on the server as we want to replicate the actor to the client
 	// but we rely on the old system for actor instantiation
@@ -4106,6 +4108,8 @@ void UNetDriver::NotifySubObjectDestroyed(UObject* SubObject)
 
 void UNetDriver::RemoveNetworkActor(AActor* Actor)
 {
+	UE_LOG(LogNetLifecycle, Log, TEXT("Deregistering for replication: Actor: %s"), *GetFullNameSafe(Actor));
+
 	// This is a hack: Sometimes world streaming will stream out levels even though some players can still see them
 	// Usually this is not a problem since the clients will remove the actors when it's told the level is gone. 
 	// But when SerializeNewActorOverrideLevel is off, the client thinks the actors are in the main level, so they don't get removed.
