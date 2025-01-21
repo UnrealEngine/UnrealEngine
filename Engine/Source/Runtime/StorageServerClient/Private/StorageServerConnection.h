@@ -25,6 +25,10 @@
 	#define HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY 0
 #endif
 
+#ifndef HAS_STORAGE_SERVER_RPC_GETCHUNKS_API // zen server 5.5.16 introduced a new API to request chunks
+	#define HAS_STORAGE_SERVER_RPC_GETCHUNKS_API 1
+#endif
+
 #if !UE_BUILD_SHIPPING
 
 DECLARE_LOG_CATEGORY_EXTERN(LogStorageServerConnection, Log, All);
@@ -51,15 +55,6 @@ public:
 		const bool bHardwareTargetBuffer
 	);
 
-	// Matches RequestChunkEntry in zenserver httprojectstore.cpp
-	struct FChunkBatchRequestEntry {
-		FIoChunkId Id;
-		uint64 Offset;
-		uint64 Size;
-	};
-
-	TIoStatusOr<FIoBuffer> ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks);
-	
 	void ReadChunkRequestAsync(
 		const FIoChunkId& ChunkId,
 		const uint64 Offset,
@@ -68,6 +63,22 @@ public:
 		const bool bHardwareTargetBuffer,
 		TFunctionRef<void(TIoStatusOr<FIoBuffer> Data)> OnResponse
 	);
+
+#if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
+	// Matches input parameters for ProjectStore::GetChunks in zen server
+	struct FChunkBatchRequestEntry {
+		FIoChunkId Id;
+		uint64 Offset;
+		uint64 Size;
+		TOptional<uint64> ModTag;
+	};
+
+	FIoStatus ReadChunkBatchRequest(
+		const TArray<FChunkBatchRequestEntry>& Chunks,
+		TFunctionRef<void(FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)> OnResponse,
+		bool bSkipData = false // if bSkipData is true, then OnResponse will only be called for requested chunks that have either empty or different modtags
+	);
+#endif
 
 	FStringView GetHostAddr() const
 	{

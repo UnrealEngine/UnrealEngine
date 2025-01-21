@@ -337,83 +337,31 @@ private:
 		return 0;
 	}
 
-	void HandleChunkBatchResponse(const FIoBuffer& Payload)
+	void HandleChunkBatchResponse(FIoChunkId ChunkId, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)
 	{
-		struct ResponseHeader
+		TArray<uint8> DecompressedData;
+
+		// TODO move decompression to StorageServerConnection.
+		if (MimeType == EStorageServerContentType::CompressedBinary)
 		{
-			uint32 Magic;
-			uint32 AttachmentCount;
-			uint32 Reserved[2];
-		} Header;
-
-		FMemoryReaderView View(Payload.GetView());
-		View.Serialize(&Header, sizeof(Header));
-
-		struct AttachmentInfo
-		{
-			uint64 PayloadSize;
-			uint32 Flags;
-			FIoHash Hash;
-		};
-
-		if (Header.Magic != 0xaa77aacc)
-		{
-			UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Read incorrect header magic from server response - expected %x, got %x"), 0xaa77aacc, Header.Magic);
-			return;
-		}
-
-		TArray<AttachmentInfo> Info;
-		Info.AddUninitialized(Header.AttachmentCount + 1); // one extra for the CbPackage root object
-
-		for (int32 i = 0; i < Info.Num(); ++i)
-		{
-			View.Serialize(&Info[i], sizeof(Info[i]));
-		}
-
-		FCbObjectView Root(Payload.GetData() + View.Tell());
-		FCbArrayView Chunks = Root["Chunks"].AsArrayView();
-
-		TMap<FIoHash, TArray<uint8>> AttachmentData;
-
-		uint64 Offset = View.Tell() + Root.GetSize();
-		for (int32 i = 1; i < Info.Num(); ++i) // skip the attachment info for the root object
-		{
-			FCompressedBuffer Buffer = FCompressedBuffer::FromCompressed(FSharedBuffer::MakeView(Payload.GetData() + Offset, Info[i].PayloadSize));
+			FCompressedBuffer Buffer = FCompressedBuffer::FromCompressed(FSharedBuffer::MakeView(Data.GetView()));
 			FCompressedBufferReader Reader(Buffer);
 
-			TArray<uint8> Data;
-			Data.AddUninitialized(Reader.GetRawSize());
+			DecompressedData.AddUninitialized(Reader.GetRawSize());
 
-			if (!ensureMsgf(Reader.TryDecompressTo(FMutableMemoryView(Data.GetData(), Data.Num())), TEXT("Failed to decompress data from server response")))
+			if (!ensureMsgf(Reader.TryDecompressTo(FMutableMemoryView(DecompressedData.GetData(), DecompressedData.Num())), TEXT("Failed to decompress data from server response")))
 			{
-				continue;
+				return;
 			}
-
-			AttachmentData.Add(Info[i].Hash, MoveTemp(Data));
-			Offset += Info[i].PayloadSize;
 		}
-
-		for (FCbFieldView Field : Chunks)
+		else
 		{
-			FCbObjectView Chunk = Field.AsObjectView();
-			FCbObjectId Id = Chunk["Id"].AsObjectId();
-			FIoHash RawHash = Chunk["RawHash"].AsHash();
-			FIoHash FragmentHash = Chunk["FragmentHash"].AsHash();
-
-			if (!ensureMsgf(RawHash != FIoHash() || FragmentHash != FIoHash(), TEXT("Failed to find hash in chunk info returned from server")))
-			{
-				continue;
-			}
-
-			FIoChunkId ChunkId;
-			ChunkId.Set(Id.GetView());
-			TArray<uint8>* Data = AttachmentData.Find(RawHash == FIoHash() ? FragmentHash : RawHash);
-
-			{
-				FWriteScopeLock Lock(CacheLock);
-				Cache.Add(ChunkId, *Data);
-			}
+			DecompressedData.Append(Data.GetData(), Data.GetSize());
 		}
+
+		FWriteScopeLock Lock(CacheLock);
+		Cache.Add(ChunkId, DecompressedData);
+
 	}
 
 	void PrecacheItems()
@@ -445,15 +393,15 @@ private:
 			return;
 		}
 
-		TIoStatusOr<FIoBuffer> Response = Connection.ReadChunkBatchRequest(Items);	
+		FIoStatus ResponseStatus = Connection.ReadChunkBatchRequest(Items, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)
+		{
+			HandleChunkBatchResponse(Id, MimeType, Data, ModTag);
+		});
 
-		if (!ensureMsgf(Response.IsOk(), TEXT("Failed to read chunk batch request from Zen server")))
+		if (!ensureMsgf(ResponseStatus.IsOk(), TEXT("Failed to read chunk batch request from Zen server")))
 		{
 			return;
 		}
-
-		FIoBuffer ResponseBuffer = Response.ValueOrDie();
-		HandleChunkBatchResponse(ResponseBuffer);
 	}
 
 	FStorageServerConnection& Connection;

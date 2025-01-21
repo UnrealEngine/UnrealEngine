@@ -263,6 +263,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	const bool bHardwareTargetBuffer
 )
 {
+	// TODO move caching functionality to ReadChunkBatchRequest and remove ReadChunkRequest. 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkRequest);
 
 	bool bCacheAvailable = FinalizeSetupCacheStrategy();
@@ -283,12 +284,29 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	}
 	else
 	{
+#if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
+		TArray<FChunkBatchRequestEntry> ChunkBatchRequests;
+		TOptional<uint64> EmptyModTag;
+		ChunkBatchRequests.Emplace(FChunkBatchRequestEntry{ChunkId, Offset, Size, EmptyModTag});
+
+		FIoStatus ResultStatus = ReadChunkBatchRequest(ChunkBatchRequests, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)
+		{
+			Data.MakeOwned();
+			ResultTuple = IStorageServerHttpClient::FResult(Data, MimeType);
+		});
+
+		if (!ResultStatus.IsOk())
+		{
+			ResultTuple = IStorageServerHttpClient::FResult(ResultStatus, EStorageServerContentType::Unknown);
+		}
+#else
 		TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkRequest::Http);
 
 		TAnsiStringBuilder<256> ResourceBuilder;
 		BuildReadChunkRequestUrl(ResourceBuilder, ChunkId, Offset, Size);
 
 		ResultTuple = HttpClient->RequestSync(*ResourceBuilder);
+#endif
 	}
 
 	TIoStatusOr<FIoBuffer> ResultBuffer = ReadChunkRequestProcessHttpResult(ResultTuple, Offset, Size, OptDestination, bHardwareTargetBuffer);
@@ -308,29 +326,55 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	return ResultBuffer;
 }
 
-TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks)
+#if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
+FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks, TFunctionRef<void(FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)> OnResponse, bool bSkipData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkBatchRequest);
+
+	if (Chunks.Num() == 0)
+	{
+		return FIoStatus::Ok;
+	}
+	else if (Chunks.Num() > 1)
+	{
+		// TODO Implement multiple requests to same chunkid in same batch.
+
+		TSet<FIoChunkId> RequestedChunkIds;
+		for (const FChunkBatchRequestEntry& Chunk: Chunks)
+		{
+			if (RequestedChunkIds.Contains(Chunk.Id))
+			{
+				UE_LOG(LogStorageServerConnection, Fatal, TEXT("Multiple requests to the same chunkid are not supported"));
+				return FIoStatus::Unknown;
+			}
+
+			RequestedChunkIds.Add(Chunk.Id);
+		}
+	}
 
 	const double StartTime = FPlatformTime::Seconds();
 
 	FCbWriter Writer;
-
 	Writer.BeginObject();
-
 	Writer << "method" << "getchunks";
 
 	Writer.BeginObject("Request");
+	if (bSkipData)
+	{
+		Writer << "SkipData" << bSkipData;
+	}
 	Writer.BeginArray("Chunks");
 
 	for (const FChunkBatchRequestEntry& Chunk : Chunks)
 	{
 		Writer.BeginObject();
-
 		Writer << "Offset" << Chunk.Offset;
 		Writer << "Size" << Chunk.Size;
 		Writer << "Oid" << Chunk.Id;
-
+		if (Chunk.ModTag.IsSet())
+		{
+			Writer << "ModTag" << *Chunk.ModTag;
+		}
 		Writer.EndObject();
 	}
 
@@ -341,27 +385,131 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkBatchRequest(const TAr
 	TAnsiStringBuilder<256> Uri;
 	Uri.Append(BaseURI).Append("/rpc");
 
-	FIoBuffer Payload(Writer.GetSaveSize());
-	Writer.Save(Payload.GetMutableView());
+	FIoBuffer PostPayload(Writer.GetSaveSize());
+	Writer.Save(PostPayload.GetMutableView());
 
 	IStorageServerHttpClient::FResult HttpResult = HttpClient->RequestSync(
 		*Uri,
 		EStorageServerContentType::CompressedBinary,
 		"POST",
-		Payload,
+		PostPayload,
 		EStorageServerContentType::CbObject
 	);
 
 	TIoStatusOr<FIoBuffer> Result = HttpResult.Get<0>();
 
-	if (Result.IsOk())
+	if (!Result.IsOk())
 	{
-		const double Duration = FPlatformTime::Seconds() - StartTime;
-		AddTimingInstance(Duration, Result.ValueOrDie().GetSize());
+		return Result.Status();
 	}
 
-	return Result;
+	const double Duration = FPlatformTime::Seconds() - StartTime;
+	AddTimingInstance(Duration, Result.ValueOrDie().GetSize());
+
+	// TODO Replace parsing code with FCbPackage.
+
+	struct ResponseHeader
+	{
+		uint32 Magic;
+		uint32 AttachmentCount;
+		uint32 Reserved[2];
+	} Header;
+
+	FMemoryReaderView View(Result.ValueOrDie().GetView());
+	View.Serialize(&Header, sizeof(Header));
+
+	struct AttachmentInfo
+	{
+		uint64 PayloadSize;
+		uint32 Flags;
+		FIoHash Hash;
+
+		enum
+		{
+			IsCompressed = (1u << 0),
+			IsObject = (1u << 1),
+		};
+	};
+
+	if (Header.Magic != 0xaa77aacc)
+	{
+		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Read incorrect header magic from server response - expected %x, got %x"), 0xaa77aacc, Header.Magic);
+		return FIoStatus::Unknown;
+	}
+
+	TArray<AttachmentInfo> Info;
+	Info.AddUninitialized(Header.AttachmentCount + 1); // One extra for the CbPackage root object.
+
+	TMap<FIoHash, int32> AttachmentHashToIndex;
+
+	for (int32 i = 0; i < Info.Num(); ++i)
+	{
+		View.Serialize(&Info[i], sizeof(Info[i]));
+
+		AttachmentHashToIndex.Add(Info[i].Hash, i);
+	}
+
+	FCbObjectView Root(Result.ValueOrDie().GetData() + View.Tell());
+
+	TArray<uint64> InfoOffsets;
+	InfoOffsets.AddUninitialized(Header.AttachmentCount + 1);
+	for (int32 i = 0; i < Info.Num(); ++i)
+	{
+		InfoOffsets[i] = (i == 0) ? View.Tell() : InfoOffsets[i - 1] + Info[i - 1].PayloadSize;
+	}
+
+	FCbArrayView ResponseChunks = Root["Chunks"].AsArrayView();
+
+	uint64 ResponseCount = 0;
+	for (FCbFieldView Field : ResponseChunks)
+	{
+		const FCbObjectView Chunk = Field.AsObjectView();
+		const FCbObjectId Id = Chunk["Id"].AsObjectId();
+		const FIoHash RawHash = Chunk["RawHash"].AsHash();
+		const FIoHash FragmentHash = Chunk["FragmentHash"].AsHash();
+		const uint64 ModTag = Chunk["ModTag"].AsUInt64();
+
+		if (!ensureMsgf(RawHash != FIoHash() || FragmentHash != FIoHash(), TEXT("Failed to find hash in chunk info returned from server")))
+		{
+			continue;
+		}
+
+		const FIoHash& AttachmentHash = RawHash == FIoHash() ? FragmentHash : RawHash;
+
+		int32* InfoIndex = AttachmentHashToIndex.Find(AttachmentHash);
+		if (!ensureMsgf(InfoIndex, TEXT("Failed to find hash in attachments returned from server")))
+		{
+			continue;
+		}
+
+		FIoChunkId ChunkId;
+		ChunkId.Set(Id.GetView());
+
+		const AttachmentInfo& Attachment = Info[*InfoIndex];
+		ensureAlways(Attachment.Hash == AttachmentHash);
+
+		EStorageServerContentType MimeType = EStorageServerContentType::CompressedBinary;
+		if (Attachment.Flags & AttachmentInfo::IsCompressed)
+		{
+			MimeType = EStorageServerContentType::CompressedBinary;
+		}
+		else if (Attachment.Flags & AttachmentInfo::IsObject)
+		{
+			MimeType = EStorageServerContentType::CbObject;
+		}
+		else
+		{
+			MimeType = EStorageServerContentType::Binary;
+		}
+
+		FIoBuffer Data(FIoBuffer::Wrap, Result.ValueOrDie().GetData() + InfoOffsets[*InfoIndex], Attachment.PayloadSize);
+		OnResponse(ChunkId, MimeType, Data, ModTag);
+		ResponseCount++;
+	}
+
+	return ResponseCount ? FIoStatus::Ok : EIoErrorCode::NotFound;
 }
+#endif
 
 void FStorageServerConnection::ReadChunkRequestAsync(
 	const FIoChunkId& ChunkId,
@@ -786,7 +934,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequestProcessHttpResu
 	EStorageServerContentType MimeType = ResultTuple.Get<1>();
 	if (!Result.IsOk())
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed read chunk from storage server. '%s'  Offset:%ull  Size:%ull"), *Result.Status().ToString(), Offset, Size);
+		UE_LOG(LogStorageServerConnection, Warning, TEXT("Failed read chunk from storage server. '%s'  Offset:%ull  Size:%ull"), *Result.Status().ToString(), Offset, Size);
 		return Result.Status();
 	}
 
@@ -808,6 +956,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequestProcessHttpResu
 		}
 		else
 		{
+			Buffer.MakeOwned();
 			return Buffer;
 		}
 	}

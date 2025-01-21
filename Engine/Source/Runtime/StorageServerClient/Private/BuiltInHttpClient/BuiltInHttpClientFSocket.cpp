@@ -101,6 +101,8 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientFSocketPool::AcquireSocket(float Tim
 
 	FSocket* Socket = SocketSubsystem.CreateSocket(NAME_Stream, TEXT("StorageServer"), ServerAddr->GetProtocolType());
 
+	Socket->SetNoDelay(true);
+
 	if (TimeoutSeconds > 0.0f)
 	{
 		Socket->SetNonBlocking(true);
