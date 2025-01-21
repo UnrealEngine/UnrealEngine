@@ -340,29 +340,8 @@ void FInstancedStructDataDetails::GenerateChildContent(IDetailChildrenBuilder& C
 	}
 	else
 	{
-		uint32 NumChildren = 0;
-		StructProperty->GetNumChildren(NumChildren);
-		TArray<TSharedPtr<IPropertyHandle>> ChildProperties;
-
-		// The property already has the FInstancedStructProvider child property added
-		if (NumChildren > 0)
-		{
-			// So do not add one more, just use the already created property handles
-			if (const TSharedPtr<IPropertyHandle> ChildStructHandle = StructProperty->GetChildHandle(0))
-			{
-				ChildStructHandle->GetNumChildren(NumChildren);
-				ChildProperties.Reserve(NumChildren);
-
-				for (uint32 i = 0; i < NumChildren; ++i)
-				{
-					ChildProperties.Add(ChildStructHandle->GetChildHandle(i));
-				}
-			}
-		}
-		else
-		{
-			ChildProperties = StructProperty->AddChildStructure(NewStructProvider);
-		}
+		StructProperty->RemoveChildren();
+		TArray<TSharedPtr<IPropertyHandle>> ChildProperties = StructProperty->AddChildStructure(NewStructProvider);
 
 		// Properties may have Category metadata. If that's the case, they should be added under groups.
 		TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*> PropertyToGroup;

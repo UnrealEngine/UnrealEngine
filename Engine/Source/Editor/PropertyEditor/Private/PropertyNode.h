@@ -400,6 +400,11 @@ public:
 	void AddChildNode(TSharedPtr<FPropertyNode> InNode);
 
 	/**
+	 * Destroys all child nodes under this node
+	 */
+	void RemoveAllChildNodes();
+
+	/**
 	 * Clears cached read address data
 	 */
 	void ClearCachedReadAddresses(bool bRecursive = true);

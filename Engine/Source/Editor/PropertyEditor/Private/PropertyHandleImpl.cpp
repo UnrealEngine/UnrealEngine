@@ -3585,6 +3585,14 @@ TArray<TSharedPtr<IPropertyHandle>> FPropertyHandleBase::AddChildStructure(TShar
 	return PropertyHandles;
 }
 
+void FPropertyHandleBase::RemoveChildren()
+{
+	if (const TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode())
+	{
+		PropertyNode->RemoveAllChildNodes();
+	}
+}
+
 bool FPropertyHandleBase::CanResetToDefault() const
 {
 	FProperty* Property = GetProperty();

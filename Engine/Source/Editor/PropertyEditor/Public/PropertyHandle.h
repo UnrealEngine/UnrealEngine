@@ -754,6 +754,9 @@ public:
 	virtual TArray<TSharedPtr<IPropertyHandle>> AddChildStructure( TSharedRef<FStructOnScope> ChildStructure ) = 0;
 	virtual TArray<TSharedPtr<IPropertyHandle>> AddChildStructure( TSharedRef<IStructureDataProvider> ChildStructure ) = 0;
 
+	/** Removes all children of this handle */
+	virtual void RemoveChildren() = 0;
+
 	/**
 	 * Returns whether or not the property can be set to default
 	 * 

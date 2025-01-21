@@ -494,6 +494,11 @@ void FPropertyNode::AddChildNode(TSharedPtr<FPropertyNode> InNode)
 	ChildNodes.Add(InNode); 
 }
 
+void FPropertyNode::RemoveAllChildNodes()
+{
+	DestroyTree(false);
+}
+
 void FPropertyNode::ClearCachedReadAddresses( bool bRecursive )
 {
 	CachedReadAddresses.Reset();
