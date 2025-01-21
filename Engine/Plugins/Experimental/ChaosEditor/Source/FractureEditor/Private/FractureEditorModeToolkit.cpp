@@ -448,7 +448,7 @@ void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 			[
 				SNew(SVerticalBox)
 				+SVerticalBox::Slot()
-				.FillHeight(1.0)
+				.AutoHeight()
 				[
 					SNew(SScrollBox)
 					+SScrollBox::Slot()
