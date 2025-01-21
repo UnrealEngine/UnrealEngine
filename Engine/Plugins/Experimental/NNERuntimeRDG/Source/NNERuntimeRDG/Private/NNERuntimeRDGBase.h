@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+#include "Containers/ContainersFwd.h"
 #include "NNEAttributeMap.h"
 #include "NNEAttributeValue.h"
 #include "NNEHlslShadersLog.h"
-#include "NNERuntimeFormat.h"
+#include "NNERuntimeRDGDataFormat.h"
 #ifdef NNE_UTILITIES_AVAILABLE
 #include "NNERuntimeRDGUtilsModelOptimizerInterface.h"
 #endif //NNE_UTILITIES_AVAILABLE
@@ -22,7 +24,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNNETensorReadbackParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 class FRDGBuilder;
-struct FNNEModelRaw;
 
 namespace UE::NNE { class FTensorDesc; }
 
@@ -354,19 +355,11 @@ public:
 		return TEXT("RDG Model validator");
 	}
 	
-	virtual bool ValidateModel(const FNNEModelRaw& InputModel, const NNERuntimeRDGUtils::Internal::FOptimizerOptionsMap& Options) const override
+	virtual bool ValidateModel(TConstArrayView<uint8> InputModel) const override
 	{
-		FNNERuntimeFormat	Format;
+		FNNERuntimeRDGDataModelFormat	Format;
 
-		ENNEInferenceFormat FormatType = InputModel.Format;
-		if (FormatType != ENNEInferenceFormat::NNERT)
-		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Unsupported format type for validator %s"), *GetName());
-			return false;
-		}
-
-		FMemoryReader Reader(InputModel.Data, /*bIsPersitent =*/ true);
-		Reader.SetIsPersistent(true);
+		FMemoryReaderView Reader(InputModel, /*bIsPersitent =*/ true);
 
 		Format.Serialize(Reader);
 
@@ -384,7 +377,7 @@ public:
 				InputTensorTypes.Add(Format.Tensors[InputTensorIndex].DataType);
 				InputTensorShapes.Add(NNE::FSymbolicTensorShape::Make(Format.Tensors[InputTensorIndex].Shape));
 			}
-			for (const FNNEFormatAttributeDesc& Desc : Format.Operators[Idx].Attributes)
+			for (const FNNERuntimeRDGDataAttributeDesc& Desc : Format.Operators[Idx].Attributes)
 			{
 				AttributeMap.SetAttribute(Desc.Name, Desc.Value);
 			}

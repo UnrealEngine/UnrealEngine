@@ -5,7 +5,7 @@
 #include "Containers/ContainersFwd.h"
 #include "NNEAttributeTensor.h"
 #include "NNEHlslShadersLog.h"
-#include "NNERuntimeFormat.h"
+#include "NNERuntimeRDGDataFormat.h"
 #include "NNERuntimeRDGUtilsModelBuilderNNE.h"
 #include "NNERuntimeRDGUtilsModelOptimizerONNX.h"
 #include "NNERuntimeRDGUtilsHelpers.h"
@@ -18,12 +18,13 @@ THIRD_PARTY_INCLUDES_START
 #include <onnx/defs/schema.h>
 THIRD_PARTY_INCLUDES_END
 
-namespace UE::NNERuntimeRDGUtils::Internal
+namespace UE::NNERuntimeRDGUtils::Private
 {
 
 namespace ModelOptimizerNNEHelper
 {
-	
+	using namespace UE::NNERuntimeRDGUtils::Internal;
+
 	ENNETensorDataType GetNNETensorTypeFromONNX(int32 DataType)
 	{
 		switch (DataType)
@@ -560,27 +561,26 @@ namespace ModelOptimizerNNEHelper
 
 } // namespace ModelOptimizerNNEHelper
 
-bool FModelOptimizerONNXToNNERT::Optimize(const FNNEModelRaw& InputModel, FNNEModelRaw& OptimizedModel, const FOptimizerOptionsMap& Options)
+bool FModelOptimizerONNXToNNERT::Optimize(TConstArrayView<uint8> InputModel, TArray<uint8>& OptimizedModel)
 {
-	OptimizedModel = FNNEModelRaw{};
+	OptimizedModel.Reset();
 
-	FNNEModelRaw OptimizedONNXModel = FNNEModelRaw{};
+	TArray<uint8> OptimizedONNXModel;
 	FModelOptimizerONNXToONNX ModelOptimizerONNXToONNX;
 
-	if (!ModelOptimizerONNXToONNX.Optimize(InputModel, OptimizedONNXModel, Options))
+	if (!ModelOptimizerONNXToONNX.Optimize(InputModel, OptimizedONNXModel))
 	{
 		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Error while optimizing the ONNX model before convertion to NNERT format."));
 		return false;
 	}
 
-	if (!ModelOptimizerNNEHelper::BuildNNEFormatFromONNX(OptimizedONNXModel.Data, OptimizedModel.Data))
+	if (!ModelOptimizerNNEHelper::BuildNNEFormatFromONNX(OptimizedONNXModel, OptimizedModel))
 	{
 		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Error while building NNERT Model from ONNX."));
 		return false;
 	}
-	OptimizedModel.Format = ENNEInferenceFormat::NNERT;
 
-	return ApplyAllPassesAndValidations(OptimizedModel, Options);
+	return ApplyAllPassesAndValidations(OptimizedModel);
 }
 
-} // namespace UE::NNERuntimeRDGUtils::Internal
+} // namespace UE::NNERuntimeRDGUtils::Private

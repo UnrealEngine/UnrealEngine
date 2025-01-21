@@ -38,7 +38,7 @@ FOperatorHlsl* OpCreate(const FOperatorDesc& OpDesc, TConstArrayView<NNE::FTenso
 }
 
 FTensorRDGRef GetTensorRefIfWeightAndOnlyUsedByOperator(int32 TensorIndex, int32 OperatorIdx,
-	TConstArrayView<FNNEFormatOperatorDesc> Operators, TConstArrayView<int32> WeightTensorIndices, FTensorRDGArray& WeightTensorRDGs)
+	TConstArrayView<FNNERuntimeRDGDataOperatorDesc> Operators, TConstArrayView<int32> WeightTensorIndices, FTensorRDGArray& WeightTensorRDGs)
 {
 	for (int32 Idx = 0; Idx < Operators.Num(); ++Idx)
 	{
@@ -126,7 +126,7 @@ FModelInstance::~FModelInstance()
 bool FModelInstance::Init(TConstArrayView<uint8> ModelData)
 {
 	check(ModelData.Num() > 0);
-	FNNERuntimeFormat	Format;
+	FNNERuntimeRDGDataModelFormat Format;
 	int32 GuidSize = sizeof(UNNERuntimeRDGHlslImpl::GUID);
 	int32 VersionSize = sizeof(UNNERuntimeRDGHlslImpl::Version);
 	
@@ -159,7 +159,7 @@ bool FModelInstance::Init(TConstArrayView<uint8> ModelData)
 		{
 			Outputs.Emplace(AllSymbolicTensorDescs[OutputTensorIndex]);
 		}
-		for (const FNNEFormatAttributeDesc& Desc : Format.Operators[Idx].Attributes)
+		for (const FNNERuntimeRDGDataAttributeDesc& Desc : Format.Operators[Idx].Attributes)
 		{
 			AttributeMap.SetAttribute(Desc.Name, Desc.Value);
 		}

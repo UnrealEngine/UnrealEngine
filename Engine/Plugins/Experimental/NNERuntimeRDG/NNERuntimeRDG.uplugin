@@ -27,6 +27,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "NNERuntimeRDGData",
+			"Type": "RuntimeAndProgram",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NNERuntimeRDGUtils",
 			"Type": "EditorAndProgram",
 			"LoadingPhase": "Default",

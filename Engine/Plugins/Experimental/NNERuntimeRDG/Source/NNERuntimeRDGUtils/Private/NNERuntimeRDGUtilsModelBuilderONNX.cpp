@@ -4,7 +4,6 @@
 
 #include "NNEAttributeMap.h"
 #include "NNEHlslShadersLog.h"
-#include "NNERuntimeFormat.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "onnx/checker.h"
@@ -346,9 +345,9 @@ private:
 bool CreateONNXModelForOperator(const FString& OperatorName, int32 IrVersion, int32 OpsetVersion, bool bUseVariadicShapeForModel,
 	TConstArrayView<NNE::Internal::FTensor> InInputTensors, TConstArrayView<NNE::Internal::FTensor> InOutputTensors,
 	TConstArrayView<NNE::Internal::FTensor> InWeightTensors, TConstArrayView<TConstArrayView<uint8>> InWeightTensorsData,
-	const UE::NNE::FAttributeMap& Attributes, FNNEModelRaw& Model)
+	const UE::NNE::FAttributeMap& Attributes, TArray<uint8>& ModelData)
 {
-	Model = FNNEModelRaw{};
+	ModelData.Reset();
 
 	TUniquePtr<IModelBuilder> Builder(CreateONNXModelBuilder((int64) IrVersion, (int64) OpsetVersion));
 
@@ -422,8 +421,7 @@ bool CreateONNXModelForOperator(const FString& OperatorName, int32 IrVersion, in
 	}
 
 	
-	Builder->End(Model.Data);
-	Model.Format = ENNEInferenceFormat::ONNX;
+	Builder->End(ModelData);
 	
 	return true;
 }

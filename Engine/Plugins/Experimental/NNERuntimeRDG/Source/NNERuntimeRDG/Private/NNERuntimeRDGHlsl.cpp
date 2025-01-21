@@ -231,25 +231,21 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeRDGHlslImpl::CreateModelData(co
 	}
 
 #ifdef NNE_UTILITIES_AVAILABLE
-	TUniquePtr<UE::NNERuntimeRDGUtils::Internal::IModelOptimizer> Optimizer = UE::NNERuntimeRDGUtils::Internal::CreateONNXToNNEModelOptimizer();
+	TUniquePtr<UE::NNERuntimeRDGUtils::Internal::IModelOptimizer> Optimizer = UE::NNERuntimeRDGUtils::Internal::CreateModelOptimizer();
 	Optimizer->AddValidator(MakeShared<UE::NNERuntimeRDG::Private::TModelValidatorRDG<FOperatorHlsl>>());
 
-	FNNEModelRaw InputModel;
-	InputModel.Data = FileData;
-	InputModel.Format = ENNEInferenceFormat::ONNX;
-
-	FNNEModelRaw OutputModel;
-	if (!Optimizer->Optimize(InputModel, OutputModel, {}))
+	TArray<uint8> OutputModel;
+	if (!Optimizer->Optimize(FileData, OutputModel))
 	{
 		return {};
 	}
 
-	TArray64<uint8> Result;
-	FMemoryWriter64 Writer(Result);
+	TArray<uint8> Result;
+	FMemoryWriter Writer(Result);
 	
 	Writer << GUID;
 	Writer << Version;
-	Writer.Serialize(OutputModel.Data.GetData(), OutputModel.Data.Num());
+	Writer.Serialize(OutputModel.GetData(), OutputModel.Num());
 
 	return MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(Result)), 0);
 #else //NNE_UTILITIES_AVAILABLE

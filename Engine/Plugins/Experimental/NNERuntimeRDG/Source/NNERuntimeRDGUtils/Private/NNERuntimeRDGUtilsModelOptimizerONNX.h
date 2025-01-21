@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "NNERuntimeRDGUtilsModelOptimizerBase.h"
 
-namespace UE::NNERuntimeRDGUtils::Internal
+namespace UE::NNERuntimeRDGUtils::Private
 {
 
 class FModelOptimizerONNXToONNX : public FModelOptimizerBase
@@ -18,15 +18,4 @@ public:
 	}
 };
 
-class FModelOptimizerONNXToORT : public FModelOptimizerBase
-{
-public:
-	FModelOptimizerONNXToORT();
-
-	virtual FString GetName() const override 
-	{
-		return TEXT("NNEModelOptimizerONNXToORT");
-	}
-};
-
-} // namespace UE::NNERuntimeRDGUtils::Internal
+} // namespace UE::NNERuntimeRDGUtils::Private

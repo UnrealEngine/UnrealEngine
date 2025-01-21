@@ -3,30 +3,13 @@
 #include "NNERuntimeRDGUtilsModelOptimizer.h"
 
 #include "NNERuntimeRDGUtilsModelOptimizerNNE.h"
-#include "NNERuntimeRDGUtilsModelOptimizerONNX.h"
 
 namespace UE::NNERuntimeRDGUtils::Internal
 {
 
-TUniquePtr<IModelOptimizer> CreateModelOptimizer(ENNEInferenceFormat InputFormat, ENNEInferenceFormat OutputFormat)
+TUniquePtr<IModelOptimizer> CreateModelOptimizer()
 {
-	if (InputFormat == ENNEInferenceFormat::ONNX)
-	{
-		if (OutputFormat == ENNEInferenceFormat::NNERT)
-		{
-			return MakeUnique<FModelOptimizerONNXToNNERT>();
-		}
-		else if (OutputFormat == ENNEInferenceFormat::ONNX)
-		{
-			return MakeUnique<FModelOptimizerONNXToONNX>();
-		}
-		else
-		{
-			return MakeUnique<FModelOptimizerONNXToORT>();
-		}
-	}
-
-	return nullptr;
+	return MakeUnique<Private::FModelOptimizerONNXToNNERT>();
 }
 
 } // namespace UE::NNERuntimeRDGUtils::Internal

@@ -6,10 +6,10 @@
 #include "NNETypes.h"
 #include "UObject/Object.h"
 
-#include "NNERuntimeFormat.generated.h"
+#include "NNERuntimeRDGDataFormat.generated.h"
 
 UENUM()
-enum class ENNEFormatTensorType : uint8
+enum class ENNERuntimeRDGDataTensorType : uint8
 {
 	None,	
 	Input,
@@ -21,25 +21,8 @@ enum class ENNEFormatTensorType : uint8
 	NUM
 };
 
-UENUM()
-enum class ENNEInferenceFormat : uint8
-{
-	Invalid,
-	ONNX,				//!< ONNX Open Neural Network Exchange
-	ORT,				//!< ONNX Runtime (only for CPU)
-	NNERT				//!< NNE Runtime format
-};
-
-struct FNNEModelRaw
-{
-	TArray<uint8> Data;
-	
-	ENNEInferenceFormat	Format { ENNEInferenceFormat::Invalid };
-};
-
-// Required by LoadModel() when loading operators in HLSL and DirectML runtime
 USTRUCT()
-struct FNNEFormatAttributeDesc
+struct FNNERuntimeRDGDataAttributeDesc
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -51,7 +34,7 @@ struct FNNEFormatAttributeDesc
 };
 
 USTRUCT()
-struct FNNEFormatOperatorDesc
+struct FNNERuntimeRDGDataOperatorDesc
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -71,11 +54,11 @@ struct FNNEFormatOperatorDesc
 	TArray<uint32> OutTensors;
 
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
-	TArray<FNNEFormatAttributeDesc> Attributes;
+	TArray<FNNERuntimeRDGDataAttributeDesc> Attributes;
 };
 
 USTRUCT()
-struct FNNEFormatTensorDesc
+struct FNNERuntimeRDGDataTensorDesc
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -86,7 +69,7 @@ struct FNNEFormatTensorDesc
 	TArray<int32> Shape;
 
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
-	ENNEFormatTensorType	Type = ENNEFormatTensorType::None;
+	ENNERuntimeRDGDataTensorType	Type = ENNERuntimeRDGDataTensorType::None;
 
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
 	ENNETensorDataType	DataType = ENNETensorDataType::None;
@@ -98,17 +81,16 @@ struct FNNEFormatTensorDesc
 	uint64	DataOffset = 0;
 };
 
-/// NNE Runtime format
 USTRUCT()
-struct FNNERuntimeFormat
+struct FNNERuntimeRDGDataModelFormat
 {
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
-	TArray<FNNEFormatTensorDesc> Tensors;
+	TArray<FNNERuntimeRDGDataTensorDesc> Tensors;
 
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
-	TArray<FNNEFormatOperatorDesc> Operators;
+	TArray<FNNERuntimeRDGDataOperatorDesc> Operators;
 
 	uint64 DataSize;
 	TArray64<uint8> TensorData;
@@ -116,7 +98,7 @@ struct FNNERuntimeFormat
 	bool Serialize(FArchive& Ar)
 	{
 		// Serialize normal UPROPERTY tagged data
-		UScriptStruct* Struct = FNNERuntimeFormat::StaticStruct();
+		UScriptStruct* Struct = FNNERuntimeRDGDataModelFormat::StaticStruct();
 		Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), Struct, nullptr);
 
 		if (Ar.IsLoading())
@@ -138,7 +120,7 @@ struct FNNERuntimeFormat
 };
 
 template<>
-struct TStructOpsTypeTraits<FNNERuntimeFormat> : public TStructOpsTypeTraitsBase2<FNNERuntimeFormat>
+struct TStructOpsTypeTraits<FNNERuntimeRDGDataModelFormat> : public TStructOpsTypeTraitsBase2<FNNERuntimeRDGDataModelFormat>
 {
 	enum
 	{

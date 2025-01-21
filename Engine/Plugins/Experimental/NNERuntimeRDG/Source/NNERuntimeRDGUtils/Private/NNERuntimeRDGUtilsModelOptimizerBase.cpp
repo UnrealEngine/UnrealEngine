@@ -3,7 +3,7 @@
 #include "NNERuntimeRDGUtilsModelOptimizerBase.h"
 
 #include "NNEHlslShadersLog.h"
-#include "NNERuntimeFormat.h"
+#include "NNERuntimeRDGDataFormat.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "onnx/common/common.h"
@@ -11,7 +11,7 @@ THIRD_PARTY_INCLUDES_START
 #include "onnx/proto_utils.h"
 THIRD_PARTY_INCLUDES_END
 
-namespace UE::NNERuntimeRDGUtils::Internal
+namespace UE::NNERuntimeRDGUtils::Private
 {
 
 FString FModelValidatorONNX::GetName() const
@@ -19,15 +19,10 @@ FString FModelValidatorONNX::GetName() const
 	return TEXT("ONNX Model validator");
 }
 
-bool FModelValidatorONNX::ValidateModel(const FNNEModelRaw& InputModel, const FOptimizerOptionsMap& Options) const
+bool FModelValidatorONNX::ValidateModel(TConstArrayView<uint8> InputModel) const
 {
-	if (InputModel.Format != ENNEInferenceFormat::ONNX)
-	{
-		return true;
-	}
-
 	onnx::ModelProto Model;
-	onnx::ParseProtoFromBytes(&Model, reinterpret_cast<const char*>(InputModel.Data.GetData()), static_cast<size_t>(InputModel.Data.Num()));
+	onnx::ParseProtoFromBytes(&Model, reinterpret_cast<const char*>(InputModel.GetData()), static_cast<size_t>(InputModel.Num()));
 
 #ifdef ONNX_NO_EXCEPTIONS
 	static_assert(false, "ONNX_NO_EXCEPTIONS is defined meaning onnx check_model would abort the program in case of validation failure.");
@@ -46,14 +41,14 @@ bool FModelValidatorONNX::ValidateModel(const FNNEModelRaw& InputModel, const FO
 	return true;
 }
 
-bool FModelOptimizerBase::IsModelValid(const FNNEModelRaw& ModelToValidate, const FOptimizerOptionsMap& Options)
+bool FModelOptimizerBase::IsModelValid(TConstArrayView<uint8> ModelToValidate)
 {
 	bool bIsModelValid = true;
 
-	for (TSharedPtr<IModelValidator>& Validator : Validators)
+	for (TSharedPtr<Internal::IModelValidator>& Validator : Validators)
 	{
 		check(Validator.IsValid());
-		if (!Validator->ValidateModel(ModelToValidate, Options))
+		if (!Validator->ValidateModel(ModelToValidate))
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Model validator '%s' detected an error."), *(Validator->GetName()));
 			bIsModelValid = false;
@@ -62,31 +57,31 @@ bool FModelOptimizerBase::IsModelValid(const FNNEModelRaw& ModelToValidate, cons
 	return bIsModelValid;
 }
 
-bool FModelOptimizerBase::ApplyAllPassesAndValidations(FNNEModelRaw& OptimizedModel, const FOptimizerOptionsMap& Options)
+bool FModelOptimizerBase::ApplyAllPassesAndValidations(TArray<uint8>& OptimizedModel)
 {
-	if (!IsModelValid(OptimizedModel, Options))
+	if (!IsModelValid(OptimizedModel))
 	{
 		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Model is not valid."));
 		return false;
 	}
 		
-	for (TSharedPtr<IModelOptimizerPass>& Pass : OptimizationPasses)
+	for (TSharedPtr<Internal::IModelOptimizerPass>& Pass : OptimizationPasses)
 	{
 		check(Pass.IsValid());
 
-		//Note: Usefull to enable for debug purpose
+		//Note: Useful to enable for debug purpose
 		//FFileHelper::SaveArrayToFile(OptimizedModel.Data, TEXT("D:\\OnnxBeforePass.onnx"));
 			
-		if (!Pass->ApplyPass(OptimizedModel, Options))
+		if (!Pass->ApplyPass(OptimizedModel))
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Error while executing model optimisation pass '%s'."), *(Pass->GetName()));
 			return false;
 		}
 
-		//Note: Usefull to enable for debug purpose
+		//Note: Useful to enable for debug purpose
 		//FFileHelper::SaveArrayToFile(OptimizedModel.Data, TEXT("D:\\OnnxAfterPass.onnx"));
 
-		if (!IsModelValid(OptimizedModel, Options))
+		if (!IsModelValid(OptimizedModel))
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Model validation failed after optimisation pass '%s'."), *(Pass->GetName()));
 			return false;
@@ -96,7 +91,7 @@ bool FModelOptimizerBase::ApplyAllPassesAndValidations(FNNEModelRaw& OptimizedMo
 	return true;
 }
 
-void FModelOptimizerBase::AddOptimizationPass(TSharedPtr<IModelOptimizerPass> ModelOptimizerPass)
+void FModelOptimizerBase::AddOptimizationPass(TSharedPtr<Internal::IModelOptimizerPass> ModelOptimizerPass)
 {
 	if (ModelOptimizerPass.IsValid())
 	{
@@ -104,7 +99,7 @@ void FModelOptimizerBase::AddOptimizationPass(TSharedPtr<IModelOptimizerPass> Mo
 	}
 }
 
-void FModelOptimizerBase::AddValidator(TSharedPtr<IModelValidator> ModelValidator)
+void FModelOptimizerBase::AddValidator(TSharedPtr<Internal::IModelValidator> ModelValidator)
 {
 	if (ModelValidator.IsValid())
 	{
@@ -112,10 +107,10 @@ void FModelOptimizerBase::AddValidator(TSharedPtr<IModelValidator> ModelValidato
 	}
 }
 
-bool FModelOptimizerBase::Optimize(const FNNEModelRaw& InputModel, FNNEModelRaw& OptimizedModel, const FOptimizerOptionsMap& Options)
+bool FModelOptimizerBase::Optimize(TConstArrayView<uint8> InputModel, TArray<uint8>& OutModel)
 {
-	OptimizedModel = InputModel;
-	return ApplyAllPassesAndValidations(OptimizedModel, Options);
+	OutModel = InputModel;
+	return ApplyAllPassesAndValidations(OutModel);
 }
 
-} // namespace UE::NNERuntimeRDGUtils::Internal
+} // namespace UE::NNERuntimeRDGUtils::Private

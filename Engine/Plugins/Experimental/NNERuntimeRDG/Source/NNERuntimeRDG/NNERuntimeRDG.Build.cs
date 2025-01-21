@@ -23,6 +23,7 @@ public class NNERuntimeRDG : ModuleRules
 		{
 			"NNE",
 			"NNEHlslShaders",
+			"NNERuntimeRDGData",
 			"RHI",
 			"Projects",
 			"TraceLog"

@@ -15,17 +15,14 @@ THIRD_PARTY_INCLUDES_START
 #include <onnx/shape_inference/implementation.h>
 THIRD_PARTY_INCLUDES_END
 
-namespace UE::NNERuntimeRDGUtils::Internal
+namespace UE::NNERuntimeRDGUtils::Private
 {
 
-class FOnnxRuntimeModelOptimizerPass : public IModelOptimizerPass
+class FOnnxRuntimeModelOptimizerPass : public Internal::IModelOptimizerPass
 {
-	ENNEInferenceFormat	TargetFormat;
-
 public:
-	FOnnxRuntimeModelOptimizerPass(ENNEInferenceFormat OutFormat) : TargetFormat(OutFormat)
+	FOnnxRuntimeModelOptimizerPass()
 	{
-		check(TargetFormat == ENNEInferenceFormat::ONNX || TargetFormat == ENNEInferenceFormat::ORT);
 	}
 
 	virtual FString GetName() const
@@ -33,16 +30,10 @@ public:
 		return TEXT("Onnx runtime model optimization");
 	}
 
-	virtual bool ApplyPass(FNNEModelRaw& Model, const FOptimizerOptionsMap& Options) const
+	virtual bool ApplyPass(TArray<uint8>& ModelData) const
 	{
-		if (Model.Format != ENNEInferenceFormat::ONNX)
-		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s is expecting a model in ONNX format but received %u."), *(GetName()), Model.Format);
-			return false;
-		}
-
 		onnx::ModelProto ModelProto;
-		const bool result = ModelProto.ParseFromArray(Model.Data.GetData(), Model.Data.Num());
+		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
 		if (!result)
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s could not parse the input model as a ModelProto."), *(GetName()));
@@ -65,14 +56,12 @@ public:
 
 		FString ProjIntermediateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
 		FString ModelToOptimizePath = FPaths::CreateTempFilename(*ProjIntermediateDir, TEXT("ORTOptimizerPass_ToOptimize"), TEXT(".onnx"));
-		FString TargetExtension = TargetFormat == ENNEInferenceFormat::ONNX ? TEXT(".onnx") : TEXT(".ort");
-		FString ModelOptimizedPath = FPaths::CreateTempFilename(*ProjIntermediateDir, TEXT("ORTOptimizerPass_Optimized"), *TargetExtension);
+		FString ModelOptimizedPath = FPaths::CreateTempFilename(*ProjIntermediateDir, TEXT("ORTOptimizerPass_Optimized"), TEXT(".onnx"));
 
 		//See https://onnxruntime.ai/docs/performance/model-optimizations/graph-optimizations.html
 		//We only enable all the optimization when going to ORT format itself for the CPU provider
-		GraphOptimizationLevel OptimizationLevel = TargetFormat == ENNEInferenceFormat::ONNX ? ORT_ENABLE_BASIC : ORT_ENABLE_ALL;
-
-		FFileHelper::SaveArrayToFile(Model.Data, *ModelToOptimizePath);
+		GraphOptimizationLevel OptimizationLevel = ORT_ENABLE_BASIC;
+		FFileHelper::SaveArrayToFile(ModelData, *ModelToOptimizePath);
 		{
 			Ort::ThreadingOptions ThreadingOptions;
 			ThreadingOptions.SetGlobalIntraOpNumThreads(1);
@@ -93,12 +82,10 @@ public:
 				Ort::Session Session(Env, TCHAR_TO_ANSI(*ModelToOptimizePath), SessionOptions);
 			#endif
 		}
-		FFileHelper::LoadFileToArray(Model.Data, *ModelOptimizedPath);
+		FFileHelper::LoadFileToArray(ModelData, *ModelOptimizedPath);
 
 		IFileManager::Get().Delete(*ModelToOptimizePath);
 		IFileManager::Get().Delete(*ModelOptimizedPath);
-
-		Model.Format = TargetFormat;
 
 		return true;
 	}
@@ -144,7 +131,7 @@ private:
 
 };
 
-class FOnnxDomainCleanupModelOptimizerPass : public IModelOptimizerPass
+class FOnnxDomainCleanupModelOptimizerPass : public Internal::IModelOptimizerPass
 {
 public:
 	virtual FString GetName() const
@@ -152,16 +139,10 @@ public:
 		return TEXT("Onnx domain cleanup");
 	}
 
-	virtual bool ApplyPass(FNNEModelRaw& Model, const FOptimizerOptionsMap& Options) const
+	virtual bool ApplyPass(TArray<uint8>& ModelData) const
 	{
-		if (Model.Format != ENNEInferenceFormat::ONNX)
-		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s is expecting a model in ONNX format but received %u."), *(GetName()), Model.Format);
-			return false;
-		}
-
 		onnx::ModelProto ModelProto;
-		const bool result = ModelProto.ParseFromArray(Model.Data.GetData(), Model.Data.Num());
+		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
 		if (!result)
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s could not parse the input model as a ModelProto."), *(GetName()));
@@ -194,15 +175,15 @@ public:
 		ModelProto.mutable_opset_import()->Clear();
 		ModelProto.mutable_opset_import()->Add(UsedOperatorSet.cbegin(), UsedOperatorSet.cend());
 
-		Model.Data.SetNumUninitialized(ModelProto.ByteSizeLong());
-		ModelProto.SerializeToArray(Model.Data.GetData(), Model.Data.Num());
+		ModelData.SetNumUninitialized(ModelProto.ByteSizeLong());
+		ModelProto.SerializeToArray(ModelData.GetData(), ModelData.Num());
 
 		return true;
 	}
 
 };
 
-class FOnnxShapeInferenceModelOptimizerPass : public IModelOptimizerPass
+class FOnnxShapeInferenceModelOptimizerPass : public Internal::IModelOptimizerPass
 {
 public:
 	virtual FString GetName() const
@@ -210,16 +191,10 @@ public:
 		return TEXT("Onnx shape inference");
 	}
 
-	virtual bool ApplyPass(FNNEModelRaw& Model, const FOptimizerOptionsMap& Options) const
+	virtual bool ApplyPass(TArray<uint8>& ModelData) const
 	{
-		if (Model.Format != ENNEInferenceFormat::ONNX)
-		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s is expecting a model in ONNX format but received %u."), *(GetName()), Model.Format);
-			return false;
-		}
-
 		onnx::ModelProto ModelProto;
-		const bool result = ModelProto.ParseFromArray(Model.Data.GetData(), Model.Data.Num());
+		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
 		if (!result)
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s could not parse the input model as a ModelProto."), *(GetName()));
@@ -243,7 +218,7 @@ public:
 		}
 #endif
 		
-		ModelProto.SerializeToArray(Model.Data.GetData(), Model.Data.Num());
+		ModelProto.SerializeToArray(ModelData.GetData(), ModelData.Num());
 
 		return true;
 	}
@@ -252,16 +227,10 @@ public:
 
 FModelOptimizerONNXToONNX::FModelOptimizerONNXToONNX()
 {
-	AddOptimizationPass(MakeShared<FOnnxRuntimeModelOptimizerPass>(ENNEInferenceFormat::ONNX));
+	AddOptimizationPass(MakeShared<FOnnxRuntimeModelOptimizerPass>());
 	AddOptimizationPass(MakeShared<FOnnxDomainCleanupModelOptimizerPass>());
 	AddOptimizationPass(MakeShared<FOnnxShapeInferenceModelOptimizerPass>());
 	AddValidator(MakeShared<FModelValidatorONNX>());
 }
 
-FModelOptimizerONNXToORT::FModelOptimizerONNXToORT()
-{
-	AddOptimizationPass(MakeShared<FOnnxRuntimeModelOptimizerPass>(ENNEInferenceFormat::ORT));
-	AddValidator(MakeShared<FModelValidatorONNX>());
-}
-
-} // namespace UE::NNERuntimeRDGUtils::Internal
+} // namespace UE::NNERuntimeRDGUtils::Private

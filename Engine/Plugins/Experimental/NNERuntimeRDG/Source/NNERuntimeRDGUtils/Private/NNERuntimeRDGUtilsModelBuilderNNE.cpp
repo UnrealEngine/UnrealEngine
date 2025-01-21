@@ -4,18 +4,18 @@
 
 #include "NNEAttributeMap.h"
 #include "NNEHlslShadersLog.h"
-#include "NNERuntimeFormat.h"
+#include "NNERuntimeRDGDataFormat.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/MemoryWriter.h"
 
-namespace UE::NNERuntimeRDGUtils::Internal
+namespace UE::NNERuntimeRDGUtils::Private
 {
 
 namespace ModelBuilderNNEHelper
 {
-	int32 NNETensorCast(IModelBuilder::FHTensor& Handle)
+	int32 NNETensorCast(Internal::IModelBuilder::FHTensor& Handle)
 	{
-		if (Handle.Type == IModelBuilder::EHandleType::Tensor)
+		if (Handle.Type == Internal::IModelBuilder::EHandleType::Tensor)
 		{
 			return int32(reinterpret_cast<int64>(Handle.Ptr));
 		}
@@ -23,9 +23,9 @@ namespace ModelBuilderNNEHelper
 		return -1;
 	}
 
-	int32 NNEOperatorCast(IModelBuilder::FHOperator& Handle)
+	int32 NNEOperatorCast(Internal::IModelBuilder::FHOperator& Handle)
 	{
-		if (Handle.Type == IModelBuilder::EHandleType::Operator)
+		if (Handle.Type == Internal::IModelBuilder::EHandleType::Operator)
 		{
 			return int32(reinterpret_cast<int64>(Handle.Ptr));
 		}
@@ -34,7 +34,7 @@ namespace ModelBuilderNNEHelper
 	}
 } //namespace ModelBuilderNNEHelper
 
-class FModelBuilderNNE : public IModelBuilder
+class FModelBuilderNNE : public Internal::IModelBuilder
 {
 public:
 	virtual bool Begin(const FString& Name) override
@@ -68,7 +68,7 @@ public:
 
 	virtual FHTensor AddConstantTensor(const FString& Name, ENNETensorDataType DataType, TArrayView<const int32> Shape, const void* Data, uint64 DataSize) override
 	{
-		FNNEFormatTensorDesc Desc = GetBaseTensorDesc(Name, Shape, DataType);
+		FNNERuntimeRDGDataTensorDesc Desc = GetBaseTensorDesc(Name, Shape, DataType);
 		AddInitializer(Desc, Data, DataSize);
 		int32 Idx = AddTensor(MoveTemp(Desc));
 
@@ -92,13 +92,13 @@ public:
 			return false;
 		}
 
-		if (Format.Tensors[Idx].Type != ENNEFormatTensorType::None)
+		if (Format.Tensors[Idx].Type != ENNERuntimeRDGDataTensorType::None)
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add input tensor, tensor usage already set up"));
 			return false;
 		}
 
-		Format.Tensors[Idx].Type = ENNEFormatTensorType::Input;
+		Format.Tensors[Idx].Type = ENNERuntimeRDGDataTensorType::Input;
 
 		return true;
 	}
@@ -113,13 +113,13 @@ public:
 			return false;
 		}
 
-		if (Format.Tensors[Idx].Type != ENNEFormatTensorType::None)
+		if (Format.Tensors[Idx].Type != ENNERuntimeRDGDataTensorType::None)
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add output tensor, tensor usage already set up"));
 			return false;
 		}
 
-		Format.Tensors[Idx].Type = ENNEFormatTensorType::Output;
+		Format.Tensors[Idx].Type = ENNERuntimeRDGDataTensorType::Output;
 
 		return true;
 	}
@@ -128,7 +128,7 @@ public:
 	{
 		int32 Idx = Format.Operators.Num();
 
-		FNNEFormatOperatorDesc	Operator{};
+		FNNERuntimeRDGDataOperatorDesc	Operator{};
 
 		Operator.TypeName = TypeName;
 		Operator.DomainName = Domain;
@@ -165,15 +165,15 @@ public:
 			return false;
 		}
 
-		if (Format.Tensors[TensorIdx].Type == ENNEFormatTensorType::Input)
+		if (Format.Tensors[TensorIdx].Type == ENNERuntimeRDGDataTensorType::Input)
 		{
 			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add output tensor, tensor usage already set up to input"));
 			return false;
 		}
 
-		if (Format.Tensors[TensorIdx].Type == ENNEFormatTensorType::None)
+		if (Format.Tensors[TensorIdx].Type == ENNERuntimeRDGDataTensorType::None)
 		{
-			Format.Tensors[TensorIdx].Type = ENNEFormatTensorType::Intermediate;
+			Format.Tensors[TensorIdx].Type = ENNERuntimeRDGDataTensorType::Intermediate;
 		}
 
 		Format.Operators[OpIdx].OutTensors.Emplace(TensorIdx);
@@ -185,7 +185,7 @@ public:
 	{
 		int32 OpIdx = ModelBuilderNNEHelper::NNEOperatorCast(Op);
 
-		FNNEFormatAttributeDesc& Attribute = Format.Operators[OpIdx].Attributes.Emplace_GetRef();
+		FNNERuntimeRDGDataAttributeDesc& Attribute = Format.Operators[OpIdx].Attributes.Emplace_GetRef();
 		Attribute.Name = Name;
 		Attribute.Value = Value;
 
@@ -194,21 +194,21 @@ public:
 
 private:
 
-	static FNNEFormatTensorDesc GetBaseTensorDesc(const FString& InName, TArrayView<const int32> InShape, ENNETensorDataType InDataType)
+	static FNNERuntimeRDGDataTensorDesc GetBaseTensorDesc(const FString& InName, TArrayView<const int32> InShape, ENNETensorDataType InDataType)
 	{
-		FNNEFormatTensorDesc&&	Desc{};
+		FNNERuntimeRDGDataTensorDesc&&	Desc{};
 
 		Desc.Name = InName;
 		Desc.Shape = InShape;
-		Desc.Type = ENNEFormatTensorType::None;
+		Desc.Type = ENNERuntimeRDGDataTensorType::None;
 		Desc.DataType = InDataType;
 
 		return Desc;
 	}
 
-	void AddInitializer(FNNEFormatTensorDesc& Desc, const void* Data, uint64 DataSize = 0u)
+	void AddInitializer(FNNERuntimeRDGDataTensorDesc& Desc, const void* Data, uint64 DataSize = 0u)
 	{
-		Desc.Type = ENNEFormatTensorType::Initializer;
+		Desc.Type = ENNERuntimeRDGDataTensorType::Initializer;
 		Desc.DataSize = DataSize;
 
 		// Handle empty data initializers, i.e. when DataSize is 0
@@ -224,19 +224,19 @@ private:
 		return FString::Printf(TEXT("__NNE_EmptyTensor_%u"), EmptyTensorCounter++);
 	}
 
-	FNNEFormatTensorDesc GetEmptyTensorDesc()
+	FNNERuntimeRDGDataTensorDesc GetEmptyTensorDesc()
 	{
-		FNNEFormatTensorDesc&&	Desc{};
+		FNNERuntimeRDGDataTensorDesc&&	Desc{};
 
 		Desc.Name = GenerateEmptyTensorName();
 		Desc.Shape = { 0 };
-		Desc.Type = ENNEFormatTensorType::Empty;
+		Desc.Type = ENNERuntimeRDGDataTensorType::Empty;
 		Desc.DataType = ENNETensorDataType::None;
 
 		return Desc;
 	}
 
-	int32 AddTensor(FNNEFormatTensorDesc&& InTensorDesc)
+	int32 AddTensor(FNNERuntimeRDGDataTensorDesc&& InTensorDesc)
 	{
 		int32 Idx = -1;
 
@@ -258,14 +258,14 @@ private:
 	}
 
 
-	FNNERuntimeFormat	Format;
+	FNNERuntimeRDGDataModelFormat	Format;
 	TMap<FString, int32>	TensorMap;
 	uint32 EmptyTensorCounter = 0;
 };
 
-TUniquePtr<IModelBuilder> CreateNNEModelBuilder()
+TUniquePtr<Internal::IModelBuilder> CreateNNEModelBuilder()
 {
 	return MakeUnique<FModelBuilderNNE>();
 }
 
-} // namespace UE::NNERuntimeRDGUtils::Internal
+} // namespace UE::NNERuntimeRDGUtils::Private

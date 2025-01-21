@@ -20,6 +20,7 @@ public class NNERuntimeRDGUtils : ModuleRules
 				"Engine",
 				"Projects",
 				"NNEHlslShaders",
+				"NNERuntimeRDGData",
 				"NNERuntimeRDGProtobufEditor",
 				"NNERuntimeRDGOnnxruntimeEditor",
 				"NNERuntimeRDGOnnxEditor"

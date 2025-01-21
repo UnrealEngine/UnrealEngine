@@ -9,8 +9,6 @@
 #include "Templates/UniquePtr.h"
 
 namespace UE::NNE { class FAttributeMap; }
-struct FNNEAttributeValue;
-struct FNNEModelRaw;
 
 namespace UE::NNERuntimeRDGUtils::Internal
 {
@@ -20,7 +18,7 @@ NNERUNTIMERDGUTILS_API TUniquePtr<IModelBuilder> CreateONNXModelBuilder(int64 Ir
 NNERUNTIMERDGUTILS_API bool CreateONNXModelForOperator(const FString& OperatorName, int32 IrVersion, int32 OpsetVersion, bool bUseVariadicShapeForModel,
 	TConstArrayView<NNE::Internal::FTensor> InInputTensors, TConstArrayView<NNE::Internal::FTensor> InOutputTensors,
 	TConstArrayView<NNE::Internal::FTensor> InWeightTensors, TConstArrayView<TConstArrayView<uint8>> InWeightTensorsData,
-	const UE::NNE::FAttributeMap& Attributes, FNNEModelRaw& ModelData);
+	const UE::NNE::FAttributeMap& Attributes, TArray<uint8>& ModelData);
 
 } // UE::NNERuntimeRDGUtils::Internal
 
