@@ -248,8 +248,9 @@ void UPlayerInput::FlushPressedActionBindingKeys(FName ActionName)
 
 bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 {
-	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] %s (outer: %s) received input : Key: %s Value: %s Event:  %s"),
+	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %ld %s (outer: %s) received input : Key: %s Value: %s Event:  %s"),
 		__func__,
+		GFrameCounter,
 		*GetNameSafe(this),
 		*GetNameSafe(GetOuter()),
 		*Params.Key.GetFName().ToString(),
