@@ -162,6 +162,16 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
       onClick: () => { setParametersState(ParameterState.Clone); }
    });
 
+   opsList.push({
+      key: 'jobops_audit',
+      text: "Audit",
+      iconProps: { iconName: "SearchTemplate" },
+      onClick: () => { 
+         const href = `/audit/job/${jobId}`;
+         window.open(href, "_blank")
+       }
+   });
+
    const opsItems: ICommandBarItemProps[] = [
       {
          key: 'jobops_items',

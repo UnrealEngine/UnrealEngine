@@ -1661,6 +1661,15 @@ export class Backend {
         });
     }
 
+    getJobHistory(id: string, query: AuditLogQuery): Promise<AuditLogEntry[]> {
+        return new Promise<AuditLogEntry[]>((resolve, reject) => {
+            this._fetch.get(`/api/v1/jobs/${encodeURIComponent(id)}/history`, { params: query }).then((response) => {
+                const history = (response.data?.entries ?? []) as AuditLogEntry[];
+                resolve(history);
+            }).catch(reason => { reject(reason); });
+        });
+    }
+
     // get a job's bisection tasks
     getJobBisectTasks(jobId: string): Promise<GetBisectTaskResponse[]> {
         return new Promise<GetBisectTaskResponse[]>((resolve, reject) => {
