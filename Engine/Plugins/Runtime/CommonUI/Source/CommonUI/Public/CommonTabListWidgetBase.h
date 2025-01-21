@@ -150,6 +150,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TabList)
 	UCommonButtonBase* GetTabButtonBaseByID(FName TabNameID) const;
 
+	/** Checks if a tab has an associated content widget */
+	UFUNCTION(BlueprintCallable, Category = "Tab List")
+	bool HasTabContentWidget(const FName TabNameId) const;
+
+	/** Registers a content widget with a previously created tab with ID TabNameId. If a linked switcher has been setup, it will also be added to it */
+	UFUNCTION(BlueprintCallable, Category = "Tab List")
+	bool RegisterTabContentWidget(const FName TabNameId, UWidget* ContentWidget);
+
+	/** Allows one to temporarily disable the selection-required behavior TabButtonGroup, useful during initialization and destruction of a UCommonTabListWidgetBase */
+	void SetSelectionRequired(bool bSelectionRequired);
+
 protected:
 	// UUserWidget interface
 	virtual void NativeOnInitialized() override;

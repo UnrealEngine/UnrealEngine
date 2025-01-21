@@ -157,6 +157,9 @@ bool UCommonTabListWidgetBase::RemoveTab(FName TabNameID)
 
 void UCommonTabListWidgetBase::RemoveAllTabs()
 {
+	// Suppress selection when tearing down tabs until we're down
+	TabButtonGroup->SetSelectionRequired(false);
+
 	TArray<FName> RegisteredTabIDs;
 	RegisteredTabsByID.GetKeys(RegisteredTabIDs);
 	for (const FName& RegisteredTabID : RegisteredTabIDs)
@@ -164,6 +167,9 @@ void UCommonTabListWidgetBase::RemoveAllTabs()
 		// Go through the regular remove tab flow, so that we properly free up pooled widgets
 		RemoveTab(RegisteredTabID);
 	}
+
+	// Restore selection requirement on button group
+	TabButtonGroup->SetSelectionRequired(true);
 }
 
 int32 UCommonTabListWidgetBase::GetTabCount() const
@@ -359,6 +365,57 @@ UCommonButtonBase* UCommonTabListWidgetBase::GetTabButtonBaseByID(FName TabNameI
 	}
 
 	return nullptr;
+}
+
+bool UCommonTabListWidgetBase::HasTabContentWidget(const FName TabNameId) const
+{
+	const FCommonRegisteredTabInfo* FoundTabInfo = RegisteredTabsByID.Find(TabNameId);
+	return FoundTabInfo && FoundTabInfo->ContentInstance != nullptr;
+}
+
+bool UCommonTabListWidgetBase::RegisterTabContentWidget(const FName TabNameId, UWidget* ContentWidget)
+{
+	if (!ensure(ContentWidget))
+	{
+		return false;
+	}
+
+	FCommonRegisteredTabInfo* FoundTabInfo = RegisteredTabsByID.Find(TabNameId);
+	if (!ensure(FoundTabInfo))
+	{
+		return false;
+	}
+
+	UWidget* OldContentWidget = FoundTabInfo->ContentInstance;
+	FoundTabInfo->ContentInstance = ContentWidget;
+
+	if (UCommonAnimatedSwitcher* Switcher = LinkedSwitcher.Get())
+	{
+		// Remove Old Widget if it exists
+		if (OldContentWidget != nullptr)
+		{
+			Switcher->RemoveChild(OldContentWidget);
+		}
+
+		// Add the new widget
+		Switcher->AddChild(ContentWidget);
+
+		// If this tab is selected we need to set it as the active widget
+		if (TabNameId == GetSelectedTabId())
+		{
+			Switcher->SetActiveWidget(ContentWidget);
+		}
+	}
+
+	return true;
+}
+
+void UCommonTabListWidgetBase::SetSelectionRequired(bool bSelectionRequired)
+{
+	if (TabButtonGroup)
+	{
+		TabButtonGroup->SetSelectionRequired(bSelectionRequired);
+	}
 }
 
 void UCommonTabListWidgetBase::NativeOnInitialized()
