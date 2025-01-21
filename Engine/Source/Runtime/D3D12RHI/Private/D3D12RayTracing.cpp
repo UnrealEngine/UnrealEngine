@@ -24,6 +24,7 @@
 #include "D3D12ResourceCollection.h"
 #include "RHIShaderBindingLayout.h"
 #include "RHIUniformBufferUtilities.h"
+#include "RHIResourceUtils.h"
 #include "D3D12TextureReference.h"
 
 extern int32 GD3D12ExplicitViewDescriptorHeapSize;
@@ -742,13 +743,22 @@ static FD3D12ShaderIdentifier GetShaderIdentifier(ID3D12StateObject* StateObject
 FD3D12RayTracingCompactionRequestHandler::FD3D12RayTracingCompactionRequestHandler(FD3D12Device* Device)
 	: FD3D12DeviceChild(Device)
 {
-	D3D12_RESOURCE_DESC PostBuildInfoBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(GD3D12RayTracingMaxBatchedCompaction * sizeof(uint64), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+	const size_t BufferSize = GD3D12RayTracingMaxBatchedCompaction * sizeof(uint64);
 
-	FRHIGPUMask GPUMask = FRHIGPUMask::FromIndex(GetParentDevice()->GetGPUIndex());
-	ID3D12ResourceAllocator* ResourceAllocator = nullptr;
-	bool bHasInitialData = false;
-	PostBuildInfoBuffer = GetParentDevice()->GetParentAdapter()->CreateRHIBuffer(PostBuildInfoBufferDesc, 8,
-		FRHIBufferDesc(PostBuildInfoBufferDesc.Width, 0, BUF_UnorderedAccess | BUF_SourceCopy), ED3D12ResourceStateMode::MultiState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bHasInitialData, GPUMask, ResourceAllocator, TEXT("PostBuildInfoBuffer"), ERHIAccess::UAVMask);
+	const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(BufferSize, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("PostBuildInfoBuffer"), BufferSize, 0, BUF_UnorderedAccess | BUF_SourceCopy)
+		.SetInitialState(ERHIAccess::UAVMask)
+		.SetGPUMask(FRHIGPUMask::FromIndex(GetParentDevice()->GetGPUIndex()));
+
+	PostBuildInfoBuffer = GetParentDevice()->GetParentAdapter()->CreateRHIBuffer(
+		ResourceDesc,
+		8,
+		CreateDesc,
+		ED3D12ResourceStateMode::MultiState,
+		D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+	);
 	SetName(PostBuildInfoBuffer->GetResource(), TEXT("PostBuildInfoBuffer"));
 
 	PostBuildInfoStagingBuffer = RHICreateStagingBuffer();
@@ -1641,15 +1651,25 @@ public:
 			WorkerData[WorkerIndex].ShaderRecordCache.Empty();
 		}
 
+		const uint32 BufferSize = Data.GetResourceDataSize();
+
 		FD3D12Adapter* Adapter = Device->GetParentAdapter();
-		D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(Data.GetResourceDataSize(), D3D12_RESOURCE_FLAG_NONE, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
-		FRHIGPUMask GPUMask = FRHIGPUMask::FromIndex(Device->GetGPUIndex());
-		bool bHasInitialData = true;
+		D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(BufferSize, D3D12_RESOURCE_FLAG_NONE, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("ShaderBindingTable"), BufferSize, 0, BUF_Static)
+			.SetInitialState(ERHIAccess::CopyDest)
+			.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
 
 		ID3D12ResourceAllocator* ResourceAllocator = nullptr;
 		Buffer = Adapter->CreateRHIBuffer(
-			BufferDesc, BufferDesc.Alignment, FRHIBufferDesc(BufferDesc.Width, 0, BUF_Static), ED3D12ResourceStateMode::MultiState,
-			D3D12_RESOURCE_STATE_COPY_DEST, bHasInitialData, GPUMask, ResourceAllocator, TEXT("Shader binding table"), ERHIAccess::CopyDest);
+			BufferDesc,
+			BufferDesc.Alignment,
+			CreateDesc,
+			ED3D12ResourceStateMode::MultiState,
+			D3D12_RESOURCE_STATE_COPY_DEST,
+			/*bHasInitialData*/ true
+		);
 
 		// Use copy queue for uploading the data
 		Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(Context, &Data));
@@ -3456,23 +3476,37 @@ static TRefCountPtr<FD3D12Buffer> CreateRayTracingBuffer(FD3D12Adapter* Adapter,
 
 	if (Type == ERayTracingBufferType::AccelerationStructure)
 	{
-		D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_NONE);
+		const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_NONE);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(*DebugNameString, Size, 0, BUF_AccelerationStructure)
+			.SetInitialState(ERHIAccess::BVHWrite)
+			.SetGPUMask(GPUMask);
+
 		Result = Adapter->CreateRHIBuffer(
-			BufferDesc, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
-			FRHIBufferDesc(BufferDesc.Width, 0, BUF_AccelerationStructure),
-			ED3D12ResourceStateMode::SingleState, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, bHasInitialData,
-			GPUMask, ResourceAllocator, *DebugNameString, ERHIAccess::BVHWrite);
+			ResourceDesc,
+			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
+			CreateDesc,
+			ED3D12ResourceStateMode::SingleState,
+			D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE
+		);
 	}
 	else if (Type == ERayTracingBufferType::Scratch)
 	{
 		// Scratch doesn't need single state anymore because there are only a few scratch allocations left and allocating a 
 		// dedicated single state heap for it wastes memory - ideally all scratch allocations should be transient
-		D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(*DebugNameString, Size, 0, BUF_UnorderedAccess)
+			.SetInitialState(ERHIAccess::BVHWrite)
+			.SetGPUMask(GPUMask);
+
 		Result = Adapter->CreateRHIBuffer(
-			BufferDesc, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
-			FRHIBufferDesc(BufferDesc.Width, 0, BUF_UnorderedAccess),
-			ED3D12ResourceStateMode::Default, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bHasInitialData,
-			GPUMask, ResourceAllocator, *DebugNameString, ERHIAccess::BVHWrite);
+			ResourceDesc,
+			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
+			CreateDesc,
+			ED3D12ResourceStateMode::Default,
+			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+		);
 
 		// Elevates the scratch buffer heap priority, which may help performance / stability in low memory conditions 
 		// (Acceleration structure already boosted from allocation side)
@@ -3526,13 +3560,15 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 	if(!FD3D12RayTracingGeometry::NullTransformBuffer.IsValid())
 	{
-		TResourceArray<float> NullTransformData;
+		TArray<float> NullTransformData;
 		NullTransformData.SetNumZeroed(12);
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("NullTransformBuffer"));
-		CreateInfo.ResourceArray = &NullTransformData;
-
-		FD3D12RayTracingGeometry::NullTransformBuffer = RHICmdList.CreateBuffer(NullTransformData.GetResourceDataSize(), BUF_VertexBuffer | BUF_Static, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
+		FD3D12RayTracingGeometry::NullTransformBuffer = UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList,
+			TEXT("NullTransformBuffer"),
+			EBufferUsageFlags::Static,
+			MakeConstArrayView(NullTransformData)
+		);
 	}
 
 	RegisterD3D12RayTracingGeometry(this);

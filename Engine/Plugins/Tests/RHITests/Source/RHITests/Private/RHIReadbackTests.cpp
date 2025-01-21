@@ -77,9 +77,12 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 	// Create typed, byte address and structured buffers.
 	//
 	{
-		FRHIResourceCreateInfo TypedBufferCreateInfo(TEXT("TypedBuffer"));
-		EBufferUsageFlags TypedBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy;
-		TypedBuffer = RHICmdList.CreateBuffer(TypedBufferSize, TypedBufferUsage, 0, ERHIAccess::UAVCompute, TypedBufferCreateInfo);
+		const EBufferUsageFlags TypedBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy;
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("TypedBuffer"), TypedBufferSize, 0, TypedBufferUsage)
+			.SetInitialState(ERHIAccess::UAVCompute);
+		TypedBuffer = RHICmdList.CreateBuffer(CreateDesc);
+
 		auto TypedBufferUAVCreateDesc = FRHIViewDesc::CreateBufferUAV()
 			.SetType(FRHIViewDesc::EBufferType::Typed)
 			.SetFormat(PF_R32_UINT)
@@ -88,18 +91,24 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 	}
 
 	{
-		FRHIResourceCreateInfo ByteAddressBufferCreateInfo(TEXT("ByteAddressBuffer"));
-		EBufferUsageFlags ByteAddressBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy | EBufferUsageFlags::ByteAddressBuffer | EBufferUsageFlags::StructuredBuffer;
-		ByteAddressBuffer = RHICmdList.CreateBuffer(ByteAddressBufferSize, ByteAddressBufferUsage, sizeof(uint32), ERHIAccess::UAVCompute, ByteAddressBufferCreateInfo);
+		const EBufferUsageFlags ByteAddressBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy | EBufferUsageFlags::ByteAddressBuffer | EBufferUsageFlags::StructuredBuffer;
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("ByteAddressBuffer"), ByteAddressBufferSize, sizeof(uint32), ByteAddressBufferUsage)
+			.SetInitialState(ERHIAccess::UAVCompute);
+		ByteAddressBuffer = RHICmdList.CreateBuffer(CreateDesc);
+
 		auto ByteAddressBufferUAVCreateDesc = FRHIViewDesc::CreateBufferUAV()
 			.SetType(FRHIViewDesc::EBufferType::Raw);
 		ByteAddressBufferUAV = RHICmdList.CreateUnorderedAccessView(ByteAddressBuffer, ByteAddressBufferUAVCreateDesc);
 	}
 
 	{
-		FRHIResourceCreateInfo StructuredBufferCreateInfo(TEXT("StructuredBuffer"));
-		EBufferUsageFlags StructuredBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy | EBufferUsageFlags::StructuredBuffer;
-		StructuredBuffer = RHICmdList.CreateBuffer(StructuredBufferSize, StructuredBufferUsage, sizeof(FStructuredBufferElem), ERHIAccess::UAVCompute, StructuredBufferCreateInfo);
+		const EBufferUsageFlags StructuredBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy | EBufferUsageFlags::StructuredBuffer;
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("StructuredBuffer"), StructuredBufferSize, sizeof(FStructuredBufferElem), StructuredBufferUsage)
+			.SetInitialState(ERHIAccess::UAVCompute);
+		StructuredBuffer = RHICmdList.CreateBuffer(CreateDesc);
+
 		auto StructuredBufferUAVCreateDesc = FRHIViewDesc::CreateBufferUAV()
 			.SetType(FRHIViewDesc::EBufferType::Structured)
 			.SetStride(sizeof(FStructuredBufferElem))

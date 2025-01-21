@@ -112,11 +112,15 @@ public:
             FResourceArrayInterface* ResourceArray = DupVertData.GetResourceArray();
             check(ResourceArray->GetResourceDataSize() > 0);
 
-            FRHIResourceCreateInfo CreateInfo(TEXT("DuplicatedVerticesIndexBuffer"), ResourceArray);
-			CreateInfo.ClassName = DuplicatedVerticesBuffeName;
-			CreateInfo.OwnerName = GetOwnerName();
-            DuplicatedVerticesIndexBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(ResourceArray->GetResourceDataSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-			DuplicatedVerticesIndexBuffer.VertexBufferRHI->SetOwnerName(GetOwnerName());
+			const FRHIBufferCreateDesc Desc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("DuplicatedVerticesIndexBuffer"), ResourceArray->GetResourceDataSize())
+				.AddUsage(BUF_Static | BUF_ShaderResource)
+				.SetClassName(DuplicatedVerticesBuffeName)
+				.SetOwnerName(GetOwnerName())
+				.SetInitActionResourceArray(ResourceArray)
+				.DetermineInitialState();
+
+			DuplicatedVerticesIndexBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(Desc);
             DuplicatedVerticesIndexBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 				DuplicatedVerticesIndexBuffer.VertexBufferRHI,
 				FRHIViewDesc::CreateBufferSRV()
@@ -128,11 +132,15 @@ public:
             FResourceArrayInterface* ResourceArray = DupVertIndexData.GetResourceArray();
             check(ResourceArray->GetResourceDataSize() > 0);
 
-            FRHIResourceCreateInfo CreateInfo(TEXT("LengthAndIndexDuplicatedVerticesIndexBuffer"), ResourceArray);
-			CreateInfo.ClassName = DuplicatedVerticesBuffeName;
-			CreateInfo.OwnerName = GetOwnerName();
-            LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(ResourceArray->GetResourceDataSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-			LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferRHI->SetOwnerName(GetOwnerName());
+			const FRHIBufferCreateDesc Desc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("LengthAndIndexDuplicatedVerticesIndexBuffer"), ResourceArray->GetResourceDataSize())
+				.AddUsage(BUF_Static | BUF_ShaderResource)
+				.SetClassName(DuplicatedVerticesBuffeName)
+				.SetOwnerName(GetOwnerName())
+				.SetInitActionResourceArray(ResourceArray)
+				.DetermineInitialState();
+
+            LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(Desc);
             LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 				LengthAndIndexDuplicatedVerticesIndexBuffer.VertexBufferRHI,
 				FRHIViewDesc::CreateBufferSRV()

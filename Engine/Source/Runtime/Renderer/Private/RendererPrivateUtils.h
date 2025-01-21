@@ -23,10 +23,14 @@ public:
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const uint32 Size = sizeof(FVector2f) * 4 * NumTileQuadsInBuffer;
-		FRHIResourceCreateInfo CreateInfo(TEXT("FTileTexCoordVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		FVector2f* Vertices = (FVector2f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, Size, RLM_WriteOnly);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector2f>(TEXT("FTileTexCoordVertexBuffer"), 4 * NumTileQuadsInBuffer)
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<FVector2f> Vertices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 		for (uint32 SpriteIndex = 0; SpriteIndex < NumTileQuadsInBuffer; ++SpriteIndex)
 		{
 			Vertices[SpriteIndex * 4 + 0] = FVector2f(0.0f, 0.0f);
@@ -34,7 +38,8 @@ public:
 			Vertices[SpriteIndex * 4 + 2] = FVector2f(1.0f, 1.0f);
 			Vertices[SpriteIndex * 4 + 3] = FVector2f(1.0f, 0.0f);
 		}
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+
+		VertexBufferRHI = Vertices.Finalize();
 	}
 
 	const uint32 NumTileQuadsInBuffer;
@@ -51,11 +56,14 @@ public:
 	/** Initialize the RHI for this rendering resource */
 	void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const uint32 Size = sizeof(uint16) * 6 * NumTileQuadsInBuffer;
-		const uint32 Stride = sizeof(uint16);
-		FRHIResourceCreateInfo CreateInfo(TEXT("FTileIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_IndexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		uint16* Indices = (uint16*)RHICmdList.LockBuffer(IndexBufferRHI, 0, Size, RLM_WriteOnly);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FTileIndexBuffer"), 6 * NumTileQuadsInBuffer)
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<uint16> Indices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 		for (uint32 SpriteIndex = 0; SpriteIndex < NumTileQuadsInBuffer; ++SpriteIndex)
 		{
 			Indices[SpriteIndex * 6 + 0] = SpriteIndex * 4 + 0;
@@ -65,7 +73,8 @@ public:
 			Indices[SpriteIndex * 6 + 4] = SpriteIndex * 4 + 2;
 			Indices[SpriteIndex * 6 + 5] = SpriteIndex * 4 + 3;
 		}
-		RHICmdList.UnlockBuffer(IndexBufferRHI);
+
+		IndexBufferRHI = Indices.Finalize();
 	}
 
 	const uint32 NumTileQuadsInBuffer;

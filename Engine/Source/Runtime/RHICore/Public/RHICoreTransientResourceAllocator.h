@@ -32,12 +32,20 @@ inline uint64 ComputeHash(const FRHITextureCreateInfo& InCreateInfo)
 
 inline uint64 ComputeHash(const FRHIBufferCreateInfo& InCreateInfo, uint64 HeapOffset)
 {
-	return CityHash64WithSeed((const char*)&InCreateInfo, sizeof(FRHIBufferCreateInfo), HeapOffset);
+	// Make sure all padding is removed.
+	FRHIBufferCreateInfo NewInfo;
+	FPlatformMemory::Memzero(&NewInfo, sizeof(NewInfo));
+	NewInfo = InCreateInfo;
+	return CityHash64WithSeed(reinterpret_cast<const char*>(&NewInfo), sizeof(NewInfo), HeapOffset);
 }
 
 inline uint64 ComputeHash(const FRHIBufferCreateInfo& InCreateInfo)
 {
-	return CityHash64((const char*)&InCreateInfo, sizeof(FRHIBufferCreateInfo));
+	// Make sure all padding is removed.
+	FRHIBufferCreateInfo NewInfo;
+	FPlatformMemory::Memzero(&NewInfo, sizeof(NewInfo));
+	NewInfo = InCreateInfo;
+	return CityHash64(reinterpret_cast<const char*>(&NewInfo), sizeof(NewInfo));
 }
 
 /** Tracks allocation statistics for buffer or texture resources. */

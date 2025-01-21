@@ -27,8 +27,12 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 	uint32 PositionSize = NumAllocatedVertices * sizeof(FVector3f);
 	// create vertex buffer
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("PaperSpritePositionBuffer"));
-		PositionBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(PositionSize, Usage, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("PaperSpritePositionBuffer"), PositionSize)
+			.AddUsage(Usage)
+			.DetermineInitialState();
+
+		PositionBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
 			PositionBufferSRV = RHICmdList.CreateShaderResourceView(
@@ -43,8 +47,12 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 	uint32 TangentSize = NumAllocatedVertices * 2 * sizeof(FPackedNormal);
 	// create vertex buffer
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("PaperSpriteTangentBuffer"));
-		TangentBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(TangentSize, Usage, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("PaperSpriteTangentBuffer"), TangentSize)
+			.AddUsage(Usage)
+			.DetermineInitialState();
+
+		TangentBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
 			TangentBufferSRV = RHICmdList.CreateShaderResourceView(
@@ -58,8 +66,12 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 	uint32 TexCoordSize = NumAllocatedVertices * sizeof(FVector2f);
 	// create vertex buffer
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("PaperSpriteTexCoordBuffer"));
-		TexCoordBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(TexCoordSize, Usage, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("PaperSpriteTexCoordBuffer"), TexCoordSize)
+			.AddUsage(Usage)
+			.DetermineInitialState();
+
+		TexCoordBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
 			TexCoordBufferSRV = RHICmdList.CreateShaderResourceView(
@@ -73,8 +85,12 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 	uint32 ColorSize = NumAllocatedVertices * sizeof(FColor);
 	// create vertex buffer
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("PaperSpriteColorBuffer"));
-		ColorBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(ColorSize, Usage, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("PaperSpriteColorBuffer"), ColorSize)
+			.AddUsage(Usage)
+			.DetermineInitialState();
+
+		ColorBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
 			ColorBufferSRV = RHICmdList.CreateShaderResourceView(
@@ -87,8 +103,12 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 
 	//Create Index Buffer
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("PaperSpriteIndexBuffer"));
-		IndexBuffer.IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint32), Vertices.Num() * sizeof(uint32), Usage, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex<uint32>(TEXT("PaperSpriteIndexBuffer"), Vertices.Num())
+			.AddUsage(Usage)
+			.DetermineInitialState();
+
+		IndexBuffer.IndexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 	}
 }
 

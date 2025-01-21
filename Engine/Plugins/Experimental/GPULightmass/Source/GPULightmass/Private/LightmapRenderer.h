@@ -110,7 +110,7 @@ public:
 class FLightmapRenderer : public IVirtualTextureFinalizer
 {
 public:
-	FLightmapRenderer(FSceneRenderState* InScene);
+	FLightmapRenderer(FRHICommandList& RHICmdList, FSceneRenderState* InScene);
 
 	void AddRequest(FLightmapTileRequest TileRequest);
 

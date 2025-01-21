@@ -60,22 +60,29 @@ public:
 	{
 		if(NumEdges)
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("FModelWireIndexBuffer"));
-			IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint16),NumEdges * 2 * sizeof(uint16),BUF_Static, CreateInfo);
+			const FRHIBufferCreateDesc Desc =
+				FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FModelWireIndexBuffer"), NumEdges * 2)
+				.AddUsage(EBufferUsageFlags::Static)
+				.SetInitActionInitializer()
+				.DetermineInitialState();
 
-			uint16* DestIndex = (uint16*)RHICmdList.LockBuffer(IndexBufferRHI,0,NumEdges * 2 * sizeof(uint16),RLM_WriteOnly);
+			TRHIBufferInitializer<uint16> Initializer = RHICmdList.CreateBufferInitializer(Desc);
+
+			size_t WritingIndex = 0;
 			uint16 BaseIndex = 0;
 			for(int32 PolyIndex = 0;PolyIndex < Polys.Num();PolyIndex++)
 			{
 				FPoly&	Poly = Polys[PolyIndex];
-				for(int32 VertexIndex = 0;VertexIndex < Poly.Vertices.Num();VertexIndex++)
+				for(int32 VertexIndex = 0; VertexIndex < Poly.Vertices.Num(); VertexIndex++)
 				{
-					*DestIndex++ = BaseIndex + VertexIndex;
-					*DestIndex++ = BaseIndex + ((VertexIndex + 1) % Poly.Vertices.Num());
+					Initializer[WritingIndex + 0] = BaseIndex + VertexIndex;
+					Initializer[WritingIndex + 1] = BaseIndex + ((VertexIndex + 1) % Poly.Vertices.Num());
+
+					WritingIndex += 2;
 				}
 				BaseIndex += Poly.Vertices.Num();
 			}
-			RHICmdList.UnlockBuffer(IndexBufferRHI);
+			IndexBufferRHI = Initializer.Finalize();
 		}
 	}
 

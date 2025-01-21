@@ -244,33 +244,45 @@ void FLandscapeTileMesh::InitRHI(FRHICommandListBase& RHICmdList)
 		const uint32 NumVertx = FMath::Square(TileSizeVertx);
 		const uint32 Stride = sizeof(FLandscapeVertex);
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("FLandscapeTileMeshVertexBuffer"));
-		VertexBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(NumVertx * Stride, BUF_Static | BUF_VertexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		FLandscapeVertex* Vertex = (FLandscapeVertex*)RHICmdList.LockBuffer(VertexBuffer.VertexBufferRHI, 0, NumVertx * Stride, RLM_WriteOnly);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("FLandscapeTileMeshVertexBuffer"), NumVertx * Stride, Stride, EBufferUsageFlags::Static | EBufferUsageFlags::VertexBuffer)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
 
+		TRHIBufferInitializer<FLandscapeVertex> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
+		uint32 VertexIndex = 0;
 		for (uint32 y = 0; y < TileSizeVertx; y++)
 		{
 			for (uint32 x = 0; x < TileSizeVertx; x++)
 			{
-				Vertex->VertexX = static_cast<uint8>(x);
-				Vertex->VertexY = static_cast<uint8>(y);
-				Vertex->SubX = 0;
-				Vertex->SubY = 0;
-				Vertex++;
+				FLandscapeVertex Vertex{};
+				Vertex.VertexX = static_cast<uint8>(x);
+				Vertex.VertexY = static_cast<uint8>(y);
+				Vertex.SubX = 0;
+				Vertex.SubY = 0;
+
+				Initializer.WriteValueAtIndex(VertexIndex, Vertex);
+				VertexIndex++;
 			}
 		}
 
-		RHICmdList.UnlockBuffer(VertexBuffer.VertexBufferRHI);
+		VertexBuffer.VertexBufferRHI = Initializer.Finalize();
 	}
 
 	// 
 	{
 		const int32 NumIndices = FMath::Square(LANDSCAPE_TILE_QUADS) * 6u;
 		const uint32 Stride = sizeof(uint16);
-		FRHIResourceCreateInfo CreateInfo(TEXT("FLandscapeTileMeshIndexBuffer"));
-		IndexBuffer.IndexBufferRHI = RHICmdList.CreateBuffer(NumIndices * Stride, BUF_Static | BUF_IndexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		uint16* Indices = (uint16*)RHICmdList.LockBuffer(IndexBuffer.IndexBufferRHI, 0, NumIndices * Stride, RLM_WriteOnly);
 
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("FLandscapeTileMeshIndexBuffer"), NumIndices * Stride, Stride, EBufferUsageFlags::Static | EBufferUsageFlags::IndexBuffer)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<uint16> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
+		uint32 IndexOffset = 0;
 		for (uint32 y = 0; y < LANDSCAPE_TILE_QUADS; y++)
 		{
 			for (uint32 x = 0; x < LANDSCAPE_TILE_QUADS; x++)
@@ -280,18 +292,19 @@ void FLandscapeTileMesh::InitRHI(FRHICommandListBase& RHICmdList)
 				uint16 i11 = static_cast<uint16>((x + 1) + (y + 1) * (TileSizeVertx));
 				uint16 i01 = static_cast<uint16>((x + 0) + (y + 1) * (TileSizeVertx));
 
-				Indices[0] = i00;
-				Indices[1] = i11;
-				Indices[2] = i10;
+				Initializer[IndexOffset + 0] = i00;
+				Initializer[IndexOffset + 1] = i11;
+				Initializer[IndexOffset + 2] = i10;
 
-				Indices[3] = i00;
-				Indices[4] = i01;
-				Indices[5] = i11;
+				Initializer[IndexOffset + 3] = i00;
+				Initializer[IndexOffset + 4] = i01;
+				Initializer[IndexOffset + 5] = i11;
 
-				Indices += 6;
+				IndexOffset += 6;
 			}
 		}
-		RHICmdList.UnlockBuffer(IndexBuffer.IndexBufferRHI);
+
+		IndexBuffer.IndexBufferRHI = Initializer.Finalize();
 	}
 }
 
@@ -325,10 +338,14 @@ void FLandscapeTileDataBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	const uint32 ComponentTiles = SubsectionTiles * NumSubsections * NumSubsections;
 	const uint32 Stride = TILE_DATA_ENTRY_NUM_BYTES;
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("FLandscapeTileVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(ComponentTiles * Stride, BUF_Static | BUF_VertexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	uint8* TileData = (uint8*)RHICmdList.LockBuffer(VertexBufferRHI, 0, ComponentTiles * Stride, RLM_WriteOnly);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("FLandscapeTileVertexBuffer"), ComponentTiles * Stride, Stride, EBufferUsageFlags::Static | EBufferUsageFlags::VertexBuffer)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
 
+	TRHIBufferInitializer<uint8> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
+	uint32 TileOffset = 0;
 	for (uint32 SubY = 0; SubY < NumSubsections; SubY++)
 	{
 		for (uint32 SubX = 0; SubX < NumSubsections; SubX++)
@@ -337,17 +354,17 @@ void FLandscapeTileDataBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 			{
 				for (uint32 x = 0; x < SubsectionTilesRow; x++)
 				{
-					TileData[0] = static_cast<uint8>(x * LANDSCAPE_TILE_QUADS);
-					TileData[1] = static_cast<uint8>(y * LANDSCAPE_TILE_QUADS);
-					TileData[2] = static_cast<uint8>(SubX);
-					TileData[3] = static_cast<uint8>(SubY);
-					TileData += Stride;
+					Initializer[TileOffset + 0] = static_cast<uint8>(x * LANDSCAPE_TILE_QUADS);
+					Initializer[TileOffset + 1] = static_cast<uint8>(y * LANDSCAPE_TILE_QUADS);
+					Initializer[TileOffset + 2] = static_cast<uint8>(SubX);
+					Initializer[TileOffset + 3] = static_cast<uint8>(SubY);
+					TileOffset += Stride;
 				}
 			}
 		}
 	}
 
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	VertexBufferRHI = Initializer.Finalize();
 }
 
 class FBuildLandscapeTileDataCS : public FGlobalShader

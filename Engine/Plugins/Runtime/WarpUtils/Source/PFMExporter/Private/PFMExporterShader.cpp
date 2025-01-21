@@ -109,19 +109,24 @@ bool FPFMExporterShader::ApplyPFMExporter_RenderThread(
 	// Initialize data for PFm (RT textures, etc)
 	DstPfmMesh.BeginExport_RenderThread(RHICmdList);
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("FPFMExporterShader"));
-	FBufferRHIRef VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FFilterVertex) * NumVertices, BUF_Dynamic, CreateInfo);
-	{//Fill buffer with vertex+selected UV channel:
-		void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FFilterVertex) * NumVertices, RLM_WriteOnly);
-		FFilterVertex* pVertices = reinterpret_cast<FFilterVertex*>(VoidPtr);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FFilterVertex>(TEXT("FPFMExporterShader"), NumVertices)
+		.AddUsage(EBufferUsageFlags::Dynamic)
+		.SetInitActionInitializer()
+		.DetermineInitialState();
+
+	TRHIBufferInitializer<FFilterVertex> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+	{
+		//Fill buffer with vertex+selected UV channel:
 		for (uint32 i = 0; i < NumVertices; i++)
 		{
-			FFilterVertex& Vertex = pVertices[i];
+			FFilterVertex& Vertex = Initializer[i];
 			Vertex.Position = VertexPosition.VertexPosition(i);
-				Vertex.UV = VertexBuffer.GetVertexUV(i, UVIndex); // Get UV from selected channel
+			Vertex.UV = VertexBuffer.GetVertexUV(i, UVIndex); // Get UV from selected channel
 		}
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
 	}
+	FBufferRHIRef VertexBufferRHI = Initializer.Finalize();
+
 	FRHIBuffer* IndexBufferRHI = IndexBuffer.IndexBufferRHI;
 
 	// Build transform matrix for mesh:

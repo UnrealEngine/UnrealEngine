@@ -268,8 +268,12 @@ FGPUSortManager::FValueBuffer::FValueBuffer(FRHICommandListBase& RHICmdList, int
 {
 	check(InUsedCount >= 0 && InUsedCount <= InAllocatedCount);
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("ValueBuffer"));
-	VertexBufferRHI = RHICmdList.CreateVertexBuffer((uint32)InAllocatedCount * sizeof(uint32), BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, ERHIAccess::SRVGraphics, CreateInfo);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("ValueBuffer"), InAllocatedCount)
+		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+		.SetInitialState(ERHIAccess::SRVGraphics);
+
+	VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 	UInt32SRV = RHICmdList.CreateShaderResourceView(
 		VertexBufferRHI, 

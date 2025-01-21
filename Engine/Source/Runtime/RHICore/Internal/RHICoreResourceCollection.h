@@ -38,17 +38,14 @@ namespace UE::RHICore
 		return Handle;
 	}
 
-	template<typename TType>
-	inline void FillResourceCollectionMemory(TArray<uint32>& Destination, TConstArrayView<TType> InValues)
+	inline void FillResourceCollectionMemory(TRHIBufferInitializer<uint32>& Destination, TConstArrayView<FRHIResourceCollectionMember> InValues)
 	{
-		Destination.SetNumUninitialized(1 + InValues.Num());
-
 		int32 WriteIndex = 0;
 
 		Destination[WriteIndex] = static_cast<uint32>(InValues.Num());
 		++WriteIndex;
 
-		for (const TType& Value : InValues)
+		for (const FRHIResourceCollectionMember& Value : InValues)
 		{
 			const FRHIDescriptorHandle Handle = GetHandleForResourceCollectionValue(Value);
 			check(Handle.IsValid());
@@ -60,42 +57,20 @@ namespace UE::RHICore
 		}
 	}
 
-	template<typename TType>
-	inline TArray<uint32> CreateResourceCollectionArray(TConstArrayView<TType> InValues)
-	{
-		TArray<uint32> Result;
-		FillResourceCollectionMemory(Result, InValues);
-		return Result;
-	}
-
-	struct FResourceCollectionUpload : public FResourceArrayUploadInterface
-	{
-		FResourceCollectionUpload(TConstArrayView<FRHIResourceCollectionMember> InMembers)
-			: Memory(CreateResourceCollectionArray(InMembers))
-		{
-		}
-		virtual const void* GetResourceData() const final
-		{
-			return Memory.GetData();
-		}
-		virtual uint32 GetResourceDataSize() const final
-		{
-			return Memory.Num() * Memory.GetTypeSize();
-		}
-		virtual void Discard() final
-		{
-			Memory.Reset();
-		}
-
-		TArray<uint32> Memory;
-	};
-
 	inline FRHIBuffer* CreateResourceCollectionBuffer(FRHICommandListBase& RHICmdList, TConstArrayView<FRHIResourceCollectionMember> InMembers)
 	{
-		FResourceCollectionUpload UploadData(InMembers);
+		const size_t BufferSize = UE::RHICore::CalculateResourceCollectionMemorySize(InMembers);
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("ResourceCollection"), &UploadData);
-		return RHICmdList.CreateBuffer(UploadData.GetResourceDataSize(), EBufferUsageFlags::Static | EBufferUsageFlags::ByteAddressBuffer, sizeof(uint32), ERHIAccess::SRVMask, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateByteAddress(TEXT("ResourceCollection"), BufferSize, sizeof(uint32))
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<uint32> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+		UE::RHICore::FillResourceCollectionMemory(Initializer, InMembers);
+
+		return Initializer.Finalize();
 	}
 
 	class FGenericResourceCollection : public FRHIResourceCollection

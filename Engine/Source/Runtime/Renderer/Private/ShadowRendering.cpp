@@ -19,6 +19,7 @@
 #include "RenderCore.h"
 #include "TranslucentLighting.h"
 #include "MobileBasePassRendering.h"
+#include "RHIResourceUtils.h"
 
 using namespace LightFunctionAtlas;
 using namespace ShadowRendering;
@@ -198,6 +199,25 @@ static TAutoConsoleVariable<float> CVarShadowMaxSlopeScaleDepthBias(
 
 FForwardScreenSpaceShadowMaskTextureMobileOutputs GScreenSpaceShadowMaskTextureMobileOutputs;
 
+const FVector4f GDummyWholeSceneDirectionalShadowStencilVertexBufferData[] =
+{
+	// Far Plane
+	FVector4f( 1,  1,  1 /* StencilFar */),
+	FVector4f(-1,  1,  1),
+	FVector4f( 1, -1,  1),
+	FVector4f( 1, -1,  1),
+	FVector4f(-1,  1,  1),
+	FVector4f(-1, -1,  1),
+
+	// Near Plane
+	FVector4f(-1,  1, -1 /* StencilNear */),
+	FVector4f( 1,  1, -1),
+	FVector4f(-1, -1, -1),
+	FVector4f(-1, -1, -1),
+	FVector4f( 1,  1, -1),
+	FVector4f( 1, -1, -1),
+};
+
 /**
  * A dummy vertex buffer to bind when rendering whole scene shadows. This
  * prevents some D3D debug warnings about zero-element input layouts, but is not
@@ -206,30 +226,9 @@ FForwardScreenSpaceShadowMaskTextureMobileOutputs GScreenSpaceShadowMaskTextureM
 class FDummyWholeSceneDirectionalShadowStencilVertexBuffer : public FVertexBuffer
 {
 public:
-
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FDummyWholeSceneDirectionalShadowStencilVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FVector4f) * 12, BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		FVector4f* DummyContents = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 12, RLM_WriteOnly);
-
-		// Far Plane
-		DummyContents[0] = FVector4f( 1,  1,  1 /* StencilFar */);
-		DummyContents[1] = FVector4f(-1,  1,  1);
-		DummyContents[2] = FVector4f( 1, -1,  1);
-		DummyContents[3] = FVector4f( 1, -1,  1);
-		DummyContents[4] = FVector4f(-1,  1,  1);
-		DummyContents[5] = FVector4f(-1, -1,  1);
-
-		// Near Plane
-		DummyContents[6]  = FVector4f(-1,  1, -1 /* StencilNear */);
-		DummyContents[7]  = FVector4f( 1,  1, -1);
-		DummyContents[8]  = FVector4f(-1, -1, -1);
-		DummyContents[9]  = FVector4f(-1, -1, -1);
-		DummyContents[10] = FVector4f( 1,  1, -1);
-		DummyContents[11] = FVector4f( 1, -1, -1);
-
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("FDummyWholeSceneDirectionalShadowStencilVertexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GDummyWholeSceneDirectionalShadowStencilVertexBufferData));
 	}
 };
 
@@ -787,10 +786,14 @@ class FFrustumVertexBuffer : public FVertexBuffer
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FProjectedShadowInfoStencilFrustum"));
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector4f) * 8, BUF_Static, CreateInfo);
-		FVector4f* OutFrustumVertices = reinterpret_cast<FVector4f*>(RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 8, RLM_WriteOnly));
-		
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("FProjectedShadowInfoStencilFrustum"), 8)
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitActionInitializer()
+			.DetermineInitialState();
+
+		TRHIBufferInitializer<FVector4f> OutFrustumVertices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 		for(uint32 vZ = 0;vZ < 2;vZ++)
 		{
 			for(uint32 vY = 0;vY < 2;vY++)
@@ -806,7 +809,7 @@ public:
 			}
 		}
 
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		VertexBufferRHI = OutFrustumVertices.Finalize();
 	}
 };
 TGlobalResource<FFrustumVertexBuffer> GFrustumVertexBuffer;

@@ -270,27 +270,29 @@ void FStaticMeshSectionAreaWeightedTriangleSamplerBuffer::InitRHI(FRHICommandLis
 		}
 		const uint32 SizeByte = TriangleCount * sizeof(SectionTriangleInfo);
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("StaticMeshSectionAreaWeightedTriangleSamplerBuffer"));
-		BufferSectionTriangleRHI = RHICmdList.CreateBuffer(SizeByte, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		const FRHIBufferCreateDesc Desc =
+			FRHIBufferCreateDesc::CreateVertex<SectionTriangleInfo>(TEXT("StaticMeshSectionAreaWeightedTriangleSamplerBuffer"), TriangleCount)
+			.AddUsage(BUF_Static | BUF_ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<SectionTriangleInfo> Initializer = RHICmdList.CreateBufferInitializer(Desc);
 
 		// Now compute the alias look up table for unifor; distribution for all section and all triangles
-		SectionTriangleInfo* SectionTriangleInfoBuffer = (SectionTriangleInfo*)RHICmdList.LockBuffer(BufferSectionTriangleRHI, 0, SizeByte, RLM_WriteOnly);
-		for (uint32 i = 0; i < AllSectionCount; ++i)
+		for (uint32 SectionIndex = 0; SectionIndex < AllSectionCount; SectionIndex++)
 		{
-			FStaticMeshSectionAreaWeightedTriangleSampler& sampler = (*Samplers)[i];
-			TArrayView<const float> ProbTris = sampler.GetProb();
-			TArrayView<const int32> AliasTris = sampler.GetAlias();
-			const uint32 NumTriangle = sampler.GetNumEntries();
+			const FStaticMeshSectionAreaWeightedTriangleSampler& TriangleSampler = (*Samplers)[SectionIndex];
+			TConstArrayView<float> ProbTris = TriangleSampler.GetProb();
+			TConstArrayView<int32> AliasTris = TriangleSampler.GetAlias();
+			const uint32 NumTriangle = TriangleSampler.GetNumEntries();
 
-			for (uint32 t = 0; t < NumTriangle; ++t)
+			for (uint32 TriangleIndex = 0; TriangleIndex < NumTriangle; TriangleIndex++)
 			{
-				SectionTriangleInfo NewTriangleInfo = { ProbTris[t], (uint32)AliasTris[t] };
-				*SectionTriangleInfoBuffer = NewTriangleInfo;
-				SectionTriangleInfoBuffer++;
+				SectionTriangleInfo NewTriangleInfo = { ProbTris[TriangleIndex], (uint32)AliasTris[TriangleIndex] };
+				Initializer[TriangleIndex] = NewTriangleInfo;
 			}
 		}
-		RHICmdList.UnlockBuffer(BufferSectionTriangleRHI);
-
+		BufferSectionTriangleRHI = Initializer.Finalize();
 		BufferSectionTriangleSRV = RHICmdList.CreateShaderResourceView(
 			BufferSectionTriangleRHI, 
 			FRHIViewDesc::CreateBufferSRV()

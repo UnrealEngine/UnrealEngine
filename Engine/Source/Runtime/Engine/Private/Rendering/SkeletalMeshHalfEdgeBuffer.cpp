@@ -233,30 +233,39 @@ FSkeletalMeshHalfEdgeBuffer::FRHIInfo FSkeletalMeshHalfEdgeBuffer::CreateRHIBuff
 	uint32 MinBufferSize = GetMinBufferSize();
 	{
 		const uint32 BufferSize = VertexToEdgeData.GetResourceDataSize();
-		FRHIResourceCreateInfo CreateInfo(TEXT("VertexToEdgeData"));
-		CreateInfo.ClassName = ClassName;
-		CreateInfo.OwnerName = GetOwnerName();
+
+		FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(TEXT("VertexToEdgeData"), FMath::Max(BufferSize, MinBufferSize), MinBufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetClassName(ClassName)
+			.SetOwnerName(GetOwnerName());
+
 		if (BufferSize > 0)
 		{
-			CreateInfo.ResourceArray = &VertexToEdgeData;
+			CreateDesc.SetInitActionResourceArray(&VertexToEdgeData);
 		}
-		Buffers.VertexToEdgeBufferRHI = RHICmdList.CreateStructuredBuffer(MinBufferSize, FMath::Max(BufferSize, MinBufferSize) , BUF_Static | BUF_ShaderResource, ERHIAccess::SRVMask, CreateInfo);
-		Buffers.VertexToEdgeBufferRHI->SetOwnerName(GetOwnerName());
+
+		Buffers.VertexToEdgeBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	{
 		const uint32 BufferSize = EdgeToTwinEdgeData.GetResourceDataSize();
-		FRHIResourceCreateInfo CreateInfo(TEXT("EdgeToTwinEdgeData"));
-		CreateInfo.ClassName = ClassName;
-		CreateInfo.OwnerName = GetOwnerName();
+
+		FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(TEXT("EdgeToTwinEdgeData"), FMath::Max(BufferSize, MinBufferSize), sizeof(int32))
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetClassName(ClassName)
+			.SetOwnerName(GetOwnerName());
+
 		if (BufferSize > 0)
 		{
-			CreateInfo.ResourceArray = &EdgeToTwinEdgeData;
+			CreateDesc.SetInitActionResourceArray(&EdgeToTwinEdgeData);
 		}
-		Buffers.EdgeToTwinEdgeBufferRHI = RHICmdList.CreateStructuredBuffer(sizeof(int32), FMath::Max(BufferSize, MinBufferSize), BUF_Static | BUF_ShaderResource, ERHIAccess::SRVMask, CreateInfo);
-		Buffers.EdgeToTwinEdgeBufferRHI->SetOwnerName(GetOwnerName());
-	}
 
+		Buffers.EdgeToTwinEdgeBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+	}
 
 	return Buffers;
 }

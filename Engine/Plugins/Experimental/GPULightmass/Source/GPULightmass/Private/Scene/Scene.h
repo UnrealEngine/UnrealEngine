@@ -100,8 +100,8 @@ class FSceneRenderState
 public:
 	UGPULightmassSettings* Settings;
 
-	void RenderThreadInit();
-	void BackgroundTick();
+	void RenderThreadInit(FRHICommandList& RHICmdList);
+	void BackgroundTick(FRHICommandList& RHICmdList);
 
 	FRayTracingSceneRHIRef RayTracingScene;
 	FShaderResourceViewRHIRef RayTracingSceneSRV;

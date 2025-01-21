@@ -16,6 +16,7 @@
 #include "ScreenPass.h"
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
+#include "RHIResourceUtils.h"
 
 namespace ShaderPrint
 {
@@ -196,32 +197,26 @@ namespace ShaderPrint
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Global fixed index buffers
 
+	static const uint16 GLineIndexBufferData[2] = { 0, 1 };
+
 	class FLineIndexBuffer : public FIndexBuffer
 	{
 	public:
 		void InitRHI(FRHICommandListBase& RHICmdList) override
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("FLineIndexBuffer"));
-			IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint16), sizeof(uint16) * 2, BUF_Static, CreateInfo);
-			void* VoidPtr = RHICmdList.LockBuffer(IndexBufferRHI, 0, sizeof(uint16) * 2, RLM_WriteOnly);
-			static const uint16 Indices[] = { 0, 1 };
-			FMemory::Memcpy(VoidPtr, Indices, 2 * sizeof(uint16));
-			RHICmdList.UnlockBuffer(IndexBufferRHI);
+			IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FLineIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GLineIndexBufferData));
 		}
 	};
 	TGlobalResource<FLineIndexBuffer, FRenderResource::EInitPhase::Pre> GLineIndexBuffer;
+
+	static const uint16 GTriangleIndexBufferData[3] = { 0, 1, 2 };
 
 	class FTriangleIndexBuffer : public FIndexBuffer
 	{
 	public:
 		void InitRHI(FRHICommandListBase& RHICmdList) override
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("FTriangleIndexBuffer"));
-			IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint16), sizeof(uint16) * 3, BUF_Static, CreateInfo);
-			void* VoidPtr = RHICmdList.LockBuffer(IndexBufferRHI, 0, sizeof(uint16) * 3, RLM_WriteOnly);
-			static const uint16 Indices[] = { 0, 1, 2 };
-			FMemory::Memcpy(VoidPtr, Indices, 3 * sizeof(uint16));
-			RHICmdList.UnlockBuffer(IndexBufferRHI);
+			IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FTriangleIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GTriangleIndexBufferData));
 		}
 	};
 	TGlobalResource<FTriangleIndexBuffer, FRenderResource::EInitPhase::Pre> GTriangleIndexBuffer;

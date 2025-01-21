@@ -108,19 +108,21 @@ FRHITransientTexture* FVulkanTransientResourceAllocator::CreateTexture(const FRH
 
 FRHITransientBuffer* FVulkanTransientResourceAllocator::CreateBuffer(const FRHIBufferCreateInfo& InCreateInfo, const TCHAR* InDebugName, const FRHITransientAllocationFences& Fences)
 {
-	checkf(!EnumHasAnyFlags(InCreateInfo.Usage, BUF_AccelerationStructure), TEXT("AccelerationStructure not yet supported as TransientResource."));
-	checkf(!EnumHasAnyFlags(InCreateInfo.Usage, BUF_Volatile), TEXT("The volatile flag is not supported for transient resources."));
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(InDebugName, InCreateInfo)
+		.SetInitialState(ERHIAccess::Discard);
 
-	const bool bZeroSize = (InCreateInfo.Size == 0);
-	const uint32 Alignment = VulkanRHI::FMemoryManager::CalculateBufferAlignment(*Device, InCreateInfo.Usage, bZeroSize);
-	uint64 Size = Align(InCreateInfo.Size, Alignment);
+	checkf(!EnumHasAnyFlags(CreateDesc.Usage, BUF_AccelerationStructure), TEXT("AccelerationStructure not yet supported as TransientResource."));
+	checkf(!EnumHasAnyFlags(CreateDesc.Usage, BUF_Volatile), TEXT("The volatile flag is not supported for transient resources."));
 
-	return CreateBufferInternal(InCreateInfo, InDebugName, Fences, Size, Alignment,
-		[Device=Device, InCreateInfo, InDebugName, Size](const FRHITransientHeap::FResourceInitializer& Initializer)
+	const bool bZeroSize = (CreateDesc.Size == 0);
+	const uint32 Alignment = VulkanRHI::FMemoryManager::CalculateBufferAlignment(*Device, CreateDesc.Usage, bZeroSize);
+	uint64 Size = Align(CreateDesc.Size, Alignment);
+
+	return CreateBufferInternal(CreateDesc, InDebugName, Fences, Size, Alignment,
+	[Device=Device, CreateDesc, InDebugName, Size](const FRHITransientHeap::FResourceInitializer& Initializer)
 	{
-		FRHIResourceCreateInfo ResourceCreateInfo(InDebugName);
-		FRHIBuffer* Buffer = new FVulkanBuffer(Device, FRHIBufferDesc(InCreateInfo.Size, InCreateInfo.Stride, InCreateInfo.Usage), ResourceCreateInfo, nullptr, &Initializer.Allocation);
-		Buffer->SetTrackedAccess_Unsafe(ERHIAccess::Discard);
-		return new FRHITransientBuffer(Buffer, 0/*GpuVirtualAddress*/, Initializer.Hash, Size, ERHITransientAllocationType::Heap, InCreateInfo);
+		FRHIBuffer* Buffer = new FVulkanBuffer(Device, CreateDesc, &Initializer.Allocation);
+		return new FRHITransientBuffer(Buffer, 0/*GpuVirtualAddress*/, Initializer.Hash, Size, ERHITransientAllocationType::Heap, CreateDesc);
 	});
 }

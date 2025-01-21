@@ -55,19 +55,22 @@ public:
 	{
 		// Create a buffer with one element.
 		uint32 NumBytes = GPixelFormats[PixelFormat].BlockBytes;
-		FRHIResourceCreateInfo CreateInfo(*DebugName);
-		Buffer = RHICmdList.CreateVertexBuffer(NumBytes, BUF_ShaderResource | BUF_Static, CreateInfo);
 
-		// Zero the buffer memory.
-		void* Data = RHICmdList.LockBuffer(Buffer, 0, NumBytes, RLM_WriteOnly);
-		FMemory::Memset(Data, 0, NumBytes);
+		FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(*DebugName, NumBytes)
+			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static)
+			.DetermineInitialState();
 
 		if (PixelFormat == PF_R8G8B8A8)
 		{
-			*reinterpret_cast<uint32*>(Data) = DefaultValue;
+			FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc.SetInitActionInitializer());
+			Initializer.WriteData(&DefaultValue, sizeof(DefaultValue));
+			Buffer = Initializer.Finalize();
 		}
-
-		RHICmdList.UnlockBuffer(Buffer);
+		else
+		{
+			Buffer = RHICmdList.CreateBuffer(CreateDesc.SetInitActionZeroData());
+		}
 
 		SRV = RHICmdList.CreateShaderResourceView(
 			Buffer, 
@@ -108,7 +111,6 @@ public:
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
 		// Create a 1x1 texture.
-		FRHIResourceCreateInfo CreateInfo(*DebugName);
 
 		uint32 Stride;
 		switch (Dimension)

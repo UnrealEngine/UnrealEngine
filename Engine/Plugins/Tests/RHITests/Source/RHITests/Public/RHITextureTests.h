@@ -541,11 +541,14 @@ public:
 		}
 		else if (UpdateType == ETextureUpdateType::TextureFromBuffer)
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("SourceUpdateBuffer"));
-			TRefCountPtr<FRHIBuffer> Buffer = RHICmdList.CreateBuffer(SourceSize, EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static | EBufferUsageFlags::KeepCPUAccessible, SourceType::ElementSize, ERHIAccess::SRVCompute, CreateInfo);
-			void* Data = RHICmdList.LockBuffer(Buffer, 0, SourceSize, RLM_WriteOnly);
-			FMemory::Memcpy(Data, SourceData, SourceSize);
-			RHICmdList.UnlockBuffer(Buffer);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("SourceUpdateBuffer"), SourceSize, SourceType::ElementSize, EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static | EBufferUsageFlags::KeepCPUAccessible)
+				.SetInitialState(ERHIAccess::SRVCompute)
+				.SetInitActionInitializer();
+
+			FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+			Initializer.WriteData(SourceData, SourceSize);
+			FBufferRHIRef Buffer = Initializer.Finalize();
 
 			RHICmdList.UpdateFromBufferTexture2D(Texture, 0, Region, SourcePitch, Buffer, 0);
 		}

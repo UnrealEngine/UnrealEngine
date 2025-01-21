@@ -263,10 +263,14 @@ void FNDIArrayInstanceData_RenderThreadBase::UpdateDataInternal(FRHICommandList&
 		const int32 TypeStride = GPixelFormats[PixelFormat].BlockBytes;
 
 		// Create Buffer
-		FRHIResourceCreateInfo CreateInfo(TEXT("NiagaraDataInterfaceArray"));
 		const EBufferUsageFlags BufferUsage = BUF_Static | BUF_ShaderResource | BUF_VertexBuffer | BUF_SourceCopy | (IsReadOnly() ? BUF_None : BUF_UnorderedAccess);
 		const ERHIAccess DefaultAccess = IsReadOnly() ? ERHIAccess::SRVCompute : ERHIAccess::UAVCompute;
-		ArrayBuffer = RHICmdList.CreateBuffer(ArrayNumBytes, BufferUsage, TypeStride, DefaultAccess, CreateInfo);
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("NiagaraDataInterfaceArray"), ArrayNumBytes, TypeStride, BufferUsage)
+			.SetInitialState(DefaultAccess);
+
+		ArrayBuffer = RHICmdList.CreateBuffer(CreateDesc);
 
 		ArraySRV = RHICmdList.CreateShaderResourceView(
 			ArrayBuffer, 

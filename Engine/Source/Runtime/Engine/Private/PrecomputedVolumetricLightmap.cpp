@@ -270,8 +270,13 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHIForSubLevelResources(
 		IndirectionTextureOriginalValues.SetAllowCPUAccess(true);
 
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("SubLevelBrickPositionsBuffer"), &SubLevelBrickPositions);
-			SubLevelBrickPositionsBuffer = RHICmdList.CreateVertexBuffer(SubLevelBrickPositions.Num() * SubLevelBrickPositions.GetTypeSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("SubLevelBrickPositionsBuffer"), SubLevelBrickPositions.Num() * SubLevelBrickPositions.GetTypeSize())
+				.AddUsage(BUF_Static | BUF_ShaderResource)
+				.SetInitActionResourceArray(&SubLevelBrickPositions)
+				.DetermineInitialState();
+
+			SubLevelBrickPositionsBuffer = RHICmdList.CreateBuffer(CreateDesc);
 			SubLevelBrickPositionsSRV = RHICmdList.CreateShaderResourceView(
 				SubLevelBrickPositionsBuffer, 
 				FRHIViewDesc::CreateBufferSRV()
@@ -280,8 +285,13 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHIForSubLevelResources(
 		}
 
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("IndirectionTextureOriginalValuesBuffer"), &IndirectionTextureOriginalValues);
-			IndirectionTextureOriginalValuesBuffer = RHICmdList.CreateVertexBuffer(IndirectionTextureOriginalValues.Num() * IndirectionTextureOriginalValues.GetTypeSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("IndirectionTextureOriginalValuesBuffer"), IndirectionTextureOriginalValues.Num() * IndirectionTextureOriginalValues.GetTypeSize())
+				.AddUsage(BUF_Static | BUF_ShaderResource)
+				.SetInitActionResourceArray(&IndirectionTextureOriginalValues)
+				.DetermineInitialState();
+
+			IndirectionTextureOriginalValuesBuffer = RHICmdList.CreateBuffer(CreateDesc);
 			IndirectionTextureOriginalValuesSRV = RHICmdList.CreateShaderResourceView(
 				IndirectionTextureOriginalValuesBuffer, 
 				FRHIViewDesc::CreateBufferSRV()

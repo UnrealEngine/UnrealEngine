@@ -18,10 +18,14 @@ const int32 GParticleScratchVertexBufferSize = 64 * (1 << 10); // 64KB
  */
 void FParticleTexCoordVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	const uint32 Size = sizeof(FVector2f) * 4 * MAX_PARTICLES_PER_INSTANCE;
-	FRHIResourceCreateInfo CreateInfo(TEXT("FParticleTexCoordVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	FVector2f* Vertices = (FVector2f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, Size, RLM_WriteOnly);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FVector2f>(TEXT("FParticleTexCoordVertexBuffer"), 4 * MAX_PARTICLES_PER_INSTANCE)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<FVector2f> Vertices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 	for (uint32 SpriteIndex = 0; SpriteIndex < MAX_PARTICLES_PER_INSTANCE; ++SpriteIndex)
 	{
 		Vertices[SpriteIndex*4 + 0] = FVector2f(0.0f, 0.0f);
@@ -29,7 +33,8 @@ void FParticleTexCoordVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		Vertices[SpriteIndex*4 + 2] = FVector2f(1.0f, 1.0f);
 		Vertices[SpriteIndex*4 + 3] = FVector2f(1.0f, 0.0f);
 	}
-	RHICmdList.UnlockBuffer( VertexBufferRHI );
+
+	VertexBufferRHI = Vertices.Finalize();
 }
 
 /** Global particle texture coordinate vertex buffer. */
@@ -40,10 +45,14 @@ TGlobalResource<FParticleTexCoordVertexBuffer> GParticleTexCoordVertexBuffer;
  */
 void FParticleEightTexCoordVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	const uint32 Size = sizeof(FVector2f) * 8 * MAX_PARTICLES_PER_INSTANCE;
-	FRHIResourceCreateInfo CreateInfo(TEXT("FParticleEightTexCoordVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	FVector2f* Vertices = (FVector2f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, Size, RLM_WriteOnly);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FVector2f>(TEXT("FParticleEightTexCoordVertexBuffer"), 8 * MAX_PARTICLES_PER_INSTANCE)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<FVector2f> Vertices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 	for (uint32 SpriteIndex = 0; SpriteIndex < MAX_PARTICLES_PER_INSTANCE; ++SpriteIndex)
 	{
 		// The contents of this buffer does not matter, whenever it is used, cutout geometry will override
@@ -56,7 +65,8 @@ void FParticleEightTexCoordVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList
 		Vertices[SpriteIndex*8 + 6] = FVector2f(1.0f, 0.0f);
 		Vertices[SpriteIndex*8 + 7] = FVector2f(1.0f, 0.0f);
 	}
-	RHICmdList.UnlockBuffer( VertexBufferRHI );
+
+	VertexBufferRHI = Vertices.Finalize();
 }
 
 /** Global particle texture coordinate vertex buffer. */
@@ -71,11 +81,15 @@ void FParticleIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	// but using the maximum needed for the non-instanced path
 	// in prep for future flipping of both instanced and non-instanced at runtime.
 	const uint32 MaxParticles = 65536 / 4;
-	const uint32 Size = sizeof(uint16) * 6 * MaxParticles;
-	const uint32 Stride = sizeof(uint16);
-	FRHIResourceCreateInfo CreateInfo(TEXT("FParticleIndexBuffer"));
-	IndexBufferRHI = RHICmdList.CreateBuffer( Size, BUF_Static | BUF_IndexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo );
-	uint16* Indices = (uint16*)RHICmdList.LockBuffer( IndexBufferRHI, 0, Size, RLM_WriteOnly );
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FParticleIndexBuffer"), 6 * MaxParticles)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<uint16> Indices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 	for (uint32 SpriteIndex = 0; SpriteIndex < MaxParticles; ++SpriteIndex)
 	{
 		Indices[SpriteIndex*6 + 0] = SpriteIndex*4 + 0;
@@ -85,7 +99,8 @@ void FParticleIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		Indices[SpriteIndex*6 + 4] = SpriteIndex*4 + 1;
 		Indices[SpriteIndex*6 + 5] = SpriteIndex*4 + 2;
 	}
-	RHICmdList.UnlockBuffer( IndexBufferRHI );
+
+	IndexBufferRHI = Indices.Finalize();
 }
 
 /** Global particle index buffer. */
@@ -100,11 +115,15 @@ void FSixTriangleParticleIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	// but using the maximum needed for the non-instanced path
 	// in prep for future flipping of both instanced and non-instanced at runtime.
 	const uint32 MaxParticles = 65536 / 8;
-	const uint32 Size = sizeof(uint16) * 6 * 3 * MaxParticles;
-	const uint32 Stride = sizeof(uint16);
-	FRHIResourceCreateInfo CreateInfo(TEXT("FSixTriangleParticleIndexBuffer"));
-	IndexBufferRHI = RHICmdList.CreateBuffer( Size, BUF_Static | BUF_IndexBuffer, Stride, ERHIAccess::VertexOrIndexBuffer, CreateInfo );
-	uint16* Indices = (uint16*)RHICmdList.LockBuffer( IndexBufferRHI, 0, Size, RLM_WriteOnly );
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FSixTriangleParticleIndexBuffer"), 6 * 3 * MaxParticles)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<uint16> Indices = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 	for (uint32 SpriteIndex = 0; SpriteIndex < MaxParticles; ++SpriteIndex)
 	{
 		Indices[SpriteIndex*18 + 0] = SpriteIndex*8 + 0;
@@ -128,7 +147,8 @@ void FSixTriangleParticleIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		Indices[SpriteIndex*18 + 16] = SpriteIndex*8 + 6;
 		Indices[SpriteIndex*18 + 17] = SpriteIndex*8 + 7;
 	}
-	RHICmdList.UnlockBuffer( IndexBufferRHI );
+
+	IndexBufferRHI = Indices.Finalize();
 }
 
 /** Global particle index buffer. */
@@ -140,10 +160,12 @@ TGlobalResource<FSixTriangleParticleIndexBuffer> GSixTriangleParticleIndexBuffer
 void FParticleScratchVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// Create a scratch vertex buffer for injecting particles and rendering tiles.
-	EBufferUsageFlags Flags = BUF_Volatile | BUF_ShaderResource;
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FParticleScratchVertexBuffer"), GParticleScratchVertexBufferSize)
+		.AddUsage(EBufferUsageFlags::Volatile | EBufferUsageFlags::ShaderResource)
+		.DetermineInitialState();
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("FParticleScratchVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateVertexBuffer(GParticleScratchVertexBufferSize, Flags, CreateInfo);
+	VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 	VertexBufferSRV_A32B32G32R32F = RHICmdList.CreateShaderResourceView(
 		VertexBufferRHI, 
 		FRHIViewDesc::CreateBufferSRV()

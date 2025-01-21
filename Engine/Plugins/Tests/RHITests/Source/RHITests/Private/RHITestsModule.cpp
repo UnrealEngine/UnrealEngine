@@ -85,6 +85,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 	// Buffer Operations
 	// ------------------------------------------------
 	{
+		RUN_TEST(FRHIBufferTests::Test_RHICreateBuffer(RHICmdList));
 		RUN_TEST(FRHIBufferTests::Test_RHICreateBuffer_Parallel(RHICmdList));
 	}
 

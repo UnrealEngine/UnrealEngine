@@ -851,7 +851,7 @@ void FElectraTextureSample::CopyFromExternalTextureOES(FRHICommandListImmediate&
 		SetShaderParametersLegacyPS(RHICmdList, CopyShader, InSrcTexture, InSamplerState, ScaleRotation, Offset);
 
 		// draw full size quad into render target
-		FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer();
+		FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
 		RHICmdList.SetStreamSource(0, VertexBuffer, 0);
 		// set viewport to RT size
 		RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
@@ -926,7 +926,7 @@ void  FElectraTextureSample::CopyFromExternalTextureVulkan(FRHICommandListImmedi
 
 
 		// draw full size quad into render target
-		FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(); 
+		FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList); 
 		RHICmdList.SetStreamSource(0, VertexBuffer, 0);
 		// set viewport to RT size
 		RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
@@ -1044,7 +1044,7 @@ bool FElectraTextureSample::ConvertCpuOutputPath(FRHICommandListImmediate& RHICm
 	RHICmdList.Transition(FRHITransitionInfo(InDstTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
 	FRHIRenderPassInfo RPInfo(InDstTexture, ERenderTargetActions::DontLoad_Store);
 
-	FBufferRHIRef TempVB = CreateTempMediaVertexBuffer();
+	FBufferRHIRef TempVB = CreateTempMediaVertexBuffer(RHICmdList);
 
 	RHICmdList.BeginRenderPass(RPInfo, TEXT("AndroidProcessVideo"));
 

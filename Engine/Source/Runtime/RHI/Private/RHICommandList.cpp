@@ -4,6 +4,7 @@
 #include "Misc/App.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
+#include "Containers/ResourceArray.h"
 #include "RHI.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
@@ -182,6 +183,22 @@ void FRHICommandListBase::AddDispatchPrerequisite(const FGraphEventRef& Prereq)
 
 void FRHICommandListBase::FinishRecording()
 {
+	if (PendingBufferUploads.Num() > 0)
+	{
+		FStringBuilderBase BufferList;
+
+		for (const FRHIBuffer* Buffer : PendingBufferUploads)
+		{
+			if (BufferList.Len() > 0)
+			{
+				BufferList.Append(TEXT(", "));
+			}
+			BufferList.Append(Buffer->GetName().ToString());
+		}
+
+		UE_LOG(LogRHI, Fatal, TEXT("Detected pending buffer uploads on RHICmdList submission: %s"), BufferList.ToString());
+	}
+
 	// "Complete" the dispatch event.
 	DispatchEvent->DispatchSubsequents();
 }
@@ -1751,9 +1768,12 @@ void FRHIComputeCommandList::BuildAccelerationStructure(FRHIRayTracingGeometry* 
 	Params.BuildMode = EAccelerationStructureBuildMode::Build;
 
 	FRHIBufferRange ScratchBufferRange{};
-	
-	FRHIResourceCreateInfo ScratchBufferCreateInfo(TEXT("RHIScratchBuffer"));
-	ScratchBufferRange.Buffer = CreateBuffer(Geometry->GetSizeInfo().BuildScratchSize, BUF_StructuredBuffer | BUF_RayTracingScratch, 0, ERHIAccess::UAVCompute, ScratchBufferCreateInfo);
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("RHIScratchBuffer"), Geometry->GetSizeInfo().BuildScratchSize, 0, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
+		.SetInitialState(ERHIAccess::UAVCompute);
+
+	ScratchBufferRange.Buffer = CreateBuffer(CreateDesc);
 
 	BuildAccelerationStructures(MakeArrayView(&Params, 1), ScratchBufferRange);
 }
@@ -1790,12 +1810,16 @@ void FRHIComputeCommandList::BuildAccelerationStructures(const TArrayView<const 
 		// Allocate scratch buffer and build the acceleration structure for the selected sub-range
 		if (ParamCount > 0)
 		{
+			check(uint32(TotalRequiredScratchMemorySize) == TotalRequiredScratchMemorySize);
+
 			const TArrayView<const FRayTracingGeometryBuildParams> EffectiveParams = MakeArrayView<const FRayTracingGeometryBuildParams>(&Params[ParamBegin], ParamCount);
 
-			FRHIResourceCreateInfo ScratchBufferCreateInfo(TEXT("RHIScratchBuffer"));
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("RHIScratchBuffer"), TotalRequiredScratchMemorySize, 0, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
+				.SetInitialState(ERHIAccess::UAVCompute);
+
 			FRHIBufferRange ScratchBufferRange{};
-			check(uint32(TotalRequiredScratchMemorySize) == TotalRequiredScratchMemorySize)
-			ScratchBufferRange.Buffer = CreateBuffer(TotalRequiredScratchMemorySize, BUF_StructuredBuffer | BUF_RayTracingScratch, 0, ERHIAccess::UAVCompute, ScratchBufferCreateInfo);
+			ScratchBufferRange.Buffer = CreateBuffer(CreateDesc);
 
 			BuildAccelerationStructures(EffectiveParams, ScratchBufferRange);
 		}
@@ -2094,9 +2118,13 @@ void FRHICommandList::GenerateMips(FRHITexture*)
 	UE_LOG(LogRHI, Fatal, TEXT("GenerateMips on RHI command lists is deprecated and no longer functions. Use the FGenerateMips helper class from the RenderCore module to generate mips on textures."));
 }
 
-void FRHICommandListBase::InvalidBufferFatalError(const FRHIResourceCreateInfo& CreateInfo, EBufferUsageFlags Usage, uint32 Stride)
+void FRHICommandListBase::InvalidBufferFatalError(const FRHIBufferCreateDesc& CreateDesc)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("Attempt to create zero-sized buffer '%s', owner '%s', usage 0x%x, stride %u."), CreateInfo.DebugName ? CreateInfo.DebugName : TEXT("(nullptr)"), *CreateInfo.OwnerName.ToString(), (uint32)Usage, Stride);
+	UE_LOG(LogRHI, Fatal, TEXT("Attempt to create zero-sized buffer '%s', owner '%s', usage 0x%x, stride %u."),
+		   CreateDesc.DebugName ? CreateDesc.DebugName : TEXT("(nullptr)"),
+		   *CreateDesc.OwnerName.ToString(),
+		   static_cast<uint32>(CreateDesc.Usage), CreateDesc.Stride
+	);
 }
 
 void FRHICommandListBase::TransitionInternal(TConstArrayView<FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags)

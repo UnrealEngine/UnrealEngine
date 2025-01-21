@@ -1016,13 +1016,13 @@ public:
 	/** Called when the resource is initialized. This is only called by the rendering thread. */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FLandscapeLayerWeightmapExtractMaterialLayersComputeShaderResource"));
-		ComponentsData = RHICmdList.CreateStructuredBuffer(sizeof(FLandscapeLayerWeightmapExtractMaterialLayersComponentData), OriginalComponentsData.Num() * sizeof(FLandscapeLayerWeightmapExtractMaterialLayersComponentData), BUF_ShaderResource | BUF_Volatile, CreateInfo);
+		ComponentsData = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("FLandscapeLayerWeightmapExtractMaterialLayersComputeShaderResource"),
+			EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile,
+			MakeConstArrayView(OriginalComponentsData)
+		);
 		ComponentsDataSRV = RHICmdList.CreateShaderResourceView(ComponentsData, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(ComponentsData));
-
-		uint8* Buffer = (uint8*)RHICmdList.LockBuffer(ComponentsData, 0, OriginalComponentsData.Num() * sizeof(FLandscapeLayerWeightmapExtractMaterialLayersComponentData), RLM_WriteOnly);
-		FMemory::Memcpy(Buffer, OriginalComponentsData.GetData(), OriginalComponentsData.Num() * sizeof(FLandscapeLayerWeightmapExtractMaterialLayersComponentData));
-		RHICmdList.UnlockBuffer(ComponentsData);
 	}
 
 	virtual void ReleaseRHI() override
@@ -1175,40 +1175,37 @@ public:
 	/** Called when the resource is initialized. This is only called by the rendering thread. */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("ComponentsData"));
-		uint32 ComponentsDataMemSize = OriginalComponentsData.Num() * sizeof(FLandscapeLayerWeightmapPackMaterialLayersComponentData);
-		ComponentsData = RHICmdList.CreateStructuredBuffer(sizeof(FLandscapeLayerWeightmapPackMaterialLayersComponentData), ComponentsDataMemSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
+		ComponentsData = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("ComponentsData"),
+			EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile,
+			MakeConstArrayView(OriginalComponentsData)
+		);
 		ComponentsDataSRV = RHICmdList.CreateShaderResourceView(ComponentsData, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(ComponentsData));
 
-		uint8* Buffer = (uint8*)RHICmdList.LockBuffer(ComponentsData, 0, ComponentsDataMemSize, RLM_WriteOnly);
-		FMemory::Memcpy(Buffer, OriginalComponentsData.GetData(), ComponentsDataMemSize);
-		RHICmdList.UnlockBuffer(ComponentsData);
-
-		FRHIResourceCreateInfo WeightBlendCreateInfo(TEXT("WeightmapWeightBlendMode"));
-		uint32 WeightBlendMemSize = OriginalWeightmapWeightBlendModeData.Num() * sizeof(float);
-		WeightmapWeightBlendMode = RHICmdList.CreateVertexBuffer(WeightBlendMemSize, BUF_ShaderResource | BUF_Volatile, WeightBlendCreateInfo);
+		WeightmapWeightBlendMode = UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList,
+			TEXT("WeightmapWeightBlendMode"),
+			EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile,
+			MakeConstArrayView(OriginalWeightmapWeightBlendModeData)
+		);
 		WeightmapWeightBlendModeSRV = RHICmdList.CreateShaderResourceView(
 			WeightmapWeightBlendMode, 
 			FRHIViewDesc::CreateBufferSRV()
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_R32_FLOAT));
 
-		void* WeightmapWeightBlendModePtr = RHICmdList.LockBuffer(WeightmapWeightBlendMode, 0, WeightBlendMemSize, RLM_WriteOnly);
-		FMemory::Memcpy(WeightmapWeightBlendModePtr, OriginalWeightmapWeightBlendModeData.GetData(), WeightBlendMemSize);
-		RHICmdList.UnlockBuffer(WeightmapWeightBlendMode);
-
-		FRHIResourceCreateInfo TextureOutputOffsetCreateInfo(TEXT("WeightmapTextureOutputOffset"));
-		uint32 TextureOutputOffsetMemSize = OriginalTextureOutputOffset.Num() * sizeof(FVector2f);
-		WeightmapTextureOutputOffset = RHICmdList.CreateVertexBuffer(TextureOutputOffsetMemSize, BUF_ShaderResource | BUF_Volatile, TextureOutputOffsetCreateInfo);
+		WeightmapTextureOutputOffset = UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList,
+			TEXT("WeightmapTextureOutputOffset"),
+			EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile,
+			MakeConstArrayView(OriginalTextureOutputOffset)
+		);
 		WeightmapTextureOutputOffsetSRV = RHICmdList.CreateShaderResourceView(
 			WeightmapTextureOutputOffset,
 			FRHIViewDesc::CreateBufferSRV()
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_G32R32F));
-
-		void* TextureOutputOffsetPtr = RHICmdList.LockBuffer(WeightmapTextureOutputOffset, 0, TextureOutputOffsetMemSize, RLM_WriteOnly);
-		FMemory::Memcpy(TextureOutputOffsetPtr, OriginalTextureOutputOffset.GetData(), TextureOutputOffsetMemSize);
-		RHICmdList.UnlockBuffer(WeightmapTextureOutputOffset);
 	}
 
 	virtual void ReleaseRHI() override

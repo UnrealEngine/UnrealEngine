@@ -109,6 +109,15 @@ void FAutomationRHITest::Define()
 		});
 	});
 
+	Describe("Test RHI Create Buffer", [this]
+	{
+		It("RHICreateBuffer", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBufferTests::Test_RHICreateBuffer);
+			TestEqual("Test_RHICreateBuffer", bResult, 1);
+		});
+	});
+
 	Describe("Test RHI Create Buffer Parallel", [this]
 	{
 		It("RHICreateBuffer_Parallel", [this]()

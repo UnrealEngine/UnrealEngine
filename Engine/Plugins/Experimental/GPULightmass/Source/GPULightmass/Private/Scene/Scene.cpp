@@ -56,19 +56,19 @@ FScene::FScene(FGPULightmass* InGPULightmass)
 	RenderState.FeatureLevel = FeatureLevel;
 
 	ENQUEUE_RENDER_COMMAND(RenderThreadInit)(
-		[&RenderState = RenderState](FRHICommandListImmediate&) mutable
+		[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		RenderState.RenderThreadInit();
+		RenderState.RenderThreadInit(RHICmdList);
 	});
 }
 
-void FSceneRenderState::RenderThreadInit()
+void FSceneRenderState::RenderThreadInit(FRHICommandList& RHICmdList)
 {
 	check(IsInRenderingThread());
 
-	LightmapRenderer = MakeUnique<FLightmapRenderer>(this);
+	LightmapRenderer = MakeUnique<FLightmapRenderer>(RHICmdList, this);
 	VolumetricLightmapRenderer = MakeUnique<FVolumetricLightmapRenderer>(this);
-	IrradianceCache = MakeUnique<FIrradianceCache>(Settings->IrradianceCacheQuality, Settings->IrradianceCacheSpacing, Settings->IrradianceCacheCornerRejection);
+	IrradianceCache = MakeUnique<FIrradianceCache>(RHICmdList, Settings->IrradianceCacheQuality, Settings->IrradianceCacheSpacing, Settings->IrradianceCacheCornerRejection);
 	IrradianceCache->CurrentRevision = LightmapRenderer->GetCurrentRevision();
 }
 
@@ -1568,8 +1568,10 @@ void FScene::BackgroundTick()
 				bNeedsVoxelization = false;
 			}
 
-			ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)([&RenderState = RenderState](FRHICommandListImmediate&) mutable {
-				RenderState.BackgroundTick();
+			ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)(
+			[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
+			{
+				RenderState.BackgroundTick(RHICmdList);
 			});
 		}
 	}
@@ -1585,11 +1587,11 @@ void FScene::BackgroundTick()
 	}
 }
 
-void FSceneRenderState::BackgroundTick()
+void FSceneRenderState::BackgroundTick(FRHICommandList& RHICmdList)
 {
 	if (IrradianceCache->CurrentRevision != LightmapRenderer->GetCurrentRevision())
 	{
-		IrradianceCache = MakeUnique<FIrradianceCache>(Settings->IrradianceCacheQuality, Settings->IrradianceCacheSpacing, Settings->IrradianceCacheCornerRejection);
+		IrradianceCache = MakeUnique<FIrradianceCache>(RHICmdList, Settings->IrradianceCacheQuality, Settings->IrradianceCacheSpacing, Settings->IrradianceCacheCornerRejection);
 		IrradianceCache->CurrentRevision = LightmapRenderer->GetCurrentRevision();
 	}
 

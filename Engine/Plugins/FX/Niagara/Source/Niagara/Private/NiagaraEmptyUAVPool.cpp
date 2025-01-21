@@ -65,13 +65,16 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 
 		// Initialize the UAV
 		const TCHAR* ResourceName = TEXT("FNiagaraGpuComputeDispatch::EmptyUAV");
-		FRHIResourceCreateInfo CreateInfo(ResourceName);
 		switch ( Type )
 		{
 			case ENiagaraEmptyUAVType::Buffer:
 			{
-				const uint32 BytesPerElement = GPixelFormats[Format].BlockBytes;
-				NewUAV.Buffer = RHICmdList.CreateVertexBuffer(BytesPerElement, BUF_UnorderedAccess | BUF_ShaderResource, CreateInfo);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex(ResourceName, GPixelFormats[Format].BlockBytes)
+					.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+					.DetermineInitialState();
+
+				NewUAV.Buffer = RHICmdList.CreateBuffer(CreateDesc);
 				NewUAV.UAV = RHICmdList.CreateUnorderedAccessView(
 					NewUAV.Buffer, 
 					FRHIViewDesc::CreateBufferUAV()

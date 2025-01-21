@@ -24,15 +24,14 @@ public:
 	 */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const uint32 Size = sizeof(FVector2f) * 4;
-
 		// create a static vertex buffer
-		FRHIResourceCreateInfo CreateInfo(TEXT("FNullSubUVCutoutVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-		void* BufferData = RHICmdList.LockBuffer(VertexBufferRHI, 0, Size, RLM_WriteOnly);
-		FMemory::Memzero(BufferData, Size);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector2f>(TEXT("FNullSubUVCutoutVertexBuffer"), 4)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+			.SetInitActionZeroData();
 
+		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 			VertexBufferRHI,
 			FRHIViewDesc::CreateBufferSRV()

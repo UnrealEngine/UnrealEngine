@@ -11,21 +11,25 @@
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FIrradianceCachingParameters, "IrradianceCachingParameters");
 IMPLEMENT_GLOBAL_SHADER(FVisualizeIrradianceCachePS, "/Plugin/GPULightmass/Private/IrradianceCacheVisualization.usf", "VisualizeIrradianceCachePS", SF_Pixel);
 
-FIrradianceCache::FIrradianceCache(int32 Quality, float Spacing, float CornerRejection)
+FIrradianceCache::FIrradianceCache(FRHICommandList& RHICmdList, int32 Quality, float Spacing, float CornerRejection)
 {
 	uint32 IrradianceCacheTotalBytes = 0;
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FIrradianceCache"));
-		IrradianceCacheRecords = RHICmdList.CreateStructuredBuffer(sizeof(FVector4f), sizeof(FVector4f) * IrradianceCacheMaxSize, BUF_UnorderedAccess | BUF_ShaderResource, CreateInfo);
+		const FRHIBufferCreateDesc RecordsDesc =
+			FRHIBufferCreateDesc::CreateStructured<FVector4>(TEXT("FIrradianceCache"), IrradianceCacheMaxSize)
+			.AddUsage(BUF_UnorderedAccess | BUF_ShaderResource);
+		IrradianceCacheRecords = RHICmdList.CreateBuffer(RecordsDesc);
 		IrradianceCacheRecordsUAV = RHICmdList.CreateUnorderedAccessView(IrradianceCacheRecords, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(IrradianceCacheRecords));
-		IrradianceCacheRecordBackfaceHits = RHICmdList.CreateStructuredBuffer(sizeof(FVector4f), sizeof(FVector4f) * IrradianceCacheMaxSize, BUF_UnorderedAccess | BUF_ShaderResource, CreateInfo);
+
+		const FRHIBufferCreateDesc RecordBackfaceHitsDesc =
+			FRHIBufferCreateDesc::CreateStructured<FVector4>(TEXT("FIrradianceCache"), IrradianceCacheMaxSize)
+			.AddUsage(BUF_UnorderedAccess | BUF_ShaderResource);
+		IrradianceCacheRecordBackfaceHits = RHICmdList.CreateBuffer(RecordBackfaceHitsDesc);
 		IrradianceCacheRecordBackfaceHitsUAV = RHICmdList.CreateUnorderedAccessView(IrradianceCacheRecordBackfaceHits, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(IrradianceCacheRecordBackfaceHits));
 		
-		IrradianceCacheTotalBytes += sizeof(FVector4f) * IrradianceCacheMaxSize;
-		IrradianceCacheTotalBytes += sizeof(FVector4f) * IrradianceCacheMaxSize;
+		IrradianceCacheTotalBytes += RecordsDesc.Size;
+		IrradianceCacheTotalBytes += RecordBackfaceHitsDesc.Size;
 
 		RHICmdList.ClearUAVUint(IrradianceCacheRecordsUAV, FUintVector4(0, 0, 0, 0));
 		RHICmdList.ClearUAVUint(IrradianceCacheRecordBackfaceHitsUAV, FUintVector4(0, 0, 0, 0));

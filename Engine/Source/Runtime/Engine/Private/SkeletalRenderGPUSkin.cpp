@@ -18,6 +18,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderCore.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "RHIResourceUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkeletalGPUSkinMesh, Warning, All);
 
@@ -147,39 +148,25 @@ void FMorphVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	// LOD of the skel mesh is used to find number of vertices in buffer
 	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData->LODRenderData[LODIdx];
 
-	// Create the buffer rendering resource
-	uint32 Size = LodData.GetNumVertices() * sizeof(FMorphGPUSkinVertex);
-	FRHIResourceCreateInfo CreateInfo(TEXT("MorphVertexBuffer"));
-
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const bool bUseGPUMorphTargets = UseGPUMorphTargets(FeatureLevel);
 	bUsesComputeShader = bUseGPUMorphTargets;
 
-	EBufferUsageFlags Flags = bUseGPUMorphTargets ? (EBufferUsageFlags)(BUF_Static | BUF_UnorderedAccess) : BUF_Dynamic;
-
-	// BUF_ShaderResource is needed for Morph support of the SkinCache
-	Flags = (EBufferUsageFlags)(Flags | BUF_ShaderResource);
-
-	VertexBufferRHI = RHICmdList.CreateVertexBuffer(Size, Flags, CreateInfo);
-	VertexBufferRHI->SetOwnerName(GetOwnerName());
-	SRVValue = RHICmdList.CreateShaderResourceView(
-		VertexBufferRHI, 
-		FRHIViewDesc::CreateBufferSRV()
-			.SetType(FRHIViewDesc::EBufferType::Typed)
-			.SetFormat(PF_R32_FLOAT));
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FMorphGPUSkinVertex>(TEXT("MorphVertexBuffer"), LodData.GetNumVertices())
+		// EBufferUsageFlags::ShaderResource is needed for Morph support of the SkinCache
+		.AddUsage(EBufferUsageFlags::ShaderResource)
+		.AddUsage(bUseGPUMorphTargets ? (EBufferUsageFlags)(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess) : EBufferUsageFlags::Dynamic)
+		.SetOwnerName(GetOwnerName())
+		.DetermineInitialState();
 
 	if (!bUseGPUMorphTargets)
 	{
-		// Lock the buffer.
-		void* BufferData = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FMorphGPUSkinVertex)*LodData.GetNumVertices(), RLM_WriteOnly);
-		FMorphGPUSkinVertex* Buffer = (FMorphGPUSkinVertex*)BufferData;
-		FMemory::Memzero(&Buffer[0], sizeof(FMorphGPUSkinVertex)*LodData.GetNumVertices());
-		// Unlock the buffer.
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		VertexBufferRHI = UE::RHIResourceUtils::CreateBufferZeroed(RHICmdList, CreateDesc);
 		bNeedsInitialClear = false;
 	}
 	else
 	{
+		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		UAVValue = RHICmdList.CreateUnorderedAccessView(
 			VertexBufferRHI, 
 			FRHIViewDesc::CreateBufferUAV()
@@ -187,6 +174,12 @@ void FMorphVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetFormat(PF_R32_UINT));
 		bNeedsInitialClear = true;
 	}
+
+	SRVValue = RHICmdList.CreateShaderResourceView(
+		VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_FLOAT));
 
 	// hasn't been updated yet
 	bHasBeenUpdated = false;

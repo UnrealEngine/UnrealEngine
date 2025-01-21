@@ -426,13 +426,17 @@ public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		// Create the texture RHI.
-		FRHIResourceCreateInfo CreateInfo(TEXT("JitterOffsetVertexBuffer"));
-
 		const int32 NumMSAASamples = 2 + 4 + 8 + 16;
 		const int32 NumFloats = 2 * (NumHaltonSamples + NumMSAASamples);
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(float) * NumFloats, BUF_Static | BUF_ShaderResource, CreateInfo);
 
-		float* BufferData = (float*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(float) * NumFloats, RLM_WriteOnly);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<float>(TEXT("JitterOffsetVertexBuffer"), NumFloats)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitActionInitializer()
+			.DetermineInitialState();
+
+		TRHIBufferInitializer<float> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+		float* BufferData = Initializer.GetWritableData();
 		
 		// Halton
 		for (int32 i = 0; i < NumHaltonSamples; ++i)
@@ -460,7 +464,7 @@ public:
 			}
 		}
 
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		VertexBufferRHI = Initializer.Finalize();
 	}
 
 	static constexpr int32 GetMSAADataOffset(int32 NumSamples)

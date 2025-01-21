@@ -302,15 +302,16 @@ class FDummyFloatBuffer : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("DummyFloatBuffer"));
-
+		// Create the texture RHI.
 		const int32 NumFloats = 4;
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(float)*NumFloats, BUF_Static | BUF_ShaderResource, CreateInfo);
 
-		float* BufferData = (float*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(float)*NumFloats, RLM_WriteOnly);
-		FMemory::Memzero(BufferData, sizeof(float)*NumFloats);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("DummyFloatBuffer"), sizeof(float) * NumFloats)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.DetermineInitialState()
+			.SetInitActionZeroData();
+
+		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
@@ -486,10 +487,15 @@ void FStaticMeshInstanceBuffer::CreateVertexBuffer(FRHICommandListBase& RHICmdLi
 	check(InResourceArray);
 	check(InResourceArray->GetResourceDataSize() > 0);
 
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FStaticMeshInstanceBuffer"), InResourceArray->GetResourceDataSize())
+		.AddUsage(InUsage)
+		.SetInitActionResourceArray(InResourceArray)
+		.DetermineInitialState();
+
 	// TODO: possibility over allocated the vertex buffer when we support partial update for when working in the editor
-	FRHIResourceCreateInfo CreateInfo(TEXT("FStaticMeshInstanceBuffer"), InResourceArray);
-	OutVertexBufferRHI = RHICmdList.CreateVertexBuffer(InResourceArray->GetResourceDataSize(), InUsage, CreateInfo);
-	
+	OutVertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+
 	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
 		OutInstanceSRV = RHICmdList.CreateShaderResourceView(

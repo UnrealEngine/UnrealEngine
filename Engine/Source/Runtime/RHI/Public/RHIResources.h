@@ -107,7 +107,7 @@ public:
 
 	inline ERHIResourceType GetType() const { return ResourceType; }
 
-	FName GetOwnerName() const
+	FORCEINLINE FName GetOwnerName() const
 	{
 #if RHI_ENABLE_RESOURCE_INFO
 		return OwnerName;
@@ -115,7 +115,8 @@ public:
 		return NAME_None;
 #endif
 	}
-	void SetOwnerName(FName InOwnerName)
+
+	FORCEINLINE void SetOwnerName(FName InOwnerName)
 	{
 #if RHI_ENABLE_RESOURCE_INFO
 		OwnerName = InOwnerName;
@@ -364,8 +365,11 @@ struct FClearValueBinding
 	static RHI_API const FClearValueBinding DefaultNormal8Bit;
 };
 
-struct FRHIResourceCreateInfo
+struct UE_DEPRECATED(5.6, "FRHIResourceCreateInfo is no longer used. Please use FRHIBufferCreateDesc or FRHITextureCreateDesc.") FRHIResourceCreateInfo
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRHIResourceCreateInfo() = default;
+
 	FRHIResourceCreateInfo(const TCHAR* InDebugName)
 		: DebugName(InDebugName)
 	{
@@ -373,13 +377,10 @@ struct FRHIResourceCreateInfo
 	}
 
 	// for CreateTexture calls
-	UE_DEPRECATED(5.5, "Please use FRHITextureCreateDesc for creating Textures with Bulk Data")
 	FRHIResourceCreateInfo(const TCHAR* InDebugName, FResourceBulkDataInterface* InBulkData)
 		: FRHIResourceCreateInfo(InDebugName)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		BulkData = InBulkData;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// for CreateBuffer calls
@@ -389,23 +390,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ResourceArray = InResourceArray;
 	}
 
-	UE_DEPRECATED(5.5, "Please use FRHITextureCreateDesc for creating Textures with a Clear Value Binding")
 	FRHIResourceCreateInfo(const TCHAR* InDebugName, const FClearValueBinding& InClearValueBinding)
 		: FRHIResourceCreateInfo(InDebugName)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ClearValueBinding = InClearValueBinding;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	UE_DEPRECATED(5.5, "Please use FRHITextureCreateDesc for creating Textures with Ext Data")
 	FRHIResourceCreateInfo(uint32 InExtData)
 		: FRHIResourceCreateInfo(TEXT(""))
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ExtData = InExtData;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FName GetTraceClassName() const									{ const static FLazyName FRHIBufferName(TEXT("FRHIBuffer")); return (ClassName == NAME_None) ? FRHIBufferName : ClassName; }
 
@@ -414,6 +410,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FResourceBulkDataInterface* BulkData = nullptr;
 
 	// for CreateBuffer calls
+	UE_DEPRECATED(5.6, "Please use FRHIBufferCreateDesc for creating buffers with Resource Arrays")
 	FResourceArrayUploadInterface* ResourceArray = nullptr;
 
 	// for binding clear colors to render targets.
@@ -1320,12 +1317,6 @@ private:
 class FRHIViewableResource : public FRHIResource
 {
 public:
-	// TODO (RemoveUnknowns) remove once FRHIBufferCreateDesc contains initial access.
-	void SetTrackedAccess_Unsafe(ERHIAccess Access)
-	{
-		TrackedAccess = Access;
-	}
-
 	ERHIAccess GetTrackedAccess_Unsafe() const
 	{
 		return TrackedAccess.GetResourceState();
@@ -1355,7 +1346,8 @@ protected:
 	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess, uint16 SubResourceCount)
 		: FRHIResource(InResourceType)
 		, TrackedAccess(InAccess, SubResourceCount)
-	{}
+	{
+	}
 
 	virtual void SetTrackedAccessFromContext(ERHIAccess Access)
 	{
@@ -1384,33 +1376,259 @@ private:
 
 struct FRHIBufferDesc
 {
-	uint32 Size{};
-	uint32 Stride{};
-	EBufferUsageFlags Usage{};
+	/** Size of the buffer memory, in bytes */
+	uint32 Size = 0;
+
+	/** Distance in bytes between elements of the buffer */
+	uint32 Stride = 0;
+
+	/** Flags describing the usage of the buffer */
+	EBufferUsageFlags Usage = EBufferUsageFlags::None;
+
+	/* A mask representing which GPUs to create the resource on, in a multi-GPU system. */
+	FRHIGPUMask GPUMask = FRHIGPUMask::All();
 
 	FRHIBufferDesc() = default;
 	FRHIBufferDesc(uint32 InSize, uint32 InStride, EBufferUsageFlags InUsage)
 		: Size  (InSize)
 		, Stride(InStride)
 		, Usage (InUsage)
-	{}
+	{
+	}
+	FRHIBufferDesc(uint32 InSize, uint32 InStride, EBufferUsageFlags InUsage, FRHIGPUMask InGPUMask)
+		: Size   (InSize)
+		, Stride (InStride)
+		, Usage  (InUsage)
+		, GPUMask(InGPUMask)
+	{
+	}
 
 	static FRHIBufferDesc Null()
 	{
-		return FRHIBufferDesc(0, 0, BUF_NullResource);
+		return FRHIBufferDesc(0, 0, EBufferUsageFlags::NullResource);
 	}
 
 	bool IsNull() const
 	{
-		if (EnumHasAnyFlags(Usage, BUF_NullResource))
+		if (EnumHasAnyFlags(Usage, EBufferUsageFlags::NullResource))
 		{
 			// The null resource descriptor should have its other fields zeroed, and no additional flags.
-			check(Size == 0 && Stride == 0 && Usage == BUF_NullResource);
+			check(Size == 0 && Stride == 0 && Usage == EBufferUsageFlags::NullResource);
 			return true;
 		}
 
 		return false;
 	}
+
+	friend uint32 GetTypeHash(const FRHIBufferDesc& Desc)
+	{
+		uint32 Hash = GetTypeHash(Desc.Size);
+		Hash = HashCombine(Hash, GetTypeHash(Desc.Stride));
+		Hash = HashCombine(Hash, GetTypeHash(Desc.Usage));
+		Hash = HashCombine(Hash, GetTypeHash(Desc.GPUMask.GetNative()));
+		return Hash;
+	}
+
+	bool operator==(const FRHIBufferDesc& Other) const
+	{
+		return Size == Other.Size
+			&& Stride == Other.Stride
+			&& Usage == Other.Usage
+			&& GPUMask == Other.GPUMask;
+	}
+
+	bool operator!=(const FRHIBufferDesc& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	FRHIBufferDesc& operator=(const FRHIBufferDesc& Other)
+	{
+		Size    = Other.Size;
+		Stride  = Other.Stride;
+		Usage   = Other.Usage;
+		GPUMask = Other.GPUMask;
+
+		return *this;
+	}
+};
+
+RHI_API ERHIAccess RHIGetDefaultResourceState(EBufferUsageFlags InUsage, bool bInHasInitialData);
+
+enum class ERHIBufferInitAction
+{
+	// Default for the RHI, data can be "undefined"
+	Default,
+
+	// Zero all buffer data
+	Zeroed,
+
+	// Upload data from a provided FResourceArrayUploadInterface. This data will be discarded after it's used.
+	ResourceArray,
+
+	// Caller will use FRHIBufferInitializer to set the initial buffer contents.
+	Initializer,
+};
+
+struct FRHIBufferCreateDesc : public FRHIBufferDesc
+{
+	static FRHIBufferCreateDesc Create(const TCHAR* InDebugName, EBufferUsageFlags InUsage)
+	{
+		return FRHIBufferCreateDesc(InDebugName, InUsage);
+	}
+
+	static FRHIBufferCreateDesc Create(const TCHAR* InDebugName, uint32 InSize, uint32 InStride, EBufferUsageFlags InUsage)
+	{
+		return FRHIBufferCreateDesc(InDebugName, InSize, InStride, InUsage);
+	}
+	
+	static FRHIBufferCreateDesc Create(const TCHAR* InDebugName, const FRHIBufferDesc& InDesc)
+	{
+		return FRHIBufferCreateDesc(InDebugName, InDesc);
+	}
+
+	static FRHIBufferCreateDesc CreateNull(const TCHAR* InDebugName)
+	{
+		return Create(InDebugName, 0, 0, EBufferUsageFlags::NullResource);
+	}
+
+	static FRHIBufferCreateDesc CreateVertex(const TCHAR* InDebugName)
+	{
+		return Create(InDebugName, EBufferUsageFlags::VertexBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateVertex(const TCHAR* InDebugName, uint32 InSize)
+	{
+		return Create(InDebugName, InSize, 0, EBufferUsageFlags::VertexBuffer);
+	}
+
+	template<typename TVertexType>
+	static FRHIBufferCreateDesc CreateVertex(const TCHAR* InDebugName, uint32 InCount)
+	{
+		return Create(InDebugName, InCount * sizeof(TVertexType), 0, EBufferUsageFlags::VertexBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateIndex(const TCHAR* InDebugName)
+	{
+		return Create(InDebugName, EBufferUsageFlags::IndexBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateIndex(const TCHAR* InDebugName, uint32 InSize, uint32 InStride)
+	{
+		return Create(InDebugName, InSize, InStride, EBufferUsageFlags::IndexBuffer);
+	}
+
+	template<typename TIndexType>
+	static FRHIBufferCreateDesc CreateIndex(const TCHAR* InDebugName, uint32 InCount)
+	{
+		return Create(InDebugName, InCount * sizeof(TIndexType), sizeof(TIndexType), EBufferUsageFlags::IndexBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateStructured(const TCHAR* InDebugName)
+	{
+		return Create(InDebugName, EBufferUsageFlags::StructuredBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateStructured(const TCHAR* InDebugName, uint32 InSize, uint32 InStride)
+	{
+		return Create(InDebugName, InSize, InStride, EBufferUsageFlags::StructuredBuffer);
+	}
+
+	template<typename TStructureType>
+	static FRHIBufferCreateDesc CreateStructured(const TCHAR* InDebugName, uint32 InCount)
+	{
+		return Create(InDebugName, InCount * sizeof(TStructureType), sizeof(TStructureType), EBufferUsageFlags::StructuredBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateByteAddress(const TCHAR* InDebugName)
+	{
+		return Create(InDebugName, EBufferUsageFlags::ByteAddressBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateByteAddress(const TCHAR* InDebugName, uint32 InSize, uint32 InStride)
+	{
+		return Create(InDebugName, InSize, InStride, EBufferUsageFlags::ByteAddressBuffer);
+	}
+
+	static FRHIBufferCreateDesc CreateUniform(const TCHAR* InDebugName)
+	{
+		return Create(InDebugName, EBufferUsageFlags::UniformBuffer);
+	}
+
+	FRHIBufferCreateDesc() = default;
+
+	FRHIBufferCreateDesc(const TCHAR* InDebugName, EBufferUsageFlags InUsage)
+		: DebugName(InDebugName)
+	{
+		Usage = InUsage;
+	}
+
+	FRHIBufferCreateDesc(const TCHAR* InDebugName, uint32 InSize, uint32 InStride, EBufferUsageFlags InUsage)
+		: FRHIBufferDesc(InSize, InStride, InUsage)
+		, DebugName(InDebugName)
+	{
+	}
+
+	FRHIBufferCreateDesc(const TCHAR* InDebugName, const FRHIBufferDesc& InOtherDesc)
+		: FRHIBufferDesc(InOtherDesc)
+		, DebugName(InDebugName)
+	{
+	}
+
+	FRHIBufferCreateDesc& SetSize(uint32 InSize)              { Size   = InSize;     return *this; }
+	FRHIBufferCreateDesc& SetStride(uint32 InStride)          { Stride = InStride;   return *this; }
+	FRHIBufferCreateDesc& SetUsage(EBufferUsageFlags InUsage) { Usage  = InUsage;    return *this; }
+	FRHIBufferCreateDesc& AddUsage(EBufferUsageFlags InUsage) { Usage |= InUsage;    return *this; }
+	FRHIBufferCreateDesc& SetGPUMask(FRHIGPUMask InGPUMask)   { GPUMask = InGPUMask; return *this; }
+
+	FRHIBufferCreateDesc& SetDebugName(const TCHAR* InDebugName)           { DebugName = InDebugName;       return *this; }
+	FRHIBufferCreateDesc& SetInitialState(ERHIAccess InInitialState)       { InitialState = InInitialState; return *this; }
+	FRHIBufferCreateDesc& DetermineInitialState()                          { if (InitialState == ERHIAccess::Unknown) InitialState = RHIGetDefaultResourceState(Usage, false); return *this; }
+	FRHIBufferCreateDesc& SetInitAction(ERHIBufferInitAction InInitAction) { InitAction = InInitAction;     return *this; }
+	FRHIBufferCreateDesc& SetClassName(const FName& InClassName)           { ClassName = InClassName;       return *this; }
+	FRHIBufferCreateDesc& SetOwnerName(const FName& InOwnerName)           { OwnerName = InOwnerName;       return *this; }
+
+	FRHIBufferCreateDesc& SetInitActionNone()
+	{
+		return SetInitAction(ERHIBufferInitAction::Default);
+	}
+	FRHIBufferCreateDesc& SetInitActionZeroData()
+	{
+		return SetInitAction(ERHIBufferInitAction::Zeroed);
+	}
+	FRHIBufferCreateDesc& SetInitActionInitializer()
+	{
+		return SetInitAction(ERHIBufferInitAction::Initializer);
+	}
+	FRHIBufferCreateDesc& SetInitActionResourceArray(FResourceArrayUploadInterface* InInitialData)
+	{
+		InitialData = InInitialData;
+		return SetInitAction(ERHIBufferInitAction::ResourceArray);
+	}
+
+	FName GetTraceClassName() const
+	{
+		const static FLazyName FRHIBufferName(TEXT("FRHIBuffer"));
+		return (ClassName == NAME_None) ? FRHIBufferName : ClassName;
+	}
+
+	/* A friendly name for the resource. */
+	const TCHAR* DebugName = nullptr;
+
+	/* Provider of initial data for the buffer. InitialData->Discard() will be called after the data is read. */
+	FResourceArrayUploadInterface* InitialData = nullptr;
+
+	/* The RHI access state that the resource will be created in. */
+	ERHIAccess InitialState = ERHIAccess::Unknown;
+
+	/* Tells how to initialize (or not) the buffer's data. */
+	ERHIBufferInitAction InitAction = ERHIBufferInitAction::Default;
+
+	/* The owner class of FRHIBuffer used for Insight asset metadata tracing */
+	FName ClassName = NAME_None;
+
+	/* The owner name used for Insight asset metadata tracing */
+	FName OwnerName = NAME_None;
 };
 
 class FRHIBuffer : public FRHIViewableResource
@@ -1420,25 +1638,47 @@ class FRHIBuffer : public FRHIViewableResource
 {
 public:
 	/** Initialization constructor. */
-	FRHIBuffer(FRHIBufferDesc const& InDesc)
-		: FRHIViewableResource(RRT_Buffer, ERHIAccess::Unknown /* TODO (RemoveUnknowns): Use InitialAccess from descriptor after refactor. */,  1)
-		, Desc(InDesc)
-	{}
+	FRHIBuffer(const FRHIBufferCreateDesc& InCreateDesc)
+		: FRHIViewableResource(RRT_Buffer, InCreateDesc.InitialState, 1)
+		, Desc(InCreateDesc)
+	{
+#if RHI_ENABLE_RESOURCE_INFO
+		if (InCreateDesc.DebugName)
+		{
+			Name = InCreateDesc.DebugName;
+		}
 
-	FRHIBufferDesc const& GetDesc() const { return Desc; }
+		SetOwnerName(InCreateDesc.OwnerName);
+#endif
+	}
+
+	const FRHIBufferDesc& GetDesc() const
+	{
+		return Desc;
+	}
 
 	/** @return The number of bytes in the buffer. */
-	uint32 GetSize() const { return Desc.Size; }
+	uint32 GetSize() const
+	{
+		return Desc.Size;
+	}
 
 	/** @return The stride in bytes of the buffer. */
-	uint32 GetStride() const { return Desc.Stride; }
+	uint32 GetStride() const
+	{
+		return Desc.Stride;
+	}
 
 	/** @return The usage flags used to create the buffer. */
-	EBufferUsageFlags GetUsage() const { return Desc.Usage; }
+	EBufferUsageFlags GetUsage() const
+	{
+		return Desc.Usage;
+	}
 
-	void SetName(const FName& InName) { Name = InName; }
-
-	virtual uint32 GetParentGPUIndex() const { return 0; }
+	void SetName(const FName& InName)
+	{
+		Name = InName;
+	}
 
 #if ENABLE_RHI_VALIDATION
 	virtual RHIValidation::FResource* GetValidationTrackerResource() final override
@@ -1448,12 +1688,6 @@ public:
 #endif
 
 protected:
-	// Used by RHI implementations that may adjust internal usage flags during object construction.
-	void SetUsage(EBufferUsageFlags InUsage)
-	{
-		Desc.Usage = InUsage;
-	}
-
 	void TakeOwnership(FRHIBuffer& Other)
 	{
 		FRHIViewableResource::TakeOwnership(Other);
@@ -5344,30 +5578,7 @@ public:
 };
 
 /** Descriptor used to create a buffer resource */
-struct FRHIBufferCreateInfo
-{
-	bool operator == (const FRHIBufferCreateInfo& Other) const
-	{
-		return (
-			Size == Other.Size &&
-			Stride == Other.Stride &&
-			Usage == Other.Usage);
-	}
-
-	bool operator != (const FRHIBufferCreateInfo& Other) const
-	{
-		return !(*this == Other);
-	}
-
-	/** Total size of the buffer. */
-	uint32 Size = 1;
-
-	/** Stride in bytes */
-	uint32 Stride = 1;
-
-	/** Bitfields describing the uses of that buffer. */
-	EBufferUsageFlags Usage = BUF_None;
-};
+using FRHIBufferCreateInfo = FRHIBufferDesc;
 
 struct FRHIBufferSRVCreateInfo
 {

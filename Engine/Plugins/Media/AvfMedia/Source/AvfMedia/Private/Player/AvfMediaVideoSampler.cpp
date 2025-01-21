@@ -269,7 +269,7 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 
 					SetShaderParametersLegacyPS(RHICmdList, PixelShader, YTex, UVTex, *ColorTransform, MediaShaders::YUVOffset8bits, true);
 
-					FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer();
+					FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
 					RHICmdList.SetStreamSource(0, VertexBuffer, 0);
 					RHICmdList.SetViewport(0, 0, 0.0f, YWidth, YHeight, 1.0f);
 

@@ -993,10 +993,12 @@ namespace VirtualHeightfieldMesh
 	void InitializeInstanceBuffers(FRHICommandListBase& RHICmdList, FDrawInstanceBuffers& InBuffers)
 	{
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("VirtualHeightfieldMesh.InstanceBuffer"));
-			const int32 InstanceSize = sizeof(VirtualHeightfieldMesh::QuadRenderInstance);
-			const int32 InstanceBufferSize = CVarVHMMaxRenderItems.GetValueOnRenderThread() * InstanceSize;
-			InBuffers.InstanceBuffer = RHICmdList.CreateStructuredBuffer(InstanceSize, InstanceBufferSize, BUF_UnorderedAccess|BUF_ShaderResource, ERHIAccess::SRVMask, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateStructured<VirtualHeightfieldMesh::QuadRenderInstance>(TEXT("VirtualHeightfieldMesh.InstanceBuffer"), CVarVHMMaxRenderItems.GetValueOnRenderThread())
+				.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+				.SetInitialState(ERHIAccess::SRVMask);
+
+			InBuffers.InstanceBuffer = RHICmdList.CreateBuffer(CreateDesc);
 			InBuffers.InstanceBufferUAV = RHICmdList.CreateUnorderedAccessView(
 				InBuffers.InstanceBuffer, 
 				FRHIViewDesc::CreateBufferUAV()
@@ -1004,8 +1006,12 @@ namespace VirtualHeightfieldMesh
 			InBuffers.InstanceBufferSRV = RHICmdList.CreateShaderResourceView(InBuffers.InstanceBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InBuffers.InstanceBuffer));
 		}
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("VirtualHeightfieldMesh.InstanceIndirectArgsBuffer"));
-			InBuffers.IndirectArgsBuffer = RHICmdList.CreateVertexBuffer(5 * sizeof(uint32), BUF_UnorderedAccess|BUF_DrawIndirect, ERHIAccess::IndirectArgs, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("VirtualHeightfieldMesh.InstanceIndirectArgsBuffer"), 5)
+				.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::DrawIndirect)
+				.SetInitialState(ERHIAccess::IndirectArgs);
+
+			InBuffers.IndirectArgsBuffer = RHICmdList.CreateBuffer(CreateDesc);
 			InBuffers.IndirectArgsBufferUAV = RHICmdList.CreateUnorderedAccessView(
 				InBuffers.IndirectArgsBuffer, 
 				FRHIViewDesc::CreateBufferUAV()

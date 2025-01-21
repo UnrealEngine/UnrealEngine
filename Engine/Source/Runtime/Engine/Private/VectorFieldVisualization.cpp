@@ -16,6 +16,7 @@
 #include "FXSystem.h"
 #include "MeshMaterialShader.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RHIResourceUtils.h"
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVectorFieldVisualizationParameters,"VectorFieldVis");
 
@@ -79,6 +80,12 @@ public:
 };
 TGlobalResource<FVectorFieldVisualizationVertexDeclaration> GVectorFieldVisualizationVertexDeclaration;
 
+const FVector4f GDummyVertexBufferData[2] =
+{
+	FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+	FVector4f(1.0f, 1.0f, 1.0f, 1.0f),
+};
+
 /**
  * A dummy vertex buffer to bind when visualizing vector fields. This prevents
  * some D3D debug warnings about zero-element input layouts but is not strictly
@@ -87,15 +94,9 @@ TGlobalResource<FVectorFieldVisualizationVertexDeclaration> GVectorFieldVisualiz
 class FDummyVertexBuffer : public FVertexBuffer
 {
 public:
-
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FDummyVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FVector4f) * 2, BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		FVector4f* DummyContents = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 2, RLM_WriteOnly);
-		DummyContents[0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		DummyContents[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("FDummyVertexBuffer"), BUF_Static, MakeConstArrayView(GDummyVertexBufferData));
 	}
 };
 TGlobalResource<FDummyVertexBuffer> GDummyVertexBuffer;

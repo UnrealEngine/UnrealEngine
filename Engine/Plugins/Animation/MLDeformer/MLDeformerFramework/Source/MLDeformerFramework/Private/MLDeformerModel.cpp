@@ -26,17 +26,21 @@ namespace UE::MLDeformer
 	{
 		if (VertexMap.Num() > 0)
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("UMLDeformerModel::FVertexMapBuffer"));
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("UMLDeformerModel::FVertexMapBuffer"), VertexMap.Num())
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+				.DetermineInitialState()
+				.SetInitActionInitializer();
 
-			VertexBufferRHI = RHICmdList.CreateVertexBuffer(VertexMap.Num() * sizeof(uint32), BUF_Static | BUF_ShaderResource, CreateInfo);
-			uint32* Data = reinterpret_cast<uint32*>(RHICmdList.LockBuffer(VertexBufferRHI, 0, VertexMap.Num() * sizeof(uint32), RLM_WriteOnly));
+			TRHIBufferInitializer<uint32> InitialData = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 			for (int32 Index = 0; Index < VertexMap.Num(); ++Index)
 			{
-				Data[Index] = static_cast<uint32>(VertexMap[Index]);
+				InitialData[Index] = static_cast<uint32>(VertexMap[Index]);
 			}
-			RHICmdList.UnlockBuffer(VertexBufferRHI);
 			VertexMap.Empty();
 
+			VertexBufferRHI = InitialData.Finalize();
 			ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
 				VertexBufferRHI, 
 				FRHIViewDesc::CreateBufferSRV()

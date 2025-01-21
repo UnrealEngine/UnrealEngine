@@ -120,13 +120,17 @@ public:
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("DefaultGeometryCacheVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FVector4f) * 2, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-		FVector4f* DummyContents = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 2, RLM_WriteOnly);
-		DummyContents[0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		DummyContents[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("DefaultGeometryCacheVertexBuffer"), 2)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
 
+		TRHIBufferInitializer<FVector4f> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+		Initializer[0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		Initializer[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
+
+		VertexBufferRHI = Initializer.Finalize();
 		SRV = RHICmdList.CreateShaderResourceView(
 			VertexBufferRHI, 
 			FRHIViewDesc::CreateBufferSRV()
@@ -149,13 +153,17 @@ public:
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("DummyTangentBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FVector4f) * 2, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-		FVector4f* DummyContents = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 2, RLM_WriteOnly);
-		DummyContents[0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		DummyContents[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("DummyTangentBuffer"), 2)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
 
+		TRHIBufferInitializer<FVector4f> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+		Initializer[0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		Initializer[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
+
+		VertexBufferRHI = Initializer.Finalize();
 		SRV = RHICmdList.CreateShaderResourceView(
 			VertexBufferRHI, 
 			FRHIViewDesc::CreateBufferSRV()

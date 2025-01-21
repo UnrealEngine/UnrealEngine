@@ -3,6 +3,7 @@
 #include "ChaosFlesh/ChaosDeformableGPUBuffers.h"
 #include "ChaosFlesh/ChaosDeformableTypes.h"
 
+#include "RHIResourceUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFleshDeformerBuffers, Log, All);
 
@@ -44,15 +45,12 @@ void FFloatArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 {
     if (Array.Num() > 0)
     {
-        FRHIResourceCreateInfo CreateInfo(TEXT("UMLDeformerModel::FFloatArrayBufferWithSRV"));
-
-        VertexBufferRHI = RHICmdList.CreateVertexBuffer(Array.Num() * sizeof(float), BUF_Static | BUF_ShaderResource, CreateInfo);
-        float* Data = reinterpret_cast<float*>(RHICmdList.LockBuffer(VertexBufferRHI, 0, Array.Num() * sizeof(float), RLM_WriteOnly));
-        for (int32 Index = 0; Index < Array.Num(); ++Index)
-        {
-            Data[Index] = Array[Index];
-        }
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList,
+			TEXT("UMLDeformerModel::FFloatArrayBufferWithSRV"),
+			EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource,
+			MakeConstArrayView(Array)
+		);
 
 		if (bEmptyArray)
 		{
@@ -122,15 +120,13 @@ void FHalfArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 {
     if (Array.Num() > 0)
     {
-        FRHIResourceCreateInfo CreateInfo(TEXT("FHalfArrayBufferWithSRV"));
+		VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList,
+			TEXT("FHalfArrayBufferWithSRV"),
+			EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource,
+			MakeConstArrayView(Array)
+		);
 
-        VertexBufferRHI = RHICmdList.CreateVertexBuffer(Array.Num() * sizeof(FFloat16), BUF_Static | BUF_ShaderResource, CreateInfo);
-        FFloat16* Data = reinterpret_cast<FFloat16*>(RHICmdList.LockBuffer(VertexBufferRHI, 0, Array.Num() * sizeof(FFloat16), RLM_WriteOnly));
-        for (int32 Index = 0; Index < Array.Num(); ++Index)
-        {
-            Data[Index] = Array[Index];
-        }
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
         Array.Empty();
 
         ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
@@ -267,61 +263,73 @@ void FIndexArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
     if (BufferSize)
     {
         // Create the index buffer.
-        FRHIResourceCreateInfo CreateInfo(*GetFriendlyName());
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(BufferSize, BUF_Static | BUF_ShaderResource, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(*BufferName, BufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.DetermineInitialState()
+			.SetInitActionInitializer();
 
-        // Initialize the buffer.		
-        void* Buffer = RHICmdList.LockBuffer(VertexBufferRHI, 0, BufferSize, RLM_WriteOnly);
+        // Initialize the buffer.
 		
 		if (!bForce32 && bUint8)
         {
+			TRHIBufferInitializer<uint8> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 			// 0: 33 22 11 00
 			// 1: 77 66 55 44
 			// 2: 11 10 99 88
 
-            uint8* DestIndices8Bit = reinterpret_cast<uint8*>(Buffer);
 			int32 i = 0;
 			for (; i < NumIndices; i++)
             {
-                DestIndices8Bit[i] = static_cast<uint8>(Array[i] + Offset); // add offset, sub in shader
+				Initializer[i] = static_cast<uint8>(Array[i] + Offset); // add offset, sub in shader
             }
 			// Zero tailing unused space.
 			for (; i < NumSlots * 4; i++)
 			{
-				DestIndices8Bit[i] = 0;
+				Initializer[i] = 0;
 			}
+
+			VertexBufferRHI = Initializer.Finalize();
 		}
         else if (!bForce32 && bUint16)
         {
+			TRHIBufferInitializer<uint16> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 			// 0: 1111 0000
 			// 1: 3333 2222
 			// 2: 5555 4444
 			
-			uint16* DestIndices16Bit = reinterpret_cast<uint16*>(Buffer);
 			int32 i = 0;
 			for (; i < NumIndices; i++)
 			{
-				DestIndices16Bit[i] = static_cast<uint16>(Array[i] + Offset); // add offset, sub in shader
+				Initializer[i] = static_cast<uint16>(Array[i] + Offset); // add offset, sub in shader
 			}
 			// Zero tailing unused space.
 			for (; i < NumSlots * 2; i++)
 			{
-				DestIndices16Bit[i] = 0;
+				Initializer[i] = 0;
 			}
+
+			VertexBufferRHI = Initializer.Finalize();
 		}
         else // uint32
         {
-            uint32* DestIndices32Bit = reinterpret_cast<uint32*>(Buffer);
+			TRHIBufferInitializer<uint32> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 			for (int32 i = 0; i < NumIndices; i++)
 			{
-				DestIndices32Bit[i] = static_cast<uint32>(Array[i] + Offset); // add offset, sub in shader
+				Initializer[i] = static_cast<uint32>(Array[i] + Offset); // add offset, sub in shader
 			}
+
+			VertexBufferRHI = Initializer.Finalize();
         }
 
-#if WITH_EDITOR
+		// Commented out because we should not be reading from Mapped data
+#if WITH_EDITOR && 0
 		if (Local::CVarParam.bTestUnpacking)
 		{
-			uint32* Indices32Bit = reinterpret_cast<uint32*>(Buffer);
+			uint32* Indices32Bit = reinterpret_cast<uint32*>(InitialData.GetDataForWriting());
 			for (int32 i = 0; i < NumIndices; i++)
 			{
 				int32 UnpackedInt = static_cast<int>(UnpackUInt(Indices32Bit, i, DataStride, NumIndices)) - Offset; // sub offset for unpacking
@@ -334,7 +342,6 @@ void FIndexArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 		}
 #endif
 
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
         Array.Empty();
 
 		EPixelFormat Format = PF_R32_UINT;

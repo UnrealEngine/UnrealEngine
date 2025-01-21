@@ -751,7 +751,6 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 			{
 				TRefCountPtr<FRHITexture> RHITexture;
 				const FString TextureName = FString::Printf(TEXT("FMediaIOCorePlayerTexture %d"), Index);
-				FRHIResourceCreateInfo CreateInfo(*TextureName);
 
 				uint32 TextureWidth = VideoTrackFormat.Dim.X;
 				const uint32 TextureHeight = VideoTrackFormat.Dim.Y;

@@ -11,6 +11,7 @@
 #include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIUtilities.h"
+#include "RHIResourceUtils.h"
 
 class FUndistortImagePointsCS : public FGlobalShader
 {
@@ -78,21 +79,19 @@ namespace DistortionRenderingUtils
 				Parameters.DistortionMap = DistortionMapResource->TextureRHI;
 				Parameters.DistortionMapSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-				TResourceArray<FVector2f> InputPointsResourceArray;
-				InputPointsResourceArray.Reserve(NumPoints);
-				for (int32 Index = 0; Index < NumPoints; Index++)
-				{
-					InputPointsResourceArray.Add(Points[Index]);
-				}
-
 				TResourceArray<FVector2f> EmptyBuffer;
 				EmptyBuffer.AddZeroed(NumPoints);
 
 				const uint32 BufferSize = sizeof(FVector2f) * NumPoints;
 
 				// Create an SRV for the input buffer of image points
-				FRHIResourceCreateInfo CreateInfo(TEXT("ImagePointsInitialData"), &InputPointsResourceArray);
-				FBufferRHIRef InputPointsBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FVector2f), BufferSize, BUF_Static | BUF_ShaderResource, CreateInfo);
+				FBufferRHIRef InputPointsBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
+					RHICmdList,
+					TEXT("ImagePointsInitialData"),
+					EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource,
+					MakeConstArrayView(Points)
+				);
+
 				FShaderResourceViewRHIRef InputPointsSRV = RHICmdList.CreateShaderResourceView(InputPointsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InputPointsBuffer));
 				Parameters.InputPoints = InputPointsSRV;
 

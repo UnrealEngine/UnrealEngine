@@ -293,7 +293,7 @@ public:
 	// Matches other RHIs
 	static constexpr const uint32 MetalMaxNumBufferedFrames = 4;
 	
-	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, FRHIBufferDesc const& InBufferDesc, FRHIResourceCreateInfo& CreateInfo);
+	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray);
 	virtual ~FMetalRHIBuffer();
 	
 	bool RequiresTransferBuffer();

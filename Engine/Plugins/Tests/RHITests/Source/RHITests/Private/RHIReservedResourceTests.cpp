@@ -215,28 +215,43 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateBuffer(FRHICommandLi
 	// Simply try to create reserved buffers of different types and sizes to see if we hit any unexpected paths in the RHI
 
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("TestSmallReservedVertexBuffer"));
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(32768, BUF_ReservedResource | BUF_VertexBuffer, 4, ERHIAccess::CopyDest, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("TestSmallReservedVertexBuffer"), 32768)
+			.AddUsage(EBufferUsageFlags::ReservedResource)
+			.SetInitialState(ERHIAccess::CopyDest);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("TestSmallReservedUAV"));
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(32768, BUF_ReservedResource | BUF_UnorderedAccess | BUF_ShaderResource, 4, ERHIAccess::UAVGraphics, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("TestSmallReservedUAV"), 32768, 4, EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+			.AddUsage(EBufferUsageFlags::ReservedResource)
+			.SetInitialState(ERHIAccess::UAVGraphics);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("TestReservedVertexBuffer"));
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(32 * 1024 * 1024, BUF_ReservedResource | BUF_VertexBuffer, 4, ERHIAccess::CopyDest, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("TestReservedVertexBuffer"), 32 * 1024 * 1024)
+			.AddUsage(EBufferUsageFlags::ReservedResource)
+			.SetInitialState(ERHIAccess::CopyDest);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("TestReservedAccelerationStructureBuffer"));
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(32 * 1024 * 1024, BUF_ReservedResource | BUF_AccelerationStructure, 4, ERHIAccess::BVHWrite, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("TestReservedAccelerationStructureBuffer"), 32 * 1024 * 1024, 4, EBufferUsageFlags::AccelerationStructure)
+			.SetUsage(EBufferUsageFlags::ReservedResource)
+			.SetInitialState(ERHIAccess::BVHWrite);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("TestReservedRayTracingScratchBuffer"));
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(32 * 1024 * 1024, BUF_ReservedResource | BUF_RayTracingScratch, 4, ERHIAccess::UAVCompute, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("TestReservedRayTracingScratchBuffer"), 32 * 1024 * 1024, 4, EBufferUsageFlags::RayTracingScratch)
+			.AddUsage(EBufferUsageFlags::ReservedResource)
+			.SetInitialState(ERHIAccess::UAVCompute);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	return true;
@@ -313,11 +328,11 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CommitBuffer(FRHICommandLi
 	const int32 TileSizeInBytes = GRHIGlobals.ReservedResources.TileSizeInBytes;
 	const int32 BufferSizeInBytes = TileSizeInBytes * 128;
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("TestReservedBufferExplicitCommit"));
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("TestReservedBufferExplicitCommit"), BufferSizeInBytes, 4, EBufferUsageFlags::ReservedResource | EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::SourceCopy)
+		.SetInitialState(ERHIAccess::UAVCompute);
 
-	FBufferRHIRef Buffer = RHICmdList.CreateBuffer(BufferSizeInBytes,
-		BUF_ReservedResource | BUF_UnorderedAccess | BUF_ShaderResource | BUF_SourceCopy,
-		4, ERHIAccess::UAVCompute, CreateInfo);
+	FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 
 	FUnorderedAccessViewRHIRef BufferUAV = RHICmdList.CreateUnorderedAccessView(Buffer,
 		FRHIViewDesc::CreateBufferUAV()
@@ -356,11 +371,11 @@ bool FRHIReservedResourceTests::Test_ReservedResource_DecommitBuffer(FRHICommand
 	const int32 TileSizeInBytes = GRHIGlobals.ReservedResources.TileSizeInBytes;
 	const int32 BufferSizeInBytes = TileSizeInBytes * 128;
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("TestReservedBufferExplicitCommit"));
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("TestReservedBufferExplicitCommit"), BufferSizeInBytes, 4, EBufferUsageFlags::ReservedResource | EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::SourceCopy)
+		.SetInitialState(ERHIAccess::UAVCompute);
 
-	FBufferRHIRef Buffer = RHICmdList.CreateBuffer(BufferSizeInBytes,
-		BUF_ReservedResource | BUF_UnorderedAccess | BUF_ShaderResource | BUF_SourceCopy,
-		4, ERHIAccess::UAVCompute, CreateInfo);
+	FBufferRHIRef Buffer = RHICmdList.CreateBuffer(CreateDesc);
 
 	FUnorderedAccessViewRHIRef BufferUAV = RHICmdList.CreateUnorderedAccessView(Buffer,
 		FRHIViewDesc::CreateBufferUAV()

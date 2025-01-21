@@ -1975,23 +1975,31 @@ bool FOpenXRHMD::BuildOcclusionMesh(XrVisibilityMaskTypeKHR Type, int View, FHMD
 
 	FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("FOpenXRHMD"));
-	Mesh.VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FFilterVertex) * VisibilityMask.vertexCountOutput, BUF_Static, CreateInfo);
-	void* VertexBufferPtr = RHICmdList.LockBuffer(Mesh.VertexBufferRHI, 0, sizeof(FFilterVertex) * VisibilityMask.vertexCountOutput, RLM_WriteOnly);
-	FFilterVertex* Vertices = reinterpret_cast<FFilterVertex*>(VertexBufferPtr);
+	const FRHIBufferCreateDesc VertexCreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FFilterVertex>(TEXT("FOpenXRHMD"), VisibilityMask.vertexCountOutput)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitActionInitializer()
+		.DetermineInitialState();
+	TRHIBufferInitializer<FFilterVertex> VertexInitialData = RHICmdList.CreateBufferInitializer(VertexCreateDesc);
 
-	Mesh.IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint32), sizeof(uint32) * VisibilityMask.indexCountOutput, BUF_Static, CreateInfo);
-	void* IndexBufferPtr = RHICmdList.LockBuffer(Mesh.IndexBufferRHI, 0, sizeof(uint32) * VisibilityMask.indexCountOutput, RLM_WriteOnly);
+	const FRHIBufferCreateDesc IndexCreateDesc =
+		FRHIBufferCreateDesc::CreateIndex<uint32>(TEXT("FOpenXRHMD"), VisibilityMask.indexCountOutput)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitActionInitializer()
+		.DetermineInitialState();
+	TRHIBufferInitializer<uint32> IndexInitialData = RHICmdList.CreateBufferInitializer(IndexCreateDesc);
 
-	uint32* OutIndices = reinterpret_cast<uint32*>(IndexBufferPtr);
 	TUniquePtr<XrVector2f[]> const OutVertices = MakeUnique<XrVector2f[]>(VisibilityMask.vertexCountOutput);
+	TUniquePtr<uint32[]> const OutIndices = MakeUnique<uint32[]>(VisibilityMask.indexCountOutput);
 
 	VisibilityMask.vertexCapacityInput = VisibilityMask.vertexCountOutput;
 	VisibilityMask.indexCapacityInput = VisibilityMask.indexCountOutput;
-	VisibilityMask.indices = OutIndices;
+	VisibilityMask.indices = OutIndices.Get();
 	VisibilityMask.vertices = OutVertices.Get();
 
 	GetVisibilityMaskKHR(Session, SelectedViewConfigurationType, View, Type, &VisibilityMask);
+
+	IndexInitialData.WriteData(OutIndices.Get(), VisibilityMask.indexCountOutput);
 
 	// We need to apply the eye's projection matrix to each vertex
 	FMatrix Projection = GetStereoProjectionMatrix(View);
@@ -2001,7 +2009,7 @@ bool FOpenXRHMD::BuildOcclusionMesh(XrVisibilityMaskTypeKHR Type, int View, FHMD
 
 	for (uint32 VertexIndex = 0; VertexIndex < VisibilityMask.vertexCountOutput; ++VertexIndex)
 	{
-		FFilterVertex& Vertex = Vertices[VertexIndex];
+		FFilterVertex Vertex = { FVector4f(ForceInitToZero), FVector2f(ForceInitToZero) };
 		FVector Position(OutVertices[VertexIndex].x, OutVertices[VertexIndex].y, 1.0f);
 
 		Vertex.Position = (FVector4f)Projection.TransformPosition(Position); // LWC_TODO: precision loss
@@ -2018,14 +2026,16 @@ bool FOpenXRHMD::BuildOcclusionMesh(XrVisibilityMaskTypeKHR Type, int View, FHMD
 
 		Vertex.UV.X = Vertex.Position.X;
 		Vertex.UV.Y = Vertex.Position.Y;
+
+		VertexInitialData.WriteValueAtIndex(VertexIndex, Vertex);
 	}
+
+	Mesh.VertexBufferRHI = VertexInitialData.Finalize();
+	Mesh.IndexBufferRHI = IndexInitialData.Finalize();
 
 	Mesh.NumIndices = VisibilityMask.indexCountOutput;
 	Mesh.NumVertices = VisibilityMask.vertexCountOutput;
 	Mesh.NumTriangles = Mesh.NumIndices / 3;
-
-	RHICmdList.UnlockBuffer(Mesh.VertexBufferRHI);
-	RHICmdList.UnlockBuffer(Mesh.IndexBufferRHI);
 
 	return true;
 }

@@ -140,11 +140,16 @@ private:
 		{
 			const uint32 Size = DataLength * sizeof(FVector3f);
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("FLidarPointCloudCollisionVertexBuffer"));
-			VertexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-			void* Buffer = RHICmdList.LockBuffer(VertexBufferRHI, 0, Size, RLM_WriteOnly);
-			FMemory::Memcpy(Buffer, Data, Size);
-			RHICmdList.UnlockBuffer(VertexBufferRHI);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("FLidarPointCloudCollisionVertexBuffer"), Size)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+				.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+				.SetInitActionInitializer();
+
+			FRHIBufferInitializer InitialData = RHICmdList.CreateBufferInitializer(CreateDesc);
+			InitialData.WriteData(Data, Size);
+
+			VertexBufferRHI = InitialData.Finalize();
 		}
 	} VertexBuffer;
 	class FLidarPointCloudCollisionIndexBuffer : public FIndexBuffer
@@ -165,11 +170,16 @@ private:
 		{
 			const uint32 Size = DataLength * sizeof(uint32);
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("FLidarPointCloudCollisionIndexBuffer"));
-			IndexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_IndexBuffer, sizeof(uint32), ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-			void* Buffer = RHICmdList.LockBuffer(IndexBufferRHI, 0, Size, RLM_WriteOnly);
-			FMemory::Memcpy(Buffer, Data, Size);
-			RHICmdList.UnlockBuffer(IndexBufferRHI);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateIndex(TEXT("FLidarPointCloudCollisionIndexBuffer"), Size, sizeof(uint32))
+				.AddUsage(EBufferUsageFlags::Static)
+				.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+				.SetInitActionInitializer();
+
+			FRHIBufferInitializer InitialData = RHICmdList.CreateBufferInitializer(CreateDesc);
+			InitialData.WriteData(Data, Size);
+
+			IndexBufferRHI = InitialData.Finalize();
 		}
 	} IndexBuffer;
 

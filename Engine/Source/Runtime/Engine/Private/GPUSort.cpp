@@ -88,14 +88,15 @@ public:
 	{
 		const int32 OffsetsCount = DIGIT_COUNT * MAX_GROUP_COUNT;
 		const int32 OffsetsBufferSize = OffsetsCount * sizeof(uint32);
-		
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("SortOffset"), OffsetsBufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+			.DetermineInitialState();
+
 		for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("SortOffset"));
-			Buffers[BufferIndex] = RHICmdList.CreateVertexBuffer(
-				OffsetsBufferSize,
-				BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess,
-				CreateInfo);
+			Buffers[BufferIndex] = RHICmdList.CreateBuffer(CreateDesc);
 			BufferSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
 				Buffers[BufferIndex],
 				FRHIViewDesc::CreateBufferSRV()
@@ -187,12 +188,13 @@ public:
 	 */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-			FRHIResourceCreateInfo CreateInfo(TEXT("FRadixSortParametersBuffer"));
-			SortParametersBufferRHI = RHICmdList.CreateVertexBuffer(
-				/*Size=*/ sizeof(FRadixSortParameters),
-				/*Usage=*/ BUF_Volatile | BUF_ShaderResource,
-				CreateInfo);
-			SortParametersBufferSRV = RHICmdList.CreateShaderResourceView(
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("FRadixSortParametersBuffer"), sizeof(FRadixSortParameters))
+			.AddUsage(EBufferUsageFlags::Volatile | EBufferUsageFlags::ShaderResource)
+			.DetermineInitialState();
+
+		SortParametersBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+		SortParametersBufferSRV = RHICmdList.CreateShaderResourceView(
 				SortParametersBufferRHI,
 				FRHIViewDesc::CreateBufferSRV()
 					.SetType(FRHIViewDesc::EBufferType::Typed)
@@ -736,11 +738,36 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 	RefSortedKeys = Keys;
 	RefSortedKeys.Sort();
 
+	// Upload initial keys and values to the GPU.
+	{
+		const FRHIBufferCreateDesc KeysCreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("KeysBuffer"), BufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+			.SetInitActionInitializer()
+			.DetermineInitialState();
+
+		FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(KeysCreateDesc);
+		Initializer.WriteData(Keys.GetData(), BufferSize);
+		KeysBufferRHI[0] = Initializer.Finalize();
+		KeysBufferRHI[1] = RHICmdList.CreateBuffer(KeysCreateDesc);
+	}
+
+	{
+		const FRHIBufferCreateDesc ValuesCreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("ValuesBuffer"), BufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+			.SetInitActionInitializer()
+			.DetermineInitialState();
+
+		FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(ValuesCreateDesc);
+		Initializer.WriteData(Keys.GetData(), BufferSize);
+		ValuesBufferRHI[0] = Initializer.Finalize();
+		ValuesBufferRHI[1] = RHICmdList.CreateBuffer(ValuesCreateDesc);
+	}
+
 	// Allocate GPU resources.
 	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("KeysBuffer"));
-		KeysBufferRHI[BufferIndex] = RHICmdList.CreateVertexBuffer(BufferSize, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
 		KeysBufferSRV[BufferIndex] = RHICmdList.CreateShaderResourceView(
 			KeysBufferRHI[BufferIndex],
 			FRHIViewDesc::CreateBufferSRV()
@@ -751,8 +778,7 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 			FRHIViewDesc::CreateBufferUAV()
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_R32_UINT));
-		CreateInfo.DebugName = TEXT("ValuesBuffer");
-		ValuesBufferRHI[BufferIndex] = RHICmdList.CreateVertexBuffer(BufferSize, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
+
 		ValuesBufferSRV[BufferIndex] = RHICmdList.CreateShaderResourceView(
 			ValuesBufferRHI[BufferIndex],
 			FRHIViewDesc::CreateBufferSRV()
@@ -763,18 +789,6 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 			FRHIViewDesc::CreateBufferUAV()
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_R32_UINT));
-	}
-
-	// Upload initial keys and values to the GPU.
-	{
-		uint32* Buffer;
-
-		Buffer = (uint32*)RHICmdList.LockBuffer(KeysBufferRHI[0], /*Offset=*/ 0, BufferSize, RLM_WriteOnly);
-		FMemory::Memcpy(Buffer, Keys.GetData(), BufferSize);
-		RHICmdList.UnlockBuffer(KeysBufferRHI[0]);
-		Buffer = (uint32*)RHICmdList.LockBuffer(ValuesBufferRHI[0], /*Offset=*/ 0, BufferSize, RLM_WriteOnly);
-		FMemory::Memcpy(Buffer, Keys.GetData(), BufferSize);
-		RHICmdList.UnlockBuffer(ValuesBufferRHI[0]);
 	}
 
 	// Execute the GPU sort.

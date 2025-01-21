@@ -44,13 +44,16 @@ void FLidarPointCloudIndexBuffer::Resize(const uint32 & RequestedCapacity)
 
 void FLidarPointCloudIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FLidarPointCloudIndexBuffer"));
-	const uint32 Size = Capacity * 7 * sizeof(uint32);
 	PointOffset = Capacity * 6;
 
-	IndexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Dynamic | BUF_IndexBuffer, sizeof(uint32), ERHIAccess::VertexOrIndexBuffer, CreateInfo);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateIndex<uint32>(TEXT("FLidarPointCloudIndexBuffer"), Capacity * 7)
+		.AddUsage(EBufferUsageFlags::Dynamic)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
 
-	uint32* Data = (uint32*)RHICmdList.LockBuffer(IndexBufferRHI, 0, Size, RLM_WriteOnly);
+	TRHIBufferInitializer<uint32> Data = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 	for (uint32 i = 0, idx = 0; i < Capacity; i++)
 	{
 		const uint32 v = i * 4;
@@ -66,7 +69,8 @@ void FLidarPointCloudIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		// Points
 		Data[PointOffset + i] = v;
 	}
-	RHICmdList.UnlockBuffer(IndexBufferRHI);
+
+	IndexBufferRHI = Data.Finalize();
 }
 
 //////////////////////////////////////////////////////////// Structured Buffer
@@ -90,8 +94,12 @@ void FLidarPointCloudRenderBuffer::Resize(const uint32& RequestedCapacity)
 
 void FLidarPointCloudRenderBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FLidarPointCloudRenderBuffer"));
-	Buffer = RHICmdList.CreateVertexBuffer(sizeof(uint32) * Capacity, BUF_ShaderResource | BUF_Dynamic, CreateInfo);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("FLidarPointCloudRenderBuffer"), Capacity)
+		.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic)
+		.DetermineInitialState();
+
+	Buffer = RHICmdList.CreateBuffer(CreateDesc);
 	SRV = RHICmdList.CreateShaderResourceView(
 		Buffer,
 		FRHIViewDesc::CreateBufferSRV()
@@ -334,16 +342,16 @@ void FLidarPointCloudVertexFactory::Initialize(FLidarPointCloudPoint* Data, int3
 void FLidarPointCloudVertexFactory::FPointCloudVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	const uint32 BufferSize = NumPoints * 4 * sizeof(FLidarPointCloudPoint);
-	FRHIResourceCreateInfo CreateInfo(TEXT("FPointCloudVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(BufferSize, BUF_ShaderResource | BUF_Static | BUF_VertexBuffer, sizeof(FLidarPointCloudPoint), ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	VertexBufferSRV = RHICmdList.CreateShaderResourceView(
-		VertexBufferRHI, 
-		FRHIViewDesc::CreateBufferSRV()
-			.SetType(FRHIViewDesc::EBufferType::Typed)
-			.SetFormat(PF_R32_FLOAT));
-	void* Buffer = RHICmdList.LockBuffer(VertexBufferRHI, 0, BufferSize, RLM_WriteOnly);
 
-	FLidarPointCloudPoint* Dest = (FLidarPointCloudPoint*)Buffer;
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("FPointCloudVertexBuffer"), BufferSize, sizeof(FLidarPointCloudPoint), EBufferUsageFlags::VertexBuffer)
+		.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<FLidarPointCloudPoint> InitialData = RHICmdList.CreateBufferInitializer(CreateDesc);
+
+	FLidarPointCloudPoint* Dest = InitialData.GetWritableData();
 	for (int32 i = 0; i < NumPoints; ++i, ++Data)
 	{
 		FMemory::Memcpy(Dest, Data, sizeof(FLidarPointCloudPoint)); Dest++;
@@ -352,7 +360,12 @@ void FLidarPointCloudVertexFactory::FPointCloudVertexBuffer::InitRHI(FRHICommand
 		FMemory::Memcpy(Dest, Data, sizeof(FLidarPointCloudPoint)); Dest++;
 	}
 
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	VertexBufferRHI = InitialData.Finalize();
+	VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_FLOAT));
 }
 
 void FLidarPointCloudVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
@@ -376,11 +389,13 @@ void FLidarPointCloudVertexFactory::ReleaseRHI()
 
 void FLidarPointCloudSharedVertexFactory::FPointCloudVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FPointCloudVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FVector), BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	void* Buffer = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector), RLM_WriteOnly);
-	FMemory::Memzero(Buffer, sizeof(FVector));
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FPointCloudVertexBuffer"), sizeof(FVector))
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionZeroData();
+
+	VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 }
 
 void FLidarPointCloudSharedVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)

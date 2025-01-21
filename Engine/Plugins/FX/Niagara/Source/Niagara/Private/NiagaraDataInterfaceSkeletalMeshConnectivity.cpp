@@ -400,12 +400,15 @@ FSkeletalMeshConnectivityProxy::Initialize(const FSkeletalMeshConnectivity& Conn
 void
 FSkeletalMeshConnectivityProxy::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FSkeletalMeshConnectivityProxy_AdjacencyBuffer"));
-	CreateInfo.ResourceArray = &AdjacencyResource;
+	const int32 BufferSize = AdjacencyResource.GetResourceDataSize();
 
-	const int32 BufferSize = AdjacencyResource.Num();
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FSkeletalMeshConnectivityProxy_AdjacencyBuffer"), BufferSize)
+		.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static)
+		.SetInitActionResourceArray(&AdjacencyResource)
+		.DetermineInitialState();
 
-	AdjacencyBuffer = RHICmdList.CreateVertexBuffer(BufferSize, BUF_ShaderResource | BUF_Static, CreateInfo);
+	AdjacencyBuffer = RHICmdList.CreateBuffer(CreateDesc);
 	AdjacencySrv = RHICmdList.CreateShaderResourceView(
 		AdjacencyBuffer, 
 		FRHIViewDesc::CreateBufferSRV()

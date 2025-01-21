@@ -7,6 +7,7 @@
 #include "Lumen/LumenScreenProbeGather.h"
 #include "MaterialShared.h"
 #include "PrimitiveSceneProxy.h"
+#include "RHIResourceUtils.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "SystemTextures.h"
@@ -169,15 +170,14 @@ public:
 		FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1);
 		BufferDesc.Usage = BUF_Static | BUF_ShaderResource | BUF_ByteAddressBuffer;
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("FDFDummyByteAddress"));
-		FBufferRHIRef RHIBuffer = RHICmdList.CreateStructuredBuffer(BufferDesc.BytesPerElement, BufferDesc.GetSize(), BufferDesc.Usage, CreateInfo);
-		{
-			void* Data = RHICmdList.LockBuffer(RHIBuffer, 0, BufferDesc.GetSize(), RLM_WriteOnly);
-			FMemory::Memset(Data, 0, BufferDesc.GetSize());
-			RHICmdList.UnlockBuffer(RHIBuffer);
-		}
+		const FRHIBufferCreateDesc BufferCreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(TEXT("FDFDummyByteAddress"), BufferDesc.GetSize(), BufferDesc.BytesPerElement)
+			.AddUsage(BufferDesc.Usage)
+			.DetermineInitialState();
 
-		PooledBuffer = new FRDGPooledBuffer(RHICmdList, RHIBuffer, BufferDesc, BufferDesc.NumElements, CreateInfo.DebugName);
+		FBufferRHIRef RHIBuffer = UE::RHIResourceUtils::CreateBufferZeroed(RHICmdList, BufferCreateDesc);
+
+		PooledBuffer = new FRDGPooledBuffer(RHICmdList, RHIBuffer, BufferDesc, BufferDesc.NumElements, BufferCreateDesc.DebugName);
 	}
 
 	virtual void ReleaseRHI() override

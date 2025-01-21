@@ -218,29 +218,31 @@ void FD3D12TransientResourceHeapAllocator::FResourceAllocatorAdapter::AllocateRe
 #endif
 }
 
-FRHITransientBuffer* FD3D12TransientResourceHeapAllocator::CreateBuffer(const FRHIBufferCreateInfo& InCreateInfo, const TCHAR* InDebugName, const FRHITransientAllocationFences& Fences)
+FRHITransientBuffer* FD3D12TransientResourceHeapAllocator::CreateBuffer(const FRHIBufferDesc& InCreateInfo, const TCHAR* InDebugName, const FRHITransientAllocationFences& Fences)
 {
-	D3D12_RESOURCE_DESC Desc;
-	uint32 Alignment;
-	EBufferUsageFlags BufferUsage = InCreateInfo.Usage;
-	FD3D12Buffer::GetResourceDescAndAlignment(InCreateInfo.Size, InCreateInfo.Stride, BufferUsage, Desc, Alignment);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(InDebugName, InCreateInfo)
+		.SetInitialState(ERHIAccess::Discard);
+
+	D3D12_RESOURCE_DESC Desc{};
+	uint32 Alignment{};
+	FD3D12Buffer::GetResourceDescAndAlignment(CreateDesc, Desc, Alignment);
 
 	Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
 	uint64 Size = Align(Desc.Width, Alignment);
 
-	return CreateBufferInternal(InCreateInfo, InDebugName, Fences, Size, Alignment,
+	return CreateBufferInternal(CreateDesc, InDebugName, Fences, Size, Alignment,
 		[&](const FRHITransientHeap::FResourceInitializer& Initializer)
 	{
 		FD3D12TransientHeap& Heap = static_cast<FD3D12TransientHeap&>(Initializer.Heap);
 
-		return CreateTransientResource<FRHITransientBuffer>([Adapter = GetParentAdapter(), &Heap, Allocation = Initializer.Allocation, Desc, InCreateInfo, InDebugName]
+		return CreateTransientResource<FRHITransientBuffer>([Adapter = GetParentAdapter(), &Heap, Allocation = Initializer.Allocation, Desc, CreateDesc, InDebugName]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AllocatePlacedBuffer);
 			FResourceAllocatorAdapter ResourceAllocatorAdapter(Adapter, Heap, Allocation, Desc);
-			FRHIBuffer* Buffer = FD3D12DynamicRHI::GetD3DRHI()->CreateBuffer(InCreateInfo, InDebugName, ERHIAccess::Discard, &ResourceAllocatorAdapter);
-			Buffer->SetTrackedAccess_Unsafe(ERHIAccess::Discard);
+			FRHIBuffer* Buffer = FD3D12DynamicRHI::GetD3DRHI()->CreateD3D12Buffer(CreateDesc, &ResourceAllocatorAdapter);
 			return FRHITransientResource::FResourceTaskResult{ Buffer, ResourceAllocatorAdapter.GpuVirtualAddress };
 
-		}, Initializer.Hash, Size, InCreateInfo);
+		}, Initializer.Hash, Size, CreateDesc);
 	});
 }

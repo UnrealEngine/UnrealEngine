@@ -673,7 +673,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("VideoCapturerBackBuffer"));
 			FTextureRHIRef Texture = RHICreateTexture(Desc);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -683,7 +682,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("VideoCapturerBackBuffer"));
 			FTextureRHIRef Texture = RHICreateTexture(Desc);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS

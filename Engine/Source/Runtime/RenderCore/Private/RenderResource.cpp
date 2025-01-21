@@ -265,15 +265,21 @@ FBufferRHIRef FRenderResource::CreateRHIBufferInternal(
 	bool bWithoutNativeResource)
 {
 	const uint32 SizeInBytes = ResourceArray ? ResourceArray->GetResourceDataSize() : 0;
-	FRHIResourceCreateInfo CreateInfo(InDebugName, ResourceArray);
-	CreateInfo.ClassName = FName(InDebugName);
-	CreateInfo.OwnerName = InOwnerName;
-	CreateInfo.bWithoutNativeResource = bWithoutNativeResource;
 
-	FBufferRHIRef Buffer = RHICmdList.CreateBuffer(SizeInBytes, InBufferUsageFlags | EBufferUsageFlags::VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+	FRHIBufferCreateDesc CreateDesc = bWithoutNativeResource
+		? FRHIBufferCreateDesc::CreateNull(InDebugName)
+		: (FRHIBufferCreateDesc::CreateVertex(InDebugName, SizeInBytes).AddUsage(InBufferUsageFlags));
 
-	Buffer->SetOwnerName(InOwnerName);
-	return Buffer;
+	CreateDesc.SetClassName(FName(InDebugName))
+		.SetOwnerName(InOwnerName)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+
+	if (ResourceArray)
+	{
+		CreateDesc.SetInitActionResourceArray(ResourceArray);
+	}
+
+	return RHICmdList.CreateBuffer(CreateDesc);
 }
 
 void BeginInitResource(FRenderResource* Resource, FRenderCommandPipe* RenderCommandPipe)

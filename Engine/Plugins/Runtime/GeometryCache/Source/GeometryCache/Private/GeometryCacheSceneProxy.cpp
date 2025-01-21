@@ -1490,10 +1490,19 @@ void FGeomCacheVertexFactory::Init(FRHICommandListBase& RHICmdList, const FVerte
 	SetData(RHICmdList, NewData);
 }
 
+static FBufferRHIRef CreateGeomCacheIndexBuffer(FRHICommandListBase& RHICmdList, int32 NumAllocatedIndices)
+{
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateIndex<uint32>(TEXT("FGeomCacheIndexBuffer"), NumAllocatedIndices)
+		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+
+	return RHICmdList.CreateBuffer(CreateDesc);
+}
+
 void FGeomCacheIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheIndexBuffer"));
-	IndexBufferRHI = RHICmdList.CreateBuffer(NumAllocatedIndices * sizeof(uint32), BUF_Dynamic | BUF_IndexBuffer | BUF_ShaderResource, sizeof(uint32), ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+	IndexBufferRHI = CreateGeomCacheIndexBuffer(RHICmdList, NumAllocatedIndices);
 	NumValidIndices = 0;
 
 	if (IndexBufferRHI && NumAllocatedIndices)
@@ -1525,8 +1534,7 @@ void FGeomCacheIndexBuffer::Update(FRHICommandListBase& RHICmdList, const TArray
 	if (Indices.Num() > NumAllocatedIndices)
 	{
 		NumAllocatedIndices = Indices.Num();
-		FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateBuffer(NumAllocatedIndices * sizeof(uint32), BUF_Dynamic | BUF_IndexBuffer | BUF_ShaderResource, sizeof(uint32), ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		IndexBufferRHI = CreateGeomCacheIndexBuffer(RHICmdList, NumAllocatedIndices);
 		bReallocate = true;
 	}
 
@@ -1570,8 +1578,7 @@ void FGeomCacheIndexBuffer::UpdateSizeOnly(FRHICommandListBase& RHICmdList, int3
 	bool bReallocate = false;
 	if (NewNumIndices > NumAllocatedIndices)
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateBuffer(NewNumIndices * sizeof(uint32), BUF_Dynamic | BUF_IndexBuffer | BUF_ShaderResource, sizeof(uint32), ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		IndexBufferRHI = CreateGeomCacheIndexBuffer(RHICmdList, NewNumIndices);
 		NumAllocatedIndices = NewNumIndices;
 		NumValidIndices = 0;
 		bReallocate = true;
@@ -1587,10 +1594,19 @@ void FGeomCacheIndexBuffer::UpdateSizeOnly(FRHICommandListBase& RHICmdList, int3
 	}
 }
 
+static FBufferRHIRef CreateGeomCacheVertexBuffer(FRHICommandListBase& RHICmdList, const TCHAR* Name, int32 SizeInBytes)
+{
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FGeomCacheVertexBuffer"), SizeInBytes)
+		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+
+	return RHICmdList.CreateBuffer(CreateDesc);
+}
+
 void FGeomCacheVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(SizeInBytes, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+	VertexBufferRHI = CreateGeomCacheVertexBuffer(RHICmdList, TEXT("FGeomCacheVertexBuffer"), SizeInBytes);
 
 	if (VertexBufferRHI && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
@@ -1610,8 +1626,7 @@ void FGeomCacheVertexBuffer::ReleaseRHI()
 
 void FGeomCacheTangentBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheTangentBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(SizeInBytes, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+	VertexBufferRHI = CreateGeomCacheVertexBuffer(RHICmdList, TEXT("FGeomCacheTangentBuffer"), SizeInBytes);
 
 	if (VertexBufferRHI && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
@@ -1625,8 +1640,7 @@ void FGeomCacheTangentBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 
 void FGeomCacheColorBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheColorBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(SizeInBytes, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+	VertexBufferRHI = CreateGeomCacheVertexBuffer(RHICmdList, TEXT("FGeomCacheColorBuffer"), SizeInBytes);
 
 	if (VertexBufferRHI && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
@@ -1648,8 +1662,7 @@ void FGeomCacheVertexBuffer::UpdateRaw(FRHICommandListBase& RHICmdList, const vo
 	if (NewSizeInBytes > SizeInBytes)
 	{
 		SizeInBytes = NewSizeInBytes;
-		FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(SizeInBytes, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		VertexBufferRHI = CreateGeomCacheVertexBuffer(RHICmdList, TEXT("FGeomCacheVertexBuffer"), SizeInBytes);
 		bReallocate = true;
 	}
 
@@ -1689,8 +1702,7 @@ void FGeomCacheVertexBuffer::UpdateSize(FRHICommandListBase& RHICmdList, int32 N
 	if (NewSizeInBytes > SizeInBytes)
 	{
 		SizeInBytes = NewSizeInBytes;
-		FRHIResourceCreateInfo CreateInfo(TEXT("FGeomCacheVertexBuffer"));
-		VertexBufferRHI = RHICmdList.CreateBuffer(SizeInBytes, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		VertexBufferRHI = CreateGeomCacheVertexBuffer(RHICmdList, TEXT("FGeomCacheVertexBuffer"), SizeInBytes);
 		bReallocate = true;
 	}
 

@@ -58,7 +58,7 @@ public:
 	FLightmapTilePoolGPU(FIntPoint InSizeInTiles) : FLightmapTilePool(InSizeInTiles.X * InSizeInTiles.Y), SizeInTiles(InSizeInTiles) {}
 	FLightmapTilePoolGPU(int32 NumLayers, FIntPoint InSizeInTiles, FIntPoint TileSize);
 
-	void Initialize(TArray<FLayerFormatAndTileSize> Layers);
+	void Initialize(FRHICommandList& RHICmdList, TArray<FLayerFormatAndTileSize> Layers);
 
 	FIntPoint SizeInTiles;
 

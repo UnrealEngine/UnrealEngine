@@ -455,9 +455,10 @@ namespace RHIValidation
 	class FBufferResource : public FResource
 	{
 	public:
-		inline void InitBarrierTracking(ERHIAccess InResourceState, const TCHAR* InDebugName)
+		inline void InitBarrierTracking(ERHIAccess InResourceState, FName InDebugName)
 		{
-			FResource::InitBarrierTracking(1, 1, 1, InResourceState, InDebugName);
+			const FString LocalDebugName = InDebugName.ToString();
+			FResource::InitBarrierTracking(1, 1, 1, InResourceState, *LocalDebugName);
 		}
 	};
 

@@ -444,8 +444,12 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 			NewBufferSize = FMath::Max(NewBufferSize, UpdateBuffer->GetSize() * 2u);
 		}
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("VirtualTexture_PageTableUpdateBuffer"));
-		UpdateBuffer = RHICmdList.CreateVertexBuffer(NewBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("VirtualTexture_PageTableUpdateBuffer"), NewBufferSize)
+			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+			.DetermineInitialState();
+
+		UpdateBuffer = RHICmdList.CreateBuffer(CreateDesc);
 		UpdateBufferSRV = RHICmdList.CreateShaderResourceView(
 			UpdateBuffer, 
 			FRHIViewDesc::CreateBufferSRV()

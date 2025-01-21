@@ -287,8 +287,12 @@ public:
 		check(BytesPerElement == 2 || BytesPerElement == 4);
 		const EPixelFormat Format = BytesPerElement == 2 ? PF_R16_UINT : PF_R32_UINT;
 
-		FRHIResourceCreateInfo CreateInfo(DebugName);
-		IndexBufferRHI = RHICmdList.CreateBuffer(NumIndices * BytesPerElement, BUF_UnorderedAccess | BUF_ShaderResource | BUF_IndexBuffer, BytesPerElement /*Stride*/, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex(DebugName, NumIndices * BytesPerElement, BytesPerElement)
+			.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer);
+
+		IndexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		SortedIndexUAV = RHICmdList.CreateUnorderedAccessView(
 			IndexBufferRHI,
 			FRHIViewDesc::CreateBufferUAV()

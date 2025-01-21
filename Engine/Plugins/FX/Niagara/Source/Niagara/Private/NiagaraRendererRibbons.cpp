@@ -303,8 +303,12 @@ struct FNiagaraRibbonIndexBuffer final : FIndexBuffer
 	{
 		InitResource(RHICmdList);
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("NiagaraRibbonIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint32), sizeof(uint32) * NumElements, BUF_Static | BUF_UnorderedAccess | BUF_ShaderResource, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex<uint32>(TEXT("NiagaraRibbonIndexBuffer"), NumElements)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer);
+
+		IndexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 	#if RHI_RAYTRACING
 		SRV = RHICmdList.CreateShaderResourceView(
 			IndexBufferRHI, 
@@ -464,12 +468,14 @@ bool FNiagaraRibbonGpuBuffer::Allocate(FRHICommandListBase& RHICmdList, uint32 N
 		if (bGpuUsageChanged || CurrentElements < NumElements || CurrentElements > uint32(FMath::CeilToInt32(NumElements * DownsizeMultiplier)))
 		{
 			NumElements = FMath::Min(MaxElements, uint32(FMath::RoundToInt32(NumElements * UpsizeMultipler)));
-
-			FRHIResourceCreateInfo CreateInfo(DebugName);
-			const EBufferUsageFlags UsageFlags = AdditionalBufferUsage | BUF_ShaderResource | (bGpuReadOnly ? BUF_Volatile : BUF_Static | BUF_UnorderedAccess);
-
 			NumBytes = ElementBytes * NumElements;
-			Buffer = RHICmdList.CreateVertexBuffer(NumBytes, UsageFlags, InResourceState, CreateInfo);
+
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(DebugName, NumBytes)
+				.AddUsage(AdditionalBufferUsage | EBufferUsageFlags::ShaderResource | (bGpuReadOnly ? EBufferUsageFlags::Volatile : EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess))
+				.SetInitialState(InResourceState);
+
+			Buffer = RHICmdList.CreateBuffer(CreateDesc);
 			SRV = RHICmdList.CreateShaderResourceView(
 				Buffer, 
 				FRHIViewDesc::CreateBufferSRV()
@@ -814,19 +820,21 @@ void FNiagaraRendererRibbons::CreateRenderThreadResources(FRHICommandListBase& R
 	{
 		// Initialize the shape vertex buffer. This doesn't change frame-to-frame, so we can set it up once
 		const int32 NumElements = ShapeState.SliceTriangleToVertexIds.Num();
-		ShapeState.SliceTriangleToVertexIdsBuffer.Initialize(RHICmdList, TEXT("SliceTriangleToVertexIdsBuffer"), sizeof(uint32), NumElements, EPixelFormat::PF_R32_UINT, BUF_Static);
-		void* SliceTriangleToVertexIdsBufferPtr = RHICmdList.LockBuffer(ShapeState.SliceTriangleToVertexIdsBuffer.Buffer, 0, sizeof(uint32) * NumElements, RLM_WriteOnly);
-		FMemory::Memcpy(SliceTriangleToVertexIdsBufferPtr, ShapeState.SliceTriangleToVertexIds.GetData(), sizeof(uint32) * NumElements);
-		RHICmdList.UnlockBuffer(ShapeState.SliceTriangleToVertexIdsBuffer.Buffer);
+		ShapeState.SliceTriangleToVertexIdsBuffer.InitializeWithData(RHICmdList, TEXT("SliceTriangleToVertexIdsBuffer"), sizeof(uint32), NumElements, PF_R32_UINT, BUF_Static,
+			[this](FRHIBufferInitializer& Initializer)
+			{
+				Initializer.WriteData(ShapeState.SliceTriangleToVertexIds.GetData(), Initializer.GetWritableDataSize());
+			});
 	}
 
 	{
 		// Initialize the shape vertex buffer. This doesn't change frame-to-frame, so we can set it up once
 		const int32 NumElements = ShapeState.SliceVertexData.Num() * FNiagaraRibbonShapeGeometryData::FVertex::NumElements;
-		ShapeState.SliceVertexDataBuffer.Initialize(RHICmdList, TEXT("NiagaraShapeVertexDataBuffer"), sizeof(float), NumElements, EPixelFormat::PF_R32_FLOAT, BUF_Static);
-		void* SliceVertexDataBufferPtr = RHICmdList.LockBuffer(ShapeState.SliceVertexDataBuffer.Buffer, 0, sizeof(float) * NumElements, RLM_WriteOnly);
-		FMemory::Memcpy(SliceVertexDataBufferPtr, ShapeState.SliceVertexData.GetData(), sizeof(float) * NumElements);
-		RHICmdList.UnlockBuffer(ShapeState.SliceVertexDataBuffer.Buffer);
+		ShapeState.SliceVertexDataBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraShapeVertexDataBuffer"), sizeof(float), NumElements, PF_R32_FLOAT, BUF_Static,
+			[this](FRHIBufferInitializer& Initializer)
+			{
+				Initializer.WriteData(ShapeState.SliceVertexData.GetData(), Initializer.GetWritableDataSize());
+			});
 	}
 	
 	

@@ -7,6 +7,7 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 #pragma once
 
 #include "CoreTypes.h"
+#include "RHIBufferInitializer.h"
 #include "RHIContext.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderLibrary.h"
@@ -28,6 +29,7 @@ class IRHITransientResourceAllocator;
 struct FDepthStencilStateInitializerRHI;
 struct FDisplayInformation;
 struct FRasterizerStateInitializerRHI;
+struct FRHIBufferCreateDesc;
 struct FRHIResourceCollectionMember;
 struct FRHIResourceCreateInfo;
 struct FRHIResourceInfo;
@@ -36,6 +38,7 @@ struct FSamplerStateInitializerRHI;
 struct FTextureMemoryStats;
 struct FRHIGPUMask;
 struct FUpdateTexture3DData;
+struct FResourceArrayUploadInterface;
 
 typedef TArray<FScreenResolutionRHI> FScreenResolutionArray;
 using FDisplayInformationArray = TArray<FDisplayInformation>;
@@ -435,10 +438,7 @@ public:
 	 */
 	virtual void RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos) = 0;
 
-	/**
-	* @param ResourceArray - An optional pointer to a resource array containing the resource's data.
-	*/
-	virtual FBufferRHIRef RHICreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& Desc, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo) = 0;
+	[[nodiscard]] virtual FRHIBufferInitializer RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc) = 0;
 
 	RHI_API virtual void* RHILockBuffer(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 Size, EResourceLockMode LockMode);
 	RHI_API virtual void* RHILockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 GPUIndex, uint32 Offset, uint32 Size, EResourceLockMode LockMode);
@@ -1166,13 +1166,14 @@ FORCEINLINE FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc
 	return GDynamicRHI->RHICalcTexturePlatformSize(Desc, FirstMipIndex);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UE_DEPRECATED(5.5, "The separate RHICalcTexture... functions for each texture type are deprecated. Use RHICalcTexturePlatformSize instead.")
 FORCEINLINE uint64 RHICalcTexture2DPlatformSize(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags Flags, const FRHIResourceCreateInfo& CreateInfo, uint32& OutAlign)
 {
 	const uint16 Depth = 1;
 	const uint16 ArraySize = 1;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHITextureDesc Desc(
 		ETextureDimension::Texture2D,
 		Flags,
@@ -1185,7 +1186,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		(uint8)NumSamples,
 		CreateInfo.ExtData
 	);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
 	OutAlign = Result.Align;
@@ -1197,7 +1197,6 @@ FORCEINLINE uint64 RHICalcTexture2DArrayPlatformSize(uint32 SizeX, uint32 SizeY,
 {
 	const uint16 Depth = 1;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHITextureDesc Desc(
 		ETextureDimension::Texture2DArray,
 		Flags,
@@ -1210,7 +1209,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		(uint8)NumSamples,
 		CreateInfo.ExtData
 	);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
 	OutAlign = Result.Align;
@@ -1248,7 +1246,6 @@ FORCEINLINE uint64 RHICalcTexture3DPlatformSize(uint32 SizeX, uint32 SizeY, uint
 	const uint16 ArraySize  = 1;
 	const uint8 NumSamples = 1;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHITextureDesc Desc(
 		ETextureDimension::Texture3D,
 		Flags,
@@ -1261,7 +1258,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NumSamples,
 		CreateInfo.ExtData
 	);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
 	OutAlign = Result.Align;
@@ -1275,7 +1271,6 @@ FORCEINLINE uint64 RHICalcTextureCubePlatformSize(uint32 Size, uint8 Format, uin
 	const uint16 ArraySize  = 1;
 	const uint8 NumSamples = 1;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHITextureDesc Desc(
 		ETextureDimension::TextureCube,
 		Flags,
@@ -1288,12 +1283,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NumSamples,
 		CreateInfo.ExtData
 	);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
 	OutAlign = Result.Align;
 	return Result.Size;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FORCEINLINE uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format)
 {

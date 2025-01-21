@@ -22,11 +22,11 @@ GPUSkinCache.cpp: Performs skinning on a compute shader into a buffer to avoid v
 #include "RenderUtils.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "RHIResourceUtils.h"
 #include "Stats/StatsTrace.h"
 #include "UObject/UObjectIterator.h"
 #include "Algo/Sort.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "Algo/Sort.h"
 
 DEFINE_STAT(STAT_GPUSkinCache_TotalNumChunks);
 DEFINE_STAT(STAT_GPUSkinCache_TotalNumVertices);
@@ -1825,8 +1825,13 @@ bool FGPUSkinCache::ProcessEntry(
 	        FResourceArrayInterface* ResourceArray = VertexAndNormalData.GetResourceArray();
 	        check(ResourceArray->GetResourceDataSize() > 0);
 
-	        FRHIResourceCreateInfo CreateInfo(TEXT("ClothPositionAndNormalsBuffer"), ResourceArray);
-	        ClothPositionAndNormalsBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer( ResourceArray->GetResourceDataSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("ClothPositionAndNormalsBuffer"), ResourceArray->GetResourceDataSize())
+				.AddUsage(BUF_Static | BUF_ShaderResource)
+				.SetInitActionResourceArray(ResourceArray)
+				.DetermineInitialState();
+
+	        ClothPositionAndNormalsBuffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 	        ClothPositionAndNormalsBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 				ClothPositionAndNormalsBuffer.VertexBufferRHI, 
 				FRHIViewDesc::CreateBufferSRV()

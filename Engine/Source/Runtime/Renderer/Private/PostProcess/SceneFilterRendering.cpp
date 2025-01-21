@@ -237,11 +237,13 @@ void DrawTransformedRectangle(
 
 	// we don't do the triangle optimization as this case is rare for the DrawTransformedRectangle case
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("DrawTransformedRectangle"));
-	FBufferRHIRef VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FFilterVertex) * 4, BUF_Volatile, CreateInfo);
-	void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FFilterVertex) * 4, RLM_WriteOnly);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FFilterVertex>(TEXT("DrawTransformedRectangle"), 4)
+		.AddUsage(EBufferUsageFlags::Volatile)
+		.SetInitActionInitializer()
+		.DetermineInitialState();
 
-	FFilterVertex* Vertices = reinterpret_cast<FFilterVertex*>(VoidPtr);
+	TRHIBufferInitializer<FFilterVertex> Vertices = RHICmdList.CreateBufferInitializer(CreateDesc);
 
 	// LWC_TODO: precision loss
 	Vertices[0].Position = (FVector4f)PosTransform.TransformFVector4(FVector4(X,			Y,			ClipSpaceQuadZ,	1));
@@ -263,7 +265,8 @@ void DrawTransformedRectangle(
 		Vertices[VertexIndex].UV.Y = Vertices[VertexIndex].UV.Y / (float)TextureSize.Y;
 	}
 
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	FBufferRHIRef VertexBufferRHI = Vertices.Finalize();
+
 	RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
 	RHICmdList.DrawIndexedPrimitive(GTwoTrianglesIndexBuffer.IndexBufferRHI, 0, 0, 4, 0, 2, 1);
 	VertexBufferRHI.SafeRelease();

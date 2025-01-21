@@ -5,6 +5,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MorphTarget.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RHIResourceUtils.h"
 
 extern int32 GSkinCacheRecomputeTangents;
 
@@ -20,16 +21,15 @@ void FMorphTargetVertexInfoBuffers::InitRHI(FRHICommandListBase& RHICmdList)
 
 	const static FLazyName ClassName(TEXT("FMorphTargetVertexInfoBuffers"));
 
-	const uint32 BufferSize = MorphData.Num() * sizeof(uint32);
-	FRHIResourceCreateInfo CreateInfo(TEXT("MorphData"));
-	CreateInfo.ClassName = ClassName;
-	CreateInfo.OwnerName = GetOwnerName();
-	MorphDataBuffer = RHICmdList.CreateStructuredBuffer(sizeof(uint32), BufferSize, BUF_Static | BUF_ByteAddressBuffer | BUF_ShaderResource, ERHIAccess::SRVMask, CreateInfo);
-	MorphDataBuffer->SetOwnerName(GetOwnerName());
-	
-	void* BufferPtr = RHICmdList.LockBuffer(MorphDataBuffer, 0, BufferSize, RLM_WriteOnly);
-	FMemory::ParallelMemcpy(BufferPtr, MorphData.GetData(), BufferSize, EMemcpyCachePolicy::StoreUncached);
-	RHICmdList.UnlockBuffer(MorphDataBuffer);
+	const FRHIBufferCreateDesc Desc =
+		FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("MorphData"), MorphData.Num())
+		.AddUsage(BUF_Static | BUF_ByteAddressBuffer | BUF_ShaderResource)
+		.SetInitialState(ERHIAccess::SRVMask)
+		.SetClassName(ClassName)
+		.SetOwnerName(GetOwnerName())
+		.SetInitActionResourceArray(&MorphData);
+
+	MorphDataBuffer = RHICmdList.CreateBuffer(Desc);
 	MorphDataSRV = RHICmdList.CreateShaderResourceView(MorphDataBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(MorphDataBuffer));
 
 	if (bEmptyMorphCPUDataOnInitRHI)

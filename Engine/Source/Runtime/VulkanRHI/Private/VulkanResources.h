@@ -969,7 +969,7 @@ public:
 class FVulkanBuffer : public FRHIBuffer, public VulkanRHI::FDeviceChild, public FVulkanViewableResource
 {
 public:
-	FVulkanBuffer(FVulkanDevice* InDevice, FRHIBufferDesc const& InBufferDesc, FRHIResourceCreateInfo& CreateInfo, class FRHICommandListBase* InRHICmdList = nullptr, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
+	FVulkanBuffer(FVulkanDevice* InDevice, const FRHIBufferCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
 	virtual ~FVulkanBuffer();
 
 	inline const VulkanRHI::FVulkanAllocation& GetCurrentAllocation() const
@@ -1034,6 +1034,16 @@ public:
 		void* HostPtr = nullptr;
 		VkDeviceAddress DeviceAddress = 0;
 	};
+
+	void* GetCurrentHostPointer()
+	{
+		return CurrentBufferAlloc.HostPtr;
+	}
+
+	void IncrementLockCounter()
+	{
+		LockCounter++;
+	}
 
 protected:
 

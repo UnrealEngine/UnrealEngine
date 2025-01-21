@@ -64,8 +64,12 @@ public:
 	
 			SetBufferSize(MinBufferSize);
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("SlateElementVertices"));
-			VertexBufferRHI = RHICmdList.CreateVertexBuffer( MinBufferSize, BUF_Dynamic, CreateInfo );
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("SlateElementVertices"), MinBufferSize)
+				.AddUsage(EBufferUsageFlags::Dynamic)
+				.DetermineInitialState();
+
+			VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 			// Ensure the vertex buffer could be created
 			check(IsValidRef(VertexBufferRHI));
@@ -128,8 +132,12 @@ private:
 		{
 			VertexBufferRHI.SafeRelease();
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("SlateElementVertices"));
-			VertexBufferRHI = RHICmdList.CreateVertexBuffer(FinalSize, BUF_Dynamic, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("SlateElementVertices"), FinalSize)
+				.AddUsage(EBufferUsageFlags::Dynamic)
+				.DetermineInitialState();
+
+			VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 			check(IsValidRef(VertexBufferRHI));
 

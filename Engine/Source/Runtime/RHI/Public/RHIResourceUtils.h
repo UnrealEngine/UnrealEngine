@@ -8,13 +8,46 @@
 
 namespace UE::RHIResourceUtils
 {
+	static FBufferRHIRef CreateBufferZeroed(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& Desc)
+	{
+		return RHICmdList.CreateBuffer(FRHIBufferCreateDesc(Desc).SetInitActionZeroData());
+	}
+
+	template<typename TElementType>
+	static FBufferRHIRef CreateBufferWithArray(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& Desc, TConstArrayView<TElementType> Array)
+	{
+		FResourceArrayUploadArrayView UploadView(Array);
+		return RHICmdList.CreateBuffer(FRHIBufferCreateDesc(Desc).SetInitActionResourceArray(&UploadView));
+	}
+
+	template<typename TElementType>
+	static FBufferRHIRef CreateBufferWithArray(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& Desc, const TArray<TElementType>& Array)
+	{
+		return CreateBufferWithArray(RHICmdList, Desc, TConstArrayView<TElementType>(Array));
+	}
+
+	template<typename TElementType, size_t TCount>
+	static FBufferRHIRef CreateBufferWithArray(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& Desc, const TElementType (&Array)[TCount])
+	{
+		return CreateBufferWithArray(RHICmdList, Desc, TConstArrayView<TElementType>(Array, TCount));
+	}
+
+	template<typename TElementType>
+	static FBufferRHIRef CreateBufferWithValue(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& Desc, const TElementType& Value)
+	{
+		return CreateBufferWithArray(RHICmdList, Desc, TConstArrayView<TElementType>(&Value, 1));
+	}
+
 	static FBufferRHIRef CreateBufferFromArray(FRHICommandListBase& RHICmdList, const TCHAR* Name, EBufferUsageFlags UsageFlags, uint32 InStride, const void* InData, uint32 InSizeInBytes)
 	{
-		const ERHIAccess InitialState = RHIGetDefaultResourceState(UsageFlags, false);
 		FResourceArrayUploadArrayView UploadView(InData, InSizeInBytes);
 
-		FRHIResourceCreateInfo CreateInfo(Name, &UploadView);
-		return RHICmdList.CreateBuffer(InSizeInBytes, UsageFlags, InStride, InitialState, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(Name, InSizeInBytes, InStride, UsageFlags)
+			.DetermineInitialState()
+			.SetInitActionResourceArray(&UploadView);
+
+		return RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	template<typename TElementType>
@@ -22,14 +55,24 @@ namespace UE::RHIResourceUtils
 	{
 		FResourceArrayUploadArrayView UploadView(Array);
 
-		FRHIResourceCreateInfo CreateInfo(Name, &UploadView);
-		return RHICmdList.CreateBuffer(UploadView.GetResourceDataSize(), UsageFlags, InStride, InitialState, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(Name, UploadView.GetResourceDataSize(), InStride, UsageFlags)
+			.SetInitialState(InitialState)
+			.SetInitActionResourceArray(&UploadView);
+
+		return RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	template<typename TElementType>
 	static FBufferRHIRef CreateBufferFromArray(FRHICommandListBase& RHICmdList, const TCHAR* Name, EBufferUsageFlags UsageFlags, ERHIAccess InitialState, TConstArrayView<TElementType> Array)
 	{
 		return CreateBufferFromArray(RHICmdList, Name, UsageFlags, Array.GetTypeSize(), InitialState, Array);
+	}
+
+	template<typename TElementType>
+	static FBufferRHIRef CreateBufferFromArray(FRHICommandListBase& RHICmdList, const TCHAR* Name, EBufferUsageFlags UsageFlags, TConstArrayView<TElementType> Array)
+	{
+		return CreateBufferFromArray(RHICmdList, Name, UsageFlags, RHIGetDefaultResourceState(UsageFlags, false), Array);
 	}
 
 	template<typename TElementType>

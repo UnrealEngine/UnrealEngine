@@ -41,12 +41,14 @@ FMetalDescriptorHeap::FMetalDescriptorHeap(FMetalDevice& MetalDevice, const ERHI
 void FMetalDescriptorHeap::Init(const int32 HeapSize)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	
-	FRHIBufferDesc Desc(HeapSize, 1, BUF_Dynamic | BUF_KeepCPUAccessible | BUF_StructuredBuffer | BUF_UnorderedAccess);
-	FRHIResourceCreateInfo CreateInfo(TEXT("ResourceHeap"));
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateStructured(TEXT("ResourceHeap"), HeapSize, 1)
+		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::KeepCPUAccessible | EBufferUsageFlags::UnorderedAccess)
+		.DetermineInitialState();
 	
 	ResourceHeapLength = HeapSize;
-	ResourceHeap = new FMetalRHIBuffer(RHICmdList, Device, Desc, CreateInfo);
+	ResourceHeap = new FMetalRHIBuffer(RHICmdList, Device, CreateDesc, nullptr);
 	
 	FMetalRHIBuffer* Buffer = ResourceCast(ResourceHeap.GetReference());
 	
@@ -278,6 +280,11 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCopy(FMetalRHICommand
 	uint32_t IndexOffset = StandardResources.MinDirtyIndex;
 	uint32_t UpdateSize = ((StandardResources.MaxDirtyIndex - StandardResources.MinDirtyIndex) + 1) * sizeof(IRDescriptorTableEntry);
 	uint32_t UpdateOffset = StandardResources.MinDirtyIndex * sizeof(IRDescriptorTableEntry);
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateStructured(TEXT("SrcResourceHeap"), UpdateSize, 1)
+		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::KeepCPUAccessible | EBufferUsageFlags::UnorderedAccess)
+		.DetermineInitialState();
 	
 	FMetalBufferPtr SourceBuffer = Device.GetTransferAllocator()->Allocate(UpdateSize);
 	
@@ -328,10 +335,14 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute()
 	FUnorderedAccessViewRHIRef DstDescriptorBufferView;
 	
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("DescriptorEntries"), &ComputeDescriptorEntriesCopy);
-		CreateInfo.GPUMask = FRHIGPUMask::GPU0();
-		
-		FBufferRHIRef DescriptorEntriesBuffer = RHICmdList.CreateStructuredBuffer(sizeof(IRDescriptorTableEntry), NumDescriptors * sizeof(IRDescriptorTableEntry), BUF_Dynamic | BUF_ShaderResource | BUF_KeepCPUAccessible, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured<IRDescriptorTableEntry>(TEXT("DescriptorEntries"), NumDescriptors)
+			.AddUsage(BUF_Dynamic | BUF_ShaderResource | BUF_KeepCPUAccessible)
+			.SetGPUMask(FRHIGPUMask::GPU0())
+			.SetInitActionResourceArray(&ComputeDescriptorEntriesCopy)
+			.DetermineInitialState();
+
+		FBufferRHIRef DescriptorEntriesBuffer = RHICmdList.CreateBuffer(CreateDesc);
 		
 		auto DescriptorEntriesBufferCreateDesc = FRHIViewDesc::CreateBufferSRV()
 			.SetType(FRHIViewDesc::EBufferType::Structured)
@@ -342,10 +353,14 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute()
 	}
 	
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("DescriptorIndices"), &ComputeDescriptorIndicesCopy);
-		CreateInfo.GPUMask = FRHIGPUMask::GPU0();
-		
-		FBufferRHIRef DescriptorIndicesBuffer = RHICmdList.CreateStructuredBuffer(sizeof(uint), NumDescriptors*sizeof(uint), BUF_Dynamic | BUF_ShaderResource | BUF_KeepCPUAccessible, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateStructured<uint>(TEXT("DescriptorIndices"), NumDescriptors)
+			.AddUsage(BUF_Dynamic | BUF_ShaderResource | BUF_KeepCPUAccessible)
+			.SetGPUMask(FRHIGPUMask::GPU0())
+			.SetInitActionResourceArray(&ComputeDescriptorIndicesCopy)
+			.DetermineInitialState();
+
+		FBufferRHIRef DescriptorIndicesBuffer = RHICmdList.CreateBuffer(CreateDesc);
 		
 		auto DescriptorIndicesBufferCreateDesc = FRHIViewDesc::CreateBufferSRV()
 			.SetType(FRHIViewDesc::EBufferType::Structured)

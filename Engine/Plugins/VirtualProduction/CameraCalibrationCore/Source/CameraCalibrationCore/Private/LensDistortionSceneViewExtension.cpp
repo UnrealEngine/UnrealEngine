@@ -7,6 +7,7 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "GlobalShader.h"
 #include "PostProcess/LensDistortion.h"
+#include "RHIResourceUtils.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
 #include "SystemTextures.h"
@@ -319,7 +320,7 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 			RHICmdList.SetStreamSource(0, NULL, 0);
 
 			// The following code for setting up this index buffer based on FTesselatedScreenRectangleIndexBuffer::InitRHI()
-			TResourceArray<uint32> IndexBuffer;
+			TArray<uint32> IndexBuffer;
 
 			const uint32 Width = GridDimensions.X;
 			const uint32 Height = GridDimensions.Y;
@@ -353,8 +354,7 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 			}
 
 			// Create index buffer. Fill buffer with initial data upon creation
-			FRHIResourceCreateInfo CreateInfo(TEXT("InvertDistortionMapIndexBuffer"), &IndexBuffer);
-			FBufferRHIRef IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint32), IndexBuffer.GetResourceDataSize(), BUF_Static, CreateInfo);
+			FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("InvertDistortionMapIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(IndexBuffer));
 
 			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, NumIndices, 0, NumTriangles, 1);
 		});

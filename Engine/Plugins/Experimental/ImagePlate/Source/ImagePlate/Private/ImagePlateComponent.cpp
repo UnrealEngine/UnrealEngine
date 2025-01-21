@@ -20,6 +20,7 @@
 #include "SceneInterface.h"
 #include "StaticMeshResources.h"
 #include "Kismet/GameplayStatics.h"
+#include "RHIResourceUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImagePlateComponent)
 
@@ -39,15 +40,7 @@ namespace
 
 		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 		{
-			const uint32 Size = Indices.Num() * sizeof(uint16);
-
-			FRHIResourceCreateInfo CreateInfo(TEXT("FImagePlateIndexBuffer"));
-			IndexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_IndexBuffer, sizeof(uint16), ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-
-			// Copy the index data into the index buffer.		
-			void* Buffer = RHICmdList.LockBuffer(IndexBufferRHI, 0, Size, RLM_WriteOnly);
-			FMemory::Memcpy(Buffer, Indices.GetData(), Size);
-			RHICmdList.UnlockBuffer(IndexBufferRHI);
+			IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FImagePlateIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(Indices));
 		}
 	};
 

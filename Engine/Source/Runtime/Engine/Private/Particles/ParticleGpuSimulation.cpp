@@ -2289,12 +2289,14 @@ static FBox ComputeParticleBounds(
 		ParticleBoundsParameters.ParticleCount = ParticleCount;
 
 		// Create a buffer for storing bounds.
-		const int32 BufferSize = GroupCount * 2 * sizeof(FVector4f);
-		FRHIResourceCreateInfo CreateInfo(TEXT("BoundsVertexBuffer"));
-		FBufferRHIRef BoundsVertexBufferRHI = RHICmdList.CreateVertexBuffer(
-			BufferSize,
-			BUF_Static | BUF_UnorderedAccess | BUF_KeepCPUAccessible,
-			CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("BoundsVertexBuffer"), GroupCount * 2)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::KeepCPUAccessible)
+			.DetermineInitialState();
+
+		const int32 BufferSize = CreateDesc.Size;
+
+		FBufferRHIRef BoundsVertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		FUnorderedAccessViewRHIRef BoundsVertexBufferUAV = RHICmdList.CreateUnorderedAccessView(
 			BoundsVertexBufferRHI,
 			FRHIViewDesc::CreateBufferUAV()
@@ -2446,14 +2448,17 @@ public:
 	 */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		if ( AlignedTileCount > 0 )
+		if (AlignedTileCount > 0)
 		{
 			int32 BufferAlignedTileCount = (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 ? TileCount : AlignedTileCount);
 			const uint32 Stride = sizeof(FVector4f);
-			const int32 TileBufferSize = BufferAlignedTileCount * Stride;
-			check(TileBufferSize > 0);
-			FRHIResourceCreateInfo CreateInfo(TEXT("FParticleTileVertexBuffer"));
-			VertexBufferRHI = RHICmdList.CreateVertexBuffer( TileBufferSize, BUF_Static | BUF_KeepCPUAccessible | BUF_ShaderResource, CreateInfo );
+
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("FParticleTileVertexBuffer"), BufferAlignedTileCount)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::KeepCPUAccessible | EBufferUsageFlags::ShaderResource)
+				.DetermineInitialState();
+
+			VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 			VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 				VertexBufferRHI, 
 				FRHIViewDesc::CreateBufferSRV()
@@ -2514,10 +2519,13 @@ public:
 			// Metal *requires* that a buffer be bound - you cannot protect access with a branch in the shader.
 			int32 Count = FMath::Max(ParticleCount, 1);
 			const int32 BufferStride = sizeof(FParticleIndex);
-			const int32 BufferSize = Count * BufferStride;
-			const EBufferUsageFlags Flags = BUF_Static | /*BUF_KeepCPUAccessible | */BUF_ShaderResource;
-			FRHIResourceCreateInfo CreateInfo(TEXT("FGPUParticleVertexBuffer"));
-			VertexBufferRHI = RHICmdList.CreateVertexBuffer(BufferSize, Flags, CreateInfo);
+
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<FParticleIndex>(TEXT("FGPUParticleVertexBuffer"), Count)
+				.AddUsage(EBufferUsageFlags::Static | /*EBufferUsageFlags::KeepCPUAccessible |*/ EBufferUsageFlags::ShaderResource)
+				.DetermineInitialState();
+
+			VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 			VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 				VertexBufferRHI, 
 				FRHIViewDesc::CreateBufferSRV()

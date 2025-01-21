@@ -8,20 +8,20 @@
 #include "PipelineStateCache.h"
 #include "RendererInterface.h"
 #include "Logging/LogMacros.h"
+#include "RHIResourceUtils.h"
+
+static const FVector4f GClearVertexBufferVertices[] =
+{
+	FVector4f(-1.0f, 1.0f, 0.0f, 1.0f),
+	FVector4f(1.0f, 1.0f, 0.0f, 1.0f),
+	FVector4f(-1.0f, -1.0f, 0.0f, 1.0f),
+	FVector4f(1.0f, -1.0f, 0.0f, 1.0f),
+};
 
 void FClearVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FClearVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector4f) * 4, BUF_Static, CreateInfo);
-	void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 4, RLM_WriteOnly);
-	// Generate the vertices used
-	FVector4f* Vertices = reinterpret_cast<FVector4f*>(VoidPtr);
-	Vertices[0] = FVector4f(-1.0f, 1.0f, 0.0f, 1.0f);
-	Vertices[1] = FVector4f(1.0f, 1.0f, 0.0f, 1.0f);
-	Vertices[2] = FVector4f(-1.0f, -1.0f, 0.0f, 1.0f);
-	Vertices[3] = FVector4f(1.0f, -1.0f, 0.0f, 1.0f);
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("FClearVertexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GClearVertexBufferVertices));
 }
 
 TGlobalResource<FClearVertexBuffer> GClearVertexBuffer;
@@ -204,28 +204,23 @@ void DrawClearQuadMRT(FRHICommandList& RHICmdList, bool bClearColor, int32 NumCl
 		InnerVertices[2].Set(FMath::Lerp(-1.0f, 1.0f, FractionRect.Z), FMath::Lerp(1.0f, -1.0f, FractionRect.W), Depth, 1.0f);
 		InnerVertices[3].Set(FMath::Lerp(-1.0f, 1.0f, FractionRect.X), FMath::Lerp(1.0f, -1.0f, FractionRect.W), Depth, 1.0f);
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("DrawClearQuadMRT"));
-		FBufferRHIRef VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector4f) * 10, BUF_Volatile, CreateInfo);
-		void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f) * 10, RLM_WriteOnly);
-		
-		FVector4f* Vertices = reinterpret_cast<FVector4f*>(VoidPtr);
-		Vertices[0] = OuterVertices[0];
-		Vertices[1] = InnerVertices[0];
-		Vertices[2] = OuterVertices[1];
-		Vertices[3] = InnerVertices[1];
-		Vertices[4] = OuterVertices[2];
-		Vertices[5] = InnerVertices[2];
-		Vertices[6] = OuterVertices[3];
-		Vertices[7] = InnerVertices[3];
-		Vertices[8] = OuterVertices[0];
-		Vertices[9] = InnerVertices[0];
+		const FVector4f Vertices[] =
+		{
+			OuterVertices[0],
+			InnerVertices[0],
+			OuterVertices[1],
+			InnerVertices[1],
+			OuterVertices[2],
+			InnerVertices[2],
+			OuterVertices[3],
+			InnerVertices[3],
+			OuterVertices[0],
+			InnerVertices[0],
+		};
+		FBufferRHIRef VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("DrawClearQuadMRT"), EBufferUsageFlags::Volatile, MakeConstArrayView(Vertices));
 
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
 		RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
-
 		RHICmdList.DrawPrimitive(0, 8, 1);
-
-		VertexBufferRHI.SafeRelease();
 	}
 	else
 	{

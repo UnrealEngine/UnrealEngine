@@ -168,17 +168,22 @@ void CreateBuffer(FRHICommandListBase& RHICmdList, const TArray<typename FormatT
 	const uint32 DataCount = InData.Num();
 	const uint32 DataSizeInBytes = FormatType::SizeInByte * DataCount;
 
-	if (DataSizeInBytes == 0) return;
+	if (DataSizeInBytes == 0)
+	{
+		return;
+	}
 
-	FRHIResourceCreateInfo CreateInfo(DebugName);
-	CreateInfo.ResourceArray = nullptr;
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(DebugName, DataSizeInBytes)
+		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+		.SetInitialState(InitialAccess)
+		.SetOwnerName(OwnerName)
+		.SetInitActionInitializer();
 
-	OutBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(DataSizeInBytes, BUF_Static | BUF_ShaderResource, InitialAccess, CreateInfo);
-	OutBuffer.VertexBufferRHI->SetOwnerName(OwnerName);
+	FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+	Initializer.WriteData(InData.GetData(), DataSizeInBytes);
 
-	void* BufferData = RHICmdList.LockBuffer(OutBuffer.VertexBufferRHI, 0, DataSizeInBytes, RLM_WriteOnly);
-	FMemory::Memcpy(BufferData, InData.GetData(), DataSizeInBytes);
-	RHICmdList.UnlockBuffer(OutBuffer.VertexBufferRHI);
+	OutBuffer.VertexBufferRHI = Initializer.Finalize();
 	OutBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
 		OutBuffer.VertexBufferRHI, 
 		FRHIViewDesc::CreateBufferSRV()
@@ -991,14 +996,16 @@ FHairCardIndexBuffer::FHairCardIndexBuffer(const TArray<FHairCardsIndexFormat::T
 
 void FHairCardIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	const uint32 DataSizeInBytes = FHairCardsIndexFormat::SizeInByte * Indices.Num();
+	FResourceArrayUploadArrayView UploadView(MakeConstArrayView(Indices));
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("FHairCardIndexBuffer"));
-	IndexBufferRHI = RHICmdList.CreateBuffer(DataSizeInBytes, BUF_Static | BUF_IndexBuffer | BUF_ShaderResource, FHairCardsIndexFormat::SizeInByte, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute, CreateInfo);
-	void* Buffer = RHICmdList.LockBuffer(IndexBufferRHI, 0, DataSizeInBytes, RLM_WriteOnly);
-	FMemory::Memcpy(Buffer, Indices.GetData(), DataSizeInBytes);
-	RHICmdList.UnlockBuffer(IndexBufferRHI);
-	IndexBufferRHI->SetOwnerName(GetOwnerName());
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateIndex<FHairCardsIndexFormat::Type>(TEXT("FHairCardIndexBuffer"), Indices.Num())
+		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+		.SetOwnerName(GetOwnerName())
+		.SetInitActionResourceArray(&UploadView)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute);
+
+	IndexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 }
 
 FHairCardsRestResource::FHairCardsRestResource(const FHairCardsBulkData& InBulkData, const FHairResourceName& InResourceName, const FName& InOwnerName) :

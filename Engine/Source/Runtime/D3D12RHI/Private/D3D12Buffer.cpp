@@ -6,9 +6,10 @@ D3D12Buffer.cpp: D3D Common code for buffers.
 
 #include "D3D12RHIPrivate.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "RHICoreBufferInitializer.h"
 #include "RHICoreStats.h"
 
-FName GetRHIBufferClassName(const FName& ClassName)
+static FName GetRHIBufferClassName(const FName ClassName)
 {
 	const static FLazyName RHIBufferName(TEXT("FRHIBuffer"));
 	return (ClassName == NAME_None) ? RHIBufferName : ClassName;
@@ -69,66 +70,23 @@ void FD3D12Buffer::UploadResourceData(FD3D12CommandContext& CommandContext, D3D1
 	DestinationResourceLocation.UnlockPoolData();
 }
 
-void FD3D12Buffer::UploadResourceData(FRHICommandListBase& InRHICmdList, FRHIGPUMask GPUMask, D3D12_RESOURCE_STATES InDestinationState, const void* SourceData, int32 SourceDataSize)
+static FD3D12ResourceLocation AllocateUploadMemory(FD3D12Device* Device, uint32 Size, uint32 Alignment)
 {
-	FD3D12Device* ParentDevice = GetParentDevice();
-
-	const uint32 BufferSize = GetSize();
-	check(BufferSize == SourceDataSize);
-
-	const bool bOnAsyncThread = !IsInRHIThread() && !IsInRenderingThread();
-
-	// Get an upload heap and initialize data
-	FD3D12ResourceLocation SrcResourceLoc(ParentDevice);
-	void* pData;
-	if (bOnAsyncThread)
+	FD3D12ResourceLocation Location(Device);
+	if (!IsInRHIThread() && !IsInRenderingThread())
 	{
-		pData = ParentDevice->GetParentAdapter()->GetUploadHeapAllocator(ParentDevice->GetGPUIndex()).AllocUploadResource(BufferSize, 4u, SrcResourceLoc);
+		Device->GetParentAdapter()->GetUploadHeapAllocator(Device->GetGPUIndex()).AllocUploadResource(Size, Alignment, Location);
 	}
 	else
 	{
-		pData = ParentDevice->GetDefaultFastAllocator().Allocate(BufferSize, 4UL, &SrcResourceLoc);
+		Device->GetDefaultFastAllocator().Allocate(Size, Alignment, &Location);
 	}
-	check(pData);
-	FMemory::Memcpy(pData, SourceData, BufferSize);
-
-	InRHICmdList.EnqueueLambda(
-		[this, GPUMask, InDestinationState, SrcResourceLoc = MoveTemp(SrcResourceLoc)](FRHICommandListBase& ExecutingCmdList)
-		{
-			const FRHIGPUMask EffectiveMask = GPUMask & ExecutingCmdList.GetGPUMask();
-			for (uint32 GPUIndex : EffectiveMask)
-			{
-				FD3D12CommandContext& CommandContext = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
-				FD3D12Buffer* DeviceBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(this, GPUIndex);
-
-				UploadResourceData(CommandContext, InDestinationState, DeviceBuffer->ResourceLocation, SrcResourceLoc, GetSize());
-			}
-		});
+	return Location;
 }
 
-void FD3D12Buffer::UploadResourceData(FRHICommandListBase& RHICmdList, FResourceArrayUploadInterface* InResourceArray, D3D12_RESOURCE_STATES InDestinationState, const TCHAR* AssetName, const FName& ClassName, const FName& PackageName)
+static FD3D12ResourceLocation AllocateUploadMemory(FD3D12Buffer* Buffer, const FRHIBufferDesc& Desc)
 {
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetName, ClassName, PackageName);
-
-	check(InResourceArray);
-	check(ResourceLocation.IsValid());
-
-	uint32 BufferSize = GetSize();
-	check(BufferSize == InResourceArray->GetResourceDataSize());
-
-	if (EnumHasAnyFlags(GetUsage(), BUF_AnyDynamic))
-	{
-		// Copy directly in mapped data
-		void* MappedUploadData = ResourceLocation.GetMappedBaseAddress(); 
-		FMemory::Memcpy(MappedUploadData, InResourceArray->GetResourceData(), BufferSize);
-	}
-	else
-	{
-		UploadResourceData(RHICmdList, FRHIGPUMask::All(), InDestinationState, InResourceArray->GetResourceData(), BufferSize);
-	}
-
-	// Discard the resource array's contents.
-	InResourceArray->Discard();
+	return AllocateUploadMemory(Buffer->GetParentDevice(), Desc.Size, Buffer->BufferAlignment);
 }
 
 void FD3D12CommandContext::CopyBufferRegionChecked(
@@ -156,7 +114,7 @@ FD3D12SyncPointRef FD3D12Buffer::UploadResourceDataViaCopyQueue(FD3D12CommandCon
 
 	// assume not dynamic and not on async thread (probably fine but untested)
 	check(IsInRHIThread() || IsInRenderingThread());
-	check(!(GetUsage() & BUF_AnyDynamic));
+	check(!(GetUsage() & EBufferUsageFlags::AnyDynamic));
 
 	uint32 BufferSize = GetSize();
 
@@ -226,7 +184,7 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 		);
 	}
 	
-	if (EnumHasAnyFlags(InUsage, BUF_AnyDynamic))
+	if (EnumHasAnyFlags(InUsage, EBufferUsageFlags::AnyDynamic))
 	{
 		check(ResourceAllocator == nullptr);
 		check(InResourceStateMode != ED3D12ResourceStateMode::MultiState);
@@ -252,86 +210,57 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 FD3D12Buffer* FD3D12Adapter::CreateRHIBuffer(
 	const D3D12_RESOURCE_DESC& InDesc,
 	uint32 Alignment,
-	FRHIBufferDesc const& BufferDesc,
+	const FRHIBufferCreateDesc& CreateDesc,
 	ED3D12ResourceStateMode InResourceStateMode,
 	D3D12_RESOURCE_STATES InCreateState,
 	bool bKeepUnlocked,
-	const FRHIGPUMask& InGPUMask,
-	ID3D12ResourceAllocator* ResourceAllocator,
-	const TCHAR* InDebugName,
-	ERHIAccess InRHICreationState,
-	const FName& OwnerName,
-	const FName& ClassName)
+	ID3D12ResourceAllocator* ResourceAllocator)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateRHIBuffer);
 	SCOPE_CYCLE_COUNTER(STAT_D3D12CreateBufferTime);
 
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(InDebugName), GetRHIBufferClassName(ClassName), OwnerName);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(CreateDesc.DebugName), GetRHIBufferClassName(CreateDesc.ClassName), CreateDesc.OwnerName);
 
-	check(InDesc.Width >= BufferDesc.Size);
+	check(InDesc.Width >= CreateDesc.Size);
 
+	const bool bDynamic = EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AnyDynamic);
 	FD3D12Buffer* BufferOut = nullptr;
 
-	if (EnumHasAnyFlags(BufferDesc.Usage, BUF_AnyDynamic))
+	// Theoretically, we could assert if GPUMask isn't correct, but at the moment the RDG and RHI buffer descriptions don't include the
+	// GPU mask, so there's no way for the caller to configure it (only the lower level CreateInfo includes it).  Note that differentiation
+	// for NNE (DirectML) is required beyond just setting the mask anyway, in the sense of forcing separate GPU0 visible only heaps, not just
+	// filtering which GPU copies are allocated.  Because this is necessary to solve a crash, it's higher priority than GPUMask support,
+	// which may be added in the future.
+	FRHIGPUMask GPUMask = EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::NNE) ? FRHIGPUMask::GPU0() : CreateDesc.GPUMask;
+
+	const uint32 FirstGPUIndex = GPUMask.GetFirstIndex();
+
+	FD3D12Buffer* NewBuffer0 = nullptr;
+	BufferOut = CreateLinkedObject<FD3D12Buffer>(GPUMask, [&](FD3D12Device* Device, FD3D12Buffer* FirstLinkedObject)
 	{
-		const uint32 FirstGPUIndex = InGPUMask.GetFirstIndex();
+		FD3D12Buffer* NewBuffer = new FD3D12Buffer(Device, CreateDesc);
+		NewBuffer->BufferAlignment = Alignment;
 
-		FD3D12Buffer* NewBuffer0 = nullptr;
-		BufferOut = CreateLinkedObject<FD3D12Buffer>(InGPUMask, [&](FD3D12Device* Device, FD3D12Buffer* FirstLinkedObject)
+		if (!bDynamic || (Device->GetGPUIndex() == FirstGPUIndex) || EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::MultiGPUAllocate))
 		{
-			FD3D12Buffer* NewBuffer = new FD3D12Buffer(Device, BufferDesc);
-			NewBuffer->SetTrackedAccess_Unsafe(InRHICreationState);
-			NewBuffer->BufferAlignment = Alignment;
-
-#if NAME_OBJECTS
-			if (InDebugName)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::SetDebugName);
-				NewBuffer->SetName(InDebugName);
-			}
-#endif // NAME_OBJECTS
-
-			if ((Device->GetGPUIndex() == FirstGPUIndex) || EnumHasAnyFlags(BufferDesc.Usage, BUF_MultiGPUAllocate))
-			{
-				AllocateBuffer(Device, InDesc, BufferDesc.Size, BufferDesc.Usage, InResourceStateMode, InCreateState, Alignment, NewBuffer, NewBuffer->ResourceLocation, ResourceAllocator, InDebugName, OwnerName);
-				NewBuffer0 = NewBuffer;
-			}
-			else
-			{
-				check(NewBuffer0);
-				FD3D12ResourceLocation::ReferenceNode(Device, NewBuffer->ResourceLocation, NewBuffer0->ResourceLocation);
-			}
-
-			return NewBuffer;
-		});
-	}
-	else
-	{
-		BufferOut = CreateLinkedObject<FD3D12Buffer>(InGPUMask, [&](FD3D12Device* Device, FD3D12Buffer* FirstLinkedObject)
+			AllocateBuffer(Device, InDesc, CreateDesc.Size, CreateDesc.Usage, InResourceStateMode, InCreateState, Alignment, NewBuffer, NewBuffer->ResourceLocation, ResourceAllocator, CreateDesc.DebugName, CreateDesc.OwnerName);
+			NewBuffer0 = NewBuffer;
+		}
+		else
 		{
-			FD3D12Buffer* NewBuffer = new FD3D12Buffer(Device, BufferDesc);
-			NewBuffer->SetTrackedAccess_Unsafe(InRHICreationState);
-			NewBuffer->BufferAlignment = Alignment;
+			check(NewBuffer0);
+			FD3D12ResourceLocation::ReferenceNode(Device, NewBuffer->ResourceLocation, NewBuffer0->ResourceLocation);
+		}
 
-#if NAME_OBJECTS
-			if (InDebugName)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::SetDebugName);
-				NewBuffer->SetName(InDebugName);
-			}
-#endif // NAME_OBJECTS
+		
+		// Unlock immediately if there is no initial data
+		if (!bDynamic && !bKeepUnlocked)
+		{
+			NewBuffer->ResourceLocation.UnlockPoolData();
+		}
 
-			AllocateBuffer(Device, InDesc, BufferDesc.Size, BufferDesc.Usage, InResourceStateMode, InCreateState, Alignment, NewBuffer, NewBuffer->ResourceLocation, ResourceAllocator, InDebugName, OwnerName);
-			
-			// Unlock immediately if there is no initial data
-			if (!bKeepUnlocked)
-			{
-				NewBuffer->ResourceLocation.UnlockPoolData();
-			}
-
-			return NewBuffer;
-		});
-	}
+		return NewBuffer;
+	});
 
 	// Don't track transient buffer stats here
 	if (!BufferOut->ResourceLocation.IsTransient())
@@ -350,15 +279,15 @@ void FD3D12Buffer::Rename(FD3D12ContextArray const& Contexts, FD3D12ResourceLoca
 
 void FD3D12Buffer::RenameLDAChain(FD3D12ContextArray const& Contexts, FD3D12ResourceLocation& NewLocation)
 {
-	// Dynamic buffers use cross-node resources (with the exception of BUF_MultiGPUAllocate)
-	//ensure(GetUsage() & BUF_AnyDynamic);
+	// Dynamic buffers use cross-node resources (with the exception of EBufferUsageFlags::MultiGPUAllocate)
+	//ensure(GetUsage() & EBufferUsageFlags::AnyDynamic);
 	Rename(Contexts, NewLocation);
 
 	if (GNumExplicitGPUsForRendering > 1)
 	{
 		ensure(GetParentDevice() == NewLocation.GetParentDevice());
 
-		if (EnumHasAnyFlags(GetUsage(), BUF_MultiGPUAllocate) == false)
+		if (EnumHasAnyFlags(GetUsage(), EBufferUsageFlags::MultiGPUAllocate) == false)
 		{
 			ensure(IsHeadLink());
 
@@ -399,126 +328,193 @@ void FD3D12Buffer::ReleaseOwnership()
 	ResourceLocation.Clear();
 }
 
-void FD3D12Buffer::GetResourceDescAndAlignment(uint64 InSize, uint32 InStride, EBufferUsageFlags InUsage, D3D12_RESOURCE_DESC& ResourceDesc, uint32& Alignment)
+void FD3D12Buffer::GetResourceDescAndAlignment(const FRHIBufferCreateDesc& CreateDesc, D3D12_RESOURCE_DESC& ResourceDesc, uint32& Alignment)
 {
-	ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(InSize);
+	ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(CreateDesc.Size);
 
 	// Align size to 16 so RAW buffer view can be created without loosing any data at the end when dividing num elements by 4
 	ResourceDesc.Width = Align(ResourceDesc.Width, RHI_RAW_VIEW_ALIGNMENT);
 
-	if (EnumHasAnyFlags(InUsage, BUF_UnorderedAccess))
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::UnorderedAccess))
 	{
 		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	}
 
-	if (!EnumHasAnyFlags(InUsage, BUF_ShaderResource | BUF_AccelerationStructure))
+	if (!EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ShaderResource | EBufferUsageFlags::AccelerationStructure))
 	{
 		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
 	}
 
-	if (EnumHasAnyFlags(InUsage, BUF_DrawIndirect))
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::DrawIndirect))
 	{
 		ResourceDesc.Flags |= D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER;
 	}
 
-	if (EnumHasAnyFlags(InUsage, BUF_Shared))
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::Shared))
 	{
 		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
 	}
 
-	if (EnumHasAnyFlags(InUsage, BUF_ReservedResource))
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource))
 	{
-		checkf(InStride <= GRHIGlobals.ReservedResources.TileSizeInBytes,
-			TEXT("Reserved buffer stride %d must not be greater than the reserved resource tile size %d"), 
-			InStride, GRHIGlobals.ReservedResources.TileSizeInBytes);
+		checkf(CreateDesc.Stride <= GRHIGlobals.ReservedResources.TileSizeInBytes,
+			   TEXT("Reserved buffer stride %d must not be greater than the reserved resource tile size %d"),
+			   CreateDesc.Stride, GRHIGlobals.ReservedResources.TileSizeInBytes);
 
 		Alignment = GRHIGlobals.ReservedResources.TileSizeInBytes;
 	}
 	else
 	{
 		// Structured buffers, non-ByteAddress buffers, need to be aligned to their stride to ensure that they can be addressed correctly with element based offsets.
-		Alignment = (InStride > 0) && (EnumHasAnyFlags(InUsage, BUF_StructuredBuffer) || !EnumHasAnyFlags(InUsage, BUF_ByteAddressBuffer | BUF_DrawIndirect)) ? FMath::LeastCommonMultiplier(InStride, RHI_RAW_VIEW_ALIGNMENT) : RHI_RAW_VIEW_ALIGNMENT;
+		Alignment = (CreateDesc.Stride > 0) && (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::StructuredBuffer) || !EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ByteAddressBuffer | EBufferUsageFlags::DrawIndirect)) ? FMath::LeastCommonMultiplier(CreateDesc.Stride, RHI_RAW_VIEW_ALIGNMENT) : RHI_RAW_VIEW_ALIGNMENT;
 	}
 }
 
-FBufferRHIRef FD3D12DynamicRHI::RHICreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& Desc, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
+FD3D12DynamicRHI::FCreateBufferInternalResult FD3D12DynamicRHI::CreateBufferInternal(const FRHIBufferCreateDesc& CreateDesc, bool bHasInitialData, ID3D12ResourceAllocator* ResourceAllocator)
 {
-	return CreateBuffer(RHICmdList, Desc, ResourceState, CreateInfo);
-}
+	D3D12_RESOURCE_DESC Desc{};
+	uint32 Alignment{};
+	FD3D12Buffer::GetResourceDescAndAlignment(CreateDesc, Desc, Alignment);
 
-FBufferRHIRef FD3D12DynamicRHI::CreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& BufferDesc, ERHIAccess InResourceState, FRHIResourceCreateInfo& CreateInfo)
-{
-	if (BufferDesc.IsNull())
-	{
-		return GetAdapter().CreateLinkedObject<FD3D12Buffer>(CreateInfo.GPUMask, [BufferDesc](FD3D12Device* Device, FD3D12Buffer* FirstLinkedObject)
-		{
-			return new FD3D12Buffer(Device, BufferDesc);
-		});
-	}
-
-	return CreateD3D12Buffer(&RHICmdList, BufferDesc, InResourceState, CreateInfo);
-}
-
-FD3D12Buffer* FD3D12DynamicRHI::CreateD3D12Buffer(class FRHICommandListBase* RHICmdList, FRHIBufferDesc const& BufferDesc, ERHIAccess InResourceState, FRHIResourceCreateInfo& CreateInfo, ID3D12ResourceAllocator* ResourceAllocator, bool bForceKeepUnlocked)
-{
-	FName TraceClassName = GetRHIBufferClassName(CreateInfo.GetTraceClassName());
-
-	D3D12_RESOURCE_DESC Desc;
-	uint32 Alignment;
-	FD3D12Buffer::GetResourceDescAndAlignment(BufferDesc.Size, BufferDesc.Stride, BufferDesc.Usage, Desc, Alignment);
-
-	ED3D12ResourceStateMode StateMode = EnumHasAllFlags(BufferDesc.Usage, BUF_AccelerationStructure)
-		? ED3D12ResourceStateMode::SingleState 
+	ED3D12ResourceStateMode StateMode = EnumHasAllFlags(CreateDesc.Usage, EBufferUsageFlags::AccelerationStructure)
+		? ED3D12ResourceStateMode::SingleState
 		: ED3D12ResourceStateMode::Default;
 
-	const bool bHasInitialData = CreateInfo.ResourceArray != nullptr;
+	const bool bIsDynamic = EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AnyDynamic);
 
-	const bool bIsDynamic = EnumHasAnyFlags(BufferDesc.Usage, BUF_AnyDynamic);
-
-	if (EnumHasAnyFlags(BufferDesc.Usage, BUF_ReservedResource))
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource))
 	{
 		checkf(!bHasInitialData, TEXT("Reserved resources may not have initial data"));
 		checkf(!bIsDynamic, TEXT("Reserved resources may not be dynamic"));
 		checkf(!ResourceAllocator, TEXT("Reserved resources may not use a custom resource allocator"));
 	}
 
-	D3D12_HEAP_TYPE HeapType = bIsDynamic ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
+	const D3D12_HEAP_TYPE HeapType = bIsDynamic ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
 	const FD3D12Resource::FD3D12ResourceTypeHelper Type(Desc, HeapType);
 
 	// Does this resource support tracking?
 	const bool bSupportResourceStateTracking = !bIsDynamic && FD3D12DefaultBufferAllocator::IsPlacedResource(Desc.Flags, StateMode, Alignment) && Type.bWritable;
 
 	// Initial state is derived from the InResourceState if it supports tracking
-	D3D12_RESOURCE_STATES DesiredState = bSupportResourceStateTracking ? Type.GetOptimalInitialState(InResourceState, false) :
-		FD3D12DefaultBufferAllocator::GetDefaultInitialResourceState(HeapType, BufferDesc.Usage, StateMode);
+	const D3D12_RESOURCE_STATES DesiredState = bSupportResourceStateTracking ? Type.GetOptimalInitialState(CreateDesc.InitialState, false) :
+		FD3D12DefaultBufferAllocator::GetDefaultInitialResourceState(HeapType, CreateDesc.Usage, StateMode);
 
 	// Setup the state at which the resource needs to be created - copy dest only supported for placed resources
-	D3D12_RESOURCE_STATES CreateState = (CreateInfo.ResourceArray && bSupportResourceStateTracking) ? D3D12_RESOURCE_STATE_COPY_DEST : DesiredState;
+	const D3D12_RESOURCE_STATES CreateState = (bHasInitialData && bSupportResourceStateTracking) ? D3D12_RESOURCE_STATE_COPY_DEST : DesiredState;
 
-	// Theoretically, we could assert if GPUMask isn't correct, but at the moment the RDG and RHI buffer descriptions don't include the
-	// GPU mask, so there's no way for the caller to configure it (only the lower level CreateInfo includes it).  Note that differentiation
-	// for NNE (DirectML) is required beyond just setting the mask anyway, in the sense of forcing separate GPU0 visible only heaps, not just
-	// filtering which GPU copies are allocated.  Because this is necessary to solve a crash, it's higher priority than GPUMask support,
-	// which may be added in the future.
-	FRHIGPUMask GPUMask = EnumHasAnyFlags(BufferDesc.Usage, EBufferUsageFlags::NNE) ? FRHIGPUMask::GPU0() : CreateInfo.GPUMask;
-
-	FD3D12Buffer* Buffer = GetAdapter().CreateRHIBuffer(Desc, Alignment, BufferDesc, StateMode, CreateState, bHasInitialData || bForceKeepUnlocked, GPUMask, ResourceAllocator, CreateInfo.DebugName, InResourceState, CreateInfo.OwnerName, TraceClassName);
+	FD3D12Buffer* Buffer = GetAdapter().CreateRHIBuffer(Desc, Alignment, CreateDesc, StateMode, CreateState, bHasInitialData, ResourceAllocator);
 	check(Buffer->ResourceLocation.IsValid());
 
-	// Copy the resource data if available 
-	if (bHasInitialData)
-	{
-		check(RHICmdList);
-		Buffer->UploadResourceData(*RHICmdList, CreateInfo.ResourceArray, DesiredState, CreateInfo.DebugName, TraceClassName, CreateInfo.OwnerName);
-	}
-
-	return Buffer;
+	return FCreateBufferInternalResult{ Buffer, DesiredState };
 }
 
-FRHIBuffer* FD3D12DynamicRHI::CreateBuffer(const FRHIBufferCreateInfo& CreateInfo, const TCHAR* DebugName, ERHIAccess InitialState, ID3D12ResourceAllocator* ResourceAllocator)
+static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBase& RHICmdList, const FD3D12DynamicRHI::FCreateBufferInternalResult& CreateResult, const FRHIBufferCreateDesc& CreateDesc)
 {
-	FRHIResourceCreateInfo ResourceCreateInfo(DebugName);
-	return CreateD3D12Buffer(nullptr, FRHIBufferDesc(CreateInfo.Size, CreateInfo.Stride, CreateInfo.Usage), InitialState, ResourceCreateInfo, ResourceAllocator);
+	FD3D12Buffer* Buffer = CreateResult.Buffer;
+	D3D12_RESOURCE_STATES DesiredState = CreateResult.DesiredState;
+
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AnyDynamic))
+	{
+		// Copy directly in mapped data
+		const FD3D12ResourceLocation& UploadLocation = Buffer->ResourceLocation;
+		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer, UploadLocation.GetMappedBaseAddress(), UploadLocation.GetSize());
+	}
+
+	FD3D12ResourceLocation UploadLocation(AllocateUploadMemory(Buffer, CreateDesc));
+
+	// Note: we have to get this pointer before the Initializer is constructed because it will be moved before we get the pointer
+	void* WritableData = UploadLocation.GetMappedBaseAddress();
+
+	return UE::RHICore::FCustomBufferInitializer(RHICmdList, Buffer, WritableData, CreateDesc.Size,
+		[Buffer = TRefCountPtr<FD3D12Buffer>(Buffer), DesiredState, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& RHICmdList) mutable
+		{
+			RHICmdList.EnqueueLambda(
+				[Buffer = Buffer.GetReference(), DesiredState, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& ExecutingCmdList)
+				{
+					const FRHIGPUMask EffectiveMask = ExecutingCmdList.GetGPUMask();
+					for (uint32 GPUIndex : EffectiveMask)
+					{
+						FD3D12CommandContext& CommandContext = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
+						FD3D12Buffer* DeviceBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Buffer, GPUIndex);
+
+						Buffer->UploadResourceData(CommandContext, DesiredState, DeviceBuffer->ResourceLocation, UploadLocation, Buffer->GetSize());
+					}
+				});
+
+			return TRefCountPtr<FRHIBuffer>(MoveTemp(Buffer));
+		});
+}
+
+FRHIBufferInitializer FD3D12DynamicRHI::RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
+{
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, GetRHIBufferClassName(CreateDesc.ClassName), CreateDesc.OwnerName);
+
+	if (CreateDesc.IsNull())
+	{
+		FD3D12Buffer* Buffer = GetAdapter().CreateLinkedObject<FD3D12Buffer>(
+			CreateDesc.GPUMask,
+			[CreateDesc](FD3D12Device* Device, FD3D12Buffer* FirstLinkedObject)
+			{
+				return new FD3D12Buffer(Device, CreateDesc);
+			});
+
+		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
+	}
+
+#if D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY
+	// Unified platforms don't need to use the copy queue for uploads.
+	constexpr bool bCreateAsCopyDest = false;
+	FCreateBufferInternalResult CreateResult = CreateBufferInternal(CreateDesc, bCreateAsCopyDest, nullptr);
+
+	const FD3D12ResourceLocation& UploadLocation = CreateResult.Buffer->ResourceLocation;
+
+	void* const WritableData = reinterpret_cast<void*>(UploadLocation.GetGPUVirtualAddress());
+	const uint64 WritableSize = UploadLocation.GetSize();
+
+	return UE::RHICore::CreateUnifiedMemoryBufferInitializer(RHICmdList, CreateDesc, CreateResult.Buffer, WritableData);
+#else
+	const bool bCreateAsCopyDest = (CreateDesc.InitAction != ERHIBufferInitAction::Default);
+
+	FCreateBufferInternalResult CreateResult = CreateBufferInternal(CreateDesc, bCreateAsCopyDest, nullptr);
+
+	if (CreateDesc.InitAction == ERHIBufferInitAction::Default)
+	{
+		// Just return the buffer with its default contents
+		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, CreateResult.Buffer);
+	}
+
+	// TODO: the UploadLocation logic is too complex to "just" write a different code path for each initializer type, so we will just use a common Initializer.
+	if (CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray)
+	{
+		FRHIBufferInitializer Initializer = CreateBufferInitializerForWriting(RHICmdList, CreateResult, CreateDesc);
+
+		// Resource array initialization goes through the same steps as external code that writes its own data.
+		FResourceArrayUploadInterface* InitialData = CreateDesc.InitialData;
+		Initializer.WriteData(InitialData->GetResourceData(), InitialData->GetResourceDataSize());
+
+		// Discard the resource array's contents.
+		InitialData->Discard();
+
+		return MoveTemp(Initializer);
+	}
+	
+	if (CreateDesc.InitAction == ERHIBufferInitAction::Zeroed)
+	{
+		FRHIBufferInitializer Initializer = CreateBufferInitializerForWriting(RHICmdList, CreateResult, CreateDesc);
+
+		// TODO: write a custom Initializer method that enqueues zeroing on the upload context.
+		Initializer.FillWithValue(0);
+
+		return MoveTemp(Initializer);
+	}
+
+	if (CreateDesc.InitAction == ERHIBufferInitAction::Initializer)
+	{
+		return CreateBufferInitializerForWriting(RHICmdList, CreateResult, CreateDesc);
+	}
+
+	return UE::RHICore::HandleUnknownBufferInitializerInitAction(RHICmdList, CreateDesc);
+#endif // D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY
 }
 
 void* FD3D12DynamicRHI::LockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffer* Buffer, uint32 BufferSize, EBufferUsageFlags BufferUsage, uint32 Offset, uint32 Size, EResourceLockMode LockMode)
@@ -536,7 +532,7 @@ void* FD3D12DynamicRHI::LockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffer
 	void* Data = nullptr;
 
 	// Determine whether the buffer is dynamic or not.
-	if (EnumHasAnyFlags(BufferUsage, BUF_AnyDynamic))
+	if (EnumHasAnyFlags(BufferUsage, EBufferUsageFlags::AnyDynamic))
 	{
 		check(LockMode == RLM_WriteOnly || LockMode == RLM_WriteOnly_NoOverwrite);
 
@@ -651,7 +647,7 @@ void FD3D12DynamicRHI::UnlockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffe
 	check(LockedData.bLocked == true);
 
 	// Determine whether the buffer is dynamic or not.
-	if (EnumHasAnyFlags(BufferUsage, BUF_AnyDynamic))
+	if (EnumHasAnyFlags(BufferUsage, EBufferUsageFlags::AnyDynamic))
 	{
 		// If the Buffer is dynamic, its upload heap memory can always stay mapped. Don't do anything.
 	}
@@ -712,7 +708,7 @@ void* FD3D12DynamicRHI::RHILockBuffer(FRHICommandListBase& RHICmdList, FRHIBuffe
 	// If you hit this assert, you should be using LockBufferMGPU and iterating over FRHIGPUMask::All() to initialize the resource separately for each GPU.
 	// "MultiGPUAllocate" only makes sense if a buffer must vary per GPU, for example if it's a buffer that includes GPU specific virtual addresses for ray
 	// tracing acceleration structures.
-	check(!EnumHasAnyFlags(BufferRHI->GetUsage(), BUF_MultiGPUAllocate));
+	check(!EnumHasAnyFlags(BufferRHI->GetUsage(), EBufferUsageFlags::MultiGPUAllocate));
 
 	bool bNeedTransition = ( (!(EnumHasAnyFlags(BufferRHI->GetUsage(), BUF_AnyDynamic))) && (LockMode == EResourceLockMode::RLM_ReadOnly) );
 
@@ -737,7 +733,7 @@ void* FD3D12DynamicRHI::RHILockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIB
 	// If you hit this assert, you should be using LockBuffer to initialize the resource, rather than this function.  The MGPU version is only for resources
 	// with the MultiGPUAllocate flag, where it's necessary for the caller to initialize the buffer for each GPU.  The other LockBuffer call initializes the
 	// resource on all GPUs with one call, due to driver mirroring of the underlying resource.
-	check(EnumHasAnyFlags(BufferRHI->GetUsage(), BUF_MultiGPUAllocate));
+	check(EnumHasAnyFlags(BufferRHI->GetUsage(), EBufferUsageFlags::MultiGPUAllocate));
 
 	FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(BufferRHI, GPUIndex);
 	return LockBuffer(RHICmdList, Buffer, Buffer->GetSize(), Buffer->GetUsage(), Offset, Size, LockMode);
@@ -745,7 +741,7 @@ void* FD3D12DynamicRHI::RHILockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIB
 
 void FD3D12DynamicRHI::RHIUnlockBuffer(FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI)
 {
-	check(!EnumHasAnyFlags(BufferRHI->GetUsage(), BUF_MultiGPUAllocate));
+	check(!EnumHasAnyFlags(BufferRHI->GetUsage(), EBufferUsageFlags::MultiGPUAllocate));
 
 	FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(BufferRHI);
 	FD3D12LockedResource& LockedData = Buffer->LockedData;
@@ -767,7 +763,7 @@ void FD3D12DynamicRHI::RHIUnlockBuffer(FRHICommandListBase& RHICmdList, FRHIBuff
 
 void FD3D12DynamicRHI::RHIUnlockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI, uint32 GPUIndex)
 {
-	check(EnumHasAnyFlags(BufferRHI->GetUsage(), BUF_MultiGPUAllocate));
+	check(EnumHasAnyFlags(BufferRHI->GetUsage(), EBufferUsageFlags::MultiGPUAllocate));
 
 	FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(BufferRHI, GPUIndex);
 	UnlockBuffer(RHICmdList, Buffer, Buffer->GetUsage());

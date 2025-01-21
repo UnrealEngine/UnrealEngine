@@ -5,6 +5,7 @@
 #include "Containers/ResourceArray.h"
 #include "RenderCore.h"
 #include "RenderUtils.h"
+#include "RHIResourceUtils.h"
 #include "Algo/Reverse.h"
 #include "Async/Mutex.h"
 
@@ -49,7 +50,7 @@ public:
 	// FResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.  		
+		// Create the texture RHI.
 		FColorBulkData BulkData(R, G, B, A);
 
 		// BGRA typed UAV is unsupported per D3D spec, use RGBA here.
@@ -78,10 +79,13 @@ class FEmptyVertexBuffer : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("EmptyVertexBuffer"));
+		// Create the texture RHI.
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("EmptyVertexBuffer"), 16)
+			.AddUsage(BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess)
+			.DetermineInitialState();
 
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(16u, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
+		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
@@ -102,11 +106,13 @@ class FEmptyStructuredBuffer : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the buffer RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("EmptyStructuredBuffer"));
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(TEXT("EmptyStructuredBuffer"), sizeof(uint32) * 4, sizeof(uint32))
+			.AddUsage(BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess)
+			.DetermineInitialState();
 
-		const uint32 BufferSize = sizeof(uint32) * 4u;
-		VertexBufferRHI = RHICmdList.CreateStructuredBuffer(sizeof(uint32), BufferSize, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
+		// Create the buffer RHI.
+		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(VertexBufferRHI));
@@ -119,15 +125,15 @@ class FBlackFloat4StructuredBufferWithSRV : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the buffer RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("BlackFloat4StructuredBuffer"));
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(TEXT("BlackFloat4StructuredBuffer"), sizeof(FVector4f), sizeof(FVector4f))
+			.AddUsage(BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess)
+			.SetInitialState(ERHIAccess::SRVMask);
 
-		const uint32 BufferSize = sizeof(FVector4f);
-		VertexBufferRHI = RHICmdList.CreateStructuredBuffer(sizeof(FVector4f), BufferSize, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, ERHIAccess::SRVMask, CreateInfo);
+		const FVector4f InitialData(0.0f, 0.0f, 0.0f, 0.0f);
 
-		FVector4f* BufferData = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f), RLM_WriteOnly);
-		*BufferData = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		// Create the buffer RHI.
+		VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithValue(RHICmdList, CreateDesc, InitialData);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(VertexBufferRHI));
@@ -140,14 +146,15 @@ class FBlackFloat4VertexBuffer : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("BlackFloat4VertexBuffer"));
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("BlackFloat4VertexBuffer"), sizeof(FVector4f))
+			.AddUsage(BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess)
+			.SetInitialState(ERHIAccess::SRVMask);
 
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector4f), BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, ERHIAccess::SRVMask, CreateInfo);
+		const FVector4f InitialData(0.0f, 0.0f, 0.0f, 0.0f);
 
-		FVector4f* BufferData = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f), RLM_WriteOnly);
-		*BufferData = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		// Create the texture RHI.
+		VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithValue(RHICmdList, CreateDesc, InitialData);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
@@ -195,14 +202,15 @@ class FWhiteVertexBuffer : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("WhiteVertexBuffer"));
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("WhiteVertexBuffer"), sizeof(FVector4f))
+			.AddUsage(BUF_Static | BUF_ShaderResource)
+			.DetermineInitialState();
 
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector4f), BUF_Static | BUF_ShaderResource, CreateInfo);
+		const FVector4f InitialData(1.0f, 1.0f, 1.0f, 1.0f);
 
-		FVector4f* BufferData = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f), RLM_WriteOnly);
-		*BufferData = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		// Create the buffer RHI.
+		VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithValue(RHICmdList, CreateDesc, InitialData);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
@@ -220,14 +228,15 @@ class FBlackVertexBuffer : public FVertexBufferWithSRV
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.  		
-		FRHIResourceCreateInfo CreateInfo(TEXT("BlackVertexBuffer"));
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("BlackVertexBuffer"), sizeof(FVector4f))
+			.AddUsage(BUF_Static | BUF_ShaderResource)
+			.DetermineInitialState();
 
-		VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector4f), BUF_Static | BUF_ShaderResource, CreateInfo);
+		const FVector4f InitialData(0.0f, 0.0f, 0.0f, 0.0f);
 
-		FVector4f* BufferData = (FVector4f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector4f), RLM_WriteOnly);
-		*BufferData = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		// Create the buffer RHI.
+		VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithValue(RHICmdList, CreateDesc, InitialData);
 
 		// Create a view of the buffer
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
@@ -618,15 +627,15 @@ FNullColorVertexBuffer::~FNullColorVertexBuffer() = default;
 void FNullColorVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FNullColorVertexBuffer"));
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("FNullColorVertexBuffer"), 4)
+		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
 
-	VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(uint32) * 4, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-	uint32* Vertices = (uint32*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(uint32) * 4, RLM_WriteOnly);
-	Vertices[0] = FColor(255, 255, 255, 255).DWColor();
-	Vertices[1] = FColor(255, 255, 255, 255).DWColor();
-	Vertices[2] = FColor(255, 255, 255, 255).DWColor();
-	Vertices[3] = FColor(255, 255, 255, 255).DWColor();
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	const uint32 DWWhite = FColor(255, 255, 255, 255).DWColor();
+	const uint32 ColorValues[4] = { DWWhite, DWWhite, DWWhite, DWWhite };
+
+	VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, ColorValues);
 	VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 		VertexBufferRHI,
 		FRHIViewDesc::CreateBufferSRV()
@@ -652,12 +661,14 @@ FNullVertexBuffer::~FNullVertexBuffer() = default;
 void FNullVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FNullVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FVector3f), BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-	FVector3f* LockedData = (FVector3f*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector3f), RLM_WriteOnly);
-	*LockedData = FVector3f(0.0f);
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FVector3f>(TEXT("FNullVertexBuffer"), 1)
+		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
 
+	const FVector3f InitialValue(0.0f);
+
+	VertexBufferRHI = UE::RHIResourceUtils::CreateBufferWithValue(RHICmdList, CreateDesc, InitialValue);
 	VertexBufferSRV = RHICmdList.CreateShaderResourceView(
 		VertexBufferRHI,
 		FRHIViewDesc::CreateBufferSRV()
@@ -677,21 +688,18 @@ TGlobalResource<FNullVertexBuffer, FRenderResource::EInitPhase::Pre> GNullVertex
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FScreenSpaceVertexBuffer
 
+static const FVector2f GScreenSpaceVertexBufferData[4] =
+{
+	FVector2f(-1,-1),
+	FVector2f(-1,+1),
+	FVector2f(+1,-1),
+	FVector2f(+1,+1),
+};
+
 void FScreenSpaceVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FScreenSpaceVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateVertexBuffer(sizeof(FVector2f) * 4, BUF_Static, CreateInfo);
-	void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FVector2f) * 4, RLM_WriteOnly);
-	static const FVector2f Vertices[4] =
-	{
-		FVector2f(-1,-1),
-		FVector2f(-1,+1),
-		FVector2f(+1,-1),
-		FVector2f(+1,+1),
-	};
-	FMemory::Memcpy(VoidPtr, Vertices, sizeof(FVector2f) * 4);
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("FScreenSpaceVertexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GScreenSpaceVertexBufferData));
 }
 
 TGlobalResource<FScreenSpaceVertexBuffer, FRenderResource::EInitPhase::Pre> GScreenSpaceVertexBuffer;
@@ -722,12 +730,8 @@ TGlobalResource<FTileVertexDeclaration, FRenderResource::EInitPhase::Pre> GTileV
 
 void FCubeIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FCubeIndexBuffer"));
-	IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint16), sizeof(uint16) * NUM_CUBE_VERTICES, BUF_Static, CreateInfo);
-	void* VoidPtr = RHICmdList.LockBuffer(IndexBufferRHI, 0, sizeof(uint16) * NUM_CUBE_VERTICES, RLM_WriteOnly);
-	FMemory::Memcpy(VoidPtr, GCubeIndices, NUM_CUBE_VERTICES * sizeof(uint16));
-	RHICmdList.UnlockBuffer(IndexBufferRHI);
+	// create a static index buffer
+	IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FCubeIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GCubeIndices));
 }
 
 TGlobalResource<FCubeIndexBuffer, FRenderResource::EInitPhase::Pre> GCubeIndexBuffer;
@@ -735,15 +739,12 @@ TGlobalResource<FCubeIndexBuffer, FRenderResource::EInitPhase::Pre> GCubeIndexBu
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FTwoTrianglesIndexBuffer
 
+static const uint16 GTwoTrianglesIndexBufferData[6] = { 0, 1, 3, 0, 3, 2 };
+
 void FTwoTrianglesIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FTwoTrianglesIndexBuffer"));
-	IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint16), sizeof(uint16) * 6, BUF_Static, CreateInfo);
-	void* VoidPtr = RHICmdList.LockBuffer(IndexBufferRHI, 0, sizeof(uint16) * 6, RLM_WriteOnly);
-	static const uint16 Indices[] = { 0, 1, 3, 0, 3, 2 };
-	FMemory::Memcpy(VoidPtr, Indices, 6 * sizeof(uint16));
-	RHICmdList.UnlockBuffer(IndexBufferRHI);
+	// create a static index buffer
+	IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FTwoTrianglesIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(GTwoTrianglesIndexBufferData));
 }
 
 TGlobalResource<FTwoTrianglesIndexBuffer, FRenderResource::EInitPhase::Pre> GTwoTrianglesIndexBuffer;
@@ -808,10 +809,13 @@ public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		check(!IsValidRef(BufferType::GetRHI()));
-		FRHIResourceCreateInfo CreateInfo(TEXT("FDynamicBuffer"));
-		EBufferUsageFlags UsageFlags = (Stride == 0) ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::IndexBuffer;
-		UsageFlags |= EBufferUsageFlags::ShaderResource;
-		BufferType::SetRHI(RHICmdList.CreateBuffer(BufferSize, UsageFlags, Stride, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute, CreateInfo));
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("FDynamicBuffer"), BufferSize, Stride, Stride == 0 ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::IndexBuffer)
+			.AddUsage(EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute);
+
+		BufferType::SetRHI(RHICmdList.CreateBuffer(CreateDesc));
 		MappedBuffer = NULL;
 		AllocatedByteCount = 0;
 	}

@@ -11405,12 +11405,17 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				const size_t CurrentAllocBytes = CurrentAllocMB * 1024 * 1024;
 
 				// create and fill buffer
-				FRHIResourceCreateInfo Info(TEXT("Debug GPUAlloc"));
-				FBufferRHIRef Buf = RHICmdList.CreateBuffer(CurrentAllocBytes, EBufferUsageFlags::VertexBuffer, 32, ERHIAccess::Unknown, Info);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex(TEXT("Debug GPUAlloc"), CurrentAllocBytes)
+					.SetInitActionInitializer()
+					.DetermineInitialState();
+
+				FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+				
 				// only need to touch some of the memory
-				void* Data = RHICmdList.LockBuffer(Buf, 0, CurrentAllocBytes, EResourceLockMode::RLM_WriteOnly);
-				FMemory::Memset(Data, 'd', CurrentAllocBytes);
-				RHICmdList.UnlockBuffer(Buf);
+				Initializer.FillWithValue('d');
+				
+				FBufferRHIRef Buf = Initializer.Finalize();
 
 				// store temporarily to avoid RAII
 				BufferRefs.Add(Buf);

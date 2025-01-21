@@ -11,6 +11,7 @@
 #include "Transform/Mesh/T_MeshEncodedAsTexture.h"
 #include "Transform/Mesh/T_MeshDilateUVs.h"
 #include "Helper/MathUtils.h"
+#include "RHIResourceUtils.h"
 
 #if WITH_EDITOR
 
@@ -285,7 +286,7 @@ void RenderMesh::Render_Now(FRHICommandList& RHICmdList, int32 targetId) const
 		static const size_t maxVertices = 16 * 1024;
 		size_t maxChunks = numVertices / maxVertices;
 
-		TResourceArray<CoreMeshVertex, VERTEXBUFFER_ALIGNMENT> vertices;
+		TArray<CoreMeshVertex> vertices;
 		vertices.SetNumUninitialized(numVertices);
 
 		for (size_t vi = 0; vi < numVertices; vi++)
@@ -312,7 +313,7 @@ void RenderMesh::Render_Now(FRHICommandList& RHICmdList, int32 targetId) const
 			vertex.color = FVector4f(color.R, color.G, color.B, color.A);
 		}
 
-		TResourceArray<uint32, INDEXBUFFER_ALIGNMENT> indices;
+		TArray<uint32> indices;
 		indices.SetNumUninitialized(numIndices);
 
 		for (size_t ii = 0; ii < numIndices; ii++)
@@ -320,9 +321,8 @@ void RenderMesh::Render_Now(FRHICommandList& RHICmdList, int32 targetId) const
 			indices[ii] = cmesh->triangles[ii];
 		}
 
-		FRHIResourceCreateInfo createInfoVB(TEXT("RenderMesh_VB"), &vertices), createInfoIB(TEXT("RenderMesh_IB"), &indices);
-		FBufferRHIRef vertexBuffer = RHICmdList.CreateVertexBuffer(vertexSize * numVertices, BUF_Static, createInfoVB);
-		FBufferRHIRef indexBuffer = RHICmdList.CreateIndexBuffer(0, sizeof(uint32) * numIndices, BUF_Static, createInfoIB);
+		FBufferRHIRef vertexBuffer = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("RenderMesh_VB"), EBufferUsageFlags::Static, MakeConstArrayView(vertices));
+		FBufferRHIRef indexBuffer = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("RenderMesh_IB"), EBufferUsageFlags::Static, MakeConstArrayView(indices));
 
 		RHICmdList.SetStreamSource(0, vertexBuffer, 0);
 		RHICmdList.DrawIndexedPrimitive(indexBuffer, 0, 0, numVertices, 0, numTris, 1);

@@ -379,16 +379,13 @@ public:
 
 	FD3D12Buffer* CreateRHIBuffer(
 		const D3D12_RESOURCE_DESC& Desc,
-		uint32 Alignment, FRHIBufferDesc const& BufferDesc,
+		uint32 Alignment,
+		const FRHIBufferCreateDesc& CreateDesc,
 		ED3D12ResourceStateMode InResourceStateMode,
 		D3D12_RESOURCE_STATES InCreateState,
-		bool bHasInitialData,
-		const FRHIGPUMask& InGPUMask,
-		ID3D12ResourceAllocator* ResourceAllocator,
-		const TCHAR* InDebugName,
-		ERHIAccess InRHICreationState,
-		const FName& InOwnerName = NAME_None,
-		const FName& InClassName = NAME_None);
+		bool bKeepUnlocked = false,
+		ID3D12ResourceAllocator* ResourceAllocator = nullptr
+	);
 
 	void CreateUAVAliasResource(
 		D3D12_CLEAR_VALUE* ClearValuePtr,

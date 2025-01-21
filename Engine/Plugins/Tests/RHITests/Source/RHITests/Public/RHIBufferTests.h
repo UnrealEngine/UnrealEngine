@@ -168,8 +168,11 @@ private:
 			return true;
 		}
 
-		FRHIResourceCreateInfo Info(*TestName);
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(BufferSize, BufferFlags | BUF_ShaderResource | BUF_UnorderedAccess | BUF_SourceCopy, Stride, ERHIAccess::UAVMask, Info);
+		const FRHIBufferCreateDesc Desc =
+			FRHIBufferCreateDesc::Create(*TestName, BufferSize, Stride, BufferFlags | BUF_ShaderResource | BUF_UnorderedAccess | BUF_SourceCopy)
+			.SetInitialState(ERHIAccess::UAVMask);
+
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(Desc);
 
 		auto UAVCreateDesc = FRHIViewDesc::CreateBufferUAV();
 		auto SRVCreateDesc = FRHIViewDesc::CreateBufferSRV();
@@ -401,6 +404,101 @@ public:
 		return bResult;
 	}
 
+	static bool Test_RHICreateBuffer_Buffer(FRHICommandListImmediate& RHICmdList, uint32 BufferSize)
+	{
+		SCOPED_NAMED_EVENT_TEXT("Test_RHICreateBuffer", FColor::Magenta);
+
+		FString TestName = FString::Printf(TEXT("Test_RHICreateBuffer Size: %d"), BufferSize);
+
+		if (BufferSize == 0)
+		{
+			FBufferRHIRef BufferRHI = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateNull(*TestName).SetInitialState(ERHIAccess::VertexOrIndexBuffer));
+			return BufferRHI != nullptr;
+		}
+
+		// Build arrays of the expected buffer values
+		TArray<uint8> Expected_Zero;
+		TArray<uint8> Expected_Offsets;
+		{
+			Expected_Zero.SetNumZeroed(BufferSize);
+			Expected_Offsets.SetNumUninitialized(BufferSize);
+			for (uint32 Index = 0; Index < BufferSize; Index++)
+			{
+				// Rollover is expected here
+				Expected_Offsets[Index] = static_cast<uint8>(Index);
+			}
+		}
+
+		const FRHIBufferCreateDesc CommonCreateDesc =
+			FRHIBufferCreateDesc::Create(*TestName, BufferSize, 0, EBufferUsageFlags::VertexBuffer)
+			// Required for verifying buffer contents
+			.AddUsage(EBufferUsageFlags::SourceCopy)
+			.SetInitialState(ERHIAccess::CopySrc);
+
+		if (false) // check Fatal conditions
+		{
+			FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CommonCreateDesc);
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+			FBufferRHIRef BufferRHI = Initializer.Finalize();
+		}
+
+		bool bResult = true;
+
+		{
+			// Create Zeroed
+			FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc(CommonCreateDesc)
+				.SetInitActionZeroData();
+
+			FBufferRHIRef BufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+
+			const bool bDataMatches = VerifyBufferContents(*FString::Printf(TEXT("%s - ZeroData"), *TestName), RHICmdList, BufferRHI, Expected_Zero);
+			bResult = bDataMatches ? bResult : false;
+		}
+
+		{
+			// Create using initializer
+			FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc(CommonCreateDesc)
+				.SetInitActionInitializer();
+
+			TRHIBufferInitializer<uint8> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+			Initializer.WriteArray(Expected_Offsets);
+			FBufferRHIRef BufferRHI = Initializer.Finalize();
+
+			const bool bDataMatches = VerifyBufferContents(*FString::Printf(TEXT("%s - Initializer"), *TestName), RHICmdList, BufferRHI, Expected_Offsets);
+			bResult = bDataMatches ? bResult : false;
+		}
+
+		{
+			// Create from array
+			FResourceArrayUploadArrayView UploadView(Expected_Offsets);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc(CommonCreateDesc)
+				.SetInitActionResourceArray(&UploadView);
+
+			FBufferRHIRef BufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+
+			const bool bDataMatches = VerifyBufferContents(*FString::Printf(TEXT("%s - ResourceArray"), *TestName), RHICmdList, BufferRHI, Expected_Offsets);
+			bResult = bDataMatches ? bResult : false;
+		}
+
+		return bResult;
+	}
+
+	static bool Test_RHICreateBuffer(FRHICommandListImmediate& RHICmdList)
+	{
+		bool bResult = true;
+
+		RUN_TEST(Test_RHICreateBuffer_Buffer(RHICmdList, 0));
+		RUN_TEST(Test_RHICreateBuffer_Buffer(RHICmdList, 1));
+		RUN_TEST(Test_RHICreateBuffer_Buffer(RHICmdList, 4));
+		RUN_TEST(Test_RHICreateBuffer_Buffer(RHICmdList, 2048));
+
+		return bResult;
+	}
+
 	static bool Test_RHICreateBuffer_Parallel(FRHICommandListImmediate& RHICmdList)
 	{
 		if (!GRHISupportsMultithreadedResources)
@@ -433,37 +531,34 @@ public:
 			const int32 BufferSize = Align(Random, 16);
 			const int32 BufferStride = 4;
 
-			EBufferUsageFlags Usage = EBufferUsageFlags::VertexBuffer | EBufferUsageFlags::SourceCopy;
+			FRHIBufferCreateDesc Desc =
+				FRHIBufferCreateDesc::Create(TEXT("Buffer"), BufferSize, 0, EBufferUsageFlags::VertexBuffer | EBufferUsageFlags::SourceCopy)
+				.SetInitialState(ERHIAccess::CopySrc)
+				.SetInitActionInitializer();
 
 			switch (Random % 3)
 			{
 			case 0:
-				Usage |= EBufferUsageFlags::Static;
+				Desc.AddUsage(EBufferUsageFlags::Static);
 				break;
 			case 1:
-				Usage |= EBufferUsageFlags::Dynamic;
+				Desc.AddUsage(EBufferUsageFlags::Dynamic);
 				break;
 			case 2:
-				Usage |= EBufferUsageFlags::Volatile;
+				Desc.AddUsage(EBufferUsageFlags::Volatile);
 				break;
 			}
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("Buffer"));
+			TRHIBufferInitializer<uint32> Initializer = InRHICmdList.CreateBufferInitializer(Desc);
 
-			TRefCountPtr<FRHIBuffer> Buffer = InRHICmdList.CreateBuffer(BufferSize, Usage, 0, ERHIAccess::CopySrc, CreateInfo);
-
-			uint32* Data = (uint32*)InRHICmdList.LockBuffer(Buffer, 0, Buffer->GetSize(), RLM_WriteOnly);
-
-			uint32 NumDWORDs = Buffer->GetSize() >> 2;
+			uint32 NumDWORDs = BufferSize >> 2;
 
 			for (uint32 DataIndex = 0; DataIndex < NumDWORDs; ++DataIndex)
 			{
-				Data[DataIndex] = DataIndex;
+				Initializer[DataIndex] = DataIndex;
 			}
 
-			InRHICmdList.UnlockBuffer(Buffer);
-
-			Buffers[Index] = Buffer;
+			Buffers[Index] = Initializer.Finalize();
 		});
 
 		TArray<FRHIBuffer*> BufferPtrs;

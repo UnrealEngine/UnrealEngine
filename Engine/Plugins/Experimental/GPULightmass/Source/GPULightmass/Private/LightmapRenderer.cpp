@@ -208,17 +208,20 @@ struct FGPUBatchedTileRequests
 		{
 			FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("BatchedTilesBuffer"));
-			CreateInfo.GPUMask = FRHIGPUMask::FromIndex(GPUIndex);
-			CreateInfo.ResourceArray = &BatchedTilesDesc;
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateStructured<FGPUTileDescription>(TEXT("BatchedTilesBuffer"), BatchedTilesDesc.Num())
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+				.SetGPUMask(FRHIGPUMask::FromIndex(GPUIndex))
+				.SetInitActionResourceArray(&BatchedTilesDesc)
+				.DetermineInitialState();
 
-			BatchedTilesBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FGPUTileDescription), BatchedTilesDesc.GetResourceDataSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
+			BatchedTilesBuffer = RHICmdList.CreateBuffer(CreateDesc);
 			BatchedTilesSRV = RHICmdList.CreateShaderResourceView(BatchedTilesBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(BatchedTilesBuffer));
 		}
 	}
 };
 
-FLightmapRenderer::FLightmapRenderer(FSceneRenderState* InScene)
+FLightmapRenderer::FLightmapRenderer(FRHICommandList& RHICmdList, FSceneRenderState* InScene)
 	: Scene(InScene)
 	, LightmapTilePoolGPU(FIntPoint(Scene->Settings->LightmapTilePoolSize))
 {
@@ -237,6 +240,7 @@ FLightmapRenderer::FLightmapRenderer(FSceneRenderState* InScene)
 	if (!Scene->Settings->bUseFirstBounceRayGuiding)
 	{
 		LightmapTilePoolGPU.Initialize(
+			RHICmdList,
 			{
 				{ PF_A32B32G32R32F, FIntPoint(GPreviewLightmapPhysicalTileSize) }, // IrradianceAndSampleCount
 				{ PF_A32B32G32R32F, FIntPoint(GPreviewLightmapPhysicalTileSize) }, // SHDirectionality
@@ -248,6 +252,7 @@ FLightmapRenderer::FLightmapRenderer(FSceneRenderState* InScene)
 	else
 	{
 		LightmapTilePoolGPU.Initialize(
+			RHICmdList,
 			{
 				{ PF_A32B32G32R32F, FIntPoint(GPreviewLightmapPhysicalTileSize) }, // IrradianceAndSampleCount
 				{ PF_A32B32G32R32F, FIntPoint(GPreviewLightmapPhysicalTileSize) }, // SHDirectionality
@@ -1085,8 +1090,12 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							const uint32 BLASScratchSize = DynamicGeometryCollection.ComputeScratchBufferSize();
 
-							FRHIResourceCreateInfo ScratchBufferCreateInfo(TEXT("RHILandscapeScratchBuffer"));
-							FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(BLASScratchSize, BUF_StructuredBuffer | BUF_RayTracingScratch, 0, ERHIAccess::UAVCompute, ScratchBufferCreateInfo);
+							const FRHIBufferCreateDesc CreateDesc =
+								FRHIBufferCreateDesc::CreateStructured(TEXT("RHILandscapeScratchBuffer"), BLASScratchSize, 0)
+								.AddUsage(EBufferUsageFlags::RayTracingScratch)
+								.SetInitialState(ERHIAccess::UAVCompute);
+
+							FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(CreateDesc);
 
 							RHICmdList.SetStaticUniformBuffers({ReferenceView->ViewUniformBuffer, SceneUniforms.GetBufferRHI(GraphBuilder)});
 							DynamicGeometryCollection.DispatchUpdates(RHICmdList, ScratchBuffer);
@@ -1169,15 +1178,19 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 			const FRayTracingSceneInitializer& SceneInitializer = RayTracingScene->GetInitializer();
 
 			FRayTracingAccelerationStructureSize SizeInfo = RHICalcRayTracingSceneSize(SceneInitializer);
-			FRHIResourceCreateInfo BufferCreateInfo(TEXT("LightmassRayTracingSceneBuffer"));
-			RayTracingSceneBuffer = RHICmdList.CreateBuffer(uint32(SizeInfo.ResultSize), BUF_AccelerationStructure, 0, ERHIAccess::BVHWrite, BufferCreateInfo);
+
+			const FRHIBufferCreateDesc SceneCreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("LightmassRayTracingSceneBuffer"), SizeInfo.ResultSize, 0, EBufferUsageFlags::AccelerationStructure)
+				.SetInitialState(ERHIAccess::BVHWrite);
+
+			RayTracingSceneBuffer = RHICmdList.CreateBuffer(SceneCreateDesc);
 			RayTracingSceneSRV = RHICmdList.CreateShaderResourceView(FShaderResourceViewInitializer(RayTracingSceneBuffer, RayTracingScene, 0));
 
-			FRHIResourceCreateInfo ScratchBufferCreateInfo(TEXT("LightmassRayTracingScratchBuffer"));
-			FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(
-				uint32(SizeInfo.BuildScratchSize),
-				BUF_StructuredBuffer | BUF_RayTracingScratch, GRHIRayTracingScratchBufferAlignment, ERHIAccess::UAVCompute,
-				ScratchBufferCreateInfo);
+			const FRHIBufferCreateDesc ScratchCreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("LightmassRayTracingScratchBuffer"), SizeInfo.BuildScratchSize, GRHIRayTracingScratchBufferAlignment, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
+				.SetInitialState(ERHIAccess::UAVCompute);
+
+			FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(ScratchCreateDesc);
 
 			FRWBufferStructured InstanceBuffer;
 			InstanceBuffer.Initialize(RHICmdList, TEXT("LightmassRayTracingInstanceBuffer"), GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances);
@@ -1191,38 +1204,29 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				BUF_Volatile | BUF_MultiGPUAllocate);
 
 			const uint32 NumInstanceGroups = RayTracingSceneInitializationData.NumGPUInstanceGroups + RayTracingSceneInitializationData.NumCPUInstanceGroups;
-			const uint32 InstanceGroupUploadBytes = NumInstanceGroups * sizeof(FRayTracingInstanceGroup);
-			FBufferRHIRef InstanceGroupUploadBuffer;
-			FShaderResourceViewRHIRef InstanceGroupUploadSRV;
-			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("RayTracingTestBedInstanceGroupUploadBuffer"));
-				InstanceGroupUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FRayTracingInstanceGroup), InstanceGroupUploadBytes, BUF_ShaderResource | BUF_Volatile, CreateInfo);
-				InstanceGroupUploadSRV = RHICmdList.CreateShaderResourceView(InstanceGroupUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceGroupUploadBuffer));
-			}
+			const FRHIBufferCreateDesc InstanceGroupUploadCreateDesc =
+				FRHIBufferCreateDesc::CreateStructured<FRayTracingInstanceGroup>(TEXT("RayTracingTestBedInstanceGroupUploadBuffer"), NumInstanceGroups)
+				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+				.SetInitActionInitializer()
+				.DetermineInitialState();
+			TRHIBufferInitializer<FRayTracingInstanceGroup> InstanceGroupUploadData = RHICmdList.CreateBufferInitializer(InstanceGroupUploadCreateDesc);
 
 			const uint32 NumInstanceDescriptors = RayTracingSceneInitializationData.NumGPUInstanceDescriptors + RayTracingSceneInitializationData.NumCPUInstanceDescriptors;
-			const uint32 InstanceUploadBufferSize = NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor);
-			FBufferRHIRef InstanceUploadBuffer;
-			FShaderResourceViewRHIRef InstanceUploadSRV;
-			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("LightmassRayTracingInstanceUploadBuffer"));
-				InstanceUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FRayTracingInstanceDescriptor), InstanceUploadBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
-				InstanceUploadSRV = RHICmdList.CreateShaderResourceView(InstanceUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceUploadBuffer));
-			}
+			const FRHIBufferCreateDesc InstanceUploadCreateDesc =
+				FRHIBufferCreateDesc::CreateStructured<FRayTracingInstanceDescriptor>(TEXT("LightmassRayTracingInstanceUploadBuffer"), NumInstanceDescriptors)
+				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+				.SetInitActionInitializer()
+				.DetermineInitialState();
+			TRHIBufferInitializer<FRayTracingInstanceDescriptor> InstanceUploadData = RHICmdList.CreateBufferInitializer(InstanceUploadCreateDesc);
 
-			const uint32 TransformUploadBufferSize = RayTracingSceneInitializationData.NumNativeCPUInstances * 3 * sizeof(FVector4f);
-			FBufferRHIRef TransformUploadBuffer;
-			FShaderResourceViewRHIRef TransformUploadSRV;
-			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("LightmassRayTracingTransformUploadBuffer"));
-				TransformUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FVector4f), TransformUploadBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
-				TransformUploadSRV = RHICmdList.CreateShaderResourceView(TransformUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(TransformUploadBuffer));
-			}
+			const FRHIBufferCreateDesc TransformUploadCreateDesc =
+				FRHIBufferCreateDesc::CreateStructured<FVector4f>(TEXT("LightmassRayTracingTransformUploadBuffer"), RayTracingSceneInitializationData.NumNativeCPUInstances * 3)
+				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+				.SetInitActionInitializer()
+				.DetermineInitialState();
+			TRHIBufferInitializer<FVector4f> TransformUploadData = RHICmdList.CreateBufferInitializer(TransformUploadCreateDesc);
 
 			{
-				FRayTracingInstanceGroup* InstanceGroupUploadData = (FRayTracingInstanceGroup*)RHICmdList.LockBuffer(InstanceGroupUploadBuffer, 0, InstanceGroupUploadBytes, RLM_WriteOnly);
-				FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBufferSize, RLM_WriteOnly);
-				FVector4f* TransformUploadData = (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBufferSize, RLM_WriteOnly);
 				FillRayTracingInstanceUploadBuffer(
 					View.ViewMatrices.GetPreViewTranslation(),
 					RayTracingGeometryInstances,
@@ -1234,13 +1238,20 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 					RayTracingSceneInitializationData.NumCPUInstanceGroups,
 					RayTracingSceneInitializationData.NumGPUInstanceDescriptors,
 					RayTracingSceneInitializationData.NumCPUInstanceDescriptors,
-					MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
-					MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
-					MakeArrayView(TransformUploadData, RayTracingSceneInitializationData.NumNativeCPUInstances * 3));
-				RHICmdList.UnlockBuffer(TransformUploadBuffer);
-				RHICmdList.UnlockBuffer(InstanceUploadBuffer);
-				RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
+					InstanceGroupUploadData.GetWriteView(),
+					InstanceUploadData.GetWriteView(),
+					TransformUploadData.GetWriteView()
+				);
 			}
+
+			FBufferRHIRef InstanceGroupUploadBuffer = InstanceGroupUploadData.Finalize();
+			FShaderResourceViewRHIRef InstanceGroupUploadSRV = RHICmdList.CreateShaderResourceView(InstanceGroupUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceGroupUploadBuffer));
+
+			FBufferRHIRef InstanceUploadBuffer = InstanceUploadData.Finalize();
+			FShaderResourceViewRHIRef InstanceUploadSRV = RHICmdList.CreateShaderResourceView(InstanceUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InstanceUploadBuffer));
+
+			FBufferRHIRef TransformUploadBuffer = TransformUploadData.Finalize();
+			FShaderResourceViewRHIRef TransformUploadSRV = RHICmdList.CreateShaderResourceView(TransformUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(TransformUploadBuffer));
 
 			for (uint32 GPUIndex : RHICmdList.GetGPUMask())
 			{
@@ -1875,16 +1886,26 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					}
 
 					{
-						FRHIResourceCreateInfo CreateInfo(TEXT("SrcTilePositionsBuffer"), &SrcTilePositions);
-						CreateInfo.GPUMask = FRHIGPUMask::GPU0();
-						SrcTilePositionsBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FIntPoint), SrcTilePositions.GetResourceDataSize(), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+						const FRHIBufferCreateDesc CreateDesc =
+							FRHIBufferCreateDesc::CreateStructured<FIntPoint>(TEXT("SrcTilePositionsBuffer"), SrcTilePositions.Num())
+							.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+							.SetGPUMask(FRHIGPUMask::GPU0())
+							.SetInitActionResourceArray(&SrcTilePositions)
+							.DetermineInitialState();
+
+						SrcTilePositionsBuffer = RHICmdList.CreateBuffer(CreateDesc);
 						SrcTilePositionsSRV = RHICmdList.CreateShaderResourceView(SrcTilePositionsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(SrcTilePositionsBuffer));
 					}
 
 					{
-						FRHIResourceCreateInfo CreateInfo(TEXT("DstTilePositionsBuffer"), &DstTilePositions);
-						CreateInfo.GPUMask = FRHIGPUMask::GPU0();
-						DstTilePositionsBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FIntPoint), DstTilePositions.GetResourceDataSize(), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+						const FRHIBufferCreateDesc CreateDesc =
+							FRHIBufferCreateDesc::CreateStructured<FIntPoint>(TEXT("DstTilePositionsBuffer"), DstTilePositions.Num())
+							.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+							.SetGPUMask(FRHIGPUMask::GPU0())
+							.SetInitActionResourceArray(&DstTilePositions)
+							.DetermineInitialState();
+
+						DstTilePositionsBuffer = RHICmdList.CreateBuffer(CreateDesc);
 						DstTilePositionsSRV = RHICmdList.CreateShaderResourceView(DstTilePositionsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(DstTilePositionsBuffer));
 					}
 
@@ -2761,9 +2782,14 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					check(PendingShadowTileRequests.Num() == LightTypeArray.Num());
 
 					{
-						FRHIResourceCreateInfo CreateInfo(TEXT("LightTypeBuffer"), &LightTypeArray);
-						CreateInfo.GPUMask = FRHIGPUMask::FromIndex(GPUIndex);
-						LightTypeBuffer = RHICmdList.CreateVertexBuffer(LightTypeArray.GetResourceDataSize(), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+						const FRHIBufferCreateDesc CreateDesc =
+							FRHIBufferCreateDesc::CreateVertex(TEXT("LightTypeBuffer"), LightTypeArray.GetResourceDataSize())
+							.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+							.SetGPUMask(FRHIGPUMask::FromIndex(GPUIndex))
+							.SetInitActionResourceArray(&LightTypeArray)
+							.DetermineInitialState();
+
+						LightTypeBuffer = RHICmdList.CreateBuffer(CreateDesc);
 						LightTypeSRV = RHICmdList.CreateShaderResourceView(
 							LightTypeBuffer, 
 							FRHIViewDesc::CreateBufferSRV()
@@ -2772,9 +2798,14 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					}
 
 					{
-						FRHIResourceCreateInfo CreateInfo(TEXT("ChannelIndexBuffer"), &ChannelIndexArray);
-						CreateInfo.GPUMask = FRHIGPUMask::FromIndex(GPUIndex);
-						ChannelIndexBuffer = RHICmdList.CreateVertexBuffer(ChannelIndexArray.GetResourceDataSize(), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+						const FRHIBufferCreateDesc CreateDesc =
+							FRHIBufferCreateDesc::CreateVertex(TEXT("ChannelIndexBuffer"), ChannelIndexArray.GetResourceDataSize())
+							.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+							.SetGPUMask(FRHIGPUMask::FromIndex(GPUIndex))
+							.SetInitActionResourceArray(&ChannelIndexArray)
+							.DetermineInitialState();
+
+						ChannelIndexBuffer = RHICmdList.CreateBuffer(CreateDesc);
 						ChannelIndexSRV = RHICmdList.CreateShaderResourceView(
 							ChannelIndexBuffer, 
 							FRHIViewDesc::CreateBufferSRV()
@@ -2783,9 +2814,14 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					}
 
 					{
-						FRHIResourceCreateInfo CreateInfo(TEXT("LightSampleIndexSRV"), &LightSampleIndexArray);
-						CreateInfo.GPUMask = FRHIGPUMask::FromIndex(GPUIndex);
-						LightSampleIndexBuffer = RHICmdList.CreateVertexBuffer(LightSampleIndexArray.GetResourceDataSize(), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+						const FRHIBufferCreateDesc CreateDesc =
+							FRHIBufferCreateDesc::CreateVertex(TEXT("LightSampleIndexSRV"), LightSampleIndexArray.GetResourceDataSize())
+							.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+							.SetGPUMask(FRHIGPUMask::FromIndex(GPUIndex))
+							.SetInitActionResourceArray(&LightSampleIndexArray)
+							.DetermineInitialState();
+
+						LightSampleIndexBuffer = RHICmdList.CreateBuffer(CreateDesc);
 						LightSampleIndexSRV = RHICmdList.CreateShaderResourceView(
 							LightSampleIndexBuffer, 
 							FRHIViewDesc::CreateBufferSRV()
@@ -2794,9 +2830,14 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					}
 
 					{
-						FRHIResourceCreateInfo CreateInfo(TEXT("LightShaderParameterBuffer"), &LightShaderParameterArray);
-						CreateInfo.GPUMask = FRHIGPUMask::FromIndex(GPUIndex);
-						LightShaderParameterBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FLightShaderConstants), LightShaderParameterArray.GetResourceDataSize(), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+						const FRHIBufferCreateDesc CreateDesc =
+							FRHIBufferCreateDesc::CreateStructured<FLightShaderConstants>(TEXT("LightShaderParameterBuffer"), LightShaderParameterArray.Num())
+							.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+							.SetGPUMask(FRHIGPUMask::FromIndex(GPUIndex))
+							.SetInitActionResourceArray(&LightShaderParameterArray)
+							.DetermineInitialState();
+
+						LightShaderParameterBuffer = RHICmdList.CreateBuffer(CreateDesc);
 						LightShaderParameterSRV = RHICmdList.CreateShaderResourceView(LightShaderParameterBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(LightShaderParameterBuffer));
 					}
 

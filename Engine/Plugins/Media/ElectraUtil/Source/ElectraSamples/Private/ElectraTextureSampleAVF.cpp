@@ -22,10 +22,6 @@ THIRD_PARTY_INCLUDES_START
 #include "MetalInclude.h"
 THIRD_PARTY_INCLUDES_END
 
-#if WITH_ENGINE
-extern void SafeReleaseMetalObject(NS::Object* Object);
-#endif
-
 // ------------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------
@@ -40,10 +36,16 @@ FElectraMediaTexConvApple::FElectraMediaTexConvApple()
 FElectraMediaTexConvApple::~FElectraMediaTexConvApple()
 {
 #if WITH_ENGINE
+	// TODO: Carl - Test This  
 	if (MetalTextureCache)
 	{
 		CVMetalTextureCacheRef TextureCacheCopy = MetalTextureCache;
-		SafeReleaseMetalObject((__bridge NS::Object*)TextureCacheCopy);
+		
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+		RHICmdList.EnqueueLambda([&TextureCacheCopy](FRHICommandListBase& RHICmdList)
+		{
+			TextureCacheCopy = nullptr;
+		});
 	}
 #endif
 }
@@ -300,7 +302,7 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 					}
 
 
-					FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer();
+					FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
 					RHICmdList.SetStreamSource(0, VertexBuffer, 0);
 					RHICmdList.SetViewport(0, 0, 0.0f, YWidth, YHeight, 1.0f);
 

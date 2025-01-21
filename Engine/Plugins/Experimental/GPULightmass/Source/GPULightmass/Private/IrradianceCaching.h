@@ -35,7 +35,7 @@ struct FIrradianceCache
 
 	TUniformBufferRef<FIrradianceCachingParameters> IrradianceCachingParametersUniformBuffer;
 
-	FIrradianceCache(int32 Quality, float Spacing, float CornerRejection);
+	FIrradianceCache(FRHICommandList& RHICmdList, int32 Quality, float Spacing, float CornerRejection);
 
 	FRWBuffer HashTable;
 	FRWBuffer HashToIndex;

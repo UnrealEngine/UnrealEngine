@@ -25,6 +25,7 @@
 #include "VisualizeTexture.h"
 #include "CommonRenderResources.h"
 #include "SceneView.h"
+#include "RHIResourceUtils.h"
 
 static const uint32 GBenchmarkResolution = 512;
 static const uint32 GBenchmarkPrimitives = 200000;
@@ -410,15 +411,14 @@ void RendererGPUBenchmark(FRHICommandListImmediate& RHICmdList, FSynthBenchmarkR
 	MeasureLongGPUTaskExecutionTime(RHICmdList);
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);	
 
-	TResourceArray<FBenchmarkVertex> Vertices;
+	TArray<FBenchmarkVertex> Vertices;
 	Vertices.Reserve(GBenchmarkVertices);
 	for (uint32 Index = 0; Index < GBenchmarkVertices; ++Index)
 	{
 		Vertices.Emplace(Index);
 	}
 
-	FRHIResourceCreateInfo CreateInfo(TEXT("RendererGPUBenchmark"), &Vertices);
-	FBufferRHIRef VertexBuffer = RHICmdList.CreateVertexBuffer(GBenchmarkVertices * sizeof(FBenchmarkVertex), BUF_Static, CreateInfo);
+	FBufferRHIRef VertexBuffer = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("RendererGPUBenchmark"), EBufferUsageFlags::Static, MakeConstArrayView(Vertices));
 
 	// two RT to ping pong so we force the GPU to flush its pipeline
 	TRefCountPtr<IPooledRenderTarget> RTItems[2];

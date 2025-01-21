@@ -42,16 +42,19 @@ void FRawIndexBuffer::CacheOptimize()
 void FRawIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	uint32 Size = Indices.Num() * sizeof(uint16);
-	if( Size > 0 )
+	if (Indices.Num() > 0)
 	{
 		// Create the index buffer.
-		FRHIResourceCreateInfo CreateInfo(TEXT("FRawIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_IndexBuffer, sizeof(uint16), ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FRawIndexBuffer"), Indices.Num())
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
 
-		// Initialize the buffer.
-		void* Buffer = RHICmdList.LockBuffer(IndexBufferRHI, 0, Size, RLM_WriteOnly);
-		FMemory::Memcpy(Buffer, Indices.GetData(), Size);
-		RHICmdList.UnlockBuffer(IndexBufferRHI);
+		TRHIBufferInitializer<uint16> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+		Initializer.WriteArray(MakeConstArrayView(Indices));
+
+		IndexBufferRHI = Initializer.Finalize();
 	}
 }
 
@@ -105,26 +108,30 @@ void FRawIndexBuffer16or32::InitRHI(FRHICommandListBase& RHICmdList)
 	if (Size > 0)
 	{
 		// Create the index buffer.
-		FRHIResourceCreateInfo CreateInfo(TEXT("FRawIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_IndexBuffer, IndexStride, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex(TEXT("FRawIndexBuffer"), Size, IndexStride)
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
 
 		// Initialize the buffer.		
-		void* Buffer = RHICmdList.LockBuffer(IndexBufferRHI, 0, Size, RLM_WriteOnly);
-
 		if (b32Bit)
 		{
-			FMemory::Memcpy(Buffer, Indices.GetData(), Size);
+			TRHIBufferInitializer<uint32> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+			Initializer.WriteArray(Indices);
+			IndexBufferRHI = Initializer.Finalize();
 		}
 		else
 		{
-			uint16* DestIndices16Bit = (uint16*)Buffer;
-			for (int32 i = 0; i < NumIndices; ++i)
-			{
-				DestIndices16Bit[i] = Indices[i];
-			}
-		}
+			TRHIBufferInitializer<uint16> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
 
-		RHICmdList.UnlockBuffer(IndexBufferRHI);
+			for (int32 Index = 0; Index < NumIndices; ++Index)
+			{
+				Initializer[Index] = Indices[Index];
+			}
+
+			IndexBufferRHI = Initializer.Finalize();
+		}
 	}
 
 	// Undo/redo can destroy and recreate the render resources for UModels without rebuilding the
@@ -341,15 +348,20 @@ FBufferRHIRef FRawStaticIndexBuffer::CreateRHIBuffer(FRHICommandListBase& RHICmd
 		const static FLazyName ClassName32(TEXT("FRawStaticIndexBuffer32"));
 		const static FLazyName ClassName16(TEXT("FRawStaticIndexBuffer16"));
 
-		// Create the index buffer.
-		FRHIResourceCreateInfo CreateInfo(Is32Bit() ? TEXT("FRawStaticIndexBuffer32") : TEXT("FRawStaticIndexBuffer16"), &IndexStorage);
-		CreateInfo.ClassName = Is32Bit() ? ClassName32 : ClassName16;
-		CreateInfo.OwnerName = GetOwnerName();
-		CreateInfo.bWithoutNativeResource = !SizeInBytes;
+		const TCHAR* BufferName = Is32Bit() ? TEXT("FRawStaticIndexBuffer32") : TEXT("FRawStaticIndexBuffer16");
 
-		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(SizeInBytes, BufferFlags | EBufferUsageFlags::IndexBuffer, IndexStride, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-		Buffer->SetOwnerName(GetOwnerName());
-		return Buffer;
+		// Create the index buffer.
+		FRHIBufferCreateDesc Desc =
+			SizeInBytes
+			? (FRHIBufferCreateDesc::CreateIndex(BufferName, SizeInBytes, IndexStride).AddUsage(BufferFlags))
+			: FRHIBufferCreateDesc::CreateNull(BufferName);
+
+		Desc.SetClassName(Is32Bit() ? ClassName32 : ClassName16);
+		Desc.SetOwnerName(GetOwnerName());
+		Desc.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+		Desc.SetInitActionResourceArray(&IndexStorage);
+
+		return RHICmdList.CreateBuffer(Desc);
 	}
 	return nullptr;
 }
@@ -469,24 +481,28 @@ FBufferRHIRef FRawStaticIndexBuffer16or32Interface::CreateRHIIndexBufferInternal
 	bool bNeedSRV
 )
 {
-	// Create the index buffer.
-	FRHIResourceCreateInfo CreateInfo(InDebugName, ResourceArray);
-	CreateInfo.ClassName = InDebugName;
-	CreateInfo.OwnerName = InOwnerName;
-	EBufferUsageFlags Flags = EBufferUsageFlags::Static;
+	const uint32 Size = IndexCount * IndexSize;
 
-	if (bNeedSRV)
+	FRHIBufferCreateDesc CreateDesc = Size
+		? (FRHIBufferCreateDesc::CreateIndex(InDebugName, Size, IndexSize).AddUsage(EBufferUsageFlags::Static))
+		: FRHIBufferCreateDesc::CreateNull(InDebugName);
+
+	CreateDesc.SetClassName(InDebugName)
+		.SetOwnerName(InOwnerName)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+
+	if (!CreateDesc.IsNull() && bNeedSRV)
 	{
-		// BUF_ShaderResource is needed for SkinCache RecomputeSkinTangents
-		Flags |= EBufferUsageFlags::ShaderResource;
+		// EBufferUsageFlags::ShaderResource is needed for SkinCache RecomputeSkinTangents
+		CreateDesc.AddUsage(EBufferUsageFlags::ShaderResource);
 	}
 
-	const uint32 Size = IndexCount * IndexSize;
-	CreateInfo.bWithoutNativeResource = !Size;
+	if (ResourceArray)
+	{
+		CreateDesc.SetInitActionResourceArray(ResourceArray);
+	}
 
-	FBufferRHIRef Buffer = RHICmdList.CreateBuffer(Size, Flags | EBufferUsageFlags::IndexBuffer, IndexSize, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-	Buffer->SetOwnerName(InOwnerName);
-	return Buffer;
+	return RHICmdList.CreateBuffer(CreateDesc);
 }
 
 /*-----------------------------------------------------------------------------

@@ -172,8 +172,12 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				|| UploadBufferSize > Layer.InstanceGroupUploadBuffer->GetSize()
 				|| UploadBufferSize < Layer.InstanceGroupUploadBuffer->GetSize() / 2)
 			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("FRayTracingScene::InstanceGroupUploadBuffer"));
-				Layer.InstanceGroupUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FRayTracingInstanceGroup), UploadBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::InstanceGroupUploadBuffer"), UploadBufferSize, sizeof(FRayTracingInstanceGroup))
+					.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+					.DetermineInitialState();
+
+				Layer.InstanceGroupUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
 				Layer.InstanceGroupUploadSRV = RHICmdList.CreateShaderResourceView(Layer.InstanceGroupUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Layer.InstanceGroupUploadBuffer));
 			}
 		}
@@ -186,8 +190,12 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				|| UploadBufferSize > Layer.InstanceUploadBuffer->GetSize()
 				|| UploadBufferSize < Layer.InstanceUploadBuffer->GetSize() / 2)
 			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("FRayTracingScene::InstanceUploadBuffer"));
-				Layer.InstanceUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FRayTracingInstanceDescriptor), UploadBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::InstanceUploadBuffer"), UploadBufferSize, sizeof(FRayTracingInstanceDescriptor))
+					.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+					.DetermineInitialState();
+
+				Layer.InstanceUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
 				Layer.InstanceUploadSRV = RHICmdList.CreateShaderResourceView(Layer.InstanceUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Layer.InstanceUploadBuffer));
 			}
 		}
@@ -200,8 +208,12 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				|| UploadBufferSize > Layer.TransformUploadBuffer->GetSize()
 				|| UploadBufferSize < Layer.TransformUploadBuffer->GetSize() / 2)
 			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("FRayTracingScene::TransformUploadBuffer"));
-				Layer.TransformUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FVector4f), UploadBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateStructured(TEXT("FRayTracingScene::TransformUploadBuffer"), UploadBufferSize, sizeof(FVector4f))
+					.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+					.DetermineInitialState();
+
+				Layer.TransformUploadBuffer = RHICmdList.CreateBuffer(CreateDesc);
 				Layer.TransformUploadSRV = RHICmdList.CreateShaderResourceView(Layer.TransformUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Layer.TransformUploadBuffer));
 			}
 		}

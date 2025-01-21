@@ -116,13 +116,39 @@ public:
 
 	}
 
-	virtual FBufferRHIRef RHICreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& Desc, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo) final override
-	{ 
-		if(CreateInfo.ResourceArray) 
-		{ 
-			CreateInfo.ResourceArray->Discard(); 
-		} 
-		return new FRHIBuffer(Desc);
+	struct FNullBufferInitializer : public FRHIBufferInitializer
+	{
+		FNullBufferInitializer(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, void* InWritableData, uint64 InWritableDataSize)
+			: FRHIBufferInitializer(RHICmdList, Buffer, InWritableData, InWritableDataSize,
+				[Buffer = TRefCountPtr<FRHIBuffer>(Buffer)](FRHICommandListBase&) mutable
+				{
+					return MoveTemp(Buffer);
+				}
+			)
+		{
+		}
+	};
+
+	[[nodiscard]]
+	virtual FRHIBufferInitializer RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc) final override
+	{
+		if (CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray && CreateDesc.InitialData)
+		{
+			CreateDesc.InitialData->Discard();
+		}
+
+		void* WritableData = nullptr;
+		uint64 WritableDataSize = 0;
+
+		if (CreateDesc.InitAction == ERHIBufferInitAction::Initializer)
+		{
+			WritableData = GetStaticBuffer(CreateDesc.Size);
+			WritableDataSize = CreateDesc.Size;
+		}
+
+		FRHIBuffer* Buffer = new FRHIBuffer(CreateDesc);
+
+		return FNullBufferInitializer(RHICmdList, Buffer, WritableData, WritableDataSize);
 	}
 
 	virtual void* LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode) final override

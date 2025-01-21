@@ -45,23 +45,25 @@ public:
 	{
 		const static FLazyName ClassName(TEXT("FDummyCulledDispatchVertexIdsBuffer"));
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("FDummyCulledDispatchVertexIdsBuffer"));
-			CreateInfo.ClassName = ClassName;
-			uint32 NumBytes = sizeof(uint32) * 4;
-			VertexBufferRHI = RHICmdList.CreateBuffer(NumBytes, BUF_Static | BUF_VertexBuffer | BUF_ShaderResource, 0, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, CreateInfo);
-			uint32* DummyContents = (uint32*)RHICmdList.LockBuffer(VertexBufferRHI, 0, NumBytes, RLM_WriteOnly);
-			DummyContents[0] = DummyContents[1] = DummyContents[2] = DummyContents[3] = 0;
-			RHICmdList.UnlockBuffer(VertexBufferRHI);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("FDummyCulledDispatchVertexIdsBuffer"), 4)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+				.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
+				.SetClassName(ClassName)
+				.SetInitActionZeroData();
+
+			VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		}
 
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("FDummyByteAddressBuffer"));
-			CreateInfo.ClassName = ClassName;
-			uint32 NumBytes = sizeof(uint32) * 4;
-			ByteAddressBufferRHI = RHICmdList.CreateBuffer(NumBytes, BUF_Static | BUF_ShaderResource |BUF_ByteAddressBuffer, 0, ERHIAccess::SRVMask, CreateInfo);
-			uint32* DummyContents = (uint32*)RHICmdList.LockBuffer(ByteAddressBufferRHI, 0, NumBytes, RLM_WriteOnly);
-			DummyContents[0] = DummyContents[1] = DummyContents[2] = DummyContents[3] = 0;
-			RHICmdList.UnlockBuffer(ByteAddressBufferRHI);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateByteAddress(TEXT("FDummyByteAddressBuffer"), sizeof(uint32) * 4, 0)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+				.SetInitialState(ERHIAccess::SRVMask)
+				.SetClassName(ClassName)
+				.SetInitActionZeroData();
+
+			ByteAddressBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 		}
 
 		SRVUint = RHICmdList.CreateShaderResourceView(

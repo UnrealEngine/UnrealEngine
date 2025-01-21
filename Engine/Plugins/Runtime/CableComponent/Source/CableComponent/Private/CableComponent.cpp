@@ -60,8 +60,12 @@ class FCableIndexBuffer : public FIndexBuffer
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FRHIResourceCreateInfo CreateInfo(TEXT("FCableIndexBuffer"));
-		IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(int32), NumIndices * sizeof(int32), BUF_Dynamic | BUF_ShaderResource, CreateInfo);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateIndex<int32>(TEXT("FCableIndexBuffer"), NumIndices)
+			.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+			.DetermineInitialState();
+
+		IndexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 	}
 
 	int32 NumIndices;

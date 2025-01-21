@@ -715,7 +715,8 @@ public:
 
 private:
 	RHI_API void ActivatePipelines(ERHIPipeline Pipelines);
-	RHI_API void InvalidBufferFatalError(const FRHIResourceCreateInfo& CreateInfo, EBufferUsageFlags Usage, uint32 Stride);
+
+	RHI_API void InvalidBufferFatalError(const FRHIBufferCreateDesc& CreateDesc);
 
 public:
 	RHI_API void TransitionInternal(TConstArrayView<FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags = ERHITransitionCreateFlags::None);
@@ -778,56 +779,106 @@ public:
 
 		GDynamicRHI->RHIUnlockBufferMGPU(*this, Buffer, GPUIndex);
 	}
-	
-	FORCEINLINE FBufferRHIRef CreateBuffer(uint32 Size, EBufferUsageFlags Usage, uint32 Stride, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
+
+	[[nodiscard]]
+	FORCEINLINE_DEBUGGABLE FRHIBufferInitializer CreateBufferInitializer(const FRHIBufferCreateDesc& CreateDesc)
 	{
-		FRHIBufferDesc BufferDesc = CreateInfo.bWithoutNativeResource
-			? FRHIBufferDesc::Null()
-			: FRHIBufferDesc(Size, Stride, Usage);
-
-		if (Size == 0 && !BufferDesc.IsNull())
-		{
-			InvalidBufferFatalError(CreateInfo, Usage, Stride);
-		}
-
 		FRHICommandListScopedPipelineGuard ScopedPipeline(*this);
-		FBufferRHIRef Buffer = GDynamicRHI->RHICreateBuffer(*this, BufferDesc, ResourceState, CreateInfo);
-		Buffer->SetTrackedAccess_Unsafe(ResourceState);
-		return Buffer;
+		return GDynamicRHI->RHICreateBufferInitializer(*this, CreateDesc);
 	}
 
+	// Shortcut for creating a buffer without writing to an initializer
+	[[nodiscard]]
+	FORCEINLINE_DEBUGGABLE FBufferRHIRef CreateBuffer(const FRHIBufferCreateDesc& CreateDesc)
+	{
+		if (CreateDesc.Size == 0 && !CreateDesc.IsNull())
+		{
+			InvalidBufferFatalError(CreateDesc);
+		}
+
+		checkf(CreateDesc.InitAction != ERHIBufferInitAction::Initializer, TEXT("Buffer InitAction set to Initializer when calling CreateBuffer which doesn't write to its initializer"));
+
+		FRHICommandListScopedPipelineGuard ScopedPipeline(*this);
+		FRHIBufferInitializer Initializer = GDynamicRHI->RHICreateBufferInitializer(*this, CreateDesc);
+		return Initializer.Finalize();
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
+	FORCEINLINE FBufferRHIRef CreateNullBuffer(ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
+	{
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateNull(CreateInfo.DebugName)
+			.SetGPUMask(CreateInfo.GPUMask)
+			.SetInitialState(ResourceState)
+			.SetClassName(CreateInfo.ClassName)
+			.SetOwnerName(CreateInfo.OwnerName);
+
+		return CreateBuffer(CreateDesc);
+	}
+
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
+	FORCEINLINE_DEBUGGABLE FBufferRHIRef CreateBuffer(uint32 Size, EBufferUsageFlags Usage, uint32 Stride, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
+	{
+		if (CreateInfo.bWithoutNativeResource)
+		{
+			return CreateNullBuffer(ResourceState, CreateInfo);
+		}
+
+		FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(CreateInfo.DebugName, Size, Stride, Usage)
+			.SetGPUMask(CreateInfo.GPUMask)
+			.SetInitialState(ResourceState)
+			.SetClassName(CreateInfo.ClassName)
+			.SetOwnerName(CreateInfo.OwnerName);
+
+		if (CreateInfo.ResourceArray)
+		{
+			CreateDesc.SetInitActionResourceArray(CreateInfo.ResourceArray);
+		}
+
+		return CreateBuffer(CreateDesc);
+	}
+
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
 	FORCEINLINE FBufferRHIRef CreateVertexBuffer(uint32 Size, EBufferUsageFlags Usage, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
 	{
 		return CreateBuffer(Size, Usage | EBufferUsageFlags::VertexBuffer, 0, ResourceState, CreateInfo);
 	}
 
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
 	FORCEINLINE FBufferRHIRef CreateVertexBuffer(uint32 Size, EBufferUsageFlags Usage, FRHIResourceCreateInfo& CreateInfo)
 	{
 		ERHIAccess ResourceState = RHIGetDefaultResourceState(Usage | EBufferUsageFlags::VertexBuffer, false);
 		return CreateVertexBuffer(Size, Usage, ResourceState, CreateInfo);
 	}
 
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
 	FORCEINLINE FBufferRHIRef CreateStructuredBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
 	{
 		return CreateBuffer(Size, Usage | EBufferUsageFlags::StructuredBuffer, Stride, ResourceState, CreateInfo);
 	}
 
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
 	FORCEINLINE FBufferRHIRef CreateStructuredBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, FRHIResourceCreateInfo& CreateInfo)
 	{
 		ERHIAccess ResourceState = RHIGetDefaultResourceState(Usage | EBufferUsageFlags::StructuredBuffer, false);
 		return CreateStructuredBuffer(Stride, Size, Usage, ResourceState, CreateInfo);
 	}
 
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
 	FORCEINLINE FBufferRHIRef CreateIndexBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
 	{
 		return CreateBuffer(Size, Usage | EBufferUsageFlags::IndexBuffer, Stride, ResourceState, CreateInfo);
 	}
 
+	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
 	FORCEINLINE FBufferRHIRef CreateIndexBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, FRHIResourceCreateInfo& CreateInfo)
 	{
 		ERHIAccess ResourceState = RHIGetDefaultResourceState(Usage | EBufferUsageFlags::IndexBuffer, false);
 		return CreateIndexBuffer(Stride, Size, Usage, ResourceState, CreateInfo);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FORCEINLINE void UpdateUniformBuffer(FRHIUniformBuffer* UniformBufferRHI, const void* Contents)
 	{
@@ -1252,6 +1303,17 @@ protected:
 		PersistentState.SubpassIndex = 0;
 	}
 
+	void AddPendingBufferUpload(FRHIBuffer* InBuffer)
+	{
+		PendingBufferUploads.Emplace(InBuffer);
+	}
+
+	void RemovePendingBufferUpload(FRHIBuffer* InBuffer)
+	{
+		check(PendingBufferUploads.Contains(InBuffer));
+		PendingBufferUploads.Remove(InBuffer);
+	}
+
 protected:
 	FRHICommandBase*    Root            = nullptr;
 	FRHICommandBase**   CommandLink     = nullptr;
@@ -1419,6 +1481,8 @@ protected:
 
 	FRHIDrawStats DrawStats {};
 
+	TArray<FRHIBuffer*> PendingBufferUploads;
+
 public:
 #if WITH_RHI_BREADCRUMBS
 	friend FRHIBreadcrumbEventManual;
@@ -1480,6 +1544,7 @@ private:
 	friend class FRHICommandList_RecursiveHazardous;
 	friend class FRHIComputeCommandList_RecursiveHazardous;
 	friend struct FRHICommandSetGPUMask;
+	friend struct FRHIBufferInitializer;
 
 	template <typename RHICmdListType, typename LAMBDA>
 	friend struct TRHILambdaCommandMultiPipe;
@@ -1511,6 +1576,7 @@ private:
 	// Using FRHICmdListBaseArrayAllocator since elements Lifetime for all the following containers are 1 frame, between Record and Submit
 	// Track every resource state change happening during the command list Record
 	TMap<FRHIViewableResource*, TRHIResourceState<FRHICmdListBaseArrayAllocator>, FRHICmdListBaseSetAllocator> TrackedResources;
+
 	// Transitions with Unknown or Discard (when needed) that will patched at Dispatch time
 	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> TransitionInfoToPatch;
 	// Transitions with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking

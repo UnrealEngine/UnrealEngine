@@ -412,12 +412,21 @@ void FD3D12Device::SetupAfterDeviceCreation()
 	RayTracingCompactionRequestHandler = new FD3D12RayTracingCompactionRequestHandler(this);
 	for (FD3D12Queue& Queue : Queues)
 	{
-		D3D12_RESOURCE_DESC DispatchRaysDescBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(sizeof(D3D12_DISPATCH_RAYS_DESC), D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		const size_t DispatchRaysSize = sizeof(D3D12_DISPATCH_RAYS_DESC);
+
+		const D3D12_RESOURCE_DESC DispatchRaysBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(DispatchRaysSize, D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("DispatchRaysDescBuffer"), DispatchRaysSize, 0, EBufferUsageFlags::DrawIndirect)
+			.SetGPUMask(GetGPUMask())
+			.SetInitialState(ERHIAccess::IndirectArgs);
+
 		Queue.RayTracingDispatchRaysDescBuffer = GetParentAdapter()->CreateRHIBuffer(
-			DispatchRaysDescBufferDesc, 256,
-			FRHIBufferDesc(DispatchRaysDescBufferDesc.Width, 0, BUF_DrawIndirect),
-			ED3D12ResourceStateMode::MultiState, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, false /*bInitialData*/,
-			GetGPUMask(), nullptr /*ResourceAllocator*/, TEXT("DispatchRaysDescBuffer"), ERHIAccess::IndirectArgs);
+			DispatchRaysBufferDesc,
+			256,
+			CreateDesc,
+			ED3D12ResourceStateMode::MultiState,
+			D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT
+		);
 	}
 #endif // D3D12_RHI_RAYTRACING
 

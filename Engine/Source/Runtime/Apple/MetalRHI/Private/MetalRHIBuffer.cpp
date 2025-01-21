@@ -12,6 +12,7 @@
 #include "Containers/ResourceArray.h"
 #include "RenderUtils.h"
 #include "MetalLLM.h"
+#include "RHICoreBufferInitializer.h"
 #include <objc/runtime.h>
 
 #define METAL_POOL_BUFFER_BACKING 1
@@ -79,27 +80,27 @@ bool FMetalRHIBuffer::UsePrivateMemory() const
 			&& !FMetalCommandQueue::IsUMASystem();
 }
 
-FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, FRHIBufferDesc const& InBufferDesc, FRHIResourceCreateInfo& CreateInfo)
-	: FRHIBuffer(InBufferDesc)
+FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray)
+	: FRHIBuffer(CreateDesc)
 	, Device(MetalDevice)
-	, Size(InBufferDesc.Size)
+	, Size(CreateDesc.Size)
 	, Mode(BUFFER_STORAGE_MODE)
 {
 #if METAL_RHI_RAYTRACING
-	if (EnumHasAnyFlags(InBufferDesc.Usage, BUF_AccelerationStructure))
+	if (EnumHasAnyFlags(CreateDesc.Usage, BUF_AccelerationStructure))
 	{
 		AccelerationStructureHandle = Device.GetDevice()->newAccelerationStructureWithSize(Size);
 		return;
 	}
 #endif
 
-	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(InBufferDesc.Usage);
+	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(CreateDesc.Usage);
 	
-	const bool bIsStatic  	= EnumHasAnyFlags(InBufferDesc.Usage, BUF_Static);
-	const bool bIsDynamic 	= EnumHasAnyFlags(InBufferDesc.Usage, BUF_Dynamic);
-	const bool bIsVolatile	= EnumHasAnyFlags(InBufferDesc.Usage, BUF_Volatile);
-	const bool bIsNull		= EnumHasAnyFlags(InBufferDesc.Usage, BUF_NullResource);
-	const bool bWantsView 	= EnumHasAnyFlags(InBufferDesc.Usage, BUF_ShaderResource | BUF_UnorderedAccess);
+	const bool bIsStatic  	= EnumHasAnyFlags(CreateDesc.Usage, BUF_Static);
+	const bool bIsDynamic 	= EnumHasAnyFlags(CreateDesc.Usage, BUF_Dynamic);
+	const bool bIsVolatile	= EnumHasAnyFlags(CreateDesc.Usage, BUF_Volatile);
+	const bool bIsNull		= EnumHasAnyFlags(CreateDesc.Usage, BUF_NullResource);
+	const bool bWantsView 	= EnumHasAnyFlags(CreateDesc.Usage, BUF_ShaderResource | BUF_UnorderedAccess);
 	
 	uint32_t ValidateTypeCount = (uint32_t)bIsStatic + (uint32_t)bIsDynamic +
 								(uint32_t)bIsVolatile + (uint32_t)bIsNull;
@@ -108,9 +109,9 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 
 	Mode = UsePrivateMemory() ? MTL::StorageModePrivate : BUFFER_STORAGE_MODE;
 	
-	if (InBufferDesc.Size)
+	if (CreateDesc.Size)
 	{
-		checkf(InBufferDesc.Size <= Device.GetDevice()->maxBufferLength(), TEXT("Requested buffer size larger than supported by device."));
+		checkf(CreateDesc.Size <= Device.GetDevice()->maxBufferLength(), TEXT("Requested buffer size larger than supported by device."));
 		
 		{
 			// Static buffers will never be discarded. You can update them directly.
@@ -129,20 +130,20 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 #if PLATFORM_MAC
 			// Buffer can be blit encoder copied on lock/unlock, we need to know that the buffer size is large enough for copy operations that are in multiples of
 			// 4 bytes on macOS, iOS can be 1 byte.  Update size to know we have at least this much buffer memory, it will be larger in the end.
-			Size = Align(InBufferDesc.Size, 4);
+			Size = Align(CreateDesc.Size, 4);
 #endif
 			
 			AllocateBuffers();
 		}
 	}
 
-	if (CreateInfo.ResourceArray && InBufferDesc.Size > 0)
+	if (InResourceArray && CreateDesc.Size > 0)
 	{
-		check(InBufferDesc.Size == CreateInfo.ResourceArray->GetResourceDataSize());
+		check(CreateDesc.Size == InResourceArray->GetResourceDataSize());
 
 		if (Data)
 		{
-			FMemory::Memcpy(Data->Data, CreateInfo.ResourceArray->GetResourceData(), InBufferDesc.Size);
+			FMemory::Memcpy(Data->Data, InResourceArray->GetResourceData(), CreateDesc.Size);
 		}
 		else
 		{
@@ -150,17 +151,17 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 			{
 				if (RHICmdList.IsBottomOfPipe())
 				{
-					void* Backing = this->Lock(true, RLM_WriteOnly, 0, InBufferDesc.Size);
-					FMemory::Memcpy(Backing, CreateInfo.ResourceArray->GetResourceData(), InBufferDesc.Size);
+					void* Backing = this->Lock(true, RLM_WriteOnly, 0, CreateDesc.Size);
+					FMemory::Memcpy(Backing, InResourceArray->GetResourceData(), CreateDesc.Size);
 					this->Unlock(RHICmdList);
 				}
 				else
 				{
-					void* Result = FMemory::Malloc(InBufferDesc.Size, 16);
-					FMemory::Memcpy(Result, CreateInfo.ResourceArray->GetResourceData(), InBufferDesc.Size);
+					void* Result = FMemory::Malloc(CreateDesc.Size, 16);
+					FMemory::Memcpy(Result, InResourceArray->GetResourceData(), CreateDesc.Size);
 
 					RHICmdList.EnqueueLambda(
-						[this, Result, InSize = InBufferDesc.Size](FRHICommandListBase& RHICmdList)
+						[this, Result, InSize = CreateDesc.Size](FRHICommandListBase& RHICmdList)
 						{
 							void* Backing = this->Lock(true, RLM_WriteOnly, 0, InSize);
 							FMemory::Memcpy(Backing, Result, InSize);
@@ -173,7 +174,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 			{
 				FMetalBufferPtr TheBuffer = GetCurrentBuffer();
 				MTL::Buffer* MTLBuffer = TheBuffer->GetMTLBuffer();
-				FMemory::Memcpy(TheBuffer->Contents(), CreateInfo.ResourceArray->GetResourceData(), InBufferDesc.Size);
+				FMemory::Memcpy(TheBuffer->Contents(), InResourceArray->GetResourceData(), CreateDesc.Size);
 #if PLATFORM_MAC 
 				if (Mode == MTL::StorageModeManaged)
 				{
@@ -185,7 +186,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 		}
 
 		// Discard the resource array's contents.
-		CreateInfo.ResourceArray->Discard();
+		InResourceArray->Discard();
 	}
 }
 
@@ -592,22 +593,50 @@ void FMetalRHIBuffer::ReleaseOwnership()
 	FRHIBuffer::ReleaseOwnership();
 }
 
-FBufferRHIRef FMetalDynamicRHI::RHICreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& Desc, ERHIAccess /*ResourceState*/, FRHIResourceCreateInfo& CreateInfo)
+static FRHIBufferCreateDesc MetalModifyBufferCreateDesc(const FRHIBufferCreateDesc& InCreateDesc)
 {
-    MTL_SCOPED_AUTORELEASE_POOL;
+	FRHIBufferCreateDesc CreateDesc(InCreateDesc);
 
-    // No life-time usage information? Enforce Dynamic.
-    if (!EnumHasAnyFlags(Desc.Usage, BUF_Static | BUF_Dynamic | BUF_Volatile | BUF_NullResource))
-    {
-        FRHIBufferDesc Copy = Desc;
-        Copy.Usage |= BUF_Dynamic;
+	// No life-time usage information? Enforce Dynamic.
+	if (!EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::Static | EBufferUsageFlags::Dynamic | EBufferUsageFlags::Volatile | EBufferUsageFlags::NullResource))
+	{
+		CreateDesc.AddUsage(EBufferUsageFlags::Dynamic);
+	}
 
-        return new FMetalRHIBuffer(RHICmdList, *Device, Copy, CreateInfo);
-    }
-    else
-    {
-        return new FMetalRHIBuffer(RHICmdList, *Device, Desc, CreateInfo);
-    }
+	return CreateDesc;
+}
+
+FRHIBufferInitializer FMetalDynamicRHI::RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& InCreateDesc)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	const FRHIBufferCreateDesc CreateDesc = MetalModifyBufferCreateDesc(InCreateDesc);
+
+	// TODO: Can Metal use UE::RHICore::CreateUnifiedMemoryBufferInitializer ?
+
+	FMetalRHIBuffer* Buffer = new FMetalRHIBuffer(RHICmdList, *Device, CreateDesc, CreateDesc.InitialData);
+
+	if (CreateDesc.IsNull() || CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray || CreateDesc.InitAction == ERHIBufferInitAction::Default)
+	{
+		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
+	}
+
+	if (CreateDesc.InitAction == ERHIBufferInitAction::Zeroed)
+	{
+		void* WritableData = RHICmdList.LockBuffer(Buffer, 0, CreateDesc.Size, RLM_WriteOnly);
+		FMemory::Memzero(WritableData, CreateDesc.Size);
+		RHICmdList.UnlockBuffer(Buffer);
+
+		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
+	}
+
+	if (CreateDesc.InitAction == ERHIBufferInitAction::Initializer)
+	{
+		// Use LockBuffer + UnlockBuffer to allow the caller to write initial buffer data
+		return UE::RHICore::FLockBufferInitializer(RHICmdList, Buffer);
+	}
+
+	return UE::RHICore::HandleUnknownBufferInitializerInitAction(RHICmdList, CreateDesc);
 }
 
 struct FMetalRHILockData

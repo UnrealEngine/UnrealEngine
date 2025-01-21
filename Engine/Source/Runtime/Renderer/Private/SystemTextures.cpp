@@ -1678,8 +1678,10 @@ FRDGBufferRef GetInternalDefaultBuffer(
 
 	const uint32 BufferSize = NumBytePerElement * NumElements;
 
+	const TCHAR* BufferName = TEXT("");
+
+
 	FRDGBufferDesc BufferDesc;
-	FRHIResourceCreateInfo CreateInfo(TEXT(""));
 	FRHICommandListBase& RHICmdList = GraphBuilder.RHICmdList;
 
 	// Adding new buffer if there is no fit (slow path)
@@ -1687,25 +1689,46 @@ FRDGBufferRef GetInternalDefaultBuffer(
 	switch (BufferType)
 	{
 	case EDefaultBufferType::VertexBuffer:
-		CreateInfo.DebugName = TEXT("DefaultBuffer");
+	{
+		BufferName = TEXT("DefaultBuffer");
 		BufferDesc = FRDGBufferDesc::CreateUploadDesc(NumBytePerElement, NumElements);
-		RHIBuffer = RHICmdList.CreateVertexBuffer(BufferSize, BUF_Static | BUF_ShaderResource, CreateInfo);
+
+		const FRHIBufferCreateDesc BufferCreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(BufferName, BufferSize)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.DetermineInitialState();
+		RHIBuffer = RHICmdList.CreateBuffer(BufferCreateDesc);
+	}
 		break;
 
 	case EDefaultBufferType::StructuredBuffer:
-		CreateInfo.DebugName = TEXT("DefaultStructuredBuffer");
+	{
+		BufferName = TEXT("DefaultStructuredBuffer");
 		BufferDesc = FRDGBufferDesc::CreateStructuredDesc(NumBytePerElement, NumElements);
 		// Remove the UAV flag, as default resources are supposed to be read-only.
 		EnumRemoveFlags(BufferDesc.Usage, EBufferUsageFlags::UnorderedAccess);
-		RHIBuffer = RHICmdList.CreateStructuredBuffer(NumBytePerElement, BufferSize, BufferDesc.Usage, CreateInfo);
+		
+		const FRHIBufferCreateDesc BufferCreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(BufferName, BufferSize, NumBytePerElement)
+			.AddUsage(BufferDesc.Usage)
+			.DetermineInitialState();
+		RHIBuffer = RHICmdList.CreateBuffer(BufferCreateDesc);
+	}
 		break;
 
 	case EDefaultBufferType::ByteAddressBuffer:
-		CreateInfo.DebugName = TEXT("DefaultByteAddressBuffer");
+	{
+		BufferName = TEXT("DefaultByteAddressBuffer");
 		BufferDesc = FRDGBufferDesc::CreateByteAddressDesc(BufferSize);
 		// Same as above.
 		EnumRemoveFlags(BufferDesc.Usage, EBufferUsageFlags::UnorderedAccess);
-		RHIBuffer = RHICmdList.CreateStructuredBuffer(NumBytePerElement, BufferSize, BufferDesc.Usage, CreateInfo);
+
+		const FRHIBufferCreateDesc BufferCreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(BufferName, BufferSize, NumBytePerElement)
+			.AddUsage(BufferDesc.Usage)
+			.DetermineInitialState();
+		RHIBuffer = RHICmdList.CreateBuffer(BufferCreateDesc);
+	}
 		break;
 
 	}
@@ -1734,7 +1757,7 @@ FRDGBufferRef GetInternalDefaultBuffer(
 	FDefaultBuffer Entry;
 	Entry.Key = Key;
 	Entry.Hash = Hash;
-	Entry.Buffer = new FRDGPooledBuffer(RHICmdList, RHIBuffer, BufferDesc, NumElements, CreateInfo.DebugName);
+	Entry.Buffer = new FRDGPooledBuffer(RHICmdList, RHIBuffer, BufferDesc, NumElements, BufferName);
 
 	Index = DefaultBuffers.Add(Entry);
 	HashDefaultBuffers.Add(Hash, Index);

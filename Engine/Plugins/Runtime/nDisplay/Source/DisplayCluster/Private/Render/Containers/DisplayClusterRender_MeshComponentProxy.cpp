@@ -5,6 +5,7 @@
 #include "Render/Containers/DisplayClusterRender_MeshResources.h"
 
 #include "Misc/DisplayClusterLog.h"
+#include "RHIResourceUtils.h"
 
 TGlobalResource<FDisplayClusterMeshVertexDeclaration> GDisplayClusterMeshVertexDeclaration;
 
@@ -87,36 +88,33 @@ void FDisplayClusterRender_MeshComponentProxy::UpdateRHI_RenderThread(FRHIComman
 				UE_LOG(LogDisplayClusterRender, Warning, TEXT("MeshComponent has a vertex size of 0, please make sure a mesh is assigned."))
 				return;
 			}
-		
-			FRHIResourceCreateInfo CreateInfo(TEXT("DisplayClusterRender_MeshComponentProxy_VertexBuffer"));
-			VertexBufferRHI = RHICmdList.CreateVertexBuffer(VertexDataSize, Usage, CreateInfo);
 
-			FDisplayClusterMeshVertexType* DestVertexData = reinterpret_cast<FDisplayClusterMeshVertexType*>(RHICmdList.LockBuffer(VertexBufferRHI, 0, VertexDataSize, RLM_WriteOnly));
-			if (DestVertexData)
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("DisplayClusterRender_MeshComponentProxy_VertexBuffer"), VertexDataSize)
+				.AddUsage(Usage)
+				.SetInitActionInitializer()
+				.DetermineInitialState();
+
+			TRHIBufferInitializer<FDisplayClusterMeshVertexType> DestVertexData = RHICmdList.CreateBufferInitializer(CreateDesc);
 			{
 				const FDisplayClusterMeshVertex* SrcVertexData = InMeshData->GetVertexData().GetData();
 				for (uint32 VertexIdx = 0; VertexIdx < NumVertices; VertexIdx++)
 				{
 					DestVertexData[VertexIdx].SetVertexData(SrcVertexData[VertexIdx]);
 				}
-			
-				RHICmdList.UnlockBuffer(VertexBufferRHI);
 			}
+
+			VertexBufferRHI = DestVertexData.Finalize();
 		}
 
 		// Create Index buffer RHI:
 		{
-			size_t IndexDataSize = sizeof(uint32) * InMeshData->GetIndexData().Num();
-
-			FRHIResourceCreateInfo CreateInfo(TEXT("DisplayClusterRender_MeshComponentProxy_IndexBuffer"));
-			IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint32), IndexDataSize, Usage, CreateInfo);
-
-			uint32* DestIndexData = reinterpret_cast<uint32*>(RHICmdList.LockBuffer(IndexBufferRHI, 0, IndexDataSize, RLM_WriteOnly));
-			if(DestIndexData)
-			{
-				FPlatformMemory::Memcpy(DestIndexData, InMeshData->GetIndexData().GetData(), IndexDataSize);
-				RHICmdList.UnlockBuffer(IndexBufferRHI);
-			}
+			IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(
+				RHICmdList,
+				TEXT("DisplayClusterRender_MeshComponentProxy_VertexBuffer"),
+				Usage,
+				MakeConstArrayView(InMeshData->GetIndexData())
+			);
 		}
 	}
 }

@@ -106,8 +106,12 @@ struct FDrawTestResources
 
 		static constexpr uint32 OutputBufferStride = sizeof(uint32);
 		static constexpr uint32 OutputBufferSize = OutputBufferStride * MaxInstances;
-		FRHIResourceCreateInfo OutputBufferCreateInfo(TEXT("DrawTest_OutputBuffer"));
-		OutputBuffer = RHICmdList.CreateBuffer(OutputBufferSize, EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy, OutputBufferStride, ERHIAccess::UAVCompute, OutputBufferCreateInfo);
+		constexpr EBufferUsageFlags OutputBufferUsage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy;
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("DrawTest_OutputBuffer"), OutputBufferSize, OutputBufferStride, OutputBufferUsage)
+			.SetInitialState(ERHIAccess::UAVCompute);
+		OutputBuffer = RHICmdList.CreateBuffer(CreateDesc);
 
 		OutputBufferUAV = RHICmdList.CreateUnorderedAccessView(OutputBuffer,
 			FRHIViewDesc::CreateBufferUAV()

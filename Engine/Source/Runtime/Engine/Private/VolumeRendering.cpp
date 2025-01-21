@@ -51,22 +51,23 @@ void FVolumeRasterizeVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// Used as a non-indexed triangle strip, so 4 vertices per quad
 	const uint32 Size = 4 * sizeof(FScreenVertex);
-	FRHIResourceCreateInfo CreateInfo(TEXT("FVolumeRasterizeVertexBuffer"));
-	VertexBufferRHI = RHICmdList.CreateBuffer(Size, BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	FScreenVertex* DestVertex = (FScreenVertex*)RHICmdList.LockBuffer(VertexBufferRHI, 0, Size, RLM_WriteOnly);
+
+	const FRHIBufferCreateDesc Desc =
+		FRHIBufferCreateDesc::CreateVertex<FScreenVertex>(TEXT("FVolumeRasterizeVertexBuffer"), 4)
+		.AddUsage(BUF_Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<FScreenVertex> Initializer = RHICmdList.CreateBufferInitializer(Desc);
 
 	// Setup a full - render target quad
 	// A viewport and UVScaleBias will be used to implement rendering to a sub region
-	DestVertex[0].Position = FVector2f(1, -GProjectionSignY);
-	DestVertex[0].UV = FVector2f(1, 1);
-	DestVertex[1].Position = FVector2f(1, GProjectionSignY);
-	DestVertex[1].UV = FVector2f(1, 0);
-	DestVertex[2].Position = FVector2f(-1, -GProjectionSignY);
-	DestVertex[2].UV = FVector2f(0, 1);
-	DestVertex[3].Position = FVector2f(-1, GProjectionSignY);
-	DestVertex[3].UV = FVector2f(0, 0);
+	Initializer[0] = FScreenVertex { FVector2f( 1, -GProjectionSignY), FVector2f(1, 1) };
+	Initializer[1] = FScreenVertex { FVector2f( 1,  GProjectionSignY), FVector2f(1, 0) };
+	Initializer[2] = FScreenVertex { FVector2f(-1, -GProjectionSignY), FVector2f(0, 1) };
+	Initializer[3] = FScreenVertex { FVector2f(-1,  GProjectionSignY), FVector2f(0, 0) };
 
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	VertexBufferRHI = Initializer.Finalize();
 }
 
 TGlobalResource<FVolumeRasterizeVertexBuffer> GVolumeRasterizeVertexBuffer;

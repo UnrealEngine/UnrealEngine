@@ -221,9 +221,13 @@ static void InjectCurves(
 
 		// get a buffer for all curve textures at once, and copy curve data over
 		//
-		FRHIResourceCreateInfo CreateInfo(TEXT("ScratchVertexBuffer"));
-		FBufferRHIRef ScratchVertexBufferRHI = RHICmdList.CreateBuffer(TotalSamples * sizeof(FColor), BUF_Volatile | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		FColor* RESTRICT DestSamples = (FColor*)RHICmdList.LockBuffer(ScratchVertexBufferRHI, 0, TotalSamples * sizeof(FColor), RLM_WriteOnly);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateVertex<FColor>(TEXT("ScratchVertexBuffer"), TotalSamples)
+			.AddUsage(EBufferUsageFlags::Volatile)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
+
+		TRHIBufferInitializer<FColor> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
 
 		int32 CurrOffset = 0;
 
@@ -233,15 +237,14 @@ static void InjectCurves(
 
 			// Copy curve samples in to the scratch vertex buffer.
 			const int32 SampleCount = Curve.TexelAllocation.Size;
-			FMemory::Memcpy(DestSamples + CurrOffset, Curve.Samples, SampleCount * sizeof(FColor));
+			Initializer.WriteArray(CurrOffset, MakeConstArrayView(Curve.Samples, SampleCount));
 			FMemory::Free(Curve.Samples);
 			Curve.Samples = NULL;
 
 			CurrOffset += SampleCount;
 		}
 
-		RHICmdList.UnlockBuffer(ScratchVertexBufferRHI);
-
+		FBufferRHIRef ScratchVertexBufferRHI = Initializer.Finalize();
 
 		// now draw the curves into the curve texture target, reading from the single buffer we just filled
 		//

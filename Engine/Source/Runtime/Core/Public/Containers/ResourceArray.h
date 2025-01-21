@@ -16,6 +16,12 @@ struct FResourceArrayUploadInterface
 	/** Returns size of resource data allocation */
 	[[nodiscard]] virtual uint32 GetResourceDataSize() const = 0;
 
+	template<typename TElement>
+	TConstArrayView<TElement> GetResourceDataView() const
+	{
+		return TConstArrayView<TElement>(reinterpret_cast<const TElement*>(GetResourceData()), GetResourceDataSize());
+	}
+
 	/** Called on non-UMA systems after the RHI has copied the resource data, and no longer needs the CPU's copy. */
 	virtual void Discard() = 0;
 };

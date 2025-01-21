@@ -409,8 +409,8 @@ public:
 
 	TRefCountPtr<ID3D11Buffer> Resource;
 
-	FD3D11Buffer(ID3D11Buffer* InResource, FRHIBufferDesc const& InDesc)
-		: FRHIBuffer(InDesc)
+	FD3D11Buffer(ID3D11Buffer* InResource, const FRHIBufferCreateDesc& InCreateDesc)
+		: FRHIBuffer(InCreateDesc)
 		, Resource(InResource)
 	{}
 

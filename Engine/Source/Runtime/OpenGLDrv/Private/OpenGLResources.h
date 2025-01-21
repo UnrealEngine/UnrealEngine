@@ -145,15 +145,13 @@ class TOpenGLBuffer : public BaseType, public FOpenGLBufferBase
 	}
 
 public:
-	TOpenGLBuffer(FRHICommandListBase* RHICmdList, GLenum InType, FRHIBufferDesc const& BufferDesc, const void *InData)
-		: BaseType(BufferDesc)
+	TOpenGLBuffer(FRHICommandListBase* RHICmdList, GLenum InType, const FRHIBufferCreateDesc& CreateDesc, const void *InData)
+		: BaseType(CreateDesc)
 		, FOpenGLBufferBase(InType)
 	{
 		if (RHICmdList && RHICmdList->IsTopOfPipe() && InData)
 		{
-			void* LocalCopy = RHICmdList->Alloc(BaseType::GetSize(), 16);
-			FMemory::Memcpy(LocalCopy, InData, BaseType::GetSize());
-			InData = LocalCopy;
+			InData = RHICmdList->AllocCopy(InData, CreateDesc.Size, 16);
 		}
 
 		auto InitLambda = [this, InData]()
@@ -176,7 +174,7 @@ public:
 			OpenGLBufferStats::UpdateBufferStats(BaseType::GetDesc(), true);
 		};
 
-		if (!BufferDesc.IsNull())
+		if (!CreateDesc.IsNull())
 		{
 			if (RHICmdList)
 			{
@@ -525,8 +523,8 @@ private:
 class FOpenGLBasePixelBuffer : public FRefCountedObject
 {
 public:
-	FOpenGLBasePixelBuffer(FRHIBufferDesc const& BufferDesc)
-		: Desc(BufferDesc)
+	FOpenGLBasePixelBuffer(const FRHIBufferCreateDesc& CreateDesc)
+	: Desc(CreateDesc)
 	{}
 
 	const FRHIBufferDesc& GetDesc() const { return Desc; }
@@ -551,8 +549,8 @@ private:
 class FOpenGLBaseBuffer : public FRHIBuffer, public FOpenGLViewableResource
 {
 public:
-	FOpenGLBaseBuffer(FRHIBufferDesc const& BufferDesc)
-		: FRHIBuffer(BufferDesc)
+	FOpenGLBaseBuffer(const FRHIBufferCreateDesc& InCreateDesc)
+		: FRHIBuffer(InCreateDesc)
 	{
 		LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT(ELLMTag::GraphicsPlatform, (int64)GetSize(), ELLMTracker::Platform, ELLMAllocType::None);
 		LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT(ELLMTag::Meshes, (int64)GetSize(), ELLMTracker::Default, ELLMAllocType::None);

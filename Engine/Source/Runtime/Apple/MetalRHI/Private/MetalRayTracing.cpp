@@ -360,10 +360,14 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FRHICommandListBase& RHICmdLi
 	}
 
 	FString DebugNameString = Initializer.DebugName.ToString();
-	FRHIResourceCreateInfo BlasBufferCreateInfo(*DebugNameString);
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(*DebugNameString, SizeInfo.ResultSize, 0, EBufferUsageFlags::AccelerationStructure)
+		.SetInitialState(ERHIAccess::BVHWrite);
+
 	for (uint32 i = 0; i < MaxNumAccelerationStructure; i++)
 	{
-		AccelerationStructure[i] = ResourceCast(RHICmdList.CreateBuffer(SizeInfo.ResultSize, BUF_AccelerationStructure, 0, ERHIAccess::BVHWrite, BlasBufferCreateInfo).GetReference());
+		AccelerationStructure[i] = ResourceCast(RHICmdList.CreateBuffer(CreateDesc).GetReference());
 		check(AccelerationStructure[i]);
 
 		AccelerationStructure[i]->AccelerationStructureHandle.SetLabel(TCHAR_TO_ANSI(*DebugNameString));
@@ -430,8 +434,8 @@ FMetalRayTracingScene::FMetalRayTracingScene(FRayTracingSceneInitializer InIniti
 
 	MutableAccelerationStructures = [[NSMutableArray<id<MTLAccelerationStructure>> new] init];
 
-	const uint32 ParameterBufferSize = FMath::Max<uint32>(1, Initializer.NumTotalSegments) * sizeof(FHitGroupSystemRootConstants);
-	FRHIResourceCreateInfo ParameterBufferCreateInfo(TEXT("RayTracingSceneMetadata"));
+	//const uint32 ParameterBufferSize = FMath::Max<uint32>(1, Initializer.NumTotalSegments) * sizeof(FHitGroupSystemRootConstants);
+	//FRHIResourceCreateInfo ParameterBufferCreateInfo(TEXT("RayTracingSceneMetadata"));
 	//PerInstanceGeometryParameterBuffer = ResourceCast(FRHICommandListExecutor::GetImmediateCommandList().CreateBuffer(ParameterBufferSize,  BUF_StructuredBuffer | BUF_ShaderResource, sizeof(FHitGroupSystemRootConstants), ERHIAccess::SRVMask, ParameterBufferCreateInfo).GetReference());
 
 	//FShaderResourceViewInitializer ViewInitializer(PerInstanceGeometryParameterBuffer);
@@ -563,8 +567,12 @@ void FMetalRayTracingScene::BuildAccelerationStructure(
 	TRefCountPtr<FMetalRHIBuffer> ScratchBuffer;
 	if (InScratchBuffer == nullptr)
 	{
-		FRHIResourceCreateInfo ScratchBufferCreateInfo(TEXT("BuildScratchTLAS"));
-		ScratchBuffer = ResourceCast(RHICreateBuffer(SizeInfo.BuildScratchSize, BUF_UnorderedAccess | BUF_StructuredBuffer, 0, ERHIAccess::UAVCompute, ScratchBufferCreateInfo).GetReference());
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(TEXT("BuildScratchTLAS"), SizeInfo.BuildScratchSize, 0)
+			.AddUsage(EBufferUsageFlags::UnorderedAccess)
+			.SetInitialState(ERHIAccess::UAVCompute);
+
+		ScratchBuffer = ResourceCast(RHICreateBuffer(CreateDesc).GetReference());
 		InScratchBuffer = ScratchBuffer.GetReference();
 		ScratchOffset = 0;
 	}

@@ -13,6 +13,7 @@
 #include "ShaderParameterUtils.h"
 #include "GlobalRenderResources.h"
 #include "HDRHelper.h"
+#include "RHIResourceUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBatchedElements, Log, All);
 
@@ -839,11 +840,13 @@ void FBatchedElements::DrawPointElements(FRHICommandList& RHICmdList, const FMat
 			return;
 		}
 
-		FRHIResourceCreateInfo CreateInfo(TEXT("FBatchedElements_Points"));
-		FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FSimpleElementVertex) * NumVertices, BUF_VertexBuffer | BUF_Volatile, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		void* VerticesPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FSimpleElementVertex) * NumVertices, RLM_WriteOnly);
+		const FRHIBufferCreateDesc Desc =
+			FRHIBufferCreateDesc::CreateVertex<FSimpleElementVertex>(TEXT("FBatchedElements_Points"), NumVertices)
+			.AddUsage(EBufferUsageFlags::Volatile)
+			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+			.SetInitActionInitializer();
 
-		FSimpleElementVertex* PointVertices = (FSimpleElementVertex*)VerticesPtr;
+		TRHIBufferInitializer<FSimpleElementVertex> Initializer = RHICmdList.CreateBufferInitializer(Desc);
 
 		uint32 VertIdx = 0;
 		for(int32 PointIndex = 0; PointIndex < Points.Num(); PointIndex++)
@@ -856,18 +859,19 @@ void FBatchedElements::DrawPointElements(FRHICommandList& RHICmdList, const FMat
 			const uint32 ViewportMajorAxis = ViewportSizeX;//FMath::Max(ViewportSizeX, ViewportSizeY);
 			const FVector WorldPointX = CameraX * Point.Size / ViewportMajorAxis * TransformedPosition.W;
 			const FVector WorldPointY = CameraY * -Point.Size / ViewportMajorAxis * TransformedPosition.W;
-					
-			PointVertices[VertIdx + 0] = FSimpleElementVertex(Point.Position + WorldPointX - WorldPointY,FVector2D(1,0),Point.Color,Point.HitProxyColor);
-			PointVertices[VertIdx + 1] = FSimpleElementVertex(Point.Position + WorldPointX + WorldPointY,FVector2D(1,1),Point.Color,Point.HitProxyColor);
-			PointVertices[VertIdx + 2] = FSimpleElementVertex(Point.Position - WorldPointX - WorldPointY,FVector2D(0,0),Point.Color,Point.HitProxyColor);
-			PointVertices[VertIdx + 3] = FSimpleElementVertex(Point.Position + WorldPointX + WorldPointY,FVector2D(1,1),Point.Color,Point.HitProxyColor);
-			PointVertices[VertIdx + 4] = FSimpleElementVertex(Point.Position - WorldPointX - WorldPointY,FVector2D(0,0),Point.Color,Point.HitProxyColor);
-			PointVertices[VertIdx + 5] = FSimpleElementVertex(Point.Position - WorldPointX + WorldPointY,FVector2D(0,1),Point.Color,Point.HitProxyColor);
+
+			Initializer[VertIdx + 0] = FSimpleElementVertex(Point.Position + WorldPointX - WorldPointY,FVector2D(1,0),Point.Color,Point.HitProxyColor);
+			Initializer[VertIdx + 1] = FSimpleElementVertex(Point.Position + WorldPointX + WorldPointY,FVector2D(1,1),Point.Color,Point.HitProxyColor);
+			Initializer[VertIdx + 2] = FSimpleElementVertex(Point.Position - WorldPointX - WorldPointY,FVector2D(0,0),Point.Color,Point.HitProxyColor);
+			Initializer[VertIdx + 3] = FSimpleElementVertex(Point.Position + WorldPointX + WorldPointY,FVector2D(1,1),Point.Color,Point.HitProxyColor);
+			Initializer[VertIdx + 4] = FSimpleElementVertex(Point.Position - WorldPointX - WorldPointY,FVector2D(0,0),Point.Color,Point.HitProxyColor);
+			Initializer[VertIdx + 5] = FSimpleElementVertex(Point.Position - WorldPointX + WorldPointY,FVector2D(0,1),Point.Color,Point.HitProxyColor);
 
 			VertIdx += 6;
 		}
 
-		RHICmdList.UnlockBuffer(VertexBufferRHI);
+		FBufferRHIRef VertexBufferRHI = Initializer.Finalize();
+
 		RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
 		RHICmdList.DrawPrimitive(0, NumTris, 1);
 	}
@@ -934,12 +938,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				// Set the appropriate pixel shader parameters & shader state for the non-textured elements.
 				PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, FeatureLevel, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, NULL, &View);
 
-				FRHIResourceCreateInfo CreateInfo(TEXT("Lines"));
-				FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FSimpleElementVertex) * LineVertices.Num(), BUF_VertexBuffer | BUF_Volatile, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-				void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FSimpleElementVertex) * LineVertices.Num(), RLM_WriteOnly);
-
-				FMemory::Memcpy(VoidPtr, LineVertices.GetData(), sizeof(FSimpleElementVertex) * LineVertices.Num());
-				RHICmdList.UnlockBuffer(VertexBufferRHI);
+				FBufferRHIRef VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("Lines"), BUF_Volatile, MakeConstArrayView(LineVertices));
 
 				RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
 
@@ -1013,11 +1012,14 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					GraphicsPSOInit.RasterizerState = RasterState.GetReference();
 					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, FeatureLevel, SE_BLEND_AlphaBlend, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, NULL, &View);
 
-					FRHIResourceCreateInfo CreateInfo(TEXT("ThickLines"));
-					FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FSimpleElementVertex) * VertPerLine * NumLinesThisBatch, BUF_VertexBuffer | BUF_Volatile, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-					void* ThickVertexData = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FSimpleElementVertex) * VertPerLine * NumLinesThisBatch, RLM_WriteOnly);
-					FSimpleElementVertex* ThickVertices = (FSimpleElementVertex*)ThickVertexData;
-					check(ThickVertices);
+					const FRHIBufferCreateDesc Desc =
+						FRHIBufferCreateDesc::CreateVertex<FSimpleElementVertex>(TEXT("ThickLines"), VertPerLine * NumLinesThisBatch)
+						.AddUsage(EBufferUsageFlags::Volatile)
+						.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+						.SetInitActionInitializer();
+
+					TRHIBufferInitializer<FSimpleElementVertex> InitialData = RHICmdList.CreateBufferInitializer(Desc);
+					FSimpleElementVertex* ThickVertices = InitialData.GetWritableData();
 
 					int32 AddedTris = 0;
 					for (int i = 0; i < NumLinesThisBatch; ++i)
@@ -1227,7 +1229,8 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 						AddedTris += 4;
 					}
 
-					RHICmdList.UnlockBuffer(VertexBufferRHI);
+					FBufferRHIRef VertexBufferRHI = InitialData.Finalize();
+
 					if (AddedTris > 0)
 					{
 						RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
@@ -1242,8 +1245,13 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			{
 				check(WireTriVerts.Num() == WireTris.Num() * 3);
 
-				FRHIResourceCreateInfo CreateInfo(TEXT("WireTris"), &WireTriVerts);
-				FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(WireTriVerts.GetResourceDataSize(), BUF_VertexBuffer | BUF_Volatile, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex(TEXT("WireTris"), WireTriVerts.GetResourceDataSize())
+					.AddUsage(BUF_Volatile)
+					.SetInitActionResourceArray(&WireTriVerts)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer);
+
+				FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
 
 				RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
 
@@ -1335,10 +1343,14 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					return false;
 				}
 
-				FRHIResourceCreateInfo CreateInfo(TEXT("Sprites"));
-				FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FSimpleElementVertex) * ValidSpriteCount * 6, BUF_VertexBuffer | BUF_Volatile, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-				void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FSimpleElementVertex) * ValidSpriteCount * 6, RLM_WriteOnly);
-				FSimpleElementVertex* SpriteList = reinterpret_cast<FSimpleElementVertex*>(VoidPtr);
+				const FRHIBufferCreateDesc Desc =
+					FRHIBufferCreateDesc::CreateVertex<FSimpleElementVertex>(TEXT("Sprites"), ValidSpriteCount * 6)
+					.AddUsage(EBufferUsageFlags::Volatile)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+					.SetInitActionInitializer();
+
+				TRHIBufferInitializer<FSimpleElementVertex> Initializer = RHICmdList.CreateBufferInitializer(Desc);
+				FSimpleElementVertex* SpriteList = Initializer.GetWritableData();
 
 				for (int32 SpriteIndex = 0; SpriteIndex < ValidSpriteCount; SpriteIndex++)
 				{
@@ -1362,7 +1374,8 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					Vertex[4] = FSimpleElementVertex(Sprite.Position - WorldSpriteX - WorldSpriteY, FVector2D(UStart, VStart), Sprite.Color, Sprite.HitProxyColor);
 					Vertex[5] = FSimpleElementVertex(Sprite.Position - WorldSpriteX + WorldSpriteY, FVector2D(UStart, VEnd), Sprite.Color, Sprite.HitProxyColor);
 				}
-				RHICmdList.UnlockBuffer(VertexBufferRHI);
+
+				FBufferRHIRef VertexBufferRHI = Initializer.Finalize();
 
 				//First time init
 				const FTexture* CurrentTexture = SortedSprites[0].Texture;
@@ -1409,11 +1422,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				return false;
 			}
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("MeshElements"));
-			FBufferRHIRef VertexBufferRHI = RHICmdList.CreateBuffer(sizeof(FSimpleElementVertex) * MeshVertices.Num(), BUF_VertexBuffer | BUF_Volatile, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-			void* VoidPtr = RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(FSimpleElementVertex) * MeshVertices.Num(), RLM_WriteOnly);
-			FPlatformMemory::Memcpy(VoidPtr, MeshVertices.GetData(), sizeof(FSimpleElementVertex) * MeshVertices.Num());
-			RHICmdList.UnlockBuffer(VertexBufferRHI);
+			FBufferRHIRef VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("MeshElements"), BUF_Volatile, MakeConstArrayView(MeshVertices));
 
 			// Draw the mesh elements.
 			for(int32 MeshIndex = 0;MeshIndex < MeshElements.Num();MeshIndex++)
@@ -1435,10 +1444,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					// Set the appropriate pixel shader for the mesh.
 					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, FeatureLevel, MeshElement.BlendMode, RelativeMatrices, MeshElement.BatchedElementParameters, MeshElement.Texture, bHitTesting, Gamma, &MeshElement.GlowInfo, &View);
 
-					FBufferRHIRef IndexBufferRHI = RHICmdList.CreateBuffer(sizeof(uint16) * MeshElement.Indices.Num(), BUF_IndexBuffer | BUF_Volatile, sizeof(uint16), ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-					void* VoidPtr2 = RHICmdList.LockBuffer(IndexBufferRHI, 0, sizeof(uint16) * MeshElement.Indices.Num(), RLM_WriteOnly);
-					FPlatformMemory::Memcpy(VoidPtr2, MeshElement.Indices.GetData(), sizeof(uint16) * MeshElement.Indices.Num());
-					RHICmdList.UnlockBuffer(IndexBufferRHI);
+					FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("MeshElements"), EBufferUsageFlags::Volatile, MakeConstArrayView(MeshElement.Indices));
 
 					// Draw the mesh.
 					RHICmdList.SetStreamSource(0, VertexBufferRHI, MeshElement.MinVertex * sizeof(FSimpleElementVertex));

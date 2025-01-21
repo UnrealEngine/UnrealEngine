@@ -1060,10 +1060,16 @@ void FLandscapeRenderSystem::UpdateBuffers(FRHICommandListBase& RHICmdList)
 	{
 		if (!SectionLODBiasBuffer.IsValid())
 		{
-			FRHIResourceCreateInfo CreateInfo(TEXT("SectionLODBiasBuffer"), &SectionLODBiases);
 			const static FLazyName ClassName(TEXT("FLandscapeRenderSystem"));
-			CreateInfo.ClassName = ClassName;
-			SectionLODBiasBuffer = RHICmdList.CreateVertexBuffer(SectionLODBiases.GetResourceDataSize(), BUF_ShaderResource | BUF_Dynamic, CreateInfo);
+
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("SectionLODBiasBuffer"), SectionLODBiases.GetResourceDataSize())
+				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic)
+				.SetClassName(ClassName)
+				.SetInitActionResourceArray(&SectionLODBiases)
+				.DetermineInitialState();
+
+			SectionLODBiasBuffer = RHICmdList.CreateBuffer(CreateDesc);
 			SectionLODBiasSRV = RHICmdList.CreateShaderResourceView(
 				SectionLODBiasBuffer,
 				FRHIViewDesc::CreateBufferSRV()
@@ -1189,21 +1195,35 @@ void FLandscapeSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& Graph
 
 			for (FLandscapeViewData& LandscapeView : *LocalLandscapeViewsPtr)
 			{
-				FRHIResourceCreateInfo CreateInfoLODBuffer(TEXT("LandscapeLODDataBuffer"), &LandscapeView.LandscapeLODData);
-				FBufferRHIRef LandscapeLODDataBuffer = RHICmdList.CreateVertexBuffer(LandscapeView.LandscapeLODData.GetResourceDataSize(), BUF_ShaderResource | BUF_Volatile, CreateInfoLODBuffer);
-				LandscapeView.View->LandscapePerComponentDataBuffer = RHICmdList.CreateShaderResourceView(
-					LandscapeLODDataBuffer,
-					FRHIViewDesc::CreateBufferSRV()
-						.SetType(FRHIViewDesc::EBufferType::Typed)
-						.SetFormat(PF_R32_FLOAT));
+				{
+					const FRHIBufferCreateDesc CreateDesc =
+						FRHIBufferCreateDesc::CreateVertex(TEXT("LandscapeLODDataBuffer"), LandscapeView.LandscapeLODData.GetResourceDataSize())
+						.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+						.SetInitActionResourceArray(&LandscapeView.LandscapeLODData)
+						.DetermineInitialState();
 
-				FRHIResourceCreateInfo CreateInfoIndirection(TEXT("LandscapeIndirectionBuffer"), &LandscapeView.LandscapeIndirection);
-				FBufferRHIRef LandscapeIndirectionBuffer = RHICmdList.CreateVertexBuffer(LandscapeView.LandscapeIndirection.GetResourceDataSize(), BUF_ShaderResource | BUF_Volatile, CreateInfoIndirection);
-				LandscapeView.View->LandscapeIndirectionBuffer = RHICmdList.CreateShaderResourceView(
-					LandscapeIndirectionBuffer,
-					FRHIViewDesc::CreateBufferSRV()
-						.SetType(FRHIViewDesc::EBufferType::Typed)
-						.SetFormat(PF_R32_UINT));
+					FBufferRHIRef LandscapeLODDataBuffer = RHICmdList.CreateBuffer(CreateDesc);
+					LandscapeView.View->LandscapePerComponentDataBuffer = RHICmdList.CreateShaderResourceView(
+						LandscapeLODDataBuffer,
+						FRHIViewDesc::CreateBufferSRV()
+							.SetType(FRHIViewDesc::EBufferType::Typed)
+							.SetFormat(PF_R32_FLOAT));
+				}
+
+				{
+					const FRHIBufferCreateDesc CreateDesc =
+						FRHIBufferCreateDesc::CreateVertex(TEXT("LandscapeIndirectionBuffer"), LandscapeView.LandscapeIndirection.GetResourceDataSize())
+						.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile)
+						.SetInitActionResourceArray(&LandscapeView.LandscapeIndirection)
+						.DetermineInitialState();
+
+					FBufferRHIRef LandscapeIndirectionBuffer = RHICmdList.CreateBuffer(CreateDesc);
+					LandscapeView.View->LandscapeIndirectionBuffer = RHICmdList.CreateShaderResourceView(
+						LandscapeIndirectionBuffer,
+						FRHIViewDesc::CreateBufferSRV()
+							.SetType(FRHIViewDesc::EBufferType::Typed)
+							.SetFormat(PF_R32_UINT));
+				}
 			}
 
 		}, GIsThreadedRendering && GLandscapeUseAsyncTasksForLODComputation);
@@ -3197,13 +3217,19 @@ void FLandscapeVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	SCOPED_LOADTIMER(FLandscapeVertexBuffer_InitRHI);
 
-	// create a static vertex buffer
-	FRHIResourceCreateInfo CreateInfo(TEXT("FLandscapeVertexBuffer"));
 	const static FLazyName ClassName(TEXT("FLandscapeVertexBuffer"));
-	CreateInfo.ClassName = ClassName;
-	CreateInfo.OwnerName = GetOwnerName();
-	VertexBufferRHI = RHICmdList.CreateBuffer(NumVertices * sizeof(FLandscapeVertex), BUF_Static | BUF_VertexBuffer, 0, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	FLandscapeVertex* Vertex = (FLandscapeVertex*)RHICmdList.LockBuffer(VertexBufferRHI, 0, NumVertices * sizeof(FLandscapeVertex), RLM_WriteOnly);
+
+	// create a static vertex buffer
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex<FLandscapeVertex>(TEXT("FLandscapeVertexBuffer"), NumVertices)
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetClassName(ClassName)
+		.SetOwnerName(GetOwnerName())
+		.SetInitActionInitializer();
+
+	TRHIBufferInitializer<FLandscapeVertex> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+
 	int32 VertexIndex = 0;
 	for (int32 SubY = 0; SubY < NumSubsections; SubY++)
 	{
@@ -3213,18 +3239,21 @@ void FLandscapeVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 			{
 				for (int32 x = 0; x < SubsectionSizeVerts; x++)
 				{
-					Vertex->VertexX = static_cast<uint8>(x);
-					Vertex->VertexY = static_cast<uint8>(y);
-					Vertex->SubX = static_cast<uint8>(SubX);
-					Vertex->SubY = static_cast<uint8>(SubY);
-					Vertex++;
+					FLandscapeVertex Vertex{};
+					Vertex.VertexX = static_cast<uint8>(x);
+					Vertex.VertexY = static_cast<uint8>(y);
+					Vertex.SubX = static_cast<uint8>(SubX);
+					Vertex.SubY = static_cast<uint8>(SubY);
+
+					Initializer.WriteValueAtIndex(VertexIndex, Vertex);
 					VertexIndex++;
 				}
 			}
 		}
 	}
 	check(NumVertices == VertexIndex);
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+
+	VertexBufferRHI = Initializer.Finalize();
 }
 
 //

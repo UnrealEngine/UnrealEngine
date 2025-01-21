@@ -337,8 +337,6 @@ static void GenerateSkyLightVisibilityRays(
 	FIntVector& Dimensions
 )
 {
-	FRHIResourceCreateInfo CreateInfo(TEXT("SkyLightVisibilityRays"));
-
 	// Allocating mask of 256 x 256 rays
 	Dimensions = FIntVector(256, 256, 0);
 

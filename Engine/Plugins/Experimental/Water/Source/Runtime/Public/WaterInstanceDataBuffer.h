@@ -16,13 +16,16 @@ public:
 		(
 			[this, InInstanceCount](FRHICommandListImmediate& RHICmdList)
 			{
-				FRHIResourceCreateInfo CreateInfo(TEXT("WaterInstanceDataBuffers"));
+				const int32 SizeInBytes = Align<int32>(InInstanceCount * sizeof(FVector4f), 4 * 1024);
 
-				int32 SizeInBytes = Align<int32>(InInstanceCount * sizeof(FVector4f), 4 * 1024);
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex(TEXT("WaterInstanceDataBuffers"), SizeInBytes)
+					.AddUsage(EBufferUsageFlags::Dynamic)
+					.DetermineInitialState();
 
 				for (int32 i = 0; i < NumBuffers; ++i)
 				{
-					Buffer[i] = RHICmdList.CreateVertexBuffer(SizeInBytes, BUF_Dynamic, CreateInfo);
+					Buffer[i] = RHICmdList.CreateBuffer(CreateDesc);
 					BufferMemory[i] = TArrayView<FVector4f>();
 				}
 			}
@@ -74,12 +77,15 @@ private:
 		{
 			Buffer[InBufferID].SafeRelease();
 
-			FRHIResourceCreateInfo CreateInfo(TEXT("WaterInstanceDataBuffers"));
-
 			// Align size in to avoid reallocating for a few differences of instance count
 			uint32 AlignedSizeInBytes = Align<uint32>(SizeInBytes, 4 * 1024);
 
-			Buffer[InBufferID] = RHICmdList.CreateVertexBuffer(AlignedSizeInBytes, BUF_Dynamic, CreateInfo);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("WaterInstanceDataBuffers"), AlignedSizeInBytes)
+				.AddUsage(EBufferUsageFlags::Dynamic)
+				.DetermineInitialState();
+
+			Buffer[InBufferID] = RHICmdList.CreateBuffer(CreateDesc);
 		}
 
 		FVector4f* Data = reinterpret_cast<FVector4f*>(RHICmdList.LockBuffer(Buffer[InBufferID], 0, SizeInBytes, RLM_WriteOnly));
