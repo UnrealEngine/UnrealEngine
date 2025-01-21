@@ -208,6 +208,7 @@ public:
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FCookInfoEvent, ICookInfo&);
 DECLARE_DELEGATE_RetVal_TwoParams(EDataValidationResult, FValidateSourcePackage, UPackage* /*Package*/, FDataValidationContext& /*ValidationContext*/);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPackageBlockedEvent, const UObject* /* Object */, FStringBuilderBase& OutDebugInfo)
 
 /** UE::Cook::FDelegates: callbacks for cook events. */
 struct FDelegates
@@ -223,6 +224,8 @@ public:
 	static COREUOBJECT_API FCookInfoEvent CookFinished;
 	/** Called after the cooker has loaded a requested package, before starting to save the package. */
 	static COREUOBJECT_API FValidateSourcePackage ValidateSourcePackage;
+	/** Called when the given package has been blocked from saving for beyond the configured time threshold; can be registered to append additional debug info in this case. */
+	static COREUOBJECT_API FPackageBlockedEvent PackageBlocked;
 };
 
 

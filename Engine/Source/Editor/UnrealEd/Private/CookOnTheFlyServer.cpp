@@ -1748,6 +1748,16 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy)
 						break;
 					}
 					UE_LOG(LogCook, Display, TEXT("    %s"), *Object->GetFullName());
+
+					TStringBuilder<2048> AdditionalDebugInfo;
+					FDelegates::PackageBlocked.Broadcast(Object, AdditionalDebugInfo);
+					FStringView AdditionalDebugInfoStr = AdditionalDebugInfo.ToView();
+					UE::String::ParseTokens(AdditionalDebugInfo.ToView(), TEXT('\n'),
+						[](FStringView Line)
+						{
+							UE_LOG(LogCook, Display, TEXT("        %.*s"), Line.Len(), Line.GetData());
+						}, UE::String::EParseTokensOptions::SkipEmpty);
+
 					++DisplayCount;
 				}
 			}

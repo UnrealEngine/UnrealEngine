@@ -87,6 +87,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 FCookInfoEvent FDelegates::CookStarted;
 FCookInfoEvent FDelegates::CookFinished;
 FValidateSourcePackage FDelegates::ValidateSourcePackage;
+FPackageBlockedEvent FDelegates::PackageBlocked;
 
 const TCHAR* GetReferencedSetFilename()
 {
