@@ -492,6 +492,12 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 				{
 					FCString::Strncat(CrashReporterClientArgs, TEXT(" -unattended"), CR_CLIENT_MAX_ARGS_LEN);
 				}
+
+				// Whether to clean up crash reports after send
+				if (FParse::Param(ArgList[It], TEXT("CleanCrashReports")))
+				{
+					FCString::Strncat(CrashReporterClientArgs, TEXT(" -CleanCrashReports"), CR_CLIENT_MAX_ARGS_LEN);
+				}
 			}
 		}
 
