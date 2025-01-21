@@ -86,7 +86,7 @@ struct FDataflowInstance
 {
 	GENERATED_USTRUCT_BODY();
 
-	DATAFLOWENGINE_API FDataflowInstance(UObject* InOwner = nullptr);
+	DATAFLOWENGINE_API explicit FDataflowInstance(UObject* InOwner = nullptr, UDataflow* InDataflowAsset = nullptr, FName InTerminalNodeName = NAME_None);
 	DATAFLOWENGINE_API ~FDataflowInstance();
 
 public:

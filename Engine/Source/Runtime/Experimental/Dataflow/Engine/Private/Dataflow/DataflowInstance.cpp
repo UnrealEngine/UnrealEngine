@@ -259,8 +259,10 @@ void FDataflowVariableOverrides::OnDataflowVariablesChanged(const UDataflow* Dat
 // FDataflowInstance
 //---------------------------------------------------------------------------
 
-FDataflowInstance::FDataflowInstance(UObject* InOwner)
-	: VariableOverrides(this)
+FDataflowInstance::FDataflowInstance(UObject* InOwner, UDataflow* InDataflowAsset, FName InTerminalNodeName)
+	: DataflowAsset(InDataflowAsset)
+	, DataflowTerminal(InTerminalNodeName)
+	, VariableOverrides(this)
 	, Owner(InOwner)
 {
 #if WITH_EDITOR
