@@ -26,7 +26,6 @@ public:
 private:
 	FRayTracingPipelineState* RayTracingPipelineState = nullptr;
 	FRHIShaderBindingTable* RayTracingSBT = nullptr; // TODO: Hold reference?
-	FShaderResourceViewRHIRef RayTracingSceneView = nullptr;
 	TUniformBufferRef<FViewUniformShaderParameters> ViewUniformBuffer;
 };
 
