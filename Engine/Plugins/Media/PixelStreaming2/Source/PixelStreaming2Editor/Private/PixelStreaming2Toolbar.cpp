@@ -45,7 +45,7 @@ DEFINE_LOG_CATEGORY(LogPixelStreaming2Toolbar);
 
 void SetCodec(EVideoCodec Codec)
 {
-	UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(Codec));
+	UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->SetWithCurrentPriority(*UE::PixelStreaming2::GetCVarStringFromEnum(Codec));
 }
 
 EVideoCodec GetCodec()
@@ -55,7 +55,7 @@ EVideoCodec GetCodec()
 
 void SetUseRemoteSignallingServer(bool UseRemoteSignallingServer)
 {
-	UPixelStreaming2PluginSettings::CVarEditorUseRemoteSignallingServer.AsVariable()->Set(UseRemoteSignallingServer);
+	UPixelStreaming2PluginSettings::CVarEditorUseRemoteSignallingServer.AsVariable()->SetWithCurrentPriority(UseRemoteSignallingServer);
 }
 
 bool GetUseRemoteSignallingServer()

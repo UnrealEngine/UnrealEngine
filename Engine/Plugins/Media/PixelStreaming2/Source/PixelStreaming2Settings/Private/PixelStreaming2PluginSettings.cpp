@@ -88,7 +88,7 @@ namespace
 			}
 		}
 
-		CVar->Set(*FString::Join(ValidStringArray, TEXT(",")), ECVF_SetByCommandline);
+		CVar->Set(*FString::Join(ValidStringArray, TEXT(",")), ECVF_SetByConsole);
 	}
 
 	FString ConsoleVariableToCommandArgValue(const FString InCVarName)
@@ -750,7 +750,7 @@ void UPixelStreaming2PluginSettings::PostEditChangeProperty(FPropertyChangedEven
 		// If the property has MappedConsoleVariable metadata fetch it and set it to the enums string value
 		if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*PropertyChangedEvent.Property->GetMetaData(PixelStreaming2MappedConsoleVariableFName)))
 		{
-			ConsoleVariable->Set(*ConsoleString, ECVF_SetByConsole);
+			ConsoleVariable->Set(*ConsoleString, ECVF_SetByProjectSetting);
 		}
 	}
 	else

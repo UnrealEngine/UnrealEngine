@@ -72,7 +72,7 @@ namespace UE::PixelStreaming2
 			{
 				UE_LOG(LogPixelStreaming2, Warning, TEXT("Could not setup hardware encoder. This is usually a driver issue or hardware limitation, try reinstalling your drivers."));
 				UE_LOG(LogPixelStreaming2, Warning, TEXT("Falling back to VP8 software video encoding."));
-				UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8), ECVF_SetByCommandline);
+				UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->SetWithCurrentPriority(*UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8));
 				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 				{
 					Delegates->OnFallbackToSoftwareEncoding.Broadcast();
@@ -280,31 +280,31 @@ namespace UE::PixelStreaming2
 			// Set Encoder.MinQP Legacy CVar
 			InputHandler->SetCommandHandler(TEXT("Encoder.MinQP"), [](FString PlayerId, FString Descriptor, FString MinQPString) {
 				int MinQP = FCString::Atoi(*MinQPString);
-				UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->Set(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f))), ECVF_SetByCommandline);
+				UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f))));
 			});
 
 			// Set Encoder.MaxQP Legacy CVar
 			InputHandler->SetCommandHandler(TEXT("Encoder.MaxQP"), [](FString PlayerId, FString Descriptor, FString MaxQPString) {
 				int MaxQP = FCString::Atoi(*MaxQPString);
-				UPixelStreaming2PluginSettings::CVarEncoderMinQuality->Set(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f))), ECVF_SetByCommandline);
+				UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f))));
 			});
 
 			// Set Encoder.MinQuality CVar
 			InputHandler->SetCommandHandler(TEXT("Encoder.MinQuality"), [](FString PlayerId, FString Descriptor, FString MinQualityString) {
 				int MinQuality = FCString::Atoi(*MinQualityString);
-				UPixelStreaming2PluginSettings::CVarEncoderMinQuality->Set(FMath::Clamp<int32>(MinQuality, 0, 100), ECVF_SetByCommandline);
+				UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MinQuality, 0, 100));
 			});
 
 			// Set Encoder.MaxQuality CVar
 			InputHandler->SetCommandHandler(TEXT("Encoder.MaxQuality"), [](FString PlayerId, FString Descriptor, FString MaxQualityString) {
 				int MaxQuality = FCString::Atoi(*MaxQualityString);
-				UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->Set(FMath::Clamp<int32>(MaxQuality, 0, 100), ECVF_SetByCommandline);
+				UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MaxQuality, 0, 100));
 			});
 
 			// Set WebRTC max FPS
 			InputHandler->SetCommandHandler(TEXT("WebRTC.Fps"), [](FString PlayerId, FString Descriptor, FString FPSString) {
 				int FPS = FCString::Atoi(*FPSString);
-				UPixelStreaming2PluginSettings::CVarWebRTCFps->Set(FPS, ECVF_SetByCommandline);
+				UPixelStreaming2PluginSettings::CVarWebRTCFps->SetWithCurrentPriority(FPS);
 			});
 
 			// Set MinBitrate
@@ -312,7 +312,7 @@ namespace UE::PixelStreaming2
 				if (InputHandler->IsElevated(PlayerId))
 				{
 					int MinBitrate = FCString::Atoi(*MinBitrateString);
-					UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate->Set(MinBitrate, ECVF_SetByCommandline);
+					UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate->SetWithCurrentPriority(MinBitrate);
 				}
 			});
 
@@ -321,7 +321,7 @@ namespace UE::PixelStreaming2
 				if (InputHandler->IsElevated(PlayerId))
 				{
 					int MaxBitrate = FCString::Atoi(*MaxBitrateString);
-					UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->Set(MaxBitrate, ECVF_SetByCommandline);
+					UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->SetWithCurrentPriority(MaxBitrate);
 				}
 			});
 
