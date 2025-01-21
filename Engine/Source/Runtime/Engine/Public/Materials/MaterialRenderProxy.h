@@ -195,6 +195,11 @@ public:
 		return MarkedForGarbageCollection != 0;
 	}
 
+	void MarkTransient()
+	{
+		bMarkedTransient = 1;
+	}
+
 	// FRenderResource interface.
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	ENGINE_API virtual void ReleaseRHI() override;
@@ -262,8 +267,10 @@ private:
 	mutable uint8 MarkedForGarbageCollection : 1;
 	mutable uint8 DeletedFlag : 1;
 	mutable uint8 ReleaseResourceFlag : 1;
+	/** Set true if this is a transient, one frame object. */
+	uint8 bMarkedTransient : 1;
 	/** If any VT producer destroyed callbacks have been registered */
-	mutable uint8 HasVirtualTextureCallbacks : 1;
+	mutable uint8 bHasVirtualTextureCallbacks : 1;
 
 	/** Mutex for locking uniform expression invalidation / evaluation for this material. */
 	mutable UE::FMutex Mutex;

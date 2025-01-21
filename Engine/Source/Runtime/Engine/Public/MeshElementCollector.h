@@ -87,11 +87,7 @@ public:
 	ENGINE_API void AddMesh(int32 ViewIndex, FMeshBatch& MeshBatch);
 
 	/** Add a material render proxy that will be cleaned up automatically */
-	void RegisterOneFrameMaterialProxy(FMaterialRenderProxy* Proxy)
-	{
-		check(Proxy);
-		MaterialProxiesToDelete.Add(Proxy);
-	}
+	ENGINE_API void RegisterOneFrameMaterialProxy(FMaterialRenderProxy* Proxy);
 
 	/** Adds a request to force caching of uniform expressions for a material render proxy. */
 	ENGINE_API void CacheUniformExpressions(FMaterialRenderProxy* Proxy, bool bRecreateUniformBuffer);

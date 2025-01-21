@@ -465,6 +465,13 @@ FMeshElementCollector::~FMeshElementCollector()
 	MaterialProxiesToDelete.Empty();
 }
 
+void FMeshElementCollector::RegisterOneFrameMaterialProxy(FMaterialRenderProxy* Proxy)
+{
+	check(Proxy);
+	Proxy->MarkTransient();
+	MaterialProxiesToDelete.Add(Proxy);
+}
+
 FPrimitiveDrawInterface* FMeshElementCollector::GetPDI(int32 ViewIndex)
 {
 	return SimpleElementCollectors[ViewIndex];

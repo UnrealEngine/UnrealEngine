@@ -167,7 +167,7 @@ static TAutoConsoleVariable<int32> CVarVTAsyncPageRequestTask(
 );
 static TAutoConsoleVariable<int32> CVarVTWaitBeforeUpdate(
 	TEXT("r.VT.WaitBeforeUpdate"),
-	1,
+	0,
 	TEXT("Wait on the SceneRenderBuilder before kicking VT async update."),
 	ECVF_RenderThreadSafe
 );
