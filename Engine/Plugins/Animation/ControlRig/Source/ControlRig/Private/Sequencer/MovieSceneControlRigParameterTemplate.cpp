@@ -26,6 +26,7 @@
 #include "TransformableHandle.h"
 #include "AnimationCoreLibrary.h"
 #include "Constraints/ControlRigTransformableHandle.h"
+#include "Misc/ScopeLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterTemplate)
 
@@ -782,7 +783,7 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 							// at the same time, which can lead to various issues like double-freeing some random array when doing SetControlValue
 							// note: the critical section accepts recursive locking so it is ok that we
 							// are calling evaluate_anythread later within the same scope
-							FScopeLock EvaluateLock(&ControlRig->GetEvaluateMutex());
+							UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
 						
 							//Restore control rig first
 							const bool bSetupUndo = false;

@@ -5,6 +5,7 @@
 #include "SkeletalDebugRendering.h"
 #include "ControlRig.h"
 #include "AnimPreviewInstance.h"
+#include "Misc/ScopeLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSkeletalMeshComponent)
 
@@ -87,7 +88,7 @@ void UControlRigSkeletalMeshComponent::RebuildDebugDrawSkeleton()
 			// intermediate stage of evaluation, for example, during evaluate, we can have a call
 			// to copy hierarchy, which empties the hierarchy for a short period of time.
 			// if we did not have this lock and try to grab it, we could get an empty bone array
-			FScopeLock EvaluateLock(&ControlRig->GetEvaluateMutex());
+			UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
 			
 			// just copy it because this is not thread safe
 			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();

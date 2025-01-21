@@ -11,6 +11,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectSaveContext.h"
 #include "SceneView.h"
+#include "Misc/ScopeLock.h"
 
 #if WITH_EDITOR
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -335,7 +336,7 @@ void URigVMHost::Evaluate_AnyThread()
 	// intermediate stage of evaluation, for example, during evaluate, we can have a call
 	// to copy hierarchy, which empties the hierarchy for a short period of time
 	// and we don't want other systems to see that.
-	FScopeLock EvaluateLock(&GetEvaluateMutex());
+	UE::TScopeLock EvaluateLock(GetEvaluateMutex());
 	
 	// The EventQueueToRun should only be modified in this function
 	ensureMsgf(EventQueueToRun.IsEmpty(), TEXT("Detected a recursive call to the control rig evaluation function %s"), *GetPackage()->GetPathName());

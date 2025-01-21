@@ -13,7 +13,7 @@
 #include "Algo/Transform.h"
 #include "Animation/AnimCurveUtils.h"
 #include "Tools/ControlRigPoseAdapter.h"
-
+#include "Misc/ScopeLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ControlRigBase)
 
@@ -233,7 +233,7 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 	{
 		// Before we start modifying the RigHierarchy, we need to lock the rig to avoid
 		// corrupted state
-		FScopeLock LockRig(&ControlRig->GetEvaluateMutex());
+		UE::TScopeLock LockRig(ControlRig->GetEvaluateMutex());
 		
 		// temporarily give control rig access to the stack allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container

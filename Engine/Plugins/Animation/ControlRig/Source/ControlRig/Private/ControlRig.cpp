@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
 #include "Misc/RuntimeErrors.h"
+#include "Misc/ScopeLock.h"
 #include "IControlRigObjectBinding.h"
 #include "HelperUtil.h"
 #include "ObjectTrace.h"
@@ -384,7 +385,7 @@ void UControlRig::Evaluate_AnyThread()
 		// intermediate stage of evaluation, for example, during evaluate, we can have a call
 		// to copy hierarchy, which empties the hierarchy for a short period of time
 		// and we don't want other systems to see that.
-		FScopeLock EvaluateLock(&GetEvaluateMutex());
+		UE::TScopeLock EvaluateLock(GetEvaluateMutex());
 
 		URigHierarchy* Hierarchy = GetHierarchy();
 

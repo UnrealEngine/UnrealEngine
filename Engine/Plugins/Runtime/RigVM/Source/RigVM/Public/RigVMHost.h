@@ -9,6 +9,7 @@
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #if WITH_EDITOR
 #include "RigVMCore/RigVMDebugInfo.h"
 #endif
@@ -83,7 +84,7 @@ public:
 	virtual void Evaluate_AnyThread();
 
 	/** Locks for the scope of Evaluate_AnyThread */
-	FCriticalSection& GetEvaluateMutex() { return EvaluateMutex; };
+	FTransactionallySafeCriticalSection& GetEvaluateMutex() { return EvaluateMutex; };
 
 	/** Returns the member properties as an external variable array */
 	TArray<FRigVMExternalVariable> GetExternalVariables() const;
@@ -529,7 +530,7 @@ public:
 
 private:
 
-	FCriticalSection EvaluateMutex;
+	FTransactionallySafeCriticalSection EvaluateMutex;
 
 protected:
 
