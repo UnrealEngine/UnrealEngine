@@ -45,7 +45,8 @@
 // Hard to say if this lock should be enabled on windows or not.
 // Local tests with cache server and 100% cache hits make no-lock 35s vs lock 40s.
 // But by looking at the farm jobs it looks like more time is spent in send without the lock
-#define UBA_LOCK_AROUND_SEND !PLATFORM_WINDOWS
+// Saw a network error today that did not make sense. Could be caused by not locking around send
+#define UBA_LOCK_AROUND_SEND 1//!PLATFORM_WINDOWS
 
 namespace uba
 {
