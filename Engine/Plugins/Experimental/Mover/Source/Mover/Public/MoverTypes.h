@@ -185,7 +185,6 @@ struct MOVER_API FMoverDataCollection
 	GENERATED_USTRUCT_BODY()
 
 	FMoverDataCollection();
-	virtual ~FMoverDataCollection() {}
 
 	void Empty() { DataArray.Empty(); }
 

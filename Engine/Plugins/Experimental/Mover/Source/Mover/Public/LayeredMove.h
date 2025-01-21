@@ -37,10 +37,8 @@ struct FLayeredMoveFinishVelocitySettings
 		, ClampVelocity(0.f)
 		, FinishVelocityMode(ELayeredMoveFinishVelocityMode::MaintainLastRootMotionVelocity)
 	{}
-	
-	virtual ~FLayeredMoveFinishVelocitySettings() {};
 
-	virtual void NetSerialize(FArchive& Ar);
+	void NetSerialize(FArchive& Ar);
 	
 	// Velocity that the actor will use if Mode == SetVelocity
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -161,7 +159,6 @@ struct MOVER_API FLayeredMoveGroup
 	GENERATED_USTRUCT_BODY()
 
 	FLayeredMoveGroup();
-	virtual ~FLayeredMoveGroup() {}
 	
 	/**
 	 * If bApplyResidualVelocity is true this actors velocity will be set to this.
