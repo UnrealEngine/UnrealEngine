@@ -33,6 +33,7 @@ typedef TArray<FTransform> FTransformArrayA2;
 
 class USkeletalMesh;
 class FQueuedThreadPool;
+class ITargetPlatform;
 enum class EQueuedWorkPriority : uint8;
 struct FAnimCompressContext;
 struct FAnimSequenceDecompressionContext;
@@ -271,6 +272,8 @@ public:
 	UPROPERTY(Category = Compression, EditAnywhere, meta = (ForceShowEngineContent))
 	TObjectPtr<class UAnimCurveCompressionSettings> CurveCompressionSettings;
 
+	// CompressedData is only valid in cook/non-editor runtime, see DataByPlatformKeyHash for editor-runtime data
+	UE_DEPRECATED(5.6, "CompressedData public access will be removed")
 	FCompressedAnimSequence CompressedData;
 
 	UPROPERTY(Category = Compression, EditAnywhere, meta = (ForceShowEngineContent))
@@ -406,6 +409,7 @@ public:
 	virtual FFrameRate GetSamplingFrameRate() const override { return PlatformTargetFrameRate.Default; }
 	ENGINE_API virtual void EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const override;
 	ENGINE_API virtual float EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const override;
+	// This will only check the current platform its compressed data (if valid)
 	ENGINE_API virtual bool HasCurveData(FName CurveName, bool bForceUseRawData) const override;
 
 	//~ End UAnimSequenceBase Interface
@@ -433,11 +437,23 @@ public:
 	*
 	* @param	OutAnimationPoseData  [out] Animation Pose related data to populate
 	* @param	ExtractionContext	  Extraction Context (position, looping, root motion, etc.)
+	* @param	bForceUseRawData	  Whether or not to forcefully try to sample the animation data model	
 	*/
 	ENGINE_API void GetBonePose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData = false) const;
 
-	const TArray<FTrackToSkeletonMap>& GetCompressedTrackToSkeletonMapTable() const { return CompressedData.CompressedTrackToSkeletonMapTable; }
-	const TArray<FAnimCompressedCurveIndexedName>& GetCompressedCurveIndexedNames() const { return CompressedData.IndexedCurveNames; }
+	UE_DEPRECATED(5.6, "GetCompressedTrackToSkeletonMapTable has been deprecated. Use GetCompressedData().CompressedTrackToSkeletonMapTable instead")
+	const TArray<FTrackToSkeletonMap>& GetCompressedTrackToSkeletonMapTable() const
+	{
+		static TArray<FTrackToSkeletonMap> TempArray;
+		return TempArray;
+	}
+	
+	UE_DEPRECATED(5.6, "GetCompressedCurveIndexedNames has been deprecated. Use GetCompressedData().IndexedCurveNames instead")
+	const TArray<FAnimCompressedCurveIndexedName>& GetCompressedCurveIndexedNames() const
+	{
+		static TArray<FAnimCompressedCurveIndexedName> TempArray;
+		return TempArray;
+	}
 
 #if WITH_EDITORONLY_DATA
 protected:
@@ -509,19 +525,20 @@ public:
 	 *
 	 * @param	OutAtom					[out] Output bone transform.
 	 * @param	BoneIndex				Index of bone to evaluate.
-	 * @param	FAnimExtractContext		Extraction context containing time and interpolation info.
+	 * @param	ExtractionContext		Extraction context containing time and interpolation info.
 	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
 	 */
 	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const;
 
 	/**
-	 * Get Bone Transform of the Time given, relative to Parent for the Track Given
+	 * Get Bone Transform of the Time given, relative to Parent for the Track Given. This will sample the compressed data for the current platform only. (if available)
 	 *
 	 * @param	OutAtom			[out] Output bone transform.
 	 * @param	BoneIndex		Index of bone to evaluate.
 	 * @param	DecompContext	Decompression context to use.
 	 * @param	bUseRawData		If true, use raw animation data instead of compressed data.
 	 */
+	UE_DEPRECATED(5.6, "Please use GetBoneTransform with FAnimExtractContext")
 	ENGINE_API void GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, FAnimSequenceDecompressionContext& DecompContext, bool bUseRawData) const;
 	// End Transform related functions 
 
@@ -557,37 +574,57 @@ public:
 	 * @return		The approximate size of compressed animation data.
 	 */
 	ENGINE_API int32 GetApproxCompressedSize() const;
+protected:
+	/**
+	 * @return		The approximate size of compressed animation data for only bones.
+	 */
+	ENGINE_API int32 GetApproxBoneCompressedSize_Lockless() const;
+	
+	/**
+	 * @return		The approximate size of compressed animation data.
+	 */
+	ENGINE_API int32 GetApproxCompressedSize_Lockless() const;
 
-	// Get compressed data for this UAnimSequence. May be built directly or pulled from DDC
+	void EvaluateCurveData_Lockless(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const;	
+	float EvaluateCurveData_Lockless(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData = false) const;	
+	FTransform ExtractRootTrackTransform_Lockless(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const;
+
+	ENGINE_API void GetBoneTransform_Lockless(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData) const;	
+
 #if WITH_EDITOR
-	ENGINE_API void WaitOnExistingCompression(const bool bWantResults=true);
-protected:
 	ENGINE_API bool ShouldPerformStripping(const bool bPerformFrameStripping, const bool bPerformStrippingOnOddFramedAnims) const;
-#endif
+#endif // WITH_EDITOR
+
 
 protected:
-    ENGINE_API void ClearCompressedBoneData();
-    ENGINE_API void ClearCompressedCurveData();
+	UE_DEPRECATED(5.6, "ClearCompressedBoneData will be removed")
+    ENGINE_API void ClearCompressedBoneData() {}
+	UE_DEPRECATED(5.6, "ClearCompressedCurveData will be removed")
+    ENGINE_API void ClearCompressedCurveData() {}
     // Write the compressed data to the supplied FArchive
     ENGINE_API void SerializeCompressedData(FArchive& Ar, bool bDDCData);
+	ENGINE_API void SerializeCompressedData(FArchive& Ar, FCompressedAnimSequence& CompressedData);
 #if WITH_EDITOR
 	ENGINE_API virtual void OnAnimModelLoaded() override;
 #endif
 public:
 	ENGINE_API bool IsCompressedDataValid() const;
+	ENGINE_API bool IsBoneCompressedDataValid() const;	
 	ENGINE_API bool IsCurveCompressedDataValid() const;
 	// End Memory related functions
-	
 #if WITH_EDITOR
 	/**
 	 * Add Key to Transform Curves
 	 */
 	ENGINE_API void AddKeyToSequence(float Time, const FName& BoneName, const FTransform& AdditiveTransform);
 
+	UE_DEPRECATED(5.6, "DoesNeedRecompress has been renamed to IsCompressedDataOutOfDate")
+	ENGINE_API bool DoesNeedRecompress() const { return IsCompressedDataOutOfDate(); }
+
 	/**
-	* Return true if compressed data is out of date / missing and so animation needs to use raw data
+	* Return true if compressed data is invalid or if it is not in sync with the skeleton
 	*/
-	ENGINE_API bool DoesNeedRecompress() const;
+	ENGINE_API bool IsCompressedDataOutOfDate() const;
 
 	/**
 	 * Create Animation Sequence from Reference Pose of the Mesh
@@ -699,11 +736,10 @@ public:
 
 	/** Take a set of marker positions and validates them against a requested start position, updating them as desired */
 	ENGINE_API void ValidateCurrentPosition(const FMarkerSyncAnimPosition& Position, bool bPlayingForwards, bool bLooping, float&CurrentTime, FMarkerPair& PreviousMarker, FMarkerPair& NextMarker, const UMirrorDataTable* MirrorTable = nullptr) const;
+
+	UE_DEPRECATED(5.6, "Public access to UseRawDataForPoseExtraction has been deprecated")
 	ENGINE_API bool UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const;
 
-protected:
-	// Should we be always using our raw data (i.e is our compressed data stale)
-	TAtomic<bool> bUseRawDataOnly;
 public:
 	/** Authored Sync markers */
 	UPROPERTY()
@@ -718,10 +754,7 @@ protected:
 #if WITH_EDITOR
 	ENGINE_API void SynchronousAnimatedBoneAttributesCompression();
 	ENGINE_API void MoveAttributesToModel();
-#endif // WITH_EDITOR
 
-protected:
-#if WITH_EDITOR
 	// Begin UAnimSequenceBase virtual overrides
 	ENGINE_API virtual void OnModelModified(const EAnimDataModelNotifyType& NotifyType, IAnimationDataModel* Model, const FAnimDataModelNotifPayload& Payload) override;
 	ENGINE_API virtual void PopulateModel() override;
@@ -733,6 +766,8 @@ protected:
 	ENGINE_API void DeleteDeprecatedRawAnimationData();
 public:
 	ENGINE_API void DeleteNotifyTrackData();
+	// Resets the bone and curve compression settings to the project default 
+	ENGINE_API void ResetCompressionSettings();
 #endif // WITH_EDITOR
 
 protected:
@@ -763,34 +798,155 @@ protected:
 	TMap<FAnimationAttributeIdentifier, FAttributeCurve> AttributeCurves;
 
 #if WITH_EDITOR
-	ENGINE_API FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform);
-private:
-	FString CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform);
-protected:
+	ENGINE_API FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
+	FString CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform) const;
+
 	ENGINE_API FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
 	ENGINE_API bool PollCacheDerivedData(const FIoHash& KeyHash) const;
 	ENGINE_API void EndCacheDerivedData(const FIoHash& KeyHash);
 
-	FIoHash DataKeyHash;
 	TMap<FIoHash, TUniquePtr<FCompressedAnimSequence>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>> CacheTasksByKeyHash;
+	mutable FRWLock CompressedDataLock;
 
-protected:
+	// Cached FIoHash keys stored according to ITargetPlatform type-hash
+	mutable TMap<uint32, FIoHash> PlatformHashToKeyHash;
+	mutable FRWLock HashCacheLock;
+	// Whether or not compressed data should be cleared in case of residency releasing (cook-time behaviour only)
+	TAtomic<bool> bShouldClearCompressedData = false;
+	
+	// Multi-map keeping track of required (target-platform specific) compressed data, stored by hash and provided identifier from API usage	
+	TMultiMap<FIoHash, uint32> ResidencyReferencerHashes;
+	mutable FRWLock ResidencyLock;
+
 	ENGINE_API bool TryCancelAsyncTasks();
 	ENGINE_API bool WaitForAsyncTasks(float TimeLimitSeconds);
 	ENGINE_API void FinishAsyncTasks();
 	ENGINE_API void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority);
 	ENGINE_API bool IsAsyncTaskComplete() const;
 	ENGINE_API bool IsCompiling() const;
+	ENGINE_API bool RequiresResidency(const FIoHash& InKeyHash) const;
+
+	void ValidateCompressionSettings();
+
+	const FCompressedAnimSequence& GetPlatformCompressedData(const ITargetPlatform* InTargetPlatform) const;
+#endif // WITH_EDITOR
+
+	// Whether or not RawData should be sampled during pose extraction, either because compressed data is not available or through user directive
+	ENGINE_API bool ShouldUseRawDataForPoseExtraction(const FBoneContainer& RequiredBones, const FAnimExtractContext& ExtractionContext) const;
+	ENGINE_API bool ShouldUseRawDataForPoseExtraction_Lockless(const FBoneContainer& RequiredBones, const FAnimExtractContext& ExtractionContext) const;
+	ENGINE_API bool ShouldUseRawDataForPoseExtraction_Lockless(const FAnimExtractContext& ExtractionContext) const;
+
+	// Clears all currently cached compressed data (all platform data)
+	ENGINE_API void ClearAllCompressionData();
+	// Clears compressed data, if currently cached, for specified hash
+	ENGINE_API void ClearCompressionData(const FIoHash& InKeyHash);
+	// Whether or not compressed data, for specified hash, is currently cached
+	ENGINE_API bool HasCompressedDataForHash(const FIoHash& InKeyHash) const;
+
+private:	
+	// Returns compressed animation data for specified Hash or TargetPlatform (not thread-safe see FCompressedAnimationDataReadScope and FCompressedAnimationResidencyScope)
+	ENGINE_API const FCompressedAnimSequence& GetPlatformCompressedData(const FAnimExtractContext& AnimExtractContext) const;
+	ENGINE_API FCompressedAnimSequence& GetPlatformCompressedData(const FAnimExtractContext& AnimExtractContext);
+	ENGINE_API FCompressedAnimSequence& GetPlatformCompressedData(const ITargetPlatform* InTargetPlatform);
+	
+	// Returns compressed animation data for the current platform (not thread-safe in editor-builds see FCompressedAnimationDataReadScope and FCompressedAnimationResidencyScope)
+	ENGINE_API const FCompressedAnimSequence& GetCompressedData_Internal() const;
+	// Returns compressed animation data for the current platform (not thread-safe in editor-builds see FCompressedAnimationDataReadScope and FCompressedAnimationResidencyScope)
+	ENGINE_API FCompressedAnimSequence& GetCompressedData_Internal();
+
 public:	
 	ENGINE_API void BeginCacheDerivedDataForCurrentPlatform();
 	ENGINE_API void CacheDerivedDataForCurrentPlatform();
+#if WITH_EDITOR
+	ENGINE_API void WaitOnExistingCompression(const bool bWantResults=true);
+	
+	// Returns hash identifying compressed animation data with the specified target platform its settings (these can overlap between different platforms due to the settings matching)
+	ENGINE_API FIoHash GetDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
+	
+	// Whether or not compressed data, for specified platform, is currently cached
+	ENGINE_API bool HasCompressedDataForPlatform(const ITargetPlatform* InPlatform) const;	
+	// Synchronous caching of compressed animation data for provided target platform
+	ENGINE_API void CacheDerivedDataForPlatform(const ITargetPlatform* TargetPlatform);
+
+	// Whether or not animation sequence can be compressed (dependent on loading state)
+	ENGINE_API bool CanBeCompressed() const;
+	
+	// Whether or not compressed animation data has been requested to stay resident until released 
+	ENGINE_API bool HasResidency(const ITargetPlatform* InPlatform) const;
+	// Fetches and keeps resident the compressed animation data for the provided target platform (until released)
+	ENGINE_API void RequestResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash);
+	// Releases previously requested residency of compressed animation data
+	ENGINE_API void ReleaseResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash);
 	
 	// Synchronous caching of compressed animation data for provided target platform
+	UE_DEPRECATED(5.6, "CacheDerivedData returning FCompressedAnimSequence reference has been deprecated, use CacheDerivedDataForPlatform")
 	ENGINE_API FCompressedAnimSequence& CacheDerivedData(const ITargetPlatform* TargetPlatform);
 
 	ENGINE_API FFrameRate GetTargetSamplingFrameRate(const ITargetPlatform* InPlatform) const;
 #endif
+
+public:
+	// Provides access to an instance of compressed animation data within the lifetime of FScopedCompressedAnimSequence, should _only_ be used on the stack due to risk of deadlocking
+	struct ENGINE_API FScopedCompressedAnimSequence
+	{
+		FScopedCompressedAnimSequence() = delete;
+		FScopedCompressedAnimSequence(const FScopedCompressedAnimSequence&) = delete;
+		FScopedCompressedAnimSequence& operator=(const FScopedCompressedAnimSequence&) = delete;		
+		FScopedCompressedAnimSequence(FScopedCompressedAnimSequence&&) = delete;
+		FScopedCompressedAnimSequence& operator=(FScopedCompressedAnimSequence&&) = delete;
+		
+		const FCompressedAnimSequence& operator->() const { return *CompressedData; }		
+		const FCompressedAnimSequence& Get() const { return *CompressedData; }
+#if WITH_EDITOR
+		~FScopedCompressedAnimSequence()
+		{
+			ReadScopeLock.Reset();
+		}
+#endif // WITH_EDITOR
+		
+	protected:
+		FScopedCompressedAnimSequence(const UAnimSequence* InAnimSequence, const FCompressedAnimSequence* InCompressedData) :
+			CompressedData(InCompressedData)
+#if WITH_EDITOR
+			, ReadScopeLock(MakeUnique<FReadScopeLock>(InAnimSequence->CompressedDataLock))
+#endif // WITH_EDITOR
+		{
+			check(CompressedData && InAnimSequence);
+		}
+
+		const FCompressedAnimSequence* CompressedData = nullptr;
+#if WITH_EDITOR
+		TUniquePtr<FReadScopeLock> ReadScopeLock;
+#endif // WITH_EDITOR
+		friend class UAnimSequence;
+	};
+	
+	// Returns scoped version of the compressed AnimSequence, only valid to read when FScopedConstCompressedAnimSequence is in scope (this internally locks CompressedDataLock)
+	ENGINE_API FScopedCompressedAnimSequence GetCompressedData() const;	
+	ENGINE_API FScopedCompressedAnimSequence GetCompressedData(const FAnimExtractContext& AnimExtractContext) const;
+	
+#if WITH_EDITOR	
+	ENGINE_API FScopedCompressedAnimSequence GetCompressedData(const ITargetPlatform* InTargetPlatform) const;	
+protected:
+	/** Helper struct to enter/leave compressed data lock in read-mode */
+	struct FCompressedAnimationDataReadScope : public FReadScopeLock
+	{
+		FCompressedAnimationDataReadScope(const UAnimSequence* InAnimSequence) : FReadScopeLock(InAnimSequence->CompressedDataLock)
+		{
+			check(InAnimSequence);
+		}		
+	};
+	
+	/** Helper struct to enter/leave compressed data lock in write-mode */
+	struct FCompressedAnimationDataWriteScope : public FWriteScopeLock
+	{
+		FCompressedAnimationDataWriteScope(const UAnimSequence* InAnimSequence) : FWriteScopeLock(InAnimSequence->CompressedDataLock)
+		{
+			check(InAnimSequence);
+		}
+	};
+#endif // WITH_EDITOR
 
 public:
 	friend class UAnimationAsset;
@@ -807,4 +963,24 @@ public:
 	friend class FAnimSequenceDetails;
 	friend class UAnimBank;
 	friend class FAnimBankBuildAsyncCacheTask;
+	friend struct FAnimCurveBufferAccess;
+	friend class UE::Anim::FAnimationSequenceAsyncCacheTask;
 };
+
+#ifndef UE_COMPRESSED_DATA_WRITE_SCOPE
+#if WITH_EDITOR
+	#define UE_COMPRESSED_DATA_WRITE_SCOPE(sequence) \
+	UAnimSequence::FCompressedAnimationDataWriteScope Scope(sequence);
+#else
+	#define UE_COMPRESSED_DATA_WRITE_SCOPE(sequence)
+#endif
+#endif
+
+#ifndef UE_COMPRESSED_DATA_READ_SCOPE
+#if WITH_EDITOR
+	#define UE_COMPRESSED_DATA_READ_SCOPE(sequence) \
+	UAnimSequence::FCompressedAnimationDataReadScope Scope(sequence);
+#else
+	#define UE_COMPRESSED_DATA_READ_SCOPE(sequence)
+#endif
+#endif

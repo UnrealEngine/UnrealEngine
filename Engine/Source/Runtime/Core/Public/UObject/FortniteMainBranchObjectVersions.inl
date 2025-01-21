@@ -559,5 +559,8 @@ FORTNITE_MAIN_VERSION(DynamicMeshSerializeSculptLayers, 181)
 // Fix reachable garbage object warnings from some legacy ASpatialHashRuntimeGridInfo actors
 FORTNITE_MAIN_VERSION(SpatialHashRuntimeGridInfoSpriteFixup, 182)
 
+// Removed UAnimSequence::bUseRawDataOnly flag alongside compression refactor
+FORTNITE_MAIN_VERSION(AnimSequenceRawDataOnlyFlagRemoval, 183)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

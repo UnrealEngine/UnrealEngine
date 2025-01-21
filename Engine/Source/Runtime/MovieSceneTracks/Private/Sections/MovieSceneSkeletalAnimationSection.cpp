@@ -635,7 +635,7 @@ int32 UMovieSceneSkeletalAnimationSection::SetBoneIndexForRootMotionCalculations
 		TempRootBoneIndex.Reset();
 		return 0;
 	}
-	else if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(Params.Animation))
+	else if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Params.Animation))
 	{
 		if (TempRootBoneIndex.IsSet() == false || TempRootBoneIndex.GetValue() == INDEX_NONE)
 		{
@@ -674,7 +674,8 @@ int32 UMovieSceneSkeletalAnimationSection::SetBoneIndexForRootMotionCalculations
 				}
 			}
 #else
-			const TArray<FTrackToSkeletonMap>& BoneMappings = AnimSequence->GetCompressedTrackToSkeletonMapTable();
+			UAnimSequence::FScopedCompressedAnimSequence CompressedData = AnimSequence->GetCompressedData();
+			const TArray<FTrackToSkeletonMap>& BoneMappings = CompressedData.Get().CompressedTrackToSkeletonMapTable;
 			const int32 NumTracks = BoneMappings.Num();
 			for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
 			{

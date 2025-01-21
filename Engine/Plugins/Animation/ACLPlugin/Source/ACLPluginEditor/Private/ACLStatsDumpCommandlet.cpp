@@ -237,7 +237,8 @@ static int32 GetAnimationTrackIndex(const int32 BoneIndex, const UAnimSequence* 
 		return INDEX_NONE;
 	}
 
-	const TArray<FTrackToSkeletonMap>& TrackToSkelMap = AnimSeq->CompressedData.CompressedTrackToSkeletonMapTable;
+	UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+	const TArray<FTrackToSkeletonMap>& TrackToSkelMap = CompressedAnimSequence.Get().CompressedTrackToSkeletonMapTable;
 	for (int32 TrackIndex = 0; TrackIndex < TrackToSkelMap.Num(); ++TrackIndex)
 	{
 		const FTrackToSkeletonMap& TrackToSkeleton = TrackToSkelMap[TrackIndex];
@@ -349,10 +350,11 @@ struct SimpleTransformWriter final : public acl::track_writer
 static void CalculateClipError(const acl::track_array_qvvf& Tracks, const UAnimSequence* UEClip, USkeleton* UESkeleton, uint32& OutWorstBone, float& OutMaxError, float& OutWorstSampleTime)
 {
 	// Use the ACL code if we can to calculate the error instead of approximating it with UE.
-	UAnimBoneCompressionCodec_ACLBase* ACLCodec = Cast<UAnimBoneCompressionCodec_ACLBase>(UEClip->CompressedData.BoneCompressionCodec);
+	UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = UEClip->GetCompressedData();
+	UAnimBoneCompressionCodec_ACLBase* ACLCodec = Cast<UAnimBoneCompressionCodec_ACLBase>(CompressedAnimSequence.Get().BoneCompressionCodec);
 	if (ACLCodec != nullptr)
 	{
-		const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(UEClip->CompressedData.CompressedByteStream.GetData());
+		const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(CompressedAnimSequence.Get().CompressedByteStream.GetData());
 
 		const acl::qvvf_transform_error_metric ErrorMetric;
 
@@ -466,7 +468,7 @@ static void CalculateClipError(const acl::track_array_qvvf& Tracks, const UAnimS
 	OutWorstSampleTime = WorstSampleTime;
 }
 
-static void DumpClipDetailedError(const acl::track_array_qvvf& Tracks, UAnimSequence* UEClip, USkeleton* UESkeleton, sjson::ObjectWriter& Writer)
+static void DumpClipDetailedError(const acl::track_array_qvvf& Tracks, const UAnimSequence* UEClip, USkeleton* UESkeleton, sjson::ObjectWriter& Writer)
 {
 	const uint32 NumBones = Tracks.get_num_tracks();
 	const float ClipDuration = Tracks.get_duration();
@@ -511,8 +513,9 @@ static void DumpClipDetailedError(const acl::track_array_qvvf& Tracks, UAnimSequ
 	acl::itransform_error_metric::local_to_object_space_args local_to_object_space_args_lossy = local_to_object_space_args_raw;
 	local_to_object_space_args_lossy.local_transforms = LossyLocalPoseTransforms.GetData();
 
+	UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = UEClip->GetCompressedData();
 	// Use the ACL code if we can to calculate the error instead of approximating it with UE.
-	UAnimBoneCompressionCodec_ACLBase* ACLCodec = Cast<UAnimBoneCompressionCodec_ACLBase>(UEClip->CompressedData.BoneCompressionCodec);
+	const UAnimBoneCompressionCodec_ACLBase* ACLCodec = Cast<const UAnimBoneCompressionCodec_ACLBase>(CompressedAnimSequence.Get().BoneCompressionCodec);
 	if (ACLCodec != nullptr)
 	{
 		uint32 NumOutputBones = 0;
@@ -523,7 +526,7 @@ static void DumpClipDetailedError(const acl::track_array_qvvf& Tracks, UAnimSequ
 
 		local_to_object_space_args_lossy.local_transforms = LossyRemappedLocalPoseTransforms.GetData();
 
-		const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(UEClip->CompressedData.CompressedByteStream.GetData());
+		const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(CompressedAnimSequence.Get().CompressedByteStream.GetData());
 
 		acl::decompression_context<acl::debug_transform_decompression_settings> Context;
 		Context.initialize(*CompressedClipData);
@@ -695,9 +698,11 @@ static void CompressWithUEAuto(FCompressionContext& Context, bool PerformExhaust
 	const uint64 UEElapsedCycles = UEEndTimeCycles - UEStartTimeCycles;
 	const double UEElapsedTimeSec = FPlatformTime::ToSeconds64(UEElapsedCycles);
 
-	if (Context.UEClip->IsCompressedDataValid())
+	if (Context.UEClip->IsBoneCompressedDataValid())
 	{
-		const bool bHasClipData = Context.UEClip->CompressedData.CompressedDataStructure != nullptr;
+		const UAnimSequence* ConstClip = Context.UEClip;
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = ConstClip->GetCompressedData();
+		const bool bHasClipData = CompressedAnimSequence.Get().CompressedDataStructure != nullptr;
 
 		AnimationErrorStats UEErrorStats;
 		uint32 WorstBone = INDEX_NONE;
@@ -706,7 +711,7 @@ static void CompressWithUEAuto(FCompressionContext& Context, bool PerformExhaust
 
 		if (bHasClipData)
 		{
-			UEErrorStats = Context.UEClip->CompressedData.CompressedDataStructure->BoneCompressionErrorStats;
+			UEErrorStats = CompressedAnimSequence.Get().CompressedDataStructure->BoneCompressionErrorStats;
 
 			CalculateClipError(Context.ACLTracks, Context.UEClip, Context.UESkeleton, WorstBone, MaxError, WorstSampleTime);
 		}
@@ -718,7 +723,7 @@ static void CompressWithUEAuto(FCompressionContext& Context, bool PerformExhaust
 		Writer["ue4_auto"] = [&](sjson::ObjectWriter& Writer)	//-V1047
 		{
 			Writer["algorithm_name"] = TCHAR_TO_ANSI(*Context.UEClip->BoneCompressionSettings->GetClass()->GetName());
-			Writer["codec_name"] = TCHAR_TO_ANSI(*GetCodecName(Context.UEClip->CompressedData.BoneCompressionCodec));
+			Writer["codec_name"] = TCHAR_TO_ANSI(*GetCodecName(CompressedAnimSequence.Get().BoneCompressionCodec));
 			Writer["compressed_size"] = CompressedSize;
 			Writer["ue4_compression_ratio"] = UECompressionRatio;
 			Writer["acl_compression_ratio"] = ACLCompressionRatio;
@@ -731,11 +736,11 @@ static void CompressWithUEAuto(FCompressionContext& Context, bool PerformExhaust
 			Writer["acl_worst_bone"] = WorstBone;
 			Writer["acl_worst_time"] = WorstSampleTime;
 
-			if (Context.UEClip->CompressedData.BoneCompressionCodec != nullptr
-				&& Context.UEClip->CompressedData.BoneCompressionCodec->IsA<UAnimCompress>()
+			if (CompressedAnimSequence.Get().BoneCompressionCodec != nullptr
+				&& CompressedAnimSequence.Get().BoneCompressionCodec->IsA<UAnimCompress>()
 				&& bHasClipData)
 			{
-				const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*Context.UEClip->CompressedData.CompressedDataStructure);
+				const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 				Writer["rotation_format"] = TCHAR_TO_ANSI(*FAnimationUtils::GetAnimationCompressionFormatString(AnimData.RotationCompressionFormat));
 				Writer["translation_format"] = TCHAR_TO_ANSI(*FAnimationUtils::GetAnimationCompressionFormatString(AnimData.TranslationCompressionFormat));
 				Writer["scale_format"] = TCHAR_TO_ANSI(*FAnimationUtils::GetAnimationCompressionFormatString(AnimData.ScaleCompressionFormat));
@@ -769,9 +774,11 @@ static void CompressWithACL(FCompressionContext& Context, bool PerformExhaustive
 	const uint64 ACLElapsedCycles = ACLEndTimeCycles - ACLStartTimeCycles;
 	const double ACLElapsedTimeSec = FPlatformTime::ToSeconds64(ACLElapsedCycles);
 
-	if (Context.UEClip->IsCompressedDataValid())
+	if (Context.UEClip->IsBoneCompressedDataValid())
 	{
-		const bool bHasClipData = Context.UEClip->CompressedData.CompressedDataStructure != nullptr;
+		const UAnimSequence* ConstClip = Context.UEClip;
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = ConstClip->GetCompressedData();
+		const bool bHasClipData = CompressedAnimSequence.Get().CompressedDataStructure != nullptr;
 
 		AnimationErrorStats UEErrorStats;
 		uint32 WorstBone = INDEX_NONE;
@@ -780,7 +787,7 @@ static void CompressWithACL(FCompressionContext& Context, bool PerformExhaustive
 
 		if (bHasClipData)
 		{
-			UEErrorStats = Context.UEClip->CompressedData.CompressedDataStructure->BoneCompressionErrorStats;
+			UEErrorStats = CompressedAnimSequence.Get().CompressedDataStructure->BoneCompressionErrorStats;
 
 			CalculateClipError(Context.ACLTracks, Context.UEClip, Context.UESkeleton, WorstBone, MaxError, WorstSampleTime);
 		}
@@ -792,7 +799,7 @@ static void CompressWithACL(FCompressionContext& Context, bool PerformExhaustive
 		Writer["ue4_acl"] = [&](sjson::ObjectWriter& Writer)	//-V1047
 		{
 			Writer["algorithm_name"] = TCHAR_TO_ANSI(*Context.UEClip->BoneCompressionSettings->GetClass()->GetName());
-			Writer["codec_name"] = TCHAR_TO_ANSI(*GetCodecName(Context.UEClip->CompressedData.BoneCompressionCodec));
+			Writer["codec_name"] = TCHAR_TO_ANSI(*GetCodecName(CompressedAnimSequence.Get().BoneCompressionCodec));
 			Writer["compressed_size"] = CompressedSize;
 			Writer["ue4_compression_ratio"] = UECompressionRatio;
 			Writer["acl_compression_ratio"] = ACLCompressionRatio;
@@ -870,9 +877,11 @@ static void CompressWithUEKeyReduction(FCompressionContext& Context, bool Perfor
 	const uint64 UEElapsedCycles = UEEndTimeCycles - UEStartTimeCycles;
 	const double UEElapsedTimeSec = FPlatformTime::ToSeconds64(UEElapsedCycles);
 
-	if (Context.UEClip->IsCompressedDataValid())
+	if (Context.UEClip->IsBoneCompressedDataValid())
 	{
-		const bool bHasClipData = Context.UEClip->CompressedData.CompressedDataStructure != nullptr;
+		const UAnimSequence* ConstClip = Context.UEClip;
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = ConstClip->GetCompressedData();
+		const bool bHasClipData = CompressedAnimSequence.Get().CompressedDataStructure != nullptr;
 
 		AnimationErrorStats UEErrorStats;
 		uint32 WorstBone = INDEX_NONE;
@@ -881,7 +890,7 @@ static void CompressWithUEKeyReduction(FCompressionContext& Context, bool Perfor
 
 		if (bHasClipData)
 		{
-			UEErrorStats = Context.UEClip->CompressedData.CompressedDataStructure->BoneCompressionErrorStats;
+			UEErrorStats = CompressedAnimSequence.Get().CompressedDataStructure->BoneCompressionErrorStats;
 
 			CalculateClipError(Context.ACLTracks, Context.UEClip, Context.UESkeleton, WorstBone, MaxError, WorstSampleTime);
 		}
@@ -893,7 +902,7 @@ static void CompressWithUEKeyReduction(FCompressionContext& Context, bool Perfor
 		Writer["ue4_keyreduction"] = [&](sjson::ObjectWriter& Writer)	//-V1047
 		{
 			Writer["algorithm_name"] = TCHAR_TO_ANSI(*Context.UEClip->BoneCompressionSettings->GetClass()->GetName());
-			Writer["codec_name"] = TCHAR_TO_ANSI(*GetCodecName(Context.UEClip->CompressedData.BoneCompressionCodec));
+			Writer["codec_name"] = TCHAR_TO_ANSI(*GetCodecName(CompressedAnimSequence.Get().BoneCompressionCodec));
 			Writer["compressed_size"] = CompressedSize;
 			Writer["ue4_compression_ratio"] = UECompressionRatio;
 			Writer["acl_compression_ratio"] = ACLCompressionRatio;
@@ -927,7 +936,7 @@ static void CompressWithUEKeyReduction(FCompressionContext& Context, bool Perfor
 					return;	// No data, nothing to append
 				}
 
-				const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*Context.UEClip->CompressedData.CompressedDataStructure);
+				const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 
 				const AnimDataModelType* ClipData = Context.UEClip->GetDataModel();
 				const int32 NumTracks = ClipData->GetNumBoneTracks();
@@ -1005,7 +1014,7 @@ static void CompressWithUEKeyReduction(FCompressionContext& Context, bool Perfor
 					return;	// No data, nothing to append
 				}
 
-				const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*Context.UEClip->CompressedData.CompressedDataStructure);
+				const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 
 				const AnimDataModelType* ClipData = Context.UEClip->GetDataModel();
 				const int32 NumTracks = ClipData->GetNumBoneTracks();
@@ -1304,8 +1313,7 @@ UACLStatsDumpCommandlet::UACLStatsDumpCommandlet(const FObjectInitializer& Objec
 
 static void ClearCompressedData(UAnimSequence* UEClip)
 {
-	UEClip->CompressedData.ClearCompressedBoneData();
-	UEClip->CompressedData.ClearCompressedCurveData();
+	UEClip->ClearAllCachedCookedPlatformData();
 }
 
 int32 UACLStatsDumpCommandlet::Main(const FString& Params)

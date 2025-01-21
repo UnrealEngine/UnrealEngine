@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchAssetSampler.h"
+#include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchDefines.h"
 
@@ -57,6 +59,12 @@ static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, 
 		return FTransform::Identity;
 	}
 
+	FAnimExtractContext ExtractionCtx(0.0, true, FDeltaTimeRecord(StartTime), true);
+#if WITH_EDITOR
+	ExtractionCtx.bEnforceCompressedDataSampling = true;
+	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+#endif // WITH_EDITOR
+
 	const FAnimTrack& RootMotionAnimTrack = AnimMontage->SlotAnimTracks[0].AnimTrack;
 	TArray<FRootMotionExtractionStep> RootMotionExtractionSteps;
 	RootMotionAnimTrack.GetRootMotionExtractionStepsForTrackRange(RootMotionExtractionSteps, StartTime, EndTime);
@@ -65,7 +73,7 @@ static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, 
 	{
 		if (CurStep.AnimSequence)
 		{
-			AccumulatedRootMotionParams.Accumulate(CurStep.AnimSequence->ExtractRootMotionFromRange(CurStep.StartPosition, CurStep.EndPosition, FAnimExtractContext()));
+			AccumulatedRootMotionParams.Accumulate(CurStep.AnimSequence->ExtractRootMotionFromRange(CurStep.StartPosition, CurStep.EndPosition, ExtractionCtx));
 		}
 	}
 	return AccumulatedRootMotionParams.GetRootMotionTransform();
@@ -175,9 +183,14 @@ static void ProcessRootTransform(const UBlendSpace* BlendSpace, const FVector& B
 			const float SampleTime = static_cast<float>(SampleIdx) / (NumRootSamples - 1);
 			BlendSpace->ResetBlendSamples(BlendSamplesData, SampleTime, bIsLoopable, true);
 
+			FAnimExtractContext ExtractionCtx(0.0, true, {}, bIsLoopable);
+#if WITH_EDITOR
+			ExtractionCtx.bEnforceCompressedDataSampling = true;
+			ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+#endif // WITH_EDITOR
+			
 			// Accumulate root motion after samples have been updated.
 			FRootMotionMovementParams RootMotionMovementParams;
-			FAnimExtractContext ExtractionCtx(0.0, true, {}, bIsLoopable);	
 			for (int32 BlendSampleIndex = 0; BlendSampleIndex < BlendSamplesData.Num(); BlendSampleIndex++)
 			{
 				FBlendSampleData& BlendSample = BlendSamplesData[BlendSampleIndex];
@@ -237,6 +250,15 @@ void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const
 	BlendParameters = InBlendParameters;
 	RootTransformSamplingRate = InRootTransformSamplingRate;
 	CachedPlayLength = GetPlayLength(AnimationAssetPtr.Get(), BlendParameters);
+
+#if WITH_EDITOR
+	ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();		
+	PlatformHash = FIoHash::Zero;
+	if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(const_cast<UAnimationAsset*>(InAnimationAsset)))
+	{		
+		PlatformHash = AnimSequence->GetDerivedDataKeyHash(TargetPlatform);
+	}
+#endif
 
 	if (bPreProcessRootTransform)
 	{
@@ -363,6 +385,9 @@ FTransform FAnimationAssetSampler::GetTotalRootTransform() const
 
 void FAnimationAssetSampler::ExtractPose(const FAnimExtractContext& ExtractionCtx, FAnimationPoseData& OutAnimPoseData) const
 {
+#if WITH_EDITOR
+	check(ExtractionCtx.TargetPlatformHash == FIoHash::Zero);
+#endif // WITH_EDITOR
 	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAssetPtr.Get()))
 	{
 		TArray<FBlendSampleData> BlendSamples;
@@ -393,7 +418,12 @@ void FAnimationAssetSampler::ExtractPose(const FAnimExtractContext& ExtractionCt
 	}
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
 	{
-		SequenceBase->GetAnimationPose(OutAnimPoseData, ExtractionCtx);
+		FAnimExtractContext SequenceContext = ExtractionCtx;
+#if WITH_EDITOR
+		check(PlatformHash != FIoHash::Zero);
+		SequenceContext.TargetPlatformHash = PlatformHash;
+#endif // WITH_EDITOR
+		SequenceBase->GetAnimationPose(OutAnimPoseData, SequenceContext);
 	}
 	else
 	{
@@ -414,6 +444,8 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose) cons
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
+	ExtractionCtx.bEnforceCompressedDataSampling = true;
+	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
 	ExtractPose(ExtractionCtx, AnimPoseData);
@@ -431,6 +463,8 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBle
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
+	ExtractionCtx.bEnforceCompressedDataSampling = true;
+	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
 	ExtractPose(ExtractionCtx, AnimPoseData);
@@ -528,6 +562,11 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
 	{
 		FAnimExtractContext ExtractionCtx(0.0, true, FDeltaTimeRecord(Time), true);
+#if WITH_EDITOR
+		ExtractionCtx.bEnforceCompressedDataSampling = true;
+		ExtractionCtx.TargetPlatformHash = PlatformHash;
+#endif // WITH_EDITOR
+		
 		if (IsLoopable())
 		{
 			RootTransform = SequenceBase->ExtractRootMotion(ExtractionCtx);

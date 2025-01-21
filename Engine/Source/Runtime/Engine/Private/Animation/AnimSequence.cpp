@@ -49,6 +49,7 @@
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/Skeleton.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 LLM_DEFINE_TAG(SequenceData);
 
@@ -385,7 +386,6 @@ UAnimSequence::UAnimSequence(const FObjectInitializer& ObjectInitializer)
 	, RootMotionRootLock(ERootMotionRootLock::RefPose)
 	, bUseNormalizedRootMotionScale(true)
 	, bRootMotionSettingsCopiedFromMontage(false)
-	, bUseRawDataOnly(!FPlatformProperties::RequiresCookedData())
 #if WITH_EDITOR
 	, bBlockCompressionRequests(false)
 #endif
@@ -469,8 +469,10 @@ void UAnimSequence::AddReferencedObjects(UObject* This, FReferenceCollector& Col
 	Super::AddReferencedObjects(This, Collector);
 
 	UAnimSequence* AnimSeq = CastChecked<UAnimSequence>(This);
-	Collector.AddReferencedObject(AnimSeq->CompressedData.BoneCompressionCodec);
-	Collector.AddReferencedObject(AnimSeq->CompressedData.CurveCompressionCodec);
+	UE_COMPRESSED_DATA_READ_SCOPE(AnimSeq);
+	FCompressedAnimSequence& ThisCompressedData = AnimSeq->GetCompressedData_Internal();
+	Collector.AddReferencedObject(ThisCompressedData.BoneCompressionCodec);
+	Collector.AddReferencedObject(ThisCompressedData.CurveCompressionCodec);
 }
 
 #if WITH_EDITOR
@@ -485,31 +487,19 @@ static FAutoConsoleVariableRef CVarAllowClearingCompressedDataDuringCook(
 
 void UAnimSequence::WillNeverCacheCookedPlatformDataAgain()
 {
-	if (GAllowClearingCompressedDataDuringCook)
+	UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({this});
+	bShouldClearCompressedData = GAllowClearingCompressedDataDuringCook == 1;
+	if (bShouldClearCompressedData || !IsRunningCookCommandlet())
 	{
-		bUseRawDataOnly = true;
-
-		UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({this});
-		// Clear out current platform, and any target platform data
-		CompressedData.Reset();
-		
-		CacheTasksByKeyHash.Empty();
-		DataByPlatformKeyHash.Empty();
+		ClearAllCompressionData();
 	}
 }
 
 void UAnimSequence::ClearAllCachedCookedPlatformData()
 {
-	if (GAllowClearingCompressedDataDuringCook)
+	if (GAllowClearingCompressedDataDuringCook || !IsRunningCookCommandlet())
 	{
-		bUseRawDataOnly = true;
-		
-		// Delete any cache tasks first because the destructor will cancel the cache and build tasks,
-		// and drop their pointers to the data.
-		CacheTasksByKeyHash.Empty();
-		DataByPlatformKeyHash.Empty();
-		CompressedData.Reset();
-		DataKeyHash = FIoHash::Zero;
+		ClearAllCompressionData();
 	}
 }
 
@@ -575,14 +565,32 @@ int64 UAnimSequence::GetApproxCurveRawSize() const
 
 int32 UAnimSequence::GetApproxBoneCompressedSize() const
 {
-	return CompressedData.CompressedDataStructure != nullptr ? CompressedData.CompressedDataStructure->GetApproxCompressedSize() : 0;
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return GetApproxBoneCompressedSize_Lockless();
 }
 
 int32 UAnimSequence::GetApproxCompressedSize() const
 {
-	int32 BoneTotal = GetApproxBoneCompressedSize();
-	int32 CurveTotal = CompressedData.CompressedCurveByteStream.Num();
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return GetApproxCompressedSize_Lockless();
+}
+
+int32 UAnimSequence::GetApproxBoneCompressedSize_Lockless() const
+{
+	return GetCompressedData_Internal().CompressedDataStructure != nullptr ? GetCompressedData_Internal().CompressedDataStructure->GetApproxCompressedSize(): 0;
+}
+
+int32 UAnimSequence::GetApproxCompressedSize_Lockless() const
+{
+	const int32 BoneTotal = GetApproxBoneCompressedSize_Lockless();
+	int32 CurveTotal = GetCompressedData_Internal().CompressedCurveByteStream.Num();
 	return BoneTotal + CurveTotal;
+}
+
+UAnimSequence::FScopedCompressedAnimSequence UAnimSequence::GetCompressedData() const
+{
+	const FCompressedAnimSequence& PlatformCompressedData = GetCompressedData_Internal();
+	return FScopedCompressedAnimSequence(this, &PlatformCompressedData);
 }
 
 /**
@@ -613,6 +621,7 @@ void UAnimSequence::Serialize(FArchive& Ar)
 	
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);	
 
 	FRawCurveTracks RawCurveCache;
 	
@@ -741,13 +750,84 @@ void UAnimSequence::Serialize(FArchive& Ar)
 
 		if (bSerializeCompressedData)
 		{
-			SerializeCompressedData(Ar,false);
-			if (!bIsTransacting)
+			// Backwards compatibility, just serialize out compressed data
+			if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimSequenceRawDataOnlyFlagRemoval)
 			{
-				bool bTemp = bUseRawDataOnly;
-				Ar << bTemp;
-				bUseRawDataOnly = bTemp;
+			    SerializeCompressedData(Ar,false);
+			    if (!bIsTransacting)
+			    {
+					bool bTemp = false;
+				    Ar << bTemp;
+			    }
 			}
+			else
+			{
+#if WITH_EDITOR
+				const bool bIsLoading = Ar.IsLoading();
+				const bool bIsSaving = Ar.IsSaving();
+
+				if (bIsLoading)
+				{
+					CompressedDataLock.WriteLock();
+				}
+				else
+				{
+					CompressedDataLock.ReadLock();
+				}
+				
+				if (bCookingTargetNeedsCompressedData)
+				{
+					const ITargetPlatform* Platform = Ar.CookingTarget();
+					checkf(Platform, TEXT("Invalid cooking target platform"));
+					// During cook, serialize out singular (target platform) compressed data 
+					FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(Platform);
+					check(PlatformCompressedData.IsValid(this, true));
+					SerializeCompressedData(Ar, PlatformCompressedData);
+				}
+				else if(bIsDuplicating || bIsTransacting || bIsCountingMemory)
+				{
+					// During duplication/transacting etc. serialize all contained compressed data
+					if (bIsSaving)
+					{
+						uint32 NumPlatforms = DataByPlatformKeyHash.Num();
+						Ar << NumPlatforms;
+						for (TPair<FIoHash, TUniquePtr<FCompressedAnimSequence>>& CompressedDataPair : DataByPlatformKeyHash)
+						{
+							Ar << CompressedDataPair.Key;
+							SerializeCompressedData(Ar, *CompressedDataPair.Value.Get());
+						}
+					}
+					else
+					{
+						uint32 NumPlatforms = 0;
+						Ar << NumPlatforms;
+						for (uint32 Index = 0; Index < NumPlatforms; ++Index)
+						{
+							FIoHash PlatformHash;
+							Ar << PlatformHash;
+							FCompressedAnimSequence& TargetData = *DataByPlatformKeyHash.Emplace(PlatformHash, MakeUnique<FCompressedAnimSequence>()).Get();
+							SerializeCompressedData(Ar, TargetData);
+						}
+					}					
+				}
+				
+				if (bIsLoading)
+				{
+					CompressedDataLock.WriteUnlock();
+				}
+				else
+				{
+					CompressedDataLock.ReadUnlock();
+				}
+#else
+				{
+					// During cooked runtime serialize in singular compressed data
+					SerializeCompressedData(Ar, GetCompressedData_Internal());
+				}
+#endif
+			}
+			
+			
 		}
 	}
 
@@ -991,7 +1071,7 @@ void UAnimSequence::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// In case compressed data was cleared between ::IsCachedCookedPlatformDataLoaded and ::PreSave being called, synchronously run compression
 		if(!IsCachedCookedPlatformDataLoaded(ObjectSaveContext.GetTargetPlatform()))
 		{
-			CacheDerivedData(ObjectSaveContext.GetTargetPlatform());
+			CacheDerivedDataForPlatform(ObjectSaveContext.GetTargetPlatform());
 			check(IsCachedCookedPlatformDataLoaded(ObjectSaveContext.GetTargetPlatform()));
 		}
 	}
@@ -1012,6 +1092,10 @@ void UAnimSequence::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void UAnimSequence::PostLoad()
 {
+#if WITH_EDITOR
+	ValidateCompressionSettings();
+#endif // WITH_EDITOR
+	
 	//Parent PostLoad will ensure that skeleton is fully loaded
 	//before we do anything further in PostLoad
 	Super::PostLoad();
@@ -1130,9 +1214,9 @@ void UAnimSequence::BeginDestroy()
 
 	Super::BeginDestroy();
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	CompressedData.Reset();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#if !WITH_EDITOR
+	GetCompressedData_Internal().Reset();
+#endif
 }
 
 bool UAnimSequence::IsReadyForFinishDestroy()
@@ -1226,7 +1310,7 @@ void UAnimSequence::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	ValidateModel();
 	if (IsDataModelValid() && bNeedPostProcess)
 	{		
-		ClearAllCachedCookedPlatformData();
+		ClearAllCompressionData();
 		BeginCacheDerivedDataForCurrentPlatform();
 	}
 }
@@ -1238,9 +1322,36 @@ void UAnimSequence::BeginCacheForCookedPlatformData(const ITargetPlatform* Targe
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
+
+bool UAnimSequence::HasCompressedDataForHash(const FIoHash& InKeyHash) const
+{
+	UE_COMPRESSED_DATA_READ_SCOPE(this)
+	
+	if (InKeyHash.IsZero())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("HasCompressedDataForHash: Zero key hash %s "), *GetName());
+		return false;
+	}
+		
+	if(const TUniquePtr<FCompressedAnimSequence>* CompressedDataPtr = DataByPlatformKeyHash.Find(InKeyHash))
+	{
+		if ((*CompressedDataPtr)->IsValid(this))
+		{
+			if (CacheTasksByKeyHash.Contains(InKeyHash))
+			{
+				return false;
+			}
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	const FIoHash KeyHash = GetDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("Zero key hash compressed animation data for %s requested platform %s"), *GetName(), *TargetPlatform->PlatformName());
@@ -1252,30 +1363,9 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 		EndCacheDerivedData(KeyHash);
 	}
 
-	auto RecompressForPlatform = [this, TargetPlatform, KeyHash]()
+	bool bShouldRecompress = false;
 	{
-		if (IsInGameThread())
-		{
-			if (!HasAnyFlags(EObjectFlags::RF_NeedPostLoad) && GetPackage()->GetHasBeenEndLoaded())
-			{
-				BeginCacheForCookedPlatformData(TargetPlatform);
-			}
-		}
-	};
-
-	if (KeyHash == DataKeyHash)
-	{
-		if (!CacheTasksByKeyHash.Contains(KeyHash) && CompressedData.IsValid(this) && !bUseRawDataOnly)
-		{
-			return true;
-		}
-		else if (!CacheTasksByKeyHash.Contains(KeyHash))
-		{
-			RecompressForPlatform();
-		}
-	}
-	else
-	{
+		UE_COMPRESSED_DATA_READ_SCOPE(this);
 		if(const TUniquePtr<FCompressedAnimSequence>* CompressedDataPtr = DataByPlatformKeyHash.Find(KeyHash))
 		{
 			if (!CacheTasksByKeyHash.Contains(KeyHash) && (*CompressedDataPtr)->IsValid(this))
@@ -1284,15 +1374,22 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 			}
 			else if (!CacheTasksByKeyHash.Contains(KeyHash))
 			{
-				RecompressForPlatform();
+				bShouldRecompress = true;
 			}
 		}
 		else if (!CacheTasksByKeyHash.Contains(KeyHash))
 		{
-			RecompressForPlatform();
+			bShouldRecompress = true;
 		}
 	}
 
+	if (bShouldRecompress)
+	{
+		if (!HasAnyFlags(EObjectFlags::RF_NeedPostLoad) && CanBeCompressed())
+		{
+			BeginCacheForCookedPlatformData(TargetPlatform);
+		}
+	}
 
 	return false;
 }
@@ -1330,24 +1427,30 @@ static FAutoConsoleVariableRef CVarForceRawData(
 
 void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const
 {
-	// If the caller didn't request that raw animation data be used . . .
-	const bool bEvaluateCompressedData =
-#if WITH_EDITOR 
-		!GForceRawData && 
-#endif 
-		(!bUseRawData || !CanEvaluateRawAnimationData());
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	GetBoneTransform_Lockless(OutAtom, BoneIndex, ExtractionContext, bUseRawData);	
+}
+
+void UAnimSequence::GetBoneTransform_Lockless(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData) const
+{	
+	const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(ExtractionContext);
+	const bool bUseRawDataForPoseExtraction = (CanEvaluateRawAnimationData() && bForceUseRawData) || ShouldUseRawDataForPoseExtraction_Lockless(ExtractionContext);
+
+#if WITH_EDITOR
+	ensure(!ExtractionContext.bEnforceCompressedDataSampling || (PlatformCompressedData.IsValid(this) && !bUseRawDataForPoseExtraction));
+#endif // WITH_EDITOR
 
 	const EAnimInterpolationType InterpolationType = ExtractionContext.InterpolationOverride.Get(Interpolation);
-	if ( bEvaluateCompressedData && IsCompressedDataValid())
+	if (!bUseRawDataForPoseExtraction && PlatformCompressedData.IsValid(this))
 	{
-		FAnimSequenceDecompressionContext DecompContext(PlatformTargetFrameRate.Default, PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value, InterpolationType, GetRetargetTransformsSourceName(), *CompressedData.CompressedDataStructure, GetSkeleton()->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable, GetSkeleton(), IsValidAdditive(), AdditiveAnimType);
+		FAnimSequenceDecompressionContext DecompContext(PlatformTargetFrameRate.Default, PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value, InterpolationType, GetRetargetTransformsSourceName(), *PlatformCompressedData.CompressedDataStructure, GetSkeleton()->GetRefLocalPoses(), PlatformCompressedData.CompressedTrackToSkeletonMapTable, GetSkeleton(), IsValidAdditive(), AdditiveAnimType);
 		DecompContext.Seek(ExtractionContext.CurrentTime);
-		if (CompressedData.BoneCompressionCodec)
+		if (PlatformCompressedData.BoneCompressionCodec)
 		{
-			const int32 TrackIndex = CompressedData.GetTrackIndexFromSkeletonIndex(BoneIndex.GetInt());
+			const int32 TrackIndex = PlatformCompressedData.GetTrackIndexFromSkeletonIndex(BoneIndex.GetInt());
 			if (TrackIndex != INDEX_NONE)
 			{				
-				CompressedData.BoneCompressionCodec->DecompressBone(DecompContext, TrackIndex, OutAtom);
+				PlatformCompressedData.BoneCompressionCodec->DecompressBone(DecompContext, TrackIndex, OutAtom);
 			}
 		}
 	}
@@ -1373,34 +1476,9 @@ void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex
 
 void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, FAnimSequenceDecompressionContext& DecompContext, bool bUseRawData) const
 {
-	// If the caller didn't request that raw animation data be used . . .
-	const bool bEvaluateCompressedData = (!bUseRawData || !CanEvaluateRawAnimationData());
-	if ( bEvaluateCompressedData && IsCompressedDataValid())
-	{
-		if (CompressedData.BoneCompressionCodec)
-		{
-			CompressedData.BoneCompressionCodec->DecompressBone(DecompContext, CompressedData.GetTrackIndexFromSkeletonIndex(BoneIndex.GetInt()), OutAtom);
-			return;
-		}
-	}
-	else if (CanEvaluateRawAnimationData())
-	{
-#if WITH_EDITOR
-		ValidateModel();
-		const FName BoneName = GetSkeleton()->GetReferenceSkeleton().GetBoneName(BoneIndex.GetInt());
-		OutAtom = DataModelInterface->EvaluateBoneTrackTransform(BoneName, DataModelInterface->GetFrameRate().AsFrameTime(DecompContext.GetEvaluationTime()), Interpolation);
-
-		const FAnimationCurveIdentifier TransformCurveId(BoneName, ERawCurveTrackTypes::RCT_Transform);
-		if (const FTransformCurve* TransformCurvePtr = DataModelInterface->FindTransformCurve(TransformCurveId))
-		{
-			const FTransform AdditiveTransform = TransformCurvePtr->Evaluate(DecompContext.GetEvaluationTime(), 1.f);
-			const FTransform LocalTransform = OutAtom;
-			OutAtom.SetRotation(LocalTransform.GetRotation() * AdditiveTransform.GetRotation());
-			OutAtom.SetTranslation(LocalTransform.TransformPosition(AdditiveTransform.GetTranslation()));
-			OutAtom.SetScale3D(LocalTransform.GetScale3D() * AdditiveTransform.GetScale3D());	
-		}
-#endif
-	}
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	FAnimExtractContext ExtractContext(DecompContext.GetEvaluationTime());
+	GetBoneTransform(OutAtom, BoneIndex, ExtractContext, bUseRawData);
 }
 
 void UAnimSequence::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Context, const float PreviousTime, const float MoveDelta, const FAnimTickRecord &Instance, struct FAnimNotifyQueue& NotifyQueue) const
@@ -1409,6 +1487,7 @@ void UAnimSequence::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Conte
 
 	if (bEnableRootMotion)
 	{
+		UE_COMPRESSED_DATA_READ_SCOPE(this);
 		const FAnimExtractContext ExtractionContext(static_cast<double>(PreviousTime), true, FDeltaTimeRecord(MoveDelta), Instance.bLooping);
 		Context.RootMotionMovementParams.Accumulate(ExtractRootMotion(ExtractionContext));
 	}
@@ -1416,65 +1495,8 @@ void UAnimSequence::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Conte
 
 FTransform UAnimSequence::ExtractRootTrackTransform(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const
 {
-	const int32 RootBoneIndex = 0;
-	const bool bContainsRootBoneTrack = [this, RootBoneIndex]() 
-	{
-#if WITH_EDITOR
-		if (CanEvaluateRawAnimationData() && bUseRawDataOnly)
-		{
-			ValidateModel();
-
-			const FName RootBoneName = GetSkeleton()->GetReferenceSkeleton().GetBoneName(RootBoneIndex);
-			if (DataModelInterface->IsValidBoneTrackName(RootBoneName))
-			{
-				return true;
-			}
-		}
-		else
-#endif // WITH_EDITOR
-		{
-			const TArray<FTrackToSkeletonMap>& TrackToSkeletonMap = CompressedData.CompressedTrackToSkeletonMapTable;
-			// we assume root is in first data if available = SkeletonIndex == 0 && BoneTreeIndex == 0)
-			if ((TrackToSkeletonMap.Num() > 0) && (TrackToSkeletonMap[0].BoneTreeIndex == RootBoneIndex))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}();
-
-	if(bContainsRootBoneTrack)
-	{
-		// if we do have root data, then return root data
-		FTransform RootTransform;
-		GetBoneTransform(RootTransform, FSkeletonPoseBoneIndex(RootBoneIndex), ExtractionContext, bUseRawDataOnly);
-		return RootTransform;
-	}
-
-	// Fallback to root bone from reference skeleton.
-	if( RequiredBones )
-	{
-		const FReferenceSkeleton& RefSkeleton = RequiredBones->GetReferenceSkeleton();
-		if( RefSkeleton.GetNum() > 0 )
-		{
-			return RefSkeleton.GetRefBonePose()[RootBoneIndex];
-		}
-	}
-
-	USkeleton * MySkeleton = GetSkeleton();
-	// If we don't have a RequiredBones array, get root bone from default skeleton.
-	if( !RequiredBones &&  MySkeleton )
-	{
-		const FReferenceSkeleton& RefSkeleton = MySkeleton->GetReferenceSkeleton();
-		if( RefSkeleton.GetNum() > 0 )
-		{
-			return RefSkeleton.GetRefBonePose()[RootBoneIndex];
-		}
-	}
-
-	// Otherwise, use identity.
-	return FTransform::Identity;
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return ExtractRootTrackTransform_Lockless(ExtractionContext, RequiredBones);
 }
 
 FTransform UAnimSequence::ExtractRootMotion(const FAnimExtractContext& ExtractionContext) const
@@ -1533,11 +1555,12 @@ FTransform UAnimSequence::ExtractRootMotionFromRange(double StartTime, double En
 		}
 	}
 
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	FAnimExtractContext Context = ExtractionContext;
 	Context.CurrentTime = StartTime;
-	FTransform StartTransform = ExtractRootTrackTransform(Context, nullptr);
+	FTransform StartTransform = ExtractRootTrackTransform_Lockless(Context, nullptr);
 	Context.CurrentTime = EndTime;
-	FTransform EndTransform = ExtractRootTrackTransform(Context, nullptr);
+	FTransform EndTransform = ExtractRootTrackTransform_Lockless(Context, nullptr);
 
 	// Use old calculation if needed.
 	if (bUseNormalizedRootMotionScale)
@@ -1593,7 +1616,7 @@ void UAnimSequence::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, c
 	const FCompactPose& OutPose = OutAnimationPoseData.GetPose();
 
 	// @todo anim: if compressed and baked in the future, we don't have to do this 
-	if (UseRawDataForPoseExtraction(OutPose.GetBoneContainer()) && IsValidAdditive())
+	if (IsValidAdditive() && ShouldUseRawDataForPoseExtraction(OutPose.GetBoneContainer(), ExtractionContext))
 	{
 		if (AdditiveAnimType == AAT_LocalSpaceBase)
 		{
@@ -1668,11 +1691,13 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 
 	FBoneContainer& RequiredBones = OutPose.GetBoneContainer();
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
-	const bool bUseRawDataForPoseExtraction = (CanEvaluateRawAnimationData() && bForceUseRawData) ||
+
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	const bool bUseRawDataForPoseExtraction = (CanEvaluateRawAnimationData() && bForceUseRawData) || ShouldUseRawDataForPoseExtraction_Lockless(RequiredBones, ExtractionContext);
+	const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(ExtractionContext);
 #if WITH_EDITOR
- 		GForceRawData == 1 || 
+	check(!ExtractionContext.bEnforceCompressedDataSampling || (PlatformCompressedData.IsValid(this) && !bUseRawDataForPoseExtraction));
 #endif // WITH_EDITOR
-		UseRawDataForPoseExtraction(RequiredBones);
 
 	const bool bIsBakedAdditive = !bUseRawDataForPoseExtraction && IsValidAdditive();
 
@@ -1725,10 +1750,11 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 	}
 
 #if WITH_EDITOR
-	const int32 NumTracks = bUseRawDataForPoseExtraction ? DataModelInterface->GetNumBoneTracks() : CompressedData.CompressedTrackToSkeletonMapTable.Num();
+	const int32 NumTracks =	bUseRawDataForPoseExtraction ? DataModelInterface->GetNumBoneTracks() : PlatformCompressedData.CompressedTrackToSkeletonMapTable.Num();
 #else
-	const int32 NumTracks = CompressedData.CompressedTrackToSkeletonMapTable.Num();
-#endif 
+	const int32 NumTracks =	PlatformCompressedData.CompressedTrackToSkeletonMapTable.Num();
+#endif
+
 	const bool bTreatAnimAsAdditive = (IsValidAdditive() && !bUseRawDataForPoseExtraction); // Raw data is never additive
 	FAnimExtractContext RootMotionContext = ExtractionContext;
 	RootMotionContext.CurrentTime = 0.0;
@@ -1737,7 +1763,7 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 		!ExtractionContext.bIgnoreRootLock &&
 #endif // WITH_EDITOR
 		bForceRootLock,
-		ExtractRootTrackTransform(RootMotionContext, &RequiredBones), bTreatAnimAsAdditive);
+		ExtractRootTrackTransform_Lockless(RootMotionContext, &RequiredBones), bTreatAnimAsAdditive);
 
 #if WITH_EDITOR
 	// Evaluate raw (source) curve and bone data
@@ -1763,8 +1789,8 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 	{
 		// Evaluate compressed bone data
 		const EAnimInterpolationType InterpolationType = ExtractionContext.InterpolationOverride.Get(Interpolation);
-		FAnimSequenceDecompressionContext DecompContext(PlatformTargetFrameRate.Default, PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value, InterpolationType, GetRetargetTransformsSourceName(), *CompressedData.CompressedDataStructure, GetSkeleton()->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable, GetSkeleton(), IsValidAdditive(), AdditiveAnimType);
-		UE::Anim::Decompression::DecompressPose(OutPose, CompressedData, ExtractionContext, DecompContext, GetRetargetTransforms(), RootMotionReset);
+		FAnimSequenceDecompressionContext DecompContext(PlatformTargetFrameRate.Default, PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value, InterpolationType, GetRetargetTransformsSourceName(), *PlatformCompressedData.CompressedDataStructure, GetSkeleton()->GetRefLocalPoses(), PlatformCompressedData.CompressedTrackToSkeletonMapTable, GetSkeleton(), IsValidAdditive(), AdditiveAnimType);
+		UE::Anim::Decompression::DecompressPose(OutPose, PlatformCompressedData, ExtractionContext, DecompContext, GetRetargetTransforms(), RootMotionReset);
 	}
 
 	// (Always) evaluate compressed curve data
@@ -1774,7 +1800,7 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 		if (!bUseRawDataForPoseExtraction)
 #endif // WITH_EDITOR
 		{
-			EvaluateCurveData(OutAnimationPoseData.GetCurve(), ExtractionContext, bUseRawDataForPoseExtraction);
+			EvaluateCurveData_Lockless(OutAnimationPoseData.GetCurve(), ExtractionContext, bUseRawDataForPoseExtraction);
 		}
 	}
 
@@ -1911,21 +1937,269 @@ bool UAnimSequence::CanEvaluateRawAnimationData() const
 #endif
 }
 
-#if WITH_EDITORONLY_DATA
-void UAnimSequence::UpdateCompressedCurveName(const FName& OldCurveName, const FName& NewCurveName)
+const FCompressedAnimSequence& UAnimSequence::GetCompressedData_Internal() const
 {
-	for (FAnimCompressedCurveIndexedName& IndexedCurveName : CompressedData.IndexedCurveNames)
+#if WITH_EDITOR
+	static thread_local FCompressedAnimSequence DefaultCompressedAnimSequence;
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+
+	if(DataByPlatformKeyHash.Num())
 	{
-		if (IndexedCurveName.CurveName == OldCurveName)
+		const FIoHash CurrentPlatformHash = GetDerivedDataKeyHash(RunningPlatform);
+		if (const TUniquePtr<FCompressedAnimSequence>* PlatformCompressedData = DataByPlatformKeyHash.Find(CurrentPlatformHash))
 		{
-			IndexedCurveName.CurveName = NewCurveName;
-			break;
+			return *PlatformCompressedData->Get();
 		}
 	}
 
-	CompressedData.RebuildCurveIndexTable();
+	return DefaultCompressedAnimSequence;
+#else	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return CompressedData;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
+}
+
+
+const FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const FAnimExtractContext& AnimExtractContext) const
+{
+#if WITH_EDITOR
+	FIoHash Hash = FIoHash::Zero;	
+	static thread_local FCompressedAnimSequence DefaultCompressedAnimSequence;	
+	if (AnimExtractContext.bEnforceCompressedDataSampling)
+	{
+		if(AnimExtractContext.TargetPlatformHash.IsZero())
+		{
+			// Not set, check platform instead
+			if (AnimExtractContext.TargetPlatform)
+			{
+				Hash = GetDerivedDataKeyHash(AnimExtractContext.TargetPlatform);
+			}
+			else
+			{
+				const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+				Hash = GetDerivedDataKeyHash(RunningPlatform);
+			}
+		}
+		else
+		{
+			Hash = AnimExtractContext.TargetPlatformHash;
+		}
+	}
+	else
+	{
+		const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		Hash = GetDerivedDataKeyHash(RunningPlatform);
+	}
+	
+	if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
+	{
+		return *PlatformData->Get();
+	}
+
+	return DefaultCompressedAnimSequence;
+#else
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return CompressedData;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
+}
+
+FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const FAnimExtractContext& AnimExtractContext)
+{	
+#if WITH_EDITOR
+	FIoHash Hash = FIoHash::Zero;	
+	static thread_local FCompressedAnimSequence DefaultCompressedAnimSequence;	
+	if (AnimExtractContext.bEnforceCompressedDataSampling)
+	{		
+		if(AnimExtractContext.TargetPlatformHash.IsZero())
+		{
+			// Not set, check platform instead
+			if (AnimExtractContext.TargetPlatform)
+			{
+				Hash = GetDerivedDataKeyHash(AnimExtractContext.TargetPlatform);
+			}
+			else
+			{
+				const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+				Hash = GetDerivedDataKeyHash(RunningPlatform);
+			}
+		}
+		else
+		{
+			Hash = AnimExtractContext.TargetPlatformHash;
+		}
+	}
+	else
+	{
+		const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		Hash = GetDerivedDataKeyHash(RunningPlatform);
+	}
+	
+	if (TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
+	{
+		return *PlatformData->Get();
+	}
+
+	return DefaultCompressedAnimSequence;
+#else
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return CompressedData;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
+}
+
+
+FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const ITargetPlatform* InTargetPlatform)
+{	
+#if WITH_EDITOR
+	thread_local FCompressedAnimSequence DefaultCompressedAnimSequence;
+	
+	check(InTargetPlatform);
+	
+	const FIoHash Hash = GetDerivedDataKeyHash(InTargetPlatform);
+	check(!Hash.IsZero());
+
+	if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
+	{
+		return *PlatformData->Get();
+	}
+
+	return DefaultCompressedAnimSequence;
+
+#else
+	return GetCompressedData_Internal();
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+const FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const ITargetPlatform* InTargetPlatform) const
+{
+	thread_local FCompressedAnimSequence DefaultCompressedAnimSequence;
+	
+	check(InTargetPlatform);
+	
+	const FIoHash Hash = GetDerivedDataKeyHash(InTargetPlatform);
+	check(!Hash.IsZero());
+
+	if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
+	{
+		return *PlatformData->Get();
+	}
+
+	return DefaultCompressedAnimSequence;
 }
 #endif // WITH_EDITOR
+
+
+#if WITH_EDITORONLY_DATA
+void UAnimSequence::UpdateCompressedCurveName(const FName& OldCurveName, const FName& NewCurveName)
+{
+	UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+	for (TPair<FIoHash, TUniquePtr<FCompressedAnimSequence>>& CompressedDataPair : DataByPlatformKeyHash)
+	{
+		FCompressedAnimSequence& PlatformCompressedData = *CompressedDataPair.Value.Get();
+
+		for (FAnimCompressedCurveIndexedName& IndexedCurveName : PlatformCompressedData.IndexedCurveNames)
+		{
+			if (IndexedCurveName.CurveName == OldCurveName)
+			{
+				IndexedCurveName.CurveName = NewCurveName;
+				break;
+			}
+		}
+		PlatformCompressedData.RebuildCurveIndexTable();		
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
+FTransform UAnimSequence::ExtractRootTrackTransform_Lockless(const FAnimExtractContext& ExtractionContext, const FBoneContainer* RequiredBones) const
+{	
+	const int32 RootBoneIndex = 0;
+
+	bool bValidCompressedData = true;
+	
+	bool bContainsRootBoneTrack = [this, RequiredBones, RootBoneIndex, &ExtractionContext, &bValidCompressedData]()
+	{
+		const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(ExtractionContext);
+
+		bool bUseRawDataForPoseExtraction = false;
+#if WITH_EDITOR
+		if (RequiredBones)
+		{
+			bUseRawDataForPoseExtraction = RequiredBones->ShouldUseRawData();
+		}
+		bValidCompressedData = PlatformCompressedData.IsValid(this);
+		check(!ExtractionContext.bEnforceCompressedDataSampling || (bValidCompressedData && !bUseRawDataForPoseExtraction));	
+#endif // WITH_EDITOR
+		
+#if WITH_EDITOR
+		if (bUseRawDataForPoseExtraction)
+		{
+			if(CanEvaluateRawAnimationData())
+			{
+				ValidateModel();
+
+				const FName RootBoneName = GetSkeleton()->GetReferenceSkeleton().GetBoneName(RootBoneIndex);
+				if (DataModelInterface->IsValidBoneTrackName(RootBoneName))
+				{
+					return true;
+				}
+			}
+		}
+		else
+#endif // WITH_EDITOR
+		{
+			const TArray<FTrackToSkeletonMap>& TrackToSkeletonMap = PlatformCompressedData.CompressedTrackToSkeletonMapTable;
+			// we assume root is in first data if available = SkeletonIndex == 0 && BoneTreeIndex == 0)
+			if ((TrackToSkeletonMap.Num() > 0) && (TrackToSkeletonMap[0].BoneTreeIndex == RootBoneIndex))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}();
+
+	if(bContainsRootBoneTrack)
+	{
+		// if we do have root data, then return root data
+		FTransform RootTransform;
+		GetBoneTransform_Lockless(RootTransform, FSkeletonPoseBoneIndex(RootBoneIndex), ExtractionContext, !bValidCompressedData);
+		return RootTransform;
+	}
+
+	// Fallback to root bone from reference skeleton.
+	if( RequiredBones )
+	{
+		const FReferenceSkeleton& RefSkeleton = RequiredBones->GetReferenceSkeleton();
+		if( RefSkeleton.GetNum() > 0 )
+		{
+			return RefSkeleton.GetRefBonePose()[RootBoneIndex];
+		}
+	}
+
+	USkeleton * MySkeleton = GetSkeleton();
+	// If we don't have a RequiredBones array, get root bone from default skeleton.
+	if( !RequiredBones &&  MySkeleton )
+	{
+		const FReferenceSkeleton& RefSkeleton = MySkeleton->GetReferenceSkeleton();
+		if( RefSkeleton.GetNum() > 0 )
+		{
+			return RefSkeleton.GetRefBonePose()[RootBoneIndex];
+		}
+	}
+
+	// Otherwise, use identity.
+	return FTransform::Identity;
+}
+
+FCompressedAnimSequence& UAnimSequence::GetCompressedData_Internal()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return CompressedData;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
 #if WITH_EDITOR
 void UAnimSequence::SetRetargetSourceAsset(USkeletalMesh* InRetargetSourceAsset)
@@ -2014,7 +2288,6 @@ void UAnimSequence::RetargetBoneTransform(FTransform& BoneTransform, const int32
 	FAnimationRuntime::RetargetBoneTransform(GetSkeleton(), GetRetargetTransformsSourceName(), GetRetargetTransforms(), BoneTransform, SkeletonBoneIndex, BoneIndex, RequiredBones, bIsBakedAdditive);
 }
 
-
 #if WITH_EDITOR
 bool UAnimSequence::ShouldPerformStripping(const bool bPerformFrameStripping, const bool bPerformStrippingOnOddFramedAnims) const
 {
@@ -2047,31 +2320,35 @@ void UAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCData)
 	
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		FCompressedAnimSequence& CompressedDataToSerialize = [this, &Ar]() -> FCompressedAnimSequence&
-		{
 #if WITH_EDITOR
-			if (Ar.IsSaving() && Ar.IsCooking())
-			{
-				if (const ITargetPlatform* Platform = Ar.CookingTarget())
-				{
-					const FIoHash Hash = CreateDerivedDataKeyHash(Platform);
-					if (!Hash.IsZero())
-					{
-						if (const TUniquePtr<FCompressedAnimSequence>* DataPtr = DataByPlatformKeyHash.Find(Hash))
-						{
-							return **DataPtr;
-						}
+		const ITargetPlatform* Platform = Ar.IsSaving() && Ar.IsCooking() ? Ar.CookingTarget() : GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+#else
+		const ITargetPlatform* Platform = nullptr;
+#endif // WITH_EDITOR
+		
+		FCompressedAnimSequence& CompressedDataToSerialize = GetPlatformCompressedData(Platform);
+		if (Ar.IsLoading())
+		{
+			UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+			CompressedDataToSerialize.SerializeCompressedData(Ar, bDDCData, this, this->GetSkeleton(), BoneCompressionSettings, CurveCompressionSettings);
+		}
+		else
+		{
+			UE_COMPRESSED_DATA_READ_SCOPE(this);
+			check(!Ar.IsCooking() || CompressedDataToSerialize.IsValid(this, true));
+			CompressedDataToSerialize.SerializeCompressedData(Ar, bDDCData, this, this->GetSkeleton(), BoneCompressionSettings, CurveCompressionSettings);
+		}
+	}
+}
 
-						// If there is no entry in the map for this platform key, it will be stored in CompressedData - so verify against the stored KeyHash for it
-						ensure(DataKeyHash == Hash);
-					}
-				}
-			}
-#endif
-			return CompressedData;
-		}();
-	
-		CompressedDataToSerialize.SerializeCompressedData(Ar, bDDCData, this, this->GetSkeleton(), BoneCompressionSettings, CurveCompressionSettings);
+void UAnimSequence::SerializeCompressedData(FArchive& Ar, FCompressedAnimSequence& CompressedDataToSerialize)
+{
+	LLM_SCOPE_BYNAME(TEXT("Animation/SequenceData"));
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		check(!Ar.IsCooking() || CompressedDataToSerialize.IsValid(this, true));
+		CompressedDataToSerialize.SerializeCompressedData(Ar, false, this, this->GetSkeleton(), BoneCompressionSettings, CurveCompressionSettings);
 	}
 }
 
@@ -2157,9 +2434,9 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 	for (TObjectIterator<UAnimSequence> Iter; Iter; ++Iter)
 	{
 		UAnimSequence* Seq = *Iter;
-		if (Seq->RefPoseSeq == this)
+		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq->RefPoseSeq == this)
 		{
-			Seq->bUseRawDataOnly = true;
+			Seq->ClearAllCompressionData();
 		}
 	}
 }
@@ -2217,6 +2494,15 @@ void UAnimSequence::DeleteNotifyTrackData()
 	InitializeNotifyTrack();
 }
 
+void UAnimSequence::ResetCompressionSettings()
+{	
+	UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+	
+	BoneCompressionSettings = nullptr;
+	CurveCompressionSettings = nullptr;
+	ValidateCompressionSettings();
+}
+
 void UAnimSequence::DeleteBoneAnimationData()
 {
 	ValidateModel();
@@ -2246,8 +2532,13 @@ bool UAnimSequence::IsValidAdditive() const
 	return false;
 }
 
-#if WITH_EDITOR
+UAnimSequence::FScopedCompressedAnimSequence UAnimSequence::GetCompressedData(const FAnimExtractContext& AnimExtractContext) const
+{
+	const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(AnimExtractContext);
+	return FScopedCompressedAnimSequence(this, &PlatformCompressedData);
+}
 
+#if WITH_EDITOR
 int32 FindMeshBoneIndexFromBoneName(USkeleton * Skeleton, const FName &BoneName)
 {
 	USkeletalMesh * PreviewMesh = Skeleton->GetPreviewMesh();
@@ -2551,6 +2842,14 @@ bool UAnimSequence::GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& A
 	return AnimationAssets.Num() > 0;
 }
 
+#if WITH_EDITOR
+UAnimSequence::FScopedCompressedAnimSequence UAnimSequence::GetCompressedData(const ITargetPlatform* InTargetPlatform) const
+{
+	const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(InTargetPlatform);
+	return FScopedCompressedAnimSequence(this, &PlatformCompressedData);
+}
+#endif // WITH_EDITOR
+
 void UAnimSequence::ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimationAsset*>& ReplacementMap)
 {
 	Super::ReplaceReferredAnimations(ReplacementMap);
@@ -2666,9 +2965,13 @@ uint8* UAnimSequence::FindSyncMarkerPropertyData(int32 SyncMarkerIndex, FArrayPr
 	return nullptr;
 }
 
-bool UAnimSequence::DoesNeedRecompress() const
+bool UAnimSequence::IsCompressedDataOutOfDate() const
 {
-	return GetSkeleton() && (bUseRawDataOnly || (GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()));
+	return GetSkeleton() &&
+	(
+		!IsCompressedDataValid() ||
+		GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()
+	);
 }
 
 bool UAnimSequence::CreateAnimation(USkeletalMesh* Mesh)
@@ -2795,16 +3098,22 @@ int32 UAnimSequence::GetNumberOfSampledKeys() const
 #if WITH_EDITOR
 	return NumberOfSampledKeys;
 #else
-	return CompressedData.CompressedDataStructure ? CompressedData.CompressedDataStructure->CompressedNumberOfKeys :  PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value + 1;
+	return GetCompressedData_Internal().CompressedDataStructure ? GetCompressedData_Internal().CompressedDataStructure->CompressedNumberOfKeys : PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value + 1;
 #endif
 }
 
 void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	EvaluateCurveData_Lockless(OutCurve, AnimExtractContext, bForceUseRawData);
+}
+
+void UAnimSequence::EvaluateCurveData_Lockless(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
+{
 	SCOPE_CYCLE_COUNTER(STAT_AnimSeq_EvalCurveData);
 	
-	const bool bEvaluateRawData = bUseRawDataOnly
-	    || bForceUseRawData || !IsCurveCompressedDataValid();
+	const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(AnimExtractContext);
+	const bool bEvaluateRawData = bForceUseRawData || !PlatformCompressedData.IsCurveDataValid(this);
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
 	{
@@ -2814,27 +3123,40 @@ void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtrac
 		Super::EvaluateCurveData(OutCurve, AnimExtractContext, bForceUseRawData);
 #endif
 	}
-	else if(IsCurveCompressedDataValid() && CompressedData.CurveCompressionCodec)
+	else if(PlatformCompressedData.IsCurveDataValid(this))
 	{
-		CSV_SCOPED_TIMING_STAT(Animation, EvaluateCurveData);
-		CompressedData.CurveCompressionCodec->DecompressCurves(CompressedData, OutCurve, AnimExtractContext.CurrentTime);
+		if (PlatformCompressedData.CurveCompressionCodec)
+		{
+			CSV_SCOPED_TIMING_STAT(Animation, EvaluateCurveData);
+			PlatformCompressedData.CurveCompressionCodec->DecompressCurves(PlatformCompressedData, OutCurve, AnimExtractContext.CurrentTime);
+		}
 	}
 }
 
 float UAnimSequence::EvaluateCurveData(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return EvaluateCurveData_Lockless(CurveName, AnimExtractContext, bForceUseRawData);
+}
+
+float UAnimSequence::EvaluateCurveData_Lockless(FName CurveName, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
+{
 	QUICK_SCOPE_CYCLE_COUNTER(EvaluateCurveDataByName);
 
-	const bool bEvaluateRawData = bUseRawDataOnly
-	  || bForceUseRawData || !IsCurveCompressedDataValid();
+	const FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(AnimExtractContext);
+	const bool bEvaluateRawData = bForceUseRawData || !PlatformCompressedData.IsCurveDataValid(this);
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
 	{
 		return Super::EvaluateCurveData(CurveName, AnimExtractContext, bForceUseRawData);
 	}
-	else if(IsCurveCompressedDataValid() && CompressedData.CurveCompressionCodec)
+
+	if(PlatformCompressedData.IsCurveDataValid(this))
 	{
-		return CompressedData.CurveCompressionCodec->DecompressCurve(CompressedData, CurveName, AnimExtractContext.CurrentTime);
+		if(PlatformCompressedData.CurveCompressionCodec)
+		{
+			return PlatformCompressedData.CurveCompressionCodec->DecompressCurve(PlatformCompressedData, CurveName, AnimExtractContext.CurrentTime);
+		}
 	}
 
 	return 0.f;
@@ -2842,22 +3164,25 @@ float UAnimSequence::EvaluateCurveData(FName CurveName, const FAnimExtractContex
 
 bool UAnimSequence::HasCurveData(FName CurveName, bool bForceUseRawData) const
 {
-	const bool bEvaluateRawData = bUseRawDataOnly
-		|| bForceUseRawData || !IsCurveCompressedDataValid();
+	const bool bEvaluateRawData = bForceUseRawData || !IsCurveCompressedDataValid();
 	check(!bForceUseRawData || CanEvaluateRawAnimationData());
 	if (CanEvaluateRawAnimationData() && bEvaluateRawData)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Super::HasCurveData(CurveName, bForceUseRawData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	else if(IsCurveCompressedDataValid() && CompressedData.CurveCompressionCodec)
+
+	if(IsCurveCompressedDataValid())
 	{
-		for (const FAnimCompressedCurveIndexedName& IndexedCurveName : CompressedData.IndexedCurveNames)
+		UE_COMPRESSED_DATA_READ_SCOPE(this);
+		const FCompressedAnimSequence& PlatformCompressedData = GetCompressedData_Internal();
+		if(PlatformCompressedData.CurveCompressionCodec)
 		{
-			if (IndexedCurveName.CurveName == CurveName)
+			for (const FAnimCompressedCurveIndexedName& IndexedCurveName : PlatformCompressedData.IndexedCurveNames)
 			{
-				return true;
+				if (IndexedCurveName.CurveName == CurveName)
+				{
+					return true;
+				}
 			}
 		}
 	}
@@ -3226,11 +3551,45 @@ void UAnimSequence::ValidateCurrentPosition(const FMarkerSyncAnimPosition& Posit
 
 bool UAnimSequence::UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const
 {
-	return CanEvaluateRawAnimationData() && (bUseRawDataOnly || (GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()) || RequiredBones.GetDisableRetargeting() || RequiredBones.ShouldUseRawData() ||
- #if WITH_EDITOR
-  	GForceRawData == 1 ||
- #endif // WITH_EDITOR
-	RequiredBones.ShouldUseSourceData());
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return CanEvaluateRawAnimationData() &&
+	(
+#if WITH_EDITOR
+		GForceRawData == 1 ||
+#endif // WITH_EDITOR
+		!GetCompressedData_Internal().IsValid(this) ||
+		(GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()) ||
+		RequiredBones.GetDisableRetargeting() ||
+		RequiredBones.ShouldUseRawData() ||
+		RequiredBones.ShouldUseSourceData()
+	);
+}
+
+bool UAnimSequence::ShouldUseRawDataForPoseExtraction(const FBoneContainer& RequiredBones, const FAnimExtractContext& ExtractionContext) const
+{
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return ShouldUseRawDataForPoseExtraction_Lockless(RequiredBones, ExtractionContext);
+}
+
+bool UAnimSequence::ShouldUseRawDataForPoseExtraction_Lockless(const FBoneContainer& RequiredBones,
+	const FAnimExtractContext& ExtractionContext) const
+{
+	return ShouldUseRawDataForPoseExtraction_Lockless(ExtractionContext) ||
+	RequiredBones.GetDisableRetargeting() ||
+	RequiredBones.ShouldUseRawData() ||
+	RequiredBones.ShouldUseSourceData();
+}
+
+bool UAnimSequence::ShouldUseRawDataForPoseExtraction_Lockless(const FAnimExtractContext& ExtractionContext) const
+{
+	return CanEvaluateRawAnimationData() &&
+	(
+#if WITH_EDITOR
+		GForceRawData == 1 ||
+		!GetPlatformCompressedData(ExtractionContext).IsValid(this) ||
+#endif // WITH_EDITOR
+		(GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid())
+	);
 }
 
 void UAnimSequence::EvaluateAttributes(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bUseRawData) const
@@ -4051,43 +4410,20 @@ bool UAnimSequence::GetEnableRootMotionSettingFromMontage() const
 
 bool UAnimSequence::IsCompressedDataValid() const
 {
-	// For bone compressed data, we don't check if we have a codec. It is valid to have no compressed data
-	// if we have no raw data. This can happen with sequences that only has curves.
-#if WITH_EDITOR
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (IsDataModelValid() && DataModelInterface->GetNumBoneTracks() == 0 && RawAnimationData.Num() == 0)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-		return true;
-	}
-#endif
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return GetCompressedData_Internal().IsValid(this);
+}
 
-	return CompressedData.CompressedDataStructure != nullptr || CompressedData.CompressedTrackToSkeletonMapTable.Num() == 0;
+bool UAnimSequence::IsBoneCompressedDataValid() const
+{
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return GetCompressedData_Internal().IsBoneDataValid(this);
 }
 
 bool UAnimSequence::IsCurveCompressedDataValid() const
 {
-#if WITH_EDITOR
-	// For curve compressed data, we don't check if we have a codec. It is valid to have no compressed data
-	// if we have no raw data. This can happen with sequences that only has bones.
-
-	const bool bNoCompressedCurveData = CompressedData.CompressedCurveByteStream.Num() == 0;
-	const bool bHasRawCurveData = IsDataModelValid() && DataModelInterface->GetNumberOfFloatCurves() != 0;
-
-	if ( bNoCompressedCurveData && bHasRawCurveData )
-	{
-		// No compressed data but we have raw data
-		if (!IsValidAdditive())
-		{
-			return false;
-		}
-
-		// Additive sequences can have raw curves that all end up being 0.0 (e.g. they 100% match the base sequence curves)
-		// in which case there will be no compressed curve data.
-	}
-#endif
-
-	return true;
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return GetCompressedData_Internal().IsCurveDataValid(this);
 }
 
 #if WITH_EDITOR
@@ -4216,7 +4552,6 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RawDataGuid = bForceNewRawDataGuid ? FGuid::NewGuid() : Model->GenerateGuid();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-        bUseRawDataOnly = true;
 
 		FlagDependentAnimationsAsRawDataOnly();
 		UpdateDependentStreamingAnimations();
@@ -4228,7 +4563,7 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		{
 			CalculateNumberOfSampledKeys();
 			UpdateRawDataGuid(RegenerateGUID);
-			ClearAllCachedCookedPlatformData();
+			ClearAllCompressionData();
 			if(!bWasReset)
 			{
 				BeginCacheDerivedDataForCurrentPlatform();
@@ -4360,7 +4695,7 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 				{
 					const bool bWasModelReset = NotifyCollector.Contains(EAnimDataModelNotifyType::Reset);
 					UpdateRawDataGuid(bWasModelReset ? GenerateNewGUID : RegenerateGUID);
-					CompressedData.ClearCompressedCurveData();
+					ClearAllCompressionData();
 					HandleTrackDataChanged(bWasModelReset);
 				}
 			}
@@ -4379,7 +4714,7 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 			{
 				CalculateNumberOfSampledKeys();
 				UpdateRawDataGuid(GenerateNewGUID);
-				ClearAllCachedCookedPlatformData();
+				ClearAllCompressionData();
 				BeginCacheDerivedDataForCurrentPlatform();
 			}
 
@@ -4400,11 +4735,10 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		case EAnimDataModelNotifyType::CurveFlagsChanged:
 		case EAnimDataModelNotifyType::CurveScaled:
 		{
-			CompressedData.ClearCompressedCurveData();
-				
+			ClearAllCompressionData();
+
 			if (NotifyCollector.IsNotWithinBracket())
 			{						
-				ClearAllCachedCookedPlatformData();
 				UpdateRawDataGuid(RegenerateGUID);
 				BeginCacheDerivedDataForCurrentPlatform();
 			}
@@ -4484,8 +4818,32 @@ void UAnimSequence::CalculateNumberOfSampledKeys()
 	}
 }
 
-FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
+FIoHash UAnimSequence::GetDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
 {
+	thread_local uint32 CachedCurrentPlatformHash = INDEX_NONE;
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (CachedCurrentPlatformHash == INDEX_NONE)
+	{
+		CachedCurrentPlatformHash = GetTypeHash(RunningPlatform);
+	}
+	
+	const uint32 PlatformHash = TargetPlatform ? GetTypeHash(TargetPlatform) : CachedCurrentPlatformHash;
+
+	const FIoHash* HashPtr = nullptr;
+	{
+		FReadScopeLock ScopeLock(HashCacheLock);
+		HashPtr = PlatformHashToKeyHash.Find(PlatformHash);
+	}
+		
+	return HashPtr ? *HashPtr : CreateDerivedDataKeyHash(TargetPlatform ? TargetPlatform : RunningPlatform);
+}
+
+FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
+{
+	check(TargetPlatform);
+	
+	const uint32 PlatformHash = GetTypeHash(TargetPlatform);
+	
 	FString Ret = CreateDerivedDataKeyString(TargetPlatform);
 	if (Ret.IsEmpty())
 	{
@@ -4495,11 +4853,27 @@ FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPla
 	// New animation DDC key format; use just the hash of the complete dependencies string.
 	FMemoryHasherBlake3 Writer;
 	Writer << Ret;
-	return Writer.Finalize();
+	const FIoHash Hash = Writer.Finalize();
+
+	{
+		FWriteScopeLock ScopeLock(HashCacheLock);
+		// Verifying key (changing)
+		if (FIoHash* StoredHash = PlatformHashToKeyHash.Find(PlatformHash))
+		{
+			if (*StoredHash != Hash)
+			{
+				checkf(!IsRunningCookCommandlet(), TEXT("Hash for %s has changed from %s to %s"), *GetPathName(), *LexToString(*StoredHash), *LexToString(Hash));
+			}
+		}
+		
+		// Store platform-to-hash pair 
+		PlatformHashToKeyHash.Add(PlatformHash, Hash);
+	}
+
+	return Hash;
 }
 
-
-FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform)
+FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform) const
 {
 	const USkeleton* CurrentSkeleton = GetSkeleton();
 	if (CurrentSkeleton == nullptr)
@@ -4508,12 +4882,17 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 		return FString();
 	}
 
+	if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr."), *GetName());
+		return FString();
+	}
 
 	const bool bIsValidAdditive = IsValidAdditive();
 	const char AdditiveType = bIsValidAdditive ? NibbleToTChar(AdditiveAnimType) : '0';
 	const char RefType = bIsValidAdditive ? NibbleToTChar(RefPoseType) : '0';
 
-	bool bPerformFrameStripping  = false;
+	bool bPerformFrameStripping = false;
 	bool bPerformFrameStrippingOnOddNumberedFrames = false;
 	{
 		if (UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(TargetPlatform->IniPlatformName()))
@@ -4536,7 +4915,8 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 
 	FArcToHexString ArcToHexString;
 
-	ArcToHexString.Ar << CompressionErrorThresholdScale;
+	float TempThreshold = CompressionErrorThresholdScale;
+	ArcToHexString.Ar << TempThreshold;
 	ArcToHexString.Ar << bPerformFrameStripping;
 	BoneCompressionSettings->PopulateDDCKey(UE::Anim::Compression::FAnimDDCKeyArgs(*this, TargetPlatform), ArcToHexString.Ar);
 	CurveCompressionSettings->PopulateDDCKey(ArcToHexString.Ar);
@@ -4583,10 +4963,32 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 	return Ret;
 }
 
+void UAnimSequence::ValidateCompressionSettings()
+{
+	// Ensure that there are valid compression settings
+	if (BoneCompressionSettings == nullptr || !BoneCompressionSettings->AreSettingsValid())
+	{
+		BoneCompressionSettings = FAnimationUtils::GetDefaultAnimationBoneCompressionSettings();
+	}	
+	if (CurveCompressionSettings == nullptr || !CurveCompressionSettings->AreSettingsValid())
+	{
+		CurveCompressionSettings = FAnimationUtils::GetDefaultAnimationCurveCompressionSettings();
+	}
+	if (VariableFrameStrippingSettings == nullptr)
+	{
+		VariableFrameStrippingSettings = FAnimationUtils::GetDefaultVariableFrameStrippingSettings();
+	}
+}
+
+bool UAnimSequence::CanBeCompressed() const
+{
+	const UPackage* Package = GetPackage();
+	return Package && (Package->GetHasBeenEndLoaded() || Package->GetLoadedPath().IsEmpty());
+}
+
 FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimSequence_BeginCacheDerivedData);
-	COOK_STAT(auto Timer = UE::Anim::AnimSequenceCookStats::UsageStats.TimeSyncWork());
 
 	check(TargetPlatform != nullptr);
 	check(IsInGameThread());
@@ -4604,48 +5006,38 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	// Once a compression request finishes, it might modify the compression settings below and the key hash as well
 	UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({ this, RefPoseSeq });
 
-	// Ensure that there are valid compression settings
-	if (BoneCompressionSettings == nullptr || !BoneCompressionSettings->AreSettingsValid())
+	if (!CanBeCompressed())
 	{
-		BoneCompressionSettings = FAnimationUtils::GetDefaultAnimationBoneCompressionSettings();
+		return FIoHash::Zero;
 	}
-	
-	if (CurveCompressionSettings == nullptr || !CurveCompressionSettings->AreSettingsValid())
-	{
-		CurveCompressionSettings = FAnimationUtils::GetDefaultAnimationCurveCompressionSettings();
-	}
-	if (VariableFrameStrippingSettings == nullptr)
-	{
-		VariableFrameStrippingSettings = FAnimationUtils::GetDefaultVariableFrameStrippingSettings();
-	}
+
+	ValidateCompressionSettings();
 
 	// Make sure all our required dependencies are loaded, we need them to compute the KeyHash
 	FAnimationUtils::EnsureAnimSequenceLoaded(*this);
 		
 	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
-	// Early out if not valid, equal to running platform hash or any previously cached hashes
-	if (KeyHash.IsZero() || (DataKeyHash == KeyHash && (CompressedData.IsValid(this) || CacheTasksByKeyHash.Contains(KeyHash))) || DataByPlatformKeyHash.Contains(KeyHash))
-	{
-		return KeyHash;
-	}
 
+	UE_COMPRESSED_DATA_WRITE_SCOPE(this);
 	FCompressedAnimSequence* TargetData = nullptr;
-	if (TargetPlatform->IsRunningPlatform())
 	{
-		DataKeyHash = KeyHash;
-		TargetData = &CompressedData;
-	}
-	else
-    {
-    	TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FCompressedAnimSequence>()).Get();
-    }
+		checkf(!CacheTasksByKeyHash.Contains(KeyHash), TEXT("[%s] Hash %s still/already has task in-flight"), *GetPathName(), *LexToString(KeyHash));
+		// Early out if not valid, has already been cached, or has an inflight task running 
+		if (KeyHash.IsZero() || CacheTasksByKeyHash.Contains(KeyHash) || DataByPlatformKeyHash.Contains(KeyHash))
+		{
+			return KeyHash;
+		}
 
-	// Mark sequence to only sample raw animation data when recompressing for running platform (or equivalent hash)
-	if (KeyHash == DataKeyHash)
-	{
-		bUseRawDataOnly = true;
+		if (RequiresResidency(KeyHash))
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s was blocked, Residency."), *GetName());
+			return FIoHash::Zero;
+		}
+
+		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FCompressedAnimSequence>()).Get();
 	}
-	
+
+	// Reset the target compressed data, to mark it invalid
 	check(TargetData);
 	TargetData->Reset();
 
@@ -4671,16 +5063,24 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	}
 
 	// Always keep AnimatedBoneAttributes in lock-step when requesting compression
-	{		
+	{
 		SynchronousAnimatedBoneAttributesCompression();
 	}
-	
-	{		
+
+	if (!CacheTasksByKeyHash.Contains(KeyHash))
+	{
 		// Data does not exist, need to build it.
 		const FCompressibleAnimRef CompressibleData = MakeShared<FCompressibleAnimData, ESPMode::ThreadSafe>(this, bPerformFrameStripping, TargetPlatform);
+		
+		COOK_STAT(auto Timer = UE::Anim::AnimSequenceCookStats::UsageStats.TimeSyncWork());
 		check(CacheTasksByKeyHash.Find(KeyHash) == nullptr);
 		CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<UE::Anim::FAnimationSequenceAsyncCacheTask>(KeyHash, CompressibleData, TargetData, *this, TargetPlatform));		
+		COOK_STAT(Timer.TrackCyclesOnly());
 	}
+	else
+    {
+		check(false);
+    }
 
 	// The compiling manager provides throttling, notification manager, etc... for the asset being built.
 	UE::Anim::FAnimSequenceCompilingManager::Get().AddAnimSequences({this});
@@ -4695,6 +5095,7 @@ bool UAnimSequence::PollCacheDerivedData(const FIoHash& KeyHash) const
 		return true;
 	}
 
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	if (const TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>* Task = CacheTasksByKeyHash.Find(KeyHash))
 	{
 		return (*Task)->Poll();
@@ -4717,7 +5118,16 @@ FCompressedAnimSequence& UAnimSequence::CacheDerivedData(const ITargetPlatform* 
 {
 	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
 	EndCacheDerivedData(KeyHash);
-	return DataKeyHash == KeyHash ? CompressedData : *DataByPlatformKeyHash[KeyHash];
+
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	return *DataByPlatformKeyHash[KeyHash];
+}
+
+void UAnimSequence::CacheDerivedDataForPlatform(const ITargetPlatform* TargetPlatform)
+{
+	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
+	EndCacheDerivedData(KeyHash);
+	check(HasCompressedDataForHash(KeyHash));
 }
 
 FFrameRate UAnimSequence::GetTargetSamplingFrameRate(const ITargetPlatform* InPlatform) const
@@ -4737,17 +5147,125 @@ void UAnimSequence::CacheDerivedDataForCurrentPlatform()
 {
 	if (const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
 	{
-		CacheDerivedData(RunningPlatform);
+		CacheDerivedDataForPlatform(RunningPlatform);
 	}
 }
 				
 bool UAnimSequence::IsCompiling() const
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);	
 	return CacheTasksByKeyHash.Num() > 0;
 }
-					
+
+void UAnimSequence::ClearAllCompressionData()
+{
+	UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+	{
+		// Delete any cache tasks first because the destructor will cancel the cache and build tasks,
+		// and drop their pointers to the data.
+		
+		for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+		{	
+			if(!RequiresResidency(It->Key))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		
+		for (auto It = DataByPlatformKeyHash.CreateIterator(); It; ++It)
+		{
+			if(!RequiresResidency(It->Key))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+}
+
+void UAnimSequence::ClearCompressionData(const FIoHash& InKeyHash)
+{
+	check(!InKeyHash.IsZero());
+	
+	// Check if there are any references left, otherwise clear out
+	if(!RequiresResidency(InKeyHash))
+	{
+		UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+		check(DataByPlatformKeyHash.Contains(InKeyHash));
+		DataByPlatformKeyHash.Remove(InKeyHash);
+	}
+}
+
+bool UAnimSequence::RequiresResidency(const FIoHash& InKeyHash) const
+{
+	FReadScopeLock ScopeLock(ResidencyLock);
+	return ResidencyReferencerHashes.Contains(InKeyHash);
+}
+
+bool UAnimSequence::HasResidency(const ITargetPlatform* InPlatform) const
+{
+	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
+	FReadScopeLock ScopeLock(ResidencyLock);
+	return ResidencyReferencerHashes.Contains(KeyHash);
+}
+
+void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash)
+{
+	check(CanBeCompressed() && !HasAnyFlags(RF_NeedPostLoad));
+	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
+
+	TArray<uint32> ReferencerHashes;
+	{
+		FReadScopeLock ScopeLock(ResidencyLock);
+		ResidencyReferencerHashes.MultiFind(KeyHash, ReferencerHashes);
+	}
+	
+	// First request for residency
+	if (ReferencerHashes.Num() == 0)
+	{
+		UE_CLOG(false, LogAnimationCompression, Display, TEXT("RequestResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
+		BeginCacheForCookedPlatformData(InPlatform);
+	}
+
+	if (!ReferencerHashes.Contains(InReferencerHash))
+	{
+		FWriteScopeLock ScopeLock(ResidencyLock);
+		ResidencyReferencerHashes.Add(KeyHash, InReferencerHash);
+	}
+}
+
+void UAnimSequence::ReleaseResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash)
+{
+	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
+	TArray<uint32> ReferencerHashes;
+	{
+		FWriteScopeLock ScopeLock(ResidencyLock);
+	
+		check(ResidencyReferencerHashes.Remove(KeyHash, InReferencerHash) == 1);
+
+		// Check if there are any references left
+		ResidencyReferencerHashes.MultiFind(KeyHash, ReferencerHashes);
+	
+		UE_CLOG(false, LogAnimationCompression, Display, TEXT("ReleaseResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
+	}
+	
+	if (ReferencerHashes.Num() == 0)
+	{
+		// If previously this anim sequence was marked as never to be cooked again clear out any compressed data without residency references
+		if(bShouldClearCompressedData)
+		{
+			ClearCompressionData(KeyHash);
+		}
+	}
+}
+bool UAnimSequence::HasCompressedDataForPlatform(const ITargetPlatform* InPlatform) const
+{
+	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
+	return HasCompressedDataForHash(KeyHash);
+}
+
 bool UAnimSequence::TryCancelAsyncTasks()
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
 	{
 		It->Value->Cancel();
@@ -4758,6 +5276,7 @@ bool UAnimSequence::TryCancelAsyncTasks()
 
 bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	double StartTimeSeconds = FPlatformTime::Seconds();
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
@@ -4773,6 +5292,7 @@ bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)
 
 bool UAnimSequence::IsAsyncTaskComplete() const
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	bool bAllFinished = true;
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
@@ -4783,7 +5303,11 @@ bool UAnimSequence::IsAsyncTaskComplete() const
 }
 
 void UAnimSequence::FinishAsyncTasks()
-{	
+{
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	const FIoHash CurrentPlatformHash = CreateDerivedDataKeyHash(RunningPlatform);
+
+	UE_COMPRESSED_DATA_WRITE_SCOPE(this);
 	const bool bHasInflightTasks = CacheTasksByKeyHash.Num() > 0;
 	if (bHasInflightTasks)
 	{
@@ -4795,17 +5319,11 @@ void UAnimSequence::FinishAsyncTasks()
 			It->Value->Wait();
 
 			FCompressedAnimSequence* TaskData = It->Value->GetTargetCompressedData();
-			const bool bCompressedRunningPlatform = (TaskData == &CompressedData);
-			auto ResetData = [this, TaskData, It, bCompressedRunningPlatform]()
+			const bool bCompressedRunningPlatform = It->Key == CurrentPlatformHash;
+			auto ResetData = [this, TaskData, It]()
 			{
 				TaskData->Reset();
 				DataByPlatformKeyHash.Remove(It->Key);
-
-				// Reset running platform hash (if it got cancelled)
-				if (bCompressedRunningPlatform)
-				{
-					DataKeyHash = FIoHash::Zero;
-				}
 			};
 
 			if (It->Value.Get()->WasCancelled())
@@ -4827,9 +5345,6 @@ void UAnimSequence::FinishAsyncTasks()
 					{
 						FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 						AssetRegistryModule.Get().AssetTagsFinalized(*this);
-					
-						check(bUseRawDataOnly);
-						bUseRawDataOnly = false;
 					}
 				
 					check(TaskData->IsValid(this, true));
@@ -4837,7 +5352,7 @@ void UAnimSequence::FinishAsyncTasks()
 				else
 				{
 					// Failed to compress
-					UE_LOG(LogAnimation, Display, TEXT("Failed to finish async Animation Compression task for %s, as the generated data is not valid."), *GetName());					
+					UE_LOG(LogAnimationCompression, Display, TEXT("Failed to finish async Animation Compression task for %s, as the generated data is not valid."), *GetName());
 					ResetData();
 				}
 			}
@@ -4849,6 +5364,7 @@ void UAnimSequence::FinishAsyncTasks()
 
 void UAnimSequence::Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
 {
+	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
 		Pair.Value->Reschedule(InThreadPool, InPriority);
@@ -4888,9 +5404,11 @@ void GatherAnimSequenceStats(FOutputDevice& Ar)
 
 	for( TObjectIterator<UAnimSequence> It; It; ++It )
 	{
-		UAnimSequence* Seq = *It;
+		const UAnimSequence* Seq = *It;
 
-		if (Seq->CompressedData.CompressedDataStructure == nullptr || !Seq->CompressedData.BoneCompressionCodec->IsA<UAnimCompress>())
+		UAnimSequence::FScopedCompressedAnimSequence ScopedCompressedData = Seq->GetCompressedData();
+		const FCompressedAnimSequence& CompressedAnimSequence = ScopedCompressedData.Get();
+		if (CompressedAnimSequence.CompressedDataStructure == nullptr || !CompressedAnimSequence.BoneCompressionCodec->IsA<UAnimCompress>())
 		{
 			continue;	// Custom codec we know nothing about, skip it
 		}
@@ -4909,7 +5427,7 @@ void GatherAnimSequenceStats(FOutputDevice& Ar)
 		int32 NumRotTracksWithOneKey = 0;
 		int32 NumScaleTracksWithOneKey = 0;
 
-		const FUECompressedAnimData& AnimData = static_cast<FUECompressedAnimData&>(*Seq->CompressedData.CompressedDataStructure);
+		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(*CompressedAnimSequence.CompressedDataStructure);
 
 		AnimationFormat_GetStats(
 			AnimData,
@@ -4948,7 +5466,7 @@ void GatherAnimSequenceStats(FOutputDevice& Ar)
 			NumTransTracksWithOneKey, NumRotTracksWithOneKey, NumScaleTracksWithOneKey,
 			TotalNumTransKeys, TotalNumRotKeys, TotalNumScaleKeys,
 			*FAnimationUtils::GetAnimationKeyFormatString(AnimData.KeyEncodingFormat),
-			(int32)Seq->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal) );
+			(int32)It->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal) );
 	}
 	Ar.Logf( TEXT("======================================================================") );
 	Ar.Logf( TEXT("Total Num Tracks: %i trans, %i rot, %i scale, %i trans1, %i rot1, %i scale1"), GlobalNumTransTracks, GlobalNumRotTracks, GlobalNumScaleTracks, GlobalNumTransTracksWithOneKey, GlobalNumRotTracksWithOneKey, GlobalNumScaleTracksWithOneKey  );

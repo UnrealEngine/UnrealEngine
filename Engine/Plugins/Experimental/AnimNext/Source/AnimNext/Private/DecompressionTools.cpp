@@ -63,7 +63,7 @@ bool FDecompressionTools::UseRawDataForPoseExtraction(const UAnimSequence* AnimS
 {
 	return CanEvaluateRawAnimationData(AnimSequence) && (
 #if WITH_EDITOR
-		AnimSequence->bUseRawDataOnly ||
+		!AnimSequence->IsCompressedDataValid() ||
 #endif
 		(AnimSequence->GetSkeletonVirtualBoneGuid() != AnimSequence->GetSkeleton()->GetVirtualBoneGuid()) || AnimationPoseData.GetDisableRetargeting() || AnimationPoseData.ShouldUseRawData() ||
 #if WITH_EDITOR
@@ -178,11 +178,15 @@ void FDecompressionTools::GetBonePose(const UAnimSequence* AnimSequence, const F
 		}
 	}
 
+	UAnimSequence::FScopedCompressedAnimSequence PlatformCompressedData = AnimSequence->GetCompressedData(ExtractionContext);
+	int32 NumTracks = 0;
+	{
 #if WITH_EDITOR
-	const int32 NumTracks = bForceUseRawData ? AnimSequence->GetDataModelInterface()->GetNumBoneTracks() : AnimSequence->CompressedData.CompressedTrackToSkeletonMapTable.Num();
+		NumTracks = bForceUseRawData ? AnimSequence->GetDataModelInterface()->GetNumBoneTracks() : PlatformCompressedData.Get().CompressedTrackToSkeletonMapTable.Num();
 #else
-	const int32 NumTracks = AnimSequence->CompressedData.CompressedTrackToSkeletonMapTable.Num();
-#endif 
+		NumTracks = PlatformCompressedData.Get().CompressedTrackToSkeletonMapTable.Num();
+#endif
+	}
 	const bool bTreatAnimAsAdditive = (AnimSequence->IsValidAdditive() && !bForceUseRawData); // Raw data is never additive
 	const FRootMotionReset RootMotionReset(AnimSequence->bEnableRootMotion, AnimSequence->RootMotionRootLock, AnimSequence->bForceRootLock, AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(0.0), /*&RequiredBones*/nullptr), bTreatAnimAsAdditive);
 
@@ -217,14 +221,14 @@ void FDecompressionTools::GetBonePose(const UAnimSequence* AnimSequence, const F
 				, AnimSequence->GetSamplingFrameRate().AsFrameTime(AnimSequence->GetPlayLength()).RoundToFrame().Value
 				, AnimSequence->Interpolation
 				, AnimSequence->GetRetargetTransformsSourceName()
-				, *AnimSequence->CompressedData.CompressedDataStructure
+				, *PlatformCompressedData.Get().CompressedDataStructure
 				, AnimSequence->GetSkeleton()->GetRefLocalPoses()
-				, AnimSequence->CompressedData.CompressedTrackToSkeletonMapTable
+				, PlatformCompressedData.Get().CompressedTrackToSkeletonMapTable
 				, AnimSequence->GetSkeleton()
 				, AnimSequence->IsValidAdditive()
 				, AnimSequence->GetAdditiveAnimType());
 
-			DecompressPose(OutAnimationPoseData, AnimSequence->CompressedData, ExtractionContext, DecompContext, AnimSequence->GetRetargetTransforms(), RootMotionReset);
+			DecompressPose(OutAnimationPoseData, PlatformCompressedData.Get(), ExtractionContext, DecompContext, AnimSequence->GetRetargetTransforms(), RootMotionReset);
 		}
 	}
 }

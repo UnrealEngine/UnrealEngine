@@ -17,6 +17,9 @@
 #include "AnimInterpFilter.h"
 #include "AnimEnums.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
+#if WITH_EDITOR
+#include "IO/IoHash.h"
+#endif //  WITH_EDITOR
 #include "AnimationAsset.generated.h"
 
 class UAnimMetaData;
@@ -29,6 +32,7 @@ class UBlendSpace;
 class UPoseAsset;
 class UMirrorDataTable;
 class USkeletalMesh;
+class ITargetPlatform;
 struct FAnimationUpdateContext;
 namespace SmartName
 {
@@ -298,6 +302,13 @@ struct FAnimExtractContext
 
 	// Experimental
 	bool bExtractWithRootMotionProvider;
+
+	// Flag when set will enforce evaluation/sampling of, specific, compressed animation data, will assert if it is missing (user is responsible for ensuring the data was previously requested/resident)
+	bool bEnforceCompressedDataSampling = false;
+	// Used in combination with bForceSampleCompressedData, forcing a specific target platform hash with corresponding compressed data to sample (retrieved using UAnimSequence::GetDerivedDataKeyHash) 
+	FIoHash TargetPlatformHash = FIoHash::Zero;
+	// Used in combination with bForceSampleCompressedData, forcing a specific target platform its compressed data to sample
+	const ITargetPlatform* TargetPlatform = nullptr;
 #endif 
 	
 	UE_DEPRECATED(5.1, "FAnimExtractContext construct with float-based time value is deprecated, use other signature")

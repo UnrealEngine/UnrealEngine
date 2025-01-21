@@ -54,6 +54,7 @@ public:
 	virtual FString GetArchiveName() const override;
 	// End FArchive Interface
 	
+	bool AnyAssetNotFullyLoaded() const;
 	bool AnyAssetNotReady() const;
 	FIoHash Finalize() const;
 	const TSet<const UObject*>& GetDependencies() const;
@@ -67,14 +68,17 @@ protected:
 
 	HashBuilderType Hasher;
 
+	// UPoseSearchDatabase instance "owner" of the key generation
+	const UObject* KeyOwner = nullptr;
+
 	// Set of objects that have already been serialized
 	TSet<const UObject*> Dependencies;
 
 	// Object currently being serialized
 	UObject* ObjectBeingSerialized = nullptr;
 
-	// true if some dependent assets are not ready (fully loaded)
-	bool bAnyAssetNotReady = false;
+	// true if some dependent assets are not fully loaded
+	bool bAnyAssetNotFullyLoaded = false;
 
 	// if true ConditionalPostLoad will be performed on the dependant assets requiring it
 	bool bPerformConditionalPostLoad = false;

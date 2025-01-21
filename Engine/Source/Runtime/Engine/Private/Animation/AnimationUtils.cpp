@@ -857,11 +857,13 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 
 	if (Object->HasAnyFlags(RF_NeedLoad))
 	{
+		UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [Preload] %s"), *Object->GetPathName());
 		Object->GetLinker()->Preload(Object);
 	}
 
 	if (Object->HasAnyFlags(RF_NeedPostLoad))
 	{
+		UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [ConditionalPostLoad] %s"), *Object->GetPathName());
 		Object->ConditionalPostLoad();
 	}
 
@@ -872,11 +874,13 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 	{
 		if (Dependency->HasAnyFlags(RF_NeedLoad))
 		{
+			UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [Preload Dependency] %s"), *Dependency->GetPathName());
 			Dependency->GetLinker()->Preload(Dependency);
 		}
 
 		if (Dependency->HasAnyFlags(RF_NeedPostLoad))
 		{
+			UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [ConditionalPostLoad Dependency] %s"), *Dependency->GetPathName());
 			Dependency->ConditionalPostLoad();
 		}
 	}

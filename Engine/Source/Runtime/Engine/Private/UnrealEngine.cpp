@@ -7376,16 +7376,17 @@ bool UEngine::HandleListAnimsCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		int32 NumCurves = 0;
 		FString DebugString;
 
-		if (UAnimSequence* AnimSeq = Cast<UAnimSequence>(AnimAsset))
+		if (const UAnimSequence* AnimSeq = Cast<UAnimSequence>(AnimAsset))
 		{
 			NumKeys = AnimSeq->GetNumberOfSampledKeys();
 			SequenceLength = AnimSeq->GetPlayLength();
 			RateScale = AnimSeq->RateScale;
 			NumCurves = AnimSeq->GetCurveData().FloatCurves.Num();
 
-			if (AnimSeq->CompressedData.CompressedDataStructure != nullptr)
+			UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+			if (CompressedAnimSequence.Get().CompressedDataStructure != nullptr)
 			{
-				DebugString = AnimSeq->CompressedData.CompressedDataStructure->GetDebugString();
+				DebugString = CompressedAnimSequence.Get().CompressedDataStructure->GetDebugString();
 			}
 			else
 			{

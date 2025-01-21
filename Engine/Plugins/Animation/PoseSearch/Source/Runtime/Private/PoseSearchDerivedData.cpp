@@ -31,6 +31,7 @@
 #include "Serialization/BulkDataRegistry.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/PackageReload.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchDerivedData"
 
@@ -1347,6 +1348,7 @@ struct FPoseSearchDatabaseAsyncCacheTask
 	};
 
 	FPoseSearchDatabaseAsyncCacheTask(UPoseSearchDatabase* InDatabase, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes& PartialKeyHashes);
+	void ClearAnimSequenceResidency();
 	void StartNewRequestIfNeeded(bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes& PartialKeyHashes);
 	void Update(FCriticalSection& OuterMutex, FPartialKeyHashes& PartialKeyHashes);
 	void Wait(FCriticalSection& OuterMutex);
@@ -1388,6 +1390,7 @@ private:
 		
 	FThreadSafeCounter ThreadSafeState = int32(EState::Notstarted);
 	bool bBroadcastOnDerivedDataRebuild = false;
+	bool bResidencyCleared = true;
 };
 
 class FPoseSearchDatabaseAsyncCacheTasks : public TArray<TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>> {};
@@ -1406,6 +1409,31 @@ FPoseSearchDatabaseAsyncCacheTask::FPoseSearchDatabaseAsyncCacheTask(UPoseSearch
 	{
 		UE_LOG(LogPoseSearch, Log, TEXT("Delaying DDC until on the game thread    - %s"), *Database->GetName());
 	}
+}
+
+void FPoseSearchDatabaseAsyncCacheTask::ClearAnimSequenceResidency()
+{
+	if (bResidencyCleared)
+	{
+		return;
+	}
+	
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
+	for (TWeakObjectPtr<const UObject>& Dependency : DatabaseDependencies)
+	{
+		if (Dependency.IsValid())
+		{
+			if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(const_cast<UObject*>(Dependency.Get())))
+			{
+				if (AnimSequence->HasResidency(TargetPlatform))
+				{
+					AnimSequence->ReleaseResidency(TargetPlatform, GetTypeHash(Database.Get()));
+				}
+			}
+		}
+	}
+
+	bResidencyCleared = true;
 }
 
 FPoseSearchDatabaseAsyncCacheTask::~FPoseSearchDatabaseAsyncCacheTask()
@@ -1465,12 +1493,12 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 
 	// composing the key
 	const FKeyBuilder KeyBuilder(Database.Get(), true, bPerformConditionalPostLoadIfRequired, &PartialKeyHashes, DebugPartialKeyHashesMode);
-	if (KeyBuilder.AnyAssetNotReady())
+	if (KeyBuilder.AnyAssetNotFullyLoaded())
 	{
 		DerivedDataKey = FIoHash::Zero;
 		SetState(EState::Notstarted);
 	
-		UE_LOG(LogPoseSearch, Log, TEXT("Delaying DDC until dependents post load  - %s"), *Database->GetName());
+		UE_LOG(LogPoseSearch, Log, TEXT("Delaying DDC until dependents are fully loaded - %s"), *Database->GetName());
 	}
 	else
 	{
@@ -1478,28 +1506,42 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 		const bool bHasKeyChanged = NewDerivedDataKey != DerivedDataKey;
 		if (bHasKeyChanged)
 		{
-			DerivedDataKey = NewDerivedDataKey;
-
-			DatabaseDependencies.Reset();
-			DatabaseDependencies.Reserve(KeyBuilder.GetDependencies().Num());
-			for (const UObject* Dependency : KeyBuilder.GetDependencies())
+			if (!KeyBuilder.AnyAssetNotReady())
 			{
-				DatabaseDependencies.Add(Dependency);
-			}
+				DerivedDataKey = NewDerivedDataKey;
 
-			SetState(EState::Prestarted);
-
-			UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BeginCache"), *LexToString(DerivedDataKey), *Database->GetName());
-
-			TArray<FCacheGetRequest> CacheRequests;
-			const FCacheKey CacheKey{ Bucket, DerivedDataKey };
-			CacheRequests.Add({ { Database->GetPathName() }, CacheKey, ECachePolicy::Default });
-
-			Owner = FRequestOwner(EPriority::Normal);
-			GetCache().Get(CacheRequests, Owner, [this](FCacheGetResponse&& Response)
+				DatabaseDependencies.Reset();
+				DatabaseDependencies.Reserve(KeyBuilder.GetDependencies().Num());
+				for (const UObject* Dependency : KeyBuilder.GetDependencies())
 				{
-					OnGetComplete(MoveTemp(Response));
-				});
+					DatabaseDependencies.Add(Dependency);
+				}
+
+				SetState(EState::Prestarted);
+				
+				UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BeginCache"), *LexToString(DerivedDataKey), *Database->GetName());
+
+				int32 GSkipDDC = 0;
+				const ECachePolicy Policy = GSkipDDC ? ECachePolicy::None : ECachePolicy::Default;
+			
+				TArray<FCacheGetRequest> CacheRequests;
+				const FCacheKey CacheKey{ Bucket, DerivedDataKey };
+				CacheRequests.Add({ { Database->GetPathName() }, CacheKey, Policy });
+
+				Owner = FRequestOwner(EPriority::Normal);
+				GetCache().Get(CacheRequests, Owner, [this](FCacheGetResponse&& Response)
+					{
+						OnGetComplete(MoveTemp(Response));
+					});
+			}
+			else
+			{
+				DerivedDataKey = FIoHash::Zero;
+				SetState(EState::Notstarted);
+				UE_LOG(LogPoseSearch, Log, TEXT("Delaying DDC until dependents are ready - %s"), *Database->GetName());
+			}
+			
+			bResidencyCleared = false;
 		}
 	}
 }
@@ -1541,6 +1583,7 @@ void FPoseSearchDatabaseAsyncCacheTask::Cancel()
 
 	DerivedDataKey = FIoHash::Zero;
 	SetState(EState::Cancelled);
+	ClearAnimSequenceResidency();
 }
 
 void FPoseSearchDatabaseAsyncCacheTask::Update(FCriticalSection& OuterMutex, FPartialKeyHashes& PartialKeyHashes)
@@ -1586,11 +1629,13 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 		check(Database->Schema && !SearchIndex.IsEmpty() && SearchIndex.GetNumDimensions() == Database->Schema->SchemaCardinality);
 
 		SetState(EState::Ended);
+		ClearAnimSequenceResidency();
 		bBroadcastOnDerivedDataRebuild = true;
 	}
 	else
 	{
 		check(!bBroadcastOnDerivedDataRebuild);
+		ClearAnimSequenceResidency();
 		SetState(EState::Failed);
 	}
 	ResetSearchIndex();

@@ -752,7 +752,11 @@ void UPoseSearchDatabase::PostLoad()
 	}
 #endif // WITH_ENGINE
 
-	FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(this, Flag);
+	// Delay indexing until BeginCacheForCookedPlatformData when running a CookCommandlet
+	if (!IsRunningCookCommandlet())
+	{
+		FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(this, Flag);
+	}
 #endif
 
 	Super::PostLoad();
@@ -789,6 +793,12 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies()
 
 	TArray<FAssetIdentifier> Referencers;
 	AssetRegistry.GetReferencers(GetPackage()->GetFName(), Referencers);
+
+	// Sort AssetRegistry results
+	Algo::Sort(Referencers, [](FAssetIdentifier One, FAssetIdentifier Two) -> bool
+	{
+		return One.PackageName.Compare(Two.PackageName) < 0;
+	});
 
 	TArray<UAnimSequenceBase*> SequencesBase;
 	for (const FAssetIdentifier& Referencer : Referencers)
@@ -1038,7 +1048,7 @@ bool UPoseSearchDatabase::IsCachedCookedPlatformDataLoaded(const ITargetPlatform
 {
 	using namespace UE::PoseSearch;
 	check(IsInGameThread());
-	return EAsyncBuildIndexResult::InProgress != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(this, ERequestAsyncBuildFlag::ContinueRequest);
+	return EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(this, ERequestAsyncBuildFlag::ContinueRequest);
 }
 #endif // WITH_EDITOR
 

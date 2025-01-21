@@ -156,7 +156,7 @@ void UAnimationModifier::ApplyToAnimationSequence(class UAnimSequence* AnimSeque
 
 void UAnimationModifier::UpdateCompressedAnimationData()
 {
-	if (CurrentAnimSequence->DoesNeedRecompress())
+	if (CurrentAnimSequence->IsCompressedDataOutOfDate())
 	{
 		CurrentAnimSequence->CacheDerivedDataForCurrentPlatform();
 	}

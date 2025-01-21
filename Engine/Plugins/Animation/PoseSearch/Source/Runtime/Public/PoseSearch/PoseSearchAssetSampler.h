@@ -3,6 +3,9 @@
 #pragma once
 
 #include "BonePose.h"
+#if WITH_EDITOR
+#include "IO/IoHash.h"
+#endif // WITH_EDITOR
 
 struct FAnimationPoseData;
 struct FAnimExtractContext;
@@ -68,6 +71,10 @@ protected:
 
 	const float ExtrapolationSampleTime = 1.f / 30.f;
 	const float ExtractionInterval = 1.0f / 120.0f;
+
+#if WITH_EDITOR
+	FIoHash PlatformHash;
+#endif // WITH_EDITOR
 };
 
 } // namespace UE::PoseSearch

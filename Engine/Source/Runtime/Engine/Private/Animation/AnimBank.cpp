@@ -523,34 +523,22 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 
 		Sequence->FinishAsyncTasks();
 
-		const FCompressedAnimSequence* CompressedData = nullptr;
-
-		const FIoHash SequenceKeyHash = Sequence->CreateDerivedDataKeyHash(TargetPlatform);
-		if (SequenceKeyHash == Sequence->DataKeyHash)
-		{
-			// Key hash is from running platform, use compressed data on the sequence object
-			CompressedData = &Sequence->CompressedData;
-		}
-		else
-		{
-			// Fetch compressed data for the appropriate target platform
-			CompressedData = Sequence->DataByPlatformKeyHash[SequenceKeyHash].Get();
-		}
-
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = Sequence->GetCompressedData(TargetPlatform);
+		const FCompressedAnimSequence& PlatformCompressedData = CompressedAnimSequence.Get();
 		// We should always have compressed data at this point
-		if (CompressedData == nullptr || CompressedData->CompressedDataStructure == nullptr || CompressedData->CompressedTrackToSkeletonMapTable.Num() == 0)
+		if (PlatformCompressedData.IsBoneDataValid(Sequence))
 		{
 			UE_LOG(LogAnimBank, Error, TEXT("Animation bank referenced sequence is missing compressed data!"));
 			return false;
 		}
 
 		// Set up mapping tables for the decompressor to map internal tracks to the pose array (which is in bone order).
-		const int32 NumTracks = CompressedData->CompressedTrackToSkeletonMapTable.Num();
+		const int32 NumTracks = PlatformCompressedData.CompressedTrackToSkeletonMapTable.Num();
 
 		TrackToBoneIndexMap.Reset(NumTracks);
 		for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
 		{
-			const int32 BoneIndex = CompressedData->GetSkeletonIndexFromTrackIndex(TrackIndex);
+			const int32 BoneIndex = PlatformCompressedData.GetSkeletonIndexFromTrackIndex(TrackIndex);
 
 			// We only care about raw bones.
 			if (BoneIndex < NumAnimBones)
@@ -565,9 +553,9 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 			Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value,
 			EAnimInterpolationType::Linear,
 			Sequence->GetRetargetTransformsSourceName(),
-			*CompressedData->CompressedDataStructure,
+			*PlatformCompressedData.CompressedDataStructure,
 			AnimRefSkeleton.GetRefBonePose(),
-			CompressedData->CompressedTrackToSkeletonMapTable,
+			PlatformCompressedData.CompressedTrackToSkeletonMapTable,
 			nullptr,
 			false,
 			AAT_None
@@ -613,7 +601,7 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 			DecompressionContext.Seek(SeekTime);
 
 			TArrayView<FTransform> SampledLocalPoseView(SampledLocalAnimPose);
-			CompressedData->BoneCompressionCodec->DecompressPose(DecompressionContext, TrackToBoneIndexMap, TrackToBoneIndexMap, TrackToBoneIndexMap, SampledLocalPoseView);
+			PlatformCompressedData.BoneCompressionCodec->DecompressPose(DecompressionContext, TrackToBoneIndexMap, TrackToBoneIndexMap, TrackToBoneIndexMap, SampledLocalPoseView);
 
 			// Retarget from the anim skeleton to the mesh skeleton.
 			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
@@ -1049,7 +1037,7 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 			// Make sure all our required dependencies are loaded, we need them to compute the KeyHash
 			FAnimationUtils::EnsureAnimSequenceLoaded(*BankSequence.Sequence);
 
-			FIoHash SequenceHash = BankSequence.Sequence->CreateDerivedDataKeyHash(TargetPlatform);
+			FIoHash SequenceHash = BankSequence.Sequence->GetDerivedDataKeyHash(TargetPlatform);
 			Writer << SequenceHash;
 		}
 

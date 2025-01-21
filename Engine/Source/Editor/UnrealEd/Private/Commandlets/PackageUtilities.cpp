@@ -51,6 +51,7 @@
 #include "Animation/AnimationSettings.h"
 
 #include "EngineUtils.h"
+#include "Animation/IAnimationSequenceCompiler.h"
 #include "Materials/Material.h"
 #include "Serialization/ArchiveStackTrace.h"
 #include "Misc/OutputDeviceHelper.h"
@@ -1968,8 +1969,10 @@ struct CompressAnimationsFunctor
 				*PackageFileName);
 
 			UE_LOG(LogPackageUtilities, Warning, TEXT("%s (%s) Resetting with to default compression settings."), *AnimSeq->GetName(), *AnimSeq->GetFullName());
-			AnimSeq->BoneCompressionSettings = nullptr;
-			AnimSeq->CurveCompressionSettings = nullptr;
+
+			UE::Anim::IAnimSequenceCompilingManager::FinishCompilation({ AnimSeq });
+
+			AnimSeq->ResetCompressionSettings();
 			AnimSeq->CacheDerivedDataForCurrentPlatform();
 
 			// Automatic compression should have picked a suitable compressor
@@ -1978,7 +1981,7 @@ struct CompressAnimationsFunctor
 				// Update CompressCommandletVersion in that case, and create a proper DDC entry
 				// (with actual compressor)
 				AnimSeq->CompressCommandletVersion = CompressCommandletVersion;
-				AnimSeq->BeginCacheDerivedDataForCurrentPlatform();
+				AnimSeq->CacheDerivedDataForCurrentPlatform();
 				bDirtyPackage = true;
 			}
 

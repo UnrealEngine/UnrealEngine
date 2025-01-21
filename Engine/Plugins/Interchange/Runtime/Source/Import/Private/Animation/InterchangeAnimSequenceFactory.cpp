@@ -1493,13 +1493,10 @@ void UInterchangeAnimSequenceFactory::BuildObject_GameThread(const FSetupObjectP
 		check(AnimSequence == CastChecked<UAnimSequence>(Arguments.ImportedObject));
 		if (AnimSequence)
 		{
-			const bool bNeedPostProcess = !AnimSequence->IsCompressedDataValid();
-
 			// @Todo fix me: This is temporary fix to make sure they always have compressed data
-			if (AnimSequence->IsDataModelValid() && bNeedPostProcess)
+			if (AnimSequence->IsDataModelValid() && AnimSequence->IsCompressedDataOutOfDate())
 			{
-				AnimSequence->ClearAllCachedCookedPlatformData();
-				AnimSequence->BeginCacheDerivedDataForCurrentPlatform();
+				AnimSequence->CacheDerivedDataForCurrentPlatform();
 			}
 		}
 	}

@@ -8,6 +8,8 @@
 
 #include "LatentActions.h"
 #include "Containers/Ticker.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Animation/IAnimationSequenceCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationCompressionLibraryDatabase)
 
@@ -177,25 +179,43 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 	TSet<uint32> SequenceHashes;
 	SequenceHashes.Empty(AnimSequences.Num());
 
+	const ITargetPlatform* CurrentPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	const uint32 LibraryHash = GetTypeHash(this);
+		
+	// Update our compressed data to match the current settings
+	// We might need to revert to non-frame stripped data or the codec might have changed
+	// forcing us to recompress
+	// In practice we'll load directly from the DDC and it should be fast
+	TGuardValue<int32> FrameStrippingGuard(GPerformFrameStripping, 0);
+	
 	for (UAnimSequence* AnimSeq : AnimSequences)
 	{
-		UAnimBoneCompressionCodec_ACLDatabase* DatabaseCodec = Cast<UAnimBoneCompressionCodec_ACLDatabase>(AnimSeq->CompressedData.BoneCompressionCodec);
+		AnimSeq->RequestResidency(CurrentPlatform, LibraryHash);
+	}
+
+	UE::Anim::IAnimSequenceCompilingManager::FinishCompilation(AnimSequences);
+
+	auto ReleaseResidency = [this, CurrentPlatform, &LibraryHash]()
+	{
+		for (UAnimSequence* AnimSeq : AnimSequences)
+		{
+			AnimSeq->ReleaseResidency(CurrentPlatform, LibraryHash);
+		}
+	};	
+
+	for (UAnimSequence* AnimSeq : AnimSequences)
+	{
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+		check(CompressedAnimSequence.Get().IsValid(AnimSeq));
+
+		UAnimBoneCompressionCodec_ACLDatabase* DatabaseCodec = Cast<UAnimBoneCompressionCodec_ACLDatabase>(CompressedAnimSequence.Get().BoneCompressionCodec);
 		if (DatabaseCodec == nullptr || DatabaseCodec->DatabaseAsset != this)
 		{
 			UE_LOG(LogAnimationCompression, Warning, TEXT("ACL Database mapping is stale. '%s' no longer references it. [%s]"), *AnimSeq->GetPathName(), *GetPathName());
 			continue;
 		}
 
-		// Update our compressed data to match the current settings
-		// We might need to revert to non-frame stripped data or the codec might have changed
-		// forcing us to recompress
-		// In practice we'll load directly from the DDC and it should be fast
-		{
-			TGuardValue<int32> FrameStrippingGuard(GPerformFrameStripping, 0);
-			AnimSeq->CacheDerivedDataForCurrentPlatform();
-		}
-
-		const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(*AnimSeq->CompressedData.CompressedDataStructure);
+		const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 		if (!AnimData.IsValid())
 		{
 			UE_LOG(LogAnimationCompression, Warning, TEXT("Cannot include a invalid sequence '%s' in the ACL database. [%s]"), *AnimSeq->GetPathName(), *GetPathName());
@@ -223,7 +243,8 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 	TArray<const acl::compressed_tracks*> ACLCompressedTracks;
 	for (const UAnimSequence* AnimSeq : CookedSequences)
 	{
-		const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(*AnimSeq->CompressedData.CompressedDataStructure);
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+		const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 		ACLCompressedTracks.Add(AnimData.GetCompressedTracks());
 	}
 
@@ -283,6 +304,8 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 		}
 
 		UE_LOG(LogAnimationCompression, Error, TEXT("ACL failed to split database: %s [%s]"), ANSI_TO_TCHAR(SplitResult.c_str()), *GetPathName());
+
+		ReleaseResidency();
 		return;
 	}
 
@@ -337,8 +360,10 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 	for (int32 MappingIndex = 0; MappingIndex < NumSequences; ++MappingIndex)
 	{
 		UAnimSequence* AnimSeq = CookedSequences[MappingIndex];
+
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = const_cast<const UAnimSequence*>(AnimSeq)->GetCompressedData();
 		const acl::compressed_tracks* CompressedTracks = ACLDBCompressedTracks[MappingIndex];
-		FACLDatabaseCompressedAnimData& AnimData = static_cast<FACLDatabaseCompressedAnimData&>(*AnimSeq->CompressedData.CompressedDataStructure);
+		FACLDatabaseCompressedAnimData& AnimData = static_cast<FACLDatabaseCompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 
 		// Align our sequence to 16 bytes
 		CompressedSequenceOffset = acl::align_to(CompressedSequenceOffset, 16);
@@ -423,6 +448,8 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 	{
 		ACLAllocatorImpl.deallocate(CompressedTracks, CompressedTracks->get_size());
 	}
+	
+	ReleaseResidency();
 }
 
 void UAnimationCompressionLibraryDatabase::UpdatePreviewState(bool bBuildDatabase)

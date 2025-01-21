@@ -134,7 +134,8 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 		SIZE_T UsedSize = 0;
 		for (const UAnimSequence* AnimSeq : AnimSequences)
 		{
-			const SIZE_T Size = GetCompressedBoneSize(AnimSeq->CompressedData);
+			UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+			const SIZE_T Size = GetCompressedBoneSize(CompressedAnimSequence.Get());
 			if (AnimSeq->BoneCompressionSettings == Settings)
 			{
 				NumReferences++;
@@ -156,8 +157,9 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 		SIZE_T UsedSize = 0;
 		for (const UAnimSequence* AnimSeq : AnimSequences)
 		{
-			const SIZE_T Size = GetCompressedBoneSize(AnimSeq->CompressedData);
-			if (AnimSeq->CompressedData.BoneCompressionCodec == Codec)
+			UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+			const SIZE_T Size = GetCompressedBoneSize(CompressedAnimSequence.Get());
+			if (CompressedAnimSequence.Get().BoneCompressionCodec == Codec)
 			{
 				NumReferences++;
 				UsedSize += Size;
@@ -186,7 +188,8 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 		SIZE_T UsedSize = 0;
 		for (const UAnimSequence* AnimSeq : AnimSequences)
 		{
-			const SIZE_T Size = GetCompressedCurveSize(AnimSeq->CompressedData);
+			UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+			const SIZE_T Size = GetCompressedCurveSize(CompressedAnimSequence.Get());
 			if (AnimSeq->CurveCompressionSettings == Settings)
 			{
 				NumReferences++;
@@ -208,8 +211,9 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 		SIZE_T UsedSize = 0;
 		for (const UAnimSequence* AnimSeq : AnimSequences)
 		{
-			const SIZE_T Size = GetCompressedCurveSize(AnimSeq->CompressedData);
-			if (AnimSeq->CompressedData.CurveCompressionCodec == Codec)
+			UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+			const SIZE_T Size = GetCompressedCurveSize(CompressedAnimSequence.Get());
+			if (CompressedAnimSequence.Get().CurveCompressionCodec == Codec)
 			{
 				NumReferences++;
 				UsedSize += Size;
@@ -228,7 +232,8 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 		int32 NumReferences = 0;
 		for (const UAnimSequence* AnimSeq : AnimSequences)
 		{
-			UAnimBoneCompressionCodec_ACLDatabase* Codec = Cast<UAnimBoneCompressionCodec_ACLDatabase>(AnimSeq->CompressedData.BoneCompressionCodec);
+			UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+			UAnimBoneCompressionCodec_ACLDatabase* Codec = Cast<UAnimBoneCompressionCodec_ACLDatabase>(CompressedAnimSequence.Get().BoneCompressionCodec);
 			if (Codec != nullptr && Codec->DatabaseAsset == Database)
 			{
 				NumReferences++;
@@ -272,28 +277,30 @@ void FACLPlugin::ListAnimSequences(const TArray<FString>& Args)
 	{
 		UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *AnimSeq->GetPathName());
 
-		if (AnimSeq->CompressedData.BoneCompressionCodec->Description.IsEmpty())
+		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
+		const FCompressedAnimSequence& CompressedData = CompressedAnimSequence.Get();
+		if (CompressedData.BoneCompressionCodec->Description.IsEmpty())
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("    uses bone codec %s"), *AnimSeq->CompressedData.BoneCompressionCodec->GetPathName());
+			UE_LOG(LogAnimationCompression, Log, TEXT("    uses bone codec %s"), *CompressedData.BoneCompressionCodec->GetPathName());
 		}
 		else
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("    uses bone codec %s (%s)"), *AnimSeq->CompressedData.BoneCompressionCodec->GetPathName(), *AnimSeq->CompressedData.BoneCompressionCodec->Description);
+			UE_LOG(LogAnimationCompression, Log, TEXT("    uses bone codec %s (%s)"), *CompressedData.BoneCompressionCodec->GetPathName(), *CompressedData.BoneCompressionCodec->Description);
 		}
 
-		const SIZE_T BoneDataSize = GetCompressedBoneSize(AnimSeq->CompressedData);
+		const SIZE_T BoneDataSize = GetCompressedBoneSize(CompressedData);
 		UE_LOG(LogAnimationCompression, Log, TEXT("    has %.2f KB of bone data"), BytesToKB(BoneDataSize));
 
 #if WITH_EDITORONLY_DATA
-		if (AnimSeq->CompressedData.CompressedDataStructure)
+		if (CompressedData.CompressedDataStructure)
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("    has a bone error of %.4f cm"), AnimSeq->CompressedData.CompressedDataStructure->BoneCompressionErrorStats.MaxError);
+			UE_LOG(LogAnimationCompression, Log, TEXT("    has a bone error of %.4f cm"), CompressedData.CompressedDataStructure->BoneCompressionErrorStats.MaxError);
 		}
 #endif
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("    uses curve codec %s"), *AnimSeq->CompressedData.CurveCompressionCodec->GetPathName());
+		UE_LOG(LogAnimationCompression, Log, TEXT("    uses curve codec %s"), *CompressedData.CurveCompressionCodec->GetPathName());
 
-		const SIZE_T CurveDataSize = GetCompressedCurveSize(AnimSeq->CompressedData);
+		const SIZE_T CurveDataSize = GetCompressedCurveSize(CompressedData);
 		UE_LOG(LogAnimationCompression, Log, TEXT("    has %.2f KB of curve data"), BytesToKB(CurveDataSize));
 
 		BoneDataTotalSize += BoneDataSize;
