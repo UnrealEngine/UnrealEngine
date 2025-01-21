@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "IAutomationReport.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPath.h"

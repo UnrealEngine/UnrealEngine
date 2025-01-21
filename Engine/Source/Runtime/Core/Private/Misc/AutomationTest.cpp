@@ -19,6 +19,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogLatentCommands);
