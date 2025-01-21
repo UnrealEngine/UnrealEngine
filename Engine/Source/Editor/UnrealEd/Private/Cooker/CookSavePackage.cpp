@@ -106,7 +106,9 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 			bool IsFirstPass = true;
 			for (;;)
 			{
+#if !UE_AUTORTFM
 				try
+#endif
 				{
 					LLM_SCOPE_BYTAG(Cooker_SavePackage);
 					FScopedActivePackage ScopedActivePackage(*this, Context.PackageData.GetPackageName(), NAME_None);
@@ -119,12 +121,14 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 						Context.SavePackageResult = GEditor->Save(Package, Context.World, *Context.PlatFilename, SaveArgs);
 					}
 				}
+#if !UE_AUTORTFM
 				catch (std::exception&)
 				{
 					UE_LOG(LogCook, Warning, TEXT("Tried to save package %s for target platform %s but threw an exception"),
 						*Package->GetName(), *TargetPlatform->PlatformName());
 					Context.SavePackageResult = ESavePackageResult::Error;
 				}
+#endif
 
 				bool IsAnotherSaveNeeded = Context.PackageWriter->IsAnotherSaveNeeded(Context.SavePackageResult, SaveArgs);
 				if (IsFirstPass)
