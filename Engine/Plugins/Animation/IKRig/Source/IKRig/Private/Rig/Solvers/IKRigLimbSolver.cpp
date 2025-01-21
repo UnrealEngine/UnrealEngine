@@ -207,15 +207,15 @@ FText FIKRigLimbSolver::GetNiceName() const
 
 bool FIKRigLimbSolver::GetWarningMessage(FText& OutWarningMessage) const
 {
-	if (Settings.GoalName == NAME_None)
-	{
-		OutWarningMessage = LOCTEXT("MissingGoal", "Missing goal.");
-		return true;
-	}
-
 	if (Settings.StartBone == NAME_None)
 	{
 		OutWarningMessage = LOCTEXT("MissingRoot", "Missing root.");
+		return true;
+	}
+
+	if (Settings.GoalName == NAME_None)
+	{
+		OutWarningMessage = LOCTEXT("MissingGoal", "Missing goal.");
 		return true;
 	}
 
