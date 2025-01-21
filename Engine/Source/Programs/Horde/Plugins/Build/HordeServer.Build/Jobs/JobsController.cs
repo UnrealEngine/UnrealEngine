@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
-using EpicGames.Horde.Agents;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
@@ -1890,8 +1889,8 @@ namespace HordeServer.Jobs
 
 			Response.ContentType = "application/json";
 			Response.StatusCode = 200;
-			await Response.StartAsync();
-			await _jobService.GetJobLogger(jobId).FindAsync(Response.BodyWriter, minTime, maxTime, index, count);
+			await Response.StartAsync(cancellationToken);
+			await _jobService.GetJobLogger(jobId).FindAsync(Response.BodyWriter, minTime, maxTime, index, count, cancellationToken);
 			await Response.CompleteAsync();
 
 			return Empty;

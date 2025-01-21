@@ -799,11 +799,22 @@ namespace HordeServer.Jobs
 			_jobs = mongoService.GetCollection<JobDocument>("Jobs", indexes);
 		}		
 
+		/// <summary>
+		/// Get Job Logger
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <returns></returns>
 		IAuditLogChannel<JobId> GetJobLogger(JobId jobId)
 		{
 			return _auditLog[jobId];
 		}
 
+		/// <summary>
+		/// Log to a job audit
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <param name="message"></param>
+		/// <param name="args"></param>
 		public void JobAudit(JobId jobId, string? message, params object?[] args)
 		{
 			try
@@ -818,6 +829,14 @@ namespace HordeServer.Jobs
 			}
 		}
 
+		/// <summary>
+		/// Log to job audit static flavor
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <param name="logger"></param>
+		/// <param name="jobLogger"></param>
+		/// <param name="message"></param>
+		/// <param name="args"></param>
 		static void JobAudit(JobId jobId, ILogger logger, IAuditLogChannel<JobId> jobLogger, string? message, params object?[] args)
 		{
 			try
