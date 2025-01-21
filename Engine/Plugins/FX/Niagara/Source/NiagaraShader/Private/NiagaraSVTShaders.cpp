@@ -16,11 +16,7 @@ void FNiagaraBlendSVTsToDenseBufferCS::ModifyCompilationEnvironment(const FGloba
 
 bool FNiagaraBlendSVTsToDenseBufferCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
-#if WITH_EDITOR
-	return true;
-#else
-	return false;
-#endif
+	return EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
 }
 
 IMPLEMENT_GLOBAL_SHADER(FNiagaraBlendSVTsToDenseBufferCS, "/Plugin/FX/Niagara/Private/NiagaraBlendSVTsToDenseBuffer.usf", "PerformBlendCS", SF_Compute);
