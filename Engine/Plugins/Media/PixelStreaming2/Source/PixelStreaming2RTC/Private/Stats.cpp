@@ -23,7 +23,7 @@ IPixelStreaming2Stats& IPixelStreaming2Stats::Get()
 static FCanvasTextItem CreateText(const FString& String, double X, double Y)
 {
 	FText			TextToDisplay = FText::FromString(String);
-	FCanvasTextItem Text(FVector2D(X, Y), TextToDisplay, FSlateFontInfo(FSlateFontInfo(UEngine::GetSmallFont(), 12)), FLinearColor(0, 1, 0));
+	FCanvasTextItem Text(FVector2D(X, Y), TextToDisplay, FSlateFontInfo(FSlateFontInfo(UEngine::GetSmallFont(), 10)), FLinearColor(0, 1, 0));
 	Text.EnableShadow(FLinearColor::Black);
 	return Text;
 }
@@ -79,13 +79,35 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	bool FStats::QueryPeerStat(const FString& PlayerId, FName StatCategory, FName StatToQuery, double& OutValue) const
+	bool FStats::QueryPeerStat(const FString& PlayerId, FName InStatCategory, FName StatToQuery, double& OutValue) const
 	{
 		FScopeLock Lock(&PeerStatsCS);
 
 		if (const FPeerStats* SinglePeerStats = PeerStats.Find(PlayerId))
 		{
-			return SinglePeerStats->GetStat(StatCategory, StatToQuery, OutValue);
+			const TMap<FName, FStatGroup>& StatGroups = SinglePeerStats->GetStatGroups();
+			TArray<FName>			 StatCategories;
+			StatGroups.GetKeys(StatCategories);
+
+			// Stat groups contain a name as well as additional info like track index and ssrc
+			// When querying a stat we need to find all matching stats based on name
+			TArray<FName> MatchedStatCategories;
+			for (FName& StatCategory : StatCategories)
+			{
+				if (StatCategory.ToString().Contains(InStatCategory.ToString()))
+				{
+					MatchedStatCategories.Add(StatCategory);
+				}
+			}
+
+			if (MatchedStatCategories.Num() == 0)
+			{
+				return false;
+			}
+
+			// TODO (william.belcher): This is lazy and only queries the first matched category but since
+			// this code is only used on the p2p use case where there only is one matching category it's fine
+			return SinglePeerStats->GetStat(MatchedStatCategories[0], StatToQuery, OutValue);
 		}
 
 		return false;
@@ -549,6 +571,9 @@ namespace UE::PixelStreaming2
 		if (!StatGroups.Contains(StatCategory))
 		{
 			StatGroups.Add(StatCategory, FStatGroup(StatCategory));
+			StatGroups.KeySort([](FName A, FName B) {
+				return A.ToString().Compare(B.ToString(), ESearchCase::IgnoreCase) < 0;
+			});
 		}
 		return StatGroups[StatCategory].StoreStat(StatToStore);
 	}
