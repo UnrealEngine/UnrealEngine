@@ -1,16 +1,16 @@
 /*
  *
- * Copyright (C) 2020 Intel Corporation
+ * Copyright (C) 2024 Intel Corporation
  *
  * SPDX-License-Identifier: MIT
  *
  *
  * File Name:  igdext.h
  *
- * Abstract:   Public header for Intel Extensions Framework
+ * Abstract:   Public Header File for Intel(R) Graphics Extensions
  *
  * Notes:      This file is intended to be included by the application to use
- *             Intel Extensions Framework
+ *             Graphics Extensions framework
  */
 
 #ifndef _IGDEXTAPI_H_
@@ -26,15 +26,13 @@ extern "C" {
 #endif
 
 //////////////////////////////////////////////////////////////////////////
-/// @brief Intel Extensions Framework infrastructure structures
+/// @brief Intel(R) Graphics Extensions infrastructure structures
 //////////////////////////////////////////////////////////////////////////
 
-//////////////////////////////////////////////////////////////////////////
-/// @brief Extension Context structure to pass to all extension calls
+// Device Extension Context structure (required by all D3D11 or D3D12 Device extensions)
 struct INTCExtensionContext;
 
-//////////////////////////////////////////////////////////////////////////
-/// @brief Intel Graphics Device detailed information
+// Intel(R) Graphics Device detailed information (returned after successful Device Extension Context creation)
 struct INTCDeviceInfo
 {
     uint32_t GPUMaxFreq;
@@ -46,8 +44,7 @@ struct INTCDeviceInfo
     wchar_t  GTGenerationName[ 64 ];
 };
 
-//////////////////////////////////////////////////////////////////////////
-/// @brief Intel Extensions Version structure
+// Intel(R) Graphics Extensions version structure
 struct INTCExtensionVersion
 {
     uint32_t HWFeatureLevel; ///< HW Feature Level, based on the Intel HW Platform
@@ -55,8 +52,7 @@ struct INTCExtensionVersion
     uint32_t Revision;       ///< Revision number
 };
 
-//////////////////////////////////////////////////////////////////////////
-/// @brief Intel Extensions detailed information structure
+// Intel(R) Graphics Extensions detailed information structure
 struct INTCExtensionInfo
 {
     INTCExtensionVersion RequestedExtensionVersion; ///< [in] Intel Extension Framework interface version requested
@@ -67,8 +63,8 @@ struct INTCExtensionInfo
     uint32_t       DeviceDriverBuildNumber; ///< [out] Intel Graphics Driver build number
 };
 
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// @brief INTCExtensionAppInfo is an optional input structure; can be used for specific apps and engine code paths
+// Application and Engine information structure for the Graphics Extensions and/or Intel Graphics Driver
+// Deprecated - use INTCExtensionAppInfo1 instead!
 struct INTCExtensionAppInfo
 {
     const wchar_t* pApplicationName;   ///< [in] Application name
@@ -77,6 +73,7 @@ struct INTCExtensionAppInfo
     uint32_t       EngineVersion;      ///< [in] Engine version
 };
 
+// Structure describing Graphics Extensions Version layout
 struct INTCAppInfoVersion
 {
     union
@@ -92,6 +89,7 @@ struct INTCAppInfoVersion
     };
 };
 
+// Application and Engine information structure for the Intel(R) Graphics Extensions and/or Intel Graphics Driver
 struct INTCExtensionAppInfo1
 {
     const wchar_t*     pApplicationName;   ///< [in] Application name
@@ -99,6 +97,14 @@ struct INTCExtensionAppInfo1
     const wchar_t*     pEngineName;        ///< [in] Engine name
     INTCAppInfoVersion EngineVersion;      ///< [in] Engine version
 };
+
+// Intel Extensions Tools Support API callback table (igdext_tools.h)
+#ifdef INTC_IGDEXT_D3D11
+struct INTC_D3D11_API_CALLBACKS;
+#endif // INTC_IGDEXT_D3D11
+#ifdef INTC_IGDEXT_D3D12
+struct INTC_D3D12_API_CALLBACKS;
+#endif // INTC_IGDEXT_D3D12
 
 //////////////////////////////////////////////////////////////////////////
 /// @brief D3D11 Intel Extensions data structure definitions
@@ -116,7 +122,7 @@ struct INTC_D3D11_TEXTURE2D_DESC
     BOOL EmulatedTyped64bitAtomics; ///< Emulated Typed 64bit Atomics
 };
 
-#endif
+#endif // INTC_IGDEXT_D3D11
 
 //////////////////////////////////////////////////////////////////////////
 /// @brief D3D11 Intel Extensions data structure definitions
@@ -965,7 +971,7 @@ HRESULT INTC_LoadGpuCrashDump(
 /// @param pSupportedExtVersions A pointer to the table of supported versions.
 /// @param pSupportedExtVersionsCount A pointer to the variable that will hold the number of supported versions. Pointer is null if Init fails.
 HRESULT INTC_D3D11_GetSupportedVersions(
-    ID3D11Device*         pDevice,
+    const ID3D11Device*   pDevice,
     INTCExtensionVersion* pSupportedExtVersions,
     uint32_t*             pSupportedExtVersionsCount );
 
@@ -976,7 +982,7 @@ HRESULT INTC_D3D11_GetSupportedVersions(
 /// @param pExtensionInfo A pointer to the ExtensionInfo structure. The requestedExtensionVersion member must be set prior to calling this function. The remaining members are filled in with device info about the Intel GPU and info about the graphics driver version.
 /// @param pExtensionAppInfo A pointer to the ExtensionAppInfo structure that can be optionally passed to the driver identifying application and engine.
 HRESULT INTC_D3D11_CreateDeviceExtensionContext(
-    ID3D11Device*          pDevice,
+    const ID3D11Device*    pDevice,
     INTCExtensionContext** ppExtensionContext,
     INTCExtensionInfo*     pExtensionInfo,
     INTCExtensionAppInfo*  pExtensionAppInfo );
@@ -988,10 +994,16 @@ HRESULT INTC_D3D11_CreateDeviceExtensionContext(
 /// @param pExtensionInfo A pointer to the extension information.
 /// @param pExtensionAppInfo A pointer to the application-specific extension information.
 HRESULT INTC_D3D11_CreateDeviceExtensionContext1(
-    ID3D11Device*          pDevice,
+    const ID3D11Device*    pDevice,
     INTCExtensionContext** ppExtensionContext,
     INTCExtensionInfo*     pExtensionInfo,
     INTCExtensionAppInfo1* pExtensionAppInfo );
+
+//////////////////////////////////////////////////////////////////////////
+/// @brief INTC_D3D11_RegisterApplicationCallbacks function sets the callback table for D3D11 API handlers. All registered callbacks will be called when the corresponding original API is called.
+/// @param pCallbacks A pointer to a INTC_D3D12_API_CALLBACKS structure that registers the callbacks to D3D12 API handlers.
+HRESULT INTC_D3D11_RegisterApplicationCallbacks(
+    const INTC_D3D11_API_CALLBACKS* pCallbacks );
 
 #endif // INTC_IGDEXT_D3D11
 
@@ -1007,7 +1019,7 @@ HRESULT INTC_D3D11_CreateDeviceExtensionContext1(
 /// @param pSupportedExtVersions A pointer to the table of supported versions.
 /// @param pSupportedExtVersionsCount A pointer to the variable that will hold the number of supported versions. Pointer is null if Init fails.
 HRESULT INTC_D3D12_GetSupportedVersions(
-    ID3D12Device*         pDevice,
+    const ID3D12Device*   pDevice,
     INTCExtensionVersion* pSupportedExtVersions,
     uint32_t*             pSupportedExtVersionsCount );
 
@@ -1018,7 +1030,7 @@ HRESULT INTC_D3D12_GetSupportedVersions(
 /// @param pExtensionInfo A pointer to the ExtensionInfo structure. The requestedExtensionVersion member must be set prior to calling this function. The remaining members are filled in with device info about the Intel GPU and info about the graphics driver version.
 /// @param pExtensionAppInfo A pointer to the ExtensionAppInfo structure that can be optionally passed to the driver identifying application and engine.
 HRESULT INTC_D3D12_CreateDeviceExtensionContext(
-    ID3D12Device*          pDevice,
+    const ID3D12Device*    pDevice,
     INTCExtensionContext** ppExtensionContext,
     INTCExtensionInfo*     pExtensionInfo,
     INTCExtensionAppInfo*  pExtensionAppInfo );
@@ -1030,10 +1042,16 @@ HRESULT INTC_D3D12_CreateDeviceExtensionContext(
 /// @param pExtensionInfo A pointer to the ExtensionInfo structure. The requestedExtensionVersion member must be set prior to calling this function. The remaining members are filled in with device info about the Intel GPU and info about the graphics driver version.
 /// @param pExtensionAppInfo A pointer to the ExtensionAppInfo1 structure that can optionally be used in the driver to identify workload.
 HRESULT INTC_D3D12_CreateDeviceExtensionContext1(
-    ID3D12Device*          pDevice,
+    const ID3D12Device*    pDevice,
     INTCExtensionContext** ppExtensionContext,
     INTCExtensionInfo*     pExtensionInfo,
     INTCExtensionAppInfo1* pExtensionAppInfo );
+
+//////////////////////////////////////////////////////////////////////////
+/// @brief INTC_D3D12_RegisterApplicationCallbacks function sets the callback table for D3D12 API handlers. All registered callbacks will be called when the corresponding original API is called.
+/// @param pCallbacks A pointer to a INTC_D3D12_API_CALLBACKS structure that registers the callbacks to D3D12 API handlers.
+HRESULT INTC_D3D12_RegisterApplicationCallbacks(
+    const INTC_D3D12_API_CALLBACKS* pCallbacks );
 
 #endif // INTC_IGDEXT_D3D12
 
@@ -1051,8 +1069,8 @@ HRESULT INTC_D3D12_CreateDeviceExtensionContext1(
 /// @param pExtensionInfo A pointer to the ExtensionInfo structure. The requestedExtensionVersion member must be set prior to calling this function. The remaining members are filled in with device info about the Intel GPU and info about the graphics driver version.
 /// @param pExtensionAppInfo A pointer to the ExtensionAppInfo structure that can be optionally passed to the driver identifying application and engine.
 HRESULT INTC_CreateDeviceExtensionContext(
-    ID3D11Device*          pD3D11Device,
-    ID3D12Device*          pD3D12Device,
+    const ID3D11Device*    pD3D11Device,
+    const ID3D12Device*    pD3D12Device,
     INTCExtensionContext** ppExtensionContext,
     INTCExtensionInfo*     pExtensionInfo,
     INTCExtensionAppInfo*  pExtensionAppInfo );
@@ -1115,4 +1133,4 @@ HRESULT INTC_DestroyDeviceExtensionContext(
 
 #pragma warning( pop )
 
-#endif //_IGDEXTAPI_H_
+#endif // _IGDEXTAPI_H_

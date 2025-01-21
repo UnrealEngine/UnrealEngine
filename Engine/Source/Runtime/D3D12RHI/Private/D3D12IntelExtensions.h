@@ -39,7 +39,7 @@ THIRD_PARTY_INCLUDES_END
 	bool MatchIntelExtensionVersion(const INTCExtensionVersion& Version);
 	void SetIntelExtensionsVersion( const INTCExtensionVersion& ExtensionsVersion );
 
-	INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExtensionInfo& INTCExtensionInfo);
+	INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExtensionInfo& INTCExtensionInfo, uint32 DeviceId = 0);
 	void DestroyIntelExtensionsContext(INTCExtensionContext* IntelExtensionContext);
 
 	bool EnableIntelAtomic64Support(INTCExtensionContext* IntelExtensionContext, INTCExtensionInfo& INTCExtensionInfo);
