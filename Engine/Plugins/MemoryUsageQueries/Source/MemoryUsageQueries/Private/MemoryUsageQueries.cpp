@@ -690,7 +690,7 @@ FAutoConsoleCommandWithWorldArgsAndOutputDevice GMemQueryCollections(
 		// External are dependencies that have additional references outside the set of packages passed in.
 		TMap<FName, uint64> InternalDependencies;
 		TMap<FName, uint64> ExternalDependencies;
-		if (!MemoryUsageQueries::GatherDependenciesForPackages(MemoryUsageQueries::CurrentMemoryUsageInfoProvider, PackageNames, InternalDependencies, ExternalDependencies, &Ar))
+		if (!MemoryUsageQueries::GatherDependenciesForPackages(MemoryUsageQueries::CurrentMemoryUsageInfoProvider, PackageNames, InternalDependencies, ExternalDependencies, MemoryUsageQueries::EDependencyType::EDep_All, &Ar))
 		{
 			Ar.Logf(TEXT("Failed to gather memory usage for dependencies in Collection %s"), *CollectionInfo.Name);
 			break;
@@ -928,22 +928,32 @@ bool GetMemoryUsageCommon(const IMemoryUsageInfoProvider* MemoryUsageInfoProvide
 }
 
 bool GatherDependenciesForPackages(const IMemoryUsageInfoProvider* MemoryUsageInfoProvider, const TArray<FString>& PackageNames,
-	TMap<FName, uint64>& OutInternalDeps, TMap<FName, uint64>& OutExternalDeps, FOutputDevice* ErrorOutput)
+	TMap<FName, uint64>& OutInternalDeps, TMap<FName, uint64>& OutExternalDeps, MemoryUsageQueries::EDependencyType DependencyType, FOutputDevice* ErrorOutput)
 {
+	const bool bFindRemovable = (DependencyType == MemoryUsageQueries::EDependencyType::EDep_All || DependencyType == MemoryUsageQueries::EDependencyType::EDep_Removable);
+	const bool bFindNonRemovable = (DependencyType == MemoryUsageQueries::EDependencyType::EDep_All || DependencyType == MemoryUsageQueries::EDependencyType::EDep_NonRemovable);
+
 	TSet<FName> RemovablePackages;
-	if (!Internal::GetRemovablePackages(PackageNames, RemovablePackages, ErrorOutput))
+	if (bFindRemovable && !Internal::GetRemovablePackages(PackageNames, RemovablePackages, ErrorOutput))
 	{
 		return false;
 	}
 
 	TSet<FName> UnremovablePackages;
-	if (!Internal::GetUnremovablePackages(PackageNames, UnremovablePackages, ErrorOutput))
+	if (bFindNonRemovable && !Internal::GetUnremovablePackages(PackageNames, UnremovablePackages, ErrorOutput))
 	{
 		return false;
 	}
 
-	MemoryUsageInfoProvider->GetAssetsMemoryUsageWithSize(RemovablePackages, OutInternalDeps, ErrorOutput);
-	MemoryUsageInfoProvider->GetAssetsMemoryUsageWithSize(UnremovablePackages, OutExternalDeps, ErrorOutput);
+	if (bFindRemovable)
+	{
+		MemoryUsageInfoProvider->GetAssetsMemoryUsageWithSize(RemovablePackages, OutInternalDeps, ErrorOutput);
+	}
+
+	if (bFindNonRemovable)
+	{
+		MemoryUsageInfoProvider->GetAssetsMemoryUsageWithSize(UnremovablePackages, OutExternalDeps, ErrorOutput);
+	}
 
 	return true;
 }
