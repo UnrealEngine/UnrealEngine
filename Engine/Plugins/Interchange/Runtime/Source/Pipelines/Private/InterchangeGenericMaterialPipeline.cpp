@@ -75,6 +75,8 @@
 // Material Hash Utils
 #include "Material/InterchangeMaterialFactory.h"
 
+#include <string_view>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericMaterialPipeline)
 
 #define LOCTEXT_NAMESPACE "InterchangeGenericMaterialPipeline"

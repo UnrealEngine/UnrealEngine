@@ -46,7 +46,7 @@ namespace Chaos
 			{
 				return FarthestCap;
 			}
-			const TVec3<T> NormalizedDirection = Direction / sqrt(SizeSqr);
+			const TVec3<T> NormalizedDirection = Direction / FMath::Sqrt(SizeSqr);
 			return FarthestCap + (NormalizedDirection * Thickness);
 		}
 
