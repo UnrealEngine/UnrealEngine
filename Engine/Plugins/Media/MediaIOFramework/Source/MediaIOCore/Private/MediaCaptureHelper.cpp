@@ -39,7 +39,17 @@ bool FMediaCaptureHelper::AreInputsValid(const UE::MediaCaptureData::FCaptureFra
 		return false;
 	}
 
-	if (Args.MediaCapture->DesiredCaptureOptions.ResizeMethod != EMediaCaptureResizeMethod::ResizeInRenderPass)
+	if (Args.MediaCapture->DesiredCaptureOptions.ResizeMethod == EMediaCaptureResizeMethod::ResizeInCapturePass &&
+		Args.MediaCapture->GetConversionOperation() != EMediaCaptureConversionOperation::CUSTOM)
+	{
+		UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. The resize method of ResizeInCapturePass expects GetConversionOperation() to return EMediaCaptureConversionOperation::CUSTOM")
+			, *Args.MediaCapture->MediaOutputName);
+
+		return false;	
+	}
+
+	if (Args.MediaCapture->DesiredCaptureOptions.ResizeMethod != EMediaCaptureResizeMethod::ResizeInRenderPass && 
+		Args.MediaCapture->DesiredCaptureOptions.ResizeMethod != EMediaCaptureResizeMethod::ResizeInCapturePass)
 	{
 		bool bFoundSizeMismatch = false;
 		FIntPoint RequestSize = FIntPoint::ZeroValue;

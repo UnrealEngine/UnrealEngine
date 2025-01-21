@@ -226,7 +226,7 @@ void FPixelCaptureCapturerMediaCapture::InitializeMediaCapture()
 	FMediaCaptureOptions CaptureOptions;
 	CaptureOptions.bSkipFrameWhenRunningExpensiveTasks = false;
 	CaptureOptions.OverrunAction = EMediaCaptureOverrunAction::Skip;
-	CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::None;
+	CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::ResizeInCapturePass;
 
 	FRHICaptureResourceDescription ResourceDescription;
 	ResourceDescription.PixelFormat = EPixelFormat::PF_B8G8R8A8;

@@ -153,7 +153,9 @@ enum class EMediaCaptureResizeMethod : uint8
 	/** Resize the source that is being captured. This will resize the viewport when doing a viewport capture and will resize the render target when capturing a render target. Not valid for immediate capture of RHI resource */
 	ResizeSource,
 	/** Leaves the source as is, but will add a render pass where we resize the captured texture, leaving the source intact. This is useful when the output size is smaller than the captured source. */
-	ResizeInRenderPass
+	ResizeInRenderPass,
+	/**  Leaves the source as is, but expects the capture pass to fully re-render the source texture to the output texture. */
+	ResizeInCapturePass
 };
 
 

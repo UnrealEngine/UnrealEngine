@@ -153,13 +153,20 @@ namespace UE::PixelStreaming2
 					}
 					else
 					{
-						if (UPixelStreaming2PluginSettings::CVarCaptureUseFence.GetValueOnAnyThread())
+						if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
 						{
-							return FPixelCaptureCapturerRHI::Create(FinalScale);
+							return FPixelCaptureCapturerMediaCapture::Create(FinalScale, FinalFormat);
 						}
 						else
 						{
-							return FPixelCaptureCapturerRHIRDG::Create(FinalScale);
+							if (UPixelStreaming2PluginSettings::CVarCaptureUseFence.GetValueOnAnyThread())
+							{
+								return FPixelCaptureCapturerRHI::Create(FinalScale);
+							}
+							else
+							{
+								return FPixelCaptureCapturerRHIRDG::Create(FinalScale);
+							}
 						}
 					}
 				case PixelCaptureBufferFormat::FORMAT_I420:
