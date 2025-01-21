@@ -43,6 +43,18 @@ int32 Encode(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+int32 EncodeNoInstr(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
+{
+	return TRACE_PRIVATE_LZ4_NAMESPACE LZ4_compress_fast(
+		(const char*)Src,
+		(char*)Dest,
+		SrcSize,
+		DestSize,
+		1 // increase by 1 for small speed increase
+	);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 uint32 GetEncodeMaxSize(uint32 InputSize)
 {
 	return LZ4_COMPRESSBOUND(InputSize);
