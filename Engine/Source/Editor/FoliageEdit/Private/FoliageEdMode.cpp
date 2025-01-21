@@ -3382,7 +3382,7 @@ bool FEdModeFoliage::CanPaint(const UFoliageType* FoliageType, const ULevel* InL
 
 	// Non-shared objects can be painted only into their own level
 	// Assets can be painted everywhere
-	if (FoliageType->IsAsset() || FoliageType->GetOutermost() == InLevel->GetOutermost())
+	if (FoliageType->IsAsset() || FoliageType->GetTypedOuter<ULevel>() == InLevel)
 	{
 		return true;
 	}
