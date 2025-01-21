@@ -174,10 +174,11 @@ FInputActionValue UInputModifierDeadZone::ModifyRaw_Implementation(const UEnhanc
 	{
 		// If the value is less then our lower threshold, return zero
 		// otherwise, clamp the value to the upper threshold.
+		const float AbsValue = FMath::Abs(AxisVal);
 		return
-			AxisVal < LowerThreshold ?
+			AbsValue < LowerThreshold ?
 				0.0f :
-				FMath::Min(AxisVal, UpperThreshold);
+				FMath::Min(AbsValue, UpperThreshold) * FMath::Sign(AxisVal);
 	};
 	
 	FVector NewValue = CurrentValue.Get<FVector>();
