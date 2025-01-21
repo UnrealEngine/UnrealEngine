@@ -353,7 +353,7 @@ protected:
 	UFUNCTION(Server, Reliable, WithValidation)
 	void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
-	virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
+	virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime);
 
 	virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 

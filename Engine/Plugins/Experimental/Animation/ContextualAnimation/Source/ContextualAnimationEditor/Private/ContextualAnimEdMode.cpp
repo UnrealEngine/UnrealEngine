@@ -58,11 +58,14 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 				return;
 			}
 
+			const int32 CurrentSectionIdx = PrimaryBinding->GetSectionIdx();
+			const int32 CurrentAnimSetIdx = PrimaryBinding->GetAnimSetIdx();
+
 			const FTransform PrimaryTransform = PrimaryBinding->GetContext().GetTransform();
-			if (const FContextualAnimSceneSection* Section = SceneAsset->GetSection(Bindings.GetSectionIdx()))
+			if (const FContextualAnimSceneSection* Section = SceneAsset->GetSection(CurrentSectionIdx))
 			{
 				// Draw warp points
-				if (const FContextualAnimSet* AnimSet = Section->GetAnimSet(Bindings.GetAnimSetIdx()))
+				if (const FContextualAnimSet* AnimSet = Section->GetAnimSet(CurrentAnimSetIdx))
 				{
 					for (const FContextualAnimWarpPointDefinition& WarpPointDef : Section->GetWarpPointDefinitions())
 					{
@@ -81,7 +84,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 								if(AnimTrack.Animation)
 								{
 									const float Time = AnimTrack.GetSyncTimeForWarpSection(WarpPointDef.WarpTargetName);
-									const FTransform TransformRelativeToWarpPoint = SceneAsset->GetAlignmentTransform(Bindings.GetSectionIdx(), Bindings.GetAnimSetIdx(), AnimTrack.AnimTrackIdx, WarpPointDef.WarpTargetName, Time);
+									const FTransform TransformRelativeToWarpPoint = SceneAsset->GetAlignmentTransform(CurrentSectionIdx, CurrentAnimSetIdx, AnimTrack.AnimTrackIdx, WarpPointDef.WarpTargetName, Time);
 									const FTransform WarpTargetTransform = (TransformRelativeToWarpPoint * WarpPoint.Transform);
 
 									DrawCoordinateSystem(PDI, WarpTargetTransform.GetLocation(), WarpTargetTransform.Rotator(), 5.f, SDPG_Foreground, Thickness);
@@ -98,7 +101,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 				{
 					for (int32 AnimSetIdx = 0; AnimSetIdx < Section->GetNumAnimSets(); AnimSetIdx++)
 					{
-						const bool bIsActiveSet = AnimSetIdx == Bindings.GetAnimSetIdx();
+						const bool bIsActiveSet = AnimSetIdx == CurrentAnimSetIdx;
 
 						for (const FContextualAnimTrack& AnimTrack : Section->GetAnimSet(AnimSetIdx)->Tracks)
 						{

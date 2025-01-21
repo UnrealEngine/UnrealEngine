@@ -128,12 +128,12 @@ bool UContextualAnimSceneActorComponent::IsInActiveScene() const
 	return (Bindings.IsValid() && Bindings.FindBindingByActor(GetOwner()) != nullptr);
 }
 
-void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime)
+void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime)
 {
 	if (UAnimInstance* AnimInstance = UContextualAnimUtilities::TryGetAnimInstance(GetOwner()))
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Playing Animation. Actor: %s Anim: %s StartTime: %f bSyncPlaybackTime: %d"),
-			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime, bSyncPlaybackTime);
+		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Playing Animation. Actor: %s Anim: %s StartTime: %f"),
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime);
 
 		// Cache AnimInstance so we don't have to look for it in the bindings in subsequent uses.
 		OwnerAnimInstance = AnimInstance;
@@ -151,19 +151,25 @@ void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBas
 			AnimInstance->OnMontageBlendingOut.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnMontageBlendingOut);
 			AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin);
 
-			if (bSyncPlaybackTime)
+			// Sync animation with leader if needed
+
+			if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner()))
 			{
-				if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveMontageInstance())
+				const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset();
+				const FContextualAnimSceneSection* Section = Asset ? Asset->GetSection(Binding->GetSectionIdx()) : nullptr;
+				const bool bShouldSyncAnimations = Section && Section->ShouldSyncAnimations();
+				if (bShouldSyncAnimations)
 				{
-					if (const FContextualAnimSceneBinding* SyncLeader = Bindings.GetSyncLeader())
+					if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveMontageInstance())
 					{
-						if (SyncLeader->GetActor() != GetOwner())
+						const FContextualAnimSceneBinding* SyncLeader = Bindings.GetSyncLeader();
+						if (SyncLeader && SyncLeader->GetActor() != GetOwner() && SyncLeader->GetSectionIdx() == Binding->GetSectionIdx() && SyncLeader->GetAnimSetIdx() == Binding->GetAnimSetIdx())
 						{
 							FAnimMontageInstance* LeaderMontageInstance = SyncLeader->GetAnimMontageInstance();
 							if (LeaderMontageInstance && LeaderMontageInstance->Montage == Bindings.GetAnimTrackFromBinding(*SyncLeader).Animation && MontageInstance->GetMontageSyncLeader() == nullptr)
 							{
-								UE_LOG(LogContextualAnim, VeryVerbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Syncing Animation. Actor: %s Anim: %s StartTime: %f bSyncPlaybackTime: %d"),
-									*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime, bSyncPlaybackTime);
+								UE_LOG(LogContextualAnim, VeryVerbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Syncing Animation. Actor: %s Anim: %s StartTime: %f"),
+									*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime);
 
 								MontageInstance->MontageSync_Follow(LeaderMontageInstance);
 							}
@@ -268,11 +274,15 @@ bool UContextualAnimSceneActorComponent::LateJoinContextualAnimScene(AActor* Act
 		}
 	}
 
-	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinContextualAnimScene Owner: %s Bindings Id: %d Section: %d Asset: %s. Requester: %s Role: %s"),
-		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), Bindings.GetID(), Bindings.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()), *GetNameSafe(Actor), *Role.ToString());
+	// For now when late joining an scene always play animation from first section
+	const int32 SectionIdx = 0;
+	const int32 AnimSetIdx = 0;
+
+	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinContextualAnimScene Owner: %s Bindings Id: %d Asset: %s. Requester: %s Role: %s"),
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), Bindings.GetID(), *GetNameSafe(Bindings.GetSceneAsset()), *GetNameSafe(Actor), *Role.ToString());
 
 	// Add actor to the bindings
-	if (!IsValid(Actor) || !Bindings.BindActorToRole(*Actor, Role))
+	if (!IsValid(Actor) || !Bindings.BindActorToRole(*Actor, Role, SectionIdx, AnimSetIdx))
 	{
 		UE_LOG(LogContextualAnim, Warning, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinContextualAnimScene Failed. Reason: Adding %s to the bindings for role: %s failed!"),
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(Actor), *Role.ToString());
@@ -287,14 +297,10 @@ bool UContextualAnimSceneActorComponent::LateJoinContextualAnimScene(AActor* Act
 		{
 			if (UContextualAnimSceneActorComponent* Comp = OtherBinding.GetSceneActorComponent())
 			{
-				Comp->Bindings.BindActorToRole(*Actor, Role);
+				Comp->Bindings.BindActorToRole(*Actor, Role, SectionIdx, AnimSetIdx);
 			}
 		}
 	}
-
-	// For now when late joining an scene always play animation from first section
-	const int32 SectionIdx = 0;
-	const int32 AnimSetIdx = 0;
 
 	TArray<FContextualAnimWarpPoint> WarpPoints;
 	CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
@@ -324,23 +330,23 @@ void UContextualAnimSceneActorComponent::LateJoinScene(const FContextualAnimScen
 {
 	if (Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinScene Actor: %s Bindings Id: %d Section: %d Asset: %s. Leaving current scene"),
-			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), Bindings.GetID(), Bindings.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinScene Actor: %s Bindings Id: %d Asset: %s. Leaving current scene"), 
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), Bindings.GetID(), *GetNameSafe(Bindings.GetSceneAsset()));
 
 		LeaveScene();
 	}
 
 	if (const FContextualAnimSceneBinding* Binding = InBindings.FindBindingByActor(GetOwner()))
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinScene Actor: %s Role: %s Bindings Id: %d Section: %d Asset: %s"),
-			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *InBindings.GetRoleFromBinding(*Binding).ToString(), InBindings.GetID(), InBindings.GetSectionIdx(), *GetNameSafe(InBindings.GetSceneAsset()));
+		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LateJoinScene Actor: %s Role: %s Bindings Id: %d Asset: %s"), 
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *InBindings.GetRoleFromBinding(*Binding).ToString(), InBindings.GetID(), *GetNameSafe(InBindings.GetSceneAsset()));
 
 		Bindings = InBindings;
 
 		const FContextualAnimTrack* AnimTrack = Bindings.GetSceneAsset()->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*Binding));
 		check(AnimTrack);
 
-		PlayAnimation_Internal(AnimTrack->Animation, 0.f, false);
+		PlayAnimation_Internal(AnimTrack->Animation, 0.f);
 
 		AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
@@ -363,8 +369,8 @@ void UContextualAnimSceneActorComponent::OnRep_LateJoinData()
 {
 	// This is received by the leader of the interaction on every remote client
 
-	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_LateJoinData Owner: %s Bindings Id: %d Section: %d Asset: %s. Requester: %s Role: %s RepCounter: %d"),
-		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), Bindings.GetID(), Bindings.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()), *GetNameSafe(RepLateJoinData.Actor), *RepLateJoinData.Role.ToString(), RepLateJoinData.RepCounter);
+	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_LateJoinData Owner: %s Bindings Id: %d Asset: %s. Requester: %s Role: %s RepCounter: %d"), 
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), Bindings.GetID(), *GetNameSafe(Bindings.GetSceneAsset()), *GetNameSafe(RepLateJoinData.Actor), *RepLateJoinData.Role.ToString(), RepLateJoinData.RepCounter);
 
 	if (!RepLateJoinData.IsValid())
 	{
@@ -381,8 +387,12 @@ void UContextualAnimSceneActorComponent::OnRep_LateJoinData()
 	AActor* Actor = RepLateJoinData.Actor;
 	FName Role = RepLateJoinData.Role;
 
+	// For now when late joining an scene always play animation from first section
+	const int32 SectionIdx = 0;
+	const int32 AnimSetIdx = 0;
+
 	// Add actor to the bindings
-	if (!IsValid(Actor) || !Bindings.BindActorToRole(*Actor, Role))
+	if (!IsValid(Actor) || !Bindings.BindActorToRole(*Actor, Role, SectionIdx, AnimSetIdx))
 	{
 		UE_LOG(LogContextualAnim, Warning, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_LateJoinData Failed. Reason: Adding %s to the bindings for role: %s failed!"),
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(Actor), *Role.ToString());
@@ -397,7 +407,7 @@ void UContextualAnimSceneActorComponent::OnRep_LateJoinData()
 		{
 			if (UContextualAnimSceneActorComponent* Comp = OtherBinding.GetSceneActorComponent())
 			{
-				Comp->Bindings.BindActorToRole(*Actor, Role);
+				Comp->Bindings.BindActorToRole(*Actor, Role, SectionIdx, AnimSetIdx);
 			}
 		}
 	}
@@ -407,7 +417,7 @@ void UContextualAnimSceneActorComponent::OnRep_LateJoinData()
 	{
 		if (UContextualAnimSceneActorComponent* Comp = Binding->GetSceneActorComponent())
 		{
-			Comp->LateJoinScene(Bindings, 0, 0, RepLateJoinData.WarpPoints, RepLateJoinData.ExternalWarpTargets);
+			Comp->LateJoinScene(Bindings, SectionIdx, AnimSetIdx, RepLateJoinData.WarpPoints, RepLateJoinData.ExternalWarpTargets);
 		}
 	}
 }
@@ -526,7 +536,7 @@ void UContextualAnimSceneActorComponent::HandleTransitionSelf(int32 NewSectionId
 	// Play animation
 	const FContextualAnimSceneBinding& Binding = *Bindings.FindBindingByActor(GetOwner());
 	const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
-	PlayAnimation_Internal(AnimTrack.Animation, 0.f, Bindings.ShouldSyncAnimation());
+	PlayAnimation_Internal(AnimTrack.Animation, 0.f);
 
 	AddOrUpdateWarpTargets(NewSectionIdx, NewAnimSetIdx, WarpPoints, ExternalWarpTargets);
 
@@ -590,7 +600,9 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 				TArray<FContextualAnimWarpPoint> WarpPoints;
 				CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
 
-				PlayAnimation_Internal(AnimTrack->Animation, 0.f, false);
+				Bindings.TransitionActorTo(GetOwner(), SectionIdx, AnimSetIdx);
+
+				PlayAnimation_Internal(AnimTrack->Animation, 0.f);
 
 				AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
@@ -650,7 +662,9 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 				const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
 				if (AnimTrack && AnimTrack->Animation)
 				{
-					PlayAnimation_Internal(AnimTrack->Animation, 0.f, false);
+					Bindings.TransitionActorTo(GetOwner(), RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx);
+
+					PlayAnimation_Internal(AnimTrack->Animation, 0.f);
 
 					AddOrUpdateWarpTargets(RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx, RepTransitionSingleActorData.WarpPoints, RepTransitionSingleActorData.ExternalWarpTargets);
 
@@ -742,7 +756,7 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 			// which could be different from the section the other actors are playing.
 			// We should reconsider all that in the future, maybe moving SectionIdx and AnimSetIdx out of the bindings if we want to support that case long term.
 			TArray<FContextualAnimWarpPoint> WarpPoints;
-			CalculateWarpPointsForBindings(InBindings, InBindings.GetSectionIdx(), InBindings.GetAnimSetIdx(), WarpPoints);
+			CalculateWarpPointsForBindings(InBindings, OwnerBinding->GetSectionIdx(), OwnerBinding->GetAnimSetIdx(), WarpPoints);
 
 			JoinScene(InBindings, WarpPoints, ExternalWarpTargets);
 
@@ -1023,15 +1037,15 @@ void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBin
 
 	if (const FContextualAnimSceneBinding* Binding = InBindings.FindBindingByActor(GetOwner()))
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::JoinScene Actor: %s Role: %s InBindings Id: %d Section: %d Asset: %s"),
-			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *InBindings.GetRoleFromBinding(*Binding).ToString(), InBindings.GetID(), InBindings.GetSectionIdx(), *GetNameSafe(InBindings.GetSceneAsset()));
+		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::JoinScene Actor: %s Role: %s InBindings Id: %d Section: %d Asset: %s"), 
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *InBindings.GetRoleFromBinding(*Binding).ToString(), InBindings.GetID(), Binding->GetSectionIdx(), *GetNameSafe(InBindings.GetSceneAsset()));
 
 		AnimsPlayed.Reset();
 
 		Bindings = InBindings;
 
 		const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(*Binding);
-		PlayAnimation_Internal(AnimTrack.Animation, 0.f, Bindings.ShouldSyncAnimation());
+		PlayAnimation_Internal(AnimTrack.Animation, 0.f);
 
 		AddOrUpdateWarpTargets(AnimTrack.SectionIdx, AnimTrack.AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
@@ -1058,7 +1072,7 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 		
 		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::LeaveScene Actor: %s Role: %s Current Bindings Id: %d Section: %d Asset: %s"),
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *Bindings.GetRoleFromBinding(*Binding).ToString(),
-			Bindings.GetID(), Bindings.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
+			Bindings.GetID(), Binding->GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
 
 		if (OwnerAnimInstance.IsValid())
 		{
@@ -1335,7 +1349,6 @@ void UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin(FName NotifyNa
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(BranchingPointNotifyPayload.SequenceAsset), *NotifyName.ToString());
 
 	OnPlayMontageNotifyBeginDelegate.Broadcast(this, NotifyName);
-
 }
 
 void UContextualAnimSceneActorComponent::OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion)
