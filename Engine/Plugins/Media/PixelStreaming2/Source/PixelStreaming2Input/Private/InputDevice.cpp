@@ -111,8 +111,8 @@ namespace UE::PixelStreaming2Input
 
 	void FInputDevice::OnControllerDisconnected(uint8 DeleteControllerId)
 	{
-		FInputDeviceId							DeviceId = INPUTDEVICEID_NONE;
-		FPlatformUserId							PlatformUserId = PLATFORMUSERID_NONE;
+		FInputDeviceId	DeviceId = INPUTDEVICEID_NONE;
+		FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
 		if (!GetPlatformUserAndDevice(DeleteControllerId, DeviceId, PlatformUserId))
 		{
 			return;
@@ -136,5 +136,18 @@ namespace UE::PixelStreaming2Input
 		OutDeviceId = DevicePair.Get<0>();
 		OutPlatformUser = DevicePair.Get<1>();
 		return true;
+	}
+
+	bool FInputDevice::GetControllerIdFromDeviceId(FInputDeviceId DeviceId, uint8& OutControllerId)
+	{
+		for (TPair<uint8, TPair<FInputDeviceId, FPlatformUserId>> InputDevicePair : InputDevices)
+		{
+			if (DeviceId == InputDevicePair.Value.Get<0>())
+			{
+				OutControllerId = InputDevicePair.Key;
+				return true;
+			}
+		}
+		return false;
 	}
 } // namespace UE::PixelStreaming2Input

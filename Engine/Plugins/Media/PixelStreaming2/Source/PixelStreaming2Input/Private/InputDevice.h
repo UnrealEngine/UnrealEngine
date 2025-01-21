@@ -31,6 +31,7 @@ namespace UE::PixelStreaming2Input
 		uint8 OnControllerConnected();
 		void  OnControllerDisconnected(uint8 DeleteControllerId);
 		bool  GetPlatformUserAndDevice(uint8 ControllerId, FInputDeviceId& OutDeviceId, FPlatformUserId& OutPlatformUser);
+		bool  GetControllerIdFromDeviceId(FInputDeviceId DeviceId, uint8& OutControllerId);
 
 		static TSharedPtr<FInputDevice> GetInputDevice();
 

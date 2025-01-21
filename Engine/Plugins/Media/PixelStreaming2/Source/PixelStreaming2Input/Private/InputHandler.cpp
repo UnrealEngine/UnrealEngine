@@ -1386,6 +1386,21 @@ namespace UE::PixelStreaming2Input
 					return;
 				}
 
+				// Check if this gamepad event is specific to a normal gamepad and not an xr gamepad
+				TArray<FKey> GamepadKeys;
+				FInputConverter::GamepadInputToFKey.GenerateValueArray(GamepadKeys);
+				if (GamepadKeys.Find(*Key) != INDEX_NONE)
+				{
+					// This is a gamepad key. We need to check that the gamepad hasn't been disconnected for we've been able to process this analog event
+					uint8 ControllerIndex;
+					if (!FInputDevice::GetInputDevice()->GetControllerIdFromDeviceId(ControllerId, ControllerIndex))
+					{
+						// We're unable to get a platform user and device for this controller id. That means the controllers been disconnected
+						FKeyIt.RemoveCurrent();
+						continue;
+					}
+				}
+
 				// Pass an analog input along the engine's input processing system
 				bool bHandled = MessageHandler->OnControllerAnalog(Key->GetFName(), PLATFORMUSERID_NONE /* Not used */, ControllerId, AnalogValue.Value);
 				UE_LOG(LogPixelStreaming2Input, VeryVerbose, TEXT("TICKED ANALOG Input: ControllerId = %d; KeyName = %s; IsRepeat = %s; AnalogValue = %.4f; Handled = %s; [Queued for Tick()]"), ControllerId.GetId(), *Key->ToString(), bIsRepeat ? TEXT("True") : TEXT("False"), AnalogValue.Value, bHandled ? TEXT("True") : TEXT("False"));
