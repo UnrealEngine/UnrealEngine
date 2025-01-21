@@ -593,6 +593,49 @@ inline int32 GetFirstLightingChannelFromMask(uint8 Mask)
 	return Mask ? FPlatformMath::CountTrailingZeros(Mask) : -1;
 }
 
+/** View / light masking support */
+USTRUCT(BlueprintType)
+struct FViewLightingChannels
+{
+	GENERATED_BODY()
+
+	FViewLightingChannels() :
+		bViewChannel0(true),
+		bViewChannel1(false),
+		bViewChannel2(false),
+		bViewChannel3(false),
+		bViewChannel4(false)
+	{}
+
+	/** View specific lighting channel 0 (enabled by default). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Channels)
+	uint8 bViewChannel0:1;
+
+	/** View specific lighting channel 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Channels)
+	uint8 bViewChannel1:1;
+
+	/** View specific lighting channel 2. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Channels)
+	uint8 bViewChannel2:1;
+
+	/** View specific lighting channel 3. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Channels)
+	uint8 bViewChannel3:1;
+
+	/** View specific lighting channel 4. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Channels)
+	uint8 bViewChannel4:1;
+
+	/** Converts view lighting channels into a bitfield for use in FLightSceneProxy */
+	inline uint8 GetMaskForStruct() const
+	{
+		return (uint8)((bViewChannel0 << 0) | (bViewChannel1 << 1) | (bViewChannel2 << 2) | (bViewChannel3 << 3) | (bViewChannel4 << 4));
+	}
+
+	static inline constexpr uint8 GetMaskDefault() { return 0x1; }
+};
+
 /** 
  * Enumerates available GBufferFormats. 
  * @warning When this enum is updated please update CVarGBufferFormat comments 

@@ -242,6 +242,7 @@ bool FLightSceneInfo::ShouldRenderLight(const FViewInfo& View, bool bOffscreen) 
 	return bLocalVisible
 		// Only render lights with static shadowing for reflection captures, since they are only captured at edit time
 		&& IsInDesiredSceneSubset(View, Proxy)
+		&& (Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask)
 		// Only render lights in the default channel, or if there are any primitives outside the default channel
 		&& (Proxy->GetLightingChannelMask() & GetDefaultLightingChannelMask() || View.bUsesLightingChannels || bOffscreen);
 }

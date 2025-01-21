@@ -1359,6 +1359,7 @@ static void RenderWithTransmittanceVolumePipeline(
 	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 	{
 		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
+			(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()) &&
 			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
@@ -1517,6 +1518,7 @@ static void RenderWithInscatteringVolumePipeline(
 		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 		{
 			if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
+				(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()) &&
 				LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
 			{
 				LightSceneInfoCompact.Add(*LightIt);
@@ -2396,7 +2398,8 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	{
 		// TODO: Use global bounds information..
 		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType))
+		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
+			(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}

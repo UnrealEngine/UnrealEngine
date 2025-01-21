@@ -762,6 +762,11 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 			View->OverridePostProcessSettings(*PostProcessSettings, PostProcessBlendWeight);
 		}
 		View->EndFinalPostprocessSettings(ViewInitOptions);
+
+		if (SceneCaptureComponent)
+		{
+			View->ViewLightingChannelMask = SceneCaptureComponent->ViewLightingChannels.GetMaskForStruct();
+		}
 	}
 
 	return ViewPtrArray;

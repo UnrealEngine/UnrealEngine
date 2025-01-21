@@ -2735,7 +2735,12 @@ void CollectHeterogeneousVolumeMeshBatches(
 	{
 		// TODO: Use global bounds information..
 		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType))
+
+		// TODO: For view / light masking, should we check if the light is visible in any view, instead of just the first view?  What kind of artifacts would
+		// result with mixed settings on views?  For now, we'll assume all views in a family have the same channel mask (true for scene captures where
+		// view / light masks are currently exposed), so this doesn't matter.
+		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
+			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & Views[0].ViewLightingChannelMask))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}
@@ -3835,7 +3840,8 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 	{
 		// TODO: Use global bounds information..
 		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType))
+		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
+			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}

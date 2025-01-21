@@ -1749,6 +1749,9 @@ public:
 	/** Set to false to disable ray tracing on this view.  Use IsRayTracingAllowedForView() function to test for ray tracing, not this bool. */
 	bool bAllowRayTracing = true;
 
+	/** View light masking support.  Some systems assume the same mask setting for all views within a family, with potential artifacts if views use different masks. */
+	uint8 ViewLightingChannelMask = FViewLightingChannels::GetMaskDefault();
+
 	/**  Stereo aspects of the shader pipeline based on this view's shader platform */
 	UE::StereoRenderUtils::FStereoShaderAspects Aspects;
 

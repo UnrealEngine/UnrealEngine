@@ -178,6 +178,10 @@ class ULightComponent : public ULightComponentBase
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Light)
 	FLightingChannels LightingChannels;
 
+	/** View / light masking support.  Controls which views this light should affect. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Light)
+	FViewLightingChannels ViewLightingChannels;
+
 	/** 
 	 * The light function material to be applied to this light.
 	 * Note that only non-lightmapped lights (UseDirectLightMap=False) can have a light function. 
