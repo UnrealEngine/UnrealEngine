@@ -1176,6 +1176,11 @@ void FZenStoreWriter::GetOplogAttachments(TArrayView<FName> PackageNames,
 	{
 		FName PackageName;
 		FUtf8StringView AttachmentKey;
+
+		FAttachmentHashParam(const FName& InPackageName, FUtf8StringView InAttachmentKey)
+		: PackageName(InPackageName), AttachmentKey(InAttachmentKey)
+		{
+		}
 	};
 	TMultiMap<FIoHash, FAttachmentHashParam> AttachmentHashParams;
 	AttachmentHashParams.Reserve(MaximumHashCount);
