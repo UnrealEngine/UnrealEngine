@@ -347,6 +347,18 @@ private:
 	/** Whether we've tried to register tick functions. Reset when they are unregistered. */
 	uint8 bTickFunctionsRegistered:1;
 
+	/** If non-null, physics state creation/destruction is done asynchronously by FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs. */
+	FPhysScene* PhysicsStateAsyncCreationScene;
+	
+	/** Cached pointer to owning actor */
+	mutable AActor* OwnerPrivate;
+
+	/** 
+	 * Pointer to the world that this component is currently registered with. 
+	 * This is only non-NULL when the component is registered.
+	 */
+	UWorld* WorldPrivate;
+
 #if WITH_EDITOR
 	/** During undo/redo it isn't safe to cache owner */
 	uint8 bCanUseCachedOwner:1;
@@ -376,9 +388,6 @@ private:
 
 	/** Whether the component is creating/destroying its physics state asynchronously (or not) */
 	EPhysicsStateAsyncCreationState PhysicsStateAsyncCreationState : 2;
-
-	/** If non-null, physics state creation/destruction is done asynchronously by FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs. */
-	FPhysScene* PhysicsStateAsyncCreationScene;
 
 public:
 
@@ -711,14 +720,6 @@ public:
 #endif // UE_WITH_IRIS
 
 private:
-	/** Cached pointer to owning actor */
-	mutable AActor* OwnerPrivate;
-
-	/** 
-	 * Pointer to the world that this component is currently registered with. 
-	 * This is only non-NULL when the component is registered.
-	 */
-	UWorld* WorldPrivate;
 
 	/** If WorldPrivate isn't set this will determine the world from outers */
 	ENGINE_API UWorld* GetWorld_Uncached() const;

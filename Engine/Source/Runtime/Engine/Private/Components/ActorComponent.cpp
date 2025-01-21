@@ -541,8 +541,8 @@ FTransactionallySafeRWLock UActorComponent::AllUCSModifiedPropertiesLock;
 UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 	: Super(ObjectInitializer)
 	, RegistrationState(EComponentRegistrationState::None)
-	, PhysicsStateAsyncCreationState(EPhysicsStateAsyncCreationState::None)
 	, PhysicsStateAsyncCreationScene(nullptr)
+	, PhysicsStateAsyncCreationState(EPhysicsStateAsyncCreationState::None)
 {
 	// OwnerPrivate must be valid until destruction, even after aborting.
 	UE_AUTORTFM_OPEN_NO_VALIDATION
