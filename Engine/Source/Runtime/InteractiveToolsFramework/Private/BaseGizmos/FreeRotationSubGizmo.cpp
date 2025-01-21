@@ -184,7 +184,7 @@ bool UFreeRotationSubGizmo::ClickDrag_IncrementalSphereBound(const FInputDeviceR
 	{
 		return false;
 	}
-	double RotationAngle = acos(ToLastSpherePoint.Dot(ToCurrentSpherePoint));
+	double RotationAngle = UE::Geometry::AngleR(ToLastSpherePoint, ToCurrentSpherePoint);
 	
 	// Apply the new transform to the transform source
 	FTransform CurrentTransform = TransformSource->GetTransform();
