@@ -24,7 +24,7 @@ public:
 
 private:
 	/** Set the active production of the production project settings */
-	void SetActiveProduction(FName ProductionName);
+	void SetActiveProduction(FGuid ProductionID);
 
 	/** Get the name of the currently active production */
 	FText GetActiveProductionName() const;

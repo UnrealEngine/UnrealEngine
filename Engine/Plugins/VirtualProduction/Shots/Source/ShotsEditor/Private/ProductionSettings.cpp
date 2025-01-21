@@ -20,11 +20,15 @@ namespace UE::Shots::ProductionSettings::Private
 };
 
 FCinematicProduction::FCinematicProduction()
-	: ProductionName(TEXT(""))
+	: ProductionName()
 	, DefaultDisplayRate(FFrameRate(24, 1))
 	, DefaultStartFrame(0)
 	, SubsequencePriority(ESubsequencePriority::BottomUp)
 {
+	if (!ProductionID.IsValid())
+	{
+		ProductionID = FGuid::NewGuid();
+	}
 }
 
 FName UProductionSettings::GetContainerName() const
@@ -69,11 +73,11 @@ void UProductionSettings::PostInitProperties()
 	FString LoadedProductionName;
 	if (GConfig->GetString(*ConfigSection, *PropertyName, LoadedProductionName, GEditorPerProjectIni))
 	{
-		ActiveProductionName = *LoadedProductionName;
+		ActiveProductionName = LoadedProductionName;
 	}
 	else
 	{
-		ActiveProductionName = NAME_None;
+		ActiveProductionName = FString(TEXT(""));
 	}
 
 	// Initialize the active production based on the serialized active production name
@@ -168,6 +172,7 @@ void UProductionSettings::OverrideSubsequenceHierarchicalBias()
 		const FString HBiasPropertyName = GET_MEMBER_NAME_CHECKED(FMovieSceneSectionParameters, HierarchicalBias).ToString();
 
 		GConfig->SetString(*SubSectionClassPath, *ParametersPropertyName, *FString::Printf(TEXT("(%s=%d)"), *HBiasPropertyName, HierarchicalBiasValue), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
 
 		// Update the CDO for the MovieScene SubSection so that new objects will use the new value 
 		UMovieSceneSubSection* SubSectionCDO = GetMutableDefault<UMovieSceneSubSection>();
@@ -187,19 +192,7 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		{
 			// Make sure the production name is unique
 			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty->GetFName().ToString());
-			FCinematicProduction& NewProduction = Productions[ArrayIndex];
-
-			const FName NameTemplate = TEXT("New Production");
-			FName WorkingName = NameTemplate;
-			int32 Suffix = 1;
-
-			while (Productions.ContainsByPredicate([WorkingName](const FCinematicProduction& Other) { return Other.ProductionName == WorkingName; }))
-			{
-				WorkingName = *(FString::Printf(TEXT("%s %d"), *NameTemplate.ToString(), Suffix));
-				Suffix++;
-			}
-
-			NewProduction.ProductionName = WorkingName;
+			Productions[ArrayIndex].ProductionName = GetUniqueProductionName();
 		}
 		else
 		{
@@ -213,6 +206,8 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 				OverrideDefaultDisplayRate();
 			}
 		}
+
+		ProductionListChangedDelegate.Broadcast();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FCinematicProduction, ProductionName))
 	{
@@ -244,25 +239,237 @@ void UProductionSettings::OnLevelSequenceSettingChanged(UObject* Object, struct 
 	}
 }
 
-void UProductionSettings::SetActiveProduction(FName ProductionName)
+void UProductionSettings::AddProduction()
 {
-	// Find and set the active production based on the input production name
-	ActiveProduction = Productions.FindByPredicate([ProductionName](const FCinematicProduction& Other) { return Other.ProductionName == ProductionName; });
+	const int32 ArrayIndex = Productions.Add(FCinematicProduction());
+
+	TryUpdateDefaultConfigFile();
+
+	ProductionListChangedDelegate.Broadcast();
+}
+
+void UProductionSettings::DeleteProduction(FGuid ProductionID)
+{
+	if (!ProductionID.IsValid())
+	{
+		return;
+	}
+
+	int32 IndexToDelete = Productions.IndexOfByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+
+	if (IndexToDelete != INDEX_NONE)
+	{
+		// Determine whether this was the active production before removing it
+		const bool bIsActiveProduction = IsActiveProduction(ProductionID);
+
+		Productions.RemoveAt(IndexToDelete);
+
+		if (bIsActiveProduction)
+		{
+			ActiveProduction = nullptr;
+			SetActiveProductionName();
+
+			// This will restore the level sequence project setting to its original default setting (before any production overrode it)
+			OverrideDefaultDisplayRate();
+		}
+
+		TryUpdateDefaultConfigFile();
+
+		ProductionListChangedDelegate.Broadcast();
+	}
+}
+
+void UProductionSettings::RenameProduction(FGuid ProductionID, FString NewName)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->ProductionName = NewName;
+		SetActiveProductionName();
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+const FCinematicProduction* UProductionSettings::GetProduction(FGuid ProductionID) const
+{
+	if (!ProductionID.IsValid())
+	{
+		return nullptr;
+	}
+
+	return Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+}
+
+FCinematicProduction* UProductionSettings::GetActiveProduction() const
+{
+	return ActiveProduction;
+}
+
+void UProductionSettings::SetActiveProduction(FGuid ProductionID)
+{
+	ActiveProduction = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
 	SetActiveProductionName();
 
 	// Apply the overrides based on the new active production (even if it is None, because some properties will be reset to default)
 	ApplySequencerSettingOverrides();
 }
 
+bool UProductionSettings::IsActiveProduction(FGuid ProductionID) const
+{
+	if (ActiveProduction && ProductionID.IsValid())
+	{
+		return (ProductionID == ActiveProduction->ProductionID);
+	}
+	return false;
+}
+
+FFrameRate UProductionSettings::GetActiveDisplayRate() const
+{
+	if (ActiveProduction)
+	{
+		return ActiveProduction->DefaultDisplayRate;
+	}
+
+	// If there is no active production, return the current level sequence project setting instead
+	const ULevelSequenceProjectSettings* const LevelSequenceSettings = GetDefault<ULevelSequenceProjectSettings>();
+
+	FFrameRate DefaultSetting;
+	TryParseString(DefaultSetting, *LevelSequenceSettings->DefaultDisplayRate);
+
+	return DefaultSetting;
+}
+
+int32 UProductionSettings::GetActiveStartFrame() const
+{
+	if (ActiveProduction)
+	{
+		return ActiveProduction->DefaultStartFrame;
+	}
+
+	// If there is no active production, compute the equivalent frame number from the current movie scene tools project setting instead
+	const UMovieSceneToolsProjectSettings* const MovieSceneToolsSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+	const double StartTimeInSeconds = MovieSceneToolsSettings->DefaultStartTime;
+
+	FFrameRate DefaultFrameRate = GetActiveDisplayRate();
+	return DefaultFrameRate.AsFrameNumber(StartTimeInSeconds).Value;
+}
+
+ESubsequencePriority UProductionSettings::GetActiveSubsequencePriority() const
+{
+	using namespace UE::Shots::ProductionSettings::Private;
+
+	if (ActiveProduction)
+	{
+		return ActiveProduction->SubsequencePriority;
+	}
+
+	// If there is no active production, return the value based on the current movie scene subsection setting
+	const UMovieSceneSubSection* const SubSectionCDO = GetDefault<UMovieSceneSubSection>();
+
+	if (SubSectionCDO->Parameters.HierarchicalBias == TopDownHBiasValue)
+	{
+		return ESubsequencePriority::TopDown;
+	}
+	return ESubsequencePriority::BottomUp;
+}
+
+void UProductionSettings::SetDisplayRate(FGuid ProductionID, FFrameRate DisplayRate)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->DefaultDisplayRate = DisplayRate;
+
+		if (IsActiveProduction(ProductionID))
+		{
+			OverrideDefaultDisplayRate();
+			OverrideDefaultStartTime();
+		}
+
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::SetStartFrame(FGuid ProductionID, int32 StartFrame)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->DefaultStartFrame = StartFrame;
+
+		if (IsActiveProduction(ProductionID))
+		{
+			OverrideDefaultStartTime();
+		}
+
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::SetSubsequencePriority(FGuid ProductionID, ESubsequencePriority Priority)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->SubsequencePriority = Priority;
+
+		if (IsActiveProduction(ProductionID))
+		{
+			OverrideSubsequenceHierarchicalBias();
+		}
+
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::SetActiveDisplayRate(FFrameRate DisplayRate)
+{
+	if (ActiveProduction)
+	{
+		SetDisplayRate(ActiveProduction->ProductionID, DisplayRate);
+	}
+}
+
+void UProductionSettings::SetActiveStartFrame(int32 StartFrame)
+{
+	if (ActiveProduction)
+	{
+		SetStartFrame(ActiveProduction->ProductionID, StartFrame);
+	}
+}
+
+void UProductionSettings::SetActiveSubsequencePriority(ESubsequencePriority Priority)
+{
+	if (ActiveProduction)
+	{
+		SetSubsequencePriority(ActiveProduction->ProductionID, Priority);
+	}
+}
+
 void UProductionSettings::SetActiveProductionName()
 {
-	ActiveProductionName = ActiveProduction ? ActiveProduction->ProductionName : NAME_None;
+	ActiveProductionName = ActiveProduction ? ActiveProduction->ProductionName : FString(TEXT(""));
 
 	const FString ConfigSection = UProductionSettings::StaticClass()->GetPathName();
 	const FString PropertyName = GET_MEMBER_NAME_CHECKED(UProductionSettings, ActiveProductionName).ToString();
 
-	GConfig->SetString(*ConfigSection, *PropertyName, *ActiveProductionName.ToString(), GEditorPerProjectIni);
+	GConfig->SetString(*ConfigSection, *PropertyName, *ActiveProductionName, GEditorPerProjectIni);
 	GConfig->Flush(false, GEditorPerProjectIni);
+}
+
+FString UProductionSettings::GetUniqueProductionName() const
+{
+	const FText NameTemplate = LOCTEXT("NewProductionText", "New Production");
+	FString WorkingName = NameTemplate.ToString();
+	int32 Suffix = 1;
+
+	while (Productions.ContainsByPredicate([WorkingName](const FCinematicProduction& Other) { return Other.ProductionName == WorkingName; }))
+	{
+		WorkingName = FString::Printf(TEXT("%s %d"), *NameTemplate.ToString(), Suffix);
+		Suffix++;
+	}
+
+	return WorkingName;
 }
 
 #undef LOCTEXT_NAMESPACE

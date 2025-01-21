@@ -66,7 +66,7 @@ TSharedRef<SWidget> FProductionSettingsCustomization::BuildProductionNameMenu()
 		FText::FromName(NoActiveProductionName),
 		FText::FromName(NoActiveProductionName),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateRaw(this, &FProductionSettingsCustomization::SetActiveProduction, NoActiveProductionName)),
+		FUIAction(FExecuteAction::CreateRaw(this, &FProductionSettingsCustomization::SetActiveProduction, FGuid())),
 		NAME_None,
 		EUserInterfaceActionType::None
 	);
@@ -74,19 +74,13 @@ TSharedRef<SWidget> FProductionSettingsCustomization::BuildProductionNameMenu()
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
 
 	// Add a menu option with the production name for each production available in this project
-	TArray<FName> ProductionNames;
 	for (const FCinematicProduction& Production : ProductionSettings->Productions)
 	{
-		ProductionNames.Add(Production.ProductionName);
-	}
-
-	for (FName Name : ProductionNames)
-	{
 		MenuBuilder.AddMenuEntry(
-			FText::FromName(Name),
-			FText::FromName(Name),
+			FText::FromString(Production.ProductionName),
+			FText::FromString(Production.ProductionName),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateRaw(this, &FProductionSettingsCustomization::SetActiveProduction, Name)),
+			FUIAction(FExecuteAction::CreateRaw(this, &FProductionSettingsCustomization::SetActiveProduction, Production.ProductionID)),
 			NAME_None,
 			EUserInterfaceActionType::None
 		);
@@ -98,13 +92,17 @@ TSharedRef<SWidget> FProductionSettingsCustomization::BuildProductionNameMenu()
 FText FProductionSettingsCustomization::GetActiveProductionName() const
 {
  	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	return FText::FromName(ProductionSettings->ActiveProductionName);
+	if (ProductionSettings->ActiveProductionName.IsEmpty())
+	{
+		return FText::FromName(NAME_None);
+	}
+	return FText::FromString(ProductionSettings->ActiveProductionName);
 }
 
-void FProductionSettingsCustomization::SetActiveProduction(FName ProductionName)
+void FProductionSettingsCustomization::SetActiveProduction(FGuid ProductionID)
 {
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	ProductionSettings->SetActiveProduction(ProductionName);
+	ProductionSettings->SetActiveProduction(ProductionID);
 
 	// The active production influences whether certain sequencer settings are writable or read-only.
 	// This forces the details view of the other sequencer settings categories to refresh immediately to respect the new property flags.

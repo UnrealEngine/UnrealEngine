@@ -7,6 +7,8 @@
 
 #include "ProductionSettings.generated.h"
 
+DECLARE_MULTICAST_DELEGATE(FOnProductionListChanged);
+
 /**
  * Options for determining the hierarchical bias of subsequences
  */
@@ -29,7 +31,7 @@ public:
 	FCinematicProduction();
 
 	UPROPERTY(config, EditAnywhere, Category = "Default")
-	FName ProductionName;
+	FString ProductionName;
 
 	/** The default frame rate to set for new Level Sequences */
 	UPROPERTY(config, EditAnywhere, Category = "Default")
@@ -42,6 +44,10 @@ public:
 	/** Controls whether subsequences override parent sequences, or vice versa */
 	UPROPERTY(config, EditAnywhere, Category = "Default")
 	ESubsequencePriority SubsequencePriority = ESubsequencePriority::BottomUp;
+
+	/** Unique ID of the production */
+	UPROPERTY(meta=(IgnoreForMemberInitializationTest))
+	FGuid ProductionID;
 };
 
 /**
@@ -66,8 +72,59 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 
-	/** Sets the active production based on the input production name */
-	void SetActiveProduction(FName ProductionName);
+	/** Adds a new production to the list */
+	void AddProduction();
+
+	/** Removes the production matching the input ID from the list */
+	void DeleteProduction(FGuid ProductionID);
+
+	/** Renames the production matching the input ID */
+	void RenameProduction(FGuid ProductionID, FString NewName);
+
+	/** Returns a pointer to the production matching the input ID */
+	const FCinematicProduction* GetProduction(FGuid ProductionID) const;
+
+	/** Returns a pointer to the active production */
+	FCinematicProduction* GetActiveProduction() const;
+
+	/** Sets the active production based on the input production ID */
+	void SetActiveProduction(FGuid ProductionID);
+
+	/** Returns true if the input production ID matches the ID of the active production */
+	bool IsActiveProduction(FGuid ProductionID) const;
+
+	/** Returns the DefaultDisplayRate of the active production, or the underlying level sequence setting if there is no active production */
+	FFrameRate GetActiveDisplayRate() const;
+
+	/** Returns the DefaultStartFrame of the active production, or the value based on the underlying movie scene tools setting if there is no active production */
+	int32 GetActiveStartFrame() const;
+
+	/** Returns the SubsequencePriority of the active production, or the default config value if there is no active production */
+	ESubsequencePriority GetActiveSubsequencePriority() const;
+
+	/** Sets the DefaultDisplayRate of the production matching the input ID */
+	void SetDisplayRate(FGuid ProductionID, FFrameRate DisplayRate);
+
+	/** Sets the DefaultStartFrame of the production matching the input ID */
+	void SetStartFrame(FGuid ProductionID, int32 StartFrame);
+
+	/** Sets the SubsequencePriority of the production matching the input ID */
+	void SetSubsequencePriority(FGuid ProductionID, ESubsequencePriority Priority);
+
+	/** Sets the DefaultDisplayRate of the active production */
+	void SetActiveDisplayRate(FFrameRate DisplayRate);
+
+	/** Sets the DefaultStartFrame of the active production */
+	void SetActiveStartFrame(int32 StartFrame);
+
+	/** Sets the SubsequencePriority of the active production */
+	void SetActiveSubsequencePriority(ESubsequencePriority Priority);
+
+	/** Returns a new unique production name */
+	FString GetUniqueProductionName() const;
+
+	/** Returns the delegate that broadcasts when a production is added/removed */
+	FOnProductionListChanged& OnProductionListChanged() { return ProductionListChangedDelegate; }
 
 private:
 	/** Callback when a property of ULevelSequenceProjectSettings has changed */
@@ -91,7 +148,7 @@ private:
 public:
 	/** Name of the active production */
 	UPROPERTY(VisibleAnywhere, Category = "Default", meta=(DisplayName="Active Production"))
-	FName ActiveProductionName;
+	FString ActiveProductionName;
 
 	/** List of available productions in this project */
 	UPROPERTY(config, EditAnywhere, Category = "Default")
@@ -107,4 +164,7 @@ private:
 	/** Original tooltip text for sequencer settings */
 	FString OriginalDefaultDisplayRateTooltip;
 	FString OriginalDefaultStartTimeTooltip;
+
+	/** Delegate that broadcasts when a production is added/removed */
+	FOnProductionListChanged ProductionListChangedDelegate;
 };
