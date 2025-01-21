@@ -520,6 +520,16 @@ FOutputDeviceRedirector::FOutputDeviceRedirector()
 {
 }
 
+static bool GWasGLogDestroyed = false;
+
+FOutputDeviceRedirector::~FOutputDeviceRedirector()
+{
+	if (this == FOutputDeviceRedirector::Get())
+	{
+		GWasGLogDestroyed = true;
+	}
+}
+
 FOutputDeviceRedirector* FOutputDeviceRedirector::Get()
 {
 	static FOutputDeviceRedirector Singleton;
@@ -816,5 +826,5 @@ bool FOutputDeviceRedirector::IsBacklogEnabled() const
 
 CORE_API FOutputDeviceRedirector* GetGlobalLogSingleton()
 {
-	return FOutputDeviceRedirector::Get();
+	return GWasGLogDestroyed ? nullptr : FOutputDeviceRedirector::Get();
 }

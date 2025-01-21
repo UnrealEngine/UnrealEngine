@@ -53,6 +53,9 @@ class FOutputDeviceRedirector final : public FOutputDevice
 public:
 	/** Initialization constructor. */
 	CORE_API FOutputDeviceRedirector();
+	
+	/** Destructor **/
+	CORE_API ~FOutputDeviceRedirector();
 
 	/** Get the GLog singleton. */
 	static CORE_API FOutputDeviceRedirector* Get();
