@@ -6,6 +6,7 @@
 #include "Templates/SharedPointer.h"
 
 class FCustomizableObjectEditorLogger;
+class ICustomizableObjectDebugger;
 class ICustomizableObjectEditor;
 class ICustomizableObjectInstanceEditor;
 class IToolkitHost;
