@@ -249,18 +249,22 @@ namespace UE
 	static const FName NAME_IDOMapKey(ANSITEXTVIEW("Key"));
 	static const FName NAME_IDOMapValue(ANSITEXTVIEW("Value"));
 
+	static void OnInstanceDataObjectSupportChanged(IConsoleVariable*);
+
 	bool bEnableIDOSupport = true;
 	FAutoConsoleVariableRef EnableIDOSupportCVar(
 		TEXT("IDO.Enable"),
 		bEnableIDOSupport,
-		TEXT("Allows an IDO to be created for an object if its class has support.")
+		TEXT("Allows an IDO to be created for an object if its class has support."),
+		FConsoleVariableDelegate::CreateStatic(OnInstanceDataObjectSupportChanged)
 	);
 
 	bool bEnableIDOSupportOnEveryObject = false;
 	FAutoConsoleVariableRef EnableIDOSupportOnEveryObjectCVar(
 		TEXT("IDO.EnableOnEveryObject"),
 		bEnableIDOSupportOnEveryObject,
-		TEXT("Allows an IDO to be created for every object.")
+		TEXT("Allows an IDO to be created for every object."),
+		FConsoleVariableDelegate::CreateStatic(OnInstanceDataObjectSupportChanged)
 	);
 
 	FString ExcludedLoosePropertyTypesVar = TEXT("VerseFunctionProperty");
@@ -301,11 +305,6 @@ namespace UE
 			return false;
 		}
 
-		if (bEnableIDOSupportOnEveryObject)
-		{
-			return true;
-		}
-
 		if (IsInstanceDataObject(InObject))
 		{
 			return true;
@@ -326,7 +325,7 @@ namespace UE
 
 		//@todo FH: change to check trait when available or use config object
 		const UClass* ObjClass = InObject->GetClass();
-		if (!ObjClass->CanCreateInstanceDataObject())
+		if (!IsInstanceDataObjectSupportEnabledForClass(ObjClass))
 		{
 			return false;
 		}
@@ -360,6 +359,23 @@ namespace UE
 		}
 
 		return true;
+	}
+
+	bool IsInstanceDataObjectSupportEnabledForClass(const UClass* Class)
+	{
+		return bEnableIDOSupport && (bEnableIDOSupportOnEveryObject || Class->CanCreateInstanceDataObject());
+	}
+
+	static void OnInstanceDataObjectSupportChanged(IConsoleVariable*)
+	{
+		// The reference token stream is dependent on the return value of IsInstanceDataObjectSupportEnabledForClass.
+		TArray<UClass*> AllClasses;
+		AllClasses.Add(UObject::StaticClass());
+		GetDerivedClasses(UObject::StaticClass(), AllClasses);
+		for (UClass* Class : AllClasses)
+		{
+			Class->AssembleReferenceTokenStream(/*bForce*/ true);
+		}
 	}
 
 	bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ImportClass)

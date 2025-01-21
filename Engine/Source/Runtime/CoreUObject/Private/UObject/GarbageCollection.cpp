@@ -40,6 +40,7 @@
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "UObject/GarbageCollectionTesting.h"
+#include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/ExpandingChunkedList.h"
@@ -6729,7 +6730,7 @@ static UE::GC::ObjectAROFn GetARO(UClass* Class)
 	UE::GC::ObjectAROFn ARO = Class->CppClassStaticFunctions.GetAddReferencedObjects();
 	check(ARO != nullptr);
 #if WITH_EDITORONLY_DATA
-	return ARO != &UObject::AddReferencedObjects || Class->CanCreateInstanceDataObject() ? ARO : nullptr;
+	return ARO != &UObject::AddReferencedObjects || UE::IsInstanceDataObjectSupportEnabledForClass(Class) ? ARO : nullptr;
 #else
 	return ARO != &UObject::AddReferencedObjects ? ARO : nullptr;
 #endif
