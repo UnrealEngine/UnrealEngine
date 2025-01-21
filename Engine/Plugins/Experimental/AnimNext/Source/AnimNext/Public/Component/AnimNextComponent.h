@@ -9,6 +9,8 @@
 #include "TraitCore/TraitEvent.h"
 #include "Variables/IAnimNextVariableProxyHost.h"
 #include "Module/AnimNextModuleInitMethod.h"
+#include "Module/ModuleTaskContext.h"
+#include "Module/TaskRunLocation.h"
 
 #include "AnimNextComponent.generated.h"
 
@@ -192,6 +194,9 @@ public:
 	// Enable or disable debug drawing. Note only works in builds with UE_ENABLE_DEBUG_DRAWING enabled
 	UFUNCTION(BlueprintCallable, Category = "AnimNext")
 	ANIMNEXT_API void ShowDebugDrawing(bool bShowDebugDrawing);
+
+	// Queue a task to run during execution 
+	ANIMNEXT_API void QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
 
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued

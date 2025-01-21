@@ -9,6 +9,7 @@
 #include "Module/ModuleTickFunction.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
+#include "Module/TaskRunLocation.h"
 #include "AnimNextWorldSubsystem.generated.h"
 
 class UAnimNextComponent;

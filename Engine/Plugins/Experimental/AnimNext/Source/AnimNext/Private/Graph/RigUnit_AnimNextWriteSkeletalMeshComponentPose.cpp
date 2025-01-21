@@ -7,6 +7,7 @@
 #include "Component/SkinnedMeshComponentExtensions.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextWriteSkeletalMeshComponentPose)
 
@@ -18,36 +19,47 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 
 	using namespace UE::AnimNext;
 
-	if(SkeletalMeshComponent == nullptr)
+	USkeletalMeshComponent* OutputComponent = SkeletalMeshComponent;
+
+	// Defer to module component if no component is supplied
+	if(OutputComponent == nullptr)
+	{
+		const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
+		FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
+		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+		OutputComponent = ComponentReference.GetComponent();
+	}
+
+	if(OutputComponent == nullptr)
 	{
 		return;
 	}
-	
+
 	if(!Pose.LODPose.IsValid())
 	{
 		return;
 	}
 
-	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
+	USkeletalMesh* SkeletalMesh = OutputComponent->GetSkeletalMeshAsset();
 	if(SkeletalMesh == nullptr)
 	{
 		return;
 	}
 
 	// We cannot write to the skeletal mesh component if it is using anim BP
-	if(SkeletalMeshComponent->bEnableAnimation)
+	if(OutputComponent->bEnableAnimation)
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("AnimNext: Could not write to skeletal mesh component - bEnableAnimation is true"))
 		return;
 	}
 
-	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMeshComponent);
+	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(OutputComponent);
 	const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
 
 	FMemMark MemMark(FMemStack::Get());
 
 	// TODO: The LOD level we got here is not guaranteed to be stable. We should find another way to get/bind the skeletal mesh component's LOD level.
-	const int32 SkeletalMeshComponentLODLevel = SkeletalMeshComponent->GetPredictedLODLevel();
+	const int32 SkeletalMeshComponentLODLevel = OutputComponent->GetPredictedLODLevel();
 	const int32 PoseLODLevel = Pose.LODPose.LODLevel;
 
 	TArray<FTransform, TMemStackAllocator<>> LocalSpaceTransforms;
@@ -74,14 +86,14 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	// Map LOD pose into local-space scratch buffer
 	FGenerationTools::RemapPose(Pose.LODPose, LocalSpaceTransforms);
 
-	SkeletalMeshComponent->AnimCurves.CopyFrom(Pose.Curves);
+	OutputComponent->AnimCurves.CopyFrom(Pose.Curves);
 
 	// Attributes require remapping since the indices are LOD indices and we want mesh indices
-	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, SkeletalMeshComponent->GetEditableCustomAttributes());
+	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, OutputComponent->GetEditableCustomAttributes());
 
 	// Convert and dispatch to renderer
 	UE::Anim::FSkinnedMeshComponentExtensions::CompleteAndDispatch(
-		SkeletalMeshComponent,
+		OutputComponent,
 		RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap(),
 		RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel), // Based on the LOD level of the skeletal mesh component
 		LocalSpaceTransforms);

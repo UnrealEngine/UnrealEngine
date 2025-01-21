@@ -9,7 +9,7 @@
 #include "RigUnit_MakeReferencePoseFromSkeletalMeshComponent.generated.h"
 
 /** Makes a reference pose from a skeletal mesh component */
-USTRUCT(meta=(DisplayName="Make Reference Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
+USTRUCT(meta=(DisplayName="Make Reference Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port", RequiredComponents="AnimNextSkeletalMeshComponentReferenceComponent"))
 struct FRigUnit_MakeReferencePoseFromSkeletalMeshComponent : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
@@ -23,7 +23,7 @@ struct FRigUnit_MakeReferencePoseFromSkeletalMeshComponent : public FRigUnit_Ani
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, Output))
 	FAnimNextGraphReferencePose ReferencePose;
 
-	// Mesh to use to generate the reference pose
+	// Mesh to use to generate the reference pose. If this is not supplied, then the first skeletal mesh component of the current actor will be used
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 

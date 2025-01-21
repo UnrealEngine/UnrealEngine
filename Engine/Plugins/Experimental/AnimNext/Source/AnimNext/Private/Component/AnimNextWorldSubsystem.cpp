@@ -107,6 +107,8 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 			case FModulePendingAction::EType::ReleaseHandle:
 				if (IsValidHandle(PendingAction.Handle))
 				{
+					FAnimNextModuleInstance& Instance = Instances.Get(PendingAction.Handle);
+					Instance.Uninitialize();
 					Instances.Release(PendingAction.Handle);
 				}
 				break;

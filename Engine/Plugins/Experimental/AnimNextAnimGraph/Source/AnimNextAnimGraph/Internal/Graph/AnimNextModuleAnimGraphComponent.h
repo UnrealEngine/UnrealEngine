@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Injection/InjectionInfo.h"
-#include "Module/ModuleInstanceComponent.h"
+#include "Module/AnimNextModuleInstanceComponent.h"
 #include "AnimNextModuleAnimGraphComponent.generated.h"
 
 struct FAnimNextGraphInstance;

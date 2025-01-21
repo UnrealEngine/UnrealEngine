@@ -5,7 +5,7 @@
 #include "InjectionInfo.h"
 #include "DataInterface/AnimNextDataInterfaceHost.h"
 #include "Injection/InjectionRequest.h"
-#include "Module/ModuleInstanceComponent.h"
+#include "Module/AnimNextModuleInstanceComponent.h"
 #include "AnimNextModuleInjectionComponent.generated.h"
 
 namespace UE::AnimNext
@@ -28,7 +28,7 @@ struct FAnimNextModuleInjectionComponent : public FAnimNextModuleInstanceCompone
 
 private:
 	// FAnimNextModuleInstanceComponent interface
-	virtual void OnInitialize(FAnimNextModuleInstance& InOwnerInstance) override;
+	virtual void OnInitialize() override;
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 
 	void OnInjectionEvent(UE::AnimNext::FInjection_InjectEvent& InEvent);

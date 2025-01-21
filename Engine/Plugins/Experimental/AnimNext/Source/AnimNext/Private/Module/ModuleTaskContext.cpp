@@ -20,4 +20,19 @@ void FModuleTaskContext::QueueInputTraitEvent(FAnimNextTraitEventPtr Event) cons
 	ModuleInstance->QueueInputTraitEvent(MoveTemp(Event));
 }
 
+void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FAnimNextModuleInstanceComponent&)> InFunction) const
+{
+	FModuleWriteGuard Guard(ModuleInstance);
+
+	FName ComponentName = InComponentType->GetFName();
+	uint32 ComponentNameHash = GetTypeHash(ComponentName);
+	FAnimNextModuleInstanceComponent* Component = ModuleInstance->TryGetComponent(ComponentNameHash, ComponentName);
+	if(Component == nullptr)
+	{
+		return;
+	}
+
+	InFunction(*Component);
+}
+
 }

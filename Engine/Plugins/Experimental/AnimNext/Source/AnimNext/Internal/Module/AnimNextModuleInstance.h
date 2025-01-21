@@ -11,7 +11,7 @@
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Module/ModuleHandle.h"
-#include "Module/ModuleInstanceComponent.h"
+#include "Module/AnimNextModuleInstanceComponent.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Module/AnimNextModuleInitMethod.h"
 
@@ -130,7 +130,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 #endif
 
 	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
-	static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
+	ANIMNEXT_API static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
 	// Get the names of all available module names
 	static void GetModuleEventNames(TArray<FString>& OutNames, bool bIncludeInternal = false);
@@ -150,6 +150,9 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 private:
 	// Setup the entry
 	void Initialize();
+
+	// Tear-down the entry
+	void Uninitialize();
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();

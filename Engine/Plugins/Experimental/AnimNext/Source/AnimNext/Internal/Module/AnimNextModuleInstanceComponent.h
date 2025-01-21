@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ModuleInstanceComponent.generated.h"
+#include "AnimNextModuleInstanceComponent.generated.h"
 
 struct FAnimNextModuleInstance;
 struct FAnimNextTraitEvent;
@@ -23,6 +23,7 @@ struct FAnimNextModuleInstanceComponent
 	virtual ~FAnimNextModuleInstanceComponent() {}
 
 	ANIMNEXT_API void Initialize(FAnimNextModuleInstance& InOwnerInstance);
+	ANIMNEXT_API void Uninitialize();
 
 	// Returns the owning module instance this component lives on
 	FAnimNextModuleInstance& GetModuleInstance() { return *OwnerInstance; }
@@ -30,8 +31,12 @@ struct FAnimNextModuleInstanceComponent
 	// Returns the owning module instance this component lives on
 	const FAnimNextModuleInstance& GetModuleInstance() const { return *OwnerInstance; }
 
-	// Called when the component is first created to initialize it
-	virtual void OnInitialize(FAnimNextModuleInstance& InOwnerInstance) {}
+	// Called when the component is first created to initialize it.
+	// This can occur on module initialize or lazily during execution.
+	virtual void OnInitialize() {}
+
+	// Called when the component is destroyed. Once created, components persist until the module instance is destroyed.
+	virtual void OnUninitialize() {}
 
 	// Called during module execution for any events to be handled
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) {}
@@ -40,7 +45,6 @@ struct FAnimNextModuleInstanceComponent
 	virtual void OnEndExecution(float InDeltaTime) {}
 
 private:
-
 	// The owning module instance this component lives on
 	FAnimNextModuleInstance* OwnerInstance = nullptr;
 

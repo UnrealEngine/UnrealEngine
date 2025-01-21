@@ -1,10 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Module/ModuleInstanceComponent.h"
+#include "Module/AnimNextModuleInstanceComponent.h"
 
 void FAnimNextModuleInstanceComponent::Initialize(FAnimNextModuleInstance& InOwnerInstance)
 {
 	OwnerInstance = &InOwnerInstance;
 
-	OnInitialize(InOwnerInstance);
+	OnInitialize();
+}
+
+void FAnimNextModuleInstanceComponent::Uninitialize()
+{
+	OnUninitialize();
+
+	OwnerInstance = nullptr;
 }

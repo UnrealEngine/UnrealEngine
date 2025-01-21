@@ -6,6 +6,7 @@
 #include "GenerationTools.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_MakeReferencePoseFromSkeletalMeshComponent)
 
@@ -17,10 +18,21 @@ FRigUnit_MakeReferencePoseFromSkeletalMeshComponent_Execute()
 
 	using namespace UE::AnimNext;
 
-	if(SkeletalMeshComponent == nullptr)
+	USkeletalMeshComponent* InputComponent = SkeletalMeshComponent;
+
+	// Defer to module component if no component is supplied
+	if(InputComponent == nullptr)
+	{
+		const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
+		FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
+		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+		InputComponent = ComponentReference.GetComponent();
+	}
+
+	if(InputComponent == nullptr)
 	{
 		return;
 	}
 
-	ReferencePose.ReferencePose = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMeshComponent);
+	ReferencePose.ReferencePose = FDataRegistry::Get()->GetOrGenerateReferencePose(InputComponent);
 }

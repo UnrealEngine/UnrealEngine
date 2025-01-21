@@ -265,6 +265,14 @@ void FAnimNextModuleInstance::Initialize()
 	}
 }
 
+void FAnimNextModuleInstance::Uninitialize()
+{
+	for(TPair<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>>& ComponentPair : ComponentMap)
+	{
+		ComponentPair.Value.GetMutable<FAnimNextModuleInstanceComponent>().Uninitialize();
+	}
+}
+
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 {
 	using namespace UE::AnimNext;

@@ -885,6 +885,16 @@ void UAnimNextComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
 #endif
 }
 
+void UAnimNextComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+{
+	using namespace UE::AnimNext;
+
+	if(Subsystem)
+	{
+		Subsystem->QueueTask(this, InModuleEventName, MoveTemp(InTaskFunction), InLocation);
+	}
+}
+
 void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 {
 	using namespace UE::AnimNext;

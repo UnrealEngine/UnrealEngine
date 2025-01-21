@@ -6,6 +6,7 @@
 
 #include "TraitCore/TraitEvent.h"
 
+struct FAnimNextModuleInstanceComponent;
 struct FAnimNextModuleInstance;
 struct FInstancedPropertyBag;
 struct FAnimNextModuleInjectionComponent;
@@ -20,15 +21,6 @@ namespace UE::AnimNext
 namespace UE::AnimNext
 {
 
-enum class ETaskRunLocation : int32
-{
-	// Run the task before the specified task
-	Before,
-
-	// Run the task after the specified task
-	After,
-};
-
 // Context passed to schedule task callbacks
 struct FModuleTaskContext
 {
@@ -36,6 +28,18 @@ public:
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued
 	ANIMNEXT_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event) const;
+
+	// Access a module instance component of the specified type. If the component exists, then InFunction will be called
+	ANIMNEXT_API void TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FAnimNextModuleInstanceComponent&)> InFunction) const;
+
+	template<typename ComponentType>
+	void TryAccessComponent(TFunctionRef<void(ComponentType&)> InFunction) const
+	{
+		TryAccessComponent(ComponentType::StaticStruct(), [&InFunction](FAnimNextModuleInstanceComponent& InComponent)
+		{
+			InFunction(static_cast<ComponentType&>(InComponent));
+		});
+	}
 
 private:
 	FModuleTaskContext(FAnimNextModuleInstance& InModuleInstance);

@@ -9,7 +9,7 @@
 #include "RigUnit_AnimNextWriteSkeletalMeshComponentPose.generated.h"
 
 /** Writes a pose to a skeletal mesh component */
-USTRUCT(meta=(DisplayName="Write Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
+USTRUCT(meta=(DisplayName="Write Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port", RequiredComponents="AnimNextSkeletalMeshComponentReferenceComponent"))
 struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
@@ -23,7 +23,7 @@ struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNex
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	FAnimNextGraphLODPose Pose;
 
-	// Mesh to write to
+	// Mesh to write to. If this is not supplied, then the first skeletal mesh component of the current actor will be used
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 

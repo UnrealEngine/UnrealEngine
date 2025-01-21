@@ -10,12 +10,13 @@
 #include "Module/ModuleTaskContext.h"
 
 
-void FAnimNextModuleInjectionComponent::OnInitialize(FAnimNextModuleInstance& InOwnerInstance)
+void FAnimNextModuleInjectionComponent::OnInitialize()
 {
-	InjectionInfo = UE::AnimNext::FInjectionInfo(InOwnerInstance);
+	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
+	InjectionInfo = UE::AnimNext::FInjectionInfo(ModuleInstance);
 	
 	// Register re-injection for each (user) tick function
-	for(UE::AnimNext::FModuleEventTickFunction& TickFunction : InOwnerInstance.GetTickFunctions())
+	for(UE::AnimNext::FModuleEventTickFunction& TickFunction : ModuleInstance.GetTickFunctions())
 	{
 		if(TickFunction.bUserEvent)
 		{
