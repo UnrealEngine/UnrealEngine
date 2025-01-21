@@ -779,14 +779,17 @@ namespace HordeServer.Jobs
 						if (error != null)
 						{
 							newError = error.Value;
+							_logger.LogError("Batch {BatchId} marked with error {JobStepBatchError}", batchId, error.Value.ToString());
 						}
 						else if (!batch.Steps.Any(x => x.StartTimeUtc != null))
-						{
+						{							
 							newError = JobStepBatchError.SyncingFailed;
+							_logger.LogError("Batch {BatchId} marked with error SyncingFailed", batchId);
 						}
 						else
-						{
+						{							
 							newError = JobStepBatchError.Incomplete;
+							_logger.LogError("Batch {BatchId} marked with error Incomplete", batchId);
 						}
 					}
 				}
