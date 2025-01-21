@@ -97,6 +97,7 @@ LandscapeEdit.cpp: Landscape editing
 #include "Algo/Count.h"
 #include "Algo/Transform.h"
 #include "Algo/ForEach.h"
+#include "Algo/AllOf.h"
 #include "Serialization/MemoryWriter.h"
 #include "Engine/Canvas.h"
 #include "Spatial/PointHashGrid3.h"
@@ -2263,8 +2264,22 @@ void ULandscapeComponent::UpdatePhysicalMaterialTasks()
 
 	if (PhysicalMaterialTask.GetHash() != Hash)
 	{
+		// ULandscapeSubsystem can start ticking before the weightmaps are loaded.  They are "streamed in", but are still just the default placeholder texture.
+		// Rendering the physical material in this state will silently produce the wrong result.
+		bool bWeightMapsReady = Algo::AllOf(WeightmapTextures, [](UTexture2D* Weightmap)
+			{
+				// We expect FLandscapeTextureStreamingManager to have already started managing the data lifetime of the weightmaps, via UpdateLayersContent.
+				check(!Weightmap || Weightmap->bForceMiplevelsToBeResident);
+
+				return Weightmap && !Weightmap->IsDefaultTexture() && !Weightmap->HasPendingInitOrStreaming() && Weightmap->IsFullyStreamedIn();
+			});
+
 		TArray<UPhysicalMaterial*> PhysicalMaterials;
-		if (GetRenderPhysicalMaterials(PhysicalMaterials))
+		if (!bWeightMapsReady)
+		{
+			//Do nothing.  Don't initialize the task or set PhysicalMaterialHash.  Wait for a future tick when the weightmaps are ready.
+		}
+		else if (GetRenderPhysicalMaterials(PhysicalMaterials))
 		{
 			bool bSuccess = PhysicalMaterialTask.Init(this, Hash);
 			check(bSuccess && PhysicalMaterialTask.IsValid());

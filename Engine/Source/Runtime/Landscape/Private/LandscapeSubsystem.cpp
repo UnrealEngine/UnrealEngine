@@ -37,6 +37,7 @@
 #include "Algo/Transform.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Unique.h"
+#include "Algo/Partition.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "AssetCompilingManager.h"
@@ -668,14 +669,13 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 
 	static TArray<ALandscapeProxy*> ActiveProxies;
 	{
-	ActiveProxies.Reset(Proxies.Num());
+		ActiveProxies.Reset(Proxies.Num());
 
 		for (TObjectPtr<ALandscapeProxy> ProxyPtr : Proxies)
-	{
-			ALandscapeProxy* Proxy = ProxyPtr.Get();
 		{
+			ALandscapeProxy* Proxy = ProxyPtr.Get();
 			ActiveProxies.Add(Proxy);
-			
+
 			// Update the proxies proxy
 			{
 				if (!Proxy->GetDisableRuntimeGrassMapGeneration())
@@ -701,7 +701,9 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 				}
 			}
 		}
-	}
+
+		// Move the parent ALandscapes to the front of the list.  Better to be consistent with TickLayers running on those first before doing other work on the proxies.
+		Algo::Partition(ActiveProxies, [](ALandscapeProxy* Proxy) { return Cast<ALandscape>(Proxy) != nullptr; });
 	}
 
 	bool bGrassMapGenerationDisabled = bAllProxiesRuntimeGrassMapsDisabled;
