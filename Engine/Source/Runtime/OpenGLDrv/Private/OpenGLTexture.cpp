@@ -956,6 +956,12 @@ void* FOpenGLTexture::Lock(uint32 InMipIndex,uint32 ArrayIndex,EResourceLockMode
 	}
 	else
 	{
+		if(LockMode != RLM_ReadOnly)
+		{
+			// if we modify an active but evictable texture then just make it non-evictable, this is to avoid keeping the cpu backup copies in sync.
+			RemoveEvictionData();
+		}
+
 		// Standard path with a PBO mirroring ever slice of a texture to allow multiple simulataneous maps
 		bool bBufferExists = true;
 		if (!IsValidRef(PixelBuffers[BufferIndex]))
@@ -1227,17 +1233,18 @@ void FOpenGLTexture::RestoreEvictedGLResource(bool bAttemptToRetainMips)
 		? DeferTextureCreationKeepLowerMipCount
 		: 0;
 
+	// keep the mips for streamable textures
+	EvictionParamsPtr->ReleaseMipData(RetainMips);
+
 	if (CanBeEvicted())
 	{
 		if (FTextureEvictionLRU::Get().Add(this) == false)
 		{
 			// could not store this in the LRU. Deleting all backup mips, as this texture will never be evicted.
-			RetainMips = 0;
+			EvictionParamsPtr->ReleaseMipData(0);
 		}
 	}
 
-	// keep the mips for streamable textures
-	EvictionParamsPtr->ReleaseMipData(RetainMips);
 #if GLDEBUG_LABELS_ENABLED
 	FAnsiCharArray& TextureDebugName = EvictionParamsPtr->GetDebugLabelName();
 	if(TextureDebugName.Num())
@@ -1318,6 +1325,15 @@ bool FOpenGLTexture::CanBeEvicted()
 	bool bRet = bCanCreateAsEvicted && EvictionParamsPtr->MipImageData.Num() == this->GetNumMips() && EvictionParamsPtr->AreAllMipsPresent();
 
 	return bRet;
+}
+
+void FOpenGLTexture::RemoveEvictionData()
+{
+	if (EvictionParamsPtr.IsValid() && CanBeEvicted())
+	{
+		EvictionParamsPtr->ReleaseMipData(0);
+		FTextureEvictionLRU::Get().Remove(this);
+	}
 }
 
 void FOpenGLTexture::CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset)
@@ -1702,7 +1718,9 @@ void FOpenGLDynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITextur
 	VERIFY_GL_SCOPE();
 	FOpenGLTexture* SourceTexture = ResourceCast(SourceTextureRHI);
 	FOpenGLTexture* DestTexture = ResourceCast(DestTextureRHI);
-
+	
+	//since the texture will be modified we cannot use the eviction data.
+	DestTexture->RemoveEvictionData();
 
 	GLsizei Width, Height, Depth;
 

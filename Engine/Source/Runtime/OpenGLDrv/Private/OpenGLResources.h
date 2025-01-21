@@ -1060,13 +1060,14 @@ public:
 	void RestoreEvictedGLResource(bool bAttemptToRetainMips);
 	bool CanBeEvicted();
 	void TryEvictGLResource();
+	void RemoveEvictionData();
 
 private:
 	static void UpdateTextureStats(FOpenGLTexture* Texture, bool bAllocating);
 
 	void TryRestoreGLResource()
 	{
-		if (EvictionParamsPtr.IsValid() && !EvictionParamsPtr->bHasRestored)
+		if (EvictionParamsPtr.IsValid())
 		{
 			VERIFY_GL_SCOPE();
 			if (!EvictionParamsPtr->bHasRestored)
@@ -1075,8 +1076,10 @@ private:
 			}
 			else
 			{
-				check(CanBeEvicted());
-				FTextureEvictionLRU::Get().Touch(this);
+				if(CanBeEvicted())
+				{
+					FTextureEvictionLRU::Get().Touch(this);
+				}
 			}
 		}
 	}
