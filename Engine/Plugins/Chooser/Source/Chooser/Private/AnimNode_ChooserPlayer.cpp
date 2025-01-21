@@ -55,6 +55,7 @@ UAnimationAsset* FAnimNode_ChooserPlayer::ChooseAsset(const FAnimationUpdateCont
 					{
 						bForceBlendTo = true;
 						Settings.StartTime = SearchResult.TimeOffsetSeconds;
+						Settings.bMirror = SearchResult.bMirrored;
 					}
 					return SelectedAnimationAsset;
 				}
