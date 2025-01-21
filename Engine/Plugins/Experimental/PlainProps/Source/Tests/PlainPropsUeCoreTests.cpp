@@ -269,6 +269,9 @@ class FSchemaBatchIds : public FIds
 public:
 	FSchemaBatchIds(const FSchemaBatch& InSchemas) : Schemas(InSchemas) {}
 
+	virtual uint32				NumEnums() const override final						{ return Schemas.NumSchemas - Schemas.NumStructSchemas; }
+	virtual uint32				NumStructs() const override final					{ return Schemas.NumStructSchemas; }
+
 	virtual FTypeId				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
 	virtual FTypeId				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
 
@@ -282,9 +285,13 @@ public:
 	using FSchemaBatchIds::FSchemaBatchIds;
 	using FSchemaBatchIds::Resolve;
 
+	virtual uint32				NumNames() const override final						{ return GNames.NumNames(); }
+	virtual uint32				NumNestedScopes() const override final				{ return GNames.NumNestedScopes(); }
+	virtual uint32				NumParametricTypes() const override final			{ return GNames.NumParametricTypes(); }
+
 	virtual FNestedScope		Resolve(FNestedScopeId Id) const override			{ return GNames.Resolve(Id); }
 	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override		{ return GNames.Resolve(Id); }
-	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { GNames.ResolveName(Name).AppendString(Out); }
+	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override final { GNames.ResolveName(Name).AppendString(Out); }
 };
 
 class FStableBatchIds final : public FSchemaBatchIds
@@ -293,9 +300,13 @@ public:
 	using FSchemaBatchIds::FSchemaBatchIds;
 	using FSchemaBatchIds::Resolve;
 
+	virtual uint32				NumNames() const override final						{ return IntCastChecked<uint32>(Names.Num()); }
+	virtual uint32				NumNestedScopes() const override final				{ return Schemas.NumNestedScopes; }
+	virtual uint32				NumParametricTypes() const override final			{ return Schemas.NumParametricTypes; }
+
 	virtual FNestedScope		Resolve(FNestedScopeId Id) const override			{ return ResolveNestedScope(Schemas, Id); }
-	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override 		{ return ResolveParametricType(Schemas, Id); }
-	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { Names[Name.Idx].AppendString(Out); }
+	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override		{ return ResolveParametricType(Schemas, Id); }
+	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override final { Names[Name.Idx].AppendString(Out); }
 
 	TConstArrayView<FName> Names;
 };
@@ -304,6 +315,12 @@ class FLoadBatchNames : public FIds
 {
 public:
 	FLoadBatchNames(const FIdBinding& InBinding, const FSchemaBatch& InSchemas) : Ids(GNames), Binding(InBinding), Schemas(InSchemas) {}
+
+	virtual uint32				NumNames() const override final						{ return Ids.NumNames(); }
+	virtual uint32				NumNestedScopes() const override final				{ return IntCastChecked<uint32>(Binding.NestedScopes.Num()); }
+	virtual uint32				NumParametricTypes() const override final			{ return IntCastChecked<uint32>(Binding.ParametricTypes.Num()); }
+	virtual uint32				NumEnums() const override final						{ return Schemas.NumSchemas - Schemas.NumStructSchemas; }
+	virtual uint32				NumStructs() const override final					{ return Schemas.NumStructSchemas; }
 
 	virtual FNestedScope		Resolve(FNestedScopeId Id) const override final		{ return Ids.Resolve(Binding.Remap(Id)); }
 	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override final	{ return Ids.Resolve(Binding.Remap(Id)); }

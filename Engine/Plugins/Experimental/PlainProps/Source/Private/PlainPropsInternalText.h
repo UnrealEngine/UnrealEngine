@@ -26,6 +26,8 @@ struct FLiterals
 	FAnsiStringView Super = "__super__";
 	FAnsiStringView Dynamic = "__dynamic__";
 
+	FAnsiStringView Oob = "ERR_oob";
+
 	FAnsiStringView Ranges[9] = { 
 		("Uni"), ("i8"), ("u8"), ("i16"), ("u16"), ("i32"), ("u32"), ("i64"), ("u64") };
 
@@ -37,7 +39,7 @@ struct FLiterals
 		{("hex8"),		("hex16"),		("hex32"),		("hex64")},
 		{("enum8"),		("enum16"),		("enum32"),		("enum64")},
 		{("utf8"),		("utf16"),		("utf32"),		("ERR_utf64")},
-		{("ERR_oob"),	("ERR_oob"),	("ERR_oob"),	("ERR_oob")}};
+		{Oob,			Oob,			Oob,			Oob}};
 
 	FAnsiStringView Widths[4] = { ("u8"), ("u16"), ("u32"), ("u64") };
 };

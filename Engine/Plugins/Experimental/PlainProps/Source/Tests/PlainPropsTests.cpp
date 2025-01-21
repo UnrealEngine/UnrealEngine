@@ -434,6 +434,7 @@ public:
 		check(NextStr == Data.GetDataEnd()); // end with null-terminator
 	}
 	
+	uint32 NumNames() const { return IntCastChecked<uint32>(Names.Num()); }
 	FAnsiStringView operator[](FNameId Id) const { return MakeStringView(Names[Id.Idx]); }
 	FAnsiStringView operator[](FMemberId Name) const { return MakeStringView(Names[Name.Id.Idx]); }
 	FAnsiStringView operator[](FOptionalMemberId Name) const { return Name ? operator[](Name.Get()) : "Super"; }
@@ -448,6 +449,12 @@ class FTestBatchNames : public FIds
 {
 public:
 	FTestBatchNames(const FTestNameReader& InNames, const FSchemaBatch& InSchemas) : Names(InNames), Schemas(InSchemas) {}
+
+	virtual uint32					NumNames() const override final						{ return Names.NumNames(); }
+	virtual uint32					NumNestedScopes() const override final				{ return Schemas.NumNestedScopes; }
+	virtual uint32					NumParametricTypes() const override final			{ return Schemas.NumParametricTypes; }
+	virtual uint32					NumEnums() const override final						{ return Schemas.NumSchemas - Schemas.NumStructSchemas; }
+	virtual uint32					NumStructs() const override final					{ return Schemas.NumStructSchemas; }
 
 	virtual FNestedScope			Resolve(FNestedScopeId Id) const override final		{ return ResolveNestedScope(Schemas, Id); }
 	virtual FParametricTypeView		Resolve(FParametricTypeId Id) const override final	{ return ResolveParametricType(Schemas, Id); }

@@ -60,6 +60,11 @@ public:
 	PLAINPROPS_API FEnumSchemaId		IndexEnum(FTypeId Type);
 	PLAINPROPS_API FStructSchemaId		IndexStruct(FTypeId Type);
 	
+	virtual uint32						NumNestedScopes() const override final				{ return IntCastChecked<uint32>(NestedScopes.Num()); }
+	virtual uint32						NumParametricTypes() const override final			{ return IntCastChecked<uint32>(ParametricTypes.Num()); }
+	virtual uint32						NumEnums() const override final						{ return Enums.Num(); }
+	virtual uint32						NumStructs() const override final					{ return Structs.Num(); }
+	
 	virtual FNestedScope				Resolve(FNestedScopeId Id) const override final		{ return NestedScopes.Resolve(Id); }
 	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const override final	{ return ParametricTypes.Resolve(Id); }
 	PLAINPROPS_API virtual FTypeId		Resolve(FEnumSchemaId Id) const override final;
@@ -68,10 +73,6 @@ public:
 	const FNestedScopeIndexer&			GetNestedScopes() const								{ return NestedScopes; }
 	const FParametricTypeIndexer&		GetParametricTypes() const							{ return ParametricTypes; }
 
-	virtual uint32						NumNames() const = 0;
-	uint32								NumEnums() const									{ return Enums.Num(); }
-	uint32								NumStructs() const									{ return Structs.Num(); }
-	
 	FConcreteTypenameId					IndexRangeBindName(const char* Name)				{ return InitParameterName(Name); }
 protected:
 	FNestedScopeIndexer					NestedScopes;

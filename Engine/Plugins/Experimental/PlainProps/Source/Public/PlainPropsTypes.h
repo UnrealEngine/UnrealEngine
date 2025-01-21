@@ -425,8 +425,14 @@ class FIds
 public:
 	virtual ~FIds() {}
 
-	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const = 0;
+	virtual uint32						NumNames() const = 0;
+	virtual uint32						NumNestedScopes() const = 0;
+	virtual uint32						NumParametricTypes() const = 0;
+	virtual uint32						NumEnums() const = 0;
+	virtual uint32						NumStructs() const = 0;
+
 	virtual FNestedScope				Resolve(FNestedScopeId Id) const = 0;
+	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const = 0;
 	virtual FTypeId						Resolve(FEnumSchemaId Id) const = 0;
 	virtual FTypeId						Resolve(FStructSchemaId Id) const = 0;
 
@@ -452,6 +458,7 @@ public:
 	PLAINPROPS_API FString				Print(FScopeId Scope) const;
 	PLAINPROPS_API FString				Print(FTypenameId Typename) const;
 	PLAINPROPS_API FString				Print(FConcreteTypenameId Typename) const;
+	PLAINPROPS_API FString				Print(FParametricTypeId Typename) const;
 	PLAINPROPS_API FString				Print(FTypeId Type) const;
 	PLAINPROPS_API FString				Print(FEnumSchemaId Enum) const;
 	PLAINPROPS_API FString				Print(FStructSchemaId Struct) const;

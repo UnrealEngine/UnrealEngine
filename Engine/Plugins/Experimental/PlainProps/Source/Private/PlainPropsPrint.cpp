@@ -1142,39 +1142,81 @@ void FIds::AppendString(FUtf8Builder& Out, FStructSchemaId Name) const
 FString FDebugIds::Print(FNameId Name) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Name);
+	if (Name.Idx < Ids.NumNames())
+	{
+		Ids.AppendString(Out, Name);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
 FString FDebugIds::Print(FMemberId Name) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Name.Id);
+	if (Name.Id.Idx < Ids.NumNames())
+	{
+		Ids.AppendString(Out, Name.Id);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
 FString FDebugIds::Print(FOptionalMemberId Name) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Name);
+	if (!Name || Name.Get().Id.Idx < Ids.NumNames())
+	{
+		Ids.AppendString(Out, Name);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
 FString FDebugIds::Print(FScopeId Scope) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Scope);
+	if (Scope.IsFlat() && Scope.AsFlat().Name.Idx < Ids.NumNames() ||
+		Scope.AsNested().Idx < Ids.NumNestedScopes())
+	{
+		Ids.AppendString(Out, Scope);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
 FString FDebugIds::Print(FTypenameId Typename) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Typename);
+	if (Typename.IsConcrete() && Typename.AsConcrete().Id.Idx < Ids.NumNames() ||
+		Typename.AsParametric().Idx < Ids.NumNames())
+	{
+		Ids.AppendString(Out, Typename);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
 FString FDebugIds::Print(FConcreteTypenameId Typename) const
+{
+	return Print(FTypenameId(Typename));
+}
+
+FString FDebugIds::Print(FParametricTypeId Typename) const
 {
 	return Print(FTypenameId(Typename));
 }
@@ -1189,14 +1231,28 @@ FString FDebugIds::Print(FTypeId Type) const
 FString FDebugIds::Print(FEnumSchemaId Name) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Name);
+	if (Name.Idx < Ids.NumEnums())
+	{
+		Ids.AppendString(Out, Name);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
 FString FDebugIds::Print(FStructSchemaId Name) const
 {
 	TUtf8StringBuilder<128> Out;
-	Ids.AppendString(Out, Name);
+	if (Name.Idx < Ids.NumStructs())
+	{
+		Ids.AppendString(Out, Name);
+	}
+	else
+	{
+		Out << GLiterals.Oob;
+	}
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
