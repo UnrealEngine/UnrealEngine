@@ -9,12 +9,12 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshProcessor.h"
 
-#include "GeometryCollectionMeshNodes.generated.h"
-
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 // Some mesh-specific nodes have been moved to their own plugin
 #include "Dataflow/MeshBooleanNodes.h"
 #endif
+
+#include "GeometryCollectionMeshNodes.generated.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 namespace Dataflow = UE::Dataflow;
