@@ -223,7 +223,7 @@ void FUniqueNetIdReplNetSerializer::Quantize(FNetSerializationContext& Context, 
 		return;
 	}
 
-	const FString& StringID = SourceValue->ToString();
+	const FString& StringID = SourceValue.ToString();
 	// This is compatible with FUniqueNetIdRepl::MakeReplicationData() which treats all empty strings this way, regardless of the ID type.
 	if (StringID.IsEmpty())
 	{
