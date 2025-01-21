@@ -15,9 +15,9 @@ FPackageFileSummary::FPackageFileSummary()
 }
 
 /** Converts file version to custom version system version */
-static ECustomVersionSerializationFormat::Type GetCustomVersionFormatForArchive(int32 LegacyFileVersion)
+static ECustomVersionSerializationFormat GetCustomVersionFormatForArchive(int32 LegacyFileVersion)
 {
-	ECustomVersionSerializationFormat::Type CustomVersionFormat = ECustomVersionSerializationFormat::Unknown;
+	ECustomVersionSerializationFormat CustomVersionFormat = ECustomVersionSerializationFormat::Unknown;
 	if (LegacyFileVersion == -2)
 	{
 		CustomVersionFormat = ECustomVersionSerializationFormat::Enums;

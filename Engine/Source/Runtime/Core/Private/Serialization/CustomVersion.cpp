@@ -312,12 +312,12 @@ void operator<<(FStructuredArchive::FSlot Slot, FCustomVersion& Version)
 	Record << SA_VALUE(TEXT("Version"), Version.Version);
 }
 
-void FCustomVersionContainer::Serialize(FArchive& Ar, ECustomVersionSerializationFormat::Type Format)
+void FCustomVersionContainer::Serialize(FArchive& Ar, ECustomVersionSerializationFormat Format)
 {
 	Serialize(FStructuredArchiveFromArchive(Ar).GetSlot(), Format);
 }
 
-void FCustomVersionContainer::Serialize(FStructuredArchive::FSlot Slot, ECustomVersionSerializationFormat::Type Format)
+void FCustomVersionContainer::Serialize(FStructuredArchive::FSlot Slot, ECustomVersionSerializationFormat Format)
 {
 	switch (Format)
 	{

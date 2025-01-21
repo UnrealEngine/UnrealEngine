@@ -200,7 +200,7 @@ void FSaveGameHeader::Read(FMemoryReader& MemoryReader)
 		{
 			MemoryReader << CustomVersionFormat;
 
-			CustomVersions.Serialize(MemoryReader, static_cast<ECustomVersionSerializationFormat::Type>(CustomVersionFormat));
+			CustomVersions.Serialize(MemoryReader, static_cast<ECustomVersionSerializationFormat>(CustomVersionFormat));
 			MemoryReader.SetCustomVersions(CustomVersions);
 		}
 
@@ -228,7 +228,7 @@ void FSaveGameHeader::Write(FMemoryWriter& MemoryWriter)
 
 	// Write out custom version data
 	MemoryWriter << CustomVersionFormat;
-	CustomVersions.Serialize(MemoryWriter, static_cast<ECustomVersionSerializationFormat::Type>(CustomVersionFormat));
+	CustomVersions.Serialize(MemoryWriter, static_cast<ECustomVersionSerializationFormat>(CustomVersionFormat));
 
 	// Write the class name so we know what class to load to
 	MemoryWriter << SaveGameClassName;

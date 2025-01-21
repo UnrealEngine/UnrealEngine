@@ -18,19 +18,16 @@ class FArchive;
 class FCustomVersionContainer;
 struct FCustomVersion;
 
-struct ECustomVersionSerializationFormat
+enum class ECustomVersionSerializationFormat : uint8
 {
-	enum Type
-	{
-		Unknown,
-		Guids,
-		Enums,
-		Optimized,
+	Unknown,
+	Guids,
+	Enums,
+	Optimized,
 
-		// Add new versions above this comment
-		CustomVersion_Automatic_Plus_One,
-		Latest = CustomVersion_Automatic_Plus_One - 1
-	};
+	// Add new versions above this comment
+	CustomVersion_Automatic_Plus_One,
+	Latest = CustomVersion_Automatic_Plus_One - 1
 };
 
 typedef TArray<FCustomVersion> FCustomVersionArray;
@@ -154,8 +151,8 @@ public:
 	CORE_API void SetVersionUsingRegistry(FGuid CustomKey, ESetCustomVersionFlags Options = ESetCustomVersionFlags::None);
 
 	/** Serialization. */
-	CORE_API void Serialize(FArchive& Ar, ECustomVersionSerializationFormat::Type Format = ECustomVersionSerializationFormat::Latest);
-	CORE_API void Serialize(FStructuredArchive::FSlot Slot, ECustomVersionSerializationFormat::Type Format = ECustomVersionSerializationFormat::Latest);
+	CORE_API void Serialize(FArchive& Ar, ECustomVersionSerializationFormat Format = ECustomVersionSerializationFormat::Latest);
+	CORE_API void Serialize(FStructuredArchive::FSlot Slot, ECustomVersionSerializationFormat Format = ECustomVersionSerializationFormat::Latest);
 
 	/**
 	 * Gets a singleton with the registered versions.

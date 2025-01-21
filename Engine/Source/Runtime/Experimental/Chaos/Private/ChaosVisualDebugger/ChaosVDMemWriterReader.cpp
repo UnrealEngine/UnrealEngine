@@ -10,7 +10,7 @@ namespace Chaos::VisualDebugger
 
 		uint8 CustomVersionFormat = static_cast<uint8>(ECustomVersionSerializationFormat::Latest);
 		Ar << CustomVersionFormat;
-		CustomVersionContainer.Serialize(Ar, static_cast<ECustomVersionSerializationFormat::Type>(CustomVersionFormat));
+		CustomVersionContainer.Serialize(Ar, static_cast<ECustomVersionSerializationFormat>(CustomVersionFormat));
 
 		return !Ar.IsError();
 	}
