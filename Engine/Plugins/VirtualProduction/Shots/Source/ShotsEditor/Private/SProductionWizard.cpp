@@ -829,9 +829,9 @@ void SProductionListButton::Construct(const FArguments& InArgs)
 	SButton::Construct(SButton::FArguments());
 	SetButtonStyle(&FShotsEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ProductionWizard.RecessedButton"));
 
-	auto OnProductionButtonClicked = [](FGuid ProductionID) -> FReply
+	auto OnProductionButtonClicked = [](FGuid InProductionID) -> FReply
 	{
-		OnSetActiveProduction(ProductionID);
+		OnSetActiveProduction(InProductionID);
 		return FReply::Handled();
 	};
 
