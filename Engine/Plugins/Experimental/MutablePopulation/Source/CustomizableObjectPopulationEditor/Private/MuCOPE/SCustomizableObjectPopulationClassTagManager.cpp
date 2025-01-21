@@ -2,7 +2,6 @@
 
 #include "MuCOPE/SCustomizableObjectPopulationClassTagManager.h"
 
-#include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "Widgets/Input/SButton.h"
@@ -103,7 +102,7 @@ void SCustomizableObjectPopulationClassTagsManager::BuildTagSelector()
 			.ToolTipText(LOCTEXT("AddTagSelector", "Add a Tag to the Customizable Object"))
 			[
 				SNew(SImage)
-				.Image(UE_MUTABLE_GET_BRUSH(TEXT("Plus")))
+				.Image(FAppStyle::GetBrush(TEXT("Plus")))
 			]
 		]
 	];
@@ -152,7 +151,7 @@ void SCustomizableObjectPopulationClassTagsManager::BuildTagSelector()
 				.ToolTipText(LOCTEXT("RemoveTag", "Remove Tag"))
 				[
 					SNew(SImage)
-					.Image(UE_MUTABLE_GET_BRUSH(TEXT("Cross")))
+					.Image(FAppStyle::GetBrush(TEXT("Cross")))
 				]
 			]
 		];
@@ -225,7 +224,7 @@ void SCustomizableObjectPopulationClassTagsManager::BuildTagManager()
 			.ToolTipText(LOCTEXT("AddTag", "Add a Tag to the Root Object"))
 			[
 				SNew(SImage)
-				.Image(UE_MUTABLE_GET_BRUSH(TEXT("Plus")))
+				.Image(FAppStyle::GetBrush(TEXT("Plus")))
 			]
 		]
 	];
@@ -263,7 +262,7 @@ void SCustomizableObjectPopulationClassTagsManager::BuildTagManager()
 				.ToolTipText(LOCTEXT("RemoveTag", "Remove Tag"))
 				[
 					SNew(SImage)
-					.Image(UE_MUTABLE_GET_BRUSH(TEXT("Cross")))
+					.Image(FAppStyle::GetBrush(TEXT("Cross")))
 				]
 			]
 		];

@@ -16,6 +16,7 @@ class UCustomizableObjectNodeRemapPins;
 class UCustomizableObjectNodeRemapPinsByName;
 class UCustomizableObjectNodeRemapPinsByPosition;
 class IDetailsView;
+class ICustomizableObjectEditor;
 struct FPropertyChangedEvent;
 
 /** Abstract base class for all pin data. */
@@ -150,7 +151,7 @@ public:
 	// Used to replace Ids of referenced nodes by their new ids after duplicating the CustomizableObject.
 	virtual void UpdateReferencedNodeId(const FGuid& NewGuid) {};
 
-	TSharedPtr<class ICustomizableObjectEditor> GetGraphEditor() const;
+	TSharedPtr<ICustomizableObjectEditor> GetGraphEditor() const;
 
 	virtual bool ProvidesCustomPinRelevancyTest() const { return false; } // Override and return true if IsPinRelevant is overridden.
 	virtual bool IsPinRelevant(const UEdGraphPin*) const { return true; } // Override if default pins allocated with AllocateDefaultPins do not provide enough information.

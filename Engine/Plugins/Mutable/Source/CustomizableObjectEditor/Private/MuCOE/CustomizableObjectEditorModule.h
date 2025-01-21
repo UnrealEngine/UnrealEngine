@@ -15,7 +15,6 @@ class FPropertyEditorModule;
 class FExtensibilityManager;
 class ICustomizableObjectEditor;
 class ICustomizableObjectInstanceEditor;
-class ICustomizableObjectDebugger;
 class FBakeOperationCompletedDelegate;
 class FName;
 
