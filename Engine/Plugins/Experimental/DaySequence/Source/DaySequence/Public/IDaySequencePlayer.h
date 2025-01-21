@@ -4,10 +4,26 @@
 
 #include "Misc/QualifiedFrameTime.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
+
+class UDaySequencePlayer;
 
 namespace UE::DaySequence
 {
-class FOverrideUpdateIntervalHandle;
+class DAYSEQUENCE_API FOverrideUpdateIntervalHandle
+{
+public:
+	FOverrideUpdateIntervalHandle(UDaySequencePlayer* InPlayer);
+	~FOverrideUpdateIntervalHandle();
+
+	void StartOverriding();
+	void StopOverriding();
+
+private:
+	TWeakObjectPtr<UDaySequencePlayer> WeakPlayer;
+
+	bool bIsOverriding;
+};
 }
 
 class DAYSEQUENCE_API IDaySequencePlayer

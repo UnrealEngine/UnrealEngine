@@ -31,24 +31,6 @@ class FSequenceWeights;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDaySequencePlayerEvent);
 DECLARE_DELEGATE(FOnDaySequencePlayerNativeEvent);
 
-namespace UE::DaySequence
-{
-class FOverrideUpdateIntervalHandle
-{
-public:
-	FOverrideUpdateIntervalHandle(UDaySequencePlayer* InPlayer);
-	~FOverrideUpdateIntervalHandle();
-	
-	void StartOverriding();
-	void StopOverriding();
-
-private:
-	TWeakObjectPtr<UDaySequencePlayer> WeakPlayer;
-	
-	bool bIsOverriding;
-};
-}
-
 USTRUCT()
 struct FDaySequencePlaybackParams
 {
