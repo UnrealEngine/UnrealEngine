@@ -99,9 +99,9 @@ FString FLayeredMoveBase::ToSimpleString() const
 
 
 FLayeredMoveGroup::FLayeredMoveGroup()
-	: bApplyResidualVelocity(false)
-	, ResidualVelocity(FVector::Zero())
+	: ResidualVelocity(FVector::Zero())
 	, ResidualClamping(-1.f)
+	, bApplyResidualVelocity(false)
 {
 }
 

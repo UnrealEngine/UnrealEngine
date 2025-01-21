@@ -33,18 +33,14 @@ struct FLayeredMoveFinishVelocitySettings
 	GENERATED_USTRUCT_BODY()
 
 	FLayeredMoveFinishVelocitySettings()
-		: FinishVelocityMode(ELayeredMoveFinishVelocityMode::MaintainLastRootMotionVelocity)
-		, SetVelocity(FVector::ZeroVector)
+		: SetVelocity(FVector::ZeroVector)
 		, ClampVelocity(0.f)
+		, FinishVelocityMode(ELayeredMoveFinishVelocityMode::MaintainLastRootMotionVelocity)
 	{}
 	
 	virtual ~FLayeredMoveFinishVelocitySettings() {};
 
 	virtual void NetSerialize(FArchive& Ar);
-	
-	// What mode we want to happen when a Layered Move ends, see @ELayeredMoveFinishVelocityMode
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	ELayeredMoveFinishVelocityMode FinishVelocityMode;
 	
 	// Velocity that the actor will use if Mode == SetVelocity
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -53,6 +49,10 @@ struct FLayeredMoveFinishVelocitySettings
 	// Actor's Velocity will be clamped to this value if Mode == ClampVelocity
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	float ClampVelocity;
+	
+	// What mode we want to happen when a Layered Move ends, see @ELayeredMoveFinishVelocityMode
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	ELayeredMoveFinishVelocityMode FinishVelocityMode;
 };
 
 /** 
@@ -162,13 +162,6 @@ struct MOVER_API FLayeredMoveGroup
 
 	FLayeredMoveGroup();
 	virtual ~FLayeredMoveGroup() {}
-
-	/**
-	 * If true ResidualVelocity will be the next velocity used for this actor
-	 * Note: This is set automatically when a layered move has ended based off of end velocity settings - it is not meant to be set by the user see @FLayeredMoveFinishVelocitySettings
-	 */
-	UPROPERTY(NotReplicated, VisibleAnywhere, BlueprintReadOnly, Category = Mover)
-	bool bApplyResidualVelocity;
 	
 	/**
 	 * If bApplyResidualVelocity is true this actors velocity will be set to this.
@@ -176,13 +169,6 @@ struct MOVER_API FLayeredMoveGroup
      */
 	UPROPERTY(NotReplicated, VisibleAnywhere, BlueprintReadOnly, Category = Mover)
 	FVector ResidualVelocity;
-
-	/**
-	 * Clamps an actors velocity to this value when a layered move ends. This expects Value >= 0.
-	 * Note: This is set automatically when a layered move has ended based off of end velocity settings - it is not meant to be set by the user see @FLayeredMoveFinishVelocitySettings
-	 */
-	UPROPERTY(NotReplicated, VisibleAnywhere, BlueprintReadOnly, Category = Mover)
-	float ResidualClamping;
 	
 	void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
@@ -256,6 +242,22 @@ protected:
 
 	/** Moves that are queued to become active next sim frame */
 	TArray< TSharedPtr<FLayeredMoveBase> > QueuedLayeredMoves;
+
+public:
+
+	/**
+	 * Clamps an actors velocity to this value when a layered move ends. This expects Value >= 0.
+	 * Note: This is set automatically when a layered move has ended based off of end velocity settings - it is not meant to be set by the user see @FLayeredMoveFinishVelocitySettings
+	 */
+	UPROPERTY(NotReplicated, VisibleAnywhere, BlueprintReadOnly, Category = Mover)
+	float ResidualClamping;
+
+	/**
+	 * If true ResidualVelocity will be the next velocity used for this actor
+	 * Note: This is set automatically when a layered move has ended based off of end velocity settings - it is not meant to be set by the user see @FLayeredMoveFinishVelocitySettings
+	 */
+	UPROPERTY(NotReplicated, VisibleAnywhere, BlueprintReadOnly, Category = Mover)
+	bool bApplyResidualVelocity;
 };
 
 template<>

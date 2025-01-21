@@ -252,10 +252,6 @@ public:
 	// Sets planar constraint that can limit movement direction
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	void SetPlanarConstraint(const FPlanarConstraint& InConstraint);
-	
-	// If enabled, the movement of the primary visual component will be smoothed via an offset from the root moving component. This is useful in fixed-tick simulations with variable rendering rates.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover")
-	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
 
 public:
 
@@ -532,18 +528,15 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> PrimaryVisualComponent;
 
+
 	/** Cached original offset from the visual component, used for cases where we want to move the visual component away from the root component (for smoothing, corrections, etc.) */
 	FTransform BaseVisualComponentTransform = FTransform::Identity;
 
-	bool bHasValidLastProducedInput = false;
 	FMoverInputCmdContext CachedLastProducedInputCmd;
-
-	bool bHasValidCachedUsedInput = false;
+	
 	FMoverInputCmdContext CachedLastUsedInputCmd;
 	
-	bool bHasValidCachedState = false;
-	FMoverSyncState CachedLastSyncState;
-	FMoverAuxStateContext CachedLastAuxState;
+	FMoverSyncState CachedLastSyncState;	
 
 	FMoverTimeStep CachedLastSimTickTimeStep;	// Saved timestep info from our last simulation tick, used during rollback handling. This will rewind during corrections.
 	FMoverTimeStep CachedNewestSimTickTimeStep;	// Saved timestep info from the newest (farthest-advanced) simulation tick. This will not rewind during corrections.
@@ -561,22 +554,45 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> SimBlackboard;
 
-	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */
-	UPROPERTY(EditDefaultsOnly, Category = "Mover")
-	bool bSupportsKinematicBasedMovement = true;
-
 private:
 	/** Collection of settings objects that are shared between movement modes. This list is automatically managed based on the @MovementModes contents. */
 	UPROPERTY(EditDefaultsOnly, EditFixedSize, Instanced, Category = Mover, meta = (NoResetToDefault, ObjectMustImplement = "/Script/Mover.MovementSettingsInterface"))
 	TArray<TObjectPtr<UObject>> SharedSettings;
-
-	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */
-	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity")
-	bool bHasGravityOverride = false;
 	
 	/** cm/s^2, only meaningful if @bHasGravityOverride is enabled.Set @SetGravityOverride */
 	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity", meta=(ForceUnits = "cm/s^2"))
 	FVector GravityAccelOverride;
+
+private:
+
+	/** Settings that can lock movement to a particular plane */
+	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
+	FPlanarConstraint PlanarConstraint;
+
+public:
+
+	// If enabled, the movement of the primary visual component will be smoothed via an offset from the root moving component. This is useful in fixed-tick simulations with variable rendering rates.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover")
+	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
+
+protected:
+	bool bHasValidLastProducedInput = false;
+	bool bHasValidCachedUsedInput = false;
+	bool bHasValidCachedState = false;
+
+private:
+	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */
+	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity")
+	bool bHasGravityOverride = false;
+
+	/** Transient flag indicating whether we are executing OnRegister(). */
+	bool bInOnRegister = false;
+
+	/** Transient flag indicating whether we are executing InitializeComponent(). */
+	bool bInInitializeComponent = false;
+
+	// Transient flag indicating we've had a rollback and haven't started simulating forward again yet
+	bool bHasRolledBack = false;
 
 	/**
 	 * A cached quaternion representing the rotation from world space to gravity relative space defined by GravityAccelOverride.
@@ -590,18 +606,13 @@ private:
 	UPROPERTY(Category="Mover|Gravity", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = true))
 	FQuat GravityToWorldTransform;
 	
-	/** Settings that can lock movement to a particular plane */
-	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
-	FPlanarConstraint PlanarConstraint;
+protected:
 
-	/** Transient flag indicating whether we are executing OnRegister(). */
-	bool bInOnRegister = false;
+	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */
+	UPROPERTY(EditDefaultsOnly, Category = "Mover")
+	bool bSupportsKinematicBasedMovement = true;
 
-	/** Transient flag indicating whether we are executing InitializeComponent(). */
-	bool bInInitializeComponent = false;
-
-	// Transient flag indicating we've had a rollback and haven't started simulating forward again yet
-	bool bHasRolledBack = false;
+	FMoverAuxStateContext CachedLastAuxState;
 
 	friend class UBaseMovementMode;
 	friend class UMoverNetworkPhysicsLiaisonComponent;
