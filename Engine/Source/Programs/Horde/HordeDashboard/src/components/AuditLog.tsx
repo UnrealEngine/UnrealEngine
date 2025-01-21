@@ -492,7 +492,7 @@ export const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobI
 
    });
 
-   if (issueId) {
+   if (issueId || jobId) {
       logItems.reverse();
    }
 
