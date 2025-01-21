@@ -144,6 +144,10 @@ class GPULIGHTMASS_API AGPULightmassSettingsActor : public AInfo
 {
 	GENERATED_UCLASS_BODY()
 
+#if WITH_EDITOR
+	virtual bool ActorTypeIsMainWorldOnly() const override { return true; }
+#endif
+
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TObjectPtr<UGPULightmassSettings> Settings;
