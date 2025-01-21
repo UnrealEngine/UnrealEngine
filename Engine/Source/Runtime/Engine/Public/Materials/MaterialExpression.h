@@ -139,7 +139,7 @@ struct FMaterialExpressionCollection
 	TObjectPtr<UMaterialExpression> ExpressionExecEnd = nullptr;
 };
 
-UCLASS(abstract, Optional, BlueprintType, hidecategories=Object, MinimalAPI)
+UCLASS(abstract, Optional, BlueprintType, Config = "Editor", hidecategories=Object, MinimalAPI)
 class UMaterialExpression : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -233,7 +233,7 @@ class UMaterialExpression : public UObject
 	uint32 bShowOutputs:1;
 
 	/** Localized categories to sort this expression into... */
-	UPROPERTY()
+	UPROPERTY(config)
 	TArray<FText> MenuCategories;
 
 	/** The expression's outputs, which are set in default properties by derived classes. */

@@ -9542,19 +9542,6 @@ void UMaterialExpressionFrac::GetCaption(TArray<FString>& OutCaptions) const
 UMaterialExpressionDesaturation::UMaterialExpressionDesaturation(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	// Structure to hold one-time initialization
-	struct FConstructorStatics
-	{
-		FText NAME_Color;
-		FText NAME_Utility;
-		FConstructorStatics()
-			: NAME_Color(LOCTEXT( "Color", "Color" ))
-			, NAME_Utility(LOCTEXT( "Utility", "Utility" ))
-		{
-		}
-	};
-	static FConstructorStatics ConstructorStatics;
-
 	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LegacyLuminanceFactors"));
 	if(CVar && CVar->GetInt() != 0)
 	{
@@ -9564,11 +9551,6 @@ UMaterialExpressionDesaturation::UMaterialExpressionDesaturation(const FObjectIn
 	{
 		LuminanceFactors = UE::Color::FColorSpace::GetWorking().GetLuminanceFactors();
 	}
-
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Color);
-	MenuCategories.Add(ConstructorStatics.NAME_Utility);
-#endif
 }
 
 #if WITH_EDITOR
