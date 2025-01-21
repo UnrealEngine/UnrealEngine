@@ -17,6 +17,7 @@ using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Agents;
+using HordeServer.Auditing;
 using HordeServer.Jobs.Bisect;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Templates;
@@ -85,6 +86,7 @@ namespace HordeServer.Jobs
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
+		readonly IAuditLog<JobId> _auditLog;
 
 		/// <summary>
 		/// Delegate for label update events
@@ -126,7 +128,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger)
+		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog)
 		{
 			_jobs = jobs;
 			_graphs = graphs;
@@ -143,6 +145,7 @@ namespace HordeServer.Jobs
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
+			_auditLog = auditLog;
 
 			_jobTaskSource.OnJobScheduled += (pool, numAgentsOnline, job, graph, batchId) =>
 			{
@@ -200,6 +203,7 @@ namespace HordeServer.Jobs
 			using IDisposable? scope = _logger.BeginScope("CreateJobAsync({JobId})", jobIdValue);
 
 			_logger.LogInformation("Creating job at CL {Change}, code CL {CodeChange}, preflight CL {PreflightChange}", commitId, codeCommitId, options.PreflightCommitId);
+			_jobs.JobAudit(jobIdValue, "Creating job at CL {Change}, code CL {CodeChange}, preflight CL {PreflightChange}", commitId, codeCommitId, options.PreflightCommitId);
 
 			Dictionary<string, string> properties = new Dictionary<string, string>();
 			properties["Change"] = commitId.ToString();
@@ -274,6 +278,7 @@ namespace HordeServer.Jobs
 				if (updatedJob == null)
 				{
 					_logger.LogError("Failed marking duplicate job as aborted! Job ID: {JobId}", job.Id);
+					_jobs.JobAudit(job.Id, "Failed marking duplicate job as aborted!");
 				}
 
 				IJob? updatedJob2 = await GetJobAsync(job.Id, cancellationToken);
@@ -769,6 +774,7 @@ namespace HordeServer.Jobs
 								if (await agent.TryUpdateAsync(new UpdateAgentOptions { RequestConform = true }, cancellationToken: cancellationToken) != null)
 								{
 									_logger.LogError("Agent {AgentId} did not complete lease; marking for conform", agent.Id);
+									_jobs.JobAudit(job.Id, "Agent {AgentId} did not complete lease; marking for conform", agent.Id);
 									break;
 								}
 							}
@@ -780,16 +786,19 @@ namespace HordeServer.Jobs
 						{
 							newError = error.Value;
 							_logger.LogError("Batch {BatchId} marked with error {JobStepBatchError}", batchId, error.Value.ToString());
+							_jobs.JobAudit(job.Id, "Batch {BatchId} marked with error {JobStepBatchError}", batchId, error.Value.ToString());
 						}
 						else if (!batch.Steps.Any(x => x.StartTimeUtc != null))
 						{							
 							newError = JobStepBatchError.SyncingFailed;
 							_logger.LogError("Batch {BatchId} marked with error SyncingFailed", batchId);
+							_jobs.JobAudit(job.Id, "Batch {BatchId} marked with error SyncingFailed", batchId);
 						}
 						else
 						{							
 							newError = JobStepBatchError.Incomplete;
 							_logger.LogError("Batch {BatchId} marked with error Incomplete", batchId);
+							_jobs.JobAudit(job.Id, "Batch {BatchId} marked with error Incomplete", batchId);
 						}
 					}
 				}
@@ -822,6 +831,7 @@ namespace HordeServer.Jobs
 					if (result != CheckShelfResult.Ok)
 					{
 						_logger.LogWarning("Job {JobId} is no longer valid - check shelf returned {Result}", job.Id, result);
+						_jobs.JobAudit(job.Id, "Job {JobId} is no longer valid - check shelf returned {Result}", job.Id, result);
 						return JobStepBatchError.UnknownShelf;
 					}
 				}
@@ -830,6 +840,7 @@ namespace HordeServer.Jobs
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Job {JobId} is no longer valid.", job.Id);
+				_jobs.JobAudit(job.Id, "Job {JobId} is no longer valid, {ExceptionMessage}.", job.Id, ex.Message);
 				return JobStepBatchError.ExecutionError;
 			}
 		}
@@ -973,6 +984,7 @@ namespace HordeServer.Jobs
 				if (oldState != updatedState || oldOutcome != updatedOutcome)
 				{
 					_logger.LogInformation("Transitioned job {JobId}, batch {BatchId}, step {StepId} from {OldState} to {NewState}", job.Id, batchId, stepId, oldState, updatedState);
+					_jobs.JobAudit(job.Id, "Transitioned job {JobId}, batch {BatchId}, step {StepId} from {OldState} to {NewState}", job.Id, batchId, stepId, oldState, updatedState);
 
 					// Send any updates for modified badges
 					if (oldLabelStates != null)
@@ -999,6 +1011,7 @@ namespace HordeServer.Jobs
 								if (settings.AlwaysTagPreflightCL)
 								{
 									_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
+									_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
 									await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, job.PreflightCommitId.GetPerforceChange(), x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
 								}
 							}
@@ -1085,6 +1098,7 @@ namespace HordeServer.Jobs
 				CommitId preflightCommitId = job.PreflightCommitId;
 
 				_logger.LogInformation("Updating description for {PreflightChange}", preflightCommitId);
+				_jobs.JobAudit(job.Id, "Updating description for {PreflightChange}", preflightCommitId);
 
 				await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, preflightCommitId.GetPerforceChange(), x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
 
@@ -1092,6 +1106,7 @@ namespace HordeServer.Jobs
 				(change, message) = await _perforceService.SubmitShelvedChangeAsync(streamConfig, preflightCommitId.GetPerforceChange(), job.PreflightCommitId.GetPerforceChange(), cancellationToken);
 
 				_logger.LogInformation("Attempt to submit {Change} (through {ChangeCopy}): {Message}", job.PreflightCommitId, preflightCommitId, message);
+				_jobs.JobAudit(job.Id, "Attempt to submit {Change} (through {ChangeCopy}): {Message}", job.PreflightCommitId, preflightCommitId, message);
 
 				if (!String.IsNullOrEmpty(message))
 				{
@@ -1107,6 +1122,8 @@ namespace HordeServer.Jobs
 			{
 				(change, message) = ((int?)null, "Internal error");
 				_logger.LogError(ex, "Unable to submit shelved change");
+				_jobs.JobAudit(job.Id, "Unable to submit shelved change: {ExceptionMessage}", ex.Message);
+
 			}
 
 			for (; ; )
@@ -1206,6 +1223,7 @@ namespace HordeServer.Jobs
 					if (!streamConfig.TryGetTemplate(jobTrigger.TemplateRefId, out templateRefConfig))
 					{
 						_logger.LogWarning("Cannot find template {TemplateId} in stream {StreamId}", jobTrigger.TemplateRefId, newJob.StreamId);
+						_jobs.JobAudit(newJob.Id, "Cannot find template {TemplateId} in stream {StreamId}", jobTrigger.TemplateRefId, newJob.StreamId);
 						break;
 					}
 
@@ -1238,6 +1256,7 @@ namespace HordeServer.Jobs
 					}
 
 					_logger.LogInformation("Creating downstream job {ChainedJobId} from job {JobId} at change {Change}", chainedJobId, newJob.Id, commitId);
+					_jobs.JobAudit(newJob.Id, "Creating downstream job {ChainedJobId} from job {JobId} at change {Change}", chainedJobId, newJob.Id, commitId);
 
 					CreateJobOptions options = new CreateJobOptions(templateRefConfig);
 					options.PreflightCommitId = newJob.PreflightCommitId;
@@ -1337,6 +1356,16 @@ namespace HordeServer.Jobs
 		public static string GetAllBatchSessionIds(IJob job)
 		{
 			return String.Join(",", job.Batches.Select(b => b.SessionId));
+		}
+
+		/// <summary>
+		/// Get the logger for the specified job id
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <returns></returns>
+		public IAuditLogChannel<JobId> GetJobLogger(JobId jobId)
+		{
+			return _auditLog[jobId];
 		}
 	}
 }

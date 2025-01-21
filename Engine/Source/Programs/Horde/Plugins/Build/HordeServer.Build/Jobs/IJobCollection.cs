@@ -194,6 +194,14 @@ namespace HordeServer.Jobs
 		Task<IReadOnlyList<IJob>> GetDispatchQueueAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Write to the job's audit log
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <param name="message"></param>
+		/// <param name="args"></param>
+		void JobAudit(JobId jobId, string? message, params object?[] args);
+
+		/// <summary>
 		/// Upgrade all documents in the collection
 		/// </summary>
 		/// <returns>Async task</returns>
