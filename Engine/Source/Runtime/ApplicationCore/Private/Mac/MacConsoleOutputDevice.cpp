@@ -285,7 +285,8 @@ void FMacConsoleOutputDevice::SetDefaultTextColor()
 @implementation FMacConsoleWindow
 - (void)windowWillClose:(NSNotification*)Notification
 {
-	if (!MacApplication && [[NSApp orderedWindows] count] == 1)
+	// Only force exit when we are not already exiting
+	if (!IsEngineExitRequested() && !MacApplication && [[NSApp orderedWindows] count] == 1)
 	{
 		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : Console Window Closed, Shutting Down"));
 		if (GLog)
