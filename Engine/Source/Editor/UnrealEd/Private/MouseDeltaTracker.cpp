@@ -370,9 +370,12 @@ void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* I
 				}
 				else
 				{
-					if (LeftMouseButtonDown && bControlDown && bAltDown)
+					if (!UE::DragTools::UseITFTools())
 					{
-						DragTool = InViewportClient->MakeDragTool(EDragTool::FrustumSelect);
+						if (LeftMouseButtonDown && bControlDown && bAltDown)
+						{
+							DragTool = InViewportClient->MakeDragTool(EDragTool::FrustumSelect);
+						}
 					}
 				}
 			}

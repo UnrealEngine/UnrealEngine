@@ -961,9 +961,12 @@ bool UModeManagerInteractiveToolsContext::InputKey(FEditorViewportClient* Viewpo
 				// to wherever they get handled.
 				// Someday these kinds of prioritizations will be handled by having camera manipulation be
 				// in a common input router so that behavior priorities can determine the ordering.
-				if (ViewportClient && ViewportClient->IsAltPressed() && InputRouter->HasActiveMouseCapture() == false)
+				if (BypassAltModifier())
 				{
-					return false;
+					if (ViewportClient && ViewportClient->IsAltPressed() && InputRouter->HasActiveMouseCapture() == false)
+					{
+						return false;
+					}
 				}
 
 				FInputDeviceState InputState = CurrentMouseState;
@@ -1283,6 +1286,10 @@ bool UModeManagerInteractiveToolsContext::OnChildEdModeDeactivated(UEdModeIntera
 	return false;
 }
 
+void UModeManagerInteractiveToolsContext::SetBypassAltModifier(bool bInBypassAltModifier)
+{
+	bBypassAltModifier = bInBypassAltModifier;
+}
 
 void UEdModeInteractiveToolsContext::InitializeContextFromModeManagerContext(UModeManagerInteractiveToolsContext* ModeManagerToolsContext)
 {

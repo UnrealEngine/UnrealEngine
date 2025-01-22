@@ -338,6 +338,27 @@ public:
 	 */
 	bool OnChildEdModeDeactivated(UEdModeInteractiveToolsContext* ChildToolsContext);
 
+protected:
+	//~Begin ITF Alt processing Bypass
+
+	/**
+	 * These functions are declared protected to avoid having to deal with deprecation later on.
+	 * The Alt modifier bypass will be removed once a complete switch to ITF happens
+	 */
+
+	// Needs to use Alt modifier for Drag Tools to work
+	friend class FEditorViewportClient;
+
+	/** Enable/Disable Alt modifier bypass */
+	void SetBypassAltModifier(bool bInBypassAltModifier);
+
+	/** Is this Interactive Tools Context skipping Alt processing? */
+	bool BypassAltModifier() const { return bBypassAltModifier; }
+
+	/** Should we skip processing Alt modifier inputs? See UModeManagerInteractiveToolsContext::InputKey */
+	bool bBypassAltModifier = true;
+
+	//~End ITF Alt processing Bypass
 };
 
 

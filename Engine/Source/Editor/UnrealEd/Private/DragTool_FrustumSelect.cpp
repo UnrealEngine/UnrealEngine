@@ -32,7 +32,7 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
-namespace UE::LevelEditor::Private
+namespace UE::DragTools::Private
 {
 	TArray<FTypedElementHandle> GetElementsIntersectingFrustum(const AActor* Actor,
 		const FConvexVolume& InFrustum,
@@ -53,48 +53,143 @@ namespace UE::LevelEditor::Private
 
 		return {};
 	}
+
+	bool IsCurrentModeSupported(const FEditorViewportClient* InViewportClient)
+	{
+		static TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape };
+
+		if (InViewportClient)
+		{
+			if (const FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
+			{
+				for (const FEditorModeID UnsupportedMode : UnsupportedModes)
+				{
+					if (!ModeTools->EnsureNotInMode(UnsupportedMode))
+					{
+						return false;
+					}
+				}
+			}
+		}
+
+		return true;
+	}
 }
 
 void FDragTool_ActorFrustumSelect::AddDelta( const FVector& InDelta )
 {
-	FIntPoint MousePos;
-	EditorViewportClient->Viewport->GetMousePos(MousePos);
+	if (EditorViewportClient)
+	{
+		if (FViewport* const Viewport = EditorViewportClient->Viewport)
+		{
+			FIntPoint MousePos;
+			Viewport->GetMousePos(MousePos);
 
-	EndWk = FVector(MousePos);
-	End = EndWk;
+			FInputDeviceRay DragPos;
+			DragPos.ScreenPosition = MousePos;
 
-	const bool bUseHoverFeedback = GEditor != NULL && GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
+			// Former AddDelta logic is now in OnClickDrag
+			OnClickDrag(DragPos);
+		}
+	}
 }
 
 void FDragTool_ActorFrustumSelect::StartDrag(FEditorViewportClient* InViewportClient, const FVector& InStart, const FVector2D& InStartScreen)
 {
-	FDragTool::StartDrag(InViewportClient, InStart, InStartScreen);
+	EditorViewportClient = InViewportClient;
 
-	const bool bUseHoverFeedback = GEditor != NULL && GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
+	FInputDeviceRay PressPos;
+	PressPos.WorldRay.Origin = InStart;
+	PressPos.ScreenPosition = InStartScreen;
 
-	// Remove any active hover objects
-	FLevelEditorViewportClient::ClearHoverFromObjects();
-
-	FIntPoint MousePos;
-	InViewportClient->Viewport->GetMousePos(MousePos);
-
-	Start = FVector(InStartScreen.X, InStartScreen.Y, 0);
-	End = EndWk = Start;
+	// Former StartDrag logic is now in OnClickPress
+	OnClickPress(PressPos);
 }
 
 void FDragTool_ActorFrustumSelect::EndDrag()
 {
+	FInputDeviceRay ReleasePos;
+	ReleasePos.ScreenPosition = FVector2D(End);
+
+	// Former EndDrag logic is now in OnClickRelease
+	OnClickRelease(ReleasePos);
+}
+
+void FDragTool_ActorFrustumSelect::Render(const FSceneView* View, FCanvas* Canvas)
+{
+	if (!Canvas || !View)
+	{
+		return;
+	}
+
+	FCanvasBoxItem BoxItem(
+		FVector2D(Start.X, Start.Y) / Canvas->GetDPIScale(),
+		FVector2D(End.X - Start.X, End.Y - Start.Y) / Canvas->GetDPIScale()
+	);
+
+	BoxItem.SetColor(FLinearColor::White);
+	Canvas->DrawItem(BoxItem);
+}
+
+FInputRayHit FDragTool_ActorFrustumSelect::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+{
+	// Todo: this could be retrieved from a command for customization
+	FInputChord ActivationChord(EModifierKey::Control | EModifierKey::Alt, EKeys::LeftMouseButton);
+
+	return IsActivationChordPressed(ActivationChord) && UE::DragTools::Private::IsCurrentModeSupported(LevelViewportClient)
+			 ? FInputRayHit(TNumericLimits<float>::Max()) // bHit is true. Depth is max to lose the standard tiebreaker.
+			 : FInputRayHit();
+}
+
+void FDragTool_ActorFrustumSelect::OnClickPress(const FInputDeviceRay& InPressPos)
+{
+	if (EditorViewportClient)
+	{
+		// Signal that this tool is now active
+		OnActivateTool().Broadcast();
+
+		FDragTool::StartDrag(EditorViewportClient, InPressPos.WorldRay.Origin, InPressPos.ScreenPosition);
+
+		// Remove any active hover objects
+		FLevelEditorViewportClient::ClearHoverFromObjects();
+
+		Start = FVector(InPressPos.ScreenPosition.X, InPressPos.ScreenPosition.Y, 0);
+		End = EndWk = Start;
+	}
+}
+
+void FDragTool_ActorFrustumSelect::OnClickDrag(const FInputDeviceRay& InDragPos)
+{
+	EndWk = FVector(InDragPos.ScreenPosition.X, InDragPos.ScreenPosition.Y, 0);
+	End = EndWk;
+}
+
+void FDragTool_ActorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
+{
+	End = FVector(InReleasePos.ScreenPosition.X, InReleasePos.ScreenPosition.Y, 0);
+
+	if (!EditorViewportClient)
+	{
+		return;
+	}
+
+	FViewport* Viewport = EditorViewportClient->Viewport;
+	if (!Viewport)
+	{
+		return;
+	}
+
 	UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 	const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
 
-	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(EditorViewportClient->Viewport, EditorViewportClient->GetScene(), EditorViewportClient->EngineShowFlags ));
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Viewport, EditorViewportClient->GetScene(), EditorViewportClient->EngineShowFlags ));
 	FSceneView* SceneView = EditorViewportClient->CalcSceneView(&ViewFamily);
 
 	// Generate a frustum out of the dragged box
 	FConvexVolume Frustum;
 	CalculateFrustum( SceneView, Frustum, true );
 
-	FScopedTransaction Transaction( NSLOCTEXT("ActorFrustumSelect", "MarqueeSelectTransation", "Marquee Select" ) );
+	FScopedTransaction Transaction( NSLOCTEXT("ActorFrustumSelect", "MarqueeSelectTransaction", "Marquee Select" ) );
 
 	bool bShouldSelect = true;
 
@@ -111,7 +206,7 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, EditorViewportClient, bLeftMouseButtonDown);
 
 	// Let the component visualizers try to handle the selection.
-	const bool bComponentVisHandledSelection = !bEditorModeHandledSelection && GUnrealEd->ComponentVisManager.HandleFrustumSelect(Frustum, EditorViewportClient, EditorViewportClient->Viewport);
+	const bool bComponentVisHandledSelection = !bEditorModeHandledSelection && GUnrealEd->ComponentVisManager.HandleFrustumSelect(Frustum, EditorViewportClient, Viewport);
 
 	if( !bEditorModeHandledSelection && !bComponentVisHandledSelection)
 	{
@@ -128,8 +223,8 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 			bGeometryMode
 		};
 
-		const int32 ViewportSizeX = EditorViewportClient->Viewport->GetSizeXY().X;
-		const int32 ViewportSizeY = EditorViewportClient->Viewport->GetSizeXY().Y;
+		const int32 ViewportSizeX = Viewport->GetSizeXY().X;
+		const int32 ViewportSizeY = Viewport->GetSizeXY().Y;
 
 		if( Start.X > End.X )
 		{
@@ -149,7 +244,7 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 			for(FActorIterator It(EditorViewportClient->GetWorld()); It; ++It)
 			{
 				AActor* Actor = *It;
-				ElementsToSelect.Append(UE::LevelEditor::Private::GetElementsIntersectingFrustum(Actor, Frustum, EditorViewportClient, LevelViewportClient, SeletionArgs));
+				ElementsToSelect.Append(UE::DragTools::Private::GetElementsIntersectingFrustum(Actor, Frustum, EditorViewportClient, LevelViewportClient, SeletionArgs));
 			}
 		}
 		else
@@ -168,7 +263,7 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 			// Typed Element selection
 			{
 				FTypedElementListRef ElementList = UTypedElementRegistry::GetInstance()->CreateElementList();
-				EditorViewportClient->Viewport->GetElementHandlesInRect(BoxRect, ElementList);
+				Viewport->GetElementHandlesInRect(BoxRect, ElementList);
 
 				if (bStrictDragSelection)
 				{
@@ -197,10 +292,8 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 			// We need this old code to support the BSP
 			TSet<AActor*> BSPActors;
 			TSet<UModel*> HitModels;
-			EditorViewportClient->Viewport->GetActorsAndModelsInHitProxy( BoxRect, BSPActors, HitModels );
+			Viewport->GetActorsAndModelsInHitProxy( BoxRect, BSPActors, HitModels );
 			BSPActors.Empty(HitModels.Num());
-
-			
 
 			if (HitModels.Num() > 0)
 			{
@@ -228,7 +321,7 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 					AActor* Actor = *It;
 					if (bStrictDragSelection)
 					{
-						ElementsToSelect.Append(UE::LevelEditor::Private::GetElementsIntersectingFrustum(Actor, Frustum, EditorViewportClient, LevelViewportClient, SeletionArgs));
+						ElementsToSelect.Append(UE::DragTools::Private::GetElementsIntersectingFrustum(Actor, Frustum, EditorViewportClient, LevelViewportClient, SeletionArgs));
 					}
 					else
 					{
@@ -255,13 +348,14 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 	FLevelEditorViewportClient::ClearHoverFromObjects();
 
 	FDragTool::EndDrag();
+
+	// Signal that this tool is no longer active
+	OnDeactivateTool().Broadcast();
 }
 
-void FDragTool_ActorFrustumSelect::Render(const FSceneView* View, FCanvas* Canvas )
+void FDragTool_ActorFrustumSelect::OnTerminateDragSequence()
 {
-	FCanvasBoxItem BoxItem( FVector2D(Start.X, Start.Y) / Canvas->GetDPIScale(), FVector2D(End.X-Start.X, End.Y-Start.Y) / Canvas->GetDPIScale());
-	BoxItem.SetColor( FLinearColor::White );
-	Canvas->DrawItem( BoxItem );
+	Start = End = FVector::ZeroVector;
 }
 
 bool FDragTool_ActorFrustumSelect::IntersectsFrustum( const UModel& InModel, int32 NodeIndex, const FConvexVolume& InFrustum, bool bUseStrictSelection ) const
@@ -280,6 +374,11 @@ bool FDragTool_ActorFrustumSelect::IntersectsFrustum( const UModel& InModel, int
 
 void FDragTool_ActorFrustumSelect::CalculateFrustum( const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum ) const
 {
+	if (!InView || ! EditorViewportClient)
+	{
+		return;
+	}
+
 	if( bUseBoxFrustum )
 	{
 		FVector CamPoint = EditorViewportClient->GetViewLocation();
