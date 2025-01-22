@@ -7315,7 +7315,10 @@ void FSlateApplication::OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDi
 		VirtualDisplayRect.Right,
 		VirtualDisplayRect.Bottom);
 
-	Renderer->OnVirtualDesktopSizeChanged(NewDisplayMetric);
+	if (Renderer.IsValid())
+	{
+		Renderer->OnVirtualDesktopSizeChanged(NewDisplayMetric);
+	}
 }
 
 
