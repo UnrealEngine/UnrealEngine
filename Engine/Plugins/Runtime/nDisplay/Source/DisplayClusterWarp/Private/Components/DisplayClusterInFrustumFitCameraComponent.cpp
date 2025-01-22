@@ -137,6 +137,30 @@ bool UDisplayClusterInFrustumFitCameraComponent::IsICVFXCameraBeingUsed() const
 	return Super::IsICVFXCameraBeingUsed();
 }
 
+bool UDisplayClusterInFrustumFitCameraComponent::IsViewPointOverrideCameraPosition() const
+{
+	// If InFrustumFit uses an external camera, use it as a ViewPoint.
+	if (IsEnabled())
+	{
+		return false;
+	}
+
+	return Super::IsViewPointOverrideCameraPosition();
+}
+
+
+void UDisplayClusterInFrustumFitCameraComponent::GetEyePosition(const IDisplayClusterViewportConfiguration& InViewportConfiguration, FVector& OutViewLocation, FRotator& OutViewRotation)
+{
+	Super::GetEyePosition(InViewportConfiguration, OutViewLocation, OutViewRotation);
+
+	// The observer's eye is located inside the InFrustumFit component.
+	if (IsEnabled())
+	{
+		OutViewLocation = GetComponentLocation();
+		OutViewRotation = GetComponentRotation();
+	}
+}
+
 void UDisplayClusterInFrustumFitCameraComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	// Tick warp policy instance
