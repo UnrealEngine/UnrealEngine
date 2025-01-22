@@ -93,13 +93,10 @@ struct FRHILockTracker
 	};
 
 	TArray<FLockParams, TInlineAllocator<16> > OutstandingLocks;
-	uint32 TotalMemoryOutstanding;
 	TArray<FUnlockFenceParams, TInlineAllocator<16> > OutstandingUnlocks;
 
 	FRHILockTracker()
-	{
-		TotalMemoryOutstanding = 0;
-	}
+	{}
 
 	FORCEINLINE_DEBUGGABLE void Lock(void* RHIBuffer, void* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode, bool bInDirectBufferWrite = false, bool bInCreateLock = false)
 	{
@@ -110,7 +107,6 @@ struct FRHILockTracker
 		}
 #endif
 		OutstandingLocks.Add(FLockParams(RHIBuffer, Buffer, Offset, SizeRHI, LockMode, bInDirectBufferWrite, bInCreateLock));
-		TotalMemoryOutstanding += SizeRHI;
 	}
 	FORCEINLINE_DEBUGGABLE FLockParams Unlock(void* RHIBuffer, uint32 Offset = 0)
 	{

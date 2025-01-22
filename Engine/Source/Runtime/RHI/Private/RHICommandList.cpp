@@ -85,11 +85,6 @@ static TAutoConsoleVariable<int32> CVarRHICmdBufferWriteLocks(
 	1,
 	TEXT("Only relevant with an RHI thread. Debugging option to diagnose problems with buffered locks."));
 
-static TAutoConsoleVariable<int32> CVarRHICmdMaxOutstandingMemoryBeforeFlush(
-	TEXT("r.RHICmdMaxOutstandingMemoryBeforeFlush"),
-	256,
-	TEXT("In kilobytes. The amount of outstanding memory before the RHI will force a flush. This should generally be set high enough that it doesn't happen on typical frames."));
-
 FAutoConsoleTaskPriority CPrio_SceneRenderingTask(
 	TEXT("TaskGraph.TaskPriorities.SceneRenderingTask"),
 	TEXT("Task and thread priority for various scene rendering tasks."),
@@ -1879,7 +1874,6 @@ void FDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FRHIBuf
 
 			FRHICommandListScopedFlushAndExecute Flush(RHICmdList.GetAsImmediate());
 			GDynamicRHI->UnlockBuffer_BottomOfPipe(RHICmdList, Buffer);
-			GLockTracker.TotalMemoryOutstanding = 0;
 		}
 		else
 		{
@@ -1897,14 +1891,6 @@ void FDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FRHIBuf
 				GDynamicRHI->UnlockBuffer_BottomOfPipe(InRHICmdList, Buffer);
 			});
 			RHICmdList.RHIThreadFence(true);
-		}
-
-		if (RHICmdList.IsImmediate() && GLockTracker.TotalMemoryOutstanding > uint32(CVarRHICmdMaxOutstandingMemoryBeforeFlush.GetValueOnRenderThread()) * 1024u)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_UnlockBuffer_FlushForMem);
-			// we could be loading a level or something, lets get this stuff going
-			RHICmdList.GetAsImmediate().ImmediateFlush(EImmediateFlushType::DispatchToRHIThread); 
-			GLockTracker.TotalMemoryOutstanding = 0;
 		}
 	}
 	else

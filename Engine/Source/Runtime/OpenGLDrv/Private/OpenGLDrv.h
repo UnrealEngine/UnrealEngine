@@ -593,12 +593,9 @@ public:
 			}
 		};
 		TArray<FLockParams, TInlineAllocator<16> > OutstandingLocks;
-		uint32 TotalMemoryOutstanding;
 
 		FTextureLockTracker()
-		{
-			TotalMemoryOutstanding = 0;
-		}
+		{}
 
 		FORCEINLINE_DEBUGGABLE void Lock(void* RHIBuffer, void* Buffer, uint32 ArrayIndex, uint32 MipIndex, uint32 Stride, uint32 SizeRHI, EResourceLockMode LockMode)
 		{
@@ -609,7 +606,6 @@ public:
 			}
 //#endif
 			OutstandingLocks.Add(FLockParams(RHIBuffer, Buffer, ArrayIndex, MipIndex, Stride, SizeRHI, LockMode));
-			TotalMemoryOutstanding += SizeRHI;
 		}
 
 		FORCEINLINE_DEBUGGABLE FLockParams Unlock(void* RHIBuffer, uint32 ArrayIndex, uint32 MipIndex)
@@ -621,7 +617,6 @@ public:
 				{
 					FLockParams Result = OutstandingLocks[Index];
 					OutstandingLocks.RemoveAtSwap(Index, EAllowShrinking::No);
-					TotalMemoryOutstanding -= Result.BufferSize;
 					return Result;
 				}
 			}

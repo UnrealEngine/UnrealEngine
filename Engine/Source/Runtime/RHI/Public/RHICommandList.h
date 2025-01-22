@@ -321,11 +321,9 @@ struct FLockTracker
 
 	FCriticalSection CriticalSection;
 	TArray<FLockParams, TInlineAllocator<16> > OutstandingLocks;
-	uint32 TotalMemoryOutstanding;
 
 	FLockTracker()
 	{
-		TotalMemoryOutstanding = 0;
 	}
 
 	FORCEINLINE_DEBUGGABLE void Lock(void* RHIBuffer, void* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode)
@@ -338,7 +336,6 @@ struct FLockTracker
 		}
 #endif
 		OutstandingLocks.Add(FLockParams(RHIBuffer, Buffer, Offset, SizeRHI, LockMode));
-		TotalMemoryOutstanding += SizeRHI;
 	}
 	FORCEINLINE_DEBUGGABLE FLockParams Unlock(void* RHIBuffer)
 	{

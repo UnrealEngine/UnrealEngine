@@ -1928,7 +1928,6 @@ void FOpenGLDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 	FTextureLockTracker::FLockParams Params = GLLockTracker.Unlock(Texture, ArrayIndex, Arguments.MipIndex);
 	if (Params.LockMode == RLM_ReadOnly)
 	{
-		GLLockTracker.TotalMemoryOutstanding = 0;
 		RHICmdList.EnqueueLambda([this, Texture, MipIndex = Arguments.MipIndex, ArrayIndex](FRHICommandListImmediate&)
 		{
 			Texture->Unlock(MipIndex, ArrayIndex);

@@ -718,7 +718,6 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 			
 			FRHICommandListScopedFlushAndExecute Flush(RHICmdList.GetAsImmediate());
 			Buffer->Unlock(RHICmdList);
-			GBufferLockTracker.TotalMemoryOutstanding = 0;
 			
 			delete LockData;
 		}
@@ -748,13 +747,6 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 				Buffer->Unlock(RHICmdList);
 			});
 			RHICmdList.RHIThreadFence(true);
-			
-			if (RHICmdList.IsImmediate() && GBufferLockTracker.TotalMemoryOutstanding > 256 * 1024)
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_UnlockBuffer_FlushForMem);
-				RHICmdList.GetAsImmediate().ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-				GBufferLockTracker.TotalMemoryOutstanding = 0;
-			}
 		}
 	}
 	else
