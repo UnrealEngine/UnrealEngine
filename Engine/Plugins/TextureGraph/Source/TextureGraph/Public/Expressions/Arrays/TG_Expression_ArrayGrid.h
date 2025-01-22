@@ -28,6 +28,10 @@ public:
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
 	int32							Columns = 0;
 
+	/// The background color to use for the output texture
+	UPROPERTY(meta = (TGType = "TG_Input"))
+	FLinearColor					BackgroundColor = FLinearColor::Transparent;
+
 	/// A single output texture
 	UPROPERTY(meta = (TGType = "TG_Output", PinDisplayName = ""))
 	FTG_Texture						Output;

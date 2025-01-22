@@ -25,6 +25,7 @@ typedef cti::continuable<FLinearColor>	AsyncLinearColor;
 
 struct TEXTUREGRAPHENGINE_API TextureHelper
 {
+	static TiledBlobPtr					GTransparent;			/// Transparent RGBA texture
 	static TiledBlobPtr					GBlack;					/// Black RGBA texture
 	static TiledBlobPtr					GWhite;					/// White RGBA texture
 	static TiledBlobPtr					GGray;					/// Gray RGBA texture
@@ -41,6 +42,7 @@ struct TEXTUREGRAPHENGINE_API TextureHelper
 	static void							InitStockTextures();
 	static void							FreeStockTextures();
 
+	static FORCEINLINE TiledBlobPtr		GetTransparent() { check(GTransparent); return GTransparent; }
 	static FORCEINLINE TiledBlobPtr		GetBlack() { check(GBlack); return GBlack; }
 	static FORCEINLINE TiledBlobPtr		GetWhite() { check(GWhite); return GWhite; }
 	static FORCEINLINE TiledBlobPtr		GetGray() { check(GGray);  return GGray; }

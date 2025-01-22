@@ -44,6 +44,7 @@
 #include "Editor.h"
 #endif
 
+TiledBlobPtr TextureHelper::GTransparent;
 TiledBlobPtr TextureHelper::GBlack;
 TiledBlobPtr TextureHelper::GWhite;
 TiledBlobPtr TextureHelper::GGray;
@@ -133,6 +134,7 @@ void TextureHelper::InitStockTextures()
 	std::vector<cti::continuable<bool>> Promises;
 
 	// TODO: Need these values to be linear.
+	Promises.push_back(InitSolidTexture(&GTransparent, FLinearColor::Transparent, TEXT("TRANSPARENT"), AlbedoDesc));
 	Promises.push_back(InitSolidTexture(&GBlack, FLinearColor::Black, TEXT("BLACK"), AlbedoDesc));
 	Promises.push_back(InitSolidTexture(&GWhite, FLinearColor::White, TEXT("WHITE"), LinearDesc));
 	Promises.push_back(InitSolidTexture(&GGray, FLinearColor::Gray, TEXT("GRAY"), AlbedoDesc));
@@ -160,6 +162,7 @@ void TextureHelper::FreeStockTextures()
 {
 	check(IsInGameThread());
 
+	GTransparent = nullptr;
 	GBlack = nullptr;
 	GWhite = nullptr;
 	GGray = nullptr;

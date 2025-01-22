@@ -13,6 +13,7 @@
 class TEXTUREGRAPHENGINE_API T_ArrayGrid
 {
 public:
-	static TiledBlobPtr Create(MixUpdateCyclePtr Cycle, BufferDescriptor& DesiredOutputDesc, TArray<TiledBlobPtr> Inputs, int32 NumRows, int32 NumCols, int32 TargetId = 0);
+	static TiledBlobPtr Create(MixUpdateCyclePtr Cycle, BufferDescriptor& DesiredOutputDesc, TArray<TiledBlobPtr> Inputs, 
+		int32 NumRows, int32 NumCols, FLinearColor BackgroundColor, int32 TargetId = 0);
 };
 

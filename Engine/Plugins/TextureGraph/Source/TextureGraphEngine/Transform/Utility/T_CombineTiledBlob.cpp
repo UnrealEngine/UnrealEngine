@@ -256,7 +256,7 @@ AsyncTransformResultPtr	CombineTiledBlob_Transform::Exec(const TransformArgs& Ar
 	DrawTilesSettings* DrawSettingsToUse = nullptr;
 	InitDrawSettings(Target, Tiles);
 
-	FLinearColor* ClearColor = nullptr;
+	FLinearColor* ClearColor = &Settings.BackgroundColor;
 
 	if (DrawSettings.Position.Rows() == Tiles.Rows())
 	{

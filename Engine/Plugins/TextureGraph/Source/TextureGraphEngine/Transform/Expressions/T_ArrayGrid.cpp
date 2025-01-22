@@ -149,7 +149,8 @@ protected:
 };
 
 //////////////////////////////////////////////////////////////////////////
-TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDesiredOutputDesc, TArray<TiledBlobPtr> Inputs, int32 NumRows, int32 NumCols, int32 TargetId)
+TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDesiredOutputDesc, TArray<TiledBlobPtr> Inputs, 
+	int32 NumRows, int32 NumCols, FLinearColor BackgroundColor, int32 TargetId)
 {
 	check(!Inputs.IsEmpty());
 
@@ -172,7 +173,7 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 	{
 		.bFixed = false,
 		.bMaintainAspectRatio = true,
-		.BackgroundColor = FLinearColor::Transparent
+		.BackgroundColor = BackgroundColor
 	};
 
 	BufferDescriptor InputDesc = Inputs[0]->GetDescriptor();
