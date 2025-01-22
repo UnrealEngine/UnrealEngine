@@ -16,7 +16,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByNameDefaultPin.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "UObject/ICookInfo.h"
 #include "Widgets/Input/SCheckBox.h"
 
 class UCustomizableObjectNodeRemapPinsByName;
@@ -34,11 +33,7 @@ static const TCHAR* SKELETAL_MESH_PIN_NAME = TEXT("Skeletal Mesh");
 void UCustomizableObjectNodeSkeletalMesh::PostLoad()
 {
 	Super::PostLoad();
-	
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
-	// Block only required by the FixUps : todo: Will be removed soon
-	SkeletalMesh.LoadSynchronous();
 	if (SkeletalMesh)
 	{
 		ConditionalPostLoadReference(*SkeletalMesh);
@@ -443,8 +438,6 @@ FText UCustomizableObjectNodeSkeletalMesh::GetTooltipText() const
 void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
-
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PostLoadToCustomVersion)
 	{
@@ -526,7 +519,6 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 					AddPinData(*Section.MeshPinRef.Get(), *PinData);
 				}
 
-				SkeletalMesh.LoadSynchronous();
 				if (SkeletalMesh)
 				{
 					if (const FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterialFor(LODIndex, SectionIndex))
@@ -603,7 +595,6 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveLayoutToNodeSkeletalMesh)
 	{
-		SkeletalMesh.LoadSynchronous();
 		if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
 		{
 			TArray<UEdGraphPin*> PinsToDelete;

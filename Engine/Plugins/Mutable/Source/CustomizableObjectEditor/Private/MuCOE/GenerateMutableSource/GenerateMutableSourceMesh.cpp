@@ -3442,7 +3442,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		mu::NodeMeshConstantPtr MeshNode = new mu::NodeMeshConstant();
 		Result = MeshNode;
 
-		GenerationContext.LoadObject(TypedNodeSkel->SkeletalMesh, true);
 		if (TypedNodeSkel->SkeletalMesh)
 		{
 			int32 LODIndexConnected = -1; // LOD which the pin is connected to
@@ -3693,7 +3692,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	else if (const UCustomizableObjectNodeStaticMesh* TypedNodeStatic = Cast<UCustomizableObjectNodeStaticMesh>(Node))
 	{
-		GenerationContext.LoadObject(TypedNodeStatic->StaticMesh, true);
 		if (TypedNodeStatic->StaticMesh == nullptr)
 		{
 			FString Msg = FString::Printf(TEXT("The UCustomizableObjectNodeStaticMesh node %s has no static mesh assigned"), *Node->GetName());
@@ -3835,7 +3833,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						continue;
 					}
 
-					// Checking if the morph exists in the application node
+					// Cheking if the morph exists in the application node
 					FString MorphName = MorphPin->PinFriendlyName.ToString();
 					if (!MorphNames.Contains(MorphName))
 					{
