@@ -2,6 +2,7 @@
 
 #include "MuCOE/CustomizableObjectGraph.h"
 
+#include "CustomizableObjectSchemaActions.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"

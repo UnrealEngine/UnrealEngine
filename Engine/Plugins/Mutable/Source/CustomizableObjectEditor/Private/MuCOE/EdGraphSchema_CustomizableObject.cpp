@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/CustomizableObjectSchemaActions.h"
 
 #include "CustomizableObjectConnectionDrawingPolicy.h"
 #include "EdGraphNode_Comment.h"
@@ -102,6 +103,25 @@ namespace MutablePrivate
 {
 	// Maximum distance a drag can be off a node edge to require 'push off' from node
 	const int32 NodeDistance = 60;
+}
+
+
+TSharedPtr<ICustomizableObjectEditor> GetCustomizableObjectEditor(const UEdGraph* ParentGraph)
+{
+	// Find the associated Editor
+	UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(ParentGraph->GetOuter());
+
+	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor;
+	if (CustomizableObject)
+	{
+		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObject);
+		if (FoundAssetEditor.IsValid())
+		{
+			return StaticCastSharedPtr<ICustomizableObjectEditor>(FoundAssetEditor);
+		}
+	}
+
+	return nullptr;
 }
 
 
@@ -210,7 +230,7 @@ void FCustomizableObjectSchemaAction_NewNode::AddReferencedObjects( FReferenceCo
 
 UEdGraphNode* FCustomizableObjectSchemaAction_Paste::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode/* = true*/)
 {
-	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor = UEdGraphSchema_CustomizableObject::GetCustomizableObjectEditor(ParentGraph);
+	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor = GetCustomizableObjectEditor(ParentGraph);
 
 	if (CustomizableObjectEditor.IsValid() && CustomizableObjectEditor->CanPasteNodes())
 	{
@@ -249,9 +269,9 @@ const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
 const FText UEdGraphSchema_CustomizableObject::NC_Experimental(FText::FromString("Experimental"));
 
 
-TSharedPtr<FCustomizableObjectSchemaAction_NewNode> UEdGraphSchema_CustomizableObject::AddNewNodeAction(FGraphActionListBuilderBase& ContextMenuBuilder, const FString& Category, const FText& MenuDesc, const FText& Tooltip, const int32 Grouping, const FString& Keywords)
+TSharedPtr<FCustomizableObjectSchemaAction_NewNode> AddNewNodeAction(FGraphActionListBuilderBase& ContextMenuBuilder, const FString& Category, const FText& MenuDesc, const FText& Tooltip, const int32 Grouping = 0, const FString& Keywords = FString())
 {
-	TSharedPtr<FCustomizableObjectSchemaAction_NewNode> NewActionNode = TSharedPtr<FCustomizableObjectSchemaAction_NewNode>(new FCustomizableObjectSchemaAction_NewNode(Category, MenuDesc, Tooltip, Grouping, FText::FromString(Keywords)));
+	TSharedPtr<FCustomizableObjectSchemaAction_NewNode> NewActionNode = MakeShared<FCustomizableObjectSchemaAction_NewNode>(Category, MenuDesc, Tooltip, Grouping, FText::FromString(Keywords));
 
 	ContextMenuBuilder.AddAction( NewActionNode );
 
@@ -313,7 +333,7 @@ namespace
 			return;
 		}
 
-		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = UEdGraphSchema_CustomizableObject::AddNewNodeAction(ContextMenuBuilder, Category, MenuDesc, FText(), Grouping);
+		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, Category, MenuDesc, FText(), Grouping);
 		Action->NodeTemplate = TemplateNode;
 	}
 
@@ -809,7 +829,7 @@ bool UEdGraphSchema_CustomizableObject::ShouldHidePinDefaultValue(UEdGraphPin* P
 }
 
 
-void UEdGraphSchema_CustomizableObject::GetContextMenuActionsReconstructAllChildNodes(UToolMenu* Menu, TWeakObjectPtr<UGraphNodeContextMenuContext> WeakContext) const
+void GetContextMenuActionsReconstructAllChildNodes(UToolMenu* Menu, TWeakObjectPtr<UGraphNodeContextMenuContext> WeakContext)
 {
 	FToolMenuSection& SubSection = Menu->AddSection("Section");
 
@@ -922,7 +942,7 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 				"ReconstructAllNodes",
 				LOCTEXT("ReconstructChildAllNodes", "Refresh All Child Nodes"),
 				LOCTEXT("ReconstructAllChildNodes_Tooltip", "Refresh all child nodes from the selected ones (inclusive)."),
-				FNewToolMenuDelegate::CreateUObject(this, &UEdGraphSchema_CustomizableObject::GetContextMenuActionsReconstructAllChildNodes, MakeWeakObjectPtr(Context)));
+				FNewToolMenuDelegate::CreateStatic(&GetContextMenuActionsReconstructAllChildNodes, MakeWeakObjectPtr(Context)));
 		}
 
 		struct SCommentUtility
@@ -931,7 +951,10 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 			{
 				if (Schema && Graph)
 				{
-					Schema->AddComment(Graph, NULL, FVector2D::ZeroVector, true);
+					if (TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor = GetCustomizableObjectEditor(Graph))
+					{
+						CustomizableObjectEditor->CreateCommentBox(FVector2D::ZeroVector);
+					}
 				}
 			}
 		};
@@ -1032,64 +1055,55 @@ void UEdGraphSchema_CustomizableObject::BreakSinglePinLink(UEdGraphPin* SourcePi
 }
 
 
-TSharedPtr<ICustomizableObjectEditor> UEdGraphSchema_CustomizableObject::GetCustomizableObjectEditor(const class UEdGraph* ParentGraph)
+/** Enum containing all the object types that we are able to convert onto a node when dragging
+	 * and dropping and asset of that type onto the CO graph.
+	 * Each value of this enumeration will, in practice, have a CO node to be represented by.
+	 */
+// TODO: Replace the usage of this enum class with something similar to typeID (not casting)
+enum class ESpawnableObjectType : int32
 {
-	// Find the associated Editor
-	UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(ParentGraph->GetOuter());
+	None = -1,		// Invalid value
+		
+	UTexture2D,
+	USkeletalMesh,
+	UStaticMesh,
+	UMaterialInterface,
+};
 
-	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor;
-	if (CustomizableObject)
+
+bool IsSpawnableAsset(const FAssetData& InAsset, ESpawnableObjectType& OutObjectType)
+{
+	UObject* Object = InAsset.GetAsset();
+
+	// Type used to know what kind of UObject this asset is
+	OutObjectType = ESpawnableObjectType::None;
+
+	// Check if the provided object can be casted to any of the UObject types we can spawn as CO Nodes
+	if (Cast<UTexture2D>(Object))
 	{
-		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObject);
-		if (FoundAssetEditor.IsValid())
-		{
-			return StaticCastSharedPtr<ICustomizableObjectEditor>(FoundAssetEditor);
-		}
+		OutObjectType = ESpawnableObjectType::UTexture2D;
+		return true;
 	}
-
-	return nullptr;
-}
-
-
-UEdGraphNode* UEdGraphSchema_CustomizableObject::AddComment(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode/* = true*/) const
-{
-	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor = GetCustomizableObjectEditor(ParentGraph);
-
-	if(CustomizableObjectEditor.IsValid())
+	else if (Cast<USkeletalMesh>(Object))
 	{
-		return CustomizableObjectEditor->CreateCommentBox(Location);
+		OutObjectType = ESpawnableObjectType::USkeletalMesh;
+		return true;
 	}
-
-	return nullptr;
-}
-
-
-void UEdGraphSchema_CustomizableObject::GetBreakLinkToSubMenuActions( class FMenuBuilder& MenuBuilder, UEdGraphPin* InGraphPin ) const
-{
-	// Make sure we have a unique name for every entry in the list
-	TMap< FString, uint32 > LinkTitleCount;
-
-	// Add all the links we could break from
-	for(TArray<class UEdGraphPin*>::TConstIterator Links(InGraphPin->LinkedTo); Links; ++Links)
+	else if (Cast<UStaticMesh>(Object))
 	{
-		FString Title = FString::Printf(TEXT("%s (%s)"), *(*Links)->GetOwningNode()->GetNodeTitle(ENodeTitleType::ListView).ToString(), *(*Links)->PinFriendlyName.ToString());
-		uint32 &Count = LinkTitleCount.FindOrAdd(Title);
-		FString Description;
-		if(Count == 0)
-		{
-			Description = FString::Printf(TEXT("Break link to %s"), *Title);
-		}
-		else
-		{
-			Description = FString::Printf(TEXT("Break link to %s (%d)"), *Title, Count);
-		}
-		++Count;
-		MenuBuilder.AddMenuEntry( 
-			FText::FromString(Description), 
-			FText::FromString(Description), 
-			FSlateIcon(),
-			FUIAction( FExecuteAction::CreateUObject((UEdGraphSchema_CustomizableObject*const)this, &UEdGraphSchema_CustomizableObject::BreakSinglePinLink, const_cast< UEdGraphPin* >(InGraphPin), *Links) ) 
-			);
+		OutObjectType = ESpawnableObjectType::UStaticMesh;
+		return true;
+	}
+	else if (Cast<UMaterialInterface>(Object))
+	{
+		OutObjectType = ESpawnableObjectType::UMaterialInterface;
+		return true;
+	}
+	// Add more compatible types here, sync it up with ESpawnableObjectType
+	else
+	{
+		// Non spawnable object
+		return false;
 	}
 }
 
@@ -1205,43 +1219,6 @@ void UEdGraphSchema_CustomizableObject::OnPinConnectionDoubleCicked(UEdGraphPin*
 FConnectionDrawingPolicy* UEdGraphSchema_CustomizableObject::CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj) const
 {
 	return new FCustomizableObjectConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements);
-}
-
-
-bool UEdGraphSchema_CustomizableObject::IsSpawnableAsset(const FAssetData& InAsset, ESpawnableObjectType& OutObjectType) const
-{
-	UObject* Object = InAsset.GetAsset();
-
-	// Type used to know what kind of UObject this asset is
-	OutObjectType = ESpawnableObjectType::None;
-
-	// Check if the provided object can be casted to any of the UObject types we can spawn as CO Nodes
-	if (Cast<UTexture2D>(Object))
-	{
-		OutObjectType = ESpawnableObjectType::UTexture2D;
-		return true;
-	}
-	else if (Cast<USkeletalMesh>(Object))
-	{
-		OutObjectType = ESpawnableObjectType::USkeletalMesh;
-		return true;
-	}
-	else if (Cast<UStaticMesh>(Object))
-	{
-		OutObjectType = ESpawnableObjectType::UStaticMesh;
-		return true;
-	}
-	else if (Cast<UMaterialInterface>(Object))
-	{
-		OutObjectType = ESpawnableObjectType::UMaterialInterface;
-		return true;
-	}
-	// Add more compatible types here, sync it up with ESpawnableObjectType
-	else
-	{
-		// Non spawnable object
-		return false;
-	}
 }
 
 
