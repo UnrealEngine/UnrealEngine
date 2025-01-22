@@ -339,11 +339,11 @@ public:
 	{
 		check (GMetalCacheShaderPipelines == 0);
 		{
+			FRWScopeLock Lock(PipelineMutex, SLT_Write);
 			FMetalGraphicsPipelineKey* Desc = ReverseLookup.Find(Pipeline);
+			
 			if (Desc)
-			{
-                FRWScopeLock Lock(PipelineMutex, SLT_Write);
-                
+			{   
 				Pipelines.Remove(*Desc);
 				ReverseLookup.Remove(Pipeline);
 			}
