@@ -1701,7 +1701,8 @@ static void HandleNewIntentUri_GameThread(const FString& IntentUri)
 
 void FAndroidMisc::HandleNewIntentUri(const FString& IntentUri)
 {
-	if (!IntentUri.IsEmpty())
+	// TaskGraph may be null if app was resumed before it's fully initialized, in such cases regular start will pick up the intent and send it again
+	if (!IntentUri.IsEmpty() && FTaskGraphInterface::IsRunning())
 	{
 		FFunctionGraphTask::CreateAndDispatchWhenReady([IntentUri]()
 			{
