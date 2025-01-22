@@ -210,3 +210,48 @@ uint32 Lumen::GetMeshCardDistanceBin(float Distance)
 	uint32 Bin = FMath::Min(FMath::FloorLog2(OffsetDistance), Lumen::NumDistanceBuckets - 1);
 	return Bin;
 }
+
+bool Lumen::WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags, const TArray<FViewInfo>& Views, FScreenMessageWriter* Writer)
+{
+	bool bEnabledButHasNoDataForTracing = false;
+	bool bEnabledButDisabledForTheProject = false;
+	bool bVisualizeButDisabled = false;
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		bEnabledButHasNoDataForTracing = bEnabledButHasNoDataForTracing
+			|| (!ShouldRenderLumenDiffuseGI(Scene, View) && ShouldRenderLumenDiffuseGI(Scene, View, /*bSkipTracingDataCheck*/ true))
+			|| (!ShouldRenderLumenReflections(View) && ShouldRenderLumenReflections(View, /*bSkipTracingDataCheck*/ true));
+
+		bEnabledButDisabledForTheProject = bEnabledButDisabledForTheProject
+			|| (!ShouldRenderLumenDiffuseGI(Scene, View) && ShouldRenderLumenDiffuseGI(Scene, View, /*bSkipTracingDataCheck*/ false, /*bSkipProjectCheck*/ true))
+			|| (!ShouldRenderLumenReflections(View) && ShouldRenderLumenReflections(View, /*bSkipTracingDataCheck*/ false, /*bSkipProjectCheck*/ true));
+
+		bVisualizeButDisabled = ShouldVisualizeScene(ShowFlags) && !(ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View));
+	}
+
+	if (Writer)
+	{
+		if (bEnabledButHasNoDataForTracing)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "LumenCantDisplay", "Lumen is enabled, but has no ray tracing data and won't operate correctly.\nEither configure Lumen to use software distance field ray tracing and enable 'Generate Mesh Distancefields' in project settings\nor configure Lumen to use Hardware Ray Tracing and enable 'Support Hardware Ray Tracing' in project settings.");
+			Writer->DrawLine(Message);
+		}
+
+		if (bEnabledButDisabledForTheProject)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "LumenDisabledForProject", "Lumen is enabled but cannot render, because the project has Lumen disabled in an ini (r.Lumen.Supported = 0)");
+			Writer->DrawLine(Message);
+		}
+
+		if (bVisualizeButDisabled)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "LumenCantVisualize", "Lumen visualization is enabled but cannot render, because Lumen is disabled.");
+			Writer->DrawLine(Message);
+		}
+	}
+
+	return bEnabledButHasNoDataForTracing || bEnabledButDisabledForTheProject || bVisualizeButDisabled;
+}

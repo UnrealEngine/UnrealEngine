@@ -14,6 +14,7 @@ class FViewFamilyInfo;
 class FViewInfo;
 struct FEngineShowFlags;
 enum class EDiffuseIndirectMethod;
+struct FScreenMessageWriter;
 enum EPixelFormat : uint8;
 
 extern bool ShouldRenderLumenDiffuseGI(const FScene* Scene, const FSceneView& View, bool bSkipTracingDataCheck = false, bool bSkipProjectCheck = false);
@@ -134,6 +135,8 @@ namespace Lumen
 
 	float GetHeightfieldReceiverBias();
 	void Shutdown();
+
+	bool WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags, const TArray<FViewInfo>& Views, FScreenMessageWriter* Writer);
 };
 
 extern int32 GLumenFastCameraMode;
