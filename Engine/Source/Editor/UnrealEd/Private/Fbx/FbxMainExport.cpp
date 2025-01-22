@@ -1795,6 +1795,19 @@ FbxNode* FFbxExporter::FLevelSequenceNodeNameAdapter::GetFbxNode(UObject* InObje
 	return nullptr;
 }
 
+FLevelSequenceAnimTrackAdapter::FLevelSequenceAnimTrackAdapter(const FAnimTrackSettings& Settings)
+{
+	MovieScenePlayer = Settings.MovieScenePlayer;
+	MovieSceneSequence = Settings.MovieSceneSequence;
+	RootMovieSceneSequence = Settings.RootMovieSceneSequence;
+	MovieScene = Settings.MovieSceneSequence->GetMovieScene();
+	RootToLocalTransform = Settings.RootToLocalTransform;
+	AnimTrack = Settings.AnimTrack;
+	bForceUseOfMovieScenePlaybackRange = Settings.bForceUseOfMovieScenePlaybackRange;
+}
+
+
+//5.6 deprecrated
 FLevelSequenceAnimTrackAdapter::FLevelSequenceAnimTrackAdapter(IMovieScenePlayer* InMovieScenePlayer, UMovieSceneSequence* InMovieSceneSequence, UMovieSceneSequence* InRootMovieSceneSequence, const FMovieSceneSequenceTransform& InRootToLocalTransform, UMovieSceneSkeletalAnimationTrack* InAnimTrack)
 {
 	MovieScenePlayer = InMovieScenePlayer;
@@ -1803,6 +1816,7 @@ FLevelSequenceAnimTrackAdapter::FLevelSequenceAnimTrackAdapter(IMovieScenePlayer
 	MovieScene = MovieSceneSequence->GetMovieScene();
 	RootToLocalTransform = InRootToLocalTransform;
 	AnimTrack = InAnimTrack;
+	bForceUseOfMovieScenePlaybackRange = false;
 }
 
 //5.5 deprecrated
@@ -1822,6 +1836,7 @@ FLevelSequenceAnimTrackAdapter::FLevelSequenceAnimTrackAdapter(IMovieScenePlayer
 			RootMovieSceneSequence = OwnerSceneSequence;
 		}
 	}
+	bForceUseOfMovieScenePlaybackRange = false;
 }
 
 void FLevelSequenceAnimTrackAdapter::SetRange(const FFrameNumber& StartFrame, const FFrameNumber& EndFrame)
@@ -1849,7 +1864,7 @@ TRange<FFrameNumber> FLevelSequenceAnimTrackAdapter::GetSequenceRange() const
 	TRange<FFrameNumber> Range = MovieScene->GetPlaybackRange();
 	FFrameTime StartTime = FFrameRate::TransformTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()).Value, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
 
-	if (SubSequenceData)
+	if (SubSequenceData && bForceUseOfMovieScenePlaybackRange == false)
 	{
 		Range = SubSequenceData->PlayRange.Value;
 	}
@@ -2084,7 +2099,13 @@ bool FFbxExporter::ExportLevelSequenceTracks(UMovieSceneSequence* MovieSceneSequ
 	{
 		if (!bSkip3DTransformTrack)
 		{
-			FLevelSequenceAnimTrackAdapter AnimTrackAdapter(MovieScenePlayer, MovieSceneSequence, RootMovieSceneSequence, RootToLocalTransform, nullptr);
+			UnFbx::FLevelSequenceAnimTrackAdapter::FAnimTrackSettings Settings;
+			Settings.MovieScenePlayer = MovieScenePlayer;
+			Settings.MovieSceneSequence = MovieSceneSequence;
+			Settings.RootMovieSceneSequence = RootMovieSceneSequence;
+			Settings.RootToLocalTransform = RootToLocalTransform;
+			Settings.bForceUseOfMovieScenePlaybackRange = false;
+			FLevelSequenceAnimTrackAdapter AnimTrackAdapter(Settings);
 			ExportLevelSequenceBaked3DTransformTrack(AnimTrackAdapter, FbxActor, MovieScenePlayer, InSequenceID, TransformTracks, BoundObject, MovieScene->GetPlaybackRange(), RootToLocalTransform);
 		}
 
@@ -2140,9 +2161,16 @@ bool FFbxExporter::ExportLevelSequenceTracks(UMovieSceneSequence* MovieSceneSequ
 	{
 		TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
 		SkeletalMeshComp->GetOwner()->GetComponents(SkeletalMeshComponents);
+		UnFbx::FLevelSequenceAnimTrackAdapter::FAnimTrackSettings Settings;
+		Settings.MovieScenePlayer = MovieScenePlayer;
+		Settings.MovieSceneSequence = MovieSceneSequence;
+		Settings.RootMovieSceneSequence = RootMovieSceneSequence;
+		Settings.RootToLocalTransform = RootToLocalTransform;
+		Settings.bForceUseOfMovieScenePlaybackRange = false;
 		for (USkeletalMeshComponent* SkeletalMeshComponent : SkeletalMeshComponents)
 		{
-			FLevelSequenceAnimTrackAdapter AnimTrackAdapter(MovieScenePlayer, MovieSceneSequence,RootMovieSceneSequence, RootToLocalTransform, SkeletalAnimationTrack);
+			Settings.AnimTrack = SkeletalAnimationTrack;
+			FLevelSequenceAnimTrackAdapter AnimTrackAdapter(Settings);
 			ExportAnimTrack(AnimTrackAdapter, Actor, SkeletalMeshComponent, 1.0 / DisplayRate.AsDecimal());
 		}
 	}

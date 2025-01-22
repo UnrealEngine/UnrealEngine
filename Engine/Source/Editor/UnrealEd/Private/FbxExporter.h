@@ -78,11 +78,22 @@ namespace UnFbx
 	class FLevelSequenceAnimTrackAdapter : public IAnimTrackAdapter
 	{
 	public:
-
+		struct FAnimTrackSettings
+		{
+			IMovieScenePlayer* MovieScenePlayer = nullptr;
+			UMovieSceneSequence* MovieSceneSequence = nullptr;
+			UMovieSceneSequence* RootMovieSceneSequence = nullptr;
+			FMovieSceneSequenceTransform RootToLocalTransform;
+			UMovieSceneSkeletalAnimationTrack* AnimTrack = nullptr;
+			bool bForceUseOfMovieScenePlaybackRange = false; //needed for when evaluate in isolation is used by Sequencer, the subsequence range will not be correct
+		};
+		UNREALED_API FLevelSequenceAnimTrackAdapter(const FAnimTrackSettings& Settings);
+		
+		UE_DEPRECATED(5.6, "FLevelSequenceAnimTrackAdapter constructor taking multiple arguments is deprecated, use version that takes FAnimTrackSettings instead")
 		UNREALED_API FLevelSequenceAnimTrackAdapter(IMovieScenePlayer* InMovieScenePlayer, UMovieSceneSequence* InMovieSceneSequence, UMovieSceneSequence* InRootMovieSceneSequence, const FMovieSceneSequenceTransform& InRootToLocalTransform, UMovieSceneSkeletalAnimationTrack* InAnimTrack = nullptr);
 		UE_DEPRECATED(5.5, "FLevelSequenceAnimTrackAdapter constructor taking a movie scene is deprecated, use version that takes movie scene sequences")
 		UNREALED_API FLevelSequenceAnimTrackAdapter(IMovieScenePlayer* InMovieScenePlayer, UMovieScene* InMovieScene, const FMovieSceneSequenceTransform& InRootToLocalTransform, UMovieSceneSkeletalAnimationTrack* InAnimTrack = nullptr);
-
+		
 		UNREALED_API virtual int32 GetLocalStartFrame() const override;
 		UNREALED_API virtual int32 GetStartFrame() const override;
 		UNREALED_API virtual int32 GetLength() const override;
@@ -99,7 +110,7 @@ namespace UnFbx
 		IMovieScenePlayer* MovieScenePlayer;
 		UMovieSceneSequence* MovieSceneSequence;
 		UMovieSceneSequence* RootMovieSceneSequence;
-
+		bool bForceUseOfMovieScenePlaybackRange;
 		UMovieScene* MovieScene;
 		FMovieSceneSequenceTransform RootToLocalTransform;
 		UMovieSceneSkeletalAnimationTrack* AnimTrack;

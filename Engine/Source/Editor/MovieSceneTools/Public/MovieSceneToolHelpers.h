@@ -73,6 +73,7 @@ struct FAnimExportSequenceParameters
 	UMovieSceneSequence* RootMovieSceneSequence;
 	IMovieScenePlayer* Player;
 	FMovieSceneSequenceTransform RootToLocalTransform;
+	bool bForceUseOfMovieScenePlaybackRange = false;
 };
 
 //callback's used by skel mesh recorders

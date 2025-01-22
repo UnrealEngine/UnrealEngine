@@ -1184,6 +1184,7 @@ void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid Ob
 				AESP.RootToLocalTransform = RootToLocalTransform;
 				AESP.MovieSceneSequence = OwnerSequence;
 				AESP.RootMovieSceneSequence = RootSequence;
+				AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 				bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(TempAnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 				if (bResult == false)
 				{
@@ -1397,7 +1398,14 @@ void FControlRigParameterTrackEditor::BakeInvertedPose(UControlRig* InControlRig
 	
 	const FScopedTransaction Transaction(LOCTEXT("BakeInvertedPose_Transaction", "Bake Inverted Pose"));
 
-	UnFbx::FLevelSequenceAnimTrackAdapter AnimTrackAdapter(ParentSequencer.Get(), MovieSceneSequence, RootMovieSceneSequence, RootToLocalTransform);
+	UnFbx::FLevelSequenceAnimTrackAdapter::FAnimTrackSettings Settings;
+	Settings.MovieScenePlayer = ParentSequencer.Get();
+	Settings.MovieSceneSequence = MovieSceneSequence;
+	Settings.RootMovieSceneSequence = RootMovieSceneSequence;
+	Settings.RootToLocalTransform = RootToLocalTransform;
+	Settings.bForceUseOfMovieScenePlaybackRange = ParentSequencer.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
+
+	UnFbx::FLevelSequenceAnimTrackAdapter AnimTrackAdapter(Settings);
 	int32 AnimationLength = AnimTrackAdapter.GetLength();
 	FScopedSlowTask Progress(AnimationLength, LOCTEXT("BakingToControlRig_SlowTask", "Baking To Control Rig..."));
 	Progress.MakeDialog(true);
@@ -1433,7 +1441,7 @@ void FControlRigParameterTrackEditor::BakeInvertedPose(UControlRig* InControlRig
 	AESP.RootToLocalTransform = RootToLocalTransform;
 	AESP.MovieSceneSequence = MovieSceneSequence;
 	AESP.RootMovieSceneSequence = RootMovieSceneSequence;
-
+	AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 	MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(AESP,SkelMeshComp, ExportOptions,
 		InitCallback, StartCallback, TickCallback, EndCallback);
 

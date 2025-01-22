@@ -4148,7 +4148,14 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		}
 	}
 
-	UnFbx::FLevelSequenceAnimTrackAdapter AnimTrackAdapter(AESP.Player, AESP.MovieSceneSequence, AESP.RootMovieSceneSequence, AESP.RootToLocalTransform);
+	UnFbx::FLevelSequenceAnimTrackAdapter::FAnimTrackSettings AnimTrackSettings;
+	AnimTrackSettings.MovieScenePlayer = AESP.Player;
+	AnimTrackSettings.MovieSceneSequence = AESP.MovieSceneSequence;
+	AnimTrackSettings.RootMovieSceneSequence = AESP.RootMovieSceneSequence;
+	AnimTrackSettings.RootToLocalTransform = AESP.RootToLocalTransform;
+	AnimTrackSettings.bForceUseOfMovieScenePlaybackRange = AESP.bForceUseOfMovieScenePlaybackRange;
+
+	UnFbx::FLevelSequenceAnimTrackAdapter AnimTrackAdapter(AnimTrackSettings);
 	if (ExportOptions->bUseCustomTimeRange)
 	{
 		const FFrameRate TickResolution = MovieScene->GetTickResolution();

@@ -1519,6 +1519,7 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						AESP.RootToLocalTransform = RootToLocalTransform;
 						AESP.MovieSceneSequence = MovieSceneSequence;
 						AESP.RootMovieSceneSequence = RootMovieSceneSequence;
+						AESP.bForceUseOfMovieScenePlaybackRange = SequencerPtr.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 						bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 
 						AnimSeqExportOption->bExportMorphTargets = bSavedExportMorphTargets;
@@ -1685,6 +1686,7 @@ bool FSkeletalAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject
 				AESP.RootToLocalTransform = RootToLocalTransform;
 				AESP.MovieSceneSequence = MovieSceneSequence;
 				AESP.RootMovieSceneSequence = RootMovieSceneSequence;
+				AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 				AnimSeqExportOption->CustomDisplayRate = ParentSequencer->GetFocusedDisplayRate();
 				bResult  = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 			}

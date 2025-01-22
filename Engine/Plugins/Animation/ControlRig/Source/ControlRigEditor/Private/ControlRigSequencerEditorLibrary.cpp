@@ -1187,6 +1187,7 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 			AESQ.RootToLocalTransform = RootToLocalTransform;
 			AESQ.MovieSceneSequence = Sequence;
 			AESQ.RootMovieSceneSequence = RootMovieSceneSequence;
+			AESQ.bForceUseOfMovieScenePlaybackRange = ParentSequencer.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 			bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, ExportOptions, AESQ, SkeletalMeshComp);
 		}
 		else
@@ -1270,6 +1271,7 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 				AESP.RootToLocalTransform = RootToLocalTransform;
 				AESP.MovieSceneSequence = LevelSequence;
 				AESP.RootMovieSceneSequence = LevelSequence;
+				AESP.bForceUseOfMovieScenePlaybackRange = false;
 				bResult = MovieSceneToolHelpers::ExportToAnimSequence(TempAnimSequence, ExportOptions, AESP, SkeletalMeshComp);
 				if (bResult == false)
 				{
