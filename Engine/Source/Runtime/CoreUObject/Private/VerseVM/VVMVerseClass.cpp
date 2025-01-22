@@ -354,7 +354,7 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 
 	UObject* CDO = IsChildOf<UObject>() ? (UObject*)DefaultData : nullptr;
 
-	if (!CDO || !CDO->HasAnyFlags(RF_ClassDefaultObject))
+	if (!CDO || !CDO->IsTemplate())
 	{
 		return;
 	}

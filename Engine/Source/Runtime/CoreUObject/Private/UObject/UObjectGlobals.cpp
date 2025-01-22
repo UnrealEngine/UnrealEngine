@@ -4365,7 +4365,7 @@ void FObjectInitializer::PostConstructInit()
 	Class->PostInitInstance(Obj, InstanceGraph);
 
 #if WITH_EDITORONLY_DATA
-	if (bIsCDO)
+	if (Obj->IsTemplate())
 	{
 		Class->TrackDefaultInitializedProperties(Obj);
 	}
