@@ -77,7 +77,7 @@ void FGameplayDebuggerCategory_EQS::CollectData(APlayerController* OwnerPC, AAct
 	{
 		bool operator()(const FEQSDebugger::FEnvQueryInfo& A, const FEQSDebugger::FEnvQueryInfo& B) const
 		{
-			return (A.Timestamp < B.Timestamp);
+			return (A.Timestamp > B.Timestamp);
 		}
 	};
 
