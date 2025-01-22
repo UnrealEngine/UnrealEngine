@@ -10,7 +10,6 @@ using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry.Trace;
-using EpicGames.Horde;
 
 namespace JobDriver.Tests
 {
@@ -22,18 +21,18 @@ namespace JobDriver.Tests
 		public static Tracer NoOpTracer { get;  }= TracerProvider.Default.GetTracer("NoOp");
 
 		public SimpleTestExecutor(Func<JobStepInfo, ILogger, CancellationToken, Task<JobStepOutcome>> func)
-			: base(new JobExecutorOptions(_ => new FakeHordeClient(), null!, null, default, default, default, null!), NoOpTracer, NullLogger.Instance)
+			: base(new JobExecutorOptions(null!, null!, null, default, default, default, null!), NoOpTracer, NullLogger.Instance)
 		{
 			_func = func;
 		}
 
-		public override Task InitializeAsync(IHordeClient hordeClient, RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
+		public override Task InitializeAsync(RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogDebug("SimpleTestExecutor.InitializeAsync()");
 			return Task.CompletedTask;
 		}
 
-		public override Task<JobStepOutcome> RunAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		public override Task<JobStepOutcome> RunAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogDebug("SimpleTestExecutor.RunAsync(Step: {Step})", step);
 			return _func(step, logger, cancellationToken);
@@ -45,12 +44,12 @@ namespace JobDriver.Tests
 			return Task.CompletedTask;
 		}
 
-		protected override Task<bool> SetupAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException();
 		}
 
-		protected override Task<bool> ExecuteAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException();
 		}

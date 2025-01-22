@@ -51,7 +51,8 @@ namespace JobDriver.Execution
 
 	class JobExecutorOptions
 	{
-		public Func<ILogger, IHordeClientWithLifetime> CreateHordeClient { get; }
+		public HordeClientFactory HordeClientFactory { get; }
+		public string AccessToken { get; }
 		public DirectoryReference WorkingDir { get; }
 		public IReadOnlyList<ProcessToTerminate>? ProcessesToTerminate { get; }
 		public JobId JobId { get; }
@@ -59,9 +60,10 @@ namespace JobDriver.Execution
 		public LeaseId LeaseId { get; }
 		public RpcJobOptions JobOptions { get; }
 
-		public JobExecutorOptions(Func<ILogger, IHordeClientWithLifetime> createHordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, RpcJobOptions jobOptions)
+		public JobExecutorOptions(HordeClientFactory hordeClientFactory, string accessToken, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, RpcJobOptions jobOptions)
 		{
-			CreateHordeClient = createHordeClient;
+			HordeClientFactory = hordeClientFactory;
+			AccessToken = accessToken;
 			WorkingDir = workingDir;
 			ProcessesToTerminate = processesToTerminate;
 			JobId = jobId;
@@ -216,7 +218,8 @@ namespace JobDriver.Execution
 		/// </summary>
 		protected ILogger Logger { get; }
 
-		readonly Func<ILogger, IHordeClientWithLifetime> _createHordeClient;
+		readonly HordeClientFactory _hordeClientFactory;
+		readonly string _accessToken;
 
 		protected DirectoryReference WorkingDir { get; }
 		protected JobId JobId { get; }
@@ -251,7 +254,8 @@ namespace JobDriver.Execution
 
 		protected JobExecutor(JobExecutorOptions options, Tracer tracer, ILogger logger)
 		{
-			_createHordeClient = options.CreateHordeClient;
+			_hordeClientFactory = options.HordeClientFactory;
+			_accessToken = options.AccessToken;
 
 			WorkingDir = options.WorkingDir;
 			JobId = options.JobId;
@@ -288,7 +292,7 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.lease.id", LeaseId.ToString());
 			JobOptions.DecorateSpan(span);
 
-			await using IHordeClientWithLifetime hordeClient = _createHordeClient(logger);
+			await using HordeClient hordeClient = _hordeClientFactory.Create(accessToken: _accessToken);
 
 			JobRpc.JobRpcClient jobRpc = await hordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
@@ -492,6 +496,23 @@ namespace JobDriver.Execution
 			}
 		}
 
+		class LoggerFactoryWrapper : ILoggerFactory
+		{
+			readonly ILogger _logger;
+
+			public LoggerFactoryWrapper(ILogger logger)
+				=> _logger = logger;
+
+			public void AddProvider(ILoggerProvider provider)
+			{ }
+
+			public ILogger CreateLogger(string categoryName)
+				=> _logger;
+
+			public void Dispose()
+			{ }
+		}
+
 		/// <summary>
 		/// Executes a step
 		/// </summary>
@@ -505,7 +526,8 @@ namespace JobDriver.Execution
 			using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stepCancellationToken);
 			try
 			{
-				await using IHordeClientWithLifetime stepHordeClient = _createHordeClient(stepLogger);
+				using LoggerFactoryWrapper loggerFactory = new LoggerFactoryWrapper(stepLogger);
+				await using HordeClient stepHordeClient = _hordeClientFactory.Create(accessToken: _accessToken, loggerFactory: loggerFactory);
 				JobStepOutcome stepOutcome = await RunAsync(stepHordeClient, step, stepLogger, combined.Token);
 				return (stepOutcome, JobStepState.Completed);
 			}
@@ -2278,23 +2300,6 @@ namespace JobDriver.Execution
 
 	static class JobExecutorHelpers
 	{
-		class LoggerFactoryWrapper : ILoggerFactory
-		{
-			readonly ILogger _logger;
-
-			public LoggerFactoryWrapper(ILogger logger)
-				=> _logger = logger;
-
-			public void AddProvider(ILoggerProvider provider)
-			{ }
-
-			public ILogger CreateLogger(string categoryName)
-				=> _logger;
-
-			public void Dispose()
-			{ }
-		}
-
 		public static async Task ExecuteAsync(HordeClientFactory hordeClientFactory, DirectoryReference workingDir, LeaseId leaseId, ExecuteJobTask executeTask, IEnumerable<IJobExecutorFactory> executorFactories, DriverSettings driverSettings, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Create an executor for this job
@@ -2309,13 +2314,7 @@ namespace JobDriver.Execution
 			JobId jobId = JobId.Parse(executeTask.JobId);
 			JobStepBatchId batchId = JobStepBatchId.Parse(executeTask.BatchId);
 
-			IHordeClientWithLifetime CreateHordeClient(ILogger logger)
-			{
-				LoggerFactoryWrapper loggerFactory = new LoggerFactoryWrapper(logger);
-				return hordeClientFactory.Create(accessToken: executeTask.Token, loggerFactory: loggerFactory);
-			}
-
-			JobExecutorOptions options = new JobExecutorOptions(CreateHordeClient, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, executeTask.JobOptions);
+			JobExecutorOptions options = new JobExecutorOptions(hordeClientFactory, executeTask.Token, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, executeTask.JobOptions);
 
 			using JobExecutor executor = await executorFactory.CreateExecutorAsync(executeTask.Workspace, executeTask.AutoSdkWorkspace, options, cancellationToken);
 			await executor.ExecuteAsync(logger, cancellationToken);
