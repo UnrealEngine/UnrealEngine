@@ -5268,33 +5268,56 @@ namespace ObjectTools
 
 	FText GetUserFacingFunctionName(const UFunction* Function, bool bAllowFriendlyNames)
 	{
-		FText ReturnDisplayName;
-
 		if (Function != nullptr)
 		{
-			static const FName NAME_DisplayName { TEXT("DisplayName") };
+			// Function->GetDisplayNameText() and Function->GetMetaDataText(NAME_DisplayName,...) are equivalent.
+			// However, we cannot simply use those functions since they enforce friendly names and do not work on SKEL classes.
+			// We implement the same functionality a third time.
+			static const FName NAME_DisplayName{ TEXT("DisplayName") };
 
-			// Functions do not use friendly names because they can be manually input by a user in the editor (and it would otherwise not adhere to their name)
-			// There is a long-term goal of removing friendly names from the Engine.  However, we keep them in the case of FullTitle as it helps the nodes
+			FString FunctionDisplayName = Function->GetName();
+			FString FunctionFriendlyName;
+			if (const FString* FoundMetaData = Function->FindMetaData(NAME_DisplayName))
+			{
+				FunctionDisplayName = *FoundMetaData;
+			}
+			else
+			{
+				FunctionFriendlyName = FName::NameToDisplayString(FunctionDisplayName, false);
+			}
+
+			// There is a long-term Localization vision that no code is localized, but we are choosing to always localize in UE5.
+			if (constexpr bool bUseLocalization = true)
+			{
+				// We are sometimes calling this function on a SKEL_ClassName_C Actor rather than the instance
+				// So we should keep traversing the hierarchy finding the right function name
+				const UFunction* BaseMostFunction = Function;
+				for (; BaseMostFunction->GetSuperFunction(); BaseMostFunction = BaseMostFunction->GetSuperFunction());
+
+				static const FTextKey LocalizationNamespace = TEXT("UObjectDisplayNames");
+				FString LocalizationKey = BaseMostFunction->GetFullGroupName(false);
+				FText OutLocalizedText;
+				if (FText::FindTextInLiveTable_Advanced(LocalizationNamespace, LocalizationKey, OutLocalizedText, FunctionFriendlyName.IsEmpty() ? &FunctionDisplayName : &FunctionFriendlyName))
+				{
+					return OutLocalizedText;
+				}
+			}
+
+			// Functions can opt to not use friendly names because they can be manually input by a user in the editor (and it would otherwise not adhere to their name)
+			// There is a long-term goal of removing friendly names from the Engine.  However, we keep them in some cases as it helps the nodes
 			// be decipherable in a zoomed-out view.
-			if (GEditor && bAllowFriendlyNames && GetDefault<UEditorStyleSettings>()->bShowFriendlyNames)
+			const bool bUseFriendlyNames = bAllowFriendlyNames && GEditor && GetDefault<UEditorStyleSettings>()->bShowFriendlyNames;
+			if (bUseFriendlyNames && !FunctionFriendlyName.IsEmpty())
 			{
-				ReturnDisplayName = Function->GetDisplayNameText();
+				return FText::FromString(FunctionFriendlyName);
 			}
-			else if (const FString* OverrideDisplayName = Function->FindMetaData(NAME_DisplayName))
+			else
 			{
-				ReturnDisplayName = FText::FromString(*OverrideDisplayName);
-			}
-
-			if (ReturnDisplayName.IsEmpty())
-			{
-				// Previous (and similar) code paths would go through FField::GetMetaDataText(DisplayName) which attempts localization
-				// However, we do not localize function names (and we've explicitly requested non-friendly names), so just show us the real name
-				ReturnDisplayName = FText::FromString(Function->GetName());
+				return FText::FromString(FunctionDisplayName);
 			}
 		}
 
-		return ReturnDisplayName;
+		return FText::GetEmpty();
 	}
 
 	FString GetDefaultTooltipForFunction(const UFunction* Function)

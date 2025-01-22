@@ -5679,20 +5679,24 @@ void UEdGraphSchema_K2::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*
 		DisplayInfo.Notes.Add(TEXT("intermediate build product"));
 	}
 
-	if( GEditor && GetDefault<UEditorStyleSettings>()->bShowFriendlyNames )
+	// We disallow friendly names so that the Function name appears as entered (unless localized)
+	constexpr bool bAllowFriendlyNames = false;
+	if (GraphType == GT_Function && Function)
 	{
-		if (GraphType == GT_Function && Function)
-		{
-			DisplayInfo.DisplayName = GetFriendlySignatureName(Function);
-		}
-		else
-		{
-			DisplayInfo.DisplayName = FText::FromString(FName::NameToDisplayString(DisplayInfo.PlainName.ToString(), false));
-		}
+		DisplayInfo.DisplayName = ObjectTools::GetUserFacingFunctionName(Function, bAllowFriendlyNames);
 	}
 	else
 	{
-		DisplayInfo.DisplayName = DisplayInfo.PlainName;
+		// This is essentially GetUserFacingFunctionName but without having an actual UFunction to pull metadata from (no localization)
+		const bool bShowFriendlyNames = bAllowFriendlyNames && (GEditor && GetDefault<UEditorStyleSettings>()->bShowFriendlyNames);
+		if (bShowFriendlyNames)
+		{
+			DisplayInfo.DisplayName = FText::FromString(FName::NameToDisplayString(DisplayInfo.PlainName.ToString(), false));
+		}
+		else
+		{
+			DisplayInfo.DisplayName = DisplayInfo.PlainName;
+		}
 	}
 }
 
