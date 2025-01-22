@@ -128,7 +128,7 @@ FDistanceFieldAsyncQueue* GDistanceFieldAsyncQueue = NULL;
 #if WITH_EDITOR
 
 // DDC key for distance field data, must be changed when modifying the generation code or data format
-#define DISTANCEFIELD_DERIVEDDATA_VER TEXT("4BD0E980-7212-4093-A14D-2E468CD9FAF3")
+#define DISTANCEFIELD_DERIVEDDATA_VER TEXT("9137A53B-09F6-4C2F-86E1-29FE6834D74B")
 
 FString BuildDistanceFieldDerivedDataKey(const FString& InMeshKey)
 {

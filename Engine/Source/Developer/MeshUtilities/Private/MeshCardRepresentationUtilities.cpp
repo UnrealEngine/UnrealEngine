@@ -289,7 +289,7 @@ FSurfelVisibility ComputeSurfelVisibility(
 
 		FEmbreeIntersectionContext EmbreeContext;
 		rtcInitIntersectContext(&EmbreeContext);
-		rtcIntersect1(Context.EmbreeScene.EmbreeScene, &EmbreeContext, &EmbreeRay);
+		rtcIntersect1(Context.EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
 
 		if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
 		{
@@ -395,7 +395,7 @@ void GenerateSurfelsForDirection(
 					FEmbreeIntersectionContext EmbreeContext;
 					rtcInitIntersectContext(&EmbreeContext);
 					EmbreeContext.SkipPrimId = SkipPrimId;
-					rtcIntersect1(Context.EmbreeScene.EmbreeScene, &EmbreeContext, &EmbreeRay);
+					rtcIntersect1(Context.EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
 
 					if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
 					{
@@ -653,11 +653,7 @@ void InitSurfelScene(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateSurfels);
 
-	const uint32 NumSourceVertices = Context.EmbreeScene.Geometry.VertexArray.Num();
-	const uint32 NumSourceIndices = Context.EmbreeScene.Geometry.IndexArray.Num();
-	const int32 NumSourceTriangles = NumSourceIndices / 3;
-
-	if (NumSourceTriangles == 0)
+	if (Context.EmbreeScene.NumTrianglesTotal == 0)
 	{
 		return;
 	}
@@ -1073,18 +1069,18 @@ bool FMeshUtilities::GenerateCardRepresentationData(
 		const bool bIncludeTranslucentTriangles = true; 
 
 		FEmbreeScene EmbreeScene;
-		MeshRepresentation::SetupEmbreeScene(MeshName,
-			SourceMeshData,
-			LODModel,
-			SectionData,
-			bGenerateAsIfTwoSided,
-			bIncludeTranslucentTriangles,
-			EmbreeScene);
+		MeshRepresentation::SetupEmbreeScene(MeshName, bGenerateAsIfTwoSided, EmbreeScene);
 
-		if (!EmbreeScene.EmbreeScene)
+		if (!EmbreeScene.Scene)
 		{
 			return false;
 		}
+
+		const FEmbreeGeometryAsset* GeometryAsset = EmbreeScene.AddGeometryAsset(SourceMeshData, &LODModel, SectionData, bIncludeTranslucentTriangles, false);
+
+		const FEmbreeGeometry* Geometry = EmbreeScene.AddGeometry(GeometryAsset);
+
+		EmbreeScene.Commit();
 
 		FGenerateCardMeshContext Context(MeshName, EmbreeScene, OutData);
 
@@ -1100,7 +1096,7 @@ bool FMeshUtilities::GenerateCardRepresentationData(
 			UE_LOG(LogMeshUtilities, Log, TEXT("Finished mesh card build in %.1fs %s tris:%d surfels:%d"),
 				TimeElapsed,
 				*MeshName,
-				EmbreeScene.NumIndices / 3,
+				EmbreeScene.NumTrianglesTotal,
 				OutData.MeshCardsBuildData.DebugData.NumSurfels);
 		}
 	}

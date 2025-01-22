@@ -29,8 +29,7 @@ namespace DistanceFieldUtilityCookStats
 class FEmbreePointQueryContext : public RTCPointQueryContext
 {
 public:
-	RTCGeometry MeshGeometry;
-	int32 NumTriangles;
+	const FEmbreeScene* Scene = nullptr;
 };
 
 bool EmbreePointQueryFunction(RTCPointQueryFunctionArguments* args)
@@ -40,21 +39,43 @@ bool EmbreePointQueryFunction(RTCPointQueryFunctionArguments* args)
 	check(args->userPtr);
 	float& ClosestDistanceSq = *(float*)(args->userPtr);
 
-	const int32 TriangleIndex = args->primID;
-	check(TriangleIndex < Context->NumTriangles);
+	int32 GeometryIndex = args->geomID;
 
-	const FVector3f* VertexBuffer = (const FVector3f*)rtcGetGeometryBufferData(Context->MeshGeometry, RTC_BUFFER_TYPE_VERTEX, 0);
-	const uint32* IndexBuffer = (const uint32*)rtcGetGeometryBufferData(Context->MeshGeometry, RTC_BUFFER_TYPE_INDEX, 0);
+	if (Context->instID[0] != RTC_INVALID_GEOMETRY_ID)
+	{
+		// when testing against a geometry instance use instID to index into Scene->Geometries
+		GeometryIndex = Context->instID[0];
+	}
+
+	const FEmbreeGeometryAsset* GeometryAsset = Context->Scene->Geometries[GeometryIndex].Asset;
+	const int32 NumTriangles = GeometryAsset->NumTriangles;
+
+	const int32 TriangleIndex = args->primID;
+	check(TriangleIndex < NumTriangles);
+
+	const FVector3f* VertexBuffer = (const FVector3f*)GeometryAsset->VertexArray.GetData();
+	const uint32* IndexBuffer = (const uint32*)GeometryAsset->IndexArray.GetData();
 
 	const uint32 I0 = IndexBuffer[TriangleIndex * 3 + 0];
 	const uint32 I1 = IndexBuffer[TriangleIndex * 3 + 1];
 	const uint32 I2 = IndexBuffer[TriangleIndex * 3 + 2];
 
-	const FVector3f V0 = VertexBuffer[I0];
-	const FVector3f V1 = VertexBuffer[I1];
-	const FVector3f V2 = VertexBuffer[I2];
+	FVector3f V0 = VertexBuffer[I0];
+	FVector3f V1 = VertexBuffer[I1];
+	FVector3f V2 = VertexBuffer[I2];
+
+	if (Context->instID[0] != RTC_INVALID_GEOMETRY_ID)
+	{
+		// when testing against a geometry instance need to transform vertices to world space
+		FMatrix44f* InstToWorld = (FMatrix44f*)Context->inst2world[0];
+
+		V0 = InstToWorld->TransformPosition(V0);
+		V1 = InstToWorld->TransformPosition(V1);
+		V2 = InstToWorld->TransformPosition(V2);
+	}
 
 	const FVector3f QueryPosition(args->query->x, args->query->y, args->query->z);
+
 	const FVector3f ClosestPoint = (FVector3f)FMath::ClosestPointOnTriangleToPoint((FVector)QueryPosition, (FVector)V0, (FVector)V1, (FVector)V2);
 	const float QueryDistanceSq = (ClosestPoint - QueryPosition).SizeSquared();
 
@@ -173,10 +194,9 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 
 					FEmbreePointQueryContext QueryContext;
 					rtcInitPointQueryContext(&QueryContext);
-					QueryContext.MeshGeometry = EmbreeScene.Geometry.InternalGeometry;
-					QueryContext.NumTriangles = EmbreeScene.Geometry.TriangleDescs.Num();
+					QueryContext.Scene = &EmbreeScene;
 					float ClosestUnsignedDistanceSq = (LocalSpaceTraceDistance * 2.0f) * (LocalSpaceTraceDistance * 2.0f);
-					rtcPointQuery(EmbreeScene.EmbreeScene, &PointQuery, &QueryContext, EmbreePointQueryFunction, &ClosestUnsignedDistanceSq);
+					rtcPointQuery(EmbreeScene.Scene, &PointQuery, &QueryContext, EmbreePointQueryFunction, &ClosestUnsignedDistanceSq);
 
 					const float ClosestDistance = FMath::Sqrt(ClosestUnsignedDistanceSq);
 					bTraceRays = ClosestDistance <= LocalSpaceTraceDistance;
@@ -213,7 +233,7 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 
 							FEmbreeIntersectionContext EmbreeContext;
 							rtcInitIntersectContext(&EmbreeContext);
-							rtcIntersect1(EmbreeScene.EmbreeScene, &EmbreeContext, &EmbreeRay);
+							rtcIntersect1(EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
 
 							if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
 							{
@@ -514,19 +534,19 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 		const bool bIncludeTranslucentTriangles = false;
 
 		FEmbreeScene EmbreeScene;
-		MeshRepresentation::SetupEmbreeScene(MeshName,
-			SourceMeshData,
-			LODModel,
-			SectionData,
-			bGenerateAsIfTwoSided,
-			bIncludeTranslucentTriangles,
-			EmbreeScene);
+		MeshRepresentation::SetupEmbreeScene(MeshName, bGenerateAsIfTwoSided, EmbreeScene);
 
 		// If Embree setup fails, there will be no scene to operate on. Early out.
-		if (!EmbreeScene.EmbreeScene)
+		if (!EmbreeScene.Scene)
 		{
 			return;
 		}
+
+		const FEmbreeGeometryAsset* GeometryAsset = EmbreeScene.AddGeometryAsset(SourceMeshData, &LODModel, SectionData, bIncludeTranslucentTriangles, false);
+
+		const FEmbreeGeometry* Geometry = EmbreeScene.AddGeometry(GeometryAsset);
+
+		EmbreeScene.Commit();
 
 		BuildSignedDistanceField(MeshName, EmbreeScene, Bounds, DistanceFieldResolutionScale, OutData);
 
@@ -546,7 +566,7 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 				(OutData.GetResourceSizeBytes() + OutData.StreamableMips.GetBulkDataSize()) / 1024.0f / 1024.0f,
 				(OutData.AlwaysLoadedMip.GetAllocatedSize()) / 1024.0f / 1024.0f,
 				FMath::RoundToInt(100.0f * OutData.Mips[0].NumDistanceFieldBricks / (float)(Mip0IndirectionDimensions.X * Mip0IndirectionDimensions.Y * Mip0IndirectionDimensions.Z)),
-				EmbreeScene.NumIndices / 3,
+				EmbreeScene.NumTrianglesTotal,
 				*MeshName);
 		}
 	}

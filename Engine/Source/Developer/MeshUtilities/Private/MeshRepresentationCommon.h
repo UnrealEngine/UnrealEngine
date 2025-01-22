@@ -26,24 +26,55 @@ struct FEmbreeTriangleDesc
 	}
 };
 
-// Mapping between Embree Geometry Id and engine Mesh/LOD Id
-struct FEmbreeGeometry
+struct FEmbreeGeometryAsset
 {
 	TArray<uint32> IndexArray;
 	TArray<FVector3f> VertexArray;
 	TArray<FEmbreeTriangleDesc> TriangleDescs; // The material ID of each triangle.
-	RTCGeometry InternalGeometry;
+
+	uint32 NumVertices;
+	uint32 NumTriangles;
+
+	uint32 SectionNumTwoSidedTriangles;
+	uint32 SectionNumTriangles;
+
+	RTCScene Scene = nullptr;
+};
+
+struct FEmbreeGeometry
+{
+	const FEmbreeGeometryAsset* Asset;
+	uint32 GeometryId = RTC_INVALID_GEOMETRY_ID;
 };
 
 class FEmbreeScene
 {
 public:
-	int32 NumIndices = 0;
-	bool bMostlyTwoSided = false;
 
-	RTCDevice EmbreeDevice = nullptr;
-	RTCScene EmbreeScene = nullptr;
-	FEmbreeGeometry Geometry;
+	const FEmbreeGeometryAsset* AddGeometryAsset(
+		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
+		const FStaticMeshLODResources* LODModel,
+		const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
+		bool bIncludeTranslucentTriangles,
+		bool bInstantiable);
+
+	const FEmbreeGeometry* AddGeometry(const FEmbreeGeometryAsset* GeometryAsset);
+
+	const FEmbreeGeometry* AddGeometryInstance(const FEmbreeGeometryAsset* GeometryAsset, const FMatrix44f& Transform);
+
+	void Commit();
+
+	FString MeshName;
+	bool bGenerateAsIfTwoSided = false;
+
+	RTCDevice Device = nullptr;
+	RTCScene Scene = nullptr;
+
+	TIndirectArray<FEmbreeGeometryAsset> GeometryAssets;
+	TIndirectArray<FEmbreeGeometry> Geometries;
+
+	int32 NumTrianglesTotal = 0;
+	bool bMostlyTwoSided = false;
 };
 
 #if USE_EMBREE
@@ -108,13 +139,8 @@ namespace MeshRepresentation
 	 */
 	FMatrix44f GetTangentBasisFrisvad(FVector3f TangentZ);
 
-	void SetupEmbreeScene(FString MeshName,
-		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-		const FStaticMeshLODResources& LODModel,
-		const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-		bool bGenerateAsIfTwoSided,
-		bool bIncludeTranslucentTriangles,
-		FEmbreeScene& EmbreeScene);
+	void SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTwoSided, FEmbreeScene& OutEmbreeScene);
 
 	void DeleteEmbreeScene(FEmbreeScene& EmbreeScene);
+
 };

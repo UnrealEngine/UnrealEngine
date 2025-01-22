@@ -94,8 +94,8 @@ FMatrix44f MeshRepresentation::GetTangentBasisFrisvad(FVector3f TangentZ)
 #if USE_EMBREE
 void EmbreeFilterFunc(const struct RTCFilterFunctionNArguments* args)
 {
-	FEmbreeGeometry* EmbreeGeometry = (FEmbreeGeometry*)args->geometryUserPtr;
-	FEmbreeTriangleDesc Desc = EmbreeGeometry->TriangleDescs[RTCHitN_primID(args->hit, 1, 0)];
+	const FEmbreeGeometryAsset* GeometryAsset = (const FEmbreeGeometryAsset*)args->geometryUserPtr;
+	FEmbreeTriangleDesc Desc = GeometryAsset->TriangleDescs[RTCHitN_primID(args->hit, 1, 0)];
 
 	FEmbreeIntersectionContext& IntersectionContext = *static_cast<FEmbreeIntersectionContext*>(args->context);
 	IntersectionContext.ElementIndex = Desc.ElementIndex;
@@ -124,68 +124,84 @@ void EmbreeErrorFunc(void* userPtr, RTCError code, const char* str)
 }
 #endif
 
-void MeshRepresentation::SetupEmbreeScene(
-	FString MeshName,
-	const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-	const FStaticMeshLODResources& LODModel,
-	const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-	bool bGenerateAsIfTwoSided,
-	bool bIncludeTranslucentTriangles,
-	FEmbreeScene& EmbreeScene)
+void MeshRepresentation::SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTwoSided, FEmbreeScene& OutEmbreeScene)
 {
-	const uint32 NumVertices = SourceMeshData.IsValid() ? SourceMeshData.GetNumVertices() : LODModel.VertexBuffers.PositionVertexBuffer.GetNumVertices();
-	const uint32 NumIndices = SourceMeshData.IsValid() ? SourceMeshData.GetNumIndices() : LODModel.IndexBuffer.GetNumIndices();
-	const int32 NumTriangles = NumIndices / 3;
-	EmbreeScene.NumIndices = NumTriangles;
-
-	const FStaticMeshSectionArray& Sections = SourceMeshData.IsValid() ? SourceMeshData.Sections : LODModel.Sections;
+	OutEmbreeScene.MeshName = MeshName;
+	OutEmbreeScene.bGenerateAsIfTwoSided = bGenerateAsIfTwoSided;
 
 #if USE_EMBREE
+	OutEmbreeScene.Device = rtcNewDevice(nullptr);
+	rtcSetDeviceErrorFunction(OutEmbreeScene.Device, EmbreeErrorFunc, nullptr);
+
+	RTCError ReturnErrorNewDevice = rtcGetDeviceError(OutEmbreeScene.Device);
+	if (ReturnErrorNewDevice == RTC_ERROR_OUT_OF_MEMORY)
 	{
-		EmbreeScene.EmbreeDevice = rtcNewDevice(nullptr);
-		rtcSetDeviceErrorFunction(EmbreeScene.EmbreeDevice, EmbreeErrorFunc, nullptr);
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree device for %s (OUT_OF_MEMORY)."), *MeshName);
+		FPlatformMemory::OnOutOfMemory(0, 16);
+		return;
+	}
+	if (ReturnErrorNewDevice != RTC_ERROR_NONE)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree device for %s. Code: %d"), *MeshName, (int32)ReturnErrorNewDevice);
+		return;
+	}
 
-		RTCError ReturnErrorNewDevice = rtcGetDeviceError(EmbreeScene.EmbreeDevice);
-		if (ReturnErrorNewDevice == RTC_ERROR_OUT_OF_MEMORY)
-		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("GenerateSignedDistanceFieldVolumeData failed for %s. Embree rtcNewDevice failed to allocate memory."), *MeshName);
-			FPlatformMemory::OnOutOfMemory(0, 16);
-			return;
-		}
-		if (ReturnErrorNewDevice != RTC_ERROR_NONE)
-		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("GenerateSignedDistanceFieldVolumeData failed for %s. Embree rtcNewDevice failed. Code: %d"), *MeshName, (int32)ReturnErrorNewDevice);
-			return;
-		}
+	OutEmbreeScene.Scene = rtcNewScene(OutEmbreeScene.Device);
+	rtcSetSceneFlags(OutEmbreeScene.Scene, RTC_SCENE_FLAG_NONE);
 
-		EmbreeScene.EmbreeScene = rtcNewScene(EmbreeScene.EmbreeDevice);
-		rtcSetSceneFlags(EmbreeScene.EmbreeScene, RTC_SCENE_FLAG_NONE);
-
-		RTCError ReturnErrorNewScene = rtcGetDeviceError(EmbreeScene.EmbreeDevice);
-		if (ReturnErrorNewScene == RTC_ERROR_OUT_OF_MEMORY)
-		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("GenerateSignedDistanceFieldVolumeData failed for %s. Embree rtcNewScene failed to allocate memory."), *MeshName);
-			FPlatformMemory::OnOutOfMemory(0, 16);
-			return;
-		}
-		if (ReturnErrorNewScene != RTC_ERROR_NONE)
-		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("GenerateSignedDistanceFieldVolumeData failed for %s. Embree rtcNewScene failed. Code: %d"), *MeshName, (int32)ReturnErrorNewScene);
-			rtcReleaseDevice(EmbreeScene.EmbreeDevice);
-			return;
-		}
+	RTCError ReturnErrorNewScene = rtcGetDeviceError(OutEmbreeScene.Device);
+	if (ReturnErrorNewScene == RTC_ERROR_OUT_OF_MEMORY)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		FPlatformMemory::OnOutOfMemory(0, 16);
+		return;
+	}
+	if (ReturnErrorNewScene != RTC_ERROR_NONE)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnErrorNewScene);
+		rtcReleaseDevice(OutEmbreeScene.Device);
+		return;
 	}
 #endif
+}
 
-	/*
-	if (LODModel.Sections.Num() > SectionData.Num())
+void MeshRepresentation::DeleteEmbreeScene(FEmbreeScene& EmbreeScene)
+{
+#if USE_EMBREE
+	for (FEmbreeGeometryAsset& Asset : EmbreeScene.GeometryAssets)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Unexpected number of mesh sections when setting up Embree Scene for %s."), *MeshName);
+		if (Asset.Scene != nullptr)
+		{
+			rtcReleaseScene(Asset.Scene);
+		}
 	}
-	*/
+
+	rtcReleaseScene(EmbreeScene.Scene);
+	rtcReleaseDevice(EmbreeScene.Device);
+#endif
+
+	EmbreeScene = FEmbreeScene();
+}
+
+const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
+	const FSourceMeshDataForDerivedDataTask& SourceMeshData,
+	const FStaticMeshLODResources* LODModel,
+	const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
+	bool bIncludeTranslucentTriangles,
+	bool bInstantiable)
+{
+#if USE_EMBREE
+	const uint32 NumVertices = SourceMeshData.IsValid() ? SourceMeshData.GetNumVertices() : LODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
+	const uint32 NumIndices = SourceMeshData.IsValid() ? SourceMeshData.GetNumIndices() : LODModel->IndexBuffer.GetNumIndices();
+	const int32 NumTriangles = NumIndices / 3;
+
+	const FStaticMeshSectionArray& Sections = SourceMeshData.IsValid() ? SourceMeshData.Sections : LODModel->Sections;
 
 	TArray<int32> FilteredTriangles;
 	FilteredTriangles.Empty(NumTriangles);
+
+	// TODO: investigate/fix what causes this warning and then enable it
+	bool bWarnOnceSectionData = false;
 
 	for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 	{
@@ -203,14 +219,14 @@ void MeshRepresentation::SetupEmbreeScene(
 		}
 		else
 		{
-			const FIndexArrayView Indices = LODModel.IndexBuffer.GetArrayView();
+			const FIndexArrayView Indices = LODModel->IndexBuffer.GetArrayView();
 			const uint32 I0 = Indices[TriangleIndex * 3 + 0];
 			const uint32 I1 = Indices[TriangleIndex * 3 + 1];
 			const uint32 I2 = Indices[TriangleIndex * 3 + 2];
 
-			V0 = LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(I0);
-			V1 = LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(I1);
-			V2 = LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(I2);
+			V0 = LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(I0);
+			V1 = LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(I1);
+			V2 = LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(I2);
 		}
 
 		const FVector3f TriangleNormal = ((V1 - V2) ^ (V0 - V2));
@@ -230,6 +246,11 @@ void MeshRepresentation::SetupEmbreeScene(
 						const bool bIsOpaqueOrMasked = !IsTranslucentBlendMode(SectionData[SectionIndex].BlendMode);
 						bIncludeTriangle = (bIsOpaqueOrMasked || bIncludeTranslucentTriangles) && SectionData[SectionIndex].bAffectDistanceFieldLighting;
 					}
+					else if (bWarnOnceSectionData)
+					{
+						UE_LOG(LogMeshUtilities, Warning, TEXT("Missing section data for %s, section = %d."), *MeshName, SectionIndex);
+						bWarnOnceSectionData = false;
+					}
 
 					break;
 				}
@@ -242,18 +263,22 @@ void MeshRepresentation::SetupEmbreeScene(
 		}
 	}
 
+	FEmbreeGeometryAsset& GeometryAsset = *new FEmbreeGeometryAsset;
+
 	const int32 NumBufferVerts = 1; // Reserve extra space at the end of the array, as embree has an internal bug where they read and discard 4 bytes off the end of the array
-	EmbreeScene.Geometry.VertexArray.Empty(NumVertices + NumBufferVerts);
-	EmbreeScene.Geometry.VertexArray.AddUninitialized(NumVertices + NumBufferVerts);
+
+	GeometryAsset.VertexArray.Empty(NumVertices + NumBufferVerts);
+	GeometryAsset.VertexArray.AddUninitialized(NumVertices + NumBufferVerts);
 
 	const int32 NumFilteredIndices = FilteredTriangles.Num() * 3;
 
-	EmbreeScene.Geometry.IndexArray.Empty(NumFilteredIndices);
-	EmbreeScene.Geometry.IndexArray.AddUninitialized(NumFilteredIndices);
+	GeometryAsset.IndexArray.Empty(NumFilteredIndices);
+	GeometryAsset.IndexArray.AddUninitialized(NumFilteredIndices);
 
-	FVector3f* EmbreeVertices = EmbreeScene.Geometry.VertexArray.GetData();
-	uint32* EmbreeIndices = EmbreeScene.Geometry.IndexArray.GetData();
-	EmbreeScene.Geometry.TriangleDescs.Empty(FilteredTriangles.Num());
+	GeometryAsset.TriangleDescs.Empty(FilteredTriangles.Num());
+
+	FVector3f* EmbreeVertices = GeometryAsset.VertexArray.GetData();
+	uint32* EmbreeIndices = GeometryAsset.IndexArray.GetData();
 
 	for (int32 FilteredTriangleIndex = 0; FilteredTriangleIndex < FilteredTriangles.Num(); FilteredTriangleIndex++)
 	{
@@ -273,14 +298,14 @@ void MeshRepresentation::SetupEmbreeScene(
 		}
 		else
 		{
-			const FIndexArrayView Indices = LODModel.IndexBuffer.GetArrayView();
+			const FIndexArrayView Indices = LODModel->IndexBuffer.GetArrayView();
 			I0 = Indices[TriangleIndex * 3 + 0];
 			I1 = Indices[TriangleIndex * 3 + 1];
 			I2 = Indices[TriangleIndex * 3 + 2];
 
-			V0 = LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(I0);
-			V1 = LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(I1);
-			V2 = LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(I2);
+			V0 = LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(I0);
+			V1 = LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(I1);
+			V2 = LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(I2);
 		}
 
 		bool bTriangleIsTwoSided = false;
@@ -294,6 +319,11 @@ void MeshRepresentation::SetupEmbreeScene(
 				if (SectionData.IsValidIndex(SectionIndex))
 				{
 					bTriangleIsTwoSided = SectionData[SectionIndex].bTwoSided;
+				}
+				else if (bWarnOnceSectionData)
+				{
+					UE_LOG(LogMeshUtilities, Warning, TEXT("Missing section data for %s, section = %d."), *MeshName, SectionIndex);
+					bWarnOnceSectionData = false;
 				}
 
 				break;
@@ -312,46 +342,16 @@ void MeshRepresentation::SetupEmbreeScene(
 			FEmbreeTriangleDesc Desc;
 			// Store bGenerateAsIfTwoSided in material index
 			Desc.ElementIndex = bGenerateAsIfTwoSided || bTriangleIsTwoSided ? 1 : 0;
-			EmbreeScene.Geometry.TriangleDescs.Add(Desc);
+			GeometryAsset.TriangleDescs.Add(Desc);
 		}
 	}
 
-#if USE_EMBREE
 	{
-		RTCGeometry Geometry = rtcNewGeometry(EmbreeScene.EmbreeDevice, RTC_GEOMETRY_TYPE_TRIANGLE);
-		EmbreeScene.Geometry.InternalGeometry = Geometry;
+		GeometryAsset.NumVertices = NumVertices;
+		GeometryAsset.NumTriangles = FilteredTriangles.Num();
 
-		rtcSetSharedGeometryBuffer(Geometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, EmbreeVertices, 0, sizeof(FVector3f), NumVertices);
-		rtcSetSharedGeometryBuffer(Geometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3, EmbreeIndices, 0, sizeof(uint32) * 3, FilteredTriangles.Num());
-
-		rtcSetGeometryUserData(Geometry, &EmbreeScene.Geometry);
-		rtcSetGeometryIntersectFilterFunction(Geometry, EmbreeFilterFunc);
-
-		rtcCommitGeometry(Geometry);
-		rtcAttachGeometry(EmbreeScene.EmbreeScene, Geometry);
-		rtcReleaseGeometry(Geometry);
-
-		rtcCommitScene(EmbreeScene.EmbreeScene);
-
-		RTCError ReturnError = rtcGetDeviceError(EmbreeScene.EmbreeDevice);
-		if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
-		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("GenerateSignedDistanceFieldVolumeData failed for %s. Embree rtcCommitScene failed to allocate memory."), *MeshName);
-			FPlatformMemory::OnOutOfMemory(0, 16);
-			return;
-		}
-		if (ReturnError != RTC_ERROR_NONE)
-		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("GenerateSignedDistanceFieldVolumeData failed for %s. Embree rtcCommitScene failed. Code: %d"), *MeshName, (int32)ReturnError);
-			return;
-		}
-	}
-#endif
-
-	// bMostlyTwoSided
-	{
-		uint32 NumTrianglesTotal = 0;
-		uint32 NumTwoSidedTriangles = 0;
+		GeometryAsset.SectionNumTriangles = 0;
+		GeometryAsset.SectionNumTwoSidedTriangles = 0;
 
 		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); SectionIndex++)
 		{
@@ -359,23 +359,176 @@ void MeshRepresentation::SetupEmbreeScene(
 
 			if (SectionData.IsValidIndex(SectionIndex))
 			{
-				NumTrianglesTotal += Section.NumTriangles;
+				GeometryAsset.SectionNumTriangles += Section.NumTriangles;
 
 				if (SectionData[SectionIndex].bTwoSided)
 				{
-					NumTwoSidedTriangles += Section.NumTriangles;
+					GeometryAsset.SectionNumTwoSidedTriangles += Section.NumTriangles;
 				}
 			}
+			else if (bWarnOnceSectionData)
+			{
+				UE_LOG(LogMeshUtilities, Warning, TEXT("Missing section data for %s, section = %d."), *MeshName, SectionIndex);
+				bWarnOnceSectionData = false;
+			}
 		}
-
-		EmbreeScene.bMostlyTwoSided = NumTwoSidedTriangles * 4 >= NumTrianglesTotal || bGenerateAsIfTwoSided;
 	}
+
+	if (bInstantiable)
+	{
+		RTCGeometry ImplGeometry = rtcNewGeometry(Device, RTC_GEOMETRY_TYPE_TRIANGLE);
+
+		rtcSetSharedGeometryBuffer(ImplGeometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, EmbreeVertices, 0, sizeof(FVector3f), GeometryAsset.NumVertices);
+		rtcSetSharedGeometryBuffer(ImplGeometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3, EmbreeIndices, 0, sizeof(uint32) * 3, GeometryAsset.NumTriangles);
+
+		rtcSetGeometryUserData(ImplGeometry, &GeometryAsset);
+		rtcSetGeometryIntersectFilterFunction(ImplGeometry, EmbreeFilterFunc);
+
+		rtcCommitGeometry(ImplGeometry);
+
+		GeometryAsset.Scene = rtcNewScene(Device);
+
+		rtcAttachGeometry(GeometryAsset.Scene, ImplGeometry);
+		rtcReleaseGeometry(ImplGeometry);
+
+		rtcCommitScene(GeometryAsset.Scene);
+
+		RTCError ReturnError = rtcGetDeviceError(Device);
+		if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
+		{
+			UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to create instantiable Embree geometry for %s (OUT_OF_MEMORY)."), *MeshName);
+			FPlatformMemory::OnOutOfMemory(0, 16);
+			//return nullptr; // unreachable code
+		}
+		if (ReturnError != RTC_ERROR_NONE)
+		{
+			UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to create instantiable Embree geometry for %s. Code: %d"), *MeshName, (int32)ReturnError);
+			return nullptr;
+		}
+	}
+
+	GeometryAssets.Add(&GeometryAsset);
+
+	return &GeometryAsset;
+#else
+	return nullptr;
+#endif
 }
 
-void MeshRepresentation::DeleteEmbreeScene(FEmbreeScene& EmbreeScene)
+const FEmbreeGeometry* FEmbreeScene::AddGeometry(const FEmbreeGeometryAsset* GeometryAsset)
 {
 #if USE_EMBREE
-	rtcReleaseScene(EmbreeScene.EmbreeScene);
-	rtcReleaseDevice(EmbreeScene.EmbreeDevice);
+	const FVector3f* VerticesData = GeometryAsset->VertexArray.GetData();
+	const uint32* IndicesData = GeometryAsset->IndexArray.GetData();
+
+	RTCGeometry ImplGeometry = rtcNewGeometry(Device, RTC_GEOMETRY_TYPE_TRIANGLE);
+
+	rtcSetSharedGeometryBuffer(ImplGeometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, VerticesData, 0, sizeof(FVector3f), GeometryAsset->NumVertices);
+	rtcSetSharedGeometryBuffer(ImplGeometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3, IndicesData, 0, sizeof(uint32) * 3, GeometryAsset->NumTriangles);
+
+	rtcSetGeometryUserData(ImplGeometry, (void*)GeometryAsset);
+	rtcSetGeometryIntersectFilterFunction(ImplGeometry, EmbreeFilterFunc);
+
+	rtcCommitGeometry(ImplGeometry);
+
+	uint32 GeometryId = rtcAttachGeometry(Scene, ImplGeometry);
+	rtcReleaseGeometry(ImplGeometry);
+
+	RTCError ReturnError = rtcGetDeviceError(Device);
+	if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry to Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		FPlatformMemory::OnOutOfMemory(0, 16);
+		//return nullptr; // unreachable code
+	}
+	if (ReturnError != RTC_ERROR_NONE)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry to Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnError);
+		return nullptr;
+	}
+
+	FEmbreeGeometry& Geometry = *new FEmbreeGeometry;
+	Geometry.Asset = GeometryAsset;
+	Geometry.GeometryId = GeometryId;
+
+	Geometries.Add(&Geometry);
+
+	return &Geometry;
+#else
+	return nullptr;
+#endif
+}
+
+const FEmbreeGeometry* FEmbreeScene::AddGeometryInstance(const FEmbreeGeometryAsset* GeometryAsset, const FMatrix44f& Transform)
+{
+#if USE_EMBREE
+
+	RTCGeometry ImplGeometry = rtcNewGeometry(Device, RTC_GEOMETRY_TYPE_INSTANCE);
+
+	rtcSetGeometryInstancedScene(ImplGeometry, GeometryAsset->Scene);
+	rtcSetGeometryTransform(ImplGeometry, 0, RTC_FORMAT_FLOAT4X4_COLUMN_MAJOR, (const float*)Transform.M);
+	rtcCommitGeometry(ImplGeometry);
+
+	uint32 GeometryId = rtcAttachGeometry(Scene, ImplGeometry);
+	rtcReleaseGeometry(ImplGeometry);
+
+	RTCError ReturnError = rtcGetDeviceError(Device);
+	if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry instance to Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		FPlatformMemory::OnOutOfMemory(0, 16);
+		//return nullptr; // unreachable code
+	}
+	if (ReturnError != RTC_ERROR_NONE)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry instance to Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnError);
+		return nullptr;
+	}
+
+	FEmbreeGeometry& Geometry = *new FEmbreeGeometry;
+	Geometry.Asset = GeometryAsset;
+	Geometry.GeometryId = GeometryId;
+
+	Geometries.Add(&Geometry);
+
+	return &Geometry;
+#else
+	return nullptr;
+#endif
+}
+
+void FEmbreeScene::Commit()
+{
+#if USE_EMBREE
+
+	NumTrianglesTotal = 0;
+
+	uint32 SectionNumTwoSidedTriangles = 0;
+	uint32 SectionNumTriangles = 0;
+
+	for (FEmbreeGeometry& Geometry : Geometries)
+	{
+		NumTrianglesTotal += Geometry.Asset->NumTriangles;
+
+		SectionNumTwoSidedTriangles += Geometry.Asset->SectionNumTwoSidedTriangles;
+		SectionNumTriangles += Geometry.Asset->SectionNumTriangles;
+	}
+
+	bMostlyTwoSided = SectionNumTwoSidedTriangles * 4 >= SectionNumTriangles || bGenerateAsIfTwoSided;
+
+	rtcCommitScene(Scene);
+
+	RTCError ReturnError = rtcGetDeviceError(Device);
+	if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to commit Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		FPlatformMemory::OnOutOfMemory(0, 16);
+		return;
+	}
+	if (ReturnError != RTC_ERROR_NONE)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to commit Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnError);
+		return;
+	}
 #endif
 }
