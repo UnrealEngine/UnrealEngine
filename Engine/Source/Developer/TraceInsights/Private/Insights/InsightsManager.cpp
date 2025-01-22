@@ -353,20 +353,24 @@ void FInsightsManager::UpdateSessionDuration()
 
 	if (Session.IsValid())
 	{
+		if (!bIsAnalysisComplete)
+		{
+			AnalysisStopwatch.Update();
+			AnalysisDuration = AnalysisStopwatch.GetAccumulatedTime();
+			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
+		}
+
 		bool bLocalIsAnalysisComplete = false;
 		double LocalSessionDuration = 0.0;
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 			bLocalIsAnalysisComplete = Session->IsAnalysisComplete();
 			LocalSessionDuration = Session->GetDurationSeconds();
-
 		}
 
 		if (LocalSessionDuration != SessionDuration)
 		{
 			SessionDuration = LocalSessionDuration;
-			AnalysisStopwatch.Update();
-			AnalysisDuration = AnalysisStopwatch.GetAccumulatedTime();
 			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
 			if (bIsAnalysisComplete)
 			{
@@ -378,6 +382,9 @@ void FInsightsManager::UpdateSessionDuration()
 		if (bLocalIsAnalysisComplete && !bIsAnalysisComplete)
 		{
 			bIsAnalysisComplete = true;
+			AnalysisStopwatch.Update();
+			AnalysisDuration = AnalysisStopwatch.GetAccumulatedTime();
+			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
 			SessionAnalysisCompletedEvent.Broadcast();
 
 			UE_LOG(TraceInsights, Log, TEXT("Analysis has completed in %s (%.1fX speed; session duration: %s)."),
