@@ -670,40 +670,6 @@ void FRewindData::DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase Frame
 	}
 }
 
-template<>
-void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
-{
-	const FDirtyParticleInfo* DirtyInfo = DirtyParticles.Find(&Obj);
-	if (!DirtyInfo)
-	{
-		return;
-	}
-
-	// Get the error offset after a correction
-	const FVec3 ErrorX = DirtyInfo->GetHistory().PreCorrectionXR.X() - Obj.GetX();
-	FQuat ErrorR = DirtyInfo->GetHistory().PreCorrectionXR.R() * Obj.GetR().Inverse();
-	ErrorR.EnforceShortestArcWith(FQuat::Identity);
-	ErrorR.Normalize();
-
-	// Check if error is large enough to hide behind render interpolation
-	if (!ErrorX.IsNearlyZero(0.1) || !ErrorR.IsIdentity(0.02))
-	{
-		// Find or add FDirtyParticleErrorInfo for the particle that has an error
-		FDirtyParticleErrorInfo& ErrorInfo = [&]() ->FDirtyParticleErrorInfo&
-		{
-			if (FDirtyParticleErrorInfo* Found = DirtyParticleErrors.Find(&Obj))
-			{
-				return *Found;
-			}
-
-			return DirtyParticleErrors.Add(&Obj, FDirtyParticleErrorInfo(Obj));
-		}();
-
-		// Cache error for particle 
-		ErrorInfo.AccumulateError(ErrorX, ErrorR);
-	}
-}
-
 void FRewindData::FinishFrame()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(RewindDataFinishFrame);
@@ -728,9 +694,6 @@ void FRewindData::FinishFrame()
 				{
 					if (IsFinalResim())
 					{
-						// Cache the correction offset after a resimulation
-						AccumulateErrorIfNecessary(Handle, FutureFrame);
-
 						//Last resim so mark as in sync
 						Handle.SetSyncState(ESyncState::InSync);
 						Handle.SetEnabledDuringResim(false);
@@ -1061,9 +1024,68 @@ void FRewindData::SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy)
 	}
 }
 
-// Hand over error data per particle from RewindData to a solver collection instead which gets marshalled to GT
+template<>
+void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
+{
+	const FDirtyParticleInfo* DirtyInfo = DirtyParticles.Find(&Obj);
+	if (!DirtyInfo)
+	{
+		return;
+	}
+
+	// Get the error offset after a correction
+	const FVec3 ErrorX = DirtyInfo->GetHistory().PreCorrectionXR.X() - Obj.GetX();
+	FQuat ErrorR = DirtyInfo->GetHistory().PreCorrectionXR.R() * Obj.GetR().Inverse();
+	ErrorR.EnforceShortestArcWith(FQuat::Identity);
+	ErrorR.Normalize();
+
+	// Check if error is large enough to hide behind render interpolation
+	if (!ErrorX.IsNearlyZero(0.1) || !ErrorR.IsIdentity(0.02))
+	{
+		// Find or add FDirtyParticleErrorInfo for the particle that has an error
+		FDirtyParticleErrorInfo& ErrorInfo = [&]() ->FDirtyParticleErrorInfo&
+			{
+				if (FDirtyParticleErrorInfo* Found = DirtyParticleErrors.Find(&Obj))
+				{
+					return *Found;
+				}
+
+				return DirtyParticleErrors.Add(&Obj, FDirtyParticleErrorInfo(Obj));
+			}();
+
+		// Cache error for particle 
+		ErrorInfo.AccumulateError(ErrorX, ErrorR);
+	}
+}
+
+// Move post-resim error correction data from RewindData to FPullPhysicsData for marshaling to GT where it can be used in render interpolation
 void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDirtyRigidParticleReplicationErrorData>& DirtyRigidErrors)
 {
+	if (IsFinalResim())
+	{
+		FFrameAndPhase FutureFrame{ CurFrame + 1, FFrameAndPhase::PrePushData };
+
+		auto ErrorDataHelper = [this, FutureFrame](auto& DirtyObjs)
+			{
+				for (auto& Info : DirtyObjs)
+				{
+					if (Info.bResimAsFollower)
+					{
+						continue;
+					}
+
+					if (Info.GetObjectPtr())
+					{
+						// Cache the correction offset after a resimulation
+						AccumulateErrorIfNecessary(*Info.GetObjectPtr(), FutureFrame);
+					}
+				}
+			};
+
+		ErrorDataHelper(DirtyParticles);
+		ErrorDataHelper(DirtyJoints);
+	}
+
 	DirtyRigidErrors.Reserve(DirtyParticleErrors.Num());
 
 	for (const FDirtyParticleErrorInfo& ErrorInfo : DirtyParticleErrors)

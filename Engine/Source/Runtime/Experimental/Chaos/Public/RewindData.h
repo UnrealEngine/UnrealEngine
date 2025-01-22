@@ -1765,6 +1765,7 @@ public:
 	/** Rewind to state for a specified frame from rewind data */
 	void RewindStates(const int32 RewindFrame, const bool bResetSolver);
 
+	/** Move post-resim error correction data from RewindData to FPullPhysicsData for marshaling to GT where it can be used in render interpolation */
 	void BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDirtyRigidParticleReplicationErrorData>& DirtyRigidErrors);
 
 	/** Return the rewind data solver */
