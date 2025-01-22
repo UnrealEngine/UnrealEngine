@@ -58,13 +58,52 @@ public:
 		bIsCheckedOutOther(false)
 	{}
 
+	void SetFromStatus(const FSourceControlStatePtr& InStatus)
+	{
+		if (InStatus)
+		{
+			bIsValid = true;
+
+			// Copy over state info
+			// - make these assignments a method of FSourceControlState if anything else sets a state
+			bIsUnknown = InStatus->IsUnknown();
+			bIsSourceControlled = InStatus->IsSourceControlled();
+			bCanCheckIn = InStatus->CanCheckIn();
+			bCanCheckOut = InStatus->CanCheckout();
+			bIsCheckedOut = InStatus->IsCheckedOut();
+			bIsCurrent = InStatus->IsCurrent();
+			bIsAdded = InStatus->IsAdded();
+			bIsDeleted = InStatus->IsDeleted();
+			bIsIgnored = InStatus->IsIgnored();
+			bCanEdit = InStatus->CanEdit();
+			bCanDelete = InStatus->CanDelete();
+			bCanAdd = InStatus->CanAdd();
+			bIsConflicted = InStatus->IsConflicted();
+			bCanRevert = InStatus->CanRevert();
+			bIsModified = InStatus->IsModified();
+			bIsCheckedOutOther = InStatus->IsCheckedOutOther();
+			bIsCheckedOutInOtherBranch = InStatus->IsCheckedOutInOtherBranch();
+			bIsModifiedInOtherBranch = InStatus->IsModifiedInOtherBranch();
+			Filename = InStatus->GetFilename();
+
+			if (bIsCheckedOutOther)
+			{
+				InStatus->IsCheckedOutOther(&CheckedOutOther);
+			}
+		}
+		else
+		{
+			bIsValid = false;
+		}
+	}
+
 	/** Get the local filename that this state represents */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	FString Filename;
 
 	/** Indicates whether this source control state has valid information (true) or not (false) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	bool bIsValid=false;
+	bool bIsValid = false;
 
 	/** Determine if we know anything about the source control state of this file */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
@@ -142,6 +181,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	FString CheckedOutOther;
 
+	/** Determine if this file is checked out by someone else in another branch */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	bool bIsCheckedOutInOtherBranch = false;
+
+	/** Determine if this file is modified by someone in another branch */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	bool bIsModifiedInOtherBranch = false;
 };  // FSourceControlState
 
 
@@ -483,6 +529,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	static FSourceControlState QueryFileState(const FString& InFile, bool bSilent = false);
 
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	static TArray<FSourceControlState> QueryFileStates(TArray<FString> InFiles, bool bSilent = false);
+
 	//Delegate to broadcast FileState upon AsyncQueryFileState completion
 	DECLARE_DYNAMIC_DELEGATE_OneParam(FQueryFileStateDelegate, FSourceControlState, FileStateOut);
 	/**
@@ -494,6 +543,8 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	static void AsyncQueryFileState(FQueryFileStateDelegate FileStateCallback, const FString& InFile, bool bSilent = false);
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	static void AsyncQueryFileStates(FQueryFileStateDelegate FileStateCallback, TArray<FString> InFiles, bool bSilent = false);
 	
 	/**
 	 * Use currently set source control provider to query the list of files in the depot under a certain path.

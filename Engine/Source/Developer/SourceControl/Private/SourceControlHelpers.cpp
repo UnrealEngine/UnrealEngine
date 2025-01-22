@@ -238,6 +238,55 @@ bool ConvertFilesToQualifiedPaths(const TArray<FString>& InFiles, TArray<FString
 	return true;
 }
 
+void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InConcurrencyType, bool bSilent, TFunction<void(FSourceControlState)> FileStateCallback)
+{
+	// Ensure source control system is up and running
+	ISourceControlProvider* Provider = SourceControlHelpersInternal::VerifySourceControl(bSilent);
+	if (!Provider)
+	{
+		return;
+	}
+
+	TArray<FString> SCFilesToUpdate;
+	for (const FString& File : InFiles)
+	{
+		// Determine file type and ensure it is in form source control wants
+		FString SCFile = SourceControlHelpersInternal::ConvertFileToQualifiedPath(File, bSilent);
+
+		if (SCFile.IsEmpty())
+		{
+			// Improper or invalid SCC state
+			FFormatNamedArguments Arguments;
+			Arguments.Add(TEXT("InFile"), FText::FromString(File));
+			SourceControlHelpersInternal::LogError(FText::Format(LOCTEXT("CouldNotDetermineState", "Could not resolve file path for '{InFile}'."), Arguments), bSilent);
+			continue;
+		}
+		SCFilesToUpdate.Emplace(MoveTemp(SCFile));
+	}
+
+	// Make sure we update the modified state of the files (Perforce requires this
+	// since can be a more expensive test).
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateStatusOperation->SetUpdateModifiedState(true);
+
+	ISourceControlModule::Get().GetProvider().Execute(
+		UpdateStatusOperation,
+		SCFilesToUpdate,
+		InConcurrencyType,
+		FSourceControlOperationComplete::CreateLambda([FileStateCallback, Provider, SCFilesToUpdate, bSilent](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+			{
+				TArray<FSourceControlStateRef> SCStates;
+				Provider->GetState(SCFilesToUpdate, SCStates, EStateCacheUsage::Use);
+
+				for (const FSourceControlStatePtr SCState : SCStates)
+				{
+					FSourceControlState State;
+					State.SetFromStatus(SCState);
+					FileStateCallback(State);
+				}
+			}));
+}
+
 }  // namespace SourceControlHelpersInternal
 
 
@@ -1578,146 +1627,44 @@ bool USourceControlHelpers::CopyFile(const FString& InSourcePath, const FString&
 	return Result == ECommandResult::Succeeded;
 }
 
+TArray<FSourceControlState> USourceControlHelpers::QueryFileStates(const TArray<FString> InFiles, bool bSilent)
+{
+	TArray<FSourceControlState> States;
+
+	SourceControlHelpersInternal::RunQueryFileStates(InFiles, EConcurrency::Synchronous, bSilent, 
+		[&States](FSourceControlState FileStateOut)
+		{
+			States.Emplace(MoveTemp(FileStateOut));
+		});
+
+	return States;
+}
+
 FSourceControlState USourceControlHelpers::QueryFileState(const FString& InFile, bool bSilent)
 {
 	FSourceControlState State;
-
-	State.bIsValid = false;
-
-	// Determine file type and ensure it is in form source control wants
-	FString SCFile = SourceControlHelpersInternal::ConvertFileToQualifiedPath(InFile, bSilent);
-
-	if (SCFile.IsEmpty())
-	{
-		State.Filename = InFile;
-		return State;
-	}
-
-	State.Filename = SCFile;
-
-	// Ensure source control system is up and running
-	ISourceControlProvider* Provider = SourceControlHelpersInternal::VerifySourceControl(bSilent);
-
-	if (!Provider)
-	{
-		return State;
-	}
-
-	// Make sure we update the modified state of the files (Perforce requires this
-	// since can be a more expensive test).
-	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
-	UpdateStatusOperation->SetUpdateModifiedState(true);
-	Provider->Execute(UpdateStatusOperation, SCFile);
-
-	FSourceControlStatePtr SCState = Provider->GetState(SCFile, EStateCacheUsage::Use);
-
-	if (!SCState.IsValid())
-	{
-		// Improper or invalid SCC state
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("InFile"), FText::FromString(InFile));
-		Arguments.Add(TEXT("SCFile"), FText::FromString(SCFile));
-		SourceControlHelpersInternal::LogError(FText::Format(LOCTEXT("CouldNotDetermineState", "Could not determine revision control state of file '{InFile}' ({SCFile})."), Arguments), bSilent);
-
-		return State;
-	}
-
-	// Return FSourceControlState rather than a ISourceControlState directly so that
-	// scripting systems can access it.
-
-	State.bIsValid = true;
-
-	// Copy over state info
-	// - make these assignments a method of FSourceControlState if anything else sets a state
-	State.bIsUnknown			= SCState->IsUnknown();
-	State.bIsSourceControlled	= SCState->IsSourceControlled();
-	State.bCanCheckIn			= SCState->CanCheckIn();
-	State.bCanCheckOut			= SCState->CanCheckout();
-	State.bIsCheckedOut			= SCState->IsCheckedOut();
-	State.bIsCurrent			= SCState->IsCurrent();
-	State.bIsAdded				= SCState->IsAdded();
-	State.bIsDeleted			= SCState->IsDeleted();
-	State.bIsIgnored			= SCState->IsIgnored();
-	State.bCanEdit				= SCState->CanEdit();
-	State.bCanDelete			= SCState->CanDelete();
-	State.bCanAdd				= SCState->CanAdd();
-	State.bIsConflicted			= SCState->IsConflicted();
-	State.bCanRevert			= SCState->CanRevert();
-	State.bIsModified			= SCState->IsModified();
-	State.bIsCheckedOutOther	= SCState->IsCheckedOutOther();
-
-	if (State.bIsCheckedOutOther)
-	{
-		SCState->IsCheckedOutOther(&State.CheckedOutOther);
-	}
+	State.Filename = InFile;
+	SourceControlHelpersInternal::RunQueryFileStates(TArray<FString> {InFile}, EConcurrency::Synchronous, bSilent,
+		[&State](FSourceControlState FileStateOut)
+		{
+			State = MoveTemp(FileStateOut);
+		});
 
 	return State;
 }
 
+void USourceControlHelpers::AsyncQueryFileStates(FQueryFileStateDelegate FileStateCallback, TArray<FString> InFiles, bool bSilent)
+{
+	SourceControlHelpersInternal::RunQueryFileStates(InFiles, EConcurrency::Asynchronous, bSilent,
+		[FileStateCallback](FSourceControlState InState)
+		{
+			FileStateCallback.ExecuteIfBound(InState);
+		});
+}
+
 void USourceControlHelpers::AsyncQueryFileState(FQueryFileStateDelegate FileStateCallback, const FString& InFile, bool bSilent)
 {
-	// Determine file type and ensure it is in form source control wants
-	FString SCFile = SourceControlHelpersInternal::ConvertFileToQualifiedPath(InFile, bSilent);
-
-	if (SCFile.IsEmpty())
-	{
-		return;
-	}
-
-	if (ISourceControlProvider* Provider = SourceControlHelpersInternal::VerifySourceControl(bSilent))
-	{
-		// Make sure we update the modified state of the files (Perforce requires this
-		// since can be a more expensive test).
-		TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
-		UpdateStatusOperation->SetUpdateModifiedState(true);
-
-		ISourceControlModule::Get().GetProvider().Execute(UpdateStatusOperation, SCFile, EConcurrency::Asynchronous,
-			FSourceControlOperationComplete::CreateLambda([FileStateCallback, Provider, SCFile, InFile, bSilent](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
-		{
-			FSourceControlState State;
-			const FSourceControlStatePtr SCState = Provider->GetState(SCFile, EStateCacheUsage::Use);
-
-			if (!SCState.IsValid())
-			{
-				// Improper or invalid SCC state
-				FFormatNamedArguments Arguments;
-				Arguments.Add(TEXT("InFile"), FText::FromString(InFile));
-				Arguments.Add(TEXT("SCFile"), FText::FromString(SCFile));
-				SourceControlHelpersInternal::LogError(FText::Format(LOCTEXT("CouldNotDetermineState", "Could not determine revision control state of file '{InFile}' ({SCFile})."), Arguments), bSilent);
-
-				FileStateCallback.ExecuteIfBound(State);
-				return;
-			}
-
-			State.bIsValid = true;
-
-			// Copy over state info
-			// - make these assignments a method of FSourceControlState if anything else sets a state
-			State.bIsUnknown = SCState->IsUnknown();
-			State.bIsSourceControlled = SCState->IsSourceControlled();
-			State.bCanCheckIn = SCState->CanCheckIn();
-			State.bCanCheckOut = SCState->CanCheckout();
-			State.bIsCheckedOut = SCState->IsCheckedOut();
-			State.bIsCurrent = SCState->IsCurrent();
-			State.bIsAdded = SCState->IsAdded();
-			State.bIsDeleted = SCState->IsDeleted();
-			State.bIsIgnored = SCState->IsIgnored();
-			State.bCanEdit = SCState->CanEdit();
-			State.bCanDelete = SCState->CanDelete();
-			State.bCanAdd = SCState->CanAdd();
-			State.bIsConflicted = SCState->IsConflicted();
-			State.bCanRevert = SCState->CanRevert();
-			State.bIsModified = SCState->IsModified();
-			State.bIsCheckedOutOther = SCState->IsCheckedOutOther();
-
-			if (State.bIsCheckedOutOther)
-			{
-				SCState->IsCheckedOutOther(&State.CheckedOutOther);
-			}
-
-			FileStateCallback.ExecuteIfBound(State);
-		}));
-	}
+	AsyncQueryFileStates(FileStateCallback, TArray<FString> {InFile}, bSilent);
 }
 
 bool USourceControlHelpers::GetFilesInDepotAtPath(const FString& Path, TArray<FString>& OutFilesList, bool bIncludeDeleted, bool bSilent, bool bIsFileRegexSearch)
