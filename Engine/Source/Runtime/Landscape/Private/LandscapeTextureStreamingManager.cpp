@@ -47,7 +47,10 @@ namespace UE::Landscape
 			{
 				Texture2D->TemporarilyDisableStreaming();
 			}
-			bIsFullyStreamedIn = IsTextureFullyStreamedIn(Texture);
+			// It is almost guaranteed there is a pending RHI Init because of the full texture rebuild in TemporarilyDisableStreaming.
+			// This should be fine for rendering purposes -- the texture will complete the RHI init before we render with it, and will have full mips.
+			// (to ensure the texture is init before returning, we would have to stall to drain the render thread here..)
+			bIsFullyStreamedIn = !Texture->IsDefaultTexture() && Texture->IsFullyStreamedIn();
 		}
 #endif // WITH_EDITOR
 		check(bIsFullyStreamedIn);
