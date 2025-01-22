@@ -9,9 +9,6 @@
 #include "Templates/Requires.h"
 #include "Templates/UnrealTypeTraits.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include <gsl/pointers>
-#endif
 #include <type_traits>
 
 class FArchive;
