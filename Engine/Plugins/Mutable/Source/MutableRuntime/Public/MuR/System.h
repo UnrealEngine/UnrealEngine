@@ -79,7 +79,7 @@ namespace mu
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback) = 0;
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback) { check(false); return {}; }
 
-		virtual mu::FImageDesc GetImageDesc(FName Id, uint8 MipmapsToSkip) = 0;
+		virtual mu::FExtendedImageDesc GetImageDesc(FName Id) = 0;
 
 		/** Returns the completion event and a cleanup function that must be called once event is completed. */
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback) = 0;
@@ -152,7 +152,7 @@ namespace mu
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		UE::Tasks::TTask<FImageDesc> GetImageDesc(FInstance::FID InstanceID, FResourceID ImageId);
+		UE::Tasks::TTask<FExtendedImageDesc> GetImageDesc(FInstance::FID InstanceID, FResourceID ImageId);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.
@@ -165,7 +165,7 @@ namespace mu
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		void GetImageDescInline(FInstance::FID InstanceID, FResourceID ImageId, FImageDesc& OutDesc);
+		void GetImageDescInline(FInstance::FID InstanceID, FResourceID ImageId, FExtendedImageDesc& OutDesc);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.

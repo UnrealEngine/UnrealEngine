@@ -119,6 +119,12 @@ TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets(
 	true,
 	TEXT("Enable or disable generation of realtime morph targets."));
 
+
+TAutoConsoleVariable<bool> CVarIgnoreFirstAvailableLODCalculation(
+	TEXT("mutable.IgnoreFirstAvalilableLODCalculation"),
+	false,
+	TEXT("If set to true, ignores the first available LOD calculation to set the generated tetxure size."));
+
 #if WITH_EDITOR
 bool bEnableLODManagmentInEditor = false;
 
@@ -1756,7 +1762,7 @@ namespace impl
 		double StartTime,
 		const TSharedPtr<TArray<mu::FResourceID>>& ImagesInThisInstance,
 		int32 ImageIndex,
-		UE::Tasks::TTask<mu::FImageDesc> GetImageDescTask);
+		UE::Tasks::TTask<mu::FExtendedImageDesc> GetImageDescTask);
 
 	
 	/** Process the next Image. If there are no more Images, go to the end of the task. */
@@ -2724,7 +2730,7 @@ namespace impl
 		FInstanceUpdateData::FImage& Image = OperationData->InstanceUpdateData.Images[ImageIndex];
 		
 		// This should only be done when using progressive images, since GetImageDesc does some actual processing.
-		UE::Tasks::TTask<mu::FImageDesc> GetImageDescTask = OperationData->MutableSystem->GetImageDesc(OperationData->InstanceID, Image.ImageID);
+		UE::Tasks::TTask<mu::FExtendedImageDesc> GetImageDescTask = OperationData->MutableSystem->GetImageDesc(OperationData->InstanceID, Image.ImageID);
 		
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_Mutable_GetImages_GetImage"), [=]()
 		{
@@ -2800,18 +2806,17 @@ namespace impl
 		Task_Mutable_GetImages_Loop(OperationData, StartTime, ImagesInThisInstance, ++ImageIndex);
 	}
 
-
 	/** See declaration. */
 	void Task_Mutable_GetImages_GetImage(
 		const TSharedRef<FUpdateContextPrivate>& OperationData,
 		double StartTime,
 		const TSharedPtr<TArray<mu::FResourceID>>& ImagesInThisInstance,
 		int32 ImageIndex,
-		UE::Tasks::TTask<mu::FImageDesc> GetImageDescTask)
+		UE::Tasks::TTask<mu::FExtendedImageDesc> GetImageDescTask)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetImages_GetImage)
 
-		const mu::FImageDesc& ImageDesc = GetImageDescTask.GetResult();
+		const mu::FExtendedImageDesc& ImageDesc = GetImageDescTask.GetResult();
 
 		FInstanceUpdateData::FImage& Image = OperationData->InstanceUpdateData.Images[ImageIndex];
 
@@ -2820,18 +2825,23 @@ namespace impl
 		{
 			const uint16 MaxTextureSizeToGenerate = static_cast<uint16>(CustomizableObjectSystemPrivateData->MaxTextureSizeToGenerate);
 			const uint16 MaxSize = FMath::Max(ImageDesc.m_size[0], ImageDesc.m_size[1]);
-			uint16 Reduction = 1;
 
+			Image.BaseMip = 0;
 			if (MaxTextureSizeToGenerate > 0 && MaxSize > MaxTextureSizeToGenerate)
 			{
 				// Find the reduction factor, and the BaseMip of the texture.
 				const uint32 NextPowerOfTwo = FMath::RoundUpToPowerOfTwo(FMath::DivideAndRoundUp(MaxSize, MaxTextureSizeToGenerate));
-				Reduction = FMath::Max(NextPowerOfTwo, 2U); // At least divide the texture by a factor of two
+				uint16 Reduction = FMath::Max(NextPowerOfTwo, 2U); // At least divide the texture by a factor of two
 				Image.BaseMip = FMath::FloorLog2(Reduction);
 			}
 
-			Image.FullImageSizeX = ImageDesc.m_size[0] / Reduction;
-			Image.FullImageSizeY = ImageDesc.m_size[1] / Reduction;
+			if (!CVarIgnoreFirstAvailableLODCalculation.GetValueOnAnyThread())
+			{
+				Image.BaseMip = FMath::Max<uint8>(Image.BaseMip, ImageDesc.FirstLODAvailable);
+			}
+
+			Image.FullImageSizeX = ImageDesc.m_size[0] >> Image.BaseMip;
+			Image.FullImageSizeY = ImageDesc.m_size[1] >> Image.BaseMip;
 		}
 
 		const bool bCached = ImagesInThisInstance->Contains(Image.ImageID) || // See if it is cached from this same instance (can happen with LODs)
@@ -2878,7 +2888,6 @@ namespace impl
 			LowLevelTasks::ETaskPriority::Inherit));
 		}
 	}
-
 
 	/** See declaration. */
 	void Task_Mutable_GetImages_Loop(

@@ -60,7 +60,8 @@ public:
 	void EndStreaming();
 
 	// mu::ModelReader interface
-	FOperationID BeginReadBlock(const mu::FModel*, uint32 key0, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
+	bool DoesBlockExist(const mu::FModel*, uint32 BlockKey) override;
+	FOperationID BeginReadBlock(const mu::FModel*, uint32 BlockKey, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
 	bool IsReadCompleted(FOperationID) override;
 	bool EndRead(FOperationID) override;
 

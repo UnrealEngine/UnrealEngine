@@ -637,9 +637,9 @@ namespace mu
 
 	
 	//---------------------------------------------------------------------------------------------
-	void CodeRunner::GetImageDescResult(FImageDesc& OutDesc)
+	void CodeRunner::GetImageDescResult(FExtendedImageDesc& OutDesc)
 	{
-		check( HeapImageDesc.Num()>0 );
+		check(HeapImageDesc.Num() > 0);
 		OutDesc = HeapImageDesc[0];
 	}
 

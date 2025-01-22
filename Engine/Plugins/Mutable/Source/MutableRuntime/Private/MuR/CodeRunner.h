@@ -74,6 +74,13 @@ namespace  mu
 			{
 				struct
 				{
+					int32 Begin;
+					int32 Num;
+					int32 ReturnAddress;
+				} ReturnArray;
+			
+				struct
+				{
 					float Bifactor;
 					int32 Min, Max;
 				} Interpolate;
@@ -84,12 +91,6 @@ namespace  mu
 					EImageFormat OriginalBaseFormat;
 					bool bBlendOnlyOneMip;
 				} MultiLayer;
-
-				struct
-				{
-					int32 ResultDescAt;
-					int32 SourceDescAt;
-				} ResizeLike;
 
 				struct
 				{
@@ -152,7 +153,7 @@ namespace  mu
 
 		/** Load an external image asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback);
- 	    mu::FImageDesc GetExternalImageDesc(FName Id, uint8 MipmapsToSkip);
+ 	    mu::FExtendedImageDesc GetExternalImageDesc(FName Id);
 
 		/** Load an external mesh asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback);
@@ -161,10 +162,12 @@ namespace  mu
 		FSettings Settings;
 
     protected:
-        //! Heap of intermediate data pushed by some instructions and referred by others.
-        //! It is not released until no operations are pending.
+        /** 
+		 * Heap of intermediate data pushed by some instructions and referred by others.
+         * It is not released until no operations are pending.
+		 */
 		TArray<FScheduledOpData> HeapData;
-		TArray<FImageDesc> HeapImageDesc;
+		TArray<FExtendedImageDesc> HeapImageDesc;
 
 		/** Only used for correct mip skipping with external images. It is the LOD for which the image is build. */
 		int32 ImageLOD;
@@ -178,7 +181,7 @@ namespace  mu
 		UE::Tasks::FTask StartRun(bool bForceInlineExecution);
 
 		//!
-		void GetImageDescResult(FImageDesc& OutDesc);
+		void GetImageDescResult(FExtendedImageDesc& OutDesc);
 
 		//!
 		FProgramCache& GetMemory();

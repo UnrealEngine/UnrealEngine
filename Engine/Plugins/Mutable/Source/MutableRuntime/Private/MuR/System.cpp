@@ -416,12 +416,12 @@ namespace mu
 		TEXT("If different than 0, clear the image desc cache at every image."),
 		ECVF_Scalability);
 
-	void FSystem::GetImageDescInline(FInstance::FID instanceID, FResourceID ImageId, FImageDesc& OutDesc)
+	void FSystem::GetImageDescInline(FInstance::FID instanceID, FResourceID ImageId, FExtendedImageDesc& OutDesc)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
-		OutDesc = FImageDesc();
+		OutDesc = FExtendedImageDesc();
 
 		// Find the live instance
 		FLiveInstance* pLiveInstance = m_pD->FindLiveInstance(instanceID);
@@ -463,7 +463,7 @@ namespace mu
 	}
 
 
-	UE::Tasks::TTask<FImageDesc> FSystem::GetImageDesc(FInstance::FID instanceID, FResourceID ImageId)
+	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(FInstance::FID instanceID, FResourceID ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
@@ -492,7 +492,7 @@ namespace mu
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
 
-			return UE::Tasks::MakeCompletedTask<FImageDesc>(); 
+			return UE::Tasks::MakeCompletedTask<FExtendedImageDesc>(); 
 		}
 
 		// GetImageDesc may call normal execution paths where meshes are computed.
@@ -504,9 +504,9 @@ namespace mu
 		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-				[SystemPrivate = m_pD, Runner]() -> FImageDesc
+				[SystemPrivate = m_pD, Runner]() -> FExtendedImageDesc
 				{
-					FImageDesc Result;
+					FExtendedImageDesc Result;
 					Runner->GetImageDescResult(Result);
 
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();

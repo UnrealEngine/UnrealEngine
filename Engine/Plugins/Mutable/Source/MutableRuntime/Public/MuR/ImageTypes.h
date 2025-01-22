@@ -81,26 +81,36 @@ namespace mu
 		{
 		}
 
-		//!
+		/** */
 		FImageSize m_size = FImageSize(0, 0);
 
-		//!
+		/** */
 		EImageFormat m_format = EImageFormat::None;
 
-		//! Levels of detail (mipmaps)
+		/** Levels of detail (mipmaps) */
 		uint8 m_lods = 0;
 
-		//!
+		/** */
 		FORCEINLINE bool operator==(const FImageDesc& Other) const
 		{
-			return m_format == Other.m_format &&
-				   m_lods == Other.m_lods     &&
-				   m_size == Other.m_size;
+			return
+				m_size == Other.m_size && 
+				m_format == Other.m_format && 
+				m_lods == Other.m_lods;
 		}
 	};
 
+	/** An image descriptor with information about missing data LODs */
+	struct FExtendedImageDesc : public FImageDesc
+	{
+		/** 
+		 * Number of LODs that cannot be generated because the data is not available.
+		 * It is assumed that non available LODs are consecutive starting from the mip with higher resolution.
+		 **/
+		uint8 FirstLODAvailable = 0;
+	};
 
-	//! List of supported modes in generic image layering operations.
+	/** List of supported modes in generic image layering operations. */
 	enum class EBlendType
 	{
 		BT_NONE = 0,

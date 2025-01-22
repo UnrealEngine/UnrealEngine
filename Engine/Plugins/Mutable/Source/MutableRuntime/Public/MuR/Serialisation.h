@@ -90,9 +90,11 @@ namespace mu
 		//! Negative values indicate an error.
         typedef int32 FOperationID;
 
+		virtual bool DoesBlockExist(const FModel*, uint32 BlockKey) = 0;
+
 		//! \brief Start a data request operation.
 		//! \param Model.
-        //! \param key0 key identifying the model data fragment that is requested.
+        //! \param BlockKey key identifying the model data fragment that is requested.
         //!         This key interpretation depends on the implementation of the ModelStreamer,
 		//! \param Buffer is an already-allocated buffer big enough to receive the expected data.
 		//! \param size is the size of the pBuffer buffer, which must match the size of the data
@@ -116,7 +118,6 @@ namespace mu
 		* \return true if the data was loaded successfully.
 		*/
         virtual bool EndRead(FOperationID) = 0;
-
     };
 
 

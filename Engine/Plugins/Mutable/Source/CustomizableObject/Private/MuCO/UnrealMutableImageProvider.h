@@ -26,7 +26,7 @@ public:
 	// Thread: worker
 	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override;
 	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override;
-	virtual mu::FImageDesc GetImageDesc(FName Id, uint8 MipmapsToSkip) override;
+	virtual mu::FExtendedImageDesc GetImageDesc(FName Id) override;
 	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
 	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
 
@@ -88,11 +88,11 @@ private:
 	};
 
 	static inline const mu::FImageDesc DUMMY_IMAGE_DESC = 
-			mu::FImageDesc(mu::FImageSize(32, 32), mu::EImageFormat::RGBA_UByte, 1);
+			mu::FImageDesc {mu::FImageSize(32, 32), mu::EImageFormat::RGBA_UByte, 1};
 
 	/** This will be called if an image Id has been requested by Mutable core but it has not been provided by any provider. */
 	static TSharedPtr<mu::FImage> CreateDummy();
-	static mu::FImageDesc CreateDummyDesc();
+	static mu::FExtendedImageDesc CreateDummyDesc();
 
 	/** Map of Ids to external textures that may be required for any instance or Mutable texture mip under construction.
 	* This is only safely written from the game thread protected by the following critical section, and it

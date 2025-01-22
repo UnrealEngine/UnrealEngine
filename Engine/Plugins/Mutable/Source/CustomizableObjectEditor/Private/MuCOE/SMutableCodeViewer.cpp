@@ -2529,9 +2529,9 @@ namespace
 			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 		}
 
-		virtual mu::FImageDesc GetImageDesc(FName Id, uint8 MipmapsToSkip) override
+		virtual mu::FExtendedImageDesc GetImageDesc(FName Id) override
 		{
-			return IMAGE_DESC;
+			return mu::FExtendedImageDesc{ IMAGE_DESC };
 		}
 
 

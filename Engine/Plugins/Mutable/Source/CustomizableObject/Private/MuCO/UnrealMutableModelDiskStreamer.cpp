@@ -212,6 +212,64 @@ FAutoConsoleVariableRef CVarStreamPriority(
 	StreamPriority,
 	TEXT(""));
 
+namespace Private
+{
+FORCEINLINE FString MakeBlockFilePath(const FString& Prefix, const FMutableStreamableBlock& Block)
+{
+	FString Result;
+
+#if WITH_EDITOR
+	Result = Prefix;
+#else
+	Result = FString::Printf(TEXT("%s-%08x.mut"), *Prefix, Block.FileId);
+	if (Block.Flags == uint16(EMutableFileFlags::HighRes))
+	{
+		Result += TEXT(".high");
+	}
+#endif
+
+	return Result;
+}
+};
+
+bool FUnrealMutableModelBulkReader::DoesBlockExist(const mu::FModel* Model, uint32 Key)
+{
+	FObjectData* ObjectData = Objects.FindByPredicate(
+			[Model](const FObjectData& ObjectData) { return ObjectData.Model.Pin().Get() == Model; });
+
+	if (!ObjectData)
+	{
+		return false;
+	}
+
+	const FMutableStreamableBlock* Block = ObjectData->ModelStreamableBulkData->ModelStreamables.Find(Key);
+
+	if (!Block)
+	{
+		return false;
+	}
+
+	if (ObjectData->ModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId))
+	{	
+		FByteBulkData& BulkData = ObjectData->ModelStreamableBulkData->StreamableBulkData[Block->FileId];
+		return BulkData.DoesExist();
+	}
+	else
+	{
+#if WITH_EDITOR
+		if (ObjectData->bIsStoredInDDC)
+		{
+			return true;
+		}
+		else
+#endif
+		{
+			const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
+			return FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath);
+		}
+	}	
+}
+
 
 mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(const mu::FModel* Model, uint32 Key, void* Buffer, uint64 Size, TFunction<void(bool bSuccess)>* CompletionCallback)
 {
@@ -221,7 +279,7 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 
 	// Find the object we are streaming for
 	FObjectData* ObjectData = Objects.FindByPredicate(
-		[Model](const FObjectData& d) {return d.Model.Pin().Get() == Model; });
+			[Model](const FObjectData& d) { return d.Model.Pin().Get() == Model; });
 
 	if (!ObjectData)
 	{
@@ -359,16 +417,7 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 				TSharedPtr<IAsyncReadFileHandle>& Found = ObjectData->ReadFileHandles.FindOrAdd(Block->FileId);
 				if (!Found)
 				{
-#if WITH_EDITOR
-					FString FilePath = ObjectData->BulkFilePrefix;
-#else
-					FString FilePath = FString::Printf(TEXT("%s-%08x.mut"), *ObjectData->BulkFilePrefix, Block->FileId);
-					if (Block->Flags == uint16(EMutableFileFlags::HighRes))
-					{
-						FilePath += TEXT(".high");
-					}
-#endif
-
+					FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
 					Found = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
 
 					if (!Found)
