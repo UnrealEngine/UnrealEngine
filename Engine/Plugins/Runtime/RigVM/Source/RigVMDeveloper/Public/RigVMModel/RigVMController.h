@@ -1718,7 +1718,7 @@ struct FRigVMController_CommonTypePerTemplate
  * Default settings for the RigVM Controller
  */
 UCLASS(config = EditorSettings)
-class  URigVMControllerSettings : public UObject
+class RIGVMDEVELOPER_API URigVMControllerSettings : public UObject
 {
 public:
 	URigVMControllerSettings(const FObjectInitializer& Initializer);

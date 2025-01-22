@@ -12077,7 +12077,7 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 #if WITH_EDITOR
 		if (!bSuspendTemplateComputation)
 		{
-			auto ResolveTemplateNodeToCommonTypes = [this](URigVMPin* Pin)
+			auto ResolveTemplateNodeToCommonTypes = [this, bSetupUndoRedo](URigVMPin* Pin)
 			{
 				if(!Pin->IsExecuteContext())
 				{
@@ -12111,7 +12111,7 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 				if(PreferredPermutation != INDEX_NONE)
 				{
 					const TGuardValue<bool> DisableRegisterUseOfTemplate(bRegisterTemplateNodeUsage, false);
-					if(FullyResolveTemplateNode(TemplateNode, PreferredPermutation, true))
+					if(FullyResolveTemplateNode(TemplateNode, PreferredPermutation, bSetupUndoRedo))
 					{
 						static const FString Message = TEXT("Template node was automatically resolved to commonly used types.");
 						SendUserFacingNotification(Message, 0.f, TemplateNode, TEXT("MessageLog.Note"));
@@ -19610,15 +19610,15 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 						return false;
 					}
 				}
-				if(!ChangePinType(Pin, ExpectedTypeIndex, bSetupUndoRedo, false, true, true))
-				{
-					if(bSetupUndoRedo)
-					{
-						CancelUndoBracket();
-					}
-					return false;
-				}
 			}
+		}
+		if(!ChangePinType(Pin, ExpectedTypeIndex, bSetupUndoRedo, false, true, true))
+		{
+			if(bSetupUndoRedo)
+			{
+				CancelUndoBracket();
+			}
+			return false;
 		}
 	}
 
