@@ -154,6 +154,9 @@ public:
 		FGPUSkinCacheEntry*& InOutEntry
 		);
 
+	/** Dequeue a skin cache entry from the pending skin cache dispatches */
+	static void Dequeue(FGPUSkinCacheEntry* SkinCacheEntry);
+	
 	static void Release(FGPUSkinCacheEntry*& SkinCacheEntry);
 
 	static bool IsEntryValid(FGPUSkinCacheEntry* SkinCacheEntry, int32 Section);
