@@ -261,7 +261,7 @@ FReply SAvaStaggerTool::OnResetToDefaultsClick()
 
 void SAvaStaggerTool::OnToggleAutoUpdateClick(const ECheckBoxState InNewState)
 {
-	if (WeakTool.IsValid())
+	if (!WeakTool.IsValid())
 	{
 		return;
 	}
