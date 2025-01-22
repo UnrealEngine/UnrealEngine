@@ -183,6 +183,7 @@ private:
 	}
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual bool CanCreateInstanceDataObject() const override;
+	COREUOBJECT_API virtual void SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot) override;
 #endif
 #if WITH_EDITOR
 	COREUOBJECT_API virtual FTopLevelAssetPath GetReinstancedClassPathName_Impl() const;

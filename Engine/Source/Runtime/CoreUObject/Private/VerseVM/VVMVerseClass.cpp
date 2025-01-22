@@ -348,6 +348,13 @@ bool UVerseClass::CanCreateInstanceDataObject() const
 	return true;
 }
 
+void UVerseClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot)
+{
+	Super::SerializeDefaultObject(Object, Slot);
+
+	TrackDefaultInitializedProperties(Object);
+}
+
 void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 {
 	check(DefaultData);
