@@ -10,6 +10,13 @@
 class UDynamicMesh;
 class UMaterialInterface;
 
+UENUM()
+enum struct EMeshResizingWarpMethod : uint8
+{
+	WrapDeform,
+	RBFInterpolate
+};
+
 USTRUCT(Meta = (MeshResizing, Experimental))
 struct FMeshWarpNode : public FDataflowNode
 {
@@ -48,9 +55,16 @@ private:
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<TObjectPtr<UMaterialInterface>> MaterialArray;
 
-
 	UPROPERTY(EditAnywhere, Category = "Warp", meta = (Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
 	float Alpha;
+
+	UPROPERTY(EditAnywhere, Category = "Warp")
+	EMeshResizingWarpMethod WarpMethod = EMeshResizingWarpMethod::WrapDeform;
+
+	UPROPERTY(EditAnywhere, Category = "Warp", meta =  (Min = 1, EditCondition = "WarpMethod == EMeshResizingWarpMethod::RBFInterpolate", EditConditionHides))
+	int32 NumInterpolationPoints = 100;
+
+
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

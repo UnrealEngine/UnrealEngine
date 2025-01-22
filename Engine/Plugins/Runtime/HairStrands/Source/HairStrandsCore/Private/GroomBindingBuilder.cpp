@@ -812,22 +812,6 @@ namespace GroomBinding_RBFWeighting
 
 namespace GroomBinding_RBFWeighting
 {
-	struct FWeightsBuilder
-	{
-		FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
-			const FVector3f* SourcePositions, const FVector3f* TargetPositions);
-
-		using EigenMatrix = Eigen::Map<Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>;
-
-		/** Compute the weights by inverting the matrix*/
-		void ComputeWeights(const uint32 NumRows, const uint32 NumColumns);
-
-		/** Entries in the dense structure */
-		TArray<float> MatrixEntries;
-
-		/** Entries of the matrix inverse */
-		TArray<float> InverseEntries;
-	};
 
 	FWeightsBuilder::FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
 		const FVector3f* SourcePositions, const FVector3f* TargetPositions)
@@ -899,6 +883,7 @@ namespace GroomBinding_RBFWeighting
 
 	void FWeightsBuilder::ComputeWeights(const uint32 NumRows, const uint32 NumColumns)
 	{
+		using EigenMatrix = Eigen::Map<Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>;
 		EigenMatrix WeightsMatrix(MatrixEntries.GetData(), NumRows, NumColumns);
 		EigenMatrix WeightsInverse(InverseEntries.GetData(), NumColumns, NumRows);
 

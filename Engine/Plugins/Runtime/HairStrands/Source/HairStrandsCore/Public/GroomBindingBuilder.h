@@ -84,4 +84,20 @@ namespace GroomBinding_RBFWeighting
 		/** List of sampled positions */
 		TArray<FVector3f> SamplePositions;
 	};
+
+
+	struct HAIRSTRANDSCORE_API FWeightsBuilder
+	{
+		FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
+			const FVector3f* SourcePositions, const FVector3f* TargetPositions);
+
+		/** Compute the weights by inverting the matrix*/
+		void ComputeWeights(const uint32 NumRows, const uint32 NumColumns);
+
+		/** Entries in the dense structure */
+		TArray<float> MatrixEntries;
+
+		/** Entries of the matrix inverse */
+		TArray<float> InverseEntries;
+	};
 }
