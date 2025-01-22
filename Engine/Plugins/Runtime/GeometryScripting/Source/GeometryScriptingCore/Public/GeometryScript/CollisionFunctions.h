@@ -327,6 +327,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bFitBoxes = true;
 
+	/** Whether to attempt to replace convex hulls with capsules */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bFitCapsules = false;
+
 	/** Approximating shape should be at least this close to the original shape */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float DistanceThreshold = 5.f;
