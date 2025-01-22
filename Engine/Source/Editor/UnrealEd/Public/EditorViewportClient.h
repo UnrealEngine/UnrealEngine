@@ -2019,6 +2019,9 @@ protected:
 	/** Custom override function that will be called every ::Draw() until override is disabled */
 	TUniqueFunction<void(FEngineShowFlags&)> OverrideShowFlagsFunc;
 
+	/**  When focusing viewport on a box, treat boxes smaller than this size as being this size */
+	FVector::FReal MinimumFocusRadius = 10.0;
+
 protected:
 	// Used for the display of the current preview light after it has been adjusted
 	FVector2D MovingPreviewLightSavedScreenPos;

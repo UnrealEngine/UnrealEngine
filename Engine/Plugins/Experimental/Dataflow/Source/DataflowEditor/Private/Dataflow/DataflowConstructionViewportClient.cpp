@@ -33,6 +33,9 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 	// We want our near clip plane to be quite close so that we can zoom in further.
 	OverrideNearClipPlane(KINDA_SMALL_NUMBER);
 
+	// Allow focusing on small objects
+	MinimumFocusRadius = 0.1f;
+
 	EngineShowFlags.SetSelectionOutline(true);
 	EngineShowFlags.EnableAdvancedFeatures();
 

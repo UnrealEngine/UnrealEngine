@@ -817,7 +817,7 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 	}
 
 	const FVector Position = BoundingBox.GetCenter();
-	float Radius = FMath::Max<FVector::FReal>(BoundingBox.GetExtent().Size(), 10.f);
+	float Radius = FMath::Max<FVector::FReal>(BoundingBox.GetExtent().Size(), MinimumFocusRadius);
 
 	float AspectToUse = AspectRatio;
 	const FIntPoint ViewportSize = Viewport->GetSizeXY();
