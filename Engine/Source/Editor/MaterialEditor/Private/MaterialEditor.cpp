@@ -5526,17 +5526,14 @@ FString FMaterialEditor::GetDocLinkForSelectedNode()
 	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
 	if (SelectedNodes.Num() == 1)
 	{
-		for (UObject* ObjectInSelection : SelectedNodes)
+		UObject* ObjectInSelection = *SelectedNodes.begin();
+		if (ObjectInSelection != NULL)
 		{
-			if (ObjectInSelection != NULL)
-			{
-				UMaterialGraphNode* SelectedGraphNode = Cast<UMaterialGraphNode>(ObjectInSelection);
-				FString DocLink = SelectedGraphNode->GetDocumentationLink();
-				FString DocExcerpt = SelectedGraphNode->GetDocumentationExcerptName();
+			UMaterialGraphNode* SelectedGraphNode = Cast<UMaterialGraphNode>(ObjectInSelection);
+			FString DocLink = SelectedGraphNode->GetDocumentationLink();
+			FString DocExcerpt = SelectedGraphNode->GetDocumentationExcerptName();
 
-				DocumentationLink = FEditorClassUtils::GetDocumentationLinkFromExcerpt(DocLink, DocExcerpt);
-			}
-			break;
+			DocumentationLink = FEditorClassUtils::GetDocumentationLinkFromExcerpt(DocLink, DocExcerpt);
 		}
 	}
 
@@ -5550,17 +5547,14 @@ FString FMaterialEditor::GetDocLinkBaseUrlForSelectedNode()
 	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
 	if (SelectedNodes.Num() == 1)
 	{
-		for (UObject* ObjectInSelection : SelectedNodes)
+		UObject* ObjectInSelection = *SelectedNodes.begin();
+		if (ObjectInSelection != NULL)
 		{
-			if (ObjectInSelection != NULL)
-			{
-				UMaterialGraphNode* SelectedGraphNode = Cast<UMaterialGraphNode>(ObjectInSelection);
-				FString DocLink = SelectedGraphNode->GetDocumentationLink();
-				FString DocExcerpt = SelectedGraphNode->GetDocumentationExcerptName();
+			UMaterialGraphNode* SelectedGraphNode = Cast<UMaterialGraphNode>(ObjectInSelection);
+			FString DocLink = SelectedGraphNode->GetDocumentationLink();
+			FString DocExcerpt = SelectedGraphNode->GetDocumentationExcerptName();
 
-				DocumentationLinkBaseUrl = FEditorClassUtils::GetDocumentationLinkBaseUrlFromExcerpt(DocLink, DocExcerpt);
-			}
-			break;
+			DocumentationLinkBaseUrl = FEditorClassUtils::GetDocumentationLinkBaseUrlFromExcerpt(DocLink, DocExcerpt);
 		}
 	}
 

@@ -51,16 +51,14 @@ FText FFileConfigData::GetDiscoveryDescription() const
 {
 	if (FileActionsMap.Num() > 0)
 	{
-		for (const auto& FileActionsPair : FileActionsMap)
+		const auto& FileActionsPair = *FileActionsMap.begin();
+		if (FileActionsMap.Num() == 1)
 		{
-			if (FileActionsMap.Num() == 1)
-			{
-				return FText::Format(LOCTEXT("DiscoveringFileType", "Discovering {0} files..."), FileActionsPair.Value->TypeDisplayName);
-			}
-			else
-			{
-				return FText::Format(LOCTEXT("DiscoveringFileTypes", "Discovering {0} (and {1} other) files..."), FileActionsPair.Value->TypeDisplayName, FileActionsMap.Num() - 1);
-			}
+			return FText::Format(LOCTEXT("DiscoveringFileType", "Discovering {0} files..."), FileActionsPair.Value->TypeDisplayName);
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("DiscoveringFileTypes", "Discovering {0} (and {1} other) files..."), FileActionsPair.Value->TypeDisplayName, FileActionsMap.Num() - 1);
 		}
 	}
 

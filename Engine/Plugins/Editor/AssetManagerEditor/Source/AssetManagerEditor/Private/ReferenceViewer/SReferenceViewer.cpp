@@ -2340,24 +2340,22 @@ bool SReferenceViewer::HasExactlyOnePackageNodeSelected() const
 {
 	if (GraphEditorPtr.IsValid())
 	{
-		if (GraphEditorPtr->GetSelectedNodes().Num() != 1)
+		TSet<UObject*> SelectedNodes = GraphEditorPtr->GetSelectedNodes();
+		if (SelectedNodes.Num() != 1)
 		{
 			return false;
 		}
 
-		TSet<UObject*> SelectedNodes = GraphEditorPtr->GetSelectedNodes();
-		for (UObject* Node : SelectedNodes)
+		UObject* Node = *SelectedNodes.begin();
+		UEdGraphNode_Reference* ReferenceNode = Cast<UEdGraphNode_Reference>(Node);
+		if (ReferenceNode)
 		{
-			UEdGraphNode_Reference* ReferenceNode = Cast<UEdGraphNode_Reference>(Node);
-			if (ReferenceNode)
+			if (ReferenceNode->IsPackage())
 			{
-				if (ReferenceNode->IsPackage())
-				{
-					return true;
-				}
+				return true;
 			}
-			return false;
 		}
+		return false;
 	}
 
 	return false;
