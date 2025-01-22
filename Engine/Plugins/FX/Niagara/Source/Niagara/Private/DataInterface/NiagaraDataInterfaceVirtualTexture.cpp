@@ -51,6 +51,7 @@ namespace NDIVirtualTextureLocal
 		{
 			InitialVersion = 0,
 			AddInsideVolumeToSampleRVT = 1,
+			AddNewChannels = 2,
 
 			VersionPlusOne,
 			LatestVersion = VersionPlusOne - 1
@@ -194,6 +195,8 @@ void UNiagaraDataInterfaceVirtualTexture::GetFunctionsInternal(TArray<FNiagaraFu
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("NormalValid"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("WorldHeightValid"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("MaskValid"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("DisplacementValid"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Mask4Valid"));
 	}
 
 	{
@@ -213,6 +216,8 @@ void UNiagaraDataInterfaceVirtualTexture::GetFunctionsInternal(TArray<FNiagaraFu
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Normal"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("WorldHeight"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Mask"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Displacement"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetVec4Def(), TEXT("Mask4"));
 	}
 }
 #endif
@@ -358,6 +363,21 @@ bool UNiagaraDataInterfaceVirtualTexture::UpgradeFunctionCall(FNiagaraFunctionSi
 		if (Sig.Name == SampleRVTName)
 		{
 			Sig.Outputs.Insert(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("InsideVolume")), 0);
+			bModified = true;
+		}
+	}
+	if (Sig.FunctionVersion < FNDIFunctionVersion::AddNewChannels)
+	{
+		if (Sig.Name == SampleRVTName)
+		{
+			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Displacement"));
+			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetVec4Def(), TEXT("Mask4"));
+			bModified = true;
+		}
+		else if (Sig.Name == GetAttributesValidName)
+		{
+			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("DisplacementValid"));
+			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Mask4Valid"));
 			bModified = true;
 		}
 	}

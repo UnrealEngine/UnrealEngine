@@ -19,7 +19,7 @@ uint4				{ParameterName}_PageTableUniforms[2];
 float2				{ParameterName}_WorldHeightUnpack;
 SamplerState		{ParameterName}_SharedSampler;
 
-void GetAttributesValid_{ParameterName}(out bool BaseColorValid, out bool SpecularValid, out bool RoughnessValid, out bool NormalValid, out bool WorldHeightValid, out bool MaskValid)
+void GetAttributesValid_{ParameterName}(out bool BaseColorValid, out bool SpecularValid, out bool RoughnessValid, out bool NormalValid, out bool WorldHeightValid, out bool MaskValid, out bool DisplacementValid, out bool Mask4Valid)
 {
 	BaseColorValid = false;
 	SpecularValid = false;
@@ -27,11 +27,17 @@ void GetAttributesValid_{ParameterName}(out bool BaseColorValid, out bool Specul
 	NormalValid = false;
 	WorldHeightValid = false;
 	MaskValid = false;
+	DisplacementValid = false;
+	Mask4Valid = false;
 
 	switch ( {ParameterName}_MaterialType )
 	{
 		case ERuntimeVirtualTextureMaterialType_BaseColor:
 			BaseColorValid = true;
+			break;
+
+		case ERuntimeVirtualTextureMaterialType_Mask4:
+			Mask4Valid = true;
 			break;
 
 		case ERuntimeVirtualTextureMaterialType_BaseColor_Normal_Roughness:
@@ -40,7 +46,6 @@ void GetAttributesValid_{ParameterName}(out bool BaseColorValid, out bool Specul
 			NormalValid = true;
 			break;
 
-		case ERuntimeVirtualTextureMaterialType_Mask4:
 		case ERuntimeVirtualTextureMaterialType_BaseColor_Normal_Specular:
 			BaseColorValid = true;
 			SpecularValid = true;
@@ -66,6 +71,10 @@ void GetAttributesValid_{ParameterName}(out bool BaseColorValid, out bool Specul
 		case ERuntimeVirtualTextureMaterialType_WorldHeight:
 			WorldHeightValid = true;
 			break;
+
+		case ERuntimeVirtualTextureMaterialType_Displacement:
+			DisplacementValid = true;
+			break;
 	}
 }
 
@@ -75,7 +84,7 @@ float4 SampleRVTLayer_{ParameterName}(float2 SampleUV, Texture2D InTexture, Text
 	return TextureVirtualSample(InTexture, {ParameterName}_SharedSampler, PageTable, 0, VTUniform_Unpack(InTextureUniforms));
 }
 
-void SampleRVT_{ParameterName}(in float3 WorldPosition, out bool bInsideVolume, out float3 BaseColor, out float Specular, out float Roughness, out float3 Normal, out float WorldHeight, out float Mask)
+void SampleRVT_{ParameterName}(in float3 WorldPosition, out bool bInsideVolume, out float3 BaseColor, out float Specular, out float Roughness, out float3 Normal, out float WorldHeight, out float Mask, out float Displacement, out float4 Mask4)
 {
 	bInsideVolume = false;
 	BaseColor = float3(0.0f, 0.0f, 0.0f);
@@ -84,6 +93,8 @@ void SampleRVT_{ParameterName}(in float3 WorldPosition, out bool bInsideVolume, 
 	Normal = float3(0.0f, 0.0f, 1.0f);
 	WorldHeight = 0.0f;
 	Mask = 1.0f;
+	Displacement = 0.0f;
+	Mask4 = float4(0.0f, 0.0f, 0.0f, 0.0f);
 
 	// Get Sample Location
 	FDFVector3 LWCWorldPosition = DFFromTileOffset_Hack(MakeLWCVector3(GetEngineOwnerLWCTile(), WorldPosition));
@@ -109,6 +120,12 @@ void SampleRVT_{ParameterName}(in float3 WorldPosition, out bool bInsideVolume, 
 			break;
 		}
 
+		case ERuntimeVirtualTextureMaterialType_Mask4:
+		{
+			Mask4 = LayerSample[0];
+			break;
+		}
+
 		case ERuntimeVirtualTextureMaterialType_BaseColor_Normal_Roughness:
 		{
 			BaseColor = LayerSample[0].rgb;
@@ -117,7 +134,6 @@ void SampleRVT_{ParameterName}(in float3 WorldPosition, out bool bInsideVolume, 
 			break;
 		}
 
-		case ERuntimeVirtualTextureMaterialType_Mask4:
 		case ERuntimeVirtualTextureMaterialType_BaseColor_Normal_Specular:
 		{
 			BaseColor = LayerSample[0].rgb;
@@ -149,6 +165,12 @@ void SampleRVT_{ParameterName}(in float3 WorldPosition, out bool bInsideVolume, 
 		case ERuntimeVirtualTextureMaterialType_WorldHeight:
 		{
 			WorldHeight = VirtualTextureUnpackHeight(LayerSample[0], {ParameterName}_WorldHeightUnpack);
+			break;
+		}
+
+		case ERuntimeVirtualTextureMaterialType_Displacement:
+		{
+			Displacement = LayerSample[0].x;
 			break;
 		}
 	}

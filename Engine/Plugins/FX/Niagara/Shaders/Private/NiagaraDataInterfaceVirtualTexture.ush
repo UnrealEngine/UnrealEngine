@@ -16,5 +16,6 @@
 #define ERuntimeVirtualTextureMaterialType_BaseColor_Normal_Specular_YCoCg			4
 #define ERuntimeVirtualTextureMaterialType_BaseColor_Normal_Specular_Mask_YCoCg		5
 #define ERuntimeVirtualTextureMaterialType_WorldHeight								6
-#define ERuntimeVirtualTextureMaterialType_Count									7
+#define ERuntimeVirtualTextureMaterialType_Displacement								7
+#define ERuntimeVirtualTextureMaterialType_Count									8
 
