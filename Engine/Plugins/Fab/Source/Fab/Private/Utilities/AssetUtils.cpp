@@ -54,6 +54,9 @@ bool FAssetUtils::Unzip(const FString& Path, const FString& TargetPath)
 	{
 		if (FileName.EndsWith("/") || FileName.EndsWith("\\"))
 			continue;
+		const FString AbsoluteDestFileName = TargetPath / FileName;
+		if (!FPaths::IsUnderDirectory(AbsoluteDestFileName, TargetPath))
+			continue;
 		if (TArray<uint8> FileBuffer; ZipArchiveReader.TryReadFile(FileName, FileBuffer))
 		{
 			if (!FFileHelper::SaveArrayToFile(FileBuffer, *(TargetPath / FileName)))
