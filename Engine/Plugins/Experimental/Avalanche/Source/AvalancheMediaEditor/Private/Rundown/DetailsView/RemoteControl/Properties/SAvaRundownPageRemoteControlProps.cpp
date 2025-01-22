@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAvaRundownPageRemoteControlProps.h"
-#include "AvaRundownRCPropertyItem.h"
+#include "Item/AvaRundownRCFieldItem.h"
+#include "Modules/ModuleManager.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
+#include "PropertyEditorModule.h"
 #include "RemoteControlEntity.h"
 #include "RemoteControlPreset.h"
 #include "Rundown/AvaRundownEditor.h"
@@ -15,8 +17,8 @@
 #include "SlateOptMacros.h"
 #include "UObject/NameTypes.h"
 #include "Widgets/Views/ITableRow.h"
-#include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableViewBase.h"
+#include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "SAvaRundownPageRemoteControlProps"
 
@@ -84,10 +86,10 @@ void SAvaRundownPageRemoteControlProps::Construct(const FArguments& InArgs, TSha
 		SNew(SHeaderRow)
 		+ SHeaderRow::Column(PropertyColumnName)
 		.DefaultLabel(LOCTEXT("Property", "Property"))
-		.FixedWidth(150.f)
+		.FillWidth(0.2f)
 		+ SHeaderRow::Column(ValueColumnName)
 		.DefaultLabel(LOCTEXT("Value", "Value"))
-		.FillWidth(1.f);
+		.FillWidth(0.8f);
 
 	HeaderRowExtensionDelegate.Broadcast(SharedThis(this), HeaderRow);
 
@@ -97,11 +99,12 @@ void SAvaRundownPageRemoteControlProps::Construct(const FArguments& InArgs, TSha
 		.Padding(8.0f)
 		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		[
-			SAssignNew(PropertyContainer, SListView<FAvaRundownRCPropertyItemPtr>)
-			.ListItemsSource(&PropertyItems)
+			SAssignNew(FieldContainer, STreeView<TSharedPtr<FAvaRundownRCFieldItem>>)
+			.TreeItemsSource(&FieldItems)
 			.SelectionMode(ESelectionMode::Multi)
 			.OnContextMenuOpening(this, &SAvaRundownPageRemoteControlProps::GetContextMenuContent)
 			.OnGenerateRow(this, &SAvaRundownPageRemoteControlProps::OnGenerateControllerRow)
+			.OnGetChildren(this, &SAvaRundownPageRemoteControlProps::OnGetEntityChildren)
 			.HeaderRow(HeaderRow)
 		]
 	];
@@ -130,19 +133,27 @@ void SAvaRundownPageRemoteControlProps::UpdateDefaultValuesAndRefresh(const TArr
 	Refresh(InSelectedPageIds);
 }
 
-TSharedRef<ITableRow> SAvaRundownPageRemoteControlProps::OnGenerateControllerRow(FAvaRundownRCPropertyItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+TSharedRef<ITableRow> SAvaRundownPageRemoteControlProps::OnGenerateControllerRow(TSharedPtr<FAvaRundownRCFieldItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
 {
 	return InItem->CreateWidget(SharedThis(this), InOwnerTable);
 }
 
+void SAvaRundownPageRemoteControlProps::OnGetEntityChildren(TSharedPtr<FAvaRundownRCFieldItem> InItem, TArray<TSharedPtr<FAvaRundownRCFieldItem>>& OutChildren)
+{
+	if (InItem.IsValid())
+	{
+		OutChildren.Append(InItem->GetChildren());
+	}
+}
+
 void SAvaRundownPageRemoteControlProps::RefreshTable(const TSet<FGuid>& InEntityIds)
 {
-	for (const FAvaRundownRCPropertyItemPtr& PropertyItem : PropertyItems)
+	for (const TSharedPtr<FAvaRundownRCFieldItem>& PropertyItem : FieldItems)
 	{
 		const TSharedPtr<FRemoteControlEntity> Entity = PropertyItem->GetEntity();
 		if (Entity && (InEntityIds.IsEmpty() || InEntityIds.Contains(Entity->GetId())))
 		{
-			TSharedPtr<ITableRow> TableRow = PropertyContainer->WidgetFromItem(PropertyItem);
+			TSharedPtr<ITableRow> TableRow = FieldContainer->WidgetFromItem(PropertyItem);
 
 			if (TableRow.IsValid())
 			{
@@ -155,7 +166,7 @@ void SAvaRundownPageRemoteControlProps::RefreshTable(const TSet<FGuid>& InEntity
 
 void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedPageIds)
 {
-	if (!PropertyContainer.IsValid())
+	if (!FieldContainer.IsValid())
 	{
 		return;
 	}
@@ -217,19 +228,37 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 			
 			for (const TWeakPtr<FRemoteControlEntity>& EntityWeakPtr : ExposedEntities)
 			{
-				if (const TSharedPtr<FRemoteControlEntity> Entity = EntityWeakPtr.Pin())
+				const TSharedPtr<FRemoteControlEntity> Entity = EntityWeakPtr.Pin();
+				if (!Entity.IsValid())
 				{
-					const FAvaPlayableRemoteControlValue* EntityValue = GetSelectedPageEntityValue(Entity);
+					continue;
+				}
+
+				const UScriptStruct* EntityStruct = Entity->GetStruct();
+				if (!EntityStruct || !EntityStruct->IsChildOf<FRemoteControlField>())
+				{
+					continue;
+				}
+
+				TSharedRef<FRemoteControlField> FieldEntity = StaticCastSharedRef<FRemoteControlField>(Entity.ToSharedRef());
+
+				if (FieldEntity->FieldType == EExposedFieldType::Function)
+				{
+					NewItems.Add({ FieldEntity, false });
+				}
+				else if (FieldEntity->FieldType == EExposedFieldType::Property)
+				{
+					const FAvaPlayableRemoteControlValue* EntityValue = GetSelectedPageEntityValue(FieldEntity);
 
 					if (!EntityValue)
 					{
 						// If the page doesn't already have a value, we get it from the template's default values.
-						const FAvaPlayableRemoteControlValue* const DefaultEntityValue = ManagedInstance->GetDefaultRemoteControlValues().GetEntityValue(Entity->GetId()); 
+						const FAvaPlayableRemoteControlValue* const DefaultEntityValue = ManagedInstance->GetDefaultRemoteControlValues().GetEntityValue(FieldEntity->GetId()); 
 						
 						if (!DefaultEntityValue)
 						{
 							UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s) doesn't have a template default value."),
-								*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
+								*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString());
 							// TODO: UX improvement: instead of skipping, could add empty element, with error mark (and error message in tooltip).
 							continue;
 						}
@@ -239,10 +268,10 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 						
 						// WYSIWYG (Solution):
 						// Capture the default value (flagged as default) in the current page to ensure all values will be applied to runtime RCP.
-						if (!SetSelectedPageEntityValue(Entity, *DefaultEntityValue))
+						if (!SetSelectedPageEntityValue(FieldEntity, *DefaultEntityValue))
 						{
 							UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s): failed to set value in currently selected page."),
-								*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
+								*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString());
 						}
 
 						EntityValue = DefaultEntityValue;
@@ -250,48 +279,45 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 					
 					// Update Exposed entity value with value from page.
 					using namespace UE::AvaPlayableRemoteControl;
-					if (const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(Entity, EntityValue->Value); Failed(Result))
+					if (const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(FieldEntity, EntityValue->Value); Failed(Result))
 					{
 						UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s): failed to set entity value: %s."),
-							*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *EnumToString(Result));
+							*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString(), *EnumToString(Result));
 						// TODO: UX improvement: instead of skipping, could add empty element, with error mark (and error message in tooltip).
 						continue;
 					}
 
-					{
-						const bool bEntityControlled = ManagedInstance->GetDefaultRemoteControlValues().EntitiesControlledByController.Contains(Entity->GetId());
-						NewItems.Add({Entity.ToSharedRef(), bEntityControlled});
-					}
+					const bool bEntityControlled = ManagedInstance->GetDefaultRemoteControlValues().EntitiesControlledByController.Contains(FieldEntity->GetId());
+					NewItems.Add({ FieldEntity, bEntityControlled });
 				}
 			}
 		}
 
-		PropertyContainer->RebuildList();
+		FieldContainer->RebuildList();
 
-		bool bRecreateList = NewItems.Num() != PropertyItems.Num();
+		bool bRecreateList = NewItems.Num() != FieldItems.Num();
 
 		if (!bRecreateList)
 		{
 			for (int32 PropertyIdx = 0; PropertyIdx < NewItems.Num(); ++PropertyIdx)
 			{
-				const FAvaRundownRCPropertyItemPtr& PropertyItem = PropertyItems[PropertyIdx];
+				const TSharedPtr<FAvaRundownRCFieldItem>& FieldItem = FieldItems[PropertyIdx];
 				const FAvaPropertyDetails& NewItem = NewItems[PropertyIdx];
 
-				if (!PropertyItem.IsValid())
+				if (!FieldItem.IsValid())
 				{
 					bRecreateList = true;
 					break;
 				}
 
-				TSharedPtr<FRemoteControlEntity> PropertyEntity = PropertyItem->GetEntity();
-
-				if (!PropertyEntity.IsValid())
+				TSharedPtr<FRemoteControlEntity> FieldEntity = FieldItem->GetEntity();
+				if (!FieldEntity.IsValid())
 				{
 					bRecreateList = true;
 					break;
 				}
 
-				if (PropertyEntity.Get() != NewItem.Entity.ToSharedPtr().Get())
+				if (FieldEntity.Get() != NewItem.Entity.ToSharedPtr().Get())
 				{
 					bRecreateList = true;
 					break;
@@ -305,11 +331,15 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 			return;
 		}
 
-		PropertyItems.Empty();
+		FieldItems.Empty(NewItems.Num());
 
+		TSharedRef<SAvaRundownPageRemoteControlProps> This = SharedThis(this);
 		for (const FAvaPropertyDetails& NewItem : NewItems)
 		{
-			PropertyItems.Add(MakeShared<FAvaRundownRCPropertyItem>(NewItem.Entity, NewItem.bEntityControlled));
+			if (TSharedPtr<FAvaRundownRCFieldItem> Item =  FAvaRundownRCFieldItem::CreateItem(This, NewItem.Entity, NewItem.bEntityControlled))
+			{
+				FieldItems.Add(MoveTemp(Item));
+			}
 		}
 	}
 }
@@ -471,9 +501,9 @@ bool SAvaRundownPageRemoteControlProps::SetSelectedPageEntityValue(const TShared
 	return false;
 }
 
-const TArray<FAvaRundownRCPropertyItemPtr> SAvaRundownPageRemoteControlProps::GetSelectedPropertyItems() const
+const TArray<TSharedPtr<FAvaRundownRCFieldItem>> SAvaRundownPageRemoteControlProps::GetSelectedPropertyItems() const
 {
-	return PropertyContainer->GetSelectedItems();
+	return FieldContainer->GetSelectedItems();
 }
 
 bool SAvaRundownPageRemoteControlProps::SaveRemoteControlEntitiesToPage(const URemoteControlPreset* InPreset, const TSet<FGuid>& InPropertyIds, UAvaRundown* InRundown, int32 InPageId)
@@ -526,9 +556,22 @@ TSharedPtr<FAvaRundownPageRCPropsNotifyHook> SAvaRundownPageRemoteControlProps::
 	return NotifyHook;
 }
 
+TSharedRef<IPropertyRowGenerator> SAvaRundownPageRemoteControlProps::FindOrAddGenerator(UObject* InObject)
+{
+	TSharedPtr<IPropertyRowGenerator>& Generator = ObjectGeneratorMap.FindOrAdd(InObject);
+	if (!Generator.IsValid())
+	{
+		FPropertyRowGeneratorArgs Args;
+		Args.NotifyHook = NotifyHook.Get();
+		Generator = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(Args);
+		Generator->SetObjects({ InObject });
+	}
+	return Generator.ToSharedRef();
+}
+
 TSharedPtr<SWidget> SAvaRundownPageRemoteControlProps::GetContextMenuContent()
 {
-	TArray<FAvaRundownRCPropertyItemPtr> SelectedItems = GetSelectedPropertyItems();
+	TArray<TSharedPtr<FAvaRundownRCFieldItem>> SelectedItems = GetSelectedPropertyItems();
 	if (SelectedItems.Num() > 0)
 	{
 		return ContextMenu->GeneratePageContextMenuWidget(RundownEditorWeak, *GetActivePage(), SharedThis(this));

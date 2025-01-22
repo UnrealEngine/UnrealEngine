@@ -7,7 +7,7 @@
 #include "UObject/WeakObjectPtrTemplatesFwd.h"
 
 class FAvaRundownEditor;
-class FAvaRundownRCPropertyItem;
+class FAvaRundownRCFieldItem;
 class FUICommandList;
 class SAvaRundownPageRemoteControlProps;
 class SWidget;
@@ -34,7 +34,7 @@ private:
 	void ResetValuesToDefaults(const bool bInUseTemplateValues);
 	bool CanResetValuesToDefaults(const bool bInUseTemplateValues) const;
 
-	TArray<TWeakPtr<FAvaRundownRCPropertyItem>> GetSelectedPropertyItems() const;
+	TArray<TWeakPtr<FAvaRundownRCFieldItem>> GetSelectedPropertyItems() const;
 
 	UAvaRundown* GetContextRundown() const;
 

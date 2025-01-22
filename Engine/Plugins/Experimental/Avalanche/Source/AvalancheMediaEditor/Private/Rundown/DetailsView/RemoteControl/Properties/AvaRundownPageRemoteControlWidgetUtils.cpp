@@ -37,7 +37,7 @@ TSharedRef<SWidget> FAvaRundownPageRemoteControlWidgetUtils::CreateNodeValueWidg
 	return FieldWidget;
 }
 
-bool FAvaRundownPageRemoteControlWidgetUtils::FindPropertyHandleRecursive(const TSharedPtr<IPropertyHandle>& InPropertyHandle, const FString& InPropertyNameOrPath, EFindNodeMethod InFindMethod)
+bool FAvaRundownPageRemoteControlWidgetUtils::FindPropertyHandleRecursive(const TSharedPtr<IPropertyHandle>& InPropertyHandle, const FProperty* InProperty, EFindNodeMethod InFindMethod)
 {
 	if (InPropertyHandle && InPropertyHandle->IsValidHandle())
 	{
@@ -46,38 +46,28 @@ bool FAvaRundownPageRemoteControlWidgetUtils::FindPropertyHandleRecursive(const 
 		for (uint32 Index = 0; Index < ChildrenCount; ++Index)
 		{
 			TSharedPtr<IPropertyHandle> ChildHandle = InPropertyHandle->GetChildHandle(Index);
-			if (FindPropertyHandleRecursive(ChildHandle, InPropertyNameOrPath, InFindMethod))
+			if (FindPropertyHandleRecursive(ChildHandle, InProperty, InFindMethod))
 			{
 				return true;
 			}
 		}
 
-		if (InPropertyHandle->GetProperty())
+		if (InPropertyHandle->GetProperty() == InProperty)
 		{
-			if (InFindMethod == EFindNodeMethod::Path)
-			{
-				if (InPropertyHandle->GeneratePathToProperty() == InPropertyNameOrPath)
-				{
-					return true;
-				}
-			}
-			else if (InPropertyHandle->GetProperty()->GetName() == InPropertyNameOrPath)
-			{
-				return true;
-			}
+			return true;
 		}
 	}
 
 	return false;
 }
 
-TSharedPtr<IDetailTreeNode> FAvaRundownPageRemoteControlWidgetUtils::FindTreeNodeRecursive(const TSharedRef<IDetailTreeNode>& InRootNode, const FString& InPropertyNameOrPath, EFindNodeMethod InFindMethod)
+TSharedPtr<IDetailTreeNode> FAvaRundownPageRemoteControlWidgetUtils::FindTreeNodeRecursive(const TSharedRef<IDetailTreeNode>& InRootNode, const FProperty* InProperty, EFindNodeMethod InFindMethod)
 {
 	TArray<TSharedRef<IDetailTreeNode>> Children;
 	InRootNode->GetChildren(Children);
 	for (TSharedRef<IDetailTreeNode>& Child : Children)
 	{
-		TSharedPtr<IDetailTreeNode> FoundNode = FindTreeNodeRecursive(Child, InPropertyNameOrPath, InFindMethod);
+		TSharedPtr<IDetailTreeNode> FoundNode = FindTreeNodeRecursive(Child, InProperty, InFindMethod);
 		if (FoundNode.IsValid())
 		{
 			return FoundNode;
@@ -85,7 +75,7 @@ TSharedPtr<IDetailTreeNode> FAvaRundownPageRemoteControlWidgetUtils::FindTreeNod
 	}
 
 	TSharedPtr<IPropertyHandle> Handle = InRootNode->CreatePropertyHandle();
-	if (FindPropertyHandleRecursive(Handle, InPropertyNameOrPath, InFindMethod))
+	if (FindPropertyHandleRecursive(Handle, InProperty, InFindMethod))
 	{
 		return InRootNode;
 	}
@@ -93,11 +83,11 @@ TSharedPtr<IDetailTreeNode> FAvaRundownPageRemoteControlWidgetUtils::FindTreeNod
 	return nullptr;
 }
 
-TSharedPtr<IDetailTreeNode> FAvaRundownPageRemoteControlWidgetUtils::FindNode(const TArray<TSharedRef<IDetailTreeNode>>& InRootNodes, const FString& InQualifiedPropertyName, EFindNodeMethod InFindMethod)
+TSharedPtr<IDetailTreeNode> FAvaRundownPageRemoteControlWidgetUtils::FindNode(const TArray<TSharedRef<IDetailTreeNode>>& InRootNodes, const FProperty* InProperty, EFindNodeMethod InFindMethod)
 {
 	for (const TSharedRef<IDetailTreeNode>& CategoryNode : InRootNodes)
 	{
-		TSharedPtr<IDetailTreeNode> FoundNode = FindTreeNodeRecursive(CategoryNode, InQualifiedPropertyName, InFindMethod);
+		TSharedPtr<IDetailTreeNode> FoundNode = FindTreeNodeRecursive(CategoryNode, InProperty, InFindMethod);
 		if (FoundNode.IsValid())
 		{
 			return FoundNode;

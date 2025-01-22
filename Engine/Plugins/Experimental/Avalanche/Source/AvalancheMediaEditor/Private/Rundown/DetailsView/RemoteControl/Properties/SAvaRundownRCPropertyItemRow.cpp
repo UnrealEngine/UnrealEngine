@@ -2,11 +2,11 @@
 
 #include "SAvaRundownRCPropertyItemRow.h"
 #include "AvaRundownPageRemoteControlWidgetUtils.h"
-#include "AvaRundownRCPropertyItem.h"
 #include "GameFramework/Actor.h"
 #include "IDetailTreeNode.h"
-#include "Internationalization/Text.h"
 #include "IPropertyRowGenerator.h"
+#include "Internationalization/Text.h"
+#include "Item/AvaRundownRCFieldItem.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "RemoteControlEntity.h"
@@ -17,31 +17,39 @@
 
 #define LOCTEXT_NAMESPACE "SAvaRundownRCPropertyItemRow"
 
-void SAvaRundownRCPropertyItemRow::Construct(const FArguments& InArgs, TSharedRef<SAvaRundownPageRemoteControlProps> InPropertyPanel,
-	const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<const FAvaRundownRCPropertyItem>& InRowItem)
+void SAvaRundownRCPropertyItemRow::Construct(const FArguments& InArgs, TSharedRef<SAvaRundownPageRemoteControlProps> InPropertyPanel,const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<const FAvaRundownRCFieldItem>& InRowItem)
 {
-	ItemPtrWeak = InRowItem;
+	FieldItemWeak = InRowItem;
 	PropertyPanelWeak = InPropertyPanel;
 	NotifyHook = InPropertyPanel->GetNotifyHook();
-	Generator = nullptr;
 	ValueContainer = nullptr;
-	ValueWidget = nullptr;
 
-	SMultiColumnTableRow<FAvaRundownRCPropertyItemPtr>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
+	SMultiColumnTableRow<TSharedPtr<FAvaRundownRCFieldItem>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 }
 
 TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::GenerateWidgetForColumn(const FName& InColumnName)
 {
-	TSharedPtr<const FAvaRundownRCPropertyItem> ItemPtr = ItemPtrWeak.Pin();
+	TSharedPtr<const FAvaRundownRCFieldItem> ItemPtr = FieldItemWeak.Pin();
 
 	if (ItemPtr.IsValid())
 	{
 		if (InColumnName == SAvaRundownPageRemoteControlProps::PropertyColumnName)
 		{
-			return SNew(STextBlock)
-				.Margin(FMargin(8.f, 2.f, 0.f, 2.f))
-				.Text(GetFieldLabel())
-				.ToolTipText(this, &SAvaRundownRCPropertyItemRow::GetPropertyTooltipText);
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SExpanderArrow, SharedThis(this))
+					.IndentAmount(12)
+					.ShouldDrawWires(true)
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					CreateName()
+				];
 		}
 		else if (InColumnName == SAvaRundownPageRemoteControlProps::ValueColumnName)
 		{
@@ -83,74 +91,69 @@ void SAvaRundownRCPropertyItemRow::UpdateValue()
 	}
 }
 
-FText SAvaRundownRCPropertyItemRow::GetFieldLabel() const
+TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateName()
 {
-	if (TSharedPtr<const FAvaRundownRCPropertyItem> ItemPtr = ItemPtrWeak.Pin())
+	TSharedPtr<const FAvaRundownRCFieldItem> FieldItem = FieldItemWeak.Pin();
+	if (!FieldItem.IsValid())
 	{
-		if (TSharedPtr<FRemoteControlEntity> EntityPtr = ItemPtr->GetEntity())
+		return SNullWidget::NullWidget;
+	}
+
+	TSharedPtr<SWidget> NameWidget = FieldItem->GetNameWidget();
+	if (!NameWidget.IsValid())
+	{
+		if (TSharedPtr<FRemoteControlEntity> Entity = FieldItem->GetEntity())
 		{
-			TSharedPtr<FRemoteControlField> FieldPtr = StaticCastSharedPtr<FRemoteControlField>(EntityPtr);
-			return FText::FromName(FieldPtr->FieldName);
+			TSharedPtr<FRemoteControlField> FieldEntity = StaticCastSharedPtr<FRemoteControlField>(Entity);
+			return SNew(STextBlock)
+				.Margin(FMargin(8.f, 2.f, 0.f, 2.f))
+				.Text(FText::FromName(FieldEntity->GetLabel()))
+				.ToolTipText(this, &SAvaRundownRCPropertyItemRow::GetPropertyTooltipText);
 		}
 	}
 
-	return FText::GetEmpty();
+	NameWidget->SetToolTipText(TAttribute<FText>::CreateSP(this, &SAvaRundownRCPropertyItemRow::GetPropertyTooltipText));
+	return NameWidget.ToSharedRef();
 }
 
 TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateValue()
 {
-	if (TSharedPtr<const FAvaRundownRCPropertyItem> ItemPtr = ItemPtrWeak.Pin())
+	TSharedPtr<const FAvaRundownRCFieldItem> FieldItem = FieldItemWeak.Pin();
+	if (!FieldItem.IsValid())
 	{
-		if (TSharedPtr<FRemoteControlEntity> EntityPtr = ItemPtr->GetEntity())
-		{
-			TSharedPtr<FRemoteControlField> FieldPtr = StaticCastSharedPtr<FRemoteControlField>(EntityPtr);
-
-			// For the moment, just use the first object.
-			TArray<UObject*> Objects = FieldPtr->GetBoundObjects();
-
-			if ((FieldPtr->FieldType == EExposedFieldType::Property) && (Objects.Num() > 0))
-			{
-				FPropertyRowGeneratorArgs Args;
-				Args.NotifyHook = NotifyHook.Get();
-				Generator = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(Args);
-				Generator->SetObjects({Objects[0]});
-
-				if (TSharedPtr<IDetailTreeNode> Node = FAvaRundownPageRemoteControlWidgetUtils::FindNode(Generator->GetRootTreeNodes(), FieldPtr->FieldPathInfo.ToPathPropertyString(), FAvaRundownPageRemoteControlWidgetUtils::EFindNodeMethod::Path))
-				{
-					const FNodeWidgets NodeWidgets = Node->CreateNodeWidgets();
-					ValueWidget = NodeWidgets.WholeRowWidget.IsValid() ? NodeWidgets.WholeRowWidget : NodeWidgets.ValueWidget;
-
-					if (ItemPtr->IsEntityControlled())
-					{
-						ValueWidget = SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.VAlign(EVerticalAlignment::VAlign_Center)
-							[
-								ValueWidget.ToSharedRef()
-							]
-							+ SHorizontalBox::Slot()
-							.VAlign(EVerticalAlignment::VAlign_Center)
-							.Padding(3.f, 0.f, 0.f, 0.f)
-							[
-								SNew(STextBlock)
-								.Text(LOCTEXT("Controlled", "(Controlled)"))
-							];
-
-						ValueWidget->SetEnabled(false);
-					}
-
-					return ValueWidget.ToSharedRef();
-				}
-			}
-		}
+		return SNullWidget::NullWidget;
 	}
 
-	return SNullWidget::NullWidget;
+	TSharedPtr<SWidget> ValueWidget = FieldItem->GetValueWidget();
+	if (!ValueWidget.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	if (FieldItem->IsEntityControlled())
+	{
+		ValueWidget->SetEnabled(false);
+		ValueWidget = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			[
+				ValueWidget.ToSharedRef()
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.Padding(3.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("Controlled", "(Controlled)"))
+			];
+	}
+
+	return ValueWidget.ToSharedRef();
 }
 
 FText SAvaRundownRCPropertyItemRow::GetPropertyTooltipText() const
 {
-	TSharedPtr<const FAvaRundownRCPropertyItem> ItemPtr = ItemPtrWeak.Pin();
+	TSharedPtr<const FAvaRundownRCFieldItem> ItemPtr = FieldItemWeak.Pin();
 
 	FText OwnerText = LOCTEXT("InvalidOwnerText", "(Invalid)");
 	FText SubobjectPathText = LOCTEXT("InvalidSubobjectPathText", "(Invalid)");

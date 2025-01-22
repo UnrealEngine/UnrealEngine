@@ -50,28 +50,6 @@ void SAvaRundownPageDetails::Construct(const FArguments& InArgs, const TSharedPt
 		Rundown->GetOnPageListChanged().AddSP(this, &SAvaRundownPageDetails::OnPageListChanged);
 	}
 
-	TSharedRef<SHorizontalBox> AnimationHeader = SNew(SHorizontalBox);
-	{
-		static const TArray<FText> HeaderTitles
-    	{
-    		LOCTEXT("HeaderTitleAnimationName", "Animation Name"),
-    		LOCTEXT("HeaderTitleLoopsToPlay", "Loops to Play"),
-    		LOCTEXT("HeaderTitlePlaybackSpeed", "Playback Speed"),
-    		LOCTEXT("HeaderTitlePlayMode", "Play Mode")
-    	};
-
-    	for (const FText& Title : HeaderTitles)
-    	{
-    		AnimationHeader->AddSlot()
-    			.FillWidth(1.f)
-    			[
-    				SNew(STextBlock)
-    				.Text(Title)
-    				.Justification(ETextJustify::Center)
-    			];
-    	}
-	}
-
 	ChildSlot
 	[
 		SNew(SScrollBox)

@@ -7,6 +7,7 @@
 #include "Containers/Set.h"
 #include "Misc/NotifyHook.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/ObjectKey.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/ITableRow.h"
 #include "Widgets/Views/SListView.h"
@@ -14,9 +15,11 @@
 class FAvaRundownEditor;
 class FAvaRundownManagedInstance;
 class FAvaRundownPagePropertyContextMenu;
-class FAvaRundownRCPropertyItem;
+class FAvaRundownRCDetailTreeNodeItem;
+class FAvaRundownRCFieldItem;
 class FName;
 class FUICommandList;
+class IPropertyRowGenerator;
 class ITableRow;
 class SAvaRundownPageRemoteControlProps;
 class STableViewBase;
@@ -28,12 +31,10 @@ struct FAvaRundownPage;
 struct FGuid;
 struct FRemoteControlEntity;
 
-using FAvaRundownRCPropertyItemPtr = TSharedPtr<FAvaRundownRCPropertyItem>;
-
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAvaRundownRCPropertyHeaderRowExtensionDelegate, TSharedRef<SAvaRundownPageRemoteControlProps> Panel,
 	TSharedRef<SHeaderRow>& HeaderRow)
 DECLARE_DELEGATE_ThreeParams(FAvaRundownRCPropertyTableRowExtensionDelegate, TSharedRef<SAvaRundownPageRemoteControlProps> Panel,
-	TSharedRef<const FAvaRundownRCPropertyItem> ItemPtr, TSharedPtr<SWidget>& CurrentWidget)
+	TSharedRef<const FAvaRundownRCFieldItem> ItemPtr, TSharedPtr<SWidget>& CurrentWidget)
 
 /**
  * Note:
@@ -73,9 +74,11 @@ public:
 	/** Refreshes the content of this widget. */
 	void Refresh(const TArray<int32>& InSelectedPageIds);
 
-	const TArray<FAvaRundownRCPropertyItemPtr> GetSelectedPropertyItems() const;
+	const TArray<TSharedPtr<FAvaRundownRCFieldItem>> GetSelectedPropertyItems() const;
 	
 	TSharedPtr<FAvaRundownPageRCPropsNotifyHook> GetNotifyHook() const;
+
+	TSharedRef<IPropertyRowGenerator> FindOrAddGenerator(UObject* InObject);
 
 	/**
 	 * Utility to save the given Preset's Entities to the given page's property.
@@ -120,7 +123,9 @@ private:
 	 */
 	bool SetSelectedPageEntityValue(const TSharedPtr<FRemoteControlEntity>& InRemoteControlEntity, const FAvaPlayableRemoteControlValue& InValue) const;
 
-	TSharedRef<ITableRow> OnGenerateControllerRow(FAvaRundownRCPropertyItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+	TSharedRef<ITableRow> OnGenerateControllerRow(TSharedPtr<FAvaRundownRCFieldItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+
+	void OnGetEntityChildren(TSharedPtr<FAvaRundownRCFieldItem> InItem, TArray<TSharedPtr<FAvaRundownRCFieldItem>>& OutChildren);
 
 	void RefreshTable(const TSet<FGuid>& InEntityIds = TSet<FGuid>());
 
@@ -131,10 +136,10 @@ private:
 	TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances;
 
 	/** The widget that lists the property rows. */
-	TSharedPtr<SListView<FAvaRundownRCPropertyItemPtr>> PropertyContainer;
+	TSharedPtr<SListView<TSharedPtr<FAvaRundownRCFieldItem>>> FieldContainer;
 	
 	/** The data used to back the properties container list view. */
-	TArray<FAvaRundownRCPropertyItemPtr> PropertyItems;
+	TArray<TSharedPtr<FAvaRundownRCFieldItem>> FieldItems;
 
 	int32 ActivePageId = -1;
 
@@ -143,6 +148,8 @@ private:
 	TSharedPtr<FAvaRundownPagePropertyContextMenu> ContextMenu;
 
 	TSharedPtr<FAvaRundownPageRCPropsNotifyHook> NotifyHook;
+
+	TMap<FObjectKey, TSharedPtr<IPropertyRowGenerator>> ObjectGeneratorMap;
 
 	friend class FAvaRundownPageRCPropsNotifyHookImpl;
 };

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaRundownPagePropertyContextMenu.h"
-#include "AvaRundownRCPropertyItem.h"
 #include "IAvaMediaEditorModule.h"
+#include "Item/AvaRundownRCFieldItem.h"
 #include "Rundown/AvaRundownCommands.h"
 #include "Rundown/AvaRundownEditor.h"
 #include "Rundown/AvaRundownPage.h"
@@ -10,8 +10,8 @@
 #include "SAvaRundownPageRemoteControlProps.h"
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
-#include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "ToolMenus.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #define LOCTEXT_NAMESPACE "AvaRundownPagePropertyContextMenu"
@@ -142,19 +142,19 @@ void FAvaRundownPagePropertyContextMenu::PopulatePageContextMenu(UToolMenu& InMe
 	}
 }
 
-TArray<TWeakPtr<FAvaRundownRCPropertyItem>> FAvaRundownPagePropertyContextMenu::GetSelectedPropertyItems() const
+TArray<TWeakPtr<FAvaRundownRCFieldItem>> FAvaRundownPagePropertyContextMenu::GetSelectedPropertyItems() const
 {
-	TArray<TWeakPtr<FAvaRundownRCPropertyItem>> OutItems;
+	TArray<TWeakPtr<FAvaRundownRCFieldItem>> OutItems;
 
 	if (CurrentContext.IsValid())
 	{
 		if (TSharedPtr<SAvaRundownPageRemoteControlProps> PropertyListWidget = CurrentContext->GetPropertyListWidget())
 		{
-			for (const FAvaRundownRCPropertyItemPtr& PropertyItem : PropertyListWidget->GetSelectedPropertyItems())
+			for (const TSharedPtr<FAvaRundownRCFieldItem>& FieldItem : PropertyListWidget->GetSelectedPropertyItems())
 			{
-				if (PropertyItem.IsValid())
+				if (FieldItem.IsValid())
 				{
-					OutItems.Add(PropertyItem);
+					OutItems.Add(FieldItem);
 				}
 			}
 		}
@@ -179,10 +179,10 @@ void FAvaRundownPagePropertyContextMenu::ResetValuesToDefaults(const bool bInUse
 	FScopedTransaction Transaction(LOCTEXT("ResetPropertyValuesTransaction", "Reset RC Property Values"));
 	Rundown->Modify();
 
-	const TArray<TWeakPtr<FAvaRundownRCPropertyItem>> SelectedPropertyItems = GetSelectedPropertyItems();
-	for (const TWeakPtr<FAvaRundownRCPropertyItem>& PropertyItemWeak : SelectedPropertyItems)
+	const TArray<TWeakPtr<FAvaRundownRCFieldItem>> SelectedPropertyItems = GetSelectedPropertyItems();
+	for (const TWeakPtr<FAvaRundownRCFieldItem>& PropertyItemWeak : SelectedPropertyItems)
 	{
-		if (const TSharedPtr<FAvaRundownRCPropertyItem> PropertyItem = PropertyItemWeak.Pin())
+		if (const TSharedPtr<FAvaRundownRCFieldItem> PropertyItem = PropertyItemWeak.Pin())
 		{
 			const TSharedPtr<FRemoteControlEntity> Entity = PropertyItem->GetEntity();
 			if (Entity.IsValid())
@@ -208,7 +208,7 @@ bool FAvaRundownPagePropertyContextMenu::CanResetValuesToDefaults(const bool bIn
 		return false;
 	}
 
-	const TArray<TWeakPtr<FAvaRundownRCPropertyItem>> SelectedItems = GetSelectedPropertyItems();
+	const TArray<TWeakPtr<FAvaRundownRCFieldItem>> SelectedItems = GetSelectedPropertyItems();
 	if (SelectedItems.Num() == 0)
 	{
 		return false;
@@ -216,9 +216,9 @@ bool FAvaRundownPagePropertyContextMenu::CanResetValuesToDefaults(const bool bIn
 
 	bool bContainsDifferentValues = false;
 
-	for (const TWeakPtr<FAvaRundownRCPropertyItem>& PropertyItemWeak : SelectedItems)
+	for (const TWeakPtr<FAvaRundownRCFieldItem>& PropertyItemWeak : SelectedItems)
 	{
-		const TSharedPtr<FAvaRundownRCPropertyItem> PropertyItem = PropertyItemWeak.Pin();
+		const TSharedPtr<FAvaRundownRCFieldItem> PropertyItem = PropertyItemWeak.Pin();
 		if (PropertyItem.IsValid())
 		{
 			if (PropertyItem->IsEntityControlled())

@@ -2,42 +2,38 @@
 
 #pragma once
 
-#include "AvaRundownRCPropertyItem.h"
 #include "IPropertyRowGenerator.h"
-#include "Rundown/DetailsView/RemoteControl/Properties/AvaRundownRCPropertyItem.h"
 #include "SAvaRundownPageRemoteControlProps.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/Views/STableRow.h"
 
+class FAvaRundownRCFieldItem;
 class FText;
 
-class SAvaRundownRCPropertyItemRow : public SMultiColumnTableRow<FAvaRundownRCPropertyItemPtr>
+class SAvaRundownRCPropertyItemRow : public SMultiColumnTableRow<TSharedPtr<FAvaRundownRCFieldItem>>
 {
 public:
 	SLATE_BEGIN_ARGS(SAvaRundownRCPropertyItemRow) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedRef<SAvaRundownPageRemoteControlProps> InPropertyPanel,
-		const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<const FAvaRundownRCPropertyItem>& InRowItem);
+		const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<const FAvaRundownRCFieldItem>& InRowItem);
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
 
 	void UpdateValue();
 
 protected:
-	/** Get this field's label. */
-	FText GetFieldLabel() const;
+	TSharedRef<SWidget> CreateName();
 
 	TSharedRef<SWidget> CreateValue();
 
 	FText GetPropertyTooltipText() const;
 
-	TWeakPtr<const FAvaRundownRCPropertyItem> ItemPtrWeak;
+	TWeakPtr<const FAvaRundownRCFieldItem> FieldItemWeak;
 	TWeakPtr<SAvaRundownPageRemoteControlProps> PropertyPanelWeak;
 	TSharedPtr<FAvaRundownPageRCPropsNotifyHook> NotifyHook;
-	TSharedPtr<IPropertyRowGenerator> Generator;
 	TSharedPtr<SBox> ValueContainer;
-	TSharedPtr<SWidget> ValueWidget;
 };
