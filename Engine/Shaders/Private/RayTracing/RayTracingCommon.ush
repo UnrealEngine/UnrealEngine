@@ -552,6 +552,33 @@ uint TranslateRayTracingInstanceFlags(uint InFlags)
 	return Result;
 }
 
+uint TranslateRayTracingPlatformInstanceFlags(uint InPlatformFlags)
+{
+	uint Result = RAYTRACING_INSTANCE_FLAG_NONE;
+
+	if (InPlatformFlags & PLATFORM_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE)
+	{
+		Result |= RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE;
+	}
+
+	if ((InPlatformFlags & PLATFORM_RAYTRACING_INSTANCE_FLAG_TRIANGLE_FRONT_COUNTERCLOCKWISE) == 0)
+	{
+		Result |= RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_REVERSE;
+	}
+
+	if (InPlatformFlags & PLATFORM_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE)
+	{
+		Result |= RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE;
+	}
+
+	if (InPlatformFlags & PLATFORM_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE)
+	{
+		Result |= RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE;
+	}
+
+	return Result;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Material payload
 

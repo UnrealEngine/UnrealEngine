@@ -51,7 +51,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
 		PickingFeedback.GeometryIndex = Payload.GeometryIndex;
 
 		PickingFeedback.InstanceId = GetRayTracingInstanceDescriptorInstanceId(InstanceDescriptor);
-		PickingFeedback.Flags = GetRayTracingInstanceDescriptorFlags(InstanceDescriptor);
+		PickingFeedback.Flags = TranslateRayTracingPlatformInstanceFlags(GetRayTracingInstanceDescriptorFlags(InstanceDescriptor));
 		PickingFeedback.Mask = GetRayTracingInstanceDescriptorMask(InstanceDescriptor);
 		PickingFeedback.InstanceContributionToHitGroupIndex = GetRayTracingInstanceDescriptorInstanceContributionToHitGroupIndex(InstanceDescriptor);
 	}
