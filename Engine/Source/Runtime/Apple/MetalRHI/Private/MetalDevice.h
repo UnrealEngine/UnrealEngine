@@ -47,38 +47,36 @@ typedef NS_OPTIONS(uint64, EMetalFeatures)
 	EMetalFeaturesMSAADepthResolve = 1 << 11,
 	/** Supports Store & Resolve in a single store action */
 	EMetalFeaturesMSAAStoreAndResolve = 1 << 12,
-	/** Supports framework GPU frame capture */
-	EMetalFeaturesGPUTrace = 1 << 13,
 	/** Supports the use of cubemap arrays */
-	EMetalFeaturesCubemapArrays = 1 << 14,
+	EMetalFeaturesCubemapArrays = 1 << 13,
 	/** Supports the specification of multiple viewports and scissor rects */
-	EMetalFeaturesMultipleViewports = 1 << 15,
+	EMetalFeaturesMultipleViewports = 1 << 14,
 	/** Supports minimum on-glass duration for drawables */
-	EMetalFeaturesPresentMinDuration = 1llu << 16llu,
+	EMetalFeaturesPresentMinDuration = 1llu << 15llu,
 	/** Supports programmatic frame capture API */
-	EMetalFeaturesGPUCaptureManager = 1llu << 17llu,
+	EMetalFeaturesGPUCaptureManager = 1llu << 16llu,
 	/** Supports efficient buffer-blits */
-	EMetalFeaturesEfficientBufferBlits = 1llu << 18llu,
+	EMetalFeaturesEfficientBufferBlits = 1llu << 17llu,
 	/** Supports any kind of buffer sub-allocation */
-	EMetalFeaturesBufferSubAllocation = 1llu << 19llu,
+	EMetalFeaturesBufferSubAllocation = 1llu << 18llu,
 	/** Supports private buffer sub-allocation */
-	EMetalFeaturesPrivateBufferSubAllocation = 1llu << 20llu,
+	EMetalFeaturesPrivateBufferSubAllocation = 1llu << 19llu,
 	/** Supports texture buffers */
-	EMetalFeaturesTextureBuffers = 1llu << 21llu,
+	EMetalFeaturesTextureBuffers = 1llu << 20llu,
 	/** Supports max. compute threads per threadgroup */
-	EMetalFeaturesMaxThreadsPerThreadgroup = 1llu << 22llu,
+	EMetalFeaturesMaxThreadsPerThreadgroup = 1llu << 21llu,
 	/** Supports parallel render encoders */
-	EMetalFeaturesParallelRenderEncoders = 1llu << 23llu,
+	EMetalFeaturesParallelRenderEncoders = 1llu << 22llu,
 	/** Supports indirect argument buffers */
-	EMetalFeaturesIABs = 1llu << 24llu,
+	EMetalFeaturesIABs = 1llu << 23llu,
 	/** Supports specifying the mutability of buffers bound to PSOs */
-	EMetalFeaturesPipelineBufferMutability = 1llu << 25llu,
+	EMetalFeaturesPipelineBufferMutability = 1llu << 24llu,
 	/** Supports tile shaders */
-	EMetalFeaturesTileShaders = 1llu << 26llu,
+	EMetalFeaturesTileShaders = 1llu << 25llu,
 	/** Unused Reserved Bit */
-	EMetalFeaturesUnusedReservedBit27 = 1llu << 27llu, // was EMetalFeaturesSeparateTessellation
+	EMetalFeaturesUnusedReservedBit27 = 1llu << 26llu, // was EMetalFeaturesSeparateTessellation
 	/** Supports indirect argument buffers Tier 2 */
-	EMetalFeaturesTier2IABs = 1llu << 28llu,
+	EMetalFeaturesTier2IABs = 1llu << 27llu,
 };
 
 /**

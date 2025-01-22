@@ -613,12 +613,6 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features |= EMetalFeaturesValidation;
 	}
 #endif
-
-	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Optimize"));
-	if (CVar->GetInt() == 0 || FParse::Param(FCommandLine::Get(),TEXT("metalshaderdebug")))
-	{
-		Features |= EMetalFeaturesGPUTrace;
-	}
 }
 
 void FMetalDevice::EndDrawingViewport(bool bPresent)

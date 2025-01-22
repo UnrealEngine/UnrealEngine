@@ -524,7 +524,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		
 		TArray<FString> ExtraArgs;
 		
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_ExtraShaderData))
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbols))
 		{
 			ExtraArgs.Add(TEXT("-Zi"));
 			ExtraArgs.Add(TEXT("-Qembed_debug"));
