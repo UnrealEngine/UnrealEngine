@@ -802,6 +802,11 @@ void FNDI_Landscape_SharedResource::RegisterUser(const FNDI_SharedResourceUsage&
 		if (ShaderPhysicsDataUserCount++ == 0)
 		{
 			NextState = EResourceState::Initialized;
+			if (bNeedsDataImmediately)
+			{
+				bool bLandscapeRemoved = false;
+				UpdateState(bLandscapeRemoved);
+			}
 		}
 	}
 }
