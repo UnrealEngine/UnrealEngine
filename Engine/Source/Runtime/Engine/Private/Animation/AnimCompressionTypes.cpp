@@ -25,6 +25,7 @@
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/AttributesRuntime.h"
+#include "UObject/Package.h"
 
 static FString GCompressionJsonOutput;
 static FAutoConsoleVariableRef CVarCompressionJsonOutput(
@@ -1614,7 +1615,7 @@ bool FCompressedAnimSequence::IsValid(const UAnimSequence* AnimSequence, bool bL
 bool FCompressedAnimSequence::IsBoneDataValid(const UAnimSequence* AnimSequence, bool bLogInformation) const
 {
 #if WITH_EDITOR
-	const bool bHasBoneTracks = AnimSequence->GetDataModelInterface()->GetNumBoneTracks() != 0;
+	const bool bHasBoneTracks = !AnimSequence->GetOutermost()->HasAnyPackageFlags(PKG_Cooked) && AnimSequence->GetDataModelInterface()->GetNumBoneTracks() != 0;
 	const bool bHasValidCompressedBoneData = CompressedDataStructure != nullptr || CompressedTrackToSkeletonMapTable.Num() == 0;
 	const bool bValidCompressedData = !bHasBoneTracks || bHasValidCompressedBoneData;
 	if(bLogInformation && !bValidCompressedData)
@@ -1630,7 +1631,7 @@ bool FCompressedAnimSequence::IsBoneDataValid(const UAnimSequence* AnimSequence,
 bool FCompressedAnimSequence::IsCurveDataValid(const UAnimSequence* AnimSequence, bool bLogInformation) const
 {
 #if WITH_EDITOR
-	const bool bHasCurveData = AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves() != 0;
+	const bool bHasCurveData = !AnimSequence->GetOutermost()->HasAnyPackageFlags(PKG_Cooked) && AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves() != 0;
 	const bool bHasValidCompressedCurveData = CompressedCurveByteStream.Num() != 0;
 	const bool bValidCompressedData = (!bHasCurveData || bHasValidCompressedCurveData || AnimSequence->IsValidAdditive());
 
