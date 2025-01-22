@@ -6,6 +6,11 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 
+static TAutoConsoleVariable<int32> CVarForceStartInVR(
+	TEXT("r.ForceStartInVR"),
+	0,
+	TEXT("If true, the game will attempt to start in VR, regardless of whether \"Start in VR\" is true in the project settings or -vr was set on the commandline."),
+	ECVF_ReadOnly);
 
 bool IStereoRendering::IsStereoEyeView(const FSceneView& View)
 {
@@ -26,7 +31,11 @@ bool IStereoRendering::IsStartInVR()
 {
 	bool bStartInVR = false;
 
-	if (IsClassLoaded<UGeneralProjectSettings>())
+	if (CVarForceStartInVR.GetValueOnAnyThread() > 0)
+	{
+		bStartInVR = true;
+	}
+	else if (IsClassLoaded<UGeneralProjectSettings>())
 	{
 		bStartInVR = GetDefault<UGeneralProjectSettings>()->bStartInVR;
 	}
