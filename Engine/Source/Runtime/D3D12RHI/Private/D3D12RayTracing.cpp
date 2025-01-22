@@ -1605,6 +1605,7 @@ public:
 				WorkerData[WorkerIndex].DynamicReferencedResources.Empty();
 				WorkerData[WorkerIndex].DynamicReferencedResourceSet.Empty();
 				WorkerData[WorkerIndex].PersistentReferencedResources.Empty();
+				WorkerData[WorkerIndex].LastTrackedBaseShaderResources.Empty();
 			}
 		}
 
@@ -1624,6 +1625,7 @@ public:
 			ReferencedResources.Append(WorkerData[0].DynamicReferencedResources);
 			WorkerData[0].DynamicReferencedResources.Empty();
 			WorkerData[0].DynamicReferencedResourceSet.Empty();
+			WorkerData[0].LastTrackedBaseShaderResources.Empty();
 		}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
@@ -1899,6 +1901,7 @@ public:
 			if (CurrentResource)
 			{
 				ShaderTable.UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, -1);
+				ShaderTable.AddLastTrackedBaseShaderResource(WorkerIndex, ShaderResource);
 			}
 			ShaderResource->RemoveRenameListener(this);
 			ShaderResource = nullptr;
@@ -1964,6 +1967,8 @@ public:
 			FD3D12Texture* ReferencedTexture = FD3D12DynamicRHI::ResourceCast(TextureReference->GetReferencedTexture());
 			ReferencedTexture->RemoveRenameListener(this);
 			TextureReference->RemoveReplaceListener(this);
+
+			ShaderTable.AddLastTrackedBaseShaderResource(WorkerIndex, ReferencedTexture);
 
 			TextureReference = nullptr;
 			RecordIndex = 0;
@@ -2090,7 +2095,12 @@ public:
 		}
 	}
 		
-#if ENABLE_RESIDENCY_MANAGEMENT	
+#if ENABLE_RESIDENCY_MANAGEMENT
+	void AddLastTrackedBaseShaderResource(uint32 WorkerIndex, FD3D12BaseShaderResource* BaseShaderResource)
+	{
+		WorkerData[WorkerIndex].LastTrackedBaseShaderResources.Add(BaseShaderResource);
+	}
+
 	void UpdatePersistentReferencedResource(uint32 WorkerIndex, FD3D12Resource* Resource, int32 Count)
 	{
 		check(Resource);
@@ -2451,6 +2461,10 @@ public:
 #if ENABLE_RESIDENCY_MANAGEMENT
 		// Track all persistent resources with number of refs accross all records (when ref reaches 0 then it doesn't need be tracked anymore)
 		TMap<TRefCountPtr<FD3D12Resource>, int32> PersistentReferencedResources;
+
+		// Track last reference to base shader resources because PersistentReferencedResources could have the last reference to the d3d12 resource
+		// and we can't delete d3d12baseshaderresource with committed resource when it doesn't hold the last reference to it
+		TSet<TRefCountPtr<FD3D12BaseShaderResource>> LastTrackedBaseShaderResources;
 
 		// A set of all resources referenced by this shader table for the purpose of updating residency before ray tracing work dispatch.
 		Experimental::TSherwoodSet<void*> DynamicReferencedResourceSet;

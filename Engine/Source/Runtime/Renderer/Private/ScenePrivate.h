@@ -1080,10 +1080,6 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> SkyLightVisibilityRaysBuffer;
 	FIntVector SkyLightVisibilityRaysDimensions;
 
-	// Last valid RTPSO is saved, so it could be used as fallback in future frames if background PSO compilation is enabled.
-	// This RTPSO can be used only if the only difference from previous PSO is the material hit shaders.
-	FRayTracingPipelineStateSignature LastRayTracingMaterialPipelineSignature;
-
 	// List of landscape ray tracing state associated with this view, so it can be cleaned up if the view gets deleted.
 	TPimplPtr<FLandscapeRayTracingStateList> LandscapeRayTracingStates;
 
@@ -3182,6 +3178,10 @@ public:
 	/** Persistently-allocated ray tracing scene data. */
 	FRayTracingScene RayTracingScene;
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;
+	
+	// Last valid RTPSO is saved, so it could be used as fallback in future frames if background PSO compilation is enabled.
+	// This RTPSO can be used only if the only difference from previous PSO is the material hit shaders.
+	FRayTracingPipelineStateSignature LastRayTracingMaterialPipelineSignature;
 	
 	/** SBT object to be used with hardware ray tracing */
 	FRayTracingShaderBindingTable RayTracingSBT;

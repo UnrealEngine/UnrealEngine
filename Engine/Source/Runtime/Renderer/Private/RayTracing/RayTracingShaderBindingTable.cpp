@@ -486,15 +486,51 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateDynamicRange(ER
 	return Allocation;
 }
 
+bool FRayTracingShaderBindingTable::IsDirty(uint32 RecordIndex) const
+{
+	return !ValidPersistentRecords[RecordIndex];
+}
+
+bool FRayTracingShaderBindingTable::IsPersistent() const
+{
+	return PersistentSBTInitializer.Lifetime == ERayTracingShaderBindingTableLifetime::Persistent;
+}
+
 void FRayTracingShaderBindingTable::FlushAllocationsToClear(FRHICommandList& RHICmdList)
 {
 	FScopeLock ScopeLock(&StaticAllocationCS);
 
+	// Don't clear outside of current allocated range - could have allocated and cleared ranges before calling CheckPersistentRHI
+	// and then the RHI SBT doesn't have those new ranges allocated yet
+	uint32 MaxNumValidRecords = PersistentSBTInitializer.NumGeometrySegments * PersistentSBTInitializer.NumShaderSlotsPerGeometrySegment;
+	check(MaxNumValidRecords <= (uint32)ValidPersistentRecords.Num());
+
+	// Build bit array if records to clear (make sure we don't clear the same record twice)
+	TBitArray<> PersistentRecordsToClear;
+	PersistentRecordsToClear.Init(false, MaxNumValidRecords);
+	
 	uint32 TotalRecordsToClear = 0;
 	for (const FRayTracingSBTAllocation* Allocation : PersistentAllocationsToClear)
 	{
-		TotalRecordsToClear += Allocation->NumRecords;
+		for (uint32 RangeIndex = 0; RangeIndex < Allocation->NumRecords; ++RangeIndex)
+		{
+			uint32 RecordIndex = Allocation->BaseRecordIndex + RangeIndex;
+			if (RecordIndex < MaxNumValidRecords)
+			{
+				FBitReference RecordFlag = PersistentRecordsToClear[RecordIndex];
+				if (!RecordFlag)
+				{
+					TotalRecordsToClear++;
+					RecordFlag = true;
+				}
+			}
+		}
+
+		// TODO: pool static allocations as well?
+		delete Allocation;
 	}
+	PersistentAllocationsToClear.Reset(PersistentAllocationsToClear.Num());
+
 	if (TotalRecordsToClear == 0)
 	{
 		return;
@@ -507,20 +543,13 @@ void FRayTracingShaderBindingTable::FlushAllocationsToClear(FRHICommandList& RHI
 	: RHICmdList.Alloc(LocalBindingsSize, alignof(FRayTracingLocalShaderBindings)));
 
 	uint32 LocalBindingIndex = 0;
-	for (const FRayTracingSBTAllocation* Allocation : PersistentAllocationsToClear)
+	for (TConstSetBitIterator<> It(PersistentRecordsToClear); It; ++It)
 	{
-		for (uint32 RangeIndex = 0; RangeIndex < Allocation->NumRecords; ++RangeIndex)
-		{
-			FRayTracingLocalShaderBindings& RecordBindingToClear = LocalBindings[LocalBindingIndex++];
-			RecordBindingToClear = FRayTracingLocalShaderBindings();
-			RecordBindingToClear.RecordIndex = Allocation->BaseRecordIndex + RangeIndex;
-			RecordBindingToClear.BindingType = ERayTracingLocalShaderBindingType::Clear;
-		}
-
-		// TODO: pool static allocations as well?
-		delete Allocation;
+		FRayTracingLocalShaderBindings& RecordBindingToClear = LocalBindings[LocalBindingIndex++];
+		RecordBindingToClear = FRayTracingLocalShaderBindings();
+		RecordBindingToClear.RecordIndex = It.GetIndex();
+		RecordBindingToClear.BindingType = ERayTracingLocalShaderBindingType::Clear;
 	}
-	PersistentAllocationsToClear.Reset(PersistentAllocationsToClear.Num());
 
 	const bool bCopyDataToInlineStorage = false; // Storage is already allocated from RHICmdList, no extra copy necessary
 	for (FRHIShaderBindingTable* PersistentSBT : PersistentSBTs)

@@ -760,13 +760,13 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 
 	const bool bAllowNonBlockingPipelineCreation = GRayTracingNonBlockingPipelineCreation && !View.bIsOfflineRender;
 	FRayTracingPipelineState* FallbackPipelineState = bAllowNonBlockingPipelineCreation && View.ViewState
-		? PipelineStateCache::GetRayTracingPipelineState(View.ViewState->LastRayTracingMaterialPipelineSignature)
+		? PipelineStateCache::GetRayTracingPipelineState(Scene->LastRayTracingMaterialPipelineSignature)
 		: nullptr;
 
 	ERayTracingPipelineCacheFlags PipelineCacheFlags = ERayTracingPipelineCacheFlags::Default;
 	if (FallbackPipelineState
 		&& View.ViewState
-		&& IsCompatibleFallbackPipelineSignature(View.ViewState->LastRayTracingMaterialPipelineSignature, Initializer)
+		&& IsCompatibleFallbackPipelineSignature(Scene->LastRayTracingMaterialPipelineSignature, Initializer)
 		&& PipelineContainsHitShaders(FallbackPipelineState, RequiredHitShaders)
 		&& FindRayTracingMissShaderIndex(FallbackPipelineState, DefaultMissShader, false) != INDEX_NONE
 		&& (!bCallableShadersRequired || FindRayTracingCallableShaderIndex(FallbackPipelineState, DefaultCallableShader, false) != INDEX_NONE))
@@ -781,7 +781,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		if (View.ViewState)
 		{
 			// Save the current pipeline to be used as fallback in future frames
-			View.ViewState->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
+			Scene->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
 		}
 	}
 	else
@@ -790,6 +790,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		check(FallbackPipelineState);
 		PipelineState = FallbackPipelineState;
 		bOutIsUsingFallbackRTPSO = true;
+		UE_LOG(LogRenderer, Log, TEXT("Using fallback RTPSO"));
 	}
 
 	// Retrieve the binding data size from the actual used RTPSO because the requested RTPSO could still be non blocking async compiling
@@ -854,7 +855,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRaytracingHitGroupBindings(FRDG
 			View.RayTracingMaterialBindings[TaskIndex] = BindingWriter;
 
 			GraphBuilder.AddSetupTask(
-				[&View, SceneUB, bIsPathTracing, PipelineState, BindingWriter, DirtyShaderBindings, NumBindings, bEnableMaterials, bEnableShadowMaterials, bSupportMeshDecals,
+				[&View, &RayTracingSBT = Scene->RayTracingSBT, SceneUB, bIsPathTracing, PipelineState, BindingWriter, DirtyShaderBindings, NumBindings, bEnableMaterials, bEnableShadowMaterials, bSupportMeshDecals,
 				OpaqueShadowMaterialIndex, HiddenMaterialIndex, OpaqueMeshDecalHitGroupIndex, HiddenMeshDecalHitGroupIndex, TaskIndex]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(BindRayTracingMaterialPipelineTask);
@@ -892,6 +893,11 @@ void FDeferredShadingSceneRenderer::SetupMaterialRaytracingHitGroupBindings(FRDG
 							if (FoundIndex != INDEX_NONE)
 							{
 								HitGroupIndex = FoundIndex;
+							}
+							else if (RayTracingSBT.IsPersistent())
+							{
+								check(DirtyShaderBinding.BindingType == ERayTracingLocalShaderBindingType::Transient);
+								check(RayTracingSBT.IsDirty(DirtyShaderBinding.SBTRecordIndex));
 							}
 						}
 

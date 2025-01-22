@@ -192,6 +192,16 @@ public:
 	 */	
 	void FlushAllocationsToClear(FRHICommandList& RHICmdList);
 
+	/**
+	 * Check if given record index is dirty - used for validation
+	 */	
+	bool IsDirty(uint32 RecordIndex) const;
+
+	/**
+	 * Check if SBTs are persistently allocated
+	 */
+	bool IsPersistent() const;
+
 private:
 	/**
 	 * Get the maximum amount of static allocated segments (highest allocation index with free ranges included)
