@@ -47,7 +47,9 @@ namespace JobDriver.Commands.Execution
 
 			ExecuteJobTask executeTask = ExecuteJobTask.Parser.ParseFrom(Convert.FromBase64String(Task));
 
-			await JobExecutorHelpers.ExecuteAsync(_hordeClientFactory, WorkingDir, LeaseId, executeTask, _jobExecutorFactories, _driverSettings.Value, logger, CancellationToken.None);
+			HordeClient hordeClient = _hordeClientFactory.Create(accessToken: executeTask.Token);
+
+			await JobExecutorHelpers.ExecuteAsync(hordeClient, WorkingDir, LeaseId, executeTask, _jobExecutorFactories, _driverSettings.Value, logger, CancellationToken.None);
 			return 0;
 		}
 	}

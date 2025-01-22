@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
-using EpicGames.Horde;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -64,16 +63,16 @@ namespace JobDriver.Execution
 			throw new Exception($"Unable to find workspace root directory (looking for '{HordeSlnRelativePath}' in a parent directory of '{executableFileDir}'");
 		}
 
-		protected override Task<bool> SetupAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
-			return SetupAsync(hordeClient, step, _localWorkspaceDir, null, logger, cancellationToken);
+			return SetupAsync(step, _localWorkspaceDir, null, logger, cancellationToken);
 		}
 
-		protected override Task<bool> ExecuteAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			if (_settings.RunSteps)
 			{
-				return ExecuteAsync(hordeClient, step, _localWorkspaceDir, null, logger, cancellationToken);
+				return ExecuteAsync(step, _localWorkspaceDir, null, logger, cancellationToken);
 			}
 			else
 			{

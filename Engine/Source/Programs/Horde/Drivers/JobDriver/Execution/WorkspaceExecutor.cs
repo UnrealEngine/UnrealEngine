@@ -7,7 +7,6 @@ using Horde.Common.Rpc;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
-using EpicGames.Horde;
 
 namespace JobDriver.Execution
 {
@@ -37,10 +36,10 @@ namespace JobDriver.Execution
 			base.Dispose(disposing);
 		}
 
-		public override async Task InitializeAsync(IHordeClient hordeClient, RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
+		public override async Task InitializeAsync(RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(WorkspaceExecutor)}.{nameof(InitializeAsync)}");
-			await base.InitializeAsync(hordeClient, batch, logger, cancellationToken);
+			await base.InitializeAsync(batch, logger, cancellationToken);
 
 			if (Batch.Change == 0)
 			{
@@ -93,19 +92,19 @@ namespace JobDriver.Execution
 		}
 
 		/// <inheritdoc/>
-		protected override async Task<bool> SetupAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override async Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Loop back to JobExecutor's SetupAsync again, but with workspace and shared storage dir set
 			DirectoryReference workspaceDir = _workspace.DirectoryPath;
-			return await SetupAsync(hordeClient, step, workspaceDir, _workspace.IsPerforceWorkspace, GetLogger(logger), cancellationToken);
+			return await SetupAsync(step, workspaceDir, _workspace.IsPerforceWorkspace, GetLogger(logger), cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		protected override async Task<bool> ExecuteAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override async Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Loop back to JobExecutor's ExecuteAsync again, but with workspace and shared storage dir set
 			DirectoryReference workspaceDir = _workspace.DirectoryPath;
-			return await ExecuteAsync(hordeClient, step, workspaceDir, _workspace.IsPerforceWorkspace, GetLogger(logger), cancellationToken);
+			return await ExecuteAsync(step, workspaceDir, _workspace.IsPerforceWorkspace, GetLogger(logger), cancellationToken);
 		}
 
 		/// <inheritdoc/>

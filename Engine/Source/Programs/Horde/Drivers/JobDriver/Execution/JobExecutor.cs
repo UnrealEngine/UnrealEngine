@@ -51,8 +51,7 @@ namespace JobDriver.Execution
 
 	class JobExecutorOptions
 	{
-		public HordeClientFactory HordeClientFactory { get; }
-		public string AccessToken { get; }
+		public IHordeClient HordeClient { get; }
 		public DirectoryReference WorkingDir { get; }
 		public IReadOnlyList<ProcessToTerminate>? ProcessesToTerminate { get; }
 		public JobId JobId { get; }
@@ -60,10 +59,9 @@ namespace JobDriver.Execution
 		public LeaseId LeaseId { get; }
 		public RpcJobOptions JobOptions { get; }
 
-		public JobExecutorOptions(HordeClientFactory hordeClientFactory, string accessToken, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, RpcJobOptions jobOptions)
+		public JobExecutorOptions(IHordeClient hordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, RpcJobOptions jobOptions)
 		{
-			HordeClientFactory = hordeClientFactory;
-			AccessToken = accessToken;
+			HordeClient = hordeClient;
 			WorkingDir = workingDir;
 			ProcessesToTerminate = processesToTerminate;
 			JobId = jobId;
@@ -218,9 +216,7 @@ namespace JobDriver.Execution
 		/// </summary>
 		protected ILogger Logger { get; }
 
-		readonly HordeClientFactory _hordeClientFactory;
-		readonly string _accessToken;
-
+		protected IHordeClient HordeClient { get; }
 		protected DirectoryReference WorkingDir { get; }
 		protected JobId JobId { get; }
 		protected JobStepBatchId BatchId { get; }
@@ -254,9 +250,7 @@ namespace JobDriver.Execution
 
 		protected JobExecutor(JobExecutorOptions options, Tracer tracer, ILogger logger)
 		{
-			_hordeClientFactory = options.HordeClientFactory;
-			_accessToken = options.AccessToken;
-
+			HordeClient = options.HordeClient;
 			WorkingDir = options.WorkingDir;
 			JobId = options.JobId;
 			BatchId = options.BatchId;
@@ -291,10 +285,8 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.job.executor", JobOptions.Executor);
 			span.SetAttribute("horde.lease.id", LeaseId.ToString());
 			JobOptions.DecorateSpan(span);
-
-			await using HordeClient hordeClient = _hordeClientFactory.Create(accessToken: _accessToken);
-
-			JobRpc.JobRpcClient jobRpc = await hordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
+			
+			JobRpc.JobRpcClient jobRpc = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
 			// Create a storage client for this session
 			logger.LogInformation("Executing jobId {JobId}, batchId {BatchId}, leaseId {LeaseId} with executor {Name}", JobId, BatchId, LeaseId, JobOptions.Executor);
@@ -303,13 +295,13 @@ namespace JobDriver.Execution
 			RpcBeginBatchResponse batch = await jobRpc.BeginBatchAsync(new RpcBeginBatchRequest(JobId, BatchId, LeaseId), cancellationToken: cancellationToken);
 			try
 			{
-				await ExecuteBatchAsync(hordeClient, batch, logger, NullLogger.Instance, cancellationToken);
+				await ExecuteBatchAsync(batch, logger, NullLogger.Instance, cancellationToken);
 			}
 			catch (Exception ex)
 			{
 				if (cancellationToken.IsCancellationRequested && IsCancellationException(ex))
 				{
-					if (!hordeClient.HasValidAccessToken())
+					if (!HordeClient.HasValidAccessToken())
 					{
 						logger.LogError(ex, "Connection to the server was lost; step aborted.");
 					}
@@ -336,9 +328,9 @@ namespace JobDriver.Execution
 		/// <summary>
 		/// Executes a batch
 		/// </summary>
-		async Task ExecuteBatchAsync(IHordeClient hordeClient, RpcBeginBatchResponse batch, ILogger logger, ILogger localLogger, CancellationToken cancellationToken)
+		async Task ExecuteBatchAsync(RpcBeginBatchResponse batch, ILogger logger, ILogger localLogger, CancellationToken cancellationToken)
 		{
-			JobRpc.JobRpcClient rpcClient = await hordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
+			JobRpc.JobRpcClient rpcClient = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
 			await TerminateProcessHelper.TerminateProcessesAsync(TerminateCondition.BeforeBatch, WorkingDir, ProcessesToTerminate, logger, cancellationToken);
 
@@ -346,7 +338,7 @@ namespace JobDriver.Execution
 			logger.LogInformation("Initializing executor...");
 			using (logger.BeginIndentScope("  "))
 			{
-				await InitializeAsync(hordeClient, batch, logger, cancellationToken);
+				await InitializeAsync(batch, logger, cancellationToken);
 			}
 
 			try
@@ -419,7 +411,7 @@ namespace JobDriver.Execution
 					{
 						// Start writing to the log file
 #pragma warning disable CA2000 // Dispose objects before losing scope
-						await using (JobStepLogger stepLogger = new JobStepLogger(hordeClient, step.LogId, localLogger, JobId, BatchId, step.StepId, step.Warnings, LogLevel.Debug, logger))
+						await using (JobStepLogger stepLogger = new JobStepLogger(HordeClient, step.LogId, localLogger, JobId, BatchId, step.StepId, step.Warnings, LogLevel.Debug, logger))
 						{
 							// Execute the task
 							using CancellationTokenSource stepPollCancelSource = new CancellationTokenSource();
@@ -467,7 +459,7 @@ namespace JobDriver.Execution
 			{
 				if (cancellationToken.IsCancellationRequested && IsCancellationException(ex))
 				{
-					if (!hordeClient.HasValidAccessToken())
+					if (!HordeClient.HasValidAccessToken())
 					{
 						logger.LogError(ex, "Exception while executing batch: {Ex}", ex);
 					}
@@ -496,23 +488,6 @@ namespace JobDriver.Execution
 			}
 		}
 
-		class LoggerFactoryWrapper : ILoggerFactory
-		{
-			readonly ILogger _logger;
-
-			public LoggerFactoryWrapper(ILogger logger)
-				=> _logger = logger;
-
-			public void AddProvider(ILoggerProvider provider)
-			{ }
-
-			public ILogger CreateLogger(string categoryName)
-				=> _logger;
-
-			public void Dispose()
-			{ }
-		}
-
 		/// <summary>
 		/// Executes a step
 		/// </summary>
@@ -526,9 +501,7 @@ namespace JobDriver.Execution
 			using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stepCancellationToken);
 			try
 			{
-				using LoggerFactoryWrapper loggerFactory = new LoggerFactoryWrapper(stepLogger);
-				await using HordeClient stepHordeClient = _hordeClientFactory.Create(accessToken: _accessToken, loggerFactory: loggerFactory);
-				JobStepOutcome stepOutcome = await RunAsync(stepHordeClient, step, stepLogger, combined.Token);
+				JobStepOutcome stepOutcome = await RunAsync(step, stepLogger, combined.Token);
 				return (stepOutcome, JobStepState.Completed);
 			}
 			catch (Exception ex)
@@ -598,16 +571,16 @@ namespace JobDriver.Execution
 			}
 		}
 
-		public virtual async Task InitializeAsync(IHordeClient hordeClient, RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
+		public virtual async Task InitializeAsync(RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(InitializeAsync)}");
 			
 			Batch = batch;
-			JobRpc = await hordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
+			JobRpc = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
-			_envVars[HordeHttpClient.HordeUrlEnvVarName] = hordeClient.ServerUrl.ToString();
+			_envVars[HordeHttpClient.HordeUrlEnvVarName] = HordeClient.ServerUrl.ToString();
 
-			string? accessToken = await hordeClient.GetAccessTokenAsync(false, cancellationToken);
+			string? accessToken = await HordeClient.GetAccessTokenAsync(false, cancellationToken);
 			if (accessToken != null)
 			{
 				_envVars[HordeHttpClient.HordeTokenEnvVarName] = accessToken;
@@ -699,11 +672,11 @@ namespace JobDriver.Execution
 			}
 		}
 
-		public virtual async Task<JobStepOutcome> RunAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		public virtual async Task<JobStepOutcome> RunAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			if (step.Name == "Setup Build")
 			{
-				if (await SetupAsync(hordeClient, step, logger, cancellationToken))
+				if (await SetupAsync(step, logger, cancellationToken))
 				{
 					return JobStepOutcome.Success;
 				}
@@ -714,7 +687,7 @@ namespace JobDriver.Execution
 			}
 			else
 			{
-				if (await ExecuteAsync(hordeClient, step, logger, cancellationToken))
+				if (await ExecuteAsync(step, logger, cancellationToken))
 				{
 					return JobStepOutcome.Success;
 				}
@@ -779,19 +752,19 @@ namespace JobDriver.Execution
 			}
 		}
 
-		protected abstract Task<bool> SetupAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken);
+		protected abstract Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken);
 
-		protected abstract Task<bool> ExecuteAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken);
+		protected abstract Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken);
 
 		const string SetupStepName = "setup";
 		const string BuildGraphTempStorageDir = "BuildGraph";
 
-		static IStorageNamespace GetStorageNamespace(IHordeClient hordeClient, NamespaceId namespaceId, string? token)
+		IStorageNamespace GetStorageNamespace(NamespaceId namespaceId, string? token)
 		{
-			return hordeClient.GetStorageNamespace(namespaceId, token);
+			return HordeClient.GetStorageNamespace(namespaceId, token);
 		}
 
-		protected virtual async Task<bool> SetupAsync(IHordeClient hordeClient, JobStepInfo step, DirectoryReference workspaceDir, bool? useP4, ILogger logger, CancellationToken cancellationToken)
+		protected virtual async Task<bool> SetupAsync(JobStepInfo step, DirectoryReference workspaceDir, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			FileReference definitionFile = FileReference.Combine(workspaceDir, $"{EnginePath}/Saved/Horde/Exported.json");
 
@@ -828,7 +801,7 @@ namespace JobDriver.Execution
 				arguments.AppendArgument("-Schema=", preprocessedSchemaFile.FullName);
 			}
 
-			int result = await ExecuteAutomationToolAsync(hordeClient, step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
+			int result = await ExecuteAutomationToolAsync(step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
 			if (result != 0)
 			{
 				return false;
@@ -866,7 +839,7 @@ namespace JobDriver.Execution
 				DecorateSpanWithArtifact(span, Prefix, artifactRequest, artifact);
 
 				// Write the data
-				IStorageNamespace storage = GetStorageNamespace(hordeClient, new NamespaceId(artifact.NamespaceId), artifact.Token);
+				IStorageNamespace storage = GetStorageNamespace(new NamespaceId(artifact.NamespaceId), artifact.Token);
 
 				Stopwatch timer = Stopwatch.StartNew();
 
@@ -1097,7 +1070,7 @@ namespace JobDriver.Execution
 			}
 		}
 
-		protected async Task<bool> ExecuteAsync(IHordeClient hordeClient, JobStepInfo step, DirectoryReference workspaceDir, bool? useP4, ILogger logger, CancellationToken cancellationToken)
+		protected async Task<bool> ExecuteAsync(JobStepInfo step, DirectoryReference workspaceDir, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			StringBuilder arguments = new StringBuilder("BuildGraph");
 			if (_preprocessScript)
@@ -1123,7 +1096,7 @@ namespace JobDriver.Execution
 
 				logger.LogInformation("Reading preprocessed script from {NamespaceId}:{RefName}", namespaceId, refName);
 
-				IStorageNamespace storage = GetStorageNamespace(hordeClient, namespaceId, artifact.Token);
+				IStorageNamespace storage = GetStorageNamespace(namespaceId, artifact.Token);
 
 				DirectoryNode node = await storage.ReadRefTargetAsync<DirectoryNode>(refName, cancellationToken: cancellationToken);
 				DirectoryNode? buildGraphDir = await node.TryOpenDirectoryAsync(BuildGraphTempStorageDir, cancellationToken: cancellationToken);
@@ -1161,11 +1134,11 @@ namespace JobDriver.Execution
 				}
 			}
 
-			bool result = await ExecuteWithTempStorageAsync(hordeClient, step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
+			bool result = await ExecuteWithTempStorageAsync(step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
 			return result;
 		}
 		
-		protected async Task CreateArtifactAsync(IHordeClient hordeClient, JobStepId stepId, ArtifactName name, ArtifactType type, DirectoryReference baseDir, IReadOnlyList<FileInfo> files, ILogger logger, CancellationToken cancellationToken)
+		protected async Task CreateArtifactAsync(JobStepId stepId, ArtifactName name, ArtifactType type, DirectoryReference baseDir, IReadOnlyList<FileInfo> files, ILogger logger, CancellationToken cancellationToken)
 		{
 			try
 			{
@@ -1179,9 +1152,9 @@ namespace JobDriver.Execution
 
 				RpcCreateJobArtifactResponseV2 artifact = await JobRpc.CreateArtifactV2Async(artifactRequest, cancellationToken: cancellationToken);
 				ArtifactId artifactId = ArtifactId.Parse(artifact.Id);
-				logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles:n0} files ({TotalSize:n1}mb). Namespace {NamespaceId}, ref {RefName} ({Link})", artifactId, name, type, files.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, $"{hordeClient.ServerUrl}/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}");
+				logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles:n0} files ({TotalSize:n1}mb). Namespace {NamespaceId}, ref {RefName} ({Link})", artifactId, name, type, files.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, $"{HordeClient.ServerUrl}/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}");
 
-				IStorageNamespace storage = GetStorageNamespace(hordeClient, new NamespaceId(artifact.NamespaceId), artifact.Token);
+				IStorageNamespace storage = GetStorageNamespace(new NamespaceId(artifact.NamespaceId), artifact.Token);
 				Stopwatch timer = Stopwatch.StartNew();
 
 				IHashedBlobRef<DirectoryNode> rootRef;
@@ -1210,7 +1183,7 @@ namespace JobDriver.Execution
 			}
 		}
 
-		private async Task<bool> ExecuteWithTempStorageAsync(IHordeClient hordeClient, JobStepInfo step, DirectoryReference workspaceDir, string arguments, bool? useP4, ILogger logger, CancellationToken cancellationToken)
+		private async Task<bool> ExecuteWithTempStorageAsync(JobStepInfo step, DirectoryReference workspaceDir, string arguments, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			DirectoryReference manifestDir = DirectoryReference.Combine(workspaceDir, $"{EnginePath}/Saved/BuildGraph");
 
@@ -1231,7 +1204,7 @@ namespace JobDriver.Execution
 				string nodeName = input.Substring(0, slashIdx);
 				string tagName = input.Substring(slashIdx + 1);
 
-				TempStorageTagManifest fileList = await TempStorage.RetrieveTagAsync(hordeClient, JobId, step.StepId, nodeName, tagName, manifestDir, logger, cancellationToken);
+				TempStorageTagManifest fileList = await TempStorage.RetrieveTagAsync(HordeClient, JobId, step.StepId, nodeName, tagName, manifestDir, logger, cancellationToken);
 				tagNameToFileSet[tagName] = fileList.ToFileSet(workspaceDir);
 				inputStorageBlocks.UnionWith(fileList.Blocks);
 			}
@@ -1248,7 +1221,7 @@ namespace JobDriver.Execution
 				span.SetAttribute(Prefix + "blocks", inputStorageBlocks.Count);
 				foreach (TempStorageBlockRef inputStorageBlock in inputStorageBlocks)
 				{
-					TempStorageBlockManifest manifest = await TempStorage.RetrieveBlockAsync(hordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, workspaceDir, manifestDir, logger, cancellationToken);
+					TempStorageBlockManifest manifest = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, workspaceDir, manifestDir, logger, cancellationToken);
 					inputManifests[inputStorageBlock] = manifest;
 				}
 				span.SetAttribute(Prefix + "size", inputManifests.Sum(x => x.Value.GetTotalSize()));
@@ -1274,7 +1247,7 @@ namespace JobDriver.Execution
 			}
 
 			// Run UAT
-			if (await ExecuteAutomationToolAsync(hordeClient, step, workspaceDir, arguments, useP4, logger, cancellationToken) != 0)
+			if (await ExecuteAutomationToolAsync(step, workspaceDir, arguments, useP4, logger, cancellationToken) != 0)
 			{
 				return false;
 			}
@@ -1392,10 +1365,10 @@ namespace JobDriver.Execution
 
 				RpcCreateJobArtifactResponseV2 artifact = await JobRpc.CreateArtifactV2Async(artifactRequest, cancellationToken: cancellationToken);
 				ArtifactId artifactId = ArtifactId.Parse(artifact.Id);
-				logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles:n0} files ({TotalSize:n1}mb). Namespace: {NamespaceId}, ref {RefName} ({RefUrl})", artifactId, artifactRequest.Name, ArtifactType.StepOutput, outputFileToBlockName.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, $"{hordeClient.ServerUrl.ToString().TrimEnd('/')}/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}");
+				logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles:n0} files ({TotalSize:n1}mb). Namespace: {NamespaceId}, ref {RefName} ({RefUrl})", artifactId, artifactRequest.Name, ArtifactType.StepOutput, outputFileToBlockName.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, $"{HordeClient.ServerUrl.ToString().TrimEnd('/')}/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}");
 				DecorateSpanWithArtifact(span, Prefix, artifactRequest, artifact);
 
-				IStorageNamespace storage = GetStorageNamespace(hordeClient, new NamespaceId(artifact.NamespaceId), artifact.Token);
+				IStorageNamespace storage = GetStorageNamespace(new NamespaceId(artifact.NamespaceId), artifact.Token);
 
 				// Upload the data
 				Stopwatch timer = Stopwatch.StartNew();
@@ -1481,11 +1454,11 @@ namespace JobDriver.Execution
 
 					RpcCreateJobArtifactResponseV2 artifact = await JobRpc.CreateArtifactV2Async(artifactRequest, cancellationToken: cancellationToken);
 					ArtifactId artifactId = ArtifactId.Parse(artifact.Id);
-					logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles:n0} files ({TotalSize:n1}mb). Namespace {NamespaceId}, ref {RefName} ({RefUrl})", artifactId, artifactRequest.Name, ArtifactType.StepOutput, fileList.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, $"{hordeClient.ServerUrl.ToString().TrimEnd('/')}/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}");
+					logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles:n0} files ({TotalSize:n1}mb). Namespace {NamespaceId}, ref {RefName} ({RefUrl})", artifactId, artifactRequest.Name, ArtifactType.StepOutput, fileList.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, $"{HordeClient.ServerUrl.ToString().TrimEnd('/')}/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}");
 
 					DecorateSpanWithArtifact(span, Prefix, artifactRequest, artifact);
 
-					IStorageNamespace storage = GetStorageNamespace(hordeClient, new NamespaceId(artifact.NamespaceId), artifact.Token);
+					IStorageNamespace storage = GetStorageNamespace(new NamespaceId(artifact.NamespaceId), artifact.Token);
 
 					// Upload the data
 					Stopwatch timer = Stopwatch.StartNew();
@@ -1519,7 +1492,7 @@ namespace JobDriver.Execution
 			return true;
 		}
 
-		protected async Task<int> ExecuteAutomationToolAsync(IHordeClient hordeClient, JobStepInfo step, DirectoryReference workspaceDir, string? arguments, bool? useP4, ILogger logger, CancellationToken cancellationToken)
+		protected async Task<int> ExecuteAutomationToolAsync(JobStepInfo step, DirectoryReference workspaceDir, string? arguments, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			int result;
 			using TelemetrySpan span = Tracer.StartActiveSpan("BuildGraph");
@@ -1540,7 +1513,7 @@ namespace JobDriver.Execution
 
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
-				result = await ExecuteCommandAsync(hordeClient, step, workspaceDir, Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe", $"/C \"\"{workspaceDir}\\{EnginePath}\\Build\\BatchFiles\\RunUAT.bat\" {arguments}\"", span, logger, cancellationToken);
+				result = await ExecuteCommandAsync(step, workspaceDir, Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe", $"/C \"\"{workspaceDir}\\{EnginePath}\\Build\\BatchFiles\\RunUAT.bat\" {arguments}\"", span, logger, cancellationToken);
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
@@ -1551,11 +1524,11 @@ namespace JobDriver.Execution
 					args = $"\"{workspaceDir}/{EnginePath}/Build/BatchFiles/RunWineUAT.sh\" {arguments}";
 				}
 
-				result = await ExecuteCommandAsync(hordeClient, step, workspaceDir, "/bin/bash", args, span, logger, cancellationToken);
+				result = await ExecuteCommandAsync(step, workspaceDir, "/bin/bash", args, span, logger, cancellationToken);
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 			{
-				result = await ExecuteCommandAsync(hordeClient, step, workspaceDir, "/bin/sh", $"\"{workspaceDir}/{EnginePath}/Build/BatchFiles/RunUAT.sh\" {arguments}", span, logger, cancellationToken);
+				result = await ExecuteCommandAsync(step, workspaceDir, "/bin/sh", $"\"{workspaceDir}/{EnginePath}/Build/BatchFiles/RunUAT.sh\" {arguments}", span, logger, cancellationToken);
 			}
 			else
 			{
@@ -1820,7 +1793,7 @@ namespace JobDriver.Execution
 			return name;
 		}
 
-		async Task<int> ExecuteCommandAsync(IHordeClient hordeClient, JobStepInfo step, DirectoryReference workspaceDir, string fileName, string arguments, TelemetrySpan buildGraphSpan, ILogger jobLogger, CancellationToken cancellationToken)
+		async Task<int> ExecuteCommandAsync(JobStepInfo step, DirectoryReference workspaceDir, string fileName, string arguments, TelemetrySpan buildGraphSpan, ILogger jobLogger, CancellationToken cancellationToken)
 		{
 			// Method for expanding environment variable properties related to this step
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1966,7 +1939,7 @@ namespace JobDriver.Execution
 					jobLogger.LogInformation(ex, "Unable to parse/upload telemetry files: {Message}", ex.Message);
 				}
 
-				await CreateArtifactAsync(hordeClient, step.StepId, TempStorage.GetArtifactNameForNode(step.Name), ArtifactType.StepTrace, workspaceDir, telemetryFiles, jobLogger, cancellationToken);
+				await CreateArtifactAsync(step.StepId, TempStorage.GetArtifactNameForNode(step.Name), ArtifactType.StepTrace, workspaceDir, telemetryFiles, jobLogger, cancellationToken);
 
 				foreach (FileInfo telemetryFile in telemetryFiles)
 				{
@@ -2009,14 +1982,14 @@ namespace JobDriver.Execution
 				jobLogger.LogInformation("Found {NumResults} test results", combinedTestData.Count);
 				await UploadTestDataAsync(step.StepId, combinedTestData);
 
-				await CreateArtifactAsync(hordeClient, step.StepId, TempStorage.GetArtifactNameForNode(step.Name), ArtifactType.StepTestData, workspaceDir, testDataFiles, jobLogger, cancellationToken);
+				await CreateArtifactAsync(step.StepId, TempStorage.GetArtifactNameForNode(step.Name), ArtifactType.StepTestData, workspaceDir, testDataFiles, jobLogger, cancellationToken);
 			}
 
 			DirectoryInfo logDirInfo = logDir.ToDirectoryInfo();
 			if (logDirInfo.Exists)
 			{
 				FileInfo[] artifactFiles = logDirInfo.GetFiles("*", SearchOption.AllDirectories);
-				await CreateArtifactAsync(hordeClient, step.StepId, TempStorage.GetArtifactNameForNode(step.Name), ArtifactType.StepSaved, workspaceDir, artifactFiles, jobLogger, cancellationToken);
+				await CreateArtifactAsync(step.StepId, TempStorage.GetArtifactNameForNode(step.Name), ArtifactType.StepSaved, workspaceDir, artifactFiles, jobLogger, cancellationToken);
 
 				foreach (FileReference reportFile in artifactFiles.Select(x => new FileReference(x)).Where(x => x.HasExtension(".report.json")))
 				{
@@ -2300,7 +2273,7 @@ namespace JobDriver.Execution
 
 	static class JobExecutorHelpers
 	{
-		public static async Task ExecuteAsync(HordeClientFactory hordeClientFactory, DirectoryReference workingDir, LeaseId leaseId, ExecuteJobTask executeTask, IEnumerable<IJobExecutorFactory> executorFactories, DriverSettings driverSettings, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ExecuteAsync(IHordeClient hordeClient, DirectoryReference workingDir, LeaseId leaseId, ExecuteJobTask executeTask, IEnumerable<IJobExecutorFactory> executorFactories, DriverSettings driverSettings, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Create an executor for this job
 			string executorName = String.IsNullOrEmpty(executeTask.JobOptions.Executor) ? driverSettings.Executor : executeTask.JobOptions.Executor;
@@ -2314,7 +2287,7 @@ namespace JobDriver.Execution
 			JobId jobId = JobId.Parse(executeTask.JobId);
 			JobStepBatchId batchId = JobStepBatchId.Parse(executeTask.BatchId);
 
-			JobExecutorOptions options = new JobExecutorOptions(hordeClientFactory, executeTask.Token, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, executeTask.JobOptions);
+			JobExecutorOptions options = new JobExecutorOptions(hordeClient, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, executeTask.JobOptions);
 
 			using JobExecutor executor = await executorFactory.CreateExecutorAsync(executeTask.Workspace, executeTask.AutoSdkWorkspace, options, cancellationToken);
 			await executor.ExecuteAsync(logger, cancellationToken);
