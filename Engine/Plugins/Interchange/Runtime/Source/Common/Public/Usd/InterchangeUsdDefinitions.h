@@ -11,9 +11,6 @@ namespace UE::Interchange::USD
 	// Name of a custom attribute added to translated nodes to contain their geometry purpose (proxy, render, guide, etc.)
 	const FString GeometryPurposeIdentifier = TEXT("USD_Geometry_Purpose");
 
-	// Prim kind metadata
-	const FString KindIdentifier = TEXT("USD_Kind");
-
 	// Prefix for custom attributes that describe material instance parameters
 	const FString AttributeIdentifierPrefix = TEXT("USD_MI_Attribute_");
 

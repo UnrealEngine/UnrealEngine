@@ -78,6 +78,7 @@ namespace UE
 		FName GetName() const;
 		FName GetBaseName() const;
 		FName GetTypeName() const;
+		FString GetCPPTypeName() const;
 
 		bool GetTimeSamples(TArray<double>& Times) const;
 		size_t GetNumTimeSamples() const;

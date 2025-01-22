@@ -47,9 +47,11 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
+#include "Internationalization/Regex.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneSection.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "StaticMeshAttributes.h"
 #include "UDIMUtilities.h"
@@ -2386,6 +2388,114 @@ namespace UE::InterchangeUsdTranslator::Private
 #endif
 	}
 
+	template<typename T>
+	void TranslateAttribute(const UE::FUsdAttribute& Attr, const FString& AttrName, UInterchangeSceneNode* Node)
+	{
+		T Value;
+		if (Attr.Get<T>(Value))	   // Always check for an opinion on the default time code
+		{
+			TOptional<FString> PayloadKey;
+			UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(Node, AttrName, Value, PayloadKey);
+		}
+	};
+
+	void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedAttributeRegex)
+	{
+		FRegexPattern RegexPattern{AllowedAttributeRegex};
+
+		for (const UE::FUsdAttribute& Attr : Prim.GetAttributes())
+		{
+			if (!Attr.HasAuthoredValue())
+			{
+				continue;
+			}
+
+			const FString AttrName = Attr.GetName().ToString();
+
+			FRegexMatcher RegexMatcher{RegexPattern, AttrName};
+			if (!RegexMatcher.FindNext())
+			{
+				continue;
+			}
+
+			// Note: We could have used Cpp type names here instead of the value type token, but doing the
+			// latter lets us handle the color types as FLinearColor, which is probably more useful
+			// References:
+			// - https://openusd.org/docs/api/_usd__page__datatypes.html
+			// - EAttributeTypes declaration
+			// - Engine/Source/Runtime/Interchange/Core/Private/Tests/StorageTest.cpp
+			// clang-format off
+			using TranslationFunc = TFunction<void(const UE::FUsdAttribute&, const FString&, UInterchangeSceneNode*)>;
+			static TMap<FName, TranslationFunc> TranslationFuncs = {
+				{TEXT("bool"),  		TranslateAttribute<bool>},
+
+				{TEXT("uchar"), 		TranslateAttribute<uint8>},
+				{TEXT("uchar[]"), 		TranslateAttribute<TArray<uint8>>},
+				{TEXT("int"), 			TranslateAttribute<int32>},
+				{TEXT("uint"), 			TranslateAttribute<uint32>},
+				{TEXT("int64"), 		TranslateAttribute<int64>},
+				{TEXT("uint64"), 		TranslateAttribute<uint64>},
+
+				{TEXT("half"),	 		TranslateAttribute<FFloat16>},
+				{TEXT("float"), 		TranslateAttribute<float>},
+				{TEXT("double"), 		TranslateAttribute<double>},
+				{TEXT("timecode"), 		TranslateAttribute<double>},
+
+				{TEXT("string"), 		TranslateAttribute<FString>},
+				{TEXT("token"), 		TranslateAttribute<FString>},
+				{TEXT("asset"), 		TranslateAttribute<FString>},
+
+				{TEXT("matrix2d"), 		TranslateAttribute<FMatrix44d>}, // Interchange only supports 4x4 matrices
+				{TEXT("matrix3d"), 		TranslateAttribute<FMatrix44d>},
+				{TEXT("matrix4d"), 		TranslateAttribute<FMatrix44d>},
+				{TEXT("frame4d"), 		TranslateAttribute<FMatrix44d>},
+
+				{TEXT("quath"), 		TranslateAttribute<FQuat4f>}, // No analogue type for Quat of halfs
+				{TEXT("quatf"), 		TranslateAttribute<FQuat4f>},
+				{TEXT("quatd"), 		TranslateAttribute<FQuat4d>},
+
+				{TEXT("half2"), 		TranslateAttribute<FVector2DHalf>},
+				{TEXT("float2"), 		TranslateAttribute<FVector2f>},
+				{TEXT("double2"), 		TranslateAttribute<FVector2d>},
+				{TEXT("int2"), 			TranslateAttribute<FIntPoint>},
+
+				{TEXT("half3"), 		TranslateAttribute<FVector3f>}, // There is no FVector3DHalf
+				{TEXT("point3h"), 		TranslateAttribute<FVector3f>},
+				{TEXT("normal3h"), 		TranslateAttribute<FVector3f>},
+				{TEXT("vector3h"), 		TranslateAttribute<FVector3f>},
+				{TEXT("color3h"), 		TranslateAttribute<FLinearColor>},
+
+				{TEXT("float3"), 		TranslateAttribute<FVector3f>},
+				{TEXT("point3f"), 		TranslateAttribute<FVector3f>},
+				{TEXT("normal3f"), 		TranslateAttribute<FVector3f>},
+				{TEXT("vector3f"), 		TranslateAttribute<FVector3f>},
+				{TEXT("color3f"), 		TranslateAttribute<FLinearColor>},
+
+				{TEXT("double3"), 		TranslateAttribute<FVector3d>},
+				{TEXT("point3d"), 		TranslateAttribute<FVector3d>},
+				{TEXT("normal3d"), 		TranslateAttribute<FVector3d>},
+				{TEXT("vector3d"), 		TranslateAttribute<FVector3d>},
+				{TEXT("color3d"), 		TranslateAttribute<FLinearColor>},
+
+				{TEXT("int3"), 			TranslateAttribute<FIntVector>},
+
+				{TEXT("half4"), 		TranslateAttribute<FVector4f>}, // There is no FVector4DHalf
+				{TEXT("float4"), 		TranslateAttribute<FVector4f>},
+				{TEXT("double4"), 		TranslateAttribute<FVector4d>},
+				{TEXT("int4"), 			TranslateAttribute<FIntRect>},
+				{TEXT("color4h"), 		TranslateAttribute<FLinearColor>},
+				{TEXT("color4f"), 		TranslateAttribute<FLinearColor>},
+				{TEXT("color4d"), 		TranslateAttribute<FLinearColor>},
+			};
+			// clang-format on
+
+			if (TranslationFunc Func = TranslationFuncs.FindRef(Attr.GetTypeName()))
+			{
+				Func(Attr, AttrName, Node);
+			}
+		}
+	}
+
 	void Traverse(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUSDTranslatorImpl& TranslatorImpl,
@@ -2460,7 +2570,14 @@ namespace UE::InterchangeUsdTranslator::Private
 			const FString KindString = UsdToUnreal::ConvertToken(IUsdPrim::GetKind(Prim));
 			if (!KindString.IsEmpty())
 			{
-				SceneNode->AddStringAttribute(UE::Interchange::USD::KindIdentifier, KindString);
+				const FString UserDefinedAttributeName = TEXT("kind");
+				TOptional<FString> PayloadKey;
+				UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(SceneNode, UserDefinedAttributeName, KindString, PayloadKey);
+			}
+
+			if (TranslatorSettings->bTranslatePrimAttributes)
+			{
+				TranslateAttributes(Prim, SceneNode, TranslatorSettings->AttributeRegexFilter);
 			}
 
 			// If we're an Xformable, get our transform.
@@ -2687,7 +2804,14 @@ namespace UE::InterchangeUsdTranslator::Private
 		pxr::UsdSkelSkinningQuery& PxrSkelSkinningQueryPtr = SkinningQuery;
 		pxr::UsdSkelSkeletonQuery& PxrSkelSkeletonQueryPtr = SkelQuery;
 
-		bool bSuccess = UsdToUnreal::ConvertGeomMesh(Prim, TempMeshDescription, TempMaterialInfo, Options, &PxrSkelSkinningQueryPtr, &PxrSkelSkeletonQueryPtr);
+		bool bSuccess = UsdToUnreal::ConvertGeomMesh(
+			Prim,
+			TempMeshDescription,
+			TempMaterialInfo,
+			Options,
+			&PxrSkelSkinningQueryPtr,
+			&PxrSkelSkeletonQueryPtr
+		);
 		if (!bSuccess)
 		{
 			return false;
@@ -3136,6 +3260,8 @@ UInterchangeUsdTranslatorSettings::UInterchangeUsdTranslatorSettings()
 		  0.01,				   // MetersPerUnit
 		  EUsdUpAxis::ZAxis	   // UpAxis
 	  }
+	, bTranslatePrimAttributes(false) // False by default as it could be expensive to traverse all attributes of all prims running the regex
+	, AttributeRegexFilter(TEXT("."))
 {
 }
 

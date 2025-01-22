@@ -52,6 +52,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bOverrideStageOptions))
 	FUsdStageOptions StageOptions;
 
+	/** Whether to convert USD prim attributes into translated node custom attributes, if they pass the regex filter */
+	UPROPERTY(EditAnywhere, Category = "USD Translator")
+	bool bTranslatePrimAttributes;
+
+	/** Regex filter to select which USD prim attributes should be converted into translated node custom attributes */
+	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bTranslatePrimAttributes))
+	FString AttributeRegexFilter;
+
 public:
 	UInterchangeUsdTranslatorSettings();
 };
