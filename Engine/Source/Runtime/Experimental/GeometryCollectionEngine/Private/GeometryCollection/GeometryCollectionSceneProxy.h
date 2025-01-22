@@ -38,7 +38,7 @@ public:
 		// splitting out the translation.  This is to simplify transferring data at runtime as a memcopy
 		const FRHIBufferCreateDesc CreateDesc =
 			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("FGeometryCollectionTransformBuffer"), NumTransforms * 4)
-			.AddUsage(EBufferUsageFlags::Dynamic)
+			.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
 			.DetermineInitialState();
 
 		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
