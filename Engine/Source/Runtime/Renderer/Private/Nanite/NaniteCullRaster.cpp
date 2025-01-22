@@ -3575,17 +3575,7 @@ private:
 	);
 
 	void		AddPass_PrimitiveFilter();
-	void		AddPass_InitClusterCullArgs(
-		FRDGEventName&& PassName,
-		FRDGBufferRef CullArgs,
-		uint32 CullingPass
-	);
-	void		AddPass_InitNodeCullArgs(
-		FRDGEventName&& PassName,
-		FRDGBufferRef NodeCullArgs0,
-		FRDGBufferRef NodeCullArgs1,
-		uint32 CullingPass
-	);
+
 	void		AddPass_NodeAndClusterCull(
 		FRDGEventName&& PassName,
 		const FNodeAndClusterCullSharedParameters& SharedParameters,
@@ -3981,20 +3971,23 @@ void FRenderer::AddPass_PrimitiveFilter()
 	}
 }
 
-void FRenderer::AddPass_InitClusterCullArgs(
+void AddPass_InitClusterCullArgs(
+	FRDGBuilder& GraphBuilder,
+	FGlobalShaderMap* ShaderMap,
 	FRDGEventName&& PassName,
+	FRDGBufferUAVRef QueueStateUAV,
 	FRDGBufferRef ClusterCullArgs,
 	uint32 CullingPass
 )
 {
 	FInitClusterCullArgs_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInitClusterCullArgs_CS::FParameters >();
 
-	PassParameters->OutQueueState			= GraphBuilder.CreateUAV(QueueState);
+	PassParameters->OutQueueState			= QueueStateUAV;
 	PassParameters->OutClusterCullArgs		= GraphBuilder.CreateUAV(ClusterCullArgs);
 	PassParameters->MaxCandidateClusters	= Nanite::FGlobalResources::GetMaxCandidateClusters();
 	PassParameters->InitIsPostPass			= (CullingPass == CULLING_PASS_OCCLUSION_POST) ? 1 : 0;
 
-	auto ComputeShader = SharedContext.ShaderMap->GetShader<FInitClusterCullArgs_CS>();
+	auto ComputeShader = ShaderMap->GetShader<FInitClusterCullArgs_CS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		Forward<FRDGEventName>(PassName),
@@ -4004,8 +3997,11 @@ void FRenderer::AddPass_InitClusterCullArgs(
 	);
 }
 
-void FRenderer::AddPass_InitNodeCullArgs(
+void AddPass_InitNodeCullArgs(
+	FRDGBuilder& GraphBuilder,
+	FGlobalShaderMap* ShaderMap,
 	FRDGEventName&& PassName,
+	FRDGBufferUAVRef QueueStateUAV,
 	FRDGBufferRef NodeCullArgs0,
 	FRDGBufferRef NodeCullArgs1,
 	uint32 CullingPass
@@ -4013,13 +4009,13 @@ void FRenderer::AddPass_InitNodeCullArgs(
 {
 	FInitNodeCullArgs_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInitNodeCullArgs_CS::FParameters >();
 
-	PassParameters->OutQueueState			= GraphBuilder.CreateUAV(QueueState);
+	PassParameters->OutQueueState			= QueueStateUAV;
 	PassParameters->OutNodeCullArgs0		= GraphBuilder.CreateUAV(NodeCullArgs0);
 	PassParameters->OutNodeCullArgs1		= GraphBuilder.CreateUAV(NodeCullArgs1);
 	PassParameters->MaxNodes				= Nanite::FGlobalResources::GetMaxNodes();
 	PassParameters->InitIsPostPass			= (CullingPass == CULLING_PASS_OCCLUSION_POST) ? 1 : 0;
 
-	auto ComputeShader = SharedContext.ShaderMap->GetShader<FInitNodeCullArgs_CS>();
+	auto ComputeShader = ShaderMap->GetShader<FInitNodeCullArgs_CS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		Forward<FRDGEventName>(PassName),
@@ -4159,7 +4155,9 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 		FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs0"));
 		FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs1"));
 
-		AddPass_InitNodeCullArgs(RDG_EVENT_NAME("InitNodeCullArgs"), NodeCullArgs0, NodeCullArgs1, CullingPass);
+		FRDGBufferUAVRef QueueStateUAV = GraphBuilder.CreateUAV(QueueState);
+
+		AddPass_InitNodeCullArgs(GraphBuilder, SharedContext.ShaderMap, RDG_EVENT_NAME("InitNodeCullArgs"), QueueStateUAV, NodeCullArgs0, NodeCullArgs1, CullingPass);
 
 		const uint32 MaxLevels = Nanite::GStreamingManager.GetMaxHierarchyLevels();
 		for (uint32 NodeLevel = 0; NodeLevel < MaxLevels; NodeLevel++)
@@ -4175,7 +4173,7 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 		}
 
 		FRDGBufferRef ClusterCullArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(3), TEXT("Nanite.ClusterCullArgs"));
-		AddPass_InitClusterCullArgs(RDG_EVENT_NAME("InitClusterCullArgs"), ClusterCullArgs, CullingPass);
+		AddPass_InitClusterCullArgs(GraphBuilder, SharedContext.ShaderMap, RDG_EVENT_NAME("InitClusterCullArgs"), QueueStateUAV, ClusterCullArgs, CullingPass);
 
 		AddPass_NodeAndClusterCull(
 			RDG_EVENT_NAME("ClusterCull"),

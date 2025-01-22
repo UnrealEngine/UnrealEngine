@@ -530,7 +530,6 @@ namespace Nanite
 			GraphBuilder,
 			GetGlobalShaderMap(GetFeatureLevel()),
 			SceneUniformBuffer,
-			NodesAndClusterBatchesBuffer,
 			GetCutError(),
 			ToUpdate.Num(),
 			RequestBuffer,

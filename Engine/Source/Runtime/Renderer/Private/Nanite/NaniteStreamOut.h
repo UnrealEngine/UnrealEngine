@@ -39,14 +39,11 @@ namespace Nanite
 
 	/*
 	* Stream out nanite mesh data into buffers in a uncompressed format
-	* 
-	* (if the NodesAndClusterBatchesBuffer reference is null, a new buffer will be created which can be reused for subsequent calls)
 	*/
 	void StreamOutData(
 		FRDGBuilder& GraphBuilder,
 		FGlobalShaderMap* ShaderMap,
 		FSceneUniformBuffer &SceneUniformBuffer,
-		TRefCountPtr<FRDGPooledBuffer>& NodesAndClusterBatchesBuffer,
 		float CutError,
 		uint32 NumRequests,
 		FRDGBufferRef RequestBuffer,

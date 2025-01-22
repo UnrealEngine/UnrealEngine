@@ -10,7 +10,7 @@
 
 #if NANITE_HIERARCHY_TRAVERSAL
 
-#	define NANITE_HIERARCHY_TRAVERSAL_TYPE (NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS)
+#	define NANITE_HIERARCHY_TRAVERSAL_TYPE (CULLING_TYPE)
 #	define GROUP_NODE_SIZE 3
 
 #	include "NaniteHierarchyTraversal.ush"
@@ -210,10 +210,6 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 uint GetCandidateNodeSizeRT() { return 12u; }
 uint GetCandidateClusterSizeRT() { return 12u; }
 
-// NodesAndClusterBatches layout: Cluster Batches, Candidate Nodes
-uint GetClusterBatchesOffsetRT() { return 0u; }
-uint GetCandidateNodesOffsetRT() { return GetMaxClusterBatches() * 4u; }
-
 FCandidateCluster LoadCandidateClusterRT(ByteAddressBuffer CandidateClusters, uint ClusterIndex)
 {
 	uint4 RawData = uint4(CandidateClusters.Load3(ClusterIndex * GetCandidateClusterSizeRT()), 0u);
@@ -225,70 +221,40 @@ void StorePackedCandidateClusterRT(RWByteAddressBuffer CandidateClusters, uint C
 	CandidateClusters.Store3(ClusterIndex * GetCandidateClusterSizeRT(), PackedCluster.xyz);
 }
 
-// CandidateClusters must be globallycoherent here, otherwise DXC will make buffer access non-globallycoherent when targeting SM6.6.
-void StoreCandidateClusterCoherentNoCheckRT(RWCoherentByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
+void StoreCandidateClusterNoCheckRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
 {
 	uint4 RawData = PackCandidateClusterRT(ClusterIndex, CandidateCluster);
 	CandidateClusters.Store3(ClusterIndex * GetCandidateClusterSizeRT(), RawData.xyz);
 }
 
-// CandidateClusters must be globallycoherent here, otherwise DXC will make buffer access non-globallycoherent when targeting SM6.6.
-void StoreCandidateClusterCoherentRT(RWCoherentByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
+void StoreCandidateClusterRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
 {
 	checkSlow(ClusterIndex < MaxCandidateClusters);
-	StoreCandidateClusterCoherentNoCheckRT(CandidateClusters, ClusterIndex, CandidateCluster);
+	StoreCandidateClusterNoCheckRT(CandidateClusters, ClusterIndex, CandidateCluster);
 }
 
-void ClearClusterBatchRT(RWByteAddressBuffer InNodesAndClusterBatches, uint BatchIndex)
-{
-	checkSlow(BatchIndex < GetMaxClusterBatches());
-	InNodesAndClusterBatches.Store(GetClusterBatchesOffsetRT() + BatchIndex * 4, 0);
-}
-
-// InNodesAndClusterBatches must be globallycoherent here, otherwise DXC will make buffer access non-globallycoherent when targeting SM6.6.
-uint4 LoadCandidateNodeDataCoherentRT(RWCoherentByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex)
+uint4 LoadCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	return uint4(InNodesAndClusterBatches.Load3(GetCandidateNodesOffsetRT() + NodeIndex * GetCandidateNodeSizeRT()), 0);
+	return uint4(InNodes.Load3(NodeIndex * GetCandidateNodeSizeRT()), 0);
 }
 
-void StoreCandidateNodeDataRT(RWByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex, uint4 RawData)
+void StoreCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex, uint4 RawData)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	InNodesAndClusterBatches.Store3(GetCandidateNodesOffsetRT() + NodeIndex * GetCandidateNodeSizeRT(), RawData.xyz);
+	InNodes.Store3(NodeIndex * GetCandidateNodeSizeRT(), RawData.xyz);
 }
 
-void StoreCandidateNodeRT(RWByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex, FCandidateNodeRT Node)
+void StoreCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex, FCandidateNodeRT Node)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataRT(InNodesAndClusterBatches, NodeIndex, PackCandidateNodeRT(Node));
+	StoreCandidateNodeDataRT(InNodes, NodeIndex, PackCandidateNodeRT(Node));
 }
 
-// NodesAndClusterBatches must be globallycoherent here, otherwise DXC will make buffer access non-globallycoherent when targeting SM6.6.
-void StoreCandidateNodeDataCoherentRT(RWCoherentByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex, uint4 RawData)
+void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	InNodesAndClusterBatches.Store3(GetCandidateNodesOffsetRT() + NodeIndex * GetCandidateNodeSizeRT(), RawData.xyz);
-}
-
-// NodesAndClusterBatches must be globallycoherent here, otherwise DXC will make buffer access non-globallycoherent when targeting SM6.6.
-void StoreCandidateNodeCoherentRT(RWCoherentByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex, FCandidateNodeRT Node)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataCoherentRT(InNodesAndClusterBatches, NodeIndex, PackCandidateNodeRT(Node));
-}
-
-void ClearCandidateNodeRT(RWByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataRT(InNodesAndClusterBatches, NodeIndex, 0xFFFFFFFFu);
-}
-
-// InNodesAndClusterBatches must be globallycoherent here, otherwise DXC will make buffer access non-globallycoherent when targeting SM6.6.
-void ClearCandidateNodeCoherentRT(RWCoherentByteAddressBuffer InNodesAndClusterBatches, uint NodeIndex)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataCoherentRT(InNodesAndClusterBatches, NodeIndex, 0xFFFFFFFFu);
+	StoreCandidateNodeDataRT(InNodes, NodeIndex, 0xFFFFFFFFu);
 }
 
 void WriteAuxiliaryData(FCandidateCluster CandidateCluster, uint TriangleIndex, uint AuxiliaryDataBufferOffset)
@@ -398,8 +364,8 @@ void StreamOutClusterCommon(FCluster Cluster, FCandidateCluster CandidateCluster
 
 #if NANITE_HIERARCHY_TRAVERSAL
 
-RWCoherentByteAddressBuffer NodesAndClusterBatches;
-RWCoherentByteAddressBuffer CandidateClusters;
+RWByteAddressBuffer Nodes;
+RWByteAddressBuffer CandidateClusters;
 
 struct FCountTrianglesClusterSegmentProcessor
 {
@@ -470,7 +436,7 @@ struct FNaniteTraversalStreamOutCallback
 		Node.NodeIndex = HierarchyNodeSlice.ChildStartReference;
 		Node.PrimitiveId = CandidateNode.PrimitiveId;
 		Node.RequestIndex = CandidateNode.RequestIndex;
-		StoreCandidateNodeCoherentRT(NodesAndClusterBatches, StoreIndex, Node);
+		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
 	void StoreCluster(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
@@ -480,7 +446,7 @@ struct FNaniteTraversalStreamOutCallback
 		CandidateCluster.RequestIndex = CandidateNode.RequestIndex;
 		CandidateCluster.PageIndex = HierarchyNodeSlice.ChildStartReference >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS;
 		CandidateCluster.ClusterIndex = ClusterIndex;
-		StoreCandidateClusterCoherentNoCheckRT(CandidateClusters, StoreIndex, CandidateCluster);	//TODO: NoCheck to fix issue compilation issue with FXC
+		StoreCandidateClusterNoCheckRT(CandidateClusters, StoreIndex, CandidateCluster);	//TODO: NoCheck to fix issue compilation issue with FXC
 	}
 
 	uint4 LoadPackedCluster(uint CandidateIndex)
@@ -496,7 +462,7 @@ struct FNaniteTraversalStreamOutCallback
 
 	bool LoadCandidateNodeDataToGroup(uint NodeIndex, uint GroupIndex, bool bCheckIfReady = true)
 	{
-		uint4 NodeData = LoadCandidateNodeDataCoherentRT(NodesAndClusterBatches, NodeIndex);
+		uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
 
 		bool bNodeReady = IsNodeDataReady(NodeData);
 		if (!bCheckIfReady || bNodeReady)
@@ -509,25 +475,23 @@ struct FNaniteTraversalStreamOutCallback
 
 	void ClearCandidateNodeData(uint NodeIndex)
 	{
-		ClearCandidateNodeCoherentRT(NodesAndClusterBatches, NodeIndex);
+		ClearCandidateNodeRT(Nodes, NodeIndex);
 	}
 
 	void AddToClusterBatch(uint BatchIndex, uint Num)
 	{
-		checkSlow(BatchIndex < GetMaxClusterBatches());
-		NodesAndClusterBatches.InterlockedAdd(GetClusterBatchesOffsetRT() + BatchIndex * 4, Num);
+		check(false);
 	}
 
 	void ClearClusterBatch(uint BatchIndex)
 	{
-		checkSlow(BatchIndex < GetMaxClusterBatches());
-		NodesAndClusterBatches.Store(GetClusterBatchesOffsetRT() + BatchIndex * 4, 0);
+		check(false);
 	}
 
 	uint LoadClusterBatch(uint BatchIndex)
 	{
-		checkSlow(BatchIndex < GetMaxClusterBatches());
-		return NodesAndClusterBatches.Load(GetClusterBatchesOffsetRT() + BatchIndex * 4);
+		check(false);
+		return 0;
 	}
 
 	void ProcessCluster(uint4 PackedCluster)
@@ -576,9 +540,13 @@ struct FNaniteTraversalStreamOutCallback
 };
 
 [numthreads(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, 1, 1)]
-void NaniteStreamOutTraversalCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
+void NaniteStreamOutTraversalCS(uint GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	PersistentNodeAndClusterCull<FNaniteTraversalStreamOutCallback>(GroupIndex, 0);
+#if CULLING_TYPE == NANITE_CULLING_TYPE_NODES
+	NodeCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex, 0);
+#elif CULLING_TYPE == NANITE_CULLING_TYPE_CLUSTERS
+	ClusterCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex, 0);
+#endif
 }
 
 #endif
@@ -626,9 +594,8 @@ bool AllocateRangesCommon(FNaniteStreamOutRequest RequestData)
 	}
 }
 
-RWCoherentStructuredBuffer(FQueueState) QueueState;
-
-RWByteAddressBuffer NodesAndClusterBatches;
+RWStructuredBuffer<FQueueState> QueueState;
+RWByteAddressBuffer Nodes;
 
 [numthreads(64, 1, 1)]
 void InitQueue(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
@@ -656,28 +623,8 @@ void InitQueue(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			Node.NodeIndex = 0;
 			Node.PrimitiveId = RequestData.PrimitiveId;
 			Node.RequestIndex = Index;
-			StoreCandidateNodeRT(NodesAndClusterBatches, NodeOffset, Node);
+			StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 		}
-	}
-}
-
-[numthreads(64, 1, 1)]
-void InitClusterBatches(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
-{
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
-	if (Index < GetMaxClusterBatches())
-	{
-		ClearClusterBatchRT(NodesAndClusterBatches, Index);
-	}
-}
-
-[numthreads(64, 1, 1)]
-void InitCandidateNodes(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
-{
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
-	if (Index < MaxNodes)
-	{
-		ClearCandidateNodeRT(NodesAndClusterBatches, Index);
 	}
 }
 

@@ -31,37 +31,11 @@ namespace Nanite
 {
 	BEGIN_SHADER_PARAMETER_STRUCT(FQueueParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FQueuePassState>, QueueState)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, NodesAndClusterBatches)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Nodes)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CandidateClusters)
 		SHADER_PARAMETER(uint32, MaxNodes)
 		SHADER_PARAMETER(uint32, MaxCandidateClusters)
 	END_SHADER_PARAMETER_STRUCT()
-
-	class FInitClusterBatchesCS : public FNaniteGlobalShader
-	{
-		DECLARE_GLOBAL_SHADER(FInitClusterBatchesCS);
-		SHADER_USE_PARAMETER_STRUCT(FInitClusterBatchesCS, FNaniteGlobalShader);
-
-		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, NodesAndClusterBatches)
-			SHADER_PARAMETER(uint32, MaxCandidateClusters)
-			SHADER_PARAMETER(uint32, MaxNodes)
-		END_SHADER_PARAMETER_STRUCT()
-	};
-	IMPLEMENT_GLOBAL_SHADER(FInitClusterBatchesCS, "/Engine/Private/Nanite/NaniteStreamOut.usf", "InitClusterBatches", SF_Compute);
-
-	class FInitCandidateNodesCS : public FNaniteGlobalShader
-	{
-		DECLARE_GLOBAL_SHADER(FInitCandidateNodesCS);
-		SHADER_USE_PARAMETER_STRUCT(FInitCandidateNodesCS, FNaniteGlobalShader);
-
-		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, NodesAndClusterBatches)
-			SHADER_PARAMETER(uint32, MaxCandidateClusters)
-			SHADER_PARAMETER(uint32, MaxNodes)
-		END_SHADER_PARAMETER_STRUCT()
-	};
-	IMPLEMENT_GLOBAL_SHADER(FInitCandidateNodesCS, "/Engine/Private/Nanite/NaniteStreamOut.usf", "InitCandidateNodes", SF_Compute);
 
 	class FInitQueueCS : public FNaniteGlobalShader
 	{
@@ -116,14 +90,21 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, SegmentMappingBuffer)
 
+			SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CurrentNodeIndirectArgs)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NextNodeIndirectArgs)
+
 			SHADER_PARAMETER(float, StreamOutCutError)
+			SHADER_PARAMETER(uint32, NodeLevel)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
+
+			RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FCountVerticesAndTrianglesDim : SHADER_PERMUTATION_BOOL("NANITE_STREAM_OUT_COUNT_VERTICES_AND_TRIANGLES");
 		class FCacheClustersDim : SHADER_PERMUTATION_BOOL("NANITE_STREAM_OUT_CACHE_CLUSTERS");
-		using FPermutationDomain = TShaderPermutationDomain<FCountVerticesAndTrianglesDim, FCacheClustersDim>;
+		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS);
+		using FPermutationDomain = TShaderPermutationDomain<FCountVerticesAndTrianglesDim, FCacheClustersDim, FCullingTypeDim>;
 
 		static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -196,42 +177,8 @@ namespace Nanite
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteStreamOutCS, "/Engine/Private/Nanite/NaniteStreamOut.usf", "NaniteStreamOutCS", SF_Compute);
 
-	static void AddPassInitNodesAndClusterBatchesUAV(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGBufferUAVRef UAVRef, uint32 MaxNodes, uint32 MaxCandidateClusters, uint32 MaxCullingBatches)
-	{
-		LLM_SCOPE_BYTAG(Nanite);
-
-		{
-			FInitCandidateNodesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitCandidateNodesCS::FParameters>();
-			PassParameters->NodesAndClusterBatches = UAVRef;
-			PassParameters->MaxCandidateClusters = MaxCandidateClusters;
-			PassParameters->MaxNodes = MaxNodes;
-
-			auto ComputeShader = ShaderMap->GetShader<FInitCandidateNodesCS>();
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("NaniteStreamOut::InitNodes"),
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCountWrapped(MaxNodes, 64)
-			);
-		}
-
-		{
-			FInitClusterBatchesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitClusterBatchesCS::FParameters>();
-			PassParameters->NodesAndClusterBatches = UAVRef;
-			PassParameters->MaxCandidateClusters = MaxCandidateClusters;
-			PassParameters->MaxNodes = MaxNodes;
-
-			auto ComputeShader = ShaderMap->GetShader<FInitClusterBatchesCS>();
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("NaniteStreamOut::InitCullingBatches"),
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCountWrapped(MaxCullingBatches, 64)
-			);
-		}
-	}
+	void AddPass_InitNodeCullArgs(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGEventName&& PassName, FRDGBufferUAVRef QueueState, FRDGBufferRef NodeCullArgs0, FRDGBufferRef NodeCullArgs1, uint32 CullingPass);
+	void AddPass_InitClusterCullArgs(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGEventName&& PassName, FRDGBufferUAVRef QueueState, FRDGBufferRef ClusterCullArgs, uint32 CullingPass);
 
 	static void AddInitQueuePass(
 		FRDGBuilder& GraphBuilder,
@@ -275,32 +222,22 @@ namespace Nanite
 		}
 	}
 
-	static void GetQueueParams(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, TRefCountPtr<FRDGPooledBuffer>& NodesAndClusterBatchesBuffer, FQueueParameters& OutQueueParameters)
+	static void GetQueueParams(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FQueueParameters& OutQueueParameters)
 	{
 		const uint32 MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
-		const uint32 MaxCullingBatches = Nanite::FGlobalResources::GetMaxClusterBatches();
 		const uint32 MaxCandidateClusters = Nanite::FGlobalResources::GetMaxCandidateClusters();
 
 		FRDGBufferRef QueueState = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32) + 2 * (6 * sizeof(uint32)), 1), TEXT("NaniteStreamOut.QueueState"));
 
-		// Allocate buffer for nodes and cluster batches
-		FRDGBufferRef NodesAndClusterBatchesBufferRDG = nullptr;
-		if (NodesAndClusterBatchesBuffer.IsValid())
+		// Allocate buffer for nodes
+		FRDGBufferRef NodesBuffer = nullptr;
 		{
-			NodesAndClusterBatchesBufferRDG = GraphBuilder.RegisterExternalBuffer(NodesAndClusterBatchesBuffer, TEXT("NaniteStreamOut.NodesAndClusterBatchesBuffer"));
-		}
-		else
-		{
-			RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-
 			const uint32 CandidateNodeSizeInUints = 3;
-			FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxCullingBatches + MaxNodes * CandidateNodeSizeInUints);
+			FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxNodes * CandidateNodeSizeInUints);
 			Desc.Usage = EBufferUsageFlags(Desc.Usage | BUF_ByteAddressBuffer);
-			NodesAndClusterBatchesBufferRDG = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteStreamOut.NodesAndClusterBatchesBuffer"));
-			AddPassInitNodesAndClusterBatchesUAV(GraphBuilder, ShaderMap, GraphBuilder.CreateUAV(NodesAndClusterBatchesBufferRDG), MaxNodes, MaxCandidateClusters, MaxCullingBatches);
-			NodesAndClusterBatchesBuffer = GraphBuilder.ConvertToExternalBuffer(NodesAndClusterBatchesBufferRDG);
+			NodesBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteStreamOut.NodesBuffer"));
 		}
-
+		
 		// Allocate candidate cluster buffer
 		FRDGBufferRef CandidateClustersBuffer = nullptr;
 		{
@@ -310,17 +247,157 @@ namespace Nanite
 		}
 
 		OutQueueParameters.QueueState = GraphBuilder.CreateUAV(QueueState);
-		OutQueueParameters.NodesAndClusterBatches = GraphBuilder.CreateUAV(NodesAndClusterBatchesBufferRDG);
+		OutQueueParameters.Nodes = GraphBuilder.CreateUAV(NodesBuffer);
 		OutQueueParameters.CandidateClusters = GraphBuilder.CreateUAV(CandidateClustersBuffer);
 		OutQueueParameters.MaxNodes = MaxNodes;
 		OutQueueParameters.MaxCandidateClusters = MaxCandidateClusters;
+	}
+
+	static void AddPass_StreamOutTraversal(
+		FRDGBuilder& GraphBuilder,
+		FGlobalShaderMap* ShaderMap,
+		FSceneUniformBuffer& SceneUniformBuffer,
+		float CutError,
+		uint32 NumRequests,
+		FRDGBufferRef RequestBuffer,
+		FRDGBufferRef SegmentMappingBuffer,
+		FRDGBufferRef MeshDataBuffer,
+		FRDGBufferRef AuxiliaryDataBuffer,
+		FRDGBufferRef VertexBuffer,
+		uint32 MaxNumVertices,
+		FRDGBufferRef IndexBuffer,
+		uint32 MaxNumIndices,
+		FRDGBufferRef VertexAndIndexAllocatorBuffer,
+		FRDGBufferRef OutputClustersBuffer,
+		FRDGBufferUAVRef OutputClustersStateUAV,
+		FQueueParameters& QueueParameters,
+		bool bCountPass
+	)	
+	{
+		const bool bAllocateRanges = bCountPass ? false : true;
+		AddInitQueuePass(
+			GraphBuilder,
+			ShaderMap,
+			QueueParameters,
+			GraphBuilder.CreateSRV(RequestBuffer),
+			NumRequests,
+			bAllocateRanges,
+			GraphBuilder.CreateUAV(MeshDataBuffer),
+			GraphBuilder.CreateUAV(VertexAndIndexAllocatorBuffer),
+			0,
+			1,
+			MaxNumVertices,
+			MaxNumIndices);
+
+		FNaniteStreamOutTraversalCS::FParameters SharedParameters;
+
+		SharedParameters.Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+
+		SharedParameters.QueueParameters = QueueParameters;
+
+		SharedParameters.HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+		SharedParameters.ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		SharedParameters.PageConstants.X = 0;
+		SharedParameters.PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
+
+		SharedParameters.StreamOutRequests = GraphBuilder.CreateSRV(RequestBuffer);
+		SharedParameters.NumRequests = NumRequests;
+
+		SharedParameters.SegmentMappingBuffer = GraphBuilder.CreateSRV(SegmentMappingBuffer);
+
+		SharedParameters.MeshDataBuffer = GraphBuilder.CreateUAV(MeshDataBuffer);
+			
+		SharedParameters.StreamOutCutError = CutError;
+
+		ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
+
+		FNaniteStreamOutTraversalCS::FPermutationDomain PermutationVector;
+		if (bCountPass)
+		{
+			SharedParameters.AuxiliaryDataBufferRW = nullptr;
+			SharedParameters.VertexBuffer = nullptr;
+			SharedParameters.IndexBuffer = nullptr;
+			SharedParameters.OutputClustersRW = GraphBuilder.CreateUAV(OutputClustersBuffer);
+			SharedParameters.OutputClustersStateRW = OutputClustersStateUAV;
+
+			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCountVerticesAndTrianglesDim>(true);
+			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCacheClustersDim>(GNaniteStreamOutCacheTraversalData);
+		}
+		else
+		{
+			SharedParameters.AuxiliaryDataBufferRW = GraphBuilder.CreateUAV(AuxiliaryDataBuffer);
+			SharedParameters.VertexBuffer = GraphBuilder.CreateUAV(VertexBuffer);
+			SharedParameters.IndexBuffer = GraphBuilder.CreateUAV(IndexBuffer);
+
+			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCountVerticesAndTrianglesDim>(false);
+			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCacheClustersDim>(false);
+		}
+
+		{
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bCountPass, "CountVerticesAndTriangles");
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, !bCountPass, "StreamOutWithTraversal");
+
+			// Node passes
+			{
+				FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs0"));
+				FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs1"));
+
+				AddPass_InitNodeCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitNodeCullArgs"), QueueParameters.QueueState, NodeCullArgs0, NodeCullArgs1, 0);
+
+				PermutationVector.Set<FNaniteStreamOutTraversalCS::FCullingTypeDim>(NANITE_CULLING_TYPE_NODES);
+				auto ComputeShader = ShaderMap->GetShader<FNaniteStreamOutTraversalCS>(PermutationVector);
+
+				const uint32 MaxLevels = Nanite::GStreamingManager.GetMaxHierarchyLevels();
+				for (uint32 NodeLevel = 0; NodeLevel < MaxLevels; NodeLevel++)
+				{
+					auto* PassParameters = GraphBuilder.AllocParameters<FNaniteStreamOutTraversalCS::FParameters>(&SharedParameters);
+
+					FRDGBufferRef CurrentIndirectArgs = (NodeLevel & 1) ? NodeCullArgs1 : NodeCullArgs0;
+					FRDGBufferRef NextIndirectArgs = (NodeLevel & 1) ? NodeCullArgs0 : NodeCullArgs1;
+
+					PassParameters->CurrentNodeIndirectArgs = GraphBuilder.CreateSRV(CurrentIndirectArgs);
+					PassParameters->NextNodeIndirectArgs = GraphBuilder.CreateUAV(NextIndirectArgs);
+					PassParameters->IndirectArgs = CurrentIndirectArgs;
+					PassParameters->NodeLevel = NodeLevel;
+
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("NodeCull_%d", NodeLevel),
+						ComputeShader,
+						PassParameters,
+						CurrentIndirectArgs,
+						NodeLevel * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)
+					);
+				}
+			}
+				
+			// Cluster culling pass
+			{
+				FRDGBufferRef ClusterCullArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(3), TEXT("Nanite.ClusterCullArgs"));
+				AddPass_InitClusterCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitClusterCullArgs"), QueueParameters.QueueState, ClusterCullArgs, 0);
+
+				PermutationVector.Set<FNaniteStreamOutTraversalCS::FCullingTypeDim>(NANITE_CULLING_TYPE_CLUSTERS);
+				auto ComputeShader = ShaderMap->GetShader<FNaniteStreamOutTraversalCS>(PermutationVector);
+
+				auto* PassParameters = GraphBuilder.AllocParameters<FNaniteStreamOutTraversalCS::FParameters>(&SharedParameters);
+				PassParameters->IndirectArgs = ClusterCullArgs;
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("ClusterCull"),
+					ComputeShader,
+					PassParameters,
+					ClusterCullArgs,
+					0
+				);
+			}
+		}
 	}
 
 	void StreamOutData(
 		FRDGBuilder& GraphBuilder,
 		FGlobalShaderMap* ShaderMap,
 		FSceneUniformBuffer &SceneUniformBuffer,
-		TRefCountPtr<FRDGPooledBuffer>& NodesAndClusterBatchesBuffer,
 		float CutError,
 		uint32 NumRequests,
 		FRDGBufferRef RequestBuffer,
@@ -336,7 +413,7 @@ namespace Nanite
 		RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteStreamOutData);
 
 		FQueueParameters QueueParameters;
-		GetQueueParams(GraphBuilder, ShaderMap, NodesAndClusterBatchesBuffer, QueueParameters);
+		GetQueueParams(GraphBuilder, ShaderMap, QueueParameters);
 
 		FRDGBufferRef VertexAndIndexAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 2), TEXT("NaniteStreamOut.VertexAndIndexAllocatorBuffer"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VertexAndIndexAllocatorBuffer), 0);
@@ -355,111 +432,17 @@ namespace Nanite
 		FRDGBufferUAVRef OutputClustersStateUAV = GraphBuilder.CreateUAV(OutputClustersStateBuffer);
 		AddClearUAVPass(GraphBuilder, OutputClustersStateUAV, 0);
 
-		AddInitQueuePass(
-			GraphBuilder,
-			ShaderMap,
-			QueueParameters,
-			GraphBuilder.CreateSRV(RequestBuffer),
-			NumRequests,
-			false,
-			GraphBuilder.CreateUAV(MeshDataBuffer),
-			GraphBuilder.CreateUAV(VertexAndIndexAllocatorBuffer),
-			0,
-			1,
-			MaxNumVertices,
-			MaxNumIndices);
-
 		// count pass
-		{
-			auto* PassParameters = GraphBuilder.AllocParameters<FNaniteStreamOutTraversalCS::FParameters>();
-			PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
-
-			PassParameters->QueueParameters = QueueParameters;
-
-			PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
-			PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-			PassParameters->PageConstants.X = 0;
-			PassParameters->PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
-
-			PassParameters->StreamOutRequests = GraphBuilder.CreateSRV(RequestBuffer);
-			PassParameters->NumRequests = NumRequests;
-
-			PassParameters->SegmentMappingBuffer = GraphBuilder.CreateSRV(SegmentMappingBuffer);
-
-			PassParameters->AuxiliaryDataBufferRW = nullptr;
-
-			PassParameters->MeshDataBuffer = GraphBuilder.CreateUAV(MeshDataBuffer);
-			PassParameters->VertexBuffer = nullptr;
-			PassParameters->IndexBuffer = nullptr;
-
-			PassParameters->OutputClustersRW = GraphBuilder.CreateUAV(OutputClustersBuffer);
-			PassParameters->OutputClustersStateRW = OutputClustersStateUAV;
-			
-			PassParameters->StreamOutCutError = CutError;
-
-			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
-
-			FNaniteStreamOutTraversalCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCountVerticesAndTrianglesDim>(true);
-			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCacheClustersDim>(GNaniteStreamOutCacheTraversalData);
-
-			auto ComputeShader = ShaderMap->GetShader<FNaniteStreamOutTraversalCS>(PermutationVector);
-
-			const FIntVector GroupCount = FIntVector(GRHIPersistentThreadGroupCount, 1, 1);
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteStreamOut::CountVerticesAndTriangles"), ComputeShader, PassParameters, GroupCount);
-		}
+		AddPass_StreamOutTraversal(
+			GraphBuilder, ShaderMap, SceneUniformBuffer, CutError, NumRequests,RequestBuffer, SegmentMappingBuffer,
+			MeshDataBuffer, nullptr, nullptr, MaxNumVertices, nullptr, MaxNumIndices, VertexAndIndexAllocatorBuffer, OutputClustersBuffer, OutputClustersStateUAV, QueueParameters, true);
 
 		// write pass
 		if(!GNaniteStreamOutCacheTraversalData)
 		{
-			AddInitQueuePass(
-				GraphBuilder,
-				ShaderMap,
-				QueueParameters,
-				GraphBuilder.CreateSRV(RequestBuffer),
-				NumRequests,
-				true,
-				GraphBuilder.CreateUAV(MeshDataBuffer),
-				GraphBuilder.CreateUAV(VertexAndIndexAllocatorBuffer),
-				0,
-				1,
-				MaxNumVertices,
-				MaxNumIndices);
-
-			auto* PassParameters = GraphBuilder.AllocParameters<FNaniteStreamOutTraversalCS::FParameters>();
-
-			PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
-
-			PassParameters->QueueParameters = QueueParameters;
-
-			PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
-			PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-			PassParameters->PageConstants.X = 0;
-			PassParameters->PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
-
-			PassParameters->StreamOutRequests = GraphBuilder.CreateSRV(RequestBuffer);
-			PassParameters->NumRequests = NumRequests;
-
-			PassParameters->SegmentMappingBuffer = GraphBuilder.CreateSRV(SegmentMappingBuffer);
-
-			PassParameters->AuxiliaryDataBufferRW = GraphBuilder.CreateUAV(AuxiliaryDataBuffer);
-
-			PassParameters->MeshDataBuffer = GraphBuilder.CreateUAV(MeshDataBuffer);
-			PassParameters->VertexBuffer = GraphBuilder.CreateUAV(VertexBuffer);
-			PassParameters->IndexBuffer = GraphBuilder.CreateUAV(IndexBuffer);
-
-			PassParameters->StreamOutCutError = CutError;
-
-			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
-
-			FNaniteStreamOutTraversalCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCountVerticesAndTrianglesDim>(false);
-			PermutationVector.Set<FNaniteStreamOutTraversalCS::FCacheClustersDim>(false);
-
-			auto ComputeShader = ShaderMap->GetShader<FNaniteStreamOutTraversalCS>(PermutationVector);
-
-			const FIntVector GroupCount = FIntVector(GRHIPersistentThreadGroupCount, 1, 1);
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteStreamOut::StreamOutWithTraversal"), ComputeShader, PassParameters, GroupCount);
+			AddPass_StreamOutTraversal(
+				GraphBuilder, ShaderMap, SceneUniformBuffer, CutError, NumRequests, RequestBuffer, SegmentMappingBuffer,
+				MeshDataBuffer, AuxiliaryDataBuffer, VertexBuffer, MaxNumVertices, IndexBuffer, MaxNumIndices, VertexAndIndexAllocatorBuffer, nullptr, nullptr, QueueParameters, false);
 		}
 		else
 		{
