@@ -51,7 +51,7 @@ private:
 	void UpdateStats();
 
 	/** The runnable thread */
-	FRunnableThread* Thread;
+	FRunnableThread* Thread = nullptr;
 	
 	FUbaControllerModule& ControllerModule;
 
@@ -61,14 +61,14 @@ private:
 	TAtomic<bool> bForceStop;
 	
 	/** Used to abort the current processing loop */
-	uint32 LastTimeCheckedForTasks;
+	uint32 LastTimeCheckedForTasks = 0;
 	
 	/** Used to stop the processing loop in the next main loop */
 	FCriticalSection bShouldProcessJobsLock;
-	bool bShouldProcessJobs;
+	bool bShouldProcessJobs = false;
 
 	/** Set to true when the main loop finishes*/
-	bool bIsWorkDone;
+	bool bIsWorkDone = false;
 
 	uba::NetworkServer* UbaServer = nullptr;
 	uba::StorageServer* UbaStorageServer = nullptr;
@@ -83,7 +83,4 @@ private:
 
 	FCriticalSection StatsLock;
 	FDistributedBuildStats Stats;
-
-	/** If true all UBA jobs will be run remotely */
-	bool bForceRemote = false;
 };

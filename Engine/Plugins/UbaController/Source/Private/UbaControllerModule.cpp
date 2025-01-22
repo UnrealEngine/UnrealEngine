@@ -4,6 +4,7 @@
 #include "HttpModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UbaJobProcessor.h"
+#include "UbaHordeConfig.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -92,7 +93,8 @@ static bool IsUbaControllerEnabled()
 	}
 
 	// Check if UbaController is enabled via command line argument
-	if (FParse::Param(FCommandLine::Get(), TEXT("Uba")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("UBA")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("UBAEnableHorde")))
 	{
 		return true;
 	}

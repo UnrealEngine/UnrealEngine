@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaHordeAgent.h"
+#include "UbaHordeConfig.h"
 
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -28,7 +29,7 @@ FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo)
 	ComputeTransport->Send(MachineInfo.Nonce, sizeof(MachineInfo.Nonce));
 
 	// If encryption protocol is requested, wrap initial transport layer around an encryption layer *after* initial nonce was sent unencrypted
-	if (InMachineInfo.Encryption == EHordeTransportEncryption::AES)
+	if (InMachineInfo.Encryption == EUbaHordeEncryption::AES)
 	{
 		ComputeTransport = MakeUnique<FUbaHordeComputeTransportAES>(MachineInfo, MoveTemp(ComputeTransport));
 		if (!ComputeTransport->IsValid())
@@ -181,7 +182,7 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 	return bSuccess;
 }
 
-void FUbaHordeAgent::Execute(const char* Exe, const char** Args, size_t NumArgs, const char* WorkingDir, const char** EnvVars, size_t NumEnvVars, bool bUseWine)
+void FUbaHordeAgent::Execute(const char* Exe, const char* const * Args, size_t NumArgs, const char* WorkingDir, const char* const * EnvVars, size_t NumEnvVars, bool bUseWine)
 {
 	ChildChannel->Execute(Exe, Args, NumArgs, WorkingDir, EnvVars, NumEnvVars, bUseWine ? EExecuteProcessFlags::UseWine : EExecuteProcessFlags::None);
 }
