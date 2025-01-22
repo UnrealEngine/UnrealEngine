@@ -35,22 +35,20 @@ void UMassNavMeshNavigationBoundaryProcessor::Execute(FMassEntityManager& Entity
 
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
-
 		TConstArrayView<FMassNavMeshShortPathFragment> ShortPathList = Context.GetFragmentView<FMassNavMeshShortPathFragment>();
 		TConstArrayView<FMassMoveTargetFragment> MovementTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
 
 		TArrayView<FMassNavMeshBoundaryFragment> NavmeshBoundaryList = Context.GetMutableFragmentView<FMassNavMeshBoundaryFragment>();
 		TArrayView<FMassNavigationEdgesFragment> EdgesList = Context.GetMutableFragmentView<FMassNavigationEdgesFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassNavMeshShortPathFragment& ShortPath = ShortPathList[EntityIndex];
-			const FMassMoveTargetFragment& MovementTarget = MovementTargetList[EntityIndex];
-			FMassNavMeshBoundaryFragment& NavmeshBoundary = NavmeshBoundaryList[EntityIndex];
-			FMassNavigationEdgesFragment& Edges = EdgesList[EntityIndex];
+			const FMassNavMeshShortPathFragment& ShortPath = ShortPathList[EntityIt];
+			const FMassMoveTargetFragment& MovementTarget = MovementTargetList[EntityIt];
+			FMassNavMeshBoundaryFragment& NavmeshBoundary = NavmeshBoundaryList[EntityIt];
+			FMassNavigationEdgesFragment& Edges = EdgesList[EntityIt];
 
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			// First check if we moved enough for an update.
 			const FVector::FReal DeltaDistSquared = FVector::DistSquared(MovementTarget.Center, NavmeshBoundary.LastUpdatePosition);

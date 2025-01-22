@@ -95,9 +95,6 @@ template<typename AgentArrayItem, typename CacheViewsCallback, typename AddEntit
 void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext, CacheViewsCallback&& CacheViews, AddEntityCallback&& AddEntity, ModifyEntityCallback&& ModifyEntity, RemoveEntityCallback&& RemoveEntity)
 {
 #if UE_REPLICATION_COMPILE_SERVER_CODE
-
-	const int32 NumEntities = Context.GetNumEntities();
-
 	TConstArrayView<FMassNetworkIDFragment> NetworkIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
 	TArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetMutableFragmentView<FMassReplicationLODFragment>();
 	TArrayView<FMassReplicatedAgentFragment> ReplicatedAgentList = Context.GetMutableFragmentView<FMassReplicatedAgentFragment>();
@@ -108,9 +105,9 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 
 	const double Time = ReplicationContext.World.GetRealTimeSeconds();
 
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIdx];
+		FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIt];
 
 		const FMassClientHandle& ClientHandle = RepSharedFragment.CurrentClientHandle;
 		check(ClientHandle.IsValid());
@@ -119,7 +116,7 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 
 		FMassReplicatedAgentData& AgentData = AgentFragment.AgentData;
 
-		const EMassLOD::Type LOD = ViewerLODList[EntityIdx].LOD;
+		const EMassLOD::Type LOD = ViewerLODList[EntityIt].LOD;
 
 		if (LOD < EMassLOD::Off)
 		{
@@ -130,19 +127,19 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 			{
 				typename AgentArrayItem::FReplicatedAgentType ReplicatedAgent;
 
-				const FMassNetworkIDFragment& NetIDFragment = NetworkIDList[EntityIdx];
-				const FReplicationTemplateIDFragment& TemplateIDFragment = TemplateIDList[EntityIdx];
+				const FMassNetworkIDFragment& NetIDFragment = NetworkIDList[EntityIt];
+				const FReplicationTemplateIDFragment& TemplateIDFragment = TemplateIDList[EntityIt];
 
 				ReplicatedAgent.SetNetID(NetIDFragment.NetID);
 				ReplicatedAgent.SetTemplateID(TemplateIDFragment.ID);
 
-				AgentData.Handle = AddEntity(Context, EntityIdx, ReplicatedAgent, ClientHandle);
+				AgentData.Handle = AddEntity(Context, EntityIt, ReplicatedAgent, ClientHandle);
 
 				AgentData.LastUpdateTime = Time;
 			}
 			else
 			{
-				ModifyEntity(Context, EntityIdx, LOD, Time, AgentData.Handle, ClientHandle);
+				ModifyEntity(Context, EntityIt, LOD, Time, AgentData.Handle, ClientHandle);
 			}
 		}
 		else

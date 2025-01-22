@@ -156,16 +156,15 @@ bool TMassLODTickRateController<TVariableTickChunkFragment, FLODLogic>::UpdateTi
 
 	if (bWasChunkTicked)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int32 Index = 0; Index < NumEntities; ++Index)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const TLODFragment& EntityLOD = LODList[Index];
-			TVariableTickRateFragment& TickRate = TickRateList[Index];
+			const TLODFragment& EntityLOD = LODList[EntityIt];
+			TVariableTickRateFragment& TickRate = TickRateList[EntityIt];
 			TickRate.DeltaTime = TickRate.LastTickedTime != 0.0 ? static_cast<float>(Time - TickRate.LastTickedTime) : DeltaTime;
 			TickRate.LastTickedTime = Time;
 			if (EntityLOD.LOD != ChunkLOD)
 			{
-				const FMassEntityHandle Entity = Context.GetEntity(Index);
+				const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 				UE::MassLOD::PushSwapTagsCommand(Context.Defer(), Entity, ChunkLOD, EntityLOD.LOD);
 			}
 		}

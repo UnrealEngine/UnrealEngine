@@ -24,9 +24,9 @@ void UMassSpawnLocationProcessor::ConfigureQueries(const TSharedRef<FMassEntityM
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 }
 
-void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
-	if (!ensure(Context.ValidateAuxDataType<FMassTransformsSpawnData>()))
+	if (!ensure(ExecutionContext.ValidateAuxDataType<FMassTransformsSpawnData>()))
 	{
 		UE_VLOG_UELOG(this, LogMass, Log, TEXT("Execution context has invalid AuxData or it's not FMassSpawnAuxData. Entity transforms won't be initialized."));
 		return;
@@ -37,7 +37,7 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 
 	const ENetMode NetMode = World->GetNetMode();
 
-	FMassTransformsSpawnData& AuxData = Context.GetMutableAuxData().GetMutable<FMassTransformsSpawnData>();
+	FMassTransformsSpawnData& AuxData = ExecutionContext.GetMutableAuxData().GetMutable<FMassTransformsSpawnData>();
 	TArray<FTransform>& Transforms = AuxData.Transforms;
 
 	const int32 NumSpawnTransforms = Transforms.Num();
@@ -48,7 +48,7 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 	}
 
 	int32 NumRequiredSpawnTransforms = 0;
-	EntityQuery.ForEachEntityChunk(Context, [&NumRequiredSpawnTransforms](const FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(ExecutionContext, [&NumRequiredSpawnTransforms](const FMassExecutionContext& Context)
 		{
 			NumRequiredSpawnTransforms += Context.GetNumEntities();
 		});
@@ -61,22 +61,21 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 			NumSpawnTransforms, NumRequiredSpawnTransforms, NumToAdd);
 
 		Transforms.AddUninitialized(NumToAdd);
-		for (int i = 0; i < NumToAdd; ++i)
+		for (int EntityIndex = 0; EntityIndex < NumToAdd; ++EntityIndex)
 		{
-			Transforms[NumSpawnTransforms + i] = Transforms[RandomStream.RandRange(0, NumSpawnTransforms - 1)];
+			Transforms[NumSpawnTransforms + EntityIndex] = Transforms[RandomStream.RandRange(0, NumSpawnTransforms - 1)];
 		}
 	}
 
 	if (AuxData.bRandomize && !UE::Mass::Utils::IsDeterministic())
 	{
-		EntityQuery.ForEachEntityChunk(Context, [&Transforms, this](FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&Transforms, this](FMassExecutionContext& Context)
 			{
 				const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
-				const int32 NumEntities = Context.GetNumEntities();
-				for (int32 i = 0; i < NumEntities; ++i)
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
 					const int32 AuxIndex = RandomStream.RandRange(0, Transforms.Num() - 1);
-					LocationList[i].GetMutableTransform() = Transforms[AuxIndex];
+					LocationList[EntityIt].GetMutableTransform() = Transforms[AuxIndex];
 					Transforms.RemoveAtSwap(AuxIndex, EAllowShrinking::No);
 				}
 			});
@@ -84,7 +83,7 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 	else
 	{
 		int32 NextTransformIndex = 0;
-		EntityQuery.ForEachEntityChunk(Context, [&Transforms, &NextTransformIndex, this](FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(ExecutionContext, [&Transforms, &NextTransformIndex, this](FMassExecutionContext& Context)
 			{
 				const int32 NumEntities = Context.GetNumEntities();
 				TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();

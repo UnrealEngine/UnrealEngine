@@ -43,19 +43,17 @@ void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
 
 	EntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
-
 		const FMassMovementParameters& MovementParams = Context.GetConstSharedFragment<FMassMovementParameters>();
 
 		const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
 		const TArrayView<FMassVelocityFragment> VelocityList = Context.GetMutableFragmentView<FMassVelocityFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FMassForceFragment& Force = ForceList[EntityIndex];
-			FMassVelocityFragment& Velocity = VelocityList[EntityIndex];
-			FTransform& CurrentTransform = LocationList[EntityIndex].GetMutableTransform();
+			FMassForceFragment& Force = ForceList[EntityIt];
+			FMassVelocityFragment& Velocity = VelocityList[EntityIt];
+			FTransform& CurrentTransform = LocationList[EntityIt].GetMutableTransform();
 
 			// Update velocity from steering forces.
 			Velocity.Value += Force.Value * DeltaTime;

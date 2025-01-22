@@ -48,7 +48,6 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 
 	EntityQuery_Conditional.ForEachEntityChunk(Context, [this, &EntitiesToSignalPathDone](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
 		const TArrayView<FMassNavMeshShortPathFragment> ShortPathList = Context.GetMutableFragmentView<FMassNavMeshShortPathFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
 
@@ -59,11 +58,11 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 		const TConstArrayView<FMassSimulationVariableTickFragment> SimVariableTickList = Context.GetFragmentView<FMassSimulationVariableTickFragment>();
 		const float WorldDeltaTime = Context.GetDeltaTimeSeconds();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FMassNavMeshShortPathFragment& ShortPath = ShortPathList[EntityIndex];
-			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+			FMassNavMeshShortPathFragment& ShortPath = ShortPathList[EntityIt];
+			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			bool bDisplayDebug = false;
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT // this will result in bDisplayDebug == false and disabling of all the vlogs below
@@ -78,7 +77,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 				const bool bWasDone = ShortPath.IsDone();
 
 				// Note: this should be in sync with the logic in apply velocity.
-				const bool bHasSteering = (bHasLOD == false) || (SimLODList[EntityIndex].LOD != EMassLOD::Off);
+				const bool bHasSteering = (bHasLOD == false) || (SimLODList[EntityIt].LOD != EMassLOD::Off);
 
 				if (!bHasSteering || !MoveTarget.bSteeringFallingBehind)
 				{

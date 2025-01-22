@@ -127,7 +127,6 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 			const UMassNavigationSubsystem& MassNavSystem = Context.GetSubsystemChecked<UMassNavigationSubsystem>();
 			const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
-			const int32 NumEntities = Context.GetNumEntities();
 			const TArrayView<FMassLookAtFragment> LookAtList = Context.GetMutableFragmentView<FMassLookAtFragment>();
 			const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
@@ -135,10 +134,10 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 			const TConstArrayView<FMassZoneGraphShortPathFragment> ShortPathList = Context.GetFragmentView<FMassZoneGraphShortPathFragment>();
 			const TArrayView<FMassLookAtTrajectoryFragment> LookAtTrajectoryList = Context.GetMutableFragmentView<FMassLookAtTrajectoryFragment>();
 
-			for (int32 i = 0; i < NumEntities; ++i)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				FMassLookAtFragment& LookAt = LookAtList[i];
-				const FTransformFragment& TransformFragment = TransformList[i];
+				FMassLookAtFragment& LookAt = LookAtList[EntityIt];
+				const FTransformFragment& TransformFragment = TransformList[EntityIt];
 
 				const bool bHasLookAtTrajectory =
 					MoveTargetList.Num() > 0
@@ -147,7 +146,7 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 					&& ShortPathList.Num() > 0;
 
 				bool bDisplayDebug = false;
-				const FMassEntityHandle Entity = Context.GetEntity(i);
+				const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 	#if WITH_MASSGAMEPLAY_DEBUG
 				FColor EntityColor = FColor::White;
 				bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
@@ -176,14 +175,14 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 				case EMassLookAtMode::LookAlongPath:
 					if (bHasLookAtTrajectory)
 					{
-						const FMassMoveTargetFragment& MoveTarget = MoveTargetList[i];
-						const FMassZoneGraphLaneLocationFragment& ZoneGraphLocation = ZoneGraphLocationList[i];
-						FMassLookAtTrajectoryFragment& LookAtTrajectory = LookAtTrajectoryList[i];
+						const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
+						const FMassZoneGraphLaneLocationFragment& ZoneGraphLocation = ZoneGraphLocationList[EntityIt];
+						FMassLookAtTrajectoryFragment& LookAtTrajectory = LookAtTrajectoryList[EntityIt];
 
 						if (MoveTarget.GetCurrentActionID() != LookAt.LastSeenActionID)
 						{
-							const FMassZoneGraphLaneLocationFragment& LaneLocation = ZoneGraphLocationList[i];
-							const FMassZoneGraphShortPathFragment& ShortPath = ShortPathList[i];
+							const FMassZoneGraphLaneLocationFragment& LaneLocation = ZoneGraphLocationList[EntityIt];
+							const FMassZoneGraphShortPathFragment& ShortPath = ShortPathList[EntityIt];
 							
 							BuildTrajectory(ZoneGraphSubsystem, LaneLocation, ShortPath, Entity, bDisplayDebug, LookAtTrajectory);
 							LookAt.LastSeenActionID = MoveTarget.GetCurrentActionID();

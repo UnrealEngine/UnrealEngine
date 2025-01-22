@@ -44,17 +44,16 @@ void UMassCrowdLaneTrackingSignalProcessor::SignalEntities(FMassEntityManager& E
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 		UMassCrowdSubsystem& MassCrowdSubsystem = Context.GetMutableSubsystemChecked<UMassCrowdSubsystem>();
-		const int32 NumEntities = Context.GetNumEntities();
 		const TConstArrayView<FMassZoneGraphLaneLocationFragment> LaneLocationList = Context.GetFragmentView<FMassZoneGraphLaneLocationFragment>();
 		const TArrayView<FMassCrowdLaneTrackingFragment> LaneTrackingList = Context.GetMutableFragmentView<FMassCrowdLaneTrackingFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIndex];
-			FMassCrowdLaneTrackingFragment& LaneTracking = LaneTrackingList[EntityIndex];
+			const FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIt];
+			FMassCrowdLaneTrackingFragment& LaneTracking = LaneTrackingList[EntityIt];
 			if (LaneTracking.TrackedLaneHandle != LaneLocation.LaneHandle)
 			{
-				MassCrowdSubsystem.OnEntityLaneChanged(Context.GetEntity(EntityIndex), LaneTracking.TrackedLaneHandle, LaneLocation.LaneHandle);
+				MassCrowdSubsystem.OnEntityLaneChanged(Context.GetEntity(EntityIt), LaneTracking.TrackedLaneHandle, LaneLocation.LaneHandle);
 				LaneTracking.TrackedLaneHandle = LaneLocation.LaneHandle;
 			}
 		}
@@ -84,15 +83,14 @@ void UMassCrowdLaneTrackingDestructor::Execute(FMassEntityManager& EntityManager
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 		UMassCrowdSubsystem& MassCrowdSubsystem = Context.GetMutableSubsystemChecked<UMassCrowdSubsystem>();
-		const int32 NumEntities = Context.GetNumEntities();
 		const TConstArrayView<FMassCrowdLaneTrackingFragment> LaneTrackingList = Context.GetFragmentView<FMassCrowdLaneTrackingFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassCrowdLaneTrackingFragment& LaneTracking = LaneTrackingList[EntityIndex];
+			const FMassCrowdLaneTrackingFragment& LaneTracking = LaneTrackingList[EntityIt];
 			if (LaneTracking.TrackedLaneHandle.IsValid())
 			{
-				MassCrowdSubsystem.OnEntityLaneChanged(Context.GetEntity(EntityIndex), LaneTracking.TrackedLaneHandle, FZoneGraphLaneHandle());
+				MassCrowdSubsystem.OnEntityLaneChanged(Context.GetEntity(EntityIt), LaneTracking.TrackedLaneHandle, FZoneGraphLaneHandle());
 			}
 		}
 	});
@@ -137,8 +135,6 @@ void UMassCrowdDynamicObstacleProcessor::Execute(FMassEntityManager& EntityManag
 
 	EntityQuery_Conditional.ForEachEntityChunk(Context, [this, World, CrowdSettings](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
-
 		const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
 		const TConstArrayView<FAgentRadiusFragment> RadiusList = Context.GetFragmentView<FAgentRadiusFragment>();
@@ -154,20 +150,20 @@ void UMassCrowdDynamicObstacleProcessor::Execute(FMassEntityManager& EntityManag
 		const float ObstacleTimeToStop = CrowdSettings->ObstacleTimeToStop;
 		const float ObstacleEffectRadius = CrowdSettings->ObstacleEffectRadius;
 		
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// @todo: limit update frequency, this does not need to occur every frame
-			const FVector Position = LocationList[EntityIndex].GetTransform().GetLocation();
-			const float Radius = RadiusList[EntityIndex].Radius;
-			FMassCrowdObstacleFragment& Obstacle = ObstacleDataList[EntityIndex];
-			const float DeltaTime = FMath::Max(KINDA_SMALL_NUMBER, bHasVariableTick ? SimVariableTickList[EntityIndex].DeltaTime : WorldDeltaTime);
+			const FVector Position = LocationList[EntityIt].GetTransform().GetLocation();
+			const float Radius = RadiusList[EntityIt].Radius;
+			FMassCrowdObstacleFragment& Obstacle = ObstacleDataList[EntityIt];
+			const float DeltaTime = FMath::Max(KINDA_SMALL_NUMBER, bHasVariableTick ? SimVariableTickList[EntityIt].DeltaTime : WorldDeltaTime);
 
 			UE_VLOG_LOCATION(this, LogMassNavigationObstacle, Display, Position, Radius, Obstacle.bIsMoving ? FColor::Green : FColor::Red, TEXT(""));
 
 			if (Obstacle.bIsMoving)
 			{
 				// Calculate current speed based on velocity or last known position.
-				const FVector::FReal CurrentSpeed = bHasVelocity ? VelocityList[EntityIndex].Value.Length() : (FVector::Dist(Position, Obstacle.LastPosition) / DeltaTime);
+				const FVector::FReal CurrentSpeed = bHasVelocity ? VelocityList[EntityIt].Value.Length() : (FVector::Dist(Position, Obstacle.LastPosition) / DeltaTime);
 
 				// Update position while moving, the stop logic will use the last position while check if the obstacles moves again.
 				Obstacle.LastPosition = Position;
@@ -246,14 +242,13 @@ void UMassCrowdDynamicObstacleInitializer::Execute(FMassEntityManager& EntityMan
 	
 	EntityQuery.ForEachEntityChunk(Context, [World](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
 		const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 		const TArrayView<FMassCrowdObstacleFragment> ObstacleDataList = Context.GetMutableFragmentView<FMassCrowdObstacleFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FVector Position = LocationList[EntityIndex].GetTransform().GetLocation();
-			FMassCrowdObstacleFragment& Obstacle = ObstacleDataList[EntityIndex];
+			const FVector Position = LocationList[EntityIt].GetTransform().GetLocation();
+			FMassCrowdObstacleFragment& Obstacle = ObstacleDataList[EntityIt];
 
 			Obstacle.LastPosition = Position;
 			Obstacle.TimeSinceStopped = 0.0f;
@@ -293,12 +288,11 @@ void UMassCrowdDynamicObstacleDeinitializer::Execute(FMassEntityManager& EntityM
 {
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
 		const TArrayView<FMassCrowdObstacleFragment> ObstacleDataList = Context.GetMutableFragmentView<FMassCrowdObstacleFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FMassCrowdObstacleFragment& Obstacle = ObstacleDataList[EntityIndex];
+			FMassCrowdObstacleFragment& Obstacle = ObstacleDataList[EntityIt];
 
 			if (Obstacle.LaneObstacleID.IsValid())
 			{

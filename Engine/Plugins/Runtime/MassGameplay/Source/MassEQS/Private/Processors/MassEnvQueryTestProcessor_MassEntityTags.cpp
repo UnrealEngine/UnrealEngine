@@ -90,10 +90,9 @@ void UMassEnvQueryTestProcessor_MassEntityTags::Execute(FMassEntityManager& Enti
 		{
 			bool ChunkSuccess = ScoringFunction(Tags, Context);
 
-			const int32 NumEntities = Context.GetNumEntities();
-			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
+				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 				ScoreMap.Add(EntityHandle, ChunkSuccess);
 			}
 		});

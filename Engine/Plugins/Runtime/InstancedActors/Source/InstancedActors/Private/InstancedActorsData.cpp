@@ -467,16 +467,15 @@ void UInstancedActorsData::DespawnEntities()
 	{
 		InstancedActorLocationQuery.ForEachEntityChunk(Collection, ExecutionContext, [this, &WorldToLocalTranslation, &ManagerTransform](FMassExecutionContext& Context)
 			{
-				int32 NumEntities = Context.GetNumEntities();
 				TConstArrayView<FInstancedActorsFragment> InstancedActorFragments = Context.GetFragmentView<FInstancedActorsFragment>();
 				TConstArrayView<FTransformFragment> TransformsList = Context.GetFragmentView<FTransformFragment>();
 				check(TransformsList.GetTypeSize() == sizeof(FTransform));
 
 				// Re-build InstanceTransforms, being careful to put transforms back into the right index it was created from
-				for (int32 Index = 0; Index < NumEntities; ++Index)
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					FInstancedActorsInstanceIndex InstanceIndex = InstancedActorFragments[Index].InstanceIndex;
-					InstanceTransforms[InstanceIndex.GetIndex()] = TransformsList[Index].GetTransform();
+					FInstancedActorsInstanceIndex InstanceIndex = InstancedActorFragments[EntityIt].InstanceIndex;
+					InstanceTransforms[InstanceIndex.GetIndex()] = TransformsList[EntityIt].GetTransform();
 
 					checkf(UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransforms[InstanceIndex.GetIndex()]), TEXT("Found Mass entity with unexpected Scale 0 'invalid' transform"));
 

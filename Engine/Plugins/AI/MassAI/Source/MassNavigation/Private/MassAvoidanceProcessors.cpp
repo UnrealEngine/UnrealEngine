@@ -274,7 +274,6 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 	{
 		const float DeltaTime = Context.GetDeltaTimeSeconds();
 		const double CurrentTime = World->GetTimeSeconds();
-		const int32 NumEntities = Context.GetNumEntities();
 		
 		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
 		const TConstArrayView<FMassNavigationEdgesFragment> NavEdgesList = Context.GetFragmentView<FMassNavigationEdgesFragment>();
@@ -322,21 +321,21 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 		};
 		TArray<FCollider, TInlineAllocator<16>> Colliders;
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// @todo: this check should eventually be part of the query (i.e. only handle moving agents).
-			const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
+			const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
 			if (MoveTarget.GetCurrentAction() == EMassMovementAction::Animate || MoveTarget.GetCurrentAction() == EMassMovementAction::Stand)
 			{
 				continue;
 			}
 
-			FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
-			const FMassNavigationEdgesFragment& NavEdges = NavEdgesList[EntityIndex];
-			const FTransformFragment& Location = LocationList[EntityIndex];
-			const FMassVelocityFragment& Velocity = VelocityList[EntityIndex];
-			const FAgentRadiusFragment& RadiusFragement = RadiusList[EntityIndex];
-			FMassForceFragment& Force = ForceList[EntityIndex];
+			FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+			const FMassNavigationEdgesFragment& NavEdges = NavEdgesList[EntityIt];
+			const FTransformFragment& Location = LocationList[EntityIt];
+			const FMassVelocityFragment& Velocity = VelocityList[EntityIt];
+			const FAgentRadiusFragment& RadiusFragment = RadiusList[EntityIt];
+			FMassForceFragment& Force = ForceList[EntityIt];
 
 			// Smaller steering max accel makes the steering more "calm" but less opportunistic, may not find solution, or gets stuck.
 			// Max contact accel should be quite a big bigger than steering so that collision response is firm. 
@@ -346,7 +345,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 			const FVector AgentLocation = Location.GetTransform().GetTranslation();
 			const FVector AgentVelocity = FVector(Velocity.Value.X, Velocity.Value.Y, 0.);
 			
-			const FVector::FReal AgentRadius = RadiusFragement.Radius;
+			const FVector::FReal AgentRadius = RadiusFragment.Radius;
 			
 			FVector SteeringForce = Force.Value;
 
@@ -416,8 +415,8 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 			
 			if (!MoveTarget.bOffBoundaries && UE::MassAvoidance::Tweakables::bEnableEnvironmentAvoidance)
 			{
-				const FVector::FReal EnvironmentSeparationAgentRadius = (RadiusFragement.Radius * MovingAvoidanceParams.SeparationRadiusScale) - (NavEdges.bExtrudedEdges ? AgentRadius : 0);
-				const FVector::FReal EnvironmentPredictiveAvoidanceAgentRadius = (RadiusFragement.Radius * MovingAvoidanceParams.PredictiveAvoidanceRadiusScale) - (NavEdges.bExtrudedEdges ? AgentRadius : 0);
+				const FVector::FReal EnvironmentSeparationAgentRadius = (RadiusFragment.Radius * MovingAvoidanceParams.SeparationRadiusScale) - (NavEdges.bExtrudedEdges ? AgentRadius : 0);
+				const FVector::FReal EnvironmentPredictiveAvoidanceAgentRadius = (RadiusFragment.Radius * MovingAvoidanceParams.PredictiveAvoidanceRadiusScale) - (NavEdges.bExtrudedEdges ? AgentRadius : 0);
 				
 				const FVector DesiredAcceleration = UE::MassNavigation::ClampVector(SteeringForce, MaxSteerAccel);
 				const FVector DesiredVelocity = UE::MassNavigation::ClampVector(AgentVelocity + DesiredAcceleration * DeltaTime, MaximumSpeed);
@@ -668,8 +667,8 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 			//////////////////////////////////////////////////////////////////////////
 			// Avoid close agents
-			const FVector::FReal SeparationAgentRadius = RadiusFragement.Radius * MovingAvoidanceParams.SeparationRadiusScale;
-			const FVector::FReal PredictiveAvoidanceAgentRadius = RadiusFragement.Radius * MovingAvoidanceParams.PredictiveAvoidanceRadiusScale;
+			const FVector::FReal SeparationAgentRadius = RadiusFragment.Radius * MovingAvoidanceParams.SeparationRadiusScale;
+			const FVector::FReal PredictiveAvoidanceAgentRadius = RadiusFragment.Radius * MovingAvoidanceParams.PredictiveAvoidanceRadiusScale;
 
 			// Update desired velocity based on avoidance so far.
 			const FVector DesAcc = UE::MassNavigation::ClampVector(SteeringForce, MaxSteerAccel);
@@ -1012,7 +1011,6 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 	// Avoidance while standing
 	EntityQuery.ForEachEntityChunk(Context, [this, &EntityManager](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
 		const float DeltaTime = Context.GetDeltaTimeSeconds();
 
 		const TArrayView<FMassGhostLocationFragment> GhostList = Context.GetMutableFragmentView<FMassGhostLocationFragment>();
@@ -1047,26 +1045,26 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 		};
 		TArray<FSortedObstacle, TFixedAllocator<UE::MassAvoidance::MaxObstacleResults>> ClosestObstacles;
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// @todo: this check should eventually be part of the query.
-			const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
+			const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
 			if (MoveTarget.GetCurrentAction() != EMassMovementAction::Stand)
 			{
 				continue;
 			}
 			
-			FMassGhostLocationFragment& Ghost = GhostList[EntityIndex];
+			FMassGhostLocationFragment& Ghost = GhostList[EntityIt];
 			// Skip if the ghost is not valid for this movement action yet.
 			if (Ghost.IsValid(MoveTarget.GetCurrentActionID()) == false)
 			{
 				continue;
 			}
 
-			const FTransformFragment& Location = LocationList[EntityIndex];
-			const FAgentRadiusFragment& Radius = RadiusList[EntityIndex];
+			const FTransformFragment& Location = LocationList[EntityIt];
+			const FAgentRadiusFragment& Radius = RadiusList[EntityIt];
 
-			FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+			FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			const FVector AgentLocation = Location.GetTransform().GetTranslation();
 			const FVector::FReal AgentRadius = Radius.Radius;
 

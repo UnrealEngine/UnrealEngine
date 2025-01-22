@@ -30,12 +30,11 @@ void UMassSceneComponentLocationToMassTranslator::Execute(FMassEntityManager& En
 		const TConstArrayView<FMassSceneComponentWrapperFragment> ComponentList = Context.GetFragmentView<FMassSceneComponentWrapperFragment>();
 		const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int32 i = 0; i < NumEntities; ++i)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			if (const USceneComponent* AsComponent = ComponentList[i].Component.Get())
+			if (const USceneComponent* AsComponent = ComponentList[EntityIt].Component.Get())
 			{
-				LocationList[i].GetMutableTransform().SetLocation(AsComponent->GetComponentTransform().GetLocation() - FVector(0.f, 0.f, AsComponent->Bounds.BoxExtent.Z));
+				LocationList[EntityIt].GetMutableTransform().SetLocation(AsComponent->GetComponentTransform().GetLocation() - FVector(0.f, 0.f, AsComponent->Bounds.BoxExtent.Z));
 			}
 		}
 	});
@@ -69,12 +68,11 @@ void UMassSceneComponentLocationToActorTranslator::Execute(FMassEntityManager& E
 			const TConstArrayView<FMassSceneComponentWrapperFragment> ComponentList = Context.GetFragmentView<FMassSceneComponentWrapperFragment>();
 			const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 
-			const int32 NumEntities = Context.GetNumEntities();
-			for (int32 i = 0; i < NumEntities; ++i)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				if (USceneComponent* AsComponent = ComponentList[i].Component.Get())
+				if (USceneComponent* AsComponent = ComponentList[EntityIt].Component.Get())
 				{
-					AsComponent->SetWorldLocation(LocationList[i].GetTransform().GetLocation() + FVector(0.f, 0.f, AsComponent->Bounds.BoxExtent.Z));
+					AsComponent->SetWorldLocation(LocationList[EntityIt].GetTransform().GetLocation() + FVector(0.f, 0.f, AsComponent->Bounds.BoxExtent.Z));
 				}
 			}
 		});

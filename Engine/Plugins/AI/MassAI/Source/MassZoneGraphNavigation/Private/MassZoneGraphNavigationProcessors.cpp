@@ -45,18 +45,17 @@ void UMassZoneGraphLocationInitializer::Execute(FMassEntityManager& EntityManage
 	{
 		const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
-		const int32 NumEntities = Context.GetNumEntities();
 		const TArrayView<FMassZoneGraphLaneLocationFragment> LaneLocationList = Context.GetMutableFragmentView<FMassZoneGraphLaneLocationFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 		const FMassZoneGraphNavigationParameters& NavigationParams = Context.GetConstSharedFragment<FMassZoneGraphNavigationParameters>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FTransformFragment& Transform = TransformList[EntityIndex];
+			const FTransformFragment& Transform = TransformList[EntityIt];
 			const FVector& AgentLocation = Transform.GetTransform().GetLocation();
-			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
-			FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIndex];
+			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
+			FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIt];
 
 			const FVector QuerySize(NavigationParams.QueryRadius);
 			const FBox QueryBounds(AgentLocation - QuerySize, AgentLocation + QuerySize);
@@ -139,7 +138,6 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 	{
 		const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
-		const int32 NumEntities = Context.GetNumEntities();
 		const TArrayView<FMassZoneGraphShortPathFragment> ShortPathList = Context.GetMutableFragmentView<FMassZoneGraphShortPathFragment>();
 		const TArrayView<FMassZoneGraphLaneLocationFragment> LaneLocationList = Context.GetMutableFragmentView<FMassZoneGraphLaneLocationFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
@@ -149,13 +147,13 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 		const bool bHasVariableTick = (SimVariableTickList.Num() > 0);
 		const float WorldDeltaTime = Context.GetDeltaTimeSeconds();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FMassZoneGraphShortPathFragment& ShortPath = ShortPathList[EntityIndex];
-			FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIndex];
-			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
-			const float DeltaTime = bHasVariableTick ? SimVariableTickList[EntityIndex].DeltaTime : WorldDeltaTime;
+			FMassZoneGraphShortPathFragment& ShortPath = ShortPathList[EntityIt];
+			FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIt];
+			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+			const float DeltaTime = bHasVariableTick ? SimVariableTickList[EntityIt].DeltaTime : WorldDeltaTime;
 
 			bool bDisplayDebug = false;
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT // this will result in bDisplayDebug == false and disabling of all the vlogs below
@@ -172,7 +170,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 				const bool bWasDone = ShortPath.IsDone();
 
 				// Note: this should be in sync with the logic in apply velocity.
-				const bool bHasSteering = (bHasLOD == false) || (SimLODList[EntityIndex].LOD != EMassLOD::Off);
+				const bool bHasSteering = (bHasLOD == false) || (SimLODList[EntityIt].LOD != EMassLOD::Off);
 
 				if (!bHasSteering || !MoveTarget.bSteeringFallingBehind)
 				{
@@ -436,8 +434,6 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 
 	EntityQuery.ForEachEntityChunk(Context, [this, World](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
-
 		TConstArrayView<FMassZoneGraphCachedLaneFragment> CachedLaneList = Context.GetFragmentView<FMassZoneGraphCachedLaneFragment>();
 		TConstArrayView<FMassZoneGraphLaneLocationFragment> LaneLocationList = Context.GetFragmentView<FMassZoneGraphLaneLocationFragment>();
 		TConstArrayView<FMassMoveTargetFragment> MovementTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
@@ -447,14 +443,14 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 		TArray<FZoneGraphLinkedLane> LinkedLanes;
 		LinkedLanes.Reserve(4);	
 	
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassZoneGraphCachedLaneFragment& CachedLane = CachedLaneList[EntityIndex];
-			const FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIndex];
-			const FMassMoveTargetFragment& MovementTarget = MovementTargetList[EntityIndex];
-			FMassNavigationEdgesFragment& Edges = EdgesList[EntityIndex];
-			FMassLaneCacheBoundaryFragment& LaneCacheBoundary = LaneCacheBoundaryList[EntityIndex];
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+			const FMassZoneGraphCachedLaneFragment& CachedLane = CachedLaneList[EntityIt];
+			const FMassZoneGraphLaneLocationFragment& LaneLocation = LaneLocationList[EntityIt];
+			const FMassMoveTargetFragment& MovementTarget = MovementTargetList[EntityIt];
+			FMassNavigationEdgesFragment& Edges = EdgesList[EntityIt];
+			FMassLaneCacheBoundaryFragment& LaneCacheBoundary = LaneCacheBoundaryList[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			// First check if we moved enough for an update
 			const FVector::FReal DeltaDistSquared = FVector::DistSquared(MovementTarget.Center, LaneCacheBoundary.LastUpdatePosition);

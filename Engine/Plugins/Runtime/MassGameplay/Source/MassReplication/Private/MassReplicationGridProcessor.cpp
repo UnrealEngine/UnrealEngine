@@ -57,22 +57,21 @@ void UMassReplicationGridProcessor::Execute(FMassEntityManager& EntityManager, F
 	{
 		UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
 		FReplicationHashGrid2D& ReplicationGrid = ReplicationSubsystem.GetGridMutable();
-		const int32 NumEntities = Context.GetNumEntities();
 
 		TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 		TConstArrayView<FAgentRadiusFragment> RadiusList = Context.GetFragmentView<FAgentRadiusFragment>();
 		TArrayView<FMassReplicationGridCellLocationFragment> ReplicationCellLocationList = Context.GetMutableFragmentView<FMassReplicationGridCellLocationFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// Add to the grid
-			const FVector NewPos = LocationList[EntityIndex].GetTransform().GetLocation();
+			const FVector NewPos = LocationList[EntityIt].GetTransform().GetLocation();
 			// note that 0-radius is fine, the underlying THierarchicalHashGrid2D supports that just fine
-			const float Radius = RadiusList.IsEmpty() ? 0.f : RadiusList[EntityIndex].Radius;
+			const float Radius = RadiusList.IsEmpty() ? 0.f : RadiusList[EntityIt].Radius;
 
-			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
+			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 			const FBox NewBounds(NewPos - FVector(Radius, Radius, 0.f), NewPos + FVector(Radius, Radius, 0.f));
-			ReplicationCellLocationList[EntityIndex].CellLoc = ReplicationGrid.Add(EntityHandle, NewBounds);
+			ReplicationCellLocationList[EntityIt].CellLoc = ReplicationGrid.Add(EntityHandle, NewBounds);
 
 			Context.Defer().AddTag<FMassInReplicationGridTag>(EntityHandle);
 		}
@@ -82,27 +81,25 @@ void UMassReplicationGridProcessor::Execute(FMassEntityManager& EntityManager, F
 	{
 		UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
 		FReplicationHashGrid2D& ReplicationGrid = ReplicationSubsystem.GetGridMutable();
-		const int32 NumEntities = Context.GetNumEntities();
-
 		TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 		TConstArrayView<FAgentRadiusFragment> RadiusList = Context.GetFragmentView<FAgentRadiusFragment>();
 		TArrayView<FMassReplicationGridCellLocationFragment> ReplicationCellLocationList = Context.GetMutableFragmentView<FMassReplicationGridCellLocationFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// Update position in grid
-			const FVector NewPos = LocationList[EntityIndex].GetTransform().GetLocation();
+			const FVector NewPos = LocationList[EntityIt].GetTransform().GetLocation();
 			// note that 0-radius is fine, the underlying THierarchicalHashGrid2D supports that just fine
-			const float Radius = RadiusList.IsEmpty() ? 0.f : RadiusList[EntityIndex].Radius;
-			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
+			const float Radius = RadiusList.IsEmpty() ? 0.f : RadiusList[EntityIt].Radius;
+			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 			const FBox NewBounds(NewPos - FVector(Radius, Radius, 0.f), NewPos + FVector(Radius, Radius, 0.f));
-			ReplicationCellLocationList[EntityIndex].CellLoc = ReplicationGrid.Move(EntityHandle, ReplicationCellLocationList[EntityIndex].CellLoc, NewBounds);
+			ReplicationCellLocationList[EntityIt].CellLoc = ReplicationGrid.Move(EntityHandle, ReplicationCellLocationList[EntityIt].CellLoc, NewBounds);
 
 #if WITH_MASSGAMEPLAY_DEBUG && 0
 			const FDebugContext BaseDebugContext(this, LogMassReplication, nullptr, EntityHandle);
 			if (DebugIsSelected(EntityHandle))
 			{
-				FBox Box = ReplicationGrid.CalcCellBounds(ReplicationCellLocationList[EntityIndex].CellLoc);
+				FBox Box = ReplicationGrid.CalcCellBounds(ReplicationCellLocationList[EntityIt].CellLoc);
 				Box.Max.Z += 200.f;
 				DebugDrawBox(BaseDebugContext, Box, FColor::Yellow);
 			}
@@ -114,14 +111,13 @@ void UMassReplicationGridProcessor::Execute(FMassEntityManager& EntityManager, F
 	{
 		UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
 		FReplicationHashGrid2D& ReplicationGrid = ReplicationSubsystem.GetGridMutable();
-		const int32 NumEntities = Context.GetNumEntities();
 
 		TArrayView<FMassReplicationGridCellLocationFragment> ReplicationCellLocationList = Context.GetMutableFragmentView<FMassReplicationGridCellLocationFragment>();
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
-			ReplicationGrid.Remove(EntityHandle, ReplicationCellLocationList[EntityIndex].CellLoc);
-			ReplicationCellLocationList[EntityIndex].CellLoc = FReplicationHashGrid2D::FCellLocation();
+			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+			ReplicationGrid.Remove(EntityHandle, ReplicationCellLocationList[EntityIt].CellLoc);
+			ReplicationCellLocationList[EntityIt].CellLoc = FReplicationHashGrid2D::FCellLocation();
 
 			Context.Defer().RemoveTag<FMassInReplicationGridTag>(EntityHandle);
 		}
@@ -151,14 +147,13 @@ void UMassReplicationGridRemoverProcessor::Execute(FMassEntityManager& EntityMan
 	{
 		UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
 		FReplicationHashGrid2D& ReplicationGrid = ReplicationSubsystem.GetGridMutable();
-		const int32 NumEntities = Context.GetNumEntities();
 		const TArrayView<FMassReplicationGridCellLocationFragment> ReplicationCellLocationList = Context.GetMutableFragmentView<FMassReplicationGridCellLocationFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
-			ReplicationGrid.Remove(EntityHandle, ReplicationCellLocationList[EntityIndex].CellLoc);
-			ReplicationCellLocationList[EntityIndex].CellLoc = FReplicationHashGrid2D::FCellLocation();
+			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+			ReplicationGrid.Remove(EntityHandle, ReplicationCellLocationList[EntityIt].CellLoc);
+			ReplicationCellLocationList[EntityIt].CellLoc = FReplicationHashGrid2D::FCellLocation();
 		}
 	});
 }

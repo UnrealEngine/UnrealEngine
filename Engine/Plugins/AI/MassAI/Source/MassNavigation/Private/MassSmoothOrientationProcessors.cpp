@@ -51,17 +51,15 @@ void UMassSmoothOrientationProcessor::Execute(FMassEntityManager& EntityManager,
 
 		HighResEntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
 		{
-			const int32 NumEntities = Context.GetNumEntities();
-
 			const FMassSmoothOrientationParameters& OrientationParams = Context.GetConstSharedFragment<FMassSmoothOrientationParameters>();
 
 			const TConstArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
 			const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 			const TArrayView<FMassVelocityFragment> VelocityList = Context.GetMutableFragmentView<FMassVelocityFragment>();
 
-			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
+				const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
 
 				// Do not touch transform at all when animating
 				if (MoveTarget.GetCurrentAction() == EMassMovementAction::Animate)
@@ -69,8 +67,8 @@ void UMassSmoothOrientationProcessor::Execute(FMassEntityManager& EntityManager,
 					continue;
 				}
 
-				const FMassVelocityFragment& CurrentVelocity = VelocityList[EntityIndex];
-				FTransform& CurrentTransform = LocationList[EntityIndex].GetMutableTransform();
+				const FMassVelocityFragment& CurrentVelocity = VelocityList[EntityIt];
+				FTransform& CurrentTransform = LocationList[EntityIt].GetMutableTransform();
 				const FVector CurrentForward = CurrentTransform.GetRotation().GetForwardVector();
 				const FVector::FReal CurrentHeading = UE::MassNavigation::GetYawFromDirection(CurrentForward);
 
@@ -120,15 +118,13 @@ void UMassSmoothOrientationProcessor::Execute(FMassEntityManager& EntityManager,
 
 		LowResEntityQuery_Conditional.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 		{
-			const int32 NumEntities = Context.GetNumEntities();
-
 			const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
 
-			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				FTransform& CurrentTransform = LocationList[EntityIndex].GetMutableTransform();
-				const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
+				FTransform& CurrentTransform = LocationList[EntityIt].GetMutableTransform();
+				const FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
 
 				// Snap position to move target directly
 				CurrentTransform.SetRotation(FQuat::FindBetweenNormals(FVector::ForwardVector, MoveTarget.Forward));

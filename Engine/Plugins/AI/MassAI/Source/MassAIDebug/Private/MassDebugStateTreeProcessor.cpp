@@ -58,7 +58,6 @@ void UMassDebugStateTreeProcessor::Execute(FMassEntityManager& EntityManager, FM
 	EntityQuery.ForEachEntityChunk(Context, [this, Debugger, MassStateTreeSubsystem](FMassExecutionContext& Context)
 	{
 		const FMassEntityHandle SelectedEntity = Debugger->GetSelectedEntity();
-		const int32 NumEntities = Context.GetNumEntities();
 		const TConstArrayView<FMassStateTreeInstanceFragment> StateTreeInstanceList = Context.GetFragmentView<FMassStateTreeInstanceFragment>();
 		const FMassStateTreeSharedFragment& SharedStateTree = Context.GetConstSharedFragment<FMassStateTreeSharedFragment>();
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
@@ -71,16 +70,16 @@ void UMassDebugStateTreeProcessor::Execute(FMassEntityManager& EntityManager, FM
 			return;
 		}
 	
-		for (int32 i = 0; i < NumEntities; ++i)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassEntityHandle Entity = Context.GetEntity(i);
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			if (Entity != SelectedEntity && !UE::Mass::Debug::IsDebuggingEntity(Entity))
 			{
 				continue;
 			}
 			
-			const FMassStateTreeInstanceFragment& StateTreeInstance = StateTreeInstanceList[i];
+			const FMassStateTreeInstanceFragment& StateTreeInstance = StateTreeInstanceList[EntityIt];
 
 			FStateTreeInstanceData* InstanceData = MassStateTreeSubsystem->GetInstanceData(StateTreeInstance.InstanceHandle);
 			if (InstanceData == nullptr)
@@ -102,7 +101,7 @@ void UMassDebugStateTreeProcessor::Execute(FMassEntityManager& EntityManager, FM
 			const bool bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
 			if (bDisplayDebug)
 			{
-				const FTransformFragment& Transform = TransformList[i];
+				const FTransformFragment& Transform = TransformList[EntityIt];
 				
 				const FVector ZOffset(0,0,50);
 				const FVector Position = Transform.GetTransform().GetLocation() + ZOffset;

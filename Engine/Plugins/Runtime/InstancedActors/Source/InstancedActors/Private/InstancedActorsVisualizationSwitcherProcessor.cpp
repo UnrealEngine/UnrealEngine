@@ -38,16 +38,15 @@ void UInstancedActorsVisualizationSwitcherProcessor::Execute(FMassEntityManager&
 		check(RepresentationSubsystem);
 		checkSlow(RepresentationSubsystem->IsA<UInstancedActorsRepresentationSubsystem>());
 		FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
-	
-		const int32 NumEntities = Context.GetNumEntities();
+
 		TConstArrayView<FInstancedActorsMeshSwitchFragment> MeshSwitchFragments = Context.GetFragmentView<FInstancedActorsMeshSwitchFragment>();
 		TArrayView<FMassRepresentationFragment> RepresentationFragments = Context.GetMutableFragmentView<FMassRepresentationFragment>();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
-			const FInstancedActorsMeshSwitchFragment& MeshSwitchFragment = MeshSwitchFragments[EntityIndex];
-			FMassRepresentationFragment& RepresentationFragment = RepresentationFragments[EntityIndex];
+			const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+			const FInstancedActorsMeshSwitchFragment& MeshSwitchFragment = MeshSwitchFragments[EntityIt];
+			FMassRepresentationFragment& RepresentationFragment = RepresentationFragments[EntityIt];
 
 			SwitchEntityMeshDesc(ISMInfosView, RepresentationFragment, EntityHandle, MeshSwitchFragment.NewStaticMeshDescHandle);
 

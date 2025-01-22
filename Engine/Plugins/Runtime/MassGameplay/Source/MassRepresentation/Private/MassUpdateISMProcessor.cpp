@@ -44,16 +44,15 @@ void UMassUpdateISMProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 		const TArrayView<FMassRepresentationFragment> RepresentationList = Context.GetMutableFragmentView<FMassRepresentationFragment>();
 		const TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
 
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int32 EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FTransformFragment& TransformFragment = TransformList[EntityIdx];
-			const FMassRepresentationLODFragment& RepresentationLOD = RepresentationLODList[EntityIdx];
-			FMassRepresentationFragment& Representation = RepresentationList[EntityIdx];
+			const FTransformFragment& TransformFragment = TransformList[EntityIt];
+			const FMassRepresentationLODFragment& RepresentationLOD = RepresentationLODList[EntityIt];
+			FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
 
 			if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
 			{
-				UpdateISMTransform(Context.GetEntity(EntityIdx), ISMInfo[Representation.StaticMeshDescHandle.ToIndex()], TransformFragment.GetTransform(), Representation.PrevTransform, RepresentationLOD.LODSignificance, Representation.PrevLODSignificance);
+				UpdateISMTransform(Context.GetEntity(EntityIt), ISMInfo[Representation.StaticMeshDescHandle.ToIndex()], TransformFragment.GetTransform(), Representation.PrevTransform, RepresentationLOD.LODSignificance, Representation.PrevLODSignificance);
 			}
 			Representation.PrevTransform = TransformFragment.GetTransform();
 			Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;

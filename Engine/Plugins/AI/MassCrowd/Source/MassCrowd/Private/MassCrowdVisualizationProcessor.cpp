@@ -80,18 +80,17 @@ void UMassDebugCrowdVisualizationProcessor::Execute(FMassEntityManager& EntityMa
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayVisualType)
 
-		EntityQuery.ForEachEntityChunk(Context, [this](const FMassExecutionContext& Context)
+		EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FMassRepresentationFragment> VisualizationList = Context.GetFragmentView<FMassRepresentationFragment>();
 			const TConstArrayView<FMassActorFragment> ActorList = Context.GetFragmentView<FMassActorFragment>();
 			const TConstArrayView<FTransformFragment> EntityLocationList = Context.GetFragmentView<FTransformFragment>();
 
-			const int32 NumEntities = Context.GetNumEntities();
-			for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FTransformFragment& EntityLocation = EntityLocationList[EntityIdx];
-				const FMassRepresentationFragment& Visualization = VisualizationList[EntityIdx];
-				const FMassActorFragment& ActorInfo = ActorList[EntityIdx];
+				const FTransformFragment& EntityLocation = EntityLocationList[EntityIt];
+				const FMassRepresentationFragment& Visualization = VisualizationList[EntityIt];
+				const FMassActorFragment& ActorInfo = ActorList[EntityIt];
 				const int32 RepresentationTypeIdx = (int32)Visualization.CurrentRepresentation;
 				// Show replicated actors
 				if (ActorInfo.IsValid() && !ActorInfo.IsOwnedByMass())

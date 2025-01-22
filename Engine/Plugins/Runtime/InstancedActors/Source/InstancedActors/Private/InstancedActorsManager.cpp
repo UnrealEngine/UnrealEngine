@@ -949,12 +949,11 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, 
 
 					TConstArrayView<FInstancedActorsFragment> InstancedActorFragments = Context.GetFragmentView<FInstancedActorsFragment>();
 					TConstArrayView<FTransformFragment> TransformsFragments = Context.GetFragmentView<FTransformFragment>();
-					const int32 NumEntities = Context.GetNumEntities();
-					for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+					for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 					{
-						const FTransformFragment& TransformFragment = TransformsFragments[EntityIndex];
+						const FTransformFragment& TransformFragment = TransformsFragments[EntityIt];
 
-						const FInstancedActorsFragment& InstancedActorFragment = InstancedActorFragments[EntityIndex];
+						const FInstancedActorsFragment& InstancedActorFragment = InstancedActorFragments[EntityIt];
 						InstanceHandle.Index = InstancedActorFragment.InstanceIndex;
 
 						// Execute operation

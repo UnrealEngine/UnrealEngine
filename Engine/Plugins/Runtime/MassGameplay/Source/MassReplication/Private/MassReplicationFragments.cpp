@@ -38,11 +38,9 @@ void UMassNetworkIDFragmentInitializer::Execute(FMassEntityManager& EntityManage
 				UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
 
 				const TArrayView<FMassNetworkIDFragment> NetworkIDList = Context.GetMutableFragmentView<FMassNetworkIDFragment>();
-				const int32 NumEntities = Context.GetNumEntities();
-
-				for (int32 Idx = 0; Idx < NumEntities; ++Idx)
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					NetworkIDList[Idx].NetID = ReplicationSubsystem.GetNextAvailableMassNetID();
+					NetworkIDList[EntityIt].NetID = ReplicationSubsystem.GetNextAvailableMassNetID();
 				}
 			});
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE

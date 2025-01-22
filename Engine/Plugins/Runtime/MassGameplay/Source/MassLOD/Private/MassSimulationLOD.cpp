@@ -178,13 +178,13 @@ void UMassSimulationLODProcessor::Execute(FMassEntityManager& EntityManager, FMa
 		EntityQuerySetLODTag.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 		{
 			TConstArrayView<FMassSimulationLODFragment> SimulationLODFragments = Context.GetFragmentView<FMassSimulationLODFragment>();
-			const int32 NumEntities = Context.GetNumEntities();
-			for (int32 Index = 0; Index < NumEntities; ++Index)
+
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FMassSimulationLODFragment& EntityLOD = SimulationLODFragments[Index];
+				const FMassSimulationLODFragment& EntityLOD = SimulationLODFragments[EntityIt];
 				if (EntityLOD.PrevLOD != EntityLOD.LOD)
 				{
-					const FMassEntityHandle Entity = Context.GetEntity(Index);
+					const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 					UE::MassLOD::PushSwapTagsCommand(Context.Defer(), Entity, EntityLOD.PrevLOD, EntityLOD.LOD);
 				}
 			}

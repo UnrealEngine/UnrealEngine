@@ -125,22 +125,20 @@ namespace UE::InstancedActors::Debug
 					FMassExecutionContext Context = EntityManager.CreateExecutionContext(0);
 					DetailedLODEntityQuery.ForEachEntityChunk(Context, [World = InWorld](FMassExecutionContext& Context)
 						{
-							//const FMassEntityHandle SelectedEntity = Debugger->GetSelectedEntity();
-							const int32 NumEntities = Context.GetNumEntities();
 							const TConstArrayView<FMassActorFragment> ActorFragmentsList = Context.GetFragmentView<FMassActorFragment>();
 							const TArrayView<FMassRepresentationFragment> RepresentationsList = Context.GetMutableFragmentView<FMassRepresentationFragment>();
 							const UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
 
 							if (ensure(RepresentationSubsystem))
 							{
-								for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+								for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 								{
-									if (ActorFragmentsList[EntityIndex].IsValid())
+									if (ActorFragmentsList[EntityIt].IsValid())
 									{
 										continue;
 									}
 
-									FMassRepresentationFragment& Representation = RepresentationsList[EntityIndex];
+									FMassRepresentationFragment& Representation = RepresentationsList[EntityIt];
 
 									if (Representation.ActorSpawnRequestHandle.IsValid()
 										&& ensure(RepresentationSubsystem->GetActorSpawnerSubsystem()))
@@ -224,8 +222,6 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 	
 	auto ExecFunction = [this, Debugger, World = World, ReferenceLocation](FMassExecutionContext& Context)
 		{
-			//const FMassEntityHandle SelectedEntity = Debugger->GetSelectedEntity();
-			const int32 NumEntities = Context.GetNumEntities();
 			const TConstArrayView<FTransformFragment> TransformsList = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassActorFragment> ActorFragmentsList = Context.GetFragmentView<FMassActorFragment>();
 			const TConstArrayView<FMassRepresentationFragment> RepresentationsList = Context.GetFragmentView<FMassRepresentationFragment>();
@@ -233,18 +229,18 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 			const bool bFullyRepresented = !ActorFragmentsList.IsEmpty() && !RepresentationsList.IsEmpty() && RepresentationSubsystem;
 			const bool bDetailedLOD = (UE::InstancedActors::Debug::bDebugDrawAllEntities == false) || Context.DoesArchetypeHaveTag<FMassDistanceLODProcessorTag>();
 
-			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIndex);
-				const FTransformFragment& Transform = TransformsList[EntityIndex];
-				const FMassRepresentationFragment& Representation = RepresentationsList[EntityIndex];
+				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+				const FTransformFragment& Transform = TransformsList[EntityIt];
+				const FMassRepresentationFragment& Representation = RepresentationsList[EntityIt];
 
 				FVector Offset(0, 0, 150);
 				if (bFullyRepresented)
 				{
 					if (UE::InstancedActors::Debug::bDebugDrawMissingActors)
 					{
-						if (const AActor* RepresentationActor = ActorFragmentsList[EntityIndex].Get())
+						if (const AActor* RepresentationActor = ActorFragmentsList[EntityIt].Get())
 						{
 							DrawDebugSolidBox(World, RepresentationActor->GetActorLocation() + Offset, FVector(BoxSize), IsValid(RepresentationActor) ? FColor::Green : FColor::Red);
 						}

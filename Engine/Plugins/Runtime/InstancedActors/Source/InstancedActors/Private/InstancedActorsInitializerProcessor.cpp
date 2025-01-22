@@ -39,7 +39,7 @@ void InitInstanceFragments(UInstancedActorsData* InstanceData, int32& NextInstan
 	, const FTransform& ManagerTransform, FMassExecutionContext& Context, TArray<FMassEntityHandle>& InOutEntitiesToSignal)
 {
 	const int32 NumEntities = Context.GetNumEntities();
-	InOutEntitiesToSignal.Reserve(InOutEntitiesToSignal.Num() + Context.GetNumEntities());
+	InOutEntitiesToSignal.Reserve(InOutEntitiesToSignal.Num() + NumEntities);
 
 	TArrayView<FMassActorInstanceFragment> MassActorInstanceFragments = Context.GetMutableFragmentView<FMassActorInstanceFragment>();
 	TArrayView<FInstancedActorsFragment> InstancedActorFragments = Context.GetMutableFragmentView<FInstancedActorsFragment>();
@@ -55,12 +55,12 @@ void InitInstanceFragments(UInstancedActorsData* InstanceData, int32& NextInstan
 	}
 
 	AInstancedActorsManager& Manager = InstanceData->GetManagerChecked();
-	for (int32 Index = 0; Index < NumEntities; ++Index)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		FMassActorInstanceFragment& MassActorInstanceFragment = MassActorInstanceFragments[Index];
-		FInstancedActorsFragment& InstancedActorFragment = InstancedActorFragments[Index];
-		FTransformFragment& TransformFragment = TransformFragments[Index];
-		const FMassEntityHandle EntityHandle(Context.GetEntity(Index));
+		FMassActorInstanceFragment& MassActorInstanceFragment = MassActorInstanceFragments[EntityIt];
+		FInstancedActorsFragment& InstancedActorFragment = InstancedActorFragments[EntityIt];
+		FTransformFragment& TransformFragment = TransformFragments[EntityIt];
+		const FMassEntityHandle EntityHandle(Context.GetEntity(EntityIt));
 		InOutEntitiesToSignal.Add(EntityHandle);
 
 		if constexpr (bFilterInstanceTransforms)
@@ -87,7 +87,7 @@ void InitInstanceFragments(UInstancedActorsData* InstanceData, int32& NextInstan
 		// @todo make GuidFragments required if we decide to go with deterministic entity naming/guid-ing
 		if (GuidFragments.Num())
 		{
-			GuidFragments[Index].Guid.D = NextInstanceIndex;
+			GuidFragments[EntityIt].Guid.D = NextInstanceIndex;
 		}
 
 		// Convert to world space

@@ -40,16 +40,15 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		TArrayView<UHierarchicalInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
 		if (VisualDataISMCs.Num() > 0)
 		{
-			const int32 NumEntities = Context.GetNumEntities();
 			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FSimDebugVisFragment> DebugVisList = Context.GetFragmentView<FSimDebugVisFragment>();
 
-			for (int32 i = 0; i < NumEntities; ++i)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FSimDebugVisFragment& VisualComp = DebugVisList[i];
+				const FSimDebugVisFragment& VisualComp = DebugVisList[EntityIt];
 
 				// @todo: remove this code once the asset is exported with correct alignment SM_Mannequin.uasset
-				FTransform SMTransform = LocationList[i].GetTransform();
+				FTransform SMTransform = LocationList[EntityIt].GetTransform();
 				FQuat FromEngineToSM(FVector::UpVector, -HALF_PI);
 				SMTransform.SetRotation(FromEngineToSM * SMTransform.GetRotation());
 
@@ -99,14 +98,13 @@ void UMassProcessor_UpdateDebugVis::Execute(FMassEntityManager& EntityManager, F
 
 	EntityQuery.ForEachEntityChunk(Context, [&Debugger](FMassExecutionContext& Context)
 		{
-			const int32 NumEntities = Context.GetNumEntities();
 			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 			const TArrayView<FDataFragment_DebugVis> DebugVisList = Context.GetMutableFragmentView<FDataFragment_DebugVis>();
 			const TArrayView<FAgentRadiusFragment> RadiiList = Context.GetMutableFragmentView<FAgentRadiusFragment>();
 
-			for (int32 i = 0; i < NumEntities; ++i)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				Debugger.AddShape(DebugVisList[i].Shape, LocationList[i].GetTransform().GetLocation(), RadiiList[i].Radius);
+				Debugger.AddShape(DebugVisList[EntityIt].Shape, LocationList[EntityIt].GetTransform().GetLocation(), RadiiList[EntityIt].Radius);
 			}
 		});
 }

@@ -41,9 +41,9 @@ void UMassSimpleMovementProcessor::ConfigureQueries(const TSharedRef<FMassEntity
 	EntityQuery.SetChunkFilter(&FMassSimulationVariableTickChunkFragment::ShouldTickChunkThisFrame);
 }
 
-void UMassSimpleMovementProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+void UMassSimpleMovementProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
-	EntityQuery.ForEachEntityChunk(Context, ([this](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(ExecutionContext, ([this](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FMassVelocityFragment> VelocitiesList = Context.GetFragmentView<FMassVelocityFragment>();
 			const TArrayView<FTransformFragment> TransformsList = Context.GetMutableFragmentView<FTransformFragment>();
@@ -51,11 +51,11 @@ void UMassSimpleMovementProcessor::Execute(FMassEntityManager& EntityManager, FM
 			const bool bHasVariableTick = (SimVariableTickList.Num() > 0);
 			const float WorldDeltaTime = Context.GetDeltaTimeSeconds();
 		
-			for (int32 EntityIndex = 0; EntityIndex < Context.GetNumEntities(); ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FMassVelocityFragment& Velocity = VelocitiesList[EntityIndex];
-				FTransform& Transform = TransformsList[EntityIndex].GetMutableTransform();
-				const float DeltaTime = bHasVariableTick ? SimVariableTickList[EntityIndex].DeltaTime : WorldDeltaTime;
+				const FMassVelocityFragment& Velocity = VelocitiesList[EntityIt];
+				FTransform& Transform = TransformsList[EntityIt].GetMutableTransform();
+				const float DeltaTime = bHasVariableTick ? SimVariableTickList[EntityIt].DeltaTime : WorldDeltaTime;
 				Transform.SetTranslation(Transform.GetTranslation() + Velocity.Value * DeltaTime);
 			}
 		}));

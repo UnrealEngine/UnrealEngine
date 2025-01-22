@@ -46,11 +46,10 @@ void UMassEnvQueryGeneratorProcessor_MassEntityHandles::Execute(FMassEntityManag
 		EntityQuery.ForEachEntityChunk(Context, [&GeneratorData, &Items, &SearchRadius, &ContextPositions](FMassExecutionContext& ChunkContext)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragmentList = ChunkContext.GetFragmentView<FTransformFragment>();
-			const int32 NumEntities = ChunkContext.GetNumEntities();
-			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				FMassEntityHandle EntityHandle = ChunkContext.GetEntity(EntityIndex);
-				Items.Emplace(EntityHandle.Index, EntityHandle.SerialNumber, TransformFragmentList[EntityIndex].GetTransform());
+				FMassEntityHandle EntityHandle = ChunkContext.GetEntity(EntityIt);
+				Items.Emplace(EntityHandle.Index, EntityHandle.SerialNumber, TransformFragmentList[EntityIt].GetTransform());
 			}
 		});
 	}
@@ -60,10 +59,9 @@ void UMassEnvQueryGeneratorProcessor_MassEntityHandles::Execute(FMassEntityManag
 		EntityQuery.ForEachEntityChunk(Context, [&GeneratorData, &Items, &SearchRadiusSqr, &ContextPositions](FMassExecutionContext& ChunkContext)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragmentList = ChunkContext.GetFragmentView<FTransformFragment>();
-			const int32 NumEntities = ChunkContext.GetNumEntities();
-			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FTransformFragment& TransformFragment = TransformFragmentList[EntityIndex];
+				const FTransformFragment& TransformFragment = TransformFragmentList[EntityIt];
 				const FVector& EntityPosition = TransformFragment.GetTransform().GetTranslation();
 				for (const FVector& ContextPosition : ContextPositions)
 				{
@@ -71,8 +69,8 @@ void UMassEnvQueryGeneratorProcessor_MassEntityHandles::Execute(FMassEntityManag
 
 					if (ContextDistanceToEntitySqr <= SearchRadiusSqr)
 					{
-						FMassEntityHandle EntityHandle = ChunkContext.GetEntity(EntityIndex);
-						Items.Emplace(EntityHandle.Index, EntityHandle.SerialNumber, TransformFragmentList[EntityIndex].GetTransform());
+						FMassEntityHandle EntityHandle = ChunkContext.GetEntity(EntityIt);
+						Items.Emplace(EntityHandle.Index, EntityHandle.SerialNumber, TransformFragmentList[EntityIt].GetTransform());
 						break;
 					}
 				}

@@ -439,12 +439,11 @@ void TMassLODCalculator<FLODLogic>::CalculateLOD(FMassExecutionContext& Context,
 	}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
 		// Calculate the LOD purely upon distances
-		const TViewerInfoFragment& EntityViewersInfo = ViewersInfoList[EntityIdx];
-		TLODFragment& EntityLOD = LODList[EntityIdx];
+		const TViewerInfoFragment& EntityViewersInfo = ViewersInfoList[EntityIt];
+		TLODFragment& EntityLOD = LODList[EntityIt];
 		const float ClosestDistanceToFrustum = GetClosestDistanceToFrustum<bCalculateVisibility>(EntityViewersInfo, FLT_MAX);
 		const EMassVisibility PrevVisibility = GetVisibility<bCalculateVisibility>(EntityLOD, EMassVisibility::Max);
 		const bool bIsVisibleByAViewer = CalculateVisibility(PrevVisibility == EMassVisibility::CanBeSeen, ClosestDistanceToFrustum);
@@ -465,7 +464,7 @@ void TMassLODCalculator<FLODLogic>::CalculateLOD(FMassExecutionContext& Context,
 		// Do per viewer logic if asked for
 		if (bCalculateLODPerViewer || bCalculateVisibilityPerViewer)
 		{
-			const TPerViewerInfoFragment& EntityPerViewerInfo = PerViewerInfoList[EntityIdx];
+			const TPerViewerInfoFragment& EntityPerViewerInfo = PerViewerInfoList[EntityIt];
 
 			SetLODPerViewerNum<bCalculateLODPerViewer>(EntityLOD, Viewers.Num());
 			SetPrevLODPerViewerNum<bCalculateLODPerViewer>(EntityLOD, Viewers.Num());
@@ -676,16 +675,15 @@ void TMassLODCalculator<FLODLogic>::AdjustLODFromCount(FMassExecutionContext& Co
 	static_assert(!bCalculateVisibilityPerViewer || (FLODLogic::bDoVisibilityLogic && FLODLogic::bStoreInfoPerViewer), "FLODLogic must have bDoVisibilityLogic and bStoreInfoPerViewer enabled to calculate visibility per viewer.");
 	static_assert(!bMaximizeCountPerViewer || FLODLogic::bMaximizeCountPerViewer, "FLODLogic must have bMaximizeCountPerViewer enabled to maximize count per viewer.");
 
-	const int32 NumEntities = Context.GetNumEntities();
 	// Adjust LOD for each viewer and remember the new highest
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		const TViewerInfoFragment& EntityViewersInfo = ViewersInfoList[EntityIdx];
-		TLODFragment& EntityLOD = LODList[EntityIdx];
+		const TViewerInfoFragment& EntityViewersInfo = ViewersInfoList[EntityIt];
+		TLODFragment& EntityLOD = LODList[EntityIt];
 		EMassLOD::Type HighestViewerLOD = EMassLOD::Off;
 		if (bMaximizeCountPerViewer)
 		{
-			const TPerViewerInfoFragment& EntityPerViewerInfo = PerViewerInfoList[EntityIdx];
+			const TPerViewerInfoFragment& EntityPerViewerInfo = PerViewerInfoList[EntityIt];
 
 			for (int ViewerIdx = 0; ViewerIdx < Viewers.Num(); ++ViewerIdx)
 			{
@@ -759,10 +757,9 @@ template <typename FLODLogic>
 template <typename TLODFragment>
 void TMassLODCalculator<FLODLogic>::ForceOffLOD(FMassExecutionContext& Context, TArrayView<TLODFragment> LODList)
 {
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		TLODFragment& EntityLOD = LODList[EntityIdx];
+		TLODFragment& EntityLOD = LODList[EntityIt];
 
 		// Force off LOD
 		EntityLOD.PrevLOD = EntityLOD.LOD;
@@ -797,11 +794,10 @@ template <typename FLODLogic>
 template <typename TLODFragment, typename TTransformFragment>
 void TMassLODCalculator<FLODLogic>::DebugDisplayLOD(FMassExecutionContext& Context, TConstArrayView<TLODFragment> LODList, TConstArrayView<TTransformFragment> LocationList, UWorld* World)
 {
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		const TTransformFragment& EntityLocation = LocationList[EntityIdx];
-		const TLODFragment& EntityLOD = LODList[EntityIdx];
+		const TTransformFragment& EntityLocation = LocationList[EntityIt];
+		const TLODFragment& EntityLOD = LODList[EntityIt];
 		int32 LODIdx = (int32)EntityLOD.LOD;
 		DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 120.0f), FVector(25.0f), UE::MassLOD::LODColors[LODIdx]);
 	}
@@ -811,13 +807,12 @@ template <typename FLODLogic>
 template <typename TLODFragment, typename TTransformFragment>
 void TMassLODCalculator<FLODLogic>::DebugDisplaySignificantLOD(FMassExecutionContext& Context, TConstArrayView<TLODFragment> LODList, TConstArrayView<TTransformFragment> LocationList, UWorld* World, const float MaxLODSignificance)
 {
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		const TLODFragment& EntityLOD = LODList[EntityIdx];
+		const TLODFragment& EntityLOD = LODList[EntityIt];
 		if (EntityLOD.LODSignificance <= MaxLODSignificance)
 		{
-			const TTransformFragment& EntityLocation = LocationList[EntityIdx];
+			const TTransformFragment& EntityLocation = LocationList[EntityIt];
 			int32 LODIdx = (int32)EntityLOD.LOD;
 			DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 120.0f), FVector(25.0f), UE::MassLOD::LODColors[LODIdx]);
 		}
@@ -829,13 +824,12 @@ template <typename TLODFragment, typename TTransformFragment>
 void TMassLODCalculator<FLODLogic>::VisLogLOD(FMassExecutionContext& Context, TConstArrayView<TLODFragment> LODList, TConstArrayView<TTransformFragment> LocationList, UObject* LogOwner)
 {
 #if ENABLE_VISUAL_LOG
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		const TTransformFragment& EntityLocation = LocationList[EntityIdx];
-		const TLODFragment& EntityLOD = LODList[EntityIdx];
+		const TTransformFragment& EntityLocation = LocationList[EntityIt];
+		const TLODFragment& EntityLOD = LODList[EntityIt];
 		int32 LODIdx = (int32)EntityLOD.LOD;
-		UE_VLOG_LOCATION(LogOwner, LogMassLOD, Verbose, EntityLocation.GetTransform().GetLocation(), 20.0f, UE::MassLOD::LODColors[LODIdx], TEXT("%s %d"), *Context.GetEntity(EntityIdx).DebugGetDescription(), LODIdx);
+		UE_VLOG_LOCATION(LogOwner, LogMassLOD, Verbose, EntityLocation.GetTransform().GetLocation(), 20.0f, UE::MassLOD::LODColors[LODIdx], TEXT("%s %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), LODIdx);
 	}
 #endif
 }
@@ -845,15 +839,14 @@ template <typename TLODFragment, typename TTransformFragment>
 void TMassLODCalculator<FLODLogic>::VisLogSignificantLOD(FMassExecutionContext& Context, TConstArrayView<TLODFragment> LODList, TConstArrayView<TTransformFragment> LocationList, UObject* LogOwner, const float MaxLODSignificance)
 {
 #if ENABLE_VISUAL_LOG
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
-		const TLODFragment& EntityLOD = LODList[EntityIdx];
+		const TLODFragment& EntityLOD = LODList[EntityIt];
 		if (EntityLOD.LODSignificance <= MaxLODSignificance)
 		{
-			const TTransformFragment& EntityLocation = LocationList[EntityIdx];
+			const TTransformFragment& EntityLocation = LocationList[EntityIt];
 			int32 LODIdx = (int32)EntityLOD.LOD;
-			UE_VLOG_LOCATION(LogOwner, LogMassLOD, Verbose, EntityLocation.GetTransform().GetLocation(), 20, UE::MassLOD::LODColors[LODIdx], TEXT("%s %d"), *Context.GetEntity(EntityIdx).DebugGetDescription(), LODIdx);
+			UE_VLOG_LOCATION(LogOwner, LogMassLOD, Verbose, EntityLocation.GetTransform().GetLocation(), 20, UE::MassLOD::LODColors[LODIdx], TEXT("%s %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), LODIdx);
 		}
 	}
 #endif

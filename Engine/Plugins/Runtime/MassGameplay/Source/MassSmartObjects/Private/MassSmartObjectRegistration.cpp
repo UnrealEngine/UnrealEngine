@@ -31,12 +31,12 @@ void UMassSmartObjectInitializerBase::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery.AddRequirement<FSmartObjectRegistrationFragment>(EMassFragmentAccess::ReadWrite);
 }
 
-void UMassSmartObjectInitializerBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+void UMassSmartObjectInitializerBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
-	UMassSignalSubsystem& SignalSubsystem = Context.GetMutableSubsystemChecked<UMassSignalSubsystem>();
+	UMassSignalSubsystem& SignalSubsystem = ExecutionContext.GetMutableSubsystemChecked<UMassSignalSubsystem>();
 	TArray<FMassEntityHandle> EntitiesToSignal;
 
-	EntityQuery.ForEachEntityChunk(Context,[&EntitiesToSignal](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(ExecutionContext,[&EntitiesToSignal](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FMassActorInstanceFragment> InstancedActorFragments = Context.GetFragmentView<FMassActorInstanceFragment>();
 		const TArrayView<FSmartObjectRegistrationFragment> RegistrationFragments = Context.GetMutableFragmentView<FSmartObjectRegistrationFragment>();
@@ -44,10 +44,10 @@ void UMassSmartObjectInitializerBase::Execute(FMassEntityManager& EntityManager,
 		const int32 NumEntities = Context.GetNumEntities();
 		EntitiesToSignal.Reserve(EntitiesToSignal.Num() + NumEntities);
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FSmartObjectRegistrationFragment& RegistrationFragment = RegistrationFragments[EntityIndex];
-			const FMassActorInstanceFragment& InstancedActorFragment = InstancedActorFragments[EntityIndex];
+			FSmartObjectRegistrationFragment& RegistrationFragment = RegistrationFragments[EntityIt];
+			const FMassActorInstanceFragment& InstancedActorFragment = InstancedActorFragments[EntityIt];
 
 			checkf(!RegistrationFragment.Handle.IsValid(), TEXT("Should create smartobject only once."))
 			if (RegistrationFragment.Asset.Get() == nullptr)
@@ -60,7 +60,7 @@ void UMassSmartObjectInitializerBase::Execute(FMassEntityManager& EntityManager,
 				continue;
 			}
 
-			EntitiesToSignal.Add(Context.GetEntity(EntityIndex));
+			EntitiesToSignal.Add(Context.GetEntity(EntityIt));
 		}
 	});
 
@@ -86,18 +86,18 @@ void UMassSmartObjectDeinitializerBase::ConfigureQueries(const TSharedRef<FMassE
 	ProcessorRequirements.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
-void UMassSmartObjectDeinitializerBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+void UMassSmartObjectDeinitializerBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
-	UMassSignalSubsystem& SignalSubsystem = Context.GetMutableSubsystemChecked<UMassSignalSubsystem>();
+	UMassSignalSubsystem& SignalSubsystem = ExecutionContext.GetMutableSubsystemChecked<UMassSignalSubsystem>();
 	TArray<FMassEntityHandle> EntitiesToSignal;
 
-	EntityQuery.ForEachEntityChunk(Context, [&EntitiesToSignal](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(ExecutionContext, [&EntitiesToSignal](FMassExecutionContext& Context)
 	{
 		const int32 NumEntities = Context.GetNumEntities();
 		EntitiesToSignal.Reserve(EntitiesToSignal.Num() + NumEntities);
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			EntitiesToSignal.Add(Context.GetEntity(EntityIndex));
+			EntitiesToSignal.Add(Context.GetEntity(EntityIt));
 		}
 	});
 	
@@ -188,12 +188,11 @@ void UMassActiveSmartObjectSignalProcessor::SignalEntities(FMassEntityManager& E
 		const TConstArrayView<FMassActorInstanceFragment> InstancedActorFragments = Context.GetFragmentView<FMassActorInstanceFragment>();
 		const TArrayView<FSmartObjectRegistrationFragment> RegistrationFragments = Context.GetMutableFragmentView<FSmartObjectRegistrationFragment>();
 
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FSmartObjectRegistrationFragment& RegistrationFragment = RegistrationFragments[EntityIndex];
-			const FMassActorInstanceFragment& InstancedActorFragment = InstancedActorFragments[EntityIndex];
-			const FTransformFragment& TransformFragment = TransformFragments[EntityIndex];
+			FSmartObjectRegistrationFragment& RegistrationFragment = RegistrationFragments[EntityIt];
+			const FMassActorInstanceFragment& InstancedActorFragment = InstancedActorFragments[EntityIt];
+			const FTransformFragment& TransformFragment = TransformFragments[EntityIt];
 
 			// Creation
 			if (!RegistrationFragment.Handle.IsValid() && InstancedActorFragment.Handle.IsValid())
@@ -222,10 +221,9 @@ void UMassActiveSmartObjectSignalProcessor::SignalEntities(FMassEntityManager& E
 		USmartObjectSubsystem& Subsystem = Context.GetMutableSubsystemChecked<USmartObjectSubsystem>();
 		const TArrayView<FSmartObjectRegistrationFragment> RegistrationFragments = Context.GetMutableFragmentView<FSmartObjectRegistrationFragment>();
 
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FSmartObjectRegistrationFragment& RegistrationFragment = RegistrationFragments[EntityIndex];
+			FSmartObjectRegistrationFragment& RegistrationFragment = RegistrationFragments[EntityIt];
 
 			if (RegistrationFragment.Handle.IsValid())
 			{

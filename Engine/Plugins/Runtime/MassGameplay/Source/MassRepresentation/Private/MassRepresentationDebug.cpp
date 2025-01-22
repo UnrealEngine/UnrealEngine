@@ -36,14 +36,13 @@ namespace UE::Mass::Representation::Debug
 	void DebugDisplayRepresentation(FMassExecutionContext& Context, TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList, TConstArrayView<FMassRepresentationFragment> RepresentationList, TConstArrayView<FTransformFragment> LocationList, UWorld* World)
 	{
 #if UE_ENABLE_DEBUG_DRAWING
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassRepresentationLODFragment& RepresentationLOD = RepresentationLODList[EntityIdx];
+			const FMassRepresentationLODFragment& RepresentationLOD = RepresentationLODList[EntityIt];
 			if (RepresentationLOD.LODSignificance <= UE::Mass::Representation::Debug::DebugRepresentationMaxSignificance)
 			{
-				const FMassRepresentationFragment& Representation = RepresentationList[EntityIdx];
-				const FTransformFragment& EntityLocation = LocationList[EntityIdx];
+				const FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
+				const FTransformFragment& EntityLocation = LocationList[EntityIt];
 				int32 CurrentRepresentationIdx = (int32)Representation.CurrentRepresentation;
 				DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 150.0f), FVector(25.0f), UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx]);
 			}
@@ -54,19 +53,18 @@ namespace UE::Mass::Representation::Debug
 	void VisLogRepresentation(FMassExecutionContext& Context, TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList, TConstArrayView<FMassRepresentationFragment> RepresentationList, TConstArrayView<FTransformFragment> LocationList, UObject* LogOwner)
 	{
 #if ENABLE_VISUAL_LOG
-		const int32 NumEntities = Context.GetNumEntities();
-		for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FMassRepresentationLODFragment& RepresentationLOD = RepresentationLODList[EntityIdx];
+			const FMassRepresentationLODFragment& RepresentationLOD = RepresentationLODList[EntityIt];
 			if (RepresentationLOD.LODSignificance <= UE::Mass::Representation::Debug::DebugRepresentationMaxSignificance)
 			{
-				const FTransformFragment& EntityLocation = LocationList[EntityIdx];
-				const FMassRepresentationFragment& Representation = RepresentationList[EntityIdx];
+				const FTransformFragment& EntityLocation = LocationList[EntityIt];
+				const FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
 				int32 CurrentRepresentationIdx = (int32)Representation.CurrentRepresentation;
 				int32 PrevRepresentationIdx = (int32)Representation.PrevRepresentation;
 				// Add 20cm +Z offset to draw above mass.debug.RepresentationLOD so they can be viewed together
-				UE_CVLOG_LOCATION(Representation.CurrentRepresentation == Representation.PrevRepresentation, LogOwner, LogMassRepresentation, Verbose, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx], TEXT("%s %d"), *Context.GetEntity(EntityIdx).DebugGetDescription(), CurrentRepresentationIdx);
-				UE_CVLOG_LOCATION(Representation.CurrentRepresentation != Representation.PrevRepresentation, LogOwner, LogMassRepresentation, Verbose, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx], TEXT("%s %d -> %d"), *Context.GetEntity(EntityIdx).DebugGetDescription(), PrevRepresentationIdx, CurrentRepresentationIdx);
+				UE_CVLOG_LOCATION(Representation.CurrentRepresentation == Representation.PrevRepresentation, LogOwner, LogMassRepresentation, Verbose, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx], TEXT("%s %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), CurrentRepresentationIdx);
+				UE_CVLOG_LOCATION(Representation.CurrentRepresentation != Representation.PrevRepresentation, LogOwner, LogMassRepresentation, Verbose, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx], TEXT("%s %d -> %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), PrevRepresentationIdx, CurrentRepresentationIdx);
 			}
 		}
 #endif // ENABLE_VISUAL_LOG

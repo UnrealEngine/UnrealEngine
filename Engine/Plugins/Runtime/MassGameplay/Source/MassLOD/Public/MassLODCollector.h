@@ -92,14 +92,13 @@ void TMassLODCollector<FLODLogic>::CollectLODInfo(FMassExecutionContext& Context
 												  TArrayView<TPerViewerInfoFragment> PerViewerInfoList)
 {
 	static TPerViewerInfoFragment DummyFragment;
-	const int32 NumEntities = Context.GetNumEntities();
-	for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
 		float ClosestViewerDistanceSq = FLT_MAX;
 		float ClosestDistanceToFrustum = FLT_MAX;
-		const TTransformFragment& EntityTransform = TransformList[EntityIdx];
-		TViewerInfoFragment& EntityViewerInfo = ViewersInfoList[EntityIdx];
-		TPerViewerInfoFragment& EntityInfoPerViewer = FLODLogic::bStoreInfoPerViewer ? PerViewerInfoList[EntityIdx] : DummyFragment;
+		const TTransformFragment& EntityTransform = TransformList[EntityIt];
+		TViewerInfoFragment& EntityViewerInfo = ViewersInfoList[EntityIt];
+		TPerViewerInfoFragment& EntityInfoPerViewer = FLODLogic::bStoreInfoPerViewer ? PerViewerInfoList[EntityIt] : DummyFragment;
 
 		SetDistanceToViewerSqNum<bCollectDistancePerViewer>(EntityInfoPerViewer, Viewers.Num());
 		SetDistanceToFrustumNum<bCollectDistanceToFrustumPerViewer>(EntityInfoPerViewer, Viewers.Num());

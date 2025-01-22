@@ -275,12 +275,11 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 						const TArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetMutableFragmentView<FMassReplicationLODFragment>();
 						TArrayView<FMassReplicatedAgentFragment> ReplicatedAgentList = Context.GetMutableFragmentView<FMassReplicatedAgentFragment>();
 
-						const int32 NumEntities = Context.GetNumEntities();
-						for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+						for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 						{
-							FMassEntityHandle EntityHandle = Context.GetEntity(EntityIdx);
-							FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIdx];
-							FMassReplicationLODFragment& LODFragment = ViewerLODList[EntityIdx];
+							FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+							FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIt];
+							FMassReplicationLODFragment& LODFragment = ViewerLODList[EntityIt];
 
 							if (FMassReplicatedAgentData* AgentData = ClientReplicationInfo.AgentsData.Find(EntityHandle))
 							{
@@ -367,11 +366,10 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 					{
 						TArrayView<FMassReplicatedAgentFragment> ReplicatedAgentList = Context.GetMutableFragmentView<FMassReplicatedAgentFragment>();
 
-						const int32 NumEntities = Context.GetNumEntities();
-						for (int EntityIdx = 0; EntityIdx < NumEntities; EntityIdx++)
+						for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 						{
-							FMassEntityHandle EntityHandle = Context.GetEntity(EntityIdx);
-							FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIdx];
+							FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+							FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIt];
 							ClientReplicationInfo.AgentsData.Add(EntityHandle, AgentFragment.AgentData);
 						}
 					});

@@ -38,15 +38,13 @@ void UMassCharacterMovementToMassTranslator::Execute(FMassEntityManager& EntityM
 		const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FMassVelocityFragment> VelocityList = Context.GetMutableFragmentView<FMassVelocityFragment>();
 
-		const int32 NumEntities = Context.GetNumEntities();
-		
-		for (int32 i = 0; i < NumEntities; ++i)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			if (const UCharacterMovementComponent* AsMovementComponent = ComponentList[i].Component.Get())
+			if (const UCharacterMovementComponent* AsMovementComponent = ComponentList[EntityIt].Component.Get())
 			{
-				LocationList[i].GetMutableTransform().SetLocation(AsMovementComponent->GetActorNavLocation());
+				LocationList[EntityIt].GetMutableTransform().SetLocation(AsMovementComponent->GetActorNavLocation());
 				
-				VelocityList[i].Value = AsMovementComponent->Velocity;
+				VelocityList[EntityIt].Value = AsMovementComponent->Velocity;
 			}
 		}
 	});
@@ -78,14 +76,12 @@ void UMassCharacterMovementToActorTranslator::Execute(FMassEntityManager& Entity
 	{
 		const TArrayView<FCharacterMovementComponentWrapperFragment> ComponentList = Context.GetMutableFragmentView<FCharacterMovementComponentWrapperFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
-		
-		const int32 NumEntities = Context.GetNumEntities();
 
-		for (int32 i = 0; i < NumEntities; ++i)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			if (UCharacterMovementComponent* AsMovementComponent = ComponentList[i].Component.Get())
+			if (UCharacterMovementComponent* AsMovementComponent = ComponentList[EntityIt].Component.Get())
 			{
-				AsMovementComponent->RequestDirectMove(VelocityList[i].Value, /*bForceMaxSpeed=*/false);
+				AsMovementComponent->RequestDirectMove(VelocityList[EntityIt].Value, /*bForceMaxSpeed=*/false);
 			}
 		}
 	});
@@ -117,15 +113,13 @@ void UMassCharacterOrientationToMassTranslator::Execute(FMassEntityManager& Enti
 		const TConstArrayView<FCharacterMovementComponentWrapperFragment> ComponentList = Context.GetFragmentView<FCharacterMovementComponentWrapperFragment>();
 		const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
 
-		const int32 NumEntities = Context.GetNumEntities();
-		
-		for (int32 i = 0; i < NumEntities; ++i)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			if (const UCharacterMovementComponent* AsMovementComponent = ComponentList[i].Component.Get())
+			if (const UCharacterMovementComponent* AsMovementComponent = ComponentList[EntityIt].Component.Get())
 			{
 				if (AsMovementComponent->UpdatedComponent != nullptr)
 				{
-					LocationList[i].GetMutableTransform().SetRotation(AsMovementComponent->UpdatedComponent->GetComponentTransform().GetRotation());
+					LocationList[EntityIt].GetMutableTransform().SetRotation(AsMovementComponent->UpdatedComponent->GetComponentTransform().GetRotation());
 				}
 			}
 		}
@@ -159,16 +153,14 @@ void UMassCharacterOrientationToActorTranslator::Execute(FMassEntityManager& Ent
 	{
 		const TArrayView<FCharacterMovementComponentWrapperFragment> ComponentList = Context.GetMutableFragmentView<FCharacterMovementComponentWrapperFragment>();
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
-		
-		const int32 NumEntities = Context.GetNumEntities();
 
-		for (int32 i = 0; i < NumEntities; ++i)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			if (UCharacterMovementComponent* AsMovementComponent = ComponentList[i].Component.Get())
+			if (UCharacterMovementComponent* AsMovementComponent = ComponentList[EntityIt].Component.Get())
 			{
 				if (AsMovementComponent->UpdatedComponent != nullptr)
 				{
-					const FTransformFragment& Transform = TransformList[i];
+					const FTransformFragment& Transform = TransformList[EntityIt];
 					AsMovementComponent->bOrientRotationToMovement = false;
 					AsMovementComponent->UpdatedComponent->SetWorldRotation(Transform.GetTransform().GetRotation());
 				}

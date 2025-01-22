@@ -80,7 +80,6 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 {
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
-		const int32 NumEntities = Context.GetNumEntities();
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
 		const TArrayView<FMassVelocityFragment> VelocityList = Context.GetMutableFragmentView<FMassVelocityFragment>();
@@ -95,16 +94,16 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 		const FVector::FReal SteerK = 1. / MovingSteeringParams.ReactionTime;
 		const float DeltaTime = Context.GetDeltaTimeSeconds();
 
-		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			const FTransformFragment& TransformFragment = TransformList[EntityIndex];
-			FMassSteeringFragment& Steering = SteeringList[EntityIndex];
-			FMassStandingSteeringFragment& StandingSteering = StandingSteeringList[EntityIndex];
-			FMassGhostLocationFragment& Ghost = GhostList[EntityIndex];
-			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
-			FMassForceFragment& Force = ForceList[EntityIndex];
-			FMassVelocityFragment& Velocity = VelocityList[EntityIndex];
-			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+			const FTransformFragment& TransformFragment = TransformList[EntityIt];
+			FMassSteeringFragment& Steering = SteeringList[EntityIt];
+			FMassStandingSteeringFragment& StandingSteering = StandingSteeringList[EntityIt];
+			FMassGhostLocationFragment& Ghost = GhostList[EntityIt];
+			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIt];
+			FMassForceFragment& Force = ForceList[EntityIt];
+			FMassVelocityFragment& Velocity = VelocityList[EntityIt];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			const FTransform& Transform = TransformFragment.GetTransform();;
 
