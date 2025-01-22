@@ -14,7 +14,14 @@ enum class ECustomizableObjectAutomaticLODStrategy : uint8
 	Inherited = 0 UMETA(DisplayName = "Inherit from parent component"),
 	// Don't try to generate LODs automatically for the child nodes. Only the ones tha explicitely define them will be used.
 	Manual = 1 UMETA(DisplayName = "Only manually created LODs"),
-	// Try to generate the same material structure than LOd 0 if the source meshes have LODs.
+	/** Automatic LODs from Mesh will try to replicate the explicit graph connections to higher LODs.
+	 *
+	 * For example, given a Mesh with n LODs connected to a Component m-th LOD, LODs m1, m2... will be automatically connected
+	 * using Mesh LODs n1, n2.
+	 *
+	 * Note: If the mesh section is disabled at LOD 'n' or doesn't exist, it will not be added from that LOD onwards.
+	 * Note: If the mesh section uses a different MaterialSlot at LOD 'n', it will not be added from that LOD onwards.
+	 */
 	AutomaticFromMesh = 2 UMETA(DisplayName = "Automatic from mesh")
 };
 
