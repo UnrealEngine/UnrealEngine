@@ -1519,9 +1519,10 @@ public:
 			PrepareOldStructForReinstancing();
 		}
 
-		if (UObjectRedirector* StructRedirector = CreatePythonTypeLegacyRedirector(PyUtil::GetCleanTypename(PyType), FTopLevelAssetPath(NewStruct->GetOuter()->GetFName(), *StructName)))
+		NewStruct->StructRedirector = CreatePythonTypeLegacyRedirector(PyUtil::GetCleanTypename(PyType), FTopLevelAssetPath(NewStruct->GetOuter()->GetFName(), *StructName));
+		if (NewStruct->StructRedirector)
 		{
-			StructRedirector->DestinationObject = NewStruct;
+			NewStruct->StructRedirector->DestinationObject = NewStruct;
 		}
 		NewStruct->Rename(*StructName, nullptr, REN_DontCreateRedirectors);
 
@@ -1629,6 +1630,14 @@ private:
 	UPythonGeneratedStruct* OldStruct;
 	UPythonGeneratedStruct* NewStruct;
 };
+
+void UPythonGeneratedStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPythonGeneratedStruct* This = CastChecked<UPythonGeneratedStruct>(InThis);
+	Collector.AddReferencedObject(This->StructRedirector, This);
+}
 
 void UPythonGeneratedStruct::PostRename(UObject* OldOuter, const FName OldName)
 {

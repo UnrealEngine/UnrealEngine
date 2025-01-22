@@ -1421,9 +1421,10 @@ public:
 		}
 
 		Py_BEGIN_ALLOW_THREADS
-		if (UObjectRedirector* ClassRedirector = CreatePythonTypeLegacyRedirector(PyUtil::GetCleanTypename(PyType), FTopLevelAssetPath(NewClass->GetOuter()->GetFName(), *ClassName)))
+		NewClass->ClassRedirector = CreatePythonTypeLegacyRedirector(PyUtil::GetCleanTypename(PyType), FTopLevelAssetPath(NewClass->GetOuter()->GetFName(), *ClassName));
+		if (NewClass->ClassRedirector)
 		{
-			ClassRedirector->DestinationObject = NewClass;
+			NewClass->ClassRedirector->DestinationObject = NewClass;
 		}
 		NewClass->Rename(*ClassName, nullptr, REN_DontCreateRedirectors);
 
@@ -1969,6 +1970,14 @@ private:
 	UPythonGeneratedClass* OldClass;
 	UPythonGeneratedClass* NewClass;
 };
+
+void UPythonGeneratedClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPythonGeneratedClass* This = CastChecked<UPythonGeneratedClass>(InThis);
+	Collector.AddReferencedObject(This->ClassRedirector, This);
+}
 
 void UPythonGeneratedClass::PostRename(UObject* OldOuter, const FName OldName)
 {

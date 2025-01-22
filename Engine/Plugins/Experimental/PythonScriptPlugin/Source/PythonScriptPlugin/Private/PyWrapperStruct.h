@@ -11,6 +11,8 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "PyWrapperStruct.generated.h"
 
+class UObjectRedirector;
+
 #if WITH_PYTHON
 
 /** Python type for FPyWrapperStruct */
@@ -380,6 +382,7 @@ class UPythonGeneratedStruct final : public UScriptStruct, public IPythonResourc
 
 public:
 	//~ UObject interface
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	virtual void BeginDestroy() override;
 	virtual bool IsAsset() const override
@@ -411,6 +414,8 @@ private:
 
 	/** Meta-data for this generated struct that is applied to the Python type */
 	FPyWrapperStructMetaData PyMetaData;
+
+	TObjectPtr<UObjectRedirector> StructRedirector;
 
 	friend class FPythonGeneratedStructBuilder;
 

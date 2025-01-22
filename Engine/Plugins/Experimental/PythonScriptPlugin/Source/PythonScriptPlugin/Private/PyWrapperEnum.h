@@ -6,6 +6,8 @@
 #include "UObject/Class.h"
 #include "PyWrapperEnum.generated.h"
 
+class UObjectRedirector;
+
 #if WITH_PYTHON
 
 /** Python type for FPyWrapperEnum */
@@ -121,6 +123,7 @@ class UPythonGeneratedEnum final : public UEnum, public IPythonResourceOwner
 
 public:
 	//~ UObject interface
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	virtual void BeginDestroy() override;
 	virtual bool IsAsset() const override
 	{
@@ -161,6 +164,8 @@ private:
 
 	/** Meta-data for this generated enum that is applied to the Python type */
 	FPyWrapperEnumMetaData PyMetaData;
+
+	TObjectPtr<UObjectRedirector> EnumRedirector;
 
 	friend class FPythonGeneratedEnumBuilder;
 

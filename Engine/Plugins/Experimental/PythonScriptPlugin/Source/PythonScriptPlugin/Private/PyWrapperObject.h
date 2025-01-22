@@ -8,6 +8,8 @@
 #include "UObject/PropertyAccessUtil.h"
 #include "PyWrapperObject.generated.h"
 
+class UObjectRedirector;
+
 #if WITH_PYTHON
 
 /** Python type for FPyWrapperObject */
@@ -192,6 +194,7 @@ class UPythonGeneratedClass final : public UClass, public IPythonResourceOwner
 
 public:
 	//~ UObject interface
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	virtual void BeginDestroy() override;
 	virtual bool IsAsset() const override
@@ -237,6 +240,8 @@ private:
 
 	/** Meta-data for this generated class that is applied to the Python type */
 	FPyWrapperObjectMetaData PyMetaData;
+
+	TObjectPtr<UObjectRedirector> ClassRedirector;
 
 	friend class FPythonGeneratedClassBuilder;
 

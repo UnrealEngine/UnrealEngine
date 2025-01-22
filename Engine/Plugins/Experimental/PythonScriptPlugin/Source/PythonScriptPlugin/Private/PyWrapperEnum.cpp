@@ -762,9 +762,10 @@ public:
 		}
 		NewEnum->EnumValueDefs.Reset();
 
-		if (EnumRedirector)
+		NewEnum->EnumRedirector = EnumRedirector;
+		if (NewEnum->EnumRedirector)
 		{
-			EnumRedirector->DestinationObject = NewEnum;
+			NewEnum->EnumRedirector->DestinationObject = NewEnum;
 		}
 	}
 
@@ -883,6 +884,14 @@ private:
 	PyTypeObject* PyType;
 	UPythonGeneratedEnum* NewEnum;
 };
+
+void UPythonGeneratedEnum::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPythonGeneratedEnum* This = CastChecked<UPythonGeneratedEnum>(InThis);
+	Collector.AddReferencedObject(This->EnumRedirector, This);
+}
 
 void UPythonGeneratedEnum::BeginDestroy()
 {
