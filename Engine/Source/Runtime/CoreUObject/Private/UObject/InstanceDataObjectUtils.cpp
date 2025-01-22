@@ -374,7 +374,11 @@ namespace UE
 		GetDerivedClasses(UObject::StaticClass(), AllClasses);
 		for (UClass* Class : AllClasses)
 		{
-			Class->AssembleReferenceTokenStream(/*bForce*/ true);
+			// Only re-assemble if it has been assembled because this can run before intrinsic schemas are declared.
+			if (Class->HasAnyClassFlags(CLASS_TokenStreamAssembled))
+			{
+				Class->AssembleReferenceTokenStream(/*bForce*/ true);
+			}
 		}
 	}
 
