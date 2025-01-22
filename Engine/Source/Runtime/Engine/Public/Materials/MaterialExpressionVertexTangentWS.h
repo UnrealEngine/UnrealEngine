@@ -11,8 +11,9 @@
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionVertexTangentWS : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

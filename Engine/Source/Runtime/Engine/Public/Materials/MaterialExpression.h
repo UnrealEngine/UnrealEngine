@@ -221,7 +221,7 @@ class UMaterialExpression : public UObject
 	uint32 bCollapsed:1;
 
 	/** Whether the node represents an input to the shader or not.  Used to color the node's background. */
-	UPROPERTY()
+	UPROPERTY(config)
 	uint32 bShaderInputData:1;
 
 	/** Whether to draw the expression's inputs. */

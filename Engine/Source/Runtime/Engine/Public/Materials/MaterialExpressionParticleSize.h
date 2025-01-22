@@ -15,8 +15,9 @@
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionParticleSize : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

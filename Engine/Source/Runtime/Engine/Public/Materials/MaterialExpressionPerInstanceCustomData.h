@@ -10,7 +10,9 @@
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionPerInstanceCustomData : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstDefaultValue' if not specified; Default value is used when no instances provided."))
 	FExpressionInput DefaultValue;
@@ -33,7 +35,9 @@ class UMaterialExpressionPerInstanceCustomData : public UMaterialExpression
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionPerInstanceCustomData3Vector : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstDefaultValue' if not specified; Default value is used when no instances provided."))
 	FExpressionInput DefaultValue;
