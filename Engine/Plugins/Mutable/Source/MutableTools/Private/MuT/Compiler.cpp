@@ -318,7 +318,7 @@ namespace mu
             GenErrorLog = Generator.ErrorLog;
 
         	// Sort the parameters as deterministically as possible.
-        	Generator.FirstPass.ParameterNodes.ValueSort([](const Ptr<ASTOpParameter>& A, const Ptr<ASTOpParameter>& B)->bool
+        	Generator.FirstPass.ParameterNodes.ValueStableSort([](const Ptr<ASTOpParameter>& A, const Ptr<ASTOpParameter>& B)->bool
 			{
 				if (A->Parameter.Name < B->Parameter.Name)
 				{
