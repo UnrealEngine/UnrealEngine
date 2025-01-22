@@ -70,16 +70,12 @@ public:
 	TSubclassOf<UStateTreeSchema> GetSchema() const override;
 	//~ END
 
-	/**
-	 * Called during initialize, will validate the state tree reference and create a context from the state tree to check it's validity
-	 * Override this function for custom state tree validation.
-	 * Note: Override without calling super if the state tree reference is dynamically set after initilization
-	 */
-	virtual void ValidateStateTreeReference();
+	/** Stops currently running StateTree and sets new StateTree reference. */
+	void SetStateTree(UStateTree* NewStateTree);
 	
 	/**
 	 * Sets whether the State Tree is started automatically on being play.
-	 * This function sets the bStartLogicAutomatically property, and should be used mostly from constructions sscripts.
+	 * This function sets the bStartLogicAutomatically property, and should be used mostly from constructions scripts.
 	 * If you wish to start the logic manually, call StartLogic(). 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
@@ -116,7 +112,13 @@ protected:
 #if WITH_EDITORONLY_DATA
 	virtual void PostLoad() override;
 #endif
-	
+	/**
+	 * Called during initialize, will validate the state tree reference and create a context from the state tree to check it's validity
+	 * Override this function for custom state tree validation.
+	 * Note: Override without calling super if the state tree reference is dynamically set after initialization
+	 */
+	virtual void ValidateStateTreeReference();
+
 	virtual bool SetContextRequirements(FStateTreeExecutionContext& Context, bool bLogErrors = false);
 	
 	virtual bool CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> Descs, TArrayView<FStateTreeDataView> OutDataViews) const;

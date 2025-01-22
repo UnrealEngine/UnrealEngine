@@ -407,6 +407,13 @@ void UStateTreeComponent::ValidateStateTreeReference()
 	}
 }
 
+void UStateTreeComponent::SetStateTree(UStateTree* NewStateTree)
+{
+	StopLogic("Setting new StateTree");
+	StateTreeRef.SetStateTree(NewStateTree);
+	ValidateStateTreeReference();
+}
+
 void UStateTreeComponent::SetStartLogicAutomatically(const bool bInStartLogicAutomatically)
 {
 	bStartLogicAutomatically = bInStartLogicAutomatically;
