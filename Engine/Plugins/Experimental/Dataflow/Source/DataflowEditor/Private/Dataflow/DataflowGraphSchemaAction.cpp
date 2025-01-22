@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowSNode.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowVariableNodes.h"
+#include "Dataflow/DataflowSubGraphNodes.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "PropertyBagDetails.h"
 #include "StructUtils/PropertyBag.h"
@@ -209,7 +210,7 @@ FGraphSchemaActionDragDropAction_DataflowVariable::FGraphSchemaActionDragDropAct
 	: FGraphSchemaActionDragDropAction()
 {}
 
-TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> FGraphSchemaActionDragDropAction_DataflowVariable::New(TSharedPtr<FEdGraphSchemaAction_DataflowVariable> InAction)
+TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> FGraphSchemaActionDragDropAction_DataflowVariable::New(TSharedPtr<FEdGraphSchemaAction_DataflowVariable>& InAction)
 {
 	TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> Operation = MakeShareable(new FGraphSchemaActionDragDropAction_DataflowVariable);
 	Operation->VariableAction = InAction;
@@ -240,9 +241,27 @@ FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(UDa
 
 UEdGraphNode* FEdGraphSchemaAction_DataflowSubGraph::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
 {
-	// NOT YET IMPLEMENTED
-	// Should drop a node that represents the subgraph
-	return nullptr;
+	// TODO : move this code to the FEditableDataflow eventually 
+	UEdGraphNode* NewEdNode = nullptr;
+	if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>  SubGraphNodeAction = FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ParentGraph, "FDataflowCallSubGraphNode", SubGraphName))
+	{
+		UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(SubGraphNodeAction->PerformAction(ParentGraph, nullptr, Location, false));
+		NewEdNode = DataflowEdNode;
+
+		if (DataflowEdNode)
+		{
+			if (TSharedPtr<FDataflowCallSubGraphNode> SubGraphCallNode = StaticCastSharedPtr<FDataflowCallSubGraphNode>(DataflowEdNode->GetDataflowNode()))
+			{
+				if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+				{
+					SubGraphCallNode->SetSubGraphName(SubGraphName);
+					DataflowEdNode->UpdatePinsFromDataflowNode();
+					ParentGraph->NotifyNodeChanged(DataflowEdNode);
+				}
+			}
+		}
+	}
+	return NewEdNode;
 }
 
 bool FEdGraphSchemaAction_DataflowSubGraph::CanRenameItem(FText NewName) const
@@ -278,6 +297,20 @@ void FEdGraphSchemaAction_DataflowSubGraph::DeleteItem()
 void FEdGraphSchemaAction_DataflowSubGraph::DuplicateItem()
 {
 	// NOT YET IMPLEMENTED
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+FGraphSchemaActionDragDropAction_DataflowSubGraph::FGraphSchemaActionDragDropAction_DataflowSubGraph()
+	: FGraphSchemaActionDragDropAction()
+{}
+
+TSharedRef<FGraphSchemaActionDragDropAction_DataflowSubGraph> FGraphSchemaActionDragDropAction_DataflowSubGraph::New(TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph>& InAction)
+{
+	TSharedRef<FGraphSchemaActionDragDropAction_DataflowSubGraph> Operation = MakeShareable(new FGraphSchemaActionDragDropAction_DataflowSubGraph);
+	Operation->SubGraphAction = InAction;
+	Operation->SourceAction = InAction;
+	Operation->Construct();
+	return Operation;
 }
 
 #undef LOCTEXT_NAMESPACE

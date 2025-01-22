@@ -596,6 +596,13 @@ FReply SDataflowMembersWidget::OnActionDragged(const TArray<TSharedPtr<FEdGraphS
 		TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> DragOperation = FGraphSchemaActionDragDropAction_DataflowVariable::New(VariableAction);
 		return FReply::Handled().BeginDragDrop(DragOperation);
 	}
+
+	if (InAction->GetTypeId() == FEdGraphSchemaAction_DataflowSubGraph::StaticGetTypeId())
+	{
+		TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> SubGraphAction = StaticCastSharedPtr<FEdGraphSchemaAction_DataflowSubGraph>(InAction);
+		TSharedRef<FGraphSchemaActionDragDropAction_DataflowSubGraph> DragOperation = FGraphSchemaActionDragDropAction_DataflowSubGraph::New(SubGraphAction);
+		return FReply::Handled().BeginDragDrop(DragOperation);
+	}
 	return FReply::Unhandled();
 }
 

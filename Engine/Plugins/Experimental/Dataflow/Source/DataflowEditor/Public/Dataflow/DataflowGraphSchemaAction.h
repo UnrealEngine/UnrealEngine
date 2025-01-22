@@ -137,7 +137,7 @@ struct FGraphSchemaActionDragDropAction_DataflowVariable : public FGraphSchemaAc
 public:
 	DRAG_DROP_OPERATOR_TYPE(FGraphSchemaActionDragDropAction_DataflowVariable, FGraphSchemaActionDragDropAction)
 
-	static TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> New(TSharedPtr<FEdGraphSchemaAction_DataflowVariable> InAction);
+	static TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> New(TSharedPtr<FEdGraphSchemaAction_DataflowVariable>& InAction);
 
 private:
 	FGraphSchemaActionDragDropAction_DataflowVariable();
@@ -190,4 +190,23 @@ private:
 
 	/** Dataflow asset associated with this action */
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+* Dataflow variable drag and drop action
+* see FEdGraphSchemaAction_DataflowSubGraph
+*/
+struct FGraphSchemaActionDragDropAction_DataflowSubGraph : public FGraphSchemaActionDragDropAction
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FGraphSchemaActionDragDropAction_DataflowSubGraph, FGraphSchemaActionDragDropAction)
+
+	static TSharedRef<FGraphSchemaActionDragDropAction_DataflowSubGraph> New(TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph>& InAction);
+
+private:
+	FGraphSchemaActionDragDropAction_DataflowSubGraph();
+
+	TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> SubGraphAction;
 };
