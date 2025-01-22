@@ -459,14 +459,11 @@ namespace JobDriver.Execution
 			{
 				if (cancellationToken.IsCancellationRequested && IsCancellationException(ex))
 				{
-					if (!HordeClient.HasValidAccessToken())
-					{
-						logger.LogError(ex, "Exception while executing batch: {Ex}", ex);
-					}
-					else
-					{
-						logger.LogError("Lease was aborted");
-					}
+					logger.LogError("Lease was aborted");
+				}
+				else
+				{
+					logger.LogError(ex, "Exception while executing batch: {Ex}", ex);
 				}
 			}
 
