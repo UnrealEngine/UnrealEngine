@@ -11,7 +11,9 @@
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionRound : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Input;

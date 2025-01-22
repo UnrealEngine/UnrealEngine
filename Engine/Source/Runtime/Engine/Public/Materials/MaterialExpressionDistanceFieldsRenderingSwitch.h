@@ -12,7 +12,9 @@
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionDistanceFieldsRenderingSwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Used if distance fields renderering is not supported. */
 	UPROPERTY()

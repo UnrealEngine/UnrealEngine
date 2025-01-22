@@ -13,7 +13,9 @@
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionIfThenElse : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 	
 	UPROPERTY()
 	FExpressionInput Condition;

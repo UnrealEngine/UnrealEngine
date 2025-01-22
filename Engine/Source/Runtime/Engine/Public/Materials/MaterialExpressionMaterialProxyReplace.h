@@ -13,7 +13,9 @@
 UCLASS()
 class UMaterialExpressionMaterialProxyReplace : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Realtime;

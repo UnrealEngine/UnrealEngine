@@ -11,7 +11,9 @@
 UCLASS()
 class UMaterialExpressionSkyAtmosphereLightIlluminance : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Index of the atmosphere light to sample. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
@@ -41,7 +43,9 @@ class UMaterialExpressionSkyAtmosphereLightIlluminance : public UMaterialExpress
 UCLASS()
 class UMaterialExpressionSkyAtmosphereLightIlluminanceOnGround : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Index of the atmosphere light to sample. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
@@ -62,7 +66,9 @@ class UMaterialExpressionSkyAtmosphereLightIlluminanceOnGround : public UMateria
 UCLASS()
 class UMaterialExpressionSkyAtmosphereLightDiskLuminance : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Index of the atmosphere light to sample. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
@@ -85,7 +91,9 @@ class UMaterialExpressionSkyAtmosphereLightDiskLuminance : public UMaterialExpre
 UCLASS()
 class UMaterialExpressionSkyAtmosphereAerialPerspective : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** World position of the sample. If not specified, the pixel world position will be used. Larger distance will result in more fog. Please make sure .SkyAtmosphere.AerialPerspectiveLUT.Depth is set far enough to have fog data.
 		If you are scaling the sky dome pixel world position, make sure it is centered around the origin.*/
@@ -112,7 +120,9 @@ class UMaterialExpressionSkyAtmosphereAerialPerspective : public UMaterialExpres
 UCLASS()
 class UMaterialExpressionSkyAtmosphereDistantLightScatteredLuminance : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

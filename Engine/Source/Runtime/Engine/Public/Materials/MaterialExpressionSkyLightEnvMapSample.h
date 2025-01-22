@@ -11,7 +11,9 @@
 UCLASS()
 class UMaterialExpressionSkyLightEnvMapSample : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "true", ToolTip = "The direction to sample the cubemap from"))
 	FExpressionInput Direction;

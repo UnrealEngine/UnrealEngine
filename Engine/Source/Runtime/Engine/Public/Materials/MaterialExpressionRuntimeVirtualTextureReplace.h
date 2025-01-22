@@ -12,7 +12,9 @@
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionRuntimeVirtualTextureReplace : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Used by the default rendering passes. */
 	UPROPERTY()

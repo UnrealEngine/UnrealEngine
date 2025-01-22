@@ -13,7 +13,9 @@
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionShaderStageSwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	static inline bool ShouldUsePixelShaderInput(EShaderFrequency InShaderFrequency)
 	{

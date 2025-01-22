@@ -13,7 +13,9 @@
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionVirtualTextureFeatureSwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Used if virtual texture is not supported. */
 	UPROPERTY()

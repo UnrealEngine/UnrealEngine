@@ -9,7 +9,9 @@
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionTextureSampleParameter2DArray : public UMaterialExpressionTextureSampleParameter
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 #if WITH_EDITOR
 	// Begin UMaterialExpression Interface

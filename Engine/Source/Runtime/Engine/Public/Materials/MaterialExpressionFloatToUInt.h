@@ -20,7 +20,9 @@ enum class EFloatToIntMode : uint8
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionFloatToUInt : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Input;
@@ -41,7 +43,9 @@ class UMaterialExpressionFloatToUInt : public UMaterialExpression
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionUIntToFloat : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Input;

@@ -12,7 +12,9 @@
 UCLASS(meta = (DisplayName = "ShadowPassSwitch"))
 class UMaterialExpressionShadowReplace : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "true", ToolTip = "Input will be used when rendering into non-ShadowMap passes"))
 	FExpressionInput Default;
