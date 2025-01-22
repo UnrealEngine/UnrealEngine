@@ -2036,7 +2036,7 @@ namespace uba
 							CasKey casKey;
 							StringBuffer<> path;
 							bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
-							if (path.count == 1)
+							if (path.count <= 2)
 								return false;
 						}
 						return true;

@@ -58,13 +58,13 @@ namespace uba
 	{
 		auto& table = context.fromTable;
 
-		if (m_version < 3)
+		if (true)//m_version < 3)
 		{
 			StringBuffer<> temp;
 			table.GetString(temp, offset);
 			return InternalAdd(temp.data, temp.data, temp.count);
 		}
-
+#if 0
 		u32 offsets[MaxSegments];
 		bool separators[MaxSegments];
 
@@ -196,6 +196,7 @@ namespace uba
 		context.offsetsCount = searchIndex + 1;
 
 		return offset;
+#endif
 	}
 
 	void CompactPathTable::AddCommonStringSegments()
