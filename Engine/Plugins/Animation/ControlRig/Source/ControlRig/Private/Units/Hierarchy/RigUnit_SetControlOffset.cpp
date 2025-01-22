@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Units/Hierarchy/RigUnit_SetControlOffset.h"
-
+#include "Units/Hierarchy/RigUnit_GetControlOffset.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "Units/RigUnitContext.h"
 #include "Math/ControlRigMathLibrary.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_SetControlOffset)
+
+FString FRigUnit_SetControlOffset::GetUnitLabel() const
+{
+	return FString::Printf(TEXT("Set Control Offset"));
+}
 
 FRigUnit_SetControlOffset_Execute()
 {
@@ -34,6 +39,45 @@ FRigUnit_SetControlOffset_Execute()
 			Hierarchy->SetControlOffsetTransform(ControlElement, Offset, ERigTransformType::InitialLocal, true, false);
 		}
 	}
+}
+
+FString FRigUnit_SetControlTranslationOffset::GetUnitLabel() const
+{
+	return FString::Printf(TEXT("Set Control Translation Offset"));
+}
+
+FRigUnit_SetControlTranslationOffset_Execute()
+{
+	FTransform Transform = FTransform::Identity;
+	FRigUnit_GetControlOffset::StaticExecute(ExecuteContext, Control, Space, Transform, CachedControlIndex);
+	Transform.SetLocation(Offset);
+	FRigUnit_SetControlOffset::StaticExecute(ExecuteContext, Control, Transform, Space, CachedControlIndex);
+}
+
+FString FRigUnit_SetControlRotationOffset::GetUnitLabel() const
+{
+	return FString::Printf(TEXT("Set Control Rotation Offset"));
+}
+
+FRigUnit_SetControlRotationOffset_Execute()
+{
+	FTransform Transform = FTransform::Identity;
+	FRigUnit_GetControlOffset::StaticExecute(ExecuteContext, Control, Space, Transform, CachedControlIndex);
+	Transform.SetRotation(Offset);
+	FRigUnit_SetControlOffset::StaticExecute(ExecuteContext, Control, Transform, Space, CachedControlIndex);
+}
+
+FString FRigUnit_SetControlScaleOffset::GetUnitLabel() const
+{
+	return FString::Printf(TEXT("Set Control Scale Offset"));
+}
+
+FRigUnit_SetControlScaleOffset_Execute()
+{
+	FTransform Transform = FTransform::Identity;
+	FRigUnit_GetControlOffset::StaticExecute(ExecuteContext, Control, Space, Transform, CachedControlIndex);
+	Transform.SetScale3D(Scale);
+	FRigUnit_SetControlOffset::StaticExecute(ExecuteContext, Control, Transform, Space, CachedControlIndex);
 }
 
 FRigUnit_GetShapeTransform_Execute()
