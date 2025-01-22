@@ -241,30 +241,30 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DidFree(void* LogicalAddress)
 	}
 }
 
-UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilCommit(TFunction<void()>&& Callback)
+UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilCommit(TTask<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
-	TFunction<void()> Copy(Callback);
+	TTask<void()> Copy(Callback);
     CommitTasks.Add(MoveTemp(Copy));
 }
 
-UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TFunction<void()>&& Callback)
+UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TTask<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
-	TFunction<void()> Copy(Callback);
+	TTask<void()> Copy(Callback);
     AbortTasks.Add(MoveTemp(Copy));
 }
 
-UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilCommitHandler(const void* Key, TFunction<void()>&& Callback)
+UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilCommitHandler(const void* Key, TTask<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated
 	// within a transactional context, and thus the memory was allocated under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
-	TFunction<void()> Copy(Callback);
+	TTask<void()> Copy(Callback);
 	CommitTasks.AddKeyed(Key, MoveTemp(Copy));
 }
 
@@ -286,12 +286,12 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PopAllDeferUntilCommitHandlers(const 
 	DeferredPopAllOnCommitHandlers.Push(Key);
 }
 
-UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilAbortHandler(const void* Key, TFunction<void()>&& Callback)
+UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilAbortHandler(const void* Key, TTask<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
-	TFunction<void()> Copy(Callback);
+	TTask<void()> Copy(Callback);
     AbortTasks.AddKeyed(Key, MoveTemp(Copy));
 }
 

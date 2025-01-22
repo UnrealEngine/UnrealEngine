@@ -70,11 +70,9 @@
 #define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
 #define PLATFORM_RETURN_ADDRESS() __builtin_return_address(0)
 #define UE_AUTORTFM_TCHAR char
-template <typename FuncType> class TFunction;  // Should be replaced with `std::function`
 #else
 #include <HAL/Platform.h>
 #include <HAL/PlatformMemory.h>
-#include <Templates/Function.h>
 #include <Templates/UnrealTemplate.h>
 #define UE_AUTORTFM_API CORE_API
 #define UE_AUTORTFM_FORCEINLINE FORCEINLINE
@@ -379,6 +377,7 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_unreachable(const UE_AUTORTFM_TCHAR
 #ifdef __cplusplus
 }
 
+#include "AutoRTFMTask.h"
 #include <algorithm>
 #include <tuple>
 
@@ -472,14 +471,14 @@ enum class EMemoryValidationLevel : uint8_t
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
-	UE_AUTORTFM_API ETransactionResult CascadingAbortTransactionInternal(TFunction<void()>&& RunAfterAbort);
-	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TFunction<void()>&& RunAfterAbortBeforeRetryWork);
-	UE_AUTORTFM_API void OnCommitInternal(TFunction<void()>&& Work);
-	UE_AUTORTFM_API void OnAbortInternal(TFunction<void()>&& Work);
-	UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TFunction<void()>&& Work);
+	UE_AUTORTFM_API ETransactionResult CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort);
+	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork);
+	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
+	UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
+	UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work);
 	UE_AUTORTFM_API void PopOnCommitHandlerInternal(const void* Key);
 	UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
-	UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TFunction<void()>&& Work);
+	UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work);
 	UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
 	UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
 } // namespace ForTheRuntime

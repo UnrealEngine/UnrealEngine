@@ -206,7 +206,7 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus New
 	return Result;
 }
 
-ETransactionResult FContext::AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TFunction<void()>&& InCallback)
+ETransactionResult FContext::AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TTask<void()>&& InCallback)
 {
 	// The callback parameter is only honored by the cascading aborts.
 	ASSERT(NewStatus == EContextStatus::AbortedByCascadingAbort ||

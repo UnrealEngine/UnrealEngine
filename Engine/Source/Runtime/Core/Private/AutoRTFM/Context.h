@@ -33,7 +33,7 @@ public:
 
 	ETransactionResult CommitTransaction();
 	ETransactionResult AbortTransaction(bool bIsClosed, EContextStatus NewStatus);
-	ETransactionResult AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TFunction<void()>&& InCallback);
+	ETransactionResult AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TTask<void()>&& InCallback);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
 	bool IsTransactional() const;
@@ -163,7 +163,7 @@ private:
     EContextStatus Status{EContextStatus::Idle};
 	uint32 CurrentThreadId{ FPlatformTLS::InvalidTlsSlot };
 	uint32 StackLocalInitializerDepth = 0;
-	TFunction<void()> PostAbortCallback;
+	TTask<void()> PostAbortCallback;
 	FOpenHashThrottler OpenHashThrottler{
 		/* LogInterval            */ 10,   // Log every 10 seconds.
 		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.

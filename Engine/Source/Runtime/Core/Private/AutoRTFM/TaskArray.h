@@ -5,7 +5,6 @@
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "Containers/Map.h"
-#include "Templates/Function.h"
 #include "Utils.h"
 
 namespace AutoRTFM
@@ -360,12 +359,9 @@ private:
 
 				if (bFirst)
 				{
-					static const TFunction<void()> EmptyFunctor = [] {};
-
 					// We have a deferred signal to pop this element, so do it now.
 					*Pair.Key = SKey{};
 					Pair.Val->Reset();
-					*Pair.Val = EmptyFunctor;
 					return;
 				}
 			}
@@ -390,12 +386,9 @@ private:
 
 				if (bLast)
 				{
-					static const TFunction<void()> EmptyFunctor = [] {};
-
 					// We have a deferred signal to pop this element, so do it now.
 					*Pair.Key = SKey{};
 					Pair.Val->Reset();
-					*Pair.Val = EmptyFunctor;
 					return;
 				}
 			}

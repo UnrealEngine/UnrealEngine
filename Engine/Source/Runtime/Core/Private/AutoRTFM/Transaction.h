@@ -90,12 +90,12 @@ public:
 
 	inline bool IsScopedTransaction() const { return bIsStackScoped; }
 
-    void DeferUntilCommit(TFunction<void()>&&);
-    void DeferUntilAbort(TFunction<void()>&&);
-	void PushDeferUntilCommitHandler(const void* Key, TFunction<void()>&&);
+    void DeferUntilCommit(TTask<void()>&&);
+    void DeferUntilAbort(TTask<void()>&&);
+	void PushDeferUntilCommitHandler(const void* Key, TTask<void()>&&);
 	void PopDeferUntilCommitHandler(const void* Key);
 	void PopAllDeferUntilCommitHandlers(const void* Key);
-    void PushDeferUntilAbortHandler(const void* Key, TFunction<void()>&&);
+    void PushDeferUntilAbortHandler(const void* Key, TTask<void()>&&);
 	void PopDeferUntilAbortHandler(const void* Key);
 	void PopAllDeferUntilAbortHandlers(const void* Key);
 
@@ -148,6 +148,7 @@ public:
 
 private:
     using FWriteHash = uint64;
+    using FTaskArray = TTaskArray<TTask<void()>>;
 
     void Undo();
 
@@ -185,10 +186,10 @@ private:
     FTransaction* Parent{nullptr};
 
     // Commit tasks run on commit in forward order.
-    TTaskArray<TFunction<void()>> CommitTasks;
+    FTaskArray CommitTasks;
 
 	// Abort tasks run on abort in reverse order.
-    TTaskArray<TFunction<void()>> AbortTasks;
+    FTaskArray AbortTasks;
 
 	// If a call to `PopOnCommitHandler` could not find a commit to pop, it is deferred
 	// and tried again on the parent transaction.

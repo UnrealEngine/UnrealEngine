@@ -527,35 +527,35 @@ AUTORTFM_CORE_API void RTFM_autortfm_record_open_write_err(void*, size_t)
 	UE_LOG(LogAutoRTFM, Fatal, TEXT("The function `autortfm_record_open_write` was called from closed code."));
 }
 
-AUTORTFM_CORE_API ETransactionResult RTFM_CascadingAbortTransactionInternal(TFunction<void()>&& RunAfterAbort)
+AUTORTFM_CORE_API ETransactionResult RTFM_CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
 {
 	FContext* const Context = FContext::Get();
 	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	return Context->AbortTransactionWithPostAbortCallback(/* bIsClosed */ true, EContextStatus::AbortedByCascadingAbort, MoveTemp(RunAfterAbort));
 }
 
-AUTORTFM_CORE_API void RTFM_CascadingRetryTransactionInternal(TFunction<void()> && RunAfterAbortBeforeRetryWork)
+AUTORTFM_CORE_API void RTFM_CascadingRetryTransactionInternal(TTask<void()> && RunAfterAbortBeforeRetryWork)
 {
 	FContext* Context = FContext::Get();
 	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->AbortTransactionWithPostAbortCallback(/* bIsClosed */ true, EContextStatus::AbortedByCascadingRetry, MoveTemp(RunAfterAbortBeforeRetryWork));
 }
 
-AUTORTFM_CORE_API void RTFM_OnCommitInternal(TFunction<void()> && Work)
+AUTORTFM_CORE_API void RTFM_OnCommitInternal(TTask<void()> && Work)
 {
 	FContext* Context = FContext::Get();
 	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->DeferUntilCommit(MoveTemp(Work));
 }
 
-AUTORTFM_CORE_API void RTFM_OnAbortInternal(TFunction<void()>&& Work)
+AUTORTFM_CORE_API void RTFM_OnAbortInternal(TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->DeferUntilAbort(MoveTemp(Work));
 }
 
-AUTORTFM_CORE_API void RTFM_PushOnCommitHandlerInternal(const void* Key, TFunction<void()>&& Work)
+AUTORTFM_CORE_API void RTFM_PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
@@ -576,7 +576,7 @@ AUTORTFM_CORE_API void RTFM_PopAllOnCommitHandlersInternal(const void* Key)
 	Context->GetCurrentTransaction()->PopAllDeferUntilCommitHandlers(Key);
 }
 
-AUTORTFM_CORE_API void RTFM_PushOnAbortHandlerInternal(const void* Key, TFunction<void()>&& Work)
+AUTORTFM_CORE_API void RTFM_PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
@@ -891,7 +891,7 @@ extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 	}
 }
 
-ETransactionResult ForTheRuntime::CascadingAbortTransactionInternal(TFunction<void()>&& RunAfterAbort)
+ETransactionResult ForTheRuntime::CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
 {
 	if (autortfm_is_closed())
 	{
@@ -903,7 +903,7 @@ ETransactionResult ForTheRuntime::CascadingAbortTransactionInternal(TFunction<vo
 	return Context->AbortTransactionWithPostAbortCallback(/* bIsClosed */ false, EContextStatus::AbortedByCascadingAbort, MoveTemp(RunAfterAbort));
 }
 
-void ForTheRuntime::CascadingRetryTransactionInternal(TFunction<void()>&& RunAfterAbortBeforeRetryWork)
+void ForTheRuntime::CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork)
 {
 	if (autortfm_is_closed())
 	{
@@ -911,7 +911,7 @@ void ForTheRuntime::CascadingRetryTransactionInternal(TFunction<void()>&& RunAft
 	}
 }
 
-void ForTheRuntime::OnCommitInternal(TFunction<void()> && Work)
+void ForTheRuntime::OnCommitInternal(TTask<void()> && Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -921,7 +921,7 @@ void ForTheRuntime::OnCommitInternal(TFunction<void()> && Work)
 	Work();
 }
 
-void ForTheRuntime::OnAbortInternal(TFunction<void()> && Work)
+void ForTheRuntime::OnAbortInternal(TTask<void()> && Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -929,7 +929,7 @@ void ForTheRuntime::OnAbortInternal(TFunction<void()> && Work)
 	}
 }
 
-void ForTheRuntime::PushOnCommitHandlerInternal(const void* Key, TFunction<void()>&& Work)
+void ForTheRuntime::PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -953,7 +953,7 @@ void ForTheRuntime::PopAllOnCommitHandlersInternal(const void* Key)
 	}
 }
 
-void ForTheRuntime::PushOnAbortHandlerInternal(const void* Key, TFunction<void()> && Work)
+void ForTheRuntime::PushOnAbortHandlerInternal(const void* Key, TTask<void()> && Work)
 {
 	if (autortfm_is_closed())
 	{
