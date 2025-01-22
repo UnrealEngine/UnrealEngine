@@ -721,7 +721,7 @@ namespace uba
 			m_logger.Detail(TC("  Found %s (%s) cas files and %s deleted by overflow (%s)"), CountToText(existingCas.Size()).str, BytesToText(totalCasSize).str, CountToText(deletedCasFiles.size()).str, TimeToText(GetTime() - collectCasStartTime).str);
 		}
 
-		if (shouldExit())
+		if (shouldExit && shouldExit())
 			return true;
 
 		// Take biggest buckets first
