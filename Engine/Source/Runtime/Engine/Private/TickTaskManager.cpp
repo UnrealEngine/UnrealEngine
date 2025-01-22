@@ -13,7 +13,7 @@
 #include "Misc/Fork.h"
 #include "Misc/TimeGuard.h"
 #include "Templates/UniquePtr.h"
-#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/RemoteExecutor.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTick, Log, All);
 
@@ -320,7 +320,7 @@ public:
 
 			if (Target->bRunTransactionally)
 			{
-				UE::RemoteObject::Transfer::ExecuteTransactional(ExecuteTickWork);
+				UE::RemoteExecutor::ExecuteTransactional(ExecuteTickWork);
 			}
 			else
 			{

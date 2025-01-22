@@ -1,0 +1,185 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Misc/AssertionMacros.h"
+#include "UObject/RemoteObjectTypes.h"
+#include "UObject/Class.h"
+#include "Async/Async.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogRemoteExec, Display, All);
+
+struct FRemoteTransactionId
+{
+	FRemoteTransactionId() = default;
+	explicit constexpr FRemoteTransactionId(uint32 InId)
+		: Id(InId)
+	{
+	}
+
+	static FRemoteTransactionId Invalid()
+	{
+		return FRemoteTransactionId();
+	}
+
+	bool operator==(const FRemoteTransactionId& Rhs) const = default;
+	bool operator!=(const FRemoteTransactionId& Rhs) const = default;
+
+	bool IsValid() const
+	{
+		return Id != 0;
+	}
+	FString ToString() const
+	{
+		return FString::FromInt(Id);
+	}
+	void operator = (FRemoteTransactionId Other)
+	{
+		Id = Other.Id;
+	}
+
+	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id);
+
+private:
+	uint32 Id = 0;
+};
+
+struct FRemoteWorkPriority
+{
+	// the data is packed in a uint64 to allow passing by value in a register
+	// [63:32] : FRemoteServerId RootServerId
+	// [31:24] : uint8 WorkDepth
+	// [23:0]  : FRemoteTransactionId RootWorkTransactionId
+	//
+	// this allows comparison of priority to be a single uint64 compare-less-than
+	// 
+	// the WorkDepth is stored subtracted from 0xFF so that less-than means higher priority
+	//   0xFF is the root depth
+	//   0xFE is one deeper
+	//   
+	uint64 PackedData = 0;
+	static_assert(sizeof(FRemoteServerId) == 4);
+	static_assert(sizeof(FRemoteTransactionId) == 4);
+
+	FRemoteServerId GetRootServerId() const { return FRemoteServerId(static_cast<uint32>(PackedData >> 32)); }
+	uint32 GetWorkDepth() const { return (PackedData >> 24) & 0xFFu; }
+	FRemoteTransactionId GetRootWorkTransactionId() const { return FRemoteTransactionId(PackedData & 0xFFFFFFu); }
+
+	bool IsValid() const { return GetRootServerId().IsValid(); }
+
+	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, FRemoteTransactionId TransactionId);
+
+	// creates a copy of this priority with the WorkDepth decreased by 1
+	COREUOBJECT_API FRemoteWorkPriority CreateDependentWorkPriority() const;
+
+	COREUOBJECT_API FString ToString() const;
+};
+
+COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteWorkPriority& Priority);
+COREUOBJECT_API bool IsHigherPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
+COREUOBJECT_API  bool IsEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
+COREUOBJECT_API  bool IsHigherOrEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
+
+class FRemoteSubsystemBase
+{
+protected:
+	TArray<TTuple<FRemoteTransactionId, void*>> Requests;
+
+public:
+
+	FRemoteSubsystemBase() = default;
+	virtual ~FRemoteSubsystemBase() = default;
+
+	int32 GetRequestCount() const { return Requests.Num(); }
+
+	// implemented in FRemoteSubsystem<>
+	virtual void* CreateRequest(FRemoteTransactionId RequestId) = 0;
+	virtual void DestroyRequest(FRemoteTransactionId RequestId) = 0;
+	virtual void SetActiveRequest(FRemoteTransactionId RequestId) = 0;
+
+	// for subsystem implementor to override:
+	virtual const TCHAR* NameForDebug() = 0;
+	virtual void BeginRequest(FRemoteWorkPriority Priority) = 0;
+	virtual void Tick() = 0;
+	virtual bool AreDependenciesSatisfied() const = 0;
+	virtual void EndRequest() = 0;
+};
+
+template<typename RequestType>
+class FRemoteSubsystem : public FRemoteSubsystemBase
+{
+public:
+	RequestType* ActiveRequest = nullptr;
+
+	RequestType* GetRequestByIndex(int32 RequestIndex)
+	{
+		TTuple<FRemoteTransactionId, void*> RequestData = Requests[RequestIndex];
+		return static_cast<RequestType*>(RequestData.Get<1>());
+	}
+
+	RequestType* TryGetRequest(FRemoteTransactionId RequestId)
+	{
+		for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); RequestIndex++)
+		{
+			TTuple<FRemoteTransactionId, void*>& RequestData = Requests[RequestIndex];
+			if (RequestData.Get<0>() == RequestId)
+				return static_cast<RequestType*>(RequestData.Get<1>());
+		}
+
+		return nullptr;
+	}
+
+	void* CreateRequest(FRemoteTransactionId RequestId) final
+	{
+		RequestType* Request = new RequestType{};
+		Request->RequestId = RequestId;
+		Requests.Add(TTuple<FRemoteTransactionId, void*>(RequestId, Request));
+		return Request;
+	}
+
+	void DestroyRequest(FRemoteTransactionId RequestId) final
+	{
+		RequestType* Request = TryGetRequest(RequestId);
+		check(Request);
+		Requests.Remove(TTuple<FRemoteTransactionId, void*>(RequestId, Request));
+		delete Request;
+	}
+
+	void SetActiveRequest(FRemoteTransactionId RequestId) final
+	{
+		ActiveRequest = TryGetRequest(RequestId);
+		check(ActiveRequest);
+	}
+};
+
+namespace UE::RemoteExecutor
+{
+	/** Delegate that pumps the network and executes RPC handlers */
+	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
+
+	/** Fetch the next deferred RPC request **/
+	extern COREUOBJECT_API TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(FRemoteWorkPriority)> FetchDeferredRPCDelegate;
+	extern COREUOBJECT_API TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
+
+	/** Delegate that syncs all servers */
+	extern COREUOBJECT_API TDelegate<void()> WaitForServersToSyncDelegate;
+
+	/** Delegate executed when a ExecuteTransactional observes a completed AutoRTFM transaction */
+	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionCompletedDelegate;
+
+	/** Delegate executed when a ExecuteTransactional observes an aborted AutoRTFM transaction */
+	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionAbortedDelegate;
+
+	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem);
+
+	COREUOBJECT_API void ExecuteTransactional(const TFunctionRef<void(void)>& Work);
+	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work);
+
+	COREUOBJECT_API void SetAbortReason(FStringView Reason);
+	
+	/** Establishes a synchronization barrier across all servers */
+	COREUOBJECT_API void WaitForServersToSync();
+	
+	COREUOBJECT_API FRemoteWorkPriority CreateRootWorkPriority();
+}

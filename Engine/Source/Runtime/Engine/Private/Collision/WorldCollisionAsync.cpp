@@ -14,7 +14,7 @@
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/RemoteExecutor.h"
 
 CSV_DEFINE_CATEGORY(WorldCollision, true);
 DEFINE_LOG_CATEGORY_STATIC(LogWorldCollision, Log, All);
@@ -808,7 +808,7 @@ void UWorld::FinishAsyncTrace()
 	};
 	if (PhysicsQueryHandler != nullptr)
 	{
-		UE::RemoteObject::Transfer::ExecuteTransactional(DoWorkCallback);
+		UE::RemoteExecutor::ExecuteTransactional(DoWorkCallback);
 	}
 #endif
 

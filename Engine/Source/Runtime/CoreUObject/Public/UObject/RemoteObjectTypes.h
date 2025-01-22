@@ -44,6 +44,10 @@ struct FRemoteServerId
 	{
 		return Id <= Other.Id;
 	}
+	void operator = (FRemoteServerId Other)
+	{
+		Id = Other.Id;
+	}
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id);
 

@@ -50,7 +50,7 @@
 #include "Net/NetworkMetricsConfig.h"
 #include "Net/NetSubObjectRegistryGetter.h"
 #include "Net/NetworkGranularMemoryLogging.h"
-#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/RemoteExecutor.h"
 #include "UObject/Stack.h"
 #if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
@@ -1036,7 +1036,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			if (bReplicateTransactionally)
 			{
-				UE::RemoteObject::Transfer::ExecuteTransactional([this, DeltaSeconds]()
+				UE::RemoteExecutor::ExecuteTransactional([this, DeltaSeconds]()
 				{
 					ServerReplicateActors(DeltaSeconds);
 				});

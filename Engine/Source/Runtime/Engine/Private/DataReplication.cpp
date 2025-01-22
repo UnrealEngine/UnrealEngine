@@ -27,7 +27,7 @@
 #include "Net/Core/PushModel/Types/PushModelPerNetDriverState.h"
 #include "Net/RPCDoSDetection.h"
 #include "UObject/CoreNetContext.h"
-#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/RemoteExecutor.h"
 
 DECLARE_LLM_MEMORY_STAT(TEXT("NetObjReplicator"), STAT_NetObjReplicatorLLM, STATGROUP_LLMFULL);
 LLM_DEFINE_TAG(NetObjReplicator, NAME_None, TEXT("Networking"), GET_STATFNAME(STAT_NetObjReplicatorLLM), GET_STATFNAME(STAT_NetworkingSummaryLLM));
@@ -1390,7 +1390,7 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 					if (Connection->Driver->bReplicateTransactionally)
 					{
-						UE::RemoteObject::Transfer::ExecuteTransactional([Object, Function, Parms]()
+						UE::RemoteExecutor::ExecuteTransactional([Object, Function, Parms]()
 							{
 								CallProcessEventForReceivedRPC(Object, Function, Parms);
 							});

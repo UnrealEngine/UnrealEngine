@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/RemoteObject.h"
+#include "UObject/RemoteExecutor.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
@@ -18,7 +19,6 @@
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
-DEFINE_LOG_CATEGORY(LogRemoteObjectD);
 
 namespace UE::RemoteObject::Private
 {
@@ -98,6 +98,8 @@ void InitRemoteObjects()
 	RemoteServerId = FRemoteServerId(ServerIdNumber);
 	checkf(RemoteServerId != UE::RemoteObject::Transfer::DatabaseId, TEXT("Remote Server Id=%s is reserved for database"), *RemoteServerId.ToString());
 
+	UE::RemoteObject::Transfer::InitRemoteObjectTransfer();
+
 	if (!UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.IsBound())
 	{
 		UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::SaveObjectToDisk);
@@ -114,16 +116,13 @@ void InitRemoteObjects()
 	{
 		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
-	if (!UE::RemoteObject::Transfer::FetchDeferredRPCDelegate.IsBound())
+
+	if (!UE::RemoteExecutor::FetchDeferredRPCDelegate.IsBound())
 	{
-		UE::RemoteObject::Transfer::FetchDeferredRPCDelegate.BindStatic([](FRemoteWorkPriority) { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
-	}
-	if (!UE::RemoteObject::Transfer::PhysicsQueryTickDelegate.IsBound())
-	{
-		UE::RemoteObject::Transfer::PhysicsQueryTickDelegate.BindStatic([](){ return true; });
+		UE::RemoteExecutor::FetchDeferredRPCDelegate.BindStatic([](FRemoteWorkPriority) { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
 	}
 
-	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::WaitForServersToSync);
+	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteExecutor::WaitForServersToSync);
 }
 
 void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)

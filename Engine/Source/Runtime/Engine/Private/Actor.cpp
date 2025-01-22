@@ -63,6 +63,7 @@
 #include "Engine/SCS_Node.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteExecutor.h"
 #include "UObject/RemoteObjectTransfer.h"
 #endif
 
@@ -6270,7 +6271,7 @@ void AActor::LifeSpanExpired()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// World Timer Manager is not yet transactional, so let's make this call transactional to make up for it
-	UE::RemoteObject::Transfer::ExecuteTransactional([this] { Destroy(); });
+	UE::RemoteExecutor::ExecuteTransactional([this] { Destroy(); });
 #else
 	Destroy();
 #endif

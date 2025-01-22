@@ -3462,6 +3462,15 @@ struct FRemoteObjectReference
 	FRemoteServerId ServerId;
 };
 
+USTRUCT(noexport, BlueprintType)
+struct FRemoteTransactionId
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint32 Id;
+};
+
 /// @endcond
 
 #endif
