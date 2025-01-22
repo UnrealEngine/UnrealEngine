@@ -74,7 +74,8 @@ class ANIMNEXT_API UAnimNextWorldSubsystem : public UWorldSubsystem
 
 public:
 	UAnimNextWorldSubsystem();
-	virtual ~UAnimNextWorldSubsystem() override;
+
+	virtual void BeginDestroy() override;
 
 	// Get the subsystem for the specified object's world
 	static UAnimNextWorldSubsystem* Get(UObject* InObject);

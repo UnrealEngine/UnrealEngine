@@ -31,15 +31,26 @@ UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 	}
 }
 
-UAnimNextWorldSubsystem::~UAnimNextWorldSubsystem()
+void UAnimNextWorldSubsystem::BeginDestroy()
 {
-	if(!HasAnyFlags(RF_ClassDefaultObject))
+	Super::BeginDestroy();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
 		UAnimNextModule::OnModuleCompiled().Remove(OnModuleCompiledHandle);
 #endif
 
 		FWorldDelegates::OnWorldPreActorTick.Remove(OnWorldPreActorTickHandle);
+
+		{
+			FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
+			for (FAnimNextModuleInstance& Instance : Instances)
+			{
+				Instance.Uninitialize();
+			}
+			Instances = UE::AnimNext::TPool<FAnimNextModuleInstance>(); // Force instances destruction
+		}
 	}
 }
 
