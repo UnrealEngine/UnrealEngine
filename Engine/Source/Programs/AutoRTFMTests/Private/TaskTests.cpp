@@ -2,7 +2,9 @@
 
 #include "AutoRTFM/AutoRTFMTask.h"
 #include "Catch2Includes.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "Templates/UnrealTemplate.h"
+#include <functional>
 
 TEST_CASE("TTask")
 {
@@ -66,29 +68,7 @@ TEST_CASE("TTask")
 			REQUIRE(FTask(MoveTemp(LargeLambda)).IsSet() == true);
 		}
 
-		SECTION("Copy Construct Lambda")
-		{
-			SECTION("Small")
-			{
-				FTask Task(SmallLambda);
-				Task();
-				REQUIRE(WasSmallLambdaCalled());
-			}
-			SECTION("Large")
-			{
-				FTask Task(LargeLambda);
-				Task();
-				REQUIRE(WasLargeLambdaCalled());
-			}
-			SECTION("Aligned")
-			{
-				FTask Task(AlignedLambda);
-				Task();
-				REQUIRE(WasAlignedLambdaCalled());
-			}
-		}
-
-		SECTION("Copy Construct Task")
+		SECTION("Copy Construct TTask")
 		{
 			SECTION("Invalid")
 			{
@@ -122,6 +102,129 @@ TEST_CASE("TTask")
 			}
 		}
 
+		SECTION("Copy Construct Lambda")
+		{
+			SECTION("Small")
+			{
+				FTask Task(SmallLambda);
+				Task();
+				REQUIRE(WasSmallLambdaCalled());
+			}
+			SECTION("Large")
+			{
+				FTask Task(LargeLambda);
+				Task();
+				REQUIRE(WasLargeLambdaCalled());
+			}
+			SECTION("Aligned")
+			{
+				FTask Task(AlignedLambda);
+				Task();
+				REQUIRE(WasAlignedLambdaCalled());
+			}
+		}
+
+		SECTION("Copy Construct TFunction")
+		{
+			TFunction<void()> Function(SmallLambda);
+			FTask Task(Function);
+			REQUIRE(Function.IsSet() == true);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
+		SECTION("Copy Construct std::function")
+		{
+			std::function<void()> Function(SmallLambda);
+			FTask Task(Function);
+			REQUIRE(static_cast<bool>(Function) == true);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
+		SECTION("Copy Assign TTask")
+		{
+			SECTION("Invalid")
+			{
+				FTask Original;
+				FTask Task;
+				Task = Original;
+				REQUIRE(Task.IsSet() == false);
+			}
+			SECTION("Small")
+			{
+				FTask Original(SmallLambda);
+				FTask Task;
+				Task = Original;
+				Original.Reset();
+				Task();
+				REQUIRE(WasSmallLambdaCalled());
+			}
+			SECTION("Large")
+			{
+				FTask Original(LargeLambda);
+				FTask Task;
+				Task = Original;
+				Original.Reset();
+				Task();
+				REQUIRE(WasLargeLambdaCalled());
+			}
+			SECTION("Aligned")
+			{
+				FTask Original(AlignedLambda);
+				FTask Task;
+				Task = Original;
+				Original.Reset();
+				Task();
+				REQUIRE(WasAlignedLambdaCalled());
+			}
+		}
+
+		SECTION("Copy Assign Lambda")
+		{
+			SECTION("Small")
+			{
+				FTask Task;
+				Task = SmallLambda;
+				Task();
+				REQUIRE(WasSmallLambdaCalled());
+			}
+			SECTION("Large")
+			{
+				FTask Task;
+				Task = LargeLambda;
+				Task();
+				REQUIRE(WasLargeLambdaCalled());
+			}
+			SECTION("Aligned")
+			{
+				FTask Task;
+				Task = AlignedLambda;
+				Task();
+				REQUIRE(WasAlignedLambdaCalled());
+			}
+		}
+
+		SECTION("Copy Assign TFunction")
+		{
+			TFunction<void()> Function(SmallLambda);
+			FTask Task;
+			Task = Function;
+			REQUIRE(Function.IsSet() == true);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
+		SECTION("Copy Assign std::function")
+		{
+			std::function<void()> Function(SmallLambda);
+			FTask Task;
+			Task = Function;
+			REQUIRE(static_cast<bool>(Function) == true);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
 		SECTION("Move Construct Lambda")
 		{
 			SECTION("Small")
@@ -144,7 +247,7 @@ TEST_CASE("TTask")
 			}
 		}
 
-		SECTION("Move Construct Task")
+		SECTION("Move Construct TTask")
 		{
 			SECTION("Small")
 			{
@@ -170,6 +273,100 @@ TEST_CASE("TTask")
 				Task();
 				REQUIRE(WasAlignedLambdaCalled());
 			}
+		}
+
+		SECTION("Move Construct TFunction")
+		{
+			TFunction<void()> Function(SmallLambda);
+			FTask Task(MoveTemp(Function));
+			REQUIRE(Function.IsSet() == false);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
+		SECTION("Move Construct std::function")
+		{
+			std::function<void()> Function(SmallLambda);
+			FTask Task(MoveTemp(Function));
+			REQUIRE(static_cast<bool>(Function) == false);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
+		SECTION("Move Assign Lambda")
+		{
+			SECTION("Small")
+			{
+				FTask Task;
+				Task = MoveTemp(SmallLambda);
+				Task();
+				REQUIRE(WasSmallLambdaCalled());
+			}
+			SECTION("Large")
+			{
+				FTask Task;
+				Task = MoveTemp(LargeLambda);
+				Task();
+				REQUIRE(WasLargeLambdaCalled());
+			}
+			SECTION("Aligned")
+			{
+				FTask Task;
+				Task = MoveTemp(AlignedLambda);
+				Task();
+				REQUIRE(WasAlignedLambdaCalled());
+			}
+		}
+
+		SECTION("Move Assign TTask")
+		{
+			SECTION("Small")
+			{
+				FTask Original(SmallLambda);
+				FTask Task;
+				Task = MoveTemp(Original);
+				REQUIRE(Original.IsSet() == false);
+				Task();
+				REQUIRE(WasSmallLambdaCalled());
+			}
+			SECTION("Large")
+			{
+				FTask Original(LargeLambda);
+				FTask Task;
+				Task = MoveTemp(Original);
+				REQUIRE(Original.IsSet() == false);
+				Task();
+				REQUIRE(WasLargeLambdaCalled());
+			}
+			SECTION("Aligned")
+			{
+				FTask Original(AlignedLambda);
+				FTask Task;
+				Task = MoveTemp(Original);
+				REQUIRE(Original.IsSet() == false);
+				Task();
+				REQUIRE(WasAlignedLambdaCalled());
+			}
+		}
+
+		SECTION("Move Assign TFunction")
+		{
+			TFunction<void()> Function(SmallLambda);
+			FTask Task;
+			Task = MoveTemp(Function);
+			REQUIRE(Function.IsSet() == false);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
+		}
+
+		SECTION("Move Assign std::function")
+		{
+			std::function<void()> Function(SmallLambda);
+			FTask Task;
+			Task = MoveTemp(Function);
+			REQUIRE(static_cast<bool>(Function) == false);
+			Task();
+			REQUIRE(WasSmallLambdaCalled());
 		}
 
 		SECTION("Reset")
@@ -292,7 +489,7 @@ TEST_CASE("TTask")
 			}
 		}
 
-		SECTION("Copy Construct Task")
+		SECTION("Copy Construct TTask")
 		{
 			SECTION("Invalid")
 			{
@@ -360,7 +557,7 @@ TEST_CASE("TTask")
 			}
 		}
 
-		SECTION("Move Construct Task")
+		SECTION("Move Construct TTask")
 		{
 			SECTION("Small")
 			{
