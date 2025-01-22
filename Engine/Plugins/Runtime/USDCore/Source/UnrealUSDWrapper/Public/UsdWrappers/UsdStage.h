@@ -43,12 +43,10 @@ namespace UE
 
 		explicit operator bool() const;
 
-		// We have to implement templated comparison operators, or else we get ambigous
+		// We have to implement a templated comparison operator, or else we get ambigous
 		// conversions on the Mac targets when comparing FUsdStage and FUsdStageWeak
 		template<typename OtherPtrType>
 		bool operator==(const FUsdStageBase<OtherPtrType>& Other) const;
-		template<typename OtherPtrType>
-		bool operator!=(const FUsdStageBase<OtherPtrType>& Other) const;
 
 		// Auto conversion from/to PtrType. We use concrete pointer types here
 		// because we should also be able to convert between them

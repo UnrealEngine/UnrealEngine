@@ -43,52 +43,36 @@ namespace UE
 	// We use these types so that we can keep the same FUsdStage, etc. type aliases
 	// and not change the rest of the code. It's the bare minimum to be able to
 	// be tested for validity (and always fail).
-	// We use two to prevent multiple symbol definitions on the wrapper copy
-	// constructor/assignment operators.
-	class FDummyWeakPtrType;
-
-	class FDummyRefPtrType
+	class FDummyPtrBase
 	{
 	public:
-		FDummyRefPtrType(){};
-		FDummyRefPtrType(const FDummyWeakPtrType&){};
-
 		explicit operator bool() const
 		{
 			return false;
 		}
 
-		bool operator==(const FDummyRefPtrType&) const
-		{
-			return false;
-		}
-
-		bool operator!=(const FDummyRefPtrType&) const
+		bool operator==(const FDummyPtrBase&) const
 		{
 			return false;
 		}
 	};
 
-	class FDummyWeakPtrType
+	// We use separate ref and weak types to prevent multiple symbol
+	// definitions on the wrapper copy constructor/assignment operators.
+	class FDummyWeakPtrType;
+
+	class FDummyRefPtrType : public FDummyPtrBase
+	{
+	public:
+		FDummyRefPtrType(){};
+		FDummyRefPtrType(const FDummyWeakPtrType&){};
+	};
+
+	class FDummyWeakPtrType : public FDummyPtrBase
 	{
 	public:
 		FDummyWeakPtrType(){};
 		FDummyWeakPtrType(const FDummyRefPtrType&){};
-
-		explicit operator bool() const
-		{
-			return false;
-		}
-
-		bool operator==(const FDummyWeakPtrType&) const
-		{
-			return false;
-		}
-
-		bool operator!=(const FDummyWeakPtrType&) const
-		{
-			return false;
-		}
 	};
 
 	template<typename PtrType>

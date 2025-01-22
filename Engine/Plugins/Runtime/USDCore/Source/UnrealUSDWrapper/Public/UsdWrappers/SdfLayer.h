@@ -90,12 +90,10 @@ namespace UE
 		FSdfLayerBase& operator=(const FSdfLayerWeak& Other);
 		FSdfLayerBase& operator=(FSdfLayerWeak&& Other);
 
-		// We have to implement templated comparison operators, or else we get ambigous
+		// We have to implement a templated comparison operator, or else we get ambigous
 		// conversions on the Mac targets when comparing FSdfLayer and FSdfLayerWeak
 		template<typename OtherPtrType>
 		bool operator==(const FSdfLayerBase<OtherPtrType>& Other) const;
-		template<typename OtherPtrType>
-		bool operator!=(const FSdfLayerBase<OtherPtrType>& Other) const;
 
 		explicit operator bool() const;
 

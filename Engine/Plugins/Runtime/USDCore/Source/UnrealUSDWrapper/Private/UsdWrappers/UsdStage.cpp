@@ -133,18 +133,6 @@ namespace UE
 	template bool UNREALUSDWRAPPER_API FUsdStageWeak::operator==(const FUsdStageWeak& Other) const;
 
 	template<typename PtrType>
-	template<typename OtherPtrType>
-	bool FUsdStageBase<PtrType>::operator!=(const FUsdStageBase<OtherPtrType>& Other) const
-	{
-		return !(*this == Other);
-	}
-
-	template bool UNREALUSDWRAPPER_API FUsdStage::operator!=(const FUsdStage& Other) const;
-	template bool UNREALUSDWRAPPER_API FUsdStage::operator!=(const FUsdStageWeak& Other) const;
-	template bool UNREALUSDWRAPPER_API FUsdStageWeak::operator!=(const FUsdStage& Other) const;
-	template bool UNREALUSDWRAPPER_API FUsdStageWeak::operator!=(const FUsdStageWeak& Other) const;
-
-	template<typename PtrType>
 	FUsdStageBase<PtrType>::~FUsdStageBase()
 	{
 		FScopedUnrealAllocs UnrealAllocs;
