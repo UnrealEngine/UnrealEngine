@@ -1928,6 +1928,7 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 
 FString UCookOnTheFlyServer::GetCookSettingsForMemoryLogText() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FString::Printf(
 		TEXT("\n\tMemoryMaxUsedVirtual %dMiB")
 		TEXT("\n\tMemoryMaxUsedPhysical %dMiB")
@@ -1945,6 +1946,7 @@ FString UCookOnTheFlyServer::GetCookSettingsForMemoryLogText() const
 		(bUseSoftGC && SoftGCTimeFractionBudget > 0) ? *FString::Printf(TEXT(" (%.3g budget, %.0fs min period)"),
 			SoftGCTimeFractionBudget, SoftGCMinimumPeriodSeconds) : TEXT("")
 	);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 namespace UE::Cook::Pollable
@@ -5837,16 +5839,39 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 		}
 		return false;
 	};
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MemoryMaxUsedVirtual = 0;
 	MemoryMaxUsedPhysical = 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	MemoryMinFreeVirtual = 0;
 	MemoryMinFreePhysical = 0;
 	bUseSoftGC = false;
 	SoftGCStartNumerator = 5;
 	SoftGCDenominator = 10;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ReadMemorySetting(TEXT("MemoryMaxUsedVirtual"), MemoryMaxUsedVirtual);
 	ReadMemorySetting(TEXT("MemoryMaxUsedPhysical"), MemoryMaxUsedPhysical);
+
+	if (MemoryMaxUsedVirtual != 0)
+	{
+		UE_LOG(LogCook, Warning, TEXT("Setting MemoryMaxUsedVirtual will be deprecated in future version. Please remove it from the settings files."
+			"On systems with too little memory to load the minimum set required to cook some packages, frequent garbage collection will stall progress, "
+			"we now detect this stall and terminate the cook with an assertion rather than the previous behavior of MemoryMaxUsedVirtual, "
+			"which would terminate it with an OutOfMemory message."))
+	}
+
+	if (MemoryMaxUsedPhysical != 0)
+	{
+		UE_LOG(LogCook, Warning, TEXT("Setting MemoryMaxUsedPhysical will be deprecated in future version. Please remove it from the settings files."
+			"On systems with too little memory to load the minimum set required to cook some packages, frequent garbage collection will stall progress, "
+			"we now detect this stall and terminate the cook with an assertion rather than the previous behavior of MemoryMaxUsedPhysical, "
+			"which would terminate it with an OutOfMemory message."))
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	ReadMemorySetting(TEXT("MemoryMinFreeVirtual"), MemoryMinFreeVirtual);
 	ReadMemorySetting(TEXT("MemoryMinFreePhysical"), MemoryMinFreePhysical);
 	FString ConfigText(TEXT("None"));

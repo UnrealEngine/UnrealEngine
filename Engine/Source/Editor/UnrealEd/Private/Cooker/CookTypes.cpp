@@ -814,8 +814,12 @@ void FInitializeConfigSettings::MoveOrCopy(SourceType&& Source, TargetType&& Tar
 	Target.PackagesPerGC = Source.PackagesPerGC;
 	Target.MemoryExpectedFreedToSpreadRatio = Source.MemoryExpectedFreedToSpreadRatio;
 	Target.IdleTimeToGC = Source.IdleTimeToGC;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Target.MemoryMaxUsedVirtual = Source.MemoryMaxUsedVirtual;
 	Target.MemoryMaxUsedPhysical = Source.MemoryMaxUsedPhysical;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	Target.MemoryMinFreeVirtual = Source.MemoryMinFreeVirtual;
 	Target.MemoryMinFreePhysical = Source.MemoryMinFreePhysical;
 	Target.MemoryTriggerGCAtPressureLevel = Source.MemoryTriggerGCAtPressureLevel;

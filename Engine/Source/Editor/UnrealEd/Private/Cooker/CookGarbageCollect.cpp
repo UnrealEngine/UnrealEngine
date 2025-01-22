@@ -449,6 +449,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	// if MemoryMaxUsed is set, we won't GC until at least that much mem is used
 	// this can be useful if you demand that amount of memory as your min spec
 	bool bMaxUsedTriggered = false;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (MemoryMaxUsedVirtual > 0 || MemoryMaxUsedPhysical > 0)
 	{
 		// check validity of trigger :
@@ -475,6 +476,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 			bMaxUsedTriggered = true;
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bPeriodicTriggered = false;
 	bool bPressureTriggered = false;
@@ -506,12 +508,15 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	if (bMinFreeTriggered || bMaxUsedTriggered)
 	{
 		const bool bOnlyTriggerIfBothMinFreeAndMaxUsedTrigger = true;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!bOnlyTriggerIfBothMinFreeAndMaxUsedTrigger ||
 			((bMinFreeTriggered || (MemoryMinFreeVirtual <= 0 && MemoryMinFreePhysical <= 0)) &&
 				(bMaxUsedTriggered || (MemoryMaxUsedVirtual <= 0 && MemoryMaxUsedPhysical <= 0))))
 		{
 			bTriggerGC = true;
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	if (bPressureTriggered)
 	{

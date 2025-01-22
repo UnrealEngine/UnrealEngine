@@ -352,8 +352,12 @@ private:
 	float CookProgressRetryBusyPeriodSeconds = 0.f;
 
 	// Memory Limits for when to Collect Garbage
+	UE_DEPRECATED(5.6, "MemoryMaxUsedVirtual is deprecated and will be removed in future version.")
 	uint64 MemoryMaxUsedVirtual;
+
+	UE_DEPRECATED(5.6, "MemoryMaxUsedPhysical is deprecated and will be removed in future version.")
 	uint64 MemoryMaxUsedPhysical;
+
 	uint64 MemoryMinFreeVirtual;
 	uint64 MemoryMinFreePhysical;
 	FGenericPlatformMemoryStats::EMemoryPressureStatus MemoryTriggerGCAtPressureLevel;

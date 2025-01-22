@@ -1329,8 +1329,11 @@ void FCookDirector::ActivateMachineResourceReduction()
 
 	// When running a multiprocess cook, we remove the Memory triggers and trigger GC based solely on PressureLevel.
 	// But keep the Soft GC settings
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	COTFS.MemoryMaxUsedPhysical = 0;
 	COTFS.MemoryMaxUsedVirtual = 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	COTFS.MemoryMinFreeVirtual = 0;
 	COTFS.MemoryMinFreePhysical = 0;
 	COTFS.MemoryTriggerGCAtPressureLevel = FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical;
