@@ -74,6 +74,7 @@
 #include "ClothingAssetFactoryInterface.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "SKismetInspector.h"
+#include "PersonaModule.h"
 #include "PropertyEditorDelegates.h"
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
@@ -4668,7 +4669,9 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	NaniteSettings = MakeShareable(new FNaniteSkeletalMeshLayout(*this, GetPersonaToolkit()));
 	NaniteSettings->AddToDetailsPanel(DetailLayout);
 
-	FDetailWidgetRow& PostProcessRow = SkelMeshCategory.AddCustomRow(LOCTEXT("PostProcessFilterString", "Post Process Blueprint"));
+	IDetailCategoryBuilder& AnimationCategory = DetailLayout.EditCategory("Animation");
+
+	FDetailWidgetRow& PostProcessRow = AnimationCategory.AddCustomRow(LOCTEXT("PostProcessFilterString", "Post Process Blueprint"));
 	PostProcessRow.RowTag(TEXT("PostProcessAnimBlueprint"));
 	PostProcessRow.NameContent()
 	[
@@ -4740,6 +4743,15 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	CustomizeSkinWeightProfiles(DetailLayout);
 
 	HideUnnecessaryProperties(DetailLayout);
+	
+	// Run the customize mesh details delegates.
+	FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+
+	const TArray<FPersonaModule::FOnCustomizeMeshDetails>& CustomizeMeshDetailsDelegates = PersonaModule.GetCustomizeMeshDetailsDelegates();
+	for (const FPersonaModule::FOnCustomizeMeshDetails& Delegate : CustomizeMeshDetailsDelegates)
+	{
+		Delegate.ExecuteIfBound(DetailLayout, SkeletalMeshPtr);
+	}
 
 	USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
 	const int32 SkelMeshLODCount = SkelMesh ? SkelMesh->GetLODNum() : 0;
@@ -4770,6 +4782,7 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 		
 		SafeSetOrder(FName("Clothing"));
 		
+		SafeSetOrder(FName("Animation"));
 		SafeSetOrder(FName("SkeletalMesh"));
 		SafeSetOrder(FName("Mirroring"));
 		SafeSetOrder(FName("Mesh"));

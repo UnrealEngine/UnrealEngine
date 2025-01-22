@@ -4539,7 +4539,7 @@ bool USkeletalMeshComponent::ShouldEvaluatePostProcessAnimBP() const
 
 	if (USkeletalMesh* SkelMesh = GetSkeletalMeshAsset())
 	{
-		if (!SkelMesh->ShouldEvaluatePostProcessAnimBP(LODLevel))
+		if (!SkelMesh->ShouldEvaluatePostProcessAnimGraph(LODLevel))
 		{
 			return false;
 		}

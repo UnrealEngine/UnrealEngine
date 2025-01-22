@@ -35,7 +35,9 @@
 #include "EditorUtils.h"
 #include "Graph/AnimNextAnimGraph.h"
 #include "Graph/AnimNextGraphDetails.h"
+#include "Graph/PostProcessAnimationCustomization.h"
 #include "Module/AnimNextEventGraphSchema.h"
+#include "PersonaModule.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
 
@@ -104,6 +106,10 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 		AnimNextGraphPanelNodeFactory = MakeShared<FAnimNextGraphPanelNodeFactory>();
 		FEdGraphUtilities::RegisterVisualNodeFactory(AnimNextGraphPanelNodeFactory);
+
+		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+		TArray<FPersonaModule::FOnCustomizeMeshDetails>& CustomizeMeshDetailsDelegates = PersonaModule.GetCustomizeMeshDetailsDelegates();
+		CustomizeMeshDetailsDelegates.Add(FPersonaModule::FOnCustomizeMeshDetails::CreateStatic(&FPostProcessAnimationCustomization::OnCustomizeMeshDetails));
 
 		FAnimationGraphMenuExtensions::RegisterMenus();
 	}

@@ -6328,17 +6328,17 @@ FString USkeletalMesh::GetAsyncPropertyName(uint64 Property) const
 	return StaticEnum<ESkeletalMeshAsyncProperties>()->GetValueOrBitfieldAsString(Property);
 }
 
-int32 USkeletalMesh::GetPostProcessAnimBPLODThreshold() const
+int32 USkeletalMesh::GetPostProcessAnimGraphLODThreshold() const
 {
 	return PostProcessAnimBPLODThreshold;
 }
 
-void USkeletalMesh::SetPostProcessAnimBPLODThreshold(int32 InPostProcessAnimBPLODThreshold)
+void USkeletalMesh::SetPostProcessAnimGraphLODThreshold(int32 LODThreshold)
 {
-	PostProcessAnimBPLODThreshold = InPostProcessAnimBPLODThreshold;
+	PostProcessAnimBPLODThreshold = LODThreshold;
 }
 
-bool USkeletalMesh::ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const
+bool USkeletalMesh::ShouldEvaluatePostProcessAnimGraph(int32 LODLevel) const
 {
 	return ((PostProcessAnimBPLODThreshold == INDEX_NONE) || (LODLevel <= PostProcessAnimBPLODThreshold));
 }

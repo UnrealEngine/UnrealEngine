@@ -37,6 +37,8 @@ namespace UnrealBuildTool.Rules
 					"ToolMenus", 
 					"RigVMEditor",
 					"GraphEditor",
+					"Persona",
+					"PropertyEditor"
 				}
 			);
 		}

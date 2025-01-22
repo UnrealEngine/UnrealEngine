@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -73,15 +73,16 @@ public:
 		return DefaultRunGraphHost.Get();
 	}
 
+	// Gets all allowed asset classes that users can reference that map via GetGraphFromObject
+	UFUNCTION()
+	static TArray<UClass*> GetAllowedAssetClasses();
+
 private:
 #if WITH_EDITOR
 	// UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	// Gets all allowed asset classes that users can reference that map via GetGraphFromObject
-	UFUNCTION()
-	static TArray<UClass*> GetAllowedAssetClasses();
 	TArray<UClass*> GetAllowedAssetClassesImpl() const;
 	
 private:

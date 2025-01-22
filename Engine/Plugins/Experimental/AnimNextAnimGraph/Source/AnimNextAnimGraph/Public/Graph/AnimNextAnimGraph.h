@@ -22,6 +22,7 @@ struct FAnimNextExecuteContext;
 struct FAnimNextModuleAnimGraphComponent;
 struct FStructView;
 struct FAnimNextModuleInjectionComponent;
+struct FRigUnit_GetPostProcessAnimation;
 
 namespace UE::AnimNext
 {
@@ -95,4 +96,5 @@ private:
 	friend UE::AnimNext::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
 	friend UE::AnimNext::Editor::FAnimNextGraphDetails;
+	friend FRigUnit_GetPostProcessAnimation;
 };

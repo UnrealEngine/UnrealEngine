@@ -414,6 +414,10 @@ public:
 	/** Delegate broadcast when a preview scene is created */
 	virtual FOnPreviewSceneCreated& OnPreviewSceneCreated() { return OnPreviewSceneCreatedDelegate; }
 
+	/** Delegates that allow customizing the mesh details layout and are called from within PersonaMeshDetails' CustomizeDetails(). */
+	DECLARE_DELEGATE_TwoParams(FOnCustomizeMeshDetails, IDetailLayoutBuilder& DetailLayout, TWeakObjectPtr<USkeletalMesh> SkeletalMesh);
+	virtual TArray<FOnCustomizeMeshDetails>& GetCustomizeMeshDetailsDelegates() { return CustomizeMeshDetailLayoutDelegates; }
+
 	/** Settings for AddCommonToolbarExtensions */
 	struct FCommonToolMenuExtensionArgs
 	{
@@ -532,6 +536,7 @@ private:
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
+	TArray<FOnCustomizeMeshDetails> CustomizeMeshDetailLayoutDelegates;
 
 	/** Delegate used to query whether recording is active */
 	FIsRecordingActive IsRecordingActiveDelegate;

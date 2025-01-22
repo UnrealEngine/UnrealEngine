@@ -2120,22 +2120,26 @@ public:
 	 *  anim instance for any skeletal mesh component using this mesh.
 	 */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetPostProcessAnimBlueprint() or USkeletalMesh::SetPostProcessAnimBlueprint().")
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SkeletalMesh)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
 	TSubclassOf<UAnimInstance> PostProcessAnimBlueprint;
 
 private:
 	/*
-	 * Max LOD level that post-process AnimBPs are evaluated.
-	 * For example if you have the threshold set to 2, it will evaluate until including LOD 2 (based on 0 index). In case the LOD level gets set to 3, it will stop evaluating the post-process AnimBP.
+	 * Max LOD level that post-process anim graphs are evaluated.
+	 * For example if you have the threshold set to 2, it will evaluate until including LOD 2 (based on 0 index). In case the LOD level gets set to 3, it will stop evaluating the post-process anim graph.
 	 * Setting it to -1 will always evaluate it and disable LODing.
 	 */
-	UPROPERTY(EditAnywhere, Category = SkeletalMesh, meta = (DisplayName = "Post-Process AnimBP LOD Threshold"))
+	UPROPERTY(EditAnywhere, Category = Animation, meta = (DisplayName = "Post-Process LOD Threshold"))
 	int32 PostProcessAnimBPLODThreshold = INDEX_NONE;
 
 public:
-	ENGINE_API int32 GetPostProcessAnimBPLODThreshold() const;
-	ENGINE_API void SetPostProcessAnimBPLODThreshold(int32 InPostProcessAnimBPLODThreshold);
-	ENGINE_API bool ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const;
+	ENGINE_API int32 GetPostProcessAnimBPLODThreshold() const { return GetPostProcessAnimGraphLODThreshold(); }
+	ENGINE_API void SetPostProcessAnimBPLODThreshold(int32 InPostProcessAnimBPLODThreshold) { SetPostProcessAnimGraphLODThreshold(InPostProcessAnimBPLODThreshold); }
+	ENGINE_API bool ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const { return ShouldEvaluatePostProcessAnimGraph(LODLevel); }
+
+	ENGINE_API int32 GetPostProcessAnimGraphLODThreshold() const;
+	ENGINE_API void SetPostProcessAnimGraphLODThreshold(int32 LODThreshold);
+	ENGINE_API bool ShouldEvaluatePostProcessAnimGraph(int32 LODLevel) const;
 
 	static FName GetPostProcessAnimBlueprintMemberName()
 	{

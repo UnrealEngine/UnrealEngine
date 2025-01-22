@@ -1264,7 +1264,7 @@ bool FValidateMetaHumanCommand::Update()
 
 			const TestUtils::FBodyPostProcessAnimBPSettings& BodyPostProcessAnimBPSettings = TestUtils::GetBodyPostProcessAnimBPSettings(ExportQuality);
 
-			TEST_EQUAL(GetTestName(TEXT("Body Post Process AnimBP LOD Threshold")), BodySkeletalMesh->GetPostProcessAnimBPLODThreshold(), BodyPostProcessAnimBPSettings.LODThreshold);
+			TEST_EQUAL(GetTestName(TEXT("Body Post Process Anim Graph LOD Threshold")), BodySkeletalMesh->GetPostProcessAnimGraphLODThreshold(), BodyPostProcessAnimBPSettings.LODThreshold);
 
 			USkeletalMeshLODSettings* BodyLODSettings = BodySkeletalMesh->GetLODSettings();
 			TEST_NOT_NULL(GetTestName(TEXT("Body LOD Settings")), BodyLODSettings);
@@ -1543,7 +1543,7 @@ bool FValidateMetaHumanCommand::Update()
 
 			const TestUtils::FFacePostProcessAnimBPSettings& FacePostProcessAnimBPSettings = TestUtils::GetFacePostProcessAnimBPSettings(ExportQuality);
 
-			TEST_EQUAL(GetTestName(TEXT("Face Post Process AnimBP LOD Threshold")), FaceSkelMesh->GetPostProcessAnimBPLODThreshold(), FacePostProcessAnimBPSettings.LODThreshold);
+			TEST_EQUAL(GetTestName(TEXT("Face Post Process Anim Graph LOD Threshold")), FaceSkelMesh->GetPostProcessAnimGraphLODThreshold(), FacePostProcessAnimBPSettings.LODThreshold);
 
 			TSubclassOf<UAnimInstance> FacePostProcessAnimBPClass = FaceSkelMesh->GetPostProcessAnimBlueprint();
 			TEST_NOT_NULL(GetTestName(TEXT("Face Post Process AnimBP Class")), FacePostProcessAnimBPClass.Get());
@@ -1881,7 +1881,7 @@ bool FValidateMetaHumanCommand::Update()
 				return GetTestName(FString::Format(TEXT("{0} Post Process AnimBP {1}"), {InPartName, InTest}));
 			};
 
-			TEST_EQUAL(GetPostProcessTestName(TEXT("LOD Threshold")), InSkeletalMesh->GetPostProcessAnimBPLODThreshold(), PostProcessAnimBPSettings.LODThreshold);
+			TEST_EQUAL(GetPostProcessTestName(TEXT("LOD Threshold")), InSkeletalMesh->GetPostProcessAnimGraphLODThreshold(), PostProcessAnimBPSettings.LODThreshold);
 
 			if (TSubclassOf<UAnimInstance> PostProcessAnimBPClass = InSkeletalMesh->GetPostProcessAnimBlueprint())
 			{
