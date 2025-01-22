@@ -12,18 +12,39 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeSourceNode)
 
 
-namespace UE::Interchange::SourceNode
+namespace UE::Interchange
 {
-	FString GetSourceNodeUniqueID()
+	const FString& FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey()
 	{
-		static FString StaticUid = TEXT("__SourceNode__");
-		return StaticUid;
+		static FString ApplicationVendorExtraInfoKey = TEXT("Application Vendor");
+		return ApplicationVendorExtraInfoKey;
 	}
 
-	const FString& GetExtraInformationKey()
+	const FString& FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey()
 	{
-		static FString ExtraInformationKey(TEXT("__ExtraInformation__Key"));
-		return ExtraInformationKey;
+		static FString ApplicationNameExtraInfoKey = TEXT("Application Name");
+		return ApplicationNameExtraInfoKey;
+	}
+
+	const FString& FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey()
+	{
+		static FString ApplicationVersionExtraInfoKey = TEXT("Application Version");
+		return ApplicationVersionExtraInfoKey;
+	}
+
+	namespace SourceNode
+	{
+		FString GetSourceNodeUniqueID()
+		{
+			static FString StaticUid = TEXT("__SourceNode__");
+			return StaticUid;
+		}
+
+		const FString& GetExtraInformationKey()
+		{
+			static FString ExtraInformationKey(TEXT("__ExtraInformation__Key"));
+			return ExtraInformationKey;
+		}
 	}
 }
 

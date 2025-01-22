@@ -39,6 +39,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/DateTime.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "PackageUtils/PackageUtils.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
@@ -209,6 +210,34 @@ namespace UE::Interchange::Private
 			JsonWriter.WriteObjectEnd();
 		}
 		JsonWriter.WriteArrayEnd();
+		JsonWriter.Close();
+		return FJsonFragment(MoveTemp(ReturnValue));
+	}
+
+	FJsonFragment AnalyticsPrimarySourceDataMetadataToJsonFragment(const UInterchangeSourceData* InSourceData, const UInterchangeBaseNodeContainer* InBaseNodeContainer)
+	{
+		using namespace UE::Interchange;
+		FString ReturnValue;
+		FAnalyticsJsonWriter JsonWriter(&ReturnValue);
+		
+		if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(InBaseNodeContainer))
+		{
+			TMap<FString, FString> ExtraInfoMap;
+			SourceNode->GetExtraInformation(ExtraInfoMap);
+
+			const FString DefaultValue(TEXT("N/A"));
+				
+			const FString ApplicationVendor = ExtraInfoMap.FindRef(FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey(), DefaultValue);
+			const FString ApplicationName = ExtraInfoMap.FindRef(FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey(), DefaultValue);
+			const FString ApplicationVersion = ExtraInfoMap.FindRef(FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey(), DefaultValue);
+				
+			JsonWriter.WriteObjectStart();
+			JsonWriter.WriteValue(TEXT("SourceExtension"), FPaths::GetExtension(InSourceData->GetFilename()));
+			JsonWriter.WriteValue(TEXT("ApplicationVendor"), ApplicationVendor);
+			JsonWriter.WriteValue(TEXT("ApplicationName"), ApplicationName);
+			JsonWriter.WriteValue(TEXT("ApplicationVersion"), ApplicationVersion);
+			JsonWriter.WriteObjectEnd();
+		}
 		JsonWriter.Close();
 		return FJsonFragment(MoveTemp(ReturnValue));
 	}
@@ -534,6 +563,11 @@ void UE::Interchange::FImportAsyncHelper::SendAnalyticImportEndData()
 	if (bCancel)
 	{
 		return;
+	}
+
+	{
+		using namespace UE::Interchange::Private;
+		Attribs.Add(FAnalyticsEventAttribute(TEXT("PrimarySourceDataMetadata"), AnalyticsPrimarySourceDataMetadataToJsonFragment(SourceDatas[0], BaseNodeContainers[0].Get())));
 	}
 
 	int32 ImportedObjectCount = 0;

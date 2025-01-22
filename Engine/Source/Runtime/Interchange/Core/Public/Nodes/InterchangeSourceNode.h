@@ -19,6 +19,17 @@ class UInterchangeBaseNodeContainer;
 class UObject;
 struct FFrame;
 
+namespace UE::Interchange
+{
+	
+	struct FSourceNodeExtraInfoStaticData 
+	{
+		static INTERCHANGECORE_API const FString& GetApplicationVendorExtraInfoKey();
+		static INTERCHANGECORE_API const FString& GetApplicationNameExtraInfoKey();
+		static INTERCHANGECORE_API const FString& GetApplicationVersionExtraInfoKey();
+	};
+}
+
 /**
  * This class allows a translator to add general source data that describes the whole source. Pipelines can use this information.
  */

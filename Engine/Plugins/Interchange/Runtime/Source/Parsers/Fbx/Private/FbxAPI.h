@@ -143,7 +143,9 @@ namespace UE
 				{
 					FString FbxFileVersion;
 					FString FbxFileCreator;
-					FString FbxFileCreatorApplication;
+					FString ApplicationName;
+					FString ApplicationVersion;
+					FString ApplicationVendor;
 					FString UnitSystem;
 					FString AxisDirection;
 					FString FrameRate;
