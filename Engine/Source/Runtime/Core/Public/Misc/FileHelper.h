@@ -78,10 +78,10 @@ struct FFileHelper
 	static CORE_API bool LoadFileToArray( TArray64<uint8>& Result, const TCHAR* Filename, uint32 Flags = 0 );
 
 	/**
-	 * Load a text file to an FString. Supports all combination of ANSI/Unicode files and platforms.
+	 * Loads a text file from an FArchive to an FString, then closes the archive. Supports all combination of ANSI/Unicode files and platforms.
 	 *
 	 * @param Result       String representation of the loaded file
-	 * @param Archive      Name of the archive to load from
+	 * @param Reader       The archive to load from
 	 * @param VerifyFlags  Flags controlling the hash verification behavior ( see EHashOptions )
 	 */
 	static CORE_API bool LoadFileToString(FString& Result, FArchive& Reader, EHashOptions VerifyFlags = EHashOptions::None);

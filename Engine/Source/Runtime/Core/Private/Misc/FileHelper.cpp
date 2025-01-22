@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/FileHelper.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -161,12 +162,14 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
 	if (!Size)
 	{
 		Result.Empty();
+		Reader.Close();
 		return true;
 	}
 
 	if (Reader.Tell() != 0)
 	{
 		UE_LOG(LogStreaming, Warning, TEXT("Archive '%s' has already been read from."), *Reader.GetArchiveName());
+		Reader.Close();
 		return false;
 	}
 
@@ -176,15 +179,15 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
 
 	BufferToString(Result, Ch, (int32)Size);
 
-	// handle SHA verify of the file
+	// Handle SHA verification of the file.
 	if (EnumHasAnyFlags(VerifyFlags, EHashOptions::EnableVerify) && (EnumHasAnyFlags(VerifyFlags, EHashOptions::ErrorMissingHash) || FSHA1::GetFileSHAHash(*Reader.GetArchiveName(), nullptr)))
 	{
-		// kick off SHA verify task. this frees the buffer on close
+		// Kick off SHA verify task. This frees the buffer on close.
 		FBufferReaderWithSHA Ar(Ch, Size, true, *Reader.GetArchiveName(), false, true);
 	}
 	else
 	{
-		// free manually since not running SHA task
+		// Free manually, since the SHA task is not being run.
 		FMemory::Free(Ch);
 	}
 
@@ -198,47 +201,61 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
  * @param Filename name of the file to load
  * @param VerifyFlags flags controlling the hash verification behavior ( see EHashOptions )
  */
-bool FFileHelper::LoadFileToString( FString& Result, const TCHAR* Filename, EHashOptions VerifyFlags, uint32 ReadFlags)
+bool FFileHelper::LoadFileToString(FString& Result, const TCHAR* Filename, EHashOptions VerifyFlags, uint32 ReadFlags)
 {
-	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(Filename, ReadFlags));
-	if (!Reader)
-	{
-		return false;
-	}
+	bool Success = false;
 
-	return LoadFileToString(Result, *Reader.Get(), VerifyFlags);
+	Result = AutoRTFM::Open([Filename, VerifyFlags, ReadFlags, &Success]() -> FString
+	{
+		FString FileData;
+
+		if (TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(Filename, ReadFlags)); Reader)
+		{
+			Success = LoadFileToString(FileData, *Reader, VerifyFlags);
+		}
+
+		return FileData;
+	});
+
+	return Success;
 }
 
 bool FFileHelper::LoadFileToString(FString& Result, IPlatformFile* PlatformFile, const TCHAR* Filename, EHashOptions VerifyFlags /*= EHashOptions::None*/, uint32 ReadFlags /*= 0*/)
 {
-	if (!PlatformFile)
-	{
-		return false;
-	}
+	bool Success = false;
 
-	IFileHandle* File = PlatformFile->OpenRead(Filename);
-	if (!File)
+	if (PlatformFile)
 	{
-		if (ReadFlags & FILEREAD_NoFail)
+		Result = AutoRTFM::Open([PlatformFile, Filename, VerifyFlags, ReadFlags, &Success]() -> FString
 		{
-			UE_LOG(LogStreaming, Fatal, TEXT("Failed to read file: %s"), Filename);
-		}
+			FString FileData;
 
-		if (!(ReadFlags & FILEREAD_Silent))
+			if (IFileHandle* File = PlatformFile->OpenRead(Filename))
+			{
+				if (TUniquePtr<FArchive> Reader = MakeUnique<FArchiveFileReaderGeneric>(File, Filename, File->Size()))
+				{
+					Success = LoadFileToString(FileData, *Reader, VerifyFlags);
+				}
+			}
+
+			return FileData;
+		});
+
+		if (!Success)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
+			if (ReadFlags & FILEREAD_NoFail)
+			{
+				UE_LOG(LogStreaming, Fatal, TEXT("Failed to read file: %s"), Filename);
+			}
+
+			if (!(ReadFlags & FILEREAD_Silent))
+			{
+				UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
+			}
 		}
-
-		return false;
 	}
 
-	TUniquePtr<FArchive> Reader = MakeUnique<FArchiveFileReaderGeneric>(File, Filename, File->Size());
-	if (!Reader)
-	{
-		return false;
-	}
-
-	return LoadFileToString(Result, *Reader.Get(), VerifyFlags);
+	return Success;
 }
 
 bool FFileHelper::LoadFileToStringArray( TArray<FString>& Result, const TCHAR* Filename )
