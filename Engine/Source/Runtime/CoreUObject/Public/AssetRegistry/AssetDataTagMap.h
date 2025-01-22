@@ -478,7 +478,8 @@ public:
 	public:
 		void Include(const FAssetDataTagMapSharedView& Tags);
 		SIZE_T GetLooseSize() const { return LooseBytes; }
-		SIZE_T GetFixedSize() const;		
+		SIZE_T GetFixedSize() const;
+		void ReportFixedStoreBreakdown() const;
 	};
 
 	friend inline bool operator==(const FAssetDataTagMap& A, const FAssetDataTagMapSharedView& B)			{ return B == A; }

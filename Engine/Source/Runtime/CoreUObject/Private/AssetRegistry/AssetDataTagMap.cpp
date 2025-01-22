@@ -1698,6 +1698,17 @@ SIZE_T FAssetDataTagMapSharedView::FMemoryCounter::GetFixedSize() const
 	return Out;
 }
 
+void FAssetDataTagMapSharedView::FMemoryCounter::ReportFixedStoreBreakdown() const
+{
+	for (uint32 StoreIndex : FixedStoreIndices)
+	{
+		uint32 Idx = 0;
+		VisitViews(FixedTagPrivate::GStores[StoreIndex], [StoreIndex, &Idx] (auto& View) {
+			UE_LOG(LogAssetDataTags, Log, TEXT("Store[%d]:View[%d]: Num=%d Size=%" SIZE_T_FMT "k"), StoreIndex, Idx++, View.Num(), View.Num() * View.GetTypeSize() / 1024);
+		});
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////
 
 #if WITH_DEV_AUTOMATION_TESTS 
