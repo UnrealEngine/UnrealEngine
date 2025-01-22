@@ -90,6 +90,7 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 		{
 			FAssetThumbnailConfig AssetThumbnailConfig;
 			AssetThumbnailConfig.bShowAssetChip = true;
+			AssetThumbnailConfig.bSmallAssetChipBorder = true;
 			AssetThumbnailConfig.AssetChipBorderImageOverride = FAppStyle::GetBrush("ContentBrowser.ThumbnailDragDropBackground");
 			ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig);
 		}

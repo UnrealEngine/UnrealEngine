@@ -46,6 +46,23 @@
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
+namespace UE::Editor::ContentBrowser
+{
+	static bool IsNewStyleEnabled()
+	{
+		static bool bIsNewStyleEnabled = false;
+		UE_CALL_ONCE([&]()
+		{
+			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
+			{
+				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
+				bIsNewStyleEnabled = CVar->GetBool();
+			}
+		});
+
+		return bIsNewStyleEnabled;
+	}
+}
 
 // Helper to retrieve the correct property that has the applicable metadata.
 static const FProperty* GetActualMetadataProperty(const FProperty* Property)
@@ -589,24 +606,34 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 
 		AssetThumbnail = MakeShareable( new FAssetThumbnail( Value.AssetData, InArgs._ThumbnailSize.X, InArgs._ThumbnailSize.Y, InArgs._ThumbnailPool ) );
 
+		float ThumbnailPadding = 1.f;
 		FAssetThumbnailConfig AssetThumbnailConfig;
-		TSharedPtr<IAssetTypeActions> AssetTypeActions;
-		if (ObjectClass != nullptr)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			const UClass* EffectiveClass = ObjectClass;
-			if (EffectiveClass->GetPathName() != Value.AssetData.AssetClassPath.ToString())
+			ThumbnailPadding = 0.f;
+			AssetThumbnailConfig.bSmallAssetChipBorder = true;
+			AssetThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetThumbnailBorder);
+		}
+		else
+		{
+			TSharedPtr<IAssetTypeActions> AssetTypeActions;
+			if (ObjectClass != nullptr)
 			{
-				if (UClass* AssetDataClass = FindObject<UClass>(Value.AssetData.AssetClassPath); AssetDataClass && AssetDataClass->IsChildOf(EffectiveClass))
+				const UClass* EffectiveClass = ObjectClass;
+				if (EffectiveClass->GetPathName() != Value.AssetData.AssetClassPath.ToString())
 				{
-					EffectiveClass = AssetDataClass;
+					if (UClass* AssetDataClass = FindObject<UClass>(Value.AssetData.AssetClassPath); AssetDataClass && AssetDataClass->IsChildOf(EffectiveClass))
+					{
+						EffectiveClass = AssetDataClass;
+					}
 				}
-			}
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-			AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(EffectiveClass).Pin();
+				FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+				AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(EffectiveClass).Pin();
 
-			if (AssetTypeActions.IsValid())
-			{
-				AssetThumbnailConfig.AssetTypeColorOverride = AssetTypeActions->GetTypeColor();
+				if (AssetTypeActions.IsValid())
+				{
+					AssetThumbnailConfig.AssetTypeColorOverride = AssetTypeActions->GetTypeColor();
+				}
 			}
 		}
 
@@ -622,7 +649,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			[
 				SNew(SOverlay)
 				+SOverlay::Slot()
-				.Padding(1.0f)
+				.Padding(ThumbnailPadding)
 				[
 					SAssignNew(ThumbnailBorder, SBorder)
 					.Padding(0)
@@ -642,7 +669,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 				[
 					SNew(SImage)
 					.Image(this, &SPropertyEditorAsset::GetThumbnailBorder)
-					.Visibility(EVisibility::SelfHitTestInvisible)
+					.Visibility(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible)
 				]
 			]
 		];

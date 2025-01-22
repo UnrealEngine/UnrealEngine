@@ -118,6 +118,7 @@ public:
 		SLATE_ARGUMENT(bool, AllowAssetStatusThumbnailOverlay)
 		SLATE_ATTRIBUTE(TSharedPtr<IToolTip>, TooltipOverride)
 		SLATE_ARGUMENT(bool, ShowAssetChip)
+		SLATE_ARGUMENT(bool, SmallAssetChipBorder)
 		SLATE_ATTRIBUTE(const FSlateBrush*, AssetChipBorderImageOverride)
 		SLATE_ARGUMENT(bool, CanDisplayEditModePrimitiveTools)
 		SLATE_ATTRIBUTE(EVisibility, IsEditModeVisible)
@@ -263,7 +264,7 @@ public:
 			];
 		}
 
-		if( ThumbnailClass.Get() && bIsClassType )
+		if (ThumbnailClass.Get() && bIsClassType && !UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			OverlayWidget->AddSlot()
 			.VAlign(VAlign_Bottom)
@@ -309,39 +310,49 @@ public:
 			{
 				// The asset color chip
 				LayeredImage = SNew(SLayeredImage)
-					.Image(FAppStyle::GetBrush(Style, ".AssetTileViewWhiteChipBorder"))
+					.Image(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetTileViewWhiteChipBorderSmall" : ".AssetTileViewWhiteChipBorder"))
 					.ColorAndOpacity(FStyleColors::Secondary);
-				LayeredImage->AddLayer(FAppStyle::GetBrush(Style, ".AssetTileViewWhiteChip"), AssetColor);
+				LayeredImage->AddLayer(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetTileViewWhiteChipSmall" : ".AssetTileViewWhiteChip"), AssetColor);
+
+				// Need this to be negative for the Overlay so that it overlaps with the actual border which will keep the ratio correct and won't let the thumbnail over the limits.
+				const FMargin SmallAssetChipMarginOverlay(-1.f);
+				// Asset chip margin
+				const FMargin AssetChipMargin(0.f);
+				const FMargin SmallAssetChipMargin(1.f);
 
 				OverlayWidget->AddSlot()
 					.HAlign(HAlign_Right)
 					.VAlign(VAlign_Top)
+					.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMarginOverlay : -2.f)
 					[
 						LayeredImage.ToSharedRef()
 					];
 
-				const TSharedRef<SImage> OverlayBorder = SNew(SImage)
-					.Image(FAppStyle::GetBrush(Style, ".AssetBorder"))
+				// Image overlay to match the Hovered/Selected status, by design only part of the chip should be highlighted
+				const TSharedRef<SImage> OverlayImage = SNew(SImage)
+					.Image(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetBorderSmall" : ".AssetBorder"))
 					.Visibility(EVisibility::HitTestInvisible);
 
 				OverlayWidget->AddSlot()
+				.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMarginOverlay : -2.f)
 				[
-					OverlayBorder
+					OverlayImage
 				];
+
+				// Border used to contain the Thumbnail in the ratio
+				const TSharedRef<SBorder> OverlayBorder = SNew(SBorder)
+					.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMargin : 2.f)
+					.BorderImage(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetBorderSmall" : ".AssetBorder"));
+
 
 				if (AssetChipBorderImageOverride.IsSet())
 				{
-					const TSharedRef<SBorder> ThumbnailWidgetBorder = SNew(SBorder)
-						.Padding(0)
-						.BorderImage(FAppStyle::GetBrush(Style, ".AssetBorder"))
-						[
-							OverlayWidget
-						];
-
-					OverlayBorder->SetImage(AssetChipBorderImageOverride);
-					ThumbnailWidgetBorder->SetBorderImage(AssetChipBorderImageOverride);
-					ContentWidget = ThumbnailWidgetBorder;
+					OverlayImage->SetImage(AssetChipBorderImageOverride);
+					OverlayBorder->SetBorderImage(AssetChipBorderImageOverride);
 				}
+
+				OverlayBorder->SetContent(OverlayWidget);
+				ContentWidget = OverlayBorder;
 			}
 		}
 		else
@@ -365,7 +376,7 @@ public:
 			{
 				OverlayWidget->AddSlot()
 				[
-					SNew(SAssetThumbnailEditModeTools, AssetThumbnail)
+					SAssignNew(AssetThumbnailEditMode, SAssetThumbnailEditModeTools, AssetThumbnail)
 					.SmallView(InArgs._CanDisplayEditModePrimitiveTools)
 					.Visibility(EditModeVisibility)
 				];
@@ -436,92 +447,95 @@ public:
 		if( InArgs._AllowAssetSpecificThumbnailOverlay && AssetTypeActions.IsValid() )
 		{
 			FAssetActionThumbnailOverlayInfo OutThumbnailInfo;
-			if (UE::Editor::ContentBrowser::IsNewStyleEnabled()
-				&& AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
+			// Skip ALL older overlay if the new style is enabled
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 			{
-				constexpr int32 OverlayZOrder = 1;
-				if (OutThumbnailInfo.ActionImageWidget.IsValid())
+				if (AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
 				{
-					constexpr float PaddingFromTopLeftBorder = 4.f;
-					constexpr float TopLeftImageSize = 20.f;
-					constexpr float BorderPaddingToActionImageWidget = 4.f;
+					constexpr int32 OverlayZOrder = 1;
+					if (OutThumbnailInfo.ActionImageWidget.IsValid())
+					{
+						constexpr float PaddingFromTopLeftBorder = 4.f;
+						constexpr float TopLeftImageSize = 20.f;
+						constexpr float BorderPaddingToActionImageWidget = 4.f;
 
-					OverlayWidget->AddSlot()
-					.ZOrder(OverlayZOrder)
-					.VAlign(VAlign_Top)
-					.HAlign(HAlign_Left)
-					.Padding(PaddingFromTopLeftBorder, PaddingFromTopLeftBorder, 0.f, 0.f)
-					[
-						SNew(SBox)
-						.WidthOverride(TopLeftImageSize)
-						.HeightOverride(TopLeftImageSize)
+						OverlayWidget->AddSlot()
+						.ZOrder(OverlayZOrder)
+						.VAlign(VAlign_Top)
+						.HAlign(HAlign_Left)
+						.Padding(PaddingFromTopLeftBorder, PaddingFromTopLeftBorder, 0.f, 0.f)
+						[
+							SNew(SBox)
+							.WidthOverride(TopLeftImageSize)
+							.HeightOverride(TopLeftImageSize)
+							[
+								SNew(SBorder)
+								.BorderImage(FAppStyle::GetBrush(Style, ".AssetThumbnailBar"))
+								.Padding(BorderPaddingToActionImageWidget)
+								.Visibility_Lambda([this] () { return IsHovered() || (EditModeVisibility.IsSet() && EditModeVisibility.Get().IsVisible()) ? EVisibility::Collapsed : EVisibility::Visible; })
+								[
+									OutThumbnailInfo.ActionImageWidget.ToSharedRef()
+								]
+							]
+						];
+					}
+
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					if (OutThumbnailInfo.ActionButtonWidget.IsValid())
+					{
+						constexpr float CenterImageSize = 32.f;
+
+						OverlayWidget->AddSlot()
+						.ZOrder(OverlayZOrder)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
 						[
 							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush(Style, ".AssetThumbnailBar"))
-							.Padding(BorderPaddingToActionImageWidget)
-							.Visibility_Lambda([this] () { return IsHovered() || (EditModeVisibility.IsSet() && EditModeVisibility.Get().IsVisible()) ? EVisibility::Collapsed : EVisibility::Visible; })
+							.Padding(0.f)
+							.BorderImage(FStyleDefaults::GetNoBrush())
+							.Visibility(this, &SAssetThumbnail::GetActionButtonVisibility)
 							[
-								OutThumbnailInfo.ActionImageWidget.ToSharedRef()
+								SNew(SBox)
+								.WidthOverride(CenterImageSize)
+								.HeightOverride(CenterImageSize)
+								[
+									OutThumbnailInfo.ActionButtonWidget.ToSharedRef()
+								]
 							]
-						]
-					];
-				}
+						];
+					}
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					else
+					{
+						// Set the default style and padding for the Button
+						OutThumbnailInfo.ActionButtonArgs
+							.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>(Style, ".Action.Button"))
+							.ContentPadding(8.f);
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (OutThumbnailInfo.ActionButtonWidget.IsValid())
-				{
-					constexpr float CenterImageSize = 32.f;
+						TAttribute<EVisibility> ActionVisibility = TAttribute<EVisibility>::CreateSP(this, &SAssetThumbnail::GetActionButtonVisibility);
+						TSharedRef<SButton> ActionButton = SNew(SButton);
+						ActionButton->Construct(OutThumbnailInfo.ActionButtonArgs);
+						ActionButton->SetVisibility(ActionVisibility);
+						ActionButton->SetToolTipText(OutThumbnailInfo.ActionButtonArgs._ToolTipText);
+						ActionButton->SetToolTip(OutThumbnailInfo.ActionButtonArgs._ToolTip);
+						ActionButton->SetCursor(EMouseCursor::Default);
+						ActionButton->SetContent(OutThumbnailInfo.ActionImageWidget.ToSharedRef());
 
-					OverlayWidget->AddSlot()
-					.ZOrder(OverlayZOrder)
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
-					[
-						SNew(SBorder)
-						.Padding(0.f)
-						.BorderImage(FStyleDefaults::GetNoBrush())
-						.Visibility(this, &SAssetThumbnail::GetActionButtonVisibility)
+						constexpr float CenterImageSize = 32.f;
+
+						OverlayWidget->AddSlot()
+						.ZOrder(OverlayZOrder)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
 						[
 							SNew(SBox)
 							.WidthOverride(CenterImageSize)
 							.HeightOverride(CenterImageSize)
 							[
-								OutThumbnailInfo.ActionButtonWidget.ToSharedRef()
+								ActionButton
 							]
-						]
-					];
-				}
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				else
-				{
-					// Set the default style and padding for the Button
-					OutThumbnailInfo.ActionButtonArgs
-						.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>(Style, ".Action.Button"))
-						.ContentPadding(8.f);
-
-					TAttribute<EVisibility> ActionVisibility = TAttribute<EVisibility>::CreateSP(this, &SAssetThumbnail::GetActionButtonVisibility);
-					TSharedRef<SButton> ActionButton = SNew(SButton);
-					ActionButton->Construct(OutThumbnailInfo.ActionButtonArgs);
-					ActionButton->SetVisibility(ActionVisibility);
-					ActionButton->SetToolTipText(OutThumbnailInfo.ActionButtonArgs._ToolTipText);
-					ActionButton->SetToolTip(OutThumbnailInfo.ActionButtonArgs._ToolTip);
-					ActionButton->SetCursor(EMouseCursor::Default);
-					ActionButton->SetContent(OutThumbnailInfo.ActionImageWidget.ToSharedRef());
-
-					constexpr float CenterImageSize = 32.f;
-
-					OverlayWidget->AddSlot()
-                    .ZOrder(OverlayZOrder)
-                    .VAlign(VAlign_Center)
-                    .HAlign(HAlign_Center)
-                    [
-                    	SNew(SBox)
-						.WidthOverride(CenterImageSize)
-						.HeightOverride(CenterImageSize)
-						[
-							ActionButton
-						]
-                    ];
+						];
+					}
 				}
 			}
 			else
@@ -612,6 +626,12 @@ public:
 	virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override
 	{
 		SCompoundWidget::OnMouseLeave( MouseEvent );
+
+		if (AssetThumbnailEditMode.IsValid())
+		{
+			// Keep the Hovered state the same as the ThumbnailEdit mode during OnMouseLeave
+			SetHover(AssetThumbnailEditMode->IsHovered());
+		}
 
 		if ( bAllowRealTimeOnHovered )
 		{
@@ -791,8 +811,9 @@ public:
 				PromptBox->SetPadding(FMargin(0.f, 2.f, 0.f, 0.f));
 				PromptBox->SetContent(
 					SNew(SRichTextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(Style, ".Tooltip.MoreInfoText"))
 					.Justification(ETextJustify::Center)
-					.Text(NSLOCTEXT("AssetThumbnail", "MoreInfoTooltip", "Hold <WrappedCommand/> for more"))
+					.Text(NSLOCTEXT("AssetThumbnail", "MoreInfoTooltip", "Hold<WrappedCommand/>for more"))
 					+ SRichTextBlock::WidgetDecorator(TEXT("WrappedCommand"), this, &SAssetThumbnail::OnCreateWidgetDecoratorWidget)
 				);
 			}
@@ -829,17 +850,21 @@ public:
 private:
 	FSlateWidgetRun::FWidgetRunInfo OnCreateWidgetDecoratorWidget(const FTextRunInfo& InRunInfo, const ISlateStyle* InStyle) const
 	{
-		TSharedRef<SWidget> CtrlAltWidget = SNew(SBorder)
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
-			.BorderImage(FAppStyle::GetBrush(Style, ".ToolTip.CommandBorder"))
+		TSharedRef<SWidget> CtrlAltWidget = SNew(SBox)
+			.Padding(5.f, 0.f)
 			[
-				SNew(STextBlock)
+				SNew(SBorder)
+				.VAlign(VAlign_Center)
+				.BorderImage(FAppStyle::GetBrush(Style, ".ToolTip.CommandBorder"))
+				[
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(Style, ".Tooltip.MoreInfoText"))
 #if PLATFORM_MAC
-				.Text(NSLOCTEXT("AssetThumbnail", "CommandOptionLabel", " Command + Option "))
+					.Text(NSLOCTEXT("AssetThumbnail", "CommandOptionLabel", " Command + Option "))
 #else
-				.Text(NSLOCTEXT("AssetThumbnail", "CtrlAltLabel", " Ctrl + Alt "))
+					.Text(NSLOCTEXT("AssetThumbnail", "CtrlAltLabel", " Ctrl + Alt "))
 #endif
+				]
 			];
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const int16 Baseline = FontMeasure->GetBaseline(FStyleDefaults::GetFontInfo());
@@ -1406,6 +1431,7 @@ private:
 	}
 
 private:
+	TSharedPtr<SAssetThumbnailEditModeTools> AssetThumbnailEditMode;
 	TSharedPtr<STextBlock> GenericLabelTextBlock;
 	TSharedPtr<STextBlock> HintTextBlock;
 	TSharedPtr<SImage> GenericThumbnailImage;
@@ -1615,6 +1641,8 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.TooltipOverride(InConfig.TooltipOverride)
 			.AllowAssetStatusThumbnailOverlay(InConfig.bAllowAssetStatusThumbnailOverlay)
 			.ShowAssetChip(InConfig.bShowAssetChip)
+			.IsEditModeVisible(InConfig.IsEditModeVisible)
+			.SmallAssetChipBorder(InConfig.bSmallAssetChipBorder)
 			.AssetChipBorderImageOverride(InConfig.AssetChipBorderImageOverride)
 			.ColorStripOrientation(InConfig.ColorStripOrientation);
 	}

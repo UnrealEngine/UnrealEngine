@@ -1437,6 +1437,13 @@ bool UContentBrowserFileDataSource::CanCopyItem(const FContentBrowserItemData& I
 		return false;
 	}
 
+	// Destination must not be self (folder)
+	const FName VirtualPath = InItem.GetVirtualPath();
+	if (InDestPath == VirtualPath)
+	{
+		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, LOCTEXT("CopyError_ItemInsideItself", "Can't copy folder inside itself"));
+		return false;
+	}
 	return true;
 }
 
@@ -1501,6 +1508,30 @@ bool UContentBrowserFileDataSource::CanMoveItem(const FContentBrowserItemData& I
 	// Moving has to be able to delete the original item
 	if (!ContentBrowserFileData::CanModifyItem(this, InItem, OutErrorMsg))
 	{
+		return false;
+	}
+
+	
+	// Destination must not be self (folder)
+	FName VirtualPath = InItem.GetVirtualPath();
+	if (InDestPath == VirtualPath)
+	{
+		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, LOCTEXT("MoveError_ItemInsideItself", "Can't move Item inside itself"));
+		return false;
+	}
+
+	// Cannot be moved to the same folder
+	FString VirtualPathAsString = VirtualPath.ToString();
+	int32 LastSlashIndex = INDEX_NONE;
+	VirtualPathAsString.FindLastChar('/', LastSlashIndex);
+	if (LastSlashIndex != INDEX_NONE)
+	{
+		VirtualPathAsString = VirtualPathAsString.Left(VirtualPathAsString.Len() - (VirtualPathAsString.Len() - LastSlashIndex));
+	}
+
+	if (InDestPath == FName(VirtualPathAsString))
+	{
+		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, LOCTEXT("MoveError_ItemInsideSamePath", "Can't move Item inside the same location"));
 		return false;
 	}
 

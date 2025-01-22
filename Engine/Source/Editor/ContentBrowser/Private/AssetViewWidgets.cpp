@@ -2084,7 +2084,6 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 	InitializeAssetNameHeights();
 
-	TSharedPtr<SWidget> Thumbnail;
 	if ( AssetItem.IsValid() && AssetThumbnail.IsValid() )
 	{
 		FAssetThumbnailConfig ThumbnailConfig;
@@ -2096,7 +2095,6 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		ThumbnailConfig.ThumbnailLabel = InArgs._ThumbnailLabel;
 		ThumbnailConfig.HighlightedText = InArgs._HighlightText;
 		ThumbnailConfig.HintColorAndOpacity = InArgs._ThumbnailHintColorAndOpacity;
-		ThumbnailConfig.Padding= FMargin(2.0f);
 		ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetTileItem::GetGenericThumbnailSize);
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
@@ -2221,7 +2219,6 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 						.FillHeight(1.f)
 						[
 							SNew(SBox)
-							.Visibility(this, &SAssetTileItem::GetNameAreaVisibility)
 							.Padding(FMargin(NameAreaBoxLeftRightBotPadding, NameAreaBoxTopPadding, NameAreaBoxLeftRightBotPadding, NameAreaBoxLeftRightBotPadding))
 							.Visibility(this, &SAssetTileItem::GetNameAreaVisibility)
 							[
@@ -2417,7 +2414,7 @@ void SAssetTileItem::OnMouseLeave(const FPointerEvent& MouseEvent)
 const FSlateBrush* SAssetTileItem::GetBorderImage() const
 {
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver || (Thumbnail.IsValid() && Thumbnail->IsHovered());
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		static const FName SelectedHover("ContentBrowser.AssetTileItem.SelectedHoverBorder");
@@ -2498,7 +2495,7 @@ EVisibility SAssetTileItem::GetAssetClassLabelVisibility() const
 FSlateColor SAssetTileItem::GetAssetClassLabelTextColor() const
 {
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver || (Thumbnail.IsValid() && Thumbnail->IsHovered());
 	if (bIsSelected || bIsHoveredOrDraggedOver)
 	{
 		return FStyleColors::White;
@@ -2588,7 +2585,7 @@ const FSlateBrush* SAssetTileItem::GetNameAreaBackgroundImage() const
 	const FName Normal = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "ContentBrowser.AssetTileItem.AssetContent" : "ContentBrowser.AssetTileItem.NameAreaBackground";
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver || (Thumbnail.IsValid() && Thumbnail->IsHovered());
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		return FAppStyle::Get().GetBrush(SelectedHover);
@@ -2611,7 +2608,7 @@ const FSlateBrush* SAssetTileItem::GetNameAreaBackgroundImage() const
 const FSlateBrush* SAssetTileItem::GetAssetAreaOverlayBackgroundImage() const
 {
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver || (Thumbnail.IsValid() && Thumbnail->IsHovered());
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		static const FLazyName SelectedHover("ContentBrowser.AssetTileItem.AssetBorderSelectedHoverBackground");
@@ -2639,7 +2636,7 @@ const FSlateBrush* SAssetTileItem::GetAssetAreaOverlayBackgroundImage() const
 FSlateColor SAssetTileItem::GetChipBackgroundColor() const
 {
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver || (Thumbnail.IsValid() && Thumbnail->IsHovered());
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		return FStyleColors::PrimaryHover;
@@ -2662,13 +2659,13 @@ FSlateColor SAssetTileItem::GetChipBackgroundColor() const
 FSlateColor SAssetTileItem::GetNameAreaTextColor() const
 {
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver || (Thumbnail.IsValid() && Thumbnail->IsHovered());
 	if (bIsSelected || bIsHoveredOrDraggedOver)
 	{
 		return FStyleColors::White;
 	}
 
-	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FStyleColors::Foreground : FSlateColor::UseForeground();
+	return FSlateColor::UseForeground();
 }
 
 FOptionalSize SAssetTileItem::GetNameAreaMaxDesiredHeight() const

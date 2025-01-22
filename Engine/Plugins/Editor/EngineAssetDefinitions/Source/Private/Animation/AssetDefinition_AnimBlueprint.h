@@ -29,7 +29,6 @@ public:
 	}
 	
 	virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
-	virtual TSharedPtr<SWidget> GetThumbnailOverlay(const FAssetData& AssetData) const override;
 
 	virtual void BuildFilters(TArray<FAssetFilterData>& OutFilters) const override;
 	

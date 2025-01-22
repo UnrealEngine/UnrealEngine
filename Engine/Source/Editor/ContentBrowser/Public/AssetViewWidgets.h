@@ -758,6 +758,9 @@ protected:
 	FOptionalSize GetSourceControlIconSize() const;
 
 private:
+	/** Thumbnail Widget or Folder image holder */
+	TSharedPtr<SWidget> Thumbnail;
+
 	/** If false, the tooltip will not be displayed */
 	bool bShowType;
 

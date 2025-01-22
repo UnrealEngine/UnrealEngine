@@ -107,22 +107,6 @@ UFactory* UAssetDefinition_AnimBlueprint::GetFactoryForBlueprintType(UBlueprint*
 	}
 }
 
-TSharedPtr<SWidget> UAssetDefinition_AnimBlueprint::GetThumbnailOverlay(const FAssetData& AssetData) const
-{
-	const FSlateBrush* Icon = FSlateIconFinder::FindIconBrushForClass(UAnimBlueprint::StaticClass());
-
-	return SNew(SBorder)
-		.BorderImage(FAppStyle::GetNoBrush())
-		.Visibility(EVisibility::HitTestInvisible)
-		.Padding(FMargin(0.0f, 0.0f, 0.0f, 3.0f))
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Bottom)
-		[
-			SNew(SImage)
-			.Image(Icon)
-		];
-}
-
 EAssetCommandResult UAssetDefinition_AnimBlueprint::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
 {
 	const UBlueprint* OldBlueprint = Cast<UBlueprint>(DiffArgs.OldAsset);

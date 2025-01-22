@@ -69,6 +69,7 @@ struct FAssetThumbnailConfig
 		, AssetSystemInfoProvider(nullptr)
 		, bAllowAssetStatusThumbnailOverlay( false )
 		, bShowAssetChip(true)
+		, bSmallAssetChipBorder(false)
 		, AssetChipBorderImageOverride()
 		, bCanDisplayEditModePrimitiveTools(false)
 		, IsEditModeVisible()
@@ -92,6 +93,8 @@ struct FAssetThumbnailConfig
 	TAttribute<TSharedPtr<IToolTip>> TooltipOverride;
 	bool bAllowAssetStatusThumbnailOverlay;
 	bool bShowAssetChip;
+	bool bSmallAssetChipBorder;
+	/** Border override brush needs to have an OutlineWidth of 2 if normal size or 1 if small size  */
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
 	bool bCanDisplayEditModePrimitiveTools;
 	TAttribute<EVisibility> IsEditModeVisible;
