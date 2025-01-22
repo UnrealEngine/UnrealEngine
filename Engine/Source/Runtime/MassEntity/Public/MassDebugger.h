@@ -14,6 +14,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 class FOutputDevice;
+class FStructOnScope;
 class UMassProcessor;
 struct FMassEntityQuery;
 struct FMassEntityManager;
@@ -169,6 +170,7 @@ struct MASSENTITY_API FMassDebugger
 
 	static UE::Mass::Debug::FQueryRequirementsView GetQueryRequirements(const FMassEntityQuery& Query);
 	static void GetQueryExecutionRequirements(const FMassEntityQuery& Query, FMassExecutionRequirements& OutExecutionRequirements);
+	static TArray<FMassEntityHandle> GetEntitiesMatchingQuery(const FMassEntityManager& EntityManager, const FMassEntityQuery& Query);
 
 	static TArray<FMassArchetypeHandle> GetAllArchetypes(const FMassEntityManager& EntitySubsystem);
 	static const FMassArchetypeCompositionDescriptor& GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle);
@@ -305,6 +307,11 @@ struct MASSENTITY_API FMassDebugger
 	 * Gets the UScriptStruct type for fragment of the specified name.
 	 */
 	static const UScriptStruct* GetFragmentTypeFromName(FName FragmentName);
+
+	/**
+	 * Finds the fragment data of the specified type in the entity data. Returns nullptr if not found.
+	 */
+	static TSharedPtr<FStructOnScope> GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
 	 * Clears all breakpoints in all environments.

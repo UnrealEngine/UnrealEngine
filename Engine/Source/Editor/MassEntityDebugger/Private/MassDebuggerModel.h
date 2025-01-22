@@ -15,7 +15,10 @@ struct FMassArchetypeHandle;
 struct FMassDebuggerModel;
 struct FMassEntityHandle;
 struct FMassEntityManager;
+struct FMassEntityQuery;
 class UWorld;
+class SMassEntitiesView;
+class SMassDebugger;
 
 enum class EMassDebuggerSelectionMode : uint8
 {
@@ -60,6 +63,8 @@ struct FMassDebuggerArchetypeData
 {
 	FMassDebuggerArchetypeData(const FMassArchetypeHandle& ArchetypeHandle);
 
+	FMassArchetypeHandle Handle;
+
 	FMassArchetypeCompositionDescriptor Composition;
 
 	/** Hash of the Compositions. */
@@ -88,9 +93,6 @@ struct FMassDebuggerArchetypeData
 	FText HashLabel;
 	/** Primary debug name, used for grouping derived archetypes. */
 	FString PrimaryDebugName;
-
-	/** Snapshot of all entity handles using this archetype when this struct was created */
-	TArray<FMassEntityHandle> EntityHandles;
 
 	/** True if the archetype is selected. */
 	bool bIsSelected = false;
@@ -200,6 +202,15 @@ struct FMassDebuggerModel
 
 	const TSharedPtr<FMassDebuggerProcessorData>& GetProcessorDataChecked(const UMassProcessor& Processor) const;
 
+	void RegisterEntitiesView(TSharedRef<SMassEntitiesView> EntitiesView, int32 Index);
+
+	static const int32 MaxEntityViewCount = 1;
+	void ShowEntitiesView(int Index, FMassArchetypeHandle ArchetypeHandle);
+	void ShowEntitiesView(int Index, TArray<FMassEntityHandle> EntitieHandles);
+	void ShowEntitiesView(int Index, FMassEntityQuery& Query);
+	void ShowEntitiesView(int Index, TConstArrayView<FMassEntityQuery*> InQueries);
+	TWeakPtr<SMassEntitiesView> ShowEntitiesView(int32 Index);
+
 protected:
 	void StoreArchetypes(const FMassEntityManager& EntitySubsystem, TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap);
 
@@ -209,6 +220,8 @@ protected:
 	void OnEntitySelected(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
 
 public:
+	TWeakPtr<SMassDebugger> DebuggerWindow;
+
 	FOnRefresh OnRefreshDelegate;
 	FOnProcessorsSelected OnProcessorsSelectedDelegate;
 	FOnArchetypesSelected OnArchetypesSelectedDelegate;
@@ -226,13 +239,12 @@ public:
 		FName Label;
 		TArray<TSharedPtr<FMassDebuggerProcessorData>> Container;
 	};
+
 	TArray<TSharedPtr<FProcessorCollection>> CachedProcessorCollections;
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors;
-
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> CachedAllArchetypes;
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> CachedArchetypeRepresentatives;
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> SelectedArchetypes;
-
 	TArray<TSharedPtr<FMassDebuggerProcessingGraph>> CachedProcessingGraphs;
 
 	TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>> HandleToArchetypeMap;
@@ -248,8 +260,8 @@ public:
 
 protected:	
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> AllCachedProcessors;
+	TArray<TWeakPtr<SMassEntitiesView>> EntityViews;
 	FName SelectedFragmentName;
-
 public:
 	UE_DEPRECATED(5.6, "CachedProcessors property is now deprecated. Use CachedProcessorCollections instead. ")
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> CachedProcessors;

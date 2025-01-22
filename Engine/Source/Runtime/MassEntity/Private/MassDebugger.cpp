@@ -510,6 +510,18 @@ void FMassDebugger::GetQueryExecutionRequirements(const FMassEntityQuery& Query,
 	Query.ExportRequirements(OutExecutionRequirements);
 }
 
+TArray<FMassEntityHandle> FMassDebugger::GetEntitiesMatchingQuery(const FMassEntityManager& EntityManager, const FMassEntityQuery& Query)
+{
+	TArray<FMassEntityHandle> Entities;
+	TArray<FMassArchetypeHandle> Archetypes;
+	EntityManager.GetMatchingArchetypes(Query, Archetypes, 0);
+	for (FMassArchetypeHandle& ArchHandle : Archetypes)
+	{
+		Entities.Append(GetEntitiesOfArchetype(ArchHandle));
+	}
+	return Entities;
+}
+
 TArray<FMassArchetypeHandle> FMassDebugger::GetAllArchetypes(const FMassEntityManager& EntityManager)
 {
 	TArray<FMassArchetypeHandle> Archetypes;
@@ -768,11 +780,14 @@ void FMassDebugger::OutputEntityDescription(FOutputDevice& Ar, const FMassEntity
 
 void FMassDebugger::SelectEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle)
 {
-	UE::Mass::Debug::SetDebugEntityRange(EntityHandle.Index, EntityHandle.Index);
+	if (EntityManager.IsEntityValid(EntityHandle))
+	{
+		UE::Mass::Debug::SetDebugEntityRange(EntityHandle.Index, EntityHandle.Index);
 
-	GetActiveEnvironment(EntityManager).SelectedEntity = EntityHandle;
+		GetActiveEnvironment(EntityManager).SelectedEntity = EntityHandle;
 
-	OnEntitySelectedDelegate.Broadcast(EntityManager, EntityHandle);
+		OnEntitySelectedDelegate.Broadcast(EntityManager, EntityHandle);
+	}
 }
 
 FMassEntityHandle FMassDebugger::GetSelectedEntity(const FMassEntityManager& EntityManager)
@@ -1105,6 +1120,22 @@ const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 		return *FoundType;
 	}
 
+	return nullptr;
+}
+
+TSharedPtr<FStructOnScope> FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
+{
+	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
+	if (Archetype.IsValid())
+	{
+		void* FragmentData = Archetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
+		if (FragmentData)
+		{
+			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FragmentType);
+			CastChecked<UScriptStruct>(StructOnScope->GetStruct())->CopyScriptStruct(StructOnScope->GetStructMemory(), FragmentData);
+			return StructOnScope;
+		}
+	}
 	return nullptr;
 }
 

@@ -68,14 +68,13 @@ void SMassProcessorWidget::Construct(const FArguments& InArgs, TSharedPtr<FMassD
 					[
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "NoBorder")
-						.ToolTipText(LOCTEXT("ViewEntities", "View Entities"))
 						.Content()
 						[
 							SNew(STextBlock)
 							.TextStyle(FAppStyle::Get(), "LargeText")
 							.Text(FText::FromString(ProcData.Label))
 						]
-						.OnClicked(this, &SMassProcessorWidget::HandleSelectProcessorClicked)
+						.OnClicked(FOnClicked::CreateSP(this, &SMassProcessorWidget::HandleSelectProcessorClicked))
 					]
 				]
 
@@ -96,7 +95,7 @@ void SMassProcessorWidget::Construct(const FArguments& InArgs, TSharedPtr<FMassD
 							SNew(SImage)
 							.Image(FAppStyle::Get().GetBrush("Icons.Layout"))
 						]
-						.OnClicked(this, &SMassProcessorWidget::HandleExpandTextClicked)
+						.OnClicked(FOnClicked::CreateSP(this, &SMassProcessorWidget::HandleExpandTextClicked))
 					]
 
 					+ SHorizontalBox::Slot()
@@ -110,7 +109,7 @@ void SMassProcessorWidget::Construct(const FArguments& InArgs, TSharedPtr<FMassD
 							SNew(SImage)
 							.Image(FAppStyle::Get().GetBrush("Icons.LOD"))
 						]
-						.OnClicked(this, &SMassProcessorWidget::HandleExpandGraphClicked)
+						.OnClicked(FOnClicked::CreateSP(this, &SMassProcessorWidget::HandleExpandGraphClicked))
 					]
 
 					+ SHorizontalBox::Slot()
@@ -124,7 +123,20 @@ void SMassProcessorWidget::Construct(const FArguments& InArgs, TSharedPtr<FMassD
 							SNew(SImage)
 							.Image(FAppStyle::Get().GetBrush("Icons.C++"))
 						]
-						.OnClicked(this, &SMassProcessorWidget::HandleOpenSourceLocationClicked)
+						.OnClicked(FOnClicked::CreateSP(this, &SMassProcessorWidget::HandleOpenSourceLocationClicked))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "NoBorder")
+						.ToolTipText(LOCTEXT("ShowAffectedEntities", "Show Affected Entities"))
+						.Content()
+						[
+							SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Search"))
+						]
+						.OnClicked(FOnClicked::CreateSP(this, &SMassProcessorWidget::HandleShowEntitiesClicked))
 					]
 				]
 
@@ -196,6 +208,23 @@ FReply SMassProcessorWidget::HandleOpenSourceLocationClicked()
 		FSourceCodeNavigation::NavigateToClass(Proc->GetClass());
 	}
 	
+	return FReply::Handled();
+}
+
+FReply SMassProcessorWidget::HandleShowEntitiesClicked()
+{
+	if (!ProcessorData.IsValid() || !DebuggerModel.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	const UMassProcessor* Proc = ProcessorData.Get()->Processor.Get();
+	if (Proc)
+	{
+		TConstArrayView<FMassEntityQuery*> Queries = FMassDebugger::GetProcessorQueries(*Proc);
+		DebuggerModel->ShowEntitiesView(0, Queries);
+	}
+
 	return FReply::Handled();
 }
 

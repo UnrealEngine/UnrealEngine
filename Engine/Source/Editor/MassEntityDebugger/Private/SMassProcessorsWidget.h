@@ -24,6 +24,7 @@ private:
 	FReply HandleExpandGraphClicked();
 	FReply HandleSelectProcessorClicked();
 	FReply HandleOpenSourceLocationClicked();
+	FReply HandleShowEntitiesClicked();
 	void HandleFragmentSelected(FName SelectedFragment);
 	bool bIsExpandedText;
 	bool bIsExpandedGraph;

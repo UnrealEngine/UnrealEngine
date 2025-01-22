@@ -56,12 +56,21 @@ public:
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 
+	void ShowProcessorView() const;
+	void ShowArchetypesView() const;
+	void ShowBreakpointsView() const;
+	void ShowProcessingGraphsView() const;
+	void ShowEntitesView() const;
+	void ResetLayout();
+	void ShowSelectedView() const;
+
 protected:
 	TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessorsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessingTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnArchetypesTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnBreakpointsTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnEntitiesTab(const FSpawnTabArgs& Args);
 
 	TSharedRef<FTabManager::FLayout> CreateDefaultLayout();
 	TSharedRef<SWidget> GenerateWindowMenu();
@@ -74,13 +83,6 @@ protected:
 
 	bool CanRefreshData();
 	void RefreshData();
-
-	void ShowProcessorView() const;
-	void ShowArchetypesView() const;
-	void ShowBreakpointsView() const;
-	void ShowProcessingGraphsView() const;
-	void ResetLayout();
-	void ShowSelectedView() const;
 
 #if WITH_MASSENTITY_DEBUG
 void OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment);

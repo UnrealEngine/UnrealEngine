@@ -19,10 +19,8 @@ public:
 
 protected:
 	TSharedPtr<FMassDebuggerArchetypeData> ArchetypeData;
-	void OnEntitySelected(TSharedPtr<FMassEntityHandle> SelectedItem, ESelectInfo::Type SelectInfo);
-	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FMassEntityHandle> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 	TSharedPtr<FMassDebuggerModel> DebuggerModel;
-	TArray<TSharedPtr<FMassEntityHandle>> EntityHandles;
 	bool bBitSetsVisible = true;
 	bool bEntitiesVisible = true;
+	FReply ShowEntities();
 };

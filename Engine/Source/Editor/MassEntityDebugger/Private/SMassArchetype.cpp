@@ -4,6 +4,7 @@
 #include "MassDebuggerModel.h"
 #include "MassEntityTypes.h"
 #include "SMassBitSet.h"
+#include "SMassEntitiesList.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -25,16 +26,6 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	ArchetypeData = InArchetypeData;
 	DebuggerModel = InDebuggerModel;
 
-	// limit the number of entities shown to avoid perf issues
-	// @todo replace this temp fix with virtualized scrolling of the entire entity list (and filtering)
-	constexpr int MaxEntitiesToDisplay = 1000;
-	const int EntityDisplayCount = FMath::Min(ArchetypeData->EntityHandles.Num(), MaxEntitiesToDisplay);
-	EntityHandles.Reserve(EntityDisplayCount);
-	for (int i = 0; i < EntityDisplayCount; i++)
-	{
-		EntityHandles.Add(MakeShared<FMassEntityHandle>(ArchetypeData->EntityHandles[i]));
-	}
-
 	const FMassDebuggerArchetypeData* BaseArchetypeDebugData = InBaseArchetypeData.Get();
 	const FMassDebuggerArchetypeData& ArchetypeDebugData = *InArchetypeData.Get();
 
@@ -48,6 +39,16 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		LOCTEXT("MassArchetypeLabel", "Archetype")
 		, InArchetypeData->LabelLong
 	};
+
+	Box->AddSlot()
+		.AutoHeight()
+		.Padding(0, 4)
+		[
+			SNew(SButton)
+				.Text(LOCTEXT("ShowEntities", "Show Entities"))
+				.ContentPadding(4)
+				.OnClicked(FOnClicked::CreateSP(this, &SMassArchetype::ShowEntities))
+		];
 
 	Box->AddSlot()
 		.AutoHeight()
@@ -78,7 +79,7 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		.Padding(0, 4)
 		[
 			SNew(STextBlock)
-				.Text(ArchetypeDescription)
+			.Text(ArchetypeDescription)
 		];
 
 	if (ArchetypeDebugData.ArchetypeStats.EntitiesCount != 0 && ArchetypeDebugData.ArchetypeStats.ChunksCount != 0)
@@ -122,112 +123,42 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	TSharedRef<SVerticalBox> MainBox = SNew(SVerticalBox);
 
 	MainBox->AddSlot()
-		.AutoHeight()
-		.Padding(0, 4)
+	.AutoHeight()
+	.Padding(0, 4)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
 		[
-			SNew(SButton)
-				.OnClicked_Lambda([this, Box]() -> FReply
-				{
-					bBitSetsVisible = !bBitSetsVisible;
-					Box->SetVisibility(bBitSetsVisible ? EVisibility::Visible : EVisibility::Collapsed);
-					return FReply::Handled();
-				})
-				[
-					SNew(SRichTextBlock)
-					.Text(FText::Join(FText::FromString(TEXT(": ")), LabelBits))
-					.DecoratorStyleSet(&FAppStyle::Get())
-					.TextStyle(FAppStyle::Get(), "LargeText")
-				]
-		];
-
+			SNew(SRichTextBlock)
+			.Text(FText::Join(FText::FromString(TEXT(": ")), LabelBits))
+			.DecoratorStyleSet(&FAppStyle::Get())
+			.TextStyle(FAppStyle::Get(), "LargeText")
+		]
+	];
 	MainBox->AddSlot()
-		.AutoHeight()
-		.Padding(0, 4)
-		[
-			Box
-		];
-
-	TSharedRef<SListView<TSharedPtr<FMassEntityHandle>>> ListViewWidget = SNew(SListView<TSharedPtr<FMassEntityHandle>>)
-		.ListItemsSource(&EntityHandles)
-		.OnGenerateRow(this, &SMassArchetype::OnGenerateRow)
-		.OnSelectionChanged(this, &SMassArchetype::OnEntitySelected);
-
-	MainBox->AddSlot()
-		.AutoHeight()
-		.Padding(0, 4)
-		[
-			SNew(SButton)
-				.Text(LOCTEXT("EntityList", "Entity List"))
-				.OnClicked_Lambda([this, ListViewWidget]() -> FReply
-				{
-					bEntitiesVisible = !bEntitiesVisible;
-					ListViewWidget->SetVisibility(bEntitiesVisible ? EVisibility::Visible : EVisibility::Collapsed);
-					return FReply::Handled();
-				})
-		];
-
-	MainBox->AddSlot()
-		.FillHeight(1.0f)
-		.Padding(0, 4)
-		[
-			ListViewWidget
-		];
+	.AutoHeight()
+	.Padding(0, 4)
+	[
+		Box
+	];
 
 	ChildSlot
-		[
-			SNew(SBorder)
-				.Padding(5.0f)
-				[
-					MainBox
-				]
-		];
-}
-
-void SMassArchetype::OnEntitySelected(TSharedPtr<FMassEntityHandle> SelectedItem, ESelectInfo::Type SelectInfo)
-{
-#if WITH_MASSENTITY_DEBUG
-	if (SelectedItem.IsValid() && DebuggerModel->Environment.IsValid())
-	{
-		FMassDebugger::SelectEntity(*(DebuggerModel->Environment->GetEntityManager()), *SelectedItem);
-	}
-#endif
-}
-
-TSharedRef<ITableRow> SMassArchetype::OnGenerateRow(TSharedPtr<FMassEntityHandle> InItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	return SNew(STableRow<TSharedPtr<FMassEntityHandle>>, OwnerTable)
-	.Content()
 	[
-#if WITH_MASSENTITY_DEBUG
-		SNew(SButton)
-		.Text(FText::FromString(InItem->DebugGetDescription()))
-		.OnClicked_Lambda([this, InItem]()
-		{
-			if (InItem.IsValid() && DebuggerModel->Environment.IsValid())
-			{
-				FMassDebugger::SelectEntity(*(DebuggerModel->Environment->GetEntityManager()), *InItem);
-			}
-			return FReply::Handled();
-		})
-		.OnHovered_Lambda([this, InItem]()
-		{
-			if (InItem.IsValid() && DebuggerModel->Environment.IsValid())
-			{
-				FMassDebugger::HighlightEntity(*(DebuggerModel->Environment->GetEntityManager()), *InItem);
-			}
-		})
-		.OnUnhovered_Lambda([this]()
-		{
-			if (DebuggerModel->Environment.IsValid())
-			{
-				FMassDebugger::HighlightEntity(*(DebuggerModel->Environment->GetEntityManager()), FMassEntityHandle());
-			}
-		})
-#else
-		SNew(STextBlock)
-			.Text(LOCTEXT("MassEntityDebuggingNotEnabled", "Mass Entity Debugging Not Enabled for this configuration"))
-#endif
+		SNew(SBorder)
+		.Padding(5.0f)
+		[
+			MainBox
+		]
 	];
+}
+
+FReply SMassArchetype::ShowEntities()
+{
+	if (DebuggerModel.IsValid() && ArchetypeData.IsValid())
+	{
+		DebuggerModel->ShowEntitiesView(0, ArchetypeData->Handle);
+	}
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

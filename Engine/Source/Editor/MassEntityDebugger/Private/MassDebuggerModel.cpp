@@ -12,6 +12,8 @@
 #include "Containers/UnrealString.h"
 #include "MassArchetypeData.h"
 #include "Engine/World.h"
+#include "SMassEntitiesView.h"
+#include "SMassDebugger.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
@@ -227,6 +229,7 @@ void FMassDebuggerProcessorData::SetProcessor(const UMassProcessor& InProcessor)
 FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandle& ArchetypeHandle)
 {
 #if WITH_MASSENTITY_DEBUG
+	Handle = ArchetypeHandle;
 	Composition = FMassDebugger::GetArchetypeComposition(ArchetypeHandle);
 
 	// @todo should ensure we're using same hashing as the EntityManager here
@@ -238,7 +241,6 @@ FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandl
 	HashLabel = FText::FromString(FullHashAsString);
 
 	FMassDebugger::GetArchetypeEntityStats(ArchetypeHandle, ArchetypeStats);
-	EntityHandles = FMassDebugger::GetEntitiesOfArchetype(ArchetypeHandle);
 
 	const TConstArrayView<FName> DebugNames = FMassDebugger::GetArchetypeDebugNames(ArchetypeHandle);
 
@@ -729,6 +731,70 @@ const TSharedPtr<FMassDebuggerProcessorData>& FMassDebuggerModel::GetProcessorDa
 
 	check(DataFound);
 	return *DataFound;
+}
+
+void FMassDebuggerModel::RegisterEntitiesView(TSharedRef<SMassEntitiesView> EntitiesView, int32 Index)
+{
+	if (EntityViews.Num() < (Index + 1))
+	{
+		EntityViews.SetNum(Index + 1);
+	}
+	EntityViews[Index] = EntitiesView;
+}
+
+void FMassDebuggerModel::ShowEntitiesView(int Index, FMassArchetypeHandle ArchetypeHandle)
+{
+	TWeakPtr<SMassEntitiesView> View = ShowEntitiesView(Index);
+	if (!View.IsValid())
+	{
+		return;
+	}
+	View.Pin()->ShowEntities(ArchetypeHandle);
+}
+
+void FMassDebuggerModel::ShowEntitiesView(int Index, TArray<FMassEntityHandle> EntitieHandles)
+{
+	TWeakPtr<SMassEntitiesView> View = ShowEntitiesView(Index);
+	if (!View.IsValid())
+	{
+		return;
+	}
+	View.Pin()->ShowEntities(EntitieHandles);
+}
+
+void FMassDebuggerModel::ShowEntitiesView(int Index, FMassEntityQuery& Query)
+{
+	TWeakPtr<SMassEntitiesView> View = ShowEntitiesView(Index);
+	if (!View.IsValid())
+	{
+		return;
+	}
+	View.Pin()->ShowEntities(Query);
+}
+
+void FMassDebuggerModel::ShowEntitiesView(int Index, TConstArrayView<FMassEntityQuery*> InQueries)
+{
+	TWeakPtr<SMassEntitiesView> View = ShowEntitiesView(Index);
+	if (!View.IsValid())
+	{
+		return;
+	}
+	View.Pin()->ShowEntities(InQueries);
+}
+
+TWeakPtr<SMassEntitiesView> FMassDebuggerModel::ShowEntitiesView(int32 Index)
+{
+	if (DebuggerWindow.IsValid())
+	{
+		DebuggerWindow.Pin()->ShowEntitesView();
+	}
+
+	check(Index < MaxEntityViewCount);
+	if (EntityViews.Num() < (Index + 1))
+	{
+		// TODO: create the tab and set focus to it
+	}
+	return EntityViews[Index];
 }
 
 void FMassDebuggerModel::ResetSelectedArchetypes()
