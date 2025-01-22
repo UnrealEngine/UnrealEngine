@@ -71,7 +71,6 @@ UE_NET_TEST(FTestTypedReplicationState, ValidateDescriptor)
 	
 	const FReplicationStateDescriptor* Descriptor = FIrisTestReplicationState::GetReplicationStateDescriptor();
 
-	UE_NET_ASSERT_EQ(0, Descriptor->GetRefCount());
 	UE_NET_ASSERT_EQ(4u, (uint32)Descriptor->MemberCount);
 	UE_NET_ASSERT_EQ(0u, (uint32)Descriptor->TagCount);
 	UE_NET_ASSERT_EQ(Descriptor->MemberTagDescriptors, nullptr);

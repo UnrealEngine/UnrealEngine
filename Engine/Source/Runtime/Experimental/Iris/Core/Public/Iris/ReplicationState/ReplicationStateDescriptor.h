@@ -198,7 +198,6 @@ struct FReplicationStateDescriptor
 	// RefCounting required for runtime created descriptors
 	IRISCORE_API void AddRef() const;
 	IRISCORE_API void Release() const;
-	int32 GetRefCount() const { return RefCount; }
 
 	bool IsInitState() const { return EnumHasAnyFlags(Traits, EReplicationStateTraits::InitOnly); }
 	bool HasObjectReference() const { return EnumHasAnyFlags(Traits, EReplicationStateTraits::HasObjectReference); }

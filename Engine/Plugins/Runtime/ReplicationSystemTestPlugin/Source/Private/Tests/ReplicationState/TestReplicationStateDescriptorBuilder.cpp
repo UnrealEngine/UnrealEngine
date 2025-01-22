@@ -372,33 +372,6 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 	ValidateReplicationStateDescriptor(&TestReplicationStateDescriptor_FakeDescriptorData::TestClassReplictionStateDescriptor, Descriptor);
 }
 
-UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicationStateDescriptor_TestRefCount)
-{
-	TRefCountPtr<const FReplicationStateDescriptor> ReferenceCountedDesc(&TestReplicationStateDescriptor_FakeDescriptorData::TestClassReplictionStateDescriptor);
-	UE_NET_ASSERT_EQ(1, ReferenceCountedDesc->GetRefCount());
-
-	ReferenceCountedDesc->AddRef();
-	UE_NET_ASSERT_EQ(2, ReferenceCountedDesc->GetRefCount());
-
-	ReferenceCountedDesc->Release();
-	UE_NET_ASSERT_EQ(1, ReferenceCountedDesc->GetRefCount());
-
-	// Since the created descriptor is static, we do not want to free it when the RefCountPtr goes out of scope
-	ReferenceCountedDesc->AddRef();
-}
-
-UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicationStateDescriptor_TestNotRefCount)
-{
-	TRefCountPtr<const FReplicationStateDescriptor> ReferenceCountedDesc(&TestReplicationStateDescriptor_FakeDescriptorData::TestClassReplictionStateDescriptorNotReferenceCounted);
-	UE_NET_ASSERT_EQ(0, ReferenceCountedDesc->GetRefCount());
-
-	ReferenceCountedDesc->AddRef();
-	UE_NET_ASSERT_EQ(0, ReferenceCountedDesc->GetRefCount());
-
-	ReferenceCountedDesc->Release();
-	UE_NET_ASSERT_EQ(0, ReferenceCountedDesc->GetRefCount());
-}
-
 UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, FTestReplicationStateDescriptor_TestStruct)
 {
 	InitDescriptorFromStruct(FTestReplicationStateDescriptor_TestStruct::StaticStruct());
