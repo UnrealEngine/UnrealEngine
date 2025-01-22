@@ -20,7 +20,7 @@ struct FSkinnedMeshStaticState
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY()
-	uint64 MaterialRelevance;
+	uint64 MaterialRelevance = 0;
 };
 
 

@@ -43,10 +43,10 @@ private: // Use accessors (SetX/GetX) instead of properties directly
 	TArray<uint32> Owners;
 
 	UPROPERTY()
-	uint32 bOnlyOwnerSee : 1;
+	uint32 bOnlyOwnerSee : 1 = false;
 
 	UPROPERTY()
-	uint32 bOwnerNoSee : 1;
+	uint32 bOwnerNoSee : 1 = false;
 };
 
 
