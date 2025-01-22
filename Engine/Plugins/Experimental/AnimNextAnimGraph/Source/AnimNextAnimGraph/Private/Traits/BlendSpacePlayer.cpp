@@ -72,7 +72,7 @@ namespace UE::AnimNext
 				// we have no weight but still need to pop, so still make a task that will get ignored in the next step 
 				Context.AppendTask(FAnimNextBlendTwoKeyframesTask::Make(0.0));
 			}
-			Context.AppendTask(FAnimNextBlendTwoKeyframesTask::Make(BlendWeight0));
+			Context.AppendTask(FAnimNextBlendTwoKeyframesTask::Make(1.0 - BlendWeight0));
 		}
 		else if (InstanceData->NumChildren == 2)
 		{
@@ -101,7 +101,7 @@ namespace UE::AnimNext
 		{
 			InstanceData->BlendSpace->InitializeFilter(&InstanceData->BlendFilter);
 
-			FVector BlendParameters(SharedData->XAxisSamplePoint, SharedData->YAxisSamplePoint, 0.0f);
+			FVector BlendParameters(SharedData->GetXAxisSamplePoint(Binding), SharedData->GetYAxisSamplePoint(Binding), 0.0f);
 
 			// reset all the blend samples for the first frame
 			if (InstanceData->BlendSpace->GetSamplesFromBlendInput(BlendParameters, InstanceData->BlendSamplesData, InstanceData->CachedTriangulationIndex, true))
@@ -127,9 +127,13 @@ namespace UE::AnimNext
 						NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 						FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 						NewNativeInterface.AnimSequence = CurSequence;
-						NewNativeInterface.PlayRate = 1.0f;
-						NewNativeInterface.StartPosition = 0.0f;
-						NewNativeInterface.Loop = true;
+
+						// @TODO: Playrate should be normalized too.
+						NewNativeInterface.PlayRate = SharedData->GetPlayRate(Binding);
+
+						// Assume start position is normalized.
+						NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength();
+						NewNativeInterface.Loop = SharedData->GetbLoop(Binding);
 
 						TargetGraphState.GraphPayload.AddNative(MoveTemp(NewPayload));
 
@@ -223,7 +227,7 @@ namespace UE::AnimNext
 		const float DeltaTime = TraitState.GetDeltaTime(); 
 
 		// input data 
-		FVector BlendParameters(SharedData->XAxisSamplePoint, SharedData->YAxisSamplePoint, 0.0f);
+		FVector BlendParameters(SharedData->GetXAxisSamplePoint(Binding), SharedData->GetYAxisSamplePoint(Binding), 0.0f);
 		for (FSampleGraphState& SampleState : InstanceData->SampleGraphs)
 		{
 			SampleState.bSampledLastFrame = SampleState.bSampledThisFrame;

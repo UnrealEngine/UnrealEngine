@@ -4,10 +4,12 @@
 
 #include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
 #include "IPoseHistory.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
+#include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
@@ -54,7 +56,6 @@ namespace UE::AnimNext
 
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		check(InstanceData);
-		InstanceData->GraphPlaybackRate = 1.0f;
 	}
 
 	void FMotionMatchingTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
@@ -115,7 +116,6 @@ namespace UE::AnimNext
 		if (bNeedsReset)
 		{
 			MotionMatchingState.Reset();
-			InstanceData->GraphPlaybackRate = 1.0f;
 			
 			// @todo: implement me!
 			//BlendStackBinding.ResetBlendStack();
@@ -125,7 +125,28 @@ namespace UE::AnimNext
 			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
 			// because the player node may have ticked more or less time than we expected due to variable dt or the 
 			// dynamic playback rate adjustment and as such the motion matching state does not update by itself
-			const float TimelinePosition = TimelineTrait.GetState(Context).GetPosition();
+			const FTimelineState TimelineState = TimelineTrait.GetState(Context);
+			float TimelinePosition = TimelineState.GetPosition();
+
+			// @TODO: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
+			if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+			{
+				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+				{
+					const UObject* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
+					if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAsset))
+					{
+						// Convert to normalized time.
+						const float TimelineDuration = TimelineState.GetDuration();
+						if (TimelineDuration > 0.0f)
+						{
+                            // NOTE: This doesn't work because AnimNext normalized time does not much database indexing normalized time.
+							TimelinePosition /= TimelineState.GetDuration();
+						}
+					}
+				}
+			}
+
 			MotionMatchingState.AdjustAssetTime(TimelinePosition);
 		}
 
@@ -191,12 +212,30 @@ namespace UE::AnimNext
 					{
 						// Create a default 'native data interface' payload via which we expect to communicate with the graph 
 						FInstancedStruct NewPayload;
-						NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-						FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-						NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-						NewNativeInterface.PlayRate = DesiredPlayRate;
-						NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-						NewNativeInterface.Loop = SearchIndexAsset->IsLooping();
+						// @TODO: Support asset->playload mapping in a more data-driven way
+						if (AnimationAsset->IsA<UBlendSpace>())
+						{
+							NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
+							FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_BlendSpacePlayer>();
+							NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+
+							const FVector BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
+							NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
+							NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;
+
+							NewNativeInterface.PlayRate = DesiredPlayRate;
+							NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+							NewNativeInterface.bLoop = SearchIndexAsset->IsLooping();
+						}
+						else
+						{
+							NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+							FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+							NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+							NewNativeInterface.PlayRate = DesiredPlayRate;
+							NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+							NewNativeInterface.Loop = SearchIndexAsset->IsLooping();
+						}
 
 						NewGraphRequest.GraphPayload.AddNative(MoveTemp(NewPayload));
 
@@ -205,33 +244,38 @@ namespace UE::AnimNext
 						NewGraphRequest.AnimationGraph = AnimationGraph;
 
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
-						InstanceData->GraphPlaybackRate = MotionMatchingState.WantedPlayRate;
 					}
 				}
 			}
 		}
-		else if(!FMath::IsNearlyEqual(InstanceData->GraphPlaybackRate, DesiredPlayRate))
+
+		// @TODO: This should be automatic and not manually piped per asset type.
+		// Sync latest motion matching state to current graph
+		IBlendStack::FGraphRequestPtr ActiveGraphRequest;
+		BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
+
+		if (ActiveGraphRequest)
 		{
-			// Sync latest motion matching wanted playrate to current graph
-			IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-			BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
-
-			if (ActiveGraphRequest)
+			check(ActiveGraphRequest->AnimationGraph);
+			for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
 			{
-				check(ActiveGraphRequest->AnimationGraph);
-				for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
+				if (FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
 				{
-					if (FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
+					PlayAnimPayload->PlayRate = DesiredPlayRate;
+					break;
+				}
+				else if (FAnimNextNativeDataInterface_BlendSpacePlayer* BlendSpacePayload = Payload.GetPtr<FAnimNextNativeDataInterface_BlendSpacePlayer>())
+				{
+					BlendSpacePayload->PlayRate = DesiredPlayRate;
+					if (SharedData->GetbUpdateBlendSpaceInputs(Binding))
 					{
-						PlayAnimPayload->PlayRate = DesiredPlayRate;
-						InstanceData->GraphPlaybackRate = DesiredPlayRate;
-						break;
+						BlendSpacePayload->XAxisSamplePoint = SharedData->GetXAxisSamplePoint(Binding);
+						BlendSpacePayload->YAxisSamplePoint = SharedData->GetYAxisSamplePoint(Binding);
 					}
+
+					break;
 				}
 			}
 		}
-
-		// @todo: implement me!
-		// FAnimNode_BlendStack_Standalone::UpdateBlendspaceParameters(GetBlendspaceUpdateMode(), GetBlendspaceParameters());
 	}
 }

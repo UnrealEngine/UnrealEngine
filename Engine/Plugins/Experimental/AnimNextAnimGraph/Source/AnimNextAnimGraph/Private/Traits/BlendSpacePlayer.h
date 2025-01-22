@@ -33,11 +33,26 @@ struct FAnimNextBlendSpacePlayerTraitSharedData : public FAnimNextTraitSharedDat
 	UPROPERTY(EditAnywhere, Category = "Default")
 	float YAxisSamplePoint = 0.0f;
 
+	/** The play rate multiplier at which this blend space plays. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	float PlayRate = 1.0f;
+
+	/** The time at which we should start playing this blend space. This is normalized in the [0,1] range. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	float StartPosition = 0.0f;
+
+	/** Whether to loop the animation */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	bool bLoop = false;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(BlendSpace) \
 		GeneratorMacro(XAxisSamplePoint) \
 		GeneratorMacro(YAxisSamplePoint) \
+		GeneratorMacro(PlayRate) \
+		GeneratorMacro(StartPosition) \
+		GeneratorMacro(bLoop) \
 
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextBlendSpacePlayerTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)

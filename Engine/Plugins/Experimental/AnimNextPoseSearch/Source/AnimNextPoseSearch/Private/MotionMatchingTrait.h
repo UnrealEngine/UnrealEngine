@@ -28,6 +28,14 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
 	FFloatInterval PoseJumpThresholdTime = FFloatInterval(0.f, 0.f);
 
+	/** The location on the x-axis to sample. Used if selection is a blend space. */
+	UPROPERTY(EditAnywhere, Category = "Blend Space")
+	float XAxisSamplePoint = 0.0f;
+
+	/** The location on the y-axis to sample. Used if selection is a blend space. */
+	UPROPERTY(EditAnywhere, Category = "Blend Space")
+	float YAxisSamplePoint = 0.0f;
+
 	// Prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past. This is across all animation segments that have been selected within this time range.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault, ClampMin = "0"))
 	float PoseReselectHistory = 0.3f;
@@ -50,6 +58,10 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
 	bool bShouldUseCachedChannelData = false;
 
+	// If set to true, blend space inputs are continuously set based on input pins.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bUpdateBlendSpaceInputs = false;
+
 	// @todo: should this be in FMotionMatchingState?
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
 	// Applied EPoseSearchInterruptMode on the next update that controls the continuing pose search eveluation. This is set back to EPoseSearchInterruptMode::DoNotInterrupt after each update.
@@ -61,11 +73,14 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(Databases) \
 		GeneratorMacro(BlendArguments) \
 		GeneratorMacro(PoseJumpThresholdTime) \
+		GeneratorMacro(XAxisSamplePoint) \
+		GeneratorMacro(YAxisSamplePoint) \
 		GeneratorMacro(PoseReselectHistory) \
 		GeneratorMacro(bShouldSearch) \
 		GeneratorMacro(SearchThrottleTime) \
 		GeneratorMacro(PlayRate) \
 		GeneratorMacro(bShouldUseCachedChannelData) \
+		GeneratorMacro(bUpdateBlendSpaceInputs) \
 		GeneratorMacro(NextUpdateInterruptMode) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FMotionMatchingTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
@@ -84,9 +99,6 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate
 	struct FInstanceData : FTrait::FInstanceData
 	{
 		FMotionMatchingState MotionMatchingState;
-		
-		// Cached version of the last playback rate set on the active graph
-		float GraphPlaybackRate = 1.0f;
 	};
 
 	// IUpdate impl
