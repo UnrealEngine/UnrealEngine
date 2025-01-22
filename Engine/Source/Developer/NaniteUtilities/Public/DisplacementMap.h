@@ -121,7 +121,7 @@ FORCEINLINE FVector2f FDisplacementMap::Load( int32 x, int32 y, uint32 Level ) c
 FORCEINLINE void FDisplacementMap::Address( int32& x, int32& y ) const
 {
 	if( AddressX == TA_Clamp )
-		x = FMath::Clamp( x, 0, SizeX );
+		x = FMath::Clamp( x, 0, SizeX - 1 );
 	else
 	{
 		x  = x % SizeX;
@@ -129,7 +129,7 @@ FORCEINLINE void FDisplacementMap::Address( int32& x, int32& y ) const
 	}
 
 	if( AddressY == TA_Clamp )
-		y = FMath::Clamp( y, 0, SizeY );
+		y = FMath::Clamp( y, 0, SizeY - 1 );
 	else
 	{
 		y  = y % SizeY;
