@@ -7,6 +7,16 @@
 #include "StateTree.h"
 #include "StateTreeExecutionContext.h"
 
+namespace UE::GameplayStateTree::Private
+{
+	const FLazyName ActorName = "Actor";
+	AActor* GetSchemeActorContext(FStateTreeExecutionContext& Context)
+	{
+		FStateTreeDataView ActorContextView = Context.GetContextDataByName(ActorName);
+		return ActorContextView.IsValid() && ActorContextView.GetStruct()->IsChildOf(AActor::StaticClass()) ? ActorContextView.GetMutablePtr<AActor>() : nullptr;
+	}
+}
+
 UBTTask_RunStateTree::UBTTask_RunStateTree(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 	: Super(ObjectInitializer)
 {
@@ -18,12 +28,18 @@ UBTTask_RunStateTree::UBTTask_RunStateTree(const FObjectInitializer& ObjectIniti
 
 EBTNodeResult::Type UBTTask_RunStateTree::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
+	SchemaActor.Reset();
+
 	if (StateTreeRef.IsValid())
 	{
 		FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 		if (SetContextRequirements(OwnerComp, Context))
 		{
 			const EStateTreeRunStatus StartStatus = Context.Start(&StateTreeRef.GetParameters());
+			if (StartStatus == EStateTreeRunStatus::Running)
+			{
+				SchemaActor = UE::GameplayStateTree::Private::GetSchemeActorContext(Context);
+			}
 			return GameplayStateTreeBTUtils::StateTreeRunStatusToBTNodeResult(StartStatus);
 		}
 	}
@@ -38,6 +54,7 @@ void UBTTask_RunStateTree::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* No
 		FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 		if (SetContextRequirements(OwnerComp, Context))
 		{
+			ensureMsgf(SchemaActor == UE::GameplayStateTree::Private::GetSchemeActorContext(Context), TEXT("The schema actor is not the same from the previous tick."));
 			const EStateTreeRunStatus TickStatus = Context.Tick(DeltaSeconds);
 			if (TickStatus != EStateTreeRunStatus::Running)
 			{
@@ -59,7 +76,13 @@ void UBTTask_RunStateTree::OnTaskFinished(UBehaviorTreeComponent& OwnerComp, uin
 	if (StateTreeRef.IsValid())
 	{
 		FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
-		if(SetContextRequirements(OwnerComp, Context))
+		if(!SetContextRequirements(OwnerComp, Context))
+		{
+			// If the controller is destroyed / GCed before this task, the state tree won't be stopped properly causing issues.
+			//@todo This is a temporary fix until the schema can save the data appropriately.
+			Context.SetContextDataByName(UE::GameplayStateTree::Private::ActorName, FStateTreeDataView(SchemaActor.Get()));
+		}
+		if (ensure(Context.AreContextDataViewsValid()))
 		{
 			Context.Stop();
 		}

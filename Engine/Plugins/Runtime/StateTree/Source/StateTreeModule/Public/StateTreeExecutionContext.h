@@ -464,6 +464,9 @@ public:
 	/** Sets the context data based on name (name is defined in the schema), returns true if data was found */
 	bool SetContextDataByName(const FName Name, FStateTreeDataView DataView);
 
+	/** @return the context data based on name (name is defined in the schema) */
+	FStateTreeDataView GetContextDataByName(const FName Name) const;
+
 	/** @return True if all context data pointers are set. */ 
 	bool AreContextDataViewsValid() const;
 

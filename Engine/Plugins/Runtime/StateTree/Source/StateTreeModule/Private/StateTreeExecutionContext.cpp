@@ -587,6 +587,19 @@ bool FStateTreeExecutionContext::SetContextDataByName(const FName Name, FStateTr
 	return false;
 }
 
+FStateTreeDataView FStateTreeExecutionContext::GetContextDataByName(const FName Name) const
+{
+	const FStateTreeExternalDataDesc* Desc = RootStateTree.GetContextDataDescs().FindByPredicate([&Name](const FStateTreeExternalDataDesc& Desc)
+		{
+			return Desc.Name == Name;
+		});
+	if (Desc)
+	{
+		return ContextAndExternalDataViews[Desc->Handle.DataHandle.GetIndex()];
+	}
+	return FStateTreeDataView();
+}
+
 FStateTreeWeakExecutionContext FStateTreeExecutionContext::MakeWeakExecutionContext() const
 {
 	return FStateTreeWeakExecutionContext(*this);

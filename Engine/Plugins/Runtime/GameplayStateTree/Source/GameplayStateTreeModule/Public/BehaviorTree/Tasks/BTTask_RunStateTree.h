@@ -49,4 +49,7 @@ protected:
 	/** Random deviation on the interval between each state tree update. */
 	UPROPERTY(EditAnywhere, Category = Task, meta = (ClampMin = "0.0"))
 	float RandomDeviation = 0.0f;
+
+	/** Saved actor used by the schema requirement. */
+	TWeakObjectPtr<AActor> SchemaActor;
  };
