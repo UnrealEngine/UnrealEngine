@@ -282,7 +282,10 @@ void UChaosClothAsset::PostLoad()
 #if WITH_EDITOR
 void UChaosClothAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, PhysicsAsset))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, PhysicsAsset) ||
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, OverlayMaterial))
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		ReregisterComponents();
 	}
