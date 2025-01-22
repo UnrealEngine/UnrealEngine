@@ -16,7 +16,9 @@
 UCLASS()
 class UMaterialExpressionSamplePhysicsVectorField : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to current world position if not specified"))
 	FExpressionInput WorldPosition;

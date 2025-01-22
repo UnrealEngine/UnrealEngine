@@ -8873,11 +8873,6 @@ bool UMaterialExpressionScalarParameter::HasClassAndNameCollision(UMaterialExpre
 //
 //	UMaterialExpressionStaticSwitchParameter
 //
-UMaterialExpressionStaticSwitchParameter::UMaterialExpressionStaticSwitchParameter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 bool UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes(int32 OutputIndex)
 {
@@ -9659,11 +9654,6 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::PostEditChangeProper
 //	UMaterialExpressionBindlessSwitch
 //
 
-UMaterialExpressionBindlessSwitch::UMaterialExpressionBindlessSwitch(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 static bool IsBindlessEnabledForCompiler(FMaterialCompiler* Compiler)
 {
@@ -9902,12 +9892,6 @@ FGuid& UMaterialExpressionTextureCollectionParameter::GetParameterExpressionId()
 //
 // UMaterialExpressionTextureObjectFromCollection
 //
-
-UMaterialExpressionTextureObjectFromCollection::UMaterialExpressionTextureObjectFromCollection(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionTextureObjectFromCollection::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -14086,39 +14070,6 @@ UMaterialFunctionInterfaceEditorOnlyData* UMaterialFunctionInterface::CreateEdit
 	return NewObject<UMaterialFunctionInterfaceEditorOnlyData>(this, EditorOnlyClass, *EditorOnlyName, EditorOnlyFlags);
 }
 #endif // WITH_EDITORONLY_DATA
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialFunctionMaterialLayer
-///////////////////////////////////////////////////////////////////////////////
-UMaterialFunctionMaterialLayer::UMaterialFunctionMaterialLayer(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialFunctionMaterialLayerBlend
-///////////////////////////////////////////////////////////////////////////////
-UMaterialFunctionMaterialLayerBlend::UMaterialFunctionMaterialLayerBlend(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialFunctionMaterialLayerInstance
-///////////////////////////////////////////////////////////////////////////////
-UMaterialFunctionMaterialLayerInstance::UMaterialFunctionMaterialLayerInstance(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialFunctionMaterialLayerBlendInstance
-///////////////////////////////////////////////////////////////////////////////
-UMaterialFunctionMaterialLayerBlendInstance::UMaterialFunctionMaterialLayerBlendInstance(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialFunctionEditorOnlyData
@@ -19441,11 +19392,6 @@ void UMaterialExpressionGIReplace::GetCaption(TArray<FString>& OutCaptions) cons
 //
 // UMaterialExpressionRayTracingQualitySwitch
 //
-UMaterialExpressionRayTracingQualitySwitch::UMaterialExpressionRayTracingQualitySwitch(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionRayTracingQualitySwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -19503,11 +19449,6 @@ uint32 UMaterialExpressionRayTracingQualitySwitch::GetInputType(int32 InputIndex
 //
 // UMaterialExpressionPathTracingQualitySwitch
 //
-UMaterialExpressionPathTracingQualitySwitch::UMaterialExpressionPathTracingQualitySwitch(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionPathTracingQualitySwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -19566,11 +19507,6 @@ uint32 UMaterialExpressionPathTracingQualitySwitch::GetInputType(int32 InputInde
 //
 // UMaterialExpressionPathTracingRayTypeSwitch
 //
-UMaterialExpressionPathTracingRayTypeSwitch::UMaterialExpressionPathTracingRayTypeSwitch(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionPathTracingRayTypeSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -19670,11 +19606,6 @@ void UMaterialExpressionObjectOrientation::GetCaption(TArray<FString>& OutCaptio
 	OutCaptions.Add(TEXT("ObjectOrientation"));
 }
 #endif // WITH_EDITOR
-
-UMaterialExpressionRerouteBase::UMaterialExpressionRerouteBase(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
 
 UMaterialExpression* UMaterialExpressionRerouteBase::TraceInputsToRealExpression(int32& OutputIndex) const
 {
@@ -19846,12 +19777,6 @@ FSubstrateOperator* UMaterialExpressionRerouteBase::SubstrateGenerateMaterialTop
 
 #endif // WITH_EDITOR
 
-
-UMaterialExpressionReroute::UMaterialExpressionReroute(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionReroute::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -19893,12 +19818,6 @@ bool UMaterialExpressionReroute::GetRerouteInput(FExpressionInput& OutInput) con
 {
 	OutInput = Input;
 	return true;
-}
-
-UMaterialExpressionNamedRerouteBase::UMaterialExpressionNamedRerouteBase(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-
 }
 
 UMaterialExpressionNamedRerouteDeclaration* UMaterialExpressionNamedRerouteBase::FindDeclarationInMaterial(const FGuid& VariableGuid) const
@@ -20124,12 +20043,6 @@ void UMaterialExpressionNamedRerouteDeclaration::MakeNameUnique()
 		Name = PotentialName;
 	}
 #endif // WITH_EDITORONLY_DATA
-}
-
-
-UMaterialExpressionNamedRerouteUsage::UMaterialExpressionNamedRerouteUsage(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
 }
 
 #if WITH_EDITOR
@@ -20424,11 +20337,6 @@ void UMaterialExpressionTemporalSobol::GetCaption(TArray<FString>& OutCaptions) 
 //
 //	UMaterialExpressionNaniteReplace
 //
-UMaterialExpressionNaniteReplace::UMaterialExpressionNaniteReplace(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionNaniteReplace::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -20462,11 +20370,6 @@ void UMaterialExpressionNaniteReplace::GetExpressionToolTip(TArray<FString>& Out
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionBlackBody
 ///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionBlackBody::UMaterialExpressionBlackBody(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionBlackBody::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -20494,11 +20397,6 @@ void UMaterialExpressionBlackBody::GetCaption(TArray<FString>& OutCaptions) cons
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionDistanceToNearestSurface
 ///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionDistanceToNearestSurface::UMaterialExpressionDistanceToNearestSurface(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 FName UMaterialExpressionDistanceToNearestSurface::GetInputName(int32 InputIndex) const
 {
@@ -20549,11 +20447,6 @@ void UMaterialExpressionDistanceToNearestSurface::GetCaption(TArray<FString>& Ou
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionDistanceFieldGradient
 ///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionDistanceFieldGradient::UMaterialExpressionDistanceFieldGradient(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 FName UMaterialExpressionDistanceFieldGradient::GetInputName(int32 InputIndex) const
 {
@@ -20677,12 +20570,6 @@ void UMaterialExpressionDistanceFieldApproxAO::GetCaption(TArray<FString>& OutCa
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSamplePhysicsVectorField
 ///////////////////////////////////////////////////////////////////////////////
-
-UMaterialExpressionSamplePhysicsVectorField::UMaterialExpressionSamplePhysicsVectorField(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 #if WITH_EDITOR
 FName UMaterialExpressionSamplePhysicsVectorField::GetInputName(int32 InputIndex) const
 {
@@ -21803,14 +21690,6 @@ bool UMaterialExpressionSpeedTree::CanEditChange(const FProperty* InProperty) co
 }
 
 #endif
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialExpressionCustomOutput
-///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionCustomOutput::UMaterialExpressionCustomOutput(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
-{
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionEyeAdaptation
@@ -23426,13 +23305,6 @@ void UMaterialExpressionSkyLightEnvMapSample::GetCaption(TArray<FString>& OutCap
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSparseVolumeTextureBase
 ///////////////////////////////////////////////////////////////////////////////
-
-UMaterialExpressionSparseVolumeTextureBase::UMaterialExpressionSparseVolumeTextureBase(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-
-}
-
 UObject* UMaterialExpressionSparseVolumeTextureBase::GetReferencedTexture() const
 {
 	return SparseVolumeTexture;

@@ -12,7 +12,9 @@
 UCLASS()
 class UMaterialExpressionRayTracingQualitySwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Used for standard rasterization */
 	UPROPERTY()

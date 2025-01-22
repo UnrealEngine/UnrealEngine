@@ -12,7 +12,9 @@
 UCLASS()
 class UMaterialExpressionPathTracingRayTypeSwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Used for camera rays (or for non-path traced shading) */
 	UPROPERTY()

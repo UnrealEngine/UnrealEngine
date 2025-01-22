@@ -36,7 +36,9 @@ inline EMaterialValueType MaterialValueTypeFromTextureCollectionMemberType(EText
 UCLASS(MinimalAPI)
 class UMaterialExpressionTextureObjectFromCollection : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false"))
 	FExpressionInput TextureCollection;

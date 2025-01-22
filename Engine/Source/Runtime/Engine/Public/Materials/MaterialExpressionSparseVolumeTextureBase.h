@@ -15,7 +15,9 @@ struct FMaterialParameterMetadata;
 UCLASS(abstract, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionSparseVolumeTextureBase : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** The Sparse Volume Texture to sample. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SparseVolumeTexture)

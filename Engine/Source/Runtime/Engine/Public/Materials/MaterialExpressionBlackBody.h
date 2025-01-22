@@ -12,7 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionBlackBody : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Temperature */
 	UPROPERTY()

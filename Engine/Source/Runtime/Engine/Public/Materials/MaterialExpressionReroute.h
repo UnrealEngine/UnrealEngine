@@ -12,7 +12,9 @@
 UCLASS(collapsecategories, hidecategories=Object, DisplayName = "Reroute", MinimalAPI)
 class UMaterialExpressionReroute : public UMaterialExpressionRerouteBase
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Link to the input expression to be evaluated */
 	UPROPERTY()

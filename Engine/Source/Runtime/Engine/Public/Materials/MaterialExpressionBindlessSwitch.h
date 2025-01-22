@@ -8,7 +8,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionBindlessSwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "true", ToolTip = "Input will be used when rendering without bindless support"))
 	FExpressionInput Default;

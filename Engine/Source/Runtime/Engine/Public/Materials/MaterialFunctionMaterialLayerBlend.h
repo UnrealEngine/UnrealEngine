@@ -15,7 +15,7 @@
 UCLASS(hidecategories=object, MinimalAPI)
 class UMaterialFunctionMaterialLayerBlend : public UMaterialFunction
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 };
 
 /**
@@ -24,5 +24,5 @@ class UMaterialFunctionMaterialLayerBlend : public UMaterialFunction
 UCLASS(hidecategories = object, MinimalAPI)
 class UMaterialFunctionMaterialLayerBlendInstance : public UMaterialFunctionInstance
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 };

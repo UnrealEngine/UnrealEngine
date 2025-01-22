@@ -10,7 +10,9 @@ class FMaterialExpressionKey;
 UCLASS(abstract, MinimalAPI)
 class UMaterialExpressionRerouteBase : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/**
 	 * Trace through the graph to find the first non Reroute node connected to this input. If there is a loop for some reason, we will bail out and return nullptr.

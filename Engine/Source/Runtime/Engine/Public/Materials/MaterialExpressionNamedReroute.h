@@ -10,7 +10,7 @@ class UMaterialExpressionNamedRerouteDeclaration;
 UCLASS(abstract, MinimalAPI)
 class UMaterialExpressionNamedRerouteBase : public UMaterialExpressionRerouteBase
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 protected:
 	/**
@@ -95,7 +95,7 @@ private:
 UCLASS(collapsecategories, hidecategories=Object, DisplayName = "Named Reroute Usage", MinimalAPI)
 class UMaterialExpressionNamedRerouteUsage : public UMaterialExpressionNamedRerouteBase
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 	// The declaration this node is linked to

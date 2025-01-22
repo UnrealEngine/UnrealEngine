@@ -12,7 +12,9 @@
 UCLASS()
 class UMaterialExpressionPathTracingQualitySwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** Used for non-path traced modes */
 	UPROPERTY()
