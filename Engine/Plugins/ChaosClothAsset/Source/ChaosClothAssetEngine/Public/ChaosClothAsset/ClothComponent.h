@@ -137,6 +137,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
 	bool GetCollideWithEnvironment() const { return bCollideWithEnvironment; }
 
+	/**
+	* Sets whether or not to simulate cloth in the editor.
+	* This is supported only in the editor
+	*/
+	UFUNCTION(BlueprintCallable, Category = "ClothComponent", meta = (DevelopmentOnly, UnsafeDuringActorConstruction = "true"))
+	void SetSimulateInEditor(const bool bNewSimulateState);
 
 	/**
 	 * Return the property collections holding the runtime properties for this cloth component (one per LOD).

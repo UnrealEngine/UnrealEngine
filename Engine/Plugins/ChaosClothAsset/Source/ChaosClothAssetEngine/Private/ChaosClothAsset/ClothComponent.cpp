@@ -580,6 +580,13 @@ void UChaosClothComponent::SetCollideWithEnvironment(bool bCollide)
 	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 }
 
+void UChaosClothComponent::SetSimulateInEditor(const bool bNewSimulateState)
+{
+#if WITH_EDITOR
+	bSimulateInEditor = bNewSimulateState;
+#endif
+}
+
 void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 {
 	if (ClothSimulationProxy.IsValid())
