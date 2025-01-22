@@ -168,6 +168,8 @@ enum ECompilerFlags
 	CFLAG_ShaderBundle,
 	// Shader code should not be stripped of comments/whitespace/line directives at the end of preprocessing
 	CFLAG_DisableSourceStripping,
+	// Shader uses RHI Shader Binding Layout for global shader binding
+	CFLAG_ShaderBindingLayout,
 	CFLAG_Max,
 };
 static_assert(CFLAG_Max < 64, "Out of bitfield space! Modify FShaderCompilerFlags");

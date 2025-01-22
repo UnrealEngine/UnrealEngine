@@ -484,6 +484,13 @@ namespace D3D12ShaderUtils
 				Creator.AddShaderResourceViewParameter(RAY_TRACING_SYSTEM_VERTEXBUFFER_REGISTER, UE_HLSL_SPACE_RAY_TRACING_SYSTEM);
 			}
 		}
+		else if (Creator.HasFlags(EShaderBindingLayoutFlags::ShaderBindingLayoutUsed))
+		{
+			for (uint32 Index = 0; Index < FRHIShaderBindingLayout::MaxUniformBufferEntries; ++Index)
+			{
+				Creator.AddConstantBufferViewParameter(Index, UE_HLSL_SPACE_STATIC_SHADER_BINDINGS);
+			}
+		}
 
 		if (Creator.HasFlags(EShaderBindingLayoutFlags::BindlessResources))
 		{

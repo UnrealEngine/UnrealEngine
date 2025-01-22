@@ -3940,6 +3940,11 @@ void GlobalBeginCompileShader(
 		}
 	}
 
+	if (Input.Environment.ShaderBindingLayout)
+	{
+ 		Input.Environment.CompilerFlags.Add(CFLAG_ShaderBindingLayout);
+	}
+
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BINDLESS, bEnableBindlessMacro);
 
 	if (CVarShadersRemoveDeadCode.GetValueOnAnyThread())

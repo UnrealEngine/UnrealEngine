@@ -722,7 +722,24 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 		}
 
 		const uint32 BindingSpace = GetBindingSpace(InRootSignatureType, CurrentVisibleSF);
-		if (BindingSpace != ParameterBindingSpace)
+
+		// Track parameters bound to the Static Shader Binding layout slot independent of the regular parameter binding space
+		if (ParameterBindingSpace == UE_HLSL_SPACE_STATIC_SHADER_BINDINGS)
+		{
+			if (StaticShaderBindingSlot < 0)
+			{
+				// This is the first CBV for this shader binding layout, save it's root parameter index (other CBVs will be indexed using this base root parameter index).
+				StaticShaderBindingSlot = i;
+				StaticShaderBindingCount = 0;
+			}
+			StaticShaderBindingCount++;
+
+			// All shader binding layout CBVs should be contiguous registers.
+			check(i == StaticShaderBindingSlot + CurrentParameter.Descriptor.ShaderRegister);
+
+			continue;
+		}
+		else if (BindingSpace != ParameterBindingSpace)
 		{
 			// Only consider parameters in the requested binding space.
 			continue;
