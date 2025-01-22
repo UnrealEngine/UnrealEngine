@@ -281,7 +281,7 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
                            <PrimaryButton text="Edit" onClick={() => { onEdit(deviceIn) }} />
                         </Stack>
                         <Stack style={{ paddingTop: 8, paddingRight: 24 }}>
-                           <DefaultButton text="Audit" onClick={() => { navigate(`/audit/device/${deviceIn.id}`) }} />
+                           <Link to={`/audit/device/${deviceIn.id}`} ><DefaultButton text="Audit" onClick={(ev) => { }} /></Link>
                         </Stack>
                      </Stack>
                   </Stack>

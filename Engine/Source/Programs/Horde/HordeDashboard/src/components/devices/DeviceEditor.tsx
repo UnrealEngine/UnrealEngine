@@ -18,7 +18,7 @@ type DeviceEditData = {
    notes?: string;
 };
 
-export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, editNote?: boolean, onClose: () => void }> = ({ handler, deviceIn, editNote, onClose }) => {
+export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, editNote?: boolean, onClose: (device?: GetDeviceResponse) => void }> = ({ handler, deviceIn, editNote, onClose }) => {
 
    const [state, setState] = useState<{ device?: DeviceEditData, title?: string }>({});
    const [error, setError] = useState<string | undefined>();
@@ -67,7 +67,17 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
       setSubmitting(false);
       setError("");
       setConfirmDelete(false);
-      onClose();
+      const updatedDevice: GetDeviceResponse | undefined = !!deviceIn? {
+         ...deviceIn,
+            platformId: device.platformId,
+            enabled: device.enabled,
+            address: device.address,
+            name: device.name,
+            poolId: device.poolId,
+            modelId: device.modelId,
+            notes: device.notes
+         }: undefined;
+      onClose(updatedDevice);
    };
 
    const onDelete = async () => {
@@ -230,7 +240,8 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                address: device.address,
                poolId: device.poolId,
                platformId: device.platformId,
-               modelId: device.modelId
+               modelId: device.modelId,
+               enabled: device.enabled
             });
 
             if (!result) {
