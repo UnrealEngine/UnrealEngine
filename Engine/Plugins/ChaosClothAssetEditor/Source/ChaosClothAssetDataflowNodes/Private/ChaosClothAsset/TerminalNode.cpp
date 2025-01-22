@@ -9,6 +9,7 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "Animation/Skeleton.h"
+#include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -56,6 +57,11 @@ namespace UE::Chaos::ClothAsset::Private
 						Checksum = GetArrayHash(SelectionAsArray.GetData(), SelectionAsArray.Num(), Checksum);
 					}
 				}
+			}
+			const ::Chaos::Softs::FEmbeddedSpringFacade SpringFacade(const_cast<const FManagedArrayCollection&>(ClothCollection.Get()), ClothCollectionGroup::SimVertices3D);
+			if (SpringFacade.IsValid())
+			{
+				Checksum = SpringFacade.CalculateTypeHash(Checksum);
 			}
 		}
 		return Checksum;
@@ -183,7 +189,8 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 
 			// Set properties
 			constexpr bool bUpdateExistingProperties = false;
-			Chaos::Softs::FCollectionPropertyMutableFacade(ClothCollection).Append(InClothCollections[LodIndex].ToSharedPtr(), bUpdateExistingProperties);
+			Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
+			PropertyFacade.Append(InClothCollections[LodIndex].ToSharedPtr(), bUpdateExistingProperties);
 
 			// Set selections
 			FCollectionClothSelectionFacade Selection(ClothCollection);
@@ -203,6 +210,15 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 				}
 			}
 
+			// Set springs
+			Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
+			const Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(InClothCollections[LodIndex].Get(), ClothCollectionGroup::SimVertices3D);
+			if (InEmbeddedSpringFacade.IsValid())
+			{
+				EmbeddedSpringFacade.DefineSchema();
+				constexpr int32 VertexOffset = 0;
+				EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
+			}
 
 			// Set physics asset only with LOD 0 at the moment
 			if (LodIndex == 0)

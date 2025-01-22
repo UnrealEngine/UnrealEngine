@@ -9,10 +9,12 @@
 
 namespace UE::Chaos::ClothAsset
 {
-	FClothSimulationMesh::FClothSimulationMesh(const FChaosClothSimulationModel& InClothSimulationModel, const FClothSimulationContext& InClothSimulationContext, const FString& DebugName)
+	FClothSimulationMesh::FClothSimulationMesh(const FChaosClothSimulationModel& InClothSimulationModel, const FClothSimulationContext& InClothSimulationContext,
+		const TArray<TSharedRef<const FManagedArrayCollection>>& InManagedArrayCollections, const FString& DebugName)
 		: ::Chaos::FClothingSimulationMesh(DebugName)
 		, ClothSimulationModel(InClothSimulationModel)
 		, ClothSimulationContext(InClothSimulationContext)
+		, ManagedArrayCollections(InManagedArrayCollections)
 	{
 #if CHAOS_DEBUG_DRAW
 		const int32 ReferenceBoneIndex = GetReferenceBoneIndex();
@@ -228,5 +230,10 @@ namespace UE::Chaos::ClothAsset
 	TConstArrayView<FMeshToMeshVertData> FClothSimulationMesh::GetTransitionDownSkinData(int32 LODIndex) const
 	{
 		return ClothSimulationModel.ClothSimulationLodModels[LODIndex].LODTransitionDownData;
+	}
+
+	TSharedPtr<const FManagedArrayCollection> FClothSimulationMesh::GetManagedArrayCollection(int32 LODIndex) const
+	{
+		return ManagedArrayCollections.IsValidIndex(LODIndex) ? ManagedArrayCollections[LODIndex] : TSharedPtr<const FManagedArrayCollection>();
 	}
 }

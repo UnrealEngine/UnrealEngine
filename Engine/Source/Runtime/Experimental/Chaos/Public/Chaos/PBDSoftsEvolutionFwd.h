@@ -79,6 +79,10 @@ namespace Chaos
 		class FPBDSelfCollisionSphereConstraints;
 		class FPBDSoftBodyCollisionConstraint;
 		class FMultiResConstraints;
+		class FXPBDVertexConstraints;
+		class FXPBDVertexFaceConstraints;
+		class FXPBDFaceConstraints;
+		class FPBDRepulsionConstraints;
 
 		// Softs solver forces
 		class FVelocityAndPressureField;

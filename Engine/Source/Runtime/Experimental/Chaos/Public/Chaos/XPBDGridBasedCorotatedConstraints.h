@@ -44,7 +44,7 @@ namespace Chaos::Softs
 			const T& EMesh = (T)1000.0,
 			const T& NuMesh = (T).3
 		)
-			: Base(InParticles, InMesh, GridDx, EMesh, NuMesh), MaxDt(MaxDtIn), MinDt(MinDtIn), CFLCoeff(CFLCoeffIn), MPMGrid(GridDx), MPMTransfer(MPMGrid, InParticles.Size()), PreviousColoring(nullptr)
+			: Base(InParticles, InMesh, GridDx, EMesh, NuMesh), MaxDt(MaxDtIn), MinDt(MinDtIn), CFLCoeff(CFLCoeffIn), MPMGrid(GridDx), MPMTransfer(MPMGrid, InParticles.Size()), PreviousColoringPtr(nullptr)
 		{
 			//TMPMGrid<T> MPMGrid(GridN);
 			MPMGrid.UpdateGridFromPositions(InParticles);
@@ -136,7 +136,7 @@ namespace Chaos::Softs
 			}
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDGridBasedCorotatedSubcoloring);
-				ComputeGridBasedGraphSubColoringPointer(ElementsPerColor, MPMTransfer.Grid, MPMTransfer.Grid.Size(), PreviousColoring, MPMTransfer.ElementGridNodesSet, ElementsPerSubColors);
+				ComputeGridBasedGraphSubColoringPointer(ElementsPerColor, MPMTransfer.Grid, MPMTransfer.Grid.Size(), PreviousColoringPtr, MPMTransfer.ElementGridNodesSet, ElementsPerSubColors);
 			}
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDGridBasedCorotatedComputeGridPositions);
@@ -201,7 +201,7 @@ namespace Chaos::Softs
 		}
 
 		const TArray<TArray<int32>> GetElementsPerColor () const { return ElementsPerColor; }
-		const TArray<TArray<int32>> GetPreviousColoring () const { return *PreviousColoring; }
+		const TArray<TArray<int32>> GetPreviousColoring () const { return *PreviousColoringPtr; }
 		const TArray<TArray<TArray<int32>>> GetElementsPerSubColors() const { return ElementsPerSubColors; }
 		const TMPMTransfer<T> GetMPMTransfer() const { return MPMTransfer; }
 
@@ -488,7 +488,9 @@ namespace Chaos::Softs
 		TMPMGrid<T> MPMGrid;
 		TMPMTransfer<T> MPMTransfer;
 		TArray<TArray<int32>> ElementsPerColor;
-		TArray<TArray<int32>>* PreviousColoring;
+		UE_DEPRECATED(5.6, "Use PreviousColoringPtr instead")
+		TArray<TArray<int32>>* PreviousColoring = nullptr;
+		TUniquePtr<TArray<TArray<int32>>> PreviousColoringPtr;
 		TArray<TArray<TArray<int32>>> ElementsPerSubColors;
 		TArray<T> GridData;
 		TArray<TVector<T, 3>> GridPositions;

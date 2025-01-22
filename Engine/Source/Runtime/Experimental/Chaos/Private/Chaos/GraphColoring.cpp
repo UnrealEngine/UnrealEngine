@@ -6,178 +6,32 @@
 #include "Containers/BitArray.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 
-template<typename DynamicParticlesType>
-static bool VerifyGraph(TArray<TArray<int32>> ColorGraph, const TArray<Chaos::TVec2<int32>>& Graph, const DynamicParticlesType& InParticles)
+template<typename DynamicParticlesType, int32 N, bool bAllDynamic>
+static bool VerifyGraph(const TArray<TArray<int32>>& ColorGraph, const TArray<Chaos::TVector<int32, N>>& Graph, const DynamicParticlesType& InParticles)
 {
-	for (int32 i = 0; i < ColorGraph.Num(); ++i)
+	for (int32 Color = 0; Color < ColorGraph.Num(); ++Color)
 	{
-		TMap<int32, int32> NodeToColorMap;
-		for (const auto& Edge : ColorGraph[i])
+		TMap<int32, int32> ColorNodesToEdges;
+		for (const int32 Edge : ColorGraph[Color])
 		{
-			int32 Node1 = Graph[Edge][0];
-			int32 Node2 = Graph[Edge][1];
-			if (NodeToColorMap.Contains(Node1))
+			for (int32 NIndex = 0; NIndex < N; ++NIndex)
 			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node1);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node2))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node2);
-				return false;
-			}
-			if (InParticles.InvM(Node1) != 0)
-			{
-				NodeToColorMap.Add(Node1, i);
-			}
-			if (InParticles.InvM(Node2) != 0)
-			{
-				NodeToColorMap.Add(Node2, i);
+				const int32 Node = Graph[Edge][NIndex];
+				if (const int32* const ExistingEdge = ColorNodesToEdges.Find(Node))
+				{
+					UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d. First added for Edge %d, and now found for Edge %d"), Color, Node, *ExistingEdge, Edge);
+					return false;
+				}
+				if (bAllDynamic || InParticles.InvM(Node) != 0)
+				{
+					ColorNodesToEdges.Add(Node, Edge);
+				}
 			}
 		}
 	}
 	return true;
 }
 
-template<typename DynamicParticlesType>
-static bool VerifyGraph(TArray<TArray<int32>> ColorGraph, const TArray<Chaos::TVec3<int32>>& Graph, const DynamicParticlesType& InParticles)
-{
-	for (int32 i = 0; i < ColorGraph.Num(); ++i)
-	{
-		TMap<int32, int32> NodeToColorMap;
-		for (const auto& Edge : ColorGraph[i])
-		{
-			int32 Node1 = Graph[Edge][0];
-			int32 Node2 = Graph[Edge][1];
-			int32 Node3 = Graph[Edge][2];
-			if (NodeToColorMap.Contains(Node1))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node1);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node2))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node2);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node3))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node3);
-				return false;
-			}
-			if (InParticles.InvM(Node1) != 0)
-			{
-				NodeToColorMap.Add(Node1, i);
-			}
-			if (InParticles.InvM(Node2) != 0)
-			{
-				NodeToColorMap.Add(Node2, i);
-			}
-			if (InParticles.InvM(Node3) != 0)
-			{
-				NodeToColorMap.Add(Node3, i);
-			}
-		}
-	}
-	return true;
-}
-
-template<typename DynamicParticlesType>
-static bool VerifyGraph(TArray<TArray<int32>> ColorGraph, const TArray<Chaos::TVec4<int32>>& Graph, const DynamicParticlesType& InParticles)
-{	
-	for (int32 i = 0; i < ColorGraph.Num(); ++i)
-	{
-		TMap<int32, int32> NodeToColorMap;
-		for (const auto& Edge : ColorGraph[i])
-		{
-			int32 Node1 = Graph[Edge][0];
-			int32 Node2 = Graph[Edge][1];
-			int32 Node3 = Graph[Edge][2];
-			int32 Node4 = Graph[Edge][3];
-			if (NodeToColorMap.Contains(Node1))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node1);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node2))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node2);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node3))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node3);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node4))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node4);
-				return false;
-			}
-			if (InParticles.InvM(Node1) != 0)
-			{
-				NodeToColorMap.Add(Node1, i);
-			}
-			if (InParticles.InvM(Node2) != 0)
-			{
-				NodeToColorMap.Add(Node2, i);
-			}
-			if (InParticles.InvM(Node3) != 0)
-			{
-				NodeToColorMap.Add(Node3, i);
-			}
-			if (InParticles.InvM(Node4) != 0)
-			{
-				NodeToColorMap.Add(Node4, i);
-			}
-		}
-	}
-	return true;
-}
-
-
-template<typename DynamicParticlesType>
-static bool VerifyGraphAllDynamic(TArray<TArray<int32>> ColorGraph, const TArray<Chaos::TVec4<int32>>& Graph, const DynamicParticlesType& InParticles)
-{
-	for (int32 i = 0; i < ColorGraph.Num(); ++i)
-	{
-		TMap<int32, int32> NodeToColorMap;
-		for (const auto& Edge : ColorGraph[i])
-		{
-			int32 Node1 = Graph[Edge][0];
-			int32 Node2 = Graph[Edge][1];
-			int32 Node3 = Graph[Edge][2];
-			int32 Node4 = Graph[Edge][3];
-			if (NodeToColorMap.Contains(Node1))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node1);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node2))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node2);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node3))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node3);
-				return false;
-			}
-			if (NodeToColorMap.Contains(Node4))
-			{
-				UE_LOG(LogChaos, Error, TEXT("Color %d has duplicate Node %d"), i, Node4);
-				return false;
-			}
-
-			NodeToColorMap.Add(Node1, i);
-			NodeToColorMap.Add(Node2, i);
-			NodeToColorMap.Add(Node3, i);
-			NodeToColorMap.Add(Node4, i);
-			
-		}
-	}
-	return true;
-}
 
 //just verify if different element in each subcolor has intersecting nodes
 template <typename T>
@@ -539,917 +393,164 @@ static bool VerifyExtraNodalColoring(const Chaos::TDynamicParticles<T, 3>& InPar
 	return true;
 }
 
-
-template<typename DynamicParticlesType>
-TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVec2<int32>>& Graph, const DynamicParticlesType& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd)
+template<typename DynamicParticlesType, int32 N, bool bAllDynamic>
+TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<TVector<int32, N>>& Graph, const DynamicParticlesType& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGraphColoring_ComputeGraphColoringN);
 	checkSlow(GraphParticlesStart <= GraphParticlesEnd);
 	checkSlow(GraphParticlesEnd <= (int32)InParticles.Size());
+
 	TArray<TArray<int32>> ColorGraph;
-	TArray<FGraphNode> NodesSubArray;
-	TArray<FGraphEdge> Edges;
-	NodesSubArray.SetNum(GraphParticlesEnd - GraphParticlesStart);
-	Edges.SetNum(Graph.Num());
-	TArrayView<FGraphNode> Nodes(NodesSubArray.GetData() - GraphParticlesStart, GraphParticlesEnd); // Only nodes starting with GraphParticlesStart are valid to access
 
 	int32 MaxColor = -1;
-
-	for (int32 i = 0; i < Graph.Num(); ++i)
+	TArray<FColorSet> NodeUsedColorsSubArray;
+	NodeUsedColorsSubArray.SetNum(GraphParticlesEnd - GraphParticlesStart);
+	TArrayView<FColorSet> NodeUsedColors(NodeUsedColorsSubArray.GetData() - GraphParticlesStart, GraphParticlesEnd); // Only nodes starting with GraphParticlesStart are valid to access
+	for (int32 EdgeIndex = 0; EdgeIndex < Graph.Num(); ++EdgeIndex)
 	{
-		const TVec2<int32>& Constraint = Graph[i];
-		Edges[i].FirstNode = Constraint[0];
-		Edges[i].SecondNode = Constraint[1];
-		checkSlow(Constraint[0] >= GraphParticlesStart);
-		checkSlow(Constraint[1] >= GraphParticlesStart);
-		Nodes[Constraint[0]].Edges.Add(i);
-		Nodes[Constraint[1]].Edges.Add(i);
-	}
-
-	TSet<int32> ProcessedNodes;
-	TArray<int32> NodesToProcess;
-
-	for (int32 ParticleNodeIndex = GraphParticlesStart; ParticleNodeIndex < GraphParticlesEnd; ++ParticleNodeIndex)
-	{
-		const bool bIsParticleDynamic = InParticles.InvM(ParticleNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-		if (ProcessedNodes.Contains(ParticleNodeIndex) || !bIsParticleDynamic)
+		// Find color that hasn't already been assigned to a node on this edge.
+		int32 FirstFreeColor = 0;
+		while (true)
 		{
-			continue;
-		}
-
-		NodesToProcess.Add(ParticleNodeIndex);
-
-		while (NodesToProcess.Num())
-		{
-			const int32 NodeIndex = NodesToProcess.Last();
-			FGraphNode& GraphNode = Nodes[NodeIndex];
-
-			NodesToProcess.SetNum(NodesToProcess.Num() - 1, EAllowShrinking::No);
-			ProcessedNodes.Add(NodeIndex);
-
-			for (const int32 EdgeIndex : GraphNode.Edges)
+			bool bColorFound = false;
+			for (int32 NIndex = 0; NIndex < N; ++NIndex)
 			{
-				FGraphEdge& GraphEdge = Edges[EdgeIndex];
-
-				// If edge has been colored skip it
-				if (GraphEdge.Color >= 0)
+				const int32 NodeIndex = Graph[EdgeIndex][NIndex];
+				if constexpr (!bAllDynamic)
 				{
-					continue;
-				}
-
-				// Get index to the other node on the edge
-				int32 OtherNodeIndex = INDEX_NONE;
-				if (GraphEdge.FirstNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.SecondNode;
-				}
-				if (GraphEdge.SecondNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-				}
-
-				// Find next color that is not used already at this node
-				while (GraphNode.UsedColors.Contains(GraphNode.NextColor))
-				{
-					GraphNode.NextColor++;
-				}
-				int32 ColorToUse = GraphNode.NextColor;
-
-				// Exclude colors used by the other node (but still allow this node to use them for other edges)
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex];
-
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
+					const bool bIsParticleDynamic = InParticles.InvM(NodeIndex) != (decltype(InParticles.InvM(NodeIndex)))0.;
+					if (!bIsParticleDynamic)
 					{
-						while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
+						continue;
 					}
 				}
-
-				// Assign color and set as used at this node
-				MaxColor = FMath::Max(ColorToUse, MaxColor);
-				GraphNode.UsedColors.Add(ColorToUse);
-				GraphEdge.Color = ColorToUse;
-
-				// Bump color to use next time, but only if we weren't forced to use a different color by the other node
-				if ((ColorToUse == GraphNode.NextColor) && bIsParticleDynamic == true)
+				if (NodeUsedColors[NodeIndex].Contains(FirstFreeColor))
 				{
-					GraphNode.NextColor++;
-				}
-
-				if (ColorGraph.Num() <= MaxColor)
-				{
-					ColorGraph.SetNum(MaxColor + 1);
-				}
-				ColorGraph[GraphEdge.Color].Add(EdgeIndex);
-
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex];
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						// Mark other node as not allowing use of this color
-						if (bIsParticleDynamic)
-						{
-							OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						}
-
-						// Queue other node for processing
-						if (!ProcessedNodes.Contains(OtherNodeIndex))
-						{
-							NodesToProcess.Add(OtherNodeIndex);
-						}
-					}
+					bColorFound = true;
+					break;
 				}
 			}
-		}
-	}
-
-	checkSlow(VerifyGraph(ColorGraph, Graph, InParticles));
-	return ColorGraph;
-}
-
-template<typename DynamicParticlesType>
-TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<TVec3<int32>>& Graph, const DynamicParticlesType& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd)
-{
-	using namespace Chaos;
-
-	checkSlow(GraphParticlesStart <= GraphParticlesEnd);
-	checkSlow(GraphParticlesEnd <= (int32)InParticles.Size());
-	TArray<TArray<int32>> ColorGraph;
-	TArray<FGraphNode> NodesSubArray;
-	TArray<FGraph3dEdge> Edges;
-	NodesSubArray.SetNum(GraphParticlesEnd - GraphParticlesStart);
-	Edges.SetNum(Graph.Num());
-	TArrayView<FGraphNode> Nodes(NodesSubArray.GetData() - GraphParticlesStart, GraphParticlesEnd); // Only nodes starting with GraphParticlesStart are valid to access
-
-	int32 MaxColor = -1;
-
-	for (int32 i = 0; i < Graph.Num(); ++i)
-	{
-		const TVec3<int32>& Constraint = Graph[i];
-		Edges[i].FirstNode = Constraint[0];
-		Edges[i].SecondNode = Constraint[1];
-		Edges[i].ThirdNode = Constraint[2];
-		checkSlow(Constraint[0] >= GraphParticlesStart);
-		checkSlow(Constraint[1] >= GraphParticlesStart);
-		checkSlow(Constraint[2] >= GraphParticlesStart);
-		Nodes[Constraint[0]].Edges.Add(i);
-		Nodes[Constraint[1]].Edges.Add(i);
-		Nodes[Constraint[2]].Edges.Add(i);
-	}
-
-	TSet<int32> ProcessedNodes;
-	TArray<int32> NodesToProcess;
-
-	for (int32 ParticleNodeIndex = GraphParticlesStart; ParticleNodeIndex < GraphParticlesEnd; ++ParticleNodeIndex)
-	{
-		const bool bIsParticleDynamic = InParticles.InvM(ParticleNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-		if (ProcessedNodes.Contains(ParticleNodeIndex) || !bIsParticleDynamic)
-		{
-			continue;
-		}
-
-		NodesToProcess.Add(ParticleNodeIndex);
-
-		while (NodesToProcess.Num())
-		{
-			const int32 NodeIndex = NodesToProcess.Last();
-			FGraphNode& GraphNode = Nodes[NodeIndex];
-
-			NodesToProcess.SetNum(NodesToProcess.Num() - 1, EAllowShrinking::No);
-			ProcessedNodes.Add(NodeIndex);
-
-			for (const int32 EdgeIndex : GraphNode.Edges)
+			if (!bColorFound)
 			{
-				FGraph3dEdge& GraphEdge = Edges[EdgeIndex];
-
-				// If edge has been colored skip it
-				if (GraphEdge.Color >= 0)
-				{
-					continue;
-				}
-
-				// Get index to the other node on the edge
-				int32 OtherNodeIndex = INDEX_NONE;
-				int32 OtherNodeIndex2 = INDEX_NONE;
-				if (GraphEdge.FirstNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.SecondNode;
-					OtherNodeIndex2 = GraphEdge.ThirdNode;
-				}
-				if (GraphEdge.SecondNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.ThirdNode;
-				}
-				if (GraphEdge.ThirdNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.SecondNode;
-				}
-
-				// Find next color that is not used already at this node
-				while (GraphNode.UsedColors.Contains(GraphNode.NextColor))
-				{
-					GraphNode.NextColor++;
-				}
-				int32 ColorToUse = GraphNode.NextColor;
-
-				// Exclude colors used by the other node (but still allow this node to use them for other edges)
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex];
-
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-				}
-				if (OtherNodeIndex2 != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex2];
-
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex2) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						if (OtherNodeIndex == INDEX_NONE)
-						{
-							while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-						else
-						{
-							FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-							while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-					}
-				}
-
-				// Assign color and set as used at this node
-				MaxColor = FMath::Max(ColorToUse, MaxColor);
-				GraphNode.UsedColors.Add(ColorToUse);
-				GraphEdge.Color = ColorToUse;
-
-				// Bump color to use next time, but only if we weren't forced to use a different color by the other node
-				if ((ColorToUse == GraphNode.NextColor) && bIsParticleDynamic == true)
-				{
-					GraphNode.NextColor++;
-				}
-
-				if (ColorGraph.Num() <= MaxColor)
-				{
-					ColorGraph.SetNum(MaxColor + 1);
-				}
-				ColorGraph[GraphEdge.Color].Add(EdgeIndex);
-
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex];
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						// Mark other node as not allowing use of this color
-						if (bIsParticleDynamic)
-						{
-							OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						}
-
-						// Queue other node for processing
-						if (!ProcessedNodes.Contains(OtherNodeIndex))
-						{
-							NodesToProcess.Add(OtherNodeIndex);
-						}
-					}
-				}
-				if (OtherNodeIndex2 != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex2];
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex2) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						// Mark other node as not allowing use of this color
-						if (bIsParticleDynamic)
-						{
-							OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						}
-
-						// Queue other node for processing
-						if (!ProcessedNodes.Contains(OtherNodeIndex2))
-						{
-							NodesToProcess.Add(OtherNodeIndex2);
-						}
-					}
-				}
+				break;
 			}
+			++FirstFreeColor;
 		}
-	}
-
-	checkSlow(VerifyGraph(ColorGraph, Graph, InParticles));
-	return ColorGraph;
-}
-
-template<typename DynamicParticlesType>
-TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<TVec4<int32>>& Graph, const DynamicParticlesType& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd)
-{
-	using namespace Chaos;
-
-	checkSlow(GraphParticlesStart <= GraphParticlesEnd);
-	checkSlow(GraphParticlesEnd <= (int32)InParticles.Size());
-	TArray<TArray<int32>> ColorGraph;
-	TArray<FGraphNode> NodesSubArray;
-	TArray<FGraphTetEdge> Edges;
-	NodesSubArray.SetNum(GraphParticlesEnd - GraphParticlesStart);
-	Edges.SetNum(Graph.Num());
-	TArrayView<FGraphNode> Nodes(NodesSubArray.GetData() - GraphParticlesStart, GraphParticlesEnd); // Only nodes starting with GraphParticlesStart are valid to access
-
-	int32 MaxColor = -1;
-
-	for (int32 i = 0; i < Graph.Num(); ++i)
-	{
-		const TVec4<int32>& Constraint = Graph[i];
-		Edges[i].FirstNode = Constraint[0];
-		Edges[i].SecondNode = Constraint[1];
-		Edges[i].ThirdNode = Constraint[2];
-		Edges[i].FourthNode = Constraint[3];
-		checkSlow(Constraint[0] >= GraphParticlesStart);
-		checkSlow(Constraint[1] >= GraphParticlesStart);
-		checkSlow(Constraint[2] >= GraphParticlesStart);
-		checkSlow(Constraint[3] >= GraphParticlesStart);
-		Nodes[Constraint[0]].Edges.Add(i);
-		Nodes[Constraint[1]].Edges.Add(i);
-		Nodes[Constraint[2]].Edges.Add(i);
-		Nodes[Constraint[3]].Edges.Add(i);
-	}
-
-	TSet<int32> ProcessedNodes;
-	TArray<int32> NodesToProcess;
-
-	for (int32 ParticleNodeIndex = GraphParticlesStart; ParticleNodeIndex < GraphParticlesEnd; ++ParticleNodeIndex)
-	{
-		const bool bIsParticleDynamic = InParticles.InvM(ParticleNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-		if (ProcessedNodes.Contains(ParticleNodeIndex) || !bIsParticleDynamic)
+		MaxColor = FMath::Max(MaxColor, FirstFreeColor);
+		if (ColorGraph.Num() <= MaxColor)
 		{
-			continue;
+			ColorGraph.SetNum(MaxColor + 1);
 		}
-
-		NodesToProcess.Add(ParticleNodeIndex);
-
-		while (NodesToProcess.Num())
+		for (int32 NIndex = 0; NIndex < N; ++NIndex)
 		{
-			const int32 NodeIndex = NodesToProcess.Last();
-			FGraphNode& GraphNode = Nodes[NodeIndex];
-
-			NodesToProcess.SetNum(NodesToProcess.Num() - 1, EAllowShrinking::No);
-			ProcessedNodes.Add(NodeIndex);
-
-			for (const int32 EdgeIndex : GraphNode.Edges)
-			{
-				FGraphTetEdge& GraphEdge = Edges[EdgeIndex];
-
-				// If edge has been colored skip it
-				if (GraphEdge.Color >= 0)
-				{
-					continue;
-				}
-
-				// Get index to the other node on the edge
-				int32 OtherNodeIndex = INDEX_NONE;
-				int32 OtherNodeIndex2 = INDEX_NONE;
-				int32 OtherNodeIndex3 = INDEX_NONE;
-				if (GraphEdge.FirstNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.SecondNode;
-					OtherNodeIndex2 = GraphEdge.ThirdNode;
-					OtherNodeIndex3 = GraphEdge.FourthNode;
-				}
-				if (GraphEdge.SecondNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.ThirdNode;
-					OtherNodeIndex3 = GraphEdge.FourthNode;
-				}
-				if (GraphEdge.ThirdNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.SecondNode;
-					OtherNodeIndex3 = GraphEdge.FourthNode;
-				}
-				if (GraphEdge.FourthNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.SecondNode;
-					OtherNodeIndex3 = GraphEdge.ThirdNode;
-				}
-
-				// Find next color that is not used already at this node
-				while (GraphNode.UsedColors.Contains(GraphNode.NextColor))
-				{
-					GraphNode.NextColor++;
-				}
-				int32 ColorToUse = GraphNode.NextColor;
-
-				// Exclude colors used by the other node (but still allow this node to use them for other edges)
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex];
-
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-				}
-				if (OtherNodeIndex2 != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex2];
-
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex2) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						if (OtherNodeIndex == INDEX_NONE)
-						{
-							while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-						else
-						{
-							FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-							while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-					}
-				}
-				if (OtherNodeIndex3 != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex3];
-
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex3) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						if (OtherNodeIndex == INDEX_NONE && OtherNodeIndex2 == INDEX_NONE)
-						{
-							while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-						else if (OtherNodeIndex == INDEX_NONE)
-						{
-							//OtherNodeIndex2 != INDEX_NONE
-							FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex2];
-							while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-						else if (OtherNodeIndex2 == INDEX_NONE)
-						{
-							FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-							while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-						else
-						{
-							FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-							FGraphNode& PrevPrevOtherNode = Nodes[OtherNodeIndex2];
-							while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || PrevPrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-							{
-								ColorToUse++;
-							}
-						}
-					}
-				}
-
-				// Assign color and set as used at this node
-				MaxColor = FMath::Max(ColorToUse, MaxColor);
-				GraphNode.UsedColors.Add(ColorToUse);
-				GraphEdge.Color = ColorToUse;
-
-				// Bump color to use next time, but only if we weren't forced to use a different color by the other node
-				if ((ColorToUse == GraphNode.NextColor) && bIsParticleDynamic == true)
-				{
-					GraphNode.NextColor++;
-				}
-
-				if (ColorGraph.Num() <= MaxColor)
-				{
-					ColorGraph.SetNum(MaxColor + 1);
-				}
-				ColorGraph[GraphEdge.Color].Add(EdgeIndex);
-
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex];
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						// Mark other node as not allowing use of this color
-						if (bIsParticleDynamic)
-						{
-							OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						}
-
-						// Queue other node for processing
-						if (!ProcessedNodes.Contains(OtherNodeIndex))
-						{
-							NodesToProcess.Add(OtherNodeIndex);
-						}
-					}
-				}
-				if (OtherNodeIndex2 != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex2];
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex2) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						// Mark other node as not allowing use of this color
-						if (bIsParticleDynamic)
-						{
-							OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						}
-
-						// Queue other node for processing
-						if (!ProcessedNodes.Contains(OtherNodeIndex2))
-						{
-							NodesToProcess.Add(OtherNodeIndex2);
-						}
-					}
-				}
-				if (OtherNodeIndex3 != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex3];
-					const bool bIsOtherGraphNodeDynamic = InParticles.InvM(OtherNodeIndex3) != (decltype(InParticles.InvM(ParticleNodeIndex)))0.;
-					if (bIsOtherGraphNodeDynamic)
-					{
-						// Mark other node as not allowing use of this color
-						if (bIsParticleDynamic)
-						{
-							OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						}
-
-						// Queue other node for processing
-						if (!ProcessedNodes.Contains(OtherNodeIndex3))
-						{
-							NodesToProcess.Add(OtherNodeIndex3);
-						}
-					}
-				}
-			}
+			const int32 NodeIndex = Graph[EdgeIndex][NIndex];
+			NodeUsedColors[NodeIndex].Add(FirstFreeColor);
 		}
+		ColorGraph[FirstFreeColor].Add(EdgeIndex);
 	}
-
-	checkSlow(VerifyGraph(ColorGraph, Graph, InParticles)); 
-	return ColorGraph;
-}
-
-template<typename DynamicParticlesType>
-TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringAllDynamicParticlesOrRange(const TArray<TVec4<int32>>& Graph, const DynamicParticlesType& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd)
-{
-	using namespace Chaos;
-
-	checkSlow(GraphParticlesStart <= GraphParticlesEnd);
-	checkSlow(GraphParticlesEnd <= (int32)InParticles.Size());
-	TArray<TArray<int32>> ColorGraph;
-	TArray<FGraphNode> NodesSubArray;
-	TArray<FGraphTetEdge> Edges;
-	NodesSubArray.SetNum(GraphParticlesEnd - GraphParticlesStart);
-	Edges.SetNum(Graph.Num());
-	TArrayView<FGraphNode> Nodes(NodesSubArray.GetData() - GraphParticlesStart, GraphParticlesEnd); // Only nodes starting with GraphParticlesStart are valid to access
-
-	int32 MaxColor = -1;
-
-	for (int32 i = 0; i < Graph.Num(); ++i)
-	{
-		const TVec4<int32>& Constraint = Graph[i];
-		Edges[i].FirstNode = Constraint[0];
-		Edges[i].SecondNode = Constraint[1];
-		Edges[i].ThirdNode = Constraint[2];
-		Edges[i].FourthNode = Constraint[3];
-		checkSlow(Constraint[0] >= GraphParticlesStart);
-		checkSlow(Constraint[1] >= GraphParticlesStart);
-		checkSlow(Constraint[2] >= GraphParticlesStart);
-		checkSlow(Constraint[3] >= GraphParticlesStart);
-		Nodes[Constraint[0]].Edges.Add(i);
-		Nodes[Constraint[1]].Edges.Add(i);
-		Nodes[Constraint[2]].Edges.Add(i);
-		Nodes[Constraint[3]].Edges.Add(i);
-	}
-
-	TSet<int32> ProcessedNodes;
-	TArray<int32> NodesToProcess;
-
-	for (int32 ParticleNodeIndex = GraphParticlesStart; ParticleNodeIndex < GraphParticlesEnd; ++ParticleNodeIndex)
-	{
-		//const bool bIsParticleDynamic = InParticles.InvM(ParticleNodeIndex) != (T)0.;
-		if (ProcessedNodes.Contains(ParticleNodeIndex))
-		{
-			continue;
-		}
-
-		NodesToProcess.Add(ParticleNodeIndex);
-
-		while (NodesToProcess.Num())
-		{
-			const int32 NodeIndex = NodesToProcess.Last();
-			FGraphNode& GraphNode = Nodes[NodeIndex];
-
-			NodesToProcess.SetNum(NodesToProcess.Num() - 1, EAllowShrinking::No);
-			ProcessedNodes.Add(NodeIndex);
-
-			for (const int32 EdgeIndex : GraphNode.Edges)
-			{
-				FGraphTetEdge& GraphEdge = Edges[EdgeIndex];
-
-				// If edge has been colored skip it
-				if (GraphEdge.Color >= 0)
-				{
-					continue;
-				}
-
-				// Get index to the other node on the edge
-				int32 OtherNodeIndex = INDEX_NONE;
-				int32 OtherNodeIndex2 = INDEX_NONE;
-				int32 OtherNodeIndex3 = INDEX_NONE;
-				if (GraphEdge.FirstNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.SecondNode;
-					OtherNodeIndex2 = GraphEdge.ThirdNode;
-					OtherNodeIndex3 = GraphEdge.FourthNode;
-				}
-				if (GraphEdge.SecondNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.ThirdNode;
-					OtherNodeIndex3 = GraphEdge.FourthNode;
-				}
-				if (GraphEdge.ThirdNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.SecondNode;
-					OtherNodeIndex3 = GraphEdge.FourthNode;
-				}
-				if (GraphEdge.FourthNode == NodeIndex)
-				{
-					OtherNodeIndex = GraphEdge.FirstNode;
-					OtherNodeIndex2 = GraphEdge.SecondNode;
-					OtherNodeIndex3 = GraphEdge.ThirdNode;
-				}
-
-				// Find next color that is not used already at this node
-				while (GraphNode.UsedColors.Contains(GraphNode.NextColor))
-				{
-					GraphNode.NextColor++;
-				}
-				int32 ColorToUse = GraphNode.NextColor;
-
-				// Exclude colors used by the other node (but still allow this node to use them for other edges)
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex];
-
-					while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-					{
-						ColorToUse++;
-					}
-					
-				}
-				if (OtherNodeIndex2 != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex2];
-					if (OtherNodeIndex == INDEX_NONE)
-					{
-						while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-					else
-					{
-						FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-						while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-					
-				}
-				if (OtherNodeIndex3 != INDEX_NONE)
-				{
-					FGraphNode& OtherNode = Nodes[OtherNodeIndex3];
-
-					if (OtherNodeIndex == INDEX_NONE && OtherNodeIndex2 == INDEX_NONE)
-					{
-						while (OtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-					else if (OtherNodeIndex == INDEX_NONE)
-					{
-						//OtherNodeIndex2 != INDEX_NONE
-						FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex2];
-						while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-					else if (OtherNodeIndex2 == INDEX_NONE)
-					{
-						FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-						while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-					else
-					{
-						FGraphNode& PrevOtherNode = Nodes[OtherNodeIndex];
-						FGraphNode& PrevPrevOtherNode = Nodes[OtherNodeIndex2];
-						while (OtherNode.UsedColors.Contains(ColorToUse) || PrevOtherNode.UsedColors.Contains(ColorToUse) || PrevPrevOtherNode.UsedColors.Contains(ColorToUse) || GraphNode.UsedColors.Contains(ColorToUse))
-						{
-							ColorToUse++;
-						}
-					}
-					
-				}
-
-				// Assign color and set as used at this node
-				MaxColor = FMath::Max(ColorToUse, MaxColor);
-				GraphNode.UsedColors.Add(ColorToUse);
-				GraphEdge.Color = ColorToUse;
-
-				// Bump color to use next time, but only if we weren't forced to use a different color by the other node
-				if (ColorToUse == GraphNode.NextColor) 
-				{
-					GraphNode.NextColor++;
-				}
-
-				if (ColorGraph.Num() <= MaxColor)
-				{
-					ColorGraph.SetNum(MaxColor + 1);
-				}
-				ColorGraph[GraphEdge.Color].Add(EdgeIndex);
-
-				if (OtherNodeIndex != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex];
-
-					// Mark other node as not allowing use of this color
-					OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-					
-					// Queue other node for processing
-					if (!ProcessedNodes.Contains(OtherNodeIndex))
-					{
-						NodesToProcess.Add(OtherNodeIndex);
-					}
-					
-				}
-				if (OtherNodeIndex2 != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex2];
-
-					// Mark other node as not allowing use of this color
-					OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-					
-					// Queue other node for processing
-					if (!ProcessedNodes.Contains(OtherNodeIndex2))
-					{
-						NodesToProcess.Add(OtherNodeIndex2);
-					}
-					
-				}
-				if (OtherNodeIndex3 != INDEX_NONE)
-				{
-					FGraphNode& OtherGraphNode = Nodes[OtherNodeIndex3];
-					// Mark other node as not allowing use of this color
-					OtherGraphNode.UsedColors.Add(GraphEdge.Color);
-						
-					// Queue other node for processing
-					if (!ProcessedNodes.Contains(OtherNodeIndex3))
-					{
-						NodesToProcess.Add(OtherNodeIndex3);
-					}
-					
-				}
-			}
-		}
-	}
-
-	checkSlow(VerifyGraphAllDynamic(ColorGraph, Graph, InParticles));
+#if DO_GUARD_SLOW
+	const bool bVerifyGraphResult = VerifyGraph<DynamicParticlesType, N, bAllDynamic>(ColorGraph, Graph, InParticles);
+	checkSlow(bVerifyGraphResult);
+#endif
 	return ColorGraph;
 }
 
 
 template<typename T>
-void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>& ElementsPerColor, const TMPMGrid<T>& Grid, const int32 GridSize, TArray<TArray<int32>>*& PreviousColoring, const TArray<TArray<int32>>& ConstraintsNodesSet, TArray<TArray<TArray<int32>>>& ElementsPerSubColors) 
+void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>& ElementsPerColor, const TMPMGrid<T>& Grid, const int32 GridSize, TUniquePtr<TArray<TArray<int32>>>& PreviousColoring, const TArray<TArray<int32>>& ConstraintsNodesSet, TArray<TArray<TArray<int32>>>& ElementsPerSubColors) 
 {
-	bool InitialGuess = true;
-	if (!PreviousColoring) {
-		InitialGuess = false;
-		PreviousColoring = new TArray<TArray<int32>>();
+	typedef TArray<int32, TInlineAllocator<8>> FColorSet;
+
+	bool bHaveInitialGuess = true;
+	if (!PreviousColoring) 
+	{
+		bHaveInitialGuess = false;
+		PreviousColoring = MakeUnique<TArray<TArray<int32>>>();
 		PreviousColoring->SetNum(ElementsPerColor.Num());
 	}
 	ElementsPerSubColors.SetNum(ElementsPerColor.Num());
 
 	//for (int32 i = 0; i < ElementsPerColor.Num(); i++) {
-	PhysicsParallelFor(ElementsPerColor.Num(), [&](const int32 i)
+	PhysicsParallelFor(ElementsPerColor.Num(), [bHaveInitialGuess, &ElementsPerColor, &Grid, GridSize, &PreviousColoring, &ConstraintsNodesSet, &ElementsPerSubColors](const int32 Color)
 		{
-			if (!InitialGuess) {
-				PreviousColoring->operator[](i).Init(-1, ElementsPerColor[i].Num());
+			const TArray<int32>& ColorElements = ElementsPerColor[Color];
+			TArray<int32>& PreviousColoringElements = PreviousColoring->operator[](Color);
+			if (!bHaveInitialGuess)
+			{
+				PreviousColoringElements.Init(-1, ColorElements.Num());
 			}
 			int32 NumNodes = GridSize;
 			TArray<int32> ElementSubColors;
-			ElementSubColors.Init(-1, ElementsPerColor[i].Num());
-			TArray<TSet<int32>*> UsedColors;
-			UsedColors.Init(nullptr, NumNodes);
-			for (int32 j = 0; j < ElementsPerColor[i].Num(); j++) {
+			ElementSubColors.Init(-1, ColorElements.Num());
+			TArray<FColorSet> UsedColors;
+			UsedColors.SetNum(NumNodes);
+			int32 MaxColor = -1;
+			for (int32 ElementIndex = 0; ElementIndex < ColorElements.Num(); ElementIndex++) 
+			{
 				int32 ColorToUse = 0;
-				int32 e = ElementsPerColor[i][j];
+				int32 Element = ColorElements[ElementIndex];
 				// check initial guess:
-				if (InitialGuess) {
-					ColorToUse = PreviousColoring->operator[](i)[j];
-					bool ColorFound = false;
-					for (auto node : ConstraintsNodesSet[e]) {
-						if (!UsedColors[node]) {
-							UsedColors[node] = new TSet<int32>();
-						}
-						if (UsedColors[node]->Contains(ColorToUse)) {
-							ColorFound = true;
+				if (bHaveInitialGuess)
+				{
+					ColorToUse = PreviousColoringElements[ElementIndex];
+					bool bColorFound = false;
+					for (const int32 Node : ConstraintsNodesSet[Element]) 
+					{
+						if (UsedColors[Node].Contains(ColorToUse)) 
+						{
+							bColorFound = true;
 							break;
 						}
 					}
-					if (ColorFound) {
+					if (bColorFound) 
+					{
 						ColorToUse = 0;
 					}
-					else {
-						for (auto node : ConstraintsNodesSet[e]) {
-							UsedColors[node]->Emplace(ColorToUse);
+					else 
+					{
+						for (const int32 Node : ConstraintsNodesSet[Element])
+						{
+							UsedColors[Node].Emplace(ColorToUse);
 						}
-						ElementSubColors[j] = ColorToUse;
+						ElementSubColors[ElementIndex] = ColorToUse;
 					}
 				}
-				if (ElementSubColors[j] == -1) {
-					while (true) {
-						bool ColorFound = false;
-						for (auto node : ConstraintsNodesSet[e]) {
-							if (!UsedColors[node]) {
-								UsedColors[node] = new TSet<int32>();// new std::unordered_set<int>;
-							}
-							if (UsedColors[node]->Contains(ColorToUse)) {
-								ColorFound = true;
+				if (ElementSubColors[ElementIndex] == -1)
+				{
+					while (true) 
+					{
+						bool bColorFound = false;
+						for (const int32 Node : ConstraintsNodesSet[Element]) 
+						{
+							if (UsedColors[Node].Contains(ColorToUse)) 
+							{
+								bColorFound = true;
 								break;
 							}
 						}
-						if (!ColorFound) {
+						if (!bColorFound) {
 							break;
 						}
 						ColorToUse++;
 					}
-					ElementSubColors[j] = ColorToUse;
-					for (auto node : ConstraintsNodesSet[e]) {
-						UsedColors[node]->Emplace(ColorToUse);
+					ElementSubColors[ElementIndex] = ColorToUse;
+					for (const int32 Node : ConstraintsNodesSet[Element])
+					{
+						UsedColors[Node].Emplace(ColorToUse);
 					}
 				}
 
 				// assign colors to previous guess for next timestep:
-				PreviousColoring->operator[](i)[j] = ColorToUse;
+				MaxColor = FMath::Max(MaxColor, ColorToUse);
+				PreviousColoringElements[ElementIndex] = ColorToUse;
 			}
 
-			for (int ii = 0; ii < UsedColors.Num(); ii++) {
-				delete (UsedColors[ii]);
-			}
+			ElementsPerSubColors[Color].Reset();
+			ElementsPerSubColors[Color].SetNum(MaxColor + 1);
 
-			int32 NumColors = FMath::Max<int32>(ElementSubColors);
-
-			//int32 num_colors = *std::max_element(ElementSubColors.begin(), ElementSubColors.end());
-			ElementsPerSubColors[i].SetNum(0);
-			ElementsPerSubColors[i].SetNum(NumColors + 1);
-
-			for (int32 j = 0; j < ElementsPerColor[i].Num(); j++) {
-				ElementsPerSubColors[i][ElementSubColors[j]].Emplace(ElementsPerColor[i][j]);
+			for (int32 ElementIndex = 0; ElementIndex < ColorElements.Num(); ElementIndex++)
+			{
+				ElementsPerSubColors[Color][ElementSubColors[ElementIndex]].Emplace(ColorElements[ElementIndex]);
 			}
 		}, ElementsPerColor.Num() < 20);
 	
@@ -2008,35 +1109,32 @@ void Chaos::ComputeExtraNodalColoring(const TArray<TArray<int32>>& StaticGraph, 
 	checkSlow(VerifyExtraNodalColoring<T>(InParticles, StaticGraph, DynamicGraph, ExtraGraph, StaticIncidentElements, DynamicIncidentElements, ExtraIncidentElements, ParticleColors, ParticlesPerColor));
 }
 
+#define UE_COMPUTE_GRAPH_COLORING_PARTICLES_OR_RANGE_N_HELPER(N, bAllDynamic) \
+template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange<Chaos::TDynamicParticles<Chaos::FRealSingle, 3>, N, bAllDynamic>(const TArray<Chaos::TVector<int32, N>>&, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd); \
+template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange<Chaos::TDynamicParticles<Chaos::FRealDouble, 3>, N, bAllDynamic>(const TArray<Chaos::TVector<int32, N>>&, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd); \
+template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange<Chaos::Softs::FSolverParticles, N, bAllDynamic>(const TArray<Chaos::TVector<int32, N>>&, const Chaos::Softs::FSolverParticles&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd); \
+template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange<Chaos::Softs::FSolverParticlesRange, N, bAllDynamic>(const TArray<Chaos::TVector<int32, N>>&, const Chaos::Softs::FSolverParticlesRange&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
 
+UE_COMPUTE_GRAPH_COLORING_PARTICLES_OR_RANGE_N_HELPER(2, false)
+UE_COMPUTE_GRAPH_COLORING_PARTICLES_OR_RANGE_N_HELPER(3, false)
+UE_COMPUTE_GRAPH_COLORING_PARTICLES_OR_RANGE_N_HELPER(4, false)
+UE_COMPUTE_GRAPH_COLORING_PARTICLES_OR_RANGE_N_HELPER(6, false)
+UE_COMPUTE_GRAPH_COLORING_PARTICLES_OR_RANGE_N_HELPER(4, true)
 
+template CHAOS_API void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>& ElementsPerColor, const TMPMGrid<Chaos::FRealSingle>& Grid, const int32 GridSize, TUniquePtr<TArray<TArray<int32>>>& PreviousColoring, const TArray<TArray<int32>>& ConstraintsNodesSet, TArray<TArray<TArray<int32>>>& ElementsPerSubColors);
+template CHAOS_API void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>& ElementsPerColor, const TMPMGrid<Chaos::FRealDouble>& Grid, const int32 GridSize, TUniquePtr<TArray<TArray<int32>>>& PreviousColoring, const TArray<TArray<int32>>& ConstraintsNodesSet, TArray<TArray<TArray<int32>>>& ElementsPerSubColors);
 
-
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 2>>&, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 2>>&, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 2>>&, const Chaos::Softs::FSolverParticles&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 2>>&, const Chaos::Softs::FSolverParticlesRange&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 3>>&, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 3>>&, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 3>>&, const Chaos::Softs::FSolverParticles&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 3>>&, const Chaos::Softs::FSolverParticlesRange&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::Softs::FSolverParticles&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::Softs::FSolverParticlesRange&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringAllDynamicParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringAllDynamicParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringAllDynamicParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::Softs::FSolverParticles&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API TArray<TArray<int32>> Chaos::FGraphColoring::ComputeGraphColoringAllDynamicParticlesOrRange(const TArray<Chaos::TVector<int32, 4>>&, const Chaos::Softs::FSolverParticlesRange&, const int32 GraphParticlesStart, const int32 GraphParticlesEnd);
-template CHAOS_API void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>& ElementsPerColor, const TMPMGrid<Chaos::FRealSingle>& Grid, const int32 GridSize, TArray<TArray<int32>>*& PreviousColoring, const TArray<TArray<int32>>& ConstraintsNodesSet, TArray<TArray<TArray<int32>>>& ElementsPerSubColors);
-template CHAOS_API void Chaos::ComputeGridBasedGraphSubColoringPointer(const TArray<TArray<int32>>& ElementsPerColor, const TMPMGrid<Chaos::FRealDouble>& Grid, const int32 GridSize, TArray<TArray<int32>>*& PreviousColoring, const TArray<TArray<int32>>& ConstraintsNodesSet, TArray<TArray<TArray<int32>>>& ElementsPerSubColors);
 template CHAOS_API void Chaos::ComputeWeakConstraintsColoring<Chaos::FRealSingle>(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, TArray<TArray<int32>>& ConstraintsPerColor);
 template CHAOS_API void Chaos::ComputeWeakConstraintsColoring<Chaos::FRealDouble>(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, TArray<TArray<int32>>& ConstraintsPerColor);
+
 template CHAOS_API TArray<TArray<int32>> Chaos::ComputeNodalColoring<Chaos::FRealSingle>(const TArray<TVec4<int32>>& Graph, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex);
 template CHAOS_API TArray<TArray<int32>> Chaos::ComputeNodalColoring<Chaos::FRealDouble>(const TArray<TVec4<int32>>& Graph, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex);
+
 template CHAOS_API TArray<TArray<int32>> Chaos::ComputeNodalColoring<Chaos::FRealSingle>(const TArray<TArray<int32>>& Graph, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex, const TPBDActiveView<Chaos::Softs::FSolverParticles>* InParticleActiveView, TArray<int32>* ParticleColorsOut);
 template CHAOS_API TArray<TArray<int32>> Chaos::ComputeNodalColoring<Chaos::FRealDouble>(const TArray<TArray<int32>>& Graph, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, const int32 GraphParticlesStart, const int32 GraphParticlesEnd, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& IncidentElementsLocalIndex, const TPBDActiveView<Chaos::TDynamicParticles<Chaos::FRealDouble, 3>>* InParticleActiveView, TArray<int32>* ParticleColorsOut);
+
 template CHAOS_API void Chaos::ComputeExtraNodalColoring<Chaos::FRealSingle>(const TArray<TArray<int32>>& Graph, const TArray<TArray<int32>>& ExtraGraph, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& ExtraIncidentElements, TArray<int32>& ParticleColors, TArray<TArray<int32>>& ParticlesPerColor);
 template CHAOS_API void Chaos::ComputeExtraNodalColoring<Chaos::FRealDouble>(const TArray<TArray<int32>>& Graph, const TArray<TArray<int32>>& ExtraGraph, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, const TArray<TArray<int32>>& IncidentElements, const TArray<TArray<int32>>& ExtraIncidentElements, TArray<int32>& ParticleColors, TArray<TArray<int32>>& ParticlesPerColor);
+
 template CHAOS_API void Chaos::ComputeExtraNodalColoring<Chaos::FRealSingle>(const TArray<TArray<int32>>& StaticGraph, const TArray<TArray<int32>>& DynamicGraph, const TArray<TArray<int32>>& ExtraGraph, const Chaos::TDynamicParticles<Chaos::FRealSingle, 3>& InParticles, const TArray<TArray<int32>>& StaticIncidentElements, const TArray<TArray<int32>>& DynamicIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElements, TArray<int32>& ParticleColors, TArray<TArray<int32>>& ParticlesPerColor);
 template CHAOS_API void Chaos::ComputeExtraNodalColoring<Chaos::FRealDouble>(const TArray<TArray<int32>>& StaticGraph, const TArray<TArray<int32>>& DynamicGraph, const TArray<TArray<int32>>& ExtraGraph, const Chaos::TDynamicParticles<Chaos::FRealDouble, 3>& InParticles, const TArray<TArray<int32>>& StaticIncidentElements, const TArray<TArray<int32>>& DynamicIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElements, TArray<int32>& ParticleColors, TArray<TArray<int32>>& ParticlesPerColor);

@@ -208,6 +208,68 @@ FSolverVec3 GetXPBDAxialSpringDampingDelta(const SolverParticlesOrRange& Particl
 	return Delta;
 }
 
+// Spring without damping
+template<typename SolverParticlesOrRange, int32 N>
+FSolverVec3 GetXPBDEmbeddedSpringDelta(const SolverParticlesOrRange& Particles, const FSolverReal Dt,
+	const TVector<int32, N>& Constraint, const TVector<FSolverReal, N>& Weights, const FSolverReal RestLength, FSolverReal& Lambda,
+	const FSolverReal ExtensionStiffnessValue, const FSolverReal CompressionStiffnessValue)
+{
+	FSolverReal CombinedInvMass = 0.f;
+	FSolverVec3 Direction(0.f);
+	for (int32 NIdx = 0; NIdx < N; ++NIdx)
+	{
+		const int32 Index = Constraint[NIdx];
+		CombinedInvMass += Particles.InvM(Index) * FMath::Abs(Weights[NIdx]);
+		Direction += Particles.P(Index) * Weights[NIdx];
+	}
+
+	const FSolverReal Distance = Direction.SafeNormalize();
+	const FSolverReal Offset = Distance - RestLength;
+
+	// Do we need a smoothstep?
+	const FSolverReal StiffnessValue = Offset >= 0 ? ExtensionStiffnessValue : CompressionStiffnessValue;
+	const FSolverReal AlphaInv = StiffnessValue * Dt * Dt;
+
+	const FSolverReal DLambda = (-AlphaInv * Offset - Lambda) / (AlphaInv * CombinedInvMass + (FSolverReal)1.);
+	const FSolverVec3 Delta = DLambda * Direction;
+	Lambda += DLambda;
+
+	return Delta;
+}
+
+// Spring damping constraint (separate from spring stretching)
+template<typename SolverParticlesOrRange, int32 N>
+FSolverVec3 GetXPBDEmbeddedSpringDampingDelta(const SolverParticlesOrRange& Particles, const FSolverReal Dt,
+	const TVector<int32, N>& Constraint, const TVector<FSolverReal, N>& Weights, const FSolverReal RestLength, FSolverReal& Lambda,
+	const FSolverReal ExtensionStiffnessValue, const FSolverReal CompressionStiffnessValue, const FSolverReal DampingRatioValue)
+{
+	FSolverReal CombinedInvMass = 0.f;
+	FSolverVec3 DeltaPDirection(0.f);
+	FSolverVec3 DeltaX(0.f);
+	for (int32 NIdx = 0; NIdx < N; ++NIdx)
+	{
+		const int32 Index = Constraint[NIdx];
+		CombinedInvMass += Particles.InvM(Index) * FMath::Abs(Weights[NIdx]);
+		DeltaPDirection += Particles.P(Index) * Weights[NIdx];
+		DeltaX += Particles.X(Index) * Weights[NIdx];
+	}
+	check(CombinedInvMass > (FSolverReal)0);
+
+	const FSolverVec3 RelativeVelocityTimesDt = DeltaPDirection - DeltaX;
+
+	const FSolverReal Distance = DeltaPDirection.SafeNormalize();
+	const FSolverReal Offset = Distance - RestLength;
+	const FSolverReal StiffnessValue = Offset >= 0 ? ExtensionStiffnessValue : CompressionStiffnessValue;
+	const FSolverReal Damping = DampingRatioValue * 2.f * FMath::Sqrt(StiffnessValue / CombinedInvMass) * (RestLength > UE_SMALL_NUMBER ? (FSolverReal)1. / RestLength : (FSolverReal)1.);
+
+	const FSolverReal BetaDt = Damping * Dt;
+	const FSolverReal DLambda = (-BetaDt * FSolverVec3::DotProduct(DeltaPDirection, RelativeVelocityTimesDt) - Lambda) / (BetaDt * CombinedInvMass + (FSolverReal)1.);
+	const FSolverVec3 Delta = DLambda * DeltaPDirection;
+	Lambda += DLambda;
+
+	return Delta;
+}
+
 inline void UpdateSpringLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt,
 	const TVec2<int32>& Constraint, const FSolverReal RestLength,
 	const FSolverReal StiffnessValue, const FSolverReal MinStiffness, const FSolverReal DampingRatioValue,

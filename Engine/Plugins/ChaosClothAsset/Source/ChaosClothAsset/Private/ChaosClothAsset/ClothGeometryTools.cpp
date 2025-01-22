@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
+#include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Containers/Queue.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -1171,6 +1172,8 @@ namespace UE::Chaos::ClothAsset
 			Cloth.GetSeam(SeamIndex).ValidateSeam();
 		}
 #endif
+		::Chaos::Softs::FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
+		SpringFacade.CleanupAndCompactInvalidSprings();
 	}
 
 

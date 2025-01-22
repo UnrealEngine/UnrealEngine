@@ -104,7 +104,12 @@ public:
 	inline explicit FPBDFlatWeightMap(
 		const FSolverVec2& InWeightedValue,
 		const TConstArrayView<FRealSingle>& Multipliers = TConstArrayView<FRealSingle>(),
-		int32 ParticleCount = 0); // A value of 0 also disables the map
+		int32 ParticleCount = 0, // A value of 0 also disables the map
+		const FSolverVec2& MultiplierClampRange = FSolverVec2(0., 1.));
+
+	inline FPBDFlatWeightMap(
+		const FSolverVec2& InWeightedValue,
+		TArray<FRealSingle>&& Multipliers);
 
 	/**
 	 * Weightmap constraint constructor. 
@@ -162,10 +167,14 @@ public:
 	FSolverReal GetValue(int32 Index) const { return MapView.GetValue(Index); }
 
 	/** Reorder Indices based on Constraint reordering. */
-	inline void ReorderIndices(const TArray<int32>& OrigToReorderedIndices);
+	inline void ReorderIndicesAndShrink(const TArray<int32>& OrigToReorderedIndices, int32 NewNum);
+	void ReorderIndices(const TArray<int32>& OrigToReorderedIndices)
+	{
+		return ReorderIndicesAndShrink(OrigToReorderedIndices, MapValues.Num());
+	}
 
 private:
-	static TArray<FSolverReal> CalculateMapValues(const TConstArrayView<FRealSingle>& Multipliers, int32 ParticleCount)
+	static TArray<FSolverReal> CalculateMapValues(const TConstArrayView<FRealSingle>& Multipliers, int32 ParticleCount, const FSolverVec2& MultiplierClampRange)
 	{
 		TArray<FSolverReal> Result;
 		if (Multipliers.Num() == ParticleCount && ParticleCount > 0)
@@ -174,7 +183,7 @@ private:
 			Result.SetNumUninitialized(ParticleCount);
 			for (int32 Index = 0; Index < ParticleCount; ++Index)
 			{
-				Result[Index] = FMath::Clamp(Multipliers[Index], (FSolverReal)0.f, (FSolverReal)1.f);
+				Result[Index] = FMath::Clamp(Multipliers[Index], MultiplierClampRange[0], MultiplierClampRange[1]);
 			}
 		}
 		return Result;
@@ -218,11 +227,19 @@ private:
 inline FPBDFlatWeightMap::FPBDFlatWeightMap(
 	const FSolverVec2& InWeightedValue,
 	const TConstArrayView<FRealSingle>& Multipliers,
-	int32 ParticleCount)
-	: MapValues(CalculateMapValues(Multipliers, ParticleCount))
+	int32 ParticleCount,
+	const FSolverVec2& MultiplierClampRange)
+	: MapValues(CalculateMapValues(Multipliers, ParticleCount, MultiplierClampRange))
 	, MapView(InWeightedValue, TConstArrayView<FSolverReal>(MapValues), ParticleCount)
 {
 }
+
+inline FPBDFlatWeightMap::FPBDFlatWeightMap(
+	const FSolverVec2& InWeightedValue,
+	TArray<FRealSingle>&& Multipliers)
+	: MapValues(MoveTemp(Multipliers))
+	, MapView(InWeightedValue, MapValues, MapValues.Num())
+{}
 
 template<int32 Valence>
 inline FPBDFlatWeightMap::FPBDFlatWeightMap(
@@ -237,16 +254,19 @@ inline FPBDFlatWeightMap::FPBDFlatWeightMap(
 {
 }
 
-inline void FPBDFlatWeightMap::ReorderIndices(const TArray<int32>& OrigToReorderedConstraintIndices)
+inline void FPBDFlatWeightMap::ReorderIndicesAndShrink(const TArray<int32>& OrigToReorderedConstraintIndices, int32 NewNum)
 {
 	if (MapValues.Num() == OrigToReorderedConstraintIndices.Num())
 	{
 		TArray<FSolverReal> ReorderedValues;
-		ReorderedValues.SetNumUninitialized(MapValues.Num());
+		ReorderedValues.SetNumUninitialized(NewNum);
 		for (int32 OrigConstraintIndex = 0; OrigConstraintIndex < OrigToReorderedConstraintIndices.Num(); ++OrigConstraintIndex)
 		{
 			const int32 ReorderedConstraintIndex = OrigToReorderedConstraintIndices[OrigConstraintIndex];
-			ReorderedValues[ReorderedConstraintIndex] = MapValues[OrigConstraintIndex];
+			if (ReorderedConstraintIndex != INDEX_NONE)
+			{
+				ReorderedValues[ReorderedConstraintIndex] = MapValues[OrigConstraintIndex];
+			}
 		}
 		MapValues = MoveTemp(ReorderedValues);
 		MapView.SetMapValues(TConstArrayView<FSolverReal>(MapValues));

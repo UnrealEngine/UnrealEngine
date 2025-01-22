@@ -21,6 +21,7 @@
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/PBDLongRangeConstraints.h"
+#include "Chaos/PBDRepulsionConstraints.h"
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/PBDSpringConstraints.h"
@@ -32,6 +33,7 @@
 #include "Chaos/XPBDSpringConstraints.h"
 #include "Chaos/XPBDAnisotropicBendingConstraints.h"
 #include "Chaos/XPBDAnisotropicSpringConstraints.h"
+#include "Chaos/XPBDEmbeddedSpringConstraints.h"
 #include "Chaos/XPBDStretchBiasElementConstraints.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "DynamicMeshBuilder.h"
@@ -2935,6 +2937,127 @@ namespace Chaos
 					DrawLine(PDI, Pos0, Pos1, WireframeColor);
 					DrawLine(PDI, Pos1, Pos2, WireframeColor);
 					DrawLine(PDI, Pos2, Pos0, WireframeColor);
+				}
+			}
+		}
+	}
+
+	void FClothVisualizationNoGC::DrawClothClothConstraints(FPrimitiveDrawInterface* PDI) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+		static const FLinearColor ActiveConstraintColor = FColor::Turquoise;
+		static const FLinearColor InactiveConstraintColor = FColor::Silver;
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
+			if (const Softs::FXPBDVertexConstraints* const ClothVertexConstraints = ClothConstraints.GetClothVertexSpringConstraints().Get())
+			{
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TArray<TVec2<int32>>& Constraints = ClothVertexConstraints->GetConstraints();
+				const TArray<Softs::FSolverReal>& SpringLengths = ClothVertexConstraints->GetSpringLengths();
+				for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+				{
+					const Softs::FSolverVec3& P1 = Positions[Constraints[ConstraintIndex][0]];
+					const Softs::FSolverVec3& P2 = Positions[Constraints[ConstraintIndex][1]];
+
+					const Softs::FSolverReal DistSq = Softs::FSolverVec3::DistSquared(P1, P2);
+					const Softs::FSolverReal Stiffness = DistSq >= FMath::Square(SpringLengths[ConstraintIndex]) ? ClothVertexConstraints->GetExtensionStiffness(ConstraintIndex) : ClothVertexConstraints->GetCompressionStiffness(ConstraintIndex);
+					const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
+					const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
+					const FVec3 Pos1 = GetWorldPosition(*Solver, P2);
+					const FLinearColor& ConstraintColor = bIsActive ? ActiveConstraintColor : InactiveConstraintColor;
+					DrawLine(PDI, Pos0, Pos1, ConstraintColor);
+					DrawPoint(PDI, Pos0, ConstraintColor, nullptr);
+					DrawPoint(PDI, Pos1, ConstraintColor, nullptr);
+				}
+			}
+			if (const Softs::FXPBDVertexFaceConstraints* const ClothVertexFaceConstraints = ClothConstraints.GetClothVertexFaceSpringConstraints().Get())
+			{
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TArray<TVec4<int32>>& Constraints = ClothVertexFaceConstraints->GetConstraints();
+				const TArray<TVec4<Softs::FSolverReal>>& Weights = ClothVertexFaceConstraints->GetWeights();
+				const TArray<Softs::FSolverReal>& SpringLengths = ClothVertexFaceConstraints->GetSpringLengths();
+				for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+				{
+					const Softs::FSolverVec3& P1 = Positions[Constraints[ConstraintIndex][0]];
+					const Softs::FSolverVec3& P2 = Positions[Constraints[ConstraintIndex][1]];
+					const Softs::FSolverVec3& P3 = Positions[Constraints[ConstraintIndex][2]];
+					const Softs::FSolverVec3& P4 = Positions[Constraints[ConstraintIndex][3]];
+
+					const Softs::FSolverVec3 P = -Weights[ConstraintIndex][1] * P2 - Weights[ConstraintIndex][2] * P3 - Weights[ConstraintIndex][3] * P4;
+
+					const Softs::FSolverReal DistSq = Softs::FSolverVec3::DistSquared(P1, P);
+					const Softs::FSolverReal Stiffness = DistSq >= FMath::Square(SpringLengths[ConstraintIndex]) ? ClothVertexFaceConstraints->GetExtensionStiffness(ConstraintIndex) : ClothVertexFaceConstraints->GetCompressionStiffness(ConstraintIndex);
+					const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
+					const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
+					const FVec3 Pos1 = GetWorldPosition(*Solver, P);
+					const FLinearColor& ConstraintColor = bIsActive ? ActiveConstraintColor : InactiveConstraintColor;
+					DrawLine(PDI, Pos0, Pos1, ConstraintColor);
+					DrawPoint(PDI, Pos0, ConstraintColor, nullptr);
+					DrawPoint(PDI, Pos1, ConstraintColor, nullptr);
+				}
+			}
+			if (const Softs::FXPBDFaceConstraints* const ClothFaceConstraints = ClothConstraints.GetClothFaceSpringConstraints().Get())
+			{
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TArray<TVector<int32,6>>& Constraints = ClothFaceConstraints->GetConstraints();
+				const TArray<TVector<Softs::FSolverReal,6>>& Weights = ClothFaceConstraints->GetWeights();
+				const TArray<Softs::FSolverReal>& SpringLengths = ClothFaceConstraints->GetSpringLengths();
+				for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+				{
+					const Softs::FSolverVec3& P1 = Positions[Constraints[ConstraintIndex][0]];
+					const Softs::FSolverVec3& P2 = Positions[Constraints[ConstraintIndex][1]];
+					const Softs::FSolverVec3& P3 = Positions[Constraints[ConstraintIndex][2]];
+					const Softs::FSolverVec3& P4 = Positions[Constraints[ConstraintIndex][3]];
+					const Softs::FSolverVec3& P5 = Positions[Constraints[ConstraintIndex][4]];
+					const Softs::FSolverVec3& P6 = Positions[Constraints[ConstraintIndex][5]];
+
+					const Softs::FSolverVec3 Ps =  Weights[ConstraintIndex][0] * P1 + Weights[ConstraintIndex][1] * P2 + Weights[ConstraintIndex][2] * P3;
+					const Softs::FSolverVec3 Pt = -Weights[ConstraintIndex][3] * P4 - Weights[ConstraintIndex][4] * P5 - Weights[ConstraintIndex][5] * P6;
+
+					const Softs::FSolverReal DistSq = Softs::FSolverVec3::DistSquared(Ps, Pt);
+					const Softs::FSolverReal Stiffness = DistSq >= FMath::Square(SpringLengths[ConstraintIndex]) ? ClothFaceConstraints->GetExtensionStiffness(ConstraintIndex) : ClothFaceConstraints->GetCompressionStiffness(ConstraintIndex);
+					const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
+					const FVec3 Pos0 = GetWorldPosition(*Solver, Ps);
+					const FVec3 Pos1 = GetWorldPosition(*Solver, Pt);
+					const FLinearColor& ConstraintColor = bIsActive ? ActiveConstraintColor : InactiveConstraintColor;
+					DrawLine(PDI, Pos0, Pos1, ConstraintColor);
+					DrawPoint(PDI, Pos0, ConstraintColor, nullptr);
+					DrawPoint(PDI, Pos1, ConstraintColor, nullptr);
+				}
+			}
+			if (const Softs::FPBDRepulsionConstraints* const RepulsionConstraints = ClothConstraints.GetRepulsionConstraints().Get())
+			{
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TArray<TVec4<int32>>& Constraints = RepulsionConstraints->GetConstraints();
+				const TArray<Softs::FSolverReal>& RestLengths = RepulsionConstraints->GetRestLengths();
+				const TArray<bool>& IsActive = RepulsionConstraints->GetConstraintIsActive();
+				for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+				{
+					const Softs::FSolverVec3& P1 = Positions[Constraints[ConstraintIndex][0]];
+					const Softs::FSolverVec3& P2 = Positions[Constraints[ConstraintIndex][1]];
+					const Softs::FSolverVec3& P3 = Positions[Constraints[ConstraintIndex][2]];
+					const Softs::FSolverVec3& P4 = Positions[Constraints[ConstraintIndex][3]];
+
+					FSolverVec3 Bary;
+					const Softs::FSolverVec3 P = FindClosestPointAndBaryOnTriangle(P2, P3, P4, P1, Bary);
+
+					const Softs::FSolverReal DistSq = Softs::FSolverVec3::DistSquared(P1, P);
+					const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
+					const FVec3 Pos1 = GetWorldPosition(*Solver, P);
+					const FLinearColor& ConstraintColor = IsActive[ConstraintIndex] ? ActiveConstraintColor : InactiveConstraintColor;
+					DrawLine(PDI, Pos0, Pos1, ConstraintColor);
+					DrawPoint(PDI, Pos0, ConstraintColor, nullptr);
+					DrawPoint(PDI, Pos1, ConstraintColor, nullptr);
 				}
 			}
 		}

@@ -353,7 +353,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Other User-Defined Attributes (not instantiated for bools)
 		/** GroupName must be an existing group as defined in ClothCollectionGroup. Returns success */
 		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
-		bool AddUserDefinedAttribute(const FName& Name, const FName& GroupName);
+		bool AddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None);
 		void RemoveUserDefinedAttribute(const FName& Name, const FName& GroupName);
 		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
 		TArrayView<T> GetUserDefinedAttribute(const FName& Name, const FName& GroupName);

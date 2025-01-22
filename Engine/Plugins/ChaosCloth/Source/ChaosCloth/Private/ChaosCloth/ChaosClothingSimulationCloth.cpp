@@ -68,6 +68,7 @@ struct FClothingSimulationCloth::FLODData
 	const TMap<FString, const TSet<int32>*> FaceSets;
 	const TMap<FString, TConstArrayView<int32>> FaceIntMaps;
 	const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>> Tethers;
+	const TSharedPtr<const FManagedArrayCollection> ManagedArrayCollection;
 
 	const FClothingPatternData PatternData;
 	const FTriangleMesh NoOffsetTriangleMesh;
@@ -96,7 +97,8 @@ struct FClothingSimulationCloth::FLODData
 		TMap<FString, const TSet<int32>*>&& InVertexSets,
 		TMap<FString, const TSet<int32>*>&& InFaceSets,
 		TMap<FString, TConstArrayView<int32>>&& InFaceIntMaps,
-		const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& InTethers);
+		const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& InTethers,
+		const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection);
 
 	static FTriangleMesh BuildTriangleMesh(const TConstArrayView<uint32>& Indices, const int32 NumParticles);
 
@@ -130,13 +132,15 @@ FClothingSimulationCloth::FLODData::FLODData(
 	TMap<FString, const TSet<int32>*>&& InVertexSets,
 	TMap<FString, const TSet<int32>*>&& InFaceSets,
 	TMap<FString, TConstArrayView<int32>>&& InFaceIntMaps,
-	const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& InTethers)
+	const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& InTethers,
+	const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection)
 	: NumParticles(InNumParticles)
 	, WeightMaps(MoveTemp(InWeightMaps))
 	, VertexSets(MoveTemp(InVertexSets))
 	, FaceSets(MoveTemp(InFaceSets))
 	, FaceIntMaps(MoveTemp(InFaceIntMaps))
 	, Tethers(InTethers)
+	, ManagedArrayCollection(InManagedArrayCollection)
 	, PatternData(NumParticles, InIndices, InPatternPositions, InPatternIndices, InPatternToWeldedIndices)
 	, NoOffsetTriangleMesh(BuildTriangleMesh(InIndices, NumParticles))
 {
@@ -347,7 +351,7 @@ void FClothingSimulationCloth::FLODData::Add(FClothingSimulationSolver* Solver, 
 
 	// Create constraints
 	const bool bEnabled = false;  // Set constraint disabled by default
-	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint, ComplexColliders);
+	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint, ComplexColliders, ManagedArrayCollection);
 
 	// Update LOD stats
 	const TConstArrayView<Softs::FSolverReal> InvMasses(Solver->GetParticleInvMasses(ParticleRangeId), NumParticles);
@@ -491,7 +495,8 @@ void FClothingSimulationCloth::SetMesh(FClothingSimulationMesh* InMesh)
 			MoveTemp(VertexSets),
 			MoveTemp(FaceSets),
 			MoveTemp(FaceIntMaps),
-			Mesh->GetTethers(LODIndex, bUseGeodesicTethers)));
+			Mesh->GetTethers(LODIndex, bUseGeodesicTethers),
+			Mesh->GetManagedArrayCollection(LODIndex)));
 	}
 
 	// Iterate all known solvers

@@ -2,11 +2,13 @@
 
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetBuilder.h"
-#include "ChaosClothAsset/CollectionClothFacade.h"
+#include "ChaosClothAsset/ClothAssetPrivate.h"
+#include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
-#include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosClothAsset/CollectionClothFacade.h"
+#include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Animation/Skeleton.h"
 #if WITH_EDITORONLY_DATA
@@ -37,11 +39,11 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-bool bClothCollectionOnlyCookPropertyFacade = true;
-FAutoConsoleVariableRef CVarClothCollectionOnlyCookPropertyFacade(
-	TEXT("p.ClothCollectionOnlyCookPropertyFacade"),
-	bClothCollectionOnlyCookPropertyFacade,
-	TEXT("Default setting for culling propertys on the cloth collection during the cook. Default[false]"));
+bool bClothCollectionOnlyCookRequiredFacades = true;
+FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
+	TEXT("p.ClothCollectionOnlyCookRequiredFacades"),
+	bClothCollectionOnlyCookRequiredFacades,
+	TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
 
 
 const TCHAR* MinLodQualityLevelCVarName = TEXT("p.ClothAsset.MinLodQualityLevel");
@@ -123,14 +125,26 @@ TArray<TSharedRef<FManagedArrayCollection>> TrimOnCook(const FString InAssetName
 {
 	int32 Index = 0;
 #if WITH_EDITORONLY_DATA
-	if (bClothCollectionOnlyCookPropertyFacade)
+	if (bClothCollectionOnlyCookRequiredFacades)
 	{
 		TArray<TSharedRef<FManagedArrayCollection>> OutputCollections;
 		for (TSharedRef<FManagedArrayCollection> ClothCollection : InClothCollections)
 		{
+			// Properties
 			TSharedPtr<FManagedArrayCollection> PropertyCollection(new FManagedArrayCollection());
 			::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
 			CollectionPropertyMutableFacade.Copy(*ClothCollection);
+
+			// Springs
+			const ::Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(ClothCollection.Get(), UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D);
+			if (InEmbeddedSpringFacade.IsValid())
+			{
+				::Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(*PropertyCollection, ClothCollectionGroup::SimVertices3D);
+				EmbeddedSpringFacade.DefineSchema();
+				constexpr int32 VertexOffset = 0;
+				EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
+			}
+
 			OutputCollections.Add(TSharedRef<FManagedArrayCollection>(PropertyCollection.ToSharedRef()));
 			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook[ON] %s:[%d] [size:%d]"),
 				*InAssetName, Index++, PropertyCollection->GetAllocatedSize());

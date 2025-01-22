@@ -140,6 +140,7 @@ namespace Chaos::Softs
 	const FName FEmbeddedSpringBaseFacade::ConstraintStart(TEXT("ConstraintStart"));
 	const FName FEmbeddedSpringBaseFacade::ConstraintEnd(TEXT("ConstraintEnd"));
 	const FName FEmbeddedSpringBaseFacade::ConstraintEndPointNumIndices(TEXT("ConstraintEndPointNumIndices"));
+	const FName FEmbeddedSpringBaseFacade::ConstraintName(TEXT("ConstraintName"));
 
 	FEmbeddedSpringBaseFacade::FEmbeddedSpringBaseFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
 		: FPositionTargetFacade(InCollection, InVerticesGroup)
@@ -148,6 +149,7 @@ namespace Chaos::Softs
 		, ConstraintStartAttribute(InCollection, ConstraintStart, SpringConstraintGroupName, GroupName)
 		, ConstraintEndAttribute(InCollection, ConstraintEnd, SpringConstraintGroupName, GroupName)
 		, ConstraintEndPointNumIndicesAttribute(InCollection, ConstraintEndPointNumIndices, SpringConstraintGroupName)
+		, ConstraintNameAttribute(InCollection, ConstraintName, SpringConstraintGroupName)
 
 	{
 		DefineSchema();
@@ -160,6 +162,7 @@ namespace Chaos::Softs
 		, ConstraintStartAttribute(InCollection, ConstraintStart, SpringConstraintGroupName, GroupName)
 		, ConstraintEndAttribute(InCollection, ConstraintEnd, SpringConstraintGroupName, GroupName)
 		, ConstraintEndPointNumIndicesAttribute(InCollection, ConstraintEndPointNumIndices, SpringConstraintGroupName)
+		, ConstraintNameAttribute(InCollection, ConstraintName, SpringConstraintGroupName)
 	{
 	}
 
@@ -168,7 +171,7 @@ namespace Chaos::Softs
 		return FPositionTargetFacade::IsValid()
 			&& SpringLengthAttribute.IsValid() && CompressionStiffnessAttribute.IsValid()
 			&& ConstraintStartAttribute.IsValid() && ConstraintEndAttribute.IsValid()
-			&& ConstraintEndPointNumIndicesAttribute.IsValid();
+			&& ConstraintEndPointNumIndicesAttribute.IsValid() && ConstraintNameAttribute.IsValid();
 	}
 
 	void FEmbeddedSpringBaseFacade::DefineSchema()
@@ -182,6 +185,7 @@ namespace Chaos::Softs
 		ConstraintStartAttribute.Add();
 		ConstraintEndAttribute.Add();
 		ConstraintEndPointNumIndicesAttribute.Add();
+		ConstraintNameAttribute.Add();
 	}
 
 	void FEmbeddedSpringFacade::Append(const FEmbeddedSpringFacade& Other, int32 VertexOffset)
@@ -289,6 +293,7 @@ namespace Chaos::Softs
 		check(!IsConst());
 		ConstraintStartAttribute.ModifyAt(ConstraintIndex, INDEX_NONE);
 		ConstraintEndAttribute.ModifyAt(ConstraintIndex, INDEX_NONE);
+		SetConstraintName(TEXT(""));
 	}
 
 	void FEmbeddedSpringConstraintFacade::Reset()
@@ -426,26 +431,39 @@ namespace Chaos::Softs
 	}
 
 	void FEmbeddedSpringConstraintFacade::Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
-		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight)
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight, const FString& InConstraintName)
 	{
 		check(!IsConst());
 		Reset();
 
 		//~ Spring Constraint Group
 		SetConstraintEndPointNumIndices(FUintVector2(1, 1));
+		SetConstraintName(InConstraintName);
+		Append(EndPoints, InSpringLength, InExtensionStiffnessWeight, InCompressionStiffnessWeight, InDampingWeight);
+	}
+
+	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<FIntVector2>&EndPoints, const TConstArrayView<float>&InSpringLength,
+		const TConstArrayView<float>&InExtensionStiffnessWeight, const TConstArrayView<float>&InCompressionStiffnessWeight, const TConstArrayView<float>&InDampingWeight)
+	{
+		if (GetConstraintEndPointNumIndices() != FUintVector2(1, 1))
+		{
+			return;
+		}
+
+		const int32 OrigNumSprings = GetNumSprings();
 
 		//~ Group PositionTargets
 		const int32 InNumSprings = EndPoints.Num();
 		check(InNumSprings == InSpringLength.Num());
-		SetNumSprings(InNumSprings);
-		TArrayView<TArray<int32>> SourceIndexArray = GetSourceIndex();
-		TArrayView<TArray<int32>> TargetIndexArray = GetTargetIndex();
-		TArrayView<TArray<float>> SourceWeightArray = GetSourceWeights();
-		TArrayView<TArray<float>> TargetWeightArray = GetTargetWeights();
-		TArrayView<float> SpringLengthArray = GetSpringLength();
-		TArrayView<float> ExtensionStiffnessArray = GetExtensionStiffness();
-		TArrayView<float> CompressionStiffnessArray = GetCompressionStiffness();
-		TArrayView<float> DampingArray = GetDamping();
+		SetNumSprings(OrigNumSprings + InNumSprings);
+		TArrayView<TArray<int32>> SourceIndexArray = GetSourceIndex().Right(InNumSprings);
+		TArrayView<TArray<int32>> TargetIndexArray = GetTargetIndex().Right(InNumSprings);
+		TArrayView<TArray<float>> SourceWeightArray = GetSourceWeights().Right(InNumSprings);
+		TArrayView<TArray<float>> TargetWeightArray = GetTargetWeights().Right(InNumSprings);
+		TArrayView<float> SpringLengthArray = GetSpringLength().Right(InNumSprings);
+		TArrayView<float> ExtensionStiffnessArray = GetExtensionStiffness().Right(InNumSprings);
+		TArrayView<float> CompressionStiffnessArray = GetCompressionStiffness().Right(InNumSprings);
+		TArrayView<float> DampingArray = GetDamping().Right(InNumSprings);
 		for (int32 SpringIdx = 0; SpringIdx < InNumSprings; ++SpringIdx)
 		{
 			SourceIndexArray[SpringIdx] = { EndPoints[SpringIdx][0] };
@@ -460,15 +478,27 @@ namespace Chaos::Softs
 	}
 
 	void FEmbeddedSpringConstraintFacade::Initialize(const FUintVector2& EndPointNumIndices, const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
-		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights, 
-		const TConstArrayView<float>& InSpringLength, 
-		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight)
+		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+		const TConstArrayView<float>& InSpringLength,
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight, const FString& InConstraintName)
 	{
 		check(!IsConst());
 		Reset();
 
 		//~ Spring Constraint Group
 		SetConstraintEndPointNumIndices(EndPointNumIndices);
+		SetConstraintName(InConstraintName);
+
+		Append(InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLength, InExtensionStiffnessWeight, InCompressionStiffnessWeight, InDampingWeight);
+	}
+
+	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
+		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+		const TConstArrayView<float>& InSpringLength,
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight)
+	{
+
+		const int32 OrigNumSprings = GetNumSprings();
 
 		//~ Group PositionTargets
 		const int32 InNumSprings = InSourceIndices.Num();
@@ -476,14 +506,14 @@ namespace Chaos::Softs
 		check(InNumSprings == InTargetIndices.Num());
 		check(InNumSprings == InTargetWeights.Num());
 		check(InNumSprings == InSpringLength.Num());
-		SetNumSprings(InNumSprings);
-		TArrayView<float> SpringLengthArray = GetSpringLength();
-		TArrayView<float> ExtensionStiffnessArray = GetExtensionStiffness();
-		TArrayView<float> CompressionStiffnessArray = GetCompressionStiffness();
-		TArrayView<float> DampingArray = GetDamping();
+		SetNumSprings(OrigNumSprings + InNumSprings);
+		TArrayView<float> SpringLengthArray = GetSpringLength().Right(InNumSprings);
+		TArrayView<float> ExtensionStiffnessArray = GetExtensionStiffness().Right(InNumSprings);
+		TArrayView<float> CompressionStiffnessArray = GetCompressionStiffness().Right(InNumSprings);
+		TArrayView<float> DampingArray = GetDamping().Right(InNumSprings);
 		for (int32 SpringIdx = 0; SpringIdx < InNumSprings; ++SpringIdx)
 		{
-			SetIndicesAndWeights(SpringIdx, TConstArrayView<int32>(InSourceIndices[SpringIdx]), TConstArrayView<float>(InSourceWeights[SpringIdx]),
+			SetIndicesAndWeights(SpringIdx + OrigNumSprings, TConstArrayView<int32>(InSourceIndices[SpringIdx]), TConstArrayView<float>(InSourceWeights[SpringIdx]),
 				TConstArrayView<int32>(InTargetIndices[SpringIdx]), TConstArrayView<float>(InTargetWeights[SpringIdx]));
 			SpringLengthArray[SpringIdx] = InSpringLength[SpringIdx];
 			ExtensionStiffnessArray[SpringIdx] = InExtensionStiffnessWeight.IsValidIndex(SpringIdx) ? InExtensionStiffnessWeight[SpringIdx] : 0.f;
@@ -500,6 +530,7 @@ namespace Chaos::Softs
 
 		//~ Spring Constraint Group
 		SetConstraintEndPointNumIndices(Other.GetConstraintEndPointNumIndices());
+		SetConstraintName(Other.GetConstraintName());
 
 		//~ Group PositionTargets
 		SetNumSprings(Other.GetNumSprings());

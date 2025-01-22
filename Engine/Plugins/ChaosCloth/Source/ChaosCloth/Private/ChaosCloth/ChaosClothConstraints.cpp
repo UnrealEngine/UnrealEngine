@@ -21,6 +21,7 @@
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
 #include "Chaos/PBDKinematicTriangleMeshCollisions.h"
+#include "Chaos/PBDRepulsionConstraints.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
 #include "Chaos/PBDTriangleMeshIntersections.h"
 #include "Chaos/PBDEvolution.h"
@@ -31,6 +32,8 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/Deformable/GaussSeidelMainConstraint.h"
 #include "Chaos/Deformable/GaussSeidelCorotatedCodimensionalConstraints.h"
+#include "Chaos/XPBDEmbeddedSpringConstraints.h"
+#include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "PhysicsProxy/PerSolverFieldSystem.h"
 #include "Utils/ClothingMeshUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -464,18 +467,6 @@ void FClothConstraints::OnCollisionRangeRemoved(int32 CollisionRangeId)
 	}
 }
 
-void FClothConstraints::AddRules(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const FTriangleMesh& TriangleMesh,
-	const FClothingPatternData* PatternData,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& Tethers,
-	Softs::FSolverReal MeshScale, bool bEnabled)
-{
-	AddRules(ConfigProperties, TriangleMesh, PatternData, WeightMaps, TMap<FString, const TSet<int32>*>(), TMap<FString, const TSet<int32>*>(),
-		TMap<FString, TConstArrayView<int32>>(), Tethers, MeshScale, bEnabled);
-}
-
 //only counts the number of rules that GS/CG currently cupports
 void FClothConstraints::GetGSNumRules()
 {
@@ -795,7 +786,8 @@ void FClothConstraints::AddRules(
 	const FTriangleMesh* MultiResCoarseLODMesh,
 	const int32 MultiResCoarseLODParticleRangeId,
 	const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint,
-	const TArray<const FClothComplexColliders*>& ComplexColliders)
+	const TArray<const FClothComplexColliders*>& ComplexColliders,
+	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection)
 {
 	// Self collisions
 	CreateSelfCollisionConstraints(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, TriangleMesh);
@@ -840,6 +832,9 @@ void FClothConstraints::AddRules(
 
 		//Multires Springs
 		CreateMultiresConstraint(ConfigProperties, WeightMaps, TriangleMesh, MultiResCoarseLODMesh, MultiResCoarseLODParticleRangeId);
+
+		// ClothCloth Springs
+		CreateClothClothConstraints(ConfigProperties, ManagedArrayCollection);
 	}
 
 	// Commit rules to solver
@@ -1536,6 +1531,100 @@ void FClothConstraints::CreateMultiresConstraint(
 	}
 }
 
+void FClothConstraints::CreateClothClothConstraints(
+	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection)
+{
+	if (ManagedArrayCollection)
+	{
+		const Softs::FEmbeddedSpringFacade SpringFacade(*ManagedArrayCollection, FName(TEXT("SimVertices3D")));
+		for (int32 ConstraintIndex = 0; ConstraintIndex < SpringFacade.GetNumSpringConstraints(); ++ConstraintIndex)
+		{
+			const Softs::FEmbeddedSpringConstraintFacade SpringConstraintFacade = SpringFacade.GetSpringConstraintConst(ConstraintIndex);
+			if (SpringConstraintFacade.IsValid())
+			{
+				const FUintVector2 EndPoints = SpringConstraintFacade.GetConstraintEndPointNumIndices();
+				const FString& ConstraintName = SpringConstraintFacade.GetConstraintName();
+				if (EndPoints == FUintVector2(1, 1))
+				{
+					if (ConstraintName == TEXT("VertexSpringConstraint"))
+					{
+						if (Softs::FXPBDVertexConstraints::IsEnabled(ConfigProperties))
+						{
+							if (ensure(!ClothVertexSpringConstraints))
+							{
+
+								ClothVertexSpringConstraints = MakeShared<Softs::FXPBDVertexConstraints>(
+									Evolution->GetSoftBodyParticles(ParticleRangeId),
+									ConfigProperties,
+									SpringConstraintFacade
+								);
+								++NumConstraintInits;
+								++NumConstraintRules;
+							}
+						}
+					}
+				}
+				else if (EndPoints == FUintVector2(1, 3))
+				{
+					if (ConstraintName == TEXT("VertexFaceSpringConstraint"))
+					{
+						if (Softs::FXPBDVertexFaceConstraints::IsEnabled(ConfigProperties))
+						{
+							if (ensure(!ClothVertexFaceSpringConstraints))
+							{
+
+								ClothVertexFaceSpringConstraints = MakeShared<Softs::FXPBDVertexFaceConstraints>(
+									Evolution->GetSoftBodyParticles(ParticleRangeId),
+									ConfigProperties,
+									SpringConstraintFacade
+								);
+								++NumConstraintInits;
+								++NumConstraintRules;
+							}
+						}
+					}
+					else if (ConstraintName == TEXT("VertexFaceRepulsionConstraint"))
+					{
+						if (Softs::FPBDRepulsionConstraints::IsEnabled(ConfigProperties))
+						{
+							if (ensure(!RepulsionConstraints))
+							{
+								RepulsionConstraints = MakeShared<Softs::FPBDRepulsionConstraints>(
+									Evolution->GetSoftBodyParticles(ParticleRangeId),
+									ConfigProperties,
+									SpringConstraintFacade
+								);
+								++NumPostCollisionConstraintRules;
+							}
+						}
+					}
+				}
+				else if (EndPoints == FUintVector2(3, 3))
+				{
+					if (ConstraintName == TEXT("FaceSpringConstraint"))
+					{
+						if (Softs::FXPBDFaceConstraints::IsEnabled(ConfigProperties))
+						{
+							if (ensure(!ClothFaceSpringConstraints))
+							{
+
+								ClothFaceSpringConstraints = MakeShared<Softs::FXPBDFaceConstraints>(
+									Evolution->GetSoftBodyParticles(ParticleRangeId),
+									ConfigProperties,
+									SpringConstraintFacade
+								);
+								++NumConstraintInits;
+								++NumConstraintRules;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint)
 {
 	if (FineLODMultiResConstraint)
@@ -1719,6 +1808,27 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 		constexpr bool bPostCollisions = false;
 		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(AnimDriveConstraints.Get());
 	}
+	if (ClothVertexSpringConstraints)
+	{
+		constexpr bool bInitParticles = false;
+		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothVertexSpringConstraints.Get());
+		constexpr bool bPostCollisions = false;
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothVertexSpringConstraints.Get());
+	}
+	if (ClothVertexFaceSpringConstraints)
+	{
+		constexpr bool bInitParticles = false;
+		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothVertexFaceSpringConstraints.Get());
+		constexpr bool bPostCollisions = false;
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothVertexFaceSpringConstraints.Get());
+	}
+	if (ClothFaceSpringConstraints)
+	{
+		constexpr bool bInitParticles = false;
+		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothFaceSpringConstraints.Get());
+		constexpr bool bPostCollisions = false;
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothFaceSpringConstraints.Get());
+	}
 
 	if (CollisionConstraint)
 	{
@@ -1771,6 +1881,12 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 		constexpr bool bPostCollisions = true;
 		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(SelfCollisionConstraints.Get());
 		RuleCreator.AddUpdateLinearSystemRule_UpdateLinearSystem(SelfCollisionConstraints.Get());
+	}
+
+	if (RepulsionConstraints)
+	{
+		constexpr bool bPostCollisions = true;
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(RepulsionConstraints.Get());
 	}
 
 	if (SelfCollisionSphereConstraints)
@@ -2152,14 +2268,6 @@ void FClothConstraints::CreatePBDRules()
 				AnimDriveConstraints->Apply(Particles, Dt);
 			};
 	}
-	if (ShapeConstraints_Deprecated) // TODO: Remove 5.6
-	{
-		ConstraintRules[ConstraintRuleIndex++] =
-			[this](Softs::FSolverParticles& Particles, const Softs::FSolverReal Dt)
-			{
-				ShapeConstraints_Deprecated->Apply(Particles, Dt);
-			};
-	}
 
 	if (SelfCollisionInit && SelfCollisionConstraints)
 	{
@@ -2337,6 +2445,18 @@ void FClothConstraints::Update(
 	{
 		AnimDriveConstraints->SetProperties(ConfigProperties, WeightMaps);
 	}
+	if (ClothVertexSpringConstraints)
+	{
+		ClothVertexSpringConstraints->SetProperties(ConfigProperties);
+	}
+	if (ClothVertexFaceSpringConstraints)
+	{
+		ClothVertexFaceSpringConstraints->SetProperties(ConfigProperties);
+	}
+	if (ClothFaceSpringConstraints)
+	{
+		ClothFaceSpringConstraints->SetProperties(ConfigProperties);
+	}
 	bool bSelfCollisionInitCollidableSubMeshWillRebuild = false;
 	if (SelfCollisionInit)
 	{
@@ -2355,6 +2475,10 @@ void FClothConstraints::Update(
 	if (SelfCollisionSphereConstraints)
 	{
 		SelfCollisionSphereConstraints->SetProperties(ConfigProperties, VertexSets);
+	}
+	if (RepulsionConstraints)
+	{
+		RepulsionConstraints->SetProperties(ConfigProperties);
 	}
 	if (MultiResConstraints)
 	{
@@ -2394,15 +2518,4 @@ void FClothConstraints::Update(
 		SkinnedTriangleCollisionsConstraint->SetProperties(ConfigProperties, WeightMaps);
 	}
 }
-
-// Deprecated 5.4
-void FClothConstraints::Update(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	Softs::FSolverReal MeshScale,
-	Softs::FSolverReal MaxDistancesScale)
-{
-	Update(ConfigProperties, WeightMaps, TMap<FString, const TSet<int32>*>(), TMap<FString, const TSet<int32>*>(), TMap<FString, TConstArrayView<int32>>(), MeshScale, MaxDistancesScale);
-}
-
 }  // End namespace Chaos

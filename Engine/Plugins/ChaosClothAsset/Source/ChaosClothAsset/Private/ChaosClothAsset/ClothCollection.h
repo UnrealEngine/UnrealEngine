@@ -132,12 +132,12 @@ namespace UE::Chaos::ClothAsset
 		TArray<FName> GetUserDefinedAttributeNames(const FName& GroupName) const;
 
 		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
-		TManagedArray<T>* FindOrAddUserDefinedAttribute(const FName& Name, const FName& GroupName);
+		TManagedArray<T>* FindOrAddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None);
 
 		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
-		void AddUserDefinedAttribute(const FName& Name, const FName& GroupName)
+		void AddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None)
 		{
-			FindOrAddUserDefinedAttribute<T>(Name, GroupName);
+			FindOrAddUserDefinedAttribute<T>(Name, GroupName, GroupDependency);
 		}
 
 		void RemoveUserDefinedAttribute(const FName& Name, const FName& GroupName);

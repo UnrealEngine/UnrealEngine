@@ -19,6 +19,7 @@ namespace Chaos::Softs
 		static CHAOS_API const FName ConstraintStart;
 		static CHAOS_API const FName ConstraintEnd;
 		static CHAOS_API const FName ConstraintEndPointNumIndices;
+		static CHAOS_API const FName ConstraintName;
 
 		CHAOS_API FEmbeddedSpringBaseFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
 		CHAOS_API FEmbeddedSpringBaseFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
@@ -35,6 +36,7 @@ namespace Chaos::Softs
 		TManagedArrayAccessor<int32> ConstraintStartAttribute;
 		TManagedArrayAccessor<int32> ConstraintEndAttribute;
 		TManagedArrayAccessor<FUintVector2> ConstraintEndPointNumIndicesAttribute;
+		TManagedArrayAccessor<FString> ConstraintNameAttribute;
 	};
 
 	/** Facade for managing groups of springs with the same embedding type (e.g., vertex-vertex or barycentric point-vertex) */
@@ -63,6 +65,13 @@ namespace Chaos::Softs
 		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
 		*/
 		CHAOS_API void Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
+			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>(), const FString& InConstraintName = TEXT(""));
+
+		/** Append from a list of Vertex-Vertex springs. Only succeeds if existing EndPointNumIndices == (1,1)
+		 *  Spring Indices are VerticesGroup indices.
+		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
+		*/
+		CHAOS_API void Append(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
 			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>());
 
 		/** Initialize from a list of springs. This is generic for any number of end point indices. If you have vertex-vertex constraints, use the Initialize method above which skips setting weights.
@@ -75,12 +84,34 @@ namespace Chaos::Softs
 		CHAOS_API void Initialize(const FUintVector2& EndPointNumIndices, const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
 			const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
 			const TConstArrayView<float>& InSpringLength,
+			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>(), const FString& InConstraintName = TEXT(""));
+
+		/** Append from a list of springs. This is generic for any number of end point indices. If you have vertex-vertex constraints, use the Append method above which skips setting weights.
+		 *  Source Indices and Weights arrays are expected to be exactly EndPointNumIndices[0] long.
+		 *  Target Indices and Weights arrays are expected to be exactly EndPointNumIndices[1] long.
+		 *  Indices and Weights will be truncated or filled in with zeros if they aren't the expected length.
+		 *  Spring Indices are VerticesGroup indices.
+		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
+		*/
+		CHAOS_API void Append(const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
+			const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+			const TConstArrayView<float>& InSpringLength,
 			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>());
 
 		//~ Spring Constraint Group
 		FUintVector2 GetConstraintEndPointNumIndices() const
 		{
 			return ConstraintEndPointNumIndicesAttribute[ConstraintIndex];
+		}
+
+		const FString& GetConstraintName() const
+		{
+			return ConstraintNameAttribute[ConstraintIndex];
+		}
+
+		void SetConstraintName(const FString& InName)
+		{
+			return ConstraintNameAttribute.ModifyAt(ConstraintIndex, InName);
 		}
 
 		//~ Group PositionTargets

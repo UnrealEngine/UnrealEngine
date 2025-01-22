@@ -9,6 +9,7 @@
 
 struct FMeshToMeshVertData;
 struct FClothVertBoneData;
+struct FManagedArrayCollection;
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 class USkeletalMeshComponent;
@@ -133,6 +134,12 @@ namespace Chaos
 
 		/** Return this mesh uniform scale as the maximum of the three axis scale value. */
 		virtual Softs::FSolverReal GetScale() const;
+
+		/** Return the associated ManagedArrayCollection for this LOD, if it exists. */
+		virtual TSharedPtr<const FManagedArrayCollection> GetManagedArrayCollection(int32 LODIndex) const
+		{
+			return TSharedPtr<const FManagedArrayCollection>();
+		}
 
 		/** Deform the specified positions to match the shape of the previous LOD. */
 		bool WrapDeformLOD(

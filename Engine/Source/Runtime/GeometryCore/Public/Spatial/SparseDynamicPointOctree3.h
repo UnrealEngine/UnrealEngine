@@ -221,7 +221,7 @@ public:
 	 * @param TempBuffer Optional temporary buffer to store a queue of cells (to avoid memory allocations)
 	 * @return The ID of the closest point, or INDEX_NONE if no point was found
 	 */
-	int32 FindClosestPoint(FVector3d QueryPt, double DistanceThreshold,
+	GEOMETRYCORE_API int32 FindClosestPoint(FVector3d QueryPt, double DistanceThreshold,
 		TFunctionRef<bool(int32)> PredicateFunc, TFunctionRef<double(int32)> DistSqFunc,
 		TArray<const FSparsePointOctreeCell*>* TempBuffer = nullptr) const;
 

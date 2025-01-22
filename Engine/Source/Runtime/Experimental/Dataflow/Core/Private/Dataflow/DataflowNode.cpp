@@ -712,7 +712,14 @@ const FProperty* FDataflowNode::FindProperty(const UStruct* Struct, const FName&
 	{
 		TArray<const FProperty*> PropertyChain;
 		PropertyIt.GetPropertyChain(PropertyChain);
-		if (GetPropertyFullNameString(PropertyChain, INDEX_NONE) == PropertyFullNameStringIndexNone)
+		const FString FullName = GetPropertyFullNameString(PropertyChain, INDEX_NONE);
+		
+		if (PropertyFullNameStringIndexNone.Left(FullName.Len()) != FullName)
+		{
+			PropertyIt.SkipRecursiveProperty();
+			continue;
+		}
+		if(PropertyFullNameStringIndexNone.Len() == FullName.Len())
 		{
 			Property = PropertyIt.Key();
 			if (OutPropertyChain)
