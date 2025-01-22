@@ -3,6 +3,7 @@
 #if WITH_TESTS
 
 #include "Misc/Base64.h"
+#include "Templates/Function.h"
 #include "Tests/TestHarnessAdapter.h"
 
 template <size_t InputSize>
