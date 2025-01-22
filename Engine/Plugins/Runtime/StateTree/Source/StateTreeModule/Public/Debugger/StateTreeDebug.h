@@ -3,7 +3,6 @@
 #pragma once
 
 #include "StateTreeTypes.h"
-#include "Templates/GSLNotNull.h"
 
 class UStateTree;
 struct FStateTreeExecutionContext;
