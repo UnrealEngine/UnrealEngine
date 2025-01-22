@@ -30,6 +30,8 @@ namespace UE::Dataflow::DataflowSubGraph::Private
 
 UDataflowSubGraph::UDataflowSubGraph(class FObjectInitializer const& ObjectInitializer)
 	: UEdGraph(ObjectInitializer)
+	, SubGraphGuid(FGuid::NewGuid())
+	, bIsLoaded(false)
 {}
 
 FDataflowSubGraphInputNode* UDataflowSubGraph::GetInputNode() const
@@ -48,6 +50,7 @@ void UDataflowSubGraph::PostLoad()
 {
 	Super::PostLoad();
 	
+	bIsLoaded = true;
 	if (OnSubGraphLoaded.IsBound())
 	{
 		OnSubGraphLoaded.Broadcast(*this);
