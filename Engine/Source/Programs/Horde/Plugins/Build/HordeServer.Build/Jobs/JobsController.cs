@@ -1866,6 +1866,7 @@ namespace HordeServer.Jobs
 		/// <param name="maxTime">Maximum time for records to return</param>
 		/// <param name="index">Offset of the first result</param>
 		/// <param name="count">Number of records to return</param>
+		/// <param name="cancellationToken"></param>
 		/// <returns>Information about the requested agent</returns>
 		[HttpGet]
 		[Route("/api/v1/jobs/{jobId}/history")]

@@ -2523,6 +2523,7 @@ namespace HordeServer.Jobs
 		/// <param name="graph">The graph for this job</param>
 		/// <param name="updates">List of updates to the job</param>
 		/// <param name="logger">Logger instance</param>
+		/// <param name="jobAudit"></param>
 		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 		{
 			// Update the batches
