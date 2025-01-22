@@ -689,10 +689,9 @@ void UAvaBroadcast::EnsureValidCurrentProfile()
 {
 	if (CurrentProfile == NAME_None || !Profiles.Contains(CurrentProfile))
 	{
-		for (TPair<FName, FAvaBroadcastProfile>& Profile : Profiles)
+		if (!Profiles.IsEmpty())
 		{
-			SetCurrentProfile(Profile.Key);
-			break;
+			SetCurrentProfile(Profiles.begin()->Key);
 		}
 	}
 }
