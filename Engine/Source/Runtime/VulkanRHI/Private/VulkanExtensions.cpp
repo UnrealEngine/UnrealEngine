@@ -1104,6 +1104,11 @@ public:
 	{
 		if (bRequirementsPassed)
 		{
+			if (!GetDeviceExtensionProperties().FragmentShadingRateFeatures.primitiveFragmentShadingRate)
+			{
+				MeshShaderFeatures.primitiveFragmentShadingRateMeshShader = VK_FALSE;
+			}
+
 			AddToPNext(DeviceCreateInfo, MeshShaderFeatures);
 		}
 	}
