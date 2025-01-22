@@ -112,9 +112,9 @@ union FMemberBindType
 	bool					IsStruct() const	{ return Kind == EMemberKind::Struct; }
 	EMemberKind				GetKind() const		{ return Kind; }
 	
-	FLeafBindType			AsLeaf() const		{ check(IsLeaf());		return Leaf; }
-	FRangeBindType			AsRange() const		{ check(IsRange());		return Range; }
-	FStructBindType			AsStruct() const	{ check(IsStruct());	return Struct; }
+	FLeafBindType			AsLeaf() const		{ checkSlow(IsLeaf());		return Leaf; }
+	FRangeBindType			AsRange() const		{ checkSlow(IsRange());		return Range; }
+	FStructBindType			AsStruct() const	{ checkSlow(IsStruct());	return Struct; }
 	uint8					AsByte() const		{ return BitCast<uint8>(*this); }
 
 	friend inline bool operator==(FMemberBindType A, FMemberBindType B) { return A.AsByte() == B.AsByte(); }

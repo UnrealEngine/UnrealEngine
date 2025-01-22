@@ -100,6 +100,7 @@ struct FCommonStructIds
 	FStructSchemaId				Guid;
 	FStructSchemaId				FieldPath;
 	FStructSchemaId				SoftObjectPath;
+	FStructSchemaId				ClassPtr;
 	FStructSchemaId				ObjectPtr;
 	FStructSchemaId				WeakObjectPtr;
 	FStructSchemaId				LazyObjectPtr;

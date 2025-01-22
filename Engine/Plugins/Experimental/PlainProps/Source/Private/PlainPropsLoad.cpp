@@ -1027,12 +1027,14 @@ private:
 	int32 InnerRangeIdx = 0;
 	int32 InnerStructIdx = 0;	
 
-	void SkipMissingSparseMembers()
+	void SkipMissingSparseMembers() {}
+	void SkipMissingSparseMembers() requires (bSparse)
 	{
 		// Make code changes in FMemberReader::SkipMissingSparseMembers() too
-		while (bSparse && MemberIdx < Types.Num() && BitIt.GrabNext(ByteIt))
+
+		while (MemberIdx < Types.Num() && BitIt.GrabNext(ByteIt))
 		{
-			FMemberBindType Type = Types[MemberIdx];		
+			FMemberBindType Type = Types.GetData()[MemberIdx];		
 			EMemberKind Kind = Type.GetKind();
 			if (Kind == EMemberKind::Struct)
 			{
@@ -1060,7 +1062,7 @@ private:
 		}
 	}
 
-	FStructSchemaId GrabInnerStruct(FStructBindType Type)
+	inline FStructSchemaId GrabInnerStruct(FStructBindType Type)
 	{
 		return Type.IsDynamic ? FStructSchemaId { ByteIt.Grab<uint32>() } : InnerStructSchemas[InnerStructIdx++];
 	}

@@ -58,7 +58,7 @@ public:
 #endif
 	{}
 
-	[[nodiscard]] const uint8* GrabBytes(uint64 NumBytes)
+	[[nodiscard]] inline const uint8* GrabBytes(uint64 NumBytes)
 	{
 #if DO_CHECK
 		check(It + NumBytes <= End);
@@ -89,10 +89,10 @@ public:
 		return FPlatformMemory::ReadUnaligned<T>(GrabBytes(sizeof(T)));
 	}
 	
-	[[nodiscard]] uint64 GrabVarIntU()
+	[[nodiscard]] FORCEINLINE uint64 GrabVarIntU()
 	{
 #if DO_CHECK
-		check(It < End);
+		checkSlow(It < End);
 #endif
 		uint32 NumBytesRead;
 		uint64 Out = ReadVarUInt(It, NumBytesRead);
