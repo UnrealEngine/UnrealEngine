@@ -210,8 +210,9 @@ public:
 	FLandscapeGroup* GetLandscapeGroupForProxy(ALandscapeProxy* Proxy);
 	FLandscapeGroup* GetLandscapeGroupForComponent(ULandscapeComponent* Component);
 
-private:
 	LANDSCAPE_API void ForEachLandscapeInfo(TFunctionRef<bool(ULandscapeInfo*)> ForEachLandscapeInfoFunc) const;
+
+private:
 
 	// Begin USubsystem
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
