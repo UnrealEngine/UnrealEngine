@@ -156,7 +156,7 @@ void FDataflowDynamicConnections::Refresh()
 	{
 		if (DynamicConnection)
 		{
-			if (const FGuid* PropertyId = ConnectionIdToPropertyId.Find(DynamicConnection->GetGuid()))
+			if (const FGuid* PropertyId = ConnectionNameToPropertyId.Find(DynamicConnection->GetName()))
 			{
 				FRemoteConnections& RemoteConnections = RemoteConnectionsByPropertyId.Emplace(*PropertyId);
 				DynamicConnection->GetConnections(RemoteConnections);
@@ -167,7 +167,7 @@ void FDataflowDynamicConnections::Refresh()
 	// clear all the dynamic connections
 	ClearDynamicConnections();
 
-	ConnectionIdToPropertyId.Reset();
+	ConnectionNameToPropertyId.Reset();
 
 	// Go through all the properties of the property bag recreate the output and reconnect them if needed
 	const TConnectionReference<FDataflowAllTypes> NullReference(nullptr);
@@ -222,7 +222,7 @@ FDataflowConnection* FDataflowDynamicConnections::AddNewConnectionFromPropertyDe
 			}
 			NewConnection->LockType();
 
-			ConnectionIdToPropertyId.Add(NewConnection->GetGuid(), PropertyDesc.ID);
+			ConnectionNameToPropertyId.Add(NewConnection->GetName(), PropertyDesc.ID);
 			return NewConnection;
 		}
 	}

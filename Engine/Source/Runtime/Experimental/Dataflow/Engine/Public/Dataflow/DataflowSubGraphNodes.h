@@ -56,7 +56,7 @@ private:
 	UPROPERTY()
 	TArray<FDataflowAllTypes> DynamicProperties;
 
-	TMap<FGuid, FGuid> ConnectionIdToPropertyId;
+	TMap<FName, FGuid> ConnectionNameToPropertyId;
 
 	UE::Dataflow::FPin::EDirection PinDirection = UE::Dataflow::FPin::EDirection::NONE;
 	IOwnerInterface* OwnerInterface;
