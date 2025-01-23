@@ -271,7 +271,12 @@ public:	// Queries
 	// Get the transform of the root component that our Mover simulation is moving
 	FTransform GetUpdatedComponentTransform() const;
 
+	// Sets which component we're using as the root of our movement
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	void SetUpdatedComponent(USceneComponent* NewUpdatedComponent);
+
 	// Access the root component of the actor that our Mover simulation is moving
+	UFUNCTION(BlueprintCallable, Category = Mover)
 	USceneComponent* GetUpdatedComponent() const;
 
 	// Typed accessor to root moving component
@@ -283,6 +288,7 @@ public:	// Queries
 	}
 
 	// Access the primary visual component of the actor
+	UFUNCTION(BlueprintCallable, Category = Mover)
 	USceneComponent* GetPrimaryVisualComponent() const;
 
 	// Typed accessor to primary visual component
@@ -471,8 +477,6 @@ public:
 	void HandleImpact(FMoverOnImpactParams& ImpactParams);
 
 protected:
-	// Basic "Update Component/Ticking"
-	void SetUpdatedComponent(USceneComponent* NewUpdatedComponent);
 	void FindDefaultUpdatedComponent();
 	void UpdateTickRegistration();
 

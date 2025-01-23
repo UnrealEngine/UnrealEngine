@@ -17,8 +17,8 @@ class UMoverComponent;
 
 namespace UE::MoverUtils
 {
-	extern const double SMALL_MOVE_DISTANCE;
-	extern const double VERTICAL_SLOPE_NORMAL_MAX_DOT;
+	MOVER_API extern const double SMALL_MOVE_DISTANCE;
+	MOVER_API extern const double VERTICAL_SLOPE_NORMAL_MAX_DOT;
 }
 
 /** Encapsulates detailed trajectory sample info, from a move that has already occurred or one projected into the future */

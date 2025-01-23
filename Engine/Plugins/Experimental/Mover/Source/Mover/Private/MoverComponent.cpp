@@ -859,52 +859,6 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 	}
 }
 
-void UMoverComponent::SetUpdatedComponent(USceneComponent* NewUpdatedComponent)
-{
-	// Remove delegates from old component
-	if (UpdatedComponent)
-	{
-		UpdatedComponent->SetShouldUpdatePhysicsVolume(false);
-		UpdatedComponent->SetPhysicsVolume(NULL, true);
-		UpdatedComponent->PhysicsVolumeChangedDelegate.RemoveDynamic(this, &UMoverComponent::PhysicsVolumeChanged);
-
-		// remove from tick prerequisite
-		UpdatedComponent->PrimaryComponentTick.RemovePrerequisite(this, PrimaryComponentTick);
-	}
-
-	if (UpdatedCompAsPrimitive)
-	{
-		UpdatedCompAsPrimitive->OnComponentBeginOverlap.RemoveDynamic(this, &UMoverComponent::OnBeginOverlap);
-	}
-
-	// Don't assign pending kill components, but allow those to null out previous UpdatedComponent.
-	UpdatedComponent = GetValid(NewUpdatedComponent);
-	UpdatedCompAsPrimitive = Cast<UPrimitiveComponent>(UpdatedComponent);
-
-	// Assign delegates
-	if (IsValid(UpdatedComponent))
-	{
-		UpdatedComponent->SetShouldUpdatePhysicsVolume(true);
-		UpdatedComponent->PhysicsVolumeChangedDelegate.AddUniqueDynamic(this, &UMoverComponent::PhysicsVolumeChanged);
-
-		if (!bInOnRegister && !bInInitializeComponent)
-		{
-			// UpdateOverlaps() in component registration will take care of this.
-			UpdatedComponent->UpdatePhysicsVolume(true);
-		}
-
-		// force ticks after movement component updates
-		UpdatedComponent->PrimaryComponentTick.AddPrerequisite(this, PrimaryComponentTick);
-	}
-
-	if (IsValid(UpdatedCompAsPrimitive))
-	{
-		UpdatedCompAsPrimitive->OnComponentBeginOverlap.AddDynamic(this, &UMoverComponent::OnBeginOverlap);
-	}
-
-
-	UpdateTickRegistration();
-}
 
 void UMoverComponent::FindDefaultUpdatedComponent()
 {
@@ -1658,6 +1612,53 @@ FTransform UMoverComponent::GetUpdatedComponentTransform() const
 		return UpdatedComponent->GetComponentTransform();
 	}
 	return FTransform::Identity;
+}
+
+
+void UMoverComponent::SetUpdatedComponent(USceneComponent* NewUpdatedComponent)
+{
+	// Remove delegates from old component
+	if (UpdatedComponent)
+	{
+		UpdatedComponent->SetShouldUpdatePhysicsVolume(false);
+		UpdatedComponent->SetPhysicsVolume(NULL, true);
+		UpdatedComponent->PhysicsVolumeChangedDelegate.RemoveDynamic(this, &UMoverComponent::PhysicsVolumeChanged);
+
+		// remove from tick prerequisite
+		UpdatedComponent->PrimaryComponentTick.RemovePrerequisite(this, PrimaryComponentTick);
+	}
+
+	if (UpdatedCompAsPrimitive)
+	{
+		UpdatedCompAsPrimitive->OnComponentBeginOverlap.RemoveDynamic(this, &UMoverComponent::OnBeginOverlap);
+	}
+
+	// Don't assign pending kill components, but allow those to null out previous UpdatedComponent.
+	UpdatedComponent = GetValid(NewUpdatedComponent);
+	UpdatedCompAsPrimitive = Cast<UPrimitiveComponent>(UpdatedComponent);
+
+	// Assign delegates
+	if (IsValid(UpdatedComponent))
+	{
+		UpdatedComponent->SetShouldUpdatePhysicsVolume(true);
+		UpdatedComponent->PhysicsVolumeChangedDelegate.AddUniqueDynamic(this, &UMoverComponent::PhysicsVolumeChanged);
+
+		if (!bInOnRegister && !bInInitializeComponent)
+		{
+			// UpdateOverlaps() in component registration will take care of this.
+			UpdatedComponent->UpdatePhysicsVolume(true);
+		}
+
+		// force ticks after movement component updates
+		UpdatedComponent->PrimaryComponentTick.AddPrerequisite(this, PrimaryComponentTick);
+	}
+
+	if (IsValid(UpdatedCompAsPrimitive))
+	{
+		UpdatedCompAsPrimitive->OnComponentBeginOverlap.AddDynamic(this, &UMoverComponent::OnBeginOverlap);
+	}
+
+	UpdateTickRegistration();
 }
 
 
