@@ -8,7 +8,8 @@ TEST_CASE("BlockAllocator")
 {
 	static constexpr size_t AllocatorBlockSize = 128;
 	static constexpr size_t AllocatorAlignment = 16;
-	AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment> BlockAllocator;
+	static constexpr size_t AllocatorGrowthPercentage = 100; // Fixed size
+	AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment, AllocatorGrowthPercentage> BlockAllocator;
 
 	struct FAllocationInfo
 	{
@@ -74,6 +75,28 @@ TEST_CASE("BlockAllocator")
 			{
 				Allocate(/* Size */ 4, Alignment);
 			}
+		}
+	}
+
+	SECTION("LargeAllocations")
+	{
+		SECTION("Large, Small, Small")
+		{
+			Allocate(AllocatorBlockSize*4, 4);
+			Allocate(4, 4);
+			Allocate(4, 4);
+		}
+		SECTION("Small, Large, Small")
+		{
+			Allocate(4, 4);
+			Allocate(AllocatorBlockSize*4, 4);
+			Allocate(4, 4);
+		}
+		SECTION("Small, Small, Large")
+		{
+			Allocate(4, 4);
+			Allocate(4, 4);
+			Allocate(AllocatorBlockSize*4, 4);
 		}
 	}
 
