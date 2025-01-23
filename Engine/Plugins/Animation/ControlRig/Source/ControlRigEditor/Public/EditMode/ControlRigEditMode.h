@@ -124,6 +124,37 @@ private:
 
 };
 
+namespace UE::ControlRigEditMode
+{
+
+enum class ETransformSpace
+{
+	World,
+	Local,
+	Parent,
+	Explicit
+};
+	
+struct FTransformContext
+{
+	bool CanTransform() const
+	{
+		return bTranslation || bRotation || bScale;
+	}
+	
+	bool bTranslation = false;
+	FVector Drag = FVector::ZeroVector;
+	
+	bool bRotation = false;
+	FRotator Rot = FRotator::ZeroRotator;
+	
+	bool bScale = false;
+	FVector Scale = FVector::OneVector;
+	
+	ETransformSpace Space = ETransformSpace::World;
+};
+
+}
 
 
 class CONTROLRIGEDITOR_API FControlRigEditMode : public IPersonaEditMode
@@ -236,13 +267,7 @@ public:
 
 protected:
 
-	enum class ETransformSpaceSpace
-	{
-		Default,
-		Parent,
-		Explicit
-	};
-	ETransformSpaceSpace GetTransformSpace() const;
+	UE::ControlRigEditMode::ETransformSpace GetTransformSpace() const;
 	
 	// shape related functions wrt enable/selection
 	/** Get the node name from the property path */
@@ -258,9 +283,9 @@ protected:
 	/** Updates cached pivot transforms */
 	void UpdatePivotTransforms();
 	bool ComputePivotFromEditedShape(UControlRig* InControlRig, FTransform& OutTransform) const;
-	bool ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const ETransformSpaceSpace InSpace, FTransform& OutTransform) const;
+	bool ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const UE::ControlRigEditMode::ETransformSpace InSpace, FTransform& OutTransform) const;
 	bool ComputePivotFromElements(UControlRig* InControlRig, FTransform& OutTransform) const;
-	FTransform GetPivotOrientation(const FRigElementKey& InControlKey, URigHierarchy* InHierarchy, const ETransformSpaceSpace InSpace, const FTransform& InComponentTransform) const;
+	FTransform GetPivotOrientation(const FRigElementKey& InControlKey, URigHierarchy* InHierarchy, const UE::ControlRigEditMode::ETransformSpace InSpace, const FTransform& InComponentTransform) const;
 	
 	/** Get the current coordinate system space */
 	ECoordSystem GetCoordSystemSpace() const;
@@ -550,8 +575,7 @@ private:
 		const FRotator& InRot, const bool bFixEulerFlips = true) const;
 	static FTransform GetControlShapeTransform(const AControlRigShapeActor* ShapeActor);
 
-	void ChangeControlShapeTransform(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag,
-		const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform);
+	static void ChangeControlShapeTransform(AControlRigShapeActor* ShapeActor, const UE::ControlRigEditMode::FTransformContext& InContext, const FTransform& ToWorldTransform);
 
 	bool ModeSupportedByShapeActor(const AControlRigShapeActor* ShapeActor, UE::Widget::EWidgetMode InMode) const;
 
@@ -561,9 +585,9 @@ public:
 
 protected:
 
-	void MoveControlShape(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag, 
-		const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform,
-		bool bUseLocal, bool bCalcLocal, FTransform* InOutLocal, TArray<TFunction<void()>>& OutTasks);
+	void MoveControlShape(AControlRigShapeActor* ShapeActor,
+		const UE::ControlRigEditMode::FTransformContext& InContext, const FTransform& ToWorldTransform,
+		const bool bUseLocal, const bool bCalcLocal, FTransform* InOutLocal, TArray<TFunction<void()>>& OutTasks);
 
 	/** Get bindings to a runtime object */
 	//If the passed in ControlRig is nullptr we use the first Control Rig(this can happen from the BP Editors).
