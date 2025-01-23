@@ -462,7 +462,7 @@ public:
 
 	CORE_API static bool IsWaitTrackingEnabledOnCurrentThread();
 
-	CORE_API void GetFrameExecCommands(TArray<FString>& OutFrameCommands) const;
+	CORE_API void GetFrameExecCommands(TArray<FString>& OutFrameCommands);
 
 	/** Called right before we start capturing. */
 	DECLARE_MULTICAST_DELEGATE(FOnCSVProfileStart);
