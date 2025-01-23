@@ -638,9 +638,11 @@ void FPhysicsAssetEditorSharedData::Mirror()
 			{
 				UBodySetup * SrcBody = PhysicsAsset->SkeletalBodySetups[MirrorInfo.BodyIndex];
 				const FScopedTransaction Transaction(NSLOCTEXT("PhysicsAssetEditor", "MirrorBody", "MirrorBody"));
-				RecreateBody(MirrorBoneIndex, false); // Create a new body at the same index as the one being replaced. This ensures that all references to this body via index remain valid.
+				MakeOrRecreateBody(MirrorBoneIndex, false);
 
-				const int32 MirrorBodyIndex = PhysicsAsset->FindControllingBodyIndex(EditorSkelMesh, MirrorBoneIndex);
+				const int MirrorBodyIndex = PhysicsAsset->FindControllingBodyIndex(EditorSkelMesh, MirrorBoneIndex);
+				check(MirrorBodyIndex != INDEX_NONE);
+
 				UBodySetup* const DestBody = PhysicsAsset->SkeletalBodySetups[MirrorBodyIndex];
 				DestBody->Modify();
 				DestBody->CopyBodyPropertiesFrom(SrcBody);
@@ -2479,16 +2481,20 @@ void FPhysicsAssetEditorSharedData::RecreateBody(const FPhysAssetCreateParams& B
 	const FName BoneName = EditorSkelMesh->GetRefSkeleton().GetBoneName(BoneIndex);
 	const int32 BodyIndex = PhysicsAsset->FindBodyIndex(BoneName);
 
-	FPhysicsAssetUtils::RecreateBody(PhysicsAsset, BoneName, BodyData, BodyIndex); // Create a new physics body setup at the same index as the original body setup.
-
-	BroadcastHierarchyChanged();
-
-	if (bAutoSelect)
+	check(BodyIndex != INDEX_NONE);
+	if (BodyIndex != INDEX_NONE)
 	{
-		SetSelectedBodyAnyPrimitive(BodyIndex, true);
-	}
+		FPhysicsAssetUtils::RecreateBody(PhysicsAsset, BoneName, BodyData, BodyIndex); // Create a new physics body setup at the same index as the original body setup.
 
-	RefreshPhysicsAssetChange(PhysicsAsset);
+		BroadcastHierarchyChanged();
+
+		if (bAutoSelect)
+		{
+			SetSelectedBodyAnyPrimitive(BodyIndex, true);
+		}
+
+		RefreshPhysicsAssetChange(PhysicsAsset);
+	}
 }
 
 void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSelect)
@@ -2638,6 +2644,23 @@ void FPhysicsAssetEditorSharedData::MakeNewBody(const FPhysAssetCreateParams& Ne
 	
 
 	RefreshPhysicsAssetChange(PhysicsAsset);
+}
+
+void FPhysicsAssetEditorSharedData::MakeOrRecreateBody(const int32 NewBoneIndex, const bool bAutoSelect)
+{
+	if (const USkeletalMesh* const EditorSkelMesh = PhysicsAsset->GetPreviewMesh())
+	{
+		const FName NewBoneName = EditorSkelMesh->GetRefSkeleton().GetBoneName(NewBoneIndex);
+
+		if (PhysicsAsset->FindBodyIndex(NewBoneName) != INDEX_NONE)
+		{
+			RecreateBody(NewBoneIndex, bAutoSelect); // Create a new body at the same index as the one being replaced. This ensures that all references to this body via index remain valid.
+		}
+		else
+		{
+			MakeNewBody(NewBoneIndex, bAutoSelect); // Create a new body.
+		}
+	}
 }
 
 FString FPhysicsAssetEditorSharedData::MakeUniqueNewConstraintName()
@@ -3245,7 +3268,7 @@ void FPhysicsAssetEditorSharedData::EnableSimulation(bool bEnableSimulation)
 		// Stop any animation and clear node when stopping simulation.
 		PhysicalAnimationComponent->SetSkeletalMeshComponent(nullptr);
 
-		// Undo ends up recreating the anim script instance, so we need to remove it here (otherwise the AnimNode_RigidBody similation starts when we undo)
+		// Undo ends up recreating the anim script instance, so we need to remove it here (otherwise the AnimNode_RigidBody simulation starts when we undo)
 		EditorSkelComp->ClearAnimScriptInstance();
 
 		EditorSkelComp->SetPhysicsBlendWeight(0.f);

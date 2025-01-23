@@ -1483,7 +1483,6 @@ int32 CreateNewBody(UPhysicsAsset* const PhysAsset, const FName InBodyName, cons
 void RecreateBody(UPhysicsAsset* const PhysAsset, const FName InBodyName, const FPhysAssetCreateParams& Params, const int32 BodyIndex)
 {
 	RemoveBodyFromCollisionTableInternal(PhysAsset, BodyIndex, false);
-	RemoveBodyConstraintsInternal(PhysAsset, BodyIndex);
 	PhysAsset->SkeletalBodySetups[BodyIndex] = TObjectPtr<USkeletalBodySetup>(); // Reset TObjectPtr to body setup that will be replaced.
 	CreateNewBodyAtIndexInternal(PhysAsset, InBodyName, Params, BodyIndex);
 }
