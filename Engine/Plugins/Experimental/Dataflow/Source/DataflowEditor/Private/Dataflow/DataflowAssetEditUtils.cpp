@@ -247,6 +247,11 @@ namespace UE::Dataflow
 		}
 	}
 
+	bool FEditAssetUtils::IsUniqueDataflowSubObjectName(UDataflow* DataflowAsset, FName SubObjectName)
+	{
+		return ::IsUniqueObjectName(SubObjectName, DataflowAsset);
+	}
+
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// 
 	// NODE API
@@ -902,13 +907,39 @@ namespace UE::Dataflow
 
 				DataflowAsset.AddSubGraph(NewSubGraph);
 
-				FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, UniqueSubGraphName);
+				FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, NewSubGraph->GetFName());
 				return EChangeResult::Changed;
 			};
 
 		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, AddNewVariableInternal, NAME_None);
 
 		return UniqueSubGraphName;
+	}
+
+	void FEditAssetUtils::RenameSubGraph(UDataflow* DataflowAsset, FName OldSubGraphName, FName NewSubGraphName)
+	{
+		using namespace EditAssetUtils::Private;
+
+		if (DataflowAsset && IsUniqueDataflowSubObjectName(DataflowAsset, NewSubGraphName))
+		{
+			if (UDataflowSubGraph* SubGraphToRename = DataflowAsset->FindSubGraphByName(OldSubGraphName))
+			{
+				const FText TransactionName{ LOCTEXT("RenameDataflowSubGraph", "Rename a Dataflow SubGraph") };
+
+				auto RenameSubGraphInternal =
+					[&SubGraphToRename, &NewSubGraphName](UDataflow& DataflowAsset) -> EChangeResult
+					{
+						if (SubGraphToRename->Rename(*NewSubGraphName.ToString()))
+						{
+							FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, SubGraphToRename->GetFName());
+							return EChangeResult::Changed;
+						}
+						return EChangeResult::Cancel;
+					};
+
+				ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, RenameSubGraphInternal, NAME_None);
+			}
+		}
 	}
 
 }

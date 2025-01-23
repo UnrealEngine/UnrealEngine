@@ -29,6 +29,11 @@ namespace UE::Dataflow
 
 	struct FEditAssetUtils
 	{
+		/**
+		* Test if a dataflow sub-object ( Node, subgraph ... ) name is unique 
+		*/
+		static bool IsUniqueDataflowSubObjectName(UDataflow* DataflowAsset, FName Name);
+
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		//
 		// Nodes API
@@ -132,5 +137,10 @@ namespace UE::Dataflow
 		* Add a new subgraph to teh Dataflow Asset and return its name
 		*/
 		static FName AddNewSubGraph(UDataflow* DataflowAsset, FName BaseName = DefaultNewSubGraphBaseName);
+
+		/**
+		* Rename a Dataflow asset variable
+		*/
+		static void RenameSubGraph(UDataflow* DataflowAsset, FName OldSubGraphName, FName NewSubGraphName);
 	};
 }
