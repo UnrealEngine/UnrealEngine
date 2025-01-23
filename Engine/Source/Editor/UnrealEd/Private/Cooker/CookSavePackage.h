@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "CoreTypes.h"
 #include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
@@ -49,7 +50,7 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	void CalculatePlatformAgnosticRuntimeDependencies();
 	void CalculatePlatformRuntimeDependencies();
 	TArray<FName> GetPlatformRuntimeDependencies() const;
-	void CalculateCookDependencies(UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
+	void CalculateCookDependencies(FGeneratedPackageResultStruct* GeneratedResult,
 		TArray<FAssetDependency>* OverrideDependencies);
 	void RecordPlatformBuildDependencies();
 	bool HasSavePackageResult() const;
@@ -69,7 +70,7 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 		TSet<FPackageData*> BuildDependencies;
 	};
 	TArray<FPlatformDiscoveryData, TInlineAllocator<1>> PlatformDependencies;
-	UE::TargetDomain::FIncrementalCookAttachments PlatformCookAttachments;
+	FIncrementalCookAttachments PlatformCookAttachments;
 	FTickStackData& StackData;
 	UPackage* Package;
 	const FString PackageName;

@@ -31,6 +31,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "String/Find.h"
+#include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/SavePackage.h"
 
@@ -1549,7 +1550,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 		const ITargetPlatform* TargetPlatform = FetchPlatformData.Platform;
 		FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 
-		UE::TargetDomain::FCookDependencies& CookDependencies = QueryPlatformData.CookAttachments.Dependencies;
+		UE::Cook::FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
 		const FAssetPackageData* OverrideAssetPackageData = nullptr;
 		FPackageData* ParentPackageData = nullptr;
 		if (PackageData->IsGenerated())
@@ -1581,7 +1582,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				continue;
 			}
 		}
-		if (!CookDependencies.HasKeyMatch(OverrideAssetPackageData))
+		if (!Artifacts.HasKeyMatch(OverrideAssetPackageData))
 		{
 			SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
 			continue;
@@ -1607,7 +1608,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 			bool bAnyTransitiveBuildDependencyIsModified = false;
 			UnreadyTransitiveBuildVertices.Reset();
 			for (const UE::Cook::FCookDependency& TransitiveBuildDependency :
-				CookDependencies.GetTransitiveBuildDependencies())
+				Artifacts.GetTransitiveBuildDependencies())
 			{
 				FName TransitiveBuildPackageName = TransitiveBuildDependency.GetPackageName();
 				FVertexData& TransitiveBuildVertex = GraphSearch.Cluster.FindOrAddVertex(TransitiveBuildPackageName);
@@ -2027,7 +2028,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::AddPlatformDependencyR
 
 void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachments(int32 PlatformIndex,
 	const ITargetPlatform* TargetPlatform, FFetchPlatformData& FetchPlatformData,
-	FPackagePlatformData& PackagePlatformData, UE::TargetDomain::FIncrementalCookAttachments& PlatformAttachments,
+	FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
 	bool bExploreRuntimeDependencies)
 {
 	bool bFoundBuildDefinitions = false;
@@ -2042,10 +2043,10 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 		{
 			// Queue runtime dependencies if we are exploring runtime dependencies, build definitions if
 			// we are queuing those, and always queue build dependencies
-			UE::TargetDomain::FCookDependencies& CookDependencies = PlatformAttachments.Dependencies;
+			UE::Cook::FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
 			if (bExploreRuntimeDependencies && PackagePlatformData.IsCookable() && Cluster.bAllowSoftDependencies)
 			{
-				AddPlatformDependencyRange(CookDependencies.GetRuntimePackageDependencies(), PlatformIndex,
+				AddPlatformDependencyRange(Artifacts.GetRuntimePackageDependencies(), PlatformIndex,
 					EInstigator::SoftDependency);
 			}
 
@@ -2057,7 +2058,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			}
 
 			for (const UE::Cook::FCookDependency& TransitiveBuildDependency : 
-				CookDependencies.GetTransitiveBuildDependencies())
+				Artifacts.GetTransitiveBuildDependencies())
 			{
 				AddPlatformDependency(TransitiveBuildDependency.GetPackageName(), PlatformIndex,
 					EInstigator::BuildDependency);
@@ -2078,7 +2079,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			// and will require care to avoid causing a softlock in the presence of a transitive build dependency
 			// cycle.
 		}
-		if (!QueryPlatformData.CookAttachments.Dependencies.HasSaveResults() && Cluster.TraversalMarkCookable())
+		if (!QueryPlatformData.CookAttachments.Artifacts.HasSaveResults() && Cluster.TraversalMarkCookable())
 		{
 			// The package was previously committed only as a build dependency, with no attempt made to save its data
 			// because it was not marked reachable in the previous cook. But during this cook, it is marked reachable
@@ -2158,7 +2159,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				}
 			}
 			if (bCanCheckHasKeyMatch &&
-				PlatformAgnosticQueryData.CookAttachments.Dependencies.HasKeyMatch(OverrideAssetPackageData))
+				PlatformAgnosticQueryData.CookAttachments.Artifacts.HasKeyMatch(OverrideAssetPackageData))
 			{
 				Cluster.BuildDefinitions.AddBuildDefinitionList(PackageName, TargetPlatform,
 					PlatformAgnosticQueryData.CookAttachments.BuildDefinitions.Definitions);
@@ -2408,12 +2409,12 @@ void FRequestCluster::FQueryVertexBatch::Send()
 															// always use empty
 			)
 		{
-			TUniqueFunction<void(FName PackageName, UE::TargetDomain::FIncrementalCookAttachments&& Result)> Callback =
-				[this, PlatformIndex](FName PackageName, UE::TargetDomain::FIncrementalCookAttachments&& Attachments)
+			TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)> Callback =
+				[this, PlatformIndex](FName PackageName, FIncrementalCookAttachments&& Attachments)
 			{
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			};
-			UE::TargetDomain::FIncrementalCookAttachments::Fetch(PlatformData.PackageNames, FetchPlatformData.Platform,
+			FIncrementalCookAttachments::Fetch(PlatformData.PackageNames, FetchPlatformData.Platform,
 				FetchPlatformData.Writer, MoveTemp(Callback));
 		}
 		else
@@ -2428,7 +2429,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 			for (int32 PackageNameIndex = 0; PackageNameIndex < NumPackageNames; ++PackageNameIndex)
 			{
 				FName PackageName = PackageNamesData[PackageNameIndex];
-				UE::TargetDomain::FIncrementalCookAttachments Attachments;
+				FIncrementalCookAttachments Attachments;
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			}
 		}
@@ -2436,7 +2437,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 }
 
 void FRequestCluster::FQueryVertexBatch::RecordCacheResults(FName PackageName, int32 PlatformIndex,
-	UE::TargetDomain::FIncrementalCookAttachments&& CookAttachments)
+	FIncrementalCookAttachments&& CookAttachments)
 {
 	FVertexData* Vertex = Vertices.FindChecked(PackageName);
 	FQueryPlatformData& PlatformData = Vertex->GetPlatformData()[PlatformIndex];

@@ -5,6 +5,7 @@
 #include "Commandlets/Commandlet.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookSandbox.h"
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "CookOnTheSide/CookLog.h"
@@ -16,7 +17,6 @@
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
-#include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/FieldPath.h"
 #include "UObject/SavePackage.h"
@@ -26,17 +26,17 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::Private
 {
-	void SaveDepsToFile(const UE::TargetDomain::FCookDependencies& CookDependencies, const FString& Filename)
+	void SaveDepsToFile(const UE::Cook::FPackageArtifacts& Artifacts, const FString& Filename)
 	{
 		FCbWriter Writer;
 		Writer.BeginObject();
-		Writer << "CookTestSnapshot" << CookDependencies;
+		Writer << "CookTestSnapshot" << Artifacts;
 		Writer.EndObject();
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
 		Writer.Save(*FileArchive);
 	}
 
-	bool LoadDepsFromFile(UE::TargetDomain::FCookDependencies& CookDependencies, const FString& Filename)
+	bool LoadDepsFromFile(UE::Cook::FPackageArtifacts& Artifacts, const FString& Filename)
 	{
 		TArray<uint8> Data;
 		{
@@ -48,7 +48,7 @@ namespace UE::Private
 		FSharedBuffer SharedBuffer = FSharedBuffer::MakeView(MakeMemoryView(Data)); // strange boilerplate, i don't understand it
 		FCbObject CbObject(SharedBuffer);
 		FCbField TestSnapshot = CbObject["CookTestSnapshot"];
-		return LoadFromCompactBinary(TestSnapshot.AsObject(), CookDependencies);
+		return LoadFromCompactBinary(TestSnapshot.AsObject(), Artifacts);
 	}
 
 	FString GetDepsFilename(const UObject* Object, const FString& DestinationSubfolder)
@@ -61,7 +61,7 @@ namespace UE::Private
 
 void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform, const FString& DestinationSubfolder, const FString& CookCommandlineArgs)
 {
-	using namespace UE::TargetDomain;
+	using namespace UE::Cook;
 	if (Object == nullptr)
 	{
 		UE_LOG(LogCook, Warning, TEXT("CookAsset expected an object to cook, but received nullptr"));
@@ -214,7 +214,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		TArray<FName> RuntimeDepsTodo; // I don't believe we need valid data in here at this time
 
 		TArray<TPair<ELogVerbosity::Type, FString>> Messages;
-		FCookDependencies Deps = FCookDependencies::Collect(Package, TargetPlatform, &Result, Todo, MoveTemp(RuntimeDepsTodo), &Messages);
+		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform, &Result, Todo, MoveTemp(RuntimeDepsTodo), &Messages);
 		if (!Deps.IsValid())
 		{
 			TStringBuilder<256> ErrorMessage;

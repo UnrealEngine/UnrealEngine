@@ -26,7 +26,7 @@
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookGCDiagnosticContext; }
-namespace UE::TargetDomain { struct FGeneratedPackageResultStruct; }
+namespace UE::Cook { struct FGeneratedPackageResultStruct; }
 
 namespace UE::Cook
 {
@@ -300,7 +300,7 @@ public:
 	 * Calculates AssetRegistryData.
 	 */
 	void FinishGeneratedPlatformSave(FPackageData& PackageData,
-		UE::TargetDomain::FGeneratedPackageResultStruct& GeneratedResult);
+		FGeneratedPackageResultStruct& GeneratedResult);
 	/**
 	 * Return the AssetPackageData that was loaded for the given PackageData from the previous cook's
 	 * AssetRegistry, or nullptr if not an incremental cook or it was not previously cooked.

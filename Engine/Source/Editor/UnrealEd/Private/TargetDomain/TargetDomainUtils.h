@@ -2,203 +2,26 @@
 
 #pragma once
 
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "Containers/ContainersFwd.h"
-#include "Containers/UnrealString.h"
-#include "DerivedDataBuildDefinition.h"
+#include "Containers/StringView.h"
+#include "HAL/CriticalSection.h"
 #include "IO/IoHash.h"
-#include "Logging/LogVerbosity.h"
-#include "Misc/Optional.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/PackageWriter.h"
+#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
+#include "ZenStoreHttpClient.h"
 
-class FCbObject;
-class FCbObjectView;
-class FCbWriter;
-class ITargetPlatform;
-class UPackage;
-struct FSavePackageResultStruct;
-template <typename FuncType> class TUniqueFunction;
-
-namespace UE::Cook { class FCookDependency; }
-namespace UE::TargetDomain { class FCookDependencies; }
-namespace UE::TargetDomain { struct FBuildDefinitionList; }
-namespace UE::TargetDomain { struct FIncrementalCookAttachments; }
-
-bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::TargetDomain::FCookDependencies& CookAttachments);
-FCbWriter& operator<<(FCbWriter& Writer, const UE::TargetDomain::FCookDependencies& CookAttachments);
-bool LoadFromCompactBinary(FCbObject&& Object, UE::TargetDomain::FBuildDefinitionList& Definitions);
-FCbWriter& operator<<(FCbWriter& Writer, const UE::TargetDomain::FBuildDefinitionList& Definitions);
+class FAssetPackageData;
+class FSharedBuffer;
 
 namespace UE::TargetDomain
 {
 
 /** Call during Startup to initialize global data used by TargetDomain functions. */
 void CookInitialize();
-
-/**
- * Information collected from a CookPackageSplitter Generated package after it is saved; this information is needed to collect
- * the CookDependencies for the generated package.
- */
-struct FGeneratedPackageResultStruct
-{
-	FAssetPackageData AssetPackageData;
-	TArray<FAssetDependency> PackageDependencies;
-};
-
-/**
- * Recording of the dependencies of a package discovered during cook, used in incremental cooks. All dependencies
- * except for those marked Runtime contribute to the packages TargetDomain Key. If HasKeyMatch returns false after
- * fetching this structure for a package at the beginning of cook, then the package is not iteratively skippable and
- * needs to be recooked, and this structure needs to be recalculated for the package.
- * 
- * Runtime fields on the structure are used to inform the cook of discovered softreferences that need to be added to
- * the cook when the package is cooked.
- */
-class FCookDependencies
-{
-public:
-	FCookDependencies();
-	~FCookDependencies();
-	FCookDependencies(const FCookDependencies&);
-	FCookDependencies(FCookDependencies&&);
-	FCookDependencies& operator=(const FCookDependencies&);
-	FCookDependencies& operator=(FCookDependencies&&);
-	// Build Dependencies
-	const TArray<FName>& GetBuildPackageDependencies() const;
-	const TArray<FString>& GetConfigDependencies() const;
-
-	// Runtime Dependencies
-	const TArray<FName>& GetRuntimePackageDependencies() const;
-	// Script dependencies, needed for TryCalculateCurrentKey
-	const TArray<FName>& GetScriptPackageDependencies() const;
-
-	// Cook Dependencies
-	const TArray<UE::Cook::FCookDependency>& GetCookDependencies() const;
-	const TArray<UE::Cook::FCookDependency>& GetTransitiveBuildDependencies() const;
-
-	// Data about the Key and Package that are not dependencies
-	/**
-	 * True if the structure has been calculated or fetched and accurately reports dependencies and
-	 * key for the package. False if the stucture is default, has been reset, or was marked invalid.
-	 */
-	bool IsValid() const;
-	bool HasSaveResults() const;
-	FName GetPackageName() const;
-	const FIoHash& GetStoredKey() const;
-	const FIoHash& GetCurrentKey() const;
-	bool HasKeyMatch(const FAssetPackageData* OverrideAssetPackageData);
-
-	// Modifying the structure data
-	enum class ECurrentKeyResult
-	{
-		Success,
-		Invalidated,
-		Error,
-	};
-	ECurrentKeyResult TryCalculateCurrentKey(const FAssetPackageData* OverrideAssetPackageData,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
-	void Reset();
-	void Empty();
-
-	// Construction functions
-	/**
-	 * Read dependencies for the given targetplatform of the given package out of global dependency trackers
-	 * that have recorded its data during the package's load/other/save operations in the current cook session.
-	 */
-	static FCookDependencies Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
-		FSavePackageResultStruct* SaveResult, const FGeneratedPackageResultStruct* GeneratedResult,
-		TArray<FName>&& RuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
-	static FCookDependencies CollectSettingsObject(const UObject* Object,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
-
-	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
-	// this structure. Use FIncrementalCookAttachments instead.
-
-private:
-	TArray<FName> BuildPackageDependencies;
-	TArray<FString> ConfigDependencies;
-	TArray<FName> RuntimePackageDependencies;
-	TArray<FName> ScriptPackageDependencies;
-	TArray<FName> RedirectorsAffectingPackageDependencies;
-	TArray<UE::Cook::FCookDependency> CookDependencies;
-	TArray<UE::Cook::FCookDependency> TransitiveBuildDependencies;
-	TArray<FString> ClassDependencies;
-	FName PackageName;
-	FIoHash StoredKey;
-	FIoHash CurrentKey;
-	bool bHasSaveResults = false;
-	bool bValid = false;
-
-	friend bool ::LoadFromCompactBinary(FCbObjectView ObjectView, FCookDependencies& CookAttachments);
-	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FCookDependencies& CookAttachments);
-	friend FIncrementalCookAttachments;
-};
-
-/**
- * Non-persistent cache of groups of cookdependencies. Dependencies to a CookDependencyGroup are not persistently
- * recorded into the oplog, instead we make a copy of all of their dependencies and append those dependencies onto
- * the CookDependencies that are written for a package.
- *
- * Example: The cookdependencies used by the CDO of a settings object that itself is configured by config values.
- *          The settings object's class's schema and the list of config settings are included in the cookdependencies.
- */
-class FCookDependencyGroups
-{
-public:
-	struct FRecordedDependencies
-	{
-		FCookDependencies Dependencies;
-		TArray<TPair<ELogVerbosity::Type,FString>> Messages;
-		bool bInitialized = false;
-	};
-
-	static FCookDependencyGroups& Get();
-	FRecordedDependencies& FindOrCreate(UPTRINT Key);
-
-private:
-	TMap<UPTRINT, FRecordedDependencies> Groups;
-};
-
-/** Wrapper around TArray<FBuildDefinition>, used to provide custom functions for compactbinary, collection, and fetch */
-struct FBuildDefinitionList
-{
-public:
-	TArray<UE::DerivedData::FBuildDefinition> Definitions;
-
-	void Reset();
-	void Empty();
-
-	/** Collect DDC BuildDefinitions that were issued from the load/save of the given package and platform. */
-	static FBuildDefinitionList Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
-
-private:
-	friend bool ::LoadFromCompactBinary(FCbObject&& ObjectView, FBuildDefinitionList& Definitions);
-	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FBuildDefinitionList& Definitions);
-};
-
-/** All of the metadata that is written/read to the oplog for the incremental cook of a package. */
-struct FIncrementalCookAttachments
-{
-	FCookDependencies Dependencies;
-	FBuildDefinitionList BuildDefinitions;
-	IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
-
-	void Reset();
-	void Empty();
-	void AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments);
-
-	static void Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
-		ICookedPackageWriter* PackageWriter,
-		TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
-	static FIncrementalCookAttachments Collect(UPackage* Package,
-		const ITargetPlatform* TargetPlatform, FSavePackageResultStruct* SaveResult,
-		const FGeneratedPackageResultStruct* GeneratedResult, TArray<FName>&& RuntimeDependencies);
-};
 
 /** Return whether iterative cook is enabled for the given packagename, based on used-class allowlist/blocklist. */
 bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses,
@@ -207,54 +30,52 @@ bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses,
 /** Store extra information derived during save and used by the cooker for the given EditorDomain package. */
 void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
 
-
-////////////////////////////////
-// Inline Implementations
-////////////////////////////////
-
-inline const TArray<FName>& FCookDependencies::GetBuildPackageDependencies() const
+/**
+ * Reads / writes an oplog for EditorDomain BuildDefinitionLists.
+ * TODO: Reduce duplication between this class and FZenStoreWriter
+ */
+class FEditorDomainOplog
 {
-	return BuildPackageDependencies;
-}
+public:
+	FEditorDomainOplog();
 
-inline const TArray<FString>& FCookDependencies::GetConfigDependencies() const
-{
-	return ConfigDependencies;
-}
+	bool IsValid() const;
+	void CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
+	void GetOplogAttachments(TArrayView<FName> PackageName,
+		TArrayView<FUtf8StringView> AttachmentKeys,
+		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback);
 
-inline const TArray<FName>& FCookDependencies::GetRuntimePackageDependencies() const
-{
-	return RuntimePackageDependencies;
-}
+private:
+	struct FOplogEntry
+	{
+		struct FAttachment
+		{
+			const UTF8CHAR* Key;
+			FIoHash Hash;
+		};
 
-inline const TArray<FName>& FCookDependencies::GetScriptPackageDependencies() const
-{
-	return ScriptPackageDependencies;
-}
+		TArray<FAttachment> Attachments;
+	};
 
-inline const TArray<UE::Cook::FCookDependency>& FCookDependencies::GetCookDependencies() const
-{
-	return CookDependencies;
-}
+	void InitializeRead();
 
-inline const TArray<UE::Cook::FCookDependency>& FCookDependencies::GetTransitiveBuildDependencies() const
-{
-	return TransitiveBuildDependencies;
-}
+	FCbAttachment CreateAttachment(FSharedBuffer AttachmentData);
+	FCbAttachment CreateAttachment(FCbObject AttachmentData)
+	{
+		return CreateAttachment(AttachmentData.GetBuffer().ToShared());
+	}
 
-inline FName FCookDependencies::GetPackageName() const
-{
-	return PackageName;
-}
+	static void StaticInit();
+	static bool IsReservedOplogKey(FUtf8StringView Key);
 
-inline const FIoHash& FCookDependencies::GetStoredKey() const
-{
-	return StoredKey;
-}
+	UE::FZenStoreHttpClient HttpClient;
+	FCriticalSection Lock;
+	TMap<FName, FOplogEntry> Entries;
+	bool bConnectSuccessful = false;
+	bool bInitializedRead = false;
 
-inline const FIoHash& FCookDependencies::GetCurrentKey() const
-{
-	return CurrentKey;
-}
+	static TArray<const UTF8CHAR*> ReservedOplogKeys;
+};
+extern TUniquePtr<FEditorDomainOplog> GEditorDomainOplog;
 
 } // namespace UE::TargetDomain

@@ -15,10 +15,10 @@
 #include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
 #include "Containers/RingBuffer.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/TypedBlockAllocator.h"
 #include "HAL/CriticalSection.h"
-#include "TargetDomain/TargetDomainUtils.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"
@@ -131,7 +131,7 @@ private:
 		 * Thread synchronization: this field is write-once from the async thread and is not readable until
 		 * bSchedulerThreadFetchCompleted.
 		 */
-		UE::TargetDomain::FIncrementalCookAttachments CookAttachments;
+		FIncrementalCookAttachments CookAttachments;
 		bool bSchedulerThreadFetchCompleted = false;
 		bool bExploreRequested = false;
 		bool bExploreCompleted = false;
@@ -253,7 +253,7 @@ private:
 		void Send();
 
 		void RecordCacheResults(FName PackageName, int32 PlatformIndex,
-			UE::TargetDomain::FIncrementalCookAttachments&& CookAttachments);
+			FIncrementalCookAttachments&& CookAttachments);
 
 		struct FPlatformData
 		{
@@ -389,7 +389,7 @@ private:
 			void AddPlatformDependencyRange(TConstArrayView<FName> Range, int32 PlatformIndex, EInstigator InstigatorType);
 			void ProcessPlatformAttachments(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
 				FFetchPlatformData& FetchPlatformData, FPackagePlatformData& PackagePlatformData,
-				UE::TargetDomain::FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
+				FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
 
 			void SetIsIterativelyUnmodified(int32 PlatformIndex, bool bIterativelyUnmodified,
 				FPackagePlatformData& PackagePlatformData);

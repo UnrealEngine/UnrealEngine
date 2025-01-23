@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookWorkerServer.h"
 #include "Cooker/IWorkerRequests.h"
@@ -1280,7 +1281,7 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 }
 
 void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData,
-	UE::TargetDomain::FGeneratedPackageResultStruct& OutGeneratedResult)
+	FGeneratedPackageResultStruct& OutGeneratedResult)
 {
 	ConditionalInitialize();
 

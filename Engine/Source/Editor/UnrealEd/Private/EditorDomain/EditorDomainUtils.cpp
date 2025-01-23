@@ -10,6 +10,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PackageReader.h"
 #include "Containers/DirectoryTree.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "DerivedDataBuildDefinition.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
@@ -1979,8 +1980,8 @@ bool TrySavePackage(UPackage* Package)
 
 	if (bStorageResultValid)
 	{
-		UE::TargetDomain::FIncrementalCookAttachments CookAttachments =
-			UE::TargetDomain::FIncrementalCookAttachments::Collect(
+		UE::Cook::FIncrementalCookAttachments CookAttachments =
+			UE::Cook::FIncrementalCookAttachments::Collect(
 			Package, nullptr, nullptr, nullptr, TArray<FName>());
 		TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
 		CookAttachments.AppendCommitAttachments(Attachments);

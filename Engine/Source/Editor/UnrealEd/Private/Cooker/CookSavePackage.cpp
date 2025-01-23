@@ -10,6 +10,7 @@
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfiling.h"
@@ -414,7 +415,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 	// Calculate up-to-date assetregistry data for Generator and Generated packages
 	TOptional<TArray<FAssetDependency>> OverridePackageDependencies;
-	TOptional<UE::TargetDomain::FGeneratedPackageResultStruct> GeneratedResult;
+	TOptional<FGeneratedPackageResultStruct> GeneratedResult;
 	TOptional<FAssetPackageData> AssetPackageDataBuffer;
 	TOptional<FAssetPackageData> OverrideAssetPackageData;
 	const FAssetPackageData* AssetPackageData = nullptr;
@@ -735,7 +736,7 @@ TArray<FName> FSaveCookedPackageContext::GetPlatformRuntimeDependencies() const
 	return PlatformDependencyNames;
 }
 
-void FSaveCookedPackageContext::CalculateCookDependencies(UE::TargetDomain::FGeneratedPackageResultStruct* GeneratedResult,
+void FSaveCookedPackageContext::CalculateCookDependencies(FGeneratedPackageResultStruct* GeneratedResult,
 	TArray<FAssetDependency>* OverrideDependencies)
 {
 	if (COTFS.bHybridIterativeEnabled)
@@ -750,7 +751,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(UE::TargetDomain::FGen
 				PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
 			}
 		}
-		PlatformCookAttachments = UE::TargetDomain::FIncrementalCookAttachments::Collect(Package, TargetPlatform,
+		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 			HasSavePackageResult() ? &SavePackageResult : nullptr, GeneratedResult,
 			MoveTemp(PlatformRuntimeDependencies));
 	}
@@ -762,7 +763,7 @@ void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 	{
 		TSet<FPackageData*>& CurrentDependencies = PlatformDependencies[PlatformIndex].BuildDependencies;
 		for (const FCookDependency& BuildDependency :
-			PlatformCookAttachments.Dependencies.GetTransitiveBuildDependencies())
+			PlatformCookAttachments.Artifacts.GetTransitiveBuildDependencies())
 		{
 			FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(
 				BuildDependency.GetPackageName());
