@@ -10,11 +10,6 @@ namespace UnrealBuildTool.Rules
 	{
 		public ChaosCachingUSD(ReadOnlyTargetRules Target) : base(Target)
 		{
-			// Does not compile with C++20:
-			// error C4002: too many arguments for function-like macro invocation 'TF_PP_CAT_IMPL'
-			// warning C5103: pasting '"TF_LOG_STACK_TRACE_ON_ERROR"' and '"TF_LOG_STACK_TRACE_ON_WARNING"' does not result in a valid preprocessing token
-			CppStandard = CppStandardVersion.Cpp17;
-
 			bUseRTTI = true;
 
 			PublicDependencyModuleNames.AddRange(
