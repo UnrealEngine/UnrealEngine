@@ -655,7 +655,7 @@ void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
 	}
 
 	SelectedStates.Reset();
-	if (Selected == nullptr)
+	if (Selected != nullptr)
 	{
 		SelectedStates.Add(Selected);
 	}
