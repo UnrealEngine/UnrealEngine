@@ -209,7 +209,7 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 					{
 						if (ACameraActor* CameraActor = Cast<ACameraActor>(GetOwner()))
 						{
-							SubSystem->SetLensDistortionSVEState(CameraActor, BlendState);
+							SubSystem->SetLensDistortionSVEState(CameraActor, BlendState, LensDistortionHandler);
 						}
 					}
 

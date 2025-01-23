@@ -176,9 +176,9 @@ TArray<FName> UCameraCalibrationSubsystem::GetCameraCalibrationSteps() const
 	return OutKeys;
 }
 
-void UCameraCalibrationSubsystem::SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState)
+void UCameraCalibrationSubsystem::SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler)
 {
-	SceneViewExtension->UpdateDistortionState_AnyThread(CameraActor, DistortionState);
+	SceneViewExtension->UpdateDistortionState_AnyThread(CameraActor, DistortionState, LensDistortionHandler);
 }
 
 void UCameraCalibrationSubsystem::ClearLensDistortionSVEState(ACameraActor* CameraActor)

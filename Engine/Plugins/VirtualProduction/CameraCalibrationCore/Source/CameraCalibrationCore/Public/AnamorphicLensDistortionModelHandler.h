@@ -18,6 +18,7 @@ protected:
 	//~ Begin ULensDistortionModelHandlerBase interface
 	virtual void InitializeHandler() override;
 	virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const override;
+	virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const override;
 	virtual void InitDistortionMaterials() override;
 	virtual void UpdateMaterialParameters() override;
 	virtual void InterpretDistortionParameters() override;

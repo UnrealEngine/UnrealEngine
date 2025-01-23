@@ -11,15 +11,45 @@ void USphericalLensDistortionModelHandler::InitializeHandler()
 	LensModelClass = USphericalLensModel::StaticClass();
 }
 
-FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector2D& InUndistortedUV) const
+FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector2D& InScreenUV) const
 {
 	// These distances cannot be zero in real-life. If they are, the current distortion state must be bad
 	if ((CurrentState.FocalLengthInfo.FxFy.X == 0.0f) || (CurrentState.FocalLengthInfo.FxFy.Y == 0.0f))
 	{
-		return InUndistortedUV;
+		return InScreenUV;
+	}
+	
+	FVector2D NormalizedDistanceFromImageCenter = (InScreenUV - FVector2D(0.5f, 0.5f)) / CurrentState.FocalLengthInfo.FxFy;
+
+	const FVector2D DistanceSquared = NormalizedDistanceFromImageCenter * NormalizedDistanceFromImageCenter;
+	const float RSquared = DistanceSquared.X + DistanceSquared.Y;
+
+	// Compute radial distortion
+	const float RadialDistortion = 1.0f + (SphericalParameters.K1 * RSquared) + (SphericalParameters.K2 * RSquared * RSquared) + (SphericalParameters.K3 * RSquared * RSquared * RSquared);
+	
+	// Compute tangential distortion
+	const FVector2D TangentialDistortion = 
+	{
+		(SphericalParameters.P2 * (RSquared + (2.0f * DistanceSquared.X))) + (2.0f * SphericalParameters.P1 * NormalizedDistanceFromImageCenter.X * NormalizedDistanceFromImageCenter.Y),
+		(SphericalParameters.P1 * (RSquared + (2.0f * DistanceSquared.Y))) + (2.0f * SphericalParameters.P2 * NormalizedDistanceFromImageCenter.X * NormalizedDistanceFromImageCenter.Y)
+	};
+
+	// Compute total distortion
+	NormalizedDistanceFromImageCenter = NormalizedDistanceFromImageCenter * RadialDistortion + TangentialDistortion;
+
+	const FVector2D DistortedUV = (NormalizedDistanceFromImageCenter * CurrentState.FocalLengthInfo.FxFy) + CurrentState.ImageCenter.PrincipalPoint;
+	return DistortedUV;
+}
+
+FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& InScreenUV) const
+{
+	// These distances cannot be zero in real-life. If they are, the current distortion state must be bad
+	if ((CurrentState.FocalLengthInfo.FxFy.X == 0.0f) || (CurrentState.FocalLengthInfo.FxFy.Y == 0.0f))
+	{
+		return InScreenUV;
 	}
 
-	FVector2D NormalizedDistanceFromImageCenter = (InUndistortedUV - CurrentState.ImageCenter.PrincipalPoint) / CurrentState.FocalLengthInfo.FxFy;
+	FVector2D NormalizedDistanceFromImageCenter = (InScreenUV - CurrentState.ImageCenter.PrincipalPoint) / CurrentState.FocalLengthInfo.FxFy;
 	const FVector2D OriginalDistance = NormalizedDistanceFromImageCenter;
 
 	// Iterative approach to distort an undistorted UV using coefficients that were designed to undistort

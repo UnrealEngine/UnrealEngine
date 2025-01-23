@@ -107,6 +107,9 @@ public:
 	/** Use the current distortion state to compute the overscan factor needed such that all distorted UVs will fall into the valid range of [0,1] */
 	float ComputeOverscanFactor() const;
 
+	/** Use the current distortion state to compute the overscan factor needed when undistorting a distorted image */
+	float ComputeInverseOverscanFactor() const;
+	
 	/** Computes the distorted version of UndistortedUVs based on the current state */
 	TArray<FVector2D> GetDistortedUVs(TConstArrayView<FVector2D> UndistortedUVs) const;
 
@@ -129,6 +132,9 @@ protected:
 	/** Use the current distortion state to compute the distortion position of an input UV coordinate */
 	virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ComputeDistortedUV, return FVector2D::ZeroVector;);
 
+	/** Use the current distortion state to compute the undistortion position of an input UV coordinate */
+	virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ComputeUndistortedUV, return FVector2D::ZeroVector;);
+	
 	/** Create the distortion MIDs */
 	virtual void InitDistortionMaterials() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InitDistortionMaterials);
 

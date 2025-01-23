@@ -119,7 +119,7 @@ public:
 	void UnregisterOverlayMaterial(const FName& MaterialName);
 
 	/** Adds the input distortion state and blending parameters to the Lens Distortion Scene View Extension for the input camera actor */
-	void SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState);
+	void SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler = nullptr);
 
 	/** Removes all distortion state from the Lens Distortion Scene View Extension for the input camera actor */
 	void ClearLensDistortionSVEState(ACameraActor* CameraActor);
