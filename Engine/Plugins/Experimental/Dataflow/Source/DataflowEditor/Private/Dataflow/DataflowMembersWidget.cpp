@@ -523,9 +523,12 @@ void SDataflowMembersWidget::OnObjectPropertyChanged(UObject* InObject, FPropert
 	}
 }
 
-void SDataflowMembersWidget::OnSubGraphsChanged(const UDataflow* InDataflowAsset, FName SubGraphName)
+void SDataflowMembersWidget::OnSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason)
 {
-	Refresh();
+	if (InDataflowAsset == EditedAssetWeakPtr)
+	{
+		Refresh();
+	}
 }
 
 void SDataflowMembersWidget::Refresh()

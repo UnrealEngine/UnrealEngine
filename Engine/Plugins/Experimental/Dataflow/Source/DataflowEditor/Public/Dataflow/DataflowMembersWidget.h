@@ -22,6 +22,11 @@ struct FGraphActionNode;
 struct FPropertyBagPropertyDesc;
 struct FDataflowVariableClassFilter;
 
+namespace UE::Dataflow
+{
+	enum class ESubGraphChangedReason : uint8;
+}
+
 /**
 *
 * Widget to interact with Variables, subgraphs in Dataflow editors
@@ -72,7 +77,7 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
-	void OnSubGraphsChanged(const UDataflow* InDataflowAsset, FName SubGraphName);
+	void OnSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason);
 
 	void OnFilterTextChanged(const FText& InFilterText);
 	FText GetFilterText() const;

@@ -907,7 +907,7 @@ namespace UE::Dataflow
 
 				DataflowAsset.AddSubGraph(NewSubGraph);
 
-				FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, NewSubGraph->GetFName());
+				FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, NewSubGraph->GetSubGraphGuid(), UE::Dataflow::ESubGraphChangedReason::Created);
 				return EChangeResult::Changed;
 			};
 
@@ -931,7 +931,7 @@ namespace UE::Dataflow
 					{
 						if (SubGraphToRename->Rename(*NewSubGraphName.ToString()))
 						{
-							FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, SubGraphToRename->GetFName());
+							FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, SubGraphToRename->GetSubGraphGuid(), UE::Dataflow::ESubGraphChangedReason::Renamed);
 							return EChangeResult::Changed;
 						}
 						return EChangeResult::Cancel;

@@ -28,6 +28,16 @@ class UDataflowSubGraph;
 class UMaterial;
 namespace UE::Dataflow { class FGraph; }
 
+namespace UE::Dataflow
+{
+	enum class ESubGraphChangedReason: uint8
+	{
+		Created,
+		Renamed,
+		Deleted
+	};
+}
+
 struct FDataflowAssetDelegates
 {
 	/** Called when variables are edited ( add, remove, changetype , setvalue ) */
@@ -35,8 +45,8 @@ struct FDataflowAssetDelegates
 	static DATAFLOWENGINE_API FOnVariablesChanged OnVariablesChanged;
 
 	/** Called when sub-graphs are edited ( add, remove ) */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSubGraphsChanged, const UDataflow*, FName);
-	static DATAFLOWENGINE_API FOnVariablesChanged OnSubGraphsChanged;
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnSubGraphsChanged, const UDataflow*, const FGuid&, UE::Dataflow::ESubGraphChangedReason);
+	static DATAFLOWENGINE_API FOnSubGraphsChanged OnSubGraphsChanged;
 };
 
 /**
