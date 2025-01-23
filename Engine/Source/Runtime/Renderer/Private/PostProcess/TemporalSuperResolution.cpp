@@ -31,12 +31,14 @@ TAutoConsoleVariable<int32> CVarTSRSupportLensDistortion(
 	ECVF_ReadOnly);
 
 TAutoConsoleVariable<int32> CVarTSRAlphaChannel(
-	TEXT("r.TSR.AplhaChannel"), -1,
+	TEXT("r.TSR.AlphaChannel"), -1,
 	TEXT("Controls whether TSR should process the scene color's alpha channel.\n")
 	TEXT(" -1: based of r.PostProcessing.PropagateAlpha (default);\n")
 	TEXT("  0: disabled;\n")
 	TEXT("  1: enabled.\n"),
 	ECVF_RenderThreadSafe);
+
+FAutoConsoleVariableDeprecated ShadowCVarTSRAplhaChannel(TEXT("r.TSR.AplhaChannel"), TEXT("r.TSR.AlphaChannel"), TEXT("5.6"));
 
 TAutoConsoleVariable<float> CVarTSRHistorySampleCount(
 	TEXT("r.TSR.History.SampleCount"), 16.0f,
