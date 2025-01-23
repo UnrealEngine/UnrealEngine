@@ -181,6 +181,10 @@ public:
 	DATAFLOWENGINE_API const UDataflowSubGraph* FindSubGraphByName(FName Name) const;
 	DATAFLOWENGINE_API UDataflowSubGraph* FindSubGraphByName(FName Name);
 
+	/** Find a SubGraph by its guid */
+	DATAFLOWENGINE_API const UDataflowSubGraph* FindSubGraphByGuid(const FGuid& SubGraphGuid) const;
+	DATAFLOWENGINE_API UDataflowSubGraph* FindSubGraphByGuid(const FGuid& SubGraphGuid);
+
 	/** Add a SubGraph to the asset */
 	DATAFLOWENGINE_API void AddSubGraph(UDataflowSubGraph* SubGraph);
 	DATAFLOWENGINE_API void RemoveSubGraph(UDataflowSubGraph* SubGraph);

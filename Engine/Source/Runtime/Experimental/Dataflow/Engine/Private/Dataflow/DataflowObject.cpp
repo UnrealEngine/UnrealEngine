@@ -363,6 +363,30 @@ UDataflowSubGraph* UDataflow::FindSubGraphByName(FName Name)
 	return nullptr;
 }
 
+const UDataflowSubGraph* UDataflow::FindSubGraphByGuid(const FGuid& SubGraphGuid) const
+{
+	for (const UDataflowSubGraph* SubGraph : DataflowSubGraphs)
+	{
+		if (SubGraph->GetSubGraphGuid() == SubGraphGuid)
+		{
+			return SubGraph;
+		}
+	}
+	return nullptr;
+}
+
+UDataflowSubGraph* UDataflow::FindSubGraphByGuid(const FGuid& SubGraphGuid)
+{
+	for (UDataflowSubGraph* SubGraph : DataflowSubGraphs)
+	{
+		if (SubGraph->GetSubGraphGuid() == SubGraphGuid)
+		{
+			return SubGraph;
+		}
+	}
+	return nullptr;
+}
+
 void UDataflow::AddSubGraph(UDataflowSubGraph* SubGraph)
 {
 	if (ensure(SubGraph))
