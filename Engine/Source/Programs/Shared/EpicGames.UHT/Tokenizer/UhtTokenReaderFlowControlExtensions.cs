@@ -321,32 +321,6 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <summary>
-		/// Read tokens until the delegate return false.  The terminating token is not consumed.
-		/// </summary>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="untilDelegate">Invoked with each read token.  Return true to continue tokenizing or false to terminate.</param>
-		/// <returns>Token reader</returns>
-		public static IUhtTokenReader While(this IUhtTokenReader tokenReader, UhtTokensUntilDelegate untilDelegate)
-		{
-			while (true)
-			{
-				if (tokenReader.IsEOF)
-				{
-					throw new UhtTokenException(tokenReader, tokenReader.GetToken(), null, null);
-				}
-				ref UhtToken token = ref tokenReader.PeekToken();
-				if (untilDelegate(ref token))
-				{
-					tokenReader.ConsumeToken();
-				}
-				else
-				{
-					return tokenReader;
-				}
-			}
-		}
-
-		/// <summary>
 		/// Consume tokens until one of the strings are found.  Terminating token will not be consumed.
 		/// </summary>
 		/// <param name="tokenReader">Token reader</param>
