@@ -424,7 +424,7 @@ namespace UE::MeshPaintingToolset
 				// Unregister for all materials. This will no affect the material that weren't overridden by this instance
 				Private::FGlobalTextureOverrideState::RemoveMaterialOverride(this, MaterialToCheck, SourceTexture);
 			}
-			else if (DoesMaterialUseTexture(MaterialToCheck, SourceTexture))
+			else
 			{
 				// Keep track of the material overridden
 				Private::FGlobalTextureOverrideState::RegisterMaterialOverride(this, MaterialToCheck, SourceTexture, OverrideTexture, FeatureLevel);
