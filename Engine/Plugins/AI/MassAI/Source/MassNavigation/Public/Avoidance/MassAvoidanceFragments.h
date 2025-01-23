@@ -149,7 +149,7 @@ struct MASSNAVIGATION_API FMassStandingAvoidanceParameters : public FMassConstSh
 	UPROPERTY(EditAnywhere, Category = "Ghost", meta = (ClampMin = "0", ForceUnits="N/cm"))
 	float GhostSeparationStiffness = 200.0f;
 
-	/** Much much avoidance is scaled for moving obstacles. Range: 1..5. */
+	/** How much avoidance is scaled for moving obstacles. Range: 1..5. */
 	UPROPERTY(EditAnywhere, Category = "Ghost", meta = (ClampMin = "0", ForceUnits="x"))
 	float MovingObstacleAvoidanceScale = 3.0f;
 
