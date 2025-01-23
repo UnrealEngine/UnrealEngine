@@ -9,11 +9,13 @@ class FUICommandList;
 class FPaintArgs;
 class FSlateRect;
 class FSlateWindowElementList;
+class FText;
 class FWidgetStyle;
-struct FPointerEvent;
 class SWidget;
 
 struct FGeometry;
+struct FPointerEvent;
+struct FSlateIcon;
 
 /**
 * A unique identifier for a tool in the curve editor
@@ -133,6 +135,13 @@ public:
 	{
 		ToolID = InToolID;
 	}
+
+	/** @return Label for this tool. Displayed by toolbar combo button. */
+	virtual FText GetLabel() const = 0;
+	/** @return Description for this tool. Displayed by toolbar combo button. */
+	virtual FText GetDescription() const = 0;
+	/** @return Icon for this tool. Displayed by toolbar combo button. */
+	virtual FSlateIcon GetIcon() const = 0;
 
 	FOnOptionsRefresh OnOptionsRefreshDelegate;
 

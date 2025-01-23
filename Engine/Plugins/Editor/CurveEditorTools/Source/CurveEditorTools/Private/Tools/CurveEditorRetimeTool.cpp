@@ -462,6 +462,21 @@ void FCurveEditorRetimeTool::BindCommands(TSharedRef<FUICommandList> CommandBind
 	}
 }
 
+FText FCurveEditorRetimeTool::GetLabel() const
+{
+	return FCurveEditorToolCommands::Get().ActivateRetimeTool->GetLabel();
+}
+
+FText FCurveEditorRetimeTool::GetDescription() const
+{
+	return FCurveEditorToolCommands::Get().ActivateRetimeTool->GetDescription();
+}
+
+FSlateIcon FCurveEditorRetimeTool::GetIcon() const
+{
+	return FCurveEditorToolCommands::Get().ActivateRetimeTool->GetIcon();
+}
+
 void FCurveEditorRetimeTool::OnDragStart()
 {
 	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("CurveEditorRetimeTool"), LOCTEXT("CurveEditorRetimeToolTransaction", "Retime Key(s)"), nullptr);

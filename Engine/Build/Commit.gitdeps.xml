@@ -39257,6 +39257,8 @@
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsCubicSmartAuto.svg" Hash="ddb44111eff2e5911a2a0743a241e91553e4bc04" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsCubicUser.svg" Hash="0f9a09edd5a13d872cfa82984603dfbcdb333ca4" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsLinear.svg" Hash="f925ebb295403d4abcf311f96e8f490bd114fbe9" />
+    <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsMixed.svg" Hash="94b33c15bc5f3a3b26a365475dc3d97a2f1e2add" />
+    <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsNoSelection.svg" Hash="94b33c15bc5f3a3b26a365475dc3d97a2f1e2add" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsWeighted.svg" Hash="c229429c3233a1cf4dfa254115bb25e1ee2577b7" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/ToolsMultiScale.svg" Hash="3a8c45cfe672a75c3bd59c464060c0542c32ae28" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/ToolsRetime.svg" Hash="c4c9d97466bf49a122ef672705c43eae81800135" />

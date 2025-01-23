@@ -80,6 +80,9 @@ public:
 	virtual void OnToolActivated() override;
 	virtual void OnToolDeactivated() override;
 	virtual void BindCommands(TSharedRef<FUICommandList> CommandBindings) override;
+	virtual FText GetLabel() const override;
+	virtual FText GetDescription() const override;
+	virtual FSlateIcon GetIcon() const override;
 	// ~ICurveEditorToolExtension
 
 private:

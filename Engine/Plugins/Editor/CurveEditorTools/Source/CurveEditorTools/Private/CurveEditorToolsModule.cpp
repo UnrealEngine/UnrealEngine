@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CurveEditorHelpers.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Commands/UICommandList.h"
 #include "ICurveEditorModule.h"
@@ -70,31 +71,24 @@ TSharedRef<FExtender> FCurveEditorToolsModule::ExtendCurveEditorToolbarMenu(cons
 {
 	struct Local
 	{
-		static void FillToolbarTools(FToolBarBuilder& ToolbarBuilder)
+		static void FillToolbarTools(FMenuBuilder& ToolbarBuilder)
 		{
-			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateTransformTool);
-			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateRetimeTool);
-			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateMultiScaleTool);
-			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().ActivateLatticeTool);
+			ToolbarBuilder.AddMenuEntry(FCurveEditorToolCommands::Get().ActivateTransformTool);
+			ToolbarBuilder.AddMenuEntry(FCurveEditorToolCommands::Get().ActivateRetimeTool);
+			ToolbarBuilder.AddMenuEntry(FCurveEditorToolCommands::Get().ActivateMultiScaleTool);
+			ToolbarBuilder.AddMenuEntry(FCurveEditorToolCommands::Get().ActivateLatticeTool);
 		}
 
-		static void FillToolbarFraming(FToolBarBuilder& ToolbarBuilder)
+		static void FillToolbarFraming(FMenuBuilder& ToolbarBuilder)
 		{
-			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().SetFocusPlaybackTime);
-			ToolbarBuilder.AddToolBarButton(FCurveEditorToolCommands::Get().SetFocusPlaybackRange);
+			ToolbarBuilder.AddMenuEntry(FCurveEditorToolCommands::Get().SetFocusPlaybackTime);
+			ToolbarBuilder.AddMenuEntry(FCurveEditorToolCommands::Get().SetFocusPlaybackRange);
 		}
 	};
 
-	TSharedRef<FExtender> Extender = MakeShared<FExtender>();
-	Extender->AddToolBarExtension("Tools",
-	EExtensionHook::After,
-	CommandList,
-	FToolBarExtensionDelegate::CreateStatic(&Local::FillToolbarTools));
-	
-	Extender->AddToolBarExtension("Framing",
-	EExtensionHook::After,
-	CommandList,
-	FToolBarExtensionDelegate::CreateStatic(&Local::FillToolbarFraming));
+	const TSharedRef<FExtender> Extender = MakeShared<FExtender>();
+	Extender->AddMenuExtension("Tools", EExtensionHook::After, CommandList, FMenuExtensionDelegate::CreateStatic(&Local::FillToolbarTools));
+	Extender->AddMenuExtension("Framing", EExtensionHook::After, CommandList, FMenuExtensionDelegate::CreateStatic(&Local::FillToolbarFraming));
 
 	return Extender;
 }
@@ -111,7 +105,7 @@ void FCurveEditorToolsModule::ShutdownModule()
 	CurveEditorModule.UnregisterToolExtension(RetimeToolHandle);
 	CurveEditorModule.UnregisterToolExtension(MultiScaleToolHandle);
 	CurveEditorModule.UnregisterToolExtension(LatticeToolHandle);
-
+	
 	FCurveEditorToolCommands::Unregister();
 }
 

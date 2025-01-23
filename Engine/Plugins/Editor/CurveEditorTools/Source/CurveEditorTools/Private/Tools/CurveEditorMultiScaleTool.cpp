@@ -359,6 +359,21 @@ void FCurveEditorMultiScaleTool::OnToolOptionsUpdated(const FPropertyChangedEven
 	ActiveTransaction.Reset();
 }
 
+FText FCurveEditorMultiScaleTool::GetLabel() const
+{
+	return FCurveEditorToolCommands::Get().ActivateMultiScaleTool->GetLabel();
+}
+
+FText FCurveEditorMultiScaleTool::GetDescription() const
+{
+	return FCurveEditorToolCommands::Get().ActivateMultiScaleTool->GetDescription();
+}
+
+FSlateIcon FCurveEditorMultiScaleTool::GetIcon() const
+{
+	return FCurveEditorToolCommands::Get().ActivateMultiScaleTool->GetIcon();
+}
+
 void FCurveEditorMultiScaleTool::OnDragStart()
 {
 	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("CurveEditorMultiScaleTool"), LOCTEXT("CurveEditorMultiScaleToolTransaction", "Multi Scale Key(s)"), nullptr);

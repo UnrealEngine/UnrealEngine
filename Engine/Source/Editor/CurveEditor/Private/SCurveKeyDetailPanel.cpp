@@ -19,6 +19,7 @@
 #include "SlotBase.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWidget.h"
 
@@ -183,43 +184,29 @@ void SCurveKeyDetailPanel::ConstructChildLayout(TSharedPtr<SWidget> TimeWidget, 
 
 	ChildSlot
 	[
-		SNew(SHorizontalBox)
-		// "Time" Label
-		// + SHorizontalBox::Slot()
-		// .VAlign(VAlign_Center)
-		// .AutoWidth()
-		// [
-		// 	SNew(STextBlock)
-		// 	.Text(LOCTEXT("KeyDetailTimeLabel", "Time"))
-		// ]
-
-		// "Time" Edit box
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Fill)
-		// .HAlign(HAlign_Left)
-		.Padding(4.f, 0.f, 0.f, 2.f)
-		.FillWidth(0.5f)
+		SNew(SBox)
+		.MaxDesiredWidth(FAppStyle::Get().GetFloat("CurveEditor.KeyDetailWidth"))
 		[
-			TimeWidget.ToSharedRef()
-		]
+			SNew(SHorizontalBox)
 
-		// "Value" Label
-		// + SHorizontalBox::Slot()
-		// .VAlign(VAlign_Center)
-		// .AutoWidth()
-		// [
-		// 	SNew(STextBlock)
-		// 	.Text(LOCTEXT("KeyDetailValueLabel", "Value"))
-		// ]
+			// "Time" Edit box
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 2.f)
+			.FillWidth(0.5f)
+			[
+				TimeWidget.ToSharedRef()
+			]
 
-		// "Value" Edit box
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Fill)
-		// .HAlign(HAlign_Left)
-		.FillWidth(0.5f)
-		.Padding(4.f, 0.f, 0.f, 2.f)
-		[
-			ValueWidget.ToSharedRef()
+
+			// "Value" Edit box
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.FillWidth(0.5f)
+			.Padding(4.f, 0.f, 0.f, 2.f)
+			[
+				ValueWidget.ToSharedRef()
+			]
 		]
 	];
 }

@@ -514,6 +514,21 @@ void FCurveEditorTransformTool::OnToolOptionsUpdated(const FPropertyChangedEvent
 	ActiveTransaction.Reset();
 }
 
+FText FCurveEditorTransformTool::GetLabel() const
+{
+	return FCurveEditorToolCommands::Get().ActivateTransformTool->GetLabel();
+}
+
+FText FCurveEditorTransformTool::GetDescription() const
+{
+	return FCurveEditorToolCommands::Get().ActivateTransformTool->GetDescription();
+}
+
+FSlateIcon FCurveEditorTransformTool::GetIcon() const
+{
+	return FCurveEditorToolCommands::Get().ActivateTransformTool->GetIcon();
+}
+
 void FCurveEditorTransformTool::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 PaintOnLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	// This Geometry represents the Marquee size, but also the offset into the window

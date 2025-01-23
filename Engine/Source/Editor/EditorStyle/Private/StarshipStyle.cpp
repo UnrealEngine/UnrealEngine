@@ -7411,7 +7411,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 	// Curve Editor
 	{
 		Set("CurveAssetEditor.Tabs.Properties", new IMAGE_BRUSH("Icons/AssetIcons/CurveBase_16x", Icon16x16));
-
+		
 		Set("CurveEditor.FitHorizontally", new IMAGE_BRUSH("Icons/icon_CurveEditor_Horizontal_40x", Icon40x40));
 		Set("CurveEditor.FitVertically", new IMAGE_BRUSH("Icons/icon_CurveEditor_Vertical_40x", Icon40x40));
 		Set("CurveEditor.Fit", new IMAGE_BRUSH("Icons/icon_CurveEditor_ZoomToFit_40x", Icon40x40));
@@ -7468,10 +7468,19 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		CurveEditorToolbar.SetSeparatorPadding(    FMargin(2.0f, 0.0f));
 
 		Set("CurveEditorToolBar", CurveEditorToolbar);
-		
-		CurveEditorToolbar.SetComboLabelMinWidth(95.f);
+
+		// Some min sizes for toolbar combo buttons. We don't want the combo buttons to resize depending on the size of their contained label.
 		CurveEditorToolbar.SetComboContentHorizontalAlignment(HAlign_Center);
-		Set("CurveEditorTweenToolbar", CurveEditorToolbar);
+		{
+			CurveEditorToolbar.SetComboLabelMinWidth(68.f);
+			Set("CurveEditorToolBar.ToolsCombo", CurveEditorToolbar);
+			CurveEditorToolbar.SetComboLabelMinWidth(90.f);
+			Set("CurveEditorToolBar.TangentMode", CurveEditorToolbar);
+			CurveEditorToolbar.SetComboLabelMinWidth(90.f);
+			Set("CurveEditorTweenToolbar", CurveEditorToolbar);
+		}
+
+		Set("CurveEditor.KeyDetailWidth", 180.f);
 
 		// Tab
 		Set("GenericCurveEditor", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveEditor", Icon20x20));
@@ -7492,6 +7501,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("GenericCurveEditor.InterpolationToggleWeighted", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsWeighted", Icon20x20));
 		Set("GenericCurveEditor.InterpolationLinear", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsLinear", Icon20x20));
 		Set("GenericCurveEditor.InterpolationConstant", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsConstant", Icon20x20));
+		Set("GenericCurveEditor.InterpolationMixed", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsMixed", Icon20x20));
+		Set("GenericCurveEditor.InterpolationNoSelection", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsNoSelection", Icon20x20));
 
 		// Tangent Modifications
 		Set("GenericCurveEditor.FlattenTangents", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/MiscFlatten", Icon20x20));
@@ -7541,6 +7552,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("GenericCurveEditor.Pin_Inactive", new IMAGE_BRUSH("Common/PushPin_Up", Icon16x16));
 		
 		Set("GenericCurveEditor.Select", new IMAGE_BRUSH("GenericCurveEditor/Icons/SelectButton", Icon16x16));
+		
+		Set("GenericCurveEditor.Curves", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/GraphViewAbsolute_20", Icon20x20)); 
 	}
 
 	// Generic Curve Editor Tools

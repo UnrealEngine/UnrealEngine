@@ -113,6 +113,9 @@ public:
 
 	TSharedPtr<FStructOnScope> GetToolOptions() const override { return ToolOptionsOnScope; }
 	virtual void OnToolOptionsUpdated(const FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual FText GetLabel() const override;
+	virtual FText GetDescription() const override;
+	virtual FSlateIcon GetIcon() const override;
 	// ~ICurveEditorToolExtension
 
 private:

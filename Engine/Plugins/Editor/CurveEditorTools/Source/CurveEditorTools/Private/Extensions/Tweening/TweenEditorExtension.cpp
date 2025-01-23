@@ -29,7 +29,7 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 	using namespace TweeningUtilsEditor;
 	TSharedRef<FExtender> Extender = MakeShared<FExtender>();
 	
-	Extender->AddToolBarExtension("Tangents", EExtensionHook::After, InCommandList, FToolBarExtensionDelegate::CreateLambda(
+	Extender->AddToolBarExtension("Adjustment", EExtensionHook::After, InCommandList, FToolBarExtensionDelegate::CreateLambda(
 		[this, WeakCommandList = InCommandList.ToWeakPtr()](FToolBarBuilder& ToolbarBuilder)
 		{
 			const TSharedPtr<FUICommandList> CommandListPin = WeakCommandList.Pin();

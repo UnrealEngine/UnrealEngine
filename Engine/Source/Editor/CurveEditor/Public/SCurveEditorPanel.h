@@ -32,6 +32,7 @@
 class FCurveEditor;
 class FExtender;
 class FTabManager;
+class FMenuBuilder;
 class FUICommandList;
 class IDetailsView;
 class IGraphEditorView;
@@ -197,11 +198,43 @@ private:
 
 	TSharedRef<SWidget> MakeGridSpacingMenu();
 	TSharedRef<SWidget> MakeAxisSnapMenu();
-	TSharedRef<SWidget> MakeViewModeMenu();
 
 	bool IsInlineEditPanelEditable() const;
 	EVisibility ShouldInstructionOverlayBeVisible() const;
 
+private:
+	
+	TSharedRef<SWidget> MakeToolsComboMenu(TSharedPtr<FExtender> InExtender);
+	FText GetCurrentToolLabel() const;
+	FText GetCurrentToolDescription() const;
+	FSlateIcon GetCurrentToolIcon() const;
+	
+private:
+	
+	// Tangent mode toolbar combo button
+	TSharedRef<SWidget> MakeTangentModeMenu();
+	FText GetTangentModeLabel() const;
+	FText GetTangentModeTooltip() const;
+	FSlateIcon GetTangentModeIcon() const;
+	bool IsTangentModeComboEnabled() const;
+	
+	enum class ETangentModeComboState : uint8
+	{
+		NoSelection,
+
+		// All keys in selection share the following mode:
+		Constant,
+		Linear,
+		CubicAuto,
+		CubicSmartAuto,
+		CubicUser,
+		CubicBreak,
+
+		// The keys are mixed
+		Mixed
+	};
+	ETangentModeComboState DetermineTangentMode() const;
+	
 private:
 
 	/**
@@ -215,21 +248,24 @@ private:
 	void UpdateCommonCurveInfo();
 
 	/** Creates the drop-down list you see when changing Curve View options. */
-	TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu();
-	TSharedRef<SWidget> MakeCurveExtrapolationMenu(const bool bInPostExtrapolation);
+	TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender);
+	/** Creates the drop-down for changing curves on a whole. */
+	TSharedRef<SWidget> MakeCurvesMenu(TSharedPtr<FExtender> InExtender);
+	void AddPreInfinityToMenu(FMenuBuilder& InMenuBuilder);
+	void AddPostInfinityToMenu(FMenuBuilder& InMenuBuilder);
 	FSlateIcon GetCurveExtrapolationPreIcon() const;
 	FSlateIcon GetCurveExtrapolationPostIcon() const;
 
 	/** Creates the Curve Editor Filter UI and pre-populates it with the specified class. */
 	void ShowCurveFilterUI(TSubclassOf<UCurveEditorFilterBase> FilterClass);
-
+	
 private:
 
 	/**
 	 * Bind command mappings for this widget
 	 */
 	void BindCommands();
-
+	
 	/**
 	 * Assign new attributes to the currently selected keys
 	 */

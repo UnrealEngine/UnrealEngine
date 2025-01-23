@@ -221,6 +221,21 @@ void FCurveEditorLatticeTool::BindCommands(TSharedRef<FUICommandList> CommandBin
 	}
 }
 
+FText FCurveEditorLatticeTool::GetLabel() const
+{
+	return FCurveEditorToolCommands::Get().ActivateLatticeTool->GetLabel();
+}
+
+FText FCurveEditorLatticeTool::GetDescription() const
+{
+	return FCurveEditorToolCommands::Get().ActivateLatticeTool->GetDescription();
+}
+
+FSlateIcon FCurveEditorLatticeTool::GetIcon() const
+{
+	return FCurveEditorToolCommands::Get().ActivateLatticeTool->GetIcon();
+}
+
 void FCurveEditorLatticeTool::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(UndoObject);
