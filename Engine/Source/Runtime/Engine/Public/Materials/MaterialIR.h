@@ -125,7 +125,7 @@ struct FPoison : TValue<VK_Poison>
 };
 
 using TInteger = int64_t;
-using TFloat = double;
+using TFloat = float;
 
 struct FConstant : TValue<VK_Constant>
 {
@@ -310,7 +310,7 @@ enum EOperator
 	UO_FirstUnaryOperator,
 
 	UO_Negate = UO_FirstUnaryOperator, 	// Arithmetic negation: negate(5) -> -5
-	UO_Not,							// Logical negation: not(true) -> false
+	UO_Not,								// Logical negation: not(true) -> false
 	
 	/* Unary Intrinsic Operators */
 	UO_Abs,
@@ -335,8 +335,8 @@ enum EOperator
 
 	BO_GreaterThan = BO_FirstBinaryOperator,
 	BO_GreaterThanOrEquals,
-	BO_LowerThan,
-	BO_LowerThanOrEquals,
+	BO_LessThan,
+	BO_LessThanOrEquals,
 	BO_Equals,
 	BO_NotEquals,
 
@@ -345,20 +345,26 @@ enum EOperator
 	BO_Subtract,
 	BO_Multiply,
 	BO_Divide,
+	BO_Fmod,
+	BO_Max,
+	BO_Min,
+
+	/* Binary Logical Operators */
 	BO_Or,
 	BO_And,
 	BO_Xor,
 
 	/* Binary Intrinsic Operators */
-	BO_Fmod,
-	BO_Max,
-	BO_Min,
+	BO_Dot,
+	BO_Cross,
 
 	/* Ternary Arithmetic Operators */
 	TO_FirstTernaryOperator,
 
 	TO_Lerp = TO_FirstTernaryOperator,
 	TO_Smoothstep,
+
+	OperatorCount,
 };
 
 //
@@ -371,10 +377,10 @@ bool IsBitOperator(EOperator Op);
 bool IsBinaryOperator(EOperator Op);
 
 //
-bool IsTernaryOperator(EOperator Op);
+bool IsBinaryOperator(EOperator Op);
 
 //
-bool IsBinaryInfixOperator(EOperator Op);
+bool IsTernaryOperator(EOperator Op);
 
 //
 const TCHAR* OperatorToString(EOperator Op);

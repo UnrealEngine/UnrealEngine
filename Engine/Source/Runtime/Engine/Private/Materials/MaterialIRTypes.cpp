@@ -238,6 +238,16 @@ FPrimitiveTypePtr FType::AsMatrix() const
 	return Type->IsMatrix() ? Type : nullptr;
 }
 
+bool ScalarKindIsArithmetic(EScalarKind Kind)
+{
+	return Kind != ScalarKind_Bool;
+}
+
+bool ScalarKindIsAnyFloat(EScalarKind Kind)
+{
+	return Kind == ScalarKind_Float;
+}
+
 const TCHAR* ScalarKindToString(EScalarKind Kind)
 {
 	switch (Kind)
@@ -369,7 +379,6 @@ FTypePtr FObjectType::GetTexture2D()
 	static const FObjectType Instance { { TypeKind_Object }, ObjectKind_Texture2D };
 	return &Instance;
 }
-
 
 } // namespace UE::MIR
 

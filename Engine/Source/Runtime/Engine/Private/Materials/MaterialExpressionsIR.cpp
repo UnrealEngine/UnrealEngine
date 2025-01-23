@@ -633,6 +633,16 @@ void UMaterialExpressionMin::Build(MIR::FEmitter& Emitter)
 	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Min, &A, ConstA, &B, ConstB);
 }
 
+void UMaterialExpressionDotProduct::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Dot, &A, &B);
+}
+
+void UMaterialExpressionCrossProduct::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Cross, &A, &B);
+}
+
 void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Emitter)
 {
 	// Default input to zero if not connected, then get it as a primitive.
@@ -730,7 +740,7 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 	UE_MIR_CHECKPOINT();
 
 	// Emit the comparison expressions.
-	MIR::FValue* ALessThanBConditionValue = Emitter.EmitOperator(MIR::BO_LowerThan, AValue, BValue);
+	MIR::FValue* ALessThanBConditionValue = Emitter.EmitOperator(MIR::BO_LessThan, AValue, BValue);
 	MIR::FValue* AEqualsBConditionValue = Emitter.EmitOperator(MIR::BO_Equals, AValue, BValue);
 
 	// And finally emit the full conditional expression.

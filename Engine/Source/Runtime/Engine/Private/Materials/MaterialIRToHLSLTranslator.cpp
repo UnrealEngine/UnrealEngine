@@ -197,6 +197,32 @@ static bool IsFoldable(const MIR::FInstruction* Instr)
 	return true;
 }
 
+/// Returns whether the operator in HLSL is infix between its arguments, e.g. "4 + 4"
+static bool IsOperatorInfix(MIR::EOperator Op)
+{
+	switch (Op)
+	{
+		case MIR::BO_GreaterThan:
+		case MIR::BO_GreaterThanOrEquals:
+		case MIR::BO_LessThan:
+		case MIR::BO_LessThanOrEquals:
+		case MIR::BO_Equals:
+		case MIR::BO_NotEquals:
+		case MIR::BO_Add:
+		case MIR::BO_Subtract:
+		case MIR::BO_Multiply:
+		case MIR::BO_Divide:
+		case MIR::BO_Fmod:
+		case MIR::BO_Max:
+		case MIR::BO_Min:
+		case MIR::BO_Or:
+		case MIR::BO_And:
+		case MIR::BO_Xor:
+			return true;
+		default: return false;
+	}
+}
+
 struct FTranslator : FMaterialIRToHLSLTranslation
 {
 	int32 NumLocals{};
@@ -429,7 +455,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerOperator(const MIR::FOperator* Operator)
 	{
-		if (MIR::IsComparisonOperator(Operator->Op) || MIR::IsBinaryInfixOperator(Operator->Op))
+		if (IsOperatorInfix(Operator->Op))
 		{
 			LowerValue(Operator->AArg);
 
@@ -438,8 +464,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			{
 				case MIR::BO_GreaterThan: OpString = TEXT(">"); break;
 				case MIR::BO_GreaterThanOrEquals: OpString = TEXT(">="); break;
-				case MIR::BO_LowerThan: OpString = TEXT("<"); break;
-				case MIR::BO_LowerThanOrEquals: OpString = TEXT("<="); break;
+				case MIR::BO_LessThan: OpString = TEXT("<"); break;
+				case MIR::BO_LessThanOrEquals: OpString = TEXT("<="); break;
 				case MIR::BO_Equals: OpString = TEXT("=="); break;
 				case MIR::BO_NotEquals: OpString = TEXT("!="); break;
 				
@@ -478,6 +504,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
 				case MIR::BO_Max: OpString = TEXT("max"); break;
+				case MIR::BO_Dot: OpString = TEXT("dot"); break;
+				case MIR::BO_Cross: OpString = TEXT("cross"); break;
 				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
 				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
 				default: UE_MIR_UNREACHABLE();

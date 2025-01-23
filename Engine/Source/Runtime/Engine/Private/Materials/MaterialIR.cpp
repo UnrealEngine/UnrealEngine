@@ -401,11 +401,6 @@ bool IsTernaryOperator(EOperator Op)
 	return Op >= TO_FirstTernaryOperator;
 }
 
-bool IsBinaryInfixOperator(EOperator Op)
-{
-	return Op >= BO_Add && Op <= BO_Xor;
-}
-
 const TCHAR* OperatorToString(EOperator Op)
 {
 	switch (Op)
@@ -433,8 +428,8 @@ const TCHAR* OperatorToString(EOperator Op)
 		/* Binary Comparisons */
 		case BO_GreaterThan: return TEXT("GreaterThan");
 		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");
-		case BO_LowerThan: return TEXT("LowerThan");
-		case BO_LowerThanOrEquals: return TEXT("LowerThanOrEquals");
+		case BO_LessThan: return TEXT("LowerThan");
+		case BO_LessThanOrEquals: return TEXT("LowerThanOrEquals");
 		case BO_Equals: return TEXT("Equals");
 		case BO_NotEquals: return TEXT("NotEquals");
 	
