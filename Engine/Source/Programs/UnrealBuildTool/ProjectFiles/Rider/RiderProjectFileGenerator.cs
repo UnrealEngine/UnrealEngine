@@ -432,8 +432,7 @@ namespace UnrealBuildTool
 			SetupSupportedPlatformsAndConfigurations(true, Logger, out SupportedPlatformNames);
 		}
 
-		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			string[] arguments, bool bCacheDataForEditor, ILogger Logger)
+		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] arguments, ILogger Logger)
 		{
 			ConfigureProjectFileGeneration();
 

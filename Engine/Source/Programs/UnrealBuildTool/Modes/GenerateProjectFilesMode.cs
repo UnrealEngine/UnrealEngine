@@ -248,8 +248,7 @@ namespace UnrealBuildTool
 
 			// Now generate project files
 			ProjectFileGenerator.bGenerateProjectFiles = true;
-			// perform anything that only needs to happen one time, in the first project genereator
-			bool bPerformOneTimeOperations = true;
+			bool bGenerateSuccess = true;
 			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> Pair in Generators)
 			{
 				Logger.LogInformation("");
@@ -257,18 +256,21 @@ namespace UnrealBuildTool
 
 				ProjectFileGenerator.Current = Pair.Value;
 				Arguments.ApplyTo(Pair.Value);
-				bool bGenerateSuccess = Pair.Value.GenerateProjectFiles(PlatformProjectGenerators, Arguments.GetRawArray(), bCacheDataForEditor: bPerformOneTimeOperations, Logger);
+#pragma warning disable 0618 // Type or member is obsolete
+				bGenerateSuccess = Pair.Value.GenerateProjectFiles(PlatformProjectGenerators, Arguments.GetRawArray(), false, Logger);
+#pragma warning restore 0618 // Type or member is obsolete
 				ProjectFileGenerator.Current = null;
 
 				if (!bGenerateSuccess)
 				{
-					return Task.FromResult((int)CompilationResult.OtherCompilationError);
+					break;
 				}
-
-				// any further generators can skip one-time operations
-				bPerformOneTimeOperations = false;
 			}
-			return Task.FromResult((int)CompilationResult.Succeeded);
+			if (bGenerateSuccess && Generators.Count > 0)
+			{
+				Generators.First().Value.GenerateQueryTargetsDataForEditor(Arguments.GetRawArray(), Logger);
+			}
+			return bGenerateSuccess ? Task.FromResult((int)CompilationResult.Succeeded) : Task.FromResult((int)CompilationResult.OtherCompilationError);
 		}
 	}
 }

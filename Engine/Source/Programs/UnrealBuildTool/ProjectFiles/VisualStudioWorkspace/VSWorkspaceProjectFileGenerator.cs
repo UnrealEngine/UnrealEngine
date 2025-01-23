@@ -210,8 +210,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			string[] Arguments, bool bCacheDataForEditor, ILogger Logger)
+		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
 			if (ShowVersionInfo)
 			{

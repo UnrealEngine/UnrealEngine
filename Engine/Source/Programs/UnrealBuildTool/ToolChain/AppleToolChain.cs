@@ -847,7 +847,7 @@ namespace UnrealBuildTool
 				Generator.SingleTargetName = SingleTargetName;
 				// don't need the editor data since these are stub projects
 				ProjectFileGenerator.Current = Generator;
-				bool bSucces = Generator.GenerateProjectFiles(PlatformProjectGenerators, Arguments, bCacheDataForEditor: false, Logger);
+				bool bSucces = Generator.GenerateProjectFiles(PlatformProjectGenerators, Arguments, Logger);
 				ProjectFileGenerator.Current = null;
 				XcodeProjectFile = Generator.XCWorkspace;
 				return bSucces;

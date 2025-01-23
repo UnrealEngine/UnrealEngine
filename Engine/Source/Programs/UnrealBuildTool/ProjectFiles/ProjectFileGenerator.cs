@@ -880,7 +880,20 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command-line arguments</param>
 		/// <param name="bCacheDataForEditor">If true, write out target data for the editor</param>
 		/// <param name="Logger">Logger for output</param>
+		[Obsolete("Deprecated in UE5.6 - bCacheDataForEditor has been removed from the GenerateProjectFiles signature.")]
 		public virtual bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, bool bCacheDataForEditor, ILogger Logger)
+		{
+			return GenerateProjectFiles(PlatformProjectGenerators, Arguments, Logger);
+		}
+
+		/// <summary>
+		/// Generates a Visual Studio solution file and Visual C++ project files for all known engine and game targets.
+		/// Does not actually build anything.
+		/// </summary>
+		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
+		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="Logger">Logger for output</param>
+		public virtual bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
 			bool bSuccess = true;
 
@@ -1354,48 +1367,50 @@ namespace UnrealBuildTool
 				WriteProjectFiles(PlatformProjectGenerators, Logger);
 				Logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
 			}
+			return bSuccess;
+		}
 
-			if (bCacheDataForEditor)
+		public void GenerateQueryTargetsDataForEditor(string[] Arguments, ILogger Logger)
+		{
+			Logger.LogInformation("");
+			Logger.LogInformation("Generating QueryTargets data for editor...");
+
+			// Build the list of games to generate projects for
+			List<FileReference> AllGameProjects = FindGameProjects(Logger);
+
+			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = new();
+			using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 			{
-				Logger.LogInformation("");
-				Logger.LogInformation("Generating QueryTargets data for editor...");
+				int TasksFinished = 0;
 
-				ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = new();
-				using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
+				// Engine targets
+				ProjectFileToRules.Add(new(null, RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger)));
+				Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
+
+				// Project targets
+				foreach (FileReference ProjectFile in AllGameProjects)
 				{
-					int TasksFinished = 0;
-
-					// Engine targets
-					ProjectFileToRules.Add(new(null, RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger)));
+					RulesAssembly RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, false, false, false, Logger);
+					ProjectFileToRules.Add(new(ProjectFile, RulesAssembly));
 					Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
-
-					// Project targets
-					foreach (FileReference ProjectFile in AllGameProjects)
-					{
-						RulesAssembly RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, false, false, false, Logger);
-						ProjectFileToRules.Add(new(ProjectFile, RulesAssembly));
-						Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
-					}
-				}
-
-				// Generate all the target info files for the editor
-				using (ProgressWriter Progress = new ProgressWriter("Write Query Target Info", true, Logger))
-				{
-					int TasksFinished = 0;
-					Parallel.ForEach(ProjectFileToRules, Item =>
-					{
-						QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger);
-
-						lock (Progress)
-						{
-							Interlocked.Increment(ref TasksFinished);
-							Progress.Write(TasksFinished, ProjectFileToRules.Count);
-						}
-					});
 				}
 			}
 
-			return bSuccess;
+			// Generate all the target info files for the editor
+			using (ProgressWriter Progress = new ProgressWriter("Writing Query Target Info", true, Logger))
+			{
+				int TasksFinished = 0;
+				Parallel.ForEach(ProjectFileToRules, Item =>
+				{
+					QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger);
+
+					lock (Progress)
+					{
+						Interlocked.Increment(ref TasksFinished);
+						Progress.Write(TasksFinished, ProjectFileToRules.Count);
+					}
+				});
+			}
 		}
 
 		private bool DoesProgramMatchOnlyGameProject(FileReference TargetFile)
