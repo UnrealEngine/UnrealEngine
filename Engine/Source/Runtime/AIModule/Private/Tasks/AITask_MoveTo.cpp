@@ -56,6 +56,7 @@ UAITask_MoveTo* UAITask_MoveTo::AIMoveTo(AAIController* Controller, FVector InGo
 		if (Controller)
 		{
 			MoveReq.SetNavigationFilter(Controller->GetDefaultNavigationFilterClass());
+			MoveReq.SetCanStrafe(Controller->bAllowStrafe);
 		}
 
 		MyTask->SetUp(Controller, MoveReq);

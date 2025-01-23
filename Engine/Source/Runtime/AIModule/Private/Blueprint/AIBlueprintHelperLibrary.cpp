@@ -156,7 +156,8 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 			MoveReq.SetGoalLocation(Destination);
 		}
 		MoveReq.SetNavigationFilter(AIController->GetDefaultNavigationFilterClass());
-		
+		MoveReq.SetCanStrafe(AIController->bAllowStrafe);
+
 		FPathFollowingRequestResult ResultData = AIController->MoveTo(MoveReq);
 		switch (ResultData.Code)
 		{
