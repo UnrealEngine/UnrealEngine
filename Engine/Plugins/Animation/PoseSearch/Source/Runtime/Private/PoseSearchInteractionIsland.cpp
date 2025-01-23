@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/MultiAnimAsset.h"
@@ -27,9 +28,64 @@ const FTransform& GetContextTransform(const UObject* AnimContext)
 	{
 		return AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
 	}
+	
+	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			return SkeletalMeshComponent->GetComponentTransform();
+		}
+
+		return ActorComponent->GetOwner()->GetTransform();
+	}
 
 	unimplemented();
 	return FTransform::Identity;
+}
+
+const USkeleton* GetContextSkeleton(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
+	}
+
+	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				return SkeletalMesh->GetSkeleton();
+			}
+		}
+		return nullptr;
+	}
+
+	unimplemented();
+	return nullptr;
+}
+
+const AActor* GetContextOwningActor(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetOwningActor();
+	}
+	
+	if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(AnimContext))
+	{
+		return AnimNextComponent->GetOwner();
+	}
+	
+	unimplemented();
+	return nullptr;
 }
 
 FVector GetContextLocation(const UObject* AnimContext)
@@ -51,28 +107,13 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 	{
 		if (const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get())
 		{
-			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+			InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = GetContextTransform(AnimContext);
+			if (const IPoseHistory* PoseHistory = SearchContext.PoseHistories[AnimContextIndex])
 			{
-				if (const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = SearchContext.HistoryCollectors[AnimContextIndex])
-				{
-					const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
-					check(Skeleton);
-					HistoryCollector->GetPoseHistory().GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
-
-					// @todo: should we use the pose history ActorRootTransforms?
-					//HistoryCollector->GetPoseHistory().GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
-					InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
-				}
-				else
-				{
-					InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
-					InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
-				}
+				PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], GetContextSkeleton(AnimContext), RootBoneIndexType, ComponentSpaceIndexType);
 			}
 			else
 			{
-				unimplemented();
-				InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = FTransform::Identity;
 				InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
 			}
 		}
@@ -201,7 +242,7 @@ bool FInteractionSearchContextBase::IsEquivalent(const FInteractionSearchContext
 		for (int32 IndexOther = 0; IndexOther < Num; ++IndexOther)
 		{
 			if (AnimContexts[IndexThis] == Other.AnimContexts[IndexOther] &&
-				HistoryCollectors[IndexThis] == Other.HistoryCollectors[IndexOther] &&
+				PoseHistories[IndexThis] == Other.PoseHistories[IndexOther] &&
 				Roles[IndexThis] == Other.Roles[IndexOther])
 			{
 				++CommonRoledAnimContexts;
@@ -269,7 +310,7 @@ bool FInteractionSearchContextBase::CheckForConsistency() const
 		return false;
 	}
 
-	if (Num != HistoryCollectors.Num())
+	if (Num != PoseHistories.Num())
 	{
 		return false;
 	}
@@ -308,14 +349,14 @@ bool FInteractionSearchContextBase::CheckForConsistency() const
 
 	for (int32 IndexA = 0; IndexA < Num; ++IndexA)
 	{
-		if (HistoryCollectors[IndexA] == nullptr)
+		if (PoseHistories[IndexA] == nullptr)
 		{
 			return false;
 		}
 
 		for (int32 IndexB = IndexA + 1; IndexB < Num; ++IndexB)
 		{
-			if (HistoryCollectors[IndexA] == HistoryCollectors[IndexB])
+			if (PoseHistories[IndexA] == PoseHistories[IndexB])
 			{
 				return false;
 			}
@@ -330,15 +371,15 @@ void FInteractionSearchContextBase::TestHistoryCollectorsThreadingAccess() const
 	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
 	{
 		const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[Index].Get());
-		const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = HistoryCollectors[Index];
+		const IPoseHistory* PoseHistory = PoseHistories[Index];
 		
-		if (AnimInstance && HistoryCollector)
+		if (AnimInstance && PoseHistory)
 		{
 			const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
 			check(Skeleton);
 
 			FTransform ActorRootBoneTransform;
-			HistoryCollector->GetPoseHistory().GetTransformAtTime(0.f, ActorRootBoneTransform, Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+			PoseHistory->GetTransformAtTime(0.f, ActorRootBoneTransform, Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
 		}
 	}
 }
@@ -370,17 +411,11 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 			{
 				if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
 				{
-					if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-					{
-						// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the FAnimNode_PoseSearchHistoryCollector_Base
-						FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = const_cast<FAnimNode_PoseSearchHistoryCollector_Base*>(SearchContext.HistoryCollectors[Index]);
-						check(HistoryCollector);
-						HistoryCollector->GenerateTrajectory(AnimInstance);
-					}
-					else
-					{
-						unimplemented();
-					}
+					const IPoseHistory* PoseHistory = SearchContext.PoseHistories[Index];
+					check(PoseHistory);
+
+					// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the IPoseHistory
+					const_cast<IPoseHistory*>(PoseHistory)->GenerateTrajectory(AnimContext, DeltaTime);
 				}
 			}
 		}
@@ -466,15 +501,15 @@ FInteractionIsland::~FInteractionIsland()
 
 UActorComponent* FInteractionIsland::FindPreTickComponent(const AActor* Actor)
 {
-	if (UActorComponent* CharacterMovementComponent = Actor->GetComponentByClass<UCharacterMovementComponent>())
-	{
-		return CharacterMovementComponent;
-	}
-	
 	FName Tag = "MotionMatchingInteractionPre";
 	if (UActorComponent* PreTickComponent = Actor->FindComponentByTag<UActorComponent>(Tag))
 	{
 		return PreTickComponent;
+	}
+
+	if (UActorComponent* CharacterMovementComponent = Actor->GetComponentByClass<UCharacterMovementComponent>())
+	{
+		return CharacterMovementComponent;
 	}
 
 	UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FindPreTickComponent requires AActor %s to have a UCharacterMovementComponent, or a component tagged as 'MotionMatchingInteractionPre' to work!"), *Actor->GetName());
@@ -483,16 +518,15 @@ UActorComponent* FInteractionIsland::FindPreTickComponent(const AActor* Actor)
 
 UActorComponent* FInteractionIsland::FindPostTickComponent(const AActor* Actor)
 {
-	if (UActorComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
-	{
-		return SkeletalMeshComponent;
-	}
-
 	FName Tag = "MotionMatchingInteractionPost";
 	if (UActorComponent* PostTickComponent = Actor->FindComponentByTag<UActorComponent>(Tag))
 	{
 		return PostTickComponent;
+	}
 
+	if (UActorComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+	{
+		return SkeletalMeshComponent;
 	}
 
 	UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::FindPostTickComponent requires AActor %s to have a USkeletalMeshComponent, or a component tagged as 'MotionMatchingInteractionPost' to work!"), *Actor->GetName());
@@ -522,59 +556,51 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTick
 		}
 #endif // ENABLE_ANIM_DEBUG
 
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+		const AActor* Actor = GetContextOwningActor(AnimContext);
+		if (UActorComponent* PreTickComponent = FindPreTickComponent(Actor))
 		{
-			AActor* Actor = AnimInstance->GetOwningActor();
-
-			if (UActorComponent* PreTickComponent = FindPreTickComponent(Actor))
+			if (UActorComponent* PostTickComponent = FindPostTickComponent(Actor))
 			{
-				if (UActorComponent* PostTickComponent = FindPostTickComponent(Actor))
+				const bool bIsMainActor = PostTickComponents.IsEmpty();
+
+				//	tick order: 
+				//		PreTickComponents (UCharacterMovementComponent, or UCharacterMoverComponent) ->
+				//			Island.PreTickFunction ->
+				//				first injected actor PostTickComponent (USkeletalMeshComponent, or WIP UAnimNextComponent) ->
+				//					Island.PostTickFunction ->
+				//						other PostTickComponent(s)
+				PreTickComponents.AddUnique(PreTickComponent);
+				PostTickComponents.AddUnique(PostTickComponent);
+
+				// making sure that if we add a unique PreTickComponent, we add as well a unique PostTickComponent
+				// (so we can remove them later on in a consistent fashion)
+				check(PreTickComponents.Num() == PostTickComponents.Num());
+
+				if (bAddTickDependencies)
 				{
-					const bool bIsMainActor = PostTickComponents.IsEmpty();
+					PreTickFunction.AddPrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
 
-					//	tick order: 
-					//		PreTickComponents (UCharacterMovementComponent, or UCharacterMoverComponent) ->
-					//			Island.PreTickFunction ->
-					//				first injected actor PostTickComponent (USkeletalMeshComponent, or WIP UAnimNextComponent) ->
-					//					Island.PostTickFunction ->
-					//						other PostTickComponent(s)
-					PreTickComponents.AddUnique(PreTickComponent);
-					PostTickComponents.AddUnique(PostTickComponent);
-
-					// making sure that if we add a unique PreTickComponent, we add as well a unique PostTickComponent
-					// (so we can remove them later on in a consistent fashion)
-					check(PreTickComponents.Num() == PostTickComponents.Num());
-
-					if (bAddTickDependencies)
+					if (bIsMainActor)
 					{
-						PreTickFunction.AddPrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
+						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
+						PostTickFunction.AddPrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
 
-						if (bIsMainActor)
-						{
-							// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-							PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
-							PostTickFunction.AddPrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
-
-							check(!bHasTickDependencies);
-							bHasTickDependencies = bAddTickDependencies;
-						}
-						else
-						{
-							// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-							PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
-							check(bHasTickDependencies);
-						}
+						check(!bHasTickDependencies);
+						bHasTickDependencies = bAddTickDependencies;
 					}
 					else
 					{
-						check(!bHasTickDependencies);
+						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
+						check(bHasTickDependencies);
 					}
 				}
+				else
+				{
+					check(!bHasTickDependencies);
+				}
 			}
-		}
-		else
-		{
-			unimplemented();
 		}
 	}
 }
@@ -717,14 +743,6 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 {
 	check(AnimContext);
 
-	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
-	if (!AnimInstance)
-	{
-		// @todo: implement AnimNext support (AnimContext is not an UAnimInstance)
-		unimplemented();
-		return false;
-	}
-
 	const AActor* MainActor = GetMainActor();
 	if (!MainActor)
 	{
@@ -737,7 +755,7 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 		return false;
 	}
 
-	const AActor* Actor = AnimInstance->GetOwningActor();
+	const AActor* Actor = GetContextOwningActor(AnimContext);
 	check(Actor);
 
 	if (Actor != MainActor)
@@ -805,7 +823,6 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 		FMemMark Mark(FMemStack::Get());
 
 		TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
-		TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 		TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
 
 		// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded enviroment without locks
@@ -813,7 +830,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 
 		for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
 		{
-			const FInteractionSearchContext& SearchContext = SearchContexts[SearchIndex];
+			FInteractionSearchContext& SearchContext = SearchContexts[SearchIndex];
 			const UPoseSearchDatabase* Database = SearchContext.Database.Get();
 			if (!Database)
 			{
@@ -838,12 +855,6 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 				}
 
 				AnimContexts.Add(SearchContextAnimContext);
-			}
-
-			PoseHistories.Reset();
-			for (const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector : SearchContext.HistoryCollectors)
-			{
-				PoseHistories.Add(&HistoryCollector->GetPoseHistory());
 			}
 
 			const UObject* AssetsToSearch[] = { Database };
@@ -883,7 +894,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 
 			// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
 			PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
-				PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties);
+				SearchContext.PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties);
 		}
 		
 #if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION

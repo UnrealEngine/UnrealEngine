@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
+#include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/PoseSearchInteractionIsland.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchRole.h"
@@ -24,23 +25,26 @@ static FAutoConsoleVariableRef CVarPoseSearchInteractionCacheIslands(TEXT("a.Pos
 
 FString FInteractionAvailability::GetPoseHistoryName() const
 {
-	if (HistoryCollector)
+	if (PoseHistory)
 	{
 		return "HistoryProvider";
 	}
 	return PoseHistoryName.ToString();
 }
-	
-const FAnimNode_PoseSearchHistoryCollector_Base* FInteractionAvailability::GetHistoryCollector(const UObject* AnimContext) const
+
+const IPoseHistory* FInteractionAvailability::GetPoseHistory(const UObject* AnimContext) const
 {
-	if (HistoryCollector)
+	if (PoseHistory)
 	{
-		return HistoryCollector;
+		return PoseHistory;
 	}
 		
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
-		return UPoseSearchLibrary::FindPoseHistoryNode(PoseHistoryName, AnimInstance);
+		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseSearchHistoryCollector = UPoseSearchLibrary::FindPoseHistoryNode(PoseHistoryName, AnimInstance))
+		{
+			return PoseSearchHistoryCollector;
+		}
 	}
 
 	unimplemented();
@@ -399,28 +403,21 @@ UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(
 
 	if (AnimContext)
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+		if (const AActor* Actor = GetContextOwningActor(AnimContext))
 		{
-			if (AActor* Actor = AnimInstance->GetOwningActor())
+			if (UActorComponent* PostTickComponent = FInteractionIsland::FindPostTickComponent(Actor))
 			{
-				if (UActorComponent* PostTickComponent = FInteractionIsland::FindPostTickComponent(Actor))
+				for (FInteractionIsland* Island : Islands)
 				{
-					for (FInteractionIsland* Island : Islands)
+					for (const TWeakObjectPtr<UActorComponent>& IslandPostTickComponent : Island->GetPostTickComponents())
 					{
-						for (const TWeakObjectPtr<UActorComponent>& IslandPostTickComponent : Island->GetPostTickComponents())
+						if (IslandPostTickComponent.Get() == PostTickComponent)
 						{
-							if (IslandPostTickComponent.Get() == PostTickComponent)
-							{
-								return Island;
-							}
+							return Island;
 						}
 					}
 				}
 			}
-		}
-		else
-		{
-			unimplemented();
 		}
 	}
 	return nullptr;
@@ -468,10 +465,10 @@ bool UPoseSearchInteractionSubsystem::IsThereAnyAvailability() const
 	return !AvailabilitiesMap.IsEmpty();
 }
 
-void UPoseSearchInteractionSubsystem::AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector)
+void UPoseSearchInteractionSubsystem::AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory)
 {
 	FScopeLock Lock(&AvailabilitiesMapMutex);
-	AvailabilitiesMap.AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, HistoryCollector);
+	AvailabilitiesMap.AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, PoseHistory);
 }
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
@@ -622,10 +619,10 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 
 	struct FRoledAnimContextInfo
 	{
-		FRoledAnimContextInfo(const FAnimContextInfo& InAnimContextInfo, const FRole InRole, const FAnimNode_PoseSearchHistoryCollector_Base& InHistoryCollector, const UPoseSearchDatabase& InDatabase, float InMaxDistanceSquared, bool bInDisableCollisions)
+		FRoledAnimContextInfo(const FAnimContextInfo& InAnimContextInfo, const FRole InRole, const IPoseHistory* InPoseHistory, const UPoseSearchDatabase& InDatabase, float InMaxDistanceSquared, bool bInDisableCollisions)
 			: AnimContextInfo(&InAnimContextInfo)
 			, Role(InRole)
-			, HistoryCollector(&InHistoryCollector)
+			, PoseHistory(InPoseHistory)
 			, Database(&InDatabase)
 			, MaxDistanceSquared(InMaxDistanceSquared)
 			, bDisableCollisions(bInDisableCollisions)
@@ -637,14 +634,14 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 
 		const FAnimContextInfo* AnimContextInfo = nullptr;
 		FRole Role = DefaultRole;
-		const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
+		const IPoseHistory* PoseHistory = nullptr;
 		const UPoseSearchDatabase* Database = nullptr;
 		float MaxDistanceSquared = 0.f;
 		bool bDisableCollisions = false;
 	};
 	struct FRoledAnimContextInfos : TArray<FRoledAnimContextInfo, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>
 	{
-		void AddRoledAnimContextInfos(const FAnimContextInfo& AnimContextInfo, const TArray<FName>& RolesFilter, const FAnimNode_PoseSearchHistoryCollector_Base& HistoryCollector, const UPoseSearchDatabase& Database, float MaxDistanceSquared, bool bDisableCollisions)
+		void AddRoledAnimContextInfos(const FAnimContextInfo& AnimContextInfo, const TArray<FName>& RolesFilter, const IPoseHistory* PoseHistory, const UPoseSearchDatabase& Database, float MaxDistanceSquared, bool bDisableCollisions)
 		{
 			const UPoseSearchSchema* Schema = Database.Schema;
 			check(Schema);
@@ -653,7 +650,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 				// adding ALL the possible roles from the database:
 				for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
 				{
-					AddUnique(FRoledAnimContextInfo(AnimContextInfo, RoledSkeleton.Role, HistoryCollector, Database, MaxDistanceSquared, bDisableCollisions));
+					AddUnique(FRoledAnimContextInfo(AnimContextInfo, RoledSkeleton.Role, PoseHistory, Database, MaxDistanceSquared, bDisableCollisions));
 				}
 			}
 			else
@@ -662,7 +659,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 				{
 					if (Schema->GetRoledSkeleton(Role))
 					{
-						AddUnique(FRoledAnimContextInfo(AnimContextInfo, Role, HistoryCollector, Database, MaxDistanceSquared, bDisableCollisions));
+						AddUnique(FRoledAnimContextInfo(AnimContextInfo, Role, PoseHistory, Database, MaxDistanceSquared, bDisableCollisions));
 					}
 					else
 					{
@@ -749,14 +746,14 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 				{
 					UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts too small Availability.BroadPhaseRadius. Character will not interact with anything within such small radius!"));
 				}
-				else if (const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = Availability.GetHistoryCollector(AnimContextInfo.AnimContext))
+				else if (const IPoseHistory* PoseHistory = Availability.GetPoseHistory(AnimContextInfo.AnimContext))
 				{
 					if (const UPoseSearchDatabase* Database = Availability.Database.Get())
 					{
 						check(Database->Schema);
 						FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(Database);
 						const float MaxDistanceSquared = Availability.BroadPhaseRadius * Availability.BroadPhaseRadius;
-						RoledAnimContextInfos.AddRoledAnimContextInfos(AnimContextInfo, Availability.RolesFilter, *HistoryCollector, *Database, MaxDistanceSquared, Availability.bDisableCollisions);
+						RoledAnimContextInfos.AddRoledAnimContextInfos(AnimContextInfo, Availability.RolesFilter, PoseHistory, *Database, MaxDistanceSquared, Availability.bDisableCollisions);
 					}
 					else if (Availability.IsTagValid())
 					{
@@ -769,7 +766,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 							{
 								check(DatabaseFromTag && DatabaseFromTag->Schema);
 								FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(DatabaseFromTag);
-								RoledAnimContextInfos.AddRoledAnimContextInfos(AnimContextInfo, Availability.RolesFilter, *HistoryCollector, *DatabaseFromTag, MaxDistanceSquared, Availability.bDisableCollisions);
+								RoledAnimContextInfos.AddRoledAnimContextInfos(AnimContextInfo, Availability.RolesFilter, PoseHistory, *DatabaseFromTag, MaxDistanceSquared, Availability.bDisableCollisions);
 							}
 						}
 						else
@@ -846,7 +843,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 						FInteractionSearchContext SearchContext;
 						SearchContext.Database = Database;
 						SearchContext.AnimContexts.Reserve(CombinationCardinality);
-						SearchContext.HistoryCollectors.Reserve(CombinationCardinality);
+						SearchContext.PoseHistories.Reserve(CombinationCardinality);
 						SearchContext.Roles.Reserve(CombinationCardinality);
 
 						// checking if this combination is valid for the Database:
@@ -871,7 +868,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 
 							SearchContext.AnimContexts.Add(RoledAnimContextInfo.AnimContextInfo->AnimContext);
 							SearchContext.Roles.Add(RoledAnimContextInfo.Role);
-							SearchContext.HistoryCollectors.Add(RoledAnimContextInfo.HistoryCollector);
+							SearchContext.PoseHistories.Add(RoledAnimContextInfo.PoseHistory);
 							SearchContext.bDisableCollisions |= RoledAnimContextInfo.bDisableCollisions;
 						}
 
@@ -1134,7 +1131,7 @@ TStatId UPoseSearchInteractionSubsystem::GetStatId() const
 
 void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
 	const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
-	FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities)
+	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_Query_AnyThread);
 
@@ -1178,7 +1175,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	// queuing the availabilities for the next frame Query_AnyThread
 	if (!Availabilities.IsEmpty())
 	{
-		AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, HistoryCollector);
+		AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, PoseHistory);
 	}
 }
 

@@ -8,6 +8,7 @@
 
 #include "AlphaBlend.h"
 #include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearch/PoseSearchTrajectoryTypes.h"
 
@@ -27,9 +28,10 @@ public:
 
 		static UScriptStruct* const AllowedStructTypes[] =
 		{
-			FPoseSearchQueryTrajectorySample::StaticStruct(),
-			FPoseSearchQueryTrajectory::StaticStruct(),
 			FAlphaBlendArgs::StaticStruct(),
+			FPoseSearchInteractionAvailability::StaticStruct(),
+			FPoseSearchQueryTrajectory::StaticStruct(),
+			FPoseSearchQueryTrajectorySample::StaticStruct(),
 		};
 
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();

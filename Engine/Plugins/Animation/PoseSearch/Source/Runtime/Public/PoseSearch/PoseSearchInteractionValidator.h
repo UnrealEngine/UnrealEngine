@@ -10,9 +10,9 @@ namespace UE::PoseSearch
 struct FInteractionIsland;
 
 // Experimental, this feature might be removed without warning, not for production use
-struct FInteractionValidator
+struct POSESEARCH_API FInteractionValidator
 {
-	explicit FInteractionValidator(UObject* AnimContext);
+	explicit FInteractionValidator(const UObject* AnimContext);
 	explicit FInteractionValidator(FInteractionIsland* InValidatingIsland);
 	~FInteractionValidator();
 

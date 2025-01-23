@@ -796,11 +796,11 @@ const FPoseHistoryEntry& FPoseHistory::GetEntry(int32 EntryIndex) const
 	return PoseData.Entries[EntryIndex];
 }
 
-void FPoseHistory::GenerateTrajectory(const UAnimInstance* AnimInstance, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling)
+void FPoseHistory::GenerateTrajectory(const UObject* AnimContext, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling)
 {
 	// @todo: Synchronize the FPoseSearchQueryTrajectorySample::AccumulatedSeconds of the generated trajectory with the FPoseHistoryEntry::AccumulatedSeconds of the captured poses
 	FPoseSearchTrajectoryData::FDerived TrajectoryDataDerived;
-	if (TrajectoryData.UpdateData(DeltaTime, AnimInstance, TrajectoryDataDerived, TrajectoryDataState))
+	if (TrajectoryData.UpdateData(DeltaTime, AnimContext, TrajectoryDataDerived, TrajectoryDataState))
 	{
 		UPoseSearchTrajectoryLibrary::InitTrajectorySamples(Trajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing, TrajectoryDataSampling, DeltaTime);
 		UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(Trajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity, TrajectoryDataSampling, DeltaTime);
@@ -811,13 +811,18 @@ void FPoseHistory::GenerateTrajectory(const UAnimInstance* AnimInstance, float D
 	}
 }
 
+void FPoseHistory::GenerateTrajectory(const UObject* AnimContext, float DeltaTime)
+{
+	GenerateTrajectory(AnimContext, DeltaTime, FPoseSearchTrajectoryData(), FPoseSearchTrajectoryData::FSampling());
+}
+
 void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
 {
 	if (!InTrajectory.Samples.IsEmpty())
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
 
-		// @todo: THIS IS NOT THREAD SAFE! in the context of multi character motion matching (UE_MT_SCOPED_WRITE_ACCESS will assert in case of improper usage)
+		// UE_MT_SCOPED_WRITE_ACCESS will assert in case of improper usage
 		Trajectory = InTrajectory;
 
 		TrajectorySpeedMultiplier = InTrajectorySpeedMultiplier;
@@ -997,6 +1002,20 @@ void FMemStackPoseHistory::Init(const IPoseHistory* InPoseHistory)
 {
 	check(InPoseHistory);
 	PoseHistory = InPoseHistory;
+}
+
+void FMemStackPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
+{
+	check(PoseHistory);
+	// FMemStackPoseHistory should never change the trajectory!
+	checkNoEntry();
+}
+
+void FMemStackPoseHistory::GenerateTrajectory(const UObject* AnimContext, float DeltaTime)
+{
+	check(PoseHistory);
+	// FMemStackPoseHistory should never change the trajectory!
+	checkNoEntry();
 }
 
 bool FMemStackPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const

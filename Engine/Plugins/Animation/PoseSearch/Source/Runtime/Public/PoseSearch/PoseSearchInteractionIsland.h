@@ -17,6 +17,13 @@ struct FInteractionIsland;
 
 // Experimental, this feature might be removed without warning, not for production use
 const FTransform& GetContextTransform(const UObject* AnimContext);
+
+// Experimental, this feature might be removed without warning, not for production use
+const USkeleton* GetContextSkeleton(const UObject* AnimContext);
+
+// Experimental, this feature might be removed without warning, not for production use
+const AActor* GetContextOwningActor(const UObject* AnimContext);
+
 // Experimental, this feature might be removed without warning, not for production use
 FVector GetContextLocation(const UObject* AnimContext);
 
@@ -27,7 +34,7 @@ struct FInteractionSearchContextBase
 	// add an array of structs instead of many arrays
 	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
 	// @todo: perhaps use the animnode of the pose history collector instead
-	TArray<const FAnimNode_PoseSearchHistoryCollector_Base*, TInlineAllocator<PreallocatedRolesNum>> HistoryCollectors;
+	TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
 	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;

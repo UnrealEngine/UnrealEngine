@@ -14,6 +14,75 @@
 /////////////////////////////////////////////////////
 // FAnimNode_PoseSearchHistoryCollector_Base
 
+// UE::PoseSearch::IPoseHistory interface
+bool FAnimNode_PoseSearchHistoryCollector_Base::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const
+{
+	return PoseHistory.GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ReferenceBoneIndexType, bExtrapolate);
+}
+
+bool FAnimNode_PoseSearchHistoryCollector_Base::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate) const
+{
+	return PoseHistory.GetCurveValueAtTime(Time, CurveName, OutCurveValue, bExtrapolate);
+}
+
+const FPoseSearchQueryTrajectory& FAnimNode_PoseSearchHistoryCollector_Base::GetTrajectory() const
+{
+	return PoseHistory.GetTrajectory();
+}
+
+void FAnimNode_PoseSearchHistoryCollector_Base::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
+{
+	PoseHistory.SetTrajectory(InTrajectory, InTrajectorySpeedMultiplier);
+}
+
+float FAnimNode_PoseSearchHistoryCollector_Base::GetTrajectorySpeedMultiplier() const
+{
+	return PoseHistory.GetTrajectorySpeedMultiplier();
+}
+
+bool FAnimNode_PoseSearchHistoryCollector_Base::IsEmpty() const
+{
+	return PoseHistory.IsEmpty();
+}
+
+const UE::PoseSearch::FBoneToTransformMap& FAnimNode_PoseSearchHistoryCollector_Base::GetBoneToTransformMap() const
+{
+	return PoseHistory.GetBoneToTransformMap();
+}
+
+const TConstArrayView<FName> FAnimNode_PoseSearchHistoryCollector_Base::GetCollectedCurves() const
+{
+	return PoseHistory.GetCollectedCurves();
+}
+
+int32 FAnimNode_PoseSearchHistoryCollector_Base::GetNumEntries() const
+{
+	return PoseHistory.GetNumEntries();
+}
+
+const UE::PoseSearch::FPoseHistoryEntry& FAnimNode_PoseSearchHistoryCollector_Base::GetEntry(int32 EntryIndex) const
+{
+	return PoseHistory.GetEntry(EntryIndex);
+}
+
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+void FAnimNode_PoseSearchHistoryCollector_Base::DebugDraw(const UWorld* World, FColor Color) const
+{
+	PoseHistory.DebugDraw(World, Color);
+}
+
+void FAnimNode_PoseSearchHistoryCollector_Base::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const
+{
+	PoseHistory.DebugDraw(AnimInstanceProxy, Color);
+}
+#endif
+// End of UE::PoseSearch::IPoseHistory interface
+
+void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UAnimInstance* InAnimInstance)
+{
+	GenerateTrajectory(InAnimInstance, InAnimInstance->GetDeltaSeconds());
+}
+
 void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	Super::Initialize_AnyThread(Context);
@@ -78,7 +147,7 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Update_AnyThread(const FAnimatio
 	
 	if (bGenerateTrajectory)
 	{
-		GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+		GenerateTrajectory(Context.AnimInstanceProxy->GetAnimInstanceObject(), Context.GetDeltaTime());
 	}
 	else
 	{
@@ -89,7 +158,7 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Update_AnyThread(const FAnimatio
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
 }
 
-void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UAnimInstance* InAnimInstance)
+void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UObject* AnimContext, float DeltaTime)
 {
 	if (bGenerateTrajectory && !bIsTrajectoryGeneratedBeforePreUpdate)
 	{
@@ -99,7 +168,7 @@ void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UAnimIn
 		TrajectoryDataSampling.NumPredictionSamples = TrajectoryPredictionCount;
 		TrajectoryDataSampling.SecondsPerPredictionSample = PredictionSamplingInterval;
 
-		PoseHistory.GenerateTrajectory(InAnimInstance, InAnimInstance->GetDeltaSeconds(), TrajectoryData, TrajectoryDataSampling);
+		PoseHistory.GenerateTrajectory(AnimContext, DeltaTime, TrajectoryData, TrajectoryDataSampling);
 
 		bIsTrajectoryGeneratedBeforePreUpdate = true;
 	}

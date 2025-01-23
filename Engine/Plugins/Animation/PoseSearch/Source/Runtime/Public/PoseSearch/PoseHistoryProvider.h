@@ -16,13 +16,13 @@ class POSESEARCH_API FPoseHistoryProvider : public UE::Anim::IGraphMessage
 	DECLARE_ANIMGRAPH_MESSAGE(FPoseHistoryProvider);
 
 public:
-	FPoseHistoryProvider(const FAnimNode_PoseSearchHistoryCollector_Base* InHistoryCollector) : PoseHistory(nullptr), HistoryCollector(InHistoryCollector) { }
+	FPoseHistoryProvider(const FAnimNode_PoseSearchHistoryCollector_Base* InHistoryCollector) : HistoryCollector(InHistoryCollector) { check(HistoryCollector); }
 	const IPoseHistory& GetPoseHistory() const;
+	
+	UE_DEPRECATED(5.6, "Use GetPoseHistory instead")
 	const FAnimNode_PoseSearchHistoryCollector_Base* GetHistoryCollector() const { return HistoryCollector; }
 
 private:
-	// delete after deleting FPoseHistoryProvider(const IPoseHistory& InPoseHistory)
-	const IPoseHistory* PoseHistory = nullptr;
 	const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
 };
 

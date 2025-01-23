@@ -17,19 +17,19 @@ namespace UE::PoseSearch
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionAvailability : public FPoseSearchInteractionAvailability
 {
-	FInteractionAvailability(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* InHistoryCollector)
+	FInteractionAvailability(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const IPoseHistory* InPoseHistory)
 		: FPoseSearchInteractionAvailability(InAvailability)
 		, PoseHistoryName(InPoseHistoryName)
-		, HistoryCollector(InHistoryCollector)
+		, PoseHistory(InPoseHistory)
 	{
 	}
 
 	FString GetPoseHistoryName() const;
-	const FAnimNode_PoseSearchHistoryCollector_Base* GetHistoryCollector(const UObject* AnimContext) const;
+	const IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
 
 private:
 	FName PoseHistoryName;
-	const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
+	const IPoseHistory* PoseHistory = nullptr;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -45,14 +45,14 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 	using Super::Find;
 	using Super::Reset;
 	
-	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector)
+	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const IPoseHistory* PoseHistory)
 	{
 		FInteractionAvailabilities& AnimContextAvailabilities = FindOrAdd(AnimContext);
 		for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 		{
 			if (Availability.Database || Availability.IsTagValid())
 			{
-				AnimContextAvailabilities.Emplace(Availability, PoseHistoryName, HistoryCollector);
+				AnimContextAvailabilities.Emplace(Availability, PoseHistoryName, PoseHistory);
 			}
 			// @todo: make this Warning less spammy and reenable it
 			//else
@@ -138,12 +138,12 @@ public:
 	// publishing FPoseSearchInteractionAvailability(s) for the requesting character (via AnimContext as UAnimInstance or UAnimNextComponent) 
 	// and getting the FPoseSearchInteractionBlueprintResult from the PREVIOUS Tick update
 	// containing the animation to play at what time, and the assigned role to partecipate in the selected interaction.
-	// Either a PoseHistoryName or a HistoryCollector are required to perform the associated motion matching searches
+	// Either a PoseHistoryName or a PoseHistory are required to perform the associated motion matching searches
 	// if bValidateResultAgainstAvailabilities is true, the result will be validated against the currently published availabilities,
 	// that could differ from the previous frame one for this AnimContext, and discarded if not valid within the context of the new availabilities
 	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
 		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
-		FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities);
+		FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
 	// returns and array containing all the other AnimContext(s) that the input AnimContext is currently interacting with
 	TArray<const UObject*> GetInteractingAnimContextsWith(const UObject* AnimContext) const;
@@ -173,7 +173,7 @@ private:
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
 	bool IsThereAnyAvailability() const;
-	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector);
+	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory);
 	void ResetAvailabilities();
 	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
 	void GenerateSearchContexts(UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;

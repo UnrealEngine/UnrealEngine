@@ -7,7 +7,7 @@ namespace UE::PoseSearch
 {
 #if ENABLE_ANIM_DEBUG
 
-FInteractionValidator::FInteractionValidator(UObject* AnimContext)
+FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 	: ValidatingAnimContext(AnimContext)
 	, ValidatingIsland(nullptr)
 {
@@ -24,15 +24,7 @@ FInteractionValidator::FInteractionValidator(UObject* AnimContext)
 		return;
 	}
 
-	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
-	if (!AnimInstance)
-	{
-		// @todo: implement AnimNext support (AnimContext is not an UAnimInstance)
-		unimplemented();
-		return;
-	}
-
-	const AActor* Actor = AnimInstance->GetOwningActor();
+	const AActor* Actor = GetContextOwningActor(AnimContext);
 	check(Actor);
 
 	const AActor* MainActor = ValidatingIsland->GetMainActor();
@@ -107,15 +99,7 @@ FInteractionValidator::~FInteractionValidator()
 		return;
 	}
 
-	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(ValidatingAnimContext);
-	if (!AnimInstance)
-	{
-		// @todo: implement AnimNext support (AnimContext is not an UAnimInstance)
-		unimplemented();
-		return;
-	}
-
-	const AActor* Actor = AnimInstance->GetOwningActor();
+	const AActor* Actor = GetContextOwningActor(ValidatingAnimContext);
 	check(Actor);
 
 	const AActor* MainActor = Island->GetMainActor();

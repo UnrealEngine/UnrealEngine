@@ -8,7 +8,7 @@
 #include "AnimNode_PoseSearchHistoryCollector.generated.h"
 
 USTRUCT(BlueprintInternalUseOnly)
-struct POSESEARCH_API FAnimNode_PoseSearchHistoryCollector_Base : public FAnimNode_Base
+struct POSESEARCH_API FAnimNode_PoseSearchHistoryCollector_Base : public FAnimNode_Base, public UE::PoseSearch::IPoseHistory
 {
 	GENERATED_BODY()
 
@@ -99,8 +99,33 @@ public:
 	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_Base interface
 
+	// UE::PoseSearch::IPoseHistory interface
+	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = UE::PoseSearch::RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = UE::PoseSearch::ComponentSpaceIndexType, bool bExtrapolate = false) const override;
+	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate = false) const override;
+	virtual const FPoseSearchQueryTrajectory& GetTrajectory() const override;
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
+	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
+	virtual float GetTrajectorySpeedMultiplier() const override;
+	virtual bool IsEmpty() const override;
+	virtual const UE::PoseSearch::FBoneToTransformMap& GetBoneToTransformMap() const override;
+	virtual const TConstArrayView<FName> GetCollectedCurves() const override;
+	virtual int32 GetNumEntries() const override;
+	virtual const UE::PoseSearch::FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
+
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	virtual void DebugDraw(const UWorld* World, FColor Color) const override;
+	virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override;
+#endif
+	// End of UE::PoseSearch::IPoseHistory interface
+
+	UE_DEPRECATED(5.6, "Use this::IPoseHistory interface instead")
 	const UE::PoseSearch::FPoseHistory& GetPoseHistory() const { return PoseHistory; }
+
+	UE_DEPRECATED(5.6, "Use this::IPoseHistory interface instead")
 	UE::PoseSearch::FPoseHistory& GetPoseHistory() { return PoseHistory; }
+	
+	UE_DEPRECATED(5.6, "Use this::IPoseHistory::GenerateTrajectory interface instead")
 	void GenerateTrajectory(const UAnimInstance* InAnimInstance);
 
 protected:

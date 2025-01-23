@@ -11,6 +11,7 @@
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "TraitInterfaces/IBlendStack.h"
@@ -98,6 +99,7 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		check(InstanceData);
 		FMotionMatchingState& MotionMatchingState = InstanceData->MotionMatchingState;
+		FPoseSearchInteractionBlueprintResult& MotionMatchingInteractionState = InstanceData->MotionMatchingInteractionState;
 
 		bool bNeedsReset = false;
 #if WITH_EDITOR
@@ -116,7 +118,8 @@ namespace UE::AnimNext
 		if (bNeedsReset)
 		{
 			MotionMatchingState.Reset();
-			
+			MotionMatchingInteractionState = FPoseSearchInteractionBlueprintResult();
+
 			// @todo: implement me!
 			//BlendStackBinding.ResetBlendStack();
 		}
@@ -148,104 +151,160 @@ namespace UE::AnimNext
 			}
 
 			MotionMatchingState.AdjustAssetTime(TimelinePosition);
+			MotionMatchingInteractionState.SelectedTime = TimelinePosition;
 		}
 
-		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
-		if (DatabasesToSearch.IsEmpty())
+		const UObject* AnimationAsset = nullptr;
+		float AssetTime = 0.f;
+		float WantedPlayRate = 1.f;
+		bool bLoop = false;
+		FVector BlendSpaceParameters = FVector::ZeroVector;
+
+		const UObject* AnimContext = nullptr;
+		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, No database assets provided for motion matching."));
+			AnimContext = ModuleInstance->GetObject();
+		}
+
+		const TArray<FPoseSearchInteractionAvailability>& Availabilities = SharedData->GetAvailabilities(Binding);
+		if (Availabilities.IsEmpty())
+		{
+			MotionMatchingInteractionState = FPoseSearchInteractionBlueprintResult();
 		}
 		else
 		{
-			const float DeltaTime = TraitState.GetDeltaTime();
-			const UObject* AnimContext = nullptr;
-			if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
-			{
-				AnimContext = ModuleInstance->GetObject();
-			}
+			// WIP motion matched interactions
+			CheckInteractionThreadSafety(AnimContext);
 
-			FFloatInterval PoseSearchPlayRate = SharedData->GetPlayRate(Binding);
-#if ENABLE_ANIM_DEBUG
-			bool bPoseSearchPlayRateEnabled = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
-			PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
-#endif // ENABLE_ANIM_DEBUG
+			// we're NOT providing the UMultiAnimAsset here, relying on the interaction subsystem to resolve the ContinuingProperties properly
+			FPoseSearchContinuingProperties ContinuingProperties;
+			ContinuingProperties.PlayingAsset = MotionMatchingInteractionState.SelectedAnimation; // GetAnimAsset();
+			ContinuingProperties.PlayingAssetAccumulatedTime = MotionMatchingInteractionState.SelectedTime;
 
-			UPoseSearchLibrary::UpdateMotionMatchingState(
-				AnimContext,
-				PoseHistory,
-				DatabasesToSearch,
-				DeltaTime,
-				SharedData->GetPoseJumpThresholdTime(Binding),
-				SharedData->GetPoseReselectHistory(Binding),
-				SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER,
-				PoseSearchPlayRate,
-				MotionMatchingState,
-				SharedData->GetNextUpdateInterruptMode(Binding),
-				SharedData->GetbShouldUseCachedChannelData(Binding)
-				// @todo: add debug drawing suport
-//#if ENABLE_ANIM_DEBUG
-//				, CVarAnimNodeMotionMatchingDrawQuery.GetValueOnAnyThread()
-//				, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread()
-//#endif // ENABLE_ANIM_DEBUG
-			);
+			MotionMatchingInteractionState = UPoseSearchInteractionLibrary::MotionMatchInteraction(Availabilities, AnimContext, ContinuingProperties, PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
+			check(MotionMatchingInteractionState.ActorRootTransforms.Num() == MotionMatchingInteractionState.ActorRootBoneTransforms.Num());
 		}
 
-		float DesiredPlayRate = MotionMatchingState.WantedPlayRate;
+		if (MotionMatchingInteractionState.SelectedAnimation)
+		{
+			if (!MotionMatchingInteractionState.bIsContinuingPoseSearch)
+			{
+				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingInteractionState.SelectedAnimation))
+				{
+					AnimationAsset = MultiAnimAsset->GetAnimationAsset(MotionMatchingInteractionState.Role);
+				}
+				else if (UAnimationAsset* SingleAnimAsset = Cast<UAnimationAsset>(MotionMatchingInteractionState.SelectedAnimation))
+				{
+					AnimationAsset = SingleAnimAsset;
+				}
+			}
+			AssetTime = MotionMatchingInteractionState.SelectedTime;
+			WantedPlayRate = MotionMatchingInteractionState.WantedPlayRate;
+			bLoop = MotionMatchingInteractionState.bLoop;
+			BlendSpaceParameters = MotionMatchingInteractionState.BlendParameters;
+
+			MotionMatchingState.Reset();
+		}
+		else
+		{
+			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
+			if (DatabasesToSearch.IsEmpty())
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, No database assets provided for motion matching."));
+			}
+			else
+			{
+				const float DeltaTime = TraitState.GetDeltaTime();
+				FFloatInterval PoseSearchPlayRate = SharedData->GetPlayRate(Binding);
+#if ENABLE_ANIM_DEBUG
+				bool bPoseSearchPlayRateEnabled = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
+				PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
+#endif // ENABLE_ANIM_DEBUG
+
+				UPoseSearchLibrary::UpdateMotionMatchingState(
+					AnimContext,
+					PoseHistory,
+					DatabasesToSearch,
+					DeltaTime,
+					SharedData->GetPoseJumpThresholdTime(Binding),
+					SharedData->GetPoseReselectHistory(Binding),
+					SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER,
+					PoseSearchPlayRate,
+					MotionMatchingState,
+					SharedData->GetNextUpdateInterruptMode(Binding),
+					SharedData->GetbShouldUseCachedChannelData(Binding)
+					// @todo: add debug drawing suport
+	//#if ENABLE_ANIM_DEBUG
+	//				, CVarAnimNodeMotionMatchingDrawQuery.GetValueOnAnyThread()
+	//				, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread()
+	//#endif // ENABLE_ANIM_DEBUG
+				);
+			}
+
+			const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+			if (bJumpToPose)
+			{
+				if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+				{
+					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+					{
+						AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
+						AssetTime = MotionMatchingState.CurrentSearchResult.AssetTime;
+						WantedPlayRate = MotionMatchingState.WantedPlayRate;
+						bLoop = SearchIndexAsset->IsLooping();
+						BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
+					}
+				}
+			}
+		}
+
+		float DesiredPlayRate = WantedPlayRate;
 #if ENABLE_ANIM_DEBUG
 		DesiredPlayRate = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : 1.0f;
 #endif // ENABLE_ANIM_DEBUG
 
-		const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
-		if (bJumpToPose)
+		if (AnimationAsset)
 		{
-			if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+			UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
+			NewGraphRequest.BlendArgs = SharedData->BlendArguments;
+
+			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset);
+			if(AnimationGraph != nullptr)
 			{
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+				// Create a default 'native data interface' payload via which we expect to communicate with the graph 
+				FInstancedStruct NewPayload;
+				// @TODO: Support asset->playload mapping in a more data-driven way
+				if (AnimationAsset->IsA<UBlendSpace>())
 				{
-					const UObject* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
+					NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
+					FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_BlendSpacePlayer>();
+					NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+
 					
-					UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
-					NewGraphRequest.BlendArgs = SharedData->BlendArguments;
+					NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
+					NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;
 
-					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset);
-					if(AnimationGraph != nullptr)
-					{
-						// Create a default 'native data interface' payload via which we expect to communicate with the graph 
-						FInstancedStruct NewPayload;
-						// @TODO: Support asset->playload mapping in a more data-driven way
-						if (AnimationAsset->IsA<UBlendSpace>())
-						{
-							NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
-							FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_BlendSpacePlayer>();
-							NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
-
-							const FVector BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
-							NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
-							NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;
-
-							NewNativeInterface.PlayRate = DesiredPlayRate;
-							NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-							NewNativeInterface.bLoop = SearchIndexAsset->IsLooping();
-						}
-						else
-						{
-							NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-							FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-							NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-							NewNativeInterface.PlayRate = DesiredPlayRate;
-							NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-							NewNativeInterface.Loop = SearchIndexAsset->IsLooping();
-						}
-
-						NewGraphRequest.GraphPayload.AddNative(MoveTemp(NewPayload));
-
-						IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, AnimationAsset, AnimationGraph, NewGraphRequest.GraphPayload);
-
-						NewGraphRequest.AnimationGraph = AnimationGraph;
-
-						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
-					}
+					NewNativeInterface.PlayRate = DesiredPlayRate;
+					NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+					NewNativeInterface.bLoop = bLoop;
 				}
+				else
+				{
+					NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+					FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+					NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+					NewNativeInterface.PlayRate = DesiredPlayRate;
+					NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+					NewNativeInterface.Loop = bLoop;
+				}
+
+				NewGraphRequest.GraphPayload.AddNative(MoveTemp(NewPayload));
+
+				IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, AnimationAsset, AnimationGraph, NewGraphRequest.GraphPayload);
+
+				NewGraphRequest.AnimationGraph = AnimationGraph;
+
+				BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
 			}
 		}
 
@@ -272,7 +331,6 @@ namespace UE::AnimNext
 						BlendSpacePayload->XAxisSamplePoint = SharedData->GetXAxisSamplePoint(Binding);
 						BlendSpacePayload->YAxisSamplePoint = SharedData->GetYAxisSamplePoint(Binding);
 					}
-
 					break;
 				}
 			}

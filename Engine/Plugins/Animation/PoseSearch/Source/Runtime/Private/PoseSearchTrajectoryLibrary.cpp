@@ -34,13 +34,15 @@ bool FPoseSearchTrajectoryData::UpdateData(
 	const ACharacter* Character = Cast<ACharacter>(Context);
 	if (!Character)
 	{
-		const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context);
-		if (!AnimInstance)
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context))
 		{
-			return false;
+			Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
 		}
-
-		Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
+		else if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(Context))
+		{
+			Character = Cast<ACharacter>(AnimNextComponent->GetOwner());
+		}
+		
 		if (!Character)
 		{
 			return false;
