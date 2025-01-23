@@ -168,6 +168,13 @@ public:
 	COREUOBJECT_API FOverriddenPropertySet* RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation);
 
 	/**
+	 * Restore some of the overridden state that is not necessarily restored by the CPFUO
+	 * (ex: bWasAdded come from the owner of the object and reinstantiating the object does not preserve it)
+	 * @param OldObject to old object to restore from the overridden state
+	 * @param NewObject the new object to restore to the overridden state */
+	COREUOBJECT_API void RestoreOverrideState(TNotNull<const UObject*> OldObject, TNotNull<UObject*> NewObject);
+
+	/**
 	 * Retrieve the overridden state for the specified object
 	 * @param Object to fetch the overridden properties
 	 * @return the overridden state if the object has overridable serialization enabled */

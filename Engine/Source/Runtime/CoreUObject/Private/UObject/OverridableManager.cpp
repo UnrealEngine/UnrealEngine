@@ -137,6 +137,17 @@ FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<U
 
 }
 
+void FOverridableManager::RestoreOverrideState(TNotNull<const UObject*> OldObject, TNotNull<UObject*> NewObject)
+{
+	if (const FOverriddenPropertySet* OldOverriddenProperties = GetOverriddenProperties(*OldObject))
+	{
+		if (FOverriddenPropertySet* NewOverriddenProperties = GetOverriddenProperties(*NewObject))
+		{
+			NewOverriddenProperties->RestoreOverriddenState(*OldOverriddenProperties);
+		}
+	}
+}
+
 EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
 {
 #if WITH_EDITORONLY_DATA

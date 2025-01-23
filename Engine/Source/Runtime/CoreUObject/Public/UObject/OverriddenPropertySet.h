@@ -422,6 +422,13 @@ public:
 	{
 		return Owner;
 	}
+
+	/**
+	 * Restore some of the overridden state that is not necessarily restored by the CPFUO
+	 * (ex: bWasAdded come from the owner of the object and reinstantiating the object does not preserve it)
+	 * @param FromOverriddenProperties overridable properties to restore from*/
+	void RestoreOverriddenState(const FOverriddenPropertySet& FromOverriddenProperties);
+
 protected:
 
 	FOverriddenPropertyNode& FindOrAddNode(FOverriddenPropertyNode& ParentPropertyNode, FOverriddenPropertyNodeID NodeID);

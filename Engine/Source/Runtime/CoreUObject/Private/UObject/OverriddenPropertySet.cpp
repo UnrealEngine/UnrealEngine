@@ -352,6 +352,11 @@ void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*,
 }
 
 
+void FOverriddenPropertySet::RestoreOverriddenState(const FOverriddenPropertySet& FromOverriddenProperties)
+{
+	bWasAdded = FromOverriddenProperties.bWasAdded;
+}
+
 //----------------------------------------------------------------------//
 // FOverriddenPropertySet
 //----------------------------------------------------------------------//
