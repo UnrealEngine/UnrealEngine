@@ -159,6 +159,8 @@ private:
 	FString ServerProject;
 	FString ServerPlatform;
 	FString BaseURI;
+	FString AbsProjectDir;
+	FString AbsEngineDir;
 	TDirectoryTree<FString> RemapDirectoriesTree;
 	mutable TArray<FString> HostAddrs;
 	mutable uint16 HostPort = 8558;

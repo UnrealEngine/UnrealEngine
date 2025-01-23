@@ -1071,6 +1071,9 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 
 void FStorageServerPlatformFile::InitializeAfterProjectFilePath()
 {
+	AbsEngineDir = FPaths::ConvertRelativePathToFull(FPlatformMisc::EngineDir());
+	AbsProjectDir = FPaths::ConvertRelativePathToFull(FPlatformMisc::ProjectDir());
+
 	InitializeConnection();
 
 	// optional debugging module depends on a valid Connection
@@ -1632,6 +1635,24 @@ bool FStorageServerPlatformFile::MakeStorageServerPath(const TCHAR* LocalFilenam
 		OutPath.Append(ServerProjectDirView);
 		OutPath.Append(LocalFilenameOrDirectoryView.RightChop(LocalProjectDirView.Len()));
 		bValid = true;
+	}
+	else
+	{
+		TStringBuilder<128> AbsPathBuilder;
+		FPathViews::ToAbsolutePath(LocalFilenameOrDirectoryView, AbsPathBuilder);
+		FStringView RelativePath;
+		if (FPathViews::TryMakeChildPathRelativeTo(AbsPathBuilder, AbsProjectDir, RelativePath))
+		{
+			OutPath.Append(ServerProjectDirView);
+			OutPath.Append(RelativePath);
+			bValid = true;
+		}
+		else if (FPathViews::TryMakeChildPathRelativeTo(AbsPathBuilder, AbsEngineDir, RelativePath))
+		{
+			OutPath.Append(ServerEngineDirView);
+			OutPath.Append(RelativePath);
+			bValid = true;
+		}
 	}
 
 	if (bValid)
