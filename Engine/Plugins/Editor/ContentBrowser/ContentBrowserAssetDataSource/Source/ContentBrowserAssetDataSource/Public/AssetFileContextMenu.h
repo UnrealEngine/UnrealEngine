@@ -160,7 +160,7 @@ private:
 	void ExecuteResetLocalizationId();
 
 	/** Handler for showing the cached list of localized texts stored in the package header */
-	void ExecuteShowLocalizationCache(const FString InPackageFilename);
+	void ExecuteShowLocalizationCache(const FAssetData InAsset, const FString InPackageFilename);
 
 	/** Handler for Export */
 	void ExecuteExport();
