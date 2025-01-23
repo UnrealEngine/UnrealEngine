@@ -5,6 +5,7 @@
 #include "DetailLayoutBuilder.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SUniformWrapPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -27,7 +28,10 @@ public:
 
 		OnValueChanged = InArgs._OnValueChanged;
 
-		const TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
+		const TSharedRef<SUniformWrapPanel> WrapPanel = SNew(SUniformWrapPanel)
+			.HAlign(HAlign_Fill)
+			.SlotPadding(FMargin(0.f, 0.f, 1.f, 1.f))
+			.NumColumnsOverride(3);
 
 		for (int32 Index = 0; Index < Enum->NumEnums() - 1; ++Index)
 		{
@@ -39,9 +43,8 @@ public:
 					, Enum->GetToolTipTextByIndex(Index));
 				Buttons.Add(NewButton);
 
-				HorizontalBox->AddSlot()
+				WrapPanel->AddSlot()
 					.VAlign(VAlign_Center)
-					.Padding(FMargin(1.f, 0.f))
 					[
 						NewButton
 					];
@@ -49,8 +52,10 @@ public:
 		}
 
 		ChildSlot
+			.HAlign(HAlign_Fill)
+			.Padding(FMargin(0.f, 3.f))
 			[
-				HorizontalBox
+				WrapPanel
 			];
 	}
 
@@ -79,7 +84,7 @@ protected:
 				})
 			[
 				SNew(SBox)
-				.WidthOverride(80.f)
+				.WidthOverride(90.f)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[

@@ -42,7 +42,7 @@ void SAvaStaggerTool::Construct(const FArguments& InArgs, const TWeakPtr<FAvaSta
 		[
 			SNew(SSeparator)
 			.ColorAndOpacity(FStyleColors::Dropdown)
-			.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+			.SeparatorImage(FAppStyle::Get().GetBrush(TEXT("WhiteBrush")))
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -112,7 +112,11 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 			.OnClicked(this, &SAvaStaggerTool::OnApplyButtonClick)
 			.IsEnabled_Lambda([this]()
 				{
-					return WeakTool.IsValid() && !WeakTool.Pin()->IsAutoAppying();
+					if (const TSharedPtr<FAvaStaggerTool> Tool = WeakTool.Pin())
+					{
+						return Tool->HasValidSelection() && !Tool->IsAutoAppying();
+					}
+					return false;
 				})
 		]
 		+ SHorizontalBox::Slot()
@@ -237,7 +241,8 @@ FText SAvaStaggerTool::GetSelectionToolTipText() const
 	return LOCTEXT("InvalidSelectionTooltip",
 		"Select at least two Sequencer outliner tracks containing a layer bar or at least two layer bars directly\n\n"
 		" - OR -\n\n"
-		"Select at least two Sequencer key frames");
+		"Select at least two Sequencer key frames\n\n"
+		"*NOTE* Order of selection matters! Tracks will be staggered in the order they were selected");
 }
 
 FSlateColor SAvaStaggerTool::GetSelectionTextColor() const

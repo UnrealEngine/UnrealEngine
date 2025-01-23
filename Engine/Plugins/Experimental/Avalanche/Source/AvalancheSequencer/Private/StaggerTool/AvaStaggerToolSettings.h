@@ -16,6 +16,11 @@ enum class EAvaSequencerStaggerStartPosition : uint8
 	/** Sequence placement will begin at the current position of the playhead */
 	Playhead = 2,
 
+	/** Sequence placement will begin at the start of the playback range */
+	PlaybackRange = 3,
+	/** Sequence placement will begin at the start of the selection range */
+	SelectionRange = 4,
+
 	Default = FirstSelected UMETA(hidden)
 };
 
@@ -24,10 +29,8 @@ enum class EAvaSequencerStaggerDistribution : uint8
 {
 	/** Sequences placed one after the other */
 	Increment = 0,
-	/** Sequences placed one before the other */
-	Decrement = 1,
 	/** Sequences spaced out between a range */
-	Range = 2,
+	Range = 1,
 	/** Sequences randomly distributed in range */
 	Random = 255,
 

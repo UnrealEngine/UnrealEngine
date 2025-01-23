@@ -89,8 +89,10 @@ private:
 
 	void CacheOriginalElements();
 
-	FFrameNumber FindFirstStaggerPoint(const TArrayView<FStaggerLayerBarElement>& InStaggerElements, const TRange<FFrameNumber>& InRange) const;
-	FFrameNumber FindFirstStaggerPoint(const TArrayView<FStaggerKeyFrameElement>& InStaggerElements, const TRange<FFrameNumber>& InRange) const;
+	FFrameNumber FindFirstStaggerPoint(const TArrayView<FStaggerLayerBarElement>& InStaggerElements
+		, const TRange<FFrameNumber>& InRange) const;
+	FFrameNumber FindFirstStaggerPoint(const TArrayView<FStaggerKeyFrameElement>& InStaggerElements
+		, const TRange<FFrameNumber>& InRange) const;
 
 	TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel>> GatherAllSelectedLayerBars() const;
 
@@ -136,4 +138,6 @@ private:
 	// Cached values at the start of auto-updating
 	TArray<FStaggerLayerBarElement> OriginalLayerBarElements;
 	TArray<FStaggerKeyFrameElement> OriginalKeyFrameElements;
+
+	FRandomStream RandomStream;
 };

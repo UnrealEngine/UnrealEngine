@@ -45,41 +45,27 @@ void FAvaStaggerToolSettingsDetailsCustomization::CustomizeDetails(IDetailLayout
 	AddDistributionRow(DistributionPropertyRow, DistributionProperty.ToSharedRef());
 
 	IDetailPropertyRow& RandomSeedPropertyRow = OptionsCategory.AddProperty(RandomSeedProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetRandomSeedPropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetRandomSeedPropertyVisibility));
 	AddRandomSeedRow(RandomSeedPropertyRow, RandomSeedProperty.ToSharedRef());
 
 	IDetailPropertyRow& RangePropertyRow = OptionsCategory.AddProperty(RangeProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetRangePropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetRangePropertyVisibility));
 	AddRangeRow(RangePropertyRow, RangeProperty.ToSharedRef());
 
 	IDetailPropertyRow& CustomRangePropertyRow = OptionsCategory.AddProperty(CustomRangeProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetCustomRangePropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetCustomRangePropertyVisibility));
 	AddCustomIntSpinBoxRow(CustomRangePropertyRow, CustomRangeProperty.ToSharedRef());
 
 	IDetailPropertyRow& StartPositionPropertyRow = OptionsCategory.AddProperty(StartPositionProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetStartPositionPropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetStartPositionPropertyVisibility));
 	AddStartPositionRow(StartPositionPropertyRow, StartPositionProperty.ToSharedRef());
 
-	IDetailPropertyRow& OperationPointPropertyRow = OptionsCategory.AddProperty(OperationPointProperty);
+	IDetailPropertyRow& OperationPointPropertyRow = OptionsCategory.AddProperty(OperationPointProperty)
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetOperationPointPropertyVisibility));
 	AddOperationPointRow(OperationPointPropertyRow, OperationPointProperty.ToSharedRef());
 
 	IDetailPropertyRow& IntervalPropertyRow = OptionsCategory.AddProperty(IntervalProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetIntervalPropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetIntervalPropertyVisibility));
 	AddCustomIntSpinBoxRow(IntervalPropertyRow, IntervalProperty.ToSharedRef());
 
 	IDetailPropertyRow& ShiftPropertyRow = OptionsCategory.AddProperty(ShiftProperty);
@@ -91,16 +77,10 @@ void FAvaStaggerToolSettingsDetailsCustomization::CustomizeDetails(IDetailLayout
 	OptionsCategory.AddProperty(UseCurveProperty);
 
 	OptionsCategory.AddProperty(CurveProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetCurvePropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetCurvePropertyVisibility));
 
 	IDetailPropertyRow& CurveOffsetPropertyRow = OptionsCategory.AddProperty(CurveOffsetProperty)
-		.Visibility(
-			TAttribute<EVisibility>::Create(
-				TAttribute<EVisibility>::FGetter::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetCurveOffsetPropertyVisibility)
-			));
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &FAvaStaggerToolSettingsDetailsCustomization::GetCurveOffsetPropertyVisibility));
 	AddCustomFloatSpinBoxRow(CurveOffsetPropertyRow, CurveOffsetProperty.ToSharedRef());
 }
 
@@ -183,14 +163,25 @@ EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetCustomRangePropertyV
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetStartPositionPropertyVisibility() const
 {
 	const EAvaSequencerStaggerDistribution TypeValue = GetDistributionPropertyValue();
-	return (TypeValue != EAvaSequencerStaggerDistribution::Range)
+	return (TypeValue != EAvaSequencerStaggerDistribution::Range && TypeValue != EAvaSequencerStaggerDistribution::Random)
 		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetOperationPointPropertyVisibility() const
 {
-	return (WeakTool.IsValid() && WeakTool.Pin()->IsLayerBarSelection())
-		? EVisibility::Visible : EVisibility::Collapsed;
+	// Keyframes have no range to use
+	if (WeakTool.IsValid() && !WeakTool.Pin()->IsLayerBarSelection())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	const EAvaSequencerStaggerDistribution DistributionValue = GetDistributionPropertyValue();
+	if (DistributionValue == EAvaSequencerStaggerDistribution::Random)
+	{
+		return EVisibility::Collapsed;
+	}
+
+	return EVisibility::Visible;
 }
 
 template<typename InValueType>
