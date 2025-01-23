@@ -279,6 +279,10 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "APK Packaging")
 	TEnumAsByte<EAndroidScreenOrientation::Type> Orientation;
 
+	// Minimum supported aspect ratio (width / height). Android will automatically letterbox application on devices with smaller aspect ratio
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "APK Packaging", Meta = (DisplayName = "Minimum supported aspect ratio."))
+	float MinAspectRatio;
+
 	// Maximum supported aspect ratio (width / height). Android will automatically letterbox application on devices with bigger aspect ratio
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "APK Packaging", Meta = (DisplayName = "Maximum supported aspect ratio."))
 	float MaxAspectRatio;

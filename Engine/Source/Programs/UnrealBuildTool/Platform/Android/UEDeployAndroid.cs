@@ -2668,10 +2668,15 @@ namespace UnrealBuildTool
 			string VersionDisplayName = GetVersionDisplayName(bIsEmbedded);
 			string DepthBufferPreference;
 			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "DepthBufferPreference", out DepthBufferPreference);
+			float MinAspectRatioValue;
+			if (!Ini.TryGetValue("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "MinAspectRatio", out MinAspectRatioValue))
+			{
+				MinAspectRatioValue = 0.0f;
+			}
 			float MaxAspectRatioValue;
 			if (!Ini.TryGetValue("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "MaxAspectRatio", out MaxAspectRatioValue))
 			{
-				MaxAspectRatioValue = 2.1f;
+				MaxAspectRatioValue = 2.4f;
 			}
 			string Orientation = ConvertOrientationIniValue(GetOrientation(Arch));
 			bool EnableFullScreen;
@@ -2880,6 +2885,18 @@ namespace UnrealBuildTool
 				// work around scoped storage for non-distribution for SDK 29; add to ExtraApplicationNodeTags if you need it for distribution
 				Text.AppendLine("\t				android:requestLegacyExternalStorage=\"true\"");
 			}
+
+			// Max supported aspect ratio
+			string MaxAspectRatioString = MaxAspectRatioValue.ToString("f", System.Globalization.CultureInfo.InvariantCulture);
+			if (TargetSDKVersion >= 29)
+			{
+				if(MinAspectRatioValue > 0.0)
+				{
+					string MinAspectRatioString = MinAspectRatioValue.ToString("f", System.Globalization.CultureInfo.InvariantCulture);
+					Text.AppendLine(String.Format("\t\t\tandroid:minAspectRatio=\"{0}\"", MinAspectRatioString));
+				}
+				Text.AppendLine(String.Format("\t\t\tandroid:maxAspectRatio=\"{0}\"", MaxAspectRatioString));
+			}
 			Text.AppendLine("\t             android:hasCode=\"true\">");
 			if (bShowLaunchImage)
 			{
@@ -3076,8 +3093,6 @@ namespace UnrealBuildTool
 			Text.AppendLine("\t\t\t</intent-filter>");
 			Text.AppendLine("\t\t</receiver>");
 
-			// Max supported aspect ratio
-			string MaxAspectRatioString = MaxAspectRatioValue.ToString("f", System.Globalization.CultureInfo.InvariantCulture);
 			Text.AppendLine(String.Format("\t\t<meta-data android:name=\"android.max_aspect\" android:value=\"{0}\" />", MaxAspectRatioString));
 
 			Text.AppendLine("\t</application>");
