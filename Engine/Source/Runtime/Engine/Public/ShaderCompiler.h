@@ -976,7 +976,7 @@ private:
 	bool bIsEngineLoopInitialized;
 
 	/** Interface to the build distribution controller (XGE/SN-DBS) */
-	IDistributedBuildController* BuildDistributionController;
+	IDistributedBuildController* BuildDistributionController = nullptr;
 
 	/** Opt out of material shader compilation and instead place an empty shader map. */
 	bool bNoShaderCompilation;

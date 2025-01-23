@@ -75,7 +75,10 @@ namespace XGEControllerVariables
 			[](IConsoleVariable* /*CVar*/) -> void
 			{
 				// If XGE has changed its support for local workers, notify shader compiling manager in case local shader compiling thread must be spun up.
-				GShaderCompilingManager->OnDistributedShaderCompilingChanged();
+				if (GShaderCompilingManager)
+				{
+					GShaderCompilingManager->OnDistributedShaderCompilingChanged();
+				}
 			}
 		),
 		ECVF_Default); // This can be flipped any time XGEControlWorker is restarted
