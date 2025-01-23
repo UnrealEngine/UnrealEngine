@@ -8,7 +8,6 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Net/Core/Trace/NetTrace.h"
-#include <atomic>
 
 namespace UE::Net::Private
 {
@@ -18,7 +17,7 @@ namespace UE::Net::Private
 	 * Each split NetBlob will reserve unique sequence numbers for all of its parts. If there are multiple ReplicationSystems sharing the atomic adds relatively little growing of the sequence numbers.
 	 * Splitting blobs is a special case mainly used to enable replicating very large objects.
 	 */
-	static std::atomic<uint32> PartialNetBlobGlobalSequenceNumber;
+	static uint32 PartialNetBlobGlobalSequenceNumber;
 }
 
 namespace UE::Net
@@ -278,7 +277,8 @@ void FPartialNetBlob::SplitPayload(const FPartialNetBlob::FPayloadSplitParams& S
 	OutPartialBlobs.Reserve(OutPartialBlobs.Num() + int32(PartialBlobCount));
 	
 	// Reserve sequence numbers for all parts. 
-	uint32 SequenceNumber = Private::PartialNetBlobGlobalSequenceNumber.fetch_add(PartialBlobCount, std::memory_order_relaxed);
+	uint32 SequenceNumber = Private::PartialNetBlobGlobalSequenceNumber;
+	Private::PartialNetBlobGlobalSequenceNumber += PartialBlobCount;
 
 	uint32 PayloadBitOffset = 0U;
 

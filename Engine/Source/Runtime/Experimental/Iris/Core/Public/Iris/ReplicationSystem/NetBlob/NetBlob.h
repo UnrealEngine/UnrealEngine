@@ -7,7 +7,6 @@
 #include "Containers/ArrayView.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
-#include <atomic>
 
 namespace UE::Net
 {
@@ -163,7 +162,7 @@ protected:
 	FQuantizedBlobState QuantizedBlobState;
 
 private:
-	mutable std::atomic<int32> RefCount;
+	mutable int32 RefCount;
 };
 
 /**

@@ -4,7 +4,6 @@
 
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
-#include <atomic>
 
 namespace UE::Net
 {
@@ -107,7 +106,7 @@ struct FReplicationProtocol
 	// Selected traits from the ReplicationStateDescriptors that might be handy to cache in the protocol.
 	EReplicationProtocolTraits ProtocolTraits;
 
-	mutable std::atomic<int32> RefCount;
+	mutable int32 RefCount;
 };
 
 }
