@@ -38,6 +38,7 @@
 #include "InterchangeTextureLightProfileFactoryNode.h"
 #include "InterchangeVariantSetNode.h"
 #include "StaticMeshOperations.h"
+#include "Nodes/InterchangeSourceNode.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/ConsoleManager.h"
@@ -228,6 +229,17 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 			return false;
 		}
 
+	}
+
+	{
+		// File Creator Meta Data Information
+		if (UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&BaseNodeContainer))
+		{
+			using namespace UE::Interchange;
+			SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey(), DatasmithScene->GetVendor());
+			SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey(), DatasmithScene->GetProductName());
+			SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey(), DatasmithScene->GetProductVersion());
+		}
 	}
 
 	// Add container for static mesh's additional data
