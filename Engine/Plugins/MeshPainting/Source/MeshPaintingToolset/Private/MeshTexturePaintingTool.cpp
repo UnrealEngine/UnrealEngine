@@ -246,10 +246,11 @@ void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 		UMeshComponent* FirstSelectedComponent = SelectedMeshComponents.IsValidIndex(0) ? SelectedMeshComponents[0] : nullptr;
 		if (MeshPaintingSubsystem->bNeedsRecache || (PaintableTextures.Num() > 0 && GetSelectedPaintTexture(FirstSelectedComponent) == nullptr))
 		{
+			ClearAllTextureOverrides();
+
 			CacheSelectionData();
 			CacheTexturePaintData();
 
-			ClearAllTextureOverrides();
 			SetAllTextureOverrides();
 		}
 	}
