@@ -23,6 +23,8 @@ namespace AutoRTFM
 
 FTransaction::FTransaction(FContext* Context)
     : Context(Context)
+	, CommitTasks(Context->GetTaskPool())
+	, AbortTasks(Context->GetTaskPool())
 {
 }
 
@@ -105,13 +107,9 @@ void FTransaction::AbortWithoutThrowing()
     CommitTasks.Reset();
 
     Undo();
-	AbortTasks.ForEachBackward([&](TTask<void()>& Task)
+	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
     { 
-        // Call and then reset each of the tasks in reverse order.
-        // This ensures that the task and its destructor are called in reverse chronological order,
-        // which is important if the function has captures with non-trivial destructors.
         Task();
-        Task.Reset();
     });
 
     if (IsNested())
@@ -284,11 +282,9 @@ bool FTransaction::AttemptToCommitOuterNest()
 
     AbortTasks.Reset();
 
-
-    CommitTasks.ForEachForward([] (TTask<void()>& Task)
+    CommitTasks.RemoveEachForward([] (TTask<void()>& Task)
     { 
         Task();
-        Task.Reset();
     });
 
     return true;

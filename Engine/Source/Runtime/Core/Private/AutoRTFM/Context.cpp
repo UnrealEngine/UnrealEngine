@@ -666,10 +666,11 @@ void FContext::Reset()
 
 	CurrentThreadId = FPlatformTLS::InvalidTlsSlot;
 	Stack = {};
-    CurrentTransaction = nullptr;
+	CurrentTransaction = nullptr;
 	CurrentNest = nullptr;
-    Status = EContextStatus::Idle;
+	Status = EContextStatus::Idle;
 	StackLocalInitializerDepth = 0;
+	TaskPool.Reset();
 }
 
 void FContext::Throw()

@@ -2,405 +2,377 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/BitArray.h"
+#include "AutoRTFM/Utils.h"
+#include "BlockAllocator.h"
 #include "Containers/Map.h"
-#include "Utils.h"
+#include "HAL/Platform.h"
+#include "Misc/CoreMiscDefines.h"
+#include "Templates/UnrealTemplate.h"
+#include <cstddef>
 
 namespace AutoRTFM
 {
 
-template<typename T> class TBackwards final
+// A sequential linked-list of tasks, with the ability to tag some tasks with a
+// key. Those tagged with a key can be removed from the list in LIFO order
+// (stack-like).
+// Tasks can be traversed bi-directionally.
+//
+// Template parameters:
+// Task            - the task data type
+// Key             - the data type used as a key for push / pop.
+// InlineTaskCount - the number of tasks that can be allocated before a performing heap allocations.
+template<typename TaskType, typename KeyType = const void*, size_t InlineTaskCount = 256>
+class TTaskArray
 {
-	T& Obj;
-public:
-	TBackwards(T& Obj) : Obj(Obj) {}
-	auto begin() { return Obj.rbegin(); }
-	auto end() { return Obj.rend(); }
-};
-
-template<typename InKeyType, typename InValType>
-struct TTaskArrayKeyValuePair
-{
-	InKeyType Key;
-	InValType Val;
-
-	TTaskArrayKeyValuePair() = default;
-	TTaskArrayKeyValuePair(const InKeyType& Key, const InValType& Val) : Key(Key), Val(Val) {}
-	TTaskArrayKeyValuePair(InKeyType&& Key, InValType&& Val) : Key(MoveTemp(Key)), Val(MoveTemp(Val)) {}
-};
-
-template<typename InElementType>
-class TTaskArray final
-{
-	using SKey = const void*;
-
-	struct FBitMaskPerKeyType 
+	// A task entry used by the array and pool.
+	// Holds an intrusive linked list as well as the task.
+	class FEntry
 	{
-		TBitArray<> Bits;
-		int32 InitialIndex = 0;
+	public:
+		// The next task in the sequential list.
+		FEntry* Next = nullptr;
+		// The previous task in the sequential list.
+		FEntry* Prev = nullptr;
 
-		void RemoveFirst()
+		// Returns a reference to the task.
+		TaskType& Task()
 		{
-			checkSlow(InitialIndex < Bits.Num());
-			InitialIndex++;
+			return *reinterpret_cast<TaskType*>(TaskData);
 		}
 
-		void RemoveLast()
+		// Unlinks this entry from the doubly-linked list, updating the provided
+		// head and tail pointers as necessary.
+		void Unlink(FEntry*& ListHead, FEntry*& ListTail)
 		{
-			checkSlow(InitialIndex < Bits.Num());
-			Bits.SetNumUninitialized(Bits.Num() - 1);
+			if (ListHead == this) { ListHead = Next; }
+			if (ListTail == this) { ListTail = Prev; }
+			if (Next) { Next->Prev = Prev; }
+			if (Prev) { Prev->Next = Next; }
+			Next = nullptr;
+			Prev = nullptr;
 		}
 
-		bool BitAt(int32 Index) const
+		// Links this entry to the doubly-linked list's tail pointer.
+		// This entry must be unlinked before calling.
+		void Link(FEntry*& ListHead, FEntry*& ListTail)
 		{
-			return Bits[InitialIndex + Index];
+			ASSERT(Next == nullptr && Prev == nullptr);
+			if (!ListHead)
+			{
+				ListHead = this;
+			}
+			Prev = ListTail;
+			if (Prev)
+			{
+				Prev->Next = this;
+			}
+			ListTail = this;
 		}
-
-		int32 Num() const
-		{
-			return Bits.Num() - InitialIndex;
-		}
-
-		bool IsEmpty() const
-		{
-			return InitialIndex == Bits.Num();
-		}
+	private:
+		alignas(alignof(TaskType)) std::byte TaskData[sizeof(TaskType)];
 	};
 
-	using PairType = TTaskArrayKeyValuePair<SKey*, InElementType*>;
-
-	struct FInternalArray final
+public:
+	// A pool of reusable tasks that can be shared between transactions.
+	class FPool
 	{
-		using IsKeyedArrayType = TBitArray<>;
-		using KeyArrayType = TArray<SKey>;
-		using ElementArrayType = TArray<InElementType>;
-		using SizeType = typename ElementArrayType::SizeType;
+	public:
+		// Constructor
+		FPool() = default;
 
-		// This iterator is just a zip of the data structures that make up the array.
-		template<typename IsKeyedIterType, typename KeyIterType, typename ElementIterType> struct TIterator final
+		// Acquires a new FEntry from the task pool, forward-constructing the task with Task.
+		template<typename TaskParam>
+		FEntry* TakeTask(TaskParam&& Task)
 		{
-			explicit TIterator(IsKeyedIterType IsKeyedIter, KeyIterType KeyIter, ElementIterType ElementIter) :
-				IsKeyedIter(IsKeyedIter), KeyIter(KeyIter), ElementIter(ElementIter) {}
-
-			PairType operator*() const
+			FEntry* Entry = nullptr;
+			if (FreeEntries)
 			{
-				SKey* const Key = (*IsKeyedIter) ? &*KeyIter : nullptr;
-				return PairType(Key, &*ElementIter);
+				// Take from the free list.
+				Entry = FreeEntries;
+				FreeEntries = Entry->Next;
+				Entry->Prev = nullptr;
+				Entry->Next = nullptr;
+			}
+			else
+			{
+				// Free list is empty. Allocate another entry.
+				Entry = Allocator.template New<FEntry>();
+				NumAllocated++;
 			}
 
-			TIterator& operator++()
+			// Move the task into the entry.
+			new (&Entry->Task()) TaskType(Forward<TaskParam>(Task));
+
+			ASSERT(NumInUse < NumAllocated);
+			NumInUse++;
+
+			return Entry;
+		}
+
+		// Destructs the entry's Task and returns the entry back to the pool so
+		// it can be reused.
+		// Entry must be unlinked before calling.
+		void ReturnTask(FEntry* Entry)
+		{
+			// Destruct the task
+			Entry->Task().~TaskType();
+
+			// Place the entry onto the free list
+			Entry->Prev = nullptr;
+			Entry->Next = FreeEntries;
+			FreeEntries = Entry;
+
+			ASSERT(NumInUse > 0);
+			NumInUse--;
+		}
+
+		// Destructs each entry's Task and returns the linked list of entries
+		// back to the pool so they can be reused.
+		void ReleaseTasks(FEntry* List)
+		{
+			if (UNLIKELY(!List))
 			{
-				// We only bump the key iterator if we are currently on a keyed iterator!
-				if (*IsKeyedIter)
-				{
-					++KeyIter;
-				}
-				++IsKeyedIter;
-				++ElementIter;
-				return *this;
+				return;
 			}
 
-			bool operator==(const TIterator& Other) const
+			// Walk the list to destruct each of the tasks.
+			size_t ListCount = 0;
+			for (FEntry* Entry = List; Entry; Entry = Entry->Next)
 			{
-				return !(*this != Other);
+				// Destruct the task
+				Entry->Task().~TaskType();
+				ListCount++;
 			}
 
-			bool operator!=(const TIterator& Other) const
-			{
-				return (Other.IsKeyedIter != IsKeyedIter) || (Other.KeyIter != KeyIter) || (Other.ElementIter != ElementIter);
-			}
+			// Link the entries onto the free list.
+			List->Prev = nullptr;
+			List->Next = FreeEntries;
+			FreeEntries = List;
 
-		private:
-			IsKeyedIterType IsKeyedIter;
-			KeyIterType KeyIter;
-			ElementIterType ElementIter;
-		};
-
-		IsKeyedArrayType IsKeyed;
-		KeyArrayType Keys;
-		ElementArrayType Elements;
-		
-		void Add(const SKey Key, const InElementType& Element)
-		{
-			IsKeyed.Add(true);
-			Keys.Add(Key);
-			Elements.Add(Element);
+			ASSERT(NumInUse >= ListCount);
+			NumInUse -= ListCount;
 		}
 
-		void Add(const SKey Key, InElementType&& Element)
-		{
-			IsKeyed.Add(true);
-			Keys.Add(Key);
-			Elements.Add(MoveTemp(Element));
-		}
-
-		void Add(const InElementType& Element)
-		{
-			IsKeyed.Add(false);
-			Elements.Add(Element);
-		}
-
-		void Add(InElementType&& Element)
-		{
-			IsKeyed.Add(false);
-			Elements.Add(MoveTemp(Element));
-		}
-
-		bool IsEmpty() const
-		{
-			const bool bResult = Elements.IsEmpty();
-			ASSERT(bResult == IsKeyed.IsEmpty());
-			return bResult;
-		}
-
-		SizeType Num() const
-		{
-			const SizeType Num = Elements.Num();
-			ASSERT(Num == IsKeyed.Num());
-			return Num;
-		}
-
+		// Frees the memory allocated for the task list.
+		// No tasks can be in use when calling.
 		void Reset()
 		{
-			IsKeyed.Reset();
-			Keys.Reset();
-			Elements.Reset();
+			ASSERT(NumInUse == 0);
+			Allocator.FreeAll();
+			NumAllocated = 0;
+			FreeEntries = nullptr;
 		}
 
-		using FIterator = TIterator<IsKeyedArrayType::FIterator, typename KeyArrayType::RangedForIteratorType, typename ElementArrayType::RangedForIteratorType>;
-		using FConstIterator = TIterator<IsKeyedArrayType::FConstIterator, typename KeyArrayType::RangedForConstIteratorType, typename ElementArrayType::RangedForConstIteratorType>;
-		using FReverseIterator = TIterator<IsKeyedArrayType::FReverseIterator, typename KeyArrayType::RangedForReverseIteratorType, typename ElementArrayType::RangedForReverseIteratorType>;
-		using FConstReverseIterator = TIterator<IsKeyedArrayType::FConstReverseIterator, typename KeyArrayType::RangedForConstReverseIteratorType, typename ElementArrayType::RangedForConstReverseIteratorType>;
-		
-		FIterator begin() { return TIterator(IsKeyed.begin(), Keys.begin(), Elements.begin()); }
-		FIterator end() { return TIterator(IsKeyed.end(), Keys.end(), Elements.end()); }
+		// Returns the number of tasks allocated.
+		size_t GetNumAllocated() const { return NumAllocated; }
 
-		FConstIterator begin() const { return TIterator(IsKeyed.begin(), Keys.begin(), Elements.begin()); }
-		FConstIterator end() const { return TIterator(IsKeyed.end(), Keys.end(), Elements.end()); }
+		// Returns the number of tasks currently in use (not returned).
+		size_t GetNumInUse() const { return NumInUse; }
 
-		FReverseIterator rbegin() { return TIterator(IsKeyed.rbegin(), Keys.rbegin(), Elements.rbegin()); }
-		FReverseIterator rend() { return TIterator(IsKeyed.rend(), Keys.rend(), Elements.rend()); }
+	private:
+		UE_NONCOPYABLE(FPool);
 
-		FConstReverseIterator rbegin() const { return TIterator(IsKeyed.rbegin(), Keys.rbegin(), Elements.rbegin()); }
-		FConstReverseIterator rend() const { return TIterator(IsKeyed.rend(), Keys.rend(), Elements.rend()); }
+		static constexpr size_t AllocatorInlineSize = InlineTaskCount * sizeof(TaskType);
+		static constexpr size_t AllocatorAlignment = std::max<size_t>(alignof(TaskType), alignof(void*));
+
+		TBlockAllocator<AllocatorInlineSize, AllocatorAlignment> Allocator;
+		FEntry* FreeEntries = nullptr;
+
+		// Number of entries allocated
+		size_t NumAllocated = 0;
+		// Number of entries currently in use
+		size_t NumInUse = 0;
 	};
 
-public:
-	TTaskArray() = default;
+	// Constructor. TaskPool is used to allocate new tasks.
+	TTaskArray(FPool& TaskPool) : Pool{TaskPool}
+	{}
 
-    bool IsEmpty() const { return Latest.IsEmpty() && Stash.IsEmpty(); }
-
-    void Add(InElementType&& Value)
-    {
-		Latest.Add(MoveTemp(Value));
-    }
-
-	void Add(const InElementType& Value)
+	// Destructor. Returns all allocated tasks to the pool.
+	~TTaskArray()
 	{
-		Latest.Add(Value);
+		Reset();
 	}
 
-	void AddKeyed(SKey Key, InElementType&& Value)
-    {
-		ASSERT(Key != SKey{});
-		Latest.Add(MoveTemp(Key), MoveTemp(Value));
-		BitMasksPerKey.FindOrAdd(Key).Bits.Add(false);
-    }
-
-	void AddKeyed(SKey Key, const InElementType& Value)
-    {
-		ASSERT(Key != SKey{});
-		Latest.Add(MoveTemp(Key), Value);
-		BitMasksPerKey.FindOrAdd(Key).Bits.Add(false);
-    }
-
-	bool DeleteKey(SKey Key)
+	// Returns all allocated tasks to the pool.
+	void Reset()
 	{
-		ASSERT(Key != SKey{});
-
-		FBitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(Key);
-
-		if (UNLIKELY(nullptr == KeyedElement))
-		{
-			return false;
-		}
-
-		return KeyedElement->Bits.FindAndSetLastZeroBit() >= KeyedElement->InitialIndex;
+		Pool.ReleaseTasks(Head);
+		Head = nullptr;
+		Tail = nullptr;
+		Keyed.Empty();
+		Count = 0;
 	}
 
-	bool DeleteAllMatchingKeys(SKey Key)
+	// Adds the unkeyed task to the end of the array.
+	template<typename TaskParamType>
+	void Add(TaskParamType&& Task)
 	{
-		ASSERT(Key != SKey{});
-
-		FBitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(Key);
-
-		if (UNLIKELY(nullptr == KeyedElement))
-		{
-			return false;
-		}
-
-		if (KeyedElement->Num() == 0)
-		{
-			return false;
-		}
-
-		KeyedElement->Bits.SetRange(KeyedElement->InitialIndex, KeyedElement->Num(), true);
-		return true;
+		FEntry* Entry = Pool.TakeTask(Forward<TaskParamType>(Task));
+		Entry->Link(Head, Tail);
+		Count++;
 	}
 
-    void AddAll(TTaskArray&& Other)
-    {
-        Canonicalize();
+	// Adds the keyed task to the end of the array.
+	template<typename TaskParamType>
+	void AddKeyed(KeyType Key, TaskParamType&& Task)
+	{
+		Add(Forward<TaskParamType>(Task));
+		Keyed.FindOrAdd(Key).Add(Tail);
+	}
 
-        for (FInternalArray& StashedVectorBox : Other.Stash)
-        {
-            Stash.Push(MoveTemp(StashedVectorBox));
-        }
-        Other.Stash.Reset();
-
-        if (!Other.Latest.IsEmpty())
-        {
-            Stash.Push(MoveTemp(Other.Latest));
-			Other.Latest = FInternalArray{};
-        }
-
-		for (auto& Pair : Other.BitMasksPerKey)
+	// Moves all the tasks from OtherArray to the end of this array, clearing
+	// OtherArray.
+	void AddAll(TTaskArray&& OtherArray)
+	{
+		if (Head)
 		{
-			const SKey& OtherKey = Pair.Key;
-			FBitMaskPerKeyType& KeyedElement = BitMasksPerKey.FindOrAdd(OtherKey);
-
-			const FBitMaskPerKeyType& OtherBitMask = Pair.Value;
-			int OtherNumBits = OtherBitMask.Num();
-
-			KeyedElement.Bits.AddRange(OtherBitMask.Bits, OtherBitMask.Num(), OtherBitMask.InitialIndex);
-		}
-		Other.BitMasksPerKey.Reset();
-    }
-
-    template<typename FunctorType>
-    void ForEachForward(const FunctorType& Func)
-    {
-        for (FInternalArray& StashedVectorBox : Stash)
-        {
-            for (PairType Pair : StashedVectorBox)
-            {
-				ForwardProcessEntry(Pair, Func);
-            }
-        }
-
-        for (PairType Pair : Latest)
-        {
-			ForwardProcessEntry(Pair, Func);
-        }
-    }
-
-    template<typename FunctorType>
-    void ForEachBackward(const FunctorType& Func)
-    {
-		for (PairType Pair : TBackwards(Latest))
-		{
-			BackwardProcessEntry(Pair, Func);
-		}
-
-		for (FInternalArray& StashedVectorBox : TBackwards(Stash))
-		{
-			for (PairType Pair : TBackwards(StashedVectorBox))
+			// This array has tasks in the list.
+			// Link the two task linked lists together.
+			Tail->Next = OtherArray.Head;
+			if (OtherArray.Head)
 			{
-				BackwardProcessEntry(Pair, Func);
+				OtherArray.Head->Prev = Tail;
+				Tail = OtherArray.Tail;
 			}
 		}
-    }
+		else
+		{
+			// This array holds no tasks, so replace this list with OtherArray's.
+			Head = OtherArray.Head;
+			Tail = OtherArray.Tail;
+		}
 
-    void Reset()
-    {
-        Latest.Reset();
-        Stash.Reset();
-		BitMasksPerKey.Reset();
-    }
+		// Append the keyed entries of OtherArray to this.
+		for (auto& Iterator : OtherArray.Keyed)
+		{
+			KeyType Key = Iterator.template Get<0>();
+			EntryStack& Stack = Iterator.template Get<1>();
+			Keyed.FindOrAdd(Key).Append(MoveTemp(Stack));
+		}
 
-    size_t Num() const
-    {
-		typename FInternalArray::SizeType Result = Latest.Num();
+		// Add in OtherArray's count.
+		Count += OtherArray.Count;
 
-        for (typename FInternalArray::SizeType Index = 0; Index < Stash.Num(); Index++)
-        {
-            const FInternalArray& StashedVector = Stash[Index];
-            Result += StashedVector.Num();
-        }
+		// Everything stolen from OtherArray. Reset it.
+		OtherArray.Head = nullptr;
+		OtherArray.Tail = nullptr;
+		OtherArray.Keyed.Reset();
+		OtherArray.Count = 0;
+	}
 
-		return static_cast<size_t>(Result);
-    }
+	// Removes the last added task with the given key.
+	// Returns true if the task with the given key was removed, or false if
+	// there are no remaining tasks with the given key.
+	bool DeleteKey(KeyType Key)
+	{
+		if (EntryStack* Stack = Keyed.Find(Key); Stack && !Stack->IsEmpty())
+		{
+			Release(Stack->Pop(EAllowShrinking::No));
 
-	UE_NONCOPYABLE(TTaskArray)
+			if (Stack->IsEmpty())
+			{
+				Keyed.Remove(Key);
+			}
+			return true;
+		}
+
+		return false;
+	}
+	
+	// Removes all the tasks with the given key.
+	// Returns true if a task with the given key was removed, or false if
+	// there are no remaining tasks with the given key.
+	bool DeleteAllMatchingKeys(KeyType Key)
+	{
+		if (EntryStack* Stack = Keyed.Find(Key))
+		{
+			while (!Stack->IsEmpty())
+			{
+				Release(Stack->Pop(EAllowShrinking::No));
+			}
+
+			Keyed.Remove(Key);
+			return true;
+		}
+
+		return false;
+	}
+
+	// Traverses the tasks from least recently added to most recently added,
+	// calling Callback with each task, and removing each from the array.
+	// Callback is a function-like type with the signature: void(TASK_TYPE&)
+	template<typename CallbackType>
+	void RemoveEachForward(CallbackType&& Callback)
+	{
+		while (FEntry* Entry = Head)
+		{
+			Callback(Entry->Task());
+			Head = Entry->Next;
+			Pool.ReturnTask(Entry);
+		}
+		Head = nullptr;
+		Tail = nullptr;
+		Keyed.Empty();
+		Count = 0;
+	}
+
+	// Traverses the tasks from most recently added to least recently added,
+	// calling Callback with each task, and removing each from the array.
+	// Callback is a function-like type with the signature: void(TASK_TYPE&)
+	template<typename CallbackType>
+	void RemoveEachBackward(CallbackType&& Callback)
+	{
+		while (FEntry* Entry = Tail)
+		{
+			Callback(Entry->Task());
+			Tail = Entry->Prev;
+			Pool.ReturnTask(Entry);
+		}
+		Head = nullptr;
+		Tail = nullptr;
+		Keyed.Empty();
+		Count = 0;
+	}
+
+	// Returns the total number of tasks held by the array.
+	size_t Num() const
+	{
+		return Count;
+	}
+
+	// Returns true if there are no tasks held by the array.
+	bool IsEmpty() const
+	{
+		return Count == 0;
+	}
 
 private:
-    // We don't want to do this too often, as it'll involve a few allocations.
-    void Canonicalize()
-    {
-        if (!Latest.IsEmpty())
-        {
-			Stash.Push(MoveTemp(Latest));
-			Latest = FInternalArray{};
-		}
-    }
+	// An ordered vector of pointers to entries in the linked list.
+	using EntryStack = TArray<FEntry*, TInlineAllocator<8>>;
 
-	template<typename FunctorType>
-	void ForwardProcessEntry(PairType Pair, const FunctorType& Func)
+	// Unlinks Entry and releases it back to the pool.
+	// Also decrements the count.
+	void Release(FEntry* Entry)
 	{
-		if (Pair.Key)
-		{
-			FBitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(*Pair.Key);
-
-			if (KeyedElement->Num() > 0)
-			{
-				const bool bFirst = KeyedElement->BitAt(0);
-				KeyedElement->RemoveFirst();
-
-				if (bFirst)
-				{
-					// We have a deferred signal to pop this element, so do it now.
-					*Pair.Key = SKey{};
-					Pair.Val->Reset();
-					return;
-				}
-			}
-		}
-
-		Func(*Pair.Val);
+		Entry->Unlink(Head, Tail);
+		Pool.ReturnTask(Entry);
+		Count--;
 	}
 
-	template<typename FunctorType>
-	void BackwardProcessEntry(PairType Pair, const FunctorType& Func)
-	{
-		if (Pair.Key)
-		{
-			FBitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(*Pair.Key);
+	// The task pool. Holds the underlying allocator.
+	FPool& Pool;
 
-			const int32 Num = KeyedElement->Num();
+	// The doubly-linked list of tasks held by this array.
+	FEntry* Head = nullptr;
+	FEntry* Tail = nullptr;
 
-			if (Num > 0)
-			{
-				const bool bLast = KeyedElement->BitAt(Num - 1);
-				KeyedElement->RemoveLast();
+	// A map of keyed tasks keys to their ordered task entries in the linked list.
+	TMap<KeyType, EntryStack> Keyed;
 
-				if (bLast)
-				{
-					// We have a deferred signal to pop this element, so do it now.
-					*Pair.Key = SKey{};
-					Pair.Val->Reset();
-					return;
-				}
-			}
-		}
-
-		ASSERT(Pair.Val);
-		Func(*Pair.Val);
-	}
-    
-    FInternalArray Latest;
-    TArray<FInternalArray> Stash;
-	TMap<SKey, FBitMaskPerKeyType> BitMasksPerKey;
+	// Total number of tasks held by this array.
+	size_t Count = 0;
 };
 
 } // namespace AutoRTFM
