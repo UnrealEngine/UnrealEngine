@@ -61,28 +61,28 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "int32", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Int32Property(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? Int32Property(UhtPropertyResolveArgs args)
 		{
-			return new UhtIntProperty(propertySettings);
+			return new UhtIntProperty(args.PropertySettings);
 		}
 
 		[UhtPropertyType(Keyword = "int", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? IntProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? IntProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtIntProperty(propertySettings);
+			return new UhtIntProperty(args.PropertySettings);
 		}
 
 		[UhtPropertyType(Keyword = "signed", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SignedProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? SignedProperty(UhtPropertyResolveArgs args)
 		{
-			tokenReader
+			args.TokenReader
 				.Require("signed")
 				.Optional("int");
-			return new UhtIntProperty(propertySettings);
+			return new UhtIntProperty(args.PropertySettings);
 		}
 		#endregion
 	}

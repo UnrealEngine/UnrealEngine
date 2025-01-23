@@ -62,9 +62,9 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "float", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? FloatProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? FloatProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtFloatProperty(propertySettings);
+			return new UhtFloatProperty(args.PropertySettings);
 		}
 		#endregion
 	}

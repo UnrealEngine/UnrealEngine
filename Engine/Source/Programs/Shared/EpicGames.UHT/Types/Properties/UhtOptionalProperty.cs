@@ -232,17 +232,20 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TOptional")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? OptionalProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? OptionalProperty(UhtPropertyResolveArgs args)
 		{
+			UhtPropertySettings propertySettings = args.PropertySettings;
+			IUhtTokenReader tokenReader = args.TokenReader;
+
 			using UhtMessageContext tokenContext = new("TOptional");
-			if (!tokenReader.SkipExpectedType(matchedToken.Value, propertySettings.PropertyCategory == UhtPropertyCategory.Member))
+			if (!args.SkipExpectedType())
 			{
 				return null;
 			}
 			tokenReader.Require('<');
 
 			// Parse the value type
-			UhtProperty? value = UhtPropertyParser.ParseTemplateParam(resolvePhase, propertySettings, propertySettings.SourceName, tokenReader);
+			UhtProperty? value = UhtPropertyParser.ParseTemplateParam(args.ResolvePhase, propertySettings, propertySettings.SourceName, tokenReader);
 			if (value == null)
 			{
 				return null;

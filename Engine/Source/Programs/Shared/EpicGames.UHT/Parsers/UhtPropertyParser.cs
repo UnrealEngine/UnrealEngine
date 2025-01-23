@@ -688,7 +688,8 @@ namespace EpicGames.UHT.Parsers
 		private static UhtProperty? ResolvePropertyType(UhtPropertyResolvePhase resolvePhase,
 			UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtPropertyType propertyType, UhtToken matchedToken, bool isTemplate)
 		{
-			UhtProperty? outProperty = propertyType.Delegate(resolvePhase, propertySettings, tokenReader, matchedToken);
+			UhtPropertyResolveArgs args = new(resolvePhase, propertySettings, tokenReader, matchedToken);
+			UhtProperty? outProperty = propertyType.Delegate(args);
 			if (outProperty == null)
 			{
 				return null;
@@ -697,7 +698,7 @@ namespace EpicGames.UHT.Parsers
 			// If this is a simple type, skip the type
 			if (propertyType.Options.HasAnyFlags(UhtPropertyTypeOptions.Simple))
 			{
-				if (!tokenReader.SkipExpectedType(matchedToken.Value, propertySettings.PropertyCategory == UhtPropertyCategory.Member))
+				if (!args.SkipExpectedType())
 				{
 					return null;
 				}
@@ -942,7 +943,7 @@ namespace EpicGames.UHT.Parsers
 
 					// If we have reached the end
 					if (!tokenReader.TryOptional(','))
-					{
+				{
 						break;
 					}
 
@@ -978,7 +979,7 @@ namespace EpicGames.UHT.Parsers
 					if (_currentTypeTokens.Count < 2 || !_currentTypeTokens[^1].IsIdentifier())
 					{
 						throw new UhtException(tokenReader, $"{propertySettings.PropertyCategory.GetHintText()}: Expected name");
-					}
+				}
 					nameToken = _currentTypeTokens[^1];
 					_currentTypeTokens.RemoveAt(_currentTypeTokens.Count - 1);
 				}
@@ -1238,22 +1239,22 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		private bool GatherTypeTokens(ref UhtToken token)
-		{
+	{
 			if (_currentTemplateDepth == 0 && token.IsSymbol() && (token.IsValue(',') || token.IsValue('(') || token.IsValue(')') || 
 				token.IsValue(';') || token.IsValue('[') || token.IsValue(':') || token.IsValue('=') || token.IsValue('{')))
-			{
+		{
 				return false;
 			}
 
 			_currentTypeTokens.Add(token);
 			if (token.IsSymbol('<'))
-			{
+		{
 				++_currentTemplateDepth;
 			}
 			else if (token.IsSymbol('>'))
-			{
-				if (_currentTemplateDepth == 0)
 				{
+				if (_currentTemplateDepth == 0)
+					{
 					throw new UhtTokenException(_currentTokenReader!, token, "',' or ')'");
 				}
 				--_currentTemplateDepth;
@@ -1315,10 +1316,11 @@ namespace EpicGames.UHT.Parsers
 		[UhtPropertyType(Options = UhtPropertyTypeOptions.Default)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? DefaultProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? DefaultProperty(UhtPropertyResolveArgs args)
 		{
 			UhtProperty? property;
-			UhtSession session = propertySettings.Outer.Session;
+			UhtPropertySettings propertySettings = args.PropertySettings;
+			IUhtTokenReader tokenReader = args.TokenReader;
 			int typeStartPos = tokenReader.PeekToken().InputStartPos;
 
 			bool gotConst = tokenReader.TryOptional("const");
@@ -1396,8 +1398,8 @@ namespace EpicGames.UHT.Parsers
 				tokenReader.Require('*');
 
 				// Optionally emit messages about native pointer members and swallow trailing 'const' after pointer properties
-				UhtObjectPropertyBase.ConditionalLogPointerUsage(propertySettings, session.Config!.EngineNativePointerMemberBehavior,
-					session.Config!.EnginePluginNativePointerMemberBehavior, session.Config!.NonEngineNativePointerMemberBehavior, "Native pointer", tokenReader, typeStartPos, "TObjectPtr");
+				args.ConditionalLogPointerUsage(args.Config.EngineNativePointerMemberBehavior, args.Config.EnginePluginNativePointerMemberBehavior,
+					args.Config.NonEngineNativePointerMemberBehavior, "Native pointer", typeStartPos, "TObjectPtr");
 
 				if (propertySettings.PropertyCategory == UhtPropertyCategory.Member)
 				{
@@ -1410,10 +1412,10 @@ namespace EpicGames.UHT.Parsers
 				{
 					property = new UhtInterfaceProperty(propertySettings, classObj);
 				}
-				else if (classObj.IsChildOf(session.UClass))
+				else if (classObj.IsChildOf(args.Session.UClass))
 				{
 					// UObject here specifies that there is no limiter
-					property = new UhtClassProperty(propertySettings, classObj, session.UObject);
+					property = new UhtClassProperty(propertySettings, classObj, args.Session.UObject);
 				}
 				else
 				{

@@ -73,14 +73,14 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "void", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VoidProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? VoidProperty(UhtPropertyResolveArgs args)
 		{
-			if (propertySettings.PropertyCategory != UhtPropertyCategory.Return)
+			if (args.PropertySettings.PropertyCategory != UhtPropertyCategory.Return)
 			{
-				tokenReader.LogError("void type is only valid as a return type");
+				args.TokenReader.LogError("void type is only valid as a return type");
 				return null;
 			}
-			return new UhtVoidProperty(propertySettings);
+			return new UhtVoidProperty(args.PropertySettings);
 		}
 		#endregion
 	}

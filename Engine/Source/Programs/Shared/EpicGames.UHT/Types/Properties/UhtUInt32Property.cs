@@ -61,27 +61,27 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "uint32", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? UInt32Property(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? UInt32Property(UhtPropertyResolveArgs args)
 		{
-			if (propertySettings.IsBitfield)
+			if (args.PropertySettings.IsBitfield)
 			{
-				return new UhtBoolProperty(propertySettings, UhtBoolType.UInt8);
+				return new UhtBoolProperty(args.PropertySettings, UhtBoolType.UInt8);
 			}
 			else
 			{
-				return new UhtUInt32Property(propertySettings);
+				return new UhtUInt32Property(args.PropertySettings);
 			}
 		}
 
 		[UhtPropertyType(Keyword = "unsigned", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? UnsignedProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? UnsignedProperty(UhtPropertyResolveArgs args)
 		{
-			tokenReader
+			args.TokenReader
 				.Require("unsigned")
 				.Optional("int");
-			return new UhtUInt32Property(propertySettings);
+			return new UhtUInt32Property(args.PropertySettings);
 		}
 		#endregion
 	}

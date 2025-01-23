@@ -178,17 +178,17 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FScriptInterface", Options = UhtPropertyTypeOptions.Simple)] // This can't be immediate due to the reference to UInterface
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? FScriptInterfaceProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? FScriptInterfaceProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtInterfaceProperty(propertySettings, propertySettings.Outer.Session.IInterface);
+			return new UhtInterfaceProperty(args.PropertySettings, args.Session.IInterface);
 		}
 
 		[UhtPropertyType(Keyword = "TScriptInterface")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? TScriptInterfaceProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? TScriptInterfaceProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? propertyClass = UhtObjectPropertyBase.ParseTemplateObject(propertySettings, tokenReader, matchedToken, false);
+			UhtClass? propertyClass = args.ParseTemplateObject(false);
 			if (propertyClass == null)
 			{
 				return null;
@@ -196,9 +196,9 @@ namespace EpicGames.UHT.Types
 
 			if (propertyClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 			{
-				return new UhtInterfaceProperty(propertySettings, propertyClass);
+				return new UhtInterfaceProperty(args.PropertySettings, propertyClass);
 			}
-			return new UhtObjectProperty(propertySettings, propertyClass, null, EPropertyFlags.UObjectWrapper);
+			return new UhtObjectProperty(args.PropertySettings, propertyClass, null, EPropertyFlags.UObjectWrapper);
 		}
 		#endregion
 	}

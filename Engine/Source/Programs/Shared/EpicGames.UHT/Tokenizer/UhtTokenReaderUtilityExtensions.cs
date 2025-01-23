@@ -32,30 +32,6 @@ namespace EpicGames.UHT.Tokenizer
 		};
 
 		/// <summary>
-		/// When processing type, make sure that the next token is the expected token
-		/// </summary>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="expectedIdentifier">Expected identifier</param>
-		/// <param name="isMember">If true, log an error if the type begins with const</param>
-		/// <returns>true if there could be more header to process, false if the end was reached.</returns>
-		public static bool SkipExpectedType(this IUhtTokenReader tokenReader, StringView expectedIdentifier, bool isMember)
-		{
-			if (tokenReader.TryOptional(expectedIdentifier))
-			{
-				return true;
-			}
-			if (isMember && tokenReader.TryOptional("const"))
-			{
-				tokenReader.LogError("Const properties are not supported.");
-			}
-			else
-			{
-				tokenReader.LogError($"Inappropriate keyword '{tokenReader.PeekToken().Value}' on variable of type '{expectedIdentifier}'");
-			}
-			return false;
-		}
-
-		/// <summary>
 		/// Try to parse an optional _API macro
 		/// </summary>
 		/// <param name="tokenReader">Token reader</param>

@@ -149,16 +149,16 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TSubclassOf")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SubclassOfProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? SubclassOfProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? metaClass = UhtObjectPropertyBase.ParseTemplateClass(propertySettings, tokenReader, matchedToken);
+			UhtClass? metaClass = args.ParseTemplateClass();
 			if (metaClass == null)
 			{
 				return null;
 			}
 
 			// With TSubclassOf, MetaClass is used as a class limiter.  
-			return new UhtClassProperty(propertySettings, metaClass.Session.UClass, metaClass, EPropertyFlags.UObjectWrapper);
+			return new UhtClassProperty(args.PropertySettings, metaClass.Session.UClass, metaClass, EPropertyFlags.UObjectWrapper);
 		}
 		#endregion
 	}

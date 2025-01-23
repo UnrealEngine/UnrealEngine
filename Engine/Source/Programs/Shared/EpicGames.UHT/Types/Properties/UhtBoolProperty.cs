@@ -266,14 +266,14 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "bool", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? BoolProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? BoolProperty(UhtPropertyResolveArgs args)
 		{
-			if (propertySettings.IsBitfield)
+			if (args.PropertySettings.IsBitfield)
 			{
-				tokenReader.LogError("bool bitfields are not supported.");
+				args.TokenReader.LogError("bool bitfields are not supported.");
 				return null;
 			}
-			return new UhtBoolProperty(propertySettings, UhtBoolType.Native);
+			return new UhtBoolProperty(args.PropertySettings, UhtBoolType.Native);
 		}
 		#endregion
 	}

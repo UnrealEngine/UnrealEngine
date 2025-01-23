@@ -344,21 +344,21 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TEnumAsByte")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? EnumProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? EnumProperty(UhtPropertyResolveArgs args)
 		{
-			UhtType outer = propertySettings.Outer;
+			UhtType outer = args.PropertySettings.Outer;
 			UhtEnum? enumObj = null;
 			using UhtMessageContext tokenContext = new("TEnumAsByte");
-			tokenReader
+			args.TokenReader
 				.Require("TEnumAsByte")
 				.Require('<')
 				.Optional("enum")
 				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) =>
 				{
-					enumObj = outer.FindType(UhtFindOptions.Enum | UhtFindOptions.SourceName, tokenList, tokenReader) as UhtEnum;
+					enumObj = outer.FindType(UhtFindOptions.Enum | UhtFindOptions.SourceName, tokenList, args.TokenReader) as UhtEnum;
 				})
 				.Require('>');
-			return enumObj != null ? new UhtByteProperty(propertySettings, enumObj) : null;
+			return enumObj != null ? new UhtByteProperty(args.PropertySettings, enumObj) : null;
 		}
 		#endregion
 	}

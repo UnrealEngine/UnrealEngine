@@ -120,17 +120,17 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FText", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? TextProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? TextProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtTextProperty(propertySettings);
+			return new UhtTextProperty(args.PropertySettings);
 		}
 
 		[UhtPropertyType(Keyword = "Text", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate | UhtPropertyTypeOptions.CaseInsensitive)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? MissingPrefixTextProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? MissingPrefixTextProperty(UhtPropertyResolveArgs args)
 		{
-			throw new UhtException(tokenReader, "'Text' is missing a prefix, expecting 'FText'");
+			throw new UhtException(args.TokenReader, "'Text' is missing a prefix, expecting 'FText'");
 		}
 
 		[UhtLocTextDefaultValue(Name = "INVTEXT")]

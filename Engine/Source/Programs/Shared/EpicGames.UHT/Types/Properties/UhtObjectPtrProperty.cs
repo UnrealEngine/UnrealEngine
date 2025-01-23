@@ -122,28 +122,27 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TObjectPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? ObjectPtrProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? ObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
-			UhtSession session = propertySettings.Outer.Session;
-			int typeStartPos = tokenReader.PeekToken().InputStartPos;
+			int typeStartPos = args.TokenReader.PeekToken().InputStartPos;
 
-			UhtClass? propertyClass = ParseTemplateObject(propertySettings, tokenReader, matchedToken, true);
+			UhtClass? propertyClass = args.ParseTemplateObject(true);
 			if (propertyClass == null)
 			{
 				return null;
 			}
 
-			ConditionalLogPointerUsage(propertySettings, session.Config!.EngineObjectPtrMemberBehavior, session.Config!.EnginePluginObjectPtrMemberBehavior,
-				session.Config!.NonEngineObjectPtrMemberBehavior, "ObjectPtr", tokenReader, typeStartPos, null);
+			args.ConditionalLogPointerUsage(args.Config.EngineObjectPtrMemberBehavior, args.Config.EnginePluginObjectPtrMemberBehavior,
+				args.Config.NonEngineObjectPtrMemberBehavior, "ObjectPtr", typeStartPos, null);
 
 			if (propertyClass.IsChildOf(propertyClass.Session.UClass))
 			{
 				// UObject specifies that there is no limiter
-				return new UhtClassPtrProperty(propertySettings, propertyClass, propertyClass.Session.UObject);
+				return new UhtClassPtrProperty(args.PropertySettings, propertyClass, propertyClass.Session.UObject);
 			}
 			else
 			{
-				return new UhtObjectPtrProperty(propertySettings, propertyClass);
+				return new UhtObjectPtrProperty(args.PropertySettings, propertyClass);
 			}
 		}
 		#endregion

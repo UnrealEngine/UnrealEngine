@@ -64,13 +64,13 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FLargeWorldCoordinatesReal", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? LargeWorldCoordinatesRealProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? LargeWorldCoordinatesRealProperty(UhtPropertyResolveArgs args)
 		{
-			if (!propertySettings.Outer.HeaderFile.IsNoExportTypes)
+			if (!args.PropertySettings.Outer.HeaderFile.IsNoExportTypes)
 			{
-				tokenReader.LogError("FLargeWorldCoordinatesReal is intended for LWC support only and should not be used outside of NoExportTypes.h");
+				args.TokenReader.LogError("FLargeWorldCoordinatesReal is intended for LWC support only and should not be used outside of NoExportTypes.h");
 			}
-			return new UhtLargeWorldCoordinatesRealProperty(propertySettings);
+			return new UhtLargeWorldCoordinatesRealProperty(args.PropertySettings);
 		}
 		#endregion
 	}

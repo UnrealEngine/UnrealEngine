@@ -283,17 +283,20 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TMap")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? MapProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? MapProperty(UhtPropertyResolveArgs args)
 		{
+			UhtPropertySettings propertySettings = args.PropertySettings;
+			IUhtTokenReader tokenReader = args.TokenReader;
+
 			using UhtMessageContext tokenContext = new("TMap");
-			if (!tokenReader.SkipExpectedType(matchedToken.Value, propertySettings.PropertyCategory == UhtPropertyCategory.Member))
+			if (!args.SkipExpectedType())
 			{
 				return null;
 			}
 			tokenReader.Require('<');
 
 			// Parse the key type
-			UhtProperty? key = UhtPropertyParser.ParseTemplateParam(resolvePhase, propertySettings, "Key", tokenReader);
+			UhtProperty? key = UhtPropertyParser.ParseTemplateParam(args.ResolvePhase, propertySettings, "Key", tokenReader);
 			if (key == null)
 			{
 				return null;
@@ -312,7 +315,7 @@ namespace EpicGames.UHT.Types
 			tokenReader.Require(',');
 
 			// Parse the value type
-			UhtProperty? value = UhtPropertyParser.ParseTemplateParam(resolvePhase, propertySettings, "Value", tokenReader);
+			UhtProperty? value = UhtPropertyParser.ParseTemplateParam(args.ResolvePhase, propertySettings, "Value", tokenReader);
 			if (value == null)
 			{
 				return null;

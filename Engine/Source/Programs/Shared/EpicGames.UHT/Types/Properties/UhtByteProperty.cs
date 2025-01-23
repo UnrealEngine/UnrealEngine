@@ -161,15 +161,15 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "uint8", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? UInt8Property(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? UInt8Property(UhtPropertyResolveArgs args)
 		{
-			if (propertySettings.IsBitfield)
+			if (args.PropertySettings.IsBitfield)
 			{
-				return new UhtBoolProperty(propertySettings, UhtBoolType.UInt8);
+				return new UhtBoolProperty(args.PropertySettings, UhtBoolType.UInt8);
 			}
 			else
 			{
-				return new UhtByteProperty(propertySettings);
+				return new UhtByteProperty(args.PropertySettings);
 			}
 		}
 		#endregion

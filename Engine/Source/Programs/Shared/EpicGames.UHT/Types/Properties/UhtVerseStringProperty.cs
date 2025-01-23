@@ -144,9 +144,9 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FVerseString", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseStringProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? VerseStringProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtVerseStringProperty(propertySettings);
+			return new UhtVerseStringProperty(args.PropertySettings);
 		}
 	}
 }

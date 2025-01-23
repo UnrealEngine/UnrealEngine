@@ -90,9 +90,9 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TSoftObjectPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SoftObjectPtrProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? SoftObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? propertyClass = UhtObjectPropertyBase.ParseTemplateObject(propertySettings, tokenReader, matchedToken, true);
+			UhtClass? propertyClass = args.ParseTemplateObject(true);
 			if (propertyClass == null)
 			{
 				return null;
@@ -100,10 +100,10 @@ namespace EpicGames.UHT.Types
 
 			if (propertyClass.IsChildOf(propertyClass.Session.UClass))
 			{
-				tokenReader.LogError("Class variables cannot be stored in TSoftObjectPtr, use TSoftClassPtr instead.");
+				args.TokenReader.LogError("Class variables cannot be stored in TSoftObjectPtr, use TSoftClassPtr instead.");
 			}
 
-			return new UhtSoftObjectProperty(propertySettings, propertyClass);
+			return new UhtSoftObjectProperty(args.PropertySettings, propertyClass);
 		}
 		#endregion
 	}

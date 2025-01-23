@@ -108,22 +108,22 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TFieldPath", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? FieldPathProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? FieldPathProperty(UhtPropertyResolveArgs args)
 		{
 			using UhtMessageContext tokenContext = new("TFieldPath");
 			UhtToken identifier = new();
-			tokenReader
+			args.TokenReader
 				.Require("TFieldPath")
 				.Require('<')
 				.RequireIdentifier((ref UhtToken token) => identifier = token)
 				.Require('>');
 
 			StringView fieldClassName = new(identifier.Value, 1);
-			if (!propertySettings.Outer.Session.IsValidPropertyTypeName(fieldClassName))
+			if (!args.Session.IsValidPropertyTypeName(fieldClassName))
 			{
 				throw new UhtException($"Undefined property type: {identifier.Value}");
 			}
-			return new UhtFieldPathProperty(propertySettings, fieldClassName.ToString());
+			return new UhtFieldPathProperty(args.PropertySettings, fieldClassName.ToString());
 		}
 		#endregion
 	}

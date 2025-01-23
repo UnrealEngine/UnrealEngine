@@ -473,42 +473,6 @@ namespace EpicGames.UHT.Types
 			return property.DefaultDefaultValue(defaultValueReader, innerDefaultValue);
 		}
 		#endregion
-
-		#region Parsing support methods
-		/// <summary>
-		/// Parse a template type
-		/// </summary>
-		/// <param name="propertySettings">Property settings</param>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="matchedToken">Token matched for type</param>
-		/// <returns>Referenced class</returns>
-		public static UhtScriptStruct? ParseTemplateScriptStruct(UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
-		{
-			UhtSession session = propertySettings.Outer.Session;
-			UhtToken identifier = new();
-
-			if (tokenReader.TryOptional("const"))
-			{
-				propertySettings.MetaData.Add(UhtNames.NativeConst, "");
-			}
-
-			tokenReader.Optional("struct");
-
-			if (!tokenReader.SkipExpectedType(matchedToken.Value, propertySettings.PropertyCategory == UhtPropertyCategory.Member))
-			{
-				return null;
-			}
-
-			tokenReader
-				.Require('<')
-				.Optional("struct")
-				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
-				.Require('>');
-
-			session.Config!.RedirectTypeIdentifier(ref identifier);
-			return propertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, ref identifier, tokenReader) as UhtScriptStruct;
-		}
-		#endregion
 	}
 
 	/// <summary>
@@ -585,36 +549,38 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TInstancedStruct")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? InstancedStructProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? InstancedStructProperty(UhtPropertyResolveArgs args)
 		{
-			UhtScriptStruct? baseScriptStruct = UhtStructProperty.ParseTemplateScriptStruct(propertySettings, tokenReader, matchedToken);
+			UhtScriptStruct? baseScriptStruct = args.ParseTemplateScriptStruct();
 			if (baseScriptStruct == null || baseScriptStruct.Session.FInstancedStruct == null)
 			{
 				return null;
 			}
 
-			UhtPropertySettings rootSettings = propertySettings.RootSettings;
+			UhtPropertySettings rootSettings = args.PropertySettings.RootSettings;
 			if (rootSettings.MetaData.ContainsKey("BaseStruct"))
 			{
-				tokenReader.LogError("BaseStruct metadata is implicitly set from the TInstancedStruct template argument and should not be explicitly specified.");
+				args.TokenReader.LogError("BaseStruct metadata is implicitly set from the TInstancedStruct template argument and should not be explicitly specified.");
 				return null;
 			}
 
 			// With TInstancedStruct, BaseStruct is used as a type limiter.
 			rootSettings.MetaData.Add("BaseStruct", baseScriptStruct.PathName);
-			return new UhtTemplateStructProperty(propertySettings, baseScriptStruct.Session.FInstancedStruct, "TInstancedStruct", baseScriptStruct);
+			return new UhtTemplateStructProperty(args.PropertySettings, baseScriptStruct.Session.FInstancedStruct, "TInstancedStruct", baseScriptStruct);
 		}
 
 		[UhtPropertyType(Keyword = "TStateTreePropertyRef")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? StateTreePropertyRefProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? StateTreePropertyRefProperty(UhtPropertyResolveArgs args)
 		{
 			const string RefTypeName = "RefType";
 			const string IsRefToArrayName = "IsRefToArray";
-			UhtSession session = propertySettings.Outer.Session;
 
-			if(session.FStateTreePropertyRef == null)
+			UhtPropertySettings propertySettings = args.PropertySettings;
+			IUhtTokenReader tokenReader = args.TokenReader;
+
+			if (args.Session.FStateTreePropertyRef == null)
 			{
 				return null;
 			}
@@ -632,7 +598,7 @@ namespace EpicGames.UHT.Types
 				return null;
 			}
 
-			if (!tokenReader.SkipExpectedType(matchedToken.Value, propertySettings.PropertyCategory == UhtPropertyCategory.Member))
+			if (!args.SkipExpectedType())
 			{
 				return null;
 			}
@@ -652,15 +618,15 @@ namespace EpicGames.UHT.Types
 				.Optional("class")
 				.RequireIdentifier((ref UhtToken token) => { identifier = token; });
 
-			session.Config!.RedirectTypeIdentifier(ref identifier);
+			args.Config.RedirectTypeIdentifier(ref identifier);
 
-			UhtStructProperty instancedStructProperty = new UhtStructProperty(propertySettings, session.FStateTreePropertyRef);
+			UhtStructProperty instancedStructProperty = new UhtStructProperty(propertySettings, args.Session.FStateTreePropertyRef!);
 
 			// TStateTreePropertyRef supports UStructs, UClasses, enums and primitive types.
 			UhtType? foundType = propertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.TypesMask, ref identifier);
 			if (foundType is UhtStruct foundStruct)
 			{
-				if (foundStruct.IsChildOf(session.UObject))
+				if (foundStruct.IsChildOf(args.Session.UObject))
 				{
 					tokenReader.Require('*');
 				}

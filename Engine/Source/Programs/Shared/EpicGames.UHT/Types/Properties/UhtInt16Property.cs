@@ -59,9 +59,9 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "int16", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Int16Property(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
+		private static UhtProperty? Int16Property(UhtPropertyResolveArgs args)
 		{
-			return new UhtInt16Property(propertySettings);
+			return new UhtInt16Property(args.PropertySettings);
 		}
 		#endregion
 	}
