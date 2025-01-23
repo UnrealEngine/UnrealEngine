@@ -1992,71 +1992,24 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 	} // for GeometryCount
 }
 
-bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDKScene, FbxNode* Joint, FbxAMatrix& GlobalBindPoseJointMatrix, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap, bool& bBadBindPoseMessageDisplay)
+bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDKScene, FbxNode* Joint, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator,
+	FbxAMatrix& GlobalBindPoseJointMatrix, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap, 
+	bool& bBadBindPoseMessageDisplay)
 {
 	FbxManager* SDKManager = SDKScene->GetFbxManager();
-	//First look for Cluster and then look in the bind pose if no cluster was found
-
-	//Search all skeletalmesh(FbxGeometry with valid deformer) using this joint and see if there is a valid FbxCluster
-	//containing a TransformLinkMatrix for this joint
-	bool bGlobalBindPoseJointMatrixSet = false;
-	const int32 GeometryCount = SDKScene->GetGeometryCount();
-	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
-	{
-		FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
-		if (!ensure(Geometry))
-		{
-			continue;
-		}
-		FString MeshUniqueID = Parser->GetFbxHelper()->GetMeshUniqueID(Geometry);
-
-		const int32 GeometryDeformerCount = Geometry->GetDeformerCount(FbxDeformer::eSkin);
-		for (int32 GeometryDeformerIndex = 0; GeometryDeformerIndex < GeometryDeformerCount; ++GeometryDeformerIndex)
-		{
-			const FbxSkin* Skin = (FbxSkin*)Geometry->GetDeformer(GeometryDeformerIndex, FbxDeformer::eSkin);
-			if (!ensure(Skin))
-			{
-				continue;
-			}
-			const int32 ClusterCount = Skin->GetClusterCount();
-			for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
-			{
-				const FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
-				// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
-				// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
-				// Unreal importer should skip these clusters.
-				if (!Cluster || (FCStringAnsi::Strcmp(Cluster->GetUserDataID(), "Maya_ClusterHint") == 0 && FCStringAnsi::Strcmp(Cluster->GetUserData(), "CompensationCluster") == 0))
-				{
-					continue;
-				}
-				if (Joint == Cluster->GetLink())
-				{
-					uint64 ClusterId = Cluster->GetUniqueID();
-					uint64 MeshId = Geometry->GetUniqueID();
-
-					FbxAMatrix GlobalBindPoseJointMatrixPerGeo;
-					Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrixPerGeo);
-					MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo));
-					if (!bGlobalBindPoseJointMatrixSet)
-					{
-						//We use the first geo bind pose
-						GlobalBindPoseJointMatrix = GlobalBindPoseJointMatrixPerGeo;
-						bGlobalBindPoseJointMatrixSet = true;
-					}
-
-					FbxAMatrix GlobalBindPoseReferenceMatrix;
-					Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);
-					MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseReferenceMatrix));
-
-					//Presumes only 1 cluster per geometry that matches criteria:
-					break;
-				}
-			}
-		}
-	}
+	
+	GlobalBindPoseJointMatrix = FbxJointMeshBindPoseGenerator.GetBindPoseFbxAMatrix(Joint, GlobalBindPoseJointMatrix);
+	MeshIdToGlobalBindPoseReferenceMap = FbxJointMeshBindPoseGenerator.GetMeshIdToGlobalBindPoseReferenceMap(Joint);
+	MeshIdToGlobalBindPoseJointMap = FbxJointMeshBindPoseGenerator.GetMeshIdToGlobalBindPoseJointMap(Joint);
+	
 	if (MeshIdToGlobalBindPoseReferenceMap.Num() > 0)
 	{
 		return true;
+	}
+
+	if (!(Joint->GetMesh() && Joint->GetMesh()->GetDeformerCount(FbxDeformer::eSkin) > 0))
+	{
+		return false;
 	}
 
 	auto AcquireBindPoseMatrix = [](FbxPose* CurrentPose, FbxAMatrix& GlobalBindPoseJointMatrix, FbxNode* Joint)
@@ -2240,6 +2193,110 @@ UInterchangeMeshNode* FFbxMesh::CreateMeshNode(UInterchangeBaseNodeContainer& No
 	return MeshNode;
 }
 
+FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser)
+{
+	//First look for Cluster and then look in the bind pose if no cluster was found
+
+	//Search all skeletalmesh(FbxGeometry with valid deformer) using this joint and see if there is a valid FbxCluster
+	//containing a TransformLinkMatrix for this joint
+	const int32 GeometryCount = SDKScene->GetGeometryCount();
+	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
+	{
+		FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
+		if (!ensure(Geometry))
+		{
+			continue;
+		}
+		FString MeshUniqueID = Parser.GetFbxHelper()->GetMeshUniqueID(Geometry);
+
+		const int32 GeometryDeformerCount = Geometry->GetDeformerCount(FbxDeformer::eSkin);
+		for (int32 GeometryDeformerIndex = 0; GeometryDeformerIndex < GeometryDeformerCount; ++GeometryDeformerIndex)
+		{
+			const FbxSkin* Skin = (FbxSkin*)Geometry->GetDeformer(GeometryDeformerIndex, FbxDeformer::eSkin);
+			if (!ensure(Skin))
+			{
+				continue;
+			}
+			const int32 ClusterCount = Skin->GetClusterCount();
+			for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
+			{
+				const FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
+				// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
+				// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
+				// Unreal importer should skip these clusters.
+				if (!Cluster || (FCStringAnsi::Strcmp(Cluster->GetUserDataID(), "Maya_ClusterHint") == 0 && FCStringAnsi::Strcmp(Cluster->GetUserData(), "CompensationCluster") == 0))
+				{
+					continue;
+				}
+
+				const FbxNode* Joint = Cluster->GetLink();
+
+				uint64 ClusterId = Cluster->GetUniqueID();
+				uint64 MeshId = Geometry->GetUniqueID();
+
+				FbxAMatrix GlobalBindPoseJointMatrixPerGeo;
+				Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrixPerGeo);
+
+				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Joint);
+				MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo));
+
+				if (!JointToBindPoseMap.Contains(Joint))
+				{
+					JointToBindPoseMap.Add(Joint, GlobalBindPoseJointMatrixPerGeo);
+				}
+
+				FbxAMatrix GlobalBindPoseReferenceMatrix;
+				Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);
+
+				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap = JointToMeshIdToGlobalBindPoseReferenceMap.FindOrAdd(Joint);
+				MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseReferenceMatrix));
+			}
+		}
+	}
+}
+
+TMap<FString, FMatrix>& FFbxJointMeshBindPoseGenerator::GetMeshIdToGlobalBindPoseReferenceMap(const FbxNode* Joint)
+{
+	TMap<FString, FMatrix>* MeshIdToGlobalBindPoseReferenceMap = JointToMeshIdToGlobalBindPoseReferenceMap.Find(Joint);
+	if (MeshIdToGlobalBindPoseReferenceMap)
+	{
+		return *MeshIdToGlobalBindPoseReferenceMap;
+	}
+	else
+	{
+		static TMap<FString, FMatrix> EmptyMap;
+		return EmptyMap;
+	}
+}
+
+TMap<FString, FMatrix>& FFbxJointMeshBindPoseGenerator::GetMeshIdToGlobalBindPoseJointMap(const FbxNode* Joint)
+{
+	TMap<FString, FMatrix>* MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.Find(Joint);
+	if (MeshIdToGlobalBindPoseJointMap)
+	{
+		return *MeshIdToGlobalBindPoseJointMap;
+	}
+	else
+	{
+		static TMap<FString, FMatrix> EmptyMap;
+		return EmptyMap;
+	}
+}
+
+FbxAMatrix FFbxJointMeshBindPoseGenerator::GetBindPoseFbxAMatrix(const FbxNode* Joint, FbxAMatrix& DefaultValue)
+{
+	FbxAMatrix* Matrix = JointToBindPoseMap.Find(Joint);
+	if (Matrix)
+	{
+		return *Matrix;
+	}
+	else
+	{
+		return DefaultValue;
+	}
+}
+
 } // namespace UE::Interchange::Private
+
 
 #undef LOCTEXT_NAMESPACE

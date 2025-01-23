@@ -9,6 +9,7 @@
 namespace UE::Interchange::Private
 {
 	class FPayloadContextBase;
+	struct FFbxJointMeshBindPoseGenerator;
 }
 class UInterchangeBaseNodeContainer;
 class UInterchangeSceneNode;
@@ -50,7 +51,8 @@ namespace UE
 					, UInterchangeBaseNodeContainer& NodeContainer
 					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts
 					, TArray<FbxNode*>& ForceJointNodes
-					, bool& bBadBindPoseMessageDisplay);
+					, bool& bBadBindPoseMessageDisplay
+					, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator);
 
 				void AddAnimationRecursively(FbxNode* Node
 					, FbxScene* SDKScene
