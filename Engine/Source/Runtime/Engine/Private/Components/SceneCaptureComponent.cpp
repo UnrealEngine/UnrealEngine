@@ -509,27 +509,17 @@ void USceneCaptureComponent::Serialize(FArchive& Ar)
 void USceneCaptureComponent::UpdateDeferredCaptures(FSceneInterface* Scene)
 {
 	TUniquePtr<ISceneRenderBuilder> SceneRenderBuilder = ISceneRenderBuilder::Create(Scene);
-	SceneCaptureUpdateDeferredCapturesInternal(Scene, {}, *SceneRenderBuilder, /*bMainCustomRenderPassOnly=*/ false);
+	SceneCaptureUpdateDeferredCapturesInternal(Scene, {}, *SceneRenderBuilder);
 	SceneRenderBuilder->Execute();
 }
 
-void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstArrayView<const FSceneViewFamily*> ViewFamilies, ISceneRenderBuilder& SceneRenderBuilder, bool bMainCustomRenderPassOnly)
+void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstArrayView<const FSceneViewFamily*> ViewFamilies, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	FScopeLock ScopeLock(&SceneCapturesToUpdateMapCS);
 	UWorld* World = Scene->GetWorld();
 	if (!World || SceneCapturesToUpdateMap.Num() == 0)
 	{
 		return;
-	}
-
-	if (bMainCustomRenderPassOnly)
-	{
-		// If custom render passes are globally disabled, just return since that's all we are trying to process
-		IConsoleVariable* AllowRenderInMainRenderer = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SceneCapture.AllowRenderInMainRenderer"));
-		if (!AllowRenderInMainRenderer || !AllowRenderInMainRenderer->GetBool())
-		{
-			return;
-		}
 	}
 
 	// Only update the scene captures associated with the current scene.
@@ -547,6 +537,26 @@ void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstAr
 		}
 	}
 
+	int32 IncrementIfNotRemoved;
+	for (int32 CaptureIndex = 0; CaptureIndex < SceneCapturesToUpdate.Num(); CaptureIndex += IncrementIfNotRemoved)
+	{
+		IncrementIfNotRemoved = 1;
+
+		if (SceneCapturesToUpdate[CaptureIndex].IsValid())
+		{
+			if (USceneCaptureComponent2D* Component = Cast<USceneCaptureComponent2D>(SceneCapturesToUpdate[CaptureIndex].Get()))
+			{
+				// If this is intended to render with the main view family, and we don't have a main view family,
+				// remove it from the array so it can render with the main view family later.
+				if (Component->ShouldRenderWithMainViewFamily() && !MainViewFamily)
+				{
+					SceneCapturesToUpdate.RemoveAtSwap(CaptureIndex);
+					IncrementIfNotRemoved = 0;
+				}
+			}
+		}
+	}
+
 	SceneCapturesToUpdate.Sort([](const TWeakObjectPtr<USceneCaptureComponent>& A, const TWeakObjectPtr<USceneCaptureComponent>& B)
 	{
 		if (!A.IsValid())
@@ -559,61 +569,6 @@ void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstAr
 		}
 		return A->CaptureSortPriority > B->CaptureSortPriority;
 	});
-
-	// To ensure CRPs run in the correct sorted order with scene captures, we need to interleave the CRPs.  This is accomplished by
-	// processing CRPs and scene captures in order downstream, but the main scene renderer is allocated before the deferred scene
-	// capture update loop, so we need to specifically separate out the CRPs that should render with the main scene renderer.  Any
-	// CRP that occurs after the last non-CRP Scene Capture goes with the main view, so we need to track the last such scene capture,
-	// and whether we're past it in the array in the loop below.
-	const USceneCaptureComponent* LastSceneCaptureNonCRP = nullptr;
-	if (bMainCustomRenderPassOnly)
-	{
-		for (int32 CaptureIndex = 0; CaptureIndex < SceneCapturesToUpdate.Num(); CaptureIndex++)
-		{
-			if (SceneCapturesToUpdate[CaptureIndex].IsValid())
-			{
-				USceneCaptureComponent2D* Component = Cast<USceneCaptureComponent2D>(SceneCapturesToUpdate[CaptureIndex].Get());
-
-				// If it's a cube capture, it never renders in the main renderer, otherwise check if it renders in the main renderer (meaning it's a CRP)
-				if (!Component || !Component->ShouldRenderInMainRenderer())
-				{
-					LastSceneCaptureNonCRP = SceneCapturesToUpdate[CaptureIndex].Get();
-				}
-			}
-		}
-	}
-
-	int32 IncrementIfNotRemoved;
-	for (int32 CaptureIndex = 0; CaptureIndex < SceneCapturesToUpdate.Num(); CaptureIndex += IncrementIfNotRemoved)
-	{
-		IncrementIfNotRemoved = 1;
-
-		if (SceneCapturesToUpdate[CaptureIndex].IsValid())
-		{
-			// Track that we've passed the last non CRP scene capture by setting this to NULL when we found it
-			if (LastSceneCaptureNonCRP == SceneCapturesToUpdate[CaptureIndex].Get())
-			{
-				LastSceneCaptureNonCRP = nullptr;
-			}
-
-			if (USceneCaptureComponent2D* Component = Cast<USceneCaptureComponent2D>(SceneCapturesToUpdate[CaptureIndex].Get()))
-			{
-				// If this is intended to render with the main view family, and we don't have a main view family, remove it from the array so
-				// it can render with the main view family later.  Also remove if we are only searching for main view Custom Render Passes, and:
-				//
-				//		1.  It's not a custom render pass:  !ShouldRenderInMainRenderer()    OR
-				//		2.  It's not a main view CRP, meaning there is another scene capture after it in the array (LastSceneCaptureNonCRP != nullptr),
-				//			and it's not explicitly flagged to render with the main view family.
-				//
-				if ((Component->ShouldRenderWithMainViewFamily() && !MainViewFamily) ||
-					(bMainCustomRenderPassOnly && (!Component->ShouldRenderInMainRenderer() || (LastSceneCaptureNonCRP && !Component->ShouldRenderWithMainViewFamily()))))
-				{
-					SceneCapturesToUpdate.RemoveAtSwap(CaptureIndex);
-					IncrementIfNotRemoved = 0;
-				}
-			}
-		}
-	}
 
 	for (TWeakObjectPtr<USceneCaptureComponent> Component : SceneCapturesToUpdate)
 	{
@@ -632,11 +587,10 @@ void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstAr
 				((USceneCaptureComponent2D*)Component.Get())->MainViewFamily = nullptr;
 			}
 		}
-
-		// Remove this component, as we processed it (or it was invalid).  We remove specific processed items,
-		// as there are cases where not all items are processed, and need to be handled later.
-		SceneCapturesToUpdateMap.Remove(World, Component);
 	}
+
+	// All scene captures for this world have been updated
+	SceneCapturesToUpdateMap.Remove(World);
 }
 
 void USceneCaptureComponent::OnUnregister()
