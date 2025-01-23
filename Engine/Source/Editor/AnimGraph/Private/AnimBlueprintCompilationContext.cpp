@@ -158,3 +158,8 @@ const FKismetCompilerOptions& FAnimBlueprintPostExpansionStepContext::GetCompile
 {
 	return CompilerContext->CompileOptions;
 }
+
+const TMap<UAnimGraphNode_Base*, int32>& FAnimBlueprintPostExpansionStepContext::GetAllocatedAnimNodeIndicesImpl() const
+{
+	return CompilerContext->AllocatedAnimNodeIndices;
+}

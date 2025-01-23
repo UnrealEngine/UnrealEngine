@@ -145,6 +145,7 @@ private:
 	virtual FCompilerResultsLog& GetMessageLogImpl() const override;
 	virtual UEdGraph* GetConsolidatedEventGraphImpl() const override;
 	virtual const FKismetCompilerOptions& GetCompileOptionsImpl() const override;
+	virtual const TMap<UAnimGraphNode_Base*, int32>& GetAllocatedAnimNodeIndicesImpl() const override;
 
 	FAnimBlueprintCompilerContext* CompilerContext;
 };
