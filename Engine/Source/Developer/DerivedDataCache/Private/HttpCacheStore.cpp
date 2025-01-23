@@ -297,16 +297,15 @@ public:
 
 	const FString& GetDomain() const { return Domain; }
 	const FString& GetNamespace() const { return Namespace; }
+
 	const FString GetAccessToken() const
 	{
 		TAnsiStringBuilder<128> AccessTokenBuilder;
-
 		if (Access.IsValid())
 		{
 			AccessTokenBuilder << *Access;
 		}
-
-		return FString(ANSI_TO_TCHAR(AccessTokenBuilder.ToString()));
+		return FString(AccessTokenBuilder);
 	}
 
 private:
@@ -679,7 +678,7 @@ FString FHttpCacheStore::FHttpOperation::GetBodyAsString() const
 			TUtf8StringBuilder<1024> JsonStringBuilder;
 			const FCbObject ResponseObject(ResponseBody);
 			CompactBinaryToCompactJson(ResponseObject, JsonStringBuilder);
-			return JsonStringBuilder.ToString();
+			return FString(JsonStringBuilder);
 		}
 		return FString::Printf(TEXT("Invalid compact binary object of size %" UINT64_FMT), ResponseBodySize);
 	case EHttpMediaType::CompressedBinary:

@@ -147,7 +147,7 @@ bool FLegacyCacheKey::ReadValueTrailer(FCompositeBuffer& Value) const
 	{
 		FUtf8StringBuilderBase FullKey;
 		FullKey << GetFullKey();
-		const FMemoryView CompareKey(FullKey.ToString(), (FullKey.Len() + 1) * sizeof(UTF8CHAR));
+		const FMemoryView CompareKey(*FullKey, (FullKey.Len() + 1) * sizeof(UTF8CHAR));
 		if (Value.GetSize() < CompareKey.GetSize())
 		{
 			UE_LOG(LogDerivedDataCache, Display, TEXT("FLegacyCacheKey: Hash collision or short value for key %s."), *GetFullKey());
@@ -172,7 +172,7 @@ void FLegacyCacheKey::WriteValueTrailer(FCompositeBuffer& Value) const
 	{
 		FUtf8StringBuilderBase FullKey;
 		FullKey << GetFullKey();
-		Value = FCompositeBuffer(Value, FSharedBuffer::Clone(FullKey.ToString(), (FullKey.Len() + 1) * sizeof(UTF8CHAR)));
+		Value = FCompositeBuffer(Value, FSharedBuffer::Clone(*FullKey, (FullKey.Len() + 1) * sizeof(UTF8CHAR)));
 	}
 }
 

@@ -19,6 +19,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -1741,12 +1742,12 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 
 		TStringBuilder<128> ZenDomain;
 		ZenDomain << HostName << TEXT(":") << Port;
-		Zen::FZenHttpRequest Request(ZenDomain.ToString(), false, 500);
+		Zen::FZenHttpRequest Request(ZenDomain, false, 500);
 		Zen::FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("health/ready"), nullptr, Zen::EContentType::Text);
 		
 		if (Result == Zen::FZenHttpRequest::Result::Success && Zen::IsSuccessCode(Request.GetResponseCode()))
 		{
-			UE_LOG(LogZenServiceInstance, Display, TEXT("Unreal Zen Storage Server HTTP service at %s status: %s."), ZenDomain.ToString(), *Request.GetResponseAsString());
+			UE_LOGFMT(LogZenServiceInstance, Display, "Unreal Zen Storage Server HTTP service at {Domain} status: {Response}.", ZenDomain, Request.GetResponseAsString());
 			return true;
 		}
 
@@ -1754,13 +1755,13 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 		{
 			if (Attempt == AttemptCount)
 			{
-				UE_LOG(LogZenServiceInstance, Warning, TEXT("Unable to reach Unreal Zen Storage Server HTTP service at %s. Status: %d . Response: %s"), ZenDomain.ToString(), Request.GetResponseCode(), *Request.GetResponseAsString());
+				UE_LOGFMT(LogZenServiceInstance, Warning, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", ZenDomain, Request.GetResponseCode(), Request.GetResponseAsString());
 				break;
 			}
 		}
 		else
 		{
-			UE_LOG(LogZenServiceInstance, Display, TEXT("Unable to reach Unreal Zen Storage Server HTTP service at %s. Status: %d . Response: %s"), ZenDomain.ToString(), Request.GetResponseCode(), *Request.GetResponseAsString());
+			UE_LOGFMT(LogZenServiceInstance, Display, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", ZenDomain, Request.GetResponseCode(), Request.GetResponseAsString());
 			break;
 		}
 	}
@@ -2603,9 +2604,7 @@ FZenServiceInstance::GetGCStatus(FGCStatus& Status)
 bool 
 FZenServiceInstance::RequestGC(const bool* OverrideCollectSmallObjects, const uint32* OverrideMaxCacheDuration)
 {
-	TStringBuilder<128> ZenDomain;
-	ZenDomain << HostName << TEXT(":") << Port;
-	UE::Zen::FZenHttpRequest Request(ZenDomain.ToString(), false);
+	UE::Zen::FZenHttpRequest Request(WriteToString<128>(HostName, ':', Port), /*bLogErrors*/ false);
 
 	TCHAR Separators[] = {TEXT('?'), TEXT('&')};
 	int32 SeparatorIndex = 0;
@@ -2624,7 +2623,7 @@ FZenServiceInstance::RequestGC(const bool* OverrideCollectSmallObjects, const ui
 		SeparatorIndex = FMath::Min(SeparatorIndex + 1, (int32)UE_ARRAY_COUNT(Separators));
 	}
 
-	FZenHttpRequest::Result Result = Request.PerformBlockingPost(Query.ToString(), FMemoryView());
+	FZenHttpRequest::Result Result = Request.PerformBlockingPost(Query, FMemoryView());
 
 	if (Result == Zen::FZenHttpRequest::Result::Success && Request.GetResponseCode() == 200)
 	{

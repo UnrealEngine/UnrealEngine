@@ -302,7 +302,7 @@ public:
 			Msg.Appendf(TEXT(" (total: %s)"), *FPlatformTime::PrettyTime(TotalTime));
 		}
 
-		LogFunc(Msg.ToString());
+		LogFunc(*Msg);
 	}
 
 private:

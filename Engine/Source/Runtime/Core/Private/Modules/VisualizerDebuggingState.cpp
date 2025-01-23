@@ -92,7 +92,7 @@ EVisualizerDebuggingStateResult FVisualizerDebuggingState::AssignImpl(const FGui
 	UniqueId.AppendString(ThisGuidString, EGuidFormats::DigitsLower);
 
 	// Search the existing string for a potential string collision (this is extremely unlikely)
-	if (GuidString != nullptr && FCStringAnsi::Strstr(GuidString, ThisGuidString.ToString()) != nullptr)
+	if (GuidString != nullptr && FCStringAnsi::Strstr(GuidString, *ThisGuidString) != nullptr)
 	{
 		return EVisualizerDebuggingStateResult::StringCollision;
 	}

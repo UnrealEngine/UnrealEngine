@@ -293,7 +293,7 @@ struct FLongPackagePathsSingleton
 		TStringBuilder<256> AbsolutePathBuilder;
 		FPathViews::ToAbsolutePath(RelativeContentPath, AbsolutePathBuilder);
 
-		return FMountPoint(FString(RootPath), MoveTemp(RelativeContentPath), AbsolutePathBuilder.ToString(), Flags);
+		return FMountPoint(FString(RootPath), MoveTemp(RelativeContentPath), FString(AbsolutePathBuilder), Flags);
 	}
 
 	void InsertMountPoint(const FString& RootPath, const FString& ContentPath)
@@ -484,7 +484,7 @@ private:
 			TStringBuilder<256> AbsolutePathBuilder;
 			FPathViews::ToAbsolutePath(ContentPathRelative, AbsolutePathBuilder);
 			FMountPoint& MountPoint = *MountPoints.Add_GetRef(MakeUnique<FMountPoint>(
-				FString(RootPath), FString(ContentPathRelative), AbsolutePathBuilder.ToString(), 
+				FString(RootPath), FString(ContentPathRelative), FString(AbsolutePathBuilder),
 				InFlags));
 
 			// We are appending to the MountPoint list, and will have only a few duplicates. If any duplicates do occur,
@@ -1014,7 +1014,7 @@ bool FPackageName::TryConvertToMountedPath(FStringView InFilePathOrPackageName, 
 	}
 	if (OutExtension)
 	{
-		*OutExtension = ExtensionType == EPackageExtension::Custom ? CustomExtension.ToString() : LexToString(ExtensionType);
+		*OutExtension = ExtensionType == EPackageExtension::Custom ? *CustomExtension : LexToString(ExtensionType);
 	}
 	return true;
 }
@@ -2076,7 +2076,7 @@ FPackageName::EPackageLocationFilter FPackageName::InternalDoesPackageExistEx(co
 	FText Reason;
 	if (!FPackageName::IsValidTextForLongPackageName(PackageName, &Reason))
 	{
-		UE_LOG(LogPackageName, Error, TEXT("DoesPackageExist: DoesPackageExist FAILED: '%s' is not a long packagename name. Reason: %s"), PackageName.ToString(), *Reason.ToString());
+		UE_LOG(LogPackageName, Error, TEXT("DoesPackageExist: DoesPackageExist FAILED: '%s' is not a long packagename name. Reason: %s"), *PackageName, *Reason.ToString());
 		return EPackageLocationFilter::None;
 	}
 

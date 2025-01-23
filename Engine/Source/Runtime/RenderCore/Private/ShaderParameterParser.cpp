@@ -85,14 +85,14 @@ static void IterateShaderParameterMembersInternal(
 					const FString RealBindingName = FString::Printf(TEXT("%s_%d"), Member.GetName(), Index);
 
 					ShaderBindingNameBuilder.Append(RealBindingName);
-					Lambda(ParametersMetadata, Member, ShaderBindingNameBuilder.ToString(), MemberOffset + Index * ElementSize);
+					Lambda(ParametersMetadata, Member, *ShaderBindingNameBuilder, MemberOffset + Index * ElementSize);
 					ShaderBindingNameBuilder.RemoveSuffix(RealBindingName.Len());
 				}
 			}
 			else
 			{
 				ShaderBindingNameBuilder.Append(Member.GetName());
-				Lambda(ParametersMetadata, Member, ShaderBindingNameBuilder.ToString(), MemberOffset);
+				Lambda(ParametersMetadata, Member, *ShaderBindingNameBuilder, MemberOffset);
 				ShaderBindingNameBuilder.RemoveSuffix(MemberNameLength);
 			}
 		}
@@ -971,7 +971,7 @@ FString FShaderParameterParser::GenerateBindlessParameterDeclaration(const FPars
 	Result << FullType << TEXT(" ") << FunctionPrefix << Name << TEXT("() { return ") << BindlessAccess << TEXT("; } ");
 	Result << TEXT("static const ") << FullType << TEXT(" ") << Name << TEXT(" = ") << FunctionPrefix << Name << TEXT("();");
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 void FShaderParameterParser::ApplyBindlessModifications(FString& PreprocessedShaderSource)

@@ -2,39 +2,35 @@
 
 #include "Misc/HierarchicalLogArchive.h"
 
-#include "Containers/StringConv.h"
-#include "Containers/StringFwd.h"
 #include "Misc/StringBuilder.h"
-
-class FArchive;
 
 FHierarchicalLogArchive::FHierarchicalLogArchive(FArchive& InInnerArchive)
 	: FArchiveProxy(InInnerArchive)
 	, Indentation(0)
-{}
+{
+}
 
 void FHierarchicalLogArchive::WriteLine(const FString& InLine, bool bIndent)
 {
-	TStringBuilder<512> Builder;
+	TAnsiStringBuilder<512> Builder;
 
 	if (Indentation > 0)
 	{
 		for (int i = 0; i < Indentation - 1; ++i)
 		{
-			Builder += TEXT(" |  ");
+			Builder << " |  ";
 		}
 
-		Builder += TEXT(" |- ");
+		Builder << " |- ";
 	}
 	
 	if (bIndent)
 	{
-		Builder += TEXT("[+] ");
+		Builder << "[+] ";
 	}
 
-	Builder += InLine;
-	Builder += LINE_TERMINATOR;
-	FString LineEntry = Builder.ToString();
+	Builder << InLine;
+	Builder << LINE_TERMINATOR_ANSI;
 
-	Serialize(TCHAR_TO_ANSI(*LineEntry), LineEntry.Len());
+	Serialize(Builder.GetData(), Builder.Len() * sizeof(ANSICHAR));
 }

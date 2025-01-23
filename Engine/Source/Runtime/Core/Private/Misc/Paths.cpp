@@ -918,7 +918,7 @@ FString FPaths::FindCorrectCase(const FString& Path)
 			}
 		}
 	);
-	return Builder.ToString();
+	return FString(Builder);
 #else
 	return IFileManager::Get().GetFilenameOnDisk(*Path);
 #endif

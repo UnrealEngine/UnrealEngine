@@ -138,7 +138,7 @@ namespace UE::Zen {
 	{
 		TStringBuilder<128> Sb;
 		Sb << Header << TEXTVIEW(": ") << Value;
-		Headers.Emplace(Sb.ToString());
+		Headers.Emplace(Sb);
 	}
 
 	FZenHttpRequest::Result FZenHttpRequest::PerformBlockingPut(const TCHAR* Uri, const FCompositeBuffer& Buffer, EContentType ContentType)

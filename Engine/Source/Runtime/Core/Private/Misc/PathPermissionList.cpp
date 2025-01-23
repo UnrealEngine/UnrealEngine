@@ -614,5 +614,5 @@ FString FPathPermissionList::ToString() const
 		AppendList(AllowTree);
 	}
 
-	return StringBuilder.ToString();
+	return FString(StringBuilder);
 }

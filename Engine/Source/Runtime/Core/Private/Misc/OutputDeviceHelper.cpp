@@ -102,7 +102,7 @@ FString FOutputDeviceHelper::FormatLogLine(
 {
 	TStringBuilder<512> Format;
 	AppendFormatLogLine(Format, Verbosity, Category, Message, LogTime, Time, OutCategoryIndex);
-	return Format.ToString();
+	return FString(Format);
 }
 
 void FOutputDeviceHelper::FormatCastAndSerializeLine(

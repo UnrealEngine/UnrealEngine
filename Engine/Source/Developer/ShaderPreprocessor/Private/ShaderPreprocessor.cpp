@@ -669,7 +669,7 @@ static void AddStbDefine(stb_arena* MacroArena, macro_definition**& StbDefines, 
 	Define.AppendChar(' ');
 	Define.Append(Value);
 
-	arrput(StbDefines, pp_define(MacroArena, Define.ToString()));
+	arrput(StbDefines, pp_define(MacroArena, *Define));
 }
 
 static void AddStbDefines(stb_arena* MacroArena, macro_definition**& StbDefines, const FShaderCompilerDefinitions& Defines)

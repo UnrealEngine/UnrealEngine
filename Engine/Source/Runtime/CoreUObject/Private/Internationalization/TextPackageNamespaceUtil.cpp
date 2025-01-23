@@ -194,7 +194,7 @@ FString TextNamespaceUtil::GenerateDeterministicTextKey(UObject* InTextOwner, co
 	auto GetNameKeyHash = [](const FName Name)
 	{
 		FNameBuilder Builder(Name);
-		return TextKeyUtil::HashString(Builder.ToString(), Builder.Len());
+		return TextKeyUtil::HashString(Builder.ToView());
 	};
 
 	auto GetObjectKeyHash = [](const UObject* Obj)
@@ -204,7 +204,7 @@ FString TextNamespaceUtil::GenerateDeterministicTextKey(UObject* InTextOwner, co
 		{
 			Obj->GetPathName(nullptr, Builder);
 		}
-		return TextKeyUtil::HashString(Builder.ToString(), Builder.Len());
+		return TextKeyUtil::HashString(Builder.ToView());
 	};
 
 	// Build a (hopefully) unique and deterministic key from a combination of the text owner and text property info

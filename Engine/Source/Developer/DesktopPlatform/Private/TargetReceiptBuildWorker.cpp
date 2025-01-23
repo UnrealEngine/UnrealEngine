@@ -24,15 +24,15 @@ const FGuid FTargetReceiptBuildWorker::WorkerReceiptVersion(TEXT("dab5352e-a5a7-
 
 FTargetReceiptBuildWorker::FWorkerPath::FWorkerPath(FStringView InLocalPathRoot, FStringView InLocalPathSuffix, FStringView InRemotePathRoot, FStringView InRemotePathSuffix)
 {
-	TStringBuilder<128> LocalPathBuilder;
-	FPathViews::Append(LocalPathBuilder, InLocalPathRoot, InLocalPathSuffix);
-	LocalPath = LocalPathBuilder.ToString();
+	TStringBuilder<128> PathBuilder;
+	FPathViews::Append(PathBuilder, InLocalPathRoot, InLocalPathSuffix);
+	LocalPath = PathBuilder;
 
-	TStringBuilder<128> RemotePathBuilder;
-	FPathViews::Append(RemotePathBuilder,
-						InRemotePathRoot.IsEmpty() ? InLocalPathRoot : InRemotePathRoot,
-						InRemotePathSuffix.IsEmpty() ? InLocalPathSuffix : InRemotePathSuffix);
-	RemotePath = RemotePathBuilder.ToString();
+	PathBuilder.Reset();
+	FPathViews::Append(PathBuilder,
+		InRemotePathRoot.IsEmpty() ? InLocalPathRoot : InRemotePathRoot,
+		InRemotePathSuffix.IsEmpty() ? InLocalPathSuffix : InRemotePathSuffix);
+	RemotePath = PathBuilder;
 }
 
 class FPopulateWorkerFromTargetReceiptTask

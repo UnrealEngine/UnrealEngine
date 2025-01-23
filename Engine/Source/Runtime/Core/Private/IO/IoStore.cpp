@@ -990,7 +990,7 @@ public:
 				Sb.Append(FString::Printf(TEXT("_s%d"), PartitionIndex));
 			}
 			Sb.Append(TEXT(".ucas"));
-			OutPaths.Add(Sb.ToString());
+			OutPaths.Emplace(Sb);
 		}
 	}
 

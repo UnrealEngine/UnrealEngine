@@ -45,7 +45,7 @@ FLockFile::TryReadAndClear(const TCHAR* FileName, FString& OutContents)
 	{
 		FullFileNameBuilder.Prepend(TEXTVIEW("\\\\?\\"));
 	}
-	HANDLE Handle = CreateFileW(FullFileNameBuilder.ToString(), Access, WinFlags, NULL, Disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE Handle = CreateFileW(*FullFileNameBuilder, Access, WinFlags, NULL, Disposition, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
 		ON_SCOPE_EXIT { CloseHandle(Handle); };

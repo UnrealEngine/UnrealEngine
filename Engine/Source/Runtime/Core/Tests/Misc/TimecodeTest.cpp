@@ -291,7 +291,7 @@ namespace UE::TimecodeParserTest::Private
 			}
 			Builder.Appendf(TEXT(".%.*s"), NumDigits, SubFrameValue.GetData());
 		}
-		return Builder.ToString();
+		return FString(Builder);
 	};
 
 	static bool IsSame(const FTimecode& InTimecode, const FTimecode& InOtherTimecode)

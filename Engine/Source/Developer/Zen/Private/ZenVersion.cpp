@@ -81,7 +81,7 @@ FString FZenVersion::ToString(bool bDetailed) const
 		Builder.AppendChar(TEXT('-'));
 		Builder << Details;
 	}
-	return Builder.ToString();
+	return FString(Builder);
 }
 
 bool FZenVersion::operator<(FZenVersion& Other) const

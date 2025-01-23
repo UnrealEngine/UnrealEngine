@@ -6090,11 +6090,11 @@ void FConfigFile::UpdateSections(const TCHAR* DiskFilename, const TCHAR* IniRoot
 				FString* ExistingSectionText = SectionTexts.Find(SectionName);
 				if (ExistingSectionText)
 				{
-					ExistingSectionText->Append(SectionText.ToString(), SectionText.Len());
+					ExistingSectionText->Append(SectionText);
 				}
 				else
 				{
-					SectionTexts.Add(SectionName, FString(SectionText.ToString()));
+					SectionTexts.Emplace(SectionName, SectionText);
 				}
 			}
 

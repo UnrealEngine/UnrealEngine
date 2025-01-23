@@ -876,7 +876,7 @@ ZenLockFileData::ReadCbLockFile(const TCHAR* FileName)
 		FullFileNameBuilder.Prepend(TEXTVIEW("\\\\?\\"));
 	}
 
-	HANDLE Handle = CreateFileW(FullFileNameBuilder.ToString(), Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE Handle = CreateFileW(*FullFileNameBuilder, Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
 		ON_SCOPE_EXIT{ CloseHandle(Handle); };

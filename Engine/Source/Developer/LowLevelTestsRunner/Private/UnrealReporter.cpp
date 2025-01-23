@@ -148,7 +148,7 @@ public:
 			}
 
 			Stream << "at " << Result.getSourceInfo().file << '(' << (uint64)Result.getSourceInfo().line << ')';
-			Xml.writeText(Stream.ToString(), XmlFormatting::Newline);
+			Xml.writeText(*Stream, XmlFormatting::Newline);
 		}
 	}
 

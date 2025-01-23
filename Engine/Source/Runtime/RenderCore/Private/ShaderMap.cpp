@@ -446,7 +446,7 @@ FString FShaderMapBase::ToString() const
 		Code->ToString(String);
 	}
 
-	return String.ToString();
+	return FString(String);
 }
 
 void FShaderMapBase::DestroyContent()

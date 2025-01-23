@@ -12,6 +12,7 @@
 	#include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
 
+#include "Algo/Transform.h"
 #include "Async/ParallelFor.h"
 #include "DerivedDataBackendInterface.h"
 #include "DerivedDataCacheRecord.h"
@@ -1632,8 +1633,9 @@ TUniquePtr<FArchive> FS3CacheStore::OpenFile(FStringBuilderBase& Path, const FSt
 
 	FSHAHash Hash;
 
-	auto AnsiString = StringCast<ANSICHAR>(*FString(Path.ToString()).ToUpper());
-	FSHA1::HashBuffer(AnsiString.Get(), AnsiString.Length(), Hash.Hash);
+	TAnsiStringBuilder<256> AnsiString;
+	Algo::Transform(Path, AnsiString, FChar::ToUpper);
+	FSHA1::HashBuffer(AnsiString.GetData(), AnsiString.Len(), Hash.Hash);
 
 	for (const FBundle& Bundle : Bundles)
 	{
@@ -1659,8 +1661,9 @@ bool FS3CacheStore::FileExists(FStringBuilderBase& Path, FRequestStats& Stats) c
 
 	FSHAHash Hash;
 
-	auto AnsiString = StringCast<ANSICHAR>(*FString(Path.ToString()).ToUpper());
-	FSHA1::HashBuffer(AnsiString.Get(), AnsiString.Length(), Hash.Hash);
+	TAnsiStringBuilder<256> AnsiString;
+	Algo::Transform(Path, AnsiString, FChar::ToUpper);
+	FSHA1::HashBuffer(AnsiString.GetData(), AnsiString.Len(), Hash.Hash);
 
 	for (const FBundle& Bundle : Bundles)
 	{

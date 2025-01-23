@@ -535,7 +535,7 @@ FString CultureInvariantDecimalToString(const double InVal, const TCHAR*& InBuff
 	OutStr.InsertAt(0, FinalPrefixStr);
 	OutStr += FinalSuffixStr;
 	
-	return OutStr.ToString();
+	return FString(OutStr);
 }
 
 void FractionalToString(const double InVal, const FDecimalNumberFormattingRules& InFormattingRules, FNumberFormattingOptions InFormattingOptions, FString& OutString)

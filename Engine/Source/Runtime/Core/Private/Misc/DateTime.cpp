@@ -229,7 +229,7 @@ FString FDateTime::ToString(const TCHAR* Format) const
 {
 	TStringBuilder<48> Result;
 	ToString(Format, Result);
-	return Result.ToString();
+	return FString(Result);
 }
 
 void FDateTime::ToString(const TCHAR* Format, FStringBuilderBase& Result) const
@@ -332,7 +332,7 @@ FString FDateTime::ToFormattedString(const TCHAR* Format) const
 		}
 	}
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 

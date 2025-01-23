@@ -680,7 +680,7 @@ void FTextKey::SerializeAsString(FArchive& Ar)
 	{
 		TextKeyUtil::FInlineStringBuilder StrBuilder;
 		AppendString(StrBuilder);
-		TextKeyUtil::SaveKeyString(Ar, StrBuilder.ToString());
+		TextKeyUtil::SaveKeyString(Ar, *StrBuilder);
 	}
 }
 
@@ -710,7 +710,7 @@ void FTextKey::SerializeWithHash(FArchive& Ar)
 
 		TextKeyUtil::FInlineStringBuilder StrBuilder;
 		AppendString(StrBuilder);
-		TextKeyUtil::SaveKeyString(Ar, StrBuilder.ToString());
+		TextKeyUtil::SaveKeyString(Ar, *StrBuilder);
 	}
 }
 
@@ -740,7 +740,7 @@ void FTextKey::SerializeDiscardHash(FArchive& Ar)
 
 		TextKeyUtil::FInlineStringBuilder StrBuilder;
 		AppendString(StrBuilder);
-		TextKeyUtil::SaveKeyString(Ar, StrBuilder.ToString());
+		TextKeyUtil::SaveKeyString(Ar, *StrBuilder);
 	}
 }
 

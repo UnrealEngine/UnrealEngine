@@ -380,7 +380,7 @@ public:
 			int32 ClampedSubframe = static_cast<int32>(FMath::Clamp(100*Subframe,0,99));
 			Builder.Appendf(TEXT(".%02d"), ClampedSubframe);
 		}
-		return Builder.ToString();
+		return FString(Builder);
 	}
 
 	/**

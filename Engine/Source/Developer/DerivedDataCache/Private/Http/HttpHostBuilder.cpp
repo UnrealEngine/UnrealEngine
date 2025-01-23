@@ -11,6 +11,7 @@
 #include "HAL/PlatformTime.h"
 #include "Http/HttpClient.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/CompactBinary.h"
@@ -111,7 +112,7 @@ void FHttpHostBuilder::AddFromEndpoint(const FAnsiStringView HostUrl, const FAns
 	FHttpConnectionPoolParams ConnectionPoolParams;
 	const THttpUniquePtr<IHttpConnectionPool> LocalConnectionPool = IHttpManager::Get().CreateConnectionPool(ConnectionPoolParams);
 	FHttpClientParams DefaultClientParams;
-	// we want to keep this timeout fairly low incase the host is not reachable 
+	// we want to keep this timeout fairly low in case the host is not reachable
 	DefaultClientParams.ConnectTimeout = 5000;
 	THttpUniquePtr<IHttpClient> LocalClient = LocalConnectionPool->CreateClient(DefaultClientParams);
 
@@ -128,7 +129,7 @@ void FHttpHostBuilder::AddFromEndpoint(const FAnsiStringView HostUrl, const FAns
 	{
 		Request->AddHeader(ANSITEXTVIEW("Authorization"), WriteToAnsiString<1024>(AccessToken));
 	}
-	Request->AddHeader(ANSITEXTVIEW("Accept"), "application/x-ue-cb");
+	Request->AddHeader(ANSITEXTVIEW("Accept"), ANSITEXTVIEW("application/x-ue-cb"));
 	TAnsiStringBuilder<256> Uri(InPlace, HostUrl, ANSITEXTVIEW("/status/peers"));
 	Request->SetUri(Uri);
 	THttpUniquePtr<IHttpResponse> Response;
@@ -136,7 +137,7 @@ void FHttpHostBuilder::AddFromEndpoint(const FAnsiStringView HostUrl, const FAns
 
 	if (Response->GetStatusCode() != 200)
 	{
-		UE_LOG(LogHttpHostBuilder, Warning, TEXT("Unsuccesful attempt to fetch hosts by endpoint from host: '%hs'. Status code was: %d"), Uri.ToString(), Response->GetStatusCode());
+		UE_LOGFMT(LogHttpHostBuilder, Warning, "Unsuccessful attempt to fetch hosts by endpoint from host: '{Host}'. Status code was: {Code}", Uri, Response->GetStatusCode());
 		return;
 	}
 
