@@ -16,6 +16,9 @@ struct STATETREEMODULE_API FStateTreeDebugTextTaskInstanceData
 	/** Optional actor where to draw the text at. */
 	UPROPERTY(EditAnywhere, Category = "Input", meta=(Optional))
 	TObjectPtr<AActor> ReferenceActor = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FString BindableText;
 };
 
 /**
