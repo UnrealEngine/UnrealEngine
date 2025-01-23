@@ -306,6 +306,7 @@ namespace EpicGames.Horde.Jobs.Templates
 			Label = parameter.Label;
 			Style = parameter.Style;
 			Items = parameter.Items.ConvertAll(x => new GetTemplateListParameterItemResponse(x));
+			ToolTip = parameter.ToolTip;
 		}
 	}
 
