@@ -26,6 +26,11 @@ public:
 	{
 	}
 
+	/** Extend the UUserWidget::PreConstruct function */
+	virtual void PreConstruct(bool bIsDesignTime)
+	{		
+	}
+
 	/** Extend the UUserWidget::Construct function */
 	virtual void Construct()
 	{

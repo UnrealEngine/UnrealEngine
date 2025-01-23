@@ -39,6 +39,7 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "SPositiveActionButton.h"
 #include "UIComponentUtils.h"
+#include "UIComponentWidgetBlueprintExtension.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -653,21 +654,23 @@ void SWidgetDetailsView::HandleIsVariableChanged(ECheckBoxState CheckState)
 
 FReply SWidgetDetailsView::OnAddComponentButtonClicked(TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor)
 {
-	UClass* ChosenClass = nullptr;
-	const FText TitleText = LOCTEXT("AddExtension", "Pick a component to add to the widget.");
-	const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(), ChosenClass, UUIComponent::StaticClass());
-	UUserWidget* UserWidget = InBlueprintEditor->GetBlueprintObj()->GeneratedClass->GetDefaultObject<UUserWidget>();
-
-	if (ChosenClass)
+	if (SelectedObjects.Num() > 0)
 	{
-		if (UUIComponentContainer* ComponentsContainer = FUIComponentUtils::GetOrCreateComponentsContainerForUserWidget(UserWidget))
+		UClass* ChosenClass = nullptr;
+		const FText TitleText = LOCTEXT("AddExtension", "Pick a component to add to the widget.");
+		const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(), ChosenClass, UUIComponent::StaticClass());
+		if (ChosenClass)
 		{
-			UUIComponent* Component = FUIComponentUtils::CreateUIComponent(ChosenClass, UserWidget);
-			UWidget* SelectedWidget = Cast<UWidget>(SelectedObjects[0].Get());
-
-			ComponentsContainer->Modify();
-			ComponentsContainer->AddComponent(SelectedWidget->GetFName(), Component);
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprintEditor->GetBlueprintObj());
+			UWidgetBlueprint* WidgetBlueprint = InBlueprintEditor->GetWidgetBlueprintObj();
+			const UWidget* SelectedWidget = Cast<UWidget>(SelectedObjects[0].Get());
+			if (WidgetBlueprint && SelectedWidget)
+			{
+				if (UUIComponentWidgetBlueprintExtension* Extension = UUIComponentWidgetBlueprintExtension::RequestExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+				{
+					Extension->AddComponent(InBlueprintEditor.ToSharedRef(), ChosenClass, SelectedWidget->GetFName());
+					FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+				}
+			}
 		}
 	}
 	return FReply::Handled();

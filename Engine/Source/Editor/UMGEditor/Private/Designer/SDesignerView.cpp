@@ -2297,6 +2297,12 @@ void SDesignerView::UpdatePreviewWidget(bool bForceUpdate)
 		PreviewWidget = LatestPreviewWidget;
 		if ( PreviewWidget )
 		{
+			// Notify all designer extensions that a new preview was created
+			for (const TSharedRef<FDesignerExtension>& Ext : DesignerExtensions)
+			{
+				Ext->PreviewContentCreated(PreviewWidget);
+			}
+		
 			TSharedRef<SWidget> NewPreviewSlateWidget = PreviewWidget->TakeWidget();
 			NewPreviewSlateWidget->SlatePrepass(PreviewSizeConstraint->GetCachedGeometry().Scale);
 

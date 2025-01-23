@@ -20,15 +20,20 @@ class UUIComponent : public UObject
 
 public:
 	/**
-	 * Called when the owner widget is inititalized.
+	 * Called when the owner widget is initialized.
 	 */
-	UMG_API bool Initialize(UWidget* target);
+	UMG_API bool Initialize(UWidget* Target);
 
+	/**
+	 * Called when the owner widget is pre-constructed. Called in both Editor and runtime.
+	 * @param bIsDesignTime True when the Widget is constructed for design time
+	 */
+	UMG_API void PreConstruct(bool bIsDesignTime);
+	
 	/**
 	 * Called when the owner widget is constructed.
 	 */
 	UMG_API void Construct();
-	
 
 	/**
 	 * Called when the owner widget is destructed.
@@ -43,12 +48,11 @@ public:
 
 protected:
 	UMG_API virtual bool OnInitialize();
+	UMG_API virtual void OnPreConstruct(bool bIsDesignTime);
 	UMG_API virtual void OnConstruct();
 	UMG_API virtual void OnDestruct();
 
 private:
 	UPROPERTY(transient, DuplicateTransient)
 	TWeakObjectPtr<UWidget> Owner;
-
-
 };

@@ -12,7 +12,7 @@ class FUIComponentCustomizationExtender : public IBlueprintWidgetCustomizationEx
 {
 public:
 	static TSharedPtr<FUIComponentCustomizationExtender> MakeInstance();
-	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor);
+	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor) override;
 
 private:
 	/** The selected widget in the details panel. */

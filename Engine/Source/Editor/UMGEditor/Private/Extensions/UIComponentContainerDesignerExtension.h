@@ -17,5 +17,6 @@ public:
 class FUIComponentContainerDesignerExtension : public FDesignerExtension
 {
 public:
+	virtual void PreviewContentCreated(UUserWidget* PreviewWidget) override;
 	virtual void PreviewContentChanged(TSharedRef<SWidget> NewContent) override;
 };

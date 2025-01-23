@@ -68,6 +68,7 @@
 #include "Widgets/SVirtualWindow.h"
 #include "GraphEditorActions.h"
 #include "WidgetEditingProjectSettings.h"
+#include "UIComponentUtils.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -445,6 +446,9 @@ bool FWidgetBlueprintEditorUtils::RenameWidget(TSharedRef<FWidgetBlueprintEditor
 				Widget->Navigation->TryToRenameBinding(OldObjectName, NewFName);
 			}
 		});
+
+		// If we use Components, make sure to remane the target.
+		FUIComponentUtils::RenameWidgetName(BlueprintEditor, Blueprint, OldObjectName, NewFName);		
 
 		// Validate child blueprints and adjust variable names to avoid a potential name collision
 		FBlueprintEditorUtils::ValidateBlueprintChildVariables(Blueprint, NewFName);

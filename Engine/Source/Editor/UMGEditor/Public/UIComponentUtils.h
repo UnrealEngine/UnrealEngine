@@ -10,6 +10,7 @@ class UUserWidget;
 class UUIComponent;
 class UUIComponentContainer;
 class UWidgetBlueprint;
+class FWidgetBlueprintEditor;
 /**  */
 
 class UMGEDITOR_API FUIComponentUtils
@@ -30,9 +31,7 @@ public:
 		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;
 	};
 
-	static UUIComponent* CreateUIComponent(TSubclassOf<UUIComponent> ComponentClass, UUserWidget* Outer);
-	static UUIComponentContainer* GetOrCreateComponentsContainerForUserWidget(UUserWidget* UserWidget);
 	static FClassViewerInitializationOptions CreateClassViewerInitializationOptions();
 
-	static UUIComponentContainer* GetUIComponentContainerFromWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);
+	static void RenameWidgetName(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName);
 };

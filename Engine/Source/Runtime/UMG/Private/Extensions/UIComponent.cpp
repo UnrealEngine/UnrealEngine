@@ -5,9 +5,11 @@
 #include "CoreGlobals.h"
 #include "Components/Widget.h"
 #include "Blueprint/UserWidget.h"
+//#include "UMGPrivate.h"
 
 bool UUIComponent::Initialize(UWidget* Target)
 {
+	ensure(Target);
 	Owner = Target;
 	const bool Result = OnInitialize();
 
@@ -18,6 +20,12 @@ bool UUIComponent::Initialize(UWidget* Target)
 
 	return Result;
 }
+
+void UUIComponent::PreConstruct(bool bIsDesignTime)
+{
+	OnPreConstruct(bIsDesignTime);
+}
+
 
 void UUIComponent::Construct()
 {
@@ -37,6 +45,11 @@ TWeakObjectPtr<UWidget> UUIComponent::GetOwner() const
 bool UUIComponent::OnInitialize()
 {
 	return true;
+}
+
+void UUIComponent::OnPreConstruct(bool bIsDesignTime)
+{
+
 }
 
 void UUIComponent::OnConstruct()

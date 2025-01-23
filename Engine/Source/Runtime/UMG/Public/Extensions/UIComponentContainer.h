@@ -6,13 +6,13 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Extensions/UserWidgetExtension.h"
 
 #include "UIComponentContainer.generated.h"
 
 class UUserWidget;
 class UWidget;
 class UUIComponent;
+class UWidgetTree;
 
 USTRUCT()
 struct FUIComponentTarget
@@ -45,32 +45,30 @@ private:
  * Class that holds all the UIComponents for a UUserWidget.
  */
 UCLASS(NotBlueprintType, Experimental)
-class UMG_API UUIComponentContainer : public UUserWidgetExtension
+class UMG_API UUIComponentContainer : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize() override;
-	virtual void Construct() override;		
-	virtual void Destruct() override;
-
-	TArray<UUIComponent*> GetExtensionsFor(FName TargetName);
-
 	void AddComponent(FName TargetName, UUIComponent* Component);
 	void RemoveComponent(FName TargetName, UUIComponent* Component);
+	void RemoveAllComponentsOfType(const UClass* ComponentClass, FName TargetName);
 	void RemoveAllComponentsFor(FName TargetName);
 
+	UUIComponent* GetComponent(const UClass* ComponentClass, FName TargetName) const; 
+	
+	void ForEachComponent(TFunctionRef<void(UUIComponent*)> Predicate) const;
+	void ForEachComponentTarget(TFunctionRef<void(const FUIComponentTarget&)> Predicate) const;
+
+	void InitializeComponents(const UUserWidget* UserWidget);
+	
 	bool IsEmpty() const;
-
-	void RenameWidget(FName OldName, FName NewName);
-
-	void OnPreviewContentChanged(TSharedRef<SWidget> NewContent);
-
+#ifdef WITH_EDITOR
+	void RenameWidget(const FName& OldName, const FName& NewName);
+	void CleanupUIComponents(const UWidgetTree* WidgetTree);	
+#endif //WITH_EDITOR
+	
 private:
-	void Resolve();
-	void CleanupUIComponents(UUserWidget* UserWidget);
-
-	// Use a single TArray for the Entire UUserWidget to reduce memory usage.
 	UPROPERTY()
 	TArray<FUIComponentTarget> Components;
 };

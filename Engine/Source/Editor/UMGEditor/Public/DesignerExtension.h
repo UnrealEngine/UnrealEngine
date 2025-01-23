@@ -135,6 +135,11 @@ public:
 	{
 	}
 
+	/** Called every time the designer creates new preview. */
+	virtual void PreviewContentCreated(UUserWidget* PreviewWidget)
+	{
+	}
+
 	/** Called every time the content of the designer changed. */
 	virtual void PreviewContentChanged(TSharedRef<SWidget> NewContent)
 	{

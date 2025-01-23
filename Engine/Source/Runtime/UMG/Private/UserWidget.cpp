@@ -1775,6 +1775,14 @@ void UUserWidget::NativePreConstruct()
 			});
 	}
 
+	// Extension can add other extensions. Use index loop to initialize them all.
+	for (int32 Index = 0; Index < Extensions.Num(); ++Index)
+	{
+		UUserWidgetExtension* Extension = Extensions[Index];
+		check(Extension);
+		Extension->PreConstruct(bIsDesignTime);
+	}
+
 	DesiredFocusWidget.Resolve(WidgetTree);
 
 	PreConstruct(bIsDesignTime);

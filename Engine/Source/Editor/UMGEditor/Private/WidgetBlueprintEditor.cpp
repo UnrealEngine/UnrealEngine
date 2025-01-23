@@ -90,6 +90,10 @@
 #include "UnrealEdGlobals.h"
 #include "GraphEditorActions.h"
 #include "MovieSceneDynamicBindingCustomization.h"
+#include "UIComponentWidgetBlueprintExtension.h"
+
+#include "Extensions/UIComponent.h"
+#include "Extensions/UIComponentUserWidgetExtension.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -1114,51 +1118,76 @@ void FWidgetBlueprintEditor::MigrateFromChain(FEditPropertyChain* PropertyThatCh
 {
 	UWidgetBlueprint* Blueprint = GetWidgetBlueprintObj();
 
-	UUserWidget* PreviewUserWidget = GetPreview();
-	if ( PreviewUserWidget != nullptr )
+	if (const UUserWidget* PreviewUserWidget = GetPreview())
 	{
-		for ( TWeakObjectPtr<UObject> ObjectRef : SelectedObjects )
+		FEditPropertyChain::TDoubleLinkedListNode* PropertyChainNode = PropertyThatChanged->GetHead();
+		ensure(PropertyChainNode);
+		
+		const UClass* OwnerClass = PropertyChainNode->GetValue()->GetOwnerClass();
+		if(!OwnerClass)
+		{
+			return;
+		}
+		
+		// Here we handle migrating values on the Root Widget. So we need to migrate the property to the
+		// Widget CDO.
+		for (TWeakObjectPtr<UObject> ObjectRef : SelectedObjects)
 		{
 			UObject* ObjectPtr = ObjectRef.Get();
 			check(ObjectPtr);
-
-			if (ObjectPtr)
+			if (!ObjectPtr)
 			{
-				// dealing with root widget here
-				FEditPropertyChain::TDoubleLinkedListNode* PropertyChainNode = PropertyThatChanged->GetHead();
-				UObject* WidgetCDO = ObjectPtr->GetClass()->GetDefaultObject(true);
-
+				continue;
+			}
+			
+			// dealing with root widget here
+			if (UObject* WidgetCDO = ObjectPtr->GetClass()->GetDefaultObject(true))
+			{
 				// Only do the migration if the property on the head of the linked list lives in the CDO
 				// We want to skip the migration if the property isn't leading to this CDO, such as when we call 
 				// FDetailCategoryImpl::AddExternalObjects to inject external objects in the details panel of the CDO.
-				if (!PropertyChainNode->GetValue() || WidgetCDO == nullptr ||
-					(ObjectPtr->IsA(PropertyChainNode->GetValue()->GetOwnerClass()) && WidgetCDO->IsA(PropertyChainNode->GetValue()->GetOwnerClass())))
+				if (ObjectPtr->IsA(OwnerClass)	&& WidgetCDO->IsA(OwnerClass))
 				{
 					MigratePropertyValue(ObjectPtr, WidgetCDO, PropertyChainNode, PropertyChainNode->GetValue(), bIsModify);
 				}
 			}
 		}
 
+		// Here we handle migrating values on Widgets in the WidgetTree. So we need to migrate the property to the
+		// WidgetBlueprint WidgetTree and instead of the Preview Widget
 		for ( FWidgetReference& WidgetRef : SelectedWidgets )
 		{
-			UWidget* PreviewWidget = WidgetRef.GetPreview();
-
-			if ( PreviewWidget )
+			if ( UWidget* PreviewWidget = WidgetRef.GetPreview())
 			{
 				FName PreviewWidgetName = PreviewWidget->GetFName();
-				UWidget* TemplateWidget = Blueprint->WidgetTree->FindWidget(PreviewWidgetName);
-
-				if ( TemplateWidget )
+				if (UWidget* TemplateWidget = Blueprint->WidgetTree->FindWidget(PreviewWidgetName))
 				{
-					FEditPropertyChain::TDoubleLinkedListNode* PropertyChainNode = PropertyThatChanged->GetHead();
-
+					ensure(TemplateWidget == WidgetRef.GetTemplate());
+					
 					// Only do the migration if the property on the head of the linked list lives in this UWidget
 					// We want to skip the migration if the property isn't leading to this UWidget, such as when we call 
 					// FDetailCategoryImpl::AddExternalObjects to inject external objects in the details panel of this UWidget.
-					if (!PropertyChainNode->GetValue() ||
-						(PreviewWidget->IsA(PropertyChainNode->GetValue()->GetOwnerClass()) && TemplateWidget->IsA(PropertyChainNode->GetValue()->GetOwnerClass())))
+					if (PreviewWidget->IsA(OwnerClass) && TemplateWidget->IsA(OwnerClass))
 					{
 						MigratePropertyValue(PreviewWidget, TemplateWidget, PropertyChainNode, PropertyChainNode->GetValue(), bIsModify);
+					}
+					// If the Object being modified is a UUIComponent, we want to migrate to the Extension
+					else if(OwnerClass->IsChildOf<UUIComponent>())
+					{
+						// We migrate the value to the Widget Blueprint Extension component
+						UUIComponentUserWidgetExtension* ComponentExtension = PreviewUserWidget->GetExtension<UUIComponentUserWidgetExtension>();
+						UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(Blueprint);
+						if (ComponentExtension && ComponentWidgetBlueprintExtension)
+						{						
+							UUIComponent* Component = ComponentExtension->GetComponent(OwnerClass, TemplateWidget->GetFName());
+							UUIComponent* WPComponent = ComponentWidgetBlueprintExtension->GetComponent(OwnerClass, TemplateWidget->GetFName());							
+
+							if(WPComponent && Component)
+							{
+								MigratePropertyValue(Component, WPComponent, PropertyChainNode, PropertyChainNode->GetValue(), bIsModify);
+							}
+						}
+						
 					}
 				}
 			}
