@@ -471,6 +471,10 @@ struct FNDIDataChannelWriteInstanceData
 #endif
 				DataChannelData->Publish(PublishRequest);
 			}
+			else
+			{
+				DestinationData->Unlock();
+			}
 			
 			AtomicNumInstances = 0;
 		}
