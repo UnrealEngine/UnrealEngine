@@ -11,6 +11,7 @@
 #include "Misc/App.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -33,6 +34,7 @@
 #include "Containers/SpscQueue.h"
 #include <atomic>
 #include "Async/MappedFileHandle.h"
+#include "CoreGlobalsInternal.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogStorageServerPlatformFile, Log, All);
 
@@ -62,6 +64,17 @@ DEFINE_LOG_CATEGORY_STATIC(LogStorageServerPlatformFile, Log, All);
 #endif // HAS_STORAGE_SERVER_COMPRESSED_FILE_HANDLE
 
 static FDateTime GAssumedImmutableTimeStamp = FDateTime::Now();
+
+// If this is set, then StorageServer will not be used for non-assets (OpenRead, etc is used for non-assets; assets are handled via the IoDispatcher)
+static bool GPreferLocalForNonAssets = false;
+static FAutoConsoleVariableRef CVarPreferLocalForNonAssets(
+	TEXT("s.PreferLocalForNonAssets"),
+	GPreferLocalForNonAssets,
+	TEXT("Set to true to look at the local file sytem for files before loading from StorageServer"),
+	ECVF_Default
+);
+
+
 
 FStorageServerFileSystemTOC::~FStorageServerFileSystemTOC()
 {
@@ -840,6 +853,31 @@ FStorageServerPlatformFile::~FStorageServerPlatformFile()
 {
 }
 
+static FString GetCookedPlatformName()
+{
+	FString PlatformName;
+	if (IsRunningHybridCookedEditor())
+	{
+		// manually look in DefaultEngine.ini, or BaseEngine.ini, for the name of the platform to use to find the ue.projectstore file
+		FConfigFile Default;
+		Default.Read(*(FPaths::ProjectConfigDir() / TEXT("DefaultEngine.ini")));
+		if (!Default.GetString(TEXT("HybridCookedEditor"), TEXT("RuntimeTargetPlatform"), PlatformName))
+		{
+			FConfigFile Base;
+			Base.Read(*(FPaths::EngineConfigDir() / TEXT("BaseEngine.ini")));
+			// we expect this to always be found
+			verify(Base.GetString(TEXT("HybridCookedEditor"), TEXT("RuntimeTargetPlatform"), PlatformName));
+		}
+		PlatformName.ReplaceInline(TEXT("{Platform}"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
+	}
+	else
+	{
+		PlatformName = FPlatformProperties::PlatformName();
+	}
+
+	return PlatformName;
+}
+
 TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(IPlatformFile* Inner) const
 {
 	if (Inner == nullptr)
@@ -852,7 +890,7 @@ TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(I
 	{
 		FString RelativeStagedPath = TEXT("../../../");
 		FString RootPath = FPaths::RootDir();
-		FString PlatformName = FPlatformProperties::PlatformName();
+		FString PlatformName = GetCookedPlatformName();
 		FString CookedOutputPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved"), TEXT("Cooked"), PlatformName);
 
 		PotentialProjectStorePaths.Add(RelativeStagedPath);
@@ -985,6 +1023,12 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 
 bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 {
+	// hybrid cooked editor wants to load any local files when possible, instead of any potential non-assets that were imported with a zen store
+	if (IsRunningHybridCookedEditor())
+	{
+		GPreferLocalForNonAssets = 1;
+	}
+
 	LowerLevel = Inner;
 	if (HostAddrs.Num() > 0)
 	{
@@ -1270,6 +1314,16 @@ IFileHandle* FStorageServerPlatformFile::OpenRead(const TCHAR* Filename, bool bA
 {
 	TStringBuilder<1024> StorageServerFilename;
 
+	// if we prefer local files, look local before checking if the file is in the ServerToc
+	if (GPreferLocalForNonAssets && LowerLevel && IsNonServerFilenameAllowed(Filename))
+	{
+		IFileHandle* Handle = LowerLevel->OpenRead(Filename, bAllowWrite);
+		if (Handle != nullptr)
+		{
+			return Handle;
+		}
+	}	
+
 	if (MakeStorageServerPath(Filename, StorageServerFilename))
 	{
 		FIoChunkId FileChunkId;
@@ -1279,7 +1333,8 @@ IFileHandle* FStorageServerPlatformFile::OpenRead(const TCHAR* Filename, bool bA
 			return InternalOpenFile(FileChunkId, RawSize, Filename);
 		}
 	}
-	return (LowerLevel && IsNonServerFilenameAllowed(Filename)) ? LowerLevel->OpenRead(Filename, bAllowWrite) : nullptr;
+	// if we preferred Server over Local, look in local if Server failed
+	return (!GPreferLocalForNonAssets && LowerLevel && IsNonServerFilenameAllowed(Filename)) ? LowerLevel->OpenRead(Filename, bAllowWrite) : nullptr;
 }
 
 bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
@@ -1402,6 +1457,12 @@ FString FStorageServerPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 
 bool FStorageServerPlatformFile::DeleteFile(const TCHAR* Filename)
 {
+	// if we prefer local files, we can delete them (without this, if the file is in the ServerToc, it will fail to delete)
+	if (GPreferLocalForNonAssets && LowerLevel && LowerLevel->DeleteFile(Filename))
+	{
+		return true;
+	}
+
 	TStringBuilder<1024> StorageServerFilename;
 	if (MakeStorageServerPath(Filename, StorageServerFilename) && ServerToc.FileExists(*StorageServerFilename))
 	{
@@ -1415,6 +1476,11 @@ bool FStorageServerPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 	if (!LowerLevel)
 	{
 		return false;
+	}
+
+	if (GPreferLocalForNonAssets && LowerLevel->MoveFile(To, From))
+	{
+		return true;
 	}
 
 	TStringBuilder<1024> StorageServerTo;

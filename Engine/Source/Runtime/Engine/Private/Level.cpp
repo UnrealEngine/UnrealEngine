@@ -1313,114 +1313,119 @@ void ULevel::PostLoad()
 	}
 
 #if WITH_EDITOR
-	const FLinkerLoad* Linker = GetLinker();
-	check(Linker || bWasDuplicated);
-
-	if ((IsUsingExternalActors() || IsUsingExternalObjects())
-		&& OwningWorld
-		&& OwningWorld->WorldType == EWorldType::Editor)
+	// all of the code in this WITH_EDITOR check ultimately assumes the presence of a Linker, but loading a cooked map likely won't
+	// have a Linker (if coming from IoStore), and it's really not needed/supported with cooked maps anyway
+	if (!GetOutermost()->HasAllPackagesFlags(PKG_Cooked))
 	{
-		if (Linker && Linker->IsPackageRelocated())
+		const FLinkerLoad* Linker = GetLinker();
+		check(Linker || bWasDuplicated);
+
+		if ((IsUsingExternalActors() || IsUsingExternalObjects())
+			&& OwningWorld
+			&& OwningWorld->WorldType == EWorldType::Editor)
 		{
-			const FString LevelPackageName = GetPackage()->GetName();
-			UE_LOG(LogLevel, Error, TEXT("The level %s was moved on disk without the editor knowing it. This might cause some loading issues and some saving issue like an actor potentialy stomping the file of another actor."), *LevelPackageName);
-
-			if (GIsEditor)
+			if (Linker && Linker->IsPackageRelocated())
 			{
-				FFormatNamedArguments Args;
-				Args.Add(TEXT("PackageName"), FText::FromString(LevelPackageName));
-				FNotificationInfo Info(FText::Format(LOCTEXT("UnsupportedRelocatedLevel", "The level ({PackageName}) was relocated.\nLevels that use one file per actor cannot be moved on disk without using the editor or the migration tool."), Args));
-				Info.ExpireDuration = 10.0f;
+				const FString LevelPackageName = GetPackage()->GetName();
+				UE_LOG(LogLevel, Error, TEXT("The level %s was moved on disk without the editor knowing it. This might cause some loading issues and some saving issue like an actor potentialy stomping the file of another actor."), *LevelPackageName);
 
-				FSlateNotificationManager::Get().AddNotification(Info);
+				if (GIsEditor)
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("PackageName"), FText::FromString(LevelPackageName));
+					FNotificationInfo Info(FText::Format(LOCTEXT("UnsupportedRelocatedLevel", "The level ({PackageName}) was relocated.\nLevels that use one file per actor cannot be moved on disk without using the editor or the migration tool."), Args));
+					Info.ExpireDuration = 10.0f;
+
+					FSlateNotificationManager::Get().AddNotification(Info);
+				}
 			}
 		}
-	}
 
-	if (IsUsingActorFolders() && IsUsingExternalObjects() && IsActorFolderObjectsFeatureAvailable())
-	{
-		if (!bWasDuplicated && !Linker->GetInstancingContext().HasTag(ULevel::DontLoadExternalFoldersTag))
+		if (IsUsingActorFolders() && IsUsingExternalObjects() && IsActorFolderObjectsFeatureAvailable())
 		{
-			// Load all folders for this level
-			FExternalPackageHelper::LoadObjectsFromExternalPackages<UActorFolder>(this, [this](UActorFolder* LoadedFolder)
+			if (!bWasDuplicated && !Linker->GetInstancingContext().HasTag(ULevel::DontLoadExternalFoldersTag))
 			{
-				check(IsValid(LoadedFolder));
-				LoadedExternalActorFolders.Add(LoadedFolder);
-			});
-		}
-	}
-
-	// if we use external actors, load dynamic actors here
-	if (IsUsingExternalActors())
-	{
-		if (!bWasDuplicated &&
-			(!bIsPartitioned || Linker->GetInstancingContext().HasTag(ULevel::LoadAllExternalObjectsTag)) &&
-			!Linker->GetInstancingContext().HasTag(ULevel::DontLoadExternalObjectsTag))
-		{
-			UPackage* LevelPackage = GetPackage();
-			bool bPackageForPIE = LevelPackage->HasAnyPackageFlags(PKG_PlayInEditor);
-			FName PackageResourceName = LevelPackage->GetLoadedPath().GetPackageFName();
-			bool bInstanced = !PackageResourceName.IsNone() && (PackageResourceName != LevelPackage->GetFName());
-
-			// if the level is instanced, create an instancing context for remapping the actor imports
-			FLinkerInstancingContext InstancingContext;
-			if (bInstanced)
-			{
-				InstancingContext.AddPackageMapping(PackageResourceName, LevelPackage->GetFName());
+				// Load all folders for this level
+				FExternalPackageHelper::LoadObjectsFromExternalPackages<UActorFolder>(this, [this](UActorFolder* LoadedFolder)
+					{
+						check(IsValid(LoadedFolder));
+						LoadedExternalActorFolders.Add(LoadedFolder);
+					});
 			}
+		}
 
-			TArray<FString> ActorPackageNames = GetOnDiskExternalActorPackages(/*bTryUsingPackageLoadedPath*/ true);
-			TArray<FString> InstancePackageNames;
-			for (const FString& ActorPackageName : ActorPackageNames)
+		// if we use external actors, load dynamic actors here
+		if (IsUsingExternalActors())
+		{
+			if (!bWasDuplicated &&
+				(!bIsPartitioned || Linker->GetInstancingContext().HasTag(ULevel::LoadAllExternalObjectsTag)) &&
+				!Linker->GetInstancingContext().HasTag(ULevel::DontLoadExternalObjectsTag))
 			{
+				UPackage* LevelPackage = GetPackage();
+				bool bPackageForPIE = LevelPackage->HasAnyPackageFlags(PKG_PlayInEditor);
+				FName PackageResourceName = LevelPackage->GetLoadedPath().GetPackageFName();
+				bool bInstanced = !PackageResourceName.IsNone() && (PackageResourceName != LevelPackage->GetFName());
+
+				// if the level is instanced, create an instancing context for remapping the actor imports
+				FLinkerInstancingContext InstancingContext;
 				if (bInstanced)
 				{
-					const FString InstancedName = GetExternalActorPackageInstanceName(LevelPackage->GetName(), ActorPackageName);
-					InstancePackageNames.Add(InstancedName);
-
-					InstancingContext.AddPackageMapping(FName(*ActorPackageName), FName(*InstancedName));
-				}
-			}
-
-			TSet<AActor*> ActorsSet(ObjectPtrDecay(Actors));
-			for (int32 i=0; i < ActorPackageNames.Num(); i++)
-			{
-				const FString& ActorPackageName = ActorPackageNames[i];
-
-				// Propagate RF_Transient from the Level Package in case we are loading an instanced level
-				UPackage* ActorPackage = bInstanced ? CreatePackage( *InstancePackageNames[i]) : nullptr;
-				if (ActorPackage && LevelPackage->HasAnyFlags(RF_Transient))
-				{
-					ActorPackage->SetFlags(RF_Transient);
+					InstancingContext.AddPackageMapping(PackageResourceName, LevelPackage->GetFName());
 				}
 
-				bool bFoundActor = false;
-				ActorPackage = LoadPackage(ActorPackage, *ActorPackageName, bPackageForPIE ? LOAD_PackageForPIE : LOAD_None, nullptr, &InstancingContext);
-				
-				ForEachObjectWithPackage(ActorPackage, [this, &ActorsSet, &bFoundActor, bPackageForPIE](UObject* PackageObject)
+				TArray<FString> ActorPackageNames = GetOnDiskExternalActorPackages(/*bTryUsingPackageLoadedPath*/ true);
+				TArray<FString> InstancePackageNames;
+				for (const FString& ActorPackageName : ActorPackageNames)
 				{
-					// There might be multiple actors per package in the case where an actor as a child actor component as we put child actor in the same package as their parent
-					if (PackageObject->IsA<AActor>() && !PackageObject->IsTemplate())
+					if (bInstanced)
 					{
-						AActor* Actor = (AActor*)PackageObject;
-						// Verity that the actor is not already in the array (this is valid if, during last save, the actor returned true in AActor::ShouldLevelKeepRefIfExternal)
-						if (!ActorsSet.Contains(Actor))
+						const FString InstancedName = GetExternalActorPackageInstanceName(LevelPackage->GetName(), ActorPackageName);
+						InstancePackageNames.Add(InstancedName);
+
+						InstancingContext.AddPackageMapping(FName(*ActorPackageName), FName(*InstancedName));
+					}
+				}
+
+				TSet<AActor*> ActorsSet(ObjectPtrDecay(Actors));
+				for (int32 i=0; i < ActorPackageNames.Num(); i++)
+				{
+					const FString& ActorPackageName = ActorPackageNames[i];
+
+					// Propagate RF_Transient from the Level Package in case we are loading an instanced level
+					UPackage* ActorPackage = bInstanced ? CreatePackage( *InstancePackageNames[i]) : nullptr;
+					if (ActorPackage && LevelPackage->HasAnyFlags(RF_Transient))
+					{
+						ActorPackage->SetFlags(RF_Transient);
+					}
+
+					bool bFoundActor = false;
+					ActorPackage = LoadPackage(ActorPackage, *ActorPackageName, bPackageForPIE ? LOAD_PackageForPIE : LOAD_None, nullptr, &InstancingContext);
+
+					ForEachObjectWithPackage(ActorPackage, [this, &ActorsSet, &bFoundActor, bPackageForPIE](UObject* PackageObject)
 						{
-							Actors.Add(Actor);
-						}
-						bFoundActor = true;
-					}
-					// In PIE, we make sure to clear RF_Standalone flag on objects in external packages (UMetaData) 
-					// This guarantees that external packages of actors that are destroyed during the PIE session will
-					// properly get GC'ed and will allow future edits/modifications of OFPA actors.
-					if (bPackageForPIE)
-					{
-						PackageObject->ClearFlags(RF_Standalone);
-					}
-					return true;
-				}, false);
+							// There might be multiple actors per package in the case where an actor as a child actor component as we put child actor in the same package as their parent
+							if (PackageObject->IsA<AActor>() && !PackageObject->IsTemplate())
+							{
+								AActor* Actor = (AActor*)PackageObject;
+								// Verity that the actor is not already in the array (this is valid if, during last save, the actor returned true in AActor::ShouldLevelKeepRefIfExternal)
+								if (!ActorsSet.Contains(Actor))
+								{
+									Actors.Add(Actor);
+								}
+								bFoundActor = true;
+							}
+							// In PIE, we make sure to clear RF_Standalone flag on objects in external packages (UMetaData) 
+							// This guarantees that external packages of actors that are destroyed during the PIE session will
+							// properly get GC'ed and will allow future edits/modifications of OFPA actors.
+							if (bPackageForPIE)
+							{
+								PackageObject->ClearFlags(RF_Standalone);
+							}
+							return true;
+						}, false);
 
-				UE_CLOG(!bFoundActor, LogLevel, Error, TEXT("Failed to load Actor for External Actor Package %s"), *ActorPackageName);
+					UE_CLOG(!bFoundActor, LogLevel, Error, TEXT("Failed to load Actor for External Actor Package %s"), *ActorPackageName);
+				}
 			}
 		}
 	}

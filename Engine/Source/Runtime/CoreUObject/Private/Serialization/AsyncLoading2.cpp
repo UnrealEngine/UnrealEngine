@@ -90,6 +90,7 @@
 #include "Containers/Ticker.h"
 #include "Logging/MessageLog.h"
 #include "VerseVM/VVMVerse.h"
+#include "CoreGlobalsInternal.h"
 
 #include <atomic>
 
@@ -449,6 +450,17 @@ static FAutoConsoleVariableRef CVarAllowLoadingPackagesFromFileSystem(
 	TEXT("Allow the loader to try and load packages from the filesystem in Shipping configs"),
 	ECVF_Default
 	);
+
+// In editor builds, for packages that are both local and in zenstore, do we prefer uncooked (local) or cooked (zenstore) packages
+static bool GPreferCookedPackagesInEditor = false;
+static FAutoConsoleVariableRef CVarPreferCookedPackagesInEditor(
+	TEXT("s.PreferCookedPackagesInEditor"),
+	GPreferCookedPackagesInEditor,
+	TEXT("In editor builds, for packages that are both local and in zenstore, do we prefer uncooked (local) or cooked (zenstore) packages"),
+	ECVF_Default
+);
+
+
 
 #if WITH_EDITOR
 // This is important for the editor because the linker can end up recreating missing exports from its CreateImport function.
@@ -4027,13 +4039,24 @@ public:
 
 private:
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT || WITH_EDITOR
-	bool TryGetPackagePathFromFileSystem(FName& PackageNameToLoad, FName& UPackageName, FPackagePath& OutPackagePath)
+	bool TryGetPackagePathFromFileSystem(FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackagePath& InOutPackagePath)
 	{
 		// If disabling loading from the file system in a shipping/test build and we are not the Editor avoid doing this look-up
 		// As this can be expensive to call and can cause contention on the GameThread and ASyncLoadingThread
 		if (!GAllowLoadingPackageFromFileSystemInShipping && !WITH_EDITOR && (UE_BUILD_SHIPPING || UE_BUILD_TEST))
 		{
 			return false;
+		}
+
+		// if we prefer cooked packages in the editor, then we don't want to use the linkerload version
+		// NOTE that we won't have fixed up the FNames, but if we aren't using linkerloads, it shouldn't matter
+		if (GPreferCookedPackagesInEditor)
+		{
+			bool bExistsInIoStore = FIoDispatcher::Get().DoesChunkExist(CreatePackageDataChunkId(FPackageId::FromName(InOutPackagePath.GetPackageFName())));
+			if (bExistsInIoStore)
+			{
+				return false;
+			}
 		}
 
 #if WITH_EDITORONLY_DATA
@@ -4047,16 +4070,18 @@ private:
 		constexpr bool bMatchCaseOnDisk = false;
 #endif
 
-		if (!PackageNameToLoad.IsNone() &&
-			FPackageName::DoesPackageExistEx(OutPackagePath, FPackageName::EPackageLocationFilter::FileSystem,
-				bMatchCaseOnDisk, &OutPackagePath) != FPackageName::EPackageLocationFilter::None)
+		// now, check to see if the package exists in the local file system, and if it does, correct the case as needed
+		if (!InOutPackageNameToLoad.IsNone() &&
+			FPackageName::DoesPackageExistEx(InOutPackagePath, FPackageName::EPackageLocationFilter::FileSystem,
+				bMatchCaseOnDisk, &InOutPackagePath) != FPackageName::EPackageLocationFilter::None)
 		{
-			FName CaseCorrectedPackageName = OutPackagePath.GetPackageFName();
-			if (PackageNameToLoad == UPackageName)
+			FName CaseCorrectedPackageName = InOutPackagePath.GetPackageFName();
+			if (InOutPackageNameToLoad == InOutUPackageName)
 			{
-				UPackageName = CaseCorrectedPackageName;
+				InOutUPackageName = CaseCorrectedPackageName;
 			}
-			PackageNameToLoad = CaseCorrectedPackageName;
+			InOutPackageNameToLoad = CaseCorrectedPackageName;
+
 			return true;
 		}
 		return false;
@@ -4449,6 +4474,12 @@ void FAsyncLoadingThread2::InitializeLoading()
 		ParsePackageNames(VerbosePackageNamesString, GAsyncLoading2_VerbosePackageIds);
 		ParsePackageNames(DebugPackageNamesString, GAsyncLoading2_VerbosePackageIds);
 		GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
+
+		// force allowing cooked packages in hybrid cooked editor mode
+		if (IsRunningHybridCookedEditor())
+		{
+			GPreferCookedPackagesInEditor = true;
+		}
 	}
 
 	FileOpenLogWrapper = (FPlatformFileOpenLog*)(FPlatformFileManager::Get().FindPlatformFile(FPlatformFileOpenLog::GetTypeName()));

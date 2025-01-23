@@ -70,6 +70,8 @@
 #include "Internationalization/GatherableTextData.h"
 #include "Async/MappedFileHandle.h"
 #include "Async/UniqueLock.h"
+#include "CoreGlobalsInternal.h"
+
 class FTexture2DResourceMem;
 
 #define LOCTEXT_NAMESPACE "LinkerLoad"
@@ -171,6 +173,17 @@ static FAutoConsoleVariableRef CVarAllowCookedDataInEditorBuilds(
 	TEXT("If true, allows cooked assets to be loaded in the editor."),
 	ECVF_Default
 );
+
+#if WITH_EDITOR
+// force the cvar value in HybridCookerEditor mode
+FDelayedAutoRegisterHelper GInitDevice(EDelayedRegisterRunPhase::IniSystemReady, []
+	{
+		if (IsRunningHybridCookedEditor())
+		{
+			GAllowCookedDataInEditorBuilds = 1;
+		}
+	});
+#endif
 
 int32 GSkipAsyncLoaderForCookedData = 0;
 static FAutoConsoleVariableRef CVarSkipAsyncLoaderForCookedData(
