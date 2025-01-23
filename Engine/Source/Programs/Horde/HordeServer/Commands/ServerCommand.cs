@@ -8,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using HordeServer.Server;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
@@ -34,27 +35,38 @@ namespace HordeServer.Commands
 			_hordeSettings = settings;
 			_config = config;
 		}
-
+		
+		/// <inheritdoc/>
 		public override void Configure(CommandLineArguments arguments, ILogger logger)
 		{
 			base.Configure(arguments, logger);
 			_args = arguments.GetRawArray();
 		}
-
+		
+		/// <inheritdoc/>
 		public override async Task<int> ExecuteAsync(ILogger logger)
 		{
 			logger.LogInformation("Server version: {Version}", ServerApp.Version);
 			logger.LogInformation("App directory: {AppDir}", ServerApp.AppDir);
 			logger.LogInformation("Data directory: {DataDir}", ServerApp.DataDir);
 			logger.LogInformation("Server config: {ConfigFile}", ServerApp.ServerConfigFile);
-
-			using (X509Certificate2? grpcCertificate = ReadGrpcCertificate(_hordeSettings))
+			
+			using X509Certificate2? grpcCertificate = ReadGrpcCertificate(_hordeSettings);
+			using IHost host = CreateHostBuilderWithCert(_args, _config, _hordeSettings, grpcCertificate).Build();
+			
+			if (_hordeSettings.MongoMigrationsEnabled)
 			{
-				using IHost host = CreateHostBuilderWithCert(_args, _config, _hordeSettings, grpcCertificate).Build();
-
-				await host.RunAsync();
-				return 0;
+				MongoMigrator migrator = host.Services.GetRequiredService<MongoMigrator>();
+				migrator.AutoAddMigrations();
+				bool schemasValid = await migrator.ValidateAllSchemasAsync(_hordeSettings.MongoMigrationsAutoUpgrade, CancellationToken.None);
+				if (!schemasValid)
+				{
+					return 1;
+				}
 			}
+			
+			await host.RunAsync();
+			return 0;
 		}
 
 		static IHostBuilder CreateHostBuilderWithCert(string[] args, IConfiguration config, ServerSettings serverSettings, X509Certificate2? sslCert)
@@ -230,6 +242,14 @@ namespace HordeServer.Commands
 		{
 			ServerSettings hordeSettings = new ServerSettings();
 			return CreateHostBuilderWithCert(args, new ConfigurationBuilder().Build(), hordeSettings, null);
+		}
+		
+		public static IHostBuilder CreateMinimalHostBuilder(IConfiguration config)
+		{
+			return Host.CreateDefaultBuilder()
+				.UseSerilog()
+				.ConfigureAppConfiguration(builder => builder.AddConfiguration(config))
+				.ConfigureWebHostDefaults(webBuilder => { webBuilder.UseStartup<Startup>(); });
 		}
 	}
 }

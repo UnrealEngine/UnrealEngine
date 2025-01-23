@@ -365,6 +365,7 @@ namespace HordeServer
 			services.AddSingleton<MongoCommandTracer>();
 			services.AddSingleton<MongoService>();
 			services.AddSingleton<IMongoService>(sp => sp.GetRequiredService<MongoService>());
+			services.AddSingleton<MongoMigrator>();
 			services.AddSingleton<GlobalsService>();
 			services.AddSingleton<IClock, Clock>();
 			services.AddSingleton<IDowntimeService, DowntimeService>();

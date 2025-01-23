@@ -120,6 +120,17 @@ namespace HordeServer
 			get => MongoReadOnlyMode;
 			set => MongoReadOnlyMode = value;
 		}
+		
+		/// <summary>
+		/// Whether database schema migrations are enabled
+		/// </summary>
+		public bool MongoMigrationsEnabled { get; set; } = false;
+		
+		/// <summary>
+		/// Whether database schema should automatically be applied
+		/// Only recommended for dev or test environments
+		/// </summary>
+		public bool MongoMigrationsAutoUpgrade { get; set; } = false;
 
 		/// <summary>
 		/// Shutdown the current server process if memory usage reaches this threshold (specified in MB)

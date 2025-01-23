@@ -235,7 +235,19 @@ namespace HordeServer
 		{
 			s_pluginCollection ??= CreatePluginCollection(new ConfigurationBuilder().Build(), NullLogger.Instance);
 		}
-
+		
+		/// <summary>
+		/// Creates a plugin collection by loading and configuring plugins from assemblies based on configuration settings.
+		///
+		/// The method performs the following steps:
+		/// 1. Loads plugin configurations from the "Horde.Plugins" configuration section
+		/// 2. Scans the application directory for DLL files matching the pattern "HordeServer.*.dll"
+		/// 3. Loads each matching assembly and searches for types decorated with <see cref="PluginAttribute"/>
+		/// 4. Enables plugins based on configuration settings and default values
+		/// 5. Validates that all plugins enabled in configuration are found
+		/// </summary>
+		/// <returns>An initialized <see cref="IPluginCollection"/> containing all successfully loaded and enabled plugins.</returns>
+		/// <exception cref="InvalidOperationException">Thrown when one or more plugins enabled in the configuration file cannot be found.</exception>
 		static IPluginCollection CreatePluginCollection(IConfiguration configuration, ILogger logger)
 		{
 			Dictionary<string, PluginServerConfig> pluginConfigs = new Dictionary<string, PluginServerConfig>(StringComparer.OrdinalIgnoreCase);
