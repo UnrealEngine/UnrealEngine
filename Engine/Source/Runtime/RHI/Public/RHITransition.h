@@ -862,7 +862,10 @@ private:
 
 	~FRHITransition()
 	{
-		checkSlow(CreationInfoData == nullptr);
+		if (CreationInfoData)
+		{
+			CleanupInfoData();
+		}
 	}
 
 	// Give private access to specific functions/RHI commands that need to allocate or control transitions.
@@ -885,7 +888,7 @@ private:
 	}
 	
 	RHI_API void CreatePlatformTransition(bool bCleanupInfoData) const;
-	RHI_API void CreatePlatformTransitionThreadSafe() const;
+	RHI_API void CreatePlatformTransitionThreadSafe(bool bCleanupInfoData) const;
 
 	inline void MarkBegin(ERHIPipeline Pipeline) const
 	{

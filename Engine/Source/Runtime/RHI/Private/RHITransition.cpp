@@ -63,13 +63,12 @@ void FRHITransition::CreatePlatformTransition(bool bCleanupInfoData) const
 	}
 }
 
-void FRHITransition::CreatePlatformTransitionThreadSafe() const
+void FRHITransition::CreatePlatformTransitionThreadSafe(bool bCleanupInfoData) const
 {
 	checkSlow(GRHIGlobals.EnableHighLevelTransitionPatching);
 	
 	UE::TUniqueLock Lock(TransitionCreationMutex);
 
-	const bool bCleanupInfoData = true;
 	CreatePlatformTransition(bCleanupInfoData);
 }
 

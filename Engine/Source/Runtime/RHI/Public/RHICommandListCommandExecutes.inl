@@ -384,7 +384,8 @@ void FRHICommandBeginTransitions::Execute(FRHICommandListBase& CmdList)
 	{
 		for (const FRHITransition* Transition : Transitions)
 		{
-			Transition->CreatePlatformTransitionThreadSafe();
+			const bool bCleanupInfoData = !CmdList.NeedsAllPlanes();
+			Transition->CreatePlatformTransitionThreadSafe(bCleanupInfoData);
 			checkSlow(Transition->IsPlatformLevelCreated());
 		}
 	}
@@ -406,7 +407,8 @@ void FRHICommandEndTransitions::Execute(FRHICommandListBase& CmdList)
 	{
 		for (const FRHITransition* Transition : Transitions)
 		{
-			Transition->CreatePlatformTransitionThreadSafe();
+			const bool bCleanupInfoData = !CmdList.NeedsAllPlanes();
+			Transition->CreatePlatformTransitionThreadSafe(bCleanupInfoData);
 			checkSlow(Transition->IsPlatformLevelCreated());
 		}
 	}
@@ -426,7 +428,8 @@ void FRHICommandResourceTransition::Execute(FRHICommandListBase& CmdList)
 	// Create FRHITransition from FRHITransitionHighLevel with Platform information
 	if (GRHIGlobals.EnableHighLevelTransitionPatching)
 	{
-		Transition->CreatePlatformTransitionThreadSafe();
+		const bool bCleanupInfoData = true;
+		Transition->CreatePlatformTransitionThreadSafe(bCleanupInfoData);
 	}
 
 	checkSlow(Transition->IsPlatformLevelCreated());
