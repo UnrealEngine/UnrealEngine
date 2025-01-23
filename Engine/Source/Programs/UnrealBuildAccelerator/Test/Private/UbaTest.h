@@ -6,7 +6,7 @@
 
 #define CHECK_TRUE(x) \
 	if (!(x)) \
-		return logger.Error(TC("Failed %s (%s:%u)"), TC(#x), __FILE__, __LINE__);
+		return logger.Error(TC("Failed %s (%s:%u)"), TC(#x), TC("") __FILE__, __LINE__);
 
 
 namespace uba

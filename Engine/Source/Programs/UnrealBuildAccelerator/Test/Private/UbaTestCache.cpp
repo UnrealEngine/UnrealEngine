@@ -5,6 +5,7 @@
 #include "UbaCacheServer.h"
 #include "UbaConfig.h"
 #include "UbaCompactTables.h"
+#include "UbaFileAccessor.h"
 #include "UbaHashMap.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
@@ -20,32 +21,214 @@ namespace uba
 	{
 		CacheEntries entries;
 
-		auto AddEntry = [&](const Set<u32>& inputs)
+		struct Record
+		{
+			Set<u32> offsets;
+			u32 expectedRangeCount;
+			u32 expectedExtraCount;
+		};
+
+		auto CheckEntry = [&](CacheEntry& entry, const Record* rec, bool checkOffsets)
+			{
+				Set<u32> sharedOffsets;
+				{
+					BinaryReader sharedReader(entries.sharedInputCasKeyOffsets);
+					while (sharedReader.GetLeft())
+						if (!sharedOffsets.insert(u32(sharedReader.Read7BitEncoded())).second)
+							return false;
+				}
+
+				Set<u32> entryOffsets;
+
+				u32 rangeCount = 0;
+				BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+				while (rangeReader.GetLeft())
+				{
+					++rangeCount;
+					u64 begin = rangeReader.Read7BitEncoded();
+					u64 end = rangeReader.Read7BitEncoded();
+					BinaryReader sharedReader(entries.sharedInputCasKeyOffsets.data(), begin, end);
+					while (sharedReader.GetLeft())
+						if (!entryOffsets.insert(u32(sharedReader.Read7BitEncoded())).second)
+							return false;
+				}
+
+				u32 extraCount = 0;
+				BinaryReader extraReader(entry.extraInputCasKeyOffsets);
+				while (extraReader.GetLeft())
+				{
+					++extraCount;
+					u32 offset = u32(extraReader.Read7BitEncoded());
+					if (sharedOffsets.find(offset) != sharedOffsets.end())
+						return false;
+					if (!entryOffsets.insert(offset).second)
+						return false;
+				}
+
+				if (rec)
+				{
+					if (rangeCount != rec->expectedRangeCount)
+						return false;
+					if (extraCount != rec->expectedExtraCount)
+						return false;
+					if (checkOffsets)
+					{
+						if (rec->offsets != entryOffsets)
+							return false;
+					}
+					else
+					{
+						if (rec->offsets.size() != entryOffsets.size())
+							return false;
+					}
+				}
+				return true;
+			};
+
+		auto AddEntry = [&](const Record& rec)
 			{
 				Vector<u8> inputOffsets;
 				u64 bytes = 0;
-				for (u32 i : inputs)
+				for (u32 i : rec.offsets)
 					bytes += Get7BitEncodedCount(i);
 				inputOffsets.resize(bytes);
 				BinaryWriter writer(inputOffsets.data(), 0, inputOffsets.size());
-				for (u32 i : inputs)
+				for (u32 i : rec.offsets)
 					writer.Write7BitEncoded(i);
 
 				CacheEntry entry;
-				entries.BuildInputs(entry, inputs);
+				entries.BuildInputs(entry, rec.offsets);
 				entries.entries.push_back(entry);
-				entries.ValidateEntry(logger, entry, inputOffsets);
+				return CheckEntry(entry, &rec, true);
 			};
 
-		AddEntry(Set<u32>{ 1, 4, 6 });
-		AddEntry(Set<u32>{ 0, 4, 6 });
-		AddEntry(Set<u32>{ 2, 4, 6 });
-		AddEntry(Set<u32>{ 1, 4, 5 });
-		AddEntry(Set<u32>{ 1, 4, 7 });
-		AddEntry(Set<u32>{ 1, 3, 6 });
-		AddEntry(Set<u32>{ 1, 5, 6 });
-		AddEntry(Set<u32>{ 1, 4, 6, 7 });
-		AddEntry(Set<u32>{ 0, 1, 4, 6 });
+		auto UpdateEntries = [&](u32 multiplier)
+			{
+				HashMap2<u32, u32> oldToNewCasKeyOffset;
+				MemoryBlock memory(64*1024);
+				oldToNewCasKeyOffset.Init(memory, 100);
+				if (multiplier)
+					for (u32 i=0; i!=200; ++i)
+						oldToNewCasKeyOffset.Insert(i) = i * multiplier;
+				Vector<u32> temp;
+				Vector<u8> temp2;
+				Vector<u8> temp3;
+				entries.UpdateEntries(logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+			};
+
+		auto Clear = [&]()
+			{
+				entries.entries.clear();
+				entries.sharedInputCasKeyOffsets.clear();
+				entries.sharedLogLines.clear();
+				entries.idCounter = 0;
+				entries.primaryId = ~0u; // Id of entry that shared offsets was made from
+				entries.inputsThatAreOutputs.clear();
+			};
+
+		#if 0
+		FileAccessor fa(logger, TC("e:\\temp\\CacheEntry.bin"));
+		fa.OpenMemoryRead();
+		BinaryReader fileReader(fa.GetData(), 0, fa.GetSize());
+		entries.ReadFromDisk(logger, fileReader, 9, *(StorageImpl*)nullptr, *(CompactCasKeyTable*)nullptr);
+		fa.Close();
+		UpdateEntries(0);
+		for (auto& entry : entries.entries)
+			CHECK_TRUE(CheckEntry(entry, nullptr, false));
+		#endif
+
+		Record records0[] = 
+		{
+			{ { 1, 4 }, 1, 0 },
+			{ { 1, 2, 3, 4 }, 1, 2 },
+		};
+
+		Clear();
+		for (auto& rec : records0)
+			CHECK_TRUE(AddEntry(rec));
+		for (u32 i=0; i!=4; ++i)
+		{
+			UpdateEntries(i);
+			u32 index = 0;
+			for (auto& entry : entries.entries)
+				CHECK_TRUE(CheckEntry(entry, &records0[index++], i < 2));
+		}
+
+		Record records1[] = 
+		{
+			{ { 1, 4, 6 }, 1, 0 },
+			{ { 0, 4, 6 }, 1, 1 },
+			{ { 2, 4, 6 }, 1, 1 },
+			{ { 1, 4, 5 }, 1, 1 },
+			{ { 1, 4, 7 }, 1, 1 },
+			{ { 1, 3, 6 }, 2, 1 },
+			{ { 1, 5, 6 }, 2, 1 },
+			{ { 1, 4, 6, 7 }, 1, 1 },
+			{ { 0, 1, 4, 6 }, 1, 1 },
+			{ { 1, 4, 5, 6 }, 1, 1 },
+			{ { 0, 1 }, 1, 1 },
+			{ { 0, 2 }, 0, 2 },
+			{ { 0, 4 }, 1, 1 },
+			{ { 0, 5 }, 0, 2 },
+			{ { 0, 6 }, 1, 1 },
+			{ { 0, 7 }, 0, 2 },
+			{ { 1, 2 }, 1, 1 },
+			{ { 1, 4 }, 1, 0 },
+			{ { 1, 5 }, 1, 1 },
+			{ { 1, 6 }, 2, 0 },
+			{ { 1, 7 }, 1, 1 },
+			{ { 2, 4 }, 1, 1 },
+			{ { 2, 3 }, 0, 2 },
+			{ { 7, 8 }, 0, 2 },
+			{ { 0 }, 0, 1 },
+			{ { 1 }, 1, 0 },
+			{ { 2 }, 0, 1 },
+			{ { 3 }, 0, 1 },
+			{ { 4 }, 1, 0 },
+			{ { 5 }, 0, 1 },
+			{ { 6 }, 1, 0 },
+			{ { 7 }, 0, 1 },
+		};
+
+		Clear();
+		for (auto& rec : records1)
+			CHECK_TRUE(AddEntry(rec));
+		for (u32 i=0; i!=4; ++i)
+		{
+			UpdateEntries(i);
+			u32 index = 0;
+			for (auto& entry : entries.entries)
+				CHECK_TRUE(CheckEntry(entry, &records1[index++], i < 2));
+		}
+
+		Record records2[] = 
+		{
+			{ { 2, 4, 6, 10, 14, 18 }, 1, 0 },
+			{ { 2, 4, 6, 10, 14, 18 }, 1, 0 },
+			{ { 2, 4, 5, 10, 15, 18 }, 3, 2 },
+			{ { 2, 4, 6, 10, 19, 20 }, 1, 2 },
+			{ { 0, 1 }, 0, 2 },
+			{ { 4, 10, 18 }, 3, 0 },
+			{ { 7, 8 }, 0, 2 },
+			{ { 6, 7, 8 }, 1, 2 },
+			{ { 5, 6, 7, 8 }, 1, 3 },
+			{ { 2, 4, 6, 7, 8, 10, 14 }, 1, 2 },
+			{ { 2, 4, 6, 7, 8, 10, 14, 18 }, 1, 2 },
+			{ { 7, 8, 10 }, 1, 2 },
+			{ { 7, 8, 10, 14, 18 }, 1, 2 },
+			{ { 4, 7, 14, 18 }, 2, 1 },
+		};
+
+		Clear();
+		for (auto& rec : records2)
+			CHECK_TRUE(AddEntry(rec));
+		for (u32 i=0; i!=4; ++i)
+		{
+			UpdateEntries(i);
+			u32 index = 0;
+			for (auto& entry : entries.entries)
+				CHECK_TRUE(CheckEntry(entry, &records2[index++], i < 2));
+		}
 
 		return true;
 	}

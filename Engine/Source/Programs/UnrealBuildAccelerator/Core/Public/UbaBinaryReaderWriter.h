@@ -82,6 +82,7 @@ namespace uba
 		inline void SetSize(u64 size) { m_end = m_begin + size; }
 		inline const u8* GetPositionData() { return m_pos; }
 		inline BinaryReader(const u8* data, u64 offset = 0, u64 size = InvalidValue) { m_begin = data; m_pos = data + offset; m_end = data + size; }
+		inline BinaryReader(const Vector<u8>& data, u64 offset = 0) { m_begin = data.data(); m_pos = m_begin + offset; m_end = m_begin + data.size(); }
 
 		BinaryReader();
 

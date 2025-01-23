@@ -170,6 +170,7 @@ namespace uba
 		{
 			u32 cacheEntryCount = reader.ReadU32();
 			Vector<u32> temp;
+			Vector<u8> temp2;
 			while (cacheEntryCount--)
 			{
 				auto& cacheEntry = entries.emplace_back();
@@ -184,7 +185,7 @@ namespace uba
 				temp.clear();
 				while (reader.GetPosition() < inputEnd)
 					temp.push_back(u32(reader.Read7BitEncoded()));
-				BuildInputsT(cacheEntry, temp, entries.size() == 1);
+				BuildInputsT(cacheEntry, temp, entries.size() == 1, temp2);
 
 				u32 outputSize = reader.ReadU32();
 				cacheEntry.outputCasKeyOffsets.resize(outputSize);
@@ -259,7 +260,7 @@ namespace uba
 	}
 
 	template<typename Container>
-	void CacheEntries::BuildInputsT(CacheEntry& entry, const Container& sortedInputs, bool populateShared)
+	void CacheEntries::BuildInputsT(CacheEntry& entry, const Container& sortedInputs, bool populateShared, Vector<u8>& temp)
 	{
 		StackBinaryWriter<256*1024> rangeWriter;
 
@@ -288,16 +289,17 @@ namespace uba
 		auto inputsIt = sortedInputs.begin();
 		auto inputsEnd = sortedInputs.end();
 
-		BinaryReader sharedReader(sharedInputCasKeyOffsets.data(), 0, sharedInputCasKeyOffsets.size());
+		BinaryReader sharedReader(sharedInputCasKeyOffsets);
 
 		u32 sharedOffset = ~0u;
 		u32 offset = ~0u;
 
 		u32 rangeBegin = 0;
 		bool inRange = false;
+		bool previousWasExtra = false;
 		u32 lastSharedPos = ~0u;
 
-		Vector<u8> extraOffsets;
+		Vector<u8>& extraOffsets = temp;
 		extraOffsets.resize(sortedInputs.size()*4);
 		BinaryWriter extraWriter(extraOffsets.data(), 0, extraOffsets.size());
 
@@ -307,16 +309,28 @@ namespace uba
 
 			if (!sharedReader.GetLeft())
 			{
+				if (previousWasExtra)
+				{
+					while (inputsIt != inputsEnd)
+					{
+						offset = *inputsIt++;
+						if (offset < sharedOffset)
+							extraWriter.Write7BitEncoded(offset);
+					}
+				}
+
 				// Add current range if there is one going
 				if (inRange)
-					writeRange(rangeBegin, sharedPos);
-
-				if (offset > sharedOffset)
+					writeRange(rangeBegin, offset == sharedOffset ? sharedPos : lastSharedPos);
+				else if (offset == sharedOffset) // We want to use a range just to make it easier to debug
+					writeRange(lastSharedPos, sharedPos);
+				else
 					extraWriter.Write7BitEncoded(offset);
 
 				// Populate rest in extraInputCasKeyOffsets
 				for (;inputsIt != inputsEnd ;++inputsIt)
-					extraWriter.Write7BitEncoded(*inputsIt);
+					if (*inputsIt != sharedOffset)
+						extraWriter.Write7BitEncoded(*inputsIt);
 				break;
 			}
 
@@ -324,11 +338,26 @@ namespace uba
 			{
 				// Add current range if there is one going
 				if (inRange)
-					writeRange(rangeBegin, sharedPos);
-				if (offset > sharedOffset)
-					extraWriter.Write7BitEncoded(offset);
+				{
+					writeRange(rangeBegin, previousWasExtra ? lastSharedPos : sharedPos);
+				}
+				else if (offset > sharedOffset)
+				{
+					lastSharedPos = sharedPos;
+					sharedOffset = u32(sharedReader.Read7BitEncoded());
+					continue;
+				}
+				else
+				{
+					if (sharedOffset == offset)
+						writeRange(lastSharedPos, u32(sharedReader.GetPosition()));
+					else if (!previousWasExtra)
+						extraWriter.Write7BitEncoded(offset);
+				}
 				break;
 			}
+
+			previousWasExtra = false;
 
 			if (sharedOffset < offset)
 			{
@@ -357,14 +386,15 @@ namespace uba
 			}
 			else
 			{
-				if (inRange)
-				{
-					inRange = false;
-					writeRange(rangeBegin, sharedPos);
-				}
 				if (offset < sharedOffset)
 				{
 					extraWriter.Write7BitEncoded(offset);
+					previousWasExtra = true;
+				}
+				else if (inRange)
+				{
+					inRange = false;
+					writeRange(rangeBegin, sharedPos);
 				}
 			}
 		}
@@ -389,7 +419,7 @@ namespace uba
 		auto excludedInputsIt = sortedExcludedInputs.begin();
 		auto excludedInputsEnd = sortedExcludedInputs.end();
 
-		BinaryReader sharedReader(sharedInputCasKeyOffsets.data(), 0, sharedInputCasKeyOffsets.size());
+		BinaryReader sharedReader(sharedInputCasKeyOffsets);
 
 		u32 sharedOffset = ~0u;
 		u32 offset = ~0u;
@@ -460,10 +490,11 @@ namespace uba
 
 	void CacheEntries::BuildInputs(CacheEntry& entry, const Set<u32>& inputs)
 	{
-		BuildInputsT(entry, inputs, entries.empty());
+		Vector<u8> temp;
+		BuildInputsT(entry, inputs, entries.empty(), temp);
 	}
 
-	void CacheEntries::UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2)
+	void CacheEntries::UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3)
 	{
 		if (entries.empty())
 			return;
@@ -479,7 +510,7 @@ namespace uba
 			{
 				temp.clear();
 				u32 newOffsetsSize = 0;
-				BinaryReader reader(offsets.data(), 0, offsets.size());
+				BinaryReader reader(offsets);
 				while (reader.GetLeft())
 				{
 					u32 newOffset = u32(reader.Read7BitEncoded());
@@ -562,7 +593,7 @@ namespace uba
 
 					entry.extraInputCasKeyOffsets.clear();
 					entry.sharedInputCasKeyOffsetRanges.clear();
-					BuildInputsT(entry, temp, false);
+					BuildInputsT(entry, temp, false, temp3);
 				}
 			}
 		}
@@ -582,7 +613,7 @@ namespace uba
 
 				auto collectInputs = [&](Vector<u32>& out, u32 rangeBegin, u32 rangeEnd)
 					{
-						BinaryReader excludedReader(oldShared.data() + rangeBegin, 0, rangeEnd - rangeBegin);
+						BinaryReader excludedReader(oldShared.data(), rangeBegin, rangeEnd);
 						while (excludedReader.GetLeft())
 						{
 							u32 offset = u32(excludedReader.Read7BitEncoded());
@@ -595,7 +626,7 @@ namespace uba
 				temp.clear();
 				auto& excludedOffsets = temp;
 
-				BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges.data(), 0, entry.sharedInputCasKeyOffsetRanges.size());
+				BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
 				u32 lastEnd = 0;
 				while (rangeReader.GetLeft())
 				{
@@ -624,28 +655,6 @@ namespace uba
 		}
 	}
 
-	void CacheEntries::ValidateEntry(Logger& logger, CacheEntry& entry, Vector<u8>& inputCasKeyOffsets)
-	{
-		Vector<u8> res;
-		Flatten(res, entry);
-		if (res.size() == inputCasKeyOffsets.size() && memcmp(res.data(), inputCasKeyOffsets.data(), res.size()) == 0)
-			return;
-		BinaryReader reader1(inputCasKeyOffsets.data(), 0, inputCasKeyOffsets.size());
-		BinaryReader reader2(res.data(), 0, res.size());
-		while (reader1.GetLeft() || reader2.GetLeft())
-		{
-			u32 a = ~0u;
-			u32 b = ~0u;
-			if (reader1.GetLeft())
-				a = u32(reader1.Read7BitEncoded());
-			if (reader2.GetLeft())
-				b = u32(reader2.Read7BitEncoded());
-
-			logger.Detail(TC("A: %u B: %u"), a, b);
-		}
-		UBA_ASSERT(false);
-	}
-
 	void CacheEntries::PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table)
 	{
 		// one entry that is ~0u is equal to test all inputs
@@ -653,7 +662,7 @@ namespace uba
 			return;
 
 		u32 insertCount = 0;
-		BinaryReader inputReader(inputData.data(), 0, inputData.size());
+		BinaryReader inputReader(inputData);
 		while (inputReader.GetLeft())
 		{
 			u32 casKeyOffset = u32(inputReader.Read7BitEncoded());
@@ -676,7 +685,7 @@ namespace uba
 	{
 		u64 size = entry.extraInputCasKeyOffsets.size();
 		{
-			BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges.data(), 0, entry.sharedInputCasKeyOffsetRanges.size());
+			BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
 			while (rangeReader.GetLeft())
 			{
 				u64 begin = rangeReader.Read7BitEncoded();
@@ -688,7 +697,7 @@ namespace uba
 		out.resize(size);
 		BinaryWriter writer(out.data(), 0, out.size());
 
-		BinaryReader extraReader(entry.extraInputCasKeyOffsets.data(), 0, entry.extraInputCasKeyOffsets.size());
+		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
 		u32 nextExtra = ~0u;
 		if (extraReader.GetLeft())
 			nextExtra = u32(extraReader.Read7BitEncoded());
@@ -704,12 +713,12 @@ namespace uba
 				};
 			};
 
-		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges.data(), 0, entry.sharedInputCasKeyOffsetRanges.size());
+		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
 		while (rangeReader.GetLeft())
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
-			BinaryReader inputReader(sharedInputCasKeyOffsets.data() + begin, 0, end - begin);
+			BinaryReader inputReader(sharedInputCasKeyOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 			{
 				u32 offset = u32(inputReader.Read7BitEncoded());
@@ -725,7 +734,7 @@ namespace uba
 	{
 		out.clear();
 
-		BinaryReader extraReader(entry.extraInputCasKeyOffsets.data(), 0, entry.extraInputCasKeyOffsets.size());
+		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
 		u32 nextExtra = ~0u;
 		if (extraReader.GetLeft())
 			nextExtra = u32(extraReader.Read7BitEncoded());
@@ -746,7 +755,7 @@ namespace uba
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
-			BinaryReader inputReader(sharedOffsets.data() + begin, 0, end - begin);
+			BinaryReader inputReader(sharedOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 			{
 				u32 offset = u32(inputReader.Read7BitEncoded());

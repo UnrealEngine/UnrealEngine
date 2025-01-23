@@ -873,7 +873,7 @@ namespace uba
 					auto& sharedOffsets = entries.sharedInputCasKeyOffsets;
 					if (checkInputsForDeletes)
 					{
-						BinaryReader reader2(sharedOffsets.data(), 0, sharedOffsets.size());
+						BinaryReader reader2(sharedOffsets);
 						while (reader2.GetLeft())
 						{
 							if (!deletedOffsets.IsSet(u32(reader2.Read7BitEncoded())))
@@ -914,7 +914,7 @@ namespace uba
 						{
 							if (!deleteEntry && offsetDeletedInShared)
 							{
-								BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges.data(), 0, entry.sharedInputCasKeyOffsetRanges.size());
+								BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
 								while (!deleteEntry && rangeReader.GetLeft())
 								{
 									u64 begin = rangeReader.Read7BitEncoded();
@@ -934,7 +934,7 @@ namespace uba
 							if (!deleteEntry)
 							{
 								auto& extraInputs = entry.extraInputCasKeyOffsets;
-								BinaryReader extraReader(extraInputs.data(), 0, extraInputs.size());
+								BinaryReader extraReader(extraInputs);
 								while (extraReader.GetLeft())
 								{
 									if (!deletedOffsets.IsSet(u32(extraReader.Read7BitEncoded())))
@@ -953,7 +953,7 @@ namespace uba
 							touchedCas.clear();
 
 							auto& outputs = entry.outputCasKeyOffsets;
-							BinaryReader outputsReader(outputs.data(), 0, outputs.size());
+							BinaryReader outputsReader(outputs);
 							while (outputsReader.GetLeft())
 							{
 								u64 offset = outputsReader.Read7BitEncoded();
@@ -1111,7 +1111,7 @@ namespace uba
 			{
 				auto collectUsedCasKeyOffsets = [&](const Vector<u8>& offsets)
 					{
-						BinaryReader reader2(offsets.data(), 0, offsets.size());
+						BinaryReader reader2(offsets);
 						while (reader2.GetLeft())
 						{
 							u32 offset = u32(reader2.Read7BitEncoded());
@@ -1208,9 +1208,9 @@ namespace uba
 				// Update all casKeyOffsets
 				u64 updateEntriesStart = GetTime();
 
-				m_server.ParallelFor(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>()](auto& it) mutable
+				m_server.ParallelFor(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>(), temp3 = Vector<u8>()](auto& it) mutable
 					{
-						it->second.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2);
+						it->second.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
 					});
 
 				#if 0
@@ -1489,6 +1489,45 @@ namespace uba
 		Bucket& bucket = GetBucket(id, TC("StoreEntry"));
 		connectionBucket.index = bucket.index;
 
+		auto CreateCasKeyOffset = [&](u32& outCasKeyOffset, CasKey& outCasKey, u32 casKeyOffset, Set<u32>& entries, const tchar* direction)
+			{
+				if (casKeyOffset + sizeof(CasKey) >= connectionBucket.casKeyTable.GetSize())
+					return m_logger.Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+
+				CasKey casKey;
+				StringBuffer<> path;
+				if (!connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, casKeyOffset))
+				{
+					BinaryReader reader2(connectionBucket.casKeyTable.GetMemory(), casKeyOffset, connectionBucket.casKeyTable.GetSize());
+					u32 pathOffset = u32(reader2.Read7BitEncoded());
+					return m_logger.Error(TC("Client %u has provided corrupt %s key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, CasKeyString(casKey).str, casKeyOffset, connectionBucket.casKeyTable.GetSize(), pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+				}
+			
+				if (path.count <= 2)
+					return m_logger.Error(TC("Client %u has provided corrupt %s path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, casKeyOffset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+
+				if (casKey == CasKeyZero)
+					return m_logger.Error(TC("Client %u has provided %s cas key that is zero. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+
+				u32 pathOffset = bucket.m_pathTable.Add(path.data, path.count);
+
+				#if 0
+				StringBuffer<> test;
+				bucket.m_pathTable.GetString(test, pathOffset);
+				UBA_ASSERT(test.Equals(path.data));
+				#endif
+
+				u32 requiredCasTableSize;
+				outCasKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
+				auto insres = entries.insert(outCasKeyOffset);
+				if (!insres.second)
+					return m_logger.Warning(TC("Client %u %s file %s exists more than once in cache entry (PathOffset %u, CasKey: %s CasKeyOffset: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, pathOffset, CasKeyString(casKey).str, outCasKeyOffset, clientVersion, connectionBucket.pathTable.GetVersion());
+
+				outCasKey = casKey;
+				return true;
+			};
+
+
 		while (reader.GetLeft())
 		{
 			bool isInput = index++ >= outputCount;
@@ -1499,38 +1538,10 @@ namespace uba
 			if (!isInput)
 				continue;
 
-			if (offset + sizeof(CasKey) >= connectionBucket.casKeyTable.GetSize())
-				return m_logger.Error(TC("Client %u has provided offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, offset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
-
+			u32 casKeyOffset;
 			CasKey casKey;
-			StringBuffer<> path;
-			if (!connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, offset))
-			{
-				BinaryReader reader2(connectionBucket.casKeyTable.GetMemory(), offset, connectionBucket.casKeyTable.GetSize());
-				u32 pathOffset = u32(reader2.Read7BitEncoded());
-				return m_logger.Error(TC("Client %u has provided corrupt key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, CasKeyString(casKey).str, offset, connectionBucket.casKeyTable.GetSize(), pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
-			}
-			
-			if (path.count <= 2)
-				return m_logger.Error(TC("Client %u has provided corrupt path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, path.data, offset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
-
-			if (casKey == CasKeyZero)
-				return m_logger.Error(TC("Client %u has provided cas key that is zero. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, offset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
-
-			u32 pathOffset = bucket.m_pathTable.Add(path.data, path.count);
-
-			#if 0
-			StringBuffer<> test;
-			bucket.m_pathTable.GetString(test, pathOffset);
-			UBA_ASSERT(test.Equals(path.data));
-			#endif
-
-			u32 requiredCasTableSize;
-			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
-			auto insres = inputs.insert(casKeyOffset);
-			if (!insres.second)
-				return m_logger.Warning(TC("Client %u Input file %s exists more than once in cache entry (PathOffset %u, CasKey: %s CasKeyOffset: %u ClientVersion: %u PathtableVersion: %u)"), clientId, path.data, pathOffset, CasKeyString(casKey).str, casKeyOffset, clientVersion, connectionBucket.pathTable.GetVersion());
-
+			if (!CreateCasKeyOffset(casKeyOffset, casKey, offset, inputs, TC("input")))
+				return false;
 			bytesForInput += Get7BitEncodedCount(casKeyOffset);
 
 			//m_logger.Info(TC("%s - %s"), path.data, CasKeyString(casKey).str);
@@ -1581,7 +1592,7 @@ namespace uba
 			Map<TString, CasKey> existing;
 
 			// Collect all outputs from entry with matching inputs
-			BinaryReader r2(matchingEntry->outputCasKeyOffsets.data(), 0, matchingEntry->outputCasKeyOffsets.size());
+			BinaryReader r2(matchingEntry->outputCasKeyOffsets);
 			while (r2.GetLeft())
 			{
 				u32 existingOffset = u32(r2.Read7BitEncoded());
@@ -1604,7 +1615,7 @@ namespace uba
 				auto findIt = existing.find(path.data);
 				if (findIt == existing.end())
 				{
-					m_logger.Warning(TC("Client %u sent cache entry that already exists but does not match output (output file %s did not exist in existing cache entry)"), clientId, path.data);
+					m_logger.Warning(TC("Client %u sent cache entry that already exists but does not match output. Output file %s did not exist in existing cache entry. OutputCount Old: %u New: %u"), clientId, path.data, u32(existing.size()), outputCount);
 					cacheEntries.entries.erase(matchingEntry);
 					shouldOverwrite = true;
 					break;
@@ -1631,20 +1642,12 @@ namespace uba
 		while (left--)
 		{
 			u32 outputOffset = u32(reader.Read7BitEncoded());
+
+			u32 casKeyOffset;
 			CasKey casKey;
-			StringBuffer<> path;
-			connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, outputOffset);
-			u32 pathOffset = bucket.m_pathTable.Add(path.data, path.count);
+			if (!CreateCasKeyOffset(casKeyOffset, casKey, outputOffset, outputs, TC("output")))
+				return false;
 
-			#if 0
-			StringBuffer<> test;
-			bucket.m_pathTable.GetString(test, pathOffset);
-			UBA_ASSERT(test.Equals(path.data));
-			#endif
-
-			u32 requiredCasTableSize;
-			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
-			outputs.insert(casKeyOffset);
 			bytesForOutput += Get7BitEncodedCount(casKeyOffset);
 
 			if (!m_storage.EnsureCasFile(casKey, nullptr))
@@ -1860,19 +1863,72 @@ namespace uba
 
 		StringBuffer<> line;
 
-		auto writePathFromOffset = [&](Bucket& bucket, u32 offset)
+		auto writePathFromOffset = [&](Bucket& bucket, u32 offset, u32 index)
 			{
 				CasKey casKey;
 				StringBuffer<> path;
 				bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
-				writeLine(line.Clear().Appendf(TC("    %s - %s"), path.data, CasKeyString(casKey).str));
+				writeLine(line.Clear().Appendf(TC("    %5u %s - %s (%u)"), index, path.data, CasKeyString(casKey).str, offset));
 			};
 
 		auto writePathsFromOffsets = [&](Bucket& bucket, const Vector<u8>& offsets)
 			{
-				BinaryReader reader2(offsets.data(), 0, offsets.size());
+				u32 index = 0;
+				BinaryReader reader2(offsets);
 				while (reader2.GetLeft())
-					writePathFromOffset(bucket, u32(reader2.Read7BitEncoded()));
+					writePathFromOffset(bucket, u32(reader2.Read7BitEncoded()), index++);
+			};
+
+
+		auto writeEntry = [&](Bucket& bucket, CacheEntries& entries)
+			{
+				#if 0
+				HashMap2<u32, u32> oldToNewCasKeyOffset;
+				MemoryBlock memory(64*1024);
+				oldToNewCasKeyOffset.Init(memory, 1);
+				Vector<u32> temp;
+				Vector<u8> temp2;
+				Vector<u8> temp3;
+				entries.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+				#endif
+
+				SCOPED_READ_LOCK(entries.lock, lock3);
+				writeLine(line.Clear().Append(TC("   SharedInputs:")));
+				writePathsFromOffsets(bucket, entries.sharedInputCasKeyOffsets);
+				u32 index = 0;
+				for (auto& entry : entries.entries)
+				{
+					writeLine(line.Clear().Appendf(TC("  #%u (%s)"), index, TimeToText(GetFileTimeAsTime(GetSystemTimeAsFileTime() - (m_creationTime + entry.creationTime)), true).str));
+					writeLine(line.Clear().Append(TC("   InputRanges:")));
+					BinaryReader sharedReader(entries.sharedInputCasKeyOffsets);
+					BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+					u32 sharedIndex = 0;
+					while (rangeReader.GetLeft())
+					{
+						u64 begin = rangeReader.Read7BitEncoded();
+						u64 end = rangeReader.Read7BitEncoded();
+
+						while (begin != sharedReader.GetPosition())
+						{
+							sharedReader.Read7BitEncoded();
+							++sharedIndex;
+						}
+						u32 startIndex = sharedIndex;
+						while (end != sharedReader.GetPosition())
+						{
+							sharedReader.Read7BitEncoded();
+							++sharedIndex;
+						}
+
+						writeLine(line.Clear().Appendf(TC("          %llu - %llu   (%llu - %llu)"), startIndex, sharedIndex-1, begin, end));
+					}
+
+					writeLine(line.Clear().Append(TC("   ExtraInputs:")));
+					writePathsFromOffsets(bucket, entry.extraInputCasKeyOffsets);
+					writeLine(line.Clear().Append(TC("   Outputs:")));
+					writePathsFromOffsets(bucket, entry.outputCasKeyOffsets);
+					++index;
+				}
 			};
 
 		if (command.Equals(TC("content")))
@@ -1902,7 +1958,7 @@ namespace uba
 						u32 index = 0;
 						auto findString = [&](const Vector<u8>& offsets)
 							{
-								BinaryReader reader2(offsets.data(), 0, offsets.size());
+								BinaryReader reader2(offsets);
 								while (reader2.GetLeft())
 								{
 									u64 offset = reader2.Read7BitEncoded();
@@ -1935,8 +1991,11 @@ namespace uba
 						if (*entries.inputsThatAreOutputs.begin() == ~0u)
 							writeLine(line.Clear().Appendf(TC("   WillCheckAll (~0u)")));
 						else
+						{
+							u32 index = 0;
 							for (u32 offset : entries.inputsThatAreOutputs)
-								writePathFromOffset(bucket, offset);
+								writePathFromOffset(bucket, offset, index++);
+						}
 					}
 
 					u32 index = 0;
@@ -2027,50 +2086,125 @@ namespace uba
 		{
 			writeLine(line.Clear().Appendf(TC("  Buckets:")));
 			{
-				auto checkPaths = [&](Bucket& bucket, const Vector<u8>& offsets)
-					{
-						BinaryReader reader2(offsets.data(), 0, offsets.size());
-						while (reader2.GetLeft())
-						{
-							u32 offset = u32(reader2.Read7BitEncoded());
-							CasKey casKey;
-							StringBuffer<> path;
-							bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
-							if (path.count <= 2)
-								return false;
-						}
-						return true;
-					};
-
 				u32 index = 0;
 				SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
 				for (auto& kv : m_buckets)
 				{
+					bool printInvalid = true;
 					u64 keysWithInvalidSharedInputs = 0;
 					u64 invalidExtraInputs = 0;
 					u64 totalExtraInputs = 0;
+					u64 entriesWithBadExtra = 0;
 					Bucket& bucket = kv.second;
 					SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
 					for (auto& kv2 : bucket.m_cacheEntryLookup)
 					{
 						CacheEntries& entries = kv2.second;
 						SCOPED_READ_LOCK(entries.lock, lock3);
-						if (!checkPaths(bucket, entries.sharedInputCasKeyOffsets))
+
+						Set<u32> sharedOffsets;
+						BinaryReader sharedInputsReader(entries.sharedInputCasKeyOffsets);
+						bool hasInvalidSharedInputs = false;
+						while (sharedInputsReader.GetLeft())
+						{
+							u32 offset = u32(sharedInputsReader.Read7BitEncoded());
+							sharedOffsets.insert(offset);
+							CasKey casKey;
+							StringBuffer<> path;
+							bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
+							if (path.count <= 2)
+								hasInvalidSharedInputs = true;
+						}
+						if (hasInvalidSharedInputs)
 							++keysWithInvalidSharedInputs;
 
+						bool hasInvalidExtraInputs = false;
+						bool hasEntriesWithBadExtra = false;
+						u32 entryIndex = 0;
 						for (auto& entry : entries.entries)
 						{
 							++totalExtraInputs;
-							if (!checkPaths(bucket, entry.extraInputCasKeyOffsets))
+
+							BinaryReader extraInputsReader(entry.extraInputCasKeyOffsets);
+							while (extraInputsReader.GetLeft())
+							{
+								u32 offset = u32(extraInputsReader.Read7BitEncoded());
+
+								if (!hasEntriesWithBadExtra && sharedOffsets.find(offset) != sharedOffsets.end())
+								{
+									#if 0
+									u64 fileSize = entries.GetTotalSize(CacheNetworkVersion, true);
+									FileAccessor fa(m_logger, TC("e:\\temp\\CacheEntry.bin"));
+									fa.CreateMemoryWrite(false, DefaultAttributes(), fileSize);
+									BinaryWriter fileWriter(fa.GetData(), 0, fileSize);
+									entries.Write(fileWriter, CacheNetworkVersion, true);
+									fa.Close();
+
+									HashMap2<u32, u32> oldToNewCasKeyOffset;
+									MemoryBlock memory(64*1024);
+									oldToNewCasKeyOffset.Init(memory, 1);
+									Vector<u32> temp;
+									Vector<u8> temp2;
+									Vector<u8> temp3;
+									entries.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+									#endif
+									
+									hasEntriesWithBadExtra = true;
+								}
+								
+								CasKey casKey;
+								StringBuffer<> path;
+								bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
+								if (path.count <= 2)
+									hasInvalidExtraInputs = true;
+							}
+							if (hasEntriesWithBadExtra)
+								++entriesWithBadExtra;
+							if (hasInvalidExtraInputs)
 								++invalidExtraInputs;
+
+							if (printInvalid && (hasInvalidSharedInputs || hasEntriesWithBadExtra || hasInvalidExtraInputs))
+							{
+								writeLine(line.Clear().Appendf(TC("EntryIndex: %u InvalidShared: %u BadExtra: %u InvalidExtra: %u"), entryIndex, hasInvalidSharedInputs, hasEntriesWithBadExtra, hasInvalidExtraInputs));
+								printInvalid = false;
+								writeEntry(bucket, entries);
+								break;
+							}
+							++entryIndex;
 						}
+						if (!printInvalid)
+							break;
+
 					}
 					lock2.Leave();
 
 					writeLine(line.Clear().Appendf(TC("    #%u - %llu (v%u)"), index++, kv.first, bucket.m_pathTable.GetVersion()));
 					writeLine(line.Clear().Appendf(TC("      Invalid shared: %llu/%llu"), keysWithInvalidSharedInputs, (bucket.m_cacheEntryLookup.size())));
 					writeLine(line.Clear().Appendf(TC("      Invalid extra: %llu/%llu"), invalidExtraInputs, totalExtraInputs));
+					writeLine(line.Clear().Appendf(TC("      With bad extra: %llu"), entriesWithBadExtra));
 				}
+			}
+		}
+		else if (command.Equals(TC("updateentries")))
+		{
+			HashMap2<u32, u32> oldToNewCasKeyOffset;
+			MemoryBlock memory(64*1024);
+			oldToNewCasKeyOffset.Init(memory, 1);
+			Vector<u32> temp;
+			Vector<u8> temp2;
+			Vector<u8> temp3;
+
+			SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
+			for (auto& kv : m_buckets)
+			{
+				Bucket& bucket = kv.second;
+				for (auto& kv2 : bucket.m_cacheEntryLookup)
+				{
+					CacheEntries& entries = kv2.second;
+					SCOPED_READ_LOCK(entries.lock, lock3);
+					entries.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+				}
+				bucket.needsSave = true;
 			}
 		}
 		else if (command.Equals(TC("pathtable")))
@@ -2185,22 +2319,7 @@ namespace uba
 			}
 			writeLine(line.Clear().Append(TC("Largest entry (based on shared inputs)")));
 			if (largestEntries)
-			{
-				CacheEntries& entries = *largestEntries;
-				SCOPED_READ_LOCK(entries.lock, lock3);
-				writeLine(line.Clear().Append(TC("   SharedInputs:")));
-				writePathsFromOffsets(*largestEntriesBucket, entries.sharedInputCasKeyOffsets);
-				u32 index = 0;
-				for (auto& entry : entries.entries)
-				{
-					writeLine(line.Clear().Appendf(TC("  #%u (%s)"), index, TimeToText(GetFileTimeAsTime(GetSystemTimeAsFileTime() - (m_creationTime + entry.creationTime)), true).str));
-					writeLine(line.Clear().Append(TC("   ExtraInputs:")));
-					writePathsFromOffsets(*largestEntriesBucket, entry.extraInputCasKeyOffsets);
-					writeLine(line.Clear().Append(TC("   Outputs:")));
-					writePathsFromOffsets(*largestEntriesBucket, entry.outputCasKeyOffsets);
-					++index;
-				}
-			}
+				writeEntry(*largestEntriesBucket, *largestEntries);
 		}
 		else if (command.Equals(TC("obliterate")))
 		{
@@ -2213,6 +2332,10 @@ namespace uba
 			m_forceAllSteps = true;
 			m_addsSinceMaintenance = 1;
 			writeLine(line.Clear().Appendf(TC("Cache server maintenance queued!")));
+		}
+		else if (command.Equals(TC("save")))
+		{
+			Save();
 		}
 		else
 		{
