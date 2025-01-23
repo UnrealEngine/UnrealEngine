@@ -310,13 +310,6 @@ void FPageAllocator::UpdateStats()
 -----------------------------------------------------------------------------*/
  
 FMemStackBase::FMemStackBase(EPageSize InPageSize)
-: Top(nullptr)
-, End(nullptr)
-, TopChunk(nullptr)
-, TopMark(nullptr)
-, NumMarks(0)
-, PageSize(InPageSize)
-, bShouldEnforceAllocMarks(false)
 {
 	// By fetching the FPageAllocator singleton's address here we can guarantee
 	// that its lifetime spans that of all FMemStackBase objects.

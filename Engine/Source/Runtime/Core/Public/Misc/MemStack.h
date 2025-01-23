@@ -96,6 +96,7 @@ public:
 
 	FMemStackBase& operator=(FMemStackBase&& Other)
 	{
+		FreeChunks(nullptr);
 		Top = Other.Top;
 		End = Other.End;
 		TopChunk = Other.TopChunk;
@@ -221,21 +222,21 @@ private:
 	CORE_API void FreeChunks( FTaggedMemory* NewTopChunk );
 
 	// Variables.
-	uint8*			Top;				// Top of current chunk (Top<=End).
-	uint8*			End;				// End of current chunk.
-	FTaggedMemory*	TopChunk;			// Only chunks 0..ActiveChunks-1 are valid.
+	uint8*			Top = nullptr;				// Top of current chunk (Top<=End).
+	uint8*			End = nullptr;				// End of current chunk.
+	FTaggedMemory*	TopChunk = nullptr;			// Only chunks 0..ActiveChunks-1 are valid.
 
 	/** The top mark on the stack. */
-	class FMemMark*	TopMark;
+	class FMemMark*	TopMark = nullptr;
 
 	/** The number of marks on this stack. */
-	int32 NumMarks;
+	int32 NumMarks = 0;
 
 	/** The page size to use when allocating. */
-	EPageSize PageSize;
+	EPageSize PageSize = EPageSize::Small;
 
 protected:
-	bool bShouldEnforceAllocMarks;	
+	bool bShouldEnforceAllocMarks = false;
 };
 
 
