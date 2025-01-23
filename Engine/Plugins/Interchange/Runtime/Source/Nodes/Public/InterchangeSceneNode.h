@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Misc/Optional.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "InterchangeAnimationTrackSetNode.h"
 
 #include "InterchangeSceneNode.generated.h"
 
@@ -27,6 +28,7 @@ namespace UE
 			static const FString& GetMorphTargetCurveWeightsKey();
 			static const FString& GetLayerNamesKey();
 			static const FString& GetTagsKey();
+			static const FString& GetCurveAnimationTypesKey();
 		};
 
 	}//ns Interchange
@@ -275,6 +277,15 @@ public:
 	/** Remove Tag that this SceneNode (Actor) is supposed to have. */
 	bool RemoveTag(const FString& Tag);
 
+	
+	/** Sets the Animation Curve Type for the given CurveName (StepCurve or Curve). (Mostly used for tracking Custom Attributes' Animation Types) */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
+	bool SetAnimationCurveTypeForCurveName(const FString& CurveName, const EInterchangeAnimationPayLoadType& AnimationCurveType);
+
+	/** Gets the Animation Curve Type for the given CurveName. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
+	bool GetAnimationCurveTypeForCurveName(const FString& CurveName, EInterchangeAnimationPayLoadType& OutCurveAnimationType) const;
+
 private:
 
 	bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
@@ -326,6 +337,9 @@ private:
 
 	//A scene node can have multiple Tags.
 	UE::Interchange::TArrayAttributeHelper<FString> Tags;
+
+	//A scene node can have Attributes defining Curves. (Mostly used for tracking Custom Attributes' Animation Types).
+	UE::Interchange::TMapAttributeHelper<FString, EInterchangeAnimationPayLoadType> CurveAnimationTypes;
 
 	//A scene node can reference an animation asset on top of base asset:
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationAssetUidToPlayKey = UE::Interchange::FAttributeKey(TEXT("AnimationAssetUidToPlay"));

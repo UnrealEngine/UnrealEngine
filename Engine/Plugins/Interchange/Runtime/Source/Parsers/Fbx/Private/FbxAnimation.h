@@ -116,7 +116,8 @@ namespace UE::Interchange::Private
 			, UInterchangeSceneNode* SceneNode
 			, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 			, EFbxType PropertyType
-			, TOptional<FString>& OutPayloadKey);
+			, TOptional<FString>& OutPayloadKey
+			, TOptional<bool>& OutIsStepCurve);
 
 		static void AddRigidTransformAnimation(FFbxParser& Parser
 			, FbxNode* Node

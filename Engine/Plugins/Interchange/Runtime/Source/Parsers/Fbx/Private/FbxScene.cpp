@@ -396,30 +396,6 @@ namespace UE
 					NodeContainer.AddNode(AnimTrackNode);
 				};
 
-				//Bool/Enum/Integer curves are treated as StepCurves, otherwise it's a floating point curve
-				auto GetPropertyPayloadType = [](EFbxType FbxType)
-				{
-					switch(FbxType)
-					{
-					case EFbxType::eFbxBool:
-					case EFbxType::eFbxChar:
-					case EFbxType::eFbxUChar:
-					case EFbxType::eFbxShort:
-					case EFbxType::eFbxUShort:
-					case EFbxType::eFbxInt:
-					case EFbxType::eFbxUInt:
-					case EFbxType::eFbxLongLong:
-					case EFbxType::eFbxULongLong:
-					case EFbxType::eFbxEnum:
-					case EFbxType::eFbxEnumM:
-					case EFbxType::eFbxString:
-						return EInterchangeAnimationPayLoadType::STEPCURVE;
-
-					default:
-						return EInterchangeAnimationPayLoadType::CURVE;
-					}
-				};
-
 				const UInterchangeFbxSettings* InterchangeFbxSettings = GetDefault<UInterchangeFbxSettings>();
 
 				//Add all Node Attributes for the node
@@ -435,16 +411,22 @@ namespace UE
 						if(CurveNode && CurveNode->IsAnimated() && FFbxAnimation::IsFbxPropertyTypeSupported(PropertyType))
 						{
 							TOptional<FString> PayloadKey;
+							TOptional<bool> bIsStepCurve;
 							//Attribute is animated, add the curves payload key that represent the attribute animation
-							FFbxAnimation::AddNodeAttributeCurvesAnimation(Parser, Node, Property, CurveNode, UnrealNode, PayloadContexts, PropertyType, PayloadKey);
+							FFbxAnimation::AddNodeAttributeCurvesAnimation(Parser, Node, Property, CurveNode, UnrealNode, PayloadContexts, PropertyType, PayloadKey, bIsStepCurve);
 
-							if(PayloadKey.IsSet())
+							if(PayloadKey.IsSet() && bIsStepCurve.IsSet())
 							{
 								const char* CurveNodeName = CurveNode->GetName();								
-								if(EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveNodeName); PropertyTrack != EInterchangePropertyTracks::None)
+								
+								EInterchangeAnimationPayLoadType PayloadType = bIsStepCurve.GetValue() ? EInterchangeAnimationPayLoadType::STEPCURVE : EInterchangeAnimationPayLoadType::CURVE;
+
+								if (EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveNodeName); PropertyTrack != EInterchangePropertyTracks::None)
 								{
-									AddAnimationTrackNode(PropertyTrack, CurveNodeName, *PayloadKey, GetPropertyPayloadType(PropertyType));
+									AddAnimationTrackNode(PropertyTrack, CurveNodeName, *PayloadKey, PayloadType);
 								}
+
+								UnrealNode->SetAnimationCurveTypeForCurveName(CurveNodeName, PayloadType);
 							}
 						}
 
@@ -462,18 +444,24 @@ namespace UE
 					{
 						FbxAnimCurveNode* CurveNode = Property.GetCurveNode();
 						TOptional<FString> PayloadKey;
+						TOptional<bool> bIsStepCurve;
 						if (CurveNode && CurveNode->IsAnimated())
 						{
 							//Attribute is animated, add the curves payload key that represent the attribute animation
-							FFbxAnimation::AddNodeAttributeCurvesAnimation(Parser, Node, Property, CurveNode, UnrealNode, PayloadContexts, PropertyType, PayloadKey);
+							FFbxAnimation::AddNodeAttributeCurvesAnimation(Parser, Node, Property, CurveNode, UnrealNode, PayloadContexts, PropertyType, PayloadKey, bIsStepCurve);
 
-							if(PayloadKey.IsSet())
+							if(PayloadKey.IsSet() && bIsStepCurve.IsSet())
 							{
 								const char* CurveNodeName = CurveNode->GetName();
-								if(EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveNodeName); PropertyTrack != EInterchangePropertyTracks::None)
+								
+								EInterchangeAnimationPayLoadType PayloadType = bIsStepCurve.GetValue() ? EInterchangeAnimationPayLoadType::STEPCURVE : EInterchangeAnimationPayLoadType::CURVE;
+
+								if (EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveNodeName); PropertyTrack != EInterchangePropertyTracks::None)
 								{
-									AddAnimationTrackNode(PropertyTrack, CurveNodeName, *PayloadKey, GetPropertyPayloadType(PropertyType));
+									AddAnimationTrackNode(PropertyTrack, CurveNodeName, *PayloadKey, PayloadType);
 								}
+
+								UnrealNode->SetAnimationCurveTypeForCurveName(CurveNodeName, PayloadType);
 							}
 						}
 

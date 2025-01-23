@@ -27,6 +27,35 @@
 
 namespace UE::Interchange::Private
 {
+	bool IsStepCurve(FbxAnimCurveNode* AnimCurveNode)
+	{
+		const uint32 ChannelCount = AnimCurveNode->GetChannelsCount();
+		for (uint32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
+		{
+			const uint32 ChannelCurveCount = AnimCurveNode->GetCurveCount(ChannelIndex);
+			for (uint32 CurveIndex = 0; CurveIndex < ChannelCurveCount; ++CurveIndex)
+			{
+				if (FbxAnimCurve* CurrentAnimCurve = AnimCurveNode->GetCurve(ChannelIndex, CurveIndex))
+				{
+					int32 KeyCount = CurrentAnimCurve->KeyGetCount();
+					for (int32 KeyIndex = 0; KeyIndex < KeyCount; ++KeyIndex)
+					{
+						FbxAnimCurveKey Key = CurrentAnimCurve->KeyGet(KeyIndex);
+
+						FbxAnimCurveDef::EInterpolationType KeyInterpMode = Key.GetInterpolation();
+
+						if (KeyInterpMode != FbxAnimCurveDef::EInterpolationType::eInterpolationConstant)
+						{
+							return false;
+						}
+					}
+				}
+			}
+		}
+
+		return true;
+	}
+
 	bool ImportCurve(const FbxAnimCurve* SourceFloatCurves, const float ScaleValue, TArray<FInterchangeCurveKey>& DestinationFloatCurve)
 	{
 		if (!SourceFloatCurves)
@@ -833,7 +862,8 @@ namespace UE::Interchange::Private
 		, UInterchangeSceneNode* SceneNode
 		, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 		, EFbxType PropertyType
-		, TOptional<FString>& OutPayloadKey)
+		, TOptional<FString>& OutPayloadKey
+		, TOptional<bool>& OutIsStepCurve)
 	{
 		const FString PropertyName = Parser.GetFbxHelper()->GetFbxPropertyName(Property);
 		const FString PayLoadKey = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node) + PropertyName + TEXT("_AnimationPayloadKey");
@@ -844,8 +874,9 @@ namespace UE::Interchange::Private
 			FetchPayloadData.Node = Node;
 			FetchPayloadData.AnimCurves = AnimCurveNode;
 			
-			//Any property that is not decimal should import with step curve
-			FetchPayloadData.bAttributeTypeIsStepCurveAnimation = !IsFbxPropertyTypeDecimal(PropertyType);
+			//Only curves with Constant interpolation on all keys are deemed as StepCurves.
+			OutIsStepCurve = !IsFbxPropertyTypeDecimal(PropertyType) && IsStepCurve(AnimCurveNode);
+			FetchPayloadData.bAttributeTypeIsStepCurveAnimation = OutIsStepCurve.GetValue();
 			FetchPayloadData.PropertyType = PropertyType;
 			FetchPayloadData.Property = Property;
 			AnimPayload->AttributeFetchPayloadData = FetchPayloadData;

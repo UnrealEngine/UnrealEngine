@@ -821,15 +821,38 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 								AttributeInfo.Type == EAttributeTypes::Double;
 
 							const bool bForceImportBoneCustomAttribute = CustomAttributeNamesToImport.Contains(AttributeInfo.Name);
-							//Material attribute curve
-							if (!bImportAllAttributesOnBone && bDecimalType && !bForceImportBoneCustomAttribute)
+							
+							bool bAttributeProcessed = false;
+							EInterchangeAnimationPayLoadType AnimationPayloadType = EInterchangeAnimationPayLoadType::NONE;
+							if (!bForceImportBoneCustomAttribute && !bImportAllAttributesOnBone
+								&& SceneNode->GetAnimationCurveTypeForCurveName(AttributeInfo.Name, AnimationPayloadType))
 							{
-								AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
+								if (AnimationPayloadType == EInterchangeAnimationPayLoadType::CURVE)
+								{
+									AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
+									bAttributeProcessed = true;
+								}
+								else if (AnimationPayloadType == EInterchangeAnimationPayLoadType::STEPCURVE)
+								{
+									AnimSequenceFactoryNode->SetAnimatedAttributeStepCurveName(AttributeInfo.Name);
+									bAttributeProcessed = true;
+								}
 							}
-							else if (bForceImportBoneCustomAttribute || bImportAllAttributesOnBone)
+
+							if (!bAttributeProcessed)
 							{
-								AnimSequenceFactoryNode->SetAnimatedAttributeStepCurveName(AttributeInfo.Name);
+								//Material attribute curve
+								if (!bImportAllAttributesOnBone && bDecimalType && !bForceImportBoneCustomAttribute)
+								{
+									AnimSequenceFactoryNode->SetAnimatedAttributeCurveName(AttributeInfo.Name);
+								}
+								else if (bForceImportBoneCustomAttribute || bImportAllAttributesOnBone)
+								{
+									AnimSequenceFactoryNode->SetAnimatedAttributeStepCurveName(AttributeInfo.Name);
+								}
 							}
+
+							
 						}
 					}
 				}
