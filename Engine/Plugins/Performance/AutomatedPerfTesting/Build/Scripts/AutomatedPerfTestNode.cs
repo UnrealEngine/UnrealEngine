@@ -763,28 +763,96 @@ namespace AutomatedPerfTest
 	{
 		public AutomatedReplayPerfTestNode(UnrealTestContext InContext) : base(InContext)
 		{
+			Config = null;
 		}
 
-		public override TConfigClass GetConfiguration()
+		/// <summary>
+		/// Handler to explicitly copy files to the device. It is assumed this 
+		/// is called when Gauntlet configures the device before starting the
+		/// tests. 
+		/// </summary>
+		public void CopyReplayToDevice(ITargetDevice Device)
 		{
-			TConfigClass Config = base.GetConfiguration();
+			if (Config == null)
+			{
+				Log.Warning("ConfigureDevice() called before Test Node Configuration is set.");
+				return;
+			}
 
-			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, "ReplayRun");
-
-			// extend the role(s) that we initialized in the base class
+			// At the moment in some pathways we don't seem to copy
+			// files in a role. This ensures we have a copy of the 
+			// replay files on the target device regardless. 
 			if (Config.GetRequiredRoles(UnrealTargetRole.Client).Any())
 			{
 				foreach (UnrealTestRole ClientRole in Config.GetRequiredRoles(UnrealTargetRole.Client))
 				{
+					UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+					if (Device.Platform == Platform && ClientRole.FilesToCopy.Any())
+					{
+						Device.CopyAdditionalFiles(ClientRole.FilesToCopy);
+					}
+				}
+			}
+		}
+
+		public override TConfigClass GetConfiguration()
+		{
+			Config = base.GetConfiguration();
+			
+			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, ReplayDataSourceName);
+
+			// Since we do not have a device instance at this stage. These platform support
+			// instances would help if we would still like to know if the target platform has
+			// certain features or functionality we need to be aware of in order to pass the
+			// right configuration to Gauntlet.
+			IEnumerable<IPlatformTargetSupport> PlatformSupportInstances = Gauntlet.Utils.InterfaceHelpers.FindImplementations<IPlatformTargetSupport>();
+
+			IEnumerable<UnrealTestRole> ClientRoles = Config.GetRequiredRoles(UnrealTargetRole.Client);
+			// extend the role(s) that we initialized in the base class
+			if (ClientRoles.Any())
+			{
+				foreach (UnrealTestRole ClientRole in ClientRoles)
+				{
 					ClientRole.Controllers.Add("AutomatedReplayPerfTest");
-					ClientRole.CommandLineParams.AddUnique($"AutomatedPerfTest.ReplayPerfTest.ReplayName",
-								Config.ReplayName);
-					Log.Info($"AutomatedPerfTest.ReplayPerfTest.ReplayName={Config.ReplayName}");
+					ClientRole.FilesToCopy.Clear();
+
+					UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+					IPlatformTargetSupport MountablePlatform = PlatformSupportInstances
+						.Where(TargetSupport => TargetSupport.IsHostMountingSupported() && TargetSupport.Platform == Platform)
+						.FirstOrDefault();
+
+					string ReplayName = Path.GetFullPath(Config.ReplayName);
+					if (MountablePlatform != null) 
+					{
+						// If current device supports host mounting of files, update the path and use host mounting 
+						ReplayName = MountablePlatform.GetHostMountedPath(ReplayName);
+						Log.Info($"Host Mountable Platform Detected. Updated Replay File Path to: {ReplayName} ");
+					}
+					else
+					{
+						// Copy replay file to Demos folder in device if host mounting is not supported
+						Log.Info($"Copy Replay File Path to Device: {ReplayName}");
+						UnrealFileToCopy FileToCopy = new UnrealFileToCopy(ReplayName, EIntendedBaseCopyDirectory.Demos, Path.GetFileName(ReplayName));
+						ClientRole.FilesToCopy.Add(FileToCopy);
+						ClientRole.ConfigureDevice = CopyReplayToDevice;
+
+						// If we copy to the "Demos" folder, we just need to pass the Replay Name without
+						// path and extension as the replay subsystem will automatically pick up the file
+						// from this folder.
+						ReplayName = Path.GetFileNameWithoutExtension(ReplayName);
+					}
+
+					ClientRole.CommandLineParams.AddUnique(ReplayParamName, ReplayName);
+					Log.Info($"{ReplayParamName}=\"{ReplayName}\"");
 				}
 			}
 
 			return Config;
 		}
+
+		private readonly string ReplayDataSourceName = "ReplayRun";
+		private readonly string ReplayParamName = "AutomatedPerfTest.ReplayPerfTest.ReplayName";
+		private TConfigClass Config;
 	}
 
 	/// <summary>

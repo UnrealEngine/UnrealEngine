@@ -458,4 +458,11 @@ namespace Gauntlet
 			return new TargetDeviceWindows(InRef, InCachePath);
 		}
 	}
+
+	public class WindowsPlatformSupport : TargetPlatformSupportBase
+	{
+		public override UnrealTargetPlatform? Platform => UnrealTargetPlatform.Win64;
+		public override bool IsHostMountingSupported() => true;
+		public override string GetHostMountedPath(string Path) => Path;
+	}
 }

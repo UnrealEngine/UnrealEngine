@@ -91,6 +91,10 @@ void UAutomatedReplayPerfTest::OnInit()
 
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedReplayPerfTest::OnInit"));
 
+	// Replay subsystem looks for replay files in this folder by default.
+	const FString DefaultReplayPath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Demos/")); 
+	const FString DefaultReplayExtension = TEXT(".replay");
+
 	const UAutomatedReplayPerfTestProjectSettings* Settings = GetDefault<UAutomatedReplayPerfTestProjectSettings>();
 	SetCSVOutputMode(Settings->CSVOutputMode);
 
@@ -99,6 +103,17 @@ void UAutomatedReplayPerfTest::OnInit()
 	ReplayName = CmdReplayName.IsEmpty() ? Settings->ReplayName : CmdReplayName; // Command Line takes precedence
 
 	bool bReplayExists = FPaths::FileExists(ReplayName);
+	if (!bReplayExists)
+	{
+		// On some devices, we may have to copy the replay file to the device
+		// as it may not support reading from the host directly. In that case
+		// we assume only the replay file name is supplied without the whole 
+		// path. We check the default replay path in this scenario. 
+		const FString ReplayAlternatePath = DefaultReplayPath + ReplayName + DefaultReplayExtension;
+		bReplayExists = FPaths::FileExists(ReplayAlternatePath);
+		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay found in default Demos path: %s"), *ReplayAlternatePath);
+	}
+
 	if (ReplayName.IsEmpty() || !bReplayExists)
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not found:%s"), *ReplayName);

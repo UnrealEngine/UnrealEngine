@@ -1478,4 +1478,10 @@ namespace Gauntlet
 		protected override BuildFlags SupportedBuildTypes => BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine | BuildFlags.CanReplaceExecutable | BuildFlags.Bulk | BuildFlags.NotBulk;
 		protected override UnrealTargetPlatform? Platform => UnrealTargetPlatform.IOS;
 	}
+
+	class IOSPlatformSupport : TargetPlatformSupportBase
+	{
+		public override UnrealTargetPlatform? Platform => UnrealTargetPlatform.IOS;
+		public override bool IsHostMountingSupported() => false;
+	}
 }

@@ -2017,4 +2017,10 @@ namespace Gauntlet
 			}
 		}
 	}
+
+	class AndroidPlatformSupport : TargetPlatformSupportBase
+	{
+		public override UnrealTargetPlatform? Platform => UnrealTargetPlatform.Android;
+		public override bool IsHostMountingSupported() => false;
+	}
 }

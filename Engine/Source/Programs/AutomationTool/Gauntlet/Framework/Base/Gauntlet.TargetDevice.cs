@@ -223,4 +223,43 @@ namespace Gauntlet
 
 		public virtual bool NeedBuildDeployed() => true;
 	}
+
+	/// <summary>
+	/// If platform supports host mounting of files or other platform specific
+	/// functionality, this interface provides a way to provide that information
+	/// without needing an instance of the device.
+	/// </summary>
+	public interface IPlatformTargetSupport
+	{
+		/// <summary>
+		/// If host mounting is supported, return the equivalent
+		/// host mounted path for given platform.
+		/// </summary>
+		/// <param name="Path">Input path</param>
+		/// <returns></returns>
+		string GetHostMountedPath(string Path);
+
+		/// <summary>
+		/// Returns true if host mounting is supported on given
+		/// platform. 
+		/// </summary>
+		/// <returns></returns>
+		bool IsHostMountingSupported();
+
+		/// <summary>
+		/// The target platform
+		/// </summary>
+		UnrealTargetPlatform? Platform { get; }
+	}
+
+	/// <summary>
+	/// Default abstract implementation of IPlatformTargetSupport
+	/// so that target platforms can override only parts they need
+	/// </summary>
+	public abstract class TargetPlatformSupportBase : IPlatformTargetSupport
+	{
+		public virtual string GetHostMountedPath(string Path) => Path;
+		public virtual bool IsHostMountingSupported() => false;
+		public virtual UnrealTargetPlatform? Platform => throw new NotImplementedException();
+	}
 }
