@@ -256,6 +256,7 @@ double FRemeshMeshOp::CalculateTargetEdgeLength(const FDynamicMesh3* Mesh, int T
 	double InitialMeshArea = PrecomputedMeshArea;
 	if (InitialMeshArea <= 0)
 	{
+		checkf(Mesh, TEXT("FRemeshMeshOp: Expected either a non-zero precomputed mesh area or a valid Mesh pointer"));
 		InitialMeshArea = TMeshQueries<FDynamicMesh3>::GetVolumeArea(*Mesh).Y;
 	}
 
