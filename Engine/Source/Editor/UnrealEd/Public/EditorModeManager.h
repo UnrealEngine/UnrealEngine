@@ -527,6 +527,7 @@ public:
 	UNREALED_API void ActorsDuplicatedNotify(TArray<AActor*>& InPreDuplicateSelection, TArray<AActor*>& InPostDuplicateSelection, const bool bOffsetLocations);
 	UNREALED_API void ActorMoveNotify();
 	UNREALED_API void ActorSelectionChangeNotify();
+	UNREALED_API void ElementSelectionChangeNotify();
 	UNREALED_API void ActorPropChangeNotify();
 	UNREALED_API void UpdateInternalData();
 	UNREALED_API bool IsOnlyVisibleActiveMode(FEditorModeID InMode) const;

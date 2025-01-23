@@ -451,6 +451,11 @@ void UMeshPaintMode::ActorSelectionChangeNotify()
 	UpdateSelectedMeshes();
 }
 
+void UMeshPaintMode::ElementSelectionChangeNotify()
+{
+	UpdateSelectedMeshes();
+}
+
 void UMeshPaintMode::ActorPropChangeNotify()
 {
 	// Setting change on selected components can change whether they are valid for painting.

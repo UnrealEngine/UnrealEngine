@@ -96,6 +96,7 @@ public:
 	virtual void ActorMoveNotify() {}
 	virtual void ActorsDuplicatedNotify(TArray<AActor*>& PreDuplicateSelection, TArray<AActor*>& PostDuplicateSelection, bool bOffsetLocations) {}
 	virtual void ActorSelectionChangeNotify() {};
+	virtual void ElementSelectionChangeNotify() {};
 	virtual void ActorPropChangeNotify() {}
 	virtual void MapChangeNotify() {}
 

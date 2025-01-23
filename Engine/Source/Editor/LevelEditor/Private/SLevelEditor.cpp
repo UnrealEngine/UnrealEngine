@@ -2016,6 +2016,8 @@ void SLevelEditor::OnElementSelectionChanged(const UTypedElementSelectionSet* Se
 		}
 	}
 
+	GetEditorModeManager().ElementSelectionChangeNotify();
+
 	CachedViewportContextMenuTitle = FLevelEditorContextMenu::GetContextMenuTitle(ELevelEditorMenuContext::MainMenu, SelectionSet);
 
 #if PLATFORM_MAC

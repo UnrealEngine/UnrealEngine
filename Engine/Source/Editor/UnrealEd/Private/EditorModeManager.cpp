@@ -532,6 +532,15 @@ void FEditorModeTools::ActorSelectionChangeNotify()
 	});
 }
 
+void FEditorModeTools::ElementSelectionChangeNotify()
+{
+	ForEachEdMode([](UEdMode* Mode)
+	{
+		Mode->ElementSelectionChangeNotify();
+		return true;
+	});
+}
+
 void FEditorModeTools::ActorPropChangeNotify()
 {
 	ForEachEdMode([](UEdMode* Mode)
