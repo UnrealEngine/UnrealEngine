@@ -5,6 +5,5 @@
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
-	CleanupLogs();
 	CleanupLocalization();
 }

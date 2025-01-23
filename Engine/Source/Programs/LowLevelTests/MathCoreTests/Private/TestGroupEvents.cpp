@@ -10,6 +10,5 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
-	CleanupLogs();
 	CleanupLocalization();
 }
