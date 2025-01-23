@@ -50,6 +50,19 @@ public:
 		Move(MoveTemp(InState));
 	}
 
+	// Comparison operator designed to detect and report only meaningful changes to the Editor, mainly for the purpose of updating Content Browser overlay icons
+	bool operator==(const FPlasticSourceControlState& InState) const
+	{
+		return (WorkspaceState == InState.WorkspaceState)
+			&& (LockedBy == InState.LockedBy)
+			&& (RetainedBy == InState.RetainedBy)
+			&& (IsCurrent() == InState.IsCurrent());
+	}
+	bool operator!=(const FPlasticSourceControlState& InState) const
+	{
+		return !(*this == InState);
+	}
+
 	const FPlasticSourceControlState& operator=(FPlasticSourceControlState&& InState)
 	{
 		Move(MoveTemp(InState));
@@ -58,7 +71,10 @@ public:
 
 	void Move(FPlasticSourceControlState&& InState)
 	{
-		History = MoveTemp(InState.History);
+		if (InState.History.Num() > 0)
+		{
+			History = MoveTemp(InState.History);
+		}
 		LocalFilename = MoveTemp(InState.LocalFilename);
 		WorkspaceState = InState.WorkspaceState;
 		PendingResolveInfo = MoveTemp(InState.PendingResolveInfo);
@@ -95,6 +111,13 @@ public:
 
 	// debug log utility
 	const TCHAR* ToString() const;
+
+	FText ToText() const;
+
+	void PopulateSearchString(TArray<FString>& OutStrings) const
+	{
+		OutStrings.Emplace(LocalFilename);
+	}
 
 	/** ISourceControlState interface */
 	virtual int32 GetHistorySize() const override;
@@ -133,6 +156,7 @@ public:
 	virtual bool IsConflicted() const override;
 	virtual bool CanRevert() const override;
 
+	bool IsPendingChanges() const;
 	bool IsCheckedOutImplementation() const;
 	bool IsLocked() const;
 	bool IsRetainedInOtherBranch() const;
@@ -204,3 +228,6 @@ public:
 	/** The change list of the last modification */
 	int32 HeadChangeList;
 };
+
+typedef TSharedRef<FPlasticSourceControlState, ESPMode::ThreadSafe> FPlasticSourceControlStateRef;
+typedef TSharedPtr<FPlasticSourceControlState, ESPMode::ThreadSafe> FPlasticSourceControlStatePtr;

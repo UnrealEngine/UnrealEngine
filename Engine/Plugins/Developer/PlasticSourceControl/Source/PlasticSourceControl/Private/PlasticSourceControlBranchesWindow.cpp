@@ -2,31 +2,27 @@
 
 #include "PlasticSourceControlBranchesWindow.h"
 
-#include "Widgets/Docking/SDockTab.h"
-
-#include "PlasticSourceControlStyle.h"
 #include "SPlasticSourceControlBranchesWidget.h"
 
-#define LOCTEXT_NAMESPACE "PlasticSourceControlWindow"
+#include "Framework/Docking/TabManager.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
+#include "Widgets/Docking/SDockTab.h"
 
-static const FName PlasticSourceControlWindowTabName("PlasticSourceControlWindow");
+#define LOCTEXT_NAMESPACE "PlasticSourceControlBranchesWindow"
+
+static const FName PlasticSourceControlBranchesWindowTabName("PlasticSourceControlBranchesWindow");
 
 void FPlasticSourceControlBranchesWindow::Register()
 {
-	FPlasticSourceControlStyle::Initialize();
-	FPlasticSourceControlStyle::ReloadTextures();
-
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(PlasticSourceControlWindowTabName, FOnSpawnTab::CreateRaw(this, &FPlasticSourceControlBranchesWindow::OnSpawnTab))
-		.SetDisplayName(LOCTEXT("PlasticSourceControlWindowTabTitle", "View Branches"))
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(PlasticSourceControlBranchesWindowTabName, FOnSpawnTab::CreateRaw(this, &FPlasticSourceControlBranchesWindow::OnSpawnTab))
+		.SetDisplayName(LOCTEXT("PlasticSourceControlBranchesWindowTabTitle", "View Branches"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
-		.SetIcon(FSlateIcon(FPlasticSourceControlStyle::Get().GetStyleSetName(), "PlasticSourceControl.PluginIcon.Small"));
+		.SetIcon(FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Branched"));
 }
 
 void FPlasticSourceControlBranchesWindow::Unregister()
 {
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(PlasticSourceControlWindowTabName);
-
-	FPlasticSourceControlStyle::Shutdown();
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(PlasticSourceControlBranchesWindowTabName);
 }
 
 TSharedRef<SDockTab> FPlasticSourceControlBranchesWindow::OnSpawnTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -40,7 +36,7 @@ TSharedRef<SDockTab> FPlasticSourceControlBranchesWindow::OnSpawnTab(const FSpaw
 
 void FPlasticSourceControlBranchesWindow::OpenTab()
 {
-	FGlobalTabmanager::Get()->TryInvokeTab(PlasticSourceControlWindowTabName);
+	FGlobalTabmanager::Get()->TryInvokeTab(PlasticSourceControlBranchesWindowTabName);
 }
 
 TSharedPtr<SWidget> FPlasticSourceControlBranchesWindow::CreateBranchesWidget()

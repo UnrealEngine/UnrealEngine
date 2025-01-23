@@ -74,7 +74,7 @@ void FPlasticSourceControlProvider::Init(bool bForceConnection)
 		TArray<FString> InfoMessages, ErrorMessages;
 		TArray<FString> Parameters;
 		// Execute a 'checkconnection' command to set bServerAvailable based on the connectivity of the server
-		bServerAvailable = PlasticSourceControlUtils::RunCheckConnection(BranchName, RepositoryName, ServerUrl, InfoMessages, ErrorMessages);
+		bServerAvailable = PlasticSourceControlUtils::RunCheckConnection(WorkspaceSelector, BranchName, RepositoryName, ServerUrl, InfoMessages, ErrorMessages);
 		if (!bServerAvailable)
 		{
 			FMessageLog SourceControlLog("SourceControl");
@@ -126,20 +126,25 @@ void FPlasticSourceControlProvider::CheckPlasticAvailability()
 
 		bUsesLocalReadOnlyState = PlasticSourceControlUtils::GetConfigSetFilesAsReadOnly();
 
-		// Get user name (from the global Unity Version Control client config)
-		PlasticSourceControlUtils::GetUserName(UserName);
-
 		// Register Console Commands
 		PlasticSourceControlConsole.Register();
 
-		if (!bWorkspaceFound)
+		if (bWorkspaceFound)
+		{
+			TArray<FString> ErrorMessages;
+			PlasticSourceControlUtils::GetWorkspaceInfo(WorkspaceSelector, BranchName, RepositoryName, ServerUrl, ErrorMessages);
+			UserName = PlasticSourceControlUtils::GetProfileUserName(ServerUrl);
+		}
+		else
 		{
 			// This info message is only useful here, if bPlasticAvailable, for the Login window
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("WorkspacePath"), FText::FromString(PathToWorkspaceRoot));
 			FMessageLog("SourceControl").Info(FText::Format(LOCTEXT("NotInAWorkspace", "{WorkspacePath} is not in a workspace."), Args));
 
+			// Get default server and user name (from the global client config)
 			ServerUrl = PlasticSourceControlUtils::GetConfigDefaultRepServer();
+			UserName = PlasticSourceControlUtils::GetDefaultUserName();
 		}
 	}
 }
@@ -172,7 +177,7 @@ TSharedRef<FPlasticSourceControlState, ESPMode::ThreadSafe> FPlasticSourceContro
 	else
 	{
 		// cache an unknown state for this item
-		TSharedRef<FPlasticSourceControlState, ESPMode::ThreadSafe> NewState = MakeShared<FPlasticSourceControlState>(FString(InFilename));
+		TSharedRef<FPlasticSourceControlState, ESPMode::ThreadSafe> NewState = MakeShareable(new FPlasticSourceControlState(FString(InFilename)));
 		StateCache.Add(InFilename, NewState);
 		return NewState;
 	}
@@ -203,13 +208,9 @@ void FPlasticSourceControlProvider::HandlePackageSaved(const FString& InPackageF
 
 	// Note: the Editor doesn't ask to refresh the source control status of an asset after it is saved, only *before* (to check that it's possible to save)
 	// So when an asset with no change is saved, update its state in cache to record the fact that the asset is now changed.
-	if (FileState->WorkspaceState == EWorkspaceState::Controlled)
-	{
-		// Note that updating the state in cache isn't enough to refresh the status icon in the Content Browser (since the Editor isn't made aware of the change)
-		// but source control operations are working as expected (eg. "Checkin" and "Revert" are available in the context menu)
-		FileState->WorkspaceState = EWorkspaceState::Changed; // The icon will only appears later when the UI is refreshed (eg switching directory in the Content Browser)
-	}
-	else if (FileState->WorkspaceState == EWorkspaceState::CheckedOutUnchanged)
+	// Note that updating the state in cache isn't enough to refresh the status icon in the Content Browser or the View Changes windows (since the Editor isn't made aware of the change)
+	// so don't trigger the "Changed" status here, it will be handled on the next update status operation.
+	if (FileState->WorkspaceState == EWorkspaceState::CheckedOutUnchanged)
 	{
 		FileState->WorkspaceState = EWorkspaceState::CheckedOutChanged; // In this case the "CheckedOut" icon is already displayed (both states are using the same status icon)
 	}
@@ -222,7 +223,7 @@ FText FPlasticSourceControlProvider::GetStatusText() const
 	Args.Add(TEXT("PluginVersion"), FText::FromString(PluginVersion));
 	Args.Add(TEXT("WorkspacePath"), FText::FromString(PathToWorkspaceRoot));
 	Args.Add(TEXT("WorkspaceName"), FText::FromString(WorkspaceName));
-	Args.Add(TEXT("BranchName"), FText::FromString(BranchName));
+	Args.Add(TEXT("WorkspaceSelector"), FText::FromString(WorkspaceSelector));
 	Args.Add(TEXT("RepositoryName"), FText::FromString(RepositoryName));
 	Args.Add(TEXT("ServerUrl"), FText::FromString(ServerUrl));
 	// Detect special case for a partial checkout (CS:-1 in Gluon mode)!
@@ -256,7 +257,7 @@ FText FPlasticSourceControlProvider::GetStatusText() const
 	}
 	Args.Add(TEXT("ErrorText"), FormattedError);
 
-	return FText::Format(LOCTEXT("PlasticStatusText", "{ErrorText}Unity Version Control (formerly Plastic SCM) {PlasticScmVersion}\t(plugin v{PluginVersion})\nWorkspace: {WorkspaceName}  ({WorkspacePath})\nBranch: {BranchName}@{RepositoryName}@{ServerUrl}\nChangeset: {ChangesetNumber}\nUser: '{UserName}'  {DisplayName}"), Args);
+	return FText::Format(LOCTEXT("PlasticStatusText", "{ErrorText}Unity Version Control (formerly Plastic SCM) {PlasticScmVersion}\t(plugin v{PluginVersion})\nWorkspace: {WorkspaceName}  ({WorkspacePath})\n{WorkspaceSelector}@{RepositoryName}@{ServerUrl}\nChangeset: {ChangesetNumber}\nUser: '{UserName}'  {DisplayName}"), Args);
 }
 
 TMap<ISourceControlProvider::EStatus, FString> FPlasticSourceControlProvider::GetStatus() const
@@ -270,8 +271,8 @@ TMap<ISourceControlProvider::EStatus, FString> FPlasticSourceControlProvider::Ge
 	Result.Add(EStatus::PluginVersion, PluginVersion);
 	Result.Add(EStatus::WorkspacePath, PathToWorkspaceRoot);
 	Result.Add(EStatus::Workspace, WorkspaceName);
-	Result.Add(EStatus::Branch, BranchName);
-	if (IsPartialWorkspace())
+	Result.Add(EStatus::Branch, WorkspaceSelector);
+	if (!IsPartialWorkspace())
 	{
 		Result.Add(EStatus::Changeset, FString::Printf(TEXT("%d"), ChangesetNumber));
 	}
@@ -414,7 +415,7 @@ void FPlasticSourceControlProvider::UnregisterSourceControlStateChanged_Handle(F
 	OnSourceControlStateChanged.Remove(Handle);
 }
 
-ECommandResult::Type FPlasticSourceControlProvider::Execute(const FSourceControlOperationRef& InOperation, FSourceControlChangelistPtr InChangelist, const TArray<FString>& InFiles, EConcurrency::Type InConcurrency, const FSourceControlOperationComplete& InOperationCompleteDelegate)
+	ECommandResult::Type FPlasticSourceControlProvider::Execute(const FSourceControlOperationRef& InOperation, FSourceControlChangelistPtr InChangelist, const TArray<FString>& InFiles, EConcurrency::Type InConcurrency, const FSourceControlOperationComplete& InOperationCompleteDelegate)
 {
 	if (!bWorkspaceFound && !(InOperation->GetName() == "Connect") && !(InOperation->GetName() == "MakeWorkspace"))
 	{
@@ -501,7 +502,7 @@ bool FPlasticSourceControlProvider::UsesCheckout() const
 
 bool FPlasticSourceControlProvider::UsesFileRevisions() const
 {
-	return true;
+	return IsPartialWorkspace();
 }
 
 bool FPlasticSourceControlProvider::UsesSnapshots() const
@@ -634,6 +635,10 @@ void FPlasticSourceControlProvider::UpdateWorkspaceStatus(const class FPlasticSo
 	if (!InCommand.BranchName.IsEmpty())
 	{
 		BranchName = InCommand.BranchName;
+	}
+	if (!InCommand.WorkspaceSelector.IsEmpty())
+	{
+		WorkspaceSelector = InCommand.WorkspaceSelector;
 	}
 }
 

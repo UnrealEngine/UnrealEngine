@@ -10,6 +10,8 @@
 class FMenuBuilder;
 struct FToolMenuSection;
 
+typedef TSharedRef<class FPlasticSourceControlLock, ESPMode::ThreadSafe> FPlasticSourceControlLockRef;
+
 /** Unity Version Control extension of the Source Control toolbar menu */
 class FPlasticSourceControlMenu
 {
@@ -29,13 +31,18 @@ public:
 	void VisitDocsURLClicked() const;
 	void VisitSupportURLClicked() const;
 	void VisitLockRulesURLClicked(const FString InOrganizationName) const;
+	void OpenDesktopApplication() const;
 	void OpenBranchesWindow() const;
+	void OpenChangesetsWindow() const;
+	void OpenLocksWindow() const;
 
 private:
 	bool IsSourceControlConnected() const;
 
 	void AddMenuExtension(FToolMenuSection& Menu);
 	void AddViewBranches(FToolMenuSection& Menu);
+	void AddViewChangesets(FToolMenuSection& Menu);
+	void AddViewLocks(FToolMenuSection& Menu);
 
 	/** Extends the UE5 toolbar with a status bar widget to display the current branch and open the branch tab */
 	void ExtendToolbarWithStatusBarWidget();
@@ -47,11 +54,11 @@ private:
 	/** Called to generate concert asset context menu. */
 	void GeneratePlasticAssetContextMenu(FMenuBuilder& MenuBuilder, TArray<FAssetData> InAssetObjectPaths);
 
-	bool CanRemoveLocks(TArray<FAssetData> InAssetObjectPaths) const;
-	bool CanReleaseLocks(TArray<FAssetData> InAssetObjectPaths) const;
-	void ExecuteRemoveLocks(TArray<FAssetData> InAssetObjectPaths);
-	void ExecuteReleaseLocks(TArray<FAssetData> InAssetObjectPaths);
-	void ExecuteUnlock(const TArray<FAssetData>& InAssetObjectPaths, const bool bInRemove);
+	bool CanRemoveLocks(TArray<FPlasticSourceControlLockRef> InSelectedLocks) const;
+	bool CanReleaseLocks(TArray<FPlasticSourceControlLockRef> InSelectedLocks) const;
+	void ExecuteRemoveLocks(TArray<FPlasticSourceControlLockRef> InSelectedLocks);
+	void ExecuteReleaseLocks(TArray<FPlasticSourceControlLockRef> InSelectedLocks);
+	void ExecuteUnlock(TArray<FPlasticSourceControlLockRef>&& InSelectedLocks, const bool bInRemove);
 
 private:
 	/** Tracks if the menu extension has been registered with the editor or not */

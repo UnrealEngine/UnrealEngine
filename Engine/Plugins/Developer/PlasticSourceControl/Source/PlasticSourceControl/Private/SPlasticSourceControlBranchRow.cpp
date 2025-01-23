@@ -9,7 +9,7 @@
 
 #include "Styling/AppStyle.h"
 
-#define LOCTEXT_NAMESPACE "PlasticSourceControlWindow"
+#define LOCTEXT_NAMESPACE "PlasticSourceControlBranchesWindow"
 
 FName PlasticSourceControlBranchesListViewColumn::Name::Id() { return TEXT("Name"); }
 FText PlasticSourceControlBranchesListViewColumn::Name::GetDisplayText() { return LOCTEXT("Name_Column", "Name"); }
@@ -84,6 +84,7 @@ TSharedRef<SWidget> SPlasticSourceControlBranchRow::GenerateWidgetForColumn(cons
 	}
 	else if (InColumnId == PlasticSourceControlBranchesListViewColumn::Comment::Id())
 	{
+		// Make each comment fit on a single line to preserve the table layout
 		FString CommentOnOneLine = BranchToVisualize->Comment;
 		CommentOnOneLine.ReplaceCharInline(TEXT('\n'), TEXT(' '), ESearchCase::CaseSensitive);
 

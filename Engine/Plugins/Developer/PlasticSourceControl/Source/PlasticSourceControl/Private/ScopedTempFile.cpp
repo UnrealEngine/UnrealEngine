@@ -8,27 +8,28 @@
 
 #include "ISourceControlModule.h" // LogSourceControl
 
-FScopedTempFile::FScopedTempFile()
+FScopedTempFile::FScopedTempFile() :
+	FScopedTempFile(TEXT("Temp-"), TEXT(".xml"))
 {
-	Filename = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir()), TEXT("Plastic-Temp"), TEXT(".txt"));
 }
 
-FScopedTempFile::FScopedTempFile(const FString& InText)
+FScopedTempFile::FScopedTempFile(const FString& InPrefix, const FString& InExtension)
 {
-	Filename = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir()), TEXT("Plastic-Temp"), TEXT(".txt"));
+	Filename = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir()), *InPrefix, *InExtension);
+}
+
+FScopedTempFile::FScopedTempFile(const FString& InText) :
+	FScopedTempFile(TEXT("Temp-"), TEXT(".txt"))
+{
 	if (!FFileHelper::SaveStringToFile(InText, *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
 		UE_LOG(LogSourceControl, Error, TEXT("Failed to write to temp file: %s"), *Filename);
 	}
 }
 
-FScopedTempFile::FScopedTempFile(const FText& InText)
+FScopedTempFile::FScopedTempFile(const FText& InText) :
+	FScopedTempFile(InText.ToString())
 {
-	Filename = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir()), TEXT("Plastic-Temp"), TEXT(".txt"));
-	if (!FFileHelper::SaveStringToFile(InText.ToString(), *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to write to temp file: %s"), *Filename);
-	}
 }
 
 FScopedTempFile::~FScopedTempFile()

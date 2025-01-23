@@ -3,6 +3,8 @@
 #include "PlasticSourceControlParsers.h"
 
 #include "PlasticSourceControlBranch.h"
+#include "PlasticSourceControlChangeset.h"
+#include "PlasticSourceControlLock.h"
 #include "PlasticSourceControlModule.h"
 #include "PlasticSourceControlProvider.h"
 #include "PlasticSourceControlState.h"
@@ -23,25 +25,57 @@ namespace PlasticSourceControlParsers
 #define FILE_STATUS_SEPARATOR TEXT(";")
 
 
-bool ParseWorkspaceInfo(TArray<FString>& InResults, FString& OutBranchName, FString& OutRepositoryName, FString& OutServerUrl)
+/**
+ * Parse the output of the "cm profile list --format="{server};{user}" command
+ *
+ * Example:
+localhost:8087|sebastien.rombauts
+local|sebastien.rombauts@unity3d.com
+SRombautsU@cloud|sebastien.rombauts@unity3d.com
+*/
+bool ParseProfileInfo(TArray<FString>& InResults, const FString& InServerUrl, FString& OutUserName)
+{
+	for (const FString& Result : InResults)
+	{
+		TArray<FString> ProfileInfos;
+		Result.ParseIntoArray(ProfileInfos, FILE_STATUS_SEPARATOR, false); // Don't cull empty values
+		if (ProfileInfos.Num() == 2)
+		{
+			if (ProfileInfos[0] == InServerUrl)
+			{
+				OutUserName = ProfileInfos[1];
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Parse  workspace information, in the form "Branch /main@UE5PlasticPluginDev@localhost:8087"
+ *                                        or "Branch /main@UE5PlasticPluginDev@test@cloud" (when connected to the cloud)
+ *                                        or "Branch /main@rep:UE5OpenWorldPerfTest@repserver:test@cloud"
+ *                                        or "Changeset 1234@UE5PlasticPluginDev@test@cloud" (when the workspace is switched to a changeset instead of a branch)
+ *                                        or "Label 1.10.0@UE5PlasticPluginDev@test@cloud" (when the workspace is switched to a label instead of a branch)
+*/
+bool ParseWorkspaceInfo(TArray<FString>& InResults, FString& OutWorkspaceSelector, FString& OutBranchName, FString& OutRepositoryName, FString& OutServerUrl)
 {
 	if (InResults.Num() == 0)
 	{
 		return false;
 	}
 
-	// Get workspace information, in the form "Branch /main@UE5PlasticPluginDev@localhost:8087"
-	//                                     or "Branch /main@UE5PlasticPluginDev@test@cloud" (when connected to the cloud)
-	//                                     or "Branch /main@rep:UE5OpenWorldPerfTest@repserver:test@cloud"
-	//                                     or "Changeset 1234@UE5PlasticPluginDev@test@cloud" (when the workspace is switched on a changeset instead of a branch)
 	static const FString BranchPrefix(TEXT("Branch "));
 	static const FString ChangesetPrefix(TEXT("Changeset "));
 	static const FString LabelPrefix(TEXT("Label "));
 	static const FString RepPrefix(TEXT("rep:"));
 	static const FString RepserverPrefix(TEXT("repserver:"));
+	bool bIsABranch = false;
 	FString& WorkspaceInfo = InResults[0];
 	if (WorkspaceInfo.StartsWith(BranchPrefix, ESearchCase::CaseSensitive))
 	{
+		bIsABranch = true;
 		WorkspaceInfo.RightChopInline(BranchPrefix.Len());
 	}
 	else if (WorkspaceInfo.StartsWith(ChangesetPrefix, ESearchCase::CaseSensitive))
@@ -61,7 +95,11 @@ bool ParseWorkspaceInfo(TArray<FString>& InResults, FString& OutBranchName, FStr
 	WorkspaceInfo.ParseIntoArray(WorkspaceInfos, TEXT("@"), false); // Don't cull empty values
 	if (WorkspaceInfos.Num() >= 3)
 	{
-		OutBranchName = MoveTemp(WorkspaceInfos[0]);
+		OutWorkspaceSelector = MoveTemp(WorkspaceInfos[0]);
+		if (bIsABranch)
+		{
+			OutBranchName = OutWorkspaceSelector;
+		}
 		OutRepositoryName = MoveTemp(WorkspaceInfos[1]);
 		OutServerUrl = MoveTemp(WorkspaceInfos[2]);
 
@@ -90,7 +128,7 @@ bool ParseWorkspaceInfo(TArray<FString>& InResults, FString& OutBranchName, FStr
 }
 
 /**
-* Parse the current changeset from the header returned by "cm status --machinereadable --header --fieldseparator=;"
+* Parse the current changeset from the header returned by "cm status --machinereadable --fieldseparator=;"
 *
 * Get workspace status in one of the form
 STATUS;41;UEPlasticPluginDev;localhost:8087
@@ -129,11 +167,11 @@ static EWorkspaceState StateFromStatus(const FString& InFileStatus, const bool b
 {
 	EWorkspaceState State;
 
-	if (InFileStatus == "CH") // Modified but not Checked-Out
+	if (InFileStatus == TEXT("CH")) // Modified but not Checked-Out
 	{
 		State = EWorkspaceState::Changed;
 	}
-	else if (InFileStatus == "CO") // Checked-Out with no change, or "don't know" if using on an old version of cm
+	else if (InFileStatus == TEXT("CO")) // Checked-Out with no change, or "don't know" if using on an old version of cm
 	{
 		// Recent version can distinguish between CheckedOut with or with no changes
 		if (bInUsesCheckedOutChanged)
@@ -145,7 +183,7 @@ static EWorkspaceState StateFromStatus(const FString& InFileStatus, const bool b
 			State = EWorkspaceState::CheckedOutChanged; // Older version; need to assume it is changed to retain behavior
 		}
 	}
-	else if (InFileStatus == "CO+CH") // Checked-Out and changed from the new --iscochanged
+	else if (InFileStatus == TEXT("CO+CH")) // Checked-Out and changed from the new --iscochanged
 	{
 		State = EWorkspaceState::CheckedOutChanged; // Recent version; here it's checkedout with changes
 	}
@@ -161,23 +199,23 @@ static EWorkspaceState StateFromStatus(const FString& InFileStatus, const bool b
 	{
 		State = EWorkspaceState::Replaced;
 	}
-	else if (InFileStatus == "AD")
+	else if (InFileStatus == TEXT("AD"))
 	{
 		State = EWorkspaceState::Added;
 	}
-	else if ((InFileStatus == "PR") || (InFileStatus == "LM")) // Not Controlled/Not in Depot/Untracked (or Locally Moved/Renamed)
+	else if ((InFileStatus == TEXT("PR")) || (InFileStatus == TEXT("LM"))) // Not Controlled/Not in Depot/Untracked (or Locally Moved/Renamed)
 	{
 		State = EWorkspaceState::Private;
 	}
-	else if (InFileStatus == "IG")
+	else if (InFileStatus == TEXT("IG"))
 	{
 		State = EWorkspaceState::Ignored;
 	}
-	else if (InFileStatus == "DE")
+	else if (InFileStatus == TEXT("DE"))
 	{
 		State = EWorkspaceState::Deleted; // Deleted (removed from source control)
 	}
-	else if (InFileStatus == "LD")
+	else if (InFileStatus.Contains(TEXT("LD"))) // "LD", "AD+LD"
 	{
 		State = EWorkspaceState::LocallyDeleted; // Locally Deleted (ie. missing)
 	}
@@ -234,7 +272,7 @@ static FPlasticSourceControlState StateFromStatusResult(const FString& InResult,
  * @brief Parse status results in case of a regular operation for a list of files (not for a whole directory).
  *
  * This is the most common scenario, for any operation from the Content Browser or the View Changes window.
- * 
+ *
  * In this case, iterates on the list of files the Editor provides,
  * searching corresponding file status from the array of strings results of a "status" command.
  *
@@ -410,20 +448,25 @@ public:
 	TArray<FString> Files;
 };
 
-FSmartLockInfoParser::FSmartLockInfoParser(const FString& InResult)
+FPlasticSourceControlLock ParseLockInfo(const FString& InResult)
 {
+	FPlasticSourceControlLock Lock;
 	TArray<FString> SmartLockInfos;
 	const int32 NbElmts = InResult.ParseIntoArray(SmartLockInfos, FILE_STATUS_SEPARATOR, false);
 	if (NbElmts >= 12)
 	{
-		Repository = MoveTemp(SmartLockInfos[0]);
-		ItemId = FCString::Atoi(*SmartLockInfos[1]);
-		FDateTime::ParseIso8601(*SmartLockInfos[3], Date);
-		BranchName = MoveTemp(SmartLockInfos[6]);
-		Status = MoveTemp(SmartLockInfos[8]);
-		Owner = PlasticSourceControlUtils::UserNameToDisplayName(MoveTemp(SmartLockInfos[9]));
-		Filename = MoveTemp(SmartLockInfos[11]);
+		Lock.ItemId = FCString::Atoi(*SmartLockInfos[1]);
+		FDateTime::ParseIso8601(*SmartLockInfos[3], Lock.Date);
+		Lock.DestinationBranch = MoveTemp(SmartLockInfos[4]);
+		Lock.Branch = MoveTemp(SmartLockInfos[6]);
+		Lock.Status = MoveTemp(SmartLockInfos[8]);
+		Lock.bIsLocked = (Lock.Status == TEXT("Locked"));
+		// Note: keeping the full email address as the owner name so we can display both the short and full name in the tooltip
+		Lock.Owner = MoveTemp(SmartLockInfos[9]);
+		Lock.Workspace = MoveTemp(SmartLockInfos[10]);
+		Lock.Path = MoveTemp(SmartLockInfos[11]);
 	}
+	return Lock;
 }
 
 // Parse the fileinfo output format "{RevisionChangeset};{RevisionHeadChangeset};{RepSpec};{LockedBy};{LockedWhere};{ServerPath}"
@@ -454,6 +497,33 @@ public:
 	FString ServerPath;
 };
 
+/**
+ * Find the locks matching the file path from the list of locks
+ *
+ * Multiple matching locks can only happen if multiple destination branches are configured
+*/
+TArray<FPlasticSourceControlLockRef> FindMatchingLocks(const TArray<FPlasticSourceControlLockRef>& InLocks, const FString& InPath)
+{
+	TArray<FPlasticSourceControlLockRef> MatchingLocks;
+	for (int i = 0; i < InLocks.Num(); i++)
+	{
+		if (InLocks[i]->Path == InPath)
+		{
+			MatchingLocks.Add(InLocks[i]);
+		}
+	}
+	return MatchingLocks;
+}
+
+void ConcatStrings(FString& InOutString, const TCHAR* InSeparator, const FString& InOther)
+{
+	if (!InOutString.IsEmpty())
+	{
+		InOutString += InSeparator;
+	}
+	InOutString += InOther;
+}
+
 /** Parse the array of strings result of a 'cm fileinfo --format="{RevisionChangeset};{RevisionHeadChangeset};{RepSpec};{LockedBy};{LockedWhere}"' command
  *
  * Example cm fileinfo results:
@@ -468,14 +538,15 @@ void ParseFileinfoResults(const TArray<FString>& InResults, TArray<FPlasticSourc
 	ensureMsgf(InResults.Num() == InOutStates.Num(), TEXT("The fileinfo command should gives the same number of infos as the status command"));
 
 	const FPlasticSourceControlProvider& Provider = FPlasticSourceControlModule::Get().GetProvider();
-
+	// Note: here is one of the rare places where we need to use a branch name, not a workspace selector
 	const FString& BranchName = Provider.GetBranchName();
-	const FString& Repository = Provider.GetRepositoryName();
 
-	TMap<FString, FSmartLockInfoParser> SmartLocks;
+	TArray<FPlasticSourceControlLockRef> Locks;
 	if (Provider.GetPlasticScmVersion() >= PlasticSourceControlVersions::SmartLocks)
 	{
-		PlasticSourceControlUtils::RunListSmartLocks(Repository, SmartLocks);
+		// In the Content Browser, only show locks applying to the current working branch
+		const bool bForAllDestBranches = false;
+		PlasticSourceControlUtils::RunListLocks(Provider, bForAllDestBranches, Locks);
 	}
 
 	// Iterate on all files and all status of the result (assuming same number of line of results than number of file states)
@@ -489,22 +560,35 @@ void ParseFileinfoResults(const TArray<FString>& InResults, TArray<FPlasticSourc
 		FileState.LocalRevisionChangeset = FileinfoParser.RevisionChangeset;
 		FileState.DepotRevisionChangeset = FileinfoParser.RevisionHeadChangeset;
 		FileState.RepSpec = FileinfoParser.RepSpec;
-		FileState.LockedBy = MoveTemp(FileinfoParser.LockedBy);
-		FileState.LockedWhere = MoveTemp(FileinfoParser.LockedWhere);
 
-		// Additional information coming from SmartLocks (branch name and "Retained" lock status)
-		FSmartLockInfoParser* SmartLock = SmartLocks.Find(FileinfoParser.ServerPath);
-		if (SmartLock != nullptr)
+		// Additional information coming from Locks (branch, workspace, date and lock status)
+		// Note: in case of multi destination branches, we might have multiple locks for the same path, so we concatenate the string info
+		const TArray<FPlasticSourceControlLockRef> MatchingLocks = FindMatchingLocks(Locks, FileinfoParser.ServerPath);
+		for (auto& Lock : MatchingLocks)
 		{
-			// Considers a "Retained" lock as meaningful only if it is retained on another branch
-			if ((SmartLock->Status == "Retained") && (SmartLock->BranchName != BranchName))
+			// "Locked" vs "Retained" lock
+			if (Lock->bIsLocked)
 			{
-				FileState.RetainedBy = MoveTemp(SmartLock->Owner);
+				ConcatStrings(FileState.LockedBy, TEXT(", "), PlasticSourceControlUtils::UserNameToDisplayName(Lock->Owner));
 			}
+			// Considers a "Retained" lock as meaningful only if it is retained on another branch
+			// NOTE: this is required to avoid the Unreal Editor showing a popup warning preventing the user to save the asset
+			else if (Lock->Branch != BranchName)
+			{
+				ConcatStrings(FileState.RetainedBy, TEXT(", "), PlasticSourceControlUtils::UserNameToDisplayName(Lock->Owner));
+			}
+			ConcatStrings(FileState.LockedWhere, TEXT(", "), Lock->Workspace);
+			ConcatStrings(FileState.LockedBranch, TEXT(", "), Lock->Branch);
 
-			FileState.LockedBranch = MoveTemp(SmartLock->BranchName);
-			FileState.LockedId = SmartLock->ItemId;
-			FileState.LockedDate = SmartLock->Date;
+			// Only save the ItemId if there is only one matching Lock: used to Unlock it from the context menu in the Content Browser,
+			// but leave the ItmeId to invalid if there are more than one: there would be no way to know which one to unlock from the context menu
+			// (Unlocking in such a case require using the View Locks window instead for disambiguation)
+			if (MatchingLocks.Num() == 1)
+			{
+				FileState.LockedId = Lock->ItemId;
+			}
+			// Note; this will keep only the date of the last lock
+			FileState.LockedDate = Lock->Date;
 		}
 
 		// debug log (only for the first few files)
@@ -546,20 +630,30 @@ FPlasticMergeConflictParser::FPlasticMergeConflictParser(const FString& InResult
 	}
 }
 
+// Types of changes in source control revisions, using Perforce terminology for the History window
+static const TCHAR* SourceControlActionAdded = TEXT("add");
+static const TCHAR* SourceControlActionDeleted = TEXT("delete");
+static const TCHAR* SourceControlActionMoved = TEXT("branch");
+static const TCHAR* SourceControlActionMerged = TEXT("integrate");
+static const TCHAR* SourceControlActionChanged = TEXT("edit");
+
 // Convert a file state to a string ala Perforce, see also ParseShelveFileStatus()
 FString FileStateToAction(const EWorkspaceState InState)
 {
 	switch (InState)
 	{
 	case EWorkspaceState::Added:
-		return TEXT("add");
+		return SourceControlActionAdded;
 	case EWorkspaceState::Deleted:
-		return TEXT("delete");
+		return SourceControlActionDeleted;
 	case EWorkspaceState::Moved:
-		return TEXT("branch");
+	case EWorkspaceState::Copied:
+		return SourceControlActionMoved;
+	case EWorkspaceState::Replaced:
+		return SourceControlActionMerged;
 	case EWorkspaceState::CheckedOutChanged:
 	default:
-		return TEXT("edit");
+		return SourceControlActionChanged;
 	}
 }
 
@@ -580,8 +674,33 @@ static FString DecodeXmlEntities(const FString& InString)
 }
 
 /**
+ * Parse one specific node of the result of the 'cm history --moveddeleted' command.
+ *
+ * Results of the history command in case of a move looks like that:
+ <Branch>Moved from /Content/FirstPersonBP/Blueprints/BP_ToRename.uasset to /Content/FirstPersonBP/Blueprints/BP_TestsRenamed.uasset</Branch>
+*/
+static FString ParseMovedFrom(const FXmlNode* InBranchNode)
+{
+	FString MovedFrom;
+
+	if (InBranchNode != nullptr)
+	{
+		static const int32 MovedFromPrefixLen = FString("Moved from /").Len();
+		MovedFrom = InBranchNode->GetContent().RightChop(MovedFromPrefixLen);
+
+		const int32 MovedToIndex = MovedFrom.Find(TEXT(" to "), ESearchCase::CaseSensitive);
+		if (MovedToIndex != INDEX_NONE)
+		{
+			MovedFrom.LeftInline(MovedToIndex);
+		}
+	}
+
+	return MovedFrom; // Convert server path to absolute
+}
+
+/**
  * Parse results of the 'cm history --moveddeleted --xml --encoding="utf-8"' command.
- * 
+ *
  * Results of the history command looks like that:
 <RevisionHistoriesResult>
   <RevisionHistories>
@@ -594,18 +713,37 @@ static FString DecodeXmlEntities(const FString& InString)
 		  <CreationDate>2019-10-14T09:52:07+02:00</CreationDate>
 		  <RevisionType>bin</RevisionType>
 		  <ChangesetNumber>7</ChangesetNumber>
-		  <Owner>SRombauts</Owner>
+		  <Owner>sebastien.rombauts</Owner>
 		  <Comment>New tests</Comment>
 		  <Repository>UE4PlasticPluginDev</Repository>
 		  <Server>localhost:8087</Server>
 		  <RepositorySpec>UE4PlasticPluginDev@localhost:8087</RepositorySpec>
+		  <DataStatus>Available</DataStatus>
+		  <ItemId>1657</ItemId>
 		  <Size>22356</Size>
 		  <Hash>zzuB6G9fbWz1md12+tvBxg==</Hash>
 		</Revision>
 		...
 		<Revision>
 		  <RevisionSpec>C:/Workspace/UE4PlasticPluginDev/Content/FirstPersonBP/Blueprints/BP_TestsRenamed.uasset#cs:12</RevisionSpec>
-		  <Branch>Removed /Content/FirstPersonBP/Blueprints/BP_TestsRenamed.uasset</Branch>
+		  <Branch>/main/rename_test</Branch>
+		  <CreationDate>2022-04-28T16:00:37+02:00</CreationDate>
+		  <RevisionType>bin</RevisionType>
+		  <ChangesetNumber>12</ChangesetNumber>
+		  <Owner>sebastien.rombauts</Owner>
+		  <Comment>Renamed sphere blueprint</Comment>
+		  <Repository>UE4PlasticPluginDev</Repository>
+		  <Server>localhost:8087</Server>
+		  <RepositorySpec>UE4PlasticPluginDev@localhost:8087</RepositorySpec>
+		  <DataStatus>Available</DataStatus>
+		  <ItemPathOrSpec>C:/Workspace/UE4PlasticPluginDev/Content/FirstPersonBP/Blueprints/BP_TestsRenamed.uasset</ItemPathOrSpec>
+		  <ItemId>1657</ItemId>
+		  <Size>28603</Size>
+		  <Hash>MREVIZ1qKNqu1h2iq9WiRg==</Hash>
+		</Revision>
+		<Revision>
+		  <RevisionSpec>C:/Workspace/UE4PlasticPluginDev/Content/FirstPersonBP/Blueprints/BP_TestsRenamed.uasset#cs:12</RevisionSpec>
+		  <Branch>Moved from /Content/FirstPersonBP/Blueprints/BP_ToRename.uasset to /Content/FirstPersonBP/Blueprints/BP_TestsRenamed.uasset</Branch>
 		  <CreationDate>2022-04-28T16:00:37+02:00</CreationDate>
 		  <RevisionType />
 		  <ChangesetNumber>12</ChangesetNumber>
@@ -614,10 +752,13 @@ static FString DecodeXmlEntities(const FString& InString)
 		  <Repository>UE4PlasticPluginDev</Repository>
 		  <Server>localhost:8087</Server>
 		  <RepositorySpec>UE4PlasticPluginDev@localhost:8087</RepositorySpec>
-		  <Size>22406</Size>
-		  <Hash>uR7NdDRAyKqADdyAqh67Rg==</Hash>
+		  <DataStatus />
+		  <ItemPathOrSpec />
+		  <ItemId />
+		  <Size>0</Size>
+		  <Hash />
 		</Revision>
-
+		...
 	  </Revisions>
 	</RevisionHistory>
 	<RevisionHistory>
@@ -629,10 +770,10 @@ static FString DecodeXmlEntities(const FString& InString)
 */
 static bool ParseHistoryResults(const bool bInUpdateHistory, const FXmlFile& InXmlResult, TArray<FPlasticSourceControlState>& InOutStates)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseHistoryResults);
-
 	const FPlasticSourceControlProvider& Provider = FPlasticSourceControlModule::Get().GetProvider();
+	const FString& WorkspaceRoot = Provider.GetPathToWorkspaceRoot();
 	const FString RootRepSpec = FString::Printf(TEXT("%s@%s"), *Provider.GetRepositoryName(), *Provider.GetServerUrl());
+	const FString CurrentBranch = Provider.GetBranchName();
 
 	static const FString RevisionHistoriesResult(TEXT("RevisionHistoriesResult"));
 	static const FString RevisionHistories(TEXT("RevisionHistories"));
@@ -670,7 +811,7 @@ static bool ParseHistoryResults(const bool bInUpdateHistory, const FXmlFile& InX
 			continue;
 		}
 
-		const FString Filename = ItemNameNode->GetContent();
+		FString Filename = ItemNameNode->GetContent();
 		FPlasticSourceControlState* InOutStatePtr = InOutStates.FindByPredicate(
 			[&Filename](const FPlasticSourceControlState& State) { return State.LocalFilename == Filename; }
 		);
@@ -692,112 +833,127 @@ static bool ParseHistoryResults(const bool bInUpdateHistory, const FXmlFile& InX
 			InOutState.History.Reserve(RevisionNodes.Num());
 		}
 
-		// parse history in reverse: needed to get most recent at the top (implied by the UI)
-		// Note: limit to last 100 changes, like Perforce
-		static const int32 MaxRevisions = 100;
-		const int32 MinIndex = FMath::Max(0, RevisionNodes.Num() - MaxRevisions);
-		for (int32 Index = RevisionNodes.Num() - 1; Index >= MinIndex; Index--)
+		// parse history in reverse: needed to get most recent at the top (required by Unreal Editor for the "Diff with depot" using the index 0)
+		FString NextEntryMovedFrom;
+		for (int32 RevisionIndex = RevisionNodes.Num() - 1; RevisionIndex >= 0; RevisionIndex--)
 		{
-			if (const FXmlNode* RevisionNode = RevisionNodes[Index])
+			const FXmlNode* RevisionNode = RevisionNodes[RevisionIndex];
+			check(RevisionNode);
+
+			const TSharedRef<FPlasticSourceControlRevision, ESPMode::ThreadSafe> SourceControlRevision = MakeShareable(new FPlasticSourceControlRevision);
+			SourceControlRevision->State = &InOutState;
+			SourceControlRevision->Filename = Filename;
+
+			if (const FXmlNode* RevisionTypeNode = RevisionNode->FindChildNode(RevisionType))
 			{
-				const TSharedRef<FPlasticSourceControlRevision, ESPMode::ThreadSafe> SourceControlRevision = MakeShared<FPlasticSourceControlRevision>();
-				SourceControlRevision->State = &InOutState;
-				SourceControlRevision->Filename = Filename;
-
-				if (const FXmlNode* RevisionTypeNode = RevisionNode->FindChildNode(RevisionType))
+				// There are two entries for a Move of an asset;
+				// 1. a regular one with the normal data: revision, comment, branch, Id, size, hash etc.
+				// 2. and another "empty" one for the Move
+				// => Since the parsing is done in reverse order, the detection of a Move need to apply to the next entry
+				if (RevisionTypeNode->GetContent().IsEmpty())
 				{
-					if (!RevisionTypeNode->GetContent().IsEmpty())
+					// An empty <RevisionType> signals a Move: save the "MovedFrom" filename to treat the next entry as a Move and update the Filename accordingly for next (older) entries
+					NextEntryMovedFrom = FPaths::Combine(WorkspaceRoot, ParseMovedFrom(RevisionNode->FindChildNode(Branch)));
+
+					// and skip this revision as it is empty (it's just an additional entry with data for the move)
+					continue;
+				}
+				else
+				{
+					// If this entry was flagged as a move:
+					if (NextEntryMovedFrom.Len() > 0)
 					{
-						if (Index == 0)
-						{
-							SourceControlRevision->Action = FileStateToAction(EWorkspaceState::Added);
-						}
-						else
-						{
-							SourceControlRevision->Action = FileStateToAction(EWorkspaceState::CheckedOutChanged);
-						}
+						// Set this revision as a Move
+						SourceControlRevision->Action = SourceControlActionMoved;
+						// Update Filename for next (older) entries in the history and clear the NextEntryMovedFrom used as a flag
+						Filename = MoveTemp(NextEntryMovedFrom);
+					}
+					else if (RevisionIndex == 0)
+					{
+						SourceControlRevision->Action = SourceControlActionAdded;
 					}
 					else
 					{
-						SourceControlRevision->Action = FileStateToAction(EWorkspaceState::Deleted);
+						SourceControlRevision->Action = SourceControlActionChanged;
 					}
 				}
+			}
 
-				if (const FXmlNode* ChangesetNumberNode = RevisionNode->FindChildNode(ChangesetNumber))
-				{
-					const FString& Changeset = ChangesetNumberNode->GetContent();
-					SourceControlRevision->ChangesetNumber = FCString::Atoi(*Changeset); // Value now used in the Revision column and in the Asset Menu History
+			if (const FXmlNode* ChangesetNumberNode = RevisionNode->FindChildNode(ChangesetNumber))
+			{
+				const FString& Changeset = ChangesetNumberNode->GetContent();
+				SourceControlRevision->ChangesetNumber = FCString::Atoi(*Changeset); // Value now used in the Revision column and in the Asset Menu History
 
-					// Also append depot name to the revision, but only when it is different from the default one (ie for xlinks sub repository)
-					if (!InOutState.RepSpec.IsEmpty() && (InOutState.RepSpec != RootRepSpec))
-					{
-						TArray<FString> RepSpecs;
-						InOutState.RepSpec.ParseIntoArray(RepSpecs, TEXT("@"));
-						SourceControlRevision->Revision = FString::Printf(TEXT("cs:%s@%s"), *Changeset, *RepSpecs[0]);
-					}
-					else
-					{
-						SourceControlRevision->Revision = FString::Printf(TEXT("cs:%s"), *Changeset);
-					}
-				}
-				if (const FXmlNode* CommentNode = RevisionNode->FindChildNode(Comment))
+				// Also append depot name to the revision, but only when it is different from the default one (ie for xlinks sub repository)
+				if (!InOutState.RepSpec.IsEmpty() && (InOutState.RepSpec != RootRepSpec))
 				{
-					SourceControlRevision->Description = DecodeXmlEntities(CommentNode->GetContent());
+					TArray<FString> RepSpecs;
+					InOutState.RepSpec.ParseIntoArray(RepSpecs, TEXT("@"));
+					SourceControlRevision->Revision = FString::Printf(TEXT("cs:%s@%s"), *Changeset, *RepSpecs[0]);
 				}
-				if (const FXmlNode* OwnerNode = RevisionNode->FindChildNode(Owner))
+				else
 				{
-					SourceControlRevision->UserName = PlasticSourceControlUtils::UserNameToDisplayName(OwnerNode->GetContent());
+					SourceControlRevision->Revision = FString::Printf(TEXT("cs:%s"), *Changeset);
 				}
-				if (const FXmlNode* DateNode = RevisionNode->FindChildNode(CreationDate))
-				{
-					const FString& DateIso = DateNode->GetContent();
-					FDateTime::ParseIso8601(*DateIso, SourceControlRevision->Date);
-				}
-				if (const FXmlNode* BranchNode = RevisionNode->FindChildNode(Branch))
-				{
-					SourceControlRevision->Branch = DecodeXmlEntities(BranchNode->GetContent());
-				}
-				if (const FXmlNode* SizeNode = RevisionNode->FindChildNode(Size))
-				{
-					SourceControlRevision->FileSize = FCString::Atoi(*SizeNode->GetContent());
-				}
+			}
+			if (const FXmlNode* CommentNode = RevisionNode->FindChildNode(Comment))
+			{
+				SourceControlRevision->Description = DecodeXmlEntities(CommentNode->GetContent());
+			}
+			if (const FXmlNode* OwnerNode = RevisionNode->FindChildNode(Owner))
+			{
+				SourceControlRevision->UserName = PlasticSourceControlUtils::UserNameToDisplayName(OwnerNode->GetContent());
+			}
+			if (const FXmlNode* DateNode = RevisionNode->FindChildNode(CreationDate))
+			{
+				const FString& DateIso = DateNode->GetContent();
+				FDateTime::ParseIso8601(*DateIso, SourceControlRevision->Date);
+			}
+			if (const FXmlNode* BranchNode = RevisionNode->FindChildNode(Branch))
+			{
+				SourceControlRevision->Branch = DecodeXmlEntities(BranchNode->GetContent());
+			}
+			if (const FXmlNode* SizeNode = RevisionNode->FindChildNode(Size))
+			{
+				SourceControlRevision->FileSize = FCString::Atoi(*SizeNode->GetContent());
+			}
 
-				// A negative RevisionHeadChangeset provided by fileinfo mean that the file has been unshelved;
-				// replace it by the changeset number of the first revision in the history (the more recent)
-				// Note: workaround to be able to show the history / the diff of a file that has been unshelved
-				// (but keeps the LocalRevisionChangeset to the negative changeset corresponding to the Shelve Id)
-				if (InOutState.DepotRevisionChangeset < 0)
-				{
-					InOutState.DepotRevisionChangeset = SourceControlRevision->ChangesetNumber;
-				}
+			// A negative RevisionHeadChangeset provided by fileinfo mean that the file has been unshelved;
+			// replace it by the changeset number of the first revision in the history (the more recent)
+			// Note: workaround to be able to show the history / the diff of a file that has been unshelved
+			// (but keeps the LocalRevisionChangeset to the negative changeset corresponding to the Shelve Id)
+			if (InOutState.DepotRevisionChangeset < 0)
+			{
+				InOutState.DepotRevisionChangeset = SourceControlRevision->ChangesetNumber;
+			}
 
-				// Detect and skip more recent changesets on other branches (ie above the RevisionHeadChangeset)
-				// since we usually don't want to display changes from other branches in the History window...
-				// except in case of a merge conflict, where the Editor expects the tip of the "source (remote)" branch to be at the top of the history!
-				if (   (SourceControlRevision->ChangesetNumber > InOutState.DepotRevisionChangeset)
-					&& (SourceControlRevision->GetRevision() != InOutState.PendingResolveInfo.RemoteRevision))
-				{
-					InOutState.HeadBranch = SourceControlRevision->Branch;
-					InOutState.HeadAction = SourceControlRevision->Action;
-					InOutState.HeadChangeList = SourceControlRevision->ChangesetNumber;
-					InOutState.HeadUserName = SourceControlRevision->UserName;
-					InOutState.HeadModTime = SourceControlRevision->Date.ToUnixTimestamp();
-				}
-				else if (bInUpdateHistory)
-				{
-					InOutState.History.Add(SourceControlRevision);
-				}
+			// Detect and skip more recent changesets on other branches (ie above the RevisionHeadChangeset)
+			// since we usually don't want to display changes from other branches in the History window...
+			// except in case of a merge conflict, where the Editor expects the tip of the "source (remote)" branch to be at the top of the history!
+			if (   (SourceControlRevision->ChangesetNumber > InOutState.DepotRevisionChangeset)
+				&& (SourceControlRevision->Branch != CurrentBranch)
+				&& (SourceControlRevision->GetRevision() != InOutState.PendingResolveInfo.RemoteRevision))
+			{
+				InOutState.HeadBranch = SourceControlRevision->Branch;
+				InOutState.HeadAction = SourceControlRevision->Action;
+				InOutState.HeadChangeList = SourceControlRevision->ChangesetNumber;
+				InOutState.HeadUserName = SourceControlRevision->UserName;
+				InOutState.HeadModTime = SourceControlRevision->Date.ToUnixTimestamp();
+			}
+			else if (bInUpdateHistory)
+			{
+				InOutState.History.Add(SourceControlRevision);
+			}
 
-				// Also grab the UserName of the author of the current depot/head changeset
-				if ((SourceControlRevision->ChangesetNumber == InOutState.DepotRevisionChangeset) && InOutState.HeadUserName.IsEmpty())
-				{
-					InOutState.HeadUserName = SourceControlRevision->UserName;
-				}
+			// Also grab the UserName of the author of the current depot/head changeset
+			if ((SourceControlRevision->ChangesetNumber == InOutState.DepotRevisionChangeset) && InOutState.HeadUserName.IsEmpty())
+			{
+				InOutState.HeadUserName = SourceControlRevision->UserName;
+			}
 
-				if (!bInUpdateHistory)
-				{
-					break; // if not updating the history, just getting the head of the latest branch is enough
-				}
+			if (!bInUpdateHistory)
+			{
+				break; // if not updating the history, just getting the head of the latest branch is enough
 			}
 		}
 	}
@@ -805,17 +961,18 @@ static bool ParseHistoryResults(const bool bInUpdateHistory, const FXmlFile& InX
 	return true;
 }
 
-bool ParseHistoryResults(const bool bInUpdateHistory, const FString& InResults, TArray<FPlasticSourceControlState>& InOutStates)
+bool ParseHistoryResults(const bool bInUpdateHistory, const FString& InXmlFilename, TArray<FPlasticSourceControlState>& InOutStates)
 {
 	bool bResult = false;
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseHistoryResults::FXmlFile::LoadFile);
-		bResult = XmlFile.LoadFile(InResults, EConstructMethod::ConstructFromBuffer);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseHistoryResults::LoadXml);
+		bResult = XmlFile.LoadFile(InXmlFilename);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseHistoryResults::ParseXml);
 		bResult = ParseHistoryResults(bInUpdateHistory, XmlFile, InOutStates);
 	}
 	else
@@ -827,7 +984,7 @@ bool ParseHistoryResults(const bool bInUpdateHistory, const FString& InResults, 
 }
 
 /* Parse results of the 'cm update --xml=tempfile.xml --encoding="utf-8"' command.
- * 
+ *
  * Results of the update command looks like that:
 <UpdatedItems>
   <List>
@@ -842,8 +999,6 @@ bool ParseHistoryResults(const bool bInUpdateHistory, const FString& InResults, 
 */
 static bool ParseUpdateResults(const FXmlFile& InXmlResult, TArray<FString>& OutFiles)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseUpdateResults);
-
 	static const FString UpdatedItems(TEXT("UpdatedItems"));
 	static const FString List(TEXT("List"));
 	static const FString UpdatedItem(TEXT("UpdatedItem"));
@@ -884,11 +1039,12 @@ bool ParseUpdateResults(const FString& InResults, TArray<FString>& OutFiles)
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseUpdateResults::FXmlFile::LoadFile);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseUpdateResults::LoadXml);
 		bResult = XmlFile.LoadFile(InResults, EConstructMethod::ConstructFromBuffer);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseUpdateResults::ParseXml);
 		bResult = ParseUpdateResults(XmlFile, OutFiles);
 	}
 	else
@@ -935,6 +1091,8 @@ bool ParseUpdateResults(const TArray<FString>& InResults, TArray<FString>& OutFi
 /// Parse checkin result, usually looking like "Created changeset cs:8@br:/main@MyProject@SRombauts@cloud (mount:'/')"
 FText ParseCheckInResults(const TArray<FString>& InResults)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseCheckInResults);
+
 	if (InResults.Num() > 0)
 	{
 		static const FString ChangesetPrefix(TEXT("Created changeset "));
@@ -994,8 +1152,6 @@ FText ParseCheckInResults(const TArray<FString>& InResults)
 */
 static bool ParseChangelistsResults(const FXmlFile& InXmlResult, TArray<FPlasticSourceControlChangelistState>& OutChangelistsStates, TArray<TArray<FPlasticSourceControlState>>& OutCLFilesStates)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseChangelistsResults);
-
 	static const FString StatusOutput(TEXT("StatusOutput"));
 	static const FString WkConfigType(TEXT("WkConfigType"));
 	static const FString WkConfigName(TEXT("WkConfigName"));
@@ -1007,8 +1163,11 @@ static bool ParseChangelistsResults(const FXmlFile& InXmlResult, TArray<FPlastic
 	static const FString Change(TEXT("Change"));
 	static const FString Type(TEXT("Type"));
 	static const FString Path(TEXT("Path"));
+	static const FString OldPath(TEXT("OldPath"));
 
-	const FString& WorkspaceRoot = FPlasticSourceControlModule::Get().GetProvider().GetPathToWorkspaceRoot();
+	FPlasticSourceControlProvider& Provider = FPlasticSourceControlModule::Get().GetProvider();
+	const FString& WorkspaceRoot = Provider.GetPathToWorkspaceRoot();
+	const bool bUsesCheckedOutChanged = Provider.GetPlasticScmVersion() >= PlasticSourceControlVersions::StatusIsCheckedOutChanged;
 
 	const FXmlNode* StatusOutputNode = InXmlResult.GetRootNode();
 	if (StatusOutputNode == nullptr || StatusOutputNode->GetTag() != StatusOutput)
@@ -1048,13 +1207,33 @@ static bool ParseChangelistsResults(const FXmlFile& InXmlResult, TArray<FPlastic
 					continue;
 				}
 
-				// Here we make sure to only collect file states, not directories, since we shouldn't display the added directories to the Editor
-				FString FileName = PathNode->GetContent();
-				int32 DotIndex;
-				if (FileName.FindChar(TEXT('.'), DotIndex))
+				FPlasticSourceControlState FileState(FPaths::ConvertRelativePathToFull(WorkspaceRoot, PathNode->GetContent()));
+				FileState.Changelist = ChangelistState.Changelist;
+				if (const FXmlNode* TypeNode = ChangeNode->FindChildNode(Type))
 				{
-					FPlasticSourceControlState FileState(FPaths::ConvertRelativePathToFull(WorkspaceRoot, MoveTemp(FileName)));
-					FileState.Changelist = ChangelistState.Changelist;
+					FileState.WorkspaceState = StateFromStatus(TypeNode->GetContent(), bUsesCheckedOutChanged);
+				}
+
+				if (FileState.WorkspaceState == EWorkspaceState::Moved)
+				{
+					if (const FXmlNode* OldPathNode = ChangeNode->FindChildNode(OldPath))
+					{
+						FileState.MovedFrom = FPaths::ConvertRelativePathToFull(WorkspaceRoot, OldPathNode->GetContent());
+					}
+				}
+
+				// Note: in case of a Moved file, it appears twice in the list; just update the first entry (set as a "Changed") with the "Move" status
+				if (FPlasticSourceControlState* ExistingState = OutCLFilesStates[ChangelistIndex].FindByPredicate(
+					[&FileState](const FPlasticSourceControlState& InState)
+					{
+						return InState.GetFilename().Equals(FileState.GetFilename());
+					}))
+				{
+					ExistingState->WorkspaceState = FileState.WorkspaceState;
+					ExistingState->MovedFrom = FileState.MovedFrom;
+				}
+				else
+				{
 					OutCLFilesStates[ChangelistIndex].Add(MoveTemp(FileState));
 				}
 			}
@@ -1076,17 +1255,18 @@ static bool ParseChangelistsResults(const FXmlFile& InXmlResult, TArray<FPlastic
 	return true;
 }
 
-bool ParseChangelistsResults(const FString& Results, TArray<FPlasticSourceControlChangelistState>& OutChangelistsStates, TArray<TArray<FPlasticSourceControlState>>& OutCLFilesStates)
+bool ParseChangelistsResults(const FString& InXmlFilename, TArray<FPlasticSourceControlChangelistState>& OutChangelistsStates, TArray<TArray<FPlasticSourceControlState>>& OutCLFilesStates)
 {
 	bool bResult = false;
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseChangelistsResults::FXmlFile::LoadFile);
-		bResult = XmlFile.LoadFile(Results, EConstructMethod::ConstructFromBuffer);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseChangelistsResults::LoadXml);
+		bResult = XmlFile.LoadFile(InXmlFilename);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseChangelistsResults::ParseXml);
 		bResult = ParseChangelistsResults(XmlFile, OutChangelistsStates, OutCLFilesStates);
 	}
 	else
@@ -1251,11 +1431,12 @@ bool ParseShelvesResults(const FString& InResults, TArray<FPlasticSourceControlC
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelvesResults);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelvesResults::LoadXml);
 		bResult = XmlFile.LoadFile(InResults, EConstructMethod::ConstructFromBuffer);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelvesResults::ParseXml);
 		bResult = ParseShelvesResults(XmlFile, InOutChangelistsStates);
 	}
 	else
@@ -1271,12 +1452,14 @@ bool ParseShelvesResults(const FString& InResults, TArray<FPlasticSourceControlC
  *
  * Results of the diff command looks like that:
 C;666;Content\NewFolder\BP_CheckedOut.uasset
- * but for Moved assets there are two entires that we need to merge:
+ * but for Moved assets there are two entries that we need to merge:
 C;266;"Content\ThirdPerson\Blueprints\BP_ThirdPersonCharacterRenamed.uasset"
 M;-1;"Content\ThirdPerson\Blueprints\BP_ThirdPersonCharacterRenamed.uasset"
 */
 bool ParseShelveDiffResults(const FString InWorkspaceRoot, TArray<FString>&& InResults, TArray<FPlasticSourceControlRevision>& OutBaseRevisions)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelveDiffResults);
+
 	bool bResult = true;
 
 	OutBaseRevisions.Reset(InResults.Num());
@@ -1296,14 +1479,14 @@ bool ParseShelveDiffResults(const FString InWorkspaceRoot, TArray<FString>&& InR
 
 			if (ShelveState == EWorkspaceState::Moved)
 			{
-				// In case of a Moved file, it appears twice in the list, so update the first entry (set as a "Changed" but has the Base Revision Id) and update it with the "Move" status
+				// Note: in case of a Moved file, it appears twice in the list; just update the first entry (set as a "Changed") with the "Move" status
 				if (FPlasticSourceControlRevision* ExistingShelveRevision = OutBaseRevisions.FindByPredicate(
 					[&AbsoluteFilename](const FPlasticSourceControlRevision& State)
 					{
 						return State.GetFilename().Equals(AbsoluteFilename);
 					}))
 				{
-					ExistingShelveRevision->Action = FileStateToAction(EWorkspaceState::Moved);
+					ExistingShelveRevision->Action = SourceControlActionMoved;
 					continue;
 				}
 			}
@@ -1390,17 +1573,338 @@ bool ParseShelvesResult(const FString& InResults, FString& OutComment, FDateTime
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelvesResult);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelvesResult::LoadXml);
 		bResult = XmlFile.LoadFile(InResults, EConstructMethod::ConstructFromBuffer);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseShelvesResult::ParseXml);
 		int32 ShelveId;
 		bResult = PlasticSourceControlParsers::ParseShelvesResult(XmlFile, ShelveId, OutComment, OutDate, OutOwner);
 	}
 	else
 	{
 		UE_LOG(LogSourceControl, Error, TEXT("ParseShelvesResult: XML parse error '%s'"), *XmlFile.GetLastError())
+	}
+
+	return bResult;
+}
+
+
+/**
+ * Parse results of the 'cm find changeset --xml --encoding="utf-8"' command.
+ *
+ * Results of the find command looks like the following:
+<?xml version="1.0" encoding="utf-8" ?>
+<PLASTICQUERY>
+  <CHANGESET>
+    <ID>2652</ID>
+    <CHANGESETID>56</CHANGESETID>
+    <COMMENT>test</COMMENT>
+    <DATE>2024-03-25T10:37:14+01:00</DATE>
+    <OWNER>sebastien.rombauts@unity3d.com</OWNER>
+    <REPOSITORY>UE5PlasticPluginDev</REPOSITORY>
+    <REPNAME>UE5PlasticPluginDev</REPNAME>
+    <REPSERVER>SRombautsU@cloud</REPSERVER>
+    <BRANCH>/main</BRANCH>
+    <PARENT>55</PARENT>
+    <GUID>d49c552e-9654-44d0-86eb-0d55fa5e8dc3</GUID>
+    <ROOTREV>2651</ROOTREV>
+  </CHANGESET>
+  [...]
+</PLASTICQUERY>
+*/
+static bool ParseChangesetesResults(const FXmlFile& InXmlResult, TArray<FPlasticSourceControlChangesetRef>& OutChangesets)
+{
+	static const FString PlasticQuery(TEXT("PLASTICQUERY"));
+	static const FString ChangesetId(TEXT("CHANGESETID"));
+	static const FString Branch(TEXT("BRANCH"));
+	static const FString Comment(TEXT("COMMENT"));
+	static const FString Owner(TEXT("OWNER"));
+	static const FString Date(TEXT("DATE"));
+
+	const FXmlNode* PlasticQueryNode = InXmlResult.GetRootNode();
+	if (PlasticQueryNode == nullptr || PlasticQueryNode->GetTag() != PlasticQuery)
+	{
+		return false;
+	}
+
+	const TArray<FXmlNode*>& ChangesetsNodes = PlasticQueryNode->GetChildrenNodes();
+	OutChangesets.Reserve(ChangesetsNodes.Num());
+	for (const FXmlNode* ChangesetNode : ChangesetsNodes)
+	{
+		check(ChangesetNode);
+		const FXmlNode* ChangesetIdNode = ChangesetNode->FindChildNode(ChangesetId);
+		if (ChangesetIdNode == nullptr)
+		{
+			continue;
+		}
+
+		FPlasticSourceControlChangesetRef ChangesetRef = MakeShareable(new FPlasticSourceControlChangeset());
+
+		ChangesetRef->ChangesetId = FCString::Atoi(*ChangesetIdNode->GetContent());
+
+		if (const FXmlNode* CommentNode = ChangesetNode->FindChildNode(Comment))
+		{
+			ChangesetRef->Comment = DecodeXmlEntities(CommentNode->GetContent());
+		}
+		if (const FXmlNode* BranchNode = ChangesetNode->FindChildNode(Branch))
+		{
+			ChangesetRef->Branch = DecodeXmlEntities(BranchNode->GetContent());
+		}
+		if (const FXmlNode* OwnerNode = ChangesetNode->FindChildNode(Owner))
+		{
+			// Note: keeping the full email address as the owner name so we can display both the short and full name in the tooltip
+			ChangesetRef->CreatedBy = OwnerNode->GetContent();
+		}
+		if (const FXmlNode* DateNode = ChangesetNode->FindChildNode(Date))
+		{
+			const FString& DateIso = DateNode->GetContent();
+			FDateTime::ParseIso8601(*DateIso, ChangesetRef->Date);
+		}
+
+		OutChangesets.Add(MoveTemp(ChangesetRef));
+	}
+
+	return true;
+}
+
+bool ParseChangesetsResults(const FString& InXmlFilename, TArray<FPlasticSourceControlChangesetRef>& OutChangesets)
+{
+	bool bResult = false;
+
+	FXmlFile XmlFile;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseChangesetesResults::LoadXml);
+		bResult = XmlFile.LoadFile(InXmlFilename);
+	}
+	if (bResult)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseChangesetesResults::ParseXml);
+		bResult = ParseChangesetesResults(XmlFile, OutChangesets);
+	}
+	else
+	{
+		UE_LOG(LogSourceControl, Error, TEXT("ParseChangesetesResults: XML parse error '%s'"), *XmlFile.GetLastError())
+	}
+
+	return bResult;
+}
+
+
+/**
+ * Convert the type of change in the log of changesets to a state.
+ */
+static EWorkspaceState StateFromType(const FString& InChangeType)
+{
+	static const FString Added(TEXT("Added"));
+	static const FString Changed(TEXT("Changed"));
+	static const FString Deleted(TEXT("Deleted"));
+	static const FString Moved(TEXT("Moved"));
+
+	if (InChangeType.Equals(Changed))
+	{
+		return EWorkspaceState::CheckedOutChanged;
+	}
+	else if (InChangeType.Equals(Added))
+	{
+		return EWorkspaceState::Added;
+	}
+	else if (InChangeType.Equals(Moved))
+	{
+		return EWorkspaceState::Moved;
+	}
+	else if (InChangeType.Equals(Deleted))
+	{
+		return EWorkspaceState::Deleted;
+	}
+
+	return EWorkspaceState::Unknown;
+}
+
+/**
+ * Parse Changes child node in a Changeset.
+ *
+ * Results of the log command looks like the following:
+<?xml version="1.0" encoding="utf-8"?>
+<LogList>
+  <Changeset>
+	[...]
+	<Changes>
+	  <Item>
+		<Branch>/main/test</Branch>
+		<RevNo>72</RevNo>
+		<Owner>sebastien.rombauts@unity3d.com</Owner>
+		<RevId>2861</RevId>
+		<ParentRevId>-1</ParentRevId>
+		<SrcCmPath>/Private/Private.md</SrcCmPath>
+		<SrcParentItemId>2868</SrcParentItemId>
+		<DstCmPath>/Private/Private.md</DstCmPath>
+		<DstParentItemId>2868</DstParentItemId>
+		<Date>2024-04-03T14:59:31+02:00</Date>
+		<Type>Added</Type>
+	  </Item>
+	[...]
+	</Changes>
+	[...]
+  </Changeset>
+</LogList>
+ */
+static void ParseChangesInChangeset(const FXmlNode* InChangesetNode, const FPlasticSourceControlChangesetRef& InChangeset, TArray<FPlasticSourceControlStateRef>& OutFiles)
+{
+	static const FString Changes(TEXT("Changes"));
+	static const FString Item(TEXT("Item"));
+	static const FString Type(TEXT("Type"));
+	static const FString SrcCmPath(TEXT("SrcCmPath"));
+	static const FString DstCmPath(TEXT("DstCmPath"));
+
+	const FPlasticSourceControlProvider& Provider = FPlasticSourceControlModule::Get().GetProvider();
+	const FString RootRepSpec = FString::Printf(TEXT("%s@%s"), *Provider.GetRepositoryName(), *Provider.GetServerUrl());
+
+	if (const FXmlNode* ChangesNode = InChangesetNode->FindChildNode(Changes))
+	{
+		const TArray<FXmlNode*>& ItemNodes = ChangesNode->GetChildrenNodes();
+		OutFiles.Reserve(ItemNodes.Num());
+		for (const FXmlNode* ItemNode : ItemNodes)
+		{
+			check(ItemNode);
+
+			const FXmlNode* PathNode = ItemNode->FindChildNode(DstCmPath);
+			const FXmlNode* TypeNode = ItemNode->FindChildNode(Type);
+			if ((PathNode == nullptr) || (TypeNode == nullptr))
+			{
+				continue;
+			}
+
+			// Note: remove the leading '/' from the server path to make it relative to the root of the workspace
+			FString FileName = PathNode->GetContent().RightChop(1);
+			const EWorkspaceState WorkspaceState = StateFromType(TypeNode->GetContent());
+			FPlasticSourceControlStateRef State = MakeShareable(new FPlasticSourceControlState(MoveTemp(FileName), WorkspaceState));
+			State->RepSpec = RootRepSpec;
+
+			if (WorkspaceState == EWorkspaceState::Moved)
+			{
+				if (const FXmlNode* SrcNode = ItemNode->FindChildNode(SrcCmPath))
+				{
+					State->MovedFrom = SrcNode->GetContent().RightChop(1); // remove the leading '/' character from the server path
+				}
+			}
+
+			// Add one revision to be able to fetch the file content for diff, if it's not marked for deletion.
+			if ((WorkspaceState != EWorkspaceState::Deleted) && (State->History.Num() == 0))
+			{
+				const TSharedRef<FPlasticSourceControlRevision, ESPMode::ThreadSafe> SourceControlRevision = MakeShareable(new FPlasticSourceControlRevision);
+				SourceControlRevision->State = &State.Get();
+				SourceControlRevision->Filename = State->GetFilename();
+				SourceControlRevision->Revision = FString::Printf(TEXT("cs:%d"), InChangeset->ChangesetId);
+				SourceControlRevision->ChangesetNumber = InChangeset->ChangesetId; // Note: for display in the diff window only
+				SourceControlRevision->Date = InChangeset->Date; // Note: not yet used for display as of UE5.2
+
+				State->History.Add(SourceControlRevision);
+			}
+
+			// Note: in case of a Moved file, it appears twice in the list; just update the first entry (set as a "Changed") with the "Move" status
+			if (FPlasticSourceControlStateRef* ExistingState = OutFiles.FindByPredicate(
+				[&State](const TSharedRef<FPlasticSourceControlState, ESPMode::ThreadSafe>& InState)
+				{
+					return InState->GetFilename().Equals(State->GetFilename());
+				}))
+			{
+				(*ExistingState)->WorkspaceState = State->WorkspaceState;
+				(*ExistingState)->MovedFrom = State->MovedFrom;
+			}
+			else
+			{
+				OutFiles.Add(MoveTemp(State));
+			}
+		}
+	}
+}
+
+/**
+ * Parse results of the 'cm log cs:<ChangesetId> --xml --encoding="utf-8"' command.
+ *
+ * Results of the log command looks like the following:
+<?xml version="1.0" encoding="utf-8"?>
+<LogList>
+  <Changeset>
+	<ObjId>2674</ObjId>
+	<ChangesetId>73</ChangesetId>
+	<Branch>/main/test</Branch>
+	<Comment>private files and folders</Comment>
+	<Owner>sebastien.rombauts@unity3d.com</Owner>
+	<GUID>cd803bd1-7d59-4573-b9de-1a4e684d573a</GUID>
+	<Changes>
+	  <Item>
+		<Branch>/main/test</Branch>
+		<RevNo>72</RevNo>
+		<Owner>sebastien.rombauts@unity3d.com</Owner>
+		<RevId>2861</RevId>
+		<ParentRevId>-1</ParentRevId>
+		<SrcCmPath>/Private/Private.md</SrcCmPath>
+		<SrcParentItemId>2868</SrcParentItemId>
+		<DstCmPath>/Private/Private.md</DstCmPath>
+		<DstParentItemId>2868</DstParentItemId>
+		<Date>2024-04-03T14:59:31+02:00</Date>
+		<Type>Added</Type>
+	  </Item>
+	[...]
+	</Changes>
+	<Date>2024-04-02T16:20:11+02:00</Date>
+  </Changeset>
+</LogList>
+*/
+static bool ParseLogResults(const FXmlFile& InXmlResult, const FPlasticSourceControlChangesetRef& InChangeset, TArray<FPlasticSourceControlStateRef>& OutFiles)
+{
+	static const FString LogList(TEXT("LogList"));
+	static const FString ChangesetId(TEXT("ChangesetId"));
+	static const FString Branch(TEXT("Branch"));
+	static const FString Comment(TEXT("Comment"));
+	static const FString Owner(TEXT("Owner"));
+	static const FString Date(TEXT("Date"));
+
+	const FXmlNode* LogListNode = InXmlResult.GetRootNode();
+	if (LogListNode == nullptr || LogListNode->GetTag() != LogList)
+	{
+		return false;
+	}
+
+	const TArray<FXmlNode*>& ChangesetsNodes = LogListNode->GetChildrenNodes();
+	if (ChangesetsNodes.Num() != 1 || ChangesetsNodes[0] == nullptr)
+	{
+		return false;
+	}
+
+	FXmlNode* ChangesetNode = ChangesetsNodes[0];
+	const FXmlNode* ChangesetIdNode = ChangesetNode->FindChildNode(ChangesetId);
+	if (ChangesetIdNode == nullptr || InChangeset->ChangesetId != FCString::Atoi(*ChangesetIdNode->GetContent()))
+	{
+		return false;
+	}
+
+	// List Files States and create a Revision
+	ParseChangesInChangeset(ChangesetNode, InChangeset, OutFiles);
+
+	return true;
+}
+
+bool ParseLogResults(const FString& InXmlFilename, const FPlasticSourceControlChangesetRef& InChangeset, TArray<FPlasticSourceControlStateRef>& OutFiles)
+{
+	bool bResult = false;
+
+	FXmlFile XmlFile;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseLogResults::LoadXml);
+		bResult = XmlFile.LoadFile(InXmlFilename);
+	}
+	if (bResult)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseLogResults::ParseXml);
+		bResult = ParseLogResults(XmlFile, InChangeset, OutFiles);
+	}
+	else
+	{
+		UE_LOG(LogSourceControl, Error, TEXT("ParseLogResults: XML parse error '%s'"), *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1446,8 +1950,9 @@ static bool ParseBranchesResults(const FXmlFile& InXmlResult, TArray<FPlasticSou
 		return false;
 	}
 
-	const TArray<FXmlNode*>& BranchsNodes = PlasticQueryNode->GetChildrenNodes();
-	for (const FXmlNode* BranchNode : BranchsNodes)
+	const TArray<FXmlNode*>& BranchesNodes = PlasticQueryNode->GetChildrenNodes();
+	OutBranches.Reserve(BranchesNodes.Num());
+	for (const FXmlNode* BranchNode : BranchesNodes)
 	{
 		check(BranchNode);
 		const FXmlNode* NameNode = BranchNode->FindChildNode(Name);
@@ -1464,18 +1969,16 @@ static bool ParseBranchesResults(const FXmlFile& InXmlResult, TArray<FPlasticSou
 		{
 			BranchRef->Comment = DecodeXmlEntities(CommentNode->GetContent());
 		}
-
 		if (const FXmlNode* DateNode = BranchNode->FindChildNode(Date))
 		{
 			const FString& DateIso = DateNode->GetContent();
 			FDateTime::ParseIso8601(*DateIso, BranchRef->Date);
 		}
-
 		if (const FXmlNode* OwnerNode = BranchNode->FindChildNode(Owner))
 		{
+			// Note: keeping the full email address as the owner name so we can display both the short and full name in the tooltip
 			BranchRef->CreatedBy = OwnerNode->GetContent();
 		}
-
 		if (const FXmlNode* RepNameNode = BranchNode->FindChildNode(RepName))
 		{
 			if (const FXmlNode* RepServerNode = BranchNode->FindChildNode(RepServer))
@@ -1484,23 +1987,24 @@ static bool ParseBranchesResults(const FXmlFile& InXmlResult, TArray<FPlasticSou
 			}
 		}
 
-		OutBranches.Add(BranchRef);
+		OutBranches.Add(MoveTemp(BranchRef));
 	}
 
 	return true;
 }
 
-bool ParseBranchesResults(const FString& InResults, TArray<FPlasticSourceControlBranchRef>& OutBranches)
+bool ParseBranchesResults(const FString& InXmlFilename, TArray<FPlasticSourceControlBranchRef>& OutBranches)
 {
 	bool bResult = false;
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseBranchesResults);
-		bResult = XmlFile.LoadFile(InResults, EConstructMethod::ConstructFromBuffer);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseBranchesResults::LoadXml);
+		bResult = XmlFile.LoadFile(InXmlFilename);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseBranchesResults::ParseXml);
 		bResult = ParseBranchesResults(XmlFile, OutBranches);
 	}
 	else
@@ -1535,8 +2039,6 @@ bool ParseBranchesResults(const FString& InResults, TArray<FPlasticSourceControl
 */
 static bool ParseMergeResults(const FXmlFile& InXmlResult, TArray<FString>& OutFiles)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlUtils::ParseMergeResults);
-
 	static const FString Merge(TEXT("Merge"));
 	static const FString Added(TEXT("Added"));
 	static const FString Deleted(TEXT("Deleted"));
@@ -1585,11 +2087,12 @@ bool ParseMergeResults(const FString& InResult, TArray<FString>& OutFiles)
 
 	FXmlFile XmlFile;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseMergeResults::FXmlFile::LoadFile);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseMergeResults::LoadXml);
 		bResult = XmlFile.LoadFile(InResult, EConstructMethod::ConstructFromBuffer);
 	}
 	if (bResult)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlasticSourceControlParsers::ParseMergeResults::ParseXml);
 		bResult = ParseMergeResults(XmlFile, OutFiles);
 	}
 	else

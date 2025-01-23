@@ -16,12 +16,16 @@
 
 class FPlasticSourceControlProvider;
 typedef TSharedRef<class FPlasticSourceControlBranch, ESPMode::ThreadSafe> FPlasticSourceControlBranchRef;
+typedef TSharedRef<class FPlasticSourceControlChangeset, ESPMode::ThreadSafe> FPlasticSourceControlChangesetRef;
+typedef TSharedPtr<class FPlasticSourceControlChangeset, ESPMode::ThreadSafe> FPlasticSourceControlChangesetPtr;
+typedef TSharedRef<class FPlasticSourceControlLock, ESPMode::ThreadSafe> FPlasticSourceControlLockRef;
 
 
 /**
  * Internal operation used to revert checked-out unchanged files
+ *
+ * NOTE: added to Engine in Unreal Engine 5 for changelists
 */
-// NOTE: added to Engine in Unreal Engine 5 for changelists
 class FPlasticRevertUnchanged final : public FSourceControlOperationBase
 {
 public:
@@ -34,12 +38,16 @@ public:
 
 /**
  * Internal operation used to sync all files in the workspace
+ *
+ * NOTE: override the standard "Sync" operation to provide a list of updated files and a custom progress string
 */
 class FPlasticSyncAll final : public FSync
 {
 public:
 	// ISourceControlOperation interface
 	virtual FName GetName() const override;
+
+	virtual FText GetInProgressString() const override;
 
 	/** List of files updated by the operation */
 	TArray<FString> UpdatedFiles;
@@ -59,6 +67,25 @@ public:
 
 	/** List of files updated by the operation */
 	TArray<FString> UpdatedFiles;
+};
+
+
+/**
+ * Internal operation used to revert files to a previous revision
+*/
+class FPlasticRevertToRevision final : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override;
+
+	virtual FText GetInProgressString() const override;
+
+	/** List of files updated by the operation */
+	TArray<FString> UpdatedFiles;
+
+	// Changeset to revert the files to
+	int32 ChangesetId = ISourceControlState::INVALID_REVISION;
 };
 
 
@@ -94,6 +121,22 @@ public:
 
 
 /**
+ * Internal operation to list locks, aka "cm lock list"
+*/
+class FPlasticGetLocks final : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override;
+
+	virtual FText GetInProgressString() const override;
+
+	// List of locks found
+	TArray<FPlasticSourceControlLockRef> Locks;
+};
+
+
+/**
  * Internal operation used to release or remove Lock(s) on file(s)
 */
 class FPlasticUnlock final : public FSourceControlOperationBase
@@ -103,6 +146,9 @@ public:
 	virtual FName GetName() const override;
 
 	virtual FText GetInProgressString() const override;
+
+	// Locks to unlock, including the Item Id and branch name
+	TArray<FPlasticSourceControlLockRef> Locks;
 
 	// Release the Lock(s), and optionally remove (delete) them completely
 	bool bRemove = false;
@@ -120,7 +166,7 @@ public:
 
 	virtual FText GetInProgressString() const override;
 
-	// Limit the list of branches to ones created from this date
+	// Limit the list of branches to ones created from this date (optional, filtering enabled by default)
 	FDateTime FromDate;
 
 	// List of branches found
@@ -129,9 +175,9 @@ public:
 
 
 /**
- * Internal operation used to switch the workspace to another branch
+ * Internal operation used to switch the workspace to a branch or a changeset
 */
-class FPlasticSwitchToBranch final : public FSourceControlOperationBase
+class FPlasticSwitch final : public FSourceControlOperationBase
 {
 public:
 	// ISourceControlOperation interface
@@ -139,8 +185,11 @@ public:
 
 	virtual FText GetInProgressString() const override;
 
-	// Branch to switch the workspace to
+	// Branch to switch the workspace to (optional, only apply if ChangesetId is not set)
 	FString BranchName;
+
+	// Changeset to switch the workspace to (optional, overrides the BranchName if set)
+	int32 ChangesetId = ISourceControlState::INVALID_REVISION;
 
 	/** List of files updated by the operation */
 	TArray<FString> UpdatedFiles;
@@ -210,6 +259,44 @@ public:
 	virtual FText GetInProgressString() const override;
 
 	TArray<FString> BranchNames;
+};
+
+
+/**
+ * Internal operation to list changesets, aka "cm find changesets"
+*/
+class FPlasticGetChangesets final : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override;
+
+	virtual FText GetInProgressString() const override;
+
+	// Limit the list of changesets to ones created from this date (optional, filtering enabled by default)
+	FDateTime FromDate;
+
+	// List of changesets found
+	TArray<FPlasticSourceControlChangesetRef> Changesets;
+};
+
+
+/**
+ * Internal operation to list files in a changeset, using "cm log cs:<ChangesetId>"
+*/
+class FPlasticGetChangesetFiles final : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override;
+
+	virtual FText GetInProgressString() const override;
+
+	// Changeset to list files from
+	FPlasticSourceControlChangesetPtr Changeset;
+
+	// List of files changed in the changeset
+	TArray<FPlasticSourceControlStateRef> Files;
 };
 
 
@@ -372,6 +459,24 @@ public:
 	TArray<FPlasticSourceControlState> States;
 };
 
+/** Revert file(s) to selected revision. */
+class FPlasticRevertToRevisionWorker final : public IPlasticSourceControlWorker
+{
+public:
+	explicit FPlasticRevertToRevisionWorker(FPlasticSourceControlProvider& InSourceControlProvider)
+		: IPlasticSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPlasticRevertToRevisionWorker() = default;
+	// IPlasticSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() override;
+
+public:
+	/** Temporary states for results */
+	TArray<FPlasticSourceControlState> States;
+};
+
 /** Create a new Workspace and a new Repository */
 class FPlasticMakeWorkspaceWorker final : public IPlasticSourceControlWorker
 {
@@ -404,6 +509,20 @@ public:
 	TArray<FPlasticSourceControlState> States;
 };
 
+/** list locks. */
+class FPlasticGetLocksWorker final : public IPlasticSourceControlWorker
+{
+public:
+	explicit FPlasticGetLocksWorker(FPlasticSourceControlProvider& InSourceControlProvider)
+		: IPlasticSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPlasticGetLocksWorker() = default;
+	// IPlasticSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() override;
+};
+
 /** release or remove Lock(s) on file(s). */
 class FPlasticUnlockWorker final : public IPlasticSourceControlWorker
 {
@@ -434,19 +553,16 @@ public:
 	virtual FName GetName() const override;
 	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;
 	virtual bool UpdateStates() override;
-
-	// Current branch the workspace is on (at the end of the operation)
-	FString CurrentBranchName;
 };
 
 /** Switch workspace to another branch. */
-class FPlasticSwitchToBranchWorker final : public IPlasticSourceControlWorker
+class FPlasticSwitchWorker final : public IPlasticSourceControlWorker
 {
 public:
-	explicit FPlasticSwitchToBranchWorker(FPlasticSourceControlProvider& InSourceControlProvider)
+	explicit FPlasticSwitchWorker(FPlasticSourceControlProvider& InSourceControlProvider)
 		: IPlasticSourceControlWorker(InSourceControlProvider)
 	{}
-	virtual ~FPlasticSwitchToBranchWorker() = default;
+	virtual ~FPlasticSwitchWorker() = default;
 	// IPlasticSourceControlWorker interface
 	virtual FName GetName() const override;
 	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;
@@ -511,6 +627,37 @@ public:
 		: IPlasticSourceControlWorker(InSourceControlProvider)
 	{}
 	virtual ~FPlasticDeleteBranchesWorker() = default;
+	// IPlasticSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() override;
+};
+
+/** list changesets. */
+class FPlasticGetChangesetsWorker final : public IPlasticSourceControlWorker
+{
+public:
+	explicit FPlasticGetChangesetsWorker(FPlasticSourceControlProvider& InSourceControlProvider)
+		: IPlasticSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPlasticGetChangesetsWorker() = default;
+	// IPlasticSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() override;
+
+	// Current changeset the workspace is on (at the end of the operation)
+	int32 CurrentChangesetId;
+};
+
+/** list files in changeset. */
+class FPlasticGetChangesetFilesWorker final : public IPlasticSourceControlWorker
+{
+public:
+	explicit FPlasticGetChangesetFilesWorker(FPlasticSourceControlProvider& InSourceControlProvider)
+		: IPlasticSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPlasticGetChangesetFilesWorker() = default;
 	// IPlasticSourceControlWorker interface
 	virtual FName GetName() const override;
 	virtual bool Execute(class FPlasticSourceControlCommand& InCommand) override;

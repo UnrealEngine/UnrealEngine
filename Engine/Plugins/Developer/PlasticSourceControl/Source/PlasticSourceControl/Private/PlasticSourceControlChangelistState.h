@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "ISourceControlChangelistState.h"
+#include "ISourceControlState.h"
 
 #include "PlasticSourceControlChangelist.h"
 

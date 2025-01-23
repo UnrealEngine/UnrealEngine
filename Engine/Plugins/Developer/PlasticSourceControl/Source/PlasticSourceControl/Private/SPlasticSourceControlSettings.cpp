@@ -15,11 +15,12 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
-#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "SPlasticSourceControlSettings"
@@ -66,9 +67,9 @@ void SPlasticSourceControlSettings::Construct(const FArguments& InArgs)
 				.Font(Font)
 			]
 		]
-		// Unity Version Control command line tool not available warning
+		// Unity Version Control command line tool not available warning and download link
 		+SVerticalBox::Slot()
-		.FillHeight(1.0f)
+		.AutoHeight()
 		.Padding(2.0f)
 		[
 			SNew(STextBlock)
@@ -77,6 +78,30 @@ void SPlasticSourceControlSettings::Construct(const FArguments& InArgs)
 			.Text(LOCTEXT("PlasticNotAvailable", "Unity Version Control Command Line tool 'cm' failed to start."))
 			.Font(Font)
 			.ColorAndOpacity(FLinearColor::Red)
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(2.0f)
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SHyperlink)
+				.Visibility(this, &SPlasticSourceControlSettings::PlasticNotAvailable)
+				.ToolTipText(LOCTEXT("PlasticDownload_Tooltip", "Download Unity Version Control (Plastic SCM)"))
+				.Text(LOCTEXT("PlasticDownload", "https://www.plasticscm.com/download/downloadinstaller/..."))
+				.OnNavigate(FSimpleDelegate::CreateLambda([]()
+				{
+#if PLATFORM_WINDOWS
+					FPlatformProcess::LaunchURL(TEXT("https://www.plasticscm.com/download/downloadinstaller/last/plasticscm/windows/cloudedition"), NULL, NULL);
+#elif PLATFORM_MAC
+					FPlatformProcess::LaunchURL(TEXT("https://www.plasticscm.com/download/downloadinstaller/last/plasticscm/macosx/cloudedition"), NULL, NULL);
+#elif PLATFORM_LINUX
+					FPlatformProcess::LaunchURL(TEXT("https://www.plasticscm.com/plastic-for-linux"), NULL, NULL);
+#endif
+				}))
+			]
 		]
 		// Path to the Unity Version Control binary
 		+SVerticalBox::Slot()
@@ -159,7 +184,7 @@ void SPlasticSourceControlSettings::Construct(const FArguments& InArgs)
 		]
 		// Explanation text
 		+SVerticalBox::Slot()
-		.FillHeight(1.0f)
+		.AutoHeight()
 		.Padding(2.0f, 5.0f)
 		[
 			SNew(STextBlock)
@@ -329,6 +354,22 @@ void SPlasticSourceControlSettings::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("UpdateStatusOtherBranches", "Update Status also checks history to detect changes on other branches."))
+				.Font(Font)
+			]
+		]
+		// Option for the View Changes (Changelists) window to also show locally Changed and Private files
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(2.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCheckBox)
+			.ToolTipText(LOCTEXT("ViewLocalChanges_Tooltip", "Enable the \"View Changes\" window to search for and show locally Changed and Private files (can be slow)."))
+			.IsChecked(SPlasticSourceControlSettings::IsViewLocalChangesChecked())
+			.OnCheckStateChanged(this, &SPlasticSourceControlSettings::OnCheckedViewLocalChanges)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ViewLocalChanges", "Show local Changes in the \"View Changes\" window."))
 				.Font(Font)
 			]
 		]
@@ -583,6 +624,19 @@ ECheckBoxState SPlasticSourceControlSettings::IsUpdateStatusOtherBranchesChecked
 {
 	FPlasticSourceControlSettings& PlasticSettings = FPlasticSourceControlModule::Get().GetProvider().AccessSettings();
 	return PlasticSettings.GetUpdateStatusOtherBranches() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SPlasticSourceControlSettings::OnCheckedViewLocalChanges(ECheckBoxState NewCheckedState)
+{
+	FPlasticSourceControlSettings& PlasticSettings = FPlasticSourceControlModule::Get().GetProvider().AccessSettings();
+	PlasticSettings.SetViewLocalChanges(NewCheckedState == ECheckBoxState::Checked);
+	PlasticSettings.SaveSettings();
+}
+
+ECheckBoxState SPlasticSourceControlSettings::IsViewLocalChangesChecked() const
+{
+	FPlasticSourceControlSettings& PlasticSettings = FPlasticSourceControlModule::Get().GetProvider().AccessSettings();
+	return PlasticSettings.GetViewLocalChanges() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void SPlasticSourceControlSettings::OnCheckedEnableVerboseLogs(ECheckBoxState NewCheckedState)
