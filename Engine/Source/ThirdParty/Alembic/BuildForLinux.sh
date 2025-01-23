@@ -5,6 +5,9 @@ set -e
 LIBRARY_NAME="Alembic"
 REPOSITORY_NAME="alembic"
 
+# Informational, for the usage message.
+CURRENT_LIBRARY_VERSION=1.8.7
+
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
@@ -18,11 +21,11 @@ UsageAndExit()
     echo
     echo "Usage examples:"
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.8.6 x86_64-unknown-linux-gnu"
-    echo "      -- Installs $LIBRARY_NAME version 1.8.6 for x86_64 architecture."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION x86_64-unknown-linux-gnu"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for x86_64 architecture."
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.8.6 aarch64-unknown-linux-gnueabi"
-    echo "      -- Installs $LIBRARY_NAME version 1.8.6 for arm64 architecture."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION aarch64-unknown-linux-gnueabi"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for arm64 architecture."
     echo
     exit 1
 }
@@ -41,29 +44,23 @@ then
 fi
 
 UE_MODULE_LOCATION=$BUILD_SCRIPT_DIR
-UE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-UE_ENGINE_LOCATION=`cd $UE_THIRD_PARTY_LOCATION/../..; pwd`
-
-IMATH_CMAKE_LOCATION="$UE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.9/Unix/$ARCH_NAME/lib/cmake/Imath"
+UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
+UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
+IMATH_CMAKE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.12/Unix/$ARCH_NAME/lib/cmake/Imath"
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
 BUILD_LOCATION="$UE_MODULE_LOCATION/Intermediate"
 
-INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
-INSTALL_INCLUDE_LOCATION="$INSTALL_LOCATION/include"
-INSTALL_UNIX_ARCH_LOCATION="$INSTALL_LOCATION/Unix/$ARCH_NAME"
-# The Alembic build is setup incorrectly such that relative install paths
-# land in the build tree rather than the install tree. To make sure the
-# library is installed in the correct location, we use a full path. Doing so
-# prevents CMake from computing the correct import prefix though, so the
-# resulting config files include absolute paths that we don't want. We won't
-# really miss having these CMake files since we are unlikely to build
-# anything on top of Alembic using CMake, so we use a relative path for those
-# and let them disappear when the build tree in "Intermediate" is cleaned.
+# Specify all of the include/bin/lib directory variables so that CMake can
+# compute relative paths correctly for the imported targets.
+INSTALL_INCLUDEDIR=include
+INSTALL_BIN_DIR="Unix/$ARCH_NAME/bin"
 INSTALL_LIB_DIR="Unix/$ARCH_NAME/lib"
-INSTALL_LIB_LOCATION="$INSTALL_LOCATION/$INSTALL_LIB_DIR"
-INSTALL_CMAKE_DIR="$INSTALL_LIB_DIR/cmake/Alembic"
+
+INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
+INSTALL_INCLUDE_LOCATION="$INSTALL_LOCATION/$INSTALL_INCLUDEDIR"
+INSTALL_UNIX_ARCH_LOCATION="$INSTALL_LOCATION/Unix/$ARCH_NAME"
 
 rm -rf $BUILD_LOCATION
 rm -rf $INSTALL_INCLUDE_LOCATION
@@ -74,13 +71,13 @@ pushd $BUILD_LOCATION > /dev/null
 
 # Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to ensure
 # that the toolchain is setup and verify that this name matches.
-TOOLCHAIN_NAME=v22_clang-16.0.6-centos7
+TOOLCHAIN_NAME=v23_clang-18.1.0-rockylinux8
 
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
 C_FLAGS=""
-CXX_FLAGS="-fvisibility=hidden -I$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-LINKER_FLAGS="-nodefaultlibs -L$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1 -fvisibility=hidden"
+LINKER_FLAGS="-nodefaultlibs -stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -131,13 +128,14 @@ _EOF_
 CMAKE_ARGS=(
     -DCMAKE_TOOLCHAIN_FILE="/tmp/__cmake_toolchain.cmake"
     -DCMAKE_INSTALL_PREFIX="$INSTALL_LOCATION"
-    -DALEMBIC_LIB_INSTALL_DIR="$INSTALL_LIB_LOCATION"
-    -DConfigPackageLocation="$INSTALL_CMAKE_DIR"
+    -DCMAKE_INSTALL_INCLUDEDIR="$INSTALL_INCLUDEDIR"
+    -DCMAKE_INSTALL_BINDIR="$INSTALL_BIN_DIR"
+    -DCMAKE_INSTALL_LIBDIR="$INSTALL_LIB_DIR"
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-    -DUSE_BINARIES=OFF
     -DUSE_TESTS=OFF
-    -DALEMBIC_ILMBASE_LINK_STATIC=ON
     -DALEMBIC_SHARED_LIBS=OFF
+    -DUSE_BINARIES=OFF
+    -DALEMBIC_ILMBASE_LINK_STATIC=ON
     -DCMAKE_DEBUG_POSTFIX=_d
 )
 
