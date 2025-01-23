@@ -286,7 +286,7 @@ void FModelViewViewModelEditorModule::HandleCollectSaveOverrides(const UWidgetBl
 				for (FName FunctionName : ExtensionView->GetGeneratedFunctions())
 				{
 					UFunction* Function = GeneratedClass->FindFunctionByName(FunctionName);
-					if (ensure(Function))
+					if (Function)
 					{
 						SaveContext.AddSaveOverride(Function, ObjectSaveOverride);
 					}
