@@ -185,6 +185,8 @@ namespace UnrealBuildTool
 			// Write the output file
 			DirectoryReference.CreateDirectory(OutputFile.Directory);
 			FileReference.WriteAllTextIfDifferent(OutputFile, StringWriter.ToString());
+			// even if the contents don't change, we need to update the last write time (this is safer to do in parallel, unlike WriteAllText)
+			FileReference.SetLastWriteTimeUtc(OutputFile, DateTime.UtcNow);
 		}
 	}
 }

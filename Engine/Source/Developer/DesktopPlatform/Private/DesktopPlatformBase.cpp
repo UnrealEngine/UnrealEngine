@@ -1469,12 +1469,9 @@ const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FStr
 	}
 	Arguments += FString::Printf(TEXT(" -Output=\"%s\""), *IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*InfoFileName));
 	Arguments += TEXT(" -IncludeAllTargets");
-
-	const bool bIncludeParentAssembly = GConfig->GetBoolOrDefault(TEXT("/Script/BuildSettings.BuildSettings"), TEXT("bIncludeParentAssembly"), true, GEngineIni);
-	if (!bIncludeParentAssembly)
-	{
-		Arguments += TEXT(" -DontIncludeParentAssembly");
-	}
+	// we only want this game's targets, not every program under the sun (note if running UnrealEditor without a project, this will
+	// still list all the programs). This matches what GenerateProjectFiles outputs when it performs this step
+	Arguments += TEXT(" -DontIncludeParentAssembly");
 
 	// Run UBT to update the list of targets. Try to run it without building first.
 	FString Output;
