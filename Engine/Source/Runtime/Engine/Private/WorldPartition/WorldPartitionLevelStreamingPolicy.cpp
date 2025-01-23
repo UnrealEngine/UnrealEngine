@@ -65,8 +65,15 @@ FString UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(const FName& InC
 {
 	if (InWorld->IsGameWorld())
 	{
-		// Set as memory package to avoid wasting time in FPackageName::DoesPackageExist
-		return FString::Printf(TEXT("/Memory/%s_%s"), *FPackageName::GetShortName(InWorld->GetPackage()), *InCellName.ToString());
+		if (InWorld->WorldType == EWorldType::PIE)
+		{
+			// Set as memory package to avoid wasting time in FPackageName::DoesPackageExist
+			return FString::Printf(TEXT("/Memory/%s_%s"), *FPackageName::GetShortName(InWorld->GetPackage()), *InCellName.ToString());
+		}
+		
+		// This is for non-PIE mode in editor, such as with -game and -server. It kind of mimics OFPAs being
+		// flattened into the level list upon cooking.
+		return FString::Printf(TEXT("%s/%s"), *InWorld->GetPackage()->GetName(), *InCellName.ToString());
 	}
 
 	return FString::Printf(TEXT("/%s"), *InCellName.ToString());

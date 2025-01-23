@@ -468,7 +468,7 @@ void UWorldPartition::OnCancelPIE()
 void UWorldPartition::PrepareEditorGameWorld()
 {
 	check(!bIsPIE);
-	bIsPIE = !IsRunningGame();
+	bIsPIE = GIsEditor && !IsRunningGame();
 
 	// In PIE, we always want to populate the map check dialog
 	FStreamingGenerationMapCheckErrorHandler MapCheckErrorHandler;
