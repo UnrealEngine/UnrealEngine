@@ -25,6 +25,9 @@ namespace UE::Learning
 	{
 		virtual ~IExternalTrainer() {}
 
+		/** Returns true if this trainer is valid. Otherwise, false. */
+		virtual bool IsValid() = 0;
+
 		/** Terminate the trainer immediately. */
 		virtual void Terminate() = 0;
 
@@ -239,6 +242,8 @@ namespace UE::Learning
 
 		~FSharedMemoryTrainer();
 
+		virtual bool IsValid() override final;
+
 		virtual void Terminate() override final;
 
 		virtual ETrainerResponse SendStop() override final;
@@ -373,6 +378,8 @@ namespace UE::Learning
 			const float InTimeout = Trainer::DefaultTimeout);
 
 		~FSocketTrainer();
+
+		virtual bool IsValid() override final;
 
 		virtual void Terminate() override final;
 

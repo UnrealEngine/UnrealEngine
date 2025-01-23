@@ -218,6 +218,11 @@ namespace UE::Learning
 		Terminate();
 	}
 
+	bool FSharedMemoryTrainer::IsValid()
+	{
+		return TrainingProcess != nullptr;
+	}
+
 	ETrainerResponse FSharedMemoryTrainer::Wait()
 	{
 		return ETrainerResponse::Success;
@@ -662,6 +667,11 @@ namespace UE::Learning
 	FSocketTrainer::~FSocketTrainer()
 	{
 		Terminate();
+	}
+
+	bool FSocketTrainer::IsValid()
+	{
+		return TrainingProcess != nullptr;
 	}
 
 	ETrainerResponse FSocketTrainer::Wait()

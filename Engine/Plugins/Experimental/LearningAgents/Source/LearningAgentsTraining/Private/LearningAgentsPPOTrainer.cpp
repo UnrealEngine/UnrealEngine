@@ -169,7 +169,7 @@ void ULearningAgentsPPOTrainer::SetupPPOTrainer(
 		return;
 	}
 
-	if (!Communicator.Trainer)
+	if (!Communicator.Trainer || !Communicator.Trainer->IsValid())
 	{
 		UE_LOG(LogLearning, Error, TEXT("%s: Communicator's Trainer is nullptr."), *GetName());
 		return;
