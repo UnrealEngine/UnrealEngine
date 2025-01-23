@@ -92,7 +92,11 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		FModuleInputContainer Container = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container;
 		FInputInterface InputInterface(InputNameMap, Container);
 
+		FModuleInputContainer StateInputContainer = InputData.PhysicsInputs.StateInputs.StateInputContainer;
+		FInputInterface StateInterface(StateNameMap, StateInputContainer);
+
 		SimInputData.ControlInputs = &InputInterface;
+		SimInputData.StateInputs = &StateInterface;
 		SimInputData.bKeepVehicleAwake = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake;
 
 		PerformAdditionalSimWork(InWorld, InputData, Proxy, SimInputData);

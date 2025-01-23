@@ -199,10 +199,19 @@ public:
 	// CONTROLS
 	// 
 	//void SetInput(const FName& Name, const FModuleInputValue& Value);
+	// Control inputs are automatically quantized for networking
 	void SetInput(const FName& Name, const bool Value);
+	void SetInput(const FName& Name, const int32 Value);
 	void SetInput(const FName& Name, const double Value);
 	void SetInput(const FName& Name, const FVector2D& Value);
 	void SetInput(const FName& Name, const FVector& Value);
+
+	// The state inputs are not automatically quantized
+	void SetState(const FName& Name, const bool Value);
+	void SetState(const FName& Name, const int32 Value);
+	void SetState(const FName& Name, const double Value);
+	void SetState(const FName& Name, const FVector2D& Value);
+	void SetState(const FName& Name, const FVector& Value);
 
 	// Sets the input producer class and creates an input producer if one doesn't exist.
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
@@ -342,6 +351,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = VehicleInput)
 	TArray<FModuleInputSetup> InputConfig;
+
+	UPROPERTY(EditAnywhere, Category = VehicleState)
+	TArray<FModuleInputSetup> StateInputConfiguration;
 		
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	TEnumAsByte<ESimTreeProcessingOrder> TreeProcessingOrder = ESimTreeProcessingOrder::LeafFirst;
@@ -411,6 +423,9 @@ private:
 	TObjectPtr<UVehicleInputProducerBase> InputProducer = nullptr;
 
 	FModuleInputContainer InputsContainer;
+
+	FInputNameMap StateNameMap;
+	FModuleInputContainer StateInputContainer;
 
 	Chaos::FPhysicsObjectHandle RootPhysicsObject = nullptr;
 	mutable IPhysicsProxyBase* CachedPhysicsProxy = nullptr;

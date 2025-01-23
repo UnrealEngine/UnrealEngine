@@ -60,6 +60,12 @@ public:
 		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
 		InputNameMap = InNameMap; 
 	}
+	void SetStateMappings(const FInputNameMap& InNameMap)
+	{
+		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
+		StateNameMap = InNameMap;
+	}
+
 	void CacheRootParticle(IPhysicsProxyBase* Proxy);
 
 	/** Update called from Physics Thread */
@@ -90,6 +96,7 @@ public:
 	/** Current control inputs that is being used on the PT */
 	FModularVehicleInputs VehicleInputs;
 	FInputNameMap InputNameMap;
+	FInputNameMap StateNameMap;
 	FTransactionallySafeRWLock InputConfigurationLock;
 
 	int8 NetMode;

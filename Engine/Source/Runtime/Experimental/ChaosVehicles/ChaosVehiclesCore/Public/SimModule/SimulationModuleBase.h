@@ -62,10 +62,12 @@ namespace Chaos
 	struct CHAOSVEHICLESCORE_API FAllInputs
 	{
 		FInputInterface& GetControls() const { check(ControlInputs); return *ControlInputs; }
+		FInputInterface& GetState() const { check(StateInputs); return *StateInputs; }
 
 		FTransform VehicleWorldTransform;
 		TMap<int32, FModuleHitResults> HitResults;
 		FInputInterface* ControlInputs = nullptr;
+		FInputInterface* StateInputs = nullptr;
 		bool bKeepVehicleAwake = false;
 	};
 

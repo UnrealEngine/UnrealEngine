@@ -425,26 +425,31 @@ public:
 
 	static bool ToBool(FModuleInputValue& InValue)
 	{
+		ensure(InValue.GetValueType() == EModuleInputValueType::MBoolean);
 		return InValue.Get<bool>();
 	}
 
 	static float ToAxis1D(FModuleInputValue& InValue)
 	{
+		ensure(InValue.GetValueType() == EModuleInputValueType::MAxis1D);
 		return static_cast<float>(InValue.Get<FModuleInputValue::MAxis1D>());
 	}
 
 	static FVector2D ToAxis2D(FModuleInputValue& InValue)
 	{
+		ensure(InValue.GetValueType() == EModuleInputValueType::MAxis2D);
 		return InValue.Get<FModuleInputValue::MAxis2D>();
 	}
 
 	static FVector ToAxis3D(FModuleInputValue& InValue)
 	{
+		ensure(InValue.GetValueType() == EModuleInputValueType::MAxis3D);
 		return InValue.Get<FModuleInputValue::MAxis3D>();
 	}
 
 	static int32 ToInteger(FModuleInputValue& InValue)
 	{
+		ensure(InValue.GetValueType() == EModuleInputValueType::MInteger);
 		return InValue.Get<FModuleInputValue::MInteger>();
 	}
 
@@ -579,7 +584,17 @@ public:
 
 	int GetNumInputs() const { return InputValues.Num(); }
 	FModuleInputValue GetValueAtIndex(int Index) const { return InputValues[Index]; }
-	void SetValueAtIndex(int Index, const FModuleInputValue& InValue) { InputValues[Index] = InValue.ReturnQuantized(); }
+	void SetValueAtIndex(int Index, const FModuleInputValue& InValue, bool Quantize = true)
+	{
+		if (Quantize)
+		{
+			InputValues[Index] = InValue.ReturnQuantized();
+		}
+		else
+		{
+			InputValues[Index] = InValue;
+		}
+	}
 	void MergeValueAtIndex(int Index, const FModuleInputValue& InValue) { InputValues[Index].Merge(InValue.ReturnQuantized()); }
 
 	FModuleInputContainer& operator=(const FModuleInputContainer& Other)
@@ -632,12 +647,70 @@ public:
 	{
 	}
 
-	void SetValue(const FName& InName, const FModuleInputValue& InValue);
+	void SetValue(const FName& InName, const FModuleInputValue& InValue, bool Quantize = true);
 	void MergeValue(const FName& InName, const FModuleInputValue& InValue);
 	FModuleInputValue GetValue(const FName& InName) const;
+	EModuleInputValueType GetValueType(const FName& InName) const;
 	float GetMagnitude(const FName& InName) const;
 	int32 GetMagnitudeInt(const FName& InName) const;
 	bool InputsNonZero() const;
+
+	// Quick Access to data type
+	bool GetBool(const FName& InName) const
+	{
+		FModuleInputValue Value = GetValue(InName);
+		return FModuleInputConversion::ToBool(Value);
+	}
+	int32 GetInteger(const FName& InName) const
+	{
+		FModuleInputValue Value = GetValue(InName);
+		return FModuleInputConversion::ToInteger(Value);
+	}
+	double GetFloat(const FName& InName) const
+	{
+		FModuleInputValue Value = GetValue(InName);
+		return FModuleInputConversion::ToAxis1D(Value);
+	}
+	FVector2D GetVector2D(const FName& InName) const
+	{
+		FModuleInputValue Value = GetValue(InName);
+		return FModuleInputConversion::ToAxis2D(Value);
+	}
+	FVector GetVector(const FName& InName) const
+	{
+		FModuleInputValue Value = GetValue(InName);
+		return FModuleInputConversion::ToAxis3D(Value);
+	}
+
+	void SetBool(const FName& InName, bool InBool)
+	{
+		ensure(GetValueType(InName) == EModuleInputValueType::MBoolean);
+		FModuleInputValue Value(EModuleInputValueType::MBoolean, InBool);
+		SetValue(InName, Value);
+	}
+	void SetInteger(const FName& InName, int32 InInteger)
+	{
+		ensure(GetValueType(InName) == EModuleInputValueType::MInteger);
+		FModuleInputValue Value(InInteger);
+		SetValue(InName, Value);
+	}
+	void SetFloat(const FName& InName, double InFloat, bool Quantize = false)
+	{
+		ensure(GetValueType(InName) == EModuleInputValueType::MAxis1D);
+		FModuleInputValue Value(InFloat);
+		SetValue(InName, Value, Quantize);
+	}
+	void SetVector2D(const FName& InName, const FVector2D& InVector2D, bool Quantize = false)
+	{
+		ensure(GetValueType(InName) == EModuleInputValueType::MAxis2D);
+		SetValue(InName, FModuleInputValue(InVector2D), Quantize);
+	}
+	void SetVector(const FName& InName, const FVector& InVector, bool Quantize = false)
+	{
+		ensure(GetValueType(InName) == EModuleInputValueType::MAxis3D);
+		SetValue(InName, FModuleInputValue(InVector), Quantize);
+	}
+
 
 	const FInputNameMap& NameMap;			// per vehicle
 	FModuleInputContainer& ValueContainer;	// per vehicle instance

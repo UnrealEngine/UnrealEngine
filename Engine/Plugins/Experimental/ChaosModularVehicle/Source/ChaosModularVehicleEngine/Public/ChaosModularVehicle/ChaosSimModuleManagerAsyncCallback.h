@@ -172,8 +172,7 @@ struct CHAOSMODULARVEHICLEENGINE_API FPhysicsModularVehicleTraits
 // #TBD
 struct FGameStateInputs
 {
-	//bool IsInWater;
-	//bool IsInAir
+	FModuleInputContainer StateInputContainer;
 };
 
 UENUM()

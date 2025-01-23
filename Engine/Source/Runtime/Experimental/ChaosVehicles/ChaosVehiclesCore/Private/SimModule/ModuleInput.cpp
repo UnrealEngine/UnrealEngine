@@ -398,13 +398,13 @@ void FModuleInputContainer::Decay(const float DecayAmount)
 	}
 }
 
-void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InValue)
+void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InValue, bool Quantize /*= true*/)
 {
 	if (ValueContainer.GetNumInputs() > 0)
 	{
 		if (const int* Index = NameMap.Find(InName))
 		{
-			ValueContainer.SetValueAtIndex(*Index, InValue);
+			ValueContainer.SetValueAtIndex(*Index, InValue, Quantize);
 		}
 		else
 		{
@@ -445,6 +445,24 @@ FModuleInputValue FInputInterface::GetValue(const FName& InName) const
 
 	return FModuleInputValue(EModuleInputValueType::MBoolean, FVector::ZeroVector);
 }
+
+EModuleInputValueType FInputInterface::GetValueType(const FName& InName) const
+{
+	if (ValueContainer.GetNumInputs() > 0)
+	{
+		if (const int* Index = NameMap.Find(InName))
+		{
+			return ValueContainer.GetValueAtIndex(*Index).GetValueType();
+		}
+		else
+		{
+			UE_LOG(LogModularInput, Warning, TEXT("Trying to get the value type of an undefined control input %s"), *InName.ToString());
+		}
+	}
+
+	return EModuleInputValueType::MBoolean;
+}
+
 
 float FInputInterface::GetMagnitude(const FName& InName) const
 {

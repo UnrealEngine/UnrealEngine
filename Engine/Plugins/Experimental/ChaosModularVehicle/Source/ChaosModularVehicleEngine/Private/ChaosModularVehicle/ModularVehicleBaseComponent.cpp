@@ -666,6 +666,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 	}
 
 	InputsContainer.Initialize(CombinedInputConfiguration, InputNameMap);
+	StateInputContainer.Initialize(StateInputConfiguration, StateNameMap);
 
 	if (!bUsingNetworkPhysicsPrediction)
 	{
@@ -674,6 +675,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 	// #TODO reinstate ? GenerateInputModifiers(CombinedInputConfiguration);
 
 	VehicleSimulationPT->SetInputMappings(InputNameMap);
+	VehicleSimulationPT->SetStateMappings(StateNameMap);
 
 }
 
@@ -1033,6 +1035,9 @@ void UModularVehicleBaseComponent::Update(float DeltaTime)
 		AsyncInput->PhysicsInputs.TraceParams = TraceParams;
 		AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
 		AsyncInput->PhysicsInputs.TraceType = TraceType;
+
+		// game state container
+		AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 	}
 
 
@@ -1566,6 +1571,36 @@ void UModularVehicleBaseComponent::SetInput(const FName& Name, const FVector& Va
 	{
 		InputProducer->BufferInput(InputNameMap, Name, Value);
 	}
+}
+
+void UModularVehicleBaseComponent::SetState(const FName& InName, const bool InValue)
+{
+	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	Inputs.SetBool(InName, InValue);
+}
+
+void UModularVehicleBaseComponent::SetState(const FName& InName, const int32 InValue)
+{
+	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	Inputs.SetInteger(InName, InValue);
+}
+
+void UModularVehicleBaseComponent::SetState(const FName& InName, const double InValue)
+{
+	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	Inputs.SetFloat(InName, InValue);
+}
+
+void UModularVehicleBaseComponent::SetState(const FName& InName, const FVector2D& InValue)
+{
+	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	Inputs.SetVector2D(InName, InValue);
+}
+
+void UModularVehicleBaseComponent::SetState(const FName& InName, const FVector& InValue)
+{
+	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	Inputs.SetVector(InName, InValue);
 }
 
 void UModularVehicleBaseComponent::SetGearInput(int32 Gear)
