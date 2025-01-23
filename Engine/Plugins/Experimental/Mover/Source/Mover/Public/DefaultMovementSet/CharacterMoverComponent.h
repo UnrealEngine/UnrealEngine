@@ -13,6 +13,7 @@
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnStanceChanged, EStanceMode, OldStance, EStanceMode, NewStance);
 
+
 UCLASS(BlueprintType, meta = (BlueprintSpawnableComponent))
 class MOVER_API UCharacterMoverComponent : public UMoverComponent
 {
@@ -23,6 +24,14 @@ public:
 	
 	virtual void BeginPlay() override;
 	
+	// Whether this component should directly handle jumping or not 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Character")
+	bool bHandleJump = true;
+
+	// Whether this component should directly handle stance changes, including crouching input
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Character")
+	bool bHandleStanceChanges = true;
+
 	/** Returns true if currently crouching */ 
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	virtual bool IsCrouching() const;
@@ -58,10 +67,6 @@ public:
 	// Perform jump on actor
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	virtual bool Jump();
-
-	// Whether this component should directly handle jumping or not 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
-    bool bHandleJump;
 	
 	// Whether this actor can currently crouch or not 
 	UFUNCTION(BlueprintCallable, Category = Mover)
