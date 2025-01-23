@@ -888,6 +888,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		mu::Ptr<mu::NodeObjectNew> ObjectNode = new mu::NodeObjectNew();
 		Result = ObjectNode;
 
+		ObjectNode->SetMessageContext(Node);
 		ObjectNode->SetName(TypedNodeObj->ObjectName);
 		FGuid FinalGuid = GenerationContext.GetNodeIdUnique(TypedNodeObj);
 		if (FinalGuid != TypedNodeObj->NodeGuid)
@@ -1047,6 +1048,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		// All sockets from all mesh parts plugged into this group node will have the following priority when there's a socket name clash
 		GenerationContext.SocketPriorityStack.Push(TypedNodeGroup->SocketPriority);
 
+		GroupNode->SetMessageContext(Node);
 		GroupNode->SetName(TypedNodeGroup->GroupName);
 		GroupNode->SetUid(TypedNodeGroup->NodeGuid.ToString());
 		
