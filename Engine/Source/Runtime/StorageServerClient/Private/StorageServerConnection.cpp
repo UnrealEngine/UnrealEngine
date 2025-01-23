@@ -271,6 +271,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	const double StartTime = FPlatformTime::Seconds();
 
 	IStorageServerHttpClient::FResult ResultTuple;
+	uint64 ResultModTag = 0;
 
 	bool bWasCached = false;
 	FIoBuffer CacheChunkBuffer;
@@ -286,13 +287,14 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	{
 #if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
 		TArray<FChunkBatchRequestEntry> ChunkBatchRequests;
-		TOptional<uint64> EmptyModTag;
-		ChunkBatchRequests.Emplace(FChunkBatchRequestEntry{ChunkId, Offset, Size, EmptyModTag});
+		ChunkBatchRequests.Add(FChunkBatchRequestEntry::DataRequest(ChunkId, Offset, Size));
 
-		FIoStatus ResultStatus = ReadChunkBatchRequest(ChunkBatchRequests, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)
+		FIoStatus ResultStatus = ReadChunkBatchRequest(ChunkBatchRequests, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)
 		{
+			ensure(ChunkId == Id);
 			Data.MakeOwned();
 			ResultTuple = IStorageServerHttpClient::FResult(Data, MimeType);
+			ResultModTag = ModTag.GetValue(); // ModTag must be present for cache invalidation to work
 		});
 
 		if (!ResultStatus.IsOk())
@@ -306,6 +308,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 		BuildReadChunkRequestUrl(ResourceBuilder, ChunkId, Offset, Size);
 
 		ResultTuple = HttpClient->RequestSync(*ResourceBuilder);
+		ResultModTag = 0; // This endpoint doesn't support ModTag.
 #endif
 	}
 
@@ -316,7 +319,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 		if (!bWasCached && CacheStrategy.IsValid())
 		{
 			ZenCacheMiss(ResultTuple.Key.ValueOrDie().GetSize());
-			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.Key.ValueOrDie(), ResultTuple.Value);
+			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.Key.ValueOrDie(), ResultTuple.Value, ResultModTag);
 		}
 
 		const double Duration = FPlatformTime::Seconds() - StartTime;
@@ -326,8 +329,21 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	return ResultBuffer;
 }
 
+struct FOptionalCbField
+{
+	static TOptional<FIoHash> AsHash(FCbFieldView FieldView)
+	{
+		return FieldView.IsHash() ? FieldView.AsHash() : TOptional<FIoHash>();
+	}
+
+	static TOptional<uint64> AsUInt64(FCbFieldView FieldView)
+	{
+		return FieldView.IsInteger() ? FieldView.AsUInt64() : TOptional<uint64>();
+	}
+};
+
 #if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
-FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks, TFunctionRef<void(FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)> OnResponse, bool bSkipData)
+FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks, TFunctionRef<void(FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)> OnResponse, bool bSkipData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkBatchRequest);
 
@@ -342,13 +358,13 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		TSet<FIoChunkId> RequestedChunkIds;
 		for (const FChunkBatchRequestEntry& Chunk: Chunks)
 		{
-			if (RequestedChunkIds.Contains(Chunk.Id))
+			if (RequestedChunkIds.Contains(Chunk.ChunkId))
 			{
 				UE_LOG(LogStorageServerConnection, Fatal, TEXT("Multiple requests to the same chunkid are not supported"));
 				return FIoStatus::Unknown;
 			}
 
-			RequestedChunkIds.Add(Chunk.Id);
+			RequestedChunkIds.Add(Chunk.ChunkId);
 		}
 	}
 
@@ -368,9 +384,12 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 	for (const FChunkBatchRequestEntry& Chunk : Chunks)
 	{
 		Writer.BeginObject();
-		Writer << "Offset" << Chunk.Offset;
-		Writer << "Size" << Chunk.Size;
-		Writer << "Oid" << Chunk.Id;
+		if (!bSkipData)
+		{
+			Writer << "Offset" << Chunk.Offset;
+			Writer << "Size" << Chunk.Size;
+		}
+		Writer << "Oid" << Chunk.ChunkId;
 		if (Chunk.ModTag.IsSet())
 		{
 			Writer << "ModTag" << *Chunk.ModTag;
@@ -468,43 +487,51 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		const FIoHash RawHash = Chunk["RawHash"].AsHash();
 		const FIoHash FragmentHash = Chunk["FragmentHash"].AsHash();
 		const FIoHash Hash = Chunk["Hash"].AsHash();
-		const uint64 ModTag = Chunk["ModTag"].AsUInt64();
-
-		if (!ensureMsgf(RawHash != FIoHash() || FragmentHash != FIoHash() || Hash != FIoHash(), TEXT("Failed to find hash in chunk info returned from server")))
-		{
-			continue;
-		}
-
-		const FIoHash& AttachmentHash = (Hash != FIoHash() ? Hash : (RawHash != FIoHash() ? RawHash : FragmentHash));
-
-		int32* InfoIndex = AttachmentHashToIndex.Find(AttachmentHash);
-		if (!ensureMsgf(InfoIndex, TEXT("Failed to find hash in attachments returned from server")))
-		{
-			continue;
-		}
+		const TOptional<uint64> ModTag = FOptionalCbField::AsUInt64(Chunk["ModTag"]);
 
 		FIoChunkId ChunkId;
 		ChunkId.Set(Id.GetView());
 
-		const AttachmentInfo& Attachment = Info[*InfoIndex];
-		ensureAlways(Attachment.Hash == AttachmentHash);
-
-		EStorageServerContentType MimeType = EStorageServerContentType::CompressedBinary;
-		if (Attachment.Flags & AttachmentInfo::IsCompressed)
+		if (bSkipData)
 		{
-			MimeType = EStorageServerContentType::CompressedBinary;
-		}
-		else if (Attachment.Flags & AttachmentInfo::IsObject)
-		{
-			MimeType = EStorageServerContentType::CbObject;
+			OnResponse(ChunkId, EStorageServerContentType::Unknown, FIoBuffer(), ModTag);
 		}
 		else
 		{
-			MimeType = EStorageServerContentType::Binary;
+			if (!ensureMsgf(RawHash != FIoHash() || FragmentHash != FIoHash() || Hash != FIoHash(), TEXT("Failed to find hash in chunk info returned from server")))
+			{
+				continue;
+			}
+
+			const FIoHash& AttachmentHash = (Hash != FIoHash() ? Hash : (RawHash != FIoHash() ? RawHash : FragmentHash));
+
+			int32* InfoIndex = AttachmentHashToIndex.Find(AttachmentHash);
+			if (!ensureMsgf(InfoIndex, TEXT("Failed to find hash in attachments returned from server")))
+			{
+				continue;
+			}
+
+			const AttachmentInfo& Attachment = Info[*InfoIndex];
+			ensureAlways(Attachment.Hash == AttachmentHash);
+
+			EStorageServerContentType MimeType = EStorageServerContentType::CompressedBinary;
+			if (Attachment.Flags & AttachmentInfo::IsCompressed)
+			{
+				MimeType = EStorageServerContentType::CompressedBinary;
+			}
+			else if (Attachment.Flags & AttachmentInfo::IsObject)
+			{
+				MimeType = EStorageServerContentType::CbObject;
+			}
+			else
+			{
+				MimeType = EStorageServerContentType::Binary;
+			}
+
+			FIoBuffer Data(FIoBuffer::Wrap, Result.ValueOrDie().GetData() + InfoOffsets[*InfoIndex], Attachment.PayloadSize);
+			OnResponse(ChunkId, MimeType, Data, ModTag);
 		}
 
-		FIoBuffer Data(FIoBuffer::Wrap, Result.ValueOrDie().GetData() + InfoOffsets[*InfoIndex], Attachment.PayloadSize);
-		OnResponse(ChunkId, MimeType, Data, ModTag);
 		ResponseCount++;
 	}
 
@@ -801,8 +828,6 @@ void FStorageServerConnection::SetupCacheStrategy()
 		return;
 	}
 
-	AsyncQueryLatestServerChunkInfo = MakeShared<FAsyncQueryLatestServerChunkInfo>(*this);
-
 	FString DevStoragePath;
 #if defined(STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR)
 	DevStoragePath = STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR;
@@ -819,6 +844,8 @@ void FStorageServerConnection::SetupCacheStrategy()
 	TUniquePtr<StorageServer::ICacheJournal> Journal = MakeUnique<StorageServer::FCacheJournalSimple>(*(DevStoragePath / TEXT("ZenCache.db")), FlushEveryNEntries);
 	TUniquePtr<StorageServer::ICacheStorage> Storage = MakeUnique<StorageServer::FCacheStorageBlocking>(*(DevStoragePath / TEXT("ZenCache.storage")), Size);
 	CacheStrategy = MakeUnique<StorageServer::FCacheStrategyLinear>(MoveTemp(Journal), MoveTemp(Storage), AbandonSize, FlushInterval, bShouldInvalidate);
+
+	AsyncQueryLatestServerChunkInfo = MakeShared<FAsyncQueryLatestServerChunkInfo>(*this);
 }
 #endif // !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
 
@@ -845,7 +872,7 @@ bool FStorageServerConnection::FinalizeSetupCacheStrategy()
 
 	// the server chunk info will have been updated by the async init thread.
 	// if there is a platform-specific implementation of SetupCacheStrategy that defers cache creation, the expectation is that it will be handled there
-	AsyncQueryLatestServerChunkInfo.Reset();	
+	AsyncQueryLatestServerChunkInfo.Reset();
 	return true;
 }
 
@@ -865,31 +892,56 @@ FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::~FAsyncQueryLatestSe
 	FPlatformProcess::ReturnSynchEventToPool(IsCompleted);
 }
 
-TArray<StorageServer::FLatestServerChunkInfo> FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::GetResults()
-{
-	IsCompleted->Wait();
-	return MoveTemp(Results);
-}
 bool FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::IsFinished() const
 {
 	return IsCompleted->Wait(0);
+}
+
+void FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::Wait()
+{
+	IsCompleted->Wait();
 }
 
 uint32 FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::Run()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerRefreshCacheEntries);
 
-	// TODO replace with a new zen server endpoint when it will become available
-	Owner.ChunkInfosRequest([&](FIoChunkId ChunkId, FIoHash RawHash, int64 RawSize)
+#if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
+	TArray<FChunkBatchRequestEntry> ChunkBatchRequests;
+	Owner.CacheStrategy->IterateChunkIds([&](const FIoChunkId& ChunkId, const StorageServer::FCacheChunkInfo& ChunkInfo)
 	{
-		Results.Emplace(StorageServer::FLatestServerChunkInfo{ChunkId, RawHash, RawSize}); // using RawHash as a subtitute for ModHash.
+		// Force a default ModTag value so we invalidate the chunk if we don't have modtag for some reason
+		const uint64 ModTag = ChunkInfo.ModTag.Get(0);
+
+		ChunkBatchRequests.Emplace(FChunkBatchRequestEntry::VerifyModTagRequest(ChunkId, ModTag));
 	});
 
-	if (Owner.CacheStrategy.IsValid())
+	TSet<FIoChunkId> ValidChunkIds;
+	ValidChunkIds.Reserve(ChunkBatchRequests.Num());
+	Owner.ReadChunkBatchRequest(ChunkBatchRequests, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)
 	{
-		Owner.CacheStrategy->ApplyLatestServerChunkInfo(Results);
-		Results.Reset();
+		if (ModTag.IsSet())
+		{
+			// Chunks rpc endpoint indicate invalid chunks by presence of ModTag in result. 
+			TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerRefreshCacheEntries::Invalidate);
+			Owner.CacheStrategy->Invalidate(Id);
+		}
+		else
+		{
+			ValidChunkIds.Add(Id);
+		}
+	}, true);
+
+	for (const FChunkBatchRequestEntry& Request: ChunkBatchRequests)
+	{
+		if (!ValidChunkIds.Contains(Request.ChunkId))
+		{
+			// Absence of chunkid in response means chunk is not present on the server 
+			TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerRefreshCacheEntries::Invalidate);
+			Owner.CacheStrategy->Invalidate(Request.ChunkId);
+		}
 	}
+#endif
 
 	IsCompleted->Trigger();
 	return 0;

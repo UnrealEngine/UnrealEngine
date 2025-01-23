@@ -13,34 +13,23 @@
 
 namespace StorageServer
 {
-	// Opaque identifier that changes when content of chunk changes,
-	// right now is implemented via ChunkId RawHash as a stop gap solution
-	typedef FIoHash FModHash;
-
-	struct FLatestServerChunkInfo
-	{
-		FIoChunkId ChunkId;
-		FModHash ModHash;
-		int64 RawSize;
-	};
-
 	struct FCacheChunkInfo
 	{
-		FModHash ModHash;   // content modification chunk hash
-		int64 RawSize;      // size of complete chunk
-		int32 RawBlockSize; // size of block in a chunk if any, e.g. 256kb, can be 0
+		TOptional<uint64> ModTag;      // content modification tag
+		TOptional<int64> RawSize;      // size of complete chunk
+		TOptional<int32> RawBlockSize; // size of block in a chunk if any, e.g. 256kb, can be 0
 
 		bool SetChunkInfo(
-			const FModHash* OptModHash,
-			const int64* OptRawSize,
-			const int32* OptRawBlockSize
+			const TOptional<uint64>& OptModTag,
+			const TOptional<int64>& OptRawSize,
+			const TOptional<int32>& OptRawBlockSize
 		)
 		{
 			bool bResult = true;
-			if (OptModHash)
+			if (OptModTag)
 			{
-				bResult = ModHash == *OptModHash;
-				ModHash = *OptModHash;
+				bResult = ModTag.IsSet() ? *ModTag == *OptModTag : true;
+				ModTag = *OptModTag;
 			}
 			if (OptRawSize)
 			{
@@ -53,9 +42,17 @@ namespace StorageServer
 			return bResult;
 		}
 
+		FCacheChunkInfo& operator=(const FCacheChunkInfo& Other)
+		{
+			ModTag = Other.ModTag;
+			RawSize = Other.RawSize;
+			RawBlockSize = Other.RawBlockSize;
+			return *this;
+		}
+
 		friend FArchive& operator << (FArchive& Ar, FCacheChunkInfo& Info)
 		{
-			Ar << Info.ModHash;
+			Ar << Info.ModTag;
 			Ar << Info.RawSize;
 			Ar << Info.RawBlockSize;
 			return Ar;
@@ -105,15 +102,15 @@ namespace StorageServer
 		virtual void Invalidate(const FIoChunkId& ChunkId) = 0;
 
 		// Updates chunk info. All fields are optional.
-		// If OptModHash is passed will compare it to existing ModHash and invalidate all data for this chunk id if they don't match.
+		// If OptModTag is passed will compare it to existing ModTag and asks you to invalidate all data for this chunk id if they don't match.
 		// OptRawSize, OptRawBlockSize will simply be updated if passed.
-		// Returns true if either new ChunkId info is created or ModHash matches previous existing entry for this ChunkId.
+		// Returns true if either new ChunkId info is created or ModTag matches previous existing entry for this ChunkId.
 		// Returns false if ModHash doesn't match and cached data for this entry needs to be invalidated.
 		virtual bool SetChunkInfo(
 			const FIoChunkId& ChunkId,
-			const FModHash* OptModHash,
-			const int64* OptRawSize,
-			const int32* OptRawBlockSize
+			const TOptional<uint64>& OptModTag,
+			const TOptional<int64>& OptRawSize,
+			const TOptional<int32>& OptRawBlockSize
 		) = 0;
 
 		// Return chunk info if present, returns true if chunk info is present.
@@ -140,7 +137,7 @@ namespace StorageServer
 		// Iterate chunk id in journal that contain at least one entry.
 		// Not safe to invoke other journal methods from the callback.
 		virtual void IterateChunkIds(
-			TFunctionRef<void(const FIoChunkId& ChunkId)> Callback
+			TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback
 		) = 0;
 
 		// Iterate entries for a chunk id in journal.
@@ -154,12 +151,6 @@ namespace StorageServer
 		// Not safe to invoke other journal methods from the callback.
 		virtual void IterateCacheEntries(
 			TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback
-		) = 0;
-
-		// Updates a group of chunk infos based on the latest from the server. Expected to be used during initialization
-		// Returns all invalidated chunk Ids
-		virtual TArray<FIoChunkId> ApplyLatestServerChunkInfo( 
-			const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray 
 		) = 0;
 	};
 }

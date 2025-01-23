@@ -107,11 +107,13 @@ namespace StorageServer
 		bool Contains(const FIoChunkId& ChunkId) const override;
 		bool IsFull() const override 
 		{
-			return Entries.Num() == MaxEntryCount;
+			return Entries.Num() >= MaxEntryCount;
 		}
 
 		void Invalidate(const FIoChunkId& ChunkId);
 		void InvalidateAll();
+
+		void IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback);
 
 		int32 GetPageMaxSize() const override
 		{
@@ -146,7 +148,6 @@ namespace StorageServer
 			return ChunkMap.Contains(ChunkId);
 		}
 
-		void IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId)> Callback);
 		void IterateCacheEntriesForChunkId(const FIoChunkId& ChunkId, TFunctionRef<void(const FCacheEntry& Entry)> Callback);
 		void IterateCacheEntries(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback);
 
@@ -191,17 +192,15 @@ namespace StorageServer
 		virtual void InvalidateAll() override;
 		virtual void Invalidate(const FIoChunkId& ChunkId) override;
 
-		virtual bool SetChunkInfo(const FIoChunkId& ChunkId, const FModHash* OptModHash, const int64* OptRawSize, const int32* OptRawBlockSize) override;
+		virtual bool SetChunkInfo(const FIoChunkId& ChunkId, const TOptional<uint64>& OptModHash, const TOptional<int64>& OptRawSize, const TOptional<int32>& OptRawBlockSize) override;
 		virtual bool TryGetChunkInfo(const FIoChunkId& ChunkId, FCacheChunkInfo& OutChunkInfo) override;
 
 		virtual bool AddEntry(const FIoChunkId& ChunkId, const FCacheEntry& Entry) override;
 		virtual bool TryGetEntry(const FIoChunkId& ChunkId, const uint64 ChunkOffset, const uint64 ChunkSize, FCacheEntry& OutEntry) override;
 
-		virtual void IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId)> Callback) override;
+		virtual void IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback) override;
 		virtual void IterateCacheEntriesForChunkId(const FIoChunkId& ChunkId, TFunctionRef<void(const FCacheEntry& Entry)> Callback) override;
 		virtual void IterateCacheEntries(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback) override;
-
-		virtual TArray<FIoChunkId> ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray) override;
 
 	private:
 		void LoadCacheJournal(FStringView JournalPath);

@@ -42,22 +42,9 @@ namespace StorageServer
 
 		virtual void Invalidate(const FIoChunkId& ChunkId) = 0;
 
-		// Stop gap implementation till new endpoint is available in zen
-		virtual void SetChunkInfo(
-			const FIoChunkId& ChunkId,
-			const FModHash& ModHash,
-			const int64& RawSize
-		)
-		{
-			if (!Journal->SetChunkInfo(ChunkId, &ModHash, &RawSize, nullptr))
-			{
-				Invalidate(ChunkId);
-			}
-		}
-
 		virtual void CacheChunkSize(const FIoChunkId& ChunkId, const int64 RawSize)
 		{
-			Journal->SetChunkInfo(ChunkId, nullptr, &RawSize, nullptr);
+			Journal->SetChunkInfo(ChunkId, TOptional<uint64>(), RawSize, TOptional<int32>());
 		}
 
 		virtual bool TryGetChunkSize(const FIoChunkId& ChunkId, int64& OutRawSize)
@@ -65,8 +52,15 @@ namespace StorageServer
 			FCacheChunkInfo ChunkInfo;
 			if (Journal->TryGetChunkInfo(ChunkId, ChunkInfo))
 			{
-				OutRawSize = ChunkInfo.RawSize;
-				return true;
+				if (ChunkInfo.RawSize.IsSet())
+				{
+					OutRawSize = *ChunkInfo.RawSize;
+					return true;
+				}
+				else
+				{
+					return false;
+				}
 			}
 			else
 			{
@@ -94,7 +88,8 @@ namespace StorageServer
 			const uint64 RequestRawOffset,
 			const uint64 RequestRawSize,
 			const FIoBuffer& ResultBuffer,
-			const EStorageServerContentType ResultContentType
+			const EStorageServerContentType ResultContentType,
+			const uint64 ResultModTag
 		) = 0;
 
 		virtual void Flush()
@@ -103,14 +98,9 @@ namespace StorageServer
 			Storage->Flush();
 		}
 
-		virtual void ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
+		virtual void IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback)
 		{
-			// naive implementation - specializations can likely do better
-			TArray<FIoChunkId> InvalidatedChunks = Journal->ApplyLatestServerChunkInfo(ServerChunkInfoArray);
-			for (const FIoChunkId& ChunkId : InvalidatedChunks)
-			{
-				Invalidate(ChunkId);
-			}
+			Journal->IterateChunkIds(Callback);
 		}
 
 	protected:

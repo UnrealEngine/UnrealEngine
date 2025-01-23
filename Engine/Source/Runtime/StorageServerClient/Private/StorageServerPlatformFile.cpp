@@ -339,7 +339,7 @@ private:
 		return 0;
 	}
 
-	void HandleChunkBatchResponse(FIoChunkId ChunkId, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)
+	void HandleChunkBatchResponse(FIoChunkId ChunkId, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)
 	{
 		TArray<uint8> DecompressedData;
 
@@ -396,7 +396,7 @@ private:
 			return;
 		}
 
-		FIoStatus ResponseStatus = Connection.ReadChunkBatchRequest(Items, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)
+		FIoStatus ResponseStatus = Connection.ReadChunkBatchRequest(Items, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)
 		{
 			HandleChunkBatchResponse(Id, MimeType, Data, ModTag);
 		});

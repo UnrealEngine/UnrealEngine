@@ -57,18 +57,30 @@ namespace StorageServer
 		UE_LOG(LogCacheStrategyLinear, Display, TEXT("Abandoning zen linear cache"));
 #endif
 
+		FScopeLock ScopeLock(&JournalLock);
+
 		Journal->InvalidateAll();
 		CurrentSize = 0;
 		CurrentInvalidSize = 0;
 		SetCounters();
 	}
 
-	void FCacheStrategyLinear::Invalidate(const FIoChunkId& ChunkId)
+	void FCacheStrategyLinear::Invalidate(const FIoChunkId& ChunkId, bool bShouldLockJournal)
 	{
+		UE::TConditionalScopeLock Lock(JournalLock, bShouldLockJournal);
+
 		if (CurrentSize == 0)
 		{
 			return;
 		}
+
+#if ZEN_CACHE_VERBOSE_LOG
+		FCacheChunkInfo ChunkInfo = {};
+		Journal->TryGetChunkInfo(ChunkId, ChunkInfo);
+		UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut Invalidate2 %s was %llx"),
+			*LexToString(ChunkId),
+			ChunkInfo.ModTag.Get(0));
+#endif
 
 		Journal->IterateCacheEntriesForChunkId(ChunkId, [this](const FCacheEntry& CacheEntry)
 		{
@@ -81,34 +93,9 @@ namespace StorageServer
 		{
 			InvalidateAll();
 		}
-	}
-
-	void FCacheStrategyLinear::ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
-	{
-		// update the journal
-		TArray<FIoChunkId> InvalidatedChunks = Journal->ApplyLatestServerChunkInfo(ServerChunkInfoArray);
-
-		// invalidate affected items
-		if (CurrentSize > 0)
+		else
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FCacheStrategyLinear::Invalidate);
-
-			for (const FIoChunkId& ChunkId : InvalidatedChunks)
-			{
-				Journal->IterateCacheEntriesForChunkId(ChunkId, [this](const FCacheEntry& CacheEntry)
-				{
-					CurrentInvalidSize += CacheEntry.StorageSize;
-				});
-
-				if (CurrentInvalidSize >= AbandonAtInvalidSize)
-				{
-					SetCounters();
-					InvalidateAll();
-					return;
-				}
-			}
-
-			SetCounters();
+			Journal->Invalidate(ChunkId);
 		}
 	}
 
@@ -172,7 +159,7 @@ namespace StorageServer
 		return true;
 	}
 
-	void FCacheStrategyLinear::CacheChunk(const FIoChunkId& RequestChunkId, const uint64 RequestOffset, const uint64 RequestSize, const FIoBuffer& Buffer, const EStorageServerContentType ContentType)
+	void FCacheStrategyLinear::CacheChunk(const FIoChunkId& RequestChunkId, const uint64 RequestOffset, const uint64 RequestSize, const FIoBuffer& Buffer, const EStorageServerContentType ContentType, const uint64 ResultModTag)
 	{
 		// TODO add hint to ignore some requests to limit overall write speed
 
@@ -181,6 +168,30 @@ namespace StorageServer
 
 		{
 			FScopeLock ScopeLock(&JournalLock);
+#if ZEN_CACHE_VERBOSE_LOG
+			FCacheChunkInfo ChunkInfoBefore = {};
+			Journal->TryGetChunkInfo(RequestChunkId, ChunkInfoBefore);
+#endif
+
+			if (!UNLIKELY(Journal->SetChunkInfo(RequestChunkId, ResultModTag, TOptional<int64>(), TOptional<int32>())))
+			{
+				// Invalidate whole chunk in unlikely case if ModTag's don't match, for example if asset was changed in runtime.
+#if ZEN_CACHE_VERBOSE_LOG
+				UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut Invalidate %s %llu:%llu was %llx become %llx"),
+					*LexToString(RequestChunkId),
+					RequestOffset,
+					RequestSize,
+					ChunkInfoBefore.ModTag.Get(0),
+					ResultModTag
+				);
+#endif
+
+				Invalidate(RequestChunkId, false);
+
+				// Still need to set chunk info after invalidation
+				const bool ModTagValid = Journal->SetChunkInfo(RequestChunkId, ResultModTag, TOptional<int64>(), TOptional<int32>());
+				ensure(ModTagValid);
+			}
 
 			if (CurrentSize.load() + Buffer.GetSize() >= Storage->GetSize())
 			{
@@ -202,13 +213,14 @@ namespace StorageServer
 				SetCounters();
 
 #if ZEN_CACHE_VERBOSE_LOG
-				UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut %s %llu:%llu->%llu:%llu %s"),
+				UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut %s %llu:%llu->%llu:%llu %s:%llx"),
 					*LexToString(RequestChunkId),
 					RequestOffset,
 					RequestSize,
 					Entry.StorageOffset,
 					Entry.StorageSize,
-					*LexToString(Entry.StorageHash)
+					*LexToString(Entry.StorageHash),
+					ResultModTag
 				);
 #endif
 			}

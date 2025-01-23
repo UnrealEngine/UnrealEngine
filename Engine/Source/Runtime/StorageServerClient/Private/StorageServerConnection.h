@@ -67,15 +67,26 @@ public:
 #if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
 	// Matches input parameters for ProjectStore::GetChunks in zen server
 	struct FChunkBatchRequestEntry {
-		FIoChunkId Id;
+		FIoChunkId ChunkId;
 		uint64 Offset;
 		uint64 Size;
 		TOptional<uint64> ModTag;
+
+		static FChunkBatchRequestEntry DataRequest(const FIoChunkId& ChunkId, const uint64 Offset, const uint64 Size)
+		{
+			TOptional<uint64> EmptyModTag;
+			return FChunkBatchRequestEntry {ChunkId, Offset, Size, EmptyModTag};
+		}
+
+		static FChunkBatchRequestEntry VerifyModTagRequest(const FIoChunkId& ChunkId, const uint64 ModTag)
+		{
+			return FChunkBatchRequestEntry {ChunkId, 0, (uint64)-1, ModTag};
+		}
 	};
 
 	FIoStatus ReadChunkBatchRequest(
 		const TArray<FChunkBatchRequestEntry>& Chunks,
-		TFunctionRef<void(FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, uint64 ModTag)> OnResponse,
+		TFunctionRef<void(FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)> OnResponse,
 		bool bSkipData = false // if bSkipData is true, then OnResponse will only be called for requested chunks that have either empty or different modtags
 	);
 #endif
@@ -124,16 +135,14 @@ private:
 		virtual ~FAsyncQueryLatestServerChunkInfo();
 		
 		bool IsFinished() const;
-		TArray<StorageServer::FLatestServerChunkInfo> GetResults();
-		
+		void Wait();
 	private:
 		virtual uint32 Run() override;
 
 		FStorageServerConnection& Owner;
 		class FEvent* IsCompleted;
-		TArray<StorageServer::FLatestServerChunkInfo> Results;
-
 	};
+
 	TSharedPtr<FAsyncQueryLatestServerChunkInfo, ESPMode::ThreadSafe> AsyncQueryLatestServerChunkInfo;
 };
 

@@ -114,6 +114,8 @@ namespace StorageServer
 	{
 		FScopeLock Lock(&DataLock);
 
+		TRACE_COUNTER_INCREMENT(ZenJournalSimpleInvalidated);
+
 		FPerChunkCacheEntries* CacheEntries = ChunkCacheEntries.Find(ChunkId);
 		if (CacheEntries)
 		{
@@ -126,57 +128,20 @@ namespace StorageServer
 		bDirty = true;
 	}
 
-	bool FCacheJournalSimple::SetChunkInfo(const FIoChunkId& ChunkId, const FIoHash* OptModHash, const int64* OptRawSize, const int32* OptRawBlockSize)
+	bool FCacheJournalSimple::SetChunkInfo(const FIoChunkId& ChunkId, const TOptional<uint64>& OptModTag, const TOptional<int64>& OptRawSize, const TOptional<int32>& OptRawBlockSize)
 	{
 		FScopeLock Lock(&DataLock);
 		FCacheChunkInfo* ChunkInfo = ChunkInfos.Find(ChunkId);
 		if (ChunkInfo)
 		{
-			FModHash PreviousHash = ChunkInfo->ModHash;
-			const bool bHashesMatch = ChunkInfo->SetChunkInfo(OptModHash, OptRawSize, OptRawBlockSize);
-			if (!bHashesMatch)
-			{
-				TRACE_COUNTER_INCREMENT(ZenJournalSimpleInvalidated);
-			}
-			return bHashesMatch;
+			return ChunkInfo->SetChunkInfo(OptModTag, OptRawSize, OptRawBlockSize);
 		}
 
 		FCacheChunkInfo NewChunkInfo = {};
-		NewChunkInfo.SetChunkInfo(OptModHash, OptRawSize, OptRawBlockSize);
+		NewChunkInfo.SetChunkInfo(OptModTag, OptRawSize, OptRawBlockSize);
 		ChunkInfos.Add(ChunkId, NewChunkInfo);
 		bDirty = true;
 		return true;
-	}
-
-	TArray<FIoChunkId> FCacheJournalSimple::ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSimple::ApplyLatestServerChunkInfo);
-
-		TArray<FIoChunkId> InvalidatedChunks;
-		for (const FLatestServerChunkInfo& ServerChunkInfo : ServerChunkInfoArray)
-		{
-			FScopeLock Lock(&DataLock);
-			FCacheChunkInfo* ChunkInfo = ChunkInfos.Find(ServerChunkInfo.ChunkId);
-			if (ChunkInfo)
-			{
-				FModHash PreviousHash = ChunkInfo->ModHash;
-				const bool bHashesMatch = ChunkInfo->SetChunkInfo(&ServerChunkInfo.ModHash, &ServerChunkInfo.RawSize, nullptr);
-				if (!bHashesMatch)
-				{
-					TRACE_COUNTER_INCREMENT(ZenJournalSimpleInvalidated);
-					InvalidatedChunks.Add(ServerChunkInfo.ChunkId);
-				}
-			}
-			else
-			{
-				FCacheChunkInfo NewChunkInfo = {};
-				NewChunkInfo.SetChunkInfo(&ServerChunkInfo.ModHash, &ServerChunkInfo.RawSize, nullptr);
-				ChunkInfos.Add(ServerChunkInfo.ChunkId, NewChunkInfo);
-				bDirty = true;
-			}
-		}
-
-		return MoveTemp(InvalidatedChunks);
 	}
 
 	bool FCacheJournalSimple::TryGetChunkInfo(const FIoChunkId& ChunkId, FCacheChunkInfo& OutChunkInfo)
@@ -252,13 +217,16 @@ namespace StorageServer
 		return true;
 	}
 
-	void FCacheJournalSimple::IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId)> Callback)
+	void FCacheJournalSimple::IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback)
 	{
 		FScopeLock Lock(&DataLock);
 
+		const FCacheChunkInfo EmptyChunkInfo = {};
+
 		for (const TTuple<FIoChunkId, FPerChunkCacheEntries>& Pair : ChunkCacheEntries)
 		{
-			Callback(Pair.Key);
+			const FCacheChunkInfo* ChunkInfo = ChunkInfos.Find(Pair.Key);
+			Callback(Pair.Key, ChunkInfo ? *ChunkInfo : EmptyChunkInfo);
 		}
 	}
 

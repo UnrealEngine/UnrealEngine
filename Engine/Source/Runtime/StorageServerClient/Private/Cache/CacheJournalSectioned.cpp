@@ -106,21 +106,27 @@ namespace StorageServer
 		}
 	}
 
-	bool FCacheJournalSectioned::SetChunkInfo(const FIoChunkId& ChunkId, const FModHash* OptModHash, const int64* OptRawSize, const int32* OptRawBlockSize)
+	bool FCacheJournalSectioned::SetChunkInfo(const FIoChunkId& ChunkId, const TOptional<uint64>& OptModHash, const TOptional<int64>& OptRawSize, const TOptional<int32>& OptRawBlockSize)
 	{
 		UE::TScopeLock _(CriticalSection);
 
 		FCacheChunkInfo ChunkInfo;
-		if (TryGetChunkInfo(ChunkId, ChunkInfo))
+		for (FJournalChunkInfoPage& Page : ChunkInfoPages)
 		{
-			return ChunkInfo.SetChunkInfo(OptModHash, OptRawSize, OptRawBlockSize);
+			if (Page.GetEntry(ChunkId, ChunkInfo))
+			{
+				const bool bHashesMatch = ChunkInfo.SetChunkInfo(OptModHash, OptRawSize, OptRawBlockSize);
+				Page.Add(ChunkId, ChunkInfo);
+				return bHashesMatch;
+			}
 		}
 
 		FJournalChunkInfoPage* Page = FindAddChunkInfoPage(ChunkId);
 		check(Page != nullptr && !Page->IsFull());
 
 		ChunkInfo.SetChunkInfo(OptModHash, OptRawSize, OptRawBlockSize);
-		return Page->Add(ChunkId, ChunkInfo) == EJournalPageResult::Ok;
+		Page->Add(ChunkId, ChunkInfo);
+		return true;
 	}
 
 	bool FCacheJournalSectioned::TryGetChunkInfo(const FIoChunkId& ChunkId, FCacheChunkInfo& OutChunkInfo)
@@ -172,11 +178,11 @@ namespace StorageServer
 		return false;
 	}
 
-	void FCacheJournalSectioned::IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId)> Callback)
+	void FCacheJournalSectioned::IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback)
 	{
 		UE::TScopeLock _(CriticalSection);
 
-		for (FJournalChunkPage& Page : ChunkPages)
+		for (FJournalChunkInfoPage& Page : ChunkInfoPages)
 		{
 			Page.IterateChunkIds(MoveTemp(Callback));
 		}
@@ -200,31 +206,6 @@ namespace StorageServer
 		{
 			Page.IterateCacheEntries(MoveTemp(Callback));
 		}
-	}
-
-	TArray<FIoChunkId> FCacheJournalSectioned::ApplyLatestServerChunkInfo(const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray)
-	{
-		UE::TScopeLock _(CriticalSection);
-
-		TArray<FIoChunkId> InvalidatedChunks;
-		for (const FLatestServerChunkInfo& ServerChunkInfo : ServerChunkInfoArray)
-		{
-			FCacheChunkInfo ChunkInfo;
-			if (TryGetChunkInfo(ServerChunkInfo.ChunkId, ChunkInfo))
-			{
-				const bool bHashesMatch = ChunkInfo.SetChunkInfo(&ServerChunkInfo.ModHash, &ServerChunkInfo.RawSize, nullptr);
-				if (!bHashesMatch)
-				{
-					InvalidatedChunks.Add(ServerChunkInfo.ChunkId);
-				}
-			}
-			else
-			{
-				SetChunkInfo(ServerChunkInfo.ChunkId, &ServerChunkInfo.ModHash, &ServerChunkInfo.RawSize, nullptr);
-			}
-		}
-
-		return InvalidatedChunks;
 	}
 
 	void FCacheJournalSectioned::LoadCacheJournal(FStringView JournalPath)
@@ -415,26 +396,20 @@ namespace StorageServer
 
 	EJournalPageResult FJournalChunkInfoPage::Add(const FIoChunkId& ChunkId, const FCacheChunkInfo& Entry)
 	{
+		FCacheChunkInfo* ChunkInfo = Entries.Find(ChunkId);
+		if (ChunkInfo)
+		{
+			*ChunkInfo = Entry;
+			return EJournalPageResult::EntryAlreadyExists;
+		}
+
 		if (Entries.Num() >= MaxEntryCount)
 		{
 			return EJournalPageResult::PageFull;
 		}
 
-		FCacheChunkInfo* ChunkInfo = Entries.Find(ChunkId);
-		if (ChunkInfo)
-		{
-			FModHash PreviousHash = ChunkInfo->ModHash;
-			const bool bHashesMatch = ChunkInfo->SetChunkInfo(&Entry.ModHash, &Entry.RawSize, &Entry.RawBlockSize);
-			if (!bHashesMatch)
-			{
-				bDirty = true;
-			}
-			return EJournalPageResult::EntryAlreadyExists;
-		}
-
 		Entries.Add(ChunkId, Entry);
 		bDirty = true;
-
 		return EJournalPageResult::Ok;
 	}
 
@@ -464,6 +439,14 @@ namespace StorageServer
 	{
 		bDirty = Entries.Num() > 0;
 		Entries.Empty();
+	}
+
+	void FJournalChunkInfoPage::IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback)
+	{
+		for (const TTuple<FIoChunkId, FCacheChunkInfo>& Entry : Entries)
+		{
+			Callback(Entry.Key, Entry.Value);
+		}
 	}
 
 	bool FJournalChunkInfoPage::Flush(IFileHandle* Handle)
@@ -564,14 +547,6 @@ namespace StorageServer
 		}
 
 		return false;
-	}
-
-	void FJournalChunkPage::IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId)> Callback)
-	{
-		for (const FJournalStoreEntry& Entry : Entries)
-		{
-			Callback(Entry.ChunkId);
-		}
 	}
 
 	void FJournalChunkPage::IterateCacheEntriesForChunkId(const FIoChunkId& ChunkId, TFunctionRef<void(const FCacheEntry& Entry)> Callback)

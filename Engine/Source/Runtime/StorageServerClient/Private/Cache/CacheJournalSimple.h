@@ -26,9 +26,9 @@ namespace StorageServer
 
 		virtual bool SetChunkInfo(
 			const FIoChunkId& ChunkId,
-			const FIoHash* OptModHash,
-			const int64* OptRawSize,
-			const int32* OptRawBlockSize
+			const TOptional<uint64>& OptModTag,
+			const TOptional<int64>& OptRawSize,
+			const TOptional<int32>& OptRawBlockSize
 		) override;
 		virtual bool TryGetChunkInfo(
 			const FIoChunkId& ChunkId,
@@ -47,7 +47,7 @@ namespace StorageServer
 		) override;
 
 		virtual void IterateChunkIds(
-			TFunctionRef<void(const FIoChunkId& ChunkId)> Callback
+			TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback
 		) override;
 		virtual void IterateCacheEntriesForChunkId(
 			const FIoChunkId& ChunkId,
@@ -57,10 +57,6 @@ namespace StorageServer
 			TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback
 		) override;
 
-		virtual TArray<FIoChunkId> ApplyLatestServerChunkInfo(
-			const TArray<FLatestServerChunkInfo>& ServerChunkInfoArray 
-		) override;
-		
 	private:
 		FCriticalSection DataLock, FlushTaskLock;
 		FString FileName;
