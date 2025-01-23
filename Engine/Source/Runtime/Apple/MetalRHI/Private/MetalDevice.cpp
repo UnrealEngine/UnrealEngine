@@ -350,12 +350,15 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice, uint32 InDeviceIndex)
 		
 	EnumerateFeatureSupport();
 	
-	CommandQueue = new FMetalCommandQueue(*this, GMetalCommandQueueSize);
-	check(CommandQueue);
+	for(uint32_t Idx = 0; Idx < (uint32_t)EMetalQueueType::Count; ++Idx)
+	{
+		CommandQueues.Add(new FMetalCommandQueue(*this, GMetalCommandQueueSize));
+		check(CommandQueues[Idx]);
+	}
 		
 	RuntimeDebuggingLevel = GMetalRuntimeDebugLevel;
 	
-	CaptureManager = new FMetalCaptureManager(MetalDevice, *CommandQueue);
+	CaptureManager = new FMetalCaptureManager(MetalDevice, *CommandQueues[(uint32_t)EMetalQueueType::Direct]);
 	
 	// If the separate present thread is enabled then an intermediate backbuffer is required
 	check(!GMetalSeparatePresentThread || GMetalSupportsIntermediateBackBuffer);
@@ -402,7 +405,8 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice, uint32 InDeviceIndex)
     BindlessDescriptorManager = new FMetalBindlessDescriptorManager(*this);
 #endif
 	
-	Heap.Init(GetCommandQueue());
+	CounterSampler = new FMetalCounterSampler(this, 4096);
+	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
 	
 	FrameSemaphore = dispatch_semaphore_create(FParse::Param(FCommandLine::Get(),TEXT("gpulockstep")) ? 1 : 3);
 }
@@ -412,11 +416,16 @@ FMetalDevice::~FMetalDevice()
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHICmdList.SubmitAndBlockUntilGPUIdle();
 	
-	delete &(GetCommandQueue());
+	for(uint32_t Idx = 0; Idx < (uint32_t)EMetalQueueType::Count; ++Idx)
+	{
+		delete CommandQueues[Idx];
+	}
+
 	delete PSOManager;
     delete UniformBufferAllocator;
 	delete CaptureManager;
-	
+	delete CounterSampler;
+
     ShutdownPipelineCache();
     
 #if METAL_RHI_RAYTRACING
@@ -613,6 +622,19 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features |= EMetalFeaturesValidation;
 	}
 #endif
+	
+	// Counter Sampling Features
+	if(Device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary))
+	{
+		Features |= EMetalFeaturesStageCounterSampling;
+	}
+		
+	if(Device->supportsCounterSampling(MTL::CounterSamplingPointAtDrawBoundary) &&
+	   Device->supportsCounterSampling(MTL::CounterSamplingPointAtDispatchBoundary) &&
+	   Device->supportsCounterSampling(MTL::CounterSamplingPointAtBlitBoundary))
+	{
+		Features |= EMetalFeaturesBoundaryCounterSampling;
+	}
 }
 
 void FMetalDevice::EndDrawingViewport(bool bPresent)

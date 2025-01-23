@@ -25,6 +25,14 @@ bool GMetalCommandBufferDebuggingEnabled = 0;
 
 #pragma mark - Public C++ Boilerplate -
 
+#if RHI_NEW_GPU_PROFILER
+FMetalTiming::FMetalTiming(FMetalCommandQueue& Queue) 
+	: Queue(Queue)
+	, EventStream(Queue.GetProfilerQueue())
+{
+}
+#endif
+
 FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const MaxNumCommandBuffers /* = 0 */)
 	: Device(MetalDevice)
 	, RuntimeDebuggingLevel(EMetalDebugLevelOff)
@@ -87,11 +95,13 @@ FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const M
 	PermittedOptions |= MTL::ResourceStorageModeMemoryless;
 #endif
 	PermittedOptions |= MTL::ResourceHazardTrackingModeTracked;
+	
+	SignalEvent.MetalEvent = Device.GetDevice()->newEvent();
 }
 
 FMetalCommandQueue::~FMetalCommandQueue(void)
 {
-	// void
+	SignalEvent.MetalEvent->release();
 }
 	
 #pragma mark - Public Command Buffer Mutators -
@@ -116,7 +126,7 @@ FMetalCommandBuffer* FMetalCommandQueue::CreateCommandBuffer(void)
     
     CmdBufferDesc->release();
                                                            
-    FMetalCommandBuffer* CommandBuffer = new FMetalCommandBuffer(CmdBuffer);
+    FMetalCommandBuffer* CommandBuffer = new FMetalCommandBuffer(CmdBuffer, *this);
     
 	INC_DWORD_STAT(STAT_MetalCommandBufferCreatedPerFrame);
 	return CommandBuffer;
@@ -212,3 +222,17 @@ void FMetalCommandQueue::InsertDebugCaptureBoundary(void)
 {
 	CommandQueue->insertDebugCaptureBoundary();
 }
+
+#if RHI_NEW_GPU_PROFILER
+UE::RHI::GPUProfiler::FQueue FMetalCommandQueue::GetProfilerQueue() const
+{
+	UE::RHI::GPUProfiler::FQueue Queue;
+	Queue.GPU = 0;
+	Queue.Index = 0;
+
+	// TODO - Carl: Multiple queues
+	Queue.Type = UE::RHI::GPUProfiler::FQueue::EType::Graphics;
+	
+	return Queue;
+}
+#endif

@@ -13,6 +13,7 @@
 #include "MetalProfiler.h"
 #include "MetalShaderResources.h"
 #include "MetalStateCache.h"
+#include "MetalRHIContext.h"
 
 const uint32 EncoderRingBufferSize = 1024 * 1024;
 
@@ -249,7 +250,7 @@ void FMetalCommandEncoder::StartCommandBuffer(void)
 			CommandBuffer->GetMTLCmdBuffer()->setLabel(DebugGroups.Last());
 		}
 		
-	#if ENABLE_METAL_GPUPROFILE
+	#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
 		FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
 		if (Profiler)
 		{
@@ -259,7 +260,7 @@ void FMetalCommandEncoder::StartCommandBuffer(void)
 	}
 }
 	
-void FMetalCommandEncoder::EndCommandBuffer()
+void FMetalCommandEncoder::EndCommandBuffer(FMetalRHICommandContext* Context)
 {
 	check(CommandBuffer);
 	check(IsRenderCommandEncoderActive() == false
@@ -269,7 +270,7 @@ void FMetalCommandEncoder::EndCommandBuffer()
 		  && IsAccelerationStructureCommandEncoderActive() == false
 #endif // METAL_RHI_RAYTRACING
 		  );
-
+	
 	if(CommandBuffer->GetMTLCmdBuffer()->label() == nullptr && DebugGroups.Num() > 0)
 	{
 		CommandBuffer->GetMTLCmdBuffer()->setLabel(DebugGroups.Last());
@@ -287,37 +288,25 @@ void FMetalCommandEncoder::EndCommandBuffer()
 		
 		TSet<FMetalBufferPtr> NewActiveBuffers = MoveTemp(ActiveBuffers);
 		
-		FMetalCommandBufferCompletionHandler CompletionHander;
-		CompletionHander.BindLambda([&InDevice = Device, NewActiveBuffers](MTL::CommandBuffer*)
+		Context->GetContextSyncPoint()->OnCompletionCallback([&InDevice = Device, NewActiveBuffers]()
 		{
 			for (FMetalBufferPtr Buffer : NewActiveBuffers)
 			{
 				InDevice.RemoveActiveBuffer(Buffer->GetMTLBuffer(), Buffer->GetRange());
 			}
 		});
-		
-		AddCompletionHandler(CompletionHander);
 	}
 #endif
-#if ENABLE_METAL_GPUPROFILE
+	
+#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
 	CommandBufferStats->End(CommandBuffer->GetMTLCmdBuffer());
 	CommandBufferStats = nullptr;
 #endif
 	
-	CommandList.FinalizeCommandBuffer(CommandBuffer, MoveTemp(CompletionHandlers));
-	CommandBuffers.Add(CommandBuffer);
+	CommandList.FinalizeCommandBuffer(CommandBuffer);
 	
 	CommandBuffer = nullptr;
 	EncoderNum = 0;
-}
-
-TArray<FMetalCommandBuffer*> FMetalCommandEncoder::Finalize()
-{
-	EndCommandBuffer();
-	
-	TArray<FMetalCommandBuffer*> Output = MoveTemp(CommandBuffers);
-	
-	return Output;
 }
 
 #pragma mark - Public Command Encoder Accessors -
@@ -372,7 +361,7 @@ TRefCountPtr<FMetalFence> const& FMetalCommandEncoder::GetEncoderFence(void) con
 	
 #pragma mark - Public Command Encoder Mutators -
 
-void FMetalCommandEncoder::BeginRenderCommandEncoding(void)
+void FMetalCommandEncoder::BeginRenderCommandEncoding(FMetalCounterSampler* Sampler)
 {
 	check(RenderPassDesc);
 	check(CommandBuffer);
@@ -410,6 +399,11 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(void)
     // Clear Residency Cache (TODO: Move this to a separate function)
     ResourceUsage.Empty();
 
+	if(Sampler)
+	{
+		CommandBuffer->AddCounterSample(Sampler->SetupStageCounters(RenderPassDesc));
+	}
+	
     RenderCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->renderCommandEncoder(RenderPassDesc));
 	EncoderNum++;
 
@@ -430,7 +424,7 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(void)
 	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
 }
 
-void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType DispatchType)
+void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType DispatchType, FMetalCounterSampler* Sampler)
 {
 	check(CommandBuffer);
 
@@ -443,15 +437,18 @@ void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Dispatc
 	// Clear Residency Cache (TODO: Move this to a separate function)
     ResourceUsage.Empty();
 
-	if (DispatchType == MTL::DispatchTypeSerial)
+	MTL::ComputePassDescriptor* ComputePassDesc = MTL::ComputePassDescriptor::alloc()->init();
+	ComputePassDesc->setDispatchType(DispatchType);
+	
+	if(Sampler)
 	{
-        ComputeCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->computeCommandEncoder());
+		CommandBuffer->AddCounterSample(Sampler->SetupStageCounters(ComputePassDesc));
 	}
-	else
-	{
-        ComputeCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->computeCommandEncoder(DispatchType));
-	}
+	
+	ComputeCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->computeCommandEncoder(ComputePassDesc));
     
+	ComputePassDesc->release();
+	
 	EncoderNum++;
 	
 	check(!EncoderFence);
@@ -471,7 +468,7 @@ void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Dispatc
 	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
 }
 
-void FMetalCommandEncoder::BeginBlitCommandEncoding(void)
+void FMetalCommandEncoder::BeginBlitCommandEncoding(FMetalCounterSampler* Sampler)
 {
 	check(CommandBuffer);
 	check(IsRenderCommandEncoderActive() == false && IsComputeCommandEncoderActive() == false && IsBlitCommandEncoderActive() == false
@@ -486,7 +483,16 @@ void FMetalCommandEncoder::BeginBlitCommandEncoding(void)
 		CommandEncoderFence.FenceResources = MoveTemp(TransitionedResources);
 	}
 	
-    BlitCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->blitCommandEncoder());
+	MTL::BlitPassDescriptor* BlitPassDesc = MTL::BlitPassDescriptor::alloc()->init();
+	
+	if(Sampler)
+	{
+		CommandBuffer->AddCounterSample(Sampler->SetupStageCounters(BlitPassDesc));
+	}
+	
+    BlitCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->blitCommandEncoder(BlitPassDesc));
+	
+	BlitPassDesc->release();
 	
 	EncoderNum++;
 	
@@ -539,16 +545,6 @@ void FMetalCommandEncoder::BeginAccelerationStructureCommandEncoding(void)
 	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
 }
 #endif // METAL_RHI_RAYTRACING
-
-void FMetalCommandEncoder::SplitCommandBuffers()
-{
-	if(IsAnyCommandEncoderActive())
-	{
-		EndEncoding();
-	}
-	EndCommandBuffer();
-	StartCommandBuffer();	
-}
 
 TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding(void)
 {
@@ -706,23 +702,6 @@ TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding(void)
 	}
 	
     return Fence;
-}
-
-void FMetalCommandEncoder::InsertCommandBufferFence(TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe>& Fence, FMetalCommandBufferCompletionHandler Handler)
-{
-	check(CommandBuffer);
-	
-	Fence = CommandBuffer->GetCompletionFence();
-	
-	if (Handler.IsBound())
-	{
-		AddCompletionHandler(Handler);
-	}
-}
-
-void FMetalCommandEncoder::AddCompletionHandler(FMetalCommandBufferCompletionHandler& Handler)
-{
-	CompletionHandlers.Add(Handler);
 }
 
 void FMetalCommandEncoder::UpdateFence(FMetalFence* Fence)

@@ -9,6 +9,7 @@
 #include "MetalRHIPrivate.h"
 #include "BoundShaderStateCache.h"
 #include "MetalShaderResources.h"
+#include "MetalSubmission.h"
 #include "ShaderCodeArchive.h"
 #include "Templates/TypeHash.h"
 
@@ -559,38 +560,19 @@ public:
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
 
-class FMetalCommandBufferFence
-{
-public:
-    bool Wait(uint32_t TimeInterval) const;
-    void Insert(MTLCommandBufferPtr CmdBuffer);
-    
-private:
-    void Signal(const MTL::CommandBuffer* CmdBuffer);
-    
-    FEventRef Condition { EEventMode::ManualReset };
-    MTLCommandBufferPtr CmdBuffer;
-};
-
 class FMetalGPUFence final : public FRHIGPUFence
 {
 public:
-	FMetalGPUFence(FName InName)
-		: FRHIGPUFence(InName)
-	{}
+	FMetalGPUFence(FName InName);
 
-	~FMetalGPUFence()
-	{}
-
-	void Clear() override;
-	bool Poll() const override;
-	void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
-
-	void Write_TopOfPipe(FRHICommandListBase& RHICmdList);
+	virtual void Clear() override;
+	virtual bool Poll() const override;
+	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 private:
-	FGraphEventRef Event;
-    TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> Fence = nullptr;
+	FMetalSyncPointRef SyncPoint;
+	
+	friend class FMetalDynamicRHI;
 };
 
 class FMetalShaderLibrary;

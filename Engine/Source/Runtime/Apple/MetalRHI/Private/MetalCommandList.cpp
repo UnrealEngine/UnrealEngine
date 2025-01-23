@@ -205,36 +205,14 @@ void FMetalCommandList::HandleMetalCommandBufferFailure(MTL::CommandBuffer* Comp
 	}
 }
 
-void FMetalCommandList::FinalizeCommandBuffer(FMetalCommandBuffer* Buffer, TArray<FMetalCommandBufferCompletionHandler> CompletionHandlers)
+void FMetalCommandList::FinalizeCommandBuffer(FMetalCommandBuffer* Buffer)
 {
+#if RHI_NEW_GPU_PROFILER == 0
 	check(Buffer);
 	
-	FMetalCommandBufferTimer& Timer = FMetalGPUProfiler::GetFrameBufferTimer();
+	FMetalCommandBufferTimer& Timer = FMetalCommandBufferTimer::GetFrameBufferTimer();
 	Timer.Submit();
 	
-	MTL::HandlerFunction CompletionHandler = [CompletionHandlers, &InDevice = CommandQueue.GetDevice(), &FrameBufferTimer = Timer, Buffer](MTL::CommandBuffer* CompletedBuffer)
-	{
-		if (CompletedBuffer->status() == MTL::CommandBufferStatusError)
-		{
-			HandleMetalCommandBufferFailure(CompletedBuffer);
-		}
-		if (CompletionHandlers.Num())
-		{
-			for (FMetalCommandBufferCompletionHandler Handler : CompletionHandlers)
-			{
-				Handler.Execute(CompletedBuffer);
-			}
-		}
-
-		if (CompletedBuffer->status() == MTL::CommandBufferStatusCompleted)
-		{
-			FrameBufferTimer.AddTiming({CompletedBuffer->GPUStartTime(), CompletedBuffer->GPUEndTime()});
-		}
-		
-		InDevice.RemoveInflightCommandBuffer(CompletedBuffer);
-	};
-	
-	Buffer->GetMTLCmdBuffer()->addCompletedHandler(CompletionHandler);
-	
-	CommandQueue.GetDevice().AddInflightCommandBuffer(Buffer->GetMTLCmdBuffer().get());
+	Buffer->SetTimer(&Timer);
+#endif
 }

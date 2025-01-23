@@ -496,12 +496,14 @@ void FMetalViewport::Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync
 					}
 #endif
 					
+					FMetalRHICommandContext& Context = *static_cast<FMetalRHICommandContext*>(FMetalDynamicRHI::Get().RHIGetDefaultContext());
+					FMetalCommandBuffer* CurrentCommandBuffer = Context.GetCurrentCommandBuffer();
+					
 					if (DrawableTexture && (InDisplayID == 0 || !bIsInLiveResize))
 					{
-						FMetalCommandBuffer* CurrentCommandBuffer = CommandQueue.CreateCommandBuffer();
 						check(CurrentCommandBuffer);
 						
-#if ENABLE_METAL_GPUPROFILE
+#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
 						FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
 						FMetalCommandBufferStats* Stats = Profiler->AllocateCommandBuffer(CurrentCommandBuffer->GetMTLCmdBuffer(), 0);
 #endif
@@ -548,7 +550,9 @@ void FMetalViewport::Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync
 							dispatch_semaphore_signal(FrameSemaphore);
 							dispatch_release(FrameSemaphore);
 							
-							FMetalGPUProfiler::RecordPresent(cmd_buf);
+#if RHI_NEW_GPU_PROFILER == 0
+							FMetalCommandBufferTimer::RecordPresent(cmd_buf);
+#endif
 							LocalDrawable->release();
 #if PLATFORM_MAC
 							MainThreadCall(^{
@@ -582,8 +586,11 @@ void FMetalViewport::Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync
                             }
                         }
 #endif // PLATFORM_MAC
-                        METAL_GPUPROFILE(Stats->End(CurrentCommandBuffer->GetMTLCmdBuffer()));
-                        CommandQueue.CommitCommandBuffer(CurrentCommandBuffer);
+						
+						TArray<FMetalPayload*> Payloads;
+						Context.Finalize(Payloads);
+
+						FMetalDynamicRHI::Get().SubmitPayloads(MoveTemp(Payloads));
 						
 						// Wait for the frame semaphore
 						dispatch_semaphore_wait(Device.GetFrameSemaphore(), DISPATCH_TIME_FOREVER);
@@ -708,12 +715,9 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 					}
 				}
 				
-				TArray<FMetalCommandBuffer*> Buffers = Context.Finalize();
-				check(Buffers.Num() > 0);
-				
 				// We need to attach the completion handler and the present signal to the final
 				// command buffer
-				FMetalCommandBuffer* FinalCommandBuffer = Buffers.Last();
+				FMetalCommandBuffer* FinalCommandBuffer = Context.GetCurrentCommandBuffer();;
 				
 #if ENABLE_METAL_GPUPROFILE
 				FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
@@ -728,7 +732,7 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 						dispatch_semaphore_signal(FrameSemaphore);
 						dispatch_release(FrameSemaphore);
 						
-						FMetalGPUProfiler::RecordPresent(cmd_buf);
+						FMetalCommandBufferTimer::RecordPresent(cmd_buf);
 					};
 					FinalCommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
 				}
@@ -738,10 +742,11 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 
 				METAL_GPUPROFILE(Stats->End(FinalCommandBuffer->GetMTLCmdBuffer()));			
 				
-				for(FMetalCommandBuffer* Buffer : Buffers)
-				{
-					Context.GetDevice().GetCommandQueue().CommitCommandBuffer(Buffer);
-				}
+				TArray<FMetalPayload*> Payloads;
+				Context.Finalize(Payloads);
+
+				FMetalDynamicRHI::Get().SubmitPayloads(MoveTemp(Payloads));
+				
 				Context.ResetContext();
 				
 				cp_frame_end_submission(CompositorServicesFrame);
@@ -752,7 +757,7 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 		}
 	}
 	
-	FMetalGPUProfiler::ResetFrameBufferTimings();
+	FMetalCommandBufferTimer::ResetFrameBufferTimings();
 }
 #endif //PLATFORM_VISIONOS
 

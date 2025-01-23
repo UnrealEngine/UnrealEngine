@@ -3,15 +3,34 @@
 #pragma once
 
 #include "MetalRHIPrivate.h"
+#include "MetalSubmission.h"
 #include "RHI.h"
 #include "RHIFeatureLevel.h"
 #include "Containers/LockFreeList.h"
 
 class FMetalCommandBuffer;
-class FMetalCommandBufferFence;
 class FMetalCommandList;
 class FMetalFence;
 class FMetalDevice;
+struct FMetalCounterSample;
+struct FMetalBreadcrumbEvent;
+class FMetalEventNode;
+
+#if RHI_NEW_GPU_PROFILER
+class FMetalTiming
+{
+public:
+	FMetalCommandQueue& Queue;
+
+	// Timer calibration data
+	uint64 GPUFrequency = 0, GPUTimestamp = 0;
+	uint64 CPUFrequency = 0, CPUTimestamp = 0;
+
+	UE::RHI::GPUProfiler::FEventStream EventStream;
+
+	FMetalTiming(FMetalCommandQueue& Queue);
+};
+#endif
 
 /**
  * FMetalCommandQueue:
@@ -74,11 +93,51 @@ public:
 
 	/** Inserts a boundary that marks the end of a frame for the debug capture tool. */
 	void InsertDebugCaptureBoundary(void);
+	
+	struct : public TQueue<FMetalPayload*, EQueueMode::Mpsc>
+	{
+		FMetalPayload* Peek()
+		{
+			if (FMetalPayload** Result = TQueue::Peek())
+			{
+				return *Result;
+			}
 
+			return nullptr;
+		}		
+	} PendingSubmission, PendingInterrupt;
+
+	FMetalPayload* PayloadToSubmit  = nullptr;
+	
+	using FPayloadArray = TArray<FMetalPayload*>;
+
+	// Batches the current payload's command lists, returning the latest fence value signaled for this queue.
+	uint64 FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown);
+	
+	FMetalSignalEvent& GetSignalEvent()
+	{
+		return SignalEvent;
+	}
+
+	TArray<FMetalRHIRenderQuery*> TimestampQueries;
+	TArray<FMetalRHIRenderQuery*> OcclusionQueries;
+	TArray<FMetalCounterSamplePtr> CounterSamples;
+	
+#if RHI_NEW_GPU_PROFILER == 0
+	TMap<FMetalEventNode*, TArray<FMetalCounterSamplePtr>> EventSampleCounters;
+#endif
+	
+#if RHI_NEW_GPU_PROFILER
+	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
+	FMetalTiming* Timing = nullptr;
+#endif
+	
 private:
 #pragma mark - Private Member Variables -
 	FMetalDevice& Device;
 	MTL::CommandQueue* CommandQueue;
 	int32 RuntimeDebuggingLevel;
 	static NS::UInteger PermittedOptions;
+	
+	FMetalSignalEvent SignalEvent;
 };

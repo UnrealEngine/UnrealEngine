@@ -346,8 +346,12 @@ MTL::Device* GMetalDevice = nullptr;
 - (void)layoutSubviews
 {
 #if !PLATFORM_TVOS
-    auto orientation = [self.window.windowScene interfaceOrientation];
-	FIOSApplication::OrientationChanged(orientation);
+	// IOSApplication::OrientationChange calls into Slate which issues rendering commands
+	if(![IOSAppDelegate GetDelegate].bIsSuspended)
+	{
+		auto orientation = [self.window.windowScene interfaceOrientation];
+		FIOSApplication::OrientationChanged(orientation);
+	}
 #endif
 }
 

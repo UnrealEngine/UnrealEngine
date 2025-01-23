@@ -15,6 +15,7 @@
 #include "MetalResources.h"
 #include "MetalRHIContext.h"
 #include "MetalViewport.h"
+#include "MetalSubmission.h"
 
 class FMetalDevice;
 
@@ -62,6 +63,23 @@ class FMetalDynamicRHI : public FDynamicRHI
 {
 	static inline FMetalDynamicRHI* Singleton = nullptr;
 public:
+	enum class EQueueStatus
+	{
+		None = 0,
+
+		// Work was processed through the queue.
+		Processed = 1 << 0,
+
+		// The queue has further, unprocessed work.
+		Pending = 1 << 1
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EQueueStatus);
+
+	struct FProcessResult
+	{
+		EQueueStatus Status = EQueueStatus::None;
+	};
+	
 	static inline FMetalDynamicRHI& Get() { return *Singleton; }
 
 	/** Initialization constructor. */
@@ -205,6 +223,9 @@ public:
 	virtual void RHIBeginRenderQuery_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIRenderQuery* RenderQuery) override;
 	virtual void RHIEndRenderQuery_TopOfPipe  (FRHICommandListBase& RHICmdList, FRHIRenderQuery* RenderQuery) override;
 	
+	virtual void RHIBeginRenderQueryBatch_TopOfPipe(FRHICommandListBase& RHICmdList, ERenderQueryType QueryType) final override;
+	virtual void RHIEndRenderQueryBatch_TopOfPipe(FRHICommandListBase& RHICmdList, ERenderQueryType QueryType) final override;
+	
 	template <typename ...Args>
 	void DeferredDelete(Args&&... InArgs)
 	{
@@ -213,10 +234,48 @@ public:
 		ObjectsToDelete.Emplace(Forward<Args>(InArgs)...);
 	}
 	
-	void AddDeferredDeleteFence(TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> Fence);
-	void GatherDeferredDeleteObjects(TArray<FMetalDeferredDeleteObject>& DeferredDeleteObjects,
-									 TArray<TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe>>& WaitFences);
-	void ProcessDeferredDeleteQueue();
+	void SubmitCommands(TConstArrayView<struct FMetalFinalizedCommands*> Commands);
+	void SubmitPayloads(TArray<FMetalPayload*>&& Payloads);
+	
+	// Ensures all prior batched command lists have reached the MetalQueue
+	void FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& PayloadsToHandDown);
+
+	// Processes the interrupt queue on the calling thread, until the specified GraphEvent is signaled.
+	// If the GraphEvent is nullptr, processes the queue until no further progress is made.
+	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
+	
+	void ProcessPendingCommandBuffers();
+
+	// Called when the GPU has crashed. This function will not return.
+	void ProcessInterruptQueueOnGPUCrash();
+
+#if RHI_NEW_GPU_PROFILER
+	struct FMetalTimingArray : public TArray<TUniquePtr<FMetalTiming>, TInlineAllocator<GMetalMaxNumQueues>>
+	{
+		FMetalTiming* CreateNew(FMetalCommandQueue& Queue)
+		{
+			return Emplace_GetRef(MakeUnique<FMetalTiming>(Queue)).Get();
+		}
+	};
+
+	FMetalTimingArray CurrentTimingPerQueue;
+#endif
+	
+	void InitializeSubmissionPipe();
+	void ShutdownSubmissionPipe();
+	
+	// Inserts a task graph task which is executed once all previously submitted GPU work has completed (across all queues, device and adapters).
+	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FMetalPayload&)> ModifyPayloadCallback = {});
+	FGraphEventRef EopTask;
+	
+	FCriticalSection SubmissionCS;
+	FCriticalSection InterruptCS;
+
+	FProcessResult ProcessSubmissionQueue();
+	FProcessResult ProcessInterruptQueue();
+	
+	// Enumerates all queues across all devices and active adapters
+	void ForEachQueue(TFunctionRef<void(FMetalCommandQueue&)> Callback);
 
 private:
 	FMetalDevice* Device;
@@ -225,20 +284,20 @@ private:
 	TMap<uint32, FVertexDeclarationRHIRef> VertexDeclarationCache;
 	TLockFreePointerListUnordered<FMetalRHICommandContext, PLATFORM_CACHE_LINE_SIZE> MetalCommandContextPool;
 	
-	struct FDeferredDeleteData
-	{
-		TArray<FMetalDeferredDeleteObject> DeferredDeleteObjects;
-		TArray<TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe>> WaitFences;
-		bool bWaitExtraFrame = false;
-	};
-	
-	TArray<FDeferredDeleteData> DeferredDeleteQueue;
-	
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FMetalDeferredDeleteObject> ObjectsToDelete;
-	TArray<TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe>> DeferredDeleteFences;
+	
+	TArray<FMetalCommandBuffer*> CmdBuffersPendingCompletion;
 	
 #if METAL_USE_METAL_SHADER_CONVERTER
     struct IRCompiler* CompilerInstance;
 #endif
+	
+	friend class FMetalThread;
+	class FMetalThread* SubmissionThread = nullptr;
+	class FMetalThread* InterruptThread = nullptr;
+	
+	TQueue<TArray<FMetalPayload*>*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
 };
+
+ENUM_CLASS_FLAGS(FMetalDynamicRHI::EQueueStatus);

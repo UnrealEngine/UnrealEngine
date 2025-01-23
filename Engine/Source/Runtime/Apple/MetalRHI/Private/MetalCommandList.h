@@ -40,9 +40,8 @@ public:
 	/** 
 	 * Finalizes the command buffer ready for submission
 	 * @param Buffer The buffer to submit to the command-list.
-	 * @param CompletionHandlers The completion handlers that should be attached to this command-buffer.
 	 */
-	void FinalizeCommandBuffer(FMetalCommandBuffer* Buffer, TArray<FMetalCommandBufferCompletionHandler> CompletionHandlers);
+	void FinalizeCommandBuffer(FMetalCommandBuffer* Buffer);
 	
 #pragma mark - Public Command List Accessors -
 	
@@ -58,5 +57,8 @@ public:
 private:
 #pragma mark - Private Member Variables -
 	FMetalCommandQueue& CommandQueue;
+	
+#if RHI_NEW_GPU_PROFILER == 0
 	TSharedPtr<FMetalCommandBufferTiming, ESPMode::ThreadSafe> LastCompletedBufferTiming;
+#endif
 };

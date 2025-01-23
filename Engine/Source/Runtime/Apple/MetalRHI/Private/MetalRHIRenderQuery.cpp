@@ -7,6 +7,7 @@
 #include "MetalRHIRenderQuery.h"
 #include "MetalDevice.h"
 #include "MetalRHIPrivate.h"
+#include "MetalDynamicRHI.h"
 #include "MetalProfiler.h"
 #include "MetalLLM.h"
 #include "MetalCommandBuffer.h"
@@ -140,18 +141,7 @@ void FMetalQueryBufferPool::ReleaseQueryBuffer(FMetalBufferPtr Buffer)
 
 void FMetalQueryResult::Reset()
 {
-	CommandBufferFence.Reset();
 	bCompleted = false;
-}
-
-bool FMetalQueryResult::Wait(uint64 Millis)
-{
-	if (!bCompleted)
-	{
-		bCompleted = CommandBufferFence->Wait(Millis);
-		return bCompleted;
-	}
-	return true;
 }
 
 uint64 FMetalQueryResult::GetResult()
@@ -163,6 +153,83 @@ uint64 FMetalQueryResult::GetResult()
 	return 0;
 }
 
+//------------------------------------------------------------------------------
+
+#pragma mark - Metal RHI Command Context Functions -
+
+void FMetalDynamicRHI::RHIBeginRenderQuery_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIRenderQuery* RenderQuery)
+{
+	FMetalRHIRenderQuery* Query = ResourceCast(RenderQuery);
+	Query->Begin_TopOfPipe();
+
+	FDynamicRHI::RHIBeginRenderQuery_TopOfPipe(RHICmdList, RenderQuery);
+}
+
+void FMetalDynamicRHI::RHIEndRenderQuery_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIRenderQuery* RenderQuery)
+{
+	FMetalRHIRenderQuery* Query = ResourceCast(RenderQuery);
+	auto& QueryBatchData = RHICmdList.GetQueryBatchData(Query->Type);
+
+	if (QueryBatchData[0])
+	{
+		// This query belongs to a batch. Use the sync point we created earlier
+		Query->SyncPoint = static_cast<FMetalSyncPoint*>(QueryBatchData[0]);
+	}
+	else
+	{
+		// Queries issued outside of a batch use one sync point per query.
+		Query->SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+
+		RHICmdList.EnqueueLambda([SyncPoint = Query->SyncPoint](FRHICommandListBase& RHICmdList) mutable
+		{
+			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(RHICmdList);
+			Context.BatchedSyncPoints.ToSignal.Emplace(MoveTemp(SyncPoint));
+		});
+	}
+	
+	FDynamicRHI::RHIEndRenderQuery_TopOfPipe(RHICmdList, RenderQuery);
+}
+
+void FMetalDynamicRHI::RHIBeginRenderQueryBatch_TopOfPipe(FRHICommandListBase& RHICmdList, ERenderQueryType QueryType)
+{
+	auto& QueryBatchData = RHICmdList.GetQueryBatchData(QueryType);
+	FMetalSyncPointRef QuerySyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+	
+	QueryBatchData[0] = QuerySyncPoint.GetReference();
+	QuerySyncPoint->AddRef();
+}
+
+void FMetalDynamicRHI::RHIEndRenderQueryBatch_TopOfPipe(FRHICommandListBase& RHICmdList, ERenderQueryType QueryType)
+{
+	auto& QueryBatchData = RHICmdList.GetQueryBatchData(QueryType);
+	checkf(QueryBatchData[0], TEXT("A query batch for this type is not open on this command list."));
+
+	FMetalSyncPointRef SyncPoint = static_cast<FMetalSyncPoint*>(QueryBatchData[0]);
+
+	// Clear the sync point reference on the RHI command list
+	SyncPoint->Release();
+	QueryBatchData[0] = nullptr;
+
+	RHICmdList.EnqueueLambda([SyncPoint = MoveTemp(SyncPoint), QueryType](FRHICommandListBase& ExecutingCmdList)
+	{
+		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
+		Context.BatchedSyncPoints.ToSignal.Add(SyncPoint);
+	});
+}
+
+void FMetalRHICommandContext::RHIBeginRenderQuery(FRHIRenderQuery* QueryRHI)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+	FMetalRHIRenderQuery* Query = ResourceCast(QueryRHI);
+	Query->Begin(this);
+}
+
+void FMetalRHICommandContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+	FMetalRHIRenderQuery* Query = ResourceCast(QueryRHI);
+	Query->End(this);
+}
 
 //------------------------------------------------------------------------------
 
@@ -175,7 +242,6 @@ FMetalRHIRenderQuery::FMetalRHIRenderQuery(FMetalDevice& MetalDevice, ERenderQue
 	, Buffer{}
 	, Result{0}
 	, bAvailable{false}
-	, QueryWrittenEvent(nullptr)
 {
 	// void
 }
@@ -184,12 +250,6 @@ FMetalRHIRenderQuery::~FMetalRHIRenderQuery()
 {
 	Buffer.SourceBuffer.SafeRelease();
 	Buffer.Offset = 0;
-	
-	if(QueryWrittenEvent != nullptr)
-	{
-		FPlatformProcess::ReturnSynchEventToPool(QueryWrittenEvent);
-		QueryWrittenEvent = nullptr;
-	}
 }
 
 void FMetalRHIRenderQuery::Begin_TopOfPipe()
@@ -203,20 +263,14 @@ void FMetalRHIRenderQuery::End_TopOfPipe()
 	if (Type == RQT_AbsoluteTime)
 	{
 		Buffer.Reset();
-		if(QueryWrittenEvent)
-		{
-			QueryWrittenEvent->Reset();
-		}
 	}
 	bAvailable = false;
 }
 
-void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context, TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> const& BatchFence)
+void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context)
 {
-	Buffer.CommandBufferFence.Reset();
 	Buffer.SourceBuffer.SafeRelease();
 	Buffer.Offset = 0;
-	Buffer.bBatchFence = false;
 
 	Result = 0;
 	bAvailable = false;
@@ -236,15 +290,6 @@ void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context, TSharedPtr<FM
 			else
 			{
 				Context->GetStateCache().SetVisibilityResultMode(MTL::VisibilityResultModeBoolean, Buffer.Offset);
-			}
-			if (BatchFence.IsValid())
-			{
-				Buffer.CommandBufferFence = BatchFence;
-				Buffer.bBatchFence = true;
-			}
-			else
-			{
-				Buffer.CommandBufferFence = MakeShareable(new FMetalCommandBufferFence);
 			}
 			break;
 		}
@@ -267,14 +312,8 @@ void FMetalRHIRenderQuery::End(FMetalRHICommandContext* Context)
 		case RQT_Occlusion:
 		{
 			// switch back to non-occlusion rendering
-			check(Buffer.CommandBufferFence.IsValid());
 			Context->GetStateCache().SetVisibilityResultMode(MTL::VisibilityResultModeDisabled, 0);
-
-			// For unique, unbatched, queries insert the fence now
-			if (!Buffer.bBatchFence)
-			{
-				Context->InsertCommandBufferFence(Buffer.CommandBufferFence, FMetalCommandBufferCompletionHandler());
-			}
+			Context->GetCurrentCommandBuffer()->OcclusionQueries.Add(this);
 			break;
 		}
 		case RQT_AbsoluteTime:
@@ -285,57 +324,12 @@ void FMetalRHIRenderQuery::End(FMetalRHICommandContext* Context)
 			Buffer.SourceBuffer.SafeRelease();
 			Buffer.Offset = 0;
 			Buffer.bCompleted = false;
-			Buffer.bBatchFence = false;
-			TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> CommandBufferFence = MakeShareable(new FMetalCommandBufferFence);
-
 			Result = 0;
 			bAvailable = false;
-
-			if(QueryWrittenEvent == nullptr)
-			{
-				QueryWrittenEvent = FPlatformProcess::GetSynchEventFromPool(true);
-				check(QueryWrittenEvent != nullptr);
-			}
-			else
-			{
-				QueryWrittenEvent->Reset();
-			}
-
-			// Insert the fence to wait on the current command buffer
-            FMetalCommandBufferCompletionHandler Handler;
-            Handler.BindLambda([this](MTL::CommandBuffer* CmdBuffer)
-			{
-				Result = 0;
-				
-                // If there are no commands in the command buffer then this can be zero
-                // In this case GPU start time is also not correct - we need to fall back standard behaviour
-                // Only seen empty command buffers at the very end of a frame
-                if (IsRHIDeviceApple())
-                {
-                    Result = uint64(CmdBuffer->GPUEndTime() - CmdBuffer->GPUStartTime()) * 1000;
-                }
-                else
-                {
-                    Result = uint64((CmdBuffer->GPUEndTime() / 1000.0) / FPlatformTime::GetSecondsPerCycle64());
-                }
-				
-				if(Result == 0)
-				{
-					Result = (FPlatformTime::ToMilliseconds64(mach_absolute_time()) * 1000.0);
-				}
-
-				if(QueryWrittenEvent != nullptr)
-				{
-					QueryWrittenEvent->Trigger();
-				}
-				
-				this->Release();
-			});
-
-			Context->InsertCommandBufferFence(CommandBufferFence, Handler);
-			Buffer.CommandBufferFence = CommandBufferFence;
 			
-			Context->SplitCommandBuffers();
+			CommandBuffer = Context->GetCurrentCommandBuffer();
+			
+			CommandBuffer->TimestampQueries.Add(this);
             
 			break;
 		}
@@ -351,65 +345,19 @@ bool FMetalRHIRenderQuery::GetResult(uint64& OutNumPixels, bool bWait, uint32 GP
 {
 	if (!bAvailable)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_RenderQueryResultTime);
-
-		bool bOK = false;
-
-		bool const bCmdBufferIncomplete = !Buffer.bCompleted;
-
-		// timer queries are used for Benchmarks which can stall a bit more
-		uint64 WaitMS = (Type == RQT_AbsoluteTime) ? 30000 : 500;
-		if (bWait)
+		if (!SyncPoint->IsComplete())
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-			
-			// RHI thread *must* be flushed at this point if the internal handles we rely upon are not yet valid.
-			if (!Buffer.CommandBufferFence.IsValid())
+			if (bWait)
 			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+				SyncPoint->Wait();
 			}
-
+			else
 			{
-				FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUQuery);
-				bOK = Buffer.Wait(WaitMS);
-			}
-
-			// Result is written in one of potentially many command buffer completion handlers
-			// But the command buffer wait above may return before the query completion handler fires
-			// We need to wait here until that has happenned, also make sure the command buffer actually completed due to timeout
-			if (bOK && (Type == RQT_AbsoluteTime) && QueryWrittenEvent != nullptr)
-			{
-				QueryWrittenEvent->Wait();
-			}
-
-			// Never wait for a failed signal again.
-			bAvailable = Buffer.bCompleted;
-		}
-		else
-		{
-			if(Buffer.CommandBufferFence.IsValid())
-			{
-				bOK = Buffer.Wait(0);
+				return false;
 			}
 		}
-
-		if (bOK == false)
-		{
-			OutNumPixels = 0;
-			UE_CLOG(bWait, LogMetal, Display, TEXT("Timed out while waiting for GPU to catch up. (%llu ms)"), WaitMS);
-			return false;
-		}
-
-		if (Type == RQT_Occlusion)
-		{
-			Result = Buffer.GetResult();
-		}
-
-		Buffer.SourceBuffer.SafeRelease();
 	}
 
-	// at this point, we are ready to read the value!
 	OutNumPixels = Result;
-
 	return true;
 }

@@ -37,6 +37,7 @@
 #include <AVFoundation/AVAudioSession.h>
 #import <AVFoundation/AVFoundation.h>
 #include "HAL/IConsoleManager.h"
+#include "RHICommandList.h"
 
 #if WITH_ACCESSIBILITY
 #include "IOS/Accessibility/IOSAccessibilityCache.h"
@@ -1393,6 +1394,11 @@ static void HandleUniversalLink(const FString& UniversalLink)
 #if !PLATFORM_TVOS &&!PLATFORM_VISIONOS
 	// get the interface orientation
 	
+	if(GIsSuspended)
+	{
+		return;
+	}
+	
 	NSLog(@"didRotate orientation = %d", (int)[self.Window.windowScene interfaceOrientation]);
 	
     UIInterfaceOrientation Orientation = [self.Window.windowScene interfaceOrientation];
@@ -1527,6 +1533,17 @@ FCriticalSection RenderSuspend;
     [self ToggleAudioSession:false];
 #endif
     
+	FGraphEventRef RTBlockTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+		if (!RHICmdList.Bypass()) 
+		{
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+		}
+	}, TStatId(), NULL, ENamedThreads::GetRenderThread());
+
+	RTBlockTask->Wait();
+	
     RenderSuspend.TryLock();
     if (FTaskGraphInterface::IsRunning())
     {
@@ -1587,6 +1604,7 @@ FCriticalSection RenderSuspend;
 {
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
+
 	/*
 	 Called as part of the transition from the background to the inactive state; here you can undo many of the changes made on entering the background.
 	 */

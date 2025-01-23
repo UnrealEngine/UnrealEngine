@@ -747,46 +747,6 @@ void FMetalUnorderedAccessView::ClearUAV(TRHICommandList_RecursiveHazardous<FMet
     }
 }
 
-bool FMetalCommandBufferFence::Wait(uint32_t TimeIntervalMs) const
-{
-    check(CmdBuffer);
-
-    bool bFinished = false;
-    
-    if(TimeIntervalMs == MAX_uint32)
-    {
-        bFinished = Condition->Wait();
-    }
-    else
-    {
-        bFinished = Condition->Wait((uint32_t)TimeIntervalMs);
-    }
-    
-    return bFinished;
-}
-
-void FMetalCommandBufferFence::Insert(MTLCommandBufferPtr CommandBuffer)
-{
-    check(CommandBuffer);
-    check(CmdBuffer.get() == nullptr);
-    
-    CmdBuffer = CommandBuffer;
-    
-    Condition->Reset();
-    
-    MTL::HandlerFunction CommandBufferCompletionHandler = [&](MTL::CommandBuffer*)
-    {
-        Condition->Trigger();
-    };
-    
-    CmdBuffer->addCompletedHandler(CommandBufferCompletionHandler);
-}
-
-void FMetalCommandBufferFence::Signal(const MTL::CommandBuffer* CommandBuffer)
-{
-    Condition->Trigger();
-}
-
 void FMetalRHICommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* DestinationStagingBufferRHI, uint32 Offset, uint32 NumBytes)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
@@ -814,66 +774,52 @@ void FMetalRHICommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI
     CopyFromBufferToBuffer(SourceBuffer->GetCurrentBuffer(), Offset, ReadbackBuffer, 0, NumBytes);
 }
 
+FMetalGPUFence::FMetalGPUFence(FName InName)
+	: FRHIGPUFence(InName)
+{
+}
+
 void FMetalGPUFence::Clear()
 {
-	Event = nullptr;
+	SyncPoint = nullptr;
 }
 
 bool FMetalGPUFence::Poll() const
 {
-	if (!Event || !Event->IsComplete())
+	bool bHasAnySyncPoint = false;
+	
+	if (!SyncPoint || !SyncPoint->IsComplete())
+	{
 		return false;
-
-	return Fence->Wait(0);
+	}
+	
+	return true;
 }
 
 void FMetalGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
-	if (!Event)
-		return;
-
-	// The event is signalled when the RHI thread has updated the Fence field.
-	bool bDispatched = false;
-	if (!Event->IsComplete())
+	if (SyncPoint && !SyncPoint->IsComplete())
 	{
-		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-		bDispatched = true;
-
-		Event->Wait();
+		SyncPoint->Wait();
 	}
-
-	// Now that we have the correct Fence, wait on it.
-	if (!Fence->Wait(0))
-	{
-		if (!bDispatched)
-		{
-			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-		}
-
-		Fence->Wait(MAX_uint32);
-	}
-}
-
-void FMetalGPUFence::Write_TopOfPipe(FRHICommandListBase& RHICmdList)
-{
-	Event = FGraphEvent::CreateGraphEvent();
-
-	RHICmdList.EnqueueLambda([this, Event = Event](FRHICommandListBase& ExecutingCmdList)
-	{
-		MTL_SCOPED_AUTORELEASE_POOL;
-
-		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
-
-		Fence = Context.GetCurrentCommandBuffer()->GetCompletionFence();
-		check(Fence);
-
-		Event->DispatchSubsequents();
-	});
 }
 
 void FMetalDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
 {
-	ResourceCast(FenceRHI)->Write_TopOfPipe(RHICmdList);
+	FMetalGPUFence* Fence = ResourceCast(FenceRHI);
+	check(Fence);
+
+	checkf(Fence->SyncPoint == nullptr, TEXT("The fence for the current GPU node has already been issued."));
+	Fence->SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+
+	Fence->NumPendingWriteCommands.Increment();
+	RHICmdList.EnqueueLambda([Fence, SyncPoint = Fence->SyncPoint](FRHICommandListBase& CmdList)
+	{
+		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(CmdList);
+		Context.SignalSyncPoint(SyncPoint);
+
+		Fence->NumPendingWriteCommands.Decrement();
+	});
 }
 
 void FMetalRHICommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)

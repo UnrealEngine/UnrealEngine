@@ -62,10 +62,130 @@ int64 volatile GMetalGPUWorkTime = 0;
 int64 volatile GMetalGPUIdleTime = 0;
 int64 volatile GMetalPresentTime = 0;
 
+#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
+FMetalBreadcrumbProfiler* FMetalBreadcrumbProfiler::Instance = nullptr;
+#endif
+
 void WriteString(FArchive* OutputFile, const char* String)
 {
 	OutputFile->Serialize((void*)String, sizeof(ANSICHAR)*FCStringAnsi::Strlen(String));
 }
+
+#if RHI_NEW_GPU_PROFILER == 0
+
+void FMetalCommandBufferTimer::AddTiming(FMetalCommandBufferTiming Timing)
+{
+	FScopeLock Lock(&Mutex);
+	Counter--;
+	Timings.Add(Timing);
+	
+	if(Counter == 0 && bFrameEnded)
+	{
+		RecordFrame();
+	}
+}
+
+void FMetalCommandBufferTimer::FrameEnd()
+{
+	FScopeLock Lock(&Mutex);
+	bFrameEnded = true;
+	
+	if(Counter == 0)
+	{
+		RecordFrame();
+	}
+}
+
+void FMetalCommandBufferTimer::RecordFrame()
+{
+	Timings.Sort();
+	
+	FMetalCommandBufferTiming LastBufferTiming;
+	const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
+
+	double RunningFrameTimeSeconds = 0.0;
+	uint64 FrameStartGPUCycles = 0;
+	uint64 FrameEndGPUCycles = 0;
+
+	CFTimeInterval FirstStartTime = 0.0;
+
+	// Add the timings excluding any overlapping time
+	for (const FMetalCommandBufferTiming& Timing : Timings)
+	{
+		if (FirstStartTime == 0.0)
+		{
+			FirstStartTime = Timing.StartTime;
+			LastBufferTiming = Timing;
+		}
+		
+		// Only process if the previous buffer finished before the end of this one
+		if (LastBufferTiming.EndTime < Timing.EndTime)
+		{
+			// Check if the end of the previous buffer finished before the start of this one
+			if (LastBufferTiming.EndTime > Timing.StartTime)
+			{
+				// Segment from end of last buffer to end of current
+				RunningFrameTimeSeconds += Timing.EndTime - LastBufferTiming.EndTime;
+			}
+			else
+			{
+				// Full timing of this buffer
+				RunningFrameTimeSeconds += Timing.EndTime - Timing.StartTime;
+			}
+
+			LastBufferTiming = Timing;
+		}
+	}
+	
+	FrameStartGPUCycles = FirstStartTime * CyclesPerSecond;
+	FrameEndGPUCycles = LastBufferTiming.EndTime * CyclesPerSecond;
+	
+	uint64 FrameGPUTimeCycles = uint64(CyclesPerSecond * RunningFrameTimeSeconds);
+	FPlatformAtomics::AtomicStore_Relaxed((int32*)&GGPUFrameTime, int32(FrameGPUTimeCycles));
+	
+#if STATS
+	FPlatformAtomics::AtomicStore_Relaxed(&GMetalGPUWorkTime, FrameGPUTimeCycles);
+	int64 FrameIdleTimeCycles = int64(FrameEndGPUCycles - FrameStartGPUCycles - FrameGPUTimeCycles);
+	FPlatformAtomics::AtomicStore_Relaxed(&GMetalGPUIdleTime, FrameIdleTimeCycles);
+#endif //STATS
+	
+	FMetalDynamicRHI::Get().DeferredDelete([InTimer=this](){
+		delete InTimer;
+	});
+}
+
+void FMetalCommandBufferTimer::RecordPresent(MTL::CommandBuffer* CommandBuffer)
+{
+	const CFTimeInterval GpuStartTimeSeconds = CommandBuffer->GPUStartTime();
+	const CFTimeInterval GpuEndTimeSeconds = CommandBuffer->GPUStartTime();
+	const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
+	uint64 StartTimeCycles = uint64(GpuStartTimeSeconds * CyclesPerSecond);
+	uint64 EndTimeCycles = uint64(GpuEndTimeSeconds * CyclesPerSecond);
+	int64 Time = int64(EndTimeCycles - StartTimeCycles);
+	FPlatformAtomics::AtomicStore_Relaxed(&GMetalPresentTime, Time);
+}
+// END WARNING
+
+void FMetalCommandBufferTimer::ResetFrameBufferTimings()
+{
+	if(Timer)
+	{
+		Timer->FrameEnd();
+	}
+	
+	Timer = new FMetalCommandBufferTimer();
+}
+
+FMetalCommandBufferTimer& FMetalCommandBufferTimer::GetFrameBufferTimer()
+{
+	if(!Timer)
+	{
+		Timer = new FMetalCommandBufferTimer();
+	}
+	return *Timer;
+}
+
+FMetalCommandBufferTimer* FMetalCommandBufferTimer::Timer = nullptr;
 
 void FMetalGPUTiming::PlatformStaticInitialize(void* UserData)
 {
@@ -92,6 +212,7 @@ FMetalEventNode::~FMetalEventNode()
 
 float FMetalEventNode::GetTiming()
 {
+	SyncPoint->Wait();
 	return FPlatformTime::ToSeconds(EndTime - StartTime);
 }
 
@@ -103,36 +224,9 @@ void FMetalEventNode::StartTiming()
 	Context.StartTiming(this);
 }
 
-FMetalCommandBufferCompletionHandler FMetalEventNode::Start(void)
-{
-    FMetalCommandBufferCompletionHandler Block;
-    Block.BindLambda([this](MTL::CommandBuffer* CompletedBuffer)
-	{
-		const CFTimeInterval GpuTimeSeconds = CompletedBuffer->GPUStartTime();
-		const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
-		StartTime = GpuTimeSeconds * CyclesPerSecond;
-	});
-	
-    return Block;
-}
-
-
 void FMetalEventNode::StopTiming()
 {
 	Context.EndTiming(this);
-}
-
-FMetalCommandBufferCompletionHandler FMetalEventNode::Stop(void)
-{
-    FMetalCommandBufferCompletionHandler Block;
-    Block.BindLambda([this](MTL::CommandBuffer* CompletedBuffer)
-	{
-		// This is still used by ProfileGPU
-		const CFTimeInterval GpuTimeSeconds = CompletedBuffer->GPUEndTime();
-		const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
-		EndTime = GpuTimeSeconds * CyclesPerSecond;
-	});
-	return Block;
 }
 
 bool MetalGPUProfilerIsInSafeThread()
@@ -172,39 +266,6 @@ FGPUProfilerEventNode* FMetalGPUProfiler::CreateEventNode(const TCHAR* InName, F
 	return nullptr;
 #endif
 }
-
-void FMetalCommandBufferTimer::AddTiming(FMetalCommandBufferTiming Timing)
-{
-	FScopeLock Lock(&Mutex);
-	Counter--;
-	Timings.Add(Timing);
-	
-	if(Counter == 0 && bFrameEnded)
-	{
-		RecordFrame();
-	}
-}
-
-void FMetalCommandBufferTimer::FrameEnd()
-{
-	FScopeLock Lock(&Mutex);
-	
-	bFrameEnded = true;
-	
-	if(Counter == 0)
-	{
-		RecordFrame();
-	}
-}
-
-void FMetalCommandBufferTimer::RecordFrame()
-{
-	Timings.Sort();
-	FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
-	Profiler->RecordFrame(*this);
-}
-
-FMetalCommandBufferTimer* FMetalGPUProfiler::Timer = nullptr;
 
 void FMetalGPUProfiler::Cleanup()
 {
@@ -266,7 +327,7 @@ void FMetalGPUProfiler::EndFrame()
 	
 	if(CurrentEventNodeFrame)
 	{
-		Context.GetDevice().WaitForGPUIdle();
+		GDynamicRHI->RHIBlockUntilGPUIdle();
 		
 		CurrentEventNodeFrame->EndFrame();
 		
@@ -283,99 +344,6 @@ void FMetalGPUProfiler::EndFrame()
 		delete CurrentEventNodeFrame;
 		CurrentEventNodeFrame = NULL;
 	}
-}
-
-// WARNING:
-// All these recording functions MUST be called from within scheduled/completion handlers.
-// Ordering is enforced by libdispatch so calling these outside of that context WILL result in
-// incorrect values.
-void FMetalGPUProfiler::RecordFrame(FMetalCommandBufferTimer& InTimer)
-{
-	FMetalCommandBufferTiming LastBufferTiming;
-	const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
-
-	double RunningFrameTimeSeconds = 0.0;
-	uint64 FrameStartGPUCycles = 0;
-	uint64 FrameEndGPUCycles = 0;
-
-	const TArray<FMetalCommandBufferTiming>& Timings = InTimer.GetTimings();
-
-	CFTimeInterval FirstStartTime = 0.0;
-
-	// Add the timings excluding any overlapping time
-	for (const FMetalCommandBufferTiming& Timing : Timings)
-	{
-		if (FirstStartTime == 0.0)
-		{
-			FirstStartTime = Timing.StartTime;
-			LastBufferTiming = Timing;
-		}
-		
-		// Only process if the previous buffer finished before the end of this one
-		if (LastBufferTiming.EndTime < Timing.EndTime)
-		{
-			// Check if the end of the previous buffer finished before the start of this one
-			if (LastBufferTiming.EndTime > Timing.StartTime)
-			{
-				// Segment from end of last buffer to end of current
-				RunningFrameTimeSeconds += Timing.EndTime - LastBufferTiming.EndTime;
-			}
-			else
-			{
-				// Full timing of this buffer
-				RunningFrameTimeSeconds += Timing.EndTime - Timing.StartTime;
-			}
-
-			LastBufferTiming = Timing;
-		}
-	}
-	
-	FrameStartGPUCycles = FirstStartTime * CyclesPerSecond;
-	FrameEndGPUCycles = LastBufferTiming.EndTime * CyclesPerSecond;
-    
-	uint64 FrameGPUTimeCycles = uint64(CyclesPerSecond * RunningFrameTimeSeconds);
-	FPlatformAtomics::AtomicStore_Relaxed((int32*)&GGPUFrameTime, int32(FrameGPUTimeCycles));
-	
-#if STATS
-	FPlatformAtomics::AtomicStore_Relaxed(&GMetalGPUWorkTime, FrameGPUTimeCycles);
-	int64 FrameIdleTimeCycles = int64(FrameEndGPUCycles - FrameStartGPUCycles - FrameGPUTimeCycles);
-	FPlatformAtomics::AtomicStore_Relaxed(&GMetalGPUIdleTime, FrameIdleTimeCycles);
-#endif //STATS
-}
-
-void FMetalGPUProfiler::RecordPresent(MTL::CommandBuffer* CommandBuffer)
-{
-	const CFTimeInterval GpuStartTimeSeconds = CommandBuffer->GPUStartTime();
-    const CFTimeInterval GpuEndTimeSeconds = CommandBuffer->GPUStartTime();
-	const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
-	uint64 StartTimeCycles = uint64(GpuStartTimeSeconds * CyclesPerSecond);
-	uint64 EndTimeCycles = uint64(GpuEndTimeSeconds * CyclesPerSecond);
-	int64 Time = int64(EndTimeCycles - StartTimeCycles);
-	FPlatformAtomics::AtomicStore_Relaxed(&GMetalPresentTime, Time);
-}
-// END WARNING
-
-
-void FMetalGPUProfiler::ResetFrameBufferTimings()
-{
-	if(Timer)
-	{
-		Timer->FrameEnd();
-		FMetalDynamicRHI::Get().DeferredDelete([InTimer=Timer](){
-			delete InTimer;
-		});
-	}
-	
-	Timer = new FMetalCommandBufferTimer();
-}
-
-FMetalCommandBufferTimer& FMetalGPUProfiler::GetFrameBufferTimer()
-{
-	if(!Timer)
-	{
-		Timer = new FMetalCommandBufferTimer();
-	}
-	return *Timer;
 }
 
 IMetalStatsScope::~IMetalStatsScope()
@@ -664,34 +632,42 @@ void FMetalProfiler::EndFrame()
 
 void FMetalProfiler::EncodeDraw(FMetalCommandBufferStats* CmdBufStats, char const* DrawCall, uint32 RHIPrimitives, uint32 RHIVertices, uint32 RHIInstances)
 {
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (MetalGPUProfilerIsInSafeThread())
 	{
 		FMetalGPUProfiler::RegisterGPUWork(RHIPrimitives, RHIVertices);
 	}
+#endif
 }
 
 void FMetalProfiler::EncodeBlit(FMetalCommandBufferStats* CmdBufStats, char const* DrawCall)
 {
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (MetalGPUProfilerIsInSafeThread())
 	{
 		FMetalGPUProfiler::RegisterGPUWork(1, 1);
 	}
+#endif
 }
 
 void FMetalProfiler::EncodeBlit(FMetalCommandBufferStats* CmdBufStats, FString DrawCall)
 {
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (MetalGPUProfilerIsInSafeThread())
 	{
 		FMetalGPUProfiler::RegisterGPUWork(1, 1);
 	}
+#endif
 }
 
 void FMetalProfiler::EncodeDispatch(FMetalCommandBufferStats* CmdBufStats, char const* DrawCall)
 {
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (MetalGPUProfilerIsInSafeThread())
 	{
 		FMetalGPUProfiler::RegisterGPUWork(1, 1);
 	}
+#endif
 }
 
 FMetalCPUStats* FMetalProfiler::AddCPUStat(FString const& Name)
@@ -739,7 +715,7 @@ void FMetalProfiler::PopEvent()
 
 void FMetalProfiler::SaveTrace()
 {
-	Context.GetDevice().WaitForGPUIdle();
+	GDynamicRHI->RHIBlockUntilGPUIdle();
 	
 	{
 		FScopeLock Lock(&Mutex);
@@ -931,3 +907,36 @@ static FAutoConsoleCommand HandleMetalProfilerCmd(
 	TEXT("Starts or stops Metal profiler"),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&HandleMetalProfileCommand)
 );
+
+#endif
+
+#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
+
+void FMetalBreadcrumbProfiler::ResolveBreadcrumbTrackerStream(TArray<FMetalBreadcrumbTrackerObject>& BreadcrumbTrackerStream)
+{
+	for(FMetalBreadcrumbTrackerObject& Tracker : BreadcrumbTrackerStream)
+	{
+		switch(Tracker.Type)
+		{
+			case EMetalBreadcrumbTrackerType_Begin:
+			{
+				OnBreadcrumbBegin(Tracker.Node);
+				break;
+			}
+			case EMetalBreadcrumbTrackerType_End:
+			{	
+				OnBreadcrumbEnd(Tracker.Node);
+				break;
+			}
+			case EMetalBreadcrumbTrackerType_Encode:
+			{
+				AddSample(Tracker.CounterSample);
+				break;
+			}
+			default:
+				check(0);
+		}
+	}
+}
+
+#endif

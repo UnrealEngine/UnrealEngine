@@ -1186,10 +1186,14 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #endif
 		
 	GDynamicRHI = this;
+	
+	// Start the submission and interrupt handler threads
+	InitializeSubmissionPipe();
+	
 	GIsMetalInitialized = true;
 
 	ImmediateContext.SetProfiler(nullptr);
-#if ENABLE_METAL_GPUPROFILE
+#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
 	FMetalProfiler* Profiler = FMetalProfiler::CreateProfiler(ImmediateContext);
 	ImmediateContext.SetProfiler(Profiler);
 	
@@ -1216,6 +1220,9 @@ FMetalDynamicRHI::~FMetalDynamicRHI()
 {
 	check(IsInGameThread() && IsInRenderingThread());
 	
+	RHIBlockUntilGPUIdle();
+	ShutdownSubmissionPipe();
+	
 	GIsMetalInitialized = false;
 	GIsRHIInitialized = false;
 
@@ -1226,7 +1233,7 @@ FMetalDynamicRHI::~FMetalDynamicRHI()
     IRCompilerDestroy(CompilerInstance);
 #endif
 
-#if ENABLE_METAL_GPUPROFILE
+#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
 	FMetalProfiler::DestroyProfiler();
 #endif
 }
@@ -1257,10 +1264,12 @@ void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;
 
-		FMetalGPUProfiler::ResetFrameBufferTimings();
 		
+#if RHI_NEW_GPU_PROFILER == 0
+		FMetalCommandBufferTimer::ResetFrameBufferTimings();
 #if ENABLE_METAL_GPUPROFILE
 		Contexts[ERHIPipeline::Graphics]->GetProfiler()->EndFrame();
+#endif
 #endif
 
 #if METAL_RHI_RAYTRACING
@@ -1276,7 +1285,9 @@ void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 		MTL_SCOPED_AUTORELEASE_POOL;
 		
 #if ENABLE_METAL_GPUPROFILE
+#if RHI_NEW_GPU_PROFILER == 0
 		Contexts[ERHIPipeline::Graphics]->GetProfiler()->BeginFrame();
+#endif
 #endif
 	});
 }
@@ -1286,6 +1297,43 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	// increment the internal frame counter
 	Device->IncrementFrameRHIThread();
     Device->GarbageCollect();
+
+#if RHI_NEW_GPU_PROFILER	
+	// Close the previous frame's timing and start a new one
+	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
+	{
+		TArray<UE::RHI::GPUProfiler::FEventStream, TInlineAllocator<GMetalMaxNumQueues>> Streams;
+		for (auto const& Timing : OldTiming)
+		{
+			Streams.Add(MoveTemp(Timing->EventStream));
+		}
+		
+		UE::RHI::GPUProfiler::ProcessEvents(Streams);
+	};
+	
+	EnqueueEndOfPipeTask(MoveTemp(Lambda), [&](FMetalPayload& Payload)
+	{
+		// Modify the payloads the EOP task will submit to include
+		// a new timing struct and a frame boundary event.
+		Payload.Timing = CurrentTimingPerQueue.CreateNew(Payload.Queue);
+		
+		ERHIPipeline Pipeline = ERHIPipeline::Graphics;
+		
+		Payload.EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(
+			0, Args.FrameNumber
+		#if WITH_RHI_BREADCRUMBS
+			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
+		#endif
+		#if STATS
+			, Args.StatsFrame
+		#endif
+		);
+	});
+#endif
+	
+	// Pump the interrupt queue to gather completed events
+	// (required if we're not using an interrupt thread).
+	ProcessInterruptQueueUntil(nullptr);
 }
 
 #if WITH_RHI_BREADCRUMBS
@@ -1314,20 +1362,57 @@ void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcru
 	}
 
 #if ENABLE_METAL_GPUPROFILE
+#if RHI_NEW_GPU_PROFILER
+	if(!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();
+	}
+	
+	FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
+	
+	// Can't process breadcrumbs if we are within a render pass
+	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
+	{
+		FMetalBreadcrumbEvent& Event = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
+		Event.TimestampTOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb).GPUTimestampTOP;
+		*Event.TimestampTOP = 0;
+		CmdBuffer->BeginBreadcrumb(Breadcrumb);
+	}
+#else
 	if (Profiler && Profiler->IsProfilingGPU())
 	{
 		Profiler->PushEvent(GetNameStr(), FColor::White);
 	}
+#endif
 #endif
 }
 
 void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
 #if ENABLE_METAL_GPUPROFILE
+#if RHI_NEW_GPU_PROFILER
+	if(!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();	
+	}
+	
+	FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
+	
+	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
+	{
+		FMetalBreadcrumbEvent& Event = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
+		Event.TimestampBOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb).GPUTimestampBOP;
+		*Event.TimestampBOP = 0;
+		
+		CmdBuffer->EndBreadcrumb(Breadcrumb);
+	}
+	
+#else
 	if (Profiler && Profiler->IsProfilingGPU())
 	{
 		Profiler->PopEvent();
 	}
+#endif
 #endif
 
 	if (ShouldEmitBreadcrumbs())
@@ -1489,8 +1574,31 @@ uint16 FMetalDynamicRHI::RHIGetPlatformTextureMaxSampleCount()
 
 void FMetalDynamicRHI::RHIBlockUntilGPUIdle()
 {
-	Device->WaitForGPUIdle();
-	ProcessDeferredDeleteQueue();
+	// Submit a new sync point to each queue
+	TArray<FMetalPayload*> Payloads;
+	Payloads.Reserve(int32(EMetalQueueType::Count));
+
+	TArray<FMetalSyncPointRef, TInlineAllocator<(uint32)EMetalQueueType::Count>> SyncPoints;
+
+	for (uint32 QueueTypeIndex = 0; QueueTypeIndex < (uint32)EMetalQueueType::Count; ++QueueTypeIndex)
+	{
+		FMetalSyncPointRef SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+
+		FMetalPayload* Payload = new FMetalPayload(Device->GetCommandQueue((EMetalQueueType)QueueTypeIndex));
+		Payload->SyncPointsToSignal.Add(SyncPoint);
+		Payload->bAlwaysSignal = true;
+
+		Payloads.Add(Payload);
+		SyncPoints.Add(SyncPoint);
+	}
+
+	SubmitPayloads(MoveTemp(Payloads));
+
+	// Block this thread until the sync points have signaled.
+	for (FMetalSyncPointRef& SyncPoint : SyncPoints)
+	{
+		SyncPoint->Wait();
+	}
 }
 
 uint32 FMetalDynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
@@ -1526,35 +1634,14 @@ public:
 	TArray<FMetalCommandBuffer*> CommandBuffers;
 };
 
-static TLockFreePointerListUnordered<FMetalRHIUploadContext, PLATFORM_CACHE_LINE_SIZE> MetalUploadContextPool;
-
-void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
+void FMetalDynamicRHI::RHIProcessDeleteQueue()
 {
-	uint32 Index = 0;
-	while(Index < DeferredDeleteQueue.Num())
+	FScopeLock Lock(&ObjectsToDeleteCS);
+	TArray<FMetalDeferredDeleteObject> Objects = MoveTemp(ObjectsToDelete);
+	
+	EnqueueEndOfPipeTask([this, LocalDeleteObjects = MoveTemp(Objects)]() mutable
 	{
-		FDeferredDeleteData& Data = DeferredDeleteQueue[Index];
-		
-		bool bFencesReady = true;
-		for (TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> Fence : Data.WaitFences)
-		{
-			bFencesReady &= Fence->Wait(0);
-		}
-		
-		if(!bFencesReady)
-		{
-			Index++;
-			break;
-		}
-		
-		if(Data.bWaitExtraFrame)
-		{
-			Data.bWaitExtraFrame = false;
-			Index++;
-			continue;
-		}
-		
-		for(FMetalDeferredDeleteObject& Object : Data.DeferredDeleteObjects)
+		for(FMetalDeferredDeleteObject& Object : LocalDeleteObjects)
 		{	
 			switch (Object.Storage.GetIndex())
 			{
@@ -1580,19 +1667,19 @@ void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
 					}
 					break;
 				}
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<FRHIDescriptorHandle>():
 				{
 					FRHIDescriptorHandle Handle = Object.Storage.Get<FRHIDescriptorHandle>();
 					
 					FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
 					check(BindlessDescriptorManager);
-	
+
 					BindlessDescriptorManager->FreeDescriptor(Handle);
 					
 					break;
 				}
-#endif
+	#endif
 				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<FMetalFence*>():
 				{
 					FMetalFence* Fence = Object.Storage.Get<FMetalFence*>();
@@ -1614,102 +1701,42 @@ void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
 				}
 			}
 		}
-		
-		DeferredDeleteQueue.RemoveAt(Index, EAllowShrinking::No);
-	}
+	});
 }
 
-void FMetalDynamicRHI::RHIProcessDeleteQueue()
+void FMetalDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FMetalPayload&)> ModifyPayloadCallback)
 {
-	FDeferredDeleteData NewData;
-
-	if(CVarEnableMetalDeferredDeleteLatency.GetValueOnAnyThread() > 0)
+	FGraphEventArray Prereqs;
+	Prereqs.Reserve(GMetalMaxNumQueues + 1);
+	if (EopTask)
 	{
-		NewData.bWaitExtraFrame = true;
-	}
-	GatherDeferredDeleteObjects(NewData.DeferredDeleteObjects, NewData.WaitFences);
-	
-	DeferredDeleteQueue.Add(MoveTemp(NewData));
-	
-	ProcessDeferredDeleteQueue();
-}
-
-void FMetalDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
-{
-	MTL_SCOPED_AUTORELEASE_POOL;
-	
-	FMetalRHIUploadContext* UploadContext = static_cast<FMetalRHIUploadContext*>(Args.UploadContext);
-
-	TArray<FMetalCommandBuffer*>* UploadCommandBuffers = nullptr;
-	
-	if(UploadContext)
-	{
-		UploadCommandBuffers = UploadContext->Finalize();
-		MetalUploadContextPool.Push(UploadContext);
+		Prereqs.Add(EopTask);
 	}
 	
-	for(IRHIComputeContext* Context : Args.Contexts)
-	{
-		FMetalRHICommandContext* CmdContext = static_cast<FMetalRHICommandContext*>(Context);
-
-		FMetalPlatformCommandList* PlatformCmdList = new FMetalPlatformCommandList();
-		
-		if(UploadCommandBuffers)
-		{
-			PlatformCmdList->CommandBuffers.Append(*UploadCommandBuffers);
-			
-			delete UploadCommandBuffers;
-			UploadCommandBuffers = nullptr;
-		}
-		
-		if(!CmdContext->IsInsideRenderPass())
-		{
-			PlatformCmdList->CommandBuffers.Append(CmdContext->Finalize());
-
-			CmdContext->ResetContext();
-			if(GRHISupportsParallelRHIExecute)
-			{
-				if(CmdContext != RHIGetDefaultContext())
-				{
-					MetalCommandContextPool.Push(CmdContext);
-				}
-			}
-		}
-		
-		Output[Context->GetPipeline()] = PlatformCmdList;
-	}
+	TArray<FMetalPayload*> Payloads;
+	Payloads.Reserve(GMetalMaxNumQueues);
 	
-	check(UploadCommandBuffers == nullptr);
-}
-
-void FMetalDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
-{
-	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
+	ForEachQueue([&](FMetalCommandQueue& Queue)
 	{
-		FMetalPlatformCommandList* PlatformCmdList = static_cast<FMetalPlatformCommandList*>(Ptr);
+		FMetalPayload* Payload = new FMetalPayload(Queue);
 		
-		for(FMetalCommandBuffer* CommandBuffer : PlatformCmdList->CommandBuffers)
-		{
-			if(CommandBuffer)
-			{
-				AddDeferredDeleteFence(CommandBuffer->GetCompletionFence());
-				Device->GetCommandQueue().CommitCommandBuffer(CommandBuffer);
-			}
-		}
+		FMetalSyncPointRef SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+		Payload->SyncPointsToSignal.Emplace(SyncPoint);
+		Prereqs.Add(SyncPoint->GetGraphEvent());
 		
-		delete PlatformCmdList;
-	}
-}
-
-IRHIUploadContext* FMetalDynamicRHI::RHIGetUploadContext()
-{
-	FMetalRHIUploadContext* Context = MetalUploadContextPool.Pop();
-	if (!Context)
-	{
-		Context = new FMetalRHIUploadContext(*Device);
-	}
+		if (ModifyPayloadCallback)
+			ModifyPayloadCallback(*Payload);
+		
+		Payloads.Add(Payload);
+	});
 	
-	return static_cast<IRHIUploadContext*>(Context);
+	SubmitPayloads(MoveTemp(Payloads));
+	
+	EopTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
+					 MoveTemp(TaskFunc),
+					 QUICK_USE_CYCLE_STAT(FExecuteRHIThreadTask, STATGROUP_TaskGraphTasks),
+					 &Prereqs
+					 );
 }
 
 void FMetalDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos)
@@ -1779,3 +1806,9 @@ FRHIResourceCollectionRef FMetalDynamicRHI::RHICreateResourceCollection(FRHIComm
 	return new FMetalResourceCollection(RHICmdList, InMembers);
 }
 #endif
+
+void FMetalDynamicRHI::ForEachQueue(TFunctionRef<void(FMetalCommandQueue&)> Callback)
+{
+	// TODO - Carl: Multiple Queues
+	Callback(Device->GetCommandQueue(EMetalQueueType::Direct));
+}

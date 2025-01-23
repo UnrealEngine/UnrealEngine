@@ -3,7 +3,9 @@
 #pragma once
 
 #include "MetalRHIPrivate.h"
+#include "MetalCounterSampler.h"
 #include "GPUProfiler.h"
+#include "RHIBreadcrumbs.h"
 
 DECLARE_DELEGATE_OneParam(FMetalCommandBufferCompletionHandler, MTL::CommandBuffer*);
 
@@ -64,6 +66,65 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Number Command Buffers Created Per-Frame
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Number Command Buffers Committed Per-Frame"), STAT_MetalCommandBufferCommittedPerFrame, STATGROUP_MetalRHI, );
 
 class FMetalRHICommandContext;
+class FMetalSyncPoint;
+
+/**
+ * Simple struct to hold sortable command buffer start and end timestamps.
+ */
+struct FMetalCommandBufferTiming
+{
+	CFTimeInterval StartTime;
+	CFTimeInterval EndTime;
+
+	bool operator<(const FMetalCommandBufferTiming& RHS) const
+	{
+		// Sort by start time and then by length if the commandbuffer started at the same time
+		if (this->StartTime < RHS.StartTime)
+		{
+			return true;
+		}
+		else if ((this->StartTime == RHS.StartTime) && (this->EndTime > RHS.EndTime))
+		{
+			return true;
+		}
+		return false;
+	}
+};
+
+#if RHI_NEW_GPU_PROFILER == 0
+
+class FMetalCommandBufferTimer
+{
+public:
+	void Submit()
+	{
+		FScopeLock Lock(&Mutex);
+		Counter++;
+	}
+	
+	void AddTiming(FMetalCommandBufferTiming Timing);
+	void FrameEnd();
+	void RecordFrame();
+	
+	const TArray<FMetalCommandBufferTiming>& GetTimings()
+	{
+		return Timings;
+	}
+	
+	static void ResetFrameBufferTimings();
+	static FMetalCommandBufferTimer& GetFrameBufferTimer();
+	
+	static void RecordPresent(MTL::CommandBuffer* CommandBuffer);
+	// END WARNING
+	
+private:
+	bool bFrameEnded;
+	int32_t Counter = 0;
+	TArray<FMetalCommandBufferTiming> Timings;
+	FCriticalSection Mutex;
+	
+	static FMetalCommandBufferTimer* Timer;
+};
 
 /** A single perf event node, which tracks information about a appBeginDrawEvent/appEndDrawEvent range. */
 class FMetalEventNode : public FGPUProfilerEventNode
@@ -87,13 +148,10 @@ public:
 	 * This blocks the CPU if necessary, so can cause hitching.
 	 */
 	virtual float GetTiming() override;
-	
 	virtual void StartTiming() override;
-	
 	virtual void StopTiming() override;
 	
-    FMetalCommandBufferCompletionHandler Start(void);
-    FMetalCommandBufferCompletionHandler Stop(void);
+	FMetalSyncPoint* SyncPoint = nullptr;
 
 	bool IsRoot() const { return bRoot; }	
 	uint64 GetCycles() { return EndTime - StartTime; }
@@ -226,56 +284,7 @@ struct FMetalCommandBufferStats : public IMetalStatsScope
 	MTLCommandBufferPtr CmdBuffer;
 };
 
-/**
- * Simple struct to hold sortable command buffer start and end timestamps.
- */
-struct FMetalCommandBufferTiming
-{
-	CFTimeInterval StartTime;
-	CFTimeInterval EndTime;
-
-	bool operator<(const FMetalCommandBufferTiming& RHS) const
-	{
-		// Sort by start time and then by length if the commandbuffer started at the same time
-		if (this->StartTime < RHS.StartTime)
-		{
-			return true;
-		}
-		else if ((this->StartTime == RHS.StartTime) && (this->EndTime > RHS.EndTime))
-		{
-			return true;
-		}
-		return false;
-	}
-};
-
-class FMetalCommandBufferTimer
-{
-public:
-	void Submit()
-	{
-		FScopeLock Lock(&Mutex);
-		Counter++;
-	}
-	
-	void AddTiming(FMetalCommandBufferTiming Timing);
-	void FrameEnd();
-	void RecordFrame();
-	
-	const TArray<FMetalCommandBufferTiming>& GetTimings()
-	{
-		return Timings;
-	}
-	
-private:
-	bool bFrameEnded;
-	uint32_t Counter = 0;
-	TArray<FMetalCommandBufferTiming> Timings;
-	FCriticalSection Mutex;
-};
-
 class FMetalRHICommandContext;
-
 /**
  * Encapsulates GPU profiling logic and data.
  * There's only one global instance of this struct so it should only contain global data, nothing specific to a frame.
@@ -303,20 +312,8 @@ struct FMetalGPUProfiler : public FGPUProfiler
 	void BeginFrame();
 	void EndFrame();
 	
-	// WARNING:
-	// These functions MUST be called from within Metal scheduled/completion handlers
-	// since they depend on libdispatch to enforce ordering.
-	static void RecordFrame(FMetalCommandBufferTimer& Timer);
-	static void RecordPresent(MTL::CommandBuffer* CommandBuffer);
-	// END WARNING
-	
-	static void ResetFrameBufferTimings();
-	static FMetalCommandBufferTimer& GetFrameBufferTimer();
-	
 	FMetalGPUTiming TimingSupport;
 	FMetalRHICommandContext& Context;
-	
-	static FMetalCommandBufferTimer* Timer;
 };
 
 class FMetalProfiler : public FMetalGPUProfiler
@@ -393,3 +390,125 @@ struct FScopedMetalCPUStats
 	
 	FMetalCPUStats* Stats;
 };
+
+#endif
+
+#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
+
+enum class EMetalBreadcrumbTrackerType : uint8
+{
+	Begin,
+	End,
+	Encode,
+};
+
+class FMetalCommandBuffer;
+struct FMetalBreadcrumbTrackerObject
+{
+	EMetalBreadcrumbTrackerType Type;
+	FMetalCommandBuffer* CmdBuffer;
+	FMetalCounterSamplePtr CounterSample;
+	FRHIBreadcrumbNode* Node;
+};
+
+// Represents the data required for FRHIBreadcrumbNode
+// Samples can be collected across multiple counter samples and this allows us to merge the results
+struct FMetalBreadcrumbEvent
+{
+	FMetalBreadcrumbEvent(bool bRenderPass) : bWithinRenderPass(bRenderPass)
+	{}
+	
+	bool bWithinRenderPass;
+	uint64_t* TimestampTOP = nullptr;
+	uint64_t* TimestampBOP = nullptr;
+	TArray<FMetalCounterSamplePtr> Samples;
+};
+
+// Tracks the FRHIBreadcrumbNode's across encoders
+class FMetalBreadcrumbProfiler
+{
+public:
+	inline static FMetalBreadcrumbProfiler* GetInstance()
+	{
+		if(!Instance)
+		{
+			Instance = new FMetalBreadcrumbProfiler; 
+		}
+		return Instance;
+	}
+	
+	~FMetalBreadcrumbProfiler()
+	{
+	}
+
+	inline FMetalBreadcrumbEvent& GetBreadcrumbEvent(FRHIBreadcrumbNode* Breadcrumb, bool bWithinRenderPass)
+	{
+		FScopeLock Lock(&Mutex);
+		FMetalBreadcrumbEvent& Event = CreatedBreadcrumbs.FindOrAdd(Breadcrumb, FMetalBreadcrumbEvent(bWithinRenderPass));
+		Event.bWithinRenderPass |= bWithinRenderPass;
+		
+		return Event;
+	}
+	
+	inline void AddSample(FMetalCounterSamplePtr Sample)
+	{
+		FScopeLock Lock(&Mutex);
+		
+		uint64_t StartTime, EndTime;
+		Sample->ResolveStageCounters(StartTime, EndTime);
+		
+		for(FRHIBreadcrumbNode* ActiveBreadcrumb : ActiveBreadcrumbs)
+		{
+			CreatedBreadcrumbs[ActiveBreadcrumb].Samples.Add(Sample);
+		}
+	}
+	
+	inline void OnBreadcrumbBegin(FRHIBreadcrumbNode* Node)
+	{
+		FScopeLock Lock(&Mutex);
+		ActiveBreadcrumbs.Add(Node);
+	}
+	
+	inline void OnBreadcrumbEnd(FRHIBreadcrumbNode* Node)
+	{
+		FScopeLock Lock(&Mutex);
+		
+		FMetalBreadcrumbEvent& Event = CreatedBreadcrumbs[Node];
+	
+		uint64_t* Start = Event.TimestampTOP;
+		uint64_t* End = Event.TimestampBOP;
+		
+		// Ignore samples whe
+		if(Event.bWithinRenderPass || Event.Samples.Num() == 0)
+		{
+			*Start = 0; 
+			*End = 0;
+		}
+		else
+		{
+			for(FMetalCounterSamplePtr Sample : Event.Samples)
+			{
+				uint64_t StartTime, EndTime;
+				Sample->ResolveStageCounters(StartTime, EndTime);
+				
+				*Start = *Start > 0 ? FMath::Min(StartTime, *Start) : StartTime;
+				*End = *End > 0 ? FMath::Max(EndTime, *End) : EndTime;
+			}
+		}
+		
+		ActiveBreadcrumbs.Remove(Node);
+		CreatedBreadcrumbs.Remove(Node);
+	}
+	
+	// Resolves all the breakcrumbs added to the command buffer
+	void ResolveBreadcrumbTrackerStream(TArray<FMetalBreadcrumbTrackerObject>& BreadcrumbTrackerStream);
+	
+private:
+	TMap<FRHIBreadcrumbNode*, FMetalBreadcrumbEvent> CreatedBreadcrumbs;
+	TArray<FRHIBreadcrumbNode*> ActiveBreadcrumbs; 
+	
+	static FMetalBreadcrumbProfiler* Instance;
+	FCriticalSection Mutex;
+};
+
+#endif

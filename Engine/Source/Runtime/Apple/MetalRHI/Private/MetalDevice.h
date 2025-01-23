@@ -9,11 +9,20 @@
 #include "MetalCaptureManager.h"
 #include "MetalTempAllocator.h"
 #include "MetalStateCache.h"
+#include "MetalCounterSampler.h"
 
 #if PLATFORM_IOS
 #include "IOS/IOSView.h"
 #endif
 #include "Containers/LockFreeList.h"
+
+// Defines a unique command queue type within a Metal Device (owner by the command list managers).
+// Currently only implements direct
+enum class EMetalQueueType
+{
+	Direct = 0,
+	Count,
+};
 
 /**
  * Enumeration of features which are present only on some OS/device combinations.
@@ -77,6 +86,10 @@ typedef NS_OPTIONS(uint64, EMetalFeatures)
 	EMetalFeaturesUnusedReservedBit27 = 1llu << 26llu, // was EMetalFeaturesSeparateTessellation
 	/** Supports indirect argument buffers Tier 2 */
 	EMetalFeaturesTier2IABs = 1llu << 27llu,
+	/** Supports counter sampling on encoder stages */
+	EMetalFeaturesStageCounterSampling = 1llu << 28llu,
+	/** Supports counter sampling on the stage boundary */
+	EMetalFeaturesBoundaryCounterSampling = 1llu << 29llu,
 };
 
 /**
@@ -132,9 +145,10 @@ public:
         return FrameNumberRHIThread;
     }
 	
-	FMetalCommandQueue& GetCommandQueue()
+	FMetalCommandQueue& GetCommandQueue(EMetalQueueType QueueType)
 	{
-		return *CommandQueue;
+		check(QueueType < EMetalQueueType::Count);
+		return *CommandQueues[(uint32_t)QueueType];
 	}
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -160,38 +174,6 @@ public:
 		return RuntimeDebuggingLevel;
 	}
 	
-	void AddInflightCommandBuffer(MTL::CommandBuffer* CmdBuffer)
-	{
-		FScopeLock Lock(&InflightCommandBufferCriticalSection);
-		InflightCommandBuffers.Add(CmdBuffer);
-	}
-	
-	void RemoveInflightCommandBuffer(MTL::CommandBuffer* CmdBuffer)
-	{
-		FScopeLock Lock(&InflightCommandBufferCriticalSection);
-		InflightCommandBuffers.Remove(CmdBuffer);
-	}
-	
-	void WaitForGPUIdle()
-	{
-		TArray<MTL::CommandBuffer*> TempInflightCommandBuffers;
-		{
-			FScopeLock Lock(&InflightCommandBufferCriticalSection);
-			TempInflightCommandBuffers = InflightCommandBuffers;
-		}
-		
-		for(MTL::CommandBuffer* CmdBuffer : TempInflightCommandBuffers)
-		{
-			// Possible for the command buffer submission to be in progress, yield until committed
-			while(CmdBuffer->status() < MTL::CommandBufferStatusCommitted)
-			{
-				FPlatformProcess::Yield();
-			}
-			
-			CmdBuffer->waitUntilCompleted();
-		}
-	}
-	
 	void IncrementFrameRHIThread()
 	{
 		FrameNumberRHIThread++;
@@ -202,6 +184,11 @@ public:
 		return FrameSemaphore;
 	}
 	
+	FMetalCounterSampler* GetCounterSampler()
+	{
+		return CounterSampler;
+	}
+	
 private:
 	FMetalDevice(MTL::Device* MetalDevice, uint32 DeviceIndex);
 	
@@ -210,7 +197,7 @@ private:
 private:
 	MTL::Device* Device;
 	
-	FMetalCommandQueue* CommandQueue;
+	TArray<FMetalCommandQueue*, TInlineAllocator<(uint32)EMetalQueueType::Count>> CommandQueues;
 	
 	/** A sempahore used to ensure that wait for previous frames to complete if more are in flight than we permit */
 	dispatch_semaphore_t FrameSemaphore;
@@ -256,9 +243,8 @@ private:
     uint32 FrameNumberRHIThread = 0;
 
 	int32 RuntimeDebuggingLevel = 0;
-
-	FCriticalSection 			   InflightCommandBufferCriticalSection;
-	TArray<MTL::CommandBuffer*>	   InflightCommandBuffers;
+	
+	FMetalCounterSampler* CounterSampler = nullptr;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     /** Bindless Descriptor Heaps manager. */

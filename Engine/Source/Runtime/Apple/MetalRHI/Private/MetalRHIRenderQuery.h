@@ -8,6 +8,7 @@
 
 #include "MetalRHIPrivate.h"
 #include "RHIResources.h"
+#include "MetalSubmission.h"
 
 //------------------------------------------------------------------------------
 
@@ -17,7 +18,6 @@
 class FMetalRHICommandContext;
 class FMetalQueryBufferPool;
 class FMetalQueryResult;
-class FMetalCommandBufferFence;
 class FMetalDevice;
 class FMetalBuffer;
 typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
@@ -85,11 +85,9 @@ public:
 	~FMetalQueryResult() = default;
 
 	void Reset();
-	bool Wait(uint64 Millis);
 	uint64 GetResult();
 
 	TRefCountPtr<FMetalQueryBuffer> SourceBuffer = nullptr;
-	TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> CommandBufferFence = nullptr;
 	uint32 Offset = 0;
 	bool bCompleted = false;
 	bool bBatchFence = false;
@@ -103,6 +101,7 @@ public:
 
 class FMetalRHIRenderQuery : public FRHIRenderQuery
 {
+	friend class FMetalDynamicRHI;
 public:
 	FMetalRHIRenderQuery(FMetalDevice& MetalDevice, ERenderQueryType InQueryType);
 	virtual ~FMetalRHIRenderQuery();
@@ -113,7 +112,7 @@ public:
 	/**
 	 * Kick off an occlusion test
 	 */
-	void Begin(FMetalRHICommandContext* Context, TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> const& BatchFence);
+	void Begin(FMetalRHICommandContext* Context);
 
 	/**
 	 * Finish up an occlusion test
@@ -140,6 +139,9 @@ private:
 	// Result availability - if not set the first call to acquire it will read the buffer & cache
 	std::atomic<bool> bAvailable;
 
-	// Timer event completion signal
-	FEvent* QueryWrittenEvent;
+	// Signaled when the result is available. Nullptr if the query has never been used.
+	FMetalSyncPointRef SyncPoint;
+	
+	// Temporary
+	FMetalCommandBuffer* CommandBuffer = nullptr;
 };

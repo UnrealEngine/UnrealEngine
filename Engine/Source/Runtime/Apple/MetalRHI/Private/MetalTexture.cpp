@@ -656,7 +656,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FRHICommandListBase* RHI
 			// Backing buffer resource options must match the texture we are going to create from it
 			FMetalPooledBufferArgs Args(&Device, BytesPerRow * NewCreateDesc.Desc->height(), BUF_Dynamic, NewCreateDesc.Desc->storageMode(), NewCreateDesc.Desc->cpuCacheMode());
 			BackingBuffer = Device.CreatePooledBuffer(Args);
-
 			Texture = NS::TransferPtr(BackingBuffer->GetMTLBuffer()->newTexture(NewCreateDesc.Desc.get(), BackingBuffer->GetOffset(), BytesPerRow));
 		}
         else if (bTextureArrayWithAtomics)
@@ -1049,13 +1048,10 @@ void FMetalSurface::UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext*
 #endif
 		Context->CopyFromBufferToTexture(Source, 0, Stride, BytesPerImage, Region.size, Texture.get(), ArrayIndex, MipIndex, Region.origin, Options);
 		
-		FMetalCommandBufferCompletionHandler CompletionHandler;
-		CompletionHandler.BindLambda([TempBuffer = SourceBuffer, Size](MTL::CommandBuffer *)
+		Context->GetContextSyncPoint()->OnCompletionCallback([Size]()
 		{
 			FPlatformAtomics::InterlockedAdd(&ActiveUploads, -Size);
 		});
-		
-		Context->AddCompletionHandler(CompletionHandler);
 		
 		INC_DWORD_STAT_BY(STAT_MetalTextureMemUpdate, Size);
 	}
