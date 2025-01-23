@@ -2729,7 +2729,7 @@ FGraphEventRef CreateCompatibilityGraphEvent(PrerequisiteTaskCollectionType&& Pr
 	{
 		GraphEvent->DispatchSubsequents();
 
-	}, Prerequisites, UE::Tasks::ETaskPriority::High);
+	}, Prerequisites, UE::Tasks::ETaskPriority::High, UE::Tasks::EExtendedTaskPriority::Inline);
 	return GraphEvent;
 }
 
