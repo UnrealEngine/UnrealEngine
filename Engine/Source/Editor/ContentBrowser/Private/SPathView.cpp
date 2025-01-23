@@ -2296,7 +2296,9 @@ bool SPathView::VerifyFolderNameChanged(const TSharedPtr< FTreeItem >& TreeItem,
 	}
 	else if (!TreeItem->GetItem().GetItemName().ToString().Equals(ProposedName))
 	{
-		return TreeItem->GetItem().CanRename(&ProposedName, &OutErrorMessage);
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+		return TreeItem->GetItem().CanRename(&ProposedName, ContentBrowserData->CreateHideFolderIfEmptyFilter().Get(), &OutErrorMessage);
 	}
 
 	return true;
@@ -2360,8 +2362,8 @@ void SPathView::FolderNameChanged(const TSharedPtr<FTreeItem>& TreeItem,
 	{
 		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 		FScopedSuppressContentBrowserDataTick TickSuppression(ContentBrowserData);
-
-		if (TreeItem->GetItem().CanRename(&ProposedName, &ErrorMessage) && TreeItem->GetItem().Rename(ProposedName, &NewItem))
+		
+		if (TreeItem->GetItem().CanRename(&ProposedName, ContentBrowserData->CreateHideFolderIfEmptyFilter().Get(), &ErrorMessage) && TreeItem->GetItem().Rename(ProposedName, &NewItem))
 		{
 			bSuccess = true;
 		}

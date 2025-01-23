@@ -524,7 +524,20 @@ bool FContentBrowserItem::Delete() const
 
 bool FContentBrowserItem::CanRename(const FString* InNewName, FText* OutErrorMsg) const
 {
-	return FContentBrowserItemHelper::CallDataSourceImpl<UContentBrowserDataSource>(*this, UE_PROJECTION_MEMBER(UContentBrowserDataSource, CanRenameItem), InNewName, OutErrorMsg);
+	TSharedPtr<IContentBrowserHideFolderIfEmptyFilter> HideFolderIfEmptyFilter;
+	if (InNewName != nullptr)
+	{
+		// Only create the filter if checking against a specific name, otherwise we shouldn't need it.
+		const UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+		HideFolderIfEmptyFilter = ContentBrowserData->CreateHideFolderIfEmptyFilter();
+	}
+
+	return CanRename(InNewName, HideFolderIfEmptyFilter.Get(), OutErrorMsg);
+}
+
+bool FContentBrowserItem::CanRename(const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg) const
+{
+	return FContentBrowserItemHelper::CallDataSourceImpl<UContentBrowserDataSource>(*this, UE_PROJECTION_MEMBER(UContentBrowserDataSource, CanRenameItem), InNewName, HideFolderIfEmptyFilter, OutErrorMsg);
 }
 
 bool FContentBrowserItem::Rename(const FString& InNewName, FContentBrowserItem* OutNewItem) const

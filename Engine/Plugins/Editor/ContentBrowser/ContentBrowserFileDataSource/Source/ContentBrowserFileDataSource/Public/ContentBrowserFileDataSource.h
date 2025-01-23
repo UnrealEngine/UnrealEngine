@@ -53,7 +53,7 @@ public:
 
 	virtual bool CanCreateFolder(const FName InPath, FText* OutErrorMsg) override;
 
-	virtual bool CreateFolder(const FName InPath, FContentBrowserItemDataTemporaryContext& OutPendingItem) override;
+	virtual bool CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem) override;
 
 	virtual bool IsDiscoveringItems(FText* OutStatus = nullptr) override;
 
@@ -93,7 +93,7 @@ public:
 
 	virtual bool BulkDeleteItems(TArrayView<const FContentBrowserItemData> InItems) override;
 
-	virtual bool CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, FText* OutErrorMsg) override;
+	virtual bool CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg) override;
 
 	virtual bool RenameItem(const FContentBrowserItemData& InItem, const FString& InNewName, FContentBrowserItemData& OutNewItem) override;
 
@@ -143,6 +143,8 @@ protected:
 	TSharedPtr<const FContentBrowserFolderItemDataPayload> GetFolderItemPayload(const FContentBrowserItemData& InItem) const;
 
 	TSharedPtr<const FContentBrowserFileItemDataPayload> GetFileItemPayload(const FContentBrowserItemData& InItem) const;
+
+	bool HideFolderIfEmpty(const IContentBrowserHideFolderIfEmptyFilter& HideFolderIfEmptyFilter, FName Path, FStringView PathString) const;
 
 	bool IsKnownFileMount(const FName InMountPath, FString* OutDiskPath = nullptr) const;
 

@@ -630,6 +630,14 @@ bool UContentBrowserDataSubsystem::PrioritizeSearchPath(const FName InPath)
 	return bDidPrioritize;
 }
 
+bool UContentBrowserDataSubsystem::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags) const
+{
+	FContentBrowserFolderContentsFilter ContentsFilter;
+	ContentsFilter.HideFolderIfEmptyFilter = CreateHideFolderIfEmptyFilter();
+
+	return IsFolderVisible(InPath, InFlags, ContentsFilter);
+}
+
 bool UContentBrowserDataSubsystem::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter) const
 {
 	bool bIsKnownPath = false;
@@ -675,6 +683,11 @@ bool UContentBrowserDataSubsystem::CanCreateFolder(const FName InPath, FText* Ou
 
 FContentBrowserItemTemporaryContext UContentBrowserDataSubsystem::CreateFolder(const FName InPath) const
 {
+	return CreateFolder(InPath, CreateHideFolderIfEmptyFilter());
+}
+
+FContentBrowserItemTemporaryContext UContentBrowserDataSubsystem::CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter) const
+{
 	FContentBrowserItemTemporaryContext NewItem;
 	for (const auto& ActiveDataSourcePair : ActiveDataSources)
 	{
@@ -682,7 +695,7 @@ FContentBrowserItemTemporaryContext UContentBrowserDataSubsystem::CreateFolder(c
 		if (DataSource->IsVirtualPathUnderMountRoot(InPath))
 		{
 			FContentBrowserItemDataTemporaryContext NewItemData;
-			if (DataSource->CreateFolder(InPath, NewItemData))
+			if (DataSource->CreateFolder(InPath, HideFolderIfEmptyFilter, NewItemData))
 			{
 				NewItem.AppendContext(MoveTemp(NewItemData));
 			}

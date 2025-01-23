@@ -659,14 +659,20 @@ bool DeleteFileItems(TArrayView<const TSharedRef<const FContentBrowserFileItemDa
 
 bool CanRenameItem(const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, const FString* InNewName, FText* OutErrorMsg)
 {
+	constexpr bool bCheckUniqueName = true;
+	return CanRenameItem(InOwnerDataSource, InItem, bCheckUniqueName, InNewName, OutErrorMsg);
+}
+
+bool CanRenameItem(const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, const bool bCheckUniqueName, const FString* InNewName, FText* OutErrorMsg)
+{
 	if (TSharedPtr<const FContentBrowserFolderItemDataPayload> FolderPayload = GetFolderItemPayload(InOwnerDataSource, InItem))
 	{
-		return CanRenameFolderItem(*FolderPayload, /*bCheckUniqueName*/true, InNewName, OutErrorMsg);
+		return CanRenameFolderItem(*FolderPayload, bCheckUniqueName, InNewName, OutErrorMsg);
 	}
 
 	if (TSharedPtr<const FContentBrowserFileItemDataPayload> FilePayload = GetFileItemPayload(InOwnerDataSource, InItem))
 	{
-		return CanRenameFileItem(*FilePayload, /*bCheckUniqueName*/true, InNewName, OutErrorMsg);
+		return CanRenameFileItem(*FilePayload, bCheckUniqueName, InNewName, OutErrorMsg);
 	}
 
 	return false;

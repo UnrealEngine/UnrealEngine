@@ -21,6 +21,7 @@
 
 class FAssetThumbnail;
 class FContentBrowserMinimalItemData;
+class IContentBrowserHideFolderIfEmptyFilter;
 class UContentBrowserDataSource;
 class UObject;
 struct FAssetData;
@@ -348,6 +349,17 @@ public:
 	 * @return True if the item can be renamed, false otherwise.
 	 */
 	bool CanRename(const FString* InNewName, FText* OutErrorMsg = nullptr) const;
+
+	/**
+	 * Query whether this item is can be renamed, optionally providing error information if it cannot.
+	 *
+	 * @param InNewName Optional name that will be tested for validity alongside the general ability to rename this item.
+	 * @param HideFolderIfEmptyFilter Current empty folder filter used to permit rename operations to hidden folders.
+	 * @param OutErrorMsg Optional error message to fill on failure.
+	 *
+	 * @return True if the item can be renamed, false otherwise.
+	 */
+	bool CanRename(const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to rename this item.

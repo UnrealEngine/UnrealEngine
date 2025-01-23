@@ -283,7 +283,7 @@ public:
 	 *
 	 * @return True if the pending folder was created, false otherwise.
 	 */
-	virtual bool CreateFolder(const FName InPath, FContentBrowserItemDataTemporaryContext& OutPendingItem);
+	virtual bool CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem);
 
 	/*
 	 * Query whether the given item passes the given compiled filter. Should be called after ConvertItemForFilter
@@ -570,7 +570,7 @@ public:
 	 *
 	 * @return True if the item can be renamed, false otherwise.
 	 */
-	virtual bool CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, FText* OutErrorMsg);
+	virtual bool CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg);
 
 	/**
 	 * Attempt to rename the given item.

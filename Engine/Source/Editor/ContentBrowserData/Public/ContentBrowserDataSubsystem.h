@@ -275,9 +275,16 @@ public:
 	 * Query whether the given virtual folder should be visible in the UI.
 	 * @param Path Virtual path of folder e.g. /All/GameData/Stuff
 	 * @param Flags Currently unused
-	 * @param ContentsFilter Optional filter for limiting visibility to only folders with a certain type of contents based on desired view filtering.
 	 */
-	bool IsFolderVisible(const FName Path, const EContentBrowserIsFolderVisibleFlags Flags = EContentBrowserIsFolderVisibleFlags::Default, const FContentBrowserFolderContentsFilter& ContentsFilter = {}) const;
+	bool IsFolderVisible(const FName Path, const EContentBrowserIsFolderVisibleFlags Flags = EContentBrowserIsFolderVisibleFlags::Default) const;
+
+	/**
+	 * Query whether the given virtual folder should be visible in the UI.
+	 * @param Path Virtual path of folder e.g. /All/GameData/Stuff
+	 * @param Flags Currently unused
+	 * @param ContentsFilter Filter for limiting visibility to only folders with a certain type of contents based on desired view filtering.
+	 */
+	bool IsFolderVisible(const FName Path, const EContentBrowserIsFolderVisibleFlags Flags, const FContentBrowserFolderContentsFilter& ContentsFilter) const;
 
 	/**
 	 * Query whether the given virtual folder should be visible if the UI is asking to hide empty content folders.
@@ -303,6 +310,16 @@ public:
 	 * @return The pending folder item to create (test for validity).
 	 */
 	FContentBrowserItemTemporaryContext CreateFolder(const FName InPath) const;
+
+	/*
+	 * Attempt to begin the process of asynchronously creating a folder at the given virtual path, returning a temporary item that can be finalized or canceled by the user.
+	 *
+	 * @param InPath The initial virtual path of the folder that is being created.
+	 * @param HideFolderIfEmptyFilter Current empty folder filter used to permit new folder operations on hidden folders.
+	 *
+	 * @return The pending folder item to create (test for validity).
+	 */
+	FContentBrowserItemTemporaryContext CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter) const;
 
 	/**
 	 * Attempt to convert the given package path to virtual paths associated with the active data sources (callback will be called for each successful conversion).

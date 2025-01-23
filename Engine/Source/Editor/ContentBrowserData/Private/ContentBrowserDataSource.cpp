@@ -273,7 +273,7 @@ bool UContentBrowserDataSource::CanCreateFolder(const FName InPath, FText* OutEr
 	return false;
 }
 
-bool UContentBrowserDataSource::CreateFolder(const FName InPath, FContentBrowserItemDataTemporaryContext& OutPendingItem)
+bool UContentBrowserDataSource::CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem)
 {
 	return false;
 }
@@ -443,7 +443,7 @@ bool UContentBrowserDataSource::BulkPrivatizeItems(TArrayView<const FContentBrow
 	return bSuccess;
 }
 
-bool UContentBrowserDataSource::CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, FText* OutErrorMsg)
+bool UContentBrowserDataSource::CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg)
 {
 	return false;
 }

@@ -2350,7 +2350,7 @@ bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const E
 		if (InContentsFilter.HideFolderIfEmptyFilter)
 		{
 			FNameBuilder InternalFolderPathBuilder(InternalFolderPath);
-			return !InContentsFilter.HideFolderIfEmptyFilter->HideFolderIfEmpty(InternalFolderPath, InternalFolderPathBuilder);
+			return !HideFolderIfEmpty(*InContentsFilter.HideFolderIfEmptyFilter, InternalFolderPath, InternalFolderPathBuilder);
 		}
 		return false;
 	};
@@ -2403,7 +2403,7 @@ bool UContentBrowserAssetDataSource::CanCreateFolder(const FName InPath, FText* 
 	return ContentBrowserAssetData::CanModifyPath(AssetTools, InternalPath, OutErrorMsg);
 }
 
-bool UContentBrowserAssetDataSource::CreateFolder(const FName InPath, FContentBrowserItemDataTemporaryContext& OutPendingItem)
+bool UContentBrowserAssetDataSource::CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem)
 {
 	const FString ParentPath = FPackageName::GetLongPackagePath(InPath.ToString());
 	FName InternalParentPath;
@@ -2427,7 +2427,14 @@ bool UContentBrowserAssetDataSource::CreateFolder(const FName InPath, FContentBr
 
 	OutPendingItem = FContentBrowserItemDataTemporaryContext(
 		MoveTemp(NewItemData),
-		FContentBrowserItemDataTemporaryContext::FOnValidateItem::CreateUObject(this, &UContentBrowserAssetDataSource::OnValidateItemName),
+		FContentBrowserItemDataTemporaryContext::FOnValidateItem::CreateLambda([DataSource = TWeakObjectPtr<UContentBrowserAssetDataSource>(this), HideFolderIfEmptyFilter](const FContentBrowserItemData& InItem, const FString& InProposedName, FText* OutErrorMsg)
+			{
+				if (UContentBrowserAssetDataSource* DataSourcePtr = DataSource.Get())
+				{
+					return DataSourcePtr->CanRenameItem(InItem, &InProposedName, HideFolderIfEmptyFilter.Get(), OutErrorMsg);
+				}
+				return false;
+			}),
 		FContentBrowserItemDataTemporaryContext::FOnFinalizeItem::CreateUObject(this, &UContentBrowserAssetDataSource::OnFinalizeCreateFolder)
 		);
 
@@ -2766,9 +2773,28 @@ bool UContentBrowserAssetDataSource::BulkPrivatizeItems(TArrayView<const FConten
 	return ContentBrowserAssetData::PrivatizeItems(AssetTools, AssetRegistry, this, InItems);
 }
 
-bool UContentBrowserAssetDataSource::CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, FText* OutErrorMsg)
+bool UContentBrowserAssetDataSource::CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg)
 {
-	return ContentBrowserAssetData::CanRenameItem(AssetTools, this, InItem, InNewName, OutErrorMsg);
+	bool bCheckUniqueName = true;
+
+	if (InNewName != nullptr && HideFolderIfEmptyFilter != nullptr)
+	{
+		if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = GetAssetFolderItemPayload(InItem))
+		{
+			FString NewInternalPathString = FPaths::GetPath(FolderPayload->GetInternalPath().ToString()) / *InNewName;
+			FName NewInternalPath(NewInternalPathString);
+
+			const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(NewInternalPath);
+			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible | EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors) &&
+				HideFolderIfEmpty(*HideFolderIfEmptyFilter, NewInternalPath, NewInternalPathString))
+			{
+				// We are renaming to an existing hidden folder name, disable the unique name check since it will fail.
+				bCheckUniqueName = false;
+			}
+		}
+	}
+
+	return ContentBrowserAssetData::CanRenameItem(AssetTools, this, InItem, bCheckUniqueName, InNewName, OutErrorMsg);
 }
 
 bool UContentBrowserAssetDataSource::RenameItem(const FContentBrowserItemData& InItem, const FString& InNewName, FContentBrowserItemData& OutNewItem)
@@ -2780,8 +2806,9 @@ bool UContentBrowserAssetDataSource::RenameItem(const FContentBrowserItemData& I
 		case EContentBrowserItemFlags::Type_Folder:
 			if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = GetAssetFolderItemPayload(InItem))
 			{
-				const FName NewFolderPath = *(FPaths::GetPath(FolderPayload->GetInternalPath().ToString()) / InNewName);
-				OutNewItem = CreateAssetFolderItem(NewFolderPath);
+				const FString NewFolderPath = FPaths::GetPath(FolderPayload->GetInternalPath().ToString()) / InNewName;
+				AssetViewUtils::OnAlwaysShowPath().Broadcast(NewFolderPath);
+				OutNewItem = CreateAssetFolderItem(FName(NewFolderPath));
 			}
 			break;
 
@@ -3592,6 +3619,28 @@ bool UContentBrowserAssetDataSource::ClearAssetFolderAttributes(const FName InPa
 	return false;
 }
 
+bool UContentBrowserAssetDataSource::HideFolderIfEmpty(const IContentBrowserHideFolderIfEmptyFilter& HideFolderIfEmptyFilter, FName Path, FStringView PathString) const
+{
+	if (!HideFolderIfEmptyFilter.HideFolderIfEmpty(Path, PathString))
+	{
+		return false;
+	}
+
+	// If any subpaths shouldn't be hidden, then Path should be visible.
+	bool bAnySubPathVisible = false;
+	AssetRegistry->EnumerateSubPaths(Path, [&HideFolderIfEmptyFilter, &bAnySubPathVisible](FName ChildPath)
+		{
+			FNameBuilder ChildPathBuilder(ChildPath);
+			if (!HideFolderIfEmptyFilter.HideFolderIfEmpty(ChildPath, ChildPathBuilder))
+			{
+				bAnySubPathVisible = true;
+				return false;
+			}
+			return true;
+		}, true);
+	return !bAnySubPathVisible;
+}
+
 void UContentBrowserAssetDataSource::PopulateAddNewContextMenu(UToolMenu* InMenu)
 {
 	const UContentBrowserDataMenuContext_AddNewMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_AddNewMenu>();
@@ -3856,7 +3905,7 @@ void UContentBrowserAssetDataSource::OnBeginCreateAsset(const FName InDefaultAss
 
 bool UContentBrowserAssetDataSource::OnValidateItemName(const FContentBrowserItemData& InItem, const FString& InProposedName, FText* OutErrorMsg)
 {
-	return CanRenameItem(InItem, &InProposedName, OutErrorMsg);
+	return CanRenameItem(InItem, &InProposedName, nullptr, OutErrorMsg);
 }
 
 FReply UContentBrowserAssetDataSource::OnImportClicked(const UContentBrowserToolbarMenuContext* ContextObject)

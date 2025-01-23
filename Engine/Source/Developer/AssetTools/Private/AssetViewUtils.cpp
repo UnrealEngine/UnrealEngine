@@ -1508,7 +1508,7 @@ bool AssetViewUtils::IsValidObjectPathForCreate(const FString& ObjectPath, const
 	return true;
 }
 
-bool AssetViewUtils::IsValidFolderPathForCreate(const FString& InFolderPath, const FString& NewFolderName, FText& OutErrorMessage)
+bool AssetViewUtils::IsValidFolderPathForCreate(const FString& InFolderPath, const FString& NewFolderName, FText& OutErrorMessage, bool bAllowExistingFolder)
 {
 	if (!IsValidFolderName(NewFolderName, OutErrorMessage))
 	{
@@ -1517,7 +1517,7 @@ bool AssetViewUtils::IsValidFolderPathForCreate(const FString& InFolderPath, con
 
 	const FString NewFolderPath = InFolderPath / NewFolderName;
 
-	if (DoesFolderExist(NewFolderPath))
+	if (!bAllowExistingFolder && DoesFolderExist(NewFolderPath))
 	{
 		OutErrorMessage = LOCTEXT("RenameFolderAlreadyExists", "A folder already exists at this location with this name.");
 		return false;

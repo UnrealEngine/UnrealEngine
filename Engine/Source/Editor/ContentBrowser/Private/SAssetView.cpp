@@ -5308,7 +5308,9 @@ bool SAssetView::AssetVerifyRenameCommit(const TSharedPtr<FAssetViewItem>& Item,
 	}
 	else if (!Item->GetItem().GetItemName().ToString().Equals(NewItemName))
 	{
-		return Item->GetItem().CanRename(&NewItemName, &OutErrorMessage);
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+		return Item->GetItem().CanRename(&NewItemName, ContentBrowserData ->CreateHideFolderIfEmptyFilter().Get(), &OutErrorMessage);
 	}
 
 	return true;
@@ -5351,7 +5353,7 @@ void SAssetView::AssetRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const
 		FScopedSuppressContentBrowserDataTick TickSuppression(ContentBrowserData);
 
 		FContentBrowserItem NewItem;
-		if (Item->GetItem().CanRename(&NewName, &ErrorMessage) && Item->GetItem().Rename(NewName, &NewItem))
+		if (Item->GetItem().CanRename(&NewName, ContentBrowserData->CreateHideFolderIfEmptyFilter().Get(), &ErrorMessage) && Item->GetItem().Rename(NewName, &NewItem))
 		{
 			// Add result to view (the old item will be removed via the notifications, as not all data sources may have been able to perform the rename)
 			UpdatedItem = Items->CreateItemFromUser(MoveTemp(NewItem), FilteredAssetItems);
