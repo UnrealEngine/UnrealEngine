@@ -511,4 +511,19 @@ private:
 	bool bBroadcastValueChangesPerKey = false;
 	
 	TOptional<FPendingCommitValue> PendingCommitValue;
+
+	/*
+	* Gets the default amount to change the slider when delta is not applicable. 
+	* Control takes priority over shift
+	*/
+	double GetDefaultStepSize(FInputEvent InputEvent);
+
+	/** Gets the default amount to change the slider when delta is not applicable. **/
+	const double StepSize = 1.f;
+
+	/** Step size to use when range is below SmallStepSizeMax. **/
+	const double SmallStepSize = .1f; 
+
+	/** Largest numerical value to use the SmallStepSize instead of StepSize. **/
+	const double SmallStepSizeMax = 10.f;
 };
