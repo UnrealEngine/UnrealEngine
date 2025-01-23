@@ -12,14 +12,15 @@
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionSine : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Input;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSine, Meta = (ShowAsInputPin = "Advanced"))
-	float Period;
-
+	float Period = 1.0f;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

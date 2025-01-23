@@ -12,7 +12,9 @@
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionPower : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Base;
@@ -22,7 +24,7 @@ class UMaterialExpressionPower : public UMaterialExpression
 
 	/** only used if Exponent is not hooked up */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionPower, meta=(OverridingInputProperty = "Exponent"))
-	float ConstExponent;
+	float ConstExponent = 2;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

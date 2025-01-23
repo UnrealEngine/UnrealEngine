@@ -66,19 +66,19 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> LayerCallers;
 
 	UPROPERTY(Transient)
-	int32 NumActiveLayerCallers;
+	int32 NumActiveLayerCallers = 0;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
 
 	UPROPERTY(Transient)
-	int32 NumActiveBlendCallers;
+	int32 NumActiveBlendCallers = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialExpressionMaterialFunctionCall> OutputCaller;
 
 	UPROPERTY(Transient)
-	bool bIsLayerGraphBuilt;
+	bool bIsLayerGraphBuilt = false;
 
 	//~ Begin UObject Interface
 	virtual void PostLoad() override;
@@ -121,5 +121,5 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 
 private:
 	/** Internal pointer to parameter-driven layer graph */
-	const FMaterialLayersFunctions* ParamLayers;
+	const FMaterialLayersFunctions* ParamLayers = nullptr;
 };

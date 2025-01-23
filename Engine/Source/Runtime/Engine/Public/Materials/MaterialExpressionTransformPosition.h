@@ -51,7 +51,9 @@ enum EMaterialPositionTransformSource : int
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionTransformPosition : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** input expression for this transform */
 	UPROPERTY()
@@ -59,11 +61,11 @@ class UMaterialExpressionTransformPosition : public UMaterialExpression
 
 	/** source format of the position that will be transformed */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "Source", ShowAsInputPin = "Advanced", InvalidEnumValues="TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld"))
-	TEnumAsByte<enum EMaterialPositionTransformSource> TransformSourceType;
+	TEnumAsByte<enum EMaterialPositionTransformSource> TransformSourceType = TRANSFORMPOSSOURCE_Local;
 
 	/** type of transform to apply to the input expression */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTransformPosition, meta=(DisplayName = "Destination", ShowAsInputPin = "Advanced"))
-	TEnumAsByte<enum EMaterialPositionTransformSource> TransformType;
+	TEnumAsByte<enum EMaterialPositionTransformSource> TransformType = TRANSFORMPOSSOURCE_Local;
 
 	/** scale of the tiles used in Periodic World Space */
 	UPROPERTY(meta=(DisplayName = "Periodic World Tile Size", ToolTip = "Distance the camera can move before the world origin is moved", RequiredInput = "false"))

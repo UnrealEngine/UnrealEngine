@@ -62,7 +62,7 @@ class UMaterialExpressionViewProperty : public UMaterialExpression
 	
 	/** View input property to be accessed */
 	UPROPERTY(EditAnywhere, Category=UMaterialExpressionViewProperty, meta=(DisplayName = "View Property", ShowAsInputPin = "Advanced"))
-	TEnumAsByte<EMaterialExposedViewProperty> Property;
+	TEnumAsByte<EMaterialExposedViewProperty> Property = MEVP_FieldOfView;
 	
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

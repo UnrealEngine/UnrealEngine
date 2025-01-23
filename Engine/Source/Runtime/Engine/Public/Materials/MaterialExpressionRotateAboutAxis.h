@@ -12,7 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionRotateAboutAxis : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput NormalizedRotationAxis;
@@ -27,7 +29,7 @@ class UMaterialExpressionRotateAboutAxis : public UMaterialExpression
 	FExpressionInput Position;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionRotateAboutAxis, meta = (ShowAsInputPin = "Advanced"))
-	float Period;
+	float Period = 1.0f;
 
 
 	//~ Begin UMaterialExpression Interface

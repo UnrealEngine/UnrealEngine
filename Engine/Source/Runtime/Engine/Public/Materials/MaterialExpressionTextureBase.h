@@ -20,7 +20,9 @@ enum EShaderPlatform : uint16;
 UCLASS(abstract, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionTextureBase : public UMaterialExpression 
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpressionTextureBase)
 	TObjectPtr<UTexture> Texture;
@@ -30,7 +32,7 @@ class UMaterialExpressionTextureBase : public UMaterialExpression
 	
 	/** Is default selected texture when using mesh paint mode texture painting */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTextureBase)
-	uint8 IsDefaultMeshpaintTexture:1;
+	uint8 IsDefaultMeshpaintTexture:1 = false;
 	
 	//~ Begin UObject Interface
 #if WITH_EDITOR

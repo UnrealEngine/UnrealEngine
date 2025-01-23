@@ -16,7 +16,7 @@ class UMaterialExpressionHairAttributes : public UMaterialExpression
 
 	/** If enabled, this nodes outputs a tangent space tangent, otherwise it outputs a world space tangent. */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionHairAttributes)
-	uint32 bUseTangentSpace : 1;
+	uint32 bUseTangentSpace : 1 = true;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

@@ -34,7 +34,7 @@ class UMaterialExpressionTextureProperty : public UMaterialExpression
 	
 	/** Texture property to be accessed */
 	UPROPERTY(EditAnywhere, Category=UMaterialExpressionTextureProperty, meta=(DisplayName = "Texture Property", ShowAsInputPin = "Advanced"))
-	TEnumAsByte<EMaterialExposedTextureProperty> Property;
+	TEnumAsByte<EMaterialExposedTextureProperty> Property = TMTM_TextureSize;
 	
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

@@ -30,11 +30,11 @@ class UMaterialExpressionDynamicParameter : public UMaterialExpression
 	TArray<FString> ParamNames;
 
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionDynamicParameter, Meta = (ShowAsInputPin = "Primary"))
-	FLinearColor DefaultValue;
+	FLinearColor DefaultValue = FLinearColor::White;
 
 	/** The index of the dynamic parameter for use in tools that allow > 1 */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionDynamicParameter, meta = (UIMin = 0, ClampMin = 0, UIMax = 3, ClampMax = 3, ShowAsInputPin = "Primary"))
-	uint32 ParameterIndex;
+	uint32 ParameterIndex = 0;
 
 	//~ Begin UObject Interface
 #if WITH_EDITOR

@@ -12,7 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionSphereMask : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** 1 to 4 dimensional vector, should be the same type as B */
 	UPROPERTY()
@@ -32,11 +34,11 @@ class UMaterialExpressionSphereMask : public UMaterialExpression
 
 	/** in the unit that A and B are measured */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSphereMask, meta=(OverridingInputProperty = "Radius"), DisplayName = "Radius")
-	float AttenuationRadius;
+	float AttenuationRadius = 256.0f;
 
 	/** in percent 0%=soft .. 100%=hard */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSphereMask, meta=(UIMin = "0.0", UIMax = "100.0", ClampMin = "0.0", ClampMax = "100.0", OverridingInputProperty = "Hardness", DisplayName = "Hardness"))
-	float HardnessPercent;
+	float HardnessPercent = 100.0f;
 
 
 	//~ Begin UMaterialExpression Interface

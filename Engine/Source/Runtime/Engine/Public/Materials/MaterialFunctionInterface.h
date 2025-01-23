@@ -57,7 +57,7 @@ public:
 UCLASS(abstract, hidecategories=object, MinimalAPI)
 class UMaterialFunctionInterface : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
 protected:
@@ -73,6 +73,8 @@ public:
 	UMaterialFunctionInterfaceEditorOnlyData* GetEditorOnlyData() { return EditorOnlyData; }
 	const UMaterialFunctionInterfaceEditorOnlyData* GetEditorOnlyData() const { return EditorOnlyData; }
 #endif // WITH_EDITORONLY_DATA
+
+public:
 
 	//~ Begin UObject Interface.
 	virtual void PostInitProperties() override;
@@ -98,7 +100,7 @@ public:
 protected:
 	/** The intended usage of this function, required for material layers. */
 	UPROPERTY(AssetRegistrySearchable)
-	EMaterialFunctionUsage MaterialFunctionUsage;
+	EMaterialFunctionUsage MaterialFunctionUsage = EMaterialFunctionUsage::Default;
 
 public:
 	virtual EMaterialFunctionUsage GetMaterialFunctionUsage()

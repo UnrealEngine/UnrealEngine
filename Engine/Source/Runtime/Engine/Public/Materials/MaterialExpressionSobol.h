@@ -10,7 +10,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionSobol : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** 2D integer cell in 256x256 grid.
 	  * Uses cell (0,0) if not connected */
@@ -30,12 +32,12 @@ class UMaterialExpressionSobol : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionSobol, meta = (
 		OverridingInputProperty = "Index", 
 		Tooltip="Sobol point number. Only used if Index is not connected."))
-	uint32 ConstIndex;
+	uint32 ConstIndex = 0;
 	
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionSobol, meta = (
 		OverridingInputProperty = "Seed",
 		Tooltip="2D Seed for sequence randomization. Only used if Seed is not connected."))
-	FVector2D ConstSeed;
+	FVector2D ConstSeed = FVector2D(0.f, 0.f);
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

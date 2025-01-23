@@ -25,7 +25,7 @@ class UMaterialExpressionSceneTexture : public UMaterialExpression
 	
 	/** Whether to use point sampled texture lookup (default) or using [bi-linear] filtered (can be slower, avoid faceted lock with distortions), some SceneTextures cannot be filtered */
 	UPROPERTY(EditAnywhere, Category=UMaterialExpressionSceneTexture, meta=(DisplayName = "Filtered", ShowAsInputPin = "Advanced"))
-	bool bFiltered;
+	bool bFiltered = false;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

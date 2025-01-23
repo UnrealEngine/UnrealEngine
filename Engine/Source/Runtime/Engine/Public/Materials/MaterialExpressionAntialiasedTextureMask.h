@@ -26,10 +26,10 @@ class UMaterialExpressionAntialiasedTextureMask : public UMaterialExpressionText
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionAntialiasedTextureMask, meta=(UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float Threshold;
+	float Threshold = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionAntialiasedTextureMask)
-	TEnumAsByte<enum ETextureColorChannel> Channel;
+	TEnumAsByte<enum ETextureColorChannel> Channel = TCC_Alpha;
 
 #if WITH_EDITOR
 	//~ Begin UMaterialExpressionTextureSampleParameter Interface

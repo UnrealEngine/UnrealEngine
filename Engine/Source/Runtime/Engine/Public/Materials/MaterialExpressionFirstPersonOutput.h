@@ -19,7 +19,7 @@ class UMaterialExpressionFirstPersonOutput : public UMaterialExpressionCustomOut
 
 	/** Only used if FirstPersonInterpolationAlpha is not hooked up. Interpolates between world space and first person space. Valid range is [0, 1], from world space to first person space. */
 	UPROPERTY(EditAnywhere, Category = "First Person", meta = (OverridingInputProperty = "FirstPersonInterpolationAlpha", UIMin = 0.0f, UIMax = 1.0f, ClampMin = 0.0f, ClampMax = 1.0f))
-	float ConstFirstPersonInterpolationAlpha;
+	float ConstFirstPersonInterpolationAlpha = 1.0f;
 
 public:
 #if WITH_EDITOR

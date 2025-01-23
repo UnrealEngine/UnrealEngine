@@ -21,17 +21,17 @@ class UMaterialExpressionRotator : public UMaterialExpression
 	FExpressionInput Time;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionRotator, meta = (ShowAsInputPin = "Advanced"))
-	float CenterX;
+	float CenterX = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionRotator, meta = (ShowAsInputPin = "Advanced"))
-	float CenterY;
+	float CenterY = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionRotator, meta = (ShowAsInputPin = "Advanced"))
-	float Speed;
+	float Speed = 0.25f;
 
 	/** only used if Coordinate is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionRotator, meta = (OverridingInputProperty = "Coordinate"))
-	uint32 ConstCoordinate;
+	uint32 ConstCoordinate = 0;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

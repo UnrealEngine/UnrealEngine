@@ -33,7 +33,7 @@ class UMaterialExpressionWorldPosition : public UMaterialExpression
 	GENERATED_UCLASS_BODY()
 	
 	UPROPERTY(EditAnywhere, Category=UMaterialExpressionWorldPosition, meta=(DisplayName = "Shader Offsets", ShowAsInputPin = "Advanced"))
-	TEnumAsByte<EWorldPositionIncludedOffsets> WorldPositionShaderOffset;
+	TEnumAsByte<EWorldPositionIncludedOffsets> WorldPositionShaderOffset = WPT_Default;
 	
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

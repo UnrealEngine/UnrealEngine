@@ -27,11 +27,11 @@ class UMaterialExpressionDepthFade : public UMaterialExpression
 
 	/** Opacity which will be scaled by the result of the fade.  This is used when InOpacity is unconnected. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionDepthFade, meta=(OverridingInputProperty = "InOpacity"))
-	float OpacityDefault;
+	float OpacityDefault = 1.0f;
 
 	/** World space distance over which the fade should take place.  This is used when FadeDistance is unconnected. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionDepthFade, meta=(OverridingInputProperty = "FadeDistance"))
-	float FadeDistanceDefault;
+	float FadeDistanceDefault = 100.0f;
 
 #if WITH_EDITOR
 

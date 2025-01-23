@@ -45,51 +45,51 @@ class UMaterialExpressionVolumetricAdvancedMaterialOutput : public UMaterialExpr
 
 	/** Only used if PhaseG is not hooked up. Parameter 'g' input to the phase function  describing how much forward(g<0) or backward (g>0) light scatter around. */
 	UPROPERTY(EditAnywhere, Category = "Phase", meta = (OverridingInputProperty = "PhaseG", UIMin = -0.999f, UIMax = 0.999f, ClampMin = -0.999f, ClampMax = 0.999f))
-	float ConstPhaseG;
+	float ConstPhaseG = 0.0f;
 
 	/** Only used if PhaseG2 is not hooked up. Parameter 'g' input to the second phase function  describing how much forward(g<0) or backward (g>0) light scatter around. Valid range is [-1,1]. */
 	UPROPERTY(EditAnywhere, Category = "Phase", meta = (OverridingInputProperty = "PhaseG2", UIMin = -0.999f, UIMax = 0.999f, ClampMin = -0.999f, ClampMax = 0.999f))
-	float ConstPhaseG2;
+	float ConstPhaseG2 = 0.0f;
 
 	/** Only used if PhaseBlend is not hooked up. Lerp factor when blending the two phase functions parameterized by G and G2. Valid range is [0,1]. */
 	UPROPERTY(EditAnywhere, Category = "Phase", meta = (OverridingInputProperty = "PhaseBlend", UIMin = 0.0f, UIMax = 1.0f, ClampMin = -0.999f, ClampMax = 0.999f))
-	float ConstPhaseBlend;
+	float ConstPhaseBlend = 0.0f;
 
 	/** Set this to true to force the phase function to be evaluated per sample, instead once per pixel (globally). Per sample evaluation is slower. */
 	UPROPERTY(EditAnywhere, Category = "Phase")
-	bool PerSamplePhaseEvaluation;
+	bool PerSamplePhaseEvaluation = false;
 
 	/** How many octave to use for the multiple-scattering approximation. This makes the shader more expensive so you should only use 0 or 1 for better performance, and tweak multiple scattering parameters accordingly. 0 means single scattering only. The maximum value is 2 (expenssive). */
 	UPROPERTY(EditAnywhere, Category = "Multi-Scattering", meta = (UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 2))
-	uint32 MultiScatteringApproximationOctaveCount;
+	uint32 MultiScatteringApproximationOctaveCount = 0;
 
 	/** Only used if MultiScatteringContribution is not hooked up. Multi-scattering approximation: represents how much contribution each successive octave will add. Valid range is [0,1], from low to high contribution */
 	UPROPERTY(EditAnywhere, Category = "Multi-Scattering", meta = (OverridingInputProperty = "MultiScatteringContribution", UIMin = 0.0f, UIMax = 1.0f, ClampMin = 0.0f, ClampMax = 1.0f))
-	float ConstMultiScatteringContribution;
+	float ConstMultiScatteringContribution = 0.5f;
 
 	/** Only used if MultiScatteringOcclusion is not hooked up. Multi-scattering approximation: represents how much occlusion will be reduced for each successive octave. Valid range is [0,1], from low to high occlusion. */
 	UPROPERTY(EditAnywhere, Category = "Multi-Scattering", meta = (OverridingInputProperty = "MultiScatteringOcclusion", UIMin = 0.0f, UIMax = 1.0f, ClampMin = 0.0f, ClampMax = 1.0f))
-	float ConstMultiScatteringOcclusion;
+	float ConstMultiScatteringOcclusion = 0.5f;
 
 	/** Only used if MultiScatteringEccentricity is not hooked up. Multi-scattering approximation: represents how much the phase will become isotropic for each successive octave. Valid range is [0,1], from anisotropic to isotropic phase. */
 	UPROPERTY(EditAnywhere, Category = "Multi-Scattering", meta = (OverridingInputProperty = "MultiScatteringEccentricity", UIMin = 0.0f, UIMax = 1.0f, ClampMin = 0.0f, ClampMax = 1.0f))
-	float ConstMultiScatteringEccentricity;
+	float ConstMultiScatteringEccentricity = 0.5f;
 
 	/** Sample the shadowed lighting contribution from the ground onto the medium (single scattering). This adds some costs to the tracing when enabled.*/
 	UPROPERTY(EditAnywhere, Category = "Options")
-	bool bGroundContribution;
+	bool bGroundContribution = false;
 
 	/** Set this for the material to only be considered grey scale, only using the R chanel of the input parameters internally. The lighting will still be colored. This is an optimisation.*/
 	UPROPERTY(EditAnywhere, Category = "Options")
-	bool bGrayScaleMaterial;
+	bool bGrayScaleMaterial = false;
 
 	/** Disable this to use the cloud shadow map instead of secondary raymarching. This is usually enough for clouds viewed from the ground and it result in a performance boost. Shadow now have infinite length but also becomes less accurate and gray scale.*/
 	UPROPERTY(EditAnywhere, Category = "Options")
-	bool bRayMarchVolumeShadow;
+	bool bRayMarchVolumeShadow = true;
 
 	/** Set whether multiple scattering contribution entry is clamped in [0,1] or not. When disabled, the artist is in charge for ensuring the visual remain in a reasonable brighness range.*/
 	UPROPERTY(EditAnywhere, Category = "Options")
-	bool bClampMultiScatteringContribution;
+	bool bClampMultiScatteringContribution = true;
 
 public:
 #if WITH_EDITOR

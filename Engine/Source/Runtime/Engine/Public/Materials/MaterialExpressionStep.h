@@ -13,7 +13,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionStep : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstY' if not specified"))
 	FExpressionInput Y;
@@ -23,11 +25,11 @@ class UMaterialExpressionStep : public UMaterialExpression
 
 	/** only used if Y is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionStep, meta = (OverridingInputProperty = "Y"))
-	float ConstY;
+	float ConstY = 0.0f;
 
 	/** only used if X is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionStep, meta = (OverridingInputProperty = "X"))
-	float ConstX;
+	float ConstX = 1.0f;
 
 
 	//~ Begin UMaterialExpression Interface

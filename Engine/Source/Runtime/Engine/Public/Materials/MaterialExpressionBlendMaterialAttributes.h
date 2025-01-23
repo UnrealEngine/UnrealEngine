@@ -46,11 +46,11 @@ class UMaterialExpressionBlendMaterialAttributes : public UMaterialExpression
 
 	// Optionally skip blending attributes of this type.
 	UPROPERTY(EditAnywhere, Category=MaterialAttributes)
-	TEnumAsByte<EMaterialAttributeBlend::Type> PixelAttributeBlendType;
+	TEnumAsByte<EMaterialAttributeBlend::Type> PixelAttributeBlendType = EMaterialAttributeBlend::Blend;
 
 	// Optionally skip blending attributes of this type.
 	UPROPERTY(EditAnywhere, Category=MaterialAttributes)
-	TEnumAsByte<EMaterialAttributeBlend::Type> VertexAttributeBlendType;
+	TEnumAsByte<EMaterialAttributeBlend::Type> VertexAttributeBlendType = EMaterialAttributeBlend::Blend;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
@@ -72,7 +72,9 @@ class UMaterialExpressionBlendMaterialAttributes : public UMaterialExpression
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionLegacyBlendMaterialAttributes : public UMaterialExpressionBlendMaterialAttributes
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput VertexAttribute_UseA;

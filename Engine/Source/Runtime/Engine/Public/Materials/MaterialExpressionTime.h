@@ -11,7 +11,9 @@
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionTime : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	/** This time continues advancing regardless of whether the game is paused. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTime)
@@ -19,11 +21,11 @@ class UMaterialExpressionTime : public UMaterialExpression
 
 	/** Enables or disables the Period value. */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionTime, meta=(InlineEditConditionToggle))
-	uint32 bOverride_Period:1;
+	uint32 bOverride_Period:1 = false;
 
 	/** Time will loop around once it gets to Period. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTime, meta = (editcondition = "bOverride_Period", ClampMin = "0.0", ToolTip = "Period at which to wrap around time"))
-	float Period;
+	float Period = 0.0f;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

@@ -13,7 +13,9 @@ struct FPropertyChangedEvent;
 UCLASS(MinimalAPI)
 class UMaterialExpressionComment : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	int32 SizeX;
@@ -26,23 +28,23 @@ class UMaterialExpressionComment : public UMaterialExpression
 
 	/** Color to style comment with */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment)
-	FLinearColor CommentColor;
+	FLinearColor CommentColor = FLinearColor::White;
 
 	/** Size of the text in the comment box */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment, meta=(ClampMin=1, ClampMax=1000))
-	int32 FontSize;
+	int32 FontSize = 18;
 
 	/** Whether to show a zoom-invariant comment bubble when zoomed out (making the comment readable at any distance). */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment, meta=(DisplayName="Show Bubble When Zoomed"))
-	uint32 bCommentBubbleVisible_InDetailsPanel:1;
+	uint32 bCommentBubbleVisible_InDetailsPanel:1 = false;
 
 	/** Whether to use Comment Color to color the background of the comment bubble shown when zoomed out. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment, meta=(DisplayName="Color Bubble", EditCondition=bCommentBubbleVisible_InDetailsPanel))
-	uint32 bColorCommentBubble:1;
+	uint32 bColorCommentBubble:1 = false;
 
 	/** Whether the comment should move any fully enclosed nodes around when it is moved */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment)
-	bool bGroupMode;
+	bool bGroupMode = true;
 	
 	//~ Begin UObject Interface
 #if WITH_EDITOR

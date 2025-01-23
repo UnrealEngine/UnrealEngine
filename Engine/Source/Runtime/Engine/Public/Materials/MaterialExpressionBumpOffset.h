@@ -25,14 +25,14 @@ class UMaterialExpressionBumpOffset : public UMaterialExpression
 	FExpressionInput HeightRatioInput;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionBumpOffset, meta=(OverridingInputProperty = "HeightRatioInput"))
-	float HeightRatio;    // Perceived height as a fraction of width.
+	float HeightRatio = 0.05f; // Perceived height as a fraction of width.
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionBumpOffset)
-	float ReferencePlane;    // Height at which no offset is applied.
+	float ReferencePlane = 0.5f;    // Height at which no offset is applied.
 
 	/** only used if Coordinate is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionBumpOffset, meta = (OverridingInputProperty = "Coordinate"))
-	uint32 ConstCoordinate;
+	uint32 ConstCoordinate = 0;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

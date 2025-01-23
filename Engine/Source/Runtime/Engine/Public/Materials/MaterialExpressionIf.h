@@ -13,7 +13,9 @@
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionIf : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput A;
@@ -31,11 +33,11 @@ class UMaterialExpressionIf : public UMaterialExpression
 	FExpressionInput ALessThanB;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionIf, meta = (ShowAsInputPin = "Advanced"))
-	float EqualsThreshold;
+	float EqualsThreshold = 0.00001f;
 
 	/** only used if B is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionIf, meta = (OverridingInputProperty = "B"))
-	float ConstB;
+	float ConstB = 0.0f;
 
 	UPROPERTY()
 	float ConstAEqualsB_DEPRECATED;

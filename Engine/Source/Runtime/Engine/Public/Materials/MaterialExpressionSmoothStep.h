@@ -12,7 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionSmoothStep : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstMin' if not specified"))
 	FExpressionInput Min;
@@ -25,15 +27,15 @@ class UMaterialExpressionSmoothStep : public UMaterialExpression
 
 	/** only used if Min is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionSmoothStep, meta = (OverridingInputProperty = "Min"))
-	float ConstMin;
+	float ConstMin = 0.0f;
 
 	/** only used if Max is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionSmoothStep, meta = (OverridingInputProperty = "Max"))
-	float ConstMax;
+	float ConstMax = 1.0f;
 
 	/** only used if Value is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionSmoothStep, meta = (OverridingInputProperty = "Value"))
-	float ConstValue;
+	float ConstValue = 0.0f;
 
 
 	//~ Begin UMaterialExpression Interface

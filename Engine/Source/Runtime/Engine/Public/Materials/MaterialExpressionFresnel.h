@@ -18,14 +18,16 @@
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionFresnel : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'Exponent' if not specified"))
 	FExpressionInput ExponentIn;
 
 	/** The exponent to pass into the pow() function */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionFresnel, meta=(OverridingInputProperty = "ExponentIn"))
-	float Exponent;
+	float Exponent = 5.0f;
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'BaseReflectFraction' if not specified"))
 	FExpressionInput BaseReflectFractionIn;
@@ -35,7 +37,7 @@ class UMaterialExpressionFresnel : public UMaterialExpression
 	 * A value of 1 effectively disables Fresnel.
 	 */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionFresnel, meta=(OverridingInputProperty = "BaseReflectFractionIn"))
-	float BaseReflectFraction;
+	float BaseReflectFraction = 0.04f;
 
 	/** The normal to dot with the camera FVector */
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to Pixel World Normal if not specified"))

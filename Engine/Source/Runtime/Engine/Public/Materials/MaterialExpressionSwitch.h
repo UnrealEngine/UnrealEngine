@@ -40,7 +40,7 @@ class UMaterialExpressionSwitch : public UMaterialExpression
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY(EditAnywhere, Category= UMaterialExpressionSwitch)
-	FString Description;
+	FString Description = TEXT("Switch");
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstSwitchValue' if not specified"))
 	FExpressionInput SwitchValue;

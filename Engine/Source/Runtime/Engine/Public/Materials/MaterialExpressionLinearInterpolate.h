@@ -12,8 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionLinearInterpolate : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+public:
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstA' if not specified"))
 	FExpressionInput A;
 
@@ -25,15 +26,15 @@ class UMaterialExpressionLinearInterpolate : public UMaterialExpression
 
 	/** only used if A is not hooked up */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionLinearInterpolate, meta=(OverridingInputProperty = "A"))
-	float ConstA;
+	float ConstA = 0.0f;
 
 	/** only used if B is not hooked up */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionLinearInterpolate, meta=(OverridingInputProperty = "B"))
-	float ConstB;
+	float ConstB = 1.0f;
 
 	/** only used if Alpha is not hooked up */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionLinearInterpolate, meta=(OverridingInputProperty = "Alpha"))
-	float ConstAlpha;
+	float ConstAlpha = 0.5f;
 
 
 	//~ Begin UMaterialExpression Interface

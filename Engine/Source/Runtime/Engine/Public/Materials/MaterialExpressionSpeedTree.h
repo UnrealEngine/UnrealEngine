@@ -40,7 +40,9 @@ enum ESpeedTreeLODType : int
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionSpeedTree : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()	
+	GENERATED_BODY()	
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'WindType' if not specified"))
 	FExpressionInput GeometryInput;
@@ -55,19 +57,19 @@ class UMaterialExpressionSpeedTree : public UMaterialExpression
 	FExpressionInput ExtraBendWS;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSpeedTree, meta=(DisplayName = "Geometry Type", ToolTip="The type of SpeedTree geometry on which this material will be used"))
-	TEnumAsByte<enum ESpeedTreeGeometryType> GeometryType;
+	TEnumAsByte<enum ESpeedTreeGeometryType> GeometryType = STG_Branch;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSpeedTree, meta=(DisplayName = "Wind Type", ToolTip="The type of wind effect used on this tree. This can only go as high as it was in the SpeedTree Modeler, but you can set it to a lower option for lower quality wind and faster rendering."))
-	TEnumAsByte<enum ESpeedTreeWindType> WindType;
+	TEnumAsByte<enum ESpeedTreeWindType> WindType = STW_None;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSpeedTree, meta=(DisplayName = "LOD Type", ToolTip="The type of LOD to use"))
-	TEnumAsByte<enum ESpeedTreeLODType> LODType;
+	TEnumAsByte<enum ESpeedTreeLODType> LODType = STLOD_Pop;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSpeedTree, meta=(DisplayName = "Billboard Threshold", ToolTip="The threshold for triangles to be removed from the bilboard mesh when not facing the camera (0 = none pass, 1 = all pass).", ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float BillboardThreshold;
+	float BillboardThreshold = 0.9f;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSpeedTree, AdvancedDisplay, meta=(DisplayName = "Accurate Wind Velocities", ToolTip="Support accurate velocities from wind. This will incur extra cost per vertex."))
-	bool bAccurateWindVelocities;
+	bool bAccurateWindVelocities = false;
 
 	//~ Begin UObject Interface
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;

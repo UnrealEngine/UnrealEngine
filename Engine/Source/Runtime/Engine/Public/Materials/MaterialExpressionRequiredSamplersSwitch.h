@@ -14,15 +14,18 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionRequiredSamplersSwitch : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
-		UPROPERTY()
-		FExpressionInput InputTrue;
-		
-		UPROPERTY()
-		FExpressionInput InputFalse;
+	GENERATED_BODY()
 
-		UPROPERTY(EditAnywhere, Category=MaterialExpressionRequiredSamplersSwitch, meta=(UIMin = "16", UIMax = "255"))
-		uint32 RequiredSamplers;
+public:
+
+	UPROPERTY()
+	FExpressionInput InputTrue;
+		
+	UPROPERTY()
+	FExpressionInput InputFalse;
+
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionRequiredSamplersSwitch, meta=(UIMin = "16", UIMax = "255"))
+	uint32 RequiredSamplers = 16;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

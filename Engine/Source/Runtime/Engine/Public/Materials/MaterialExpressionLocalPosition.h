@@ -39,10 +39,10 @@ class UMaterialExpressionLocalPosition : public UMaterialExpression
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionLocalPosition, meta=(DisplayName = "Shader Offsets", ShowAsInputPin = "Advanced"))
-	EPositionIncludedOffsets IncludedOffsets;
+	EPositionIncludedOffsets IncludedOffsets = EPositionIncludedOffsets::IncludeOffsets;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionLocalPosition, meta=(DisplayName = "Local Origin", ShowAsInputPin = "Advanced"))
-	ELocalPositionOrigin LocalOrigin;
+	ELocalPositionOrigin LocalOrigin = ELocalPositionOrigin::Instance;
 	
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

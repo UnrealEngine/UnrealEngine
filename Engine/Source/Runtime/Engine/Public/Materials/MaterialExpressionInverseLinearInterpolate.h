@@ -12,7 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionInverseLinearInterpolate : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstA' if not specified"))
 	FExpressionInput A;
@@ -25,19 +27,19 @@ class UMaterialExpressionInverseLinearInterpolate : public UMaterialExpression
 
 	/** only used if A is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionInverseLinearInterpolate, meta = (OverridingInputProperty = "A"))
-	float ConstA;
+	float ConstA = 0.0f;
 
 	/** only used if B is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionInverseLinearInterpolate, meta = (OverridingInputProperty = "B"))
-	float ConstB;
+	float ConstB = 1.0f;
 
 	/** only used if Value is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionInverseLinearInterpolate, meta = (OverridingInputProperty = "Value"))
-	float ConstValue;
+	float ConstValue = 0.0f;
 
 	/** Clamp the result to 0 to 1 */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionInverseLinearInterpolate)
-	bool bClampResult;
+	bool bClampResult = false;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

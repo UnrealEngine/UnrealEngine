@@ -15,7 +15,7 @@ class UMaterialExpressionChannelMaskParameter : public UMaterialExpressionVector
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionChannelMaskParameter)
-	TEnumAsByte<EChannelMaskParameterColor::Type> MaskChannel;
+	TEnumAsByte<EChannelMaskParameterColor::Type> MaskChannel = EChannelMaskParameterColor::Red;
 
 	UPROPERTY()
 	FExpressionInput Input;

@@ -12,7 +12,9 @@
 UCLASS(MinimalAPI)
 class UMaterialExpressionMin : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstA' if not specified"))
 	FExpressionInput A;
@@ -22,11 +24,11 @@ class UMaterialExpressionMin : public UMaterialExpression
 
 	/** only used if A is not hooked up */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionMin, meta=(OverridingInputProperty = "A"))
-	float ConstA;
+	float ConstA = 0.0f;
 
 	/** only used if B is not hooked up */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionMin, meta=(OverridingInputProperty = "B"))
-	float ConstB;
+	float ConstB = 1.0f;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

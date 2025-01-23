@@ -31,7 +31,7 @@ class UMaterialExpressionPanner : public UMaterialExpression
 
 	/** only used if Coordinate is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionPanner, meta = (OverridingInputProperty = "Coordinate"))
-	uint32 ConstCoordinate;
+	uint32 ConstCoordinate = 0;
 
 	// Output only the fractional part of the pan calculation for greater precision.
 	// Output is greater than or equal to 0 and less than 1.

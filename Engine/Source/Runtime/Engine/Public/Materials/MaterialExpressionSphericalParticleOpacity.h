@@ -20,7 +20,7 @@ class UMaterialExpressionSphericalParticleOpacity : public UMaterialExpression
 
 	/** Constant density of the particle sphere.  Will be overridden if Density is connected. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionSphericalParticleOpacity, meta=(OverridingInputProperty = "Density"))
-	float ConstantDensity;
+	float ConstantDensity = 1;
 
 
 	//~ Begin UMaterialExpression Interface

@@ -12,7 +12,9 @@
 UCLASS()
 class UMaterialExpressionDistanceFieldApproxAO : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to current world position if not specified"))
 	FExpressionInput Position;
@@ -29,20 +31,20 @@ class UMaterialExpressionDistanceFieldApproxAO : public UMaterialExpression
 
 	/** only used if BaseDistance is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionDistanceFieldApproxAO, meta=(OverridingInputProperty = "BaseDistance"))
-	float BaseDistanceDefault;
+	float BaseDistanceDefault = 15;
 
 	UPROPERTY(meta = (RequiredInput = "false"))
 	FExpressionInput Radius;
 
 	/** only used if Radius is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionDistanceFieldApproxAO, meta=(OverridingInputProperty = "Radius"))
-	float RadiusDefault;
+	float RadiusDefault = 150;
 
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionDistanceFieldApproxAO, meta = (UIMin = "1", UIMax = "4", ShowAsInputPin = "Primary", ToolTip = "Number of samples used to calculate occlusion"))
-	uint32 NumSteps;
+	uint32 NumSteps = 1;
 
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionDistanceFieldApproxAO, DisplayName = "Step Scale", meta = (UIMin = "1.0", UIMax = "8.0", ShowAsInputPin = "Advanced", ToolTip = "Used to control step distance distribution"))
-	float StepScaleDefault;
+	float StepScaleDefault = 3.0f;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

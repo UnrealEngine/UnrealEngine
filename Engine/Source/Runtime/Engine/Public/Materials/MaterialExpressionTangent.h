@@ -11,13 +11,15 @@
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionTangent : public UMaterialExpression
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+public:
 
 	UPROPERTY()
 	FExpressionInput Input;
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionTangent, Meta = (ShowAsInputPin = "Advanced"))
-	float Period;
+	float Period = 1.0f;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
