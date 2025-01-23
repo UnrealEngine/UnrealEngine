@@ -3,7 +3,6 @@
 #pragma once
 
 #include "NNERuntimeCPU.h"
-#include "NNETensor.h"
 #include "NNETypes.h"
 
 namespace UE::NNE
