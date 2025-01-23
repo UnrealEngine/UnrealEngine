@@ -72,6 +72,9 @@ public:
 
 	/** Notification when the max/min spinner values are changed (only apply if SupportDynamicSliderMaxValue or SupportDynamicSliderMinValue are true) */
 	DECLARE_DELEGATE_FourParams(FOnDynamicSliderMinMaxValueChanged, NumericType, TWeakPtr<SWidget>, bool, bool);
+	
+	/** Optional customization of the display value based on the current value. */
+	DECLARE_DELEGATE_RetVal_OneParam(TOptional<FText>, FOnGetDisplayValue, NumericType);
 
 	SLATE_BEGIN_ARGS(SSpinBox<NumericType>)
 		: _Style(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
@@ -161,6 +164,8 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnBeginSliderMovement)
 		/** Called right after the slider handle is released by the user */
 		SLATE_EVENT(FOnValueChanged, OnEndSliderMovement)
+		/** Called to allow customization of what text is displayed when not typing. An empty value falls back to the default behavior. */
+		SLATE_EVENT(FOnGetDisplayValue, OnGetDisplayValue)
 		/** Whether to clear keyboard focus when pressing enter to commit changes */
 		SLATE_ATTRIBUTE(bool, ClearKeyboardFocusOnCommit)
 		/** Whether to select all text when pressing enter to commit changes */
@@ -333,6 +338,9 @@ protected:
 
 	/** @return the value being observed by the spinbox as FText - todo: spinbox FText support (reimplement me) */
 	SLATE_API FText GetValueAsText() const;
+	
+	/** @return the value to be displayed when not manually editing text */
+	SLATE_API FText GetDisplayValue() const;
 
 	/**
 	 * Invoked when the text in the text field changes
@@ -438,6 +446,7 @@ private:
 	TAttribute< TOptional<NumericType> > WheelStep;
 	FOnDynamicSliderMinMaxValueChanged OnDynamicSliderMaxValueChanged;
 	FOnDynamicSliderMinMaxValueChanged OnDynamicSliderMinValueChanged;
+	FOnGetDisplayValue OnGetDisplayValue;
 
 	/** Prevents the spinbox from being smaller than desired in certain cases (e.g. when it is empty) */
 	TAttribute<float> MinDesiredWidth;

@@ -2296,6 +2296,14 @@ TSharedRef<SWidget> CreateFarViewPlaneMenuWidget(const TSharedRef<SEditorViewpor
 {
 	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
 
+	/*
+	 * FEditorViewportClient treats a far clip plane value of 0.0 as "infinity".
+	 * This Spin Box transforms the maximum value to that 0.0 and back again,
+	 * allowing the maximum value to be treated as infinity and creating a more
+	 * natural interface.
+	 */
+	constexpr float MaxValue = 100000.0f;
+
 	return
 		// clang-format off
 		SNew(SBox)
@@ -2311,24 +2319,37 @@ TSharedRef<SWidget> CreateFarViewPlaneMenuWidget(const TSharedRef<SEditorViewpor
 				[
 					SNew(SSpinBox<float>)
 					.Style(&FAppStyle::Get(), "Menu.SpinBox")
-					.ToolTipText(LOCTEXT("FarViewPlaneTooltip", "Distance to use as the far view plane, or zero to enable an infinite far view plane"))
-					.MinValue(0.0f)
-					.MaxValue(100000.0f)
+					.ToolTipText(LOCTEXT("FarViewPlaneTooltip", "Distance to use as the far view plane"))
+					.MinValue(0.01f)
+					.MaxValue(MaxValue)
+					.SliderExponent(3.0f) // Gives better precision for smaller ranges
+					.OnGetDisplayValue_Lambda([](float InValue)
+					{
+						if (InValue >= MaxValue)
+						{
+							return TOptional<FText>(LOCTEXT("Infinity", "Infinity"));
+						}
+						return TOptional<FText>();
+					})
 					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
 					.Value_Lambda([ViewportClientWeak]()
 					{
 						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
 						{
-							return ViewportClient->GetFarClipPlaneOverride();
+							const float Override = ViewportClient->GetFarClipPlaneOverride(); 
+							if (Override > 0.0f)
+							{
+								return Override;
+							}
 						}
 
-						return 100000.0f;
+						return MaxValue;
 					})
 					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
 					{
 						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
 						{
-							ViewportClient->OverrideFarClipPlane(InNewValue);
+							ViewportClient->OverrideFarClipPlane(InNewValue >= MaxValue ? 0.0f : InNewValue);
 							ViewportClient->Invalidate();
 						}
 					})

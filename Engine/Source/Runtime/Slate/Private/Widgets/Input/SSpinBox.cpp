@@ -90,6 +90,8 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 	SupportDynamicSliderMinValue = InArgs._SupportDynamicSliderMinValue;
 	OnDynamicSliderMaxValueChanged = InArgs._OnDynamicSliderMaxValueChanged;
 	OnDynamicSliderMinValueChanged = InArgs._OnDynamicSliderMinValueChanged;
+	
+	OnGetDisplayValue = InArgs._OnGetDisplayValue;
 
 	bEnableWheel = InArgs._EnableWheel;
 	bBroadcastValueChangesPerKey = InArgs._BroadcastValueChangesPerKey;
@@ -154,7 +156,7 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(TextBlock, STextBlock)
 				.Font(InArgs._Font)
-				.Text(this, &SSpinBox<NumericType>::GetValueAsText)
+				.Text(this, &SSpinBox<NumericType>::GetDisplayValue)
 				.MinDesiredWidth(this, &SSpinBox<NumericType>::GetTextMinDesiredWidth)
 				.Justification(InArgs._Justification)
 		]
@@ -887,6 +889,20 @@ FString SSpinBox<NumericType>::GetValueAsString() const
 template <typename NumericType>
 FText SSpinBox<NumericType>::GetValueAsText() const
 {
+	return FText::FromString(GetValueAsString());
+}
+
+template <typename NumericType>
+FText SSpinBox<NumericType>::GetDisplayValue() const
+{
+	if (OnGetDisplayValue.IsBound())
+	{
+		const TOptional<FText> OverrideValue = OnGetDisplayValue.Execute(ValueAttribute.Get());
+		if (OverrideValue.IsSet())
+		{
+			return OverrideValue.GetValue();
+		}
+	}
 	return FText::FromString(GetValueAsString());
 }
 
