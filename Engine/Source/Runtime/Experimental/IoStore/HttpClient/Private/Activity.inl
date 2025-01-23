@@ -192,7 +192,7 @@ static void Activity_SetError(FActivity* Activity, const char* Reason, int32 Cod
 ////////////////////////////////////////////////////////////////////////////////
 static void Activity_SetError(FActivity* Activity, const FOutcome& Outcome)
 {
-	Activity_SetError(Activity, Outcome.GetMessage().GetData(), Outcome.GetResult());
+	Activity_SetError(Activity, Outcome.GetMessage().GetData(), Outcome.GetErrorCode());
 }
 
 // }}}
