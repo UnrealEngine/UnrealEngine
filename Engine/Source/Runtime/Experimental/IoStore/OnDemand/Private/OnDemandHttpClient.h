@@ -85,12 +85,18 @@ private:
 
 struct FMultiEndpointHttpClientConfig
 {
-	int32			MaxConnectionCount = 4;
-	int32			ReceiveBufferSize = -1;
-	uint32			MaxRetryCount = 0;
-	int32			TimeoutMs = 0;
-	EHttpRedirects	Redirects = EHttpRedirects::Follow;
-	bool			bEnableThreadSafetyChecks = false;
+	int32				MaxConnectionCount = 4;
+	int32				ReceiveBufferSize = -1;
+	uint32				MaxRetryCount = 0;
+	int32				TimeoutMs = 0;
+	EHttpRedirects		Redirects = EHttpRedirects::Follow;
+	bool				bEnableThreadSafetyChecks = false;
+
+#if !NO_LOGGING
+	/** When not set (the default) this will disable logging, it is up to the system creating the client to assign a LogCategory */
+	FLogCategoryName	LogCategoryName;
+	ELogVerbosity::Type	LogVerbosity = ELogVerbosity::Log;
+#endif //!NO_LOGGING
 };
 
 struct FMultiEndpointHttpClientResponse
@@ -163,7 +169,7 @@ private:
 	FConnection&						GetConnection(const FOnDemandHostGroup& HostGroup);
 	FConnection*						FindConnection(const FOnDemandHostGroup& HostGroup);
 
-	void								Log(const FRequest& Request);
+	void								Log(const FRequest& Request) const;
 
 	FMultiEndpointHttpClientConfig		Config;
 	TArray<TUniquePtr<FConnection>>		Connections;

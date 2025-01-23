@@ -628,17 +628,29 @@ FMultiEndpointHttpClient::FConnection* FMultiEndpointHttpClient::FindConnection(
 	return nullptr;
 }
 
-void FMultiEndpointHttpClient::Log(const FRequest& Request)
+void FMultiEndpointHttpClient::Log(const FRequest& Request) const
 {
+#if !NO_LOGGING
+	auto ShouldLogCategory = [](FName Name)->bool {return !Name.IsNone();}; // For LogCategoryName to resolve to a FName if UE_LOG_LAZY_CATEGORY_NAMES if defined and enabled
+	if (!ShouldLogCategory(Config.LogCategoryName))
+	{
+		return;
+	}
+
 	const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime);
+	const uint64 Size = Request.Body.GetSize() >> 10;
 
-	TStringBuilder<512> Sb;
-	Sb << TEXT("GET ")
-		<< Request.Connection.HostGroup.Host(Request.Host)
-		<< Request.RelativeUrl;
-	Sb.Appendf(TEXT(" (Status: %u, Attempt %d/%d, %llums, %.2lf KiB)"), Request.StatusCode, Request.RetryCount, Config.MaxRetryCount, DurationMs, double(Request.Body.GetSize()) / 1024.0);
+	FMsg::Logf(__FILE__, __LINE__, Config.LogCategoryName, Config.LogVerbosity,
+		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB %s (Attempt %d/%d)"),
+		Request.StatusCode,
+		DurationMs,
+		Size,
+		WriteToString<512>(Request.Connection.HostGroup.Host(Request.Host), Request.RelativeUrl).ToString(),
+		Request.RetryCount,
+		Config.MaxRetryCount
+	);
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("%s"), Sb.ToString());
+#endif //!NO_LOGGING
 }
 
 } // namespace UE::IoStore
