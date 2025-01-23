@@ -681,54 +681,16 @@ namespace  mu
     	
     	FRomLoadOps RomLoadOps = FRomLoadOps(*this);
     	    	
-		inline void AddChildren(const FScheduledOp& dep)
-		{
-			FCacheAddress at(dep);
-			if (dep.At && !GetMemory().IsValid(at))
-			{
-				if (ScheduledStagePerOp.get(at) <= dep.Stage)
-				{
-					OpenTasks.Add(dep);
-					ScheduledStagePerOp[at] = dep.Stage + 1;
-				}
-			}
-
-			if (dep.Type == FScheduledOp::EType::Full)
-			{
-				System->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(at);
-			}
-		}
+		void AddChildren(const FScheduledOp& dep);
 
 		/** Try to create a concurrent task for the given op. Return null if not possible. */
 		TSharedPtr<FIssuedTask> IssueOp(FScheduledOp item);
-
-		/** Calculate an heuristic to select op execution based on memory usage. */
-		int32 GetOpEstimatedMemoryDelta(const FScheduledOp& Candidate, const FProgram& Program);
 
 		/** Update debug stats. */
 		void UpdateTraces();
 
 		/** */
-		inline bool ShouldIssueTask() const
-		{
-			// Can we afford to delay issued tasks?
-			bool bCanDelayTasks = IssuedTasks.Num() > 0 || OpenTasks.Num() > 0;
-			if (!bCanDelayTasks)
-			{
-				return true;
-			}
-			else
-			{
-				// We could wait. Let's see if we have enough memory to issue tasks anyway.
-				bool bHaveEnoughMemory = !System->WorkingMemoryManager.IsMemoryBudgetFull();
-				if (bHaveEnoughMemory)
-				{
-					return  true;
-				}
-			}
-
-			return false;
-		}
+		bool ShouldIssueTask() const;
 
 		/** */
 		void LaunchIssuedTask(const TSharedPtr<FIssuedTask>& TaskToIssue, bool& bOutFailed);
@@ -737,31 +699,6 @@ namespace  mu
 
 
 	/** Helper function to create the memory-tracked image operator. */
-	inline FImageOperator MakeImageOperator(CodeRunner* Runner)
-	{
-		return FImageOperator(
-			// Create
-			[Runner](int32 x, int32 y, int32 m, EImageFormat f, EInitializationType i)
-			{
-				return Runner->CreateImage(x, y, m, f, i);
-			},
-
-			// Release
-			[Runner](TSharedPtr<FImage>& i)
-			{
-				Runner->Release(i);
-			},
-
-			// Clone
-			[Runner](const FImage* i)
-			{
-				TSharedPtr<FImage> New = Runner->CreateImage(i->GetSizeX(), i->GetSizeY(), i->GetLODCount(), i->GetFormat(), EInitializationType::NotInitialized);
-				New->Copy(i);
-				return New;
-			},
-
-			Runner->System->ImagePixelFormatOverride
-		);
-	}
+	extern FImageOperator MakeImageOperator(CodeRunner* Runner);
 
 }

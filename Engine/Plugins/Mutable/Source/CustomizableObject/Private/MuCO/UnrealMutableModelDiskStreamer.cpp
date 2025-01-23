@@ -344,7 +344,7 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 			FValueId::ByteArray ValueIdBytes = {};
 			check(sizeof(FValueId::ByteArray) >= 4 + sizeof(Block->FileId));
 
-			MutablePrivate::EDataType DataType = MutablePrivate::EDataType::Model;
+			MutablePrivate::EStreamableDataType DataType = MutablePrivate::EStreamableDataType::Model;
 			FMemory::Memcpy(&ValueIdBytes, &DataType, sizeof(DataType));
 			FMemory::Memcpy(&ValueIdBytes[4], &Block->FileId, sizeof(Block->FileId));
 			FValueId ResourceId = FValueId(ValueIdBytes);

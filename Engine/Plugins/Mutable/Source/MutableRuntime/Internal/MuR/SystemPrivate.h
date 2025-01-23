@@ -469,7 +469,7 @@ namespace mu
 			uint8 IsCacheLocked : 1;
 
 			/** The operation DATA_TYPE. */
-			uint8 DataType;
+			EDataType DataType;
 
 			/** The position in the type-specific array where the result data is stored. 
 			* 0 means index not valid.
@@ -581,22 +581,22 @@ namespace mu
 
 			if (DataTypeIndex)
 			{
-				check(Data.DataType < DATATYPE::DT_COUNT);
-				switch ((DATATYPE)Data.DataType)
+				check(uint8(Data.DataType) < uint8(EDataType::Count));
+				switch (Data.DataType)
 				{
-				case DATATYPE::DT_IMAGE:					
+				case EDataType::Image:					
 					ImageResults[DataTypeIndex].Value = nullptr;
 					break;
 
-				case DATATYPE::DT_MESH:
+				case EDataType::Mesh:
 					MeshResults[DataTypeIndex].Value = nullptr;
 					break;
 
-				case DATATYPE::DT_INSTANCE:
+				case EDataType::Instance:
 					InstanceResults[DataTypeIndex] = nullptr;
 					break;
 
-				case DATATYPE::DT_EXTENSION_DATA:
+				case EDataType::ExtensionData:
 					ExtensionDataResults[DataTypeIndex] = nullptr;
 					break;
 
@@ -691,7 +691,7 @@ namespace mu
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return false;
 
-			check(Data->DataType==DATATYPE::DT_BOOL);
+			check(Data->DataType==EDataType::Bool);
 			return Data->DataTypeIndex!=0;
 		}
 
@@ -701,7 +701,7 @@ namespace mu
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return 0.0f;
 
-			check(Data->DataType == DATATYPE::DT_SCALAR);
+			check(Data->DataType == EDataType::Scalar);
 			return Data->ScalarResult;
 		}
 
@@ -711,7 +711,7 @@ namespace mu
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return 0;
 
-			check(Data->DataType == DATATYPE::DT_INT);
+			check(Data->DataType == EDataType::Int);
 			return Data->DataTypeIndex;
 		}
 
@@ -721,7 +721,7 @@ namespace mu
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return FVector4f();
 
-			check(Data->DataType == DATATYPE::DT_COLOUR);
+			check(Data->DataType == EDataType::Color);
 			return ColorResults[Data->DataTypeIndex];
 		}
 
@@ -731,7 +731,7 @@ namespace mu
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return FMatrix44f::Identity;
 
-			check(Data->DataType == DATATYPE::DT_MATRIX);
+			check(Data->DataType == EDataType::Matrix);
 			return MatrixResults[Data->DataTypeIndex];
 		}
 
@@ -741,7 +741,7 @@ namespace mu
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return FProjector();
 
-			check(Data->DataType == DATATYPE::DT_PROJECTOR);
+			check(Data->DataType == EDataType::Projector);
 			return ProjectorResults[Data->DataTypeIndex];
 		}
 
@@ -751,7 +751,7 @@ namespace mu
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return nullptr;
 
-			check(Data->DataType == DATATYPE::DT_INSTANCE);
+			check(Data->DataType == EDataType::Instance);
 			TSharedPtr<const FInstance> Result = InstanceResults[Data->DataTypeIndex];
 
 			// We need to decrease the hit-count even if the result is null.
@@ -776,7 +776,7 @@ namespace mu
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return nullptr;
 
-			check(Data->DataType == DATATYPE::DT_IMAGE);
+			check(Data->DataType == EDataType::Image);
 			TSharedPtr<const FImage> Result = ImageResults[Data->DataTypeIndex].Value;
 
 			// We need to decrease the hit-count even if the result is null.
@@ -802,7 +802,7 @@ namespace mu
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return nullptr;
 
-			check(Data->DataType == DATATYPE::DT_MESH);
+			check(Data->DataType == EDataType::Mesh);
 			TSharedPtr<const FMesh> Result = MeshResults[Data->DataTypeIndex].Value;
 
 			// We need to decrease the hit-count even if the result is null.
@@ -825,7 +825,7 @@ namespace mu
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return nullptr;
 
-			check(Data->DataType == DATATYPE::DT_LAYOUT);
+			check(Data->DataType == EDataType::Layout);
 			return LayoutResults[Data->DataTypeIndex];
 		}
 
@@ -836,7 +836,7 @@ namespace mu
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return nullptr;
 
-			check(Data->DataType == DATATYPE::DT_STRING);
+			check(Data->DataType == EDataType::String);
 			return StringResults[Data->DataTypeIndex];
 		}
 
@@ -847,7 +847,7 @@ namespace mu
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			if (!Data) return nullptr;
 
-			check(Data->DataType == DATATYPE::DT_EXTENSION_DATA);
+			check(Data->DataType == EDataType::ExtensionData);
 			return ExtensionDataResults[Data->DataTypeIndex];
 		}
 
@@ -863,8 +863,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_BOOL || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_BOOL;
+			check(Data->DataType == EDataType::Bool || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Bool;
 			Data->DataTypeIndex = v;
 			Data->IsValueValid = true;
 		}
@@ -873,8 +873,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_INT || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_INT;
+			check(Data->DataType == EDataType::Int || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Int;
 			Data->DataTypeIndex = v;
 			Data->IsValueValid = true;
 		}
@@ -883,8 +883,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_SCALAR || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_SCALAR;
+			check(Data->DataType == EDataType::Scalar || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Scalar;
 			Data->ScalarResult = v;
 			Data->IsValueValid = true;
 		}
@@ -893,8 +893,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_COLOUR || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_COLOUR;
+			check(Data->DataType == EDataType::Color || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Color;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -913,8 +913,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_MATRIX || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_MATRIX;
+			check(Data->DataType == EDataType::Matrix || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Matrix;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -933,8 +933,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_PROJECTOR || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_PROJECTOR;
+			check(Data->DataType == EDataType::Projector || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Projector;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -953,8 +953,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_INSTANCE || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_INSTANCE;
+			check(Data->DataType == EDataType::Instance || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Instance;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -973,8 +973,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_EXTENSION_DATA || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_EXTENSION_DATA;
+			check(Data->DataType == EDataType::ExtensionData || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::ExtensionData;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -993,8 +993,8 @@ namespace mu
 		{
 			check(At.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(At);
-			check(Data->DataType == DATATYPE::DT_IMAGE || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_IMAGE;
+			check(Data->DataType == EDataType::Image || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Image;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -1017,8 +1017,8 @@ namespace mu
 
 			FOpExecutionData* Data = OpExecutionData.get_ptr(At);
 
-			check(Data->DataType == DATATYPE::DT_MESH || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_MESH;
+			check(Data->DataType == EDataType::Mesh || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Mesh;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -1039,8 +1039,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_LAYOUT || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_LAYOUT;
+			check(Data->DataType == EDataType::Layout || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Layout;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -1061,8 +1061,8 @@ namespace mu
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			check(Data->DataType == DATATYPE::DT_STRING || Data->DataType == DATATYPE::DT_NONE);
-			Data->DataType = DATATYPE::DT_STRING;
+			check(Data->DataType == EDataType::String || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::String;
 			Data->IsValueValid = true;
 
 			if (!Data->DataTypeIndex)
@@ -1678,7 +1678,7 @@ namespace mu
 					const FResource* Value = nullptr;
 					switch ((*it).DataType)
 					{
-					case DATATYPE::DT_IMAGE:
+					case EDataType::Image:
 						Value = Instance.Cache->ImageResults[(*it).DataTypeIndex].Value.Get();
 						if (Value)
 						{
@@ -1686,7 +1686,7 @@ namespace mu
 						}
 						break;
 
-					case DATATYPE::DT_MESH:
+					case EDataType::Mesh:
 						Value = Instance.Cache->MeshResults[(*it).DataTypeIndex].Value.Get();
 						if (Value)
 						{
@@ -1734,7 +1734,7 @@ namespace mu
 
 				switch (Data.DataType)
 				{
-				case DATATYPE::DT_IMAGE:
+				case EDataType::Image:
 				{
 					TSharedPtr<const FImage> Value = CurrentInstanceCache->ImageResults[Data.DataTypeIndex].Value;
 					if (Value)
@@ -1745,7 +1745,7 @@ namespace mu
 					break;
 				}
 
-				case DATATYPE::DT_MESH:
+				case EDataType::Mesh:
 				{
 					TSharedPtr<const FMesh> Value = CurrentInstanceCache->MeshResults[Data.DataTypeIndex].Value;
 					if (Value)
@@ -1756,14 +1756,14 @@ namespace mu
 					break;
 				}
 
-				case DATATYPE::DT_LAYOUT:
+				case EDataType::Layout:
 				{
 					TSharedPtr<const FLayout> Value = CurrentInstanceCache->LayoutResults[Data.DataTypeIndex];
 					CurrentInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
-				case DATATYPE::DT_INSTANCE:
+				case EDataType::Instance:
 				{
 					TSharedPtr<const FInstance> Value = CurrentInstanceCache->InstanceResults[Data.DataTypeIndex];
 					CurrentInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;
@@ -1798,7 +1798,7 @@ namespace mu
 
 				switch (Data.DataType)
 				{
-				case DATATYPE::DT_IMAGE:
+				case EDataType::Image:
 				{
 					TSharedPtr<const FImage> Value = CurrentInstanceCache->ImageResults[Data.DataTypeIndex].Value;
 					CacheResources.Remove(Value);
@@ -1806,7 +1806,7 @@ namespace mu
 					break;
 				}
 
-				case DATATYPE::DT_MESH:
+				case EDataType::Mesh:
 				{
 					TSharedPtr<const FMesh> Value = CurrentInstanceCache->MeshResults[Data.DataTypeIndex].Value;
 					CacheResources.Remove(Value);
@@ -1814,14 +1814,14 @@ namespace mu
 					break;
 				}
 
-				case DATATYPE::DT_LAYOUT:
+				case EDataType::Layout:
 				{
 					TSharedPtr<const FLayout> Value = CurrentInstanceCache->LayoutResults[Data.DataTypeIndex];
 					CurrentInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
-				case DATATYPE::DT_INSTANCE:
+				case EDataType::Instance:
 				{
 					TSharedPtr<const FInstance> Value = CurrentInstanceCache->InstanceResults[Data.DataTypeIndex];
 					CurrentInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;

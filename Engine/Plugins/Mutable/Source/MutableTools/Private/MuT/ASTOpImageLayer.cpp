@@ -553,7 +553,7 @@ namespace mu
 			// moved to generic sink in the default.
 //            case EOpType::IM_CONDITIONAL:
 //            {
-//                m_modified = true;
+//                bModified = true;
 
 //                OP op = program.m_code[baseAt];
 
@@ -640,13 +640,13 @@ namespace mu
 //                auto newRoot = neutral.Apply
 //                         (
 //                            program.m_code[at].args.ImageLayer.base, program,
-//                            DT_IMAGE, supportedOps,
+//                            Image, supportedOps,
 //                            &templateOp, &templateOp.args.ImageLayer.base);
 
 //                // If there is a change
 //                if (newRoot!=program.m_code[at].args.ImageLayer.base)
 //                {
-//                    m_modified = true;
+//                    bModified = true;
 //                    at = newRoot;
 //                }
 

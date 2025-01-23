@@ -342,12 +342,17 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	bool FindOpTypeVisitor::Apply( FProgram& program, OP::ADDRESS rootAt )
+	FFindOpTypeVisitor::FFindOpTypeVisitor(const TArray<EOpType>& Types)
+		: TypesToFind(Types)
+	{
+	}
+
+	bool FFindOpTypeVisitor::Apply( FProgram& program, OP::ADDRESS rootAt )
 	{
 		bool found = false;
 
 		// If the program added new operations, we haven't visited them.
-		m_visited.SetNumZeroed( program.OpAddress.Num() );
+		Visited.SetNumZeroed( program.OpAddress.Num() );
 
 		Pending.Reset();
 		Pending.Reserve( program.OpAddress.Num()/4 );
@@ -360,38 +365,38 @@ namespace mu
 			OP::ADDRESS at = item.Value;
 
 			// Not cached?
-			if (m_visited[at]<=1)
+			if (Visited[at]<=1)
 			{
 				if (item.Key)
 				{
 					// Item indicating we finished with all the children of a parent
-					check(m_visited[at]==1);
+					check(Visited[at]==1);
 
-					bool subtreeFound = false;
+					bool bSubtreeFound = false;
 					ForEachReference( program, at, [&](OP::ADDRESS ref)
 					{
-						subtreeFound = subtreeFound || m_visited[ref]==3;
+						bSubtreeFound = bSubtreeFound || Visited[ref]==3;
 					});
 
-					m_visited[at] = subtreeFound ? 3 : 2;
+					Visited[at] = bSubtreeFound ? 3 : 2;
 				}
 				else if (!found)
 				{
-					if (m_typesToFind.Find(program.GetOpType(at)) != INDEX_NONE )
+					if (TypesToFind.Find(program.GetOpType(at)) != INDEX_NONE )
 					{
-						m_visited[at] = 3; // visited, ops found
+						Visited[at] = 3; // visited, ops found
 						found = true;
 					}
 					else
 					{
-						check(m_visited[at]==0);
+						check(Visited[at]==0);
 
-						m_visited[at] = 1;
+						Visited[at] = 1;
 						Pending.Add({ true,at });
 
 						ForEachReference( program, at, [&](OP::ADDRESS ref)
 						{
-							if (ref && m_visited[ref]==0)
+							if (ref && Visited[ref]==0)
 							{
 								Pending.Add({ false,ref });
 							}
@@ -401,12 +406,12 @@ namespace mu
 				else
 				{
 					// We won't process it.
-					m_visited[at] = 0;
+					Visited[at] = 0;
 				}
 			}
 		}
 
-		return m_visited[rootAt]==3;
+		return Visited[rootAt]==3;
 	}
 
 
@@ -415,21 +420,21 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	IsConstantVisitor::IsConstantVisitor()
 	{
-		TArray<EOpType> parameterTypes;
-		parameterTypes.Add( EOpType::BO_PARAMETER );
-		parameterTypes.Add( EOpType::NU_PARAMETER );
-		parameterTypes.Add( EOpType::SC_PARAMETER );
-		parameterTypes.Add( EOpType::CO_PARAMETER );
-		parameterTypes.Add( EOpType::PR_PARAMETER );
-		parameterTypes.Add( EOpType::IM_PARAMETER );
-		m_findOpTypeVisitor = MakeUnique<FindOpTypeVisitor>(parameterTypes);
+		TArray<EOpType> ParameterTypes;
+		ParameterTypes.Add( EOpType::BO_PARAMETER );
+		ParameterTypes.Add( EOpType::NU_PARAMETER );
+		ParameterTypes.Add( EOpType::SC_PARAMETER );
+		ParameterTypes.Add( EOpType::CO_PARAMETER );
+		ParameterTypes.Add( EOpType::PR_PARAMETER );
+		ParameterTypes.Add( EOpType::IM_PARAMETER );
+		FindOpTypeVisitor = MakeUnique<FFindOpTypeVisitor>(ParameterTypes);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	bool IsConstantVisitor::Apply( FProgram& program, OP::ADDRESS at )
 	{
-		return !m_findOpTypeVisitor->Apply(program,at);
+		return !FindOpTypeVisitor->Apply(program,at);
 	}
 
 
@@ -473,7 +478,7 @@ namespace mu
 			// This runs in a worker thread
 
 			EOpType type = SourceCloned->GetOpType();
-			DATATYPE DataType = GetOpDataType(type);
+			EDataType DataType = GetOpDataType(type);
 
 			FSettings Settings;
 			Settings.SetProfile( false );
@@ -483,7 +488,7 @@ namespace mu
 			System->GetPrivate()->ImagePixelFormatOverride = ImOp.FormatImageOverride;
 
 			FSourceDataDescriptor SourceDataDescriptor;
-			if (DataType == DT_IMAGE || DataType == DT_MESH)
+			if (DataType == EDataType::Image || DataType == EDataType::Mesh)
 			{
 				SourceDataDescriptor = SourceCloned->GetSourceDataDescriptor();
 				check(!SourceDataDescriptor.IsInvalid());
@@ -507,7 +512,7 @@ namespace mu
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
 			{
-			case DT_MESH:
+			case EDataType::Mesh:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
@@ -524,7 +529,7 @@ namespace mu
 				break;
 			}
 
-			case DT_IMAGE:
+			case EDataType::Image:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
@@ -541,7 +546,7 @@ namespace mu
 				break;
 			}
 
-			case DT_LAYOUT:
+			case EDataType::Layout:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
@@ -557,7 +562,7 @@ namespace mu
 				break;
 			}
 
-			case DT_BOOL:
+			case EDataType::Bool:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
@@ -571,7 +576,7 @@ namespace mu
 				break;
 			}
 
-			case DT_COLOUR:
+			case EDataType::Color:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
@@ -590,10 +595,10 @@ namespace mu
 				break;
 			}
 
-			case DT_INT:
-			case DT_SCALAR:
-			case DT_STRING:
-			case DT_PROJECTOR:
+			case EDataType::Int:
+			case EDataType::Scalar:
+			case EDataType::String:
+			case EDataType::Projector:
 				// TODO
 				break;
 
@@ -721,14 +726,14 @@ namespace mu
 					SubgraphRoot->bHasSpecialOpInSubgraph = bHasSpecialOpInSubgraph;
 
 					bool bIsDataTypeThanCanTurnIntoConst = false;
-					DATATYPE DataType = GetOpDataType(SubgraphType);
+					EDataType DataType = GetOpDataType(SubgraphType);
 					switch (DataType)
 					{
-					case DT_MESH:
-					case DT_IMAGE:
-					case DT_LAYOUT:
-					case DT_BOOL:
-					case DT_COLOUR:
+					case EDataType::Mesh:
+					case EDataType::Image:
+					case EDataType::Layout:
+					case EDataType::Bool:
+					case EDataType::Color:
 						bIsDataTypeThanCanTurnIntoConst = true;
 						break;
 					default:
@@ -748,7 +753,7 @@ namespace mu
 						bool bCanBeGenerated = true;
 
 						// Check source data incompatiblities: when generating constants don't mix data that has different source descriptors (tags and other properties).
-						if (DataType == DT_IMAGE || DataType == DT_MESH)
+						if (DataType == EDataType::Image || DataType == EDataType::Mesh)
 						{
 							FSourceDataDescriptor SourceDescriptor = SubgraphRoot->GetSourceDataDescriptor();
 							if (SourceDescriptor.IsInvalid())
@@ -1089,43 +1094,43 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	void CodeOptimiser::FullOptimiseAST( ASTOpList& roots, int32 Pass )
 	{
-		bool modified = true;
-		int32 numIterations = 0;
-		while (modified && (!m_optimizeIterationsMax || (m_optimizeIterationsLeft>0) || !numIterations) )
+		bool bModified = true;
+		int32 NumIterations = 0;
+		while (bModified && (!OptimizeIterationsMax || (OptimizeIterationsLeft>0) || !NumIterations) )
 		{
-			--m_optimizeIterationsLeft;
-			++numIterations;
+			--OptimizeIterationsLeft;
+			++NumIterations;
 			UE_LOG(LogMutableCore, Verbose, TEXT("Main optimise iteration %d, max %d, left %d"),
-					numIterations, m_optimizeIterationsMax, m_optimizeIterationsLeft);
+					NumIterations, OptimizeIterationsMax, OptimizeIterationsLeft);
 
-			modified = false;
+			bModified = false;
 
 			// All kind of optimisations that depend on the meaning of each operation
 			// \TODO: We are doing it for all states.
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
-			modified |= SemanticOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions, Pass );
+			bModified |= SemanticOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions, Pass );
 			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 			ASTOp::LogHistogram(roots);
 
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
-			modified |= SinkOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions );
+			bModified |= SinkOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions );
 			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 			ASTOp::LogHistogram(roots);
 
 			// Image size operations are treated separately
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
-			modified |= SizeOptimiserAST( roots );
+			bModified |= SizeOptimiserAST( roots );
 			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 
 			// We cannot run the logic optimiser here because the constant memory explodes.
 			// TODO: Conservative logic optimiser
-			if (!modified)
+			if (!bModified)
 			{
 	//                AXE_INT_VALUE("Mutable", Verbose, "program size", (int64_t)program.OpAddress.Num());
 	//                UE_LOG(LogMutableCore, Verbose, " - logic optimiser");
 	//                LocalLogicOptimiser log;
-	//                modified |= log.Apply( program, (int)s );
+	//                bModified |= log.Apply( program, (int)s );
 			}
 		}
 
@@ -1150,7 +1155,7 @@ namespace mu
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
 
 			// Constant subtree generation
-			modified = ConstantGeneratorAST( Options->GetPrivate(), Root, Pass );
+			bModified = ConstantGeneratorAST( Options->GetPrivate(), Root, Pass );
 		}
 
 		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
@@ -1168,13 +1173,13 @@ namespace mu
 		DuplicatedDataRemoverAST( roots );
 		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 
-		//if (!modified)
+		//if (!bModified)
 		{
 			//for ( size_t s=0;  s<program.States.size(); ++s )
 			{
 				ASTOp::LogHistogram(roots);
 				UE_LOG(LogMutableCore, Verbose, TEXT(" - logic optimiser"));
-				modified |= LocalLogicOptimiserAST( roots );
+				bModified |= LocalLogicOptimiserAST( roots );
 				ASTOp::LogHistogram(roots);
 			}
 
@@ -1314,7 +1319,7 @@ namespace mu
 		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](mu::Ptr<ASTOp>& at )
 		{
 			// Only recurse instance construction ops.
-			bool processChildren = GetOpDataType(at->GetOpType())==DT_INSTANCE;
+			bool processChildren = GetOpDataType(at->GetOpType())== EDataType::Instance;
 
 			if ( at->GetOpType() == EOpType::IN_ADDMESH )
 			{
@@ -1442,8 +1447,8 @@ namespace mu
 		{
 			// We use 4 times the count because at the time we moved to sharing this count it
 			// was being used 4 times, and we want to keep the tests consistent.
-			m_optimizeIterationsLeft = Options->GetPrivate()->OptimisationOptions.MaxOptimisationLoopCount * 4;
-			m_optimizeIterationsMax = m_optimizeIterationsLeft;
+			OptimizeIterationsLeft = Options->GetPrivate()->OptimisationOptions.MaxOptimisationLoopCount * 4;
+			OptimizeIterationsMax = OptimizeIterationsLeft;
 
 			// The first duplicated data remover has the special mission of removing
 			// duplicated data (meshes) that may have been specified in the source
@@ -1473,21 +1478,21 @@ namespace mu
 			// First optimisation stage. It tries to resolve all the image sizes. This is necessary
 			// because some operations cannot be applied correctly until the image size is known
 			// like the grow-map generation.
-			bool modified = true;
-			int32 numIterations = 0;
-			while (modified)
+			bool bModified = true;
+			int32 NumIterations = 0;
+			while (bModified)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(FirstStage);
 
-				--m_optimizeIterationsLeft;
-				++numIterations;
+				--OptimizeIterationsLeft;
+				++NumIterations;
 				UE_LOG(LogMutableCore, Verbose, TEXT("First optimise iteration %d, max %d, left %d"),
-						numIterations, m_optimizeIterationsMax, m_optimizeIterationsLeft);
+						NumIterations, OptimizeIterationsMax, OptimizeIterationsLeft);
 
-				modified = false;
+				bModified = false;
 
 				UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
-				modified |= SizeOptimiserAST( roots );
+				bModified |= SizeOptimiserAST( roots );
 			}
 
 			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
@@ -1517,7 +1522,7 @@ namespace mu
 				for (Ptr<ASTOp>& Root : roots)
 				{
 					// Constant subtree generation
-					modified = ConstantGeneratorAST(Options->GetPrivate(), Root, Pass);
+					bModified = ConstantGeneratorAST(Options->GetPrivate(), Root, Pass);
 				}
 
 				DuplicatedDataRemoverAST(roots);

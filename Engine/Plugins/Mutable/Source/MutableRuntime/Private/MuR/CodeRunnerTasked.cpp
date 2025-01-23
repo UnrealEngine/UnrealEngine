@@ -55,11 +55,51 @@ DECLARE_CYCLE_STAT(TEXT("MutableCoreTask"), STAT_MutableCoreTask, STATGROUP_Game
 namespace mu
 {
 
-	//---------------------------------------------------------------------------------------------
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_OpenTask, TEXT("MutableRuntime/OpenTask"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_ClosedTasks, TEXT("MutableRuntime/ClosedTasks"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasks, TEXT("MutableRuntime/IssuedTasks"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasksOnHold, TEXT("MutableRuntime/IssuedHoldTasks"));
+
+	void CodeRunner::AddChildren(const FScheduledOp& dep)
+	{
+		FCacheAddress at(dep);
+		if (dep.At && !GetMemory().IsValid(at))
+		{
+			if (ScheduledStagePerOp.get(at) <= dep.Stage)
+			{
+				OpenTasks.Add(dep);
+				ScheduledStagePerOp[at] = dep.Stage + 1;
+			}
+		}
+
+		if (dep.Type == FScheduledOp::EType::Full)
+		{
+			System->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(at);
+		}
+	}
+
+
+	bool CodeRunner::ShouldIssueTask() const
+	{
+		// Can we afford to delay issued tasks?
+		bool bCanDelayTasks = IssuedTasks.Num() > 0 || OpenTasks.Num() > 0;
+		if (!bCanDelayTasks)
+		{
+			return true;
+		}
+		else
+		{
+			// We could wait. Let's see if we have enough memory to issue tasks anyway.
+			bool bHaveEnoughMemory = !System->WorkingMemoryManager.IsMemoryBudgetFull();
+			if (bHaveEnoughMemory)
+			{
+				return  true;
+			}
+		}
+
+		return false;
+	}
+
 
 	void CodeRunner::UpdateTraces()
 	{
@@ -71,174 +111,6 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	/** This table encodes an heuristic for every execution stage of every operation  that tries to 
-	* guess the memory delta of that stage: 
-	* - if negative: after the stage the working memory may have reduced
-	* - if positive: after the stage the working memory may have increased
-	* The actual number is just a unit-less weight that represents "amount of additional memory that will be used".
-	* Some operations don't have a constant memory delta and are dealt with specially, but still need 
-	* to be in this table.
-	*/
-	static constexpr int32 sMemoryWeightsStageCount = 4;
-	static const int8 sMemoryWeights[int32(EOpType::COUNT)][sMemoryWeightsStageCount] =
-	{ 
-		{   0,   0,   0,   0 },	// NONE
-		    
-		{   0,   0,   0,   0 },	// BO_CONSTANT
-		{   0,   0,   0,   0 },	// NU_CONSTANT
-		{   0,   0,   0,   0 },	// SC_CONSTANT
-		{   0,   0,   0,   0 },	// CO_CONSTANT
-		{  20,   0,   0,   0 },	// IM_CONSTANT
-		{  20,   0,   0,   0 },	// ME_CONSTANT
-		{   0,   0,   0,   0 },	// LA_CONSTANT
-		{   0,   0,   0,   0 },	// PR_CONSTANT
-		{   0,   0,   0,   0 },	// ST_CONSTANT
-		    
-		{   0,   0,   0,   0 },	// BO_PARAMETER
-		{   0,   0,   0,   0 },	// NU_PARAMETER
-		{   0,   0,   0,   0 },	// SC_PARAMETER
-		{   0,   0,   0,   0 },	// CO_PARAMETER
-		{   0,   0,   0,   0 },	// PR_PARAMETER
-		{  20,   0,   0,   0 },	// IM_PARAMETER
-		{   0,   0,   0,   0 },	// ST_PARAMETER
-		    
-		{   0,   0,   0,   0 },	// IM_REFERENCE
-		{   0,   0,   0,   0 },	// ME_REFERENCE
-
-		{   0,   0,   0,   0 },	// NU_CONDITIONAL
-		{   0,   0,   0,   0 },	// SC_CONDITIONAL
-		{   0,   0,   0,   0 },	// CO_CONDITIONAL
-		{   0,   0,   0,   0 },	// IM_CONDITIONAL
-		{   0,   0,   0,   0 },	// ME_CONDITIONAL
-		{   0,   0,   0,   0 },	// LA_CONDITIONAL
-		{   0,   0,   0,   0 },	// IN_CONDITIONAL
-		{   0,   0,   0,   0 },	// ED_CONDITIONAL
-		    
-		{   0,   0,   0,   0 },	// NU_SWITCH
-		{   0,   0,   0,   0 },	// SC_SWITCH
-		{   0,   0,   0,   0 },	// CO_SWITCH
-		{   0,   0,   0,   0 },	// IM_SWITCH
-		{   0,   0,   0,   0 },	// ME_SWITCH
-		{   0,   0,   0,   0 },	// LA_SWITCH
-		{   0,   0,   0,   0 },	// IN_SWITCH
-		{   0,   0,   0,   0 },	// ED_SWITCH
-		    
-		{   0,   0,   0,   0 },	// BO_LESS
-		{   0,   0,   0,   0 },	// BO_EQUAL_SC_CONST
-		{   0,   0,   0,   0 },	// BO_AND
-		{   0,   0,   0,   0 },	// BO_OR
-		{   0,   0,   0,   0 },	// BO_NOT
-		    
-		{   0,   0,   0,   0 },	// SC_MULTIPLYADD
-		{   0,   0,   0,   0 },	// SC_ARITHMETIC
-		{   0,   0,   0,   0 },	// SC_CURVE
-		    
-		{   0,   0,   0,   0 },	// CO_SAMPLEIMAGE
-		{   0,   0,   0,   0 },	// CO_SWIZZLE
-		{   0,   0,   0,   0 },	// CO_FROMSCALARS
-		{   0,   0,   0,   0 },	// CO_ARITHMETIC
-		    
-		{   0, -20, -20,   0 },	// IM_LAYER
-		{   0,   0,   0,   0 },	// IM_LAYERCOLOUR
-		{   0,   0,   0,   0 },	// IM_PIXELFORMAT	(special case)
-		{   0,  10,   0,   0 },	// IM_MIPMAP
-		{   0,   0,   0,   0 },	// IM_RESIZE		(special case)
-		{   0,   0,   0,   0 },	// IM_RESIZELIKE	(to be deprecated?)
-		{   0,   0,   0,   0 },	// IM_RESIZEREL		(special case)
-		{   0,  20,   0,   0 },	// IM_BLANKLAYOUT
-		{   0, -20, -20,   0 },	// IM_COMPOSE
-		{   0,   0, -20,   0 },	// IM_INTERPOLATE
-		{   0,   0,   0,   0 },	// IM_SATURATE
-		{   0,   0,   0,   0 },	// IM_LUMINANCE
-		{   0,   0,   0,   0 },	// IM_SWIZZLE
-		{   0,   0,   0,   0 },	// IM_COLOURMAP
-		{   0,   5,   0,   0 },	// IM_GRADIENT
-		{   0,   0,   0,   0 },	// IM_BINARISE
-		{   0,  20,   0,   0 },	// IM_PLAINCOLOUR
-		{   0, -10,   0,   0 },	// IM_CROP
-		{   0, -10,   0,   0 },	// IM_PATCH
-		{   0,  10,  10,   0 },	// IM_RASTERMESH
-		{   0,   0,   0,   0 },	// IM_MAKEGROWMAP
-		{   0, -10,   0,   0 },	// IM_DISPLACE
-		{   0,   0, -20, -20 },	// IM_MULTILAYER
-		{   0,   0,   0,   0 },	// IM_INVERT
-		{   0,   0,   0,   0 },	// IM_NORMALCOMPOSITE
-		{   0,   0,   0,   0 },	// IM_TRANSFORM
-		    
-		{   0,   0,   0,   0 },	// ME_APPLYLAYOUT
-		{   0, -20,   0,   0 },	// ME_DIFFERENCE
-		{   0,   0, -10,   0 },	// ME_MORPH2
-		{   0,   0,   0,   0 },	// ME_MERGE
-		{   0, -10,   0,   0 },	// ME_MASKCLIPMESH
-		{   0, -10,   0,   0 },	// ME_MASKCLIPUVMASK
-		{   0, -10,   0,   0 },	// ME_MASKDIFF
-		{   0,   0, -10,   0 },	// ME_REMOVEMASK
-		{   0,   0,   0,   0 },	// ME_FORMAT
-		{   0, -10,   0,   0 },	// ME_EXTRACTLAYOUTBLOCK
-		{   0,   0,   0,   0 },	// ME_TRANSFORM
-		{   0, -10,   0,   0 },	// ME_CLIPMORPHPLANE
-		{   0, -10,   0,   0 },	// ME_CLIPWITHMESH
-		{   0,   0,   0,   0 },	// ME_SETSKELETON
-		{   0,   0,   0,   0 },	// ME_PROJECT
-		{   0,   0,   0,   0 },	// ME_APPLYPOSE
-		{   0, -20,   0,   0 },	// ME_BINDSHAPE
-		{   0, -10,   0,   0 },	// ME_APPLYSHAPE
-		{   0, -10,   0,   0 },	// ME_CLIPDEFORM
-		{   0, -10,   0,   0 },	// ME_MORPHRESHAPE
-		{   0,   0,   0,   0 },	// ME_OPTIMIZESKINNING
-		{	0,   0,	  0,   0 },	// ME_ADDTAGS
-
-		{   0,   0,   0,   0 },	// IN_ADDMESH
-		{   0,   0,   0,   0 },	// IN_ADDIMAGE
-		{   0,   0,   0,   0 },	// IN_ADDVECTOR
-		{   0,   0,   0,   0 },	// IN_ADDSCALAR
-		{   0,   0,   0,   0 },	// IN_ADDSTRING
-		{   0,   0,   0,   0 },	// IN_ADDSURFACE
-		{   0,   0,   0,   0 },	// IN_ADDCOMPONENT
-		{	0,   0,   0,   0 },	// IN_ADDLOD
-		{	0,   0,   0,   0 },	// IN_ADDEXTENSIONDATA
-
-		{   0,   0,   0,   0 },	// LA_PACK
-		{   0,   0,   0,   0 },	// LA_MERGE
-		{   0,  -1,   0,   0 },	// LA_REMOVEBLOCKS
-		{   0,   0,   0,   0 },	// LA_FROMMESH
-	};
-
-	static_assert(sizeof(sMemoryWeights)/sMemoryWeightsStageCount == int32(EOpType::COUNT));
-
-
-	int32 CodeRunner::GetOpEstimatedMemoryDelta( const FScheduledOp& Candidate, const FProgram& Program )
-	{
-		int32 OpDelta = 0;
-		int32 Stage = FMath::Min(int32(Candidate.Stage), sMemoryWeightsStageCount - 1);
-		EOpType OpType = Program.GetOpType(Candidate.At);
-
-		if (OpType == EOpType::IM_PIXELFORMAT && Stage == 1)
-		{
-			// TODO: We should get the actual format from the arguments for a more precise calculation.
-			OP::ImagePixelFormatArgs args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(Candidate.At);
-			bool bIsCompressed = GetUncompressedFormat(args.format) != args.format;
-			bool bIsSmallish = GetImageFormatData(args.format).BytesPerBlock < 2;
-			if (bIsCompressed || bIsSmallish)
-			{
-				OpDelta = -10;
-			}
-			else
-			{
-				OpDelta = 10;
-			}
-		}
-		else
-		{
-			OpDelta = sMemoryWeights[int32(OpType)][Stage];
-		}
-
-		return OpDelta;
-	}
-
-
-	//---------------------------------------------------------------------------------------------
 	void CodeRunner::LaunchIssuedTask( const TSharedPtr<FIssuedTask>& TaskToIssue, bool& bOutFailed )
 	{
 		bool bFailed = false;
@@ -373,31 +245,9 @@ namespace mu
 				{
 				//case EExecutionStrategy::MinimizeMemory:
 				//{
-				//	// TODO: This should be done when an operation is added to the OpenTasks array instead of every time.
-				//	int32 BestOp = 0;
-				//	int8 BestDelta = TNumericLimits<int8>::Max();
-				//	int32 OpenOpCount = OpenTasks.Num();
-				//	const FProgram& Program = Model->GetPrivate()->Program;
-				//	for (int32 OpIndex = 0; OpIndex < OpenOpCount; ++OpIndex)
-				//	{
-				//		const FScheduledOp& Candidate = OpenTasks[OpIndex];
-				//		int32 OpDelta = GetOpEstimatedMemoryDelta(Candidate, Program);
-
-				//		if (OpDelta < BestDelta)
-				//		{
-				//			BestOp = OpIndex;
-				//			BestDelta = OpDelta;
-
-				//			// Shortcut: If we are freeing memory, we don't care how much: it is already the best op
-				//			if (BestDelta < 0)
-				//			{
-				//				break;
-				//			}
-				//		}
-				//	}
-
-				//	item = OpenTasks[BestOp];
-				//	OpenTasks.RemoveAtSwap(BestOp,EAllowShrinking::No);
+				//	// TODO: Prioritize operation strages that have a negative memory delta somehow (the result uses less memory than the inputs)
+				//  // An attempt to do this with an heurisitc estimation per-stage of each operation in a static table was tested in the past but maybe
+				//  // there are better ways. 
 				//	break;
 				//}
 

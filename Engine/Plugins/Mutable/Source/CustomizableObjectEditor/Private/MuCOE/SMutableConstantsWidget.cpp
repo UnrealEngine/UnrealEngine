@@ -1407,41 +1407,41 @@ void SMutableConstantsWidget::LoadConstantCurves()
 #pragma region Previewer invocation methods
 
 
-void SMutableConstantsWidget::ClearSelectedConstantItems(mu::DATATYPE ExceptionDataType /* = mu::DATATYPE::DT_NONE */) const
+void SMutableConstantsWidget::ClearSelectedConstantItems(mu::EDataType ExceptionDataType /* = mu::EDataType::None */) const
 {
-	if (ExceptionDataType != mu::DATATYPE::DT_MESH)
+	if (ExceptionDataType != mu::EDataType::Mesh)
 	{
 		MeshListViewHandler->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_STRING)
+	if (ExceptionDataType != mu::EDataType::String)
 	{
 		ConstantStringsSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_LAYOUT)
+	if (ExceptionDataType != mu::EDataType::Layout)
 	{
 		ConstantLayoutsSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_PROJECTOR)
+	if (ExceptionDataType != mu::EDataType::Projector)
 	{
 		ConstantProjectorsSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_MATRIX)
+	if (ExceptionDataType != mu::EDataType::Matrix)
 	{
 		ConstantMatricesSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_SHAPE)
+	if (ExceptionDataType != mu::EDataType::Shape)
 	{
 		ConstantShapesSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_CURVE)
+	if (ExceptionDataType != mu::EDataType::Curve)
 	{
 		ConstantCurvesSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_SKELETON)
+	if (ExceptionDataType != mu::EDataType::Skeleton)
 	{
 		ConstantSkeletonsSlate->ClearSelection();
 	}
-	if (ExceptionDataType != mu::DATATYPE::DT_IMAGE)
+	if (ExceptionDataType != mu::EDataType::Image)
 	{
 		ImageListViewHandler->ClearSelection();
 		//ConstantImagesListView->ClearSelection();
@@ -1456,7 +1456,7 @@ void SMutableConstantsWidget::OnSelectedStringChanged(
 {
 	if (MutableConstantStringElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_STRING;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::String;
 
 		// Clear the selected CodeViewer row and all other constant viewer slates that are not the type provided.
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
@@ -1474,7 +1474,7 @@ void SMutableConstantsWidget::OnSelectedImageChanged(
 {
 	if (MutableConstantImageElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_IMAGE;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Image;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1490,7 +1490,7 @@ void SMutableConstantsWidget::OnSelectedMeshChanged(
 {
 	if (MutableConstantMeshElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_MESH;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Mesh;
 		
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1506,7 +1506,7 @@ void SMutableConstantsWidget::OnSelectedLayoutChanged(
 {
 	if (MutableConstantLayoutElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_LAYOUT;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Layout;
 		
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1522,7 +1522,7 @@ void SMutableConstantsWidget::OnSelectedProjectorChanged(
 {
 	if (MutableConstantProjectorElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_PROJECTOR;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Projector;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1538,7 +1538,7 @@ void SMutableConstantsWidget::OnSelectedMatrixChanged(
 {
 	if (MutableConstantMatrixElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_MATRIX;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Matrix;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1554,7 +1554,7 @@ void SMutableConstantsWidget::OnSelectedShapeChanged(
 {
 	if (MutableConstantShapeElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_SHAPE;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Shape;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1570,7 +1570,7 @@ void SMutableConstantsWidget::OnSelectedCurveChanged(
 {
 	if (MutableConstantCurveElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_CURVE;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Curve;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1586,7 +1586,7 @@ void SMutableConstantsWidget::OnSelectedSkeletonChanged(
 {
 	if (MutableConstantSkeletonElement)
 	{
-		static constexpr mu::DATATYPE SlateDataType = mu::DATATYPE::DT_SKELETON;
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::Skeleton;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);

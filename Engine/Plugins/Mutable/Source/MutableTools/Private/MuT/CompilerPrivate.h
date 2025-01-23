@@ -13,12 +13,23 @@
 
 namespace mu
 {
+
+	/** Generic data about a Mutable operation that is needed at compile time. */
+	struct FOpToolsDesc
+	{
+		/** True if the instruction is worth caching when generating models. */
+		bool bCached;
+
+		/** For image instructions, for every image format, true if it is supported as the base format of the operation. */
+		bool bSupportedBasePixelFormats[uint8(EImageFormat::Count)];
+	};
+
+	extern const FOpToolsDesc& GetOpToolsDesc(EOpType type);
+
 	/** Statistics about the proxy file usage. */
 	struct FProxyFileContext
 	{
 		FProxyFileContext();
-
-		/** Options */
 
 		/** Minimum data size in bytes to dump it to the disk. */
 		uint64 MinProxyFileSize = 64 * 1024;

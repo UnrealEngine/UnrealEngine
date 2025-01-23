@@ -122,10 +122,10 @@ public:
 
 	/** It clears the selected element for all constant view slates (SListView and STileView) except the one that shows the data of the provided type
 	 * @param ExceptionDataType The type of data of the slate container that we want to skip when clearing the selected elements.
-	 * EX : We want to clear all selected elements but not the ones from the constant images. Provide as argument "mu::DATATYPE::DT_IMAGE"
+	 * EX : We want to clear all selected elements but not the ones from the constant images. Provide as argument "mu::EDataType::Image"
 	 * to clear all but the selected item/s of the Image type.
 	 */
-	void ClearSelectedConstantItems(mu::DATATYPE ExceptionDataType = mu::DATATYPE::DT_NONE) const;
+	void ClearSelectedConstantItems(mu::EDataType ExceptionDataType = mu::EDataType::None) const;
 
 private:
 

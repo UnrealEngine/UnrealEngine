@@ -10,59 +10,46 @@
 namespace mu
 {
 
-    //---------------------------------------------------------------------------------------------
-    //! Code optimiser
-    //---------------------------------------------------------------------------------------------
+    /** Code optimiser: Rebuild an ASTOp graph so that it is more efficient. */
     class CodeOptimiser
     {
     public:
-        CodeOptimiser( Ptr<CompilerOptions> options, TArray<FStateCompilationData>& states );
+        CodeOptimiser( Ptr<CompilerOptions>, TArray<FStateCompilationData>& States );
 
-        //! Optimise the virtual machine code, using several transforms.
         void OptimiseAST();
 
     private:
 
 		Ptr<CompilerOptions> Options;
-
-        //!
 		TArray<FStateCompilationData>& States;
 
-        //! The max number of optimize iterations is shared across several stages now.
-        //! This is how many are left
-        int m_optimizeIterationsMax=0;
-        int m_optimizeIterationsLeft=0;
+        /** The max number of optimize iterations is shared across several stages now. This is how many are left. */
+        int32 OptimizeIterationsMax=0;
+        int32 OptimizeIterationsLeft=0;
 
         //! Full optimisation pass
         void FullOptimiseAST( ASTOpList& roots, int32 Pass);
 
-        //! Optimise the code of a model for a specific state, generating new instructions and
-        //! state information.
+        /** Optimise the code for each specific state, generating new instructions and state information. */
         void OptimiseStatesAST();
 
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Scan a subtree and return true if any op of a type in the provided subset is found.
-    //! Intermediate data is used between calls to apply, so don't remove program code or directly
-    //! change the instructions. Adding new instructions is ok.
-    //---------------------------------------------------------------------------------------------
-    class FindOpTypeVisitor
+    /** Scan a subtree and return true if any op of a type in the provided subset is found.
+    * Intermediate data is used between calls to apply, so don't remove program code or directly
+    * change the instructions. Adding new instructions is ok.
+    */
+    class FFindOpTypeVisitor
     {
     public:
 
-        FindOpTypeVisitor(const TArray<EOpType>& types)
-            : m_typesToFind(types)
-        {
-        }
-
-        bool Apply( FProgram& program, OP::ADDRESS at );
-
+		FFindOpTypeVisitor(const TArray<EOpType>&);
+        bool Apply( FProgram&, OP::ADDRESS );
 
     private:
 
-        TArray<EOpType> m_typesToFind;
+        TArray<EOpType> TypesToFind;
 
 		TArray< TPair<bool,OP::ADDRESS> > Pending;
 
@@ -70,80 +57,60 @@ namespace mu
         // 1 children pending
         // 2 visited and not found
         // 3 visited and found
-		TArray<uint8> m_visited;
+		TArray<uint8> Visited;
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Scan a subtree and return true if the expression is constant.
-    //! It has the same restrictions that FindOpTypeVisitor
-    //---------------------------------------------------------------------------------------------
+    /** Scan a subtree and return true if the expression is constant.
+    * It has the same restrictions that FindOpTypeVisitor
+    */
     class IsConstantVisitor
     {
     public:
 
         IsConstantVisitor();
 
-        bool Apply( FProgram& program, OP::ADDRESS at );
+        bool Apply( FProgram&, OP::ADDRESS );
 
     private:
 
-        TUniquePtr<FindOpTypeVisitor> m_findOpTypeVisitor;
+        TUniquePtr<FFindOpTypeVisitor> FindOpTypeVisitor;
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! ConstantGenerator replaces constant subtrees of operations with an equivalent single
-	//! constant value operation. 
-    //---------------------------------------------------------------------------------------------
-    extern bool ConstantGeneratorAST( const CompilerOptions::Private* options, Ptr<ASTOp>& root, int32 Pass );
+    /** ConstantGenerator replaces constant subtrees of operations with an equivalent single */
+    extern bool ConstantGeneratorAST( const CompilerOptions::Private*, Ptr<ASTOp>& Root, int32 Pass );
 
-    //---------------------------------------------------------------------------------------------
-    //! \TODO: shapes, projectors, others? but not switches (they must be unique)
-    //---------------------------------------------------------------------------------------------
-    extern void DuplicatedDataRemoverAST( ASTOpList& roots );
+    /** \TODO: shapes, projectors, others? but not switches (they must be unique) */
+    extern void DuplicatedDataRemoverAST( ASTOpList& Roots );
 
+    /** Mark all the duplicated code instructions to point at the same operation, leaving the copies unreachable. */
+    extern void DuplicatedCodeRemoverAST( ASTOpList& Roots );
 
-    //---------------------------------------------------------------------------------------------
-    //! Mark all the duplicated code instructions to point at the same operation, leaving the
-    //! copies unreachable.
-    //---------------------------------------------------------------------------------------------
-    extern void DuplicatedCodeRemoverAST( ASTOpList& roots );
+    /** All kinds of optimisations that depend on the meaning of each operation. */
+    extern bool SemanticOptimiserAST( ASTOpList& Roots, const FModelOptimizationOptions&, int32 Pass);
 
+    /** Semantic operator that reorders instructions moving expensive ones down to the
+    * leaves of the expressions trying to turn them into constants.
+    */
+    extern bool SinkOptimiserAST( ASTOpList& Roots, const FModelOptimizationOptions& );
 
-    //---------------------------------------------------------------------------------------------
-    //! All kinds of optimisations that depend on the meaning of each operation
-    //---------------------------------------------------------------------------------------------
-    extern bool SemanticOptimiserAST( ASTOpList& roots, const FModelOptimizationOptions& optimisationOptions, int32 Pass);
+    /** */
+    extern bool SizeOptimiserAST( ASTOpList& Roots );
 
-    //---------------------------------------------------------------------------------------------
-    //! Semantic operator that reorders instructions moving expensive ones down to the
-    //! leaves of the expressions trying to turn them into constants.
-    //---------------------------------------------------------------------------------------------
-    extern bool SinkOptimiserAST( ASTOpList& roots, const FModelOptimizationOptions& );
-
-    //---------------------------------------------------------------------------------------------
-    //!
-    //---------------------------------------------------------------------------------------------
-    extern bool SizeOptimiserAST( ASTOpList& roots );
-
-    //---------------------------------------------------------------------------------------------
-    //!
-    //---------------------------------------------------------------------------------------------
+    /** */
     extern bool LocalLogicOptimiserAST(ASTOpList& roots);
 
-    //---------------------------------------------------------------------------------------------
-    //! Discard all LODs beyond the given lod count.
-    //---------------------------------------------------------------------------------------------
+    /** Discard all LODs beyond the given lod count. */
     class LODCountReducerAST : public Visitor_TopDown_Unique_Cloning
     {
     public:
 
-        LODCountReducerAST( Ptr<ASTOp>& root, uint8 NumExtraLODsToBuildAfterFirstLOD );
+        LODCountReducerAST( Ptr<ASTOp>& Root, uint8 NumExtraLODsToBuildAfterFirstLOD );
 
     protected:
 
-        Ptr<ASTOp> Visit( Ptr<ASTOp> at, bool& processChildren ) override;
+        Ptr<ASTOp> Visit( Ptr<ASTOp>, bool& bOutProcessChildren ) override;
 
         uint8 NumExtraLODs = 0;
     };
@@ -157,9 +124,9 @@ namespace mu
     {
     public:
 
-        RuntimeParameterVisitorAST(const FStateCompilationData* pState);
+        RuntimeParameterVisitorAST(const FStateCompilationData* );
 
-        bool HasAny( const Ptr<ASTOp>& root );
+        bool HasAny( const Ptr<ASTOp>& Root );
 
     private:
 
@@ -176,8 +143,8 @@ namespace mu
             //! 1: only layouts are relevant
             uint8 OnlyLayoutsRelevant;
 
-            //! Address to visit
-            Ptr<ASTOp> At;
+            //! Operation to visit
+            Ptr<ASTOp> Op;
         };
 
         //!
@@ -197,67 +164,56 @@ namespace mu
         TMap<Ptr<ASTOp>, EOpState> Visited;
 
         //!
-        void AddIfNeeded( const FPendingItem& item );
+        void AddIfNeeded( const FPendingItem& );
 
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Remove all texture compression operations that would happen for runtime parameter changes.
-    //---------------------------------------------------------------------------------------------
+    /** Remove all texture compression operations that would happen for runtime parameter changes. */
     class RuntimeTextureCompressionRemoverAST : public Visitor_TopDown_Unique_Cloning
     {
     public:
 
-        RuntimeTextureCompressionRemoverAST(FStateCompilationData* state, bool bInAlwaysUncompress );
+        RuntimeTextureCompressionRemoverAST(FStateCompilationData*, bool bInAlwaysUncompress );
 
     protected:
 
-        Ptr<ASTOp> Visit( Ptr<ASTOp> at, bool& processChildren ) override;
+        Ptr<ASTOp> Visit( Ptr<ASTOp>, bool& bOutProcessChildren ) override;
 
     private:
 
-        RuntimeParameterVisitorAST m_hasRuntimeParamVisitor;
+        RuntimeParameterVisitorAST HasRuntimeParamVisitor;
 		bool bAlwaysUncompress = false;
 
     };
 
-    //---------------------------------------------------------------------------------------------
-    //! Restructure the code to move operations involving runtime parameters as high as possible
-    //! in the code tree.
-    //---------------------------------------------------------------------------------------------
+    /** Restructure the code to move operations involving runtime parameters as high as possible. */
     class ParameterOptimiserAST : public Visitor_TopDown_Unique_Cloning
     {
     private:
 
-		FStateCompilationData& m_stateProps;
-        // unused const GPU_PLATFORM_PROPS& m_gpuPlatformProps;
+		FStateCompilationData& StateProps;
 
     public:
 
-        ParameterOptimiserAST(FStateCompilationData&s,
-                               const FModelOptimizationOptions& optimisationOptions );
+        ParameterOptimiserAST(FStateCompilationData&, const FModelOptimizationOptions& );
 
         bool Apply();
 
-
     private:
 
-        Ptr<ASTOp> Visit( Ptr<ASTOp> at, bool& processChildren ) override;
+        Ptr<ASTOp> Visit( Ptr<ASTOp>, bool& bOutProcessChildren ) override;
 
-        bool m_modified;
+        bool bModified;
 
         FModelOptimizationOptions OptimisationOptions;
 
-        RuntimeParameterVisitorAST m_hasRuntimeParamVisitor;
+        RuntimeParameterVisitorAST HasRuntimeParamVisitor;
 
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Some masks are optional. If they are null, replace them by a white plain image of the right
-    //! size.
-    //---------------------------------------------------------------------------------------------
+    /** Some masks are optional.If they are null, replace them by a white plain image of the right size. */
     extern Ptr<ASTOp> EnsureValidMask( Ptr<ASTOp> mask, Ptr<ASTOp> base );
 
 
@@ -286,7 +242,7 @@ namespace mu
 
             bool operator==(const FState& o) const
             {
-                return  Op == o.Op &&
+                return Op == o.Op &&
 					bOnlyLayoutIsRelevant == o.bOnlyLayoutIsRelevant;
             }
 
@@ -302,7 +258,7 @@ namespace mu
 
         // Result cache
         // \todo optimise by storing unique lists separately and an index here.
-        TMap< FState, TSet<FString> > m_resultCache;
+        TMap< FState, TSet<FString> > ResultCache;
     };
 
 }

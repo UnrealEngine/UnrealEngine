@@ -246,10 +246,10 @@ namespace mu
 //        // Gather all the conditions for every op
 //        m_callstacks.Apply( program, state );
 
-//        m_modified = false;
+//        bModified = false;
 //        Traverse( program.States[state].Root, program );
 
-//        return m_modified;
+//        return bModified;
 //    }
 
 
@@ -293,14 +293,14 @@ namespace mu
 
 //            if ( result==BoolExpression::BET_TRUE )
 //            {
-//                m_modified = true;
+//                bModified = true;
 //                m_callstacks.m_factsPerCallstack[at] = m_callstacks.m_factsPerCallstack[program.m_code[at].args.Conditional.yes];
 //                at = program.m_code[at].args.Conditional.yes;
 //                at = Visit( at, program );
 //            }
 //            else if ( result==BoolExpression::BET_FALSE )
 //            {
-//                m_modified = true;
+//                bModified = true;
 //                m_callstacks.m_factsPerCallstack[at] = m_callstacks.m_factsPerCallstack[program.m_code[at].args.Conditional.no];
 //                at = program.m_code[at].args.Conditional.no;
 //                at = Visit( at, program );
@@ -350,7 +350,7 @@ namespace mu
 ////                    if ( result==BoolExpression::BET_TRUE )
 ////                    {
 ////                        // This is the only possible branch.
-////                        m_modified = true;
+////                        bModified = true;
 ////                        at = args.Switch.values[i];
 ////                        //at = Visit( at, program );
 ////                        return at;
@@ -398,10 +398,10 @@ namespace mu
 //    bool LogicOptimiser::Apply( FProgram& program, int state )
 //    {
 //        m_initialCodeSize = program.OpAddress.Num();
-//        m_modified = false;
+//        bModified = false;
 //        Traverse( program.States[state].Root, program );
 
-//        return m_modified;
+//        return bModified;
 //    }
 
 
@@ -421,7 +421,7 @@ namespace mu
 //        OP::ARGS args = program.m_code[at].args;
 
 //        // We only apply it to instances, for performance reasons.
-//        if (GetOpType(type)!=DT_INSTANCE)
+//        if (GetOpType(type)!=Instance)
 //        {
 //            return at;
 //        }
@@ -445,13 +445,13 @@ namespace mu
 //            BoolExpression::TYPE result = pCond->Evaluate( m_facts );
 //            if ( result==BoolExpression::BET_TRUE )
 //            {
-//                m_modified = true;
+//                bModified = true;
 //                at = program.m_code[at].args.Conditional.yes;
 //                at = Visit( at, program );
 //            }
 //            else if ( result==BoolExpression::BET_FALSE )
 //            {
-//                m_modified = true;
+//                bModified = true;
 //                at = program.m_code[at].args.Conditional.no;
 //                at = Visit( at, program );
 //            }
@@ -511,7 +511,7 @@ namespace mu
 ////                    if ( result==BoolExpression::BET_TRUE )
 ////                    {
 ////                        // This is the only possible branch.
-////                        m_modified = true;
+////                        bModified = true;
 ////                        at = args.Switch.values[i];
 ////                        at = Visit( at, program );
 ////                        return at;
@@ -543,7 +543,7 @@ namespace mu
 ////            // update op if necessary
 ////            if ( FMemory::Memcmp( &args, &program.m_code[at].args, sizeof(OP::ARGS) ) )
 ////            {
-////                m_modified = true;
+////                bModified = true;
 ////                OP op = program.m_code[at];
 ////                op.args = args;
 ////                at = program.AddOp( op );

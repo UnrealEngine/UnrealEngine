@@ -335,7 +335,7 @@ namespace mu
 			// moved to generic sink in the default.
 //            case EOpType::IM_CONDITIONAL:
 //            {
-//                m_modified = true;
+//                bModified = true;
 
 //                OP op = program.m_code[baseAt];
 

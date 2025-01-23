@@ -651,17 +651,17 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk(bool& bSto
 			{
 				switch (File.DataType)
 				{
-				case MutablePrivate::EDataType::Model:
+				case MutablePrivate::EStreamableDataType::Model:
 				{
 					StreamableMemoryWriter->Serialize(FileBulkData.GetData(), FileBulkData.Num() * sizeof(uint8));
 					break;
 				}
-				case MutablePrivate::EDataType::RealTimeMorph:
+				case MutablePrivate::EStreamableDataType::RealTimeMorph:
 				{
 					// TODO: Store clothing streamable to disk. UE-222777
 					break;
 				}
-				case MutablePrivate::EDataType::Clothing:
+				case MutablePrivate::EStreamableDataType::Clothing:
 				{
 					// TODO: Store clothing streamable to disk. UE-222777
 					break;

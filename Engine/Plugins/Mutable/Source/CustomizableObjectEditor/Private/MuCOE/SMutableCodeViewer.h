@@ -539,11 +539,11 @@ public:
 	 * @note The output of this operation will be cached onto NavigationOPAddresses so we can navigate over them.
 	 * @param ConstantDataType The constant data type to locate operations referencing it: It is required for the
 	 * system to know what operations should be checked for the usage of the provided constant resource. For example, a
-	 * type of mu::DATATYPE::DT_Curve will try to locate operations that we know operate with constant curves.
+	 * type of mu::EDataType::DT_Curve will try to locate operations that we know operate with constant curves.
 	 * @param IndexOnConstantsArray The index of the constant on its constants array. If it is, for example, a constant mesh
 	 * this value represents the index of the constant inside constantMeshes array on mu::program.
 	 */
-	void CacheAddressesRelatedWithConstantResource(const mu::DATATYPE ConstantDataType, const int32 IndexOnConstantsArray);
+	void CacheAddressesRelatedWithConstantResource(const mu::EDataType ConstantDataType, const int32 IndexOnConstantsArray);
 
 private:
 	
@@ -556,7 +556,7 @@ private:
 	 * resource
 	 * @param InProgram The mutable program containing all the operations of the graph.
 	 */
-	void GetOperationsReferencingConstantResource(const mu::DATATYPE ConstantDataType,
+	void GetOperationsReferencingConstantResource(const mu::EDataType ConstantDataType,
 	                                              const int32 IndexOnConstantsArray,
 	                                              FElementsSearchCache& InSearchPayload,
 	                                              const mu::FProgram& InProgram);
@@ -574,7 +574,7 @@ private:
 	 * @return True if the operation at OperationAddress does make use of the provided constant resource. False otherwise
 	 */
 	bool IsConstantResourceUsedByOperation(const int32 IndexOnConstantsArray,
-	                                       const mu::DATATYPE ConstantDataType, const mu::OP::ADDRESS OperationAddress,
+	                                       const mu::EDataType ConstantDataType, const mu::OP::ADDRESS OperationAddress,
 	                                       const mu::FProgram& InProgram) const;
 	
 
@@ -724,14 +724,14 @@ private:
 	*/
 	void TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeElement>>& InElementsToExpand,
 		bool bForceExpandDuplicates = false,
-		mu::DATATYPE FilteringDataType = mu::DATATYPE::DT_NONE,
+		mu::EDataType FilteringDataType = mu::EDataType::None,
 		TSharedPtr<FProcessedOperationsBuffer> InExpandedOperationsBuffer = nullptr);
 	
 
 	/** Expand only the unique elements (mot duplicates) */
 	void TreeExpandUnique();
 
-	/** Expand only the elements using as operation type DT_INSTANCE */
+	/** Expand only the elements using as operation type Instance */
 	void TreeExpandInstance();
 	
 	/** Grabs the selected element and expands all the elements inside the selected branch. Duplicates are ignored */

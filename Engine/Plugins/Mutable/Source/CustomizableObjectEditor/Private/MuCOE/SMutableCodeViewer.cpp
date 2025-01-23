@@ -1785,18 +1785,18 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 
 	SelectedOperationAddress = SelectedNodes[0]->MutableOperation;
 	const mu::EOpType OperationType = MutableModel->GetPrivate()->Program.GetOpType(SelectedOperationAddress);
-	const mu::DATATYPE OperationDataType = mu::GetOpDataType(OperationType);
+	const mu::EDataType OperationDataType = mu::GetOpDataType(OperationType);
 	
 	switch (OperationDataType)
 	{
-	case mu::DT_LAYOUT:
+	case mu::EDataType::Layout:
 	{
 		// Create or reuse the UI
 		PrepareLayoutViewer();
 		break;
 	}
 
-	case mu::DT_IMAGE:
+	case mu::EDataType::Image:
 	{
 		// Create or reuse the UI
 		bSelectedOperationIsImage = true;
@@ -1804,21 +1804,21 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
-	case mu::DT_MESH:
+	case mu::EDataType::Mesh:
 	{
 		// Create or reuse the UI
 		PrepareMeshViewer();
 		break;
 	}
 
-	case mu::DT_INSTANCE:
+	case mu::EDataType::Instance:
 	{
 		// Create or reuse the UI
 		PrepareInstanceViewer();
 		break;
 	}
 
-	case mu::DT_SCALAR:
+	case mu::EDataType::Scalar:
 	{
 		// Create or reuse the UI
 		if (!PreviewScalarViewer)
@@ -1830,14 +1830,14 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
-	case mu::DT_STRING:
+	case mu::EDataType::String:
 	{
 		// Create or reuse the UI
 		PrepareStringViewer();
 		break;
 	}
 
-	case mu::DT_COLOUR:
+	case mu::EDataType::Color:
 	{
 		// Create or reuse the UI
 		if (!PreviewColorViewer)
@@ -1849,7 +1849,7 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
-	case mu::DT_INT:
+	case mu::EDataType::Int:
 	{
 		// Create or reuse the UI
 		if (!PreviewIntViewer)
@@ -1861,7 +1861,7 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
-	case mu::DT_BOOL:
+	case mu::EDataType::Bool:
 	{
 		// Create or reuse the UI
 		if (!PreviewBoolViewer)
@@ -1873,7 +1873,7 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
-	case mu::DT_PROJECTOR:
+	case mu::EDataType::Projector:
 	{
 		// Create or reuse the UI
 		PrepareProjectorViewer();
@@ -2004,7 +2004,7 @@ void SMutableCodeViewer::ClearHighlightedItems()
 
 void SMutableCodeViewer::TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeElement>>& InElementsToExpand, 
 	bool bForceExpandDuplicates /*= false*/,
-	mu::DATATYPE FilteringDataType /*= mu::DATATYPE::DT_NONE*/,
+	mu::EDataType FilteringDataType /*= mu::EDataType::None*/,
 	TSharedPtr<FProcessedOperationsBuffer> InExpandedOperationsBuffer /* = nullptr */)
 {
 	if (InElementsToExpand.IsEmpty())
@@ -2039,11 +2039,11 @@ void SMutableCodeViewer::TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeEl
 		// Identifier of the element. May be repeated if there are elements duplicating another element
 		const mu::OP::ADDRESS OperationAddress = Item->MutableOperation;
 		
-		// Filter the elements being expanded if the user has defined a desired DATATYPE
-		if (FilteringDataType != mu::DATATYPE::DT_NONE)
+		// Filter the elements being expanded if the user has defined a desired EDataType
+		if (FilteringDataType != mu::EDataType::None)
 		{
 			const mu::EOpType OperationType = Item->MutableModel->GetPrivate()->Program.GetOpType(OperationAddress);
-			const mu::DATATYPE OperationDataType = mu::GetOpDataType(OperationType);
+			const mu::EDataType OperationDataType = mu::GetOpDataType(OperationType);
 
 			// If it is not of the desired type then ignore it and continue to the next pending element
 			if (OperationDataType != FilteringDataType)
@@ -2172,7 +2172,7 @@ void SMutableCodeViewer::TreeExpandUnique()
 void SMutableCodeViewer::TreeExpandInstance()
 {
 	// Expand only the items that match the datatype provided
-	TreeExpandElements(RootNodes,false, mu::DT_INSTANCE);
+	TreeExpandElements(RootNodes,false, mu::EDataType::Instance);
 }
 
 #pragma endregion
@@ -2197,7 +2197,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	RootNodeAddresses = MoveTemp(FoundRootNodeAddresses);
 }
 
- void SMutableCodeViewer::CacheAddressesRelatedWithConstantResource(const mu::DATATYPE ConstantDataType,
+ void SMutableCodeViewer::CacheAddressesRelatedWithConstantResource(const mu::EDataType ConstantDataType,
 	const int32 IndexOnConstantsArray)
 {
 	check(MutableModel);
@@ -2241,7 +2241,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 
 
 void SMutableCodeViewer::GetOperationsReferencingConstantResource(
-	const mu::DATATYPE ConstantDataType,
+	const mu::EDataType ConstantDataType,
 	const int32 IndexOnConstantsArray,
 	FElementsSearchCache& InSearchPayload,
 	const mu::FProgram& InProgram)
@@ -2280,14 +2280,14 @@ void SMutableCodeViewer::GetOperationsReferencingConstantResource(
 }
 
 bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnConstantsArray,
-	const mu::DATATYPE ConstantDataType, const mu::OP::ADDRESS OperationAddress, const mu::FProgram& InProgram) const
+	const mu::EDataType ConstantDataType, const mu::OP::ADDRESS OperationAddress, const mu::FProgram& InProgram) const
 {
 	// Cache the current operation type to know where to look and what to check
 	const mu::EOpType OperationType = InProgram.GetOpType(OperationAddress);
 
 	// Making usage of the operation data type is not valid since some operations while return one type do, in fact,
 	// contain data from other types (like the mesh constant for example that contains mesh, skeleton and physics asset)
-	// const mu::DATATYPE DataType = mu::GetOpDataType(OperationType);
+	// const mu::EDataType DataType = mu::GetOpDataType(OperationType);
 	// if (DataType != ConstantDataType)
 	// {
 	// 	return false;
@@ -2299,7 +2299,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 	// Check if the operation data type is compatible with the type of resources we are providing
 	switch (ConstantDataType)
 	{
-		case mu::DATATYPE::DT_STRING:
+		case mu::EDataType::String:
 			{
 				// TIP: To know if they represent a constant value check the code on code runner to see if they read from the constants array
 				if (OperationType == mu::EOpType::ST_CONSTANT)
@@ -2363,7 +2363,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_IMAGE:
+		case mu::EDataType::Image:
 			{
 				if (OperationType == mu::EOpType::IM_CONSTANT)
 				{
@@ -2373,7 +2373,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_MESH:
+		case mu::EDataType::Mesh:
 			{
 				if (OperationType == mu::EOpType::ME_CONSTANT)
 				{
@@ -2382,7 +2382,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_LAYOUT:
+		case mu::EDataType::Layout:
 			{
 				if (OperationType == mu::EOpType::LA_CONSTANT)
 				{
@@ -2391,7 +2391,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_PROJECTOR:
+		case mu::EDataType::Projector:
 			{
 				if (OperationType == mu::EOpType::PR_CONSTANT)
 				{
@@ -2400,7 +2400,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_MATRIX:
+		case mu::EDataType::Matrix:
 			{
 				if (OperationType == mu::EOpType::ME_TRANSFORM)
 				{
@@ -2413,7 +2413,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_SHAPE:
+		case mu::EDataType::Shape:
 			{
 				if (OperationType == mu::EOpType::ME_CLIPMORPHPLANE)
 				{
@@ -2435,7 +2435,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 		
-		case mu::DATATYPE::DT_CURVE:
+		case mu::EDataType::Curve:
 			{
 				if (OperationType == mu::EOpType::SC_CURVE)
 				{
@@ -2444,7 +2444,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
-		case mu::DATATYPE::DT_SKELETON:
+		case mu::EDataType::Skeleton:
 			{
 				if (OperationType == mu::EOpType::ME_CONSTANT)
 				{
@@ -2454,7 +2454,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			}
 
 		// Invalid types
-		case mu::DATATYPE::DT_NONE:
+		case mu::EDataType::None:
 		default:
 			{
 				checkNoEntry();
@@ -2643,7 +2643,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	bIsPreviewPendingUpdate = false;
 
 	const mu::EOpType OperationType = MutableModel->GetPrivate()->Program.GetOpType(SelectedOperationAddress);
-	const mu::DATATYPE OperationDataType = mu::GetOpDataType(OperationType);
+	const mu::EDataType OperationDataType = mu::GetOpDataType(OperationType);
 
 	mu::FSettings Settings;
 	const TSharedPtr<mu::FSystem> System = MakeShared<mu::FSystem>(Settings);
@@ -2657,7 +2657,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	switch (OperationDataType)
 	{
-	case mu::DT_LAYOUT:
+	case mu::EDataType::Layout:
 	{
 		check(PreviewLayoutViewer);
 		TSharedPtr<const mu::FLayout> MutableLayout = System->GetPrivate()->BuildLayout(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2665,7 +2665,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_IMAGE:
+	case mu::EDataType::Image:
 	{
 		check(PreviewImageViewer);
 		TSharedPtr<const mu::FImage> MutableImage = System->GetPrivate()->BuildImage(MutableModel, PreviewParameters.Get(), SelectedOperationAddress, MipsToSkip, 0);
@@ -2673,7 +2673,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_MESH:
+	case mu::EDataType::Mesh:
 	{
 		check(PreviewMeshViewer);
 		TSharedPtr<const mu::FMesh> MutableMesh = System->GetPrivate()->BuildMesh(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2681,7 +2681,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_INSTANCE:
+	case mu::EDataType::Instance:
 	{
 		check(PreviewInstanceViewer);
 		TSharedPtr<const mu::FInstance> MutableInstance = System->GetPrivate()->BuildInstance(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2689,7 +2689,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_BOOL:
+	case mu::EDataType::Bool:
 	{
 		check(PreviewBoolViewer);
 		const bool MutableBool = System->GetPrivate()->BuildBool(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2697,7 +2697,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_INT:
+	case mu::EDataType::Int:
 	{
 		check(PreviewIntViewer);
 		const int32 MutableInt = System->GetPrivate()->BuildInt(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2705,7 +2705,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_SCALAR:
+	case mu::EDataType::Scalar:
 	{
 		check(PreviewScalarViewer);
 		const float MutableScalar = System->GetPrivate()->BuildScalar(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2713,7 +2713,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_STRING:
+	case mu::EDataType::String:
 	{
 		check(PreviewStringViewer);
 		TSharedPtr<const mu::String> MutableString = System->GetPrivate()->BuildString(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2722,7 +2722,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_COLOUR:
+	case mu::EDataType::Color:
 	{
 		check(PreviewColorViewer);
 		FVector4f Color = System->GetPrivate()->BuildColour(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
@@ -2730,7 +2730,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 
-	case mu::DT_PROJECTOR:
+	case mu::EDataType::Projector:
 	{
 		check (PreviewProjectorViewer);
 		mu::FProjector Projector = System->GetPrivate()->BuildProjector(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);

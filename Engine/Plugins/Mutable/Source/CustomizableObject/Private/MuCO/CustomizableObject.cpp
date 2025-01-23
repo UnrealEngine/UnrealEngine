@@ -2682,7 +2682,7 @@ namespace MutablePrivate
 		const int32 NumBlocks = Blocks.Num();
 
 		const uint8* SourceData = nullptr;
-		if (DataType == EDataType::Model)
+		if (DataType == EStreamableDataType::Model)
 		{
 			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 			{
@@ -2692,7 +2692,7 @@ namespace MutablePrivate
 			}
 			return;
 		}
-		else if (DataType == EDataType::RealTimeMorph)
+		else if (DataType == EStreamableDataType::RealTimeMorph)
 		{
 			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 			{
@@ -2701,7 +2701,7 @@ namespace MutablePrivate
 				PlatformData->MorphStreamableData.Get(Block.Id, TArrayView64<uint8>(DestData.GetData() + Block.Offset, Block.Size), bDropData);
 			}
 		}
-		else if (DataType == EDataType::Clothing)
+		else if (DataType == EStreamableDataType::Clothing)
 		{
 
 			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
@@ -2717,7 +2717,7 @@ namespace MutablePrivate
 		}
 	}
 
-	FFileCategoryID::FFileCategoryID(EDataType InDataType, uint16 InResourceType, uint16 InFlags)
+	FFileCategoryID::FFileCategoryID(EStreamableDataType InDataType, uint16 InResourceType, uint16 InFlags)
 	{
 		DataType = InDataType;
 		ResourceType = InResourceType;
@@ -2801,20 +2801,20 @@ namespace MutablePrivate
 		// Model Roms. Iterate all Model roms to distribute them in categories.
 		{
 			// Add meshes and low-res textures to the Default bucket 
-			DefaultBucket.Categories.Add({ FFileCategoryID(EDataType::Model, mu::DATATYPE::DT_MESH, 0), 0, 0, 0 });
-			DefaultBucket.Categories.Add({ FFileCategoryID(EDataType::Model, mu::DATATYPE::DT_IMAGE, 0), 0, 0, 0 });
+			DefaultBucket.Categories.Add({ FFileCategoryID(EStreamableDataType::Model, uint16(mu::EDataType::Mesh), 0), 0, 0, 0 });
+			DefaultBucket.Categories.Add({ FFileCategoryID(EStreamableDataType::Model, uint16(mu::EDataType::Image), 0), 0, 0, 0 });
 
 			// Add High-res textures to the Optional bucket
-			OptionalBucket.Categories.Add({ FFileCategoryID(EDataType::Model, mu::DATATYPE::DT_IMAGE, uint16(EMutableFileFlags::HighRes)), 0, 0, 0});
+			OptionalBucket.Categories.Add({ FFileCategoryID(EStreamableDataType::Model, uint16(mu::EDataType::Image), uint16(EMutableFileFlags::HighRes)), 0, 0, 0});
 
 			const int32 NumRoms = Model->GetRomCount();
 			for (int32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
 				const uint32 BlockSize = Model->GetRomSize(RomIndex);
-				const uint16 BlockResourceType = Model->IsMeshData(RomIndex) ? mu::DATATYPE::DT_MESH : mu::DATATYPE::DT_IMAGE;
+				const uint16 BlockResourceType = Model->IsMeshData(RomIndex) ? uint16(mu::EDataType::Mesh) : uint16(mu::EDataType::Image);
 				const EMutableFileFlags BlockFlags = Model->IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 
-				FFileCategoryID CategoryID = { EDataType::Model, BlockResourceType, uint16(BlockFlags) };
+				FFileCategoryID CategoryID = { EStreamableDataType::Model, BlockResourceType, uint16(BlockFlags) };
 				TPair<FFileBucket&, FFileCategory&> It = FindOrAddCategory(FileBuckets, DefaultBucket, CategoryID); // Add block to an existing or new category
 				It.Key.DataSize += BlockSize;
 				It.Value.DataSize += BlockSize;
@@ -2825,7 +2825,7 @@ namespace MutablePrivate
 		{
 			// Add RealTimeMorphs to the Default bucket
 			FFileCategory& RealTimeMorphCategory = DefaultBucket.Categories.AddDefaulted_GetRef();
-			RealTimeMorphCategory.Id.DataType = EDataType::RealTimeMorph;
+			RealTimeMorphCategory.Id.DataType = EStreamableDataType::RealTimeMorph;
 
 			const TMap<uint32, FRealTimeMorphStreamable>& RealTimeMorphStreamables = ModelStreamableBulkData.RealTimeMorphStreamables;
 			for (const TPair<uint32, FRealTimeMorphStreamable>& MorphStreamable : RealTimeMorphStreamables)
@@ -2840,7 +2840,7 @@ namespace MutablePrivate
 		{
 			// Add Clothing to the Default bucket
 			FFileCategory& ClothingCategory = DefaultBucket.Categories.AddDefaulted_GetRef();
-			ClothingCategory.Id.DataType = EDataType::Clothing;
+			ClothingCategory.Id.DataType = EStreamableDataType::Clothing;
 			
 			const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData.ClothingStreamables;
 			for (const TPair<uint32, FClothingStreamable>& ClothStreamable : ClothingStreamables)
@@ -3036,11 +3036,11 @@ namespace MutablePrivate
 				// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777 
 				if (bUseRomTypeAndFlagsToFilter)
 				{
-					BlockResourceType = Model->IsMeshData(RomIndex) ? mu::DATATYPE::DT_MESH : mu::DATATYPE::DT_IMAGE;
+					BlockResourceType = Model->IsMeshData(RomIndex) ? uint16(mu::EDataType::Mesh) : uint16(mu::EDataType::Image);
 					BlockFlags = Model->IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 				}
 
-				FFileCategoryID CurrentCategory = { EDataType::Model, BlockResourceType, uint16(BlockFlags) };
+				FFileCategoryID CurrentCategory = { EStreamableDataType::Model, BlockResourceType, uint16(BlockFlags) };
 				FBlock CurrentBlock = 
 				{ 
 					.Id = RomIndex, 
@@ -3056,7 +3056,7 @@ namespace MutablePrivate
 		{
 			const TMap<uint32, FRealTimeMorphStreamable>& RealTimeMorphStreamables = ModelStreamableBulkData.RealTimeMorphStreamables;
 
-			const FFileCategoryID RealTimeMorphCategory = { EDataType::RealTimeMorph, (uint16)mu::DATATYPE::DT_NONE, (uint16)EMutableFileFlags::None };
+			const FFileCategoryID RealTimeMorphCategory = { EStreamableDataType::RealTimeMorph, uint16(mu::EDataType::None), uint16(EMutableFileFlags::None) };
 
 			for (const TPair<uint32, FRealTimeMorphStreamable>& MorphStreamable : RealTimeMorphStreamables)
 			{
@@ -3077,7 +3077,7 @@ namespace MutablePrivate
 		{
 			const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData.ClothingStreamables;
 
-			const FFileCategoryID ClothingCategory = { EDataType::Clothing, (uint16)mu::DATATYPE::DT_NONE, (uint16)EMutableFileFlags::None };
+			const FFileCategoryID ClothingCategory = { EStreamableDataType::Clothing, (uint16)mu::EDataType::None, (uint16)EMutableFileFlags::None };
 
 			for (const TPair<uint32, FClothingStreamable>& ClothStreamable : ClothingStreamables)
 			{
@@ -3111,7 +3111,7 @@ namespace MutablePrivate
 
 			switch (File.DataType)
 			{
-			case EDataType::Model:
+			case EStreamableDataType::Model:
 			{
 				for (FBlock& Block : File.Blocks)
 				{
@@ -3124,7 +3124,7 @@ namespace MutablePrivate
 				}
 				break;
 			}
-			case EDataType::RealTimeMorph:
+			case EStreamableDataType::RealTimeMorph:
 			{
 				for (FBlock& Block : File.Blocks)
 				{
@@ -3137,7 +3137,7 @@ namespace MutablePrivate
 				}
 				break;
 			}
-			case EDataType::Clothing:
+			case EStreamableDataType::Clothing:
 			{
 				for (FBlock& Block : File.Blocks)
 				{
@@ -3521,7 +3521,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 							// Filter and cache the data by DataType
 							switch (File->DataType)
 							{
-							case MutablePrivate::EDataType::Model:
+							case MutablePrivate::EStreamableDataType::Model:
 							{
 								for (const MutablePrivate::FBlock& Block : File->Blocks)
 								{
@@ -3529,7 +3529,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 								}
 								break;
 							}
-							case MutablePrivate::EDataType::RealTimeMorph:
+							case MutablePrivate::EStreamableDataType::RealTimeMorph:
 							{
 								for (const MutablePrivate::FBlock& Block : File->Blocks)
 								{
@@ -3537,7 +3537,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 								}
 								break;
 							}
-							case MutablePrivate::EDataType::Clothing:
+							case MutablePrivate::EStreamableDataType::Clothing:
 							{
 								for (const MutablePrivate::FBlock& Block : File->Blocks)
 								{

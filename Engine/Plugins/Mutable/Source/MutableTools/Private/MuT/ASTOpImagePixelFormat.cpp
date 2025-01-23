@@ -18,6 +18,7 @@
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpSwitch.h"
+#include "MuT/CompilerPrivate.h"
 
 namespace mu
 {
@@ -484,7 +485,7 @@ namespace mu
 
 		case EOpType::IM_LAYER:
 		{
-			if (GetOpDesc(at->GetOpType()).supportedBasePixelFormats[(size_t)format])
+			if (GetOpToolsDesc(at->GetOpType()).bSupportedBasePixelFormats[(size_t)format])
 			{
 				// We move the format down the two paths
 				Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
@@ -499,7 +500,7 @@ namespace mu
 
 		case EOpType::IM_LAYERCOLOUR:
 		{
-			if (GetOpDesc(at->GetOpType()).supportedBasePixelFormats[(size_t)format])
+			if (GetOpToolsDesc(at->GetOpType()).bSupportedBasePixelFormats[(size_t)format])
 			{
 				// We move the format down the base
 				Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);

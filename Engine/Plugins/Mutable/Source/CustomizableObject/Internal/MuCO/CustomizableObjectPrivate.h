@@ -870,7 +870,7 @@ enum class EMutableFileFlags : uint8
 #if WITH_EDITOR
 namespace MutablePrivate
 {
-	enum class EDataType : uint32 // uint32 for padding and DDC purposes
+	enum class EStreamableDataType : uint32 // uint32 for padding and DDC purposes
 	{
 		None = 0,
 		Model,
@@ -908,7 +908,7 @@ namespace MutablePrivate
 
 	struct CUSTOMIZABLEOBJECT_API FFile
 	{
-		EDataType DataType = EDataType::None;
+		EStreamableDataType  DataType = EStreamableDataType::None;
 
 		/** Rom ResourceType. */
 		uint16 ResourceType = 0;
@@ -943,12 +943,12 @@ namespace MutablePrivate
 
 	struct FFileCategoryID
 	{
-		FFileCategoryID(EDataType DataType, uint16 ResourceType, uint16 Flags);
+		FFileCategoryID(EStreamableDataType DataType, uint16 ResourceType, uint16 Flags);
 
 		FFileCategoryID() = default;
 
-		// DATATYPE
-		EDataType DataType = EDataType::None;
+		// EDataType
+		EStreamableDataType DataType = EStreamableDataType::None;
 
 		/** Rom ResourceType. */
 		uint16 ResourceType = 0;
@@ -1819,6 +1819,8 @@ public:
 		MovedTableRowNoneGenerationToUnreal,
 
 		RemoveObsoletMeshInterpolateAndGeometryOp,
+
+		RemoveObsoleteDataTypesFromEnum,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

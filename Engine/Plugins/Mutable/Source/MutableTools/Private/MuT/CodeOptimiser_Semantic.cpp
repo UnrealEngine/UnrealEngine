@@ -1506,7 +1506,7 @@ namespace mu
                 // Skip intermediate ops until the layout
 //                    if ( program.m_code[sizeSourceAt].type != EOpType::IM_BLANKLAYOUT )
 //                    {
-//                        m_modified = true;
+//                        bModified = true;
 
 //                        OP blackLayoutOp;
 //                        blackLayoutOp.type = EOpType::IM_BLANKLAYOUT;
