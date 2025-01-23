@@ -31,6 +31,8 @@
 #include "/Engine/Private/RayTracing/TraceRayInlineVulkan.ush"
 #elif COMPILER_METAL
 // #include "/Engine/Private/RayTracing/TraceRayInlineMetal.ush"
+#elif SM6_PROFILE || SM5_PROFILE
+#include "/Engine/Private/RayTracing/TraceRayInlineD3D12.ush"
 #endif // COMPILER_VULKAN
 
 #ifndef PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
