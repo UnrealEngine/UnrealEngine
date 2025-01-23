@@ -45,7 +45,6 @@ public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;

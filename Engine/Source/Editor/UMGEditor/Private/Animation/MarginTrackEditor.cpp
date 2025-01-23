@@ -16,8 +16,6 @@ class ISequencer;
 class ISequencerTrackEditor;
 class UMovieSceneSection;
 
-#define LOCTEXT_NAMESPACE "FMarginTrackEditor"
-
 FName FMarginTrackEditor::LeftName( "Left" );
 FName FMarginTrackEditor::TopName( "Top" );
 FName FMarginTrackEditor::RightName( "Right" );
@@ -26,11 +24,6 @@ FName FMarginTrackEditor::BottomName( "Bottom" );
 TSharedRef<ISequencerTrackEditor> FMarginTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> InSequencer )
 {
 	return MakeShareable( new FMarginTrackEditor( InSequencer ) );
-}
-
-FText FMarginTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("MarginTrackEditor_DisplayName", "Margin");
 }
 
 void FMarginTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys)
@@ -50,5 +43,3 @@ void FMarginTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChanged
 	OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneFloatChannel>(2, Margin.Right,  bKeyRight));
 	OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneFloatChannel>(3, Margin.Bottom, bKeyBottom));
 }
-
-#undef LOCTEXT_NAMESPACE

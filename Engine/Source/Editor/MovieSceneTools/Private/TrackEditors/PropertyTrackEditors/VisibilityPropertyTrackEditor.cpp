@@ -14,17 +14,12 @@ class ISequencerTrackEditor;
 class UMovieSceneSection;
 class UMovieSceneTrack;
 
-#define LOCTEXT_NAMESPACE "VisibilityPropertyTrackEditor"
 
 TSharedRef<ISequencerTrackEditor> FVisibilityPropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
 	return MakeShareable(new FVisibilityPropertyTrackEditor(OwningSequencer));
 }
 
-FText FVisibilityPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("VisibilityPropertyTrackEditor_DisplayName", "Visibility Property");
-}
 
 TSharedRef<ISequencerSection> FVisibilityPropertyTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
@@ -38,5 +33,3 @@ void FVisibilityPropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPro
 	bool KeyedValue = !PropertyChangedParams.GetPropertyValue<bool>();
 	OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneBoolChannel>(0, KeyedValue, true));
 }
-
-#undef LOCTEXT_NAMESPACE

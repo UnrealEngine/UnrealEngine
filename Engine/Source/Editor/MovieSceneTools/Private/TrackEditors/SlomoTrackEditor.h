@@ -42,7 +42,6 @@ public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
 	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;

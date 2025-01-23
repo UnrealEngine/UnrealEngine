@@ -53,7 +53,6 @@ public:
 protected:
 	//~ FPropertyTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
 	virtual void GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys) override;
 	virtual void InitializeNewTrack(UMovieSceneFloatVectorTrack* NewTrack, FPropertyChangedParams PropertyChangedParams) override;
 	virtual bool ModifyGeneratedKeysByCurrentAndWeight(UObject* Object, UMovieSceneTrack *Track, UMovieSceneSection* SectionToKey, FFrameNumber Time, FGeneratedTrackKeys& GeneratedTotalKeys, float Weight) const override;
@@ -109,7 +108,6 @@ public:
 protected:
 	//~ FPropertyTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
 	virtual void GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys) override;
 	virtual void InitializeNewTrack(UMovieSceneDoubleVectorTrack* NewTrack, FPropertyChangedParams PropertyChangedParams) override;
 	virtual bool ModifyGeneratedKeysByCurrentAndWeight(UObject* Object, UMovieSceneTrack *Track, UMovieSceneSection* SectionToKey, FFrameNumber Time, FGeneratedTrackKeys& GeneratedTotalKeys, float Weight) const override;

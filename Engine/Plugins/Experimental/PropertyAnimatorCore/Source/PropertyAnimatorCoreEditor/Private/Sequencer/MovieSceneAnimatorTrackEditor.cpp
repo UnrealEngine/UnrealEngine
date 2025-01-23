@@ -17,11 +17,6 @@ FMovieSceneAnimatorTrackEditor::~FMovieSceneAnimatorTrackEditor()
 	OnGetAnimatorTrackCount.RemoveAll(this);
 }
 
-FText FMovieSceneAnimatorTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("AnimatorTrackEditor_DisplayName", "Animator");
-}
-
 void FMovieSceneAnimatorTrackEditor::BuildAddTrackMenu(FMenuBuilder& InMenuBuilder)
 {
 	// Empty, do not allow the creation of new tracks, only allow through sequencer time source

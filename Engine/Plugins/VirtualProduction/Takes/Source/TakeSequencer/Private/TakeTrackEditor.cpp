@@ -49,10 +49,6 @@ bool FTakeTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type) const
 	return Type == UMovieSceneTakeTrack::StaticClass();
 }
 
-FText FTakeTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("TakeTrackEditor_DisplayName", "Take");
-}
 
 TSharedRef<ISequencerSection> FTakeTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {

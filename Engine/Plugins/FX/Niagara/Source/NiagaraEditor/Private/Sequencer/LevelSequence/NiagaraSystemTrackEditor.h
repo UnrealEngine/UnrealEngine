@@ -22,11 +22,6 @@ public:
 	{
 	}
 
-	virtual FText GetDisplayName() const override
-	{
-		return NSLOCTEXT("Sequencer", "NiagaraSystemParameterTrackEditor_DisplayName", "Niagara System Parameter");
-	}
-
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override
 	{
 		return Type == MovieSceneTrackType::StaticClass();
@@ -43,7 +38,6 @@ public:
 	FNiagaraSystemTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	//~ ISequencerTrackEditor interface
-	virtual FText GetDisplayName() const override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
 	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;

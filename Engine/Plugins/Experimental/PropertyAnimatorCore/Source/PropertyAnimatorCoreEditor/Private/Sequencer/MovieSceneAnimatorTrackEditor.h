@@ -32,7 +32,6 @@ public:
 
 private:
 	//~ Begin FMovieSceneTrackEditor
-	virtual FText GetDisplayName() const override;
 	virtual void BuildAddTrackMenu(FMenuBuilder& InMenuBuilder) override;
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& InObjectBinding, UMovieSceneTrack* InTrack, const FBuildEditWidgetParams& InParams) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;

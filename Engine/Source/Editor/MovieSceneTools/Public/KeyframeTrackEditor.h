@@ -473,11 +473,6 @@ public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override
-	{
-		return NSLOCTEXT("Sequencer", "KeyframeTrackEditor_DisplayName", "Keyframe");
-	}
-
 	virtual bool SupportsType( TSubclassOf<UMovieSceneTrack> Type ) const override
 	{
 		return Type == TrackType::StaticClass();

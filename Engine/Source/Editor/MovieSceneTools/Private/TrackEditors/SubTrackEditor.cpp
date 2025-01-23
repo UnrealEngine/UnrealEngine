@@ -367,11 +367,6 @@ double FSubTrackEditor::UnwindChannel(const double& OldValue, double NewValue)
 	return NewValue;
 }
 
-FText FSubTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("SubsequenceTrackEditor_DisplayName", "Subsequence");
-}
-
 void FSubTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
 	using namespace UE::Sequencer;

@@ -288,11 +288,6 @@ TSharedRef<ISequencerSection> FGroomCacheTrackEditor::MakeSectionInterface(UMovi
 	return MakeShareable(new FGroomCacheSection(SectionObject, GetSequencer()));
 }
 
-FText FGroomCacheTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("GroomCacheTrackEditor_DisplayName", "Groom");
-}
-
 void FGroomCacheTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if (ObjectClass->IsChildOf(UGroomComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()))

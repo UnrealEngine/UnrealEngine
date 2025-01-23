@@ -32,7 +32,6 @@ public:
 
 private:
 	//~ Begin FMovieSceneTrackEditor
-	virtual FText GetDisplayName() const override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> InTrackClass) const override;
 	//~ End FMovieSceneTrackEditor
 

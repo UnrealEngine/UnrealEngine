@@ -9,17 +9,11 @@
 #include "Systems/MovieScenePropertyInstantiator.h"
 #include "MovieSceneTracksComponentTypes.h"
 
-#define LOCTEXT_NAMESPACE "FloatPropertyTrackEditor"
-
 TSharedRef<ISequencerTrackEditor> FFloatPropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
 	return MakeShareable(new FFloatPropertyTrackEditor(OwningSequencer));
 }
 
-FText FFloatPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("FloatPropertyTrackEditor_DisplayName", "Float Property");
-}
 
 void FFloatPropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
 {
@@ -57,5 +51,3 @@ float FFloatPropertyTrackEditor::RecomposeFloat(float InCurrentValue, UObject* A
 
 	return Recomposed;
 }
-
-#undef LOCTEXT_NAMESPACE

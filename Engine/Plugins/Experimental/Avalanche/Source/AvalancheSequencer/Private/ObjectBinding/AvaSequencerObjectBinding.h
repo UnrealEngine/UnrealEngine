@@ -15,7 +15,6 @@ public:
 	FAvaSequencerObjectBinding(TSharedRef<ISequencer> InSequencer);
 
 	//~ Begin ISequencerEditorObjectBinding
-	virtual FText GetDisplayName() const override;
 	virtual void BuildSequencerAddMenu(FMenuBuilder& OutMenuBuilder) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	//~ End ISequencerEditorObjectBinding

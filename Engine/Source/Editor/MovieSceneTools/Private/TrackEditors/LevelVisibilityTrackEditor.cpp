@@ -40,11 +40,6 @@ const FSlateBrush* FLevelVisibilityTrackEditor::GetIconBrush() const
 	return FAppStyle::GetBrush("Sequencer.Tracks.LevelVisibility");
 }
 
-FText FLevelVisibilityTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("LevelVisibilityTrackEditor_DisplayName", "Level Visibility");
-}
-
 TSharedRef<ISequencerSection> FLevelVisibilityTrackEditor::MakeSectionInterface( UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding )
 {
 	UMovieSceneLevelVisibilitySection* LevelVisibilitySection = Cast<UMovieSceneLevelVisibilitySection>(&SectionObject);

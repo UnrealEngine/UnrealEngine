@@ -185,11 +185,6 @@ TSharedRef<ISequencerTrackEditor> FLiveLinkPropertyTrackEditor::CreateTrackEdito
 	return MakeShareable(new FLiveLinkPropertyTrackEditor(InSequencer));
 }
 
-FText FLiveLinkPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("LiveLinkPropertyTrackEditor_DisplayName", "Live Link");
-}
-
 void FLiveLinkPropertyTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track)
 {
 

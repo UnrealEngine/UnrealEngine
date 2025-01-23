@@ -1244,11 +1244,6 @@ FTransformData F3DTransformTrackEditor::RecomposeTransform(const FTransformData&
 	return FTransformData(CurrentTransform.GetLocation(), CurrentTransform.GetRotation().Rotator(), CurrentTransform.GetScale3D());
 }
 
-FText F3DTransformTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("3DTransformTrackEditor_DisplayName", "3D Transform");
-}
-
 void F3DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
 	using namespace UE::Sequencer;

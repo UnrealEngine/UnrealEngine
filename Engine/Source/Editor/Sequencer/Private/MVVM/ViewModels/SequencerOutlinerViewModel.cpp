@@ -66,7 +66,7 @@ void FSequencerOutlinerViewModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	// let track editors & object bindings populate the menu
 
 	// Always create the section so that we afford extension
-	MenuBuilder.BeginSection("AAObjectBindings");
+	MenuBuilder.BeginSection("ObjectBindings");
 	if (Sequencer.IsValid())
 	{
 		Sequencer->BuildAddObjectBindingsMenu(MenuBuilder);

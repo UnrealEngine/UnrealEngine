@@ -1051,11 +1051,6 @@ FAudioTrackEditor::~FAudioTrackEditor()
 {
 }
 
-FText FAudioTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("AudioTrackEditor_DisplayName", "Audio");
-}
-
 void FAudioTrackEditor::OnInitialize()
 {
 	RegisterMovieSceneChangedDelegate();

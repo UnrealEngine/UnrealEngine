@@ -37,11 +37,6 @@ TSharedRef<ISequencerSection> FCustomPrimitiveDataTrackEditor::MakeSectionInterf
 	return MakeShareable(new FParameterSection(*CustomPrimitiveDataSection, GetSequencer()));
 }
 
-FText FCustomPrimitiveDataTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("CustomPrimitiveDataTrackEditor_DisplayName", "Custom Primitive Data");
-}
-
 TSharedPtr<SWidget> FCustomPrimitiveDataTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
 {
 	UMovieSceneCustomPrimitiveDataTrack* CPDTrack = Cast<UMovieSceneCustomPrimitiveDataTrack>(Track);

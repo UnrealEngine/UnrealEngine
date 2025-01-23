@@ -4,17 +4,12 @@
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "Tracks/MovieSceneIntegerTrack.h"
 
-#define LOCTEXT_NAMESPACE "IntegerPropertyTrackEditor"
 
 TSharedRef<ISequencerTrackEditor> FIntegerPropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
 	return MakeShareable(new FIntegerPropertyTrackEditor(OwningSequencer));
 }
 
-FText FIntegerPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("IntegerPropertyTrackEditor_DisplayName", "Integer Property");
-}
 
 void FIntegerPropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
 {
@@ -53,5 +48,3 @@ bool FIntegerPropertyTrackEditor::ModifyGeneratedKeysByCurrentAndWeight(UObject 
 
 	return false;
 }
-
-#undef LOCTEXT_NAMESPACE

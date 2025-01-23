@@ -39,8 +39,6 @@
 class ISequencerTrackEditor;
 struct FMovieSceneChannel;
 
-#define LOCTEXT_NAMESPACE "2DTransformTrackEditor"
-
 FName F2DTransformTrackEditor::TranslationName( "Translation" );
 FName F2DTransformTrackEditor::ScaleName( "Scale" );
 FName F2DTransformTrackEditor::ShearName( "Shear" );
@@ -53,10 +51,6 @@ TSharedRef<ISequencerTrackEditor> F2DTransformTrackEditor::CreateTrackEditor( TS
 	return MakeShareable( new F2DTransformTrackEditor( InSequencer ) );
 }
 
-FText F2DTransformTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("2DTransformTrackEditor_DisplayName", "2D Transform");
-}
 
 TSharedRef<ISequencerSection> F2DTransformTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
@@ -241,5 +235,3 @@ void F2DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayVi
 		}
 	}
 }
-
-#undef LOCTEXT_NAMESPACE

@@ -299,11 +299,6 @@ TSharedRef<ISequencerSection> FGeometryCollectionTrackEditor::MakeSectionInterfa
 	return MakeShareable( new FGeometryCollectionTrackSection(SectionObject, GetSequencer()) );
 }
 
-FText FGeometryCollectionTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("GeometryCollectionTrackEditor_DisplayName", "Geometry Collection");
-}
-
 void FGeometryCollectionTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if (ObjectClass->IsChildOf(UGeometryCollectionComponent::StaticClass()))

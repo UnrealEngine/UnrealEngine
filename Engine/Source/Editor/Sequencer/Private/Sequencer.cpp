@@ -183,8 +183,6 @@
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
 #include "Filters/SequencerFilterBar.h"
-#include "TrackEditors/TimeWarpTrackEditor.h"
-#include "Variants/MovieSceneTimeWarpGetter.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -9322,22 +9320,6 @@ void FSequencer::AddFolder()
 	NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
 }
 
-void FSequencer::AddTimeWarp()
-{
-	const TSharedPtr<ISequencerTrackEditor>* const TimeWarpEditorPtr = TrackEditors.FindByPredicate(
-	[](const TSharedPtr<ISequencerTrackEditor>& InTrackEditor)
-	{
-		return InTrackEditor->GetDisplayName().ToString().Equals(TEXT("Time Warp"));
-	});
-	if (TimeWarpEditorPtr)
-	{
-		if (const TSharedPtr<FTimeWarpTrackEditor> TimeWarpEditor = StaticCastSharedPtr<FTimeWarpTrackEditor>(*TimeWarpEditorPtr))
-		{
-			TimeWarpEditor->HandleAddTimeWarpTrack(UMovieSceneTimeWarpGetter::StaticClass());
-		}
-	}
-}
-
 void FixSortingOrders(UMovieSceneTrack* InTrack, const TArray<UMovieSceneTrack*>& Tracks)
 {
 	// Fix the sorting orders if InTrack is going to conflict with any of the given Tracks (ie. same class and same name)
@@ -12004,60 +11986,32 @@ void FSequencer::BuildAddTrackMenu(class FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("LoadRecording", "Load Recorded Data"),
 			LOCTEXT("LoadRecordingDataTooltip", "Load in saved data from a previous recording."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.AssetTreeFolderOpen")),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.AssetTreeFolderOpen"),
 			FUIAction(FExecuteAction::CreateRaw(this, &FSequencer::OnLoadRecordedData)));
 	}
 
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("AddFolder", "Add Folder"),
-		LOCTEXT("AddFolderToolTip", "Adds a new folder track."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.AssetTreeFolderOpen")),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSequencer::AddFolder)));
+		LOCTEXT( "AddFolder", "Add Folder" ),
+		LOCTEXT( "AddFolderToolTip", "Adds a new folder." ),
+		FSlateIcon( FAppStyle::GetAppStyleSetName(), "ContentBrowser.AssetTreeFolderOpen" ),
+		FUIAction( FExecuteAction::CreateRaw( this, &FSequencer::AddFolder ) ) );
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("TimeWarp", "Add Time Warp Track"),
-		LOCTEXT("TimeWarpToolTip", "Adds a new time warp track."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.Tracks.TimeWarp")),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSequencer::AddTimeWarp)));
-
-	MenuBuilder.AddMenuSeparator(NAME_None);
-
-	TArray<TSharedPtr<ISequencerTrackEditor>> SortedTrackEditors = TrackEditors;
-
-	// UX design calls for some tracks to be forced to the top of the list
-	const TArray<FString> TrackEditorsToIgnore = { TEXT("Time Warp") };
-	SortedTrackEditors.RemoveAll([&TrackEditorsToIgnore](const TSharedPtr<ISequencerTrackEditor>& InTrackEditor)
-		{
-			return TrackEditorsToIgnore.Contains(InTrackEditor->GetDisplayName().ToString());
-		});
-
-	SortedTrackEditors.Sort([](const TSharedPtr<ISequencerTrackEditor>& InA, const TSharedPtr<ISequencerTrackEditor>& InB)
-		{
-			return InA->GetDisplayName().CompareTo(InB->GetDisplayName()) < 0;
-		});
-
-	for (const TSharedPtr<ISequencerTrackEditor>& TrackEditor : SortedTrackEditors)
+	for (int32 i = 0; i < TrackEditors.Num(); ++i)
 	{
-		if (TrackEditor->SupportsSequence(GetFocusedMovieSceneSequence()))
+		if (TrackEditors[i]->SupportsSequence(GetFocusedMovieSceneSequence()))
 		{
-			TrackEditor->BuildAddTrackMenu(MenuBuilder);
+			TrackEditors[i]->BuildAddTrackMenu(MenuBuilder);
 		}
 	}
 }
 
-void FSequencer::BuildAddObjectBindingsMenu(FMenuBuilder& MenuBuilder)
+void FSequencer::BuildAddObjectBindingsMenu(class FMenuBuilder& MenuBuilder)
 {
-	TArray<TSharedPtr<ISequencerEditorObjectBinding>> SortedObjectBindings = ObjectBindings;
-	SortedObjectBindings.Sort([](const TSharedPtr<ISequencerEditorObjectBinding>& InA, const TSharedPtr<ISequencerEditorObjectBinding>& InB) -> bool
-		{
-			return InA->GetDisplayName().CompareTo(InB->GetDisplayName()) < 0;
-		});
-
-	for (const TSharedPtr<ISequencerEditorObjectBinding>& ObjectBinding : SortedObjectBindings)
+	for (int32 i = 0; i < ObjectBindings.Num(); ++i)
 	{
-		if (ObjectBinding->SupportsSequence(GetFocusedMovieSceneSequence()))
+		if (ObjectBindings[i]->SupportsSequence(GetFocusedMovieSceneSequence()))
 		{
-			ObjectBinding->BuildSequencerAddMenu(MenuBuilder);
+			ObjectBindings[i]->BuildSequencerAddMenu(MenuBuilder);
 		}
 	}
 }

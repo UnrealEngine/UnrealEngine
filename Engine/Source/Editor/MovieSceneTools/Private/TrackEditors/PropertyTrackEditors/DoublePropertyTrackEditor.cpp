@@ -9,17 +9,11 @@
 #include "Systems/MovieScenePropertyInstantiator.h"
 #include "MovieSceneTracksComponentTypes.h"
 
-#define LOCTEXT_NAMESPACE "DoublePropertyTrackEditor"
-
 TSharedRef<ISequencerTrackEditor> FDoublePropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
 	return MakeShareable(new FDoublePropertyTrackEditor(OwningSequencer));
 }
 
-FText FDoublePropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("DoublePropertyTrackEditor_DisplayName", "Double Property");
-}
 
 void FDoublePropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
 {
@@ -57,5 +51,3 @@ double FDoublePropertyTrackEditor::RecomposeDouble(double InCurrentValue, UObjec
 
 	return Recomposed;
 }
-
-#undef LOCTEXT_NAMESPACE

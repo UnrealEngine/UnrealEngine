@@ -4,16 +4,9 @@
 
 #include "LevelSequence.h"
 
-#define LOCTEXT_NAMESPACE "LensComponentTrackEditor"
-
 TSharedRef<ISequencerTrackEditor> FLensComponentTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InSequencer)
 {
 	return MakeShared<FLensComponentTrackEditor>(InSequencer);
-}
-
-FText FLensComponentTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("LensComponentTrackEditor_DisplayName", "Lens");
 }
 
 bool FLensComponentTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
@@ -30,5 +23,3 @@ bool FLensComponentTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type)
 {
 	return (Type == UMovieSceneLensComponentTrack::StaticClass());
 }
-
-#undef LOCTEXT_NAMESPACE

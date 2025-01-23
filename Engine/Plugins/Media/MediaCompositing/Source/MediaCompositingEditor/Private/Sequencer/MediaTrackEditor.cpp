@@ -64,11 +64,6 @@ FMediaTrackEditor::~FMediaTrackEditor()
 /* FMovieSceneTrackEditor interface
  *****************************************************************************/
 
-FText FMediaTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("MediaTrackEditor_DisplayName", "Media");
-}
-
 UMovieSceneTrack* FMediaTrackEditor::AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName)
 {
 	UMovieSceneTrack* Track = FocusedMovieScene->AddTrack(TrackClass, ObjectHandle);

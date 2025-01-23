@@ -163,10 +163,6 @@ void FBindingLifetimeTrackEditor::CreateNewSection(UMovieSceneTrack* Track, bool
 	}
 }
 
-FText FBindingLifetimeTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("BindingLifetimeTrackEditor_DisplayName", "Binding Lifetime");
-}
 
 UMovieSceneTrack* FBindingLifetimeTrackEditor::AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<UMovieSceneTrack> TrackClass, FName UniqueTypeName)
 {

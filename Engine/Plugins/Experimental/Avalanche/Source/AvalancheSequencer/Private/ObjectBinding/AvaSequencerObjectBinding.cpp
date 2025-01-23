@@ -25,11 +25,6 @@ FAvaSequencerObjectBinding::FAvaSequencerObjectBinding(TSharedRef<ISequencer> In
 {
 }
 
-FText FAvaSequencerObjectBinding::GetDisplayName() const
-{
-	return LOCTEXT("ActorTrackEditor_DisplayName", "Motion Design Actor");
-}
-
 void FAvaSequencerObjectBinding::BuildSequencerAddMenu(FMenuBuilder& OutMenuBuilder)
 {
 	OutMenuBuilder.AddSubMenu(

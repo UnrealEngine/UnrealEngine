@@ -13,17 +13,11 @@
 #include "Systems/MovieScenePropertyInstantiator.h"
 #include "MovieSceneTracksComponentTypes.h"
 
-#define LOCTEXT_NAMESPACE "TransformPropertyTrackEditor"
-
 TSharedRef<ISequencerTrackEditor> FTransformPropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> InSequencer )
 {
 	return MakeShareable( new FTransformPropertyTrackEditor( InSequencer ) );
 }
 
-FText FTransformPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("TransformPropertyTrackEditor_DisplayName", "Transform Property");
-}
 
 TSharedRef<ISequencerSection> FTransformPropertyTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
@@ -95,5 +89,3 @@ UE::MovieScene::FIntermediate3DTransform FTransformPropertyTrackEditor::Recompos
 
 	return InTransformData;
 }
-
-#undef LOCTEXT_NAMESPACE

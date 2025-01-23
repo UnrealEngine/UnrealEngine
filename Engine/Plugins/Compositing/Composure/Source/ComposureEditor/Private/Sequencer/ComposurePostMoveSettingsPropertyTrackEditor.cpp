@@ -17,10 +17,6 @@ TSharedRef<ISequencerTrackEditor> FComposurePostMoveSettingsPropertyTrackEditor:
 	return MakeShareable(new FComposurePostMoveSettingsPropertyTrackEditor(InSequencer));
 }
 
-FText FComposurePostMoveSettingsPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("ComposurePostMoveSettingsPropertyTrackEditor_DisplayName", "Composure Post Move Settings Property");
-}
 
 void FComposurePostMoveSettingsPropertyTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track)
 {

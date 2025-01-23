@@ -26,7 +26,6 @@ public:
 public:
 
 	//~ Begin ISequencerTrackEditor interface
-	virtual FText GetDisplayName() const override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
 	//~ End ISequencerTrackEditor interface

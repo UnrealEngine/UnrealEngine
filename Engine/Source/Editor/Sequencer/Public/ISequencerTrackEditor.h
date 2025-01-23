@@ -103,9 +103,6 @@ class ISequencerTrackEditor
 {
 public:
 
-	/** The display name text to use in the UX. Currently only used for sorting. */
-	virtual FText GetDisplayName() const = 0;
-
 	/**
 	 * Add keys for the following sections based on an external value if possible
 	 *

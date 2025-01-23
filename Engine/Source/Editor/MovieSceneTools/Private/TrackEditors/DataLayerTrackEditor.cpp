@@ -275,11 +275,6 @@ const FSlateBrush* FDataLayerTrackEditor::GetIconBrush() const
 	return FAppStyle::Get().GetBrush("Sequencer.Tracks.DataLayer");
 }
 
-FText FDataLayerTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("DataLayerTrackEditor_DisplayName", "Data Layer");
-}
-
 TSharedRef<ISequencerSection> FDataLayerTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
 	UMovieSceneDataLayerSection* DataLayerSection = Cast<UMovieSceneDataLayerSection>(&SectionObject);

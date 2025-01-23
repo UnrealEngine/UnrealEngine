@@ -264,11 +264,6 @@ TSharedRef<ISequencerSection> FCameraShakeSourceShakeTrackEditor::MakeSectionInt
 	return MakeShareable(new FSequencerSection(SectionObject));
 }
 
-FText FCameraShakeSourceShakeTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("CameraShakeSourceShakeTrackEditor_DisplayName", "Camera Shake Source");
-}
-
 UMovieSceneTrack* FCameraShakeSourceShakeTrackEditor::AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<UMovieSceneTrack> TrackClass, FName UniqueTypeName)
 {
 	UMovieSceneTrack* NewTrack = FMovieSceneTrackEditor::AddTrack(FocusedMovieScene, ObjectHandle, TrackClass, UniqueTypeName);

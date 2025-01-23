@@ -4,16 +4,9 @@
 #include "Channels/MovieSceneByteChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 
-#define LOCTEXT_NAMESPACE "AvaShapeRectCornerTrackEditor"
-
 TSharedRef<ISequencerTrackEditor> FAvaShapeRectCornerTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InOwningSequencer)
 {
 	return MakeShared<FAvaShapeRectCornerTrackEditor>(InOwningSequencer);
-}
-
-FText FAvaShapeRectCornerTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("AvaShapeRectCornerTrackEditor_DisplayName", "Shape Rect Corner");
 }
 
 void FAvaShapeRectCornerTrackEditor::GenerateKeysFromPropertyChanged(const FPropertyChangedParams& InPropertyChangedParams
@@ -46,5 +39,3 @@ void FAvaShapeRectCornerTrackEditor::GenerateKeysFromPropertyChanged(const FProp
 		, static_cast<uint8>(CornerSettings.Type)
 		, bKeyType));
 }
-
-#undef LOCTEXT_NAMESPACE

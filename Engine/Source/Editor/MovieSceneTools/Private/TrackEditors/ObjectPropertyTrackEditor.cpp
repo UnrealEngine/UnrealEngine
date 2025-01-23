@@ -35,11 +35,6 @@ TSharedRef<ISequencerTrackEditor> FObjectPropertyTrackEditor::CreateTrackEditor(
 	return MakeShared<FObjectPropertyTrackEditor>(OwningSequencer);
 }
 
-FText FObjectPropertyTrackEditor::GetDisplayName() const
-{
-	return LOCTEXT("ObjectPropertyTrackEditor_DisplayName", "Object Property");
-}
-
 void FObjectPropertyTrackEditor::GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys)
 {
 	UObject* Existing = PropertyChangedParams.GetPropertyValue<UObject*>();
