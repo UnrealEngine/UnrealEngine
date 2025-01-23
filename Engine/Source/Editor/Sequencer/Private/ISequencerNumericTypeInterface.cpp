@@ -12,7 +12,7 @@ int32 FSequencerNumericTypeInterface::GetRelevancyScore(const ISequencer& Sequen
 	{
 		const FString& MetaUIDisplayAsString = Property->GetMetaData(TEXT("UIFrameDisplayAs"));
 
-		const bool bIsDurationProperty = MetaUIDisplayAsString.Equals(TEXT("Duration"), ESearchCase::IgnoreCase);
+		const bool bIsDurationProperty = MetaUIDisplayAsString.Contains(TEXT("Duration"), ESearchCase::IgnoreCase);
 
 		// Don't use non-duration intents for duration properties and visa-versa
 		if ((Intent == ENumericIntent::Duration) == bIsDurationProperty)

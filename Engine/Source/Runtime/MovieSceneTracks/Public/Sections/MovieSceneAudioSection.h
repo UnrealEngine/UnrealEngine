@@ -214,7 +214,7 @@ private:
 	TObjectPtr<USoundBase> Sound;
 
 	/** The offset into the beginning of the audio clip */
-	UPROPERTY(EditAnywhere, Category="Audio", meta=(UIFrameDisplayAs=NonMusical))
+	UPROPERTY(EditAnywhere, Category="Audio", meta=(UIFrameDisplayAs="NonMusical|Position"))
 	FFrameNumber StartFrameOffset;
 
 	/** The offset into the beginning of the audio clip */
