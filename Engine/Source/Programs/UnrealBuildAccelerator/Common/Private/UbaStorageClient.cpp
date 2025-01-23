@@ -531,14 +531,15 @@ namespace uba
 						if (fetchId == u16(~0))
 							return m_logger.Error(TC("Cas content error. Server believes %s was only one segment but client sees more. Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), hint, fileSize, left, responseSize, casFile.data);
 						readBuffer = slot;
-						if (!SendBatchMessages(m_logger, *client, fetchId, readBuffer, BufferSlotSize, left, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint))
+						u32 error;
+						if (!SendBatchMessages(m_logger, *client, fetchId, readBuffer, BufferSlotSize, left, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error))
 						{
 							if (proxy)
 							{
 								tryAgain = true;
 								break;
 							}
-							return m_logger.Error(TC("Failed to send batched messages to server (%s)"), casFile.data);
+							return m_logger.Error(TC("Failed to send batched messages to server while retrieving cas %s (%s). Error: %u"), casFile.data, hint, error);
 						}
 					}
 					else
@@ -611,14 +612,15 @@ namespace uba
 									writeCapacity = sizeOfFirstMessage;
 								}
 
-								if (!SendBatchMessages(m_logger, *client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint))
+								u32 error;
+								if (!SendBatchMessages(m_logger, *client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error))
 								{
 									if (proxy)
 									{
 										tryAgain = true;
 										break;
 									}
-									return m_logger.Error(TC("Failed to send batched messages to server (%s)"), casFile.data);
+									return m_logger.Error(TC("Failed to send batched messages to server while retrieving and decompressing cas %s. (%s) Error: %u"), casFile.data, hint, error);
 								}
 
 								if (extraBuffer)
