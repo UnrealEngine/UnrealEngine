@@ -29,7 +29,7 @@ public:
 	
 	const UCustomizableSkeletalComponent* GetPublic() const;
 
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableObjectInstanceUsage> InstanceUsage;
 };
 

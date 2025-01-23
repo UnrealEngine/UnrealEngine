@@ -47,7 +47,7 @@ private:
 	UPROPERTY()
 	bool bSkipSkipSetSkeletalMeshOnAttach = false;
 	
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableSkeletalComponentPrivate> Private;
 
 public:
