@@ -538,7 +538,9 @@ namespace EpicGames.UHT.Parsers
 		public static UhtProperty? ResolveProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, ReadOnlyMemory<char> data, ReadOnlyMemory<UhtToken> typeTokens)
 		{
 			UhtSession session = propertySettings.Outer.Session;
-			IUhtTokenReader replayReader = UhtTokenReplayReader.GetThreadInstance(propertySettings.Outer, data, typeTokens, UhtTokenType.EndOfType);
+
+			using UhtTokenReplayReaderBorrower borrowedReader = new(propertySettings.Outer, propertySettings.Outer.HeaderFile.Data.Memory, typeTokens, UhtTokenType.EndOfType);
+			IUhtTokenReader replayReader = borrowedReader.Reader;
 
 			// Loop through the tokens until we find a known property type or the start of a template argument list
 			for (int index = 0; index < typeTokens.Length; ++index)
@@ -943,7 +945,7 @@ namespace EpicGames.UHT.Parsers
 
 					// If we have reached the end
 					if (!tokenReader.TryOptional(','))
-				{
+					{
 						break;
 					}
 
@@ -957,8 +959,8 @@ namespace EpicGames.UHT.Parsers
 					// Get the next property name
 					//NameToken = tokenReader.GetIdentifier();
 					//CheckForOptionalParts(SpecifierContext.PropertySettings, ref NameToken);
+					}
 				}
-			}
 			else if (_options.HasAnyFlags(UhtPropertyParseOptions.CommaSeparatedName))
 			{
 				tokenReader.Require(',');
@@ -979,12 +981,12 @@ namespace EpicGames.UHT.Parsers
 					if (_currentTypeTokens.Count < 2 || !_currentTypeTokens[^1].IsIdentifier())
 					{
 						throw new UhtException(tokenReader, $"{propertySettings.PropertyCategory.GetHintText()}: Expected name");
-				}
+					}
 					nameToken = _currentTypeTokens[^1];
 					_currentTypeTokens.RemoveAt(_currentTypeTokens.Count - 1);
 				}
 				Finalize(topScope, specifierContext, ref nameToken, new ReadOnlyMemory<UhtToken>(_currentTypeTokens.ToArray()), layoutMacroType, propertyDelegate);
-			}
+				}
 			else if (_options.HasAnyFlags(UhtPropertyParseOptions.NameIncluded))
 			{
 				if (_currentTypeTokens.Count < 2 || !_currentTypeTokens[^1].IsIdentifier())
@@ -1239,22 +1241,22 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		private bool GatherTypeTokens(ref UhtToken token)
-	{
+			{
 			if (_currentTemplateDepth == 0 && token.IsSymbol() && (token.IsValue(',') || token.IsValue('(') || token.IsValue(')') || 
 				token.IsValue(';') || token.IsValue('[') || token.IsValue(':') || token.IsValue('=') || token.IsValue('{')))
-		{
+	{
 				return false;
-			}
+		}
 
 			_currentTypeTokens.Add(token);
 			if (token.IsSymbol('<'))
 		{
 				++_currentTemplateDepth;
-			}
+		}
 			else if (token.IsSymbol('>'))
-				{
+		{
 				if (_currentTemplateDepth == 0)
-					{
+			{
 					throw new UhtTokenException(_currentTokenReader!, token, "',' or ')'");
 				}
 				--_currentTemplateDepth;

@@ -14,8 +14,6 @@ namespace EpicGames.UHT.Tokenizer
 	/// </summary>
 	public sealed class UhtTokenReplayReader : IUhtTokenReader, IUhtMessageLineNumber
 	{
-		private static readonly ThreadLocal<UhtTokenReplayReader> s_tls = new(() => new UhtTokenReplayReader());
-
 		const int MaxSavedStates = 2;
 		private struct SavedState
 		{
@@ -78,22 +76,6 @@ namespace EpicGames.UHT.Tokenizer
 			_savedStateCount = 0;
 			_endTokenType = endTokenType;
 			return this;
-		}
-
-		/// <summary>
-		/// Return the replay reader associated with the current thread.  Only one replay reader is cached per thread.
-		/// </summary>
-		/// <param name="messageSite">The message site used to log errors</param>
-		/// <param name="data">Source data where tokens were originally parsed</param>
-		/// <param name="tokens">Collection of tokens to replay</param>
-		/// <param name="endTokenType">Type of end token marker to return when the end of the token list is reached.  This is used to produce errors in the context of the replay</param>
-		/// <returns>The threaded instance of the replay reader</returns>
-		/// <exception cref="UhtIceException">Thrown if the TLS value can not be retrieved.</exception>
-		public static UhtTokenReplayReader GetThreadInstance(IUhtMessageSite messageSite, ReadOnlyMemory<char> data, ReadOnlyMemory<UhtToken> tokens, UhtTokenType endTokenType)
-		{
-			UhtTokenReplayReader? reader = s_tls.Value ?? throw new UhtIceException("Unable to acquire a UhtTokenReplayReader");
-			reader.Reset(messageSite, data, tokens, endTokenType);
-			return reader;
 		}
 
 		#region IUHTMessageSite Implementation
@@ -335,6 +317,42 @@ namespace EpicGames.UHT.Tokenizer
 			}
 			_hasToken = true;
 			return ref _currentToken;
+		}
+	}
+
+	/// <summary>
+	/// Borrow a thread specific token replay reader
+	/// </summary>
+	public readonly struct UhtTokenReplayReaderBorrower : IDisposable
+	{
+		private static readonly ThreadLocal<Stack<UhtTokenReplayReader>> s_tlsStack = new(() => new Stack<UhtTokenReplayReader>());
+
+		private readonly UhtTokenReplayReader _reader;
+
+		/// <summary>
+		/// The borrowed reader
+		/// </summary>
+		public readonly IUhtTokenReader Reader => _reader;
+
+		/// <summary>
+		/// Borrow a thread specific replay reader
+		/// </summary>
+		/// <param name="messageSite">Location for messages</param>
+		/// <param name="data">Source being parsed</param>
+		/// <param name="tokens">Tokens to be replayed</param>
+		/// <param name="endTokenType">Token type when end of tokens reached</param>
+		/// <exception cref="UhtIceException"></exception>
+		public UhtTokenReplayReaderBorrower(IUhtMessageSite messageSite, ReadOnlyMemory<char> data, ReadOnlyMemory<UhtToken> tokens, UhtTokenType endTokenType)
+		{
+			Stack<UhtTokenReplayReader> stack = s_tlsStack.Value!;
+			_reader = stack.Count > 0 ? _reader = stack.Pop() : new();
+			_reader.Reset(messageSite, data, tokens, endTokenType);
+		}
+
+		/// <inheritdoc/>
+		public readonly void Dispose()
+		{
+			s_tlsStack.Value!.Push(_reader);
 		}
 	}
 }

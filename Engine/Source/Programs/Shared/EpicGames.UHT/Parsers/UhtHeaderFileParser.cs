@@ -1133,7 +1133,8 @@ namespace EpicGames.UHT.Parsers
 
 		private bool CheckForConstructor(UhtClass classObj, UhtDeclaration declaration)
 		{
-			IUhtTokenReader replayReader = UhtTokenReplayReader.GetThreadInstance(HeaderFile, HeaderFile.Data.Memory, new ReadOnlyMemory<UhtToken>(declaration.Tokens), UhtTokenType.EndOfDeclaration);
+			using UhtTokenReplayReaderBorrower borrowedReader = new(HeaderFile, HeaderFile.Data.Memory, declaration.Tokens, UhtTokenType.EndOfDeclaration);
+			IUhtTokenReader replayReader = borrowedReader.Reader;
 
 			// Allow explicit constructors
 			{
@@ -1251,7 +1252,8 @@ namespace EpicGames.UHT.Parsers
 				return false;
 			}
 
-			IUhtTokenReader replayReader = UhtTokenReplayReader.GetThreadInstance(HeaderFile, HeaderFile.Data.Memory, new ReadOnlyMemory<UhtToken>(declaration.Tokens), UhtTokenType.EndOfDeclaration);
+			using UhtTokenReplayReaderBorrower borrowedReader = new(HeaderFile, HeaderFile.Data.Memory, declaration.Tokens, UhtTokenType.EndOfDeclaration);
+			IUhtTokenReader replayReader = borrowedReader.Reader;
 
 			SkipVirtualAndAPI(replayReader);
 
@@ -1265,7 +1267,8 @@ namespace EpicGames.UHT.Parsers
 
 		bool CheckForSerialize(UhtClass classObj, UhtDeclaration declaration)
 		{
-			IUhtTokenReader replayReader = UhtTokenReplayReader.GetThreadInstance(HeaderFile, HeaderFile.Data.Memory, new ReadOnlyMemory<UhtToken>(declaration.Tokens), UhtTokenType.EndOfDeclaration);
+			using UhtTokenReplayReaderBorrower borrowedReader = new(HeaderFile, HeaderFile.Data.Memory, declaration.Tokens, UhtTokenType.EndOfDeclaration);
+			IUhtTokenReader replayReader = borrowedReader.Reader;
 
 			SkipVirtualAndAPI(replayReader);
 
