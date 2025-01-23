@@ -5,10 +5,13 @@ set -e
 LIBRARY_NAME="OpenEXR"
 REPOSITORY_NAME="openexr"
 
-# If building OpenEXR version 3.2.1, be sure to apply this patch to disable
+# Informational, for the usage message.
+CURRENT_LIBRARY_VERSION=3.3.2
+
+# If building OpenEXR version 3.3.2, be sure to apply this patch to disable
 # building the website example code. It does not link correctly, but it does
 # not get installed anyway:
-#     patch --directory=openexr-3.2.1/ --strip=1 < openexr_v3.2.1_disable_website_example.patch
+#     patch --directory=openexr-3.3.2/ --strip=1 < openexr_v3.3.2_disable_website_example.patch
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -23,11 +26,11 @@ UsageAndExit()
     echo
     echo "Usage examples:"
     echo
-    echo "    $BUILD_SCRIPT_NAME 3.2.1 x86_64-unknown-linux-gnu"
-    echo "      -- Installs $LIBRARY_NAME version 3.2.1 for x86_64 architecture."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION x86_64-unknown-linux-gnu"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for x86_64 architecture."
     echo
-    echo "    $BUILD_SCRIPT_NAME 3.2.1 aarch64-unknown-linux-gnueabi"
-    echo "      -- Installs $LIBRARY_NAME version 3.2.1 for arm64 architecture."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION aarch64-unknown-linux-gnueabi"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for arm64 architecture."
     echo
     exit 1
 }
@@ -46,10 +49,9 @@ then
 fi
 
 UE_MODULE_LOCATION=$BUILD_SCRIPT_DIR
-UE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-UE_ENGINE_LOCATION=`cd $UE_THIRD_PARTY_LOCATION/../..; pwd`
-
-IMATH_CMAKE_LOCATION="$UE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.9/Unix/$ARCH_NAME/lib/cmake/Imath"
+UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
+UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
+IMATH_CMAKE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.12/Unix/$ARCH_NAME/lib/cmake/Imath"
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
@@ -74,13 +76,13 @@ pushd $BUILD_LOCATION > /dev/null
 
 # Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to ensure
 # that the toolchain is setup and verify that this name matches.
-TOOLCHAIN_NAME=v22_clang-16.0.6-centos7
+TOOLCHAIN_NAME=v23_clang-18.1.0-rockylinux8
 
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
 C_FLAGS=""
-CXX_FLAGS="-fvisibility=hidden -I$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-LINKER_FLAGS="-nodefaultlibs -L$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1 -fvisibility=hidden"
+LINKER_FLAGS="-nodefaultlibs -stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -138,7 +140,7 @@ CMAKE_ARGS=(
     -DBUILD_TESTING=OFF
     -DBUILD_SHARED_LIBS=OFF
     -DOPENEXR_BUILD_TOOLS=OFF
-    -DOPENEXR_INSTALL_EXAMPLES=OFF
+    -DOPENEXR_BUILD_EXAMPLES=OFF
     -DOPENEXR_INSTALL_PKG_CONFIG=OFF
 )
 
