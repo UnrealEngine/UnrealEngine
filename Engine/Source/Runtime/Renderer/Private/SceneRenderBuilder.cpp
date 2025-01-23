@@ -711,6 +711,7 @@ void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FScene
 	{
 		WaitForAsyncDeleteTask(); // This is to handle cases where as switch from async to immediate.
 		RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
+		ViewSnapshotCache::Deallocate();
 		CleanupSceneRenderer(Renderer);
 	}
 	else
