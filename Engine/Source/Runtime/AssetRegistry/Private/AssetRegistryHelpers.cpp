@@ -335,7 +335,7 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
 }
 
 #if WITH_EDITOR
-TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets)
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter)
 {
 	FARFilter Filter;
 	Filter.PackagePaths = InPackagePaths;
@@ -351,7 +351,21 @@ TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArra
 	AssetRegistry.ScanSynchronous(PathsToScan, TArray<FString>());
 	AssetRegistry.GetAssets(Filter, Assets);
 
-	Assets.SetNum(Algo::RemoveIf(Assets, [InOuterPath](const FAssetData& InAssetData) { return InAssetData.GetOptionalOuterPathName() != InOuterPath; }));
+	Assets.SetNum(
+		Algo::RemoveIf(Assets, [InOuterPath, bInExactOuter](const FAssetData& InAssetData)
+		{
+			if (InAssetData.GetOptionalOuterPathName() == InOuterPath)
+			{
+				return false;
+			}
+
+			if (!bInExactOuter && InAssetData.GetOptionalOuterPathName().ToString().StartsWith(InOuterPath.ToString()))
+			{
+				return false;
+			}
+
+			return true;
+		}));
 	Assets.Sort();
 
 	return Assets;
