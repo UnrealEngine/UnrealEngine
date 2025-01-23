@@ -661,7 +661,7 @@ void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& I
 		{
 			FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("MarkValidityRects"), MakeArrayView(TextureAndRects.Rects));
 			FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
-			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureAndRects.TextureResource->GetTexture2DRHI(), TEXT("ValidityMask")), ERDGTextureFlags::SkipTracking);
+			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureAndRects.TextureResource->GetTexture2DRHI(), TEXT("ValidityMask")));
 
 			FMarkValidityPSParameters* PassParameters = GraphBuilder.AllocParameters<FMarkValidityPSParameters>();
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
@@ -680,10 +680,10 @@ void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& I
 				/*RasterizerState = */ nullptr,
 				/*DepthStencilState = */ nullptr,
 				/*StencilRef = */ 0,
-				/*TextureSize = */ OutputTexture->Desc.Extent,
-				/*RectUVBufferSRV = */ nullptr,
-				/*DownsampleFactor = */ 1,
-				ERDGPassFlags::NeverCull); // Use NeverCull because it renders a texture for which tracking is disabled
+				/*TextureSize = */ OutputTexture->Desc.Extent);
+
+			// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
+			GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::RTV);
 		}
 
 		GraphBuilder.Execute();
@@ -723,8 +723,8 @@ void FMergeRenderContext::RenderExpandedRenderTarget(const FMergeRenderBatch& In
 		FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ExpandRectsUVs"), MakeArrayView(SourceRects));
 		FRDGBufferSRVRef RectUVBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectUVBuffer, PF_R32G32B32A32_UINT));
 
-		FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTexture2DRHI(), TEXT("OutputTexture")), ERDGTextureFlags::SkipTracking);
-		FRDGTextureRef SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->GetTexture2DRHI(), TEXT("SourceTexture")), ERDGTextureFlags::SkipTracking);
+		FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTexture2DRHI(), TEXT("OutputTexture")));
+		FRDGTextureRef SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->GetTexture2DRHI(), TEXT("SourceTexture")));
 
 		// TODO [jonathan.bard] this is just a rhi validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
 		// Create a SceneView to please the shader bindings, but it's unused in practice 
@@ -756,9 +756,11 @@ void FMergeRenderContext::RenderExpandedRenderTarget(const FMergeRenderBatch& In
 			/*DepthStencilState = */nullptr,
 			/*StencilRef = */0,
 			/*TextureSize = */SourceTexture->Desc.Extent,
-			RectUVBufferSRV,
-			/*DownsampleFactor = */1,
-			ERDGPassFlags::NeverCull); // Use NeverCull because it renders a texture for which tracking is disabled
+			RectUVBufferSRV);
+
+		// We need to specify the final state of the external textures to prevent the graph build from transitioning them to SRVMask :
+		GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::RTV);
+		GraphBuilder.SetTextureAccessFinal(SourceTexture, ERHIAccess::SRVMask);
 
 		GraphBuilder.Execute();
 	});
