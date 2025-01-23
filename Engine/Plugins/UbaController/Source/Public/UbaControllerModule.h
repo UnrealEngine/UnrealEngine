@@ -24,6 +24,7 @@ public:
 	virtual void StartupModule() override final;
 	virtual void ShutdownModule() override final;
 	virtual void InitializeController() override final;
+	virtual bool SupportsLocalWorkers() override final;
 	virtual FString CreateUniqueFilePath() override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
 	virtual bool PollStats(FDistributedBuildStats& OutStats) override;

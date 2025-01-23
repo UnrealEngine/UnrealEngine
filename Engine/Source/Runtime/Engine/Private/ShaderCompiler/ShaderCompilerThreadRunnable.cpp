@@ -196,6 +196,13 @@ void FShaderCompileThreadRunnableBase::StartThread()
 	}
 }
 
+void FShaderCompileThreadRunnableBase::SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority)
+{
+	MinPriorityIndex = (int32)MinPriority;
+	MaxPriorityIndex = (int32)MaxPriority;
+	check(MaxPriorityIndex >= MinPriorityIndex);
+}
+
 FShaderCompileThreadRunnable::FShaderCompileThreadRunnable(FShaderCompilingManager* InManager)
 	: FShaderCompileThreadRunnableBase(InManager)
 #if PLATFORM_WINDOWS

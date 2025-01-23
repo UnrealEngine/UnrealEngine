@@ -784,17 +784,6 @@ FShaderCompilingManager::FShaderCompilingManager() :
 		bAllowAsynchronousShaderCompiling = false;
 	}
 
-	// If compiling through workers is not allowed, shaders cannot be compiled exclusively throgh remote workers either
-	GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bExclusiveRemoteShaderCompiling"), bExclusiveRemoteShaderCompiling, GEngineIni);
-	if (!bAllowCompilingThroughWorkers)
-	{
-		bExclusiveRemoteShaderCompiling = false;
-	}
-	else if (FParse::Param(FCommandLine::Get(), TEXT("ExclusiveRemoteShaderCompiling")))
-	{
-		bExclusiveRemoteShaderCompiling = true;
-	}
-
 	verify(GConfig->GetInt( TEXT("DevOptions.Shaders"), TEXT("MaxShaderJobBatchSize"), MaxShaderJobBatchSize, GEngineIni ));
 	verify(GConfig->GetBool( TEXT("DevOptions.Shaders"), TEXT("bPromptToRetryFailedShaderCompiles"), bPromptToRetryFailedShaderCompiles, GEngineIni ));
 	verify(GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bDebugBreakOnPromptToRetryShaderCompile"), bDebugBreakOnPromptToRetryShaderCompile, GEngineIni));
@@ -840,62 +829,22 @@ FShaderCompilingManager::FShaderCompilingManager() :
 
 	CalculateNumberOfCompilingThreads(FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
 
-	TUniquePtr<FShaderCompileThreadRunnableBase> RemoteCompileThread;
-	const bool bCanUseRemoteCompiling = bAllowCompilingThroughWorkers && ShaderCompiler::IsRemoteCompilingAllowed() && AllTargetPlatformSupportsRemoteShaderCompiling();
-	BuildDistributionController = bCanUseRemoteCompiling ? FindRemoteCompilerController() : nullptr;
-	
-	if (BuildDistributionController)
+	// Launch local and remote shader compiling threads
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Using %s for shader compilation"), *BuildDistributionController->GetName());
-		RemoteCompileThread = MakeUnique<FShaderCompileDistributedThreadRunnable_Interface>(this, *BuildDistributionController);
-	}
-	else if (bExclusiveRemoteShaderCompiling)
-	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Exclusive remote shader compiling requested, but no distributed controller is available"));
-		bExclusiveRemoteShaderCompiling = false;
-	}
+		constexpr bool bDelayCompileThreadsExecution = true;
+		FShaderCompileThreadRunnableBase* RemoteCompileThread = LaunchRemoteShaderCompilingThread(bDelayCompileThreadsExecution);
 
-	GConfig->SetBool(TEXT("/Script/UnrealEd.UnrealEdOptions"), TEXT("UsingXGE"), RemoteCompileThread.IsValid(), GEditorIni);
+		GConfig->SetBool(TEXT("/Script/UnrealEd.UnrealEdOptions"), TEXT("UsingXGE"), RemoteCompileThread != nullptr, GEditorIni);
 
-	if (bExclusiveRemoteShaderCompiling)
-	{
-		// Only add remote shader compiling thread
-		Threads.Add(MoveTemp(RemoteCompileThread));
-	}
-	else
-	{
-		// Add local and remote shader compiling threads and distribute job priorities among local and remote workers
-		UE_LOG(LogShaderCompilers, Display, TEXT("Using %d local workers for shader compilation"), NumShaderCompilingThreads);
-
-		TUniquePtr<FShaderCompileThreadRunnableBase> LocalThread = MakeUnique<FShaderCompileThreadRunnable>(this);
-		if (RemoteCompileThread)
+		if (!bExclusiveDistributedShaderCompiling)
 		{
-			checkf(ShaderCompiler::IsRemoteCompilingAllowed(), TEXT("We have a remote compiling thread without the remote compilation being allowed"));
-
-			// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
-			// since special materials use High priority. Possibly the partition by priority is too rigid in general.
-			RemoteCompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
-			LocalThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
-			Threads.Add(MoveTemp(RemoteCompileThread));
+			LaunchLocalShaderCompilingThread(bDelayCompileThreadsExecution);
 		}
-		else
+
+		for (const auto& Thread : Threads)
 		{
-			if (GIsBuildMachine)
-			{
-				int32 MinSCWsToSpawnBeforeWarning = 8; // optional, default to 8
-				GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("MinSCWsToSpawnBeforeWarning"), MinSCWsToSpawnBeforeWarning, GEngineIni);
-				if (NumShaderCompilingThreads < static_cast<uint32>(MinSCWsToSpawnBeforeWarning))
-				{
-					UE_LOG(LogShaderCompilers, Warning, TEXT("Only %d SCWs will be spawned, which will result in longer shader compile times."), NumShaderCompilingThreads);
-				}
-			}
+			Thread->StartThread();
 		}
-		Threads.Add(MoveTemp(LocalThread));
-	}
-
-	for (const auto& Thread : Threads)
-	{
-		Thread->StartThread();
 	}
 
 	OutOfMemoryDelegateHandle = FCoreDelegates::GetOutOfMemoryDelegate().AddRaw(this, &FShaderCompilingManager::ReportMemoryUsage);
@@ -1012,6 +961,104 @@ FShaderCompilingManager::FShaderCompilingManager() :
 		}
 	}
 #endif // WITH_EDITOR
+}
+
+FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchShaderCompilingThread(TUniquePtr<FShaderCompileThreadRunnableBase>&& NewShaderCompilingThread, bool bDelayThreadExecution)
+{
+	if (!bDelayThreadExecution)
+	{
+		NewShaderCompilingThread->StartThread();
+	}
+
+	// Take ownership of new shader compiling thread
+	FShaderCompileThreadRunnableBase* ThreadRef = NewShaderCompilingThread.Get();
+	Threads.Add(MoveTemp(NewShaderCompilingThread));
+
+	// If there is more than one thread for shader compilation, re-arrange distribution of job priorities, to avoid all threads picking up the same type of jobs
+	if (Threads.Num() >= 2)
+	{
+		// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
+		// since special materials use High priority. Possibly the partition by priority is too rigid in general.
+		for (const auto& Thread : Threads)
+		{
+			FShaderCompileThreadRunnableBase* CompileThread = Thread.Get();
+			switch (Thread->GetWorkerType())
+			{
+			case EShaderCompilerWorkerType::None:
+				checkNoEntry();
+				break;
+			case EShaderCompilerWorkerType::LocalThread:
+				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
+				break;
+			case EShaderCompilerWorkerType::Distributed:
+				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
+				break;
+			}
+		}
+	}
+
+	return ThreadRef;
+}
+
+FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchRemoteShaderCompilingThread(bool bDelayThreadExecution)
+{
+	// Check if there already is a local compile thread
+	if (FShaderCompileThreadRunnableBase* LocalCompileThread = FindShaderCompilingThread(EShaderCompilerWorkerType::LocalThread))
+	{
+		return LocalCompileThread;
+	}
+
+	// Check if remote compiling is allowed and find distributed controller
+	const bool bCanUseRemoteCompiling = bAllowCompilingThroughWorkers && ShaderCompiler::IsRemoteCompilingAllowed() && AllTargetPlatformSupportsRemoteShaderCompiling();
+	BuildDistributionController = bCanUseRemoteCompiling ? FindRemoteCompilerController() : nullptr;
+
+	if (BuildDistributionController)
+	{
+		// Allocate distributed shader compiling thread
+		UE_LOG(LogShaderCompilers, Display, TEXT("Using %s for shader compilation"), *BuildDistributionController->GetName());
+		TUniquePtr<FShaderCompileThreadRunnableBase> RemoteCompileThread = MakeUnique<FShaderCompileDistributedThreadRunnable_Interface>(this, *BuildDistributionController);
+		bExclusiveDistributedShaderCompiling = BuildDistributionController->SupportsLocalWorkers();
+		return LaunchShaderCompilingThread(MoveTemp(RemoteCompileThread), bDelayThreadExecution);
+	}
+
+	return nullptr;
+}
+
+FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchLocalShaderCompilingThread(bool bDelayThreadExecution)
+{
+	// Check if there already is a local compile thread
+	if (FShaderCompileThreadRunnableBase* LocalCompileThread = FindShaderCompilingThread(EShaderCompilerWorkerType::LocalThread))
+	{
+		return LocalCompileThread;
+	}
+
+	// Allocate local shader compiling thread
+	UE_LOG(LogShaderCompilers, Display, TEXT("Using %d local workers for shader compilation"), NumShaderCompilingThreads);
+	TUniquePtr<FShaderCompileThreadRunnableBase> LocalThread = MakeUnique<FShaderCompileThreadRunnable>(this);
+
+	if (GIsBuildMachine)
+	{
+		int32 MinSCWsToSpawnBeforeWarning = 8; // optional, default to 8
+		GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("MinSCWsToSpawnBeforeWarning"), MinSCWsToSpawnBeforeWarning, GEngineIni);
+		if (NumShaderCompilingThreads < static_cast<uint32>(MinSCWsToSpawnBeforeWarning))
+		{
+			UE_LOG(LogShaderCompilers, Warning, TEXT("Only %d SCWs will be spawned, which will result in longer shader compile times."), NumShaderCompilingThreads);
+		}
+	}
+
+	return LaunchShaderCompilingThread(MoveTemp(LocalThread), bDelayThreadExecution);
+}
+
+FShaderCompileThreadRunnableBase* FShaderCompilingManager::FindShaderCompilingThread(EShaderCompilerWorkerType InWorkerType)
+{
+	for (const auto& Thread : Threads)
+	{
+		if (Thread->GetWorkerType() == InWorkerType)
+		{
+			return Thread.Get();
+		}
+	}
+	return nullptr;
 }
 
 FShaderCompilingManager::~FShaderCompilingManager()
@@ -1162,6 +1209,23 @@ void FShaderCompilingManager::OnMachineResourcesChanged(int32 NumberOfCores, int
 	for (const auto& Thread : Threads)
 	{
 		Thread->OnMachineResourcesChanged();
+	}
+}
+
+void FShaderCompilingManager::OnDistributedShaderCompilingChanged()
+{
+	if (BuildDistributionController)
+	{
+		// Only update conditions if local shader compiling thread was initially disabled but is now required
+		const bool bDistributedControllerSupportsLocalWorkers = BuildDistributionController->SupportsLocalWorkers();
+		if (bExclusiveDistributedShaderCompiling && !bDistributedControllerSupportsLocalWorkers)
+		{
+			// Launch local shader compiling thread, since the distributed controller no longer supports local workers
+			if (LaunchLocalShaderCompilingThread() != nullptr)
+			{
+				bExclusiveDistributedShaderCompiling = false;
+			}
+		}
 	}
 }
 

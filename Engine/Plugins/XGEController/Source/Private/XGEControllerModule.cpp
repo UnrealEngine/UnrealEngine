@@ -71,6 +71,13 @@ namespace XGEControllerVariables
 		TEXT("0: Do not avoid. Distributed tasks will be spawned on all available XGE agents. Can cause oversubscription on the initiator machine. \n")
 		TEXT("1: Avoid spawning tasks on the local (initiator) machine except when running a commandlet or -buildmachine is passed (default).\n")
 		TEXT("2: Avoid spawning tasks on the local (initiator) machine."),
+		FConsoleVariableDelegate::CreateLambda(
+			[](IConsoleVariable* /*CVar*/) -> void
+			{
+				// If XGE has changed its support for local workers, notify shader compiling manager in case local shader compiling thread must be spun up.
+				GShaderCompilingManager->OnDistributedShaderCompilingChanged();
+			}
+		),
 		ECVF_Default); // This can be flipped any time XGEControlWorker is restarted
 
 }
@@ -352,6 +359,13 @@ void FXGEControllerModule::InitializeController()
 
 		}
 	}
+}
+
+bool FXGEControllerModule::SupportsLocalWorkers()
+{
+	// XGE supports local workers if it's not explicitly disabled
+	const bool bAvoidLocalWorkers = XGEController::AvoidUsingLocalMachine();
+	return !bAvoidLocalWorkers;
 }
 
 void FXGEControllerModule::WriteOutThreadProc()

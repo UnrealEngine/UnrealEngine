@@ -181,12 +181,7 @@ public:
 	virtual ~FShaderCompileThreadRunnableBase()
 	{}
 
-	inline void SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority)
-	{
-		MinPriorityIndex = (int32)MinPriority;
-		MaxPriorityIndex = (int32)MaxPriority;
-		check(MaxPriorityIndex >= MinPriorityIndex);
-	}
+	void SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority);
 
 	void StartThread();
 
@@ -203,6 +198,9 @@ public:
 
 	/** Main work loop. */
 	virtual int32 CompilingLoop() = 0;
+
+	/** Returns the type of shader workers this thread represents. */
+	virtual EShaderCompilerWorkerType GetWorkerType() const = 0;
 
 	/** Events from the manager */
 	virtual void OnMachineResourcesChanged() {}
@@ -245,6 +243,11 @@ public:
 	/** Initialization constructor. */
 	FShaderCompileThreadRunnable(class FShaderCompilingManager* InManager);
 	virtual ~FShaderCompileThreadRunnable();
+
+	virtual EShaderCompilerWorkerType GetWorkerType() const override final
+	{
+		return EShaderCompilerWorkerType::LocalThread;
+	}
 
 protected:
 	virtual bool PrintWorkerMemoryUsage(bool bAllowToWaitForLock = true) override;
@@ -363,6 +366,11 @@ public:
 	/** Initialization constructor. */
 	FShaderCompileDistributedThreadRunnable_Interface(class FShaderCompilingManager* InManager, class IDistributedBuildController& InController);
 	virtual ~FShaderCompileDistributedThreadRunnable_Interface();
+
+	virtual EShaderCompilerWorkerType GetWorkerType() const override final
+	{
+		return EShaderCompilerWorkerType::Distributed;
+	}
 
 	/** Main work loop. */
 	virtual int32 CompilingLoop() override;
@@ -930,8 +938,8 @@ private:
 	bool bAllowCompilingThroughWorkers;
 	/** Whether to allow shaders to compile in the background or to block after each material. */
 	bool bAllowAsynchronousShaderCompiling;
-	/** Whether shaders are compiled exclusively through remote workers and no local shader compiling thread is allocated. Ignored if 'bAllowCompilingThroughWorkers' is false. */
-	bool bExclusiveRemoteShaderCompiling = false;
+	/** Whether shaders are compiled exclusively through the distributed shader controller and no local shader compiling thread is allocated. Ignored if 'bAllowCompilingThroughWorkers' is false. */
+	bool bExclusiveDistributedShaderCompiling = false;
 	/** Whether to ask to retry a failed shader compile error. */
 	bool bPromptToRetryFailedShaderCompiles;
 	/** If enabled when we enter the prompt to retry we will break in the debugger if one is attached rather than prompting. */
@@ -1025,6 +1033,18 @@ private:
 	/** Prints out the memory usage for shader compile worker processes, if they exist. */
 	void ReportMemoryUsage();
 
+	/** Takes the ownership of the new shader compiling thread and returns its non-owning pointer. If 'bDelayThreadExecution' is false, the thread is started immediately. */
+	FShaderCompileThreadRunnableBase* LaunchShaderCompilingThread(TUniquePtr<FShaderCompileThreadRunnableBase>&& NewShaderCompilingThread, bool bDelayThreadExecution = false);
+
+	/** Launches the thread for remote shader compilation. */
+	FShaderCompileThreadRunnableBase* LaunchRemoteShaderCompilingThread(bool bDelayThreadExecution = false);
+
+	/** Launches the thread for local shader compilation. If the distributed shader controller supports local workers, this *might not* be invoked until this condition changes. */
+	FShaderCompileThreadRunnableBase* LaunchLocalShaderCompilingThread(bool bDelayThreadExecution = false);
+
+	/** Returns the shader compiling thread of the specified kind or null if there is none. */
+	FShaderCompileThreadRunnableBase* FindShaderCompilingThread(EShaderCompilerWorkerType InWorkerType);
+
 public:
 	
 	ENGINE_API FShaderCompilingManager();
@@ -1032,6 +1052,9 @@ public:
 
 	/** Called by external systems that have updated the number of worker threads available. */
 	ENGINE_API void OnMachineResourcesChanged(int32 NumberOfCores, int32 NumberOfCoresIncludingHyperthreads);
+
+	/** Called when CVars are changed at runtime that determine whether or not the distributed shader compiler supports local workers (e.g. 'r.XGEController.AvoidUsingLocalMachine' can be changed at runtime). */
+	ENGINE_API void OnDistributedShaderCompilingChanged();
 
 	ENGINE_API int32 GetNumPendingJobs() const;
 	ENGINE_API int32 GetNumOutstandingJobs() const;
@@ -1071,12 +1094,12 @@ public:
 	}
 
 	/**
-	 * Returns whether shaders are exclusively compiled through remote workerd, i.e. no local shader compiling thread is allocated.
+	 * Returns whether shaders are exclusively compiled through distributed controller, i.e. no local shader compiling thread is allocated.
 	 * If this is true, the distributed controller must not refuse job batches below a minimum threshold, otherwise those jobs will never get picked up.
 	 */
-	bool IsExclusiveRemoteCompilingEnabled() const
+	bool IsExclusiveDistributedCompilingEnabled() const
 	{
-		return bExclusiveRemoteShaderCompiling;
+		return bExclusiveDistributedShaderCompiling;
 	}
 
 	/**

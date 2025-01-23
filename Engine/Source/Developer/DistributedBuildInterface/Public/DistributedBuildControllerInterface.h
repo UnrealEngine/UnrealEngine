@@ -75,6 +75,9 @@ class IDistributedBuildController : public IModuleInterface, public IModularFeat
 {
 public:
 	virtual bool SupportsDynamicReloading() override { return false; }
+
+	// Returns true if this distributed controller also supports local workers alongside remote workers. By default false.
+	virtual bool SupportsLocalWorkers() { return false; }
 	
 	virtual bool RequiresRelativePaths() { return false; }
 

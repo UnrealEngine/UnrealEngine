@@ -67,6 +67,7 @@ public:
 	virtual void ShutdownModule() override final;
 
 	virtual void InitializeController() override final;
+	virtual bool SupportsLocalWorkers() override final;
 
 	XGECONTROLLER_API virtual const FString GetName() override final { return FString("XGE Controller"); };
 
