@@ -50,7 +50,7 @@ void UMoverNetworkPhysicsLiaisonComponent::SetupConstraint()
 		const UMoverComponent& MoverComp = GetMoverComponent();
 		if (FBodyInstance* BI = MoverComp.UpdatedCompAsPrimitive ? MoverComp.UpdatedCompAsPrimitive->GetBodyInstance() : nullptr)
 		{
-			if (Chaos::FSingleParticlePhysicsProxy* CharacterProxy = BI->ActorHandle)
+			if (Chaos::FSingleParticlePhysicsProxy* CharacterProxy = BI->GetPhysicsActorHandle())
 			{
 				// Create and register the constraint
 				Constraint = MakeUnique<Chaos::FCharacterGroundConstraint>();

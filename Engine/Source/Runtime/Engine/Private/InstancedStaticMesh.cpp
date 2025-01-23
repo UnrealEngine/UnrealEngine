@@ -230,7 +230,7 @@ class FISMExecHelper : public FSelfRegisteringExec
 						}
 						++NumValidInstanceBodies;
 						
-						FPhysicsCommand::ExecuteRead(Body->ActorHandle, [&Body, &Shapes, &NumInstanceShapes](const FPhysicsActorHandle& Actor)
+						FPhysicsCommand::ExecuteRead(Body->GetPhysicsActorHandle(), [&Body, &Shapes, &NumInstanceShapes](const FPhysicsActorHandle& Actor)
 						{
 							Shapes.Reset();
 							Body->GetAllShapes_AssumesLocked(Shapes);
@@ -2788,11 +2788,11 @@ void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState()
 
 Chaos::FPhysicsObject* UInstancedStaticMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
 {
-	if (!InstanceBodies.IsValidIndex(Id) || !InstanceBodies[Id] || !InstanceBodies[Id]->ActorHandle)
+	if (!InstanceBodies.IsValidIndex(Id) || !InstanceBodies[Id] || !InstanceBodies[Id]->GetPhysicsActorHandle())
 	{
 		return nullptr;
 	}
-	return InstanceBodies[Id]->ActorHandle->GetPhysicsObject();
+	return InstanceBodies[Id]->GetPhysicsActorHandle()->GetPhysicsObject();
 }
 
 TArray<Chaos::FPhysicsObject*> UInstancedStaticMeshComponent::GetAllPhysicsObjects() const

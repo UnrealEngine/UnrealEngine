@@ -662,10 +662,12 @@ public:
 	ENGINE_API FPhysicsActorHandle& GetPhysicsActorHandle();
 	ENGINE_API const FPhysicsActorHandle& GetPhysicsActorHandle() const;
 	ENGINE_API const FPhysicsActorHandle& GetActorReferenceWithWelding() const;
+	ENGINE_API void SetPhysicsActorHandle(FPhysicsActorHandle InHandle);
 
 	// Internal physics representation of our body instance
 	FPhysicsActorHandle ActorHandle;
 
+public:
 	FBodyInstanceAsyncPhysicsTickHandle GetBodyInstanceAsyncPhysicsTickHandle() const { return FBodyInstanceAsyncPhysicsTickHandle{ ActorHandle }; }
 
 #if USE_BODYINSTANCE_DEBUG_NAMES

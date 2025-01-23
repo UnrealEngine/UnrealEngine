@@ -845,11 +845,11 @@ bool FPhysInterface_Chaos::LineTrace_Geom(FHitResult& OutHit, const FBodyInstanc
 	{
 		{
 			// #PHYS2 Really need a concept for "multi" locks here - as we're locking ActorRef but not TargetInstance->ActorRef
-			FPhysicsCommand::ExecuteRead(InInstance->ActorHandle, [&](const FPhysicsActorHandle& Actor)
+			FPhysicsCommand::ExecuteRead(InInstance->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
 			{
 				// If we're welded then the target instance is actually our parent
 				const FBodyInstance* TargetInstance = InInstance->WeldParent ? InInstance->WeldParent : InInstance;
-				if(const FPhysicsActorHandle RigidBody = TargetInstance->ActorHandle)
+				if(const FPhysicsActorHandle RigidBody = TargetInstance->GetPhysicsActorHandle())
 				{
 					FRaycastHit BestHit;
 					BestHit.Distance = FLT_MAX;
@@ -942,7 +942,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 
 		const FBodyInstance* TargetInstance = InInstance->WeldParent ? InInstance->WeldParent : InInstance;
 
-		FPhysicsCommand::ExecuteRead(TargetInstance->ActorHandle, [&](const FPhysicsActorHandle& Actor)
+		FPhysicsCommand::ExecuteRead(TargetInstance->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
 		{
 			if (Actor && InInstance->OwnerComponent.Get())
 			{
@@ -1040,7 +1040,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 bool Overlap_GeomInternal(const FBodyInstance* InInstance, const Chaos::FImplicitObject& InGeom, const FTransform& GeomTransform, FMTDResult* OutOptResult, bool bTraceComplex)
 {
 	const FBodyInstance* TargetInstance = InInstance->WeldParent ? InInstance->WeldParent : InInstance;
-	FPhysicsActorHandle RigidBody = TargetInstance->ActorHandle;
+	FPhysicsActorHandle RigidBody = TargetInstance->GetPhysicsActorHandle();
 
 	if (!RigidBody)
 	{
@@ -1129,7 +1129,7 @@ bool FPhysInterface_Chaos::GetSquaredDistanceToBody(const FBodyInstance* InInsta
 	const FTransform BodyTM = UseBI->GetUnrealWorldTransform();
 	const FVector LocalPoint = BodyTM.InverseTransformPositionNoScale(InPoint);
 
-	FPhysicsCommand::ExecuteRead(UseBI->ActorHandle, [&](const FPhysicsActorHandle& Actor)
+	FPhysicsCommand::ExecuteRead(UseBI->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
 	{
 		bEarlyOut = false;
 

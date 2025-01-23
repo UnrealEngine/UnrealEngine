@@ -497,7 +497,7 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 				// Set body instance data
 				BodyInstance.PhysicsUserData = FPhysicsUserData(&BodyInstance);
 				BodyInstance.OwnerComponent = this;
-				BodyInstance.ActorHandle = PhysHandle;
+				BodyInstance.SetPhysicsActorHandle(PhysHandle);
 
 				Body_External.SetUserData(&BodyInstance.PhysicsUserData);
 
@@ -1898,7 +1898,7 @@ struct FMeshCollisionInitHelper
 
 		TargetInstance->PhysicsUserData = FPhysicsUserData(TargetInstance);
 		TargetInstance->OwnerComponent = Component;
-		TargetInstance->ActorHandle = ActorHandle;
+		TargetInstance->SetPhysicsActorHandle(ActorHandle);
 
 		ActorHandle->GetGameThreadAPI().SetUserData(&TargetInstance->PhysicsUserData);
 	}
@@ -2053,7 +2053,7 @@ void ULandscapeHeightfieldCollisionComponent::UpdateHeightfieldRegion(int32 Comp
 			return;
 		}
 
-		if(!BodyInstance.ActorHandle)
+		if(!BodyInstance.GetPhysicsActorHandle())
 		{
 			return;
 		}

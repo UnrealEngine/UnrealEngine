@@ -15,7 +15,7 @@ namespace UE_NP
 			bool bValid = false;
 			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Component))
 			{
-				bValid = FPhysicsInterface::IsValid(PrimComp->BodyInstance.ActorHandle);
+				bValid = FPhysicsInterface::IsValid(PrimComp->BodyInstance.GetPhysicsActorHandle());
 			}
 			return bValid;
 		};
@@ -68,7 +68,7 @@ namespace UE_NP
 
 		if (PrimitiveComponent)
 		{
-			Proxy = PrimitiveComponent->BodyInstance.ActorHandle;
+			Proxy = PrimitiveComponent->BodyInstance.GetPhysicsActorHandle();
 		}
 		return Proxy;
 	}

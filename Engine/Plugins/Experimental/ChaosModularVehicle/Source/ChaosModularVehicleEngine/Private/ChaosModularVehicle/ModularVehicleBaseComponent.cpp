@@ -901,7 +901,7 @@ IPhysicsProxyBase* UModularVehicleBaseComponent::GetPhysicsProxy() const
 	// SingleParticlePhysicsProxy case
 	if (const FBodyInstance* BodyInstance = UpdatedPrimitive ? UpdatedPrimitive->GetBodyInstance() : nullptr)
 	{
-		return CachedPhysicsProxy = BodyInstance->ActorHandle;
+		return CachedPhysicsProxy = BodyInstance->GetPhysicsActorHandle();
 	}
 
 	return nullptr;

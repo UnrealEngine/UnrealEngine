@@ -733,12 +733,12 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 	{
 		if (FBodyInstance* Body = Bodies[BodyIndex])
 		{
-			if (!Body->ActorHandle)
+			if (!Body->GetPhysicsActorHandle())
 			{
 				continue;
 			}
 
-			Chaos::FPhysicsObject* PhysicsObject = Body->ActorHandle->GetPhysicsObject();
+			Chaos::FPhysicsObject* PhysicsObject = Body->GetPhysicsActorHandle()->GetPhysicsObject();
 			if (UBodySetup* Setup = Body->GetBodySetup())
 			{
 				Chaos::FPhysicsObjectInterface::SetName(PhysicsObject, Setup->BoneName);
@@ -3836,22 +3836,22 @@ FTransform USkeletalMeshComponent::GetComponentTransformFromBodyInstance(FBodyIn
 
 Chaos::FPhysicsObject* USkeletalMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
 {
-	if (!Bodies.IsValidIndex(Id) || !Bodies[Id] || !Bodies[Id]->ActorHandle)
+	if (!Bodies.IsValidIndex(Id) || !Bodies[Id] || !Bodies[Id]->GetPhysicsActorHandle())
 	{
 		return nullptr;
 	}
-	return Bodies[Id]->ActorHandle->GetPhysicsObject();
+	return Bodies[Id]->GetPhysicsActorHandle()->GetPhysicsObject();
 }
 
 Chaos::FPhysicsObject* USkeletalMeshComponent::GetPhysicsObjectByName(const FName& Name) const
 {
 	FBodyInstance* Body = GetBodyInstance(Name);
-	if (!Body || !Body->ActorHandle)
+	if (!Body || !Body->GetPhysicsActorHandle())
 	{
 		return nullptr;
 	}
 
-	return Body->ActorHandle->GetPhysicsObject();
+	return Body->GetPhysicsActorHandle()->GetPhysicsObject();
 }
 
 TArray<Chaos::FPhysicsObject*> USkeletalMeshComponent::GetAllPhysicsObjects() const

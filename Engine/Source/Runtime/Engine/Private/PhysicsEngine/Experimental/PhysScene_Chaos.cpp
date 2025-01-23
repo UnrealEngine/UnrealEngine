@@ -1585,7 +1585,7 @@ void FPhysScene_Chaos::SetKinematicTarget_AssumesLocked(FBodyInstance* BodyInsta
 
 bool FPhysScene_Chaos::GetKinematicTarget_AssumesLocked(const FBodyInstance* BodyInstance, FTransform& OutTM) const
 {
-	OutTM = FPhysicsInterface::GetKinematicTarget_AssumesLocked(BodyInstance->ActorHandle);
+	OutTM = FPhysicsInterface::GetKinematicTarget_AssumesLocked(BodyInstance->GetPhysicsActorHandle());
 	return true;
 }
 
@@ -1673,7 +1673,7 @@ void GatherActorsAndTransforms(
 	for (int32 i = 0; i < NumBodies; i++)
 	{
 		FBodyInstance* BodyInst = SkelComp->Bodies[i];
-		FPhysicsActorHandle& ActorHandle = BodyInst->ActorHandle;
+		FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
 		if (bTeleport || !BodyInst->IsInstanceSimulatingPhysics())
 		{
 			const int32 BoneIndex = BodyInst->InstanceBoneIndex;
@@ -1940,7 +1940,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 						continue;
 					}
 
-					FPhysicsActorHandle& ActorHandle = BodyInst->ActorHandle;
+					FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
 					if (GKinematicDeferralCheckValidBodies && (ActorHandle == nullptr || ActorHandle->GetSyncTimestamp() == nullptr || ActorHandle->GetMarkedDeleted()))
 					{
 						if (GKinematicDeferralLogInvalidBodies)
@@ -2025,7 +2025,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 						continue;
 					}
 
-					FPhysicsActorHandle& ActorHandle = BodyInst->ActorHandle;
+					FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
 					if (GKinematicDeferralCheckValidBodies && (ActorHandle == nullptr || ActorHandle->GetSyncTimestamp() == nullptr || ActorHandle->GetMarkedDeleted()))
 					{
 						if (GKinematicDeferralLogInvalidBodies)
@@ -2358,7 +2358,7 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 
 						}
 
-						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->ActorHandle);
+						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActorHandle());
 					}
 
 					if (Proxy->GetWakeEvent() != Chaos::EWakeEventEntry::None && !bPendingMove)

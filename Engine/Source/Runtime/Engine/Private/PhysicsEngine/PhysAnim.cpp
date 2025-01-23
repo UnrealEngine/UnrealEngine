@@ -645,7 +645,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 					{
 						continue;
 					}
-					FPhysicsActorHandle& ActorHandle = BodyInst->ActorHandle;
+					FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
 
 					if (FPhysicsInterface::IsValid(ActorHandle) &&
 						!FPhysicsInterface::IsStatic(ActorHandle) &&

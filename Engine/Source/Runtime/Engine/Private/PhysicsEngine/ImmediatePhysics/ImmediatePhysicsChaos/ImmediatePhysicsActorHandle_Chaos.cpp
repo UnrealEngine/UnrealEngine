@@ -84,12 +84,12 @@ namespace ImmediatePhysics_Chaos
 	bool CloneGeometry(FBodyInstance* BodyInstance, EActorType ActorType, const FVector& Scale, FReal& OutMass, Chaos::FVec3& OutInertia, Chaos::FRigidTransform3& OutCoMTransform, Chaos::FImplicitObjectPtr& OutGeom, TArray<TUniquePtr<Chaos::FPerShapeData>>& OutShapes)
 	{
 		// We should only get non-simulated objects through this path, but you never know...
-		if ((BodyInstance != nullptr) && !BodyInstance->bSimulatePhysics && BodyInstance->ActorHandle)
+		if ((BodyInstance != nullptr) && !BodyInstance->bSimulatePhysics && BodyInstance->GetPhysicsActorHandle())
 		{
 			OutMass = 0.0f;
 			OutInertia = FVector::ZeroVector;
 			OutCoMTransform = FTransform::Identity;
-			OutGeom = CloneGeometry(BodyInstance->ActorHandle->GetGameThreadAPI().GetGeometry(), OutShapes);
+			OutGeom = CloneGeometry(BodyInstance->GetPhysicsActorHandle()->GetGameThreadAPI().GetGeometry(), OutShapes);
 			if (OutGeom != nullptr)
 			{
 				return true;

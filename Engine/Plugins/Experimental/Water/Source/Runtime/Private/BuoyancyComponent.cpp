@@ -167,9 +167,9 @@ void UBuoyancyComponent::Update(float DeltaTime)
 	{
 		if (const FBodyInstance* BodyInstance = SimulatingComponent->GetBodyInstance())
 		{
-			if (auto Handle = BodyInstance->ActorHandle)
+			if (auto Handle = BodyInstance->GetPhysicsActorHandle())
 			{
-				CurAsyncInput->Proxy = BodyInstance->ActorHandle;
+				CurAsyncInput->Proxy = Handle;
 			}
 		}
 

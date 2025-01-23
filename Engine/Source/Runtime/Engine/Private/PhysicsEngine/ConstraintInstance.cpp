@@ -455,8 +455,8 @@ float ComputeAverageMass_AssumesLocked(Chaos::FPhysicsObject* Body1, Chaos::FPhy
 
 bool GetActorRefs(FBodyInstance* Body1, FBodyInstance* Body2, FPhysicsActorHandle& OutActorRef1, FPhysicsActorHandle& OutActorRef2, UObject* DebugOwner)
 {
-	FPhysicsActorHandle ActorRef1 = Body1 ? Body1->ActorHandle : FPhysicsActorHandle();
-	FPhysicsActorHandle ActorRef2 = Body2 ? Body2->ActorHandle : FPhysicsActorHandle();
+	FPhysicsActorHandle ActorRef1 = Body1 ? Body1->GetPhysicsActorHandle() : FPhysicsActorHandle();
+	FPhysicsActorHandle ActorRef2 = Body2 ? Body2->GetPhysicsActorHandle() : FPhysicsActorHandle();
 
 	// Do not create joint unless you have two actors
 	// Do not create joint unless one of the actors is dynamic

@@ -62,7 +62,7 @@ void ABuoyancyManager::OnDestroyPhysics(UActorComponent* Component)
 					{
 						if (FBodyInstance* BI = SimulatingComp->GetBodyInstance())
 						{
-							if (auto ActorHandle = BI->ActorHandle)
+							if (auto ActorHandle = BI->GetPhysicsActorHandle())
 							{
 								AsyncCallback->ClearAsyncAux_External(ActorHandle->GetGameThreadAPI().UniqueIdx());
 							}
@@ -245,7 +245,7 @@ void ABuoyancyManager::InitializeAsyncAux(UBuoyancyComponent* Component)
 	{
 		if (FBodyInstance* BI = SimulatingComponent->GetBodyInstance())
 		{
-			if (auto ActorHandle = BI->ActorHandle)
+			if (auto ActorHandle = BI->GetPhysicsActorHandle())
 			{
 				AsyncCallback->CreateAsyncAux_External(ActorHandle->GetGameThreadAPI().UniqueIdx(), Component->CreateAsyncAux());
 				PhysicsInitializedSimulatingComponents.Add(SimulatingComponent);

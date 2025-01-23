@@ -722,7 +722,7 @@ void UBodySetup::AddShapesToRigidActor_AssumesLocked(
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_AddGeomToSolver);
-		FPhysicsInterface::AddGeometry(OwningInstance->ActorHandle, AddParams, NewShapes);
+		FPhysicsInterface::AddGeometry(OwningInstance->GetPhysicsActorHandle(), AddParams, NewShapes);
 	}
 }
 
