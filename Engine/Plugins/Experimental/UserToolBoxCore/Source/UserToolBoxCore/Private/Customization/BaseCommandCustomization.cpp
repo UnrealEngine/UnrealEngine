@@ -75,7 +75,9 @@ void FBaseCommandCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	
 	
 }
-
+FBaseCommandCustomization::~FBaseCommandCustomization()
+{
+}
 void FBaseCommandCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
 {
 	CustomizeDetails(*DetailBuilder);

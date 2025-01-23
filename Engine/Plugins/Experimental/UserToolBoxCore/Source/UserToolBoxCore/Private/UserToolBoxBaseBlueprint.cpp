@@ -3,7 +3,7 @@
 
 #include "UserToolBoxBaseBlueprint.h"
 
-inline void UUserToolBoxBaseBlueprint::Execute()
+void UUserToolBoxBaseBlueprint::Execute()
 {
 	Command();
 }

@@ -25,8 +25,6 @@ public:
 	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
 };
 
-inline FBaseCommandCustomization::~FBaseCommandCustomization()
-{
-}
+
 
 

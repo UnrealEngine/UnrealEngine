@@ -633,7 +633,7 @@ void FUTBTabEditor::BindCommands()
 
 }
 
-inline void FUTBTabEditor::CreateOrRebuildUTBTabTabWidget()
+void FUTBTabEditor::CreateOrRebuildUTBTabTabWidget()
 {
 	UUserToolBoxBaseTab* Tab=Cast<UUserToolBoxBaseTab>(GetEditingObject());
 	if (!IsValid(Tab))
@@ -878,7 +878,7 @@ void FUTBTabEditor::CreateOrRebuildUTBTabSectionTabWidget()
 			.ClearSelectionOnClick(true)
 	];
 }
-inline TSharedPtr<SWidget> FUTBTabEditor::CreateUTBTabDetailsTabWidget()
+ TSharedPtr<SWidget> FUTBTabEditor::CreateUTBTabDetailsTabWidget()
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs Args;
@@ -895,7 +895,7 @@ inline TSharedPtr<SWidget> FUTBTabEditor::CreateUTBTabDetailsTabWidget()
 	return 	DetailView;
 }
 
-inline TSharedPtr<SWidget> FUTBTabEditor::CreateUTBCommandTabWidget()
+ TSharedPtr<SWidget> FUTBTabEditor::CreateUTBCommandTabWidget()
 {
 	return SNew(SCommandPickMenuWidget);
 }
