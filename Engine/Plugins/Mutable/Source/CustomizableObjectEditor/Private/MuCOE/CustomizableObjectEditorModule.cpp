@@ -532,6 +532,8 @@ void GetReferencingCustomizableObjects(FName CustomizableObjectName, TArray<FNam
 
 void GetReferencingPackages(const UCustomizableObject& Object, TArray<FAssetData>& ReferencingAssets)
 {
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
 	// Gather all child CustomizableObjects
 	TArray<FName> VisitedObjectNames;
 	GetReferencingCustomizableObjects(Object.GetPackage()->GetFName(), VisitedObjectNames, ReferencingAssets);

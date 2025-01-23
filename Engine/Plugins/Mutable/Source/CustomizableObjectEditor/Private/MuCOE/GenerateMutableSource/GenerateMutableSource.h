@@ -29,6 +29,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
 #include "UObject/Package.h"
+#include "UObject/ICookInfo.h"
 
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCustomizableObjectNodeMaterialBase;
@@ -772,6 +773,7 @@ public:
 	template<typename T>
 	T* LoadObject(const TSoftObjectPtr<T>& SoftObject, bool bParticipatingObjectsPassLoad = false)
 	{
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
 			SoftObject.LoadSynchronous() :
 			nullptr;
@@ -780,6 +782,7 @@ public:
 	template<typename T>
 	UClass* LoadClass(const TSoftClassPtr<T>& SoftClass, bool bParticipatingObjectsPassLoad = false)
 	{
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
 			SoftClass.LoadSynchronous() :
 			nullptr;

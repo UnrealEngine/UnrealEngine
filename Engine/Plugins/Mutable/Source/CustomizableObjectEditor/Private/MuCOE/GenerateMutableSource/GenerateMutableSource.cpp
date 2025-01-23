@@ -51,15 +51,9 @@
 #include "Hash/CityHash.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
-#include "UObject/ICookInfo.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-TAutoConsoleVariable<bool> CVarLoadObjectCookLoadTypeEditorOnly(
-	TEXT("Mutable.LoadObjectCookLoadTypeEditorOnly"),
-	true,
-	TEXT("Controls whether calls to LoadObject use a CookLoadScope of type EditorOnly")
-);
 
 uint32 GetTypeHash(const FGraphCycleKey& Key)
 {
@@ -498,19 +492,11 @@ FMutableComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
 
 UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject, bool bParticipatingObjectsPassLoad)
 {
-	if (CVarLoadObjectCookLoadTypeEditorOnly.GetValueOnAnyThread())
-	{ 
-		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-			SoftObject.LoadSynchronous() :
-			nullptr;
-	}
-	else
-	{
-		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-			SoftObject.LoadSynchronous() :
-			nullptr;
-	}
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
+	return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
+		SoftObject.LoadSynchronous() :
+		nullptr;
 }
 
 

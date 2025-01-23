@@ -285,6 +285,7 @@ void UCustomizableObjectNodeTable::PostLoad()
 		DefaultDataArray.SetNumZeroed(TableStruct->GetStructureSize());
 		TableStruct->InitializeStruct(DefaultDataArray.GetData());
 
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
 		{
 			FProperty* ColumnProperty = *It;
@@ -449,6 +450,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 	TSet<FString> PinNames;
 	bool bHasRepeatedNames = false;
 	
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 	for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
 	{
 		FProperty* ColumnProperty = *It;
@@ -754,6 +756,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 
 	bool bNeedsUpdate = false;
 
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 	for (TFieldIterator<FProperty> It(TableStruct); It && !bNeedsUpdate; ++It)
 	{
 		FProperty* ColumnProperty = *It;
