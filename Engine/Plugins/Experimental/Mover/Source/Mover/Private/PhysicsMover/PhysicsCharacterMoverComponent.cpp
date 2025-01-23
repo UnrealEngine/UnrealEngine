@@ -35,7 +35,7 @@ void UPhysicsCharacterMoverComponent::BeginPlay()
 
 void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
-	const FStanceModifier* StanceModifier = static_cast<const FStanceModifier*>(FindMovementModifier(StanceModifierHandle));
+	const FPhysicsStanceModifier* StanceModifier = static_cast<const FPhysicsStanceModifier*>(FindMovementModifier(StanceModifierHandle));
 	// This is a fail safe in case our handle was bad - try finding the modifier by type if we can
 	if (!StanceModifier)
 	{
@@ -51,7 +51,7 @@ void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& T
 	const bool bIsCrouching = HasGameplayTag(Mover_IsCrouching, true);
 	if (bIsCrouching && (!bWantsToCrouch || !CanCrouch()))
 	{
-		if (StanceModifier && StanceModifier->CanExpand(this))
+		if (StanceModifier && StanceModifier->CanExpand_Internal(this, UpdatedComponent, SyncState))
 		{
 			CancelModifierFromHandle(StanceModifier->GetHandle());
 			StanceModifierHandle.Invalidate();
@@ -61,7 +61,7 @@ void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& T
 	}
 	else if (!bIsCrouching && bWantsToCrouch && CanCrouch())
 	{
-		TSharedPtr<FStanceModifier> NewStanceModifier = MakeShared<FPhysicsStanceModifier>();
+		TSharedPtr<FPhysicsStanceModifier> NewStanceModifier = MakeShared<FPhysicsStanceModifier>();
 		StanceModifierHandle = QueueMovementModifier(NewStanceModifier);
 
 		StanceModifier = NewStanceModifier.Get();
@@ -76,7 +76,7 @@ void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& T
 
 void UPhysicsCharacterMoverComponent::OnMoverPostSimulationTick(const FMoverTimeStep& TimeStep)
 {
-	const FStanceModifier* StanceModifier = static_cast<const FStanceModifier*>(FindMovementModifier(StanceModifierHandle));
+	const FPhysicsStanceModifier* StanceModifier = static_cast<const FPhysicsStanceModifier*>(FindMovementModifier(StanceModifierHandle));
 	if (!StanceModifier)
 	{
 		StanceModifier = FindMovementModifierByType<FPhysicsStanceModifier>();

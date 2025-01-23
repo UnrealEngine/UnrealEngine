@@ -27,6 +27,8 @@ struct MOVER_API FPhysicsStanceModifier : public FStanceModifier
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 
+	virtual bool CanExpand_Internal(UMoverComponent* MoverComp, USceneComponent* UpdatedComponent, const FMoverSyncState& InSyncState) const;
+
 	static void OnPostSimulationTick(const FStanceModifier* Modifier, UMoverComponent* MoverComp, UPrimitiveComponent* UpdatedPrimitive,  bool bIsCrouching, bool& bPostProcessed, OUT bool& bStanceChanged);
 
 protected:
