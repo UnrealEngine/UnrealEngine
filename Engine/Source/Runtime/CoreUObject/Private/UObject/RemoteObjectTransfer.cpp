@@ -52,17 +52,6 @@ public:
 
 	FRemoteTransactionId GetRequestId() const { return RequestId; }
 	FRemoteWorkPriority GetPriority() const { return Priority; }
-
-	void BeginRequest(FRemoteWorkPriority InPriority)
-	{
-		check(!AutoRTFM::IsClosed());
-		Priority = InPriority;
-	}
-
-	void EndRequest()
-	{
-		check(!AutoRTFM::IsClosed());
-	}
 };
 
 class FRemoteObjectTransferQueue : public FRemoteSubsystem<FRemoteObjectRequest>
@@ -73,9 +62,8 @@ class FRemoteObjectTransferQueue : public FRemoteSubsystem<FRemoteObjectRequest>
 public:
 	const TCHAR* NameForDebug() final { return TEXT("RemoteObjectTransferQueue"); }
 
-	void BeginRequest(FRemoteWorkPriority Priority) final
+	void BeginRequest() final
 	{
-		ActiveRequest->BeginRequest(Priority);
 	}
 
 	void Tick() final
@@ -144,8 +132,6 @@ public:
 
 	void EndRequest() final
 	{
-		ActiveRequest->EndRequest();
-		ActiveRequest = nullptr;
 	}
 
 	void RequestRemoteObject(FRemoteTransactionId RequestId, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)

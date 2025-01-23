@@ -94,13 +94,14 @@ public:
 	int32 GetRequestCount() const { return Requests.Num(); }
 
 	// implemented in FRemoteSubsystem<>
-	virtual void* CreateRequest(FRemoteTransactionId RequestId) = 0;
+	virtual void* CreateRequest(FRemoteTransactionId RequestId, FRemoteWorkPriority Priority) = 0;
 	virtual void DestroyRequest(FRemoteTransactionId RequestId) = 0;
 	virtual void SetActiveRequest(FRemoteTransactionId RequestId) = 0;
+	virtual void ClearActiveRequest() = 0;
 
 	// for subsystem implementor to override:
 	virtual const TCHAR* NameForDebug() = 0;
-	virtual void BeginRequest(FRemoteWorkPriority Priority) = 0;
+	virtual void BeginRequest() = 0;
 	virtual void Tick() = 0;
 	virtual bool AreDependenciesSatisfied() const = 0;
 	virtual void EndRequest() = 0;
@@ -130,19 +131,38 @@ public:
 		return nullptr;
 	}
 
-	void* CreateRequest(FRemoteTransactionId RequestId) final
+	int32 TryGetRequestIndex(FRemoteTransactionId RequestId)
+	{
+		int32 Result = INDEX_NONE;
+
+		for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); RequestIndex++)
+		{
+			TTuple<FRemoteTransactionId, void*>& RequestData = Requests[RequestIndex];
+			if (RequestData.Get<0>() == RequestId)
+			{
+				Result = RequestIndex;
+				break;
+			}
+		}
+
+		return Result;
+	}
+
+	void* CreateRequest(FRemoteTransactionId RequestId, FRemoteWorkPriority Priority) final
 	{
 		RequestType* Request = new RequestType{};
 		Request->RequestId = RequestId;
+		Request->Priority = Priority;
 		Requests.Add(TTuple<FRemoteTransactionId, void*>(RequestId, Request));
 		return Request;
 	}
 
 	void DestroyRequest(FRemoteTransactionId RequestId) final
 	{
-		RequestType* Request = TryGetRequest(RequestId);
-		check(Request);
-		Requests.Remove(TTuple<FRemoteTransactionId, void*>(RequestId, Request));
+		int32 RequestIndex = TryGetRequestIndex(RequestId);
+		check(RequestIndex != INDEX_NONE);
+		RequestType* Request = GetRequestByIndex(RequestIndex);
+		Requests.RemoveAt(RequestIndex, EAllowShrinking::No);
 		delete Request;
 	}
 
@@ -150,6 +170,11 @@ public:
 	{
 		ActiveRequest = TryGetRequest(RequestId);
 		check(ActiveRequest);
+	}
+
+	void ClearActiveRequest() final
+	{
+		ActiveRequest = nullptr;
 	}
 };
 
@@ -159,7 +184,6 @@ namespace UE::RemoteExecutor
 	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
 
 	/** Fetch the next deferred RPC request **/
-	extern COREUOBJECT_API TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(FRemoteWorkPriority)> FetchDeferredRPCDelegate;
 	extern COREUOBJECT_API TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
 
 	/** Delegate that syncs all servers */

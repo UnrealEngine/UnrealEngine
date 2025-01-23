@@ -117,9 +117,9 @@ void InitRemoteObjects()
 		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
 
-	if (!UE::RemoteExecutor::FetchDeferredRPCDelegate.IsBound())
+	if (!UE::RemoteExecutor::FetchNextDeferredRPCDelegate.IsBound())
 	{
-		UE::RemoteExecutor::FetchDeferredRPCDelegate.BindStatic([](FRemoteWorkPriority) { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
+		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
 	}
 
 	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteExecutor::WaitForServersToSync);

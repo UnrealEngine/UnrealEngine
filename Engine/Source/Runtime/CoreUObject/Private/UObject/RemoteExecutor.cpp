@@ -9,7 +9,6 @@ DEFINE_LOG_CATEGORY(LogRemoteExec);
 namespace UE::RemoteExecutor
 {
 TDelegate<void()> TickNetworkDelegate;
-TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(FRemoteWorkPriority)> FetchDeferredRPCDelegate;
 TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
 TDelegate<void()> WaitForServersToSyncDelegate;
 
@@ -23,15 +22,21 @@ FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
 	return Ar;
 }
 
+struct FRemoteExecutorWork
+{
+	FRemoteTransactionId RequestId;
+	FRemoteWorkPriority Priority;
+	TFunction<void(void)> Work;
+	TArray<void*> SubsystemRequests;
+};
+
 class FRemoteExecutor
 {
 	TArray<FRemoteSubsystemBase*> Subsystems;
 
 	uint32 NextTransactionRequestId = 0;
 
-	TArray<TTuple<FRemoteWorkPriority, TFunction<void(void)>>> PendingWorks;
-	TArray<FRemoteTransactionId> PendingWorksRequestId;
-	TArray<TArray<void*>> PendingWorksRequests;
+	TArray<FRemoteExecutorWork> PendingWorks;
 
 public:
 	FString DebugLastAbortReason;
@@ -49,9 +54,9 @@ public:
 
 	void EnqueueWork(FRemoteWorkPriority InWorkPriority, const TFunction<void(void)>& InWork)
 	{
-		PendingWorks.Add(TTuple<FRemoteWorkPriority, TFunction<void(void)>>(InWorkPriority, InWork));
-		PendingWorksRequestId.Add(FRemoteTransactionId::Invalid());
-		PendingWorksRequests.Add(TArray<void*>());
+		FRemoteExecutorWork& NewWork = PendingWorks.Emplace_GetRef();
+		NewWork.Priority = InWorkPriority;
+		NewWork.Work = InWork;
 	}
 
 	void ExecutePendingWork()
@@ -63,19 +68,18 @@ public:
 		{
 			LocalIterationNumber++;
 
-			// first check for higher priority work and insert it at the front
-			// this causes requests received later to be put at the start, because
-			// earlier requests could be dependent on later ones completing
+			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork iteration %u"), LocalIterationNumber);
+
+			// pump the network
+			UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
+
+			// fetch pending RPC work
 			for (;;)
 			{
-				TTuple<FRemoteWorkPriority, TFunction<void(void)>> NewWork = UE::RemoteExecutor::FetchDeferredRPCDelegate.Execute(PendingWorks[0].Get<0>());
+				TTuple<FRemoteWorkPriority, TFunction<void(void)>> NewWork = UE::RemoteExecutor::FetchNextDeferredRPCDelegate.Execute();
 				if (NewWork.Get<0>().IsValid())
 				{
-					PendingWorks.Insert(NewWork, 0);
-					PendingWorksRequestId.Insert(FRemoteTransactionId::Invalid(), 0);
-					PendingWorksRequests.Insert(TArray<void*>(), 0);
-
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- ExecuteTransactional : iteration %u popped a higher priority RPC --"), LocalIterationNumber);
+					EnqueueWork(NewWork.Get<0>(), NewWork.Get<1>());
 				}
 				else
 				{
@@ -83,56 +87,50 @@ public:
 				}
 			}
 
-			TTuple<FRemoteWorkPriority, TFunction<void(void)>> ExecutingWork = PendingWorks[0];
-			FRemoteWorkPriority ExecutingWorkPriority = ExecutingWork.Get<0>();
-			FRemoteTransactionId ExecutingWorkRequestId = PendingWorksRequestId[0];
-
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- ExecuteTransactional : iteration %u request %s pri %s (%d PendingWorks) --"), LocalIterationNumber, *ExecutingWorkRequestId.ToString(), *ExecutingWorkPriority.ToString(), PendingWorks.Num());
-
-			if (PendingWorks.Num() > 1)
+			for (int32 PendingWorkIndex = 0; PendingWorkIndex < PendingWorks.Num(); PendingWorkIndex++)
 			{
-				for (int32 PWI = 0; PWI < PendingWorks.Num(); PWI++)
-				{
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\t PendingWork[%d] Request (%s) Pri (%s)"), PWI, *PendingWorksRequestId[PWI].ToString(), *PendingWorks[PWI].Get<0>().ToString());
-				}
+				FRemoteExecutorWork& PendingWork = PendingWorks[PendingWorkIndex];
+
+				UE_LOG(LogRemoteExec, VeryVerbose, TEXT("PendingWork[%d] RequestId %s %s"),
+					PendingWorkIndex,
+					*PendingWork.RequestId.ToString(),
+					*PendingWork.Priority.ToString());
 			}
 
-			const bool bIsNewRequest = !ExecutingWorkRequestId.IsValid();
-
-			if (bIsNewRequest)
+			for(int32 PendingWorkIndex = 0; PendingWorkIndex < PendingWorks.Num(); )
 			{
-				ExecutingWorkRequestId = GenerateNextTransactionId();
-				PendingWorksRequestId[0] = ExecutingWorkRequestId;
-			}
+				FRemoteExecutorWork& ExecutingWork = PendingWorks[PendingWorkIndex];
 
-			// begin requests
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tactivate request %s"), *ExecutingWorkRequestId.ToString());
+				UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- ExecuteTransactional : iteration %u request %s %s --"),
+					LocalIterationNumber,
+					*ExecutingWork.RequestId.ToString(),
+					*ExecutingWork.Priority.ToString());
 
-			for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
-			{
-				FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
-
-				if (bIsNewRequest)
+				if (!ExecutingWork.RequestId.IsValid())
 				{
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tactivate request[%s] %s"), Subsystem->NameForDebug(), *ExecutingWorkRequestId.ToString());
-					Subsystem->CreateRequest(ExecutingWorkRequestId);
+					// new request
+					ExecutingWork.RequestId = GenerateNextTransactionId();
+
+					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+					{
+						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+						UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tcreate request[%s]"), Subsystem->NameForDebug());
+						Subsystem->CreateRequest(ExecutingWork.RequestId, ExecutingWork.Priority);
+
+						Subsystem->SetActiveRequest(ExecutingWork.RequestId);
+
+						Subsystem->BeginRequest();
+					}
+				}
+				else
+				{
+					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+					{
+						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+						Subsystem->SetActiveRequest(ExecutingWork.RequestId);
+					}
 				}
 
-				Subsystem->SetActiveRequest(ExecutingWorkRequestId);
-
-				if (bIsNewRequest)
-				{
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tactivate request[%s] %s"), Subsystem->NameForDebug(), *ExecutingWorkRequestId.ToString());
-					Subsystem->BeginRequest(ExecutingWorkPriority);
-				}
-			}
-
-			// we might run through this loop after the work succeeds in the case
-			// that the work prefetches objects that it doesn't access
-			bool bWorkSucceeded = false;
-
-			for (;;)
-			{
 				double Now = FPlatformTime::Seconds();
 				bool bPrintStall = false;
 
@@ -141,36 +139,6 @@ public:
 					LastStallPrintTime = Now;
 					bPrintStall = true;
 				}
-
-				// we need to check to see if there is any higher priority work
-				// that we need to context switch to
-				bool bRequiresContextSwitch = false;
-				for (;;)
-				{
-					TTuple<FRemoteWorkPriority, TFunction<void(void)>> NewWork = UE::RemoteExecutor::FetchDeferredRPCDelegate.Execute(ExecutingWorkPriority);
-					if (NewWork.Get<0>().IsValid())
-					{
-						PendingWorks.Insert(NewWork, 0);
-						PendingWorksRequestId.Insert(FRemoteTransactionId::Invalid(), 0);
-						PendingWorksRequests.Add(TArray<void*>());
-
-						UE_LOG(LogRemoteExec, Verbose, TEXT("\tGOT higher priority work (%s), requires context switch"), *NewWork.Get<0>().ToString());
-
-						bRequiresContextSwitch = true;
-					}
-					else
-					{
-						break;
-					}
-				}
-
-				if (bRequiresContextSwitch)
-				{
-					break;
-				}
-
-				// pump the network
-				UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
 
 				// tick the subsystems
 				for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
@@ -202,84 +170,50 @@ public:
 					{
 						UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\t%d of %d subsystems not ready..."), Subsystems.Num() - SubsystemReadyCount, Subsystems.Num());
 					}
+
+					PendingWorkIndex++;
 					continue;
 				}
 
 				// all of the subsystems are ready, try to perform the work
-				if (!bWorkSucceeded)
+				DebugLastAbortReason = TEXT("");
+
+				AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&ExecutingWork]() { ExecutingWork.Work(); });
+
+				if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
-					DebugLastAbortReason = TEXT("");
+					// the work aborted, it should have inserted a new requested object, retry
+					UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED (%s)"), *DebugLastAbortReason);
+					UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast();
 
-					AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&ExecutingWork]() { ExecutingWork.Get<1>()(); });
+					PendingWorkIndex++;
+				}
+				else
+				{
+					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\twork COMPLETED!"));
 
-					if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
+					UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast();
+
+					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 					{
-						// the work aborted, it should have inserted a new requested object, retry
-						UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED (%s)"), *DebugLastAbortReason);
-						UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast();
+						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+						UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tend request[%s]"), Subsystem->NameForDebug());
+						Subsystem->EndRequest();
+						Subsystem->ClearActiveRequest();
 					}
-					else
+
+					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 					{
-						UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\twork COMPLETED!"));
-
-						bWorkSucceeded = true;
-						UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast();
-
-						// the work succeeded, we're all done!
-						break;
+						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+						Subsystem->DestroyRequest(ExecutingWork.RequestId);
 					}
-				}
-			}
 
-			// if we get here and the work was successfully executed, we're done
-			// otherwise, we broke out of the request because there are higher
-			// priority pending requests that need to be serviced so we need
-			// to loop back to the top
-			if (bWorkSucceeded)
-			{
-				UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- ExecuteTransactional %s DONE --"), *ExecutingWorkRequestId.ToString());
-			}
-			else
-			{
-				UE_LOG(LogRemoteExec, Verbose, TEXT("-- ExecuteTransactional %s ABANDONED, context switching to higher priority work --"), *ExecutingWorkRequestId.ToString());
-			}
+					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- ExecuteTransactional %s DONE --"), *ExecutingWork.RequestId.ToString());
 
-			if (bWorkSucceeded)
-			{
-				UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tending request %s"), *ExecutingWorkRequestId.ToString());
+					// remove this work from the list
+					PendingWorks.RemoveAt(PendingWorkIndex, EAllowShrinking::No);
 
-				for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
-				{
-					FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
-					Subsystem->EndRequest();
-				}
-
-				for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
-				{
-					FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
-					Subsystem->DestroyRequest(ExecutingWorkRequestId);
-				}
-
-				// remove this work from the list
-				PendingWorks.RemoveAt(0, EAllowShrinking::No);
-				PendingWorksRequestId.RemoveAt(0, EAllowShrinking::No);
-				PendingWorksRequests.RemoveAt(0, EAllowShrinking::No);
-			}
-
-			if (PendingWorks.Num() == 0)
-			{
-				// if we have no more pending work, then we are done executing what
-				// we came here to execute. but before we start going back to find more
-				// work for ourselves, try to process any pending RPCs by searching
-				// for any priority available to help unblock other servers
-				TTuple<FRemoteWorkPriority, TFunction<void(void)>> NewWork = UE::RemoteExecutor::FetchDeferredRPCDelegate.Execute(FRemoteWorkPriority());
-				if (NewWork.Get<0>().IsValid())
-				{
-					PendingWorks.Add(NewWork);
-					PendingWorksRequestId.Add(FRemoteTransactionId::Invalid());
-					PendingWorksRequests.Add(TArray<void*>());
-
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tdone with original work, enqueueing lower priority deferred RPC"));
+					// do not increment PendingWorkIndex
 				}
 			}
 		}
