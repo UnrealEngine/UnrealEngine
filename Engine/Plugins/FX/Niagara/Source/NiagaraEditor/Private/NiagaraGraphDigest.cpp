@@ -4762,7 +4762,10 @@ void FNiagaraCompilationNodeSelect::Compile(FTranslator* Translator, TArray<int3
 	Outputs.Init(INDEX_NONE, OutputVarCount);
 	for (int32 ConnectedVarIndex = 0; ConnectedVarIndex < ConnectedOutputVars.Num(); ++ConnectedVarIndex)
 	{
-		Outputs[ConnectedOutputVarIndices[ConnectedVarIndex]] = SelectOutputs[ConnectedVarIndex];
+		if (SelectOutputs.IsValidIndex(ConnectedVarIndex))
+		{
+			Outputs[ConnectedOutputVarIndices[ConnectedVarIndex]] = SelectOutputs[ConnectedVarIndex];
+		}
 	}
 }
 
