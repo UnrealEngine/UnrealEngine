@@ -26,8 +26,10 @@ namespace Metasound
 
 			virtual const FVertexInterface& GetVertexInterface() const override;
 
+			UE_DEPRECATED(5.6, "FNode will not support modification to the FVertexInterface")
 			virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
 
+			UE_DEPRECATED(5.6, "FNode will not support modification to the FVertexInterface")
 			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
 
 		private:

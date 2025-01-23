@@ -110,7 +110,7 @@ namespace Metasound
 			}
 
 			// Base class for INodeRegistryEntrys that come from an IDataTypeRegistryEntry
-			class FDataTypeNodeRegistryEntry : public INodeRegistryEntry
+			class FDataTypeNodeRegistryEntry : public INodeClassRegistryEntry
 			{
 			public:
 				FDataTypeNodeRegistryEntry() = default;
@@ -123,21 +123,6 @@ namespace Metasound
 				}
 
 				virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const override
-				{
-					return nullptr;
-				}
-
-				virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&& InParams) const override
-				{
-					return nullptr;
-				}
-
-				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&&) const override
-				{
-					return nullptr;
-				}
-
-				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexWithLiteralNodeConstructorParams&& InParams) const override
 				{
 					return nullptr;
 				}
@@ -183,6 +168,9 @@ namespace Metasound
 					return DataTypeEntry->GetFrontendInputClass();
 				}
 
+				using FDataTypeNodeRegistryEntry::CreateNode;
+
+				UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexWithLiteralNodeConstructorParams&& InParams) const override
 				{
 					FInputNodeConstructorParams InputParams;
@@ -218,6 +206,9 @@ namespace Metasound
 					return DataTypeEntry->GetFrontendConstructorInputClass();
 				}
 
+				using FDataTypeNodeRegistryEntry::CreateNode;
+
+				UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexWithLiteralNodeConstructorParams&& InParams) const override
 				{
 					FInputNodeConstructorParams InputParams;
@@ -253,6 +244,9 @@ namespace Metasound
 					return DataTypeEntry->GetFrontendOutputClass();
 				}
 
+				using FDataTypeNodeRegistryEntry::CreateNode;
+
+				UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&& InParams) const override
 				{
 					return DataTypeEntry->CreateOutputNode(MoveTemp(InParams));
@@ -282,6 +276,9 @@ namespace Metasound
 					return DataTypeEntry->GetFrontendConstructorOutputClass();
 				}
 
+				using FDataTypeNodeRegistryEntry::CreateNode;
+
+				UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&& InParams) const override
 				{
 					return DataTypeEntry->CreateConstructorOutputNode(MoveTemp(InParams));
@@ -312,6 +309,9 @@ namespace Metasound
 					return DataTypeEntry->GetFrontendLiteralClass();
 				}
 
+				using FDataTypeNodeRegistryEntry::CreateNode;
+
+				UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 				virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&& InParams) const override
 				{
 					return DataTypeEntry->CreateLiteralNode(MoveTemp(InParams));
@@ -342,6 +342,9 @@ namespace Metasound
 					return DataTypeEntry->GetFrontendVariableClass();
 				}
 
+				using FDataTypeNodeRegistryEntry::CreateNode;
+
+				UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 				virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&& InParams) const override
 				{
 					return DataTypeEntry->CreateVariableNode(MoveTemp(InParams));

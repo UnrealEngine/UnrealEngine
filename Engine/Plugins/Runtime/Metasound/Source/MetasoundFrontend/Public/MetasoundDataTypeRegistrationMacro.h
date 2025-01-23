@@ -2,7 +2,6 @@
 
 #pragma once
 
-
 #include "IAudioProxyInitializer.h"
 #include "MetasoundArrayNodesRegistration.h"
 #include "MetasoundAutoConverterNode.h"
@@ -30,7 +29,7 @@
 
 #include <type_traits>
 
-namespace Metasound
+namespace Metasound::Frontend
 {
 	namespace MetasoundDataTypeRegistrationPrivate
 	{
@@ -121,8 +120,8 @@ namespace Metasound
 		{
 			if (TEnableTransmissionNodeRegistration<TDataType>::Value)
 			{
-				ensureAlways(RegisterNodeWithFrontend<Metasound::TSendNode<TDataType>>());
-				ensureAlways(RegisterNodeWithFrontend<Metasound::TReceiveNode<TDataType>>());
+				ensureAlways(RegisterNode<Metasound::TSendNode<TDataType>>());
+				ensureAlways(RegisterNode<Metasound::TReceiveNode<TDataType>>());
 			}
 		}
 
@@ -147,7 +146,7 @@ namespace Metasound
 
 				if (!std::is_same<TFromDataType, TToDataType>::value && !FMetasoundFrontendRegistryContainer::Get()->IsNodeRegistered(Key))
 				{
-					ensureAlways(RegisterNodeWithFrontend<FConverterNode>(Metadata));
+					ensureAlways(RegisterNode<FConverterNode>(Metadata));
 					
 					bool bSucessfullyRegisteredConversionNode = RegisterConversionNode<FConverterNode, TFromDataType, TToDataType>(FConverterNode::GetInputName(), FConverterNode::GetOutputName(), Metadata);
 					ensureAlways(bSucessfullyRegisteredConversionNode);
@@ -768,7 +767,7 @@ namespace Metasound
 	 * @return True on success, false on failure.
 	 */
 	template<typename TDataType, ELiteralType PreferredArgType = ELiteralType::None, typename UClassToUse = void>
-	bool RegisterDataTypeWithFrontend()
+	bool RegisterDataType()
 	{
 		using namespace MetasoundDataTypeRegistrationPrivate;
 
@@ -803,6 +802,19 @@ namespace Metasound
 	};
 }
 
+namespace Metasound
+{
+	template<typename DataType>
+	using TMetasoundDataTypeRegistration UE_DEPRECATED(5.6, "Use Frontend::TMetasoundDataTypeRegistration") = Frontend::TMetasoundDataTypeRegistration<DataType>;
+
+	template<typename TDataType, ELiteralType PreferredArgType = ELiteralType::None, typename UClassToUse = void>
+	UE_DEPRECATED(5.6, "Use Frontend::RegisterDataType instead")
+	bool RegisterDataTypeWithFrontend()
+	{
+		return Frontend::RegisterDataType<TDataType, PreferredArgType, UClassToUse>();
+	}
+}
+
 
 #define CANNOT_REGISTER_METASOUND_DATA_TYPE_ASSERT_STRING(DataType) \
 "To register " #DataType " to be used as a Metasounds input or output type, it needs a default constructor or one of the following constructors must be implemented:  " \
@@ -822,8 +834,8 @@ namespace Metasound
 #DataType "(const ::Metasound::FOperatorSettings& InSettings, const TArray<Audio::IProxyDataPtr>& InProxyArray)."
 
 #define ENQUEUE_METASOUND_DATATYPE_REGISTRATION_COMMAND(DataType, DataTypeName, ...) \
-	static_assert(::Metasound::TMetasoundDataTypeRegistration<DataType>::bCanRegister, CANNOT_REGISTER_METASOUND_DATA_TYPE_ASSERT_STRING(DataType)); \
-	template<> const bool ::Metasound::TMetasoundDataTypeRegistration<DataType>::bSuccessfullyRegistered = ::FMetasoundFrontendRegistryContainer::Get()->EnqueueInitCommand([](){ ::Metasound::RegisterDataTypeWithFrontend<DataType, ##__VA_ARGS__>(); }); // This static bool is useful for debugging, but also is the only way the compiler will let us call this function outside of an expression.
+	static_assert(::Metasound::Frontend::TMetasoundDataTypeRegistration<DataType>::bCanRegister, CANNOT_REGISTER_METASOUND_DATA_TYPE_ASSERT_STRING(DataType)); \
+	template<> const bool ::Metasound::Frontend::TMetasoundDataTypeRegistration<DataType>::bSuccessfullyRegistered = ::Metasound::Frontend::INodeClassRegistry::Get()->EnqueueInitCommand([](){ ::Metasound::Frontend::RegisterDataType<DataType, ##__VA_ARGS__>(); }); // This static bool is useful for debugging, but also is the only way the compiler will let us call this function outside of an expression.
 
 // This should be used to expose a datatype as a potential input or output for a metasound graph.
 // The first argument to the macro is the class to expose.

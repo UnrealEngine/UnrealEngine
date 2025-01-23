@@ -92,6 +92,32 @@ namespace Metasound
 				{Invalid, EMetasoundFrontendClassType::Invalid}
 			};
 		}
+
+		EMetasoundFrontendVertexAccessType CoreVertexAccessTypeToFrontendVertexAccessType(Metasound::EVertexAccessType InAccessType)
+		{
+			switch (InAccessType)
+			{
+				case EVertexAccessType::Value:
+					return EMetasoundFrontendVertexAccessType::Value;
+
+				case EVertexAccessType::Reference:
+				default:
+					return EMetasoundFrontendVertexAccessType::Reference;
+			}
+		}
+
+		EVertexAccessType FrontendVertexAccessTypeToCoreVertexAccessType(EMetasoundFrontendVertexAccessType InAccessType)
+		{
+			switch (InAccessType)
+			{
+				case EMetasoundFrontendVertexAccessType::Value:
+					return EVertexAccessType::Value;
+
+				case EMetasoundFrontendVertexAccessType::Reference:
+				default:
+					return EVertexAccessType::Reference;
+			}
+		}
 	} // namespace Frontend
 
 	namespace DocumentPrivate
@@ -149,18 +175,6 @@ namespace Metasound
 			return false;
 		}
 
-		EMetasoundFrontendVertexAccessType CoreVertexAccessTypeToFrontendVertexAccessType(Metasound::EVertexAccessType InAccessType)
-		{
-			switch (InAccessType)
-			{
-				case EVertexAccessType::Value:
-					return EMetasoundFrontendVertexAccessType::Value;
-
-				case EVertexAccessType::Reference:
-				default:
-					return EMetasoundFrontendVertexAccessType::Reference;
-			}
-		}
 
 		FName ResolveMemberDataType(FName DataType, EAudioParameterType ParamType)
 		{
@@ -526,7 +540,7 @@ FMetasoundFrontendClassInterface FMetasoundFrontendClassInterface::GenerateClass
 			FMetasoundFrontendClassInput ClassInput;
 			ClassInput.Name = InputVertex.VertexName;
 			ClassInput.TypeName = InputVertex.DataTypeName;
-			ClassInput.AccessType = Metasound::DocumentPrivate::CoreVertexAccessTypeToFrontendVertexAccessType(InputVertex.AccessType);
+			ClassInput.AccessType = CoreVertexAccessTypeToFrontendVertexAccessType(InputVertex.AccessType);
 			ClassInput.VertexID = FClassIDGenerator::Get().CreateInputID(ClassInput);
 
 #if WITH_EDITOR
@@ -581,7 +595,7 @@ FMetasoundFrontendClassInterface FMetasoundFrontendClassInterface::GenerateClass
 
 			ClassOutput.Name = OutputVertex.VertexName;
 			ClassOutput.TypeName = OutputVertex.DataTypeName;
-			ClassOutput.AccessType = Metasound::DocumentPrivate::CoreVertexAccessTypeToFrontendVertexAccessType(OutputVertex.AccessType);
+			ClassOutput.AccessType = CoreVertexAccessTypeToFrontendVertexAccessType(OutputVertex.AccessType);
 			ClassOutput.VertexID = FClassIDGenerator::Get().CreateOutputID(ClassOutput);
 #if WITH_EDITOR
 			const FDataVertexMetadata& VertexMetadata = OutputVertex.Metadata;

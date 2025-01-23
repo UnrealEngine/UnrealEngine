@@ -16,6 +16,17 @@ namespace Metasound
 	extern const FString METASOUNDGRAPHCORE_API PluginAuthor;
 	extern const FText METASOUNDGRAPHCORE_API PluginNodeMissingPrompt;
 
+	/** Data used to construct a Node. */
+	struct METASOUNDGRAPHCORE_API FNodeData
+	{
+		FNodeData() = default;
+		FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface);
+
+		FName Name;
+		FGuid ID;
+		FVertexInterface Interface;
+	};
+
 	/**
 	 * Node style data
 	 */
@@ -65,14 +76,6 @@ namespace Metasound
 
 		/** The full name of the Node formatted Namespace.Name and optionally appended with .Variant if valid */
 		const FString ToString() const;
-
-		/** Namespace and name of the node class. */
-		UE_DEPRECATED(5.4, "Use FormatScopedName functions to generate")
-		const FName GetScopedName() const;
-
-		/** Namespace, name and variant of the node class. */
-		UE_DEPRECATED(5.4, "Use FormatFullName functions to generate")
-		const FName GetFullName() const;
 
 		/** Whether or not this instance of a node class name is a valid name.*/
 		bool IsValid() const;
@@ -168,7 +171,8 @@ namespace Metasound
 			 *
 			 * @return True on success, false otherwise.
 			 */
-			virtual bool SetVertexInterface(const FVertexInterface& InInterface) = 0;
+			UE_DEPRECATED(5.6, "INodeBase will not expose dynamic FVertexInterface operations")
+			virtual bool SetVertexInterface(const FVertexInterface& InInterface) { return false; }
 
 			/** Expresses whether a specific vertex interface is supported.
 			 *
@@ -176,7 +180,8 @@ namespace Metasound
 			 *
 			 * @return True if the interface is supported, false otherwise. 
 			 */
-			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const = 0;
+			UE_DEPRECATED(5.6, "INodeBase will not expose dynamic FVertexInterface operations")
+			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const { return false; }
 	};
 
 	// Forward declare
@@ -204,12 +209,6 @@ namespace Metasound
 
 			/** Return a reference to the default operator factory. */
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const = 0;
-
-			/* Future implementations may support additional factory types and interfaces
-				virtual bool DoesSupportOperatorFactory(const FString& InFractoryName) const = 0;
-				virtual IOperatorFactory* GetOperatorFactory(const FString& InFactoryName) = 0;
-				virtual ISpecialFactory* GetSpecialFactory() { return nullptr; }
-			*/
 	};
 
 	/** FOutputDataSource describes the source of data which is produced within

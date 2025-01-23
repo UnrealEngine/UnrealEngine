@@ -176,16 +176,22 @@ namespace Metasound::Frontend
 				return Graph->GetVertexInterface();
 			}
 
+			UE_DEPRECATED(5.6, "Mutable vertex interfaces are no longer part of the node interface.")
 			virtual bool SetVertexInterface(const FVertexInterface& InInterface) override
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				// Cannot set vertex interface because of const reference to IGraph
 				// Return true if the supplied interface is the same as the existing interface.
 				return Graph->GetVertexInterface() == InInterface;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
+			UE_DEPRECATED(5.6, "Mutable vertex interfaces are no longer part of the node interface.")
 			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				return Graph->IsVertexInterfaceSupported(InInterface);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override
@@ -236,10 +242,6 @@ namespace Metasound::Frontend
 				}
 			}
 
-			virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&&) const override { return nullptr; }
-			virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&&) const override { return nullptr; }
-			virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexWithLiteralNodeConstructorParams&&) const override { return nullptr; }
-
 			virtual const FMetasoundFrontendClass& GetFrontendClass() const override
 			{
 				return FrontendClass;
@@ -262,11 +264,108 @@ namespace Metasound::Frontend
 			FNodeClassInfo ClassInfo;
 			TSharedPtr<const IGraph> Graph;
 		};
+
+		// This method is here to support back compatability for node registration.
+		// Originally, nodes did not take in a FVertexInterface on construction,
+		// but with the introduction of node configuration in 5.6, they now do take
+		// in a FVertexInterface. 
+		FDataVertexMetadata CreateVertexMetadata(const FMetasoundFrontendClassVertex& InClassVertex)
+		{
+#if WITH_EDITORONLY_DATA
+			return FDataVertexMetadata{InClassVertex.Metadata.GetDescription(), InClassVertex.Metadata.GetDisplayName(), InClassVertex.Metadata.bIsAdvancedDisplay};
+#else
+			return {};
+#endif
+		}
+
+		// This method is here to support back compatability for node registration.
+		// Originally, nodes did not take in a FVertexInterface on construction,
+		// but with the introduction of node configuration in 5.6, they now do take
+		// in a FVertexInterface. 
+		FVertexInterface CreateVertexInterfaceFromClass(const FMetasoundFrontendClass& InNodeClass)
+		{
+			FVertexInterface Interface;
+
+			FInputVertexInterface& Inputs = Interface.GetInputInterface();
+			for (const FMetasoundFrontendClassInput& ClassInput : InNodeClass.Interface.Inputs)
+			{
+				const FMetasoundFrontendLiteral* DefaultLiteral = ClassInput.FindConstDefault(::Metasound::Frontend::DefaultPageID);
+				if (DefaultLiteral)
+				{
+					EMetasoundFrontendLiteralType LiteralType = DefaultLiteral->GetType();
+					if ((EMetasoundFrontendLiteralType::UObject == LiteralType) || (EMetasoundFrontendLiteralType::UObjectArray == LiteralType))
+					{
+						UE_LOG(LogMetaSound, Warning, TEXT("Ignoring default literal set on vertex %s of node %s. Please update construct of node to use FNodeData"), *ClassInput.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString());
+						DefaultLiteral = nullptr; 
+					}
+				}
+
+				if (DefaultLiteral)
+				{
+					Inputs.Add(
+						FInputDataVertex
+						{
+							ClassInput.Name, 
+							ClassInput.TypeName, 
+							CreateVertexMetadata(ClassInput),
+							FrontendVertexAccessTypeToCoreVertexAccessType(ClassInput.AccessType),
+							DefaultLiteral->ToLiteralNoProxy()
+						});
+				}
+				else
+				{
+					Inputs.Add(
+						FInputDataVertex
+						{
+							ClassInput.Name, 
+							ClassInput.TypeName, 
+							CreateVertexMetadata(ClassInput),
+							FrontendVertexAccessTypeToCoreVertexAccessType(ClassInput.AccessType)
+						});
+				}
+			}
+
+			FOutputVertexInterface& Outputs = Interface.GetOutputInterface();
+			for (const FMetasoundFrontendClassOutput& ClassOutput : InNodeClass.Interface.Outputs)
+			{
+				Outputs.Add(
+					FOutputDataVertex
+					{
+						ClassOutput.Name, 
+						ClassOutput.TypeName, 
+						CreateVertexMetadata(ClassOutput),
+						FrontendVertexAccessTypeToCoreVertexAccessType(ClassOutput.AccessType)
+					});
+			}
+
+			FEnvironmentVertexInterface& Environments = Interface.GetEnvironmentInterface();
+			for (const FMetasoundFrontendClassEnvironmentVariable& ClassEnvironment : InNodeClass.Interface.Environment)
+			{
+				Environments.Add(FEnvironmentVertex{ ClassEnvironment.Name, FText::GetEmpty() });
+			}
+
+			return Interface;
+		}
 	} // namespace RegistryPrivate
+	  
+	TUniquePtr<INode> INodeClassRegistryEntry::CreateNode(FNodeData InNodeData) const
+	{
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+		static bool bDidLogError = false;
 
+		if (!bDidLogError)
+		{
+			bDidLogError = true;
 
-
-
+			FNodeClassInfo ClassInfo = GetClassInfo();
+			UE_LOG(LogMetaSound, Warning, TEXT("Use of deprecated code path for node registration. First occurrence on node %s (asset path: %s). Please implement INodeClassRegistryEntry::CreateNode(FNodeData) const"), *ClassInfo.ClassName.ToString(), *ClassInfo.AssetPath.ToString());
+		}
+#endif
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Use old path for node creation. 
+		return CreateNode(FNodeInitData{InNodeData.Name, InNodeData.ID});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FNodeClassRegistryTransaction::FTimeType InTimestamp)
 	: Type(InType)
@@ -476,9 +575,17 @@ namespace Metasound::Frontend
 	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData& InInitData) const
 	{
 		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InInitData](const INodeClassRegistryEntry& Entry)
+		auto CreateNodeLambda = [&Node, &InInitData](const INodeClassRegistryEntry& Entry) mutable
 		{ 
-			Node = Entry.CreateNode(InInitData); 
+			const FMetasoundFrontendClass& FrontendClass = Entry.GetFrontendClass();
+
+			FNodeData NodeData
+			{
+				InInitData.InstanceName,
+				InInitData.InstanceID,
+				RegistryPrivate::CreateVertexInterfaceFromClass(FrontendClass) // This is an attempt to maintain backwards compatibility. It creates an FVertexInterface from the class definition because none was provided. 
+			};
+			Node = Entry.CreateNode(MoveTemp(NodeData)); 
 		};
 
 		if (!AccessNodeEntryThreadSafe(InKey, CreateNodeLambda))
@@ -491,48 +598,18 @@ namespace Metasound::Frontend
 		return MoveTemp(Node);
 	}
 
-	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, FDefaultLiteralNodeConstructorParams&& InParams) const
+	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FNodeData InNodeData) const
 	{
 		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InParams](const INodeClassRegistryEntry& Entry)
+		auto CreateNodeLambda = [&Node, &InNodeData](const INodeClassRegistryEntry& Entry) mutable
 		{ 
-			Node = Entry.CreateNode(MoveTemp(InParams)); 
+			Node = Entry.CreateNode(MoveTemp(InNodeData)); 
 		};
 
 		if (!AccessNodeEntryThreadSafe(InKey, CreateNodeLambda))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not find node [RegistryKey:%s]"), *InKey.ToString());
-		}
-
-		return MoveTemp(Node);
-	}
-
-	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, FDefaultNamedVertexNodeConstructorParams&& InParams) const
-	{
-		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InParams](const INodeClassRegistryEntry& Entry) 
-		{ 
-			Node = Entry.CreateNode(MoveTemp(InParams)); 
-		};
-
-		if (!AccessNodeEntryThreadSafe(InKey, CreateNodeLambda))
-		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not find node [RegistryKey:%s]"), *InKey.ToString());
-		}
-
-		return MoveTemp(Node);
-	}
-
-	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, FDefaultNamedVertexWithLiteralNodeConstructorParams&& InParams) const
-	{
-		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InParams](const INodeClassRegistryEntry& Entry)
-		{ 
-			Node = Entry.CreateNode(MoveTemp(InParams));
-		};
-
-		if (!AccessNodeEntryThreadSafe(InKey, CreateNodeLambda))
-		{
+			// Creation of external nodes can rely on assets being unavailable due to errors in loading order, asset(s)
+			// missing, etc. 
 			UE_LOG(LogMetaSound, Error, TEXT("Could not find node [RegistryKey:%s]"), *InKey.ToString());
 		}
 
@@ -573,7 +650,7 @@ namespace Metasound::Frontend
 		if (!RegistryKey.IsValid())
 		{
 			// Do not attempt to build and register a MetaSound with an invalid registry key
-			UE_LOG(LogMetaSound, Warning, TEXT("Registry key is invalid when attemping to register graph for asset %s"), *AssetPath.ToString());
+			UE_LOG(LogMetaSound, Warning, TEXT("Registry key is invalid when attempting to register graph for asset %s"), *AssetPath.ToString());
 			return RegistryKey;
 		}
 

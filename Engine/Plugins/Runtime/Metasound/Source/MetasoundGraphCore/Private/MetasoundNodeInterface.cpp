@@ -4,6 +4,13 @@
 
 namespace Metasound
 {
+	FNodeData::FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface)
+	: Name(InName)
+	, ID(InID)
+	, Interface(MoveTemp(InInterface))
+	{
+	}
+
 	const FString PluginAuthor = TEXT("Epic Games, Inc.");
 #if WITH_EDITOR
 	const FText PluginNodeMissingPrompt = NSLOCTEXT("MetasoundGraphCore", "Metasound_DefaultMissingNodePrompt", "The node was likely removed, renamed, or the Metasound plugin is not loaded.");
@@ -48,18 +55,6 @@ namespace Metasound
 		FNameBuilder Builder;
 		FormatFullName(Builder, Namespace, Name, Variant);
 		return *Builder;
-	}
-
-	/** Namespace and name of the node class. */
-	const FName FNodeClassName::GetScopedName() const
-	{
-		return FormatScopedName(Namespace, Name);
-	}
-
-	/** Namespace, name and variant of the node class. */
-	const FName FNodeClassName::GetFullName() const
-	{
-		return FormatFullName(Namespace, Name, Variant);
 	}
 
 	FName FNodeClassName::FormatFullName(const FName& InNamespace, const FName& InName, const FName& InVariant)

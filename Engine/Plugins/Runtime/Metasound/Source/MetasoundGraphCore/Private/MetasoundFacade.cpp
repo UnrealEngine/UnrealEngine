@@ -14,21 +14,6 @@ namespace Metasound
 		return CreateFunc(InParams, OutResults);
 	}
 
-	const FVertexInterface& FNodeFacade::GetVertexInterface() const
-	{
-		return VertexInterface;
-	}
-
-	bool FNodeFacade::SetVertexInterface(const FVertexInterface& InInterface)
-	{
-		return InInterface == VertexInterface;
-	}
-
-	bool FNodeFacade::IsVertexInterfaceSupported(const FVertexInterface& InInterface) const
-	{
-		return InInterface == VertexInterface;
-	}
-
 	/** Return a reference to the default operator factory. */
 	FOperatorFactorySharedRef FNodeFacade::GetDefaultOperatorFactory() const
 	{
