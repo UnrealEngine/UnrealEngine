@@ -3809,6 +3809,16 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta = (Keywords = "construct build", NativeMakeFunc), Category = "Math|Random")
 	static ENGINE_API FRandomStream MakeRandomStream(int32 InitialSeed);
 
+	/**
+	 * Makes a random stream that will generate deterministic values, optionally grouping outputs within cells on a grid
+	 * 
+	 * @param Location			The input location to return the stream for
+	 * @param DistanceInterval	If non-zero, the grid size for which all locations within a grid cell will return the same random stream
+	 * @param bIncludeZ			Whether to factor in the Z-coordinate of the input location
+	 */
+	UFUNCTION(BlueprintPure, Category = "Math|Random", meta = (NativeMakeFunc))
+	static ENGINE_API FRandomStream MakeRandomStreamFromLocation(const FVector& Location, float DistanceInterval = 200.f, bool bIncludeZ = false);
+
 	/** Breaks apart a random number generator */
 	UFUNCTION(BlueprintPure, Category = "Math|Random", meta = (NativeBreakFunc))
 	static ENGINE_API void BreakRandomStream(const FRandomStream& InRandomStream, int32& InitialSeed);

@@ -1417,6 +1417,35 @@ FRandomStream UKismetMathLibrary::MakeRandomStream(int32 InitialSeed)
 	return FRandomStream(InitialSeed);
 }
 
+FRandomStream UKismetMathLibrary::MakeRandomStreamFromLocation(const FVector& Location, float DistanceInterval, bool bIncludeZ)
+{
+	uint32 Seed = GetTypeHash(DistanceInterval);
+	if (FMath::IsNearlyZero(DistanceInterval))
+	{
+		Seed = HashCombine(Seed, GetTypeHash(Location.X));
+		Seed = HashCombine(Seed, GetTypeHash(Location.Y));
+		if (bIncludeZ)
+		{
+			Seed = HashCombine(Seed, GetTypeHash(Location.Z));
+		}
+	}
+	else
+	{
+		FVector GridLocation = Location / DistanceInterval;
+		const int32 X = static_cast<int32>(GridLocation.X);
+		const int32 Y = static_cast<int32>(GridLocation.Y);
+		Seed = HashCombine(Seed, GetTypeHash(X));
+		Seed = HashCombine(Seed, GetTypeHash(Y));
+		if (bIncludeZ)
+		{
+			const int32 Z = static_cast<int32>(GridLocation.Z);
+			Seed = HashCombine(Seed, GetTypeHash(Z));
+		}
+	}
+
+	return FRandomStream(Seed);
+}
+
 FVector UKismetMathLibrary::RandomUnitVectorInConeInRadiansFromStream(const FRandomStream& Stream, const FVector& ConeDir, float ConeHalfAngleInRadians)
 {
 	return Stream.VRandCone(ConeDir, ConeHalfAngleInRadians);
