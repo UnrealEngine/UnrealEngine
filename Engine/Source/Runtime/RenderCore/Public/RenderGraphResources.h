@@ -352,28 +352,6 @@ protected:
 		External
 	};
 
-	struct FAccessModeState
-	{
-		bool IsExternalAccess() const { return ActiveMode == EAccessMode::External; }
-
-		FAccessModeState()
-			: Pipelines(ERHIPipeline::None)
-			, Mode(EAccessMode::Internal)
-			, bLocked(0)
-			, bQueued(0)
-		{}
-
-		ERHIAccess			Access = ERHIAccess::None;
-		ERHIPipeline		Pipelines : 2;
-		EAccessMode			Mode : 1;
-		uint8				bLocked : 1;
-		uint8				bQueued : 1;
-
-		/** The actual access mode replayed on the setup pass timeline. */
-		EAccessMode ActiveMode = EAccessMode::Internal;
-
-	} AccessModeState;
-
 	/** Whether this is an externally registered resource. */
 	uint8 bExternal : 1;
 
@@ -412,6 +390,28 @@ protected:
 
 	/** Whether this resource is allowed to be both transient and extracted. */
 	ETransientExtractionHint TransientExtractionHint;
+
+	struct FAccessModeState
+	{
+		bool IsExternalAccess() const { return ActiveMode == EAccessMode::External; }
+
+		FAccessModeState()
+			: Pipelines(ERHIPipeline::None)
+			, Mode(EAccessMode::Internal)
+			, bLocked(0)
+			, bQueued(0)
+		{}
+
+		ERHIAccess			Access = ERHIAccess::None;
+		ERHIPipeline		Pipelines : 2;
+		EAccessMode			Mode : 1;
+		uint8				bLocked : 1;
+		uint8				bQueued : 1;
+
+		/** The actual access mode replayed on the setup pass timeline. */
+		EAccessMode ActiveMode = EAccessMode::Internal;
+
+	} AccessModeState;
 
 	FRDGPassHandle AcquirePass;
 	FRDGPassHandle DiscardPass;
@@ -459,8 +459,8 @@ private:
 #endif
 
 #if RDG_ENABLE_TRACE
-	uint32 TraceOrder = 0;
 	TArray<FRDGPassHandle, FRDGArrayAllocator> TracePasses;
+	uint32 TraceOrder = 0;
 #endif
 
 	friend bool IsExtendedLifetimeResource(FRDGViewableResource*);
@@ -636,9 +636,6 @@ private:
 
 	/** The assigned render target to use during execution. Never reset. */
 	IPooledRenderTarget* RenderTarget = nullptr;
-
-	/** The assigned pooled texture to use during execution. Never reset. */
-	FRDGPooledTexture* PooledTexture = nullptr;
 
 	/** The assigned transient texture to use during execution. Never reset. */
 	FRHITransientTexture* TransientTexture = nullptr;
@@ -1351,7 +1348,7 @@ public:
 
 private:
 	RENDERCORE_API FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags);
-	RENDERCORE_API FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags, FRDGBufferNumElementsCallback&& InNumElementsCallback);
+	RENDERCORE_API FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags, FRDGBufferNumElementsCallback* InNumElementsCallback);
 
 	/** Finalizes any pending field of the buffer descriptor. */
 	RENDERCORE_API void FinalizeDesc();
@@ -1384,7 +1381,7 @@ private:
 	FRDGProducerStatesByPipeline LastProducer;
 
 	/** Optional callback to supply NumElements after the creation of this FRDGBuffer. */
-	FRDGBufferNumElementsCallback NumElementsCallback;
+	FRDGBufferNumElementsCallback* NumElementsCallback = nullptr;
 
 	/** Optional reserved resource commit size to apply on the first resource transition. */
 	uint64 PendingCommitSize = 0;

@@ -84,14 +84,15 @@ inline FRDGBufferRef FRDGBuilder::CreateBuffer(
 inline FRDGBufferRef FRDGBuilder::CreateBuffer(
 	const FRDGBufferDesc& Desc,
 	const TCHAR* Name,
-	FRDGBufferNumElementsCallback&& NumElementsCallback,
+	FRDGBufferNumElementsCallback&& InNumElementsCallback,
 	ERDGBufferFlags Flags)
 {
 	// RDG no longer supports the legacy transient resource API.
 	FRDGBufferDesc OverrideDesc = Desc;
 
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCreateBuffer(Desc, Name, Flags));
-	FRDGBufferRef Buffer = Buffers.Allocate(Allocators.Root, Name, OverrideDesc, Flags, MoveTemp(NumElementsCallback));
+	FRDGBufferNumElementsCallback* NumElementsCallback = InNumElementsCallback ? Allocators.Root.AllocNoDestruct<FRDGBufferNumElementsCallback>(MoveTemp(InNumElementsCallback)) : nullptr;
+	FRDGBufferRef Buffer = Buffers.Allocate(Allocators.Root, Name, OverrideDesc, Flags, NumElementsCallback);
 	NumElementsCallbackBuffers.Emplace(Buffer);
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCreateBuffer(Buffer));
 	IF_RDG_ENABLE_TRACE(Trace.AddResource(Buffer));

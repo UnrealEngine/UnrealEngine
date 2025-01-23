@@ -34,10 +34,10 @@ FRDGBuffer::FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBu
 {
 }
 
-FRDGBuffer::FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags, FRDGBufferNumElementsCallback&& InNumElementsCallback)
+FRDGBuffer::FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags, FRDGBufferNumElementsCallback* InNumElementsCallback)
 	: FRDGBuffer(InName, InDesc, InFlags)
 {
-	NumElementsCallback = MoveTemp(InNumElementsCallback);
+	NumElementsCallback = InNumElementsCallback;
 }
 
 FRDGViewableResource::FRDGViewableResource(const TCHAR* InName, const ERDGViewableResourceType InType, bool bSkipTracking, bool bInSplitFirstTransition)
@@ -219,7 +219,8 @@ void FRDGBuffer::FinalizeDesc()
 {
 	if (NumElementsCallback)
 	{
-		Desc.NumElements = FMath::Max(NumElementsCallback(), 1u);
-		NumElementsCallback = {};
+		Desc.NumElements = FMath::Max((*NumElementsCallback)(), 1u);
+		*NumElementsCallback = {};
+		NumElementsCallback = nullptr;
 	}
 }

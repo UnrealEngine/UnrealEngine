@@ -341,12 +341,16 @@ FRDGBarrierBatchBegin& FRDGPass::GetPrologueBarriersToBegin(FRDGAllocator& Alloc
 
 FRDGBarrierBatchBegin& FRDGPass::GetEpilogueBarriersToBeginForGraphics(FRDGAllocator& Allocator, FRDGTransitionCreateQueue& CreateQueue)
 {
-	if (!EpilogueBarriersToBeginForGraphics.IsTransitionNeeded())
+	if (!EpilogueBarriersToBeginForGraphics)
 	{
-		EpilogueBarriersToBeginForGraphics.Reserve(TextureStates.Num() + BufferStates.Num());
-		CreateQueue.Emplace(&EpilogueBarriersToBeginForGraphics);
+		EpilogueBarriersToBeginForGraphics = Allocator.AllocNoDestruct<FRDGBarrierBatchBegin>(Pipeline, ERHIPipeline::Graphics, GetEpilogueBarriersToBeginDebugName(ERHIPipeline::Graphics), this);
+		if (!EpilogueBarriersToBeginForGraphics->IsTransitionNeeded())
+		{
+			EpilogueBarriersToBeginForGraphics->Reserve(NumTransitionsToReserve);
+			CreateQueue.Emplace(EpilogueBarriersToBeginForGraphics);
+		}
 	}
-	return EpilogueBarriersToBeginForGraphics;
+	return *EpilogueBarriersToBeginForGraphics;
 }
 
 FRDGBarrierBatchBegin& FRDGPass::GetEpilogueBarriersToBeginForAsyncCompute(FRDGAllocator& Allocator, FRDGTransitionCreateQueue& CreateQueue)
@@ -371,7 +375,11 @@ FRDGBarrierBatchBegin& FRDGPass::GetEpilogueBarriersToBeginForAll(FRDGAllocator&
 
 FRDGBarrierBatchEnd& FRDGPass::GetPrologueBarriersToEnd(FRDGAllocator& Allocator)
 {
-	return PrologueBarriersToEnd;
+	if (!PrologueBarriersToEnd)
+	{
+		PrologueBarriersToEnd = Allocator.AllocNoDestruct<FRDGBarrierBatchEnd>(this, ERDGBarrierLocation::Prologue);
+	}
+	return *PrologueBarriersToEnd;
 }
 
 FRDGBarrierBatchEnd& FRDGPass::GetEpilogueBarriersToEnd(FRDGAllocator& Allocator)
@@ -393,8 +401,6 @@ FRDGPass::FRDGPass(
 	, Flags(InFlags)
 	, TaskMode(InTaskMode)
 	, Pipeline(EnumHasAnyFlags(Flags, ERDGPassFlags::AsyncCompute) ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics)
-	, PrologueBarriersToEnd(this, ERDGBarrierLocation::Prologue)
-	, EpilogueBarriersToBeginForGraphics(Pipeline, ERHIPipeline::Graphics, GetEpilogueBarriersToBeginDebugName(ERHIPipeline::Graphics), this)
 {}
 
 #if RDG_ENABLE_DEBUG

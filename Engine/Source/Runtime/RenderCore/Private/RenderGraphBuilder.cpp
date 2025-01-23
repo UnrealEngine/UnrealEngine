@@ -1795,7 +1795,7 @@ void FRDGBuilder::Execute()
 			ActivePooledBuffers.Reserve(NumPooledBuffers);
 			EpilogueResourceAccesses.Reserve(NumTextures + NumBuffers);
 
-			ProloguePass->EpilogueBarriersToBeginForGraphics.Reserve(NumPooledBuffers + NumPooledTextures);
+			ProloguePass->NumTransitionsToReserve = NumPooledBuffers + NumPooledTextures;
 		}
 
 		const UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
@@ -3373,7 +3373,10 @@ void FRDGBuilder::ExecutePassPrologue(FRHIComputeCommandList& RHICmdListPass, FR
 		Pass->PrologueBarriersToBegin->Submit(RHICmdListPass, PassPipeline);
 	}
 
-	Pass->PrologueBarriersToEnd.Submit(RHICmdListPass, PassPipeline);
+	if (Pass->PrologueBarriersToEnd)
+	{
+		Pass->PrologueBarriersToEnd->Submit(RHICmdListPass, PassPipeline);
+	}
 
 	if (EnumHasAnyFlags(PassFlags, ERDGPassFlags::Raster))
 	{
@@ -3403,7 +3406,10 @@ void FRDGBuilder::ExecutePassEpilogue(FRHIComputeCommandList& RHICmdListPass, FR
 
 	FRDGTransitionQueue Transitions;
 
-	Pass->EpilogueBarriersToBeginForGraphics.Submit(RHICmdListPass, PassPipeline, Transitions);
+	if (Pass->EpilogueBarriersToBeginForGraphics)
+	{
+		Pass->EpilogueBarriersToBeginForGraphics->Submit(RHICmdListPass, PassPipeline, Transitions);
+	}
 
 	if (Pass->EpilogueBarriersToBeginForAsyncCompute)
 	{
@@ -3462,13 +3468,19 @@ void FRDGBuilder::ExecuteSerialPass(FRHIComputeCommandList& RHICmdListPass, FRDG
 		BarrierValidation.ValidateBarrierBatchBegin(Pass, *Pass->PrologueBarriersToBegin);
 	}
 
-	BarrierValidation.ValidateBarrierBatchEnd(Pass, Pass->PrologueBarriersToEnd);
+	if (Pass->PrologueBarriersToEnd)
+	{
+		BarrierValidation.ValidateBarrierBatchEnd(Pass, *Pass->PrologueBarriersToEnd);
+	}
 #endif
 
 	ExecutePass(RHICmdListPass, Pass);
 
 #if RDG_ENABLE_DEBUG
-	BarrierValidation.ValidateBarrierBatchBegin(Pass, Pass->EpilogueBarriersToBeginForGraphics);
+	if (Pass->EpilogueBarriersToBeginForGraphics)
+	{
+		BarrierValidation.ValidateBarrierBatchBegin(Pass, *Pass->EpilogueBarriersToBeginForGraphics);
+	}
 
 	if (Pass->EpilogueBarriersToBeginForAsyncCompute)
 	{
@@ -3706,6 +3718,11 @@ void FRDGBuilder::CompilePassBarriers()
 		if (Pass->bCulled)
 		{
 			continue;
+		}
+
+		if (!Pass->NumTransitionsToReserve)
+		{
+			Pass->NumTransitionsToReserve = Pass->TextureStates.Num() + Pass->BufferStates.Num();
 		}
 
 		const ERHIPipeline PassPipeline = Pass->Pipeline;
@@ -4555,7 +4572,6 @@ void FRDGBuilder::SetPooledTextureRHI(FRDGTexture* Texture, FRDGPooledTexture* P
 	check(!Texture->ResourceRHI);
 
 	Texture->SetRHI(PooledTexture->GetRHI());
-	Texture->PooledTexture = PooledTexture;
 	Texture->ViewCache = &PooledTexture->ViewCache;
 
 	FRDGTexture*& Owner = *PooledTextureOwnershipMap.FindOrAdd(PooledTexture, nullptr);

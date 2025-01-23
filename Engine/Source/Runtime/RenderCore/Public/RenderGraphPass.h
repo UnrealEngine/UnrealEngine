@@ -483,6 +483,9 @@ protected:
 	FRDGPassHandle PrologueBarrierPass;
 	FRDGPassHandle EpilogueBarrierPass;
 
+	/** Number of transitions to reserve. Basically an estimate of the number of textures / buffers. */
+	uint32 NumTransitionsToReserve = 0;
+
 	/** Lists of producer passes and the full list of cross-pipeline consumer passes. */
 	TArray<FRDGPassHandle, FRDGArrayAllocator> CrossPipelineConsumers;
 	TArray<FRDGPass*, FRDGArrayAllocator> Producers;
@@ -546,8 +549,8 @@ protected:
 
 	/** Split-barrier batches at various points of execution of the pass. */
 	FRDGBarrierBatchBegin* PrologueBarriersToBegin = nullptr;
-	FRDGBarrierBatchEnd PrologueBarriersToEnd;
-	FRDGBarrierBatchBegin EpilogueBarriersToBeginForGraphics;
+	FRDGBarrierBatchEnd* PrologueBarriersToEnd = nullptr;
+	FRDGBarrierBatchBegin* EpilogueBarriersToBeginForGraphics = nullptr;
 	FRDGBarrierBatchBegin* EpilogueBarriersToBeginForAsyncCompute = nullptr;
 	FRDGBarrierBatchBegin* EpilogueBarriersToBeginForAll = nullptr;
 	TArray<FRDGBarrierBatchBegin*, FRDGArrayAllocator> SharedEpilogueBarriersToBegin;

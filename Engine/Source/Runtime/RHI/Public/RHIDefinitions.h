@@ -1391,7 +1391,7 @@ enum class ERHITransitionCreateFlags
 
 ENUM_CLASS_FLAGS(ERHITransitionCreateFlags);
 
-enum class EResourceTransitionFlags
+enum class EResourceTransitionFlags : uint8
 {
 	None                = 0,
 

@@ -761,7 +761,7 @@ using FRDGTextureBitArray = TRDGHandleBitArray<FRDGTextureHandle>;
 
 using FRDGBufferHandle = TRDGHandle<FRDGBuffer, uint32>;
 using FRDGBufferReservedCommitHandle = TRDGHandle<FRDGBuffer, uint16>;
-using FRDGBufferRegistry = TRDGHandleRegistry<FRDGBufferHandle, ERDGHandleRegistryDestructPolicy::Registry>;
+using FRDGBufferRegistry = TRDGHandleRegistry<FRDGBufferHandle, ERDGHandleRegistryDestructPolicy::Never>;
 using FRDGBufferBitArray = TRDGHandleBitArray<FRDGBufferHandle>;
 
 class FRDGBufferPool;

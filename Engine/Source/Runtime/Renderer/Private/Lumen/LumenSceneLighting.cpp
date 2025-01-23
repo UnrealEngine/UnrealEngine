@@ -296,6 +296,8 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 			ComputePassFlags);
 
 		LumenSceneData.bFinalLightingAtlasContentsValid = true;
+
+		GraphBuilder.FlushSetupQueue();
 	}
 }
 
