@@ -21,7 +21,7 @@ struct FKeyEvent;
 struct FToolMenuEntryStyle
 {
 	/** The StyleSet used to create the calling widget. Default is auto-calculated or derived from elsewhere */
-	TOptional<const class ISlateStyle*> StyleSet = nullptr;
+	TOptional<const class ISlateStyle*> StyleSet;
 
 	/** The name of the style (within the StyleSet) to use to create the calling widget. Default is auto-calculated or derived from elsewhere */
 	TOptional<FName> StyleName;

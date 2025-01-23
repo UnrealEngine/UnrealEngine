@@ -549,7 +549,9 @@ TArray<UToolMenu*> UToolMenus::CollectHierarchy(const FName InName, const TMap<F
 void UToolMenus::ApplyStyleToBuilder(FMenuBuilder& InBuilder, const FToolMenuEntryStyle& InStyle)
 {
 	const ISlateStyle* StyleSet = InBuilder.GetStyleSet();
-	if (!StyleSet && InStyle.StyleSet.IsSet())
+
+	// If specified, the provided StyleSet always overrides that specified in the builder
+	if (InStyle.StyleSet.IsSet())
 	{
 		StyleSet = InStyle.StyleSet.GetValue();
 	}

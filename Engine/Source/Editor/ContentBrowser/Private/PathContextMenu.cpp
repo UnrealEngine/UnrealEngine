@@ -137,7 +137,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 				// New Asset (submenu)
 				if (Context->bCanBeModified)
 				{
-					Section.AddSubMenu(
+					FToolMenuEntry& NewAssetEntry = Section.AddSubMenu(
 						"NewAsset",
 						LOCTEXT("AddImportLabel", "Add/Import Content"),
 						NewAssetToolTip,
@@ -147,6 +147,8 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 						false,
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import")
 					);
+
+					NewAssetEntry.SubMenuData.Style.StyleSet = &UE::ContentBrowser::Private::FContentBrowserStyle::Get();
 				}
 			}
 
