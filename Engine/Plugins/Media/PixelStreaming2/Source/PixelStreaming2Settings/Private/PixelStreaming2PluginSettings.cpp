@@ -58,39 +58,6 @@ namespace
 		}
 	}
 
-	static void VerifyCodecPreferenceSettings(UPixelStreaming2PluginSettings* This, FProperty* Property, IConsoleVariable* CVar, const FString& Value = TEXT(""))
-	{
-		TArray<FString> ValidStringArray;
-
-		if (Value != "")
-		{
-			TArray<FString> StringArray;
-			Value.ParseIntoArray(StringArray, TEXT(","));
-
-			for (const FString& CodecString : StringArray)
-			{
-				if (StaticEnum<EVideoCodec>()->GetIndexByNameString(CodecString) == INDEX_NONE)
-				{
-					UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Invalid value {0} received for enum of type {1}", CodecString, StaticEnum<EVideoCodec>()->GetName());
-					continue;
-				}
-
-				ValidStringArray.Add(CodecString);
-			}
-		}
-		else
-		{
-			FArrayProperty*		ArrayProperty = CastField<FArrayProperty>(Property);
-			TArray<EVideoCodec> CodecArray = *ArrayProperty->ContainerPtrToValuePtr<TArray<EVideoCodec>>(This);
-			for (EVideoCodec Codec : CodecArray)
-			{
-				ValidStringArray.Add(UE::PixelStreaming2::GetCVarStringFromEnum(Codec));
-			}
-		}
-
-		CVar->Set(*FString::Join(ValidStringArray, TEXT(",")), ECVF_SetByConsole);
-	}
-
 	FString ConsoleVariableToCommandArgValue(const FString InCVarName)
 	{
 		// CVars are . deliminated by section. To get their equivilent commandline arg for parsing
@@ -134,10 +101,115 @@ namespace
 			CVar->Set(true, ECVF_SetByCommandline);
 		}
 	}
+
+	static FString FindPropertyFromCVar(const TSet<TPair<FString, FString>> Set, const FString& Key)
+	{
+		for (const TPair<FString, FString>& Pair : Set)
+		{
+			if (Pair.Key == Key)
+			{
+				return Pair.Value;
+			}
+		}
+
+		return "";
+	}
+
+	static FString FindCVarFromProperty(const TSet<TPair<FString, FString>> Set, const FString& Value)
+	{
+		for (const TPair<FString, FString>& Pair : Set)
+		{
+			if (Pair.Value == Value)
+			{
+				return Pair.Key;
+			}
+		}
+
+		return "";
+	}
 } // namespace
 
-static FName PixelStreaming2ConsoleVariableMetaFName(TEXT("ConsoleVariable"));
-static FName PixelStreaming2MappedConsoleVariableFName(TEXT("MappedConsoleVariable"));
+// Map of Property Names to their commandline args as GetMetaData() is not avaliable in packaged projects
+static const TSet<TPair<FString, FString>> GetCmdArg = {
+	{ "PixelStreaming2.LogStats", "LogStats" },
+	{ "PixelStreaming2.SendPlayerIdAsInteger", "SendPlayerIdAsInteger" },
+	{ "PixelStreaming2.DisableLatencyTester", "DisableLatencyTester" },
+	{ "PixelStreaming2.DecoupleFrameRate", "DecoupleFramerate" },
+	{ "PixelStreaming2.DecoupleWaitFactor", "DecoupleWaitFactor" },
+	{ "PixelStreaming2.SignalingReconnectInterval", "SignalingReconnectInterval" },
+	{ "PixelStreaming2.SignalingKeepAliveInterval", "SignalingKeepAliveInterval" },
+	{ "PixelStreaming2.UseMediaCapture", "UseMediaCapture" },
+	{ "PixelStreaming2.ID", "DefaultStreamerID" },
+	{ "PixelStreaming2.ConnectionURL", "ConnectionURL" },
+	{ "PixelStreaming2.CaptureUseFence", "CaptureUseFence" },
+	{ "PixelStreaming2.Encoder.Codec", "Codec" },
+	{ "PixelStreaming2.Encoder.TargetBitrate", "EncoderTargetBitrate" },
+	{ "PixelStreaming2.Encoder.MinQuality", "EncoderMinQuality" },
+	{ "PixelStreaming2.Encoder.MaxQuality", "EncoderMaxQuality" },
+	{ "PixelStreaming2.Encoder.ScalabilityMode", "ScalabilityMode" },
+	{ "PixelStreaming2.Encoder.KeyframeInterval", "KeyframeInterval" },
+	{ "PixelStreaming2.Encoder.MaxSessions", "MaxSessions" },
+	{ "PixelStreaming2.Encoder.EnableSimulcast", "EnableSimulcast" },
+	{ "PixelStreaming2.WebRTC.Fps", "WebRTCFps" },
+	{ "PixelStreaming2.WebRTC.StartBitrate", "WebRTCStartBitrate" },
+	{ "PixelStreaming2.WebRTC.MinBitrate", "WebRTCMinBitrate" },
+	{ "PixelStreaming2.WebRTC.MaxBitrate", "WebRTCMaxBitrate" },
+	{ "PixelStreaming2.WebRTC.DisableReceiveAudio", "WebRTCDisableReceiveAudio" },
+	{ "PixelStreaming2.WebRTC.DisableReceiveVideo", "WebRTCDisableReceiveVideo" },
+	{ "PixelStreaming2.WebRTC.DisableTransmitAudio", "WebRTCDisableTransmitAudio" },
+	{ "PixelStreaming2.WebRTC.DisableTransmitVideo", "WebRTCDisableTransmitVideo" },
+	{ "PixelStreaming2.WebRTC.DisableAudioSync", "WebRTCDisableAudioSync" },
+	{ "PixelStreaming2.WebRTC.EnableFlexFec", "WebRTCEnableFlexFec" },
+	{ "PixelStreaming2.WebRTC.DisableStats", "WebRTCDisableStats" },
+	{ "PixelStreaming2.WebRTC.StatsInterval", "WebRTCStatsInterval" },
+	{ "PixelStreaming2.WebRTC.NegotiateCodecs", "WebRTCNegotiateCodecs" },
+	{ "PixelStreaming2.WebRTC.AudioGain", "WebRTCAudioGain" },
+	{ "PixelStreaming2.WebRTC.PortAllocatorFlags", "WebRTCPortAllocatorFlags" },
+	{ "PixelStreaming2.WebRTC.MinPort", "WebRTCMinPort" },
+	{ "PixelStreaming2.WebRTC.MaxPort", "WebRTCMaxPort" },
+	{ "PixelStreaming2.WebRTC.FieldTrials", "WebRTCFieldTrials" },
+	{ "PixelStreaming2.WebRTC.DisableFrameDropper", "WebRTCDisableFrameDropper" },
+	{ "PixelStreaming2.WebRTC.VideoPacing.MaxDelay", "WebRTCVideoPacingMaxDelay" },
+	{ "PixelStreaming2.WebRTC.VideoPacing.Factor", "WebRTCVideoPacingFactor" },
+	{ "PixelStreaming2.Editor.StartOnLaunch", "EditorStartOnLaunch" },
+	{ "PixelStreaming2.Editor.UseRemoteSignallingServer", "EditorUseRemoteSignallingServer" },
+	{ "PixelStreaming2.HMD.Enable", "HMDEnable" },
+	{ "PixelStreaming2.HMD.MatchAspectRatio", "HMDMatchAspectRatio" },
+	{ "PixelStreaming2.HMD.ApplyEyePosition", "HMDAppleEyePosition" },
+	{ "PixelStreaming2.HMD.ApplyEyeRotation", "HMDApplyEyeRotation" },
+	{ "PixelStreaming2.HMD.HFOV", "HMDHFOV" },
+	{ "PixelStreaming2.HMD.VFOV", "HMDVFOV" },
+	{ "PixelStreaming2.HMD.IPD", "HMDIPD" },
+	{ "PixelStreaming2.HMD.ProjectionOffsetX", "HMDProjectionOffsetX" },
+	{ "PixelStreaming2.HMD.ProjectionOffsetY", "HMDProjectionOffsetY" },
+	{ "PixelStreaming2.AllowPixelStreamingCommands", "InputAllowConsoleCommands" },
+	{ "PixelStreaming2.KeyFilter", "InputKeyFilter" },
+	{ "PixelStreaming2.WebRTC.CodecPreferences", "WebRTCCodecPreferences" }
+};
+
+static const TSet<TPair<FString, FString>> GetMappedCmdArg = {
+	{ "PixelStreaming2.InputController", "InputController" },
+	{ "PixelStreaming2.Encoder.QualityPreset", "QualityPreset" },
+	{ "PixelStreaming2.Encoder.LatencyMode", "LatencyMode" },
+	{ "PixelStreaming2.Encoder.H264Profile", "H264Profile" },
+	{ "PixelStreaming2.Editor.Source", "EditorSource" }
+};
+
+// Map a legacy cvar to its new property
+static const TSet<TPair<FString, FString>> GetLegacyCmdArg = {
+	{ "PixelStreaming2.Encoder.MinQp", "EncoderMaxQuality" },								   // Renamed to MaxQuality
+	{ "PixelStreaming2.Encoder.MaxQp", "EncoderMinQuality" },								   // Renamed to MinQuality
+	{ "PixelStreaming2.IP", "ConnectionURL" },												   // Moved to ConnectionURL
+	{ "PixelStreaming2.Port", "ConnectionURL" },											   // Moved to ConnectionURL
+	{ "PixelStreaming2.URL", "ConnectionURL" },												   // Renamed to ConnectionURL
+	{ "PixelStreaming2.SignallingURL", "ConnectionURL" },									   // Renamed to ConnectionURL
+	{ "AllowPixelStreamingCommands", "InputAllowConsoleCommands" },							   // Renamed to InputAllowConsoleCommands
+	{ "PixelStreaming2.NegotiateCodecs", "WebRTCNegotiateCodecs" },							   // Renamed to PixelStreaming2.WebRTC.NegotiateCodecs
+	{ "PixelStreaming2.EnableHMD", "HMDEnable" },											   // Renamed to PixelStreaming2.HMDEnable
+	{ "Editor.PixelStreaming2.StartOnLaunch", "EditorStartOnLaunch" },						   // Renamed to PixelStreaming2.Editor.StartOnLaunch
+	{ "Editor.PixelStreaming2.UseRemoteSignallingServer", "EditorUseRemoteSignallingServer" }, // Renamed to PixelStreaming2.Editor.UseRemoteSignallingServer
+	{ "Editor.PixelStreaming2.Source", "EditorSource" }										   // Renamed to PixelStreaming2.Editor.Source
+};
 
 // Begin Pixel Streaming Plugin CVars
 TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarLogStats(
@@ -673,6 +745,15 @@ void SetPortAllocationCVarFromProperty(UObject* This, FProperty* Property)
 	UPixelStreaming2PluginSettings::CVarWebRTCPortAllocatorFlags.AsVariable()->Set(*CVarString, ECVF_SetByProjectSetting);
 }
 
+void SetPortAllocationCVarAndPropertyFromValue(UObject* This, FProperty* Property, const FString& Value)
+{
+	UPixelStreaming2PluginSettings::CVarWebRTCPortAllocatorFlags.AsVariable()->Set(*Value, ECVF_SetByCommandline);
+
+	const FNumericProperty* EnumProperty = CastField<const FNumericProperty>(Property);
+	int64*					PropertyAddress = EnumProperty->ContainerPtrToValuePtr<int64>(This);
+	*PropertyAddress = static_cast<int64>(UPixelStreaming2PluginSettings::GetPortAllocationFlags());
+}
+
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarWebRTCPortAllocatorFlags(
 	TEXT("PixelStreaming2.WebRTC.PortAllocatorFlags"),
 	TEXT(""),
@@ -737,44 +818,28 @@ void UPixelStreaming2PluginSettings::PostEditChangeProperty(FPropertyChangedEven
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// NOTE due to legacy variables from the commandline the CVars for settings enums store their string values
-	if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(PropertyChangedEvent.Property))
+	FString PropertyName = PropertyChangedEvent.Property->GetNameCPP();
+
+	FString CVarName;
+	if (CVarName = FindCVarFromProperty(GetCmdArg, PropertyName); !CVarName.IsEmpty())
 	{
-		// Enums are not directly alligned in the property map so we get the address
-		FNumericProperty* UnderlyingProp = EnumProperty->GetUnderlyingProperty();
-		void*			  PropertyAddress = EnumProperty->ContainerPtrToValuePtr<void>(this);
-
-		// Get the string value of the change property
-		FString ConsoleString = EnumProperty->GetEnum()->GetNameStringByValue(UnderlyingProp->GetSignedIntPropertyValue(PropertyAddress));
-
-		// If the property has MappedConsoleVariable metadata fetch it and set it to the enums string value
-		if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*PropertyChangedEvent.Property->GetMetaData(PixelStreaming2MappedConsoleVariableFName)))
+		if (PropertyName == "WebRTCPortAllocatorFlags")
 		{
-			ConsoleVariable->Set(*ConsoleString, ECVF_SetByProjectSetting);
+			SetPortAllocationCVarFromProperty(this, PropertyChangedEvent.Property);
+		}
+		else if (PropertyName == "Codec" || PropertyName == "ScalabilityMode" || PropertyName == "EnableSimulcast")
+		{
+			VerifyVideoSettings();
+		}
+		else
+		{
+			SetCVarFromProperty(CVarName, PropertyChangedEvent.Property);
 		}
 	}
-	else
+	else if (CVarName = FindCVarFromProperty(GetMappedCmdArg, PropertyName); !CVarName.IsEmpty())
 	{
-		if (PropertyChangedEvent.Property->HasMetaData("Bitmask"))
-		{
-			if (PropertyChangedEvent.Property->GetNameCPP() == "WebRTCPortAllocatorFlags")
-			{
-				SetPortAllocationCVarFromProperty(this, PropertyChangedEvent.Property);
-			}
-		}
-		else if (PropertyChangedEvent.Property->GetNameCPP() == "WebRTCCodecPreferences")
-		{
-			IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*PropertyChangedEvent.Property->GetMetaData(PixelStreaming2ConsoleVariableMetaFName));
-			VerifyCodecPreferenceSettings(this, PropertyChangedEvent.Property, ConsoleVariable);
-		}
-		// Codec and ScalabilityMode properties are updated in VerifyVideoSettings once we know all the settings are compatible
-		else if (PropertyChangedEvent.Property->GetNameCPP() != "Codec" && PropertyChangedEvent.Property->GetNameCPP() != "ScalabilityMode")
-		{
-			ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
-		}
+		SetCVarFromProperty(CVarName, PropertyChangedEvent.Property);
 	}
-
-	VerifyVideoSettings();
 }
 
 void UPixelStreaming2PluginSettings::VerifyVideoSettings()
@@ -808,20 +873,26 @@ void UPixelStreaming2PluginSettings::VerifyVideoSettings()
 		ScalabilityModeStrProperty->SetPropertyValue_InContainer(this, TEXT("L1T1"));
 	}
 
-	ExportValuesToConsoleVariables(CodecProperty);
-	ExportValuesToConsoleVariables(ScalabilityModeProperty);
+	SetCVarFromProperty(FindCVarFromProperty(GetCmdArg, SimulcastProperty->GetNameCPP()), SimulcastProperty);
+	SetCVarFromProperty(FindCVarFromProperty(GetCmdArg, CodecProperty->GetNameCPP()), CodecProperty);
+	SetCVarFromProperty(FindCVarFromProperty(GetCmdArg, ScalabilityModeProperty->GetNameCPP()), ScalabilityModeProperty);
 }
 #endif
 
-void UPixelStreaming2PluginSettings::SetCVarFromPropertyAndValue(IConsoleVariable* CVar, FProperty* Property, const FString& CVarString, const FString& Value)
+void UPixelStreaming2PluginSettings::SetCVarAndPropertyFromValue(const FString& CVarName, FProperty* Property, const FString& Value)
 {
-	checkf(CVar, TEXT("CVar is nullptr"));
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+	if (!CVar)
+	{
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Failed to find CVar: {0}", CVarName);
+		return;
+	}
 
 	if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property); ByteProperty != NULL && ByteProperty->Enum != NULL)
 	{
-		int32 CastValue;
-		FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), CastValue);
-		CVar->Set(CastValue, ECVF_SetByCommandline);
+		CVar->Set(FCString::Atoi(*Value), ECVF_SetByCommandline);
+		ByteProperty->SetPropertyValue_InContainer(this, FCString::Atoi(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), FCString::Atoi(*Value));
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -829,170 +900,157 @@ void UPixelStreaming2PluginSettings::SetCVarFromPropertyAndValue(IConsoleVariabl
 		if (EnumIndex != INDEX_NONE)
 		{
 			CVar->Set(*EnumProperty->GetEnum()->GetNameStringByIndex(EnumIndex), ECVF_SetByCommandline);
+
+			FNumericProperty* UnderlyingProp = EnumProperty->GetUnderlyingProperty();
+			int64*			  PropertyAddress = EnumProperty->ContainerPtrToValuePtr<int64>(this);
+			*PropertyAddress = EnumProperty->GetEnum()->GetValueByIndex(EnumIndex);
+
+			UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), EnumProperty->GetEnum()->GetNameStringByIndex(EnumIndex));
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{0} is not a valid enum value for {1}", Value, CVarString);
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{0} is not a valid enum value for {1}", Value, EnumProperty->GetEnum()->CppType);
 		}
 	}
 	else if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 	{
+		bool bValue = false;
 		if (Value.Equals(FString(TEXT("true")), ESearchCase::IgnoreCase))
 		{
-			CVar->Set(true, ECVF_SetByCommandline);
+			bValue = true;
 		}
 		else if (Value.Equals(FString(TEXT("false")), ESearchCase::IgnoreCase))
 		{
-			CVar->Set(false, ECVF_SetByCommandline);
+			bValue = false;
 		}
-		else if (FParse::Param(FCommandLine::Get(), *ConsoleVariableToCommandArgParam(CVarString)))
-		{
-			CVar->Set(true, ECVF_SetByCommandline);
-		}
+		CVar->Set(bValue, ECVF_SetByCommandline);
+		BoolProperty->SetPropertyValue_InContainer(this, bValue);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), bValue);
 	}
 	else if (FIntProperty* IntProperty = CastField<FIntProperty>(Property))
 	{
-		int32 CastValue;
-		FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), CastValue);
-		CVar->Set(CastValue, ECVF_SetByCommandline);
+		CVar->Set(FCString::Atoi(*Value), ECVF_SetByCommandline);
+		IntProperty->SetPropertyValue_InContainer(this, FCString::Atoi(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), FCString::Atoi(*Value));
 	}
 	else if (FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
 	{
-		float CastValue;
-		FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), CastValue);
-		CVar->Set(CastValue, ECVF_SetByCommandline);
+		CVar->Set(FCString::Atof(*Value), ECVF_SetByCommandline);
+		FloatProperty->SetPropertyValue_InContainer(this, FCString::Atof(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), FCString::Atof(*Value));
 	}
 	else if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
 	{
 		CVar->Set(*Value, ECVF_SetByCommandline);
+		StringProperty->SetPropertyValue_InContainer(this, *Value);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [\"{2}\"] from command line", CVarName, Property->GetNameCPP(), Value);
 	}
 	else if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
 	{
 		CVar->Set(*Value, ECVF_SetByCommandline);
+		NameProperty->SetPropertyValue_InContainer(this, FName(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [\"{2}\"] from command line", CVarName, Property->GetNameCPP(), Value);
+	}
+	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		// TODO (william.belcher): Only FString array properties are currently supported
+		CVar->Set(*Value, ECVF_SetByCommandline);
+
+		TArray<FString> StringArray;
+		Value.ParseIntoArray(StringArray, TEXT(","), true);
+
+		TArray<FString>& Array = *ArrayProperty->ContainerPtrToValuePtr<TArray<FString>>(this);
+		Array = StringArray;
+
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [\"{2}\"] from command line", CVarName, Property->GetNameCPP(), Value);
 	}
 }
 
-void UPixelStreaming2PluginSettings::SetCVarFromProperty(IConsoleVariable* CVar, FProperty* Property, const FString& CVarString)
+void UPixelStreaming2PluginSettings::SetCVarFromProperty(const FString& CVarName, FProperty* Property)
 {
-	checkf(CVar, TEXT("CVar is nullptr"));
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+	if (!CVar)
+	{
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Failed to find CVar: {0}", CVarName);
+		return;
+	}
 
 	if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property); ByteProperty != NULL && ByteProperty->Enum != NULL)
 	{
-		CVar->Set(ByteProperty->GetPropertyValue_InContainer(this), ECVF_SetByCommandline);
+		CVar->Set(ByteProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, ByteProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
 		void* PropertyAddress = EnumProperty->ContainerPtrToValuePtr<void>(this);
 		int64 CurrentValue = EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(PropertyAddress);
-		CVar->Set(*EnumProperty->GetEnum()->GetNameStringByValue(CurrentValue), ECVF_SetByCommandline);
+		CVar->Set(*EnumProperty->GetEnum()->GetNameStringByValue(CurrentValue), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, EnumProperty->GetEnum()->GetNameStringByValue(CurrentValue), Property->GetNameCPP());
 	}
 	else if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 	{
-		CVar->Set(BoolProperty->GetPropertyValue_InContainer(this), ECVF_SetByCommandline);
+		CVar->Set(BoolProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, BoolProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FIntProperty* IntProperty = CastField<FIntProperty>(Property))
 	{
-		CVar->Set(IntProperty->GetPropertyValue_InContainer(this), ECVF_SetByCommandline);
+		CVar->Set(IntProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, IntProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
 	{
-		CVar->Set(FloatProperty->GetPropertyValue_InContainer(this), ECVF_SetByCommandline);
+		CVar->Set(FloatProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, FloatProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
 	{
-		CVar->Set(*StringProperty->GetPropertyValue_InContainer(this), ECVF_SetByCommandline);
+		CVar->Set(*StringProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [\"{1}\"] from Property [{2}]", CVarName, StringProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
 	{
-		CVar->Set(*NameProperty->GetPropertyValue_InContainer(this).ToString(), ECVF_SetByCommandline);
+		CVar->Set(*NameProperty->GetPropertyValue_InContainer(this).ToString(), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [\"{1}\"] from Property [{2}]", CVarName, NameProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+	}
+	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		// TODO (william.belcher): Only FString array properties are currently supported
+		TArray<FString> Array = *ArrayProperty->ContainerPtrToValuePtr<TArray<FString>>(this);
+		CVar->Set(*FString::Join(Array, TEXT(",")), ECVF_SetByProjectSetting);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [\"{1}\"] from Property [{2}]", CVarName, FString::Join(Array, TEXT(",")), Property->GetNameCPP());
 	}
 }
 
-// Map of Property Names to their commandline args as GetMetaData() is not avaliable in packaged projects
-static const TMap<FString, FString> GetCmdArg = {
-	{ "LogStats", "PixelStreaming2.LogStats" },
-	{ "SendPlayerIdAsInteger", "PixelStreaming2.SendPlayerIdAsInteger" },
-	{ "DisableLatencyTester", "PixelStreaming2.DisableLatencyTester" },
-	{ "DecoupleFramerate", "PixelStreaming2.DecoupleFrameRate" },
-	{ "DecoupleWaitFactor", "PixelStreaming2.DecoupleWaitFactor" },
-	{ "SignalingReconnectInterval", "PixelStreaming2.SignalingReconnectInterval" },
-	{ "SignalingKeepAliveInterval", "PixelStreaming2.SignalingKeepAliveInterval" },
-	{ "UseMediaCapture", "PixelStreaming2.UseMediaCapture" },
-	{ "DefaultStreamerID", "PixelStreaming2.ID" },
-	{ "ConnectionURL", "PixelStreaming2.ConnectionURL" },
-	{ "CaptureUseFence", "PixelStreaming2.CaptureUseFence" },
-	{ "Codec", "PixelStreaming2.Encoder.Codec" },
-	{ "EncoderTargetBitrate", "PixelStreaming2.Encoder.TargetBitrate" },
-	{ "EncoderMinQuality", "PixelStreaming2.Encoder.MinQuality" },
-	{ "EncoderMaxQuality", "PixelStreaming2.Encoder.MaxQuality" },
-	{ "ScalabilityMode", "PixelStreaming2.Encoder.ScalabilityMode" },
-	{ "KeyframeInterval", "PixelStreaming2.Encoder.KeyframeInterval" },
-	{ "MaxSessions", "PixelStreaming2.Encoder.MaxSessions" },
-	{ "EnableSimulcast", "PixelStreaming2.Encoder.EnableSimulcast" },
-	{ "WebRTCFps", "PixelStreaming2.WebRTC.Fps" },
-	{ "WebRTCStartBitrate", "PixelStreaming2.WebRTC.StartBitrate" },
-	{ "WebRTCMinBitrate", "PixelStreaming2.WebRTC.MinBitrate" },
-	{ "WebRTCMaxBitrate", "PixelStreaming2.WebRTC.MaxBitrate" },
-	{ "WebRTCDisableReceiveAudio", "PixelStreaming2.WebRTC.DisableReceiveAudio" },
-	{ "WebRTCDisableReceiveVideo", "PixelStreaming2.WebRTC.DisableReceiveVideo" },
-	{ "WebRTCDisableTransmitAudio", "PixelStreaming2.WebRTC.DisableTransmitAudio" },
-	{ "WebRTCDisableTransmitVideo", "PixelStreaming2.WebRTC.DisableTransmitVideo" },
-	{ "WebRTCDisableAudioSync", "PixelStreaming2.WebRTC.DisableAudioSync" },
-	{ "WebRTCEnableFlexFec", "PixelStreaming2.WebRTC.EnableFlexFec" },
-	{ "WebRTCDisableStats", "PixelStreaming2.WebRTC.DisableStats" },
-	{ "WebRTCStatsInterval", "PixelStreaming2.WebRTC.StatsInterval" },
-	{ "WebRTCNegotiateCodecs", "PixelStreaming2.WebRTC.NegotiateCodecs" },
-	{ "WebRTCAudioGain", "PixelStreaming2.WebRTC.AudioGain" },
-	{ "WebRTCPortAllocatorFlags", "PixelStreaming2.WebRTC.PortAllocatorFlags" },
-	{ "WebRTCMinPort", "PixelStreaming2.WebRTC.MinPort" },
-	{ "WebRTCMaxPort", "PixelStreaming2.WebRTC.MaxPort" },
-	{ "WebRTCFieldTrials", "PixelStreaming2.WebRTC.FieldTrials" },
-	{ "WebRTCDisableFrameDropper", "PixelStreaming2.WebRTC.DisableFrameDropper" },
-	{ "WebRTCVideoPacingMaxDelay", "PixelStreaming2.WebRTC.VideoPacing.MaxDelay" },
-	{ "WebRTCVideoPacingFactor", "PixelStreaming2.WebRTC.VideoPacing.Factor" },
-	{ "EditorStartOnLaunch", "PixelStreaming2.Editor.StartOnLaunch" },
-	{ "EditorUseRemoteSignallingServer", "PixelStreaming2.Editor.UseRemoteSignallingServer" },
-	{ "HMDEnable", "PixelStreaming2.HMD.Enable" },
-	{ "HMDMatchAspectRatio", "PixelStreaming2.HMD.MatchAspectRatio" },
-	{ "HMDAppleEyePosition", "PixelStreaming2.HMD.ApplyEyePosition" },
-	{ "HMDApplyEyeRotation", "PixelStreaming2.HMD.ApplyEyeRotation" },
-	{ "HMDHFOV", "PixelStreaming2.HMD.HFOV" },
-	{ "HMDVFOV", "PixelStreaming2.HMD.VFOV" },
-	{ "HMDIPD", "PixelStreaming2.HMD.IPD" },
-	{ "HMDProjectionOffsetX", "PixelStreaming2.HMD.ProjectionOffsetX" },
-	{ "HMDProjectionOffsetY", "PixelStreaming2.HMD.ProjectionOffsetY" },
-	{ "InputAllowConsoleCommands", "PixelStreaming2.AllowPixelStreamingCommands" },
-	{ "InputKeyFilter", "PixelStreaming2.KeyFilter" }
-};
+void UPixelStreaming2PluginSettings::InitializeCVarsFromProperties()
+{
+	UE_LOGFMT(LogPixelStreaming2Settings, Log, "Initializing CVars from ini");
+	for (FProperty* Property = GetClass()->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	{
+		if (!Property->HasAnyPropertyFlags(CPF_Config))
+		{
+			continue;
+		}
 
-static const TMap<FString, FString> GetMappedCmdArg = {
-	{ "InputController", "PixelStreaming2.InputController" },
-	{ "QualityPreset", "PixelStreaming2.Encoder.QualityPreset" },
-	{ "LatencyMode", "PixelStreaming2.Encoder.LatencyMode" },
-	{ "H264Profile", "PixelStreaming2.Encoder.H264Profile" },
-	{ "EditorSource", "PixelStreaming2.Editor.Source" }
-};
+		// Handle the majority of commandline argument
+		if (Property->GetNameCPP() == "WebRTCPortAllocatorFlags")
+		{
+			SetPortAllocationCVarFromProperty(this, Property);
+			continue;
+		}
 
-//                                                                   Property,   CVar,              CommandLine value
-using FMappingFunc = TFunction<void(UPixelStreaming2PluginSettings*, FProperty*, IConsoleVariable*, const FString&)>;
-
-static const TMap<FString, TPair<FString, FMappingFunc>> GetCustomMappedCmdArg = {
-	{ "WebRTCCodecPreferences", { "PixelStreaming2.WebRTC.CodecPreferences", VerifyCodecPreferenceSettings } },
-};
-
-static const TArray<FString> GetLegacyCmdArg = {
-	"PixelStreaming2.Encoder.MinQp", // Renamed to MaxQuality
-	"PixelStreaming2.Encoder.MaxQp", // Renamed to MinQuality
-	"PixelStreaming2.IP",			 // Moved to URL
-	"PixelStreaming2.Port",			 // Moved to URL
-	"PixelStreaming2.URL",			 // Renamed to ConnectionURL
-	"PixelStreaming2.SignallingURL", // Renamed to ConnectionURL
-	"AllowPixelStreamingCommands",
-	"PixelStreaming2.NegotiateCodecs", // Renamed to WebRTC.NegotiateCodecs
-	"PixelStreaming2.OnScreenStats",   // CVar is removed but launch arg is used in stats.cpp
-	"PixelStreaming2.HudStats",		   // CVar is removed but launch arg is used in stats.cpp
-	"PixelStreaming2.EnableHMD"		   // Renamed to HMDEnable
-};
+		FString CVarName;
+		if (CVarName = FindCVarFromProperty(GetCmdArg, Property->GetNameCPP()); !CVarName.IsEmpty())
+		{
+			SetCVarFromProperty(CVarName, Property);
+			continue;
+		}
+		else if (CVarName = FindCVarFromProperty(GetMappedCmdArg, Property->GetNameCPP()); !CVarName.IsEmpty())
+		{
+			SetCVarFromProperty(CVarName, Property);
+			continue;
+		}
+	}
+}
 
 void UPixelStreaming2PluginSettings::ValidateCommandLineArgs()
 {
@@ -1019,10 +1077,11 @@ void UPixelStreaming2PluginSettings::ValidateCommandLineArgs()
 		bool bValidArg = false;
 		for (const TPair<FString, FString>& Pair : GetCmdArg)
 		{
-			FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(Pair.Value);
+			FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(Pair.Key);
 			if (CurrentCommandLineArg == ValidCommandLineArg)
 			{
 				bValidArg = true;
+				break;
 			}
 		}
 
@@ -1030,34 +1089,24 @@ void UPixelStreaming2PluginSettings::ValidateCommandLineArgs()
 		{
 			for (const TPair<FString, FString>& Pair : GetMappedCmdArg)
 			{
-				FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(Pair.Value);
+				FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(Pair.Key);
 				if (CurrentCommandLineArg == ValidCommandLineArg)
 				{
 					bValidArg = true;
+					break;
 				}
 			}
 		}
 
 		if (!bValidArg)
 		{
-			for (const TPair<FString, TPair<FString, FMappingFunc>>& Pair : GetCustomMappedCmdArg)
+			for (const TPair<FString, FString>& Pair : GetLegacyCmdArg)
 			{
-				FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(Pair.Value.Key);
+				FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(Pair.Key);
 				if (CurrentCommandLineArg == ValidCommandLineArg)
 				{
 					bValidArg = true;
-				}
-			}
-		}
-
-		if (!bValidArg)
-		{
-			for (const FString& LegacyArg : GetLegacyCmdArg)
-			{
-				FString ValidCommandLineArg = ConsoleVariableToCommandArgParam(LegacyArg);
-				if (CurrentCommandLineArg == ValidCommandLineArg)
-				{
-					bValidArg = true;
+					break;
 				}
 			}
 		}
@@ -1069,71 +1118,154 @@ void UPixelStreaming2PluginSettings::ValidateCommandLineArgs()
 	}
 }
 
+void UPixelStreaming2PluginSettings::ParseCommandlineArgs()
+{
+	UE_LOGFMT(LogPixelStreaming2Settings, Verbose, "Updating CVars and properties with command line args");
+	for (const TPair<FString, FString>& Pair : GetCmdArg)
+	{
+		FString CVarString = Pair.Key;
+		FString PropertyName = Pair.Value;
+
+		FProperty* Property = GetClass()->FindPropertyByName(FName(*PropertyName));
+		if (!Property || !Property->HasAnyPropertyFlags(CPF_Config))
+		{
+			continue;
+		}
+
+		if (PropertyName == "WebRTCPortAllocatorFlags")
+		{
+			FString ConsoleString;
+			if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
+			{
+				SetPortAllocationCVarAndPropertyFromValue(this, Property, ConsoleString);
+			}
+			continue;
+		}
+
+		// Handle a directly parsable commandline
+		FString ConsoleString;
+		if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
+		{
+			SetCVarAndPropertyFromValue(CVarString, Property, ConsoleString);
+		}
+		else if (FParse::Param(FCommandLine::Get(), *ConsoleVariableToCommandArgParam(CVarString)))
+		{
+			SetCVarAndPropertyFromValue(CVarString, Property, TEXT("true"));
+		}
+	}
+
+	for (const TPair<FString, FString>& Pair : GetMappedCmdArg)
+	{
+		FString CVarString = Pair.Key;
+		FString PropertyName = Pair.Value;
+
+		FProperty* Property = GetClass()->FindPropertyByName(FName(*PropertyName));
+		if (!Property || !Property->HasAnyPropertyFlags(CPF_Config))
+		{
+			continue;
+		}
+
+		// Handle a directly parsable commandline
+		FString ConsoleString;
+		if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
+		{
+			SetCVarAndPropertyFromValue(CVarString, Property, ConsoleString);
+		}
+	}
+}
+
 void UPixelStreaming2PluginSettings::ParseLegacyCommandlineArgs()
 {
-	// Begin legacy PixelStreaming command line args
-	int32 MinQP;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingEncoderMinQp="), MinQP))
-	{
-		CVarEncoderMaxQuality.AsVariable()->Set(100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f)), ECVF_SetByCommandline);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "PixelStreamingEncoderMinQp is a legacy setting, converted to PixelStreamingEncoderMaxQuality={0}", CVarEncoderMaxQuality.GetValueOnAnyThread());
-	}
-
-	int32 MaxQP;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingEncoderMaxQp="), MaxQP))
-	{
-		CVarEncoderMinQuality.AsVariable()->Set(100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f)), ECVF_SetByCommandline);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "PixelStreamingEncoderMaxQp is a legacy setting, converted to PixelStreamingEncoderMinQuality={0}", CVarEncoderMinQuality.GetValueOnAnyThread());
-	}
-
-	FString LegacyUrl;
 	FString SignallingServerIP;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingIP="), SignallingServerIP))
-	{
-		LegacyUrl += SignallingServerIP;
-	}
-
 	FString SignallingServerPort;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingPort="), SignallingServerPort))
+
+	for (const TPair<FString, FString>& Pair : GetLegacyCmdArg)
 	{
-		LegacyUrl += TEXT(":") + SignallingServerPort;
+		FString LegacyCVarString = Pair.Key;
+		FString PropertyName = Pair.Value;
+
+		FProperty* Property = GetClass()->FindPropertyByName(FName(*PropertyName));
+		if (!Property || !Property->HasAnyPropertyFlags(CPF_Config))
+		{
+			continue;
+		}
+
+		FString NewCVarString;
+		if (FString CmdArgCVar = FindCVarFromProperty(GetCmdArg, PropertyName); !CmdArgCVar.IsEmpty())
+		{
+			NewCVarString = CmdArgCVar;
+		}
+		else if (FString MappedCmdArgCVar = FindCVarFromProperty(GetMappedCmdArg, PropertyName); !MappedCmdArgCVar.IsEmpty())
+		{
+			NewCVarString = MappedCmdArgCVar;
+		}
+		else
+		{
+			continue;
+		}
+
+		if (LegacyCVarString == "PixelStreaming2.Encoder.MinQp")
+		{
+			int32 MinQP;
+			if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(LegacyCVarString), MinQP))
+			{
+				int32 ScaledQuality = 100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f));
+				SetCVarAndPropertyFromValue(NewCVarString, Property, FString::Printf(TEXT("%d"), ScaledQuality));
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingEncoderMinQp is a legacy setting, converted to PixelStreamingEncoderMaxQuality={0}", CVarEncoderMaxQuality.GetValueOnAnyThread());
+				continue;
+			}
+		}
+		else if (LegacyCVarString == "PixelStreaming2.Encoder.MaxQp")
+		{
+			int32 MaxQP;
+			if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(LegacyCVarString), MaxQP))
+			{
+				int32 ScaledQuality = 100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f));
+				SetCVarAndPropertyFromValue(NewCVarString, Property, FString::Printf(TEXT("%d"), ScaledQuality));
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingEncoderMaxQp is a legacy setting, converted to PixelStreamingEncoderMinQuality={0}", CVarEncoderMinQuality.GetValueOnAnyThread());
+				continue;
+			}
+		}
+		else if (LegacyCVarString == "PixelStreaming2.IP" || LegacyCVarString == "PixelStreaming2.Port")
+		{
+			if (LegacyCVarString == "PixelStreaming2.IP")
+			{
+				FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(LegacyCVarString), SignallingServerIP);
+			}
+			else if (LegacyCVarString == "PixelStreaming2.Port")
+			{
+				FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(LegacyCVarString), SignallingServerPort);
+			}
+
+			if (!SignallingServerIP.IsEmpty() && !SignallingServerPort.IsEmpty())
+			{
+				FString LegacyUrl = TEXT("ws://") + SignallingServerIP + TEXT(":") + SignallingServerPort;
+				SetCVarAndPropertyFromValue(NewCVarString, Property, LegacyUrl);
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingIP and PixelStreamingPort are legacy settings converted to -PixelStreamingConnectionURL={0}", CVarConnectionURL.GetValueOnAnyThread());
+			}
+
+			continue;
+		}
+
+		FString ConsoleString;
+		if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(LegacyCVarString), ConsoleString))
+		{
+			SetCVarAndPropertyFromValue(NewCVarString, Property, ConsoleString);
+		}
+		else if (FParse::Param(FCommandLine::Get(), *ConsoleVariableToCommandArgParam(LegacyCVarString)))
+		{
+			SetCVarAndPropertyFromValue(NewCVarString, Property, TEXT("true"));
+		}
+		else
+		{
+			continue;
+		}
+
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{0} is a legacy setting and has been converted to {1}", ConsoleVariableToCommandArgParam(LegacyCVarString), ConsoleVariableToCommandArgParam(NewCVarString));
 	}
 
-	if (!LegacyUrl.IsEmpty())
-	{
-		CVarConnectionURL.AsVariable()->Set(*(FString("ws://") + LegacyUrl), ECVF_SetByCommandline);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "PixelStreamingIP and PixelStreamingPort are legacy settings converted to -PixelStreamingConnectionURL={0}", CVarConnectionURL.GetValueOnAnyThread());
-	}
-
-	// The new URL argument is PixelStreamingConnectionURL= but we want to support the old one too
-	if (FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingURL="), LegacyUrl))
-	{
-		CVarConnectionURL.AsVariable()->Set(*LegacyUrl, ECVF_SetByCommandline);
-	}
-
-	// The new URL argument is PixelStreamingConnectionURL= but we want to support the old one too
-	if (FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingSignallingURL="), LegacyUrl))
-	{
-		CVarConnectionURL.AsVariable()->Set(*LegacyUrl, ECVF_SetByCommandline);
-	}
-
-	ParseLegacyCommandLineOption(TEXT("PixelStreamingNegotiateCodecs"), CVarWebRTCNegotiateCodecs);
-	ParseLegacyCommandLineOption(TEXT("AllowPixelStreamingCommands"), CVarInputAllowConsoleCommands);
 	ParseLegacyCommandLineOption(TEXT("PixelStreamingDebugDumpFrame"), CVarEncoderDebugDumpFrame);
 	// End legacy PixelStreaming command line args
-
-	// Begin legacy PixelStreamingEditor command line args
-	ParseLegacyCommandLineOption(TEXT("EditorPixelStreamingStartOnLaunch"), CVarEditorStartOnLaunch);
-	ParseLegacyCommandLineOption(TEXT("EditorPixelStreamingUseRemoteSignallingServer"), CVarEditorUseRemoteSignallingServer);
-
-	ParseLegacyCommandLineValue(TEXT("EditorPixelStreamingSource="), CVarEditorSource);
-	IConsoleVariable* EditorSourceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("PixelStreaming2.Editor.Source"));
-	CheckConsoleEnum<EPixelStreaming2EditorStreamTypes>(EditorSourceCVar);
-	// End legacy PixelStreamingEditor command line args
-
-	// End legacy PixelStreamingHMD command line args
-	ParseLegacyCommandLineOption(TEXT("PixelStreamingEnableHMD"), CVarHMDEnable);
-	// End legacy PixelStreamingHMD command line args
 }
 
 void UPixelStreaming2PluginSettings::PostInitProperties()
@@ -1142,105 +1274,16 @@ void UPixelStreaming2PluginSettings::PostInitProperties()
 
 	UE_LOGFMT(LogPixelStreaming2Settings, Log, "Initialising Pixel Streaming settings.");
 
+	// Set all the CVars to reflect the state of the ini
+	InitializeCVarsFromProperties();
+
+	// Validate command line args to log if they're invalid
 	ValidateCommandLineArgs();
 
-	for (FProperty* Property = GetClass()->PropertyLink; Property; Property = Property->PropertyLinkNext)
-	{
-		if (!Property->HasAnyPropertyFlags(CPF_Config))
-		{
-			continue;
-		}
+	// Update CVars and properties based on command line args
+	ParseCommandlineArgs();
 
-		// Handle the majority of commandline argument
-		if (GetCmdArg.Contains(Property->GetNameCPP()))
-		{
-			FString CVarString = GetCmdArg[Property->GetNameCPP()];
-			if (Property->GetNameCPP() == "WebRTCPortAllocatorFlags")
-			{
-				FString ConsoleString;
-				if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
-				{
-					IConsoleManager::Get().FindConsoleVariable(*CVarString)->Set(*ConsoleString, ECVF_SetByCommandline);
-				}
-				else
-				{
-					SetPortAllocationCVarFromProperty(this, Property);
-				}
-				continue;
-			}
-
-			if (!CVarString.IsEmpty())
-			{
-				// Handle a directly parsable commandline
-				FString ConsoleString;
-				if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
-				{
-					SetCVarFromPropertyAndValue(IConsoleManager::Get().FindConsoleVariable(*CVarString), Property, CVarString, ConsoleString);
-				}
-				else if (FParse::Param(FCommandLine::Get(), *ConsoleVariableToCommandArgParam(CVarString)))
-				{
-					SetCVarFromPropertyAndValue(IConsoleManager::Get().FindConsoleVariable(*CVarString), Property, CVarString, TEXT("true"));
-				}
-				else
-				{
-					SetCVarFromProperty(IConsoleManager::Get().FindConsoleVariable(*CVarString), Property, CVarString);
-				}
-			}
-		}
-
-		// Handle a commandline argument that needs mapping from string to enum string
-		if (GetMappedCmdArg.Contains(Property->GetNameCPP()))
-		{
-			FString CVarString = GetMappedCmdArg[Property->GetNameCPP()];
-			FString ConsoleString;
-			if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
-			{
-				SetCVarFromPropertyAndValue(IConsoleManager::Get().FindConsoleVariable(*CVarString), Property, CVarString, ConsoleString);
-			}
-			else
-			{
-				// Safety check that it is actually an EnumProperty
-				if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Property))
-				{
-					FNumericProperty* UnderlyingProp = EnumProperty->GetUnderlyingProperty();
-					void*			  PropertyAddress = EnumProperty->ContainerPtrToValuePtr<void>(this);
-					ConsoleString = EnumProperty->GetEnum()->GetNameStringByValue(UnderlyingProp->GetSignedIntPropertyValue(PropertyAddress));
-
-					if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*CVarString))
-					{
-						ConsoleVariable->Set(*ConsoleString, ECVF_SetByProjectSetting);
-					}
-				}
-				else
-				{
-					checkNoEntry();
-				}
-			}
-		}
-
-		// Handle a commandline argument that needs custom mapping from string to some other type
-		// eg TArray to comma separate FString
-		if (GetCustomMappedCmdArg.Contains(Property->GetNameCPP()))
-		{
-			TPair<FString, FMappingFunc> CVarFuncPair = GetCustomMappedCmdArg[Property->GetNameCPP()];
-			FString						 CVarString = CVarFuncPair.Key;
-			FMappingFunc				 MappingFunc = CVarFuncPair.Value;
-
-			FString ConsoleString;
-			if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString, false))
-			{
-				// Pass in the console string value. This will set the CVar from what was on the command line
-				MappingFunc(this, Property, IConsoleManager::Get().FindConsoleVariable(*CVarString), ConsoleString);
-			}
-			else
-			{
-				// Pass in an empty value. This will set the CVar from the property's value
-				MappingFunc(this, Property, IConsoleManager::Get().FindConsoleVariable(*CVarString), TEXT(""));
-			}
-		}
-	}
-
-	// Handle parsing of legacy command line args (such as -PixelStreamingUrl) after .ini, properties, and new commandline args.
+	// Handle parsing of legacy command line args (such as -PixelStreamingUrl) after .ini and new commandline args.
 	ParseLegacyCommandlineArgs();
 }
 
@@ -1300,4 +1343,25 @@ TArray<FString> UPixelStreaming2PluginSettings::GetScalabilityModeOptions() cons
 	}
 
 	return ScalabilityModes;
+}
+
+TArray<FString> UPixelStreaming2PluginSettings::GetWebRTCCodecPreferencesOptions() const
+{
+	TSet<FString> PossibleCodecs = {
+		UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::AV1),
+		UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::H264),
+		UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP9),
+		UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)
+	};
+
+	FProperty*		Property = GetClass()->FindPropertyByName(TEXT("WebRTCCodecPreferences"));
+	FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+	TArray<FString> CurrentCodecArray = *ArrayProperty->ContainerPtrToValuePtr<TArray<FString>>(this);
+
+	for (FString VideoCodec : CurrentCodecArray)
+	{
+		PossibleCodecs.Remove(VideoCodec);
+	}
+
+	return PossibleCodecs.Array();
 }
