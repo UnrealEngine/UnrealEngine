@@ -6468,6 +6468,17 @@ struct FPropertyChangedEvent
 		InstancesChanged = Forward<T>(InInstancesChanged);
 	}
 
+	bool GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FString, int32>& OutArrayIndicesPerObject) const
+	{
+		if (!(ArrayIndicesPerObject.IsValidIndex(InObjectIteratorIndex)))
+		{
+			return false;
+		}
+
+		OutArrayIndicesPerObject = ArrayIndicesPerObject[InObjectIteratorIndex];
+		return true;
+	}
+	
 	/**
 	 * Gets the Array Index of the "current object" based on a particular name
 	 * InName - Name of the property to find the array index for
