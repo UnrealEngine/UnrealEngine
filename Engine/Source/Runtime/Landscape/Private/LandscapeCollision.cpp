@@ -10,6 +10,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
@@ -131,8 +132,8 @@ namespace LandscapeCollisionCookStats
 #if WITH_EDITOR
 #define UE_SCOPELOCK_SHARED_HEIGHTFIELD_REFS()
 #else
-FCriticalSection GSharedHeightfieldRefsCriticalSection;
-#define UE_SCOPELOCK_SHARED_HEIGHTFIELD_REFS() FScopeLock Lock(&GSharedHeightfieldRefsCriticalSection);
+FTransactionallySafeCriticalSection GSharedHeightfieldRefsCriticalSection;
+#define UE_SCOPELOCK_SHARED_HEIGHTFIELD_REFS() UE::TScopeLock Lock(GSharedHeightfieldRefsCriticalSection);
 #endif
 TMap<FGuid, ULandscapeHeightfieldCollisionComponent::FHeightfieldGeometryRef* > GSharedHeightfieldRefs;
 
