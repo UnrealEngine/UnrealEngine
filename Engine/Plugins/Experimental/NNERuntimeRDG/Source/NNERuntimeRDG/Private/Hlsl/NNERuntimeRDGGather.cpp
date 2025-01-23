@@ -2,9 +2,9 @@
 
 #include "NNERuntimeRDGGather.h"
 
-#include "NNEAttributeMap.h"
 #include "NNEHlslShadersGatherCS.h"
 #include "NNEHlslShadersLog.h"
+#include "NNERuntimeRDGDataAttributeMap.h"
 #include "NNERuntimeRDGHelperGather.h"
 #include "NNERuntimeRDGHlslHelper.h"
 #include "NNETypes.h"
@@ -70,7 +70,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			return 0;
 		};
 		
-		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& Attributes) override
+		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNERuntimeRDGData::Internal::FAttributeMap& Attributes) override
 		{
 			check(InputTensorDescs.Num() == 2)
 			check(OutputTensorDescs.Num() == 1)
@@ -141,12 +141,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		}
 	};
 
-	bool ValidateGatherOperator(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateGatherOperator(const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
 		FAttributeValidator AttributeValidator;
-		AttributeValidator.AddOptional(TEXT("axis"), ENNEAttributeDataType::Int32);
+		AttributeValidator.AddOptional(TEXT("axis"), ENNERuntimeRDGDataAttributeDataType::Int32);
 		bIsValid &= AttributeValidator.Validate(AttributeMap);
 
 		FInputValidator InputValidator;

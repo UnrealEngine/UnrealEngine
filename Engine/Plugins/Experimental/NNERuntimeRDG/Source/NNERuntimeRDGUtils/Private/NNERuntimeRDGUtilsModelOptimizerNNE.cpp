@@ -3,8 +3,8 @@
 #include "NNERuntimeRDGUtilsModelOptimizerNNE.h"
 
 #include "Containers/ContainersFwd.h"
-#include "NNEAttributeTensor.h"
 #include "NNEHlslShadersLog.h"
+#include "NNERuntimeRDGDataAttributeTensor.h"
 #include "NNERuntimeRDGDataFormat.h"
 #include "NNERuntimeRDGUtilsModelBuilderNNE.h"
 #include "NNERuntimeRDGUtilsModelOptimizerONNX.h"
@@ -23,8 +23,6 @@ namespace UE::NNERuntimeRDGUtils::Private
 
 namespace ModelOptimizerNNEHelper
 {
-	using namespace UE::NNERuntimeRDGUtils::Internal;
-
 	ENNETensorDataType GetNNETensorTypeFromONNX(int32 DataType)
 	{
 		switch (DataType)
@@ -252,10 +250,10 @@ namespace ModelOptimizerNNEHelper
 		}
 	}
 
-	static bool GetAttributeTensorFromONNXInitializer(const onnx::TensorProto& InTensor, NNE::Internal::FAttributeTensor& OutTensor)
+	static bool GetAttributeTensorFromONNXInitializer(const onnx::TensorProto& InTensor, NNERuntimeRDGData::Internal::FAttributeTensor& OutTensor)
 	{
 		using NNE::FTensorShape;
-		using NNE::Internal::FAttributeTensor;
+		using NNERuntimeRDGData::Internal::FAttributeTensor;
 
 		ENNETensorDataType DataType = ENNETensorDataType::None;
 		TArray<int32> Shape;
@@ -410,12 +408,12 @@ namespace ModelOptimizerNNEHelper
 
 				if (Attribute.type() == onnx::AttributeProto::FLOAT)
 				{
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(Attribute.f()));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(Attribute.f()));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::INT)
 				{
 					int32 NNEAttributeValue = ConvertInt32AttributeValueFromONNX((int32)Attribute.i(), AttributeName, NNEOpType);
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(NNEAttributeValue));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(NNEAttributeValue));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::INTS)
 				{
@@ -432,11 +430,11 @@ namespace ModelOptimizerNNEHelper
 						Values.Add((int32)ValueClamped);
 					}
 
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(Values));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(Values));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::STRING)
 				{
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(FString(ANSI_TO_TCHAR(Attribute.s().c_str()))));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(FString(ANSI_TO_TCHAR(Attribute.s().c_str()))));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::STRINGS)
 				{
@@ -447,7 +445,7 @@ namespace ModelOptimizerNNEHelper
 						Values.Add(FString(UTF8_TO_TCHAR(Value.c_str())));
 					}
 
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(Values));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(Values));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::FLOATS)
 				{
@@ -458,11 +456,11 @@ namespace ModelOptimizerNNEHelper
 						Values.Add(Value);
 					}
 
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(Values));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(Values));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::TENSOR)
 				{
-					using NNE::Internal::FAttributeTensor;
+					using NNERuntimeRDGData::Internal::FAttributeTensor;
 
 					FAttributeTensor Tensor;
 					if (!GetAttributeTensorFromONNXInitializer(Attribute.t(), Tensor))
@@ -470,11 +468,11 @@ namespace ModelOptimizerNNEHelper
 						UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Failed to get data from attribute %s in operator %s"), *AttributeName, *NNEOpName);
 						return false;
 					}
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(Tensor));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(Tensor));
 				}
 				else if (Attribute.type() == onnx::AttributeProto::TENSORS)
 				{
-					using NNE::Internal::FAttributeTensor;
+					using NNERuntimeRDGData::Internal::FAttributeTensor;
 
 					TArray<FAttributeTensor> Values;
 
@@ -490,7 +488,7 @@ namespace ModelOptimizerNNEHelper
 						Values.Add(Tensor);
 						TensorIndex++;
 					}
-					Builder->AddOperatorAttribute(Op, AttributeName, FNNEAttributeValue(Values));
+					Builder->AddOperatorAttribute(Op, AttributeName, FNNERuntimeRDGDataAttributeValue(Values));
 				}
 				else
 				{

@@ -4,6 +4,7 @@
 
 #include "NNEHlslShadersLog.h"
 #include "NNETensor.h"
+#include "NNERuntimeRDGDataAttributeMap.h"
 #include "NNERuntimeRDGHlsl.h"
 #include "NNERuntimeRDGHlslOp.h"
 #include "RenderGraphBuilder.h"
@@ -15,7 +16,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 namespace ModelUtils
 {
 
-FOperatorHlsl* OpCreate(const FOperatorDesc& OpDesc, TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& AttributeMap)
+FOperatorHlsl* OpCreate(const FOperatorDesc& OpDesc, TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap)
 {
 	FOperatorRegistryHlsl::OperatorCreateFunc CreateFn = FOperatorRegistryHlsl::Get()->OpFind(OpDesc);
 
@@ -146,7 +147,7 @@ bool FModelInstance::Init(TConstArrayView<uint8> ModelData)
 		Inputs.Reset();
 		Outputs.Reset();
 		InputsAsWeights.Reset();
-		UE::NNE::FAttributeMap AttributeMap;
+		UE::NNERuntimeRDGData::Internal::FAttributeMap AttributeMap;
 
 		for (int32 InputTensorIndex : Format.Operators[Idx].InTensors)
 		{

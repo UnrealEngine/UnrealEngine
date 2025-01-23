@@ -8,7 +8,6 @@
 #include "NNERuntimeCPU.h"
 #include "NNERuntimeGPU.h"
 #include "NNERuntimeNPU.h"
-#include "NNETensor.h"
 #include "NNETypes.h"
 
 #if defined(__APPLE__)

@@ -2,36 +2,36 @@
 
 #pragma once
 
-#include "NNEAttributeValueTraits.h"
+#include "NNERuntimeRDGDataAttributeValueTraits.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/Object.h"
 
-#include "NNEAttributeValue.generated.h"
+#include "NNERuntimeRDGDataAttributeValue.generated.h"
 
 USTRUCT()
-struct FNNEAttributeValue
+struct FNNERuntimeRDGDataAttributeValue
 {
 	GENERATED_USTRUCT_BODY()
 
-	FNNEAttributeValue()
+	FNNERuntimeRDGDataAttributeValue()
 	{
-		Type = ENNEAttributeDataType::None;
+		Type = ENNERuntimeRDGDataAttributeDataType::None;
 	}
 
 	template<typename T>
-	explicit FNNEAttributeValue(T InValue)
+	explicit FNNERuntimeRDGDataAttributeValue(T InValue)
 	{
 		FMemoryWriter writer(Value, /*bIsPersitent =*/ true);
 		writer << InValue;
 
-		Type = TNNEAttributeValueTraits<T>::GetType();
+		Type = TNNERuntimeRDGDataAttributeValueTraits<T>::GetType();
 	}
 
 	template<typename T>
 	T GetValue() const
 	{
-		check((Type == TNNEAttributeValueTraits<T>::GetType()));
+		check((Type == TNNERuntimeRDGDataAttributeValueTraits<T>::GetType()));
 
 		T Result;
 
@@ -41,7 +41,7 @@ struct FNNEAttributeValue
 		return Result;
 	}
 
-	ENNEAttributeDataType GetType() const
+	ENNERuntimeRDGDataAttributeDataType GetType() const
 	{
 		return Type;
 	}
@@ -49,7 +49,7 @@ struct FNNEAttributeValue
 private:
 	
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
-	ENNEAttributeDataType	Type;
+	ENNERuntimeRDGDataAttributeDataType	Type;
 	
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
 	TArray<uint8>			Value;

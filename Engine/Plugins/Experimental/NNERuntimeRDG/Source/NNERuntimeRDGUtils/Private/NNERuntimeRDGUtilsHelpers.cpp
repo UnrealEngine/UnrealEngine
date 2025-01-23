@@ -9,7 +9,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 
-namespace UE::NNERuntimeRDGUtils::Internal
+namespace UE::NNERuntimeRDGUtils::Private
 {
 
 TOptional<uint32> GetOpVersionFromOpsetVersion(const FString& OpType, int OpsetVersion)
@@ -23,4 +23,4 @@ TOptional<uint32> GetOpVersionFromOpsetVersion(const FString& OpType, int OpsetV
 	return (uint32) OpSchema->SinceVersion();
 }
 
-}
+} // namespace UE::NNERuntimeRDGUtils::Private

@@ -15,7 +15,7 @@ namespace UE::NNERuntimeRDG::Private
 //
 //
 bool AlwaysValidValidationFunction(
-	const NNE::FAttributeMap& AttributeMap, 
+	const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, 
 	TConstArrayView<ENNETensorDataType> InputTensorTypes,
 	TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 {
@@ -91,7 +91,7 @@ void FInputValidator::AddRequired(int32 TemplateIdx)
 //
 //
 //
-void FAttributeValidator::AddOptional(const FString& Name, ENNEAttributeDataType Type)
+void FAttributeValidator::AddOptional(const FString& Name, ENNERuntimeRDGDataAttributeDataType Type)
 {
 #if DO_CHECK
 	const bool bIsFoundInOptional = (nullptr != OptionalAttributes.FindByPredicate([Name](const FEntry& Other) { return Other.Name == Name; }));
@@ -102,7 +102,7 @@ void FAttributeValidator::AddOptional(const FString& Name, ENNEAttributeDataType
 	OptionalAttributes.Emplace(Name, Type);
 }
 
-void FAttributeValidator::AddRequired(const FString& Name, ENNEAttributeDataType Type)
+void FAttributeValidator::AddRequired(const FString& Name, ENNERuntimeRDGDataAttributeDataType Type)
 {
 #if DO_CHECK
 	const bool bIsFoundInOptional = (nullptr != OptionalAttributes.FindByPredicate([Name](const FEntry& Other) { return Other.Name == Name; }));
@@ -113,14 +113,14 @@ void FAttributeValidator::AddRequired(const FString& Name, ENNEAttributeDataType
 	RequiredAttributes.Emplace(Name, Type);
 }
 
-bool FAttributeValidator::Validate(const NNE::FAttributeMap& AttributesToValidate)
+bool FAttributeValidator::Validate(const NNERuntimeRDGData::Internal::FAttributeMap& AttributesToValidate)
 {
 	bool bAreAttributesValid = true;
 
 	//Verify all required attribute are matching specifications
 	for (int32 Idx = 0; Idx < RequiredAttributes.Num(); ++Idx)
 	{
-		const FNNEAttributeValue* FoundAttribute = AttributesToValidate.GetAttributeValue(RequiredAttributes[Idx].Name);
+		const FNNERuntimeRDGDataAttributeValue* FoundAttribute = AttributesToValidate.GetAttributeValue(RequiredAttributes[Idx].Name);
 		
 		if (FoundAttribute == nullptr)
 		{
@@ -141,7 +141,7 @@ bool FAttributeValidator::Validate(const NNE::FAttributeMap& AttributesToValidat
 	//Verify all optional attribute are matching specifications
 	for (int32 Idx = 0; Idx < OptionalAttributes.Num(); ++Idx)
 	{
-		const FNNEAttributeValue* FoundAttribute = AttributesToValidate.GetAttributeValue(OptionalAttributes[Idx].Name);
+		const FNNERuntimeRDGDataAttributeValue* FoundAttribute = AttributesToValidate.GetAttributeValue(OptionalAttributes[Idx].Name);
 		
 		if ((FoundAttribute != nullptr) && (OptionalAttributes[Idx].Type != FoundAttribute->GetType()))
 		{

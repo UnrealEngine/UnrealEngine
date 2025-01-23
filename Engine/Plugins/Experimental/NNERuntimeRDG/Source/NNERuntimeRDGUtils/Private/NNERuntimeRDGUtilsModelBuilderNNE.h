@@ -8,7 +8,7 @@
 namespace UE::NNERuntimeRDGUtils::Private
 {
 
-TUniquePtr<NNERuntimeRDGUtils::Internal::IModelBuilder> CreateNNEModelBuilder();
+TUniquePtr<IModelBuilder> CreateNNEModelBuilder();
 
 } // UE::NNERuntimeRDGUtils::Private
 

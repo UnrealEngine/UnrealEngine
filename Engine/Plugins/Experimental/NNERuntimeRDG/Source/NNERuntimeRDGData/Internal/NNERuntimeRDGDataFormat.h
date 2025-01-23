@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "NNEAttributeValue.h"
+#include "NNERuntimeRDGDataAttributeValue.h"
 #include "NNETypes.h"
 #include "UObject/Object.h"
 
@@ -30,7 +30,7 @@ struct FNNERuntimeRDGDataAttributeDesc
 	FString Name;
 
 	UPROPERTY(VisibleAnywhere, Category = "Neural Network Inference")
-	FNNEAttributeValue Value;
+	FNNERuntimeRDGDataAttributeValue Value;
 };
 
 USTRUCT()

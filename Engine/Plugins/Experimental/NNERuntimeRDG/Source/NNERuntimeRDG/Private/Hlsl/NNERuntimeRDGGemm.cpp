@@ -4,8 +4,8 @@
 
 #include "NNEHlslShadersGemmCS.h"
 #include "NNEHlslShadersLog.h"
+#include "NNERuntimeRDGDataAttributeMap.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNEAttributeMap.h"
 #include "NNETensor.h"
 #include "NNETypes.h"
 
@@ -57,7 +57,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			return 0;
 		};
 		
-		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& Attributes) override
+		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNERuntimeRDGData::Internal::FAttributeMap& Attributes) override
 		{
 			check(InputTensorDescs.Num() >= 2 && InputTensorDescs.Num() <= 3);
 			check(OutputTensorDescs.Num() == 1);
@@ -162,17 +162,17 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		}
 	};
 
-	bool ValidateGemmOperator(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateGemmOperator(const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
 		//This match version 9, 11, 13 of the Gemm operator see
 		//https://onnx.ai/onnx/operators/onnx__Gemm.html#l-onnx-doc-gemm
 		FAttributeValidator AttributeValidator;
-		AttributeValidator.AddOptional(TEXT("alpha"), ENNEAttributeDataType::Float);
-		AttributeValidator.AddOptional(TEXT("beta"), ENNEAttributeDataType::Float);
-		AttributeValidator.AddOptional(TEXT("transA"), ENNEAttributeDataType::Int32);
-		AttributeValidator.AddOptional(TEXT("transB"), ENNEAttributeDataType::Int32);
+		AttributeValidator.AddOptional(TEXT("alpha"), ENNERuntimeRDGDataAttributeDataType::Float);
+		AttributeValidator.AddOptional(TEXT("beta"), ENNERuntimeRDGDataAttributeDataType::Float);
+		AttributeValidator.AddOptional(TEXT("transA"), ENNERuntimeRDGDataAttributeDataType::Int32);
+		AttributeValidator.AddOptional(TEXT("transB"), ENNERuntimeRDGDataAttributeDataType::Int32);
 		bIsValid &= AttributeValidator.Validate(AttributeMap);
 
 		FInputValidator InputValidator;

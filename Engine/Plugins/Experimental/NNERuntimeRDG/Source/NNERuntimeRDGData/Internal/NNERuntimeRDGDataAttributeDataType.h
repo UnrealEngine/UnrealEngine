@@ -4,15 +4,15 @@
 
 #include "UObject/Object.h"
 
-#include "NNEAttributeDataType.generated.h"
+#include "NNERuntimeRDGDataAttributeDataType.generated.h"
 
 /**
  * Attribute data types
  * 
- * Note: also extend NNEAttributeValueTraits.h for more type support
+ * Note: also extend NNERuntimeRDGDataAttributeValueTraits.h for more type support
  */
 UENUM()
-enum class ENNEAttributeDataType : uint8
+enum class ENNERuntimeRDGDataAttributeDataType : uint8
 {
 	None,
 	Float,								//!< 32-bit floating number

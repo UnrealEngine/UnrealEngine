@@ -39,7 +39,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			return 0;
 		};
 
-		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& Attributes) override
+		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNERuntimeRDGData::Internal::FAttributeMap& Attributes) override
 		{
 			check(InputTensorDescs.Num() == 1);
 			check(OutputTensorDescs.Num() == 1 || OutputTensorDescs.Num() == 2);
@@ -71,19 +71,19 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	};
 
 	template<int Version>
-	bool ValidateDropoutOperator(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputDropouts)
+	bool ValidateDropoutOperator(const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputDropouts)
 	{
 		bool bIsValid = true;
 
 		FAttributeValidator AttributeValidator;
 		if constexpr (Version >= 12)
 		{
-			AttributeValidator.AddOptional(TEXT("seed"), ENNEAttributeDataType::Int32);
+			AttributeValidator.AddOptional(TEXT("seed"), ENNERuntimeRDGDataAttributeDataType::Int32);
 		}
 		else
 		{
 			static_assert(Version >= 7, "Minimum supported version for operator Dropout is 7!");
-			AttributeValidator.AddOptional(TEXT("ratio"), ENNEAttributeDataType::Float);
+			AttributeValidator.AddOptional(TEXT("ratio"), ENNERuntimeRDGDataAttributeDataType::Float);
 		}
 		bIsValid &= AttributeValidator.Validate(AttributeMap);
 

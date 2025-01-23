@@ -4,11 +4,12 @@
 
 #include "Misc/SecureHash.h"
 #include "NNE.h"
-#include "NNEAttributeMap.h"
 #include "NNEModelData.h"
 #include "NNERuntimeORTModel.h"
 #include "NNERuntimeORTModelFormat.h"
 #include "NNERuntimeORTUtils.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 #if PLATFORM_WINDOWS
 #include "ID3D12DynamicRHI.h"

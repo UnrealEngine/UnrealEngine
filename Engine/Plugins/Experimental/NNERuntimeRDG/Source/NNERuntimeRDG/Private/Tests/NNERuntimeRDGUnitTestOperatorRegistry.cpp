@@ -22,7 +22,7 @@ public:
 	{
 		return new FOperatorTestConv();
 	}
-	static bool Validate(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	static bool Validate(const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		return true;
 	}
@@ -37,7 +37,7 @@ public:
 	{
 		return new FOperatorTestClip();
 	}
-	static bool Validate(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	static bool Validate(const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		return true;
 	}
@@ -104,7 +104,7 @@ const int Op##OpName##OpVer##Idx = TestOps.Num() - 1;
 		FRegistryTest::OperatorValidateFunc ValidateFunc = FRegistryTest::Get()->OpFindValidation(TestOps[Idx].OpDesc);
 		UTEST_NOT_NULL(TEXT("OpFindValidation()"), (void *) ValidateFunc);
         UTEST_EQUAL(TEXT("OpFoundMatches"), ValidateFunc, TestOps[Idx].ValidateFunc);
-        UE::NNE::FAttributeMap					Attributes;
+        UE::NNERuntimeRDGData::Internal::FAttributeMap					Attributes;
 		TArray<ENNETensorDataType>				InputTypes;
 		TArray<UE::NNE::FSymbolicTensorShape>	InputShapes;
 		UTEST_TRUE(TEXT("OpValidateCall"), ValidateFunc(Attributes, InputTypes, InputShapes));

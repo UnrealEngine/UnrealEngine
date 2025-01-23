@@ -7,13 +7,13 @@
 #include "NNETypes.h"
 #include "Serialization/Archive.h"
 
-namespace UE::NNE::Internal
+namespace UE::NNERuntimeRDGData::Internal
 {
 	class FAttributeTensor
 	{
 	protected:
 		ENNETensorDataType	DataType;
-		TArray<uint32, TInlineAllocator<FTensorShape::MaxRank>> Shape;
+		TArray<uint32, TInlineAllocator<NNE::FTensorShape::MaxRank>> Shape;
 		TArray<uint8>		Data;
 
 	public:
@@ -23,19 +23,19 @@ namespace UE::NNE::Internal
 			return DataType;
 		}
 
-		void FillFTensorWithShapeAndData(FTensor& Tensor) const
+		void FillFTensorWithShapeAndData(NNE::Internal::FTensor& Tensor) const
 		{
-			Tensor.SetShape(FTensorShape::Make(Shape));
+			Tensor.SetShape(NNE::FTensorShape::Make(Shape));
 			Tensor.SetPreparedData(MakeConstArrayView(Data));
 		}
 
-		static FAttributeTensor Make(const FTensorShape& Shape,
+		static FAttributeTensor Make(const NNE::FTensorShape& Shape,
 									 ENNETensorDataType DataType, 
 									 TConstArrayView<uint8> Data)
 		{
 			uint64 Volume = Shape.Volume();
 			check(Volume <= TNumericLimits<uint32>::Max());
-			check(Data.NumBytes() == GetTensorDataTypeSizeInBytes(DataType) * Volume);
+			check(Data.NumBytes() == NNE::GetTensorDataTypeSizeInBytes(DataType) * Volume);
 
 			FAttributeTensor Tensor;
 			Tensor.DataType = DataType;
@@ -54,4 +54,4 @@ namespace UE::NNE::Internal
 			return Ar;
 		}
 	};
-} // namespace UE::NNE::Internal
+} // namespace UE::RuntimeRDGData::Internal

@@ -2,16 +2,16 @@
 
 #pragma once
 
-#include "NNEAttributeValue.h"
+#include "NNERuntimeRDGDataAttributeValue.h"
 
-namespace UE::NNE
+namespace UE::NNERuntimeRDGData::Internal
 {
 
 class FAttributeMap
 {
 public:
 	//Set attribute
-	void SetAttribute(const FString& Name, const FNNEAttributeValue& Value)
+	void SetAttribute(const FString& Name, const FNNERuntimeRDGDataAttributeValue& Value)
 	{
 #if DO_CHECK
 		const bool bIsUnique = (nullptr == Attributes.FindByPredicate([Name](const FEntry& Other) { return Other.Name == Name; }));
@@ -23,7 +23,7 @@ public:
 	template<typename T>
 	T GetValue(const FString& Name) const
 	{
-		const FNNEAttributeValue* Value = GetAttributeValue(Name);
+		const FNNERuntimeRDGDataAttributeValue* Value = GetAttributeValue(Name);
 		checkf(Value != nullptr, TEXT("Required attribute %s not found"), *Name);
 		return Value->GetValue<T>();
 	}
@@ -32,11 +32,11 @@ public:
 	template<typename T>
 	T GetValueOrDefault(const FString& Name, T Default) const
 	{
-		const FNNEAttributeValue* Value = GetAttributeValue(Name);
+		const FNNERuntimeRDGDataAttributeValue* Value = GetAttributeValue(Name);
 		return Value == nullptr ? Default : Value->GetValue<T>();
 	}
 	
-	const FNNEAttributeValue* GetAttributeValue(const FString& Name) const
+	const FNNERuntimeRDGDataAttributeValue* GetAttributeValue(const FString& Name) const
 	{
 		const FEntry * entry = Attributes.FindByPredicate([Name](const FEntry& Other) { return Other.Name == Name; });
 		if (entry != nullptr)
@@ -58,7 +58,7 @@ public:
 		return Attributes[Idx].Name;
 	}
 
-	const FNNEAttributeValue& GetAttributeValue(int32 Idx) const
+	const FNNERuntimeRDGDataAttributeValue& GetAttributeValue(int32 Idx) const
 	{
 		check(Idx < Num());
 		return Attributes[Idx].Value;
@@ -68,16 +68,16 @@ private:
 
 	struct FEntry
 	{
-		FEntry(const FString& InName, const FNNEAttributeValue& InValue)
+		FEntry(const FString& InName, const FNNERuntimeRDGDataAttributeValue& InValue)
 			: Name(InName), Value(InValue)
 		{
 		}
 		
 		FString Name;
-		FNNEAttributeValue Value;
+		FNNERuntimeRDGDataAttributeValue Value;
 	};
 
 	TArray<FEntry> Attributes;
 };
 
-} // namespace UE::NNE
+} // namespace UE::NNERuntimeRDGData::Internal

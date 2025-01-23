@@ -96,7 +96,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			return 0;
 		};
 
-		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& Attributes) override
+		virtual bool Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNERuntimeRDGData::Internal::FAttributeMap& Attributes) override
 		{
 			check(InputTensorDescs.Num() == 1);
 
@@ -268,26 +268,26 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	};
 
 	template< UE::NNEHlslShaders::Internal::EPoolOperatorType PoolOperatorType >
-	bool ValidatePoolOperator(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputPools)
+	bool ValidatePoolOperator(const NNERuntimeRDGData::Internal::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputPools)
 	{
 		bool bIsValid = true;
 
 		FAttributeValidator AttributeValidator;
-		AttributeValidator.AddOptional(TEXT("auto_pad"), ENNEAttributeDataType::String);
-		AttributeValidator.AddRequired(TEXT("kernel_shape"), ENNEAttributeDataType::Int32Array);
-		AttributeValidator.AddOptional(TEXT("pads"), ENNEAttributeDataType::Int32Array);
-		AttributeValidator.AddOptional(TEXT("ceil_mode"), ENNEAttributeDataType::Int32);
+		AttributeValidator.AddOptional(TEXT("auto_pad"), ENNERuntimeRDGDataAttributeDataType::String);
+		AttributeValidator.AddRequired(TEXT("kernel_shape"), ENNERuntimeRDGDataAttributeDataType::Int32Array);
+		AttributeValidator.AddOptional(TEXT("pads"), ENNERuntimeRDGDataAttributeDataType::Int32Array);
+		AttributeValidator.AddOptional(TEXT("ceil_mode"), ENNERuntimeRDGDataAttributeDataType::Int32);
 		if constexpr (PoolOperatorType == UE::NNEHlslShaders::Internal::EPoolOperatorType::MAX_POOL)
 		{
-			AttributeValidator.AddOptional(TEXT("dilations"), ENNEAttributeDataType::Int32Array);
-			AttributeValidator.AddOptional(TEXT("storage_order"), ENNEAttributeDataType::Int32);//Unused, only needed for 2nd output itself not supported, see https://github.com/onnx/onnx/issues/1370
+			AttributeValidator.AddOptional(TEXT("dilations"), ENNERuntimeRDGDataAttributeDataType::Int32Array);
+			AttributeValidator.AddOptional(TEXT("storage_order"), ENNERuntimeRDGDataAttributeDataType::Int32);//Unused, only needed for 2nd output itself not supported, see https://github.com/onnx/onnx/issues/1370
 		}
 		else
 		{
-			AttributeValidator.AddOptional(TEXT("count_include_pad"), ENNEAttributeDataType::Int32);
+			AttributeValidator.AddOptional(TEXT("count_include_pad"), ENNERuntimeRDGDataAttributeDataType::Int32);
 		}
 
-		AttributeValidator.AddOptional(TEXT("strides"), ENNEAttributeDataType::Int32Array);
+		AttributeValidator.AddOptional(TEXT("strides"), ENNERuntimeRDGDataAttributeDataType::Int32Array);
 		bIsValid &= AttributeValidator.Validate(AttributeMap);
 
 		FInputValidator InputValidator;

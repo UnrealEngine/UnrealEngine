@@ -2,8 +2,8 @@
 
 #include "NNERuntimeRDGUtilsModelBuilderNNE.h"
 
-#include "NNEAttributeMap.h"
 #include "NNEHlslShadersLog.h"
+#include "NNERuntimeRDGDataAttributeMap.h"
 #include "NNERuntimeRDGDataFormat.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/MemoryWriter.h"
@@ -13,9 +13,9 @@ namespace UE::NNERuntimeRDGUtils::Private
 
 namespace ModelBuilderNNEHelper
 {
-	int32 NNETensorCast(Internal::IModelBuilder::FHTensor& Handle)
+	int32 NNETensorCast(IModelBuilder::FHTensor& Handle)
 	{
-		if (Handle.Type == Internal::IModelBuilder::EHandleType::Tensor)
+		if (Handle.Type == IModelBuilder::EHandleType::Tensor)
 		{
 			return int32(reinterpret_cast<int64>(Handle.Ptr));
 		}
@@ -23,9 +23,9 @@ namespace ModelBuilderNNEHelper
 		return -1;
 	}
 
-	int32 NNEOperatorCast(Internal::IModelBuilder::FHOperator& Handle)
+	int32 NNEOperatorCast(IModelBuilder::FHOperator& Handle)
 	{
-		if (Handle.Type == Internal::IModelBuilder::EHandleType::Operator)
+		if (Handle.Type == IModelBuilder::EHandleType::Operator)
 		{
 			return int32(reinterpret_cast<int64>(Handle.Ptr));
 		}
@@ -34,7 +34,7 @@ namespace ModelBuilderNNEHelper
 	}
 } //namespace ModelBuilderNNEHelper
 
-class FModelBuilderNNE : public Internal::IModelBuilder
+class FModelBuilderNNE : public IModelBuilder
 {
 public:
 	virtual bool Begin(const FString& Name) override
@@ -181,7 +181,7 @@ public:
 		return true;
 	}
 
-	virtual bool AddOperatorAttribute(FHOperator Op, const FString& Name, const FNNEAttributeValue& Value) override
+	virtual bool AddOperatorAttribute(FHOperator Op, const FString& Name, const FNNERuntimeRDGDataAttributeValue& Value) override
 	{
 		int32 OpIdx = ModelBuilderNNEHelper::NNEOperatorCast(Op);
 
@@ -263,7 +263,7 @@ private:
 	uint32 EmptyTensorCounter = 0;
 };
 
-TUniquePtr<Internal::IModelBuilder> CreateNNEModelBuilder()
+TUniquePtr<IModelBuilder> CreateNNEModelBuilder()
 {
 	return MakeUnique<FModelBuilderNNE>();
 }

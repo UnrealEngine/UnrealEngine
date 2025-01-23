@@ -11,8 +11,6 @@
 #include "Misc/Paths.h"
 #include "NNEModelData.h"
 #include "NNERuntimeCoreML.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
 
 #if defined(__APPLE__)
 #import <Foundation/Foundation.h>
@@ -274,8 +272,8 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 	{
 		if (SymbolicTensorDesc.GetShape().IsConcrete())
 		{
-			NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
-			OutputTensorShapes.Emplace(Tensor.GetShape());
+			NNE::FTensorShape TensorShape = NNE::FTensorShape::MakeFromSymbolic(SymbolicTensorDesc.GetShape());
+			OutputTensorShapes.Emplace(TensorShape);
 		}
 	}
 	if (OutputTensorShapes.Num() != OutputSymbolicTensors.Num())
