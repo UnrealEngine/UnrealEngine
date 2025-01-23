@@ -65,7 +65,7 @@ FAnsiStringView FOnDemandHostGroup::CycleHost(int32& InOutIndex) const
 
 void FOnDemandHostGroup::SetPrimaryHost(int32 Index)
 {
-	check(Index >= 0 && Index < Impl->HostUrls.Num());
+	check(Index >= 0 && Index < Impl->HostUrls.Num() || Index == INDEX_NONE);
 	Impl->PrimaryIndex = Index;
 }
 

@@ -20,6 +20,7 @@ LLM_DECLARE_TAG(Ias);
 namespace UE::IoStore
 {
 
+class FOnDemandHostGroup;
 class IAnalyticsRecording;
 struct FAvailableEndPoints;
 
@@ -34,8 +35,10 @@ class FOnDemandIoBackendStats
 public:
 	static FOnDemandIoBackendStats* Get() IAS_STATISTICS_IMPL(nullptr)
 
-	FOnDemandIoBackendStats(const FAvailableEndPoints& InAvailableEndPoints, FBackendStatus& InBackendStatus) IAS_STATISTICS_IMPL()
+	FOnDemandIoBackendStats(FBackendStatus& InBackendStatus) IAS_STATISTICS_IMPL()
 	~FOnDemandIoBackendStats() IAS_STATISTICS_IMPL()
+
+	void AddHostGroup(const FOnDemandHostGroup& HostGroup)  IAS_STATISTICS_IMPL()
 
 	/** Report analytics not directly associated with a specific endpoint */
 	void ReportGeneralAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const IAS_STATISTICS_IMPL()
@@ -75,7 +78,7 @@ private:
 
 #if IAS_WITH_STATISTICS
 	const FBackendStatus& BackendStatus;
-	const FAvailableEndPoints& AvailableEndPoints;
+	TArray<FOnDemandHostGroup> HostGroups;
 #endif //IAS_WITH_STATISTICS
 };
 

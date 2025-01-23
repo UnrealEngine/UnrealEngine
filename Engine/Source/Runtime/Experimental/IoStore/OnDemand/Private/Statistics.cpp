@@ -4,10 +4,10 @@
 
 #include "Algo/MaxElement.h"
 #include "AnalyticsEventAttribute.h"
-#include "AvailableEndPoints.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandHostGroup.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
@@ -375,9 +375,8 @@ static FOnDemandIoBackendStats* GStatistics = nullptr;
 static FDelegateHandle GStatisticsEndFrameDelegateHandle;
 static FDelegateHandle GStatisticsOnScreenDelegateHandle;
 
-FOnDemandIoBackendStats::FOnDemandIoBackendStats(const FAvailableEndPoints& InAvailableEndPoints, FBackendStatus& InStatus)
+FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 	: BackendStatus(InStatus)
-	, AvailableEndPoints(InAvailableEndPoints)
 {
 	static constexpr float OneOver1024 = 1.0f / 1024.0f;
 
@@ -457,20 +456,30 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(const FAvailableEndPoints& InAv
 					BackendStatusText << TEXT("IAS Backend Status: ");
 					BackendStatus.ToString(BackendStatusText);
 
-					FString CdnUrl = AvailableEndPoints.GetCurrent();
-					if (!CdnUrl.IsEmpty())
-					{
-						BackendStatusText << TEXT(" | ") << CdnUrl;
-					}
-					else
-					{
-						BackendStatusText << TEXT(" | Disconnected");
-					}
-
 					FCoreDelegates::EOnScreenMessageSeverity Verbosity = BackendStatus.IsHttpError() ?	FCoreDelegates::EOnScreenMessageSeverity::Error :
 																										FCoreDelegates::EOnScreenMessageSeverity::Info;
 
 					Out.Add(Verbosity, FText::FromStringView(BackendStatusText.ToView()));
+				}
+
+				for (const FOnDemandHostGroup& HostGroup : HostGroups)
+				{
+					FCoreDelegates::EOnScreenMessageSeverity Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Info;
+					TStringBuilder<256> Text;
+					Text << TEXT("IAS HostGroup Status: ");
+
+					if(HostGroup.PrimaryHostIndex() != INDEX_NONE)
+					{
+						Text << HostGroup.PrimaryHost();
+						Text << TEXT(" (") << HostGroup.PrimaryHostIndex() << TEXT("/") << HostGroup.Hosts().Num() << TEXT(")");
+					}
+					else
+					{
+						Text << TEXT("Disconnected");
+						Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Error;
+					}
+
+					Out.Add(Verbosity, FText::FromStringView(Text.ToView()));
 				}
 
 				TStringBuilder<256> CachingText;
@@ -525,6 +534,12 @@ FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
 FOnDemandIoBackendStats* FOnDemandIoBackendStats::Get()
 {
 	return GStatistics;
+}
+
+void FOnDemandIoBackendStats::AddHostGroup(const FOnDemandHostGroup& NewHostGroup)
+{
+	// TODO: Maybe check for duplicates?
+	HostGroups.Add(NewHostGroup);
 }
 
 void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
@@ -601,8 +616,9 @@ class FAnalyticsRecording : public IAnalyticsRecording
 {
 public:
 	FAnalyticsRecording() = delete;
-	FAnalyticsRecording(const FAvailableEndPoints& InAvailableEndPoints, const FBackendStatus& InBackendStatus)
-		: AvailableEndPoints(InAvailableEndPoints)
+
+	FAnalyticsRecording(const TArray<FOnDemandHostGroup>& InHostGroups, const FBackendStatus& InBackendStatus)
+		: HostGroups(InHostGroups)
 		, BackendStatus(InBackendStatus)
 	{
 
@@ -645,17 +661,21 @@ private:
 
 	void Report(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override
 	{
-		if (AvailableEndPoints.HasCurrent())
+		// Todo: For now we assume that the first host group is our 'valid' connection. This will need updating
+		if (!HostGroups.IsEmpty() && HostGroups[0].PrimaryHostIndex() != INDEX_NONE)
 		{
-			FString CdnUrl = AvailableEndPoints.GetCurrent();
+			FString CdnUrl = FString(HostGroups[0].PrimaryHost());
 
-			// Strip the prefix from the url as some analytics systems may have trouble dealing with it
-			if (!CdnUrl.RemoveFromStart(TEXT("http://")))
+			if (!CdnUrl.IsEmpty())
 			{
-				CdnUrl.RemoveFromStart(TEXT("https://"));
-			}
+				// Strip the prefix from the url as some analytics systems may have trouble dealing with it
+				if (!CdnUrl.RemoveFromStart(TEXT("http://")))
+				{
+					CdnUrl.RemoveFromStart(TEXT("https://"));
+				}
 
-			AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IasCdnUrl"), MoveTemp(CdnUrl));
+				AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IasCdnUrl"), MoveTemp(CdnUrl));
+			}
 		}
 
 		// Report if the system has ever actually managed to make a connection
@@ -786,16 +806,14 @@ private:
 		FTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
 	} Cache;
 
-	const FAvailableEndPoints& AvailableEndPoints;
+	const TArray<FOnDemandHostGroup>& HostGroups;
 	const FBackendStatus& BackendStatus;
-
 	bool bRecording = true;
 };
 
 TUniquePtr<IAnalyticsRecording> FOnDemandIoBackendStats::StartAnalyticsRecording() const
 {
-	TUniquePtr<FAnalyticsRecording> Recording = MakeUnique<FAnalyticsRecording>(AvailableEndPoints, BackendStatus);
-
+	TUniquePtr<FAnalyticsRecording> Recording = MakeUnique<FAnalyticsRecording>(HostGroups, BackendStatus);
 	return Recording;
 }
 
