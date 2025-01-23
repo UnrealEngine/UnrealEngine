@@ -18,7 +18,10 @@ namespace UnrealBuildTool.Rules
                 "Core",
                 "CoreUObject",
                 "Engine",
-                "AnimationWarpingRuntime"
+                "AnimationWarpingRuntime",
+                "RigVM",
+                "AnimNext",
+                "AnimNextAnimGraph", 
             });
 		}
 	}

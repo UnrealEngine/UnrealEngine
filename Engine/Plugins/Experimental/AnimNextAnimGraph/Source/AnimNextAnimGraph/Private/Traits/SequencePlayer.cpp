@@ -186,6 +186,7 @@ namespace UE::AnimNext
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
 			FAnimTickRecord TickRecord;
+			TickRecord.TimeAccumulator = &StartPosition;
 			TickRecord.bLooping = bLooping;
 			FAnimNotifyContext NotifyContext(TickRecord);
 			AnimSeq->GetAnimNotifies(StartPosition, Duration, NotifyContext);

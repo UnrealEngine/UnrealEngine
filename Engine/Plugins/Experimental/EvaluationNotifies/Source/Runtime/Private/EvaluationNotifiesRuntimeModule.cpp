@@ -2,9 +2,11 @@
 
 #include "EvaluationNotifiesRuntimeModule.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "AnimNext/EvaluationNotifiesTrait.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
-#include "EvaluationNotifies/AnimNode_EvaluationNotifies.h"
+
+#include "AnimNext/AnimNextAlignment.h"
 #include "EvaluationNotifies/AnimNotifyState_Alignment.h"
 #include "EvaluationNotifies/AnimNotifyState_TwoBoneIK.h"
 
@@ -34,12 +36,16 @@ namespace UE
 		{
 			FAnimNode_EvaluationNotifies::RegisterEvaluationHandler(UNotifyState_Alignment::StaticClass(), FAlignmentNotifyInstance::StaticStruct());
 			FAnimNode_EvaluationNotifies::RegisterEvaluationHandler(UNotifyState_TwoBoneIK::StaticClass(), FTwoBoneIKNotifyInstance::StaticStruct());
+
+			AnimNext::FEvaluationNotifiesTrait::RegisterEvaluationHandler(UNotifyState_Alignment::StaticClass(), FEvaluationNotify_AlignmentInstance::StaticStruct());
 		}
 
 		void FModule::ShutdownModule()
 		{
 			FAnimNode_EvaluationNotifies::UnregisterEvaluationHandler(UNotifyState_Alignment::StaticClass());
 			FAnimNode_EvaluationNotifies::UnregisterEvaluationHandler(UNotifyState_TwoBoneIK::StaticClass());
+			
+			AnimNext::FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UNotifyState_Alignment::StaticClass());
 		}
 	}
 }
