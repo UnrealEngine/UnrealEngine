@@ -31,6 +31,11 @@ FNiagaraSystemTrackEditor::FNiagaraSystemTrackEditor(TSharedRef<ISequencer> InSe
 {
 }
 
+FText FNiagaraSystemTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("NiagaraSystemTrackEditor_DisplayName", "Niagara System");
+}
+
 TSharedRef<ISequencerSection> FNiagaraSystemTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
 	checkf(SectionObject.GetClass()->IsChildOf<UMovieSceneNiagaraSystemSpawnSection>(), TEXT("Unsupported section."));

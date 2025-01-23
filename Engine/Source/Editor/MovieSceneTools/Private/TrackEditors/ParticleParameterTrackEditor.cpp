@@ -34,6 +34,10 @@ TSharedRef<ISequencerSection> FParticleParameterTrackEditor::MakeSectionInterfac
 	return MakeShareable(new FParameterSection( *ParameterSection, GetSequencer() ));
 }
 
+FText FParticleParameterTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ParticleParameterTrackEditor_DisplayName", "Particle Parameter");
+}
 
 TSharedPtr<SWidget> FParticleParameterTrackEditor::BuildOutlinerEditWidget( const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params )
 {

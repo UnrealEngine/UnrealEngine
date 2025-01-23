@@ -1770,7 +1770,7 @@ TSharedRef<SWidget> SSequencer::MakeAddMenu()
 	if (SequencerPtr.Pin()->GetHostCapabilities().bSupportsAddFromContentBrowser)
 	{
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SelectedFromContentBrowser", "Selected from Content Browser"),
+			LOCTEXT("SelectedFromContentBrowser", "Selection from Content Browser"),
 			LOCTEXT("SelectedFromContentBrowserToolTip", "Add selected content from the content browser"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Use"),
 			FUIAction(

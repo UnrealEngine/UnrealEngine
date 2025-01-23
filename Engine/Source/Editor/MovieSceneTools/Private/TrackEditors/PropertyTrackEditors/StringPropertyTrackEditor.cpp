@@ -16,10 +16,16 @@ class ISequencer;
 class ISequencerTrackEditor;
 class UMovieSceneSection;
 
+#define LOCTEXT_NAMESPACE "StringPropertyTrackEditor"
 
 TSharedRef<ISequencerTrackEditor> FStringPropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
 	return MakeShareable(new FStringPropertyTrackEditor(OwningSequencer));
+}
+
+FText FStringPropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("StringPropertyTrackEditor_DisplayName", "String Property");
 }
 
 void FStringPropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
@@ -27,3 +33,5 @@ void FStringPropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropert
 	FString KeyedValue = PropertyChangedParams.GetPropertyValue<FString>();
 	OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneStringChannel>(0, MoveTemp(KeyedValue), true));
 }
+
+#undef LOCTEXT_NAMESPACE

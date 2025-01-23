@@ -281,6 +281,11 @@ TSharedRef<ISequencerTrackEditor> FNiagaraEmitterTrackEditor::CreateTrackEditor(
 	return MakeShareable(new FNiagaraEmitterTrackEditor(InSequencer));
 }
 
+FText FNiagaraEmitterTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("NiagaraEmitterTrackEditor_DisplayName", "Niagara Emitter");
+}
+
 bool FNiagaraEmitterTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> TrackClass) const 
 {
 	if (TrackClass == UMovieSceneNiagaraEmitterTrack::StaticClass())

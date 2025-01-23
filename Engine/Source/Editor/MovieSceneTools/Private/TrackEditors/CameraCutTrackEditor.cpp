@@ -101,6 +101,11 @@ TSharedRef<ISequencerTrackEditor> FCameraCutTrackEditor::CreateTrackEditor(TShar
 /* ISequencerTrackEditor interface
  *****************************************************************************/
 
+FText FCameraCutTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("CameraCutTrackEditor_DisplayName", "Camera Cut");
+}
+
 void FCameraCutTrackEditor::BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings)
 {
 	const FCameraCutTrackCommands& Commands = FCameraCutTrackCommands::Get();

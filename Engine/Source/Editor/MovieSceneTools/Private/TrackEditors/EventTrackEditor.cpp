@@ -88,6 +88,11 @@ void FEventTrackEditor::AddEventSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid>
 	);
 }
 
+FText FEventTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("EventTrackEditor_DisplayName", "Event");
+}
+
 void FEventTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
 	UMovieSceneSequence*       RootMovieSceneSequence = GetSequencer()->GetRootMovieSceneSequence();

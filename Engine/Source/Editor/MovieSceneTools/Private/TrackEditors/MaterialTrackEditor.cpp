@@ -45,6 +45,10 @@ TSharedRef<ISequencerSection> FMaterialTrackEditor::MakeSectionInterface( UMovie
 	}
 }
 
+FText FMaterialTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("MaterialTrackEditor_DisplayName", "Material");
+}
 
 TSharedPtr<SWidget> FMaterialTrackEditor::BuildOutlinerEditWidget( const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params )
 {

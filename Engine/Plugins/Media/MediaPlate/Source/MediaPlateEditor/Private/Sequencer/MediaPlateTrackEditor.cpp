@@ -45,6 +45,11 @@ FMediaPlateTrackEditor::~FMediaPlateTrackEditor()
 	FMediaTrackEditor::OnBuildOutlinerEditWidget.RemoveAll(this);
 }
 
+FText FMediaPlateTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("MediaPlateTrackEditor_DisplayName", "Media Plate");
+}
+
 void FMediaPlateTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if ((ObjectClass != nullptr) && (ObjectClass->IsChildOf(AMediaPlate::StaticClass())))

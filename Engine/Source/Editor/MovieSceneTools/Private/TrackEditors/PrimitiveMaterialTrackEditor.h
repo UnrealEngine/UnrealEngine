@@ -20,6 +20,8 @@ public:
 public:
 
 	//~ ISequencerTrackEditor interface
+	virtual FText GetDisplayName() const override;
+
 	virtual void ExtendObjectBindingTrackMenu(TSharedRef<FExtender> Extender, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
 

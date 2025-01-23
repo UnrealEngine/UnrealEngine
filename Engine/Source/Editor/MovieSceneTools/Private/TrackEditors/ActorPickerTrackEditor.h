@@ -32,6 +32,10 @@ public:
 
 	FActorPickerTrackEditor(TSharedRef<ISequencer> InSequencer);
 
+	//~ Begin ISequencerTrackEditor
+	virtual FText GetDisplayName() const override;
+	//~ End ISequencerTrackEditor
+
 	/** Is this actor pickable? */
 	virtual bool IsActorPickable( const AActor* const ParentActor, FGuid ObjectBinding, UMovieSceneSection* InSection) { return false; }
 

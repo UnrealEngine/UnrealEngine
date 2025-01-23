@@ -279,6 +279,11 @@ TSharedRef<ISequencerSection> FNiagaraCacheTrackEditor::MakeSectionInterface(UMo
 	return MakeShareable(new FNiagaraCacheSection(SectionObject, GetSequencer()));
 }
 
+FText FNiagaraCacheTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("NiagaraCacheTrackEditor_DisplayName", "Niagara");
+}
+
 void FNiagaraCacheTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if (ObjectClass->IsChildOf(UNiagaraComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()))

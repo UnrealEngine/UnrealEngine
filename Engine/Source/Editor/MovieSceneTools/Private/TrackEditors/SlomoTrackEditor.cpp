@@ -49,6 +49,11 @@ FSlomoTrackEditor::FSlomoTrackEditor(TSharedRef<ISequencer> InSequencer)
 /* ISequencerTrackEditor interface
  *****************************************************************************/
 
+FText FSlomoTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("TimeDilationTrackEditor_DisplayName", "Time Dilation");
+}
+
 void FSlomoTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.AddMenuEntry(

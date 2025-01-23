@@ -12,11 +12,17 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "Systems/MovieScenePropertyInstantiator.h"
 
+#define LOCTEXT_NAMESPACE "EulerTransformPropertyTrackEditor"
+
 TSharedRef<ISequencerTrackEditor> FEulerTransformPropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> InSequencer )
 {
 	return MakeShareable( new FEulerTransformPropertyTrackEditor( InSequencer ) );
 }
 
+FText FEulerTransformPropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("EulerTransformPropertyTrackEditor_DisplayName", "Euler Transform Property");
+}
 
 TSharedRef<ISequencerSection> FEulerTransformPropertyTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
@@ -41,7 +47,7 @@ TSharedPtr<SWidget> FEulerTransformPropertyTrackEditor::BuildOutlinerEditWidget(
 		return MenuBuilder.MakeWidget();
 	};
 
-	return UE::Sequencer::MakeAddButton(NSLOCTEXT("FEulerTransformPropertyTrackEditor", "AddSection", "Section"), FOnGetContent::CreateLambda(SubMenuCallback), Params.ViewModel);
+	return UE::Sequencer::MakeAddButton(LOCTEXT("AddSection", "Section"), FOnGetContent::CreateLambda(SubMenuCallback), Params.ViewModel);
 }
 
 
@@ -252,3 +258,5 @@ FEulerTransform FEulerTransformPropertyTrackEditor::RecomposeTransform(const FEu
 
 	return InTransform;
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -126,6 +126,11 @@ FFadeTrackEditor::FFadeTrackEditor(TSharedRef<ISequencer> InSequencer)
 /* ISequencerTrackEditor interface
  *****************************************************************************/
 
+FText FFadeTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("FadeTrackEditor_DisplayName", "Fade");
+}
+
 TSharedRef<ISequencerSection> FFadeTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
 	return MakeShareable(new FFadeSection(SectionObject));

@@ -268,6 +268,11 @@ TSharedRef<ISequencerSection> FChaosCacheTrackEditor::MakeSectionInterface(UMovi
 	return MakeShareable(new FChaosCacheSection(SectionObject, GetSequencer()));
 }
 
+FText FChaosCacheTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ChaosTrackEditor_DisplayName", "Chaos");
+}
+
 void FChaosCacheTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if (ObjectClass->IsChildOf(AChaosCacheManager::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()))

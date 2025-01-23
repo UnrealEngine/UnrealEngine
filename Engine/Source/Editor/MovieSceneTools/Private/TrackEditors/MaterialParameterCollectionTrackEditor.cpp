@@ -260,6 +260,11 @@ const FSlateBrush* FMaterialParameterCollectionTrackEditor::GetIconBrush() const
 	return FSlateIconFinder::FindIconForClass(UMaterialParameterCollection::StaticClass()).GetIcon();
 }
 
+FText FMaterialParameterCollectionTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("MaterialParameterCollectionTrackEditor_DisplayName", "Material Parameter Collection");
+}
+
 TSharedPtr<SWidget> FMaterialParameterCollectionTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
 {
 	UMovieSceneMaterialParameterCollectionTrack* MPCTrack = Cast<UMovieSceneMaterialParameterCollectionTrack>(Track);

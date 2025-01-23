@@ -14,6 +14,9 @@ class ISequencerEditorObjectBinding
 {
 public:
 
+	/** The display name text to be used for UX */
+	virtual FText GetDisplayName() const = 0;
+
 	/**
 	 * Builds up the sequencer's "Add" menu.
 	 *

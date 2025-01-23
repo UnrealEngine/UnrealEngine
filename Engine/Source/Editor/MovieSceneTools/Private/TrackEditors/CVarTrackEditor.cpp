@@ -28,6 +28,10 @@ TSharedRef<ISequencerTrackEditor> FCVarTrackEditor::CreateTrackEditor(TSharedRef
 	return MakeShareable(new FCVarTrackEditor(InSequencer));
 }
 
+FText FCVarTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("CVarTrackEditor_DisplayName", "CVar");
+}
 
 // ISequencerTrackEditor interface
 void FCVarTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
