@@ -45,7 +45,7 @@
 
 static TAutoConsoleVariable<bool> CVarCodeRunnerForceInline(
 	TEXT("mutable.CodeRunnerForceInline"),
-	true,
+	false,
 	TEXT("If true, force all Code Runners to be inline (do not split them into tasks)."),
 	ECVF_Default);
 
