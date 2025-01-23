@@ -82,8 +82,12 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Layout, meta = (UIMin = "0", UIMax = "5", DisplayName = "Number of low mips to remove from the virtual texture"))
 	int32 RemoveLowMips = 0;
 
+	/** A float4 custom value that can be read in the material that writes this virtual texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Settings)
+	FVector4f CustomMaterialData;
+
 	/** Texture group this texture belongs to */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LevelOfDetail, meta = (DisplayName = "Texture Group"), AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (DisplayName = "Texture Group"), AssetRegistrySearchable)
 	TEnumAsByte<enum TextureGroup> LODGroup = TEXTUREGROUP_World;
 	
 	/** Deprecated size of virtual texture. */
@@ -134,6 +138,8 @@ public:
 	int32 GetRemoveLowMips() const { return FMath::Clamp(RemoveLowMips, 0, 5); }
 	/** Public getter for virtual texture using low quality compression flag. */
 	bool GetLQCompression() const { return bUseLowQualityCompression; }
+	/** Public getter for the custom material data. */
+	FVector4f GetCustomMaterialData() const { return CustomMaterialData; }
 	/** Public getter for texture LOD Group */
 	TEnumAsByte<enum TextureGroup> GetLODGroup() const { return LODGroup; }
 

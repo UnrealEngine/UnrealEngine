@@ -56,10 +56,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, TextExportTransient, Category = RuntimeVirtualTexture)
 	TObjectPtr<URuntimeVirtualTexture> VirtualTexture = nullptr;
 
-	/** A float4 custom value that can be read in the material that writes this virtual texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = RuntimeVirtualTexture)
-	FVector4f CustomMaterialData;
-
 	/** Per platform overrides for enabling the virtual texture. Only affects In-Game and PIE. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture)
 	FPerPlatformBool EnableInGamePerPlatform;
@@ -156,7 +152,7 @@ public:
 	ENGINE_API bool IsEnabledInScene() const;
 
 	/** Public getter for the custom material data on this component. */
-	ENGINE_API FVector4f GetCustomMaterialData() const { return CustomMaterialData; }
+	ENGINE_API FVector4f GetCustomMaterialData() const;
 
 	/** Get if scalability settings are enabled. */
 	bool IsScalable() const { return bEnableScalability; }
@@ -191,6 +187,7 @@ public:
 	/** Returns whether the StreamingTexure contents is valid for use for the specified shading path */
 	ENGINE_API bool IsStreamingTextureInvalid(EShadingPath ShadingPath) const;
 
+	/** Public getter for priority setting. */
 	ENGINE_API EVTProducerPriority GetPriority() const;
 
 	enum class EStreamingTextureStatusFlags : uint8

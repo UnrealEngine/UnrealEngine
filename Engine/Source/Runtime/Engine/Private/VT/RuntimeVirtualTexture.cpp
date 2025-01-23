@@ -282,6 +282,7 @@ private:
 
 URuntimeVirtualTexture::URuntimeVirtualTexture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, CustomMaterialData(FVector4f::Zero())
 {
 	// Initialize the RHI resources with a null producer
 	if (!HasAnyFlags(RF_ClassDefaultObject) && FApp::CanEverRender())

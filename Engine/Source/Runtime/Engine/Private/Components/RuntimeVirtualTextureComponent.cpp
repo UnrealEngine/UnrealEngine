@@ -65,7 +65,6 @@ static TAutoConsoleVariable<bool> CVarVTVisLogManualInvalidations(
 
 URuntimeVirtualTextureComponent::URuntimeVirtualTextureComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, CustomMaterialData(FVector4f::Zero())
 	, EnableInGamePerPlatform(true)
 	, SceneProxy(nullptr)
 {
@@ -386,6 +385,10 @@ EVTProducerPriority URuntimeVirtualTextureComponent::GetPriority() const
 	return (VirtualTexture != nullptr) ? VirtualTexture->GetPriority() : EVTProducerPriority::Normal;
 }
 
+FVector4f URuntimeVirtualTextureComponent::GetCustomMaterialData() const
+{
+	return (VirtualTexture != nullptr) ? VirtualTexture->GetCustomMaterialData() : FVector4f::Zero();
+}
 
 #if WITH_EDITOR
 
