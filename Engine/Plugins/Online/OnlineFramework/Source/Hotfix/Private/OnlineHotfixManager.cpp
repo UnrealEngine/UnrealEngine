@@ -312,8 +312,6 @@ void UOnlineHotfixManager::StartHotfixProcess()
 {
 	UE_LOG(LogHotfixManager, Log, TEXT("Starting Hotfix Process"));
 
-	DynamicHotfixContents.Empty();
-
 	// Patching the editor this way seems like a bad idea
 	const bool bShouldHotfix = ShouldPerformHotfix();
 	if (!bShouldHotfix)
@@ -761,6 +759,7 @@ EHotfixResult UOnlineHotfixManager::ApplyHotfix()
 	// This occurs same frame as the application of new hotfixes
 	RestoreBackupIniFiles();
 	UnmountHotfixFiles();
+	DynamicHotfixContents.Empty();
 
 	for (const FCloudFileHeader& FileHeader : RemovedHotfixFileList)
 	{
