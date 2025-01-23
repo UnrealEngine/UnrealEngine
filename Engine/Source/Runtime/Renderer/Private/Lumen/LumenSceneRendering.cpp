@@ -2510,9 +2510,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
  	// Reset arrays, but keep allocated memory for 1024 elements
 	int32 LumenSlack = bAnyLumenActive ? 1024 : 0;
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
-	if (!bAnyLumenActive)
+
+	// Refresh LumenScene if some updates were ignored due to Lumen being inactive
+	// For scene captures, don't trigger a reupload unless the scene capture has view specific LumenSceneData (not the default data)
+	if (!bAnyLumenActive && (!Views[0].bIsSceneCapture || &LumenSceneData != Scene->DefaultLumenSceneData))
 	{
-		// Refresh LumenScene if some updates were ignored due to Lumen being inactive
 		if (LumenSceneData.CardIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Num() > 0
