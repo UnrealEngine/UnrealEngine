@@ -331,6 +331,9 @@ public:
 
 			Cache.SetCachedData(X1, Y1, X2, Y2, Data);
 			Cache.Flush();
+
+			// Dirty any runtime virtual textures that our landscape components write to.
+			LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 		}
 	}
 
@@ -1780,6 +1783,9 @@ public:
 				Cache.SetCachedData(X1, Y1, X2, Y2, Data);
 				Cache.Flush();
 			}
+
+			// Dirty any runtime virtual textures that our landscape components write to.
+			LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 
 			GEngine->BroadcastLevelActorListChanged();
 		}

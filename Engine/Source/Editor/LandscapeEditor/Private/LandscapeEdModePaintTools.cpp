@@ -4,7 +4,6 @@
 #include "Misc/App.h"
 #include "InputCoreTypes.h"
 #include "Engine/EngineTypes.h"
-#include "Components/RuntimeVirtualTextureComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "LandscapeToolInterface.h"
@@ -42,53 +41,6 @@ const int32 FNoiseParameter::Permutations[256] =
 	49, 192, 214, 31, 181, 199, 106, 157, 184, 84, 204, 176, 115, 121, 50, 45, 127, 4, 150, 254,
 	138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66, 215, 61, 156, 180
 };
-
-namespace
-{
-	/** Helper function to invalidate the runtime virtual texture data associated with the passed in landscape region. */
-	void DirtyRuntimeVirtualTextureForLandscapeArea(ULandscapeInfo* LandscapeInfo, int32 X1, int32 Y1, int32 X2, int32 Y2)
-	{
-		FBox DirtyWorldBounds(ForceInit);
-
-		// Iterate touched components to find touched runtime virtual textures.
-		TSet<ULandscapeComponent*> Components;
-		LandscapeInfo->GetComponentsInRegion(X1 + 1, Y1 + 1, X2 - 1, Y2 - 1, Components);
-
-		TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
-		for (ULandscapeComponent* Component : Components)
-		{
-			ALandscapeProxy* Landscape = Component->GetLandscapeProxy();
-			if (Landscape != nullptr && Landscape->RuntimeVirtualTextures.Num() > 0)
-			{
-				for (URuntimeVirtualTexture* RuntimeVirtualTexture : Landscape->RuntimeVirtualTextures)
-				{
-					RuntimeVirtualTextures.AddUnique(RuntimeVirtualTexture);
-				}
-
-				// Also accumulate bounds in world space.
-				const int32 LocalX1 = FMath::Max(X1, Component->GetSectionBase().X) - Component->GetSectionBase().X;
-				const int32 LocalY1 = FMath::Max(Y1, Component->GetSectionBase().Y) - Component->GetSectionBase().Y;
-				const int32 LocalX2 = FMath::Min(X2, Component->GetSectionBase().X + LandscapeInfo->ComponentSizeQuads) - Component->GetSectionBase().X;
-				const int32 LocalY2 = FMath::Min(Y2, Component->GetSectionBase().Y + LandscapeInfo->ComponentSizeQuads) - Component->GetSectionBase().Y;
-				const FBox LocalDirtyBounds(FVector(LocalX1, LocalY1, 0), FVector(LocalX2, LocalY2, 1));
-
-				DirtyWorldBounds += LocalDirtyBounds.TransformBy(Component->GetComponentToWorld());
-			}
-		}
-
-		// Find matching runtime virtual texture components and invalidate dirty region.
-		if (RuntimeVirtualTextures.Num() > 0)
-		{
-			for (TObjectIterator<URuntimeVirtualTextureComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-			{
-				if (It->GetVirtualTexture() != nullptr && RuntimeVirtualTextures.Contains(It->GetVirtualTexture()))
-				{
-					It->Invalidate(FBoxSphereBounds(DirtyWorldBounds));
-				}
-			}
-		}
-	}
-}
 
 // 
 // FLandscapeToolPaintBase
@@ -331,7 +283,7 @@ public:
 		this->Cache.Flush();
 		
 		// Dirty any runtime virtual textures that our landscape components write to.
-		DirtyRuntimeVirtualTextureForLandscapeArea(LandscapeInfo, X1, Y1, X2, Y2);
+		this->LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 
@@ -436,6 +388,9 @@ public:
 
 		this->Cache.SetCachedData(X1, Y1, X2, Y2, Data, UISettings->PaintingRestriction);
 		this->Cache.Flush();
+
+		// Dirty any runtime virtual textures that our landscape components write to.
+		this->LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 
@@ -664,6 +619,9 @@ public:
 
 		this->Cache.SetCachedData(X1, Y1, X2, Y2, Data);
 		this->Cache.Flush();
+
+		// Dirty any runtime virtual textures that our landscape components write to.
+		this->LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 
@@ -824,11 +782,8 @@ public:
 
 		LayerDataCache.Write(X1, Y1, X2, Y2, Data, UISettings->PaintingRestriction);
 
-		if (ToolTarget::TargetType == ELandscapeToolTargetType::Weightmap)
-		{
-			// Dirty any runtime virtual textures that our landscape components write to.
-			DirtyRuntimeVirtualTextureForLandscapeArea(this->LandscapeInfo, X1, Y1, X2, Y2);
-		}
+		// Dirty any runtime virtual textures that our landscape components write to.
+		this->LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 
@@ -1125,11 +1080,8 @@ public:
 
 		LayerDataCache.Write(X1, Y1, X2, Y2, Data, UISettings->PaintingRestriction);
 
-		if (ToolTarget::TargetType == ELandscapeToolTargetType::Weightmap)
-		{
-			// Dirty any runtime virtual textures that our landscape components write to.
-			DirtyRuntimeVirtualTextureForLandscapeArea(this->LandscapeInfo, X1, Y1, X2, Y2);
-		}
+		// Dirty any runtime virtual textures that our landscape components write to.
+		this->LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 
@@ -1416,11 +1368,8 @@ public:
 		this->Cache.SetCachedData(X1, Y1, X2, Y2, Data, UISettings->PaintingRestriction);
 		this->Cache.Flush();
 
-		if (ToolTarget::TargetType == ELandscapeToolTargetType::Weightmap)
-		{
-			// Dirty any runtime virtual textures that our landscape components write to.
-			DirtyRuntimeVirtualTextureForLandscapeArea(this->LandscapeInfo, X1, Y1, X2, Y2);
-		}
+		// Dirty any runtime virtual textures that our landscape components write to.
+		this->LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 

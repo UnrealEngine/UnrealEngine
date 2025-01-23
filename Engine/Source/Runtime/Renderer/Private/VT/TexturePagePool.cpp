@@ -4,6 +4,7 @@
 
 #include "VirtualTextureSpace.h"
 #include "VirtualTextureSystem.h"
+#include "VirtualTextureEnum.h"
 
 // Reserve pAddress=0 to indicate unmapped page table entry.
 const uint32 FTexturePagePool::NumReservedPages = 1u;
@@ -18,7 +19,6 @@ FTexturePagePool::FTexturePagePool()
 
 FTexturePagePool::~FTexturePagePool()
 {}
-
 
 void FTexturePagePool::Initialize(uint32 InNumPages)
 {
@@ -118,6 +118,7 @@ void FTexturePagePool::EvictPages(FVirtualTextureSystem* System, const FVirtualT
 	for (uint32 pAddress : ToEvict)
 	{
 		UnmapAllPages(System, pAddress, false);
+		checkf(FreeHeap.IsPresent(pAddress), TEXT("If the address is present in the FreeHeap already, then there's an issue because we expect all locked pages to have been unlocked earlier by a call to ForceUnlockAllTiles"));
 		FreeHeap.Update(0, pAddress);
 	}
 }
@@ -129,7 +130,8 @@ void FTexturePagePool::EvictPages(
 	FIntRect const& TextureRegion, 
 	uint32 MaxLevelToEvict, 
 	uint32 MinFrameToKeepMapped,
-	TArray<union FVirtualTextureLocalTile>& OutDirtyMapped)
+	EVTInvalidatePriority InvalidatePriority,
+	TSet<FVirtualTextureLocalTileRequest>& OutDirtyMapped)
 {
 	TArray<uint32, TInlineAllocator<256>> ToEvict;
 	const uint32 Hash = MurmurFinalize32(ProducerHandle.PackedValue);
@@ -154,7 +156,7 @@ void FTexturePagePool::EvictPages(
 					if (!FreeHeap.IsPresent(pAddress))
 					{
 						// Locked pages aren't unmapped but are added to the dirty output array.
-						OutDirtyMapped.Add(FVirtualTextureLocalTile(ProducerHandle, vAddress, vLevel));
+						AddOrMergeTileRequest(FVirtualTextureLocalTileRequest(FVirtualTextureLocalTile(ProducerHandle, vAddress, vLevel), Desc.Priority, InvalidatePriority), OutDirtyMapped);
 					}
 					else
 					{
@@ -162,7 +164,7 @@ void FTexturePagePool::EvictPages(
 						if (PageFrame >= MinFrameToKeepMapped)
 						{
 							// Visible pages aren't unmapped but are added to the dirty output array.
-							OutDirtyMapped.Add(FVirtualTextureLocalTile(ProducerHandle, vAddress, vLevel));
+							AddOrMergeTileRequest(FVirtualTextureLocalTileRequest(FVirtualTextureLocalTile(ProducerHandle, vAddress, vLevel), Desc.Priority, InvalidatePriority), OutDirtyMapped);
 						}
 						else
 						{

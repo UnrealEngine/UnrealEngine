@@ -16,6 +16,7 @@ Landscape.cpp: Terrain rendering
 #include "UObject/DevObjectVersion.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LandscapePrivate.h"
 #include "LandscapeStreamingProxy.h"
@@ -237,6 +238,12 @@ static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMode(
 	TEXT(" -1: force disable heightmap compression on all landscapes\n"),
 	ECVF_Preview | ECVF_ReadOnly);
 
+bool GLandscapePrioritizeDirtyRVTPages = true;
+static FAutoConsoleVariableRef CVarPrioritizeDirtyRVTPages(
+	TEXT("landscape.PrioritizeDirtyRVTPages"),
+	GLandscapePrioritizeDirtyRVTPages,
+	TEXT("Prioritize RVT pages affected by the landscape tools, so that they get updated prior to others. Improves reactiveness when invalidating large areas of the RVT.")
+);
 #endif // WITH_EDITOR
 
 TAutoConsoleVariable<int32> CVarRenderNaniteLandscape(
@@ -5185,6 +5192,49 @@ bool ULandscapeInfo::ModifyObject(UObject* InObject, bool bAlwaysMarkDirty)
 	}
 
 	return bWasAddedToModifiedPackages;
+}
+
+void ULandscapeInfo::DirtyRuntimeVirtualTextureForLandscapeArea(int32 X1, int32 Y1, int32 X2, int32 Y2) const
+{
+	FBox DirtyWorldBounds(ForceInit);
+
+	// Iterate touched components to find touched runtime virtual textures.
+	TSet<ULandscapeComponent*> Components;
+	GetComponentsInRegion(X1 + 1, Y1 + 1, X2 - 1, Y2 - 1, Components);
+
+	TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
+	for (ULandscapeComponent* Component : Components)
+	{
+		ALandscapeProxy* Landscape = Component->GetLandscapeProxy();
+		if (Landscape != nullptr && Landscape->RuntimeVirtualTextures.Num() > 0)
+		{
+			for (URuntimeVirtualTexture* RuntimeVirtualTexture : Landscape->RuntimeVirtualTextures)
+			{
+				RuntimeVirtualTextures.AddUnique(RuntimeVirtualTexture);
+			}
+
+			// Also accumulate bounds in world space.
+			const int32 LocalX1 = FMath::Max(X1, Component->GetSectionBase().X) - Component->GetSectionBase().X;
+			const int32 LocalY1 = FMath::Max(Y1, Component->GetSectionBase().Y) - Component->GetSectionBase().Y;
+			const int32 LocalX2 = FMath::Min(X2, Component->GetSectionBase().X + ComponentSizeQuads) - Component->GetSectionBase().X;
+			const int32 LocalY2 = FMath::Min(Y2, Component->GetSectionBase().Y + ComponentSizeQuads) - Component->GetSectionBase().Y;
+			const FBox LocalDirtyBounds(FVector(LocalX1, LocalY1, 0), FVector(LocalX2, LocalY2, 1));
+
+			DirtyWorldBounds += LocalDirtyBounds.TransformBy(Component->GetComponentToWorld());
+		}
+	}
+
+	// Find matching runtime virtual texture components and invalidate dirty region.
+	if (RuntimeVirtualTextures.Num() > 0)
+	{
+		for (TObjectIterator<URuntimeVirtualTextureComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		{
+			if (It->GetVirtualTexture() != nullptr && RuntimeVirtualTextures.Contains(It->GetVirtualTexture()))
+			{
+				It->Invalidate(FBoxSphereBounds(DirtyWorldBounds), GLandscapePrioritizeDirtyRVTPages ? EVTInvalidatePriority::High : EVTInvalidatePriority::Normal);
+			}
+		}
+	}
 }
 
 ALandscapeProxy* ULandscapeInfo::GetLandscapeProxyForLevel(ULevel* Level) const

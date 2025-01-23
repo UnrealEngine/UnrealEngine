@@ -22,6 +22,7 @@
 #include "VT/VirtualTexture.h"
 #include "VT/VirtualTextureBuilder.h"
 #include "VT/VirtualTextureBuiltData.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimeVirtualTextureComponent)
 
@@ -53,6 +54,12 @@ static TAutoConsoleVariable<bool> CVarVTStreamingMipsUseAlways(
 	false,
 	TEXT("Whenever streaming low mips are in use, only show the streaming mips and never show runtime generated pages.\n"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { FGlobalComponentRecreateRenderStateContext Context; }),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarVTVisLogManualInvalidations(
+	TEXT("r.VT.RVT.VisLogManualInvalidations"),
+	false,
+	TEXT("Outputs the RVT component invalidations and their bounds in the Visual Logger"),
 	ECVF_Default);
 
 
@@ -220,11 +227,14 @@ bool URuntimeVirtualTextureComponent::IsEnabledInScene() const
 	return true;
 }
 
-void URuntimeVirtualTextureComponent::Invalidate(FBoxSphereBounds const& InWorldBounds)
+void URuntimeVirtualTextureComponent::Invalidate(FBoxSphereBounds const& InWorldBounds, EVTInvalidatePriority InvalidatePriority)
 {
 	if (GetScene() != nullptr)
 	{
-		GetScene()->InvalidateRuntimeVirtualTexture(this, InWorldBounds);
+		GetScene()->InvalidateRuntimeVirtualTexture(this, InWorldBounds, InvalidatePriority);
+
+		UE_CVLOG_BOX(CVarVTVisLogManualInvalidations.GetValueOnGameThread(), this, LogVirtualTexturing, Log, InWorldBounds.GetBox(), (InvalidatePriority == EVTInvalidatePriority::High) ? FColor::Red : FColor::Green,
+			TEXT("Invalidate RVT for %s(%s) %s"), *GetOwner()->GetActorNameOrLabel(), VirtualTexture ? *VirtualTexture->GetName() : TEXT_EMPTY, (InvalidatePriority == EVTInvalidatePriority::High) ? TEXT("(prioritized)"): TEXT_EMPTY);
 	}
 }
 
@@ -370,6 +380,12 @@ URuntimeVirtualTextureComponent::EStreamingTextureStatusFlags URuntimeVirtualTex
 	}
 	return Status;
 }
+
+EVTProducerPriority URuntimeVirtualTextureComponent::GetPriority() const
+{
+	return (VirtualTexture != nullptr) ? VirtualTexture->GetPriority() : EVTProducerPriority::Normal;
+}
+
 
 #if WITH_EDITOR
 

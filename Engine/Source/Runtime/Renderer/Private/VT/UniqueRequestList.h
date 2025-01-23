@@ -67,10 +67,10 @@ public:
 		: LoadRequestHash(NoInit)
 		, MappingRequestHash(NoInit)
 		, DirectMappingRequestHash(NoInit)
-		, LoadRequests(Allocator.CreateArray<FVirtualTextureLocalTile>(LoadRequestCapacity))
+		, LoadRequests(Allocator.CreateArray<FVirtualTextureLocalTileRequest>(LoadRequestCapacity))
 		, MappingRequests(Allocator.CreateArray<FMappingRequest>(MappingRequestCapacity))
 		, DirectMappingRequests(Allocator.CreateArray<FDirectMappingRequest>(DirectMappingRequestCapacity))
-		, ContinuousUpdateRequests(Allocator.CreateArray<FVirtualTextureLocalTile>(LoadRequestCapacity))
+		, ContinuousUpdateRequests(Allocator.CreateArray<FVirtualTextureLocalTileRequest>(LoadRequestCapacity))
 		, AdaptiveAllocationsRequests(Allocator.MallocArray<uint32>(LoadRequestCapacity))
 		, LoadRequestCount(Allocator.MallocArray<uint16>(LoadRequestCapacity))
 		, LoadRequestGroupMask(Allocator.MallocArray<uint8>(LoadRequestCapacity))
@@ -119,30 +119,30 @@ public:
 	inline uint32 GetNumContinuousUpdateRequests() const { return NumContinuousUpdateRequests; }
 	inline uint32 GetNumAdaptiveAllocationRequests() const { return NumAdaptiveAllocationRequests; }
 
-	inline const FVirtualTextureLocalTile& GetLoadRequest(uint32 i) const { checkSlow(i < NumLoadRequests); return LoadRequests[i]; }
+	inline const FVirtualTextureLocalTileRequest& GetLoadRequest(uint32 i) const { checkSlow(i < NumLoadRequests); return LoadRequests[i]; }
 	inline const FMappingRequest& GetMappingRequest(uint32 i) const { checkSlow(i < NumMappingRequests); return MappingRequests[i]; }
 	inline const FDirectMappingRequest& GetDirectMappingRequest(uint32 i) const { checkSlow(i < NumDirectMappingRequests); return DirectMappingRequests[i]; }
-	inline const FVirtualTextureLocalTile& GetContinuousUpdateRequest(uint32 i) const { checkSlow(i < NumContinuousUpdateRequests); return ContinuousUpdateRequests[i]; }
+	inline const FVirtualTextureLocalTileRequest& GetContinuousUpdateRequest(uint32 i) const { checkSlow(i < NumContinuousUpdateRequests); return ContinuousUpdateRequests[i]; }
 	inline const uint32& GetAdaptiveAllocationRequest(uint32 i) const { checkSlow(i < NumAdaptiveAllocationRequests); return AdaptiveAllocationsRequests[i]; }
 	
 	inline uint8 GetGroupMask(uint32 i) const { checkSlow(i < NumLoadRequests); return LoadRequestGroupMask[i]; }
 	inline bool IsLocked(uint32 i) const { checkSlow(i < NumLoadRequests); return i < NumLockRequests; }
 
-	uint16 AddLoadRequest(const FVirtualTextureLocalTile& Tile, uint8 GroupMask, uint16 Count, bool bStreamingRequest);
-	uint16 LockLoadRequest(const FVirtualTextureLocalTile& Tile, uint8 GroupMask, bool bStreamingRequest);
+	uint16 AddLoadRequest(const FVirtualTextureLocalTileRequest& TileRequest, uint8 GroupMask, uint16 Count, bool bStreamingRequest);
+	uint16 LockLoadRequest(const FVirtualTextureLocalTileRequest& TileRequest, uint8 GroupMask, bool bStreamingRequest);
 
 	void AddMappingRequest(uint16 LoadRequestIndex, uint8 ProducerPhysicalGroupIndex, uint8 SpaceID, uint8 PageTableLayerIndex, uint32 MaxLevel, uint32 vAddress, uint8 vLevel, uint8 Local_vLevel);
 
 	void AddDirectMappingRequest(uint8 InSpaceID, uint16 InPhysicalSpaceID, uint8 InPageTableLayerIndex, uint32 MaxLevel, uint32 InAddress, uint8 InLevel, uint8 InLocalLevel, uint16 InPhysicalAddress);
 	void AddDirectMappingRequest(const FDirectMappingRequest& Request);
 
-	void AddContinuousUpdateRequest(const FVirtualTextureLocalTile& Request);
+	void AddContinuousUpdateRequest(const FVirtualTextureLocalTileRequest& Request);
 
 	void AddAdaptiveAllocationRequest(uint32 Request);
 
 	void MergeRequests(const FUniqueRequestList* RESTRICT Other, FConcurrentLinearBulkObjectAllocator& Allocator);
 
-	void SortRequests(FVirtualTextureProducerCollection& Producers, FConcurrentLinearBulkObjectAllocator& Allocator, uint32 MaxNonStreamingLoadRequests, uint32 MaxStreamingLoadRequests, bool bUseCombinedLimit);
+	void SortRequests(FVirtualTextureProducerCollection& Producers, FConcurrentLinearBulkObjectAllocator& Allocator, uint32 MaxNonStreamingLoadRequests, uint32 MaxStreamingLoadRequests, bool bUseCombinedLimit, bool bSortByPriority);
 
 private:
 	static const uint32 LoadRequestCapacity = 4u * 1024;
@@ -156,10 +156,10 @@ private:
 	TStaticHashTable<512u, DirectMappingRequestCapacity> DirectMappingRequestHash;
 	TStaticHashTable<1024u, ContinuousUpdateRequestCapacity> ContinuousUpdateRequestHash;
 
-	FVirtualTextureLocalTile* LoadRequests;
+	FVirtualTextureLocalTileRequest* LoadRequests;
 	FMappingRequest* MappingRequests;
 	FDirectMappingRequest* DirectMappingRequests;
-	FVirtualTextureLocalTile* ContinuousUpdateRequests;
+	FVirtualTextureLocalTileRequest* ContinuousUpdateRequests;
 	uint32* AdaptiveAllocationsRequests;
 	
 	uint16* LoadRequestCount;
@@ -187,16 +187,16 @@ private:
 	uint32 NumAdaptiveAllocationRequests;
 };
 
-
-inline uint16 FUniqueRequestList::AddLoadRequest(const FVirtualTextureLocalTile& Tile, uint8 GroupMask, uint16 Count, bool bStreamingRequest)
+uint16 FUniqueRequestList::AddLoadRequest(const FVirtualTextureLocalTileRequest& TileRequest, uint8 GroupMask, uint16 Count, bool bStreamingRequest)
 {
-	const uint16 Hash = MurmurFinalize64(Tile.PackedValue);
+	const uint16 Hash = TileRequest.GetMurmurHash();
 	check(GroupMask != 0u);
-
 	for (uint16 Index = LoadRequestHash.First(Hash); LoadRequestHash.IsValid(Index); Index = LoadRequestHash.Next(Index))
 	{
-		if (Tile == LoadRequests[Index])
+		if (TileRequest == LoadRequests[Index])
 		{
+			LoadRequests[Index].MergeWith(TileRequest);
+
 			check(LoadRequestFlags[Index].bStreaming == bStreamingRequest);
 
 			LoadRequestCount[Index] = FMath::Min<uint32>((uint32)LoadRequestCount[Index] + Count, MAX_uint16);
@@ -204,29 +204,31 @@ inline uint16 FUniqueRequestList::AddLoadRequest(const FVirtualTextureLocalTile&
 			return Index;
 		}
 	}
-	
+
 	if (NumLoadRequests < LoadRequestCapacity)
 	{
 		const uint32 Index = NumLoadRequests++;
 		LoadRequestHash.Add(Hash, Index);
-		LoadRequests[Index] = Tile;
+		LoadRequests[Index] = TileRequest;
 		LoadRequestCount[Index] = Count;
 		LoadRequestGroupMask[Index] = GroupMask;
-		LoadRequestFlags[Index] = FLoadRequestFlags(false, bStreamingRequest);
+		LoadRequestFlags[Index] = FLoadRequestFlags(/*bInLocked = */false, bStreamingRequest);
 		return Index;
 	}
 	return 0xffff;
 }
 
-inline uint16 FUniqueRequestList::LockLoadRequest(const FVirtualTextureLocalTile& Tile, uint8 GroupMask, bool bStreamingRequest)
+uint16 FUniqueRequestList::LockLoadRequest(const FVirtualTextureLocalTileRequest& TileRequest, uint8 GroupMask, bool bStreamingRequest)
 {
-	const uint16 Hash = MurmurFinalize64(Tile.PackedValue);
+	const uint16 Hash = TileRequest.GetMurmurHash();
 	check(GroupMask != 0u);
 
 	for (uint16 Index = LoadRequestHash.First(Hash); LoadRequestHash.IsValid(Index); Index = LoadRequestHash.Next(Index))
 	{
-		if (Tile == LoadRequests[Index])
+		if (TileRequest == LoadRequests[Index])
 		{
+			LoadRequests[Index].MergeWith(TileRequest);
+
 			FLoadRequestFlags& Flags = LoadRequestFlags[Index];
 			check(bStreamingRequest == Flags.bStreaming);
 
@@ -245,10 +247,10 @@ inline uint16 FUniqueRequestList::LockLoadRequest(const FVirtualTextureLocalTile
 	{
 		const uint32 Index = NumLoadRequests++;
 		LoadRequestHash.Add(Hash, Index);
-		LoadRequests[Index] = Tile;
+		LoadRequests[Index] = TileRequest;
 		LoadRequestCount[Index] = MAX_uint16;
 		LoadRequestGroupMask[Index] = GroupMask;
-		LoadRequestFlags[Index] = FLoadRequestFlags(true, bStreamingRequest);
+		LoadRequestFlags[Index] = FLoadRequestFlags(/*bInLocked = */true, bStreamingRequest);
 		++NumLockRequests;
 		return Index;
 	}
@@ -256,11 +258,11 @@ inline uint16 FUniqueRequestList::LockLoadRequest(const FVirtualTextureLocalTile
 	return 0xffff;
 }
 
-inline void FUniqueRequestList::AddMappingRequest(uint16 LoadRequestIndex, uint8 ProducerPhysicalGroupIndex, uint8 SpaceID, uint8 PageTableLayerIndex, uint32 MaxLevel, uint32 vAddress, uint8 vLevel, uint8 Local_vLevel)
+void FUniqueRequestList::AddMappingRequest(uint16 LoadRequestIndex, uint8 ProducerPhysicalGroupIndex, uint8 SpaceID, uint8 PageTableLayerIndex, uint32 MaxLevel, uint32 vAddress, uint8 vLevel, uint8 Local_vLevel)
 {
 	check(LoadRequestIndex < NumLoadRequests);
 	const FMappingRequest Request(LoadRequestIndex, ProducerPhysicalGroupIndex, SpaceID, PageTableLayerIndex, MaxLevel, vAddress, vLevel, Local_vLevel);
-	const uint16 Hash = MurmurFinalize64(Request.PackedValue);
+	const uint16 Hash = static_cast<uint16>(MurmurFinalize64(Request.PackedValue));
 
 	for (uint16 Index = MappingRequestHash.First(Hash); MappingRequestHash.IsValid(Index); Index = MappingRequestHash.Next(Index))
 	{
@@ -278,13 +280,13 @@ inline void FUniqueRequestList::AddMappingRequest(uint16 LoadRequestIndex, uint8
 	}
 }
 
-inline void FUniqueRequestList::AddDirectMappingRequest(uint8 InSpaceID, uint16 InPhysicalSpaceID, uint8 InPageTableLayerIndex, uint32 InMaxLevel, uint32 InAddress, uint8 InLevel, uint8 InLocalLevel, uint16 InPhysicalAddress)
+void FUniqueRequestList::AddDirectMappingRequest(uint8 InSpaceID, uint16 InPhysicalSpaceID, uint8 InPageTableLayerIndex, uint32 InMaxLevel, uint32 InAddress, uint8 InLevel, uint8 InLocalLevel, uint16 InPhysicalAddress)
 {
 	const FDirectMappingRequest Request(InSpaceID, InPhysicalSpaceID, InPageTableLayerIndex, InMaxLevel, InAddress, InLevel, InLocalLevel, InPhysicalAddress);
 	AddDirectMappingRequest(Request);
 }
 
-inline void FUniqueRequestList::AddDirectMappingRequest(const FDirectMappingRequest& Request)
+void FUniqueRequestList::AddDirectMappingRequest(const FDirectMappingRequest& Request)
 {
 	const uint16 Hash = Murmur32({ Request.PackedValue[0], Request.PackedValue[1], Request.PackedValue[2] });
 	for (uint16 Index = DirectMappingRequestHash.First(Hash); DirectMappingRequestHash.IsValid(Index); Index = DirectMappingRequestHash.Next(Index))
@@ -303,13 +305,14 @@ inline void FUniqueRequestList::AddDirectMappingRequest(const FDirectMappingRequ
 	}
 }
 
-inline void FUniqueRequestList::AddContinuousUpdateRequest(const FVirtualTextureLocalTile& Request)
+void FUniqueRequestList::AddContinuousUpdateRequest(const FVirtualTextureLocalTileRequest& Request)
 {
-	const uint16 Hash = MurmurFinalize64(Request.PackedValue);
+	const uint16 Hash = Request.GetMurmurHash();
 	for (uint16 Index = ContinuousUpdateRequestHash.First(Hash); ContinuousUpdateRequestHash.IsValid(Index); Index = ContinuousUpdateRequestHash.Next(Index))
 	{
 		if (Request == ContinuousUpdateRequests[Index])
 		{
+			ContinuousUpdateRequests[Index].MergeWith(Request);
 			return;
 		}
 	}
@@ -330,7 +333,7 @@ void FUniqueRequestList::AddAdaptiveAllocationRequest(uint32 Request)
 	}
 }
 
-inline void FUniqueRequestList::MergeRequests(const FUniqueRequestList* RESTRICT Other, FConcurrentLinearBulkObjectAllocator& Allocator)
+void FUniqueRequestList::MergeRequests(const FUniqueRequestList* RESTRICT Other, FConcurrentLinearBulkObjectAllocator& Allocator)
 {
 	uint16* LoadRequestIndexRemap = Allocator.MallocArray<uint16>(Other->NumLoadRequests);
 
@@ -373,17 +376,8 @@ inline void FUniqueRequestList::MergeRequests(const FUniqueRequestList* RESTRICT
 	}
 }
 
-inline void FUniqueRequestList::SortRequests(FVirtualTextureProducerCollection& Producers, FConcurrentLinearBulkObjectAllocator& Allocator, uint32 MaxNonStreamingLoadRequests, uint32 MaxStreamingLoadRequests, bool bUseCombinedLimit)
+void FUniqueRequestList::SortRequests(FVirtualTextureProducerCollection& Producers, FConcurrentLinearBulkObjectAllocator& Allocator, uint32 MaxNonStreamingLoadRequests, uint32 MaxStreamingLoadRequests, bool bUseCombinedLimit, bool bSortByPriority)
 {
-	struct FPriorityAndIndex
-	{
-		uint32 Priority;
-		uint16 Index;
-
-		// sort from largest to smallest
-		inline bool operator<(const FPriorityAndIndex& Rhs) const { return Priority > Rhs.Priority; }
-	};
-
 	if (bUseCombinedLimit)
 	{
 		MaxNonStreamingLoadRequests += MaxStreamingLoadRequests;
@@ -394,39 +388,39 @@ inline void FUniqueRequestList::SortRequests(FVirtualTextureProducerCollection& 
 	uint32 CheckNumLockRequests = 0u;
 	uint32 NumNonStreamingLockRequests = 0u;
 	uint32 NumStreamingNonLockRequests = 0u;
-	FPriorityAndIndex* SortedKeys = Allocator.CreateArray<FPriorityAndIndex>(NumLoadRequests);
 
+	FVTRequestPriorityAndIndex* SortedKeys = Allocator.CreateArray<FVTRequestPriorityAndIndex>(NumLoadRequests);
 	for (uint32 i = 0u; i < NumLoadRequests; ++i)
 	{
 		const uint32 Count = LoadRequestCount[i];
 		const FLoadRequestFlags Flags = LoadRequestFlags[i];
 
 		// Try to load higher mips first
-		const FVirtualTextureLocalTile& TileToLoad = GetLoadRequest(i);
-		const uint32 Priority = (Count * (1u + TileToLoad.Local_vLevel)) & 0x0fffffff;
+		const FVirtualTextureLocalTileRequest& LoadRequest = GetLoadRequest(i);
+		const uint32 PagePriority = (Count * (1u + LoadRequest.GetTile().Local_vLevel));
 
-		SortedKeys[i].Index = i;
+		const bool bStreaming = !bUseCombinedLimit && Flags.bStreaming;
 		if (Flags.bLocked)
 		{
-			// Lock request, use max priority
-			SortedKeys[i].Priority = MAX_uint32;
-			NumNonStreamingLockRequests += (bUseCombinedLimit || !Flags.bStreaming ? 1 : 0);
+			NumNonStreamingLockRequests += bStreaming ? 0 : 1;
 			++CheckNumLockRequests;
 		}
-		else if (bUseCombinedLimit || !Flags.bStreaming)
+		else if (bStreaming)
 		{
-			SortedKeys[i].Priority = 0xd0000000 | Priority;
-		}
-		else
-		{
-			SortedKeys[i].Priority = 0xe0000000 | Priority;
 			++NumStreamingNonLockRequests;
 		}
+		SortedKeys[i] = FVTRequestPriorityAndIndex(
+			i,
+			/*bInLocked = */(Flags.bLocked != 0),
+			/*bInStreaming = */bStreaming,
+			bSortByPriority ? LoadRequest.GetProducerPriority() : static_cast<EVTProducerPriority>(0),
+			bSortByPriority ? LoadRequest.GetInvalidatePriority() : static_cast<EVTInvalidatePriority>(0),
+			PagePriority);
 	}
 	checkSlow(CheckNumLockRequests == NumLockRequests);
 
-	// Sort so highest priority requests are at the front of the list
-	// [ Lock requests | streaming non-lock requests | non-streaming non-lock requests ]
+	// Sort so highest priority requests are at the front of the list. 
+	//  Important note : the rest of the algorithm assumes locked requests come first, then streaming requests, then the rest :
 	Algo::Sort(MakeArrayView(SortedKeys, NumLoadRequests));
 
 	// Clamp number of load requests to maximum, but also ensure all lock requests are considered
@@ -439,7 +433,7 @@ inline void FUniqueRequestList::SortRequests(FVirtualTextureProducerCollection& 
 	const uint32 NewNumLoadRequests = NewNumNonStreamingRequests + NewNumStreamingRequests;
 
 	// Re-index load request list, using sorted indices
-	FVirtualTextureLocalTile* SortedLoadRequests = Allocator.CreateArray<FVirtualTextureLocalTile>(NewNumLoadRequests);
+	FVirtualTextureLocalTileRequest* SortedLoadRequests = Allocator.CreateArray<FVirtualTextureLocalTileRequest>(NewNumLoadRequests);
 	uint8* SortedGroupMask = Allocator.MallocArray<uint8>(NewNumLoadRequests);
 	FLoadRequestFlags* SortedFlags = Allocator.MallocArray<FLoadRequestFlags>(NewNumLoadRequests);
 	uint16* LoadIndexToSortedLoadIndex = Allocator.MallocArray<uint16>(NumLoadRequests);
@@ -447,33 +441,38 @@ inline void FUniqueRequestList::SortRequests(FVirtualTextureProducerCollection& 
 
 	uint32 WriteIndex = 0;
 	auto CopyRequestToSorted = [this, &WriteIndex, SortedKeys, SortedLoadRequests, SortedGroupMask, SortedFlags, LoadIndexToSortedLoadIndex](uint32 SortedIndex)
+		{
+			const uint32 OldIndex = SortedKeys[SortedIndex].Index;
+			checkSlow(OldIndex < NumLoadRequests);
+
+			SortedLoadRequests[WriteIndex] = LoadRequests[OldIndex];
+			SortedGroupMask[WriteIndex] = LoadRequestGroupMask[OldIndex];
+			SortedFlags[WriteIndex] = LoadRequestFlags[OldIndex];
+			LoadIndexToSortedLoadIndex[OldIndex] = WriteIndex;
+
+			++WriteIndex;
+		};
+
+	for (uint32 SortedIndex = 0u; SortedIndex < NumLockRequests; ++SortedIndex)
 	{
-		const uint32 OldIndex = SortedKeys[SortedIndex].Index;
-		checkSlow(OldIndex < NumLoadRequests);
-
-		SortedLoadRequests[WriteIndex] = LoadRequests[OldIndex];
-		SortedGroupMask[WriteIndex] = LoadRequestGroupMask[OldIndex];
-		SortedFlags[WriteIndex] = LoadRequestFlags[OldIndex];
-		LoadIndexToSortedLoadIndex[OldIndex] = WriteIndex;
-
-		++WriteIndex;
-	};
-
-	for (uint32 i = 0u; i < NumLockRequests; ++i)
-	{
-		CopyRequestToSorted(i);
+		CopyRequestToSorted(SortedIndex);
+		checkfSlow((SortedKeys[SortedIndex].GetPriorityKey().Locked != 0) && SortedFlags[WriteIndex - 1].bLocked, TEXT("If this asserts, then the sorting is invalid : the code assumes locked requests are the ones at the beginning of the sorted list"));
 	}
 
 	for (uint32 i = 0u; i < NewNumStreamingRequests - NumStreamingLockRequests; ++i)
 	{
-		CopyRequestToSorted(NumLockRequests + i);
+		const uint32 SortedIndex = NumLockRequests + i;
+		CopyRequestToSorted(SortedIndex);
+		checkfSlow((SortedKeys[SortedIndex].GetPriorityKey().Streaming != 0) && !SortedFlags[WriteIndex - 1].bLocked, TEXT("If this asserts, then the sorting is invalid : the code assumes locked requests are the ones at the beginning of the sorted list"));
 	}
 
 	for (uint32 i = 0u; i < NewNumNonStreamingRequests - NumNonStreamingLockRequests; ++i)
 	{
-		CopyRequestToSorted(NumLockRequests + NumStreamingNonLockRequests + i);
+		const uint32 SortedIndex = NumLockRequests + NumStreamingNonLockRequests + i;
+		CopyRequestToSorted(SortedIndex);
+		checkfSlow((SortedKeys[SortedIndex].GetPriorityKey().Streaming == 0) && !SortedFlags[WriteIndex - 1].bLocked, TEXT("If this asserts, then the sorting is invalid : the code assumes locked requests are the ones at the beginning of the sorted list"));
 	}
-	
+
 	check(NewNumLoadRequests == WriteIndex);
 	LoadRequests = SortedLoadRequests;
 	LoadRequestGroupMask = SortedGroupMask;
@@ -500,3 +499,4 @@ inline void FUniqueRequestList::SortRequests(FVirtualTextureProducerCollection& 
 	check(!bUseCombinedLimit || NumLoadRequests == NumNonStreamingLoadRequests);
 	NumMappingRequests = NewNumMappingRequests;
 }
+

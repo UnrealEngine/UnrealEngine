@@ -6,6 +6,7 @@
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "RendererOnScreenNotification.h"
 #include "VirtualTextureSystem.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureProducer.h"
 #include "VT/VirtualTexture.h"
@@ -23,7 +24,6 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 	, VirtualTexture(nullptr)
 	, bHidePrimitivesInEditor(false)
 	, bHidePrimitivesInGame(false)
-	, CombinedDirtyRect(0, 0, 0, 0)
 {
 	// Evaluate the flags used to hide primitives writing to this virtual texture.
 	InComponent->GetHidePrimitiveSettings(bHidePrimitivesInEditor, bHidePrimitivesInGame);
@@ -165,7 +165,7 @@ void FRuntimeVirtualTextureSceneProxy::Release()
 	}
 }
 
-void FRuntimeVirtualTextureSceneProxy::Dirty(FBoxSphereBounds const& Bounds)
+void FRuntimeVirtualTextureSceneProxy::Dirty(FBoxSphereBounds const& Bounds, EVTInvalidatePriority InvalidatePriority)
 {
 	// Transform world bounds into Virtual Texture UV space
 	const FVector O = Transform.GetTranslation();
@@ -190,14 +190,15 @@ void FRuntimeVirtualTextureSceneProxy::Dirty(FBoxSphereBounds const& Bounds)
 	// Only add rect if it has some area
 	if (TexelRect.Min != TexelRect.Max)
 	{
-		const bool bFirst = DirtyRects.Add(TexelRect) == 0;
+		FDirtyRect DirtyRect{ .Rect = TexelRect, .InvalidatePriority = InvalidatePriority };
+		const bool bFirst = DirtyRects.Add(DirtyRect) == 0;
 		if (bFirst)
 		{
-			CombinedDirtyRect = TexelRect;
+			CombinedDirtyRect = DirtyRect;
 		}
 		else
 		{
-			CombinedDirtyRect.Union(TexelRect);
+			CombinedDirtyRect.Union(DirtyRect);
 		}
 	}
 }
@@ -208,7 +209,7 @@ void FRuntimeVirtualTextureSceneProxy::FlushDirtyPages()
 	if (ProducerHandle.PackedValue != 0)
 	{
 		// Don't do any work if we won't mark anything dirty.
-		if (MaxDirtyLevel >= 0 && CombinedDirtyRect.Width() != 0 && CombinedDirtyRect.Height() != 0)
+		if (MaxDirtyLevel >= 0 && CombinedDirtyRect.Rect.Width() != 0 && CombinedDirtyRect.Rect.Height() != 0)
 		{
 			// Keeping visible pages mapped reduces update flicker due to the latency in the unmap/feedback/map sequence.
 			// But it potentially creates more page update work since more pages may get updated.
@@ -217,24 +218,27 @@ void FRuntimeVirtualTextureSceneProxy::FlushDirtyPages()
 			//todo[vt]: 
 			// Profile to work out best heuristic for when we should use the CombinedDirtyRect
 			// Also consider using some other structure to represent dirty area such as a course 2D bitfield
-			const bool bCombinedFlush = (DirtyRects.Num() > 2 || CombinedDirtyRect == FIntRect(0, 0, VirtualTextureSize.X, VirtualTextureSize.Y));
+			bool bCombinedFlush = (DirtyRects.Num() > 2 || CombinedDirtyRect.Rect == FIntRect(0, 0, VirtualTextureSize.X, VirtualTextureSize.Y));
+			// Don't use the combined rect if one of the dirty rects is prioritized, because that would would leave all of the pages being covered by the combined rect to get prioritized, 
+			//  which would give exactly the opposite result of what we're trying to achieve, since we need to keep the number of prioritized pages to remain low :  
+			bCombinedFlush &= (CombinedDirtyRect.InvalidatePriority == EVTInvalidatePriority::Normal);
 
 			if (bCombinedFlush)
 			{
-				FVirtualTextureSystem::Get().FlushCache(ProducerHandle, SpaceID, CombinedDirtyRect, MaxDirtyLevel, MaxAgeToKeepMapped);
+				FVirtualTextureSystem::Get().FlushCache(ProducerHandle, SpaceID, CombinedDirtyRect.Rect, MaxDirtyLevel, MaxAgeToKeepMapped, EVTInvalidatePriority::Normal);
 			}
 			else
 			{
-				for (FIntRect Rect : DirtyRects)
+				for (const FDirtyRect& DirtyRect : DirtyRects)
 				{
-					FVirtualTextureSystem::Get().FlushCache(ProducerHandle, SpaceID, Rect, MaxDirtyLevel, MaxAgeToKeepMapped);
+					FVirtualTextureSystem::Get().FlushCache(ProducerHandle, SpaceID, DirtyRect.Rect, MaxDirtyLevel, MaxAgeToKeepMapped, DirtyRect.InvalidatePriority);
 				}
 			}
 		}
 	}
 
 	DirtyRects.Reset();
-	CombinedDirtyRect = FIntRect(0, 0, 0, 0);
+	CombinedDirtyRect = FDirtyRect();
 }
 
 #undef LOCTEXT_NAMESPACE

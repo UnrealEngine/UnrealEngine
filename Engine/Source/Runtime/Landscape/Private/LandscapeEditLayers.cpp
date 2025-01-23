@@ -4235,13 +4235,13 @@ void ALandscape::InvalidateRVTForTextures(const TSet<UTexture2D*>& InTextures)
 						{
 							// Landscape only supports UPrimitiveComponent for the moment
 							if (UPrimitiveComponent* PrimitiveComponent = PrimitiveComponentInterface->GetUObject<UPrimitiveComponent>())
-						{
-							PrimitiveComponentsToInvalidate.Add(PrimitiveComponent);
+							{
+								PrimitiveComponentsToInvalidate.Add(PrimitiveComponent);
+							}
 						}
 					}
 				}
 			}
-		}
 		}
 
 		if (!PrimitiveComponentsToInvalidate.IsEmpty())
@@ -4253,7 +4253,7 @@ void ALandscape::InvalidateRVTForTextures(const TSet<UTexture2D*>& InTextures)
 				{
 					if (PrimitiveComponent->GetRuntimeVirtualTextures().Contains(It->GetVirtualTexture()))
 					{
-						It->Invalidate(FBoxSphereBounds(PrimitiveComponent->Bounds));
+						It->Invalidate(FBoxSphereBounds(PrimitiveComponent->Bounds), EVTInvalidatePriority::Normal);
 					}
 				}
 			}

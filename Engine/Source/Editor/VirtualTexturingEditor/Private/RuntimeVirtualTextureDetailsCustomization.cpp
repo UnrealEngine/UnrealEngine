@@ -107,32 +107,32 @@ void FRuntimeVirtualTextureDetailsCustomization::CustomizeDetails(IDetailLayoutB
 
 	TSharedRef<IPropertyHandle> MaterialTypePropertyHandle = DetailBuilder.GetProperty(TEXT("MaterialType"));
 	DetailBuilder.EditDefaultProperty(MaterialTypePropertyHandle)->CustomWidget()
-	.NameContent()
-	[
-		MaterialTypePropertyHandle->CreatePropertyNameWidget()
-	]
-	.ValueContent()
-	[
-		SNew(SEnumComboBox, StaticEnum<ERuntimeVirtualTextureMaterialType>())
-			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-			.EnumValueSubset(SupportedMaterialTypes)
-			.CurrentValue_Lambda([this]()
-			{
-				if (URuntimeVirtualTexture* Texture = VirtualTexture.Get())
+		.NameContent()
+		[
+			MaterialTypePropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SEnumComboBox, StaticEnum<ERuntimeVirtualTextureMaterialType>())
+				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+				.EnumValueSubset(SupportedMaterialTypes)
+				.CurrentValue_Lambda([this]()
 				{
-					return (int32)Texture->GetMaterialType();
-				}
-				return 0;
-			})
-			.OnEnumSelectionChanged_Lambda([this](uint32 NewValue, ESelectInfo::Type)
-			{
-				if (URuntimeVirtualTexture* Texture = VirtualTexture.Get())
+					if (URuntimeVirtualTexture* Texture = VirtualTexture.Get())
+					{
+						return (int32)Texture->GetMaterialType();
+					}
+					return 0;
+				})
+				.OnEnumSelectionChanged_Lambda([this](uint32 NewValue, ESelectInfo::Type)
 				{
-					Texture->MaterialType = (ERuntimeVirtualTextureMaterialType)NewValue;
-					RefreshDetailsView();
-				}
-			})
-	];
+					if (URuntimeVirtualTexture* Texture = VirtualTexture.Get())
+					{
+						Texture->MaterialType = (ERuntimeVirtualTextureMaterialType)NewValue;
+						RefreshDetailsView();
+					}
+				})
+		];
 
 	// Set UIMax dependent on adaptive page table setting
 	FString MaxTileCountString = FString::Printf(TEXT("%d"), URuntimeVirtualTexture::GetMaxTileCountLog2(VirtualTexture->GetAdaptivePageTable()));
@@ -145,33 +145,79 @@ void FRuntimeVirtualTextureDetailsCustomization::CustomizeDetails(IDetailLayoutB
 	AddTextToProperty(DetailBuilder, SizeCategory, "TileBorderSize", TileBorderSizeText);
 
 	// Add details block
-	IDetailCategoryBuilder& DetailsCategory = DetailBuilder.EditCategory("Details", FText::GetEmpty(), ECategoryPriority::Important);
-	static const FText CustomRowSizeText = LOCTEXT("Details_RowFilter_Size", "Virtual Size");
-	DetailsCategory.AddCustomRow(CustomRowSizeText)
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text(LOCTEXT("Details_Size", "Virtual Texture Size"))
-		.ToolTipText(LOCTEXT("Details_Size_Tooltip", "Virtual resolution derived from Size properties."))
-	]
-	.ValueContent()
-	[
-		SAssignNew(SizeText, STextBlock)
-	];
-	static const FText CustomRowPageTableSizeText = LOCTEXT("Details_RowFilter_PageTableSize", "Page Table Size");
-	DetailsCategory.AddCustomRow(CustomRowPageTableSizeText)
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text(LOCTEXT("Details_PageTableSize", "Page Table Size"))
-		.ToolTipText(LOCTEXT("Details_PageTableSize_Tooltip", "Final page table size. This can vary according to the adaptive page table setting."))
-	]
-	.ValueContent()
-	[
-		SAssignNew(PageTableSizeText, STextBlock)
-	];
+	{
+		IDetailCategoryBuilder& DetailsCategory = DetailBuilder.EditCategory("Details", FText::GetEmpty(), ECategoryPriority::Important);
+		static const FText CustomRowSizeText = LOCTEXT("Details_RowFilter_Size", "Virtual Size");
+		DetailsCategory.AddCustomRow(CustomRowSizeText)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("Details_Size", "Virtual Texture Size"))
+				.ToolTipText(LOCTEXT("Details_Size_Tooltip", "Virtual resolution derived from Size properties."))
+			]
+			.ValueContent()
+			[
+				SAssignNew(SizeText, STextBlock)
+			];
+		static const FText CustomRowPageTableSizeText = LOCTEXT("Details_RowFilter_PageTableSize", "Page Table Size");
+		DetailsCategory.AddCustomRow(CustomRowPageTableSizeText)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("Details_PageTableSize", "Page Table Size"))
+				.ToolTipText(LOCTEXT("Details_PageTableSize_Tooltip", "Final page table size. This can vary according to the adaptive page table setting."))
+			]
+			.ValueContent()
+			[
+				SAssignNew(PageTableSizeText, STextBlock)
+			];
+	}
+
+	// Priority property :
+	{
+		IDetailCategoryBuilder& PerformanceCategory = DetailBuilder.EditCategory("Performance", FText::GetEmpty());
+		static const FText CurrentPriorityText = LOCTEXT("CurrentPriority", "Current Priority");
+		// Add the current priority before the custom priority : 
+		TSharedRef<IPropertyHandle> CustomPriorityHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(URuntimeVirtualTexture, CustomPriority));
+		CustomPriorityHandle->MarkHiddenByCustomization();
+		PerformanceCategory.AddCustomRow(/*FilterString = */CurrentPriorityText, /*bForAdvanced = */true)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(CurrentPriorityText)
+					.IsEnabled(false)
+					.ToolTipText(LOCTEXT("CurrentPriority_Tooltip", "Defines the relative priority that this Runtime Virtual Texture has relative to other virtual texture producers.\n"
+						"This allows to get the pages from this virtual texture to update faster than others in case of high contention.\n"
+						"By default, it is derived from the material type but can be overridden with the Custom Priority property."))
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text_Lambda([this]()
+						{
+							if (URuntimeVirtualTexture* Texture = VirtualTexture.Get())
+							{
+								return UEnum::GetDisplayValueAsText(Texture->GetPriority());
+							}
+							return FText();
+						})
+					.ToolTipText_Lambda([this]()
+						{
+							if (URuntimeVirtualTexture* Texture = VirtualTexture.Get())
+							{
+								return Texture->GetUseCustomPriority() ? 
+									LOCTEXT("CurrentPriorityCustom_Tooltip", "Custom Priority") :
+									LOCTEXT("CurrentPriorityDefault_Tooltip", "Default Priority (inferred from the virtual texture content property)");
+							}
+							return FText();
+						})
+			];
+		PerformanceCategory.AddProperty(CustomPriorityHandle, EPropertyLocation::Advanced);
+	}
 
 	// Cache detail builder to refresh view updates
 	CachedDetailBuilder = &DetailBuilder;

@@ -73,6 +73,7 @@
 #include "GPUScene.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 #include "VT/VirtualTextureSystem.h"
 #include "HairStrandsInterface.h"
@@ -3662,15 +3663,15 @@ void FScene::GetRuntimeVirtualTextureHidePrimitiveMask(uint8& bHideMaskEditor, u
 	bHideMaskGame = RuntimeVirtualTexturePrimitiveHideMaskGame;
 }
 
-void FScene::InvalidateRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds)
+void FScene::InvalidateRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority)
 {
 	if (Component->SceneProxy != nullptr)
 	{
 		FRuntimeVirtualTextureSceneProxy* SceneProxy = Component->SceneProxy;
 		ENQUEUE_RENDER_COMMAND(RuntimeVirtualTextureComponent_SetDirty)(
-			[SceneProxy, WorldBounds] (FRHICommandListBase&)
+			[SceneProxy, WorldBounds, InvalidatePriority] (FRHICommandListBase&)
 		{
-			SceneProxy->Dirty(WorldBounds);
+			SceneProxy->Dirty(WorldBounds, InvalidatePriority);
 		});
 	}
 }

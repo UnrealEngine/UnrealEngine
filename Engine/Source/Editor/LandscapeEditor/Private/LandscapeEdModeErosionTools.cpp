@@ -288,6 +288,9 @@ public:
 			WeightCache.SetCachedData(X1, Y1, X2, Y2, WeightDatas, LayerNum, ELandscapeLayerPaintingRestriction::None);
 		}
 		WeightCache.Flush();
+
+		// Dirty any runtime virtual textures that our landscape components write to.
+		LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 
@@ -519,6 +522,9 @@ public:
 		}
 
 		LayerHeightDataCache.Write(X1, Y1, X2, Y2, HeightData);
+
+		// Dirty any runtime virtual textures that our landscape components write to.
+		LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);
 	}
 };
 

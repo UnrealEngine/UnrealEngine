@@ -20,7 +20,7 @@ uint32 FTexturePageLocks::AcquireIndex()
 
 bool FTexturePageLocks::Lock(const FVirtualTextureLocalTile& Tile)
 {
-	const uint16 Hash = (uint16)MurmurFinalize64(Tile.PackedValue);
+	const uint16 Hash = Tile.GetMurmurHash();
 	for (uint32 Index = TileHash.First(Hash); TileHash.IsValid(Index); Index = TileHash.Next(Index))
 	{
 		if (LockedTiles[Index] == Tile)
@@ -43,7 +43,7 @@ bool FTexturePageLocks::Lock(const FVirtualTextureLocalTile& Tile)
 
 bool FTexturePageLocks::Unlock(const FVirtualTextureLocalTile& Tile)
 {
-	const uint16 Hash = (uint16)MurmurFinalize64(Tile.PackedValue);
+	const uint16 Hash = Tile.GetMurmurHash();
 	for (uint32 Index = TileHash.First(Hash); TileHash.IsValid(Index); Index = TileHash.Next(Index))
 	{
 		if (LockedTiles[Index] == Tile)
@@ -90,7 +90,7 @@ void FTexturePageLocks::ForceUnlockAll(const FVirtualTextureProducerHandle& Prod
 		check(Tile.GetProducerHandle() == ProducerHandle);
 		OutUnlockedTiles.Add(Tile);
 		FreeIndices.Add(Index);
-		TileHash.Remove(MurmurFinalize64(Tile.PackedValue), Index);
+		TileHash.Remove(Tile.GetMurmurHash(), Index); 
 		ProducerToTileIndex.Remove(MurmurFinalize32(Tile.PackedProducerHandle), Index);
 		LockCounts[Index] = 0u;
 		LockedTiles[Index].PackedValue = 0u;
@@ -99,7 +99,7 @@ void FTexturePageLocks::ForceUnlockAll(const FVirtualTextureProducerHandle& Prod
 
 bool FTexturePageLocks::IsLocked(const FVirtualTextureLocalTile& Tile) const
 {
-	const uint16 Hash = (uint16)MurmurFinalize64(Tile.PackedValue);
+	const uint16 Hash = Tile.GetMurmurHash();
 	for (uint32 Index = TileHash.First(Hash); TileHash.IsValid(Index); Index = TileHash.Next(Index))
 	{
 		if (LockedTiles[Index] == Tile)

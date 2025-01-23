@@ -54,6 +54,7 @@ class USkyLightComponent;
 class UStaticMeshComponent;
 class UTextureCube;
 enum class EPrimitiveDirtyState : uint8;
+enum class EVTInvalidatePriority : uint8;
 enum class EShadingPath;
 enum EShaderPlatform : uint16;
 namespace ERHIFeatureLevel { enum Type : int; }
@@ -293,8 +294,16 @@ public:
 	/* Get the bitmasks describing which virtual texture objects will hide the associated primitives. */
 	virtual void GetRuntimeVirtualTextureHidePrimitiveMask(uint8& bHideMaskEditor, uint8& bHideMaskGame) const {}
 
-	/** Invalidates pages in a runtime virtual texture object. */
+	UE_DEPRECATED(5.6, "Use the alternate prototype with the Priority param")
 	virtual void InvalidateRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds) {}
+
+	/** Invalidates pages in a runtime virtual texture object. 
+	 * @param Component RVT component containing the runtime virtual texture to invalidate
+	 * @param WorldBounds World-space bounds of the area of the runtime virtual texture to invalidate
+	 * @param InvalidatePriority Ensures the corresponding pages get processed in priority. This allows increased responsiveness when 
+	 *  there are more pages being updated than can be handled in a given frame (when throttling) 
+	 */
+	virtual void InvalidateRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority) {}
 
 	/** Mark scene as needing to restart path tracer accumulation. */
 	virtual void InvalidatePathTracedOutput() {}

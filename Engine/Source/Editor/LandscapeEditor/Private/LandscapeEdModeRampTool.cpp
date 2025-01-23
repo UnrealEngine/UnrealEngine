@@ -592,6 +592,9 @@ public:
 
 			LayerHeightDataCache.Write(MinX, MinY, MaxX, MaxY, Data);
 
+			// Dirty any runtime virtual textures that our landscape components write to.
+			LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(MinX, MinY, MaxX, MaxY);
+
 			if (!EdMode->HasLandscapeLayersContent())
 			{
 				TSet<ULandscapeComponent*> Components;

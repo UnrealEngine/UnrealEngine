@@ -8,6 +8,8 @@
 #include "RenderCommandFence.h"
 #include "SceneComponent.h"
 #include "SceneTypes.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
+#include "VirtualTextureEnum.h"
 #include "RuntimeVirtualTextureComponent.generated.h"
 
 class URuntimeVirtualTexture;
@@ -30,6 +32,8 @@ UCLASS(Blueprintable, ClassGroup = Rendering, HideCategories = (Activation, Coll
 class URuntimeVirtualTextureComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
+
+	friend class FRuntimeVirtualTextureComponentDetailsCustomization;
 
 protected:
 	/** Actor to align rotation to. If set this actor is always included in the bounds calculation. */
@@ -136,9 +140,11 @@ public:
 	/**
 	 * This function marks an area of the runtime virtual texture as dirty.
 	 * @param WorldBounds : The world space bounds of the pages to invalidate.
+	 * @param InvalidatePriority Allows the pages affected by this area to get processed in priority. 
+	 * This allows increased responsiveness when there are more pages being updated than can be handled in a given frame (throttling) 
 	 */
 	UFUNCTION(BlueprintCallable, Category = VirtualTexture)
-	ENGINE_API void Invalidate(FBoxSphereBounds const& WorldBounds);
+	ENGINE_API void Invalidate(FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority = EVTInvalidatePriority::High);
 
 	/** Set the runtime virtual texture object on this component. */
 	ENGINE_API void SetVirtualTexture(URuntimeVirtualTexture* InVirtualTexture);
@@ -184,6 +190,8 @@ public:
 
 	/** Returns whether the StreamingTexure contents is valid for use for the specified shading path */
 	ENGINE_API bool IsStreamingTextureInvalid(EShadingPath ShadingPath) const;
+
+	ENGINE_API EVTProducerPriority GetPriority() const;
 
 	enum class EStreamingTextureStatusFlags : uint8
 	{

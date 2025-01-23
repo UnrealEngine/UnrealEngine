@@ -25,6 +25,7 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
 #include "VT/RuntimeVirtualTextureRender.h"
+#include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
 
 class FCanvas;
@@ -94,6 +95,8 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 
 	FVTProducerDescription VTDesc;
 	RuntimeVirtualTexture->GetProducerDescription(VTDesc, URuntimeVirtualTexture::FInitSettings(), Transform);
+	// No need for thumbnails to be produced before anything else : 
+	VTDesc.Priority = EVTProducerPriority::Lowest;
 	const int32 MaxLevel = (int32)FMath::CeilLogTwo(FMath::Max(VTDesc.BlockWidthInTiles, VTDesc.BlockHeightInTiles));
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;

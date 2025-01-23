@@ -296,6 +296,11 @@ public:
 	 * @return true if the object could not be marked dirty but has been added to the list of ModifiedPackages
 	 */
 	LANDSCAPE_API bool MarkObjectDirty(UObject* InObject, bool bInForceResave = false, const ALandscape* InLandscapeOverride = nullptr);
+
+	/** Helper function to invalidate the runtime virtual texture data associated with the specified landscape region. 
+	 *   This forces the dirtied RVT pages to be updated in priority
+	 */
+	LANDSCAPE_API void DirtyRuntimeVirtualTextureForLandscapeArea(int32 X1, int32 Y1, int32 X2, int32 Y2) const;
 #endif //WITH_EDITOR
 
 	/**

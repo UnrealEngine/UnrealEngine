@@ -40,6 +40,7 @@
 #include "DecalRenderingCommon.h"
 #include "RendererPrivateUtils.h"
 #include "ODSC/ODSCManager.h"
+#include "VirtualTextureEnum.h"
 
 extern int32 GGPUSceneInstanceClearList;
 
@@ -2102,7 +2103,7 @@ void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
 		{
 			if (Mask & 1)
 			{
-				Scene->RuntimeVirtualTextures[RuntimeVirtualTextureIndex]->Dirty(Proxy->GetBounds());
+				Scene->RuntimeVirtualTextures[RuntimeVirtualTextureIndex]->Dirty(Proxy->GetBounds(), EVTInvalidatePriority::Normal);
 			}
 			Mask >>= 1;
 			RuntimeVirtualTextureIndex++;

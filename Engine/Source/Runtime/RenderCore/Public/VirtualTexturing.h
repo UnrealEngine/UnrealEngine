@@ -4,6 +4,7 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/EnumAsByte.h"
+#include "Containers/HashTable.h"
 #include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
 #include "Math/Color.h"
@@ -24,6 +25,8 @@ class FRHIShaderResourceView;
 class FRHITexture;
 class FRHIUnorderedAccessView;
 namespace ERHIFeatureLevel { enum Type : int; }
+enum class EVTProducerPriority : uint8;
+enum class EVTInvalidatePriority : uint8;
 
 union FVirtualTextureProducerHandle
 {
@@ -139,6 +142,8 @@ struct FAllocatedVTDescription
 
 struct FVTProducerDescription
 {
+	RENDERCORE_API FVTProducerDescription();
+
 	FName Name; /** Will be name of UTexture for streaming VTs, mostly here for debugging */
 	uint32 FullNameHash;
 	
@@ -176,6 +181,9 @@ struct FVTProducerDescription
 	
 	uint8 NumPhysicalGroups = 0u;
 	uint8 PhysicalGroupIndex[VIRTUALTEXTURE_SPACE_MAXLAYERS] = { 0 };
+
+	/** Priority allows to process a producer before another which increases responsiveness in high contention situations */
+	EVTProducerPriority Priority;
 };
 
 typedef void (FVTProducerDestroyedFunction)(const FVirtualTextureProducerHandle& InHandle, void* Baton);
@@ -238,17 +246,13 @@ struct FVTRequestPageResult
 /** Describes a location to write a single layer of a VT tile */
 struct FVTProduceTargetLayer
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FVTProduceTargetLayer() = default;
 	FVTProduceTargetLayer(const FVTProduceTargetLayer&) = default;
 	FVTProduceTargetLayer& operator=(const FVTProduceTargetLayer&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The texture to write to. */
 	FRHITexture* TextureRHI = nullptr;
 	
-	UE_DEPRECATED(5.1, "UnorderedAccessViewRHI is deprecated. Register the pooled render target with RDG instead.")
-	FRHIUnorderedAccessView* UnorderedAccessViewRHI = nullptr;
 	/**
 	 * Pooled render target. For FRDGBuilder::RegisterExternalTexture() which only accepts pooled render targets.
 	 * To avoid cost of manipulating ref counting pointers a raw pointer is used instead - it is valid until returning from your Finalize().
@@ -297,9 +301,6 @@ public:
 	* @return FVTRequestPageResult describing the availability of the request
 	*/
 	virtual FVTRequestPageResult RequestPageData(FRHICommandList& RHICmdList, const FVirtualTextureProducerHandle& ProducerHandle, uint8 LayerMask, uint8 vLevel, uint64 vAddress, EVTRequestPagePriority Priority) = 0;
-
-	UE_DEPRECATED(5.2, "RequestPageData now requires an RHI command list.")
-	virtual FVTRequestPageResult RequestPageData(const FVirtualTextureProducerHandle& ProducerHandle, uint8 LayerMask, uint8 vLevel, uint64 vAddress, EVTRequestPagePriority Priority) { return {}; }
 
 	/**
 	* Upload page data to the cache, data must have been previously requested, and reported either 'Available' or 'Pending'
@@ -475,26 +476,104 @@ struct FAdaptiveVTDescription
 union FVirtualTextureLocalTile
 {
 	inline FVirtualTextureLocalTile() {}
-	inline FVirtualTextureLocalTile(const FVirtualTextureProducerHandle& InProducerHandle, uint32 InLocal_vAddress, uint8 InLocal_vLevel)
-		: PackedProducerHandle(InProducerHandle.PackedValue), Local_vAddress(InLocal_vAddress), Local_vLevel(InLocal_vLevel), Pad(0)
-	{}
+	explicit inline FVirtualTextureLocalTile(const FVirtualTextureProducerHandle& InProducerHandle, uint32 InLocal_vAddress, uint8 InLocal_vLevel)
+		: PackedProducerHandle(InProducerHandle.PackedValue)
+		, Local_vAddress(InLocal_vAddress)
+		, Local_vLevel(InLocal_vLevel)
+		, Pad(0)
+	{
+	}
+	explicit inline FVirtualTextureLocalTile(uint64 InPackedValue)
+		: PackedValue(InPackedValue)
+	{
+		Pad = 0;
+	}
 
 	inline FVirtualTextureProducerHandle GetProducerHandle() const { return FVirtualTextureProducerHandle(PackedProducerHandle); }
 
-	uint64 PackedValue;
+	uint64 PackedValue = 0;
 	struct
 	{
+		// Core "identity" data that identify a given tile
 		uint32 PackedProducerHandle;
 		uint32 Local_vAddress : 24;
 		uint32 Local_vLevel : 4;
-		uint32 Pad : 4;
+		uint32 Pad : 4;  // Important : this has to be kept in sync with FVirtualTextureLocalTileRequest : both are packed in a uint64 and the latter stores additional info in these bits
 	};
 
 	friend inline bool operator==(const FVirtualTextureLocalTile& Lhs, const FVirtualTextureLocalTile& Rhs) { return Lhs.PackedValue == Rhs.PackedValue; }
 	friend inline bool operator!=(const FVirtualTextureLocalTile& Lhs, const FVirtualTextureLocalTile& Rhs) { return Lhs.PackedValue != Rhs.PackedValue; }
-	friend inline uint64 GetTypeHash(const FVirtualTextureLocalTile& T) { return T.PackedValue; }
+	friend inline uint32 GetTypeHash(const FVirtualTextureLocalTile& T) { return GetTypeHash(T.PackedValue); } 
+	inline uint16 GetMurmurHash() const { return static_cast<uint16>(MurmurFinalize64(PackedValue)); }
 };
 static_assert(sizeof(FVirtualTextureLocalTile) == sizeof(uint64), "Bad packing");
+
+/**
+ * Identifies a VT tile request : a VT tile, along with priority information for processing this request
+ */
+union FVirtualTextureLocalTileRequest
+{
+	explicit inline FVirtualTextureLocalTileRequest() {}
+	explicit inline FVirtualTextureLocalTileRequest(const FVirtualTextureLocalTile& InTile, EVTProducerPriority InProducerPriority, EVTInvalidatePriority InInvalidatePriority)
+		: TilePackedValue(InTile.PackedValue)
+		, ProducerPriority(static_cast<uint64>(InProducerPriority))
+		, InvalidatePriority(static_cast<uint64>(InInvalidatePriority))
+	{
+		checkSlow(InTile == GetTile());
+		ValidatePriorities();
+	}
+
+	inline FVirtualTextureLocalTile GetTile() const { return FVirtualTextureLocalTile(TilePackedValue); }
+	inline EVTProducerPriority GetProducerPriority() const { return static_cast<EVTProducerPriority>(ProducerPriority); }
+	inline EVTInvalidatePriority GetInvalidatePriority() const { return static_cast<EVTInvalidatePriority>(InvalidatePriority); }
+
+	inline FVirtualTextureLocalTileRequest& MergeWith(const FVirtualTextureLocalTileRequest& InOther) 
+	{	
+		// Keep the highest priorities of the 2 :
+		ProducerPriority = FMath::Max(ProducerPriority, InOther.ProducerPriority);
+		InvalidatePriority = FMath::Max(InvalidatePriority, InOther.InvalidatePriority);
+
+		checkSlow(*this == InOther);
+		checkSlow(GetTile() == InOther.GetTile());
+		ValidatePriorities();
+		return *this;
+	}
+
+	uint64 PackedValue;
+	struct
+	{
+		// Core "identity" data that identifies a given tile : 
+		uint64 TilePackedValue : 60;
+		// Additional data about the request :
+		uint64 ProducerPriority : 3; // See EVTProducerPriority 
+		uint64 InvalidatePriority : 1; // Indicates whether the tile should get prioritized over others
+	};
+
+	friend inline bool operator==(const FVirtualTextureLocalTileRequest& Lhs, const FVirtualTextureLocalTileRequest& Rhs) { return Lhs.GetIdentity() == Rhs.GetIdentity(); }
+	friend inline bool operator!=(const FVirtualTextureLocalTileRequest& Lhs, const FVirtualTextureLocalTileRequest& Rhs) { return Lhs.GetIdentity() != Rhs.GetIdentity(); }
+	friend inline uint32 GetTypeHash(const FVirtualTextureLocalTileRequest& T) { return GetTypeHash(T.GetIdentity()); }
+	inline uint64 GetIdentity() const { return TilePackedValue; }  // 2 requests from the same tile are considered identical (it's up to the user to "merge" them if necessary)
+	inline uint16 GetMurmurHash() const { return static_cast<uint16>(MurmurFinalize64(GetIdentity())); } 
+
+private:
+	RENDERCORE_API void ValidatePriorities() const;
+};
+static_assert(sizeof(FVirtualTextureLocalTileRequest) == sizeof(uint64), "Bad packing");
+
+/**
+ * Helper function that tries to add a new FVirtualTextureLocalTileRequest to a TSet but, in case this tile is already in the set, merges it with the existing request :
+ */
+inline FVirtualTextureLocalTileRequest& AddOrMergeTileRequest(const FVirtualTextureLocalTileRequest& InTileRequest, TSet<FVirtualTextureLocalTileRequest>& TileRequests)
+{
+	bool bAlreadyInSet = false;
+	FVirtualTextureLocalTileRequest& Result = TileRequests.FindOrAdd(InTileRequest, &bAlreadyInSet);
+	if (bAlreadyInSet)
+	{
+		// If the request already exists, merge with this new request, to keep the highest priority :
+		Result.MergeWith(InTileRequest);
+	}
+	return Result;
+}
 
 RENDERCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogVirtualTexturing, Log, All);
 

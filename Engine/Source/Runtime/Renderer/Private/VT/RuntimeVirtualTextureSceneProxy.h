@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "VirtualTexturing.h"
+#include "VirtualTextureEnum.h"
 
 class URuntimeVirtualTexture;
 class URuntimeVirtualTextureComponent;
@@ -22,8 +23,13 @@ public:
 	 */
 	void Release();
 
-	/** Mark an area of the associated runtime virtual texture as dirty. */
-	void Dirty(FBoxSphereBounds const& Bounds);
+	/**
+	 * Mark an area of the associated runtime virtual texture as dirty. 
+	 * @param Bounds World-space bounds of the area of the runtime virtual texture to invalidate
+	 * @param Priority Allows the affected pages to get processed in priority. This allows increased responsiveness when 
+	 *  there are more pages being updated than can be handled in a given frame (when throttling)
+	 */
+	void Dirty(FBoxSphereBounds const& Bounds, EVTInvalidatePriority InvalidatePriority);
 
 	/** Flush the cached physical pages of the virtual texture at the given world space bounds. */
 	void FlushDirtyPages();
@@ -54,10 +60,22 @@ private:
 
 	/** Maximum mip level to mark dirty. Can be less than the virtual texture's MaxLevel if we have streaming mips. */
 	int32 MaxDirtyLevel;
+
+	struct FDirtyRect
+	{
+		FIntRect Rect;
+		EVTInvalidatePriority InvalidatePriority = EVTInvalidatePriority::Normal;
+
+		void Union(const FDirtyRect& InOther)
+		{
+			Rect.Union(InOther.Rect);
+			InvalidatePriority = static_cast<EVTInvalidatePriority>(FMath::Max(static_cast<uint8>(InvalidatePriority), static_cast<uint8>(InOther.InvalidatePriority)));
+		}
+	};
 	/** Array of dirty rectangles to process at the next flush. */
-	TArray<FIntRect> DirtyRects;
+	TArray<FDirtyRect> DirtyRects;
 	/** Combined dirty rectangle to process at the next flush. */
-	FIntRect CombinedDirtyRect;
+	FDirtyRect CombinedDirtyRect;
 
 	/** DelegateHandle for on screen warning messages. */
 	FDelegateHandle OnScreenWarningDelegateHandle;

@@ -12,6 +12,7 @@
 #include "RHIStaticStates.h"
 #include "ShaderParameterStruct.h"
 #include "TextureResource.h"
+#include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
@@ -537,6 +538,8 @@ public:
 		ProducerDesc.NumTextureLayers = 1;
 		ProducerDesc.NumPhysicalGroups = 1;
 		ProducerDesc.LayerFormat[0] = Format;
+		// TODO [jonathan.bard] : For now, let's use the normal priority, but that could come from the texture asset and/or the texture group too : 
+		ProducerDesc.Priority = EVTProducerPriority::Normal;
 
 		FVirtualTextureAdapterProducer* VirtualTexture = new FVirtualTextureAdapterProducer(RHICmdList, SourceResource->GetTexture2DRHI(), UnstreamedMipCount, ProducerDesc);
 		ProducerHandle = GetRendererModule().RegisterVirtualTextureProducer(RHICmdList, ProducerDesc, VirtualTexture);
