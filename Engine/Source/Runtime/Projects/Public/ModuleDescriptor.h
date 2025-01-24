@@ -81,7 +81,7 @@ namespace ELoadingPhase
  */
 namespace EHostType
 {
-	enum Type
+	enum Type : int
 	{
 		// Loads on all targets, except programs.
 		Runtime,

@@ -64,7 +64,15 @@ public class Kismet : ModuleRules
 			}
 			);
 
-        DynamicallyLoadedModuleNames.AddRange(
+		// we only 'need' live coding so that we can clear cached 
+		// native visibility information when a live coding event 
+		// occurs:
+		if (Target.bWithLiveCoding)
+		{
+			PrivateDependencyModuleNames.Add("LiveCoding");
+		}
+
+		DynamicallyLoadedModuleNames.AddRange(
             new string[] {
                 "BlueprintRuntime",
                 "ClassViewer",
