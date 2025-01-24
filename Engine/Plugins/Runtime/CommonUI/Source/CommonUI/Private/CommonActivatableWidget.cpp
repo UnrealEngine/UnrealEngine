@@ -38,6 +38,8 @@ void UCommonActivatableWidget::NativeConstruct()
 			FBindUIActionArgs BindArgs(ICommonInputModule::GetSettings().GetEnhancedInputBackAction(), FSimpleDelegate::CreateUObject(this, &UCommonActivatableWidget::HandleBackAction));
 			BindArgs.bDisplayInActionBar = bIsBackActionDisplayedInActionBar;
 			BindArgs.OverrideDisplayName = OverrideBackActionDisplayName;
+			BindArgs.InputTypesExemptFromValidKeyCheck.Add(ECommonInputType::MouseAndKeyboard);
+			BindArgs.InputTypesExemptFromValidKeyCheck.Add(ECommonInputType::Touch);
 
 			DefaultBackActionHandle = RegisterUIActionBinding(BindArgs);
 		}
@@ -46,6 +48,8 @@ void UCommonActivatableWidget::NativeConstruct()
 			FBindUIActionArgs BindArgs(ICommonInputModule::GetSettings().GetDefaultBackAction(), FSimpleDelegate::CreateUObject(this, &UCommonActivatableWidget::HandleBackAction));
 			BindArgs.bDisplayInActionBar = bIsBackActionDisplayedInActionBar;
 			BindArgs.OverrideDisplayName = OverrideBackActionDisplayName;
+			BindArgs.InputTypesExemptFromValidKeyCheck.Add(ECommonInputType::MouseAndKeyboard);
+			BindArgs.InputTypesExemptFromValidKeyCheck.Add(ECommonInputType::Touch);
 
 			DefaultBackActionHandle = RegisterUIActionBinding(BindArgs);
 		}

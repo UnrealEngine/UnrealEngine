@@ -8,6 +8,8 @@
 #include "Engine/EngineBaseTypes.h"
 #include "InputAction.h"
 
+enum class ECommonInputType : uint8;
+
 struct COMMONUI_API FBindUIActionArgs
 {
 	FBindUIActionArgs(FUIActionTag InActionTag, const FSimpleDelegate& InOnExecuteAction)
@@ -58,6 +60,12 @@ struct COMMONUI_API FBindUIActionArgs
 
 	ECommonInputMode InputMode = ECommonInputMode::Menu;
 	EInputEvent KeyEvent = IE_Pressed;
+
+	/**
+	 * By default, the action bar only displays prompts for actions with keys valid for the current input type, any input types added here will
+	 * skip that check and display this action regardless of the bound keys
+	 */
+	TSet<ECommonInputType> InputTypesExemptFromValidKeyCheck;
 
 	/**
 	 * A persistent binding is always registered and will be executed regardless of the activation status of the binding widget's parentage.

@@ -7,6 +7,7 @@
 #include "Input/CommonUIInputSettings.h" // IWYU pragma: keep
 #include "Input/UIActionBindingHandle.h"
 
+enum class ECommonInputType : uint8;
 enum EInputEvent : int;
 struct FKey;
 struct FUIActionKeyMapping;
@@ -66,6 +67,7 @@ struct COMMONUI_API FUIActionBinding
 	int32 UserIndex = INDEX_NONE;
 
 	bool bDisplayInActionBar = false;
+	TSet<ECommonInputType> InputTypesExemptFromValidKeyCheck;
 	FText ActionDisplayName;
 	
 	TWeakPtr<FActionRouterBindingCollection> OwningCollection;

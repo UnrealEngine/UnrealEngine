@@ -114,6 +114,7 @@ FUIActionBinding::FUIActionBinding(const UWidget& InBoundWidget, const FBindUIAc
 	, BoundWidget(&InBoundWidget)
 	, InputMode(BindArgs.InputMode)
 	, bDisplayInActionBar(BindArgs.bDisplayInActionBar)
+	, InputTypesExemptFromValidKeyCheck(BindArgs.InputTypesExemptFromValidKeyCheck)
 	, ActionDisplayName(BindArgs.OverrideDisplayName)
 	, OnExecuteAction(BindArgs.OnExecuteAction)
 	, Handle(IdCounter++)
