@@ -329,14 +329,22 @@ void UAutomatedSequencePerfTest::UnbindAllDelegates()
 {
 	Super::UnbindAllDelegates();
 
+	UWorld* const World = GetWorld();
+
 	// if we have a valid sequence player, make sure we unbind our events from it when we're wrapping up the test.
-	if(SequencePlayer != nullptr)
+	if (SequencePlayer != nullptr)
 	{
 		SequencePlayer->OnCameraCut.RemoveAll(this);
 		SequencePlayer->OnFinished.RemoveAll(this);
-		GetWorld()->GetTimerManager().ClearAllTimersForObject(SequencePlayer);
+		if (World)
+		{
+			World->GetTimerManager().ClearAllTimersForObject(SequencePlayer);
+		}
 	}
 
 	// clear any stray timers that might be lying around
-	GetWorld()->GetTimerManager().ClearAllTimersForObject(this);
+	if (World)
+	{
+		World->GetTimerManager().ClearAllTimersForObject(this);
+	}
 }

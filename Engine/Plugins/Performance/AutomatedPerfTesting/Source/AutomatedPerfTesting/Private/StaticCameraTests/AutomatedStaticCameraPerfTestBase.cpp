@@ -314,7 +314,10 @@ void UAutomatedStaticCameraPerfTestBase::UnbindAllDelegates()
 {
 	Super::UnbindAllDelegates();
 	
-	GetWorld()->GetTimerManager().ClearAllTimersForObject(this);
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearAllTimersForObject(this);
+	}
 
 	CurrentCamera = nullptr;
 	CamerasToTest.Empty();

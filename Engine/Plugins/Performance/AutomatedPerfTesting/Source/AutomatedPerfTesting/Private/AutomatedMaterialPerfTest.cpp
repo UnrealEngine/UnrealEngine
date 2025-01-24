@@ -255,8 +255,11 @@ void UAutomatedMaterialPerfTest::OnInit()
 void UAutomatedMaterialPerfTest::UnbindAllDelegates()
 {
 	Super::UnbindAllDelegates();
-	
-	GetWorld()->GetTimerManager().ClearAllTimersForObject(this);
+
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearAllTimersForObject(this);
+	}
 }
 
 void UAutomatedMaterialPerfTest::OpenMaterialPerformanceTestMap() const
