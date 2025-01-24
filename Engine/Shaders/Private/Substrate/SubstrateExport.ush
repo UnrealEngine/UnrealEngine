@@ -952,8 +952,8 @@ struct FExportResult
 	float3 CustomData0;
 	float3 CustomData1;
 	float3 SubsurfaceColor;
-	float3 Tangent;
-	float  ShadingModel;
+	float3 WorldTangent;
+	float  ShadingModelID;
 };
 
 // This is used to export very simple data for lightmaps, material baking or preview on editor node.
@@ -998,8 +998,8 @@ FExportResult SubstrateMaterialExportOut(
 				Out.CustomData0				= 0;											// SUBSTRATE_TODO not tested since not exposed in the only use case so far: material baking.
 				Out.CustomData1				= 0;											// idem
 				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);	// idem
-				Out.Tangent					= T;
-				Out.ShadingModel			= SubstrateGetLegacyShadingModels(CurrentBSDF);	// idem
+				Out.WorldTangent			= T;
+				Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);	// idem
 			}
 		#undef CurrentBSDF
 		}

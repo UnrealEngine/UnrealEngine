@@ -734,11 +734,11 @@ void Main(
 
 		// Patch material parameter to not have to change the function for now
 		MaterialParameters.WorldNormal = Export.WorldNormal;
-		MaterialParameters.WorldTangent = Export.Tangent;
+		MaterialParameters.WorldTangent = Export.WorldTangent;
 	#if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
 		MaterialParameters.WorldVertexNormal_Center = Export.WorldNormal;	// SUBSTRATE_TODO: how to evluate it for center?
 	#endif
-		MaterialParameters.TangentToWorld[2].xyz = Export.Tangent;
+		MaterialParameters.TangentToWorld[2].xyz = Export.WorldTangent;
 
 		SetGBufferForShadingModel(
 			GBuffer,
@@ -752,7 +752,7 @@ void Main(
 			Export.SubsurfaceColor,
 			0,						// SUBSTRATE_TODO SubsurfaceProfile
 			0.0f,					// Dither
-			Export.ShadingModel
+			Export.ShadingModelID
 		);
 
 		GBuffer.StoredBaseColor = GBuffer.BaseColor;

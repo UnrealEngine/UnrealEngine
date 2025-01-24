@@ -1679,9 +1679,9 @@ void FPixelShaderInOut_MainPS(
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_SUBSURFACECOLOR
 			SubstrateMaterialExport = float4(Export.SubsurfaceColor, 1.0f);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_TANGENT
-			SubstrateMaterialExport = float4(Export.Tangent * 0.5 + 0.5, 1.0f);
+			SubstrateMaterialExport = float4(Export.WorldTangent * 0.5 + 0.5, 1.0f);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_SHADINGMODEL
-			SubstrateMaterialExport = float4(Export.ShadingModel.xxx, 1.0f);
+			SubstrateMaterialExport = float4(Export.ShadingModelID.xxx, 1.0f);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_MATERIAL_PREVIEW
 			SubstrateMaterialExport = float4(PixelMaterialInputs.EmissiveColor, 1.0f);
 		#endif
