@@ -902,6 +902,7 @@ protected:
 		IslandManager.UpdateIslands();
 	}
 
+	void PruneInternalPendingData(FAccelerationStructure& AccelerationStructure);
 	void FlushInternalAccelerationQueue();
 	void FlushAsyncAccelerationQueue();
 	void WaitOnAccelerationStructure();

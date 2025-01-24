@@ -7,6 +7,7 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/SpatialAccelerationCollection.h"
 #include "Chaos/PhysicsMaterialUtilities.h"
+#include "Tasks/Task.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(ChaosPhysicsTimers);
 
@@ -21,6 +22,9 @@ FAutoConsoleVariableRef CVarChaosNumPushOutIterationsOverride(TEXT("p.ChaosNumPu
 
 int32 ChaosNumContactIterationsOverride = -1;
 FAutoConsoleVariableRef CVarChaosNumContactIterationsOverride(TEXT("p.ChaosNumContactIterationsOverride"), ChaosNumContactIterationsOverride, TEXT("Override for num contact iterations if >= 0. [def:-1]"));
+
+bool bPruningParticleToInsertInAccelerationStructure = true;
+FAutoConsoleVariableRef CVarPruningParticleToInsertInAccelerationStructure(TEXT("p.ChaosPruningParticleToInsertInAccelerationStructure"), bPruningParticleToInsertInAccelerationStructure, TEXT("Enables pruning particle before updating them in the accceleration structure. This is an optimization that reduce the dynamic acceleration structure update."));
 
 namespace Chaos
 {
@@ -617,8 +621,63 @@ namespace Chaos
 		}
 	}
 
+	void FPBDRigidsEvolutionBase::PruneInternalPendingData(FAccelerationStructure& AccelerationStructure)
+	{
+		// Remove all particles which are not updating their leaf in the acceleration structure.
+		// The bounding volume associated to the particle will be updated in the acceleration structure.
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingData);
+
+		int32 NumWorker = !!GSingleThreadedPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * (FTaskGraphInterface::Get().GetNumWorkerThreads() - 1), Chaos::MaxNumWorkers), 1);
+		NumWorker = FMath::Max(1, NumWorker);
+
+		const int32 NumParticles = InternalAccelerationQueue.PendingData.Num();
+		const int32 ParticleByContext = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumWorker), SmallBatchSize);
+		const int32 NumBatch = FMath::DivideAndRoundUp(NumParticles, ParticleByContext);
+
+		TArray<TArray<FPendingSpatialData>> NewPendingDataArray;
+		NewPendingDataArray.SetNum(NumBatch);
+		TArray<UE::Tasks::FTask> PendingTasks;
+		PendingTasks.Reserve(NumBatch);
+		for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
+		{
+			const int32 FirstIndex = BatchIndex * ParticleByContext;
+			int32 LastIndex = (BatchIndex + 1) * ParticleByContext;
+			LastIndex = BatchIndex == NumBatch - 1 ? FMath::Min(NumParticles, LastIndex) : LastIndex;
+			TArray<FPendingSpatialData>& NewPendingData = NewPendingDataArray[BatchIndex];
+			UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &AccelerationStructure, FirstIndex, LastIndex, &NewPendingData]()
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingDataTask);
+					for (int32 Index = FirstIndex; Index < LastIndex; Index++)
+					{
+						const FPendingSpatialData& PendingData = InternalAccelerationQueue.PendingData[Index];
+						FGeometryParticleHandle* UpdateParticle = PendingData.AccelerationHandle.GetGeometryParticleHandle_PhysicsThread();
+
+						if (PendingData.Operation == EPendingSpatialDataOperation::Delete ||
+							(UpdateParticle->HasBounds() && AccelerationStructure.NeedUpdateElementIn(UpdateParticle, UpdateParticle->WorldSpaceInflatedBounds(), PendingData.SpatialIdx)))
+						{
+							NewPendingData.Add(PendingData);
+						}
+					}
+				});
+			PendingTasks.Add(PendingTask);
+		}
+
+		UE::Tasks::Wait(PendingTasks);
+		// Once all threads are finished merge all data in the acceleration queue
+		// Maybe this could be multi threaded, but since it is really fast not sure if it is worth it.
+		InternalAccelerationQueue.PendingData.Reset();
+		for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
+		{
+			InternalAccelerationQueue.PendingData.Append(NewPendingDataArray[BatchIndex]);
+		}
+	}
+
 	void FPBDRigidsEvolutionBase::FlushInternalAccelerationQueue()
 	{
+		if (bPruningParticleToInsertInAccelerationStructure)
+		{
+			PruneInternalPendingData(*InternalAcceleration);
+		}
 		for (const FPendingSpatialData& PendingData : InternalAccelerationQueue.PendingData)
 		{
 			ApplyParticlePendingData(PendingData, *InternalAcceleration, false, true);
@@ -786,7 +845,7 @@ namespace Chaos
 				// but the AsyncAcceleration now probably have fewer dirty elements (they were just rebuilt)
 				
 				//swap acceleration structure for new one
-				std::swap(InternalAcceleration, AsyncInternalAcceleration);
+					std::swap(InternalAcceleration, AsyncInternalAcceleration);
 				// The old InternalAcceleration is now in AsyncInternalAcceleration, and the constituent structures will be reused if no changes have been detected
 
 				if (AccelerationStructureUseDynamicTree)
@@ -816,7 +875,7 @@ namespace Chaos
 			}
 			else
 			{
-				FlushInternalAccelerationQueue();
+					FlushInternalAccelerationQueue();
 
 				if (GAccelerationStructureCacheOverlappingLeaves  && AccelerationStructureUseDynamicTree)
 				{

@@ -31,6 +31,9 @@ FAutoConsoleVariableRef FAABBTreeCVars::CVarDynamicTreeBoundingBoxPadding(TEXT("
 int32 FAABBTreeCVars::DynamicTreeLeafCapacity = 8;
 FAutoConsoleVariableRef FAABBTreeCVars::CVarDynamicTreeLeafCapacity(TEXT("p.aabbtree.DynamicTreeLeafCapacity"), FAABBTreeCVars::DynamicTreeLeafCapacity, TEXT("Dynamic Tree Leaf Capacity"));
 
+float FAABBTreeCVars::DynamicTreeLeafEnlargePercent = 0.1f;
+FAutoConsoleVariableRef FAABBTreeCVars::CVarDynamicTreeLeafEnlargePercent(TEXT("p.aabbtree.DynamicTreeLeafEnlargePercent"), FAABBTreeCVars::DynamicTreeLeafEnlargePercent, TEXT("Additional percentage added to bounding box of the leaf to amortize update cost. Ex: set 0.05 for 5%"));
+
 bool FAABBTimeSliceCVars::bUseTimeSliceMillisecondBudget = true;
 FAutoConsoleVariableRef FAABBTimeSliceCVars::CVarUseTimeSliceByMillisecondBudget(TEXT("p.aabbtree.UseTimeSliceMillisecondBudget"), FAABBTimeSliceCVars::bUseTimeSliceMillisecondBudget, TEXT("Set to True if we want to timeslice tree generation by a milisecond budget instead of per nodes processed"));
 

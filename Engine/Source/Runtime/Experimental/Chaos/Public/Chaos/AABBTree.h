@@ -37,6 +37,9 @@ struct FAABBTreeCVars
 	static CHAOS_API float DynamicTreeBoundingBoxPadding;
 	static CHAOS_API FAutoConsoleVariableRef CVarDynamicTreeBoundingBoxPadding;
 
+	static CHAOS_API float DynamicTreeLeafEnlargePercent;
+	static CHAOS_API FAutoConsoleVariableRef CVarDynamicTreeLeafEnlargePercent;
+
 	static CHAOS_API int32 DynamicTreeLeafCapacity;
 	static CHAOS_API FAutoConsoleVariableRef CVarDynamicTreeLeafCapacity;
 
@@ -225,6 +228,11 @@ struct TBoundsWrapperHelper<TPayloadType, T, true>
 		for (const auto& Elem : Elems)
 		{
 			Bounds.GrowToInclude(Elem.Bounds);
+		}
+		if (!Elems.IsEmpty())
+		{
+			// Grow the aabb leaf of percentage of its size
+			Bounds.ThickenSymmetrically(Bounds.Extents() * FAABBTreeCVars::DynamicTreeLeafEnlargePercent*0.5);
 		}
 	}
 
@@ -1841,6 +1849,29 @@ public:
 		return false;
 	}
 
+	// Returns true if the payload's leaf need to be updated, false if the Payload can stay in the same leaf without changing the leaf size.
+	// In the case this function returns false, the payload's bounding volume will be updated. 
+	virtual bool NeedUpdateElement(const TPayloadType& Payload, const TAABB<T, 3>& NewBounds) override
+	{
+		ensure(bMutable);
+		FAABBTreePayloadInfo* PayloadInfo = PayloadToInfo.Find(Payload);
+		if (PayloadInfo && bDynamicTree)
+		{
+			if (PayloadInfo->LeafIdx != INDEX_NONE)
+			{
+				// The leaf node bounds can be larger than the actual leave bound
+				const TAABB<T, 3>& LeafNodeBounds = Nodes[PayloadInfo->NodeIdx].ChildrenBounds[0];
+				if (LeafNodeBounds.Contains(NewBounds.Min()) && LeafNodeBounds.Contains(NewBounds.Max()))
+				{
+					// We still need to update the constituent bounds
+					Leaves[PayloadInfo->LeafIdx].UpdateElement(Payload, NewBounds, true);
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	// Returns true if element was updated, or false when it was added instead
 	virtual bool UpdateElement(const TPayloadType& Payload, const TAABB<T, 3>& NewBounds, bool bInHasBounds) override
 	{
@@ -1904,7 +1935,6 @@ public:
 							{
 								// We still need to update the constituent bounds
 								Leaves[PayloadInfo->LeafIdx].UpdateElement(Payload, NewBounds, bHasBounds);
-								Leaves[PayloadInfo->LeafIdx].RecomputeBounds();
 								bModifyingTreeMultiThreadingFastCheck = false;
 								return bElementExisted;
 							}

@@ -309,6 +309,11 @@ public:
 		return true;
 	}
 
+	virtual bool NeedUpdateElement(const TPayloadType& Payload, const TAABB<T, 3>& NewBounds)
+	{
+		return true;
+	}
+
 	virtual bool UpdateElement(const TPayloadType& Payload, const TAABB<T, d>& NewBounds, bool bHasBounds)
 	{
 		check(false);
@@ -318,6 +323,11 @@ public:
 	virtual bool RemoveElementFrom(const TPayloadType& Payload, FSpatialAccelerationIdx Idx)
 	{
 		return RemoveElement(Payload);
+	}
+
+	virtual bool NeedUpdateElementIn(const TPayloadType& Payload, const TAABB<T, d>& NewBounds, FSpatialAccelerationIdx Idx)
+	{
+		return NeedUpdateElement(Payload, NewBounds);
 	}
 
 	virtual bool UpdateElementIn(const TPayloadType& Payload, const TAABB<T, d>& NewBounds, bool bHasBounds, FSpatialAccelerationIdx Idx)
