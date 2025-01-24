@@ -2,7 +2,8 @@
 
 #pragma once
 
-#if SUBSTRATE_ENABLED
+// Do not include that on mobile since FMobileBasePassInterpolantsVSToPS is not the same structure as FBasePassInterpolantsVSToPS
+#if SUBSTRATE_ENABLED && !defined(FMobileBasePassInterpolantsVSToPS)
 
 // This is used to evaluate some precomputed lighting data while we pack out Substrate material.
 // It is also used to remove reference to unwanted resourced when not needed.
@@ -928,11 +929,13 @@ void PackSubstrateOut(
 
 }
 
+#endif // SUBSTRATE_ENABLED && !defined(FMobileBasePassInterpolantsVSToPS)
+
 #ifndef SUBSTRATE_GPU_LIGHTMASS
 #define SUBSTRATE_GPU_LIGHTMASS 0
 #endif
 
-#if SUBSTRATE_MATERIAL_EXPORT_TYPE > 0 || SUBSTRATE_GPU_LIGHTMASS > 0
+#if SUBSTRATE_ENABLED && (SUBSTRATE_MATERIAL_EXPORT_TYPE > 0 || SUBSTRATE_GPU_LIGHTMASS > 0 || defined(SUBSTRATE_MATERIAL_EXPORT_REQUESTED))
 
 struct FExportResult
 {
@@ -1007,6 +1010,5 @@ FExportResult SubstrateMaterialExportOut(
 	return Out;
 }
 
-#endif // SUBSTRATE_MATERIAL_EXPORT_TYPE
+#endif // SUBSTRATE_ENABLED, SUBSTRATE_MATERIAL_EXPORT_TYPE, etc.
 
-#endif // SUBSTRATE_ENABLED

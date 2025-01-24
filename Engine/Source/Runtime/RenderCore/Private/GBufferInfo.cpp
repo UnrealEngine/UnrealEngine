@@ -52,6 +52,10 @@ static bool IsGBufferItemEqual(const FGBufferItem& Lhs, const FGBufferItem& Rhs)
 		Lhs.Checker == Rhs.Checker;
 }
 
+static bool IsMobileDeferred(const FGBufferParams& Params)
+{
+	return IsMobilePlatform(Params.ShaderPlatform) && IsMobileDeferredShadingEnabled(Params.ShaderPlatform);
+}
 
 bool RENDERCORE_API IsGBufferInfoEqual(const FGBufferInfo& Lhs, const FGBufferInfo& Rhs)
 {
@@ -259,7 +263,7 @@ FGBufferInfo RENDERCORE_API FetchLegacyGBufferInfo(const FGBufferParams& Params)
 	int32 TargetSeparatedMainDirLight = -1;
 
 	// Substrate outputs material data through UAV. Only SceneColor, PrecalcShadow & Velocity data are still emitted through RenderTargets
-	if (Substrate::IsSubstrateEnabled())
+	if (Substrate::IsSubstrateEnabled() && !IsMobileDeferred(Params))
 	{
 		TargetGBufferA = -1;
 		TargetGBufferB = -1;
@@ -585,7 +589,7 @@ FGBufferInfo RENDERCORE_API FetchMobileGBufferInfo(const FGBufferParams& Params)
 FGBufferInfo RENDERCORE_API FetchFullGBufferInfo(const FGBufferParams& Params)
 {
 	// For now, we are only doing legacy. But next, we will have a switch between the old and new formats.
-	if (IsMobilePlatform(Params.ShaderPlatform) && IsMobileDeferredShadingEnabled(Params.ShaderPlatform))
+	if (IsMobileDeferred(Params))
 	{
 		return FetchMobileGBufferInfo(Params);
 	}

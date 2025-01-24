@@ -2,6 +2,11 @@
 
 #define MOBILE_DEFERRED_LIGHTING 1
 
+#if SUBSTRATE_ENABLED
+// This is needed when lights are rendered deferred on mobile with Substrate because we use the legacy GBuffer representation and code process.
+#define ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION 1
+#endif
+
 #include "Common.ush"
 #include "SHCommon.ush"
 
