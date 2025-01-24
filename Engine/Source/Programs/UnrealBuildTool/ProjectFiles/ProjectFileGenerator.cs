@@ -984,6 +984,7 @@ namespace UnrealBuildTool
 			bool bCleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.InvariantCultureIgnoreCase));
 			if (bCleanProjectFiles)
 			{
+				using ITimelineEvent CleanTimer = Timeline.ScopeEvent("CleanProjectFiles");
 				CleanProjectFiles(PrimaryProjectPath, PrimaryProjectName, IntermediateProjectFilesPath, Logger);
 			}
 
@@ -1060,13 +1061,20 @@ namespace UnrealBuildTool
 			if (IncludeCppSource)
 			{
 				// Setup buildable projects for all targets
-				AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, AllTargetFiles, Arguments, EngineProjects, GameProjects, ProjectFileToUProjectFile, ProgramProjects, RulesAssemblies, Logger);
+				Logger.LogInformation("Adding projects for all targets...");
+				using (Timeline.ScopeEvent("Adding projects for all targets", Logger))
+				{
+					AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, AllTargetFiles, Arguments, EngineProjects, GameProjects, ProjectFileToUProjectFile, ProgramProjects, RulesAssemblies, Logger);
+				}
 
 				// Add projects for mods
 				AddProjectsForMods(GameProjects, ModProjects);
 
 				// Add all game projects and game config files
-				AddAllGameProjects(GameProjects);
+				using (Timeline.ScopeEvent("Adding projects for all game projects", Logger))
+				{
+					AddAllGameProjects(GameProjects);
+				}
 
 				// Set the game to be the default project
 				if (ModProjects.Count > 0)
@@ -1084,6 +1092,7 @@ namespace UnrealBuildTool
 				// Place projects into root level solution folders
 				if (bIncludeEngineSource)
 				{
+					using ITimelineEvent EngineTimer = Timeline.ScopeEvent("Adding Engine Source");
 					// If we're still missing an engine project because we don't have any targets for it, make one up.
 					if (EngineProjects.Count == 0)
 					{
@@ -1242,13 +1251,17 @@ namespace UnrealBuildTool
 			}
 
 			// Setup "stub" projects for all modules
-			AddProjectsForAllModules(AllGameProjects, ProjectFileToUProjectFile, ProgramProjects, ModProjects, AllModuleFiles, AdditionalSearchPaths, bGatherThirdPartySource, Logger);
+			using (Timeline.ScopeEvent("Adding projects for all modules", Logger))
+			{
+				AddProjectsForAllModules(AllGameProjects, ProjectFileToUProjectFile, ProgramProjects, ModProjects, AllModuleFiles, AdditionalSearchPaths, bGatherThirdPartySource, Logger);
+			}
 
 			{
 				PrimaryProjectFolder ProgramsFolder = RootFolder.AddSubFolder("Programs");
 
 				if (bIncludeDotNetPrograms)
 				{
+					using ITimelineEvent DotNetTimer = Timeline.ScopeEvent("Adding DotNet Programs");
 					// gather engine directories across extension dirs
 					string[] UnsupportedPlatformNames = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger).ToArray();
 					List<DirectoryReference> AllEngineDirectories =
@@ -1364,7 +1377,10 @@ namespace UnrealBuildTool
 				GenerateIntelliSenseData(Arguments, IntelliSenseTargetFiles, Logger);
 
 				// Write the project files
-				WriteProjectFiles(PlatformProjectGenerators, Logger);
+				using (Timeline.ScopeEvent("Writing project files", Logger))
+				{
+					WriteProjectFiles(PlatformProjectGenerators, Logger);
+				}
 				Logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
 			}
 			return bSuccess;
@@ -1372,6 +1388,7 @@ namespace UnrealBuildTool
 
 		public void GenerateQueryTargetsDataForEditor(string[] Arguments, ILogger Logger)
 		{
+			using ITimelineEvent GenerateTimer = Timeline.ScopeEvent("Generating QueryTargets data for editor", Logger);
 			Logger.LogInformation("");
 			Logger.LogInformation("Generating QueryTargets data for editor...");
 
@@ -1379,6 +1396,7 @@ namespace UnrealBuildTool
 			List<FileReference> AllGameProjects = FindGameProjects(Logger);
 
 			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = new();
+			using ITimelineEvent CompileTimer = Timeline.ScopeEvent("Compiling Rules Assemblies");
 			using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 			{
 				int TasksFinished = 0;
@@ -1395,8 +1413,10 @@ namespace UnrealBuildTool
 					Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
 				}
 			}
+			CompileTimer.Finish();
 
 			// Generate all the target info files for the editor
+			using ITimelineEvent WriteTimer = Timeline.ScopeEvent("Writing Query Target Info");
 			using (ProgressWriter Progress = new ProgressWriter("Writing Query Target Info", true, Logger))
 			{
 				int TasksFinished = 0;
@@ -1831,6 +1851,7 @@ namespace UnrealBuildTool
 		/// <returns>Filtered list of target files</returns>
 		public static List<FileReference> DiscoverTargets(List<FileReference> AllGameProjects, ILogger Logger, FileReference? OnlyGameProject, List<UnrealTargetPlatform> SupportedPlatforms, bool bIncludeEngineSource, bool bIncludeTempTargets)
 		{
+			using ITimelineEvent Timer = Timeline.ScopeEvent("DiscoverTargets");
 			List<FileReference> AllTargetFiles = new List<FileReference>();
 
 			// Make a list of all platform name strings that we're *not* including in the project files
@@ -2186,6 +2207,7 @@ namespace UnrealBuildTool
 				// Ignore projects for platforms we can't build for
 				List<Tuple<ProjectFile, ProjectTarget>> SupportedTargets = Targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x))).ToList();
 
+				using ITimelineEvent CompileTimer = Timeline.ScopeEvent("Compiling Rules Assemblies");
 				using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 				{
 					int TasksFinished = 0;
@@ -2219,9 +2241,11 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+				CompileTimer.Finish();
 
 				ConcurrentBag<UEBuildTarget> BuildTargets = [];
 				ConcurrentDictionary<UEBuildTarget, ProjectFile> BuildTargetToProjectFile = new();
+				using ITimelineEvent BuildTargetsTimer = Timeline.ScopeEvent("Creating Build Targets", Logger);
 				using (ProgressWriter Progress = new ProgressWriter("Creating Build Targets", true, Logger))
 				{
 					int NumTargets = SupportedTargets.Count;
@@ -2269,9 +2293,11 @@ namespace UnrealBuildTool
 						}
 					});
 				}
+				BuildTargetsTimer.Finish();
 
-				string ProgressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data..." : "Generating data for project indexing...";
-				using (ProgressWriter Progress = new ProgressWriter(ProgressInfoText, true, Logger))
+				string ProgressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data" : "Generating data for project indexing";
+				using ITimelineEvent IntellisenseTimer = Timeline.ScopeEvent(ProgressInfoText, Logger);
+				using (ProgressWriter Progress = new ProgressWriter(ProgressInfoText + "...", true, Logger))
 				{
 					int TasksFinished = 0;
 					int TotalTasks = BuildTargets.Count;

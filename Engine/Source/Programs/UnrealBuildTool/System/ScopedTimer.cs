@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 			StringBuilder IndentText = new StringBuilder(LogIndent * 2);
 			IndentText.Append(' ', LogIndent * 2);
 
-			Logger.Log(Level, "{Indent}{Name} took {TimeSeconds}s", IndentText.ToString(), Name, TotalSeconds);
+			Logger.Log(Level, "{Indent}{Name} took {TimeSeconds:0.000}s", IndentText.ToString(), Name, TotalSeconds);
 		}
 	}
 }

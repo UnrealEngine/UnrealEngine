@@ -50,16 +50,30 @@ namespace UnrealBuildTool
 			public readonly ITraceSpan Span;
 
 			/// <summary>
+			/// Optional output logger
+			/// </summary>
+			ILogger? Logger;
+
+			/// <summary>
+			/// Optional output verbosity
+			/// </summary>
+			LogLevel? Verbosity;
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="Name">Event name</param>
 			/// <param name="StartTime">Time of the event</param>
 			/// <param name="FinishTime">Finish time for the event. May be null.</param>
-			public Event(string Name, TimeSpan StartTime, TimeSpan? FinishTime)
+			/// <param name="Logger">Logger. May be null.</param>
+			/// <param name="Verbosity">Verbosity. May be null.</param>
+			public Event(string Name, TimeSpan StartTime, TimeSpan? FinishTime = null, ILogger? Logger = null, LogLevel? Verbosity = null)
 			{
 				this.Name = Name;
 				this.StartTime = StartTime;
 				this.FinishTime = FinishTime;
+				this.Logger = Logger;
+				this.Verbosity = Verbosity;
 				Span = TraceSpan.Create(Name);
 			}
 
@@ -71,6 +85,11 @@ namespace UnrealBuildTool
 				if (!FinishTime.HasValue)
 				{
 					FinishTime = Stopwatch.Elapsed;
+					if (Logger != null && Verbosity != null)
+					{
+						double Duration = ((TimeSpan)FinishTime - StartTime).TotalSeconds;
+						Logger.Log((LogLevel)Verbosity, "{Name} took {Duration:0.00}s", Name, Duration);
+					}
 				}
 				Span.Dispose();
 			}
@@ -108,6 +127,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Stop the stopwatch
+		/// </summary>
+		public static void Stop()
+		{
+			Stopwatch.Stop();
+		}
+
+		/// <summary>
 		/// Records a timeline marker with the given name
 		/// </summary>
 		/// <param name="Name">The marker name</param>
@@ -136,14 +163,32 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Enters a scope event with the given name. Should be disposed to terminate the scope.
+		/// Also logs the finish of the event at the provided verbosity.
+		/// </summary>
+		/// <param name="Name">Name of the event</param>
+		/// <param name="Logger">Logger.</param>
+		/// <param name="Verbosity">LogLevel of the event.</param>
+		/// <returns>Event to track the length of the event</returns>
+		public static ITimelineEvent ScopeEvent(string Name, ILogger Logger, LogLevel Verbosity = LogLevel.Information)
+		{
+			Event Event = new Event(Name, Stopwatch.Elapsed, null, Logger, Verbosity);
+			lock (Events)
+			{
+				Events.Add(Event);
+			}
+			return Event;
+		}
+
+		/// <summary>
 		/// Prints this information to the log
 		/// </summary>
 		public static void Print(TimeSpan MaxUnknownTime, LogLevel Verbosity, ILogger Logger)
 		{
 			// Print the start time
-			Logger.Log(Verbosity, "Timeline:");
 			Logger.Log(Verbosity, "");
-			Logger.Log(Verbosity, "[{Time,6}]", FormatTime(TimeSpan.Zero));
+			Logger.Log(Verbosity, "Timeline:");
+			Logger.Log(Verbosity, "[{Time,7}]", FormatTime(TimeSpan.Zero));
 
 			// Create the root event
 			TimeSpan FinishTime = Stopwatch.Elapsed;
@@ -200,7 +245,7 @@ namespace UnrealBuildTool
 			}
 
 			// Print the finish time
-			Logger.Log(Verbosity, "[{Time,6}]", FormatTime(FinishTime));
+			Logger.Log(Verbosity, "[{Time,7}]", FormatTime(FinishTime));
 		}
 
 		/// <summary>
@@ -237,14 +282,14 @@ namespace UnrealBuildTool
 
 			for (int Idx = 0; Idx < OuterEvents.Count - 1; Idx++)
 			{
-				Prefix.AppendFormat(" {0,6}          ", FormatTime(StartTime - OuterEvents[Idx].StartTime));
+				Prefix.AppendFormat(" {0,7}          ", FormatTime(StartTime - OuterEvents[Idx].StartTime));
 			}
 
-			Prefix.AppendFormat("[{0,6}]", FormatTime(StartTime - OuterEvents[^1].StartTime));
+			Prefix.AppendFormat("[{0,7}]", FormatTime(StartTime - OuterEvents[^1].StartTime));
 
 			if (!FinishTime.HasValue)
 			{
-				Prefix.AppendFormat("({0,6})", "???");
+				Prefix.AppendFormat("{0,8}", "???");
 			}
 			else if (FinishTime.Value == StartTime)
 			{
@@ -252,7 +297,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				Prefix.AppendFormat("({0,6})", "+" + FormatTime(FinishTime.Value - StartTime));
+				Prefix.AppendFormat("{0,8}", "+" + FormatTime(FinishTime.Value - StartTime));
 			}
 
 			Logger.Log(Verbosity, "{Prefix} {Label}", Prefix.ToString(), Label);

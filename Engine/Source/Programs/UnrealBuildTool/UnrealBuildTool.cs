@@ -387,6 +387,7 @@ namespace UnrealBuildTool
         /// <returns>Zero on success, non-zero on error</returns>
         private static int Main(string[] ArgumentsArray)
 		{
+			ToolModeOptions ModeOptions = ToolModeOptions.None;
 			FileReference? RunFile = null;
 			DirectoryReference? TempDirectory = null;
 			GlobalSingleInstanceMutex? Mutex = null;
@@ -406,6 +407,7 @@ namespace UnrealBuildTool
 			{
 				// Start capturing performance info
 				Timeline.Start();
+				using ITimelineEvent MainScope = Timeline.ScopeEvent("Main");
 				Tracer = JsonTracer.TryRegisterAsGlobalTracer();
 				ArgumentsArray = ArgumentsArray.Concat(GetExtraArgsFromEnvVar()).ToArray();
 
@@ -481,7 +483,7 @@ namespace UnrealBuildTool
 				BuildMode = ModeType.Name;
 
 				// Get the options for which systems have to be initialized for this mode
-				ToolModeOptions ModeOptions = ModeType.GetCustomAttribute<ToolModeAttribute>()!.Options;
+				ModeOptions = ModeType.GetCustomAttribute<ToolModeAttribute>()!.Options;
 
 				// if we don't care about the trace listener, toss it now
 				if ((ModeOptions & ToolModeOptions.UseStartupTraceListener) == 0)
@@ -501,6 +503,7 @@ namespace UnrealBuildTool
 				// Read the XML configuration files
 				if ((ModeOptions & ToolModeOptions.XmlConfig) != 0)
 				{
+					using (Timeline.ScopeEvent("Apply XmlConfig"))
 					using (GlobalTracer.Instance.BuildSpan("XmlConfig.ReadConfigFiles()").StartActive())
 					{
 						string XmlConfigMutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
@@ -606,26 +609,29 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// Register all the build platforms
-				if ((ModeOptions & ToolModeOptions.BuildPlatforms) != 0)
+				using (Timeline.ScopeEvent("RegisterPlatforms"))
 				{
-					using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+					// Register all the build platforms
+					if ((ModeOptions & ToolModeOptions.BuildPlatforms) != 0)
 					{
-						UEBuildPlatform.RegisterPlatforms(false, false, ModeType, ArgumentsArray, Logger);
+						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+						{
+							UEBuildPlatform.RegisterPlatforms(false, false, ModeType, ArgumentsArray, Logger);
+						}
 					}
-				}
-				if ((ModeOptions & ToolModeOptions.BuildPlatformsHostOnly) != 0)
-				{
-					using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+					if ((ModeOptions & ToolModeOptions.BuildPlatformsHostOnly) != 0)
 					{
-						UEBuildPlatform.RegisterPlatforms(false, true, ModeType, ArgumentsArray, Logger);
+						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+						{
+							UEBuildPlatform.RegisterPlatforms(false, true, ModeType, ArgumentsArray, Logger);
+						}
 					}
-				}
-				if ((ModeOptions & ToolModeOptions.BuildPlatformsForValidation) != 0)
-				{
-					using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+					if ((ModeOptions & ToolModeOptions.BuildPlatformsForValidation) != 0)
 					{
-						UEBuildPlatform.RegisterPlatforms(true, false, ModeType, ArgumentsArray, Logger);
+						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+						{
+							UEBuildPlatform.RegisterPlatforms(true, false, ModeType, ArgumentsArray, Logger);
+						}
 					}
 				}
 
@@ -633,19 +639,9 @@ namespace UnrealBuildTool
 				ToolMode Mode = (ToolMode)Activator.CreateInstance(ModeType)!;
 
 				// Execute the mode
-				int Result;
-				try
-				{
-					Result = Mode.ExecuteAsync(Arguments, Logger).GetAwaiter().GetResult();
-				}
-				finally
-				{
-					if ((ModeOptions & ToolModeOptions.ShowExecutionTime) != 0)
-					{
-						Logger.LogInformation("Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
-					}
-				}
-
+				MainScope.Finish();
+				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
+				int Result = Mode.ExecuteAsync(Arguments, Logger).GetAwaiter().GetResult();
 				ApplicationResult = (CompilationResult)Result;
 				return Result;
 			}
@@ -674,18 +670,24 @@ namespace UnrealBuildTool
 				// Useful when investigating why UBT takes time.
 				//DirectoryItem.WriteDebugFileWithAllEnumeratedFiles(@"c:\temp\AllFiles.txt");
 
-				if (!IsRecursive)
+				using (Timeline.ScopeEvent("TelemetryService.FlushEvents"))
 				{
-					TelemetryService.Get().RecordEvent(new TelemetryCompletedEvent(ArgumentsArray, StartTimeUtc, ApplicationResult, DateTime.UtcNow));
+					if (!IsRecursive)
+					{
+						TelemetryService.Get().RecordEvent(new TelemetryCompletedEvent(ArgumentsArray, StartTimeUtc, ApplicationResult, DateTime.UtcNow));
+					}
+					// Flush any remaining telemetry events
+					TelemetryService.Get().FlushEvents();
 				}
-
-				// Flush any remaining telemetry events
-				TelemetryService.Get().FlushEvents();
 
 				Utils.LogWriteFileIfChangedActivity(Logger);
 
 				// Print out all the performance info
-				Timeline.Print(TimeSpan.FromMilliseconds(20.0), LogLevel.Debug, Logger);
+				Timeline.Stop();
+				LogLevel TimelineLogLevel = ModeOptions.HasFlag(ToolModeOptions.ShowExecutionTime) ? LogLevel.Information : LogLevel.Debug;
+				Timeline.Print(TimeSpan.FromMilliseconds(200.0), TimelineLogLevel, Logger);
+				Logger.Log(TimelineLogLevel, (""));
+				Logger.Log(TimelineLogLevel, "Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
 
 				// Make sure we flush the logs however we exit
 				Trace.Close();

@@ -251,6 +251,7 @@ namespace UnrealBuildTool
 			bool bGenerateSuccess = true;
 			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> Pair in Generators)
 			{
+				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent($"Generating {Pair.Key} project files");
 				Logger.LogInformation("");
 				Logger.LogInformation($"Generating {Pair.Key} project files:");
 

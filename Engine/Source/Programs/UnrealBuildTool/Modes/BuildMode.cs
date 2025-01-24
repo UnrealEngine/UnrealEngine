@@ -264,8 +264,11 @@ namespace UnrealBuildTool
 				ProcessCoreDumps(SaveCrashDumpDirectory, Logger);
 
 				// Save all the caches
-				SourceFileMetadataCache.SaveAll();
-				CppDependencyCache.SaveAll();
+				using (Timeline.ScopeEvent("Saving caches"))
+				{
+					SourceFileMetadataCache.SaveAll();
+					CppDependencyCache.SaveAll();
+				}
 			}
 			return 0;
 		}
@@ -392,6 +395,7 @@ namespace UnrealBuildTool
 
 			for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 			{
+				using ITimelineEvent SetupScope = Timeline.ScopeEvent($"Creating MakeFile for {TargetDescriptors[Idx].Name}");
 				// Create and execute the init scripts
 				FileReference[] InitScripts = CreateInitScripts(TargetDescriptors[Idx]);
 				if (InitScripts.Length > 0)
@@ -435,6 +439,7 @@ namespace UnrealBuildTool
 			// Execute the build
 			if ((Options & BuildOptions.SkipBuild) == 0)
 			{
+				using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"Preparing ActionGraph");
 				// Make sure that none of the actions conflict with any other (producing output files differently, etc...)
 				using (GlobalTracer.Instance.BuildSpan("ActionGraph.CheckForConflicts").StartActive())
 				{
@@ -762,6 +767,8 @@ namespace UnrealBuildTool
 				// Create directories for the outdated produced items.
 				ActionGraph.CreateDirectoriesForProducedItems(MergedActionsToExecute);
 
+				ActionGraphTimer.Finish();
+
 				// Execute the actions
 				if ((Options & BuildOptions.XGEExport) != 0)
 				{
@@ -770,6 +777,7 @@ namespace UnrealBuildTool
 					// Just export to an XML file
 					using (GlobalTracer.Instance.BuildSpan("XGE.ExportActions()").StartActive())
 					{
+						using ITimelineEvent XGETimer = Timeline.ScopeEvent("XGEExport");
 						XGE.ExportActions(MergedActionsToExecute, Logger);
 					}
 				}
@@ -780,6 +788,7 @@ namespace UnrealBuildTool
 					// Write actions to an output file
 					using (GlobalTracer.Instance.BuildSpan("ActionGraph.WriteActions").StartActive())
 					{
+						using ITimelineEvent WriteActionsTimer = Timeline.ScopeEvent("Writing actions");
 						ActionGraph.ExportJson(MergedActionsToExecute, WriteOutdatedActionsFile);
 						Logger.LogInformation("Exported build actions to {WriteOutdatedActionsFile}", WriteOutdatedActionsFile);
 					}
@@ -812,6 +821,7 @@ namespace UnrealBuildTool
 
 						ActionExecutor.SetMemoryPerActionOverride(Makefiles.Select(x => x.MemoryPerActionGB).Max());
 
+						using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
 						using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
 						{
 
@@ -847,6 +857,7 @@ namespace UnrealBuildTool
 					}
 
 					// Run the deployment steps
+					using ITimelineEvent DeployTimer = Timeline.ScopeEvent("Deploying targets");
 					foreach (TargetMakefile Makefile in Makefiles)
 					{
 						// Receipt file may not exist when compiling specific files
@@ -862,6 +873,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
+				using ITimelineEvent MetadataTimer = Timeline.ScopeEvent("Writing Target Metadata");
 				foreach (TargetMakefile Makefile in Makefiles)
 				{
 					FileReference TargetInfoFile = FileReference.Combine(Makefile.ProjectIntermediateDirectory, "TargetMetadata.dat");
