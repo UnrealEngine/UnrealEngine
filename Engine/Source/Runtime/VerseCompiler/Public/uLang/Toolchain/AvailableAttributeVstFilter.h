@@ -21,17 +21,17 @@ public:
     CAvailableAttributeVstFilter() {}
 
     //~ Begin IPostVstFilter interface
-    virtual void Filter(const TSRef<Verse::Vst::Snippet>& VstSnippet, const SBuildContext& BuildParams) override
+    virtual void Filter(const TSRef<Verse::Vst::Snippet>& VstSnippet, const SBuildContext& BuildContext) override
     {
-        StaticFilter(VstSnippet.As<Verse::Vst::Node>(), BuildParams);
+        StaticFilter(VstSnippet.As<Verse::Vst::Node>(), BuildContext);
     }
     //~ End IPostVstFilter interface
 
-    static void StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildParams);
+    static void StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext);
 
 private:
     static void StaticFilterHelper(const TSRef<Verse::Vst::Node>& VstNode,
-        const SBuildContext& BuildParams,
+        const SBuildContext& BuildContext,
         const SBuildVersionInfo& BuildVersion);
 };
 }

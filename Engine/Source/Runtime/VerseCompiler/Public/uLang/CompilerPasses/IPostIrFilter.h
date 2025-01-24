@@ -13,7 +13,7 @@ class IPostIrFilter : public TModularFeature<IPostIrFilter>
     ULANG_FEATURE_ID_DECL(IPostIrFilter);
 
 public:
-    virtual void FilterIr(const TSRef<CSemanticProgram>& IrResult, const SBuildContext& BuildParams, const SProgramContext& ProgramContext) = 0;
+    virtual void FilterIr(const TSRef<CSemanticProgram>& IrResult, const SBuildContext& BuildContext, const SProgramContext& ProgramContext) = 0;
 };
 
 }

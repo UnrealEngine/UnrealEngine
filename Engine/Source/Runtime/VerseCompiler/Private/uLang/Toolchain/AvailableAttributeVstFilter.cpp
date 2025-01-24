@@ -103,9 +103,9 @@ namespace
 
 namespace uLang
 {
-void CAvailableAttributeVstFilter::StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildParams)
+void CAvailableAttributeVstFilter::StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext)
 {
-    SBuildVersionInfo VersionInfo{ BuildParams._Params._UploadedAtFNVersion };
+    SBuildVersionInfo VersionInfo{ BuildContext._Params._UploadedAtFNVersion };
 
     // Go looking for package context in the parent-chain
     if (const Verse::Vst::Package* StartPackage = VstNode->GetParentOfType<Verse::Vst::Package>())
@@ -113,12 +113,12 @@ void CAvailableAttributeVstFilter::StaticFilter(const TSRef<Verse::Vst::Node>& V
         VersionInfo = { StartPackage->_UploadedAtFNVersion };
     }
 
-    StaticFilterHelper(VstNode, BuildParams, VersionInfo);
+    StaticFilterHelper(VstNode, BuildContext, VersionInfo);
 }
 
 void CAvailableAttributeVstFilter::StaticFilterHelper(
     const TSRef<Verse::Vst::Node>& VstNode,
-    const SBuildContext& BuildParams,
+    const SBuildContext& BuildContext,
     const SBuildVersionInfo& InBuildVersion)
 {
     using namespace Verse::Vst;
@@ -165,7 +165,7 @@ void CAvailableAttributeVstFilter::StaticFilterHelper(
 
         if (ExtractAvailableAttribute(ChildNode, *BuildVersion))
         {
-            StaticFilterHelper(ChildNode, BuildParams, *BuildVersion);
+            StaticFilterHelper(ChildNode, BuildContext, *BuildVersion);
         }
         else
         {
