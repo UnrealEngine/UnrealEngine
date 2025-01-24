@@ -23,6 +23,7 @@ public:
 	void DestroyCurrentOnlineSubsystemModule() const override 
 	{
 		ConfigInstanceName.Reset();
+		REQUIRE(!FOnlineSubsystemTestBaseFixture::GetSubsystem().IsEmpty());
 		FOnlineSubsystemTestBaseFixture::DestroyCurrentOnlineSubsystemModule();
 	}
 

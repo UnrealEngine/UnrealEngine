@@ -16,11 +16,61 @@
 class FOnlineSubsystemFixtureInvoker : public Catch::ITestInvoker
 {
 public:
+
+	struct FReportingSkippableTags
+	{
+		TArray<FString> MayFailTags;
+		TArray<FString> ShouldFailTags;
+		TArray<FString> DisableTestTags;
+	};
+
+	struct FApplicableServicesConfig
+	{
+		FString Tag;
+		UE::Online::EOnlineServices ServicesType;
+		TArray<FString> ModulesToLoad;
+	};
+
+	struct FApplicableSubsystemConfig
+	{
+		FString Name;
+	};
+
+	enum class EDisableReason { Success, AgainstService, ExclusiveService, DisableTagPresence };
+
 	virtual void invoke() const = 0;
 
-	void SetSubsystem(const FString& InStoredSubsystem) {
-		StoredSubsystem = InStoredSubsystem;
-	}
+	void SetSubsystem(const FString& InStoredSubsystem);
+
+	// TODO: This should poll some info from the tags and generate the list based on that
+	static TArray<FApplicableServicesConfig> GetApplicableServices();
+	static TArray<FApplicableSubsystemConfig> GetApplicableSubsystems();
+
+	/*
+	* Helper function that calls CheckAllTagsIsIn(const TArray<FString>&, const TArray<FString>&);
+	*
+	* @param  TestTags			The array of test tags we wish to test against.
+	* @param  RawTagString		Comma seperated string of elemnets we wish to convert to an array.
+	*
+	* @return true if all elements of RawTagString prased as an comma sperated array is in TestTags.
+	*/
+	static bool CheckAllTagsIsIn(const TArray<FString>& TestTags, const FString& RawTagString);
+
+	/**
+	 * Checks if every element of InputTags is in TestTags.
+	 *
+	 * @param  TestTags       The array of test tags we wish to test against.
+	 * @param  InputTags	  The array of tags we wish to see if all elements of are present in TestTags.
+	 *
+	 * @return  true if all elements of InputTags is in TestTags.
+	 */
+	static bool CheckAllTagsIsIn(const TArray<FString>& TestTags, const TArray<FString>& InputTags);
+
+	static FString GenerateTags(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag);
+
+	static EDisableReason ShouldDisableTest(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, FString& InTag);
+	static EDisableReason ShouldSkipTest(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, FString& InTag);
+	static bool IsRunningTestSkipOnTags(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, FString& InTag);
 
 protected:
 	FString StoredSubsystem;
@@ -30,7 +80,7 @@ template <typename C>
 class TestInvokerFixture : public FOnlineSubsystemFixtureInvoker
 {
 public:
-	constexpr TestInvokerFixture(void (C::* InTestAsMethod)() const) noexcept :
+	constexpr TestInvokerFixture(void (C::* InTestAsMethod)()) noexcept :
 		TestAsMethod(InTestAsMethod) {}
 
 	void PrepareTestCase() const {
@@ -50,12 +100,12 @@ public:
 	}
 
 private:
-	void (C::* TestAsMethod)() const;
+	void (C::* TestAsMethod)();
 	mutable Catch::Detail::unique_ptr<C> Fixture = nullptr;
 };
 
 template<typename C>
-Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> MakeTestInvokerFixture(void (C::* TestAsMethod)() const) {
+Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> MakeTestInvokerFixture(void (C::* TestAsMethod)()) {
 	return Catch::Detail::make_unique<TestInvokerFixture<C>>(TestAsMethod);
 }
 
@@ -110,54 +160,9 @@ private:
 
 class FOnlineSubsystemAutoReg
 {
-private:
-	// TODO: This should poll some info from the tags and generate the list based on that
-	TArray<FString> GetApplicableSubsystems();
-
 public:
-	struct FReportingSkippableTags
-	{
-		TArray<FString> MayFailTags;
-		TArray<FString> ShouldFailTags;
-		TArray<FString> DisableTestTags;
-	};
-		
-	struct FApplicableServicesConfig
-	{
-		FString Tag;
-		UE::Online::EOnlineServices ServicesType;
-		TArray<FString> ModulesToLoad;
-	};
-
-	static TArray<FApplicableServicesConfig> GetApplicableServices();
-
-	/*
-	* Helper function that calls CheckAllTagsIsIn(const TArray<FString>&, const TArray<FString>&);
-	*
-	* @param  TestTags			The array of test tags we wish to test against.
-	* @param  RawTagString		Comma seperated string of elemnets we wish to convert to an array.
-	*
-	* @return true if all elements of RawTagString prased as an comma sperated array is in TestTags.
-	*/
-	static bool CheckAllTagsIsIn(const TArray<FString>& TestTags, const FString& RawTagString);
-
-
-	/**
-	 * Checks if every element of InputTags is in TestTags.
-	 *
-	 * @param  TestTags       The array of test tags we wish to test against.
-	 * @param  InputTags	  The array of tags we wish to see if all elements of are present in TestTags.
-	 *
-	 * @return  true if all elements of InputTags is in TestTags.
-	 */
-	static bool CheckAllTagsIsIn(const TArray<FString>& TestTags, const TArray<FString>& InputTags);
-
-	static FString GenerateTags(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag);
-	static bool ShouldDisableTest(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag);
-
 	// This code is kept identical to Catch internals so that there is as little deviation from OSS_TESTS and Online_OSS_TESTS as possible
 	FOnlineSubsystemAutoReg(Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> TestInvoker, Catch::SourceLineInfo LineInfo, const char* Name, const char* Tags, const char* AddlOnlineInfo);
-
 };
 
 TArray<TFunction<void()>>* GetGlobalInitalizers();
@@ -167,11 +172,14 @@ namespace {\
 class PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName) : public ClassName {\
 public:\
 	virtual void invoke() const override;\
-	void test() const;\
+	void test();\
 };\
 	FOnlineSubsystemAutoReg RegName( ::MakeTestInvokerFixture( PREPROCESSOR_JOIN(&OnlineSubsystemTest_,RegName)::test ), CATCH_INTERNAL_LINEINFO, Name, Tags, "");\
 }\
-void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::test() const { invoke(); }\
+void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::test()\
+{\
+	invoke();\
+}\
 void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::invoke() const\
 
 #define ONLINESUBSYSTEM_TEST_CASE_FIXTURE(ClassName, Name, Tags, ...) \
