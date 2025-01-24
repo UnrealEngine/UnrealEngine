@@ -1469,13 +1469,22 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedI
 
 	FSmartObjectRuntimeSlot& Slot = SmartObjectRuntime.Slots[ClaimHandle.SlotHandle.GetSlotIndex()];
 
-	if (ensureMsgf(Slot.GetState() == ESmartObjectSlotState::Claimed, TEXT("Should have been claimed first: %s"), *LexToString(ClaimHandle)) &&
-		ensureMsgf(Slot.User == ClaimHandle.UserHandle, TEXT("Attempt to use slot '%s' from handle '%s' but already assigned to '%s'"),
-			*LexToString(Slot), *LexToString(ClaimHandle), *LexToString(Slot.User)))
+	if (Slot.GetState() == ESmartObjectSlotState::Claimed)
 	{
-		Slot.State = ESmartObjectSlotState::Occupied;
-		OnSlotChangedInternal(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnOccupied, Slot.UserData);
-		return BehaviorDefinition;
+		if (Slot.User == ClaimHandle.UserHandle)
+		{
+			Slot.State = ESmartObjectSlotState::Occupied;
+			OnSlotChangedInternal(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnOccupied, Slot.UserData);
+			return BehaviorDefinition;
+		}
+
+		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Fail to occupy slot '%s' for handle '%s': slot is s already assigned to '%s'"),
+			*LexToString(Slot), *LexToString(ClaimHandle), *LexToString(Slot.User));
+	}
+	else
+	{
+		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Fail to occupy slot '%s' for handle '%s': state is expected to be 'Claimed', but it is currently '%s'"),
+			*LexToString(Slot), *LexToString(ClaimHandle), *UEnum::GetValueAsString(Slot.GetState()));
 	}
 
 	return nullptr;
