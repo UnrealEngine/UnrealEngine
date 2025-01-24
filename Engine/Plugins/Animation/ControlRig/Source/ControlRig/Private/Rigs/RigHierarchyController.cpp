@@ -7,6 +7,7 @@
 #include "ModularRig.h"
 #include "HelperUtil.h"
 #include "Engine/SkeletalMesh.h"
+#include "Misc/ScopeLock.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
 #if WITH_EDITOR
@@ -2344,7 +2345,7 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 	ensure(IsValid());
 
 	URigHierarchy* Hierarchy = GetHierarchy();
-	FScopeLock Lock(&Hierarchy->ElementsLock);
+	UE::TScopeLock Lock(Hierarchy->ElementsLock);
 
 	InElementToAdd->CachedNameString.Reset();
 	InElementToAdd->SubIndex = Hierarchy->Num(InElementToAdd->Key.Type);
@@ -2475,7 +2476,7 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
-	FScopeLock Lock(&Hierarchy->ElementsLock);
+	UE::TScopeLock Lock(Hierarchy->ElementsLock);
 
 	// make sure this element is part of this hierarchy
 	ensure(Hierarchy->FindChecked(InElement->Key) == InElement);

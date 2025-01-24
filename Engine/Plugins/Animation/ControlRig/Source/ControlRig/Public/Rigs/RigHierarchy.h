@@ -17,6 +17,7 @@
 #include "RigVMPythonUtils.h"
 #endif
 #include "Containers/Queue.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "RigHierarchy.generated.h"
@@ -4464,7 +4465,7 @@ private:
 
 	// Storage for the elements
 	mutable TArray<FRigBaseElement*> Elements;
-	mutable FCriticalSection ElementsLock;
+	mutable FTransactionallySafeCriticalSection ElementsLock;
 
 	// Storage for the elements
 	mutable TArray<TArray<FRigBaseElement*>> ElementsPerType;
@@ -5073,7 +5074,7 @@ private:
 	// NOTE: it is not safe to read or write the execute context without locking it first as the
 	// FRigHierarchyExecuteContextBracket can change the context from the main thread (from sequencer for example)
 	// at the same time that a control rig is being evaluated on an animation thread.
-	mutable FCriticalSection ExecuteContextLock;
+	mutable FTransactionallySafeCriticalSection ExecuteContextLock;
 	const FRigVMExtendedExecuteContext* ExecuteContext;
 
 #if WITH_EDITOR

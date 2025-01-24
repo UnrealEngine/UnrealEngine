@@ -10,6 +10,7 @@
 #include "ModularRigRuleManager.h"
 #include "Units/RigUnitContext.h"
 #include "Math/ControlRigMathLibrary.h"
+#include "Misc/ScopeLock.h"
 #include "UObject/AnimObjectVersion.h"
 #include "ControlRigObjectVersion.h"
 #include "IControlRigObjectBinding.h"
@@ -39,7 +40,7 @@ static FCriticalSection GRigHierarchyStackTraceMutex;
 static char GRigHierarchyStackTrace[65536];
 static void RigHierarchyCaptureCallStack(FString& OutCallstack, uint32 NumCallsToIgnore)
 {
-	FScopeLock ScopeLock(&GRigHierarchyStackTraceMutex);
+	UE::TScopeLock ScopeLock(GRigHierarchyStackTraceMutex);
 	GRigHierarchyStackTrace[0] = 0;
 	FPlatformStackWalk::StackWalkAndDump(GRigHierarchyStackTrace, 65535, 1 + NumCallsToIgnore);
 	OutCallstack = ANSI_TO_TCHAR(GRigHierarchyStackTrace);
@@ -175,7 +176,7 @@ void URigHierarchy::AddReferencedObjects(UObject* InpThis, FReferenceCollector& 
 	Super::AddReferencedObjects(InpThis, Collector);
 
 	URigHierarchy* pThis = static_cast<URigHierarchy*>(InpThis);
-	FScopeLock Lock(&pThis->ElementsLock);
+	UE::TScopeLock Lock(pThis->ElementsLock);
 	for (FRigBaseElement* Element : pThis->Elements)
 	{
 		Collector.AddPropertyReferencesWithStructARO(Element->GetScriptStruct(), Element, pThis);
@@ -184,7 +185,7 @@ void URigHierarchy::AddReferencedObjects(UObject* InpThis, FReferenceCollector& 
 
 void URigHierarchy::Save(FArchive& Ar)
 {
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigHierarchy(%s)"), *GetName()));
 
 	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
@@ -341,7 +342,7 @@ void URigHierarchy::Save(FArchive& Ar)
 
 void URigHierarchy::Load(FArchive& Ar)
 {
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	
 	// unlink any existing pose adapter
 	UnlinkPoseAdapter();
@@ -661,7 +662,7 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 
 	if(bResetElements)
 	{
-		FScopeLock Lock(&ElementsLock);
+		UE::TScopeLock Lock(ElementsLock);
 		
 		// walk in reverse since certain elements might not have been allocated themselves
 		for(int32 ElementIndex = Elements.Num() - 1; ElementIndex >= 0; ElementIndex--)
@@ -734,7 +735,7 @@ void URigHierarchy::ForEachListeningHierarchy(TFunctionRef<void(const FRigHierar
 
 void URigHierarchy::ResetToDefault()
 {
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	
 	if(DefaultHierarchyPtr.IsValid())
 	{
@@ -755,7 +756,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 	
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	if(Elements.Num() == 0 && InHierarchy->Elements.Num () == 0)
 	{
 		return;
@@ -1033,7 +1034,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 
 uint32 URigHierarchy::GetNameHash() const
 {
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	
 	uint32 Hash = GetTypeHash(GetTopologyVersion());
 	for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
@@ -1046,7 +1047,7 @@ uint32 URigHierarchy::GetNameHash() const
 
 uint32 URigHierarchy::GetTopologyHash(bool bIncludeTopologyVersion, bool bIncludeTransientControls) const
 {
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	
 	uint32 Hash = bIncludeTopologyVersion ? TopologyVersion : 0;
 
@@ -1275,7 +1276,7 @@ void URigHierarchy::ResetPoseToInitial(ERigElementType InTypeFilter)
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 	bool bPerformFiltering = InTypeFilter != ERigElementType::All;
 	
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	const TGuardValue<bool> DisableRecordingOfCurveChanges(bRecordCurveChanges, false);
 	
 	// if we are resetting the pose on some elements, we need to check if
@@ -3188,7 +3189,7 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 	// Keep this in function scope, since we might be taking a pointer to it.
 	TElementDependencyMap DependencyMapFromVM;
 	{
-		FScopeLock Lock(&ExecuteContextLock);
+		UE::TScopeLock Lock(ExecuteContextLock);
 		if(ExecuteContext != nullptr && DependencyMapPtr->IsEmpty())
 		{
 			if(ExecuteContext->VM)
@@ -3903,7 +3904,7 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNoti
 
 	// if we are running a VM right now
 	{
-		FScopeLock Lock(&ExecuteContextLock);
+		UE::TScopeLock Lock(ExecuteContextLock);
 		if(ExecuteContext != nullptr)
 		{
 			QueueNotification(InNotifType, InSubject);
@@ -4020,7 +4021,7 @@ void URigHierarchy::SendQueuedNotifications()
 	}
 
 	{
-		FScopeLock Lock(&ExecuteContextLock);
+		UE::TScopeLock Lock(ExecuteContextLock);
     	if(ExecuteContext != nullptr)
     	{
     		return;
@@ -4178,7 +4179,7 @@ FTransform URigHierarchy::GetTransform(FRigTransformElement* InTransformElement,
 	{
 		if(bRecordTransformsAtRuntime)
 		{
-			FScopeLock Lock(&ExecuteContextLock);
+			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext != nullptr)
 			{
 				ReadTransformsAtRuntime.Emplace(
@@ -4338,7 +4339,7 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 	{
 		if(bRecordTransformsAtRuntime)
 		{
-			FScopeLock Lock(&ExecuteContextLock);
+			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext)
 			{
 				const FRigVMExecuteContext& PublicData = ExecuteContext->GetPublicData<>();
@@ -4521,7 +4522,7 @@ FTransform URigHierarchy::GetControlOffsetTransform(FRigControlElement* InContro
 	{
 		if(bRecordTransformsAtRuntime) 
 		{
-			FScopeLock Lock(&ExecuteContextLock);
+			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext)
 			{
 				ReadTransformsAtRuntime.Emplace(
@@ -4614,7 +4615,7 @@ void URigHierarchy::SetControlOffsetTransform(FRigControlElement* InControlEleme
 	{
 		if(bRecordTransformsAtRuntime)
 		{
-			FScopeLock Lock(&ExecuteContextLock);
+			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext)
 			{
 				WrittenTransformsAtRuntime.Emplace(
@@ -5772,7 +5773,7 @@ void URigHierarchy::EnsureCachedChildrenAreCurrent() const
 	
 void URigHierarchy::UpdateCachedChildren()
 {
-	FScopeLock Lock(&ElementsLock);
+	UE::TScopeLock Lock(ElementsLock);
 	
 	// First we tally up how many children each element has, then we allocate for the total
 	// count and do the same loop again.
