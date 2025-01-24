@@ -64,15 +64,6 @@
 
 UEnum* UMaterialInterface::SamplerTypeEnum = nullptr;
 
-static TAutoConsoleVariable<int32> CVarMaterialEnableNewHLSLGenerator(
-	TEXT("r.MaterialEnableNewHLSLGenerator"),
-	0,
-	TEXT("Enables the new (WIP) material HLSL generator.\n")
-	TEXT("0 - Don't allow\n")
-	TEXT("1 - Allow if enabled by material\n")
-	TEXT("2 - Force all materials to use new generator\n"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
 //////////////////////////////////////////////////////////////////////////
 
 bool IsHairStrandsGeometrySupported(const EShaderPlatform Platform)
@@ -290,16 +281,11 @@ const FMaterialCachedExpressionData& UMaterialInterface::GetCachedExpressionData
 
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {
-	const int CVarValue = CVarMaterialEnableNewHLSLGenerator.GetValueOnAnyThread();
-	if (CVarValue == 0)
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
+	if (!CVar->GetValueOnAnyThread())
 	{
 		return false;
 	}
-	else if (CVarValue == 2)
-	{
-		return true;
-	}
-
 	const UMaterial* BaseMaterial = GetMaterial_Concurrent();
 	return BaseMaterial ? BaseMaterial->bEnableNewHLSLGenerator : false;
 }

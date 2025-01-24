@@ -81,10 +81,8 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 {
 	if(!bInitialized)
 	{
-		static const auto CVarMaterialEnableNewHLSLGenerator = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MaterialEnableNewHLSLGenerator"));
-		
-		const bool bEnableControlFlow = AllowMaterialControlFlow();
-		const bool bEnableNewHLSLGenerator = CVarMaterialEnableNewHLSLGenerator->GetValueOnAnyThread() != 0;
+		static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
+		const bool bMaterialTranslatorEnableNew = CVarMaterialTranslatorEnableNew->GetValueOnAnyThread();
 
 		UMaterialEditorOptions* TempEditorOptions = NewObject<UMaterialEditorOptions>();
 		UClass* BaseType = UMaterialExpression::StaticClass();
@@ -108,12 +106,12 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 						}
 
 						// Hide node types related to control flow, unless it's enabled
-						if (!bEnableControlFlow && Class->HasMetaData("MaterialControlFlow"))
+						if (Class->HasMetaData("MaterialControlFlow"))
 						{
 							continue;
 						}
 
-						if (!bEnableNewHLSLGenerator && Class->HasMetaData("MaterialNewHLSLGenerator"))
+						if (!bMaterialTranslatorEnableNew && Class->HasMetaData("MaterialNewHLSLGenerator"))
 						{
 							continue;
 						}

@@ -15054,8 +15054,8 @@ bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 {
 	if (bEnableNewHLSLGenerator)
 	{
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MaterialEnableNewHLSLGenerator"));
-		return CVar->GetValueOnAnyThread() != 0;
+		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
+		return CVar->GetValueOnAnyThread();
 	}
 	return false;
 }
