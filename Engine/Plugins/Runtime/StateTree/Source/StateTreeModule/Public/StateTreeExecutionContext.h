@@ -948,6 +948,10 @@ protected:
 	/** Helper struct to store the resolved FStateTreeExecutionState::FCompletedState */
 	struct FCompletedState : UE::StateTree::FDelayedFinishedTask
 	{
+		FCompletedState() = default;
+		FCompletedState(const UE::StateTree::FDelayedFinishedTask& Other)
+			: UE::StateTree::FDelayedFinishedTask(Other)
+		{}
 		EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
 	};
 
