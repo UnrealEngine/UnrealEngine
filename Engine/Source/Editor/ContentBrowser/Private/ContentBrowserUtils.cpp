@@ -463,7 +463,9 @@ void ContentBrowserUtils::CopyFilePathsToClipboard(const TArray<FContentBrowserI
 		FString ItemFilename;
 		if (Item.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
 		{
-			ClipboardText += FPaths::ConvertRelativePathToFull(ItemFilename);
+			ItemFilename = FPaths::ConvertRelativePathToFull(ItemFilename);
+			FPaths::MakePlatformFilename(ItemFilename);
+			ClipboardText += ItemFilename;
 		}
 		else
 		{

@@ -3105,7 +3105,7 @@ void FLevelEditorActionCallbacks::CopyActorFilePathtoClipboard_Clicked()
 		}
 
 		const UPackage* SceneOutlinerPackage = Actor->GetSceneOutlinerTopParentPackage();
-		const FString LocalFullPath(SceneOutlinerPackage->GetLoadedPath().GetLocalFullPath());
+		FString LocalFullPath(SceneOutlinerPackage->GetLoadedPath().GetLocalFullPath());
 
 		if (SelectedActors.Num() > 1)
 		{
@@ -3125,7 +3125,10 @@ void FLevelEditorActionCallbacks::CopyActorFilePathtoClipboard_Clicked()
 			}
 		}
 
-		Result.Append(FPaths::ConvertRelativePathToFull(LocalFullPath));
+		LocalFullPath = FPaths::ConvertRelativePathToFull(LocalFullPath);
+		FPaths::MakePlatformFilename(LocalFullPath);
+
+		Result.Append(LocalFullPath);
 	}
 
 	if (Result.Len())

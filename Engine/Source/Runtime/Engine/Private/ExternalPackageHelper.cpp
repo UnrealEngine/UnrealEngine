@@ -266,7 +266,11 @@ void FExternalPackageHelper::CopyObjectsExternalPackageFilePathToClipboard(const
 	TArray<FString> PackageFilePaths = GetObjectsExternalPackageFilePath(InObjects);
 	if (!PackageFilePaths.IsEmpty())
 	{
-		FString Result = FString::Join(PackageFilePaths, TEXT("\n"));
+		for (FString& PackageFilePath : PackageFilePaths)
+		{
+			FPaths::MakePlatformFilename(PackageFilePath);
+		}
+		FString Result = FString::Join(PackageFilePaths, LINE_TERMINATOR);
 		check(Result.Len());
 		FPlatformApplicationMisc::ClipboardCopy(*Result);
 	}

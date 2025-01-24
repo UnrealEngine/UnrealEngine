@@ -2625,11 +2625,13 @@ void FAssetManagerEditorModule::CopyPackagePaths(const TArray<FAssetData> Select
 
 	FString ClipboardText = FString::JoinBy(SortedItems, LINE_TERMINATOR, [](const FAssetData& Item)
 		{
-			const FString ItemFilename = FPackageName::LongPackageNameToFilename(Item.PackageName.ToString(), FPackageName::GetAssetPackageExtension());
+			FString ItemFilename = FPackageName::LongPackageNameToFilename(Item.PackageName.ToString(), FPackageName::GetAssetPackageExtension());
 
 			if (FPaths::FileExists(ItemFilename))
 			{
-				return FPaths::ConvertRelativePathToFull(ItemFilename);
+				ItemFilename = FPaths::ConvertRelativePathToFull(ItemFilename);
+				FPaths::MakePlatformFilename(ItemFilename);
+				return ItemFilename;
 			}
 			else
 			{
