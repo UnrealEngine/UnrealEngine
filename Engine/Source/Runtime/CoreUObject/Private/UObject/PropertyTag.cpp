@@ -63,9 +63,7 @@ FPropertyTag::FPropertyTag(FProperty* Property, int32 InIndex, uint8* Value)
 	, ArrayIndex(InIndex)
 	, OverrideOperation(EOverriddenPropertyOperation::None)
 {
-	UE::FPropertyTypeNameBuilder TypeBuilder;
-	Property->SaveTypeName(TypeBuilder);
-	SetType(TypeBuilder.Build());
+	SetType(UE::FPropertyTypeName(Property));
 
 	if (FBoolProperty* Bool = CastField<FBoolProperty>(Property))
 	{

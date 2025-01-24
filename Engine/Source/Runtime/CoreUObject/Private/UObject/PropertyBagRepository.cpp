@@ -189,11 +189,8 @@ static FProperty* FindPropertyByNameAndType(const UStruct* Struct, const FProper
 	// use property impersonation for SaveTypeName so that keys of IDOs and non-IDOs match
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
-	
-	FPropertyTypeNameBuilder SourceTypeNameBuilder;
-	SourceProperty->SaveTypeName(SourceTypeNameBuilder);
-	FPropertyTypeName SourceTypeName = SourceTypeNameBuilder.Build();
-	return FindPropertyByNameAndTypeName(Struct, SourceProperty->GetFName(), SourceTypeName);
+
+	return FindPropertyByNameAndTypeName(Struct, SourceProperty->GetFName(), FPropertyTypeName(SourceProperty));
 }
 
 	

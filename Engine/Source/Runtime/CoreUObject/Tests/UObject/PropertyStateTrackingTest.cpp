@@ -448,13 +448,6 @@ TEST_CASE_NAMED(FTrackUnknownPropertiesTest, "CoreUObject::Serialization::TrackU
 		return Builder.Build();
 	};
 
-	const auto SavePropertyTypeName = [](const FProperty* Property)
-	{
-		FPropertyTypeNameBuilder Builder;
-		Property->SaveTypeName(Builder);
-		return Builder.Build();
-	};
-
 	UObject* Owner = NewObject<UTestInstanceDataObjectClass>();
 
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -552,9 +545,7 @@ TEST_CASE_NAMED(FTrackUnknownPropertiesTest, "CoreUObject::Serialization::TrackU
 		FProperty* PointProperty = FTestInstanceDataObjectStructAlternate::StaticStruct()->FindPropertyByName("Point");
 		CHECKED_IF(PointProperty)
 		{
-			FPropertyTypeNameBuilder Builder;
-			PointProperty->SaveTypeName(Builder);
-			FSerializedPropertyPathScope Path(SerializeContext, {"Point", Builder.Build()});
+			FSerializedPropertyPathScope Path(SerializeContext, {"Point", FPropertyTypeName(PointProperty)});
 			CHECK(Tree->Find(SerializeContext->SerializedPropertyPath));
 		#if WITH_METADATA
 			{
@@ -573,19 +564,19 @@ TEST_CASE_NAMED(FTrackUnknownPropertiesTest, "CoreUObject::Serialization::TrackU
 		}
 	}
 	{
-		FSerializedPropertyPathScope Path(SerializeContext, {"GrainTypeChange", SavePropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("GrainTypeChange")))});
+		FSerializedPropertyPathScope Path(SerializeContext, {"GrainTypeChange", FPropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("GrainTypeChange")))});
 		CHECK(Tree->Find(SerializeContext->SerializedPropertyPath));
 	}
 	{
-		FSerializedPropertyPathScope Path(SerializeContext, {"FruitTypeChange", SavePropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("FruitTypeChange")))});
+		FSerializedPropertyPathScope Path(SerializeContext, {"FruitTypeChange", FPropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("FruitTypeChange")))});
 		CHECK(Tree->Find(SerializeContext->SerializedPropertyPath));
 	}
 	{
-		FSerializedPropertyPathScope Path(SerializeContext, {"GrainTypeAndPropertyChange", SavePropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("GrainTypeAndPropertyChange")))});
+		FSerializedPropertyPathScope Path(SerializeContext, {"GrainTypeAndPropertyChange", FPropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("GrainTypeAndPropertyChange")))});
 		CHECK(Tree->Find(SerializeContext->SerializedPropertyPath));
 	}
 	{
-		FSerializedPropertyPathScope Path(SerializeContext, {"FruitTypeAndPropertyChange", SavePropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("FruitTypeAndPropertyChange")))});
+		FSerializedPropertyPathScope Path(SerializeContext, {"FruitTypeAndPropertyChange", FPropertyTypeName(FindFProperty<FProperty>(StaticStruct<FTestInstanceDataObjectStructAlternate>(), TEXT("FruitTypeAndPropertyChange")))});
 		CHECK(Tree->Find(SerializeContext->SerializedPropertyPath));
 	}
 	TreeAccessor.Destroy();

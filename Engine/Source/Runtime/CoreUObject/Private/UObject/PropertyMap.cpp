@@ -1585,17 +1585,13 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	// if we could not convert the property ourself, then indicate that calling code needs to advance the property
 	if (!bConversionSucceeded)
 	{
-		UE::FPropertyTypeNameBuilder KeyBuilder;
-		UE::FPropertyTypeNameBuilder ValueBuilder;
-		KeyProp->SaveTypeName(KeyBuilder);
-		ValueProp->SaveTypeName(ValueBuilder);
 		UE_LOG(LogClass, Warning,
 			TEXT("Map Element Type mismatch in %s - Previous (%s to %s) Current (%s to %s) for package: %s"),
 			*WriteToString<32>(Tag.Name),
 			*WriteToString<32>(KeyPropertyTag.GetType()),
 			*WriteToString<32>(ValuePropertyTag.GetType()),
-			*WriteToString<32>(KeyBuilder.Build()),
-			*WriteToString<32>(ValueBuilder.Build()),
+			*WriteToString<32>(UE::FPropertyTypeName(KeyProp)),
+			*WriteToString<32>(UE::FPropertyTypeName(ValueProp)),
 			*UnderlyingArchive.GetArchiveName());
 	}
 

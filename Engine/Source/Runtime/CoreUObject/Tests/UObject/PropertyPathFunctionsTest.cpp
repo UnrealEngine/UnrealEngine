@@ -19,9 +19,7 @@ TEST_CASE_NAMED(FPropertyPathFunctionsFindPropertyTest, "CoreUObject::PropertyPa
 		const UStruct* TestType = UTestPropertyPathFunctionsClass::StaticClass();
 		for (const FProperty* Property = TestType->PropertyLink; Property; Property = Property->PropertyLinkNext)
 		{
-			FPropertyTypeNameBuilder TypeName;
-			Property->SaveTypeName(TypeName);
-			CHECK(Property == FindPropertyByNameAndTypeName(TestType, Property->GetFName(), TypeName.Build()));
+			CHECK(Property == FindPropertyByNameAndTypeName(TestType, Property->GetFName(), FPropertyTypeName(Property)));
 		}
 	}
 
@@ -75,7 +73,7 @@ TEST_CASE_NAMED(FPropertyPathFunctionsTryResolveTest, "CoreUObject::PropertyPath
 		for (const FPropertyReference& Segment : Segments)
 		{
 			FName PropertyName = Segment.PropertyName;
-			FPropertyTypeNameBuilder TypeName;
+			FPropertyTypeName TypeName;
 			if (Segment.Struct)
 			{
 				FProperty* Property = Segment.Struct->FindPropertyByName(PropertyName);
@@ -83,10 +81,10 @@ TEST_CASE_NAMED(FPropertyPathFunctionsTryResolveTest, "CoreUObject::PropertyPath
 				CHECK(Property);
 				if (Property)
 				{
-					Property->SaveTypeName(TypeName);
+					TypeName = FPropertyTypeName(Property);
 				}
 			}
-			PathName.Push({PropertyName, TypeName.Build(), Segment.ArrayIndex});
+			PathName.Push({PropertyName, TypeName, Segment.ArrayIndex});
 		}
 		return PathName;
 	};
