@@ -337,11 +337,11 @@ protected:
 	void PackRegisteredUniformChunk(FNiagaraParameters& Parameters);
 
 	/* Add a chunk that is written to the body of the shader code. */
-	int32 AddBodyChunk(FString SymbolName, FString Definition, const FNiagaraTypeDefinition& Type, TArray<int32>& SourceChunks, bool bDecl = true, bool bIsTerminated = true);
-	int32 AddBodyChunk(FString SymbolName, FString Definition, const FNiagaraTypeDefinition& Type, int32 SourceChunk, bool bDecl = true, bool bIsTerminated = true);
-	int32 AddBodyChunk(FString SymbolName, FString Definition, const FNiagaraTypeDefinition& Type, bool bDecl = true, bool bIsTerminated = true);
-	int32 AddBodyComment(const FString& Comment);
-	int32 AddBodyChunk(const FString& Definition);
+	int32 AddBodyChunk(FStringView SymbolName, FStringView Definition, const FNiagaraTypeDefinition& Type, TArrayView<int32> SourceChunks, bool bDecl = true, bool bIsTerminated = true);
+	int32 AddBodyChunk(FStringView SymbolName, FStringView Definition, const FNiagaraTypeDefinition& Type, int32 SourceChunk, bool bDecl = true, bool bIsTerminated = true);
+	int32 AddBodyChunk(FStringView SymbolName, FStringView Definition, const FNiagaraTypeDefinition& Type, bool bDecl = true, bool bIsTerminated = true);
+	int32 AddBodyComment(FStringView Comment);
+	int32 AddBodyChunk(FStringView Definition);
 
 	FString GetUniqueEmitterName() const;
 	void ConvertCompileInfoToParamInfo(const FNiagaraScriptDataInterfaceCompileInfo& InCompileInfo, FNiagaraDataInterfaceGPUParamInfo& OutGPUParamInfo, TArray<FNiagaraFunctionSignature>& GeneratedFunctionSignatures);
@@ -407,9 +407,6 @@ public:
 	static NIAGARAEDITOR_API FString GetFunctionSignatureSymbol(const FNiagaraFunctionSignature& Sig);
 
 	static NIAGARAEDITOR_API FName GetDataInterfaceName(FName BaseName, const FString& UniqueEmitterName, bool bIsParameterMapDataInterface);
-
-
-
 	static NIAGARAEDITOR_API FString GenerateFunctionHlslPrototype(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature);
 
 	NIAGARAEDITOR_API void SetConstantByStaticVariable(int32& OutValue, const FNiagaraVariable& Var, FString* DebugString = nullptr);
@@ -473,11 +470,21 @@ protected:
 	bool RequiresInterpolation() const;
 	bool IsWriteAllowedForNamespace(const FNiagaraVariable& Var, ENiagaraScriptUsage TargetUsage, FText& ErrorMsg);
 
+	void AppendSanitizedSymbolString(FStringBuilderBase& Builder, FStringView SymbolName, bool bCollapseNamespaces = false) const;
+	FString BuildSanitizedSymbolString(FStringView SymbolName, bool bCollapseNamespaces = false) const;
+	FString BuildSanitizedSymbolName(FName SymbolName, bool bCollapseNamespaces = false) const;
+
+	void AppendFunctionSignatureString(const FNiagaraFunctionSignature& Sig, FStringBuilderBase& Builder) const;
+	FString BuildFunctionSignatureString(const FNiagaraFunctionSignature& Sig) const;
+
+	void AppendFunctionHlslPrototypeString(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature, FStringBuilderBase& Builder) const;
+	FString BuildFunctionHlslPrototypeString(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature) const;
+
 	template<typename T>
 	void BuildConstantBuffer(ENiagaraCodeChunkMode ChunkMode);
 
 	virtual FNiagaraEmitterID GetEmitterID() const = 0;
-	virtual const FString& GetEmitterUniqueName() const = 0;
+	virtual FStringView GetEmitterUniqueName() const = 0;
 	virtual TConstArrayView<FNiagaraVariable> GetStaticVariables() const = 0;
 	virtual UNiagaraDataInterface* GetDataInterfaceCDO(UClass* DIClass) const = 0;
 
@@ -576,6 +583,9 @@ protected:
 	TArray<FNiagaraVariable> InitialNamespaceVariablesMissingDefault;
 	// Variables that need to be initialized in the body or at the end of spawn.
 	TArray<FNiagaraVariable> DeferredVariablesMissingDefault;
+
+	// local copy of UNiagaraEditorSettings::GetHLSLKeywordReplacmentsMap() for the duration of the translation process
+	TMap<FString, FString> KeywordReplacementMap;
 };
 
 // all data and function implementations that rely on specifics of the graph implementation
@@ -736,7 +746,7 @@ protected:
 
 	void UpdateStaticSwitchConstants(const FPin* Pin);
 
-	virtual const FString& GetEmitterUniqueName() const override;
+	virtual FStringView GetEmitterUniqueName() const override;
 	virtual FNiagaraEmitterID GetEmitterID() const override;
 	virtual TConstArrayView<FNiagaraVariable> GetStaticVariables() const override;
 	virtual UNiagaraDataInterface* GetDataInterfaceCDO(UClass* DIClass) const override;
