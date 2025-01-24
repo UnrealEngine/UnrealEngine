@@ -83,9 +83,9 @@ namespace AudioModulationEditor
 		return UE::Audio::Insights::EDefaultDashboardTabStack::Analysis;
 	}
 
-	TSharedRef<SWidget> FControlBusDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
+	TSharedRef<SWidget> FControlBusDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-		TSharedRef<SWidget> TableDashboardWidget = UE::Audio::Insights::FTraceTableDashboardViewFactory::MakeWidget(OwnerTab);
+		TSharedRef<SWidget> TableDashboardWidget = UE::Audio::Insights::FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
 		TSharedRef<SWidget> BusWatchWidget = MakeControlBusWatchWidget();
 
 		return SNew(SHorizontalBox)

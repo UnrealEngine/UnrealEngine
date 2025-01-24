@@ -19,7 +19,7 @@ namespace AudioModulationEditor
 		virtual FSlateIcon GetIcon() const override;
 		virtual UE::Audio::Insights::EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual void ProcessEntries(UE::Audio::Insights::FTraceTableDashboardViewFactory::EProcessReason Reason) override;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab) override;
+		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	protected:
 		virtual const TMap<FName, UE::Audio::Insights::FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;

@@ -52,7 +52,7 @@ namespace UE::Audio::Insights
 			]
 			+ SVerticalBox::Slot()
 			[
-				DashboardTabManager->RestoreFrom(TabLayout->AsShared(), TSharedPtr<SWindow>()).ToSharedRef()
+				DashboardTabManager->RestoreFrom(TabLayout->AsShared(), Args.GetOwnerWindow()).ToSharedRef()
 			];
 
 		DockTab->SetContent(TabContent);
@@ -224,7 +224,7 @@ namespace UE::Audio::Insights
 					.Clipping(EWidgetClipping::ClipToBounds)
 					.Label(Factory->GetDisplayName());
 
-				TSharedRef<SWidget> DashboardView = Factory->MakeWidget(DockTab);
+				TSharedRef<SWidget> DashboardView = Factory->MakeWidget(DockTab, Args);
 				DockTab->SetContent(DashboardView);
 
 				return DockTab;

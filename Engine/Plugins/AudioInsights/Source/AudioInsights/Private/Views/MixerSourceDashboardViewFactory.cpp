@@ -1004,7 +1004,7 @@ namespace UE::Audio::Insights
 				+ SVerticalBox::Slot()
 				.HAlign(HAlign_Fill)
 				[
-					FTraceTableDashboardViewFactory::MakeWidget(DockTab)
+					FTraceTableDashboardViewFactory::MakeWidget(DockTab, Args)
 				]
 			);
 
@@ -1102,7 +1102,7 @@ namespace UE::Audio::Insights
 			);
 	}
 
-	TSharedRef<SWidget> FMixerSourceDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
+	TSharedRef<SWidget> FMixerSourceDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		using namespace MixerSourcePrivate;
 
@@ -1166,7 +1166,7 @@ namespace UE::Audio::Insights
 		const TSharedRef<FTabManager::FLayout> TabLayout = GetDefaultTabLayout();
 #endif // WITH_EDITOR
 
-		return MixerSourcesTabManager->RestoreFrom(TabLayout, TSharedPtr<SWindow>()).ToSharedRef();
+		return MixerSourcesTabManager->RestoreFrom(TabLayout, SpawnTabArgs.GetOwnerWindow()).ToSharedRef();
 	}	
 
 	void FMixerSourceDashboardViewFactory::ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason InReason)

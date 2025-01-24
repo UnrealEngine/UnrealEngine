@@ -26,7 +26,7 @@ namespace UE::Audio::Insights
 		virtual FSlateIcon GetIcon() const override;
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab) override;
+		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 		// Maximum amount of data history kept for plots (in seconds)
 		static const double MaxPlotHistorySeconds;

@@ -220,7 +220,7 @@ namespace AudioModulationEditor
 			];
 	}
 
-	TSharedRef<SWidget> FModulationMatrixDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
+	TSharedRef<SWidget> FModulationMatrixDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		using namespace UE::Audio::Insights;
 
@@ -237,7 +237,7 @@ namespace AudioModulationEditor
 		+ SVerticalBox::Slot()
 		.HAlign(HAlign_Fill)
 		[
-			FTraceTableDashboardViewFactory::MakeWidget(OwnerTab)
+			FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs)
 		];
 	}
 

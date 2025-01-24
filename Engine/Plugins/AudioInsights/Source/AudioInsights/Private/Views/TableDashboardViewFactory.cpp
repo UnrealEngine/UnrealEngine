@@ -127,7 +127,7 @@ namespace UE::Audio::Insights
 		return HeaderRowWidget.ToSharedRef();
 	}
 
-	TSharedRef<SWidget> FTraceTableDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
+	TSharedRef<SWidget> FTraceTableDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		if (!DashboardWidget.IsValid())
 		{
@@ -363,7 +363,7 @@ namespace UE::Audio::Insights
 		return FReply::Unhandled();
 	}
 
-	TSharedRef<SWidget> FTraceObjectTableDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab)
+	TSharedRef<SWidget> FTraceObjectTableDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		if (!DashboardWidget.IsValid())
 		{
@@ -385,7 +385,7 @@ namespace UE::Audio::Insights
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
 			[
-				FTraceTableDashboardViewFactory::MakeWidget(OwnerTab)
+				FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs)
 			];
 
 			if (FilteredEntriesListView.IsValid())

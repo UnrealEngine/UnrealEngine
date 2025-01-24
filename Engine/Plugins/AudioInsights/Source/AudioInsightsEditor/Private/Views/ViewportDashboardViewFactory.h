@@ -35,7 +35,7 @@ namespace UE::Audio::Insights
 			return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Viewport");
 		}
 
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab) override
+		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override
 		{
 			// TODO: This test currently hijacks the main level viewport which is not ideal.
 			// Find way to make our own instance and bind to tab here.

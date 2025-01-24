@@ -87,7 +87,7 @@ namespace AudioWidgets
 		void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId);
 		void DestroyAnalyzers();
 
-		TSharedRef<SWidget> CreateWidget(TSharedRef<SDockTab> DockTab);
+		TSharedRef<SWidget> CreateWidget(TSharedRef<SDockTab> DockTab, const FSpawnTabArgs& SpawnTabArgs);
 
 		UAudioBus* GetAudioBus() const;
 

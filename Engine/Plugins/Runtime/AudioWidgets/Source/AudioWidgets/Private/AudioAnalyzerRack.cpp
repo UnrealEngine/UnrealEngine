@@ -81,7 +81,7 @@ namespace AudioWidgets
 		RackUnits.Reset();
 	}
 
-	TSharedRef<SWidget> FAudioAnalyzerRack::CreateWidget(TSharedRef<SDockTab> DockTab)
+	TSharedRef<SWidget> FAudioAnalyzerRack::CreateWidget(TSharedRef<SDockTab> DockTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		if (TabManager.IsValid())
 		{
@@ -164,7 +164,7 @@ namespace AudioWidgets
 					]
 					+ SOverlay::Slot()
 					[
-						TabManager->RestoreFrom(TabLayout, DockTab->GetParentWindow()).ToSharedRef()
+						TabManager->RestoreFrom(TabLayout, SpawnTabArgs.GetOwnerWindow()).ToSharedRef()
 					]
 			];
 
