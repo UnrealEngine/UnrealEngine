@@ -283,11 +283,6 @@ bool UNiagaraDataInterfaceVirtualTexture::PerInstanceTick(void* PerInstanceData,
 					InstanceData.UVUniforms[1] = RT_Texture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1);
 					InstanceData.UVUniforms[2] = RT_Texture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2);
 
-					const bool bBaseColorSRGB = 
-						InstanceData.MaterialType == ERuntimeVirtualTextureMaterialType::BaseColor ||
-						InstanceData.MaterialType == ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness ||
-						InstanceData.MaterialType == ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular;
-
 					const FVector4 WorldHeightUnpack = RT_Texture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldHeightUnpack);
 					InstanceData.WorldHeightUnpack = FVector2f(float(WorldHeightUnpack.X), float(WorldHeightUnpack.Y));		//LWC Precision Loss
 
@@ -295,7 +290,7 @@ bool UNiagaraDataInterfaceVirtualTexture::PerInstanceTick(void* PerInstanceData,
 					{
 						FNDInstanceData_RenderThread::FLayerTexture& LayerTexture = InstanceData.LayerTexture[iLayer];
 						LayerTexture.Texture = VirtualTexture->GetPhysicalTexture(iLayer);
-						LayerTexture.TextureSRV = VirtualTexture->GetPhysicalTextureSRV(iLayer, iLayer == 0 && bBaseColorSRGB);
+						LayerTexture.TextureSRV = VirtualTexture->GetPhysicalTextureSRV(iLayer, RT_Texture->IsLayerSRGB(iLayer));
 						LayerTexture.PageTable = VirtualTexture->GetPageTableTexture(0);//-TODO:iLayer);
 
 						VirtualTexture->GetPackedUniform(&LayerTexture.TextureUniforms, iLayer);

@@ -17,7 +17,8 @@ Texture2D<uint4>	{ParameterName}_BaseColorVirtualTexturePageTable;
 SamplerState		{ParameterName}_BaseColorVirtualTextureSampler;
 float3				{ParameterName}_BaseColorVirtualTextureLWCTile;
 float4x4			{ParameterName}_BaseColorVirtualTextureWorldToUvTransform;
-uint				{ParameterName}_BaseColorVirtualTextureSRGB;
+uint				{ParameterName}_BaseColorVirtualTextureUnpackSRGB;
+uint				{ParameterName}_BaseColorVirtualTextureUnpackYCoCg;
 uint				{ParameterName}_BaseColorVirtualTextureEnabled;
 uint4				{ParameterName}_BaseColorVirtualTexturePackedUniform0;
 uint4				{ParameterName}_BaseColorVirtualTexturePackedUniform1;
@@ -95,7 +96,18 @@ void GetBaseColor_{ParameterName}(float3 InWorldPos, out float3 OutBaseColor, ou
 			0,
 			VTUniform_Unpack({ParameterName}_BaseColorVirtualTextureUniforms));
 
-		OutBaseColor = {ParameterName}_BaseColorVirtualTextureSRGB != 0 ? VirtualTextureUnpackBaseColorSRGB(PackedValue) : VirtualTextureUnpackBaseColorYCoCg(PackedValue);
+		if ({ParameterName}_BaseColorVirtualTextureUnpackSRGB)
+		{
+			OutBaseColor = VirtualTextureUnpackBaseColorSRGB(PackedValue);
+		}
+		else if ({ParameterName}_BaseColorVirtualTextureUnpackYCoCg)
+		{
+			OutBaseColor = VirtualTextureUnpackBaseColorYCoCg(PackedValue);
+		}
+		else
+		{
+			OutBaseColor = PackedValue.rgb;
+		}
 		OutIsValid = true;
 	}
 	else
