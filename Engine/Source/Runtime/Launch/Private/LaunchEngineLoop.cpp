@@ -133,7 +133,6 @@
 	#include "Virtualization/VirtualizationSystem.h"
 	#include "AnimationUtils.h"
 	#include "UObject/ICookInfo.h"
-	#include "CoreGlobalsInternal.h"
 
 	#if PLATFORM_WINDOWS
 		#include "Windows/AllowWindowsPlatformTypes.h"
@@ -1951,13 +1950,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		GShouldEmitVerboseNamedEvents = true;
 	}
 
-#if WITH_EDITOR
-	// we are running in HybridCookedEditor if it's on the commandline
-	if (FParse::Param(CmdLine, TEXT("hybridcookededitor")))
-	{
-		PRIVATE_GIsRunningHybridCookedEditor = true;
-	}
-#endif
 
 	// Set the flag for whether we've build DebugGame instead of Development. The engine does not know this (whereas the launch module does) because it is always built in development.
 #if UE_BUILD_DEVELOPMENT && defined(UE_BUILD_DEVELOPMENT_WITH_DEBUGGAME) && UE_BUILD_DEVELOPMENT_WITH_DEBUGGAME

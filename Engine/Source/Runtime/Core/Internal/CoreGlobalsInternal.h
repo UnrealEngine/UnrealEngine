@@ -3,9 +3,12 @@
 
 #include "CoreTypes.h"
 #include "Misc/Build.h"
+#include "Misc/Parse.h"
+#include "Misc/CommandLine.h"
 
 #if WITH_EDITOR
 extern CORE_API bool PRIVATE_GIsRunningHybridCookedEditor;
+extern CORE_API bool PRIVATE_GHasInitializedHybridCookedEditor;
 #endif
 
 /**
@@ -14,6 +17,11 @@ extern CORE_API bool PRIVATE_GIsRunningHybridCookedEditor;
 FORCEINLINE bool IsRunningHybridCookedEditor()
 {
 #if WITH_EDITOR
+	if (!PRIVATE_GHasInitializedHybridCookedEditor)
+	{
+		PRIVATE_GIsRunningHybridCookedEditor = FParse::Param(FCommandLine::Get(), TEXT("hybridcookededitor"));
+		PRIVATE_GHasInitializedHybridCookedEditor = true;
+	}
 	return PRIVATE_GIsRunningHybridCookedEditor;
 #else
 	return false;
