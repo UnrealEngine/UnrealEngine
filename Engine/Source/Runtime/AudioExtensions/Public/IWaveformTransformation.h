@@ -57,18 +57,18 @@ struct FSoundWaveCuePoint
 
 	// Unique identifier for the wave cue point
 	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
-	int32 CuePointID = 0;
+	int32 CuePointID = INDEX_NONE;
 
 	// The label for the cue point
-	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = Info, EditAnywhere, BlueprintReadOnly)
 	FString Label;
 
 	// The frame position of the cue point
-	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = Info, EditAnywhere, BlueprintReadOnly)
 	int32 FramePosition = 0;
 
 	// The frame length of the cue point (non-zero if it's a region)
-	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = Info, EditAnywhere, BlueprintReadOnly)
 	int32 FrameLength = 0;
 
 	bool IsLoopRegion() const { return bIsLoopRegion; }
@@ -109,6 +109,7 @@ class UWaveformTransformationBase : public UObject
 public:
 	virtual Audio::FTransformationPtr CreateTransformation() const { return nullptr; }
 	virtual void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) {};
+	virtual void OverwriteTransformation() {};
 	
 	virtual bool IsEditorOnly() const override { return true; }
 };

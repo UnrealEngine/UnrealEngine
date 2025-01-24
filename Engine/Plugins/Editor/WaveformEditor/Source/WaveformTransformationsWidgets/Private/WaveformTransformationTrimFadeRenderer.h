@@ -46,10 +46,6 @@ private:
 	TRange<float> FadeInInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
 	TRange<float> FadeOutInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
 
-	const float InteractionPixelXDelta = 10;
-	const float InteractionRatioYDelta = 0.07f;
-	const float MouseWheelStep = 0.25f;
-
 	double PixelsPerFrame = 0.0;
 
 	enum class ETrimFadeInteractionType : uint8

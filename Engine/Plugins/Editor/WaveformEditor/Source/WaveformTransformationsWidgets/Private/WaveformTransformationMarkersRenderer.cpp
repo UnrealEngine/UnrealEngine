@@ -32,8 +32,8 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 	check(TransformationWaveInfo.StartFrameOffset % TransformationWaveInfo.NumChannels == 0);
 	const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
 	const float WindowWidth = AllottedGeometry.Size.X;
-	const float MarkerHeight = 30.f;
-	const float MarkerWidth = 8.f;
+	const float MarkerHeight = AllottedGeometry.Size.Y * InteractionRatioYDelta;
+	const float MarkerWidth = InteractionPixelXDelta * 0.8;
 	FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::Red, 2);
 	FSlateFontInfo Font = FAppStyle::GetFontStyle("Regular");
 	Font.Size = LabelFontSize;
@@ -186,8 +186,12 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 	}
 	CuePointMap.Reserve(MarkersArray->WaveCues.Num());
 
+	bool IsMarkerInInteractionRangeValid = false;
 	for (const FSoundWaveCuePoint& Marker : MarkersArray->WaveCues)
 	{
+		//Fix duplicate loop region markers for SoundWaves that have not been reimported 
+		//after import fix
+		ensure(Marker.CuePointID != INDEX_NONE);
 		if (!CuePointMap.Contains(Marker.CuePointID))
 		{
 			CuePointMap.Emplace(Marker.CuePointID, Marker);
@@ -196,6 +200,17 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		{
 			CuePointMap[Marker.CuePointID].FrameLength = Marker.FrameLength;
 		}
+
+		if (&Marker == MarkerInInteractionRange.GetMarker())
+		{
+			IsMarkerInInteractionRangeValid = true;
+		}
+	}
+
+	//Invalidate Marker pointer if it has been removed from the array
+	if (!IsMarkerInInteractionRangeValid)
+	{
+		MarkerInInteractionRange.SetMarkerInInteractionRange(nullptr);
 	}
 
 	CuePoints.Empty();
@@ -212,6 +227,62 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		}
 	}
 	CuePointMap.Empty();
+}
+
+FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
+
+	const bool bIsLeftMouseButton = MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton);
+
+	if (bIsLeftMouseButton)
+	{
+		MarkerInteractionType = GetInteractionTypeFromCursorPosition(LocalCursorPosition, MyGeometry);
+
+		if (MarkerInteractionType != EMarkerInteractionType::None)
+		{
+			BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))), nullptr);
+			return FReply::Handled().CaptureMouse(OwnerWidget.AsShared()).PreventThrottling();
+		}
+
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MarkerInteractionType != EMarkerInteractionType::None)
+	{
+		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
+		EndTransaction();
+		MarkerInteractionType = EMarkerInteractionType::None;
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply FWaveformTransformationMarkerRenderer::OnMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && MarkerInteractionType != EMarkerInteractionType::None)
+	{
+		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable);
+
+		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared());
+	}
+
+	return FReply::Unhandled();
+}
+
+FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+{
+	if (MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandle)
+	{
+		return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
+	}
+
+	return FCursorReply::Unhandled();
 }
 
 void FWaveformTransformationMarkerRenderer::OnWidgetSettingsUpdated(const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings)
@@ -255,3 +326,96 @@ void FWaveformTransformationMarkerRenderer::SetLoopColors(const TArray<FLinearCo
 	}
 }
 
+bool FWaveformTransformationMarkerRenderer::IsPositionInInteractionRange(const int32 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
+{
+	TRange InteractionRange(TRange<float>::Inclusive(InFramePosition * PixelsPerFrame - InteractionPixelXDelta, InFramePosition * PixelsPerFrame + InteractionPixelXDelta));
+	if (InteractionRange.Contains(InLocalCursorPosition.X) &&
+		InLocalCursorPosition.Y < WidgetGeometry.GetLocalSize().Y * InteractionRatioYDelta)
+	{
+		return true;
+	}
+	return false;
+}
+
+//Returns true if there is a marker in interaction range
+bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry)
+{
+	InteractionRanges.Reset(MarkersArray->WaveCues.Num());
+	for (FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
+	{
+		if (IsPositionInInteractionRange(CuePoint.FramePosition, InLocalCursorPosition, WidgetGeometry))
+		{
+			MarkerInInteractionRange.SetMarkerInInteractionRange(&CuePoint);
+			return true;
+		}
+
+		if (CuePoint.FrameLength == 0)
+		{
+			continue;
+		}
+
+		const int32 LoopRegionEndHandlePosition = CuePoint.FramePosition + CuePoint.FrameLength;
+		
+		if (IsPositionInInteractionRange(LoopRegionEndHandlePosition, InLocalCursorPosition, WidgetGeometry))
+		{
+			MarkerInInteractionRange.SetMarkerInInteractionRange(&CuePoint, true);
+			return true;
+		}
+	}
+	MarkerInInteractionRange.SetMarkerInInteractionRange(nullptr);
+	return false;
+}
+
+FVector2D FWaveformTransformationMarkerRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry) const
+{
+	const FVector2D ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
+	return  EventGeometry.AbsoluteToLocal(ScreenSpacePosition);
+}
+
+FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransformationMarkerRenderer::GetInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry)
+{
+	if (SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry))
+	{
+		return EMarkerInteractionType::ScrubbingMarkerHandle;
+	}
+
+	return EMarkerInteractionType::None;
+}
+
+void FWaveformTransformationMarkerRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyValueSetFlags::Type Flags)
+{
+	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
+	const float LocalCursorXClamped = FMath::Clamp(LocalCursorPosition.X, 0.f, WidgetGeometry.GetLocalSize().X);
+
+	if (MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandle)
+	{
+		if (MarkerInInteractionRange.GetMarker())
+		{
+			check(PixelsPerFrame > 0);
+			MarkerInInteractionRange.SetMarkerPosition(LocalCursorXClamped / PixelsPerFrame);
+		}
+	}
+}
+
+void FWaveformTransformationMarkerRenderer::FMarkerInInteractionRange::SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker)
+{
+	MarkerPtr = InMarkerPtr;
+	IsLoopRegionEndMarker = InIsLoopRegionEndMarker;
+}
+
+void FWaveformTransformationMarkerRenderer::FMarkerInInteractionRange::SetMarkerPosition(const float InPosition)
+{
+	check(MarkerPtr);
+
+	const int32 MinLoopSize = 10;
+
+	if (IsLoopRegionEndMarker)
+	{
+		//FMath::Max prevents the user from collapsing the loop
+		MarkerPtr->FrameLength = FMath::Max(InPosition, MarkerPtr->FramePosition + MinLoopSize) - MarkerPtr->FramePosition;
+	}
+	else
+	{
+		MarkerPtr->FramePosition = InPosition;
+	}
+}

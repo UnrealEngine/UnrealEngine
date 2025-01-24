@@ -56,6 +56,7 @@ private:
 	bool BindDelegates();
 	bool SetUpAssetReimport();
 	void ExecuteReimport();
+	void ExecuteReimportAndOverwriteTransformations();
 
 	/**	Sets the wave editor layout */
 	const TSharedRef<FTabManager::FLayout> SetupStandaloneLayout();

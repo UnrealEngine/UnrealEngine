@@ -222,6 +222,16 @@ void FWaveformEditor::ExecuteReimport()
 	FReimportManager::Instance()->ValidateAllSourceFileAndReimport(CopyOfSelectedAssets, true, -1, bSelectNewAsset);
 }
 
+void FWaveformEditor::ExecuteReimportAndOverwriteTransformations()
+{
+	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
+	{
+		Transformation->OverwriteTransformation();
+	}
+
+	ExecuteReimport();
+}
+
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_WaveformEditor", "Sound Wave Editor"));
@@ -425,6 +435,7 @@ TSharedRef<SWidget> FWaveformEditor::GenerateImportOptionsMenu()
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ReimportMode_Label", "Reimport Mode"));
 	{
 		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().ReimportModeSameFile);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().ReimportModeSameFileOverwriteTransformations);
 		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().ReimportModeNewFile);
 	}
 	MenuBuilder.EndSection();
@@ -504,6 +515,12 @@ bool FWaveformEditor::BindCommands()
 		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SameFile; }));
 
 	ToolkitCommands->MapAction(
+		Commands.ReimportModeSameFileOverwriteTransformations,
+		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SameFile; ExecuteReimportAndOverwriteTransformations(); }),
+		FCanExecuteAction::CreateLambda([this] { return CanExecuteReimport(); }),
+		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SameFile; }));
+
+	ToolkitCommands->MapAction(
 		Commands.ReimportModeNewFile,
 		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SelectFile; ExecuteReimport(); }),
 		FCanExecuteAction::CreateLambda([this] { return CanExecuteReimport(); }),
@@ -552,6 +569,10 @@ void FWaveformEditor::OnAssetReimport(UObject* ReimportedObject, bool bSuccessfu
 
 	if (ReimportedObject->IsA<USoundWave>() && ReimportedObject->GetPathName() == SoundWave->GetPathName())
 	{
+		//If the waveform editor is open, updating Transformations on reimport will show
+		// the effects of the overwritten transformations immediately instead of after a
+		// change is made by the user.
+		TransformationChainConfig = SoundWave->UpdateTransformations();
 		CreateWaveformView();
 		WaveformView.DataProvider->RequestSequenceView(TransportCoordinator->GetDisplayRange());
 		WaveformView.ViewWidget->SetPlayheadRatio(TransportCoordinator->GetFocusPoint());

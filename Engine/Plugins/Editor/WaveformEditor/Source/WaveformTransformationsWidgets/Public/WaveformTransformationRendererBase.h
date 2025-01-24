@@ -50,6 +50,10 @@ protected:
 
 	FWaveformTransformationRenderInfo TransformationWaveInfo;
 
+	static constexpr float InteractionPixelXDelta = 10;
+	static constexpr float InteractionRatioYDelta = 0.07f;
+	static constexpr float MouseWheelStep = 0.25f;
+
 private:
-	TArray<TSharedRef<IPropertyHandle>> CachedPropertyHandles;	
+	TArray<TSharedRef<IPropertyHandle>> CachedPropertyHandles;
 };

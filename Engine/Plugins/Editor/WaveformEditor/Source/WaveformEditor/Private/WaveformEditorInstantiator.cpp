@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "ContentBrowserMenuContexts.h"
+#include "EditorReimportHandler.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Sound/SoundWave.h"
@@ -42,6 +43,24 @@ void FWaveformEditorInstantiator::ExtendContentBrowserSelectionMenu()
 				}
 			}
 		}));
+	
+	FToolMenuSection& ImportSection = Menu->FindOrAddSection("ImportedAssetActions");
+
+	ImportSection.AddDynamicEntry("SoundWaveEditing_ReimportAndOverwriteTransformations", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+		{
+			if (const UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
+			{
+				if (Algo::AnyOf(Context->SelectedAssets, WaveEditorInstantiatorPrivate::FilterUnwantedAssets))
+				{
+					const TAttribute<FText> Label = LOCTEXT("SoundWave_ReimportAndOverwriteTransformations", "Reimport And Overwrite Transformations");
+					const TAttribute<FText> ToolTip = LOCTEXT("SoundWave_ReimportAndOverwriteTransformations_Tooltip", "Reimport And Overwrite Transformations");
+					const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import");
+					const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateSP(this, &FWaveformEditorInstantiator::ExecuteReImportAndOverwriteTransformations);
+
+					InSection.AddMenuEntry("SoundWave_ReimportAndOverwriteTransformations", Label, ToolTip, Icon, UIAction);
+				}
+			}
+		}));
 }
 
 void FWaveformEditorInstantiator::ExecuteCreateWaveformEditor(const FToolMenuContext& MenuContext)
@@ -50,6 +69,29 @@ void FWaveformEditorInstantiator::ExecuteCreateWaveformEditor(const FToolMenuCon
 	{
 		TArray<USoundWave*> SoundWavesToEdit = Context->LoadSelectedObjectsIf<USoundWave>(WaveEditorInstantiatorPrivate::FilterUnwantedAssets);
 		CreateWaveformEditor(SoundWavesToEdit);
+	}
+}
+
+void FWaveformEditorInstantiator::ExecuteReImportAndOverwriteTransformations(const FToolMenuContext& MenuContext)
+{
+	if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(MenuContext))
+	{
+		TArray<USoundWave*> SoundWavesToEdit = Context->LoadSelectedObjectsIf<USoundWave>(WaveEditorInstantiatorPrivate::FilterUnwantedAssets);
+		TArray<UObject*> ObjectArray;
+
+		for (USoundWave* SoundWave : SoundWavesToEdit)
+		{
+			UObject* SelectedAsset = CastChecked<UObject>(SoundWave);
+			
+			ObjectArray.Emplace(SelectedAsset);
+
+			for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
+			{
+				Transformation->OverwriteTransformation();
+			}
+		}
+
+		FReimportManager::Instance()->ValidateAllSourceFileAndReimport(ObjectArray);
 	}
 }
 

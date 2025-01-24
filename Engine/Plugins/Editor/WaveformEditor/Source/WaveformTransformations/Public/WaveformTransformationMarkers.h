@@ -12,7 +12,9 @@ class WAVEFORMTRANSFORMATIONS_API UWaveCueArray : public UObject
 {
 	GENERATED_BODY()
 public:
-	UPROPERTY()
+	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+
+	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> WaveCues;
 };
 
@@ -35,4 +37,5 @@ public:
 	virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
+	void OverwriteTransformation() override;
 };

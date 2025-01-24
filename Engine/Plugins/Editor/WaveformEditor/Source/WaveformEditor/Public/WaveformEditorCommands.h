@@ -29,6 +29,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> ReimportAsset;
 	TSharedPtr<FUICommandInfo> ReimportModeSameFile;
+	TSharedPtr<FUICommandInfo> ReimportModeSameFileOverwriteTransformations;
 	TSharedPtr<FUICommandInfo> ReimportModeNewFile;
 
 };
