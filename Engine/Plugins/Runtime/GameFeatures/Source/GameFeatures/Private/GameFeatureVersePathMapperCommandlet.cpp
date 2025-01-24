@@ -326,6 +326,26 @@ namespace GameFeatureVersePathMapper
 		return Chunk < 0 || AlwaysResidentChunks.Contains(Chunk);
 	}
 
+	// Filter GFPs cooked of out of band
+	static bool IsGFPUpluginInBaseBuild(FStringView GFPName)
+	{
+		// Consider a GFP part of the base build if its plugin was added outside of the
+		// GFP statemachine. If there are cases where this doesn't hold, then its probably
+		// better to generate an explicit manifest.
+
+		UGameFeaturesSubsystem& GFPSys = UGameFeaturesSubsystem::Get();
+
+		bool bGFPAddedUplugin = false;
+
+		FString GFPURL;
+		if (GFPSys.GetPluginURLByName(GFPName, GFPURL))
+		{
+			GFPSys.GetGameFeatureControlsUPlugin(GFPURL, bGFPAddedUplugin);
+		}
+
+		return !bGFPAddedUplugin;
+	}
+
 	bool FDepthFirstGameFeatureSorter::Visit(const FName Plugin, TFunctionRef<void(FName, const FString&)> AddOutput)
 	{
 		const FGameFeaturePluginInfo* MaybePluginInfo = GfpInfoMap.Find(Plugin);
@@ -412,7 +432,10 @@ namespace GameFeatureVersePathMapper
 			});
 	}
 
-	TOptional<FGameFeatureVersePathLookup> BuildLookup(const ITargetPlatform* TargetPlatform /*= nullptr*/, const FAssetRegistryState* DevAR /*= nullptr*/)
+	TOptional<FGameFeatureVersePathLookup> BuildLookup(
+		const ITargetPlatform* TargetPlatform /*= nullptr*/,
+		const FAssetRegistryState* DevAR /*= nullptr*/,
+		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/)
 	{
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR) : FindGFPChunks();
 
@@ -447,6 +470,14 @@ namespace GameFeatureVersePathMapper
 
 			FStringView PluginNameView(Plugin->GetName());
 			FName PluginName(PluginNameView);
+
+			if (EnumHasAnyFlags(Options, EBuildLookupOptions::OnlyBaseBuildPlugins))
+			{
+				if (!IsGFPUpluginInBaseBuild(PluginNameView))
+				{
+					continue;
+				}
+			}
 
 			// Skip plugins that won't be enabled on the platform.
 			if (!Plugin->GetDescriptor().SupportsTargetPlatform(TargetPlatformName))

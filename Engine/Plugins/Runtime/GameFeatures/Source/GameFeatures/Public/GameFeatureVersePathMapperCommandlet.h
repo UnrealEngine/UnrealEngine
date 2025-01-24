@@ -102,13 +102,23 @@ namespace GameFeatureVersePathMapper
 		bool Sort(FName RootPlugin, TArray<FName>& OutPlugins) { return Sort(MakeArrayView(&RootPlugin, 1), OutPlugins); }
 	};
 
+	enum class EBuildLookupOptions : uint32
+	{
+		None = 0,
+		OnlyBaseBuildPlugins = 1 << 0, // Only include GFPs that are intrinsic to the current target
+	};
+	ENUM_CLASS_FLAGS(EBuildLookupOptions)
+
 	/**
 	 * Build a FGameFeatureVersePathLookup that can be used to map Verse paths to Game Feature URIs
 	 * @Param TargetPlatform If set, uses the corresponding platform config
 	 * @Param DevAR If set, use the specified development asset registry state instead of the global asset registry
 	 * @Return false if there is an error or a cyclic dependency is discovered
 	 */
-	GAMEFEATURES_API TOptional<FGameFeatureVersePathLookup> BuildLookup(const ITargetPlatform* TargetPlatform = nullptr, const FAssetRegistryState* DevAR = nullptr);
+	GAMEFEATURES_API TOptional<FGameFeatureVersePathLookup> BuildLookup(
+		const ITargetPlatform* TargetPlatform = nullptr, 
+		const FAssetRegistryState* DevAR = nullptr, 
+		EBuildLookupOptions Options = EBuildLookupOptions::None);
 }
 
 UCLASS(config = Editor)

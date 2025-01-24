@@ -2371,12 +2371,23 @@ bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginURL(const TSharedRef<IPl
 	return false;
 }
 
-bool UGameFeaturesSubsystem::GetGameFeaturePluginDetails(FString PluginURL, FGameFeaturePluginDetails& OutPluginDetails) const
+bool UGameFeaturesSubsystem::GetGameFeaturePluginDetails(const FString& PluginURL, FGameFeaturePluginDetails& OutPluginDetails) const
 {
 	FStringView PluginPath;
 	if (UGameFeaturesSubsystem::ParsePluginURL(PluginURL, nullptr, &PluginPath))
 	{
 		return GetGameFeaturePluginDetailsInternal(FString(PluginPath), OutPluginDetails);
+	}
+
+	return false;
+}
+
+bool UGameFeaturesSubsystem::GetGameFeatureControlsUPlugin(const FString& PluginURL, bool& OutGameFeatureControlsUPlugin) const
+{
+	if (UGameFeaturePluginStateMachine* Machine = FindGameFeaturePluginStateMachine(PluginURL))
+	{
+		OutGameFeatureControlsUPlugin = Machine->GetProperties().bAddedPluginToManager;
+		return true;
 	}
 
 	return false;
