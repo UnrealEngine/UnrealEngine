@@ -113,9 +113,6 @@ private:
 	UPROPERTY(Transient)
 	bool bCanEnableRenderWireframe = true;
 
-	void OnPinConnection(const UEdGraphPin& Pin, const FEdGraphPinType& Type);
-	void OnPinDisconnection(const UEdGraphPin& Pin);
-	void SetAnyTypePinsToType(const FEdGraphPinType& Type);
-
+	void RemoveSpacesInAllPinTypes();
 };
 

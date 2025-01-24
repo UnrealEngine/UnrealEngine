@@ -110,10 +110,9 @@ void FGetDataflowVariableNode::UpdateOutputTypes(const FPropertyBagPropertyDesc&
 
 	Output->UnlockType();
 
-	FString ExtendedType;
-	const FString CPPType = Desc.CachedProperty->GetCPPType(&ExtendedType);
-	const FName ConcreteType(CPPType + ExtendedType);
+	ContainerType = Desc.ContainerTypes.GetFirstContainerType();
 
+	const FName ConcreteType = FDataflowConnection::GetTypeNameFromProperty(Desc.CachedProperty);
 	switch (Desc.ValueType)
 	{
 	case EPropertyBagPropertyType::Bool:
@@ -248,103 +247,315 @@ void FGetDataflowVariableNode::Evaluate(UE::Dataflow::FContext& Context, const F
 
 /*static*/ void FGetDataflowVariableNode::EvaluateBool(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	bool OutBool = false;
-	if (const bool* Value = Variables.GetValueBool(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutBool = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		bool OutBool = false;
+		if (const bool* Value = Variables.GetValueBool(Node.VariableName).TryGetValue())
+		{
+			OutBool = *Value;
+		}
+		Out.SetValue<bool>(MoveTemp(OutBool), Context);
+		break;
 	}
-	Out.SetValue<bool>(MoveTemp(OutBool), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<bool> OutBoolArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutBoolArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutBoolArray[Index] = ArrayRef->GetValueBool(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutBoolArray), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateByte(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	uint8 OutUInt8 = 0;
-	if (const uint8* Value = Variables.GetValueByte(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutUInt8 = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		uint8 OutUInt8 = 0;
+		if (const uint8* Value = Variables.GetValueByte(Node.VariableName).TryGetValue())
+		{
+			OutUInt8 = *Value;
+		}
+		Out.SetValue<uint8>(MoveTemp(OutUInt8), Context);
+		break;
 	}
-	Out.SetValue<uint8>(MoveTemp(OutUInt8), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<uint8> OutInt8Array;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutInt8Array.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutInt8Array[Index] = ArrayRef->GetValueByte(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutInt8Array), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateInt32(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	int32 OutInt32 = 0;
-	if (const int32* Value = Variables.GetValueInt32(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutInt32 = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		int32 OutInt32 = 0;
+		if (const int32* Value = Variables.GetValueInt32(Node.VariableName).TryGetValue())
+		{
+			OutInt32 = *Value;
+		}
+		Out.SetValue<int32>(MoveTemp(OutInt32), Context);
+		break;
 	}
-	Out.SetValue<int32>(MoveTemp(OutInt32), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<int32> OutInt32Array;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutInt32Array.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutInt32Array[Index] = ArrayRef->GetValueInt32(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutInt32Array), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateInt64(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	int64 OutInt64 = 0;
-	if (const int64* Value = Variables.GetValueInt64(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutInt64 = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		int64 OutInt64 = 0;
+		if (const int64* Value = Variables.GetValueInt64(Node.VariableName).TryGetValue())
+		{
+			OutInt64 = *Value;
+		}
+		Out.SetValue<int64>(MoveTemp(OutInt64), Context);
+		break;
 	}
-	Out.SetValue<int64>(MoveTemp(OutInt64), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<int64> OutInt64Array;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutInt64Array.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutInt64Array[Index] = ArrayRef->GetValueInt64(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutInt64Array), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateFloat(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	float OutFloat = 0.0f;
-	if (const float* Value = Variables.GetValueFloat(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutFloat = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		float OutFloat = 0.0f;
+		if (const float* Value = Variables.GetValueFloat(Node.VariableName).TryGetValue())
+		{
+			OutFloat = *Value;
+		}
+		Out.SetValue<float>(MoveTemp(OutFloat), Context);
+		break;
 	}
-	Out.SetValue<float>(MoveTemp(OutFloat), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<float> OutFloatArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutFloatArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutFloatArray[Index] = ArrayRef->GetValueFloat(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutFloatArray), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateDouble(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
 	// UI shows type as float but internally always uses a double and never float 
 	// so let's output as float 
-	float OutFloat = 0.0;
-	if (const double* Value = Variables.GetValueDouble(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutFloat = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		float OutFloat = 0.0;
+		if (const double* Value = Variables.GetValueDouble(Node.VariableName).TryGetValue())
+		{
+			OutFloat = *Value;
+		}
+		Out.SetValue<float>(MoveTemp(OutFloat), Context);
+		break;
 	}
-	Out.SetValue<float>(MoveTemp(OutFloat), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<float> OutFloatArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutFloatArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutFloatArray[Index] = static_cast<float>(ArrayRef->GetValueDouble(Index).GetValue());
+			}
+		}
+		Out.SetValue(MoveTemp(OutFloatArray), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateName(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	FName OutName;
-	if (const FName* Value = Variables.GetValueName(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutName = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		FName OutName;
+		if (const FName* Value = Variables.GetValueName(Node.VariableName).TryGetValue())
+		{
+			OutName = *Value;
+		}
+		Out.SetValue<FName>(MoveTemp(OutName), Context);
+		break;
 	}
-	Out.SetValue<FName>(MoveTemp(OutName), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<FName> OutNameArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutNameArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutNameArray[Index] = ArrayRef->GetValueName(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutNameArray), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateString(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	FString OutString;
-	if (const FString* Value = Variables.GetValueString(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutString = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		FString OutString;
+		if (const FString* Value = Variables.GetValueString(Node.VariableName).TryGetValue())
+		{
+			OutString = *Value;
+		}
+		Out.SetValue<FString>(MoveTemp(OutString), Context);
+		break;
 	}
-	Out.SetValue<FString>(MoveTemp(OutString), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<FString> OutStringArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutStringArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutStringArray[Index] = ArrayRef->GetValueString(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutStringArray), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateText(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	FString OutString;
-	if (const FText* Value = Variables.GetValueText(Node.VariableName).TryGetValue())
+	switch (Node.ContainerType)
 	{
-		OutString = Value->ToString();
+	case EPropertyBagContainerType::None:
+	{
+		FString OutString;
+		if (const FText* Value = Variables.GetValueText(Node.VariableName).TryGetValue())
+		{
+			OutString = Value->ToString();
+		}
+		Out.SetValue<FString>(MoveTemp(OutString), Context);
+		break;
 	}
-	Out.SetValue<FString>(MoveTemp(OutString), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<FString> OutStringArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutStringArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutStringArray[Index] = ArrayRef->GetValueText(Index).GetValue().ToString();
+			}
+		}
+		Out.SetValue(MoveTemp(OutStringArray), Context);
+		break;
+	}
+	}
 }
 
 /*static*/ void FGetDataflowVariableNode::EvaluateObject(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
 {
-	TObjectPtr<UObject> OutObject = nullptr;
-	if (UObject* const* Value = Variables.GetValueObject<UObject>(Node.VariableName).TryGetValue())
+	switch(Node.ContainerType)
 	{
-		OutObject = *Value;
+	case EPropertyBagContainerType::None:
+	{
+		TObjectPtr<UObject> OutObject = nullptr;
+		if (UObject* const* Value = Variables.GetValueObject<UObject>(Node.VariableName).TryGetValue())
+		{
+			OutObject = *Value;
+		}
+		Out.SetValue<TObjectPtr<UObject>>(MoveTemp(OutObject), Context);
+		break;
 	}
-	Out.SetValue<TObjectPtr<UObject>>(MoveTemp(OutObject), Context);
+	case EPropertyBagContainerType::Array:
+	{
+		TArray<TObjectPtr<UObject>> OutObjectArray;
+		if (const FPropertyBagArrayRef* ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			OutObjectArray.SetNum(ArrayRef->Num());
+			for (int32 Index = 0; Index < ArrayRef->Num(); Index++)
+			{
+				OutObjectArray[Index] = ArrayRef->GetValueObject(Index).GetValue();
+			}
+		}
+		Out.SetValue(MoveTemp(OutObjectArray), Context);
+		break;
+	}
+	}
+
+
 }
 

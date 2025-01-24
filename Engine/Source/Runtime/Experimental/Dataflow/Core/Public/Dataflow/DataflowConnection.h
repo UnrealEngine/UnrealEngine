@@ -132,8 +132,6 @@ struct FDataflowConnection
 	GENERATED_USTRUCT_BODY()
 
 protected:
-	FName Type;
-	FName OriginalType;
 	FDataflowNode* OwningNode = nullptr;
 	const FProperty* Property = nullptr;
 	FGuid  Guid;
@@ -146,6 +144,8 @@ protected:
 	bool bPinIsHidden:1 = false;
 
 private:
+	FName OriginalType;
+	FName Type;
 	FName Name;
 
 	/** Lock the type from being changed */
@@ -160,6 +160,8 @@ private:
 	friend class UE::Dataflow::FGraph;
 
 protected:
+		DATAFLOWCORE_API void SetTypeInternal(FName NewType);
+
 	DATAFLOWCORE_API bool IsOwningNodeEnabled() const;
 
 	/** this should only be used for serialization */
@@ -286,6 +288,13 @@ public:
 		bPinIsHidden = bInPinIsHidden;
 		return *this;
 	}
+
+	/**
+	* extract the type name from a FProperty 
+	* this method make sure the resulting typename is consistent with Dataflow standard where there's no space in the name
+	* for example FProperty returns : "TArray<TObjectPtr<UObject> >" but dataflow compatible typename is "TArray<TObjectPtr<UObject>>"
+	*/
+	DATAFLOWCORE_API static FName GetTypeNameFromProperty(const FProperty* Property);
 
 private:
 	void InitFromType();

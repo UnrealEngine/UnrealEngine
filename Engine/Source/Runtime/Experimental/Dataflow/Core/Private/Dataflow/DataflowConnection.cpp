@@ -12,31 +12,35 @@ const UE::Dataflow::FConnectionKey UE::Dataflow::FConnectionKey::Invalid = { (ui
 const UE::Dataflow::FPin UE::Dataflow::FPin::InvalidPin = { UE::Dataflow::FPin::EDirection::NONE, NAME_None, NAME_None };
 
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, FName InType, FName InName, FDataflowNode* InOwningNode, const FProperty* InProperty, FGuid InGuid)
-	: Type(InType)
-	, OriginalType(InType)
-	, OwningNode(InOwningNode)
+	: OwningNode(InOwningNode)
 	, Property(InProperty)
 	, Guid(InGuid)
 	, Direction(InDirection)
+	, OriginalType(InType)
 	, Name(InName)
 {
+	ensure(!OriginalType.ToString().Contains(TEXT(" ")));
+	ensure(!Type.ToString().Contains(TEXT(" ")));
 	// this cannot be in the initializer because of  warning V670 about order of initialization
 	Offset = OwningNode ? OwningNode->GetPropertyOffset(Name) : INDEX_NONE;
-
+	SetTypeInternal(InType);
 	InitFromType();
 }
 
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, const UE::Dataflow::FConnectionParameters& Params)
-	: Type(Params.Type)
-	, OriginalType(Params.Type)
-	, OwningNode(Params.Owner)
+	: OwningNode(Params.Owner)
 	, Property(Params.Property)
 	, Guid(Params.Guid)
 	, Offset(Params.Offset)
 	, Direction(InDirection)
+	, OriginalType(Params.Type)
 	, Name(Params.Name)
 {
+	ensure(!OriginalType.ToString().Contains(TEXT(" ")));
+	ensure(!Type.ToString().Contains(TEXT(" ")));
+	SetTypeInternal(Params.Type);
 	InitFromType();
+
 }
 
 void FDataflowConnection::InitFromType()
@@ -58,6 +62,19 @@ void FDataflowConnection::InitFromType()
 	}
 #endif
 }
+
+FName FDataflowConnection::GetTypeNameFromProperty(const FProperty* Property)
+{
+	if (Property)
+	{
+		FString ExtendedType;
+		const FString CPPType = Property->GetCPPType(&ExtendedType);
+		ExtendedType.RemoveSpacesInline();
+		return FName(CPPType + ExtendedType);
+	}
+	return NAME_None;
+}
+
 
 bool FDataflowConnection::IsOwningNodeEnabled() const
 {
@@ -84,12 +101,30 @@ bool FDataflowConnection::IsAnyType(const FName& InType)
 	return UE::Dataflow::FAnyTypesRegistry::IsAnyTypeStatic(InType);
 }
 
+void FDataflowConnection::SetTypeInternal(FName NewType)
+{
+	if (Type != NewType)
+	{
+		FString TypeAsString{ NewType.ToString() };
+		if (TypeAsString.Contains(TEXT(" ")))
+		{
+			TypeAsString.RemoveSpacesInline();
+			Type = FName(TypeAsString);
+		}
+		else
+		{
+			Type = NewType;
+		}
+	}
+	ensure(!Type.ToString().Contains(TEXT(" ")));
+}
+
 void FDataflowConnection::SetAsAnyType(bool bAnyType, const FName& ConcreteType)
 {
 	bIsAnyType = bAnyType;
 	if (bIsAnyType)
 	{
-		Type = ConcreteType;
+		SetTypeInternal(ConcreteType);
 		bHasConcreteType = !IsAnyType(ConcreteType);
 	}
 }
@@ -155,7 +190,7 @@ bool FDataflowConnection::ResetToOriginalType()
 
 	if (IsSafeToTryChangingType())
 	{
-		Type = OriginalType;
+		SetTypeInternal(OriginalType);
 		bHasConcreteType = false;
 		return true;
 	}
@@ -186,7 +221,7 @@ bool FDataflowConnection::SetConcreteType(FName InType)
 		const bool bExtendedType = IsExtendedType(InType);
 		if (bExtendedType)
 		{
-			Type = InType;
+			SetTypeInternal(InType);
 			bHasConcreteType = true;
 			return true;
 		}
@@ -195,7 +230,7 @@ bool FDataflowConnection::SetConcreteType(FName InType)
 		{
 			if (ensure(SupportsType(InType)))
 			{
-				Type = InType;
+				SetTypeInternal(InType);
 				bHasConcreteType = true;
 				return true;
 			}
@@ -216,17 +251,14 @@ void FDataflowConnection::SetTypePolicy(IDataflowTypePolicy* InTypePolicy)
 void FDataflowConnection::ForceSimpleType(FName InType)
 {
 	check(Type.ToString().StartsWith(InType.ToString()));
-	Type = InType;
+	SetTypeInternal(InType);
 	bHasConcreteType = true;
 }
 
 void FDataflowConnection::FixAndPropagateType()
 {
 	check(Property);
-	FString ExtendedType;
-	const FString CPPType = Property->GetCPPType(&ExtendedType);
-	FName FixedType(CPPType + ExtendedType);
-
+	const FName FixedType = GetTypeNameFromProperty(Property);
 	FixAndPropagateType(FixedType);
 }
 

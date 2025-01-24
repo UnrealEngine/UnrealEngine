@@ -61,6 +61,8 @@ private:
 	using FStaticEvaluationFunctionPtr = void(*)(const FGetDataflowVariableNode&, const FInstancedPropertyBag&, UE::Dataflow::FContext&, const FDataflowOutput&);
 	FStaticEvaluationFunctionPtr EvaluateFunction = nullptr;
 
+	EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
+
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
 	TWeakObjectPtr<UDataflow> WeakDataflowPtr;

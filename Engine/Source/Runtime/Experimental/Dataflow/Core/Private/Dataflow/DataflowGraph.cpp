@@ -544,7 +544,12 @@ namespace UE::Dataflow
 								}
 								if (!AddTemplateTypedConnectionToBeFixed(Output, ArType))
 								{
-									check(Output->GetType() == ArType || bIsAnyType);
+									if (Output->GetType() != ArType)
+									{
+										FString NoSpaceArType = ArType.ToString();
+										NoSpaceArType.RemoveSpacesInline();
+										check(Output->GetType() == *NoSpaceArType || bIsAnyType);
+									}
 								}
 								Output->SetPinIsHidden(bIsHidden);
 								Output->SetGuid(ArGuid);
@@ -594,7 +599,12 @@ namespace UE::Dataflow
 								}
 								if (!AddTemplateTypedConnectionToBeFixed(Input, ArType))
 								{
-									check(Input->GetType() == ArType || bIsAnyType);
+									if (Input->GetType() != ArType)
+									{
+										FString NoSpaceArType = ArType.ToString();
+										NoSpaceArType.RemoveSpacesInline();
+										check(Input->GetType() == *NoSpaceArType || bIsAnyType);
+									}
 								}
 								Input->SetPinIsHidden(bIsHidden);
 								Input->SetGuid(ArGuid);

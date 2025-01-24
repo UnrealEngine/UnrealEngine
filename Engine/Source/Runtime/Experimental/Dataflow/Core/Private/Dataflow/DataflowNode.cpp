@@ -883,9 +883,8 @@ void FDataflowNode::InitConnectionParametersFromPropertyReference(const FStructO
 	TArray<const FProperty*> PropertyChain;
 	const FProperty& Property = FindPropertyChecked(Struct, PropertyRef, PropertyName, &PropertyChain);
 	check(PropertyChain.Num());
-	FString ExtendedType;
-	const FString CPPType = Property.GetCPPType(&ExtendedType);
-	OutParams.Type = FName(CPPType + ExtendedType);
+
+	OutParams.Type = FDataflowConnection::GetTypeNameFromProperty(&Property);
 	OutParams.Name = GetPropertyFullName(PropertyChain);
 	OutParams.Property = &Property;
 	OutParams.Owner = this;
@@ -949,9 +948,7 @@ FDataflowInput& FDataflowNode::RegisterInputArrayConnectionInternal(const UE::Da
 	check(InputParams.Property);
 
 	PropertyChain.Append(ArrayPropertyChain);
-	FString ExtendedType;
-	const FString CPPType = InputParams.Property->GetCPPType(&ExtendedType);
-	InputParams.Type = FName(CPPType + ExtendedType);
+	InputParams.Type = FDataflowConnection::GetTypeNameFromProperty(InputParams.Property);
 	InputParams.Name = GetPropertyFullName(PropertyChain, Reference.Index);
 	InputParams.InnerOffset = UE::Dataflow::Private::GetArrayElementOffsetFromReference(InputParams.ArrayProperty, Reference);
 
@@ -1004,9 +1001,7 @@ FDataflowOutput& FDataflowNode::RegisterOutputArrayConnectionInternal(const UE::
 	check(OutputParams.Property);
 
 	PropertyChain.Append(ArrayPropertyChain);
-	FString ExtendedType;
-	const FString CPPType = OutputParams.Property->GetCPPType(&ExtendedType);
-	OutputParams.Type = FName(CPPType + ExtendedType);
+	OutputParams.Type = FDataflowConnection::GetTypeNameFromProperty(OutputParams.Property);
 	OutputParams.Name = GetPropertyFullName(PropertyChain, Reference.Index);
 	OutputParams.InnerOffset = UE::Dataflow::Private::GetArrayElementOffsetFromReference(OutputParams.ArrayProperty, Reference);
 

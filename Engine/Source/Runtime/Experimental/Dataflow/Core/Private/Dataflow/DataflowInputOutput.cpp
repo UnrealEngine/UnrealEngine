@@ -34,7 +34,7 @@ bool FDataflowInput::IsConnected() const
 
 bool FDataflowInput::AddConnection(FDataflowConnection* InOutput)
 {
-	if (Type == InOutput->GetType())
+	if (GetType() == InOutput->GetType())
 	{
 		Connection = (FDataflowOutput*)InOutput;
 		GetOwningNode()->Invalidate();
@@ -98,12 +98,12 @@ void FDataflowInput::PullValue(UE::Dataflow::FContext& Context) const
 
 void FDataflowInput::FixAndPropagateType(FName InType)
 {
-	check(InType.ToString().StartsWith(Type.ToString()));
+	check(InType.ToString().StartsWith(GetType().ToString()));
 	check(!FDataflowConnection::IsAnyType(InType));
 	
 	if (GetType() != InType)
 	{
-		Type = InType;
+		SetTypeInternal(InType);
 		bHasConcreteType = true;
 
 		// if we have a reroute node propagate through to make sure each reroute segment is properly handled
@@ -199,7 +199,7 @@ TArray< FDataflowInput*> FDataflowOutput::GetConnectedInputs()
 
 bool FDataflowOutput::AddConnection(FDataflowConnection* InOutput)
 {
-	if (Type == InOutput->GetType())
+	if (GetType() == InOutput->GetType())
 	{
 		Connections.Add((FDataflowInput*)InOutput);
 		return true;
@@ -390,12 +390,12 @@ void FDataflowOutput::SetNullValue(UE::Dataflow::FContext& Context) const
 
 void FDataflowOutput::FixAndPropagateType(FName InType)
 {
-	check(InType.ToString().StartsWith(Type.ToString()));
+	check(InType.ToString().StartsWith(GetType().ToString()));
 	check(!FDataflowConnection::IsAnyType(InType));
 
-	if (Type != InType)
+	if (GetType() != InType)
 	{
-		Type = InType;
+		SetTypeInternal(InType);
 		bHasConcreteType = true;
 
 		// if we have a reroute node propagate through to make sure each reroute segment is properly handled

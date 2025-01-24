@@ -582,6 +582,28 @@ void UDataflowEdNode::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+	// some double level template type have unwanted spaces 
+	// now that the dataflow connection are no longer having spaces in their type name we need to fix that up on the pins
+	RemoveSpacesInAllPinTypes();
+#endif
+}
+
+void UDataflowEdNode::RemoveSpacesInAllPinTypes()
+{
+#if WITH_EDITOR
+	for (UEdGraphPin* Pin : this->GetAllPins())
+	{
+		if (Pin)
+		{
+			FString PinTypeString{ Pin->PinType.PinCategory.ToString() };
+			if (PinTypeString.Contains(TEXT(" ")))
+			{
+				PinTypeString.RemoveSpacesInline();
+				Pin->PinType.PinCategory = FName(PinTypeString);
+			}
+		}
+	}
 #endif
 }
 

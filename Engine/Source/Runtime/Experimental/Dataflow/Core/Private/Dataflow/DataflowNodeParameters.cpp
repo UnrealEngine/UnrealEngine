@@ -156,9 +156,7 @@ namespace UE::Dataflow
 				if (Elem.Value && Elem.Value->Property && Elem.Value->Type == FContextCacheElementBase::EType::CacheElementTyped)
 				{
 					FProperty* Property = (FProperty*)Elem.Value->Property;
-					FString ExtendedType;
-					const FString CPPType = Property->GetCPPType(&ExtendedType);
-					FName TypeName(CPPType + ExtendedType);
+					FName TypeName = FDataflowConnection::GetTypeNameFromProperty(Property);
 					FGuid NodeGuid = Elem.Value->NodeGuid;
 					uint32 NodeHash = Elem.Value->NodeHash;
 
