@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowConnectionTypes.h"
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowRenderingFactory.h"
+#include "Dataflow/DataflowMesh.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Field/FieldSystemTypes.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
@@ -17,6 +18,116 @@
 
 namespace UE::Dataflow
 {
+	namespace Private
+	{
+		void RenderDynamicMesh(GeometryCollection::Facades::FRenderingFacade& RenderCollection, 
+			const FString& GeometryGroupName, 
+			const UE::Geometry::FDynamicMesh3& DynamicMesh, 
+			const TArray<TObjectPtr<UMaterialInterface>>& Materials)
+		{
+			const int32 NumVertices = DynamicMesh.VertexCount();
+			const int32 NumTriangles = DynamicMesh.TriangleCount();
+
+			if (NumVertices > 0 && NumTriangles > 0)
+			{
+				// This will contain the valid triangles only
+				TArray<FIntVector> Tris; Tris.Reserve(DynamicMesh.TriangleCount());
+				TArray<int32> MaterialIDs; MaterialIDs.Reserve(DynamicMesh.TriangleCount());
+				const UE::Geometry::FDynamicMeshMaterialAttribute* const MaterialAttribute = DynamicMesh.Attributes()->GetMaterialID();
+
+				// DynamicMesh.TrianglesItr() returns the valid triangles only
+				for (const int32 TriangleID : DynamicMesh.TriangleIndicesItr())
+				{
+					const UE::Geometry::FIndex3i Tri = DynamicMesh.GetTriangle(TriangleID);
+					Tris.Add(FIntVector(Tri.A, Tri.B, Tri.C));
+					if (MaterialAttribute)
+					{
+						MaterialIDs.Add(MaterialAttribute->GetValue(TriangleID));
+					}
+				}
+
+				// This will contain all the vertices (invalid ones too)
+				// Otherwise the IDs need to be remaped
+				TArray<FVector3f> Vertices; Vertices.AddZeroed(DynamicMesh.MaxVertexID());
+
+				// DynamicMesh.VertexIndicesItr() returns the valid vertices only
+				for (int32 VertexID : DynamicMesh.VertexIndicesItr())
+				{
+					Vertices[VertexID] = (FVector3f)DynamicMesh.GetVertex(VertexID);
+				}
+
+				// Add VertexNormal and VertexColor
+				TArray<FVector3f> VertexNormals; VertexNormals.AddUninitialized(Vertices.Num());
+				TArray<FLinearColor> VertexColors; VertexColors.AddUninitialized(Vertices.Num());
+				for (int32 VertexIdx = 0; VertexIdx < VertexNormals.Num(); ++VertexIdx)
+				{
+					// TODO: Get the normal from FDynamicMesh3
+					VertexNormals[VertexIdx] = FVector3f(0.f);
+					VertexColors[VertexIdx] = FLinearColor(FDataflowEditorModule::SurfaceColor);
+				}
+
+				const int32 NumUVLayers = DynamicMesh.Attributes()->NumUVLayers();
+
+				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryGroupName);
+
+				if (MaterialIDs.Num() != Tris.Num() || Materials.IsEmpty() || NumUVLayers == 0)
+				{
+					// No materials.
+					RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+				}
+				else
+				{
+					// GetUVs and materials.
+					// The render facade currently assumes there are no internal uv seams (i.e., each vertex has one UV, instead of wedges). 
+					// This will be the case for meshes that come from SKMs/SMs/Cloth
+					TArray<const UE::Geometry::FDynamicMeshUVOverlay*> UVLayers;
+					UVLayers.SetNumUninitialized(NumUVLayers);
+					for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
+					{
+						UVLayers[Layer] = DynamicMesh.Attributes()->GetUVLayer(Layer);
+					}
+
+					TArray<FVector2f> DefaultUVs;
+					DefaultUVs.SetNumZeroed(NumUVLayers);
+
+					TArray<TArray<FVector2f>> UVs;
+					UVs.Init(DefaultUVs, Vertices.Num()); // RenderFacade->DynamicMesh code expects all vertices to have full UV sets.
+
+					for (const int32 TriangleIndex : DynamicMesh.TriangleIndicesItr())
+					{
+						const UE::Geometry::FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
+
+						for (int32 TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+						{
+							const int32 VertexIndex = Tri[TriangleVertexIndex];
+
+							for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
+							{
+								if (UVLayers[Layer])
+								{
+									UVs[VertexIndex][Layer] = UVLayers[Layer]->GetElementAtVertex(TriangleIndex, VertexIndex);
+								}
+							}
+						}
+					}
+
+					TArray<FString> MaterialPaths;
+					MaterialPaths.Reserve(Materials.Num());
+					for (const TObjectPtr<UMaterialInterface>& Material : Materials)
+					{
+						MaterialPaths.Add(Material ? Material->GetPathName() : "");
+					}
+
+					RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors), MoveTemp(UVs), MoveTemp(MaterialIDs), MoveTemp(MaterialPaths));
+
+				}
+
+				RenderCollection.EndGeometryGroup(GeometryIndex);
+			}
+		}
+
+	}
+
 	void RenderBasicGeometryCollection(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const UE::Dataflow::FGraphRenderingState& State, TArray<FLinearColor>* VertexColorOverride = nullptr)
 	{
 		FManagedArrayCollection Default;
@@ -422,118 +533,49 @@ namespace UE::Dataflow
 				{
 					const UE::Geometry::FDynamicMesh3& DynamicMesh = Mesh->GetMeshRef();
 
-					const int32 NumVertices = DynamicMesh.VertexCount();
-					const int32 NumTriangles = DynamicMesh.TriangleCount();
-
-					if (NumVertices > 0 && NumTriangles > 0)
+					TArray<TObjectPtr<UMaterialInterface>> Materials;
+					if (State.GetRenderOutputs().IsValidIndex(1))
 					{
-						// This will contain the valid triangles only
-						TArray<FIntVector> Tris; Tris.Reserve(DynamicMesh.TriangleCount());
-						TArray<int32> MaterialIDs; MaterialIDs.Reserve(DynamicMesh.TriangleCount());
-						const UE::Geometry::FDynamicMeshMaterialAttribute* const MaterialAttribute = DynamicMesh.Attributes()->GetMaterialID();
-
-						// DynamicMesh.TrianglesItr() returns the valid triangles only
-						for (const int32 TriangleID : DynamicMesh.TriangleIndicesItr())
-						{
-							const UE::Geometry::FIndex3i Tri = DynamicMesh.GetTriangle(TriangleID);
-							Tris.Add(FIntVector(Tri.A, Tri.B, Tri.C));
-							if (MaterialAttribute)
-							{
-								MaterialIDs.Add(MaterialAttribute->GetValue(TriangleID));
-							}
-						}
-
-						// This will contain all the vertices (invalid ones too)
-						// Otherwise the IDs need to be remaped
-						TArray<FVector3f> Vertices; Vertices.AddZeroed(DynamicMesh.MaxVertexID());
-
-						// DynamicMesh.VertexIndicesItr() returns the valid vertices only
-						for (int32 VertexID : DynamicMesh.VertexIndicesItr())
-						{
-							Vertices[VertexID] = (FVector3f)DynamicMesh.GetVertex(VertexID);
-						}
-
-						// Add VertexNormal and VertexColor
-						TArray<FVector3f> VertexNormals; VertexNormals.AddUninitialized(Vertices.Num());
-						TArray<FLinearColor> VertexColors; VertexColors.AddUninitialized(Vertices.Num());
-						for (int32 VertexIdx = 0; VertexIdx < VertexNormals.Num(); ++VertexIdx)
-						{
-							// TODO: Get the normal from FDynamicMesh3
-							VertexNormals[VertexIdx] = FVector3f(0.f);
-							VertexColors[VertexIdx] = FLinearColor(FDataflowEditorModule::SurfaceColor);
-						}
-
-						// See if we have materials to render.
-						TArray<TObjectPtr<UMaterialInterface>> Materials;
-						if (State.GetRenderOutputs().IsValidIndex(1))
-						{
-							TArray<TObjectPtr<UMaterialInterface>> MaterialsDefault;
-							Materials = State.GetValue<TArray<TObjectPtr<UMaterialInterface>>>(State.GetRenderOutputs()[1], MaterialsDefault);
-						}
-
-						const int32 NumUVLayers = DynamicMesh.Attributes()->NumUVLayers();
-
-						const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
-
-						if (MaterialIDs.Num() != Tris.Num() || Materials.IsEmpty() || NumUVLayers == 0)
-						{
-							// No materials.
-							RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
-						}
-						else
-						{
-							// GetUVs and materials.
-							// The render facade currently assumes there are no internal uv seams (i.e., each vertex has one UV, instead of wedges). 
-							// This will be the case for meshes that come from SKMs/SMs/Cloth
-							TArray<const UE::Geometry::FDynamicMeshUVOverlay*> UVLayers;
-							UVLayers.SetNumUninitialized(NumUVLayers);
-							for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
-							{
-								UVLayers[Layer] = DynamicMesh.Attributes()->GetUVLayer(Layer);
-							}
-
-							TArray<FVector2f> DefaultUVs;
-							DefaultUVs.SetNumZeroed(NumUVLayers);
-
-							TArray<TArray<FVector2f>> UVs;
-							UVs.Init(DefaultUVs, Vertices.Num()); // RenderFacade->DynamicMesh code expects all vertices to have full UV sets.
-
-							for (const int32 TriangleIndex : DynamicMesh.TriangleIndicesItr())
-							{
-								const UE::Geometry::FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
-
-								for (int32 TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
-								{
-									const int32 VertexIndex = Tri[TriangleVertexIndex];
-
-									for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
-									{
-										if (UVLayers[Layer])
-										{
-											UVs[VertexIndex][Layer] = UVLayers[Layer]->GetElementAtVertex(TriangleIndex, VertexIndex);
-										}
-									}
-								}
-							}
-
-							TArray<FString> MaterialPaths;
-							MaterialPaths.Reserve(Materials.Num());
-							for (const TObjectPtr<UMaterialInterface>& Material : Materials)
-							{
-								MaterialPaths.Add(Material ? Material->GetPathName() : "");
-							}
-
-							RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors), MoveTemp(UVs), MoveTemp(MaterialIDs), MoveTemp(MaterialPaths));
-
-						}
-
-						RenderCollection.EndGeometryGroup(GeometryIndex);
+						TArray<TObjectPtr<UMaterialInterface>> MaterialsDefault;
+						Materials = State.GetValue<TArray<TObjectPtr<UMaterialInterface>>>(State.GetRenderOutputs()[1], MaterialsDefault);
 					}
+
+					Private::RenderDynamicMesh(RenderCollection, State.GetGuid().ToString(), DynamicMesh, Materials);
 				}
 			}
 		}
 	};
 
+
+	class FDataflowMeshSurfaceRenderCallbacks : public FRenderingFactory::ICallbackInterface
+	{
+		virtual UE::Dataflow::FRenderKey GetRenderKey() const override
+		{
+			return { "SurfaceRender", FName("UDataflowMesh") };
+		}
+
+		virtual bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const override
+		{
+			return (ViewMode.GetName() == FDataflowConstruction3DViewMode::Name);
+		}
+
+		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const FGraphRenderingState& State) override
+		{
+			if (State.GetRenderOutputs().Num())
+			{
+				FName PrimaryOutput = State.GetRenderOutputs()[0];
+
+				TObjectPtr<UDataflowMesh> Default;
+				if (const TObjectPtr<UDataflowMesh> Mesh = State.GetValue(PrimaryOutput, Default))
+				{
+					if (const UE::Geometry::FDynamicMesh3* const DynamicMesh = Mesh->GetDynamicMesh())
+					{
+						Private::RenderDynamicMesh(RenderCollection, State.GetGuid().ToString(), *DynamicMesh, Mesh->GetMaterials());
+					}
+				}
+			}
+		}
+	};
 
 	class FBoxSurfaceRenderCallbacks : public FRenderingFactory::ICallbackInterface
 	{
@@ -824,6 +866,7 @@ namespace UE::Dataflow
 		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FGeometryCollectionSurfaceRenderCallbacks>());
 		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FGeometryCollectionSurfaceWeightsRenderCallbacks>());
 		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FDynamicMesh3SurfaceRenderCallbacks>());
+		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FDataflowMeshSurfaceRenderCallbacks>());
 		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FBoxSurfaceRenderCallbacks>());
 		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FSphereSurfaceRenderCallbacks>());
 		FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FPointRenderCallbacks>());

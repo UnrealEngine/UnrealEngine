@@ -50,6 +50,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshAppendDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMeshAppendDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSplitDataflowMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCopyToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToMeshDataflowNode);
@@ -315,6 +318,140 @@ void FMeshAppendDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 		SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
 	}
 }
+
+FDataflowMeshAppendDataflowNode::FDataflowMeshAppendDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterOutputConnection(&Mesh, &Mesh);
+	RegisterInputConnection(&AppendMesh);
+}
+
+void FDataflowMeshAppendDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDataflowMesh> NewMesh = NewObject<UDataflowMesh>();
+
+		if (const UDataflowMesh* const DataflowMesh1 = GetValue(Context, &Mesh))
+		{
+			if (const UDataflowMesh* const DataflowMesh2 = GetValue(Context, &AppendMesh))
+			{
+				if (const UE::Geometry::FDynamicMesh3* const DynamicMesh1 = DataflowMesh1->GetDynamicMesh())
+				{
+					if (const UE::Geometry::FDynamicMesh3* const DynamicMesh2 = DataflowMesh2->GetDynamicMesh())
+					{
+						if (DynamicMesh1->VertexCount() > 0 && DynamicMesh2->VertexCount() > 0)
+						{
+							UE::Geometry::FDynamicMesh3 ResultDynamicMesh;
+							UE::Geometry::FDynamicMeshEditor MeshEditor(&ResultDynamicMesh);
+							ResultDynamicMesh.EnableAttributes();
+							ResultDynamicMesh.Attributes()->EnableMaterialID();
+
+							UE::Geometry::FMeshIndexMappings IndexMaps1;
+							MeshEditor.AppendMesh(DynamicMesh1, IndexMaps1);
+
+							UE::Geometry::FMeshIndexMappings IndexMaps2;
+							MeshEditor.AppendMesh(DynamicMesh2, IndexMaps2);
+
+							// Reindex material IDs
+							if (DynamicMesh1->HasAttributes() && DynamicMesh1->Attributes()->HasMaterialID() && DynamicMesh2->HasAttributes() && DynamicMesh2->Attributes()->HasMaterialID())
+							{
+								const int32 MaterialIDOffset = DataflowMesh1->GetMaterials().Num();
+
+								for (const int32 Mesh2TriangleIndex : DynamicMesh2->TriangleIndicesItr())
+								{
+									int32 InputMaterialID;
+									DynamicMesh2->Attributes()->GetMaterialID()->GetValue(Mesh2TriangleIndex, &InputMaterialID);
+
+									const int32 NewTriangleIndex = IndexMaps2.GetNewTriangle(Mesh2TriangleIndex);
+									ResultDynamicMesh.Attributes()->GetMaterialID()->SetValue(NewTriangleIndex, MaterialIDOffset + InputMaterialID);
+								}
+							}
+
+							NewMesh->SetDynamicMesh(MoveTemp(ResultDynamicMesh));
+						}
+						else if (DynamicMesh1->VertexCount() > 0)
+						{
+							NewMesh->SetDynamicMesh(*DynamicMesh1);
+						}
+						else if (DynamicMesh2->VertexCount() > 0)
+						{
+							NewMesh->SetDynamicMesh(*DynamicMesh2);
+						}
+					}
+				}	// end if DynamicMesh1
+
+				// Materials
+				NewMesh->AddMaterials(DataflowMesh1->GetMaterials());
+				NewMesh->AddMaterials(DataflowMesh2->GetMaterials());
+			}
+		}
+
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+FMakeDataflowMeshDataflowNode::FMakeDataflowMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&InMesh);
+	RegisterInputConnection(&InMaterials);
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDataflowMesh> NewMesh = NewObject<UDataflowMesh>();
+		
+		if (UDynamicMesh* const InUDynamicMesh = GetValue(Context, &InMesh))
+		{
+			InUDynamicMesh->ProcessMesh([NewMesh](const UE::Geometry::FDynamicMesh3& InFDynamicMesh)
+			{
+				NewMesh->SetDynamicMesh(InFDynamicMesh);
+			});
+		}
+
+		TArray<TObjectPtr<UMaterialInterface>> MaterialArray = GetValue(Context, &InMaterials);
+		NewMesh->SetMaterials(MoveTemp(MaterialArray));
+
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+FSplitDataflowMeshDataflowNode::FSplitDataflowMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&InMesh);
+	RegisterOutputConnection(&Mesh);
+	RegisterOutputConnection(&MaterialArray);
+}
+
+void FSplitDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	if (Out->IsA(&Mesh))
+	{
+		if (const UDataflowMesh* const InDataflowMesh = GetValue(Context, &InMesh))
+		{
+			NewMesh->SetMesh(InDataflowMesh->GetDynamicMeshRef());
+		}
+		SetValue(Context, NewMesh, &Mesh);
+	}
+	else if (Out->IsA(&MaterialArray))
+	{
+		if (UDataflowMesh* const InDataflowMesh = GetValue(Context, &InMesh))
+		{
+			Materials = InDataflowMesh->GetMaterials();
+		}
+		SetValue(Context, Materials, &MaterialArray);
+	}
+}
+
 
 void FMeshCopyToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {

@@ -3,11 +3,14 @@
 #include "MeshResizing/RBFInterpolation.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
-#include "UDynamicMesh.h"
 #include "DynamicMeshEditor.h"
+#include "UDynamicMesh.h"
+#include "Dataflow/DataflowMesh.h"
 #include "Materials/MaterialInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshWarpNode)
+
+using UE::Geometry::FDynamicMesh3;
 
 namespace  UE::MeshResizing::Private
 {
@@ -17,8 +20,6 @@ namespace  UE::MeshResizing::Private
 		const FDynamicMesh3& TargetMesh,
 		float Alpha)
 	{
-		using namespace UE::Geometry;
-
 		OutMesh.Copy(SourceMesh);
 
 		ensure(SourceMesh.VertexCount() == TargetMesh.VertexCount());
@@ -80,14 +81,13 @@ namespace  UE::MeshResizing::Private
 		{
 			if (EmbeddingInfo[VertexIndex].ClosestTriangle != INDEX_NONE)
 			{
-				const FVector3d Normal = SourceMesh.GetTriNormal(EmbeddingInfo[VertexIndex].ClosestTriangle);
+				const FVector3d Normal = TargetMesh.GetTriNormal(EmbeddingInfo[VertexIndex].ClosestTriangle);
 				FVector3d TriPointA, TriPointB, TriPointC;
 				TargetMesh.GetTriVertices(EmbeddingInfo[VertexIndex].ClosestTriangle, TriPointA, TriPointB, TriPointC);
 
 				const FVector4d& Weights = EmbeddingInfo[VertexIndex].Weights;
 				const FVector PointOnPlane = Weights[0] * TriPointA + Weights[1] * TriPointB + Weights[2] * TriPointC;
-				const FVector3d CurrentVertexPosition = ResizedMesh.GetVertex(VertexIndex);
-				const FVector FinalPoint = (1.0 - Alpha) * CurrentVertexPosition + Alpha * (PointOnPlane + Weights[3] * Normal);
+				const FVector FinalPoint = PointOnPlane + Weights[3] * Normal;
 
 				ResizedMesh.SetVertex(VertexIndex, FinalPoint);
 			}
@@ -120,64 +120,55 @@ FMeshWarpNode::FMeshWarpNode(const UE::Dataflow::FNodeParameters& InParam, FGuid
 	FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&MeshToResize);
-	RegisterInputConnection(&MeshToResizeMaterialArray);
 	RegisterInputConnection(&SourceMesh);
 	RegisterInputConnection(&TargetMesh);
 
 	RegisterOutputConnection(&BlendedTargetMesh);
 	RegisterOutputConnection(&ResizedMesh);
-	RegisterOutputConnection(&MaterialArray);
 }
 
 void FMeshWarpNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	using namespace UE::Geometry;
 
-	TObjectPtr<UDynamicMesh> OutResizedMesh = NewObject<UDynamicMesh>();
-	TObjectPtr<UDynamicMesh> OutBlendedTargetMesh = NewObject<UDynamicMesh>();
-	TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
+	TObjectPtr<UDataflowMesh> OutResizedMesh = NewObject<UDataflowMesh>();
+	TObjectPtr<UDataflowMesh> OutBlendedTargetMesh = NewObject<UDataflowMesh>();
 
-	if (TObjectPtr<UDynamicMesh> InMeshToResize = GetValue(Context, &MeshToResize))
+	if (TObjectPtr<UDataflowMesh> InMeshToResize = GetValue(Context, &MeshToResize))
 	{
-		if (TObjectPtr<UDynamicMesh> InSourceUMesh = GetValue(Context, &SourceMesh))
+		if (TObjectPtr<UDataflowMesh> InSourceMesh = GetValue(Context, &SourceMesh))
 		{
-			if(const FDynamicMesh3* const InSourceMesh = InSourceUMesh->GetMeshPtr())
+			if (TObjectPtr<UDataflowMesh> InTargetMesh = GetValue(Context, &TargetMesh))
 			{
-				if (TObjectPtr<UDynamicMesh> InTargetUMesh = GetValue(Context, &TargetMesh))
+				if (InMeshToResize->GetDynamicMesh() && InSourceMesh->GetDynamicMesh() && InTargetMesh->GetDynamicMesh())
 				{
-					if (const FDynamicMesh3* const InTargetMesh = InTargetUMesh->GetMeshPtr())
+					FDynamicMesh3 BlendedTargetFMesh;
+					UE::MeshResizing::Private::BlendMesh(BlendedTargetFMesh, InSourceMesh->GetDynamicMeshRef(), InTargetMesh->GetDynamicMeshRef(), Alpha);
+
+					FDynamicMesh3 ResizeMesh;
+					ResizeMesh.Copy(InMeshToResize->GetDynamicMeshRef());
+					switch (WarpMethod)
 					{
-						FDynamicMesh3 BlendedTargetFMesh;
-						UE::MeshResizing::Private::BlendMesh(BlendedTargetFMesh, *InSourceMesh, *InTargetMesh, Alpha);
-
-						FDynamicMesh3 ResizeMesh;
-						ResizeMesh.Copy(InMeshToResize->GetMeshRef());
-						switch (WarpMethod)
-						{
-						case EMeshResizingWarpMethod::RBFInterpolate:
-							UE::MeshResizing::Private::ApplyRefitToMesh_RBFInterpolate(ResizeMesh, *InSourceMesh, BlendedTargetFMesh, NumInterpolationPoints);
-							break;
-						case EMeshResizingWarpMethod::WrapDeform:
-						default:
-							UE::MeshResizing::Private::ApplyRefitToMesh_WrapDeform(ResizeMesh, *InSourceMesh, BlendedTargetFMesh, 1.0f);
-							break;
-						}
-
-						OutBlendedTargetMesh->SetMesh(MoveTemp(BlendedTargetFMesh));
-						OutResizedMesh->SetMesh(MoveTemp(ResizeMesh));
-
-						if (IsConnected(&MeshToResizeMaterialArray))
-						{
-							OutMaterials = GetValue(Context, &MeshToResizeMaterialArray);
-						}
+					case EMeshResizingWarpMethod::RBFInterpolate:
+						UE::MeshResizing::Private::ApplyRefitToMesh_RBFInterpolate(ResizeMesh, InSourceMesh->GetDynamicMeshRef(), BlendedTargetFMesh, NumInterpolationPoints);
+						break;
+					case EMeshResizingWarpMethod::WrapDeform:
+					default:
+						UE::MeshResizing::Private::ApplyRefitToMesh_WrapDeform(ResizeMesh, InSourceMesh->GetDynamicMeshRef(), BlendedTargetFMesh, 1.0f);
+						break;
 					}
+
+					OutBlendedTargetMesh->SetDynamicMesh(MoveTemp(BlendedTargetFMesh));
+					OutResizedMesh->SetDynamicMesh(MoveTemp(ResizeMesh));
 				}
+
+				OutBlendedTargetMesh->SetMaterials(InTargetMesh->GetMaterials());
+				OutResizedMesh->SetMaterials(InMeshToResize->GetMaterials());
 			}
 		}
 	}
 
 	SetValue(Context, MoveTemp(OutResizedMesh), &ResizedMesh);
 	SetValue(Context, MoveTemp(OutBlendedTargetMesh), &BlendedTargetMesh);
-	SetValue(Context, MoveTemp(OutMaterials), &MaterialArray);
 }
 
