@@ -341,10 +341,12 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 								Node->SetEnabledState(DataflowNode->IsActive(bCheckIsActiveFlagOnly) ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
 							}
 						}
-						// Invalidate the node and reset the editor timestamp
-						DataflowNode->Invalidate();
-						OutLastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
-
+						if (DataflowNode->ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent))
+						{
+							// Invalidate the node and reset the editor timestamp
+							DataflowNode->Invalidate();
+							OutLastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
+						}
 						if (Context.IsValid())
 						{
 							DataflowNode->OnPropertyChanged(*Context, InPropertyChangedEvent);
