@@ -392,6 +392,36 @@ void UMeshPaintMode::BindCommands()
 	CommandList->MapAction(Commands.NextTexture, FUIAction(
 		FExecuteAction::CreateUObject(this, &UMeshPaintMode::CycleTextures, 1),
 		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanCycleTextures)));
+
+	CommandList->MapAction(Commands.IncreaseBrushRadius, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ChangeBrushRadius, 1),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanChangeBrush),
+		EUIActionRepeatMode::RepeatEnabled));
+	
+	CommandList->MapAction(Commands.DecreaseBrushRadius, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ChangeBrushRadius, -1),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanChangeBrush),
+		EUIActionRepeatMode::RepeatEnabled));
+
+	CommandList->MapAction(Commands.IncreaseBrushStrength, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ChangeBrushStrength, 1),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanChangeBrush),
+		EUIActionRepeatMode::RepeatEnabled));
+	
+	CommandList->MapAction(Commands.DecreaseBrushStrength, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ChangeBrushStrength, -1),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanChangeBrush),
+		EUIActionRepeatMode::RepeatEnabled));
+
+	CommandList->MapAction(Commands.IncreaseBrushFalloff, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ChangeBrushFalloff, 1),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanChangeBrush),
+		EUIActionRepeatMode::RepeatEnabled));
+
+	CommandList->MapAction(Commands.DecreaseBrushFalloff, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ChangeBrushFalloff, -1),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanChangeBrush),
+		EUIActionRepeatMode::RepeatEnabled));
 }
 
 void UMeshPaintMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
@@ -948,6 +978,60 @@ bool UMeshPaintMode::CanCycleTextures() const
 {
 	UMeshTextureAssetPaintingTool* TexturePaintingTool = Cast<UMeshTextureAssetPaintingTool>(GetToolManager()->GetActiveTool(EToolSide::Left));
 	return TexturePaintingTool != nullptr;
+}
+
+void UMeshPaintMode::ChangeBrushRadius(int32 Direction)
+{
+	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushRadius", "Changed Brush Radius"));
+		if (Direction > 0)
+		{
+			Tool->IncreaseBrushSizeAction();
+		}
+		else
+		{
+			Tool->DecreaseBrushSizeAction();
+		}
+	}
+}
+
+void UMeshPaintMode::ChangeBrushStrength(int32 Direction)
+{
+	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushStrength", "Changed Brush Strength"));
+		if (Direction > 0)
+		{
+			Tool->IncreaseBrushStrengthAction();
+		}
+		else
+		{
+			Tool->DecreaseBrushStrengthAction();
+		}
+	}
+}
+
+void UMeshPaintMode::ChangeBrushFalloff(int32 Direction)
+{
+	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushFalloff", "Changed Brush Falloff"));
+		if (Direction > 0)
+		{
+			Tool->IncreaseBrushFalloffAction();
+		}
+		else
+		{
+			Tool->DecreaseBrushFalloffAction();
+		}
+	}
+}
+
+bool UMeshPaintMode::CanChangeBrush() const
+{
+	UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left));
+	return Tool != nullptr;
 }
 
 void UMeshPaintMode::ActivateDefaultTool()

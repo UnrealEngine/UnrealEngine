@@ -62,6 +62,13 @@ public:
 	TSharedPtr<FUICommandInfo> PreviousTexture;
 	TSharedPtr<FUICommandInfo> NextTexture;
 
+	TSharedPtr<FUICommandInfo> IncreaseBrushRadius;
+	TSharedPtr<FUICommandInfo> DecreaseBrushRadius;
+	TSharedPtr<FUICommandInfo> IncreaseBrushStrength;
+	TSharedPtr<FUICommandInfo> DecreaseBrushStrength;
+	TSharedPtr<FUICommandInfo> IncreaseBrushFalloff;
+	TSharedPtr<FUICommandInfo> DecreaseBrushFalloff;
+
 	TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> Commands;
 };
 

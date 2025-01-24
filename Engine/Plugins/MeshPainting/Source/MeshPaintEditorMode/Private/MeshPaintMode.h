@@ -142,6 +142,10 @@ protected:
 	bool CanCycleMeshLODs() const;
 	void CycleTextures(int32 Direction);
 	bool CanCycleTextures() const;
+	void ChangeBrushRadius(int32 Direction);
+	void ChangeBrushStrength(int32 Direction);
+	void ChangeBrushFalloff(int32 Direction);
+	bool CanChangeBrush() const;
 	// End command bindings
 
 protected:
