@@ -19,7 +19,7 @@
 struct FSlateColor;
 
 /** Themes are only allowed in the editor or standalone tools */
-#define ALLOW_THEMES WITH_EDITOR || IS_PROGRAM
+#define ALLOW_THEMES (WITH_EDITOR || IS_PROGRAM)
 
 // HEX Colors from sRGB Color space
 #define COLOR( HexValue ) FLinearColor::FromSRGBColor(FColor::FromHex(HexValue))
