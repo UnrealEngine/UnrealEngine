@@ -8,8 +8,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/TraitEventRaising.h"
 
-DEFINE_STAT(STAT_AnimNext_UpdateGraph);
-
 namespace UE::AnimNext
 {
 	namespace Private
@@ -476,7 +474,7 @@ namespace UE::AnimNext
 
 	void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_AnimNext_UpdateGraph);
+		SCOPED_NAMED_EVENT(AnimNext_UpdateGraph, FColor::Orange);
 		
 		if (!GraphInstance.IsValid())
 		{

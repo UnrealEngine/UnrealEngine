@@ -10,8 +10,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNext_LODPose.h"
 
-DEFINE_STAT(STAT_AnimNext_EvaluateGraph);
-
 namespace UE::AnimNext
 {
 	FEvaluateTraversalContext::FEvaluateTraversalContext(FEvaluationProgram& InEvaluationProgram)
@@ -99,7 +97,7 @@ namespace UE::AnimNext
 
 	FEvaluationProgram EvaluateGraph(const FWeakTraitPtr& GraphRootPtr)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_AnimNext_EvaluateGraph);
+		SCOPED_NAMED_EVENT(AnimNext_EvaluateGraph, FColor::Orange);
 		
 		FEvaluationProgram EvaluationProgram;
 

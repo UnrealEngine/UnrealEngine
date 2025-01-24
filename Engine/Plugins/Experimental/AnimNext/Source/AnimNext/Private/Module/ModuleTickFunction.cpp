@@ -15,8 +15,6 @@
 #include "TraitCore/TraitEventList.h"
 #include "Module/ModuleGuard.h"
 
-DEFINE_STAT(STAT_AnimNext_Module_EventTick);
-DEFINE_STAT(STAT_AnimNext_Module_EndTick);
 
 namespace UE::AnimNext
 {
@@ -28,7 +26,7 @@ void FModuleEndTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, E
 
 void FModuleEndTickFunction::Run(float DeltaTime)
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EndTick);
+	SCOPED_NAMED_EVENT(AnimNext_Module_EndTick, FColor::Orange);
 
 	FModuleWriteGuard Guard(ModuleInstance);
 
@@ -117,7 +115,7 @@ void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType,
 
 void FModuleEventTickFunction::Run(float InDeltaTime)
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EventTick);
+	SCOPED_NAMED_EVENT(AnimNext_Module_EventTick, FColor::Orange);
 
 	FModuleWriteGuard Guard(ModuleInstance);
 

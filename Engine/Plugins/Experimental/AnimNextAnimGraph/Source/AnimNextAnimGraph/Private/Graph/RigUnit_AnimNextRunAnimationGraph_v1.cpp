@@ -14,11 +14,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v1)
 
-DEFINE_STAT(STAT_AnimNext_Run_Graph);
 
 FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Run_Graph);
+	SCOPED_NAMED_EVENT(AnimNext_Run_Graph_V1, FColor::Orange);
 
 	using namespace UE::AnimNext;
 

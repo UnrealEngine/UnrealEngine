@@ -20,7 +20,7 @@
 
 FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Run_Graph);
+	SCOPED_NAMED_EVENT(AnimNext_Run_Graph_V2, FColor::Orange);
 
 	using namespace UE::AnimNext;
 
