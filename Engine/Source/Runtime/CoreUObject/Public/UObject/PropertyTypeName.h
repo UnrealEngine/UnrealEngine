@@ -10,6 +10,7 @@
 #define UE_API COREUOBJECT_API
 
 class FArchive;
+class FProperty;
 class FStructuredArchiveSlot;
 class UField;
 struct FGuid;
@@ -44,6 +45,10 @@ struct FPropertyTypeNameNode
 class FPropertyTypeName
 {
 public:
+	FPropertyTypeName() = default;
+
+	UE_API explicit FPropertyTypeName(const FProperty* Property);
+
 	inline bool IsEmpty() const
 	{
 		return Index == 0;

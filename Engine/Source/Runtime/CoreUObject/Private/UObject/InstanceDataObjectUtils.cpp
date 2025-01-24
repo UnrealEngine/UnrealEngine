@@ -5,6 +5,7 @@
 #if WITH_EDITORONLY_DATA
 
 #include "HAL/IConsoleManager.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ReverseIterate.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
@@ -20,6 +21,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectAnnotation.h"
 #include "VerseVM/VVMVerseClass.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataObject, Log, VeryVerbose);
 
 // Implemented in Class.cpp
 int32 CalculatePropertyIndex(const UStruct* Struct, const FProperty* Property, int32 ArrayIndex);
@@ -216,7 +219,7 @@ uint32 UInstanceDataObjectStruct::GetStructTypeHash(const void* Src) const
 				BoolHash.Hash(BoolProperty->GetPropertyValue_InContainer(Src, I));
 			}
 		}
-		else if (ensure(It->HasAllPropertyFlags(CPF_HasGetValueTypeHash)))
+		else if (It->HasAllPropertyFlags(CPF_HasGetValueTypeHash))
 		{
 			for (int32 I = 0; I < It->ArrayDim; ++I)
 			{
@@ -226,6 +229,9 @@ uint32 UInstanceDataObjectStruct::GetStructTypeHash(const void* Src) const
 		}
 		else
 		{
+			UE_LOGFMT(LogInstanceDataObject, Warning,
+				"Struct {StructType} contains property {PropertyName} of type {PropertyType} that is missing GetValueTypeHash.",
+				UE::FAssetLog(this), It->GetFName(), WriteToString<128>(UE::FPropertyTypeName(*It)));
 			ValueHash = HashCombineFast(ValueHash, It->ArrayDim);
 		}
 	}
@@ -715,12 +721,7 @@ namespace UE
 
 				FField::CopyMetaData(TemplateProperty, SuperProperty);
 
-				FPropertyTypeName Type;
-				{
-					FPropertyTypeNameBuilder TypeBuilder;
-					TemplateProperty->SaveTypeName(TypeBuilder);
-					Type = TypeBuilder.Build();
-				}
+				FPropertyTypeName Type(TemplateProperty);
 
 				// Find the sub-tree containing unknown properties for this template property.
 				const FPropertyPathNameTree* SubTree = nullptr;

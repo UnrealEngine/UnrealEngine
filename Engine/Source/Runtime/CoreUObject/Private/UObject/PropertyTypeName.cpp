@@ -4,6 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -11,7 +12,7 @@
 #include "Misc/StringBuilder.h"
 #include "String/Find.h"
 #include "UObject/Class.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "UObject/UnrealType.h"
 
 namespace UE
 {
@@ -249,6 +250,16 @@ FPropertyTypeNameNode* FPropertyTypeNameTable::AllocateBlock(int32 BlockIndex)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FPropertyTypeName::FPropertyTypeName(const FProperty* Property)
+	: FPropertyTypeName([](const FProperty* P)
+	{
+		FPropertyTypeNameBuilder Builder;
+		P->SaveTypeName(Builder);
+		return Builder.Build();
+	}(Property))
+{
+}
 
 FName FPropertyTypeName::GetName() const
 {
