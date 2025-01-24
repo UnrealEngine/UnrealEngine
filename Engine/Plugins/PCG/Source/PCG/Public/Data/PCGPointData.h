@@ -130,7 +130,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	virtual int32 GetNumPoints() const override { return Points.Num(); }
 
-	virtual void SetNumPoints(int32 InNumPoints) override { Points.SetNum(InNumPoints); }
+	virtual void SetNumPoints(int32 InNumPoints) override;
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	bool IsEmpty() const { return Points.IsEmpty(); }

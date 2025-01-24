@@ -145,6 +145,9 @@ public:
 	bool DebugDisplay(FPCGContext* Context) const;
 #endif
 
+	/** Performs some input conversions if element doesn't support it. Called in PrepareData but available for proxy nodes */
+	bool ConvertInputsIfNeeded(FPCGContext* Context) const;
+
 protected:
 	/** This function will be called once and once only, at the beginning of an execution */
 	void PreExecute(FPCGContext* Context) const;

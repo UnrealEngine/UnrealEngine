@@ -193,7 +193,12 @@ void UPCGPointArrayData::SetNumPoints(int32 InNumPoints)
 	{
 		FlattenPropertiesIfNeeded();
 	}
-	PointArray.SetNumPoints(InNumPoints);
+
+	if (InNumPoints != PointArray.GetNumPoints())
+	{
+		PointArray.SetNumPoints(InNumPoints);
+		DirtyCache();
+	}
 }
 
 void UPCGPointArrayData::AllocateProperties(EPCGPointNativeProperties Properties)

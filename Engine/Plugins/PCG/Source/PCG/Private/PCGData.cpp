@@ -7,7 +7,7 @@
 #include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGUnionData.h"
 
@@ -466,8 +466,8 @@ int32 FPCGDataCollection::StripEmptyPointData()
 {
 	return TaggedData.RemoveAll([](const FPCGTaggedData& Data)
 	{
-		const UPCGPointData* PointData = Cast<UPCGPointData>(Data.Data);
-		return PointData && PointData->GetPoints().IsEmpty();
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Data.Data);
+		return PointData && PointData->GetNumPoints() == 0;
 	});
 }
 

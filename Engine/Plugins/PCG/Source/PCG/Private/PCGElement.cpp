@@ -7,6 +7,8 @@
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGHelpers.h"
@@ -34,6 +36,11 @@ static TAutoConsoleVariable<bool> CVarPCGShouldVerifyIfOutputsAreUsedMultipleTim
 	TEXT("pcg.ShouldVerifyIfOutputsAreUsedMultipleTimes"),
 	true,
 	TEXT("Add small computation at the end of each node to detect if the data is used multiple times. Necessary for data stealing."));
+
+static TAutoConsoleVariable<bool> CVarPCGEnablePointArrayDataToPointDataConversionWarnings(
+	TEXT("pcg.EnablePointArrayDataToPointDataConversionWarnings"),
+	false,
+	TEXT("Warn about input conversions from PointArrayData to PointData so that code that needs to be updated is identified."));
 
 #if WITH_EDITOR
 #define PCG_ELEMENT_EXECUTION_BREAKPOINT() \
@@ -364,6 +371,16 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 
 bool IPCGElement::PrepareData(FPCGContext* Context) const
 {
+	if (!ConvertInputsIfNeeded(Context))
+	{
+		return false;
+	}
+	
+	return PrepareDataInternal(Context);
+}
+
+bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
+{
 	if (!SupportsGPUResidentData(Context))
 	{
 		bool bHasPendingReadbacks = false;
@@ -414,6 +431,8 @@ bool IPCGElement::PrepareData(FPCGContext* Context) const
 
 	if (!SupportsBasePointDataInputs(Context))
 	{
+		bool bDataWasConverted = false;
+
 		for (FPCGTaggedData& Data : Context->InputData.TaggedData)
 		{
 			if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Data.Data))
@@ -422,12 +441,18 @@ bool IPCGElement::PrepareData(FPCGContext* Context) const
 				if (!BasePointData->IsA<UPCGPointData>())
 				{
 					Data.Data = BasePointData->ToPointData(Context);
+					bDataWasConverted = true;
 				}
 			}
 		}
+
+		if (bDataWasConverted && CVarPCGEnablePointArrayDataToPointDataConversionWarnings.GetValueOnAnyThread())
+		{
+			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("UnsupportedPointArrayData", "ToPointData was called on inputs of node '{0}'. Consider implementing support for UPCGBasePointData (IPCGElement::SupportsBasePointDataInputs)."), FText::FromString(Context->GetOriginalSettings<UPCGSettings>()->GetName())));
+		}
 	}
 
-	return PrepareDataInternal(Context);
+	return true;
 }
 
 bool IPCGElement::PrepareDataInternal(FPCGContext* Context) const
@@ -927,16 +952,17 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 
 				if (CVarPCGValidatePointMetadata.GetValueOnAnyThread())
 				{
-					if (const UPCGPointData* PointData = Cast<UPCGPointData>(TaggedData.Data))
+					if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(TaggedData.Data))
 					{
-						const TArray<FPCGPoint>& NewPoints = PointData->GetPoints();
 						const int32 MaxMetadataEntry = PointData->Metadata ? PointData->Metadata->GetItemCountForChild() : 0;
 
 						bool bHasError = false;
 
-						for(int32 PointIndex = 0; PointIndex < NewPoints.Num() && !bHasError; ++PointIndex)
+						const TConstPCGValueRange<int64> MetadataEntryRange = PointData->GetConstMetadataEntryValueRange();
+
+						for(int32 PointIndex = 0; PointIndex < MetadataEntryRange.Num() && !bHasError; ++PointIndex)
 						{
-							bHasError |= (NewPoints[PointIndex].MetadataEntry >= MaxMetadataEntry);
+							bHasError |= (MetadataEntryRange[PointIndex] >= MaxMetadataEntry);
 						}
 
 						if (bHasError)

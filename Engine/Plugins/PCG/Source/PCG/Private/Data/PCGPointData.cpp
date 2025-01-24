@@ -314,6 +314,15 @@ void UPCGPointData::SetPoints(const TArray<FPCGPoint>& InPoints)
 	GetMutablePoints() = InPoints;
 }
 
+void UPCGPointData::SetNumPoints(int32 InNumPoints)
+{ 
+	if (Points.Num() != InNumPoints)
+	{
+		Points.SetNum(InNumPoints);
+		DirtyCache();
+	}
+}
+
 FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 {
 	// This check has an overhead but this method is blueprint callable and we want to avoid crashing

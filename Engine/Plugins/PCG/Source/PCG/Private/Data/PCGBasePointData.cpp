@@ -220,17 +220,78 @@ namespace PCGBasePointData
 		UPCGBasePointData* PointData = nullptr;
 	};
 
+	template<typename T> 
+	bool GetRange(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys, const auto& Range)
+	{
+		TArray<int32> KeyIndices;
+		bool bContiguous = false;
+		if (!Keys.GetKeyIndices(StartIndex, OutValues.Num(), KeyIndices, bContiguous))
+		{
+			return false;
+		}
+
+		if (bContiguous)
+		{
+			for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
+			{
+				OutValues[OutIndex] = static_cast<T>(Range[StartIndex + OutIndex]);
+			}
+		}
+		else
+		{
+			for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
+			{
+				OutValues[OutIndex] = static_cast<T>(Range[KeyIndices[OutIndex]]);
+			}
+		}
+
+		return true;
+	}
+
 	template <typename T, typename R = T>
-	class FPCGNativePointPropertyAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T,R>>
+	class FPCGNativePointPropertyConstAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyConstAccessor<T,R>>
 	{
 	public:
 		using Type = T;
-		using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T,R>>;
+		using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyConstAccessor<T,R>>;
 
-		FPCGNativePointPropertyAccessor(const UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
+		FPCGNativePointPropertyConstAccessor(const UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
 			: Super(/*bReadOnly=*/true)
 		{
-			ValueRange = const_cast<UPCGBasePointData*>(InPointData)->GetValueRange<R>(InNativeProperty);
+			ValueRange = InPointData->GetConstValueRange<R>(InNativeProperty);
+		}
+
+		FPCGNativePointPropertyConstAccessor(UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
+			: Super(/*bReadOnly=*/true)
+		{
+			ValueRange = InPointData->GetConstValueRange<R>(InNativeProperty);
+		}
+				
+		bool GetRangeImpl(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
+		{
+			return PCGBasePointData::GetRange(OutValues, StartIndex, Keys, ValueRange);
+		}
+
+		bool SetRangeImpl(TArrayView<const T> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+		{
+			return false;
+		}
+
+	private:
+		TConstPCGValueRange<R> ValueRange;
+	};
+
+	template <typename T, typename R = T>
+	class FPCGNativePointPropertyAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T, R>>
+	{
+	public:
+		using Type = T;
+		using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T, R>>;
+
+		FPCGNativePointPropertyAccessor(const UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
+			: Super(/*bReadOnly=*/false)
+		{
+			ValueRange = const_cast<UPCGBasePointData*>(InPointData)->GetValueRange<R>(InNativeProperty, /*bAllocate=*/ true);
 		}
 
 		FPCGNativePointPropertyAccessor(UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
@@ -241,29 +302,7 @@ namespace PCGBasePointData
 
 		bool GetRangeImpl(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
 		{
-			TArray<int32> KeyIndices;
-			bool bContiguous = false;
-			if (!Keys.GetKeyIndices(StartIndex, OutValues.Num(), KeyIndices, bContiguous))
-			{
-				return false;
-			}
-						
-			if (bContiguous)
-			{
-				for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
-				{
-					OutValues[OutIndex] = (T)ValueRange[StartIndex + OutIndex];
-				}
-			}
-			else
-			{
-				for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
-				{
-					OutValues[OutIndex] = (T)ValueRange[KeyIndices[OutIndex]];
-				}
-			}
-
-			return true;
+			return PCGBasePointData::GetRange<T>(OutValues, StartIndex, Keys, ValueRange);
 		}
 
 		bool SetRangeImpl(TArrayView<const T> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
@@ -425,18 +464,18 @@ namespace PCGBasePointData
 		switch (NativeProperty)
 		{
 		case EPCGPointNativeProperties::Transform:
-			return MakeUnique<FPCGNativePointPropertyAccessor<FTransform>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyConstAccessor<FTransform>>(PointData, NativeProperty);
 		case EPCGPointNativeProperties::Density:
 		case EPCGPointNativeProperties::Steepness:
 			// The values are floats but we want to remain compatible with existing UPCGPointData Steepnees/Density property accessors which are of type double 
-			return MakeUnique<FPCGNativePointPropertyAccessor<double, float>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyConstAccessor<double, float>>(PointData, NativeProperty);
 		case EPCGPointNativeProperties::BoundsMin:
 		case EPCGPointNativeProperties::BoundsMax:
-			return MakeUnique<FPCGNativePointPropertyAccessor<FVector>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyConstAccessor<FVector>>(PointData, NativeProperty);
 		case EPCGPointNativeProperties::Color:
-			return MakeUnique<FPCGNativePointPropertyAccessor<FVector4>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyConstAccessor<FVector4>>(PointData, NativeProperty);
 		case EPCGPointNativeProperties::Seed:
-			return MakeUnique<FPCGNativePointPropertyAccessor<int32>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyConstAccessor<int32>>(PointData, NativeProperty);
 		default:
 			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
 			return TUniquePtr<IPCGAttributeAccessor>();
@@ -894,7 +933,7 @@ void UPCGBasePointData::RebuildOctree() const
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::RebuildOctree)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::RebuildOctree)
 	
 	const FBox PointBounds = GetBounds();
 	PCGPointOctree::FPointOctree NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
@@ -1255,7 +1294,7 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 
 bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, bool bUseBounds) const
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::ProjectPoint);
+	//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::ProjectPoint);
 	RebuildOctreeIfNeeded();
 
 	TArray<TPair<int32, FVector::FReal>, TInlineAllocator<4>> Contributions;
@@ -1407,7 +1446,7 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 
 	if (OutMetadata)
 	{
-		//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::SamplePoint::SetupMetadata);
+		//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::SamplePoint::SetupMetadata);
 		// Initialise metadata entry for this temporary point
 		OutPoint.MetadataEntry = OutMetadata ? (OutMetadata->HasParent(Metadata) ? OutMetadata->AddEntry(MetadataEntryRange[MaxContributor]) : OutMetadata->AddEntry()) : PCGInvalidEntryKey;
 		
