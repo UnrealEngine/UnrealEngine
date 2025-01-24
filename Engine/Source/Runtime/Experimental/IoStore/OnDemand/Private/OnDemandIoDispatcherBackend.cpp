@@ -67,13 +67,6 @@ static FAutoConsoleVariableRef CVar_IasHttpPrimaryEndpoint(
 	TEXT("Primary endpoint to use returned from the distribution endpoint")
 );
 
-bool GIasHttpChangeEndpointAfterSuccessfulRetry = true;
-static FAutoConsoleVariableRef CVar_IasHttpChangeEndpointAfterSuccessfulRetry(
-	TEXT("ias.HttpChangeEndpointAfterSuccessfulRetry"),
-	GIasHttpChangeEndpointAfterSuccessfulRetry,
-	TEXT("Whether to change the current endpoint after a sucessful retry")
-);
-
 int32 GIasHttpPollTimeoutMs = 17;
 static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
 	TEXT("ias.HttpPollTimeoutMs"),
@@ -140,13 +133,6 @@ static FAutoConsoleVariableRef CVar_IasHttpHealthCheckWaitTime(
 	TEXT("ias.HttpHealthCheckWaitTime"),
 	GIasHttpHealthCheckWaitTime,
 	TEXT("Number of milliseconds to wait before reconnecting to avaiable endpoint(s)")
-);
-
-int32 GIasMaxEndpointTestCountAtStartup = 1;
-static FAutoConsoleVariableRef CVar_IasMaxEndpointTestCountAtStartup(
-	TEXT("ias.MaxEndpointTestCountAtStartup"),
-	GIasMaxEndpointTestCountAtStartup,
-	TEXT("Number of endpoint(s) to test at startup")
 );
 
 int32 GIasHttpErrorSampleCount = 8;
@@ -229,8 +215,6 @@ static FAutoConsoleVariableRef CVar_IasPoisonCache(
 	TEXT("Fills all data materialized from the cache with 0x4d")
 );
 #endif // !UE_BUILD_SHIPPING
-
-
 
 // These priorities are indexed using the cvar below
 static UE::Tasks::ETaskPriority GCompleteMaterializeTaskPriorities[] =
