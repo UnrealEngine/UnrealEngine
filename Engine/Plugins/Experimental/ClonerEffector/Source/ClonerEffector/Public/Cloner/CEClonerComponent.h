@@ -403,6 +403,7 @@ private:
 	void OnLevelLoaded(ULevel* InLevel, UWorld* InWorld);
 	void PostInitializeCloner();
 	void RegisterTicker();
+	bool CheckResourcesReady();
 	bool TickCloner(float InDelta);
 
 	/**
@@ -503,6 +504,8 @@ private:
 	bool bNeedsRefresh = false;
 
 	bool bClonerInitialized = false;
+
+	bool bClonerResourcesReady = false;
 
 	FTSTicker::FDelegateHandle ClonerTickerHandle;
 
