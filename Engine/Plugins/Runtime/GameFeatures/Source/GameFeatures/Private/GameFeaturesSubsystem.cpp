@@ -4116,7 +4116,18 @@ void UGameFeaturesSubsystem::GetPluginsToCook(TSet<FString>& OutPlugins)
 		FString CookPluginsStr;
 		if (FParse::Value(FCommandLine::Get(), TEXT("CookPlugins="), CookPluginsStr, false))
 		{
-			CookPluginsStr.ParseIntoArray(ReturnList, TEXT(","));
+			// check if it's a filename
+			if (CookPluginsStr.EndsWith(".txt"))
+			{
+				FFileHelper::LoadFileToStringWithLineVisitor(*CookPluginsStr, [&ReturnList](FStringView Line)
+				{
+					ReturnList.Add(FString(Line));
+				});
+			}
+			else
+			{
+				CookPluginsStr.ParseIntoArray(ReturnList, TEXT(","));
+			}
 		}
 
 		return ReturnList;
