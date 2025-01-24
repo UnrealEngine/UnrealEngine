@@ -956,21 +956,6 @@ bool UWorld::HasEndOfFrameUpdates() const
 	return ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Num() > 0 || ComponentsThatNeedEndOfFrameUpdate.Num() > 0 || bMaterialParameterCollectionInstanceNeedsDeferredUpdate;
 }
 
-struct FSendAllEndOfFrameUpdates
-{
-	FSendAllEndOfFrameUpdates(FSceneInterface* InScene)
-	{
-		if (InScene != nullptr)
-		{
-			GPUSkinCache = InScene->GetGPUSkinCache();
-			FeatureLevel = InScene->GetFeatureLevel();
-		}
-	}
-	
-	FGPUSkinCache* GPUSkinCache = nullptr;
-	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
-};
-
 DECLARE_GPU_STAT(EndOfFrameUpdates);
 DECLARE_GPU_STAT(GPUSkinCacheRayTracingGeometry);
 
@@ -1041,9 +1026,6 @@ void UWorld::SendAllEndOfFrameUpdates()
 #if WANTS_DRAW_MESH_EVENTS
 	RHI_BREADCRUMB_EVENT_GAMETHREAD("SendAllEndOfFrameUpdates");
 #endif
-
-	// Issue a GPU event to wrap GPU work done during SendAllEndOfFrameUpdates, like skin cache updates
-	FSendAllEndOfFrameUpdates SendAllEndOfFrameUpdates(Scene);
 
 	// update all dirty components. 
 	FGuardValue_Bitfield(bPostTickComponentUpdate, true); 
