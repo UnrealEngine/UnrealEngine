@@ -26,7 +26,7 @@
 #endif // WITH_EDITOR
 
 #define PROPERTY_BINDINGS_CLOG(Condition, LogOwner, Verbosity, Format, ...) \
-	if (Condition) PROPERTY_BINDINGS_LOG(LogOwner, Verbosity, Format, ##__VA_ARGS__);
+	if (Condition) { PROPERTY_BINDINGS_LOG(LogOwner, Verbosity, Format, ##__VA_ARGS__); }
 
 const UObject* FPropertyBindingBindingCollection::GetLogOwner() const
 {
