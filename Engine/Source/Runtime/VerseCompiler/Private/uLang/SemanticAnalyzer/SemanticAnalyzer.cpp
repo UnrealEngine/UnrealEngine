@@ -5542,7 +5542,9 @@ private:
         {
             if (LogicalScope->GetKind() == CScope::EKind::Module)
             {
-                return static_cast<const CModule*>(LogicalScope);
+                const CModule* RetModule = static_cast<const CModule*>(LogicalScope);
+                ValidateDefinitionUse(*RetModule, GlitchAst.GetMappedVstNode());
+                return RetModule;
             }
             AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
                 CUTF8String("The path '%s' refers to a %s, but a module was expected.",

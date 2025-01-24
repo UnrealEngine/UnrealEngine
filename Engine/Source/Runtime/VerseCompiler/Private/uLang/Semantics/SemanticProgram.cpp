@@ -972,6 +972,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeInterface);
         _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
         _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeModule);
     }
 
     _experimentalClass = CreateAttributeClass(VerseModuleBuiltInPart, "experimental", _attributeClass, SAccessLevel::EKind::EpicInternal);
