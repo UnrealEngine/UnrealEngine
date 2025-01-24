@@ -15,8 +15,12 @@ namespace UE::PoseSearch
 struct POSESEARCH_API FMirrorDataCache
 {
 	FMirrorDataCache();
+	// fast initialization to mirror only the root bone
+	FMirrorDataCache(const UMirrorDataTable* InMirrorDataTable);
 	FMirrorDataCache(const UMirrorDataTable* InMirrorDataTable, const FBoneContainer& BoneContainer);
 	
+	// fast initialization to mirror only the root bone
+	void Init(const UMirrorDataTable* InMirrorDataTable);
 	void Init(const UMirrorDataTable* InMirrorDataTable, const FBoneContainer& BoneContainer);
 	void Reset();
 

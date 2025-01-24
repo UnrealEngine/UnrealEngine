@@ -312,7 +312,7 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 				FInteractionAssetPreviewActor PreviewActor;
 				if (PreviewActor.SpawnPreviewActor(GetWorld(), InteractionAsset, InteractionAsset->GetRole(RoleIndex)))
 				{
-					PreviewActors.Add(PreviewActor);
+					PreviewActors.Add(MoveTemp(PreviewActor));
 				}
 			}
 		}

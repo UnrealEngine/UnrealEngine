@@ -177,6 +177,7 @@ public:
 	// to avoid confusing the Role to index mapping in the Schema versus the Role to index mapping in other assets
 	// please use GetRoledSkeleton(Role)
 	void InitBoneContainersFromRoledSkeleton(TMap<FName, FBoneContainer>& RoledBoneContainers) const;
+	UE_DEPRECATED(5.6, "access the Skeletons via GetRoledSkeletons() and query for their MirrorDataTable instead")
 	bool AllRoledSkeletonHaveMirrorDataTable() const;
 	const FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role) const;
 	FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role);

@@ -1783,7 +1783,25 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					}
 
 					// validating that the missing MirrorDataTable(s) are not necessary 
-					if (!DependentDatabaseSchema->AllRoledSkeletonHaveMirrorDataTable())
+					bool bAllRoledSkeletonHaveMirrorDataTable = true;
+					for (const FPoseSearchRoledSkeleton& RoledSkeleton : DependentDatabaseSchema->GetRoledSkeletons())
+					{
+						if (RoledSkeleton.MirrorDataTable)
+						{
+							if (!RoledSkeleton.MirrorDataTable->Skeleton)
+							{
+								UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because '%s' schema MirrorDataTable Skeleton is not set for Role '%s' "), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *DependentDatabaseName, *RoledSkeleton.Role.ToString());
+								ResetSearchIndex();
+								return;
+							}
+						}
+						else
+						{
+							bAllRoledSkeletonHaveMirrorDataTable = false;
+						}
+					}
+
+					if (!bAllRoledSkeletonHaveMirrorDataTable)
 					{
 						for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < DependentDatabase->GetNumAnimationAssets(); ++AnimationAssetIndex)
 						{
@@ -1792,7 +1810,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 								if (DatabaseAsset->GetMirrorOption() == EPoseSearchMirrorOption::MirroredOnly || DatabaseAsset->GetMirrorOption() == EPoseSearchMirrorOption::UnmirroredAndMirrored)
 								{
 									// want to sample a mirrored asset
-									UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because '%s' requires MirrorDataTable(s) to sample mirrored animation assets"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *DependentDatabaseName);
+									UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because '%s' schema requires MirrorDataTable(s) to sample mirrored animation assets"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *DependentDatabaseName);
 									ResetSearchIndex();
 									return;
 								}

@@ -386,8 +386,9 @@ void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(float DeltaSe
 					{
 						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = SearchResult->Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 						{
-							SearchContext.ContinuingProperties.PlayingAsset = DatabaseAsset->GetAnimationAsset();
-							SearchContext.ContinuingProperties.PlayingAssetAccumulatedTime = SearchResult->AssetTime + DeltaSeconds;
+							SearchContext.PlayingAsset = DatabaseAsset->GetAnimationAsset();
+							SearchContext.PlayingAssetAccumulatedTime = SearchResult->AssetTime + DeltaSeconds;
+							// @todo: populate SearchContext.InterruptMode
 						}
 					}
 				}

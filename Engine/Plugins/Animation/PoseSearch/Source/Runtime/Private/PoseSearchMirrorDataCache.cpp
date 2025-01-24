@@ -11,18 +11,61 @@ FMirrorDataCache::FMirrorDataCache()
 {
 }
 
+FMirrorDataCache::FMirrorDataCache(const UMirrorDataTable* InMirrorDataTable)
+{
+	Init(InMirrorDataTable);
+}
+
 FMirrorDataCache::FMirrorDataCache(const UMirrorDataTable* InMirrorDataTable, const FBoneContainer& BoneContainer)
 {
 	Init(InMirrorDataTable, BoneContainer);
+}
+
+void FMirrorDataCache::Init(const UMirrorDataTable* InMirrorDataTable)
+{
+	if (InMirrorDataTable != nullptr)
+	{
+		if (InMirrorDataTable->Skeleton)
+		{
+			MirrorDataTable = InMirrorDataTable;
+
+			// array containing the bone index of the root bone (0)
+			TArray<uint16, TInlineAllocator<1>> BoneIndices;
+			BoneIndices.SetNumZeroed(1);
+
+			// extracting the pose, containing only the root bone from the Sampler 
+			FBoneContainer BoneContainer;
+			BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *InMirrorDataTable->Skeleton);
+
+			MirrorDataTable->FillCompactPoseAndComponentRefRotations(BoneContainer, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FMirrorDataCache::Init - UMirrorDataTable '%s' Skeleton is not set!"), *InMirrorDataTable->GetName());
+			Reset();
+		}
+	}
+	else
+	{
+		Reset();
+	}
 }
 
 void FMirrorDataCache::Init(const UMirrorDataTable* InMirrorDataTable, const FBoneContainer& BoneContainer)
 {
 	if (InMirrorDataTable != nullptr)
 	{
-		check(BoneContainer.IsValid());
-		MirrorDataTable = InMirrorDataTable;
-		MirrorDataTable->FillCompactPoseAndComponentRefRotations(BoneContainer, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+		if (InMirrorDataTable->Skeleton)
+		{
+			check(BoneContainer.IsValid());
+			MirrorDataTable = InMirrorDataTable;
+			MirrorDataTable->FillCompactPoseAndComponentRefRotations(BoneContainer, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FMirrorDataCache::Init - UMirrorDataTable '%s' Skeleton is not set!"), *InMirrorDataTable->GetName());
+			Reset();
+		}
 	}
 	else
 	{

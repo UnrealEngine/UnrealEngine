@@ -4,6 +4,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"
+#include "PoseSearch/PoseSearchMirrorDataCache.h"
 
 bool UPoseSearchInteractionAsset::IsLooping() const
 {
@@ -272,7 +273,7 @@ USkeletalMesh* UPoseSearchInteractionAsset::GetPreviewMesh(const UE::PoseSearch:
 
 #endif // WITH_EDITOR
 
-void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const TConstArrayView<bool> RelevantRoleIndexes) const
+void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const TConstArrayView<const UMirrorDataTable*> MirrorDataTables, const TConstArrayView<bool> RelevantRoleIndexes) const
 {
 	using namespace UE::PoseSearch;
 
@@ -321,6 +322,12 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TCon
 			// sampling the AnimationAsset to extract the current time transform and the initial (time of 0) transform
 			const FAnimationAssetSampler Sampler(Item.Animation, Item.Origin);
 			AssetRootBoneTransforms[ItemIndex] = Sampler.ExtractRootTransform(Time);
+
+			if (MirrorDataTables.IsValidIndex(ItemIndex) && MirrorDataTables[ItemIndex])
+			{
+				const FMirrorDataCache MirrorDataCache(MirrorDataTables[ItemIndex]);
+				AssetRootBoneTransforms[ItemIndex] = MirrorDataCache.MirrorTransform(AssetRootBoneTransforms[ItemIndex]);
+			}
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
 			if (Items[ItemIndex].Animation)
