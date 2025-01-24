@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
 
@@ -13,7 +14,7 @@ public class UEOpenExr : ModuleRules
 
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openexr-3.2.1");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openexr-3.3.2");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
@@ -21,7 +22,15 @@ public class UEOpenExr : ModuleRules
 		// leading "OpenEXR/..."
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include", "OpenEXR"));
 
-		string LibPostfix = bDebug ? "_d" : "";
+		List<string> OpenEXRLibraries = new List<string> {
+			"Iex",
+			"IlmThread",
+			"OpenEXR",
+			"OpenEXRCore",
+			"OpenEXRUtil"
+		};
+
+		string LibPostfix = bDebug ? "-3_3_d" : "-3_3";
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
@@ -31,15 +40,11 @@ public class UEOpenExr : ModuleRules
 				Target.Architecture.WindowsLibDir,
 				"lib");
 
-			PublicAdditionalLibraries.AddRange(
-				new string[] {
-					Path.Combine(LibDirectory, "Iex-3_2" + LibPostfix + ".lib"),
-					Path.Combine(LibDirectory, "IlmThread-3_2" + LibPostfix + ".lib"),
-					Path.Combine(LibDirectory, "OpenEXR-3_2" + LibPostfix + ".lib"),
-					Path.Combine(LibDirectory, "OpenEXRCore-3_2" + LibPostfix + ".lib"),
-					Path.Combine(LibDirectory, "OpenEXRUtil-3_2" + LibPostfix + ".lib")
-				}
-			);
+			foreach (string OpenEXRLibrary in OpenEXRLibraries)
+			{
+				PublicAdditionalLibraries.Add(
+					Path.Combine(LibDirectory, OpenEXRLibrary + LibPostfix + ".lib"));
+			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
@@ -48,15 +53,11 @@ public class UEOpenExr : ModuleRules
 				"Mac",
 				"lib");
 
-			PublicAdditionalLibraries.AddRange(
-				new string[] {
-					Path.Combine(LibDirectory, "libIex-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libIlmThread-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libOpenEXR-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libOpenEXRCore-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libOpenEXRUtil-3_2" + LibPostfix + ".a")
-				}
-			);
+			foreach (string OpenEXRLibrary in OpenEXRLibraries)
+			{
+				PublicAdditionalLibraries.Add(
+					Path.Combine(LibDirectory, "lib" + OpenEXRLibrary + LibPostfix + ".a"));
+			}
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
@@ -66,15 +67,11 @@ public class UEOpenExr : ModuleRules
 				Target.Architecture.LinuxName,
 				"lib");
 
-			PublicAdditionalLibraries.AddRange(
-				new string[] {
-					Path.Combine(LibDirectory, "libIex-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libIlmThread-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libOpenEXR-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libOpenEXRCore-3_2" + LibPostfix + ".a"),
-					Path.Combine(LibDirectory, "libOpenEXRUtil-3_2" + LibPostfix + ".a")
-				}
-			);
+			foreach (string OpenEXRLibrary in OpenEXRLibraries)
+			{
+				PublicAdditionalLibraries.Add(
+					Path.Combine(LibDirectory, "lib" + OpenEXRLibrary + LibPostfix + ".a"));
+			}
 		}
 	}
 }
