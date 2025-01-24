@@ -301,7 +301,8 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 			if (State.Type == EStateTreeStateType::Linked
 				|| State.Type == EStateTreeStateType::LinkedAsset)
 			{
-				State.Modify();
+				constexpr bool bMarkDirty = false;
+				State.Modify(bMarkDirty);
 				State.UpdateParametersFromLinkedSubtree();
 			}
 			return EStateTreeVisitor::Continue;
