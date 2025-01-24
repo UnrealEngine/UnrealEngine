@@ -353,6 +353,7 @@ private:
 		TMap<UObject*, UObject*>& OldToNewInstanceMap;
 		const TMap<UClass*, UClass*>& InOldToNewClassMap;
 		TMap<UObject*, FName>& OldToNewNameMap;
+		TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr;
 		TArray<UObject*>& PotentialEditorsForRefreshing;
 		TSet<AActor*>& OwnersToRerunConstructionScript;
 		TArray<struct FActorReplacementHelper>& ReplacementActors;
@@ -364,8 +365,7 @@ private:
 		bool& bFixupSCS;
 	};
 
-	static void ReinstanceWithVersioningData(
-		const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReinstancingState& ReinstancingState);
+	static void ReinstanceWithVersioningData(const FReinstancingState& ReinstancingState);
 	static void CategorizeClassesAndInstances(
 		const TMap<UClass*, UClass*>& InOldToNewClassMap
 		, TMap<UClass*, UClass*>& UnchangedClasses
