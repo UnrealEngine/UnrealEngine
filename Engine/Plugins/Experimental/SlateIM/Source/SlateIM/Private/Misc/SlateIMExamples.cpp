@@ -1,0 +1,621 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_SLATEIM_EXAMPLES
+#include "SlateIMExamples.h"
+
+#include "Misc/App.h"
+#include "ProfilingDebugging/ScopedTimers.h"
+#include "SlateIM.h"
+#include "SlateIMLogging.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
+
+#if WITH_EDITOR
+#include "SLevelViewport.h"
+#endif
+#if WITH_ENGINE
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#endif
+
+void FSlateIMTestWidget::Draw()
+{
+	double LastTime = CurrentTime;
+	CurrentTime = 0;
+	FScopedDurationTimer Timer(CurrentTime);
+
+	TimeSinceLastUpdate += FApp::GetDeltaTime();
+
+	SCOPED_NAMED_EVENT_TEXT("FSlateIMTestWidget::Draw", FColorList::Goldenrod);
+	SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"));
+	// Basic perf measurement, outside of the scrollbox so that it's "pinned"
+	if (TimeSinceLastUpdate > 0.5f)
+	{
+		TimeText = FString::Printf(TEXT("%.3f ms"), LastTime * 1000);
+		TimeSinceLastUpdate = 0;
+	}
+	SlateIM::HAlign(HAlign_Right);
+	SlateIM::Padding({ 5.f, 5.f, 5.f, 0.f });
+	SlateIM::Text(TimeText);
+	
+	// Full root scrollbox
+	SlateIM::Fill();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::Padding({ 5.f });
+	SlateIM::BeginScrollBox();
+	{
+		{
+			SCOPED_NAMED_EVENT_TEXT("Input Widget Examples", FColorList::Goldenrod);
+			// Button Examples
+			constexpr FStringView ClickText = TEXT("Click Me!");
+			if (SlateIM::Button(ClickText))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Button was clicked"));
+			}
+
+			SlateIM::HAlign(HAlign_Fill);
+			if (SlateIM::Button(TEXT("Filled Button")))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Button was clicked"));
+			}
+
+			// EditableText Example
+			if (SlateIM::EditableText(TypedText, TEXT("Type In Here")))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Editable Text Changed: %s"), *TypedText);
+			}
+
+			// CheckBox examples
+			SlateIM::CheckBox(TEXT("Check Box"), CheckState);
+			if (CheckState)
+			{
+				SlateIM::Text(TEXT("Basic Text"));
+				SlateIM::Text(TEXT("Text With Color"), FLinearColor::Green);
+				SlateIM::Text(TEXT("Text With style color"), FStyleColors::Primary);
+			}
+		
+			if (SlateIM::CheckBox(TEXT("Undetermined Check Box"), CheckStateEnum))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Check Box State Changed"));
+			}
+
+			// ComboBox example
+			if (SlateIM::ComboBox(ComboBoxItems, SelectedItemIndex))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Combo Box Item %s chosen"), *ComboBoxItems[SelectedItemIndex]);
+			}
+		}
+
+		{
+			SCOPED_NAMED_EVENT_TEXT("Center Texture and Buttons", FColorList::Goldenrod);
+			// Centered alignment example
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::BeginHorizontalStack();
+
+#if WITH_ENGINE
+			// Texture Example
+			const int32 CurrentSeconds = FApp::GetCurrentTime();
+			SlateIM::VAlign(VAlign_Center);
+			UTexture2D* Texture = ((CurrentSeconds % 2) == 0)
+				? GreenIcon.LoadSynchronous()
+				: RedIcon.LoadSynchronous();
+			SlateIM::Image(Texture);
+#endif
+		
+			SlateIM::BeginVerticalStack();
+			SlateIM::Button(TEXT("Button 1"));
+			SlateIM::Button(TEXT("Button 2"));
+			SlateIM::Button(TEXT("Button 3"));
+			SlateIM::EndVerticalStack();
+
+			SlateIM::BeginVerticalStack();
+			SlateIM::Button(TEXT("Button 4"));
+			SlateIM::Button(TEXT("Button 5"));
+			SlateIM::Button(TEXT("Button 6"));
+			SlateIM::EndVerticalStack();
+
+			// SelectionList example
+			SlateIM::SelectionList(ComboBoxItems, SelectedItem, false);
+
+			SlateIM::EndHorizontalStack();
+
+			{
+				SCOPED_NAMED_EVENT_TEXT("Style image examples", FColorList::Goldenrod);
+				// Style image examples
+				SlateIM::BeginHorizontalStack();
+				SlateIM::Image("AppIcon");
+				SlateIM::Padding(FMargin(20, 10, 0, 0));
+				SlateIM::Image("Icons.ErrorWithColor");
+				SlateIM::Padding(FMargin(SliderVal, 10, 0, 0));
+				SlateIM::Image("Icons.WarningWithColor");
+				SlateIM::Padding(FMargin(SliderVal, 10, 0, 0));
+				SlateIM::Image("Icons.InfoWithColor");
+				SlateIM::Padding(FMargin(SliderVal, 10, 0, 0));
+				SlateIM::Image("Icons.SuccessWithColor");
+				SlateIM::EndHorizontalStack();
+			}
+		}
+
+		// Slider, ProgressBar, SpinBox
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::BeginHorizontalStack();
+		{
+			SCOPED_NAMED_EVENT_TEXT("Slider, ProgressBar, SpinBox", FColorList::Goldenrod);
+			SlateIM::BeginVerticalStack();
+			{
+				// Slider example
+				if (SlateIM::Slider(SliderVal, 0, SliderMax, 1))
+				{
+					UE_LOG(LogSlateIM, Log, TEXT("Slider Value Changed [%f]"), SliderVal);
+				}
+
+				// ProgressBar example
+				SlateIM::ProgressBar(IntValue / static_cast<float>(IntMax));
+
+				// SpinBox Examples
+				{
+					SlateIM::Padding(FMargin(0, 10, 0, 5));
+					SlateIM::SpinBox(SliderVal, 0.0f, SliderMax);
+
+					SlateIM::Padding(FMargin(0, 10, 0, 5));
+					SlateIM::SpinBox(IntValue, 0, IntMax);
+				}
+			}
+			SlateIM::EndVerticalStack();
+
+			SlateIM::Fill();
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::VAlign(VAlign_Fill);
+			if (SlateIM::Button(TEXT("Reset Values")))
+			{
+				IntValue = 50;
+				SliderVal = 5.f;
+			}
+		}
+		SlateIM::EndHorizontalStack();
+
+		{
+			SCOPED_NAMED_EVENT_TEXT("ToolTip example", FColorList::Goldenrod);
+			// ToolTip example
+			SlateIM::SetToolTip(TEXT("This Is a Tool Tip"));
+			SlateIM::BeginHorizontalStack();
+			SlateIM::Text(TEXT("Tool Tip Testing:"));
+			SlateIM::Image("AppIcon");
+			SlateIM::EndHorizontalStack();
+		}
+		
+		{
+			SCOPED_NAMED_EVENT_TEXT("DisabledState example", FColorList::Goldenrod);
+			// DisabledState example
+			SlateIM::CheckBox(TEXT("Disable Everything Below Me"), bShouldBeDisabled);
+			if (bShouldBeDisabled)
+			{
+				SlateIM::BeginDisabledState();
+			}
+		}
+
+		// ContextMenu examples
+		{
+			SCOPED_NAMED_EVENT_TEXT("ContextMenu examples", FColorList::Goldenrod);
+			SlateIM::Text(TEXT("Context Menu Test"));
+			SlateIM::BeginContextMenuAnchor();
+			SlateIM::Text(TEXT("Right Click here to show a menu"));
+
+			// This part is only shown if the menu is open
+			SlateIM::AddMenuSection(TEXT("Menu Section 1"));
+			if (SlateIM::AddMenuButton(TEXT("Menu Item 1"), TEXT("Menu Item Tool Tip 1")))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Menu Item One menu option clicked"));
+			}
+
+			SlateIM::AddMenuButton(TEXT("Menu Item 2"), TEXT("Menu Item Tool Tip 2"));
+			SlateIM::AddMenuButton(TEXT("Menu Item 3"), TEXT("Menu Item Tool Tip 3"));
+			SlateIM::AddMenuButton(TEXT("Menu Item 4"), TEXT("Menu Item Tool Tip 4"));
+
+			SlateIM::AddMenuCheckButton(TEXT("Menu Item With Check"), MenuCheckState, TEXT("Click to toggle check"));
+
+			if (SlateIM::AddMenuToggleButton(TEXT("Menu Item With Toggle"), MenuToggleState, TEXT("Toggle this box")))
+			{
+				UE_LOG(LogSlateIM, Log, TEXT("Menu Item With Toggle clicked"));
+			}
+
+			SlateIM::AddMenuSeparator();
+			SlateIM::BeginSubMenu(TEXT("Sub Menu"));
+			SlateIM::AddMenuButton(TEXT("SubMenu Item 1"), TEXT("Menu Item Tool Tip 1"));
+			SlateIM::AddMenuButton(TEXT("SubMenu Item 2"), TEXT("Menu Item Tool Tip 2"));
+			SlateIM::AddMenuButton(TEXT("SubMenu Item 3"), TEXT("Menu Item Tool Tip 3"));
+			SlateIM::AddMenuButton(TEXT("SubMenu Item 4"), TEXT("Menu Item Tool Tip 4"));
+			SlateIM::EndSubMenu();
+			SlateIM::EndContextMenuAnchor();
+		}
+	
+
+		// Modal Examples
+		{
+			SCOPED_NAMED_EVENT_TEXT("Modal Examples", FColorList::Goldenrod);
+			SlateIM::Text(TEXT("Open Modal Dialog of Type:"));
+
+			// Wrap example
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::BeginHorizontalWrap();
+			if (SlateIM::Button(TEXT("Ok")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::Ok, TEXT("Ok?"));
+			}
+			if (SlateIM::Button(TEXT("YesNo")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::YesNo, TEXT("YesNo?"));
+			}
+			if (SlateIM::Button(TEXT("OkCancel")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::OkCancel, TEXT("OkCancel?"));
+			}
+			if (SlateIM::Button(TEXT("YesNoCancel")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::YesNoCancel, TEXT("YesNoCancel?"));
+			}
+			if (SlateIM::Button(TEXT("CancelRetryContinue")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::CancelRetryContinue, TEXT("CancelRetryContinue?"));
+			}
+			if (SlateIM::Button(TEXT("YesNoYesAllNoAll")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::YesNoYesAllNoAll, TEXT("YesNoYesAllNoAll?"));
+			}
+			if (SlateIM::Button(TEXT("YesNoYesAllNoAllCancel")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::YesNoYesAllNoAllCancel, TEXT("YesNoYesAllNoAllCancel?"));
+			}
+			if (SlateIM::Button(TEXT("YesNoYesAll")))
+			{
+				DialogResult = SlateIM::ModalDialog(EAppMsgType::YesNoYesAll, TEXT("YesNoYesAll?"));
+			}
+			SlateIM::EndHorizontalWrap();
+
+			if (DialogResult.IsSet())
+			{
+				SlateIM::Text(TEXT("Dialog Result:"));
+				switch (DialogResult.GetValue())
+				{
+				case EAppReturnType::No:
+					SlateIM::Text(TEXT("No"));
+					break;
+				case EAppReturnType::Yes:
+					SlateIM::Text(TEXT("Yes"));
+					break;
+				case EAppReturnType::YesAll:
+					SlateIM::Text(TEXT("Yes to All"));
+					break;
+				case EAppReturnType::NoAll:
+					SlateIM::Text(TEXT("No to All"));
+					break;
+				case EAppReturnType::Cancel:
+					SlateIM::Text(TEXT("Cancel"));
+					break;
+				case EAppReturnType::Ok:
+					SlateIM::Text(TEXT("Ok"));
+					break;
+				case EAppReturnType::Retry:
+					SlateIM::Text(TEXT("Retry"));
+					break;
+				case EAppReturnType::Continue:
+					SlateIM::Text(TEXT("Continue"));
+					break;
+				default:
+					SlateIM::Text(TEXT("UNHANDLED RESULT"));
+					break;
+				}
+			
+				if (SlateIM::Button(TEXT("Reset")))
+				{
+					DialogResult.Reset();
+				}
+			}
+			else
+			{
+				SlateIM::Text(TEXT("No Dialog Result"));
+			}
+		}
+		
+		SlateIM::Text(TEXT("Scroll Bar Test"));
+		SlateIM::BeginHorizontalStack();
+
+		SlateIM::Text(TEXT("Num Items "));
+		SlateIM::MinWidth(50.f);
+		if (SlateIM::EditableText(NumItemsText))
+		{
+			LiveNumItems = FCString::Atoi(*NumItemsText);
+		}
+
+		if (SlateIM::Button(TEXT("Regenerate")))
+		{
+			NumItems = FCString::Atoi(*NumItemsText);
+		}
+
+		int32 NumTableItems = NumItems;
+		SlateIM::CheckBox(TEXT("Live Update Table?"), bShouldLiveUpdateTable);
+		if (bShouldLiveUpdateTable)
+		{
+			NumTableItems = LiveNumItems;
+		}
+		SlateIM::EndHorizontalStack();
+
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::BeginHorizontalStack();
+
+		// ScrollBox example
+		{
+			SCOPED_NAMED_EVENT_TEXT("ScrollBox example", FColorList::Goldenrod);
+			SlateIM::AutoSize();
+			SlateIM::MaxHeight(200.f);
+			SlateIM::BeginScrollBox();
+			for (int32 i = 0; i < NumItems; ++i)
+			{
+				// New row
+				SlateIM::BeginHorizontalStack();
+				{
+					SlateIM::Padding(FMargin(5, 0));
+					SlateIM::VAlign(VAlign_Center);// Centers the button in the row
+					SlateIM::Text(FString::Printf(TEXT("Item %d/%d"), i + 1, NumItems), FColor::MakeRedToGreenColorFromScalar(static_cast<float>(i) / NumItems));
+					SlateIM::Padding(FMargin(0));
+
+					if (SlateIM::Button(TEXT("Click")))
+					{
+						UE_LOG(LogSlateIM, Log, TEXT("Button %d clicked"), i + 1);
+					}
+				}
+				SlateIM::EndHorizontalStack();
+			}
+			SlateIM::EndScrollBox();
+		}
+
+		// Spacer Example
+		SlateIM::Spacer({ 20, 1 });
+
+		// Table Example
+		{
+			SCOPED_NAMED_EVENT_TEXT("Table Example", FColorList::Goldenrod);
+			SlateIM::Fill();
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::MaxHeight(200.f);
+			SlateIM::BeginTable();
+			SlateIM::AddTableColumn(TEXT("Item"));
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::InitialTableColumnWidth(80.f);
+			SlateIM::AddTableColumn(TEXT("Button"));
+			for (int32 i = 0; i < NumTableItems; ++i)
+			{
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::Padding(FMargin(5, 0));
+					SlateIM::Fill();
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(FString::Printf(TEXT("Item %d/%d"), i + 1, NumTableItems), FColor::MakeRedToGreenColorFromScalar(static_cast<float>(i) / NumTableItems));
+				}
+
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::Padding(FMargin(0));
+					SlateIM::HAlign(HAlign_Center);
+					if (SlateIM::Button(TEXT("Click")))
+					{
+						UE_LOG(LogSlateIM, Log, TEXT("Table Button %d clicked"), i + 1);
+					}
+				}
+			}
+			SlateIM::EndTable();
+		}
+		SlateIM::EndHorizontalStack();
+
+		// Tree Example
+		{
+			SCOPED_NAMED_EVENT_TEXT("Tree Example", FColorList::Goldenrod);
+			SlateIM::MinWidth(500.f);
+			SlateIM::MinHeight(200.f);
+			SlateIM::MaxHeight(200.f);
+			SlateIM::VAlign(VAlign_Fill);
+			SlateIM::BeginTable();
+			SlateIM::AddTableColumn(TEXT("Name"));
+			SlateIM::AddTableColumn(TEXT("Type"));
+			{
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("Antarctica"));
+				}
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("Continent"));
+				}
+				
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("North America"));
+				}
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("Continent"));
+				}
+				if (SlateIM::BeginTableRowChildren())
+				{
+					if (SlateIM::NextTableCell())
+					{
+						SlateIM::VAlign(VAlign_Center);
+						SlateIM::Text(TEXT("Canada"));
+					}
+					if (SlateIM::NextTableCell())
+					{
+						SlateIM::VAlign(VAlign_Center);
+						SlateIM::Text(TEXT("Country"));
+					}
+					if (SlateIM::BeginTableRowChildren())
+					{
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("British Columbia"));
+						}
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("Province"));
+						}
+						if (SlateIM::BeginTableRowChildren())
+						{
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Vancouver"));
+							}
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("City"));
+							}
+						}
+						SlateIM::EndTableRowChildren();
+					
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("Quebec"));
+						}
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("Province"));
+						}
+						if (SlateIM::BeginTableRowChildren())
+						{
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Montreal"));
+							}
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("City"));
+							}
+						}
+						SlateIM::EndTableRowChildren();
+					}
+					SlateIM::EndTableRowChildren();
+
+					if (SlateIM::NextTableCell())
+					{
+						SlateIM::VAlign(VAlign_Center);
+						SlateIM::Text(TEXT("United States"));
+					}
+					if (SlateIM::NextTableCell())
+					{
+						SlateIM::VAlign(VAlign_Center);
+						SlateIM::Text(TEXT("Country"));
+					}
+					if (SlateIM::BeginTableRowChildren())
+					{
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("North Carolina"));
+						}
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("State"));
+						}
+						if (SlateIM::BeginTableRowChildren())
+						{
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Cary"));
+							}
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("City"));
+							}
+						}
+						SlateIM::EndTableRowChildren();
+						
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("Washington"));
+						}
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("State"));
+						}
+						if (SlateIM::BeginTableRowChildren())
+						{
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Bellevue"));
+							}
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("City"));
+							}
+						}
+						SlateIM::EndTableRowChildren();
+					}
+					SlateIM::EndTableRowChildren();
+				}
+				SlateIM::EndTableRowChildren();
+			}
+			
+			SlateIM::EndTable();
+		}
+
+		if (bShouldBeDisabled)
+		{
+			SlateIM::EndDisabledState();
+		}
+	}
+	SlateIM::EndScrollBox();
+	SlateIM::EndBorder();
+}
+
+void FSlateIMTestWindowWidget::DrawWindow(float DeltaTime)
+{
+	TestWidget.Draw();
+}
+
+#if WITH_ENGINE
+void FSlateIMTestViewportWidget::DrawWidget(float DeltaTime)
+{
+	if (GEngine && GEngine->GameViewport)
+	{
+		if (SlateIM::BeginViewportRoot("SlateIMTestSuiteViewport", GEngine->GameViewport))
+		{
+			TestWidget.Draw();
+		}
+		SlateIM::EndRoot();
+	}
+#if WITH_EDITOR
+	else if (GCurrentLevelEditingViewportClient)
+	{
+		TSharedPtr<SLevelViewport> LevelViewport = StaticCastSharedPtr<SLevelViewport>(GCurrentLevelEditingViewportClient->GetEditorViewportWidget());
+		if (LevelViewport.IsValid())
+		{
+			if (SlateIM::BeginViewportRoot("SlateIMTestSuiteViewport", LevelViewport, FVector2f(0, 25), FVector2f(.5f, .75f)))
+			{
+				TestWidget.Draw();
+			}
+			SlateIM::EndRoot();
+		}
+	}
+#endif
+}
+#endif // WITH_ENGINE
+#endif // WITH_SLATEIM_EXAMPLES

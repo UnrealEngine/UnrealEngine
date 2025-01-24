@@ -1,0 +1,72 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_SLATEIM_EXAMPLES
+#include "SlateIMWidgetBase.h"
+#include "Styling/SlateTypes.h"
+
+class UTexture2D;
+
+class FSlateIMTestWidget
+{
+public:
+	void Draw();
+	
+private:
+	double CurrentTime = 0;
+	double TimeSinceLastUpdate = 0;
+	FString TimeText;
+	FString TypedText;
+	bool CheckState = false;
+	ECheckBoxState CheckStateEnum = ECheckBoxState::Undetermined;
+	int32 SelectedItemIndex = 0;
+	float SliderVal = 5.0f;
+	float SliderMax = 20.f;
+	int32 SelectedItem = INDEX_NONE;
+	int32 IntValue = 50;
+	int32 IntMax = 100;
+	bool bShouldBeDisabled = false;
+	bool MenuCheckState = true;
+	bool MenuToggleState = true;
+	TOptional<EAppReturnType::Type> DialogResult;
+	int32 NumItems = 10;
+	int32 LiveNumItems = NumItems;
+	FString NumItemsText = FString::FromInt(NumItems);
+	bool bShouldLiveUpdateTable = false;
+	const TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };
+
+#if WITH_ENGINE
+	TSoftObjectPtr<UTexture2D> RedIcon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Engine/EngineResources/AICON-Red.AICON-Red")));
+	TSoftObjectPtr<UTexture2D> GreenIcon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Engine/EngineResources/AICON-Green.AICON-Green")));
+#endif
+};
+
+class FSlateIMTestWindowWidget : public FSlateIMWindowBase
+{
+public:
+	FSlateIMTestWindowWidget(const TCHAR* Command, const TCHAR* CommandHelp)
+		: FSlateIMWindowBase(TEXT("SlateIM Test Suite"), FVector2f(700, 900), Command, CommandHelp)
+	{}
+	
+	virtual void DrawWindow(float DeltaTime) override;
+
+private:
+	FSlateIMTestWidget TestWidget;
+};
+
+#if WITH_ENGINE
+class FSlateIMTestViewportWidget : public FSlateIMWidgetWithCommandBase
+{
+public:
+	FSlateIMTestViewportWidget(const TCHAR* Command, const TCHAR* CommandHelp)
+		: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
+	{}
+	
+	virtual void DrawWidget(float DeltaTime) override;
+
+private:
+	FSlateIMTestWidget TestWidget;
+};
+#endif // WITH_ENGINE
+#endif // WITH_SLATEIM_EXAMPLES
