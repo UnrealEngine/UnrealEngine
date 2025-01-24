@@ -26,13 +26,6 @@ void UMovieScenePropertyTrack::SetPropertyNameAndPath(FName InPropertyName, cons
 	check((InPropertyName != NAME_None) && !InPropertyPath.IsEmpty());
 
 	PropertyBinding = FMovieScenePropertyBinding(InPropertyName, InPropertyPath);
-
-#if WITH_EDITORONLY_DATA
-	if (UniqueTrackName == NAME_None)
-	{
-		UniqueTrackName = *InPropertyPath;
-	}
-#endif
 }
 
 
@@ -44,15 +37,6 @@ const TArray<UMovieSceneSection*>& UMovieScenePropertyTrack::GetAllSections() co
 
 void UMovieScenePropertyTrack::PostLoad()
 {
-#if WITH_EDITORONLY_DATA
-
-	if (UniqueTrackName.IsNone())
-	{
-		UniqueTrackName = PropertyBinding.PropertyPath;
-	}
-
-#endif
-
 	Super::PostLoad();
 }
 
@@ -133,12 +117,12 @@ FSlateColor UMovieScenePropertyTrack::GetLabelColor(const FMovieSceneLabelParams
 	}
 	return LabelParams.bIsDimmed ? FSlateColor(FLinearColor::Red.Desaturate(0.6f)) : FLinearColor::Red;
 }
+#endif
 
 FName UMovieScenePropertyTrack::GetTrackName() const
 {
-	return UniqueTrackName;
+	return PropertyBinding.PropertyPath;
 }
-#endif
 
 void UMovieScenePropertyTrack::RemoveAllAnimationData()
 {

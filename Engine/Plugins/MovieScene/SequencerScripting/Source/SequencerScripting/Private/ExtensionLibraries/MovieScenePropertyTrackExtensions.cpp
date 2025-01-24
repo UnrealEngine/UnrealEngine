@@ -49,7 +49,7 @@ FName UMovieScenePropertyTrackExtensions::GetUniqueTrackName(UMovieSceneProperty
 	}
 
 #if WITH_EDITORONLY_DATA
-	return Track->UniqueTrackName;
+	return Track->GetTrackName();
 #else
 	return NAME_None;
 #endif

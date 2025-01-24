@@ -42,8 +42,8 @@ public:
 	MOVIESCENETRACKS_API virtual FText GetDisplayNameToolTipText(const FMovieSceneLabelParams& LabelParams) const override;
 	MOVIESCENETRACKS_API virtual FSlateColor GetLabelColor(const FMovieSceneLabelParams& LabelParams) const override;
 	virtual bool CanRename() const override { return false; }
-	MOVIESCENETRACKS_API virtual FName GetTrackName() const override;
 #endif
+	MOVIESCENETRACKS_API virtual FName GetTrackName() const override;
 
 	MOVIESCENETRACKS_API virtual void PostLoad() override;
 	MOVIESCENETRACKS_API virtual void Serialize(FArchive& Ar) override;
@@ -122,6 +122,7 @@ public:
 #if WITH_EDITORONLY_DATA
 public:
 	/** Unique name for this track to afford multiple tracks on a given object (i.e. for array properties) */
+	UE_DEPRECATED(5.6, "UniqueTrackName is deprecated, use GetTrackName instead.")
 	UPROPERTY()
 	FName UniqueTrackName;
 
