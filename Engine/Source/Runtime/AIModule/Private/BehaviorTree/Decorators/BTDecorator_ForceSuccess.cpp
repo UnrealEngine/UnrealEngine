@@ -27,9 +27,10 @@ void UBTDecorator_ForceSuccess::OnNodeProcessed(FBehaviorTreeSearchData& SearchD
 	// from our parent node (abort self) or on our associated node (failure).
 	if (!SearchData.bSearchInProgress)
 	{
-		const FBTNodeIndex ParentNodeIndex(SearchData.RollbackInstanceIdx, GetParentNode() != nullptr ? GetParentNode()->GetExecutionIndex() : 0);
+		const int32 InstanceIdx = SearchData.OwnerComp.GetActiveInstanceIdx();
+		const FBTNodeIndex ParentNodeIndex(InstanceIdx, GetParentNode() != nullptr ? GetParentNode()->GetExecutionIndex() : 0);
 		const UBTNode* MyNode = GetMyNode();
-		const FBTNodeIndex MyNodeIndex(SearchData.RollbackInstanceIdx, MyNode != nullptr ? MyNode->GetExecutionIndex() : 0);
+		const FBTNodeIndex MyNodeIndex(InstanceIdx, MyNode != nullptr ? MyNode->GetExecutionIndex() : 0);
 		bCanForceSuccess = (SearchData.SearchRootNode == ParentNodeIndex || SearchData.SearchRootNode == MyNodeIndex);
 	}
 
