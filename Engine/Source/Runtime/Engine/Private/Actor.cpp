@@ -4479,9 +4479,11 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 		const uint32 CurrentCallDepth = BeginPlayCallDepth++;
 
 		bActorBeginningPlayFromLevelStreaming = bFromLevelStreaming;
-		ActorHasBegunPlay = EActorBeginPlayState::BeginningPlay;
 
+		// Call this before updating status of ActorHasBegunPlay
 		BuildReplicatedComponentsInfo();
+
+		ActorHasBegunPlay = EActorBeginPlayState::BeginningPlay;
 
 #if UE_WITH_IRIS
 		BeginReplication();
