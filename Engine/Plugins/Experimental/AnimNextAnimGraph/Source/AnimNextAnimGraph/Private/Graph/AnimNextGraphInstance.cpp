@@ -301,7 +301,7 @@ bool FAnimNextGraphInstance::BindToCachedBindings()
 			}
 
 			if( Desc.Name == CachedBindingVariable.VariableName &&
-				InterfaceVariableIndex == CachedBindingVariable.VariableIndex &&
+				VariableIndex == CachedBindingVariable.VariableIndex &&
 				Desc.CachedProperty->GetClass() == CachedBindingVariable.Property->GetClass())
 			{
 				ExtendedExecuteContext.ExternalVariableRuntimeData[VariableIndex].Memory = CachedBindingVariable.Memory;
