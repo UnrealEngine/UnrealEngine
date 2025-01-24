@@ -165,7 +165,6 @@ namespace BuildPatchServices
 		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskReadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskWriteSpeedRecorder;
-		TUniquePtr<ISpeedRecorder> ChunkDbReadSpeedRecorder;
 		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
 		TUniquePtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IChunkDbChunkSourceStatistics> ChunkDbChunkSourceStatistics;
@@ -285,11 +284,6 @@ namespace BuildPatchServices
 		const ISpeedRecorder* GetDiskReadSpeedRecorder() const;
 
 		/**
-		 * @return the speed recorder for chunkdb read speed.
-		 */
-		const ISpeedRecorder* GetChunkDbReadSpeedRecorder() const;
-
-		/**
 		 * @return the speed recorder for disk write speed.
 		 */
 		const ISpeedRecorder* GetDiskWriteSpeedRecorder() const;
@@ -313,6 +307,8 @@ namespace BuildPatchServices
 		 * @return the file constructor statistics interface.
 		 */
 		const IFileConstructorStatistics* GetFileConstructorStatistics() const;
+
+		const IChunkDbChunkSourceStatistics* GetChunkDbChunkSourceStatistics() const;
 
 		/**
 		 * @return the verifier statistics interface.

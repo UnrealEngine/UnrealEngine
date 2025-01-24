@@ -18,12 +18,14 @@ namespace BuildPatchServices
 	public:
 		// IChunkDbChunkSourceStat interface begin.
 		virtual void OnLoadStarted(const FGuid& ChunkId) override;
-		virtual void OnLoadComplete(const FGuid& ChunkId, ELoadResult Result, const ISpeedRecorder::FRecord& Record) override;
+		virtual void OnLoadComplete(const FGuid& ChunkId, ELoadResult Result) override;
+		virtual void OnReadComplete(const ISpeedRecorder::FRecord& Record) override;
 		// IChunkDbChunkSourceStat interface end.
 
 		// IChunkDbChunkSourceStatistics interface begin.
 		virtual int32 GetNumSuccessfulLoads() const override;
 		virtual int32 GetNumFailedLoads() const override;
+		virtual bool IsCurrentlyReading() const override { return bIsReading.load(std::memory_order_relaxed); }
 		// IChunkDbChunkSourceStatistics interface end.
 
 	private:
@@ -31,6 +33,7 @@ namespace BuildPatchServices
 		IFileOperationTracker* FileOperationTracker;
 		FThreadSafeInt32 NumSuccessfulLoads;
 		FThreadSafeInt32 NumFailedLoads;
+		std::atomic_bool bIsReading;
 	};
 
 	FChunkDbChunkSourceStatistics::FChunkDbChunkSourceStatistics(ISpeedRecorder* InSpeedRecorder, IFileOperationTracker* InFileOperationTracker)
@@ -38,6 +41,7 @@ namespace BuildPatchServices
 		, FileOperationTracker(InFileOperationTracker)
 		, NumSuccessfulLoads(0)
 		, NumFailedLoads(0)
+		, bIsReading(false)
 	{
 	}
 
@@ -48,9 +52,16 @@ namespace BuildPatchServices
 	void FChunkDbChunkSourceStatistics::OnLoadStarted(const FGuid& ChunkId)
 	{
 		FileOperationTracker->OnDataStateUpdate(ChunkId, EFileOperationState::RetrievingLocalChunkDbData);
+		bIsReading.store(true, std::memory_order_relaxed);
 	}
 
-	void FChunkDbChunkSourceStatistics::OnLoadComplete(const FGuid& ChunkId, ELoadResult Result, const ISpeedRecorder::FRecord& Record)
+	void FChunkDbChunkSourceStatistics::OnReadComplete(const ISpeedRecorder::FRecord& Record)
+	{
+		SpeedRecorder->AddRecord(Record);
+		bIsReading.store(false, std::memory_order_relaxed);
+	}
+
+	void FChunkDbChunkSourceStatistics::OnLoadComplete(const FGuid& ChunkId, ELoadResult Result)
 	{
 		if (Result == ELoadResult::Success)
 		{
@@ -60,7 +71,7 @@ namespace BuildPatchServices
 		{
 			NumFailedLoads.Increment();
 		}
-		SpeedRecorder->AddRecord(Record);
+		
 	}
 
 	int32 FChunkDbChunkSourceStatistics::GetNumSuccessfulLoads() const

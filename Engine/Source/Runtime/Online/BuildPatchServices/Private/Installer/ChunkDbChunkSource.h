@@ -115,9 +115,11 @@ namespace BuildPatchServices
 		 * Called each time a chunk load completes.
 		 * @param ChunkId   The id of the chunk.
 		 * @param Result    The load result.
-		 * @param Record    The recording for the received data.
 		 */
-		virtual void OnLoadComplete(const FGuid& ChunkId, ELoadResult Result, const ISpeedRecorder::FRecord& Record) = 0;
+		virtual void OnLoadComplete(const FGuid& ChunkId, ELoadResult Result) = 0;
+
+		// Called when the read for the load is complete and we're moving on to decompression/hashing.
+		virtual void OnReadComplete(const ISpeedRecorder::FRecord& Record) = 0;
 	};
 	
 	/**

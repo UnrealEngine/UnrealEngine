@@ -367,15 +367,18 @@ namespace BuildPatchServices
 			FUniqueBuffer CompressedBuffer;
 			bool Result = ChunkDataSerialization->ValidateAndRead(*ChunkDbFile, DestinationBuffer, Header, CompressedBuffer);
 
+			// Save this here so we only include the IO time and not the hash/decompress time.
 			ActivityRecord.Size = ChunkDbFile->Tell() - ChunkLocation.ByteStart;
+			ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
+			ChunkDbChunkSourceStat->OnReadComplete(ActivityRecord);
 
 			if (!Result)
 			{
 				LoadResult = IChunkDbChunkSourceStat::ELoadResult::SerializationError;
 				ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-				ChunkDbChunkSourceStat->OnLoadComplete(DataId, LoadResult, ActivityRecord);
+				ChunkDbChunkSourceStat->OnLoadComplete(DataId, LoadResult);
 
-				// The header or chunk data was bad.				
+				// The header or chunk data was bad.
 				CompleteFn.Execute(DataId, false, true, UserPtr);
 				return;
 			}
@@ -384,16 +387,12 @@ namespace BuildPatchServices
 			// block IO for this.
 			UE::Tasks::Launch(TEXT("ChunkDbDecompressionAndHash"), 
 				[DataId, CompleteFn, UserPtr, Header, DestinationBuffer, ChunkDataSerialization = ChunkDataSerialization, 
-				CompressedBuffer = MoveTemp(CompressedBuffer), ActivityRecord, ChunkDbChunkSourceStat = ChunkDbChunkSourceStat]()
+				CompressedBuffer = MoveTemp(CompressedBuffer), ChunkDbChunkSourceStat = ChunkDbChunkSourceStat]()
 				{
-					ISpeedRecorder::FRecord OurActivityRecord = ActivityRecord; // copy as the capture is const
 					bool bDecompressSucceeded = ChunkDataSerialization->DecompressValidatedRead(Header, DestinationBuffer, CompressedBuffer);
 
-					OurActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-
 					ChunkDbChunkSourceStat->OnLoadComplete(DataId, 
-						bDecompressSucceeded ? IChunkDbChunkSourceStat::ELoadResult::Success : IChunkDbChunkSourceStat::ELoadResult::CorruptedData,
-						OurActivityRecord);
+						bDecompressSucceeded ? IChunkDbChunkSourceStat::ELoadResult::Success : IChunkDbChunkSourceStat::ELoadResult::CorruptedData);
 
 					CompleteFn.Execute(DataId, false, !bDecompressSucceeded, UserPtr);
 				}

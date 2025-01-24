@@ -207,7 +207,8 @@ namespace BuildPatchServices
 		/**
 		 * @return the current chunkdb read speed in bytes per second.
 		 */
-		virtual double GetChunkDbReadByteSpeed() const = 0;
+		UE_DEPRECATED(5.6, "Chunk db read speeds now included in DiskReadByteSpeed")
+		double GetChunkDbReadByteSpeed() const { return 0; }
 
 		/**
 		 * @return the current disk write speed in bytes per second.

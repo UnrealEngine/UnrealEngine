@@ -446,10 +446,9 @@ namespace BuildPatchServices
 		, DownloadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, DiskReadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, DiskWriteSpeedRecorder(FSpeedRecorderFactory::Create())
-		, ChunkDbReadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create())
 		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder.Get(), ChunkDataSizeProvider.Get(), InstallerAnalytics.Get()))
-		, ChunkDbChunkSourceStatistics(FChunkDbChunkSourceStatisticsFactory::Create(ChunkDbReadSpeedRecorder.Get(), FileOperationTracker.Get()))
+		, ChunkDbChunkSourceStatistics(FChunkDbChunkSourceStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), FileOperationTracker.Get()))
 		, InstallChunkSourceStatistics(FInstallChunkSourceStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), InstallerAnalytics.Get(), FileOperationTracker.Get()))
 		, CloudChunkSourceStatistics(FCloudChunkSourceStatisticsFactory::Create(InstallerAnalytics.Get(), &BuildProgress, FileOperationTracker.Get()))
 		, FileConstructorStatistics(FFileConstructorStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), DiskWriteSpeedRecorder.Get(), &BuildProgress, FileOperationTracker.Get()))
@@ -550,11 +549,6 @@ namespace BuildPatchServices
 		return DiskReadSpeedRecorder.Get();
 	}
 
-	const ISpeedRecorder* FBuildPatchInstaller::GetChunkDbReadSpeedRecorder() const
-	{
-		return ChunkDbReadSpeedRecorder.Get();
-	}
-
 	const ISpeedRecorder* FBuildPatchInstaller::GetDiskWriteSpeedRecorder() const
 	{
 		return DiskWriteSpeedRecorder.Get();
@@ -578,6 +572,11 @@ namespace BuildPatchServices
 	const IFileConstructorStatistics* FBuildPatchInstaller::GetFileConstructorStatistics() const
 	{
 		return FileConstructorStatistics.Get();
+	}
+
+	const IChunkDbChunkSourceStatistics* FBuildPatchInstaller::GetChunkDbChunkSourceStatistics() const
+	{
+		return ChunkDbChunkSourceStatistics.Get();
 	}
 
 	const IVerifierStatistics* FBuildPatchInstaller::GetVerifierStatistics() const

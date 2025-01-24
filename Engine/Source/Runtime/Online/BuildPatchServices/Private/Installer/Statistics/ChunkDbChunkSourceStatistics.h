@@ -24,6 +24,8 @@ namespace BuildPatchServices
 		 * @return the number of chunks which failed to load from provided chunkdbs.
 		 */
 		virtual int32 GetNumFailedLoads() const = 0;
+
+		virtual bool IsCurrentlyReading() const = 0;
 	};
 
 	/**
