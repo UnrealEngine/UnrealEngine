@@ -13,7 +13,7 @@
 class SWidget;
 struct FPointerEvent;
 
-const FVector2D FInViewportUIDragOperation::GetDecoratorOffsetFromCursor()
+const FVector2f FInViewportUIDragOperation::GetDecoratorOffsetFromCursor()
 {
 	return DecoratorOffsetFromCursor;
 }
@@ -36,7 +36,7 @@ void FInViewportUIDragOperation::OnDrop(bool bDropWasHandled, const FPointerEven
 void FInViewportUIDragOperation::OnDragged(const FDragDropEvent& DragDropEvent)
 {
 	// The tab is being dragged. Move the the decorator window to match the cursor position.
-	FVector2D TargetPosition = DragDropEvent.GetScreenSpacePosition() - GetDecoratorOffsetFromCursor();
+	FVector2f TargetPosition = DragDropEvent.GetScreenSpacePosition() - GetDecoratorOffsetFromCursor();
 	CursorDecoratorWindow->UpdateMorphTargetShape(FSlateRect(TargetPosition.X, TargetPosition.Y, TargetPosition.X + LastContentSize.X, TargetPosition.Y + LastContentSize.Y));
 	CursorDecoratorWindow->MoveWindowTo(TargetPosition);
 }
@@ -54,8 +54,8 @@ FInViewportUIDragOperation::~FInViewportUIDragOperation()
 
 FInViewportUIDragOperation::FInViewportUIDragOperation(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffset, const FVector2D& OwnerAreaSize, FOnInViewportUIDropped& InDropDelegate)
 	: UIBeingDragged(InUIToBeDragged)
-	, DecoratorOffsetFromCursor(InDecoratorOffset)
-	, LastContentSize(OwnerAreaSize)
+	, DecoratorOffsetFromCursor(UE::Slate::CastToVector2f(InDecoratorOffset))
+	, LastContentSize(UE::Slate::CastToVector2f(OwnerAreaSize))
 	, DropDelegate(InDropDelegate)
 {
 	// Create the decorator window that we will use during this drag and drop to make the user feel like

@@ -52,7 +52,7 @@ public:
 	virtual ~FInViewportUIDragOperation();
 
 	/** @return The offset into the tab where the user grabbed in Slate Units. */
-	const FVector2D GetDecoratorOffsetFromCursor();
+	const FVector2f GetDecoratorOffsetFromCursor();
 
 	void BroadcastDropEvent(const FVector2D InLocation);
 
@@ -64,13 +64,13 @@ protected:
 	TSharedPtr<class SWidget> UIBeingDragged;
 
 	/** Where the user grabbed the UI measured in screen space from its top-left corner */
-	FVector2D DecoratorOffsetFromCursor;
+	FVector2f DecoratorOffsetFromCursor;
 
 	/** Decorator widget where we add temp doc tabs to */
 	TSharedPtr<SDockingTabStack> CursorDecoratorStackNode;
 
 	/** What the size of the content was when it was last shown. The user drags splitters to set this size; it is legitimate state. */
-	FVector2D LastContentSize;
+	FVector2f LastContentSize;
 
 	FOnInViewportUIDropped DropDelegate;
 };
