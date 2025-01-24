@@ -115,6 +115,17 @@ private:
 	TUniquePtr<IStorageServerHttpClient> CreateHttpClient(const FString Address, const int32 Port);
 	TSharedPtr<FInternetAddr> StringToInternetAddr(const FString Address, const int32 Port);
 	bool HandshakeRequest();
+
+	struct FCacheConfiguration
+	{
+		bool bEnable;				// set to true to enable cache
+		bool bForceInvalidate;		// invalidate cache if set to true
+		int32 CacheSizeKB;			// total size of cache in kb
+		float FlushInterval;		// interval at which to flush cache in seconds
+		int32 FlushEveryNEntries;	// set to >0 to flush journal every N new entries
+		int32 AbandonSizeKB;		// set to >0 to abandon cache if amount of invalid data goes over threshold
+	};
+	void GetDefaultCacheConfiguration(FCacheConfiguration& OutConfiguration);
 	void SetupCacheStrategy();
 	bool FinalizeSetupCacheStrategy();
 	void BuildReadChunkRequestUrl(FAnsiStringBuilderBase& Builder, const FIoChunkId& ChunkId, const uint64 Offset, const uint64 Size);
