@@ -162,20 +162,18 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
 	if (!Size)
 	{
 		Result.Empty();
-		Reader.Close();
 		return true;
 	}
 
 	if (Reader.Tell() != 0)
 	{
 		UE_LOG(LogStreaming, Warning, TEXT("Archive '%s' has already been read from."), *Reader.GetArchiveName());
-		Reader.Close();
 		return false;
 	}
 
 	uint8* Ch = (uint8*)FMemory::Malloc(Size);
 	Reader.Serialize(Ch, Size);
-	bool bSuccess = Reader.Close();
+	bool bSuccess = !Reader.IsError();
 
 	BufferToString(Result, Ch, (int32)Size);
 
@@ -232,27 +230,25 @@ bool FFileHelper::LoadFileToString(FString& Result, IPlatformFile* PlatformFile,
 
 			if (IFileHandle* File = PlatformFile->OpenRead(Filename))
 			{
-				if (TUniquePtr<FArchive> Reader = MakeUnique<FArchiveFileReaderGeneric>(File, Filename, File->Size()))
+				FArchiveFileReaderGeneric Reader{File, Filename, File->Size()};
+				bSuccess = LoadFileToString(FileData, Reader, VerifyFlags);
+			}
+			else
+			{
+				if (ReadFlags & FILEREAD_NoFail)
 				{
-					bSuccess = LoadFileToString(FileData, *Reader, VerifyFlags);
+					UE_LOG(LogStreaming, Fatal, TEXT("Failed to read file: %s"), Filename);
+				}
+
+				if (!(ReadFlags & FILEREAD_Silent))
+				{
+					UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
 				}
 			}
 
 			return FileData;
 		});
 
-		if (!bSuccess)
-		{
-			if (ReadFlags & FILEREAD_NoFail)
-			{
-				UE_LOG(LogStreaming, Fatal, TEXT("Failed to read file: %s"), Filename);
-			}
-
-			if (!(ReadFlags & FILEREAD_Silent))
-			{
-				UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
-			}
-		}
 	}
 
 	return bSuccess;

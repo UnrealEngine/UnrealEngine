@@ -78,7 +78,7 @@ struct FFileHelper
 	static CORE_API bool LoadFileToArray( TArray64<uint8>& Result, const TCHAR* Filename, uint32 Flags = 0 );
 
 	/**
-	 * Loads a text file from an FArchive to an FString, then closes the archive. Supports all combination of ANSI/Unicode files and platforms.
+	 * Loads a text file from an FArchive to an FString. Supports all combination of ANSI/Unicode files and platforms.
 	 *
 	 * @param Result       String representation of the loaded file
 	 * @param Reader       The archive to load from
