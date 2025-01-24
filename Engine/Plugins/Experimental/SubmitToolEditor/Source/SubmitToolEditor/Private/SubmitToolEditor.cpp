@@ -70,10 +70,12 @@ void FSubmitToolEditorModule::RegisterSubmitOverrideDelegate(const USubmitToolEd
 
 void FSubmitToolEditorModule::UnregisterSubmitOverrideDelegate()
 {
-	if (ISourceControlWindowsModule::Get().SubmitOverrideDelegate.IsBound())
+	ISourceControlWindowsModule* SourceControlModule = ISourceControlWindowsModule::TryGet();
+
+	if (SourceControlModule != nullptr && SourceControlModule->SubmitOverrideDelegate.IsBound())
 	{
 		UE_LOG(LogSubmitToolEditor, Display, TEXT("Unregistering Submit Tool."));
-		ISourceControlWindowsModule::Get().SubmitOverrideDelegate.Unbind();
+		SourceControlModule->SubmitOverrideDelegate.Unbind();
 	}
 }
 
