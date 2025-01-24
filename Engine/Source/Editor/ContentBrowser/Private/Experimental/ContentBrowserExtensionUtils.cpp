@@ -23,7 +23,12 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 			}
 		}
 
-		return ContentBrowserUtils::GetPathColor(FolderPath.GetInternalPathString());
+		if (FolderPath.HasInternalPath())
+		{
+			return ContentBrowserUtils::GetPathColor(FolderPath.GetInternalPathString());
+		}
+
+		return TOptional<FLinearColor>();
 	}
 	
 	TOptional<FLinearColor> GetFolderColor(const FName& FolderPath)

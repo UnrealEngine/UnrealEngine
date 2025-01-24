@@ -4,6 +4,7 @@
 #include "ContentBrowserDataSource.h"
 #include "IContentBrowserDataModule.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "ContentBrowserItemPath.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserData"
 
@@ -627,6 +628,29 @@ bool FContentBrowserItem::Legacy_TryGetPackagePath(FName& OutPackagePath) const
 bool FContentBrowserItem::Legacy_TryGetAssetData(FAssetData& OutAssetData) const
 {
 	return FContentBrowserItemHelper::CallDataSourceImpl<UContentBrowserDataSource>(*this, UE_PROJECTION_MEMBER(UContentBrowserDataSource, Legacy_TryGetAssetData), OutAssetData);
+}
+
+FContentBrowserItemPath FContentBrowserItem::GetItemPath() const
+{
+	const FName VirtualPath = GetVirtualPath();
+	const FName InternalPath = GetInternalPath();
+
+	if (VirtualPath.IsNone() && InternalPath.IsNone())
+	{
+		return FContentBrowserItemPath();
+	}
+
+	if (InternalPath.IsNone())
+	{
+		return FContentBrowserItemPath(VirtualPath, EContentBrowserPathType::Virtual);
+	}
+	
+	if (VirtualPath.IsNone())
+	{
+		return FContentBrowserItemPath(InternalPath, EContentBrowserPathType::Internal);
+	}
+	
+	return FContentBrowserItemPath(VirtualPath, InternalPath);
 }
 
 

@@ -19,6 +19,7 @@
 
 #include "ContentBrowserItem.generated.h"
 
+struct FContentBrowserItemPath;
 class FAssetThumbnail;
 class FContentBrowserMinimalItemData;
 class IContentBrowserHideFolderIfEmptyFilter;
@@ -476,6 +477,12 @@ public:
 	 * @return True if the asset data was retrieved, false otherwise.
 	 */
 	bool Legacy_TryGetAssetData(FAssetData& OutAssetData) const;
+
+	/**
+	 * Creates a ContentBrowserItemPath, potentially looking up internal paths.
+	 * @return The Item Path.
+	 */
+	FContentBrowserItemPath GetItemPath() const;
 
 private:
 	/**
