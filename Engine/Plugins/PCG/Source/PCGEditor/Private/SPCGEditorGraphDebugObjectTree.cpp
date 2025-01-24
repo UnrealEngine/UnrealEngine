@@ -1256,7 +1256,7 @@ TSharedRef<ITableRow> SPCGEditorGraphDebugObjectTree::MakeTreeRowWidget(FPCGEdit
 	return SNew( STableRow<TSharedPtr<SPCGEditorGraphDebugObjectItemRow>>, InOwnerTable)
 	[
 		SNew(SPCGEditorGraphDebugObjectItemRow, InOwnerTable, InItem)
-		.OnDoubleClick(this, &SPCGEditorGraphDebugObjectTree::ExpandAndSelectDebugObject)
+		.OnDoubleClick(this, &SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject)
 		.OnJumpTo(this, &SPCGEditorGraphDebugObjectTree::JumpToGraphInTree)
 		.CanJumpTo(this, &SPCGEditorGraphDebugObjectTree::CanJumpToGraphInTree)
 		.OnFocus(this, &SPCGEditorGraphDebugObjectTree::FocusOnItem)
@@ -1394,7 +1394,7 @@ void SPCGEditorGraphDebugObjectTree::OnSetExpansionRecursive(FPCGEditorGraphDebu
 	}
 }
 
-void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem)
+void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem)
 {
 	if (!InItem.IsValid())
 	{

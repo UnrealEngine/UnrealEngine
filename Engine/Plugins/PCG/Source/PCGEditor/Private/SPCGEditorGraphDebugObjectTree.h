@@ -314,8 +314,8 @@ private:
 	/** Expands the tree view to make an item visible and select it. */
 	void ExpandAndSelectDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 
-	/** Expand the given row and select the deepest entry as the debug object if it is unambiguous (the only entry at its level in the tree). */
-	void ExpandAndSelectFirstLeafDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem);
+	/** Expand the given row and select the next occurrence of the current graph. */
+	void ExpandAndSelectFirstLeafDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 
 	TSharedPtr<SWidget> OpenContextMenu();
 
