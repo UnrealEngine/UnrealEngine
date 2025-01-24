@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -581,11 +582,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						ReadOnlySpan<char> shortName = scriptStruct.SourceName.AsSpan(1, scriptStruct.SourceName.Length - 7);
 						builder.Append("\tDECLARE_STATESTREAM_HANDLE(").Append(shortName).Append(") \\\r\n");
 					}
+					
+					Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.GeneratedMacro);
 				}
 
 				// Forward declare the StaticStruct specialization in the header
 				builder.Append("template<> ").Append(Module.Api).Append("UScriptStruct* StaticStruct<struct ").Append(scriptStruct.SourceName).Append(">();\r\n");
 				builder.Append("\r\n");
+				
+				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
 
 				// Verse declarations
 				if (scriptStruct.IsVerseField)
@@ -824,6 +829,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// Forward declare the StaticClass specialization in the header
 			builder.Append("template<> ").Append(Module.Api).Append("UClass* StaticClass<class ").Append(classObj.SourceName).Append(">();\r\n");
+			
+			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Header);
 			builder.Append("\r\n");
 
 			// Verse declarations
@@ -1712,6 +1719,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append(" \\\r\n");
 				}
 				builder.Append(EnableDeprecationWarnings).Append(" \\\r\n");
+				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.GeneratedMacro);
 			}
 			return builder;
 		}

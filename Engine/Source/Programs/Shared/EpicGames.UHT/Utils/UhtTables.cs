@@ -490,6 +490,11 @@ namespace EpicGames.UHT.Utils
 		public UhtLocTextDefaultValueTable LocTextDefaultValueTable { get; } = new UhtLocTextDefaultValueTable();
 
 		/// <summary>
+		/// 
+		/// </summary>
+		public UhtCodeGeneratorInjectorTable CodeGeneratorInjectorTable { get; } = new UhtCodeGeneratorInjectorTable();
+		
+		/// <summary>
 		/// Construct a new table collection
 		/// </summary>
 		public UhtTables()
@@ -618,6 +623,7 @@ namespace EpicGames.UHT.Utils
 			KeywordTables.Merge();
 			SpecifierTables.Merge();
 			SpecifierValidatorTables.Merge();
+			CodeGeneratorInjectorTable.Sort();
 
 			// Invoke this to generate an exception if there is no default
 			_ = PropertyTypeTable.Default;
@@ -674,6 +680,10 @@ namespace EpicGames.UHT.Utils
 					else if (methodAttribute is UhtLocTextDefaultValueAttribute locTextDefaultValueAttribute)
 					{
 						LocTextDefaultValueTable.OnLocTextDefaultValueAttribute(methodInfo, locTextDefaultValueAttribute);
+					}
+					else if (methodAttribute is UhtCodeGeneratorInjectorAttribute codeGeneratorInjectorAttribute)
+					{
+						CodeGeneratorInjectorTable.OnUhtCodeGeneratorInjectorAttribute(type, methodInfo, codeGeneratorInjectorAttribute);
 					}
 				}
 			}
