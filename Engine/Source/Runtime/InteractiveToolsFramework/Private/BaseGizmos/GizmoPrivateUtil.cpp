@@ -219,6 +219,28 @@ bool UE::GizmoUtil::SetCommonSubGizmoProperties(
 	return true;
 }
 
+double UE::GizmoUtil::ClampRayOrigin(const UGizmoViewContext* InViewContext, FVector& InOutRayOrigin, const FVector& InRayDirection, const double InMaxDepth)
+{
+	// due to numerical imprecision, the ray origin needs to be clamped in ortho views
+	// (cf. UEditorInteractiveToolsContext::GetRayFromMousePos)
+	
+	if (!InViewContext->IsPerspectiveProjection())
+	{
+		const double dot = FVector::DotProduct(InOutRayOrigin, InRayDirection);
+		if (FMath::Abs(dot) > InMaxDepth)
+		{
+			InOutRayOrigin += -dot * InRayDirection;
+			InOutRayOrigin -= InMaxDepth * InRayDirection;
+			
+			const double DepthBias = (-dot) - InMaxDepth;
+			return DepthBias;
+		}
+	}
+	
+	return 0.0;
+}
+
+
 // Explicit instantiations to avoid having the definition in the header
 template bool UE::GizmoUtil::SetCommonSubGizmoProperties<UAxisPositionGizmo>(
 	UAxisPositionGizmo* Gizmo,

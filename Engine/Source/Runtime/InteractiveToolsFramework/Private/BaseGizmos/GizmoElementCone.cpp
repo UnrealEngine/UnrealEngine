@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "BaseGizmos/GizmoElementCone.h"
+
+#include "GizmoPrivateUtil.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoMath.h"
 #include "InputState.h"
@@ -50,10 +52,7 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 		// due to numerical imprecision, the ray origin needs to be clamped in ortho views
 		// (cf. UEditorInteractiveToolsContext::GetRayFromMousePos)
 		FVector ClampedRayOrigin(RayOrigin);
-		if (!ViewContext->IsPerspectiveProjection())
-		{
-			ClampedRayOrigin.Z = FMath::Clamp(RayOrigin.Z, -UE_OLD_HALF_WORLD_MAX, UE_OLD_HALF_WORLD_MAX);
-		}
+		const double DepthBias = UE::GizmoUtil::ClampRayOrigin(ViewContext, ClampedRayOrigin, RayDirection);
 		
 		GizmoMath::RayConeIntersection(
 			WorldOrigin,
@@ -65,6 +64,8 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 
 		if (bIntersects)
 		{
+			// add the depth bias if any
+			RayParam += DepthBias;
 			FInputRayHit RayHit(static_cast<float>(RayParam));
 			RayHit.SetHitObject(this);
 			RayHit.HitIdentifier = PartIdentifier;

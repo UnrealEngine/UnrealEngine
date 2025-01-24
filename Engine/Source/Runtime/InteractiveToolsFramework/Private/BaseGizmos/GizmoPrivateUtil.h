@@ -55,4 +55,11 @@ namespace UE::GizmoUtil
 		const UE::GizmoUtil::FTransformSubGizmoCommonParams& Params,
 		UE::GizmoUtil::FTransformSubGizmoSharedState* SharedState,
 		UGizmoScaledAndUnscaledTransformSources*& TransformSourceOut);
+
+	/**
+	 * Helper to ensure that the ray origin is not too far in orthographic views to avoid numerical imprecision later
+	 * @return the depth bias between the current ray origin and the updated one if the ray origin is greater than InMaxDepth
+	 */
+	double ClampRayOrigin(const UGizmoViewContext* InViewContext, FVector& InOutRayOrigin, const FVector& InRayDirection, const double InMaxDepth = UE_OLD_HALF_WORLD_MAX);
+	
 }// end UE::GizmoUtil
