@@ -377,23 +377,11 @@ FORCEINLINE float GetTanRadAngleOrZero(float coneAngle)
 
 FVector GetLightGridZParams(float NearPlane, float FarPlane)
 {
-	// S = distribution scale
-	// B, O are solved for given the z distances of the first+last slice, and the # of slices.
-	//
-	// slice = log2(z*B + O) * S
-
-	// Don't spend lots of resolution right in front of the near plane
-	double NearOffset = .095 * 100;
 	// Space out the slices so they aren't all clustered at the near plane
-	double S = 4.05;
+	float DepthDistributionScale = 4.05f;
 
-	double N = NearPlane + NearOffset;
-	double F = FarPlane;
-
-	double O = (F - N * exp2((GLightGridSizeZ - 1) / S)) / (F - N);
-	double B = (1 - O) / N;
-
-	return FVector(B, O, S);
+	// reserve last slice to cover a larger range (see LightGridInjection.usf)
+	return CalculateGridZParams(NearPlane, FarPlane, DepthDistributionScale, GLightGridSizeZ - 1);
 }
 
 uint32 PackRG16(float In0, float In1)

@@ -1192,50 +1192,10 @@ bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& View
 
 FVector GetVolumetricFogGridZParams(float VolumetricFogStartDistance, float NearPlane, float FarPlane, int32 GridSizeZ)
 {
-	// S = distribution scale
-	// B, O are solved for given the z distances of the first+last slice, and the # of slices.
-	//
-	// slice = log2(z*B + O) * S
-
 	// Don't spend lots of resolution right in front of the near plane
-
 	NearPlane = FMath::Max(NearPlane, double(VolumetricFogStartDistance));
 
-	double NearOffset = .095 * 100.0;
-	// Space out the slices so they aren't all clustered at the near plane
-	double S = GVolumetricFogDepthDistributionScale;
-
-	double N = NearPlane + NearOffset;
-	double F = FarPlane;
-
-	double O = (F - N * FMath::Exp2(GridSizeZ / S)) / (F - N);
-	double B = (1 - O) / N;
-
-// 	double O2 = (FMath::Exp2((GridSizeZ - 1) / S) - F / N) / (-F / N + 1);
-// 
-// 	float FloatN = (float)N;
-// 	float FloatF = (float)F;
-// 	float FloatB = (float)B;
-// 	float FloatO = (float)O;
-// 	float FloatS = (float)S;
-// 
-// 	float NSlice = FMath::Log2(FloatN*FloatB + FloatO) * FloatS;
-// 	float NearPlaneSlice = FMath::Log2(NearPlane*FloatB + FloatO) * FloatS;
-// 	float FSlice = FMath::Log2(FloatF*FloatB + FloatO) * FloatS;
-	// y = log2(z*B + O) * S
-	// f(N) = 0 = log2(N*B + O) * S
-	// 1 = N*B + O
-	// O = 1 - N*B
-	// B = (1 - O) / N
-
-	// f(F) = GLightGridSizeZ - 1 = log2(F*B + O) * S
-	// exp2((GLightGridSizeZ - 1) / S) = F*B + O
-	// exp2((GLightGridSizeZ - 1) / S) = F * (1 - O) / N + O
-	// exp2((GLightGridSizeZ - 1) / S) = F / N - F / N * O + O
-	// exp2((GLightGridSizeZ - 1) / S) = F / N + (-F / N + 1) * O
-	// O = (exp2((GLightGridSizeZ - 1) / S) - F / N) / (-F / N + 1)
-
-	return FVector(B, O, S);
+	return CalculateGridZParams(NearPlane, FarPlane, GVolumetricFogDepthDistributionScale, GridSizeZ);
 }
 
 static FIntVector GetVolumetricFogGridSize(const FIntPoint& TargetResolution, int32& OutVolumetricFogGridPixelSize)

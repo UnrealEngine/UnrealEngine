@@ -623,6 +623,29 @@ RENDERCORE_API bool GetTranslucentUsesLightIESProfiles();
 RENDERCORE_API bool GetHairStrandsUsesTriangleStrips();
 RENDERCORE_API uint32 GetHairStrandsLODMode();
 
+// Helper function to calculate Z params for froxel grids
+// Used in shaders with ComputeDepthFromZSlice(...)
+inline FVector CalculateGridZParams(float NearPlane, float FarPlane, float DepthDistributionScale, int32 GridSizeZ)
+{
+	// S = distribution scale
+	// B, O are solved for given the z distances of the first+last slice, and the # of slices.
+	//
+	// slice = log2(z*B + O) * S
+
+	// Don't spend lots of resolution right in front of the near plane
+	double NearOffset = .095 * 100;
+	// Space out the slices so they aren't all clustered at the near plane
+	double S = DepthDistributionScale;
+
+	double N = NearPlane + NearOffset;
+	double F = FarPlane;
+
+	double O = (F - N * FMath::Exp2(GridSizeZ / S)) / (F - N);
+	double B = (1 - O) / N;
+
+	return FVector(B, O, S);
+}
+
 // LuminanceMax is the amount of light that will cause the sensor to saturate at EV100.
 //  See also https://en.wikipedia.org/wiki/Film_speed and https://en.wikipedia.org/wiki/Exposure_value for more info.
 FORCEINLINE float EV100ToLuminance(float LuminanceMax, float EV100)
