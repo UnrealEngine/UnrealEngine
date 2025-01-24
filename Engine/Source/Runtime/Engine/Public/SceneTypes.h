@@ -158,7 +158,7 @@ enum EMaterialProperty : int
 	MP_Anisotropy UMETA(DisplayName = "Anisotropy"),
 	MP_Normal UMETA(DisplayName = "Normal"),
 	MP_Tangent UMETA(DisplayName = "Tangent"),
-	MP_WorldPositionOffset UMETA(Hidden),
+	MP_WorldPositionOffset UMETA(DisplayName = "World Position Offset"),
 	MP_WorldDisplacement_DEPRECATED UMETA(Hidden),
 	MP_TessellationMultiplier_DEPRECATED UMETA(Hidden),
 	MP_SubsurfaceColor UMETA(DisplayName = "Subsurface"),
