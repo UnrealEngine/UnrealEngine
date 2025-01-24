@@ -44,6 +44,7 @@ static TAutoConsoleVariable<int32> CVarAllowScalabilityGroupsToChangeAtRuntime(
 	ECVF_Default);
 
 TMap<FString, FString> UDeviceProfileManager::DeviceProfileScalabilityCVars;
+TMap<FString, FString> UDeviceProfileManager::PreviewDeviceProfileScalabilityCVars;
 
 FString UDeviceProfileManager::BackupSuffix = TEXT("_Backup");
 TMap<FString, FPushedCVarSetting> UDeviceProfileManager::PushedSettings;
@@ -1345,6 +1346,20 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 	// walk over all cvars and apply them
 	IConsoleManager::Get().PreviewPlatformCVars(*DeviceProfile->DeviceType, DeviceProfile->GetName(), PreviewModeTag);
 
+	// Gathering the cvars the device profile inherits and contains
+	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars(DeviceProfile->GetName(), EDeviceProfileMode::DPM_CacheValues);
+	for (TPair<FName, FString>& Pair : DeviceProfileCVars)
+	{
+		FString CVarKey = Pair.Key.ToString();
+		const FString& CVarValue = Pair.Value;
+		// Cache any scalability related cvars so that the active profile scalability group can be overriden
+		const bool bIsScalabilityBucket = CVarKey.StartsWith(TEXT("sg."));
+		if (bIsScalabilityBucket && CVarAllowScalabilityGroupsToChangeAtRuntime.GetValueOnGameThread() > 0)
+		{
+			PreviewDeviceProfileScalabilityCVars.Add(*CVarKey, *CVarValue);
+		}
+	}
+
 	// broadcast cvar sinks now that we are done
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
@@ -1363,7 +1378,12 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
 
+	PreviewDeviceProfileScalabilityCVars.Empty();
+
 	IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewModeTag, ECVF_SetByPreview);
+
+	// broadcast cvar sinks now that we are done
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
 	PreviewDeviceProfileChangedDelegate.Broadcast();
 }
@@ -1599,6 +1619,11 @@ const FString UDeviceProfileManager::GetActiveProfileName()
 
 bool UDeviceProfileManager::GetScalabilityCVar(const FString& CVarName, int32& OutValue)
 {
+	if (const FString* CVarValue = PreviewDeviceProfileScalabilityCVars.Find(CVarName))
+	{
+		TTypeFromString<int32>::FromString(OutValue, **CVarValue);
+		return true;
+	}
 	if (const FString* CVarValue = DeviceProfileScalabilityCVars.Find(CVarName))
 	{
 		TTypeFromString<int32>::FromString(OutValue, **CVarValue);
@@ -1610,6 +1635,11 @@ bool UDeviceProfileManager::GetScalabilityCVar(const FString& CVarName, int32& O
 
 bool UDeviceProfileManager::GetScalabilityCVar(const FString& CVarName, float& OutValue)
 {
+	if (const FString* CVarValue = PreviewDeviceProfileScalabilityCVars.Find(CVarName))
+	{
+		TTypeFromString<float>::FromString(OutValue, **CVarValue);
+		return true;
+	}
 	if (const FString* CVarValue = DeviceProfileScalabilityCVars.Find(CVarName))
 	{
 		TTypeFromString<float>::FromString(OutValue, **CVarValue);

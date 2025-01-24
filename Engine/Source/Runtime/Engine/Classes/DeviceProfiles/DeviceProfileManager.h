@@ -390,6 +390,9 @@ private:
 
 	// Stores any scalability group settings set by the active device profile.
 	static ENGINE_API TMap<FString, FString> DeviceProfileScalabilityCVars;
+
+	// Stores any scalability group settings set by the preview device profile.
+	static ENGINE_API TMap<FString, FString> PreviewDeviceProfileScalabilityCVars;
 	
 	// The list of fragments that have been selected by the active profile.
 	static ENGINE_API TArray<FSelectedFragmentProperties> PlatformFragmentsSelected;
