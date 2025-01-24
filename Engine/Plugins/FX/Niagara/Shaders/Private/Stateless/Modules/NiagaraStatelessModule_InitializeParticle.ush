@@ -27,8 +27,7 @@ void InitializeParticle_Simulate(inout FStatelessParticle Particle)
 
 	FStatelessDistributionSamplerFloat3 InitialPosition;
 	InitialPosition.Init(0, InitializeParticle_InitialPosition);
-		
-	Particle.UniqueID		= Particle.UniqueIndex;
+
 	Particle.Position		= InitialPosition.GetValue(0.0f);
 	Particle.Color			= RandomScaleBiasFloat(1, InitializeParticle_ColorScale, InitializeParticle_ColorBias);
 	Particle.RibbonWidth	= RandomScaleBiasFloat(2, InitializeParticle_RibbonWidthScale, InitializeParticle_RibbonWidthBias);

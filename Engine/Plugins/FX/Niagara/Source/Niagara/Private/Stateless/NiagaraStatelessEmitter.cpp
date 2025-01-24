@@ -436,6 +436,19 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 	{
 		// Gather a list of all the output variables from the modules, this can change based on what is enabled / disabled
 		TArray<FNiagaraVariableBase> AvailableVariables;
+
+		// Implicitly defined variables
+		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
+		if ( EmitterTemplate->GetOututputComponents().Contains(StatelessGlobals.UniqueIDVariable) )
+		{
+			AvailableVariables.AddUnique(StatelessGlobals.UniqueIDVariable);
+		}
+		if (EmitterTemplate->GetOututputComponents().Contains(StatelessGlobals.MaterialRandomVariable))
+		{
+			AvailableVariables.AddUnique(StatelessGlobals.MaterialRandomVariable);
+		}
+
+		// Module based variables
 		for (UNiagaraStatelessModule* Module : Modules)
 		{
 			if (Module->IsModuleEnabled())

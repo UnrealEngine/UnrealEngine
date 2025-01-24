@@ -102,6 +102,7 @@ void UNiagaraStatelessEmitterDefault::InitModulesAndAttributes()
 	OutputComponents =
 	{
 		StatelessGlobals.UniqueIDVariable,
+		StatelessGlobals.MaterialRandomVariable,
 		StatelessGlobals.PositionVariable,
 		StatelessGlobals.CameraOffsetVariable,
 		StatelessGlobals.ColorVariable,
@@ -151,7 +152,8 @@ void UNiagaraStatelessEmitterDefault::SetShaderParameters(uint8* ShaderParameter
 	using namespace NiagaraStateless;
 	FSimulationShaderDefaultCS::FParameters* ShaderParameters	= reinterpret_cast<FSimulationShaderDefaultCS::FParameters*>(ShaderParametersBase);
 	int iComponent = 0;
-	ShaderParameters->Permutation_UniqueIDComponent					= ComponentOffsets[iComponent++];
+	ShaderParameters->Permutation_UniqueIndexComponent				= ComponentOffsets[iComponent++];
+	ShaderParameters->Permutation_MaterialRandomComponent			= ComponentOffsets[iComponent++];
 	ShaderParameters->Permutation_PositionComponent					= ComponentOffsets[iComponent++];
 	ShaderParameters->Permutation_CameraOffsetComponent				= ComponentOffsets[iComponent++];
 	ShaderParameters->Permutation_ColorComponent					= ComponentOffsets[iComponent++];

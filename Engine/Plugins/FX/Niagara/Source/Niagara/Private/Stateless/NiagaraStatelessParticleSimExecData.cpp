@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
+#include "Stateless/NiagaraStatelessParticleSimContext.h"
 
 #include "NiagaraDataSetCompiledData.h"
 
@@ -26,16 +27,30 @@ namespace NiagaraStateless
 				check(VariableLayout.GetNumFloatComponents() == 0 && VariableLayout.GetNumHalfComponents() == 0);
 				VariableComponentOffsets[i].Type	= 1;
 				VariableComponentOffsets[i].Offset	= VariableLayout.GetInt32ComponentStart();
-
-				if (Variable.GetName() == FNiagaraStatelessGlobals::Get().UniqueIDVariable.GetName())
-				{
-					UniqueIDIndex = i;
-				}
 			}
 			else
 			{
 				// We don't support half components
 				checkNoEntry();
+			}
+		}
+		
+		TConstArrayView<FNiagaraVariableBase> RequiredComponents = FParticleSimulationContext::GetRequiredComponents();
+		RequiredComponentOffsets.Reserve(RequiredComponents.Num());
+		for (const FNiagaraVariableBase& RequiredComponent : RequiredComponents)
+		{
+			const int32 OutputIndex = RequiredComponent.IsValid() ? ParticleDataSetCompiledData.Variables.IndexOfByKey(RequiredComponent) : INDEX_NONE;
+			FRequiredComponentOffset& RequiredComponentOffset = RequiredComponentOffsets.AddDefaulted_GetRef();
+			if (OutputIndex == INDEX_NONE)
+			{
+				RequiredComponentOffset.bTransient	= 1;
+				RequiredComponentOffset.Offset		= RequiredComponentByteSize;
+				RequiredComponentByteSize += sizeof(float);
+			}
+			else
+			{
+				RequiredComponentOffset.bTransient	= 0;
+				RequiredComponentOffset.Offset		= OutputIndex;
 			}
 		}
 	}

@@ -44,7 +44,8 @@ namespace NiagaraStateless
 			ADD_STATELESS_MODULE(FSpriteRotationRateModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FSubUVAnimationModule_ShaderParameters)
 
-			SHADER_PARAMETER(int, Permutation_UniqueIDComponent)
+			SHADER_PARAMETER(int, Permutation_UniqueIndexComponent)
+			SHADER_PARAMETER(int, Permutation_MaterialRandomComponent)
 			SHADER_PARAMETER(int, Permutation_PositionComponent)
 			SHADER_PARAMETER(int, Permutation_CameraOffsetComponent)
 			SHADER_PARAMETER(int, Permutation_ColorComponent)

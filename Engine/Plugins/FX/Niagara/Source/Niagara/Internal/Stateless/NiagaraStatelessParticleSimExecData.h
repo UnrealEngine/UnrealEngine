@@ -40,11 +40,21 @@ public:
 		uint16	Offset	: 15 = 0;
 	};
 
+	struct FRequiredComponentOffset
+	{
+		const bool IsTransient() const { return bTransient != 0; }
+		const uint32 GetOffset() const { return Offset; }
+	
+		uint16	bTransient : 1 = 0;
+		uint16	Offset : 15 = 0;
+	};
+
 	explicit FParticleSimulationExecData(const FNiagaraDataSetCompiledData& ParticleDataSetCompiledData);
 
-	TArray<FVariableOffset>	VariableComponentOffsets;		// Stored offsets per variable
-	int32					UniqueIDIndex = INDEX_NONE;		// Variable index for Unique ID, since we always generate this we need to know if we should output of keep internal
-	TArray<FCallback>		SimulateFunctions;				// Series of functions to simulate particles
+	TArray<FVariableOffset>				VariableComponentOffsets;		// Stored offsets per variable
+	TArray<FRequiredComponentOffset>	RequiredComponentOffsets;		// Stored offsets per required variable, these may be output or transient
+	int32								RequiredComponentByteSize = 0;	// Required byte size for all required components that are transient
+	TArray<FCallback>					SimulateFunctions;				// Series of functions to simulate particles
 };
 
 } //namespace NiagaraStateless

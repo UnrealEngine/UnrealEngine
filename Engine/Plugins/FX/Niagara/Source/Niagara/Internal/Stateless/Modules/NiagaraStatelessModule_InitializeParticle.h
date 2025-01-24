@@ -171,7 +171,6 @@ public:
 	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override
 	{
 		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
-		OutVariables.AddUnique(StatelessGlobals.UniqueIDVariable);
 		OutVariables.AddUnique(StatelessGlobals.PositionVariable);
 		OutVariables.AddUnique(StatelessGlobals.ColorVariable);
 		OutVariables.AddUnique(StatelessGlobals.SpriteSizeVariable);

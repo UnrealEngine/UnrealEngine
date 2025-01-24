@@ -60,6 +60,7 @@ struct FNiagaraStatelessGlobals
 	FNiagaraVariableBase	DynamicMaterialParameters1Variable;
 	FNiagaraVariableBase	DynamicMaterialParameters2Variable;
 	FNiagaraVariableBase	DynamicMaterialParameters3Variable;
+	FNiagaraVariableBase	MaterialRandomVariable;
 	FNiagaraVariableBase	MeshIndexVariable;
 	FNiagaraVariableBase	MeshOrientationVariable;
 	FNiagaraVariableBase	PositionVariable;

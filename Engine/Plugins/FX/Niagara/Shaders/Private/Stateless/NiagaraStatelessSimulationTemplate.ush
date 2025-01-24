@@ -6,9 +6,13 @@
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define PARTICLE_ATTRIBUTE(TYPE, NAME) int Permutation_##NAME##Component;
-	PARTICLE_ATTRIBUTES_OUTPUT
+#define PARTICLE_ATTRIBUTE_OUTPUT(TYPE, NAME) int Permutation_##NAME##Component;
+#define PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT(TYPE, NAME) int Permutation_##NAME##Component;
+#define PARTICLE_ATTRIBUTE_TRANSIENT(TYPE, NAME)
+	PARTICLE_ATTRIBUTES
 #undef PARTICLE_ATTRIBUTE
+#undef PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT
+#undef PARTICLE_ATTRIBUTE_TRANSIENT
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // TBD this might produce sub optimal code, needs investigate and is temporary
@@ -107,15 +111,18 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	{
 		return;
 	}
-	Particle.NormalizedAge = Particle.Age / Particle.Lifetime;
 
-	Particle.PreviousAge = max(Particle.Age - Common_SimulationDeltaTime, 0.0f);
-	Particle.PreviousNormalizedAge = Particle.PreviousAge / Particle.Lifetime;
+	Particle.NormalizedAge	= Particle.Age / Particle.Lifetime;
+
+	Particle.PreviousAge			= max(Particle.Age - Common_SimulationDeltaTime, 0.0f);
+	Particle.PreviousNormalizedAge	= Particle.PreviousAge / Particle.Lifetime;
 
 	Particle.DeltaTime		= Common_SimulationDeltaTime;
 	Particle.InvDeltaTime	= Common_SimulationInvDeltaTime;
 	
 	Particle.bAlive = true;
+
+	Particle.MaterialRandom	= RandomFloat(1);
 	
 	// Run Particle Simulate
 	#define PARTICLE_MODULE(NAME) \
@@ -130,14 +137,18 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	{
 		return;
 	}
-
+	
 	// Output Particles that are still alive
 	uint OutputIndex;
 	
 	//WaveInterlockedAddScalar_(Common_GPUCountBuffer[Common_GPUCountBufferOffset], 1, Particle.OutputIndex);
 	InterlockedAdd(Common_GPUCountBuffer[Common_GPUCountBufferOffset], 1, OutputIndex);
 
-	#define PARTICLE_ATTRIBUTE(TYPE, NAME) if ( IsValidComponent(Permutation_##NAME##Component) ) { OutputComponentData(OutputIndex, Permutation_##NAME##Component, Particle.##NAME); }
-		PARTICLE_ATTRIBUTES_OUTPUT
+	#define PARTICLE_ATTRIBUTE_OUTPUT(TYPE, NAME) if ( IsValidComponent(Permutation_##NAME##Component) ) { OutputComponentData(OutputIndex, Permutation_##NAME##Component, Particle.##NAME); }
+	#define PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT(TYPE, NAME) if ( IsValidComponent(Permutation_##NAME##Component) ) { OutputComponentData(OutputIndex, Permutation_##NAME##Component, Particle.##NAME); }
+	#define PARTICLE_ATTRIBUTE_TRANSIENT(TYPE, NAME)
+		PARTICLE_ATTRIBUTES
 	#undef PARTICLE_ATTRIBUTE
+	#undef PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT
+	#undef PARTICLE_ATTRIBUTE_TRANSIENT
 }
