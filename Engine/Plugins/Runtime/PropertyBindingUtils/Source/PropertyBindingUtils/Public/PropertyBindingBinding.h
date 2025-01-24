@@ -21,6 +21,52 @@ struct FPropertyBindingBinding
 	{
 	}
 
+	FPropertyBindingBinding(const FPropertyBindingBinding& Other)
+		: SourcePropertyPath(Other.SourcePropertyPath)
+		, TargetPropertyPath(Other.TargetPropertyPath)
+#if WITH_EDITOR
+		, PropertyFunctionNode(Other.PropertyFunctionNode)
+#endif
+	{
+	}
+
+	FPropertyBindingBinding& operator=(const FPropertyBindingBinding& Other)
+	{
+		if (this == &Other)
+		{
+			return *this;
+		}
+		SourcePropertyPath = Other.SourcePropertyPath;
+		TargetPropertyPath = Other.TargetPropertyPath;
+#if WITH_EDITOR
+		PropertyFunctionNode = Other.PropertyFunctionNode;
+#endif
+		return *this;
+	}
+
+	FPropertyBindingBinding(FPropertyBindingBinding&& Other)
+		: SourcePropertyPath(MoveTemp(Other.SourcePropertyPath))
+		, TargetPropertyPath(MoveTemp(Other.TargetPropertyPath))
+#if WITH_EDITOR
+		, PropertyFunctionNode(MoveTemp(Other.PropertyFunctionNode))
+#endif
+	{
+	}
+
+	FPropertyBindingBinding& operator=(FPropertyBindingBinding&& Other)
+	{
+		if (this == &Other)
+		{
+			return *this;
+		}
+		SourcePropertyPath = MoveTemp(Other.SourcePropertyPath);
+		TargetPropertyPath = MoveTemp(Other.TargetPropertyPath);
+#if WITH_EDITOR
+		PropertyFunctionNode = MoveTemp(Other.PropertyFunctionNode);
+#endif
+		return *this;
+	}
+
 #if WITH_EDITOR
 	FPropertyBindingBinding(FConstStructView InFunctionNodeStruct, const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
 		: SourcePropertyPath(InSourcePath)
@@ -66,18 +112,20 @@ struct FPropertyBindingBinding
 	}
 #endif // WITH_EDITOR
 
+	PROPERTYBINDINGUTILS_API FString ToString() const;
+
 protected:
 	/** Source property path of the binding */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	FPropertyBindingPath SourcePropertyPath;
 
 	/** Target property path of the binding */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	FPropertyBindingPath TargetPropertyPath;
 
 #if WITH_EDITORONLY_DATA
 	/**	Instance of bound PropertyFunction. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	FInstancedStruct PropertyFunctionNode;
 #endif // WITH_EDITORONLY_DATA
 };

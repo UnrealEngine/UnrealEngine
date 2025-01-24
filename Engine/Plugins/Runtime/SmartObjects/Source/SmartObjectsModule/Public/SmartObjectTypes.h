@@ -10,7 +10,9 @@
 #include "EngineDefines.h"
 #include "GameplayTagContainer.h"
 #include "StructUtils/InstancedStruct.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Math/Box.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/StructView.h"
 #include "SmartObjectTypes.generated.h"
 
@@ -744,4 +746,92 @@ struct SMARTOBJECTSMODULE_API FSmartObjectHandleFactory
 {
 	static FSmartObjectHandle CreateHandleForDynamicObject();
 	static FSmartObjectHandle CreateHandleForComponent(const UWorld& World, const USmartObjectComponent& Component);
+};
+
+/**
+ * Used internally by USmartObjectDefinition to refer to a specific piece of data
+ * like the definition itself, its parameters struct, slot data, etc.
+ */
+USTRUCT()
+struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionDataHandle
+{
+	GENERATED_BODY()
+
+	static const FSmartObjectDefinitionDataHandle Invalid;
+	static const FSmartObjectDefinitionDataHandle Root;
+	static const FSmartObjectDefinitionDataHandle Parameters;
+
+	FSmartObjectDefinitionDataHandle() = default;
+
+	explicit FSmartObjectDefinitionDataHandle(const int32 InSlotIndex, const int32 InDataIndex = INDEX_NONE)
+	{
+		check(InSlotIndex < InvalidIndex || InSlotIndex == INDEX_NONE);
+		check(InDataIndex < InvalidIndex || InDataIndex == INDEX_NONE);
+		SlotIndex = InSlotIndex == INDEX_NONE ? InvalidIndex : (uint16)InSlotIndex;
+		DataIndex = InDataIndex == INDEX_NONE ? InvalidIndex : (uint16)InDataIndex;
+	}
+
+	FSmartObjectDefinitionDataHandle& operator=(const FSmartObjectDefinitionDataHandle& Other)
+	{
+		SlotIndex = Other.SlotIndex;
+		DataIndex = Other.DataIndex;
+		return *this;
+	}
+
+	bool operator==(const FSmartObjectDefinitionDataHandle& Other) const
+	{
+		return SlotIndex == Other.SlotIndex && DataIndex == Other.DataIndex;
+	}
+
+	bool operator!=(const FSmartObjectDefinitionDataHandle& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	bool IsSlotValid() const
+	{
+		return SlotIndex != InvalidIndex;
+	}
+
+	bool IsDataValid() const
+	{
+		return DataIndex != InvalidIndex;
+	}
+
+	bool IsRoot() const
+	{
+		return SlotIndex == RootIndex;
+	}
+
+	bool IsParameters() const
+	{
+		return SlotIndex == ParametersIndex;
+	}
+
+	int32 GetSlotIndex() const
+	{
+		return SlotIndex == InvalidIndex ? INDEX_NONE : SlotIndex;
+	}
+
+	int32 GetDataIndex() const
+	{
+		return DataIndex == InvalidIndex ? INDEX_NONE : DataIndex;
+	}
+
+	int32 GetIndex() const
+	{
+		return (static_cast<uint32>(SlotIndex) << 16 | static_cast<uint32>(DataIndex));
+	}
+
+protected:
+
+	static constexpr uint16 InvalidIndex = MAX_uint16;
+	static constexpr uint16 RootIndex = MAX_uint16 - 1;
+	static constexpr uint16 ParametersIndex = MAX_uint16 - 2;
+
+	UPROPERTY(VisibleAnywhere, Category = "SmartObject")
+	uint16 SlotIndex = InvalidIndex;
+
+	UPROPERTY(VisibleAnywhere, Category = "SmartObject")
+	uint16 DataIndex = InvalidIndex;
 };

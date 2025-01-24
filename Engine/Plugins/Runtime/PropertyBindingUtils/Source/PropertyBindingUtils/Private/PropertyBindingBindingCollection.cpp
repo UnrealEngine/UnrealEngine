@@ -3,11 +3,39 @@
 #include "PropertyBindingBindingCollection.h"
 #include "PropertyBindingBinding.h"
 #include "PropertyBindingDataView.h"
+#include "StructUtils/InstancedStructContainer.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
 #include "PropertyBindingBindingCollectionOwner.h"
 #include "PropertyBindingPath.h"
 #endif // WITH_EDITOR
+
+#if WITH_EDITOR
+#define PROPERTY_BINDINGS_LOG(LogOwner, Verbosity, Format, ...) \
+	if (LogOwner) \
+	{ \
+		UE_VLOG_UELOG(LogOwner, LogPropertyBindingUtils, Verbosity, Format, ##__VA_ARGS__); \
+	} \
+	else \
+	{ \
+		UE_LOG(LogPropertyBindingUtils, Verbosity, Format, ##__VA_ARGS__); \
+	}
+#else
+#define PROPERTY_BINDINGS_LOG(LogOwner, Verbosity, Format, ...) UE_LOG(LogPropertyBindingUtils, Verbosity, Format, ##__VA_ARGS__);
+#endif // WITH_EDITOR
+
+#define PROPERTY_BINDINGS_CLOG(Condition, LogOwner, Verbosity, Format, ...) \
+	if (Condition) PROPERTY_BINDINGS_LOG(LogOwner, Verbosity, Format, ##__VA_ARGS__);
+
+const UObject* FPropertyBindingBindingCollection::GetLogOwner() const
+{
+#if WITH_EDITOR
+	return Cast<UObject>(GetBindingsOwner());
+#else
+	return nullptr;
+#endif // WITH_EDITOR
+}
 
 #if WITH_EDITOR
 void FPropertyBindingBindingCollection::AddBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath)
@@ -38,16 +66,28 @@ void FPropertyBindingBindingCollection::RemoveBindings(const FPropertyBindingPat
 {
 	if (InSearchMode == ESearchMode::Exact)
 	{
-		RemoveBindingsInternal([&InTargetPath](FPropertyBindingBinding& Binding)
+		RemoveBindingsInternal([LogOwner = GetLogOwner(), &InTargetPath](FPropertyBindingBinding& Binding)
 			{
-				return Binding.GetTargetPath() == InTargetPath;
+				if (Binding.GetTargetPath() == InTargetPath)
+				{
+					PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding using same target path: '%s' == '%s'")
+						, *Binding.GetTargetPath().ToString(), *InTargetPath.ToString());
+					return true;
+				}
+				return false;
 			});
 	}
 	else
 	{
-		RemoveBindingsInternal([&InTargetPath](FPropertyBindingBinding& Binding)
+		RemoveBindingsInternal([LogOwner = GetLogOwner(), &InTargetPath](FPropertyBindingBinding& Binding)
 			{
-				return Binding.GetTargetPath().Includes(InTargetPath);
+				if (Binding.GetTargetPath().Includes(InTargetPath))
+				{
+					PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding using target sub path: '%s' contains '%s'")
+						, *Binding.GetTargetPath().ToString(), *InTargetPath.ToString());
+					return true;
+				}
+				return false;
 			});
 	}
 }
@@ -131,7 +171,7 @@ void FPropertyBindingBindingCollection::GetBindingsFor(const FGuid InStructID, T
 
 void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs)
 {
-	RemoveBindingsInternal([InValidStructs](const FPropertyBindingBinding& Binding)
+	RemoveBindingsInternal([LogOwner = GetLogOwner(), InValidStructs](const FPropertyBindingBinding& Binding)
 		{
 			// Remove binding if it's target struct has been removed
 			if (!InValidStructs.Contains(Binding.GetTargetPath().GetStructID()))
@@ -156,7 +196,7 @@ void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, 
 					TArray<FPropertyBindingPathIndirection> Indirections;
 					if (!Binding.GetSourcePath().ResolveIndirectionsWithValue(*SourceValue, Indirections, &Error))
 					{
-						UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Removing binding to %s because binding source path cannot be resolved: %s"),
+						PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding because source path '%s' cannot be resolved: %s"),
 							*Binding.GetSourcePath().ToString(), *Error); // Error contains the target path.
 
 						// Remove
@@ -171,7 +211,7 @@ void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, 
 				TArray<FPropertyBindingPathIndirection> Indirections;
 				if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(TargetValue, Indirections, &Error))
 				{
-					UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Removing binding to %s because binding target path cannot be resolved: %s"),
+					PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding because target path '%s' cannot be resolved: %s"),
 						*Binding.GetSourcePath().ToString(), *Error); // Error contains the target path.
 
 					// Remove
@@ -206,14 +246,15 @@ bool FPropertyBindingBindingCollection::ResolvePaths()
 	
 	for (const FPropertyBindingCopyInfoBatch& Batch : CopyBatches)
 	{
-		ForEachBinding(Batch.BindingsBegin, Batch.BindingsEnd, [&bResult, &Batch, this](const FPropertyBindingBinding& Binding, const int32 BindingIndex)
+		ForEachBinding(Batch.BindingsBegin, Batch.BindingsEnd, [&bResult, &Batch, this, LogOwner = GetLogOwner()](const FPropertyBindingBinding& Binding, const int32 BindingIndex)
 		{
 			FPropertyBindingCopyInfo& Copy = PropertyCopies[BindingIndex];
 			Copy.SourceDataHandle = Binding.GetSourceDataHandleStruct();
 
 			if (!Copy.SourceDataHandle.IsValid())
 			{
-				UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: Invalid source struct for property binding %s."), __FUNCTION__, *Binding.GetSourcePath().ToString());
+				PROPERTY_BINDINGS_LOG(LogOwner, Error
+					, TEXT("ResolvePaths failed: Invalid source struct for property binding '%s'."), *Binding.GetSourcePath().ToString());
 				Copy.Type = EPropertyCopyType::None;
 				bBindingsResolved = false;
 				bResult = false;
@@ -223,7 +264,8 @@ bool FPropertyBindingBindingCollection::ResolvePaths()
 			const FPropertyBindingBindableStructDescriptor* SourceDesc = GetBindableStructDescriptorFromHandle(Copy.SourceDataHandle);
 			if (!SourceDesc)
 			{
-				UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: Could not find data source for binding %s."), __FUNCTION__, *Binding.GetSourcePath().ToString());
+				PROPERTY_BINDINGS_LOG(LogOwner, Error
+					, TEXT("ResolvePaths failed: Could not find bindable struct descriptor for path '%s'."), *Binding.GetSourcePath().ToString());
 				Copy.Type = EPropertyCopyType::None;
 				bBindingsResolved = false;
 				bResult = false;
@@ -234,6 +276,10 @@ bool FPropertyBindingBindingCollection::ResolvePaths()
 			const UStruct* TargetStruct = Batch.TargetStruct.Get().Struct;
 			if (!SourceStruct || !TargetStruct)
 			{
+				PROPERTY_BINDINGS_CLOG(!SourceStruct, LogOwner, Error
+					, TEXT("ResolvePaths failed: Could not find source struct for descriptor '%s'."), *SourceDesc->ToString());
+				PROPERTY_BINDINGS_CLOG(!TargetStruct, LogOwner,Error
+					, TEXT("ResolvePaths failed: Could not find target struct for descriptor '%s'."), *Batch.TargetStruct.Get().ToString());
 				Copy.Type = EPropertyCopyType::None;
 				bBindingsResolved = false;
 				bResult = false;
@@ -246,14 +292,33 @@ bool FPropertyBindingBindingCollection::ResolvePaths()
 			bool bSuccess = true;
 			FPropertyBindingPathIndirection SourceLeafIndirection;
 			FPropertyBindingPathIndirection TargetLeafIndirection;
-			bSuccess = bSuccess && ResolvePath(SourceStruct, Binding.GetSourcePath(), Copy.SourceIndirection, SourceLeafIndirection);
-			bSuccess = bSuccess && ResolvePath(TargetStruct, Binding.GetTargetPath(), Copy.TargetIndirection, TargetLeafIndirection);
-			bSuccess = bSuccess && ResolveCopyType(SourceLeafIndirection, TargetLeafIndirection, Copy, PropertyReferenceStructType);
+			if (!ResolvePath(SourceStruct, Binding.GetSourcePath(), Copy.SourceIndirection, SourceLeafIndirection))
+			{
+				PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not resolve source path '%s'."), *Binding.GetSourcePath().ToString());
+				bSuccess = false;
+			}
+
+			if (!ResolvePath(TargetStruct, Binding.GetTargetPath(), Copy.TargetIndirection, TargetLeafIndirection))
+			{
+				PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not resolve target path '%s'."), *Binding.GetTargetPath().ToString());
+				bSuccess = false;
+			}
+
+			if (!ResolveCopyType(SourceLeafIndirection, TargetLeafIndirection, Copy, PropertyReferenceStructType))
+			{
+				PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not resolve copy type."));
+				bSuccess = false;
+			}
+
 			if (!bSuccess)
 			{
 				// Resolving or validating failed, make the copy a nop.
 				Copy.Type = EPropertyCopyType::None;
 				bResult = false;
+			}
+			else
+			{
+				PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("ResolvePaths succeeded for '%s'."), *Binding.ToString());
 			}
 		});
 	}
@@ -270,7 +335,7 @@ bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const
 {
 	if (!Struct)
  	{
-		UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: '%s' Invalid source struct."), __FUNCTION__, *Path.ToString());
+		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: '%s' Invalid source struct."), __FUNCTION__, *Path.ToString());
 		return false;
 	}
 
@@ -278,7 +343,7 @@ bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const
 	TArray<FPropertyBindingPathIndirection> PathIndirections;
 	if (!Path.ResolveIndirections(Struct, PathIndirections, &Error))
 	{
-		UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
+		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
 		return false;
 	}
 
@@ -300,28 +365,31 @@ bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const
 				Indirection.ArrayIndex = FPropertyBindingIndex16(PathIndirection.GetArrayIndex());
 				if (!Indirection.ArrayIndex.IsValid())
 				{
-					UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: Array index %d at %s, is too large."),
+					PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: Array index %d at '%s', is too large."),
 						__FUNCTION__, PathIndirection.GetArrayIndex(), *Path.ToString(PathIndirection.GetPathSegmentIndex(), TEXT("<"), TEXT(">")));
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: Expect property %s to be array property."),
+				PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: Expect property '%s' to be array property."),
 					__FUNCTION__, *Path.ToString(PathIndirection.GetPathSegmentIndex(), TEXT("<"), TEXT(">")));
 				return false;
 			}
 		}
 		else if (Indirection.Type == EPropertyBindingPropertyAccessType::StructInstance
-				|| Indirection.Type == EPropertyBindingPropertyAccessType::ObjectInstance)
+				|| Indirection.Type == EPropertyBindingPropertyAccessType::SharedStruct
+				|| Indirection.Type == EPropertyBindingPropertyAccessType::ObjectInstance
+				|| Indirection.Type == EPropertyBindingPropertyAccessType::StructInstanceContainer)
 		{
 			if (PathIndirection.GetInstanceStruct())
 			{
 				Indirection.InstanceStruct = PathIndirection.GetInstanceStruct();
+				Indirection.ArrayIndex = FPropertyBindingIndex16(PathIndirection.GetArrayIndex());
 			}
 			else
 			{
-				UE_LOG(LogPropertyBindingUtils, Error, TEXT("%hs: Expect instanced property access %s to have instance type specified."),
+				PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: Expect instanced property access '%s' to have instance type specified."),
 					__FUNCTION__, *Path.ToString(PathIndirection.GetPathSegmentIndex(), TEXT("<"), TEXT(">")));
 				return false;
 			}
@@ -357,6 +425,22 @@ bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after struct indirection.
+					TempIndirections.RemoveAt(Index + 1);
+					Index--;
+				}
+				else if (Indirection.Type == EPropertyBindingPropertyAccessType::SharedStruct
+					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
+					&& NextIndirection.Offset == 0)
+				{
+					// Remove empty offset after struct indirection.
+					TempIndirections.RemoveAt(Index + 1);
+					Index--;
+				}
+				else if (Indirection.Type == EPropertyBindingPropertyAccessType::StructInstanceContainer
+					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
+					&& NextIndirection.Offset == 0)
+				{
+					// Remove empty offset after container indirection.
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
@@ -724,11 +808,47 @@ uint8* FPropertyBindingBindingCollection::GetAddress(FPropertyBindingDataView In
 		{
 			check(Indirection->InstanceStruct);
 			FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(Address + Indirection->Offset);
-			const UScriptStruct* InstanceType = InstancedStruct.GetScriptStruct(); 
+			const UScriptStruct* InstanceType = InstancedStruct.GetScriptStruct();
 			if (InstanceType != nullptr
 				&& InstanceType->IsChildOf(Indirection->InstanceStruct))
 			{
 				Address = InstancedStruct.GetMutableMemory();
+			}
+			else
+			{
+				// Failed indirection, will be reported by caller.
+				return nullptr;
+			}
+			break;
+		}
+		case EPropertyBindingPropertyAccessType::StructInstanceContainer:
+		{
+			check(Indirection->InstanceStruct);
+			FStructView StructView;
+			FInstancedStructContainer& InstancedStructContainer = *reinterpret_cast<FInstancedStructContainer*>(Address + Indirection->Offset);
+			StructView = InstancedStructContainer[Indirection->ArrayIndex.AsInt32()];
+
+			if (StructView.IsValid()
+				&& StructView.GetScriptStruct()->IsChildOf(Indirection->InstanceStruct))
+			{
+				Address = StructView.GetMemory();
+			}
+			else
+			{
+				// Failed indirection, will be reported by caller.
+				return nullptr;
+			}
+			break;
+		}
+		case EPropertyBindingPropertyAccessType::SharedStruct:
+		{
+			check(Indirection->InstanceStruct);
+			FSharedStruct& SharedStruct = *reinterpret_cast<FSharedStruct*>(Address + Indirection->Offset);
+			const UScriptStruct* InstanceType = SharedStruct.GetScriptStruct();
+			if (InstanceType != nullptr
+				&& InstanceType->IsChildOf(Indirection->InstanceStruct))
+			{
+				Address = SharedStruct.GetMemory();
 			}
 			else
 			{
@@ -766,7 +886,7 @@ uint8* FPropertyBindingBindingCollection::GetAddress(FPropertyBindingDataView In
 void FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyInfo& Copy, uint8* SourceAddress, uint8* TargetAddress) const
 {
 	// Source property can be null
-	check(SourceAddress);
+	check(SourceAddress || Copy.Type == EPropertyCopyType::CopyObject);
 	check(Copy.TargetLeafProperty);
 	check(TargetAddress);
 
@@ -786,7 +906,7 @@ void FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyIn
 		static_cast<const FStructProperty*>(Copy.TargetLeafProperty)->Struct->CopyScriptStruct(TargetAddress, SourceAddress);
 		break;
 	case EPropertyCopyType::CopyObject:
-		if (Copy.SourceLeafProperty == nullptr)
+		if (Copy.SourceLeafProperty == nullptr || SourceAddress == nullptr)
 		{
 			// Source is pointing at object directly.
 			static_cast<const FObjectPropertyBase*>(Copy.TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, (UObject*)SourceAddress);
@@ -935,8 +1055,9 @@ bool FPropertyBindingBindingCollection::CopyProperty(const FPropertyBindingCopyI
 			
 		uint8* SourceAddress = GetAddress(SourceStructView, Copy.SourceIndirection, Copy.SourceLeafProperty);
 		uint8* TargetAddress = GetAddress(TargetStructView, Copy.TargetIndirection, Copy.TargetLeafProperty);
-		
-		if (SourceAddress != nullptr && TargetAddress != nullptr)
+
+		// 'SourceAddress' can be nullptr for some types of copy (e.g., EPropertyCopyType::CopyObject)
+		if (TargetAddress != nullptr)
 		{
 			PerformCopy(Copy, SourceAddress, TargetAddress);
 		}
@@ -1027,7 +1148,6 @@ bool FPropertyBindingBindingCollection::ResetObjects(const FPropertyBindingIndex
 
 	return true;
 }
-
 
 bool FPropertyBindingBindingCollection::ContainsAnyStruct(const TSet<const UStruct*>& InStructs) const
 {
@@ -1187,3 +1307,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 	return DebugString.ToString();
 }
 #endif // WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
+
+#undef PROPERTY_BINDINGS_LOG
+#undef PROPERTY_BINDINGS_CLOG
+

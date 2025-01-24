@@ -194,7 +194,7 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 			if (UObject* Object = *reinterpret_cast<UObject**>(CurrentAddress))
 			{
 				CurrentAddress = reinterpret_cast<uint8*>(Object);
-				PathSegment.SetInstanceStruct(Object->GetClass());
+				PathSegment.SetInstanceStruct(Object->GetClass(), EPropertyBindingPropertyAccessType::ObjectInstance);
 			}
 			else
 			{

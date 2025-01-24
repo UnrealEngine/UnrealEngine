@@ -27,13 +27,16 @@ enum class UE_DEPRECATED(5.6, "Use EPropertyBindingPropertyAccessType instead") 
 UENUM()
 enum class EPropertyBindingPropertyAccessType : uint8
 {
-	Offset,			// Access node is a simple basePtr + offset
-	Object,			// Access node needs to dereference an object at its current address
-	WeakObject,		// Access is a weak object
-	SoftObject,		// Access is a soft object
-	ObjectInstance,	// Access node needs to dereference an object of specific type at its current address
-	StructInstance,	// Access node needs to dereference an instanced struct of specific type at its current address
-	IndexArray,		// Access node indexes a dynamic array
+	Offset,						// Access node is a simple basePtr + offset
+	Object,						// Access node needs to dereference an object at its current address
+	WeakObject,					// Access is a weak object
+	SoftObject,					// Access is a soft object
+	ObjectInstance,				// Access node needs to dereference an object of specific type at its current address
+	StructInstance,				// Access node needs to dereference an instanced struct of specific type at its current address
+	IndexArray,					// Access node indexes a dynamic array
+	SharedStruct,				// Access node needs to dereference a shared struct of specific type at its current address
+	StructInstanceContainer,	// Access node needs to dereference an instanced struct container at its current address
+	Unset
 };
 
 /** uint16 index that can be invalid. */

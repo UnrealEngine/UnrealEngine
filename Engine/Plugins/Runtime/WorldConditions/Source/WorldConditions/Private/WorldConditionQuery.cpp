@@ -753,8 +753,17 @@ bool FWorldConditionQueryDefinition::TryRetargetingPathToConditions(FPropertyBin
 			{
 				const int32 EditableConditionIndex = Segment.GetArrayIndex();
 				const UStruct* InternalConditionStruct = AllSegments[NextSegmentIndex].GetInstanceStruct();
-				AllSegments[SegmentIndex] = FPropertyBindingPathSegment(GET_MEMBER_NAME_CHECKED(FWorldConditionQueryDefinition, SharedDefinition), INDEX_NONE, FWorldConditionQuerySharedDefinition::StaticStruct());
-				AllSegments[NextSegmentIndex] = FPropertyBindingPathSegment(GET_MEMBER_NAME_CHECKED(FWorldConditionQuerySharedDefinition, Conditions), EditableConditionIndex, InternalConditionStruct);
+
+				AllSegments[SegmentIndex] = FPropertyBindingPathSegment(GET_MEMBER_NAME_CHECKED(FWorldConditionQueryDefinition, SharedDefinition)
+					, INDEX_NONE
+					, FWorldConditionQuerySharedDefinition::StaticStruct()
+					, EPropertyBindingPropertyAccessType::SharedStruct);
+
+				AllSegments[NextSegmentIndex] = FPropertyBindingPathSegment(GET_MEMBER_NAME_CHECKED(FWorldConditionQuerySharedDefinition, Conditions)
+					, EditableConditionIndex
+					, InternalConditionStruct
+					, EPropertyBindingPropertyAccessType::StructInstanceContainer);
+
 				bConditionPathUpdated = true;
 			}
 			break;

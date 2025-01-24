@@ -10,12 +10,11 @@
 #include "SmartObjectTypes.h"
 #include "StructUtils/PropertyBag.h"
 #include "PropertyBindingPath.h"
-#include "PropertyBindingBinding.h"
 #include "PropertyBindingBindingCollection.h"
 #include "PropertyBindingBindingCollectionOwner.h"
+#include "SmartObjectBindingCollection.h"
 #include "SmartObjectDefinition.generated.h"
 
-struct FSmartObjectSlotIndex;
 class UGameplayBehaviorConfig;
 class USmartObjectSlotValidationFilter;
 class USmartObjectDefinition;
@@ -247,186 +246,6 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionPreviewData
 	/** Validation filter used for previewing the smart object user in the asset editor. */
 	UPROPERTY(EditDefaultsOnly, Category = "User Preview")
 	TSoftClassPtr<USmartObjectSlotValidationFilter> UserValidationFilterClass;
-};
-
-/** Used internally by USmartObjectDefinition to point to a specific piece of data. */
-USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionDataHandle
-{
-	GENERATED_BODY()
-
-	static const FSmartObjectDefinitionDataHandle Invalid;
-	static const FSmartObjectDefinitionDataHandle Root;
-	static const FSmartObjectDefinitionDataHandle Parameters;
-
-	FSmartObjectDefinitionDataHandle() = default;
-	
-	explicit FSmartObjectDefinitionDataHandle(const int32 InSlotIndex, const int32 InDataIndex = INDEX_NONE)
-	{
-		check(InSlotIndex < InvalidIndex || InSlotIndex == INDEX_NONE);
-		check(InDataIndex < InvalidIndex || InDataIndex == INDEX_NONE);
-		SlotIndex = InSlotIndex == INDEX_NONE ? InvalidIndex : (uint16)InSlotIndex;
-		DataIndex = InDataIndex == INDEX_NONE ? InvalidIndex : (uint16)InDataIndex;
-	}
-
-	FSmartObjectDefinitionDataHandle& operator=(const FSmartObjectDefinitionDataHandle& Other)
-	{
-		SlotIndex = Other.SlotIndex;
-		DataIndex = Other.DataIndex;
-		return *this;
-	}
-
-	bool operator==(const FSmartObjectDefinitionDataHandle& Other) const
-	{
-		return SlotIndex == Other.SlotIndex && DataIndex == Other.DataIndex;
-	}
-
-	bool operator!=(const FSmartObjectDefinitionDataHandle& Other) const
-	{
-		return !(*this == Other);
-	}
-
-	bool IsSlotValid() const
-	{
-		return SlotIndex != InvalidIndex;
-	}
-
-	bool IsDataValid() const
-	{
-		return DataIndex != InvalidIndex;
-	}
-
-	bool IsRoot() const
-	{
-		return SlotIndex == RootIndex;
-	}
-
-	bool IsParameters() const
-	{
-		return SlotIndex == ParametersIndex;
-	}
-
-	int32 GetSlotIndex() const
-	{
-		return SlotIndex == InvalidIndex ? INDEX_NONE : SlotIndex;
-	}
-
-	int32 GetDataIndex() const
-	{
-		return DataIndex == InvalidIndex ? INDEX_NONE : DataIndex;
-	}
-	
-protected:
-
-	static constexpr uint16 InvalidIndex = MAX_uint16;
-	static constexpr uint16 RootIndex = MAX_uint16 - 1;
-	static constexpr uint16 ParametersIndex = MAX_uint16 - 2;
-	
-	UPROPERTY()
-	uint16 SlotIndex = InvalidIndex;
-	
-	UPROPERTY()
-	uint16 DataIndex = InvalidIndex;
-};
-
-/** Used internally by USmartObjectDefinition to store a property binding. */
-USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionPropertyBinding : public FPropertyBindingBinding
-{
-	GENERATED_BODY()
-
-	using FPropertyBindingBinding::FPropertyBindingBinding;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FSmartObjectDefinitionPropertyBinding() = default;
-	FSmartObjectDefinitionPropertyBinding(const FSmartObjectDefinitionPropertyBinding& Other) = default;
-	FSmartObjectDefinitionPropertyBinding(FSmartObjectDefinitionPropertyBinding&& Other) = default;
-	FSmartObjectDefinitionPropertyBinding& operator=(const FSmartObjectDefinitionPropertyBinding& Other) = default;
-	FSmartObjectDefinitionPropertyBinding& operator=(FSmartObjectDefinitionPropertyBinding&& Other) = default;
-
-	explicit FSmartObjectDefinitionPropertyBinding(const FPropertyBindingBinding& InOther)
-		: FPropertyBindingBinding(InOther)
-	{
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#if WITH_EDITORONLY_DATA
-	void PostSerialize(const FArchive& Ar);
-#endif // WITH_EDITORONLY_DATA
-
-protected:
-	virtual FConstStructView GetSourceDataHandleStruct() const override
-	{
-		return FConstStructView::Make(SourceDataHandle);
-	}
-
-	UPROPERTY()
-	FSmartObjectDefinitionDataHandle SourceDataHandle;
-
-	UPROPERTY()
-	FSmartObjectDefinitionDataHandle TargetDataHandle;
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use SourcePropertyPath instead.")
-	UPROPERTY()
-	FPropertyBindingPath SourcePath_DEPRECATED;
-
-	UE_DEPRECATED(5.6, "Use TargetPropertyPath instead.")
-	UPROPERTY()
-	FPropertyBindingPath TargetPath_DEPRECATED;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
-
-	friend USmartObjectDefinition;
-};
-
-#if WITH_EDITORONLY_DATA
-template<>
-struct TStructOpsTypeTraits<FSmartObjectDefinitionPropertyBinding> : public TStructOpsTypeTraitsBase2<FSmartObjectDefinitionPropertyBinding>
-{
-	enum 
-	{
-		WithPostSerialize = true,
-	};
-};
-#endif // WITH_EDITORONLY_DATA
-
-/**
- * Representation of all property bindings in a SmartObjectDefinition
- */
-USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectPropertyEditorBindings : public FPropertyBindingBindingCollection
-{
-	GENERATED_BODY()
-
-	//~ Begin FPropertyBindingBindingCollection overrides
-	virtual int32 GetNumBindableStructDescriptors() const override;
-	virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
-
-protected:
-	virtual int32 GetNumBindings() const override;
-	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
-	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
-	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
-
-#if WITH_EDITOR
-	virtual void OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner) override;
-	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
-	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
-	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
-#endif // WITH_EDITOR
-	//~ End FPropertyBindingBindingCollection overrides
-
-private:
-	const TArray<FSmartObjectDefinitionPropertyBinding>& GetPropertyBindings() const;
-	TArray<FSmartObjectDefinitionPropertyBinding>& GetPropertyBindings();
-
-	UPROPERTY()
-	TObjectPtr<USmartObjectDefinition> Definition;
 };
 
 /**
@@ -705,8 +524,17 @@ protected:
 	//~ End IPropertyBindingBindingCollectionOwner interface
 
 	void UpdateSlotReferences();
+
+	/** Updates the path for all bindings from the associated value and remove invalid ones. */
 	void UpdateBindingPaths();
-	bool UpdateAndValidatePath(FPropertyBindingPath& Path);
+
+	/**
+	 * Updates a single path and returns whether it is still valid.
+	 * @param Path The path to update and validate
+	 * @return Whether the path has been updated successfully and still valid
+	 */
+	bool UpdateAndValidatePath(FPropertyBindingPath& Path) const;
+
 	FSmartObjectDefinitionDataHandle GetDataHandleByID(const FGuid StructID);
 
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -719,18 +547,17 @@ protected:
 	virtual void PostLoad() override;
 
 private:
-	friend FSmartObjectPropertyEditorBindings;
+	friend FSmartObjectBindingCollection;
 
 	/** Finds first behavior definition of a given class in the provided list of definitions. */
 	static const USmartObjectBehaviorDefinition* GetBehaviorDefinitionByType(const TArray<USmartObjectBehaviorDefinition*>& BehaviorDefinitions, const TSubclassOf<USmartObjectBehaviorDefinition>& DefinitionClass);
 
 	void ApplyParameters();
-	bool CopyProperty(FPropertyBindingDataView SourceDataView, const FPropertyBindingPath& SourcePath, FPropertyBindingDataView TargetDataView, const FPropertyBindingPath& TargetPath);
 	bool GetDataView(const FSmartObjectDefinitionDataHandle DataHandle, FPropertyBindingDataView& OutDataView);
 
 #if WITH_EDITOR
 	void EnsureValidGuids();
-	void UpdateBindingDataHandles();
+	void UpdatePropertyBindings();
 #endif // WITH_EDITOR
 
 	/** Used internally by USmartObjectDefinition to store a variation of a definition asset. */
@@ -767,12 +594,8 @@ private:
 	FGuid RootID;
 
 	/** Property bindings. */
-	UPROPERTY()
-	TArray<FSmartObjectDefinitionPropertyBinding> PropertyBindings;
-
-#if WITH_EDITORONLY_DATA
-	FSmartObjectPropertyEditorBindings EditorBindings;
-#endif
+	UPROPERTY(VisibleAnywhere, Category = "SmartObject", AdvancedDisplay)
+	FSmartObjectBindingCollection BindingCollection;
 
 	/**
 	 * Where SmartObject's user needs to stay to be able to activate it. These
@@ -790,6 +613,10 @@ private:
 	FGameplayTagQuery UserTagFilter;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Use BindingCollection instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use BindingCollection instead."))
+	TArray<FSmartObjectDefinitionPropertyBinding> PropertyBindings_DEPRECATED;
+
 	/** This object is available if instance tags match this query; always available if query is empty. */
 	UE_DEPRECATED(5.2, "FWorldCondition_SmartObjectActorTagQuery or FSmartObjectWorldConditionObjectTagQuery used in Preconditions instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use FWorldCondition_SmartObjectActorTagQuery or FSmartObjectWorldConditionObjectTagQuery in Preconditions instead."))

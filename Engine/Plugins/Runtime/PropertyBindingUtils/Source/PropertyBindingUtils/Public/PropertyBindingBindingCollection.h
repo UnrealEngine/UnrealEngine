@@ -127,6 +127,8 @@ protected:
 	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const PURE_VIRTUAL(FPropertyBindingBindingCollection::FindBindingInternal, return nullptr; );
 #endif // WITH_EDITOR
 
+	const UObject* GetLogOwner() const;
+
 public:
 	FPropertyBindingCopyInfoBatch& AddCopyBatch()
 	{

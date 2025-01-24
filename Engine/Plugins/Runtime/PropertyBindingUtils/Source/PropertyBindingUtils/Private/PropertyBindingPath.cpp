@@ -100,24 +100,30 @@ bool FPropertyBindingPath::UpdateSegmentsFromValue(const FPropertyBindingDataVie
 		return false;
 	}
 
-	for (FPropertyBindingPathSegment& Segment : Segments)
-	{
-		Segment.SetInstanceStruct(nullptr);
-	}
-	
 	for (const FPropertyBindingPathIndirection& Indirection : Indirections)
 	{
+		FPropertyBindingPathSegment& Segment = Segments[Indirection.PathSegmentIndex];
+
 		if (Indirection.InstanceStruct != nullptr)
 		{
-			Segments[Indirection.PathSegmentIndex].SetInstanceStruct(Indirection.InstanceStruct);
+			UE_CLOG(Indirection.InstanceStruct != Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose
+				, TEXT("Updating instanced struct for segment '%s' in path '%s' from '%s' to '%s'")
+				, *Segment.GetName().ToString(), *ToString(), *GetNameSafe(Segment.GetInstanceStruct()), *GetNameSafe(Indirection.InstanceStruct));
+			Segment.SetInstanceStruct(Indirection.InstanceStruct, Indirection.GetAccessType());
 		}
-#if WITH_EDITORONLY_DATA		
+		else
+		{
+			UE_CLOG(Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose, TEXT("Clearing instanced struct for segment '%s' in path '%s'")
+				, *Segment.GetName().ToString(), *ToString());
+			Segment.SetInstanceStruct(nullptr, EPropertyBindingPropertyAccessType::Unset);
+		}
+#if WITH_EDITORONLY_DATA
 		if (!Indirection.GetRedirectedName().IsNone())
 		{
-			Segments[Indirection.PathSegmentIndex].SetName(Indirection.GetRedirectedName());
+			Segment.SetName(Indirection.GetRedirectedName());
 		}
-		Segments[Indirection.PathSegmentIndex].SetPropertyGuid(Indirection.GetPropertyGuid());
-#endif			
+		Segment.SetPropertyGuid(Indirection.GetPropertyGuid());
+#endif
 	}
 
 	return true;
@@ -336,8 +342,9 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		}
 
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		int ArrayIndex = 0;
-		int32 Offset = 0;
+		int ArrayIndex = INDEX_NONE;
+		int32 Offset = INDEX_NONE;
+
 		if (ArrayProperty && Segment->GetArrayIndex() != INDEX_NONE)
 		{
 			FPropertyBindingPathIndirection& Indirection = OutIndirections.AddDefaulted_GetRef();
@@ -378,7 +385,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		{
 			// FInstancedStructContainer needs to handle the ArrayIndex manually
 			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-			if (bWithValue && StructProperty && StructProperty->Struct == TBaseStructure<FInstancedStructContainer>::Get())
+			if (StructProperty && StructProperty->Struct == TBaseStructure<FInstancedStructContainer>::Get())
 			{
 				ArrayIndex = FMath::Max(0, Segment->GetArrayIndex());
 				Offset = Property->GetOffset_ForInternal();
@@ -425,7 +432,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
 					//			Omitting for now to have matching functionality in editor and runtime.
 					auto SetStructInstanceIndirection = [this, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
-						(const UScriptStruct* ScriptStruct, const uint8* StructMemory, const int32 SegmentIndex)
+						(const UScriptStruct* ScriptStruct, const uint8* StructMemory, const int32 SegmentIndex, const UStruct* SegmentScriptStruct)
 						{
 							if (ScriptStruct == nullptr || StructMemory == nullptr)
 							{
@@ -441,25 +448,27 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 							CurrentAddress = StructMemory;
 							CurrentStruct = ScriptStruct;
 							Indirection.InstanceStruct = CurrentStruct;
-							Indirection.AccessType = EPropertyBindingPropertyAccessType::StructInstance;
+							Indirection.ArrayIndex = INDEX_NONE;
 							return true;
 						};
 
 					if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
 					{
 						const FInstancedStruct& InstancedStruct = *reinterpret_cast<const FInstancedStruct*>((uint8*)CurrentAddress + Offset);
-						if (!SetStructInstanceIndirection(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory(), Segment.GetIndex()))
+						if (!SetStructInstanceIndirection(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory(), Segment.GetIndex(), Segment->GetInstanceStruct()))
 						{
 							return false;
 						}
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::StructInstance;
 					}
 					else if (StructProperty->Struct == TBaseStructure<FSharedStruct>::Get())
 					{
 						const FSharedStruct& SharedStruct = *reinterpret_cast<const FSharedStruct*>((uint8*)CurrentAddress + Offset);
-						if (!SetStructInstanceIndirection(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory(), Segment.GetIndex()))
+						if (!SetStructInstanceIndirection(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory(), Segment.GetIndex(), Segment->GetInstanceStruct()))
 						{
 							return false;
 						}
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::SharedStruct;
 					}
 					else if (StructProperty->Struct == TBaseStructure<FInstancedStructContainer>::Get())
 					{
@@ -467,10 +476,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 						check(InstancedStructContainer.Num() > ArrayIndex);
 
 						const FConstStructView StructView = InstancedStructContainer[ArrayIndex];
-						if (!SetStructInstanceIndirection(StructView.GetScriptStruct(), StructView.GetMemory(), Segment.GetIndex()))
+						if (!SetStructInstanceIndirection(StructView.GetScriptStruct(), StructView.GetMemory(), Segment.GetIndex(), Segment->GetInstanceStruct()))
 						{
 							return false;
 						}
+						Indirection.AccessType = EPropertyBindingPropertyAccessType::StructInstanceContainer;
+						Indirection.ArrayIndex = ArrayIndex;
 					}
 					else
 					{
@@ -485,7 +496,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					{
 						CurrentStruct = Segment->GetInstanceStruct();
 						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EPropertyBindingPropertyAccessType::StructInstance;
+						Indirection.AccessType = Segment->GetInstancedStructAccessType();
 					}
 					else
 					{

@@ -105,13 +105,13 @@ private:
 	const UStruct* InstanceStruct = nullptr;
 
 	/** Array index for static and dynamic arrays. Note: static array indexing is baked in the PropertyOffset. */
-	int32 ArrayIndex = 0;
+	int32 ArrayIndex = INDEX_NONE;
 	
 	/** Offset of the property relative to ContainerAddress. Includes static array indexing. */
-	int32 PropertyOffset = 0;
+	int32 PropertyOffset = INDEX_NONE;
 	
 	/** Index of the path segment where indirection originated from. */
-	int32 PathSegmentIndex = 0;
+	int32 PathSegmentIndex = INDEX_NONE;
 	
 	/** How to access the data through the indirection. */
 	EPropertyBindingPropertyAccessType AccessType = EPropertyBindingPropertyAccessType::Offset;
@@ -135,10 +135,17 @@ struct FPropertyBindingPathSegment
 
 	FPropertyBindingPathSegment() = default;
 
-	explicit FPropertyBindingPathSegment(const FName InName, const int32 InArrayIndex = INDEX_NONE, const UStruct* InInstanceStruct = nullptr)
+	explicit FPropertyBindingPathSegment(const FName InName, const int32 InArrayIndex = INDEX_NONE)
+		: Name(InName)
+		, ArrayIndex(InArrayIndex)
+	{
+	}
+
+	explicit FPropertyBindingPathSegment(const FName InName, const int32 InArrayIndex, const UStruct* InInstanceStruct, const EPropertyBindingPropertyAccessType InAccessType)
 		: Name(InName)
 		, ArrayIndex(InArrayIndex)
 		, InstanceStruct(InInstanceStruct)
+		, InstancedStructAccessType(InAccessType)
 	{
 	}
 
@@ -172,14 +179,20 @@ struct FPropertyBindingPathSegment
 		return ArrayIndex;
 	}
 
-	void SetInstanceStruct(const UStruct* InInstanceStruct)
+	void SetInstanceStruct(const UStruct* InInstanceStruct, const EPropertyBindingPropertyAccessType InAccessType = EPropertyBindingPropertyAccessType::StructInstance)
 	{
 		InstanceStruct = InInstanceStruct;
+		InstancedStructAccessType = InAccessType;
 	}
 
 	const UStruct* GetInstanceStruct() const
 	{
 		return InstanceStruct;
+	}
+
+	EPropertyBindingPropertyAccessType GetInstancedStructAccessType() const
+	{
+		return InstancedStructAccessType;
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -196,19 +209,23 @@ struct FPropertyBindingPathSegment
 	
 private:
 	/** Name of the property */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	FName Name;
 
 	/** Array index if the property is dynamic or static array. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	int32 ArrayIndex = INDEX_NONE;
 
 	/** Type of the instanced struct or object reference by the property at the segment. This allows the path to be resolved when it points to a specific instance. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	TObjectPtr<const UStruct> InstanceStruct = nullptr;
+
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	EPropertyBindingPropertyAccessType InstancedStructAccessType = EPropertyBindingPropertyAccessType::Unset;
 
 #if WITH_EDITORONLY_DATA
 	/** Guid of the property for Blueprint classes, User Defined Structs, or Property Bags. */
+	UPROPERTY(transient, VisibleAnywhere, Category = "Bindings", AdvancedDisplay)
 	FGuid PropertyGuid;
 #endif
 };
@@ -362,9 +379,12 @@ struct FPropertyBindingPath
 	}
 
 	/** Adds a path segment to the path. */
-	void AddPathSegment(const FName InName, const int32 InArrayIndex = INDEX_NONE, const UStruct* InInstanceType = nullptr)
+	void AddPathSegment(const FName InName
+		, const int32 InArrayIndex = INDEX_NONE
+		, const UStruct* InInstanceType = nullptr
+		, EPropertyBindingPropertyAccessType InInstanceAccessType = EPropertyBindingPropertyAccessType::StructInstance)
 	{
-		Segments.Emplace(InName, InArrayIndex, InInstanceType);
+		Segments.Emplace(InName, InArrayIndex, InInstanceType, InInstanceAccessType);
 	}
 
 	/** Adds a path segment to the path. */
@@ -385,12 +405,12 @@ struct FPropertyBindingPath
 private:
 #if WITH_EDITORONLY_DATA
 	/** ID of the struct this property path is relative to. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings", AdvancedDisplay)
 	FGuid StructID;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Path segments pointing to a specific property on the path. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	TArray<FPropertyBindingPathSegment> Segments;
 };
 

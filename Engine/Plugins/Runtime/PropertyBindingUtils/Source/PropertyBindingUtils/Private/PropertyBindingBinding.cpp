@@ -19,3 +19,13 @@ FString UE::PropertyBinding::GetDescriptorAndPathAsString(const FPropertyBinding
 
 	return Result.ToString();
 }
+
+FString FPropertyBindingBinding::ToString() const
+{
+	FStringBuilderBase Result;
+	Result += SourcePropertyPath.ToString();
+	Result += TEXT(" --> ");
+	Result += TargetPropertyPath.ToString();
+
+	return *Result;
+}

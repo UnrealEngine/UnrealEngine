@@ -20,6 +20,7 @@
 #include "PropertyBindingTypes.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/InstancedStructContainer.h"
 #include "Styling/AppStyle.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Widgets/Images/SImage.h"
@@ -171,22 +172,34 @@ TSharedPtr<const IPropertyHandle> MakeStructPropertyPathFromPropertyHandle(
 					{
 						if (Object)
 						{
-							Segment.SetInstanceStruct(Object->GetClass());
+							Segment.SetInstanceStruct(Object->GetClass(), EPropertyBindingPropertyAccessType::ObjectInstance);
 						}
 					}
 				}
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{
-				if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
+				void* Address = nullptr;
+				if (CurrentPropertyHandle->GetValueData(Address) == FPropertyAccess::Success)
 				{
-					void* Address = nullptr;
-					if (CurrentPropertyHandle->GetValueData(Address) == FPropertyAccess::Success)
+					if (Address)
 					{
-						if (Address)
+						if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
 						{
 							FInstancedStruct& Struct = *static_cast<FInstancedStruct*>(Address);
-							Segment.SetInstanceStruct(Struct.GetScriptStruct());
+							Segment.SetInstanceStruct(Struct.GetScriptStruct(), EPropertyBindingPropertyAccessType::StructInstance);
+						}
+						else if (StructProperty->Struct == TBaseStructure<FSharedStruct>::Get())
+						{
+							FSharedStruct& Struct = *static_cast<FSharedStruct*>(Address);
+							Segment.SetInstanceStruct(Struct.GetScriptStruct(), EPropertyBindingPropertyAccessType::SharedStruct);
+						}
+						else if (StructProperty->Struct == TBaseStructure<FInstancedStructContainer>::Get())
+						{
+							FInstancedStructContainer& StructContainer = *static_cast<FInstancedStructContainer*>(Address);
+							check(StructContainer.IsValidIndex(Segment.GetArrayIndex()));
+							const FConstStructView StructView = StructContainer[Segment.GetArrayIndex()];
+							Segment.SetInstanceStruct(StructView.GetScriptStruct(), EPropertyBindingPropertyAccessType::StructInstanceContainer);
 						}
 					}
 				}
