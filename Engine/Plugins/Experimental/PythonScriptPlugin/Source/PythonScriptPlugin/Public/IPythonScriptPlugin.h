@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "PythonScriptTypes.h"
+#include "Misc/SourceLocation.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
 
@@ -33,6 +34,12 @@ public:
 	 * Check to see whether Python has been initialized and is ready to use.
 	 */
 	virtual bool IsPythonInitialized() const = 0;
+
+	/**
+	 * Force Python to be enabled and initialized, regardless of the settings that control its default enabled state.
+	 * @return True if Python was requested to be enabled. Use IsPythonInitialized to verify that it actually initialized.
+	 */
+	virtual bool ForceEnablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) = 0;
 
 	/**
 	 * Execute the given Python command.

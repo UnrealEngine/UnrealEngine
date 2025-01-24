@@ -108,6 +108,8 @@ public:
 	virtual bool IsPythonAvailable() const override;
 	virtual bool IsPythonConfigured() const override;
 	virtual bool IsPythonInitialized() const override;
+	virtual bool ForceEnablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) override;
+	bool ForceEnablePythonAtRuntime(const FString& Location);
 	virtual bool ExecPythonCommand(const TCHAR* InPythonCommand) override;
 	virtual bool ExecPythonCommandEx(FPythonCommandEx& InOutPythonCommand) override;
 	virtual FString GetInterpreterExecutablePath() const override;
@@ -125,8 +127,6 @@ public:
 
 #if WITH_PYTHON
 	void RunStartupScripts();
-
-	void OnPostEngineInit();
 
 	/** Sync the remote execution environment to the current settings, starting or stopping it as required */
 	void SyncRemoteExecutionToSettings();
@@ -159,6 +159,10 @@ protected:
 
 private:
 #if WITH_PYTHON
+	void OnPostEngineInit();
+
+	void ConfigureAndInitializePython();
+
 	void InitializePython();
 
 	void ShutdownPython();
@@ -212,6 +216,7 @@ private:
 	FPythonREPLCommandExecutor CmdREPLExec;
 	IPythonCommandMenu* CmdMenu = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
+	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
 
 	PyUtil::FPyApiBuffer PyProgramName;
@@ -226,6 +231,8 @@ private:
 	bool bIsInterpreterInitialized = false; // Python interpreter is available; may not yet have run startup scripts
 	bool bIsFullyInitialized = false; // Python interpreter is available, and start-up scripts have run
 	bool bIsEnabled = false;
+	bool bIsForceEnabledAtRuntime = false;
+	bool bHasTicked = false;
 
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
 	PyConfig ModulePyConfig;

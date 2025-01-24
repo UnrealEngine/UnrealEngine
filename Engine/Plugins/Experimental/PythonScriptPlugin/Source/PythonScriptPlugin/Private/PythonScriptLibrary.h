@@ -14,10 +14,31 @@ class UPythonScriptLibrary : public UBlueprintFunctionLibrary
 
 public:
 	/**
-	 * Check to see whether Python support is available in the current build.
+	 * Check to see whether Python support is available in the current environment.
+	 * @note This may return false until IsPythonConfigured is true.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Python|Execution")
 	static bool IsPythonAvailable();
+
+	/**
+	 * Check to see whether Python has been configured.
+	 * @note Python may be configured but not yet be initialized (@see IsPythonInitialized).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Python|Execution")
+	static bool IsPythonConfigured();
+
+	/**
+	 * Check to see whether Python has been initialized and is ready to use.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Python|Execution")
+	static bool IsPythonInitialized();
+
+	/**
+	 * Force Python to be enabled and initialized, regardless of the settings that control its default enabled state.
+	 * @return True if Python was requested to be enabled. Use IsPythonInitialized to verify that it actually initialized.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Python|Execution")
+	static bool ForceEnablePythonAtRuntime();
 
 	/**
 	 * Execute the given Python command.

@@ -185,10 +185,13 @@ void FEditorPythonExecuter::OnStartupModule()
 		}
 		else if (IsRunningCommandlet())
 		{
-			UE_LOG(LogEditorPythonExecuter, Error, TEXT("-ExecutePythonScript cannot be used by a commandlet."));
+			UE_LOG(LogEditorPythonExecuter, Error, TEXT("-ExecutePythonScript cannot be used by a commandlet. Use -run=PythonScript instead?"));
 		}
 		else
 		{
+			// If -ExecutePythonScript has been specified then we can assume the user wanted Python support enabled
+			IPythonScriptPlugin::Get()->ForceEnablePythonAtRuntime();
+
 			IPythonScriptPlugin::Get()->RegisterOnPythonConfigured(FSimpleDelegate::CreateLambda([ScriptAndArgs = MoveTemp(ScriptAndArgs), bScriptErrorsAreFatal = FParse::Param(FCommandLine::Get(), TEXT("ScriptErrorsAreFatal"))]() mutable
 			{
 				if (IPythonScriptPlugin::Get()->IsPythonAvailable())

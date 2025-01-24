@@ -27,6 +27,7 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/SourceLocationUtils.h"
 #include "Misc/ScopedSlowTask.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -141,6 +142,20 @@ bool IsPythonEnabled()
 	{
 		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-EnablePython'"));
 		return true;
+	}
+
+	switch (GetDefault<UPythonScriptPluginUserSettings>()->EnablePythonOverride)
+	{
+		case EPythonEnabledOverrideState::Enable:
+			UE_LOG(LogPython, Log, TEXT("Python enabled via PythonScriptPluginUserSettings"));
+			return true;
+
+		case EPythonEnabledOverrideState::Disable:
+			UE_LOG(LogPython, Log, TEXT("Python disabled via PythonScriptPluginUserSettings"));
+			return false;
+
+		default:
+			break;
 	}
 
 	if (UE::Python::Private::bIsEnabledByDefault)
@@ -686,6 +701,44 @@ bool FPythonScriptPlugin::IsPythonInitialized() const
 #endif
 }
 
+bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(UE::FSourceLocation Location)
+{
+	return ForceEnablePythonAtRuntime(UE::SourceLocation::ToFullString(Location));
+}
+
+bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
+{
+#if WITH_PYTHON
+	if (!bIsForceEnabledAtRuntime)
+	{
+		// Promote the log to a warning if called when Python is disabled by default, or was explicitly disabled by the user
+		if (!UE::Python::Private::bIsEnabledByDefault || GetDefault<UPythonScriptPluginUserSettings>()->EnablePythonOverride == EPythonEnabledOverrideState::Disable)
+		{
+			UE_LOG(LogPython, Warning, TEXT("Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %s"), *Location);
+		}
+		else
+		{
+			UE_LOG(LogPython, Log, TEXT("Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %s"), *Location);
+		}
+		bIsForceEnabledAtRuntime = true;
+
+		if (bIsConfigured && !bIsInterpreterInitialized)
+		{
+			// ForceEnablePythonAtRuntime was called after OnPostEngineInit, so re-run this now that bIsForceEnabledAtRuntime is true
+			ConfigureAndInitializePython();
+			if (bIsInterpreterInitialized && bHasTicked)
+			{
+				// If we've already ticked once, then we can also run the start-up scripts
+				RunStartupScripts();
+			}
+		}
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
 bool FPythonScriptPlugin::ExecPythonCommand(const TCHAR* InPythonCommand)
 {
 	FPythonCommandEx PythonCommand;
@@ -849,11 +902,53 @@ void FPythonScriptPlugin::StartupModule()
 #if WITH_PYTHON
 void FPythonScriptPlugin::OnPostEngineInit()
 {
+	TickOnceHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float DeltaTime)
+	{
+		bHasTicked = true;
+		return false;
+	}));
+
+#if WITH_EDITOR
+	// Register a menu handler to enable Python if it is currently disabled at runtime
+	if (UToolMenus::IsToolMenuUIEnabled())
+	{
+		static const FName MenuName = "OutputLog.ConsoleInputBox.CmdExecMenu";
+		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(MenuName))
+		{
+			Menu->AddDynamicSection("DynamicPythonInit", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+			{
+				FPythonScriptPlugin* This = FPythonScriptPlugin::Get();
+
+				if (This->IsPythonConfigured() && !This->IsPythonAvailable())
+				{
+					FToolMenuSection& Section = InMenu->AddSection("PythonInit");
+					Section.AddMenuEntry(
+						"EnablePython",
+						LOCTEXT("Menu.EnablePython.Label", "Enable Python"),
+						LOCTEXT("Menu.EnablePython.ToolTip", "Enable Python for the current editor session.\nTo enable Python permanently, see 'Editor Preferences -> Python -> Enable Python Override'."),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateLambda([This] { This->ForceEnablePythonAtRuntime(); }),
+							FCanExecuteAction::CreateLambda([] { return true; })
+						),
+						EUserInterfaceActionType::Button
+					);
+				}
+			}));
+		}
+	}
+#endif
+
+	ConfigureAndInitializePython();
+}
+
+void FPythonScriptPlugin::ConfigureAndInitializePython()
+{
 	LLM_SCOPE_BYNAME(TEXT("PythonScriptPlugin"));
 
 	// Determine whether Python is enabled in OnPostEngineInit so that other things have time to override the CVar
 	// IsPythonAvailable() will always return false prior to configuring bIsEnabled
-	bIsEnabled = UE::Python::Private::IsPythonEnabled();
+	bIsEnabled = bIsForceEnabledAtRuntime || UE::Python::Private::IsPythonEnabled();
 	
 	bIsConfigured = true;
 	OnPythonConfiguredDelegate.Broadcast();
@@ -1255,6 +1350,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::GetCoreTicker().RemoveTicker(TickOnceHandle);
 	if (ModuleDelayedHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(ModuleDelayedHandle);
@@ -1304,6 +1400,8 @@ void FPythonScriptPlugin::ShutdownPython()
 	bIsInterpreterInitialized = false;
 	bIsFullyInitialized = false;
 	bIsEnabled = false;
+	bIsForceEnabledAtRuntime = false;
+	bHasTicked = false;
 }
 
 void FPythonScriptPlugin::InitPipInstaller()
@@ -1455,6 +1553,24 @@ void FPythonScriptPlugin::RunStartupScripts()
 		PySysPaths = PyUtil::GetSystemPaths();
 	}
 
+	auto RunTimedStartupScript = [this](const FString& StartupScript, const FText& StartupScriptInfoText, const bool bRunAsFile)
+	{
+		UE_SCOPED_TIMER(*StartupScriptInfoText.ToString(), LogPython, Display);
+		if (bRunAsFile)
+		{
+			// Execute these files in the "public" scope, as if their contents had been run directly in the console
+			// This allows them to be used to set-up an editor environment for the console
+			FPythonCommandEx InitUnrealPythonCommand;
+			InitUnrealPythonCommand.FileExecutionScope = EPythonFileExecutionScope::Public;
+
+			RunFile(*StartupScript, *InitUnrealPythonCommand.Command, InitUnrealPythonCommand);
+		}
+		else
+		{
+			ExecPythonCommand(*StartupScript);
+		}
+	};
+
 	FScopedSlowTask Progress(PySysPaths.Num() + GetDefault<UPythonScriptPluginSettings>()->StartupScripts.Num(), LOCTEXT("PythonScriptPluginInitScripts", "Running Python start-up scripts..."), true);
 	Progress.MakeDialogDelayed(0.1f);
 	for (const FString& PySysPath : PySysPaths)
@@ -1466,13 +1582,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
 			Progress.ForceRefresh();
 
-			// Execute these files in the "public" scope, as if their contents had been run directly in the console
-			// This allows them to be used to set-up an editor environment for the console
-			FPythonCommandEx InitUnrealPythonCommand;
-			InitUnrealPythonCommand.FileExecutionScope = EPythonFileExecutionScope::Public;
-			
-			UE_SCOPED_TIMER(*StartupScriptInfoText.ToString(), LogPython, Display);
-			RunFile(*PotentialFilePath, *InitUnrealPythonCommand.Command, InitUnrealPythonCommand);
+			RunTimedStartupScript(PotentialFilePath, StartupScriptInfoText, /*bRunAsFile*/true);
 		}
 		else
 		{
@@ -1485,8 +1595,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 		FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(StartupScript));
 		Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
 
-		UE_SCOPED_TIMER(*StartupScriptInfoText.ToString(), LogPython, Display);
-		ExecPythonCommand(*StartupScript);
+		RunTimedStartupScript(StartupScript, StartupScriptInfoText, /*bRunAsFile*/false);
 	}
 
 	// Notify any external listeners
@@ -1508,6 +1617,8 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 void FPythonScriptPlugin::Tick(const float InDeltaTime)
 {
+	bHasTicked = true;
+
 	RunStartupScripts();
 
 	RemoteExecution->Tick(InDeltaTime);

@@ -29,6 +29,19 @@ enum class ETypeHintingMode : uint8
 	TypeChecker,
 };
 
+UENUM()
+enum class EPythonEnabledOverrideState : uint8
+{
+	/** Python will be enabled based on the current project settings and any command line overrides. */
+	None,
+
+	/** Enable Python, even if the project has it disabled by default (behaves like '-EnablePython' on the command line). Note: Does not take precedence over '-DisablePython' on the command line. */
+	Enable,
+
+	/** Disable Python, even if the project has it enabled by default (behaves like '-DisablePython' on the command line). Note: Does not take precedence over '-EnablePython' on the command line. */
+	Disable,
+};
+
 /**
  * Configure the Python plug-in.
  */
@@ -149,6 +162,12 @@ public:
 	//~ UDeveloperSettings interface
 	virtual FText GetSectionText() const override;
 #endif
+
+	/**
+	 * Should we override the default enabled state for Python for this project?
+	 */
+	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
+	EPythonEnabledOverrideState EnablePythonOverride = EPythonEnabledOverrideState::None;
 
 	/**
 	 * Should Developer Mode be enabled on the Python interpreter?

@@ -7,6 +7,8 @@
 #include "PyGenUtil.h"
 #include "PyConversion.h"
 #include "PyWrapperTypeRegistry.h"
+#include "UObject/Script.h"
+#include "UObject/Stack.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PythonScriptLibrary)
@@ -14,6 +16,35 @@
 bool UPythonScriptLibrary::IsPythonAvailable()
 {
 	return IPythonScriptPlugin::Get()->IsPythonAvailable();
+}
+
+bool UPythonScriptLibrary::IsPythonConfigured()
+{
+	return IPythonScriptPlugin::Get()->IsPythonConfigured();
+}
+
+bool UPythonScriptLibrary::IsPythonInitialized()
+{
+	return IPythonScriptPlugin::Get()->IsPythonInitialized();
+}
+
+bool UPythonScriptLibrary::ForceEnablePythonAtRuntime()
+{
+	FString Location;
+#if DO_BLUEPRINT_GUARD
+	if (TConstArrayView<const FFrame*> ScriptStack = FBlueprintContextTracker::Get().GetCurrentScriptStack();
+		ScriptStack.Num() > 0)
+	{
+		TStringBuilder<256> StackDescription;
+		ScriptStack.Last()->GetStackDescription(StackDescription);
+		Location = StackDescription;
+	}
+	else
+#endif	// DO_BLUEPRINT_GUARD
+	{
+		Location = TEXT("<Unknown Blueprint>");
+	}
+	return FPythonScriptPlugin::Get()->ForceEnablePythonAtRuntime(Location);
 }
 
 bool UPythonScriptLibrary::ExecutePythonCommand(const FString& PythonCommand)

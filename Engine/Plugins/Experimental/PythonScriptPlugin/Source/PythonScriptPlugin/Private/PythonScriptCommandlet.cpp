@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PythonScriptCommandlet.h"
-#include "IPythonScriptPlugin.h"
+#include "PythonScriptPlugin.h"
 #include "Logging/LogMacros.h"
 #include "Containers/Ticker.h"
 
@@ -35,14 +35,18 @@ int32 UPythonScriptCommandlet::Main(const FString& Params)
 		return -1;
 	}
 
+#if WITH_PYTHON
+	// We can assume the user wanted Python support enabled when using this commandlet
+	IPythonScriptPlugin::Get()->ForceEnablePythonAtRuntime();
+
 	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
 	{
 		UE_LOG(LogPythonScriptCommandlet, Error, TEXT("Python script cannot run as Python support is disabled!"));
 		return -1;
 	}
 
-	// Tick once to ensure that any start-up scripts have been run
-	FTSTicker::GetCoreTicker().Tick(0.0f);
+	// Ensure that any start-up scripts have been run
+	FPythonScriptPlugin::Get()->RunStartupScripts();
 
 	{
 		UE_LOG(LogPythonScriptCommandlet, Display, TEXT("Running Python script: %s"), *PythonScript);
@@ -59,4 +63,8 @@ int32 UPythonScriptCommandlet::Main(const FString& Params)
 
 	UE_LOG(LogPythonScriptCommandlet, Display, TEXT("Python script executed successfully"));
 	return 0;
+#else
+	UE_LOG(LogPythonScriptCommandlet, Error, TEXT("Python script cannot run as Python support was disabled at compile-time!"));
+	return -1;
+#endif
 }
