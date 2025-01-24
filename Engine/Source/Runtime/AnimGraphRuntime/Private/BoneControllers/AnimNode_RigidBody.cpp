@@ -77,6 +77,7 @@ FAutoConsoleVariableRef CVarRigidBodyNodeIncludeClothColliders(TEXT("p.RigidBody
 bool bRBAN_SimSpace_EnableOverride = false;
 float RBAN_SimSpaceOverride_WorldAlpha = -1.0f;
 float RBAN_SimSpaceOverride_VelocityScaleZ = -1.0f;
+float RBAN_SimSpaceOverride_DampingAlpha = -1.0f;
 float RBAN_SimSpaceOverride_MaxLinearVelocity = -1.0f;
 float RBAN_SimSpaceOverride_MaxAngularVelocity = -1.0f;
 float RBAN_SimSpaceOverride_MaxLinearAcceleration = -1.0f;
@@ -84,6 +85,7 @@ float RBAN_SimSpaceOverride_MaxAngularAcceleration = -1.0f;
 FAutoConsoleVariableRef CVarRigidBodyNodeSpaceOverride(TEXT("p.RigidBodyNode.Space.Override"), bRBAN_SimSpace_EnableOverride, TEXT("Force-enable the advanced simulation space movement forces"), ECVF_Default);
 FAutoConsoleVariableRef CVarRigidBodyNodeSpaceWorldAlpha(TEXT("p.RigidBodyNode.Space.WorldAlpha"), RBAN_SimSpaceOverride_WorldAlpha, TEXT("RBAN SimSpaceSettings overrides"), ECVF_Default);
 FAutoConsoleVariableRef CVarRigidBodyNodeSpaceVelScaleZ(TEXT("p.RigidBodyNode.Space.VelocityScaleZ"), RBAN_SimSpaceOverride_VelocityScaleZ, TEXT("RBAN SimSpaceSettings overrides"), ECVF_Default);
+FAutoConsoleVariableRef CVarRigidBodyNodeSpaceDampingAlpha(TEXT("p.RigidBodyNode.Space.DampingAlpha"), RBAN_SimSpaceOverride_DampingAlpha, TEXT("RBAN SimSpaceSettings overrides"), ECVF_Default);
 FAutoConsoleVariableRef CVarRigidBodyNodeSpaceMaxCompLinVel(TEXT("p.RigidBodyNode.Space.MaxLinearVelocity"), RBAN_SimSpaceOverride_MaxLinearVelocity, TEXT("RBAN SimSpaceSettings overrides"), ECVF_Default);
 FAutoConsoleVariableRef CVarRigidBodyNodeSpaceMaxCompAngVel(TEXT("p.RigidBodyNode.Space.MaxAngularVelocity"), RBAN_SimSpaceOverride_MaxAngularVelocity, TEXT("RBAN SimSpaceSettings overrides"), ECVF_Default);
 FAutoConsoleVariableRef CVarRigidBodyNodeSpaceMaxCompLinAcc(TEXT("p.RigidBodyNode.Space.MaxLinearAcceleration"), RBAN_SimSpaceOverride_MaxLinearAcceleration, TEXT("RBAN SimSpaceSettings overrides"), ECVF_Default);
@@ -145,6 +147,7 @@ static_assert(std::is_trivially_copyable<FSimSpaceSettings>::value);
 FSimSpaceSettings::FSimSpaceSettings()
 	: WorldAlpha(0)
 	, VelocityScaleZ(1)
+	, DampingAlpha(1)
 	, MaxLinearVelocity(10000)
 	, MaxAngularVelocity(10000)
 	, MaxLinearAcceleration(10000)
@@ -438,6 +441,12 @@ void FAnimNode_RigidBody::CalculateSimulationSpaceMotion(
 	SpaceAngularVel = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularVel);
 	SpaceLinearAcc = SimulationSpaceTransform.InverseTransformVector(SpaceLinearAcc);
 	SpaceAngularAcc = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularAcc);
+
+	// Apply WorldAlpha to simulation space motion (usually to reduce it)
+	SpaceLinearVel *= Settings.WorldAlpha;
+	SpaceLinearAcc *= Settings.WorldAlpha;
+	SpaceAngularVel *= Settings.WorldAlpha;
+	SpaceAngularAcc *= Settings.WorldAlpha;
 
 	PreviousPreviousSimulationSpaceTransform = PreviousSimulationSpaceTransform;
 	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
@@ -775,6 +784,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			{
 				if (RBAN_SimSpaceOverride_WorldAlpha >= 0.0f) UseSimSpaceSettings.WorldAlpha = RBAN_SimSpaceOverride_WorldAlpha;
 				if (RBAN_SimSpaceOverride_VelocityScaleZ >= 0.0f) UseSimSpaceSettings.VelocityScaleZ = RBAN_SimSpaceOverride_VelocityScaleZ;
+				if (RBAN_SimSpaceOverride_DampingAlpha >= 0.0f) UseSimSpaceSettings.DampingAlpha = RBAN_SimSpaceOverride_DampingAlpha;
 				if (RBAN_SimSpaceOverride_MaxLinearVelocity >= 0.0f) UseSimSpaceSettings.MaxLinearVelocity = RBAN_SimSpaceOverride_MaxLinearVelocity;
 				if (RBAN_SimSpaceOverride_MaxAngularVelocity >= 0.0f) UseSimSpaceSettings.MaxAngularVelocity = RBAN_SimSpaceOverride_MaxAngularVelocity;
 				if (RBAN_SimSpaceOverride_MaxLinearAcceleration >= 0.0f) UseSimSpaceSettings.MaxLinearAcceleration = RBAN_SimSpaceOverride_MaxLinearAcceleration;
@@ -808,7 +818,8 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 				SimulationSpaceAngularAcceleration);
 
 			PhysicsSimulation->SetSimulationSpaceSettings(
-				UseSimSpaceSettings.WorldAlpha,
+				(UseSimSpaceSettings.WorldAlpha > 0.0f),
+				UseSimSpaceSettings.DampingAlpha,
 				UseSimSpaceSettings.ExternalLinearDragV);
 
 			PhysicsSimulation->SetSolverSettings(

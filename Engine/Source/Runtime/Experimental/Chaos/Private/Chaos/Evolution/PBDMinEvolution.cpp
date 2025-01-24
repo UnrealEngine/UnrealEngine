@@ -229,27 +229,43 @@ namespace Chaos
 					DV += Gravity * Dt;
 				}
 
+				FVec3 V = Particle.GetV();
+				FVec3 W = Particle.GetW();
+
 				// Moving and accelerating simulation frame
 				// https://en.wikipedia.org/wiki/Rotating_reference_frame
-				if (SimulationSpaceSettings.Alpha > 0.0f)
+				if (SimulationSpaceSettings.bEnabled)
 				{
-					const FVec3 CoriolisAcc = SimulationSpaceSettings.CoriolisAlpha * 2.0f * FVec3::CrossProduct(SimulationSpace.AngularVelocity, Particle.GetV());
-					const FVec3 CentrifugalAcc = SimulationSpaceSettings.CentrifugalAlpha * FVec3::CrossProduct(SimulationSpace.AngularVelocity, FVec3::CrossProduct(SimulationSpace.AngularVelocity, XCoM));
-					const FVec3 EulerAcc = SimulationSpaceSettings.EulerAlpha * FVec3::CrossProduct(SimulationSpace.AngularAcceleration, XCoM);
+					const FVec3 WxR = FVec3::CrossProduct(SimulationSpace.AngularVelocity, XCoM);
+					const FVec3 WxWxR = FVec3::CrossProduct(SimulationSpace.AngularVelocity, WxR);
+					const FVec3 WxV = FVec3::CrossProduct(SimulationSpace.AngularVelocity, V);
+					const FVec3 AxR = FVec3::CrossProduct(SimulationSpace.AngularAcceleration, XCoM);
+
+					// Calculate the phantom forces
+					const FVec3 CoriolisAcc = SimulationSpaceSettings.CoriolisAlpha * 2.0f * WxV;
+					const FVec3 CentrifugalAcc = SimulationSpaceSettings.CentrifugalAlpha * WxWxR;
+					const FVec3 EulerAcc = SimulationSpaceSettings.EulerAlpha * AxR;
 					const FVec3 LinearAcc = SimulationSpaceSettings.LinearAccelerationAlpha * SimulationSpace.LinearAcceleration;
 					const FVec3 AngularAcc = SimulationSpaceSettings.AngularAccelerationAlpha * SimulationSpace.AngularAcceleration;
-					const FVec3 LinearDragAcc = SimulationSpaceSettings.ExternalLinearEtherDrag * SimulationSpace.LinearVelocity;
-					DV -= SimulationSpaceSettings.Alpha * (LinearAcc + LinearDragAcc + CoriolisAcc + CentrifugalAcc + EulerAcc) * Dt;
-					DW -= SimulationSpaceSettings.Alpha * AngularAcc * Dt;
-					TargetV = -SimulationSpaceSettings.Alpha * SimulationSpaceSettings.LinearVelocityAlpha * SimulationSpace.LinearVelocity;
-					TargetW = -SimulationSpaceSettings.Alpha * SimulationSpaceSettings.AngularVelocityAlpha * SimulationSpace.AngularVelocity;
+					const FVec3 LinearDragAcc = SimulationSpaceSettings.ExternalLinearEtherDrag * (V + SimulationSpace.LinearVelocity + WxR);
+
+					// Apply the phantom forces
+					DV -= (LinearAcc + LinearDragAcc + CoriolisAcc + CentrifugalAcc + EulerAcc) * Dt;
+					DW -= AngularAcc * Dt;
+
+					// Pass on some part of world-space motion to the local-space drag calculation below.
+					// E.g., for LinearVelocityAlpha=1.0, and if LinearDrag is maxed out below, then the particle's local space velocity 
+					// would end up being exactly negative SimulationSpace.LinearVelocity. If LinearVelocityAlpha=0.0, then the 
+					// simulation-space velocity does not affect local drag.
+					TargetV = -SimulationSpaceSettings.LinearVelocityAlpha * SimulationSpace.LinearVelocity;
+					TargetW = -SimulationSpaceSettings.AngularVelocityAlpha * SimulationSpace.AngularVelocity;
 				}
 
 				// New velocity
-				const FReal LinearDrag = FMath::Min(FReal(1), Particle.LinearEtherDrag() * Dt);
-				const FReal AngularDrag = FMath::Min(FReal(1), Particle.AngularEtherDrag() * Dt);
-				const FVec3 V = FMath::Lerp(Particle.GetV() + DV, TargetV, LinearDrag);
-				FVec3 W = FMath::Lerp(Particle.GetW() + DW, TargetW, AngularDrag);
+				const FReal LinearDamping = FMath::Min(FReal(1), Particle.LinearEtherDrag() * Dt);
+				const FReal AngularDamping = FMath::Min(FReal(1), Particle.AngularEtherDrag() * Dt);
+				V = FMath::Lerp(V + DV, TargetV, LinearDamping);
+				W = FMath::Lerp(W + DW, TargetW, AngularDamping);
 
 				if (Particle.GyroscopicTorqueEnabled())
 				{

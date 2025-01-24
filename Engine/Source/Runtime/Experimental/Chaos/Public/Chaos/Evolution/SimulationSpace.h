@@ -47,6 +47,7 @@ namespace Chaos
 		FSimulationSpaceSettings()
 			: MasterAlpha(0)
 			, Alpha(0)
+			, bEnabled(false)
 			, LinearAccelerationAlpha(1)
 			, CoriolisAlpha(1)
 			, CentrifugalAlpha(1)
@@ -63,11 +64,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FSimulationSpaceSettings& operator=(const FSimulationSpaceSettings&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		UE_DEPRECATED(5.1, "MasterAlpha is deprecated - please use Alpha")
+		UE_DEPRECATED(5.1, "MasterAlpha is deprecated - please use bEnabled")
 		FReal MasterAlpha;
 
-		// Global multipler on the effects of simulation space movement
+		UE_DEPRECATED(5.6, "Alpha is deprecated - please use bEnabled")
 		FReal Alpha;
+
+		// Enable or disable simulation space.
+		bool bEnabled;
 
 		// How much of the simulation frame's linear acceleration to pass onto the particles
 		FReal LinearAccelerationAlpha;

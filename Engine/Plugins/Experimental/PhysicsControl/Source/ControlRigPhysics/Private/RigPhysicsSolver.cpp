@@ -892,15 +892,15 @@ void FRigPhysicsSolver::StepSimulation(
 
 	// Simulation space
 	Chaos::FSimulationSpaceSettings ChaosSimulationSpaceSettings;
-	ChaosSimulationSpaceSettings.Alpha = SimulationSpaceSettings.SpaceMovementAmount;
+	ChaosSimulationSpaceSettings.bEnabled = (SimulationSpaceSettings.SpaceMovementAmount > 0.0f);
 	ChaosSimulationSpaceSettings.ExternalLinearEtherDrag = SimulationSpaceSettings.ExternalLinearDragV;
 	Simulation->SetSimulationSpaceSettings(ChaosSimulationSpaceSettings);
 	Simulation->UpdateSimulationSpace(
 		SimulationSpaceState.SimulationSpaceTM,
-		SimulationSpaceData.LinearVelocity,
-		SimulationSpaceData.AngularVelocity,
-		SimulationSpaceData.LinearAcceleration,
-		SimulationSpaceData.AngularAcceleration);
+		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.LinearVelocity,
+		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.AngularVelocity,
+		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.LinearAcceleration,
+		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.AngularAcceleration);
 
 	UpdatePrePhysics(ExecuteContext, PhysicsDeltaTime, SimulationSpaceData);
 

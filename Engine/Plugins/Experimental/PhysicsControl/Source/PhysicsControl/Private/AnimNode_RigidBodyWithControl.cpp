@@ -389,6 +389,12 @@ void FAnimNode_RigidBodyWithControl::CalculateSimulationSpaceMotion(
 	SpaceLinearAcc = SimulationSpaceTransform.InverseTransformVector(SpaceLinearAcc);
 	SpaceAngularAcc = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularAcc);
 
+	// Apply WorldAlpha to simulation space motion (usually to reduce it)
+	SpaceLinearVel *= Settings.WorldAlpha;
+	SpaceLinearAcc *= Settings.WorldAlpha;
+	SpaceAngularVel *= Settings.WorldAlpha;
+	SpaceAngularAcc *= Settings.WorldAlpha;
+
 	PreviousPreviousSimulationSpaceTransform = PreviousSimulationSpaceTransform;
 	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
 }
@@ -799,7 +805,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 				SimulationSpaceLinearAcceleration, SimulationSpaceAngularAcceleration);
 
 			PhysicsSimulation->SetSimulationSpaceSettings(
-				SimSpaceSettingsToUse->WorldAlpha, SimSpaceSettingsToUse->ExternalLinearDragV);
+				(SimSpaceSettingsToUse->WorldAlpha > 0.0f), SimSpaceSettingsToUse->DampingAlpha, SimSpaceSettingsToUse->ExternalLinearDragV);
 
 			PhysicsSimulation->SetSolverSettings(
 				SolverSettings.FixedTimeStep,

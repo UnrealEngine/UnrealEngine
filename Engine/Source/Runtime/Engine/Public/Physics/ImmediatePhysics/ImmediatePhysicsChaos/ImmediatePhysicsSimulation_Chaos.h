@@ -113,7 +113,8 @@ namespace ImmediatePhysics_Chaos
 			const FVector& AngularAcc);
 
 		ENGINE_API void SetSimulationSpaceSettings(
-			const FReal Alpha, 
+			const bool bEnabled, 
+			const FReal DampingAlpha,
 			const FVector& ExternalLinearEtherDrag);
 
 		ENGINE_API void SetSimulationSpaceSettings(
