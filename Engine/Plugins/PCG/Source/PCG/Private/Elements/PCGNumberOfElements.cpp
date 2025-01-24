@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Metadata/PCGMetadata.h"
 
 #define LOCTEXT_NAMESPACE "PCGNumberOfElementsSettings"
@@ -118,9 +118,9 @@ bool FPCGNumberOfElementsBaseElement<DataType>::ExecuteInternal(FPCGContext* Con
 // FPCGNumberOfPointsElement
 ////////////////////////////////////
 
-int32 FPCGNumberOfPointsElement::GetNum(const UPCGPointData* InData) const
+int32 FPCGNumberOfPointsElement::GetNum(const UPCGBasePointData* InData) const
 {
-	return InData ? InData->GetPoints().Num() : 0;
+	return InData ? InData->GetNumPoints() : 0;
 }
 
 

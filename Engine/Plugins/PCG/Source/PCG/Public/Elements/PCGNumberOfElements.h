@@ -7,7 +7,7 @@
 #include "PCGNumberOfElements.generated.h"
 
 class UPCGParamData;
-class UPCGPointData;
+class UPCGBasePointData;
 
 /**
 * Elements for getting the number of elements in a point data or a param data. Since the whole logic is identical
@@ -86,14 +86,15 @@ class FPCGNumberOfElementsBaseElement : public IPCGElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 
 	virtual int32 GetNum(const DataType* InData) const = 0;
 };
 
-class FPCGNumberOfPointsElement : public FPCGNumberOfElementsBaseElement<UPCGPointData>
+class FPCGNumberOfPointsElement : public FPCGNumberOfElementsBaseElement<UPCGBasePointData>
 {
 protected:
-	virtual int32 GetNum(const UPCGPointData* InData) const override;
+	virtual int32 GetNum(const UPCGBasePointData* InData) const override;
 };
 
 class FPCGNumberOfEntriesElement : public FPCGNumberOfElementsBaseElement<UPCGParamData>
