@@ -60,8 +60,12 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 
 	AddRedirect(ECoreRedirectFlags::Type_Enum);
 
+	EVersePackageType PackageType;
+	Names::GetUPackagePath(Package->GetName().AsStringView(), &PackageType);
+	UTF8CHAR Separator = PackageType == EVersePackageType::VNI ? UTF8CHAR('_') : UTF8CHAR('-');
+
 	TUtf8StringBuilder<Names::DefaultNameLength> UeName;
-	AppendMangledName(UeName);
+	AppendMangledName(UeName, Separator);
 
 	TUtf8StringBuilder<Names::DefaultNameLength> QualifiedName;
 	AppendQualifiedName(QualifiedName);

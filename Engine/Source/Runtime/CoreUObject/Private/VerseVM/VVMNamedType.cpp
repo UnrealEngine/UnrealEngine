@@ -61,7 +61,7 @@ void VNamedType::AppendQualifiedName(FUtf8StringBuilderBase& Builder) const
 	Builder << BaseName->AsStringView();
 }
 
-void VNamedType::AppendMangledName(FUtf8StringBuilderBase& Builder) const
+void VNamedType::AppendMangledName(FUtf8StringBuilderBase& Builder, UTF8CHAR Separator) const
 {
 	if (FUtf8StringView Path = RelativePath->AsStringView(); !Path.IsEmpty())
 	{
@@ -69,11 +69,11 @@ void VNamedType::AppendMangledName(FUtf8StringBuilderBase& Builder) const
 		while (Path.FindChar(UTF8CHAR('/'), Slash))
 		{
 			Builder << Path.Left(Slash);
-			Builder << "_";
+			Builder << Separator;
 			Path.RightChopInline(Slash + 1);
 		}
 		Builder << Path;
-		Builder << "_";
+		Builder << Separator;
 	}
 	Builder << BaseName->AsStringView();
 }
@@ -93,15 +93,43 @@ void VNamedType::AddRedirect(ECoreRedirectFlags Kind)
 		TUtf8StringBuilder<Verse::Names::DefaultNameLength> MangledName;
 		AppendMangledName(MangledName);
 
-		// Redirect the package "/<plugin_name>/_Verse[/Assets]/<mangled_name>" to "/<plugin_name>/_Verse[/Assets]".
-		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldName(InPlace, PackageName, '/', MangledName);
-		TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewName(InPlace, PackageName);
-		Package->AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Package, FString(OldName), FString(NewName)));
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldMangledName;
+		AppendMangledName(OldMangledName, UTF8CHAR('_'));
 
-		// Redirect the type "<old_package>.<name>" to "<new_package>.<mangled_name>".
-		OldName << '.' << GetBaseName().AsStringView();
-		NewName << '.' << MangledName;
-		Package->AddRedirect(FCoreRedirect(Kind, FString(OldName), FString(NewName)));
+		// Redirect the package "/MountPoint/_Verse[/Assets]/Module_type" to "/MountPoint/_Verse[/Assets]".
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldPackageName(InPlace, PackageName, '/', OldMangledName);
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewPackageName(InPlace, PackageName);
+		Package->AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Package, FString(OldPackageName), FString(NewPackageName)));
+
+		// Redirect the type "OldPackage.type" to "NewPackage.Module-type".
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldTypeName(InPlace, OldPackageName, '.', GetBaseName().AsStringView());
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewTypeName(InPlace, NewPackageName, '.', MangledName);
+		Package->AddRedirect(FCoreRedirect(Kind, FString(OldTypeName), FString(NewTypeName)));
+
+		// TODO SOL-7612: Remove this and resave any internal assets relying on it. Third party assets have never used them.
+		if (OldMangledName.ToView() != MangledName.ToView())
+		{
+			// Redirect the type "NewPackage.Module_type" to "NewPackage.Module-type"
+			TStringBuilder<Names::DefaultNameLength> MidTypeName(InPlace, NewPackageName, '.', OldMangledName);
+			Package->AddRedirect(FCoreRedirect(Kind, FString(MidTypeName), FString(NewTypeName)));
+		}
+
+		if (Kind == ECoreRedirectFlags::Type_Class)
+		{
+			// Redirect the object "OldPackage.Default__type" to "NewPackage.Default__Module-type".
+			// Not strictly required alongside the package redirect above, but enables things like validation to work with CDOs by name.
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldCDOName(InPlace, OldPackageName, '.', DEFAULT_OBJECT_PREFIX, GetBaseName().AsStringView());
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewCDOName(InPlace, NewPackageName, '.', DEFAULT_OBJECT_PREFIX, MangledName);
+			Package->AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Object, FString(OldCDOName), FString(NewCDOName)));
+
+			// TODO SOL-7612: Remove this and resave any internal assets relying on it. Third party assets have never used them.
+			if (OldMangledName.ToView() != MangledName.ToView())
+			{
+				// Redirect the type "NewPackage.Default__Module_type" to "NewPackage.Default__Module-type"
+				TStringBuilder<Names::DefaultNameLength> MidCDOName(InPlace, NewPackageName, '.', DEFAULT_OBJECT_PREFIX, OldMangledName);
+				Package->AddRedirect(FCoreRedirect(Kind, FString(MidCDOName), FString(NewCDOName)));
+			}
+		}
 	}
 #endif
 }

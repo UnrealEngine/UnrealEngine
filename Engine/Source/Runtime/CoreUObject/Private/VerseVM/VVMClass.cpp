@@ -668,8 +668,12 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	// Create package for the class/struct
 	UPackage* UePackage = Package->GetOrCreateUPackage(Context);
 
+	EVersePackageType PackageType;
+	Names::GetUPackagePath(Package->GetName().AsStringView(), &PackageType);
+	UTF8CHAR Separator = PackageType == EVersePackageType::VNI ? UTF8CHAR('_') : UTF8CHAR('-');
+
 	TUtf8StringBuilder<Names::DefaultNameLength> UeName;
-	AppendMangledName(UeName);
+	AppendMangledName(UeName, Separator);
 
 	// Create the UE class/struct
 	UStruct* UeClassOrStruct = nullptr;
