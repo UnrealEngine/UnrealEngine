@@ -502,21 +502,47 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 			SNew(SNumericEntryBox<int32>)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.AllowSpin(true)
-			.Value_Lambda([]() -> int32 { return UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0; })
+			.Value_Lambda([]() -> int32 
+			{ 
+				return UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0; 
+			})
 			.MinValue(0)
-			.MaxValue_Lambda([]() -> int32 { return GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetMaxUVIndexToPaint(); })
-			.OnValueChanged(SNumericEntryBox<int32>::FOnValueChanged::CreateLambda([=](int32 Value) {
-			if (UMeshPaintMode::GetTextureAssetToolProperties())
+			.MaxValue_Lambda([]() -> int32 
 			{
-				UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
-			}
-				}))
-			.OnValueCommitted(SNumericEntryBox<int32>::FOnValueCommitted::CreateLambda([](int32 Value, ETextCommit::Type CommitType) {
-			if (UMeshPaintMode::GetTextureAssetToolProperties())
+				return FMath::Max(0, GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetMinMaxUVChannelsToPaint()[1] - 1);
+			})
+			.OnValueChanged(SNumericEntryBox<int32>::FOnValueChanged::CreateLambda([=](int32 Value)
 			{
-				UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
-			}
-		}))
+				if (UMeshPaintMode::GetTextureAssetToolProperties())
+				{
+					UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
+				}
+			}))
+			.OnValueCommitted(SNumericEntryBox<int32>::FOnValueCommitted::CreateLambda([](int32 Value, ETextCommit::Type CommitType)
+			{
+				if (UMeshPaintMode::GetTextureAssetToolProperties())
+				{
+					UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
+				}
+			}))
+		]
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SImage)
+			.Image(FCoreStyle::Get().GetBrush("Icons.Warning"))
+			.Visibility_Lambda([this]()
+			{
+				const int32 UVChannel = UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0;
+				const int32 NumSafeUVChannels = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetMinMaxUVChannelsToPaint()[0];
+				const bool bIsSafe = UVChannel < NumSafeUVChannels;
+				return bIsSafe ? EVisibility::Hidden : EVisibility::Visible;
+			})
+			.ToolTipText_Lambda([this]() 
+			{
+				return LOCTEXT("UVChannelWarning", "Some selected components do not support the selected UV channel.\nThey will not receive painting.");
+			})
 		]
 	];
 

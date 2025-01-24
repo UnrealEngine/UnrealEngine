@@ -299,7 +299,7 @@ protected:
 	// End UInteractiveTool Interface.
 
 	// Begin UMeshTexturePaintingTool Interface.
-	virtual bool AllowsMultiselect() const override { return false; }
+	virtual bool AllowsMultiselect() const override { return true; }
 	virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
 	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const override;

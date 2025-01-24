@@ -1614,6 +1614,9 @@ void UMeshPaintingSubsystem::UpdatePaintSupportState()
 	bSelectionSupportsTextureColorPaint = false;
 	bSelectionSupportsTextureAssetPaint = false;
 
+	TArray<FPaintableTexture> CommonPaintableTextures;
+	bool bCommonPaintableTexturesInitialized = false;
+
 	for (TWeakObjectPtr<UMeshComponent> MeshComponentWeak : SelectedMeshComponents)
 	{
 		if (UMeshComponent* MeshComponent = MeshComponentWeak.Get())
@@ -1648,13 +1651,36 @@ void UMeshPaintingSubsystem::UpdatePaintSupportState()
 						bSelectionSupportsTextureColorPaint |= bSupportsTextureColorPaint && PaintableTexture.bIsMeshTexture;
 						bSelectionSupportsTextureAssetPaint |= bSupportsTextureAssetPaint && !PaintableTexture.bIsMeshTexture;
 					}
+
+					if (bSupportsTextureAssetPaint)
+					{
+						// Fill CommonPaintableTextures array with textures that are in present in ALL components.
+						if (!bCommonPaintableTexturesInitialized)
+						{
+							CommonPaintableTextures = MoveTemp(PaintableTextures);
+							bCommonPaintableTexturesInitialized = true;
+						}
+						else
+						{
+							TArray<FPaintableTexture> NewCommonPaintableTextures;
+							for (FPaintableTexture const& PaintableTexture : PaintableTextures)
+							{
+								if (CommonPaintableTextures.Contains(PaintableTexture))
+								{
+									NewCommonPaintableTextures.Add(PaintableTexture);
+								}
+							}
+							CommonPaintableTextures = MoveTemp(NewCommonPaintableTextures);
+						}
+					}
 				}
 			}
 		}
 	}
 
-	// Texture Asset painting only supports single component select.
-	bSelectionSupportsTextureAssetPaint &= SelectedMeshComponents.Num() == 1;
+	// Texture Asset painting requires some texture that is common to all selected components.
+	CommonPaintableTextures.RemoveAll([](FPaintableTexture const& PaintableTexture) { return PaintableTexture.bIsMeshTexture; });
+	bSelectionSupportsTextureAssetPaint &= CommonPaintableTextures.Num() > 0;
 }
 
 TArray<FPerComponentVertexColorData> UMeshPaintingSubsystem::GetCopiedColorsByComponent() const
@@ -1705,14 +1731,24 @@ void UMeshPaintingSubsystem::CacheSelectionData(const int32 PaintLODIndex, const
 	bNeedsRecache = false;
 }
 
-int32 UMeshPaintingSubsystem::GetMaxUVIndexToPaint() const
+FIntPoint UMeshPaintingSubsystem::GetMinMaxUVChannelsToPaint() const
 {
-	if (PaintableComponents.Num() == 1 && PaintableComponents[0].IsValid())
+	// For multiple selection take the value from the component with fewest UV channels.
+	int32 MinNumUVs = INDEX_NONE;
+	int32 MaxNumUVs = INDEX_NONE;
+	for (TWeakObjectPtr<UMeshComponent> PaintableComponent : PaintableComponents)
 	{
-		return GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetNumberOfUVs(PaintableComponents[0].Get(), 0) - 1;
+		if (UMeshComponent* MeshComponent = PaintableComponents[0].Get())
+		{
+			const int32 NumUVs = GetNumberOfUVs(MeshComponent, 0);
+			MinNumUVs = MinNumUVs == INDEX_NONE ? NumUVs : FMath::Min(MinNumUVs, NumUVs);
+			MaxNumUVs = MaxNumUVs == INDEX_NONE ? NumUVs : FMath::Max(MaxNumUVs, NumUVs);
+		}
 	}
 
-	return 0;
+	MinNumUVs = MinNumUVs == INDEX_NONE ? 0 : MinNumUVs;
+	MaxNumUVs = MaxNumUVs == INDEX_NONE ? 0 : MaxNumUVs;
+	return FIntPoint(MinNumUVs, MaxNumUVs);
 }
 
 TCHAR const* FMeshPaintToolSettingHelpers::GetCacheIdentifier()

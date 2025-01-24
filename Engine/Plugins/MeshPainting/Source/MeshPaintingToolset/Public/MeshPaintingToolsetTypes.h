@@ -123,8 +123,7 @@ struct FPaintableTexture
 	/** Overloaded equality operator for use with TArrays Contains method. */
 	bool operator==(const FPaintableTexture& rhs) const
 	{
-		return (Texture == rhs.Texture);
-		/* && (UVChannelIndex == rhs.UVChannelIndex);*/// if we compare UVChannel we would have to duplicate the texture
+		return Texture == rhs.Texture && UVChannelIndex == rhs.UVChannelIndex && bIsMeshTexture == rhs.bIsMeshTexture;
 	}
 };
 
