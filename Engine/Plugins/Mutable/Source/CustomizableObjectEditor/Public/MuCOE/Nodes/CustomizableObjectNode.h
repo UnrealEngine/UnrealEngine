@@ -224,7 +224,7 @@ public:
 	 */
 	virtual bool ShouldBreakExistingConnections(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin) const;
 
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Custom post duplicate function. Called at the beginning of duplication, before the nodes have their Guid updated. */
 	virtual void BeginPostDuplicate(bool bDuplicateForPIE) {};

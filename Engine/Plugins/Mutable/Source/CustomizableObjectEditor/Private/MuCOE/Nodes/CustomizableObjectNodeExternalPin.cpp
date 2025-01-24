@@ -205,8 +205,7 @@ void UCustomizableObjectNodeExternalPin::SetExternalObjectNodeId(FGuid Guid)
 
 UEdGraphPin* UCustomizableObjectNodeExternalPin::GetExternalPin() const
 {
-	const FName TargetPinName = GeneratePinName();
-	return FindPin(TargetPinName);
+	return Pins[0];
 }
 
 
@@ -232,15 +231,10 @@ void UCustomizableObjectNodeExternalPin::PropagateConnectionChanged()
 	NodePinConnectionListChanged(FollowOutputPinArray(*GetExternalPin()));
 }
 
-FName UCustomizableObjectNodeExternalPin::GeneratePinName() const
-{
-	return GetNodeExposePin() ? FName(GetNodeExposePin()->GetNodeName()) : UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
-}
-
 
 void UCustomizableObjectNodeExternalPin::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const FName PinName = GeneratePinName();
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
 	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType);
 
 	const bool bIsArrayPinCategory = PinType == UEdGraphSchema_CustomizableObject::PC_GroupProjector;
@@ -259,7 +253,14 @@ FText UCustomizableObjectNodeExternalPin::GetNodeTitle(ENodeTitleType::Type Titl
 	}
 	else
 	{
-		return FText::Format(LOCTEXT("External_Pin_Title_WithName", "{0}\nImport {1} Pin"), FText::FromString(ExternalObject->GetName()), PinTypeName);
+		if (const UCustomizableObjectNodeExposePin* ExportNode = GetNodeExposePin())
+		{
+			return FText::Format(LOCTEXT("External_Pin_ExportNode_Title", "{0}\nImport {1} Pin"), FText::FromString(*ExportNode->GetNodeName()), PinTypeName);
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("External_Pin_ExternalObject_Title", "{0}\nImport {1} Pin"), FText::FromString(ExternalObject->GetName()), PinTypeName);
+		}
 	}
 }
 

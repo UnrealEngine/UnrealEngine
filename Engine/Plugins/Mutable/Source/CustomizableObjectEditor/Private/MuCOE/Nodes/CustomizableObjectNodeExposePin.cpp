@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 
+#include "ObjectEditorUtils.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -14,8 +15,10 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeExposePin::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if (PropertyThatChanged && PropertyThatChanged->GetName() == TEXT("Name"))
+	if (PropertyThatChanged && PropertyThatChanged->GetName() == GET_MEMBER_NAME_STRING_CHECKED(UCustomizableObjectNodeExposePin, Name))
 	{
 		OnNameChangedDelegate.Broadcast();
 	}
@@ -74,7 +77,7 @@ void UCustomizableObjectNodeExposePin::OnRenameNode(const FString& NewName)
 {
 	if (!NewName.IsEmpty())
 	{
-		Name = NewName;
+		FObjectEditorUtils::SetPropertyValue(this, GET_MEMBER_NAME_STRING_CHECKED(UCustomizableObjectNodeExposePin, Name), NewName);
 	}
 }
 
