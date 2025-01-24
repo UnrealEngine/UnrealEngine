@@ -47,6 +47,7 @@ static bool IsTextureSuitableForTexturePainting(const TWeakObjectPtr<UTexture> T
 		!TexturePtr->IsNormalMap() &&
 		!TexturePtr->HasHDRSource() && // Currently HDR textures are not supported to paint on.
 		TexturePtr->Source.IsValid() &&
+		TexturePtr->Source.GetFormat() != TSF_G16 && // Currently 16 bit textures are not supported to paint on.
 		TexturePtr->Source.GetBytesPerPixel() > 0 && // Textures' sources must have a known count of bytes per pixel
 		(TexturePtr->Source.GetBytesPerPixel() <= UTexturePaintToolset::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
 }
