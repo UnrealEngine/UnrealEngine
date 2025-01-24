@@ -1309,10 +1309,9 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 
 #if VIRTUAL_TEXTURE_TARGET
 	SvPositionStart.xy -= Raster.vTranslation.xy;
-	bool bIsOrtho = IsOrthoProjection( NaniteView.ViewToClip );
-#else
-	bool bIsOrtho = false;
 #endif
+	// TODO: optimize for perspective main view?
+	bool bIsOrtho = IsOrthoProjection( NaniteView.ViewToClip );
 
 	const float RcpVoxelSize = rcp( Cluster.LODError );
 
