@@ -70,8 +70,8 @@ public:
 	 */
 	void Cancel( bool InKillTree = false )
 	{
-		Canceling = true;
 		KillTree = InKillTree;
+		Canceling = true;
 	}
 
 	/**
@@ -156,19 +156,13 @@ public:
 	 *
 	 * @return Process return code
 	 */
-	int GetReturnCode() const
-	{
-		return ReturnCode;
-	}
+	CORE_API int GetReturnCode() const;
 
 	/**
 	 * Returns the full output, wihtout needing to hookup a delegate and buffer it externally. Note that if OutputDelegate is 
 	 * bound, this _will not_ have the entire output
 	 */
-	const FString& GetFullOutputWithoutDelegate() const
-	{
-		return OutputBuffer;
-	}
+	CORE_API const FString& GetFullOutputWithoutDelegate() const;
 
 public:
 
@@ -212,16 +206,16 @@ protected:
 
 
 	// Whether the process is being canceled. */
-	bool Canceling = false;
+	TAtomic<bool> Canceling = false;
 
 	// Holds the time at which the process ended. */
-	FDateTime EndTime;
+	TAtomic<FDateTime> EndTime;
 
 	// Whether the window of the process should be hidden. */
 	bool Hidden = false;
 
 	// Whether to kill the entire process tree when cancelling this process. */
-	bool KillTree = false;
+	TAtomic<bool> KillTree = false;
 
 	// Holds the command line parameters. */
 	FString Params;
@@ -233,16 +227,16 @@ protected:
 	void* ReadPipe = nullptr;
 
 	// Holds the return code. */
-	int ReturnCode = 0;
+	TAtomic<int> ReturnCode = 0;
 
 	// Holds the time at which the process started. */
-	FDateTime StartTime { 0 };
+	TAtomic<FDateTime> StartTime { 0 };
 
 	// Holds the monitoring thread object. */
 	FRunnableThread* Thread = nullptr;
 
 	// Is the thread running? 
-	TSAN_ATOMIC(bool) bIsRunning;
+	TAtomic<bool> bIsRunning;
 
 	// Holds the URL of the executable to launch. */
 	FString URL;

@@ -316,8 +316,12 @@ GetZenVersion(const FString& UtilityPath, const FString& ServicePath, const FStr
 	FZenVersion Version;
 	if (!GetZenVersion(UtilityPath, ServicePath, Version))
 	{
-		checkf(false, TEXT("Unable to determine version using zen utility executable path: '%s'."), *UtilityPath);
-		Version = GetFallbackVersion();
+		UE_LOG(LogZenServiceInstance, Warning, TEXT("Unable to determine version using zen utility executable path: '%s'. Retrying..."), *UtilityPath);
+		if (!GetZenVersion(UtilityPath, ServicePath, Version))
+		{
+			checkf(false, TEXT("Unable to determine version using zen utility executable path: '%s'."), *UtilityPath);
+			Version = GetFallbackVersion();
+		}
 	}
 	FFileHelper::SaveStringToFile(Version.ToString(), *VersionCachePath);
 	return Version;

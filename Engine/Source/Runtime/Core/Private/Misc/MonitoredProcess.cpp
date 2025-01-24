@@ -49,12 +49,17 @@ FMonitoredProcess::~FMonitoredProcess()
 
 FTimespan FMonitoredProcess::GetDuration() const
 {
+	if (StartTime.Load() == 0)
+	{
+		// Not initialized yet - monitoring thread might not have set StartTime yet.
+		return 0;
+	}
 	if (bIsRunning)
 	{
-		return (FDateTime::UtcNow() - StartTime);
+		return (FDateTime::UtcNow() - StartTime.Load());
 	}
 
-	return (EndTime - StartTime);
+	return (EndTime.Load() - StartTime.Load());
 }
 
 
@@ -86,12 +91,23 @@ bool FMonitoredProcess::Launch()
 	Thread = FRunnableThread::Create(this, *MonitoredProcessName, 128 * 1024, TPri_AboveNormal);
 	if ( !FPlatformProcess::SupportsMultithreading() )
 	{
-		StartTime = FDateTime::UtcNow();
+		StartTime.Store(FDateTime::UtcNow());
 	}
 
 	return true;
 }
 
+int FMonitoredProcess::GetReturnCode() const
+{
+	check(!bIsRunning);
+	return ReturnCode;
+}
+
+const FString& FMonitoredProcess::GetFullOutputWithoutDelegate() const
+{
+	check((!FPlatformProcess::SupportsMultithreading()) || (!bIsRunning));	// Don't touch the output buffer while running with a background task
+	return OutputBuffer;
+}
 
 /* FMonitoredProcess implementation
  *****************************************************************************/
@@ -129,31 +145,55 @@ void FMonitoredProcess::ProcessOutput( const FString& Output )
 void FMonitoredProcess::TickInternal()
 {
 	// monitor the process
-	ProcessOutput(FPlatformProcess::ReadPipe(ReadPipe));
 
 	// kill child process if we choose to cancel or it the engine is shutting down
 	if (Canceling)
 	{
 		FPlatformProcess::TerminateProc(ProcessHandle, KillTree);
-		CanceledDelegate.ExecuteIfBound();
-		bIsRunning = false;
-	}
-	else if (!FPlatformProcess::IsProcRunning(ProcessHandle))
-	{
-		EndTime = FDateTime::UtcNow();
+
+		EndTime.Store(FDateTime::UtcNow());
+
+		// Make sure to read the final bytes from the pipe before closing
+		ProcessOutput(FPlatformProcess::ReadPipe(ReadPipe));
 
 		// close output pipes
 		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 		ReadPipe = WritePipe = nullptr;
 
+		// Indicate failure in the return code
+		ReturnCode.Store(-1);
+
+		CanceledDelegate.ExecuteIfBound();
+		bIsRunning = false;
+	}
+	else if (!FPlatformProcess::IsProcRunning(ProcessHandle))
+	{
+		EndTime.Store(FDateTime::UtcNow());
+
+		// Make sure to read the final bytes from the pipe before closing
+		ProcessOutput(FPlatformProcess::ReadPipe(ReadPipe));
+
+		// close output pipes
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		ReadPipe = WritePipe = nullptr;
+
+		int ProcessReturnCode = 0;
 		// get completion status
-		if (!FPlatformProcess::GetProcReturnCode(ProcessHandle, &ReturnCode))
+		if (FPlatformProcess::GetProcReturnCode(ProcessHandle, &ProcessReturnCode))
 		{
-			ReturnCode = -1;
+			ReturnCode.Store(ProcessReturnCode);
+		}
+		else
+		{
+			ReturnCode.Store(-1);
 		}
 
 		CompletedDelegate.ExecuteIfBound(ReturnCode);
 		bIsRunning = false;
+	}
+	else
+	{
+		ProcessOutput(FPlatformProcess::ReadPipe(ReadPipe));
 	}
 }
 
@@ -174,7 +214,7 @@ bool FMonitoredProcess::Update()
 
 uint32 FMonitoredProcess::Run()
 {
-	StartTime = FDateTime::UtcNow();
+	StartTime.Store(FDateTime::UtcNow());
 	while (bIsRunning)
 	{
 		FPlatformProcess::Sleep(SleepInterval);
