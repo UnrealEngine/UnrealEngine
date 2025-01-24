@@ -1951,8 +1951,6 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			{
 				Connection->HandleReceiveCloseReason(CloseReasonList);
 			}
-
-			bStopReadingBunch = true;
 		}
 		else if (MessageType == NMT_NetPing)
 		{
