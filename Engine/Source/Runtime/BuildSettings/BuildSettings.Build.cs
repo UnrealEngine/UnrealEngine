@@ -60,6 +60,10 @@ public class BuildSettings : ModuleRules
 
 		PrivateDefinitions.Add("UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE=" + GetPersistentAllocatorReserveSize().ToString() + "ULL");
 
+		if (Target.bBuildEditor)
+		{
+			bDisableAutoRTFMInstrumentation = true;
+		}
 	}
 
 	private ulong ReadPersistentAllocatorReserveSize(ConfigHierarchyType ConfigHierarchy)
