@@ -14,7 +14,6 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_JOINSESSIONS_TAG SESSIONS_TAG "[joinsession]"
-#define EG_SESSIONS_JOINSESSIONS_SKIP_TAG SESSIONS_TAG "[joinsession][skip_UserNumToLogin]"
 #define EG_SESSIONS_JOINSESSIONSEOS_TAG SESSIONS_TAG "[joinsession][.EOS]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
@@ -52,7 +51,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with an invalid session id, I get an e
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an error", EG_SESSIONS_JOINSESSIONS_SKIP_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an error", EG_SESSIONS_JOINSESSIONS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
@@ -103,7 +102,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an e
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an error", EG_SESSIONS_JOINSESSIONS_SKIP_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 

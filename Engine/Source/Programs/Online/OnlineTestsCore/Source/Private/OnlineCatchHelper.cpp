@@ -19,15 +19,14 @@
 
 // Make sure there are registered input devices for N users and fire
 // OnInputDeviceConnectionChange delegate for interested online service code.
-void EnsureLocalUserCount(uint32 UserNumToLogin, uint32 NumUsers)
+void EnsureLocalUserCount(uint32 NumUsers)
 {
 	TArray<FPlatformUserId> Users;
 	IPlatformInputDeviceMapper::Get().GetAllActiveUsers(Users);
 
-	int32 Index = UserNumToLogin * 10;
-	const int32 EndIndex = NumUsers + Index;
+	const uint32 ActiveUserCount = Users.Num();
 
-	for (; Index < EndIndex; ++Index)
+	for (uint32 Index = ActiveUserCount; Index < NumUsers; ++Index)
 	{
 		int32 Result = Users.Find(FPlatformMisc::GetPlatformUserForUserIndex(Index));
 		if (Result < 0)
@@ -167,7 +166,7 @@ TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 L
 	{
 		Params.CredentialsToken.Set<FString>(LoginCredentialSplit[2]);
 	}
-	Params.PlatformUserId = FPlatformMisc::GetPlatformUserForUserIndex(LocalUserNum);
+	Params.PlatformUserId = FPlatformMisc::GetPlatformUserForUserIndex(AuthLoginParams.Num());
 
 	AuthLoginParams.Add(Params);
 
@@ -215,7 +214,7 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 UserNumToLogin, std::init
 	GConfig->GetBool(*LoginCredentialCategory, TEXT("UseImplicitLogin"), bUseImplicitLogin, GEngineIni);
 	
 	// Make sure input delegates are fired for adding the required user count.
-	EnsureLocalUserCount(UserNumToLogin, NumLocalUsers);
+	EnsureLocalUserCount(NumLocalUsers);
 
 	if (bUseImplicitLogin)
 	{
@@ -286,7 +285,8 @@ void OnlineTestBase::RunToCompletion(bool bLogout) const
 		}
 		else if(NumLocalUsers > 0)
 		{
-			for(UE::Online::FAuthLogin::Params AuthLoginParam : GetCredentials(UserNumToLogout, NumLocalUsers))
+			TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(UserNumToLogout, NumLocalUsers);
+			for (UE::Online::FAuthLogin::Params AuthLoginParam : AuthLoginParams)
 			{
 				Pipeline->EmplaceStep<FAuthLogoutStep>(AuthLoginParam.PlatformUserId);
 			}

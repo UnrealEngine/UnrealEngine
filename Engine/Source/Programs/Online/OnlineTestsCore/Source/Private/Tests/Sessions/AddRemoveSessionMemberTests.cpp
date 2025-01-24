@@ -6,7 +6,6 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_ADDREMOVESESSIONMEMBER_TAG SESSIONS_TAG "[addremovesessionmember]"
-#define EG_SESSIONS_ADDREMOVESESSIONMEMBER_SKIP_TAG SESSIONS_TAG "[addremovesessionmember][skip_UserNumToLogin]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call AddSessionMember with an invalid account id, I get an error", EG_SESSIONS_ADDREMOVESESSIONMEMBER_TAG)
@@ -154,7 +153,7 @@ SESSIONS_TEST_CASE("If I call RemoveSessionMember with an unregistered session n
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call RemoveSessionMember with valid data, the operation completes successfully", EG_SESSIONS_ADDREMOVESESSIONMEMBER_SKIP_TAG)
+SESSIONS_TEST_CASE("If I call RemoveSessionMember with valid data, the operation completes successfully", EG_SESSIONS_ADDREMOVESESSIONMEMBER_TAG)
 {
 	DestroyCurrentServiceModule();
 
