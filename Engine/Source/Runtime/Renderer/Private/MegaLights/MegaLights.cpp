@@ -33,7 +33,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactor(
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	TEXT("r.MegaLights.NumSamplesPerPixel"),
 	4,
-	TEXT("Number of samples per pixel. Supported values: 1, 4 or 16."),
+	TEXT("Number of samples per pixel. Supported values: 4 or 16."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -41,6 +41,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsMinSampleWeight(
 	TEXT("r.MegaLights.MinSampleWeight"),
 	0.001f,
 	TEXT("Determines minimal sample influence on final pixels. Used to skip samples which would have minimal impact to the final image even if light is fully visible."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeight(
+	TEXT("r.MegaLights.MaxShadingWeight"),
+	20.0f,
+	TEXT("Clamps low-probability samples in order to reduce fireflies."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -65,6 +72,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryHiddenPDFWeightSc
 	TEXT("r.MegaLights.GuideByHistory.HiddenPDFWeightScale"),
 	0.1f,
 	TEXT("Weight applied to PDF of lights which were hidden last frame. Low values efficiently discard samples from hidden lights, but add lag in discovering newly enabled lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryAreaLightHiddenWeight(
+	TEXT("r.MegaLights.GuideByHistory.AreaLightHiddenWeight"),
+	0.25f,
+	TEXT("PDF weight for hidden parts of an area light. 1 will disable area light guiding. Lower values will improve static quality, but will cause more artifacts in motion when area light guiding is wrong."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -441,13 +455,9 @@ namespace MegaLights
 		{
 			return FIntPoint(4, 4);
 		}
-		else if (NumSamplesPerPixel1d >= 4)
-		{
-			return FIntPoint(2, 2);
-		}
 		else
 		{
-			return FIntPoint(1, 1);
+			return FIntPoint(2, 2);
 		}
 	}
 
@@ -692,8 +702,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER(uint32, GuideByHistoryMode)
-		SHADER_PARAMETER(float, LightWasHiddenPDFWeightScale)
-		SHADER_PARAMETER(float, HistoryMissLightWasHiddenPDFWeightScale)
+		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
@@ -704,7 +713,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 1, 4, 16);
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
 	class FGuideByHistory : SHADER_PERMUTATION_BOOL("GUIDE_BY_HISTORY");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FDebugMode>;
@@ -899,7 +908,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 
 	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 1, 4, 16);
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactor, FNumSamplesPerPixel1d, FDebugMode>;
 
@@ -966,7 +975,7 @@ class FVisibleLightHashCS : public FGlobalShader
 		return 8;
 	}
 
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 1, 4, 16);
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d, FDebugMode>;
 
@@ -1449,6 +1458,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
 			MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
 			MegaLightsParameters.MinSampleWeight = FMath::Max(CVarMegaLightsMinSampleWeight.GetValueOnRenderThread(), 0.0f);
+			MegaLightsParameters.MaxShadingWeight = FMath::Max(CVarMegaLightsMaxShadingWeight.GetValueOnRenderThread(), 0.0f);
 			MegaLightsParameters.TileDataStride = TileDataStride;
 			MegaLightsParameters.DownsampledTileDataStride = DownsampledTileDataStride;
 			MegaLightsParameters.TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
@@ -1673,8 +1683,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PassParameters->VisibleLightHashHistory = VisibleLightHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightHashHistory) : nullptr;
 				PassParameters->VisibleLightMaskHashHistory = VisibleLightMaskHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightMaskHashHistory) : nullptr;
 				PassParameters->GuideByHistoryMode = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
-				PassParameters->LightWasHiddenPDFWeightScale = CVarMegaLightsGuideByHistoryHiddenPDFWeightScale.GetValueOnRenderThread();
-				PassParameters->HistoryMissLightWasHiddenPDFWeightScale = CVarMegaLightsGuideByHistoryHistoryMissHiddenPDFWeightScale.GetValueOnRenderThread();
+				PassParameters->AreaLightHiddenPDFWeight = CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread();
 				PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
 				PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 				PassParameters->HistoryUVMinMax = HistoryUVMinMax;

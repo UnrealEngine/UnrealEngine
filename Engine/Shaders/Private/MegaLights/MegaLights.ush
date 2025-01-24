@@ -3,7 +3,7 @@
 #pragma once
 
 // Change this to force recompilation of all MegaLights shaders
-#pragma message("UESHADERMETADATA_VERSION 4A1A30B8-E3A0-4571-ABC2-04F4A84E2124")
+#pragma message("UESHADERMETADATA_VERSION DE1BB227-477F-4068-96F2-29326EABCE73")
 
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
@@ -141,7 +141,7 @@ struct FLightSample
 	uint LocalLightIndex;
 	float Weight;
 	bool bVisible;
-	bool bGuidedAsPartiallyVisibleLight;
+	bool bGuidedAsVisible;
 };
 
 FLightSample InitLightSample()
@@ -150,7 +150,7 @@ FLightSample InitLightSample()
 	LightSample.LocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 	LightSample.Weight = 0.0f;
 	LightSample.bVisible = false;
-	LightSample.bGuidedAsPartiallyVisibleLight = false;
+	LightSample.bGuidedAsVisible = false;
 	return LightSample;
 }
 
@@ -158,7 +158,7 @@ uint PackLightSample(FLightSample LightSample)
 {
 	uint PackedLightSample = LightSample.LocalLightIndex & 0xFFFF;
 	PackedLightSample |= (f32tof16(LightSample.Weight) & 0x7FFE) << 16;
-	PackedLightSample |= LightSample.bGuidedAsPartiallyVisibleLight ? 0x10000 : 0;
+	PackedLightSample |= LightSample.bGuidedAsVisible ? 0x10000 : 0;
 	PackedLightSample |= LightSample.bVisible ? 0x80000000 : 0;
 	return PackedLightSample;
 }
@@ -168,7 +168,7 @@ FLightSample UnpackLightSample(uint PackedLightSample)
 	FLightSample LightSample = InitLightSample();
 	LightSample.LocalLightIndex = PackedLightSample & 0xFFFF;
 	LightSample.Weight = f16tof32((PackedLightSample >> 16) & 0x7FFE);
-	LightSample.bGuidedAsPartiallyVisibleLight = PackedLightSample & 0x10000 ? true : false;
+	LightSample.bGuidedAsVisible = PackedLightSample & 0x10000 ? true : false;
 	LightSample.bVisible = PackedLightSample & 0x80000000 ? true : false;
 	return LightSample;
 }

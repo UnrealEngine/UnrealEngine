@@ -73,6 +73,7 @@ uint TileDataStride;
 
 Texture2D<uint> LightSamples;
 
+float MaxShadingWeight;
 float LightWasHiddenPDFWeightScale;
 uint UseShadingConfidence;
 int UseIESProfiles;
@@ -81,7 +82,7 @@ uint DebugLightId;
 
 float GetLightSampleWeightRatio(FLightSample LightSample)
 {
-	return (1.0f / LightSample.Weight) * (LightSample.bGuidedAsPartiallyVisibleLight ? 0.25f : 1.0f);
+	return LightSample.bGuidedAsVisible ? 1.0f / LightSample.Weight : 0.0f;
 }
 
 void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], inout uint NextLocalLightIndex, inout float MissWeightRatioSum)
@@ -314,6 +315,7 @@ void ShadeLightSamplesCS(
 						NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 						float SampleWeight = 0.0f;
 						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum);
+						SampleWeight = min(SampleWeight, MaxShadingWeight);
 
 						const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
 						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
@@ -386,7 +388,7 @@ void ShadeLightSamplesCS(
 			}
 
 			// Normalize weight by a number of samples taken
-			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D * NUM_SAMPLES_PER_PIXEL_1D);
+			WeightRatioSum /= float(((NUM_SAMPLES_PER_PIXEL_1D * 3) / 4) * ((NUM_SAMPLES_PER_PIXEL_1D * 3) / 4));
 
 			if (DebugContext.bIsActive)
 			{
