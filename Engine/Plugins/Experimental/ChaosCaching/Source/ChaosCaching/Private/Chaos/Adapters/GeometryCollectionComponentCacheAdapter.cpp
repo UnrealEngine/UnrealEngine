@@ -282,7 +282,7 @@ namespace Chaos
 			TMap<FClusterParticle*, TArray<FRigidParticle*>> NewClusters;
 			for(const FCacheEventHandle& Handle : *EnableEvents)
 			{
-				if(FEnableStateEvent* Event = Handle.Get<FEnableStateEvent>())
+				if( const FEnableStateEvent* Event = Handle.GetConst<FEnableStateEvent>())
 				{
 					if(Chaos::FPBDRigidClusteredParticleHandle* ChildParticle = Proxy->GetParticle_Internal(Event->Index))
 					{
@@ -347,7 +347,7 @@ namespace Chaos
 
 			for (const FCacheEventHandle& Handle : *BreakingEvents)
 			{
-				if (FBreakingEvent* Event = Handle.Get<FBreakingEvent>())
+				if (const FBreakingEvent* Event = Handle.GetConst<FBreakingEvent>())
 				{
 					if (Chaos::FPBDRigidClusteredParticleHandle* Particle = Proxy->GetParticle_Internal(Event->Index))
 					{
@@ -392,7 +392,7 @@ namespace Chaos
 
 			for (const FCacheEventHandle& Handle : *TrailingEvents)
 			{
-				if (FTrailingEvent* Event = Handle.Get<FTrailingEvent>())
+				if (const FTrailingEvent* Event = Handle.GetConst<FTrailingEvent>())
 				{
 					if (Chaos::FPBDRigidClusteredParticleHandle* Particle = Proxy->GetParticle_Internal(Event->Index))
 					{
@@ -435,7 +435,7 @@ namespace Chaos
 			const FSolverCollisionEventFilter* SolverCollisionEventFilter = Solver->GetEventFilters()->GetCollisionFilter();
 			for (const FCacheEventHandle& Handle : *CollisionEvents)
 			{
-				if (FCollisionEvent* Event = Handle.Get<FCollisionEvent>())
+				if (const FCollisionEvent* Event = Handle.GetConst<FCollisionEvent>())
 				{
 					FCollidingData CachedCollision;
 					CachedCollision.Location = ComponentToWorld.TransformPosition(Event->Location);
@@ -816,7 +816,7 @@ namespace Chaos
 			ReleaseIndices.Reserve(EnableEvents->Num());
 			for (const FCacheEventHandle& Handle : *EnableEvents)
 			{
-				if (FEnableStateEvent* Event = Handle.Get<FEnableStateEvent>())
+				if (const FEnableStateEvent* Event = Handle.GetConst<FEnableStateEvent>())
 				{
 					if (Event->bEnable)
 					{

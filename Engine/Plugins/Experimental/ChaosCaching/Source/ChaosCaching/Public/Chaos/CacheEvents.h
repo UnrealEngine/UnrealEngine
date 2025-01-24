@@ -35,7 +35,14 @@ struct FCacheEventTrack
 		}
 
 		template<typename T>
+		UE_DEPRECATED(5.6, "Non-const access is deprecated. Use GetConst instead")
 		T* Get() const
+		{
+			return IsAlive() ? const_cast<FCacheEventTrack*>(Track)->GetEvent<T>(Index) : nullptr;
+		}
+
+		template<typename T>
+		const T* GetConst() const
 		{
 			return IsAlive() ? Track->GetEvent<T>(Index) : nullptr;
 		}
@@ -46,7 +53,7 @@ struct FCacheEventTrack
 
 		bool IsAlive() const;
 
-		FCacheEventTrack* Track;
+		const FCacheEventTrack* Track;
 		int32             Version;
 		int32             Index;
 	};
@@ -95,8 +102,20 @@ struct FCacheEventTrack
 		return nullptr;
 	}
 
+	template<typename T>
+	const T* GetEvent(int32 Index) const
+	{
+		if (EventData.IsValidIndex(Index) && Struct)
+		{
+			check(T::StaticStruct() == Struct);
+			return reinterpret_cast<const T*>(EventData[Index]);
+		}
+
+		return nullptr;
+	}
+
 	/** Get a handle to an event that can easily resolve the inner event type without knowing the track */
-	FHandle GetEventHandle(int32 Index);
+	FHandle GetEventHandle(int32 Index) const;
 
 	template<typename T>
 	TArray<T*> GetEvents(float T0, float T1, int32* OptOutBeginIndex = nullptr)

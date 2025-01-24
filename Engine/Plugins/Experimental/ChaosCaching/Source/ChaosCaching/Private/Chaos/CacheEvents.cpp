@@ -24,7 +24,7 @@ FCacheEventTrack::~FCacheEventTrack()
 	DestroyAll();
 }
 
-FCacheEventTrack::FHandle FCacheEventTrack::GetEventHandle(int32 Index)
+FCacheEventTrack::FHandle FCacheEventTrack::GetEventHandle(int32 Index) const
 {
 	FHandle NewHandle;
 	if(EventData.IsValidIndex(Index))

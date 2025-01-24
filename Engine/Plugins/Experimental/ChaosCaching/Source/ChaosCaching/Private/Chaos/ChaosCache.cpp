@@ -495,7 +495,7 @@ void UChaosCache::CompressTracks()
 	}
 }
 
-FCacheUserToken UChaosCache::BeginPlayback()
+FCacheUserToken UChaosCache::BeginPlayback() const
 {
 	CurrentPlaybackCount++;
 	if(CurrentRecordCount.load() == 0)
@@ -511,7 +511,7 @@ FCacheUserToken UChaosCache::BeginPlayback()
 	return FCacheUserToken(false, false, this);
 }
 
-void UChaosCache::EndPlayback(FCacheUserToken& InOutToken)
+void UChaosCache::EndPlayback(FCacheUserToken& InOutToken) const
 {
 	if(InOutToken.IsOpen() && InOutToken.Owner == this)
 	{
@@ -543,7 +543,7 @@ float UChaosCache::GetDuration() const
 	return RecordedDuration;
 }
 
-FCacheEvaluationResult UChaosCache::Evaluate(const FCacheEvaluationContext& InContext, const TArray<FTransform>* MassToLocalTransforms)
+FCacheEvaluationResult UChaosCache::Evaluate(const FCacheEvaluationContext& InContext, const TArray<FTransform>* MassToLocalTransforms) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(QSTAT_CacheEval);
 
@@ -772,11 +772,11 @@ const FCacheSpawnableTemplate& UChaosCache::GetSpawnableTemplate() const
 	return Spawnable;
 }
 
-void UChaosCache::EvaluateSingle(int32 InIndex, FPlaybackTickRecord& InTickRecord, const FTransform* MassToLocal, FTransform* OutOptTransform, TMap<FName, float>* OutOptCurves)
+void UChaosCache::EvaluateSingle(int32 InIndex, FPlaybackTickRecord& InTickRecord, const FTransform* MassToLocal, FTransform* OutOptTransform, TMap<FName, float>* OutOptCurves) const
 {
 	// check to satisfy SA, external callers check validity in Evaluate
 	checkSlow(ParticleTracks.IsValidIndex(InIndex));
-	FPerParticleCacheData& Data = ParticleTracks[InIndex];
+	const FPerParticleCacheData& Data = ParticleTracks[InIndex];
 
 	
 	if(OutOptTransform)
@@ -792,12 +792,12 @@ void UChaosCache::EvaluateSingle(int32 InIndex, FPlaybackTickRecord& InTickRecor
 	}
 }
 
-void UChaosCache::EvaluateTransform(const FPerParticleCacheData& InData, float InTime, const FTransform* MassToLocal, FTransform& OutTransform)
+void UChaosCache::EvaluateTransform(const FPerParticleCacheData& InData, float InTime, const FTransform* MassToLocal, FTransform& OutTransform) const
 {
 	OutTransform = InData.TransformData.Evaluate(InTime, MassToLocal, InterpolationMode);
 }
 
-void UChaosCache::EvaluateCurves(const FPerParticleCacheData& InData, float InTime, TMap<FName, float>& OutCurves)
+void UChaosCache::EvaluateCurves(const FPerParticleCacheData& InData, float InTime, TMap<FName, float>& OutCurves) const
 {
 	for(const TPair<FName, FRichCurve>& Curve : InData.CurveData)
 	{
@@ -805,13 +805,13 @@ void UChaosCache::EvaluateCurves(const FPerParticleCacheData& InData, float InTi
 	}
 }
 
-void UChaosCache::EvaluateEvents(FPlaybackTickRecord& InTickRecord, TMap<FName, TArray<FCacheEventHandle>>& OutEvents)
+void UChaosCache::EvaluateEvents(FPlaybackTickRecord& InTickRecord, TMap<FName, TArray<FCacheEventHandle>>& OutEvents) const
 {
 	OutEvents.Reset();
 
-	for(TTuple<FName, FCacheEventTrack>& Track : EventTracks)
+	for(const TTuple<FName, FCacheEventTrack>& Track : EventTracks)
 	{
-		FCacheEventTrack& TrackRef = Track.Value;
+		const FCacheEventTrack& TrackRef = Track.Value;
 		if(TrackRef.Num() == 0)
 		{
 			continue;
@@ -820,7 +820,7 @@ void UChaosCache::EvaluateEvents(FPlaybackTickRecord& InTickRecord, TMap<FName, 
 		int32* BeginIndexPtr = InTickRecord.LastEventPerTrack.Find(Track.Key);
 		const int32 BeginIndex = BeginIndexPtr ? *BeginIndexPtr : 0;
 
-		TArrayView<float> TimeStampView(&TrackRef.TimeStamps[BeginIndex], TrackRef.TimeStamps.Num() - BeginIndex);
+		TConstArrayView<float> TimeStampView(&TrackRef.TimeStamps[BeginIndex], TrackRef.TimeStamps.Num() - BeginIndex);
 
 		int32 BeginEventIndex = Algo::UpperBound(TimeStampView, InTickRecord.LastTime) + BeginIndex;
 		const int32 EndEventIndex = Algo::UpperBound(TimeStampView, InTickRecord.GetTime()) + BeginIndex;
