@@ -48,9 +48,9 @@ public:
 			const FName DisableRangeDistributionName("DisableRangeDistribution");
 			const FName DisplayAsColorDistributionName("DisplayAsColorDistribution");
 			bAllowBinding = InDistribution->AllowBinding() && InDistribution->GetBindingTypeDef().IsValid() && (PropertyHandle ? PropertyHandle->HasMetaData(DisableBindingDistributionName) == false : false);
-			bAllowUniform = PropertyHandle->HasMetaData(DisableUniformDistributionName) == false;
-			bAllowNonUniform = PropertyHandle->HasMetaData(DisableNonUniformDistributionName) == false;
-			bAllowRange = PropertyHandle->HasMetaData(DisableRangeDistributionName) == false;
+			bAllowUniform = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableUniformDistributionName) == false;
+			bAllowNonUniform = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableNonUniformDistributionName) == false;
+			bAllowRange = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableRangeDistributionName) == false;
 			bAllowCurves = InDistribution->AllowCurves() && PropertyHandle->HasMetaData(DisableCurveDistributionName) == false;
 			bDisplayAsColor = InDistribution->DisplayAsColor() || (InNumChannels >= 3 && PropertyHandle->HasMetaData(DisplayAsColorDistributionName));
 			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this->AsShared(), &FNiagaraDistributionAdapter::DistributionPropertyChanged));
@@ -186,10 +186,7 @@ public:
 			if (bAllowCurves)
 			{
 				OutSupportedModes.Add(ENiagaraDistributionEditorMode::UniformCurve);
-				if (bAllowNonUniform)
-				{
-					OutSupportedModes.Add(ENiagaraDistributionEditorMode::NonUniformCurve);
-				}
+				OutSupportedModes.Add(ENiagaraDistributionEditorMode::NonUniformCurve);
 			}
 		}
 	}

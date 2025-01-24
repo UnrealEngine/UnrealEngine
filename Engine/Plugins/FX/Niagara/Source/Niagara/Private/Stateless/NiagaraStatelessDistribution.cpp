@@ -22,7 +22,7 @@ namespace NiagaraStatelessDistributionPrivate
 		ECVF_Default
 	);
 
-	TArray<float> CurvesToLUT(TArrayView<const FRichCurve> Curves, int32 NumSamples, const FVector2f& TimeRange)
+	TArray<float> CurvesToLUT(TArrayView<const FRichCurve> Curves, int32 NumSamples, const FVector2f& TimeRange, ENiagaraDistributionCurveLUTMode LUTMode)
 	{
 		const int32 NumChannels = Curves.Num();
 
@@ -31,18 +31,37 @@ namespace NiagaraStatelessDistributionPrivate
 
 		TArray<float> LUT;
 		LUT.SetNumUninitialized(NumChannels * NumSamples);
-		for (int32 iSample=0; iSample < NumSamples; ++iSample)
+		if (LUTMode == ENiagaraDistributionCurveLUTMode::Sample)
 		{
-			const float Time = (float(iSample) * SampleToDuration) + TimeRange.X;
-			for (int32 iChannel=0; iChannel < NumChannels; ++iChannel)
+			for (int32 iSample = 0; iSample < NumSamples; ++iSample)
 			{
-				LUT[(iSample * NumChannels) + iChannel] = Curves[iChannel].Eval(Time);
+				const float Time = (float(iSample) * SampleToDuration) + TimeRange.X;
+				for (int32 iChannel = 0; iChannel < NumChannels; ++iChannel)
+				{
+					LUT[(iSample * NumChannels) + iChannel] = Curves[iChannel].Eval(Time);
+				}
+			}
+		}
+		else //if (LUTMode == ENiagaraDistributionCurveLUTMode::Accumulate)
+		{
+			const float SampleDelta = NumSamples > 1 ? float(NumSamples - 1) : 1.0f;
+
+			TArray<float> ChannelSum;
+			ChannelSum.AddZeroed(Curves.Num());
+			for (int32 iSample = 0; iSample < NumSamples; ++iSample)
+			{
+				const float Time = (float(iSample) * SampleToDuration) + TimeRange.X;
+				for (int32 iChannel = 0; iChannel < NumChannels; ++iChannel)
+				{
+					LUT[(iSample * NumChannels) + iChannel] = ChannelSum[iChannel];
+					ChannelSum[iChannel] += Curves[iChannel].Eval(Time) / SampleDelta;
+				}
 			}
 		}
 		return LUT;
 	}
 
-	FVector2f CurvesFindTimeRange(TArrayView<const FRichCurve> Curves, int32 NumSamples)
+	FVector2f CurvesFindTimeRange(TArrayView<const FRichCurve> Curves, int32 NumSamples, ENiagaraDistributionCurveLUTMode LUTMode)
 	{
 		const int32 NumChannels = Curves.Num();
 		check(NumChannels > 0);
@@ -61,7 +80,7 @@ namespace NiagaraStatelessDistributionPrivate
 		// Reduce start / end times if the sampled results match
 		if (GReduceLUTTimeRange)
 		{
-			TArray<float> LUT = CurvesToLUT(Curves, NumSamples, TimeRange);
+			TArray<float> LUT = CurvesToLUT(Curves, NumSamples, TimeRange, LUTMode);
 
 			auto DoKeysMatch =
 				[&LUT, &NumChannels](int iCurrKey, int iNextKey)
@@ -138,21 +157,24 @@ namespace NiagaraStatelessDistributionPrivate
 		return true;
 	}
 
-	TArray<float> CurvesToOptimizedLUT(TArrayView<const FRichCurve> Curves, int32 MaxLutSampleCount, FVector2f& OutTimeRange)
+	TArray<float> CurvesToOptimizedLUT(TArrayView<const FRichCurve> Curves, int32 MaxLutSampleCount, ENiagaraDistributionCurveLUTMode LUTMode, FVector2f& OutTimeRange)
 	{
-		OutTimeRange = CurvesFindTimeRange(Curves, MaxLutSampleCount);
-		if (FMath::IsNearlyEqual(OutTimeRange.X, OutTimeRange.Y))
+		if (LUTMode == ENiagaraDistributionCurveLUTMode::Sample)
 		{
-			TArray<float> LUT = CurvesToLUT(Curves, 2, OutTimeRange);
-			return LUT;
+			OutTimeRange = CurvesFindTimeRange(Curves, MaxLutSampleCount, LUTMode);
+			if (FMath::IsNearlyEqual(OutTimeRange.X, OutTimeRange.Y))
+			{
+				TArray<float> LUT = CurvesToLUT(Curves, 2, OutTimeRange, LUTMode);
+				return LUT;
+			}
 		}
 
-		TArray<float> LUT = CurvesToLUT(Curves, MaxLutSampleCount, OutTimeRange);
+		TArray<float> LUT = CurvesToLUT(Curves, MaxLutSampleCount, OutTimeRange, LUTMode);
 		if (GOptimizeLUTs)
 		{
 			for (int32 iSamples = 2; iSamples < MaxLutSampleCount; ++iSamples)
 			{
-				TArray<float> NewLUT = CurvesToLUT(Curves, iSamples, OutTimeRange);
+				TArray<float> NewLUT = CurvesToLUT(Curves, iSamples, OutTimeRange, LUTMode);
 				if (AreLUTsAlmostEqual(NewLUT, LUT, Curves.Num()))
 				{
 					return NewLUT;
@@ -202,6 +224,7 @@ namespace NiagaraStatelessDistributionPrivate
 	template<typename FValueContainerSetNum, typename FValueAndChannelAccessor>
 	void UpdateDistributionValues(ENiagaraDistributionMode InMode, const TArray<float>& InChannelConstantsAndRanges, const TArray<FRichCurve>& InChannelCurves, int32 InChannelCount, FVector2f& OutTimeRange, FValueContainerSetNum InContainerNum, FValueAndChannelAccessor InValueAndChannelAccessor, int32 MaxLutSampleCount)
 	{
+		const ENiagaraDistributionCurveLUTMode LUTMode = ENiagaraDistributionCurveLUTMode::Sample;
 		switch(InMode)
 		{
 			case ENiagaraDistributionMode::UniformConstant:
@@ -261,7 +284,7 @@ namespace NiagaraStatelessDistributionPrivate
 				if (InChannelCurves.Num() >= ExpectedChannels)
 				{
 					MaxLutSampleCount = FMath::Max(MaxLutSampleCount, 2);
-					const TArray<float> LUT = CurvesToOptimizedLUT(MakeArrayView(InChannelCurves.GetData(), ExpectedChannels), MaxLutSampleCount, OutTimeRange);
+					const TArray<float> LUT = CurvesToOptimizedLUT(MakeArrayView(InChannelCurves.GetData(), ExpectedChannels), MaxLutSampleCount, LUTMode, OutTimeRange);
 					const int32 NumSamples = LUT.Num() / ExpectedChannels;
 
 					InContainerNum(NumSamples);
@@ -275,6 +298,30 @@ namespace NiagaraStatelessDistributionPrivate
 					}
 				}
 				break;
+			}
+		}
+	}
+
+	template<typename FValueContainerSetNum, typename FValueAndChannelAccessor>
+	void UpdateDistributionCurveValues(ENiagaraDistributionMode InMode, const TArray<float>& InChannelConstantsAndRanges, const TArray<FRichCurve>& InChannelCurves, int32 InChannelCount, FVector2f& OutTimeRange, FValueContainerSetNum InContainerNum, FValueAndChannelAccessor InValueAndChannelAccessor, int32 MaxLutSampleCount, ENiagaraDistributionCurveLUTMode LUTMode)
+	{
+		check(InMode == ENiagaraDistributionMode::UniformCurve || InMode == ENiagaraDistributionMode::NonUniformCurve);
+
+		const int32 ExpectedChannels = InMode == ENiagaraDistributionMode::NonUniformCurve ? InChannelCount : 1;
+		if (InChannelCurves.Num() >= ExpectedChannels)
+		{
+			MaxLutSampleCount = FMath::Max(MaxLutSampleCount, 2);
+			const TArray<float> LUT = CurvesToOptimizedLUT(MakeArrayView(InChannelCurves.GetData(), ExpectedChannels), MaxLutSampleCount, LUTMode, OutTimeRange);
+			const int32 NumSamples = LUT.Num() / ExpectedChannels;
+
+			InContainerNum(NumSamples);
+			for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+			{
+				for (int32 ChannelIndex=0; ChannelIndex < InChannelCount; ++ChannelIndex)
+				{
+					const int32 LUTChannelIndex = InMode == ENiagaraDistributionMode::NonUniformCurve ? ChannelIndex : 0;
+					InValueAndChannelAccessor(SampleIndex, ChannelIndex) = LUT[(SampleIndex * ExpectedChannels) + LUTChannelIndex];
+				}
 			}
 		}
 	}
@@ -375,8 +422,6 @@ void FNiagaraDistributionFloat::InitConstant(float Value)
 
 void FNiagaraDistributionFloat::InitCurve(std::initializer_list<float> CurvePoints)
 {
-	const int32 NumValues = CurvePoints.size();
-
 	Mode = ENiagaraDistributionMode::UniformCurve;
 	Values = CurvePoints;
 
@@ -549,6 +594,54 @@ FNiagaraStatelessRangeColor FNiagaraDistributionColor::CalculateRange(const FLin
 	return Range;
 }
 
+FNiagaraDistributionCurveFloat::FNiagaraDistributionCurveFloat()
+ : FNiagaraDistributionCurveFloat(ENiagaraDistributionCurveLUTMode::Sample)
+{
+}
+
+FNiagaraDistributionCurveFloat::FNiagaraDistributionCurveFloat(ENiagaraDistributionCurveLUTMode InLUTMode)
+#if WITH_EDITORONLY_DATA
+	: LUTMode(InLUTMode)
+#endif
+{
+	Mode = ENiagaraDistributionMode::UniformCurve;
+	if (InLUTMode == ENiagaraDistributionCurveLUTMode::Sample)
+	{
+		Values = { 1.0f, 1.0f };
+	}
+	else
+	{
+		Values = { 0.0f, 1.0f };
+	}
+#if WITH_EDITORONLY_DATA
+	NiagaraStatelessDistributionPrivate::CreateCurveFromValues({ 1.0f, 1.0f }, ChannelCurves, ChannelConstantsAndRanges);
+#endif
+}
+
+FNiagaraDistributionCurveVector3::FNiagaraDistributionCurveVector3()
+	: FNiagaraDistributionCurveVector3(ENiagaraDistributionCurveLUTMode::Sample)
+{
+}
+
+FNiagaraDistributionCurveVector3::FNiagaraDistributionCurveVector3(ENiagaraDistributionCurveLUTMode InLUTMode)
+#if WITH_EDITORONLY_DATA
+	: LUTMode(InLUTMode)
+#endif
+{
+	Mode = ENiagaraDistributionMode::UniformCurve;
+	if (InLUTMode == ENiagaraDistributionCurveLUTMode::Sample)
+	{
+		Values = { FVector3f::OneVector, FVector3f::OneVector };
+	}
+	else
+	{
+		Values = { FVector3f::ZeroVector, FVector3f::OneVector };
+	}
+#if WITH_EDITORONLY_DATA
+	NiagaraStatelessDistributionPrivate::CreateCurveFromValues({ FVector3f::OneVector, FVector3f::OneVector }, ChannelCurves, ChannelConstantsAndRanges);
+#endif
+}
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -691,6 +784,35 @@ void FNiagaraDistributionColor::UpdateValuesFromDistribution()
 	);
 }
 
+void FNiagaraDistributionCurveFloat::UpdateValuesFromDistribution()
+{
+	NiagaraStatelessDistributionPrivate::UpdateDistributionCurveValues(
+		Mode,
+		ChannelConstantsAndRanges,
+		ChannelCurves,
+		1,
+		ValuesTimeRange,
+		[this](int32 NumValues) { Values.SetNum(NumValues); },
+		[this](int32 ValueIndex, int32 ChannelIndex) -> float& { return Values[ValueIndex]; },
+		MaxLutSampleCount,
+		LUTMode
+	);
+}
+
+void FNiagaraDistributionCurveVector3::UpdateValuesFromDistribution()
+{
+	NiagaraStatelessDistributionPrivate::UpdateDistributionCurveValues(
+		Mode,
+		ChannelConstantsAndRanges,
+		ChannelCurves,
+		3,
+		ValuesTimeRange,
+		[this](int32 NumValues) { Values.SetNum(NumValues); },
+		[this](int32 ValueIndex, int32 ChannelIndex) -> float& { return Values[ValueIndex].Component(ChannelIndex); },
+		MaxLutSampleCount,
+		LUTMode
+	);
+}
 #endif
 
 bool FNiagaraDistributionRangeFloat::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)

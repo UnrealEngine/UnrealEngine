@@ -17,7 +17,9 @@ class UNiagaraStatelessModule_SpriteRotationRate : public UNiagaraStatelessModul
 
 	struct FModuleBuiltData
 	{
+		int32							ModuleEnabled = false;
 		FNiagaraStatelessRangeFloat		RotationRange;
+		FUintVector3					RateScaleParameters = FUintVector3::ZeroValue;
 		int32							SpriteRotationVariableOffset = INDEX_NONE;
 		int32							PreviousSpriteRotationVariableOffset = INDEX_NONE;
 	};
@@ -25,8 +27,14 @@ class UNiagaraStatelessModule_SpriteRotationRate : public UNiagaraStatelessModul
 public:
 	using FParameters = NiagaraStateless::FSpriteRotationRateModule_ShaderParameters;
 
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))
+	bool bUseRateScale = false;
+
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Rotation Rate", Units = "deg"))
 	FNiagaraDistributionRangeFloat RotationRateDistribution = FNiagaraDistributionRangeFloat(FNiagaraStatelessGlobals::GetDefaultSpriteRotationValue());
+
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Rate Scale", EditCondition = "bUseRateScale"))
+	FNiagaraDistributionCurveFloat RateScaleDistribution = FNiagaraDistributionCurveFloat(ENiagaraDistributionCurveLUTMode::Accumulate);
 
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override
 	{
@@ -44,8 +52,17 @@ public:
 		{
 			return;
 		}
-		
+
+		BuiltData->ModuleEnabled = true;
 		BuiltData->RotationRange = BuildContext.ConvertDistributionToRange(RotationRateDistribution, 0.0f);
+		if (bUseRateScale)
+		{
+			BuiltData->RateScaleParameters = BuildContext.AddDistributionAsCurve(RateScaleDistribution, 1.0f);
+		}
+		else
+		{
+			BuiltData->RateScaleParameters = BuildContext.AddDistributionAsCurve(FNiagaraDistributionCurveFloat(ENiagaraDistributionCurveLUTMode::Accumulate), 1.0f);
+		}
 
 		BuildContext.AddParticleSimulationExecSimulate(&UNiagaraStatelessModule_SpriteRotationRate::ParticleSimulate);
 	}
@@ -60,7 +77,9 @@ public:
 		FParameters* Parameters = SetShaderParameterContext.GetParameterNestedStruct<FParameters>();
 		const FModuleBuiltData* ModuleBuiltData = SetShaderParameterContext.ReadBuiltData<FModuleBuiltData>();
 
+		Parameters->SpriteRotationRate_Enabled = ModuleBuiltData->ModuleEnabled;
 		SetShaderParameterContext.ConvertRangeToScaleBias(ModuleBuiltData->RotationRange, Parameters->SpriteRotationRate_Scale, Parameters->SpriteRotationRate_Bias);
+		Parameters->SpriteRotationRate_RateScaleParameters = ModuleBuiltData->RateScaleParameters;
 	}
 
 	static void ParticleSimulate(const NiagaraStateless::FParticleSimulationContext& ParticleSimulationContext)
@@ -70,18 +89,21 @@ public:
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
 		const FParameters* ShaderParameters = ParticleSimulationContext.ReadParameterNestedStruct<FParameters>();
 
-		const float* AgeData = ParticleSimulationContext.GetParticleAge();
-		const float* PreviousAgeData = ParticleSimulationContext.GetParticlePreviousAge();
+		const float* LifetimeData = ParticleSimulationContext.GetParticleLifetime();
+		const float* AgeData = ParticleSimulationContext.GetParticleNormalizedAge();
+		const float* PreviousAgeData = ParticleSimulationContext.GetParticlePreviousNormalizedAge();
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
 			const float RotationRate = ParticleSimulationContext.RandomScaleBiasFloat(i, 0, ShaderParameters->SpriteRotationRate_Scale, ShaderParameters->SpriteRotationRate_Bias);
+			const float MultiplyRate = ParticleSimulationContext.SampleCurve<float>(ShaderParameters->SpriteRotationRate_RateScaleParameters, AgeData[i]);
+			const float PreviousMultiplyRate = ParticleSimulationContext.SampleCurve<float>(ShaderParameters->SpriteRotationRate_RateScaleParameters, PreviousAgeData[i]);
 
 			float SpriteRotation = ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->SpriteRotationVariableOffset, i, 0.0f);
 			float PreviousSpriteRotation = ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PreviousSpriteRotationVariableOffset, i, 0.0f);
 
-			SpriteRotation += AgeData[i] * RotationRate;
-			PreviousSpriteRotation += PreviousAgeData[i] * RotationRate;
+			SpriteRotation += LifetimeData[i] * RotationRate * MultiplyRate;
+			PreviousSpriteRotation += LifetimeData[i] * RotationRate * PreviousMultiplyRate;
 
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->SpriteRotationVariableOffset, i, SpriteRotation);
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousSpriteRotationVariableOffset, i, PreviousSpriteRotation);

@@ -93,9 +93,10 @@ namespace NiagaraStateless
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FMeshRotationRateModule_ShaderParameters, NIAGARASHADER_API)
-		SHADER_PARAMETER(int32,			MeshRotationRate_ModuleEnabled)
-		SHADER_PARAMETER(FVector3f,		MeshRotationRate_Scale)
-		SHADER_PARAMETER(FVector3f,		MeshRotationRate_Bias)
+		SHADER_PARAMETER(int32,										MeshRotationRate_ModuleEnabled)
+		SHADER_PARAMETER(FVector3f,									MeshRotationRate_Scale)
+		SHADER_PARAMETER(FVector3f,									MeshRotationRate_Bias)
+		SHADER_PARAMETER(FNiagaraStatelessBuiltDistributionType,	MeshRotationRate_RateScaleParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FScaleSpriteSizeModule_ShaderParameters, NIAGARASHADER_API)
@@ -116,8 +117,10 @@ namespace NiagaraStateless
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSpriteRotationRateModule_ShaderParameters, NIAGARASHADER_API)
-		SHADER_PARAMETER(float,		SpriteRotationRate_Scale)
-		SHADER_PARAMETER(float,		SpriteRotationRate_Bias)
+		SHADER_PARAMETER(int32,										SpriteRotationRate_Enabled)
+		SHADER_PARAMETER(float,										SpriteRotationRate_Scale)
+		SHADER_PARAMETER(float,										SpriteRotationRate_Bias)
+		SHADER_PARAMETER(FNiagaraStatelessBuiltDistributionType,	SpriteRotationRate_RateScaleParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSubUVAnimationModule_ShaderParameters, NIAGARASHADER_API)

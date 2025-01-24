@@ -18,6 +18,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "MaterialDomain.h"
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "Styling/SlateIconFinder.h"

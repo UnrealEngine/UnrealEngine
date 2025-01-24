@@ -171,7 +171,25 @@ float  StatelessLerp(float  lhs, float  rhs, float  u, bool bUniform) { return l
 float2 StatelessLerp(float2 lhs, float2 rhs, float2 u, bool bUniform) { return bUniform ? lerp(lhs.x, rhs.x, u.x).xx   : lerp(lhs, rhs, u); }
 float3 StatelessLerp(float3 lhs, float3 rhs, float3 u, bool bUniform) { return bUniform ? lerp(lhs.x, rhs.x, u.x).xxx  : lerp(lhs, rhs, u); }
 float4 StatelessLerp(float4 lhs, float4 rhs, float4 u, bool bUniform) { return bUniform ? lerp(lhs.x, rhs.x, u.x).xxxx : lerp(lhs, rhs, u); }
-	
+
+float SampleCurveFloat (FNiagaraStatelessBuiltDistributionType Distribution, float Time)
+{
+	const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetDataOffset(Distribution);
+	const float Offset = FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time);
+	const float Value0 = GetStaticFloat(DataOffset, floor(Offset));
+	const float Value1 = GetStaticFloat(DataOffset, ceil(Offset));
+	return lerp(Value0, Value1, frac(Offset));
+}
+
+float3 SampleCurveFloat3(FNiagaraStatelessBuiltDistributionType Distribution, float Time)
+{
+	const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetDataOffset(Distribution);
+	const float Offset = FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time);
+	const float3 Value0 = GetStaticFloat3(DataOffset, floor(Offset));
+	const float3 Value1 = GetStaticFloat3(DataOffset, ceil(Offset));
+	return lerp(Value0, Value1, frac(Offset));
+}
+
 uint GetComponentOffset(uint OutputIndex, int ComponentOffset)
 {
 	return ComponentOffset * Common_OutputBufferStride + OutputIndex;

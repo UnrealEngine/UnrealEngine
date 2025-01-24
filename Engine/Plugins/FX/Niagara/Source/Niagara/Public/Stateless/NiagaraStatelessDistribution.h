@@ -20,6 +20,12 @@ enum class ENiagaraDistributionMode
 	NonUniformCurve
 };
 
+enum class ENiagaraDistributionCurveLUTMode
+{
+	Sample,		// Each sample in the LUT represents the curve evaulation
+	Accumulate,	// Each sample in the LUT represents the acculumation of the curve evaluations
+};
+
 USTRUCT()
 struct FNiagaraDistributionBase
 {
@@ -60,6 +66,7 @@ struct FNiagaraDistributionBase
 	}
 
 	virtual bool AllowBinding() const { return true; }
+	virtual bool AllowConstant() const { return true; }
 	virtual bool AllowCurves() const { return true; }
 	virtual bool DisplayAsColor() const { return false; }
 	virtual int32 GetBaseNumberOfChannels() const { return 0; }
@@ -336,6 +343,66 @@ struct FNiagaraDistributionColor : public FNiagaraDistributionBase
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetColorDef(); }
+#endif
+};
+
+USTRUCT()
+struct FNiagaraDistributionCurveFloat : public FNiagaraDistributionBase
+{
+	GENERATED_BODY()
+
+	NIAGARA_API FNiagaraDistributionCurveFloat();
+	NIAGARA_API explicit FNiagaraDistributionCurveFloat(ENiagaraDistributionCurveLUTMode InLUTMode);
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	TArray<float> Values;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FVector2f ValuesTimeRange = FVector2f(0.0f, 1.0f);
+
+#if WITH_EDITORONLY_DATA
+	bool operator==(const FNiagaraDistributionCurveFloat& Other) const
+	{
+		return (FNiagaraDistributionBase)*this == (FNiagaraDistributionBase)Other && Values == Other.Values;
+	}
+
+	virtual bool AllowBinding() const override { return false; }
+	virtual bool AllowConstant() const override { return false; }
+	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+
+private:
+	ENiagaraDistributionCurveLUTMode LUTMode = ENiagaraDistributionCurveLUTMode::Sample;
+#endif
+};
+
+USTRUCT()
+struct FNiagaraDistributionCurveVector3 : public FNiagaraDistributionBase
+{
+	GENERATED_BODY()
+
+	NIAGARA_API FNiagaraDistributionCurveVector3();
+	NIAGARA_API explicit FNiagaraDistributionCurveVector3(ENiagaraDistributionCurveLUTMode InLUTMode);
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	TArray<FVector3f> Values;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FVector2f ValuesTimeRange = FVector2f(0.0f, 1.0f);
+
+#if WITH_EDITORONLY_DATA
+	bool operator==(const FNiagaraDistributionCurveVector3& Other) const
+	{
+		return (FNiagaraDistributionBase)*this == (FNiagaraDistributionBase)Other && Values == Other.Values;
+	}
+
+	virtual bool AllowBinding() const override { return false; }
+	virtual bool AllowConstant() const override { return false; }
+	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+
+private:
+	ENiagaraDistributionCurveLUTMode LUTMode = ENiagaraDistributionCurveLUTMode::Sample;
 #endif
 };
 

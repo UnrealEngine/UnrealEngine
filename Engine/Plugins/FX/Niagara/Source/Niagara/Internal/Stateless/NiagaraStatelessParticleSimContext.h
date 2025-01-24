@@ -125,6 +125,16 @@ public:
 	FVector4f		Lerp(const FVector4f& Lhs, const FVector4f& Rhs, const FVector4f& U, bool bUniform) const { const FVector4f V = FMath::Lerp(Lhs, Rhs, U); return bUniform ? FVector4f(V.X, V.X, V.X, V.X) : V; }
 
 	template<typename TType>
+	TType SampleCurve(const FNiagaraStatelessBuiltDistributionType& Distribution, float Time) const
+	{
+		const uint32 DataOffset = FNiagaraStatelessBuiltDistribution::GetDataOffset(Distribution);
+		const float Offset = FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time);
+		const TType Value0 = GetStaticFloat<TType>(DataOffset, FMath::FloorToInt(Offset));
+		const TType Value1 = GetStaticFloat<TType>(DataOffset, FMath::CeilToInt(Offset));
+		return FMath::Lerp(Value0, Value1, FMath::Fractional(Offset));
+	}
+
+	template<typename TType>
 	TType					TRandomFloat(uint32 iInstance, uint32 RandomSeedOffset) const;
 	template<> float		TRandomFloat<float>(uint32 iInstance, uint32 RandomSeedOffset) const { return RandomFloat(iInstance, RandomSeedOffset); }
 	template<> FVector2f	TRandomFloat<FVector2f>(uint32 iInstance, uint32 RandomSeedOffset) const { return RandomFloat2(iInstance, RandomSeedOffset); }

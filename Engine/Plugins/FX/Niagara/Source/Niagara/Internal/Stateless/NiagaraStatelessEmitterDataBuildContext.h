@@ -114,6 +114,23 @@ public:
 		return BuiltDistribution;
 	}
 
+	// Adds a distribution and forces it to generate as a curve for lookup
+	template<typename TDistribution, typename TType>
+	FNiagaraStatelessBuiltDistributionType AddDistributionAsCurve(const TDistribution& Distribution, TType DefaultValue) const
+	{
+		FNiagaraStatelessBuiltDistributionType BuiltDistribution = FNiagaraStatelessBuiltDistribution::GetDefault();
+		if (ensure(Distribution.Mode == ENiagaraDistributionMode::UniformCurve || Distribution.Mode == ENiagaraDistributionMode::NonUniformCurve) && Distribution.Values.Num() > 1)
+		{
+			FNiagaraStatelessBuiltDistribution::SetLookupParameters(BuiltDistribution, AddStaticData(Distribution.Values), Distribution.Values.Num(), Distribution.ValuesTimeRange);
+		}
+		else
+		{
+			const TType DefaultValues[] = {DefaultValue , DefaultValue};
+			FNiagaraStatelessBuiltDistribution::SetLookupParameters(BuiltDistribution, AddStaticData(DefaultValues));
+		}
+		return BuiltDistribution;
+	}
+
 	template<typename TRange, typename TDistribution, typename TDefaultValue>
 	TRange ConvertDistributionToRangeHelper(const TDistribution& Distribution, const TDefaultValue& DefaultValue) const
 	{
