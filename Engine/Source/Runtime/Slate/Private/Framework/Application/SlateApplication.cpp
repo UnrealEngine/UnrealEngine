@@ -7350,49 +7350,13 @@ TSharedRef<FSlateApplication> FSlateApplication::InitializeAsStandaloneApplicati
 	return Slate;
 }
 
-#if ALLOW_THEMES
-namespace SlatePrivate
-{
-	FDelegateHandle UObjectsRegisteredDelegateHandle;
-
-	void FinishInitializingStarshipStyleAfterConfigsAreReadable(FName Name, ECompiledInUObjectsRegisteredStatus Status)
-	{
-		if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)
-		{
-			// Ensure that *our* CDO is ready since PostCDO is broadcast many times
-			if (USlateThemeManager::StaticClass()->GetDefaultObject(false) != nullptr)
-			{
-				USlateThemeManager::Get().LoadThemes();
-
-				FStarshipCoreStyle::ResetToDefault();
-				FAppStyle::SetAppStyleSet(FStarshipCoreStyle::GetCoreStyle());
-				FUMGCoreStyle::ResetToDefault();
-
-				FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(UObjectsRegisteredDelegateHandle);
-				UObjectsRegisteredDelegateHandle.Reset();
-			}
-		}
-	}
-}
-#endif // ALOW_THEMES
-
 void FSlateApplication::InitializeCoreStyle()
 {
 	if (FCoreStyle::IsStarshipStyle() && !FStarshipCoreStyle::IsInitialized())
 	{
 #if ALLOW_THEMES
-		// This code may run too early to safely load themes (because we may not have fully loaded this module yet). If the CDO doesn't exist yet
-		// don't create it and instead defer loading the themes until we finish processing module
-		if (USlateThemeManager::StaticClass()->GetDefaultObject(false) != nullptr)
-		{
-			USlateThemeManager::Get().LoadThemes();
-		}
-		else
-		{
-			SlatePrivate::UObjectsRegisteredDelegateHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(&SlatePrivate::FinishInitializingStarshipStyleAfterConfigsAreReadable);
-		}
+		USlateThemeManager::Get().LoadThemes();
 #endif
-		// If we deferred theme loading, we'll repeat these operations in FinishInitializingStarshipStyleAfterConfigsAreReadable.
 		FStarshipCoreStyle::ResetToDefault();
 		FAppStyle::SetAppStyleSet(FStarshipCoreStyle::GetCoreStyle());
 	}
