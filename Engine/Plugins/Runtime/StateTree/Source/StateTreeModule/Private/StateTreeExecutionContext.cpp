@@ -75,54 +75,6 @@ namespace UE::StateTree::ExecutionContext::Private
 		static_assert((int32)EStateTreeRunStatus::Failed == (int32)EStateTreeFinishTaskType::Failed, "Failed do not match in both types.");
 		return (EStateTreeRunStatus)FinishTask;
 	}
-
-	struct FActiveStateIndex
-	{
-		int32 FrameIndex = INDEX_NONE;
-		int32 ActiveStateIndex = INDEX_NONE;
-	};
-	TOptional<FActiveStateIndex> FindActiveStateIndex(const FStateTreeExecutionState& ExecutionState, const FStateTreeDelayedFinishedTask& Task)
-	{
-		TOptional<FActiveStateIndex> Result;
-
-		const int32 FrameIndex = ExecutionState.ActiveFrames.IndexOfByPredicate([&Task](const FStateTreeExecutionFrame& Frame)
-			{
-				return FObjectKey(Frame.StateTree) == Task.FrameStateTree && Frame.RootState == Task.FrameRootState;
-			});
-		if (FrameIndex == INDEX_NONE)
-		{
-			return Result;
-		}
-
-		const UStateTree* StateTree = ExecutionState.ActiveFrames[FrameIndex].StateTree;
-		if (!StateTree->GetStates().IsValidIndex(Task.State.Index))
-		{
-			return Result;
-		}
-
-		const int32 ActiveStateIndex = ExecutionState.ActiveFrames[FrameIndex].ActiveStates.IndexOfReverse(Task.State);
-		if (ActiveStateIndex == INDEX_NONE)
-		{
-			return Result;
-		}
-
-		if (Task.TaskIndex.IsValid())
-		{
-			const FCompactStateTreeState& State = StateTree->GetStates()[Task.State.Index];
-			const int32 BeginTaskIndex = State.TasksBegin;
-			const int32 EndTaskIndex = State.TasksBegin + State.TasksNum;
-			if (ensure(Task.TaskIndex.AsInt32() >= BeginTaskIndex && Task.TaskIndex.AsInt32() < EndTaskIndex))
-			{
-				Result = FActiveStateIndex{ .FrameIndex = FrameIndex, .ActiveStateIndex = ActiveStateIndex };
-			}
-		}
-		else
-		{
-			//The TaskIndex can be invalid if no task is responsible for the state completion.
-			Result = FActiveStateIndex{ .FrameIndex = FrameIndex, .ActiveStateIndex = ActiveStateIndex };
-		}
-		return Result;
-	}
 }
 
 FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
@@ -386,25 +338,6 @@ FStateTreeInstanceDebugId FStateTreeMinimalExecutionContext::GetInstanceDebugId(
 	return InstanceDebugId;
 }
 #endif // WITH_STATETREE_TRACE
-
-FStateTreeExecutionContext::FCurrentlyExecutionContextScope::FCurrentlyExecutionContextScope(FStateTreeExecutionContext& InContext)
-	: CurrentContext(InContext)
-{
-	FStateTreeExecutionState& Exec = InContext.GetExecState();
-	ensureMsgf(Exec.CurrentExecutionContext == nullptr || Exec.CurrentExecutionContext == &InContext, TEXT("Only one execution context can operate on the State Tree Instance Data."));
-	PreviousExecutionContext = Exec.CurrentExecutionContext;
-	Exec.CurrentExecutionContext = &InContext;
-}
-
-FStateTreeExecutionContext::FCurrentlyExecutionContextScope::~FCurrentlyExecutionContextScope()
-{
-	FStateTreeExecutionState& Exec = CurrentContext.GetExecState();
-	// The tree can stop (it will reset the execution instance data) while we are ticking the state tree.
-	if (Exec.CurrentExecutionContext == &CurrentContext)
-	{
-		Exec.CurrentExecutionContext = PreviousExecutionContext;
-	}
-}
 
 FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame): Context(InContext)
 {
@@ -675,7 +608,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		SetGlobalParameters(RootStateTree.GetDefaultParameters());
 	}
 
-	FCurrentlyExecutionContextScope ContextScope(*this);
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
 	// Initialize for the init frame.
@@ -815,7 +747,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 		return EStateTreeRunStatus::Failed;
 	}
 
-	FCurrentlyExecutionContextScope ContextScope(*this);
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
 	// Set scoped phase only for properly initialized context with valid Instance data
@@ -940,7 +871,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::Tick(const float DeltaTime)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
 
-	FCurrentlyExecutionContextScope ContextScope(*this);
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
 	const EStateTreeRunStatus PreludeResult = TickPrelude();
@@ -959,7 +889,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickUpdateTasks(const float Delt
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
 
-	FCurrentlyExecutionContextScope ContextScope(*this);
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
 	const EStateTreeRunStatus PreludeResult = TickPrelude();
@@ -977,7 +906,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTriggerTransitions()
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
 
-	FCurrentlyExecutionContextScope ContextScope(*this);
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
 	const EStateTreeRunStatus PreludeResult = TickPrelude();
@@ -1152,9 +1080,14 @@ void FStateTreeExecutionContext::BindDelegate(const FStateTreeDelegateListener& 
 	}
 
 	const FStateTreeExecutionFrame* CurrentFrame = GetCurrentlyProcessedFrame();
-	check(CurrentFrame);
+	if (CurrentFrame == nullptr)
+	{
+		return;
+	}
 
-	GetExecState().DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), CurrentlyProcessedFrame->StateTree, CurrentlyProcessedState.Root, CurrentlyProcessedState, FStateTreeIndex16(CurrentNodeDataHandle.GetIndex()));
+	const int32 ActiveStateIndex = CurrentFrame->ActiveStates.IndexOfReverse(CurrentlyProcessedState);
+	const UE::StateTree::FActiveStateID CurrentlyStateID = ActiveStateIndex != INDEX_NONE ? CurrentFrame->ActiveStates.StateIDs[ActiveStateIndex] : UE::StateTree::FActiveStateID::Invalid;
+	GetExecState().DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), CurrentFrame->FrameID, CurrentlyStateID, FStateTreeIndex16(CurrentNodeDataHandle.GetIndex()));
 }
 
 void FStateTreeExecutionContext::RemoveDelegateListener(const FStateTreeDelegateListener& Listener)
@@ -1175,9 +1108,6 @@ void FStateTreeExecutionContext::UnbindDelegate(const FStateTreeDelegateListener
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
-
-	const FStateTreeExecutionFrame* CurrentFrame = GetCurrentlyProcessedFrame();
-	check(CurrentFrame);
 
 	GetExecState().DelegateActiveListeners.Remove(Listener);
 }
@@ -1253,23 +1183,34 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, ESta
 	{
 		return;
 	}
+	check(CurrentlyProcessedFrame);
+	check(CurrentlyProcessedState.IsValid());
 
+	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext::Private;
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
 	// Then we have the current frame and the current state.
-	const int32 ActiveFrameIndex = Exec.ActiveFrames.IndexOfByPredicate([FramePtr = CurrentlyProcessedFrame](const FStateTreeExecutionFrame& Other) { return &Other == FramePtr; });
-	check(ActiveFrameIndex != INDEX_NONE);
-	const int32 ActiveStateIndex = Exec.ActiveFrames[ActiveFrameIndex].ActiveStates.IndexOfReverse(CurrentlyProcessedState);
-	check(ActiveStateIndex != INDEX_NONE);
-	FinishTaskInternal(ActiveFrameIndex, ActiveStateIndex, CurrentNodeIndex, FinishTaskTypeToRunStatus(FinishType));
+	const FActiveFrameID ActiveFrameID = CurrentlyProcessedFrame->FrameID;
+	check(ActiveFrameID.IsValid());
+	if (CurrentlyProcessedState.IsValid())
+	{
+		const int32 ActiveStateIndex = CurrentlyProcessedFrame->ActiveStates.IndexOfReverse(CurrentlyProcessedState);
+		check(ActiveStateIndex != INDEX_NONE);
+		const FActiveStateID ActiveStateID = CurrentlyProcessedFrame->ActiveStates.StateIDs[ActiveStateIndex];
+		FinishTaskInternal(FDelayedFinishedTask::EReasonType::StateTask, ActiveFrameID, ActiveStateID, CurrentNodeIndex, FinishTaskTypeToRunStatus(FinishType));
+	}
+	else
+	{
+		FinishTaskInternal(FDelayedFinishedTask::EReasonType::GlobalTask, ActiveFrameID, FActiveStateID::Invalid, CurrentNodeIndex, FinishTaskTypeToRunStatus(FinishType));
+	}
 
 	// The FStateTreeTaskBase::Tick or OnEnter returns the value. Set it here and test it later.
 	CompletedStateRunStatus = FinishTaskTypeToRunStatus(FinishType);
 }
 
-void FStateTreeExecutionContext::FinishTask(const FStateTreeDelayedFinishedTask& Task, EStateTreeFinishTaskType FinishType)
+void FStateTreeExecutionContext::FinishTask(const UE::StateTree::FDelayedFinishedTask& Task, EStateTreeFinishTaskType FinishType)
 {
 	if (!IsValid())
 	{
@@ -1278,135 +1219,179 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeDelayedFinishedTask&
 		return;
 	}
 
-	using namespace UE::StateTree::ExecutionContext::Private;
-
-	FStateTreeExecutionState& Exec = GetExecState();
-	//Is it still valid to use
-	TOptional<FActiveStateIndex> FrameAndState = FindActiveStateIndex(Exec, Task);
-	if (FrameAndState.IsSet())
+	if (CurrentNodeIndex == Task.TaskIndex.AsInt32() && CurrentlyProcessedFrame && Task.FrameID == CurrentlyProcessedFrame->FrameID)
 	{
-		if (CurrentNodeIndex == Task.TaskIndex.AsInt32())
-		{
-			// We are currently ticking that task. We are either in Tick, EnterState, ExitState, Transition.
-			//NB. Completed tasks are not considered during ExitState or Transition.
-			//The node will return the value and it will be processed once returned. Set it here and test it later.
-			CompletedStateRunStatus = FinishTaskTypeToRunStatus(FinishType);
-		}
-		else
-		{
-			FinishTaskInternal(FrameAndState.GetValue().FrameIndex, FrameAndState.GetValue().ActiveStateIndex, Task.TaskIndex.AsInt32(), FinishTaskTypeToRunStatus(FinishType));
-			ScheduleNextTick();
-		}
+		// We are currently ticking that task. We are either in Tick, EnterState, ExitState, Transition.
+		//Note: Completed tasks are not considered during ExitState or Transition.
+		//The node will return the value and it will be processed once returned. Set it here and test it later.
+		CompletedStateRunStatus = UE::StateTree::ExecutionContext::Private:: FinishTaskTypeToRunStatus(FinishType);
+	}
+	else if (IsDelayedFinishedTaskValid(Task))
+	{
+		FStateTreeExecutionState& Exec = GetExecState();
+		const UE::StateTree::FDelayedFinishedTask& DelayedCompletedTask = Exec.DelayedFinishedTasks.Add_GetRef(Task);
+		AddUniqueCompletedStateList(DelayedCompletedTask);
+		ScheduleNextTick();
 	}
 }
 
-void FStateTreeExecutionContext::FinishTaskInternal(int32 ActiveFrameIndex, int32 ActiveStateIndex, int32 TaskIndex, EStateTreeRunStatus RunStatus)
+void FStateTreeExecutionContext::FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType Reason, UE::StateTree::FActiveFrameID ActiveFrameID, UE::StateTree::FActiveStateID ActiveStateID, int32 TaskIndex, EStateTreeRunStatus RunStatus)
 {
+	using namespace UE::StateTree;
+
 	FStateTreeExecutionState& Exec = GetExecState();
-	FStateTreeExecutionFrame& ActiveFrame = Exec.ActiveFrames[ActiveFrameIndex];
 
 	// Add it for later. In case the user called TickTasks and will call TickTransitions later.
 	const FStateTreeIndex16 TaskIndex16 = TaskIndex >= 0 ? FStateTreeIndex16(TaskIndex) : FStateTreeIndex16::Invalid;
 	const EStateTreeFinishTaskType FinishType = RunStatus == EStateTreeRunStatus::Succeeded ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed;
-	const FStateTreeDelayedFinishedTask& DelayedCompletedTask = Exec.DelayedFinishedTasks.Add_GetRef(FStateTreeDelayedFinishedTask{.FrameStateTree = FObjectKey(ActiveFrame.StateTree), .FrameRootState = ActiveFrame.RootState, .State = ActiveFrame.ActiveStates[ActiveStateIndex], .TaskIndex = TaskIndex16, .Type = FinishType});
 
-	AddUniqueCompletedStateList(ActiveFrameIndex, ActiveStateIndex, DelayedCompletedTask);
+	const FDelayedFinishedTask Task {.FrameID = ActiveFrameID, .StateID = ActiveStateID, .TaskIndex = TaskIndex16, .Type = FinishType, .Reason = Reason };
+	if (IsDelayedFinishedTaskValid(Task))
+	{
+		Exec.DelayedFinishedTasks.Add(Task);
+		AddUniqueCompletedStateList(Task);
+	}
+}
+
+bool FStateTreeExecutionContext::IsDelayedFinishedTaskValid(const UE::StateTree::FDelayedFinishedTask& Task) const
+{
+	using namespace UE::StateTree;
+
+	const FStateTreeExecutionState& Exec = GetExecState();
+
+	// Is frame valid
+	const FStateTreeExecutionFrame* ExecutionFrame = Exec.FindActiveFrame(Task.FrameID);
+	if (ExecutionFrame == nullptr)
+	{
+		return false;
+	}
+
+	const UStateTree* StateTree = ExecutionFrame->StateTree;
+	check(StateTree);
+
+	if (Task.Reason == FDelayedFinishedTask::EReasonType::StateTask)
+	{
+		if (!ensure(Task.StateID.IsValid() && Task.TaskIndex.IsValid()))
+		{
+			return false;
+		}
+
+		const int32 ActiveStateIndex = ExecutionFrame->ActiveStates.IndexOfReverse(Task.StateID);
+		if (ActiveStateIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		const int32 TreeStateIndex = ExecutionFrame->ActiveStates[ActiveStateIndex].Index;
+		check(StateTree->GetStates().IsValidIndex(TreeStateIndex));
+		const FCompactStateTreeState& State = StateTree->GetStates()[TreeStateIndex];
+		const int32 BeginTaskIndex = State.TasksBegin;
+		const int32 EndTaskIndex = State.TasksBegin + State.TasksNum;
+		const bool bIsValidTask = Task.TaskIndex.AsInt32() >= BeginTaskIndex && Task.TaskIndex.AsInt32() < EndTaskIndex;
+		ensureMsgf(bIsValidTask, TEXT("The delayed finished task has a task index that doesn't match the state. Have you recompiled the asset runtime?"));
+		return bIsValidTask;
+	}
+	else if (Task.Reason == FDelayedFinishedTask::EReasonType::GlobalTask)
+	{
+		if (!ensure(ExecutionFrame->bIsGlobalFrame && Task.TaskIndex.IsValid()))
+		{
+			return false;
+		}
+
+		const int32 BeginTaskIndex = StateTree->GlobalTasksBegin;
+		const int32 EndTaskIndex = StateTree->GlobalTasksBegin + StateTree->GlobalTasksNum;
+		const bool bIsValidTask = Task.TaskIndex.AsInt32() >= BeginTaskIndex && Task.TaskIndex.AsInt32() < EndTaskIndex;
+		ensureMsgf(bIsValidTask, TEXT("The delayed finished task has a task index that is not global. Have you recompiled the asset runtime?"));
+		return bIsValidTask;
+	}
+	else if (Task.Reason == FDelayedFinishedTask::EReasonType::InternalTransition)
+	{
+		if (!ensure(Task.StateID.IsValid()))
+		{
+			return false;
+		}
+
+		return ExecutionFrame->ActiveStates.Contains(Task.StateID);
+	}
+	return false;
 }
 
 void FStateTreeExecutionContext::UpdateCompletedStateList()
 {
-	FStateTreeExecutionState& Exec = GetExecState();
-
 	// Do not modify the PendingCompletedState until transitions completion.
 	//User can call TickTask and wait a couple of frame before calling TickTransitions.
 
 	// Recreate the completed states list from the pending list
 	CompletedStates.Empty();
 
-	for (const FStateTreeDelayedFinishedTask& PendingCompletedState : Exec.DelayedFinishedTasks)
+	FStateTreeExecutionState& Exec = GetExecState();
+	for (int32 Index = Exec.DelayedFinishedTasks.Num() - 1; Index >= 0; --Index)
 	{
-		if (const UObject* CompletedTree = PendingCompletedState.FrameStateTree.ResolveObjectPtr())
+		const UE::StateTree::FDelayedFinishedTask& Task = Exec.DelayedFinishedTasks[Index];
+		if (IsDelayedFinishedTaskValid(Task))
 		{
-			for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
-			{
-				const FStateTreeExecutionFrame& ActiveFrame = Exec.ActiveFrames[FrameIndex];
-				if (ActiveFrame.StateTree == CompletedTree && ActiveFrame.RootState == PendingCompletedState.FrameRootState)
-				{
-					bool bFound = false;
-					int32 StateIndex = INDEX_NONE;
-					if (PendingCompletedState.State.IsValid())
-					{
-						StateIndex = ActiveFrame.ActiveStates.IndexOfReverse(PendingCompletedState.State);
-						bFound = ActiveFrame.ActiveStates.IsValidIndex(StateIndex);
-					}
-					else
-					{
-						bFound = true; // It's a global task.
-					}
-
-					// It's valid. Add Unique entry.
-					if (bFound)
-					{
-						AddUniqueCompletedStateList(FrameIndex, StateIndex, PendingCompletedState);
-					}
-					break; // Next pending
-				}
-			}
+			AddUniqueCompletedStateList(Task);
+		}
+		else
+		{
+			Exec.DelayedFinishedTasks.RemoveAtSwap(Index);
 		}
 	}
 }
 
-void FStateTreeExecutionContext::AddUniqueCompletedStateList(int32 ActiveFrameIndex, int32 ActiveStateIndex, const FStateTreeDelayedFinishedTask& DelayedFinishedTask)
+void FStateTreeExecutionContext::AddUniqueCompletedStateList(const UE::StateTree::FDelayedFinishedTask& NewFinishedTask)
 {
 	bool bAdd = true;
-	// The priority is global tasks and failure. Only keep 1 per Frame per State.
+	// The priority is global tasks and failure. Only keep 1 FinishedTask per Frame per State.
+	//If the global task exist and a state (of the same tree) completes, only keep the global
 	for (int32 CompletedStateIndex = CompletedStates.Num() - 1; CompletedStateIndex >= 0; --CompletedStateIndex)
 	{
 		FCompletedState& ExistingCompletedState = CompletedStates[CompletedStateIndex];
-		if (ExistingCompletedState.ActiveFrameIndex == ActiveFrameIndex)
+		if (ExistingCompletedState.FrameID == NewFinishedTask.FrameID)
 		{
-			// If it's a global task.
-			if (!DelayedFinishedTask.State.IsValid())
+			// If the existing one is global and the new one is global, only update the finish type.
+			// If the existing one is global and the new one is state, discard new.
+			// If the existing one is state and the new one is global, discard the existing and add the new.
+			// If the existing one is state and match the new one, only update the finish type.
+			
+			if (ExistingCompletedState.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask)
 			{
-				// Remove or update the existing entry.
-				if (ExistingCompletedState.ActiveStateIndex == INDEX_NONE)
+				if (NewFinishedTask.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask
+					&& NewFinishedTask.Type == EStateTreeFinishTaskType::Failed)
 				{
 					// Set failure, otherwise keep as it is
-					if (DelayedFinishedTask.Type == EStateTreeFinishTaskType::Failed)
-					{
-						ExistingCompletedState.RunStatus = EStateTreeRunStatus::Failed;
-					}
-					bAdd = false;
-				}
-				else
-				{
-					CompletedStates.RemoveAtSwap(CompletedStateIndex);
-				}
-				break;
-			}
-			else if (ExistingCompletedState.ActiveStateIndex == INDEX_NONE)
-			{
-				// Keep the existing entry.
-				bAdd = false;
-				break;
-			}
-			else if (ExistingCompletedState.ActiveStateIndex == ActiveStateIndex)
-			{
-				// Set failure, otherwise keep as it is
-				if (DelayedFinishedTask.Type == EStateTreeFinishTaskType::Failed)
-				{
 					ExistingCompletedState.RunStatus = EStateTreeRunStatus::Failed;
 				}
 				bAdd = false;
 				break;
+			}
+			else
+			{
+				check(ExistingCompletedState.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::StateTask
+					|| ExistingCompletedState.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::InternalTransition);
+				if (NewFinishedTask.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask)
+				{
+					CompletedStates.RemoveAtSwap(CompletedStateIndex);
+					break;
+				}
+				else if (ExistingCompletedState.StateID == NewFinishedTask.StateID)
+				{
+					if (NewFinishedTask.Type == EStateTreeFinishTaskType::Failed)
+					{
+						// Set failure, otherwise keep as it is
+						ExistingCompletedState.RunStatus = EStateTreeRunStatus::Failed;
+					}
+					bAdd = false;
+					break;
+				}
 			}
 		}
 	}
 
 	if (bAdd)
 	{
-		const EStateTreeRunStatus RunStatus = UE::StateTree::ExecutionContext::Private::FinishTaskTypeToRunStatus(DelayedFinishedTask.Type);
-		CompletedStates.Add(FCompletedState{.ActiveFrameIndex = ActiveFrameIndex, .ActiveStateIndex = ActiveStateIndex, .RunStatus = RunStatus, .DelayedTask = DelayedFinishedTask});
+		FCompletedState& CompletedState = CompletedStates.Add_GetRef(FCompletedState(NewFinishedTask));
+		CompletedState.RunStatus = UE::StateTree::ExecutionContext::Private::FinishTaskTypeToRunStatus(NewFinishedTask.Type);
 	}
 }
 
@@ -1415,7 +1400,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::GetGlobalTasksCompletedStatesSta
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
 	for (const FCompletedState& CompletedState : CompletedStates)
 	{
-		if (CompletedState.ActiveStateIndex == INDEX_NONE)
+		if (CompletedState.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask)
 		{
 			// return failure in priority
 			if (CompletedState.RunStatus == EStateTreeRunStatus::Failed)
@@ -2277,6 +2262,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 
 	// Reset the current active frames, new ones are added one by one.
 	Exec.ActiveFrames.Reset();
+	CompletedStateRunStatus.Reset();
 
 	// Track any changed state (i.e., not sustained) to prevent reused subtrees from being considered as sustained states since the whole
 	// tree is reused and should be considered as a new instance.
@@ -2446,7 +2432,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 					if (Status != EStateTreeRunStatus::Running)
 					{
 						Result = Status;
-						FinishTaskInternal(FrameIndex, StateIndex, TaskIndex, Result);
+						FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType::StateTask, CurrentFrame.FrameID, CurrentFrame.ActiveStates.StateIDs[StateIndex], TaskIndex, Result);
 						if (Status == EStateTreeRunStatus::Failed)
 						{
 							Exec.EnterStateFailedFrameIndex = FStateTreeIndex16(FrameIndex);
@@ -2734,6 +2720,15 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 						}
 					}
 				}
+
+				// Clean up completed state to prevent FinishTask called in ExitState.
+				CompletedStates.RemoveAllSwap([StateID = CurrentFrame.ActiveStates.StateIDs[StateIndex]](const FCompletedState& Completed)
+					{
+						return Completed.StateID == StateID;
+					});
+
+				// Delegate Listeners Cleanup
+				GetExecState().DelegateActiveListeners.RemoveAll(CurrentFrame.ActiveStates.StateIDs[StateIndex]);
 			}
 
 			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnExited);
@@ -2746,54 +2741,18 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 			{
 				CurrentTransition.ChangeType = ExitCall.ChangeType;
 				CallStopOnEvaluatorsAndGlobalTasks(CurrentParentFrame, CurrentFrame, CurrentTransition);
+
+				// Clean up completed state to prevent FinishTask called in ExitState.
+				CompletedStates.RemoveAllSwap([FrameID = CurrentFrame.FrameID](const FCompletedState& Completed) 
+					{
+						return Completed.FrameID == FrameID;
+					});
+
+				// Delegate Listeners Cleanup
+				GetExecState().DelegateActiveListeners.RemoveAll(CurrentFrame.FrameID);
 			}
 		}
 	}
-
-	// Delegate Listeners Cleanup
-	{
-		if (Transition.NextActiveFrames.IsEmpty())
-		{
-			RemoveAllDelegateListeners();
-		}
-		else if (ensure(FirstModifiedFrame != INDEX_NONE && FirstModifiedState != INDEX_NONE))
-		{
-			const FStateTreeExecutionFrame* ChangedFrame = &Exec.ActiveFrames[FirstModifiedFrame];
-			FStateTreeStateHandle ChangedState = ChangedFrame->ActiveStates[FirstModifiedState];
-			TConstArrayView<FStateTreeExecutionFrame> DeactivatedFrames;
-
-			if (Exec.ActiveFrames.Num() > FirstModifiedFrame + 1)
-			{
-				DeactivatedFrames = TConstArrayView<FStateTreeExecutionFrame>(&Exec.ActiveFrames[FirstModifiedFrame + 1], Exec.ActiveFrames.Num() - FirstModifiedFrame - 1);
-			}
-
-			RemoveDeactivatedDelegateListeners(ChangedFrame, ChangedState, DeactivatedFrames);
-		}
-	}
-}
-
-void FStateTreeExecutionContext::RemoveDeactivatedDelegateListeners(const FStateTreeExecutionFrame* ChangedFrame, FStateTreeStateHandle ChangedState, TConstArrayView<FStateTreeExecutionFrame> DeactivatedFrames)
-{
-	GetExecState().DelegateActiveListeners.RemoveByPredicate([&](FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)
-		{
-			if (FrameStateTree == nullptr)
-			{
-				return true;
-			}
-
-			if (ChangedFrame && ChangedFrame->RootState == FrameRootState)
-			{
-				check(ChangedState.IsValid());
-				const bool bIsGlobalListener = !OwningState.IsValid();
-				return !bIsGlobalListener && OwningState.Index >= ChangedState.Index;
-			}
-
-			return DeactivatedFrames.ContainsByPredicate([&](const FStateTreeExecutionFrame& Frame)
-				{
-					return Frame.RootState == FrameRootState && Frame.StateTree == FrameStateTree;
-				});
-
-		});
 }
 
 void FStateTreeExecutionContext::RemoveAllDelegateListeners()
@@ -2904,6 +2863,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasks(con
 	FStateTreeExecutionState& Exec = GetExecState();
 
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
+	CompletedStateRunStatus.Reset();
 
 	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
 	{
@@ -2940,7 +2900,10 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasks(con
 			// Used to stop ticking tasks after one fails, but we still want to keep updating the data views so that property binding works properly.
 			bool bShouldTickTasks = true;
 
-			const FCompletedState* FrameCompletedState = CompletedStates.FindByPredicate([FrameIndex](FCompletedState& Other) { return Other.ActiveFrameIndex == FrameIndex && Other.ActiveStateIndex == INDEX_NONE; });
+			const FCompletedState* FrameCompletedState = CompletedStates.FindByPredicate([FrameID = CurrentFrame.FrameID](FCompletedState& Other)
+				{
+					return Other.FrameID == FrameID && Other.Reason == UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask;
+				});
 			if (FrameCompletedState)
 			{
 				bShouldTickTasks = false;
@@ -3413,6 +3376,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 	
 	// Used to stop ticking tasks after one fails, but we still want to keep updating the data views so that property binding works properly.
 	bool bShouldTickTasks = CompletedStates.Num() == 0;
+	CompletedStateRunStatus.Reset();
 
 	STATETREE_CLOG(Exec.ActiveFrames.Num() > 0, VeryVerbose, TEXT("Ticking Tasks"));
 
@@ -3504,7 +3468,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 					if (TaskResult != EStateTreeRunStatus::Running)
 					{
 						Result = TaskResult;
-						FinishTaskInternal(FrameIndex, StateIndex, TaskIndex, TaskResult);
+						FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType::StateTask, CurrentFrame.FrameID, CurrentFrame.ActiveStates.StateIDs[StateIndex], TaskIndex, TaskResult);
 						if (TaskResult == EStateTreeRunStatus::Failed)
 						{
 							bShouldTickTasks = false;
@@ -3528,9 +3492,17 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 	else if (NumTotalEnabledTasks == 0 && CompletedStates.Num() == 0)
 	{
 		// No enabled tasks, done ticking. Check from the bottom state in the bottom frame to trigger completion transitions
-		const int32 CompletedFrameIndex = Exec.ActiveFrames.Num() > 0 ? Exec.ActiveFrames.Num() - 1 : INDEX_NONE;
-		const int32 CompletedStateIndex = Exec.ActiveFrames.Num() > 0 ? (int32)Exec.ActiveFrames.Last().ActiveStates.Num() - 1 : INDEX_NONE;
-		FinishTaskInternal(CompletedFrameIndex, CompletedStateIndex, INDEX_NONE, EStateTreeRunStatus::Succeeded);
+		if (Exec.ActiveFrames.Num() > 0)
+		{
+			const FStateTreeExecutionFrame& LastFrame = Exec.ActiveFrames.Last();
+			const UE::StateTree::FActiveFrameID CompletedFrameID = LastFrame.FrameID;
+			const UE::StateTree::FActiveStateID CompletedStateID = LastFrame.ActiveStates.StateIDs[LastFrame.ActiveStates.Num() - 1];
+			FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType::InternalTransition, CompletedFrameID, CompletedStateID, INDEX_NONE, EStateTreeRunStatus::Succeeded);
+		}
+		else
+		{
+			Exec.RequestedStop = EStateTreeRunStatus::Succeeded;
+		}
 		Result = EStateTreeRunStatus::Succeeded;
 	}
 
@@ -4295,33 +4267,33 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		&& Exec.LastTickStatus != EStateTreeRunStatus::Running)
 	{
 		// Sort CompletedStates, only keep the smaller frame and the active state of the smaller frame.
-		TOptional<const FCompletedState> FirstCompletedState;
+		int32 CompletedFrameStartIndex = INT_MAX;
+		int32 CompletedStateStartIndex = INT_MAX;
+		EStateTreeRunStatus CompletedExpectedRunStatus = Exec.LastTickStatus;
+		for (const FCompletedState& CompletedState : CompletedStates)
 		{
-			for (const FCompletedState& CompletedState : CompletedStates)
+			// Global task are not triggered in the transition loop.
+			if (CompletedState.Reason != UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask)
 			{
-				if (CompletedState.ActiveStateIndex == INDEX_NONE)
+				const int32 NewFrameIndex = Exec.IndexOfActiveFrame(CompletedState.FrameID);
+				check(NewFrameIndex != INDEX_NONE); // the array is supposed to be clear every loop
+				const int32 NewStateIndex = Exec.ActiveFrames[NewFrameIndex].ActiveStates.IndexOfReverse(CompletedState.StateID);
+				const int32 NewLoopStateIndex = NewStateIndex == INDEX_NONE ? UINT_MAX : NewStateIndex;
+				if (NewFrameIndex < CompletedFrameStartIndex
+					|| (NewFrameIndex == CompletedFrameStartIndex && NewLoopStateIndex < CompletedStateStartIndex))
 				{
-					// Global task are not triggered in the transition loop.
-					FirstCompletedState.Reset();
-					break;
-				}
-				if (!FirstCompletedState.IsSet()
-					|| CompletedState.ActiveFrameIndex < FirstCompletedState.GetValue().ActiveFrameIndex
-					|| (CompletedState.ActiveFrameIndex == FirstCompletedState.GetValue().ActiveFrameIndex && CompletedState.ActiveStateIndex < FirstCompletedState.GetValue().ActiveStateIndex)
-					)
-				{
-					FirstCompletedState = CompletedState;
+					CompletedFrameStartIndex = NewFrameIndex;
+					CompletedStateStartIndex = NewLoopStateIndex;
+					CompletedExpectedRunStatus = CompletedState.RunStatus;
 				}
 			}
-
-			Exec.DelayedFinishedTasks.Empty();
-			CompletedStates.Empty();
 		}
 
+		Exec.DelayedFinishedTasks.Empty();
+		CompletedStates.Empty();
+
 		// Start from the last completed state if specified, else only check the last state from the last frame.
-		const int32 FrameStartIndex = FirstCompletedState.IsSet() ? FirstCompletedState.GetValue().ActiveFrameIndex : (Exec.ActiveFrames.Num() - 1);
-		check(FrameStartIndex >= 0 && FrameStartIndex < Exec.ActiveFrames.Num());
-		
+		const int32 FrameStartIndex = FMath::Min(CompletedFrameStartIndex, Exec.ActiveFrames.Num() - 1);
 		for (int32 FrameIndex = FrameStartIndex; FrameIndex >= 0; FrameIndex--)
 		{
 			FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
@@ -4331,14 +4303,14 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 			FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
 
 			int32 StateStartIndex = CurrentFrame.ActiveStates.Num() - 1; // This is ok, even if the ActiveStates is 0, -1 will skip the whole state loop below.
-			if (FrameIndex == FrameStartIndex && FirstCompletedState.IsSet())
+			if (FrameIndex == FrameStartIndex && CompletedStateStartIndex < CurrentFrame.ActiveStates.Num())
 			{
-				StateStartIndex = FirstCompletedState.GetValue().ActiveStateIndex;
+				StateStartIndex = CompletedStateStartIndex;
 			}
 
 			// Use worst case of LastTickStatus and FoundCompletedState.
 			const bool bLastTickWasSuccess = Exec.LastTickStatus == EStateTreeRunStatus::Succeeded;
-			const EStateTreeRunStatus ExpectedRunStatus = bLastTickWasSuccess && FirstCompletedState.IsSet() ? FirstCompletedState.GetValue().RunStatus : Exec.LastTickStatus;
+			const EStateTreeRunStatus ExpectedRunStatus = bLastTickWasSuccess && FrameIndex == FrameStartIndex ? CompletedExpectedRunStatus : Exec.LastTickStatus;
 			const EStateTreeTransitionTrigger CompletionTrigger = ExpectedRunStatus == EStateTreeRunStatus::Succeeded ? EStateTreeTransitionTrigger::OnStateSucceeded : EStateTreeTransitionTrigger::OnStateFailed;
 
 			// Check completion transitions
@@ -4458,7 +4430,8 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 
 				// Set the parent linked state as last completed state, and update tick status to the status from the transition.
 				const int32 TaskIndex = INDEX_NONE;
-				FinishTaskInternal(ParentFrameIndex, ParentFrame.ActiveStates.Num() - 1, TaskIndex, RunStatus);
+				const UE::StateTree::FActiveStateID ParentLastActiveStateID = ParentFrame.ActiveStates.StateIDs[ParentFrame.ActiveStates.Num() - 1];
+				FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType::InternalTransition, ParentFrame.FrameID, ParentLastActiveStateID, TaskIndex, RunStatus);
 				Exec.LastTickStatus = RunStatus;
 
 				// Clear the transition and return that no transition took place.
@@ -4983,7 +4956,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 						__FUNCTION__, *GetSafeStateName(CurrentFrame, NextStateHandle), *GetFullNameSafe(NewFrame.StateTree), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
 					
 					StopTemporaryEvaluatorsAndGlobalTasks(nullptr, NewFrame);
-					RemoveDeactivatedDelegateListeners(nullptr, FStateTreeStateHandle::Invalid, {NewFrame});
+					GetExecState().DelegateActiveListeners.RemoveAll(NewFrame.FrameID);
 
 					break;
 				}
@@ -5003,7 +4976,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			if (bStartedTemporaryEvaluatorsAndGlobalTasks)
 			{
 				StopTemporaryEvaluatorsAndGlobalTasks(nullptr, NewFrame);
-				RemoveDeactivatedDelegateListeners(nullptr, FStateTreeStateHandle::Invalid, {NewFrame});
+				GetExecState().DelegateActiveListeners.RemoveAll(NewFrame.FrameID);
 			}
 				
 			OutSelectionResult.PopFrame();
@@ -5657,9 +5630,12 @@ FStateTreeWeakExecutionContext::FStateTreeWeakExecutionContext(const FStateTreeE
 {
 	if (const FStateTreeExecutionFrame* Frame = Context.GetCurrentlyProcessedFrame())
 	{
-		FrameStateTree = Frame->StateTree;
-		FrameRootState = Frame->RootState;
-		CurrentState = Context.GetCurrentlyProcessedState();
+		FrameID = Frame->FrameID;
+		const int32 ActiveStateIndex = Frame->ActiveStates.IndexOfReverse(Context.GetCurrentlyProcessedState());
+		if (ActiveStateIndex != INDEX_NONE)
+		{
+			StateID = Frame->ActiveStates.StateIDs[ActiveStateIndex];
+		}
 	}
 }
 
@@ -5670,8 +5646,17 @@ bool FStateTreeWeakExecutionContext::SendEvent(const FGameplayTag Tag, const FCo
 	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
 	if (OwnerPinned && StateTreePinned && StoragePinned)
 	{
-		FStateTreeMinimalExecutionContext Context(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get());
-		Context.SendEvent(Tag, Payload, Origin);
+		// Manually acquire and release the write access.
+		//The context may already exist and we want to confirm that we are on the same thread.
+		StoragePinned->AcquireWriteAccess();
+
+		if (IsFrameOrStateActive(StoragePinned->GetExecutionState()))
+		{
+			FStateTreeMinimalExecutionContext Context(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get());
+			Context.SendEvent(Tag, Payload, Origin);
+		}
+
+		StoragePinned->ReleaseWriteAccess();
 		return true;
 	}
 	return false;
@@ -5679,6 +5664,8 @@ bool FStateTreeWeakExecutionContext::SendEvent(const FGameplayTag Tag, const FCo
 
 bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority, const EStateTreeSelectionFallback Fallback) const
 {
+	bool bRequested = false;
+
 	TStrongObjectPtr<UObject> OwnerPinned = Owner.Pin();
 	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
 	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
@@ -5689,19 +5676,24 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 		StoragePinned->AcquireWriteAccess();
 
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-		if (Exec.CurrentExecutionContext)
+		if (IsFrameOrStateActive(Exec) && Exec.ActiveFrames.Num() > 0)
 		{
-			Exec.CurrentExecutionContext->RequestTransition(TargetState, Priority, Fallback);
-		}
-		else if (Exec.ActiveFrames.Num() > 0)
-		{
-			const FStateTreeExecutionFrame* RootFrame = &Exec.ActiveFrames[0];
-
 			FStateTreeTransitionRequest Request;
-			//todo: use the StatePath for the correct source
-			Request.SourceStateTree = RootFrame->StateTree;
-			Request.SourceRootState = RootFrame->ActiveStates[0];
-			Request.SourceState = FStateTreeStateHandle();
+
+			if (const FStateTreeExecutionFrame* CurrentFrame = Exec.FindActiveFrame(FrameID))
+			{
+				Request.SourceStateTree = CurrentFrame->StateTree;
+				Request.SourceRootState = CurrentFrame->RootState;
+				const int32 IndexOfActiveState = CurrentFrame->ActiveStates.IndexOfReverse(StateID);
+				Request.SourceState = IndexOfActiveState != INDEX_NONE ? CurrentFrame->ActiveStates[IndexOfActiveState] : FStateTreeStateHandle();
+			}
+			else
+			{
+				const FStateTreeExecutionFrame* RootFrame = &Exec.ActiveFrames[0];
+				Request.SourceStateTree = RootFrame->StateTree;
+				Request.SourceRootState = RootFrame->RootState;
+				Request.SourceState = FStateTreeStateHandle();
+			}
 
 			Request.TargetState = TargetState;
 			Request.Priority = Priority;
@@ -5710,12 +5702,13 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 			StoragePinned->AddTransitionRequest(OwnerPinned.Get(), Request);
 
 			ScheduleNextTick(OwnerPinned.Get(), StateTreePinned.Get(), *StoragePinned);
+			bRequested = true;
 		}
 
 		StoragePinned->ReleaseWriteAccess();
-		return true;
 	}
-	return false;
+
+	return bRequested;
 }
 
 bool FStateTreeWeakExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const
@@ -5738,25 +5731,14 @@ bool FStateTreeWeakExecutionContext::BroadcastDelegate(const FStateTreeDelegateD
 		StoragePinned->AcquireWriteAccess();
 
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-		if (Exec.CurrentExecutionContext)
+		if (IsFrameOrStateActive(Exec))
 		{
-			Exec.CurrentExecutionContext->BroadcastDelegate(Dispatcher);
-			bBroadcasted = true;
-		}
-		else if (Exec.ActiveFrames.Num() > 0)
-		{
-			TStrongObjectPtr<const UStateTree> FrameStateTreePinned = FrameStateTree.Pin();
-			if (FrameStateTreePinned)
+			if (const FStateTreeExecutionFrame* CurrentFrame = Exec.FindActiveFrame(FrameID))
 			{
-				const FStateTreeExecutionFrame* ParentFrame = nullptr;
-				const FStateTreeExecutionFrame* CurrentFrame = FStateTreeExecutionContext::FindFrame(FrameStateTreePinned.Get(), FrameRootState, Exec.ActiveFrames, ParentFrame);
-				if (CurrentFrame)
+				Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
+				if (UE::StateTree::ExecutionContext::Private::MarkDelegateAsBroadcasted(Dispatcher, *CurrentFrame, *StoragePinned))
 				{
-					Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
-					if (UE::StateTree::ExecutionContext::Private::MarkDelegateAsBroadcasted(Dispatcher, *CurrentFrame, *StoragePinned))
-					{
-						ScheduleNextTick(OwnerPinned.Get(), RootStateTreePinned.Get(), *StoragePinned);
-					}
+					ScheduleNextTick(OwnerPinned.Get(), RootStateTreePinned.Get(), *StoragePinned);
 				}
 				bBroadcasted = true;
 			}
@@ -5788,20 +5770,17 @@ bool FStateTreeWeakExecutionContext::BindDelegate(const FStateTreeWeakTaskRef& T
 		StoragePinned->AcquireWriteAccess();
 
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-		if (Exec.CurrentExecutionContext)
+		if (IsFrameOrStateActive(Exec))
 		{
-			Exec.CurrentExecutionContext->BindDelegate(Listener, MoveTemp(Delegate));
-			bResult = true;
-		}
-		else if (Exec.ActiveFrames.Num() > 0)
-		{
-			FStateTreeStrongTaskRef TaskPin = Task.Pin();
-			const FStateTreeTaskBase* TaskPtr = TaskPin.GetTask();
-			TStrongObjectPtr<const UStateTree> FrameStateTreePinned = FrameStateTree.Pin();
-			if (TaskPtr != nullptr && FrameStateTreePinned.Get() != nullptr && TaskPin.GetStateTree() == FrameStateTreePinned.Get())
+			if (const FStateTreeExecutionFrame* CurrentFrame = Exec.FindActiveFrame(FrameID))
 			{
-				Exec.DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), FrameStateTreePinned.Get(), FrameRootState, CurrentState, TaskPin.GetTaskIndex());
-				bResult = true;
+				const FStateTreeStrongTaskRef TaskPin = Task.Pin();
+				// The user uses a task that is not part of this context (ex: use task from state A inside context constructed from state B)
+				if (ensure(TaskPin.IsValid() && TaskPin.GetStateTree() == CurrentFrame->StateTree))
+				{
+					Exec.DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), FrameID, StateID, TaskPin.GetTaskIndex());
+					bResult = true;
+				}
 			}
 		}
 
@@ -5836,12 +5815,7 @@ bool FStateTreeWeakExecutionContext::UnbindDelegate(const FStateTreeDelegateList
 		StoragePinned->AcquireWriteAccess();
 
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-		if (Exec.CurrentExecutionContext)
-		{
-			Exec.CurrentExecutionContext->UnbindDelegate(Listener);
-			bRemoved = true;
-		}
-		else if (Exec.ActiveFrames.Num() > 0)
+		if (IsFrameOrStateActive(Exec))
 		{
 			Exec.DelegateActiveListeners.Remove(Listener);
 			bRemoved = true;
@@ -5866,31 +5840,33 @@ bool FStateTreeWeakExecutionContext::FinishTask(const FStateTreeWeakTaskRef& Tas
 		//The context may already exist and we want to confirm that we are on the same thread.
 		StoragePinned->AcquireWriteAccess();
 
-		FStateTreeStrongTaskRef TaskPin = Task.Pin();
-		const FStateTreeTaskBase* TaskPtr = TaskPin.GetTask();
-		TStrongObjectPtr<const UStateTree> FrameStateTreePinned = FrameStateTree.Pin();
-		if (TaskPtr != nullptr && FrameStateTreePinned.Get() != nullptr && TaskPin.GetStateTree() == FrameStateTreePinned.Get())
+		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
+		if (IsFrameOrStateActive(Exec))
 		{
-			FStateTreeDelayedFinishedTask CompletedTask{
-				.FrameStateTree = FObjectKey(FrameStateTreePinned.Get()), 
-				.FrameRootState = FrameRootState,
-				.State = CurrentState,
-				.TaskIndex = TaskPin.GetTaskIndex(),
-				.Type = FinishType
-				};
+			FStateTreeStrongTaskRef TaskPin = Task.Pin();
+			const FStateTreeExecutionFrame* ExecutionFrame = Exec.FindActiveFrame(FrameID);
+			if (TaskPin.IsValid() && ExecutionFrame)
+			{
+				const bool bIsSameTree = ExecutionFrame->StateTree == TaskPin.GetStateTree();
+				if (ensureMsgf(bIsSameTree, TEXT("User error. The task is not from the same execution tree")))
+				{
+					const int32 GlobalTaskBeginIndex = ExecutionFrame->StateTree->GlobalTasksBegin;
+					const int32 GlobalTaskEndIndex = ExecutionFrame->StateTree->GlobalTasksBegin + ExecutionFrame->StateTree->GlobalTasksNum;
+					const bool bIsGlobalTask = TaskPin.GetTaskIndex().AsInt32() >= GlobalTaskBeginIndex && TaskPin.GetTaskIndex().AsInt32() < GlobalTaskEndIndex;
+					const UE::StateTree::FDelayedFinishedTask::EReasonType Reason = bIsGlobalTask ? UE::StateTree::FDelayedFinishedTask::EReasonType::GlobalTask : UE::StateTree::FDelayedFinishedTask::EReasonType::StateTask;
+					UE::StateTree::FDelayedFinishedTask CompletedTask{
+						.FrameID = FrameID,
+						.StateID = StateID,
+						.TaskIndex = TaskPin.GetTaskIndex(),
+						.Type = FinishType,
+						.Reason = Reason
+					};
 
-			FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-			if (Exec.CurrentExecutionContext)
-			{
-				Exec.CurrentExecutionContext->FinishTask(CompletedTask, FinishType);
-				bCompleted = true;
-			}
-			else
-			{
-				// Confirm that the task if from the correct state.
-				Exec.DelayedFinishedTasks.Add(CompletedTask);
-				ScheduleNextTick(OwnerPinned.Get(), StateTreePinned.Get(), *StoragePinned);
-				bCompleted = true;
+					// Confirm that the task if from the correct state.
+					Exec.DelayedFinishedTasks.Add(CompletedTask);
+					ScheduleNextTick(OwnerPinned.Get(), StateTreePinned.Get(), *StoragePinned);
+					bCompleted = true;
+				}
 			}
 		}
 
@@ -5917,11 +5893,7 @@ bool FStateTreeWeakExecutionContext::UpdateScheduledTickRequest(UE::StateTree::F
 		bCompleted = true;
 
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-		if (Exec.CurrentExecutionContext)
-		{
-			Exec.CurrentExecutionContext->UpdateScheduledTickRequest(Handle, ScheduledTick);
-		}
-		else
+		if (IsFrameOrStateActive(Exec))
 		{
 			if (Exec.UpdateScheduledTickRequest(Handle, ScheduledTick))
 			{
@@ -5942,6 +5914,22 @@ void FStateTreeWeakExecutionContext::ScheduleNextTick(TNotNull<UObject*> Owner, 
 	{
 		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(*Owner, *RootStateTree, Storage));
 	}
+}
+
+bool FStateTreeWeakExecutionContext::IsFrameOrStateActive(const FStateTreeExecutionState& Exec) const
+{
+	if (!FrameID.IsValid())
+	{
+		return true;
+	}
+
+	const FStateTreeExecutionFrame* CurrentFrame = Exec.FindActiveFrame(FrameID);
+	if (CurrentFrame == nullptr)
+	{
+		return false;
+	}
+
+	return StateID.IsValid() ? CurrentFrame->ActiveStates.Contains(StateID) : true;
 }
 
 #undef STATETREE_LOG

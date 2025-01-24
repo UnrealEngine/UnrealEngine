@@ -424,9 +424,37 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 		for (int32 Index = (int32)NumStates - 1; Index >= 0; Index--)
 		{
 			if (States[Index] == StateHandle)
+			{
 				return Index;
+			}
 		}
 		return INDEX_NONE;
+	}
+	
+	/** Returns index of a state, searching in reverse order. */
+	int32 IndexOfReverse(const UE::StateTree::FActiveStateID StateId) const
+	{
+		for (int32 Index = (int32)NumStates - 1; Index >= 0; Index--)
+		{
+			if (StateIDs[Index] == StateId)
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+	
+	/** Returns true if the state id is inside the container. */
+	bool Contains(const UE::StateTree::FActiveStateID StateId) const
+	{
+		for (int32 Index = (int32)NumStates - 1; Index >= 0; Index--)
+		{
+			if (StateIDs[Index] == StateId)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 	
 	/** Returns last state in the array, or invalid state if the array is empty. */
@@ -617,20 +645,32 @@ struct STATETREEMODULE_API FStateTreeTransitionDelayedState
 };
 
 
-/** Describes a finished task waiting to be processed by an execution context. */
-struct FStateTreeDelayedFinishedTask
+namespace UE::StateTree
 {
-	/** Tree that identifies the active frame. */
-	FObjectKey FrameStateTree;
-	/** State that identifies the active frame. */
-	FStateTreeStateHandle FrameRootState = FStateTreeStateHandle::Invalid;
-	/** State that contains the finished task. Invalid if the task is global. */
-	FStateTreeStateHandle State = FStateTreeStateHandle::Invalid;
-	/** Task that finished and need to be processed. */
+/** Describes a finished task waiting to be processed by an execution context. */
+struct FDelayedFinishedTask
+{
+	enum class EReasonType : uint8
+	{
+		/** A global task finished. The FrameID and TaskIndex are valid. */
+		GlobalTask,
+		/** A task inside a state finished. The FrameID, StateID and TaskIndex are valid. */
+		StateTask,
+		/** An internal transition finish the state. The FrameID and StateID are valid. */
+		InternalTransition,
+	};
+	/** Frame ID that identifies 1the active frame. */
+	FActiveFrameID FrameID;
+	/** State ID that contains the finished task. */
+	FActiveStateID StateID;
+	/** Task that is finished and needs to be processed. */
 	FStateTreeIndex16 TaskIndex = FStateTreeIndex16::Invalid;
 	/** The result of the finished task. */
 	EStateTreeFinishTaskType Type = EStateTreeFinishTaskType::Failed;
+	/** The reason of the finished task. */
+	EReasonType Reason = EReasonType::GlobalTask;
 };
+} //namespace UE::StateTree
 
 
 /*
@@ -716,13 +756,16 @@ struct FStateTreeDelegateActiveListeners
 	STATETREEMODULE_API ~FStateTreeDelegateActiveListeners();
 
 	/** Adds a delegate bound in the editor to the list. Safe to be called during broadcasting.*/
-	STATETREEMODULE_API void Add(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+	STATETREEMODULE_API void Add(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate, UE::StateTree::FActiveFrameID FrameID, UE::StateTree::FActiveStateID StateID, FStateTreeIndex16 OwningNodeIndex);
 
 	/** Removes a delegate bound in the editor from the list. Safe to be called during broadcasting. */
 	STATETREEMODULE_API void Remove(const FStateTreeDelegateListener& Listener);
 
 	/** Removes the listener by predicate. */
-	STATETREEMODULE_API void RemoveByPredicate(TFunctionRef<bool(FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)> Predicate);
+	STATETREEMODULE_API void RemoveAll(UE::StateTree::FActiveFrameID FrameID);
+
+	/** Removes the listener that match. */
+	STATETREEMODULE_API void RemoveAll(UE::StateTree::FActiveStateID StateID);
 
 	/** Broadcasts the listener by predicate. */
 	STATETREEMODULE_API void BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher, const FStateTreeExecutionState& Exec);
@@ -733,7 +776,7 @@ private:
 	struct FActiveListener
 	{
 		FActiveListener() = default;
-		FActiveListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+		FActiveListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate InDelegate, UE::StateTree::FActiveFrameID FrameID, UE::StateTree::FActiveStateID StateID, FStateTreeIndex16 OwningNodeIndex);
 
 		bool IsValid() const
 		{
@@ -742,12 +785,9 @@ private:
 
 		FStateTreeDelegateListener Listener;
 		FSimpleDelegate Delegate;
-
-		FStateTreeStateHandle OwningState = FStateTreeStateHandle::Invalid;
+		UE::StateTree::FActiveFrameID FrameID;
+		UE::StateTree::FActiveStateID StateID;
 		FStateTreeIndex16 OwningNodeIndex = FStateTreeIndex16::Invalid;
-
-		FObjectKey FrameStateTree;
-		FStateTreeStateHandle FrameRootState;
 	};
 
 	TArray<FActiveListener> Listeners;
@@ -856,6 +896,15 @@ public:
 		return Result;
 	}
 
+	/** @return the active frame that matches the unique frame ID. */
+	const FStateTreeExecutionFrame* FindActiveFrame(UE::StateTree::FActiveFrameID FrameID) const;
+
+	/** @return the active frame that matches the unique frame ID. */
+	FStateTreeExecutionFrame* FindActiveFrame(UE::StateTree::FActiveFrameID FrameID);
+
+	/** @return the active frame index that matches the unique frame ID. */
+	int32 IndexOfActiveFrame(UE::StateTree::FActiveFrameID FrameID) const;
+
 	/** @return whether it contains any shcedule tick requests. */
 	bool HasScheduledTickRequests() const
 	{
@@ -890,7 +939,7 @@ public:
 	TArray<FStateTreeTransitionDelayedState> DelayedTransitions;
 
 	/** Pending finished tasks that need processing. */
-	TArray<FStateTreeDelayedFinishedTask> DelayedFinishedTasks;
+	TArray<UE::StateTree::FDelayedFinishedTask> DelayedFinishedTasks;
 
 	/** Used by state tree random-based operations. */
 	UPROPERTY()
@@ -920,9 +969,6 @@ public:
 	/** Optional extension for the execution context. */
 	UPROPERTY(Transient)
 	TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
-
-	/** The current context used to operate on the instance. */
-	FStateTreeExecutionContext* CurrentExecutionContext = nullptr;
 
 	/** The index of the task that failed during enter state. Exit state uses it to call ExitState() symmetrically. */
 	UPROPERTY()
@@ -965,6 +1011,9 @@ public:
 	UE_DEPRECATED(5.6, "Use DelayedCompletedTasks for trigerring completion transitions.")
 	UPROPERTY()
 	FStateTreeStateHandle CompletedStateHandle = FStateTreeStateHandle::Invalid;
+
+	UE_DEPRECATED(5.6, "CurrentExecutionContext is not needed anymore. Use FrameID and StateID.")
+	FStateTreeExecutionContext* CurrentExecutionContext = nullptr;
 #endif //WITH_EDITORONLY_DATA
 };
 

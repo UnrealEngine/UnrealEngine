@@ -584,7 +584,7 @@ public:
 	 * If called during tick processing, then the state completes immediately.
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
-	void FinishTask(const FStateTreeDelayedFinishedTask& Task, EStateTreeFinishTaskType FinishType);
+	void FinishTask(const UE::StateTree::FDelayedFinishedTask& Task, EStateTreeFinishTaskType FinishType);
 
 	/** @return data view of the specified handle relative to given frame. */
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
@@ -697,14 +697,6 @@ protected:
 	void ExitState(const FStateTreeTransitionResult& Transition);
 
 	/**
-	 * Removes all delegate listeners of deactivated frames and states.
-	 * @param ChangedFrame The frame where the change of the state took place.
-	 * @param ChangedState First state in ChangedFrame that became inactive.
-	 * @param DeactivatedFrames Frames that were entirely deactivated.
-	 */
-	void RemoveDeactivatedDelegateListeners(const FStateTreeExecutionFrame* ChangedFrame, FStateTreeStateHandle ChangedState, TConstArrayView<FStateTreeExecutionFrame> DeactivatedFrames);
-
-	/**
 	 * Removes all delegate listeners.
 	 */
 	void RemoveAllDelegateListeners();
@@ -801,7 +793,10 @@ protected:
 	bool TriggerTransitions();
 
 	/** Adds a task to the finished and delayed list. */
-	void FinishTaskInternal(int32 ActiveFrameIndex, int32 ActiveStateIndex, int32 TaskIndex, EStateTreeRunStatus RunStatus);
+	void FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType Reason, UE::StateTree::FActiveFrameID ActiveFrameID, UE::StateTree::FActiveStateID ActiveStateID, int32 TaskIndex, EStateTreeRunStatus RunStatus);
+
+	/** Confirms that the frame and state ID are valid and the task index is correct. */
+	bool IsDelayedFinishedTaskValid(const UE::StateTree::FDelayedFinishedTask& Task) const;
 
 	/**
 	 * Removes stale entries and fills the completed states list.
@@ -813,7 +808,7 @@ protected:
 	 * Adds uniquely the task to the finished.
 	 * Adds the task to the delayed list. The delayed list may contains duplicate. They will be filtered with UpdateCompletedStateList when ticked.
 	 */
-	void AddUniqueCompletedStateList(int32 ActiveFrameIndex, int32 ActiveStateIndex, const FStateTreeDelayedFinishedTask& DelayedFinisedTask);
+	void AddUniqueCompletedStateList(const UE::StateTree::FDelayedFinishedTask& DelayedFinisedTask);
 
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
 	EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
@@ -951,12 +946,9 @@ protected:
 	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
 
 	/** Helper struct to store the resolved FStateTreeExecutionState::FCompletedState */
-	struct FCompletedState
+	struct FCompletedState : UE::StateTree::FDelayedFinishedTask
 	{
-		int32 ActiveFrameIndex = INDEX_NONE;
-		int32 ActiveStateIndex = INDEX_NONE;
 		EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
-		FStateTreeDelayedFinishedTask DelayedTask;
 	};
 
 	/**
@@ -977,17 +969,6 @@ protected:
 
 	/** Pointer to the shared instance data of the current frame we're processing.  */
 	FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage = nullptr;
-
-	/** Helper struct to track currently execution context. */
-	struct FCurrentlyExecutionContextScope
-	{
-		FCurrentlyExecutionContextScope(FStateTreeExecutionContext& InContext);
-		~FCurrentlyExecutionContextScope();
-
-	private:
-		FStateTreeExecutionContext& CurrentContext;
-		FStateTreeExecutionContext* PreviousExecutionContext;
-	};
 
 	/** Helper struct to track currently processed frame. */
 	struct FCurrentlyProcessedFrameScope
@@ -1026,7 +1007,7 @@ protected:
 
 	private:
 		FStateTreeExecutionContext& Context;
-		FStateTreeStateHandle SavedState = FStateTreeStateHandle::Invalid; 
+		FStateTreeStateHandle SavedState = FStateTreeStateHandle::Invalid;
 	};
 
 	/** Current event we're processing in transition, or invalid if not applicable. */
@@ -1242,13 +1223,12 @@ public:
 
 private:
 	static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
+	bool IsFrameOrStateActive(const FStateTreeExecutionState& Exec) const;
 
 	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<const UStateTree> StateTree;
 	TWeakPtr<FStateTreeInstanceStorage> Storage;
 
-	// This will be replace by StatePath
-	TWeakObjectPtr<const UStateTree> FrameStateTree;
-	FStateTreeStateHandle FrameRootState = FStateTreeStateHandle::Invalid;
-	FStateTreeStateHandle CurrentState = FStateTreeStateHandle::Invalid;
+	UE::StateTree::FActiveFrameID FrameID;
+	UE::StateTree::FActiveStateID StateID;
 };

@@ -122,6 +122,30 @@ UE::StateTree::FActiveStatePath FStateTreeExecutionState::GetActiveStatePath() c
 	return UE::StateTree::FActiveStatePath(ActiveFrames[0].StateTree, MoveTemp(Elements));
 }
 
+const FStateTreeExecutionFrame* FStateTreeExecutionState::FindActiveFrame(UE::StateTree::FActiveFrameID FrameID) const
+{
+	return ActiveFrames.FindByPredicate([FrameID](const FStateTreeExecutionFrame& Other)
+		{
+			return Other.FrameID == FrameID;
+		});
+}
+
+FStateTreeExecutionFrame* FStateTreeExecutionState::FindActiveFrame(UE::StateTree::FActiveFrameID FrameID)
+{
+	return ActiveFrames.FindByPredicate([FrameID](const FStateTreeExecutionFrame& Other)
+		{
+			return Other.FrameID == FrameID;
+		});
+}
+
+int32 FStateTreeExecutionState::IndexOfActiveFrame(UE::StateTree::FActiveFrameID FrameID) const
+{
+	return ActiveFrames.IndexOfByPredicate([FrameID](const FStateTreeExecutionFrame& Other)
+		{
+			return Other.FrameID == FrameID;
+		});
+}
+
 UE::StateTree::FScheduledTickHandle FStateTreeExecutionState::AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick)
 {
 	UE::StateTree::FScheduledTickHandle Result = UE::StateTree::FScheduledTickHandle::GenerateNewHandle();
@@ -296,13 +320,12 @@ UE::StateTree::FScheduledTickHandle UE::StateTree::FScheduledTickHandle::Generat
 //----------------------------------------------------------------------//
 // FStateTreeDelegateActiveListeners
 //----------------------------------------------------------------------//
-FStateTreeDelegateActiveListeners::FActiveListener::FActiveListener(const FStateTreeDelegateListener& InListener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> InFrameStateTree, FStateTreeStateHandle InFrameRootState, FStateTreeStateHandle InOwningState, FStateTreeIndex16 InOwningNodeIndex)
+FStateTreeDelegateActiveListeners::FActiveListener::FActiveListener(const FStateTreeDelegateListener& InListener, FSimpleDelegate InDelegate, UE::StateTree::FActiveFrameID InFrameID, UE::StateTree::FActiveStateID InStateID, FStateTreeIndex16 InOwningNodeIndex)
 	: Listener(InListener)
 	, Delegate(MoveTemp(InDelegate))
-	, OwningState(InOwningState)
+	, FrameID(InFrameID)
+	, StateID(InStateID)
 	, OwningNodeIndex(InOwningNodeIndex)
-	, FrameStateTree(InFrameStateTree)
-	, FrameRootState(InFrameRootState)
 {}
 
 FStateTreeDelegateActiveListeners::~FStateTreeDelegateActiveListeners()
@@ -310,11 +333,11 @@ FStateTreeDelegateActiveListeners::~FStateTreeDelegateActiveListeners()
 	check(BroadcastingLockCount == 0);
 }
 
-void FStateTreeDelegateActiveListeners::Add(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex)
+void FStateTreeDelegateActiveListeners::Add(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate, UE::StateTree::FActiveFrameID InFrameID, UE::StateTree::FActiveStateID InStateID, FStateTreeIndex16 OwningNodeIndex)
 {
 	check(Listener.IsValid());
 	Remove(Listener);
-	Listeners.Emplace(Listener, MoveTemp(Delegate), FrameStateTree, FrameRootState, OwningState, OwningNodeIndex);
+	Listeners.Emplace(Listener, MoveTemp(Delegate), InFrameID, InStateID, OwningNodeIndex);
 }
 
 void FStateTreeDelegateActiveListeners::Remove(const FStateTreeDelegateListener& Listener)
@@ -342,12 +365,21 @@ void FStateTreeDelegateActiveListeners::Remove(const FStateTreeDelegateListener&
 	}
 }
 
-void FStateTreeDelegateActiveListeners::RemoveByPredicate(TFunctionRef<bool(FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)> Predicate)
+void FStateTreeDelegateActiveListeners::RemoveAll(UE::StateTree::FActiveFrameID FrameID)
 {
 	check(BroadcastingLockCount == 0);
-	Listeners.RemoveAllSwap([&](const FActiveListener& Listener)
+	Listeners.RemoveAllSwap([FrameID](const FActiveListener& Listener)
 		{
-			return Predicate(Listener.OwningState, Listener.OwningNodeIndex, CastChecked<const UStateTree>(Listener.FrameStateTree.ResolveObjectPtr()), Listener.FrameRootState);
+			return Listener.FrameID == FrameID;
+		});
+}
+
+void FStateTreeDelegateActiveListeners::RemoveAll(UE::StateTree::FActiveStateID StateID)
+{
+	check(BroadcastingLockCount == 0);
+	Listeners.RemoveAllSwap([StateID](const FActiveListener& Listener)
+		{
+			return Listener.StateID == StateID;
 		});
 }
 
@@ -360,18 +392,17 @@ void FStateTreeDelegateActiveListeners::BroadcastDelegate(const FStateTreeDelega
 	const int32 NumListeners = Listeners.Num();
 	for (int32 Index = 0; Index < NumListeners; ++Index)
 	{
-		FActiveListener& Listener = Listeners[Index];
-		if (Listener.Listener.GetDispatcher() == Dispatcher
-			&& Listener.OwningNodeIndex.Get() <= Exec.EnterStateFailedTaskIndex.Get()
-			&& Listener.OwningNodeIndex.Get() < Exec.LastExitedNodeIndex.Get())
+		FActiveListener& ActiveListener = Listeners[Index];
+		if (ActiveListener.Listener.GetDispatcher() == Dispatcher
+			&& ActiveListener.OwningNodeIndex.Get() <= Exec.EnterStateFailedTaskIndex.Get()
+			&& ActiveListener.OwningNodeIndex.Get() < Exec.LastExitedNodeIndex.Get())
 		{
-			if (Exec.ActiveFrames.ContainsByPredicate(
-				[&Listener](const FStateTreeExecutionFrame& Other)
-				{
-					return Other.RootState == Listener.FrameRootState && FObjectKey(Other.StateTree) == Listener.FrameStateTree;
-				}))
+			if (const FStateTreeExecutionFrame* ExectionFrame = Exec.FindActiveFrame(ActiveListener.FrameID))
 			{
-				Listener.Delegate.ExecuteIfBound();
+				if (!ActiveListener.StateID.IsValid() || ExectionFrame->ActiveStates.Contains(ActiveListener.StateID))
+				{
+					ActiveListener.Delegate.ExecuteIfBound();
+				}
 			}
 		}
 	}

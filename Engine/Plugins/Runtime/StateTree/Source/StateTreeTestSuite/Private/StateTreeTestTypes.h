@@ -233,6 +233,12 @@ struct FTestTask_PrintValueInstanceData
 	
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	TArray<int32> ArrayValue;
+	
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	EStateTreeRunStatus EnterStateRunStatus = EStateTreeRunStatus::Running;
+	
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	EStateTreeRunStatus TickRunStatus = EStateTreeRunStatus::Running;
 
 	FString GetArrayDescription() const
 	{
@@ -276,7 +282,11 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name,  FString::Printf(TEXT("EnterState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState:%s"), *InstanceData.GetArrayDescription()));
-		return EStateTreeRunStatus::Running;
+		if (CustomEnterStateFunc)
+		{
+			CustomEnterStateFunc(Context, this);
+		}
+		return InstanceData.EnterStateRunStatus;
 	}
 
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
@@ -285,6 +295,10 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name,  FString::Printf(TEXT("ExitState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("ExitState:%s"), *InstanceData.GetArrayDescription()));
+		if (CustomExitStateFunc)
+		{
+			CustomExitStateFunc(Context, this);
+		}
 	}
 
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
@@ -293,8 +307,11 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name,  FString::Printf(TEXT("Tick%d"), InstanceData.Value));
 		TestLog.Log(Name,  FString::Printf(TEXT("Tick:%s"), *InstanceData.GetArrayDescription()));
-		
-		return EStateTreeRunStatus::Running;
+		if (CustomTickFunc)
+		{
+			CustomTickFunc(Context, this);
+		}
+		return InstanceData.TickRunStatus;
 	}
 
 	virtual void TriggerTransitions(FStateTreeExecutionContext& Context) const override
@@ -312,6 +329,9 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	}
 	
 	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
+	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomEnterStateFunc;
+	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomExitStateFunc;
+	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomTickFunc;
 };
 
 USTRUCT()
@@ -569,8 +589,11 @@ struct FStateTreeTestCondition : public FStateTreeConditionCommonBase
 	{
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		InstanceData.GlobalCounter.fetch_add(InstanceData.Count);
-		return true;
+		return bTestConditionResult;
 	}
+
+	UPROPERTY()
+	bool bTestConditionResult = true;
 };
 
 struct FStateTreeTestRunContext

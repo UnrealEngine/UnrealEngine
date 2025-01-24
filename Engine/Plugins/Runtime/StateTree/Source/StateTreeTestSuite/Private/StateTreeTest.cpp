@@ -1607,6 +1607,179 @@ struct FStateTreeTest_DeferredStop_ExitTask : FStateTreeTest_DeferredStop
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_ExitTask, "System.StateTree.DeferredStop.ExitTask");
 
+struct FStateTreeTest_FinishTasks : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		/*
+		 - RootA
+			- StateA -> StateB
+			- StateB -> StateA
+		 */
+		UStateTreeState& RootA = EditorData.AddSubTree(FName(TEXT("RootA")));
+		UStateTreeState& StateA = RootA.AddChildState(FName(TEXT("StateA")));
+		UStateTreeState& StateB = RootA.AddChildState(FName(TEXT("StateB")));
+
+		StateA.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateB);
+		StateB.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateA);
+		
+		TStateTreeEditorNode<FStateTreeTestCondition>& BoolCondB = StateB.AddEnterCondition<FStateTreeTestCondition>();
+		BoolCondB.GetNode().bTestConditionResult = false;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& StateATask = StateA.AddTask<FTestTask_PrintValue>("StateATaskA");
+		StateATask.GetInstanceData().Value = 101;
+		StateATask.GetNode().CustomTickFunc = [](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+			{
+				Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+				FTestTask_PrintValue::FInstanceDataType& InstanceData = Context.GetInstanceData(*Task);
+				++InstanceData.Value;
+			};
+
+		// Test one finish
+		{
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE("StateTree should get compiled", bResult);
+			}
+			{
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+				// Start and enter state
+				Status = Exec.Start();
+
+				AITEST_TRUE("StateTree Active States should be in RootA/StateA",
+					Exec.ExpectInActiveStates(RootA.Name, StateA.Name));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+
+				// One FinishTask, it should loop to StateA
+				Status = Exec.Tick(0.1f);
+				AITEST_TRUE("StateTree Active States should be in RootA/StateA",
+					Exec.ExpectInActiveStates(RootA.Name, StateA.Name));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				AITEST_TRUE("Expect the output tasks", Exec.Expect("StateATaskA", TEXT("Tick101"))
+					.Then("StateATaskA", TEXT("Exitstate102"))
+					//@TODO: instance data should be reset
+					//.Then("StateATaskA", TEXT("EnterState101"))
+					);
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+		// Test two finish
+		{
+			{
+				StateATask.GetNode().CustomTickFunc = [](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+					{
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+						FTestTask_PrintValue::FInstanceDataType& InstanceData = Context.GetInstanceData(*Task);
+						++InstanceData.Value;
+					};
+
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE("StateTree should get compiled", bResult);
+			}
+			{
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+				// Start and enter state
+				Status = Exec.Start();
+
+				AITEST_TRUE("StateTree Active States should be in RootA/StateA",
+					Exec.ExpectInActiveStates(RootA.Name, StateA.Name));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+
+				// One FinishTask, it should loop to StateA
+				Status = Exec.Tick(0.1f);
+				AITEST_TRUE("StateTree Active States should be in RootA/StateA",
+					Exec.ExpectInActiveStates(RootA.Name, StateA.Name));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				AITEST_TRUE("Expect the output tasks", Exec.Expect("StateATaskA", TEXT("Tick101"))
+					.Then("StateATaskA", TEXT("Exitstate102"))
+					//@TODO: instance data should be reset
+					//.Then("StateATaskA", TEXT("EnterState101"))
+				);
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+		// Test finish in exit state
+		{
+			{
+				StateATask.GetNode().CustomTickFunc = [](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+					{
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+						FTestTask_PrintValue::FInstanceDataType& InstanceData = Context.GetInstanceData(*Task);
+						++InstanceData.Value;
+					};
+				StateATask.GetNode().CustomExitStateFunc = [](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+					{
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+						FTestTask_PrintValue::FInstanceDataType& InstanceData = Context.GetInstanceData(*Task);
+						++InstanceData.Value;
+					};
+
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE("StateTree should get compiled", bResult);
+			}
+			{
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+				// Start and enter state
+				Status = Exec.Start();
+
+				AITEST_TRUE("StateTree Active States should be in RootA/StateA",
+					Exec.ExpectInActiveStates(RootA.Name, StateA.Name));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+
+				// One FinishTask in exit but should not close StateA again. It should loop to StateA
+				Status = Exec.Tick(0.1f);
+				AITEST_TRUE("StateTree Active States should be in RootA/StateA",
+					Exec.ExpectInActiveStates(RootA.Name, StateA.Name));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				AITEST_TRUE("Expect the output tasks", Exec.Expect("StateATaskA", TEXT("Tick101"))
+					.Then("StateATaskA", TEXT("ExitState102"))
+					//@TODO: instance data should be reset
+					//.Then("StateATaskA", TEXT("EnterState101"))
+				);
+				AITEST_FALSE("Expect the output tasks", Exec.Expect("StateATaskA", TEXT("ExitState103")));
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_FinishTasks, "System.StateTree.FinishTask");
+
 
 // Test nested tree overrides
 struct FStateTreeTest_NestedOverride : FStateTreeTestBase
