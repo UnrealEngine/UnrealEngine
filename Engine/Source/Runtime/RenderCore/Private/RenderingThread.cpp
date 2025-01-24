@@ -1837,6 +1837,7 @@ inline bool HasBitsSet(const FRenderCommandPipeBitArray& Bits)
 namespace UE::RenderCommandPipe
 {
 	static thread_local FRenderCommandPipe* ReplayingPipe = nullptr;
+	static FStopRecordingDelegate StopRecordingDelegate;
 
 	void Initialize()
 	{
@@ -1870,17 +1871,26 @@ namespace UE::RenderCommandPipe
 
 	FRenderCommandPipeBitArray StopRecording()
 	{
-		return GRenderCommandPipeRegistry.StopRecording();
+		FRenderCommandPipeBitArray PipeBits = GRenderCommandPipeRegistry.StopRecording();
+		GetStopRecordingDelegate().Broadcast(PipeBits);
+		return PipeBits;
 	}
 
 	FRenderCommandPipeBitArray StopRecording(TConstArrayView<FRenderCommandPipe*> Pipes)
 	{
-		return GRenderCommandPipeRegistry.StopRecording(Pipes);
+		FRenderCommandPipeBitArray PipeBits = GRenderCommandPipeRegistry.StopRecording(Pipes);
+		GetStopRecordingDelegate().Broadcast(PipeBits);
+		return PipeBits;
 	}
 
 	TConstArrayView<FRenderCommandPipe*> GetPipes()
 	{
 		return GRenderCommandPipeRegistry.GetPipes();
+	}
+
+	FStopRecordingDelegate& GetStopRecordingDelegate()
+	{
+		return StopRecordingDelegate;
 	}
 
 	FSyncScope::FSyncScope()

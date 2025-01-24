@@ -308,6 +308,10 @@ namespace UE::RenderCommandPipe
 	// Returns the list of all registered pipes.
 	extern TConstArrayView<FRenderCommandPipe*> GetPipes();
 
+	// A delegate to receive events at sync points when recording is stopped. Input is a bit array of pipes that were stopped.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FStopRecordingDelegate, const FRenderCommandPipeBitArray&);
+	extern RENDERCORE_API FStopRecordingDelegate& GetStopRecordingDelegate();
+
 	// [Game Thread] Stops render command pipe recording during the duration of the scope and restarts recording once the scope is complete.
 	class RENDERCORE_API FSyncScope
 	{
