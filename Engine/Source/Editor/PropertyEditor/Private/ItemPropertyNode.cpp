@@ -126,6 +126,7 @@ TSharedPtr<FPropertyNode>& FItemPropertyNode::GetOrCreateOptionalValueNode(void)
 					InitParams.bCreateDisableEditOnInstanceNodes = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
 
 					OptionalValueNode->InitNode(InitParams);
+					AddChildNode(OptionalValueNode);
 				}
 			}
 		}
