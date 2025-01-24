@@ -910,7 +910,7 @@ FTextureRHIRef FD3D12DynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 Si
 	const D3D12_RESOURCE_STATES InitialState = D3D12_RESOURCE_STATE_COMMON;
 
 #if !PLATFORM_WINDOWS
-	FRWScopeLock ReadLock(GetID3D12XboxCommonDynamicRHI()->GetRHISuspendedLock(), SLT_ReadOnly);
+	FRWScopeLock ReadLock(*RHIGetSuspendedLock(), SLT_ReadOnly);
 #endif
 
 	FD3D12Adapter* Adapter = &GetAdapter();
