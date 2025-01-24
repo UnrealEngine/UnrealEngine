@@ -733,7 +733,14 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 				NotificationChannel Channel = notificationManager.getNotificationChannel(Description.NotificationChannelID);
 				if (Channel == null)
 				{
-					Channel = new NotificationChannel(Description.NotificationChannelID, Description.NotificationChannelName, Description.NotificationChannelImportance);
+					String ChannelName = Description.NotificationChannelName;
+					if (ChannelName.equals("ue-downloadworker-channel"))
+					{
+						// check for an override for default channel name
+						ChannelName = com.epicgames.unreal.LocalNotificationReceiver.getLocalizedResource(context, "UEBackgroundChannel", ChannelName);
+					}
+					
+					Channel = new NotificationChannel(Description.NotificationChannelID, ChannelName, Description.NotificationChannelImportance);
 					notificationManager.createNotificationChannel(Channel);
 				}
 			}
