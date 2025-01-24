@@ -25,7 +25,7 @@ enum class EAudioProcessingMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANCORETECHLIB_API FFrameAnimationData
+struct METAHUMANCORETECH_API FFrameAnimationData
 {
 	GENERATED_BODY()
 
