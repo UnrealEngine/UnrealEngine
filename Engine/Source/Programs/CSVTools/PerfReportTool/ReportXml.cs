@@ -177,7 +177,7 @@ namespace PerfReportTool
 			baseXmlDirectory = baseDirectory;
 
 			// Read the report type XML
-			reportTypeXmlFilename = Path.Combine(baseDirectory, "reportTypes.xml");
+			reportTypeXmlFilename = Path.Combine(baseDirectory, "ReportTypes.xml");
 			if (reportXMLFilenameIn.Length > 0)
 			{
 				reportTypeXmlFilename = IsAbsolutePath(reportXMLFilenameIn) ? reportXMLFilenameIn : Path.Combine(baseDirectory, reportXMLFilenameIn);
@@ -250,7 +250,7 @@ namespace PerfReportTool
 				}
 				else
 				{
-					graphsXMLFilename = Path.Combine(baseDirectory, "reportGraphs.xml");
+					graphsXMLFilename = Path.Combine(baseDirectory, "ReportGraphs.xml");
 				}
 
 			}
