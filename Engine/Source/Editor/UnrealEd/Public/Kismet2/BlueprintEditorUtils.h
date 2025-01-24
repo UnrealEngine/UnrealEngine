@@ -1974,21 +1974,6 @@ public:
 	 */
 	static UNREALED_API bool HasFunctionBlueprintThreadSafeMetaData(const UFunction* InFunction);
 
-	/**
-	 * Returns true if the given Blueprint is found to contain one or more nodes that are disallowed (restricted) within
-	 * the current editor mode context.
-	 * 
-	 * @param OutRestrictedNodes	(Optional) If non-NULL, will be populated with references to any nodes that are restricted.
-	 */
-	static UNREALED_API bool HasRestrictedNodes(const UBlueprint* BP, TArray<UEdGraphNode*>* OutRestrictedNodes = nullptr);
-
-	/**
-	 * Checks the given Blueprint for any restricted content within the current editor context and sanitizes it away.
-	 * 
-	 * Note: If any restricted content is removed, this will also recompile the Blueprint.
-	 */
-	static UNREALED_API void SanitizeRestrictedContent(UBlueprint* BP);
-
 public:
 	static UNREALED_API bool ShouldOpenWithDataOnlyEditor(const UBlueprint* Blueprint);
 };
