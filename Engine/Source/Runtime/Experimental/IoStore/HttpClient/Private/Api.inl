@@ -251,11 +251,11 @@ const FIoBuffer& FTicketStatus::GetContent() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FTicketStatus::FError FTicketStatus::GetError() const
+const char* FTicketStatus::GetErrorReason() const
 {
 	check(GetId() == EId::Error);
 	const auto* Activity = (FActivity*)this;
-	return FError(Activity->ErrorReason, Activity->StateParam);
+	return Activity->ErrorReason;
 }
 
 

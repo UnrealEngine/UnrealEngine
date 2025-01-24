@@ -182,13 +182,6 @@ class UE_API FTicketStatus
 {
 public:
 	enum class EId : uint8 { Response, Content, Cancelled, Error };
-
-	struct FError
-	{
-		const char*	Reason;
-		int32		Code;
-	};
-
 	EId					GetId() const;
 	UPTRINT				GetParam() const;
 	FTicket				GetTicket() const;
@@ -197,7 +190,7 @@ public:
 	const FIoBuffer&	GetContent() const;			// if GetId() == EId::Content
 	uint32				GetContentLength() const;	//  |
 	const FTicketPerf&	GetPerf() const;			// _|_
-	FError				GetError() const;			// if GetId() == EId::Error
+	const char*			GetErrorReason() const;		// if GetId() == EId::Error
 
 private:
 						FTicketStatus() = delete;

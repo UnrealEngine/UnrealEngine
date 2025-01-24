@@ -3,9 +3,8 @@
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "HAL/PlatformTime.h"
-#include "IO/Http/Client.h"
 #include "IO/IoStoreOnDemand.h"
-#include "Logging/StructuredLog.h"
+#include "IO/Http/Client.h"
 #include "Misc/StringBuilder.h"
 #include "Templates/Function.h"
 
@@ -19,12 +18,7 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 	FConnectionPool::FParams PoolParams;
 	PoolParams.SetHostFromUrl(InUrl);
 	PoolParams.ConnectionCount = 1;
-	
 	FConnectionPool Pool(PoolParams);
-
-	TAnsiStringBuilder<512> ConnectionDesc;
-	Pool.Describe(ConnectionDesc);
-	UE_LOGFMT(LogIas, Log, "Testing endpoint {Url}", ConnectionDesc.ToString());
 
 	TAnsiStringBuilder<256> AnsiPath;
 	if (!InPath.StartsWith(TEXT('/')))
@@ -43,28 +37,11 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 		FRequest Request = Loop.Request("HEAD", AnsiPath, Pool);
 		Loop.Send(MoveTemp(Request), [&](const FTicketStatus& Status)
 			{
-				if (Status.GetId() == FTicketStatus::EId::Error)
-				{
-					FTicketStatus::FError Error = Status.GetError();
-					UE_LOGFMT(LogIas, Warning, "LatencyTest Error: {Url} {ErrorReason} ({ErrorCode})", ConnectionDesc, Error.Reason, Error.Code);
+				if (Status.GetId() != FTicketStatus::EId::Response)
 					return;
-				}
-				else if (Status.GetId() != FTicketStatus::EId::Response)
-				{
-					return;
-				}
 
 				const FResponse& Response = Status.GetResponse();
 				Ok = (Response.GetStatus() == EStatusCodeClass::Successful);
-
-				if (Response.GetStatus() == EStatusCodeClass::Successful)
-				{
-					Ok = true;
-				}
-				else
-				{
-					UE_LOGFMT(LogIas, Warning, "LatencyTest Failed: {Url} HTTP response ({ResponseCode})", ConnectionDesc, Response.GetStatusCode());
-				}
 			});
 
 		uint64 Cycles = FPlatformTime::Cycles64();
@@ -89,6 +66,10 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 
 		Result = int32((int64(Result) * 1000) / Freq);
 	}
+	
+	TAnsiStringBuilder<512> ConnectionDesc;
+	Pool.Describe(ConnectionDesc);
+	UE_LOG(LogIas, Log, TEXT("Testing endpoint %s"), ANSI_TO_TCHAR(ConnectionDesc.ToString()));
 }
 
 void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArrayView<int32> OutResults)

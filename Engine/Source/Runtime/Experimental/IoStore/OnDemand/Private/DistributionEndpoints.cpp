@@ -10,9 +10,9 @@
 #include "IO/Http/Client.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoStoreOnDemand.h"
-#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeRWLock.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/MemoryReader.h"
@@ -61,9 +61,8 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 	{
 		if (Status.GetId() == FTicketStatus::EId::Error)
 		{
-			FTicketStatus::FError Error = Status.GetError();
-			UE_LOGFMT(LogIas, Warning, "ResolveEndpoints Error: {ErrorReason} ({ErrorCode})", Error.Reason, Error.Code);
-			return;
+			const char* ErrorReason = Status.GetErrorReason();
+			UE_LOG(LogIas, Log, TEXT("Resolve endpoint error: '%S'"), ErrorReason);
 		}
 
 		if (Status.GetId() >= FTicketStatus::EId::Cancelled)
@@ -82,7 +81,8 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 		FResponse& Response = Status.GetResponse();
 		if (Response.GetStatus() != EStatusCodeClass::Successful)
 		{
-			UE_LOGFMT(LogIas, Warning, "ResolveEndpoints failed with HTTP response {ResponseCode}", Response.GetStatusCode());
+			uint32 StatusCode = Response.GetStatusCode();
+			UE_LOG(LogIas, Log, TEXT("Resolve HTTP status code: '%d'"), StatusCode);
 			return;
 		}
 

@@ -253,15 +253,15 @@ void FHttpClient::IssueRequest(FRequestParams&& Params)
 				}
 				else
 				{
-					LogHttpResult(*GetEndpointUrl(Params.Endpoint), *Params.Url, StatusCode, DurationMs, 0, Params.Range.GetOffset(), Status.GetError().Reason);
-					Params.Callback(FIoStatus(EIoErrorCode::ReadError, FString(Status.GetError().Reason)), DurationMs);
+					LogHttpResult(*GetEndpointUrl(Params.Endpoint), *Params.Url, StatusCode, DurationMs, 0, Params.Range.GetOffset(), Status.GetErrorReason());
+					Params.Callback(FIoStatus(EIoErrorCode::ReadError, FString(Status.GetErrorReason())), DurationMs);
 				}
 				break;
 			}
 			default:
 			{
 				LogHttpResult(*GetEndpointUrl(Params.Endpoint), *Params.Url, StatusCode, DurationMs, 0, Params.Range.GetOffset(), "cancelled");
-				Params.Callback(FIoStatus(EIoErrorCode::Cancelled, FString(Status.GetError().Reason)), DurationMs);
+				Params.Callback(FIoStatus(EIoErrorCode::Cancelled, FString(Status.GetErrorReason())), DurationMs);
 				break;
 			}
 			}
@@ -357,7 +357,7 @@ TIoStatusOr<FIoBuffer> FHttpClient::Get(FAnsiStringView Url, uint32 RetryCount, 
 
 			if (Status.GetId() == FTicketStatus::EId::Error)
 			{
-				Reason << Status.GetError().Reason;
+				Reason << FString(Status.GetErrorReason());
 			}
 		});
 
@@ -526,7 +526,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 
 					if (bError)
 					{
-						Response.Reason = TicketStatus.GetError().Reason;
+						Response.Reason = FString(TicketStatus.GetErrorReason());
 					}
 					else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
 					{

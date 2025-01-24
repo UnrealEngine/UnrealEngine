@@ -529,7 +529,7 @@ static void ChunkedTest(const ANSICHAR* TestHost)
 			return;
 		}
 
-		FAnsiStringView Reason = Status.GetError().Reason;
+		FAnsiStringView Reason = Status.GetErrorReason();
 		ErrorMarks |= Reason.Contains("ERRTRAIL",   ESearchCase::CaseSensitive) ? 1 : 0;
 		ErrorMarks |= Reason.Contains("ERRNOCHUNK", ESearchCase::CaseSensitive) ? 2 : 0;
 	};
@@ -742,7 +742,7 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 
 			check(Status.GetId() == FTicketStatus::EId::Error);
 
-			const char* Reason = Status.GetError().Reason;
+			const char* Reason = Status.GetErrorReason();
 			bool IsFailTimeout = (FCStringAnsi::Strstr(Reason, "FailTimeout") != nullptr);
 			check(IsFailTimeout == bExpectFailTimeout);
 		};
