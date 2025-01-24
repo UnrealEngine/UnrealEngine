@@ -622,7 +622,7 @@ void FTedsAssetData::OnAssetRenamed(const FAssetData& InAsset, const FString& In
 		}
 
 		Database.AddColumn<FUpdatedPathTag>(Row);
-		Database.ReindexRow(OldAssetHash, NewAssetHash, Row);
+		Database.Reindex(OldAssetHash, NewAssetHash);
 	}
 }
 

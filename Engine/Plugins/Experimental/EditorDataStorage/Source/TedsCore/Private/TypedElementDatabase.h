@@ -25,7 +25,7 @@ namespace UE::Editor::DataStorage
 } // namespace UE::Editor::DataStorage
 
 UCLASS()
-class TEDSCORE_API UEditorDataStorage
+class TEDSCORE_API UEditorDataStorage final
 	: public UObject
 	, public IEditorDataStorageProvider
 {
@@ -112,8 +112,14 @@ public:
 	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles,
 		RowCreationCallbackRef OnCreated) override;
 	virtual void RemoveRow(RowHandle Row) override;
+	virtual void BatchRemoveRows(TConstArrayView<RowHandle> Rows) override;
+	virtual void RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns) override;
 	virtual bool IsRowAvailable(RowHandle Row) const override;
 	virtual bool IsRowAssigned(RowHandle Row) const override;
+	/** Same as IsRowAvailable, but doesn't check if the data storage has been initialized. */
+	bool IsRowAvailableUnsafe(RowHandle Row) const;
+	/** Same as IsRowAssigned, but doesn't check if the data storage has been initialized. */
+	bool IsRowAssignedUnsafe(RowHandle Row) const;
 
 	virtual void AddColumn(RowHandle Row, const UScriptStruct* ColumnType) override;
 	virtual void AddColumn(RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;
@@ -156,10 +162,9 @@ public:
 	virtual void IndexRow(UE::Editor::DataStorage::IndexHash Index, RowHandle Row) override;
 	virtual void BatchIndexRows(
 		TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs) override;
-	virtual void ReindexRow(
+	virtual void Reindex(
 		UE::Editor::DataStorage::IndexHash OriginalIndex, 
-		UE::Editor::DataStorage::IndexHash NewIndex, 
-		RowHandle Row) override;
+		UE::Editor::DataStorage::IndexHash NewIndex) override;
 	virtual void RemoveIndex(UE::Editor::DataStorage::IndexHash Index) override;
 
 	virtual FTypedElementOnDataStorageUpdate& OnUpdate() override;

@@ -18,6 +18,7 @@
 #include "Stats/Stats.h"
 #include "TickTaskManagerInterface.h"
 #include "TypedElementDatabaseEnvironment.h"
+#include "TypedElementUtils.h"
 #include "UObject/UObjectIterator.h"
 
 const FName UEditorDataStorage::TickGroupName_Default(TEXT("Default"));
@@ -335,15 +336,11 @@ void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(RowHand
 
 void UEditorDataStorage::BatchReserveRows(TArrayView<RowHandle> ReservedRows)
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (ActiveEditorEntityManager)
 	{
-		// Depend on the fact that a row handle is an alias for an entity within the Mass powered backend. This
-		// avoids the need for copying to a temporary array;
-		static_assert(sizeof(RowHandle) == sizeof(FMassEntityHandle),
-			"BatchReserveRows in TEDS requires the row handle and the Mass entity handle to be the same size.");
-
-		TArrayView<FMassEntityHandle>* MassHandles = reinterpret_cast<TArrayView<FMassEntityHandle>*>(&ReservedRows);
-		ActiveEditorEntityManager->BatchReserveEntities(*MassHandles);
+		ActiveEditorEntityManager->BatchReserveEntities(RowsToMassEntitiesConversion(ReservedRows));
 	}
 }
 
@@ -437,20 +434,15 @@ bool UEditorDataStorage::BatchAddRow(TableHandle Table,
 	TConstArrayView<RowHandle> ReservedHandles, RowCreationCallbackRef OnCreated)
 {
 	using namespace UE::Editor;
+	using namespace UE::Editor::DataStorage;
+
 	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
 		checkf(Table < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
 	
-		// Depend on the fact that a row handle is an alias for an entity within the Mass powered backend. This
-		// avoids the need for copying to a temporary array;
-		static_assert(sizeof(RowHandle) == sizeof(FMassEntityHandle), 
-			"BatchAddRow in TEDS requires the row handle and the Mass entity handle to be the same size.");
-		
-		TConstArrayView<FMassEntityHandle> Entities(
-			reinterpret_cast<const FMassEntityHandle*>(ReservedHandles.GetData()), ReservedHandles.Num());
 		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[Table], Entities);
+			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[Table], RowsToMassEntitiesConversion(ReservedHandles));
 
 		for (RowHandle Entity : ReservedHandles)
 		{
@@ -468,7 +460,6 @@ void UEditorDataStorage::RemoveRow(RowHandle Row)
 	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 	if (ActiveEditorEntityManager && ActiveEditorEntityManager->IsEntityValid(Entity))
 	{
-		Environment->GetIndexTable().RemoveRow(UE::Editor::DataStorage::EGlobalLockScope::Public, Row);
 		if (ActiveEditorEntityManager->IsEntityBuilt(FMassEntityHandle::FromNumber(Row)))
 		{
 			ActiveEditorEntityManager->DestroyEntity(FMassEntityHandle::FromNumber(Row));
@@ -477,6 +468,59 @@ void UEditorDataStorage::RemoveRow(RowHandle Row)
 		{
 			Environment->GetDirectDeferredCommands().Clear(Row);
 			ActiveEditorEntityManager->ReleaseReservedEntity(FMassEntityHandle::FromNumber(Row));
+		}
+		Environment->GetIndexTable().MarkDirty();
+	}
+}
+
+void UEditorDataStorage::BatchRemoveRows(TConstArrayView<RowHandle> Rows)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ActiveEditorEntityManager)
+	{
+		ActiveEditorEntityManager->BatchDestroyEntities(RowsToMassEntitiesConversion(Rows));
+		Environment->GetIndexTable().MarkDirty();
+	}
+}
+
+void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns)
+{
+	if (ActiveEditorEntityManager)
+	{
+		FMassFragmentRequirements Requirements;
+		Requirements.Initialize(ActiveEditorEntityManager.ToSharedRef());
+		for (const UScriptStruct* Column : Columns)
+		{
+			if (Column)
+			{
+				if (Column->IsChildOf(FEditorDataStorageTag::StaticStruct()))
+				{
+					Requirements.AddTagRequirement(*Column, EMassFragmentPresence::All);
+				}
+				else
+				{
+					Requirements.AddRequirement(Column, EMassFragmentAccess::None, EMassFragmentPresence::All);
+				}
+			}
+		}
+
+		TArray<FMassArchetypeHandle> MatchingArchetypes;
+		ActiveEditorEntityManager->GetMatchingArchetypes(Requirements, MatchingArchetypes);
+		
+		if (!MatchingArchetypes.IsEmpty())
+		{
+			TArray<FMassArchetypeEntityCollection> Collections;
+			Collections.Reserve(MatchingArchetypes.Num());
+			for (FMassArchetypeHandle& Archetype : MatchingArchetypes)
+			{
+				FMassArchetypeEntityCollection Collection(Archetype);
+				Collections.Add(MoveTemp(Collection));
+			}
+
+			ActiveEditorEntityManager->BatchDestroyEntityChunks(Collections);
+
+			Environment->GetIndexTable().MarkDirty();
 		}
 	}
 }
@@ -489,6 +533,16 @@ bool UEditorDataStorage::IsRowAvailable(RowHandle Row) const
 bool UEditorDataStorage::IsRowAssigned(RowHandle Row) const
 {
 	return ActiveEditorEntityManager ? UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAssigned(*ActiveEditorEntityManager, Row) : false;
+}
+
+bool UEditorDataStorage::IsRowAvailableUnsafe(RowHandle Row) const
+{
+	return UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAvailable(*ActiveEditorEntityManager, Row);
+}
+
+bool UEditorDataStorage::IsRowAssignedUnsafe(RowHandle Row) const
+{
+	return UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAssigned(*ActiveEditorEntityManager, Row);
 }
 
 void UEditorDataStorage::AddColumn(RowHandle Row, const UScriptStruct* ColumnType)
@@ -1102,10 +1156,9 @@ void UEditorDataStorage::BatchIndexRows(
 	Environment->GetIndexTable().BatchIndexRows(UE::Editor::DataStorage::EGlobalLockScope::Public, IndexRowPairs);
 }
 
-void UEditorDataStorage::ReindexRow(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex, 
-	RowHandle RowHandle)
+void UEditorDataStorage::Reindex(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex)
 {
-	Environment->GetIndexTable().ReindexRow(UE::Editor::DataStorage::EGlobalLockScope::Public, OriginalIndex, NewIndex, RowHandle);
+	Environment->GetIndexTable().Reindex(UE::Editor::DataStorage::EGlobalLockScope::Public, OriginalIndex, NewIndex);
 }
 
 void UEditorDataStorage::RemoveIndex(UE::Editor::DataStorage::IndexHash Index)

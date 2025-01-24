@@ -9,6 +9,7 @@ namespace UE::Editor::DataStorage
 		FMassEntityManager& InMassEntityManager, FMassProcessingPhaseManager& InMassPhaseManager)
 		: DataStorage(InDataStorage)
 		, DirectDeferredCommands(*this)
+		, IndexTable(InDataStorage)
 		, MementoSystem(InDataStorage)
 		, ValueTagManager(DynamicColumnGenerator)
 		, MassEntityManager(InMassEntityManager)
@@ -116,6 +117,8 @@ namespace UE::Editor::DataStorage
 		Queries.UpdateActivatableQueries();
 		FlushCommands();
 		ScratchBuffer.BatchDelete();
+		IndexTable.RemoveInvalidRows();
+
 		UpdateCycleId++;
 	}
 

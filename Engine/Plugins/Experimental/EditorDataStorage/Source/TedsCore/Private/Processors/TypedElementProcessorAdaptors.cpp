@@ -3,13 +3,14 @@
 #include "Processors/TypedElementProcessorAdaptors.h"
 
 #include <utility>
+#include "Algo/Copy.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
-#include "Algo/Copy.h"
+#include "TypedElementUtils.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -32,11 +33,7 @@ namespace UE::Editor::DataStorage
 
 			TConstArrayView<RowHandle> GetRowHandles() const
 			{
-				static_assert(
-					sizeof(RowHandle) == sizeof(FMassEntityHandle) && alignof(RowHandle) == alignof(FMassEntityHandle),
-					"RowHandle and FMassEntityHandle must be layout compatible.");
-				TConstArrayView<FMassEntityHandle> Entities = Context.GetEntities();
-				return TConstArrayView<RowHandle>(reinterpret_cast<const RowHandle*>(Entities.GetData()), Entities.Num());
+				return MassEntitiesToRowsConversion(Context.GetEntities());
 			}
 	
 			const void* GetColumn(const UScriptStruct* ColumnType) const
@@ -601,16 +598,7 @@ namespace UE::Editor::DataStorage
 
 			void RemoveRows(TConstArrayView<RowHandle> Rows) 
 			{
-				// Row handles and entities map 1:1 for data, so a reintpret_cast can be safely done to avoid
-				// having to allocate memory and iterating over the rows.
-
-				static_assert(sizeof(FMassEntityHandle) == sizeof(RowHandle), 
-					"Sizes of mass entity and data storage row have gone out of sync.");
-				static_assert(alignof(FMassEntityHandle) == alignof(RowHandle),
-					"Alignment of mass entity and data storage row have gone out of sync.");
-
-				this->Context.Defer().DestroyEntities(
-					TConstArrayView<FMassEntityHandle>(reinterpret_cast<const FMassEntityHandle*>(Rows.begin()), Rows.Num()));
+				this->Context.Defer().DestroyEntities(RowsToMassEntitiesConversion(Rows));
 			}
 
 			void PushCommand(void (*CommandFunction)(void*), void* InCommandData)

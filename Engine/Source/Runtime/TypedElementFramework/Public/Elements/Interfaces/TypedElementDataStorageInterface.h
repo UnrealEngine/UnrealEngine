@@ -153,12 +153,29 @@ public:
 	/** Removes a previously reserved or added row. If the row handle is invalid or already removed, nothing happens */
 	virtual void RemoveRow(RowHandle Row) = 0;
 
+	/** Removes multiple rows at one. If any of the rows are invalid or already removed, nothing happens. */
+	virtual void BatchRemoveRows(TConstArrayView<RowHandle> Rows) = 0;
+
+	/** 
+	 * Removes all rows that have at least the provided columns.
+	 * This can be used to for instance remove all rows with a specific type tag, such as removing all rows with
+	 * an entity tag to remove all entities from the data storage.
+	 */
+	virtual void RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns) = 0;
+
+	/**
+	 * Removes all rows that have at least the provided columns as template arguments.
+	 * This can be used to for instance remove all rows with a specific type tag, such as removing all rows with
+	 * an entity tag to remove all entities from the data storage.
+	 */
+	template<UE::Editor::DataStorage::TColumnType... Columns>
+	void RemoveAllRowsWith();
+
 	/** Checks whether or not a row is in use. This is true even if the row has only been reserved. */
 	virtual bool IsRowAvailable(RowHandle Row) const = 0;
 	/** Checks whether or not a row has been reserved but not yet assigned to a table. */
 	virtual bool IsRowAssigned(RowHandle Row) const = 0;
 
-	
 	/**
 	 * @section Column management
 	 */
@@ -411,8 +428,7 @@ public:
 	virtual void BatchIndexRows(
 		TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs) = 0;
 	/** Updates the index of a row to a new value. Effectively this is the same as removing an index and adding a new one. */
-	virtual void ReindexRow(
-		UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex, RowHandle Row) = 0;
+	virtual void Reindex(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex) = 0;
 	/** Removes a previously registered index hash from the index lookup table or does nothing if the hash no longer exists. */
 	virtual void RemoveIndex(UE::Editor::DataStorage::IndexHash Index) = 0;
 
@@ -447,6 +463,13 @@ public:
 	virtual bool SupportsExtension(FName Extension) const = 0;
 	/** Provides a list of all extensions that are enabled. */
 	virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const = 0;
+
+
+	/**
+	 * @section Deprecated
+	 */
+	UE_DEPRECATED(5.6, "Use 'Reindex' instead. The last argument 'Row' can be left out.")
+	inline void ReindexRow(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex, RowHandle Row);
 };
 
 // Implementations
@@ -522,6 +545,12 @@ void IEditorDataStorageProvider::AddColumn(RowHandle Row, EnumT Value)
 	{
 		AddColumn(Row, UE::Editor::DataStorage::FValueTag(Enum->GetFName()), ValueAsFName);
 	}
+}
+
+template<UE::Editor::DataStorage::TColumnType... Columns>
+void IEditorDataStorageProvider::RemoveAllRowsWith()
+{
+	RemoveAllRowsWithColumns({ Columns::StaticStruct()... });
 }
 
 template<auto Value, UE::Editor::DataStorage::TEnumType EnumT>
@@ -676,4 +705,10 @@ template<typename SystemType>
 SystemType* IEditorDataStorageProvider::GetExternalSystem()
 {
 	return reinterpret_cast<SystemType*>(GetExternalSystemAddress(SystemType::StaticClass()));
+}
+
+void IEditorDataStorageProvider::ReindexRow(
+	UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex, RowHandle Row)
+{
+	Reindex(OriginalIndex, NewIndex);
 }
