@@ -603,7 +603,7 @@ void BuildMetalShaderOutput(
 
 	FString MetalCode = FString(USFSource);
 
-	if (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_Debug))
+	if (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_Debug) && !bUseMetalShaderConverter)
 	{
 		MetalCode.InsertAt(0, FString::Printf(TEXT("// %s\n"), *CCHeader.Name));
 	}
@@ -625,7 +625,7 @@ void BuildMetalShaderOutput(
 				Header.Bindings.NumSamplers, CCHeader.SamplerStates.Num(), MaxMetalSamplers, *SamplerList);
 	}
 	// TODO read from toolchain? this check isn't really doing exactly what it says
-	else if(CompileProcessAllowsRuntimeShaderCompiling(ShaderInput))
+	else if(CompileProcessAllowsRuntimeShaderCompiling(ShaderInput) && !bUseMetalShaderConverter)
 	{
 		// Write out the header and shader source code.
 		FMemoryWriter Ar(ShaderOutput.ShaderCode.GetWriteAccess(), true);

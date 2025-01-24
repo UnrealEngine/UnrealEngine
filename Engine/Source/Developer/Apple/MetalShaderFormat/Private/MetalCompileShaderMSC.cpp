@@ -531,6 +531,20 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			ExtraArgs.Add(TEXT("--ignore-line-directives"));
 		}
 		
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_Debug) || Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizationsDXC))
+		{
+			// Currently cannot enable -Od because we have unbound parameters
+			ExtraArgs.Add(TEXT("-O1"));
+		}
+		else if (Input.Environment.CompilerFlags.Contains(CFLAG_StandardOptimization))
+		{
+			ExtraArgs.Add(TEXT("-O1"));
+		}
+		else
+		{
+			ExtraArgs.Add(TEXT("-O3"));
+		}
+		
 		// Load shader source into compiler context
 		CompilerContext.LoadSource(PreprocessedShader, Input.VirtualSourceFilePath, Input.EntryPointName, Frequency, nullptr, &ExtraArgs);
 
