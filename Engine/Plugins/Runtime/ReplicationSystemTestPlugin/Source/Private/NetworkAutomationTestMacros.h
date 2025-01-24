@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "CoreTypes.h"
+#include "HAL/Platform.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "TestMessage.h"
 #include "Logging/LogVerbosity.h"
+#include "Tests/EnsureScope.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -16,6 +17,12 @@ namespace UE::Net
 
 namespace UE::Net
 {
+
+class FTestEnsureScope : public FEnsureScope
+{
+public:
+	FTestEnsureScope();
+};
 
 enum ETestResult
 {

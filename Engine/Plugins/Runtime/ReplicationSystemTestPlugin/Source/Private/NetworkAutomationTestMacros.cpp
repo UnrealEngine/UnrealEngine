@@ -1,13 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NetworkAutomationTestMacros.h"
-#include "ReplicationSystemTestPlugin/NetworkAutomationTest.h"
 #include "NetworkAutomationTest.h"
+#include "Misc/AssertionMacros.h"
+#include "ReplicationSystemTestPlugin/NetworkAutomationTest.h"
 
 DEFINE_LOG_CATEGORY(LogNetworkAutomationTest);
 
 namespace UE::Net
 {
+
+FTestEnsureScope::FTestEnsureScope()
+: FEnsureScope(
+	[](const FEnsureHandlerArgs& Args)
+	{
+		UE_LOG(LogNetworkAutomationTest, Display, TEXT("Ensure condition failed: %hs\n%s\n"), Args.Expression, Args.Message);
+		return true;
+	}
+  ) 
+{
+}
 
 FTestResult::FTestResult()
 : TestResult(ETestResult_Success)
