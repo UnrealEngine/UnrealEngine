@@ -3370,6 +3370,7 @@ void USkeletalMeshComponent::ResetLinkedAnimInstances()
 	{
 		if(LinkedInstance && LinkedInstance->bCreatedByLinkedAnimGraph)
 		{
+			LinkedInstance->UninitializeAnimation();
 			LinkedInstance->EndNotifyStates();
 			LinkedInstance->MarkAsGarbage();
 			LinkedInstance = nullptr;
