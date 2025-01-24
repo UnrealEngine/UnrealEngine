@@ -94,6 +94,64 @@ struct FInstancedStaticMeshRandomSeed
 	}
 };
 
+USTRUCT()
+struct FBoundsCacheElement
+{
+	GENERATED_USTRUCT_BODY()
+
+	FBoundsCacheElement()
+		: bIsValid(false)
+		, Hash(0)
+		, Value(ForceInit)
+	{
+	}
+
+	void Invalidate()
+	{
+		bIsValid = false;
+	}
+
+	bool IsValid() const
+	{
+		return bIsValid;
+	}
+
+	void CacheValue(const FBoxSphereBounds& InValue, uint32 InHash = 0)
+	{
+		bIsValid = true;
+		Value = InValue;
+		Hash = InHash;
+	}
+
+	const FBoxSphereBounds& GetValue(bool bCheckValid = true) const
+	{
+		ensure(!bCheckValid || bIsValid);
+		return Value;
+	}
+
+	bool operator == (uint32 InHash) const
+	{
+		return bIsValid && (Hash == InHash);
+	}
+
+	bool operator != (uint32 InHash) const
+	{
+		return !(*this == InHash);
+	}
+
+	static uint32 GetHash(const FTransform& InBoundTransform, const FBox& InInstanceBounds);
+
+private:
+	UPROPERTY()
+	bool bIsValid;
+
+	UPROPERTY()
+	uint32 Hash;
+
+	UPROPERTY()
+	FBoxSphereBounds Value;
+};
+
 /** A component that efficiently renders multiple instances of the same StaticMesh. */
 UCLASS(ClassGroup = Rendering, meta = (BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
 class UInstancedStaticMeshComponent : public UStaticMeshComponent, public ISMInstanceManager
@@ -509,7 +567,8 @@ public:
 	//~ Begin UObject Interface
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	ENGINE_API void BeginDestroy() override;
+	ENGINE_API virtual void BeginDestroy() override;
+	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #if WITH_EDITOR
 	ENGINE_API virtual void PostStaticMeshCompilation() override;
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -631,6 +690,15 @@ protected:
 	/** Request to navigation system to update for the bounds of the ISM. */
 	ENGINE_API virtual void FullNavigationUpdate();
 
+	enum class EBoundsCacheType : uint8
+	{
+		Component,
+		Navigation,
+		Local,
+		Count,
+		Other
+	};
+
 	UE_DEPRECATED(5.5, "Use version with FBox")
 	FBoxSphereBounds CalcBoundsImpl(const FTransform& BoundTransform, bool bForNavigation) const;
 
@@ -711,69 +779,9 @@ protected:
 
 private:
 
-	struct FBoundsCacheElement
-	{
-		FBoundsCacheElement() 
-			: bIsValid(false)
-			, Hash(0)
-			, Value(ForceInit)
-		{}
-
-		void Invalidate()
-		{
-			bIsValid = false;
-		}
-
-		bool IsValid() const
-		{
-			return bIsValid;
-		}
-
-		void CacheValue(const FBoxSphereBounds& InValue, uint32 InHash = 0)
-		{
-			bIsValid = true;
-			Value = InValue;
-			Hash = InHash;
-		}
-
-		const FBoxSphereBounds& GetValue(bool bCheckValid = true) const
-		{
-			ensure(!bCheckValid || bIsValid);
-			return Value;
-		}
-
-		bool operator == (uint32 InHash) const
-		{
-			return bIsValid && (Hash == InHash);
-		}
-
-		bool operator != (uint32 InHash) const
-		{
-			return !(*this == InHash);
-		}
-
-		static uint32 GetHash(const FTransform& InBoundTransform, const FBox& InInstanceBounds)
-		{
-			return HashCombineFast(HashCombineFast(GetTypeHash(InBoundTransform), GetTypeHash(InInstanceBounds.Min)), GetTypeHash(InInstanceBounds.Max));
-		}
-
-	private:
-		bool bIsValid;
-		uint32 Hash;
-		FBoxSphereBounds Value;
-	};
-
-	enum class EBoundsCacheType : uint8
-	{
-		Component,
-		Navigation,
-		Local,
-		Count,
-		Other
-	};
-
 	FBoxSphereBounds GetOrCalcBounds(const FTransform& InBoundTransform, EBoundsCacheType InType) const;
 
+	UPROPERTY()
 	mutable FBoundsCacheElement CachedBounds[(int)EBoundsCacheType::Count];
 };
 

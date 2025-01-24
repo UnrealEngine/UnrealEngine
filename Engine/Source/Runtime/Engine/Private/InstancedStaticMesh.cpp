@@ -45,6 +45,7 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/ObjectSaveContext.h"
 #include "GenericPlatform/ICursor.h"
 #include "NaniteVertexFactory.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
@@ -2812,6 +2813,22 @@ bool UInstancedStaticMeshComponent::CanEditSimulatePhysics()
 	return false;
 }
 
+uint32 FBoundsCacheElement::GetHash(const FTransform& InBoundTransform, const FBox& InInstanceBounds)
+{
+	// Compute a persistent hash as this value may be saved
+	FVector Translation = InBoundTransform.GetTranslation();
+	FQuat Rotation = InBoundTransform.GetRotation();
+	FVector Scale3D = InBoundTransform.GetScale3D();
+
+	uint64 Hash = 0;
+	Hash = CityHash64WithSeed((const char*)&Translation, sizeof(Translation), Hash);
+	Hash = CityHash64WithSeed((const char*)&Rotation, sizeof(Rotation), Hash);
+	Hash = CityHash64WithSeed((const char*)&Scale3D, sizeof(Scale3D), Hash);
+	Hash = CityHash64WithSeed((const char*)&InInstanceBounds.Min, sizeof(InInstanceBounds.Min), Hash);
+	Hash = CityHash64WithSeed((const char*)&InInstanceBounds.Max, sizeof(InInstanceBounds.Max), Hash);
+	return static_cast<uint32>(Hash) ^ static_cast<uint32>(Hash >> 32);
+}
+
 void UInstancedStaticMeshComponent::InvalidateCachedBounds()
 {
 	static_assert(UE_ARRAY_COUNT(CachedBounds) == int32(EBoundsCacheType::Count));
@@ -2823,14 +2840,12 @@ void UInstancedStaticMeshComponent::InvalidateCachedBounds()
 
 FBoxSphereBounds UInstancedStaticMeshComponent::CalcBounds(const FTransform& InBoundTransform) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcBounds);
 	EBoundsCacheType Type = bIsUpdatingBounds ? EBoundsCacheType::Component : InBoundTransform.Equals(FTransform::Identity) ? EBoundsCacheType::Local : EBoundsCacheType::Other;
 	return GetOrCalcBounds(InBoundTransform, Type);
 }
 
 void UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds);
 	GetOrCalcBounds(GetComponentTransform(), EBoundsCacheType::Navigation);
 }
 
@@ -2843,7 +2858,8 @@ FBoxSphereBounds UInstancedStaticMeshComponent::GetOrCalcBounds(const FTransform
 		{
 			const UWorld* const World = GetWorld();
 			const bool bIsGameWorld = World && World->IsGameWorld();
-			if (!bIsGameWorld || InType == EBoundsCacheType::Other)
+			const bool bShouldCache = InType != EBoundsCacheType::Other && (IsRegistered() || bIsGameWorld);
+			if (!bShouldCache)
 			{
 				FBoxSphereBounds Value = CalcBoundsImpl(InBoundTransform, InstanceBounds);
 				if (InType == EBoundsCacheType::Navigation)
@@ -2897,6 +2913,7 @@ FBoxSphereBounds UInstancedStaticMeshComponent::CalcBoundsImpl(const FTransform&
 
 FBoxSphereBounds UInstancedStaticMeshComponent::CalcBoundsImpl(const FTransform& BoundTransform, const FBox& InstanceBounds) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcBoundsImpl);
 	check(PerInstanceSMData.Num() > 0);
 	const FMatrix BoundTransformMatrix = BoundTransform.ToMatrixWithScale();
 	FBoxSphereBounds::Builder BoundsBuilder;
@@ -3262,6 +3279,22 @@ bool UInstancedStaticMeshComponent::ShouldInheritPerInstanceData() const
 bool UInstancedStaticMeshComponent::ShouldInheritPerInstanceData(const UInstancedStaticMeshComponent* InArchetype) const
 {
 	return (bInheritPerInstanceData || !bEditableWhenInherited) && InArchetype && InArchetype->IsInBlueprint() && !IsTemplate();
+}
+
+void UInstancedStaticMeshComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	if (!IsTemplate() && IsRegistered())
+	{
+		GetOrCalcBounds(FTransform::Identity, EBoundsCacheType::Local);
+		GetOrCalcBounds(GetComponentTransform(), EBoundsCacheType::Component);
+		GetOrCalcBounds(GetComponentTransform(), EBoundsCacheType::Navigation);
+	}
+	else
+	{
+		InvalidateCachedBounds();
+	}
 }
 
 void UInstancedStaticMeshComponent::Serialize(FArchive& Ar)
@@ -4994,6 +5027,15 @@ FInstanceDataFlags UInstancedStaticMeshComponent::MakeInstanceDataFlags(bool bAn
 void UInstancedStaticMeshComponent::PostLoad()
 {
 	Super::PostLoad();
+
+	// If world is instanced, clear our cached bounds as they will likely not be valid
+	if (ULevel* Level = GetComponentLevel())
+	{
+		if (Level->IsInstancedLevel())
+		{
+			InvalidateCachedBounds();
+		}
+	}
 
 	// Ensure we have the proper amount of per instance custom float data.
 	// We have instances, and we have custom float data per instance, but we don't have the right amount of custom float data allocated.
