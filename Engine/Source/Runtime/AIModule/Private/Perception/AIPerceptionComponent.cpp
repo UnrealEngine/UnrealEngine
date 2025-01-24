@@ -614,15 +614,6 @@ void UAIPerceptionComponent::ProcessStimuli()
 		ForgetActor(ActorToForget);
 	}
 
-	// notify anyone interested
-	if (OnTargetPerceptionForgotten.IsBound())
-	{
-		for (AActor* ActorToForget : ActorsToForget)
-		{
-			OnTargetPerceptionForgotten.Broadcast(ActorToForget);
-		}
-	}
-
 	// remove perceptual info related to stale actors
 	for (const TObjectKey<AActor>& SourceKey : DataToRemove)
 	{
@@ -687,6 +678,12 @@ void UAIPerceptionComponent::ForgetActor(AActor* ActorToForget)
 		}
 
 		const int32 NumRemoved = PerceptualData.Remove(ActorToForget);
+
+		// notify anyone interested
+		if (NumRemoved > 0 && OnTargetPerceptionForgotten.IsBound())
+		{
+			OnTargetPerceptionForgotten.Broadcast(ActorToForget);
+		}
 	}
 }
 
@@ -698,6 +695,18 @@ void UAIPerceptionComponent::ForgetAll()
 		if (AIPerceptionSys != nullptr)
 		{
 			AIPerceptionSys->OnListenerForgetsAll(*this);
+		}
+
+		// notify anyone interested
+		if (OnTargetPerceptionForgotten.IsBound())
+		{
+			for (FActorPerceptionContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
+			{
+				if (AActor* ActorToForget = DataIt.Value().Target.Get())
+				{
+					OnTargetPerceptionForgotten.Broadcast(ActorToForget);
+				}
+			}
 		}
 
 		PerceptualData.Reset();

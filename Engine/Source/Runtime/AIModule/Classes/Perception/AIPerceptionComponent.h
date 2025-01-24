@@ -397,11 +397,12 @@ public:
 
 	/**
 	 * Notifies all bound delegates that the perception info has been forgotten for a given target.
-	 * The notification get broadcast when all stimuli of a given target expire. Note that this
-	 * functionality requires the the actor forgetting must be enabled via AIPerceptionSystem.bForgetStaleActors.
+	 * The notification gets broadcast when all stimuli of a given target expire or the target was explicitly forgotten.
+	 * @note The expiration functionality requires the actor forgetting to be enabled via AIPerceptionSystem.bForgetStaleActors.
 	 *
 	 * @param	SourceActor	Actor associated to the stimulus (can not be null)
 	 * @param	Stimulus	Updated stimulus
+	 * @see ForgetActor, ForgetAll
 	 */
 	UPROPERTY(BlueprintAssignable)
 	FActorPerceptionForgetUpdatedDelegate OnTargetPerceptionForgotten;
