@@ -30,7 +30,7 @@ static bool operator==(FScopeId A, FNestedScopeId B) { return A == FScopeId(B); 
 static bool operator==(FScopeId A, FFlatScopeId B) { return A == FScopeId(B); }
 static bool operator==(FParametricTypeView A, FParametricTypeView B)
 {
-	return A.Name == B.Name && A.NumParameters == B.NumParameters && !FMemory::Memcmp(A.Parameters, B.Parameters, A.NumParameters * sizeof(FTypeId));
+	return A.Name == B.Name && A.NumParameters == B.NumParameters && !FMemory::Memcmp(A.Parameters, B.Parameters, A.NumParameters * sizeof(FType));
 }
 
 static uint64 CalculateSize(const FSchemaBatch& In)
@@ -222,9 +222,9 @@ TEST_CASE_NAMED(FPlainPropsIndexTest, "System::Core::Serialization::PlainProps::
 		FConcreteTypenameId T4{{4}};
 		FConcreteTypenameId T5{{5}};
 		
-		FTypeId S0T3 = {S0, FTypenameId{T3}};
-		FTypeId S1T3 = {S1, FTypenameId{T3}};
-		FTypeId S2T3 = {S2, FTypenameId{T3}};
+		FType S0T3 = {S0, FTypenameId{T3}};
+		FType S1T3 = {S1, FTypenameId{T3}};
+		FType S2T3 = {S2, FTypenameId{T3}};
 
 		FParametricTypeIndexer Indexer;
 
@@ -234,8 +234,8 @@ TEST_CASE_NAMED(FPlainPropsIndexTest, "System::Core::Serialization::PlainProps::
 		CHECK(Indexer.Resolve(T4_S0T3) == FParametricTypeView{T4, 1, &S0T3});
 		CHECK(Indexer.Resolve(T4_S1T3) == FParametricTypeView{T4, 1, &S1T3});
 		
-		FTypeId S1T4_S0T3 = {S1,  FTypenameId{T4_S0T3}};
-		FTypeId S2T4_S1T3 = {S2,  FTypenameId{T4_S1T3}};
+		FType S1T4_S0T3 = {S1,  FTypenameId{T4_S0T3}};
+		FType S2T4_S1T3 = {S2,  FTypenameId{T4_S1T3}};
 		
 		CHECK(S1T4_S0T3.Name.AsParametric() == T4_S0T3);
 		CHECK(S2T4_S1T3.Name.AsParametric() == T4_S1T3);
@@ -266,9 +266,9 @@ class FTestBatchBuilder : public TIdIndexer<FAnsiString>, public IStructBindIds
 public:
 	FTestBatchBuilder(FScratchAllocator& InScratch) : Declarations(FDebugIds(*this)), Scratch(InScratch) {}
 
-	FEnumSchemaId				DeclareEnum(FTypeId Type, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
+	FEnumSchemaId				DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
 	FEnumSchemaId				DeclareEnum(const char* Scope, const char* Name, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
-	FStructSchemaId				DeclareStruct(FTypeId Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super = {});
+	FStructSchemaId				DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super = {});
 	FStructSchemaId				DeclareStruct(const char* Scope, const char* Name, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super = {});
 	
 	const FEnumDeclaration&		Get(FEnumSchemaId Id) { return Declarations.Get(Id); }
@@ -318,7 +318,7 @@ private:
 	}
 };
 
-FStructSchemaId FTestBatchBuilder::DeclareStruct(FTypeId Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super)
+FStructSchemaId FTestBatchBuilder::DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super)
 {
 	FStructSchemaId Id = IndexStruct(Type);
 	Declarations.DeclareStruct(Id, Type, NameMembers(MemberOrder), Occupancy, Super);
@@ -330,7 +330,7 @@ FStructSchemaId FTestBatchBuilder::DeclareStruct(const char* Scope, const char* 
 	return DeclareStruct(MakeType(Scope, Name), MemberOrder, Occupancy, Super);
 }
 
-FEnumSchemaId FTestBatchBuilder::DeclareEnum(FTypeId Type, EEnumMode Mode, ELeafWidth, std::initializer_list<const char*> InNames, std::initializer_list<uint64> Constants)
+FEnumSchemaId FTestBatchBuilder::DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth, std::initializer_list<const char*> InNames, std::initializer_list<uint64> Constants)
 {
 	FEnumSchemaId Id = IndexEnum(Type);
 	Declarations.DeclareEnum(Id, Type, Mode, MakeEnumerators(InNames, Constants), EEnumAliases::Fail);
@@ -430,7 +430,7 @@ public:
 			}
 		}
 		
-		check(Names.Num() >= 3); // 1 FTypeId and 1 member id at least
+		check(Names.Num() >= 3); // 1 FType and 1 member id at least
 		check(NextStr == Data.GetDataEnd()); // end with null-terminator
 	}
 	
@@ -458,8 +458,8 @@ public:
 
 	virtual FNestedScope			Resolve(FNestedScopeId Id) const override final		{ return ResolveNestedScope(Schemas, Id); }
 	virtual FParametricTypeView		Resolve(FParametricTypeId Id) const override final	{ return ResolveParametricType(Schemas, Id); }
-	virtual FTypeId					Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
-	virtual FTypeId					Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
+	virtual FType					Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
+	virtual FType					Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
 
 	using FIds::AppendString;
 	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override final { Out.Append(Names[Name]); }
@@ -1610,19 +1610,19 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FScopeId DoubleNested = Batch.NestScope(NestedUsed, "DoubleNested");
 			FScopeId NestedUnused3 = Batch.NestScope(FlatUsed, "NestedUnused3");
 			
-			FTypeId E1T{NestedUnused1,	Batch.MakeTypename("E1")};
-			FTypeId E2T{NestedUsed,		Batch.MakeTypename("E2")};
-			FTypeId E3T{NestedUnused2,	Batch.MakeTypename("E3")};
+			FType E1T{NestedUnused1,	Batch.MakeTypename("E1")};
+			FType E2T{NestedUsed,		Batch.MakeTypename("E2")};
+			FType E3T{NestedUnused2,	Batch.MakeTypename("E3")};
 			
 			FEnumSchemaId E1D = Batch.DeclareEnum(E1T, EEnumMode::Flat, ELeafWidth::B8, {"C1"}, {1});
 			FEnumSchemaId E2D = Batch.DeclareEnum(E2T, EEnumMode::Flat, ELeafWidth::B8, {"C2"}, {2});
 			FEnumSchemaId E3D = Batch.DeclareEnum(E3T, EEnumMode::Flat, ELeafWidth::B8, {"C3"}, {3});
 
-			FTypeId S1T{NestedUnused1,	Batch.MakeTypename("S1")};
-			FTypeId S2T{NestedUsed,		Batch.MakeTypename("S2")};
-			FTypeId S3T = Batch.MakeParametricType({NestedUnused2,	Batch.MakeTypename("S3")}, {S1T});
-			FTypeId S4T = Batch.MakeParametricType({DoubleNested,	Batch.MakeTypename("S4")}, {S2T, E2T});
-			FTypeId S5T = Batch.MakeParametricType({NestedUnused3,	Batch.MakeTypename("S5")}, {E3T, E1T, S2T});
+			FType S1T{NestedUnused1,	Batch.MakeTypename("S1")};
+			FType S2T{NestedUsed,		Batch.MakeTypename("S2")};
+			FType S3T = Batch.MakeParametricType({NestedUnused2,	Batch.MakeTypename("S3")}, {S1T});
+			FType S4T = Batch.MakeParametricType({DoubleNested,	Batch.MakeTypename("S4")}, {S2T, E2T});
+			FType S5T = Batch.MakeParametricType({NestedUnused3,	Batch.MakeTypename("S5")}, {E3T, E1T, S2T});
 			
 			FStructSchemaId S1D = Batch.DeclareStruct(S1T, {"M1"}, EMemberPresence::AllowSparse);
 			FStructSchemaId S2D = Batch.DeclareStruct(S2T, {"M2"}, EMemberPresence::AllowSparse);
@@ -1638,7 +1638,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		[](TConstArrayView<FStructView> Objects, const FTestNameReader& Names)
 		{	
 			FReadBatchId Batch = Objects[0].Schema.Batch;
-			FTypeId S4T = Objects[0].Schema.Resolve().Type;
+			FType S4T = Objects[0].Schema.Resolve().Type;
 
 			FNestedScope DoubleNested = ResolveUntranslatedNestedScope(Batch, S4T.Scope.AsNested());
 			FNestedScope NestedUsed = ResolveUntranslatedNestedScope(Batch, DoubleNested.Outer.AsNested());
@@ -1651,8 +1651,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Names[S4.Name.Get().Id] == "S4");
 			CHECK(S4.NumParameters == 2);
 			
-			FTypeId S2T = S4.Parameters[0];
-			FTypeId E2T = S4.Parameters[1];
+			FType S2T = S4.Parameters[0];
+			FType E2T = S4.Parameters[1];
 			CHECK(S2T.Scope == DoubleNested.Outer);
 			CHECK(E2T.Scope == DoubleNested.Outer);
 			CHECK(Names[S2T.Name.AsConcrete().Id] == "S2");

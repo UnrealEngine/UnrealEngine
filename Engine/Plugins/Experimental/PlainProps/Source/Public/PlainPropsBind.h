@@ -575,10 +575,10 @@ using RangeBind = typename TRangeBind<T>::Type;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FDualTypeId
+struct FDualType
 {
-	FTypeId		BindType;
-	FTypeId		DeclType;
+	FType		BindType;
+	FType		DeclType;
 
 	bool IsLowered() const { return BindType != DeclType; }
 };
@@ -598,7 +598,7 @@ struct FMemberBinding
 	TConstArrayView<FRangeBinding>	RangeBindings;		// Non-empty -> Range
 
 	// @pre InnermostSchema isn't type-erased / lowered
-	PLAINPROPS_API FDualTypeId		IndexParameterName(FIdIndexerBase& Ids) const;
+	PLAINPROPS_API FDualType		IndexParameterName(FIdIndexerBase& Ids) const;
 };
 
 class FSchemaBindings : public IStructBindIds
@@ -672,9 +672,9 @@ constexpr std::string_view SelectStructName()
 }
 
 template<class Ids, ETypename Kind, class Typename>
-FTypeId IndexStructName()
+FType IndexStructName()
 {
-	FTypeId BaseName = { IndexNamespaceId<Ids, Typename>(), 
+	FType BaseName = { IndexNamespaceId<Ids, Typename>(), 
 						 FTypenameId(Ids::IndexTypename(ToAnsiView(SelectStructName<Kind, Typename>()))) };
 	
 	if constexpr (ParametricName<Typename>)
@@ -702,7 +702,7 @@ FStructSchemaId IndexStructBindIdIfNeeded(FStructSchemaId DeclId)
 }
 
 template<class Ids, class Typename>
-FDualStructSchemaId IndexStructDualId(FTypeId DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
+FDualStructSchemaId IndexStructDualId(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
 {	
 	FDualStructSchemaId Out;
 	Out.DeclId = Ids::IndexStruct(DeclName);
@@ -710,7 +710,7 @@ FDualStructSchemaId IndexStructDualId(FTypeId DeclName = IndexStructName<Ids, ET
 
 	if constexpr (ExplicitBindName<Typename> || ParametricName<Typename>)
 	{
-		FTypeId BindName = IndexStructName<Ids, ETypename::Bind, Typename>();
+		FType BindName = IndexStructName<Ids, ETypename::Bind, Typename>();
 		Out.BindId = BindName != DeclName ? Ids::IndexStruct(BindName) : Out.DeclId;
 	}
 
@@ -742,7 +742,7 @@ FDualStructSchemaId GetStructDualId()
 }
 
 template<class Ids, typename Ctti>
-FTypeId IndexCttiName()
+FType IndexCttiName()
 {
 	FTypenameId Name{Ids::IndexTypename(Ctti::Name)};
 	FScopeId Namespace = NoId;
@@ -762,26 +762,26 @@ FEnumSchemaId GetEnumId()
 }
 
 template<class Ids, Arithmetic T>
-FTypeId IndexArithmeticName()
+FType IndexArithmeticName()
 {
 	static constexpr FUnpackedLeafType Leaf = ReflectArithmetic<T>;
 	return { NoId, FTypenameId(Ids::IndexTypename(ToAnsiView(ArithmeticName<Leaf.Type, Leaf.Width>))) };
 }
 
 template<class Ids, ETypename, Arithmetic Leaf>
-FTypeId IndexParameterName()
+FType IndexParameterName()
 {
 	return IndexArithmeticName<Ids, Leaf>();
 }
 
 template<class Ids, ETypename, Enumeration Enum>
-FTypeId IndexParameterName()
+FType IndexParameterName()
 {
 	return GetEnumId<Ids, Enum>();
 }
 
 template<class Ids, ETypename Kind, typename T>
-FTypeId IndexParameterName()
+FType IndexParameterName()
 {
 	using RangeBinding = RangeBind<T>;
 	if constexpr (std::is_void_v<RangeBinding>)
@@ -790,8 +790,8 @@ FTypeId IndexParameterName()
 	}
 	else
 	{
-		FTypeId ItemParam = IndexParameterName<Ids, Kind, typename RangeBinding::ItemType>();
-		FTypeId SizeParam = Ids::GetIndexer().MakeRangeParameter(RangeSizeOf(typename RangeBinding::SizeType{}));
+		FType ItemParam = IndexParameterName<Ids, Kind, typename RangeBinding::ItemType>();
+		FType SizeParam = Ids::GetIndexer().MakeRangeParameter(RangeSizeOf(typename RangeBinding::SizeType{}));
 
 		if constexpr (Kind == ETypename::Decl)
 		{
@@ -801,16 +801,16 @@ FTypeId IndexParameterName()
 		else
 		{
 			using Typename = TTypename<T>;
-			FTypeId RangeBindName = { IndexNamespaceId<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::BindName))) };
+			FType RangeBindName = { IndexNamespaceId<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::BindName))) };
 			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemParam, SizeParam});
 		}
 	}
 }
 
 template<class Ids, ETypename Kind, typename... Ts>
-FTypeId IndexParametricType(FTypeId TemplatedType, const std::tuple<Ts...>*)
+FType IndexParametricType(FType TemplatedType, const std::tuple<Ts...>*)
 {
-	FTypeId Parameters[] = { (IndexParameterName<Ids, Kind, Ts>())... };
+	FType Parameters[] = { (IndexParameterName<Ids, Kind, Ts>())... };
 	return Ids::GetIndexer().MakeParametricType(TemplatedType, Parameters);
 }
 
@@ -857,7 +857,7 @@ struct TScopedStructBinding : FDualStructSchemaId, CustomBinding
 	using Ids = typename Runtime::Ids;
 	using Typename = TCustomTypename<CustomBinding>::Type;
 
-	explicit TScopedStructBinding(FTypeId DeclName = IndexStructName<Ids, ETypename::Decl, Typename>(), InnerStructArray Lowered = {})
+	explicit TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>(), InnerStructArray Lowered = {})
 	: TScopedStructBinding(DeclName, IndexStructDualId<Ids, Typename>(DeclName), Lowered)
 	{}
 
@@ -869,7 +869,7 @@ struct TScopedStructBinding : FDualStructSchemaId, CustomBinding
 	: TScopedStructBinding(Ids::GetIndexer().Resolve(Id), {Id, Id}, Lowered)
 	{}
 
-	TScopedStructBinding(FTypeId DeclName, FDualStructSchemaId DualId, InnerStructArray& Lowered)
+	TScopedStructBinding(FType DeclName, FDualStructSchemaId DualId, InnerStructArray& Lowered)
 	: FDualStructSchemaId(DualId)
 	, CustomBinding(TCustomInit<Ids>{{Lowered}})
 	{
@@ -909,7 +909,7 @@ struct TScopedStructBinding<T, Runtime, void>
 	const FStructSchemaId DeclId;
 	const FStructSchemaId BindId;
 
-	TScopedStructBinding(FTypeId DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
+	TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
 	: DeclId(DeclareNativeStruct<CttiOf<T>, Ids>(Runtime::GetTypes(), TOccupancyOf<T>::Value))
 	, BindId(IndexStructBindIdIfNeeded<Ids, Typename>(DeclId))
 	{
@@ -1083,7 +1083,7 @@ FEnumSchemaId DeclareNativeEnum(FDeclarations& Out, EEnumMode Mode)
 {
 	using UnderlyingType = std::underlying_type_t<typename Ctti::Type>;
 
-	FTypeId Type = IndexCttiName<Ids, Ctti>();
+	FType Type = IndexCttiName<Ids, Ctti>();
 	FEnumSchemaId Id = Ids::IndexEnum(Type);
 	FEnumerator Enumerators[Ctti::NumEnumerators];
 	for (FEnumerator& Enumerator : Enumerators)
@@ -1102,7 +1102,7 @@ FStructSchemaId DeclareNativeStruct(FDeclarations& Out, EMemberPresence Occupanc
 	using Typename = TTypename<typename Ctti::Type>;
 	using SuperType = typename Ctti::Super;
 
-	FTypeId Type = IndexStructName<Ids, ETypename::Decl, Typename>();
+	FType Type = IndexStructName<Ids, ETypename::Decl, Typename>();
 	FStructSchemaId Id = Ids::IndexStruct(Type);
 	FOptionalStructSchemaId SuperId;
 	if constexpr (!std::is_void_v<SuperType>)
@@ -1152,7 +1152,7 @@ struct FIdBinding
 	FConcreteTypenameId					Remap(FConcreteTypenameId Old) const	{ return { Remap(Old.Id) }; }	
 	FParametricTypeId					Remap(FParametricTypeId Old) const		{ return ParametricTypes[Old.Idx]; }
 	FTypenameId							Remap(FTypenameId Old) const			{ return Old.IsConcrete() ? FTypenameId(Remap(Old.AsConcrete())) : FTypenameId(Remap(Old.AsParametric())); }
-	FTypeId								Remap(FTypeId Old) const				{ return { Remap(Old.Scope), Remap(Old.Name) }; }
+	FType								Remap(FType Old) const				{ return { Remap(Old.Scope), Remap(Old.Name) }; }
 
 	template<typename T>
 	TOptionalId<T>						Remap(TOptionalId<T> Old) const			{ return Old ? ToOptional(Remap(Old.Get())) : Old; }

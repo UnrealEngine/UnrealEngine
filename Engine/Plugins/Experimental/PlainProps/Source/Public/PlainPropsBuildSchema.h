@@ -17,7 +17,7 @@ struct FStructSchemaBuilder;
 
 struct FBuiltStructSchema
 {
-	FTypeId							Type;
+	FType							Type;
 	FStructSchemaId					Id;
 	FOptionalStructSchemaId			Super;
 	bool							bDense = false;
@@ -27,7 +27,7 @@ struct FBuiltStructSchema
 
 struct FBuiltEnumSchema
 {
-	FTypeId							Type;
+	FType							Type;
 	FEnumSchemaId					Id;
 	EEnumMode						Mode = EEnumMode::Flat;
 	ELeafWidth						Width = ELeafWidth::B8;

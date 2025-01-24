@@ -34,7 +34,7 @@ struct FWriteIds
 	uint32								NumKeptStructSchemas;
 	TArray<FNestedScope>				KeptScopes;
 	TArray<FParametricType>				KeptParametrics;
-	TArray<FTypeId>						KeptParameters;
+	TArray<FType>						KeptParameters;
 	TArray<FNameId>						KeptNames;
 
 	FDebugIds							Debug;
@@ -47,7 +47,7 @@ struct FWriteIds
 	FConcreteTypenameId					Remap(FConcreteTypenameId Old) const	{ return { Remap(Old.Id) }; }	
 	FParametricTypeId					Remap(FParametricTypeId Old) const		{ return ParametricTypes[Old.Idx].Get(); }
 	FTypenameId							Remap(FTypenameId Old) const			{ return Old.IsConcrete() ? FTypenameId(Remap(Old.AsConcrete())) : FTypenameId(Remap(Old.AsParametric())); }
-	FTypeId								Remap(FTypeId Old) const				{ return { Remap(Old.Scope), Remap(Old.Name) }; }
+	FType								Remap(FType Old) const				{ return { Remap(Old.Scope), Remap(Old.Name) }; }
 	FStructSchemaId						RemapStruct(FSchemaId Old) const;
 	FEnumSchemaId						RemapEnum(FSchemaId Old) const			{ return Enums[Old.Idx].Get(); }
 
@@ -120,7 +120,7 @@ struct FUsedIds
 		}
 	}
 	
-	void MarkUsed(FTypeId Type)
+	void MarkUsed(FType Type)
 	{
 		MarkUsed(Type.Scope);
 		MarkUsed(Type.Name);
@@ -162,7 +162,7 @@ struct FUsedIds
 
 				FParametricTypeView ParametricType = Ids.Resolve(Typename.AsParametric());
 				MarkUsed(ParametricType.Name);
-				for (FTypeId Parameter : ParametricType.GetParameters())
+				for (FType Parameter : ParametricType.GetParameters())
 				{
 					MarkUsed(Parameter);
 				}
@@ -270,7 +270,7 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds,
 		CopyUsed(/* out */ KeptParametrics, Used.KeptParametricTypes, Ids.GetParametricTypes());
 
 		// Remap copied parametric types and copy parameters
-		TConstArrayView<FTypeId> AllParameters = Ids.GetParametricTypes().GetAllParameters();
+		TConstArrayView<FType> AllParameters = Ids.GetParametricTypes().GetAllParameters();
 		KeptParameters.Reserve(SumParams);
 		for (FParametricType& KeptType : KeptParametrics)
 		{
@@ -281,7 +281,7 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds,
 		}
 
 		// Remap copied parameters
-		for (FTypeId& KeptParameter : KeptParameters)
+		for (FType& KeptParameter : KeptParameters)
 		{
 			KeptParameter = Remap(KeptParameter);
 		}

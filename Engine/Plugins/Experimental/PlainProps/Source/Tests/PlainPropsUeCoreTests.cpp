@@ -43,8 +43,8 @@ struct FRuntimeIds
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
 	static FScopeId				IndexScope(FAnsiStringView Name)	{ return GNames.MakeScope(FName(Name)); }
-	static FEnumSchemaId		IndexEnum(FTypeId Type)				{ return GNames.IndexEnum(Type); }
-	static FStructSchemaId		IndexStruct(FTypeId Type)			{ return GNames.IndexStruct(Type); }
+	static FEnumSchemaId		IndexEnum(FType Type)				{ return GNames.IndexEnum(Type); }
+	static FStructSchemaId		IndexStruct(FType Type)			{ return GNames.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()						{ return GNames; }
 };
 
@@ -93,7 +93,7 @@ struct FNameDeclaration
 	FStructSchemaId		Id;
 	FMemberId			Idx;
 
-	FNameDeclaration(FTypeId Type = IndexStructName<FRuntimeIds, ETypename::Decl, TTypename<FName>>())
+	FNameDeclaration(FType Type = IndexStructName<FRuntimeIds, ETypename::Decl, TTypename<FName>>())
 	: Id(FRuntimeIds::IndexStruct(Type))
 	, Idx(FRuntimeIds::IndexMember("Idx"))
 	{
@@ -272,8 +272,8 @@ public:
 	virtual uint32				NumEnums() const override final						{ return Schemas.NumSchemas - Schemas.NumStructSchemas; }
 	virtual uint32				NumStructs() const override final					{ return Schemas.NumStructSchemas; }
 
-	virtual FTypeId				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
-	virtual FTypeId				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
+	virtual FType				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
+	virtual FType				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
 
 protected:
 	const FSchemaBatch& Schemas;
@@ -324,8 +324,8 @@ public:
 
 	virtual FNestedScope		Resolve(FNestedScopeId Id) const override final		{ return Ids.Resolve(Binding.Remap(Id)); }
 	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override final	{ return Ids.Resolve(Binding.Remap(Id)); }
-	virtual FTypeId				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
-	virtual FTypeId				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
+	virtual FType				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
+	virtual FType				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
 
 	using FIds::AppendString;
 	virtual void AppendString(FUtf8Builder& Out, FNameId Name) const override final			{ Ids.AppendString(Out, Name); }

@@ -697,7 +697,7 @@ public:
 
 	FMemberId				PeekName() const		{ return It->PeekName().Get(); }
 	EMemberKind				PeekKind() const		{ return It->PeekKind(); }
-	FTypeId					PeekOwner() const		{ return It->Owner; }
+	FType					PeekOwner() const		{ return It->Owner; }
 
 	FLeafView				GrabLeaf()				{ return Grabbed(It->GrabLeaf()); }
 	FRangeView				GrabRange()				{ return Grabbed(It->GrabRange()); }
@@ -707,7 +707,7 @@ private:
 	struct FReader : public FMemberReader
 	{
 		FReader(FStructView Struct);
-		FTypeId Owner;
+		FType Owner;
 	};
 	TArray<FReader, TInlineAllocator<8>> Lineage;
 	FReader* It = nullptr;

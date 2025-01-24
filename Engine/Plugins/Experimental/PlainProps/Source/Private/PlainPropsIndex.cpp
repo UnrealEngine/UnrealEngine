@@ -24,23 +24,23 @@ FNestedScope FNestedScopeIndexer::Resolve(FNestedScopeId Id) const
 
 //////////////////////////////////////////////////////////////////////////
 
-FParametricTypeView::FParametricTypeView(FConcreteTypenameId InName, TConstArrayView<FTypeId> Params)
+FParametricTypeView::FParametricTypeView(FConcreteTypenameId InName, TConstArrayView<FType> Params)
 : FParametricTypeView(InName, IntCastChecked<uint8>(Params.Num()), Params.GetData())
 {}
 
 namespace ParametricTypeHash
 {
 
-static uint32 Calculate(FOptionalConcreteTypenameId Name, TConstArrayView<FTypeId> Parameters)
+static uint32 Calculate(FOptionalConcreteTypenameId Name, TConstArrayView<FType> Parameters)
 {
-	uint64 ParametersHash = FXxHash64::HashBuffer(Parameters.GetData(), sizeof(FTypeId) * Parameters.Num()).Hash;
+	uint64 ParametersHash = FXxHash64::HashBuffer(Parameters.GetData(), sizeof(FType) * Parameters.Num()).Hash;
 	return HashCombineFast(GetTypeHash(Name), static_cast<uint32>(ParametersHash));
 }
 
 static constexpr uint8 FreeSlotByte = 0xFF;
 static constexpr uint32 FreeSlot = 0xFFFFFFFF;
 
-static uint32* Rehash(uint32 NumSlots, TConstArrayView<FParametricType> Types, TConstArrayView<FTypeId> Parameters)
+static uint32* Rehash(uint32 NumSlots, TConstArrayView<FParametricType> Types, TConstArrayView<FType> Parameters)
 {
 	uint32* Slots = (uint32*)FMemory::Malloc(NumSlots * sizeof(uint32));
 	FMemory::Memset(Slots, FreeSlotByte, NumSlots * sizeof(uint32));
@@ -102,7 +102,7 @@ FParametricTypeId FParametricTypeIndexer::Index(FParametricTypeView View)
 			FParametricType Existing = Types[Slot];
 			if (View.Name == Existing.Name &&
 				View.NumParameters == Existing.Parameters.NumParameters &&
-				!FMemory::Memcmp(View.Parameters, &Parameters[Existing.Parameters.Idx], View.NumParameters * sizeof(FTypeId)))
+				!FMemory::Memcmp(View.Parameters, &Parameters[Existing.Parameters.Idx], View.NumParameters * sizeof(FType)))
 			{
 				return FParametricTypeId(View.NumParameters, Slot);
 			}
@@ -139,38 +139,38 @@ FScopeId FIdIndexerBase::NestReversedScopes(TConstArrayView<FFlatScopeId> Inners
 	return Out;
 }
 
-FParametricTypeId FIdIndexerBase::MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FTypeId> Params)
+FParametricTypeId FIdIndexerBase::MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FType> Params)
 {
 	return ParametricTypes.Index({Name, IntCastChecked<uint8>(Params.Num()), Params.GetData()});
 }
 
-FTypeId FIdIndexerBase::MakeParametricType(FTypeId Type, TConstArrayView<FTypeId> Params)
+FType FIdIndexerBase::MakeParametricType(FType Type, TConstArrayView<FType> Params)
 {
 	return {Type.Scope, FTypenameId(MakeParametricTypeId(Type.Name.AsConcrete(), Params))};
 }
 
-FTypeId FIdIndexerBase::MakeAnonymousParametricType(TConstArrayView<FTypeId> Params)
+FType FIdIndexerBase::MakeAnonymousParametricType(TConstArrayView<FType> Params)
 {
 	return { NoId, FTypenameId(MakeParametricTypeId(NoId, Params)) };
 }
 
-FEnumSchemaId FIdIndexerBase::IndexEnum(FTypeId Type)
+FEnumSchemaId FIdIndexerBase::IndexEnum(FType Type)
 {
 	return { IntCastChecked<uint32>(Enums.Add(Type).AsInteger()) };
 }
 
-FStructSchemaId	FIdIndexerBase::IndexStruct(FTypeId Type)
+FStructSchemaId	FIdIndexerBase::IndexStruct(FType Type)
 {
 	return { IntCastChecked<uint32>(Structs.Add(Type).AsInteger()) };
 }
 
-FTypeId FIdIndexerBase::Resolve(FEnumSchemaId Id) const
+FType FIdIndexerBase::Resolve(FEnumSchemaId Id) const
 {
 	check(Id.Idx < uint32(Enums.Num()));
 	return Enums.Get(FSetElementId::FromInteger(Id.Idx));
 }
 
-FTypeId FIdIndexerBase::Resolve(FStructSchemaId Id) const
+FType FIdIndexerBase::Resolve(FStructSchemaId Id) const
 {
 	check(Id.Idx < uint32(Structs.Num()));
 	return Structs.Get(FSetElementId::FromInteger(Id.Idx));

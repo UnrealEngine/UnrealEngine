@@ -210,13 +210,13 @@ struct FTypenameId : FBaseTypenameId
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FTypeId
+struct FType
 {
 	FScopeId 		Scope;
 	FTypenameId		Name;
 
-	bool operator==(FTypeId O) const { return Scope.AsInt() == O.Scope.AsInt() && Name.AsInt() == O.Name.AsInt(); }
-	friend uint32 GetTypeHash(FTypeId Type) { return HashCombineFast(Type.Scope.AsInt(), Type.Name.Idx); };
+	bool operator==(FType O) const { return Scope.AsInt() == O.Scope.AsInt() && Name.AsInt() == O.Name.AsInt(); }
+	friend uint32 GetTypeHash(FType Type) { return HashCombineFast(Type.Scope.AsInt(), Type.Name.Idx); };
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -311,16 +311,16 @@ struct FParametricType
 // Fully resolved FParametricTypeId
 struct FParametricTypeView
 {
-	FParametricTypeView(FConcreteTypenameId InName, uint8 NumParams, const FTypeId* Params) : Name(InName), NumParameters(NumParams), Parameters(Params) {}
-	FParametricTypeView(FOptionalConcreteTypenameId InName, uint8 NumParams, const FTypeId* Params) : Name(InName), NumParameters(NumParams), Parameters(Params) {}
-	FParametricTypeView(FConcreteTypenameId InName, TConstArrayView<FTypeId> Params);
-	FParametricTypeView(FOptionalConcreteTypenameId InName, TConstArrayView<FTypeId> Params);
+	FParametricTypeView(FConcreteTypenameId InName, uint8 NumParams, const FType* Params) : Name(InName), NumParameters(NumParams), Parameters(Params) {}
+	FParametricTypeView(FOptionalConcreteTypenameId InName, uint8 NumParams, const FType* Params) : Name(InName), NumParameters(NumParams), Parameters(Params) {}
+	FParametricTypeView(FConcreteTypenameId InName, TConstArrayView<FType> Params);
+	FParametricTypeView(FOptionalConcreteTypenameId InName, TConstArrayView<FType> Params);
 
 	FOptionalConcreteTypenameId	Name;
 	uint8						NumParameters;
-	const FTypeId*				Parameters;
+	const FType*				Parameters;
 
-	TConstArrayView<FTypeId>	GetParameters() const { return MakeArrayView(Parameters, NumParameters); }
+	TConstArrayView<FType>		GetParameters() const { return MakeArrayView(Parameters, NumParameters); }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -433,8 +433,8 @@ public:
 
 	virtual FNestedScope				Resolve(FNestedScopeId Id) const = 0;
 	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const = 0;
-	virtual FTypeId						Resolve(FEnumSchemaId Id) const = 0;
-	virtual FTypeId						Resolve(FStructSchemaId Id) const = 0;
+	virtual FType						Resolve(FEnumSchemaId Id) const = 0;
+	virtual FType						Resolve(FStructSchemaId Id) const = 0;
 
 	virtual void						AppendString(FUtf8Builder& Out, FNameId Name) const = 0;
 
@@ -442,7 +442,7 @@ public:
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const;
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FScopeId Scope) const;
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypenameId Typename) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypeId Type) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FType Type) const;
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FEnumSchemaId Enum) const;
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FStructSchemaId Struct) const;
 };
@@ -459,7 +459,7 @@ public:
 	PLAINPROPS_API FString				Print(FTypenameId Typename) const;
 	PLAINPROPS_API FString				Print(FConcreteTypenameId Typename) const;
 	PLAINPROPS_API FString				Print(FParametricTypeId Typename) const;
-	PLAINPROPS_API FString				Print(FTypeId Type) const;
+	PLAINPROPS_API FString				Print(FType Type) const;
 	PLAINPROPS_API FString				Print(FEnumSchemaId Enum) const;
 	PLAINPROPS_API FString				Print(FStructSchemaId Struct) const;
 private:

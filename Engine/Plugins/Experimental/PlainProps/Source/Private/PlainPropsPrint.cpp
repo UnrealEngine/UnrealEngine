@@ -138,7 +138,7 @@ class FStructSchemaReader
 public:
 	FStructSchemaReader(const FStructSchema& Schema, FReadBatchId InBatch);
 
-	FTypeId					GetTypeId() const		{ return TypeId; }
+	FType					GetStruct() const		{ return Struct; }
 	bool					IsDense() const			{ return bIsDense; }
 	bool					HasSuper() const		{ return bHasSuper; }
 
@@ -154,7 +154,7 @@ public:
 private:
 	const FMemberType*		Footer;
 	const FReadBatchId		Batch;					// Needed to resolve schemas
-	const FTypeId			TypeId;
+	const FType				Struct;
 	const bool				bIsDense : 1;
 	const bool				bHasSuper : 1;
 	const bool				bUsesSuper : 1;
@@ -281,7 +281,7 @@ void PrintYamlBatch(
 FStructSchemaReader::FStructSchemaReader(const FStructSchema& Schema, FReadBatchId InBatch)
 : Footer(Schema.Footer)
 , Batch(InBatch)
-, TypeId(Schema.Type)
+, Struct(Schema.Type)
 , bIsDense(Schema.IsDense)
 , bHasSuper(Schema.Inheritance != ESuper::No)
 , bUsesSuper(UsesSuper(Schema.Inheritance))
@@ -355,14 +355,14 @@ FSchemaId FStructSchemaReader::GrabInnerSchema()
 	return GetInnerSchemas()[Idx];
 }
 
-FOptionalSchemaId FStructSchemaReader::GrabLeafSchema(FLeafType Leaf)
+FOptionalSchemaId FStructSchemaReader::GrabLeafSchema(FLeafType Member)
 {
-	return Leaf.Type == ELeafType::Enum ? ToOptional(GrabInnerSchema()) : NoId;
+	return Member.Type == ELeafType::Enum ? ToOptional(GrabInnerSchema()) : NoId;
 }
 
-FOptionalSchemaId FStructSchemaReader::GrabStructSchema(FStructType Struct)
+FOptionalSchemaId FStructSchemaReader::GrabStructSchema(FStructType Member)
 {
-	return Struct.IsDynamic ? NoId : ToOptional(GrabInnerSchema());
+	return Member.IsDynamic ? NoId : ToOptional(GrabInnerSchema());
 }
 
 FOptionalSchemaId FStructSchemaReader::GrabRangeSchema(FMemberType InnermostType)
@@ -621,7 +621,7 @@ void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FReadBatchId 
 {
 	FStructSchemaReader Reader(Struct, BatchId);
 
-	TextBuilder.BeginStruct(*FPrintId<128>(Ids, Reader.GetTypeId()));
+	TextBuilder.BeginStruct(*FPrintId<128>(Ids, Reader.GetStruct()));
 
 	if (Reader.HasSuper())
 	{
@@ -1096,7 +1096,7 @@ void FIds::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 	else
 	{
 		FParametricTypeView ParametricType = Resolve(Typename.AsParametric());
-		TConstArrayView<FTypeId> Parameters = ParametricType.GetParameters();
+		TConstArrayView<FType> Parameters = ParametricType.GetParameters();
 	
 		if (ParametricType.Name)
 		{
@@ -1104,7 +1104,7 @@ void FIds::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 		}
 
 		Out.AppendChar(ParametricType.Name ? '<' : '[');
-		for (FTypeId Parameter : Parameters.LeftChop(1))
+		for (FType Parameter : Parameters.LeftChop(1))
 		{
 			AppendString(Out, Parameter);
 			Out.AppendChar(',');
@@ -1117,7 +1117,7 @@ void FIds::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 	}
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FTypeId Type) const
+void FIds::AppendString(FUtf8Builder& Out, FType Type) const
 {
 	if (Type.Scope)
 	{
@@ -1221,7 +1221,7 @@ FString FDebugIds::Print(FParametricTypeId Typename) const
 	return Print(FTypenameId(Typename));
 }
 
-FString FDebugIds::Print(FTypeId Type) const
+FString FDebugIds::Print(FType Type) const
 {
 	TUtf8StringBuilder<128> Out;
 	Ids.AppendString(Out, Type);

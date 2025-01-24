@@ -434,7 +434,7 @@ static const UStruct* SkipEmptyBases(const UStruct* In)
 	return In;
 }
 
-static FTypeId IndexType(const UField* Field)
+static FType IndexType(const UField* Field)
 {
 	check(Field);
 	FTypenameId Name = GUE.Names.MakeTypename(Field->GetFName());
@@ -499,7 +499,7 @@ static void DeclareSuperMembers(FMemberArray& Out, const UStruct* Struct)
 	}
 }
 
-static void DeclareStruct(const UStruct* Struct, FTypeId Type, FStructSchemaId Id)
+static void DeclareStruct(const UStruct* Struct, FType Type, FStructSchemaId Id)
 {
 	FOptionalStructSchemaId  Super = IndexSuper(Struct);
 	EMemberPresence Occupancy = GetOccupancy(Struct);
@@ -518,7 +518,7 @@ static void DeclareStruct(const UStruct* Struct, FTypeId Type, FStructSchemaId I
 
 static FStructSchemaId DeclareStruct(const UStruct* Struct)
 {
-	FTypeId Type = IndexType(Struct);
+	FType Type = IndexType(Struct);
 	FStructSchemaId Id = GUE.Names.IndexStruct(Type);
 	DeclareStruct(Struct, Type, Id);
 	return Id;
@@ -810,10 +810,10 @@ static FStructSchemaId BindSparseDelegate(FStructSchemaId Owner, FMulticastSpars
 	// Todo: Ownership / memory leak
 	ICustomBinding* Leak = new FMulticastSparseDelegateBinding(CastChecked<USparseDelegateFunction>(Property->SignatureFunction));
 
-	FTypeId MulticastSparseDelegate = GUE.Names.Resolve(GUE.Structs.MulticastSparseDelegate);
-	FTypeId OwnerParam = GUE.Names.Resolve(Owner);
-	FTypeId PropertyParam = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.NameType(Property->GetFName())) };
-	FTypeId UniqueBindName = GUE.Names.MakeParametricType(MulticastSparseDelegate, {OwnerParam, PropertyParam});
+	FType MulticastSparseDelegate = GUE.Names.Resolve(GUE.Structs.MulticastSparseDelegate);
+	FType OwnerParam = GUE.Names.Resolve(Owner);
+	FType PropertyParam = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.NameType(Property->GetFName())) };
+	FType UniqueBindName = GUE.Names.MakeParametricType(MulticastSparseDelegate, {OwnerParam, PropertyParam});
 	FStructSchemaId BindId = GUE.Names.IndexStruct(UniqueBindName);
 
 	GUE.Customs.BindStruct(BindId, *Leak, GUE.Types.Get(GUE.Structs.MulticastDelegate));
@@ -918,10 +918,10 @@ struct FInterfaceBinding final : ICustomBinding
 
 class FInterfaceBindings
 {
-	const FTypeId ScriptInterface;
+	const FType ScriptInterface;
 	const FStructDeclaration& Declaration;
 
-	TMap<FTypeId, FStructSchemaId> BoundClasses;
+	TMap<FType, FStructSchemaId> BoundClasses;
 
 public:
 	FInterfaceBindings()
@@ -931,13 +931,13 @@ public:
 
 	FStructSchemaId Bind(FInterfaceProperty* Property)
 	{
-		FTypeId Class = IndexType(Property->InterfaceClass);
+		FType Class = IndexType(Property->InterfaceClass);
 		if (const FStructSchemaId* BindId = BoundClasses.Find(Class))
 		{
 			return *BindId;
 		}
 		
-		FTypeId UniqueBindName = GUE.Names.MakeParametricType(ScriptInterface, {Class});
+		FType UniqueBindName = GUE.Names.MakeParametricType(ScriptInterface, {Class});
 		FStructSchemaId BindId = GUE.Names.IndexStruct(UniqueBindName);
 		BoundClasses.Emplace(Class, BindId);
 
@@ -1014,7 +1014,7 @@ static bool DenyMaxValue(FName Enum)
 
 static FEnumSchemaId DeclareEnum(UEnum* Enum)
 {
-	FTypeId Type = IndexType(Enum);
+	FType Type = IndexType(Enum);
 	FEnumSchemaId Id = GUE.Names.IndexEnum(Type);
 	EEnumMode Mode = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? EEnumMode::Flag : EEnumMode::Flat;
 
@@ -2245,10 +2245,10 @@ public:
 		}
 
 		// Index custom delta binding struct name
-		FDualTypeId Param = Elem.IndexParameterName(GUE.Names);
-		FTypeId BindType = FTypeId{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
-		FTypeId DeclType = Param.IsLowered()
-						 ? FTypeId{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
+		FDualType Param = Elem.IndexParameterName(GUE.Names);
+		FType BindType = FType{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
+		FType DeclType = Param.IsLowered()
+						 ? FType{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
 						 : BindType;
 		FStructSchemaId BindId = GUE.Names.IndexStruct(BindType);
 		FStructSchemaId DeclId = Param.IsLowered() ? GUE.Names.IndexStruct(DeclType) : BindId;
@@ -2584,8 +2584,8 @@ class FMapBindings
 
 		// Index custom delta binding struct name
 		FParametricTypeId PairTypename = GUE.Names.Resolve(static_cast<FStructSchemaId>(Members.Pair.InnermostSchema.Get())).Name.AsParametric();
-		TConstArrayView<FTypeId> Params = GUE.Names.Resolve(PairTypename).GetParameters();
-		FTypeId Type = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
+		TConstArrayView<FType> Params = GUE.Names.Resolve(PairTypename).GetParameters();
+		FType Type = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
 		FStructSchemaId Id = GUE.Names.IndexStruct(Type);
 		FMemberId MemberIds[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert };
 
@@ -2681,12 +2681,12 @@ class FPairBindings
 		}
 
 		// Index names, can be optimized by checking if KeyParam / BindParam IsLowered()
-		FDualTypeId KeyParam = Pair.KV[0].IndexParameterName(GUE.Names);
-		FDualTypeId ValueParam = Pair.KV[1].IndexParameterName(GUE.Names);
-		FTypeId BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
-		FTypeId DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
-		FTypeId BindType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
-		FTypeId DeclType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
+		FDualType KeyParam = Pair.KV[0].IndexParameterName(GUE.Names);
+		FDualType ValueParam = Pair.KV[1].IndexParameterName(GUE.Names);
+		FType BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
+		FType DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
+		FType BindType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
+		FType DeclType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
 		FStructSchemaId BindId = GUE.Names.IndexStruct(BindType);
 		FStructSchemaId DeclId = GUE.Names.IndexStruct(DeclType);
 		FMemberId Members[2] = { GUE.Members.Key, GUE.Members.Value };
@@ -3003,7 +3003,7 @@ private:
 	{
 		if (!OwnerScope)
 		{
-			FTypeId OwnerType = GUE.Names.Resolve(Owner);
+			FType OwnerType = GUE.Names.Resolve(Owner);
 			OwnerScope = GUE.Names.NestFlatScope(OwnerType.Scope, {OwnerType.Name.AsConcrete().Id});
 		}
 
@@ -3046,7 +3046,7 @@ private:
 
 	inline FMemberBinding BindAsStruct(FProperty* Property, UStruct* Struct)
 	{
-		FTypeId Type = IndexType(SkipEmptyBases(Struct));
+		FType Type = IndexType(SkipEmptyBases(Struct));
 		return BindAsStruct(Property, GUE.Names.IndexStruct(Type));
 	}
 
@@ -3212,7 +3212,7 @@ private:
 		return FMemberBinding(Property->GetOffset_ForInternal());
 	}
 
-	FTypeId MakeStaticArrayTypename(FName PropertyName)
+	FType MakeStaticArrayTypename(FName PropertyName)
 	{
 		return { GetOwnerScope(), GUE.Names.MakeTypename(PropertyName) };
 	}
@@ -3249,7 +3249,7 @@ private:
 		else
 		{
 			// Create struct binding to allow delta serialization
-			FTypeId StaticArrayType = MakeStaticArrayTypename(Property->GetFName());
+			FType StaticArrayType = MakeStaticArrayTypename(Property->GetFName());
 			FStructSchemaId StaticArrayId = GUE.Names.IndexStruct(StaticArrayType);
 
 			// Todo: Ownership
@@ -3350,7 +3350,7 @@ static void BindInitialTypes()
 		UField* Field = *It;
 		if (UStruct* Struct = Cast<UStruct>(Field))
 		{
-			FTypeId Type = IndexType(Struct);
+			FType Type = IndexType(Struct);
 			FStructSchemaId Id = GUE.Names.IndexStruct(Type);
 			if (!Algo::Find(SkipStructs, Id))
 			{
@@ -3568,7 +3568,7 @@ struct TCustomPropertyBindings
 struct FMemoryBatch
 {
 	TArray64<uint8>				Data;
-	TArray<FStructSchemaId>		RuntimeIds; // To avoid reindexing schema FTypeId
+	TArray<FStructSchemaId>		RuntimeIds; // To avoid reindexing schema FType
 	FMemoryPropertyBatch		Properties; // Contains FTexts referenced from Data
 };
 
@@ -4179,6 +4179,6 @@ extern FString _print(const PlainProps::FOptionalMemberId& Id)		{ return PlainPr
 extern FString _print(const PlainProps::FScopeId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
 extern FString _print(const PlainProps::FTypenameId& Id)			{ return PlainProps::UE::GUE.Debug.Print(Id); }
 extern FString _print(const PlainProps::FConcreteTypenameId& Id)	{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FTypeId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FType& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
 extern FString _print(const PlainProps::FEnumSchemaId& Id)			{ return PlainProps::UE::GUE.Debug.Print(Id); }
 extern FString _print(const PlainProps::FStructSchemaId& Id)		{ return PlainProps::UE::GUE.Debug.Print(Id); }

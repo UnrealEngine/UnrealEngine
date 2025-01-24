@@ -97,7 +97,7 @@ struct FParsedSchemas
 class FTextIndexer : public TIdIndexer<FUtf8StringView>
 {
 public:
-	FOptionalStructSchemaId GetStructId(FTypeId Type) const
+	FOptionalStructSchemaId GetStructId(FType Type) const
 	{
 		FSetElementId Id = Structs.FindId(Type);
 		if (Id.IsValidId())
@@ -107,7 +107,7 @@ public:
 		return NoId;
 	}
 
-	FOptionalEnumSchemaId GetEnumId(FTypeId Type) const
+	FOptionalEnumSchemaId GetEnumId(FType Type) const
 	{
 		FSetElementId Id = Enums.FindId(Type);
 		if (Id.IsValidId())
@@ -129,7 +129,7 @@ struct FTypeTokens
 
 TOptional<FTypeTokens> TokenizeType(FUtf8StringView String);
 
-FTypeId MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names);
+FType MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names);
 
 ///////////////////////////////////////////////////////////////////////////////
 

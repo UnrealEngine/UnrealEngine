@@ -49,12 +49,12 @@ namespace PlainProps::UE
 	//template<typename Ctti>
 	//FStructSchemaId			BindStructInterlaced(TConstArrayView<FMemberBinding> NonCttiMembers);
 	//FStructSchemaId			BindStruct(FStructSchemaId Id, const ICustomBinding& Custom);
-	//FStructSchemaId			BindStruct(FTypeId Type, FOptionalSchemaId Super, TConstArrayView<FNamedMemberBinding> Members, EMemberPresence Occupancy);
+	//FStructSchemaId			BindStruct(FType Type, FOptionalSchemaId Super, TConstArrayView<FNamedMemberBinding> Members, EMemberPresence Occupancy);
 	//void					DropStruct(FStructSchemaId Id) { Types.DropStruct(Id); }
 
 	//template<typename Ctti>
 	//FEnumSchemaId			BindEnum();
-	//FEnumSchemaId			BindEnum(FTypeId Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators);
+	//FEnumSchemaId			BindEnum(FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators);
 	//void					DropEnum(FEnumSchemaId Id) { Types.DropEnum(Id); }
 //};
 //
@@ -65,10 +65,10 @@ namespace PlainProps::UE
 //	static FMemberId		IndexMember(FAnsiStringView Name)			{ return GReflection.GetIds().NameMember(FName(Name)); }
 //	static FTypenameId		IndexTypename(FAnsiStringView Name)			{ return GReflection.GetIds().MakeTypename(FName(Name)); }
 //	static FScopeId			IndexCurrentModule()						{ return GReflection.GetIds().MakeScope(FName(UE_MODULE_NAME)); }
-//	static FTypeId			IndexNativeType(FAnsiStringView Typename)	{ return {IndexCurrentModule(), IndexTypename(Typename)}; }
-//	static FEnumSchemaId	IndexEnum(FTypeId Name)						;
+//	static FType			IndexNativeType(FAnsiStringView Typename)	{ return {IndexCurrentModule(), IndexTypename(Typename)}; }
+//	static FEnumSchemaId	IndexEnum(FType Name)						;
 //	static FEnumSchemaId	IndexEnum(FAnsiStringView Name)				;
-//	static FStructSchemaId	IndexStruct(FTypeId Name)					;
+//	static FStructSchemaId	IndexStruct(FType Name)					;
 //	static FStructSchemaId	IndexStruct(FAnsiStringView Name)			;
 //	
 //};

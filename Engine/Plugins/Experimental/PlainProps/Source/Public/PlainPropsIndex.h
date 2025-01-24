@@ -35,13 +35,13 @@ public:
 	FParametricType						At(int32 Idx) const									{ return Types[Idx]; }
 	int32								Num() const											{ return Types.Num(); }
 	TConstArrayView<FParametricType>	GetAllTypes() const									{ return Types; }
-	TConstArrayView<FTypeId>			GetAllParameters() const							{ return Parameters; }
+	TConstArrayView<FType>				GetAllParameters() const							{ return Parameters; }
 
 private:
 	uint32								NumSlots = 0;
 	uint32*								Slots = nullptr;
 	TArray<FParametricType>				Types;
-	TArray<FTypeId>						Parameters;
+	TArray<FType>						Parameters;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -51,14 +51,14 @@ class FIdIndexerBase : public FIds
 public:
 	PLAINPROPS_API FScopeId				NestFlatScope(FScopeId Outer, FFlatScopeId Inner);
 	PLAINPROPS_API FScopeId				NestReversedScopes(TConstArrayView<FFlatScopeId> Inners);
-	PLAINPROPS_API FParametricTypeId	MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FTypeId> Params);
-	PLAINPROPS_API FTypeId				MakeParametricType(FTypeId Type, TConstArrayView<FTypeId> Params);
-	PLAINPROPS_API FTypeId				MakeAnonymousParametricType(TConstArrayView<FTypeId> Params);
-	FTypeId								MakeLeafParameter(FUnpackedLeafType Leaf)			{ return { NoId, FTypenameId(Leaves[uint8(Leaf.Type)][uint8(Leaf.Width)]) }; }
-	FTypeId								MakeRangeParameter(ERangeSizeType SizeType)			{ return { NoId, FTypenameId(Ranges[uint8(SizeType)]) }; }
+	PLAINPROPS_API FParametricTypeId	MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FType> Params);
+	PLAINPROPS_API FType				MakeParametricType(FType Type, TConstArrayView<FType> Params);
+	PLAINPROPS_API FType				MakeAnonymousParametricType(TConstArrayView<FType> Params);
+	FType								MakeLeafParameter(FUnpackedLeafType Leaf)			{ return { NoId, FTypenameId(Leaves[uint8(Leaf.Type)][uint8(Leaf.Width)]) }; }
+	FType								MakeRangeParameter(ERangeSizeType SizeType)			{ return { NoId, FTypenameId(Ranges[uint8(SizeType)]) }; }
 
-	PLAINPROPS_API FEnumSchemaId		IndexEnum(FTypeId Type);
-	PLAINPROPS_API FStructSchemaId		IndexStruct(FTypeId Type);
+	PLAINPROPS_API FEnumSchemaId		IndexEnum(FType Type);
+	PLAINPROPS_API FStructSchemaId		IndexStruct(FType Type);
 	
 	virtual uint32						NumNestedScopes() const override final				{ return IntCastChecked<uint32>(NestedScopes.Num()); }
 	virtual uint32						NumParametricTypes() const override final			{ return IntCastChecked<uint32>(ParametricTypes.Num()); }
@@ -67,8 +67,8 @@ public:
 	
 	virtual FNestedScope				Resolve(FNestedScopeId Id) const override final		{ return NestedScopes.Resolve(Id); }
 	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const override final	{ return ParametricTypes.Resolve(Id); }
-	PLAINPROPS_API virtual FTypeId		Resolve(FEnumSchemaId Id) const override final;
-	PLAINPROPS_API virtual FTypeId		Resolve(FStructSchemaId Id) const override final;
+	PLAINPROPS_API virtual FType		Resolve(FEnumSchemaId Id) const override final;
+	PLAINPROPS_API virtual FType		Resolve(FStructSchemaId Id) const override final;
 	
 	const FNestedScopeIndexer&			GetNestedScopes() const								{ return NestedScopes; }
 	const FParametricTypeIndexer&		GetParametricTypes() const							{ return ParametricTypes; }
@@ -77,8 +77,8 @@ public:
 protected:
 	FNestedScopeIndexer					NestedScopes;
 	FParametricTypeIndexer				ParametricTypes;
-	TSet<FTypeId>						Enums;
-	TSet<FTypeId>						Structs;
+	TSet<FType>							Enums;
+	TSet<FType>							Structs;
 	FConcreteTypenameId					Leaves[8][4];
 	FConcreteTypenameId					Ranges[9];
 
@@ -102,7 +102,7 @@ public:
 	template<typename T> FScopeId				MakeScope(T&& Name)						{ return FScopeId(NameScope(Forward<T>(Name))); }
 	template<typename T> FScopeId				NestScope(FScopeId Outer, T&& Inner)	{ return NestFlatScope(Outer, NameScope(Forward<T>(Inner))); }
 	template<typename T> FTypenameId			MakeTypename(T&& Name)					{ return FTypenameId(NameType(Forward<T>(Name))); }
-	template<typename T> FTypeId				MakeType(T&& Scope, T&& Name)			{ return { MakeScope(Forward<T>(Scope)), MakeTypename(Forward<T>(Name)) }; }
+	template<typename T> FType					MakeType(T&& Scope, T&& Name)			{ return { MakeScope(Forward<T>(Scope)), MakeTypename(Forward<T>(Name)) }; }
 
 	NameT										ResolveName(FNameId Id)	const			{ return Names.Get(FSetElementId::FromInteger(Id.Idx)); }
 	virtual uint32								NumNames() const override final			{ return static_cast<uint32>(Names.Num()); }

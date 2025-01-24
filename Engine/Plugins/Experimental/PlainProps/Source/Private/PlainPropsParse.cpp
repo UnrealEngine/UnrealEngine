@@ -329,10 +329,10 @@ TOptional<FTypeTokens> TokenizeType(FUtf8StringView String)
 	return NullOpt;
 }
 
-FTypeId MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names)
+FType MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names)
 {
 	// build parameter array for parametric types
-	TArray<FTypeId> Params;
+	TArray<FType> Params;
 	if (int32 Num = TypeTokens.Parameters.Num())
 	{
 		Params.Reserve(Num);
@@ -951,7 +951,7 @@ FParsedEnumSchema FEnumSchemaParser::DeclareEnumSchema(
 	TConstArrayView<FUtf8StringView> ConstantNames,
 	TConstArrayView<uint64> ConstantValues)
 {
-	FTypeId Type = MakeType(TypeTokens, Names);
+	FType Type = MakeType(TypeTokens, Names);
 	FEnumSchemaId Id = Names.IndexEnum(Type);
 
 	TArray<FEnumerator, TInlineAllocator<64>> Enumerators;
@@ -1044,7 +1044,7 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 	TConstArrayView<FUtf8StringView> MemberNames,
 	TConstArrayView<FUtf8StringView> MemberTypes)
 {
-	const FTypeId Type = MakeType(TypeTokens, Names);
+	const FType Type = MakeType(TypeTokens, Names);
 	const FStructSchemaId Id = Names.IndexStruct(Type);
 	const FOptionalStructSchemaId DeclaredSuper = ParsedSuper ?
 		Names.IndexStruct(MakeType(ParsedSuper.GetValue(), Names)) :
@@ -1064,7 +1064,7 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 		{
 			TOptional<FTypeTokens> ParsedSuperMember = TokenizeType(MemberTypes[0]);
 			check(ParsedSuperMember);
-			FTypeId UsedSuperType = MakeType(ParsedSuperMember.GetValue(), Names);
+			FType UsedSuperType = MakeType(ParsedSuperMember.GetValue(), Names);
 			UsedSuper = Names.IndexStruct(UsedSuperType);
 		}
 	}
@@ -1130,7 +1130,7 @@ bool FStructSchemaParser::ParseMemberSchema(FParsedMemberSchema& Out, FUtf8Strin
 	}
 	else if (TOptional<FTypeTokens> TypeTokens = TokenizeType(TypeOrLeaf))
 	{
-		FTypeId Type = MakeType(TypeTokens.GetValue(), Names);
+		FType Type = MakeType(TypeTokens.GetValue(), Names);
 		FOptionalEnumSchemaId Enum = Names.GetEnumId(Type);
 		if (Enum)
 		{
@@ -1455,7 +1455,7 @@ bool FMemberParser::ParseDynamicStructType(FOptionalStructSchemaId& Out)
 	const FUtf8StringView StructName = Token.Value();
 	TOptional<FTypeTokens> TypeTokens = TokenizeType(StructName);
 	check(TypeTokens);
-	FTypeId Type = MakeType(TypeTokens.GetValue(), Names);
+	FType Type = MakeType(TypeTokens.GetValue(), Names);
 	FOptionalStructSchemaId Schema = Names.GetStructId(Type); 
 	if (Schema)
 	{
@@ -1848,7 +1848,7 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 			continue;
 		}
 
-		const FTypeId Type = MakeType(TypeTokens.GetValue(), Names);
+		const FType Type = MakeType(TypeTokens.GetValue(), Names);
 		const FOptionalStructSchemaId StructId = Names.GetStructId(Type);
 
 		checkf(StructId, TEXT("Object struct schema '%s' not found"), *Print(Token));

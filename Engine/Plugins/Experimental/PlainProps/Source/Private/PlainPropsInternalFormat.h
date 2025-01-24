@@ -33,9 +33,9 @@ struct FSchemaBatch
 		return MakeArrayView(reinterpret_cast<const FParametricType*>(GetNestedScopes().end()), NumParametricTypes);
 	}
 
-	const FTypeId* GetFirstParameter() const
+	const FType* GetFirstParameter() const
 	{
-		return reinterpret_cast<const FTypeId*>(GetParametricTypes().end());
+		return reinterpret_cast<const FType*>(GetParametricTypes().end());
 	}
 
 	void ValidateBounds(uint64 NumBytes) const;
@@ -63,7 +63,7 @@ inline bool SkipDeclaredSuperSchema(ESuper Inheritance)	{ return Inheritance == 
 
 struct FStructSchema
 {
-	FTypeId Type;
+	FType Type;
 	uint16 NumMembers;
 	uint16 NumRangeTypes;
 	uint16 NumInnerSchemas;
@@ -102,8 +102,8 @@ struct FStructSchema
 
 static_assert(sizeof(FStructSchema) == 16 && alignof(FStructSchema) == 4,		"Add binary format versioning and read old format in AllocateReadSchemas");
 static_assert(offsetof(FStructSchema, Type) == 0,								"Add binary format versioning and read old format in AllocateReadSchemas");
-static_assert(offsetof(FTypeId, Scope) == 0,									"Add binary format versioning and read old format in AllocateReadSchemas");
-static_assert(offsetof(FTypeId, Name) == 4,										"Add binary format versioning and read old format in AllocateReadSchemas");
+static_assert(offsetof(FType, Scope) == 0,									"Add binary format versioning and read old format in AllocateReadSchemas");
+static_assert(offsetof(FType, Name) == 4,										"Add binary format versioning and read old format in AllocateReadSchemas");
 static_assert(offsetof(FStructSchema, NumMembers) == 8,							"Add binary format versioning and read old format in AllocateReadSchemas");
 static_assert(offsetof(FStructSchema, NumRangeTypes) == 10,						"Add binary format versioning and read old format in AllocateReadSchemas");
 static_assert(offsetof(FStructSchema, NumInnerSchemas) == 12,					"Add binary format versioning and read old format in AllocateReadSchemas");
@@ -122,7 +122,7 @@ inline uint32 CalculateSize(const FStructSchema& In)
 
 struct FEnumSchema
 {
-	FTypeId Type;
+	FType Type;
 	uint8 FlagMode : 1;
 	uint8 ExplicitConstants : 1; // 0,1,2,3,4.. or 1,2,4,8..
 	ELeafWidth Width;

@@ -334,7 +334,7 @@ FCustomBindingHandle FCustomBindingsOverlay::Find(FStructSchemaId BindId) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline FTypeId IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalSchemaId Schema)
+inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalSchemaId Schema)
 {
 	if (Type.IsStruct())
 	{
@@ -350,14 +350,14 @@ inline FTypeId IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOption
 	return Ids.MakeLeafParameter(Leaf);
 }
 
-FDualTypeId	FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
+FDualType	FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
 {
-	FTypeId BindType = IndexInnermost(Ids, InnermostType, InnermostSchema);
-	FTypeId DeclType = BindType;
+	FType BindType = IndexInnermost(Ids, InnermostType, InnermostSchema);
+	FType DeclType = BindType;
 	for (FRangeBinding Range : ReverseIterate(RangeBindings))
 	{
-		FTypeId SizeType = Ids.MakeRangeParameter(Range.GetSizeType());
-		FTypeId RangeBindName = {NoId, FTypenameId(Range.GetBindName())};
+		FType SizeType = Ids.MakeRangeParameter(Range.GetSizeType());
+		FType RangeBindName = {NoId, FTypenameId(Range.GetBindName())};
 		DeclType = Ids.MakeAnonymousParametricType({DeclType, SizeType});
 		BindType = Ids.MakeParametricType(RangeBindName, {BindType, SizeType});
 	}
@@ -496,14 +496,14 @@ static void TranslateScopeIds(TArrayView<FNestedScopeId> Out, FIdIndexerBase& In
 	}
 }
 
-static void TranslateParametricTypeIds(TArrayView<FParametricTypeId> Out, FIdIndexerBase& Indexer, const FIdBinding& To, TConstArrayView<FParametricType> From, const FTypeId* FromParameters)
+static void TranslateParametricTypeIds(TArrayView<FParametricTypeId> Out, FIdIndexerBase& Indexer, const FIdBinding& To, TConstArrayView<FParametricType> From, const FType* FromParameters)
 {
-	TArray<FTypeId, TInlineAllocator<8>> Params;
+	TArray<FType, TInlineAllocator<8>> Params;
 	uint32 OutIdx = 0;
 	for (FParametricType Parametric : From)
 	{
 		Params.Reset();
-		for (FTypeId FromParameter : MakeArrayView(FromParameters + Parametric.Parameters.Idx, Parametric.Parameters.NumParameters))
+		for (FType FromParameter : MakeArrayView(FromParameters + Parametric.Parameters.Idx, Parametric.Parameters.NumParameters))
 		{
 			Params.Add(To.Remap(FromParameter));
 		}
@@ -516,14 +516,14 @@ static void TranslateSchemaIds(TArrayView<FSchemaId> Out, FIdIndexerBase& Indexe
 	uint32 OutIdx = 0;
 	for (const FStructSchema& FromSchema : GetStructSchemas(From))
 	{
-		FTypeId ToType = To.Remap(FromSchema.Type);
+		FType ToType = To.Remap(FromSchema.Type);
 		checkSlow(ToType.Name.NumParameters == FromSchema.Type.Name.NumParameters);
 		Out[OutIdx++] = Indexer.IndexStruct(ToType);
 	}
 	
 	for (const FEnumSchema& FromSchema : GetEnumSchemas(From))
 	{
-		FTypeId ToType = To.Remap(FromSchema.Type);
+		FType ToType = To.Remap(FromSchema.Type);
 		Out[OutIdx++] = Indexer.IndexEnum(ToType);
 	}
 }
