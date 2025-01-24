@@ -3042,8 +3042,7 @@ TSharedRef<SWidget> SContentBrowser::OnGetCrumbDelimiterContent(const FString& C
 
 				if (FolderBrushName != NAME_None)
 				{
-					const FContentBrowserItemPath FolderPath = SubItem.GetItemPath();
-					FLinearColor FolderColor = UE::Editor::ContentBrowser::ExtensionUtils::GetFolderColor(FolderPath).Get(ContentBrowserUtils::GetDefaultColor());
+					FLinearColor FolderColor = UE::Editor::ContentBrowser::ExtensionUtils::GetFolderColor(SubItem).Get(ContentBrowserUtils::GetDefaultColor());
 						
 					FMenuEntryParams Params;
 					Params.EntryWidget = ContentBrowserUtils::GetFolderWidgetForNavigationBar(EntryName, FolderBrushName, FolderColor);

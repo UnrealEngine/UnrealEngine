@@ -5,10 +5,14 @@
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 
+struct FContentBrowserItem;
 struct FContentBrowserItemPath;
 
 namespace UE::Editor::ContentBrowser::ExtensionUtils
 {
+	// Get the custom color of the given folder (if any). Prefer using this over raw FName variants.
+	CONTENTBROWSER_API TOptional<FLinearColor> GetFolderColor(const FContentBrowserItem& FolderItem);
+
 	// Get the custom color of the given folder path (if any)
 	CONTENTBROWSER_API TOptional<FLinearColor> GetFolderColor(const FContentBrowserItemPath& FolderPath);
 
