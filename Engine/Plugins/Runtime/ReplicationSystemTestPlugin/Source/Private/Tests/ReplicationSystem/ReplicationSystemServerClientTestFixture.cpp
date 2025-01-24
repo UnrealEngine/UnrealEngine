@@ -443,13 +443,13 @@ FReplicationSystemTestClient::FReplicationSystemTestClient(const TCHAR* Name)
 {
 }
 
-bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* Server, bool bDeliver)
+bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* Server, bool bDeliver, const TCHAR* Desc)
 {
 	bool bSuccess = false;
 
 	PreSendUpdate();
 
-	if (SendUpdate())
+	if (SendUpdate(Desc))
 	{
 		constexpr uint32 ServerRemoteConnectionId = 0x01;
 		DeliverTo(*Server, LocalConnectionId, ServerRemoteConnectionId, bDeliver);
@@ -495,7 +495,7 @@ void FReplicationSystemTestServer::DeliverTo(FReplicationSystemTestClient* Clien
 	FReplicationSystemTestNode::DeliverTo(*Client, Client->ConnectionIdOnServer, Client->LocalConnectionId, bDeliver);
 }
 
-bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSystemTestClient*const>& Clients, bool bDeliver /*= true*/)
+bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSystemTestClient*const>& Clients, bool bDeliver /*= true*/, const TCHAR* Desc)
 {
 	bool bSuccess = true;
 
@@ -503,7 +503,7 @@ bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSy
 
 	for (FReplicationSystemTestClient* Client : Clients)
 	{
-		bSuccess &= SendAndDeliverTo(Client, bDeliver);
+		bSuccess &= SendAndDeliverTo(Client, bDeliver, Desc);
 	}
 	
 	PostSendUpdate();
