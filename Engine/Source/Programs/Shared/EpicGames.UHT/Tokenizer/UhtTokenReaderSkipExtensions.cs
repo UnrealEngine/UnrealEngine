@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Tokenizer
@@ -56,6 +57,55 @@ namespace EpicGames.UHT.Tokenizer
 				{
 					--nesting;
 				}
+			} while (nesting != 0);
+			return tokenReader;
+		}
+
+		/// <summary>
+		/// Skip any block of tokens wrapped by the given token symbols
+		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="initiator">Initiating token (i.e. &quot;(&quot;)</param>
+		/// <param name="terminator">Terminating token (i.e. &quot;)&quot;)</param>
+		/// <param name="initialNesting">If true, start with an initial nesting count of one (assume we already parsed an initiator)</param>
+		/// <param name="callback">Invoked for each matching token</param>
+		/// <param name="exceptionContext">Extra context for any errors</param>
+		/// <returns>Token reader</returns>
+		/// <exception cref="UhtTokenException">Throw if end of file is reached</exception>
+		public static IUhtTokenReader SkipBrackets(this IUhtTokenReader tokenReader, char initiator, char terminator, int initialNesting, Action<UhtToken> callback, object? exceptionContext = null)
+		{
+			int nesting = initialNesting;
+			if (nesting == 0)
+			{
+				ref UhtToken token = ref tokenReader.PeekToken();
+				if (token.IsSymbol(initiator))
+				{
+					callback(token);
+					tokenReader.ConsumeToken();
+				}
+				else
+				{
+					throw new UhtTokenException(tokenReader, token, initiator, exceptionContext);
+				}
+				++nesting;
+			}
+
+			do
+			{
+				UhtToken skipToken = tokenReader.GetToken();
+				if (skipToken.TokenType.IsEndType())
+				{
+					throw new UhtTokenException(tokenReader, skipToken, terminator, exceptionContext);
+				}
+				else if (skipToken.IsSymbol(initiator))
+				{
+					++nesting;
+				}
+				else if (skipToken.IsSymbol(terminator))
+				{
+					--nesting;
+				}
+				callback(skipToken);
 			} while (nesting != 0);
 			return tokenReader;
 		}

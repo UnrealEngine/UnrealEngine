@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
@@ -642,6 +643,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Property settings is a transient object used during the parsing of properties
 	/// </summary>
+	[DebuggerDisplay("Type = {TypeTokens}")]
 	public class UhtPropertySettings
 	{
 
@@ -763,6 +765,12 @@ namespace EpicGames.UHT.Types
 		public List<UhtToken>? DefaultValueTokens { get; set; }
 
 		/// <summary>
+		/// Collection of the tokens used to declare the property type.  The type tokens are only valid for
+		/// the outermost property.
+		/// </summary>
+		public UhtTypeTokensRef TypeTokens { get; set; } = new();
+
+		/// <summary>
 		/// If true, the property is a bit field
 		/// </summary>
 		public bool IsBitfield { get; set; }
@@ -805,6 +813,7 @@ namespace EpicGames.UHT.Types
 			Setter = null;
 			Getter = null;
 			IsBitfield = false;
+			TypeTokens = parentPropertySettings.TypeTokens;
 		}
 
 		/// <summary>
@@ -836,6 +845,7 @@ namespace EpicGames.UHT.Types
 			Setter = null;
 			Getter = null;
 			IsBitfield = false;
+			TypeTokens = new();
 		}
 
 		/// <summary>
@@ -871,6 +881,7 @@ namespace EpicGames.UHT.Types
 			Setter = property.Setter;
 			Getter = property.Getter;
 			IsBitfield = property.IsBitfield;
+			TypeTokens = property.TypeTokens;
 		}
 	}
 
@@ -879,6 +890,7 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	[UhtEngineClass(Name = "Field", IsProperty = true)] // This is here just so it is defined
 	[UhtEngineClass(Name = "Property", IsProperty = true)]
+	[DebuggerDisplay("Name = {SourceName}, Type = {TypeTokens}")]
 	public abstract class UhtProperty : UhtType
 	{
 		#region Constants
@@ -1003,6 +1015,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		public UhtPropertyAllocator Allocator { get; set; } = UhtPropertyAllocator.Default;
+
+		/// <summary>
+		/// Collection of tokens that declare the type of the property.
+		/// </summary>
+		[JsonIgnore]
+		public UhtTypeTokensRef TypeTokens { get; init; }
 
 		/// <summary>
 		/// Replication notify name
@@ -1141,6 +1159,7 @@ namespace EpicGames.UHT.Types
 			Setter = propertySettings.Setter;
 			IsBitfield = propertySettings.IsBitfield;
 			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanHaveConfig;
+			TypeTokens = propertySettings.TypeTokens;
 		}
 
 		#region Text and code generation support

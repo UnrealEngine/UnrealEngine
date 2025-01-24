@@ -239,7 +239,7 @@ namespace EpicGames.UHT.Types
 			tokenReader.Require('<');
 
 			// Parse the value type
-			UhtProperty? value = UhtPropertyParser.ParseTemplateParam(args.ResolvePhase, propertySettings, "Value", tokenReader);
+			UhtProperty? value = args.ParseTemplateParam("Value");
 			if (value == null)
 			{
 				return null;

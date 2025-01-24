@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -708,6 +709,7 @@ namespace EpicGames.UHT.Types
 	/// Base type for all UHT types.
 	/// These mostly map to UnrealEngine types.
 	/// </summary>
+	[DebuggerDisplay("SourceName = {SourceName}")]
 	public abstract class UhtType : IUhtMessageSite, IUhtMessageLineNumber
 	{
 		/// <summary>

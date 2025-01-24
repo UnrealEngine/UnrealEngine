@@ -146,6 +146,12 @@ namespace EpicGames.UHT.Tokenizer
 		public UhtToken GetToken();
 
 		/// <summary>
+		/// Method only implemented by the replay reader that returns the current token index
+		/// </summary>
+		/// <returns>Current token index</returns>
+		public int GetReplayTokenIndex();
+
+		/// <summary>
 		/// Tests to see if the given token is the first token of a line
 		/// </summary>
 		/// <param name="token">The token to test</param>

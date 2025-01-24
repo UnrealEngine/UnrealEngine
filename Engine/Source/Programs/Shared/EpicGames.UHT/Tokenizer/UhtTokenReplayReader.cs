@@ -191,6 +191,12 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <inheritdoc/>
+		public int GetReplayTokenIndex()
+		{
+			return _hasToken ? _currentTokenIndex : _currentTokenIndex + 1;
+		}
+
+		/// <inheritdoc/>
 		public bool IsFirstTokenInLine(ref UhtToken token)
 		{
 			throw new NotImplementedException();

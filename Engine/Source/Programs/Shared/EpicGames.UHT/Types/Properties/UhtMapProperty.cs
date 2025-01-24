@@ -296,7 +296,7 @@ namespace EpicGames.UHT.Types
 			tokenReader.Require('<');
 
 			// Parse the key type
-			UhtProperty? key = UhtPropertyParser.ParseTemplateParam(args.ResolvePhase, propertySettings, "Key", tokenReader);
+			UhtProperty? key = args.ParseTemplateParam("Key");
 			if (key == null)
 			{
 				return null;
@@ -315,7 +315,7 @@ namespace EpicGames.UHT.Types
 			tokenReader.Require(',');
 
 			// Parse the value type
-			UhtProperty? value = UhtPropertyParser.ParseTemplateParam(args.ResolvePhase, propertySettings, "Value", tokenReader);
+			UhtProperty? value = args.ParseTemplateParam("Value");
 			if (value == null)
 			{
 				return null;

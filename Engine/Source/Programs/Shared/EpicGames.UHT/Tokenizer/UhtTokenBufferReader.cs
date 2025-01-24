@@ -161,6 +161,12 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <inheritdoc/>
+		public int GetReplayTokenIndex()
+		{
+			throw new NotImplementedException();
+		}
+
+		/// <inheritdoc/>
 		public StringView GetRawString(char terminator, UhtRawStringOptions options)
 		{
 			ReadOnlySpan<char> span = _data.Span;
