@@ -2,7 +2,7 @@
 
 #include "Templates/RefCounting.h"
 
-void FRefCountBase::CheckRefCountIsNonZero() const
+void UE::Private::FTransactionalAtomicRefCounter::CheckRefCountIsNonZero()
 {
 	check(!"Release() was called on an object which is already at a zero refcount.");
 }
