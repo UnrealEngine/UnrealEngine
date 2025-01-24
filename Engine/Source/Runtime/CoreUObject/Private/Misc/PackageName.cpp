@@ -419,7 +419,7 @@ struct FLongPackagePathsSingleton
 	}
 
 	// Checks whether the specific root path is a valid mount point.
-	bool MountPointExists(const FString& RootPath)
+	bool MountPointExists(FStringView RootPath)
 	{
 		UE::TReadScopeLock ScopeLock(MountLock);
 		return RootPathTree.Contains(RootPath) || RootPath == MemoryRootPath;
@@ -1031,56 +1031,6 @@ FString FPackageName::GetLongPackagePath(const FString& InLongPackageName)
 	}
 }
 
-bool FPackageName::SplitLongPackageName(const FString& InLongPackageName, FString& OutPackageRoot, FString& OutPackagePath, FString& OutPackageName, const bool bStripRootLeadingSlash)
-{
-	const FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
-
-	FStringView PackageRelPath;
-	{
-		UE::TReadScopeLock ScopeLock(Paths.MountLock);
-
-		// Check to see whether our package came from a valid root
-		OutPackageRoot.Empty();
-		const FMountPoint* const* MountPointPtr = Paths.RootPathTree.FindClosestValue(InLongPackageName);
-		if (MountPointPtr)
-		{
-			// DirectoryTree is less conservative than TryMakeChildPathRelativeTo; e.g. d:/Dir//Root will match
-			// d:/Dir/Root/Child in DirectoryTree but not in TryMakeChildPathRelativeTo. Treat this as PathNotMounted,
-			// since no mountdir will match it according to TryMakeChildPathRelativeTo.
-			if (FPathViews::TryMakeChildPathRelativeTo(InLongPackageName, (*MountPointPtr)->RootPath, PackageRelPath))
-			{
-				OutPackageRoot = (*MountPointPtr)->RootPath / "";
-			}
-		}
-		else
-		{
-			const FString& ExtraPackageRoot = Paths.MemoryRootPath;
-			if (FPathViews::TryMakeChildPathRelativeTo(InLongPackageName, ExtraPackageRoot, PackageRelPath))
-			{
-				OutPackageRoot = ExtraPackageRoot / "";
-			}
-		}
-	}
-
-	if (OutPackageRoot.IsEmpty() || InLongPackageName.Len() <= OutPackageRoot.Len())
-	{
-		// Path is not part of a valid root, or the path given is too short to continue; splitting failed
-		return false;
-	}
-
-	// Use the standard path functions to get the rest
-	FString PackageRelPathStr(PackageRelPath);
-	OutPackagePath = FPaths::GetPath(PackageRelPathStr) / "";
-	OutPackageName = FPaths::GetCleanFilename(PackageRelPathStr);
-
-	if (bStripRootLeadingSlash && OutPackageRoot.StartsWith(TEXT("/"), ESearchCase::CaseSensitive))
-	{
-		OutPackageRoot.RemoveAt(0);
-	}
-
-	return true;
-}
-
 void FPackageName::SplitFullObjectPath(const FString& InFullObjectPath, FString& OutClassName,
 	FString& OutPackageName, FString& OutObjectName, FString& OutSubObjectName, bool bDetectClassName)
 {
@@ -1440,7 +1390,8 @@ bool FPackageName::IsValidPath(FStringView InPath)
 	const FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	UE::TReadScopeLock ScopeLock(Paths.MountLock);
 	// Note that we return false for the root folder "/".
-	return Paths.RootPathTree.FindClosestValue(InPath) != nullptr;
+	return Paths.RootPathTree.FindClosestValue(InPath) != nullptr ||
+		IsMemoryPackage(InPath);
 }
 
 void FPackageName::RegisterMountPoint(const FString& RootPath, const FString& ContentPath)
@@ -1453,9 +1404,19 @@ void FPackageName::UnRegisterMountPoint(const FString& RootPath, const FString& 
 	FLongPackagePathsSingleton::Get().RemoveMountPoint(RootPath, ContentPath);
 }
 
+bool FPackageName::MountPointExists(FStringView RootPath)
+{
+	return FLongPackagePathsSingleton::Get().MountPointExists(RootPath);
+}
+
 bool FPackageName::MountPointExists(const FString& RootPath)
 {
 	return FLongPackagePathsSingleton::Get().MountPointExists(RootPath);
+}
+
+bool FPackageName::MountPointExists(const TCHAR* RootPath)
+{
+	return FLongPackagePathsSingleton::Get().MountPointExists(FStringView(RootPath));
 }
 
 FName FPackageName::GetPackageMountPoint(const FString& InPackagePath, bool InWithoutSlashes)
@@ -2863,13 +2824,127 @@ FString FPackageName::ExportTextPathToObjectPath(const TCHAR* InExportTextPath)
 	return ExportTextPathToObjectPath(FString(InExportTextPath));
 }
 
-FString FPackageName::SplitPackageNameRoot(FName InPackageName, FString* OutRelativePath)
+void FPackageName::SplitPackageName(FStringView InPackageName, FStringView* OutPackageRoot,
+	FStringView* OutPackagePath, FStringView* OutPackageLeafName, EPathFormatFlags Flags)
+{
+	auto SetOutput = [OutPackageRoot, OutPackagePath, OutPackageLeafName]
+	(FStringView InPackageRoot, FStringView InPackagePath, FStringView InPackageLeafName)
+		{
+			if (OutPackageRoot)
+			{
+				*OutPackageRoot = InPackageRoot;
+			}
+			if (OutPackagePath)
+			{
+				*OutPackagePath = InPackagePath;
+			}
+			if (OutPackageLeafName)
+			{
+				*OutPackageLeafName = InPackageLeafName;
+			}
+		};
+
+	if (!InPackageName.StartsWith(TEXT("/")))
+	{
+		SetOutput(FStringView(), FStringView(), FStringView());
+		return;
+	}
+
+	int32 SecondSlashIndex;
+	if (!InPackageName.RightChop(1).FindChar('/', SecondSlashIndex))
+	{
+		SetOutput(FStringView(), FStringView(), FStringView());
+		return;
+	}
+	check(SecondSlashIndex != INDEX_NONE);
+	// Change back to an index relative to the beginnning of InPackageName rather than relative to InPackageName[1].
+	SecondSlashIndex += 1; 
+
+	FStringView PackageRoot(InPackageName.Left(SecondSlashIndex + 1));
+	FStringView RemainingPath = InPackageName.RightChop(SecondSlashIndex + 1);
+	FStringView PackagePath;
+	FStringView PackageNameLeaf;
+
+	// Don't use FPathViews, because it has different rules for edge cases than we do, and adds some complexity
+	// around Extension to convert between its rules and our rules.
+
+	int32 LastSlashIndex;
+	if (!RemainingPath.FindLastChar('/', LastSlashIndex))
+	{
+		// "/root/leaf"
+		PackageNameLeaf = RemainingPath;
+	}
+	else
+	{
+		if (LastSlashIndex == RemainingPath.Len() - 1)
+		{
+			// "/root/path/"
+			PackagePath = RemainingPath;
+		}
+		else
+		{
+			// "/root/path/leaf"
+			PackagePath = RemainingPath.Left(LastSlashIndex + 1);
+			PackageNameLeaf = RemainingPath.RightChop(LastSlashIndex + 1);
+		}
+	}
+
+	// Convert to the requested output format
+	if (!EnumHasAnyFlags(Flags, EPathFormatFlags::MountPointLeadingSlash))
+	{
+		PackageRoot.RightChopInline(1);
+	}
+	if (!EnumHasAnyFlags(Flags, EPathFormatFlags::MountPointTrailingSlash))
+	{
+		PackageRoot.LeftChopInline(1);
+	}
+	SetOutput(PackageRoot, PackagePath, PackageNameLeaf);
+}
+
+void FPackageName::SplitPackageName(const FString& InLongPackageName, FString* OutPackageRoot,
+	FString* OutPackagePath, FString* OutPackageLeafName, EPathFormatFlags Flags)
+{
+	FStringView PackageRoot;
+	FStringView PackagePath;
+	FStringView PackageLeafName;
+	SplitPackageName(InLongPackageName, &PackageRoot, &PackagePath, &PackageLeafName, Flags);
+	if (OutPackageRoot)
+	{
+		*OutPackageRoot = PackageRoot;
+	}
+	if (OutPackagePath)
+	{
+		*OutPackagePath = PackagePath;
+	}
+	if (OutPackageLeafName)
+	{
+		*OutPackageLeafName = PackageLeafName;
+	}
+}
+
+bool FPackageName::SplitLongPackageName(const FString& InLongPackageName, FString& OutPackageRoot,
+	FString& OutPackagePath, FString& OutPackageName, const bool bStripRootLeadingSlash)
+{
+	if (!IsValidPath(InLongPackageName))
+	{
+		OutPackageRoot.Reset();
+		OutPackagePath.Reset();
+		OutPackageName.Reset();
+		return false;
+	}
+
+	SplitPackageName(InLongPackageName, &OutPackageRoot, &OutPackagePath, &OutPackageName,
+		bStripRootLeadingSlash ? EPathFormatFlags::MountPointTrailingSlash : EPathFormatFlags::MountPointSlashes);
+	return true;
+}
+
+FString FPackageName::SplitPackageNameRoot(FName InPackageName, FString* OutRelativePath, EPathFormatFlags Flags)
 {
 	TStringBuilder<FName::StringBufferSize> PackageNameStr(InPlace, InPackageName);
 	FStringView PackageName(PackageNameStr);
 
 	FStringView RelativePath;
-	FStringView Root = SplitPackageNameRoot(PackageName, &RelativePath);
+	FStringView Root = SplitPackageNameRoot(PackageName, &RelativePath, Flags);
 
 	if (OutRelativePath)
 	{
@@ -2878,7 +2953,8 @@ FString FPackageName::SplitPackageNameRoot(FName InPackageName, FString* OutRela
 	return FString(Root);
 }
 
-FStringView FPackageName::SplitPackageNameRoot(FStringView InPackageName, FStringView* OutRelativePath)
+FStringView FPackageName::SplitPackageNameRoot(FStringView InPackageName, FStringView* OutRelativePath,
+	EPathFormatFlags Flags)
 {
 	if (!InPackageName.StartsWith(TEXT("/")))
 	{
@@ -2889,12 +2965,8 @@ FStringView FPackageName::SplitPackageNameRoot(FStringView InPackageName, FStrin
 		return FStringView();
 	}
 
-	// Strip the first slash.
-	InPackageName.RightChopInline(1);
-
 	int32 SecondSlashIndex;
-	InPackageName.FindChar('/', SecondSlashIndex);
-	if (SecondSlashIndex == INDEX_NONE)
+	if (!InPackageName.RightChop(1).FindChar('/', SecondSlashIndex))
 	{
 		if (OutRelativePath)
 		{
@@ -2902,12 +2974,26 @@ FStringView FPackageName::SplitPackageNameRoot(FStringView InPackageName, FStrin
 		}
 		return InPackageName;
 	}
+	check(SecondSlashIndex != INDEX_NONE);
+	// Change back to an index relative to the beginnning of InPackageName rather than relative to InPackageName[1].
+	SecondSlashIndex += 1;
 
 	if (OutRelativePath)
 	{
 		*OutRelativePath = InPackageName.RightChop(SecondSlashIndex + 1);
 	}
-	return InPackageName.Left(SecondSlashIndex);
+
+	FStringView PackageRoot = InPackageName.Left(SecondSlashIndex + 1);
+	// Convert to the requested output format
+	if (!EnumHasAnyFlags(Flags, EPathFormatFlags::MountPointLeadingSlash))
+	{
+		PackageRoot.RightChopInline(1);
+	}
+	if (!EnumHasAnyFlags(Flags, EPathFormatFlags::MountPointTrailingSlash))
+	{
+		PackageRoot.LeftChopInline(1);
+	}
+	return PackageRoot;
 };
 
 

@@ -182,18 +182,6 @@ public:
 	 */
 	static COREUOBJECT_API FString GetLongPackageAssetName(const FString& InLongPackageName);
 
-	/** 
-	 * Convert a long package name into root, path, and name components
-	 *
-	 * @param InLongPackageName Package Name.
-	 * @param OutPackageRoot The package root path, eg "/Game/"
-	 * @param OutPackagePath The path from the mount point to the package, eg "Maps/TestMaps/
-	 * @param OutPackageName The name of the package, including its extension, eg "MyMap.umap"
-	 * @param bStripRootLeadingSlash String any leading / character from the returned root
-	 * @return True if the conversion was possible, false otherwise
-	 */
-	static COREUOBJECT_API bool SplitLongPackageName(const FString& InLongPackageName, FString& OutPackageRoot, FString& OutPackagePath, FString& OutPackageName, const bool bStripRootLeadingSlash = false);
-
 	/**
 	 * Split a full object path (Class /Path/To/A/Package.Object:Subobject1.Subobject2) into its constituent pieces
 	 *  
@@ -265,7 +253,7 @@ public:
 	static COREUOBJECT_API bool IsValidObjectPath(FStringView InObjectPath, FText* OutReason = nullptr);
 
 	/**
-	 * Returns true if the path starts with a valid root (i.e. /Game/, /Engine/, etc).
+	 * Returns true if the path starts with a valid root (i.e. /Game/, /Engine/, /Memory/, etc).
 	 * 
 	 * @param InObjectPath				The object path to test
 	 * @return							true if a valid object path
@@ -345,7 +333,9 @@ public:
 	/**
 	 * Returns whether the specific logical root path is a valid mount point.
 	 */
+	static COREUOBJECT_API bool MountPointExists(FStringView RootPath);
 	static COREUOBJECT_API bool MountPointExists(const FString& RootPath);
+	static COREUOBJECT_API bool MountPointExists(const TCHAR* RootPath);
 
 	/**
 	 * Get the mount point for a given package path
@@ -725,17 +715,76 @@ public:
 	static COREUOBJECT_API FString			ExportTextPathToObjectPath(const FString& InExportTextPath);
 	static COREUOBJECT_API FString			ExportTextPathToObjectPath(const TCHAR* InExportTextPath);
 
+	/** Flags for the output format of path functions. */
+	enum class EPathFormatFlags : uint32
+	{
+		None = 0x0,
+		MountPointLeadingSlash = 0x1,
+		MountPointTrailingSlash = 0x2,
+		MountPointSlashes = MountPointLeadingSlash | MountPointTrailingSlash,
+		MountPointNoSlashes = None,
+	};
+
+	/**
+	 * Convert a long package name into root, path, and leafname components.
+	 * For the FStringView version, the returned FStringViews are views into the input FStringView.
+	 *
+	 * @param InLongPackageName Package Name, e.g. "/Game/Maps/TestMaps/MyMap".
+	 *        Also supports packagenames with extension (which are not valid package names),
+	 *        e.g. /Game/Maps/TestMaps/MyMap.umap.
+	 * @param OutPackageRoot The package root path, eg "/Game/"
+	 * @param OutPackagePath The path from the mount point to the package, eg "Maps/TestMaps/
+	 * @param OutPackageLeafName The leaf name, including extension if present, eg "MyMap" or "MyMap.umap".
+	 * @param Flags Flags specifying which characters are included in OutputPackageRoot, @see EPathFormatFlags.
+	 * 
+	 * Edge cases examples:
+	 * "" -> "","",""
+	 * "/" -> "", "", ""
+	 * "/root" -> "", "", ""
+	 * "/root/" -> "/root/", "", ""
+	 * "/root/leaf" -> "/root/", "", "leaf"
+	 * "/root/path/" -> "/root/", "path/", ""
+	 * "/root/path/leaf" -> "/root/", "path/", "leaf"
+	 */
+	static COREUOBJECT_API void SplitPackageName(FStringView InPackageName, FStringView* OutPackageRoot,
+		FStringView* OutPackagePath, FStringView* OutPackageLeafName,
+		EPathFormatFlags Flags = EPathFormatFlags::MountPointSlashes);
+	static COREUOBJECT_API void SplitPackageName(const FString& InLongPackageName, FString* OutPackageRoot,
+		FString* OutPackagePath, FString* OutPackageLeafName,
+		EPathFormatFlags Flags = EPathFormatFlags::MountPointSlashes);
+
+	/**
+	 * Test whether a given packagename is in a valid root, and convert it to root, path, and leafname components.
+	 * If not in a valid root, all output arguments are reset to empty.
+	 *
+	 * @param InLongPackageName Package Name, e.g. "/Game/Maps/TestMaps/MyMap".
+	 *        Also supports packagenames with extension (which are not valid package names),
+	 *        e.g. /Game/Maps/TestMaps/MyMap.umap.
+	 * @param OutPackageRoot The package root path, eg "/Game/"
+	 * @param OutPackagePath The path from the mount point to the package, eg "Maps/TestMaps/
+	 * @param OutPackageLeafName The leaf name, including extension if present, eg "MyMap" or "MyMap.umap".
+	 * @param bStripRootLeadingSlash: If false, OutpackageRoot="/<RootName>/", otherwise "<RootName>/".
+	 * @return Whether the path is in a valid root.
+	 */
+	static COREUOBJECT_API bool SplitLongPackageName(const FString& InLongPackageName, FString& OutPackageRoot,
+		FString& OutPackagePath, FString& OutPackageLeafName, const bool bStripRootLeadingSlash = false);
+
 	/**
 	 * Returns the top level 'directory' in a package name. If the package is part of a
 	 * plugin, the root will be the name of the associated plugin, otherwise it will be
 	 * 'Engine' or 'Game'.
 	 * 
-	 * Note the slashes are removed!
+	 * Note the slashes are removed by default (EPathFormatFlags::MountPointNoSlashes), @see EPathFormatFlags.
 	 * 
+	 * Default:
 	 * "/PackageRoot/Path/Leaf" -> (return "PackageRoot"; OutRelativePath = "Path/Leaf")
+	 * With EPathFormatFlags::MountPointSlashes:
+	 * "/PackageRoot/Path/Leaf" -> (return "/PackageRoot/"; OutRelativePath = "Path/Leaf")
 	 */
-	static COREUOBJECT_API FStringView SplitPackageNameRoot(FStringView InPackageName, FStringView* OutRelativePath);
-	static COREUOBJECT_API FString SplitPackageNameRoot(FName InPackageName, FString* OutRelativePath);
+	static COREUOBJECT_API FStringView SplitPackageNameRoot(FStringView InPackageName, FStringView* OutRelativePath,
+		EPathFormatFlags Flags = EPathFormatFlags::MountPointNoSlashes);
+	static COREUOBJECT_API FString SplitPackageNameRoot(FName InPackageName, FString* OutRelativePath,
+		EPathFormatFlags Flags = EPathFormatFlags::MountPointNoSlashes);
 	
 	/** 
 	 * Returns the name of the package referred to by the specified object path
@@ -991,3 +1040,4 @@ private:
 };
 
 ENUM_CLASS_FLAGS(FPackageName::EConvertFlags);
+ENUM_CLASS_FLAGS(FPackageName::EPathFormatFlags);

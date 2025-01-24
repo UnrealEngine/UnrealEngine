@@ -141,3 +141,216 @@ TEST_CASE("Split full object path with subobjects", "[CoreUObject][FPackageName:
 		REQUIRE(SubobjectNames[1] == ExpectedSubobject2Name);
 	}
 }
+
+TEST_CASE("Split PackageName", "[CoreUObject][FPackageName::SplitPackageName]")
+{
+	FString PackageName(TEXT("/root/path1/path2/leaf.umap"));
+
+	// Test that not passing outputs does not crash
+	FPackageName::SplitPackageName(PackageName, nullptr, nullptr, nullptr);
+
+	FStringView Root;
+	FStringView Path;
+	FStringView Leaf;
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW("path1/path2/"));
+	REQUIRE(Leaf == TEXTVIEW("leaf.umap"));
+
+	PackageName = TEXTVIEW("/root/path1/path2/");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW("path1/path2/"));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("/root/path1/leaf");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW("path1/"));
+	REQUIRE(Leaf == TEXTVIEW("leaf"));
+
+	PackageName = TEXTVIEW("/root/path1/");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW("path1/"));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("/root/leaf");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW(""));
+	REQUIRE(Leaf == TEXTVIEW("leaf"));
+
+	PackageName = TEXTVIEW("/root/");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW(""));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("/root");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(Path == TEXTVIEW(""));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("/");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(Path == TEXTVIEW(""));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(Path == TEXTVIEW(""));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("path1/path2");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(Path == TEXTVIEW(""));
+	REQUIRE(Leaf == TEXTVIEW(""));
+
+	// Edge cases with no contract yet; they should not crash
+	PackageName = TEXTVIEW("//");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+
+	PackageName = TEXTVIEW("///");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf);
+
+	// Path formats
+	PackageName = TEXTVIEW("/root/path/leaf");
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf, FPackageName::EPathFormatFlags::MountPointNoSlashes);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(Path == TEXTVIEW("path/"));
+	REQUIRE(Leaf == TEXTVIEW("leaf"));
+
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf, FPackageName::EPathFormatFlags::MountPointLeadingSlash);
+	REQUIRE(Root == TEXTVIEW("/root"));
+	REQUIRE(Path == TEXTVIEW("path/"));
+	REQUIRE(Leaf == TEXTVIEW("leaf"));
+
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf, FPackageName::EPathFormatFlags::MountPointTrailingSlash);
+	REQUIRE(Root == TEXTVIEW("root/"));
+	REQUIRE(Path == TEXTVIEW("path/"));
+	REQUIRE(Leaf == TEXTVIEW("leaf"));
+
+	FPackageName::SplitPackageName(PackageName, &Root, &Path, &Leaf, FPackageName::EPathFormatFlags::MountPointSlashes);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(Path == TEXTVIEW("path/"));
+	REQUIRE(Leaf == TEXTVIEW("leaf"));
+
+	// Verify Path formats are respected in the FString version
+	FString RootStr;
+	FString PathStr;
+	FString LeafStr;
+	PackageName = TEXTVIEW("/root/path/leaf");
+	FPackageName::SplitPackageName(PackageName, &RootStr, &PathStr, &LeafStr, FPackageName::EPathFormatFlags::MountPointNoSlashes);
+	REQUIRE(RootStr == TEXTVIEW("root"));
+	REQUIRE(PathStr == TEXTVIEW("path/"));
+	REQUIRE(LeafStr == TEXTVIEW("leaf"));
+
+	FPackageName::SplitPackageName(PackageName, &RootStr, &PathStr, &LeafStr, FPackageName::EPathFormatFlags::MountPointLeadingSlash);
+	REQUIRE(RootStr == TEXTVIEW("/root"));
+	REQUIRE(PathStr == TEXTVIEW("path/"));
+	REQUIRE(LeafStr == TEXTVIEW("leaf"));
+
+	FPackageName::SplitPackageName(PackageName, &RootStr, &PathStr, &LeafStr, FPackageName::EPathFormatFlags::MountPointTrailingSlash);
+	REQUIRE(RootStr == TEXTVIEW("root/"));
+	REQUIRE(PathStr == TEXTVIEW("path/"));
+	REQUIRE(LeafStr == TEXTVIEW("leaf"));
+
+	FPackageName::SplitPackageName(PackageName, &RootStr, &PathStr, &LeafStr, FPackageName::EPathFormatFlags::MountPointSlashes);
+	REQUIRE(RootStr == TEXTVIEW("/root/"));
+	REQUIRE(PathStr == TEXTVIEW("path/"));
+	REQUIRE(LeafStr == TEXTVIEW("leaf"));
+}
+
+TEST_CASE("Split PackageNameRoot", "[CoreUObject][FPackageName::SplitPackageNameRoot]")
+{
+	FString PackageName(TEXT("/root/path1/path2/leaf.umap"));
+
+	// Test that not passing outputs does not crash
+	(void) FPackageName::SplitPackageNameRoot(PackageName, nullptr);
+
+	FStringView Root;
+	FStringView RelPath;
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(RelPath == TEXTVIEW("path1/path2/leaf.umap"));
+
+	PackageName = TEXTVIEW("/root/path1/leaf");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(RelPath == TEXTVIEW("path1/leaf"));
+
+	PackageName = TEXTVIEW("/root/");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("/root");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW("/root"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("/");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW("/"));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(RelPath == TEXTVIEW(""));
+
+	PackageName = TEXTVIEW("path1/path2");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+	REQUIRE(Root == TEXTVIEW(""));
+	REQUIRE(RelPath == TEXTVIEW("path1/path2"));
+
+	// Edge cases with no contract yet; they should not crash
+	PackageName = TEXTVIEW("//");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+
+	PackageName = TEXTVIEW("///");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath);
+
+	// Path formats
+	PackageName = TEXTVIEW("/root/path/leaf");
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointNoSlashes);
+	REQUIRE(Root == TEXTVIEW("root"));
+	REQUIRE(RelPath == TEXTVIEW("path/leaf"));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointLeadingSlash);
+	REQUIRE(Root == TEXTVIEW("/root"));
+	REQUIRE(RelPath == TEXTVIEW("path/leaf"));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointTrailingSlash);
+	REQUIRE(Root == TEXTVIEW("root/"));
+	REQUIRE(RelPath == TEXTVIEW("path/leaf"));
+
+	Root = FPackageName::SplitPackageNameRoot(PackageName, &RelPath, FPackageName::EPathFormatFlags::MountPointSlashes);
+	REQUIRE(Root == TEXTVIEW("/root/"));
+	REQUIRE(RelPath == TEXTVIEW("path/leaf"));
+
+	// Verify Path formats are respected in the FName version
+	FString RootStr;
+	FString RelPathStr;
+	PackageName = TEXTVIEW("/root/path/leaf");
+	RootStr = FPackageName::SplitPackageNameRoot(FName(*PackageName), &RelPathStr, FPackageName::EPathFormatFlags::MountPointNoSlashes);
+	REQUIRE(RootStr == TEXTVIEW("root"));
+	REQUIRE(RelPathStr == TEXTVIEW("path/leaf"));
+
+	RootStr = FPackageName::SplitPackageNameRoot(FName(*PackageName), &RelPathStr, FPackageName::EPathFormatFlags::MountPointLeadingSlash);
+	REQUIRE(RootStr == TEXTVIEW("/root"));
+	REQUIRE(RelPathStr == TEXTVIEW("path/leaf"));
+
+	RootStr = FPackageName::SplitPackageNameRoot(FName(*PackageName), &RelPathStr, FPackageName::EPathFormatFlags::MountPointTrailingSlash);
+	REQUIRE(RootStr == TEXTVIEW("root/"));
+	REQUIRE(RelPathStr == TEXTVIEW("path/leaf"));
+
+	RootStr = FPackageName::SplitPackageNameRoot(FName(*PackageName), &RelPathStr, FPackageName::EPathFormatFlags::MountPointSlashes);
+	REQUIRE(RootStr == TEXTVIEW("/root/"));
+	REQUIRE(RelPathStr == TEXTVIEW("path/leaf"));
+}
