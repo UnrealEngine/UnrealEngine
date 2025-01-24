@@ -89,13 +89,13 @@ int RunTests(int ArgC, const char* ArgV[])
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested);
 	}
 
-	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogStreaming off, LogUObjectGlobals off, LogPackageName off\" -AsyncLoadingThread");
+	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
 	GEngineLoop.PreInit(CommandLine);
 
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
 	// Enable AutoRTFM.
-	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
 
 	// By default, abort by language. Tests can override this with 
 	// AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(false)

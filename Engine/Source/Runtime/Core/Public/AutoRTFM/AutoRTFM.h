@@ -1031,21 +1031,45 @@ static UE_AUTORTFM_FORCEINLINE void UnreachableIfTransactional(const UE_AUTORTFM
 namespace ForTheRuntime
 {
 	// An enum to represent the various ways we want to enable/disable the AutoRTFM runtime.
+	// This enum has effective groups of functionality such that if a higher priority group
+	// has enabled or disabled the runtime, a lower priority group cannot then override that.
+	// 
+	// We have from higher to lower priority:
+	// - Forced Enabled/Disabled - used by CVars when force enabling/disabling AutoRTFM.
+	// - Override Enabled/Disabled - override any setting of enabled/disabled as was set by a CVar.
+	// - Enabled/Disabled - used by CVars when enabling/disabling AutoRTFM.
+	// - Default Enabled/Disabled - whether we should be enabled or disabled by default (used for different backend executables).
+	//
+	// For example the following would be valid:
+	// - At compile time the state is compiled in as default disabled.
+	// - The CVar is set to enabled, so we switch the state to enabled.
+	// - At runtime we detect a mode where we want AutoRTFM and try to switch the default to enabled, but the CVar already enabled it so this is ignored.
+	// - Then for a given codepath we override AutoRTFM to disabled so we switch the state to disabled.
 	enum EAutoRTFMEnabledState
 	{
 		// Disable AutoRTFM.
 		AutoRTFM_Disabled = 0,
 
-		// Enable AutoRTFM for *all* Verse code (not just failure contexts).
+		// Enable AutoRTFM.
 		AutoRTFM_Enabled,
 
-		// Force disable AutoRTFM - once set the AutoRTFM runtime cannot be re-enabled.
+		// Force disable AutoRTFM.
 		AutoRTFM_ForcedDisabled,
 
-		// Force enable AutoRTFM - once set the AutoRTFM runtime cannot be re-enabled.
+		// Force enable AutoRTFM.
 		AutoRTFM_ForcedEnabled,
 
-		AutoRTFM_EnabledForAllVerse [[deprecated("Use AutoRTFM_Enabled instead!")]],
+		// Whether our default is to be disabled.
+		AutoRTFM_DisabledByDefault,
+
+		// Whether our default is to be enabled.
+		AutoRTFM_EnabledByDefault,
+
+		// Whether we've overridden and AutoRTFM is disabled.
+		AutoRTFM_OverriddenDisabled,
+
+		// Whether we've overridden and AutoRTFM is enabled.
+		AutoRTFM_OverriddenEnabled,
 	};
 
 	// An enum to represent whether we should abort and retry transactions (for testing purposes).
@@ -1070,10 +1094,6 @@ namespace ForTheRuntime
 
 	// Query whether the AutoRTFM runtime is enabled.
 	UE_AUTORTFM_API bool IsAutoRTFMRuntimeEnabled();
-
-	// Query whether the AutoRTFM runtime is enabled for *all* Verse code (not just failure contexts).
-	[[deprecated("Use IsAutoRTFMRuntimeEnabled instead!")]]
-	UE_AUTORTFM_API bool IsAutoRTFMRuntimeEnabledForAllVerse();
 
 	// Set whether we should trigger an ensure on an abort-by-language.
 	UE_AUTORTFM_API void SetEnsureOnAbortByLanguage(bool bEnabled);

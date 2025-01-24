@@ -16,9 +16,9 @@ namespace
 {
 	// Move this to a local only and use functions to access this
 #if UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
-	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled;
+	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault;
 #else
-	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Disabled;
+	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
 #endif // UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
 
 	bool GAutoRTFMEnsureOnAbortByLanguage = true;
@@ -40,7 +40,7 @@ namespace
 	void OnIsAutoRTFMEnabledChanged()
 	{
 		const bool bEnabled = AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled();
-		UE_LOG(LogCore, Log, TEXT("AutoRTFM: %s"), bEnabled ? TEXT("enabled") : TEXT("disabled"));
+		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM: %s"), bEnabled ? TEXT("enabled") : TEXT("disabled"));
 		FGenericCrashContext::SetGameData(TEXT("IsAutoRTFMRuntimeEnabled"), bEnabled ? TEXT("true") : TEXT("false"));
 	}
 
@@ -49,13 +49,13 @@ namespace
 		switch (GAutoRTFMRetryTransactions)
 		{
 		case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Retry Transactions: disabled"));
+			UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: disabled"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("NoRetry"));
 		case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Retry Transactions: retry-non-nested"));
+			UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: retry-non-nested"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNonNested"));
 		case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNestedToo:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Retry Transactions: retry-nested-too"));
+			UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: retry-nested-too"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNestedToo"));
 		}
 	}
@@ -71,13 +71,13 @@ namespace
 		switch (static_cast<AutoRTFM::EMemoryValidationLevel>(GMemoryValidationLevel))
 		{
 		case AutoRTFM::EMemoryValidationLevel::Disabled:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: disabled"));
+			UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: disabled"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Disabled"));
 		case AutoRTFM::EMemoryValidationLevel::Warn:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: enabled as warning"));
+			UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: enabled as warning"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Warn"));
 		case AutoRTFM::EMemoryValidationLevel::Error:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: enabled as error"));
+			UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: enabled as error"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
 		}
 	}
@@ -85,24 +85,58 @@ namespace
 	void OnAutoRTFMMemoryValidationThrottlingChanged()
 	{
 		const TCHAR* Text = GMemoryValidationThrottlingEnabled ? TEXT("true") : TEXT("false");
-		UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation Throttling Enabled: %s"), Text);
+		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation Throttling Enabled: %s"), Text);
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
 	}
 
 	void OnAutoRTFMMemoryValidationStatisticsChanged()
 	{
 		const TCHAR* Text = GMemoryValidationStatisticsEnabled ? TEXT("true") : TEXT("false");
-		UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation Statistics Enabled: %s"), Text);
+		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation Statistics Enabled: %s"), Text);
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationStatisticsEnabled"), Text);
 	}
 }
 
 #if UE_AUTORTFM
+FString GAutoRTFM;
+
+void OnAutoRTFMCVarChanged()
+{
+	if (GAutoRTFM.ToLower() == "forceon")
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
+	}
+	else if (GAutoRTFM.ToLower() == "forceoff")
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
+	}
+	else if (GAutoRTFM == "1") // The CVar system converts On to '1'.
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_Enabled);
+	}
+	else if (GAutoRTFM == "0") // The CVar system converts Off to '0'.
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_Disabled);
+	}
+	else if (GAutoRTFM == "2")
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
+	}
+	else if (GAutoRTFM == "3")
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
+	}
+	else
+	{
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMRuntimeEnabled' CVar was set to '%s' which is not one of 'ForceOn', 'ForceOff', 'On', or 'Off'!"), *GAutoRTFM);
+	}
+}
+
 static FAutoConsoleVariableRef CVarAutoRTFMRuntimeEnabled(
 	TEXT("AutoRTFMRuntimeEnabled"),
-	GAutoRTFMRuntimeEnabled,
+	GAutoRTFM,
 	TEXT("Enables the AutoRTFM runtime"),
-	FConsoleVariableDelegate::CreateLambda([] (IConsoleVariable*) { OnIsAutoRTFMEnabledChanged(); }),
+	FConsoleVariableDelegate::CreateLambda([] (IConsoleVariable*) { OnAutoRTFMCVarChanged(); }),
 	ECVF_Default
 );
 
@@ -163,16 +197,62 @@ namespace AutoRTFM
 		{
 			// #noop if AutoRTFM is not compiled in
 #if UE_AUTORTFM
+			auto Stringify = [](int Query) -> const TCHAR*
+			{
+				switch (Query)
+				{
+				default:
+					InternalUnreachable();
+#define HANDLE_CASE(x) case x: return TEXT(#x)
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_OverriddenDisabled);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_Enabled);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_Disabled);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
+				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault);
+#undef HANDLE_CASE
+				}
+			};
+
+			auto DoIgnoreLog = [&](int State, int Stored)
+			{
+				UE_LOG(LogAutoRTFM, Log, TEXT("Ignoring changing AutoRTFM runtime state to '%s' as it was previously set to '%s'."), Stringify(State), Stringify(Stored));
+			};
+
 			switch (GAutoRTFMRuntimeEnabled)
 			{
 			default:
 				break;
-			case EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled:
-				UE_LOG(LogCore, Log, TEXT("Ignoring changing AutoRTFM runtime state due to GAutoRTFMRuntimeEnabled being set to forced disabled."));
-				return false;
 			case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
-				UE_LOG(LogCore, Log, TEXT("Ignoring changing AutoRTFM runtime state due to GAutoRTFMRuntimeEnabled being set to forced enabled."));
+			case EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled:
+				DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
 				return false;
+			}
+			
+			switch (GAutoRTFMRuntimeEnabled)
+			{
+			default:
+				break;
+			case EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled:
+			case EAutoRTFMEnabledState::AutoRTFM_OverriddenDisabled:
+				if ((State == EAutoRTFMEnabledState::AutoRTFM_Enabled) ||
+					(State == EAutoRTFMEnabledState::AutoRTFM_Disabled) ||
+					(State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault) ||
+					(State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
+				{
+					DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
+					return false;
+				}
+			case EAutoRTFMEnabledState::AutoRTFM_Enabled:
+			case EAutoRTFMEnabledState::AutoRTFM_Disabled:
+				if ((State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault) ||
+					(State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
+				{
+					DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
+					return false;
+				}
 			}
 
 			GAutoRTFMRuntimeEnabled = State;
@@ -195,20 +275,13 @@ namespace AutoRTFM
 				return false;
 			case EAutoRTFMEnabledState::AutoRTFM_Enabled:
 			case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-			case EAutoRTFMEnabledState::AutoRTFM_EnabledForAllVerse:
-#pragma clang diagnostic pop
+			case EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled:
+			case EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault:
 				return true;
 			}
 #else
 			return false;
 #endif
-		}
-
-		bool IsAutoRTFMRuntimeEnabledForAllVerse()
-		{
-			return IsAutoRTFMRuntimeEnabled();
 		}
 
 		void SetEnsureOnAbortByLanguage(bool bEnabled)

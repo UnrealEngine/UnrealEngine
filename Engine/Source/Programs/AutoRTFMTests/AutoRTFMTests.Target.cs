@@ -69,6 +69,9 @@ public class AutoRTFMTestsTarget : TargetRules
 		// Disable crashreporter to improve startup time.
 		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 
+		// Disable AutoRTFM runtime by default when compiler support is enabled
+		GlobalDefinitions.Add("UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT=0");
+
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
 	}
