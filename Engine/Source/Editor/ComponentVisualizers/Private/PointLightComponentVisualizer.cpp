@@ -291,7 +291,7 @@ bool FTextureLightProfileVisualizer::UpdateIntensitiesCache(UTextureLightProfile
 	TArray64< uint8 > MipData;
 	verify( TextureLightProfile->Source.GetMipData( MipData, 0 ) );
 
-	FTextureLightProfileData TextureLightProfileData{ MipData, TextureLightProfile->Source.GetSizeX(), TextureLightProfile->Source.GetSizeY(), TextureLightProfile->Source.GetBytesPerPixel() };
+	FTextureLightProfileData TextureLightProfileData{ MipData, (int32)TextureLightProfile->Source.GetSizeX(), (int32)TextureLightProfile->Source.GetSizeY(), (int32)TextureLightProfile->Source.GetBytesPerPixel() };
 
 	int32 NumIntensities = ( FPolarCoordinates::MaxAltitude / FPolarSampler::Step ) * ( FPolarCoordinates::MaxAzimuth / FPolarSampler::Step );
 
