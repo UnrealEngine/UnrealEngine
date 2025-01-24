@@ -42,6 +42,7 @@ public:
 
 private:
 
+	void UpdateMaxLocalParallelJobs();
 	void CalculateKnownInputs();
 	void RunTaskWithUba(FDistributedBuildTask* Task);
 

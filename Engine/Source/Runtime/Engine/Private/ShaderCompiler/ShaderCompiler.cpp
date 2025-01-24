@@ -1014,9 +1014,13 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchRemoteShaderCom
 
 	if (BuildDistributionController)
 	{
+		// Initialize distributed controller with worker limits if the controller also supports local workers
+		BuildDistributionController->SetMaxLocalWorkers(GetNumLocalWorkers());
+
 		// Allocate distributed shader compiling thread
 		UE_LOG(LogShaderCompilers, Display, TEXT("Using %s for shader compilation"), *BuildDistributionController->GetName());
 		TUniquePtr<FShaderCompileThreadRunnableBase> RemoteCompileThread = MakeUnique<FShaderCompileDistributedThreadRunnable_Interface>(this, *BuildDistributionController);
+
 		bExclusiveDistributedShaderCompiling = BuildDistributionController->SupportsLocalWorkers();
 		return LaunchShaderCompilingThread(MoveTemp(RemoteCompileThread), bDelayThreadExecution);
 	}
@@ -1206,6 +1210,12 @@ void FShaderCompilingManager::CalculateNumberOfCompilingThreads(int32 NumberOfCo
 void FShaderCompilingManager::OnMachineResourcesChanged(int32 NumberOfCores, int32 NumberOfCoresIncludingHyperthreads)
 {
 	CalculateNumberOfCompilingThreads(NumberOfCores, NumberOfCoresIncludingHyperthreads);
+
+	if (BuildDistributionController)
+	{
+		BuildDistributionController->SetMaxLocalWorkers(GetNumLocalWorkers());
+	}
+
 	for (const auto& Thread : Threads)
 	{
 		Thread->OnMachineResourcesChanged();

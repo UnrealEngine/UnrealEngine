@@ -40,7 +40,7 @@ UBACOORDINATORHORDE_API const FString& FUbaHordeConfig::GetHordePool() const
 	return DefaultHordePool;
 }
 
-static bool ParseUbaHordeConfigFromXmlFile(FUbaHordeConfig& OutConfig, const TCHAR* InBuildConfigFilename)
+bool FUbaHordeConfig::ParseConfigFromXmlFile(const TCHAR* InBuildConfigFilename)
 {
 	FXmlFile XmlFile;
 	if (!XmlFile.LoadFile(InBuildConfigFilename))
@@ -50,6 +50,8 @@ static bool ParseUbaHordeConfigFromXmlFile(FUbaHordeConfig& OutConfig, const TCH
 
 	static const FString ConfigurationTag(TEXT("Configuration"));
 	static const FString BuildConfigurationTag(TEXT("BuildConfiguration"));
+	static const FString AllowUBAExecutorTag(TEXT("bAllowUBAExecutor"));
+	static const FString MaxParallelActionsTag(TEXT("MaxParallelActions"));
 	static const FString HordeTag(TEXT("Horde"));
 	static const FString UbaDisabledTag(TEXT("bDisableHorde"));
 	static const FString ServerTag(TEXT("Server"));
@@ -66,80 +68,92 @@ static bool ParseUbaHordeConfigFromXmlFile(FUbaHordeConfig& OutConfig, const TCH
 		return false;
 	}
 
+	if (const FXmlNode* BuildConfigurationNode = ConfigurationNode->FindChildNode(BuildConfigurationTag))
+	{
+		/*if (const FXmlNode* AllowUBAExecutorNode = BuildConfigurationNode->FindChildNode(AllowUBAExecutorTag))
+		{
+			//@todo-laura.hermanns: Once shader compiler and UBT are menat to use the same configuration source to enable UBA, make use of this XML tag
+		}*/
+		if (const FXmlNode* MaxParallelActionsNode = BuildConfigurationNode->FindChildNode(MaxParallelActionsTag))
+		{
+			MaxParallelActions = FCString::Atoi(*MaxParallelActionsNode->GetContent());
+		}
+	}
+
 	if (const FXmlNode* HordeNode = ConfigurationNode->FindChildNode(HordeTag))
 	{
 		if (const FXmlNode* UbaDisabledNode = HordeNode->FindChildNode(UbaDisabledTag))
 		{
 			if (UbaDisabledNode->GetContent() == TEXT("true"))
 			{
-				OutConfig.HordeEnabled = EUbaHordeEnabledMode::Disabled;
+				HordeEnabled = EUbaHordeEnabledMode::Disabled;
 			}
 		}
 		if (const FXmlNode* DefaultPoolNode = HordeNode->FindChildNode(DefaultPoolTag))
 		{
-			OutConfig.DefaultHordePool = DefaultPoolNode->GetContent();
+			DefaultHordePool = DefaultPoolNode->GetContent();
 		}
 		if (const FXmlNode* MacPoolNode = HordeNode->FindChildNode(MacPoolTag))
 		{
-			OutConfig.MacHordePool = MacPoolNode->GetContent();
+			MacHordePool = MacPoolNode->GetContent();
 		}
 		if (const FXmlNode* ServerNode = HordeNode->FindChildNode(ServerTag))
 		{
-			OutConfig.HordeServer = ServerNode->GetContent();
+			HordeServer = ServerNode->GetContent();
 		}
 		if (const FXmlNode* ConnectionModeNode = HordeNode->FindChildNode(ConnectionModeTag))
 		{
-			LexFromString(OutConfig.HordeConnectionMode, *ConnectionModeNode->GetContent());
+			LexFromString(HordeConnectionMode, *ConnectionModeNode->GetContent());
 		}
 		if (const FXmlNode* EncryptionNode = HordeNode->FindChildNode(EncryptionTag))
 		{
-			LexFromString(OutConfig.HordeEncryption, *EncryptionNode->GetContent());
+			LexFromString(HordeEncryption, *EncryptionNode->GetContent());
 		}
 		if (const FXmlNode* ClusterNode = HordeNode->FindChildNode(ClusterTag))
 		{
-			OutConfig.HordeCluster = ClusterNode->GetContent();
+			HordeCluster = ClusterNode->GetContent();
 		}
 		if (const FXmlNode* UBASentryUrlNode = HordeNode->FindChildNode(UBASentryUrlTag))
 		{
-			OutConfig.UbaSentryUrl = UBASentryUrlNode->GetContent();
+			UbaSentryUrl = UBASentryUrlNode->GetContent();
 		}
 	}
 
 	return true;
 }
 
-static void ParseUbaHordeConfigFromIniFile(FUbaHordeConfig& OutConfig)
+void FUbaHordeConfig::ParseConfigFromIniFile()
 {
-	GConfig->GetString(TEXT("Horde"), TEXT("ServerUrl"), OutConfig.HordeServer, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaToken"), OutConfig.HordeToken, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaPool"), OutConfig.DefaultHordePool, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaLinuxPool"), OutConfig.LinuxHordePool, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaMacPool"), OutConfig.MacHordePool, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaWindowsPool"), OutConfig.WindowsHordePool, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaCluster"), OutConfig.HordeCluster, GEngineIni);
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaLocalHost"), OutConfig.HordeHost, GEngineIni);
-	GConfig->GetInt(TEXT("Horde"), TEXT("MaxCores"), OutConfig.HordeMaxCores, GEngineIni);
-	GConfig->GetBool(TEXT("Horde"), TEXT("UbaAllowWine"), OutConfig.bHordeAllowWine, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("ServerUrl"), HordeServer, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaToken"), HordeToken, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaPool"), DefaultHordePool, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaLinuxPool"), LinuxHordePool, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaMacPool"), MacHordePool, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaWindowsPool"), WindowsHordePool, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaCluster"), HordeCluster, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaLocalHost"), HordeHost, GEngineIni);
+	GConfig->GetInt(TEXT("Horde"), TEXT("MaxCores"), HordeMaxCores, GEngineIni);
+	GConfig->GetBool(TEXT("Horde"), TEXT("UbaAllowWine"), bHordeAllowWine, GEngineIni);
 
 	FString UbaConnectionModeString;
 	if (GConfig->GetString(TEXT("Horde"), TEXT("UbaConnectionMode"), UbaConnectionModeString, GEngineIni))
 	{
-		LexFromString(OutConfig.HordeConnectionMode, *UbaConnectionModeString);
+		LexFromString(HordeConnectionMode, *UbaConnectionModeString);
 	}
 
 	FString UbaEncryptionString;
 	if (GConfig->GetString(TEXT("Horde"), TEXT("UbaEncryption"), UbaEncryptionString, GEngineIni))
 	{
-		LexFromString(OutConfig.HordeEncryption, *UbaEncryptionString);
+		LexFromString(HordeEncryption, *UbaEncryptionString);
 	}
 
-	GConfig->GetString(TEXT("Horde"), TEXT("UbaSentryUrl"), OutConfig.UbaSentryUrl, GEngineIni);
+	GConfig->GetString(TEXT("Horde"), TEXT("UbaSentryUrl"), UbaSentryUrl, GEngineIni);
 
 	//@TODO-laura.hermanns: enable this as soon as UBT and shader compiler can both enable Horde connection via the same configuration source
 	/*FString UbaEnabledString;
 	if (GConfig->GetString(TEXT("Horde"), TEXT("UbaEnabled"), UbaEnabledString, GEngineIni))
 	{
-		LexFromString(OutConfig.HordeEnabled, *UbaEnabledString);
+		LexFromString(HordeEnabled, *UbaEnabledString);
 	}*/
 }
 
@@ -173,30 +187,31 @@ static bool ParseCmdLineEnum(const TCHAR* CmdLine, const TCHAR* Parameter, T& Ou
 	return false;
 }
 
-static void ParseUbaHordeConfigFromCommandline(FUbaHordeConfig& OutConfig, const TCHAR* CmdLine)
+void FUbaHordeConfig::ParseConfigFromCommandline(const TCHAR* CmdLine)
 {
-	FParse::Value(CmdLine, TEXT("UBAHorde="), OutConfig.HordeServer);
-	FParse::Value(CmdLine, TEXT("UBAHordeToken="), OutConfig.HordeToken);
-	FParse::Value(CmdLine, TEXT("UBAHordePool="), OutConfig.OverrideHordePool);
-	ParseCmdLineBoolean(CmdLine, TEXT("UBAHordeAllowWine"), OutConfig.bHordeAllowWine);
-	FParse::Value(CmdLine, TEXT("UBAHordeMaxCores="), OutConfig.HordeMaxCores);
-	FParse::Value(CmdLine, TEXT("UBAHordeMaxLocalCores="), OutConfig.HordeMaxLocalCores);
-	FParse::Value(CmdLine, TEXT("UBAHordeHost="), OutConfig.HordeHost);
-	FParse::Value(CmdLine, TEXT("UBAHordeCluster="), OutConfig.HordeCluster);
-	ParseCmdLineEnum(CmdLine, TEXT("UBAHordeConnectionMode="), OutConfig.HordeConnectionMode);
-	ParseCmdLineEnum(CmdLine, TEXT("UBAHordeEncryption="), OutConfig.HordeEncryption);
-	FParse::Value(CmdLine, TEXT("UBASentryUrl="), OutConfig.UbaSentryUrl);
+	FParse::Value(CmdLine, TEXT("UBAHorde="), HordeServer);
+	FParse::Value(CmdLine, TEXT("UBAHordeToken="), HordeToken);
+	FParse::Value(CmdLine, TEXT("UBAHordePool="), OverrideHordePool);
+	ParseCmdLineBoolean(CmdLine, TEXT("UBAHordeAllowWine"), bHordeAllowWine);
+	FParse::Value(CmdLine, TEXT("UBAHordeMaxCores="), HordeMaxCores);
+	FParse::Value(CmdLine, TEXT("UBAHordeHost="), HordeHost);
+	FParse::Value(CmdLine, TEXT("UBAHordeCluster="), HordeCluster);
+	ParseCmdLineEnum(CmdLine, TEXT("UBAHordeConnectionMode="), HordeConnectionMode);
+	ParseCmdLineEnum(CmdLine, TEXT("UBAHordeEncryption="), HordeEncryption);
+	FParse::Value(CmdLine, TEXT("UBASentryUrl="), UbaSentryUrl);
 	if (FParse::Param(CmdLine, TEXT("UBADisableHorde")))
 	{
-		OutConfig.HordeEnabled = EUbaHordeEnabledMode::Disabled;
+		HordeEnabled = EUbaHordeEnabledMode::Disabled;
 	}
 	else if (FParse::Param(CmdLine, TEXT("UBAEnableHorde")))
 	{
-		OutConfig.HordeEnabled = EUbaHordeEnabledMode::Enabled;
+		HordeEnabled = EUbaHordeEnabledMode::Enabled;
 	}
+
+	FParse::Value(CmdLine, TEXT("MaxParallelActions="), MaxParallelActions);
 	if (FParse::Param(CmdLine, TEXT("ExclusiveRemoteShaderCompiling")))
 	{
-		OutConfig.HordeMaxLocalCores = 0; // -ExclusiveRemoteShaderCompiling overrides -UBAHordeMaxLocalCores
+		MaxParallelActions = 0; // -ExclusiveRemoteShaderCompiling overrides -MaxParallelActions
 	}
 }
 
@@ -255,30 +270,30 @@ static TArray<FString> GetBuildConfigFilePaths()
  *  2. From BaseEngine.ini configuration files under [Horde] section
  *  3. From command line argument (e.g. -UBAHorde=...)
  */
-static void ReadUbaHordeConfig(FUbaHordeConfig& OutConfig)
+void FUbaHordeConfig::Initialize()
 {
 	// Read configurations from BuildConfiguration.xml files
 	for (const FString& ConfigFilePath : GetBuildConfigFilePaths())
 	{
-		if (ParseUbaHordeConfigFromXmlFile(OutConfig, *ConfigFilePath))
+		if (ParseConfigFromXmlFile(*ConfigFilePath))
 		{
 			UE_LOG(LogUbaHorde, Verbose, TEXT("Read UBA/Horde settings from %s"), *ConfigFilePath);
 		}
 	}
 
 	// Override configuration entries by their configuration INI files
-	ParseUbaHordeConfigFromIniFile(OutConfig);
+	ParseConfigFromIniFile();
 
 	// Override configuration entries by their command line arguments
-	ParseUbaHordeConfigFromCommandline(OutConfig, FCommandLine::Get());
+	ParseConfigFromCommandline(FCommandLine::Get());
 
 	// If connection mode is "realy"-mode, encryption is implied and we use AES since UbaController does not support SSL/TLS yet
-	if (OutConfig.HordeConnectionMode == EUbaHordeConnectionMode::Relay && OutConfig.HordeEncryption == EUbaHordeEncryption::None)
+	if (HordeConnectionMode == EUbaHordeConnectionMode::Relay && HordeEncryption == EUbaHordeEncryption::None)
 	{
-		OutConfig.HordeEncryption = EUbaHordeEncryption::AES;
+		HordeEncryption = EUbaHordeEncryption::AES;
 	}
 
-	if (OutConfig.IsHordeEnabled())
+	if (IsHordeEnabled())
 	{
 		UE_LOG(
 			LogUbaHorde, Log,
@@ -292,15 +307,15 @@ static void ReadUbaHordeConfig(FUbaHordeConfig& OutConfig)
 			TEXT("\n  Allow Wine:        %s")
 			TEXT("\n  Mode:              %s")
 			TEXT("\n  Encryption:        %s")
-			, *OutConfig.HordeServer
-			, *OutConfig.GetHordePool()
-			, *OutConfig.HordeCondition
-			, *OutConfig.HordeCluster
-			, *OutConfig.HordeHost
-			, OutConfig.HordeMaxCores
-			, OutConfig.bHordeAllowWine ? TEXT("Yes") : TEXT("No")
-			, LexToString(OutConfig.HordeConnectionMode)
-			, LexToString(OutConfig.HordeEncryption)
+			, *HordeServer
+			, *GetHordePool()
+			, *HordeCondition
+			, *HordeCluster
+			, *HordeHost
+			, HordeMaxCores
+			, bHordeAllowWine ? TEXT("Yes") : TEXT("No")
+			, LexToString(HordeConnectionMode)
+			, LexToString(HordeEncryption)
 		);
 	}
 	else
@@ -332,7 +347,7 @@ UBACOORDINATORHORDE_API const FUbaHordeConfig& FUbaHordeConfig::Get()
 		FRWScopeLock LockGuard(InitializedLock, FRWScopeLockType::SLT_Write);
 		if (!bInitialized)
 		{
-			ReadUbaHordeConfig(Config);
+			Config.Initialize();
 			bInitialized = true;
 		}
 	}

@@ -267,7 +267,7 @@ void FUbaControllerModule::InitializeController()
 bool FUbaControllerModule::SupportsLocalWorkers()
 {
 	// UbaController supports local workers if the maximum number of local cores is greater than zero or -1 (special value to use all available cores)
-	const int32 MaxLocalCores = FUbaHordeConfig::Get().HordeMaxLocalCores;
+	const int32 MaxLocalCores = FUbaHordeConfig::Get().MaxParallelActions;
 	return MaxLocalCores > 0 || MaxLocalCores == -1;
 }
 

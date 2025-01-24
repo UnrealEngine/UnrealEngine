@@ -27,7 +27,7 @@ public:
 	virtual bool SupportsLocalWorkers() override final;
 	virtual FString CreateUniqueFilePath() override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
-	virtual bool PollStats(FDistributedBuildStats& OutStats) override;
+	virtual bool PollStats(FDistributedBuildStats& OutStats) override final;
 
 	void ReportJobProcessed(const FTaskResponse& InTaskResponse, FDistributedBuildTask* CompileTask);
 	void CleanWorkingDirectory() const;
@@ -40,6 +40,16 @@ public:
 
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
 	TQueue<FDistributedBuildTask*, EQueueMode::Mpsc> PendingRequestedCompilationTasks;
+
+	virtual void SetMaxLocalWorkers(int32 InMaxNumLocalWorkers) override final
+	{
+		MaxNumLocalWorkers = InMaxNumLocalWorkers;
+	}
+
+	inline int32 GetMaxNumLocalWorkers() const
+	{
+		return MaxNumLocalWorkers;
+	}
 
 	static FString GetTempDir();
 
@@ -56,6 +66,7 @@ private:
 
 	TAtomic<int32> NextFileID;
 	TAtomic<int32> NextTaskID;
+	TAtomic<int32> MaxNumLocalWorkers = -1;
 
 	TSharedPtr<FUbaJobProcessor> JobDispatcherThread;
 };

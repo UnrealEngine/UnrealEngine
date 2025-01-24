@@ -155,16 +155,29 @@ FUbaJobProcessor::FUbaJobProcessor(
 			checkf(false, TEXT("%s"), UBASTRING_TO_TCHAR(text));
 		});
 
-	MaxLocalParallelJobs = FUbaHordeConfig::Get().HordeMaxLocalCores;
-	if (MaxLocalParallelJobs == -1)
-	{
-		MaxLocalParallelJobs = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
-	}
+	UpdateMaxLocalParallelJobs();
 }
 
 FUbaJobProcessor::~FUbaJobProcessor()
 {
 	delete Thread;
+}
+
+void FUbaJobProcessor::UpdateMaxLocalParallelJobs()
+{
+	// Limit number of parallel jobs by UBA/Horde configuration
+	MaxLocalParallelJobs = FUbaHordeConfig::Get().MaxParallelActions;
+	if (MaxLocalParallelJobs == -1)
+	{
+		MaxLocalParallelJobs = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
+	}
+
+	// Also apply limits from shader compiling manager, i.e. [DevOptions.Shaders]:NumUnusedShaderCompilingThreads etc.
+	const int32 MaxNumLocalWorkers = ControllerModule.GetMaxNumLocalWorkers();
+	if (MaxNumLocalWorkers != -1)
+	{
+		MaxLocalParallelJobs = FMath::Min(MaxLocalParallelJobs, MaxNumLocalWorkers);
+	}
 }
 
 void FUbaJobProcessor::CalculateKnownInputs()
@@ -358,6 +371,7 @@ void FUbaJobProcessor::StartUba()
 	UbaSessionServer = SessionServer_Create(info);
 
 	CalculateKnownInputs();
+	UpdateMaxLocalParallelJobs();
 
 	UbaScheduler = Scheduler_Create(UbaSessionServer, MaxLocalParallelJobs, UbaJobProcessorOptions::bAllowProcessReuse);
 	Scheduler_Start(UbaScheduler);

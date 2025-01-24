@@ -29,8 +29,9 @@ enum class EUbaHordeEnabledMode
 };
 
 /** UBA/Horde configuration structure. This is meant to match the C# version UnrealBuildTool.UnrealBuildAcceleratorHordeConfig. */
-struct FUbaHordeConfig
+class FUbaHordeConfig
 {
+public:
 	static const TCHAR* ClusterDefault;
 	static const TCHAR* ClusterAuto;
 
@@ -71,7 +72,7 @@ struct FUbaHordeConfig
 	int32 HordeMaxCores = 576;
 
 	/** Maximum number of local CPU cores allowed to be used by build session. By default -1, which indicates to use as many CPU cores as the local machine can provide. */
-	int32 HordeMaxLocalCores = -1;
+	int32 MaxParallelActions = -1;
 
 	/** Allow use of POSIX/Wine. Only applicable to Horde agents running Linux. Can still be ignored if Wine executable is not set on agent. */
 	bool bHordeAllowWine = true;
@@ -93,6 +94,14 @@ struct FUbaHordeConfig
 
 	/** Returns the global UBA/Horde configuration and initializes it from a list of XML files on the first call. */
 	UBACOORDINATORHORDE_API static const FUbaHordeConfig& Get();
+
+private:
+	void Initialize();
+
+	bool ParseConfigFromXmlFile(const TCHAR* InBuildConfigFilename);
+	void ParseConfigFromIniFile();
+	void ParseConfigFromCommandline(const TCHAR* CmdLine);
+
 };
 
 UBACOORDINATORHORDE_API const TCHAR* LexToString(EUbaHordeConnectionMode InConnectionMode);

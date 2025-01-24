@@ -81,6 +81,9 @@ public:
 	
 	virtual bool RequiresRelativePaths() { return false; }
 
+	// Sets the maxmium number of local workers. Ignored if this controller does not support local workers.
+	virtual void SetMaxLocalWorkers(int32 InMaxNumLocalWorkers) { /*dummy*/ }
+
 	virtual void InitializeController() = 0;
 	
 	// Returns true if the controller may be used.
