@@ -313,7 +313,11 @@ public:
 		 *  occur at when the object size is ScreenSize + LODHysteresis. This avoids flickering at the boundary.
 		 */
 		float LODHysteresis;
-	};	
+
+#if RHI_ENABLE_RESOURCE_INFO
+		FName AssetPathName;
+#endif
+	};
 
 	TArray<FSkelMeshObjectLODInfo> LODInfo;
 

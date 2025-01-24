@@ -274,6 +274,10 @@ void FSkeletalMeshObject::InitLODInfos(const TArrayView<const FSkelMeshComponent
 			const FSkelMeshComponentLODInfo &Info = InComponentLODInfo[Idx];
 			MeshObjectLODInfo.HiddenMaterials = Info.HiddenMaterials;
 		}
+
+#if RHI_ENABLE_RESOURCE_INFO
+		MeshObjectLODInfo.AssetPathName = FName(FString::Printf(TEXT("%s [LOD%d]"), *AssetPathName.ToString(), Idx));
+#endif
 	}
 }
 
@@ -291,7 +295,7 @@ FName FSkeletalMeshObject::GetAssetPathName(int32 LODIndex) const
 #if RHI_ENABLE_RESOURCE_INFO
 	if (LODIndex > -1)
 	{
-		return FName(FString::Printf(TEXT("%s [LOD%d]"), *AssetPathName.ToString(), LODIndex));
+		return LODInfo[LODIndex].AssetPathName;
 	}
 	else
 	{
