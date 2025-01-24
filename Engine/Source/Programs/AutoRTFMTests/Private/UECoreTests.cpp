@@ -3556,3 +3556,12 @@ TEST_CASE("UECore.LoadFileToString.IPlatformFile")
 		REQUIRE(FileData == TEXT("File Loaded"));
 	}
 }
+
+TEST_CASE("UECore.GetCurrentProcessId")
+{
+	const uint32 Outer = FPlatformProcess::GetCurrentProcessId();
+	AutoRTFM::Testing::Commit([&]
+	{
+		REQUIRE(Outer == FPlatformProcess::GetCurrentProcessId());
+	});
+}
