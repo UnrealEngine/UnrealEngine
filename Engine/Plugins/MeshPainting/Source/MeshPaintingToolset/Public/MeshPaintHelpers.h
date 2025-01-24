@@ -215,7 +215,7 @@ public:
 	bool TryGetNumberOfLODs(const UMeshComponent* MeshComponent, int32& OutNumLODs);
 	
 	/** Returns the number of Texture Coordinates for the given MeshComponent */
-	int32 GetNumberOfUVs(const UMeshComponent* MeshComponent, int32 LODIndex);
+	int32 GetNumberOfUVs(const UMeshComponent* MeshComponent, int32 LODIndex) const;
 
 	/** Checks whether or not the mesh components contains per lod colors (for all LODs)*/
 	bool DoesMeshComponentContainPerLODColors(const UMeshComponent* MeshComponent);

@@ -264,6 +264,11 @@ void FMeshPaintSkeletalMeshComponentAdapter::OnRemoved()
 	ReferencedSkeletalMesh->OnPostMeshCached().RemoveAll(this);
 }
 
+int32 FMeshPaintSkeletalMeshComponentAdapter::GetNumUVChannels() const
+{
+	return LODData == nullptr ? 0 : LODData->GetNumTexCoords();
+}
+
 bool FMeshPaintSkeletalMeshComponentAdapter::LineTraceComponent(struct FHitResult& OutHit, const FVector Start, const FVector End, const struct FCollisionQueryParams& Params) const
 {
 	if (!SkeletalMeshComponent.IsValid())

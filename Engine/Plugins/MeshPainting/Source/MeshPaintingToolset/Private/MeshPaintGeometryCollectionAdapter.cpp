@@ -158,6 +158,15 @@ void FMeshPaintGeometryCollectionComponentAdapter::OnRemoved()
 	}
 }
 
+int32 FMeshPaintGeometryCollectionComponentAdapter::GetNumUVChannels() const
+{
+	if (!IsValid())
+	{
+		return 0;
+	}
+	return GetGeometryCollectionObject()->GetGeometryCollection()->NumUVLayers();
+}
+
 bool FMeshPaintGeometryCollectionComponentAdapter::LineTraceComponent(struct FHitResult& OutHit, const FVector Start, const FVector End, const struct FCollisionQueryParams& Params) const
 {
 	// Note: This is 99% the same as the skeletal mesh component adapter version, and could likely be pushed up to the base class if we added a generalized way to get the Component

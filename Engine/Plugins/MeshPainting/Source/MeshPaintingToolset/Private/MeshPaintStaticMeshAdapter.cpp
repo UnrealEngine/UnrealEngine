@@ -170,6 +170,10 @@ void FMeshPaintStaticMeshComponentAdapter::AddReferencedObjects(FReferenceCollec
 	Collector.AddReferencedObject(ReferencedStaticMesh);
 }
 
+int32 FMeshPaintStaticMeshComponentAdapter::GetNumUVChannels() const
+{
+	return LODModel == nullptr ? 0 : LODModel->GetNumTexCoords();
+}
 
 bool FMeshPaintStaticMeshComponentAdapter::LineTraceComponent(struct FHitResult& OutHit, const FVector Start, const FVector End, const struct FCollisionQueryParams& Params) const
 {

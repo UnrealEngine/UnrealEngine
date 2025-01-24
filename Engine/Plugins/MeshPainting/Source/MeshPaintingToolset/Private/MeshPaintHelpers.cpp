@@ -1098,7 +1098,7 @@ int32 UMeshPaintingSubsystem::GetNumberOfLODs(const UMeshComponent* MeshComponen
 	return NumLODs;
 }
 
-int32 UMeshPaintingSubsystem::GetNumberOfUVs(const UMeshComponent* MeshComponent, int32 LODIndex)
+int32 UMeshPaintingSubsystem::GetNumberOfUVs(const UMeshComponent* MeshComponent, int32 LODIndex) const
 {
 	int32 NumUVs = 0;
 
