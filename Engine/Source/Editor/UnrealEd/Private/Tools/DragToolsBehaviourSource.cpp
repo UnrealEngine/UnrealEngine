@@ -6,7 +6,7 @@
 #include "DragTool_FrustumSelect.h"
 #include "EdModeInteractiveToolsContext.h"
 
-void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
+void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext, FEditorViewportClient* InViewportClient)
 {
 	if (!InInteractiveToolsContext)
 	{
@@ -25,21 +25,21 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		return;
 	}
 
-	FViewport* Viewport = ContextQueriesAPI->GetFocusedViewport();
-	if (!Viewport)
-	{
-		return;
-	}
-
-	FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+	FEditorViewportClient* EditorViewportClient = InViewportClient;
 	if (!EditorViewportClient)
 	{
-		return;
-	}
+		FViewport* Viewport = ContextQueriesAPI->GetFocusedViewport();
+		if (!Viewport)
+		{
+			return;
+		}
 
-	// Some Drag Tools require or can make use specifically of Level Viewport Client.
-	// This can be nullptr
-	FLevelEditorViewportClient* LevelViewportClient = static_cast<FLevelEditorViewportClient*>(EditorViewportClient);
+		EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+		if (!EditorViewportClient)
+		{
+			return;
+		}
+	}
 
 	BehaviorSet = NewObject<UInputBehaviorSet>();
 
@@ -57,9 +57,11 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 	{
 		TSharedPtr<FDragTool> FrustumSelectTool;
 
-		if (LevelViewportClient)
+		// Some Drag Tools require or can make use specifically of Level Viewport Client.
+		if (EditorViewportClient->IsLevelEditorClient())
 		{
 			// Initialize using Level Viewport Client if available
+			FLevelEditorViewportClient* LevelViewportClient = static_cast<FLevelEditorViewportClient*>(EditorViewportClient);
 			FrustumSelectTool = MakeShared<FDragTool_ActorFrustumSelect>(LevelViewportClient);
 		}
 		else

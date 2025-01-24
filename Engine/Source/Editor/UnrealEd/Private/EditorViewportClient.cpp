@@ -6764,9 +6764,12 @@ void FEditorViewportClient::RegisterDragTools()
 					InteractiveToolContext->SetBypassAltModifier(false);
 
 					DragToolsBehaviorSource = NewObject<UDragToolsBehaviorSource>();
-					DragToolsBehaviorSource->Initialize(InteractiveToolContext);
+					DragToolsBehaviorSource->Initialize(InteractiveToolContext, this);
 
-					InteractiveToolContext->InputRouter->RegisterSource(DragToolsBehaviorSource);
+					if (ensure(DragToolsBehaviorSource->GetInputBehaviors()))
+					{
+						InteractiveToolContext->InputRouter->RegisterSource(DragToolsBehaviorSource);
+					}
 				}
 			}
 		}
