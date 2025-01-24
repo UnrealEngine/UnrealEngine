@@ -66,11 +66,7 @@ struct FD3D12ExplicitDescriptorHeap : public FD3D12DeviceChild
 {
 	UE_NONCOPYABLE(FD3D12ExplicitDescriptorHeap)
 
-	FD3D12ExplicitDescriptorHeap(FD3D12Device* Device)
-	: FD3D12DeviceChild(Device)
-	{
-	}
-
+	FD3D12ExplicitDescriptorHeap(FD3D12Device* Device);
 	~FD3D12ExplicitDescriptorHeap();
 
 	void Init(uint32 InMaxNumDescriptors, D3D12_DESCRIPTOR_HEAP_TYPE InType);
@@ -85,6 +81,9 @@ struct FD3D12ExplicitDescriptorHeap : public FD3D12DeviceChild
 
 	D3D12_CPU_DESCRIPTOR_HANDLE GetDescriptorCPU(uint32 Index) const;
 	D3D12_GPU_DESCRIPTOR_HANDLE GetDescriptorGPU(uint32 Index) const;
+
+	// Cache D3D device pointer, as it's frequently accessed on the hot path in CopyDescriptors
+	ID3D12Device* D3DDevice = nullptr;
 
 	D3D12_DESCRIPTOR_HEAP_TYPE Type = D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES;
 	ID3D12DescriptorHeap* D3D12Heap = nullptr;
@@ -153,10 +152,47 @@ public:
 
 	using TDescriptorHashMap = Experimental::TSherwoodMap<uint64, int32, TIdentityHash<uint64>>;
 
+	struct FDescriptorSlotRange
+	{
+		FDescriptorSlotRange() = default;
+		FDescriptorSlotRange(int32 BaseIndex, int32 Count)
+		: Begin(BaseIndex)
+		, Cursor(BaseIndex)
+		, End(BaseIndex + Count)
+		{
+		}
+
+		int32 Begin = 0;
+		int32 Cursor = 0;
+		int32 End = 0;
+
+		int32 Allocate(int32 Count)
+		{
+			int32 Result = INDEX_NONE;
+			if (Cursor + Count <= End)
+			{
+				Result = Cursor;
+				Cursor += Count;
+			}
+			return Result;
+		}
+	};
+
+	void ReserveViewDescriptors(uint32 Count, uint32 WorkerIndex)
+	{
+		const int32 BaseIndex = ViewHeap.Allocate(Count);
+		if (BaseIndex != INDEX_NONE)
+		{
+			WorkerData[WorkerIndex].ReservedViewDescriptors = FDescriptorSlotRange(BaseIndex, Count);
+		}
+	}
+
 	struct alignas(PLATFORM_CACHE_LINE_SIZE) FWorkerThreadData
 	{
 		TDescriptorHashMap ViewDescriptorTableCache;
 		TDescriptorHashMap SamplerDescriptorTableCache;
+
+		FDescriptorSlotRange ReservedViewDescriptors;
 	};
 
 	TArray<FWorkerThreadData> WorkerData;
