@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CustomDetailsViewDetailTreeNodeItem.h"
+
+#include "CustomDetailsViewMenuContext.h"
 #include "CustomDetailsViewSequencer.h"
 #include "DetailColumnSizeData.h"
 #include "DetailRowMenuContext.h"
@@ -342,7 +344,9 @@ TSharedPtr<SWidget> FCustomDetailsViewDetailTreeNodeItem::GenerateContextMenuWid
 		RefreshChildren();
 	});
 
-	const FToolMenuContext ToolMenuContext(RowMenuContext);
+	FToolMenuContext ToolMenuContext(RowMenuContext);
+	ToolMenuContext.AddObject(GetMutableDefault<UCustomDetailsViewMenuContext>());
+
 	return Menus->GenerateWidget(DetailViewContextMenuName, ToolMenuContext);
 }
 
