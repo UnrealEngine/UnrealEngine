@@ -300,7 +300,7 @@ namespace uba
 		u32 lastSharedPos = ~0u;
 
 		Vector<u8>& extraOffsets = temp;
-		extraOffsets.resize(sortedInputs.size()*4);
+		extraOffsets.resize(sortedInputs.size()*5);
 		BinaryWriter extraWriter(extraOffsets.data(), 0, extraOffsets.size());
 
 		while (true)
@@ -314,8 +314,9 @@ namespace uba
 					while (inputsIt != inputsEnd)
 					{
 						offset = *inputsIt++;
-						if (offset < sharedOffset)
-							extraWriter.Write7BitEncoded(offset);
+						if (offset >= sharedOffset)
+							break;
+						extraWriter.Write7BitEncoded(offset);
 					}
 				}
 
