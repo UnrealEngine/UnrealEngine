@@ -155,7 +155,7 @@ namespace uba
 
 		m_mappingHandle = uba::CreateFileMappingW(m_logger, m_fileHandle, PAGE_READWRITE, size, realFileName);
 		if (!m_mappingHandle.IsValid())
-			return m_logger.Error(TC("Failed to create memory map %s (%s)"), realFileName, LastErrorToText().data);
+			return m_logger.Error(TC("Failed to create memory map %s with size %llu (%s)"), realFileName, size, LastErrorToText().data);
 
 		m_data = MapViewOfFile(m_logger, m_mappingHandle, FILE_MAP_WRITE, 0, size);
 		if (!m_data)

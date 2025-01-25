@@ -207,13 +207,13 @@ namespace uba
 #if PLATFORM_MAC // For some reason lseek+write does not work on apple silicon platform
 			if (ftruncate(fd, maxSize) == -1)
 			{
-				UBA_ASSERTF(false, "ftruncate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(errno));
+				logger.Error("ftruncate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(errno));
 				return h;
 			}
 #else
 			if (lseek(fd, maxSize - 1, SEEK_SET) != maxSize - 1)
 			{
-				UBA_ASSERTF(false, "lseek to %llu failed for %s: %s\n", maxSize - 1, hint, strerror(errno));
+				logger.Error("lseek to %llu failed for %s: %s\n", maxSize - 1, hint, strerror(errno));
 				return h;
 			}
 
@@ -221,7 +221,7 @@ namespace uba
 			int res = write(fd, "", 1);
 			if (res != 1)
 			{
-				UBA_ASSERTF(false, "write one byte at %llu on fd %i (%s) failed (res: %i): %s\n", maxSize - 1, fd, hint, res, strerror(errno));
+				logger.Error("write one byte at %llu on fd %i (%s) failed (res: %i): %s\n", maxSize - 1, fd, hint, res, strerror(errno));
 				return h;
 			}
 #endif
