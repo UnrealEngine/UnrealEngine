@@ -370,6 +370,7 @@ bool FDetailItemNode::GenerateStandaloneWidget(FDetailWidgetRow& OutRow) const
 
 		OutRow.CustomResetToDefault = Row.CustomResetToDefault;
 		OutRow.IsEnabledAttr = Row.IsEnabledAttr;
+		OutRow.VisibilityAttr = Row.VisibilityAttr;
 		OutRow.EditConditionValue = Row.EditConditionValue;
 		OutRow.OnEditConditionValueChanged = Row.OnEditConditionValueChanged;
 
