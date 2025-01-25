@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSNode.h"
+#include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
@@ -226,7 +227,7 @@ FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph()
 {
 }
 
-FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, FName InSubgraphName)
+FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid)
 	: FEdGraphSchemaAction(
 		FText::GetEmpty(),
 		LOCTEXT("Description", "Description"),
@@ -234,16 +235,28 @@ FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(UDa
 		/*InGrouping*/0,
 		/*Keywords*/FText::GetEmpty(),
 		(int32)UE::Dataflow::ESchemaActionSectionID::SUBGRAPHS)
-	, SubGraphName(InSubgraphName)
+	, SubGraphGuid(InSubGraphGuid)
 	, DataflowAssetWeakPtr(InDataflowAsset)
 {
+}
+
+const FName FEdGraphSchemaAction_DataflowSubGraph::GetSubGraphName() const
+{
+	if (TStrongObjectPtr<const UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (const UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+		{
+			return SubGraph->GetFName();
+		}
+	}
+	return {};
 }
 
 UEdGraphNode* FEdGraphSchemaAction_DataflowSubGraph::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
 {
 	// TODO : move this code to the FEditableDataflow eventually 
 	UEdGraphNode* NewEdNode = nullptr;
-	if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>  SubGraphNodeAction = FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ParentGraph, "FDataflowCallSubGraphNode", SubGraphName))
+	if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>  SubGraphNodeAction = FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ParentGraph, "FDataflowCallSubGraphNode", GetSubGraphName()))
 	{
 		UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(SubGraphNodeAction->PerformAction(ParentGraph, nullptr, Location, false));
 		NewEdNode = DataflowEdNode;
@@ -254,7 +267,7 @@ UEdGraphNode* FEdGraphSchemaAction_DataflowSubGraph::PerformAction(class UEdGrap
 			{
 				if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 				{
-					SubGraphCallNode->SetSubGraphName(SubGraphName);
+					SubGraphCallNode->SetSubGraphGuid(SubGraphGuid);
 					DataflowEdNode->UpdatePinsFromDataflowNode();
 					ParentGraph->NotifyNodeChanged(DataflowEdNode);
 				}

@@ -16,6 +16,8 @@ class UDataflowSubGraph;
 
 namespace UE::Dataflow
 {
+	enum class ESubGraphChangedReason: uint8;
+
 	struct ISubGraphContextCallback
 	{
 		virtual void EvaluateParentContext(UE::Dataflow::FContext& Context, UE::Dataflow::FContext& SubGraphContext, const FDataflowOutput& SubGraphOutput) const = 0;
@@ -144,7 +146,7 @@ public:
 	DATAFLOWENGINE_API FDataflowCallSubGraphNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
 	DATAFLOWENGINE_API virtual ~FDataflowCallSubGraphNode() override;
 
-	DATAFLOWENGINE_API void SetSubGraphName(FName InSubGraphName);
+	DATAFLOWENGINE_API void SetSubGraphGuid(const FGuid& Guid);
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -159,17 +161,29 @@ private:
 	virtual const FInstancedPropertyBag& GetPropertyBag(const FDataflowDynamicConnections* Caller) override;
 	/* End IOwnerInterface */
 
+	void UnregisterHandlers(UDataflowSubGraph* SubGraph);
+	void RegisterHandlers(UDataflowSubGraph* SubGraph);
 	void OnSubGraphChanged(const struct FEdGraphEditAction& InAction);
+	void OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason);
 	void OnSubGraphLoaded(const UDataflowSubGraph& InSubGraph);
+	
+	void SyncInputsPropertyBagWithSubGraph();
+	void SyncOutputsPropertyBagWithSubGraph();
 
 	UPROPERTY()
-	FName SubGraphName; // TODO : should probably be a GUID
+	FGuid SubGraphGuid;
 
 	UPROPERTY()
 	FDataflowDynamicConnections DynamicInputs;
 
 	UPROPERTY()
+	FInstancedPropertyBag InputsPropertyBag;
+
+	UPROPERTY()
 	FDataflowDynamicConnections DynamicOutputs;
+
+	UPROPERTY()
+	FInstancedPropertyBag OutputsPropertyBag;
 
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 	FDelegateHandle OnGraphChangedHandle;

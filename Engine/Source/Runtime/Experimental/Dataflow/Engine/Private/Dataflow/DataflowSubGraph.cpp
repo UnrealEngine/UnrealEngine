@@ -28,6 +28,10 @@ namespace UE::Dataflow::DataflowSubGraph::Private
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FDataflowSubGraphDelegates::FOnDataflowSubGraphLoaded FDataflowSubGraphDelegates::OnSubGraphLoaded;
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 UDataflowSubGraph::UDataflowSubGraph(class FObjectInitializer const& ObjectInitializer)
 	: UEdGraph(ObjectInitializer)
 	, SubGraphGuid(FGuid::NewGuid())
@@ -46,23 +50,21 @@ FDataflowSubGraphOutputNode* UDataflowSubGraph::GetOutputNode() const
 	return UE::Dataflow::DataflowSubGraph::Private::GetNodeByType<FDataflowSubGraphOutputNode>(*this);
 }
 
+void UDataflowSubGraph::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	UE_LOG(LogTemp, Warning, TEXT("## UDataflowSubGraph::Serialize"));
+}
+
 void UDataflowSubGraph::PostLoad()
 {
 	Super::PostLoad();
 	
 	bIsLoaded = true;
-	if (OnSubGraphLoaded.IsBound())
+	if (FDataflowSubGraphDelegates::OnSubGraphLoaded.IsBound())
 	{
-		OnSubGraphLoaded.Broadcast(*this);
+		FDataflowSubGraphDelegates::OnSubGraphLoaded.Broadcast(*this);
 	}
 }
 
-FDelegateHandle UDataflowSubGraph::AddOnSubGraphLoadedHandler(const FOnDataflowSubGraphLoaded::FDelegate& InHandler)
-{
-	return OnSubGraphLoaded.Add(InHandler);
-}
-
-void UDataflowSubGraph::RemoveOnSubGraphLoadedHandler(FDelegateHandle Handle)
-{
-	OnSubGraphLoaded.Remove(Handle);
-}

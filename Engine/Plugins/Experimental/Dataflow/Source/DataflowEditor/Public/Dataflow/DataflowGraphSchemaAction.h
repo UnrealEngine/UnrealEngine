@@ -160,16 +160,13 @@ struct FEdGraphSchemaAction_DataflowSubGraph : public FEdGraphSchemaAction
 public:
 	FEdGraphSchemaAction_DataflowSubGraph();
 
-	FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, FName SubGraphName);
+	FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid);
 
 	// Simple type info
 	static FName StaticGetTypeId() { static FName Type("FEdGraphSchemaAction_DataflowSubGraph"); return Type; }
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 
-	const FName GetSubGraphName() const
-	{
-		return SubGraphName;
-	}
+	const FName GetSubGraphName() const;
 
 	// FEdGraphSchemaAction interface
 	virtual bool IsAVariable() const { return false; }
@@ -185,8 +182,8 @@ public:
 	void DuplicateItem();
 
 private:
-	/** Name of the subgraph */
-	FName SubGraphName;
+	/** Guid of the subgraph */
+	FGuid SubGraphGuid;
 
 	/** Dataflow asset associated with this action */
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;

@@ -11,7 +11,12 @@ struct FDataflowSubGraphOutputNode;
 
 class UDataflowSubGraph;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnDataflowSubGraphLoaded, const UDataflowSubGraph&);
+struct FDataflowSubGraphDelegates
+{
+	/** Called when variables are edited ( add, remove, changetype , setvalue ) */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDataflowSubGraphLoaded, const UDataflowSubGraph&);
+	static DATAFLOWENGINE_API FOnDataflowSubGraphLoaded OnSubGraphLoaded;
+};
 
 UCLASS(MinimalAPI)
 class UDataflowSubGraph : public UEdGraph
@@ -22,13 +27,11 @@ public:
 	FDataflowSubGraphInputNode* GetInputNode() const;
 	FDataflowSubGraphOutputNode* GetOutputNode() const;
 
-	FDelegateHandle AddOnSubGraphLoadedHandler(const FOnDataflowSubGraphLoaded::FDelegate& InHandler);
-	void RemoveOnSubGraphLoadedHandler(FDelegateHandle Handle);
-
 	bool IsLoaded() const { return bIsLoaded; }
 	const FGuid& GetSubGraphGuid() const { return SubGraphGuid; }
 
 private:
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 
 	/**
@@ -38,6 +41,5 @@ private:
 	UPROPERTY()
 	FGuid SubGraphGuid; 
 
-	FOnDataflowSubGraphLoaded OnSubGraphLoaded;
 	bool bIsLoaded : 1 = false;
 };

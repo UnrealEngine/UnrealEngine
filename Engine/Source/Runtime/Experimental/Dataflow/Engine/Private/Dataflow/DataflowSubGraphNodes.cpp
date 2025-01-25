@@ -156,7 +156,8 @@ void FDataflowDynamicConnections::Refresh()
 	{
 		if (DynamicConnection)
 		{
-			if (const FGuid* PropertyId = ConnectionNameToPropertyId.Find(DynamicConnection->GetName()))
+			const FGuid* PropertyId = ConnectionNameToPropertyId.Find(DynamicConnection->GetName());
+			if (PropertyId)
 			{
 				FRemoteConnections& RemoteConnections = RemoteConnectionsByPropertyId.Emplace(*PropertyId);
 				DynamicConnection->GetConnections(RemoteConnections);
@@ -260,9 +261,7 @@ bool FDataflowDynamicConnections::IsSupportedType(const FPropertyBagPropertyDesc
 
 FName FDataflowDynamicConnections::GetCppTypeFromPropertyDesc(const FPropertyBagPropertyDesc& Desc)
 {
-	FString ExtendedType;
-	const FString CPPType = Desc.CachedProperty->GetCPPType(&ExtendedType);
-	return FName(CPPType + ExtendedType);
+	return FDataflowConnection::GetTypeNameFromProperty(Desc.CachedProperty);
 }
 
 bool FDataflowDynamicConnections::SetConnectionTypeFromPropertyDesc(FDataflowConnection& Connection, const FPropertyBagPropertyDesc& Desc)
@@ -418,6 +417,8 @@ void FDataflowSubGraphOutputNode::OnPropertyChanged(UE::Dataflow::FContext& Cont
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#define NEW_METHOD 1
+
 FDataflowCallSubGraphNode::FDataflowCallSubGraphNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 	, DynamicInputs(UE::Dataflow::FPin::EDirection::INPUT, this, Cast<UDataflow>(InParam.OwningObject))
@@ -430,11 +431,29 @@ FDataflowCallSubGraphNode::~FDataflowCallSubGraphNode()
 {
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByName(SubGraphName))
-		{
-			SubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-			SubGraph->RemoveOnSubGraphLoadedHandler(OnSubGraphLoadedHandle);
-		}
+		UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
+	}
+}
+
+void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
+{
+	if (SubGraph)
+	{
+		OnSubGraphLoadedHandle = SubGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphChanged));
+	}
+
+	FDataflowSubGraphDelegates::OnSubGraphLoaded.AddRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded);
+	FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &FDataflowCallSubGraphNode::OnSomeSubGraphsChanged);
+}
+
+void FDataflowCallSubGraphNode::UnregisterHandlers(UDataflowSubGraph* SubGraph)
+{
+	FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
+	FDataflowSubGraphDelegates::OnSubGraphLoaded.RemoveAll(this);
+
+	if (SubGraph)
+	{
+		SubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
 	}
 }
 
@@ -442,32 +461,22 @@ void FDataflowCallSubGraphNode::PostSerialize(const FArchive& Ar)
 {
 	if (Ar.IsLoading())
 	{
-		// make sure the node is up to date with the serialized data
-		SetSubGraphName(SubGraphName);
+		SetSubGraphGuid(SubGraphGuid);
 	}
 }
 
-void FDataflowCallSubGraphNode::SetSubGraphName(FName InSubGraphName)
+void FDataflowCallSubGraphNode::SetSubGraphGuid(const FGuid& InSubGraphGuid)
 {
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		if (UDataflowSubGraph* PreviousSubGraph = DataflowAsset->FindSubGraphByName(SubGraphName))
-		{
-			PreviousSubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-			PreviousSubGraph->RemoveOnSubGraphLoadedHandler(OnSubGraphLoadedHandle);
-		}
+		UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
 
-		SubGraphName = InSubGraphName;
+		SubGraphGuid = InSubGraphGuid;
 
-		if (UDataflowSubGraph* NewSubGraph = DataflowAsset->FindSubGraphByName(SubGraphName))
-		{
-			OnSubGraphLoadedHandle = NewSubGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphChanged));
-			OnGraphChangedHandle = NewSubGraph->AddOnSubGraphLoadedHandler(FOnDataflowSubGraphLoaded::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded));
-		}
+		RegisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
 
-		// make sure we have at least an initial refresh 
-		DynamicInputs.Refresh();
-		DynamicOutputs.Refresh();
+		SyncInputsPropertyBagWithSubGraph();
+		SyncOutputsPropertyBagWithSubGraph();
 	}
 }
 
@@ -496,17 +505,72 @@ void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditActio
 	}
 	if (bInputsChanged)
 	{
-		DynamicInputs.Refresh();
+		SyncInputsPropertyBagWithSubGraph();
 	}
 	if (bOutputsChanged)
 	{
-		DynamicOutputs.Refresh();
+		SyncOutputsPropertyBagWithSubGraph();
+	}
+}
+
+void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason)
+{
+	if (InSubGraphGuid == SubGraphGuid)
+	{
+		switch (InReason)
+		{
+		case UE::Dataflow::ESubGraphChangedReason::Created:
+			// nothing to do, we should not have a newly created guid
+			break;
+
+		case UE::Dataflow::ESubGraphChangedReason::Renamed:
+			// Todo(Dataflow) : we do not care about the name right now but we may if the name is displayed 
+			break;
+
+		case UE::Dataflow::ESubGraphChangedReason::Deleted:
+			SetSubGraphGuid(FGuid());
+			break;
+		}
 	}
 }
 
 void FDataflowCallSubGraphNode::OnSubGraphLoaded(const UDataflowSubGraph& InSubGraph)
 {
+	if (InSubGraph.GetSubGraphGuid() == SubGraphGuid)
+	{
+		SetSubGraphGuid(SubGraphGuid);
+	}
+}
+
+void FDataflowCallSubGraphNode::SyncInputsPropertyBagWithSubGraph()
+{
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+		{
+			InputsPropertyBag.Reset();
+			if (FDataflowSubGraphInputNode* SubGraphInputNode = SubGraph->GetInputNode())
+			{
+				InputsPropertyBag = SubGraphInputNode->GetPropertyBag(&DynamicInputs);
+			}
+		}
+	}
 	DynamicInputs.Refresh();
+}
+
+void FDataflowCallSubGraphNode::SyncOutputsPropertyBagWithSubGraph()
+{
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+		{
+			OutputsPropertyBag.Reset();
+			if (FDataflowSubGraphOutputNode* SubGraphOutputNode = SubGraph->GetOutputNode())
+			{
+				OutputsPropertyBag = SubGraphOutputNode->GetPropertyBag(&DynamicOutputs);
+			}
+		}
+	}
 	DynamicOutputs.Refresh();
 }
 
@@ -515,22 +579,13 @@ const FInstancedPropertyBag& FDataflowCallSubGraphNode::GetPropertyBag(const FDa
 	static FInstancedPropertyBag DefaultPropertyBag;
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		if (UDataflowSubGraph* SubGraphToCall = DataflowAsset->FindSubGraphByName(SubGraphName))
+		if (Caller == &DynamicInputs)
 		{
-			if (Caller == &DynamicInputs)
-			{
-				if (FDataflowSubGraphInputNode* SubGraphInputNode = SubGraphToCall->GetInputNode())
-				{
-					return SubGraphInputNode->GetPropertyBag(Caller);
-				}
-			}
-			else if (Caller == &DynamicOutputs)
-			{
-				if (FDataflowSubGraphOutputNode* SubGraphOutputNode = SubGraphToCall->GetOutputNode())
-				{
-					return SubGraphOutputNode->GetPropertyBag(Caller);
-				}
-			}
+			return InputsPropertyBag;
+		}
+		else if (Caller == &DynamicOutputs)
+		{
+			return OutputsPropertyBag;
 		}
 	}
 	return DefaultPropertyBag;
@@ -561,7 +616,7 @@ void FDataflowCallSubGraphNode::Evaluate(UE::Dataflow::FContext& Context, const 
 	check(Out);
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		if (UDataflowSubGraph* SubGraphToCall = DataflowAsset->FindSubGraphByName(SubGraphName))
+		if (UDataflowSubGraph* SubGraphToCall = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
 		{
 			if (const FDataflowSubGraphOutputNode* SubGraphOutputNode = SubGraphToCall->GetOutputNode())
 			{

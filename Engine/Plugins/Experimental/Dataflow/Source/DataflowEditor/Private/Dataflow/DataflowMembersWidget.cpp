@@ -140,7 +140,7 @@ namespace UE::Dataflow::Private
 					if (ensure(SubGraph))
 					{
 						TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> NewSubGraphAction =
-							MakeShareable(new FEdGraphSchemaAction_DataflowSubGraph(DataflowAsset, SubGraph->GetFName()));
+							MakeShareable(new FEdGraphSchemaAction_DataflowSubGraph(DataflowAsset, SubGraph->GetSubGraphGuid()));
 						OutActions.Add(NewSubGraphAction);
 					}
 				}
