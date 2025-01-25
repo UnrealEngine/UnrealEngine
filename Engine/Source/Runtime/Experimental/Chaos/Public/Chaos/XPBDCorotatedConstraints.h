@@ -406,13 +406,13 @@ namespace Chaos::Softs
 			return dC2;
 		}
 
-		void ModifyDmInverseFromFiberLength(const int32 e, const T L, const PMatrix<T, 3, 3>& MFiberDir, const T ContractionVolumeScale) const
+		void ModifyDmInverseFromMuscleLength(const int32 e, const T FiberLengthRatio, const PMatrix<T, 3, 3>& MFiberDir, const T ContractionVolumeScale) const
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedModifyDmInverseFromFiberLength);
+			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedModifyDmInverseFromMuscleLength);
 			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(e);
-			if (L < 1)
+			if (FiberLengthRatio < 1)
 			{
-				PMatrix<T, 3, 3> D(1 / L, FMath::Pow(L, ContractionVolumeScale/T(2)), FMath::Pow(L, ContractionVolumeScale/T(2)));
+				PMatrix<T, 3, 3> D(1 / FiberLengthRatio, FMath::Pow(FiberLengthRatio, ContractionVolumeScale/T(2)), FMath::Pow(FiberLengthRatio, ContractionVolumeScale/T(2)));
 				PMatrix<T, 3, 3> Factor = MFiberDir * D * MFiberDir.GetTransposed();
 				DmInv = Factor * DmInv; //Matrix multiplication convention: AB = B*A
 			}

@@ -65,7 +65,7 @@ void FDataflowSimulationTask::DoWork()
 
 bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
 		const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
-		const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, const bool bSkeletalMeshVisibility)
+		const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, const bool bSkeletalMeshVisibility, float DeltaTime)
 {
 	SimulationWorld = UWorld::CreateWorld(EWorldType::Editor, false);
 	SimulationWorld->bPostTickComponentUpdate = false;
@@ -96,13 +96,13 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 	SimulationResource->NumSimulatedFrames = &NumSimulatedFrames;
 	SimulationResource->bCancelled = &bCancelled;
 	
-	NumFrames = FMath::Floor((TimeRange[1] - TimeRange[0]) * FrameRate);
+	NumFrames = FMath::Floor((TimeRange[1] - TimeRange[0] + UE_SMALL_NUMBER) * FrameRate);
 	if(SimulationTask.IsValid())
 	{
 		SimulationTask->GetTask().SimulationWorld = SimulationWorld;
 		SimulationTask->GetTask().MinTime = TimeRange[0];
 		SimulationTask->GetTask().MaxTime = TimeRange[1];
-		SimulationTask->GetTask().DeltaTime = (TimeRange[1]-TimeRange[0]) / NumFrames;
+		SimulationTask->GetTask().DeltaTime = DeltaTime;
 
 		if(SimulationTask->GetTask().bAsyncCaching)
 		{
@@ -202,7 +202,7 @@ void FDataflowSimulationGenerator::StartGenerateSimulation()
 	TaskManager->SimulationTask->GetTask().bAsyncCaching = CacheParams.bAsyncCaching;
 	TaskManager->SimulationTask->GetTask().bRestartSimulation = CacheParams.bRestartSimulation;
 	FVector2f TimeRange = CacheParams.bRestartSimulation ? CacheParams.RestartTimeRange : CacheParams.TimeRange;
-	TaskManager->AllocateSimulationResource(TimeRange, CacheParams.FrameRate, CacheAsset, BlueprintClass, DataflowContent, BlueprintTransform, bSkeletalMeshVisibility);
+	TaskManager->AllocateSimulationResource(TimeRange, CacheParams.FrameRate, CacheAsset, BlueprintClass, DataflowContent, BlueprintTransform, bSkeletalMeshVisibility, GeneratorDeltaTime);
 
 	if(CacheParams.bAsyncCaching)
 	{
@@ -251,8 +251,8 @@ void FDataflowSimulationGenerator::TickGenerateSimulation()
 			return;
 		}
 		
-		const int32 NumSimulatedFrames = TaskManager->NumSimulatedFrames.load();
-		const int32 NumTotalFrames = TaskManager->NumFrames;
+		const int32 NumSimulatedFrames = TaskManager->NumSimulatedFrames.load() + 1; //Counting the preroll
+		const int32 NumTotalFrames = TaskManager->NumFrames + 1;
 		const FText ProgressMessage = FText::FromString(FString::Printf(TEXT("Finished %d/%d, %.1f%%"),
 			NumSimulatedFrames, NumTotalFrames, 100.0 * NumSimulatedFrames / NumTotalFrames));
 		TaskManager->AsyncNotification->SetProgressText(ProgressMessage);

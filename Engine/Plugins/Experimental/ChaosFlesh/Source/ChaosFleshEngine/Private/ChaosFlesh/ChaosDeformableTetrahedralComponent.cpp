@@ -724,6 +724,7 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 			const FSkelMeshSection& MLDSection = MLDLOD.Sections[SectionIndex];
 			MLDVertexCount += MLDSection.NumVertices;
 		}
+		int32 NumOffVertices = 0;
 		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 		{
 			const FSkelMeshSection& MLDSection = MLDLOD.Sections[SectionIndex];
@@ -740,10 +741,16 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 				const FVector3f& FleshPosition = Positions[VertexIndex + VertexOffset];
 				if (!MLDPosition.Equals(FleshPosition, UE_KINDA_SMALL_NUMBER))
 				{
-					UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("SkeletalMeshAsset and FleshAsset have different vertex positions. Check if the assets have the same vertex order or some points are not embedded."));
+					NumOffVertices++;
 				}
 			}
 			VertexOffset += MLDSection.NumVertices;
+		}
+		if (NumOffVertices > 0)
+		{
+			UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, 
+				TEXT("%d vertices bound in FleshAsset [%s] have different vertex positions than SkeletalMeshAsset [%s]. Check if the assets have the same vertex order or some points are not embedded.")
+				, NumOffVertices, *RestCollection->GetName(), *SkeletalMeshAsset->GetName());
 		}
 	}
 

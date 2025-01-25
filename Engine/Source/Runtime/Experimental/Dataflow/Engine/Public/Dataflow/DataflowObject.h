@@ -234,6 +234,13 @@ public:
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
 	FTransform PreviewBlueprintTransform = FTransform::Identity;
 
+	/** Geometry cache asset used to extract skeletal mesh results from simulation */
+	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
+	TSoftObjectPtr<UObject> PreviewGeometryCacheAsset = nullptr;
+
+	/** SkeletalMesh interpolated from simulation */
+	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
+	TSoftObjectPtr<UObject> PreviewEmbeddedSkeletalMesh = nullptr;
 #endif
 
 #if WITH_EDITOR

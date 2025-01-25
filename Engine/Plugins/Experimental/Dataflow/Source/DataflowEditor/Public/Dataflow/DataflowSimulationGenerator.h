@@ -109,7 +109,7 @@ namespace UE::Dataflow
 		/** Allocate the simulation resource from the properties */
         bool AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
         	const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
-        	const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, const bool bSkeletalMeshVisibility = true);
+        	const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, const bool bSkeletalMeshVisibility, float DeltaTime);
 
         /** Free the simulation resource */
         void FreeSimulationResource();
@@ -172,9 +172,15 @@ namespace UE::Dataflow
 		/** Set the skeletal mesh visibility */
 		void SetSkeletalMeshVisibility(const bool bInSkeletalMeshVisibility);
 
+		/** Set delta time */
+		void SetDeltaTime(float InDeltaTime) { GeneratorDeltaTime = InDeltaTime; };
+
 		/** Enqueue a generator action to be processed on the async thread */
 		void RequestGeneratorAction(EDataflowGeneratorActions Action);
 		
+		/** If the generator is running simulation */
+		bool IsSimulating() { return PendingAction != EDataflowGeneratorActions::NoAction; };
+
 	private:
 
 		/** Start generating the simulation */
@@ -203,6 +209,9 @@ namespace UE::Dataflow
 
 		/** Skeletal mesh visibility */
 		bool bSkeletalMeshVisibility = true;
+
+		/** Delta time for a frame */
+		float GeneratorDeltaTime;
 
 		/** Pending action to be send to the async thread */
 		EDataflowGeneratorActions PendingAction = EDataflowGeneratorActions::NoAction;

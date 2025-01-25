@@ -50,19 +50,19 @@ public:
 	FDataflowPreviewCacheParams CacheParams;
 
 	/** Geometry cache asset used to extract skeletal mesh results from simulation */
-	UPROPERTY(EditAnywhere, Category = "Geometry", DisplayName="Geometry Cache", meta=(EditCondition = "CacheAsset != nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", DisplayName="Geometry Cache", meta=(EditCondition = "CacheAsset != nullptr"))
 	TObjectPtr<UGeometryCache> GeometryCacheAsset = nullptr;
 
 	/** SkeletalMesh interpolated from simulation. This should match the SkeletalMesh used in GenerateSurfaceBindings node */
-	UPROPERTY(EditAnywhere, Category = "Geometry", DisplayName = "EmbeddedSkeletalMesh", meta = (EditCondition = "CacheAsset != nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", DisplayName = "EmbeddedSkeletalMesh", meta = (EditCondition = "CacheAsset != nullptr"))
 	TObjectPtr<USkeletalMesh> EmbeddedSkeletalMesh = nullptr;
 
 	/** Interpolates and saves geometry cache from Chaos cache */
-	UFUNCTION(CallInEditor, Category = "Geometry", meta = (EditCondition = "CacheAsset != nullptr && GeometryCacheAsset != nullptr && EmbeddedSkeletalMesh != nullptr"))
+	UFUNCTION(CallInEditor, Category = "Geometry Cache", meta = (EditCondition = "CacheAsset != nullptr && GeometryCacheAsset != nullptr && EmbeddedSkeletalMesh != nullptr"))
 	void GenerateGeometryCache();
 
 	/** Creates a new geometry cache file */
-	UFUNCTION(CallInEditor, Category = "Geometry", meta = (EditCondition = "CacheAsset != nullptr && GeometryCacheAsset != nullptr && EmbeddedSkeletalMesh != nullptr"))
+	UFUNCTION(CallInEditor, Category = "Geometry Cache", meta = (EditCondition = "CacheAsset != nullptr && GeometryCacheAsset != nullptr && EmbeddedSkeletalMesh != nullptr"))
 	void NewGeometryCache();
 
 	/** Visibility of the skeletal mesh */
@@ -143,6 +143,9 @@ public:
 	/** Get the number of frames */
 	const int32& GetNumFrames() const {return NumFrames;}
 
+	/** Get delta time */
+	float GetDeltaTime() const { return DeltaTime; }
+
 	/** Simulation time used to drive the cache loading */
 	float SimulationTime;
 	
@@ -157,7 +160,7 @@ public:
 private:
 
 	/** Update the simulation cache at some point in time (loading/recording)*/
-	void UpdateSimulationCache(float& DeltaSeconds);
+	void UpdateSimulationCache(float DeltaSeconds);
 
 	/** Bind the scene selection to the components */
 	void BindSceneSelection();
@@ -176,6 +179,9 @@ private:
 
 	/** Number of cache frames */
 	int32 NumFrames;
+
+	/** Delta time (1/fps) */
+	float DeltaTime;
 
 	/** Last context time stamp for which we regenerated the world */
 	UE::Dataflow::FTimestamp LastTimeStamp = UE::Dataflow::FTimestamp::Invalid;

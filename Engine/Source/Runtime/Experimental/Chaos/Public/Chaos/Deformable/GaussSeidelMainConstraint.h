@@ -339,13 +339,14 @@ namespace Chaos::Softs
 				AddPerNodeHessian[i](p, Dt, ParticleHessian);
 			}
 
-
+			const T DtSquaredInverse =  1 / (Dt * Dt); // scale the hessian so that the determinant (~dt^6) does not fall below epsilon.
+			ParticleHessian *= DtSquaredInverse;
 			T HessianDet = ParticleHessian.Determinant();
-			if (HessianDet > UE_SMALL_NUMBER && ParticleResidual.Size() > UE_SMALL_NUMBER)
+			if (HessianDet > TMathUtilConstants<T>::Epsilon)
 			{
 				Chaos::PMatrix<T, 3, 3> HessianInv = ParticleHessian.SymmetricCofactorMatrix();
 				HessianInv *= T(1) / HessianDet;
-				Chaos::TVector<T, 3> Dx = HessianInv.GetTransposed() * (-ParticleResidual);
+				Chaos::TVector<T, 3> Dx = HessianInv.GetTransposed() * (-ParticleResidual) * DtSquaredInverse; // add back DtSquared
 
 				if (Dx.Size() < MaxDxSize)
 				{

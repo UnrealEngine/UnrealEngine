@@ -51,6 +51,8 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 			SceneDescription->CacheAsset = Cast<UChaosCacheCollection>(DataflowAsset->PreviewCacheAsset.LoadSynchronous());
 			SceneDescription->BlueprintClass = DataflowAsset->PreviewBlueprintClass;
 			SceneDescription->BlueprintTransform = DataflowAsset->PreviewBlueprintTransform; 
+			SceneDescription->GeometryCacheAsset = Cast<UGeometryCache>(DataflowAsset->PreviewGeometryCacheAsset.LoadSynchronous());
+			SceneDescription->EmbeddedSkeletalMesh = Cast<USkeletalMesh>(DataflowAsset->PreviewEmbeddedSkeletalMesh.LoadSynchronous());
 		}
 		if(SceneDescription->BlueprintClass == nullptr)
 		{
@@ -196,11 +198,11 @@ void FDataflowSimulationScene::CreateSimulationScene()
 		SimulationGenerator->SetDataflowContent(GetEditorContent());
 
 		TimeRange = SceneDescription->CacheParams.TimeRange;
-		NumFrames = (TimeRange[1] > TimeRange[0]) ? FMath::Floor((TimeRange[1] - TimeRange[0]) * SceneDescription->CacheParams.FrameRate) : 0;
-		
+		NumFrames = (TimeRange[1] > TimeRange[0]) ? FMath::Floor((TimeRange[1] - TimeRange[0] + UE_SMALL_NUMBER) * SceneDescription->CacheParams.FrameRate) + 1 : 1;
+		DeltaTime = (SceneDescription->CacheParams.FrameRate > 0) ? 1.f / SceneDescription->CacheParams.FrameRate: 0.f;
 		PreviewActor = UE::Dataflow::SpawnSimulatedActor(SceneDescription->BlueprintClass, Cast<AChaosCacheManager>(RootSceneActor),
 			SceneDescription->CacheAsset, false, GetEditorContent(), SceneDescription->BlueprintTransform);
-
+		SimulationGenerator->SetDeltaTime(DeltaTime);
 		// Setup all the skelmesh animations
 		UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
 		
@@ -225,8 +227,6 @@ void FDataflowSimulationScene::RecordSimulationCache()
 	else
 	{
 		bIsRecordingCache = true;
-		const float DeltaTime = (SceneDescription->CacheParams.FrameRate > 0) ?
-			(1.0f / SceneDescription->CacheParams.FrameRate) : 0.0f; 
         SimulationTime = TimeRange[0] - DeltaTime;
 		if(AChaosCacheManager* CacheManager = Cast<AChaosCacheManager>(RootSceneActor))
 		{
@@ -238,7 +238,7 @@ void FDataflowSimulationScene::RecordSimulationCache()
 	}
 }
 
-void FDataflowSimulationScene::UpdateSimulationCache(float& DeltaSeconds)
+void FDataflowSimulationScene::UpdateSimulationCache(float DeltaSeconds)
 {
 	if(RootSceneActor)
 	{
@@ -246,15 +246,15 @@ void FDataflowSimulationScene::UpdateSimulationCache(float& DeltaSeconds)
 		if(!bIsRecordingCache)
 		{
 			// Update the cached simulation at some point in time
-			if (SimulationTime != CacheManager->StartTime)
+			const float ScrollBarTime = SimulationTime - TimeRange[0];
+			if (!SimulationGenerator->IsSimulating() || ScrollBarTime != CacheManager->StartTime)
 			{
-				CacheManager->SetStartTime(SimulationTime);
+				CacheManager->SetStartTime(ScrollBarTime);
 			}
 		}
 		else
 		{
-			DeltaSeconds = 1.0f / SceneDescription->CacheParams.FrameRate;
-			SimulationTime += DeltaSeconds;
+			SimulationTime += DeltaTime;
 
 			if(SimulationTime >= TimeRange[1]+UE_SMALL_NUMBER)
 			{
@@ -324,7 +324,6 @@ FBox FDataflowSimulationScene::GetBoundingBox() const
 
 void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 {
-	float DeltaTime = DeltaSeconds;
 	if(const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		if (const TObjectPtr<UDataflow> DataflowGraph = EditorContent->GetDataflowAsset())
@@ -346,13 +345,13 @@ void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 		if(SceneDescription->CacheAsset)
 		{
 			// Update the simulation cache (loading/recording)
-			UpdateSimulationCache(DeltaTime);
+			UpdateSimulationCache(DeltaSeconds);
 			
 			// Update all the skelmesh animations at the simulation time
 			UE::Dataflow::UpdateSkeletonAnimation(PreviewActor, SimulationTime);
 		}
 	}
-	GetWorld()->Tick(ELevelTick::LEVELTICK_All, DeltaTime);
+	GetWorld()->Tick(ELevelTick::LEVELTICK_All, DeltaSeconds);
 }
 
 void FDataflowSimulationScene::AddReferencedObjects(FReferenceCollector& Collector)
@@ -401,7 +400,9 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 			DataflowAsset->PreviewCacheAsset = SceneDescription->CacheAsset;
 			DataflowAsset->PreviewBlueprintClass = SceneDescription->BlueprintClass;
 			DataflowAsset->PreviewBlueprintTransform = SceneDescription->BlueprintTransform;
-			
+			DataflowAsset->PreviewGeometryCacheAsset = SceneDescription->GeometryCacheAsset;
+			DataflowAsset->PreviewEmbeddedSkeletalMesh = SceneDescription->EmbeddedSkeletalMesh;
+
 			DataflowAsset->MarkPackageDirty();
 #endif
 		}
@@ -419,9 +420,8 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	SimulationScene->ResetSimulationScene();
 	SimulationScene->CreateSimulationScene();
 	const FVector2f& TimeRange = SimulationScene->GetTimeRange();
-	const int32 NumFrames = FMath::Floor((TimeRange[1] - TimeRange[0]) * CacheParams.FrameRate);
+	const int32 NumFrames = SimulationScene->GetNumFrames();
 	float Time = TimeRange[0];
-	float DeltaTime = (TimeRange[1] - TimeRange[0]) / NumFrames;
 	TObjectPtr<AActor> GetRootActor = SimulationScene->GetRootActor();
 	TObjectPtr<AActor> PreviewActor = SimulationScene->GetPreviewActor();
 	if (CacheAsset && GeometryCacheAsset && GetRootActor && EmbeddedSkeletalMesh)
@@ -451,11 +451,11 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 		}
 		const TArray<int32>& Map = OptionalMap.GetValue();
 		TArray<uint32> ImportedVertexNumbers = TArray<uint32>(reinterpret_cast<const uint32*>(Map.GetData()), Map.Num());
-		for (int32 Frame = 0; Frame < SimulationScene->GetNumFrames(); ++Frame)
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 		{
-			Time += DeltaTime;
 			Cast<AChaosCacheManager>(GetRootActor)->SetStartTime(Time);
 			RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh);
+			Time += SimulationScene->GetDeltaTime();
 		}
 		UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
 		UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset);

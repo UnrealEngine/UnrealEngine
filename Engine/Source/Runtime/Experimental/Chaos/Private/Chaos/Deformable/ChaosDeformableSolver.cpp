@@ -1310,7 +1310,7 @@ namespace Chaos::Softs
 
 	void FDeformableSolver::InitializeKinematicConstraint()
 	{
-		auto MKineticUpdate = [this](FSolverParticles& MParticles, const FSolverReal Dt, const FSolverReal MTime, const int32 Index)
+		auto MKinematicUpdate = [this](FSolverParticles& MParticles, const FSolverReal Dt, const FSolverReal MTime, const int32 Index)
 		{
 			PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeKinematicConstraint);
 
@@ -1427,7 +1427,7 @@ namespace Chaos::Softs
 
 
 		};
-		Evolution->SetKinematicUpdateFunction(MKineticUpdate);
+		Evolution->SetKinematicUpdateFunction(MKinematicUpdate);
 	}
 
 	void FDeformableSolver::InitializeSelfCollisionVariables()
@@ -1925,7 +1925,7 @@ namespace Chaos::Softs
 			{
 				int32 VertexOffset = Proxy.GetSolverParticleRange().Start;
 				int32 ElementOffset = AllElements->Num(); //InitializeMuscleActivation has to go before adding tetrahedrons
-				MuscleActivationConstraints->AddMuscles(MuscleActivationFacade, VertexOffset, ElementOffset);
+				MuscleActivationConstraints->AddMuscles(Evolution->Particles(), MuscleActivationFacade, VertexOffset, ElementOffset);
 			}
 		}
 	}
@@ -2046,13 +2046,13 @@ namespace Chaos::Softs
 		}
 
 
-		int32 NumIterations = FMath::Clamp<int32>(Property.NumSolverSubSteps, 0, INT_MAX);
-		if (bEnableSolver && NumIterations)
+		int32 NumSubsteps = FMath::Clamp<int32>(Property.NumSolverSubSteps, 0, INT_MAX);
+		if (bEnableSolver && NumSubsteps)
 		{
-			FSolverReal SubDeltaTime = DeltaTime / (FSolverReal)NumIterations;
+			FSolverReal SubDeltaTime = DeltaTime / (FSolverReal)NumSubsteps;
 			if (!FMath::IsNearlyZero(SubDeltaTime))
 			{
-				for (int i = 0; i < NumIterations; ++i)
+				for (int i = 0; i < NumSubsteps; ++i)
 				{
 					Iteration = i+1;
 					Update(SubDeltaTime);

@@ -125,8 +125,7 @@ FReply SDataflowSimulationPanel::OnClick_Forward_Step()
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		const float StepSize = GetSequenceLength() / GetNumberOfKeys();
-		PreviewScene->SimulationTime += StepSize;
+		PreviewScene->SimulationTime += PreviewScene->GetDeltaTime();
 	}
 
 	return FReply::Handled();
@@ -146,8 +145,7 @@ FReply SDataflowSimulationPanel::OnClick_Backward_Step()
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		const float StepSize = GetSequenceLength() / GetNumberOfKeys();
-		PreviewScene->SimulationTime -= StepSize;
+		PreviewScene->SimulationTime -= PreviewScene->GetDeltaTime();
 	}
 
 	return FReply::Handled();

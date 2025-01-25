@@ -734,7 +734,7 @@ void AChaosCacheManager::OnStartFrameChanged(Chaos::FReal InTime)
 				Observed.Cache = CacheCollection->FindCache(Observed.CacheName);
 			}
 
-			if (!Observed.Cache || !Observed.BestFitAdapter || Observed.Cache->GetDuration()==0.0 || !Observed.IsEnabled(CacheMode))
+			if (!Observed.Cache || !Observed.BestFitAdapter || !Observed.IsEnabled(CacheMode))
 			{
 				continue;
 			}
