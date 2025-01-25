@@ -31,7 +31,6 @@ public:
 	const FGuid& GetSubGraphGuid() const { return SubGraphGuid; }
 
 private:
-	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 
 	/**

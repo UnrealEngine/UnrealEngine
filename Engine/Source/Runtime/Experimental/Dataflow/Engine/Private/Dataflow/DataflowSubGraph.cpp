@@ -50,13 +50,6 @@ FDataflowSubGraphOutputNode* UDataflowSubGraph::GetOutputNode() const
 	return UE::Dataflow::DataflowSubGraph::Private::GetNodeByType<FDataflowSubGraphOutputNode>(*this);
 }
 
-void UDataflowSubGraph::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-	UE_LOG(LogTemp, Warning, TEXT("## UDataflowSubGraph::Serialize"));
-}
-
 void UDataflowSubGraph::PostLoad()
 {
 	Super::PostLoad();
