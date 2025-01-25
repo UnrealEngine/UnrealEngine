@@ -4,11 +4,15 @@
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
+#include "UIComponentUtils.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "UIComponentCustomizationExtender"
 
@@ -39,13 +43,51 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 		{
 			if (UUIComponent* Component = ComponentsOnWidget[Index])
 			{
-				IDetailCategoryBuilder& ComponentCategory = InDetailLayout.EditCategory(Component->GetFName(), FText::GetEmpty(), ECategoryPriority::Important);
+				IDetailCategoryBuilder& ComponentCategory = InDetailLayout.EditCategory(Component->GetClass()->GetFName(), FText::GetEmpty(), ECategoryPriority::Important);
 
 				IDetailPropertyRow* PropertyRow = ComponentCategory.AddExternalObjects({ Component }, EPropertyLocation::Default,
 					FAddPropertyParams()
 					.CreateCategoryNodes(false)
 					.AllowChildren(true)
 					.HideRootObjectNode(true));
+
+				const FName WidgetName = Widget->GetFName();
+				const UClass* ComponentClass = Component->GetClass();
+				
+				TSharedRef<SWidget> RemoveButton =
+					PropertyCustomizationHelpers::MakeDeleteButton(
+					FSimpleDelegate::CreateLambda([this, WidgetName, ComponentClass]()
+					{
+						if (TSharedPtr<FWidgetBlueprintEditor> Editor = WidgetBlueprintEditor.Pin())
+						{
+							FUIComponentUtils::RemoveComponent(Editor.ToSharedRef(),ComponentClass, WidgetName);
+						}
+					})
+					, LOCTEXT("RemoveUIComponent", "Remove Component from Widget.")
+				);				
+				
+				TSharedRef<SWidget> ComponentHeaderContent =
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.HAlign(HAlign_Left)
+					.Padding(4.0f, 4.0f)
+					.VAlign(VAlign_Center) 
+					[
+						SNew(STextBlock)
+						.Text(Component->GetClass()->GetDisplayNameText())
+						.Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryFontStyle"))
+						.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+					]
+					+ SHorizontalBox::Slot()					
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.Padding(4.0f, 4.0f)
+					.VAlign(VAlign_Center) 
+					[
+						RemoveButton
+					];				
+				ComponentCategory.HeaderContent(ComponentHeaderContent, true);				
 			}
 		}
 	}

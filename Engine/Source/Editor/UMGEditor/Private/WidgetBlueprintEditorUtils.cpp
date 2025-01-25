@@ -448,7 +448,7 @@ bool FWidgetBlueprintEditorUtils::RenameWidget(TSharedRef<FWidgetBlueprintEditor
 		});
 
 		// If we use Components, make sure to remane the target.
-		FUIComponentUtils::RenameWidgetName(BlueprintEditor, Blueprint, OldObjectName, NewFName);		
+		FUIComponentUtils::OnWidgetRenamed(BlueprintEditor, Blueprint, OldObjectName, NewFName);		
 
 		// Validate child blueprints and adjust variable names to avoid a potential name collision
 		FBlueprintEditorUtils::ValidateBlueprintChildVariables(Blueprint, NewFName);

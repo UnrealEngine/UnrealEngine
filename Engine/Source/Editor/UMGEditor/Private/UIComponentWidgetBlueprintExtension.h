@@ -13,7 +13,6 @@
 
 class UUIComponentUserWidgetExtension;
 class UUIComponentContainer;
-class FWidgetBlueprintEditor;
 
 UCLASS()
 /***
@@ -26,8 +25,8 @@ class UMGEDITOR_API UUIComponentWidgetBlueprintExtension : public UWidgetBluepri
 	explicit UUIComponentWidgetBlueprintExtension(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
 
 public:
-	void AddComponent(TSharedRef<FWidgetBlueprintEditor> Editor, UClass* ComponentClass, FName OwnerName);
-	void RemoveComponent(TSharedRef<FWidgetBlueprintEditor> Editor, UClass* ComponentClass, FName OwnerName);
+	UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName);
+	void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
 	TArray<UUIComponent*> GetComponentsFor(UWidget* Target) const;
 	UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
 
@@ -35,9 +34,6 @@ public:
 	void RenameWidget(const FName& OldVarName, const FName& NewVarName);
 
 	bool VerifyContainer(UUserWidget* UserWidget) const;
-	
-private:
-	void AddComponentToPreview(UUserWidget* PreviewWidget, FName OwnerName, UUIComponent* ArchetypeComponent);
 
 protected:
 	virtual void HandleBeginCompilation(FWidgetBlueprintCompilerContext& InCreationContext) override;	

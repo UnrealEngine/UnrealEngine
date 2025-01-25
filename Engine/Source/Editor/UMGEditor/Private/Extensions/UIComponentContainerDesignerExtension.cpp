@@ -24,9 +24,10 @@ void FUIComponentContainerDesignerExtension::PreviewContentCreated(UUserWidget* 
 		return;
 	}
 	
+	// Here we force to recreate the PreviewWidget Extension from the WidgetBlueprint Extension to make sure they are in sync
 	if (UUIComponentWidgetBlueprintExtension* Extension = UUIComponentWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
 	{
-		UUIComponentUserWidgetExtension* UserWidgetExtension = Extension->GetOrCreateExtension(PreviewWidget);
+		Extension->GetOrCreateExtension(PreviewWidget);
 	}
 }
 

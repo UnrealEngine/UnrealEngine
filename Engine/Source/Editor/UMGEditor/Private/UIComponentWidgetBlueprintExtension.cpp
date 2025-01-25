@@ -26,22 +26,13 @@ UUIComponentContainer* UUIComponentWidgetBlueprintExtension::DuplicateContainer(
 	return NewContainer;
 }
 
-void UUIComponentWidgetBlueprintExtension::RemoveComponent(TSharedRef<FWidgetBlueprintEditor> Editor, UClass* ComponentClass, FName OwnerName)
+void UUIComponentWidgetBlueprintExtension::RemoveComponent(const UClass* ComponentClass, FName OwnerName)
 {
 	// Remove the Component
 	if(ensure(ComponentContainer))
 	{
 		ComponentContainer->RemoveAllComponentsOfType(ComponentClass, OwnerName);
 	}
-
-	//Also remove it from the PreviewWidget
-	if (const UUserWidget* PreviewWidget = Editor->GetPreview())
-	{
-		if(UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
-		{
-			UserWidgetExtension->RemoveComponent(ComponentClass, OwnerName);
-		}
-	}	
 }
 
 TArray<UUIComponent*> UUIComponentWidgetBlueprintExtension::GetComponentsFor(UWidget* Target) const
@@ -120,17 +111,7 @@ UUIComponentUserWidgetExtension* UUIComponentWidgetBlueprintExtension::GetOrCrea
 	return UserWidgetExtension;
 }
 
-void UUIComponentWidgetBlueprintExtension::AddComponentToPreview(UUserWidget* PreviewWidget, FName OwnerName, UUIComponent* ArchetypeComponent)
-{	
-	UUIComponentUserWidgetExtension* UserWidgetExtension = GetOrCreateExtension(PreviewWidget);
-	// If the extension do not exist, we create it which will create a copy of the component we just added.
-	if (UserWidgetExtension)
-	{
-		UserWidgetExtension->CreateAndAddComponent(ArchetypeComponent, OwnerName);
-	}	
-}
-
-void UUIComponentWidgetBlueprintExtension::AddComponent(TSharedRef<FWidgetBlueprintEditor> Editor, UClass* ComponentClass, FName OwnerName)
+UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent( const UClass* ComponentClass, FName OwnerName)
 {
 	// Add the Component to the WidgetBlueprint
 	check(ComponentContainer);
@@ -138,15 +119,16 @@ void UUIComponentWidgetBlueprintExtension::AddComponent(TSharedRef<FWidgetBluepr
 	// If we already have a component of that tyype on the Widget early out
 	if (ComponentContainer->GetComponent(ComponentClass, OwnerName))
 	{
-		return;
+		return nullptr;
 	}
 
 	if (UUIComponent* NewComponent = NewObject<UUIComponent>(ComponentContainer, ComponentClass, NAME_None, RF_ArchetypeObject))
 	{
 		Modify();
 		ComponentContainer->AddComponent(OwnerName, NewComponent);
-		AddComponentToPreview(Editor->GetPreview(), OwnerName, NewComponent);
+		return NewComponent;
 	}
+	return nullptr;
 }
 
 void UUIComponentWidgetBlueprintExtension::HandleBeginCompilation(FWidgetBlueprintCompilerContext& InCreationContext)

@@ -661,15 +661,10 @@ FReply SWidgetDetailsView::OnAddComponentButtonClicked(TSharedPtr<FWidgetBluepri
 		const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(), ChosenClass, UUIComponent::StaticClass());
 		if (ChosenClass)
 		{
-			UWidgetBlueprint* WidgetBlueprint = InBlueprintEditor->GetWidgetBlueprintObj();
 			const UWidget* SelectedWidget = Cast<UWidget>(SelectedObjects[0].Get());
-			if (WidgetBlueprint && SelectedWidget)
+			if (SelectedWidget)
 			{
-				if (UUIComponentWidgetBlueprintExtension* Extension = UUIComponentWidgetBlueprintExtension::RequestExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
-				{
-					Extension->AddComponent(InBlueprintEditor.ToSharedRef(), ChosenClass, SelectedWidget->GetFName());
-					FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-				}
+				FUIComponentUtils::AddComponent(InBlueprintEditor.ToSharedRef(), ChosenClass, SelectedWidget->GetFName());
 			}
 		}
 	}

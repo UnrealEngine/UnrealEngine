@@ -6,9 +6,7 @@
 #include "ClassViewerFilter.h"
 #include "UObject/ObjectMacros.h"
 
-class UUserWidget;
 class UUIComponent;
-class UUIComponentContainer;
 class UWidgetBlueprint;
 class FWidgetBlueprintEditor;
 /**  */
@@ -33,5 +31,8 @@ public:
 
 	static FClassViewerInitializationOptions CreateClassViewerInitializationOptions();
 
-	static void RenameWidgetName(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName);
+	static void OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName);
+	static void AddComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName);	
+	static void RemoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName);
+	
 };

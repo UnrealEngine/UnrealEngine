@@ -46,6 +46,16 @@ void UUIComponentContainer::AddComponent(FName TargetName, UUIComponent* Compone
 
 void UUIComponentContainer::RemoveComponent(FName TargetName, UUIComponent* Component)
 {
+	bool bModified = false;
+	auto UpdateModify = [&bModified, Self = this]()
+	{
+		if (!bModified)
+		{
+			bModified = true;
+			Self->Modify();
+		}
+	};
+	
 	if(ensure(!TargetName.IsNone() && Component != nullptr))
 	{
 		for (int i = 0; i < Components.Num(); i++)
@@ -54,6 +64,7 @@ void UUIComponentContainer::RemoveComponent(FName TargetName, UUIComponent* Comp
 			if (Target.GetComponent() == Component)
 			{
 				ensure(Target.GetTargetName() == TargetName);
+				UpdateModify();
 				Components.RemoveAtSwap(i);
 				return;
 			}
@@ -65,11 +76,22 @@ void UUIComponentContainer::RemoveAllComponentsOfType(const UClass* ComponentCla
 {
 	ensure(!TargetName.IsNone());
 
+	bool bModified = false;
+	auto UpdateModify = [&bModified, Self = this]()
+	{
+		if (!bModified)
+		{
+			bModified = true;
+			Self->Modify();
+		}
+	};
+	
 	for (int32 Index = Components.Num() - 1; Index >= 0; --Index)
 	{
 		FUIComponentTarget& Target = Components[Index];
 		if (Target.GetComponent()->GetClass() == ComponentClass && Target.GetTargetName() == TargetName)
 		{
+			UpdateModify();
 			Components.RemoveAt(Index);
 		}
 	}
@@ -77,11 +99,22 @@ void UUIComponentContainer::RemoveAllComponentsOfType(const UClass* ComponentCla
 
 void UUIComponentContainer::RemoveAllComponentsFor(FName TargetName)
 {
+	bool bModified = false;
+	auto UpdateModify = [&bModified, Self = this]()
+	{
+		if (!bModified)
+		{
+			bModified = true;
+			Self->Modify();
+		}
+	};
+
 	for (int32 Index = Components.Num() - 1; Index >= 0; --Index)
 	{
 		FUIComponentTarget& Target = Components[Index];
 		if (Target.GetTargetName() == TargetName)
 		{
+			UpdateModify();
 			Components.RemoveAtSwap(Index);
 		}
 	}
