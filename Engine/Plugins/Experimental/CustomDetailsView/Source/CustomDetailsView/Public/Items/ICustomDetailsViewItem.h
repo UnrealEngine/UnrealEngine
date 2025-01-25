@@ -85,6 +85,9 @@ public:
 	/** Overrides the created widget's enabled status. */
 	virtual void SetEnabledOverride(TAttribute<bool> InOverride) = 0;
 
+	/** Returns the widget row that stores the default of this widget. */
+	virtual const FDetailWidgetRow& GetDetailWidgetRow() const = 0;
+
 protected:
 	/** Adds the children of this node. */
 	virtual void GatherChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem,

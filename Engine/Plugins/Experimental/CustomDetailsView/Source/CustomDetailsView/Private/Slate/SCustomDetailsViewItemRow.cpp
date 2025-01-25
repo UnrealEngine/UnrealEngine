@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SCustomDetailsViewItemRow.h"
+
+#include "DetailWidgetRow.h"
 #include "Items/ICustomDetailsViewItem.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -18,9 +20,16 @@ void SCustomDetailsViewItemRow::Construct(const FArguments& InArgs
 
 	ExpanderArrowWidget = ExpanderArrow;
 
+	TSharedRef<SWidget> Child = InItem->MakeWidget(ExpanderArrow, SharedThis(this));
+
+	if (InItem->GetDetailWidgetRow().VisibilityAttr.IsSet())
+	{
+		Child->SetVisibility(InItem->GetDetailWidgetRow().VisibilityAttr);
+	}
+
 	STableRow<TSharedPtr<ICustomDetailsViewItem>>::Construct(STableRow<TSharedPtr<ICustomDetailsViewItem>>::FArguments(InArgs._TableRowArgs)
 		[
-			InItem->MakeWidget(ExpanderArrow, SharedThis(this))
+			Child
 		]
 		, InOwnerTable);
 

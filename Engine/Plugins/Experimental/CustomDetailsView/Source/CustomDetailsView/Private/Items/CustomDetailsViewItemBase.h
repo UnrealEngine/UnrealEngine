@@ -54,6 +54,7 @@ public:
 	virtual bool IsWidgetVisible() const override;
 	virtual void SetValueWidgetWidthOverride(TOptional<float> InWidth) override;
 	virtual void SetEnabledOverride(TAttribute<bool> InOverride) override;
+	virtual const FDetailWidgetRow& GetDetailWidgetRow() const override;
 	//~ End ICustomDetailsViewItem
 
 	virtual void AddWholeRowWidget(const TSharedRef<SSplitter>& InSplitter

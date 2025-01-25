@@ -140,14 +140,13 @@ void FMediaStreamFileSchemeHandler::AddFileSelector(TSharedRef<IPropertyHandle> 
 
 	FDetailWidgetRow& FilePathRow = InSourceGroup.AddWidgetRow();
 
-	TAttribute<EVisibility> Visibility = TAttribute<EVisibility>::CreateSP(this, &FMediaStreamFileSchemeHandler::GetFileSelectorVisibility, PropertyHandleWeak);
+	FilePathRow.VisibilityAttr = TAttribute<EVisibility>::CreateSP(this, &FMediaStreamFileSchemeHandler::GetFileSelectorVisibility, PropertyHandleWeak);
 
 	FilePathRow.NameContent()
 	[
 		SNew(STextBlock)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.Text(LOCTEXT("FilePath", "File Path"))
-		.Visibility(Visibility)
 	];
 
 	FilePathRow.ValueContent()
@@ -160,7 +159,6 @@ void FMediaStreamFileSchemeHandler::AddFileSelector(TSharedRef<IPropertyHandle> 
 		.FilePath_Static(&FMediaStreamSchemeHandlerLibrary::GetPath, PropertyHandleWeak)
 		.FileTypeFilter(TEXT("All files (*.*)|*.*"))
 		.OnPathPicked(this, &FMediaStreamFileSchemeHandler::OnFilePicked, PropertyHandleWeak)
-		.Visibility(Visibility)
 	];
 }
 

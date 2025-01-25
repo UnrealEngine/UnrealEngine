@@ -127,14 +127,13 @@ void FMediaStreamAssetSchemeHandler::AddAssetSelector(TSharedRef<IPropertyHandle
 
 	FDetailWidgetRow& AssetSelectRow = InSourceGroup.AddWidgetRow();
 
-	TAttribute<EVisibility> Visibility = TAttribute<EVisibility>::CreateSP(this, &FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility, PropertyHandleWeak);
+	AssetSelectRow.VisibilityAttr = TAttribute<EVisibility>::CreateSP(this, &FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility, PropertyHandleWeak);
 
 	AssetSelectRow.NameContent()
 	[
 		SNew(STextBlock)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.Text(LOCTEXT("Asset", "Asset"))
-		.Visibility(Visibility)
 	];
 
 	AssetSelectRow.ValueContent()
@@ -146,7 +145,6 @@ void FMediaStreamAssetSchemeHandler::AddAssetSelector(TSharedRef<IPropertyHandle
 		.DisplayThumbnail(true)
 		.AllowedClass(UMediaSource::StaticClass())
 		.PropertyHandle(InPropertyHandle)
-		.Visibility(Visibility)
 	];
 }
 

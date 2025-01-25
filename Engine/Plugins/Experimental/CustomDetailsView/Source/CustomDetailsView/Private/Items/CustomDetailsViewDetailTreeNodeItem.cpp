@@ -365,7 +365,7 @@ void FCustomDetailsViewDetailTreeNodeItem::GenerateCustomChildren(const TSharedR
 		: ECustomDetailsViewNodePropertyFlag::None;
 
 	TArray<TSharedRef<IDetailTreeNode>> NodeChildren;
-	DetailTreeNode->GetChildren(NodeChildren);
+	DetailTreeNode->GetChildren(NodeChildren, /* Ignore Visibility */ true);
 
 	AddChildDetailsTreeNodes(InParentItem, ChildNodePropertyFlags, NodeChildren, OutChildren);
 }

@@ -349,6 +349,11 @@ bool FCustomDetailsViewItemBase::IsWidgetVisible() const
 		}
 	}
 
+	if (DetailWidgetRow.VisibilityAttr.Get(/* Default Value */ EVisibility::Visible) != EVisibility::Visible)
+	{
+		return false;
+	}
+
 	if (DetailWidgetRow.HasColumns())
 	{
 		return (DetailWidgetRow.HasNameContent() && DetailWidgetRow.NameWidget.Widget->GetVisibility().IsVisible())
@@ -366,6 +371,11 @@ void FCustomDetailsViewItemBase::SetValueWidgetWidthOverride(TOptional<float> In
 void FCustomDetailsViewItemBase::SetEnabledOverride(TAttribute<bool> InOverride)
 {
 	EnabledOverride = InOverride;
+}
+
+const FDetailWidgetRow& FCustomDetailsViewItemBase::GetDetailWidgetRow() const
+{
+	return DetailWidgetRow;
 }
 
 void FCustomDetailsViewItemBase::AddWholeRowWidget(const TSharedRef<SSplitter>& InSplitter, const TSharedPtr<SWidget>& InPrependWidget,
