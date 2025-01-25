@@ -62,7 +62,12 @@ namespace uba
 		{
 			StringBuffer<> temp;
 			table.GetString(temp, offset);
-			return InternalAdd(temp.data, temp.data, temp.count);
+
+			const tchar* stringKeyString = temp.data;
+			StringBuffer<MaxPath> tempStringKeyStr;
+			if (m_caseInsensitive)
+				stringKeyString = tempStringKeyStr.Append(temp).MakeLower().data;
+			return InternalAdd(temp.data, stringKeyString, temp.count);
 		}
 #if 0
 		u32 offsets[MaxSegments];
