@@ -347,8 +347,8 @@ public:
 	static PHYSICSCORE_API void ReleaseActor(FPhysicsActorHandle& InActorReference,FChaosScene* InScene = nullptr,bool bNeverDeferRelease=false);
 
 	static bool IsValid(const FPhysicsActorHandle& Handle) { return Handle != nullptr; }
-	static PHYSICSCORE_API void AddActorToSolver(FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver);
-	static PHYSICSCORE_API void RemoveActorFromSolver(FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver);
+	static PHYSICSCORE_API void AddActorToSolver(const FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver);
+	static PHYSICSCORE_API void RemoveActorFromSolver(const FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver);
 
 	static PHYSICSCORE_API void SetGlobalPose_AssumesLocked(const FPhysicsActorHandle& InActorReference,const FTransform& InNewPose,bool bAutoWake = true);
 	static PHYSICSCORE_API void SetKinematicTarget_AssumesLocked(const FPhysicsActorHandle& InActorReference,const FTransform& InNewTarget);
@@ -382,7 +382,7 @@ public:
 	static PHYSICSCORE_API void SetDisabled(const FPhysicsActorHandle& InPhysicsActor, bool bSetDisabled);
 	static PHYSICSCORE_API bool IsDisabled(const FPhysicsActorHandle& InPhysicsActor);
 
-	static PHYSICSCORE_API void SetActorUserData_AssumesLocked(FPhysicsActorHandle& InActorReference,FPhysicsUserData* InUserData);
+	static PHYSICSCORE_API void SetActorUserData_AssumesLocked(const FPhysicsActorHandle& InActorReference,FPhysicsUserData* InUserData);
 
 	static PHYSICSCORE_API bool IsRigidBody(const FPhysicsActorHandle& InActorReference);
 	static PHYSICSCORE_API bool IsDynamic(const FPhysicsActorHandle& InActorReference);
@@ -479,8 +479,8 @@ public:
 
 	static PHYSICSCORE_API void SetSleepThresholdMultiplier_AssumesLocked(const FPhysicsActorHandle& InActorReference, float ThresholdMultiplier);
 
-	static PHYSICSCORE_API void SetMass_AssumesLocked(FPhysicsActorHandle& InHandle,float InMass);
-	static PHYSICSCORE_API void SetMassSpaceInertiaTensor_AssumesLocked(FPhysicsActorHandle& InHandle,const FVector& InTensor);
+	static PHYSICSCORE_API void SetMass_AssumesLocked(const FPhysicsActorHandle& InHandle,float InMass);
+	static PHYSICSCORE_API void SetMassSpaceInertiaTensor_AssumesLocked(const FPhysicsActorHandle& InHandle,const FVector& InTensor);
 	static PHYSICSCORE_API void SetComLocalPose_AssumesLocked(const FPhysicsActorHandle& InHandle,const FTransform& InComLocalPose);
 
 	static PHYSICSCORE_API bool IsInertiaConditioningEnabled_AssumesLocked(const FPhysicsActorHandle& InActorReference);

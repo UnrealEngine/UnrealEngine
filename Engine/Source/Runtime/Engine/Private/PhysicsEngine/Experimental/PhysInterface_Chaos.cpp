@@ -507,7 +507,7 @@ bool FPhysInterface_Chaos::ExecuteRead(const FPhysicsActorHandle& InActorReferen
 {
 	if(InActorReference)
 	{
-		FScopedSceneLock_Chaos SceneLock(&InActorReference, EPhysicsInterfaceScopedLockType::Read);
+		FScopedSceneLock_Chaos SceneLock(InActorReference, EPhysicsInterfaceScopedLockType::Read);
 
 		InCallable(InActorReference);
 		return true;
@@ -524,7 +524,7 @@ bool FPhysInterface_Chaos::ExecuteRead(USkeletalMeshComponent* InMeshComponent, 
 
 bool FPhysInterface_Chaos::ExecuteRead(const FPhysicsActorHandle& InActorReferenceA, const FPhysicsActorHandle& InActorReferenceB, TFunctionRef<void(const FPhysicsActorHandle& ActorA, const FPhysicsActorHandle& ActorB)> InCallable)
 {
-	FScopedSceneLock_Chaos SceneLock(&InActorReferenceA, &InActorReferenceB, EPhysicsInterfaceScopedLockType::Read);
+	FScopedSceneLock_Chaos SceneLock(InActorReferenceA, InActorReferenceB, EPhysicsInterfaceScopedLockType::Read);
 	InCallable(InActorReferenceA, InActorReferenceB);
 	return true;
 }
@@ -562,22 +562,41 @@ bool FPhysInterface_Chaos::ExecuteRead(Chaos::FPhysicsObject* InObjectA, Chaos::
 
 bool FPhysInterface_Chaos::ExecuteWrite(const FPhysicsActorHandle& InActorReference, TFunctionRef<void(const FPhysicsActorHandle& Actor)> InCallable)
 {
-	//why do we have a write that takes in a const handle?
-	if(InActorReference)
+	if (InActorReference)
 	{
-		FScopedSceneLock_Chaos SceneLock(&InActorReference, EPhysicsInterfaceScopedLockType::Write);
+		FScopedSceneLock_Chaos SceneLock(InActorReference, EPhysicsInterfaceScopedLockType::Write);
 		InCallable(InActorReference);
 		return true;
 	}
+
 	return false;
 }
 
 bool FPhysInterface_Chaos::ExecuteWrite(FPhysicsActorHandle& InActorReference, TFunctionRef<void(FPhysicsActorHandle& Actor)> InCallable)
 {
-	if(InActorReference)
+	if (InActorReference)
 	{
-		FScopedSceneLock_Chaos SceneLock(&InActorReference, EPhysicsInterfaceScopedLockType::Write);
+		FScopedSceneLock_Chaos SceneLock(InActorReference, EPhysicsInterfaceScopedLockType::Write);
 		InCallable(InActorReference);
+		return true;
+	}
+
+	return false;
+}
+
+bool FPhysInterface_Chaos::ExecuteWrite(const FPhysicsActorHandle& InActorReferenceA, const FPhysicsActorHandle& InActorReferenceB, TFunctionRef<void(const FPhysicsActorHandle& ActorA, const FPhysicsActorHandle& ActorB)> InCallable)
+{
+	FScopedSceneLock_Chaos SceneLock(InActorReferenceA, InActorReferenceB, EPhysicsInterfaceScopedLockType::Write);
+	InCallable(InActorReferenceA, InActorReferenceB);
+	return true;
+}
+
+bool FPhysInterface_Chaos::ExecuteWrite(const FPhysicsConstraintHandle& InConstraintRef, TFunctionRef<void(const FPhysicsConstraintHandle& Constraint)> InCallable)
+{
+	if (InConstraintRef.IsValid())
+	{
+		FScopedSceneLock_Chaos SceneLock(&InConstraintRef, EPhysicsInterfaceScopedLockType::Write);
+		InCallable(InConstraintRef);
 		return true;
 	}
 
@@ -589,25 +608,6 @@ bool FPhysInterface_Chaos::ExecuteWrite(USkeletalMeshComponent* InMeshComponent,
 	FScopedSceneLock_Chaos SceneLock(InMeshComponent, EPhysicsInterfaceScopedLockType::Write);
 	InCallable();
 	return true;
-}
-
-bool FPhysInterface_Chaos::ExecuteWrite(const FPhysicsActorHandle& InActorReferenceA, const FPhysicsActorHandle& InActorReferenceB, TFunctionRef<void(const FPhysicsActorHandle& ActorA, const FPhysicsActorHandle& ActorB)> InCallable)
-{
-	FScopedSceneLock_Chaos SceneLock(&InActorReferenceA, &InActorReferenceB, EPhysicsInterfaceScopedLockType::Write);
-	InCallable(InActorReferenceA, InActorReferenceB);
-	return true;
-}
-
-bool FPhysInterface_Chaos::ExecuteWrite(const FPhysicsConstraintHandle& InConstraintRef, TFunctionRef<void(const FPhysicsConstraintHandle& Constraint)> InCallable)
-{
-	if(InConstraintRef.IsValid())
-	{
-		FScopedSceneLock_Chaos SceneLock(&InConstraintRef, EPhysicsInterfaceScopedLockType::Write);
-		InCallable(InConstraintRef);
-		return true;
-	}
-
-	return false;
 }
 
 bool FPhysInterface_Chaos::ExecuteWrite(FPhysScene* InScene, TFunctionRef<void()> InCallable)
@@ -645,7 +645,7 @@ void FPhysInterface_Chaos::ExecuteShapeWrite(FBodyInstance* InInstance, FPhysics
 {
 	if(InInstance && InShape.IsValid())
 	{
-		FScopedSceneLock_Chaos SceneLock(&InInstance->GetPhysicsActorHandle(), EPhysicsInterfaceScopedLockType::Write);
+		FScopedSceneLock_Chaos SceneLock(InInstance->GetPhysicsActor(), EPhysicsInterfaceScopedLockType::Write);
 		InCallable(InShape);
 	}
 }
@@ -684,7 +684,7 @@ const FBodyInstance* FPhysInterface_Chaos::ShapeToOriginalBodyInstance(const FBo
 
 
 
-void FPhysInterface_Chaos::AddGeometry(FPhysicsActorHandle& InActor, const FGeometryAddParams& InParams, TArray<FPhysicsShapeHandle>* OutOptShapes)
+void FPhysInterface_Chaos::AddGeometry(const FPhysicsActorHandle& InActor, const FGeometryAddParams& InParams, TArray<FPhysicsShapeHandle>* OutOptShapes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysInterface_Chaos::AddGeometry);
 	LLM_SCOPE(ELLMTag::ChaosGeometry);
@@ -845,11 +845,11 @@ bool FPhysInterface_Chaos::LineTrace_Geom(FHitResult& OutHit, const FBodyInstanc
 	{
 		{
 			// #PHYS2 Really need a concept for "multi" locks here - as we're locking ActorRef but not TargetInstance->ActorRef
-			FPhysicsCommand::ExecuteRead(InInstance->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
+			FPhysicsCommand::ExecuteRead(InInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Actor)
 			{
 				// If we're welded then the target instance is actually our parent
 				const FBodyInstance* TargetInstance = InInstance->WeldParent ? InInstance->WeldParent : InInstance;
-				if(const FPhysicsActorHandle RigidBody = TargetInstance->GetPhysicsActorHandle())
+				if(FPhysicsActorHandle RigidBody = TargetInstance->GetPhysicsActor())
 				{
 					FRaycastHit BestHit;
 					BestHit.Distance = FLT_MAX;
@@ -942,7 +942,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 
 		const FBodyInstance* TargetInstance = InInstance->WeldParent ? InInstance->WeldParent : InInstance;
 
-		FPhysicsCommand::ExecuteRead(TargetInstance->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
+		FPhysicsCommand::ExecuteRead(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Actor)
 		{
 			if (Actor && InInstance->OwnerComponent.Get())
 			{
@@ -1040,7 +1040,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 bool Overlap_GeomInternal(const FBodyInstance* InInstance, const Chaos::FImplicitObject& InGeom, const FTransform& GeomTransform, FMTDResult* OutOptResult, bool bTraceComplex)
 {
 	const FBodyInstance* TargetInstance = InInstance->WeldParent ? InInstance->WeldParent : InInstance;
-	FPhysicsActorHandle RigidBody = TargetInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle RigidBody = TargetInstance->GetPhysicsActor();
 
 	if (!RigidBody)
 	{
@@ -1129,7 +1129,7 @@ bool FPhysInterface_Chaos::GetSquaredDistanceToBody(const FBodyInstance* InInsta
 	const FTransform BodyTM = UseBI->GetUnrealWorldTransform();
 	const FVector LocalPoint = BodyTM.InverseTransformPositionNoScale(InPoint);
 
-	FPhysicsCommand::ExecuteRead(UseBI->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
+	FPhysicsCommand::ExecuteRead(UseBI->GetPhysicsActor(), [&](const FPhysicsActorHandle& Actor)
 	{
 		bEarlyOut = false;
 

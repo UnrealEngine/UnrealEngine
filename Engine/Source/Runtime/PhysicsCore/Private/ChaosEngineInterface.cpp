@@ -175,13 +175,13 @@ const FQuat& FPhysicsShapeAdapter_Chaos::GetGeomOrientation() const
 	return GeometryRotation;
 }
 
-void FChaosEngineInterface::AddActorToSolver(FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver)
+void FChaosEngineInterface::AddActorToSolver(const FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver)
 {
 	Solver->RegisterObject(Handle);
 }
 
 
-void FChaosEngineInterface::RemoveActorFromSolver(FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver)
+void FChaosEngineInterface::RemoveActorFromSolver(const FPhysicsActorHandle& Handle,Chaos::FPhysicsSolver* Solver)
 {
 	// Should we stop passing solver in? (need to check it's not null regardless in case proxy was never registered)
 	if(Solver && Handle && Handle->GetSolverBase() == Solver)
@@ -366,7 +366,7 @@ void FChaosEngineInterface::RemoveDisabledCollisionsFor_AssumesLocked(TArray< FP
 {
 	if (bEnableChaosCollisionManager)
 	{
-		for (FPhysicsActorHandle& ActorReference : InPhysicsActors)
+		for (const FPhysicsActorHandle& ActorReference : InPhysicsActors)
 		{
 			Chaos::FUniqueIdx ActorIndex = ActorReference->GetGameThreadAPI().UniqueIdx();
 
@@ -390,7 +390,7 @@ bool FChaosEngineInterface::IsDisabled(const FPhysicsActorHandle& InPhysicsActor
 	return InPhysicsActor->GetGameThreadAPI().Disabled();
 }
 
-void FChaosEngineInterface::SetActorUserData_AssumesLocked(FPhysicsActorHandle& InActorReference,FPhysicsUserData* InUserData)
+void FChaosEngineInterface::SetActorUserData_AssumesLocked(const FPhysicsActorHandle& InActorReference,FPhysicsUserData* InUserData)
 {
 	InActorReference->GetGameThreadAPI().SetUserData(InUserData);
 }
@@ -1226,7 +1226,7 @@ void FChaosEngineInterface::SetSleepThresholdMultiplier_AssumesLocked(const FPhy
 	return InActorReference->GetGameThreadAPI().SetSleepThresholdMultiplier(InThresholdMultiplier);
 }
 
-void FChaosEngineInterface::SetMass_AssumesLocked(FPhysicsActorHandle& InActorReference,float InMass)
+void FChaosEngineInterface::SetMass_AssumesLocked(const FPhysicsActorHandle& InActorReference,float InMass)
 {
 	Chaos::FRigidBodyHandle_External& Body_External = InActorReference->GetGameThreadAPI();
 	Body_External.SetM(InMass);
@@ -1239,7 +1239,7 @@ void FChaosEngineInterface::SetMass_AssumesLocked(FPhysicsActorHandle& InActorRe
 	}
 }
 
-void FChaosEngineInterface::SetMassSpaceInertiaTensor_AssumesLocked(FPhysicsActorHandle& InActorReference,const FVector& InTensor)
+void FChaosEngineInterface::SetMassSpaceInertiaTensor_AssumesLocked(const FPhysicsActorHandle& InActorReference,const FVector& InTensor)
 {
 	if(CHAOS_ENSURE(!FMath::IsNearlyZero(InTensor.X)) && CHAOS_ENSURE(!FMath::IsNearlyZero(InTensor.Y)) && CHAOS_ENSURE(!FMath::IsNearlyZero(InTensor.Z)))
 	{

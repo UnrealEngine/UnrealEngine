@@ -9,7 +9,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "PBDRigidsSolver.h"
 
-FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActorHandle, EPhysicsInterfaceScopedLockType InLockType)
+FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType)
 	: LockType(InLockType)
 {
 	auto Scene = GetSceneForActor(InActorHandle);
@@ -17,11 +17,43 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActo
 	LockScene();
 }
 
-FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActorHandleA, FPhysicsActorHandle const* InActorHandleB, EPhysicsInterfaceScopedLockType InLockType)
+FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(const FPhysicsActorHandle& InActorHandleA, const FPhysicsActorHandle& InActorHandleB, EPhysicsInterfaceScopedLockType InLockType)
 	: LockType(InLockType)
 {
 	FChaosScene* SceneA = GetSceneForActor(InActorHandleA);
 	FChaosScene* SceneB = GetSceneForActor(InActorHandleB);
+	FChaosScene* Scene = nullptr;
+
+	if (SceneA == SceneB)
+	{
+		Scene = SceneA;
+	}
+	else if (!SceneA || !SceneB)
+	{
+		Scene = SceneA ? SceneA : SceneB;
+	}
+	else
+	{
+		UE_LOG(LogPhysics, Warning, TEXT("Attempted to aquire a physics scene lock for two paired actors that were not in the same scene. Skipping lock"));
+	}
+
+	Solver = Scene ? Scene->GetSolver() : nullptr;
+	LockScene();
+}
+
+FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActorHandle, EPhysicsInterfaceScopedLockType InLockType)
+	: LockType(InLockType)
+{
+	auto Scene = GetSceneForActor(*InActorHandle);
+	Solver = Scene ? Scene->GetSolver() : nullptr;
+	LockScene();
+}
+
+FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActorHandleA, FPhysicsActorHandle const* InActorHandleB, EPhysicsInterfaceScopedLockType InLockType)
+	: LockType(InLockType)
+{
+	FChaosScene* SceneA = (InActorHandleA != nullptr) ? GetSceneForActor(*InActorHandleA) : nullptr;
+	FChaosScene* SceneB = (InActorHandleB != nullptr) ? GetSceneForActor(*InActorHandleB) : nullptr;
 	FChaosScene* Scene = nullptr;
 
 	if (SceneA == SceneB)
@@ -68,7 +100,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(USkeletalMeshComponent* InSkelMes
 	{
 		for (FBodyInstance* BI : InSkelMeshComp->Bodies)
 		{
-			auto Scene = GetSceneForActor(&BI->GetPhysicsActorHandle());
+			auto Scene = GetSceneForActor(BI->GetPhysicsActor());
 			if (Scene)
 			{
 				Solver = Scene->GetSolver();
@@ -180,11 +212,11 @@ void FScopedSceneLock_Chaos::UnlockScene()
 	bHasLock = false;
 }
 
-FChaosScene* FScopedSceneLock_Chaos::GetSceneForActor(FPhysicsActorHandle const* InActorHandle)
+FChaosScene* FScopedSceneLock_Chaos::GetSceneForActor(const FPhysicsActorHandle& InActorHandle)
 {
 	if (InActorHandle)
 	{
-		return static_cast<FPhysScene*>(FChaosEngineInterface::GetCurrentScene(*InActorHandle));
+		return static_cast<FPhysScene*>(FChaosEngineInterface::GetCurrentScene(InActorHandle));
 	}
 
 	return nullptr;

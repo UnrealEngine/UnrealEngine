@@ -658,12 +658,19 @@ public:
 public:
 
 	ENGINE_API UBodySetup* GetBodySetup() const;
-	
+
+	ENGINE_API FPhysicsActorHandle GetPhysicsActor() const;
+	ENGINE_API FPhysicsActorHandle GetPhysicsActorWeldRoot() const;
+	ENGINE_API void SetPhysicsActor(FPhysicsActorHandle InHandle);
+	ENGINE_API void ReleasePhysicsActor();
+
+	// TODO_CHAOSAPI: Deprecate ActorHandle Ref API
 	ENGINE_API FPhysicsActorHandle& GetPhysicsActorHandle();
 	ENGINE_API const FPhysicsActorHandle& GetPhysicsActorHandle() const;
 	ENGINE_API const FPhysicsActorHandle& GetActorReferenceWithWelding() const;
-	ENGINE_API void SetPhysicsActorHandle(FPhysicsActorHandle InHandle);
+	inline void SetPhysicsActorHandle(FPhysicsActorHandle InHandle) { SetPhysicsActor(InHandle); }
 
+	// TODO_CHAOSAPI: Deprecate public ActorHandle
 	// Internal physics representation of our body instance
 	FPhysicsActorHandle ActorHandle;
 
