@@ -160,7 +160,7 @@ private:
 	friend class UE::Dataflow::FGraph;
 
 protected:
-		DATAFLOWCORE_API void SetTypeInternal(FName NewType);
+	DATAFLOWCORE_API void SetTypeInternal(FName NewType);
 
 	DATAFLOWCORE_API bool IsOwningNodeEnabled() const;
 
