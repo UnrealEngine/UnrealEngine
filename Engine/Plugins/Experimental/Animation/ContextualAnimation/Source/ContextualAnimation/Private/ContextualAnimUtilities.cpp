@@ -384,16 +384,8 @@ bool UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
 
 void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices(const FContextualAnimSceneBindings& Bindings, int32& SectionIdx, int32& AnimSetIdx)
 {
-	// @TODO: Kept around to do not break existing users, but will be removed in the future. Assumes all the bindings are in the same section
-	
-	SectionIdx = INDEX_NONE;
-	AnimSetIdx = INDEX_NONE;
-
-	if (const FContextualAnimSceneBinding* Primary = Bindings.GetPrimaryBinding())
-	{
-		SectionIdx = Primary->GetSectionIdx();
-		AnimSetIdx = Primary->GetAnimSetIdx();
-	}
+	SectionIdx = Bindings.GetSectionIdx();
+	AnimSetIdx = Bindings.GetAnimSetIdx();
 }
 
 const FContextualAnimSceneBinding& UContextualAnimUtilities::BP_SceneBindings_GetBindingByRole(const FContextualAnimSceneBindings& Bindings, FName Role)
@@ -428,39 +420,36 @@ const FContextualAnimSceneBinding& UContextualAnimUtilities::BP_SceneBindings_Ge
 
 void UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints(const FContextualAnimSceneBindings& Bindings, TArray<FContextualAnimWarpPoint>& OutWarpPoints)
 {
-	// @TODO: Kept around to do not break existing users, but will be removed in the future. Assumes all the bindings are in the same section
-
 	Bindings.CalculateWarpPoints(OutWarpPoints);
 }
 
 void UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings(const FContextualAnimSceneBindings& Bindings)
 {
-	// @TODO: Kept around to do not break existing users, but will be removed in the future. Assumes all the bindings are in the same section 
-
 	if(!Bindings.IsValid())
 	{
 		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
-	const FContextualAnimSceneBinding* Primary = Bindings.GetPrimaryBinding();
-	const FContextualAnimSceneSection* Section = Primary ? Bindings.GetSceneAsset()->GetSection(Primary->GetSectionIdx()) : nullptr;
-	if (Section && Section->GetWarpPointDefinitions().Num() > 0)
+	if (const FContextualAnimSceneSection* Section = Bindings.GetSceneAsset()->GetSection(Bindings.GetSectionIdx()))
 	{
-		for (const FContextualAnimWarpPointDefinition& WarpPointDef : Section->GetWarpPointDefinitions())
+		if (Section->GetWarpPointDefinitions().Num() > 0)
 		{
-			FContextualAnimWarpPoint WarpPoint;
-			if (Bindings.CalculateWarpPoint(WarpPointDef, WarpPoint))
+			for (const FContextualAnimWarpPointDefinition& WarpPointDef : Section->GetWarpPointDefinitions())
 			{
-				for (const FContextualAnimSceneBinding& Binding : Bindings)
+				FContextualAnimWarpPoint WarpPoint;
+				if (Bindings.CalculateWarpPoint(WarpPointDef, WarpPoint))
 				{
-					if (UMotionWarpingComponent* MotionWarpComp = Binding.GetActor()->FindComponentByClass<UMotionWarpingComponent>())
+					for (const FContextualAnimSceneBinding& Binding : Bindings)
 					{
-						const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
-						const float Time = AnimTrack.GetSyncTimeForWarpSection(WarpPointDef.WarpTargetName);
-						const FTransform TransformRelativeToWarpPoint = Bindings.GetAlignmentTransformFromBinding(Binding, WarpPointDef.WarpTargetName, Time);
-						const FTransform WarpTargetTransform = TransformRelativeToWarpPoint * WarpPoint.Transform;
-						MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, WarpTargetTransform);
+						if (UMotionWarpingComponent* MotionWarpComp = Binding.GetActor()->FindComponentByClass<UMotionWarpingComponent>())
+						{
+							const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
+							const float Time = AnimTrack.GetSyncTimeForWarpSection(WarpPointDef.WarpTargetName);
+							const FTransform TransformRelativeToWarpPoint = Bindings.GetAlignmentTransformFromBinding(Binding, WarpPointDef.WarpTargetName, Time);
+							const FTransform WarpTargetTransform = TransformRelativeToWarpPoint * WarpPoint.Transform;
+							MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, WarpTargetTransform);
+						}
 					}
 				}
 			}
@@ -474,17 +463,7 @@ FTransform UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRo
 
 	if(const UContextualAnimSceneAsset* SceneAsset = Bindings.GetSceneAsset())
 	{
-		// Two bindings can be a different sections, they can only align relative to each other if they are both inn the same section and set
-		if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByRole(Role))
-		{
-			if (const FContextualAnimSceneBinding* OtherBinding = Bindings.FindBindingByRole(RelativeToRole))
-			{
-				if (Binding->GetSectionIdx() == OtherBinding->GetSectionIdx() && Binding->GetAnimSetIdx() && OtherBinding->GetAnimSetIdx())
-				{
-					Result = SceneAsset->GetAlignmentTransformForRoleRelativeToOtherRole(Binding->GetSectionIdx(), Binding->GetAnimSetIdx(), Role, RelativeToRole, Time);
-				}
-			}
-		}
+		Result = SceneAsset->GetAlignmentTransformForRoleRelativeToOtherRole(Bindings.GetSectionIdx(), Bindings.GetAnimSetIdx(), Role, RelativeToRole, Time);
 	}
 
 	return Result;
@@ -544,7 +523,7 @@ FTransform UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformFromB
 	return Bindings.GetSceneAsset()->GetAlignmentTransform(AnimTrack, WarpPoint.Name, EndTime) * WarpPoint.Transform;
 }
 
-void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding(const FContextualAnimSceneBindings& Bindings, const FContextualAnimSceneBinding& Binding, FName& SectionName, FName& AnimSetName)
+void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames(const FContextualAnimSceneBindings& Bindings, FName& SectionName, FName& AnimSetName)
 {
 	SectionName = NAME_None;
 	AnimSetName = NAME_None;
@@ -555,19 +534,19 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBin
 		return;
 	}
 
-	const FContextualAnimSceneSection* Section = Bindings.GetSceneAsset()->GetSection(Binding.GetSectionIdx());
+	const FContextualAnimSceneSection* Section = Bindings.GetSceneAsset()->GetSection(Bindings.GetSectionIdx());
 	if (Section == nullptr)
 	{
 		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: '%d' is not a valid section idx in '%s'"), 
-			Binding.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
+			Bindings.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
-	const FContextualAnimSet* AnimSet = Section->GetAnimSet(Binding.GetAnimSetIdx());
+	const FContextualAnimSet* AnimSet = Section->GetAnimSet(Bindings.GetAnimSetIdx());
 	if (AnimSet == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: '%d' is not a valid anim set idx in '%s'"), 
-			Binding.GetAnimSetIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: '%d' is not a valid anim set idx in '%s'"),
+			Bindings.GetAnimSetIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
@@ -588,15 +567,8 @@ void UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSe
 	}
 
 	const FContextualAnimSceneBindings& Bindings = SceneComp->GetBindings();
-	const FContextualAnimSceneBinding* Binding = Bindings.IsValid() ? Bindings.FindBindingByActor(BindingContext.GetActor()) : nullptr;
-	if (Binding)
+	if (Bindings.IsValid())
 	{
-		UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding(Bindings, *Binding, SectionName, AnimSetName);
+		UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames(Bindings, SectionName, AnimSetName);
 	}
-}
-
-void UContextualAnimUtilities::BP_SceneBinding_GetSectionAndAnimSetIndices(const FContextualAnimSceneBinding& Binding, int32& SectionIdx, int32& AnimSetIdx)
-{
-	SectionIdx = Binding.GetSectionIdx();
-	AnimSetIdx = Binding.GetAnimSetIdx();
 }

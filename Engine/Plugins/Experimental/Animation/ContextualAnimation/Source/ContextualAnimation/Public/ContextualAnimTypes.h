@@ -468,10 +468,8 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBinding
 	FORCEINLINE UContextualAnimSceneActorComponent* GetSceneActorComponent() const { return Context.GetSceneActorComponent(); }
 	FORCEINLINE UCharacterMovementComponent* GetCharacterMovementComponent() const { return Context.GetCharacterMovementComponent(); }
 	FORCEINLINE UMotionWarpingComponent* GetMotionWarpingComponent() const { return Context.GetMotionWarpingComponent(); }
-	FORCEINLINE int32 GetSectionIdx() const { return SectionIdx; }
-	FORCEINLINE int32 GetAnimSetIdx() const { return AnimSetIdx; }
 	FORCEINLINE int32 GetAnimTrackIdx() const { return AnimTrackIdx; }
-
+	
 	void SetAnimTrack(const FContextualAnimTrack& InAnimTrack);
 
 	/** Return the current playback time of the animation this actor is playing */
@@ -495,12 +493,6 @@ private:
 	FContextualAnimSceneBindingContext Context;
 
 	UPROPERTY()
-	int32 SectionIdx = INDEX_NONE;
-
-	UPROPERTY()
-	int32 AnimSetIdx = INDEX_NONE;
-
-	UPROPERTY()
 	int32 AnimTrackIdx = INDEX_NONE;
 };
 
@@ -510,7 +502,7 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 	GENERATED_BODY()
 
 	FContextualAnimSceneBindings(){}
-	FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset);
+	FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset, int32 InSectionIdx, int32 InAnimSetIdx);
 
 	const FContextualAnimSceneBinding* FindBindingByActor(const AActor* Actor) const
 	{
@@ -526,6 +518,8 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 
 	FORCEINLINE uint8 GetID() const { return Id; }
 	FORCEINLINE const UContextualAnimSceneAsset* GetSceneAsset() const { return SceneAsset; }
+	FORCEINLINE int32 GetSectionIdx() const { return SectionIdx; }
+	FORCEINLINE int32 GetAnimSetIdx() const { return AnimSetIdx; }
 	FORCEINLINE int32 Num() const { return Data.Num(); }
 	FORCEINLINE int32 Add(const FContextualAnimSceneBinding& NewData) { return Data.Add(NewData); }
 	FORCEINLINE const TArray<FContextualAnimSceneBinding>& GetBindings() const { return Data; }
@@ -542,7 +536,7 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 	static bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Secondary, FContextualAnimSceneBindings& OutBindings);
 	static int32 FindAnimSet(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
 
-	bool BindActorToRole(AActor& ActorRef, FName Role, int32 SectionIdx, int32 AnimSetIdx);
+	bool BindActorToRole(AActor& ActorRef, FName Role);
 
 	bool SetRoleWarpTarget(const FName Role, const FName WarpTargetName, const FTransform& Transform);
 
@@ -555,6 +549,7 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 	const FContextualAnimIKTargetDefContainer& GetIKTargetDefContainerFromBinding(const FContextualAnimSceneBinding& Binding) const;
 	FTransform GetIKTargetTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const;
 
+	bool ShouldSyncAnimation() const;
 	const FContextualAnimSceneBinding* GetSyncLeader() const;
 	const FContextualAnimSceneBinding* GetPrimaryBinding() const;
 
@@ -569,8 +564,6 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 	int32 FindAnimSetForTransitionTo(int32 NewSectionIdx) const;
 	void TransitionTo(int32 NewSectionIdx, int32 NewAnimSetIdx);
 
-	void TransitionActorTo(const AActor* Actor, int32 NewSectionIdx, int32 NewAnimSetIdx);
-
 	bool RemoveActor(AActor& ActorRef);
 
 private:
@@ -582,6 +575,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<const UContextualAnimSceneAsset> SceneAsset = nullptr;
+
+	UPROPERTY()
+	int32 SectionIdx = INDEX_NONE;
+
+	UPROPERTY()
+	int32 AnimSetIdx = INDEX_NONE;
 
 	/** List of actors bound to each role in the SceneAsset */
 	UPROPERTY()

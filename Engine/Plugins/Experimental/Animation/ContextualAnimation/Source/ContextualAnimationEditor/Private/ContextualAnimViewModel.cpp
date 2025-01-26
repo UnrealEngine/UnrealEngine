@@ -566,14 +566,14 @@ void FContextualAnimViewModel::RefreshPreviewScene()
 		return;
 	}
 
-	SceneBindings = FContextualAnimSceneBindings(*SceneAsset);
+	SceneBindings = FContextualAnimSceneBindings(*SceneAsset, ActiveSectionIdx, ActiveAnimSetIdx);
 
 	const FContextualAnimSet& AnimSet = ContextualAnimSection.AnimSets[ActiveAnimSetIdx];
 	for (const FContextualAnimTrack& AnimTrack : AnimSet.Tracks)
 	{
 		if (AActor* PreviewActor = SpawnPreviewActor(AnimTrack))
 		{
-			SceneBindings.BindActorToRole(*PreviewActor, AnimTrack.Role, ActiveSectionIdx, ActiveAnimSetIdx);
+			SceneBindings.BindActorToRole(*PreviewActor, AnimTrack.Role);
 		}
 	}
 
@@ -763,7 +763,7 @@ void FContextualAnimViewModel::StopSimulateMode()
 	{
 		if (UMotionWarpingComponent* MotionWarpComp = Binding.GetActor()->FindComponentByClass<UMotionWarpingComponent>())
 		{
-			const FContextualAnimSceneSection* Section = SceneAsset->GetSection(Binding.GetSectionIdx());
+			const FContextualAnimSceneSection* Section = SceneAsset->GetSection(SceneBindings.GetSectionIdx());
 			check(Section);
 
 			for (const FContextualAnimWarpPointDefinition& WarpPointDef : Section->GetWarpPointDefinitions())
