@@ -100,7 +100,7 @@ struct CONTROLRIG_API FRigUnit_SetControlTranslationOffset : public FRigUnitMuta
  * SetControlRotationOffset is used to perform a change in the hierarchy by setting a single control's rotation offset.
  * This is typically only used during the Construction Event.
  */
-USTRUCT(meta = (DisplayName = "Set Control Rotation Offset", Category = "Controls", TemplateName = "Set Control Offset", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlRotationOffset,SetInitialRotation,SetInitialRotation", NodeColor = "0, 0.364706, 1.0", Varying))
+USTRUCT(meta = (DisplayName = "Set Control Rotation Offset", Category = "Controls", TemplateName="SetControlOffset", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlRotationOffset,SetInitialRotation,SetInitialRotation", NodeColor = "0, 0.364706, 1.0", Varying))
 struct CONTROLRIG_API FRigUnit_SetControlRotationOffset : public FRigUnitMutable
 {
 	GENERATED_BODY()
