@@ -808,6 +808,21 @@ namespace uba
 		cacheStats.fetchBytesRaw += fetcher.sizeOnDisk;
 		cacheStats.fetchBytesComp += fetcher.bytesReceived;
 
+		// TODO: Remove when bug is found
+		if (path.EndsWith(TC(".obj")) || path.EndsWith(TC(".o")))
+		{
+			if (fetcher.sizeOnDisk == 0)
+				return m_logger.Warning(TC("Received %s file that has size 0!"), path.data);
+			else
+			{
+				FileAccessor file(m_logger, path.data);
+				if (!file.OpenMemoryRead())
+					return m_logger.Warning(TC("Failed to test open received %s file"), path.data);
+				if (file.GetSize() != fetcher.sizeOnDisk)
+					return m_logger.Warning(TC("Received file %s has size %llu even though it shouldn have %llu"), path.data, file.GetSize(), fetcher.sizeOnDisk);
+			}
+		}
+
 		if (!m_storage.FakeCopy(casKey, path.data, fetcher.sizeOnDisk, fetcher.lastWritten, false))
 			return false;
 		if (!m_session.RegisterNewFile(path.data))

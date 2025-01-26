@@ -857,12 +857,18 @@ namespace uba
 
 			if (lastWriteTime == oldLastWriteTime || isDirectory) // Ignore updating directories.. they should always be the same regardless
 			{
-				#if !PLATFORM_WINDOWS
 				reader.Skip(sizeof(u32) * 2);
+				#if !PLATFORM_WINDOWS
 				u64 oldFileIndex = reader.ReadU64();
 				UBA_ASSERT(oldFileIndex == fileIndex); // Checking so it is really the same file
+				#else
+				reader.Skip(sizeof(u64));
 				#endif
-				return true;
+				u64 oldSize = reader.ReadU64();
+				if (oldSize == fileSize)
+					return true;
+				else
+					m_logger.Warning(TC("Somehow file %s has same last written time at two points in time but different size (old %llu new %llu)"), fileName.data, oldSize, fileSize);
 			}
 		}
 
