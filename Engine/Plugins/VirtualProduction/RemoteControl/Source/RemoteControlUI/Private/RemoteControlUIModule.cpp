@@ -260,6 +260,13 @@ namespace RemoteControlUIModule
 
 		return false;
 	}
+
+	void UpdateDetailViewExtensionWidth(const TSharedPtr<IDetailsView>& InDetailsView, bool bInOnOpen)
+	{		
+		const float DeltaWidth = bInOnOpen ? 22.0f : -22.0f;
+		InDetailsView->SetRightColumnMinWidth(InDetailsView->GetRightColumnMinWidth() + DeltaWidth);
+		InDetailsView->ForceRefresh();
+	}
 }
 
 void FRemoteControlUIModule::StartupModule()
@@ -360,16 +367,14 @@ TSharedRef<SRemoteControlPanel> FRemoteControlUIModule::CreateRemoteControlPanel
 
 			if (SharedDetailsPanel.IsValid())
 			{
-				SharedDetailsPanel->SetRightColumnMinWidth(100);
-				SharedDetailsPanel->ForceRefresh();
+				RemoteControlUIModule::UpdateDetailViewExtensionWidth(SharedDetailsPanel, /*bInOnOpen*/ true);
 				break;
 			}
 		}
 	}
 	else
 	{
-		SharedDetailsPanel->SetRightColumnMinWidth(100);
-		SharedDetailsPanel->ForceRefresh();
+		RemoteControlUIModule::UpdateDetailViewExtensionWidth(SharedDetailsPanel, /*bInOnOpen*/ true);
 	}
 
 	OnRemoteControlPresetOpened().Broadcast(Preset);
@@ -1656,8 +1661,7 @@ void FRemoteControlUIModule::UnregisterRemoteControlPanel(SRemoteControlPanel* P
 	if (SharedDetailsPanel.IsValid())
 	{
 		// reset column min width to standard size
-		SharedDetailsPanel->SetRightColumnMinWidth(22);
-		SharedDetailsPanel->ForceRefresh();
+		RemoteControlUIModule::UpdateDetailViewExtensionWidth(SharedDetailsPanel, /*bInOnOpen*/ false);
 	}
 
 	if (!Panel)
