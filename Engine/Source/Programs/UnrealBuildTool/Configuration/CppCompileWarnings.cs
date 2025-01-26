@@ -3,6 +3,9 @@
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 
 namespace UnrealBuildTool
 {
@@ -17,7 +20,7 @@ namespace UnrealBuildTool
 		/// <remarks>If <paramref name="appliedWarningLevel"/> with value of null or <see cref="WarningLevel.Default"/> will be ignored as an override.</remarks>
 		internal static void ApplyWarning(this ref WarningLevel inSourceWarningLevel, WarningLevel? appliedWarningLevel, bool overwriteSourceValue = true)
 		{
-			if ((appliedWarningLevel.HasValue && appliedWarningLevel.Value != WarningLevel.Default) && (overwriteSourceValue ||  (!overwriteSourceValue && inSourceWarningLevel == WarningLevel.Default)))
+			if ((appliedWarningLevel.HasValue && appliedWarningLevel.Value != WarningLevel.Default) && (overwriteSourceValue || (!overwriteSourceValue && inSourceWarningLevel == WarningLevel.Default)))
 			{
 				inSourceWarningLevel = appliedWarningLevel.Value;
 			}
@@ -27,7 +30,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Container class used for C++ compiler warning settings.
 	/// </summary>
-	public class CppCompileWarnings
+	public partial class CppCompileWarnings
 	{
 		/*
 		 * To add a new compiler warning, you need to do the following:
@@ -44,14 +47,26 @@ namespace UnrealBuildTool
 		 *		For Target defaults				- internal void ApplyTargetDefaults()
 		 *			Note: This is the most appropriatel place for BuildSettings version specific defaults
 		 * 4. Access the new property through the (TargetRules|ModuleRules|CppCompileEnvironment).CppCompileWarnings as needed
+		 * 5. (Optional) For compiler line support, utilize the ApplyWarningsAttribute system to participate in invocations to GenerateWarningCommandLineAgs.
 		 */
 		#region -- Compiler Warning Settings --
 
 		/// <summary>
 		/// Forces shadow variable warnings to be treated as errors on platforms that support it.
+		/// MSVC - 
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4456
+		///		4456 - declaration of 'LocalVariable' hides previous local declaration
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4458
+		///		4458 - declaration of 'parameter' hides class member
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4459
+		///		4459 - declaration of 'LocalVariable' hides global declaration
+		///	Clang - 
+		///		 https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
 		/// </summary>
 		[CommandLine("-ShadowVariableErrors", Value = nameof(WarningLevel.Error))]
 		[RequiresUniqueBuildEnvironment]
+		[WarningsMSCV(["/wd4456", "/wd4458", "/wd4459"], [], ["/we4456", "/we4458", "/we4459"])]
+		[ShadowVariableWarningsClangToolChain(["-Wno-shadow"], ["-Wshadow", "-Wno-error=shadow"], ["-Wshadow"])]
 		public WarningLevel ShadowVariableWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.ShadowVariableWarningLevel, _shadowVariableWarningLevel);
@@ -61,9 +76,32 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32)
+		/// MSVC - 
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-levels-3-and-4-c4244
+		///		4244 - conversion from 'type1' to 'type2', possible loss of data
+		///		44244 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4838
+		///		4838 - conversion from 'type1' to 'type2' requires a narrowing conversion
+		///		44838 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
+		///	Clang - 
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wfloat-conversion
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-float-conversion
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wc-11-narrowing
+		///		
+		///		To enable (too many hits right now)
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wshorten-64-to-32
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wsign-conversion
 		/// </summary>
+		/// <remarks>This should be kept in sync with PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS in ClangPlatformCompilerPreSetup.h</remarks>
+		/// <remarks>Clang: "shorten-64-to-32"; too many hits right now, probably want it *soon*; "sign-conversion"; too many hits right now, probably want it eventually</remarks>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[RequiresUniqueBuildEnvironment]
+		[UnsafeTypeCastWarningsVCToolChain(["/wd4244", "/wd4838"], ["/w44244", "/w44838"], ["/we4244", "/we4838"])]
+		[WarningsClangToolChain(
+			["-Wno-float-conversion", "-Wno-implicit-float-conversion", "-Wno-implicit-int-conversion", "-Wno-c++11-narrowing"],
+			["-Wfloat-conversion", "-Wno-error=float-conversion", "-Wimplicit-float-conversion", "-Wno-error=implicit-float-conversion", "-Wimplicit-int-conversion", "-Wno-error=implicit-int-conversion", "-Wc++11-narrowing", "-Wno-error=c++11-narrowing"],
+			["-Wfloat-conversion", "-Wimplicit-float-conversion", "-Wimplicit-int-conversion", "-Wc++11-narrowing"])]
 		public WarningLevel UnsafeTypeCastWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.UnsafeTypeCastWarningLevel, _unsafeTypeCastWarningLevel);
@@ -73,10 +111,18 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
+		/// MSVC - 
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4668 
+		///		4668 - 'symbol' is not defined as a preprocessor macro, replacing with '0' for 'directives'
+		///		44668 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
+		/// Clang - 
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wundef
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-UndefinedIdentifierWarningLevel=")]
 		[RequiresUniqueBuildEnvironment]
+		[UndefinedIdentifierWarningsVCToolChain(null, ["/w44668"], ["/we4668"])]
+		[WarningsClangToolChain(null, ["-Wundef", "-Wno-error=undef"], ["-Wundef"])]
 		public WarningLevel UndefinedIdentifierWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.UndefinedIdentifierWarningLevel, _undefinedIdentifierWarningLevel);
@@ -86,10 +132,17 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
+		/// MSVC - 
+		///		4061 - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4061 
+		///		44061 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
+		///	Clang - 
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch-enum
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-SwitchUnhandledEnumeratorWarningLevel=")]
 		[RequiresUniqueBuildEnvironment]
+		[WarningsVCToolChain(null, ["/w44061"], ["/we4061"])]
+		[WarningsClangToolChain(null, ["-Wswitch-enum", "-Wno-error=switch-enum"], ["-Wswitch-enum"])]
 		public WarningLevel SwitchUnhandledEnumeratorWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.SwitchUnhandledEnumeratorWarningLevel, _switchUnhandledEnumeratorWarningLevel);
@@ -274,7 +327,7 @@ namespace UnrealBuildTool
 				ParentCppCompileWarnings = new ReadOnlyCppCompileWarnings(newParentCppCompilerWarnings);
 				return;
 			}
-			
+
 			_logger?.LogTrace("Promoting existing parent CppCompileWarnings, and inserting new immediate parent.");
 			newParentCppCompilerWarnings.ParentCppCompileWarnings = ParentCppCompileWarnings;
 
@@ -297,6 +350,116 @@ namespace UnrealBuildTool
 		}
 
 		#endregion -- Public API --
+
+		private static IEnumerable<PropertyInfo>? s_propertiesWithAttribute = null;
+		private static IEnumerable<FieldInfo>? s_fieldsWithAttribute = null;
+
+		/// <summary>
+		/// Generates the compiler warnings command line arguments for the requested <see cref="UEToolChain"/> type, and version.
+		/// </summary>
+		/// <param name="compileEnvironment">The compile environment of the invoking tool chain.</param>
+		/// <param name="toolChainType">The type of the invoking toolchain.</param>
+		/// <param name="toolChainVersion">The version of the tool chain, if applicable.</param>
+		/// <returns>A list of the compiler command line arguments for compile warnings.</returns>
+		/// <remarks>The type of the tool chain must be the specific class within the hierarchy due to how <see cref="ClangToolChain.GetCompileArguments_WarningsAndErrors"/> applies arguments.</remarks>
+		internal IEnumerable<string> GenerateWarningCommandLineArgs(CppCompileEnvironment compileEnvironment, System.Type toolChainType, VersionNumber? toolChainVersion = null)
+		{
+			if (!typeof(UEToolChain).IsAssignableFrom(toolChainType))
+			{
+				_logger?.LogWarning("Requested command line arugments of a toolchain type ({TypeName}) that is not a part of the UEToolChain hierarchy.", toolChainType.Name);
+
+				return new List<string>(0);
+			}
+
+			CompilerWarningsToolChainContext toolChainContext = new CompilerWarningsToolChainContext(compileEnvironment, BuildContextProvider, toolChainType, toolChainVersion); //pull out into request?
+
+			List<string> warningArguments = new List<string>();
+
+			// Process properties
+			{
+				s_propertiesWithAttribute ??= typeof(CppCompileWarnings)
+					.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+					.Where(p => p.IsDefined(typeof(ApplyWarningsAttribute), false));
+
+				foreach (PropertyInfo property in s_propertiesWithAttribute)
+				{
+					if (property.PropertyType != typeof(WarningLevel))
+					{
+						_logger?.LogWarning("Attempting to resolve warnings, and encountered invalid property ({PropertyName}). Skipping this property.", property.Name);
+						continue;
+					}
+
+					ApplyWarningsAttribute? applyWarningsAttribute = null;
+					IEnumerable<ApplyWarningsAttribute?> applyWarningsAttributes = property.GetCustomAttributes<ApplyWarningsAttribute>().Where(x => x.CanApplyToContext(toolChainContext));
+
+					if (applyWarningsAttributes.Count() > 1)
+					{
+						_logger?.LogWarning("Ambiguous ApplyWarningsAttributes on the property ({PropertyName}), for the provided tool-chain ({ToolChainName}). Skipping this property.", property.Name, toolChainContext._toolChainType.Name);
+						continue;
+					}
+
+					applyWarningsAttribute = applyWarningsAttributes.FirstOrDefault();
+
+					if (applyWarningsAttribute != null)
+					{
+						object? instanceBoxedValue = property.GetValue(this);
+
+						if (instanceBoxedValue == null)
+						{
+							_logger?.LogWarning("Invalid boxed value returned from attribute. Skipping this property.");
+							continue;
+						}
+
+						WarningLevel instanceWarningLevel = (WarningLevel)instanceBoxedValue;
+						applyWarningsAttribute.ApplyWarningsToArguments(instanceWarningLevel, toolChainContext, warningArguments);
+					}
+				}
+			}
+
+			// Process fields
+			{
+				s_fieldsWithAttribute ??= typeof(CppCompileWarnings)
+					.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+					.Where(p => p.IsDefined(typeof(ApplyWarningsAttribute), false));
+
+				foreach (FieldInfo field in s_fieldsWithAttribute)
+				{
+					if (field.FieldType != typeof(WarningLevel))
+					{
+						_logger?.LogWarning("Attempting to resolve warnings, and encountered invalid field ({FieldName}). Skipping this field.", field.Name);
+						continue;
+					}
+
+					ApplyWarningsAttribute? applyWarningsAttribute = null;
+					IEnumerable<ApplyWarningsAttribute?> applyWarningsAttributes = field.GetCustomAttributes<ApplyWarningsAttribute>().Where(x => x.CanApplyToContext(toolChainContext));
+
+					if (applyWarningsAttributes.Count() > 1)
+					{
+						_logger?.LogWarning("Ambiguous ApplyWarningsAttributes on the field ({FieldName}), for the provided tool-chain ({ToolChainName}). Skipping this field.", field.Name, toolChainContext._toolChainType.Name);
+						continue;
+					}
+
+					applyWarningsAttribute = applyWarningsAttributes.FirstOrDefault();
+
+					if (applyWarningsAttribute != null)
+					{
+						object? instanceBoxedValue = field.GetValue(this);
+
+						if (instanceBoxedValue == null)
+						{
+							_logger?.LogWarning("Invalid boxed value returned from attribute. Skipping this field.");
+							continue;
+						}
+
+						WarningLevel instanceWarningLevel = (WarningLevel)instanceBoxedValue;
+						applyWarningsAttribute.ApplyWarningsToArguments(instanceWarningLevel, toolChainContext, warningArguments);
+					}
+				}
+			}
+
+			return warningArguments;
+		}
+
 
 		#region -- Internal API --
 
@@ -326,7 +489,7 @@ namespace UnrealBuildTool
 			cppCompileWarnings._moduleIncludePrivateWarningLevel.ApplyWarning(WarningLevel.Off, overwriteSourceValue);
 			cppCompileWarnings._moduleIncludeSubdirectoryWarningLevel.ApplyWarning(WarningLevel.Off, overwriteSourceValue);
 
-			cppCompileWarnings._disablePluginsConflictWarningLevel.ApplyWarning(WarningLevel.Default,overwriteSourceValue);
+			cppCompileWarnings._disablePluginsConflictWarningLevel.ApplyWarning(WarningLevel.Default, overwriteSourceValue);
 			cppCompileWarnings._nonInlinedGenCppWarningLevel.ApplyWarning(WarningLevel.Off, false);
 		}
 

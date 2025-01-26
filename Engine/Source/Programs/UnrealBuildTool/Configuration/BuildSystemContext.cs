@@ -79,6 +79,15 @@ namespace UnrealBuildTool
 			_buildContext = context;
 		}
 
+		/// <summary>
+		/// Helper method to obtain a readonly target rules from the given context, if at all possible.
+		/// </summary>
+		/// <returns>The resolved ReadOnlyTargetRules from the current build context.</returns>
+		internal ReadOnlyTargetRules? GetReadOnlyTargetRules()
+		{
+			return _targetRulesPrivate != null ? new ReadOnlyTargetRules(_targetRulesPrivate) : _moduleRulesPrivate?.Target;
+		}
+
 		internal TargetRules? _targetRulesPrivate;
 		internal ModuleRules? _moduleRulesPrivate;
 		internal IBuildContextProvider _buildContext;

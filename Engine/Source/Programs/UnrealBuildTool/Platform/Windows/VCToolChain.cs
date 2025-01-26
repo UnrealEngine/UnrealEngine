@@ -1110,77 +1110,13 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.DeprecationWarningLevel == WarningLevel.Off)
 			{
 				Arguments.Add("/wd4996");
-			}
+			} 
 			else if (CompileEnvironment.DeprecationWarningLevel == WarningLevel.Error)
 			{
 				Arguments.Add("/we4996");
 			}
 
-			//@todo: Disable warnings for VS2017. These should be reenabled as we clear the reasons for them out of the engine source and the VS2015 toolchain evolves.
-			if (Target.WindowsPlatform.Compiler.IsMSVC())
-			{
-				// Disable shadow variable warnings
-				if (CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel == WarningLevel.Off)
-				{
-					Arguments.Add("/wd4456"); // 4456 - declaration of 'LocalVariable' hides previous local declaration
-					Arguments.Add("/wd4458"); // 4458 - declaration of 'parameter' hides class member
-					Arguments.Add("/wd4459"); // 4459 - declaration of 'LocalVariable' hides global declaration
-				}
-				else if (CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel == WarningLevel.Error)
-				{
-					Arguments.Add("/we4456"); // 4456 - declaration of 'LocalVariable' hides previous local declaration
-					Arguments.Add("/we4458"); // 4458 - declaration of 'parameter' hides class member
-					Arguments.Add("/we4459"); // 4459 - declaration of 'LocalVariable' hides global declaration
-				}
-			}
-
-			if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel != WarningLevel.Off && !CompileEnvironment.bPreprocessOnly)
-			{
-				if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel == WarningLevel.Error)
-				{
-					Arguments.Add("/we4668");
-				}
-				else
-				{
-					Arguments.Add("/w44668");
-				}
-			}
-
-			if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
-			{
-				if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel == WarningLevel.Error)
-				{
-					Arguments.Add("/we4061");
-				}
-				else
-				{
-					Arguments.Add("/w44061");
-				}
-			}
-
-			// The unsafe type cast warnings setting controls the following warnings currently:
-			//   4244: conversion from 'type1' to 'type2', possible loss of data
-			//   4838: conversion from 'type1' to 'type2' requires a narrowing conversion
-			//@TODO: FLOATPRECISION: Consider doing the following as well:
-			//   4267: 'var' : conversion from 'size_t' to 'type', possible loss of data
-			//   4305: 'identifier' : truncation from 'type1' to 'type2'
-			WarningLevel EffectiveCastWarningLevel = (Target.Platform == UnrealTargetPlatform.Win64) ? CompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel : WarningLevel.Off;
-			if (EffectiveCastWarningLevel == WarningLevel.Error)
-			{
-				Arguments.Add("/we4244");
-				Arguments.Add("/we4838");
-			}
-			else if (EffectiveCastWarningLevel == WarningLevel.Warning)
-			{
-				// Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
-				Arguments.Add("/w44244");
-				Arguments.Add("/w44838");
-			}
-			else
-			{
-				Arguments.Add("/wd4244");
-				Arguments.Add("/wd4838");
-			}
+			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(VCToolChain)));
 
 			if (CompileEnvironment.bUseHeaderUnitsForPch)
 			{

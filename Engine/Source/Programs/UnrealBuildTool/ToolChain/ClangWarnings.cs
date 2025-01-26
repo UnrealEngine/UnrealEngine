@@ -125,61 +125,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (ClangVersion >= new VersionNumber(17) && ClangVersion < new VersionNumber(18, 1, 3))
-			{
-				Arguments.Add("-Wno-shadow");
-			}
-			else
-			{
-				// https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
-				if (CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel != WarningLevel.Off)
-				{
-					Arguments.Add("-Wshadow" + ((CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel == WarningLevel.Error) ? "" : " -Wno-error=shadow"));
-				}
-			}
-
-			// https://clang.llvm.org/docs/DiagnosticsReference.html#wundef
-			if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel != WarningLevel.Off)
-			{
-				Arguments.Add("-Wundef" + (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel == WarningLevel.Error ? "" : " -Wno-error=undef"));
-			}
-
-			if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
-			{
-				Arguments.Add("-Wswitch-enum" + (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel == WarningLevel.Error ? "" : " -Wno-error=switch-enum"));
-			}
-
-			// Note: This should be kept in sync with PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS in ClangPlatformCompilerPreSetup.h
-			string[] UnsafeTypeCastWarningList = {
-				"float-conversion",
-				"implicit-float-conversion",
-				"implicit-int-conversion",
-				"c++11-narrowing"
-				//"shorten-64-to-32",	<-- too many hits right now, probably want it *soon*
-				//"sign-conversion",	<-- too many hits right now, probably want it eventually
-			};
-
-			if (CompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel == WarningLevel.Error)
-			{
-				foreach (string Warning in UnsafeTypeCastWarningList)
-				{
-					Arguments.Add("-W" + Warning);
-				}
-			}
-			else if (CompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel == WarningLevel.Warning)
-			{
-				foreach (string Warning in UnsafeTypeCastWarningList)
-				{
-					Arguments.Add("-W" + Warning + " -Wno-error=" + Warning);
-				}
-			}
-			else
-			{
-				foreach (string Warning in UnsafeTypeCastWarningList)
-				{
-					Arguments.Add("-Wno-" + Warning);
-				}
-			}
+			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(ClangToolChain), ClangVersion));
 
 			// -Wimplicit-int-conversion also controls -Wshorten-64-to-32 as of clang 19
 			if (ClangVersion >= new VersionNumber(19))
