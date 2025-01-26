@@ -867,8 +867,9 @@ namespace uba
 				u64 oldSize = reader.ReadU64();
 				if (oldSize == fileSize)
 					return true;
-				else
-					m_logger.Warning(TC("Somehow file %s has same last written time at two points in time but different size (old %llu new %llu)"), fileName.data, oldSize, fileSize);
+				// TODO: Somehow this can happen and I have no idea how. last written time should be set on close file so it shouldnt be possible.
+				//else
+				//	m_logger.Warning(TC("Somehow file %s has same last written time at two points in time but different size (old %llu new %llu)"), fileName.data, oldSize, fileSize);
 			}
 		}
 

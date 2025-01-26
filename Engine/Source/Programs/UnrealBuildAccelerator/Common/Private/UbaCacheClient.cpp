@@ -809,6 +809,7 @@ namespace uba
 		cacheStats.fetchBytesComp += fetcher.bytesReceived;
 
 		// TODO: Remove when bug is found
+#if 0
 		if (path.EndsWith(TC(".obj")) || path.EndsWith(TC(".o")))
 		{
 			if (fetcher.sizeOnDisk == 0)
@@ -822,7 +823,7 @@ namespace uba
 					return m_logger.Warning(TC("Received file %s has size %llu even though it shouldn have %llu"), path.data, file.GetSize(), fetcher.sizeOnDisk);
 			}
 		}
-
+#endif
 		if (!m_storage.FakeCopy(casKey, path.data, fetcher.sizeOnDisk, fetcher.lastWritten, false))
 			return false;
 		if (!m_session.RegisterNewFile(path.data))
