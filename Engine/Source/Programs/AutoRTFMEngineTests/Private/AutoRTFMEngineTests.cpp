@@ -259,7 +259,7 @@ static void LoadModules()
 	// Always attempt to load CoreUObject. It requires additional pre-init which is called from its module's StartupModule method.
 #if WITH_COREUOBJECT
 	// Always register the UObjects callback for VNI and general consistency with the callbacks ProcessNewlyLoadedUObjects calls.
-	RegisterProcessNewlyLoadedUObjects();
+	RegisterModularObjectsProcessing();
 	FModuleManager::Get().LoadModule(TEXT("CoreUObject"));
 
 	FCoreDelegates::OnInit.Broadcast();
