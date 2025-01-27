@@ -3498,28 +3498,6 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		KeySuffix += "_";
 	}
 
-	// Mesh LOD streaming settings that need to trigger recache when changed
-	const bool bAllowLODStreaming = Mesh->GetEnableLODStreaming(TargetPlatform);
-	KeySuffix += bAllowLODStreaming ? TEXT("LS1") : TEXT("LS0");
-	KeySuffix += TEXT("MNS");
-	if (bAllowLODStreaming)
-	{
-		int32 MaxNumStreamedLODs = Mesh->NumStreamedLODs.GetValueForPlatform(*TargetPlatform->IniPlatformName());
-		if (MaxNumStreamedLODs < 0)
-		{
-			MaxNumStreamedLODs = LODGroup.GetDefaultMaxNumStreamedLODs();
-		}
-		for (int32 Idx = 0; Idx < 4; ++Idx)
-		{
-			ByteToHex((MaxNumStreamedLODs & 0xff000000) >> 24, KeySuffix);
-			MaxNumStreamedLODs <<= 8;
-		}
-	}
-	else
-	{
-		KeySuffix += TEXT("zzzzzzzz");
-	}
-
 	if (Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing())
 	{
 		KeySuffix += TEXT("RT1");
