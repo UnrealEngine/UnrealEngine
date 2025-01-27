@@ -4,6 +4,7 @@
 // Copyright 2018 Nicholas Frechette. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "HAL/UnrealMemory.h"
 #include "UObject/ObjectMacros.h"
 #include "Runtime/Launch/Resources/Version.h"
 
@@ -99,12 +100,12 @@ class ACLAllocator final : public acl::iallocator
 public:
 	virtual void* allocate(size_t size, size_t alignment = acl::iallocator::k_default_alignment)
 	{
-		return GMalloc->Malloc(size, alignment);
+		return FMemory::Malloc(size, alignment);
 	}
 
 	virtual void deallocate(void* ptr, size_t size)
 	{
-		GMalloc->Free(ptr);
+		FMemory::Free(ptr);
 	}
 };
 

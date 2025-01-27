@@ -5,6 +5,7 @@
 
 #include "HAL/FileManagerGeneric.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/UnrealMemory.h"
 #include "Runtime/CoreUObject/Public/UObject/UObjectIterator.h"
 #include "Runtime/Engine/Classes/Animation/AnimBoneCompressionSettings.h"
 #include "Runtime/Engine/Classes/Animation/AnimCompress.h"
@@ -87,7 +88,7 @@ static const TCHAR* ReadACLClip(FFileManagerGeneric& FileManager, const FString&
 
 	// Allocate directly without a TArray to automatically manage the memory because some
 	// clips are larger than 2 GB
-	char* RawData = static_cast<char*>(GMalloc->Malloc(Size));
+	char* RawData = static_cast<char*>(FMemory::Malloc(Size));
 
 	Reader->Serialize(RawData, Size);
 	Reader->Close();
@@ -97,14 +98,14 @@ static const TCHAR* ReadACLClip(FFileManagerGeneric& FileManager, const FString&
 		acl::compressed_tracks* CompressedTracks = reinterpret_cast<acl::compressed_tracks*>(RawData);
 		if (Size != CompressedTracks->get_size() || CompressedTracks->is_valid(true).any())
 		{
-			GMalloc->Free(RawData);
+			FMemory::Free(RawData);
 			return TEXT("Invalid binary ACL file provided");
 		}
 
 		const acl::error_result Result = acl::convert_track_list(Allocator, *CompressedTracks, OutTracks);
 		if (Result.any())
 		{
-			GMalloc->Free(RawData);
+			FMemory::Free(RawData);
 			return TEXT("Failed to convert input binary track list");
 		}
 	}
@@ -114,21 +115,21 @@ static const TCHAR* ReadACLClip(FFileManagerGeneric& FileManager, const FString&
 
 		if (ClipReader.get_file_type() != acl::sjson_file_type::raw_clip)
 		{
-			GMalloc->Free(RawData);
+			FMemory::Free(RawData);
 			return TEXT("SJSON file isn't a raw clip");
 		}
 
 		acl::sjson_raw_clip RawClip;
 		if (!ClipReader.read_raw_clip(RawClip))
 		{
-			GMalloc->Free(RawData);
+			FMemory::Free(RawData);
 			return TEXT("Failed to read ACL raw clip from file");
 		}
 
 		OutTracks = MoveTemp(RawClip.track_list);
 	}
 
-	GMalloc->Free(RawData);
+	FMemory::Free(RawData);
 	return nullptr;
 }
 
