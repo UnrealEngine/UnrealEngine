@@ -260,18 +260,6 @@ struct STATETREEMODULE_API FStateTreeTransitionRequest
 	{
 	}
 
-	/** Source state of the transition. Filled in by the StateTree execution context. */
-	UPROPERTY()
-	FStateTreeStateHandle SourceState;
-
-	/** StateTree asset that was active when the transition was requested. Filled in by the StateTree execution context. */
-	UPROPERTY()
-	TObjectPtr<const UStateTree> SourceStateTree = nullptr;
-
-	/** Root state the execution frame where the transition was requested. Filled in by the StateTree execution context. */
-	UPROPERTY()
-	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
-
 	/** Target state of the transition. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default")
 	FStateTreeStateHandle TargetState;
@@ -283,6 +271,28 @@ struct STATETREEMODULE_API FStateTreeTransitionRequest
 	/** Fallback of the transition if it fails to select the target state */
 	UPROPERTY(EditDefaultsOnly, Category = "Default")
 	EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
+
+	/** StateTree frame that was active when the transition was requested. Filled in by the StateTree execution context. */
+	UE::StateTree::FActiveFrameID SourceFrameID;
+	/** StateTree state that was active when the transition was requested. Filled in by the StateTree execution context. */
+	UE::StateTree::FActiveStateID SourceStateID;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Use SourceFrameID to uniquely identify a frame.")
+	/** StateTree asset that was active when the transition was requested. Filled in by the StateTree execution context. */
+	UPROPERTY()
+	TObjectPtr<const UStateTree> SourceStateTree = nullptr;
+
+	UE_DEPRECATED(5.6, "Use SourceFrameID to uniquely identify a frame.")
+	/** Root state the execution frame where the transition was requested. Filled in by the StateTree execution context. */
+	UPROPERTY()
+	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
+
+	UE_DEPRECATED(5.6, "Use SourceStateID to uniquely identify a state.")
+	/** Source state of the transition. Filled in by the StateTree execution context. */
+	UPROPERTY()
+	FStateTreeStateHandle SourceState;
+#endif
 };
 
 

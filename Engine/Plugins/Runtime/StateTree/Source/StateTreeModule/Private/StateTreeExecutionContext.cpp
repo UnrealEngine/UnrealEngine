@@ -1154,10 +1154,10 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 		STATETREE_LOG(Verbose, TEXT("Request transition to '%s' at priority %s"), *GetSafeStateName(*RootFrame, Request.TargetState), *UEnum::GetDisplayValueAsText(Request.Priority).ToString());
 
 		FStateTreeTransitionRequest RequestWithSource = Request;
-		RequestWithSource.SourceStateTree = RootFrame->StateTree;
-		RequestWithSource.SourceRootState = RootFrame->ActiveStates[0];
-		RequestWithSource.SourceState = CurrentlyProcessedState;
-		
+		RequestWithSource.SourceFrameID = RootFrame->FrameID;
+		int32 ActiveStateIndex = RootFrame->ActiveStates.IndexOfReverse(CurrentlyProcessedState);
+		RequestWithSource.SourceStateID = ActiveStateIndex != INDEX_NONE ? RootFrame->ActiveStates.StateIDs[ActiveStateIndex] : UE::StateTree::FActiveStateID::Invalid;
+
 		InstanceData.AddTransitionRequest(&Owner, RequestWithSource);
 	}
 
@@ -3891,9 +3891,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 	for (const FStateTreeTransitionRequest& Request : InstanceData.GetTransitionRequests())
 	{
 		// Find frame associated with the request.
-		const FStateTreeExecutionFrame* ParentFrame = nullptr;
-		const FStateTreeExecutionFrame* CurrentFrame = FindFrame(Request.SourceStateTree, Request.SourceRootState, Exec.ActiveFrames, ParentFrame);
-
+		const FStateTreeExecutionFrame* CurrentFrame = Exec.FindActiveFrame(Request.SourceFrameID);
 		if (CurrentFrame)
 		{
 			if (RequestTransition(*CurrentFrame, Request.TargetState, Request.Priority, /*TransitionEvent*/nullptr, Request.Fallback))
@@ -5680,20 +5678,8 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 		{
 			FStateTreeTransitionRequest Request;
 
-			if (const FStateTreeExecutionFrame* CurrentFrame = Exec.FindActiveFrame(FrameID))
-			{
-				Request.SourceStateTree = CurrentFrame->StateTree;
-				Request.SourceRootState = CurrentFrame->RootState;
-				const int32 IndexOfActiveState = CurrentFrame->ActiveStates.IndexOfReverse(StateID);
-				Request.SourceState = IndexOfActiveState != INDEX_NONE ? CurrentFrame->ActiveStates[IndexOfActiveState] : FStateTreeStateHandle();
-			}
-			else
-			{
-				const FStateTreeExecutionFrame* RootFrame = &Exec.ActiveFrames[0];
-				Request.SourceStateTree = RootFrame->StateTree;
-				Request.SourceRootState = RootFrame->RootState;
-				Request.SourceState = FStateTreeStateHandle();
-			}
+			Request.SourceFrameID = FrameID;
+			Request.SourceStateID = StateID;
 
 			Request.TargetState = TargetState;
 			Request.Priority = Priority;
