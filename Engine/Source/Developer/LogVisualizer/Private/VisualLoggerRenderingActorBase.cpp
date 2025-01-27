@@ -88,6 +88,7 @@ FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 			VLogSceneProxy->Cylinders.Append(Shapes.Cylinders);
 			VLogSceneProxy->ArrowLines.Append(Shapes.Arrows);
 			VLogSceneProxy->Capsules.Append(Shapes.Capsules);
+			VLogSceneProxy->CoordinateSystems.Append(Shapes.CoordinateSystems);
 		});
 
 	return VLogSceneProxy;
@@ -552,6 +553,28 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 				{
 					const FString PrintString = NumPoints == 3 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 3);
 					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, Center, Color.WithAlpha(255)));
+				}
+			}
+		}
+			break;
+		case EVisualLoggerShapeElement::CoordinateSystem:
+		{
+			const float Thickness = float(ElementToDraw->Thickness);
+			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
+			const int32 NumPoints = ElementToDraw->Points.Num();
+
+			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
+			{
+				const FVector AxisLoc = ElementToDraw->Points[Index];
+				const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
+				const float Scale = ElementToDraw->Points[Index + 2].X;
+
+				DebugShapes.CoordinateSystems.Add(FDebugRenderSceneProxy::FCoordinateSystem(AxisLoc, AxisRot, Scale, Color, Thickness));
+
+				if (bDrawLabel)
+				{
+					const FString PrintString = NumPoints == 3 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 3);
+					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, AxisLoc, Color.WithAlpha(255)));
 				}
 			}
 		}

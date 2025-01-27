@@ -361,6 +361,27 @@ public:
 		EDrawType DrawTypeOverride = EDrawType::Invalid;
 	};
 
+	// struct to hold coordinate systems to render
+	struct FCoordinateSystem
+	{
+		FCoordinateSystem() = delete;
+		FCoordinateSystem(const FVector& InAxisLoc, const FRotator& InAxisRot, const float InScale, const FColor& InColor, const float InThickness)
+			: AxisLoc(InAxisLoc)
+			, AxisRot(InAxisRot)
+			, Scale(InScale)
+			, Color(InColor)
+			, Thickness(InThickness)
+		{}
+
+		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI) const;
+
+		FVector AxisLoc;
+		FRotator AxisRot;
+		float Scale;
+		FColor Color;
+		float Thickness;
+	};
+
 	TArray<FDebugLine> Lines;
 	TArray<FDashedLine>	DashedLines;
 	TArray<FArrowLine> ArrowLines;
@@ -373,6 +394,7 @@ public:
 	TArray<FCone> Cones;
 	TArray<FMesh> Meshes;
 	TArray<FCapsule> Capsules;
+	TArray<FCoordinateSystem> CoordinateSystems;
 
 	uint32 ViewFlagIndex;
 	float TextWithoutShadowDistance;

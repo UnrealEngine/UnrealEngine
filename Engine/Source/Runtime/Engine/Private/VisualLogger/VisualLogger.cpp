@@ -177,6 +177,13 @@ void FVisualLogger::HistogramDataLogfImpl(const UObject* Object, const FName& Ca
 	);
 }
 
+void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const uint16 Thickness, const TCHAR* Fmt, ...)
+{
+	COLLAPSED_LOGF(
+		CurrentEntry->AddCoordinateSystem(AxisLoc, AxisRot, Scale, CategoryName, Verbosity, Color, Buffer, Thickness);
+	);
+}
+
 #undef COLLAPSED_LOGF
 
 

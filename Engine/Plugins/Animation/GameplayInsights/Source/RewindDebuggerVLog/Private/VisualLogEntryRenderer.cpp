@@ -423,6 +423,24 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			}
 		}
 			break;
+		case EVisualLoggerShapeElement::CoordinateSystem:
+		{
+			const float Thickness = float(ElementToDraw->Thickness);
+			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
+			const int32 NumPoints = ElementToDraw->Points.Num();
+
+			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
+			{
+				const FVector AxisLoc = ElementToDraw->Points[Index];
+				const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
+				const float Scale = ElementToDraw->Points[Index + 2].X;
+
+				DrawDebugCoordinateSystem(World, AxisLoc, AxisRot, Scale, /*bPersistentLines*/false, /*LifeTime*/-1, DepthPriority, Thickness);
+				RenderDescription(World, Canvas, Font, ElementToDraw, AxisLoc, Color, Index/3, ElementToDraw->Points.Num()/3);
+			}
+		}
+
+			break;
 		case EVisualLoggerShapeElement::Invalid:
 			UE_LOG(LogVisual, Warning, TEXT("Invalid element type"));
 			break;

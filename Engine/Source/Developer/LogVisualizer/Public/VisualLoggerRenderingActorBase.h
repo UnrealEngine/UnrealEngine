@@ -35,6 +35,7 @@ public:
 		TArray<FDebugRenderSceneProxy::FWireCylinder> Cylinders;
 		TArray<FDebugRenderSceneProxy::FCapsule> Capsules;
 		TArray<FDebugRenderSceneProxy::FArrowLine> Arrows;
+		TArray<FDebugRenderSceneProxy::FCoordinateSystem> CoordinateSystems;
 		TArray<FVector> LogEntriesPath;
 
 		void Reset()
@@ -49,6 +50,7 @@ public:
 			Cylinders.Reset();
 			Capsules.Reset();
 			Arrows.Reset();
+			CoordinateSystems.Reset();
 			LogEntriesPath.Reset();
 		}
 	};

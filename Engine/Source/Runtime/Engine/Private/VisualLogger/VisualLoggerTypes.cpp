@@ -305,6 +305,19 @@ void FVisualLogEntry::AddHistogramData(const FVector2D& DataSample, const FName&
 	HistogramSamples.Add(Sample);
 }
 
+void FVisualLogEntry::AddCoordinateSystem(const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
+{
+	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	Element.Type = EVisualLoggerShapeElement::CoordinateSystem;
+	Element.Verbosity = Verbosity;
+	Element.Points.Reserve(3);
+	Element.Points.Add(AxisLoc);
+	Element.Points.Add(AxisRot.Vector());
+	Element.Points.Add(FVector(Scale, 0., 0.));
+
+	ElementsToDraw.Add(Element);
+}
+
 FVisualLogDataBlock& FVisualLogEntry::AddDataBlock(const FString& TagName, const TArray<uint8>& BlobDataArray, const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
 	FVisualLogDataBlock DataBlock;

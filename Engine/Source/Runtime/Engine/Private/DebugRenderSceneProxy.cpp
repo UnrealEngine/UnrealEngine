@@ -106,7 +106,8 @@ uint32 FDebugRenderSceneProxy::GetAllocatedSize(void) const
 		Lines.GetAllocatedSize() + 
 		Boxes.GetAllocatedSize() + 
 		Spheres.GetAllocatedSize() +
-		Texts.GetAllocatedSize();
+		Texts.GetAllocatedSize() +
+		CoordinateSystems.GetAllocatedSize();
 }
 
 
@@ -320,6 +321,15 @@ void FDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneView* Vie
 		FMaterialCache& MeshMaterialCache = Mesh.Color.A == 255 ? SolidMeshMaterialCache : DefaultMaterialCache;
 		MeshBuilder.GetMesh(FMatrix::Identity, MeshMaterialCache[Mesh.Color], SDPG_World, false, false, ViewIndex, Collector);
 	}
+
+	// Draw Coordinate Systems
+	for (const FCoordinateSystem CoordinateSystem : CoordinateSystems)
+	{
+		if (!bAllowFrustumCulling || SphereInFrustum(CoordinateSystem.AxisLoc, CoordinateSystem.Scale, AdjustedFrustum))
+		{
+			CoordinateSystem.Draw(PDI);
+		}
+	}
 }
 
 FConvexVolume FDebugRenderSceneProxy::AdjustViewFrustumForFarClipping(const FSceneView* InView, double InFarClippingDistance)
@@ -520,4 +530,9 @@ void FDebugRenderSceneProxy::FCapsule::Draw(FPrimitiveDrawInterface* PDI, EDrawT
 	{
 		GetCapsuleMesh(Base, X, Y, Z, Color, Radius, HalfHeight, (InDrawType == SolidAndWireMeshes) ? 9 : 16, MaterialCache[Color.WithAlpha(InDrawAlpha * Color.A)], SDPG_World, false, ViewIndex, Collector);
 	}
+}
+
+void FDebugRenderSceneProxy::FCoordinateSystem::Draw(FPrimitiveDrawInterface* PDI) const
+{
+	DrawCoordinateSystem(PDI, AxisLoc, AxisRot, Scale, SDPG_World, Thickness);
 }
