@@ -3660,7 +3660,8 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 		RenderData->NumInlinedLODs = NumLODsAvailablePerComponent - OperationData->FirstResidentLOD[ComponentName];
 		RenderData->NumNonOptionalLODs = NumLODsAvailablePerComponent - OperationData->FirstLODAvailable[ComponentName];
 		RenderData->CurrentFirstLODIdx = OperationData->FirstResidentLOD[ComponentName];
-		RenderData->LODBiasModifier = 0;
+		RenderData->PendingFirstLODIdx = RenderData->CurrentFirstLODIdx;
+		RenderData->LODBiasModifier = OperationData->FirstLODAvailable[ComponentName];		
 		
 		if (bEnableRayTracingFix)
 		{

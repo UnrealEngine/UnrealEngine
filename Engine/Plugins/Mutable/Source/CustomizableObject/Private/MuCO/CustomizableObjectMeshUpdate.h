@@ -39,6 +39,8 @@ struct FMutableMeshOperationData
 
 	/** The requested first LOD resource index. With domain = [0, ResourceState.NumLODs[. NOT THE ASSET LOD INDEX! */
 	int32 PendingFirstLODIdx = INDEX_NONE;
+
+	int32 AssetLODBias = 0;
 };
 
 extern template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
