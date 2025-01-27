@@ -519,9 +519,8 @@ bool FUbaJobProcessor::ProcessOutputFile(FDistributedBuildTask* CompileTask)
 
 	constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);	
 	if (ensure(CompileTask) && 
-		ensureMsgf(PlatformFile.FileExists(*CompileTask->CommandData.OutputFileName), TEXT("Filename=%s"), *CompileTask->CommandData.OutputFileName) &&
-		ensureMsgf(FileManager.FileSize(*CompileTask->CommandData.OutputFileName) > VersionAndFileSizeSize,
-			TEXT("Filename=%s, FileSize=%d"), *CompileTask->CommandData.OutputFileName, (int32)FileManager.FileSize(*CompileTask->CommandData.OutputFileName)))
+		PlatformFile.FileExists(*CompileTask->CommandData.OutputFileName) &&
+		FileManager.FileSize(*CompileTask->CommandData.OutputFileName) > VersionAndFileSizeSize)
 	{
 		const TUniquePtr<FArchive> OutputFilePtr(FileManager.CreateFileReader(*CompileTask->CommandData.OutputFileName, FILEREAD_Silent));
 		if (ensure(OutputFilePtr))
