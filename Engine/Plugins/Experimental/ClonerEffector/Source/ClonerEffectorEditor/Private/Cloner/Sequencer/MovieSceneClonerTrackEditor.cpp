@@ -19,6 +19,11 @@ FMovieSceneClonerTrackEditor::~FMovieSceneClonerTrackEditor()
 	OnClonerTrackExists.RemoveAll(this);
 }
 
+FText FMovieSceneClonerTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ClonerTrackEditor_DisplayName", "Cloner");
+}
+
 bool FMovieSceneClonerTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> InTrackClass) const
 {
 	return InTrackClass == UMovieSceneNiagaraCacheTrack::StaticClass()

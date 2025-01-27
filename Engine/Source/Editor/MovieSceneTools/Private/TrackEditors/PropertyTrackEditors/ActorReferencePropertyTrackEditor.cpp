@@ -17,10 +17,16 @@ class ISequencerTrackEditor;
 class UMovieSceneSection;
 class UObject;
 
+#define LOCTEXT_NAMESPACE "ActorReferencePropertyTrackEditor"
 
 TSharedRef<ISequencerTrackEditor> FActorReferencePropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
 	return MakeShareable(new FActorReferencePropertyTrackEditor(OwningSequencer));
+}
+
+FText FActorReferencePropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ActorReferencePropertyTrackEditor_DisplayName", "Actor Reference Property");
 }
 
 void FActorReferencePropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
@@ -53,3 +59,5 @@ void FActorReferencePropertyTrackEditor::GenerateKeysFromPropertyChanged( const 
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

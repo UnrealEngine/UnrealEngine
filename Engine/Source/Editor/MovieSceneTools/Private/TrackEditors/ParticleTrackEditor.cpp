@@ -235,6 +235,10 @@ TSharedRef<ISequencerSection> FParticleTrackEditor::MakeSectionInterface( UMovie
 	return MakeShareable( new FParticleSection( SectionObject, OwningSequencer.ToSharedRef() ) );
 }
 
+FText FParticleTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ParticleTrackEditor_DisplayName", "Particle");
+}
 
 void FParticleTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {

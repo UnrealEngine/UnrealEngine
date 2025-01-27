@@ -299,6 +299,11 @@ TSharedRef<ISequencerSection> FGeometryCacheTrackEditor::MakeSectionInterface(UM
 	return MakeShareable(new FGeometryCacheSection(SectionObject, GetSequencer()));
 }
 
+FText FGeometryCacheTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("GeometryCacheTrackEditor_DisplayName", "Geometry");
+}
+
 void FGeometryCacheTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if (ObjectClass->IsChildOf(UGeometryCacheComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()))

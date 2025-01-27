@@ -4,10 +4,16 @@
 
 #include "LevelSequence.h"
 
+#define LOCTEXT_NAMESPACE "LiveLinkCameraControllerTrackEditor"
 
 TSharedRef<ISequencerTrackEditor> FLiveLinkCameraControllerTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InSequencer)
 {
 	return MakeShared<FLiveLinkCameraControllerTrackEditor>(InSequencer);
+}
+
+FText FLiveLinkCameraControllerTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("LiveLinkCameraControllerTrackEditor_DisplayName", "Live Link Camera Controller");
 }
 
 bool FLiveLinkCameraControllerTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
@@ -26,3 +32,5 @@ bool FLiveLinkCameraControllerTrackEditor::SupportsType(TSubclassOf<UMovieSceneT
 {
 	return (Type == UMovieSceneLiveLinkCameraControllerTrack::StaticClass());
 }
+
+#undef LOCTEXT_NAMESPACE

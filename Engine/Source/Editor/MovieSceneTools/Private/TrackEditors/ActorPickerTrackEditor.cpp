@@ -50,6 +50,11 @@ void FActorPickerTrackEditor::PickActorInteractive(const TArray<FGuid>& ObjectBi
 	}
 }
 
+FText FActorPickerTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ActorPickerTrackEditor_DisplayName", "Actor");
+}
+
 void FActorPickerTrackEditor::ShowActorSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneSection* Section)
 {
 	struct Local

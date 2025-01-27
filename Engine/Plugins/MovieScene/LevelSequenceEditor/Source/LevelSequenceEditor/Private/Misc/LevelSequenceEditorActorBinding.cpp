@@ -24,10 +24,15 @@ FLevelSequenceEditorActorBinding::FLevelSequenceEditorActorBinding(TSharedRef<IS
 {
 }
 
+FText FLevelSequenceEditorActorBinding::GetDisplayName() const
+{
+	return LOCTEXT("ActorTrackEditor_DisplayName", "Actor");
+}
+
 void FLevelSequenceEditorActorBinding::BuildSequencerAddMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.AddSubMenu(
-		LOCTEXT("AddActor_Label", "Actor To Sequencer"),
+		LOCTEXT("AddActor_Label", "Add Actor Track"),
 		LOCTEXT("AddActor_ToolTip", "Allow sequencer to possess an actor that already exists in the current level"),
 		FNewMenuDelegate::CreateRaw(this, &FLevelSequenceEditorActorBinding::AddPossessActorMenuExtensions),
 		false /*bInOpenSubMenuOnClick*/,

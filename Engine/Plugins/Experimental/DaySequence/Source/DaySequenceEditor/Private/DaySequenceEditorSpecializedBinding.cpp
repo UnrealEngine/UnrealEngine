@@ -13,6 +13,11 @@ FDaySequenceEditorSpecializedBinding::FDaySequenceEditorSpecializedBinding(TShar
 {
 }
 
+FText FDaySequenceEditorSpecializedBinding::GetDisplayName() const
+{
+	return LOCTEXT("DaySequenceEditorSpecializedBinding_DisplayName", "Day Sequence Specialized Binding");
+}
+
 void FDaySequenceEditorSpecializedBinding::BuildSequencerAddMenu(FMenuBuilder& MenuBuilder)
 {
 	// todo [nickolas.drake]: add icon

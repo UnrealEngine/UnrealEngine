@@ -7,6 +7,8 @@
 #include "Evaluation/MovieScenePropertyTemplate.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 
+#define LOCTEXT_NAMESPACE "ColorPropertyTrackEditor"
+
 FName FColorPropertyTrackEditor::RedName( "R" );
 FName FColorPropertyTrackEditor::GreenName( "G" );
 FName FColorPropertyTrackEditor::BlueName( "B" );
@@ -18,6 +20,10 @@ TSharedRef<ISequencerTrackEditor> FColorPropertyTrackEditor::CreateTrackEditor(T
 	return MakeShareable(new FColorPropertyTrackEditor(InSequencer));
 }
 
+FText FColorPropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ColorPropertyTrackEditor_DisplayName", "Color Property");
+}
 
 TSharedRef<ISequencerSection> FColorPropertyTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
@@ -110,3 +116,5 @@ bool FColorPropertyTrackEditor::ModifyGeneratedKeysByCurrentAndWeight(UObject *O
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

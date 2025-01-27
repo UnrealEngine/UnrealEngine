@@ -4,9 +4,16 @@
 
 #include "MovieSceneTracksComponentTypes.h"
 
+#define LOCTEXT_NAMESPACE "RotatorPropertyTrackEditor"
+
 TSharedRef<ISequencerTrackEditor> FRotatorPropertyTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InOwningSequencer)
 {
 	return MakeShared<FRotatorPropertyTrackEditor>(InOwningSequencer);
+}
+
+FText FRotatorPropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("RotatorPropertyTrackEditor_DisplayName", "Rotator Property");
 }
 
 void FRotatorPropertyTrackEditor::GenerateKeysFromPropertyChanged(const FPropertyChangedParams& InPropertyChangedParams, UMovieSceneSection* InSectionToKey, FGeneratedTrackKeys& OutGeneratedKeys)
@@ -39,3 +46,5 @@ void FRotatorPropertyTrackEditor::GenerateKeysFromPropertyChanged(const FPropert
 		, CurrentRotator.Roll
 		, bKeyRoll));
 }
+
+#undef LOCTEXT_NAMESPACE

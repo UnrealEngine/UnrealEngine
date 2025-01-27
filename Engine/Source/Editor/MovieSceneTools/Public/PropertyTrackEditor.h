@@ -16,6 +16,8 @@
 #include "AnimatedPropertyKey.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 
+#define LOCTEXT_NAMESPACE "PropertyTrackEditor"
+
 /**
 * Tools for animatable property types such as floats ands vectors
 */
@@ -65,6 +67,11 @@ public:
 
 	//~ ISequencerTrackEditor interface
 
+	virtual FText GetDisplayName() const override
+	{
+		return LOCTEXT("PropertyTrackEditor_DisplayName", "Property");
+	}
+
     virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override
     {
         return true;
@@ -113,7 +120,7 @@ protected:
 				const FProperty* ArrayInnerProperty = Info.Property.Get();
 				if (ArrayInnerProperty && Info.ArrayIndex != INDEX_NONE)
 				{
-					DisplayText = FText::Format(NSLOCTEXT("PropertyTrackEditor", "DisplayTextArrayFormat", "{0} ({1}[{2}])"),
+					DisplayText = FText::Format(LOCTEXT("DisplayTextArrayFormat", "{0} ({1}[{2}])"),
 						ChangedProperty->GetDisplayNameText(),
 						(ParentArrayProperty ? ParentArrayProperty : ArrayInnerProperty)->GetDisplayNameText(),
 						FText::AsNumber(Info.ArrayIndex)
@@ -129,7 +136,7 @@ protected:
 					const FStructProperty* ParentStructProperty = PropertyIndex > 0 ? CastField<FStructProperty>(PropertyChangedParams.PropertyPath.GetPropertyInfo(PropertyIndex - 1).Property.Get()) : nullptr;
 					if (ParentStructProperty)
 					{
-						DisplayText = FText::Format(NSLOCTEXT("PropertyTrackEditor", "DisplayTextStructFormat", "{0} ({1})"),
+						DisplayText = FText::Format(LOCTEXT("DisplayTextStructFormat", "{0} ({1})"),
 							ChangedProperty->GetDisplayNameText(),
 							ParentStructProperty->GetDisplayNameText()
 						);
@@ -254,3 +261,5 @@ private:
 	/** An array of property type names which are being watched for changes. */
 	TArray<FAnimatedPropertyKey> WatchedProperties;
 };
+
+#undef LOCTEXT_NAMESPACE

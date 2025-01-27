@@ -331,6 +331,11 @@ FControlRigParameterTrackEditor::FControlRigParameterTrackEditor(TSharedRef<ISeq
 	}
 }
 
+FText FControlRigParameterTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ControlRigParameterTrackEditor_DisplayName", "Control Rig Parameter");
+}
+
 void FControlRigParameterTrackEditor::OnInitialize()
 {
 	if (GetSequencer().IsValid() == false)

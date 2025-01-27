@@ -35,6 +35,8 @@ public:
 	
 protected:
 	//~ Begin FPropertyTrackEditor
+	virtual FText GetDisplayName() const override;
+
 	virtual void GenerateKeysFromPropertyChanged(const FPropertyChangedParams& InPropertyChangedParams
 		, UMovieSceneSection* InSectionToKey
 		, FGeneratedTrackKeys& OutGeneratedKeys) override;

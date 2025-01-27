@@ -26,6 +26,11 @@ FDaySequenceEditorActorBinding::FDaySequenceEditorActorBinding(TSharedRef<ISeque
 {
 }
 
+FText FDaySequenceEditorActorBinding::GetDisplayName() const
+{
+	return LOCTEXT("DaySequenceEditorActorBinding_DisplayName", "Day Sequence Specialized Binding");
+}
+
 void FDaySequenceEditorActorBinding::BuildSequencerAddMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.AddSubMenu(

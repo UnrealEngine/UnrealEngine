@@ -24,6 +24,11 @@ TSharedRef<ISequencerTrackEditor> FPrimitiveMaterialTrackEditor::CreateTrackEdit
 	return MakeShared<FPrimitiveMaterialTrackEditor>(OwningSequencer);
 }
 
+FText FPrimitiveMaterialTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("PrimitiveMaterialTrackEditor_DisplayName", "Primitive Material");
+}
+
 void FPrimitiveMaterialTrackEditor::ExtendObjectBindingTrackMenu(TSharedRef<FExtender> Extender, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	if (ObjectClass->IsChildOf(UPrimitiveComponent::StaticClass()))

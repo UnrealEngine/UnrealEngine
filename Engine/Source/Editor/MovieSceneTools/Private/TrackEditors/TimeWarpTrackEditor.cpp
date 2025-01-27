@@ -346,6 +346,11 @@ void FTimeWarpTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE:
 	Operation.ApplyDefault(InKeyTime, InSequencer, OutResults);
 }
 
+FText FTimeWarpTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("TimeWarpTrackEditor_DisplayName", "Time Warp");
+}
+
 void FTimeWarpTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
 	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();

@@ -52,6 +52,7 @@ public:
 
 	// ISequencerTrackEditor interface
 
+	virtual FText GetDisplayName() const override;
 	virtual void OnInitialize() override;
 	virtual void OnRelease() override;
 	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;

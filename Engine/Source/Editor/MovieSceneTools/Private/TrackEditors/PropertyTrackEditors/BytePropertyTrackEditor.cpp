@@ -22,6 +22,7 @@ class UMovieScene;
 class UMovieSceneSection;
 struct FGuid;
 
+#define LOCTEXT_NAMESPACE "BytePropertyTrackEditor"
 
 TSharedRef<ISequencerTrackEditor> FBytePropertyTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer )
 {
@@ -75,6 +76,10 @@ UEnum* GetEnumForByteTrack(TSharedPtr<ISequencer> Sequencer, const FGuid& OwnerO
 	return TrackEnum;
 }
 
+FText FBytePropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("BytePropertyTrackEditor_DisplayName", "Byte Property");
+}
 
 void FBytePropertyTrackEditor::GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys )
 {
@@ -96,3 +101,5 @@ void FBytePropertyTrackEditor::InitializeNewTrack(UMovieSceneByteTrack* NewTrack
 	}
 
 }
+
+#undef LOCTEXT_NAMESPACE

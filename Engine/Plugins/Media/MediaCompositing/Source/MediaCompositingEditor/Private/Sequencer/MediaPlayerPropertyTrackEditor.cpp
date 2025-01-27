@@ -131,6 +131,11 @@ void FMediaPlayerPropertyTrackEditor::OnAnimatedPropertyChanged(const FPropertyC
 	}
 }
 
+FText FMediaPlayerPropertyTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("MediaPlayerPropertyTrackEditor_DisplayName", "Media Player Property");
+}
+
 UMovieSceneTrack* FMediaPlayerPropertyTrackEditor::AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName)
 {
 	UMovieSceneTrack* NewTrack = FPropertyTrackEditor::AddTrack(FocusedMovieScene, ObjectHandle, TrackClass, UniqueTypeName);

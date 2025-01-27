@@ -72,6 +72,11 @@ void FComposureExportTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilde
 	MenuBuilder.AddSubMenu(LOCTEXT("Properties_MenuText", "Properties"), FText(), FNewMenuDelegate::CreateLambda(PopulateSubMenu));
 }
 
+FText FComposureExportTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("ComposureExportTrackEditor_DisplayName", "Composure Export");
+}
+
 void FComposureExportTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();

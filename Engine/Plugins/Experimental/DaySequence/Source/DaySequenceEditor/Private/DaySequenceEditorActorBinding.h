@@ -15,6 +15,7 @@ public:
 	FDaySequenceEditorActorBinding(TSharedRef<ISequencer> InSequencer);
 
 	// ISequencerEditorObjectBinding interface
+	virtual FText GetDisplayName() const override;
 	virtual void BuildSequencerAddMenu(FMenuBuilder& MenuBuilder) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 
