@@ -47,8 +47,9 @@ enum class EPCGTextureAddressMode : uint8
 UENUM()
 enum class EPCGTextureResourceType : uint8
 {
-	TextureObject UMETA(ToolTip = "UObject texture us as UTexture2D."),
-	ExportedTexture UMETA(ToolTip = "Texture handle exported from a texture on the GPU.")
+	TextureObject UMETA(ToolTip = "UObject texture such as UTexture2D or UTextureRenderTarget2D."),
+	ExportedTexture UMETA(ToolTip = "Texture handle exported from a texture on the GPU."),
+	Invalid UMETA(Hidden)
 };
 
 namespace PCGTextureSamplingHelpers
@@ -90,6 +91,7 @@ public:
 	virtual bool IsValid() const;
 
 	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResource, return nullptr;);
+	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return nullptr; }
 	virtual int GetTextureSlice() const { return 0; }
 
@@ -177,7 +179,7 @@ public:
 	/** Data is successfully initialized and is ready to use. */
 	PCG_API bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
 
-	EPCGTextureResourceType GetTextureResourceType() const { return ResourceType; }
+	EPCGTextureResourceType GetTextureResourceType() const override { return ResourceType; }
 
 	//~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Texture; }

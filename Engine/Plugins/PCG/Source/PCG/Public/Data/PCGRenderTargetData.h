@@ -25,6 +25,7 @@ public:
 
 	//~Begin UPCGBaseTextureData interface
 	virtual FTextureRHIRef GetTextureRHI() const override;
+	virtual EPCGTextureResourceType GetTextureResourceType() const override { return EPCGTextureResourceType::TextureObject; }
 	//~End UPCGBaseTextureData interface
 
 	//~Begin UPCGSpatialData interface

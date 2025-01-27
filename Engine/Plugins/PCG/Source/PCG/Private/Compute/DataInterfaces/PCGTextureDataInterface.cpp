@@ -118,7 +118,7 @@ UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider(TObjectPtr<UO
 
 	for (int InputTextureIndex = 0; InputTextureIndex < NumInputTextures; ++InputTextureIndex)
 	{
-		const UPCGTextureData* TextureData = Cast<UPCGTextureData>(InputTaggedData[InputTextureIndex].Data);
+		const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InputTaggedData[InputTextureIndex].Data);
 		if (!ensure(TextureData))
 		{
 			UE_LOG(LogPCG, Error, TEXT("Unsupported data type encountered by texture data interface: '%s'"),
