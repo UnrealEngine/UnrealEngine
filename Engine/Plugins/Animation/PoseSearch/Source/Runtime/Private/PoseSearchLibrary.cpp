@@ -301,7 +301,6 @@ namespace UE::PoseSearch
 void FMotionMatchingState::Reset(const FTransform& ComponentTransform)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bJumpedToPose = false;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Reset();
@@ -309,6 +308,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMotionMatchingState::Reset()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bJumpedToPose = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	CurrentSearchResult.Reset();
 	// Set the elapsed time to INFINITY to trigger a search right away
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();

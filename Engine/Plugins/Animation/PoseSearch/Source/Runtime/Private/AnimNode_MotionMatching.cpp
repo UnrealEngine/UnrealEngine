@@ -67,9 +67,7 @@ void FAnimNode_MotionMatching::Initialize_AnyThread(const FAnimationInitializeCo
 	GetEvaluateGraphExposedInputs().Execute(Context);
 
 	FAnimNode_BlendStack_Standalone::Initialize_AnyThread(Context);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MotionMatchingState.Reset(Context.AnimInstanceProxy->GetComponentTransform());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	MotionMatchingState.Reset();
 }
 
 void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
@@ -126,9 +124,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	// If we just became relevant and haven't been initialized yet, then reset motion matching state, otherwise update the asset time using the player node.
 	if (bNeedsReset)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MotionMatchingState.Reset(Context.AnimInstanceProxy->GetComponentTransform());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		MotionMatchingState.Reset();
 		FAnimNode_BlendStack_Standalone::Reset();
 	}
 	else
@@ -213,6 +209,10 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			, GVarAnimNodeMotionMatchingDrawCurResult
 #endif // ENABLE_ANIM_DEBUG
 		);
+	}
+	else
+	{
+		MotionMatchingState.Reset();
 	}
 
 	const bool bJumpToPose = bIsRelevantEnough && MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
