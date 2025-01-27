@@ -14,7 +14,9 @@
 #include "Tools/ControlRigHierarchyMappings.h"
 #include "Tools/ControlRigVariableMappings.h"
 #include "Tools/ControlRigIOSettings.h"
+#if WITH_EDITOR
 #include "ControlRigIOMapping.h"
+#endif
 // --- ---
 #include "ControlRigTrait.generated.h"
 

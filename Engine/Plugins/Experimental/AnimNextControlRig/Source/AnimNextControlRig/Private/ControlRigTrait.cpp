@@ -14,10 +14,13 @@
 #include "ControlRigObjectBinding.h"
 #include "ControlRigTask.h"
 #include "AnimNextControlRigModule.h"
-#include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprint.h" // to get the preview skeleton
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Animation/AnimNodeBase.h"
+#if WITH_EDITOR
+#include "RigVMModel/RigVMController.h"
+#include "ControlRigBlueprint.h" // to get the preview skeleton
+#endif
 
 //----------------------
 // --- FSharedData ---
@@ -504,12 +507,13 @@ void FControlRigTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TT
 		// Skeletal mesh required to be able to create a FBoneContainer
 		if (UObject* AnimContext = FInstanceData::GetAnimContext(Context))
 		{
-			if (InstanceData->SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(AnimContext)))
+			InstanceData->SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(AnimContext));
+			if (InstanceData->SkeletalMeshComponent != nullptr)
 			{
 #if UE_ENABLE_DEBUG_DRAWING
 				InstanceData->ComponentTransform = InstanceData->SkeletalMeshComponent->GetComponentTransform();
-			}
 #endif
+			}
 		}
 
 		Context.AppendTask(FAnimNextControlRigTask::Make(SharedData, InstanceData));

@@ -14,6 +14,10 @@ class UNodeMappingContainer;
 class UControlRig;
 class FControlRigPoseAdapter;
 
+#if ENABLE_ANIM_DEBUG
+extern CONTROLRIG_API TAutoConsoleVariable<int32> CVarAnimNodeControlRigDebug;
+#endif
+
 USTRUCT()
 struct CONTROLRIG_API FControlRigAnimNodeEventName
 {

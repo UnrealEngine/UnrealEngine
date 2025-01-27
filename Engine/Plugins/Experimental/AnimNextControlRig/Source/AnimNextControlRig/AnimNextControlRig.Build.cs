@@ -13,24 +13,25 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Core",
 					"ControlRig",
-					"ControlRigDeveloper",
 					"RigVM",
 					"AnimNext",
 					"AnimNextAnimGraph",
 				}
 			);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"WorkspaceEditor",
-					"SlateCore",
-					"Slate",
-					"RigVMEditor",
-					"AnimNextUncookedOnly",
-					"RigVMDeveloper",
-				}
-			);
+			if (Target.bBuildEditor == true)
+			{
+				PrivateDependencyModuleNames.AddRange(
+				   new string[]
+				   {
+					   "ControlRigDeveloper",
+						"WorkspaceEditor",
+						"SlateCore",
+						"Slate",
+						"AnimNextUncookedOnly",
+						"RigVMDeveloper",
+				   });
+			}
 		}
 	}
 }

@@ -25,6 +25,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "UObject/Package.h"
 #include "VisualLogger/VisualLogger.h"
+#include "Logging/TokenizedMessage.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectDefinition)
 

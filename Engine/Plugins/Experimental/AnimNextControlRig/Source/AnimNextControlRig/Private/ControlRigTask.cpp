@@ -11,12 +11,12 @@
 #include "Math/Transform.h"
 #include "GenerationTools.h"
 #include "Engine/SkeletalMesh.h"
+#include "Animation/AnimNodeBase.h"
+#if ENABLE_ANIM_DEBUG
+#include "AnimNode_ControlRigBase.h"
+#endif
 
 static TAutoConsoleVariable<int32> CVarControlRigDisableExecutionAnimNext(TEXT("ControlRig.DisableExecutionInAnimNext"), 0, TEXT("if nonzero we disable the execution of Control Rigs inside Anim Next Trrait."));
-
-#if ENABLE_ANIM_DEBUG
-TAutoConsoleVariable<int32> CVarAnimNodeControlRigDebug(TEXT("a.AnimNode.ControlRig.Debug"), 0, TEXT("Set to 1 to turn on debug drawing for AnimNode_ControlRigBase"));
-#endif
 
 DEFINE_STAT(STAT_AnimNext_Task_ControlRig);
 
@@ -156,6 +156,7 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 			// UpdateGetAssetUserDataDelegate(ControlRig); // Removed in AnimNext, do we need an equivalent ?
 			ControlRig->Evaluate_AnyThread();
 
+#if ENABLE_ANIM_DEBUG
 #if UE_ENABLE_DEBUG_DRAWING
 			// When Control Rig is at editing time (in CR editor), draw instructions are consumed by ControlRigEditMode, so we need to skip drawing here.
 			const bool bShowDebug = (CVarAnimNodeControlRigDebug.GetValueOnAnyThread() == 1 && ControlRig->ExecutionType != ERigExecutionType::Editing);
@@ -166,6 +167,7 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 					QueueControlRigDrawInstructions(ControlRig, InstanceData->DebugDrawInterface, InstanceData->ComponentTransform);
 				}
 			}
+#endif
 #endif
 
 #if WITH_EDITOR
