@@ -12,6 +12,7 @@ namespace UE::PoseSearch
 	class FDatabaseViewModel;
 	typedef TSharedPtr<class FChannelItem> FChannelItemPtr;
 	typedef STreeView<FChannelItemPtr> SChannelItemsTreeView;
+	struct FSearchIndex;
 
 	class SDatabaseDataDetails : public SCompoundWidget
 	{
@@ -23,7 +24,7 @@ namespace UE::PoseSearch
 		void Reconstruct(int32 MaxPreviewActors = 15);
 
 	private:
-		static void RebuildChannelItemsTreeRecursively(TArray<FChannelItemPtr>& ChannelItems, TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> Channels);
+		static void RebuildChannelItemsTreeRecursively(TArray<FChannelItemPtr>& ChannelItems, TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> Channels, const FSearchIndex& SearchIndex);
 		static void RebuildChannelItemsStats(TArray<FChannelItemPtr>& ChannelItems);
 		static void TrackExpandedItems(const TArray<FChannelItemPtr>& ChannelItems, TMap<const FString, bool>& ExpandedItems);
 		static void SetExpandedItems(TArray<FChannelItemPtr>& ChannelItems, const TMap<const FString, bool>& ExpandedItems, SChannelItemsTreeView* ChannelItemsTreeView);

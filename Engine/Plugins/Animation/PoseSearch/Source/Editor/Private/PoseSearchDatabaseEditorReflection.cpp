@@ -247,7 +247,7 @@ void UPoseSearchDatabaseStatistics::Initialize(const UPoseSearchDatabase* PoseSe
 
 		// Principal Component Analysis
 			
-		ExplainedVariance = SearchIndex.PCAExplainedVariance * 100.f;
+		ExplainedVariance = SearchIndex.PCAExplainedVarianceEditorOnly * 100.f;
 			
 		// Memory Information
 			

@@ -436,7 +436,13 @@ FSearchIndex::FSearchIndex(const FSearchIndex& Other)
 	, Mean(Other.Mean)
 	, KDTree(Other.KDTree)
 	, VPTree(Other.VPTree)
+	#if WITH_EDITORONLY_DATA
+	, DeviationEditorOnly(Other.DeviationEditorOnly)
+	, PCAExplainedVarianceEditorOnly(Other.PCAExplainedVarianceEditorOnly)
+	#endif
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, PCAExplainedVariance(Other.PCAExplainedVariance)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	check(!PCAValues.IsEmpty() || KDTree.DataSource.PointCount == 0);
 	KDTree.DataSource.Data = PCAValues.IsEmpty() ? nullptr : PCAValues.GetData();
@@ -775,16 +781,22 @@ void FSearchIndex::GetPoseToPCAValuesVectorIndexes(TArray<uint32>& PoseToPCAValu
 
 bool FSearchIndex::operator==(const FSearchIndex& Other) const
 {
-	return
-		FSearchIndexBase::operator==(Other) &&
-		WeightsSqrt == Other.WeightsSqrt &&
-		PCAValues == Other.PCAValues &&
-		PCAValuesVectorToPoseIndexes == Other.PCAValuesVectorToPoseIndexes &&
-		PCAProjectionMatrix == Other.PCAProjectionMatrix &&
-		Mean == Other.Mean &&
-		PCAExplainedVariance == Other.PCAExplainedVariance &&
-		KDTree == Other.KDTree &&
-		VPTree == Other.VPTree;
+	return FSearchIndexBase::operator==(Other)
+		&& WeightsSqrt == Other.WeightsSqrt
+		&& PCAValues == Other.PCAValues
+		&& PCAValuesVectorToPoseIndexes == Other.PCAValuesVectorToPoseIndexes
+		&& PCAProjectionMatrix == Other.PCAProjectionMatrix
+		&& Mean == Other.Mean
+		&& KDTree == Other.KDTree
+		&& VPTree == Other.VPTree
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		&& PCAExplainedVariance == Other.PCAExplainedVariance
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
+		&& DeviationEditorOnly == Other.DeviationEditorOnly
+		&& PCAExplainedVarianceEditorOnly == Other.PCAExplainedVarianceEditorOnly
+#endif
+		;
 }
 
 FArchive& operator<<(FArchive& Ar, FSearchIndex& Index)
@@ -796,10 +808,22 @@ FArchive& operator<<(FArchive& Ar, FSearchIndex& Index)
 	Ar << Index.PCAValuesVectorToPoseIndexes;
 	Ar << Index.PCAProjectionMatrix;
 	Ar << Index.Mean;
-	Ar << Index.PCAExplainedVariance;
 	Ar << Index.VPTree;
 
 	Serialize(Ar, Index.KDTree, Index.PCAValues.GetData());
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Ar << Index.PCAExplainedVariance;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITORONLY_DATA
+	if (!Ar.IsFilterEditorOnly())
+	{
+		Ar << Index.DeviationEditorOnly;
+		Ar << Index.PCAExplainedVarianceEditorOnly;
+	}
+#endif
+
 	return Ar;
 }
 

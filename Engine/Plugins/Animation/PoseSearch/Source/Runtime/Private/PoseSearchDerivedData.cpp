@@ -551,6 +551,11 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 
 static void PreprocessSearchIndexWeights(FSearchIndex& SearchIndex, const UPoseSearchSchema* Schema, TConstArrayView<float> Deviation)
 {
+#if WITH_EDITORONLY_DATA
+	// Copy deviation into search index for weights display in editor
+	SearchIndex.DeviationEditorOnly = Deviation;
+#endif // WITH_EDITORONLY_DATA
+
 	const int32 NumDimensions = Schema->SchemaCardinality;
 	SearchIndex.WeightsSqrt.Init(1.f, NumDimensions);
 
@@ -615,7 +620,12 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 	// binding SearchIndex.Values and SearchIndex.PCAValues Eigen row major matrix maps
 	const int32 NumPoses = SearchIndex.GetNumPoses();
 
+#if WITH_EDITORONLY_DATA
+	SearchIndex.PCAExplainedVarianceEditorOnly = 0.f;
+#endif
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SearchIndex.PCAExplainedVariance = 0.f;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SearchIndex.PCAValues.Reset();
 	SearchIndex.Mean.Reset();
@@ -697,10 +707,17 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 				AccumulatedVariance += EigenValues[Indexer[PCAComponentIndex]];
 			}
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// @todo: move this code under WITH_EDITORONLY_DATA once SearchIndex.PCAExplainedVariance has been removed
 			// calculating the total variance knowing that eigen values measure variance along the principal components:
 			const float TotalVariance = EigenValues.sum();
 			// and explained variance as ratio between AccumulatedVariance and TotalVariance: https://ro-che.info/articles/2017-12-11-pca-explained-variance
 			SearchIndex.PCAExplainedVariance = TotalVariance > UE_KINDA_SMALL_NUMBER ? AccumulatedVariance / TotalVariance : 0.f;
+
+#if WITH_EDITORONLY_DATA
+			SearchIndex.PCAExplainedVarianceEditorOnly = SearchIndex.PCAExplainedVariance;
+#endif // WITH_EDITORONLY_DATA
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			MapPCAValues = CenteredValues * PCAProjectionMatrix;
 
@@ -1315,11 +1332,6 @@ static void CompareSearchIndex(const FSearchIndex& A, const FSearchIndex& B, con
 		StringBuilder.Append(TEXT("Mean mismatch\n"));
 	}
 
-	if (A.PCAExplainedVariance != B.PCAExplainedVariance)
-	{
-		StringBuilder.Append(TEXT("PCAExplainedVariance mismatch\n"));
-	}
-
 	if (A.KDTree != B.KDTree)
 	{
 		StringBuilder.Append(TEXT("KDTree mismatch\n"));
@@ -1329,6 +1341,25 @@ static void CompareSearchIndex(const FSearchIndex& A, const FSearchIndex& B, con
 	{
 		StringBuilder.Append(TEXT("VPTree mismatch\n"));
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (A.DeviationEditorOnly != B.DeviationEditorOnly)
+	{
+		StringBuilder.Append(TEXT("DeviationEditorOnly mismatch\n"));
+	}
+
+	if (A.PCAExplainedVarianceEditorOnly != B.PCAExplainedVarianceEditorOnly)
+	{
+		StringBuilder.Append(TEXT("PCAExplainedVarianceEditorOnly mismatch\n"));
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (A.PCAExplainedVariance != B.PCAExplainedVariance)
+	{
+		StringBuilder.Append(TEXT("PCAExplainedVariance mismatch\n"));
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #endif // ENABLE_ANIM_DEBUG
@@ -2594,6 +2625,12 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 	if (!IsValid(Database))
 	{
 		return EAsyncBuildIndexResult::Failed;
+	}
+
+	if (Database->GetPackage()->bIsCookedForEditor)
+	{
+		// Don't cache for cooked packages
+		return EAsyncBuildIndexResult::Success;
 	}
 
 	FScopeLock Lock(&Mutex);

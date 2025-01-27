@@ -426,7 +426,11 @@ struct FSearchIndex : public FSearchIndexBase
 	FKDTree KDTree;
 	FVPTree VPTree;
 
-	// @todo: this property should be editor only
+#if WITH_EDITORONLY_DATA
+	TAlignedArray<float> DeviationEditorOnly;
+	float PCAExplainedVarianceEditorOnly = 0.f;
+#endif
+	UE_DEPRECATED(5.6, "Use PCAExplainedVarianceEditorOnly")
 	float PCAExplainedVariance = 0.f;
 
 	FSearchIndex() = default;

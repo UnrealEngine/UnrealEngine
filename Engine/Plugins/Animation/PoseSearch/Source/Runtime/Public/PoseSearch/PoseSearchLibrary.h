@@ -21,7 +21,7 @@ namespace UE::PoseSearch
 struct FAnimationUpdateContext;
 struct FAnimNode_PoseSearchHistoryCollector_Base;
 
-UENUM()
+UENUM(BlueprintType)
 enum class EPoseSearchInterruptMode : uint8
 {
 	// continuing pose search will be performed if valid

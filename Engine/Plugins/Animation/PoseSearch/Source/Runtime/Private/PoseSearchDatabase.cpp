@@ -1093,12 +1093,13 @@ void UPoseSearchDatabase::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	if (Ar.IsFilterEditorOnly())
+	if (!IsTemplate())
 	{
-		if (Ar.IsLoading() || Ar.IsCooking())
+		const bool bSavingCooked = Ar.IsSaving() && Ar.IsCooking();
+		const bool bLoadingCooked = Ar.IsLoadingFromCookedPackage();
+		if (bSavingCooked || bLoadingCooked)
 		{
 			Ar << SearchIndexPrivate;
-
 			UpdateCachedProperties();
 		}
 	}
