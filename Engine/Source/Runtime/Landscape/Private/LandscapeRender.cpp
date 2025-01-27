@@ -57,6 +57,10 @@ LandscapeRender.cpp: New terrain rendering
 #include "LandscapeUtilsPrivate.h"
 #include "SceneRendererInterface.h"
 
+#if WITH_EDITOR
+#include "LandscapeEditResourcesSubsystem.h"
+#endif
+
 using namespace UE::Landscape;
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeUniformShaderParameters, "LandscapeParameters");
@@ -408,13 +412,15 @@ void ULandscapeComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMater
 #if WITH_EDITOR
 	//if (bGetDebugMaterials) // TODO: This should be tested and enabled
 	{
-		OutMaterials.Add(GLayerDebugColorMaterial);
-		OutMaterials.Add(GSelectionColorMaterial);
-		OutMaterials.Add(GSelectionRegionMaterial);
-		OutMaterials.Add(GMaskRegionMaterial);
-		OutMaterials.Add(GColorMaskRegionMaterial);
-		OutMaterials.Add(GLandscapeLayerUsageMaterial);
-		OutMaterials.Add(GLandscapeDirtyMaterial);
+		ULandscapeEditResourcesSubsystem* LandscapeEditResourcesSubsystem = GEngine->GetEngineSubsystem<ULandscapeEditResourcesSubsystem>();
+		check(LandscapeEditResourcesSubsystem != nullptr);
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetLayerDebugColorMaterial());
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetSelectionColorMaterial());
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetSelectionRegionMaterial());
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetMaskRegionMaterial());
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetColorMaskRegionMaterial());
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetLandscapeLayerUsageMaterial());
+		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial());
 	}
 #endif
 }
@@ -1344,6 +1350,10 @@ bool FLandscapeVisibilityHelper::OnRemoveFromWorld()
 	return true;
 }
 
+#if WITH_EDITOR
+ULandscapeEditResourcesSubsystem* FLandscapeComponentSceneProxy::LandscapeEditResourcesSubsystem = nullptr;
+#endif // WITH_EDITOR
+
 FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent* InComponent)
 	: FPrimitiveSceneProxy(InComponent, NAME_LandscapeResourceNameForDebugging)
 	, FLandscapeSectionInfo(InComponent->GetWorld(), InComponent->GetLandscapeProxy()->GetLandscapeGuid(), InComponent->GetSectionBase() / InComponent->ComponentSizeQuads, InComponent->GetLandscapeProxy()->LODGroupKey, InComponent->GetLandscapeProxy()->ComputeLandscapeKey())
@@ -1691,6 +1701,8 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	}
 
 #if WITH_EDITOR
+	LandscapeEditResourcesSubsystem = GEngine->GetEngineSubsystem<ULandscapeEditResourcesSubsystem>();
+
 	const TArray<FWeightmapLayerAllocationInfo>& ComponentWeightmapLayerAllocations = InComponent->GetWeightmapLayerAllocations();
 	for (const FWeightmapLayerAllocationInfo& Allocation : ComponentWeightmapLayerAllocations)
 	{
@@ -2055,37 +2067,44 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 			// Region selection
 			if (EditToolRenderData.SelectedType)
 			{
+				TObjectPtr<UMaterialInterface> SelectionRegionMaterial = LandscapeEditResourcesSubsystem->GetSelectionRegionMaterial();
+				TObjectPtr<UMaterialInterface> SelectionColorMaterial = LandscapeEditResourcesSubsystem->GetSelectionColorMaterial();
+
 				if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectRegion) && (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_REGION)
-					&& !(GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask) && GSelectionRegionMaterial)
+					&& !(GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask) && SelectionRegionMaterial)
 				{
 					Result.bDynamicRelevance = true;
-					ToolRelevance |= GSelectionRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
+					ToolRelevance |= SelectionRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
 				}
-				if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectComponent) && (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_COMPONENT) && GSelectionColorMaterial)
+				if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectComponent) && (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_COMPONENT) && SelectionColorMaterial)
 				{
 					Result.bDynamicRelevance = true;
-					ToolRelevance |= GSelectionColorMaterial->GetRelevance_Concurrent(FeatureLevel);
+					ToolRelevance |= SelectionColorMaterial->GetRelevance_Concurrent(FeatureLevel);
 				}
 			}
 
+			TObjectPtr<UMaterialInterface> MaskRegionMaterial = LandscapeEditResourcesSubsystem->GetMaskRegionMaterial();
+			TObjectPtr<UMaterialInterface> ColorMaskRegionMaterial = LandscapeEditResourcesSubsystem->GetColorMaskRegionMaterial();
+			TObjectPtr<UMaterialInterface> LandscapeDirtyMaterial = LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial();
+
 			// Mask
-			if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask) && GMaskRegionMaterial != nullptr &&
+			if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask) && MaskRegionMaterial != nullptr &&
 				(((EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_REGION)) || (!(GLandscapeEditRenderMode & ELandscapeEditRenderMode::InvertedMask))))
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= GMaskRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= MaskRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
 			}
 
 			if (GLandscapeViewMode == ELandscapeViewMode::LayerContribution)
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= GColorMaskRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= ColorMaskRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
 			}
 
-			if (CVarLandscapeShowDirty.GetValueOnRenderThread() && GLandscapeDirtyMaterial)
+			if (CVarLandscapeShowDirty.GetValueOnRenderThread() && LandscapeDirtyMaterial)
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= GLandscapeDirtyMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= LandscapeDirtyMaterial->GetRelevance_Concurrent(FeatureLevel);
 			}
 
 			ToolRelevance.SetPrimitiveViewRelevance(Result);
@@ -2114,7 +2133,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 #if WITH_EDITOR
 		(IsSelected() && !GLandscapeEditModeActive) ||
 		(GLandscapeViewMode != ELandscapeViewMode::Normal) ||
-		(CVarLandscapeShowDirty.GetValueOnAnyThread() && GLandscapeDirtyMaterial) ||
+		(CVarLandscapeShowDirty.GetValueOnAnyThread() && LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial()) ||
 		(GetViewLodOverride(*View, LandscapeKey) >= 0)
 #else
 		IsSelected() ||
@@ -2643,13 +2662,15 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 			// Render the landscape component
 #if WITH_EDITOR
+			TObjectPtr<UTexture2D> LandscapeBlackTexture = LandscapeEditResourcesSubsystem->GetLandscapeBlackTexture();
+
 			switch (GLandscapeViewMode)
 			{
 			case ELandscapeViewMode::DebugLayer:
 			{
-				if (GLayerDebugColorMaterial)
+				if (TObjectPtr<UMaterialInterface> LayerDebugColorMaterial = LandscapeEditResourcesSubsystem->GetLayerDebugColorMaterial())
 				{
-					auto DebugColorMaterialInstance = new FLandscapeDebugMaterialRenderProxy(GLayerDebugColorMaterial->GetRenderProxy(),
+					auto DebugColorMaterialInstance = new FLandscapeDebugMaterialRenderProxy(LayerDebugColorMaterial->GetRenderProxy(),
 						(EditToolRenderData.DebugChannelR >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelR / 4] : nullptr),
 						(EditToolRenderData.DebugChannelG >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelG / 4] : nullptr),
 						(EditToolRenderData.DebugChannelB >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelB / 4] : nullptr),
@@ -2694,10 +2715,10 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 			case ELandscapeViewMode::LayerUsage:
 			{
-				if (GLandscapeLayerUsageMaterial)
+				if (TObjectPtr<UMaterialInterface> LandscapeLayerUsageMaterial = LandscapeEditResourcesSubsystem->GetLandscapeLayerUsageMaterial())
 				{
 					float Rotation = ((SectionBase.X / ComponentSizeQuads) ^ (SectionBase.Y / ComponentSizeQuads)) & 1 ? 0 : 2.f * PI;
-					auto LayerUsageMaterialInstance = new FLandscapeLayerUsageRenderProxy(GLandscapeLayerUsageMaterial->GetRenderProxy(), ComponentSizeVerts, LayerColors, Rotation);
+					auto LayerUsageMaterialInstance = new FLandscapeLayerUsageRenderProxy(LandscapeLayerUsageMaterial->GetRenderProxy(), ComponentSizeVerts, LayerColors, Rotation);
 					MeshTools.MaterialRenderProxy = LayerUsageMaterialInstance;
 					Collector.RegisterOneFrameMaterialProxy(LayerUsageMaterialInstance);
 					MeshTools.bCanApplyViewModeOverrides = true;
@@ -2774,7 +2795,8 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 				FMeshBatch& MaskMesh = Collector.AllocateMesh();
 				MaskMesh = MeshTools;
-				auto ColorMaskMaterialInstance = new FLandscapeMaskMaterialRenderProxy(GColorMaskRegionMaterial->GetRenderProxy(), EditToolRenderData.LayerContributionTexture ? ToRawPtr(EditToolRenderData.LayerContributionTexture) : ToRawPtr(GLandscapeBlackTexture), true);
+				TObjectPtr<UMaterialInterface> ColorMaskRegionMaterial = LandscapeEditResourcesSubsystem->GetColorMaskRegionMaterial();
+				auto ColorMaskMaterialInstance = new FLandscapeMaskMaterialRenderProxy(ColorMaskRegionMaterial->GetRenderProxy(), EditToolRenderData.LayerContributionTexture ? ToRawPtr(EditToolRenderData.LayerContributionTexture) : ToRawPtr(LandscapeBlackTexture), true);
 				MaskMesh.MaterialRenderProxy = ColorMaskMaterialInstance;
 				Collector.RegisterOneFrameMaterialProxy(ColorMaskMaterialInstance);
 				Collector.AddMesh(ViewIndex, MaskMesh);
@@ -2785,11 +2807,12 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 			break;
 
 			default:
-
+				UMaterialInterface* LandscapeDirtyMaterial = LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial();
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				const bool bInCollisionView = View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn;
+
 				if (AllowDebugViewmodes() && bInCollisionView)
 				{
 					const bool bDrawSimpleCollision = View->Family->EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
@@ -2815,7 +2838,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					}
 				}
 #if WITH_EDITOR
-				else if (CVarLandscapeShowDirty.GetValueOnRenderThread() && GLandscapeDirtyMaterial)
+				else if (CVarLandscapeShowDirty.GetValueOnRenderThread() && LandscapeDirtyMaterial)
 				{
 					Mesh.bCanApplyViewModeOverrides = false;
 					Collector.AddMesh(ViewIndex, Mesh);
@@ -2826,7 +2849,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					FMeshBatch& MaskMesh = Collector.AllocateMesh();
 					MaskMesh = MeshTools;
 
-					auto DirtyMaterialInstance = new FLandscapeMaskMaterialRenderProxy(GLandscapeDirtyMaterial->GetRenderProxy(), EditToolRenderData.DirtyTexture ? ToRawPtr(EditToolRenderData.DirtyTexture) : ToRawPtr(GLandscapeBlackTexture), true);
+					auto DirtyMaterialInstance = new FLandscapeMaskMaterialRenderProxy(LandscapeDirtyMaterial->GetRenderProxy(), EditToolRenderData.DirtyTexture ? ToRawPtr(EditToolRenderData.DirtyTexture) : ToRawPtr(LandscapeBlackTexture), true);
 					MaskMesh.MaterialRenderProxy = DirtyMaterialInstance;
 					Collector.RegisterOneFrameMaterialProxy(DirtyMaterialInstance);
 					Collector.AddMesh(ViewIndex, MaskMesh);
@@ -2874,9 +2897,10 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectRegion) && (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_REGION)
 						&& !(GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask))
 					{
+						TObjectPtr<UMaterialInterface> SelectionRegionMaterial = LandscapeEditResourcesSubsystem->GetSelectionRegionMaterial();
 						FMeshBatch& SelectMesh = Collector.AllocateMesh();
 						SelectMesh = MeshTools;
-						auto SelectMaterialInstance = new FLandscapeSelectMaterialRenderProxy(GSelectionRegionMaterial->GetRenderProxy(), EditToolRenderData.DataTexture ? ToRawPtr(EditToolRenderData.DataTexture) : ToRawPtr(GLandscapeBlackTexture));
+						auto SelectMaterialInstance = new FLandscapeSelectMaterialRenderProxy(SelectionRegionMaterial->GetRenderProxy(), EditToolRenderData.DataTexture ? ToRawPtr(EditToolRenderData.DataTexture) : ToRawPtr(LandscapeBlackTexture));
 						SelectMesh.MaterialRenderProxy = SelectMaterialInstance;
 						Collector.RegisterOneFrameMaterialProxy(SelectMaterialInstance);
 						Collector.AddMesh(ViewIndex, SelectMesh);
@@ -2887,9 +2911,10 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 					if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectComponent) && (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_COMPONENT))
 					{
+						TObjectPtr<UMaterialInterface> SelectionColorMaterial = LandscapeEditResourcesSubsystem->GetSelectionColorMaterial();
 						FMeshBatch& SelectMesh = Collector.AllocateMesh();
 						SelectMesh = MeshTools;
-						SelectMesh.MaterialRenderProxy = GSelectionColorMaterial->GetRenderProxy();
+						SelectMesh.MaterialRenderProxy = SelectionColorMaterial->GetRenderProxy();
 						Collector.AddMesh(ViewIndex, SelectMesh);
 						NumPasses++;
 						NumTriangles += SelectMesh.GetNumPrimitives();
@@ -2900,11 +2925,13 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 				// Mask
 				if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectRegion) && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask))
 				{
+					TObjectPtr<UMaterialInterface> MaskRegionMaterial = LandscapeEditResourcesSubsystem->GetMaskRegionMaterial();
+					
 					if (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_REGION)
 					{
 						FMeshBatch& MaskMesh = Collector.AllocateMesh();
 						MaskMesh = MeshTools;
-						auto MaskMaterialInstance = new FLandscapeMaskMaterialRenderProxy(GMaskRegionMaterial->GetRenderProxy(), EditToolRenderData.DataTexture ? ToRawPtr(EditToolRenderData.DataTexture) : ToRawPtr(GLandscapeBlackTexture), !!(GLandscapeEditRenderMode & ELandscapeEditRenderMode::InvertedMask));
+						auto MaskMaterialInstance = new FLandscapeMaskMaterialRenderProxy(MaskRegionMaterial->GetRenderProxy(), EditToolRenderData.DataTexture ? ToRawPtr(EditToolRenderData.DataTexture) : ToRawPtr(LandscapeBlackTexture), !!(GLandscapeEditRenderMode & ELandscapeEditRenderMode::InvertedMask));
 						MaskMesh.MaterialRenderProxy = MaskMaterialInstance;
 						Collector.RegisterOneFrameMaterialProxy(MaskMaterialInstance);
 						Collector.AddMesh(ViewIndex, MaskMesh);
@@ -2916,7 +2943,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					{
 						FMeshBatch& MaskMesh = Collector.AllocateMesh();
 						MaskMesh = MeshTools;
-						auto MaskMaterialInstance = new FLandscapeMaskMaterialRenderProxy(GMaskRegionMaterial->GetRenderProxy(), GLandscapeBlackTexture, false);
+						auto MaskMaterialInstance = new FLandscapeMaskMaterialRenderProxy(MaskRegionMaterial->GetRenderProxy(), LandscapeBlackTexture, false);
 						MaskMesh.MaterialRenderProxy = MaskMaterialInstance;
 						Collector.RegisterOneFrameMaterialProxy(MaskMaterialInstance);
 						Collector.AddMesh(ViewIndex, MaskMesh);

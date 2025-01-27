@@ -42,6 +42,10 @@ class ULandscapeLayerInfoObject;
 class FLandscapeToolSplines;
 class UViewportInteractor;
 struct FViewportActionKeyInput;
+namespace ELandscapeViewMode 
+{
+	enum Type : int32;
+}
 
 struct FHeightmapToolTarget;
 template<typename TargetType> class FLandscapeToolCopyPaste;
@@ -293,6 +297,8 @@ public:
 	int32 CurrentToolIndex;
 	// UI setting for additional UI Tools
 	int32 CurrentBrushSetIndex;
+	// Persistent View Mode when toggling landscape editor
+	ELandscapeViewMode::Type CurrentLandscapeViewMode;
 
 	ENewLandscapePreviewMode NewLandscapePreviewMode;
 	EImportExportMode ImportExportMode;
@@ -625,6 +631,8 @@ public:
 	{
 		return GetEditingState() == ELandscapeEditingState::Enabled;
 	}
+
+	static bool IsLandscapeViewModeExclusiveToEditorMode(ELandscapeViewMode::Type ViewMode);
 
 	void SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo);
 

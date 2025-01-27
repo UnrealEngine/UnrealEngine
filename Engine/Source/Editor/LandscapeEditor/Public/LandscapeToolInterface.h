@@ -272,9 +272,3 @@ public:
 	int32 PreviousBrushIndex = INDEX_NONE;
 	TArray<FName> ValidBrushes;
 };
-
-namespace UE::Landscape::Editor::Tool
-{
-	UMaterialInstance* CreateMaterialInstance(UMaterialInterface* BaseMaterial);
-}
-// namespace UE::Landscape::Editor::Tool

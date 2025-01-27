@@ -8,6 +8,11 @@
 #include "RHIAccess.h"
 #include "RHITransition.h"
 
+#if WITH_EDITOR
+#include "Materials/Material.h"
+#include "LandscapeUtils.h"
+#endif // WITH_EDITOR
+
 #include "LandscapeEditResourcesSubsystem.generated.h"
 
 struct FResourceSizeEx;
@@ -250,7 +255,45 @@ public:
 	 */
 	void ReleaseScratchRenderTarget(ULandscapeScratchRenderTarget* InScratchRenderTarget);
 
+#if WITH_EDITOR
+	UMaterialInterface* GetLayerDebugColorMaterial() const { return LayerDebugColorMaterial; }
+	UMaterialInterface* GetSelectionColorMaterial() const { return SelectionColorMaterial; }
+	UMaterialInterface* GetSelectionRegionMaterial() const { return SelectionRegionMaterial; }
+	UMaterialInterface* GetMaskRegionMaterial() const { return MaskRegionMaterial; }
+	UMaterialInterface* GetColorMaskRegionMaterial() const { return ColorMaskRegionMaterial; }
+	UTexture2D* GetLandscapeBlackTexture() const { return LandscapeBlackTexture; }
+	UMaterialInterface* GetLandscapeLayerUsageMaterial() const { return LandscapeLayerUsageMaterial; }
+	UMaterialInterface* GetLandscapeDirtyMaterial() const { return LandscapeDirtyMaterial; }
+#endif // WITH_EDITOR
+
 private:
 	UPROPERTY(Transient, NonTransactional)
 	TArray<TObjectPtr<ULandscapeScratchRenderTarget>> ScratchRenderTargets;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> LayerDebugColorMaterial;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> SelectionColorMaterial;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> SelectionRegionMaterial;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> MaskRegionMaterial;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> ColorMaskRegionMaterial;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UTexture2D> LandscapeBlackTexture;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> LandscapeLayerUsageMaterial;
+
+	UPROPERTY(Transient, NonTransactional) 
+	TObjectPtr<UMaterialInterface> LandscapeDirtyMaterial;
+#endif // WITH_EDITORONLY_DATA
+	 
 };

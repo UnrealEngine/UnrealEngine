@@ -38,6 +38,10 @@ LandscapeRender.h: New terrain rendering
 class FLandscapeComponentSceneProxy;
 enum EShaderPlatform : uint16;
 
+#if WITH_EDITOR
+class ULandscapeEditResourcesSubsystem;
+#endif
+
 namespace UE::Renderer::Private { class IShadowInvalidatingInstances; }
 
 #if RHI_RAYTRACING
@@ -47,7 +51,7 @@ struct FLandscapeRayTracingImpl;
 #if WITH_EDITOR
 namespace ELandscapeViewMode
 {
-	enum Type
+	enum Type: int32
 	{
 		Invalid = -1,
 		/** Color only */
@@ -83,13 +87,22 @@ namespace ELandscapeEditRenderMode
 
 LANDSCAPE_API extern bool GLandscapeEditModeActive;
 LANDSCAPE_API extern int32 GLandscapeEditRenderMode;
+
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLayerDebugColorMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GLayerDebugColorMaterial;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetSelectionColorMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GSelectionColorMaterial;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetSelectionRegionMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GSelectionRegionMaterial;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetMaskRegionMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GMaskRegionMaterial;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetColorMaskRegionMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GColorMaskRegionMaterial;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLandscapeBlackTexture")
 LANDSCAPE_API extern TObjectPtr<UTexture2D> GLandscapeBlackTexture;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLandscapeLayerUsageMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GLandscapeLayerUsageMaterial;
+UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial")
 LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GLandscapeDirtyMaterial;
 #endif
 
@@ -815,6 +828,7 @@ protected:
 
 #if WITH_EDITOR
 	TArray<FLinearColor> LayerColors;
+	static ULandscapeEditResourcesSubsystem* LandscapeEditResourcesSubsystem;
 #endif
 	// Heightmap in RG and Normalmap in BA
 	UTexture2D* HeightmapTexture; 

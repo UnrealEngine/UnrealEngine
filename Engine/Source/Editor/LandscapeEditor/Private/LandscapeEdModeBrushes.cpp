@@ -12,7 +12,7 @@
 #include "LandscapeGizmoActor.h"
 #include "LandscapeEdMode.h"
 #include "LandscapeEditorObject.h"
-
+#include "LandscapeUtils.h"
 #include "LandscapeRender.h"
 
 #include "LevelUtils.h"
@@ -66,7 +66,7 @@ protected:
 	/** Protected so that only subclasses can create instances of this class. */
 	FLandscapeBrushCircle(FEdModeLandscape* InEdMode, UMaterialInterface* InBrushMaterial)
 		: LastMousePosition(0, 0)
-		, BrushMaterial(UE::Landscape::Editor::Tool::CreateMaterialInstance(InBrushMaterial))
+		, BrushMaterial(UE::Landscape::CreateToolLandscapeMaterialInstanceConstant(InBrushMaterial))
 		, bCanPaint(false)
 		, EdMode(InEdMode)
 	{
@@ -432,7 +432,7 @@ public:
 		, EdMode(InEdMode)
 	{
 		UMaterial* BaseBrushMaterial = LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/SelectBrushMaterial.SelectBrushMaterial"));
-		BrushMaterial = UE::Landscape::Editor::Tool::CreateMaterialInstance(BaseBrushMaterial);
+		BrushMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant(BaseBrushMaterial);
 	}
 
 	// FGCObject interface
@@ -642,7 +642,7 @@ public:
 		, EdMode(InEdMode)
 	{
 		UMaterialInterface* GizmoMaterial = LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/MaskBrushMaterial_Gizmo.MaskBrushMaterial_Gizmo"));
-		BrushMaterial = UMaterialInstanceDynamic::Create(UE::Landscape::Editor::Tool::CreateMaterialInstance(GizmoMaterial), nullptr);
+		BrushMaterial = UMaterialInstanceDynamic::Create(UE::Landscape::CreateToolLandscapeMaterialInstanceConstant(GizmoMaterial), nullptr);
 	}
 
 	// FGCObject interface

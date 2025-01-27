@@ -7,6 +7,7 @@
 #include "UObject/NameTypes.h"
 #include "AssetRegistry/AssetData.h"
 #include "LandscapeTextureHash.h"
+#include "Materials/Material.h"
 
 class ULevel;
 enum EShaderPlatform : uint16;
@@ -116,6 +117,13 @@ struct FLayerInfoFinder
 	LANDSCAPE_API ULandscapeLayerInfoObject* Find(const FName& LayerName) const;
 	TArray<FAssetData> LayerInfoAssets;
 };
+
+/**
+ * Returns a pointer to a newly created ULandscapeMaterialInstanceConstant 
+ * @param	BaseMaterial	The base material appended to the debug name and set as parent of MaterialInstance
+ * @return  Pointer to ULandscapeMaterialInstanceConstant
+ */
+LANDSCAPE_API UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial);
 
 #endif // WITH_EDITOR
 

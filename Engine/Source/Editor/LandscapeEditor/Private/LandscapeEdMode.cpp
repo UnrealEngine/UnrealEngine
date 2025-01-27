@@ -75,22 +75,6 @@ void FLandscapeTool::SetEditRenderType()
 	GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectRegion | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask);
 }
 
-namespace UE::Landscape::Editor::Tool
-{
-	UMaterialInstance* CreateMaterialInstance(UMaterialInterface* BaseMaterial)
-	{
-		UObject* Outer = GetTransientPackage();
-		// Use the base material's name as the base of our MIC to help debug: 
-		FString MICName(FString::Format(TEXT("LandscapeMaterialInstanceConstant_{0}"), { *BaseMaterial->GetName() }));
-		ULandscapeMaterialInstanceConstant* MaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(Outer, MakeUniqueObjectName(Outer, ULandscapeMaterialInstanceConstant::StaticClass(), FName(MICName)));
-		MaterialInstance->bEditorToolUsage = true;
-		MaterialInstance->SetParentEditorOnly(BaseMaterial);
-		MaterialInstance->PostEditChange();
-		return MaterialInstance;
-	}
-}
-// namespace UE::Landscape::Editor::Tool
-
 namespace UE::Landscape::Editor::Private
 {
 	/** Indicates the user is currently moving the landscape gizmo object by dragging the mouse. */
@@ -119,6 +103,7 @@ FEdModeLandscape::FEdModeLandscape()
 	, GizmoBrush(nullptr)
 	, CurrentToolIndex(INDEX_NONE)
 	, CurrentBrushSetIndex(0)
+	, CurrentLandscapeViewMode(ELandscapeViewMode::Normal)
 	, NewLandscapePreviewMode(ENewLandscapePreviewMode::None)
 	, ImportExportMode(EImportExportMode::Import)
 	, CurrentGizmoActor(nullptr)
@@ -132,16 +117,7 @@ FEdModeLandscape::FEdModeLandscape()
 	, bNeedsUpdateLayerUsageInformation(false)
 	, bUpdatingLandscapeInfo(false)
 {
-	using namespace UE::Landscape::Editor::Tool;
-
-	GLayerDebugColorMaterial = CreateMaterialInstance(LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LayerVisMaterial.LayerVisMaterial")));
-	GSelectionColorMaterial = CreateMaterialInstance(LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/SelectBrushMaterial_Selected.SelectBrushMaterial_Selected")));
-	GSelectionRegionMaterial = CreateMaterialInstance(LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/SelectBrushMaterial_SelectedRegion.SelectBrushMaterial_SelectedRegion")));
-	GMaskRegionMaterial = CreateMaterialInstance(LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/MaskBrushMaterial_MaskedRegion.MaskBrushMaterial_MaskedRegion")));
-	GColorMaskRegionMaterial = CreateMaterialInstance(LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/ColorMaskBrushMaterial_MaskedRegion.ColorMaskBrushMaterial_MaskedRegion")));
-	GLandscapeDirtyMaterial = CreateMaterialInstance(LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeDirtyMaterial.LandscapeDirtyMaterial")));
-	GLandscapeBlackTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
-	GLandscapeLayerUsageMaterial = CreateMaterialInstance(LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeLayerUsageMaterial.LandscapeLayerUsageMaterial")));
+	using namespace UE::Landscape::Editor;
 	
 	// Initialize modes
 	UpdateToolModes();
@@ -206,14 +182,6 @@ FEdModeLandscape::~FEdModeLandscape()
 
 	// Clean up Debug Materials
 	FlushRenderingCommands();
-	GLayerDebugColorMaterial = nullptr;
-	GSelectionColorMaterial = nullptr;
-	GSelectionRegionMaterial = nullptr;
-	GMaskRegionMaterial = nullptr;
-	GColorMaskRegionMaterial = nullptr;
-	GLandscapeBlackTexture = nullptr;
-	GLandscapeLayerUsageMaterial = nullptr;
-	GLandscapeDirtyMaterial = nullptr;
 
 	InteractorPainting = nullptr;
 }
@@ -225,15 +193,6 @@ void FEdModeLandscape::AddReferencedObjects(FReferenceCollector& Collector)
 	FEdMode::AddReferencedObjects(Collector);
 
 	Collector.AddReferencedObject(UISettings);
-
-	Collector.AddReferencedObject(GLayerDebugColorMaterial);
-	Collector.AddReferencedObject(GSelectionColorMaterial);
-	Collector.AddReferencedObject(GSelectionRegionMaterial);
-	Collector.AddReferencedObject(GMaskRegionMaterial);
-	Collector.AddReferencedObject(GColorMaskRegionMaterial);
-	Collector.AddReferencedObject(GLandscapeBlackTexture);
-	Collector.AddReferencedObject(GLandscapeLayerUsageMaterial);
-	Collector.AddReferencedObject(GLandscapeDirtyMaterial);
 }
 
 void FEdModeLandscape::UpdateToolModes()
@@ -373,6 +332,11 @@ const FLandscapeLayer* FEdModeLandscape::GetLandscapeSelectedLayer() const
 ULandscapeLayerInfoObject* FEdModeLandscape::GetSelectedLandscapeLayerInfo() const
 {
 	return CurrentToolTarget.LayerInfo.Get();
+}
+
+bool FEdModeLandscape::IsLandscapeViewModeExclusiveToEditorMode(ELandscapeViewMode::Type ViewMode)
+{
+	return ViewMode == ELandscapeViewMode::DebugLayer || ViewMode == ELandscapeViewMode::LayerContribution;
 }
 
 void FEdModeLandscape::SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo)
@@ -664,6 +628,12 @@ void FEdModeLandscape::Enter()
 	// Reset mouse tracking info : 
 	GIsGizmoDragging = false;
 	GIsAdjustingBrush  = false;
+
+	// Restore view mode if it was auto changed last time the landscape editor was closed
+	if (IsLandscapeViewModeExclusiveToEditorMode(CurrentLandscapeViewMode))
+	{
+		GLandscapeViewMode = CurrentLandscapeViewMode;
+	}
 }
 
 /** FEdMode: Called when the mode is exited */
@@ -745,7 +715,15 @@ void FEdModeLandscape::Exit()
 
 	// Save UI settings to config file
 	UISettings->Save();
-	GLandscapeViewMode = ELandscapeViewMode::Normal;
+
+	// Save the last used view mode 
+	CurrentLandscapeViewMode = static_cast<ELandscapeViewMode::Type>(GLandscapeViewMode);
+
+	// Reset global view if current mode is only supported with editor open
+	if (IsLandscapeViewModeExclusiveToEditorMode(CurrentLandscapeViewMode))
+	{
+		GLandscapeViewMode = ELandscapeViewMode::Normal;
+	}
 	GLandscapeEditRenderMode = ELandscapeEditRenderMode::None;
 	GLandscapeEditModeActive = false;
 

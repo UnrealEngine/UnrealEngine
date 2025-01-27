@@ -8,6 +8,10 @@
 #include "UObject/Package.h"
 #include "RenderGraphUtils.h"
 
+#if WITH_EDITOR
+#include "LandscapeRender.h"
+#include "LandscapeMaterialInstanceConstant.h"
+#endif // WITH_EDITOR
 
 // ----------------------------------------------------------------------------------
 
@@ -392,12 +396,48 @@ ULandscapeEditResourcesSubsystem::ULandscapeEditResourcesSubsystem()
 void ULandscapeEditResourcesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	
+#if WITH_EDITOR  
+	LayerDebugColorMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LayerVisMaterial.LayerVisMaterial")));
+	SelectionColorMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/SelectBrushMaterial_Selected.SelectBrushMaterial_Selected")));
+	SelectionRegionMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/SelectBrushMaterial_SelectedRegion.SelectBrushMaterial_SelectedRegion")));
+	MaskRegionMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/MaskBrushMaterial_MaskedRegion.MaskBrushMaterial_MaskedRegion")));
+	ColorMaskRegionMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterialInstanceConstant>(nullptr, TEXT("/Engine/EditorLandscapeResources/ColorMaskBrushMaterial_MaskedRegion.ColorMaskBrushMaterial_MaskedRegion")));
+	LandscapeDirtyMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeDirtyMaterial.LandscapeDirtyMaterial")));
+	LandscapeLayerUsageMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeLayerUsageMaterial.LandscapeLayerUsageMaterial")));
+	LandscapeBlackTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Deprecated global variables, use private variables with Getters instead
+	GLayerDebugColorMaterial = LayerDebugColorMaterial;
+	GSelectionColorMaterial = SelectionColorMaterial;
+	GSelectionRegionMaterial = SelectionRegionMaterial;
+	GMaskRegionMaterial = MaskRegionMaterial;
+	GColorMaskRegionMaterial = ColorMaskRegionMaterial;
+	GLandscapeDirtyMaterial = LandscapeDirtyMaterial;
+	GLandscapeLayerUsageMaterial = LandscapeLayerUsageMaterial;
+	GLandscapeBlackTexture = LandscapeBlackTexture;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 }
 
 
 void ULandscapeEditResourcesSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
+
+#if WITH_EDITOR  
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	GLayerDebugColorMaterial = nullptr;
+	GSelectionColorMaterial = nullptr;
+	GSelectionRegionMaterial = nullptr;
+	GMaskRegionMaterial = nullptr;
+	GColorMaskRegionMaterial = nullptr;
+	GLandscapeDirtyMaterial = nullptr;
+	GLandscapeLayerUsageMaterial = nullptr;
+	GLandscapeBlackTexture = nullptr;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 }
 
 ULandscapeScratchRenderTarget* ULandscapeEditResourcesSubsystem::RequestScratchRenderTarget(const UE::Landscape::FScratchRenderTargetParams& InParams)

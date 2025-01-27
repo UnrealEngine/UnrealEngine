@@ -16,6 +16,7 @@
 #include "Engine/Texture2D.h"
 #include "LandscapeComponent.h"
 #include "ObjectTools.h"
+#include "LandscapeMaterialInstanceConstant.h"
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -297,6 +298,19 @@ ULandscapeLayerInfoObject* FLayerInfoFinder::Find(const FName& LayerName) const
 		}
 	}
 	return nullptr;
+}
+
+
+UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial)
+{
+	UObject* Outer = GetTransientPackage();
+	// Use the base material's name as the base of our MIC to help debug: 
+	FString MICName(FString::Format(TEXT("LandscapeMaterialInstanceConstant_{0}"), { *BaseMaterial->GetName() }));
+	ULandscapeMaterialInstanceConstant* MaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(Outer, MakeUniqueObjectName(Outer, ULandscapeMaterialInstanceConstant::StaticClass(), FName(MICName)));
+	MaterialInstance->bEditorToolUsage = true;
+	MaterialInstance->SetParentEditorOnly(BaseMaterial);
+	MaterialInstance->PostEditChange();
+	return MaterialInstance;
 }
 
 #endif // WITH_EDITOR
