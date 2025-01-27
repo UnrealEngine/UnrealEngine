@@ -301,6 +301,15 @@ void FDaySequenceEditorToolkit::InitializeInternal(
 	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
 	SpawnRegister->SetSequencer(Sequencer);
 	Sequencer->OnActorAddedToSequencer().AddSP(this, &FDaySequenceEditorToolkit::HandleActorAddedToSequencer);
+
+	// Set appropriate default playback speed based on the ratio of the root sequence duration to time per cycle.
+	if (const ADaySequenceActor* DayActor = RootActor ? RootActor : PreviewActor)
+	{
+		const UMovieScene* MovieScene = SequencerInitParams.RootSequence->GetMovieScene();
+		const float SequenceDurationHours = MovieScene->GetTickResolution().AsSeconds(MovieScene->GetPlaybackRange().GetUpperBoundValue()) / 3600.f;
+		const float DesiredDurationHours = DayActor->GetTimeOfDay();
+		Sequencer->SetPlaybackSpeed(SequenceDurationHours / DesiredDurationHours);
+	}
 	
 	const bool bIsSequenceEditor = !IsActorPreview();
 
@@ -775,9 +784,15 @@ void FDaySequenceEditorToolkit::OnGlobalTimeChanged()
 	// If the sequence we are viewing is the PreviewActor, also propagate sequencer time to actor.
 	if (ADaySequenceActor* DayActor = RootActor ? RootActor : PreviewActor)
 	{
-		// Given sequencer time (SequencerTimeHours), convert to equivalent game time (GameTimeHours).
-		const float SequencerTimeHours = Sequencer->GetGlobalTime().AsSeconds() / 3600.f;
-		const float GameTimeHours = SequencerTimeHours / DayActor->GetTimePerCycle() * DayActor->GetDayLength();
+		// Convert sequencer time to equivalent game time.
+		
+		const FFrameNumber LowerBound = Sequencer->GetPlaybackRange().GetLowerBoundValue();
+		const FFrameNumber UpperBound = Sequencer->GetPlaybackRange().GetUpperBoundValue();
+		const int32 Range = UpperBound.Value - LowerBound.Value;
+		const int32 CurrentTimeOffset = Sequencer->GetGlobalTime().Time.FrameNumber.Value - LowerBound.Value;
+		const float NormalizedTime = static_cast<float>(CurrentTimeOffset) / Range;
+		
+		const float GameTimeHours = NormalizedTime * DayActor->GetDayLength();
 		DayActor->ConditionalSetTimeOfDayPreview(GameTimeHours);
 	}
 }

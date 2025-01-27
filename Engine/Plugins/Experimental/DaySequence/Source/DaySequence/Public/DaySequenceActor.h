@@ -424,6 +424,13 @@ protected:
 	/** Initialize SequencePlayer with transient root sequence */
 	void InitializePlayer();
 	void InitializeRootSequence();
+	void SetRootSequencePlaybackRange();
+
+	// Returns the rate required for the player to have a duration of TimePerCycle
+	float GetBasePlayRate() const;
+
+	// Returns the duration in hours of the player if its rate is 1
+	float GetBaseDuration() const;
 
 	/* Internal getter that validates the player. */
 	UDaySequencePlayer* GetSequencePlayerInternal() const;
@@ -453,9 +460,6 @@ protected:
 
 	void OnSequencePlayerUpdate(const UDaySequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 	virtual void SequencePlayerUpdated(float CurrentTime, float PreviousTime);
-
-	/* Callback for changes to the DaySequence.UsePlayRate cvar. Keeps actor in a good state when the CVar changes. */
-	void OnUsePlayRateChanged(IConsoleVariable* UsePlayRateVariable);
 	
 public:
 	/**
@@ -614,9 +618,5 @@ protected:
 	
 	UPROPERTY(Transient)
 	TMap<TSubclassOf<UDaySequenceConditionTag>, TObjectPtr<UDaySequenceConditionTag>> TrackConditionMap;
-
-private:
-	/* Used to change TimePerCycle while a player is active. Must be called on server and all clients in order to prevent synchronization issues. */
-	void Runtime_SetTimePerCycle_Impl(float InHours);
 };
 

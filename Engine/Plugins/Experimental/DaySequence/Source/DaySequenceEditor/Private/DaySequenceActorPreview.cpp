@@ -80,9 +80,16 @@ float FDaySequenceActorPreview::GetPreviewTime() const
 	float PreviewTime = 0.0f;
 	if (DaySequenceActor.IsValid() && DaySequencePreviewToolkit.IsValid())
 	{
+		// Convert sequencer time to equivalent game time.
 		const TSharedPtr<ISequencer> Sequencer = DaySequencePreviewToolkit.Pin()->GetSequencer();
-		const float SequencerTime = Sequencer->GetGlobalTime().AsSeconds() / 3600.f;
-		PreviewTime = SequencerTime / DaySequenceActor->GetTimePerCycle() * DaySequenceActor->GetDayLength();
+
+		const FFrameNumber LowerBound = Sequencer->GetPlaybackRange().GetLowerBoundValue();
+		const FFrameNumber UpperBound = Sequencer->GetPlaybackRange().GetUpperBoundValue();
+		const int32 Range = UpperBound.Value - LowerBound.Value;
+		const int32 CurrentTimeOffset = Sequencer->GetGlobalTime().Time.FrameNumber.Value - LowerBound.Value;
+		const float NormalizedTime = static_cast<float>(CurrentTimeOffset) / Range;
+
+		PreviewTime = NormalizedTime * DaySequenceActor->GetDayLength();
 	}
 	return PreviewTime;
 }
@@ -105,15 +112,17 @@ void FDaySequenceActorPreview::SetPreviewTime(float NewPreviewTime)
 	}
 	
 	const TSharedPtr<ISequencer> Sequencer = DaySequencePreviewToolkit.Pin()->GetSequencer();
-	const UMovieSceneSequence* MovieSequence = Sequencer->GetRootMovieSceneSequence();
-	const UMovieScene* MovieScene = MovieSequence->GetMovieScene();
-	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	
 	// Given game time (NewPreviewTime), convert to equivalent sequencer time.
-	const float SequencerTime = NewPreviewTime * DaySequenceActor->GetTimePerCycle() / DaySequenceActor->GetDayLength();
-	const float SequencerSeconds = SequencerTime * 3600.f;
-	const FFrameTime FrameRangeUpperBound = Sequencer->GetRootMovieSceneSequence()->GetMovieScene()->GetPlaybackRange().GetUpperBoundValue() - 1;
-	const FFrameTime SequencerFrameTime = FMath::Clamp<FFrameTime>(TickResolution.AsFrameTime(SequencerSeconds), 0, FrameRangeUpperBound);
+	const float NormalizedTime = NewPreviewTime / DaySequenceActor->GetDayLength();
+	
+	const FFrameNumber LowerBound = Sequencer->GetPlaybackRange().GetLowerBoundValue();
+	const FFrameNumber UpperBound = Sequencer->GetPlaybackRange().GetUpperBoundValue();
+	const int32 Range = UpperBound.Value - LowerBound.Value;
+	const int32 CurrentTimeOffset = NormalizedTime * Range;
+	const FFrameNumber CurrentTime = LowerBound + CurrentTimeOffset;
+
+	const FFrameTime SequencerFrameTime = FMath::Clamp<FFrameTime>(CurrentTime, 0, UpperBound);
 	
 	if (Sequencer->IsEvaluating())
 	{
