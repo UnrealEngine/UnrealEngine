@@ -65,6 +65,8 @@ public:
 
 	void OnForceRecompile();
 
+	void OnSystemCompiled();
+
 protected:
 	void BuildShaderPlatformDetails();
 
