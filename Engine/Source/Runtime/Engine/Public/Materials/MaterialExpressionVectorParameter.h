@@ -15,7 +15,7 @@ class UMaterialExpressionVectorParameter : public UMaterialExpressionParameter
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionVectorParameter, meta = (ShowAsInputPin = "Primary"))
-	FLinearColor DefaultValue = FLinearColor(1.0f, 0.0f, 0.0f, 0.0f);
+	FLinearColor DefaultValue;
 
 	UPROPERTY(EditAnywhere, Category=CustomPrimitiveData)
 	bool bUseCustomPrimitiveData = false;
