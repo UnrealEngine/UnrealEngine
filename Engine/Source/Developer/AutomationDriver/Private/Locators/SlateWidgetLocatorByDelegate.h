@@ -10,8 +10,8 @@ class FSlateWidgetLocatorByDelegateFactory
 public:
 
 	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Create(
-		const FLocateSlateWidgetElementDelegate& Delegate);
+		const FLocateSlateWidgetElementDelegate& Delegate, FStringView DebugName = { });
 
 	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Create(
-		const FLocateSlateWidgetPathElementDelegate& Delegate);
+		const FLocateSlateWidgetPathElementDelegate& Delegate, FStringView DebugName = { });
 };
