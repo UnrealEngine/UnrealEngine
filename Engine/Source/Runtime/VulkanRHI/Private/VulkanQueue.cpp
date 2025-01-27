@@ -334,11 +334,11 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 				CommandBuffer->ResetFenceStatus();
 			}
 
-			if (Payload->SyncPoint.IsValid())
+			for (FVulkanSyncPointRef& SyncPoint : Payload->SyncPoints)
 			{
-				Payload->SyncPoint->DispatchSubsequents();
-				Payload->SyncPoint = nullptr;
+				SyncPoint->DispatchSubsequents();
 			}
+			Payload->SyncPoints.Empty();
 
 			delete Payload;
 		}

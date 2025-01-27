@@ -59,6 +59,12 @@ void FVulkanContextCommon::EndPayload()
 // payloads to the given array. Resets the context so new commands can be recorded.
 void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 {
+	if (ContextSyncPoint.IsValid())
+	{
+		AddSyncPoints(MakeArrayView<FVulkanSyncPointRef>(&ContextSyncPoint, 1));
+		ContextSyncPoint = nullptr;
+	}
+
 	EndPayload();
 
 	if (FVulkanPayload* ResetPayload = FlushResetQueryPools())
@@ -67,17 +73,6 @@ void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 	}
 
 	OutPayloads.Append(MoveTemp(Payloads));
-
-	if (ContextSyncPoint.IsValid())
-	{
-		// If the last payload has no space for the ContextSyncPoint, then add a dummy payload
-		if ((OutPayloads.Num() == 0) || OutPayloads.Last()->SyncPoint.IsValid())
-		{
-			OutPayloads.Add(new FVulkanPayload(Queue));
-		}
-		OutPayloads.Last()->SyncPoint = ContextSyncPoint;
-		ContextSyncPoint = nullptr;
-	}
 }
 
 void FVulkanContextCommon::AddQueryPoolForReset(VkQueryPool QueryPool, uint32 Size)

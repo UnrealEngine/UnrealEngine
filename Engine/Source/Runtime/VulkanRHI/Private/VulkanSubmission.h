@@ -53,7 +53,7 @@ protected:
 	VulkanRHI::FFence* Fence = nullptr;
 
 	// Used to sync other CPU work to payload completion
-	FVulkanSyncPointRef SyncPoint;
+	TArray<FVulkanSyncPointRef> SyncPoints;
 };
 
 struct FVulkanPlatformCommandList : public IRHIPlatformCommandList, public TArray<FVulkanPayload*>

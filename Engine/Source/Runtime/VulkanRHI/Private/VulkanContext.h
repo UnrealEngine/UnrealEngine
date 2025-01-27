@@ -149,11 +149,18 @@ public:
 	FVulkanSyncPoint* AddSyncPoint()
 	{
 		FVulkanPayload& Payload = GetPayload(EPhase::Signal);
-		if (!Payload.SyncPoint.IsValid())
+		if (Payload.SyncPoints.Num() == 0)
 		{
-			Payload.SyncPoint = CreateVulkanSyncPoint();
+			Payload.SyncPoints.Add(CreateVulkanSyncPoint());
 		}
-		return Payload.SyncPoint;
+		return Payload.SyncPoints[0];
+	}
+
+	// Add a provided sync point that will be triggered at the end of the current payload's accumulated work
+	void AddSyncPoints(TArrayView<FVulkanSyncPointRef> InSyncs)
+	{
+		FVulkanPayload& Payload = GetPayload(EPhase::Signal);
+		Payload.SyncPoints.Append(InSyncs);
 	}
 
 	// Returns a single sync point for the context that will be inserted when it is finalized

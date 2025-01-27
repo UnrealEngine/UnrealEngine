@@ -432,11 +432,14 @@ void FVulkanDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, T
 	{
 		FVulkanPayload* Payload = new FVulkanPayload(Queue);
 
-		Payload->SyncPoint = CreateVulkanSyncPoint();
-		Prereqs.Add(Payload->SyncPoint);
+		FVulkanSyncPointRef SyncPoint = CreateVulkanSyncPoint();
+		Payload->SyncPoints.Add(SyncPoint);
+		Prereqs.Add(SyncPoint);
 
 		if (ModifyPayloadCallback)
+		{
 			ModifyPayloadCallback(*Payload);
+		}
 
 		Payloads->Add(Payload);
 	});
@@ -465,10 +468,11 @@ void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
 		Device->ForEachQueue([&EndOfQueueEvent, &Payloads](FVulkanQueue& Queue)
 		{
 			FVulkanPayload* Payload = new FVulkanPayload(Queue);
-			Payload->SyncPoint = CreateVulkanSyncPoint();
+			FVulkanSyncPointRef SyncPoint = CreateVulkanSyncPoint();
+			Payload->SyncPoints.Add(SyncPoint);
 			Payloads->Add(Payload);
 
-			EndOfQueueEvent.Add(Payload->SyncPoint);
+			EndOfQueueEvent.Add(SyncPoint);
 		});
 
 		PendingPayloadsForSubmission.Enqueue(Payloads);
