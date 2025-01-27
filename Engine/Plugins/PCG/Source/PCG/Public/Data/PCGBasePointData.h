@@ -133,8 +133,10 @@ public:
 	virtual const PCGPointOctree::FPointOctree& GetPointOctree() const;
 	virtual FBox GetBounds() const override;
 		
-	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	void CopyPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices);
+	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName="Copy Points From"))
+	void BP_CopyPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices);
+	
+	void CopyPointsFrom(const UPCGBasePointData* InData, const TArrayView<const int32>& InDataIndices);
 
 	virtual void CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const;
 	virtual void CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const;
@@ -144,7 +146,7 @@ public:
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return {PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements}; }
 
-	static void CopyPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArray<int32>& InDataIndices, bool bCopyAll);
+	static void CopyPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArrayView<const int32>& InDataIndices, bool bCopyAll);
 
 protected:
 

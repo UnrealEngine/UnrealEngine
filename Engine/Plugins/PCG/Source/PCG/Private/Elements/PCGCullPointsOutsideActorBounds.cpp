@@ -5,9 +5,9 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGPin.h"
-#include "Data/PCGIntersectionData.h"
-#include "Data/PCGPointData.h"
-#include "Data/PCGVolumeData.h"
+#include "Data/PCGBasePointData.h"
+#include "Helpers/PCGAsync.h"
+#include "Helpers/PCGHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PCGCullPointsOutsideActorBoundsElement"
 
@@ -53,70 +53,117 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 	// Initialize directly. Could also have gone through PCGComponent::CreateActorPCGDataCollection.
 	const FBox BoundsBox = Context->SourceComponent->GetGridBounds().ExpandBy(Settings->BoundsExpansion);
 
-	UPCGVolumeData* VolumeData = nullptr;
-	if (Settings->Mode == EPCGCullPointsMode::Ordered)
-	{
-		VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);
-		check(VolumeData);
-		VolumeData->Initialize(BoundsBox);
-	}
-	
 	const TArray<FPCGTaggedData>& Inputs = Context->InputData.TaggedData;
 	for (const FPCGTaggedData& Input : Inputs)
 	{
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(Input.Data);
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Input.Data);
 
 		// Skip non-points or empty point data
-		if (!InputPointData || InputPointData->GetPoints().IsEmpty())
+		if(!InputPointData || InputPointData->GetNumPoints() == 0)
 		{
 			continue;
 		}
 
-		const UPCGPointData* OutputData = nullptr;
+		const UPCGBasePointData* OutputData = nullptr;
 
-		if (Settings->Mode == EPCGCullPointsMode::Ordered)
+		TArray<int32, TInlineAllocator<4096>> KeptPointIndices;
+		bool bNeedsSort = false;
+
+		// If an octree is available, we'll perform a query on it instead of going through all points, as in most cases it will be significantly less work.
+		// Otherwise, fall-back to testing every point (on multiple threads), which will always yield sorted results.
+		if (InputPointData->IsPointOctreeDirty())
 		{
-			check(VolumeData);
-			UPCGIntersectionData* Intersection = InputPointData->IntersectWith(Context, VolumeData);
-			check(Intersection);
-
-			const UPCGPointData* IntersectedPoints = Intersection->ToPointData(Context);
-			check(IntersectedPoints);
-
-			// Skip empty result
-			if (IntersectedPoints->GetPoints().IsEmpty())
+			// Implementation note: while this is a slower code path in general, building the octree normally dwarfs filtering (on MT, especially)
+			// @todo_pcg: review this if we improve on the octree creation
+			auto InitializeFunc = [InputPointData, &KeptPointIndices]()
 			{
-				continue;
-			}
+				KeptPointIndices.SetNumUninitialized(InputPointData->GetNumPoints());
+			};
 
-			OutputData = IntersectedPoints;
-		}
-		else if (Settings->Mode == EPCGCullPointsMode::Unordered)
-		{
-			UPCGPointData* CulledPointsData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-			CulledPointsData->InitializeFromData(InputPointData);
-			TArray<FPCGPoint>& CulledPoints = CulledPointsData->GetMutablePoints();
-
-			// TODO: split up this query across mutiple threads, but will make gathering the point a bit harder
-			const PCGPointOctree::FPointOctree& InputOctree = InputPointData->GetPointOctree();
-			const TArray<FPCGPoint>& InputPoints = InputPointData->GetPoints();
-			FBoxCenterAndExtent BoxCenterAndExtents(BoundsBox);
-
-			InputOctree.FindElementsWithBoundsTest(BoxCenterAndExtents, [&InputPoints , &CulledPoints](const PCGPointOctree::FPointRef& PointRef)
+			auto AsyncProcessRangeFunc = [InputPointData, &BoundsBox, &KeptPointIndices](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 			{
-				CulledPoints.Add(InputPoints[PointRef.Index]);
-			});
+				const TConstPCGValueRange<FTransform> ReadTransformRange = InputPointData->GetConstTransformValueRange();
+				const TConstPCGValueRange<FVector> ReadBoundsMinRange = InputPointData->GetConstBoundsMinValueRange();
+				const TConstPCGValueRange<FVector> ReadBoundsMaxRange = InputPointData->GetConstBoundsMaxValueRange();
 
-			if (!CulledPoints.IsEmpty())
+				int32 NumWritten = 0;
+
+				for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+				{
+					const FVector PointCenter = ReadTransformRange[ReadIndex].TransformPosition(PCGPointHelpers::GetLocalCenter(ReadBoundsMinRange[ReadIndex], ReadBoundsMaxRange[ReadIndex]));
+					if (PCGHelpers::IsInsideBounds(BoundsBox, PointCenter))
+					{
+						const int32 WriteIndex = StartWriteIndex + NumWritten;
+						KeptPointIndices[WriteIndex] = ReadIndex;
+						++NumWritten;
+					}
+				}
+
+				return NumWritten;
+			};
+
+			auto MoveDataRangeFunc = [&KeptPointIndices](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
 			{
-				OutputData = CulledPointsData;
-			}
+				std::memmove(&KeptPointIndices[MoveToIndex], &KeptPointIndices[RangeStartIndex], sizeof(int32) * NumElements);
+			};
+
+			auto FinishedFunc = [&KeptPointIndices](int32 NumWritten)
+			{
+				KeptPointIndices.SetNum(NumWritten, EAllowShrinking::No);
+			};
+
+			FPCGAsync::AsyncProcessingRangeEx(
+				Context ? &Context->AsyncState : nullptr,
+				InputPointData->GetNumPoints(),
+				InitializeFunc,
+				AsyncProcessRangeFunc,
+				MoveDataRangeFunc,
+				FinishedFunc,
+				/*bEnableTimeSlicing=*/false
+			);
 		}
 		else
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidMode", "Invalid culling mode."), Context);
+			// Octree-based fast path; this assumes that not all points are in the bounds, otherwise it won't be faster than the other solution.
+			// @todo_pcg: Split up this query by subdividing into smaller boxes and perform the query on multiple threads
+			const PCGPointOctree::FPointOctree& InputOctree = InputPointData->GetPointOctree();
+			FBoxCenterAndExtent BoxCenterAndExtents(BoundsBox);
+		
+			InputOctree.FindElementsWithBoundsTest(BoxCenterAndExtents, [&KeptPointIndices, &BoundsBox](const PCGPointOctree::FPointRef& PointRef)
+			{
+				// Do a final validation that the center is inside the box
+				if(PCGHelpers::IsInsideBounds(BoundsBox, PointRef.Bounds.Origin))
+				{
+					KeptPointIndices.Add(PointRef.Index);
+				}
+			});
+
+			bNeedsSort = Settings->Mode == EPCGCullPointsMode::Ordered;
 		}
 
+		if (KeptPointIndices.Num() == InputPointData->GetNumPoints())
+		{
+			// Trivial operation, we've kept all the points
+			OutputData = InputPointData;
+		}
+		else if (!KeptPointIndices.IsEmpty())
+		{
+			UPCGBasePointData* CulledPointsData = FPCGContext::NewPointData_AnyThread(Context);
+
+			// Since we'll be selecting only a subset of points, we can't inherit the data directly
+			FPCGInitializeFromDataParams InitializeParams(InputPointData);
+			InitializeParams.bInheritSpatialData = false;
+			CulledPointsData->InitializeFromDataWithParams(InitializeParams);
+
+			if (bNeedsSort)
+			{
+				KeptPointIndices.Sort();
+			}
+
+			CulledPointsData->CopyPointsFrom(InputPointData, KeptPointIndices);
+			OutputData = CulledPointsData;
+		}
+		
 		if (OutputData)
 		{
 			FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef(Input);

@@ -845,12 +845,17 @@ void UPCGBasePointData::CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex
 	CopyPropertiesTo(To, ReadStartIndex, WriteStartIndex, Count, EPCGPointNativeProperties::All);
 }
 
-void UPCGBasePointData::CopyPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices)
+void UPCGBasePointData::BP_CopyPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices)
 {
 	return CopyPoints(InData, this, InDataIndices, false);
 }
 
-void UPCGBasePointData::CopyPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArray<int32>& InDataIndices, bool bCopyAll)
+void UPCGBasePointData::CopyPointsFrom(const UPCGBasePointData* InData, const TArrayView<const int32>& InDataIndices)
+{
+	return CopyPoints(InData, this, InDataIndices, false);
+}
+
+void UPCGBasePointData::CopyPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArrayView<const int32>& InDataIndices, bool bCopyAll)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::CopyPoints);
 	check(From);
