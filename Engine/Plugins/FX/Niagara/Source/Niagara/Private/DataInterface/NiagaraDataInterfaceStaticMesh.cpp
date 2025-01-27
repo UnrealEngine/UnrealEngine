@@ -3438,9 +3438,9 @@ UStaticMesh* UNiagaraDataInterfaceStaticMesh::ResolveStaticMesh(UObject*& OutCom
 	const bool bTryDefaultMesh = SourceMode == ENDIStaticMesh_SourceMode::Default || SourceMode == ENDIStaticMesh_SourceMode::DefaultMeshOnly;
 
 	UStaticMesh* OutMesh = nullptr;
-	if (bTrySource && SourceComponent.IsValid())
+	if (bTrySource && ::IsValid(SourceComponent))
 	{
-		OutComponent = SourceComponent.Get();
+		OutComponent = SourceComponent;
 		OutMesh = SourceComponent->GetStaticMesh();
 	}
 	else if (bTrySource && SoftSourceActor.Get())
@@ -3514,7 +3514,7 @@ void UNiagaraDataInterfaceStaticMesh::BindSourceDelegates()
 	{
 		Source->OnEndPlay.AddDynamic(this, &UNiagaraDataInterfaceStaticMesh::OnSourceEndPlay);
 	}
-	else if (SourceComponent.IsValid())
+	else if (SourceComponent)
 	{
 		UE_CLOG(!UObjectBaseUtility::IsGarbageEliminationEnabled(),
 			LogNiagara, Warning, TEXT("%s: Unable to bind OnEndPlay for actor-less source component %s, this may extend the lifetime of the component"),
