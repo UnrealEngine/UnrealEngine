@@ -1122,6 +1122,8 @@ TEST_CASE("API.CascadingRetryTransaction")
 
 TEST_CASE("API.IsAutoRTFMRuntimeEnabled")
 {
+	AutoRTFM::Testing::FEnabledStateResetterScoped _(AutoRTFM::ForTheRuntime::AutoRTFM_EnabledByDefault);
+
 	// On entry to the test we'll be enabled-by-default, so first test we can set back to disabled by default.
 	REQUIRE(AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled());
 	REQUIRE(AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_DisabledByDefault));

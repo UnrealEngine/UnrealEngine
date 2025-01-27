@@ -97,6 +97,19 @@ namespace
 	}
 }
 
+namespace AutoRTFM
+{
+	namespace Testing
+	{
+		UE_AUTORTFM_API ForTheRuntime::EAutoRTFMEnabledState ForceSetAutoRTFMRuntime(ForTheRuntime::EAutoRTFMEnabledState State)
+		{
+			const int Original = GAutoRTFMRuntimeEnabled;
+			GAutoRTFMRuntimeEnabled = State;
+			return static_cast<ForTheRuntime::EAutoRTFMEnabledState>(Original);
+		}
+	} // Testing
+} // AutoRTFM
+
 #if UE_AUTORTFM
 FString GAutoRTFM;
 
