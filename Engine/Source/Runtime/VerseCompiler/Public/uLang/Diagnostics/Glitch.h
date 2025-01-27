@@ -251,7 +251,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3654, Error,   ErrSemantic_InvalidQualifierCombination,       "") \
     v(3655, Error,   ErrSemantic_TooLongIdentifier,                  "Identifier is too long") \
     v(3656, Error,   ErrSemantic_MutuallyExclusiveEffects,          "") \
-    v(3657, Error,   ErrSemantic_MismatchedPartialQualifier,        "Qualifier of partial module definition differs from qualifier of related other partial definition.") \
+  /*v(3657, Error,   ErrSemantic_Unused,        "")*/ \
     v(3658, Error,   ErrSemantic_BreakInFailureContext,             "`break` may not be used in a failure context.") \
     v(3659, Error,   ErrSemantic_UnknownIdentifier_WithUsing,       "Unknown identifier %s in '%s'. Did you forget to specify using { %s }?") \
     v(3660, Error,   ErrSemantic_LogicWithoutExpression,            "Empty logic{} is not allowed, need at least one expression.") \

@@ -3644,35 +3644,17 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    enum class EQualifierAction { Set, Compare };
-    void ProcessQualifier(CScope* Scope, CDefinition* Definition, const TSPtr<CExpressionBase> Qualifier, CExpressionBase* DefinitionAst, const SExprCtx& ExprCtx, EQualifierAction WhatToDo = EQualifierAction::Set)
+    void ProcessQualifier(CScope* Scope, CDefinition* Definition, const TSPtr<CExpressionBase> QualifierAst, CExpressionBase* DefinitionAst, const SExprCtx& ExprCtx)
     {
-        if (Qualifier || WhatToDo == EQualifierAction::Compare)
+        if (QualifierAst)
         {
-            EnqueueDeferredTask(Deferred_Type, [this, Scope, Definition, Qualifier, DefinitionAst, ExprCtx, WhatToDo]()
+            EnqueueDeferredTask(Deferred_Type, [this, Scope, Definition, QualifierAst, DefinitionAst, ExprCtx]()
                 {
                     TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
-                    const SQualifier QualifierType = AnalyzeQualifier(Qualifier, *DefinitionAst, ExprCtx);
-                    switch (WhatToDo)
-                    {
-                    case EQualifierAction::Set: 
-                        Definition->_Qualifier = QualifierType;
-                        break;
-
-                    case EQualifierAction::Compare:
-                        if (Definition->_Qualifier._Definition != QualifierType._Definition)
-                        {
-                            AppendGlitch(*DefinitionAst, EDiagnostic::ErrSemantic_MismatchedPartialQualifier);
-                        }
-                        break;
-
-                    default:
-                        ULANG_UNREACHABLE();
-                        break;
-                    }
+                    Definition->_Qualifier = AnalyzeQualifier(QualifierAst, *DefinitionAst, ExprCtx);
                     if (VerseFN::UploadedAtFNVersion::EnforceCorrectQualifiedNames(_Context._Package->_UploadedAtFNVersion))
                     {
-                        VerifyQualificationIsOk(QualifierType, *Definition, *DefinitionAst, ExprCtx);
+                        VerifyQualificationIsOk(Definition->_Qualifier, *Definition, *DefinitionAst, ExprCtx);
                     }
                 });
         }
@@ -4043,7 +4025,7 @@ private:
         AnalyzeMemberDefinitions(Part, *DefinitionAst, SExprCtx::Default().With(EffectSets::ModuleDefault));
 
         RequireUnambiguousDefinition(*Module, "module macro");
-        ProcessQualifier(Part->GetParentScope(), Module, ExprArgs.MacroCallDefinitionContext->_Qualifier, DefinitionAst, ExprCtx, bOtherExplicitDefinitionExists ? EQualifierAction::Compare : EQualifierAction::Set);
+        ProcessQualifier(Part->GetParentScope(), Module, ExprArgs.MacroCallDefinitionContext->_Qualifier, DefinitionAst, ExprCtx);
         return ReplaceMapping(MacroCallAst, Move(DefinitionAst));
     }
 
@@ -15997,9 +15979,9 @@ private:
         {
         case SQualifier::EType::NominalType:
             EnqueueDeferredTask(Deferred_ValidateType,
-                [this, &Definition, &DefinitionAst]()
+                [this, QualifierType, &Definition, &DefinitionAst]()
                 {
-                    const CNominalType* QualifiedType = Definition._Qualifier._Definition;
+                    const CNominalType* QualifiedType = QualifierType._Definition;
                     const CScope* ParentScope = &Definition._EnclosingScope;
                     if (ParentScope->IsModuleOrSnippet())
                     {
@@ -16011,7 +15993,7 @@ private:
                     else if (const CTypeBase* EnclosingType = ParentScope->ScopeAsType(); EnclosingType && !IsSubtype(EnclosingType, QualifiedType))
                     {
                         AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
-                            CUTF8String("Qualifier on definition is invalid, `%s` doesn't inherit from or implement `%s`", EnclosingType->AsCode().AsCString(), Definition._Qualifier._Definition->AsCode().AsCString()));
+                            CUTF8String("Qualifier on definition is invalid, `%s` doesn't inherit from or implement `%s`", EnclosingType->AsCode().AsCString(), QualifiedType->AsCode().AsCString()));
                     }
                     // NOTE: (yiliang.siew) For qualifiers that refer to a class, we check if that class actually has a definition that matches.
                     else if (QualifiedType->IsA<CClassDefinition>())

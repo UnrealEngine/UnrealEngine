@@ -70,6 +70,11 @@ struct SQualifier
     {
         return _Type == Other._Type && _Definition == Other._Definition;
     }
+
+    bool operator!=(const SQualifier& Other) const
+    {
+        return !(*this == Other);
+    }
 };
 
 /**
