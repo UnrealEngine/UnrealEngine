@@ -51,7 +51,7 @@ SOCIAL_TEST_CASE("Verify that SendFriendInvite returns a fail message if the loc
 {
 	FAccountId FirstAccountId, SecondAccountId;
 
-	int32 UserNumToLogin = 1;
+	int32 TestAccountIndex = 1;
 	TSharedPtr<FPlatformUserId> FirstAccountPlatformUserId = MakeShared<FPlatformUserId>();
 	TSharedPtr<FPlatformUserId> SecondAccountPlatformUserId = MakeShared<FPlatformUserId>();
 	bool bLogout = false;
@@ -61,7 +61,7 @@ SOCIAL_TEST_CASE("Verify that SendFriendInvite returns a fail message if the loc
 	SendFriendInviteHelperParams.OpParams = &OpSendFriendInviteParams;
 	SendFriendInviteHelperParams.ExpectedError = TOnlineResult<FSendFriendInvite>(Errors::NotLoggedIn());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	SendFriendInviteHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SendFriendInviteHelperParams.OpParams->TargetAccountId = SecondAccountId;

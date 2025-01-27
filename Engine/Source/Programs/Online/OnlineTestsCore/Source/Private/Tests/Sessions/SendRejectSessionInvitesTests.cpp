@@ -75,7 +75,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I ge
 {
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -98,7 +98,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I ge
 	LeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionSendInviteEmptyName");
 	LeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SendSessionInviteHelperParams.OpParams->LocalAccountId = FirstAccountId;
@@ -116,7 +116,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid target users, I 
 {
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 		
 	FCreateSession::Params OpCreateParams;
@@ -140,7 +140,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid target users, I 
 	LeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionSendInviteInvalidUsersName");
 	LeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SendSessionInviteHelperParams.OpParams->LocalAccountId = FirstAccountId;
@@ -158,7 +158,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with valid data, the operation c
 {
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -182,7 +182,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with valid data, the operation c
 	LeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionSendInviteValidName");
 	LeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	OpGetAllSessionInvitesParams.LocalAccountId = SecondAccountId;
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
@@ -254,7 +254,7 @@ SESSIONS_TEST_CASE("If I call RejectSessionInvite with valid data, the operation
 
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -282,7 +282,7 @@ SESSIONS_TEST_CASE("If I call RejectSessionInvite with valid data, the operation
 	LeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionRejectInviteValidName");
 	LeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	OpGetAllSessionInvitesParams.LocalAccountId = SecondAccountId;
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;

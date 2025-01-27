@@ -57,7 +57,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an e
 
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -80,7 +80,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an e
 	JoinSessionHelperParams.OpParams = &OpJoinParams;
 	JoinSessionHelperParams.ExpectedError = TOnlineResult<FJoinSession>(Errors::InvalidParams());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = AccountId;
 	JoinSessionHelperParams.OpParams->LocalAccountId = AccountId;
@@ -108,7 +108,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an 
 
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpFirstCreateParams;
@@ -165,7 +165,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an 
 	SecondLeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionNameInUseJoin1");
 	SecondLeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	FirstCreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondCreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
@@ -226,7 +226,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session 
 
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -272,7 +272,7 @@ SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session 
 	SecondLeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionIdNotFoundJoinName");
 	SecondLeaveSessionHelperParams.ExpectedError = TOnlineResult<FLeaveSession>(Errors::InvalidState());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
@@ -394,7 +394,7 @@ SESSIONS_TEST_CASE("If I call JoinSession for a session that is not joinable, I 
 {
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -430,7 +430,7 @@ SESSIONS_TEST_CASE("If I call JoinSession for a session that is not joinable, I 
 	JoinSessionHelperParams.OpParams->SessionName = TEXT("SessionNotJoinableName1");
 	JoinSessionHelperParams.ExpectedError = TOnlineResult<FJoinSession>(Errors::AccessDenied());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	UpdateSessionSettingsHelperParams.OpParams->LocalAccountId = FirstAccountId;

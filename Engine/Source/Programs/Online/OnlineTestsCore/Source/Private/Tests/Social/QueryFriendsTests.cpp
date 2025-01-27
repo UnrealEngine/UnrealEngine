@@ -14,7 +14,7 @@ SOCIAL_TEST_CASE("Verify that QueryFriends returns a fail message if the local u
 {
 	FAccountId AccountId;
 
-	int32 UserNumToLogin = 1;
+	int32 TestAccountIndex = 1;
 	TSharedPtr<FPlatformUserId> AccountPlatformUserId = MakeShared<FPlatformUserId>();
 	bool bLogout = false;
 
@@ -23,7 +23,7 @@ SOCIAL_TEST_CASE("Verify that QueryFriends returns a fail message if the local u
 	QueryFriendsHelperParams.OpParams = &OpQueryParams;
 	QueryFriendsHelperParams.ExpectedError = TOnlineResult<FQueryFriends>(Errors::NotLoggedIn());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	QueryFriendsHelperParams.OpParams->LocalAccountId = AccountId;
 
@@ -64,7 +64,7 @@ SOCIAL_TEST_CASE("Verify that QueryFriends returns a error if call with an inval
 SOCIAL_TEST_CASE("Verify that QueryFriends caches no Friends if no Friends exist for this user", EG_SOCIAL_QUERYFRIENDSEOS_TAG)
 {
 	FAccountId AccountId;
-	int32 UserNumToLogin = 5;
+	int32 TestAccountIndex = 5;
 
 	FQueryFriends::Params OpQueryParams;
 	FQueryFriendsHelper::FHelperParams QueryFriendsHelperParams;
@@ -74,7 +74,7 @@ SOCIAL_TEST_CASE("Verify that QueryFriends caches no Friends if no Friends exist
 	FGetFriendsHelper::FHelperParams GetFriendsHelperParams;
 	GetFriendsHelperParams.OpParams = &OpGetParams;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	QueryFriendsHelperParams.OpParams->LocalAccountId = AccountId;
 	GetFriendsHelperParams.OpParams->LocalAccountId = AccountId;
@@ -89,7 +89,7 @@ SOCIAL_TEST_CASE("Verify that QueryFriends caches no Friends if no Friends exist
 SOCIAL_TEST_CASE("Verify that QueryFriends caches one Friend if only one Friend exists for this user", EG_SOCIAL_QUERYFRIENDSEOS_TAG)
 {
 	FAccountId AccountId;
-	int32 UserNumToLogin = 6;
+	int32 TestAccountIndex = 6;
 
 	FQueryFriends::Params OpQueryParams;
 	FQueryFriendsHelper::FHelperParams QueryFriendsHelperParams;
@@ -99,7 +99,7 @@ SOCIAL_TEST_CASE("Verify that QueryFriends caches one Friend if only one Friend 
 	FGetFriendsHelper::FHelperParams GetFriendsHelperParams;
 	GetFriendsHelperParams.OpParams = &OpGetParams;
 		
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 	
 	QueryFriendsHelperParams.OpParams->LocalAccountId = AccountId;
 	GetFriendsHelperParams.OpParams->LocalAccountId = AccountId;

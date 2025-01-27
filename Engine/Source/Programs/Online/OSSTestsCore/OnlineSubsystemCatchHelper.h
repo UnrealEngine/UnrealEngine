@@ -130,12 +130,12 @@ protected:
 	virtual void DestroyCurrentOnlineSubsystemModule() const;
 
 #if OSSTESTS_USEEXTERNAUTH
-	TArray<FOnlineAccountCredentials> CustomCredentials(int32 LocalUserNum, int32 NumUsers) const;
+	TArray<FOnlineAccountCredentials> CustomCredentials(int32 TestAccountIndex, int32 NumUsers) const;
 #endif // OSSTESTS_USEEXTERNAUTH
 
-	TArray<FOnlineAccountCredentials> GetIniCredentials(int32 NumUsers) const;
+	TArray<FOnlineAccountCredentials> GetIniCredentials(int32 TestAccountIndex) const;
 
-	TArray<FOnlineAccountCredentials> GetCredentials(int32 LocalUserNum, int32 NumUsers) const;
+	TArray<FOnlineAccountCredentials> GetCredentials(int32 TestAccountIndex, int32 NumUsers) const;
 
 	FTestPipeline& GetLoginPipeline(uint32 NumUsersToLogin = 1) const;
 	FTestPipeline& GetPipeline() const;

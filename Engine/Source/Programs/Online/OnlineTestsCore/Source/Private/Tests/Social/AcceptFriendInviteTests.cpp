@@ -48,7 +48,7 @@ SOCIAL_TEST_CASE("Verify that AcceptFriendInvite returns a fail message if the l
 {
 	FAccountId FirstAccountId, SecondAccountId;
 
-	int32 UserNumToLogin = 1;
+	int32 TestAccountIndex = 1;
 	TSharedPtr<FPlatformUserId> FirstAccountPlatformUserId = MakeShared<FPlatformUserId>();
 	TSharedPtr<FPlatformUserId> SecondAccountPlatformUserId = MakeShared<FPlatformUserId>();
 
@@ -59,7 +59,7 @@ SOCIAL_TEST_CASE("Verify that AcceptFriendInvite returns a fail message if the l
 	AcceptInviteHelperParams.OpParams = &OpAcceptFriendInviteParams;
 	AcceptInviteHelperParams.ExpectedError = TOnlineResult<FAcceptFriendInvite>(Errors::NotLoggedIn());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	AcceptInviteHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	AcceptInviteHelperParams.OpParams->TargetAccountId = SecondAccountId;

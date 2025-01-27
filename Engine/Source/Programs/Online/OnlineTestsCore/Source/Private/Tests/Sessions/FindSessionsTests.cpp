@@ -138,7 +138,7 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 	DestroyCurrentServiceModule();
 	ReturnAccounts();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -171,7 +171,7 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 	LeaveSessionHelperParams.OpParams->SessionName = TEXT("AlreadyPendingName");
 	LeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 

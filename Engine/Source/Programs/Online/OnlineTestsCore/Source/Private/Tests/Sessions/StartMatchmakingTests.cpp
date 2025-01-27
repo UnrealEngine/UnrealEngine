@@ -177,7 +177,7 @@ SESSIONS_TEST_CASE("If I call StartMatchmaking with name already in use, I get a
 {
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -202,7 +202,7 @@ SESSIONS_TEST_CASE("If I call StartMatchmaking with name already in use, I get a
 	LeaveSessionHelperParams.OpParams->SessionName = TEXT("StartMatchmakingAlreadyInUseSessionName");
 	LeaveSessionHelperParams.OpParams->bDestroySession = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = AccountId;
 	StartMatchmakingHelperParams.OpParams->SessionCreationParameters.LocalAccountId = AccountId;

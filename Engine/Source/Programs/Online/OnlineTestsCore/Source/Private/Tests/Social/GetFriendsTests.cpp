@@ -14,14 +14,14 @@ SOCIAL_TEST_CASE("Verify that GetFriends returns an empty list if there are no c
 {
 	FAccountId AccountId;	
 
-	int32 UserNumToLogin = 5;
+	int32 TestAccountIndex = 5;
 
 	FGetFriends::Params OpGetParams;
 	FGetFriendsHelper::FHelperParams GetFriendsHelperParams;
 	GetFriendsHelperParams.OpParams = &OpGetParams;
 	GetFriendsHelperParams.ExpectedError = TOnlineResult<FGetFriends>(Errors::InvalidState());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	GetFriendsHelperParams.OpParams->LocalAccountId = AccountId;
 
@@ -35,7 +35,7 @@ SOCIAL_TEST_CASE("Verify that GetFriends returns a list of 1 Friend if there is 
 {
 	FAccountId AccountId;
 	
-	int32 UserNumToLogin = 6;
+	int32 TestAccountIndex = 6;
 
 	FQueryFriends::Params OpQueryParams;
 	FQueryFriendsHelper::FHelperParams QueryFriendsHelperParams;
@@ -45,7 +45,7 @@ SOCIAL_TEST_CASE("Verify that GetFriends returns a list of 1 Friend if there is 
 	FGetFriendsHelper::FHelperParams GetFriendsHelperParams;
 	GetFriendsHelperParams.OpParams = &OpGetParams;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	QueryFriendsHelperParams.OpParams->LocalAccountId = AccountId;
 	GetFriendsHelperParams.OpParams->LocalAccountId = AccountId;
@@ -89,14 +89,14 @@ SOCIAL_TEST_CASE("Verify that GetFriend returns a fail message if there are no c
 {
 	FAccountId AccountId;
 	
-	int32 UserNumToLogin = 5;
+	int32 TestAccountIndex = 5;
 
 	FGetFriends::Params OpGetParams;
 	FGetFriendsHelper::FHelperParams GetFriendsHelperParams;
 	GetFriendsHelperParams.OpParams = &OpGetParams;
 	GetFriendsHelperParams.ExpectedError = TOnlineResult<FGetFriends>(Errors::InvalidState());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	GetFriendsHelperParams.OpParams->LocalAccountId = AccountId;
 

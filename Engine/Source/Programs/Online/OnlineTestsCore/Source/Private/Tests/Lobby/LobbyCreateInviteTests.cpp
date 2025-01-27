@@ -8,7 +8,7 @@
 
 LOBBY_CREATE_INVITE_TEST_CASE("Basic lobby create and join test")
 {
-	int32 UserNumToLogin = 1;
+	int32 TestAccountIndex = 1;
 	FAccountId AccountId;
 
 	UE::Online::FCreateLobby::Params LobbyCreateParams;
@@ -21,7 +21,7 @@ LOBBY_CREATE_INVITE_TEST_CASE("Basic lobby create and join test")
 	FJoinLobby::Params JoinLobbyParams;
 	JoinLobbyParams.LocalName = TEXT("TestLobby");
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	LobbyCreateParams.LocalAccountId = AccountId;
 	JoinLobbyParams.LocalAccountId = AccountId;

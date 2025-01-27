@@ -48,7 +48,7 @@ SOCIAL_TEST_CASE("Verify that BlockUser returns a fail message if the local user
 {
 	FAccountId FirstAccountId, SecondAccountId;
 	
-	int32 UserNumToLogin = 1;
+	int32 TestAccountIndex = 1;
 	TSharedPtr<FPlatformUserId> FirstAccountPlatformUserId = MakeShared<FPlatformUserId>();
 	TSharedPtr<FPlatformUserId> SecondAccountPlatformUserId = MakeShared<FPlatformUserId>();
 
@@ -59,7 +59,7 @@ SOCIAL_TEST_CASE("Verify that BlockUser returns a fail message if the local user
 	BlockUserHelperHelperParams.OpParams = &OpBlockUserParams;
 	BlockUserHelperHelperParams.ExpectedError = TOnlineResult<FBlockUser>(Errors::NotLoggedIn());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	BlockUserHelperHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	BlockUserHelperHelperParams.OpParams->TargetAccountId = SecondAccountId;

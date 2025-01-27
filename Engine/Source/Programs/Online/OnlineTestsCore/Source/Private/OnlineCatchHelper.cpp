@@ -78,10 +78,10 @@ SubsystemType OnlineTestBase::GetSubsystem() const
 	return UE::Online::FOnlineServicesRegistry::Get().GetNamedServicesInstance(ServiceType, NAME_None, NAME_None);
 }
 
-bool OnlineTestBase::DeleteAccounts(int32 TemplateRequestedNum) const
+bool OnlineTestBase::DeleteAccounts(int32 TestAccountIndex) const
 {
 #if ONLINETESTS_USEEXTERNAUTH
-	return CustomDeleteAccounts(TemplateRequestedNum);
+	return CustomDeleteAccounts(TestAccountIndex);
 #else // ONLINETESTS_USEEXTERNAUTH
 	return false;
 #endif // ONLINETESTS_USEEXTERNAUTH
@@ -92,10 +92,10 @@ void OnlineTestBase::DestroyCurrentServiceModule() const
 	UE::Online::FOnlineServicesRegistry::Get().DestroyNamedServicesInstance(ServiceType, NAME_None, NAME_None);
 }
 
-bool OnlineTestBase::ResetAccountStatus(int32 TemplateRequestedNum) const
+bool OnlineTestBase::ResetAccountStatus(int32 TestAccountIndex) const
 {
 #if ONLINETESTS_USEEXTERNAUTH
-	return CustomResetAccounts(TemplateRequestedNum);
+	return CustomResetAccounts(TestAccountIndex);
 #else // ONLINETESTS_USEEXTERNAUTH
 	return false;
 #endif // ONLINETESTS_USEEXTERNAUTH
@@ -137,23 +137,23 @@ void OnlineTestBase::UnloadServiceModules()
 	}
 }
 
-TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 LocalUserNum) const
+TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 TestAccountIndex) const
 {
 	FString LoginCredentialCategory = GetLoginCredentialCategory();
 	TArray<FString> LoginCredentialsRaw;
 	GConfig->GetArray(*LoginCredentialCategory, TEXT("Credentials"), LoginCredentialsRaw, GEngineIni);
 
-	if (LocalUserNum >= LoginCredentialsRaw.Num())
+	if (TestAccountIndex >= LoginCredentialsRaw.Num())
 	{
 		UE_LOG_ONLINETESTS(Error, TEXT("Attempted to GetCredentials for more than we have stored! Add more credentials to the DefaultEngine.ini for OnlineTests"));
-		REQUIRE(LocalUserNum >= LoginCredentialsRaw.Num());
+		REQUIRE(TestAccountIndex >= LoginCredentialsRaw.Num());
 		return TArray<UE::Online::FAuthLogin::Params>();
 	}
 
 	TArray<UE::Online::FAuthLogin::Params> AuthLoginParams;
 
 	TArray<FString> LoginCredentialSplit;
-	LoginCredentialsRaw[LocalUserNum].ParseIntoArray(LoginCredentialSplit, TEXT(","), true);
+	LoginCredentialsRaw[TestAccountIndex].ParseIntoArray(LoginCredentialSplit, TEXT(","), true);
 
 	INFO(*FString::Printf(TEXT("Logging in with type %s, id %s, password %s"), *LoginCredentialSplit[0], LoginCredentialSplit.Num() > 1 ? *LoginCredentialSplit[1] : TEXT("UNSET"), LoginCredentialSplit.Num() > 2 ? *LoginCredentialSplit[2] : TEXT("UNSET")));
 	FAuthLogin::Params Params;
@@ -173,12 +173,12 @@ TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 L
 	return AuthLoginParams;
 }
 
-TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetCredentials(int32 LocalUserNum, int32 NumUsers) const
+TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetCredentials(int32 TestAccountIndex, int32 NumUsers) const
 {
 #if ONLINETESTS_USEEXTERNAUTH
-	return CustomCredentials(LocalUserNum, NumUsers);
+	return CustomCredentials(TestAccountIndex, NumUsers);
 #else // ONLINETESTS_USEEXTERNAUTH
-	return GetIniCredentials(LocalUserNum);
+	return GetIniCredentials(TestAccountIndex);
 #endif // ONLINETESTS_USEEXTERNAUTH
 }
 
@@ -201,7 +201,7 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(std::initializer_list<std::refer
 	return GetLoginPipeline(0, AccountIds);
 }
 
-FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 UserNumToLogin, std::initializer_list<std::reference_wrapper<FAccountId>> AccountIds) const
+FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::initializer_list<std::reference_wrapper<FAccountId>> AccountIds) const
 {
 	// Don't call GetLoginPipeline more than once per test
 	REQUIRE(NumLocalUsers == -1);
@@ -234,9 +234,9 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 UserNumToLogin, std::init
 	}
 	else if (NumLocalUsers > 0)
 	{
-		UserNumToLogout = UserNumToLogin;
+		TestAccountID = TestAccountIndex;
 
-		TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(UserNumToLogin, NumLocalUsers);
+		TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(TestAccountIndex, NumLocalUsers);
 		for (UE::Online::FAuthLogin::Params AuthLoginParam : AuthLoginParams)
 		{
 			Pipeline->EmplaceStep<FAuthLoginStep>(MoveTemp(AuthLoginParam));
@@ -285,7 +285,7 @@ void OnlineTestBase::RunToCompletion(bool bLogout) const
 		}
 		else if(NumLocalUsers > 0)
 		{
-			TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(UserNumToLogout, NumLocalUsers);
+			TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(TestAccountID, NumLocalUsers);
 			for (UE::Online::FAuthLogin::Params AuthLoginParam : AuthLoginParams)
 			{
 				Pipeline->EmplaceStep<FAuthLogoutStep>(AuthLoginParam.PlatformUserId);

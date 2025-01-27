@@ -58,7 +58,7 @@ SESSIONS_TEST_CASE("If I call IsPresenceSession with an unregistered account id,
 
 	DestroyCurrentServiceModule();
 
-	int32 UserNumToLogin = 7;
+	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -80,7 +80,7 @@ SESSIONS_TEST_CASE("If I call IsPresenceSession with an unregistered account id,
 	FGetSessionByName::Params OpGetByNameParams;
 	OpGetByNameParams.LocalName = TEXT("IsPresenceUnregisteredSessionName");
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { AccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { AccountId });
 
 	CreateSessionHelperParams.OpParams->LocalAccountId = AccountId;
 	LeaveSessionHelperParams.OpParams->LocalAccountId = AccountId;

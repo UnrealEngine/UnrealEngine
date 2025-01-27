@@ -108,13 +108,13 @@ FString FOnlineSubsystemTestBaseFixture::GetSubsystem() const
 	return Subsystem;
 }
 
-TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredentials(int32 NumUsers) const
+TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredentials(int32 TestAccountIndex) const
 {
 	FString LoginCredentialCategory = FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
 	TArray<FString> CredentialsArr;
 	GConfig->GetArray(*LoginCredentialCategory, TEXT("Credentials"), CredentialsArr, GEngineIni);
 
-	if (NumUsers > CredentialsArr.Num())
+	if (TestAccountIndex > CredentialsArr.Num())
 	{
 		UE_LOG(LogOSSTests, Error, TEXT("Attempted to GetCredentials for more than we have stored! Add more credentials to the DefaultEngine.ini for OssTests"));
 		return TArray<FOnlineAccountCredentials>();
@@ -134,12 +134,12 @@ TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredent
 	return OnlineAccountCredentials;
 }
 
-TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetCredentials(int32 LocalUserNum, int32 NumUsers) const
+TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetCredentials(int32 TestAccountIndex, int32 NumUsers) const
 {
 #if OSSTESTS_USEEXTERNAUTH
-	return CustomCredentials(LocalUserNum, NumUsers);
+	return CustomCredentials(TestAccountIndex, NumUsers);
 #else // OSSTESTS_USEEXTERNAUTH
-	return GetIniCredentials(LocalUserNum);
+	return GetIniCredentials(TestAccountIndex);
 #endif // OSSTESTS_USEEXTERNAUTH
 }
 

@@ -47,7 +47,7 @@ SOCIAL_TEST_CASE("Verify that RejectFriendInvite returns a fail message if the l
 {
 	FAccountId FirstAccountId, SecondAccountId;
 
-	int32 UserNumToLogin = 1;
+	int32 TestAccountIndex = 1;
 	TSharedPtr<FPlatformUserId> FirstAccountPlatformUserId = MakeShared<FPlatformUserId>();
 	TSharedPtr<FPlatformUserId> SecondAccountPlatformUserId = MakeShared<FPlatformUserId>();
 	bool bLogout = false;
@@ -57,7 +57,7 @@ SOCIAL_TEST_CASE("Verify that RejectFriendInvite returns a fail message if the l
 	RejectFriendInviteHelperParams.OpParams = &OpRejectFriendInviteParams;
 	RejectFriendInviteHelperParams.ExpectedError = TOnlineResult<FRejectFriendInvite>(Errors::NotLoggedIn());
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline(UserNumToLogin, { FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline(TestAccountIndex, { FirstAccountId, SecondAccountId });
 
 	RejectFriendInviteHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	RejectFriendInviteHelperParams.OpParams->TargetAccountId = SecondAccountId;
