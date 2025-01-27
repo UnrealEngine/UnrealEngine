@@ -104,7 +104,7 @@ static int32 PurlCommandEntry(const FContext& Context)
 
 		if (Status.GetId() == FTicketStatus::EId::Error)
 		{
-			const char* Reason = Status.GetErrorReason();
+			const char* Reason = Status.GetError().Reason;
 			std::printf("ERROR: %s\n", Reason);
 			return;
 		}
