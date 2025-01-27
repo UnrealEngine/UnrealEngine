@@ -127,13 +127,7 @@ namespace mu
 			using BaseAlloc::ForAnyElementType::GetInitialCapacity;
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-			FORCEINLINE void SlackTrackerLogNum(SizeType NewNumUsed)
-			{
-				if constexpr (TAllocatorTraits<BaseAlloc>::SupportsSlackTracking)
-				{
-					BaseAlloc::ForElementType::SlackTrackerLogNum(NewNumUsed);	
-				}
-			}
+			using BaseAlloc::ForAnyElementType::SlackTrackerLogNum;
 #endif
 
 		private:
