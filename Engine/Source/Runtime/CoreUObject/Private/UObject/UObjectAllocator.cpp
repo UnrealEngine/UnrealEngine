@@ -10,7 +10,12 @@
 /** Global UObjectBase allocator							*/
 COREUOBJECT_API FUObjectAllocator GUObjectAllocator;
 
+// We cannot use the persistent allocator with merged modular builds, because every object can be removed eventually.
+#if UE_MERGED_MODULES
+static bool GPersistentAllocatorIsDisabled = true;
+#else
 static bool GPersistentAllocatorIsDisabled = false;
+#endif // UE_MERGED_MODULES
 
 void FUObjectAllocator::DisablePersistentAllocator()
 {

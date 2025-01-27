@@ -5461,8 +5461,8 @@ void InitUObject()
 	FCoreDelegates::OnShutdownAfterError.AddStatic(StaticShutdownAfterError);
 	FCoreDelegates::OnExit.AddStatic(StaticExit);
 
-	// Always register the UObjects callback for VNI and general consistency with the callbacks ProcessNewlyLoadedUObjects calls.
-	RegisterProcessNewlyLoadedUObjects();
+	// Always register the UObjects callbacks from the module manager for dynamic loading/unloading.
+	RegisterModularObjectsProcessing();
 
 	struct Local
 	{

@@ -1762,8 +1762,8 @@ bool FPluginManager::ConfigureEnabledPlugins()
 			// Mark all the plugins as enabled
 			SCOPED_BOOT_TIMING("MarkEnabledPlugins");
 
-
-#if !IS_MONOLITHIC
+			// Merged modular builds act as if they were monolithic as far as plugin discovery is concerned.
+#if !IS_MONOLITHIC && !UE_MERGED_MODULES
 			TMap<FString, FString> PluginToPhysicalFile;
 
 			// If EngineBinariesRootDir is set it means that we are loading binaries from somewhere else than our basedir.
@@ -1789,14 +1789,15 @@ bool FPluginManager::ConfigureEnabledPlugins()
 					PluginToPhysicalFile.Add(PluginName, FileName);
 				}
 			}
-#endif
+#endif // !IS_MONOLITHIC && !UE_MERGED_MODULES
 
 			for (TPair<FString, FPlugin*>& Pair : EnabledPlugins)
 			{
 				FPlugin& Plugin = *Pair.Value;
 
-#if !IS_MONOLITHIC
-				// Mount the binaries directory, and check the modules are valid
+#if !IS_MONOLITHIC && !UE_MERGED_MODULES
+				// Mount the binaries directory, and check the modules are valid.
+				// We do not run this process while using merged modular build, we'll keep acting as if the build was monolithic.
 				if (Plugin.Descriptor.Modules.Num() > 0)
 				{
 					const TCHAR* PluginFile = *Plugin.FileName;
@@ -1818,7 +1819,7 @@ bool FPluginManager::ConfigureEnabledPlugins()
 					UE_LOG(LogPluginManager, Display, TEXT("Skipping load of '%s'."), *Plugin.Name);
 					continue;
 				}
-#endif
+#endif // !IS_MONOLITHIC && !UE_MERGED_MODULES
 				if (!Plugin.GetDescriptor().bExplicitlyLoaded && Plugin.GetDescriptor().LocalizationTargets.Num() > 0)
 				{
 					PluginLocalizationUtils::GetLocalizationPathsForPlugin(Plugin, AdditionalLocResPaths);
@@ -2816,7 +2817,10 @@ bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type Loa
 			}
 		}
 
-		// This is a workaround for crashes when delaying the loading of binaries when using pak files/iostore. Should be removed
+#if !UE_MERGED_MODULES
+
+		// This is a workaround for crashes when delaying the loading of binaries when using pak files/iostore. Should be removed.
+		// This is avoided while using merged modular build, as we don't want modules to be loaded except when we're certain to need them.
 		if (bPreloadedBinaries && LoadingPhase == ELoadingPhase::PostConfigInit)
 		{
 			UE_SCOPED_ENGINE_ACTIVITY("Preloading all plugin binaries");
@@ -2836,6 +2840,8 @@ bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type Loa
 				}
 			}
 		}
+
+#endif // !UE_MERGED_MODULES
 	}
 	// Some phases such as ELoadingPhase::PreEarlyLoadingScreen are potentially called multiple times,
 	// but we do not return to an earlier phase after calling LoadModulesForEnabledPlugins on a later phase

@@ -536,6 +536,26 @@ public:
 	}
 
 	/**
+	 * Gets a multicast delegate that is executed when any UObjects need destroying before modules are unloaded.
+	 *
+	 * @return The delegate.
+	 */
+	TMulticastDelegateRegistration<void(TConstArrayView<FName>)>& OnRemoveLoadedObjectsCallback()
+	{
+		return RemoveLoadedObjectsCallback;
+	}
+
+	/**
+	 * Gets a delegate that is executed whenever we need to confirm that modules can be safely unloaded.
+	 *
+	 * @return The delegate.
+	 */
+	TDelegateRegistration<bool(TConstArrayView<FName>)>& OnCheckLiveObjectsInModulesCallback()
+	{
+		return CheckLiveObjectsInModulesCallback;
+	}
+
+	/**
 	 * Gets a delegate that is executed when a module containing UObjects has been loaded.
 	 *
 	 * The first parameter is the name of the loaded module.
@@ -630,6 +650,22 @@ public:
 	/** Clears module path cache */
 	CORE_API void ResetModulePathsCache();
 
+#if UE_MERGED_MODULES && !UE_BUILD_SHIPPING
+
+	/** Dump all module usage for each loaded merged library */
+	void LogMergedLibraryUsage();
+
+	/** Load all modules from a merged library */
+	void LoadAllModulesInMergedLibrary(FStringView LibraryName);
+
+	/** Unload all modules from a merged library */
+	void UnloadAllModulesInMergedLibrary(FStringView LibraryName);
+
+#endif // UE_MERGED_MODULES && !UE_BUILD_SHIPPING
+
+	/** Signal that objects used by an unloading dynamic library should be cleaned up now */
+	CORE_API void OnObjectCleanup();
+
 	friend FArchive& operator<<( FArchive& Ar, FModuleManager& ModuleManager );
 private:
 	static CORE_API void WarnIfItWasntSafeToLoadHere(const FName InModuleName);
@@ -667,6 +703,12 @@ private:
 	/** Attempt to free the backing library for a module */
 	void InternalFreeLibrary(FName ModuleName, void* Handle);
 
+#if UE_MERGED_MODULES
+	/** Get all modules linking to a particular file */
+	TArray<FName> GetLibraryUsers(const FString& ModuleFile) const;
+#endif // UE_MERGED_MODULES
+
+
 #endif
 
 	/** Adds pending module initializer registrations to the StaticallyLinkedModuleInitializers map. */
@@ -675,24 +717,6 @@ private:
 private:
 	/** Map of all modules.  Maps the case-insensitive module name to information about that module, loaded or not. */
 	FModuleMap Modules;
-
-#if UE_MERGED_MODULES
-
-	struct FModuleManagerLibraryTracker
-	{
-		FModuleManagerLibraryTracker()
-			: Handle(nullptr)
-			, Users()
-		{}
-
-		void* Handle;
-		TArray<FName> Users;
-	};
-
-	/** Map of loaded DLL handles for when merged modular build is in use */
-	TMap<FString, FModuleManagerLibraryTracker> LoadedDynamicLibraries;
-
-#endif // UE_MERGED_MODULES
 
 	/** Pending registrations of module names */
 	/** We use an array here to stop comparisons (and thus FNames being constructed) when they are registered. */
@@ -718,6 +742,12 @@ private:
 	/** Multicast delegate called to process any new loaded objects. */
 	TMulticastDelegate<void(FName, bool)> ProcessLoadedObjectsCallback;
 
+	/** Multicast delegate called to remove any loaded objects for a list of modules. */
+	TMulticastDelegate<void(TConstArrayView<FName>)> RemoveLoadedObjectsCallback;
+
+	/** Delegate called to check whether any module to delay-unload still has live objects. */
+	TDelegate<bool(TConstArrayView<FName>)> CheckLiveObjectsInModulesCallback;
+
 	/** When module manager is linked against an application that supports UObjects, this delegate will be primed
 		at startup to provide information about whether a UObject package is loaded into memory. */
 	FIsPackageLoadedCallback IsPackageLoaded;
@@ -735,6 +765,16 @@ private:
 
 	/** Critical section object controlling R/W access to Modules. */
 	mutable FCriticalSection ModulesCriticalSection;
+
+#if UE_MERGED_MODULES
+
+	/** Path-to-handle map for libraries */
+	TMap<FString, void*> LibraryHandles;
+
+	/** Merged libraries that should be unloaded after the next object cleanup, with their associated modules */
+	TMap<FString, TArray<FName>> DelayUnloadLibraries;
+
+#endif // UE_MERGED_MODULES
 };
 
 /**

@@ -537,11 +537,11 @@ COREUOBJECT_API void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(), cons
  */
 COREUOBJECT_API void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo);
 
-/** Must be called to register ProcessNewlyLoadedUObjects with the module manager */
-COREUOBJECT_API void RegisterProcessNewlyLoadedUObjects();
+/** Must be called to register UObject-related callbacks with the module manager */
+COREUOBJECT_API void RegisterModularObjectsProcessing();
 
 /** Must be called after a module has been loaded that contains UObject classes */
-COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName Package = NAME_None, bool bCanProcessNewlyLoadedObjects = true);
+COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, bool bCanProcessNewlyLoadedObjects = true);
 
 /**
  * Final phase of UObject initialization. all auto register objects are added to the main data structures.

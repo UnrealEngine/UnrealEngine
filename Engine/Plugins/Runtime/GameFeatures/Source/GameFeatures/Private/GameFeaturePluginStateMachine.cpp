@@ -2050,12 +2050,22 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 				IPluginManager::Get().UnmountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName);
 			}
 
+#if UE_MERGED_MODULES
+			// We normally do not allow unloading code because it's difficult to make that safe.
+			// For example, destructors can be called much later than we'd expect because of garbage collection or async work.
+			// We allow this behavior for merged modular builds because the have a smaller scope (intended for console clients) and
+			// unloading code to save memory is the main goal for that feature.
+			static constexpr bool bAllowUnloadCode = true;
+#else
+			static constexpr bool bAllowUnloadCode = false;
+#endif // UE_MERGED_MODULES
+
 			// The asset registry listens to FPackageName::OnContentPathDismounted() and 
 			// will automatically cleanup the asset registry state we added for this plugin.
 			// This will also cause any assets we added to the asset manager to be removed.
 			// Scan paths added to the asset manager should have already been cleaned up.
 			FText FailureReason;
-			if (!IPluginManager::Get().UnmountExplicitlyLoadedPlugin(StateProperties.PluginName, &FailureReason, false))
+			if (!IPluginManager::Get().UnmountExplicitlyLoadedPlugin(StateProperties.PluginName, &FailureReason, bAllowUnloadCode))
 			{
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
 				ensureMsgf(false, TEXT("Failed to explicitly unmount the PluginURL(%.*s) because %s"), ShortUrl.Len(), ShortUrl.GetData(), *FailureReason.ToString());

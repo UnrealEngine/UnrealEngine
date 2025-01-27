@@ -1101,6 +1101,7 @@ void UAssetManager::RemovePrimaryAssetType(FPrimaryAssetType PrimaryAssetType)
 		TSharedPtr<FPrimaryAssetTypeData> TypeDataPtr = *TypeDataRef;
 		AssetTypeMap.Remove(PrimaryAssetType);
 		TypeDataPtr->ResetAssets(AssetPathMap);
+		bObjectReferenceListDirty = true;
 	}
 }
 

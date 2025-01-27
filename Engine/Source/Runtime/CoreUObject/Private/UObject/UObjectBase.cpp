@@ -19,6 +19,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectStats.h"
 #include "UObject/Package.h"
+#include "UObject/ReferenceChainSearch.h"
 #include "Templates/Casts.h"
 #include "UObject/GCObject.h"
 #include "UObject/LinkerLoad.h"
@@ -107,6 +108,11 @@ static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
 
 #endif
 
+/** Must be called before modules will unload that contains UObject classes */
+static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames);
+
+/** Can be called to confirm full removal of UObjects in a list of modules */
+static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames);
 
 /**
  * Constructor used for bootstrapping
@@ -909,28 +915,33 @@ static void UObjectLoadAllCompiledInStructs()
 	StructRegistry.DoPendingOuterRegistrations(true);
 }
 
-void RegisterProcessNewlyLoadedUObjects()
+void RegisterModularObjectsProcessing()
 {
-	static bool bHasRegistered = false;
-	if (!bHasRegistered)
+	UE_CALL_ONCE([]()
 	{
-		bHasRegistered = true;
 		FModuleManager::Get().OnProcessLoadedObjectsCallback().AddStatic(ProcessNewlyLoadedUObjects);
-	}
+		FModuleManager::Get().OnRemoveLoadedObjectsCallback().AddStatic(RemoveLoadedUObjects);
+		FModuleManager::Get().OnCheckLiveObjectsInModulesCallback().BindStatic(CheckLiveObjectsInModules);
+
+		FCoreUObjectDelegates::GarbageCollectComplete.AddLambda([]()
+		{
+			FModuleManager::Get().OnObjectCleanup();
+		});
+	});
 }
 
-void ProcessNewlyLoadedUObjects(FName Package, bool bCanProcessNewlyLoadedObjects)
+void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
 {
 	SCOPED_BOOT_TIMING("ProcessNewlyLoadedUObjects");
 #if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-	if (Package != NAME_None)
+	if (InModuleName != NAME_None)
 	{
-		UObjectReleaseModuleRegistrants(Package);
+		UObjectReleaseModuleRegistrants(InModuleName);
 	}
 #endif
 	if (!bCanProcessNewlyLoadedObjects)
 	{
-		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(Package, ECompiledInUObjectsRegisteredStatus::Delayed);
+		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::Delayed);
 		return;
 	}
 	LLM_SCOPE(ELLMTag::UObject);
@@ -958,12 +969,12 @@ void ProcessNewlyLoadedUObjects(FName Package, bool bCanProcessNewlyLoadedObject
 		UObjectProcessRegistrants();
 		UObjectLoadAllCompiledInStructs();
 
-		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(Package, ECompiledInUObjectsRegisteredStatus::PreCDO);
+		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
 
 		UObjectLoadAllCompiledInDefaultProperties(AllNewClasses);
 	}
 
-	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(Package, ECompiledInUObjectsRegisteredStatus::PostCDO);
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
 
 #if WITH_RELOAD
 	IReload* Reload = GetActiveReloadInterface();
@@ -999,6 +1010,96 @@ void ProcessNewlyLoadedUObjects(FName Package, bool bCanProcessNewlyLoadedObject
 			}
 		}
 	}
+}
+
+static UPackage* GetScriptPackageFromModuleName (FName InModuleName )
+{
+	const FName PackagePath = *(TEXT("/Script/") + InModuleName .ToString());
+
+	UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, PackagePath);
+
+	return Package;
+}
+
+static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
+{
+	LLM_SCOPE(ELLMTag::UObject);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveObjectsInModules"), STAT_RemoveObjectsInModules, STATGROUP_ObjectVerbose);
+
+	FPermanentObjectPoolExtents PermanentPool;
+
+	for (const FName PackageName : InModuleNames)
+	{
+		UPackage* Package = GetScriptPackageFromModuleName (PackageName);
+		if (Package)
+		{
+			UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
+
+			ForEachObjectWithPackage(Package, [&PermanentPool](UObject* InObject) mutable -> bool
+			{
+				check(!PermanentPool.Contains(InObject));
+
+				UE_LOG(LogUObjectBase, Verbose, TEXT("RemoveObjectsInModules: marking %s as garbage"), *InObject->GetName());
+
+				InObject->ClearInternalFlags(EInternalObjectFlags_RootFlags);
+				InObject->ClearFlags(RF_Standalone);
+				InObject->MarkAsGarbage();
+
+				return true;
+			}, true);
+		}
+	}
+}
+
+static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("CheckLiveObjectsInModules"), STAT_CheckLiveObjectsInModules, STATGROUP_ObjectVerbose);
+
+	bool bObjectsToRemoveStillLive = false;
+
+	for (const FName PackageName : InModuleNames)
+	{
+		UPackage* Package = GetScriptPackageFromModuleName (PackageName);
+		if (Package)
+		{
+			ForEachObjectWithPackage(Package, [&bObjectsToRemoveStillLive](UObject* InObject) -> bool
+			{
+				UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: object %s should have been removed (0x%0lX 0x%0lX)"),
+					*InObject->GetName(), InObject->GetFlags(), InObject->GetInternalFlags());
+
+				if (InObject->IsA<UClass>())
+				{
+					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject](UObject* InClassObject) -> bool
+					{
+						UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: %s has live instance %s"),
+							*InObject->GetName(), *InClassObject->GetName());
+
+						FReferenceChainSearch::FindAndPrintStaleReferencesToObject(InClassObject, EPrintStaleReferencesOptions::Log);
+						return true;
+					});
+				}
+				else
+				{
+					FReferenceChainSearch::FindAndPrintStaleReferencesToObject(InObject, EPrintStaleReferencesOptions::Log);
+				}
+
+				bObjectsToRemoveStillLive = true;
+				return true;
+			}, true);
+		}
+	}
+
+	return bObjectsToRemoveStillLive;
+}
+
+static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames)
+{
+	LLM_SCOPE(ELLMTag::UObject);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveLoadedUObjects"), STAT_RemoveLoadedUObjects, STATGROUP_ObjectVerbose);
+
+	FlushAsyncLoading();
+	RemoveObjectsInModules(InModuleNames);
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 }
 
 static int32 GVarMaxObjectsNotConsideredByGC;
