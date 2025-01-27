@@ -944,22 +944,32 @@ FS3ListObjectResponse FS3Client::ListObjects(const FS3ListObjectsRequest& ListRe
 	TAnsiStringBuilder<256> Url;
 	Url << StringCast<ANSICHAR>(*Config.ServiceUrl) << "/" << StringCast<ANSICHAR>(*ListRequest.BucketName); 
 
-	if (!ListRequest.Prefix.IsEmpty() || ListRequest.Delimiter != 0)
+	char QueryParamDelim = '?';
+	auto AppendQueryDelim = [&](FAnsiStringBuilderBase& Sb) -> FAnsiStringBuilderBase&
 	{
-		Url << "?";
-		if (ListRequest.Delimiter != 0)
-		{
-			Url << "delimiter=" << char(ListRequest.Delimiter);
-			if (!ListRequest.Prefix.IsEmpty())
-			{
-				Url << "&";
-			}
-		}
+		Sb << QueryParamDelim;
+		QueryParamDelim = '&';
+		return Sb;
+	};
 
-		if (!ListRequest.Prefix.IsEmpty())
-		{
-			Url << "prefix=" << StringCast<ANSICHAR>(*ListRequest.Prefix);
-		}
+	if (ListRequest.Delimiter != 0)
+	{
+		AppendQueryDelim(Url) << "delimiter=" << char(ListRequest.Delimiter);
+	}
+
+	if (ListRequest.Marker.IsEmpty() == false)
+	{
+		AppendQueryDelim(Url) << "marker=" << ListRequest.Marker; 
+	}
+
+	if (ListRequest.MaxKeys > 0)
+	{
+		AppendQueryDelim(Url) << "max-keys=" << ListRequest.MaxKeys; 
+	}
+
+	if (!ListRequest.Prefix.IsEmpty())
+	{
+		AppendQueryDelim(Url) << "prefix=" << StringCast<ANSICHAR>(*ListRequest.Prefix);
 	}
 
 	FS3Request Request(*this);
@@ -986,6 +996,8 @@ FS3ListObjectResponse FS3Client::ListObjects(const FS3ListObjectsRequest& ListRe
 	}
 
 	FString BucketName;
+	FString NextMarker;
+	bool bIsTruncated = false;
 	TArray<FS3Object> Objects;
 
 	const TArray<FXmlNode*>& Children = Root->GetChildrenNodes();
@@ -994,6 +1006,14 @@ FS3ListObjectResponse FS3Client::ListObjects(const FS3ListObjectsRequest& ListRe
 		if (Child->GetTag() == TEXT("Name"))
 		{
 			BucketName = Child->GetContent();
+		}
+		else if (Child->GetTag() == TEXT("IsTruncated"))
+		{
+			bIsTruncated = Child->GetContent().Contains(TEXT("True"), ESearchCase::IgnoreCase);
+		}
+		else if (Child->GetTag() == TEXT("NextMarker"))
+		{
+			NextMarker = Child->GetContent();
 		}
 		else if (Child->GetTag() == TEXT("Contents"))
 		{
@@ -1012,13 +1032,19 @@ FS3ListObjectResponse FS3Client::ListObjects(const FS3ListObjectsRequest& ListRe
 				}
 				else if (InfoNode->GetTag() == TEXT("LastModified"))
 				{
-					S3Object.LastModified = InfoNode->GetContent();
+					S3Object.LastModifiedText = InfoNode->GetContent();
+					FDateTime::ParseIso8601(*S3Object.LastModifiedText, S3Object.LastModified);
 				}
 			}
 		}
 	}
 
-	return FS3ListObjectResponse{{200, 0, FSharedBuffer()}, MoveTemp(BucketName), MoveTemp(Objects)};
+	return FS3ListObjectResponse{
+		{200, 0, FSharedBuffer()},
+		MoveTemp(BucketName),
+		MoveTemp(Objects),
+		MoveTemp(NextMarker),
+		bIsTruncated};
 }
 
 FS3DeleteObjectResponse FS3Client::DeleteObject(const FS3DeleteObjectRequest& DeleteRequest)

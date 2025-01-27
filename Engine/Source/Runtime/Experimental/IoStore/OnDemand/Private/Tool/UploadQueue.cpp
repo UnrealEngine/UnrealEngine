@@ -60,6 +60,9 @@ bool FUploadQueue::Enqueue(FStringView Key, FIoBuffer Payload)
 
 void FUploadQueue::ThreadEntry()
 {
+	const int32 MaxAttempts = 3;
+	const float RetryTimeouts[] = {0.5f, 1.0f, 2.0f};
+
 	for (;;)
 	{
 		FQueueEntry Entry;
@@ -80,9 +83,15 @@ void FUploadQueue::ThreadEntry()
 		}
 
 		ConcurrentUploads++;
-		const FS3PutObjectResponse Response = Client.TryPutObject(FS3PutObjectRequest{ Bucket, Entry.Key, Entry.Payload.GetView() });
-		ConcurrentUploads--;
-		UploadCompleteEvent->Trigger();
+		FS3PutObjectResponse Response;
+		for (int32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
+		{
+			if (Response = Client.TryPutObject(FS3PutObjectRequest{ Bucket, Entry.Key, Entry.Payload.GetView() }); Response.IsOk())
+			{
+				break;
+			}
+			FPlatformProcess::Sleep(RetryTimeouts[Attempt]);
+		}
 
 		if (Response.IsOk())
 		{
@@ -95,8 +104,9 @@ void FUploadQueue::ThreadEntry()
 
 			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Failed to upload chunk '%s/%s/%s' (%s)"), *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key, ErrorResponse.ToString());
 			ErrorCount++;
-			break;
 		}
+		ConcurrentUploads--;
+		UploadCompleteEvent->Trigger();
 	}
 
 	ActiveThreadCount--;

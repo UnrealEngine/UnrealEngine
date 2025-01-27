@@ -51,6 +51,8 @@ struct FUploadParams
 	FString TargetPlatform;
 	FString EncryptionKeyName;
 	int32 MaxConcurrentUploads = 16;
+	int32 MaxTocListCount = 10000;
+	int32 MaxTocDownloadCount = 100;
 	bool bDeleteContainerFiles = true;
 	bool bDeletePakFiles = true;
 	bool bPerContainerTocs = false;
@@ -109,6 +111,10 @@ struct FUploadResult
 ////////////////////////////////////////////////////////////////////////////////
 static FUploadParams BuildUploadParams(const FContext& Context)
 {
+	static constexpr int32 MinTocListCount		= 1000;
+	static constexpr int32 MaxTocListCount		= 100000;
+	static constexpr int32 MaxTocDownloadCount	= 10000;
+
 	FUploadParams Ret;
 
 	Ret.ServiceUrl				= Context.Get<FStringView>(TEXT("-ServiceUrl"),				Ret.ServiceUrl);
@@ -125,6 +131,8 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.bWriteTocToDisk			= Context.Get<bool>(TEXT("-WriteTocToDisk"),				Ret.bWriteTocToDisk);
 	Ret.bPerContainerTocs		= Context.Get<bool>(TEXT("-PerContainerTocs"),				Ret.bPerContainerTocs);
 	Ret.MaxConcurrentUploads	= Context.Get<int32>(TEXT("-MaxConcurrentUploads"),			Ret.MaxConcurrentUploads);
+	Ret.MaxTocListCount			= Context.Get<int32>(TEXT("-MaxTocListCount"),				Ret.MaxTocListCount);
+	Ret.MaxTocDownloadCount		= Context.Get<int32>(TEXT("-MaxTocDownloadCount"),			Ret.MaxTocDownloadCount);
 
 	Ret.bDeleteContainerFiles	= !Context.Get<bool>(TEXT("-KeepContainerFiles"),			!Ret.bDeleteContainerFiles);
 	Ret.bDeletePakFiles			= !Context.Get<bool>(TEXT("-KeepPakFiles"),					!Ret.bDeletePakFiles);
@@ -144,6 +152,9 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 		FString Reason = Validation.ToString();
 		Context.Abort(*Reason);
 	}
+
+	Ret.MaxTocListCount		= FMath::Max(FMath::Min(Ret.MaxTocListCount, MaxTocListCount), MinTocListCount);
+	Ret.MaxTocDownloadCount = FMath::Max(FMath::Min(Ret.MaxTocDownloadCount, MaxTocDownloadCount), 1);
 
 	return Ret;
 }
@@ -422,22 +433,65 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			TocsKey << UploadParams.BucketPrefix << "/";
 		}
 
-		UE_LOG(LogIas, Display, TEXT("	 '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, TocsKey.ToString());
-		FS3ListObjectResponse Response = Client.ListObjects(FS3ListObjectsRequest
-		{
-			UploadParams.Bucket,
-			TocsKey.ToString(),
-			TEXT('/')
-		});
+		const int32 MaxKeys = 1000; // AWS max value
+		const int32 MaxPaginationCount = FMath::Max(1, UploadParams.MaxTocListCount / MaxKeys);
+		const int32 MaxTocDownloadCount = UploadParams.MaxTocDownloadCount;
+		TArray<FS3Object> Objects;
+		FString Marker;
 
-		for (const FS3Object& TocInfo : Response.Objects)
+		for (int32 Pagination = 0; Pagination < MaxPaginationCount; ++Pagination)
 		{
+			UE_LOG(LogIas, Display, TEXT("List #%d/%d '%s/%s/%s' TocCount=%d, MaxTocCount=%d"),
+				Pagination + 1, MaxPaginationCount, *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, TocsKey.ToString(), Objects.Num(), UploadParams.MaxTocListCount);
+			FS3ListObjectResponse Response = Client.ListObjects(FS3ListObjectsRequest
+			{
+				.BucketName = UploadParams.Bucket,
+				.Prefix = TocsKey.ToString(),
+				.Delimiter = TCHAR('/'),
+				.MaxKeys = MaxKeys,
+				.Marker = Marker
+			});
+
+			Marker = MoveTemp(Response.NextMarker);
+
+			for (FS3Object& Object : Response.Objects)
+			{
+				if (Object.Key.EndsWith(TEXT("iochunktoc")))
+				{
+					Objects.Add(MoveTemp(Object));
+				}
+			}
+
+			if (Response.IsOk() == false || Response.Objects.IsEmpty() || Response.bIsTruncated == false || Objects.Num() >= UploadParams.MaxTocListCount)
+			{
+				break;
+			}
+		}
+
+		{
+			// Just to be sure
+			const int32 TotalObjectCount = Objects.Num();
+			TSet<FS3Object> UniqueObjects(Objects);
+			Objects = UniqueObjects.Array();
+			if (Objects.Num() < TotalObjectCount)
+			{
+				UE_LOG(LogIas, Display, TEXT("Removed %d non unique TOC objects"), TotalObjectCount - Objects.Num());
+			}
+		}
+
+		Objects.Sort([](const FS3Object& LHS, const FS3Object& RHS) { return LHS.LastModified > RHS.LastModified; });
+
+		const int32 TocDownloadCount = FMath::Min(Objects.Num(), MaxTocDownloadCount);
+		UE_LOG(LogIas, Display, TEXT("Fetching %d latest TOC file(s) ..."), TocDownloadCount);
+		for (int32 Idx = 0; Idx < TocDownloadCount; ++Idx)
+		{
+			const FS3Object& TocInfo = Objects[Idx];
 			if (TocInfo.Key.EndsWith(TEXT("iochunktoc")) == false)
 			{
 				continue;
 			}
 
-			UE_LOG(LogIas, Display, TEXT("Fetching TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key);
+			UE_LOG(LogIas, Display, TEXT("Fetching TOC %d/%d '%s/%s/%s', Size=%llu, LastModified=%s"), Idx + 1, TocDownloadCount, *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key, TocInfo.Size, *TocInfo.LastModifiedText);
 			FS3GetObjectResponse TocResponse = Client.GetObject(FS3GetObjectRequest
 			{
 				UploadParams.Bucket,
@@ -885,6 +939,8 @@ static FCommand UploadCommand(
 		TArgument<bool>(TEXT("-PerContainerTocs"),		TEXT("Whether to generate TOC's for each container file(s)")),
 		TArgument<bool>(TEXT("-IgnoreContainerFlags"),	TEXT("Whether to ignore the OnDemand container flag")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),	TEXT("Number of simultaneous uploads")),
+		TArgument<int32>(TEXT("-MaxTocListCount"),		TEXT("Maximum number of TOC file(s) to list from the bucket")),
+		TArgument<int32>(TEXT("-MaxTocDownloadCount"),	TEXT("Maximum number of TOC file(s) to download")),
 		S3Arguments,
 	}
 );
