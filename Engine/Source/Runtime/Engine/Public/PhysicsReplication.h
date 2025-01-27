@@ -97,27 +97,24 @@ struct FPhysicsReplicationAsyncInput : public Chaos::FSimCallbackInput
 struct FReplicatedPhysicsTargetAsync
 {
 	FReplicatedPhysicsTargetAsync()
-		: AccumulatedErrorSeconds(0.0f)
+		: TargetState()
+		, AccumulatedErrorSeconds(0.0f)
 		, TickCount(0)
 		, ServerFrame(INDEX_NONE)
+		, FrameOffset(0)
 		, ReceiveFrame(INDEX_NONE)
 		, ReceiveInterval(5)
 		, AverageReceiveInterval(5.0f)
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		, PrevServerFrame(INDEX_NONE)
-		, bWaiting(false)
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, RepMode(EPhysicsReplicationMode::Default)
+		, RepModeOverride(EPhysicsReplicationMode::Default)
+		, PrevPosTarget()
+		, PrevRotTarget()
+		, PrevPos()
+		, PrevLinVel()
 		, AccumulatedSleepSeconds(0.0f)
 		, bAllowTargetAltering(false)
 		, WaitForServerFrame(INDEX_NONE)
 	{ }
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	~FReplicatedPhysicsTargetAsync() = default;
-	FReplicatedPhysicsTargetAsync(const FReplicatedPhysicsTargetAsync&) = default;
-	FReplicatedPhysicsTargetAsync(FReplicatedPhysicsTargetAsync&&) = default;
-	FReplicatedPhysicsTargetAsync& operator=(const FReplicatedPhysicsTargetAsync&) = default;
-	FReplicatedPhysicsTargetAsync& operator=(FReplicatedPhysicsTargetAsync&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The target state replicated by server */
 	FRigidBodyState TargetState;
@@ -151,16 +148,6 @@ struct FReplicatedPhysicsTargetAsync
 	FVector PrevPos;
 	FVector PrevLinVel;
 
-	UE_DEPRECATED(5.4, "This property is deprecated. PrevServerFrame will no longer be cached.")
-	int32 PrevServerFrame;
-
-	UE_DEPRECATED(5.4, "This property is deprecated. PrevReceiveFrame will no longer be cached.")
-	int32 PrevReceiveFrame;
-
-	/** If this target is waiting for up-to-date data? */
-	UE_DEPRECATED(5.4, "This property is deprecated. Use IsWaiting() and SetWaiting() instead.")
-	bool bWaiting;
-
 	/** Accumulated seconds asleep */
 	float AccumulatedSleepSeconds;
 
@@ -172,7 +159,7 @@ struct FReplicatedPhysicsTargetAsync
 
 public:
 	/** Is this target waiting for up to date data? */
-	const bool IsWaiting() { return WaitForServerFrame > INDEX_NONE; } const
+	const bool IsWaiting() const { return WaitForServerFrame > INDEX_NONE; }
 
 	/** Set target to wait for data newer than @param InWaitForServerFrame and while waiting replicate via @param InRepModeOverride */
 	void SetWaiting(int32 InWaitForServerFrame, EPhysicsReplicationMode InRepModeOverride)
@@ -186,9 +173,6 @@ public:
 	{
 		RepModeOverride = RepMode;
 		WaitForServerFrame = InWaitForServerFrame;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bWaiting = IsWaiting();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Update waiting status and clear waiting if @param InServerFrame is newer than the frame we are waiting for */
@@ -314,8 +298,6 @@ public:
 	ENGINE_API virtual void Tick(float DeltaSeconds) override;
 
 	/** Sets the latest replicated target for a body instance */
-	UE_DEPRECATED(5.1, "SetReplicatedTarget now takes the ServerFrame.  Please update calls and overloads.")
-	virtual void SetReplicatedTarget(UPrimitiveComponent* Component, FName BoneName, const FRigidBodyState& ReplicatedTarget) { SetReplicatedTarget(Component, BoneName, ReplicatedTarget, 0); }
 	ENGINE_API virtual void SetReplicatedTarget(UPrimitiveComponent* Component, FName BoneName, const FRigidBodyState& ReplicatedTarget, int32 ServerFrame) override;
 private:
 	ENGINE_API void SetReplicatedTarget(Chaos::FConstPhysicsObjectHandle PhysicsObject, const FRigidBodyState& ReplicatedTarget, int32 ServerFrame, EPhysicsReplicationMode ReplicationMode = EPhysicsReplicationMode::Default);

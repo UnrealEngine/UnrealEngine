@@ -116,33 +116,11 @@ namespace UE::Gameplay::CVars
 
 namespace NetworkPhysicsCvars
 {
-		/* DEPRECATED 5.4 */
-		int32 NumRedundantCmds = 3;
-		FAutoConsoleVariableRef CVarNumRedundantCmds(TEXT("np2.NumRedundantCmds"), NumRedundantCmds, TEXT("(DEPRECATED 5.4, only part of the legacy physics frame offset logic) Number of redundant user cmds to send per frame"));
-
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		int32 EnableDebugRPC = 0;
 #else
 		int32 EnableDebugRPC = 1;
 #endif
-		/* DEPRECATED 5.4 */
-		FAutoConsoleVariableRef CVarEnableDebugRPC(TEXT("np2.EnableDebugRPC"), EnableDebugRPC, TEXT("(DEPRECATED 5.4, only part of the legacy physics frame offset logic) Sends extra debug information to clients about server side input buffering"));
-
-		/* DEPRECATED 5.4 */
-		int32 NetworkPhysicsPredictionFrameOffset = 4;
-		FAutoConsoleVariableRef CVarNetworkPhysicsPredictionFrameOffset(TEXT("np2.NetworkPhysicsPredictionFrameOffset"), NetworkPhysicsPredictionFrameOffset, TEXT("(DEPRECATED 5.4, use np2.PredictionAsyncFrameBuffer instead) Additional frame offset to be added to the local to server offset used by network prediction"));
-
-		/* DEPRECATED 5.5 */
-		int32 PredictionAsyncFrameBuffer = 3;
-		FAutoConsoleVariableRef CVarPredictionAsyncFrameBuffer(TEXT("np2.PredictionAsyncFrameBuffer"), PredictionAsyncFrameBuffer, TEXT("(DEPRECATED 5.5, Use np2.TickOffsetBufferTime instead) Additional frame offset to be added to the local to server offset used by network prediction"));
-
-		/* DEPRECATED 5.5 */
-		int32 TickOffsetUpdateInterval = 10;
-		FAutoConsoleVariableRef CVarTickOffsetUpdateInterval(TEXT("np2.TickOffsetUpdateInterval"), TickOffsetUpdateInterval, TEXT("(DEPRECATED 5.5, Use np2.TickOffsetUpdateIntervalTime instead) How many physics ticks to wait between each tick offset update. Lowest viable value = 1, which means update each tick. Deactivate physics offset updates by setting to 0 or negative value."));
-
-		/* DEPRECATED 5.5 */
-		int32 TickOffsetCorrectionLimit = 10;
-		FAutoConsoleVariableRef CVarTickOffsetCorrectionLimit(TEXT("np2.TickOffsetCorrectionLimit"), TickOffsetCorrectionLimit, TEXT("(DEPRECATED 5.5, Use np2.TickOffsetCorrectionSizeTimeLimit instead) If the client gets out of sync with physics ticks more than this limit, cut the losses and reset the offset."));
 
 	int32 TickOffsetUpdateIntervalTime = 100;
 	FAutoConsoleVariableRef CVarTickOffsetUpdateIntervalTime(TEXT("np2.TickOffsetUpdateIntervalTime"), TickOffsetUpdateIntervalTime, TEXT("Value in milliseconds, default 100. How long time between syncing the tick offset between client and server. Deactivate syncing by setting value 0."));
@@ -204,11 +182,6 @@ struct FForceFeedbackEffectHistoryEntry
 
 APlayerController::APlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, InputBuffer_DEPRECATED(FInputCmdBuffer())
-	, ClientFrameInfo_DEPRECATED(FClientFrameInfo())
-	, ServerFrameInfo_DEPRECATED(FServerFrameInfo())
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	NetPriority = 3.0f;
 	CheatClass = UCheatManager::StaticClass();
@@ -1735,34 +1708,6 @@ void APlayerController::ClientSetCameraFade_Implementation(bool bEnableFading, F
 
 void APlayerController::SendClientAdjustment()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ServerFrameInfo_DEPRECATED.LastProcessedInputFrame != INDEX_NONE && ServerFrameInfo_DEPRECATED.LastProcessedInputFrame != ServerFrameInfo_DEPRECATED.LastSentLocalFrame)
-	{
-		ServerFrameInfo_DEPRECATED.LastSentLocalFrame = ServerFrameInfo_DEPRECATED.LastProcessedInputFrame;
-		ClientRecvServerAckFrame(ServerFrameInfo_DEPRECATED.LastProcessedInputFrame, ServerFrameInfo_DEPRECATED.LastLocalFrame, ServerFrameInfo_DEPRECATED.QuantizedTimeDilation);
-		
-		if (NetworkPhysicsCvars::EnableDebugRPC)
-		{
-			ClientRecvServerAckFrameDebug(InputBuffer_DEPRECATED.HeadFrame() - ServerFrameInfo_DEPRECATED.LastProcessedInputFrame, ServerFrameInfo_DEPRECATED.TargetNumBufferedCmds);
-		}
-	}
-
-	if (UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction)
-	{
-		if (ServerLatestTimestampToCorrect_DEPRECATED.ServerFrame != INDEX_NONE)
-		{
-			ClientCorrectionAsyncPhysicsTimestamp(ServerLatestTimestampToCorrect_DEPRECATED);
-			ServerLatestTimestampToCorrect_DEPRECATED.ServerFrame = INDEX_NONE;
-		}
-
-		if (AcknowledgedPawn != GetPawn() && !GetSpectatorPawn())
-		{
-			return;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-
 	// Server sends updates.
 	// Note: we do this for both the pawn and spectator in case an implementation has a networked spectator.
 	APawn* RemotePawn = GetPawnOrSpectator();
@@ -1774,70 +1719,6 @@ void APlayerController::SendClientAdjustment()
 			NetworkPredictionInterface->SendClientAdjustment();
 		}
 	}
-}
-
-void APlayerController::PushClientInput(int32 InRecvClientInputFrame, TArray<uint8>& Data)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	InputBuffer_DEPRECATED.Write(InRecvClientInputFrame) = MoveTemp(Data);
-	
-	// Do the RPC right here, including the redundant send. This should probably be time based and managed somewhere else like in Tick eventually
-	for (int32 Frame = FMath::Max(1, InRecvClientInputFrame - NetworkPhysicsCvars::NumRedundantCmds + 1); Frame <= InRecvClientInputFrame; ++Frame)
-	{
-		ServerRecvClientInputFrame(Frame, InputBuffer_DEPRECATED.Get(Frame));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void APlayerController::ServerRecvClientInputFrame_Implementation(int32 InRecvClientInputFrame, const TArray<uint8>& Data)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InRecvClientInputFrame < 0)
-	{
-		return;
-	}
-	
-	int32 ClampDroppedFrames = 30; // Temporary clamp to guard the for-loop from locking the thread on large discrepancies, function is deprecated and will get removed in UE 5.6
-	for (int32 DroppedFrame = InputBuffer_DEPRECATED.HeadFrame() + 1; DroppedFrame < InRecvClientInputFrame && DroppedFrame > 0; ++DroppedFrame)
-	{
-		UE_LOG(LogPlayerController, Warning, TEXT("ClientInput Gap in frames (Dropped). %s [%s]. DroppedFrame: %d. RecvFrame: %d. LastProcessInputFrame: %d"), *GetName(), PlayerState ? *PlayerState->GetPlayerName() : TEXT("???"), DroppedFrame, InRecvClientInputFrame, ServerFrameInfo_DEPRECATED.LastProcessedInputFrame);
-		//ServerFrameInfo.LastProcessedInputFrame++; // Ehh lets try this for now
-		InputBuffer_DEPRECATED.Write(DroppedFrame) = InputBuffer_DEPRECATED.Get(DroppedFrame - 1);
-	
-		if (--ClampDroppedFrames <= 0)
-		{
-			UE_LOG(LogPlayerController, Warning, TEXT("ClientInput Gap in frames (Dropped) reached max dropped frames, leaving a gap in the InputBuffer."));
-			break;
-		}
-	}
-	
-	InputBuffer_DEPRECATED.Write(InRecvClientInputFrame) = MoveTemp(const_cast<TArray<uint8>&>(Data));
-	
-	if (ServerFrameInfo_DEPRECATED.LastProcessedInputFrame < InputBuffer_DEPRECATED.TailFrame())
-	{
-		// At this point, things are pretty bad and we are going to drop commands. 
-		// We still need guards client side to not send too many commands
-		UE_LOG(LogPlayerController, Warning, TEXT("ClientInput buffer overflow. %s [%s]. RecvFrame: %d. LastProcessInputFrame: %d."), *GetName(), PlayerState ? *PlayerState->GetPlayerName() : TEXT("???"), InRecvClientInputFrame, ServerFrameInfo_DEPRECATED.LastProcessedInputFrame);
-		ServerFrameInfo_DEPRECATED.LastProcessedInputFrame = (InputBuffer_DEPRECATED.TailFrame() + InputBuffer_DEPRECATED.HeadFrame()) / 2;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void APlayerController::ClientRecvServerAckFrame_Implementation(int32 LastProcessedInputFrame, int32 RecvServerFrameNumber, int8 TimeDilation)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ClientFrameInfo_DEPRECATED.LastRecvServerFrame = RecvServerFrameNumber;
-	ClientFrameInfo_DEPRECATED.LastProcessedInputFrame = LastProcessedInputFrame;
-	ClientFrameInfo_DEPRECATED.QuantizedTimeDilation = TimeDilation;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void APlayerController::ClientRecvServerAckFrameDebug_Implementation(uint8 NumBuffered, float TargetNumBufferedCmds)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ClientFrameInfo_DEPRECATED.LastRecvInputFrame = ClientFrameInfo_DEPRECATED.LastProcessedInputFrame + NumBuffered;
-	ClientFrameInfo_DEPRECATED.TargetNumBufferedCmds = TargetNumBufferedCmds;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /// @cond DOXYGEN_WARNINGS
@@ -6253,22 +6134,6 @@ void APlayerController::ExecuteAsyncPhysicsCommand(const FAsyncPhysicsTimestamp&
 	}
 }
 
-FAsyncPhysicsTimestamp APlayerController::GetAsyncPhysicsTimestamp(float DeltaSeconds)
-{
-	using namespace Chaos;
-
-	FAsyncPhysicsTimestamp Timestamp = GetPhysicsTimestamp(DeltaSeconds);
-	
-	// Handle deprecated flow using LocalToServerAsyncPhysicsTickOffset_DEPRECATED
-	if (Timestamp.IsValid() && IsLocalController())
-	{
-		Timestamp.ServerFrame -= NetworkPhysicsTickOffset;
-		Timestamp.ServerFrame += LocalToServerAsyncPhysicsTickOffset_DEPRECATED;
-	}
-
-	return Timestamp;
-}
-
 FAsyncPhysicsTimestamp APlayerController::GetPhysicsTimestamp(float DeltaSeconds)
 {
 	using namespace Chaos;
@@ -6318,14 +6183,6 @@ void APlayerController::UpdateServerAsyncPhysicsTickOffset()
 void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAsyncPhysicsTimestamp Timestamp)
 {
 	ensure(UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Only cache the most up to date timestamp based on LocalFrame
-	if (Timestamp.LocalFrame > ServerPendingTimestamp_DEPRECATED.LocalFrame)
-	{
-		ServerPendingTimestamp_DEPRECATED = Timestamp;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Get the fixed timestep from project settings
 	float AsyncFixedTimeStepSize = UPhysicsSettings::Get()->AsyncFixedTimeStepSize;
@@ -6399,43 +6256,6 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 	
 }
 
-void APlayerController::ClientCorrectionAsyncPhysicsTimestamp_Implementation(FAsyncPhysicsTimestamp Timestamp)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	//This tells the client that a timestamp it sent out was wrong (for example we ran locally on step 5 and expected server to run on step 10, but it actually ran on step 11).
-	//The error can only be later. That is, it can never be that we expect to run on server step 10 but actually ran on sever step 9
-	//Once a timestamp has been corrected, any earlier timestamps can be ignored (these can be out of order because of networking)
-	if (Timestamp.ServerFrame <= ClientLatestCorrectedOffsetServerStep_DEPRECATED)
-	{
-		//already corrected after this so do nothing
-		return;
-	}
-	ClientLatestCorrectedOffsetServerStep_DEPRECATED = Timestamp.ServerFrame;
-
-	if (UWorld* World = GetWorld())
-	{
-		if (FPhysScene* PhysScene = World->GetPhysicsScene())
-		{
-			if (PhysScene->GetSolver()->GetEvolution()->IsResimming())
-			{
-				return;
-			}
-		}
-	}
-
-	FAsyncPhysicsTimestamp CurrentTimestamp = GetAsyncPhysicsTimestamp();
-	// We need to avoid changing this offset as much as possible since it will invalidate histories and will trigger resim
-	// To deal with that we compute a safe margin based on a user cvar + half the RTT
-	// This margin will only be applied the first time we will compute the offset 
-	const int32 FrameOffset = LocalToServerAsyncPhysicsTickOffset_DEPRECATED == 0 ? (NetworkPhysicsCvars::NetworkPhysicsPredictionFrameOffset + (CurrentTimestamp.LocalFrame - Timestamp.LocalFrame) / 2) : 0;
-
-	const int32 NewOffset = FMath::Max(LocalToServerAsyncPhysicsTickOffset_DEPRECATED, Timestamp.ServerFrame - Timestamp.LocalFrame + FrameOffset); //The new offset as reported by the server
-	LocalToServerAsyncPhysicsTickOffset_DEPRECATED = NewOffset;
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsyncPhysicsTimestamp Timestamp)
 {
 	ensure(UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction);
@@ -6456,21 +6276,6 @@ void APlayerController::ClientAckTimeDilation_Implementation(float TimeDilation,
 	{
 		World->GetPhysicsScene()->SetNetworkDeltaTimeScale(TimeDilation);
 	}
-}
-
-void APlayerController::UpdateServerTimestampToCorrect()
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// If the client has not sent the correct estimate of which server frame its local frame would correspond to, send back which server frame that local frame actually corresponded to
-	const FAsyncPhysicsTimestamp ActualTimestamp = GetAsyncPhysicsTimestamp();
-
-	if (ServerPendingTimestamp_DEPRECATED.ServerFrame != INDEX_NONE && ServerPendingTimestamp_DEPRECATED.ServerFrame != ActualTimestamp.ServerFrame)
-	{
-		ServerLatestTimestampToCorrect_DEPRECATED.ServerFrame = ActualTimestamp.ServerFrame;
-		ServerLatestTimestampToCorrect_DEPRECATED.LocalFrame = ServerPendingTimestamp_DEPRECATED.LocalFrame;
-		ServerPendingTimestamp_DEPRECATED.ServerFrame = INDEX_NONE;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE

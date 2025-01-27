@@ -1113,10 +1113,6 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		}
 
 		// Update target from input and reset properties
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Target->PrevServerFrame = Target->bWaiting ? Input.ServerFrame : Target->ServerFrame; // DEPRECATED UE5.4
-		Target->PrevReceiveFrame = (Target->ReceiveFrame == INDEX_NONE) ? (RigidsSolver->GetCurrentFrame() - 1) : Target->ReceiveFrame; // DEPRECATED UE5.4
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Target->ServerFrame = Input.ServerFrame;
 		Target->ReceiveFrame = CurrentFrame;
 		Target->TargetState = Input.TargetState;

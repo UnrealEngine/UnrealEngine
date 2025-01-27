@@ -214,9 +214,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			{
 				FrameData = Super::DataHistory[CopyIndex];
 				FrameData.ServerFrame = FrameData.LocalFrame + FrameOffset;
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Change to RecordData() in UE 5.6 and remove deprecation pragma
-				Copy->RecordDatas(CopyFrame, &FrameData);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				Copy->RecordData(CopyFrame, &FrameData);
 			}
 		}
 
@@ -245,9 +243,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 						RewindFrame = FrameData.LocalFrame;
 					}
 
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Change to RecordData() in UE 5.6 and remove deprecation pragma
-					Super::RecordDatas(FrameData.LocalFrame, &FrameData);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					Super::RecordData(FrameData.LocalFrame, &FrameData);
 				}
 			}
 		}
@@ -550,14 +546,6 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 		RewindableCallbackObjects.Remove(SimCallbackObject);
 	}
 
-	// Update client player on GT
-	UE_DEPRECATED(5.4, "Physics frame offset is handled by the PlayerController automatically, it's recommended to use APlayerController::GetAsyncPhysicsTimestamp() to get the ServerFrame and LocalFrame on both client and server. Also disable the deprecated flow by setting p.net.CmdOffsetEnabled = 0")
-	void UpdateClientPlayer_External(int32 PhysicsStep);
-
-	// Update server player on GT
-	UE_DEPRECATED(5.4, "Physics frame offset is handled by the PlayerController automatically, it's recommended to use APlayerController::GetAsyncPhysicsTimestamp() to get the ServerFrame and LocalFrame on both client and server. Also disable the deprecated flow by setting p.net.CmdOffsetEnabled = 0")
-	void UpdateServerPlayer_External(int32 PhysicsStep);
-
 	// World owning that callback
 	UWorld* World = nullptr;
 
@@ -665,20 +653,10 @@ struct FNetworkPhysicsData
 	}
 
 	// Apply the data onto the network physics component
-	virtual void ApplyData(UActorComponent* NetworkComponent) const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Remove deprecation pragma and deprecated function call in UE 5.6
-		ApplyDatas(NetworkComponent);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	virtual void ApplyData(UActorComponent* NetworkComponent) const { }
 
 	// Build the data from the network physics component
-	virtual void BuildData(const UActorComponent* NetworkComponent)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Remove deprecation pragma and deprecated function call in UE 5.6
-		BuildDatas(NetworkComponent);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	virtual void BuildData(const UActorComponent* NetworkComponent) { }
 	
 	/** Define how to interpolate between two data points if we have a gap between known data.
 	* @param MinData is data from a previous frame.
@@ -713,13 +691,6 @@ struct FNetworkPhysicsData
 	* or the equivalent settings overridden on the actor via UNetworkPhysicsSettingsComponent. 
 	*/
 	virtual bool CompareData(const FNetworkPhysicsData& PredictedData) { return true; }
-
-	UE_DEPRECATED(5.4, "Deprecated, use ApplyData instead")
-	virtual void ApplyDatas(UActorComponent* NetworkComponent) const { }
-	UE_DEPRECATED(5.4, "Deprecated, use BuildData instead")
-	virtual void BuildDatas(const UActorComponent* NetworkComponent) { }
-	UE_DEPRECATED(5.4, "Deprecated, use InterpolateData instead")
-	virtual void InterpolateDatas(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) { InterpolateData(MinData, MaxData); }
 	
 	/** Return string with custom debug data */
 	virtual const FString DebugData() { return FString(" - DebugData() not implemented - "); }
@@ -730,22 +701,6 @@ struct FNetworkPhysicsData
 	}
 
 	friend UNetworkPhysicsComponent;
-};
-
-USTRUCT()
-struct UE_DEPRECATED(5.4, "Deprecated, use FNetworkPhysicsData instead") FNetworkPhysicsDatas : public FNetworkPhysicsData
-{
-	GENERATED_USTRUCT_BODY()
-	virtual ~FNetworkPhysicsDatas() = default;
-
-	void SerializeFrames(FArchive & Ar) { FNetworkPhysicsData::SerializeFrames(Ar); }
-	
-	UE_DEPRECATED(5.4, "FNetworkPhysicsDatas is deprecated, use FNetworkPhysicsData instead. InterpolateDatas is also changed from a Static Polymorphic function to a Dynamic Polymorphic virtual function named InterpolateData().")
-	virtual void InterpolateDatas(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override
-	{
-		ensureMsgf(false, TEXT("FNetworkPhysicsDatas is deprecated from UE 5.4, use FNetworkPhysicsData instead where InterpolateDatas() has changed from a Static Polymorphic function to a Dynamic Polymorphic virtual function named InterpolateData()."));
-		FNetworkPhysicsData::InterpolateData(MinData, MaxData);
-	}
 };
 
 /** Base for helper, to create data and data history */
@@ -1015,51 +970,13 @@ private:
 
 	/** ----- Deprecated API ----- */
 public:
-	UE_DEPRECATED(5.4, "Deprecated, use ServerReceiveInputData instead")
-		UFUNCTION(Server, unreliable, meta = (DeprecatedFunction, DeprecationMessage = "ServerReceiveInputsDatas has been deprecated. Use ServerReceiveInputData instead."))
-		ENGINE_API void ServerReceiveInputsDatas(const FNetworkPhysicsRewindDataInputProxy& ClientInputs);
-
 	// Replicate input data 
 	UE_DEPRECATED(5.5, "Deprecated, inputs are sent from PT marshaled data and can't be manually triggered on GT.")
 		ENGINE_API void SendInputData() {}
 
-	UE_DEPRECATED(5.4, "Deprecated, use SendInputData() instead")
-		ENGINE_API void SendLocalInputsDatas()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			SendInputData();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	// Replicate state data
 	UE_DEPRECATED(5.5, "Deprecated, states are sent from PT marshaled data and can't be manually triggered on GT.")
 		ENGINE_API void SendStateData() {}
-
-	UE_DEPRECATED(5.4, "Deprecated, use SendStateData() instead")
-		ENGINE_API void SendLocalStatesDatas()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			SendStateData();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	// Delegate linked to the physics rewind callback to send record local inputs/states
-	UE_DEPRECATED(5.5, "Deprecated, Logic moved to async flow through FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal instead")
-		ENGINE_API void OnPreProcessInputsInternal(const int32 PhysicsStep) {};
-
-	// Delegate linked to the physics rewind callback to send record local inputs/states
-	UE_DEPRECATED(5.5, "Deprecated, Logic moved to async flow through FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal instead")
-		ENGINE_API void OnPostProcessInputsInternal(const int32 PhysicsStep) {};
-
-	// Correct the player controller Server to local offset based on the received replicated states
-	UE_DEPRECATED(5.4, "Physics frame offset is handled by the PlayerController automatically, it's recommended to use APlayerController::GetAsyncPhysicsTimestamp() to get the ServerFrame and LocalFrame on both client and server. Also disable the deprecated flow by setting p.net.CmdOffsetEnabled = 0")
-		ENGINE_API void CorrectServerToLocalOffset(const int32 LocalToServerOffset);
-
-	UE_DEPRECATED(5.4, "Deprecated, use RemoveDataHistory() instead")
-		ENGINE_API void RemoveDatasHistory() { RemoveDataHistory(); }
-
-	UE_DEPRECATED(5.4, "Deprecated, use AddDataHistory() instead")
-		ENGINE_API void AddDatasHistory() { AddDataHistory(); }
 
 	// Enable RewindData history caching and return the history size
 	UE_DEPRECATED(5.5, "Deprecated, don't setup rewind data from GameThread")
@@ -1068,32 +985,8 @@ public:
 	UE_DEPRECATED(5.5, "Deprecated, use GetStateHistory_Internal() or GetStateHistory_External() instead")
 		TSharedPtr<Chaos::FBaseRewindHistory>& GetStateHistory() { return GetStateHistory_Internal(); }
 
-	UE_DEPRECATED(5.4, "Deprecated, use GetStateHistory() instead")
-		TSharedPtr<Chaos::FBaseRewindHistory>& GetStatesHistory()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetStateHistory();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	UE_DEPRECATED(5.5, "Deprecated, use GetInputHistory_Internal() or GetInputHistory_External() instead")
 		TSharedPtr<Chaos::FBaseRewindHistory>& GetInputHistory() { return GetInputHistory_Internal(); }
-	
-	UE_DEPRECATED(5.4, "Deprecated, use GetInputHistory() instead")
-		TSharedPtr<Chaos::FBaseRewindHistory>& GetInputsHistory()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetInputHistory();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	// Check if the player controller exists and is local
-	UE_DEPRECATED(5.4, "Deprecated, use IsLocallyControlled() which takes both local player controlled and local relayed inputs into account.")
-		ENGINE_API bool HasLocalController() const;
-
-	template<typename PhysicsTraits>
-	UE_DEPRECATED(5.4, "Deprecated, use CreateDataHistory() instead")
-		void CreateDatasHistory(UActorComponent* HistoryComponent);
 
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
 	UE_DEPRECATED(5.5, "Deprecated, use FAsyncNetworkPhysicsComponent::GetCurrentInputDecay instead.")
@@ -1107,13 +1000,6 @@ private:
 		uint16 InputsToNetworkRemote = 2;
 #endif
 };
-
-/** DEPRECATED UE 5.4 */
-template<typename PhysicsTraits>
-FORCEINLINE void UNetworkPhysicsComponent::CreateDatasHistory(UActorComponent* HistoryComponent)
-{
-	CreateDataHistory<PhysicsTraits>(HistoryComponent);
-}
 
 template<typename PhysicsTraits>
 FORCEINLINE void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* HistoryComponent)

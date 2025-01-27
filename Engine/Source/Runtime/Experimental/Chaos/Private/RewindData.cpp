@@ -69,23 +69,6 @@ bool SimWritablePropsMayChange(const TGeometryParticleHandle<FReal,3>& Handle)
 	return ObjectState == EObjectStateType::Dynamic || ObjectState == EObjectStateType::Sleeping;
 }
 
-/* Deprecated UE5.4 */
-bool FGeometryParticleStateBase::IsResimFrameValid(const FGeometryParticleHandle& Handle, const FFrameAndPhase FrameAndPhase) const
-{
-	if (FPBDRigidsSolver* RigidSolver = Handle.PhysicsProxy()->GetSolver<FPBDRigidsSolver>())
-	{
-		if (RigidSolver->GetEvolution() && RigidSolver->GetEvolution()->IsResimming())
-		{
-			const int32 ResimFrame = RigidSolver->GetEvolution()->GetIslandManager().GetParticleResimFrame(&Handle);
-			if (ResimFrame != INDEX_NONE /*&& ResimFrame <= FrameAndPhase.Frame*/)
-			{
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
 template <bool bSkipDynamics>
 bool FGeometryParticleStateBase::IsInSync(const FGeometryParticleHandle& Handle, const FFrameAndPhase FrameAndPhase, const FDirtyPropertiesPool& Pool) const
 {
@@ -193,7 +176,9 @@ void FRewindData::ApplyInputs(const int32 ApplyFrame, const bool bResetSolver)
 	{
 		if (InputHistory.IsValid())
 		{
-			InputHistory.Pin().Get()->ApplyInputs(ApplyFrame, bResetSolver);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				InputHistory.Pin().Get()->ApplyInputs(ApplyFrame, bResetSolver);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
@@ -203,14 +188,18 @@ void FRewindData::RewindStates(const int32 RewindFrame, const bool bResetSolver)
 	{
 		if (StateHistory.IsValid())
 		{
-			StateHistory.Pin().Get()->RewindStates(RewindFrame, bResetSolver);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				StateHistory.Pin().Get()->RewindStates(RewindFrame, bResetSolver);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
 
 void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RewindStates(Frame, bResetSimulation);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	EnsureIsInPhysicsThreadContext();
 
@@ -1328,9 +1317,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		{
 			for (TWeakPtr<FBaseRewindHistory>& InputHistory : InputHistories)
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Change to HasValidData() in UE 5.6 and remove deprecation pragma
-				if (InputHistory.IsValid() && !InputHistory.Pin().Get()->HasValidDatas(ValidFrame))
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				if (InputHistory.IsValid() && !InputHistory.Pin().Get()->HasValidData(ValidFrame))
 				{
 					bHasTargetHistory = false;
 					break;
@@ -1342,9 +1329,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		{
 			for (TWeakPtr<FBaseRewindHistory>& StateHistory : StateHistories)
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Change to HasValidData() in UE 5.6 and remove deprecation pragma
-				if (StateHistory.IsValid() && !StateHistory.Pin().Get()->HasValidDatas(ValidFrame))
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				if (StateHistory.IsValid() && !StateHistory.Pin().Get()->HasValidData(ValidFrame))
 				{
 					bHasTargetHistory = false;
 					break;

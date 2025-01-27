@@ -143,7 +143,6 @@ namespace Chaos
 	{
 		FullResim = 0,	//fully re-run simulation and keep results (any forces must be applied again)
 		//ResimWithPrevForces, //use previous forces and keep results (UNIMPLEMENTED)
-		ResimAsSlave UE_DEPRECATED(5.1, "EResimType::ResimAsSlave is deprecated, please use EResimType::ResimAsFollower") = 1,
 		ResimAsFollower = 1 //use previous forces and snap to previous results regardless of variation - used to push other objects away
 		//ResimAsKinematic //treat as kinematic (UNIMPLEMENTED)
 	};

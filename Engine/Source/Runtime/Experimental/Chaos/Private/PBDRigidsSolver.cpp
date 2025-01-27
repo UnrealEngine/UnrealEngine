@@ -462,7 +462,9 @@ namespace Chaos
 
 			if (FRewindData* RewindData = MSolver->GetRewindData())
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				RewindData->ApplyInputs(MSolver->GetCurrentFrame(), MSolver->GetEvolution()->IsResetting());
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			MSolver->ApplyCallbacks_Internal();
