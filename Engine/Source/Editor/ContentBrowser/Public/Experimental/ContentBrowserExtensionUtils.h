@@ -21,4 +21,7 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 
 	// Set a custom color for the given folder path
 	CONTENTBROWSER_API void SetFolderColor(const FName& FolderPath, const FLinearColor& FolderColor);
+
+	// Returns if this folder has been marked as a favorite folder
+	CONTENTBROWSER_API bool IsFolderFavorite(const FString& FolderPath);
 }

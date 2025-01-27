@@ -502,6 +502,9 @@ public:
 	/** True if we have thumbnails that are pending update */
 	bool HasThumbnailsPendingUpdate() const;
 
+	/** True if we have deferred item to create */
+	bool HasDeferredItemToCreate() const;
+
 	/** Get the underlying sort manager */
 	TWeakPtr<FAssetViewSortManager> GetSortManager() const;
 

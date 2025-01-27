@@ -2403,6 +2403,11 @@ bool SAssetView::HasThumbnailsPendingUpdate() const
 	return bPendingUpdateThumbnails;
 }
 
+bool SAssetView::HasDeferredItemToCreate() const
+{
+	return DeferredItemToCreate.IsValid();
+}
+
 void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 {
 	const double ProcessItemsPendingFilterStartTime = FPlatformTime::Seconds();

@@ -260,6 +260,9 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	/** Toggles the favorite status of an array of folders*/
+	void ToggleFolderFavorite(const TArray<FString>& FolderPaths);
+
 private:
 	class FCollectionSource;
 
@@ -594,9 +597,6 @@ private:
 
 	/** Set favorite status of an array of folders unless they're already favorited */
 	void AddFolderFavorite(const TArray<FString>& FolderPaths);
-
-	/** Toggles the favorite status of an array of folders*/
-	void ToggleFolderFavorite(const TArray<FString>& FolderPaths);
 
 	/** Save the favorite paths to settings and optionally select and show the paths passed in */
 	void SaveAndShowNewFolderFavorites(const TArray<FString>& FolderPaths);

@@ -1446,4 +1446,17 @@ void FContentBrowserSingleton::SetSearchText(const FText& NewText)
 	}
 }
 
+void FContentBrowserSingleton::ToggleFolderFavorite(const TArray<FString>& FolderPaths)
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		PrimaryContentBrowser.Pin()->ToggleFolderFavorite(FolderPaths);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

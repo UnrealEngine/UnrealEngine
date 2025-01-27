@@ -808,4 +808,7 @@ public:
 
 	/** Sets the AssetSearchBox text */
 	virtual void SetSearchText(const FText& NewText) = 0;
+
+	/** Toggle the Favorite status of the given folder list */
+	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) = 0;
 };

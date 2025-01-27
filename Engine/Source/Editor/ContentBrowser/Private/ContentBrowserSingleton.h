@@ -123,6 +123,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel) override;
 	virtual bool IsAssetViewDoneFiltering() override;
 	virtual void SetSearchText(const FText& NewText) override;
+	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) override;
 
 	/** Broadcast that the favorites have changed. */
 	void BroadcastFavoritesChanged() const;
