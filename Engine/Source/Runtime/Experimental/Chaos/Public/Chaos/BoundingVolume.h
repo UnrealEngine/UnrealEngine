@@ -302,7 +302,7 @@ public:
 		check(false);
 	}
 
-	inline void RecomputeBounds()
+	inline void RecomputeBounds(bool bDynamicTree)
 	{
 	}
 
