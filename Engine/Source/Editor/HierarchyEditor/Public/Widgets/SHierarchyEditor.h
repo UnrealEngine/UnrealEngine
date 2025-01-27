@@ -81,7 +81,7 @@ private:
 	mutable bool bDraggedOn = false;
 };
 
-class HIERARCHYEDITOR_API SHierarchyEditor : public SCompoundWidget, public FNotifyHook
+class HIERARCHYEDITOR_API SHierarchyEditor : public SCompoundWidget, public FGCObject, public FNotifyHook
 {
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateRowContentWidget, TSharedRef<FHierarchyElementViewModel> HierarchyElement);
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateCustomDetailsPanelNameWidget, TSharedPtr<FHierarchyElementViewModel> HierarchyElement);
@@ -209,6 +209,9 @@ private:
 	void OnRootDragLeave(const FDragDropEvent& DragDropEvent) const;
 	FSlateColor GetRootIconColor() const;
 
+	virtual FString GetReferencerName() const override; 
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 private:
 	TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel;
@@ -222,7 +225,7 @@ private:
 	mutable TWeakPtr<FHierarchyElementViewModel> SelectedDetailsPanelItemViewModel;
 
 private:
-	TStrongObjectPtr<UHierarchyRoot> SourceRoot;
+	TObjectPtr<UHierarchyRoot> SourceRoot = nullptr;
 	TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel;
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> SourceTreeView;
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> HierarchyTreeView;

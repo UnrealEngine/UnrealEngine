@@ -483,8 +483,8 @@ void SHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UHierarchy
 		HierarchyViewModel->Initialize();
 	}
 	
-	SourceRoot.Reset(NewObject<UHierarchyRoot>(HierarchyViewModel->GetOuterForSourceRoot(), MakeUniqueObjectName(HierarchyViewModel->GetOuterForSourceRoot(), UHierarchyRoot::StaticClass()), RF_Transient));
-	TSharedPtr<FHierarchyElementViewModel> ViewModel = HierarchyViewModel->CreateViewModelForElement(SourceRoot.Get(), nullptr);
+	SourceRoot = NewObject<UHierarchyRoot>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UHierarchyRoot::StaticClass()));
+	TSharedPtr<FHierarchyElementViewModel> ViewModel = HierarchyViewModel->CreateViewModelForElement(SourceRoot, nullptr);
 	SourceRootViewModel = StaticCastSharedPtr<FHierarchyRootViewModel>(ViewModel);	
 	SourceRootViewModel->Initialize();
 	SourceRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateSP(this, &SHierarchyEditor::FilterForSourceSection));
@@ -793,7 +793,7 @@ SHierarchyEditor::~SHierarchyEditor()
 void SHierarchyEditor::RefreshSourceItems()
 {
 	SourceRoot->EmptyAllData();
-	HierarchyViewModel->PrepareSourceItems(SourceRoot.Get(), SourceRootViewModel);
+	HierarchyViewModel->PrepareSourceItems(SourceRoot, SourceRootViewModel);
 	SourceRootViewModel->SyncViewModelsToData();
 	RefreshSourceView(false);
 	RefreshSectionsView();
@@ -1713,6 +1713,16 @@ FSlateColor SHierarchyEditor::GetRootIconColor() const
 	}
 
 	return FLinearColor(0.2f, 0.2f, 0.2f, 0.5f);
+}
+
+FString SHierarchyEditor::GetReferencerName() const
+{
+	return TEXT(" Hierarchy");
+}
+
+void SHierarchyEditor::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(SourceRoot);
 }
 
 void SHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent,	FProperty* PropertyThatChanged)

@@ -108,8 +108,7 @@ void SNiagaraScriptInputPreviewPanel::Refresh()
 		// We construct a transient list of script parameters for all the leftover parameters
 		for(UNiagaraScriptVariable* LeftoverScriptVariable : AllInputScriptVariables)
 		{
-			// They need to have an outer that has the graph as the outer to properly function, so we create transient script parameters under the hierarchy root
-			UNiagaraHierarchyScriptParameter* LeftoverTransientScriptParameter = NewObject<UNiagaraHierarchyScriptParameter>(Root.Get(), NAME_None, RF_Transient);
+			UNiagaraHierarchyScriptParameter* LeftoverTransientScriptParameter = NewObject<UNiagaraHierarchyScriptParameter>();
 			LeftoverTransientScriptParameter->Initialize(*LeftoverScriptVariable);
 			TransientLeftoverParameters.Add(LeftoverTransientScriptParameter);
 		}
@@ -359,7 +358,7 @@ void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
 	}
 }
 
-void SNiagaraScriptInputPreviewPanel::OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData)
+void SNiagaraScriptInputPreviewPanel::OnParametersChanged(TOptional<UNiagaraGraph::FParametersChangedData> ParametersChangedData)
 {
 	Refresh();
 }
