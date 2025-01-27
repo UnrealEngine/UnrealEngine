@@ -24,7 +24,35 @@ void UCharacterMoverComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	OnPreSimulationTick.AddDynamic(this, &UCharacterMoverComponent::OnMoverPreSimulationTick);
+	OnHandlerSettingChanged();
+}
+
+bool UCharacterMoverComponent::GetHandleJump() const
+{
+	return bHandleJump;
+}
+
+void UCharacterMoverComponent::SetHandleJump(bool bInHandleJump)
+{
+	if (bHandleJump != bInHandleJump)
+	{
+		bHandleJump = bInHandleJump;
+		OnHandlerSettingChanged();
+	}
+}
+
+bool UCharacterMoverComponent::GetHandleStanceChanges() const
+{
+	return bHandleStanceChanges;
+}
+
+void UCharacterMoverComponent::SetHandleStanceChanges(bool bInHandleStanceChanges)
+{
+	if (bHandleStanceChanges != bInHandleStanceChanges)
+	{
+		bHandleStanceChanges = bInHandleStanceChanges;
+		OnHandlerSettingChanged();
+	}
 }
 
 bool UCharacterMoverComponent::IsCrouching() const
@@ -165,5 +193,19 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 		{
 			OnStanceChanged.Broadcast(OldActiveStance, NewActiveStance);
 		}
+	}
+}
+
+void UCharacterMoverComponent::OnHandlerSettingChanged()
+{
+	const bool bIsHandlingAnySettings = bHandleJump || bHandleStanceChanges;
+
+	if (bIsHandlingAnySettings)
+	{
+		OnPreSimulationTick.AddUniqueDynamic(this, &UCharacterMoverComponent::OnMoverPreSimulationTick);
+	}
+	else
+	{
+		OnPreSimulationTick.RemoveDynamic(this, &UCharacterMoverComponent::OnMoverPreSimulationTick);
 	}
 }

@@ -7,7 +7,7 @@
 #include "CharacterMoverComponent.generated.h"
 
 /**
- * Fires when a stance is changed
+ * Fires when a stance is changed, if stance handling is enabled (see @SetHandleStanceChanges)
  * Note: If a stance was just Activated it will fire with an invalid OldStance
  *		 If a stance was just Deactivated it will fire with an invalid NewStance
  */
@@ -23,14 +23,23 @@ public:
 	UCharacterMoverComponent();
 	
 	virtual void BeginPlay() override;
-	
-	// Whether this component should directly handle jumping or not 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Character")
-	bool bHandleJump = true;
 
-	// Whether this component should directly handle stance changes, including crouching input
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Character")
-	bool bHandleStanceChanges = true;
+
+	// Returns whether this component is tasked with handling jump input or not
+	UFUNCTION(BlueprintGetter)
+	bool GetHandleJump() const;
+
+	// If true, this component will handle default character inputs for jumping
+	UFUNCTION(BlueprintSetter)
+	void SetHandleJump(bool bInHandleJump);
+
+	// Returns whether this component is tasked with handling character stance changes, including crouching
+	UFUNCTION(BlueprintGetter)
+	bool GetHandleStanceChanges() const;
+
+	// If true, this component will process stancing changes and crouching inputs
+	UFUNCTION(BlueprintSetter)
+	void SetHandleStanceChanges(bool bInHandleStanceChanges);
 
 	/** Returns true if currently crouching */ 
 	UFUNCTION(BlueprintCallable, Category = Mover)
@@ -88,10 +97,20 @@ protected:
 	UFUNCTION()
 	virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd);
 	
+	virtual void OnHandlerSettingChanged();
+
 	// ID used to keep track of the modifier responsible for crouching
 	FMovementModifierHandle StanceModifierHandle;
 
 	/** If true, try to crouch (or keep crouching) on next update. If false, try to stop crouching on next update. */
-	UPROPERTY(Category = "Mover|Crouch", VisibleInstanceOnly, BlueprintReadOnly)
-	bool bWantsToCrouch;
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Mover|Crouch")
+	uint8 bWantsToCrouch : 1 = 0;
+
+	// Whether this component should directly handle jumping or not 
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetHandleJump, BlueprintSetter = SetHandleJump, Category = "Mover|Character")
+	uint8 bHandleJump : 1 = 1;
+
+	// Whether this component should directly handle stance changes, including crouching input
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetHandleStanceChanges, BlueprintSetter = SetHandleStanceChanges, Category = "Mover|Character")
+	uint8 bHandleStanceChanges : 1 = 1;
 };
