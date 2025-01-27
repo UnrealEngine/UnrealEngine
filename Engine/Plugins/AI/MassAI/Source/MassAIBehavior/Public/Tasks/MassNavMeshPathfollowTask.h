@@ -36,6 +36,10 @@ struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTaskInstanceData
 	/** Amount to offset corridor sides from navmesh borders. Used to keep movement away for navmesh borders. */
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	float OffsetFromBoundaries = 10.f;
+
+	/** Distance from the end of path used to confirm that the destination is reached. */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	float EndDistanceThreshold = 20.f;
 };
 
 /** Finds a path to TargetLocation, requests a short path, starts a move action and follow the path by updating the short path when needed. */ 

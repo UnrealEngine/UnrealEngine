@@ -50,6 +50,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 	void Reset()
 	{
 		ProgressDistance = 0.f;
+		EndReachedDistance = 20.f;
 		NumPoints = 0;
 		EndOfPathIntent = EMassMovementAction::Stand;
 		bPartialResult = false;
@@ -63,13 +64,16 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 	}
 
 	/** Fill Points from Corridor. */
-	bool RequestShortPath(const TSharedPtr<FNavCorridor>& Corridor, const int32 NavCorridorStartIndex, const uint8 NumLeadingPoints);
+	bool RequestShortPath(const TSharedPtr<FNavCorridor>& InCorridor, const int32 InNavCorridorStartIndex, const uint8 InNumLeadingPoints, const float InEndReachedDistance);
 
 	/** Portal points */
 	TStaticArray<FMassNavMeshPathPoint, MaxPoints> Points;
 
 	/** Current progress distance along the short path. */
 	float ProgressDistance = 0.f;
+
+	/** Distance from the end of path used to confirm that the destination is reached. */
+	float EndReachedDistance = 20.f;
 	
 	/** Number of points on path. */
 	uint8 NumPoints = 0;

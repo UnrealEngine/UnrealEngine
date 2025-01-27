@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassNavMeshNavigationProcessors.h"
+
+#include "MassCommonFragments.h"
 #include "Avoidance/MassAvoidanceFragments.h"
 #include "MassCommonTypes.h"
 #include "MassDebugger.h"
@@ -31,6 +33,7 @@ void UMassNavMeshPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 {
 	EntityQuery_Conditional.AddRequirement<FMassNavMeshShortPathFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery_Conditional.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 
 	// @todo: validate LOD and variable ticking
 	EntityQuery_Conditional.AddRequirement<FMassSimulationLODFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -50,6 +53,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 	{
 		const TArrayView<FMassNavMeshShortPathFragment> ShortPathList = Context.GetMutableFragmentView<FMassNavMeshShortPathFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
+		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 
 		// @todo: validate LOD and variable ticking
 		const TConstArrayView<FMassSimulationLODFragment> SimLODList = Context.GetFragmentView<FMassSimulationLODFragment>();
@@ -92,6 +96,9 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					// Point index on the short path where we should update the path.
 					const uint8 UpdatePointIndex =  ShortPath.bPartialResult ? (ShortPath.NumPoints - ShortPath.NumPointsBeyondUpdate) : LastIndex;
 
+					// If the shortpath is partial, it's expected to be full, meaning MaxPoints-NumPointsBeyondUpdate >= 1 so the check below must be valid.
+					check(UpdatePointIndex >= 1);
+
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
 					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   ProgressDistance: %f, UpdatePointIndex: %i"),
 						*Entity.DebugGetDescription(), ShortPath.ProgressDistance, UpdatePointIndex);
@@ -101,7 +108,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						// Display update point
 						const FVector ZOffset(0,0,20);
 						UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, ShortPath.Points[UpdatePointIndex].Position + ZOffset,
-							FVector(0,0,1), /*Radius*/10.f, FColor::Red, TEXT("%i"), UpdatePointIndex);
+							FVector(0,0,1), /*Radius*/10.f, FColor::Green, TEXT("%i"), UpdatePointIndex);
 					}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
@@ -150,9 +157,29 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						MoveTarget.Forward = ShortPath.Points[UpdatePointIndex].Tangent.GetVector();
 						MoveTarget.DistanceToGoal = 0.f;
 
-						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Finished path follow on short path."), *Entity.DebugGetDescription());
+						if (ShortPath.bPartialResult)
+						{
+							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Finished path follow on short path."), *Entity.DebugGetDescription());
+							ShortPath.bDone = true;
+						}
+						else
+						{
+							// Last section of the path, wait for the steering to complete the movement.
+							const FTransformFragment& TransformFragment = TransformList[EntityIt];
+							const FVector& EntityLocation = TransformFragment.GetTransform().GetLocation();
 
-						ShortPath.bDone = true;
+							const float SegmentSize = ShortPath.Points[UpdatePointIndex].Distance.Get() - ShortPath.Points[UpdatePointIndex-1].Distance.Get();
+							const FVector PreviousPointLocation = ShortPath.Points[UpdatePointIndex-1].Position;
+							FVector PathDir = ShortPath.Points[UpdatePointIndex-1].Tangent.GetVector();
+
+							const FVector RelativeLocation = EntityLocation - PreviousPointLocation;
+							const float ProjectionOnSegment = RelativeLocation.Dot(PathDir);
+							if (ProjectionOnSegment > (SegmentSize - ShortPath.EndReachedDistance))
+							{
+								UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Finished path follow on short path, end of path."), *Entity.DebugGetDescription());
+								ShortPath.bDone = true;
+							}
+						}
 					}
 				}
 
@@ -208,6 +235,14 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					// Draw MoveTarget
 					constexpr float Radius = 20.f;
 					UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, MoveTarget.Center + ZOffset, FVector(0,0,1), Radius, LightEntityColor, TEXT(""));
+
+					// Draw tolerance distance at end (shown as a circle instead of an infinite perpendicular line)
+					if (!ShortPath.bPartialResult)
+					{
+						const float EndRadius = ShortPath.EndReachedDistance;
+						UE_VLOG_WIRECIRCLE(this, LogMassNavMeshNavigation, Display, ShortPath.Points[ShortPath.NumPoints-1].Position + ZOffset,
+							FVector(0,0,1), EndRadius, FColor::Black, TEXT("End"));
+					}
 				}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 			}
