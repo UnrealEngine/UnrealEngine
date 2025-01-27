@@ -392,7 +392,8 @@ bool FWidgetRenderer::DrawInvalidationRoot(TSharedRef<SVirtualWindow>& VirtualWi
 			FSlateWindowElementList& WindowElementList = ScopedDrawBuffer.GetDrawBuffer().AddWindowElementList(VirtualWindow);
 
 			// Populates cached element data lists using the provide invalidation root
-			FSlateInvalidationContext InvalidationContext(WindowElementList, FWidgetStyle());
+			FWidgetStyle InitialWidgetStyle;
+			FSlateInvalidationContext InvalidationContext(WindowElementList, InitialWidgetStyle);
 			InvalidationContext.bParentEnabled = true;
 			InvalidationContext.bAllowFastPathUpdate = true;
 			InvalidationContext.LayoutScaleMultiplier = DrawScale;
