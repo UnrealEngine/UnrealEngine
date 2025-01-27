@@ -811,4 +811,7 @@ public:
 
 	/** Toggle the Favorite status of the given folder list */
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) = 0;
+
+	/** Docks the current content browser drawer as a tabbed content browser in a layout */
+	virtual void DockContentBrowserDrawer() = 0;
 };

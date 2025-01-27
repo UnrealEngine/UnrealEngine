@@ -124,6 +124,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsAssetViewDoneFiltering() override;
 	virtual void SetSearchText(const FText& NewText) override;
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) override;
+	virtual void DockContentBrowserDrawer() override;
 
 	/** Broadcast that the favorites have changed. */
 	void BroadcastFavoritesChanged() const;
@@ -142,9 +143,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Single storage location for content browser favorites */
 	TArray<FString> FavoriteFolderPaths;
-
-	/** Docks the current content browser drawer as a tabbed content browser in a layout */
-	void DockContentBrowserDrawer();
 
 private:
 
