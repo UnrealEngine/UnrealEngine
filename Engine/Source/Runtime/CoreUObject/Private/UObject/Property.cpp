@@ -922,7 +922,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check( !IsEditorOnlyProperty() );
 	}
 
-	Ar << RepIndex;
+	decltype(RepIndex) DefaultRepIndex = 0;
+	Ar << DefaultRepIndex; // RepIndex is built lazily on demand. Serialize default value for backwards compat, but discard it.
 	Ar << RepNotifyFunc;
 
 	if (Ar.IsLoading())

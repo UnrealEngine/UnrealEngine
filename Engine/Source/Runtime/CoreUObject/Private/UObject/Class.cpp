@@ -5813,13 +5813,13 @@ void UClass::Serialize( FArchive& Ar )
 	if (Ar.IsSaving())
 	{
 		uint32 SavedClassFlags = ClassFlags;
-		SavedClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled);
+		SavedClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled | CLASS_ReplicationDataIsSetUp);
 		Ar << SavedClassFlags;
 	}
 	else if (Ar.IsLoading())
 	{
 		Ar << (uint32&)ClassFlags;
-		ClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled);
+		ClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled | CLASS_ReplicationDataIsSetUp);
 	}
 	else 
 	{

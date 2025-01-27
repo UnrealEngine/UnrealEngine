@@ -126,6 +126,22 @@ static TArray<const UObject*> UE::Private::GetAllImportedObjects(TConstArrayView
 		}
 
 	private:
+		bool ShouldTraverseProperty()
+		{
+			FProperty* SerializedProperty = GetSerializedProperty();
+			if (!SerializedProperty || !SerializedProperty->HasAnyFlags(RF_Transient))
+			{
+				return true;
+			}
+			return false;
+		}
+
+		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return ShouldTraverseProperty() ? FArchiveUObject::operator<<(Value) : *this; }
+		virtual FArchive& operator<<(FObjectPtr& Value) override { return ShouldTraverseProperty() ? FArchiveUObject::operator<<(Value) : *this; }
+		virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return ShouldTraverseProperty() ? FArchiveUObject::operator<<(Value) : *this; }
+		virtual FArchive& operator<<(FSoftObjectPath& Value) override { return ShouldTraverseProperty() ? FArchiveUObject::operator<<(Value) : *this; }
+		virtual FArchive& operator<<(FWeakObjectPtr& Value) override { return ShouldTraverseProperty() ? FArchiveUObject::operator<<(Value) : *this; }
+
 		virtual FArchive& operator<<(UObject*& ObjRef) override
 		{
 			if (ObjRef != nullptr &&
