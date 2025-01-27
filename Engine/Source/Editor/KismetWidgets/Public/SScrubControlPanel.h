@@ -95,6 +95,7 @@ public:
 		 * ignored in favor of this set of widgets.
 		 */
 		SLATE_ARGUMENT(TOptional<TArray<FTransportControlWidget>>, TransportControlWidgetsToCreate);
+		SLATE_EVENT(FOnGetRecordButtonVisibility, OnGetRecordVisibility);
 
 	SLATE_END_ARGS()
 

@@ -3776,7 +3776,6 @@ void UControlRig::SetReplayTimeIndex(int32 InReplayTimeIndex)
 
 void UControlRig::DisableReplay()
 {
-	SetReplayTimeIndex(INDEX_NONE);
 	Replay = nullptr;
 }
 

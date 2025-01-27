@@ -15,6 +15,7 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigReplay)
+#define LOCTEXT_NAMESPACE "ControlRigReplay"
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////// FControlRigReplayTracks
@@ -95,7 +96,9 @@ void FControlRigReplayTracks::StoreHierarchy(URigHierarchy* InHierarchy, const T
 			const TSharedPtr<FSampleTrack<TArray<FRigElementKey>>> ElementKeysTrack = GetContainer()->FindOrAddTrack<TArray<FRigElementKey>>(ElementKeysName, FSampleTrackBase::ETrackType_ElementKeyArray);
 			const TSharedPtr<FSampleTrack<TArray<int32>>> ParentIndicesTrack = GetContainer()->FindOrAddTrack<TArray<int32>>(ParentIndicesName, FSampleTrackBase::ETrackType_Int32Array);
 
-			const TArray<FRigElementKey> ElementKeys = InHierarchy->GetAllKeys();
+			TArray<FRigElementKey> ElementKeys = InHierarchy->GetAllKeys();
+			FilterElementKeys(ElementKeys);
+			
 			TArray<int32> ParentIndices;
 			ParentIndices.Reserve(ElementKeys.Num());
 			for(const FRigElementKey& ElementKey : ElementKeys)
@@ -172,7 +175,7 @@ void FControlRigReplayTracks::StorePose(URigHierarchy* InHierarchy, const TArray
 
 void FControlRigReplayTracks::StorePose(URigHierarchy* InHierarchy, FRigBaseElement* InElement)
 {
-	if(!InElement->IsA<FRigTransformElement>() && !InElement->IsA<FRigCurveElement>() && !InElement->IsA<FRigConnectorElement>())
+	if(!InElement->IsA<FRigTransformElement>() && !InElement->IsA<FRigCurveElement>() && !InElement->IsA<FRigConnectorElement>() && !InElement->IsA<FRigReferenceElement>())
 	{
 		return;
 	}
@@ -231,7 +234,7 @@ bool FControlRigReplayTracks::RestorePose(int32 InTimeIndex, URigHierarchy* InHi
 
 bool FControlRigReplayTracks::RestorePose(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const
 {
-	if(!InElement->IsA<FRigTransformElement>() && !InElement->IsA<FRigCurveElement>())
+	if(!InElement->IsA<FRigTransformElement>() && !InElement->IsA<FRigCurveElement>() && !InElement->IsA<FRigReferenceElement>())
 	{
 		return true;
 	}
@@ -941,6 +944,14 @@ bool FControlRigReplayTracks::ForEachComponent(URigHierarchy* InHierarchy, const
 	return bSuccess;
 }
 
+void FControlRigReplayTracks::FilterElementKeys(TArray<FRigElementKey>& InOutElementKeys)
+{
+	InOutElementKeys.RemoveAll([](const FRigElementKey& ElementKey) -> bool
+	{
+		return ElementKey.Type == ERigElementType::Reference;
+	});
+}
+
 const FName& FControlRigReplayTracks::GetTrackName(const FRigElementKey& InElementKey) const
 {
 	if(const FName* ExistingTrackName = ElementKeyToTrackName.Find(InElementKey))
@@ -1236,6 +1247,13 @@ const TArray<FRigElementKey> FControlRigReplayTracks::GetElementKeys() const
 /////// UControlRigReplay
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+const FText UControlRigReplay::LiveStatus = LOCTEXT("LiveStatus", "Live"); 
+const FText UControlRigReplay::LiveStatusTooltip = LOCTEXT("LiveStatusTooltip", "The replay is not affecting the rig."); 
+const FText UControlRigReplay::ReplayInputsStatus = LOCTEXT("ReplayInputsStatus", "Replay Inputs");
+const FText UControlRigReplay::ReplayInputsStatusTooltip = LOCTEXT("ReplayInputsStatusTooltip", "The replay's input data is applied first, then the rig runs.");
+const FText UControlRigReplay::GroundTruthStatus = LOCTEXT("GroundTruthStatus", "Ground Truth");
+const FText UControlRigReplay::GroundTruthStatusTooltip = LOCTEXT("GroundTruthStatusTooltip", "The results from the replay override the rig completely.");
+
 void UControlRigReplay::BeginDestroy()
 {
 	UObject::BeginDestroy();
@@ -1325,7 +1343,8 @@ bool UControlRigReplay::StartRecording(UControlRig* InControlRig)
 				return;
 			}
 
-			if (InEventName == FRigUnit_PrepareForExecution::EventName)
+			if (InEventName == FRigUnit_PrepareForExecution::EventName ||
+				InEventName == FRigUnit_PostPrepareForExecution::EventName)
 			{
 				return;
 			}
@@ -1344,8 +1363,6 @@ bool UControlRigReplay::StartRecording(UControlRig* InControlRig)
 			InputTracks.StoreInteraction(ControlRig->InteractionType, ControlRig->ElementsBeingInteracted);
 			InputTracks.StoreHierarchy(ControlRig->GetHierarchy());
 
-			OutputTracks.AddTimeSample(InputTracks.GetLastAbsoluteTime(), InputTracks.GetLastDeltaTime());
-
 			bStoreVariablesDuringPreEvent = true;
 		}
 	);
@@ -1359,7 +1376,8 @@ bool UControlRigReplay::StartRecording(UControlRig* InControlRig)
 				return;
 			}
 			
-			if (InEventName == FRigUnit_PrepareForExecution::EventName)
+			if (InEventName == FRigUnit_PrepareForExecution::EventName ||
+				InEventName == FRigUnit_PostPrepareForExecution::EventName)
 			{
 				return;
 			}
@@ -1368,6 +1386,7 @@ bool UControlRigReplay::StartRecording(UControlRig* InControlRig)
 			const double DisplayDeltaTime = CurrentTime - TimeOfLastFrame;
 			TimeOfLastFrame = CurrentTime;
 
+			OutputTracks.AddTimeSample(InputTracks.GetLastAbsoluteTime(), InputTracks.GetLastDeltaTime());
 			OutputTracks.StoreVariables(ControlRig);
 			OutputTracks.StoreHierarchy(ControlRig->GetHierarchy());
 			const double RecordingDuration = OutputTracks.GetLastAbsoluteTime();
@@ -1414,15 +1433,57 @@ EControlRigReplayPlaybackMode UControlRigReplay::GetPlaybackMode() const
 {
 	if(IsReplaying())
 	{
-		return EControlRigReplayPlaybackMode::ReplayInputs;
+		return PlaybackMode;
 	}
 	return EControlRigReplayPlaybackMode::Live;
 }
 
-bool UControlRigReplay::StartReplay(UControlRig* InControlRig)
+void UControlRigReplay::SetPlaybackMode(EControlRigReplayPlaybackMode InMode)
 {
+	if(InMode >= EControlRigReplayPlaybackMode::Max)
+	{
+		InMode = EControlRigReplayPlaybackMode::ReplayInputs;
+	}
+
+	if(PlaybackMode == InMode)
+	{
+		return;
+	}
+
+	if(InMode == EControlRigReplayPlaybackMode::Live)
+	{
+		StopReplay();
+	}
+	else
+	{
+		PlaybackMode = InMode; 
+	}
+}
+
+bool UControlRigReplay::StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode)
+{
+	if(IsReplaying() && ReplayControlRig.Get() == InControlRig)
+	{
+		if(InMode != GetPlaybackMode())
+		{
+			SetPlaybackMode(InMode);
+			return true;
+		}
+		if(bReplayPaused)
+		{
+			bReplayPaused = false;
+			return true;
+		}
+	}
+	
 	StopRecording();
 	StopReplay();
+
+	if(InMode == EControlRigReplayPlaybackMode::Live)
+	{
+		SetPlaybackMode(InMode);
+		return true;
+	}
 
 	if(InControlRig == nullptr)
 	{
@@ -1434,7 +1495,6 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig)
 		return false;
 	}
 
-	bFirstPlayThrough = true;
 	bStoreVariablesDuringPreEvent = true;
 
 	if(InputTracks.IsEmpty() || OutputTracks.IsEmpty())
@@ -1442,9 +1502,7 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig)
 		return false;
 	}
 
-	// reset the control rig's playback index
 	InControlRig->SetReplay(this);
-	InControlRig->SetReplayTimeIndex(0);
 	
 	PreConstructionHandle = InControlRig->OnPreConstruction_AnyThread().AddLambda(
 		[this](UControlRig* InControlRig, const FName& InEventName)
@@ -1463,34 +1521,40 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig)
 		[this](URigVMHost* InRigVMHost, const FName& InEventName)
 		{
 			UControlRig* ControlRig = Cast<UControlRig>(InRigVMHost);
-			if (!ControlRig || InEventName == FRigUnit_PrepareForExecution::EventName)
+			if (!ControlRig
+				|| InEventName == FRigUnit_PrepareForExecution::EventName
+				|| InEventName == FRigUnit_PostPrepareForExecution::EventName)
 			{
 				return;
 			}
 
-			const int32 ReplayTimeIndex = ControlRig->GetReplayTimeIndex();
-			check(ReplayTimeIndex != INDEX_NONE);
+			int32 ReplayTimeIndex = ControlRig->GetReplayTimeIndex();
 
-			const FName EventNameFromReplay = InputTracks.GetRigVMEvent(ReplayTimeIndex);
-			if (InEventName != EventNameFromReplay)
+			if(GetPlaybackMode() == EControlRigReplayPlaybackMode::ReplayInputs)
 			{
-				return;
+				ReplayTimeIndex = FMath::Clamp(ReplayTimeIndex, 0, InputTracks.GetNumTimes() - 1);
+				
+				const FName EventNameFromReplay = InputTracks.GetRigVMEvent(ReplayTimeIndex);
+				if (InEventName != EventNameFromReplay)
+				{
+					return;
+				}
+
+				const TTuple<uint8, TArray<FRigElementKey>> Interaction = InputTracks.GetInteraction(ReplayTimeIndex);
+				ControlRig->InteractionType = Interaction.Get<0>();
+				ControlRig->ElementsBeingInteracted = Interaction.Get<1>();
+
+				ControlRig->SetAbsoluteAndDeltaTime(
+					InputTracks.GetAbsoluteTime(ReplayTimeIndex),
+					InputTracks.GetDeltaTime(ReplayTimeIndex)
+				);
+
+				if(bStoreVariablesDuringPreEvent)
+				{
+					InputTracks.RestoreVariables(ReplayTimeIndex, ControlRig);
+				}
+				InputTracks.RestoreHierarchy(ReplayTimeIndex, ControlRig->GetHierarchy());
 			}
-
-			const TTuple<uint8, TArray<FRigElementKey>> Interaction = InputTracks.GetInteraction(ReplayTimeIndex);
-			ControlRig->InteractionType = Interaction.Get<0>();
-			ControlRig->ElementsBeingInteracted = Interaction.Get<1>();
-
-			ControlRig->SetAbsoluteAndDeltaTime(
-				InputTracks.GetAbsoluteTime(ReplayTimeIndex),
-				InputTracks.GetDeltaTime(ReplayTimeIndex)
-			);
-
-			if(bStoreVariablesDuringPreEvent)
-			{
-				InputTracks.RestoreVariables(ReplayTimeIndex, ControlRig);
-			}
-			InputTracks.RestoreHierarchy(ReplayTimeIndex, ControlRig->GetHierarchy());
 			bStoreVariablesDuringPreEvent = true;
 		}
 	);
@@ -1499,60 +1563,94 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig)
 		[this](URigVMHost* InRigVMHost, const FName& InEventName)
 		{
 			UControlRig* ControlRig = Cast<UControlRig>(InRigVMHost);
-			if (!ControlRig || InEventName == FRigUnit_PrepareForExecution::EventName)
+			if (!ControlRig
+				 || InEventName == FRigUnit_PrepareForExecution::EventName
+				 || InEventName == FRigUnit_PostPrepareForExecution::EventName)
 			{
 				return;
 			}
 
-			const int32 ReplayTimeIndex = ControlRig->GetReplayTimeIndex();
+			int32 ReplayTimeIndex = ControlRig->GetReplayTimeIndex();
 
-			ControlRig->SetAbsoluteAndDeltaTime(
-				InputTracks.GetAbsoluteTime(ReplayTimeIndex),
-				InputTracks.GetDeltaTime(ReplayTimeIndex)
-			);
-
-			// only validate results during the first play through
-			const FName EventNameFromReplay = InputTracks.GetRigVMEvent(ReplayTimeIndex);
-			if(bFirstPlayThrough && InEventName == EventNameFromReplay)
+			if(GetPlaybackMode() == EControlRigReplayPlaybackMode::ReplayInputs)
 			{
-				const int32 OutputTimeIndex = ReplayTimeIndex;
+				ReplayTimeIndex = FMath::Clamp(ReplayTimeIndex, 0, InputTracks.GetNumTimes() - 1);
 				
-				(void)ValidateExpectedResults(OutputTimeIndex, OutputTracks.SampleTrackIndex, ControlRig,
-					[ControlRig](EMessageSeverity::Type InSeverity, const FString InMessage)
-					{
-						switch(InSeverity)
+				ControlRig->SetAbsoluteAndDeltaTime(
+					InputTracks.GetAbsoluteTime(ReplayTimeIndex),
+					InputTracks.GetDeltaTime(ReplayTimeIndex)
+				);
+
+				// only validate results during the first play through
+				const FName EventNameFromReplay = InputTracks.GetRigVMEvent(ReplayTimeIndex);
+				if(InEventName == EventNameFromReplay)
+				{
+					const int32 OutputTimeIndex = ReplayTimeIndex;
+
+					(void)ValidateExpectedResults(OutputTimeIndex, OutputTracks.SampleTrackIndex, ControlRig,
+						[ControlRig](EMessageSeverity::Type InSeverity, const FString InMessage)
 						{
-							case EMessageSeverity::Warning:
-							case EMessageSeverity::PerformanceWarning:
+							switch(InSeverity)
 							{
-								UE_LOG(LogControlRig, Warning, TEXT("%s"), *InMessage);
-								break;
-							}
-							case EMessageSeverity::Error:
-							{
-								UE_LOG(LogControlRig, Error, TEXT("%s"), *InMessage);
-								break;
-							}
-							case EMessageSeverity::Info:
-							default:
-							{
-								UE_LOG(LogControlRig, Display, TEXT("%s"), *InMessage);
-								break;
+								case EMessageSeverity::Warning:
+								case EMessageSeverity::PerformanceWarning:
+								{
+									UE_LOG(LogControlRig, Warning, TEXT("%s"), *InMessage);
+									break;
+								}
+								case EMessageSeverity::Error:
+								{
+									UE_LOG(LogControlRig, Error, TEXT("%s"), *InMessage);
+									break;
+								}
+								case EMessageSeverity::Info:
+								default:
+								{
+									UE_LOG(LogControlRig, Display, TEXT("%s"), *InMessage);
+									break;
+								}
 							}
 						}
+					);
+				}
+				
+				if(!bReplayPaused)
+				{
+					// loop the animation
+					if(ReplayTimeIndex >= InputTracks.GetNumTimes() - 1)
+					{
+						ControlRig->SetReplayTimeIndex(0);
 					}
-				);
-			}
-
-			// loop the animation
-			if(ReplayTimeIndex >= InputTracks.GetNumTimes() - 1)
-			{
-				ControlRig->SetReplayTimeIndex(0);
-				bFirstPlayThrough = false;
+					else
+					{
+						ControlRig->SetReplayTimeIndex(ReplayTimeIndex + 1);
+					}
+				}
 			}
 			else
 			{
-				ControlRig->SetReplayTimeIndex(ReplayTimeIndex + 1);
+				ReplayTimeIndex = FMath::Clamp(ReplayTimeIndex, 0, OutputTracks.GetNumTimes() - 1);
+
+				ControlRig->SetAbsoluteAndDeltaTime(
+					OutputTracks.GetAbsoluteTime(ReplayTimeIndex),
+					OutputTracks.GetDeltaTime(ReplayTimeIndex)
+				);
+				
+				OutputTracks.RestoreVariables(ReplayTimeIndex, ControlRig);
+				OutputTracks.RestoreHierarchy(ReplayTimeIndex, ControlRig->GetHierarchy());
+
+				if(!bReplayPaused)
+				{
+					// loop the animation
+					if(ReplayTimeIndex >= OutputTracks.GetNumTimes() - 1)
+					{
+						ControlRig->SetReplayTimeIndex(0);
+					}
+					else
+					{
+						ControlRig->SetReplayTimeIndex(ReplayTimeIndex + 1);
+					}
+				}
 			}
 		}
 	);
@@ -1560,6 +1658,8 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig)
 	InControlRig->RequestInit();
 
 	ReplayControlRig = InControlRig;
+	SetPlaybackMode(InMode);
+
 	return true;
 }
 
@@ -1572,14 +1672,32 @@ bool UControlRigReplay::StopReplay()
 		ControlRig->InteractionType = 0;
 		ControlRig->ElementsBeingInteracted.Reset();
 		ReplayControlRig.Reset();
+		bReplayPaused = false;
+		PlaybackMode = EControlRigReplayPlaybackMode::Live;
 		return true;
 	}
+	return false;
+}
+
+bool UControlRigReplay::PauseReplay()
+{
+	if(!IsReplaying())
+	{
+		return false;
+	}
+
+	bReplayPaused = true;
 	return false;
 }
 
 bool UControlRigReplay::IsReplaying() const
 {
 	return ReplayControlRig.IsValid();
+}
+
+bool UControlRigReplay::IsPaused() const
+{
+	return bReplayPaused;
 }
 
 bool UControlRigReplay::IsRecording() const
@@ -1593,6 +1711,16 @@ bool UControlRigReplay::IsValidForTesting() const
 		!OutputTracks.IsEmpty() &&
 		InputTracks.GetNumTimes() == OutputTracks.GetNumTimes() &&
 		ControlRigObjectPath.IsValid();
+}
+
+bool UControlRigReplay::HasValidationErrors() const
+{
+	return !LastValidationWarningsAndErrors.IsEmpty();
+}
+
+const TArray<FString>& UControlRigReplay::GetValidationErrors() const
+{
+	return LastValidationWarningsAndErrors;
 }
 
 bool UControlRigReplay::PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const
@@ -1689,17 +1817,29 @@ bool UControlRigReplay::ValidateExpectedResults(
 {
 	URigHierarchy* Hierarchy = InSubject->GetHierarchy();
 	const TArray<FRigElementKey>& StoredElementKeys = OutputTracks.GetElementKeys();
+	LastValidationWarningsAndErrors.Reset();
+
+	auto LocalLogFunction = [InLogFunction, this](EMessageSeverity::Type InSeverity, const FString& InMessage)
+	{
+		if(InLogFunction)
+		{
+			InLogFunction(InSeverity, InMessage);
+		}
+		if(InSeverity == EMessageSeverity::Warning || InSeverity == EMessageSeverity::Error)
+		{
+			LastValidationWarningsAndErrors.Add(InMessage);
+		}
+	};
 
 	bool bSuccess = true;
 	if(bValidateHierarchyTopology && InPlaybackTimeIndex == 0)
 	{
 		TArray<FRigElementKey> CurrentElementKeys = Hierarchy->GetAllKeys();
+		FControlRigReplayTracks::FilterElementKeys(CurrentElementKeys);
+		
 		if(StoredElementKeys.Num() != CurrentElementKeys.Num())
 		{
-			if(InLogFunction)
-			{
-				InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Number of elements in hierarchy (%d) and number of elements in replay (%d) don't match."), CurrentElementKeys.Num(), StoredElementKeys.Num()));
-			}
+			LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Number of elements in hierarchy (%d) and number of elements in replay (%d) don't match."), CurrentElementKeys.Num(), StoredElementKeys.Num()));
 			bSuccess = false;
 		}
 
@@ -1707,10 +1847,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 		{
 			if(!CurrentElementKeys.Contains(StoredKey))
 			{
-				if(InLogFunction)
-				{
-					InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Hierarchy is missing element %s expected by the replay."), *StoredKey.ToString()));
-				}
+				LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Hierarchy is missing element %s expected by the replay."), *StoredKey.ToString()));
 				bSuccess = false;
 			}
 		}
@@ -1719,10 +1856,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 		{
 			if(!StoredElementKeys.Contains(CurrentKey))
 			{
-				if(InLogFunction)
-				{
-					InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Hierarchy contains element %s which is not part of the replay."), *CurrentKey.ToString()));
-				}
+				LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Hierarchy contains element %s which is not part of the replay."), *CurrentKey.ToString()));
 				bSuccess = false;
 			}
 		}
@@ -1747,28 +1881,19 @@ bool UControlRigReplay::ValidateExpectedResults(
 
 			if(CurrentParentIndex == INDEX_NONE && StoredParentIndex != INDEX_NONE)
 			{
-				if(InLogFunction)
-				{
-					InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Element %s is at root currently, but is parented to %s in the replay."), *CurrentKey.ToString(), *StoredElementKeys[StoredParentIndex].ToString()));
-				}
+				LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Element %s is at root currently, but is parented to %s in the replay."), *CurrentKey.ToString(), *StoredElementKeys[StoredParentIndex].ToString()));
 				bSuccess = false;
 			}
 			else if(CurrentParentIndex != INDEX_NONE && StoredParentIndex == INDEX_NONE)
 			{
-				if(InLogFunction)
-				{
-					InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Element %s is parent to %s currently, but was root in the replay."), *CurrentKey.ToString(), *CurrentElementKeys[CurrentParentIndex].ToString()));
-				}
+				LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Element %s is parent to %s currently, but was root in the replay."), *CurrentKey.ToString(), *CurrentElementKeys[CurrentParentIndex].ToString()));
 				bSuccess = false;
 			}
 			else if(CurrentParentIndex != INDEX_NONE && StoredParentIndex != INDEX_NONE)
 			{
 				if(CurrentElementKeys[CurrentParentIndex] != StoredElementKeys[StoredParentIndex])
 				{
-					if(InLogFunction)
-					{
-						InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Element %s is parent to %s currently, but was parented to %s in the replay."), *CurrentKey.ToString(), *CurrentElementKeys[CurrentParentIndex].ToString(), *StoredElementKeys[StoredParentIndex].ToString()));
-					}
+					LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Element %s is parent to %s currently, but was parented to %s in the replay."), *CurrentKey.ToString(), *CurrentElementKeys[CurrentParentIndex].ToString(), *StoredElementKeys[StoredParentIndex].ToString()));
 					bSuccess = false;
 				}
 			}
@@ -1779,6 +1904,11 @@ bool UControlRigReplay::ValidateExpectedResults(
 	{
 		for(const FRigElementKey& StoredKey : StoredElementKeys)
 		{
+			if(StoredKey.Type == ERigElementType::Connector)
+			{
+				continue;
+			}
+			
 			if(const FRigBaseElement* Element = Hierarchy->Find(StoredKey))
 			{
 				const FName& TrackName = OutputTracks.GetTrackName(StoredKey);
@@ -1790,10 +1920,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 						const float CurrentValue = Hierarchy->GetCurveValueByIndex(Element->GetIndex());
 						if(!FMath::IsNearlyEqual(StoredValue, CurrentValue, static_cast<float>(Tolerance)))
 						{
-							if(InLogFunction)
-							{
-								InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Curve %s has value %.03f, expected by the replay: %.03f."), InPlaybackTimeIndex, *StoredKey.ToString(), CurrentValue, StoredValue));
-							}
+							LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Curve %s has value %.03f, expected by the replay: %.03f."), InPlaybackTimeIndex, *StoredKey.ToString(), CurrentValue, StoredValue));
 							bSuccess = false;
 						}
 					}
@@ -1807,26 +1934,17 @@ bool UControlRigReplay::ValidateExpectedResults(
 						
 						if(!StoredValue.GetLocation().Equals(CurrentValue.GetLocation(), static_cast<float>(Tolerance)))
 						{
-							if(InLogFunction)
-							{
-								InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Element %s has position %s, expected %s by the replay."), InPlaybackTimeIndex, *StoredKey.ToString(), *CurrentValue.GetLocation().ToString(), *StoredValue.GetLocation().ToString()));
-							}
+							LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Element %s has position %s, expected %s by the replay."), InPlaybackTimeIndex, *StoredKey.ToString(), *CurrentValue.GetLocation().ToString(), *StoredValue.GetLocation().ToString()));
 							bSuccess = false;
 						}
 						if(!StoredValue.Rotator().EqualsOrientation(CurrentValue.Rotator(), static_cast<float>(Tolerance)))
 						{
-							if(InLogFunction)
-							{
-								InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Element %s has rotation %s, expected %s by the replay."), InPlaybackTimeIndex, *StoredKey.ToString(), *CurrentValue.Rotator().ToString(), *StoredValue.Rotator().ToString()));
-							}
+							LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Element %s has rotation %s, expected %s by the replay."), InPlaybackTimeIndex, *StoredKey.ToString(), *CurrentValue.Rotator().ToString(), *StoredValue.Rotator().ToString()));
 							bSuccess = false;
 						}
 						if(!StoredValue.GetScale3D().Equals(CurrentValue.GetScale3D(), static_cast<float>(Tolerance)))
 						{
-							if(InLogFunction)
-							{
-								InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Element %s has scale %s, expected %s by the replay."), InPlaybackTimeIndex, *StoredKey.ToString(), *CurrentValue.GetScale3D().ToString(), *StoredValue.GetScale3D().ToString()));
-							}
+							LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Element %s has scale %s, expected %s by the replay."), InPlaybackTimeIndex, *StoredKey.ToString(), *CurrentValue.GetScale3D().ToString(), *StoredValue.GetScale3D().ToString()));
 							bSuccess = false;
 						}
 					}
@@ -1843,10 +1961,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 			{
 				auto TrackNameBasedLogFunction = [InLogFunction](EMessageSeverity::Type InSeverity, const FName& InTrackName, const FString& InMessage)
 				{
-					if(InLogFunction)
-					{
-						InLogFunction(InSeverity, FString::Printf(TEXT("%s: %s"), *InTrackName.ToString(), *InMessage));
-					}
+					InLogFunction(InSeverity, FString::Printf(TEXT("%s: %s"), *InTrackName.ToString(), *InMessage));
 				};
 				
 				const TArray<FName>& StoredMetadataNames = OutputTracks.GetMetadataNames(InPlaybackTimeIndex, OutSampleTrackIndex, StoredKey, TrackNameBasedLogFunction);
@@ -2277,10 +2392,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 					const uint8* CurrentMemory = Property->ContainerPtrToValuePtr<uint8>(InSubject);
 					if(!Property->Identical(ValueMemory.GetData(), CurrentMemory, PPF_None))
 					{
-						if(InLogFunction)
-						{
-							InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Variable '%s' value doesn't match replay."), InPlaybackTimeIndex, *Property->GetName()));
-						}
+						LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Variable '%s' value doesn't match replay."), InPlaybackTimeIndex, *Property->GetName()));
 						bSuccess = false;
 					}
 					Property->DestroyValue(ValueMemory.GetData());
@@ -2289,7 +2401,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 				{
 					if(InPlaybackTimeIndex == 0 && InLogFunction)
 					{
-						InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Track for Variable '%s' has incorrect type."), InPlaybackTimeIndex, *Property->GetName()));
+						LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Track for Variable '%s' has incorrect type."), InPlaybackTimeIndex, *Property->GetName()));
 					}
 					bSuccess = false;
 				}
@@ -2298,7 +2410,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 			{
 				if(InPlaybackTimeIndex == 0 && InLogFunction)
 				{
-					InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Track for Variable '%s' is missing in replay."), InPlaybackTimeIndex, *Property->GetName()));
+					LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Track for Variable '%s' is missing in replay."), InPlaybackTimeIndex, *Property->GetName()));
 				}
 				bSuccess = false;
 			}
@@ -2315,10 +2427,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 				{
 					if(!CurrentVariableNames.Contains(StoredVariableName))
 					{
-						if(InLogFunction)
-						{
-							InLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Variable '%s' for stored track is missing."), InPlaybackTimeIndex, *StoredVariableName.ToString()));
-						}
+						LocalLogFunction(EMessageSeverity::Error, FString::Printf(TEXT("Frame [%04d]: Variable '%s' for stored track is missing."), InPlaybackTimeIndex, *StoredVariableName.ToString()));
 						bSuccess = false;
 					}
 				}
@@ -2396,3 +2505,5 @@ void UControlRigReplay::HandlePreconstructionForTest(UControlRig* InRig, const F
 	}
 
 }
+
+#undef LOCTEXT_NAMESPACE

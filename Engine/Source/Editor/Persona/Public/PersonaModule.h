@@ -183,6 +183,67 @@ enum class EViewportCorner : uint8
 /** Delegate used to provide custom text for the viewport corners */
 DECLARE_DELEGATE_RetVal_OneParam(FText, FOnGetViewportText, EViewportCorner /*InViewportCorner*/);
 
+DECLARE_DELEGATE_RetVal(TOptional<bool>, FAnimationScrubPanel_IsRecordingActive);
+DECLARE_DELEGATE_RetVal(TOptional<EVisibility>, FAnimationScrubPanel_GetRecordingVisibility);
+DECLARE_DELEGATE_RetVal(bool, FAnimationScrubPanel_StartRecording)
+DECLARE_DELEGATE_RetVal(bool, FAnimationScrubPanel_StopRecording);
+DECLARE_DELEGATE_RetVal(TOptional<int32>, FAnimationScrubPanel_GetPlaybackMode);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FAnimationScrubPanel_SetPlaybackMode, int32 /* playback mode */);
+DECLARE_DELEGATE_RetVal(TOptional<float>, FAnimationScrubPanel_GetPlaybackTime);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FAnimationScrubPanel_SetPlaybackTime, float /* InTime */, bool /* StopPlayback */);
+DECLARE_DELEGATE_RetVal(bool, FAnimationScrubPanel_StepForward);
+DECLARE_DELEGATE_RetVal(bool, FAnimationScrubPanel_StepBackward);
+DECLARE_DELEGATE_RetVal(TOptional<bool>, FAnimationScrubPanel_GetIsLooping);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FAnimationScrubPanel_SetIsLooping, bool /* IsLooping */);
+DECLARE_DELEGATE_RetVal(TOptional<FVector2f>, FAnimationScrubPanel_GetPlaybackTimeRange);
+DECLARE_DELEGATE_RetVal(TOptional<uint32>, FAnimationScrubPanel_GetNumberOfKeys);
+
+/** Struct to provide delegates to change the timeline behavior for certain clients */
+struct FAnimationScrubPanelDelegates
+{
+	/** Determines if recording is currently active */
+	FAnimationScrubPanel_IsRecordingActive IsRecordingActiveDelegate;
+
+	/** Determines if the recording button should be visible */
+	FAnimationScrubPanel_GetRecordingVisibility GetRecordingVisibilityDelegate;
+
+	/** Starts the recording */
+	FAnimationScrubPanel_StartRecording StartRecordingDelegate;
+
+	/** Stops the recording */	
+	FAnimationScrubPanel_StopRecording StopRecordingDelegate;
+
+	/** Determines if the playback is currently active */
+	FAnimationScrubPanel_GetPlaybackMode GetPlaybackModeDelegate;
+
+	/** Sets the playback mode */
+	FAnimationScrubPanel_SetPlaybackMode SetPlaybackModeDelegate;
+
+	/** Returns the current playback time */
+	FAnimationScrubPanel_GetPlaybackTime GetPlaybackTimeDelegate;
+
+	/** Seeks to a given time */
+	FAnimationScrubPanel_SetPlaybackTime SetPlaybackTimeDelegate;
+
+	/** steps on frame / key forward */
+	FAnimationScrubPanel_StepForward StepForwardDelegate;
+
+	/** steps on frame / key backward */
+	FAnimationScrubPanel_StepBackward StepBackwardDelegate;
+
+	/** Returns the current playback looping flag */
+	FAnimationScrubPanel_GetIsLooping GetIsLoopingDelegate;
+
+	/** Sets the playback looping flag */
+	FAnimationScrubPanel_SetIsLooping SetIsLoopingDelegate;
+
+	/** Returns the playback time range */
+	FAnimationScrubPanel_GetPlaybackTimeRange GetPlaybackTimeRangeDelegate;
+
+	/** Returns the number of keys for this playback */
+	FAnimationScrubPanel_GetNumberOfKeys GetNumberOfKeysDelegate;
+};
+
 /** Arguments used to create a persona viewport tab */
 struct FPersonaViewportArgs
 {
@@ -244,6 +305,9 @@ struct FPersonaViewportArgs
 
 	/** Whether to show options relating to physics */
 	bool bShowPhysicsMenu;
+
+	/** A structure providing delegates to change the timeline behavior */
+	FAnimationScrubPanelDelegates TimelineDelegates;
 };
 
 /**

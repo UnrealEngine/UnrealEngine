@@ -235,6 +235,7 @@ struct FPreviewViewportSummoner : public FWorkflowTabFactory
 	bool bShowFloorOptions;
 	bool bShowTurnTable;
 	bool bShowPhysicsMenu;
+	FAnimationScrubPanelDelegates TimelineDelegates;
 };
 
 /////////////////////////////////////////////////////

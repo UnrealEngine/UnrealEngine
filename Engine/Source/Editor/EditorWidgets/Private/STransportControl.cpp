@@ -27,7 +27,7 @@
 #define LOCTEXT_NAMESPACE "STransportControl"
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportControlWidgetType WidgetType, bool bAreButtonsFocusable, const FOnMakeTransportWidget& MakeCustomWidgetDelegate)
+TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportControlWidgetType WidgetType, const FOnMakeTransportWidget& MakeCustomWidgetDelegate)
 {
 	switch(WidgetType)
 	{
@@ -38,7 +38,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. Visibility(TransportControlArgs.OnBackwardEnd.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 			. ToolTipText( LOCTEXT("ToFront", "To Front") )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -51,7 +51,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. Visibility(TransportControlArgs.OnBackwardStep.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 			. ToolTipText( LOCTEXT("ToPrevious", "To Previous") )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -64,7 +64,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. ToolTipText( LOCTEXT("Reverse", "Reverse") )
 			. ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -74,10 +74,21 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 		return SAssignNew(RecordButton, SButton)
 			. ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
 			. OnClicked(TransportControlArgs.OnRecord)
-			. Visibility(TransportControlArgs.OnRecord.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
+			. Visibility_Lambda([this]() -> EVisibility
+			{
+				if(!TransportControlArgs.OnRecord.IsBound())
+				{
+					return EVisibility::Collapsed;
+				}
+				if(TransportControlArgs.OnGetRecordButtonVisibility.IsBound())
+				{
+					return TransportControlArgs.OnGetRecordButtonVisibility.Execute();
+				}
+				return EVisibility::Visible;
+			})
 			. ToolTipText( this, &STransportControl::GetRecordStatusTooltip )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Animation.Record"))
@@ -104,7 +115,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. ToolTipText( this, &STransportControl::GetForwardStatusTooltip )
 			. ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -117,7 +128,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. Visibility(TransportControlArgs.OnForwardStep.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 			. ToolTipText( LOCTEXT("ToNext", "To Next") )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -130,7 +141,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. Visibility(TransportControlArgs.OnForwardEnd.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 			. ToolTipText( LOCTEXT("ToEnd", "To End") )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -143,7 +154,7 @@ TSharedPtr<SWidget> STransportControl::MakeTransportControlWidget(ETransportCont
 			. ToolTipText( this, &STransportControl::GetLoopStatusTooltip )
 			. ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
 			. ContentPadding(0.0f)
-			. IsFocusable(bAreButtonsFocusable)
+			. IsFocusable(TransportControlArgs.bAreButtonsFocusable)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -171,7 +182,7 @@ void STransportControl::Construct( const STransportControl::FArguments& InArgs )
 	{
 		for(FTransportControlWidget WidgetDesc : TransportControlArgs.WidgetsToCreate)
 		{
-			TSharedPtr<SWidget> Widget = MakeTransportControlWidget(WidgetDesc.WidgetType, InArgs._TransportArgs.bAreButtonsFocusable, WidgetDesc.MakeCustomWidgetDelegate);
+			TSharedPtr<SWidget> Widget = MakeTransportControlWidget(WidgetDesc.WidgetType);
 			if(Widget.IsValid())
 			{
 				HorizontalBox->AddSlot()
@@ -188,7 +199,7 @@ void STransportControl::Construct( const STransportControl::FArguments& InArgs )
 	{
 		for(ETransportControlWidgetType WidgetType : TEnumRange<ETransportControlWidgetType>())
 		{
-			TSharedPtr<SWidget> Widget = MakeTransportControlWidget(WidgetType, InArgs._TransportArgs.bAreButtonsFocusable);
+			TSharedPtr<SWidget> Widget = MakeTransportControlWidget(WidgetType);
 			if(Widget.IsValid())
 			{
 				HorizontalBox->AddSlot()

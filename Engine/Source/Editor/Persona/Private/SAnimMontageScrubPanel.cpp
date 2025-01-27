@@ -122,7 +122,7 @@ FReply SAnimMontageScrubPanel::OnClick_Forward_Step()
 	return FReply::Handled();
 }
 
-void SAnimMontageScrubPanel::OnValueChanged(float NewValue)
+void SAnimMontageScrubPanel::OnValueChanged(float NewValue, bool bFireNotifies)
 {
 	if (UAnimPreviewInstance* AnimPreviewInstance = Cast<UAnimPreviewInstance>(GetPreviewInstance()))
 	{

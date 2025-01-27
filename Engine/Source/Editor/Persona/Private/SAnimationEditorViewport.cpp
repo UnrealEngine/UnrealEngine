@@ -750,6 +750,7 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 	OnInvokeTab = InArgs._OnInvokeTab;
 	OnGetViewportText = InArgs._OnGetViewportText;
 	ContextName = InArgs._ContextName;
+	TimelineDelegates = InArgs._TimelineDelegates;
 
 	// register delegates for change notifications
 	InPreviewScene->RegisterOnAnimChanged(FOnAnimChanged::CreateSP(this, &SAnimationEditorViewportTabBody::AnimChanged));
@@ -858,6 +859,7 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 				.ViewInputMin(this, &SAnimationEditorViewportTabBody::GetViewMinInput)
 				.ViewInputMax(this, &SAnimationEditorViewportTabBody::GetViewMaxInput)
 				.bAllowZoom(true)
+				.TimelineDelegates(TimelineDelegates)
 			]
 		];
 
@@ -2153,6 +2155,7 @@ void SAnimationEditorViewportTabBody::UpdateScrubPanel(UAnimationAsset* AnimAsse
 					.ViewInputMax(this, &SAnimationEditorViewportTabBody::GetViewMaxInput)
 					.bAllowZoom(true)
 					.bDisplayAnimScrubBarEditing(false)
+					.TimelineDelegates(TimelineDelegates)
 				];
 		}
 	}
@@ -2160,6 +2163,15 @@ void SAnimationEditorViewportTabBody::UpdateScrubPanel(UAnimationAsset* AnimAsse
 
 float SAnimationEditorViewportTabBody::GetViewMinInput() const
 {
+	if(TimelineDelegates.GetPlaybackTimeRangeDelegate.IsBound())
+	{
+		const TOptional<FVector2f> TimeRange = TimelineDelegates.GetPlaybackTimeRangeDelegate.Execute();
+		if(TimeRange.IsSet())
+		{
+			return TimeRange.GetValue().X;
+		}
+	}
+	
 	if (UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent())
 	{
 		UObject* PreviewAsset = GetPreviewScene()->GetPreviewAnimationAsset();
@@ -2177,7 +2189,16 @@ float SAnimationEditorViewportTabBody::GetViewMinInput() const
 }
 
 float SAnimationEditorViewportTabBody::GetViewMaxInput() const
-{ 
+{
+	if(TimelineDelegates.GetPlaybackTimeRangeDelegate.IsBound())
+	{
+		const TOptional<FVector2f> TimeRange = TimelineDelegates.GetPlaybackTimeRangeDelegate.Execute();
+		if(TimeRange.IsSet())
+		{
+			return TimeRange.GetValue().Y;
+		}
+	}
+
 	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
 	if (PreviewComponent != NULL)
 	{

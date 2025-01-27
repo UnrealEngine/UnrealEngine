@@ -50,7 +50,7 @@ protected:
 
 	virtual FReply OnClick_ToggleLoop() override;
 
-	virtual void OnValueChanged(float NewValue) override;
+	virtual void OnValueChanged(float NewValue, bool bFireNotifies = true) override;
 
 private:
 	TWeakPtr<SMontageEditor> MontageEditor;

@@ -20,7 +20,10 @@ void SAnimationScrubPanel::Construct( const SAnimationScrubPanel::FArguments& In
 	bSliderBeingDragged = false;
 	LockedSequence = InArgs._LockedSequence;
 	OnSetInputViewRange = InArgs._OnSetInputViewRange;
-
+	TimelineDelegates = InArgs._TimelineDelegates;
+	ViewInputMinAttribute = InArgs._ViewInputMin;
+	ViewInputMaxAttribute = InArgs._ViewInputMax;
+	
 	PreviewScenePtr = InPreviewScene;
 
 	this->ChildSlot
@@ -39,7 +42,7 @@ void SAnimationScrubPanel::Construct( const SAnimationScrubPanel::FArguments& In
 			.NumOfKeys(this, &SAnimationScrubPanel::GetNumberOfKeys)
 			.SequenceLength(this, &SAnimationScrubPanel::GetSequenceLength)
 			.DisplayDrag(this, &SAnimationScrubPanel::GetDisplayDrag)
-			.OnValueChanged(this, &SAnimationScrubPanel::OnValueChanged)
+			.OnValueChanged(this, &SAnimationScrubPanel::OnValueChanged, true)
 			.OnBeginSliderMovement(this, &SAnimationScrubPanel::OnBeginSliderMovement)
 			.OnEndSliderMovement(this, &SAnimationScrubPanel::OnEndSliderMovement)
 			.OnClickedForwardPlay(this, &SAnimationScrubPanel::OnClick_Forward)
@@ -50,11 +53,12 @@ void SAnimationScrubPanel::Construct( const SAnimationScrubPanel::FArguments& In
 			.OnClickedBackwardEnd(this, &SAnimationScrubPanel::OnClick_Backward_End)
 			.OnClickedToggleLoop(this, &SAnimationScrubPanel::OnClick_ToggleLoop)
 			.OnClickedRecord(this, &SAnimationScrubPanel::OnClick_Record)
+			.OnGetRecordVisibility(this, &SAnimationScrubPanel::OnGetRecordVisibility)
 			.OnGetLooping(this, &SAnimationScrubPanel::IsLoopStatusOn)
 			.OnGetPlaybackMode(this, &SAnimationScrubPanel::GetPlaybackMode)
 			.OnGetRecording(this, &SAnimationScrubPanel::IsRecording)
-			.ViewInputMin(InArgs._ViewInputMin)
-			.ViewInputMax(InArgs._ViewInputMax)
+			.ViewInputMin(this, &SAnimationScrubPanel::GetViewInputMin)
+			.ViewInputMax(this, &SAnimationScrubPanel::GetViewInputMax)
 			.bDisplayAnimScrubBarEditing(InArgs._bDisplayAnimScrubBarEditing)
 			.OnSetInputViewRange(InArgs._OnSetInputViewRange)
 			.OnCropAnimSequence( this, &SAnimationScrubPanel::OnCropAnimSequence )
@@ -69,13 +73,22 @@ void SAnimationScrubPanel::Construct( const SAnimationScrubPanel::FArguments& In
 
 FReply SAnimationScrubPanel::OnClick_Forward_Step()
 {
+	SetPlaybackMode(EPlaybackMode::Stopped);
+
+	if(TimelineDelegates.StepForwardDelegate.IsBound())
+	{
+		if(TimelineDelegates.StepForwardDelegate.Execute())
+		{
+			return FReply::Handled();
+		}
+	}
+	
 	UDebugSkelMeshComponent* SMC = GetPreviewScene()->GetPreviewMeshComponent();
 
 	if (UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance())
 	{
 		bool bShouldStepCloth = FMath::Abs(PreviewInstance->GetLength() - PreviewInstance->GetCurrentTime()) > SMALL_NUMBER;
 
-		PreviewInstance->SetPlaying(false);
 		PreviewInstance->StepForward();
 
 		if(SMC && bShouldStepCloth)
@@ -99,25 +112,29 @@ FReply SAnimationScrubPanel::OnClick_Forward_Step()
 
 FReply SAnimationScrubPanel::OnClick_Forward_End()
 {
-	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
-	if (PreviewInstance)
-	{
-		PreviewInstance->SetPlaying(false);
-		PreviewInstance->SetPosition(PreviewInstance->GetLength(), false);
-	}
-
+	SetPlaybackMode(EPlaybackMode::Stopped);
+	OnValueChanged(GetViewInputMax(), false);
 	return FReply::Handled();
 }
 
 FReply SAnimationScrubPanel::OnClick_Backward_Step()
 {
+	SetPlaybackMode(EPlaybackMode::Stopped);
+
+	if(TimelineDelegates.StepBackwardDelegate.IsBound())
+	{
+		if(TimelineDelegates.StepBackwardDelegate.Execute())
+		{
+			return FReply::Handled();
+		}
+	}
+
 	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
 	UDebugSkelMeshComponent* SMC = GetPreviewScene()->GetPreviewMeshComponent();
 	if (PreviewInstance)
 	{
 		bool bShouldStepCloth = PreviewInstance->GetCurrentTime() > SMALL_NUMBER;
 
-		PreviewInstance->SetPlaying(false);
 		PreviewInstance->StepBackward();
 
 		if(SMC && bShouldStepCloth)
@@ -130,12 +147,8 @@ FReply SAnimationScrubPanel::OnClick_Backward_Step()
 
 FReply SAnimationScrubPanel::OnClick_Backward_End()
 {
-	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
-	if (PreviewInstance)
-	{
-		PreviewInstance->SetPlaying(false);
-		PreviewInstance->SetPosition(0.f, false);
-	}
+	SetPlaybackMode(EPlaybackMode::Stopped);
+	OnValueChanged(GetViewInputMin(), false);
 	return FReply::Handled();
 }
 
@@ -144,44 +157,31 @@ FReply SAnimationScrubPanel::OnClick_Forward()
 	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
 	UDebugSkelMeshComponent* SMC = GetPreviewScene()->GetPreviewMeshComponent();
 
-	if (PreviewInstance)
+	const EPlaybackMode::Type PlaybackMode = GetPlaybackMode();
+	if(PlaybackMode == EPlaybackMode::PlayingForward)
 	{
-		bool bIsReverse = PreviewInstance->IsReverse();
-		bool bIsPlaying = PreviewInstance->IsPlaying();
-		// if current bIsReverse and bIsPlaying, we'd like to just turn off reverse
-		if (bIsReverse && bIsPlaying)
-		{
-			PreviewInstance->SetReverse(false);
-		}
-		// already playing, simply pause
-		else if (bIsPlaying) 
-		{
-			PreviewInstance->SetPlaying(false);
-			
-			if(SMC && SMC->bPauseClothingSimulationWithAnim)
-			{
-				SMC->SuspendClothingSimulation();
-			}
-		}
-		// if not playing, play forward
-		else 
-		{
-			//if we're at the end of the animation, jump back to the beginning before playing
-			if ( GetScrubValue() >= GetSequenceLength() )
-			{
-				PreviewInstance->SetPosition(0.0f, false);
-			}
+		SetPlaybackMode(EPlaybackMode::Stopped);
 
-			PreviewInstance->SetReverse(false);
-			PreviewInstance->SetPlaying(true);
-
-			if(SMC && SMC->bPauseClothingSimulationWithAnim)
-			{
-				SMC->ResumeClothingSimulation();
-			}
+		if(SMC && SMC->bPauseClothingSimulationWithAnim)
+		{
+			SMC->SuspendClothingSimulation();
 		}
 	}
-	else if(SMC)
+	else
+	{
+		if ( GetScrubValue() >= GetSequenceLength() )
+		{
+			OnValueChanged(0.0f, false);
+		}
+		SetPlaybackMode(EPlaybackMode::PlayingForward);
+		
+		if(SMC && SMC->bPauseClothingSimulationWithAnim)
+		{
+			SMC->ResumeClothingSimulation();
+		}
+	}
+	
+	if(SMC && !PreviewInstance)
 	{
 		SMC->GlobalAnimRateScale = (SMC->GlobalAnimRateScale > 0.0f) ? 0.0f : 1.0f;
 	}
@@ -191,37 +191,36 @@ FReply SAnimationScrubPanel::OnClick_Forward()
 
 FReply SAnimationScrubPanel::OnClick_Backward()
 {
-	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
-	if (PreviewInstance)
+	const EPlaybackMode::Type PlaybackMode = GetPlaybackMode();
+	if(PlaybackMode == EPlaybackMode::PlayingForward)
 	{
-		bool bIsReverse = PreviewInstance->IsReverse();
-		bool bIsPlaying = PreviewInstance->IsPlaying();
-		// if currently playing forward, just simply turn on reverse
-		if (!bIsReverse && bIsPlaying)
+		SetPlaybackMode(EPlaybackMode::Stopped);
+	}
+	else
+	{
+		if ( GetScrubValue() >= GetSequenceLength() )
 		{
-			PreviewInstance->SetReverse(true);
+			OnValueChanged(0.0f, false);
 		}
-		else if (bIsPlaying)
-		{
-			PreviewInstance->SetPlaying(false);
-		}
-		else
-		{
-			//if we're at the beginning of the animation, jump back to the end before playing
-			if ( GetScrubValue() <= 0.0f )
-			{
-				PreviewInstance->SetPosition(GetSequenceLength(), false);
-			}
-
-			PreviewInstance->SetPlaying(true);
-			PreviewInstance->SetReverse(true);
-		}
+		SetPlaybackMode(EPlaybackMode::PlayingReverse);
 	}
 	return FReply::Handled();
 }
 
 FReply SAnimationScrubPanel::OnClick_ToggleLoop()
 {
+	if(TimelineDelegates.GetIsLoopingDelegate.IsBound() && TimelineDelegates.SetIsLoopingDelegate.IsBound())
+	{
+		const TOptional<bool> PreviousState = TimelineDelegates.GetIsLoopingDelegate.Execute();
+		if(PreviousState.IsSet())
+		{
+			if(TimelineDelegates.SetIsLoopingDelegate.Execute(!PreviousState.GetValue()))
+			{
+				return FReply::Handled();
+			}
+		}
+	}
+	
 	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
 	if (PreviewInstance)
 	{
@@ -238,14 +237,44 @@ FReply SAnimationScrubPanel::OnClick_Record()
 	return FReply::Handled();
 }
 
+EVisibility SAnimationScrubPanel::OnGetRecordVisibility() const
+{
+	if(TimelineDelegates.GetRecordingVisibilityDelegate.IsBound())
+	{
+		const TOptional<EVisibility> Visibility = TimelineDelegates.GetRecordingVisibilityDelegate.Execute();
+		if(Visibility.IsSet())
+		{
+			return Visibility.GetValue();
+		}
+	}
+	return EVisibility::Visible;
+}
+
 bool SAnimationScrubPanel::IsLoopStatusOn() const
 {
+	if(TimelineDelegates.GetIsLoopingDelegate.IsBound())
+	{
+		const TOptional<bool> PreviousState = TimelineDelegates.GetIsLoopingDelegate.Execute();
+		if(PreviousState.IsSet())
+		{
+			return PreviousState.GetValue();
+		}
+	}
+	
 	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
 	return (PreviewInstance && PreviewInstance->IsLooping());
 }
 
 EPlaybackMode::Type SAnimationScrubPanel::GetPlaybackMode() const
 {
+	if(TimelineDelegates.GetPlaybackModeDelegate.IsBound())
+	{
+		const TOptional<int32> Mode = TimelineDelegates.GetPlaybackModeDelegate.Execute();
+		if(Mode.IsSet())
+		{
+			return static_cast<EPlaybackMode::Type>(Mode.GetValue());
+		}
+	}
 	if (UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance())
 	{
 		if (PreviewInstance->IsPlaying())
@@ -264,6 +293,14 @@ EPlaybackMode::Type SAnimationScrubPanel::GetPlaybackMode() const
 
 bool SAnimationScrubPanel::IsRecording() const
 {
+	if(TimelineDelegates.IsRecordingActiveDelegate.IsBound())
+	{
+		const TOptional<bool> State = TimelineDelegates.IsRecordingActiveDelegate.Execute();
+		if(State.IsSet())
+		{
+			return State.GetValue();
+		}
+	}
 	return StaticCastSharedRef<FAnimationEditorPreviewScene>(GetPreviewScene())->IsRecording();
 }
 
@@ -273,11 +310,45 @@ bool SAnimationScrubPanel::IsRealtimeStreamingMode() const
 	return ( ! (PreviewInstance && PreviewInstance->GetCurrentAsset()) );
 }
 
-void SAnimationScrubPanel::OnValueChanged(float NewValue)
+float SAnimationScrubPanel::GetViewInputMin() const
 {
+	if(TimelineDelegates.GetPlaybackTimeRangeDelegate.IsBound())
+	{
+		const TOptional<FVector2f> TimeRange = TimelineDelegates.GetPlaybackTimeRangeDelegate.Execute();
+		if(TimeRange.IsSet())
+		{
+			return TimeRange.GetValue().X;
+		}
+	}
+	return ViewInputMinAttribute.Get();
+}
+
+float SAnimationScrubPanel::GetViewInputMax() const
+{
+	if(TimelineDelegates.GetPlaybackTimeRangeDelegate.IsBound())
+	{
+		const TOptional<FVector2f> TimeRange = TimelineDelegates.GetPlaybackTimeRangeDelegate.Execute();
+		if(TimeRange.IsSet())
+		{
+			return TimeRange.GetValue().Y;
+		}
+	}
+	return ViewInputMaxAttribute.Get();
+}
+
+void SAnimationScrubPanel::OnValueChanged(float NewValue, bool bFireNotifies)
+{
+	if(TimelineDelegates.SetPlaybackTimeDelegate.IsBound())
+	{
+		if(TimelineDelegates.SetPlaybackTimeDelegate.Execute(NewValue, true))
+		{
+			return;
+		}
+	}
+	
 	if (UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance())
 	{
-		PreviewInstance->SetPosition(NewValue);
+		PreviewInstance->SetPosition(NewValue, bFireNotifies);
 	}
 	else
 	{
@@ -297,7 +368,7 @@ void SAnimationScrubPanel::OnBeginSliderMovement()
 
 	if (UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance())
 	{
-		PreviewInstance->SetPlaying(false);
+		SetPlaybackMode(EPlaybackMode::Stopped);
 	}
 }
 
@@ -308,6 +379,14 @@ void SAnimationScrubPanel::OnEndSliderMovement(float NewValue)
 
 uint32 SAnimationScrubPanel::GetNumberOfKeys() const
 {
+	if(TimelineDelegates.GetNumberOfKeysDelegate.IsBound())
+	{
+		const TOptional<uint32> NumberOfKeys = TimelineDelegates.GetNumberOfKeysDelegate.Execute();
+		if(NumberOfKeys.IsSet())
+		{
+			return NumberOfKeys.GetValue();
+		}
+	}
 	if (DoesSyncViewport())
 	{
 		UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
@@ -347,6 +426,15 @@ uint32 SAnimationScrubPanel::GetNumberOfKeys() const
 
 float SAnimationScrubPanel::GetSequenceLength() const
 {
+	if(TimelineDelegates.GetPlaybackTimeRangeDelegate.IsBound())
+	{
+		const TOptional<FVector2f> TimeRange = TimelineDelegates.GetPlaybackTimeRangeDelegate.Execute();
+		if(TimeRange.IsSet())
+		{
+			return TimeRange.GetValue().Y - TimeRange.GetValue().X;
+		}
+	}
+	
 	if (DoesSyncViewport())
 	{
 		UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
@@ -392,6 +480,15 @@ class UAnimSingleNodeInstance* SAnimationScrubPanel::GetPreviewInstance() const
 
 float SAnimationScrubPanel::GetScrubValue() const
 {
+	if(TimelineDelegates.GetPlaybackTimeDelegate.IsBound())
+	{
+		const TOptional<float> Time = TimelineDelegates.GetPlaybackTimeDelegate.Execute();
+		if(Time.IsSet())
+		{
+			return Time.GetValue();
+		}
+	}
+	
 	if (DoesSyncViewport())
 	{
 		UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
@@ -608,6 +705,14 @@ void SAnimationScrubPanel::OnReZeroAnimSequence(int32 FrameIndex)
 
 bool SAnimationScrubPanel::GetDisplayDrag() const
 {
+	if(TimelineDelegates.GetPlaybackTimeDelegate.IsBound())
+	{
+		if(TimelineDelegates.GetPlaybackTimeDelegate.Execute().IsSet())
+		{
+			return true;
+		}
+	}
+	
 	UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance();
 	if (PreviewInstance && PreviewInstance->GetCurrentAsset())
 	{
@@ -615,6 +720,41 @@ bool SAnimationScrubPanel::GetDisplayDrag() const
 	}
 
 	return false;
+}
+
+void SAnimationScrubPanel::SetPlaybackMode(EPlaybackMode::Type InMode)
+{
+	if(TimelineDelegates.SetPlaybackModeDelegate.IsBound())
+	{
+		if(TimelineDelegates.SetPlaybackModeDelegate.Execute(InMode))
+		{
+			return;
+		}
+	}
+	
+	if (UAnimSingleNodeInstance* PreviewInstance = GetPreviewInstance())
+	{
+		switch(InMode)
+		{
+			case EPlaybackMode::Stopped:
+			{
+				PreviewInstance->SetPlaying(false);
+				break;
+			}
+			case EPlaybackMode::PlayingForward:
+			{
+				PreviewInstance->SetReverse(false);
+				PreviewInstance->SetPlaying(true);
+				break;
+			}
+			case EPlaybackMode::PlayingReverse:
+			{
+				PreviewInstance->SetReverse(true);
+				PreviewInstance->SetPlaying(true);
+				break;
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

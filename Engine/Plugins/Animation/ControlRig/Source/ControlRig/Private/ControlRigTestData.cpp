@@ -390,7 +390,7 @@ bool UControlRigTestData::StopRecording()
 	return false;
 }
 
-bool UControlRigTestData::StartReplay(UControlRig* InControlRig)
+bool UControlRigTestData::StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode)
 {
 	StopRecording();
 	StopReplay();

@@ -292,6 +292,7 @@ FPreviewViewportSummoner::FPreviewViewportSummoner(TSharedPtr<class FAssetEditor
 	, bShowFloorOptions(InArgs.bShowFloorOptions)
 	, bShowTurnTable(InArgs.bShowTurnTable)
 	, bShowPhysicsMenu(InArgs.bShowPhysicsMenu)
+	, TimelineDelegates(InArgs.TimelineDelegates)
 {
 	TabLabel = FText::Format(LOCTEXT("ViewportTabTitle", "Viewport {0}"), FText::AsNumber(InViewportIndex + 1));
 	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports");
@@ -319,7 +320,8 @@ TSharedRef<SWidget> FPreviewViewportSummoner::CreateTabBody(const FWorkflowTabSp
 		.AlwaysShowTransformToolbar(bAlwaysShowTransformToolbar)
 		.ShowFloorOptions(bShowFloorOptions)
 		.ShowTurnTable(bShowTurnTable)
-		.ShowPhysicsMenu(bShowPhysicsMenu);
+		.ShowPhysicsMenu(bShowPhysicsMenu)
+		.TimelineDelegates(TimelineDelegates);
 
 	OnViewportCreated.ExecuteIfBound(NewViewport);
 

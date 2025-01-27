@@ -71,7 +71,7 @@ public:
 
 	virtual bool StartRecording(UControlRig* InControlRig) override;
 	virtual bool StopRecording() override;
-	virtual bool StartReplay(UControlRig* InControlRig) override;
+	virtual bool StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode = EControlRigReplayPlaybackMode::ReplayInputs) override;
 	virtual bool StopReplay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")

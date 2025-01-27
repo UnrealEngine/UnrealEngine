@@ -139,6 +139,8 @@ private:
 	static bool ForEachElement(URigHierarchy* InHierarchy, const TArrayView<FRigElementKey>& InKeys, TFunction<void(FRigBaseElement*, bool&)> InFunction);
 	static bool ForEachComponent(URigHierarchy* InHierarchy, const TArrayView<FRigComponentKey>& InKeys, TFunction<void(FRigBaseComponent*, bool&)> InFunction);
 
+	static void FilterElementKeys(TArray<FRigElementKey>& InOutElementKeys);
+
 	static inline FLazyName HierarchyTopologyHashName = FLazyName(TEXT("HierarchyTopologyHash"));
 	static inline FLazyName HierarchyTopologyParentIndicesName = FLazyName(TEXT("HierarchyTopologyParentIndices"));
 	mutable TMap<FRigElementKey, FName> ElementKeyToTrackName;
@@ -203,6 +205,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
 	virtual FVector2D GetTimeRange() const;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay", meta=(MultiLine=true))
+   	FText Description;
+
 	UPROPERTY(AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
 	FSoftObjectPath ControlRigObjectPath;
 
@@ -243,13 +248,19 @@ public:
 	virtual bool StopRecording();
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	virtual bool StartReplay(UControlRig* InControlRig);
+	virtual bool StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode = EControlRigReplayPlaybackMode::ReplayInputs);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
 	virtual bool StopReplay();
 
+	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
+	virtual bool PauseReplay();
+
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
 	virtual bool IsReplaying() const;
+
+	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
+	virtual bool IsPaused() const;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
 	virtual bool IsRecording() const;
@@ -257,12 +268,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
 	EControlRigReplayPlaybackMode GetPlaybackMode() const;
 
+	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
+	void SetPlaybackMode(EControlRigReplayPlaybackMode InMode);
+
 	bool IsTestEnabled() const
 	{
 		return EnableTest;
 	}
 
 	virtual bool IsValidForTesting() const;
+	virtual bool HasValidationErrors() const;
+	virtual const TArray<FString>& GetValidationErrors() const;
 
 	virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
 	virtual bool ValidateExpectedResults(
@@ -285,8 +301,17 @@ protected:
 	double TimeAtStartOfRecording;
 	double TimeOfLastFrame;
 	double DesiredRecordingDuration;
-	bool bFirstPlayThrough = false;
 	bool bStoreVariablesDuringPreEvent = false;
+	bool bReplayPaused = false;
+	EControlRigReplayPlaybackMode PlaybackMode = EControlRigReplayPlaybackMode::Live;
+	mutable TArray<FString> LastValidationWarningsAndErrors;
+
+	static const FText LiveStatus; 
+	static const FText LiveStatusTooltip; 
+	static const FText ReplayInputsStatus;
+	static const FText ReplayInputsStatusTooltip;
+	static const FText GroundTruthStatus;
+	static const FText GroundTruthStatusTooltip;
 
 	friend class FControlRigEditor;
 };

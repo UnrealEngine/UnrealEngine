@@ -23,6 +23,7 @@ DECLARE_DELEGATE_RetVal(bool, FOnGetRecording)
 DECLARE_DELEGATE_RetVal(EPlaybackMode::Type, FOnGetPlaybackMode)
 DECLARE_DELEGATE_TwoParams(FOnTickPlayback, double /*InCurrentTime*/, float /*InDeltaTime*/)
 DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnMakeTransportWidget)
+DECLARE_DELEGATE_RetVal(EVisibility, FOnGetRecordButtonVisibility)
 
 enum class ETransportControlWidgetType : int32
 {
@@ -74,6 +75,7 @@ struct FTransportControlArgs
 		, OnTickPlayback()
 		, OnGetRecording()
 		, bAreButtonsFocusable(true)
+		, OnGetRecordButtonVisibility()
 	{}
 
 	FOnClicked OnForwardPlay;
@@ -89,6 +91,7 @@ struct FTransportControlArgs
 	FOnTickPlayback OnTickPlayback;
 	FOnGetRecording OnGetRecording;
 	bool bAreButtonsFocusable;
+	FOnGetRecordButtonVisibility OnGetRecordButtonVisibility;
 
 	/** 
 	 * Array of custom widgets to create - if this array is used the default widget ordering will be

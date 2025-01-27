@@ -3344,11 +3344,17 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 			if (RuntimeRig->IsAdditive())
 			{
 				const FTransform Transform = RuntimeRig->GetControlGlobalTransform(InControlKey.Name);
-			   RuntimeRig->SwitchToParent(InControlKey, InSpaceKey, false, true);
-			   RuntimeRig->Evaluate_AnyThread();
-			   FRigControlValue ControlValue = RuntimeRig->GetControlValueFromGlobalTransform(InControlKey.Name, Transform, ERigTransformType::CurrentGlobal);
-			   RuntimeRig->SetControlValue(InControlKey.Name, ControlValue);
-			   RuntimeRig->Evaluate_AnyThread();
+				RuntimeRig->SwitchToParent(InControlKey, InSpaceKey, false, true);
+				{
+					const TGuardValue<float> AbsoluteTimeGuard(RuntimeRig->AbsoluteTime, RuntimeRig->AbsoluteTime);
+				    RuntimeRig->Evaluate_AnyThread();
+				}
+				FRigControlValue ControlValue = RuntimeRig->GetControlValueFromGlobalTransform(InControlKey.Name, Transform, ERigTransformType::CurrentGlobal);
+				RuntimeRig->SetControlValue(InControlKey.Name, ControlValue);
+				{
+					const TGuardValue<float> AbsoluteTimeGuard(RuntimeRig->AbsoluteTime, RuntimeRig->AbsoluteTime);
+					RuntimeRig->Evaluate_AnyThread();
+				}
 			}
 			else
 			{
@@ -3652,7 +3658,10 @@ void FControlRigEditMode::ZeroTransforms(bool bSelectionOnly)
 
 		if (bHasNonDefaultParent == true) //now we have the initial pose setup we need to get the global transforms as specified now then set them in the current parent space
 		{
-			ControlRig->Evaluate_AnyThread();
+			{
+				const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
+				ControlRig->Evaluate_AnyThread();
+			}
 
 			//get global transforms
 			TMap<FRigElementKey, FTransform> GlobalTransforms;
@@ -3788,7 +3797,10 @@ void FControlRigEditMode::InvertInputPose(bool bSelectionOnly)
 		}
 
 		const TArray<FRigControlElement*> ModifiedElements = ControlRig->InvertInputPose(SelectedRigElements, EControlRigSetKey::Never);
-		ControlRig->Evaluate_AnyThread();
+		{
+			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
+			ControlRig->Evaluate_AnyThread();
+		}
 
 		for (FRigControlElement* ControlElement : ModifiedElements)
 		{
@@ -5102,6 +5114,7 @@ void FControlRigEditMode::SetControlShapeTransform(
 		if (ControlRig->IsAdditive())
 		{
 			TGuardValue<bool> CompensateGuard(FMovieSceneConstraintChannelHelper::bDoNotCompensate, true);
+			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
 			ControlRig->Evaluate_AnyThread();
 		}
 	};
@@ -5433,6 +5446,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		}
 		else
 		{
+			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
 			ControlRig->Evaluate_AnyThread();
 		}
 
@@ -5454,6 +5468,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 				}
 				else
 				{
+					const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
 					ControlRig->Evaluate_AnyThread();
 				}
 			}
@@ -6638,6 +6653,7 @@ FControlRigEditMode::FPendingControlRigEvaluator::~FPendingControlRigEvaluator()
 	{
 		for(UControlRig* ControlRig : EditMode->RigsToEvaluateDuringThisTick)
 		{
+			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
 			ControlRig->Evaluate_AnyThread();
 		}
 		EditMode->RigsToEvaluateDuringThisTick.Reset();

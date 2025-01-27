@@ -121,6 +121,8 @@
 #include "Editor/Persona/Private/SAnimationEditorViewport.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
+#include "ITransportControl.h"
+#include "PropertyPath.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditor"
 
@@ -751,14 +753,65 @@ TSharedRef<SWidget> FControlRigEditor::GenerateReplayAssetRecordMenuContent()
 	return MenuBuilder.MakeWidget();
 }
 
+TSharedRef<SWidget> FControlRigEditor::GenerateReplayAssetPlaybackMenuContent()
+{
+	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
+
+	MenuBuilder.AddMenuEntry(
+	UControlRigReplay::LiveStatus,
+	UControlRigReplay::LiveStatusTooltip,
+	FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ClassIcon.ControlRigBlueprint"),
+	FUIAction(
+			FExecuteAction::CreateLambda([this]()
+			{
+				if(ReplayStrongPtr.IsValid())
+				{
+					ReplayStrongPtr->StopReplay();
+				}
+			}
+		)	
+	));
+
+	MenuBuilder.AddMenuEntry(
+	UControlRigReplay::ReplayInputsStatus,
+	UControlRigReplay::ReplayInputsStatusTooltip,
+	FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ClassIcon.ControlRigSequence"),
+	FUIAction(
+			FExecuteAction::CreateLambda([this]()
+			{
+				if(ReplayStrongPtr.IsValid())
+				{
+					ReplayStrongPtr->StartReplay(GetControlRig(), EControlRigReplayPlaybackMode::ReplayInputs);
+				}
+			}
+		)	
+	));
+
+	MenuBuilder.AddMenuEntry(
+	UControlRigReplay::GroundTruthStatus,
+	UControlRigReplay::GroundTruthStatusTooltip,
+	FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ClassIcon.ControlRigSequence"),
+	FUIAction(
+			FExecuteAction::CreateLambda([this]()
+			{
+				if(ReplayStrongPtr.IsValid())
+				{
+					ReplayStrongPtr->StartReplay(GetControlRig(), EControlRigReplayPlaybackMode::GroundTruth);
+				}
+			}
+		)	
+	));
+
+	return MenuBuilder.MakeWidget();
+}
+
 bool FControlRigEditor::RecordReplay(double InRecordingDuration)
 {
 	if(GetControlRig() == nullptr)
 	{
 		return false;
 	}
-	
-	
+
 	// create a new test asset
 	static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
 	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_Replay"), *Folder, *GetControlRigBlueprint()->GetName());
@@ -774,6 +827,7 @@ bool FControlRigEditor::RecordReplay(double InRecordingDuration)
 
 	if(UControlRigReplay* Replay = ReplayStrongPtr.Get())
 	{
+		Replay->Modify();
 		Replay->DesiredRecordingDuration = InRecordingDuration;
 
 		if(InRecordingDuration <= SMALL_NUMBER)
@@ -813,12 +867,17 @@ void FControlRigEditor::ToggleReplay()
 		{
 			case EControlRigReplayPlaybackMode::ReplayInputs:
 			{
+				ReplayStrongPtr->StartReplay(GetControlRig(), EControlRigReplayPlaybackMode::GroundTruth);
+				break;
+			}
+			case EControlRigReplayPlaybackMode::GroundTruth:
+			{
 				ReplayStrongPtr->StopReplay();
 				break;
 			}
 			default:
 			{
-				ReplayStrongPtr->StartReplay(GetControlRig());
+				ReplayStrongPtr->StartReplay(GetControlRig(), EControlRigReplayPlaybackMode::ReplayInputs);
 				break;
 			}
 		}
@@ -937,15 +996,29 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 		{
 			ToolbarBuilder.AddSeparator();
 
-			ToolbarBuilder.AddComboButton(
-				FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([this]()
+			const FCanExecuteAction OnlyWhenNotRecordingAction = FCanExecuteAction::CreateLambda([this]()
+			{
+				if(ReplayStrongPtr.IsValid())
 				{
-					if(ReplayStrongPtr.IsValid())
-					{
-						return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording() && !RecordReplayTimerHandle.IsValid();
-					}
-					return true;
-				})),
+					return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording() && !RecordReplayTimerHandle.IsValid();
+				}
+				return true;
+			});
+
+			const FCanExecuteAction OnlyWithValidReplayAction = FCanExecuteAction::CreateLambda([this]()
+			{
+				if(ReplayStrongPtr.IsValid())
+				{
+					return !ReplayStrongPtr->IsRecording() && !RecordReplayTimerHandle.IsValid();
+				}
+				return false;
+			});
+
+			const FUIAction EmptyOnlyWhenNotRecordingAction(FExecuteAction(), OnlyWhenNotRecordingAction);
+			const FUIAction EmptyOnlyWithValidReplayAction(FExecuteAction(), OnlyWithValidReplayAction);
+
+			ToolbarBuilder.AddComboButton(
+				EmptyOnlyWhenNotRecordingAction,
 				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateReplayAssetModeMenuContent),
 				TAttribute<FText>::CreateSP(this, &FControlRigEditor::GetReplayAssetName),
 				TAttribute<FText>::CreateSP(this, &FControlRigEditor::GetReplayAssetTooltip),
@@ -957,14 +1030,7 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 					{
 						RecordReplay(0.0);
 					}),
-					FCanExecuteAction::CreateLambda([this]()
-					{
-						if(ReplayStrongPtr.IsValid())
-						{
-							return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording() && !RecordReplayTimerHandle.IsValid();
-						}
-						return true;
-					})
+					OnlyWhenNotRecordingAction
 				),
 				NAME_None,
 				LOCTEXT("ReplayRecordButton", "Record"),
@@ -972,7 +1038,7 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 				FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(),"ControlRig.Replay.Record")
 				);
 			ToolbarBuilder.AddComboButton(
-				FUIAction(),
+				EmptyOnlyWhenNotRecordingAction,
 				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateReplayAssetRecordMenuContent),
 				LOCTEXT("ReplayRecordMenu_Label", "Recording Modes"),
 				LOCTEXT("ReplayRecordMenu_ToolTip", "Pick between different modes for recording"),
@@ -984,65 +1050,52 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 					{
 						ToggleReplay();
 					}),
-					FCanExecuteAction::CreateLambda([this]
-					{
-						if(ReplayStrongPtr.IsValid())
-						{
-							return !ReplayStrongPtr->IsRecording();
-						}
-						return false;
-					})
+					OnlyWithValidReplayAction
 				),
 				NAME_None,
 				TAttribute<FText>::CreateLambda([this]()
 				{
-					static const FText LiveStatus = LOCTEXT("LiveStatus", "Live"); 
-					static const FText ReplayInputsStatus = LOCTEXT("ReplayInputsStatus", "Replay Inputs");
-					//static const FText GroundTruthStatus = LOCTEXT("GroundTruthStatus", "Ground Truth");
 					if(ReplayStrongPtr.IsValid())
 					{
 						switch(ReplayStrongPtr->GetPlaybackMode())
 						{
 							case EControlRigReplayPlaybackMode::ReplayInputs:
 							{
-								return ReplayInputsStatus;
+								return UControlRigReplay::ReplayInputsStatus;
 							}
-							//case EControlRigReplayPlaybackMode::GroundTruth:
-							//{
-							//	return GroundTruthStatus;
-							//}
+							case EControlRigReplayPlaybackMode::GroundTruth:
+							{
+								return UControlRigReplay::GroundTruthStatus;
+							}
 							default:
 							{
 								break;
 							}
 						}
 					}
-					return LiveStatus;
+					return UControlRigReplay::LiveStatus;
 				}),
 				TAttribute<FText>::CreateLambda([this]()
 				{
-					static const FText LiveStatusTooltip = LOCTEXT("LiveStatusTooltip", "The replay is not affecting the rig."); 
-					static const FText ReplayInputsStatusTooltip = LOCTEXT("ReplayInputsStatusTooltip", "The replay inputs are being replayed onto the rig.");
-					//static const FText GroundTruthStatusTooltip = LOCTEXT("GroundTruthStatusTooltip", "The complete result of the rig is being overwritten.");
 					if(ReplayStrongPtr.IsValid())
 					{
 						switch(ReplayStrongPtr->GetPlaybackMode())
 						{
 							case EControlRigReplayPlaybackMode::ReplayInputs:
 							{
-								return ReplayInputsStatusTooltip;
+								return UControlRigReplay::ReplayInputsStatusTooltip;
 							}
-							//case EControlRigReplayPlaybackMode::GroundTruth:
-							//{
-							//	return GroundTruthStatusTooltip;
-							//}
+							case EControlRigReplayPlaybackMode::GroundTruth:
+							{
+								return UControlRigReplay::GroundTruthStatusTooltip;
+							}
 							default:
 							{
 								break;
 							}
 						}
 					}
-					return LiveStatusTooltip;
+					return UControlRigReplay::LiveStatusTooltip;
 				}),
 				TAttribute<FSlateIcon>::CreateLambda([this]()
 				{
@@ -1056,6 +1109,14 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 				}),
 				EUserInterfaceActionType::Button
 			);
+
+			ToolbarBuilder.AddComboButton(
+				EmptyOnlyWithValidReplayAction,
+				FOnGetContent::CreateSP(this, &FControlRigEditor::GenerateReplayAssetPlaybackMenuContent),
+				LOCTEXT("ReplayPlaybackModeMenu_Label", "Playback Modes"),
+				LOCTEXT("ReplayPlaybackModeMenu_ToolTip", "Pick between different modes for playback"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
+				true);
 		}
 	}
 	
@@ -2328,7 +2389,38 @@ void FControlRigEditor::HandleViewportCreated(const TSharedRef<class IPersonaVie
 			],
 			FPersonaViewportNotificationOptions(TAttribute<EVisibility>::CreateSP(this, &FControlRigEditor::GetConnectorWarningVisibility))
 		);
-	}	
+	}
+
+	if(CVarControlRigShowTestingToolbar.GetValueOnAnyThread())
+	{
+		{
+			FPersonaViewportNotificationOptions ReplayValidationNotificationOptions(TAttribute<EVisibility>::CreateSP<>(this, &FControlRigEditor::GetReplayValidationErrorVisibility));
+			ReplayValidationNotificationOptions.OnGetBrushOverride = TAttribute<const FSlateBrush*>(FControlRigEditorStyle::Get().GetBrush("ControlRig.Viewport.Notification.ReplayValidation"));
+
+			InViewport->AddNotification(
+				EMessageSeverity::Info,
+				false,
+				SNew(SHorizontalBox)
+				.Visibility(this, &FControlRigEditor::GetReplayValidationErrorVisibility)
+				.ToolTipText(this, &FControlRigEditor::GetReplayValidationErrorTooltip)
+				+SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(4.0f, 4.0f)
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.TextStyle(FAppStyle::Get(), "AnimViewport.MessageText")
+						.Text(LOCTEXT("ReplayValidationErrorButtonText", "Replay Validation Error"))
+					]
+				],
+				ReplayValidationNotificationOptions
+			);
+		}
+	}
 
 	InViewport->AddNotification(MakeAttributeLambda(GetErrorSeverity),
 		false,
@@ -5923,6 +6015,217 @@ void FControlRigEditor::OnPostConstruction_AnyThread(UControlRig* InRig, const F
 	{
 		InRig->GetHierarchy()->SetPose(PreConstructionPose, ERigTransformType::CurrentGlobal);
 	}
+}
+
+void FControlRigEditor::SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates)
+{
+	InOutDelegates.IsRecordingActiveDelegate.BindSP(this, &FControlRigEditor::HandleReplayIsRecordingActive);
+	InOutDelegates.GetRecordingVisibilityDelegate.BindSP(this, &FControlRigEditor::HandleGetReplayRecordButtonVisibility);
+	InOutDelegates.StartRecordingDelegate.BindSP(this, &FControlRigEditor::HandleReplayStartRecording);
+	InOutDelegates.StopRecordingDelegate.BindSP(this, &FControlRigEditor::HandleReplayStopRecording);
+	InOutDelegates.GetPlaybackModeDelegate.BindSP(this, &FControlRigEditor::HandleReplayGetPlaybackMode);
+	InOutDelegates.SetPlaybackModeDelegate.BindSP(this, &FControlRigEditor::HandleReplaySetPlaybackMode);
+	InOutDelegates.GetPlaybackTimeDelegate.BindSP(this, &FControlRigEditor::HandleReplayGetPlaybackTime);
+	InOutDelegates.SetPlaybackTimeDelegate.BindSP(this, &FControlRigEditor::HandleReplaySetPlaybackTime);
+	InOutDelegates.StepForwardDelegate.BindSP(this, &FControlRigEditor::HandleReplayStepForward);
+	InOutDelegates.StepBackwardDelegate.BindSP(this, &FControlRigEditor::HandleReplayStepBackward);
+	InOutDelegates.GetIsLoopingDelegate.BindSP(this, &FControlRigEditor::HandleReplayGetIsLooping);
+	InOutDelegates.SetIsLoopingDelegate.BindSP(this, &FControlRigEditor::HandleReplaySetIsLooping);
+	InOutDelegates.GetPlaybackTimeRangeDelegate.BindSP(this, &FControlRigEditor::HandleReplayGetPlaybackTimeRange);
+	InOutDelegates.GetNumberOfKeysDelegate.BindSP(this, &FControlRigEditor::HandleReplayGetNumberOfKeys);
+}
+
+bool FControlRigEditor::ShowReplayOnTimeline() const
+{
+	if(ReplayStrongPtr.IsValid())
+	{
+		if(GetControlRig()->Replay.Get() == ReplayStrongPtr.Get())
+		{
+			return !ReplayStrongPtr->IsRecording();
+		}
+	}
+	return false;
+}
+
+TOptional<bool> FControlRigEditor::HandleReplayIsRecordingActive() const
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return TOptional<bool>();
+	}
+	return ReplayStrongPtr->IsRecording();
+}
+
+TOptional<EVisibility> FControlRigEditor::HandleGetReplayRecordButtonVisibility() const
+{
+	if(ReplayStrongPtr.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+	return TOptional<EVisibility>();
+}
+
+bool FControlRigEditor::HandleReplayStartRecording()
+{
+	// for now this button won't be supported from here.
+	return false;
+}
+
+bool FControlRigEditor::HandleReplayStopRecording()
+{
+	// for now this button won't be supported from here.
+	return false;
+}
+
+TOptional<int32> FControlRigEditor::HandleReplayGetPlaybackMode() const
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return TOptional<int32>();
+	}
+	return (ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsPaused()) ? (int32)EPlaybackMode::PlayingForward : (int32)EPlaybackMode::Stopped; 
+}
+
+bool FControlRigEditor::HandleReplaySetPlaybackMode(int32 InPlaybackMode)
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return false;
+	}
+	if(InPlaybackMode == (int32)EPlaybackMode::Stopped)
+	{
+		ReplayStrongPtr->PauseReplay();
+	}
+	else
+	{
+		ReplayStrongPtr->StartReplay(GetControlRig());
+	}
+	return true;
+}
+
+TOptional<float> FControlRigEditor::HandleReplayGetPlaybackTime() const
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return TOptional<float>();
+	}
+	return GetControlRig()->GetAbsoluteTime();
+}
+
+bool FControlRigEditor::HandleReplaySetPlaybackTime(float InTime, bool bStopPlayback)
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return false;
+	}
+	if(bStopPlayback)
+	{
+		HandleReplaySetPlaybackMode(EPlaybackMode::Stopped);
+	}
+
+	const int32 TimeIndex = ReplayStrongPtr->InputTracks.GetTimeIndex(InTime);
+	if(TimeIndex != INDEX_NONE)
+	{
+		GetControlRig()->SetReplayTimeIndex(TimeIndex);
+	}
+	return true;
+}
+
+bool FControlRigEditor::HandleReplayStepForward()
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return false;
+	}
+
+	HandleReplaySetPlaybackMode(EPlaybackMode::Stopped);
+
+	const int32 PreviousTimeIndex = GetControlRig()->GetReplayTimeIndex();
+	if(PreviousTimeIndex < ReplayStrongPtr->InputTracks.GetNumTimes() - 1)
+	{
+		GetControlRig()->SetReplayTimeIndex(PreviousTimeIndex + 1);
+	}
+	return true;
+}
+
+bool FControlRigEditor::HandleReplayStepBackward()
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return false;
+	}
+	
+	HandleReplaySetPlaybackMode(EPlaybackMode::Stopped);
+
+	const int32 PreviousTimeIndex = GetControlRig()->GetReplayTimeIndex();
+	if(PreviousTimeIndex > 0)
+	{
+		GetControlRig()->SetReplayTimeIndex(PreviousTimeIndex - 1);
+	}
+	return true;
+}
+
+TOptional<bool> FControlRigEditor::HandleReplayGetIsLooping() const
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return TOptional<bool>();
+	}
+	// we are always set to loop
+	return true;
+}
+
+bool FControlRigEditor::HandleReplaySetIsLooping(bool bIsLooping)
+{
+	// we are always set to loop for now.
+	return true;
+}
+
+TOptional<FVector2f> FControlRigEditor::HandleReplayGetPlaybackTimeRange() const
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return TOptional<FVector2f>();
+	}
+	return FVector2f(ReplayStrongPtr->GetTimeRange());
+}
+
+TOptional<uint32> FControlRigEditor::HandleReplayGetNumberOfKeys() const
+{
+	if(!ShowReplayOnTimeline())
+	{
+		return TOptional<uint32>();
+	}
+	return static_cast<uint32>(ReplayStrongPtr->InputTracks.GetNumTimes());
+}
+
+EVisibility FControlRigEditor::GetReplayValidationErrorVisibility() const
+{
+	if(ReplayStrongPtr.IsValid())
+	{
+		if(ReplayStrongPtr->IsReplaying() &&
+			ReplayStrongPtr->GetPlaybackMode() == EControlRigReplayPlaybackMode::ReplayInputs && 
+			ReplayStrongPtr->HasValidationErrors())
+		{
+			return EVisibility::Visible;
+		}
+	}
+	return EVisibility::Hidden;
+}
+
+FText FControlRigEditor::GetReplayValidationErrorTooltip() const
+{
+	if(ReplayStrongPtr.IsValid())
+	{
+		const TArray<FString>& ValidationErrors = ReplayStrongPtr->GetValidationErrors();
+		if(!ValidationErrors.IsEmpty())
+		{
+			static const FText Format = LOCTEXT("ReplayValidationErrorTooltipFormat", "The results from the rig don't match the expected values in the replay.\nSwitch to ground truth to compare or check the output log.\n{0}");
+			const TArrayView<const FString> ClampedValidationErrors(ValidationErrors.GetData(), FMath::Min(20, ValidationErrors.Num()));
+			return FText::Format(Format, FText::FromString(FString::Join(ClampedValidationErrors, TEXT("\n"))));
+		}
+	}
+	return FText();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -9,6 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "SScrubWidget.h"
 #include "ITransportControl.h"
+#include "PersonaModule.h"
 
 class SScrubControlPanel;
 class UAnimationAsset;
@@ -35,6 +36,7 @@ public:
 		/** Called to zero out selected frame's translation from origin */
 		SLATE_EVENT( FSimpleDelegate, OnReZeroAnimSequence )
 		SLATE_ARGUMENT( bool, bAllowZoom )
+		SLATE_ARGUMENT( FAnimationScrubPanelDelegates, TimelineDelegates )
 	SLATE_END_ARGS()
 
 	/**
@@ -68,9 +70,11 @@ protected:
 
 	virtual FReply OnClick_Record();
 
+	virtual EVisibility OnGetRecordVisibility() const;
+
 	void AnimChanged(UAnimationAsset * AnimAsset);
 
-	virtual void OnValueChanged(float NewValue);
+	virtual void OnValueChanged(float NewValue, bool bFireNotifies);
 
 	/** Function to crop animation sequence before/after selected frame */
 	void OnCropAnimSequence( bool bFromStart, float CurrentTime );
@@ -91,12 +95,17 @@ protected:
 	bool IsRecording() const;
 	bool IsLoopStatusOn() const;
 	bool IsRealtimeStreamingMode() const;
+	float GetViewInputMin() const;
+	float GetViewInputMax() const;
 
 	float GetScrubValue() const;
 	class UAnimSingleNodeInstance* GetPreviewInstance() const;
 
 	TSharedPtr<class SScrubControlPanel> ScrubControlPanel;
 	class UAnimSequenceBase* LockedSequence;
+	FAnimationScrubPanelDelegates TimelineDelegates;
+	TAttribute<float> ViewInputMinAttribute;
+	TAttribute<float> ViewInputMaxAttribute;
 
 	/** Do I need to sync with viewport? **/
 	bool DoesSyncViewport() const;
@@ -112,4 +121,6 @@ protected:
 	TSharedRef<IPersonaPreviewScene> GetPreviewScene() const { return PreviewScenePtr.Pin().ToSharedRef(); }
 
 	bool GetDisplayDrag() const;
+
+	void SetPlaybackMode(EPlaybackMode::Type InMode);
 };

@@ -27,6 +27,7 @@
 #include "SchematicGraphPanel/SSchematicGraphPanel.h"
 #include "Units/RigUnit.h"
 #include "ControlRigSchematicModel.h"
+#include "PersonaModule.h"
 
 class UControlRigBlueprint;
 class IPersonaToolkit;
@@ -296,6 +297,7 @@ private:
 	bool SetReplayAssetPath(const FString& InAssetPath);
 	TSharedRef<SWidget> GenerateReplayAssetModeMenuContent();
 	TSharedRef<SWidget> GenerateReplayAssetRecordMenuContent();
+	TSharedRef<SWidget> GenerateReplayAssetPlaybackMenuContent();
 	bool RecordReplay(double InRecordingDuration);
 	void ToggleReplay();
 
@@ -372,6 +374,26 @@ protected:
 	TSharedPtr<SSchematicGraphPanel> SchematicViewport;
 	bool bSchematicViewPortIsHidden;
 	FTimerHandle RecordReplayTimerHandle;
+
+	void SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates);
+	bool ShowReplayOnTimeline() const;
+	TOptional<bool> HandleReplayIsRecordingActive() const;
+	TOptional<EVisibility> HandleGetReplayRecordButtonVisibility() const;
+	bool HandleReplayStartRecording();
+	bool HandleReplayStopRecording();
+	TOptional<int32> HandleReplayGetPlaybackMode() const;
+	bool HandleReplaySetPlaybackMode(int32 InPlaybackMode);
+	TOptional<float> HandleReplayGetPlaybackTime() const;
+	bool HandleReplaySetPlaybackTime(float InTime, bool bStopPlayback);
+	bool HandleReplayStepForward();
+	bool HandleReplayStepBackward();
+	TOptional<bool> HandleReplayGetIsLooping() const;
+	bool HandleReplaySetIsLooping(bool bIsLooping);
+	TOptional<FVector2f> HandleReplayGetPlaybackTimeRange() const;
+	TOptional<uint32> HandleReplayGetNumberOfKeys() const;
+	
+	EVisibility GetReplayValidationErrorVisibility() const;
+	FText GetReplayValidationErrorTooltip() const;
 
 	static const TArray<FName> ForwardsSolveEventQueue;
 	static const TArray<FName> BackwardsSolveEventQueue;

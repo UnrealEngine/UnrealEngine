@@ -213,6 +213,8 @@ public:
 		SLATE_ARGUMENT(bool, ShowTurnTable)
 
 		SLATE_ARGUMENT(bool, ShowPhysicsMenu)
+
+		SLATE_ARGUMENT(FAnimationScrubPanelDelegates, TimelineDelegates)
 	SLATE_END_ARGS()
 public:
 
@@ -623,6 +625,9 @@ private:
 	TUniquePtr<FScopedTransaction> PendingTransaction;
 
 	FName ContextName;
+
+	FAnimationScrubPanelDelegates TimelineDelegates;
+	
 public:
 	/** UV Channel Selector */
 	TSharedPtr< class STextComboBox > UVChannelCombo;
