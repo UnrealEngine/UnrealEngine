@@ -29,6 +29,8 @@ float c_BrushStrength;
 float4 c_BrushColor;
 float4 c_ChannelFlags;
 
+float c_GenerateMaskFlag;
+
 // @todo MeshPaint: Remove this?
 float c_Gamma;
 
@@ -49,8 +51,6 @@ void Main( float4 InPosition : SV_POSITION,
 	float BrushDepth = c_BrushMetrics.z;
 	float BrushDepthFalloffRange = c_BrushMetrics.w;
 
-
-
 	float4x4 WorldToBrushMatrix = c_WorldToBrushMatrix;
 
 	// Project the pixel into the plane of the brush
@@ -58,10 +58,13 @@ void Main( float4 InPosition : SV_POSITION,
 	float3 BrushSpaceVertexPosition = mul(float4( WorldSpaceVertexPosition, 1.0f ), WorldToBrushMatrix).xyz;
 	float2 BrushSpaceVertexPosition2D = BrushSpaceVertexPosition.xy;
 
+	// All paths will compute amount of paint to apply
+	float PaintAmount = 0;
 
 	// Start by using the old color
 	float4 NewColor = OldColor;
-	#if MESH_PAINT_USE_FILL_BUCKET
+
+#if MESH_PAINT_USE_FILL_BUCKET
 
 #if MESH_PAINT_USE_PAINTBRUSH
 	// Flood with a texture selected
@@ -91,8 +94,7 @@ void Main( float4 InPosition : SV_POSITION,
 	LocalTextureCoordinate.xy /= 2.0f;
 	LocalTextureCoordinate.xy += 0.5f;
 	
-	
-	float PaintAmount = 1.0f;
+	PaintAmount = 1.0f;
 	PaintAmount *= c_BrushStrength;
 	
 	// Determine an alpha blended color which is somewhere between our old color and our new color
@@ -106,7 +108,7 @@ void Main( float4 InPosition : SV_POSITION,
 #else
 
 	// Simple flood
-	float PaintAmount = 1.0f;
+	PaintAmount = 1.0f;
 	PaintAmount *= c_BrushStrength;
 
 	float4 BrushColor = c_BrushColor;
@@ -146,7 +148,7 @@ void Main( float4 InPosition : SV_POSITION,
  		if( VertexDepthToBrush <= BrushDepth )
 		{
 			// Compute amount of paint to apply
-			float PaintAmount = 1.0f;
+			PaintAmount = 1.0f;
 
 			// For distance falloff, keep it a square instead of a circle
 			float DistanceToVertex2D = max(abs(BrushSpaceVertexPosition2D.x), abs(BrushSpaceVertexPosition2D.y));
@@ -196,7 +198,7 @@ void Main( float4 InPosition : SV_POSITION,
  		if( VertexDepthToBrush <= BrushDepth )
 		{
 			// Compute amount of paint to apply
-			float PaintAmount = 1.0f;
+			PaintAmount = 1.0f;
 
 			// Apply radial-based falloff
 			{
@@ -232,6 +234,12 @@ void Main( float4 InPosition : SV_POSITION,
 #endif
 
 	OutColor = NewColor;
+
+	// Mask will write out 1 for anywhere painted.
+	if ( c_GenerateMaskFlag == 1.0 )
+	{
+		OutColor.rgb = PaintAmount > 0 ? 1 : 0;
+	}
 
 	// Gamma correct the output color.
 	if( c_Gamma != 1.0 )
