@@ -27,13 +27,14 @@ void UStateTreeEditingSubsystem::BeginDestroy()
 bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog)
 {
 	ValidateStateTree(InStateTree);
-	const uint32 EditorDataHash = CalculateStateTreeHash(InStateTree);
 	
 	FStateTreeCompiler Compiler(InOutLog);
 
 	const bool bCompilationResult = Compiler.Compile(*InStateTree);
 	if(bCompilationResult)
 	{
+		const uint32 EditorDataHash = CalculateStateTreeHash(InStateTree);
+
 		// Success
 		InStateTree->LastCompiledEditorDataHash = EditorDataHash;
 		UE::StateTree::Delegates::OnPostCompile.Broadcast(*InStateTree);
