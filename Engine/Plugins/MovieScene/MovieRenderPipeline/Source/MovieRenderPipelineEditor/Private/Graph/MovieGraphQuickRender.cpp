@@ -40,7 +40,7 @@ static TAutoConsoleVariable<bool> CVarMoviePipelineEnableQuickRender(
 	false,
 	TEXT("Enables or disables whether the Quick Render feature is exposed in the UI (defaults to off)."));
 
-void FMovieGraphQuickRender::BeginQuickRender(const FMovieGraphQuickRenderSettings& InQuickRenderSettings)
+void FMovieGraphQuickRender::BeginQuickRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -136,7 +136,7 @@ void FMovieGraphQuickRender::BeginQuickRender(const FMovieGraphQuickRenderSettin
 	UMoviePipelinePIEExecutor* Executor = Cast<UMoviePipelinePIEExecutor>(Subsystem->RenderQueueInstanceWithExecutor(TemporaryQueue.Get(), ExecutorClass));
 
 	// View the job's rendered frame(s)/video(s) if requested
-	Executor->OnIndividualJobWorkFinished().AddLambda([InQuickRenderSettings](FMoviePipelineOutputData OutputData)
+	Executor->OnIndividualJobWorkFinished().AddLambda([&InQuickRenderSettings](FMoviePipelineOutputData OutputData)
 	{
 		if (InQuickRenderSettings.PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
 		{
@@ -189,19 +189,13 @@ UMovieGraphConfig* FMovieGraphQuickRender::GetQuickRenderGraph(UMovieGraphConfig
 	return TemporaryGraph.Get();
 }
 
-void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const FMovieGraphQuickRenderSettings& InQuickRenderSettings, UWorld* InEditorWorld)
+void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderSettings& InQuickRenderSettings, UWorld* InEditorWorld)
 {
 	check(TemporaryGraph.IsValid());
 
 	// Global Output Settings
 	{
 		UMovieGraphGlobalOutputSettingNode* GlobalOutputSettings = Cast<UMovieGraphGlobalOutputSettingNode>(InjectNodeIntoGlobals(UMovieGraphGlobalOutputSettingNode::StaticClass()));
-		
-		if (!InQuickRenderSettings.OutputDirectory.Path.IsEmpty())
-		{
-			GlobalOutputSettings->bOverride_OutputDirectory = true;
-			GlobalOutputSettings->OutputDirectory = InQuickRenderSettings.OutputDirectory;
-		}
 
 		// If the frame range type is StartEnd, the frame range doesn't need to be modified
 		if ((InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange) || (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom))
@@ -218,12 +212,6 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const FMovi
 
 			GlobalOutputSettings->bOverride_CustomPlaybackRangeEndFrame = true;
 			GlobalOutputSettings->CustomPlaybackRangeEndFrame = EndFrame;
-		}
-
-		if (InQuickRenderSettings.Resolution.IsValid())
-		{
-			GlobalOutputSettings->bOverride_OutputResolution = true;
-			GlobalOutputSettings->OutputResolution = InQuickRenderSettings.Resolution;
 		}
 	}
 

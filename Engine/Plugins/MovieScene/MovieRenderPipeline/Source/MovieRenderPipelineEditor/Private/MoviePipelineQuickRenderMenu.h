@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Graph/MovieGraphQuickRenderSettings.h"
 
 struct FToolMenuContext;
 class SWidget;
@@ -25,10 +26,13 @@ public:
 	static void RemoveQuickRenderButtonToolMenu(UToolMenu* InMenu);
 
 private:
+	static void LoadQuickRenderSettings();
+	
 	static void QuickRenderButtonPressed();
 	
 	static TSharedRef<SWidget> GenerateQuickRenderOptionsMenu();
 	static void OpenQuickRenderSettingsWindow(const FToolMenuContext& InToolMenuContext);
+	static TSharedRef<SWidget> GenerateQuickRenderSettingsWindowToolbar();
 
 	static void GenerateModesMenuSection(UToolMenu* InMenu);
 	static void GenerateQuickRenderMenuSection(UToolMenu* InMenu);
@@ -39,4 +43,8 @@ private:
 private:
 	inline static const FName QuickRenderToolbarId = TEXT("MovieRenderGraphQuickRender");
 	inline static TWeakPtr<SWindow> WeakQuickRenderSettingsWindow;
+
+	inline static TStrongObjectPtr<UMovieGraphQuickRenderSettings> QuickRenderSettings = nullptr;
+
+	inline static TArray<TSharedPtr<FName>> QuickRenderSettingsCategories;
 };

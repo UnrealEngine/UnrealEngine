@@ -21,8 +21,4 @@ public:
 	/** If PostRenderBehavior is set to PlayRenderOutput, these settings are used to determine how to play media. */
 	UPROPERTY(Config, EditAnywhere, Category="Play Render Output", meta=(ShowOnlyInnerProperties))
 	FMovieGraphPostRenderSettings PostRenderSettings;
-
-	/** Settings that are used to generate a quick render. */
-	UPROPERTY(Config)
-	FMovieGraphQuickRenderSettings QuickRenderSettings;
 };

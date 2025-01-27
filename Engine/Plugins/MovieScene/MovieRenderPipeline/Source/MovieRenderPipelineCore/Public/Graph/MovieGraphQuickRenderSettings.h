@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -69,60 +69,113 @@ enum class EMovieGraphQuickRenderViewportLookFlags : uint8
 };
 ENUM_CLASS_FLAGS(EMovieGraphQuickRenderViewportLookFlags)
 
-/** Data that sets up user-configurable aspects of a quick render. */
-USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphQuickRenderSettings
+/** TODO: Docs */
+UENUM(BlueprintType)
+enum class EMovieGraphQuickRenderSettingsCategory : uint8
+{
+	Camera,
+	Sequence,
+	Viewport
+};
+
+#if WITH_EDITOR
+DECLARE_MULTICAST_DELEGATE(FOnMovieGraphQuickRenderGraphChanged);
+#endif
+
+/** Data that specifies user-configurable aspects of a quick render. */
+UCLASS(BlueprintType)
+class MOVIERENDERPIPELINECORE_API UMovieGraphQuickRenderSettings : public UObject
 {
 	GENERATED_BODY()
 
+public:
+	UMovieGraphQuickRenderSettings();
+	
+	/** Gets the Quick Render settings that have been persisted to disk (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	static UMovieGraphQuickRenderSettings* GetSavedQuickRenderSettings();
+
+	/**
+	 * Within the settings object provided, refreshes the variable assignments in the settings to match the setting's GraphPreset. Note that
+	 * changing the graph preset within the editor will do this automatically, but if changing the graph outside of the editor, this may need to be
+	 * run manually.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	static void RefreshVariableAssignments(UMovieGraphQuickRenderSettings* InSettings);
+
+private:
+	inline static const FString QuickRenderSettingsPackagePath = TEXT("/Temp/MovieRenderPipeline/QuickRenderSettings");
+	inline static FDelegateHandle OnEnginePreExitHandle;
+
+private:
+#if WITH_EDITOR
+	/** Saves the settings to a uasset file (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). The file will be created if it doesn't exist. */
+	static void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
+#endif
+
+#if WITH_EDITOR
+	//~ Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject Interface
+#endif
+
+public:
+#if WITH_EDITOR
+	FOnMovieGraphQuickRenderGraphChanged OnGraphChangedDelegate;
+#endif
+	
+	/** The graph preset that is used to configure the render. If not specified, the quick render default graph will be used. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="Movie Render Graph Config")
+	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
+
+	/** The action that quick render should perform after a render is finished. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="After Render")
+	EMovieGraphQuickRenderPostRenderActionType PostRenderBehavior = EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput;
+
+	/** Enables/disables the ViewportLookFlags property from taking effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(InlineEditConditionToggle))
+	bool bOverride_ViewportLookFlags = false;
+
+	// Note: ViewportLookFlags is an int32 instead of the enum to satisfy the requirement of the Bitmask/BitmaskEnum metadata; this can be changed back to the enum once
+	// a proper customization per the design is done.
+	
+	/** The properties of the viewport that should be applied to the quick render. These will override any equivalent properties specified in the graph. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", DisplayName="Apply Viewport Look", meta=(EditCondition="bOverride_ViewportLookFlags", Bitmask, BitmaskEnum="/Script/MovieRenderPipelineCore.EMovieGraphQuickRenderViewportLookFlags"))
+	int32 ViewportLookFlags = static_cast<int32>(EMovieGraphQuickRenderViewportLookFlags::None);
+
 	/** How to determine what the start/end frame should be. */
-	UPROPERTY(Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", DisplayName="Sequencer Frame Range")
 	EMovieGraphQuickRenderFrameRangeType FrameRangeType = EMovieGraphQuickRenderFrameRangeType::PlaybackRange;
 
 	/** The frame in the level sequence that the render will begin on. */
-	UPROPERTY(Config)
+	UPROPERTY(BlueprintReadWrite, Category="Quick Render")
 	int32 CustomStartFrame = 0;
 
 	/** The frame in the level sequence that the render will end on. */
-	UPROPERTY(Config)
+	UPROPERTY(BlueprintReadWrite, Category="Quick Render")
 	int32 CustomEndFrame = 0;
 
-	/** The properties of the viewport that should be applied to the quick render. These will override any equivalent properties specified in the graph. */
-	UPROPERTY(Config)
-	EMovieGraphQuickRenderViewportLookFlags ViewportLookFlags = EMovieGraphQuickRenderViewportLookFlags::None;
+	/** Values that are set on the variables contained within the graph preset. See note on RefreshVariableAssignments(). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Primary Graph Variables")
+	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>> GraphVariableAssignments;
 
-	// TODO: This should probably be deleted, since it will be controlled by variable assignments
-	/** The directory that render outputs are saved to. */
-	UPROPERTY(Config)
-	FDirectoryPath OutputDirectory;
+	// 
+	// ---- The settings below should generally not need to be controlled outside of the UI. ----
+	//
 
-	/** The graph preset that is used to configure the render. If not specified, the quick render default graph will be used. */
-	UPROPERTY(Config)
-	TSoftObjectPtr<UMovieGraphConfig> GraphPreset = nullptr;
+	/** TODO: Docs */
+	UPROPERTY()
+	EMovieGraphQuickRenderSettingsCategory SettingsCategory;
 
 	/** What mode the quick render mode button is using. */
-	UPROPERTY(Config)
+	UPROPERTY()
 	EMovieGraphQuickRenderButtonMode QuickAccessButtonMode = EMovieGraphQuickRenderButtonMode::NormalMovieRenderQueue;
 
 	/** The mode that Quick Render will use when a render begins. Generally dictates the level sequence and camera(s) that will be used. */
-	UPROPERTY(Config)
+	UPROPERTY()
 	EMovieGraphQuickRenderMode QuickRenderMode = EMovieGraphQuickRenderMode::CurrentSequence;
 
 	/** Whether the settings dialog should be shown before a quick render is started. */
-	UPROPERTY(Config)
-	bool bShowSettingsBeforeQuickRender = false;
-
-	/** The action that quick render should perform after a render is finished. */
-	UPROPERTY(Config)
-	EMovieGraphQuickRenderPostRenderActionType PostRenderBehavior = EMovieGraphQuickRenderPostRenderActionType::DoNothing;
-
-	/** Values that are set on the variables contained within the graph preset. */
-	// TODO: This can't be stored as config... how to fix this?
 	UPROPERTY()
-	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>> GraphVariableAssignments;
-
-	// TODO: This should probably be deleted, since it will be controlled by variable assignments
-	/** The resolution to render at. */
-	UPROPERTY(Config)
-	FMovieGraphNamedResolution Resolution = FMovieGraphNamedResolution(FName(), FIntPoint(-1, -1), FString());
+	bool bShowSettingsBeforeQuickRender = false;
 };

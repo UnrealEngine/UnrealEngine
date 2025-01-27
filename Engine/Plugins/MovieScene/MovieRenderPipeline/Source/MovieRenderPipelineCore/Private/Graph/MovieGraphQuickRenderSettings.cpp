@@ -1,0 +1,102 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Graph/MovieGraphQuickRenderSettings.h"
+
+#include "Misc/CoreDelegates.h"
+#include "MoviePipelineUtils.h"
+#include "MovieRenderPipelineCoreModule.h"
+#include "UObject/Package.h"
+
+#if WITH_EDITOR
+#include "PackageHelperFunctions.h"
+#include "Settings/EditorLoadingSavingSettings.h"
+#endif
+
+UMovieGraphQuickRenderSettings::UMovieGraphQuickRenderSettings()
+	: GraphPreset(FSoftObjectPath(TEXT("/MovieRenderPipeline/DefaultQuickRenderGraph.DefaultQuickRenderGraph")))
+{
+	
+}
+
+UMovieGraphQuickRenderSettings* UMovieGraphQuickRenderSettings::GetSavedQuickRenderSettings()
+{
+	UMovieGraphQuickRenderSettings* QuickRenderSettings = nullptr;
+	
+	if (const UPackage* QuickRenderSettingsPackage = LoadPackage(nullptr, *QuickRenderSettingsPackagePath, LOAD_None))
+	{
+		QuickRenderSettings = Cast<UMovieGraphQuickRenderSettings>(FindObjectWithOuter(QuickRenderSettingsPackage, StaticClass()));
+	}
+	else
+	{
+		UPackage* NewSettingsPackage = CreatePackage(*QuickRenderSettingsPackagePath);
+		QuickRenderSettings = NewObject<UMovieGraphQuickRenderSettings>(NewSettingsPackage);
+	}
+
+	return QuickRenderSettings;
+}
+
+void UMovieGraphQuickRenderSettings::RefreshVariableAssignments(UMovieGraphQuickRenderSettings* InSettings)
+{
+	if (!InSettings)
+	{
+		return;
+	}
+	
+	MoviePipeline::RefreshVariableAssignments(InSettings->GraphPreset.LoadSynchronous(), InSettings->GraphVariableAssignments, InSettings);
+}
+
+#if WITH_EDITOR
+void UMovieGraphQuickRenderSettings::SaveSettings(const UMovieGraphQuickRenderSettings* InSettings)
+{
+	// Settings are saved to a uasset rather than using the ini configuration system. The ini configuration system isn't flexible enough for the
+	// needs of Quick Render (for example, it cannot store the variable assignments).
+	
+	const FString PackageFileName = FPackageName::LongPackageNameToFilename(*QuickRenderSettingsPackagePath, FPackageName::GetAssetPackageExtension());
+
+	// Duplicate the settings into a new package (or the existing one)
+	UPackage* NewPackage = CreatePackage(*QuickRenderSettingsPackagePath);
+	UMovieGraphQuickRenderSettings* DuplicatedSettings = CastChecked<UMovieGraphQuickRenderSettings>(StaticDuplicateObject(InSettings, NewPackage));
+	DuplicatedSettings->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+
+	// Save the settings out to disk. Turn off the behavior that auto-adds new files to source control.
+	UEditorLoadingSavingSettings* SaveSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
+	const uint32 bSCCAutoAddNewFiles = SaveSettings->bSCCAutoAddNewFiles;
+	SaveSettings->bSCCAutoAddNewFiles = 0;
+	const bool bSuccess = SavePackageHelper(NewPackage, *PackageFileName);
+	SaveSettings->bSCCAutoAddNewFiles = bSCCAutoAddNewFiles;
+	
+	if (!bSuccess)
+	{
+		// SavePackageHelper() will emit warnings if the save was unsuccessful, but log a separate warning for movie pipeline in case warnings are
+		// being specifically filtered for LogMovieRenderPipeline.
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to save Quick Render settings. Could not save to destination file [%s]."), *PackageFileName);
+	}
+}
+#endif	// WITH_EDITOR
+
+#if WITH_EDITOR
+void UMovieGraphQuickRenderSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (OnEnginePreExitHandle.IsValid())
+	{
+		FCoreDelegates::OnEnginePreExit.Remove(OnEnginePreExitHandle);
+	}
+
+	// Queue up saving the settings to a uasset file in the Saved directory. Do this only when the editor is closing, otherwise the package-saving
+	// dialog will briefly pop up, which looks glitchy.
+	OnEnginePreExitHandle = FCoreDelegates::OnEnginePreExit.AddLambda([this]()
+	{
+		SaveSettings(this);
+	});
+	
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderSettings, GraphPreset))
+	{
+		// Refresh the variable assignments if the graph preset changes
+		RefreshVariableAssignments(this);
+		
+		OnGraphChangedDelegate.Broadcast();
+	}
+	
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif	// WITH_EDITOR

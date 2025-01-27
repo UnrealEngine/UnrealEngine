@@ -20,9 +20,7 @@ class MOVIERENDERPIPELINEEDITOR_API FMovieGraphQuickRender
 {
 public:
 	/* Begins a quick render using the provided settings. */
-	static void BeginQuickRender(const FMovieGraphQuickRenderSettings& InQuickRenderSettings);
-
-	// TODO: Add python-exposed helper to refresh the variable assignments on the context?
+	static void BeginQuickRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
 
 private:
 	/**
@@ -32,7 +30,7 @@ private:
 	static UMovieGraphConfig* GetQuickRenderGraph(UMovieGraphConfig* InUserSpecifiedGraph, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutOriginalToDupeMap);
 
 	/** Applies all necessary updates to the duplicated graph to prepare it for a quick render (adjusting start/end frames, etc). */
-	static void ApplyQuickRenderUpdatesToDuplicateGraph(const FMovieGraphQuickRenderSettings& InQuickRenderSettings, UWorld* InEditorWorld);
+	static void ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderSettings& InQuickRenderSettings, UWorld* InEditorWorld);
 
 	/** Injects a new node in the furthest-downstream position within the Globals branch in the duplicated graph. */
 	static UMovieGraphNode* InjectNodeIntoGlobals(const TSubclassOf<UMovieGraphNode> NodeType);
