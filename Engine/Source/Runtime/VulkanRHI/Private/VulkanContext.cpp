@@ -9,14 +9,6 @@
 #include "VulkanPendingState.h"
 #include "DynamicRHI.h"
 
-int32 GVulkanTempBlockSize = 4 * 1024 * 1024;
-static FAutoConsoleVariableRef GCVarVulkanTempBlockSize(
-	TEXT("r.Vulkan.TempBlockSize"),
-	GVulkanTempBlockSize,
-	TEXT("Size of the temporary blocks allocate by contexts, used for single use ub allocs and copies (default: 4MB)."),
-	ECVF_ReadOnly
-);
-
 
 
 FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
@@ -243,21 +235,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 	PendingGfxState = new FVulkanPendingGfxState(&Device, *this);
 	PendingComputeState = new FVulkanPendingComputeState(&Device, *this);
 
-	// Currently used for UB and copies
-	{
-		uint32 BlockAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
-		VkBufferUsageFlags BufferUsageFlags =
-			(Device.GetOptionalExtensions().HasBufferDeviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0) |
-			VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-			VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-		if (Device.GetOptionalExtensions().HasRayTracingPipeline)
-		{
-			BufferUsageFlags |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
-			BlockAlignment = FMath::Max<uint32>(Device.GetOptionalExtensionProperties().RayTracingPipelineProps.shaderGroupBaseAlignment, BlockAlignment);
-		}
-		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(&InDevice, GVulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
-	}
-
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
@@ -281,7 +258,6 @@ FVulkanCommandListContext::~FVulkanCommandListContext()
 #endif
 	}
 
-	delete TempBlockAllocator;
 	delete PendingGfxState;
 	delete PendingComputeState;
 }

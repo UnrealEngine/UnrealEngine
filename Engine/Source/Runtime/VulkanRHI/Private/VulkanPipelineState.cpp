@@ -165,7 +165,7 @@ static inline VulkanRHI::FVulkanAllocation UpdatePackedUniformBuffers(const FPac
 	const uint32 UBAlign = (uint32)InCmdBuffer->Device.GetLimits().minUniformBufferOffsetAlignment;
 
 	VulkanRHI::FVulkanAllocation TempAllocation;
-	uint8* MappedPointer = InContext->GetTempBlockAllocator().Alloc(UBSize, UBAlign, *InContext, TempAllocation);
+	uint8* MappedPointer = InContext->Device.GetTempBlockAllocator().Alloc(UBSize, UBAlign, *InContext, TempAllocation);
 
 	FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
 
@@ -250,7 +250,7 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 		const VkDeviceSize UBOffsetAlignment = Device->GetLimits().minUniformBufferOffsetAlignment;
 
 		VulkanRHI::FVulkanAllocation TempAllocation;
-		uint8* MappedPointer = CmdListContext->GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, *CmdListContext, TempAllocation, &DescriptorAddressInfos[BindingIndex]);
+		uint8* MappedPointer = Device->GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, *CmdListContext, TempAllocation, &DescriptorAddressInfos[BindingIndex]);
 		FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
 
 		PackedUniformBuffersDirty = 0;
@@ -476,7 +476,7 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 				const int32 BindingIndex = 0;
 
 				VulkanRHI::FVulkanAllocation TempAllocation;
-				uint8* MappedPointer = CmdListContext->GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, *CmdListContext, TempAllocation, &DescriptorAddressInfos[BindingIndex]);
+				uint8* MappedPointer = Device->GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, *CmdListContext, TempAllocation, &DescriptorAddressInfos[BindingIndex]);
 				FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
 
 				PackedUniformBuffersDirty[Stage] = 0;

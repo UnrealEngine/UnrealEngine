@@ -50,7 +50,7 @@ static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulka
 	const int32 DataAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
 
 	VulkanRHI::FVulkanAllocation TempAllocation;
-	void* DestinationData = Context.GetTempBlockAllocator().Alloc(DataSize, DataAlignment, Context, TempAllocation);
+	void* DestinationData = Device.GetTempBlockAllocator().Alloc(DataSize, DataAlignment, Context, TempAllocation);
 
 	if (bUpdateConstants)
 	{

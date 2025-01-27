@@ -50,6 +50,13 @@ static TAutoConsoleVariable<int32> CVarVulkanUseD24(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> GCVarVulkanTempBlockSizeKB(
+	TEXT("r.Vulkan.TempBlockSizeKB"),
+	4096,
+	TEXT("Size in KB of the temporary blocks allocate by contexts, used for single use ub allocs and copies (default: 4096KB)."),
+	ECVF_ReadOnly
+);
+
 // Mirror GPixelFormats with format information for buffers
 VkFormat GVulkanBufferFormat[PF_MAX];
 
@@ -1329,6 +1336,23 @@ void FVulkanDevice::InitGPU()
 
 	StagingManager.Init(this);
 
+	// TempBlockAllocator is currently used for UB uploads and copies
+	{
+		uint32 BlockAlignment = FMath::Max<uint32>(GetLimits().minUniformBufferOffsetAlignment, 16u);
+		VkBufferUsageFlags BufferUsageFlags =
+			(GetOptionalExtensions().HasBufferDeviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0) |
+			VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+			VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+		if (GetOptionalExtensions().HasRayTracingPipeline)
+		{
+			BufferUsageFlags |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
+			BlockAlignment = FMath::Max<uint32>(GetOptionalExtensionProperties().RayTracingPipelineProps.shaderGroupBaseAlignment, BlockAlignment);
+		}
+
+		const int32 VulkanTempBlockSize = GCVarVulkanTempBlockSizeKB.GetValueOnAnyThread() * 1024;
+		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(this, VulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
+	}
+
 #if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
 	if (UE::RHI::UseGPUCrashDebugging())
 	{
@@ -1522,6 +1546,9 @@ void FVulkanDevice::Destroy()
 	BindlessDescriptorManager = nullptr;
 
 	FVulkanUploadContext::DestroyPool();
+
+	delete TempBlockAllocator;
+	TempBlockAllocator = nullptr;
 
 	MemoryManager.Deinit();
 

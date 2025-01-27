@@ -418,6 +418,11 @@ public:
 		return FenceManager;
 	}
 
+	inline VulkanRHI::FTempBlockAllocator& GetTempBlockAllocator()
+	{
+		return *TempBlockAllocator;
+	}
+
 	inline FVulkanRenderPassManager& GetRenderPassManager()
 	{
 		return *RenderPassManager;
@@ -549,6 +554,8 @@ private:
 	VulkanRHI::FStagingManager StagingManager;
 
 	VulkanRHI::FFenceManager FenceManager;
+
+	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 
 	FVulkanRenderPassManager* RenderPassManager;
 

@@ -328,11 +328,6 @@ public:
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
 		ERayTracingBindingType BindingType) final override;
 
-	inline VulkanRHI::FTempBlockAllocator& GetTempBlockAllocator()
-	{
-		return *TempBlockAllocator;
-	}
-
 	inline FVulkanPendingGfxState* GetPendingGfxState()
 	{
 		return PendingGfxState;
@@ -386,8 +381,6 @@ protected:
 
 	void BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch);
 	void EndOcclusionQueryBatch();
-
-	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 
 	TArray<FString> EventStack;
 

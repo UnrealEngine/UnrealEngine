@@ -1110,7 +1110,7 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		Context.Device.GetPipelineStateCache()->TickLRU();
 
 		Context.Device.GetBindlessDescriptorManager()->UpdateUBAllocator();
-		Context.GetTempBlockAllocator().UpdateBlocks();
+		Context.Device.GetTempBlockAllocator().UpdateBlocks();
 
 		++Context.FrameCounter;
 	});
