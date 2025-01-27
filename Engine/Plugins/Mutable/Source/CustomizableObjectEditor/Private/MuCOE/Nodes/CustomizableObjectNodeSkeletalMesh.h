@@ -214,7 +214,6 @@ public:
 	FGameplayTagContainer AnimationGameplayTags;
 
 	// UObject interface.
-	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
 	// UEdGraphNode interface
@@ -270,6 +269,8 @@ private:
 	
 	const FSkelMeshSection* GetSkeletalMeshSectionFor(const int32 LODIndex, const int32 SectionIndex) const;
 
+	void LoadObjects();
+	
 	// Deprecated
 	
 	UPROPERTY()

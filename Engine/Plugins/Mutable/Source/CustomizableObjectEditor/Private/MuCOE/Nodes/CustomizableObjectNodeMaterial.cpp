@@ -381,6 +381,11 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AutomaticNodeMaterial)
 	{
+		if (Material)
+		{
+			ConditionalPostLoadReference(*Material); // Make sure the Material has been fully loaded.
+		}
+		
 		for (const FCustomizableObjectNodeMaterialImage& Image : Images_DEPRECATED)
 		{
 			const FString OldPinName = (Image.LayerIndex == -1 ? Image.Name : Image.PinName) + FString(TEXT("_Input_Image"));
@@ -569,11 +574,21 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeMaterialAddTablePin)
 	{
+		if (Material)
+		{
+			ConditionalPostLoadReference(*Material); // Make sure the Material has been fully loaded.
+		}
+		
 		Super::ReconstructNode();
 	}
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AddedTableMaterialSwitch)
 	{
+		if (Material)
+		{
+			ConditionalPostLoadReference(*Material); // Make sure the Material has been fully loaded.
+		}
+		
 		UMaterialInstance* DefaultPinValue = nullptr;
 
 		if (const UEdGraphPin* MaterialAssetPin = GetMaterialAssetPin())
@@ -692,6 +707,8 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 	{
 		if (Material && Material->GetCachedExpressionData().bHasMaterialLayers)
 		{
+			ConditionalPostLoadReference(*Material); // Make sure the Material has been fully loaded.
+			
 			// Needed since we can not get the layer index of repeated parameters
 			Super::ReconstructNode();
 		}
@@ -760,17 +777,6 @@ void UCustomizableObjectNodeMaterial::Serialize(FArchive& Ar)
 }
 
 
-void UCustomizableObjectNodeMaterial::PostLoad()
-{
-	Super::PostLoad();
-	
-	if (Material)
-	{
-		ConditionalPostLoadReference(*Material); // Make sure the Material has been fully loaded.
-	}
-}
-
-
 void UCustomizableObjectNodeMaterial::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -804,9 +810,6 @@ FText UCustomizableObjectNodeMaterial::GetNodeTitle(ENodeTitleType::Type TitleTy
 		return FText::Format(LOCTEXT("MeshSection_Title", "{MeshSectionName}\nMesh Section"), Args);
 	}
 }
-
-
-
 
 
 UEdGraphPin* UCustomizableObjectNodeMaterial::OutputPin() const

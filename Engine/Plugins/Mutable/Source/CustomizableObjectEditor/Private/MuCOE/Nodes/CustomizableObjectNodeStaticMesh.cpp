@@ -29,25 +29,6 @@ struct FSlateBrush;
 static const TCHAR* STATIC_MESH_PIN_NAME = TEXT("Static Mesh");
 
 
-void UCustomizableObjectNodeStaticMesh::PostLoad()
-{
-	Super::PostLoad();
-
-	if (StaticMesh)
-	{
-		ConditionalPostLoadReference(*StaticMesh);
-
-		for (const FStaticMaterial& StaticMaterial : StaticMesh->GetStaticMaterials())
-		{
-			if (UMaterialInterface* Material = StaticMaterial.MaterialInterface)
-			{
-				ConditionalPostLoadReference(*Material);
-			}
-		}
-	}
-}
-
-
 void UCustomizableObjectNodeStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;

@@ -107,7 +107,6 @@ public:
 	
 	// UObject interface.
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// EdGraphNode interface

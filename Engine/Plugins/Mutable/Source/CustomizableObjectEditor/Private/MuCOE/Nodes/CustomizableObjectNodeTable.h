@@ -253,7 +253,6 @@ public:
 public:
 
 	// UObject interface
-	virtual void PostLoad() override;
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
@@ -401,8 +400,8 @@ public:
 
 	/** Returns the SkeletalMesh section associated to the given skeletal mesh output pin. */
 	const FSkelMeshSection* GetDefaultSkeletalMeshSectionFor(const UEdGraphPin& MeshPin) const;
-private:
 
+private:
 	/** Number of properties to know when the node needs an update */
 	UPROPERTY()
 	int32 NumProperties;

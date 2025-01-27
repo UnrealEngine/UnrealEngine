@@ -140,7 +140,7 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 	}
 	
 	// Adding StructColumnID
-	if(CustomizableObjectCustomVersion < FCustomizableObjectCustomVersion::AddedColumnIdDataToTableNodePins)
+	if (CustomizableObjectCustomVersion < FCustomizableObjectCustomVersion::AddedColumnIdDataToTableNodePins)
 	{
 		const UScriptStruct* TableStruct = GetTableNodeStruct();
 
@@ -216,6 +216,16 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SetDisplayNamePropertyAsPinNameOfTableNodes)
 	{
+		if (Structure)
+		{
+			ConditionalPostLoadReference(*Structure);
+		}
+
+		if (Table)
+		{
+			ConditionalPostLoadReference(*Table);
+		}
+		
 		// We asume that until now we only supported UserDefinedStructs (Structure assets generated trhough the Editor)
 		const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(GetTableNodeStruct());
 
@@ -261,59 +271,6 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 	{
 		// set this option to true for already generated pins with the none option.
 		bUseMaterialColor = bAddNoneOption;
-	}
-}
-
-
-void UCustomizableObjectNodeTable::PostLoad()
-{
-	Super::PostLoad();
-	
-	if (Table)
-	{
-		ConditionalPostLoadReference(*Table);
-	}
-
-	if (Structure)
-	{
-		ConditionalPostLoadReference(*Structure);
-	}
-	
-	if (const UScriptStruct* TableStruct = GetTableNodeStruct())
-	{
-		TArray<int8> DefaultDataArray;
-		DefaultDataArray.SetNumZeroed(TableStruct->GetStructureSize());
-		TableStruct->InitializeStruct(DefaultDataArray.GetData());
-
-		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-		for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
-		{
-			FProperty* ColumnProperty = *It;
-			if (!ColumnProperty)
-			{
-				continue;
-			}
-		
-			if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
-			{
-				if (SoftObjectProperty->PropertyClass)
-				{
-					uint8* CellData = SoftObjectProperty->ContainerPtrToValuePtr<uint8>(DefaultDataArray.GetData());
-					if (!CellData)
-					{
-						continue;
-					}
-
-					UObject* Object = SoftObjectProperty->GetPropertyValue(CellData).LoadSynchronous();
-					if (!Object)
-					{
-						continue;
-					}
-
-					ConditionalPostLoadReference(*Object);
-				}
-			}
-		}
 	}
 }
 

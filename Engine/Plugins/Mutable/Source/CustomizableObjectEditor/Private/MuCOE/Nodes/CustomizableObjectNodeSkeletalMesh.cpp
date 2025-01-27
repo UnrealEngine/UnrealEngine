@@ -30,10 +30,8 @@ struct FSlateBrush;
 static const TCHAR* SKELETAL_MESH_PIN_NAME = TEXT("Skeletal Mesh");
 
 
-void UCustomizableObjectNodeSkeletalMesh::PostLoad()
+void UCustomizableObjectNodeSkeletalMesh::LoadObjects()
 {
-	Super::PostLoad();
-
 	if (SkeletalMesh)
 	{
 		ConditionalPostLoadReference(*SkeletalMesh);
@@ -441,6 +439,8 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PostLoadToCustomVersion)
 	{
+		LoadObjects();
+		
 		for (FCustomizableObjectNodeSkeletalMeshLOD& LOD : LODs_DEPRECATED)
 		{
 			for(FCustomizableObjectNodeSkeletalMeshMaterial& Material : LOD.Materials)
@@ -504,6 +504,8 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AutomaticNodeSkeletalMesh)
 	{
+		LoadObjects();
+		
 		for (int32 LODIndex = 0; LODIndex < LODs_DEPRECATED.Num(); ++LODIndex)
 		{
 			const FCustomizableObjectNodeSkeletalMeshLOD& LOD = LODs_DEPRECATED[LODIndex];
@@ -569,16 +571,22 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AutomaticNodeSkeletalMeshPinDataOuter)
 	{
+		LoadObjects();
+		
 		ReconstructNode(); // Pins did not have Pin Data. Reconstruct them.
 	}
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AutomaticNodeSkeletalMeshPinDataUProperty)
 	{
+		LoadObjects();
+		
 		ReconstructNode(CreateRemapPinsByName()); // Correct pins but incorrect Pin Data. Reconstruct and remap pins only by name, no Pin Data.
 	}
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::IgnoreDisabledSections)
 	{
+		LoadObjects();
+		
 		ReconstructNode(); // Pins representing disabled sections could be present. 
 	}
 
@@ -595,6 +603,8 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveLayoutToNodeSkeletalMesh)
 	{
+		LoadObjects();
+		
 		if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
 		{
 			TArray<UEdGraphPin*> PinsToDelete;
