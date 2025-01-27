@@ -60,6 +60,25 @@ namespace HordeAgent.Leases.Handlers
 				int exitCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger, cancellationToken);
 				logger.LogInformation("Driver finished with exit code {ExitCode}", exitCode);
 
+				if (exitCode != 0)
+				{
+					try
+					{
+						logger.LogInformation("Driver initiating job batch cleanup");
+						// Run job batch cleanup
+						environment["UE_HORDE_JOB_BATCH_CLEANUP"] = "1";
+						int cleanupCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger, cancellationToken);
+						if (cleanupCode != 0)
+						{
+							logger.LogInformation("Driver job batch cleanup finished with exit code {ExitCode}", cleanupCode);
+						}
+					}
+					catch (Exception ex)
+					{
+						logger.LogError(ex, "Driver job batch cleanup error ({Message})", ex.Message);
+					}
+				}
+
 				return (exitCode == 0) ? LeaseResult.Success : LeaseResult.Failed;
 			}
 			catch (OperationCanceledException ex)

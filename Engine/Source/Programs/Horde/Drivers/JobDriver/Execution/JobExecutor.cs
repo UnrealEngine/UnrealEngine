@@ -285,7 +285,15 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.job.executor", JobOptions.Executor);
 			span.SetAttribute("horde.lease.id", LeaseId.ToString());
 			JobOptions.DecorateSpan(span);
-			
+
+			string? cleanupVar = Environment.GetEnvironmentVariable("UE_HORDE_JOB_BATCH_CLEANUP");
+			if (cleanupVar != null && Int32.TryParse(cleanupVar, out int v) && v != 0)
+			{
+				logger.LogInformation("Cleaning up failed job batch.");
+				await FinalizeAsync(logger, CancellationToken.None);
+				return;
+			}
+
 			JobRpc.JobRpcClient jobRpc = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
 			// Create a storage client for this session
