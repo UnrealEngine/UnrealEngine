@@ -77,4 +77,46 @@ TArray<FVector2D> PlaceLatticeGridOverNewKeyPositions(const FLatticeDeformer2D& 
 
 /** Adds InCurveEditor's selection to InDeformer. */
 void AddSelectionToDeformer(FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor);
+
+enum class ELatticeEdgeType : uint8
+{
+	Top,
+	Bottom,
+	Left,
+	Right,
+};
+/** @return Assuming the lattice grid consists of a single cell, gets the specified edge. */
+constexpr int32 GetEdgeIndexInSingleCellGrid(ELatticeEdgeType Type);
+/** @return Assuming the lattice grid consists of a single cell, gets type of edge based off of its index. */
+constexpr ELatticeEdgeType GetEdgeTypeFromIndexInSingleCellGrid(int32 InEdgeIndex);
+	
+/** @return The opposite edge of the passed in edge */
+constexpr ELatticeEdgeType GetOppositeEdge(ELatticeEdgeType Type);
+}
+
+namespace UE::CurveEditorTools
+{
+constexpr int32 GetEdgeIndexInSingleCellGrid(ELatticeEdgeType Type)
+{
+	// The enum entries are intentionally sorted for this op
+	return static_cast<int32>(Type);
+}
+
+constexpr ELatticeEdgeType GetEdgeTypeFromIndexInSingleCellGrid(int32 InEdgeIndex)
+{
+	// The enum entries are intentionally sorted for this op
+	return static_cast<ELatticeEdgeType>(InEdgeIndex);
+}
+
+constexpr ELatticeEdgeType GetOppositeEdge(ELatticeEdgeType Type)
+{
+	switch (Type)
+	{
+	case ELatticeEdgeType::Top: return ELatticeEdgeType::Bottom;
+	case ELatticeEdgeType::Bottom: return ELatticeEdgeType::Top;
+	case ELatticeEdgeType::Left: return ELatticeEdgeType::Right;
+	case ELatticeEdgeType::Right: return ELatticeEdgeType::Left;
+	default: return ELatticeEdgeType::Top;
+	}
+}
 }

@@ -7,6 +7,8 @@
 #include "ICurveEditorToolExtension.h"
 #include "LatticeControlsDrawData.h"
 #include "LatticeDeformer2D.h"
+#include "Mirror/LatticeEdgeTangentMirrorOp.h"
+#include "Mirror/LatticePointTangentMirrorOp.h"
 #include "Misc/CurveChangeListener.h"
 #include "Misc/LatticeDrawUtils.h"
 #include "ScopedTransaction.h"
@@ -33,6 +35,7 @@ public:
 	//~ Begin ICurveEditorToolExtension Interface
 	virtual void Tick(const FGeometry& InViewContainerGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual void OnPaint(const FPaintArgs& InPaintArgs, const FGeometry& InViewContainerGeometry, const FSlateRect& InMyCullingRect, FSlateWindowElementList& OutDrawElements, int32 InPaintOnLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	virtual FReply OnMouseButtonDoubleClick(TSharedRef<SWidget> OwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnMouseButtonDown(TSharedRef<SWidget> InOwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnMouseButtonUp(TSharedRef<SWidget> InOwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(TSharedRef<SWidget> InOwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent) override;
@@ -109,6 +112,10 @@ private:
 
 		/** Set if the drag up was started. */
 		TOptional<FDragOpData> ActiveOperation;
+		/** Adjust tangents while dragging on an edge.*/
+		TOptional<FLatticeEdgeTangentsMirrorOp> EdgeDragTangentMirrorOperation;
+		/** Adjusts tangents while dragging on a control point. */
+		TOptional<FLatticePointTangentsMirrorOp> PointDragTangentMirrorOperation;
 		
 		explicit FDelayedDragData(
 			const FVector2D& InInitialPosition, const FKey& InEffectiveKey, const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState
@@ -141,11 +148,27 @@ private:
 	TArray<FVector2D> ComputeDrawControlPoints(const FCurveEditor& InCurveEditor) const;
 	TArray<FLatticeControlEdge> ComputeDrawControlEdges(TConstArrayView<FVector2D> InControlPoints) const;
 
-	TUniquePtr<FLatticeDragOp> CreateDragDrop(const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState);
+	/** Starts a new drag drop operation based on whether a control point, edge, or cell is hovered. */
+	void StartDragDrop(const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState);
+	/** Called when a control point is dragged. */
+	void OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions);
+	/** Called when an edge is dragged. */
+	void OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions);
 	/** Generic function for updating control points. */
 	void OnSetControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints);
+
+	/** Moves the clicked edge to the opposite edge, effectively flattening the curve sections. */
+	void MoveEdgeToOpposite(int32 InEdgeIndex);
+	/** Mirrors all points in the grid across an imaginary, x-axis aligned edge going through the grid center. Only if the grid consists of a single cell. */
+	void MirrorGrid();
 	
 	const FLatticeDeformer2D& GetDeformer() const { check(LatticeDeformerState); return LatticeDeformerState->Deformer; }
 	FLatticeDeformer2D& GetDeformer() { check(LatticeDeformerState); return LatticeDeformerState->Deformer; }
+
+	/**
+	 * Invokes InCallback if there is a lattice grid shown and the user left clicks somewhere.
+	 * @return False if InCallback was not invoked. Otherwise, whatever InCallback returned. */
+	template<typename TCallback> requires std::is_invocable_r_v<bool, TCallback, const FLatticeHoverState&, const FLatticeBounds&>
+	bool ComputeHoverStateForLeftClick(const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent, TCallback&& InCallback);
 };
 }

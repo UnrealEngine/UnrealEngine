@@ -9,6 +9,7 @@
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "Algo/MaxElement.h"
+#include "Misc/Mirror/TangentSelectionFlattener.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorMultiScaleTool)
 
@@ -357,6 +358,7 @@ void FCurveEditorMultiScaleTool::OnToolOptionsUpdated(const FPropertyChangedEven
 	ToolOptions.XScale = 1.f;
 	ToolOptions.YScale = 1.f;
 	ActiveTransaction.Reset();
+	TangentFlattener.Reset();
 }
 
 FText FCurveEditorMultiScaleTool::GetLabel() const
@@ -383,6 +385,8 @@ void FCurveEditorMultiScaleTool::OnDragStart()
 	{
 		return;
 	}
+	
+	TangentFlattener.Emplace(*CurveEditor);
 
 	// We need to cache our key data because all of our calculations have to be relative to the starting data and not the current per-frame data.
 	KeysByCurve.Reset();
@@ -581,24 +585,21 @@ void FCurveEditorMultiScaleTool::UpdateBoundingBox()
 }
 
 
-void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, const bool bInAffectsX, const bool bInAffectsY) const
+void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, const bool bInAffectsX, const bool bInAffectsY)
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor.IsValid())
 	{
 		return;
 	}
-
+	
 	// Rescaling is where things get tricky. If a user is selecting an edge we scale on one axis at once, and if they select a corner we scale on two axis at once.
 	// If they press alt, we scale relative to the center (instead of relative to the opposite corner). Because these are all bit-flag'd together we can implement
 	// this generically by scaling coordinates relative to an arbitrary center
-
 	const FVector2D PercentChanged = FVector2D(1.0f, 1.0f) + InChangeAmount; // ie: 5 pixel change on a 100 wide gives you 1.05
-
-	FSlateLayoutTransform ContainerToAbsolute = CurveEditor->GetPanel()->GetViewContainerGeometry().GetAccumulatedLayoutTransform().Inverse();
-
+	
 	TArray<FKeyPosition> NewKeyPositionScratch;
-
+	
 	// We now know if we need to affect both X and Y, and we know where we're scaling from. Now we can loop through the keys and actually modify their positions.
 	// We perform the scale on both axis (for simplicity) and then read which axis it should effect before assigning it back to the key position.
 	for (const FKeyData& KeyData : KeysByCurve)
@@ -645,6 +646,13 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 		}
 
 		CurveModel->SetKeyPositions(KeyData.Handles, NewKeyPositionScratch);
+	}
+	
+	// This recalculates the user specified tangents based on the distance moved. We'll flatten the curves depending on the resulting selection's height.
+	if (bInAffectsY)
+	{
+		const bool bIsMirroring = PercentChanged.Y < 0.0;
+		TangentFlattener->ComputeMirroringParallel(*CurveEditor, bIsMirroring);
 	}
 }
 

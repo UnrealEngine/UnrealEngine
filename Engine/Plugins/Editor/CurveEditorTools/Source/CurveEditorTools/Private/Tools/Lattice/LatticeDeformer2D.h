@@ -4,11 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
-#include "Curves/KeyHandle.h"
-#include "CurveDataAbstraction.h"
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
+#include "Misc/KeyInCurveId.h"
 #include "Templates/FunctionFwd.h"
 
 namespace UE::CurveEditorTools
@@ -32,19 +31,6 @@ struct FLatticeControlEdge
 	explicit FLatticeControlEdge(const FVector2D& Start, const FVector2D& End)
 		: Points{ Start, End }
 	{}
-};
-
-struct FKeyInCurveId
-{
-	FKeyHandle KeyId;
-	FCurveModelID CurveId;
-	
-	friend FArchive& operator<<(FArchive& InArchive, FKeyInCurveId& InCurveData)
-	{
-		InArchive << InCurveData.KeyId;
-		InArchive << InCurveData.CurveId;
-		return InArchive;
-	}
 };
 
 /** Identifies the normalized coordinates a key has in a cell. */

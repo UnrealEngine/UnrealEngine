@@ -317,6 +317,8 @@ public:
 	const TMap<FCurveModelID, TUniquePtr<FCurveModel>>& GetCurves() const;
 
 	FCurveEditorSelection& GetSelection() { return Selection; }
+	const FCurveEditorSelection& GetSelection() const { return Selection; }
+	
 	/**
 	 * Generate a utility struct for snapping values
 	 */

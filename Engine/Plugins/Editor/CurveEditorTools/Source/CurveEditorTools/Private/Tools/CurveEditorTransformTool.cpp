@@ -511,6 +511,7 @@ void FCurveEditorTransformTool::OnToolOptionsUpdated(const FPropertyChangedEvent
 
 	UpdateMarqueeBoundingBox();
 
+	TangentFlattener.Reset();
 	ActiveTransaction.Reset();
 }
 
@@ -786,6 +787,7 @@ void FCurveEditorTransformTool::OnDragStart()
 	}
 
 	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("CurveEditorTransformTool"), LOCTEXT("CurveEditorTransformToolTransaction", "Transform Key(s)"), nullptr);
+	TangentFlattener.Emplace(*CurveEditor);
 
 	CurveEditor->SuppressBoundTransformUpdates(true);
 
@@ -1152,6 +1154,7 @@ void FCurveEditorTransformTool::OnDragEnd()
 
 	CurveEditor->SuppressBoundTransformUpdates(false);
 
+	TangentFlattener.Reset();
 	// This finalizes the transaction
 	ActiveTransaction.Reset();
 
@@ -1249,6 +1252,13 @@ void FCurveEditorTransformTool::ScaleFrom(const FVector2D& InPanelSpaceCenter, c
 		CurveModel->SetKeyPositions(KeyData.Handles, NewKeyPositionScratch, EPropertyChangeType::Interactive);
 		KeyData.LastDraggedKeyPositions = NewKeyPositionScratch;
 
+	}
+
+	// This recalculates the user specified tangents based on the distance moved. We'll flatten the curves depending on the resulting selection's height.
+	if (bInAffectsY)
+	{
+		const bool bIsMirroring = PercentChanged.Y < 0.0;
+		TangentFlattener->ComputeMirroringParallel(*CurveEditor, bIsMirroring);
 	}
 }
 

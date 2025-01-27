@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "ICurveEditorToolExtension.h"
 #include "Framework/DelayedDrag.h"
 #include "CurveDataAbstraction.h"
 #include "CurveEditorTypes.h"
 #include "ScopedTransaction.h"
+#include "Misc/Mirror/TangentSelectionFlattener.h"
 #include "UObject/StructOnScope.h"
-
 #include "CurveEditorMultiScaleTool.generated.h"
 
 class FCurveEditor;
@@ -125,7 +126,7 @@ private:
 	void StopDragIfPossible();
 	void UpdateBoundingBox();
 
-	void ScaleUnique(const FVector2D& InChangeAmount, const bool bInAffectsX, const bool bInAffectsY) const;
+	void ScaleUnique(const FVector2D& InChangeAmount, const bool bInAffectsX, const bool bInAffectsY);
 
 private:
 	/** Weak pointer back to the owning curve editor. */
@@ -133,10 +134,12 @@ private:
 
 	/** The currently open transaction (if any) */
 	TUniquePtr<class FScopedTransaction> ActiveTransaction;
-
+	
 	/** Set when attempting to move a drag handle. */
 	TOptional<FDelayedDrag> DelayedDrag;
 	TOptional<FVector2D> DragDelta;
+	/** Squishes the tangents vertically depending on how much we move the keys vertically. */
+	TOptional<UE::CurveEditor::FTangentSelectionFlattener> TangentFlattener;
 
 	/** Used to cache selected key data when doing transform operations */
 	struct FKeyData
