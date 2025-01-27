@@ -290,6 +290,12 @@ public:
 		return bElementExisted;
 	}
 
+	void UpdateElementWithoutDirty(const TPayloadType& Payload, const TAABB<T, 3>& NewBounds)
+	{
+		// Not implemented
+		check(false);
+	}
+
 	inline void AddElement(const TPayloadBoundsElement<TPayloadType, T>& Payload)
 	{
 		// Not implemented 
@@ -298,7 +304,6 @@ public:
 
 	inline void RecomputeBounds()
 	{
-
 	}
 
 	inline int32 GetElementCount()

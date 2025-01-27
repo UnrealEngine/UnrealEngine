@@ -483,6 +483,19 @@ struct TAABBTreeLeafArray : public TBoundsWrapperHelper<TPayloadType, T, bComput
 		bDirtyLeaf = true;
 	}
 
+	void UpdateElementWithoutDirty(const TPayloadType& Payload, const TAABB<T, 3>& NewBounds)
+	{
+		for (int32 Idx = 0; Idx < Elems.Num(); ++Idx)
+		{
+			if (Elems[Idx].Payload == Payload)
+			{
+				Elems[Idx].Bounds = NewBounds;
+				UpdateElementHelper(Elems[Idx].Payload, Payload);
+				break;
+			}
+		}
+	}
+
 	void AddElement(const TPayloadBoundsElement<TPayloadType, T>& Element)
 	{
 		Elems.Add(Element);
@@ -1863,8 +1876,8 @@ public:
 				const TAABB<T, 3>& LeafNodeBounds = Nodes[PayloadInfo->NodeIdx].ChildrenBounds[0];
 				if (LeafNodeBounds.Contains(NewBounds.Min()) && LeafNodeBounds.Contains(NewBounds.Max()))
 				{
-					// We still need to update the constituent bounds
-					Leaves[PayloadInfo->LeafIdx].UpdateElement(Payload, NewBounds, true);
+					// We still need to update the constituent bounds, but the leaf won't change
+					Leaves[PayloadInfo->LeafIdx].UpdateElementWithoutDirty(Payload, NewBounds);
 					return false;
 				}
 			}
