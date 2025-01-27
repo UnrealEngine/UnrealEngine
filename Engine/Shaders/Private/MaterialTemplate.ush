@@ -3387,7 +3387,7 @@ float4 MaterialExpressionDBufferTextureLookup(FMaterialPixelParameters Parameter
 		uint2 PixelPos = uint2(BufferUV * View.BufferSizeAndInvSize.xy);
 		uint ValidDBufferTargetMask = GetDBufferTargetMask(PixelPos) & (1u << DBufferTextureIndex);
 #if SUBSTRATE_ENABLED
-		const FSubstrateDBuffer DBufferData = GetDBufferData(BufferUV, ValidDBufferTargetMask);
+		const FSubstrateDBuffer DBufferData = SubstrateGetDBufferData(BufferUV, ValidDBufferTargetMask);
 		switch (DBufferTextureIndex)
 		{
 		// All data (BaseColor, WorldNormal, Roughness) are pre-multiplied by their coverage

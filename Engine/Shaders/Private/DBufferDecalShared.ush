@@ -97,7 +97,7 @@ void ConvertToMetalness(
 }
 
 // @param BufferUV - UV space in the DBuffer textures
-FSubstrateDBuffer GetDBufferData(float2 BufferUV, uint RTMaskBit, uint EyeIndex)
+FSubstrateDBuffer SubstrateGetDBufferData(float2 BufferUV, uint RTMaskBit, uint EyeIndex)
 {
 	// SUBSTRATE_TODO: Add support MOBILE_MULTI_VIEW and INSTANCED_STEREO on mobile (using EyeIndex)
 
@@ -124,9 +124,9 @@ FSubstrateDBuffer GetDBufferData(float2 BufferUV, uint RTMaskBit, uint EyeIndex)
 	return SubstrateUnpackDBuffer(DBufferA, DBufferB, DBufferC);
 }
 
-FSubstrateDBuffer GetDBufferData(float2 BufferUV, uint RTMaskBit)
+FSubstrateDBuffer SubstrateGetDBufferData(float2 BufferUV, uint RTMaskBit)
 {
-	return GetDBufferData(BufferUV, RTMaskBit, 0 /*EyeIndex*/);
+	return SubstrateGetDBufferData(BufferUV, RTMaskBit, 0 /*EyeIndex*/);
 }
 
 // Define how DBuffer is applied onto existing layers:
@@ -357,7 +357,9 @@ void ApplyDBufferData(in FSubstrateDBuffer SubstrateDBufferData, inout FSubstrat
 	}
 }
 #endif // MATERIAL_IS_SUBSTRATE
-#else // SUBSTRATE_ENABLED
+
+#endif // SUBSTRATE_ENABLED
+
 struct FDBufferData
 {
 	// 0..1, premultiplied with ColorOpacity
@@ -510,4 +512,3 @@ void ApplyDBufferData(
 	Specular = Specular * DBufferData.RoughnessOpacity + DBufferData.PreMulSpecular;
 #endif
 }
-#endif // SUBSTRATE_ENABLED

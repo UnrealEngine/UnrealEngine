@@ -23,6 +23,14 @@
 #include "/Engine/Generated/VertexFactory.ush"
 
 
+#define MOBILE_SUBSTRATE_USES_GBUFFER (SHADING_PATH_MOBILE) // When using forward shading, the base pass pixel shader is used with blending.
+
+#if SUBSTRATE_ENABLED && MOBILE_SUBSTRATE_USES_GBUFFER
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#include "/Engine/Private/Substrate/SubstrateExport.ush"
+#endif
+
 // If virtual texture feedback is enabled then use early depth test so that UAV feedback buffer writes respect the depth test
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK
 	#if COMPILER_SUPPORTS_DEPTHSTENCIL_EARLYTEST_LATEWRITE
@@ -132,8 +140,50 @@ void FPixelShaderInOut_MainPS(
 
 #if SUBSTRATE_ENABLED
 	FSubstratePixelHeader SubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
-	SubstrateHeader.IrradianceAO.MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
+	const float MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
+	SubstrateHeader.IrradianceAO.MaterialAO = MaterialAO;
 
+#if MOBILE_SUBSTRATE_USES_GBUFFER
+	float3 EmissiveColor = 0.0f.xxx;
+	float Opacity = 0.0f;
+	FGBufferData DBufferData;
+	if (SubstrateHeader.SubstrateTree.BSDFCount > 0)
+	{
+		const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*bRoughDiffuseEnabled*/, 0, false/*bRoughnessTracking*/);
+		const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+		FExportResult Export = SubstrateMaterialExportOut(
+			Settings,
+			SubstrateHeader,
+			PixelMaterialInputs.GetFrontSubstrateData(),
+			SurfaceWorldNormal);
+		
+		// Either propagate the BSDF opacity, or use the one for AlphaComposite (premultiplied alpha)
+		float CoverageOverBackground = Export.Coverage;
+	#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE // AlphaComposite - Premultiplied alpha blending
+		CoverageOverBackground = GetMaterialOpacity(PixelMaterialInputs);
+	#endif 
+		Opacity										= CoverageOverBackground;
+		EmissiveColor								= Export.EmissiveLuminance;
+
+		FGBufferData DBufferData					= (FGBufferData)0;
+		DBufferData.WorldNormal						= Export.WorldNormal;
+		DBufferData.BaseColor						= Export.BaseColor;
+		DBufferData.Metallic						= Export.Metallic;
+		DBufferData.Specular						= Export.Specular;
+		DBufferData.Roughness						= Export.Roughness;
+		DBufferData.CustomData						= 0;
+		DBufferData.IndirectIrradiance				= 0;
+		DBufferData.PrecomputedShadowFactors		= 1;
+		DBufferData.GBufferAO						= MaterialAO;
+		DBufferData.ShadingModelID					= Export.ShadingModelID;
+		DBufferData.SelectiveOutputMask				= 0;
+		DBufferData.PerObjectGBufferData			= 1;
+		DBufferData.DiffuseIndirectSampleOcclusion	= 0;
+		DBufferData.Velocity						= 0;
+
+		DecalCommonOutput(In, Out, EmissiveColor, Opacity, DBufferData);
+	}
+#else
 	float Coverage = 0.0;
 	if (SubstrateHeader.SubstrateTree.BSDFCount > 0)
 	{
@@ -153,7 +203,10 @@ void FPixelShaderInOut_MainPS(
 		Coverage = DBuffer.Coverage;
 	}
 	const float Opacity = Coverage;
+#endif // MOBILE_SUBSTRATE_USES_GBUFFER
+
 #else // SUBSTRATE_ENABLED
+
 	float3 Color = GetMaterialEmissive(PixelMaterialInputs);
 
 	float Opacity = GetMaterialOpacity(PixelMaterialInputs);

@@ -84,7 +84,8 @@ FSubstrateDBuffer DecalCommonOutput(
 
 	return OutDBuffer;
 }
-#else // SUBSTRATE_ENABLED
+#endif // SUBSTRATE_ENABLED
+
 void DecalCommonOutput(inout FPixelShaderIn In, inout FPixelShaderOut Out, float3 Color, float Opacity, FGBufferData Data)
 {
 #if DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILE
@@ -165,4 +166,3 @@ void DecalCommonOutput(inout FPixelShaderIn In, inout FPixelShaderOut Out, float
 	Out.MRT[3] = 0;
 #endif
 }
-#endif // SUBSTRATE_ENABLED

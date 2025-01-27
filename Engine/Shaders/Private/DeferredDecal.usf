@@ -35,6 +35,14 @@
 #include "MobileLightingCommon.ush"
 #endif
 
+#define MOBILE_SUBSTRATE_USES_GBUFFER (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING)
+
+#if MOBILE_SUBSTRATE_USES_GBUFFER
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#include "/Engine/Private/Substrate/SubstrateExport.ush"
+#endif
+
 #endif // PIXELSHADER
 
 // large world coordinate tile position
@@ -178,7 +186,52 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 
 #if SUBSTRATE_ENABLED    
 	FSubstratePixelHeader SubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
-	SubstrateHeader.IrradianceAO.MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
+	const float MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
+	SubstrateHeader.IrradianceAO.MaterialAO = MaterialAO;
+
+#if MOBILE_SUBSTRATE_USES_GBUFFER
+
+	float3 EmissiveColor = 0.0f.xxx;
+	float Opacity = 0.0f;
+	FGBufferData DBufferData;
+	if (SubstrateHeader.SubstrateTree.BSDFCount > 0)
+	{
+		const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*bRoughDiffuseEnabled*/, 0, false/*bRoughnessTracking*/);
+		const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+		FExportResult Export = SubstrateMaterialExportOut(
+			Settings,
+			SubstrateHeader,
+			PixelMaterialInputs.GetFrontSubstrateData(),
+			SurfaceWorldNormal);
+		
+		// Either propagate the BSDF opacity, or use the one for AlphaComposite (premultiplied alpha)
+		float CoverageOverBackground = Export.Coverage * DecalFading;
+	#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE // AlphaComposite - Premultiplied alpha blending
+		CoverageOverBackground = GetMaterialOpacity(PixelMaterialInputs) * DecalFading;
+	#endif 
+		Opacity										= CoverageOverBackground;
+		EmissiveColor								= Export.EmissiveLuminance;
+
+		FGBufferData DBufferData					= (FGBufferData)0;
+		DBufferData.WorldNormal						= Export.WorldNormal;
+		DBufferData.BaseColor						= Export.BaseColor;
+		DBufferData.Metallic						= Export.Metallic;
+		DBufferData.Specular						= Export.Specular;
+		DBufferData.Roughness						= Export.Roughness;
+		DBufferData.CustomData						= 0;
+		DBufferData.IndirectIrradiance				= 0;
+		DBufferData.PrecomputedShadowFactors		= 1;
+		DBufferData.GBufferAO						= MaterialAO;
+		DBufferData.ShadingModelID					= Export.ShadingModelID;
+		DBufferData.SelectiveOutputMask				= 0;
+		DBufferData.PerObjectGBufferData			= 1;
+		DBufferData.DiffuseIndirectSampleOcclusion	= 0;
+		DBufferData.Velocity						= 0;
+
+		DecalCommonOutput(In, Out, EmissiveColor, Opacity, DBufferData);
+	}
+
+#else
 
 	float Coverage = 0.0;
 	FSubstrateDBuffer DBufferData =(FSubstrateDBuffer)0;
@@ -192,16 +245,20 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 
 		// Either propagate the BSDF opacity, or use the one for AlphaComposite (premultiplied alpha)
 		float CoverageOverBackground = SubstrateHeader.SubstrateTree.BSDFs[0].Coverage * DecalFading;
-#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE // AlphaComposite - Premultiplied alpha blending
-		CoverageOverBackground = GetMaterialOpacity(PixelMaterialInputs);
-#endif 
+	#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE // AlphaComposite - Premultiplied alpha blending
+		CoverageOverBackground = GetMaterialOpacity(PixelMaterialInputs) * DecalFading;
+	#endif 
 
 		// Since the Convert-To-Decal node forces parameter blending for the entire Substrate tree, the BSDF we are interested in will be in 0.
 		DBufferData = DecalCommonOutput(Out, SubstrateHeader, SubstrateHeader.SubstrateTree.BSDFs[0], DecalFading, CoverageOverBackground);
 	}
 	const float Opacity = DBufferData.Coverage;
 	const float3 EmissiveColor = DBufferData.Emissive;
+
+#endif
+
 #else // SUBSTRATE_ENABLED
+
 	float3 EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
 	
 	float Opacity = GetMaterialOpacity(PixelMaterialInputs) * DecalFading;
