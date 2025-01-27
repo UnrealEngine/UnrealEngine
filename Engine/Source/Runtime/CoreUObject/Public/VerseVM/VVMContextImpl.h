@@ -44,8 +44,10 @@ struct VCell;
 struct VFailureContext;
 struct VFrame;
 struct VNativeFunction;
+struct VPackage;
 struct VTask;
 struct VValue;
+struct VWeakCellMap;
 
 template <typename T>
 struct TWriteBarrier;
@@ -399,6 +401,8 @@ struct FContextImpl
 
 	COREUOBJECT_API void SetIsInManuallyEmptyStack(bool bInIsInManuallyEmptyStack);
 
+	COREUOBJECT_API void MarkConservativeStack();
+
 	COREUOBJECT_API void MarkReferencedCells();
 
 	COREUOBJECT_API void ClearManualStackScanRequest();
@@ -436,6 +440,18 @@ struct FContextImpl
 	static void AttachedDebugger();
 	static void DetachedDebugger();
 	static void AttachedSamplingProfiler();
+
+	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
+	VPackage* GetCurrentPackage()
+	{
+#if WITH_EDITORONLY_DATA
+		return CurrentPackage;
+#else
+		return nullptr;
+#endif
+	}
+	void RecordCell(VCell* Cell);
+	VPackage* PackageForCell(VCell* Cell);
 
 private:
 	friend struct FAccessContext;
@@ -638,6 +654,11 @@ private:
 	std::atomic<bool> bVerseIsRunning = true;
 	FCriticalSection WaitMutex;
 	UE::FConditionVariable WaitForVerseCondition;
+
+#if WITH_EDITORONLY_DATA
+	VWeakCellMap* CellToPackage = nullptr;
+	VPackage* CurrentPackage = nullptr;
+#endif
 };
 
 } // namespace Verse

@@ -98,6 +98,7 @@ struct VUniqueString final : VArray
 		return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 	}
 
+	static constexpr bool SerializeIdentity = false;
 	static void SerializeLayout(FAllocationContext Context, VUniqueString*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 

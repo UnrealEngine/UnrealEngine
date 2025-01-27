@@ -8,6 +8,7 @@
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMHeap.h"
+#include "VerseVM/VVMIntrinsics.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -46,6 +47,7 @@ void VerseVM::Startup()
 	if (!Verse::GlobalProgram)
 	{
 		GlobalProgram.Set(Context, &VProgram::New(Context, 32));
+		VIntrinsics::Initialize(Context);
 	}
 }
 

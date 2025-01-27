@@ -70,7 +70,11 @@ struct VPackage : VCell
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, Name, RootPath, Capacity);
 	}
 
+	COREUOBJECT_API void RecordCells(FAllocationContext Context);
+
 private:
+	friend struct VIntrinsics;
+
 	COREUOBJECT_API VPackage(FAllocationContext Context, VArray& InName, VArray& InRootPath, uint32 Capacity);
 	~VPackage();
 

@@ -21,12 +21,16 @@ DEFINE_DERIVED_VCPPCLASSINFO(VHeapValue);
 
 static_assert(std::is_trivially_destructible_v<VCell>);
 
-VCell::VCell(FAccessContext Context, const VEmergentType* EmergentType)
+VCell::VCell(FAllocationContext Context, const VEmergentType* EmergentType)
 	: EmergentTypeOffset(FHeap::EmergentTypePtrToOffset(EmergentType))
 {
 	checkSlow(FHeap::OwnsAddress(this));
 	// TODO: assert that if the emergent type has a destructor, that this cell is allocated in an appropriate subspace
 	Context.RunWriteBarrierNonNull(EmergentType);
+
+#if WITH_EDITORONLY_DATA
+	Context.RecordCell(this);
+#endif
 }
 
 void VCell::SetEmergentType(FAccessContext Context, VEmergentType* EmergentType)

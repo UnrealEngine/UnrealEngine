@@ -11,6 +11,7 @@
 namespace Verse
 {
 
+struct VProgram;
 struct VTask;
 
 // A special heap value to store all intrinsic VNativeFunction objects
@@ -24,10 +25,12 @@ struct VIntrinsics : VCell
 	TWriteBarrier<VNativeFunction> Floor;
 	TWriteBarrier<VNativeFunction> ConcatenateMaps;
 
-	static VIntrinsics& New(FAllocationContext Context)
+	static VIntrinsics& New(FAllocationContext Context, VPackage& BuiltInPackage)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VIntrinsics))) VIntrinsics(Context);
+		return *new (Context.AllocateFastCell(sizeof(VIntrinsics))) VIntrinsics(Context, BuiltInPackage);
 	}
+
+	static void Initialize(FAllocationContext Context);
 
 private:
 	COREUOBJECT_API static FNativeCallResult AbsImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
@@ -35,14 +38,7 @@ private:
 	COREUOBJECT_API static FNativeCallResult FloorImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult ConcatenateMapsImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 
-	VIntrinsics(FAllocationContext Context)
-		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Abs(Context, VNativeFunction::New(Context, 1, &AbsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Abs"), GlobalFalse()))
-		, Ceil(Context, VNativeFunction::New(Context, 1, &CeilImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Ceil"), GlobalFalse()))
-		, Floor(Context, VNativeFunction::New(Context, 1, &FloorImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Floor"), GlobalFalse()))
-		, ConcatenateMaps(Context, VNativeFunction::New(Context, 2, &ConcatenateMapsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)ConcatenateMaps"), GlobalFalse()))
-	{
-	}
+	VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage);
 };
 
 } // namespace Verse

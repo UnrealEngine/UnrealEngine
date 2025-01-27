@@ -37,6 +37,14 @@ VPackage::~VPackage()
 	ResetRedirects();
 }
 
+void VPackage::RecordCells(FAllocationContext Context)
+{
+	Context.RecordCell(this);
+	Context.RecordCell(Name.Get());
+	Context.RecordCell(RootPath.Get());
+	Context.RecordCell(Definitions.NameAndValues.Get());
+}
+
 template <typename TVisitor>
 void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 {

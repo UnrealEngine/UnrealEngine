@@ -43,6 +43,8 @@ struct VOption : VHeapValue
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 	COREUOBJECT_API void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
+	static constexpr bool SerializeIdentity = false;
 	COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, VOption*& This, FStructuredArchiveVisitor& Visitor);
 	COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 

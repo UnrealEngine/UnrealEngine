@@ -5,13 +5,13 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VVMCell.h"
-#include "VVMIntrinsics.h"
 #include "VVMPackage.h"
 #include "VVMTupleType.h"
 #include "VerseVM/VVMNameValueMap.h"
 
 namespace Verse
 {
+struct VIntrinsics;
 struct VMapBase;
 
 struct VProgram : VCell
@@ -34,7 +34,8 @@ struct VProgram : VCell
 	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
 	COREUOBJECT_API VNamedType* LookupImport(FAllocationContext Context, UField* ImportedType) const;
 
-	const VIntrinsics& GetIntrinsics() const { return *Intrinsics.Get(); }
+	VIntrinsics& GetIntrinsics() const { return *Intrinsics.Get(); }
+	void AddIntrinsics(FAllocationContext Context, VIntrinsics& InIntrinsics) { Intrinsics.Set(Context, InIntrinsics); }
 
 	COREUOBJECT_API void Reset(FAllocationContext Context);
 
@@ -47,7 +48,6 @@ private:
 	VProgram(FAllocationContext Context, uint32 Capacity)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, PackageMap(Context, Capacity)
-		, Intrinsics(Context, &VIntrinsics::New(Context))
 	{
 	}
 

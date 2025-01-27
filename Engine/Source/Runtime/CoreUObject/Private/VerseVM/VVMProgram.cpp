@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMPackageInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMIntrinsics.h"
 #include "VerseVM/VVMMap.h"
 
 namespace Verse

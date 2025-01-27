@@ -114,7 +114,7 @@ public:                                                                         
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::FStructuredArchiveVisitor& Visitor) -> void {                                                                     \
 			This->StaticCast<CellType>().SerializeImpl(Context, Visitor);                                                                                                                        \
 		},                                                                                                                                                                                       \
-		CellType::SerializeCycles};                                                                                                                                                              \
+		CellType::SerializeIdentity};                                                                                                                                                            \
 	::Verse::VCppClassInfoRegister CellType##_Register(&CellType::StaticCppClassInfo);
 
 #define DEFINE_BASE_VCPPCLASSINFO(CellType)                                                     \
@@ -172,7 +172,7 @@ struct VCppClassInfo
 	void (*AppendToString)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 	void (*SerializeLayout)(FAllocationContext Context, VCell*& This, FStructuredArchiveVisitor& Visitor);
 	void (*Serialize)(FAllocationContext Context, VCell* This, FStructuredArchiveVisitor& Visitor);
-	bool SerializeCycles;
+	bool SerializeIdentity;
 
 	bool IsA(const VCppClassInfo* Other) const
 	{

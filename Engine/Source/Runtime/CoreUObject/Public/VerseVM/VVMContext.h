@@ -330,6 +330,28 @@ struct FIOContextScope
 	FIOContext Context;
 };
 
+class FPackageScope
+{
+	friend struct FAccessContext;
+
+	FContextImpl* Impl;
+	VPackage* OldPackage;
+
+	FPackageScope(FContextImpl* InImpl, VPackage* Package)
+		: Impl(InImpl)
+		, OldPackage(Impl->SetCurrentPackage(Package))
+	{
+	}
+
+public:
+	FPackageScope(const FPackageScope&) = delete;
+	FPackageScope(FPackageScope&&) = delete;
+	FPackageScope& operator=(const FPackageScope&) = delete;
+	FPackageScope& operator=(FPackageScope&&) = delete;
+
+	~FPackageScope() { Impl->SetCurrentPackage(OldPackage); }
+};
+
 // Our barriers need to be able to run without being passed an FAccessContext in some cases, like copy constructors and operator=.
 struct FAccessContextPromise
 {
@@ -449,6 +471,26 @@ struct FAccessContext : FContext
 	void PushNativeFrame(VFailureContext* FailureContext, const VNativeFunction* Callee, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
 	{
 		GetImpl()->PushNativeFrame(FailureContext, Callee, PC, Frame, Task, F);
+	}
+
+	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
+	{
+		return FPackageScope(GetImpl(), Package);
+	}
+
+	VPackage* GetCurrentPackage()
+	{
+		return GetImpl()->GetCurrentPackage();
+	}
+
+	void RecordCell(VCell* Cell)
+	{
+		GetImpl()->RecordCell(Cell);
+	}
+
+	VPackage* PackageForCell(VCell* Cell)
+	{
+		return GetImpl()->PackageForCell(Cell);
 	}
 
 protected:
@@ -715,6 +757,11 @@ struct FHandshakeContext : FAccessContext
 {
 	FHandshakeContext(const FHandshakeContext& Other) = default;
 	COREUOBJECT_API FStopRequest RequestStop() const;
+
+	void MarkConservativeStack() const
+	{
+		GetImpl()->MarkConservativeStack();
+	}
 
 	void MarkReferencedCells() const
 	{

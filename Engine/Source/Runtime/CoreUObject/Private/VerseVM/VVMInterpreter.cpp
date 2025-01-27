@@ -3433,6 +3433,10 @@ class FInterpreter
 
 			if (!CurrentSuspension->FailureContext->bFailed)
 			{
+#if WITH_EDITORONLY_DATA
+				FPackageScope PackageScope = Context.SetCurrentPackage(CurrentSuspension->CurrentPackage.Get());
+#endif
+
 				if (VLambdaSuspension* LambdaSuspension = CurrentSuspension->DynamicCast<VLambdaSuspension>())
 				{
 					LambdaSuspension->Callback(Context, *LambdaSuspension, UnblockedSuspensionQueue);

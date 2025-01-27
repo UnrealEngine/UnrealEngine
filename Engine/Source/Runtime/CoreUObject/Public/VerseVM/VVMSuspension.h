@@ -25,6 +25,9 @@ struct VSuspension : VCell
 	TWriteBarrier<VFailureContext> FailureContext;
 	TWriteBarrier<VTask> Task;
 	TWriteBarrier<VSuspension> Next;
+#if WITH_EDITORONLY_DATA
+	TWriteBarrier<VPackage> CurrentPackage;
+#endif
 
 	VSuspension& Tail()
 	{
@@ -41,6 +44,9 @@ protected:
 		: VCell(Context, EmergentType)
 		, FailureContext(Context, FailureContext)
 		, Task(Context, Task)
+#if WITH_EDITORONLY_DATA
+		, CurrentPackage(Context, Context.GetCurrentPackage())
+#endif
 	{
 	}
 };

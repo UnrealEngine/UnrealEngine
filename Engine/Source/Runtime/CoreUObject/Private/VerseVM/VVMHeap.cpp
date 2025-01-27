@@ -468,8 +468,10 @@ bool FHeap::AttemptToTerminate(FIOContext Context)
 		}
 		else
 		{
-			TargetContext.MarkReferencedCells();
+			TargetContext.MarkConservativeStack();
 		}
+
+		TargetContext.MarkReferencedCells();
 
 		// FIXME: Need a test for this in the UsesManualStackScanning() case (i.e. barrier execution).
 		TUniqueLock Lock(Mutex);

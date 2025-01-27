@@ -56,7 +56,7 @@ struct VCell
 	VCell(const VCell&) = delete;
 	VCell& operator=(const VCell&) = delete;
 
-	COREUOBJECT_API VCell(FAccessContext, const VEmergentType* EmergentType);
+	COREUOBJECT_API VCell(FAllocationContext Context, const VEmergentType* EmergentType);
 
 	VEmergentType* GetEmergentType() const;
 	const VCppClassInfo* GetCppClassInfo() const;
@@ -149,9 +149,16 @@ protected:
 	// Override this to customize how your cell is displayed, in the debugger and elsewhere.
 	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
-	// Override these if your cell is serializable. SerializeLayout should serialize just enough to
-	// allocate a deserialized cell - for example, the length of a trailing array. SerializeImpl
-	// should then serialize the remaining fields.
+	// Override these if your cell is serializable.
+	//
+	// SerializeIdentity means that a cell's identity must be preserved through serialization,
+	// particularly when imported by another package. When it is false, the cell may be duplicated
+	// into multiple packages (and potentially deduplicated by SerializeLayout on load.)
+	//
+	// SerializeLayout should serialize just enough to allocate a deserialized cell - for example,
+	// the length of a trailing array. SerializeImpl should then serialize the remaining fields.
+
+	static constexpr bool SerializeIdentity = true;
 
 	template <typename CellType>
 	static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
@@ -160,8 +167,6 @@ protected:
 	}
 
 	COREUOBJECT_API void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
-
-	static constexpr bool SerializeCycles = true;
 
 	// VCell() and SetEmergentType(..) are used during setup when creating some cyclic dependencies.
 	VCell()
@@ -234,10 +239,7 @@ struct VHeapValue : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 
-	VHeapValue(FAccessContext Context, const VEmergentType* EmergentType)
-		: VCell(Context, EmergentType)
-	{
-	}
+	using VCell::VCell;
 };
 
 } // namespace Verse

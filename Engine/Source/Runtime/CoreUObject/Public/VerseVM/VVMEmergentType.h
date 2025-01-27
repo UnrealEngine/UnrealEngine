@@ -59,6 +59,9 @@ struct VEmergentType final : VCell
 		return Hash;
 	}
 
+	// Emergent types are not serialized; this also prevents them from being recorded.
+	static constexpr bool SerializeIdentity = false;
+
 private:
 	friend class VEmergentTypeCreator;
 

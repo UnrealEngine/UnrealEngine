@@ -174,10 +174,18 @@ public:
     
     TSRef<CAstProject> Gen(const CAstProject& AstNode)
     {
+        bool bCreateBuiltInPackage = _TargetVM == SBuildParams::EWhichVM::VerseVM;
+
         TGuardValue<const Vst::Node*> MappedVstNodeGuard(_MappedVstNode, AstNode.GetMappedVstNode());
         TSRef<CAstProject> IrNode = NewIrNode<CAstProject>(AstNode._Name);
-        IrNode->ReserveCompilationUnits(AstNode.OrderedCompilationUnits().Num());
+        IrNode->ReserveCompilationUnits(int32_t(bCreateBuiltInPackage) + AstNode.OrderedCompilationUnits().Num());
 
+        if (bCreateBuiltInPackage)
+        {
+            TSRef<CAstCompilationUnit> CompilationUnit = NewIrNode<CAstCompilationUnit>();
+            CompilationUnit->AppendPackage(GenPackage(*_Program._BuiltInPackage, CompilationUnit));
+            IrNode->AppendCompilationUnit(Move(CompilationUnit));
+        }
         for (TSRef<CAstCompilationUnit> CompilationUnit : AstNode.OrderedCompilationUnits())
         {
             IrNode->AppendCompilationUnit(GenCompilationUnit(*CompilationUnit));

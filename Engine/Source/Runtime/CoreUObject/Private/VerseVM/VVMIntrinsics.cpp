@@ -7,9 +7,11 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMFloat.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMValue.h"
 
@@ -18,6 +20,43 @@ namespace Verse
 
 DEFINE_DERIVED_VCPPCLASSINFO(VIntrinsics);
 TGlobalTrivialEmergentTypePtr<&VIntrinsics::StaticCppClassInfo> VIntrinsics::GlobalTrivialEmergentType;
+
+void VIntrinsics::Initialize(FAllocationContext Context)
+{
+	// This VPackage enables cooked data to import intrinsics by Verse path.
+	FUtf8StringView VersePackageName = "$BuiltIn";
+	FUtf8StringView RootPath = "/Verse.org/Verse";
+	VPackage& BuiltInPackage = VPackage::New(Context, VArray::New(Context, VersePackageName), VArray::New(Context, RootPath), 4);
+	GlobalProgram->AddPackage(Context, BuiltInPackage.GetName(), BuiltInPackage, false);
+
+	// This only affects the cooker.
+	// Disabling it elsewhere enables VM tests to assume there are no UObject references.
+	if (IsRunningCookCommandlet())
+	{
+		BuiltInPackage.AssociatedUPackage.Set(Context, VValue(FindPackage(nullptr, TEXT("/Script/CoreUObject"))));
+	}
+
+	FPackageScope PackageScope = Context.SetCurrentPackage(&BuiltInPackage);
+	BuiltInPackage.RecordCells(Context);
+
+	GlobalProgram->AddIntrinsics(Context, VIntrinsics::New(Context, BuiltInPackage));
+}
+
+VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
+	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+{
+	Abs.Set(Context, VNativeFunction::New(Context, 1, &AbsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Abs"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Abs:)Native"), *Abs);
+
+	Ceil.Set(Context, VNativeFunction::New(Context, 1, &CeilImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Ceil"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Ceil:)Native"), *Ceil);
+
+	Floor.Set(Context, VNativeFunction::New(Context, 1, &FloorImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Floor"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Floor:)Native"), *Floor);
+
+	ConcatenateMaps.Set(Context, VNativeFunction::New(Context, 2, &ConcatenateMapsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)ConcatenateMaps"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
+}
 
 FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
 {

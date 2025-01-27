@@ -182,9 +182,6 @@ public:
 
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	// Forbid maps from participating in cycles: they hash their keys during deserialization.
-	static constexpr bool SerializeCycles = false;
-
 	RangedForIterator begin() const
 	{
 		RangedForIterator it(this, 0);

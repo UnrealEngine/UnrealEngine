@@ -21,6 +21,7 @@
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMTrue.h"
 #include "VerseVM/VVMVerseHangDetection.h"
+#include "VerseVM/VVMWeakCellMap.h"
 #include "verse_heap_ue.h"
 
 namespace Verse
@@ -568,7 +569,7 @@ void FContextImpl::StopAllocators()
 	}
 }
 
-V_NO_SANITIZE_ADDRESS void FContextImpl::MarkReferencedCells()
+V_NO_SANITIZE_ADDRESS void FContextImpl::MarkConservativeStack()
 {
 	// The thread that this context belongs to might not be the thread that calls this function. But no
 	// matter whether that's the case or not, it must be the case that the thread is not in a conservative
@@ -633,6 +634,14 @@ V_NO_SANITIZE_ADDRESS void FContextImpl::MarkReferencedCells()
 	{
 		UE_LOG(LogVerseGC, Verbose, TEXT("Conservatively marked %zu cells in %p"), NumMarked, this);
 	}
+}
+
+void FContextImpl::MarkReferencedCells()
+{
+#if WITH_EDITORONLY_DATA
+	MarkStack.Mark(CellToPackage);
+	MarkStack.Mark(CurrentPackage);
+#endif
 }
 
 void FContextImpl::AcquireAccessSlow()
@@ -873,6 +882,59 @@ FNativeFrame::~FNativeFrame()
 			SamplingProfiler->PCToSample = nullptr;
 		}
 	}
+}
+
+VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
+{
+#if WITH_EDITORONLY_DATA
+	// CellToPackage is currently only used by the cooker.
+	// Disabling it elsewhere enables GC tests to ignore this VWeakCellMap.
+	if (!IsRunningCookCommandlet())
+	{
+		return CurrentPackage;
+	}
+
+	if (CellToPackage == nullptr && CurrentPackage != nullptr)
+	{
+		FAllocationContext Context(this, EIsInHandshake::No);
+		CellToPackage = &VWeakCellMap::New(Context);
+		RunWriteBarrierNonNull(CellToPackage);
+	}
+
+	VPackage* OldPackage = CurrentPackage;
+	CurrentPackage = Package;
+	RunWriteBarrier(Package);
+	return OldPackage;
+#else
+	return nullptr;
+#endif
+}
+
+void FContextImpl::RecordCell(VCell* Cell)
+{
+#if WITH_EDITORONLY_DATA
+	if (CurrentPackage != nullptr && Cell->GetEmergentType()->CppClassInfo->SerializeIdentity)
+	{
+		FAllocationContext Context(this, EIsInHandshake::No);
+		CellToPackage->Add(Context, Cell, CurrentPackage);
+	}
+#endif
+}
+
+VPackage* FContextImpl::PackageForCell(VCell* Cell)
+{
+#if WITH_EDITORONLY_DATA
+	if (CellToPackage != nullptr)
+	{
+		FAccessContext Context(this, EIsInHandshake::No);
+		if (VCell* Package = CellToPackage->Find(Context, Cell))
+		{
+			return &Package->StaticCast<VPackage>();
+		}
+	}
+#endif
+
+	return nullptr;
 }
 
 } // namespace Verse
