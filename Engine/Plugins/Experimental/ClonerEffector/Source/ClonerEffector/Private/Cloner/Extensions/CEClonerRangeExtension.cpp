@@ -4,6 +4,13 @@
 
 #include "Cloner/CEClonerComponent.h"
 
+UCEClonerRangeExtension::UCEClonerRangeExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Range")
+		, 0
+	)
+{}
+
 void UCEClonerRangeExtension::SetRangeEnabled(bool bInRangeEnabled)
 {
 	if (bRangeEnabled == bInRangeEnabled)

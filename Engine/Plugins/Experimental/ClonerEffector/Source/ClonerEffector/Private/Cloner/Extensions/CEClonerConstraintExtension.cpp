@@ -7,6 +7,13 @@
 #include "NiagaraDataInterfaceTexture.h"
 #include "NiagaraSystem.h"
 
+UCEClonerConstraintExtension::UCEClonerConstraintExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Constraint")
+		, 0
+	)
+{}
+
 void UCEClonerConstraintExtension::SetConstraint(ECEClonerGridConstraint InConstraint)
 {
 	if (Constraint == InConstraint)

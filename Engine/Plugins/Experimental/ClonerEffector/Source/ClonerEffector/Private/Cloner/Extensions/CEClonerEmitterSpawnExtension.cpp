@@ -2,10 +2,17 @@
 
 #include "Cloner/Extensions/CEClonerEmitterSpawnExtension.h"
 
-#include "NiagaraEmitter.h"
 #include "Cloner/CEClonerComponent.h"
+#include "NiagaraEmitter.h"
 #include "NiagaraSystem.h"
 #include "NiagaraUserRedirectionParameterStore.h"
+
+UCEClonerEmitterSpawnExtension::UCEClonerEmitterSpawnExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Spawn")
+		, 0
+	)
+{}
 
 void UCEClonerEmitterSpawnExtension::SetSpawnLoopMode(ECEClonerSpawnLoopMode InMode)
 {

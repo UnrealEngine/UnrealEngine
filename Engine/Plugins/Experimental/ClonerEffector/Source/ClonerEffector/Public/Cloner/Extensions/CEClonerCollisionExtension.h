@@ -11,18 +11,13 @@ class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 /** Extension dealing with collisions and physics related options */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, AutoExpandCategories=("Collisions"), meta=(Section="Physics", Priority=3))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, AutoExpandCategories=("Collisions"), meta=(Section="Physics", Priority=90))
 class UCEClonerCollisionExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEClonerCollisionExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Collisions")
-			, 0
-		)
-	{}
+	UCEClonerCollisionExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetSurfaceCollisionEnabled(bool bInSurfaceCollisionEnabled);

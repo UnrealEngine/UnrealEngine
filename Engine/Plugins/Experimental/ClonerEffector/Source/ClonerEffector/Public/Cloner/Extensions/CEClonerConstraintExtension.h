@@ -7,18 +7,13 @@
 #include "CEClonerConstraintExtension.generated.h"
 
 /** Extension dealing with clone grid constraints */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=0))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=40))
 class UCEClonerConstraintExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEClonerConstraintExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Constraint")
-			, 0
-		)
-	{}
+	UCEClonerConstraintExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetConstraint(ECEClonerGridConstraint InConstraint);

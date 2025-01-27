@@ -7,18 +7,13 @@
 #include "CEClonerStepExtension.generated.h"
 
 /** Extension dealing with delta step accumulated options */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=0))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=20))
 class UCEClonerStepExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEClonerStepExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Step")
-			, 0
-		)
-	{}
+	UCEClonerStepExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetDeltaStepEnabled(bool bInEnabled);

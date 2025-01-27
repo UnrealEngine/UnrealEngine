@@ -10,17 +10,13 @@
 class UNiagaraDataInterfaceCurve;
 
 /** Extension dealing with clones spawning options */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Emission", Priority=2))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Emission", Priority=70))
 class UCEClonerEmitterSpawnExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
+
 public:
-	UCEClonerEmitterSpawnExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Spawn")
-			, 0
-		)
-	{}
+	UCEClonerEmitterSpawnExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetSpawnLoopMode(ECEClonerSpawnLoopMode InMode);

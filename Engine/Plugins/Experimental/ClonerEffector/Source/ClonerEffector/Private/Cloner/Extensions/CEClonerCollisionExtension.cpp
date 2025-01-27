@@ -9,6 +9,13 @@
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 
+UCEClonerCollisionExtension::UCEClonerCollisionExtension()
+	: UCEClonerExtensionBase(
+			TEXT("Collisions")
+			, 0
+		)
+{}
+
 void UCEClonerCollisionExtension::SetSurfaceCollisionEnabled(bool bInSurfaceCollisionEnabled)
 {
 	if (bSurfaceCollisionEnabled == bInSurfaceCollisionEnabled)

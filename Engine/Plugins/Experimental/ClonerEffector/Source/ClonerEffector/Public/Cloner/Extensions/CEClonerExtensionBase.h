@@ -16,19 +16,9 @@ class UCEClonerExtensionBase : public UObject
 	GENERATED_BODY()
 
 public:
-	UCEClonerExtensionBase()
-		: UCEClonerExtensionBase(
-			NAME_None
-			, 0
-		)
-	{}
+	UCEClonerExtensionBase();
 
-	UCEClonerExtensionBase(
-		FName InExtensionName
-		, int32 InExtensionPriority)
-		: ExtensionName(InExtensionName)
-		, ExtensionPriority(InExtensionPriority)
-	{}
+	UCEClonerExtensionBase(FName InExtensionName, int32 InExtensionPriority);
 
 	UFUNCTION(BlueprintPure, Category="Cloner")
 	FName GetExtensionName() const
@@ -83,6 +73,9 @@ public:
 	{
 		return true;
 	}
+
+	/** Called when an active extension is dirtied to allow other extensions to react accordingly */
+	virtual void OnExtensionDirtied(const UCEClonerExtensionBase* InExtension) {}
 
 protected:
 	//~ Begin UObject

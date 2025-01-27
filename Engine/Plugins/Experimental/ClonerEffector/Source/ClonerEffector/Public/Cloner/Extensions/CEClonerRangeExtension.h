@@ -7,18 +7,13 @@
 #include "CEClonerRangeExtension.generated.h"
 
 /** Extension dealing with range options */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=0))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=10))
 class UCEClonerRangeExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEClonerRangeExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Range")
-			, 0
-		)
-	{}
+	UCEClonerRangeExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetRangeEnabled(bool bInRangeEnabled);
@@ -134,8 +129,8 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter="SetRangeEnabled", Getter="GetRangeEnabled", DisplayName="Enabled", Category="Range")
 	bool bRangeEnabled = false;
 
-	/** Mirrors offset and rotation values */
-	UPROPERTY(EditInstanceOnly, Setter="SetRangeMirrored", Getter="GetRangeMirrored", DisplayName="Mirrored", Category="Range", meta=(EditCondition="bRangeEnabled", EditConditionHides))
+	/** Mirrors max offset and rotation values in min offset and rotation */
+	UPROPERTY(EditInstanceOnly, Setter="SetRangeMirrored", Getter="GetRangeMirrored", DisplayName="Mirror Min & Max", Category="Range", meta=(EditCondition="bRangeEnabled", EditConditionHides))
 	bool bRangeMirrored = true;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="OffsetMin", Category="Range", meta=(EditCondition="bRangeEnabled && !bRangeMirrored", EditConditionHides))

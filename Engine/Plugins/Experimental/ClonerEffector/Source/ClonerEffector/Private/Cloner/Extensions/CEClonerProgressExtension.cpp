@@ -4,6 +4,13 @@
 
 #include "Cloner/CEClonerComponent.h"
 
+UCEClonerProgressExtension::UCEClonerProgressExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Progress")
+		, 0
+	)
+{}
+
 void UCEClonerProgressExtension::SetInvertProgress(bool bInInvertProgress)
 {
 	if (bInvertProgress == bInInvertProgress)

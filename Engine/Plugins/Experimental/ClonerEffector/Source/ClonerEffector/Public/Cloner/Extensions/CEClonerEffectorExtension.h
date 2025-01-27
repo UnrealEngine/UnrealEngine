@@ -12,7 +12,7 @@ class UCEEffectorComponent;
 struct FCEClonerEffectorDataInterfaces;
 
 /** Extension dealing with effectors options */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Effector", Priority=1))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Effector", Priority=30))
 class UCEClonerEffectorExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
@@ -22,12 +22,7 @@ public:
 	static CLONEREFFECTOR_API FName GetEffectorActorsWeakName();
 #endif
 
-	UCEClonerEffectorExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Effector")
-			, 0
-		)
-	{}
+	UCEClonerEffectorExtension();
 
 	/** Gets the number of effectors applied on this cloner */
 	UFUNCTION(BlueprintPure, Category="Cloner")

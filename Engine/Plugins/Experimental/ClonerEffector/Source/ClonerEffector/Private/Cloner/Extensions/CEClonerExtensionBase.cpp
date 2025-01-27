@@ -13,6 +13,18 @@ FCEExtensionSection UCEClonerExtensionBase::GetExtensionSection() const
 }
 #endif
 
+UCEClonerExtensionBase::UCEClonerExtensionBase()
+	: UCEClonerExtensionBase(
+		NAME_None
+		, 0
+	)
+{}
+
+UCEClonerExtensionBase::UCEClonerExtensionBase(FName InExtensionName, int32 InExtensionPriority)
+	: ExtensionName(InExtensionName)
+	, ExtensionPriority(InExtensionPriority)
+{}
+
 UCEClonerComponent* UCEClonerExtensionBase::GetClonerComponent() const
 {
 	return GetTypedOuter<UCEClonerComponent>();
@@ -91,6 +103,21 @@ void UCEClonerExtensionBase::UpdateExtensionParameters()
 
 void UCEClonerExtensionBase::MarkExtensionDirty(bool bInUpdateCloner)
 {
+	if (!IsExtensionDirty())
+	{
+		// Notify other extensions once
+		if (const UCEClonerComponent* ClonerComponent = GetClonerComponent())
+		{
+			for (UCEClonerExtensionBase* ActiveExtension : ClonerComponent->GetActiveExtensions())
+			{
+				if (ActiveExtension)
+				{
+					ActiveExtension->OnExtensionDirtied(this);
+				}
+			}	
+		}
+	}
+
 	EnumAddFlags(ExtensionStatus, ECEClonerSystemStatus::ParametersDirty);
 
 	if (bInUpdateCloner)

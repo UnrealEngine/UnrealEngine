@@ -7,18 +7,13 @@
 #include "CEClonerProgressExtension.generated.h"
 
 /** Extension dealing with clone progress options */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Emission", Priority=4))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Emission", Priority=100))
 class UCEClonerProgressExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEClonerProgressExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Progress")
-			, 0
-		)
-	{}
+	UCEClonerProgressExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetInvertProgress(bool bInInvertProgress);

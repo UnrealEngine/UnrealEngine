@@ -7,18 +7,13 @@
 #include "CEClonerDisplacementExtension.generated.h"
 
 /** Extension dealing with clone grid displacements */
-UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=0))
+UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, meta=(Section="Cloner", Priority=50))
 class UCEClonerDisplacementExtension : public UCEClonerExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEClonerDisplacementExtension()
-		: UCEClonerExtensionBase(
-			TEXT("Displacement")
-			, 0
-		)
-	{}
+	UCEClonerDisplacementExtension();
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetDisplacementEnabled(bool bInEnabled);

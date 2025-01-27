@@ -23,6 +23,13 @@ FName UCEClonerEffectorExtension::GetEffectorActorsWeakName()
 }
 #endif
 
+UCEClonerEffectorExtension::UCEClonerEffectorExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Effector")
+		, 0
+	)
+{}
+
 bool UCEClonerEffectorExtension::LinkEffector(AActor* InEffectorActor)
 {
 	if (!IsValid(InEffectorActor)

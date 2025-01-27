@@ -4,6 +4,13 @@
 
 #include "Cloner/CEClonerComponent.h"
 
+UCEClonerStepExtension::UCEClonerStepExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Step")
+		, 0
+	)
+{}
+
 void UCEClonerStepExtension::SetDeltaStepEnabled(bool bInEnabled)
 {
 	if (bDeltaStepEnabled == bInEnabled)

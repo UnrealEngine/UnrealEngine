@@ -6,6 +6,13 @@
 #include "Cloner/Layouts/CEClonerGridLayout.h"
 #include "NiagaraDataInterfaceTexture.h"
 
+UCEClonerDisplacementExtension::UCEClonerDisplacementExtension()
+	: UCEClonerExtensionBase(
+		TEXT("Displacement")
+		, 0
+	)
+{}
+
 void UCEClonerDisplacementExtension::SetDisplacementEnabled(bool bInEnabled)
 {
 	if (bDisplacementEnabled == bInEnabled)
