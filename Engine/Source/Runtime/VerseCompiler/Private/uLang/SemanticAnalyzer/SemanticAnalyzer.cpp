@@ -1263,6 +1263,18 @@ public:
         bool bFoundPackageDependency = false;
         const CAstPackage* FoundPackage = nullptr;
         TArrayG<const CAstPackage*, TInlineElementAllocator<1>> DefiningPackages;
+
+        auto HasDependency = [ReferencingPackage](const CAstPackage* DefiningPackage)
+        {
+            return !DefiningPackage
+                // A package may use definitions it contains.
+                || ReferencingPackage == DefiningPackage
+                // A package may use definitions in any asset manifest package.
+                || DefiningPackage->_bTreatModulesAsImplicit
+                // A package my use definitions from a package it depends on.
+                || ReferencingPackage->_Dependencies.Contains(DefiningPackage);
+        };
+
         if (const CModule* Module = Definition.AsNullable<CModule>())
         {
             // Modules might have multiple parts defined in different packages, so check each part separately.
@@ -1275,7 +1287,7 @@ public:
                 for (const CModulePart* ModulePart : Module->GetParts())
                 {
                     const CAstPackage* DefiningPackage = ModulePart->GetPackage();
-                    if (!DefiningPackage || ReferencingPackage == DefiningPackage || ReferencingPackage->_Dependencies.Contains(DefiningPackage))
+                    if (HasDependency(DefiningPackage))
                     {
                         bFoundPackageDependency = true;
                         FoundPackage = DefiningPackage;
@@ -1291,7 +1303,7 @@ public:
         else
         {
             const CAstPackage* DefiningPackage = Definition._EnclosingScope.GetPackage();
-            if (!DefiningPackage || ReferencingPackage == DefiningPackage || ReferencingPackage->_Dependencies.Contains(DefiningPackage))
+            if (HasDependency(DefiningPackage))
             {
                 bFoundPackageDependency = true;
                 FoundPackage = DefiningPackage;
@@ -7469,10 +7481,7 @@ private:
         const TSPtr<CExpressionBase>& Value = Function.GetAstNode()->Value();
         if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
         {
-            if (Value->GetNodeType() != EAstNodeType::External)
-            {
-                AppendGlitch(*Function.GetAstNode(), EDiagnostic::ErrSemantic_ExpectedExternal);
-            }
+            // Trust either dependency asset manifest generation or digest generation to do the right thing.
         }
         else if (Value->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
         {
@@ -7507,11 +7516,7 @@ private:
         {
             if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
             {
-                // If this package is external the function body must be a single external{} macro
-                if (Function.GetAstNode()->Value()->GetNodeType() != EAstNodeType::External)
-                {
-                    AppendGlitch(*Function.GetAstNode(), EDiagnostic::ErrSemantic_ExpectedExternal);
-                }
+                // Trust either dependency asset manifest generation or digest generation to do the right thing.
             }
             else
             {
@@ -16547,11 +16552,7 @@ private:
 
                 if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
                 {
-                    // If this package is external the value of the definition must be a single external{} macro
-                    if (DataDefAst->Value()->GetNodeType() != EAstNodeType::External)
-                    {
-                        AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_ExpectedExternal);
-                    }
+                    // Trust either dependency asset manifest generation or digest generation to do the right thing.
                 }
                 else
                 {
