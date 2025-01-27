@@ -5374,19 +5374,28 @@ int32 ALandscape::PerformLayersHeightmapsLocalMerge(const FUpdateLayersContentCo
 	return InMergeParams.HeightmapUpdateModes;
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscape::GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush)
+TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscape::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
 {
 	using namespace UE::Landscape::EditLayers;
 
 	TArray<FEditLayerRendererState> RendererStates;
 	for (FLandscapeLayer& Layer : LandscapeEditLayers)
 	{
-		RendererStates.Append(Layer.GetEditLayerRendererStates(InLandscapeInfo, bInSkipBrush));
+		TArray<FEditLayerRendererState> LayerRendererStates = Layer.GetEditLayerRendererStates(InMergeContext);
+		// Renderer states generated from a layer inherit the layer's state so start by computing the layer's target type mask: 
+		ELandscapeToolTargetTypeFlags LayerTargetTypeMask = Layer.GetEnabledTargetTypeMask();
+		// Then disable all types that are not in the layer's mask :
+		for (FEditLayerRendererState& LayerRendererState : LayerRendererStates)
+		{
+			LayerRendererState.DisableTargetTypeMask(~LayerTargetTypeMask);
+		}
+
+		RendererStates.Append(LayerRendererStates);
 	}
 	return RendererStates;
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayer::GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush)
+TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayer::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -5398,20 +5407,40 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayer::GetE
 	// The edit layer itself might be a renderer:
 	if (ILandscapeEditLayerRenderer* AsRenderer = Cast<ILandscapeEditLayerRenderer>(EditLayer))
 	{
-		RendererStates.Emplace(AsRenderer, InLandscapeInfo);
+		RendererStates.Emplace(InMergeContext, AsRenderer);
 	}
 
 	// The layer can also be a renderer provider
-	RendererStates.Append(EditLayer->GetEditLayerRendererStates(InLandscapeInfo, bInSkipBrush));
+	RendererStates.Append(EditLayer->GetEditLayerRendererStates(InMergeContext));
 
 	for (FLandscapeLayerBrush& Brush : Brushes)
 	{
-		RendererStates.Append(Brush.GetEditLayerRendererStates(InLandscapeInfo, bInSkipBrush));
+		RendererStates.Append(Brush.GetEditLayerRendererStates(InMergeContext));
 	}
 	return RendererStates;
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayerBrush::GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush)
+ELandscapeToolTargetTypeFlags FLandscapeLayer::GetEnabledTargetTypeMask() const
+{
+	// Compute the default state of each target type : 
+	ELandscapeToolTargetTypeFlags EnabledTargetTypeMask = ELandscapeToolTargetTypeFlags::None;
+	if (bVisible)
+	{
+		if (HeightmapAlpha != 0.0f)
+		{
+			EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Heightmap;
+		}
+		if (WeightmapAlpha > 0.0f)
+		{
+			EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Weightmap;
+		}
+		// If the layer is visible, visibility is always considered enabled since it does not depend on WeightmapAlpha 
+		EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Visibility;
+	}
+	return EnabledTargetTypeMask;
+}
+
+TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayerBrush::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -5421,39 +5450,27 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayerBrush:
 		return {};
 	}
 
-	return BlueprintBrush->GetEditLayerRendererStates(InLandscapeInfo, bInSkipBrush);
+	return BlueprintBrush->GetEditLayerRendererStates(InMergeContext);
 }
 
-void ULandscapeEditLayerPersistent::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo, 
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const
+void ULandscapeEditLayerPersistent::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
 {
 	using namespace UE::Landscape::EditLayers;
 
 	const FLandscapeLayer* LayerStruct = GetOwningLayer();
 	check(LayerStruct != nullptr);
 
-	// A layer can support all target types :
-	OutSupportedTargetTypeState.SetTargetTypeMask(ELandscapeToolTargetTypeFlags::All);
+	// A layer can support all target types. 
 	// Add an entry for each weightmap and consider them supported because there's nothing that prevents a given edit layer to write on a given weightmap layer :
-	Algo::ForEach(InLandscapeInfo->Layers, [&OutSupportedTargetTypeState] (const FLandscapeInfoLayerSettings& InInfoLayerSettings) { OutSupportedTargetTypeState.AddWeightmap(InInfoLayerSettings.GetLayerName()); });
+	OutSupportedTargetTypeState = FEditLayerTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::All, InMergeContext->GetValidTargetLayerBitIndices());
 
-	// Compute the default state of each target type : 
-	ELandscapeToolTargetTypeFlags EnabledTargetTypeMask = ELandscapeToolTargetTypeFlags::None;
-	if (LayerStruct->bVisible)
-	{
-		if (LayerStruct->HeightmapAlpha > 0.0f)
-		{
-			EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Heightmap;
-		}
-		if (LayerStruct->WeightmapAlpha > 0.0f)
-		{
-			EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility;
-		}
-	}
-	OutEnabledTargetTypeState = FEditLayerTargetTypeState(EnabledTargetTypeMask, MakeArrayView(OutSupportedTargetTypeState.GetActiveWeightmaps()));
+	// TODO [jonathan.bard] : for now, at this level enabled == supported (the enabled state will be corrected by FLandscapeLayer since it is the one that has the bVisibility / Heightmap/WeightmapAlpha members
+	//  but eventually, if those move to ULandscapeEditLayerBase, this is where the layer's enabled state will need to be set)
+	OutEnabledTargetTypeState = OutSupportedTargetTypeState;
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersistent::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersistent::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -5461,21 +5478,23 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 	check(LayerStruct != nullptr);
 
 	TArray<FEditLayerRenderItem> RenderItems;
-	RenderItems.Reserve(InLandscapeInfo->XYtoComponentMap.Num() + 1);
+	ULandscapeInfo* Info = InMergeContext->GetLandscapeInfo();
+	RenderItems.Reserve(Info->XYtoComponentMap.Num() + 1);
 
 	// Heightmaps : We only need a single render item for heightmaps, because heightmaps are always present :
+	if (InMergeContext->IsHeightmapMerge())
 	{
 		// The layer doesn't need more than the component itself to render properly:
 		FInputWorldArea InputWorldArea(FInputWorldArea::CreateLocalComponent());
 		// The layer only writes into the component itself (i.e. it renders to the area that it's currently being asked to render to):
 		FOutputWorldArea OutputWorldArea(FOutputWorldArea::CreateLocalComponent());
-		RenderItems.Emplace(FEditLayerTargetTypeState(ELandscapeToolTargetTypeFlags::Heightmap), InputWorldArea, OutputWorldArea, /*bModifyExistingWeightmapsOnly = */false);
+		RenderItems.Emplace(FEditLayerTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Heightmap), InputWorldArea, OutputWorldArea, /*bModifyExistingWeightmapsOnly = */false);
 	}
-
+	else
 	// Weightmaps : add one render item per component in order to be able to indicate exactly which weightmap is needed for each of them. This avoids pre-allocating weightmaps on the merged result where we know we won't write a weightmap : 
 	{
 		TArray<ULandscapeComponent*> AllLandscapeComponents;
-		InLandscapeInfo->XYtoComponentMap.GenerateValueArray(AllLandscapeComponents);
+		Info->XYtoComponentMap.GenerateValueArray(AllLandscapeComponents);
 
 		for (ULandscapeComponent* Component : AllLandscapeComponents)
 		{
@@ -5484,7 +5503,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 			if (FLandscapeLayerComponentData* LayerData = Component->GetLayerData(LayerStruct->Guid))
 			{
 				TArray<FName, TInlineAllocator<16>> ComponentWeightmaps;
-				FEditLayerTargetTypeState OutputTargetTypeState;
+				FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext);
 
 				// Iterate through all allocated weightmaps in order to find which one we will really write to : 
 				for (const FWeightmapLayerAllocationInfo& LayerAllocationInfo : LayerData->WeightmapData.LayerAllocations)
@@ -5499,7 +5518,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 						{
 							OutputTargetTypeState.AddTargetTypeMask(ELandscapeToolTargetTypeFlags::Weightmap);
 						}
-						OutputTargetTypeState.AddWeightmap(LayerAllocationInfo.GetLayerName());
+						OutputTargetTypeState.AddWeightmapChecked(LayerAllocationInfo.GetLayerName());
 					}
 				}
 
@@ -5548,7 +5567,7 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 		}
 	};
 
-	const int32 NumTargetLayers = InRenderParams.RenderGroupTargetLayerNames.Num();
+	const int32 NumTargetLayersInRenderGroup = InRenderParams.RenderGroupTargetLayerNames.Num();
 
 	// The first step is to copy all of the necessary components' textures to WriteRT and remove the duplicate borders when doing so (subsection by subsection). This is done with a 
 	//  "copy from multiple sources" shader instead of several texture copies, in order to reduce the amount of copy texture commands, which can have a big impact on render-thread performance
@@ -5570,7 +5589,7 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 		uint8 ChannelSwizzleMask = RGBAToRGBASwizzleMask;
 	};
 	TArray<FCopyQuadParams> CopyQuadsParams;
-	CopyQuadsParams.Reserve(InRenderParams.SortedComponentMergeRenderInfos.Num() * NumTargetLayers * Landscape->NumSubsections * Landscape->NumSubsections);
+	CopyQuadsParams.Reserve(InRenderParams.SortedComponentMergeRenderInfos.Num() * NumTargetLayersInRenderGroup* Landscape->NumSubsections * Landscape->NumSubsections);
 
 	// This is kinda hacky, but we since we reuse AddRasterizeToRectsPass and it passes the source texture's sample coordinates from VS to PS via the UVs, dividing the source rect by a single TextureSize, 
 	//  we correct each quad's source rect by a common scale factor so that it samples at the right location in each source texture: 
@@ -5580,9 +5599,9 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 	// Build the full list of quads to copy :
 	for (const FComponentMergeRenderInfo& ComponentMergeRenderInfo : InRenderParams.SortedComponentMergeRenderInfos)
 	{
-		for (int32 TargetLayerIndex = 0; TargetLayerIndex < NumTargetLayers; ++TargetLayerIndex)
+		for (int32 TargetLayerIndexInRenderGroup = 0; TargetLayerIndexInRenderGroup < NumTargetLayersInRenderGroup; ++TargetLayerIndexInRenderGroup)
 		{
-			const FName TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndex];
+			const FName TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup];
 			UTexture2D* SourceTexture = nullptr;
 			FVector2D SourceTextureBias(ForceInit);
 			// Copy all channels by default :
@@ -5642,7 +5661,7 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 						QuadParams.SourceTextureResource = SourceTextureResource;
 						QuadParams.SourceRect = FIntRect(SourceTexturePixelCoordinatesToQuadCoords(SourcePosition), SourceTexturePixelCoordinatesToQuadCoords(SourcePosition + FIntPoint(SubsectionSizeVerts, SubsectionSizeVerts)));
 						QuadParams.DestinationRect = FIntRect(DestinationPosition, DestinationPosition + FIntPoint(SubsectionSizeVerts, SubsectionSizeVerts));
-						QuadParams.DestinationArrayIndex = TargetLayerIndex;
+						QuadParams.DestinationArrayIndex = TargetLayerIndexInRenderGroup;
 						QuadParams.ChannelSwizzleMask = CopyTextureSwizzleMask;
 					}
 				}
@@ -5881,7 +5900,7 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 
 			// Prepare a list of all paint layers to merge and do it all in 1 command :
 			TArray<FMergePaintLayerParams> MergePaintLayersParams;
-			MergePaintLayersParams.Reserve(NumTargetLayers);
+			MergePaintLayersParams.Reserve(NumTargetLayersInRenderGroup);
 			for (const FName& TargetLayerName : InRenderParams.RenderGroupTargetLayerNames)
 			{
 				FMergePaintLayerParams& MergePaintLayerParams = MergePaintLayersParams.Emplace_GetRef(TargetLayerName);
@@ -6066,7 +6085,7 @@ namespace UE::Landscape::EditLayers::Private
 	/** Struct that holds all the per-renderer information needed when preparing the batched merge context */
 	struct FEditLayerRendererRenderInfo
 	{
-		FEditLayerRendererRenderInfo() = default;
+		FEditLayerRendererRenderInfo() = delete;
 		FEditLayerRendererRenderInfo(const FEditLayerRendererState& InRendererState, int32 InRendererIndex, const FTransform& InLandscapeTransform, double InMaxLocalHeight, int32 InNumComponentsToRender)
 			: RendererState(InRendererState)
 			, RendererIndex(InRendererIndex)
@@ -6528,7 +6547,7 @@ void ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(FRenderParams& 
 	});
 }
 
-UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMergeRenderContext(const UE::Landscape::EditLayers::FMergeRenderParams& InMergeRenderParams)
+UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMergeRenderContext(const UE::Landscape::EditLayers::FMergeContext& InMergeContext, const UE::Landscape::EditLayers::FMergeRenderParams& InMergeRenderParams)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::PrepareEditLayersMergeRenderContext);
 
@@ -6548,38 +6567,25 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	check(Info != nullptr);
 	check(!LandscapeEditLayers.IsEmpty()); 
 
+	// Warn if invalid layer names are requested : 
+	if (!InMergeContext.IsHeightmapMerge())
+	{
+		for (FName TargetLayerName : InMergeRenderParams.WeightmapLayerNames)
+		{
+			if (!InMergeContext.IsValidTargetLayerName(TargetLayerName))
+			{
+				UE_LOG(LogLandscape, Warning, TEXT("Target layer \"%s\" was requested by the merge but is invalid (missing its layer info object asset). It will be ignored"), *TargetLayerName.ToString());
+			}
+		}
+	}
+
 	const FTransform& LandscapeTransform = GetTransform();
 	const FBox LandscapeLoadedBounds = Info->GetLoadedBounds();
 
-	FMergeRenderContext MergeRenderContext(InMergeRenderParams.Landscape, InMergeRenderParams.bIsHeightmapMerge);
-
-	// Start by gathering all possible target layer names on this landscape: 
-	//  This list of all unique target layer names will help accelerate the gathering of output layers on each component (using bit arrays) as well as the target layers intersection tests:
-	if (InMergeRenderParams.bIsHeightmapMerge)
-	{
-		// Only one target layer in the case of heightmap: 
-		const FName TargetLayerName = FName("Height");
-		MergeRenderContext.AllTargetLayerNames = { TargetLayerName };
-		// And it's valid and final :
-		MergeRenderContext.ValidTargetLayerBitIndices = TBitArray<>(true, 1);
-		MergeRenderContext.FinalTargetLayerBitIndices = TBitArray<>(true, 1);
-	}
-	else
-	{
-		// Gather all target layer names and mark those that are valid layers :
-		for (const FLandscapeInfoLayerSettings& LayerSettings : Info->Layers)
-		{ 
-			check(!LayerSettings.LayerName.IsNone());
-			ULandscapeLayerInfoObject*& LayerInfo = MergeRenderContext.WeightmapLayerInfos.Add_GetRef(LayerSettings.LayerInfoObj);
-
-			MergeRenderContext.AllTargetLayerNames.Add(LayerSettings.LayerName);
-			MergeRenderContext.ValidTargetLayerBitIndices.Add(LayerInfo != nullptr);
-			MergeRenderContext.FinalTargetLayerBitIndices.Add(false); // will be computed later...
-		}
-	}
+	FMergeRenderContext MergeRenderContext(InMergeContext);
+	const ELandscapeToolTargetTypeFlags MergeTypeMask = MergeRenderContext.IsHeightmapMerge() ? ELandscapeToolTargetTypeFlags::Heightmap : (ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility);
 	const int32 NumAllTargetLayerNames = MergeRenderContext.AllTargetLayerNames.Num();
 	check(MergeRenderContext.ValidTargetLayerBitIndices.Num() == NumAllTargetLayerNames);
-	check(MergeRenderContext.FinalTargetLayerBitIndices.Num() == NumAllTargetLayerNames);
 
 	// InMergeRenderParams.EditLayerRendererStates contains a list of renderers that is not quite final : ULandscapeDefaultEditLayerRenderer is always inserted at the beginning to make sure we always render at 
 	//  least the default value and ULandscapeWeightmapWeightBlendedLayersRenderer can optionally be inserted at the end too :
@@ -6590,21 +6596,27 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 		// We always have at least 1 renderer at the start : the default one, whose job is to both provide the default value and act as the final "gatherer" of the component dependencies 
 		//  from all the renderers above (see class comment for more details) :
 		ULandscapeDefaultEditLayerRenderer* InitialEditLayerRenderer = ULandscapeDefaultEditLayerRenderer::StaticClass()->GetDefaultObject<ULandscapeDefaultEditLayerRenderer>();
-		CandidateEditLayerRendererStates.Emplace(InitialEditLayerRenderer, Info);
+		CandidateEditLayerRendererStates.Emplace(&MergeRenderContext, InitialEditLayerRenderer);
 
 		// Then append all the provided renderer states
 		CandidateEditLayerRendererStates.Append(InMergeRenderParams.EditLayerRendererStates);
 
 		// Legacy weight-blending requires an additional renderer at the end of the stack, to weight-blend the weightmaps needing it :
-		if (!InMergeRenderParams.bIsHeightmapMerge)
+		if (!MergeRenderContext.IsHeightmapMerge())
 		{
 			ULandscapeWeightmapWeightBlendedLayersRenderer* WeightmapWeightBlendedLayersRenderer = ULandscapeWeightmapWeightBlendedLayersRenderer::StaticClass()->GetDefaultObject<ULandscapeWeightmapWeightBlendedLayersRenderer>();
-			if (!WeightmapWeightBlendedLayersRenderer->GatherWeightBlendedWeightmapLayerNames(Info).IsEmpty())
+			if (WeightmapWeightBlendedLayersRenderer->GatherWeightBlendedWeightmapLayerBitIndices(&MergeRenderContext).Contains(true))
 			{
-				CandidateEditLayerRendererStates.Emplace(WeightmapWeightBlendedLayersRenderer, Info);
+				CandidateEditLayerRendererStates.Emplace(&MergeRenderContext, WeightmapWeightBlendedLayersRenderer);
 			}
 		}
 	}
+
+	// Only retain renderers that are relevant for this merge : 
+	CandidateEditLayerRendererStates = CandidateEditLayerRendererStates.FilterByPredicate([&InMergeRenderParams, MergeTypeMask](const FEditLayerRendererState& InRendererState)
+		{
+			return EnumHasAnyFlags(InRendererState.GetActiveTargetTypeMask(), MergeTypeMask);
+		});
 
 	// FinalEditLayerRendererStates will contain the renderer states that are actually relevant to this merge :
 	TArray<FEditLayerRendererState> FinalEditLayerRendererStates;
@@ -6612,11 +6624,19 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 
 	// Within each render batch, elements can be processed group by group. For heightmap/visibility, there's only one such group. For weightmaps, there's one group per list of weightmaps
 	//  that need to be processed together for weight-blending. Each group is composed of a list of (weightmap layer) names (it's only a debug name in the case of heightmaps)
-
-	// First, let's work out the weightmaps inter-dependencies (i.e. horizontal dependencies) : weight-blending requires some weightmaps to be processed together: 
 	TArray<TBitArray<>> FinalRenderGroups;
-	if (!InMergeRenderParams.bIsHeightmapMerge)
+	if (MergeRenderContext.IsHeightmapMerge())
 	{
+		// All candidates are valid in heightmap merge, the ones that don't affect heightmap have already been filtered from CandidateEditLayerRendererStates
+		FinalEditLayerRendererStates = CandidateEditLayerRendererStates;
+
+		// Only one group in the case of heightmap: 
+		const FName TargetLayerName = FName("Height");
+		FinalRenderGroups = { TBitArray<>(true, 1) };
+	}
+	else
+	{
+		// First, let's work out the weightmaps inter-dependencies (i.e. horizontal dependencies) : weight-blending requires some weightmaps to be processed together: 
 		TRACE_CPUPROFILER_EVENT_SCOPE(PrepareRenderGroups);
 
 		TArray<TArray<TBitArray<>>> RelevantRenderGroupsPerRenderer;
@@ -6626,16 +6646,16 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 		// Iterate through all renderers to find out what render group they render (only keep those that are relevant for the current state and request) : 
 		for (const FEditLayerRendererState& EditLayerRendererState : CandidateEditLayerRendererStates)
 		{
-			TBitArray<> RendererStateEnabledTargetLayerBitIndices(MergeRenderContext.ConvertTargetLayerNamesToBitIndices(EditLayerRendererState.GetEnabledTargetWeightmaps()));
+			TBitArray<> RendererStateEnabledTargetLayerBitIndices(EditLayerRendererState.GetActiveTargetWeightmapBitIndices());
 			// Retain only the target layer names that are enabled and valid :
 			RendererStateEnabledTargetLayerBitIndices.CombineWithBitwiseAND(MergeRenderContext.ValidTargetLayerBitIndices, EBitwiseOperatorFlags::MinSize);
 
 			// List of all supported render groups for this renderer :
 			TArray<TBitArray<>> RelevantRenderGroupsForThisRenderer;
-			for (const TSet<FName>& RenderGroup : EditLayerRendererState.GetWeightmapRenderGroups())
+			for (const TBitArray<>& WeightmapRenderGroup : EditLayerRendererState.GetWeightmapRenderGroups())
 			{
 				// Only retain the target layers that have passed the previous test (valid and enabled):
-				TBitArray<> RenderGroupBitIndices = MergeRenderContext.ConvertTargetLayerNamesToBitIndices(RenderGroup.Array());
+				TBitArray<> RenderGroupBitIndices = WeightmapRenderGroup;
 				RenderGroupBitIndices.CombineWithBitwiseAND(RendererStateEnabledTargetLayerBitIndices, EBitwiseOperatorFlags::MinSize);
 				if (RenderGroupBitIndices.Find(true) != INDEX_NONE)
 				{
@@ -6730,18 +6750,6 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 #endif // !SUPPORTS_LANDSCAPE_EDITORONLY_UBER_MATERIAL
 		}
 	}
-	else
-	{
-		// For heightmap, there's no other dependency so simply trim all renderers that are not enabled : 
-		FinalEditLayerRendererStates = CandidateEditLayerRendererStates.FilterByPredicate([&InMergeRenderParams](const FEditLayerRendererState& InRendererState)
-		{
-			return InRendererState.IsTargetEnabled(ELandscapeToolTargetType::Heightmap);
-		});
-
-		// Only one group in the case of heightmap: 
-		const FName TargetLayerName = FName("Height");
-		FinalRenderGroups = { TBitArray<>(true, 1) };
-	}
 
 	const int32 FinalNumRenderers = FinalEditLayerRendererStates.Num();
 	
@@ -6750,8 +6758,6 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	{
 		return MergeRenderContext;
 	}
-
-	const ELandscapeToolTargetTypeFlags MergeTypeMask = InMergeRenderParams.bIsHeightmapMerge ? ELandscapeToolTargetTypeFlags::Heightmap : (ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility);
 
 	FLandscapeComponent2DIndexer Component2DIndexer = CreateLandscapeComponent2DIndexer(Info);
 	const TArray<ULandscapeComponent*> AllComponents = Component2DIndexer.GetAllValues();
@@ -6794,7 +6800,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 				const FComponentDependenciesVisLogHelper::EShowNodeInfo ShowNodeInfo = (VisualLogShowComponentDependenciesIndex != INDEX_NONE)
 					? FComponentDependenciesVisLogHelper::EShowNodeInfo::Detailed
 					: static_cast<FComponentDependenciesVisLogHelper::EShowNodeInfo>(VisualLogShowComponentDependencies);
-				VisualLogDependencyHelper.Emplace(this, InMergeRenderParams.bIsHeightmapMerge, ShowNodeInfo, MergeRenderContext);
+				VisualLogDependencyHelper.Emplace(this, MergeRenderContext.IsHeightmapMerge(), ShowNodeInfo, MergeRenderContext);
 			}
 		);
 	auto VisLogDependency = [VisualLogShowComponentDependenciesIndex, &VisualLogDependencyHelper, &AllComponentsToRenderInfos, &OrderedEditLayerRendererRenderInfos]
@@ -6854,19 +6860,22 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			TBitArray<> ComponentsToRenderInfoBitIndicesAfterRenderer = FinalComponentsToRenderInfoBitIndices;
 
 			// Intersect this renderer's render items' outputs with the components to render to find out which ones should participate to the merge :
-			for (const FEditLayerRenderItem& RenderItem : EditLayerRendererRenderInfo.RendererState.GetRenderer()->GetRenderItems(Info))
+			for (const FEditLayerRenderItem& RenderItem : EditLayerRendererRenderInfo.RendererState.GetRenderer()->GetRenderItems(&MergeRenderContext))
 			{
-				const FEditLayerTargetTypeState& RenderItemTargetTypeState = RenderItem.GetTargetTypeState();
-				checkf(RenderItemTargetTypeState.Intersect(EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState()) == RenderItemTargetTypeState,
+				checkf(RenderItem.GetTargetTypeState().Intersect(EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState()) == RenderItem.GetTargetTypeState(),
 					TEXT("One of edit layer renderer %s's render items target type state is not supported by the renderer's supported target type state. \
 					This is invalid : the renderer's supported target type state should be a superset of its render item's target type state. \n\
 					- Render item state: %s \n\
-					- Renderer supported state: %s \n"), *EditLayerRendererDebugName, *RenderItemTargetTypeState.ToString(), *EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState().ToString());
+					- Renderer supported state: %s \n"), *EditLayerRendererDebugName, *RenderItem.GetTargetTypeState().ToString(), *EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState().ToString());
+
+				// Only consider render items which intersect with the renderer's active state (e.g. one a given renderer, a render item (A) might affect heightmaps only and another one (B) weightmaps only, 
+				//  then if performing a heightmap merge, the RendererState's mask here will be ELandscapeToolTargetTypeFlags::Heightmap, so this allows to filter out item B: 
+				const FEditLayerTargetTypeState FilteredRenderItemTargetTypeState = RenderItem.GetTargetTypeState().Intersect(EditLayerRendererRenderInfo.RendererState.GetActiveTargetTypeState());
 
 				bool bOutputRenderItem = false;
 				const FOutputWorldArea& OutputWorldArea = RenderItem.GetOutputWorldArea();
-				// Only consider render items which affect the type of merge being performed: 
-				const bool bRenderItemAffectsMergeType = EnumHasAnyFlags(RenderItemTargetTypeState.GetTargetTypeMask(), MergeTypeMask);
+				
+				const bool bRenderItemAffectsMergeType = EnumHasAnyFlags(FilteredRenderItemTargetTypeState.GetTargetTypeMask(), MergeTypeMask);
 				if (bRenderItemAffectsMergeType)
 				{
 					switch (OutputWorldArea.GetType())
@@ -6925,7 +6934,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 							if (bVisualLogShowRenderItemsOutput && (bOutputRenderItem || bVisualLogShowAllRenderItems))
 							{
 								TArray<ULandscapeComponent*> AllComponentsToVisLog = bVisualLogShowAllRenderItems ? Component2DIndexer.GetValidValues() : Component2DIndexer.GetValidValuesForBitIndices(FinalComponentsToRenderInfoBitIndices);
-								VisLogRenderItemOutput(this, MergeRenderContext.IsHeightmapMerge(), bAffectsOutputLayerBitIndices, MakeArrayView(RenderItemTargetTypeState.GetActiveWeightmaps()),
+								VisLogRenderItemOutput(this, MergeRenderContext.IsHeightmapMerge(), bAffectsOutputLayerBitIndices, MergeRenderContext.ConvertTargetLayerBitIndicesToNames(FilteredRenderItemTargetTypeState.GetActiveWeightmapBitIndices()),
 									OutputWorldArea, EditLayerRendererRenderInfo, LandscapeTransform, LandscapeLoadedBounds, MakeArrayView(AllComponentsToVisLog));
 							}
 						}
@@ -6989,7 +6998,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 						}
 						else
 						{
-							OutputLayerBitIndices = MergeRenderContext.ConvertTargetLayerNamesToBitIndices(RenderItemTargetTypeState.GetActiveWeightmaps());
+							OutputLayerBitIndices = FilteredRenderItemTargetTypeState.GetActiveWeightmapBitIndices();
 						}
 					}
 
@@ -7095,7 +7104,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			// We'll reuse the same merge render targets in order to generate the mips, which include the duplicate borders, so we need to expand the render target's size to accommodate for this : 
 			MergeRenderBatch.Resolution = (MergeRenderBatch.MaxComponentKey - MergeRenderBatch.MinComponentKey + 1) * NumSubsections * (SubsectionSizeQuads + 1);
 			MergeRenderBatch.TargetLayersToComponents.AddDefaulted(MergeRenderContext.AllTargetLayerNames.Num());
-			MergeRenderBatch.TargetLayerNameBitIndices.SetNum(MergeRenderContext.AllTargetLayerNames.Num(), false);
+			MergeRenderBatch.TargetLayerBitIndices.SetNum(MergeRenderContext.AllTargetLayerNames.Num(), false);
 
 			MergeRenderContext.MaxNeededResolution = MergeRenderContext.MaxNeededResolution.ComponentMax(MergeRenderBatch.Resolution);
 		
@@ -7119,7 +7128,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 					// Inform the render batch and context of the target layer names associated with each component :
 
 					// Declare these target layers as being in use for the batch :
-					MergeRenderBatch.TargetLayerNameBitIndices.CombineWithBitwiseOR(ComponentToRenderInfo.TargetLayerBitIndices, EBitwiseOperatorFlags::MinSize);
+					MergeRenderBatch.TargetLayerBitIndices.CombineWithBitwiseOR(ComponentToRenderInfo.TargetLayerBitIndices, EBitwiseOperatorFlags::MinSize);
 					MergeRenderBatch.ComponentToTargetLayerBitIndices.FindOrAdd(ComponentToRenderInfo.Component).CombineWithBitwiseOR(ComponentToRenderInfo.TargetLayerBitIndices, EBitwiseOperatorFlags::MaxSize); // Use EBitwiseOperatorFlags::MaxSize here in order to allocate NumTargetLayerNames entries to the resulting bit array in case FindOrAdd is an add
 					MergeRenderContext.ComponentToTargetLayerBitIndices.FindOrAdd(ComponentToRenderInfo.Component).CombineWithBitwiseOR(ComponentToRenderInfo.TargetLayerBitIndices, EBitwiseOperatorFlags::MaxSize); // Use EBitwiseOperatorFlags::MaxSize here in order to allocate NumTargetLayerNames entries to the resulting bit array in case FindOrAdd is an add
 					for (TConstSetBitIterator ItTargetLayer(ComponentToRenderInfo.TargetLayerBitIndices); ItTargetLayer; ++ItTargetLayer)
@@ -7151,7 +7160,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 				}
 
 				// Finally, signal the group as done for this batch
-				MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::SignalBatchMergeGroupDone, FEditLayerRendererState(), RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
+				MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::SignalBatchMergeGroupDone, FEditLayerRendererState(&MergeRenderContext), RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
 
 				MergeRenderContext.MaxNeededNumSlices = FMath::Max(MergeRenderContext.MaxNeededNumSlices, RenderGroup.CountSetBits());
 			}
@@ -7460,18 +7469,17 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::PerformLayersHeightmapsBatchedMerge);
 	RHI_BREADCRUMB_EVENT_GAMETHREAD("PerformLayersHeightmapsBatchedMerge");
 
-	ULandscapeInfo* Info = GetLandscapeInfo();
-	check(Info != nullptr);
+	FMergeContext MergeContext(/*InLandscape = */this, /*bInIsHeightmapMerge = */true, InMergeParams.bSkipBrush);
 
 	// Prepare the heightmap merge operations for all components that need to be updated :
-	TArray<FEditLayerRendererState> RendererStates = GetEditLayerRendererStates(Info, InMergeParams.bSkipBrush);
+	TArray<FEditLayerRendererState> RendererStates = GetEditLayerRendererStates(&MergeContext);
 	// Add an edit layer renderer at the top of the stack in order to add dependencies between each landscape component and its immediate neighbors in order to ensure they end up
 	//  in the same render batch. The renderer is responsible for computing the normals at the end of the batch : 
 	ULandscapeHeightmapNormalsEditLayerRenderer* HeightmapNormalsRenderer = ULandscapeHeightmapNormalsEditLayerRenderer::StaticClass()->GetDefaultObject<ULandscapeHeightmapNormalsEditLayerRenderer>();
-	RendererStates.Emplace(HeightmapNormalsRenderer, Info);
+	RendererStates.Emplace(&MergeContext, HeightmapNormalsRenderer);
 
-	FMergeRenderParams MergeRenderParams(/*bInIsHeightmapMerge = */true, /*InLandscape = */this, InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender, RendererStates);
-	FMergeRenderContext MergeRenderContext = PrepareEditLayersMergeRenderContext(MergeRenderParams);
+	FMergeRenderParams MergeRenderParams(InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender, RendererStates);
+	FMergeRenderContext MergeRenderContext = PrepareEditLayersMergeRenderContext(MergeContext, MergeRenderParams);
 	if (!MergeRenderContext.IsValid())
 	{
 		// Nothing to do : 
@@ -10333,17 +10341,15 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::PerformLayersWeightmapsBatchedMerge);
 	RHI_BREADCRUMB_EVENT_GAMETHREAD("PerformLayersWeightmapsBatchedMerge");
 
-	ULandscapeInfo* Info = GetLandscapeInfo();
-	check(Info != nullptr);
-
-	TArray<FEditLayerRendererState> RendererStates = GetEditLayerRendererStates(Info, InMergeParams.bSkipBrush);
+	FMergeContext MergeContext(/*InLandscape = */this, /*bInIsHeightmapMerge = */false, InMergeParams.bSkipBrush);
+	TArray<FEditLayerRendererState> RendererStates = GetEditLayerRendererStates(&MergeContext);
 
 	const TSet<FName> RequestedWeightmapLayerNames(GetTargetLayerNames(/*bInIncludeVisibilityLayer = */ true));
 
 	// Prepare the merge : 
 	TSet<ULandscapeComponent*> LandscapeComponentsWeightmapsToRenderBefore(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender);
-	FMergeRenderParams MergeRenderParams(/*bInIsHeightmapMerge = */false, /*InLandscape = */this, InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender, RendererStates, RequestedWeightmapLayerNames);
-	FMergeRenderContext MergeRenderContext = PrepareEditLayersMergeRenderContext(MergeRenderParams); 
+	FMergeRenderParams MergeRenderParams(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender, RendererStates, RequestedWeightmapLayerNames);
+	FMergeRenderContext MergeRenderContext = PrepareEditLayersMergeRenderContext(MergeContext, MergeRenderParams);
 	if (!MergeRenderContext.IsValid())
 	{
 		return InMergeParams.WeightmapUpdateModes;
@@ -13350,37 +13356,10 @@ void FLandscapeLayerBrush::SetOwner(ALandscape* InOwner)
 #endif
 }
 
-bool FLandscapeLayerBrush::Affects(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName) const
-{
-#if WITH_EDITORONLY_DATA
-	if ((BlueprintBrush != nullptr) && BlueprintBrush->IsVisible())
-	{
-		switch (InTargetType)
-		{
-			case ELandscapeToolTargetType::Heightmap:
-			{
-				return BlueprintBrush->AffectsHeightmap();
-			}
-			case ELandscapeToolTargetType::Weightmap:
-			{
-				return BlueprintBrush->AffectsWeightmap() && ((InWeightmapLayerName == NAME_None) || BlueprintBrush->AffectsWeightmapLayer(InWeightmapLayerName));
-			}
-			case ELandscapeToolTargetType::Visibility:
-			{
-				return BlueprintBrush->AffectsVisibilityLayer();
-			}
-			default:
-				check(false);
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
-	return false;
-}
-
 bool FLandscapeLayerBrush::AffectsHeightmap() const
 {
 #if WITH_EDITORONLY_DATA
-	return BlueprintBrush && BlueprintBrush->IsVisible() && BlueprintBrush->AffectsHeightmap();
+	return BlueprintBrush && BlueprintBrush->AffectsHeightmap();
 #else
 	return false;
 #endif
@@ -13389,7 +13368,7 @@ bool FLandscapeLayerBrush::AffectsHeightmap() const
 bool FLandscapeLayerBrush::AffectsWeightmapLayer(const FName& InWeightmapLayerName) const
 {
 #if WITH_EDITORONLY_DATA
-	return BlueprintBrush && BlueprintBrush->IsVisible() && BlueprintBrush->AffectsWeightmap() && BlueprintBrush->AffectsWeightmapLayer(InWeightmapLayerName);
+	return BlueprintBrush && BlueprintBrush->AffectsWeightmapLayer(InWeightmapLayerName);
 #else
 	return false;
 #endif
@@ -13398,7 +13377,7 @@ bool FLandscapeLayerBrush::AffectsWeightmapLayer(const FName& InWeightmapLayerNa
 bool FLandscapeLayerBrush::AffectsVisibilityLayer() const
 {
 #if WITH_EDITORONLY_DATA
-	return BlueprintBrush && BlueprintBrush->IsVisible() && BlueprintBrush->AffectsVisibilityLayer();
+	return BlueprintBrush && BlueprintBrush->AffectsVisibilityLayer();
 #else
 	return false;
 #endif

@@ -230,12 +230,12 @@ public:
 	using FEditLayerRenderItem = UE::Landscape::EditLayers::FEditLayerRenderItem;
 
 	// ILandscapeEditLayerRenderer, via ULandscapePatchComponent
-	virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
+	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 		FEditLayerTargetTypeState& OutSupportedTargetTypeState,
 		FEditLayerTargetTypeState& OutEnabledTargetTypeState,
-		TArray<TSet<FName>>& OutRenderGroups) const override;
+		TArray<TBitArray<>>& OutRenderGroups) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
-	virtual TArray<FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const override;
+	virtual TArray<FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	virtual void RenderLayer(FRenderParams& InRenderParams) override;
 
 	// ULandscapePatchComponent

@@ -104,7 +104,7 @@ UTextureRenderTarget2D* ALandscapeBlueprintBrushBase::Execute(const FLandscapeBr
 	}
 	UTextureRenderTarget2D* Result = nullptr;
 	{
-		RHI_BREADCRUMB_EVENT_GAMETHREAD("BP Render (%s): %s", UEnum::GetValueAsString(InParameters.LayerType), LayerDetailString);
+		RHI_BREADCRUMB_EVENT_GAMETHREAD("BP Render %s (%s): %s", GetActorNameOrLabel(), UEnum::GetDisplayValueAsText(InParameters.LayerType).ToString(), LayerDetailString);
 
 		TGuardValue<bool> AutoRestore(GAllowActorScriptExecutionInEditor, true);
 		Result = RenderLayer(InParameters);
@@ -115,7 +115,7 @@ UTextureRenderTarget2D* ALandscapeBlueprintBrushBase::Execute(const FLandscapeBr
 		((Result->SizeX != InParameters.CombinedResult->SizeX) || (Result->SizeY != InParameters.CombinedResult->SizeY)))
 	{
 		UE_LOG(LogLandscape, Warning, TEXT("In landscape %s, the BP brush %s failed to render for (%s%s). Make sure the brush properly implements RenderLayer and returns a render target of the appropriate size: expected (%i, %i), actual (%i, %i). This brush will be skipped until then."), 
-			*OwningLandscape->GetActorLabel(), *GetActorLabel(), *UEnum::GetValueAsString(InParameters.LayerType), *LayerDetailString, InParameters.CombinedResult->SizeX, InParameters.CombinedResult->SizeY, Result->SizeX, Result->SizeY );
+			*OwningLandscape->GetActorLabel(), *GetActorLabel(), *UEnum::GetDisplayValueAsText(InParameters.LayerType).ToString(), *LayerDetailString, InParameters.CombinedResult->SizeX, InParameters.CombinedResult->SizeY, Result->SizeX, Result->SizeY);
 		Result = nullptr;
 	}
 
@@ -221,8 +221,8 @@ void ALandscapeBlueprintBrushBase::SetCanAffectVisibilityLayer(bool bInCanAffect
 
 #if WITH_EDITOR
 
-void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const
+void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
 {
 	// What can the brush do?
 	if (CanAffectHeightmap())
@@ -253,33 +253,32 @@ void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const ULandscapeInfo* In
 	}
 
 	// Mark which weightmap is supported/enabled : 
-	if (CanAffectWeightmap())
+	if (!InMergeContext->IsHeightmapMerge() && CanAffectWeightmap())
 	{
-		for (const FLandscapeInfoLayerSettings& InfoLayerSettings : InLandscapeInfo->Layers)
-		{
-			if (InfoLayerSettings.LayerInfoObj != nullptr)
+		InMergeContext->ForEachValidTargetLayer(
+			[InMergeContext, this, &OutSupportedTargetTypeState, &OutEnabledTargetTypeState](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 			{
-				FName WeightmapLayerName = InfoLayerSettings.GetLayerName();
-				if (CanAffectWeightmapLayer(WeightmapLayerName))
+				if (CanAffectWeightmapLayer(InTargetLayerName))
 				{
-					OutSupportedTargetTypeState.AddWeightmap(WeightmapLayerName);
-					if (AffectsWeightmapLayer(WeightmapLayerName))
+					OutSupportedTargetTypeState.AddWeightmap(InTargetLayerIndex);
+					if (AffectsWeightmapLayer(InTargetLayerName))
 					{
-						OutEnabledTargetTypeState.AddWeightmap(WeightmapLayerName);
+						OutEnabledTargetTypeState.AddWeightmap(InTargetLayerIndex);
 					}
 				}
-			}
-		}
+				return true;
+			});
 	}
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ALandscapeBlueprintBrushBase::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ALandscapeBlueprintBrushBase::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
 
-	FEditLayerTargetTypeState SupportedTargetTypeState, EnabledTargetTypeState;
-	TArray<TSet<FName>> DummyRenderGroups;
-	GetRendererStateInfo(InLandscapeInfo, SupportedTargetTypeState, EnabledTargetTypeState, DummyRenderGroups);
+	FEditLayerTargetTypeState SupportedTargetTypeState(InMergeContext);
+	FEditLayerTargetTypeState EnabledTargetTypeState(InMergeContext);
+	TArray<TBitArray<>> DummyRenderGroups;
+	GetRendererStateInfo(InMergeContext, SupportedTargetTypeState, EnabledTargetTypeState, DummyRenderGroups);
 
 	// By default, for landscape BP brushes, we use FInputWorldArea::EType::Infinite, to indicate they can only reliably work when applied globally on the entire landscape
 	//  This allows full backwards-compatibility but will prevent landscapes from benefiting from batched merge. Users will be able to indicate their brush works in a local fashion
@@ -305,51 +304,50 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	ULandscapeScratchRenderTarget* CurrentLayerReadRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetRead();
 
 	const bool bIsHeightmapMerge = InRenderParams.MergeRenderContext->IsHeightmapMerge();
-
-	// Because we only expose UTextureRenderTarget2D to BP, in the case of weightmaps, we need an additional scratch render target 2D that we will copy the 
-	//  current result of each paint layer into, so that the BP can use it as its source : 
+	const TArray<FName> EnabledWeightmaps = InRenderParams.RendererState.GetActiveTargetWeightmaps();
+	
 	ULandscapeEditResourcesSubsystem* LandscapeEditResourcesSubsystem = GEngine->GetEngineSubsystem<ULandscapeEditResourcesSubsystem>();
 	check(LandscapeEditResourcesSubsystem != nullptr);
 	ULandscapeScratchRenderTarget* CurrentLayerReadRT2D = CurrentLayerReadRT;
 
-	// We might require an additional scratch render target (it will get freed/recycled at the end of this function when the AdditionalScratchTexture goes out of scope) : 
-	TUniquePtr<FScratchRenderTargetScope> AdditionalScratchTexture;
+	// Because we only expose UTextureRenderTarget2D to BP, we need an additional scratch render target 2D that we will copy the current result of each target layer into, 
+	//  so that the BP can use it as its source. We'd be inclined not to do it for bIsHeightmapMerge, where it is a texture 2D (i.e. exposed to BP), rather than a texture 
+	//  2D array for weightmaps, but we still use a scratch texture for heightmaps in order to ensure the BP's render target size doesn't change too often (more details in the following comments)
+	check((bIsHeightmapMerge && (CurrentLayerReadRT->IsTexture2D() && WriteRT->IsTexture2D()))
+		|| (!bIsHeightmapMerge && (CurrentLayerReadRT->IsTexture2DArray() && WriteRT->IsTexture2DArray())));
 
-	TArray<FName> EnabledWeightmaps;
-	if (!bIsHeightmapMerge)
+	// The ideal size for the render target to use for this brush may differ from the requested render area. The reason is that the brush's Initialize function depends on the size of the 
+	//  render target, so if, from one call to another, this size is changing because there happens to be a scratch render target big enough, we will have to call Initialize again 
+	//  on the brush, which might have performance implications. So using a size that matches what we've already used in the past here allows such brushes not to uselessly go 
+	//  through the initialization process again 
+	const FIntPoint RenderTargetIdealSize = InRenderParams.RenderAreaSectionRect.Size().ComponentMax(CurrentRenderAreaSize);
+	// Use exact dimensions for the scratch texture here for the reason explained above (see RenderTargetIdealSize) :
+	FScratchRenderTargetParams ScratchRenderTargetParams(TEXT("BPBrushScratchRT"), /*bInExactDimensions = */true, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
+		RenderTargetIdealSize, /*InNumSlices = */0, CurrentLayerReadRT->GetFormat(), CurrentLayerReadRT->GetClearColor(), ERHIAccess::CopyDest);
+	FScratchRenderTargetScope ScratchTexture(ScratchRenderTargetParams);
+	CurrentLayerReadRT2D = ScratchTexture.RenderTarget;
+
+	// The original texture array will be accessed as ERHIAccess::CopySrc all along : 
+	CurrentLayerReadRT->TransitionTo(ERHIAccess::CopySrc);
+
+	const int32 NumTargetLayersInRenderGroup = InRenderParams.RenderGroupTargetLayerNames.Num();
+	for (int32 TargetLayerIndexInRenderGroup = 0; TargetLayerIndexInRenderGroup < NumTargetLayersInRenderGroup; ++TargetLayerIndexInRenderGroup)
 	{
-		EnabledWeightmaps = InRenderParams.RendererState.GetEnabledTargetWeightmaps();
-
-		check(CurrentLayerReadRT->IsTexture2DArray() && WriteRT->IsTexture2DArray());
-		FScratchRenderTargetParams ScratchRenderTargetParams(TEXT("BPBrushScratchRT"), /*bInExactDimensions = */false, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
-			InRenderParams.RenderAreaSectionRect.Size(), /*InNumSlices = */0, CurrentLayerReadRT->GetFormat(), CurrentLayerReadRT->GetClearColor(), ERHIAccess::CopyDest);
-		// We need a new scratch 2D texture in order to copy the merged result of a single target layer, so that the BP brush can use that as input (as it operates on texture 2D render targets only): 
-		AdditionalScratchTexture = MakeUnique<FScratchRenderTargetScope>(ScratchRenderTargetParams);
-		CurrentLayerReadRT2D = AdditionalScratchTexture->RenderTarget;
-
-		// The original texture array will be accessed as ERHIAccess::CopySrc all along : 
-		CurrentLayerReadRT->TransitionTo(ERHIAccess::CopySrc);
-	}
-
-	const int32 NumTargetLayers = InRenderParams.RenderGroupTargetLayerNames.Num();
-	for (int32 TargetLayerIndex = 0; TargetLayerIndex < NumTargetLayers; ++TargetLayerIndex)
-	{
-		const FName TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndex];
+		const FName TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup];
 		RHI_BREADCRUMB_EVENT_GAMETHREAD("Render %s", TargetLayerName);
 
-		// If necessary, copy from the texture array's slice to the scratch render target 2D : 
-		if (!bIsHeightmapMerge)
-		{
-			RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy Source (slice %i) -> %s", TargetLayerIndex, CurrentLayerReadRT2D->GetDebugName());
+		// If necessary, copy from the source render target (slice) to the scratch render target 2D : 
+		RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy Source (slice %i) -> %s", TargetLayerIndexInRenderGroup, CurrentLayerReadRT2D->GetDebugName());
 
+		{
 			ULandscapeScratchRenderTarget::FCopyFromScratchRenderTargetParams CopyParams(CurrentLayerReadRT);
-			// It's important to copy only the needed size, because CurrentLayerReadRT2D can come from AdditionalScratchTexture, which is allocated with bInExactDimensions = false)
+			// It's important to copy only the needed size, because CurrentLayerReadRT2D comes from ScratchTexture, whose size may be larger than InRenderParams.RenderAreaSectionRect)
 			CopyParams.CopySize = InRenderParams.RenderAreaSectionRect.Size();
-			// Copy from the proper slice in the texture array : 
-			CopyParams.SourceSliceIndex = TargetLayerIndex;
+			// Copy from the proper slice in the texture array if any : 
+			CopyParams.SourceSliceIndex = TargetLayerIndexInRenderGroup;
 			CurrentLayerReadRT2D->CopyFrom(CopyParams);
-			CurrentLayerReadRT2D->TransitionTo(ERHIAccess::SRVMask);
 		}
+		CurrentLayerReadRT2D->TransitionTo(ERHIAccess::SRVMask);
 
 		check(CurrentLayerReadRT2D->GetCurrentState() == ERHIAccess::SRVMask);
 		check(WriteRT->GetCurrentState() == ERHIAccess::CopyDest);
@@ -372,11 +370,11 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 		}
 
 		// TODO: handle conversion/handling of RT not same size as internal size
-		check((OutputRT2D->SizeX == OutputRT2D->SizeX) && (OutputRT2D->SizeY == ReadRT2D->SizeY));
+		check((OutputRT2D->SizeX == ReadRT2D->SizeX) && (OutputRT2D->SizeY == ReadRT2D->SizeY));
 
 		// Resolve back to the write RT 
 		{
-			RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy BP Render Result -> %s (slice %i)", WriteRT->GetDebugName(), TargetLayerIndex);
+			RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy BP Render Result -> %s (slice %i)", WriteRT->GetDebugName(), TargetLayerIndexInRenderGroup);
 
 			// The RT returned by the brush is in SRV state so we need a transition: 
 			ENQUEUE_RENDER_COMMAND(TransitionToCopySrc)([Resource = OutputRT2D->GetResource()](FRHICommandListImmediate& InRHICmdList) mutable
@@ -386,9 +384,9 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 
 			ULandscapeScratchRenderTarget::FCopyFromTextureParams CopyParams(OutputRT2D);
 			// It's important to copy only the needed size, because OutputRT2D is currently sized after ReadRT2D, which can be a render target larger than it needs to be (because 
-			//  it can come from AdditionalScratchTexture, which is allocated with bInExactDimensions = false)
+			//  it can come from ScratchTexture, whose size may be larger than InRenderParams.RenderAreaSectionRect)
 			CopyParams.CopySize = InRenderParams.RenderAreaSectionRect.Size();
-			CopyParams.DestSliceIndex = TargetLayerIndex;
+			CopyParams.DestSliceIndex = TargetLayerIndexInRenderGroup;
 			WriteRT->CopyFrom(CopyParams);
 
 			// It's also expected we leave the RT return by the BP as SRV :
@@ -409,7 +407,7 @@ FString ALandscapeBlueprintBrushBase::GetEditLayerRendererDebugName() const
 	return GetActorNameOrLabel();
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapeBlueprintBrushBase::GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush)
+TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapeBlueprintBrushBase::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -418,9 +416,9 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapeBlueprintBr
 		return {};
 	}
 
-	FEditLayerRendererState RendererState(this, InLandscapeInfo);
+	FEditLayerRendererState RendererState(InMergeContext, this);
 	// Force the renderer to be fully disabled in case we are asked to skip the brush :
-	if (bInSkipBrush)
+	if (InMergeContext->ShouldSkipProceduralRenderers())
 	{
 		RendererState.DisableTargetTypeMask(ELandscapeToolTargetTypeFlags::All);
 	}
@@ -496,9 +494,19 @@ bool ALandscapeBlueprintBrushBase::CanAffectWeightmapLayer(const FName& InLayerN
 	return AffectedWeightmapLayers.Contains(InLayerName);
 }
 
+bool ALandscapeBlueprintBrushBase::AffectsHeightmap() const
+{
+	return CanAffectHeightmap() && IsVisible();
+}
+
+bool ALandscapeBlueprintBrushBase::AffectsWeightmap() const
+{
+	return CanAffectWeightmap() && IsVisible();
+}
+
 bool ALandscapeBlueprintBrushBase::AffectsWeightmapLayer(const FName& InLayerName) const
 {
-	if (!CanAffectWeightmap())
+	if (!AffectsWeightmap())
 	{
 		return false;
 	}
@@ -506,6 +514,11 @@ bool ALandscapeBlueprintBrushBase::AffectsWeightmapLayer(const FName& InLayerNam
 	// By default, it's the same implementation as CanAffectWeightmapLayer : if the weightmap layer name is in our list, consider we do affect it :
 	//  AffectsWeightmapLayer can be overridden in child classes that don't use AffectedWeightmapLayers to list the weightmaps they're currently affecting :
 	return AffectedWeightmapLayers.Contains(InLayerName);
+}
+
+bool ALandscapeBlueprintBrushBase::AffectsVisibilityLayer() const
+{
+	return CanAffectVisibilityLayer() && IsVisible();
 }
 
 void ALandscapeBlueprintBrushBase::PostEditMove(bool bFinished)

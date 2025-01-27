@@ -312,7 +312,7 @@ bool ULandscapePatchEditLayer::SupportsTargetType(ELandscapeToolTargetType InTyp
 
 #if WITH_EDITOR
 // Called in batched merge path to apply the patches
-TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ULandscapePatchEditLayer::GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush)
+TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ULandscapePatchEditLayer::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
 {
 	UpdatePatchListIfDirty();
 
@@ -326,8 +326,8 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ULandscapePatchEditLa
 			continue;
 		}
 
-		FEditLayerRendererState& RendererState = RendererStates.Emplace_GetRef(Patch, InLandscapeInfo);
-		if (bInSkipBrush || !Patch->IsEnabled())
+		FEditLayerRendererState& RendererState = RendererStates.Emplace_GetRef(InMergeContext, Patch);
+		if (InMergeContext->ShouldSkipProceduralRenderers() || !Patch->IsEnabled())
 		{
 			RendererState.DisableTargetTypeMask(ELandscapeToolTargetTypeFlags::All);
 		}

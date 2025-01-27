@@ -161,31 +161,25 @@ void ULandscapeTexturePatch::RenderLayer(FRenderParams& InRenderParams)
 	// If we got to here, we're dealing with weightmaps.
 
 	UTextureRenderTarget2DArray* TextureArray = LandscapeScratchRT->TryGetRenderTarget2DArray();
-	if (!ensure(TextureArray))
-	{
-		return;
-	}
+	check(TextureArray != nullptr);
 	
 	// Only need to transition if we get a matching weight patch
 	bool bTransitionedToSRV = false;
 
-	int32 NumLayers = InRenderParams.RenderGroupTargetLayerNames.Num();
-	if (!ensure(TextureArray->Slices == NumLayers))
-	{
-		NumLayers = FMath::Min(NumLayers, TextureArray->Slices);
-	}
+	int32 NumTargetLayersInRenderGroup = InRenderParams.RenderGroupTargetLayerNames.Num();
+	check(TextureArray->Slices == NumTargetLayersInRenderGroup);
 
-	for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+	for (int32 TargetLayerIndexInRenderGroup = 0; TargetLayerIndexInRenderGroup < NumTargetLayersInRenderGroup; ++TargetLayerIndexInRenderGroup)
 	{
-		bool bIsVisibilityLayer = ensure(LayerIndex < InRenderParams.RenderGroupTargetLayerInfos.Num()) 
-			&& UE::Landscape::IsVisibilityLayer(InRenderParams.RenderGroupTargetLayerInfos[LayerIndex]);
+		bool bIsVisibilityLayer = ensure(TargetLayerIndexInRenderGroup < InRenderParams.RenderGroupTargetLayerInfos.Num())
+			&& UE::Landscape::IsVisibilityLayer(InRenderParams.RenderGroupTargetLayerInfos[TargetLayerIndexInRenderGroup]);
 		
 		// Try to find the weight patch
 		ULandscapeWeightPatchTextureInfo* WeightPatchInfo = nullptr;
 		for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatchEntry : WeightPatches)
 		{
 			if ((bIsVisibilityLayer && WeightPatchEntry->bEditVisibilityLayer)
-				|| (WeightPatchEntry->WeightmapLayerName == InRenderParams.RenderGroupTargetLayerNames[LayerIndex]))
+				|| (WeightPatchEntry->WeightmapLayerName == InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup]))
 			{
 				WeightPatchInfo = WeightPatchEntry;
 				break;
@@ -209,13 +203,13 @@ void ULandscapeTexturePatch::RenderLayer(FRenderParams& InRenderParams)
 		{
 			WeightPatchInfo->bReinitializeOnNextRender = false;
 			ReinitializeWeightPatch(WeightPatchInfo, TextureArray->GetResource(),
-				FIntPoint(TextureArray->SizeX, TextureArray->SizeY), LayerIndex, LandscapeHeightmapToWorld);
+				FIntPoint(TextureArray->SizeX, TextureArray->SizeY), TargetLayerIndexInRenderGroup, LandscapeHeightmapToWorld);
 		}
 		else
 		{
 			ApplyToWeightmap(WeightPatchInfo, 
 				[Resource = TextureArray->GetResource()]() { return Resource->GetTexture2DArrayRHI(); },
-				LayerIndex, 
+				TargetLayerIndexInRenderGroup,
 				InRenderParams.RenderAreaSectionRect.Size(), 
 				GetHeightmapToWorld(InRenderParams.RenderAreaWorldTransform));
 		}
@@ -2020,28 +2014,33 @@ void ULandscapeTexturePatch::SetEditVisibilityLayer(const FName& InWeightmapLaye
 }
 
 #if WITH_EDITOR
-void ULandscapeTexturePatch::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
+void ULandscapeTexturePatch::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 	FEditLayerTargetTypeState& OutSupported, FEditLayerTargetTypeState& OutEnabled,
-	TArray<TSet<FName>>& OutRenderGroups) const
+	TArray<TBitArray<>>& OutRenderGroups) const
 {
-	if (CanAffectHeightmap())
+	if (InMergeContext->IsHeightmapMerge())
 	{
-		OutSupported.AddTargetType(ELandscapeToolTargetType::Heightmap);
-	}
-
-	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
-	{
-		if (IsValid(WeightPatch) && WeightPatchCanRender(*WeightPatch))
+		if (CanAffectHeightmap())
 		{
-			if (WeightPatch->bEditVisibilityLayer)
+			OutSupported.AddTargetType(ELandscapeToolTargetType::Heightmap);
+		}
+	}
+	else
+	{
+		for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+		{
+			if (IsValid(WeightPatch) && WeightPatchCanRender(*WeightPatch))
 			{
-				OutSupported.AddTargetType(ELandscapeToolTargetType::Visibility);
-			}
-			else
-			{
-				OutSupported.AddTargetType(ELandscapeToolTargetType::Weightmap);
-				OutSupported.AddWeightmap(WeightPatch->WeightmapLayerName);
-				OutRenderGroups.Add(TSet<FName>({ WeightPatch->WeightmapLayerName }));
+				if (WeightPatch->bEditVisibilityLayer)
+				{
+					OutSupported.AddTargetType(ELandscapeToolTargetType::Visibility);
+				}
+				else if (InMergeContext->IsValidTargetLayerName(WeightPatch->WeightmapLayerName))
+				{
+					const int32 TargetLayerIndex = InMergeContext->GetTargetLayerIndexForNameChecked(WeightPatch->WeightmapLayerName);
+					OutSupported.AddTargetType(ELandscapeToolTargetType::Weightmap);
+					OutSupported.AddWeightmap(TargetLayerIndex);
+				}
 			}
 		}
 	}
@@ -2057,7 +2056,7 @@ FString ULandscapeTexturePatch::GetEditLayerRendererDebugName() const
 	return FString::Printf(TEXT("%s:%s"), *GetOwner()->GetActorNameOrLabel(), *GetName());
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -2068,22 +2067,35 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::
 	FInputWorldArea InputWorldArea = FInputWorldArea::CreateOOBox(PatchArea);
 	FOutputWorldArea OutputWorldArea = FOutputWorldArea::CreateOOBox(PatchArea);
 
-	if (CanAffectHeightmap())
+	if (InMergeContext->IsHeightmapMerge())
 	{
-		FEditLayerTargetTypeState TargetInfo(ELandscapeToolTargetTypeFlags::Heightmap);
-		FEditLayerRenderItem Item(TargetInfo, InputWorldArea, OutputWorldArea, false);
-		AffectedAreas.Add(Item);
-	}
-
-	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
-	{
-		if (IsValid(WeightPatch) && WeightPatchCanRender(*WeightPatch))
+		if (CanAffectHeightmap())
 		{
-			FEditLayerTargetTypeState TargetInfo = WeightPatch->bEditVisibilityLayer ? 
-				FEditLayerTargetTypeState(ELandscapeToolTargetTypeFlags::Visibility)
-				: FEditLayerTargetTypeState(ELandscapeToolTargetTypeFlags::Weightmap, { WeightPatch->WeightmapLayerName });
+			FEditLayerTargetTypeState TargetInfo(InMergeContext, ELandscapeToolTargetTypeFlags::Heightmap);
 			FEditLayerRenderItem Item(TargetInfo, InputWorldArea, OutputWorldArea, false);
 			AffectedAreas.Add(Item);
+		}
+	}
+	else
+	{
+		for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+		{
+			if (IsValid(WeightPatch) && WeightPatchCanRender(*WeightPatch))
+			{
+				FEditLayerTargetTypeState TargetInfo(InMergeContext);
+				if (WeightPatch->bEditVisibilityLayer)
+				{
+					TargetInfo.AddTargetType(ELandscapeToolTargetType::Visibility);
+				}
+				else if (InMergeContext->IsValidTargetLayerName(WeightPatch->WeightmapLayerName))
+				{
+					const int32 TargetLayerIndex = InMergeContext->GetTargetLayerIndexForNameChecked(WeightPatch->WeightmapLayerName);
+					TargetInfo.AddTargetType(ELandscapeToolTargetType::Weightmap);
+					TargetInfo.AddWeightmap(TargetLayerIndex);
+				}
+				FEditLayerRenderItem Item(TargetInfo, InputWorldArea, OutputWorldArea, /*bInModifyExistingWeightmapsOnly = */false);
+				AffectedAreas.Add(Item);
+			}
 		}
 	}
 

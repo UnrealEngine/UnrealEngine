@@ -113,34 +113,306 @@ FString ConvertTargetLayerNamesToString(const TArrayView<const FName>& InTargetL
 
 #if WITH_EDITOR
 
-FEditLayerTargetTypeState::FEditLayerTargetTypeState(ELandscapeToolTargetTypeFlags InTargetTypeMask, const TArrayView<const FName>& InSupportedWeightmaps)
-	: Weightmaps(InSupportedWeightmaps)
+FMergeContext::FMergeContext(ALandscape* InLandscape, bool bInIsHeightmapMerge, bool bInSkipProceduralRenderers)
+	: bIsHeightmapMerge(bInIsHeightmapMerge)
+	, bSkipProceduralRenderers(bInSkipProceduralRenderers)
+	, Landscape(InLandscape)
+	, LandscapeInfo(InLandscape->GetLandscapeInfo())
 {
+	check(LandscapeInfo != nullptr);
+
+	// Start by gathering all possible target layer names on this landscape: 
+	//  This list of all unique target layer names will help accelerate the gathering of output layers on each component (using bit arrays) as well as the target layers intersection tests:
+	if (bInIsHeightmapMerge)
+	{
+		// Only one target layer in the case of heightmap: 
+		const FName TargetLayerName = FName("Height");
+		AllTargetLayerNames = { TargetLayerName };
+		// And it's valid :
+		ValidTargetLayerBitIndices = TBitArray<>(true, 1);
+		VisibilityTargetLayerMask = TBitArray<>(false, 1);
+		AllWeightmapLayerInfos = { nullptr };
+	}
+	else
+	{
+		// Gather all target layer names and mark those that are valid layers :
+		for (const FLandscapeInfoLayerSettings& LayerSettings : LandscapeInfo->Layers)
+		{
+			check(!LayerSettings.LayerName.IsNone());
+			ULandscapeLayerInfoObject*& LayerInfo = AllWeightmapLayerInfos.Add_GetRef(LayerSettings.LayerInfoObj);
+			AllTargetLayerNames.Add(LayerSettings.LayerName);
+			ValidTargetLayerBitIndices.Add(LayerInfo != nullptr);
+		}
+
+		// Visibility is always a valid layer : 
+		VisibilityTargetLayerIndex = AllTargetLayerNames.Find(UMaterialExpressionLandscapeVisibilityMask::ParameterName);
+		if (VisibilityTargetLayerIndex == INDEX_NONE)
+		{
+			VisibilityTargetLayerIndex = AllTargetLayerNames.Num();
+			AllTargetLayerNames.Add(UMaterialExpressionLandscapeVisibilityMask::ParameterName);
+			check(!AllWeightmapLayerInfos.Contains(ALandscape::VisibilityLayer));
+			AllWeightmapLayerInfos.Add(ALandscape::VisibilityLayer);
+			check(ALandscape::VisibilityLayer != nullptr);
+			ValidTargetLayerBitIndices.Add(true);
+		}
+		check(VisibilityTargetLayerIndex != INDEX_NONE);
+
+		VisibilityTargetLayerMask = TBitArray<>(false, AllTargetLayerNames.Num());
+		VisibilityTargetLayerMask[VisibilityTargetLayerIndex] = true;
+	}
+
+	NegatedVisibilityTargetLayerMask = VisibilityTargetLayerMask;
+	NegatedVisibilityTargetLayerMask.BitwiseNOT();
+}
+
+TArray<FName> FMergeContext::GetValidTargetLayerNames() const
+{
+	return bIsHeightmapMerge ? AllTargetLayerNames : ConvertTargetLayerBitIndicesToNames(ValidTargetLayerBitIndices);
+}
+
+int32 FMergeContext::IsValidTargetLayerName(const FName& InName) const
+{
+	int32 Index = GetTargetLayerIndexForName(InName);
+	return (Index != INDEX_NONE) ? ValidTargetLayerBitIndices[Index] : false;
+}
+
+int32 FMergeContext::IsValidTargetLayerNameChecked(const FName& InName) const
+{
+	int32 Index = AllTargetLayerNames.Find(InName);
+	check(Index != INDEX_NONE);
+	return ValidTargetLayerBitIndices[Index];
+}
+
+int32 FMergeContext::IsValidTargetLayerIndex(int32 InIndex) const
+{
+	check(AllTargetLayerNames.IsValidIndex(InIndex));
+	return ValidTargetLayerBitIndices[InIndex];
+}
+
+int32 FMergeContext::GetTargetLayerIndexForName(const FName& InName) const
+{
+	return AllTargetLayerNames.Find(InName);
+}
+
+int32 FMergeContext::GetTargetLayerIndexForNameChecked(const FName& InName) const
+{
+	int32 Index = AllTargetLayerNames.Find(InName);
+	check(Index != INDEX_NONE);
+	return Index;
+}
+
+FName FMergeContext::GetTargetLayerNameForIndex(int32 InIndex) const
+{
+	return AllTargetLayerNames.IsValidIndex(InIndex) ? AllTargetLayerNames[InIndex] : NAME_None;
+}
+
+FName FMergeContext::GetTargetLayerNameForIndexChecked(int32 InIndex) const
+{
+	check(AllTargetLayerNames.IsValidIndex(InIndex));
+	return AllTargetLayerNames[InIndex];
+}
+
+int32 FMergeContext::GetTargetLayerIndexForLayerInfo(ULandscapeLayerInfoObject* InLayerInfo) const
+{
+	return AllWeightmapLayerInfos.Find(InLayerInfo);
+}
+
+int32 FMergeContext::GetTargetLayerIndexForLayerInfoChecked(ULandscapeLayerInfoObject* InLayerInfo) const
+{
+	int32 Index = AllWeightmapLayerInfos.Find(InLayerInfo);;
+	check(Index != INDEX_NONE);
+	return Index;
+}
+
+ULandscapeLayerInfoObject* FMergeContext::GetTargetLayerInfoForName(const FName& InName) const
+{
+	int32 Index = GetTargetLayerIndexForName(InName);
+	return (Index != INDEX_NONE) ? AllWeightmapLayerInfos[Index] : nullptr;
+}
+
+ULandscapeLayerInfoObject* FMergeContext::GetTargetLayerInfoForNameChecked(const FName& InName) const
+{
+	int32 Index = GetTargetLayerIndexForNameChecked(InName);
+	return AllWeightmapLayerInfos[Index];
+}
+
+ULandscapeLayerInfoObject* FMergeContext::GetTargetLayerInfoForIndex(int32 InIndex) const
+{
+	check(AllTargetLayerNames.IsValidIndex(InIndex));
+	return AllWeightmapLayerInfos[InIndex];
+}
+
+TBitArray<> FMergeContext::ConvertTargetLayerNamesToBitIndices(TConstArrayView<FName> InTargetLayerNames) const
+{
+	TBitArray<> Result(false, AllTargetLayerNames.Num());
+	for (FName Name : InTargetLayerNames)
+	{
+		if (int32 Index = GetTargetLayerIndexForName(Name); Index != INDEX_NONE)
+		{
+			Result[Index] = true;
+		}
+	}
+	return Result;
+}
+
+TBitArray<> FMergeContext::ConvertTargetLayerNamesToBitIndicesChecked(TConstArrayView<FName> InTargetLayerNames) const
+{
+	TBitArray<> Result(false, AllTargetLayerNames.Num());
+	for (FName Name : InTargetLayerNames)
+	{
+		int32 Index = GetTargetLayerIndexForNameChecked(Name);
+		Result[Index] = true;
+	}
+	return Result;
+}
+
+TArray<FName> FMergeContext::ConvertTargetLayerBitIndicesToNames(const TBitArray<>& InTargetLayerBitIndices) const
+{
+	const int32 NumNames = AllTargetLayerNames.Num();
+	check(InTargetLayerBitIndices.Num() == NumNames);
+	TArray<FName> Names;
+	Names.Reserve(NumNames);
+	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
+	{
+		Names.Add(AllTargetLayerNames[It.GetIndex()]);
+	}
+	return Names;
+}
+
+TArray<ULandscapeLayerInfoObject*> FMergeContext::ConvertTargetLayerBitIndicesToLayerInfos(const TBitArray<>& InTargetLayerBitIndices) const
+{
+	const int32 NumTargetLayerInfos = AllTargetLayerNames.Num();
+	check(InTargetLayerBitIndices.Num() == NumTargetLayerInfos);
+	TArray<ULandscapeLayerInfoObject*> LayerInfos;
+	LayerInfos.Reserve(NumTargetLayerInfos);
+	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
+	{
+		LayerInfos.Add(AllWeightmapLayerInfos[It.GetIndex()]);
+	}
+	return LayerInfos;
+}
+
+void FMergeContext::ForEachTargetLayer(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, const FName& /*InTargetLayerName*/, ULandscapeLayerInfoObject* /*InWeightmapLayerInfo*/)> Fn) const
+{
+	check(InTargetLayerBitIndices.Num() == AllTargetLayerNames.Num());
+	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
+	{
+		const int32 TargetLayerIndex = It.GetIndex();
+		if (!AllTargetLayerNames.IsValidIndex(TargetLayerIndex))
+		{
+			return;
+		}
+
+		if (!Fn(TargetLayerIndex, AllTargetLayerNames[TargetLayerIndex], AllWeightmapLayerInfos[TargetLayerIndex]))
+		{
+			return;
+		}
+	}
+}
+
+void FMergeContext::ForEachValidTargetLayer(TFunctionRef<bool(int32 /*InTargetLayerIndex*/, const FName& /*InTargetLayerName*/, ULandscapeLayerInfoObject* /*InWeightmapLayerInfo*/)> Fn) const
+{
+	return ForEachTargetLayer(ValidTargetLayerBitIndices, Fn);
+}
+
+TBitArray<> FMergeContext::BuildTargetLayerBitIndices(bool bInBitValue) const
+{
+	return TBitArray<>(bInBitValue, AllTargetLayerNames.Num());
+}
+
+
+// ----------------------------------------------------------------------------------
+
+FEditLayerTargetTypeState::FEditLayerTargetTypeState(const FMergeContext* InMergeContext)
+	: FEditLayerTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::None)
+{}
+
+
+FEditLayerTargetTypeState::FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask)
+	: FEditLayerTargetTypeState(InMergeContext, InTargetTypeMask, TBitArray<>())
+{}
+
+FEditLayerTargetTypeState::FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask, const TArrayView<const FName>& InSupportedWeightmaps, bool bInChecked)
+	: FEditLayerTargetTypeState(InMergeContext, InTargetTypeMask, 
+		bInChecked ? InMergeContext->ConvertTargetLayerNamesToBitIndicesChecked(InSupportedWeightmaps) : InMergeContext->ConvertTargetLayerNamesToBitIndices(InSupportedWeightmaps))
+{}
+
+FEditLayerTargetTypeState::FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask, const TBitArray<>& InSupportedWeightmapLayerIndices)
+	: MergeContext(InMergeContext)
+{
+	if (InSupportedWeightmapLayerIndices.IsEmpty())
+	{
+		// Even if all weightmaps are turned off in this constructor, make sure to build a bit array that is dealing with as many layers as the merge context : 
+		WeightmapTargetLayerBitIndices = MergeContext->BuildTargetLayerBitIndices(false);
+	}
+	else
+	{
+		checkf(InSupportedWeightmapLayerIndices.Num() == MergeContext->GetAllTargetLayerNames().Num(), 
+			TEXT("Make sure that the target type state is dealing with the same amount of target layers as the merge context"));
+		WeightmapTargetLayerBitIndices = InSupportedWeightmapLayerIndices;
+	}
 	SetTargetTypeMask(InTargetTypeMask);
 }
 
-bool FEditLayerTargetTypeState::IsActive(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName /*= NAME_None*/) const
+bool FEditLayerTargetTypeState::IsActive(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName) const
 {
+	if (InWeightmapLayerName != NAME_None)
+	{
+		if (int32 TargetLayerIndex = MergeContext->GetTargetLayerIndexForName(InWeightmapLayerName); TargetLayerIndex != INDEX_NONE)
+		{
+			return IsActive(InTargetType, TargetLayerIndex);
+		}
+
+		return false;
+	}
+
+	return IsActive(InTargetType, INDEX_NONE);
+}
+
+bool FEditLayerTargetTypeState::IsActiveChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName) const
+{
+	if (InWeightmapLayerName != NAME_None)
+	{
+		return IsActive(InTargetType, MergeContext->GetTargetLayerIndexForNameChecked(InWeightmapLayerName));
+	}
+
+	return IsActive(InTargetType, INDEX_NONE);
+}
+
+bool FEditLayerTargetTypeState::IsActive(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex) const
+{
+	check((InWeightmapLayerIndex == INDEX_NONE) || MergeContext->IsValidTargetLayerIndex(InWeightmapLayerIndex));
+
 	if (EnumHasAnyFlags(TargetTypeMask, GetLandscapeToolTargetTypeAsFlags(InTargetType)))
 	{
 		if (InTargetType != ELandscapeToolTargetType::Heightmap)
 		{
-			return Weightmaps.Contains(InWeightmapLayerName);
+			return GetActiveWeightmapBitIndices()[InWeightmapLayerIndex];
 		}
+
 		return true;
 	}
 
 	return false;
 }
 
-const TArray<FName>& FEditLayerTargetTypeState::GetActiveWeightmaps() const
+TArray<FName> FEditLayerTargetTypeState::GetActiveWeightmaps() const
 {
-	if (EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility))
+	return MergeContext->ConvertTargetLayerBitIndicesToNames(GetActiveWeightmapBitIndices());
+}
+
+TBitArray<> FEditLayerTargetTypeState::GetActiveWeightmapBitIndices() const
+{
+	TBitArray<> Result = WeightmapTargetLayerBitIndices;
+	if (!EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility))
 	{
-		return Weightmaps;
+		Result.CombineWithBitwiseAND(MergeContext->GetNegatedVisibilityTargetLayerMask(), EBitwiseOperatorFlags::MinSize);
 	}
-	static TArray<FName> EmptyWeightmaps;
-	return EmptyWeightmaps;
+	if (!EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Weightmap))
+	{
+		Result.CombineWithBitwiseAND(MergeContext->GetVisibilityTargetLayerMask(), EBitwiseOperatorFlags::MinSize);
+	}
+	return Result;
 }
 
 void FEditLayerTargetTypeState::SetTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask)
@@ -150,13 +422,17 @@ void FEditLayerTargetTypeState::SetTargetTypeMask(ELandscapeToolTargetTypeFlags 
 		TargetTypeMask = InTargetTypeMask;
 
 		// Special case for the visibility weightmap, where we want to make sure the weightmap layer name is specified if visibility is supported (and vice versa) : 
-		if (EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility))
+		const int32 VisibilityTargetLayerIndex = MergeContext->GetVisibilityTargetLayerIndex();
+		if (VisibilityTargetLayerIndex != INDEX_NONE)
 		{
-			AddWeightmap(UMaterialExpressionLandscapeVisibilityMask::ParameterName);
-		}
-		else if (Weightmaps.Contains(UMaterialExpressionLandscapeVisibilityMask::ParameterName))
-		{
-			RemoveWeightmap(UMaterialExpressionLandscapeVisibilityMask::ParameterName);
+			if (EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility))
+			{
+				AddWeightmap(VisibilityTargetLayerIndex);
+			}
+			else if (WeightmapTargetLayerBitIndices[VisibilityTargetLayerIndex])
+			{
+				RemoveWeightmap(VisibilityTargetLayerIndex);
+			}
 		}
 	}
 }
@@ -183,37 +459,64 @@ void FEditLayerTargetTypeState::RemoveTargetTypeMask(ELandscapeToolTargetTypeFla
 
 FEditLayerTargetTypeState FEditLayerTargetTypeState::Intersect(const FEditLayerTargetTypeState& InOther) const
 {
-	TSet<FName> OtherWeightmaps(InOther.GetActiveWeightmaps());
-	return FEditLayerTargetTypeState(InOther.GetTargetTypeMask() & TargetTypeMask, OtherWeightmaps.Intersect(TSet<FName>(Weightmaps)).Array());
+	checkf(WeightmapTargetLayerBitIndices.Num() == InOther.WeightmapTargetLayerBitIndices.Num(), 
+		TEXT("It is assumed that the 2 target type states to intersect are from the same context and are therefore dealing with the same amount of target layers"));
+	return FEditLayerTargetTypeState(MergeContext, InOther.GetTargetTypeMask() & TargetTypeMask, TBitArray<>::BitwiseAND(InOther.WeightmapTargetLayerBitIndices, WeightmapTargetLayerBitIndices, EBitwiseOperatorFlags::MinSize));
 }
 
-void FEditLayerTargetTypeState::AddWeightmap(FName InWeightmapLayerName)
+void FEditLayerTargetTypeState::AddWeightmap(const FName& InWeightmapLayerName)
 {
-	checkf(EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility), 
-		TEXT("Cannot add weightmap %s to a target type state that doesn't support weightmaps"), *InWeightmapLayerName.ToString());
-
-	checkf(!EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility) || (InWeightmapLayerName == UMaterialExpressionLandscapeVisibilityMask::ParameterName) || Weightmaps.Contains(UMaterialExpressionLandscapeVisibilityMask::ParameterName),
-		TEXT("Visibility should always come with a weightmap named %s"), *UMaterialExpressionLandscapeVisibilityMask::ParameterName.ToString());
-
-	Weightmaps.AddUnique(InWeightmapLayerName);
+	if (int32 TargetLayerIndex = MergeContext->GetTargetLayerIndexForName(InWeightmapLayerName); TargetLayerIndex != INDEX_NONE)
+	{
+		AddWeightmap(TargetLayerIndex);
+	}
 }
 
-void FEditLayerTargetTypeState::RemoveWeightmap(FName InWeightmapLayerName)
+void FEditLayerTargetTypeState::AddWeightmapChecked(const FName& InWeightmapLayerName)
 {
-	checkf(EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility), 
-		TEXT("Cannot remove weightmap %s from a target type state that doesn't support weightmaps"), *InWeightmapLayerName.ToString());
+	AddWeightmap(MergeContext->GetTargetLayerIndexForNameChecked(InWeightmapLayerName));
+}
 
-	checkf(!EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility) || (InWeightmapLayerName != UMaterialExpressionLandscapeVisibilityMask::ParameterName), 
-		TEXT("Cannot remove weightmap %s from a target type state that supports visibility"), *UMaterialExpressionLandscapeVisibilityMask::ParameterName.ToString());
+void FEditLayerTargetTypeState::AddWeightmap(int32 InWeightmapLayerIndex)
+{
+	check(MergeContext->IsValidTargetLayerIndex(InWeightmapLayerIndex));
 
-	Weightmaps.Remove(InWeightmapLayerName);
+	checkf((InWeightmapLayerIndex != MergeContext->GetVisibilityTargetLayerIndex()) || EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility), 
+		TEXT("The visibility layer may only be used for target type states that support visibility"));
+
+	checkf((InWeightmapLayerIndex == MergeContext->GetVisibilityTargetLayerIndex()) || EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Weightmap), 
+		TEXT("A weightmap layer (here, %s) may only be used for target type states that support weightmaps"), *MergeContext->GetTargetLayerNameForIndexChecked(InWeightmapLayerIndex).ToString());
+
+	WeightmapTargetLayerBitIndices[InWeightmapLayerIndex] = true;
+}
+
+void FEditLayerTargetTypeState::RemoveWeightmap(const FName& InWeightmapLayerName)
+{
+	if (int32 TargetLayerIndex = MergeContext->GetTargetLayerIndexForName(InWeightmapLayerName); TargetLayerIndex != INDEX_NONE)
+	{
+		RemoveWeightmap(TargetLayerIndex);
+	}
+}
+
+void FEditLayerTargetTypeState::RemoveWeightmapChecked(const FName& InWeightmapLayerName)
+{
+	RemoveWeightmap(MergeContext->GetTargetLayerIndexForNameChecked(InWeightmapLayerName));
+}
+
+void FEditLayerTargetTypeState::RemoveWeightmap(int32 InWeightmapLayerIndex)
+{
+	check(MergeContext->IsValidTargetLayerIndex(InWeightmapLayerIndex));
+
+	checkf(!EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility) || (InWeightmapLayerIndex != MergeContext->GetVisibilityTargetLayerIndex()),
+		TEXT("Cannot remove weightmap %s from a target type state that supports visibility"), *MergeContext->GetTargetLayerNameForIndexChecked(InWeightmapLayerIndex).ToString());
+
+	WeightmapTargetLayerBitIndices[InWeightmapLayerIndex] = false;
 }
 
 bool FEditLayerTargetTypeState::operator==(const FEditLayerTargetTypeState& InOther) const
 {
 	return (TargetTypeMask == InOther.TargetTypeMask) 
-		// TODO [jonathan.bard] : This is really bad for performance if called several times. This test can be replaced by a hash test of all ordered weightmaps: 
-		&& (TSet<FName>(Weightmaps).Intersect(TSet<FName>(InOther.Weightmaps)).Num() == Weightmaps.Num());
+		&& (WeightmapTargetLayerBitIndices == InOther.WeightmapTargetLayerBitIndices);
 }
 
 FString FEditLayerTargetTypeState::ToString() const
@@ -221,45 +524,51 @@ FString FEditLayerTargetTypeState::ToString() const
 	FString Result = FString::Printf(TEXT("Target types: %s"), *UE::Landscape::GetLandscapeToolTargetTypeFlagsAsString(TargetTypeMask));
 	if (EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility))
 	{
-		Result += FString::Printf(TEXT("\nWeightmaps: %s"), *ConvertTargetLayerNamesToString(Weightmaps));
+		Result += FString::Printf(TEXT("\nWeightmaps: %s"), *ConvertTargetLayerNamesToString(MergeContext->ConvertTargetLayerBitIndicesToNames(WeightmapTargetLayerBitIndices)));
 	}
 	return Result;
 }
 
+
 // ----------------------------------------------------------------------------------
 
-FEditLayerRendererState::FEditLayerRendererState(ILandscapeEditLayerRenderer* InRenderer, const ULandscapeInfo* InLandscapeInfo)
-	: Renderer(InRenderer)
+FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeContext)
+	: MergeContext(InMergeContext)
+	, SupportedTargetTypeState(InMergeContext)
+	, EnabledTargetTypeState(InMergeContext)
+	, ActiveTargetTypeState(InMergeContext)
 {
-	Renderer->GetRendererStateInfo(InLandscapeInfo, SupportedTargetTypeState, EnabledTargetTypeState, RenderGroups);
+	UpdateActiveTargetTypeState();
+}
+
+FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeContext, ILandscapeEditLayerRenderer* InRenderer)
+	: MergeContext(InMergeContext)
+	, Renderer(InRenderer)
+	, DebugName(InRenderer->GetEditLayerRendererDebugName())
+	, SupportedTargetTypeState(InMergeContext)
+	, EnabledTargetTypeState(InMergeContext)
+	, ActiveTargetTypeState(InMergeContext)
+{
+	Renderer->GetRendererStateInfo(InMergeContext, SupportedTargetTypeState, EnabledTargetTypeState, RenderGroups);
 
 	// Make sure that each supported weightmap belongs to one render group and one only. For those that are in no render group, put them in their own group, that simply means this renderer 
 	//  can render them without requesting the presence of other target layers (e.g. no weight-blending)
-	for (FName TargetLayerName : SupportedTargetTypeState.GetActiveWeightmaps())
-	{
-		const int32 RenderGroupCount = Algo::CountIf(RenderGroups, [TargetLayerName](const TSet<FName>& InRenderGroup) { return InRenderGroup.Contains(TargetLayerName); });
-		checkf(RenderGroupCount < 2, TEXT("Target layer %s belongs to more than 1 render group in edit layer renderer %s. This is forbidden: in the end, it must belong to 1 and 1 only."),
-			*TargetLayerName.ToString(), *InRenderer->GetEditLayerRendererDebugName());
-		if (RenderGroupCount == 0)
+	InMergeContext->ForEachTargetLayer(SupportedTargetTypeState.GetActiveWeightmapBitIndices(), 
+		[InMergeContext, InRenderer, this](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 		{
-			RenderGroups.Add({ TargetLayerName });
-		}
-	}
-}
+			const int32 RenderGroupCount = Algo::CountIf(RenderGroups, [InTargetLayerIndex](const TBitArray<>& InRenderGroup) { return InRenderGroup[InTargetLayerIndex]; });
+			checkf(RenderGroupCount < 2, TEXT("Target layer %s belongs to more than 1 render group in edit layer renderer %s. This is forbidden: in the end, it must belong to 1 and 1 only."),
+				*InTargetLayerName.ToString(), *InRenderer->GetEditLayerRendererDebugName());
+			if (RenderGroupCount == 0)
+			{
+				TBitArray<> RenderGroup = InMergeContext->BuildTargetLayerBitIndices(false);
+				RenderGroup[InTargetLayerIndex] = true;
+				RenderGroups.Add(RenderGroup);
+			}
+			return true;
+		});
 
-bool FEditLayerRendererState::IsTargetSupported(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName) const
-{
-	return SupportedTargetTypeState.IsActive(InTargetType, InWeightmapLayerName);
-}
-
-const TArray<FName>& FEditLayerRendererState::GetSupportedTargetWeightmaps() const
-{
-	return SupportedTargetTypeState.GetActiveWeightmaps();
-}
-
-bool FEditLayerRendererState::IsTargetEnabled(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName) const
-{
-	return SupportedTargetTypeState.IsActive(InTargetType, InWeightmapLayerName) && EnabledTargetTypeState.IsActive(InTargetType, InWeightmapLayerName);
+	UpdateActiveTargetTypeState();
 }
 
 void FEditLayerRendererState::EnableTargetType(ELandscapeToolTargetType InTargetType)
@@ -267,6 +576,7 @@ void FEditLayerRendererState::EnableTargetType(ELandscapeToolTargetType InTarget
 	checkf(!EnumHasAnyFlags(SupportedTargetTypeState.GetTargetTypeMask(), GetLandscapeToolTargetTypeAsFlags(InTargetType)), 
 		TEXT("Target type %s cannot be enabled on this renderer state because it is not supported. Make sure that target types are supported before enabling them"), *UEnum::GetValueAsString(InTargetType));
 	EnabledTargetTypeState.AddTargetType(InTargetType);
+	UpdateActiveTargetTypeState();
 }
 
 void FEditLayerRendererState::EnableTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask)
@@ -280,34 +590,90 @@ void FEditLayerRendererState::EnableTargetTypeMask(ELandscapeToolTargetTypeFlags
 void FEditLayerRendererState::DisableTargetType(ELandscapeToolTargetType InTargetType)
 {
 	EnabledTargetTypeState.RemoveTargetType(InTargetType);
+	UpdateActiveTargetTypeState();
 }
 
 void FEditLayerRendererState::DisableTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask)
 {
 	EnabledTargetTypeState.RemoveTargetTypeMask(InTargetTypeMask);
+	UpdateActiveTargetTypeState();
 }
 
-bool FEditLayerRendererState::EnableTarget(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName)
+void FEditLayerRendererState::EnableWeightmap(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName)
 {
 	EnableTargetType(InTargetType);
-	EnabledTargetTypeState.AddWeightmap(InWeightmapLayerName);
-	
-	// The target has to be both supported and enabled to be considered fully enabled : 
-	return IsTargetEnabled(InTargetType, InWeightmapLayerName);
+	if (int32 TargetLayerIndex = MergeContext->GetTargetLayerIndexForName(InWeightmapLayerName); TargetLayerIndex != INDEX_NONE)
+	{
+		EnabledTargetTypeState.AddWeightmap(TargetLayerIndex);
+		UpdateActiveTargetTypeState();
+	}
 }
 
-void FEditLayerRendererState::DisableTarget(FName InWeightmapLayerName)
+void FEditLayerRendererState::EnableWeightmapChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName)
 {
-	EnabledTargetTypeState.RemoveWeightmap(InWeightmapLayerName);
+	EnableWeightmap(InTargetType, (InWeightmapLayerName != NAME_None) ? MergeContext->GetTargetLayerIndexForNameChecked(InWeightmapLayerName) : INDEX_NONE);
 }
 
-TArray<FName> FEditLayerRendererState::GetEnabledTargetWeightmaps() const
+void FEditLayerRendererState::EnableWeightmap(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex)
 {
-	// Find the weightmaps that are both supported and enabled : 
-	FEditLayerTargetTypeState SupportedAndEnabledState = SupportedTargetTypeState.Intersect(EnabledTargetTypeState);
-	return SupportedAndEnabledState.GetActiveWeightmaps();
+	EnableTargetType(InTargetType);
+	EnabledTargetTypeState.AddWeightmap(InWeightmapLayerIndex);
+	UpdateActiveTargetTypeState();
 }
 
+void FEditLayerRendererState::DisableWeightmap(const FName& InWeightmapLayerName)
+{
+	if (int32 TargetLayerIndex = MergeContext->GetTargetLayerIndexForName(InWeightmapLayerName); TargetLayerIndex != INDEX_NONE)
+	{
+		DisableWeightmap(TargetLayerIndex);
+	}
+}
+
+void FEditLayerRendererState::DisableWeightmapChecked(const FName& InWeightmapLayerName)
+{
+	DisableWeightmap(MergeContext->GetTargetLayerIndexForNameChecked(InWeightmapLayerName));
+}
+
+void FEditLayerRendererState::DisableWeightmap(int32 InWeightmapLayerIndex)
+{
+	EnabledTargetTypeState.RemoveWeightmap(InWeightmapLayerIndex);
+	UpdateActiveTargetTypeState();
+}
+
+ELandscapeToolTargetTypeFlags FEditLayerRendererState::GetActiveTargetTypeMask() const
+{
+	return ActiveTargetTypeState.GetTargetTypeMask();
+}
+
+bool FEditLayerRendererState::IsTargetActive(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName) const
+{
+	return ActiveTargetTypeState.IsActive(InTargetType, InWeightmapLayerName);
+}
+
+bool FEditLayerRendererState::IsTargetActiveChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName) const
+{
+	return ActiveTargetTypeState.IsActiveChecked(InTargetType, InWeightmapLayerName);
+}
+
+bool FEditLayerRendererState::IsTargetActive(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex) const
+{
+	return ActiveTargetTypeState.IsActive(InTargetType, InWeightmapLayerIndex);
+}
+
+TArray<FName> FEditLayerRendererState::GetActiveTargetWeightmaps() const
+{
+	return ActiveTargetTypeState.GetActiveWeightmaps();
+}
+
+TBitArray<> FEditLayerRendererState::GetActiveTargetWeightmapBitIndices() const
+{
+	return ActiveTargetTypeState.GetActiveWeightmapBitIndices();
+}
+
+void FEditLayerRendererState::UpdateActiveTargetTypeState()
+{
+	ActiveTargetTypeState = SupportedTargetTypeState.Intersect(EnabledTargetTypeState);
+}
 
 // ----------------------------------------------------------------------------------
 
@@ -427,9 +793,8 @@ FIntPoint FMergeRenderBatch::GetRenderTargetResolution(bool bInWithDuplicateBord
 
 // ----------------------------------------------------------------------------------
 
-FMergeRenderContext::FMergeRenderContext(ALandscape* InLandscape, bool bInIsHeightmapMerge)
-	: Landscape(InLandscape)
-	, bIsHeightmapMerge(bInIsHeightmapMerge)
+FMergeRenderContext::FMergeRenderContext(const FMergeContext& InMergeContext)
+	: FMergeContext(InMergeContext)
 {
 	for (ULandscapeScratchRenderTarget*& BlendRenderTarget : BlendRenderTargets)
 	{
@@ -521,8 +886,8 @@ void FMergeRenderContext::AllocateBatchResources(const FMergeRenderBatch& InRend
 
 	// We need a RT version of the stencil buffer, one per target layer, to let users sample it as a standard texture :
 	int32 VisibilityScratchRTIndex = 0;
-	ForEachTargetLayer(InRenderBatch.TargetLayerNameBitIndices, 
-		[this, LandscapeEditResourcesSubsystem, &VisibilityScratchRTIndex](int32 InTargetLayerIndex, FName InTargetLayerName)
+	ForEachTargetLayer(InRenderBatch.TargetLayerBitIndices,
+		[this, LandscapeEditResourcesSubsystem, &VisibilityScratchRTIndex](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 		{
 			FScratchRenderTargetParams ScratchRenderTargetParams(FString::Printf(TEXT("VisibilityScratchRT(%i)"), VisibilityScratchRTIndex), /*bInExactDimensions = */false, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
 				MaxNeededResolution, 0, ETextureRenderTargetFormat::RTF_R8, FLinearColor::Black, ERHIAccess::RTV);
@@ -629,8 +994,9 @@ void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& I
 	};
 
 	TArray<FTextureAndRects> TexturesAndRects;
-	TexturesAndRects.Reserve(InRenderBatch.TargetLayerNameBitIndices.CountSetBits());
-	ForEachTargetLayer(InRenderBatch.TargetLayerNameBitIndices, [this, &TexturesAndRects, &InRenderBatch](int32 InTargetLayerIndex, FName InTargetLayerName)
+	TexturesAndRects.Reserve(InRenderBatch.TargetLayerBitIndices.CountSetBits());
+	ForEachTargetLayer(InRenderBatch.TargetLayerBitIndices,
+		[this, &TexturesAndRects, &InRenderBatch](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 		{
 			ULandscapeScratchRenderTarget* ScratchRenderTarget = PerTargetLayerValidityRenderTargets.FindChecked(InTargetLayerName);
 			check(ScratchRenderTarget != nullptr);
@@ -816,8 +1182,8 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 		for (int32 RenderStepIndex = 0; RenderStepIndex < NumRenderSteps; ++RenderStepIndex)
 		{
 			const FMergeRenderStep& RenderStep = RenderBatch.RenderSteps[RenderStepIndex];
-			TArray<FName> RenderGroupTargetLayerNames = ConvertTargetLayerBitIndicesToNamesChecked(RenderStep.RenderGroupBitIndices);
-			TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos = bIsHeightmapMerge ? TArray<ULandscapeLayerInfoObject*> { nullptr } : ConvertTargetLayerBitIndicesToLayerInfosChecked(RenderStep.RenderGroupBitIndices);
+			TArray<FName> RenderGroupTargetLayerNames = ConvertTargetLayerBitIndicesToNames(RenderStep.RenderGroupBitIndices);
+			TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos = bIsHeightmapMerge ? TArray<ULandscapeLayerInfoObject*> { nullptr } : ConvertTargetLayerBitIndicesToLayerInfos(RenderStep.RenderGroupBitIndices);
 
 			// Compute all necessary info about the components affected by this renderer at this step
 			TArray<FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
@@ -907,138 +1273,10 @@ const FMergeRenderBatch* FMergeRenderContext::GetCurrentRenderBatch() const
 	return RenderBatches.IsValidIndex(CurrentRenderBatchIndex) ? &RenderBatches[CurrentRenderBatchIndex] : nullptr;
 }
 
-TBitArray<> FMergeRenderContext::ConvertTargetLayerNamesToBitIndices(TConstArrayView<FName> InTargetLayerNames) const
-{
-	TBitArray<> Result(false, AllTargetLayerNames.Num());
-	for (FName Name : InTargetLayerNames)
-	{
-		if (int32 Index = GetTargetLayerIndexForName(Name); Index != INDEX_NONE)
-		{
-			Result[Index] = true;
-		}
-	}
-	return Result;
-}
-
-TBitArray<> FMergeRenderContext::ConvertTargetLayerNamesToBitIndicesChecked(TConstArrayView<FName> InTargetLayerNames) const
-{
-	TBitArray<> Result(false, AllTargetLayerNames.Num());
-	for (FName Name : InTargetLayerNames)
-	{
-		int32 Index = GetTargetLayerIndexForNameChecked(Name);
-		Result[Index] = true;
-	}
-	return Result;
-}
-
-TArray<FName> FMergeRenderContext::ConvertTargetLayerBitIndicesToNames(const TBitArray<>& InTargetLayerBitIndices) const
-{
-	const int32 NumNames = AllTargetLayerNames.Num();
-	TArray<FName> Names;
-	Names.Reserve(NumNames);
-	for (TConstSetBitIterator It(InTargetLayerBitIndices); It && (It.GetIndex() < NumNames); ++It)
-	{
-		Names.Add(AllTargetLayerNames[It.GetIndex()]);
-	}
-	return Names;
-}
-
-TArray<FName> FMergeRenderContext::ConvertTargetLayerBitIndicesToNamesChecked(const TBitArray<>& InTargetLayerBitIndices) const
-{
-	const int32 NumNames = AllTargetLayerNames.Num();
-	check(InTargetLayerBitIndices.Num() == NumNames);
-	TArray<FName> Names;
-	Names.Reserve(NumNames);
-	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
-	{
-		Names.Add(AllTargetLayerNames[It.GetIndex()]);
-	}
-	return Names;
-}
 
 bool FMergeRenderContext::IsValid() const
 {
 	return !RenderBatches.IsEmpty();
-}
-
-int32 FMergeRenderContext::GetTargetLayerIndexForName(const FName& InName) const
-{
-	return AllTargetLayerNames.Find(InName);
-}
-
-int32 FMergeRenderContext::GetTargetLayerIndexForNameChecked(const FName& InName) const
-{
-	int32 Index = AllTargetLayerNames.Find(InName); 
-	check(Index != INDEX_NONE); 
-	return Index;
-}
-
-FName FMergeRenderContext::GetTargetLayerNameForIndex(int32 InIndex) const
-{
-	return AllTargetLayerNames.IsValidIndex(InIndex) ? AllTargetLayerNames[InIndex] : NAME_None;
-}
-
-FName FMergeRenderContext::GetTargetLayerNameForIndexChecked(int32 InIndex) const
-{
-	check(AllTargetLayerNames.IsValidIndex(InIndex)); 
-	return AllTargetLayerNames[InIndex];
-}
-
-TArray<ULandscapeLayerInfoObject*> FMergeRenderContext::ConvertTargetLayerBitIndicesToLayerInfos(const TBitArray<>& InTargetLayerBitIndices) const
-{
-	const int32 NumTargetLayerInfos = AllTargetLayerNames.Num();
-	TArray<ULandscapeLayerInfoObject*> LayerInfos;
-	LayerInfos.Reserve(NumTargetLayerInfos);
-	for (TConstSetBitIterator It(InTargetLayerBitIndices); It && (It.GetIndex() < NumTargetLayerInfos); ++It)
-	{
-		LayerInfos.Add(WeightmapLayerInfos[It.GetIndex()]);
-	}
-	return LayerInfos;
-}
-
-TArray<ULandscapeLayerInfoObject*> FMergeRenderContext::ConvertTargetLayerBitIndicesToLayerInfosChecked(const TBitArray<>& InTargetLayerBitIndices) const
-{
-	const int32 NumTargetLayerInfos = AllTargetLayerNames.Num();
-	check(InTargetLayerBitIndices.Num() == NumTargetLayerInfos);
-	TArray<ULandscapeLayerInfoObject*> LayerInfos;
-	LayerInfos.Reserve(NumTargetLayerInfos);
-	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
-	{
-		LayerInfos.Add(WeightmapLayerInfos[It.GetIndex()]);
-	}
-	return LayerInfos;
-}
-
-void FMergeRenderContext::ForEachTargetLayer(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, FName /*InTargetLayerName*/)> Fn) const
-{
-	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
-	{
-		const int32 TargetLayerIndex = It.GetIndex();
-		if (!AllTargetLayerNames.IsValidIndex(TargetLayerIndex))
-		{
-			return;
-		}
-
-		if (!Fn(TargetLayerIndex, AllTargetLayerNames[TargetLayerIndex]))
-		{
-			return;
-		}
-	}
-}
-
-void FMergeRenderContext::ForEachTargetLayerChecked(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, FName /*InTargetLayerName*/)> Fn) const
-{
-	const int32 NumNames = AllTargetLayerNames.Num();
-	check(InTargetLayerBitIndices.Num() == NumNames);
-
-	for (TConstSetBitIterator It(InTargetLayerBitIndices); It; ++It)
-	{
-		const int32 TargetLayerIndex = It.GetIndex();
-		if (!Fn(TargetLayerIndex, AllTargetLayerNames[TargetLayerIndex]))
-		{
-			return;
-		}
-	}
 }
 
 #if ENABLE_VISUAL_LOG
@@ -1243,18 +1481,11 @@ bool FComponentMergeRenderInfo::operator<(const FComponentMergeRenderInfo& InOth
 
 // ----------------------------------------------------------------------------------
 
-FMergeRenderParams::FMergeRenderParams(bool bInIsHeightmapMerge, ALandscape* InLandscape, TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames)
-	: bIsHeightmapMerge(bInIsHeightmapMerge)
-	, Landscape(InLandscape)
-	, ComponentsToMerge(InComponentsToMerge)
+FMergeRenderParams::FMergeRenderParams(TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames)
+	: ComponentsToMerge(InComponentsToMerge)
 	, EditLayerRendererStates(InEditLayerRendererStates)
 	, WeightmapLayerNames(InWeightmapLayerNames)
 {
-	if (bIsHeightmapMerge)
-	{
-		// Make sure no weightmap layer name is passed in the case of heightmap :
-		WeightmapLayerNames.Empty();
-	}
 }
 
 #endif // WITH_EDITOR

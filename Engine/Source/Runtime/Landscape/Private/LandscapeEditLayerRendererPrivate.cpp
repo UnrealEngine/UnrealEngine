@@ -15,21 +15,21 @@
 
 // ----------------------------------------------------------------------------------
 
-void ULandscapeDefaultEditLayerRenderer::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const
-{
-	// Supports all heightmaps and weightmaps:
-	OutSupportedTargetTypeState.SetTargetTypeMask(ELandscapeToolTargetTypeFlags::All);
-	TSet<FName> WeightmapLayerNames = GatherWeightmapLayerNames(InLandscapeInfo);
-	Algo::ForEach(WeightmapLayerNames, [&OutSupportedTargetTypeState](FName InLayerName) { OutSupportedTargetTypeState.AddWeightmap(InLayerName); });
-	OutEnabledTargetTypeState = OutSupportedTargetTypeState;
-}
-
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeDefaultEditLayerRenderer::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+void ULandscapeDefaultEditLayerRenderer::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
 {
 	using namespace UE::Landscape::EditLayers;
 
-	FEditLayerTargetTypeState OutputTargetTypeState(ELandscapeToolTargetTypeFlags::All);
+	// Supports all heightmaps and weightmaps:
+	OutSupportedTargetTypeState = FEditLayerTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::All, InMergeContext->GetValidTargetLayerBitIndices());
+	OutEnabledTargetTypeState = OutSupportedTargetTypeState;
+}
+
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeDefaultEditLayerRenderer::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
+{
+	using namespace UE::Landscape::EditLayers;
+
+	FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::All, InMergeContext->GetValidTargetLayerBitIndices());
 	// Standard renderer : we don't need more than the component itself to render properly:
 	FInputWorldArea InputWorldArea(FInputWorldArea::CreateLocalComponent());
 	// The renderer only writes into the component itself (i.e. it renders to the area that it's currently being asked to render to):
@@ -60,33 +60,28 @@ void ULandscapeDefaultEditLayerRenderer::RenderLayer(FRenderParams& InRenderPara
 	RenderContext->RenderValidityRenderTargets(*RenderBatch);
 }
 
-TSet<FName> ULandscapeDefaultEditLayerRenderer::GatherWeightmapLayerNames(const ULandscapeInfo* InLandscapeInfo) const
-{
-	TSet<FName> WeightmapLayerNames;
-	// This renderer supports all weightmaps:
-	Algo::TransformIf(InLandscapeInfo->Layers, WeightmapLayerNames,
-		[](const FLandscapeInfoLayerSettings& InInfoLayerSettings) { return (InInfoLayerSettings.LayerInfoObj != nullptr); },
-		[](const FLandscapeInfoLayerSettings& InInfoLayerSettings) { return InInfoLayerSettings.LayerInfoObj->LayerName; });
-	return WeightmapLayerNames;
-}
-
 
 // ----------------------------------------------------------------------------------
 
-void ULandscapeHeightmapNormalsEditLayerRenderer::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const
+void ULandscapeHeightmapNormalsEditLayerRenderer::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
 {
 	// Only relevant for heightmaps :
 	OutSupportedTargetTypeState.SetTargetTypeMask(ELandscapeToolTargetTypeFlags::Heightmap);
 	OutEnabledTargetTypeState.SetTargetTypeMask(ELandscapeToolTargetTypeFlags::Heightmap);
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeHeightmapNormalsEditLayerRenderer::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeHeightmapNormalsEditLayerRenderer::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
 
 	// Only relevant for heightmaps :
-	FEditLayerTargetTypeState OutputTargetTypeState(ELandscapeToolTargetTypeFlags::Heightmap);
+	if (!InMergeContext->IsHeightmapMerge())
+	{
+		return {};
+	}
+	
+	FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Heightmap);
 	// The input is relative and its size is equal to the size of 3x3 landscape components so that we gather all neighbor landscape components around each component : 
 	FInputWorldArea InputWorldArea(FInputWorldArea::CreateLocalComponent(FIntRect(-1, -1, 1, 1)));
 	// The renderer only writes into the component itself (i.e. it renders to the area that it's currently being asked to render to):
@@ -102,33 +97,35 @@ FString ULandscapeHeightmapNormalsEditLayerRenderer::GetEditLayerRendererDebugNa
 
 // ----------------------------------------------------------------------------------
 
-void ULandscapeWeightmapWeightBlendedLayersRenderer::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const
+void ULandscapeWeightmapWeightBlendedLayersRenderer::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
 {
+	using namespace UE::Landscape::EditLayers;
+
+	TBitArray<> WeightBlendedWeightmapLayerBitIndices = GatherWeightBlendedWeightmapLayerBitIndices(InMergeContext);
 	// Only relevant for weightmaps :
-	OutSupportedTargetTypeState.SetTargetTypeMask(ELandscapeToolTargetTypeFlags::Weightmap);
-	TSet<FName> WeightBlendedWeightmapLayerNames = GatherWeightBlendedWeightmapLayerNames(InLandscapeInfo);
-	Algo::ForEach(WeightBlendedWeightmapLayerNames, [&OutSupportedTargetTypeState](FName InLayerName) { OutSupportedTargetTypeState.AddWeightmap(InLayerName); });
+	FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Weightmap, WeightBlendedWeightmapLayerBitIndices);
 	OutEnabledTargetTypeState = OutSupportedTargetTypeState;
 
-	check(Algo::AllOf(WeightBlendedWeightmapLayerNames, [InLandscapeInfo](FName InTargetLayerName)
+	// Now fill in the render groups : one group for all weight-blended layers : 
+	if (WeightBlendedWeightmapLayerBitIndices.Contains(true))
 	{
-		return InLandscapeInfo->Layers.ContainsByPredicate([InTargetLayerName](const FLandscapeInfoLayerSettings& InInfoLayerSettings) { return (InInfoLayerSettings.GetLayerName() == InTargetLayerName); });
-	}));
-
-	// Now fill in the render groups :
-	if (!WeightBlendedWeightmapLayerNames.IsEmpty())
-	{
-		OutRenderGroups.Add(WeightBlendedWeightmapLayerNames);
+		OutRenderGroups.Add(WeightBlendedWeightmapLayerBitIndices);
 	}
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeWeightmapWeightBlendedLayersRenderer::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeWeightmapWeightBlendedLayersRenderer::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
 
 	// Only relevant for weightmaps :
-	FEditLayerTargetTypeState OutputTargetTypeState(ELandscapeToolTargetTypeFlags::Weightmap, GatherWeightBlendedWeightmapLayerNames(InLandscapeInfo).Array());
+	if (InMergeContext->IsHeightmapMerge())
+	{
+		return {};
+	}
+
+	TBitArray<> WeightBlendedWeightmapLayerBitIndices = GatherWeightBlendedWeightmapLayerBitIndices(InMergeContext);
+	FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Weightmap, WeightBlendedWeightmapLayerBitIndices);
 	// Standard renderer : we don't need more than the component itself to render properly:
 	FInputWorldArea InputWorldArea(FInputWorldArea::CreateLocalComponent());
 	// The renderer only writes into the component itself (i.e. it renders to the area that it's currently being asked to render to):
@@ -142,13 +139,17 @@ FString ULandscapeWeightmapWeightBlendedLayersRenderer::GetEditLayerRendererDebu
 	return TEXT("Final Weight Blend");
 }
 
-TSet<FName> ULandscapeWeightmapWeightBlendedLayersRenderer::GatherWeightBlendedWeightmapLayerNames(const ULandscapeInfo* InLandscapeInfo) const
+TBitArray<> ULandscapeWeightmapWeightBlendedLayersRenderer::GatherWeightBlendedWeightmapLayerBitIndices(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
-	TSet<FName> WeightBlendedWeightmapLayerNames;
-	Algo::TransformIf(InLandscapeInfo->Layers, WeightBlendedWeightmapLayerNames,
-		[](const FLandscapeInfoLayerSettings& InInfoLayerSettings) { return ((InInfoLayerSettings.LayerInfoObj != nullptr) && !InInfoLayerSettings.LayerInfoObj->bNoWeightBlend); },
-		[](const FLandscapeInfoLayerSettings& InInfoLayerSettings) { return InInfoLayerSettings.LayerInfoObj->LayerName; });
-	return WeightBlendedWeightmapLayerNames;
+	TBitArray<> WeightBlendedWeightmapLayerBitIndices = InMergeContext->GetValidTargetLayerBitIndices();
+	InMergeContext->ForEachValidTargetLayer(
+		[&WeightBlendedWeightmapLayerBitIndices, InMergeContext] (int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+		{
+			check(InWeightmapLayerInfo != nullptr);
+			WeightBlendedWeightmapLayerBitIndices[InTargetLayerIndex] = !InWeightmapLayerInfo->bNoWeightBlend;
+			return true;
+		});
+	return WeightBlendedWeightmapLayerBitIndices;
 }
 
 #endif // WITH_EDITOR

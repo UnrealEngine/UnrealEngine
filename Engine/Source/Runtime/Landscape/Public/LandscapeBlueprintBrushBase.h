@@ -111,10 +111,10 @@ public:
 #if WITH_EDITOR
 	//~ Begin ILandscapeEditLayerRenderer implementation
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo, 
-		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const override;
+	LANDSCAPE_API virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const override;
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const override;
+	LANDSCAPE_API virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API virtual void RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& InRenderParams) override;
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
@@ -122,7 +122,7 @@ public:
 	//~ End ILandscapeEditLayerRenderer implementation
 
 	//~ Begin UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
-	LANDSCAPE_API TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush);
+	LANDSCAPE_API TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext);
 	//~ End UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
 
 	UTextureRenderTarget2D* Execute(const FLandscapeBrushParameters& InParameters);
@@ -141,10 +141,10 @@ public:
 	bool CanAffectWeightmap() const { return AffectWeightmap; }
 	bool CanAffectVisibilityLayer() const { return AffectVisibilityLayer; }
 	LANDSCAPE_API virtual bool CanAffectWeightmapLayer(const FName& InLayerName) const;
-	LANDSCAPE_API virtual bool AffectsHeightmap() const { return CanAffectHeightmap(); }
-	LANDSCAPE_API virtual bool AffectsWeightmap() const { return CanAffectWeightmap(); }
+	LANDSCAPE_API virtual bool AffectsHeightmap() const;
+	LANDSCAPE_API virtual bool AffectsWeightmap() const;
 	LANDSCAPE_API virtual bool AffectsWeightmapLayer(const FName& InLayerName) const;
-	LANDSCAPE_API virtual bool AffectsVisibilityLayer() const { return CanAffectVisibilityLayer(); }
+	LANDSCAPE_API virtual bool AffectsVisibilityLayer() const;
 
 	bool IsVisible() const { return bIsVisible; }
 	LANDSCAPE_API bool IsLayerUpdatePending() const;

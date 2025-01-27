@@ -403,11 +403,11 @@ void AWaterLandscapeBrush::AddReferencedObjects(UObject* InThis, FReferenceColle
 }
 
 #if WITH_EDITOR
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> AWaterLandscapeBrush::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> AWaterLandscapeBrush::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers; 
 
-	TArray<FEditLayerRenderItem> RenderItems = Super::GetRenderItems(InLandscapeInfo);
+	TArray<FEditLayerRenderItem> RenderItems = Super::GetRenderItems(InMergeContext);
 	check(RenderItems.Num() == 1);
 
 	// For now, this brush requires the entire landscape to be loaded to work deterministically, so we force the input area to be "infinite" : 

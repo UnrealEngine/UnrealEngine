@@ -99,11 +99,11 @@ void MergeEditLayerPS(in float4 SVPos : SV_POSITION, out float OutWeight : SV_Ta
 	
 	if (InEditLayerPaintLayerBlendMode == EEDITLAYERWEIGHTMAPBLENDMODE_ADDITIVE)
 	{
-		OutWeight += CurrentLayerWeight;
+		OutWeight += CurrentLayerWeight * InEditLayerAlpha;
 	}
 	else if (InEditLayerPaintLayerBlendMode == EEDITLAYERWEIGHTMAPBLENDMODE_SUBTRACTIVE)
 	{
-		OutWeight -= CurrentLayerWeight;
+		OutWeight -= CurrentLayerWeight * InEditLayerAlpha;
 	}
 }
 #endif // MERGE_EDIT_LAYER

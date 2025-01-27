@@ -207,10 +207,10 @@ void ULandscapeCircleHeightPatch::ApplyCirclePatch(bool bIsVisibilityLayer,
 }
 
 #if WITH_EDITOR
-void ULandscapeCircleHeightPatch::GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
+void ULandscapeCircleHeightPatch::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 	FEditLayerTargetTypeState& OutSupported,
 	FEditLayerTargetTypeState& OutEnabled,
-	TArray<TSet<FName>>& OutRenderGroups) const
+	TArray<TBitArray<>>& OutRenderGroups) const
 {
 	OutSupported.AddTargetType(bEditVisibility ? ELandscapeToolTargetType::Visibility
 		: ELandscapeToolTargetType::Heightmap);
@@ -226,7 +226,7 @@ FString ULandscapeCircleHeightPatch::GetEditLayerRendererDebugName() const
 	return FString::Printf(TEXT("%s:%s"), *GetOwner()->GetActorNameOrLabel(), *GetName());
 }
 
-TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeCircleHeightPatch::GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const
+TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeCircleHeightPatch::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -237,8 +237,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeCircleHeightPa
 	// Figure out the extents of the patch. It will be radius + falloff + an adjustment if we're
 	//  trying to make the whole circle lie flat. The adjustment will be the size of one landscape
 	//  quad, but to be safe we'll make it two quads in each direction.
-	FVector3d LandscapeScale = InLandscapeInfo->LandscapeActor.IsValid() ?
-		InLandscapeInfo->LandscapeActor->GetActorTransform().GetScale3D() : FVector3d::Zero();
+	FVector3d LandscapeScale = InMergeContext->GetLandscape()->GetActorTransform().GetScale3D();
 	FVector2D Extents(2 * FMath::Max(LandscapeScale.X, LandscapeScale.Y) + Radius + Falloff);
 
 	FOOBox2D PatchArea(ComponentTransform, Extents);
@@ -246,11 +245,8 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeCircleHeightPa
 	FInputWorldArea InputWorldArea = FInputWorldArea::CreateOOBox(PatchArea);
 	FOutputWorldArea OutputWorldArea = FOutputWorldArea::CreateOOBox(PatchArea);
 
-	FEditLayerTargetTypeState TargetInfo(bEditVisibility ? ELandscapeToolTargetTypeFlags::Visibility
-		: ELandscapeToolTargetTypeFlags::Heightmap);
-	FEditLayerRenderItem Item(TargetInfo, InputWorldArea, OutputWorldArea,
-		// ModifyExistingWeightmapsOnly: we want the patch to allocate the visibility layer if it needs to, in its region.
-		false);
+	FEditLayerTargetTypeState TargetInfo(InMergeContext, bEditVisibility ? ELandscapeToolTargetTypeFlags::Visibility : ELandscapeToolTargetTypeFlags::Heightmap);
+	FEditLayerRenderItem Item(TargetInfo, InputWorldArea, OutputWorldArea, /*bInModifyExistingWeightmapsOnly = */false); 
 	AffectedAreas.Add(Item);
 
 	return AffectedAreas;

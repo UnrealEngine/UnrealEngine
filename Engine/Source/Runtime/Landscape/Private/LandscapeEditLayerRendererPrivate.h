@@ -29,15 +29,12 @@ class ULandscapeDefaultEditLayerRenderer : public UObject
 #if WITH_EDITOR
 public:
 	//~ Begin ILandscapeEditLayerRenderer implementation
-	virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const override;
-	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const override;
+	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const override;
+	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
 	virtual void RenderLayer(FRenderParams& InRenderParams) override;
 	//~ End ILandscapeEditLayerRenderer implementation
-
-private:
-	TSet<FName> GatherWeightmapLayerNames(const ULandscapeInfo* InLandscapeInfo) const;
 #endif // WITH_EDITOR
 };
 
@@ -57,9 +54,9 @@ class ULandscapeHeightmapNormalsEditLayerRenderer : public UObject
 #if WITH_EDITOR
 public:
 	//~ Begin ILandscapeEditLayerRenderer implementation
-	virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const override;
-	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const override;
+	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const override;
+	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
 	virtual void RenderLayer(FRenderParams& InRenderParams) override;
 	//~ End ILandscapeEditLayerRenderer implementation
@@ -80,14 +77,14 @@ class ULandscapeWeightmapWeightBlendedLayersRenderer : public UObject
 #if WITH_EDITOR
 public:
 	//~ Begin ILandscapeEditLayerRenderer implementation
-	virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo, 
-		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const override;
-	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const override;
+	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const override;
+	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
 	virtual void RenderLayer(FRenderParams& InRenderParams) override;
 	//~ End ILandscapeEditLayerRenderer implementation
 
-	TSet<FName> GatherWeightBlendedWeightmapLayerNames(const ULandscapeInfo* InLandscapeInfo) const;
+	TBitArray<> GatherWeightBlendedWeightmapLayerBitIndices(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const;
 #endif // WITH_EDITOR
 };
 

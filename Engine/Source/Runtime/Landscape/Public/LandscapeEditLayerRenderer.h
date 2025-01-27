@@ -59,6 +59,232 @@ struct FWeightmapPaintLayerInfo
 // ----------------------------------------------------------------------------------
 
 #if WITH_EDITOR
+
+/**
+ * Global info about the landscape being merged that can be used throughout the merge. 
+ */
+class FMergeContext
+{
+public:
+	friend class ::ALandscape;
+
+	FMergeContext(ALandscape* InLandscape, bool bInIsHeightmapMerge, bool bInSkipProceduralRenderers);
+	virtual ~FMergeContext() = default;
+	FMergeContext(const FMergeContext& Other) = default;
+	FMergeContext(FMergeContext&& Other) = default;
+	FMergeContext& operator=(const FMergeContext& Other) = default;
+	FMergeContext& operator=(FMergeContext&& Other) = default;
+
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	inline ALandscape* GetLandscape() const { return Landscape; }
+
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	inline ULandscapeInfo* GetLandscapeInfo() const { return LandscapeInfo; }
+	
+	/**
+	 * @return all target layer names declared in this context, including ones that are potentially invalid (i.e. no layer info associated)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	inline const TArray<FName>& GetAllTargetLayerNames() const { return AllTargetLayerNames; }
+
+	/**
+	 * @return all target layer names that have a valid layer info object. Will return the height layer in the case of a heightmap merge, even though there's no layer info for those : 
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	TArray<FName> GetValidTargetLayerNames() const;
+
+	/**
+	 * @return all layer info objects declared in this context (can contain null entries for invalid layers or in the case of a heightmap merge)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	inline const TArray<ULandscapeLayerInfoObject*>& GetAllWeightmapLayerInfos() const { return AllWeightmapLayerInfos; }
+
+	/**
+	 * @return true if this merge context is used for a heightmap merge, false otherwise (visibility / weightmap)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	inline bool IsHeightmapMerge() const { return bIsHeightmapMerge; }
+
+	/**
+	 * @return true if this merge context is used for a heightmap merge, false otherwise (visibility / weightmap)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	inline bool ShouldSkipProceduralRenderers() const { return bSkipProceduralRenderers; }
+
+	/**
+	 * @return true if the target layer name is registered to this merge context and has an associated layer info object
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 IsValidTargetLayerName(const FName& InName) const;
+
+	/**
+	 * @return true if the target layer name has an associated layer info object. Asserts if the layer name isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 IsValidTargetLayerNameChecked(const FName& InName) const;
+
+	/**
+	 * @return true if the target layer name has an associated layer info object. Asserts if the layer index isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 IsValidTargetLayerIndex(int32 InIndex) const;
+
+	/**
+	 * @return the index of this target layer name in this context, INDEX_NONE if not found
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 GetTargetLayerIndexForName(const FName& InName) const;
+
+	/**
+	 * @return the index of this target layer name in this context. Asserts if the layer name isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 GetTargetLayerIndexForNameChecked(const FName& InName) const;
+
+	/**
+	 * @return the target layer name corresponding to the index in this context, NAME_None if not found
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API FName GetTargetLayerNameForIndex(int32 InIndex) const;
+
+	/**
+	 * @return the target layer name corresponding to the index in this context, NAME_None if not found. Asserts if the layer index isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API FName GetTargetLayerNameForIndexChecked(int32 InIndex) const;
+
+	/**
+	 * @return the index of this landscape layer info in this context, INDEX_NONE if not found
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 GetTargetLayerIndexForLayerInfo(ULandscapeLayerInfoObject* InLayerInfo) const;
+
+	/**
+	 * @return the index of this landscape layer info in this context. Asserts if the layer info isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API int32 GetTargetLayerIndexForLayerInfoChecked(ULandscapeLayerInfoObject* InLayerInfo) const;
+
+	/**
+	 * @return the landscape layer object corresponding to the target layer name in this context, nullptr if not found
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfoForName(const FName& InName) const;
+
+	/**
+	 * @return the landscape layer object corresponding to the target layer name in this context. Asserts if the layer name isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfoForNameChecked(const FName& InName) const;
+
+	/**
+	 * @return the landscape layer object corresponding to the index in this context, nullptr if not found. Asserts if the layer index isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfoForIndex(int32 InIndex) const;
+
+	/**
+	 * @return a TBitArray<> where, for each layer from InTargetLayerNames that is found in this context, the corresponding bit is set
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TBitArray<> ConvertTargetLayerNamesToBitIndices(TConstArrayView<FName> InTargetLayerNames) const;
+
+	/**
+	 * @return a TBitArray<> where, for each layer from InTargetLayerNames that is found in this context, the corresponding bit is set. Asserts if one of the layer names isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TBitArray<> ConvertTargetLayerNamesToBitIndicesChecked(TConstArrayView<FName> InTargetLayerNames) const;
+
+	/**
+	 * @return a list of target layer names for each set bit in InTargetLayerBitIndices. Asserts if InTargetLayerBitIndices isn't the same size as AllTargetLayerNames
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TArray<FName> ConvertTargetLayerBitIndicesToNames(const TBitArray<>& InTargetLayerBitIndices) const;
+
+	/**
+	 * @return a list of landscape layer info objects for each set bit in InTargetLayerBitIndices. Asserts if InTargetLayerBitIndices isn't the same size as AllTargetLayerNames
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TArray<ULandscapeLayerInfoObject*> ConvertTargetLayerBitIndicesToLayerInfos(const TBitArray<>& InTargetLayerBitIndices) const;
+
+	/**
+	 * Runs the given function for each all valid target layer in the bit indices in parameters, with the possibility of early exit
+	 * Most easily used with a lambda as follows:
+	 * ForEachTargetLayer([](int32 InTargetLayerIndex, FName InTargetLayerName) -> bool
+	 * {
+	 *     return continueLoop ? true : false;
+	 * });
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void ForEachTargetLayer(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, const FName& /*InTargetLayerName*/, ULandscapeLayerInfoObject* /*InWeightmapLayerInfo*/)> Fn) const;
+
+	/** Same as ForEachTargetLayer but skips over invalid target layers */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void ForEachValidTargetLayer(TFunctionRef<bool(int32 /*InTargetLayerIndex*/, const FName& /*InTargetLayerName*/, ULandscapeLayerInfoObject* /*InWeightmapLayerInfo*/)> Fn) const;
+
+	/**
+	 * @return the index corresponding to the visibility target layer in AllTargetLayerNames, INDEX_NONE if it's not in the list of layers
+	 */
+	inline int32 GetVisibilityTargetLayerIndex() const { return VisibilityTargetLayerIndex; }
+
+	/**
+	 * @return a bit mask the size of AllTargetLayerNames, where all bits are set to zero except the one corresponding to the visibility target layer
+	 */
+	inline const TBitArray<>& GetVisibilityTargetLayerMask() const { return VisibilityTargetLayerMask; }
+
+	/** Same as GetVisibilityTargetLayerMask() but negated */
+	inline const TBitArray<>& GetNegatedVisibilityTargetLayerMask() const { return NegatedVisibilityTargetLayerMask; }
+
+	/**
+	 * @return a bit mask for all target layers from AllTargetLayerNames that have a valid landscape layer info object
+	 */
+	inline const TBitArray<>& GetValidTargetLayerBitIndices() const { return ValidTargetLayerBitIndices; }
+
+	/**
+	 * @return a bit mask the size of AllTargetLayerNames, where all bits are set to bBitValue
+	 */
+	inline TBitArray<> BuildTargetLayerBitIndices(bool bInBitValue) const;
+
+protected:
+	// COMMENT [jonathan.bard] : purposefully don't use ELandscapeToolTargetType here as ELandscapeToolTargetType::Weightmap and ELandscapeToolTargetType::Visibility have to be processed together (because of weightmap packing, 
+	//  which means a visibility weightmap could be another channel of a texture which contains weightmap up to 3 other weightmaps, so we have to resolve the 4 channels altogether). 
+	//  Note: this could change when SUPPORTS_LANDSCAPE_EDITORONLY_UBER_MATERIAL is done...
+	/** Type of merge being requested */
+	bool bIsHeightmapMerge = false;
+
+	/** Allows to skip all non-default (i.e. persistent edit layer) layer renderers for this merge. Mostly there for backwards compatibility and debugging purposes. */
+	bool bSkipProceduralRenderers = false;
+
+	/** Landscape being merged */
+	ALandscape* Landscape = nullptr;
+
+	/** Landscape info associated with the landscape being merged */
+	ULandscapeInfo* LandscapeInfo = nullptr;
+
+	/** List of all target layer names that can possibly be rendered on this landscape (even invalid ones). The index of the target layer in that list is important :
+	  it allows to use a TBitArray instead of a TSet to designate a list of target layers all throughout the merge, which greatly accelerates all the intersection tests being made.
+	  If merging heightmaps, it contains a single name (that is only meaningful for debug display). */
+	TArray<FName> AllTargetLayerNames;
+
+	/** Bit mask that corresponds to only the visibility layer */
+	TBitArray<> VisibilityTargetLayerMask;
+
+	/** Bit mask that corresponds to all target layers except the visibility layer */
+	TBitArray<> NegatedVisibilityTargetLayerMask;
+
+	/** Per-target layer info. Same size as AllTargetLayerNames (only meaningful when rendering weightmaps) */
+	TArray<ULandscapeLayerInfoObject*> AllWeightmapLayerInfos;
+
+	/** List of valid target layers. If a target layer name is present here, it's because it has a valid landscape layer info object. Each bit in that bit array corresponds to an entry in AllTargetLayerNames */
+	TBitArray<> ValidTargetLayerBitIndices;
+
+	// Index of the visibility layer in AllTargetLayerNames (always valid for weightmap merges)
+	int32 VisibilityTargetLayerIndex = INDEX_NONE;
+};
+
+
+// ----------------------------------------------------------------------------------
+
 /** 
  * FEditLayerTargetTypeState fully describes the state of an edit layer renderer wrt its target types. It's named after the enum "ELandscapeToolTargetType" in order to tell
  *  whether the renderer's heightmaps and/or visibility and/or weightmaps are enabled (and if so, which weightmap is enabled exactly)  
@@ -68,11 +294,48 @@ class FEditLayerTargetTypeState
 {
 	friend class ILandscapeEditLayerRenderer;
 
+private:
+	FEditLayerTargetTypeState() = delete;
+
 public:
+	/**
+	 * Constructs an empty FEditLayerTargetTypeState (all target types turned off, no active weightmaps)
+	 * 
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
+	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API FEditLayerTargetTypeState() = default;
+	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext);
+
+	/**
+	 * Initializes a FEditLayerTargetTypeState with the target types passed in parameter 
+	 * 
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
+	 * @param InTargetTypeMask target type mask supported by this target type state (no active weightmaps)
+	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API FEditLayerTargetTypeState(ELandscapeToolTargetTypeFlags InTargetTypeMask, const TArrayView<const FName>& InSupportedWeightmaps = TArrayView<const FName>());
+	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask);
+
+	/**
+	 * Initializes a FEditLayerTargetTypeState with the target types and the weightmaps passed in parameter (by name)
+	 * 
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
+	 * @param InTargetTypeMask target type mask supported by this target type state
+	 * @param InSupportedWeightmaps names of weightmaps supported by this target type state 
+	 * @param bInChecked, if true, will validate that every weightmap requested is part of the merge context (if false, only the known weightmaps will be marked as supported)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask, const TArrayView<const FName>& InSupportedWeightmaps, bool bInChecked);
+
+	/**
+	 * Initializes a FEditLayerTargetTypeState with the target types and (optionally) the weightmaps passed in parameter (by bit index)
+	 * 
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
+	 * @param InTargetTypeMask target type mask supported by this target type state
+	 * @param InSupportedWeightmaps bit indices of the weightmaps supported by this target type state (corresponds to the FMergeContext's AllTargetLayerNames)
+	 * Asserts if one of the layer indices isn't valid for the merge context (except when InSupportedWeightmapLayerIndices is == TBitArray<>)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask, const TBitArray<>& InSupportedWeightmapLayerIndices);
 	
 	/**
 	 * Indicates whether a given target type is currently active in this state
@@ -80,12 +343,40 @@ public:
 	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API bool IsActive(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName = NAME_None) const;
+	LANDSCAPE_API bool IsActive(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName = NAME_None) const;
 
-	/** Returns the currently active weightmaps, if Weightmap is amongst the supported target types */
+		/**
+	 * Indicates whether a given target type is currently active in this state
+	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
+	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case. Asserts if the layer name isn't valid for the merge context (except for NAME_None)
+	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API const TArray<FName>& GetActiveWeightmaps() const;
-	
+	LANDSCAPE_API bool IsActiveChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName = NAME_None) const;
+
+	/**
+	 * Indicates whether a given target type is currently active in this state
+	 * @param InTargetType is the requested target type (heightmap/weightmap/visibility)
+	 * @param int32 (optional) is the requested weightmap index (in FMergeContex), only relevant for the ELandscapeToolTargetType::Weightmap case. Asserts if the layer index isn't valid for the merge context (except for INDEX_NONE)
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API bool IsActive(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex = INDEX_NONE) const;
+
+	/** Returns the currently active weightmaps : 
+	 *  - If Weightmap is amongst the target types it will return all the weightmaps
+	 *  - Additionally, if Visibility is amongst the target types, it will also return the visibility weightmap
+	 *  - If neither Weightmap nor Visibility is amongst the target types, it will return an empty array
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TArray<FName> GetActiveWeightmaps() const;
+
+	/** Returns the currently active weightmaps :
+	 *  - If Weightmap is amongst the target types it will return all the weightmaps
+	 *  - Additionally, if Visibility is amongst the target types, it will also return the visibility weightmap
+	 *  - If neither Weightmap nor Visibility is amongst the target types, it will return an empty array
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TBitArray<> GetActiveWeightmapBitIndices() const;
+
 	/** Returns the target type mask (i.e. same as ELandscapeToolTargetType, but as bit flags) */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ELandscapeToolTargetTypeFlags GetTargetTypeMask() const { return TargetTypeMask; }
@@ -112,11 +403,27 @@ public:
 
 	/** Adds a weightmap to the list of active weightmaps (make sure ELandscapeToolTargetType::Weightmap is amongst the supported target types) */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void AddWeightmap(FName InWeightmapLayerName);
+	LANDSCAPE_API void AddWeightmap(const FName& InWeightmapLayerName);
+
+	/** Adds a weightmap to the list of active weightmaps (make sure ELandscapeToolTargetType::Weightmap is amongst the supported target types). Asserts if the layer name isn't known to the merge context.  */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void AddWeightmapChecked(const FName& InWeightmapLayerName);
+
+	/** Adds a weightmap to the list of active weightmaps (make sure ELandscapeToolTargetType::Weightmap is amongst the supported target types). Asserts if the layer index isn't valid for the merge context */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void AddWeightmap(int32 InWeightmapLayerIndex);
 
 	/** Removes a weightmap from the list of active weightmaps */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void RemoveWeightmap(FName InWeightmapLayerName);
+	LANDSCAPE_API void RemoveWeightmap(const FName& InWeightmapLayerName);
+
+	/** Removes a weightmap from the list of active weightmaps. Asserts if the layer name isn't known to the merge context. */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void RemoveWeightmapChecked(const FName& InWeightmapLayerName);
+
+	/** Removes a weightmap from the list of active weightmaps. Asserts if the layer index isn't valid for the merge context. */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void RemoveWeightmap(int32 InWeightmapLayerIndex);
 
 	/**
 	 * Returns the "intersection" (AND operation) between the target type state and the one in parameter. e.g. if state S0 is:
@@ -131,11 +438,17 @@ public:
 	FString ToString() const;
 
 private:
+	/** Global context being used for this merge : contains generic information about the landscape, its available layer names, etc. */
+	const FMergeContext* MergeContext = nullptr;
+
 	/** Bitmask of the target types that are supported  */
 	ELandscapeToolTargetTypeFlags TargetTypeMask = ELandscapeToolTargetTypeFlags::None;
 	
-	/** List of weightmaps that are supported for the ELandscapeToolTargetType::Weightmap/ELandscapeToolTargetType::Visibility type */
-	TArray<FName> Weightmaps;
+	/** 
+	 * List of weightmaps that are supported for the ELandscapeToolTargetType::Weightmap/ELandscapeToolTargetType::Visibility type. 
+	 *  Each bit in that bit array corresponds to an entry in FMergeContext's AllTargetLayerNames
+	 */
+	TBitArray<> WeightmapTargetLayerBitIndices;
 };
 
 
@@ -150,35 +463,30 @@ private:
  */
 class FEditLayerRendererState
 {
+private:
+	FEditLayerRendererState() = delete;
+
 public:
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API FEditLayerRendererState() = default;
+	LANDSCAPE_API explicit FEditLayerRendererState(const FMergeContext* InMergeContext);
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API explicit FEditLayerRendererState(ILandscapeEditLayerRenderer* InRenderer, const ULandscapeInfo* InLandscapeInfo);
+	LANDSCAPE_API explicit FEditLayerRendererState(const FMergeContext* InMergeContext, ILandscapeEditLayerRenderer* InRenderer);
 
 	/** Returns the edit layer renderer which this state relates to */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ILandscapeEditLayerRenderer* GetRenderer() const { return Renderer; }
 
-	/**
-	 * Indicates whether a given target type is currently supported by this renderer
-	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
-	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case
-	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API bool IsTargetSupported(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName = NAME_None) const;
-
-	/** Returns a mask of all target types supported by this renderer */
+	/** Returns a mask of all target types / weightmaps supported by this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API const FEditLayerTargetTypeState& GetSupportedTargetTypeState() const { return SupportedTargetTypeState; }
 
-	/** Returns a mask of all target types supported by this renderer */
+	/** Returns a mask of all target types / weightmaps enabled on this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API const FEditLayerTargetTypeState& GetEnabledTargetTypeState() const { return EnabledTargetTypeState; }
 
-	/** Returns a list of all weightmaps supported by this renderer (only relevant for ELandscapeToolTargetType::Weightmap (and ELandscapeToolTargetType::Visibility))*/
+	/** Returns a mask of all target types / weightmaps supported and enabled on this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API const TArray<FName>& GetSupportedTargetWeightmaps() const;
+	LANDSCAPE_API FEditLayerTargetTypeState GetActiveTargetTypeState() const { return ActiveTargetTypeState; }
 
 	/** Mutates the EnabledTargetTypeState by adding the target type in parameter to the mask of active target types */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
@@ -197,32 +505,99 @@ public:
 	LANDSCAPE_API void DisableTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask);
 
 	/**
-	 * Indicates whether a given target type is currently enabled by this renderer
+	 * Mutates the EnabledTargetTypeState by adding the weightmap in parameter to the list of enabled weightmaps, if it is known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void EnableWeightmap(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName);
+
+	/**
+	 * Mutates the EnabledTargetTypeState by adding the weightmap in parameter to the list of enabled weightmaps. Asserts if the layer name isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void EnableWeightmapChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName);
+
+	/** 
+	 * Mutates the EnabledTargetTypeState by adding the weightmap in parameter to the list of enabled weightmaps. Asserts if the layer index isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void EnableWeightmap(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex);
+
+	/**
+	 * Mutates the EnabledTargetTypeState by removing the weightmap in parameter from the list of enabled weightmaps, if it is known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void DisableWeightmap(const FName& InWeightmapLayerName);
+
+	/**
+	 * Mutates the EnabledTargetTypeState by removing the weightmap in parameter from the list of enabled weightmaps. Asserts if the layer index isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void DisableWeightmapChecked(const FName& InWeightmapLayerName);
+
+	/** 
+	 * Mutates the EnabledTargetTypeState by removing the weightmap in parameter from the list of enabled weightmaps. Asserts if the layer index isn't known to the merge context
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API void DisableWeightmap(int32 InWeightmapLayerIndex);
+
+	/** Returns the mask of target types that are both supported and enabled by this renderer */
+
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API ELandscapeToolTargetTypeFlags GetActiveTargetTypeMask() const;
+
+	/**
+	 * Indicates whether a given target type and weightmap layer name is currently supported and enabled by this renderer. 
 	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
 	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API bool IsTargetEnabled(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName = NAME_None) const;
+	LANDSCAPE_API bool IsTargetActive(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName = NAME_None) const;
 
-	/** Mutates the EnabledTargetTypeState by adding the weightmap in parameter to the list of enabled weightmaps */
+	/**
+	 * Indicates whether a given target type and weightmap layer name is currently supported and enabled by this renderer. Asserts if the layer name isn't known to the merge context (except if NAME_None)
+	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
+	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case
+	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API bool EnableTarget(ELandscapeToolTargetType InTargetType, FName InWeightmapLayerName = NAME_None);
+	LANDSCAPE_API bool IsTargetActiveChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName = NAME_None) const;
 
-	/** Mutates the EnabledTargetTypeState by removing the weightmap in parameter from the list of enabled weightmaps */
+	/**
+	 * Indicates whether a given target type and weightmap layer name is currently supported and enabled by this renderer. Asserts if the layer index isn't known to the merge context (except if INDEX_NONE)
+	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
+	 * @param InWeightmapLayerIndex (optional) is the requested weightmap's index in the merge index, only relevant for the ELandscapeToolTargetType::Weightmap case
+	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void DisableTarget(FName InWeightmapLayerName);
+	LANDSCAPE_API bool IsTargetActive(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex = INDEX_NONE) const;
 
-	/** Returns the list of all weightmaps currently enabled */
+	/**
+	 * Returns a list of all weightmaps supported and enabled by this renderer (only relevant for ELandscapeToolTargetType::Weightmap (and ELandscapeToolTargetType::Visibility))
+	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<FName> GetEnabledTargetWeightmaps() const;
+	LANDSCAPE_API TArray<FName> GetActiveTargetWeightmaps() const;
+
+	/** 
+	 * Returns a list of all weightmaps supported and enabled by this renderer (only relevant for ELandscapeToolTargetType::Weightmap (and ELandscapeToolTargetType::Visibility))
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TBitArray<> GetActiveTargetWeightmapBitIndices() const;
 
 	/** Returns the render groups associated with this renderer. A render group is a set of target layers (weightmaps) that depend on one another in order to produce the output target layers.
 	 This allows to implement "horizontal blending", where weightmaps can be blended with one another at each step of the landscape edit layers merge algorithm */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<TSet<FName>> GetWeightmapRenderGroups() const { return RenderGroups; }
+	LANDSCAPE_API TArray<TBitArray<>> GetWeightmapRenderGroups() const { return RenderGroups; }
 
 private:
+	void UpdateActiveTargetTypeState();
+
+private:
+	/** Global context being used for this merge : contains generic information about the landscape, its available layer names, etc. */
+	const FMergeContext* MergeContext = nullptr;
+
+	/** Renderer associated with this state */
 	ILandscapeEditLayerRenderer* Renderer = nullptr;
+
+	/** For debug purposes : this is the same as Renderer->GetEditLayerRendererDebugName() but having a member makes it easier to debug in the watch window */
+	FString DebugName;
 	
 	/** Struct that contains the supported target types and the which weightmap are supported by this renderer. Immutable. */
 	FEditLayerTargetTypeState SupportedTargetTypeState;
@@ -230,8 +605,13 @@ private:
 	/** Struct that contains the enabled target types and the which weightmap are currently enabled by this renderer. Can be set by the user using EnableTargetType. */
 	FEditLayerTargetTypeState EnabledTargetTypeState;
 
-	/* List of groups of target layers that this renderer requires to be rendered together. All target layers listed in SupportedTargetTypeState must belong to 1 (and 1 only) render group. */
-	TArray<TSet<FName>> RenderGroups;
+	/** Intersection of SupportedTargetTypeState and EnabledTargetTypeState (defines what is both supported and enabled on this renderer) */
+	FEditLayerTargetTypeState ActiveTargetTypeState;
+
+	/* List of groups of target layers that this renderer requires to be rendered together. All target layers listed in SupportedTargetTypeState must belong to 1 (and 1 only) render group.
+	 *  Each render group is a bit array for which each bit corresponds to an entry in FMergeContext's AllTargetLayerNames
+	 */
+	TArray<TBitArray<>> RenderGroups;
 };
 
 
@@ -244,16 +624,7 @@ private:
  */
 struct FMergeRenderParams
 {
-	FMergeRenderParams(bool bInIsHeightmapMerge, ALandscape* InLandscape, TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames = {});
-
-	// COMMENT [jonathan.bard] : purposefully don't use ELandscapeToolTargetType here as ELandscapeToolTargetType::Weightmap and ELandscapeToolTargetType::Visibility have to be processed together (because of weightmap packing, 
-	//  which means a visibility weightmap could be another channel of a texture which contains weightmap up to 3 other weightmaps, so we have to resolve the 4 channels altogether). 
-	//  Note: this could change when SUPPORTS_LANDSCAPE_EDITORONLY_UBER_MATERIAL is done...
-	/** Type of merge being requested */
-	bool bIsHeightmapMerge = true;
-	
-	/** Parent landscape actor to which all components to merge belong */
-	ALandscape* Landscape = nullptr;
+	FMergeRenderParams(TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames = {});
 
 	/** List of components that need merging */
 	TArray<ULandscapeComponent*> ComponentsToMerge;
@@ -290,7 +661,7 @@ struct FMergeRenderStep
 	/** Renderer state to be used this step (only when Type == EType::RenderLayer). This includes the renderer as well as its precise step (e.g. which weightmap are supported? which are enabled?) */
 	FEditLayerRendererState RendererState;
 	
-	/** List of target layers being involved in this step. Each bit in that bit array corresponds to an entry in FMergeRenderContext's AllTargetLayerNames */
+	/** List of target layers being involved in this step. Each bit in that bit array corresponds to an entry in FMergeContext's AllTargetLayerNames */
 	TBitArray<> RenderGroupBitIndices;
 
 	/** List of components involved in this step */
@@ -327,10 +698,10 @@ struct FMergeRenderBatch
 	TSet<ULandscapeComponent*> ComponentsToRender;
 
 	/** List of all target layers being rendered in this batch (i.e. bitwise OR of all of the render steps' RenderGroupBitIndices). Each bit in that bit array corresponds to an entry in FMergeRenderContext's AllTargetLayerNames  */
-	TBitArray<> TargetLayerNameBitIndices;
+	TBitArray<> TargetLayerBitIndices;
 
 	/** List of components involved in this batch and the target layers they're writing to (redundant with ComponentsToRender but we keep the latter for convenience)
-	 (each bit corresponds to a target layer name in FMergeRenderContext's AllTargetLayerNames) */
+	 (each bit corresponds to a target layer name in FMergeContext's AllTargetLayerNames) */
 	TMap<ULandscapeComponent*, TBitArray<>> ComponentToTargetLayerBitIndices;
 
 	/** Reverse lookup of ComponentToTargetLayerBitIndices : one entry per element in ComponentToTargetLayerBitIndices, each entry containing all of the components involved in this merge for this target layer */
@@ -393,12 +764,12 @@ struct FComponentMergeRenderInfo
 /** 
  * Utility class that contains everything necessary to perform the batched merge : scratch render targets, list of batches, etc.
  */
-class FMergeRenderContext
+class FMergeRenderContext : public FMergeContext
 {
 public:
 	friend class ::ALandscape;
 
-	FMergeRenderContext(ALandscape* InLandscape, bool bInIsHeightmapMerge);
+	FMergeRenderContext(const FMergeContext& InMergeContext);
 	virtual ~FMergeRenderContext();
 	FMergeRenderContext(const FMergeRenderContext& Other) = default;
 	FMergeRenderContext(FMergeRenderContext&& Other) = default;
@@ -460,11 +831,6 @@ public:
 	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams&)> OnRenderBatchTargetGroupDone);
 
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	inline ALandscape* GetLandscape() const { return Landscape; }
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	inline bool IsHeightmapMerge() const { return bIsHeightmapMerge; }
-
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline FIntPoint GetMaxNeededResolution() const { return MaxNeededResolution; }
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline const TArray<FMergeRenderBatch>& GetRenderBatches() const { return RenderBatches; }
@@ -491,35 +857,6 @@ public:
 	/** Duplicates the vertex data from the (sub-)sections of the batch, assuming GetBlendRenderTargetRead() is the RT that is read from and GetBlendRenderTargetWrite() the one that is written to */
 	void RenderExpandedRenderTarget(const FMergeRenderBatch& InRenderBatch);
 
-	const TArray<FName>& GetAllTargetLayerNames() const { return AllTargetLayerNames; }
-	int32 GetTargetLayerIndexForName(const FName& InName) const;
-	int32 GetTargetLayerIndexForNameChecked(const FName& InName) const;
-	FName GetTargetLayerNameForIndex(int32 InIndex) const;
-	FName GetTargetLayerNameForIndexChecked(int32 InIndex) const;
-	TBitArray<> ConvertTargetLayerNamesToBitIndices(TConstArrayView<FName> InTargetLayerNames) const;
-	TBitArray<> ConvertTargetLayerNamesToBitIndicesChecked(TConstArrayView<FName> InTargetLayerNames) const;
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<FName> ConvertTargetLayerBitIndicesToNames(const TBitArray<>& InTargetLayerBitIndices) const;
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<FName> ConvertTargetLayerBitIndicesToNamesChecked(const TBitArray<>& InTargetLayerBitIndices) const;
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<ULandscapeLayerInfoObject*> ConvertTargetLayerBitIndicesToLayerInfos(const TBitArray<>& InTargetLayerBitIndices) const;
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<ULandscapeLayerInfoObject*> ConvertTargetLayerBitIndicesToLayerInfosChecked(const TBitArray<>& InTargetLayerBitIndices) const;
-
-	/**
-	 * Runs the given function for each all valid target layer in the bit indices in parameters, with the possibility of early exit
-	 * Most easily used with a lambda as follows:
-	 * ForEachTargetLayer([](int32 InTargetLayerIndex, FName InTargetLayerName) -> bool
-	 * {
-	 *     return continueLoop ? true : false;
-	 * });
-	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void ForEachTargetLayer(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, FName /*InTargetLayerName*/)> Fn) const;
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void ForEachTargetLayerChecked(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, FName /*InTargetLayerName*/)> Fn) const;
-
 	const TBitArray<>& GetFinalTargetLayerBitIndices() const 
 	{ 
 		return FinalTargetLayerBitIndices; 
@@ -543,23 +880,6 @@ private:
 	/** Render targets that are used throughout the blending operations (they could be texture arrays in the case of multiple weightmaps) */
 	TStaticArray<ULandscapeScratchRenderTarget*, NumBlendRenderTargets> BlendRenderTargets;
 	int32 CurrentBlendRenderTargetWriteIndex = -1; 
-		
-	/** The landscape on which the merge occurs*/
-	ALandscape* Landscape = nullptr;
-
-	/** Type of merge being requested */
-	bool bIsHeightmapMerge = false;
-
-	/** List of all target layer names that can possibly be rendered on this landscape (even invalid ones). The index of the target layer in that list is important : 
-	  it allows to use a TBitArray instead of a TSet to designate a list of target layers all throughout the merge, which greatly accelerates all the intersection tests being made.
-	  If merging heightmaps, it contains a single name (that is only meaningful for debug display). */
-	TArray<FName> AllTargetLayerNames;
-
-	/** Per-target layer info. Same size as AllTargetLayerNames (only meaningful when rendering weightmaps) */
-	TArray<ULandscapeLayerInfoObject*> WeightmapLayerInfos;
-
-	/** List of valid target layers. If a target layer name is present here, it's because it has a valid landscape layer info object.Each bit in that bit array corresponds to an entry in AllTargetLayerNames */
-	TBitArray<> ValidTargetLayerBitIndices;
 
 	/** Final list of target layer names being involved in this merge context. If a target layer name is present here, it's because it's a valid target layer and it needs to be rendered
 	  because it has been requested or one of the target layers that have been requested needs it to be present (e.g. weight-blending). Each bit in that bit array corresponds to an entry in AllTargetLayerNames */
@@ -776,14 +1096,12 @@ public:
 	virtual ~IEditLayerRendererProvider() {}
 
 	/**
-	 * GetEditLayerRendererStates returns a list of renderers that this provider can provide, along with their current state. The state can then be manipulated at will by the user to enable/disable renderers selectively
-	 *
-	 * @param InLandscapeInfo ULandscapeInfo containing information about the landscape affected by this renderer
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
 	 *
 	 * @return a list of renderer states (i.e. a ILandscapeEditLayerRenderer and its current state) to be processed in that order by the merge operation
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush) PURE_VIRTUAL(IEditLayerRendererProvider::GetEditLayerRendererStates, return {}; );
+	LANDSCAPE_API virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const FMergeContext* InMergeContext) PURE_VIRTUAL(IEditLayerRendererProvider::GetEditLayerRendererStates, return {}; );
 };
 #endif // WITH_EDITOR
 
@@ -861,7 +1179,7 @@ public:
 	 *  A target type must be both supported and enabled in order to have this renderer affect it and the "enabled" state can be changed at will by the user (e.g. to temporarily disable 
 	 *  a given edit layer just for the duration of the merge) : see FEditLayerRendererState
 	 * 
-	 * @param InLandscapeInfo ULandscapeInfo containing information about the landscape affected by this renderer
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
 	 * 
 	 * @param OutSupportedTargetTypeState List of all target types / weightmaps that this renderer supports (e.g. if, say ELandscapeToolTargetType::Weightmap, is not included, the renderer
 	 *  will *not* be used at all when rendering any kind of weightmap)
@@ -876,8 +1194,8 @@ public:
 	 *  and if this renderer doesn't act on one of these layers, it will simply do nothing with it in its RenderLayer function
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
-		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TSet<FName>>& OutRenderGroups) const
+	LANDSCAPE_API virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
 		PURE_VIRTUAL(ILandscapeEditLayerRenderer::GetRendererStateInfo, );
 
 	/**
@@ -890,12 +1208,12 @@ public:
 	/**
 	 * GetRenderItems retrieves information about the areas this renderer renders to and specifically what respective input area they require to render properly
 	 *
-	 * @param InLandscapeInfo ULandscapeInfo containing information about the landscape affected by this renderer
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
 	 *
 	 * @return list of all render items that affect this renderer
 	*/
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const 
+	LANDSCAPE_API virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 		PURE_VIRTUAL(ILandscapeEditLayerRenderer::GetRenderItems, return { }; );
 
 	/**

@@ -37,17 +37,17 @@ public:
 
 	// IEditLayerRendererProvider
 	// Called by the batched-merge application path.
-	virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush) override;
+	virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) override;
 
 	// ILandscapeEditLayerRenderer
 	//~ In batched merge, the manager relies on being a renderer provider. It does not need to have its 
 	//~  RenderLayer_Native method called, so we override the implementations of ILandscapeEditLayerRenderer
 	//~  inherited from ALandscapeBlueprintBrushBase to do nothing.
-	virtual void GetRendererStateInfo(const ULandscapeInfo* InLandscapeInfo,
+	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState,
 		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState,
-		TArray<TSet<FName>>& OutRenderGroups) const override {}
-	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const ULandscapeInfo* InLandscapeInfo) const override
+		TArray<TBitArray<>>& OutRenderGroups) const override {}
+	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override
 	{
 		return {};
 	}

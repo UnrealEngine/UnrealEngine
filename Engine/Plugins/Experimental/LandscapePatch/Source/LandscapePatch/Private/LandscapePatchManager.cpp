@@ -226,11 +226,18 @@ UTextureRenderTarget2D* ALandscapePatchManager::RenderLayer_Native(const FLandsc
 
 #if WITH_EDITOR
 // Called in batched merge path to apply the patches
-TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapePatchManager::GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush)
+TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapePatchManager::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
 {
+	using namespace UE::Landscape::EditLayers;
 	using namespace LandscapePatchManagerLocals;
 
 	FilterLegacyRegisteredPatches(PatchComponents, PatchToIndex, this);
+
+	// Inherit the base brush's enabled state and intersect it with all patches' state, so that the heightmap/weightmap/visibility toggle at the brush's level applies to them too : 
+	FEditLayerTargetTypeState BaseBrushSupportedState(InMergeContext);
+	FEditLayerTargetTypeState BaseBrushEnabledState(InMergeContext);
+	TArray<TBitArray<>> BaseBrushRenderGroups;
+	Super::GetRendererStateInfo(InMergeContext, BaseBrushSupportedState, BaseBrushEnabledState, BaseBrushRenderGroups);
 
 	TArray<FEditLayerRendererState> RendererStates;
 	RendererStates.Reserve(PatchComponents.Num());
@@ -242,8 +249,10 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapePatchManage
 			continue;
 		}
 
-		FEditLayerRendererState& RendererState = RendererStates.Emplace_GetRef(Patch, InLandscapeInfo);
-		if (bInSkipBrush || !Patch->IsEnabled())
+		FEditLayerRendererState& RendererState = RendererStates.Emplace_GetRef(InMergeContext, Patch);
+		// Disable all target types that are disabled in base brush : 
+		RendererState.DisableTargetTypeMask(~BaseBrushEnabledState.GetTargetTypeMask());
+		if (InMergeContext->ShouldSkipProceduralRenderers() || !Patch->IsEnabled())
 		{
 			RendererState.DisableTargetTypeMask(ELandscapeToolTargetTypeFlags::All);
 		}
@@ -487,7 +496,7 @@ bool ALandscapePatchManager::AffectsHeightmap() const
 {
 	using namespace LandscapePatchManagerLocals;
 
-	if (!CanAffectHeightmap())
+	if (!Super::AffectsHeightmap())
 	{
 		return false;
 	}
@@ -500,7 +509,7 @@ bool ALandscapePatchManager::AffectsWeightmap() const
 {
 	using namespace LandscapePatchManagerLocals;
 
-	if (!CanAffectWeightmap())
+	if (!Super::AffectsWeightmap())
 	{
 		return false;
 	}
@@ -514,7 +523,7 @@ bool ALandscapePatchManager::AffectsWeightmapLayer(const FName& InLayerName) con
 {
 	using namespace LandscapePatchManagerLocals;
 
-	if (!CanAffectWeightmap())
+	if (!Super::AffectsWeightmap()) // Don't call Super::AffectsWeightmapLayer(InLayerName) here as we don't want to use the AffectedWeightmapLayers list for weightmap layers
 	{
 		return false;
 	}
@@ -527,7 +536,7 @@ bool ALandscapePatchManager::AffectsVisibilityLayer() const
 {
 	using namespace LandscapePatchManagerLocals;
 
-	if (!CanAffectVisibilityLayer())
+	if (!Super::AffectsVisibilityLayer())
 	{
 		return false;
 	}
@@ -540,7 +549,7 @@ bool ALandscapePatchManager::CanAffectWeightmapLayer(const FName& InLayerName) c
 {
 	using namespace LandscapePatchManagerLocals;
 
-	if (!CanAffectWeightmap())
+	if (!Super::CanAffectWeightmap()) // Don't call Super::CanAffectWeightmapLayer(InLayerName) here as we don't want to use the AffectedWeightmapLayers list for weightmap layers
 	{
 		return false;
 	}

@@ -64,7 +64,7 @@ public:
 	using FEditLayerRendererState = UE::Landscape::EditLayers::FEditLayerRendererState;
 
 	// IEditLayerRendererProvider
-	virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const ULandscapeInfo* InLandscapeInfo, bool bInSkipBrush) override;
+	virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) override;
 
 	// UObject
 	virtual void PostLoad() override;
