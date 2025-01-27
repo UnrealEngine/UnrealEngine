@@ -82,7 +82,7 @@ namespace EpicGames.UHT.Types
 			return other is UhtVerseCellProperty;
 		}
 
-		[UhtPropertyType(Keyword = "Verse")]
+		[UhtPropertyType(Keyword = "Verse::TWriteBarrier", Options = UhtPropertyTypeOptions.Immediate)]
 		[UhtPropertyType(Keyword = "TWriteBarrier", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
@@ -93,10 +93,13 @@ namespace EpicGames.UHT.Types
 				args.TokenReader.LogError("TWriteBarrier properties cannot be used as function parameters or returns");
 			}
 
+			if (!args.SkipExpectedType())
+			{
+				return null;
+			}
+
 			UhtToken identifier = new();
 			args.TokenReader
-				.OptionalNamespace("Verse")
-				.Require("TWriteBarrier")
 				.Require("<")
 				.OptionalNamespace("Verse")
 				.RequireIdentifier((ref UhtToken token) => { identifier = token; })

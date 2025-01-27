@@ -292,6 +292,11 @@ namespace EpicGames.UHT.Types
 	public enum UhtFindOptions
 	{
 		/// <summary>
+		/// No find options
+		/// </summary>
+		None = 0,
+
+		/// <summary>
 		/// Search using the engine name.  This is the default if neither engine/source is specified.
 		/// </summary>
 		EngineName = 1 << 0,

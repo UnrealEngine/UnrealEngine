@@ -67,21 +67,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		[UhtPropertyType(Keyword = "int", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
+		[UhtPropertyType(Keyword = "signed", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
+		[UhtPropertyType(Keyword = "signed int", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? IntProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtIntProperty(args.PropertySettings);
-		}
-
-		[UhtPropertyType(Keyword = "signed", Options = UhtPropertyTypeOptions.Immediate)]
-		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SignedProperty(UhtPropertyResolveArgs args)
-		{
-			args.TokenReader
-				.Require("signed")
-				.Optional("int");
 			return new UhtIntProperty(args.PropertySettings);
 		}
 		#endregion

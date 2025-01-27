@@ -36,6 +36,11 @@ namespace EpicGames.UHT.Utils
 		public int TypeEnd { get; set; } = -1;
 
 		/// <summary>
+		/// Set if the type beings with 'class', 'struct', or 'enum'
+		/// </summary>
+		public UhtFindOptions FindFilter { get; set; } = UhtFindOptions.None;
+
+		/// <summary>
 		/// Construct a new type segment
 		/// </summary>
 		public UhtTypeSegment()
@@ -117,7 +122,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Resulting string</returns>
 		public static string ToString(ReadOnlySpan<UhtToken> tokens)
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			if (tokens.IsEmpty)
 			{
 				builder.Append("(empty type)");
@@ -234,6 +239,18 @@ namespace EpicGames.UHT.Utils
 						{
 							if (segment.TypeEnd == -1)
 							{
+								if (token.IsIdentifier("class"))
+								{
+									segment.FindFilter = UhtFindOptions.Class;
+								}
+								else if (token.IsIdentifier("struct"))
+								{
+									segment.FindFilter = UhtFindOptions.ScriptStruct;
+								}
+								else if (token.IsIdentifier("enum"))
+								{
+									segment.FindFilter = UhtFindOptions.Enum;
+								}
 								segment.TypeStart = typeTokens.Count - 1;
 								segment.TypeEnd = typeTokens.Count;
 							}

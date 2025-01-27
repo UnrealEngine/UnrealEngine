@@ -35,7 +35,6 @@ namespace EpicGames.UHT.Utils
 	/// <param name="TokenReader">The token reader containing the type</param>
 	public record struct UhtPropertyResolveArgs(UhtPropertyResolvePhase ResolvePhase, UhtPropertySettings PropertySettings, IUhtTokenReader TokenReader)
 	{
-		private UhtToken _matchedToken = new();
 
 		/// <summary>
 		/// Currently running UHT session
@@ -63,19 +62,19 @@ namespace EpicGames.UHT.Utils
 		/// <returns>true if there could be more header to process, false if the end was reached.</returns>
 		public readonly bool SkipExpectedType()
 		{
-			if (TokenReader.TryOptional(_matchedToken.Value))
-			{
-				return true;
-			}
 			if (PropertySettings.PropertyCategory == UhtPropertyCategory.Member && TokenReader.TryOptional("const"))
 			{
 				TokenReader.LogError("Const properties are not supported.");
 			}
-			else
+			foreach (UhtToken token in TypeTokens.MyType.Span)
 			{
-				TokenReader.LogError($"Inappropriate keyword '{TokenReader.PeekToken().Value}' on variable of type '{_matchedToken.Value}'");
+				if (!TokenReader.TryOptional(token.Value))
+				{
+					TokenReader.LogError($"Inappropriate keyword '{TokenReader.PeekToken().Value}' on variable of type '{token.Value}'");
+					return false;
+				}
 			}
-			return false;
+			return true;
 		}
 
 		/// <summary>
@@ -85,29 +84,17 @@ namespace EpicGames.UHT.Utils
 		/// <returns></returns>
 		public UhtProperty? ResolveProperty()
 		{
-
-			// Loop through the tokens until we find a known property type or the start of a template argument list
-			foreach (UhtToken token in TypeTokens.MyType.Span)
+			if (ResolvePropertyType(out UhtPropertyType propertyType))
 			{
-				if (token.IsIdentifier())
+				if (ResolvePhase == UhtPropertyResolvePhase.Resolving || propertyType.Options.HasAnyFlags(UhtPropertyTypeOptions.Immediate))
 				{
-					UhtToken copy = token;
-					Config.RedirectTypeIdentifier(ref copy);
-					if (Session.TryGetPropertyType(copy.Value, out UhtPropertyType propertyType))
-					{
-						if (ResolvePhase == UhtPropertyResolvePhase.Resolving || propertyType.Options.HasAnyFlags(UhtPropertyTypeOptions.Immediate))
-						{
-							_matchedToken = token;
-							return UhtPropertyParser.ResolvePropertyType(this, propertyType);
-						}
-					}
+					return UhtPropertyParser.ResolvePropertyType(this, propertyType);
 				}
 			}
 
 			// Try the default processor.  We only use the default processor when trying to resolve something post parsing phase.
 			if (ResolvePhase == UhtPropertyResolvePhase.Resolving)
 			{
-				_matchedToken = new();
 				return UhtPropertyParser.ResolvePropertyType(this, Session.DefaultPropertyType);
 			}
 			return null;
@@ -217,8 +204,6 @@ namespace EpicGames.UHT.Utils
 				PropertySettings.MetaData.Add(UhtNames.NativeConst, "");
 			}
 
-			TokenReader.Optional("class");
-
 			if (!SkipExpectedType())
 			{
 				return null;
@@ -251,8 +236,6 @@ namespace EpicGames.UHT.Utils
 			{
 				PropertySettings.MetaData.Add(UhtNames.NativeConst, "");
 			}
-
-			TokenReader.Optional("struct");
 
 			if (!SkipExpectedType())
 			{
@@ -338,6 +321,55 @@ namespace EpicGames.UHT.Utils
 				default:
 					throw new UhtIceException("Unknown enum value");
 			}
+		}
+
+		/// <summary>
+		/// Using the current type in the type tokens, try to locate a property type
+		/// </summary>
+		/// <returns>The referenced property type or null if we don't have a parser for the type in question.</returns>
+		private readonly bool ResolvePropertyType(out UhtPropertyType propertyType)
+		{
+			ReadOnlySpan<UhtToken> type = TypeTokens.MyType.Span;
+
+			// Remove any leading 'class', 'struct', or 'enum' keyword
+			if (TypeTokens.Segment.FindFilter != UhtFindOptions.None)
+			{
+				type = type[1..];
+			}
+
+			// Remove any leading '::'
+			if (type.Length > 0 && type[0].IsSymbol("::"))
+			{
+				type = type[1..];
+			}
+
+			// If we have no types remaining, then just ignore
+			if (type.Length == 0)
+			{
+				propertyType = new();
+				return false;
+			}
+
+			// If we have only one token defining the type, there is no reason to building a lookup string.
+			if (type.Length == 1)
+			{
+				UhtToken copy = type[0];
+				Config.RedirectTypeIdentifier(ref copy);
+				return Session.TryGetPropertyType(copy.Value, out propertyType);
+			}
+
+			// Otherwise we need to generate a string
+			UhtToken[] copiedArray = new UhtToken[type.Length];
+			for (int i = 0; i < type.Length; i++)
+			{
+				copiedArray[i] = type[i];
+				if (copiedArray[i].IsIdentifier())
+				{
+					Config.RedirectTypeIdentifier(ref copiedArray[i]);
+				}
+			}
+			string fullType = UhtTypeTokens.ToString(copiedArray);
+			return Session.TryGetPropertyType(fullType, out propertyType);
 		}
 	}
 }
