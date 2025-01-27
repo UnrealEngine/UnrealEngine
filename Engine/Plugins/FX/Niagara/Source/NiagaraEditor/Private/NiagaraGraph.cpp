@@ -1008,7 +1008,7 @@ void UNiagaraGraph::ChangeParameterType(const TArray<FNiagaraVariable>& Paramete
 	}
 	
 	InvalidateCachedParameterData();
-	OnParametersChangedDelegate.Broadcast(TOptional<FParametersChangedData>());
+	OnParametersChangedDelegate.Broadcast(TInstancedStruct<FNiagaraParametersChangedData>::Make());
 }
 
 void UNiagaraGraph::ReplaceScriptReferences(UNiagaraScript* OldScript, UNiagaraScript* NewScript)
@@ -2386,7 +2386,6 @@ TArray<FGuid> UNiagaraGraph::GetChildScriptVariableGuidsForInput(FGuid VariableG
 						ChildrenVariableGuids.Add(ChildrenScriptParameter->GetScriptVariable()->Metadata.GetVariableGuid());
 					}
 				}
-			
 			}
 			else
 			{
@@ -2456,7 +2455,8 @@ UNiagaraScriptVariable* UNiagaraGraph::AddParameter(const UNiagaraScriptVariable
 		}
  		ParameterToReferencesMap.Emplace(NewScriptVariable->Variable, {true /*bInCreated*/});
 		VariableToScriptVariable.Add(NewScriptVariable->Variable, NewScriptVariable);
-		OnParametersChangedDelegate.Broadcast(FParametersChangedData{NewScriptVariable});
+		TInstancedStruct<FNiagaraParametersChangedData> ChangeData = TInstancedStruct<FNiagaraParameterCreatedData>::Make(NewScriptVariable);
+		OnParametersChangedDelegate.Broadcast(ChangeData);
 		NotifyGraphChanged();
 		return NewScriptVariable;
 	}
@@ -2483,7 +2483,8 @@ UNiagaraScriptVariable* UNiagaraGraph::CreateScriptVariableInternal(const FNiaga
 	}
 
 	VariableToScriptVariable.Add(Parameter, NewScriptVariable);
-	OnParametersChangedDelegate.Broadcast(FParametersChangedData{NewScriptVariable});
+	TInstancedStruct<FNiagaraParametersChangedData> ChangeData = TInstancedStruct<FNiagaraParameterCreatedData>::Make(NewScriptVariable);
+	OnParametersChangedDelegate.Broadcast(ChangeData);
 
 	return NewScriptVariable;
 }
@@ -2568,7 +2569,7 @@ void UNiagaraGraph::RemoveParameter(const FNiagaraVariable& Parameter, bool bAll
 	for (FNiagaraVariable& Var : VarsToRemove)
 	{
 		VariableToScriptVariable.Remove(Var);
-		OnParametersChangedDelegate.Broadcast(TOptional<FParametersChangedData>());
+		OnParametersChangedDelegate.Broadcast(TOptional<TInstancedStruct<FNiagaraParametersChangedData>>());
 	}
 }
 
@@ -2843,7 +2844,11 @@ bool UNiagaraGraph::RenameParameter(const FNiagaraVariable& Parameter, FName New
 		*bOutMerged = bParameterMerged;
 	}
 
-	OnParametersChangedDelegate.Broadcast(TOptional<FParametersChangedData>());
+	TInstancedStruct<FNiagaraParametersChangedData> RenameData = TInstancedStruct<FNiagaraParameterRenamedData>::Make();
+	FNiagaraParameterRenamedData& Data = RenameData.GetMutable<FNiagaraParameterRenamedData>();
+	Data.OldScriptVariable = OldScriptVariable;
+	Data.NewScriptVariable = VariableToScriptVariable[NewParameter];
+	OnParametersChangedDelegate.Broadcast(RenameData);
 
 	return true;
 }
