@@ -112,6 +112,9 @@ protected:
 	/** Similar to above, but applies to all packages rather than just maps **/
 	//bool bShouldBuildTextureStreamingForAll;
 
+	/** Should the asset registry have been scanned before iterating packages */
+	bool bRequireAssetRegistryLoadedBeforeIteration;
+
 	bool bForceFinishAllCompilationBeforeGC;
 
 	/** only process packages containing materials **/
