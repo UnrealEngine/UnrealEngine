@@ -246,7 +246,7 @@ namespace EpicGames.Perforce
 		{
 			Include = include;
 
-			Match match = Regex.Match(source, @"^(.*)(\*|\.\.\.|%%1)(.*)$");
+			Match match = Regex.Match(source, @"^(.*?)(\*|\.\.\.|%%1)(.*)$");
 			if (match.Success)
 			{
 				string wildcardStr = match.Groups[2].Value;
