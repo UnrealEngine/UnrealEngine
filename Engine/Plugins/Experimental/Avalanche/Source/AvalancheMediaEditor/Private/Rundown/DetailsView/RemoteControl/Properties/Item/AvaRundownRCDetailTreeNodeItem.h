@@ -16,17 +16,12 @@ public:
 		, const TSharedRef<FRemoteControlProperty>& InPropertyEntity
 		, bool bInControlled);
 
-	void Initialize(TSharedPtr<IDetailTreeNode> InDetailTreeNode);
+	void Initialize(TSharedRef<IDetailTreeNode> InDetailTreeNode);
 
 	//~ Begin FAvaRundownRCFieldItem
-	virtual TSharedPtr<SWidget> GetNameWidget() const override;
-	virtual TSharedPtr<SWidget> GetValueWidget() const override;
+	virtual void RefreshChildren() override;
 	//~ End FAvaRundownRCFieldItem
 
 private:
-	void RefreshChildren();
-
 	TSharedPtr<IDetailTreeNode> DetailTreeNode;
-
-	FNodeWidgets NodeWidgets;
 };

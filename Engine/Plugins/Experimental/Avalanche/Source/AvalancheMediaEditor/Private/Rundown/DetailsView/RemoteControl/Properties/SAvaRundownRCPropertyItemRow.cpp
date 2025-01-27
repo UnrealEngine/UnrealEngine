@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAvaRundownRCPropertyItemRow.h"
-#include "AvaRundownPageRemoteControlWidgetUtils.h"
 #include "GameFramework/Actor.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
@@ -38,15 +37,12 @@ TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::GenerateWidgetForColumn(const 
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.VAlign(VAlign_Fill)
 				[
 					SNew(SExpanderArrow, SharedThis(this))
 					.IndentAmount(12)
 					.ShouldDrawWires(true)
 				]
 				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
 				[
 					CreateName()
 				];
@@ -54,6 +50,7 @@ TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::GenerateWidgetForColumn(const 
 		else if (InColumnName == SAvaRundownPageRemoteControlProps::ValueColumnName)
 		{
 			return SAssignNew(ValueContainer, SBox)
+				.MinDesiredHeight(26.f)
 				[
 					CreateValue()
 				];
@@ -99,21 +96,22 @@ TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateName()
 		return SNullWidget::NullWidget;
 	}
 
-	TSharedPtr<SWidget> NameWidget = FieldItem->GetNameWidget();
+	const FNodeWidgets& NodeWidgets = FieldItem->GetNodeWidgets();
+
+	TSharedPtr<SWidget> NameWidget = NodeWidgets.NameWidget;
 	if (!NameWidget.IsValid())
 	{
-		if (TSharedPtr<FRemoteControlEntity> Entity = FieldItem->GetEntity())
-		{
-			TSharedPtr<FRemoteControlField> FieldEntity = StaticCastSharedPtr<FRemoteControlField>(Entity);
-			return SNew(STextBlock)
-				.Margin(FMargin(8.f, 2.f, 0.f, 2.f))
-				.Text(FText::FromName(FieldEntity->GetLabel()))
-				.ToolTipText(this, &SAvaRundownRCPropertyItemRow::GetPropertyTooltipText);
-		}
+		return SNullWidget::NullWidget;
 	}
 
 	NameWidget->SetToolTipText(TAttribute<FText>::CreateSP(this, &SAvaRundownRCPropertyItemRow::GetPropertyTooltipText));
-	return NameWidget.ToSharedRef();
+
+	return SNew(SBox)
+		.HAlign(NodeWidgets.NameWidgetLayoutData.HorizontalAlignment)
+		.VAlign(NodeWidgets.NameWidgetLayoutData.VerticalAlignment)
+		[
+			NameWidget.ToSharedRef()
+		];
 }
 
 TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateValue()
@@ -124,22 +122,24 @@ TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateValue()
 		return SNullWidget::NullWidget;
 	}
 
-	TSharedPtr<SWidget> ValueWidget = FieldItem->GetValueWidget();
-	if (!ValueWidget.IsValid())
+	const FNodeWidgets& NodeWidgets = FieldItem->GetNodeWidgets();
+	if (!NodeWidgets.ValueWidget.IsValid())
 	{
 		return SNullWidget::NullWidget;
 	}
 
+	TSharedRef<SHorizontalBox> ValueRow = SNew(SHorizontalBox);
+
+	ValueRow->AddSlot()
+		.HAlign(NodeWidgets.ValueWidgetLayoutData.HorizontalAlignment)
+		.VAlign(NodeWidgets.ValueWidgetLayoutData.VerticalAlignment)
+		[
+			NodeWidgets.ValueWidget.ToSharedRef()
+		];
+
 	if (FieldItem->IsEntityControlled())
 	{
-		ValueWidget->SetEnabled(false);
-		ValueWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			[
-				ValueWidget.ToSharedRef()
-			]
-			+ SHorizontalBox::Slot()
+		ValueRow->AddSlot()
 			.VAlign(EVerticalAlignment::VAlign_Center)
 			.Padding(3.f, 0.f, 0.f, 0.f)
 			[
@@ -148,7 +148,7 @@ TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateValue()
 			];
 	}
 
-	return ValueWidget.ToSharedRef();
+	return ValueRow;
 }
 
 FText SAvaRundownRCPropertyItemRow::GetPropertyTooltipText() const

@@ -56,7 +56,7 @@ public:
 				OngoingPropertyChanges.Add(InPropertyThatChanged);
 				RundownEditor->BeginModify();
 			}
-		
+
 			// Apply change to page immediately to capture it in the transaction.
 			Panel->OnPostPropertyChanged(InPropertyThatChanged);
 
@@ -213,7 +213,6 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 		};
 
 		TArray<FAvaPropertyDetails> NewItems;
-		int32 TotalNumExposedEntities = 0;
 
 		for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedInstances)
 		{
@@ -222,10 +221,12 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 			{
 				continue;
 			}
-			
+
 			const TArray<TWeakPtr<FRemoteControlEntity>> ExposedEntities = RemoteControlPreset->GetExposedEntities<FRemoteControlEntity>();
-			NewItems.Reserve(TotalNumExposedEntities += ExposedEntities.Num());
-			
+
+			TArray<FAvaPropertyDetails> ItemsToAdd;
+			ItemsToAdd.Reserve(ExposedEntities.Num());
+
 			for (const TWeakPtr<FRemoteControlEntity>& EntityWeakPtr : ExposedEntities)
 			{
 				const TSharedPtr<FRemoteControlEntity> Entity = EntityWeakPtr.Pin();
@@ -244,7 +245,7 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 
 				if (FieldEntity->FieldType == EExposedFieldType::Function)
 				{
-					NewItems.Add({ FieldEntity, false });
+					ItemsToAdd.Add({ FieldEntity, false });
 				}
 				else if (FieldEntity->FieldType == EExposedFieldType::Property)
 				{
@@ -288,9 +289,22 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 					}
 
 					const bool bEntityControlled = ManagedInstance->GetDefaultRemoteControlValues().EntitiesControlledByController.Contains(FieldEntity->GetId());
-					NewItems.Add({ FieldEntity, bEntityControlled });
+					ItemsToAdd.Add({ FieldEntity, bEntityControlled });
 				}
 			}
+
+			const TArray<FGuid>& DefaultGroupOrder = RemoteControlPreset->Layout.GetDefaultGroupOrder();
+
+			// Before adding to new Items, sort the entities based on the Default Group Order.
+			ItemsToAdd.Sort(
+				[&DefaultGroupOrder](const FAvaPropertyDetails& InLeftItem, const FAvaPropertyDetails& InRightItem)
+				{
+					const int32 LeftIndex = DefaultGroupOrder.IndexOfByKey(InLeftItem.Entity->GetId());
+					const int32 RightIndex = DefaultGroupOrder.IndexOfByKey(InRightItem.Entity->GetId());
+					return LeftIndex < RightIndex;
+				});
+
+			NewItems.Append(MoveTemp(ItemsToAdd));
 		}
 
 		FieldContainer->RebuildList();
@@ -344,6 +358,20 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 	}
 }
 
+void SAvaRundownPageRemoteControlProps::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	// This tick happens before Tree View tick
+	// Ensure all the items have their hierarchies up-to-date prior to Tree Refresh
+	if (bRefreshRequested)
+	{
+		for (const TSharedPtr<FAvaRundownRCFieldItem>& FieldItem : FieldItems)
+		{
+			FieldItem->RefreshChildren();
+		}
+		bRefreshRequested = false;
+	}
+}
+
 // Remarks:
 // This is called by URemoteControlPreset::OnEndFrame() as a result of an entity being modified.
 // However, it doesn't seem to be called (or not always) if the entity is modified by a controller action. 
@@ -362,6 +390,8 @@ void SAvaRundownPageRemoteControlProps::OnRemoteControlExposedPropertiesModified
 			RundownEditor->MarkAsModified();
 		}
 	}
+
+	RequestRefresh();
 }
 
 void SAvaRundownPageRemoteControlProps::OnRemoteControlControllerModified(URemoteControlPreset* InPreset, const TSet<FGuid>& InModifiedControllerIds)
@@ -385,6 +415,8 @@ void SAvaRundownPageRemoteControlProps::OnRemoteControlControllerModified(URemot
 	// It seems OnPropertyChangedDelegate (OnExposedPropertiesModified()) is not called when properties are
 	// changed by controllers. Ensure the values are saved by calling our handler directly.
 	OnRemoteControlExposedPropertiesModified(InPreset, EntityIds);
+
+	RequestRefresh();
 }
 
 void SAvaRundownPageRemoteControlProps::OnPostPropertyChanged(FProperty* InPropertyThatChanged)
@@ -406,6 +438,17 @@ void SAvaRundownPageRemoteControlProps::OnPostPropertyChanged(FProperty* InPrope
 			}
 		}
 	}
+
+	RequestRefresh();
+}
+
+void SAvaRundownPageRemoteControlProps::RequestRefresh()
+{
+	if (FieldContainer.IsValid())
+	{
+		FieldContainer->RequestTreeRefresh();
+	}
+	bRefreshRequested = true;
 }
 
 void SAvaRundownPageRemoteControlProps::BindRemoteControlDelegates(URemoteControlPreset* InPreset)
@@ -556,17 +599,18 @@ TSharedPtr<FAvaRundownPageRCPropsNotifyHook> SAvaRundownPageRemoteControlProps::
 	return NotifyHook;
 }
 
-TSharedRef<IPropertyRowGenerator> SAvaRundownPageRemoteControlProps::FindOrAddGenerator(UObject* InObject)
+FAvaRundownPageRCObject& SAvaRundownPageRemoteControlProps::FindOrAddPageRCObject(UObject* InObject)
 {
-	TSharedPtr<IPropertyRowGenerator>& Generator = ObjectGeneratorMap.FindOrAdd(InObject);
-	if (!Generator.IsValid())
+	bool bIsAlreadyInSet;
+	FAvaRundownPageRCObject& PageRCObject = PageRCObjectMap.FindOrAdd(FAvaRundownPageRCObject(InObject), &bIsAlreadyInSet);
+
+	// Initialize if new element in set
+	if (!bIsAlreadyInSet)
 	{
-		FPropertyRowGeneratorArgs Args;
-		Args.NotifyHook = NotifyHook.Get();
-		Generator = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(Args);
-		Generator->SetObjects({ InObject });
+		PageRCObject.Initialize(NotifyHook.Get());
 	}
-	return Generator.ToSharedRef();
+
+	return PageRCObject;
 }
 
 TSharedPtr<SWidget> SAvaRundownPageRemoteControlProps::GetContextMenuContent()

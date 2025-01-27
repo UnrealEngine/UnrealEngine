@@ -5,18 +5,37 @@
 #include "ScopedTransaction.h"
 #include "UObject/Script.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "AvaRundownRCFunctionItem"
 
-TSharedPtr<SWidget> FAvaRundownRCFunctionItem::GetValueWidget() const
+TSharedPtr<FAvaRundownRCFunctionItem> FAvaRundownRCFunctionItem::CreateItem(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel
+	, const TSharedRef<FRemoteControlFunction>& InFunctionEntity
+	, bool bInControlled)
 {
-	return SNew(SButton)
-		.VAlign(VAlign_Center)
-		.OnClicked(this, &FAvaRundownRCFunctionItem::OnFunctionButtonClicked)
+	TSharedRef<FAvaRundownRCFunctionItem> FunctionItem = MakeShared<FAvaRundownRCFunctionItem>();
+	FunctionItem->EntityOwnerWeak = InFunctionEntity;
+	FunctionItem->bEntityControlled = bInControlled;
+	FunctionItem->Initialize();
+	return FunctionItem;
+}
+
+void FAvaRundownRCFunctionItem::Initialize()
+{
+	NodeWidgets.NameWidgetLayoutData.VerticalAlignment = VAlign_Center;
+	NodeWidgets.ValueWidgetLayoutData.HorizontalAlignment = HAlign_Left;
+
+	NodeWidgets.ValueWidget = SNew(SBox)
+		.Padding(0.f, 3.f)
 		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("CallFunctionLabel", "Call Function"))
+			SNew(SButton)
+			.VAlign(VAlign_Center)
+			.OnClicked(this, &FAvaRundownRCFunctionItem::OnFunctionButtonClicked)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("CallFunctionLabel", "Call Function"))
+			]
 		];
 }
 

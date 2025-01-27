@@ -19,36 +19,30 @@ TSharedPtr<FAvaRundownRCFieldItem> FAvaRundownRCFieldItem::CreateItem(const TSha
 
 	if (FieldEntity->FieldType == EExposedFieldType::Function)
 	{
-		TSharedRef<FAvaRundownRCFunctionItem> FunctionItem = MakeShared<FAvaRundownRCFunctionItem>();
-		FunctionItem->EntityOwnerWeak = FieldEntity;
-		FunctionItem->bEntityControlled = bInControlled;
-		return FunctionItem;
+		return FAvaRundownRCFunctionItem::CreateItem(InPropertyPanel
+			, StaticCastSharedRef<FRemoteControlFunction>(InEntity)
+			, bInControlled);
 	}
 
 	if (FieldEntity->FieldType == EExposedFieldType::Property)
 	{
-		TSharedPtr<FAvaRundownRCDetailTreeNodeItem> DetailTreeNodeItem = FAvaRundownRCDetailTreeNodeItem::CreateItem(InPropertyPanel
+		return FAvaRundownRCDetailTreeNodeItem::CreateItem(InPropertyPanel
 			, StaticCastSharedRef<FRemoteControlProperty>(InEntity)
 			, bInControlled);
-
-		// Reset Name Widget so that it defaults to the entity widget
-		if (DetailTreeNodeItem.IsValid())
-		{
-			DetailTreeNodeItem->NodeWidgets.NameWidget.Reset();
-		}
-
-		return DetailTreeNodeItem;
 	}
 
 	return nullptr;
+}
+
+FAvaRundownRCFieldItem::FAvaRundownRCFieldItem()
+{
+	NodeWidgets.NameWidgetLayoutData.HorizontalAlignment = HAlign_Fill;
+	NodeWidgets.NameWidgetLayoutData.VerticalAlignment = VAlign_Fill;
+	NodeWidgets.ValueWidgetLayoutData.HorizontalAlignment = HAlign_Fill;
+	NodeWidgets.ValueWidgetLayoutData.VerticalAlignment = VAlign_Fill;
 }
 
 TSharedRef<ITableRow> FAvaRundownRCFieldItem::CreateWidget(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel, const TSharedRef<STableViewBase>& InOwnerTable)
 {
 	return SNew(SAvaRundownRCPropertyItemRow, InPropertyPanel, InOwnerTable, SharedThis(this));
-}
-
-TSharedPtr<SWidget> FAvaRundownRCFieldItem::GetNameWidget() const
-{
-	return nullptr;
 }

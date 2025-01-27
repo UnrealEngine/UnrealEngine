@@ -4,15 +4,18 @@
 
 #include "AvaRundownRCFieldItem.h"
 
+struct FRemoteControlFunction;
 class FReply;
 
 class FAvaRundownRCFunctionItem : public FAvaRundownRCFieldItem
 {
 public:
-	//~ Begin FAvaRundownRCFieldItem
-	virtual TSharedPtr<SWidget> GetValueWidget() const override;
-	//~ End FAvaRundownRCFieldItem
+	static TSharedPtr<FAvaRundownRCFunctionItem> CreateItem(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel
+		, const TSharedRef<FRemoteControlFunction>& InFunctionEntity
+		, bool bInControlled);
 
 private:
+	void Initialize();
+
 	FReply OnFunctionButtonClicked() const;
 };

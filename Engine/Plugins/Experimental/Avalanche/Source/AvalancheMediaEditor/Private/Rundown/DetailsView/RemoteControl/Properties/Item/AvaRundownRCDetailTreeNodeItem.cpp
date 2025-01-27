@@ -1,24 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaRundownRCDetailTreeNodeItem.h"
-#include "IPropertyRowGenerator.h"
+#include "DetailLayoutBuilder.h"
 #include "IRemoteControlPropertyHandle.h"
 #include "RemoteControlField.h"
-#include "Rundown/DetailsView/RemoteControl/Properties/AvaRundownPageRemoteControlWidgetUtils.h"
+#include "Rundown/DetailsView/RemoteControl/Properties/AvaRundownPageRCObject.h"
 #include "Rundown/DetailsView/RemoteControl/Properties/SAvaRundownPageRemoteControlProps.h"
 
 TSharedPtr<FAvaRundownRCDetailTreeNodeItem> FAvaRundownRCDetailTreeNodeItem::CreateItem(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel
 	, const TSharedRef<FRemoteControlProperty>& InPropertyEntity
 	, bool bInControlled)
 {
-	TSharedPtr<IRemoteControlPropertyHandle> PropertyHandle = InPropertyEntity->GetPropertyHandle();
-	if (!PropertyHandle.IsValid())
+	TArray<UObject*> Objects = InPropertyEntity->GetBoundObjects();
+	if (Objects.IsEmpty())
 	{
 		return nullptr;
 	}
 
-	TArray<UObject*> Objects = InPropertyEntity->GetBoundObjects();
-	if (Objects.IsEmpty())
+	FAvaRundownPageRCObject& PageRCObject = InPropertyPanel->FindOrAddPageRCObject(Objects[0]);
+
+	TSharedPtr<IDetailTreeNode> PropertyNode = PageRCObject.FindTreeNode(InPropertyEntity->FieldPathInfo);
+	if (!PropertyNode.IsValid())
 	{
 		return nullptr;
 	}
@@ -26,39 +28,21 @@ TSharedPtr<FAvaRundownRCDetailTreeNodeItem> FAvaRundownRCDetailTreeNodeItem::Cre
 	TSharedRef<FAvaRundownRCDetailTreeNodeItem> PropertyItem = MakeShared<FAvaRundownRCDetailTreeNodeItem>();
 	PropertyItem->EntityOwnerWeak = InPropertyEntity;
 	PropertyItem->bEntityControlled = bInControlled;
+	PropertyItem->Initialize(PropertyNode.ToSharedRef());
 
-	TSharedRef<IPropertyRowGenerator> Generator = InPropertyPanel->FindOrAddGenerator(Objects[0]);
+	PropertyItem->NodeWidgets.NameWidget = SNew(STextBlock)
+		.Margin(FMargin(8.f, 2.f, 0.f, 2.f))
+		.Text(FText::FromName(InPropertyEntity->GetLabel()))
+		.Font(IDetailLayoutBuilder::GetDetailFont());
 
-	TSharedPtr<IDetailTreeNode> Node = FAvaRundownPageRemoteControlWidgetUtils::FindNode(Generator->GetRootTreeNodes()
-		, PropertyHandle->GetProperty()
-		, FAvaRundownPageRemoteControlWidgetUtils::EFindNodeMethod::Path);
-
-	PropertyItem->Initialize(Node);
 	return PropertyItem;
 }
 
-void FAvaRundownRCDetailTreeNodeItem::Initialize(TSharedPtr<IDetailTreeNode> InDetailTreeNode)
+void FAvaRundownRCDetailTreeNodeItem::Initialize(TSharedRef<IDetailTreeNode> InDetailTreeNode)
 {
 	DetailTreeNode = InDetailTreeNode;
-
-	if (DetailTreeNode.IsValid())
-	{
-		NodeWidgets = DetailTreeNode->CreateNodeWidgets();
-	}
-
+	NodeWidgets = InDetailTreeNode->CreateNodeWidgets();
 	RefreshChildren();
-}
-
-TSharedPtr<SWidget> FAvaRundownRCDetailTreeNodeItem::GetNameWidget() const
-{
-	return NodeWidgets.NameWidget;
-}
-
-TSharedPtr<SWidget> FAvaRundownRCDetailTreeNodeItem::GetValueWidget() const
-{
-	return NodeWidgets.WholeRowWidget.IsValid()
-		? NodeWidgets.WholeRowWidget
-		: NodeWidgets.ValueWidget;
 }
 
 void FAvaRundownRCDetailTreeNodeItem::RefreshChildren()

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IDetailTreeNode.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
@@ -18,6 +19,8 @@ public:
 		, const TSharedRef<FRemoteControlEntity>& InEntity
 		, bool bInControlled);
 
+	FAvaRundownRCFieldItem();
+
 	virtual ~FAvaRundownRCFieldItem() = default;
 
 	TSharedPtr<FRemoteControlEntity> GetEntity() const
@@ -30,6 +33,8 @@ public:
 		return bEntityControlled;
 	}
 
+	virtual void RefreshChildren() {}
+
 	TConstArrayView<TSharedPtr<FAvaRundownRCFieldItem>> GetChildren() const
 	{
 		return Children;
@@ -37,9 +42,10 @@ public:
 
 	TSharedRef<ITableRow> CreateWidget(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel, const TSharedRef<STableViewBase>& InOwnerTable);
 
-	virtual TSharedPtr<SWidget> GetNameWidget() const;
-
-	virtual TSharedPtr<SWidget> GetValueWidget() const = 0;
+	const FNodeWidgets& GetNodeWidgets() const
+	{
+		return NodeWidgets;
+	}
 
 protected:
 	TWeakPtr<FRemoteControlEntity> EntityOwnerWeak;
@@ -47,4 +53,6 @@ protected:
 	bool bEntityControlled = false;
 
 	TArray<TSharedPtr<FAvaRundownRCFieldItem>> Children;
+
+	FNodeWidgets NodeWidgets;
 };
