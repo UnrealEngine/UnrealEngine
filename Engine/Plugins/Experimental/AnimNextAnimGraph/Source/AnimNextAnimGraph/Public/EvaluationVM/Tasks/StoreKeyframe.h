@@ -44,3 +44,19 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextStoreKeyframeTransformsTask : public FAnim
 
 	UE::AnimNext::FTransformArraySoAHeap* Dest = nullptr;
 };
+
+/*
+ * Duplicates the pose on top of the stack and pushes it as new top
+ */
+USTRUCT()
+struct ANIMNEXTANIMGRAPH_API FAnimNextDuplicateTopKeyframeTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextDuplicateTopKeyframeTask)
+
+	static FAnimNextDuplicateTopKeyframeTask Make();
+
+	// Task entry point
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+};

@@ -5,12 +5,22 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
+#include "Animation/InputScaleBias.h"
 
 FAnimNextBlendTwoKeyframesTask FAnimNextBlendTwoKeyframesTask::Make(float InterpolationAlpha)
 {
 	FAnimNextBlendTwoKeyframesTask Task;
 	Task.InterpolationAlpha = InterpolationAlpha;
 
+	return Task;
+}
+
+FAnimNextBlendTwoKeyframesTask FAnimNextBlendTwoKeyframesTask::Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn)
+{
+	FAnimNextBlendTwoKeyframesTask Task;
+	Task.AlphaSourceCurveName = AlphaSourceCurveName;
+	Task.AlphaCurveInputIndex = AlphaCurveInputIndex;
+	Task.InputScaleBiasClampFn = MoveTemp(InputScaleBiasClampFn);
 	return Task;
 }
 
@@ -35,39 +45,73 @@ void FAnimNextBlendTwoKeyframesTask::Execute(UE::AnimNext::FEvaluationVM& VM) co
 		return;
 	}
 
-	const float Alpha = FMath::Clamp(InterpolationAlpha, 0.0f, 1.0f);
-	const float WeightOfPoseA = 1.0f - Alpha;
-	const float WeightOfPoseB = Alpha;
+	const float WeightOfPoseB = GetInterpolationAlpha(KeyframeA.Get(), KeyframeB.Get());
 
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	if (!FAnimWeight::IsRelevant(WeightOfPoseB))
 	{
-		check(KeyframeA->Pose.GetNumBones() == KeyframeB->Pose.GetNumBones());
-
-		const FTransformArrayView KeyframeBTransformsView = KeyframeB->Pose.LocalTransforms.GetView();
-
-		BlendOverwriteWithScale(KeyframeBTransformsView, KeyframeB->Pose.LocalTransforms.GetConstView(), WeightOfPoseB);
-		BlendAddWithScale(KeyframeBTransformsView, KeyframeA->Pose.LocalTransforms.GetConstView(), WeightOfPoseA);
-
-		// Ensure that all of the resulting rotations are normalized
-		NormalizeRotations(KeyframeBTransformsView);
+		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeA));
 	}
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+	else if (FAnimWeight::IsFullWeight(WeightOfPoseB))
 	{
-		// Curves cannot blend in place
-		FBlendedCurve Result;
-		Result.Lerp(KeyframeA->Curves, KeyframeB->Curves, WeightOfPoseB);
-
-		KeyframeB->Curves = MoveTemp(Result);
+		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
 	}
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+	else
 	{
-		UE::Anim::Attributes::BlendAttributes({ KeyframeA->Attributes, KeyframeB->Attributes }, { WeightOfPoseA, WeightOfPoseB }, { 0, 1 }, KeyframeB->Attributes);
-	}
+		const float WeightOfPoseA = 1.0f - WeightOfPoseB;
 
-	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+		{
+			check(KeyframeA->Pose.GetNumBones() == KeyframeB->Pose.GetNumBones());
+
+			const FTransformArrayView KeyframeBTransformsView = KeyframeB->Pose.LocalTransforms.GetView();
+
+			BlendOverwriteWithScale(KeyframeBTransformsView, KeyframeB->Pose.LocalTransforms.GetConstView(), WeightOfPoseB);
+			BlendAddWithScale(KeyframeBTransformsView, KeyframeA->Pose.LocalTransforms.GetConstView(), WeightOfPoseA);
+
+			// Ensure that all of the resulting rotations are normalized
+			NormalizeRotations(KeyframeBTransformsView);
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+		{
+			// Curves cannot blend in place
+			FBlendedCurve Result;
+			Result.Lerp(KeyframeA->Curves, KeyframeB->Curves, WeightOfPoseB);
+
+			KeyframeB->Curves = MoveTemp(Result);
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+		{
+			UE::Anim::Attributes::BlendAttributes({ KeyframeA->Attributes, KeyframeB->Attributes }, { WeightOfPoseA, WeightOfPoseB }, { 0, 1 }, KeyframeB->Attributes);
+		}
+
+		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
+	}
 }
+
+float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const
+{
+	float Alpha = InterpolationAlpha;
+
+	if (AlphaSourceCurveName != NAME_None && AlphaCurveInputIndex != INDEX_NONE)
+	{
+		if (ensure(KeyframeA != nullptr && KeyframeB != nullptr))
+		{
+			const FBlendedCurve& Curves = AlphaCurveInputIndex == 0 ? KeyframeA->Curves : KeyframeB->Curves;
+			Alpha = Curves.Get(AlphaSourceCurveName); // if the curve does not exist, it returns 0.f
+
+			if (InputScaleBiasClampFn.IsSet())
+			{
+				Alpha = InputScaleBiasClampFn(Alpha);
+			}
+		}
+	}
+
+	return FMath::Clamp(Alpha, 0.0f, 1.0f);
+}
+
+// --- FAnimNextBlendOverwriteKeyframeWithScaleTask ---
 
 FAnimNextBlendOverwriteKeyframeWithScaleTask FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(float ScaleFactor)
 {
@@ -109,6 +153,8 @@ void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::AnimNext::FEvalua
 
 	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
 }
+
+// --- FAnimNextBlendAddKeyframeWithScaleTask  ---
 
 FAnimNextBlendAddKeyframeWithScaleTask FAnimNextBlendAddKeyframeWithScaleTask::Make(float ScaleFactor)
 {

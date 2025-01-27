@@ -7,6 +7,13 @@
 
 #include "BlendKeyframes.generated.h"
 
+struct FInputScaleBiasClamp;
+
+namespace UE::AnimNext
+{
+	struct FKeyframeState;
+}
+
 /*
  * Blend Two Keyframes Task
  *
@@ -26,6 +33,7 @@
  * In order to blend more than two keyframes together, simply add more FAnimNextBlendAddKeyframeWithScaleTask
  * tasks each with its corresponding weight before normalizing rotations.
  */
+
 USTRUCT()
 struct ANIMNEXTANIMGRAPH_API FAnimNextBlendTwoKeyframesTask : public FAnimNextEvaluationTask
 {
@@ -34,13 +42,25 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendTwoKeyframesTask : public FAnimNextEv
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendTwoKeyframesTask)
 
 	static FAnimNextBlendTwoKeyframesTask Make(float InterpolationAlpha);
+	static FAnimNextBlendTwoKeyframesTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
+	
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
+	// Compute the current alpha value for curves or return the interpolation alpha otherwise
+	float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
+
 	// The interpolation alpha between the two input keyframes
 	UPROPERTY()
 	float InterpolationAlpha = 0.0f;
+
+	// The curve to evaluate and extract the interpolation alpha between the two input keyframes
+	FName AlphaSourceCurveName = NAME_None;
+
+	int8 AlphaCurveInputIndex = INDEX_NONE;
+
+	TFunction<float(float)> InputScaleBiasClampFn = nullptr;
 };
 
 /*

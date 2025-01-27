@@ -39,3 +39,37 @@ void FAnimNextStoreKeyframeTransformsTask::Execute(UE::AnimNext::FEvaluationVM& 
 		}
 	}
 }
+
+// --- FAnimNextDuplicateTopKeyframeTask  ---
+
+FAnimNextDuplicateTopKeyframeTask FAnimNextDuplicateTopKeyframeTask::Make()
+{
+	FAnimNextDuplicateTopKeyframeTask Task;
+	return Task;
+}
+
+// Task entry point
+void FAnimNextDuplicateTopKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+{
+	using namespace UE::AnimNext;
+
+	TUniquePtr<FKeyframeState> KeyframeOut;
+
+	// Try to get a Keyframe from the stack without consuming it
+	// If there is a Keyframe, create a copy
+	if (const TUniquePtr<FKeyframeState>* KeyframeIn = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
+	{
+		KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeUninitializedKeyframe(false));
+		KeyframeOut->Pose.CopyFrom((*KeyframeIn)->Pose);
+		KeyframeOut->Curves.CopyFrom((*KeyframeIn)->Curves);
+		KeyframeOut->Attributes.CopyFrom((*KeyframeIn)->Attributes);
+	}
+	else
+	{
+		// If there is no Keyframe, generate a reference key frame
+		KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false));
+	}
+
+	// Push the copy or reference keyframe to the stack
+	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeOut));
+}
