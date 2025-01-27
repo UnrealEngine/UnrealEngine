@@ -8,6 +8,7 @@
 
 class UPropertyAnimatorCoreBase;
 class UPropertyAnimatorCoreComponent;
+enum class EPropertyAnimatorCoreUpdateEvent : uint8;
 
 /** Item representing a property animator item */
 class FAvaPropertyAnimatorEditorOutliner : public FAvaOutlinerObject
@@ -40,7 +41,7 @@ protected:
 	virtual void SetObject_Impl(UObject* InObject) override;
 	//~ End FAvaOutlinerObjectItem
 
-	void OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator) const;
+	void OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InReason) const;
 
 	TWeakObjectPtr<UPropertyAnimatorCoreBase> PropertyAnimator;
 

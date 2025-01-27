@@ -8,6 +8,7 @@
 class UPropertyAnimatorCoreComponent;
 class UPropertyAnimatorCoreBase;
 class UToolMenu;
+enum class EPropertyAnimatorCoreUpdateEvent : uint8;
 
 /** Property Controller customization for operator stack tab */
 UCLASS()
@@ -42,8 +43,8 @@ protected:
 	void FillAnimatorHeaderActionMenu(UToolMenu* InToolMenu);
 	void FillAnimatorContextActionMenu(UToolMenu* InToolMenu) const;
 
-	void OnAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator);
-	void OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator);
+	void OnAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InType);
+	void OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InType);
 
 	/** Create commands for animator */
 	TSharedRef<FUICommandList> CreateAnimatorCommands(FOperatorStackEditorItemPtr InItem);

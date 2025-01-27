@@ -38,7 +38,7 @@ UActorModifierCoreEditorStackCustomization::UActorModifierCoreEditorStackCustomi
 	RegisterCustomizationFor(UActorModifierCoreBase::StaticClass());
 
 	// Modifiers delegates
-	UActorModifierCoreStack::OnModifierAdded().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierUpdated);
+	UActorModifierCoreStack::OnModifierAdded().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierAdded);
 	UActorModifierCoreStack::OnModifierMoved().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierUpdated);
 	UActorModifierCoreStack::OnModifierRemoved().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierRemoved);
 	UActorModifierCoreStack::OnModifierReplaced().AddUObject(this, &UActorModifierCoreEditorStackCustomization::OnModifierUpdated);
@@ -874,19 +874,28 @@ void UActorModifierCoreEditorStackCustomization::ToggleModifierProfilingAction(F
 	}
 }
 
+void UActorModifierCoreEditorStackCustomization::OnModifierAdded(UActorModifierCoreBase* InModifier, EActorModifierCoreEnableReason InReason)
+{
+	if (InReason == EActorModifierCoreEnableReason::User)
+	{
+		OnModifierUpdated(InModifier);
+	}
+}
+
+void UActorModifierCoreEditorStackCustomization::OnModifierRemoved(UActorModifierCoreBase* InModifier, EActorModifierCoreDisableReason InReason)
+{
+	if (InModifier)
+	{
+		RefreshActiveSelection(InModifier->GetRootModifierStack(), /** Force */true);
+	}
+}
+
 void UActorModifierCoreEditorStackCustomization::OnModifierUpdated(UActorModifierCoreBase* InModifier)
 {
 	if (InModifier)
 	{
 		RefreshActiveSelection(InModifier->GetRootModifierStack(), /** Force */false);
-	}
-}
-
-void UActorModifierCoreEditorStackCustomization::OnModifierRemoved(UActorModifierCoreBase* InModifier)
-{
-	if (InModifier)
-	{
-		RefreshActiveSelection(InModifier->GetRootModifierStack(), /** Force */true);
+		FocusCustomization(InModifier->GetRootModifierStack());
 	}
 }
 

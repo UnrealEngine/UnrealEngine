@@ -26,6 +26,15 @@ struct FPropertyAnimatorCoreMetadata
 	FName Category = TEXT("Default");
 };
 
+enum class EPropertyAnimatorCoreUpdateEvent : uint8
+{
+	User,
+	Undo,
+	Load,
+	Duplicate,
+	Destroyed
+};
+
 /** Abstract base class for any Animator, holds a set of linked properties */
 UCLASS(MinimalAPI, Abstract, EditInlineNew, AutoExpandCategories=("Animator"))
 class UPropertyAnimatorCoreBase : public UObject, public IPropertyAnimatorCorePresetable
@@ -41,7 +50,7 @@ public:
 	static constexpr const TCHAR* FrequencyParameterName = TEXT("Frequency");
 	static constexpr const TCHAR* AlphaParameterName = TEXT("Alpha");
 
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAnimatorUpdated, UPropertyAnimatorCoreComponent* /* InComponent */, UPropertyAnimatorCoreBase* /* InAnimator */)
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnimatorUpdated, UPropertyAnimatorCoreComponent* /* InComponent */, UPropertyAnimatorCoreBase* /* InAnimator */, EPropertyAnimatorCoreUpdateEvent /** InType */)
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAnimatorPropertyUpdated, UPropertyAnimatorCoreBase* /* InAnimator */, const FPropertyAnimatorCoreData& /* InProperty */)
 
 	static FOnAnimatorUpdated::RegistrationType& OnPropertyAnimatorAdded()
@@ -279,11 +288,11 @@ protected:
 
 	virtual void OnAnimatorDisplayNameChanged() {}
 
-	PROPERTYANIMATORCORE_API virtual void OnAnimatorAdded();
-	PROPERTYANIMATORCORE_API virtual void OnAnimatorRemoved();
+	PROPERTYANIMATORCORE_API virtual void OnAnimatorAdded(EPropertyAnimatorCoreUpdateEvent InType);
+	PROPERTYANIMATORCORE_API virtual void OnAnimatorRemoved(EPropertyAnimatorCoreUpdateEvent InType);
 
-	PROPERTYANIMATORCORE_API virtual void OnAnimatorEnabled();
-	PROPERTYANIMATORCORE_API virtual void OnAnimatorDisabled();
+	PROPERTYANIMATORCORE_API virtual void OnAnimatorEnabled(EPropertyAnimatorCoreUpdateEvent InType);
+	PROPERTYANIMATORCORE_API virtual void OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEvent InType);
 
 	virtual void OnAnimatorRegistered(FPropertyAnimatorCoreMetadata& InMetadata) {}
 
@@ -327,7 +336,7 @@ private:
 
 	void OnPropertyGroupsChanged();
 
-	void OnAnimatorEnabledChanged();
+	void OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent InType);
 
 	void CleanLinkedProperties();
 

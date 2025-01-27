@@ -12,8 +12,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogActorModifierCoreStack, Log, All);
 
-UActorModifierCoreStack::FOnModifierUpdated UActorModifierCoreStack::OnModifierAddedDelegate;
-UActorModifierCoreStack::FOnModifierUpdated UActorModifierCoreStack::OnModifierRemovedDelegate;
+UActorModifierCoreStack::FOnModifierAdded UActorModifierCoreStack::OnModifierAddedDelegate;
+UActorModifierCoreStack::FOnModifierRemoved UActorModifierCoreStack::OnModifierRemovedDelegate;
 UActorModifierCoreStack::FOnModifierUpdated UActorModifierCoreStack::OnModifierMovedDelegate;
 UActorModifierCoreStack::FOnModifierUpdated UActorModifierCoreStack::OnModifierReplacedDelegate;
 

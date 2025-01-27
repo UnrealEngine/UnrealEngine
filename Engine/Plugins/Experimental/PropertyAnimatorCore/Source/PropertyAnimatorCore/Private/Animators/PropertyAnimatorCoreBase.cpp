@@ -143,7 +143,7 @@ void UPropertyAnimatorCoreBase::PostLoad()
 
 	CleanLinkedProperties();
 
-	OnAnimatorEnabledChanged();
+	OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent::Load);
 }
 
 void UPropertyAnimatorCoreBase::PostEditImport()
@@ -195,7 +195,7 @@ void UPropertyAnimatorCoreBase::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 	if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreBase, bAnimatorEnabled))
 	{
-		OnAnimatorEnabledChanged();
+		OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent::User);
 	}
 	else if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreBase, TimeSourceName)
 		|| MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreBase, bOverrideTimeSource))
@@ -328,7 +328,7 @@ void UPropertyAnimatorCoreBase::SetAnimatorEnabled(bool bInIsEnabled)
 	}
 
 	bAnimatorEnabled = bInIsEnabled;
-	OnAnimatorEnabledChanged();
+	OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent::User);
 }
 
 void UPropertyAnimatorCoreBase::SetOverrideTimeSource(bool bInOverride)
@@ -457,41 +457,46 @@ bool UPropertyAnimatorCoreBase::HasPropertySupport(const FPropertyAnimatorCoreDa
 	return EnumHasAnyFlags(InSupportExpected, GetPropertySupport(InPropertyData));
 }
 
-void UPropertyAnimatorCoreBase::OnAnimatorAdded()
+void UPropertyAnimatorCoreBase::OnAnimatorAdded(EPropertyAnimatorCoreUpdateEvent InType)
 {
-	bOverrideTimeSource = false;
-
-	if (const UPropertyAnimatorCoreSettings* AnimatorSettings = UPropertyAnimatorCoreSettings::Get())
+	if (InType == EPropertyAnimatorCoreUpdateEvent::User)
 	{
-		SetTimeSourceName(AnimatorSettings->GetDefaultTimeSourceName());
+		bOverrideTimeSource = false;
+
+		if (const UPropertyAnimatorCoreSettings* AnimatorSettings = UPropertyAnimatorCoreSettings::Get())
+		{
+			SetTimeSourceName(AnimatorSettings->GetDefaultTimeSourceName());
+		}
 	}
 
-	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(GetAnimatorComponent(), this);
+	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(GetAnimatorComponent(), this, InType);
 }
 
-void UPropertyAnimatorCoreBase::OnAnimatorRemoved()
+void UPropertyAnimatorCoreBase::OnAnimatorRemoved(EPropertyAnimatorCoreUpdateEvent InType)
 {
-	UPropertyAnimatorCoreBase::OnAnimatorRemovedDelegate.Broadcast(GetAnimatorComponent(), this);
+	UPropertyAnimatorCoreBase::OnAnimatorRemovedDelegate.Broadcast(GetAnimatorComponent(), this, InType);
 }
 
-void UPropertyAnimatorCoreBase::OnAnimatorEnabled()
-{
-	UE_LOG(LogPropertyAnimatorCore
-		, Log
-		, TEXT("%s : PropertyAnimator %s (%s) enabled")
-		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
-		, *GetAnimatorDisplayName().ToString()
-		, *GetAnimatorOriginalName().ToString());
-}
-
-void UPropertyAnimatorCoreBase::OnAnimatorDisabled()
+void UPropertyAnimatorCoreBase::OnAnimatorEnabled(EPropertyAnimatorCoreUpdateEvent InType)
 {
 	UE_LOG(LogPropertyAnimatorCore
 		, Log
-		, TEXT("%s : PropertyAnimator %s (%s) disabled")
+		, TEXT("%s : PropertyAnimator %s (%s) enabled %i")
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
-		, *GetAnimatorOriginalName().ToString());
+		, *GetAnimatorOriginalName().ToString()
+		, InType);
+}
+
+void UPropertyAnimatorCoreBase::OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEvent InType)
+{
+	UE_LOG(LogPropertyAnimatorCore
+		, Log
+		, TEXT("%s : PropertyAnimator %s (%s) disabled %i")
+		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
+		, *GetAnimatorDisplayName().ToString()
+		, *GetAnimatorOriginalName().ToString()
+		, InType);
 
 	constexpr bool bForceReset = true;
 	RestoreProperties(bForceReset);
@@ -502,17 +507,17 @@ TSubclassOf<UPropertyAnimatorCoreContext> UPropertyAnimatorCoreBase::GetProperty
 	return UPropertyAnimatorCoreContext::StaticClass();
 }
 
-void UPropertyAnimatorCoreBase::OnAnimatorEnabledChanged()
+void UPropertyAnimatorCoreBase::OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent InType)
 {
 	const UPropertyAnimatorCoreComponent* AnimatorComponent = GetAnimatorComponent();
 
 	if (bAnimatorEnabled && AnimatorComponent->ShouldAnimate())
 	{
-		OnAnimatorEnabled();
+		OnAnimatorEnabled(InType);
 	}
 	else
 	{
-		OnAnimatorDisabled();
+		OnAnimatorDisabled(InType);
 	}
 }
 
@@ -728,7 +733,7 @@ void UPropertyAnimatorCoreBase::SetAnimatorDisplayName(FName InName)
 	AnimatorDisplayName = InName;
 	OnAnimatorDisplayNameChanged();
 
-	OnAnimatorRenamedDelegate.Broadcast(GetAnimatorComponent(), this);
+	OnAnimatorRenamedDelegate.Broadcast(GetAnimatorComponent(), this, EPropertyAnimatorCoreUpdateEvent::User);
 }
 
 TSet<FPropertyAnimatorCoreData> UPropertyAnimatorCoreBase::GetLinkedProperties() const

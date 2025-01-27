@@ -17,6 +17,7 @@
 
 #include "ActorModifierCoreBase.generated.h"
 
+class UActorModifierCoreComponent;
 class UActorModifierCoreSharedObject;
 class UActorModifierCoreStack;
 
@@ -69,6 +70,9 @@ public:
 
 	/** Returns the top root stack this modifier is in */
 	ACTORMODIFIERCORE_API UActorModifierCoreStack* GetRootModifierStack() const;
+
+	/** Returns the modifier this stack is in */
+	UActorModifierCoreComponent* GetModifierComponent() const;
 
 	/** Returns the previous modifier found before this one, will recurse upwards, could return a stack */
 	const UActorModifierCoreBase* GetPreviousModifier() const;

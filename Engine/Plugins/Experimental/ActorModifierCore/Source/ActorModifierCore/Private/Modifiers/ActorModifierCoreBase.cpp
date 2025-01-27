@@ -234,6 +234,11 @@ UActorModifierCoreStack* UActorModifierCoreBase::GetRootModifierStack() const
 	return Cast<UActorModifierCoreStack>(This);
 }
 
+UActorModifierCoreComponent* UActorModifierCoreBase::GetModifierComponent() const
+{
+	return GetTypedOuter<UActorModifierCoreComponent>();
+}
+
 const UActorModifierCoreBase* UActorModifierCoreBase::GetPreviousModifier() const
 {
 	const UActorModifierCoreBase* PreviousNameModifier = nullptr;
@@ -577,7 +582,7 @@ void UActorModifierCoreBase::PostEditUndo()
 
 	// is it an undo remove or undo add operation ?
 	const bool bModifierInStack = ModifierStack && ModifierStack->Modifiers.Contains(this);
-	const bool bStackRegistered = IsModifierStack() && !ModifierStack && ModifiedActor.IsValid();
+	const bool bStackRegistered = IsA<UActorModifierCoreStack>() && !ModifierStack;
 	const bool bModifierValid = bModifierInStack || bStackRegistered;
 
 	if (!bModifierValid)
@@ -805,7 +810,7 @@ void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason I
 
 		MarkModifierDirty(false);
 
-		UActorModifierCoreStack::OnModifierAddedDelegate.Broadcast(this);
+		UActorModifierCoreStack::OnModifierAddedDelegate.Broadcast(this, InReason);
 	}
 }
 
@@ -853,7 +858,7 @@ void UActorModifierCoreBase::UninitializeModifier(EActorModifierCoreDisableReaso
 			}
 		}
 
-		UActorModifierCoreStack::OnModifierRemovedDelegate.Broadcast(this);
+		UActorModifierCoreStack::OnModifierRemovedDelegate.Broadcast(this, InReason);
 	}
 }
 

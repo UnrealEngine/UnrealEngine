@@ -22,7 +22,7 @@ UPropertyAnimatorCoreBase* UPropertyAnimatorCoreComponent::AddAnimator(const UCl
 		PropertyAnimatorsInternal = PropertyAnimators;
 		PropertyAnimators.Add(NewAnimator);
 
-		OnAnimatorsChanged();
+		OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::User);
 	}
 
 	return NewAnimator;
@@ -42,12 +42,12 @@ UPropertyAnimatorCoreBase* UPropertyAnimatorCoreComponent::CloneAnimator(UProper
 	CloneAnimator = Cast<UPropertyAnimatorCoreBase>(StaticDuplicateObjectEx(Parameters));
 
 	// Force current state
-	CloneAnimator->OnAnimatorEnabledChanged();
+	CloneAnimator->OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent::User);
 
 	PropertyAnimatorsInternal = PropertyAnimators;
 	PropertyAnimators.Add(CloneAnimator);
 
-	OnAnimatorsChanged();
+	OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::User);
 
 	return CloneAnimator;
 }
@@ -62,7 +62,7 @@ bool UPropertyAnimatorCoreComponent::RemoveAnimator(UPropertyAnimatorCoreBase* I
 	PropertyAnimatorsInternal = PropertyAnimators;
 	PropertyAnimators.Remove(InAnimator);
 
-	OnAnimatorsChanged();
+	OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::User);
 
 	return true;
 }
@@ -82,7 +82,7 @@ void UPropertyAnimatorCoreComponent::OnAnimatorsSetEnabled(const UWorld* InWorld
 	}
 }
 
-void UPropertyAnimatorCoreComponent::OnAnimatorsChanged()
+void UPropertyAnimatorCoreComponent::OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent InType)
 {
 	const TSet<TObjectPtr<UPropertyAnimatorCoreBase>> AnimatorsSet(PropertyAnimators);
 	const TSet<TObjectPtr<UPropertyAnimatorCoreBase>> AnimatorsInternalSet(PropertyAnimatorsInternal);
@@ -100,7 +100,7 @@ void UPropertyAnimatorCoreComponent::OnAnimatorsChanged()
 #endif
 
 			RemovedAnimator->SetAnimatorEnabled(false);
-			RemovedAnimator->OnAnimatorRemoved();
+			RemovedAnimator->OnAnimatorRemoved(InType);
 		}
 	}
 	for (const TObjectPtr<UPropertyAnimatorCoreBase>& AddedAnimator : AddedAnimators)
@@ -112,15 +112,15 @@ void UPropertyAnimatorCoreComponent::OnAnimatorsChanged()
 #endif
 
 			AddedAnimator->SetAnimatorDisplayName(GetAnimatorName(AddedAnimator));
-			AddedAnimator->OnAnimatorAdded();
+			AddedAnimator->OnAnimatorAdded(InType);
 			AddedAnimator->SetAnimatorEnabled(true);
 		}
 	}
 
-	OnAnimatorsEnabledChanged();
+	OnAnimatorsEnabledChanged(InType);
 }
 
-void UPropertyAnimatorCoreComponent::OnAnimatorsEnabledChanged()
+void UPropertyAnimatorCoreComponent::OnAnimatorsEnabledChanged(EPropertyAnimatorCoreUpdateEvent InType)
 {
 	const bool bEnableAnimators = ShouldAnimate();
 
@@ -143,7 +143,7 @@ void UPropertyAnimatorCoreComponent::OnAnimatorsEnabledChanged()
 			continue;
 		}
 
-		Animator->OnAnimatorEnabledChanged();
+		Animator->OnAnimatorEnabledChanged(InType);
 	}
 
 	SetComponentTickEnabled(bEnableAnimators);
@@ -232,7 +232,22 @@ void UPropertyAnimatorCoreComponent::OnComponentCreated()
 {
 	Super::OnComponentCreated();
 
-	InitAnimatorComponent();
+	if (AActor* OwningActor = GetOwner())
+	{
+		// For spawnable templates, restore and resolve properties owner
+		constexpr bool bForceRestore = true;
+
+		for (const TObjectPtr<UPropertyAnimatorCoreBase>& Animator : PropertyAnimators)
+		{
+			if (Animator)
+			{
+				Animator->RestoreProperties(bForceRestore);
+				Animator->ResolvePropertiesOwner(OwningActor);
+			}
+		}
+	}
+
+	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::User);
 }
 
 UPropertyAnimatorCoreComponent* UPropertyAnimatorCoreComponent::FindOrAdd(AActor* InActor)
@@ -297,7 +312,7 @@ void UPropertyAnimatorCoreComponent::SetAnimatorsEnabled(bool bInEnabled)
 	}
 
 	bAnimatorsEnabled = bInEnabled;
-	OnAnimatorsEnabledChanged();
+	OnAnimatorsEnabledChanged(EPropertyAnimatorCoreUpdateEvent::User);
 }
 
 void UPropertyAnimatorCoreComponent::SetAnimatorsMagnitude(float InMagnitude)
@@ -310,7 +325,7 @@ void UPropertyAnimatorCoreComponent::SetAnimatorsMagnitude(float InMagnitude)
 	}
 
 	AnimatorsMagnitude = InMagnitude;
-	OnAnimatorsEnabledChanged();
+	OnAnimatorsEnabledChanged(EPropertyAnimatorCoreUpdateEvent::User);
 }
 
 void UPropertyAnimatorCoreComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
@@ -320,9 +335,9 @@ void UPropertyAnimatorCoreComponent::OnComponentDestroyed(bool bInDestroyingHier
 	PropertyAnimatorsInternal = PropertyAnimators;
 	PropertyAnimators.Empty();
 
-	OnAnimatorsChanged();
+	OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::Destroyed);
 
-	UPropertyAnimatorCoreBase::OnAnimatorRemovedDelegate.Broadcast(this, nullptr);
+	UPropertyAnimatorCoreBase::OnAnimatorRemovedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::Destroyed);
 }
 
 void UPropertyAnimatorCoreComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction)
@@ -351,6 +366,8 @@ void UPropertyAnimatorCoreComponent::PostLoad()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	OnTimeSourceNameChanged();
+	
+	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::Load);
 }
 
 void UPropertyAnimatorCoreComponent::PostEditImport()
@@ -358,6 +375,8 @@ void UPropertyAnimatorCoreComponent::PostEditImport()
 	Super::PostEditImport();
 
 	OnTimeSourceNameChanged();
+
+	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::Duplicate);
 }
 
 void UPropertyAnimatorCoreComponent::PostDuplicate(EDuplicateMode::Type InMode)
@@ -365,6 +384,8 @@ void UPropertyAnimatorCoreComponent::PostDuplicate(EDuplicateMode::Type InMode)
 	Super::PostDuplicate(InMode);
 
 	OnTimeSourceNameChanged();
+
+	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::Duplicate);
 }
 
 #if WITH_EDITOR
@@ -391,10 +412,10 @@ void UPropertyAnimatorCoreComponent::PostEditUndo()
 
 	if (!bRegistered && IsValid(this))
 	{
-		UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr);
+		UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::Undo);
 	}
 
-	OnAnimatorsChanged();
+	OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::Undo);
 }
 
 void UPropertyAnimatorCoreComponent::PreEditChange(FProperty* PropertyAboutToChange)
@@ -418,11 +439,11 @@ void UPropertyAnimatorCoreComponent::PostEditChangeProperty(FPropertyChangedEven
 	if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreComponent, bAnimatorsEnabled)
 		|| MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreComponent, AnimatorsMagnitude))
 	{
-		OnAnimatorsEnabledChanged();
+		OnAnimatorsEnabledChanged(EPropertyAnimatorCoreUpdateEvent::User);
 	}
 	else if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreComponent, PropertyAnimators))
 	{
-		OnAnimatorsChanged();
+		OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::User);
 	}
 	else if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreComponent, AnimatorsTimeSourceName))
 	{
@@ -435,7 +456,7 @@ void UPropertyAnimatorCoreComponent::SetAnimators(const TArray<TObjectPtr<UPrope
 {
 	PropertyAnimatorsInternal = PropertyAnimators;
 	PropertyAnimators = InAnimators;
-	OnAnimatorsChanged();
+	OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent::User);
 }
 
 void UPropertyAnimatorCoreComponent::SetAnimatorsTimeSourceName(FName InTimeSourceName)
@@ -534,26 +555,6 @@ bool UPropertyAnimatorCoreComponent::EvaluateAnimators()
 	}
 
 	return true;
-}
-
-void UPropertyAnimatorCoreComponent::InitAnimatorComponent()
-{
-	if (AActor* OwningActor = GetOwner())
-	{
-		// For spawnable templates, restore and resolve properties owner
-		constexpr bool bForceRestore = true;
-
-		for (const TObjectPtr<UPropertyAnimatorCoreBase>& Animator : PropertyAnimators)
-		{
-			if (Animator)
-			{
-				Animator->RestoreProperties(bForceRestore);
-				Animator->ResolvePropertiesOwner(OwningActor);
-			}
-		}
-	}
-
-	UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr);
 }
 
 TArray<FName> UPropertyAnimatorCoreComponent::GetTimeSourceNames() const

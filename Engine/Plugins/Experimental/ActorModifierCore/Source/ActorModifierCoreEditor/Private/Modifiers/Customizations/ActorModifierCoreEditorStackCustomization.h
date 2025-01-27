@@ -5,10 +5,12 @@
 #include "Customizations/OperatorStackEditorStackCustomization.h"
 #include "ActorModifierCoreEditorStackCustomization.generated.h"
 
-enum class EItemDropZone;
 class UActorModifierCoreStack;
 class UActorModifierCoreBase;
 class UToolMenu;
+enum class EActorModifierCoreDisableReason : uint8;
+enum class EActorModifierCoreEnableReason : uint8;
+enum class EItemDropZone;
 
 /** Struct used for copy pasting modifiers in clipboard */
 USTRUCT()
@@ -75,8 +77,9 @@ protected:
 	bool IsModifierProfiling(FOperatorStackEditorItemPtr InItem) const;
 	void ToggleModifierProfilingAction(FOperatorStackEditorItemPtr InItem) const;
 
+	void OnModifierAdded(UActorModifierCoreBase* InModifier, EActorModifierCoreEnableReason InReason);
+	void OnModifierRemoved(UActorModifierCoreBase* InModifier, EActorModifierCoreDisableReason InReason);
 	void OnModifierUpdated(UActorModifierCoreBase* InModifier);
-	void OnModifierRemoved(UActorModifierCoreBase* InModifier);
 
 	TSharedRef<FUICommandList> CreateModifierCommands(FOperatorStackEditorItemPtr InItem);
 

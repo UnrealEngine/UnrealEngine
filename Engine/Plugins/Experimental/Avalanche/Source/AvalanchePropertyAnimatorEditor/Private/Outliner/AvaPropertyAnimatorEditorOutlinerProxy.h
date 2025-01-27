@@ -7,6 +7,7 @@
 
 class UPropertyAnimatorCoreBase;
 class UPropertyAnimatorCoreComponent;
+enum class EPropertyAnimatorCoreUpdateEvent : uint8;
 
 /** Creates property animator based on all the item found in the component of an Actor */
 class FAvaPropertyAnimatorEditorOutlinerProxy : public FAvaOutlinerItemProxy
@@ -37,7 +38,7 @@ protected:
 	void BindDelegates();
 	void UnbindDelegates();
 
-	void OnPropertyAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator);
+	void OnPropertyAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InReason);
 
 	FSlateIcon ItemIcon;
 };

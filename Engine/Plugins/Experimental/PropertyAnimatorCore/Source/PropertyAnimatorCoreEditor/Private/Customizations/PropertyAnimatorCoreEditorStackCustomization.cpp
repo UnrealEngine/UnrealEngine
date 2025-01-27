@@ -527,15 +527,20 @@ void UPropertyAnimatorCoreEditorStackCustomization::FillAnimatorContextActionMen
 	InToolMenu->AddMenuEntry(RemoveAnimatorMenuEntry.Name, RemoveAnimatorMenuEntry);
 }
 
-void UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator)
+void UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorUpdated(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InType)
 {
 	if (InComponent)
 	{
 		RefreshActiveSelection(InComponent, /** Force */false);
+
+		if (InAnimator && InType == EPropertyAnimatorCoreUpdateEvent::User)
+		{
+			FocusCustomization(InComponent);
+		}
 	}
 }
 
-void UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator)
+void UPropertyAnimatorCoreEditorStackCustomization::OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InType)
 {
 	if (InComponent)
 	{

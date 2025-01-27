@@ -8,6 +8,8 @@
 class AActor;
 class UActorModifierCoreBase;
 class UActorModifierCoreStack;
+enum class EActorModifierCoreDisableReason : uint8;
+enum class EActorModifierCoreEnableReason : uint8;
 
 /** Creates Modifier Items based on all the Modifiers found in the Root Stack of an Actor */
 class AVALANCHEMODIFIERSEDITOR_API FAvaOutlinerModifierProxy : public FAvaOutlinerItemProxy
@@ -40,7 +42,9 @@ protected:
 	void BindDelegates();
 	void UnbindDelegates();
 
-	void OnModifierStackUpdated(UActorModifierCoreBase* ItemChanged);
+	void OnModifierAdded(UActorModifierCoreBase* InItemChanged, EActorModifierCoreEnableReason InReason);
+	void OnModifierRemoved(UActorModifierCoreBase* InItemChanged, EActorModifierCoreDisableReason InReason);
+	void OnModifierUpdated(UActorModifierCoreBase* ItemChanged);
 
 	FSlateIcon ModifierIcon;
 };

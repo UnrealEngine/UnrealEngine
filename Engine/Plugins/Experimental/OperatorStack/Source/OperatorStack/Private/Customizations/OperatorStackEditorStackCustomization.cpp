@@ -90,7 +90,6 @@ void UOperatorStackEditorStackCustomization::RefreshActiveSelection(UObject* InC
 	}
 
 	Subsystem->RefreshCustomizationWidget(InContext, bInForce);
-	Subsystem->FocusCustomizationWidget(InContext, Identifier);
 }
 
 void UOperatorStackEditorStackCustomization::FocusCustomization(const UObject* InContext) const

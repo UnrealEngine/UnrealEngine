@@ -26,13 +26,15 @@ class UActorModifierCoreStack : public UActorModifierCoreBase
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnModifierUpdated, UActorModifierCoreBase* /** UpdatedItem */)
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModifierAdded, UActorModifierCoreBase* /** Item */, EActorModifierCoreEnableReason /** Reason */)
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModifierRemoved, UActorModifierCoreBase* /** Item */, EActorModifierCoreDisableReason /** Reason */)
 
-	static FOnModifierUpdated::RegistrationType& OnModifierAdded()
+	static FOnModifierAdded::RegistrationType& OnModifierAdded()
 	{
 		return OnModifierAddedDelegate;
 	}
 
-	static FOnModifierUpdated::RegistrationType& OnModifierRemoved()
+	static FOnModifierRemoved::RegistrationType& OnModifierRemoved()
 	{
 		return OnModifierRemovedDelegate;
 	}
@@ -194,10 +196,10 @@ protected:
 
 private:
 	/** Called when a modifier is added to the stack */
-	ACTORMODIFIERCORE_API static FOnModifierUpdated OnModifierAddedDelegate;
+	ACTORMODIFIERCORE_API static FOnModifierAdded OnModifierAddedDelegate;
 
 	/** Called when a modifier is removed from the stack */
-	ACTORMODIFIERCORE_API static FOnModifierUpdated OnModifierRemovedDelegate;
+	ACTORMODIFIERCORE_API static FOnModifierRemoved OnModifierRemovedDelegate;
 
 	/** Called when a modifier is moved in the stack */
 	ACTORMODIFIERCORE_API static FOnModifierUpdated OnModifierMovedDelegate;

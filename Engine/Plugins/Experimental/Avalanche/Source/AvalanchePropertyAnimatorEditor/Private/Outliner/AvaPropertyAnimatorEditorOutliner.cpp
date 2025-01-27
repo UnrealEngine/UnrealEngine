@@ -101,7 +101,7 @@ void FAvaPropertyAnimatorEditorOutliner::SetObject_Impl(UObject* InObject)
 	PropertyAnimator = Cast<UPropertyAnimatorCoreBase>(InObject);
 }
 
-void FAvaPropertyAnimatorEditorOutliner::OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator) const
+void FAvaPropertyAnimatorEditorOutliner::OnAnimatorRemoved(UPropertyAnimatorCoreComponent* InComponent, UPropertyAnimatorCoreBase* InAnimator, EPropertyAnimatorCoreUpdateEvent InReason) const
 {
 	if (InAnimator && PropertyAnimator.Get(/** EvenIfPendingKill */true) == InAnimator)
 	{

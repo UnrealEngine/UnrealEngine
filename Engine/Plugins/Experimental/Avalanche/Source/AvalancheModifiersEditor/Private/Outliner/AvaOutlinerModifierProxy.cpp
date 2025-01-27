@@ -133,10 +133,10 @@ void FAvaOutlinerModifierProxy::GetProxiedItems(const TSharedRef<IAvaOutlinerIte
 void FAvaOutlinerModifierProxy::BindDelegates()
 {
 	UnbindDelegates();
-	UActorModifierCoreStack::OnModifierAdded().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierStackUpdated);
-	UActorModifierCoreStack::OnModifierRemoved().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierStackUpdated);
-	UActorModifierCoreStack::OnModifierMoved().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierStackUpdated);
-	UActorModifierCoreStack::OnModifierReplaced().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierStackUpdated);
+	UActorModifierCoreStack::OnModifierAdded().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierAdded);
+	UActorModifierCoreStack::OnModifierRemoved().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierRemoved);
+	UActorModifierCoreStack::OnModifierMoved().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierUpdated);
+	UActorModifierCoreStack::OnModifierReplaced().AddSP(this, &FAvaOutlinerModifierProxy::OnModifierUpdated);
 }
 
 void FAvaOutlinerModifierProxy::UnbindDelegates()
@@ -147,7 +147,17 @@ void FAvaOutlinerModifierProxy::UnbindDelegates()
 	UActorModifierCoreStack::OnModifierReplaced().RemoveAll(this);
 }
 
-void FAvaOutlinerModifierProxy::OnModifierStackUpdated(UActorModifierCoreBase* ItemChanged)
+void FAvaOutlinerModifierProxy::OnModifierAdded(UActorModifierCoreBase* InItemChanged, EActorModifierCoreEnableReason InReason)
+{
+	OnModifierUpdated(InItemChanged);
+}
+
+void FAvaOutlinerModifierProxy::OnModifierRemoved(UActorModifierCoreBase* InItemChanged, EActorModifierCoreDisableReason InReason)
+{
+	OnModifierUpdated(InItemChanged);
+}
+
+void FAvaOutlinerModifierProxy::OnModifierUpdated(UActorModifierCoreBase* ItemChanged)
 {
 	const UActorModifierCoreStack* ThisStack = GetModifierStack();
 	const AActor* ThisActor = GetActor();

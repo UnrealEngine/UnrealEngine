@@ -109,18 +109,16 @@ protected:
 	void OnAnimatorsSetEnabled(const UWorld* InWorld, bool bInEnabled, bool bInTransact);
 
 	/** Callback when PropertyAnimators changed */
-	void OnAnimatorsChanged();
+	void OnAnimatorsChanged(EPropertyAnimatorCoreUpdateEvent InType);
 
 	/** Callback when global enabled state is changed */
-	void OnAnimatorsEnabledChanged();
+	void OnAnimatorsEnabledChanged(EPropertyAnimatorCoreUpdateEvent InType);
 
 	/** Callback when global time source name is changed */
 	void OnTimeSourceNameChanged();
 
 	/** Evaluate only specified animators */
 	bool EvaluateAnimators();
-
-	void InitAnimatorComponent();
 
 	/** Finds a cached time source with this name or creates a new one */
 	UPropertyAnimatorCoreTimeSourceBase* FindOrAddTimeSource(FName InTimeSourceName);
