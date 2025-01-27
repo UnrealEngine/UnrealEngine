@@ -133,7 +133,7 @@ public:
 	virtual TextureAddress GetTextureAddressY() const override { return AddressY; }
 	virtual FTextureResource* CreateResource() override;
 	virtual EMaterialValueType GetMaterialType() const override;
-	virtual void UpdateResource() override;
+	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	virtual float GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale) override;
 	virtual FTexturePlatformData** GetRunningPlatformData() final override;
 #if WITH_EDITOR

@@ -24,7 +24,7 @@ UCanvasRenderTarget2D::UCanvasRenderTarget2D( const FObjectInitializer& ObjectIn
 }
 
 
-void UCanvasRenderTarget2D::UpdateResource()
+void UCanvasRenderTarget2D::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 	if (SampleCount != ETextureRenderTargetSampleCount::RTSC_1)
 	{
@@ -32,7 +32,7 @@ void UCanvasRenderTarget2D::UpdateResource()
 	}
 
 	// Call parent implementation
-	Super::UpdateResource();
+	Super::UpdateResourceWithParams(InFlags);
 
 	// Don't allocate canvas object for CRT2D CDO; also, we can't update it during PostLoad!
 	if (IsTemplate() || FUObjectThreadContext::Get().IsRoutingPostLoad)

@@ -361,22 +361,22 @@ void UVolumeTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	Super::GetAssetRegistryTags(Context);
 }
 
-void UVolumeTexture::UpdateResource()
+void UVolumeTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 #if WITH_EDITOR
+	bool bAsyncFlags = false;
 	// Recache platform data if the source has changed.
-	if (FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
+	if (!EnumHasAnyFlags(InFlags, EUpdateResourceFlags::Synchronous) &&
+		FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
 	{
-		BeginCachePlatformData();
+		bAsyncFlags = true;
 	}
-	else
-	{
-		CachePlatformData();
-	}
+
+	CachePlatformData(bAsyncFlags, bAsyncFlags, bAsyncFlags, nullptr, EnumHasAnyFlags(InFlags, EUpdateResourceFlags::ForceRebuild));
 #endif // #if WITH_EDITOR
 
 	// Route to super.
-	Super::UpdateResource();
+	Super::UpdateResourceWithParams(InFlags);
 }
 
 FString UVolumeTexture::GetDesc()

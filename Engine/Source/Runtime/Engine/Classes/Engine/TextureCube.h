@@ -67,7 +67,7 @@ public:
 	virtual float GetSurfaceDepth() const override { return 0; }
 	virtual uint32 GetSurfaceArraySize() const override { return 6; }
 	ENGINE_API virtual FTextureResource* CreateResource() override;
-	ENGINE_API virtual void UpdateResource() override;
+	ENGINE_API virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_TextureCube; }
 	ENGINE_API virtual FTexturePlatformData** GetRunningPlatformData() override;
 

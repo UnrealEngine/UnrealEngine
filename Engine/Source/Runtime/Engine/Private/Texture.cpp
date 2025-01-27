@@ -314,7 +314,7 @@ void UTexture::ReleaseResource()
 	}
 }
 
-void UTexture::UpdateResource()
+void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 	// Release the existing texture resource.
 	ReleaseResource();

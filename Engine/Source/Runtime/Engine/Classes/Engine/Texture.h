@@ -1667,9 +1667,29 @@ public:
 	ENGINE_API void ReleaseResource();
 
 	/**
-	 * Creates a new resource for the texture, and updates any cached references to the resource.
-	 */
-	ENGINE_API virtual void UpdateResource();
+	* Creates a new resource for the texture, and updates any cached references to the resource.
+	* If you are deriving this function you should update your class to derive UpdateResourceWithParams as this
+	* function is intended to be a convenience function to access the ::None version of UpdateResourceWithParams and 
+	* only retains virtual to avoid breaking existing code.
+	*/
+	ENGINE_API virtual void UpdateResource() { UpdateResourceWithParams(EUpdateResourceFlags::None); }
+
+	enum class EUpdateResourceFlags : uint32
+	{
+		None			=0,
+		
+		/* Forces the derived data for the texture to completely rebuild. Only applies to editor builds */
+		ForceRebuild	=0x1,
+		/* Forces any derived data fetch/rebuild to run on the calling thread. */
+		Synchronous		=0x2
+	};
+
+	/**
+	* Creates a new resource for the texture, and updates any cached references to the resource. It is always
+	* best practice to call BlockOnAnyAsyncBuild() before assuming the resource is ready if you need it immediately,
+	* even if you use the Synchronous flag to ensure the texture compiler has finished with it.
+	*/
+	ENGINE_API virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags);
 
 	/**
 	 * Implemented by subclasses to create a new resource for the texture.
@@ -1776,7 +1796,7 @@ public:
 	 * 
 	 * This is called optionally from worker threads via the FAsyncEncode class (LightMaps, ShadowMaps)
 	 */
-	void CachePlatformData(bool bAsyncCache = false, bool bAllowAsyncBuild = false, bool bAllowAsyncLoading = false, class ITextureCompressorModule* Compressor = nullptr);
+	void CachePlatformData(bool bAsyncCache = false, bool bAllowAsyncBuild = false, bool bAllowAsyncLoading = false, class ITextureCompressorModule* Compressor = nullptr, bool bForceRebuild = false);
 
 	/* Returns if it is possible to build this texture for a given TargetPlatform (or any).
 	This supercedes checking Source.IsValid()
@@ -1836,12 +1856,10 @@ public:
 	ENGINE_API void FinishCachePlatformData();
 
 	/**
-	 * Forces platform data to be rebuilt.
-	 * @param InEncodeSpeedOverride		Optionally force a specific encode speed 
-	 * 									using the ETextureEncodeSpeedOverride enum.
-	 * 									Type hidden to keep out of Texture.h
+	 * Forces platform data to be rebuilt. This function is specifically meant for getting the platform data during resource
+	 * creation when it's missing and has subtle caveats. You probably want to use UpdateResourceWithParams(EUpdateResourceFlags::ForceRebuild)!
 	 */
-	ENGINE_API void ForceRebuildPlatformData(uint8 InEncodeSpeedOverride=255);
+	ENGINE_API void ForceRebuildPlatformData();
 
 	/**
 	 * Get an estimate of the peak amount of memory required to build this texture.

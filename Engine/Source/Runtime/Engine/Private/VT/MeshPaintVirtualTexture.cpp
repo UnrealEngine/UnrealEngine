@@ -301,9 +301,9 @@ void UMeshPaintVirtualTexture::GetVirtualTextureBuildSettings(FVirtualTextureBui
 	OutSettings.TileBorderSize = MeshPaintVirtualTexture::GetTileBorderSize();
 }
 
-void UMeshPaintVirtualTexture::UpdateResource()
+void UMeshPaintVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
-	Super::UpdateResource();
+	Super::UpdateResourceWithParams(InFlags);
 
 	// We get here on virtual texture pool recreation, and on texture compilation in editor.
 	// In those cases we need to reacquire the virtual texture, and notify our component.

@@ -162,10 +162,11 @@ public:
 	
 	/**
 	 * Creates a new resource for the texture, and updates any cached references to the resource.
-	 * This obviously is just an override to expose to blueprints.
+	 * This obviously is just an override to expose to blueprints. Since the base is deprecated in favor
+	 * of the new params version, we remove the virtual override and pass the flags we care about here.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media|MediaTexture")
-	virtual void UpdateResource() override  { Super::UpdateResource(); }
+	void UpdateResource() { UpdateResourceWithParams(EUpdateResourceFlags::None); }
 
 	/**
 	 * Caches the next available sample time from the queue when last rendering was made

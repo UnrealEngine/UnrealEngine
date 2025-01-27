@@ -198,25 +198,25 @@ FTextureResource* UTexture2DArray::CreateResource()
 	return nullptr;
 }
 
-void UTexture2DArray::UpdateResource()
+void UTexture2DArray::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 #if WITH_EDITOR
-	// Re-cache platform data if the source has changed.
-	if (FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
+	bool bAsyncFlags = false;
+	// Recache platform data if the source has changed.
+	if (!EnumHasAnyFlags(InFlags, EUpdateResourceFlags::Synchronous) &&
+		FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
 	{
-		BeginCachePlatformData();
+		bAsyncFlags = true;
 	}
-	else
-	{
-		CachePlatformData();
-	}
+
+	CachePlatformData(bAsyncFlags, bAsyncFlags, bAsyncFlags, nullptr, EnumHasAnyFlags(InFlags, EUpdateResourceFlags::ForceRebuild));
 #endif // #if WITH_EDITOR
 	
 #if WITH_EDITORONLY_DATA
 	bSourceGeneratedFromSourceTexturesArray = !Source.GetNumSlices() || SourceTextures.Num();
 #endif
 
-	Super::UpdateResource();
+	Super::UpdateResourceWithParams(InFlags);
 }
 
 uint32 UTexture2DArray::CalcTextureMemorySize(int32 MipCount) const

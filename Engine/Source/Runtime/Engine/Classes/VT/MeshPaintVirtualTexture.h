@@ -24,7 +24,7 @@ class UMeshPaintVirtualTexture : public UTexture2D
 
 	//~ Begin UTexture Interface.
 	virtual void GetVirtualTextureBuildSettings(FVirtualTextureBuildSettings& OutSettings) const override;
-	virtual void UpdateResource() override;
+	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 
 #if WITH_EDITOR
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;

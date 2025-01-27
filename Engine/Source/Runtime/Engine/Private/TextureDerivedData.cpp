@@ -1773,7 +1773,7 @@ void FTexturePlatformData::Cache(
 		Flags |= ETextureCacheFlags::ForVirtualTextureStreamingBuild;
 	}
 
-	if (bAsync && !bForceRebuild)
+	if (bAsync)
 	{
 		FQueuedThreadPool*  TextureThreadPool = FTextureCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority      = FTextureCompilingManager::Get().GetBasePriority(&InTexture);
@@ -3521,7 +3521,7 @@ bool UTexture::CanBuildPlatformData(const ITargetPlatformSettings * TargetPlatfo
 	return true;
 }
 
-void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool bAllowAsyncLoading, ITextureCompressorModule* Compressor)
+void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool bAllowAsyncLoading, ITextureCompressorModule* Compressor, bool bForceRebuild)
 {
 	//
 	// NOTE this can be called off the main thread via FAsyncEncode<> for shadow/light maps!
@@ -3541,7 +3541,8 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 			ETextureCacheFlags CacheFlags =
 				(bAsyncCache ? ETextureCacheFlags::Async : ETextureCacheFlags::None) |
 				(bAllowAsyncBuild? ETextureCacheFlags::AllowAsyncBuild : ETextureCacheFlags::None) |
-				(bAllowAsyncLoading? ETextureCacheFlags::AllowAsyncLoading : ETextureCacheFlags::None);
+				(bAllowAsyncLoading? ETextureCacheFlags::AllowAsyncLoading : ETextureCacheFlags::None) |
+				(bForceRebuild ? ETextureCacheFlags::ForceRebuild : ETextureCacheFlags::None);
 
 			ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
 
@@ -3620,7 +3621,7 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 
 			// The only time we don't cache is if we a) have existing data and b) it matches what we want.
 			bPerformCache = true;
-			if (PlatformDataLink != nullptr)
+			if (PlatformDataLink != nullptr && !EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::ForceRebuild))
 			{
 				bPerformCache = false;
 
@@ -3714,21 +3715,6 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 void UTexture::BeginCachePlatformData()
 {
 	CachePlatformData(true, true, true);
-
-#if 0 // don't cache in post load, this increases our peak memory usage, instead cache just before we save the package
-	// enable caching in postload for derived data cache commandlet and cook by the book
-	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
-	if (TPM && (TPM->RestrictFormatsToRuntimeOnly() == false))
-	{
-		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
-		TArray<ITargetPlatform*> Platforms = TPM->GetActiveTargetPlatforms();
-		// Cache for all the shader formats that the cooking target requires
-		for (int32 FormatIndex = 0; FormatIndex < Platforms.Num(); FormatIndex++)
-		{
-			BeginCacheForCookedPlatformData(Platforms[FormatIndex]);
-		}
-	}
-#endif
 }
 
 void UTexture::BeginCacheForCookedPlatformData( const ITargetPlatform *TargetPlatform )
@@ -4054,7 +4040,7 @@ void UTexture::FinishCachePlatformData()
 	//  this is not a good place to put code that finalizes caching
 }
 
-void UTexture::ForceRebuildPlatformData(uint8 InEncodeSpeedOverride /* =255 ETextureEncodeSpeedOverride::Disabled */)
+void UTexture::ForceRebuildPlatformData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTexture::ForceRebuildPlatformData)
 
@@ -4070,15 +4056,7 @@ void UTexture::ForceRebuildPlatformData(uint8 InEncodeSpeedOverride /* =255 ETex
 		FTexturePlatformData *&PlatformDataLink = *PlatformDataLinkPtr;
 		FlushRenderingCommands();
 
-		ETextureEncodeSpeed EncodeSpeed;
-		if (InEncodeSpeedOverride != (uint8)ETextureEncodeSpeedOverride::Disabled)
-		{
-			EncodeSpeed = (ETextureEncodeSpeed)InEncodeSpeedOverride;
-		}
-		else
-		{
-			EncodeSpeed = GetDesiredEncodeSpeed();
-		}
+		ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
 
 		// Since we are forcing a rebuild, build what is desired rather than what is available
 		if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)

@@ -67,7 +67,7 @@ public:
 	ENGINE_API void InvalidateTextureSource();
 	ENGINE_API bool CheckArrayTexturesCompatibility();
 #endif // WITH_EDITOR
-	virtual void UpdateResource() override;
+	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_Texture2DArray; }
 	virtual FTexturePlatformData** GetRunningPlatformData() override;
 #if WITH_EDITOR

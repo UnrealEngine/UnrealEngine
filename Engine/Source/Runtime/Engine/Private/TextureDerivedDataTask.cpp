@@ -1323,7 +1323,6 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 	DerivedData->Reset();
 	UTexture::GetPixelFormatEnum();
 		
-	const bool bAllowAsyncBuild = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncBuild);
 	const bool bAllowAsyncLoading = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncLoading);
 	const bool bForVirtualTextureStreamingBuild = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::ForVirtualTextureStreamingBuild);
 
@@ -1707,8 +1706,7 @@ static bool DDC1_LoadAndValidateTextureData(
 	UTexture& Texture,
 	FTextureSourceData& TextureData,
 	FTextureSourceData& CompositeTextureData,
-	IImageWrapperModule* ImageWrapper,
-	bool bAllowAsyncLoading
+	IImageWrapperModule* ImageWrapper
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Texture.DDC1_LoadAndValidateTextureData);
@@ -1803,7 +1801,7 @@ bool DDC1_BuildTiledClassicTexture(
 	if (bHasLinearDerivedData == false)
 	{
 		// Linear data didn't exist, need to build it.
-		bool bGotSourceTextureData = DDC1_LoadAndValidateTextureData(Texture, TextureData, CompositeTextureData, ImageWrapper, EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncLoading));
+		bool bGotSourceTextureData = DDC1_LoadAndValidateTextureData(Texture, TextureData, CompositeTextureData, ImageWrapper);
 		if (bGotSourceTextureData)
 		{
 			// We know we want all the mips for tiling, so force inline
@@ -2030,7 +2028,7 @@ void FTextureCacheDerivedDataWorker::DoWork()
 
 	if (!bSucceeded && bAllowAsyncBuild)
 	{
-		if (DDC1_LoadAndValidateTextureData(Texture, TextureData, CompositeTextureData, ImageWrapper, bAllowAsyncLoading))
+		if (DDC1_LoadAndValidateTextureData(Texture, TextureData, CompositeTextureData, ImageWrapper))
 		{
 			for (int32 LayerIndex = 0; LayerIndex < BuildSettingsPerLayerFetchOrBuild.Num(); LayerIndex++)
 			{

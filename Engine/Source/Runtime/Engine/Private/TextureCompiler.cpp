@@ -848,7 +848,10 @@ void FTextureCompilingManager::ProcessDeferredRequests()
 	{
 		for (UTexture* DeferredTexture : DeferredTextures)
 		{
-			DeferredTexture->ForceRebuildPlatformData();
+			DeferredTexture->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::ForceRebuild);
+
+			// The texture should now be in the normal texture compilation path. Since we don't need it immediately
+			// we don't FinishCompilation on it.
 		}
 	}
 }

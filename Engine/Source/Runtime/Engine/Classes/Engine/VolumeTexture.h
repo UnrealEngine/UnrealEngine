@@ -97,7 +97,7 @@ public:
 	ENGINE_API void SetDefaultSource2DTileSize();
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-	virtual void UpdateResource() override;
+	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_VolumeTexture; }
 	virtual FTexturePlatformData** GetRunningPlatformData() override;
 #if WITH_EDITOR
