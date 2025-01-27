@@ -8054,7 +8054,9 @@ const TCHAR* GCookRequestUsageMessage = TEXT(
 	"			// Subclass FAssetManager (Engine.ini:[/Script/Engine.Engine]:AssetManagerClassName) and override this hook.\n"
 	"           // The default AssetManager behavior cooks all packages specified by PrimaryAssetTypesToScan rules from ini.\n"
 	"		FGameDelegates::Get().GetModifyCookDelegate()\n"
-	"			// Subscribe to this delegate during your module startup.\n"
+	"			// Subscribe to this delegate during your module startup. (Will be deprecated in the future, use UE::Cook::FDelegates::ModifyCook instead).\n"
+	"       UE::Cook::FDelegates::ModifyCook\n"
+	"           // Subscribe to this delegate during your module startup.\n"
 	"		ITargetPlatform::GetExtraPackagesToCook\n"
 	"			// Override this hook on a given TargetPlatform.\n"
 );
@@ -8226,6 +8228,45 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		{
 			// allow game or plugins to fill out the asset registry, as well as get a list of objects to always cook
 			ModifyCookDelegate.Broadcast(TargetPlatforms, FilesInPath, PackagesToNeverCook);
+			UpdateInstigators(EInstigator::ModifyCookDelegate);
+		}
+
+		FCookInfoModifyCookDelegate& CookInfoModifyCook = UE::Cook::FDelegates::ModifyCook;
+		TArray<FPackageCookRule> CookRules;
+		if (CookInfoModifyCook.IsBound())
+		{
+			CookInfoModifyCook.Broadcast(*this, CookRules);
+			for (FPackageCookRule& CookRule : CookRules)
+			{
+				if (CookRule.PackageName.IsNone())
+				{
+					continue;
+				}
+				switch (CookRule.CookRule)
+				{
+				case EPackageCookRule::None:
+					break;
+				case EPackageCookRule::AddToCook:
+				{
+					FInstigator& Existing = Instigators.FindOrAdd(CookRule.PackageName);
+					if (Existing.Category == EInstigator::InvalidCategory)
+					{
+						Existing = FInstigator(EInstigator::ModifyCookDelegate, CookRule.InstigatorName);
+					}
+					FilesInPath.Add(CookRule.PackageName);
+					break;
+				}
+				case EPackageCookRule::NeverCook:
+					PackagesToNeverCook.Add(CookRule.PackageName);
+					break;
+				// case EPackageCookRule::IgnoreStartupPackage:
+				// To implement IgnoreStartupPackage, we will need to pass in StartupPackages, and
+				// delay the calculation of ProcessSoftObjectPathPackageList.
+				default:
+					checkNoEntry();
+					break;
+				}
+			}
 			UpdateInstigators(EInstigator::ModifyCookDelegate);
 		}
 
@@ -10488,13 +10529,25 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 	DiffModeHelper->InitializePackageWriter(*this, PackageWriter, ResolvedMetadataPath, DeterminismManager.Get());
 
 	// Setup save package settings (i.e. validation)
+	TSet<IPlugin*> EnabledPlugins;
+	TArray<TSharedRef<IPlugin>> EnabledPluginRefPtrs;
+
 	FSavePackageSettings SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
 	{
 		// Setup Import Validation for suppressed module native classes
 		TSet<FName> DisabledNativeScriptPackages;
 		for (TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
 		{
-			if (!TargetPlatform->IsEnabledForPlugin(Plugin.Get()))
+			if (TargetPlatform->IsEnabledForPlugin(Plugin.Get()))
+			{
+				bool bExists;
+				EnabledPlugins.Add(&Plugin.Get(), &bExists);
+				if (!bExists)
+				{
+					EnabledPluginRefPtrs.Add(Plugin);
+				}
+			}
+			else
 			{
 				for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
 				{
@@ -10541,8 +10594,22 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 
 	FCookSavePackageContext* Context = new FCookSavePackageContext(TargetPlatform, CookArtifactReader, PackageWriter, WriterDebugName, MoveTemp(SavePackageSettings),
 		MoveTemp(DeterminismManager));
+	Context->EnabledPlugins = MoveTemp(EnabledPlugins);
+	Context->EnabledPluginRefPtrs = MoveTemp(EnabledPluginRefPtrs);
 	return Context;
 
+}
+
+const TSet<IPlugin*>* UCookOnTheFlyServer::GetEnabledPlugins(const ITargetPlatform* TargetPlatform)
+{
+	using namespace UE::Cook;
+
+	const FCookSavePackageContext* Context = FindSaveContext(TargetPlatform);
+	if (Context)
+	{
+		return &Context->EnabledPlugins;
+	}
+	return nullptr;
 }
 
 void UCookOnTheFlyServer::DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform)

@@ -13,6 +13,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/Platform.h"
+#include "Interfaces/IPluginManager.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/AssertionMacros.h"
 #include "Serialization/PackageWriter.h"
@@ -411,6 +412,12 @@ namespace UE::Cook
 		ICookedPackageWriter* PackageWriter;
 		ICookedPackageWriter::FCookCapabilities PackageWriterCapabilities;
 		TUniquePtr<FDeterminismManager> DeterminismManager;
+		TSet<IPlugin*> EnabledPlugins;
+		/**
+		 * RefCount Pointers to the EnabledPlugins. We pass them to external API as a TSet of raw pointers,
+		 * but need to keep them referenced.
+		 */
+		TArray<TSharedRef<IPlugin>> EnabledPluginRefPtrs;
 	};
 
 	/* Thread Local Storage access to identify which thread is the SchedulerThread for cooking. */

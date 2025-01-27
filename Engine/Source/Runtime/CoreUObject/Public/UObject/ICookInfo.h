@@ -19,6 +19,7 @@
 enum class EDataValidationResult : uint8;
 class FDataValidationContext;
 class ITargetPlatform;
+class IPlugin;
 class UPackage;
 
 namespace UE::Cook { class IMPCollector; }
@@ -134,6 +135,66 @@ struct FInstigator
 	COREUOBJECT_API FString ToString() const;
 };
 
+/**
+ * Values for whether a package should be cooked, used in ModifyCook callbacks by systems that want to
+ * mark packages cooked/not-cooked independently of the usual asset-driven and config-driven cook specifications.
+ */
+enum class EPackageCookRule
+{
+	/* No action specified, the rule will be ignored. */
+	None,
+	/** The package will be cooked (unless specified as NeverCook or not cooked for the platform elsewhere). */
+	AddToCook,
+	/** The package will be not be cooked. */
+	NeverCook,
+
+	// IgnoreStartupPackage is not yet implemented, coming in a future version. For now, only FCookLoadScope
+	// provides this functionality.
+	/**
+	 * Only has an effect if the project configuration specifies that startup packages (packages already loaded before
+	 * the cook starts) are automatically cooked, and the package is a startup package. This turns off that automatic
+	 * inclusion for the given package, and the package will not be cooked unless it is referenced from another source
+	 * of requested packages or from another package that is cooked.
+	 *
+	 * Note: This will also modify the chunking of the package if it is otherwise referenced and therefore cooked.
+	 * Startup packages are added into chunk0, and marking the package as IgnoreStartupPackage will remove that chunk
+	 * rule for the package and it will be chunked only according to the AssetManager's decisions on chunking.
+	 *
+	 * Note: Currently the decision that startup packages are automatically cooked is hardcoded and there is no way
+	 * for a project to turn it off. We expect this to change in the future and eventually Ignored will become
+	 * the default for startup packages.
+	 * 
+	 * Note: This specification can also be indicated, without the need to subscribe to ModifyCook, by wrapping the
+	 * LoadPackage or CreatePackage call of the given package in FCookLoadScope Scope(ECookLoadType::EditorOnly).
+	 */
+	// IgnoreStartupPackage,
+};
+
+/**
+ * Specification of whether a package should be cooked, for use in ModifyCook callbacks by systems that want to
+ * mark packages cooked/not-cooked independently of the usual asset-driven and config-driven cook specifications.
+ */
+struct FPackageCookRule
+{
+	/** Name of the package to specify cooked/notcooked/ignored. */
+	FName PackageName;
+
+	/** Name of the subscriber system, for use by cook users debugging why a package was cooked. */
+	FName InstigatorName;
+
+	// TargetPlatform is not yet implemented, coming in a future version. For now, TargetPlatform is ignored and
+	// all rules apply to all platforms.
+	/**
+	 * For which platforms the behavior change should apply; this is necessary for multiplatform cooks,
+	 * if different platforms can have different values. nullptr indicates it applies to every platform.
+	 * To set different non-defualt cookrules for multiple platforms, use multiple FPackageCookRules.
+	 */
+	//	const ITargetPlatform* TargetPlatform = nullptr;
+
+	/** The desired cook behavior for the package, @see UE::Cook::EPackageCookRule. */
+	EPackageCookRule CookRule = EPackageCookRule::None;
+};
+
 /** Engine interface for information provided by UCookOnTheFlyServer in cook callbacks. */
 class ICookInfo
 {
@@ -182,6 +243,15 @@ public:
 	virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) = 0;
 
 	/**
+	 * Return the set of plugins that the cooker has determined are enabled on the current platform. This is different
+	 * than IPluginManager::GetEnabledPlugins. The IPluginManager version returns the plugins enabled for the editor
+	 * process, this GetEnabledPlugins returns the plugins that will be enabled on the TargetPlatform.
+	 * 
+	 * Returns nullptr if the given Platform is not a session platform in the current cook.
+	 */
+	virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) = 0;
+
+	/**
 	 * MPCook: register in the current process a collector that replicates system-specific and package-specific
 	 * information between CookWorkers and the CookDirector. Registration will be skipped if the current cook is
 	 * singleprocess, or if the provided ProcessType does not match the current processtype. If registration is
@@ -207,8 +277,11 @@ public:
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FCookInfoEvent, ICookInfo&);
-DECLARE_DELEGATE_RetVal_TwoParams(EDataValidationResult, FValidateSourcePackage, UPackage* /*Package*/, FDataValidationContext& /*ValidationContext*/);
+DECLARE_DELEGATE_RetVal_TwoParams(EDataValidationResult, FValidateSourcePackage, UPackage* /*Package*/,
+	FDataValidationContext& /*ValidationContext*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPackageBlockedEvent, const UObject* /* Object */, FStringBuilderBase& OutDebugInfo)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FCookInfoModifyCookDelegate, ICookInfo& /* CookInfo */,
+	TArray<FPackageCookRule>& /* InOutPackageCookRules */);
 
 /** UE::Cook::FDelegates: callbacks for cook events. */
 struct FDelegates
@@ -226,6 +299,11 @@ public:
 	static COREUOBJECT_API FValidateSourcePackage ValidateSourcePackage;
 	/** Called when the given package has been blocked from saving for beyond the configured time threshold; can be registered to append additional debug info in this case. */
 	static COREUOBJECT_API FPackageBlockedEvent PackageBlocked;
+	/**
+	 * Called during CookByTheBook to specify packages that should be cooked, not cooked even if referenced
+	 * (aka nevercooked), or have their reference behavior changed in other ways.
+	 */
+	static COREUOBJECT_API FCookInfoModifyCookDelegate ModifyCook;
 };
 
 
