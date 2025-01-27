@@ -1137,18 +1137,21 @@ void UNiagaraRendererProperties::SetIsEnabled(bool bInIsEnabled)
 {
 	if (bIsEnabled != bInIsEnabled)
 	{
-#if WITH_EDITORONLY_DATA
-		// Changing the enabled state will add or remove its renderer binding data stored on the emitters RenderBindings
-		// parameter store, so we need to reset to clear any binding references or add new ones
-		FVersionedNiagaraEmitter SrcEmitter = GetOuterEmitter();
-		if (SrcEmitter.Emitter)
-		{
-			FNiagaraSystemUpdateContext(SrcEmitter, true);
-		}
-#endif
-	}
+		FNiagaraSystemUpdateContext UpdateContext;
+	#if WITH_EDITORONLY_DATA
+		UpdateContext.Add(GetOuterEmitter(), true);
+	#else
+		// Shouldn't really be called at runtime, but let's ensure we handle the case
+		UpdateContext.Add(GetTypedOuter<UNiagaraSystem>(), true);
+	#endif
 
-	bIsEnabled = bInIsEnabled;
+		bIsEnabled = bInIsEnabled;
+
+		if (UNiagaraSystem* NiagaraSystem = GetTypedOuter<UNiagaraSystem>())
+		{
+			NiagaraSystem->ComputeRenderersDrawOrder();
+		}
+	}
 }
 
 void UNiagaraRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
