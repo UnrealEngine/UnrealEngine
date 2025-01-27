@@ -4,16 +4,16 @@
 
 #include "AssetRegistry/ARFilter.h"
 #include "Commandlets/Commandlet.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "NaniteDisplacedMesh.h"
 #include "NaniteDisplacedMeshFactory.h"
+#include "UObject/WeakObjectPtr.h"
 
 #include "GenerateNaniteDisplacedMeshCommandlet.generated.h"
 
-class UNaniteDisplacedMesh;
-
 struct FAssetData;
-struct FNaniteDisplacedMeshParams;
+struct FNaniteDisplacedMeshLinkParameters;
 
 /*
  * Commandlet to help keeping up to date generated nanite displacement mesh assets
@@ -34,7 +34,7 @@ public:
 
 private:
 
-	UNaniteDisplacedMesh* OnLinkDisplacedMesh(const FNaniteDisplacedMeshParams& Parameters, const FString& Folder, const ELinkDisplacedMeshAssetSetting& LinkDisplacedMeshAssetSetting);
+	UNaniteDisplacedMesh* OnLinkDisplacedMesh(UNaniteDisplacedMesh* ExistingDisplacedMesh, FValidatedNaniteDisplacedMeshParams&& InParameters, const FNaniteDisplacedMeshLinkParameters& InLinkParameters);
 
 	void LoadLevel(const FAssetData& AssetData);
 
@@ -54,15 +54,19 @@ private:
 
 	struct FOnLinkDisplacedMeshArgs
 	{
-		FNaniteDisplacedMeshParams Parameters;
-		FString Folder;
-		ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting;
+		TWeakObjectPtr<UNaniteDisplacedMesh> ExistingNaniteDisplacedMesh;
+		FValidatedNaniteDisplacedMeshParams Parameters;
+		FNaniteDisplacedMeshLinkParameters LinkParameters;
+		FString NaniteDisplacedMeshFolder;
 
-		FOnLinkDisplacedMeshArgs(const FNaniteDisplacedMeshParams& InParameters, const FString& InFolder, const ELinkDisplacedMeshAssetSetting& InLinkDisplacedMeshAssetSetting)
-			: Parameters(InParameters)
-			, Folder(InFolder)
-			, LinkDisplacedMeshAssetSetting(InLinkDisplacedMeshAssetSetting)
+		FOnLinkDisplacedMeshArgs(UNaniteDisplacedMesh* InNaniteDisplacedMesh, FValidatedNaniteDisplacedMeshParams&& InParameters, const FNaniteDisplacedMeshLinkParameters& InLinkParameters)
+			: ExistingNaniteDisplacedMesh(InNaniteDisplacedMesh)
+			, Parameters(MoveTemp(InParameters))
+			, LinkParameters(InLinkParameters)
+			, NaniteDisplacedMeshFolder(InLinkParameters.DisplacedMeshFolder)
 		{
+			LinkParameters.DisplacedMeshFolder = MakeStringView(NaniteDisplacedMeshFolder);
+			LinkParameters.bOutCreatedNewMesh = nullptr;
 		}
 	};
 

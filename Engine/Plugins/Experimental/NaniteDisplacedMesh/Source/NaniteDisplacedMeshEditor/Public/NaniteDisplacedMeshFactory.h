@@ -32,6 +32,14 @@ enum class ELinkDisplacedMeshAssetSetting : uint8
 	LinkAgainstExistingPersistentAsset,
 };
 
+struct FNaniteDisplacedMeshLinkParameters
+{
+	FStringView DisplacedMeshFolder;
+	ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting = ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset;
+	bool* bOutCreatedNewMesh = nullptr;
+	bool bForcePackageToBePublic = false;
+};
+
 UE_DEPRECATED(5.6, "Use the other override with the FValidatedNaniteDisplacedMeshParams as second the argument type instead")
 NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMesh* LinkDisplacedMeshAsset(
 	UNaniteDisplacedMesh* ExistingDisplacedMesh,
@@ -44,16 +52,14 @@ NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMesh* LinkDisplacedMeshAsset(
 NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMesh* LinkDisplacedMeshAsset(
 	UNaniteDisplacedMesh* ExistingDisplacedMesh,
 	FValidatedNaniteDisplacedMeshParams&& InParameters,
-	const FString& DisplacedMeshFolder,
-	ELinkDisplacedMeshAssetSetting LinkDisplacedMeshAssetSetting = ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset,
-	bool* bOutCreatedNewMesh = nullptr
+	const FNaniteDisplacedMeshLinkParameters& InLinkParameters
 );
 
 /**
  * Suggest a path to store the displaced base on if the asset used to generate the mesh all live in the same plugin.
  * @return A non empty string if it has a folder suggestion for the displaced mesh
  */
-NANITEDISPLACEDMESHEDITOR_API FString GetSuggestedDisplacedMeshFolder(const FString& InSubPathForDisplacedMesh, const FValidatedNaniteDisplacedMeshParams& InParameters);
+NANITEDISPLACEDMESHEDITOR_API FString GetSuggestedDisplacedMeshFolder(const FStringView& InSubPathForDisplacedMesh, const FValidatedNaniteDisplacedMeshParams& InParameters);
 
 extern NANITEDISPLACEDMESHEDITOR_API const TCHAR* LinkedDisplacedMeshAssetNamePrefix;
 
