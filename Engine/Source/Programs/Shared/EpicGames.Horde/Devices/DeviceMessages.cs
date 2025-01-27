@@ -429,6 +429,22 @@ namespace EpicGames.Horde.Devices
 		/// Whether to set or clear any device problem state
 		/// </summary>
 		public bool? Problem { get; set; }
+
+		/// <summary>
+		/// Additional message to attach to this request
+		/// </summary>
+		public string? Message { get; set; }
+	}
+
+	/// <summary>
+	/// Device error report request object
+	/// </summary>
+	public class DeviceErrorRequest
+	{
+		/// <summary>
+		/// Additional message to attach to this request
+		/// </summary>
+		public string? Message { get; set; }
 	}
 
 	/// <summary>

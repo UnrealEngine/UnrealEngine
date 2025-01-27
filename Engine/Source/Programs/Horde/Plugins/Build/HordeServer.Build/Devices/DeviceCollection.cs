@@ -529,7 +529,7 @@ namespace HordeServer.Devices
 		}
 
 		/// <inheritdoc/>
-		public async Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null)
+		public async Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null, string? message = null)
 		{
 			UpdateDefinitionBuilder<DeviceDocument> updateBuilder = Builders<DeviceDocument>.Update;
 			List<UpdateDefinition<DeviceDocument>> updates = new List<UpdateDefinition<DeviceDocument>>();
@@ -743,6 +743,14 @@ namespace HordeServer.Devices
 					{
 						logger.LogInformation("Device reported a problem without reservation information");
 					}
+				}
+			}
+
+			if (message != null)
+			{
+				if (log)
+				{
+					logger.LogInformation("{Message}", message);
 				}
 			}
 		}

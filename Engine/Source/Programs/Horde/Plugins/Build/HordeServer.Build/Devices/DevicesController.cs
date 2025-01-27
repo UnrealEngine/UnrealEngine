@@ -249,7 +249,7 @@ namespace HordeServer.Devices
 			string? name = update.Name?.Trim();
 			string? address = update.Address?.Trim();
 
-			await _deviceService.UpdateDeviceAsync(deviceIdValue, poolIdValue, name, address, modelIdValue, update.Notes, update.Enabled, update.Problem, update.Maintenance, internalUser.Id);
+			await _deviceService.UpdateDeviceAsync(deviceIdValue, poolIdValue, name, address, modelIdValue, update.Notes, update.Enabled, update.Problem, update.Maintenance, internalUser.Id, update.Message);
 
 			return Ok();
 		}
@@ -1047,7 +1047,7 @@ namespace HordeServer.Devices
 		/// </summary>
 		[HttpPut]
 		[Route("/api/v1/deviceerror/{deviceName}")]
-		public async Task<ActionResult> PutDeviceErrorAsync(string deviceName)
+		public async Task<ActionResult> PutDeviceErrorAsync(string deviceName, [FromBody] DeviceErrorRequest? request = null)
 		{
 			IDevice? device = await _deviceService.GetDeviceByNameAsync(deviceName);
 
@@ -1056,7 +1056,7 @@ namespace HordeServer.Devices
 				return BadRequest($"Unknown device {deviceName}");
 			}
 
-			await _deviceService.UpdateDeviceAsync(device.Id, newProblem: true);
+			await _deviceService.UpdateDeviceAsync(device.Id, newProblem: true, message: request?.Message);
 
 			return Ok();
 		}
