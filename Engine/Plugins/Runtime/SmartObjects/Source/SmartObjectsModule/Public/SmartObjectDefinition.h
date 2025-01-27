@@ -20,7 +20,10 @@ class USmartObjectSlotValidationFilter;
 class USmartObjectDefinition;
 enum class ESmartObjectTagFilteringPolicy: uint8;
 enum class ESmartObjectTagMergingPolicy: uint8;
-
+namespace EMessageSeverity
+{
+	enum Type : int;
+}
 
 namespace UE::SmartObject::Delegates
 {
@@ -382,7 +385,9 @@ public:
 	 *	@param ErrorsToReport Optional list of error messages that could be provided to report them
 	 *	@return true if the definition is valid
 	 */
-	bool Validate(TArray<FText>* ErrorsToReport = nullptr) const;
+	bool Validate(TArray<TPair<EMessageSeverity::Type, FText>>* ErrorsToReport = nullptr) const;
+	UE_DEPRECATED(5.6, "Use the version allowing to specify the verbosity.")
+	bool Validate(TArray<FText>* ErrorsToReport) const;
 
 	/** Provides a description of the definition */
 	friend FString LexToString(const USmartObjectDefinition& Definition)

@@ -69,12 +69,12 @@ EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext
 {
 	const EDataValidationResult Result = Super::IsDataValid(Context);
 
-	TArray<FText> ValidationErrors;
-	Validate(&ValidationErrors);
+	TArray<TPair<EMessageSeverity::Type, FText>> ValidationMessages;
+	Validate(&ValidationMessages);
 
-	for (const FText& Error : ValidationErrors)
+	for (const TPair<EMessageSeverity::Type, FText>& MessagePair : ValidationMessages)
 	{
-		Context.AddError(Error);
+		Context.AddMessage(MessagePair.Key, MessagePair.Value);
 	}
 	
 	return CombineDataValidationResults(Result, bValid.GetValue() ? EDataValidationResult::Valid : EDataValidationResult::Invalid);
@@ -124,7 +124,61 @@ TSubclassOf<USmartObjectSlotValidationFilter> USmartObjectDefinition::GetPreview
 
 bool USmartObjectDefinition::Validate(TArray<FText>* ErrorsToReport) const
 {
+	if (ErrorsToReport)
+	{
+		TArray<TPair<EMessageSeverity::Type, FText>> MessagesToReport;
+		const bool bResult = Validate(&MessagesToReport);
+		Algo::Transform(MessagesToReport, *ErrorsToReport, [](const TPair<EMessageSeverity::Type, FText>& Entry)
+			{
+				return Entry.Value;
+			});
+		return bResult;
+	}
+
+	return Validate();
+}
+
+bool USmartObjectDefinition::Validate(TArray<TPair<EMessageSeverity::Type, FText>>* ErrorsToReport) const
+{
 	bValid = false;
+
+#if WITH_EDITOR
+	// Detect unbound parameters
+	const UPropertyBag* ParametersScriptStruct = Parameters.GetPropertyBagStruct();
+	if (ErrorsToReport && ParametersScriptStruct != nullptr)
+	{
+		TArray<FName> BoundParameters;
+		const FPropertyBindingBindableStructDescriptor* Descriptor = BindingCollection.GetBindableStructDescriptorFromHandle(FConstStructView::Make(FSmartObjectDefinitionDataHandle::Parameters));
+		BindingCollection.ForEachBinding([&BoundParameters, StructID = Descriptor->ID](const FPropertyBindingBinding& Binding)
+			{
+				if (!Binding.GetSourcePath().IsPathEmpty()
+					&& Binding.GetSourcePath().GetStructID() == StructID)
+				{
+					// We only need at least one binding in the first segment to consider the parameters bound
+					BoundParameters.AddUnique(Binding.GetSourcePath().GetSegments()[0].GetName());
+				}
+			});
+
+		if (!BoundParameters.IsEmpty())
+		{
+			TArray<FText> UnboundParameterNames;
+			for (const FPropertyBagPropertyDesc& PropertyDesc : ParametersScriptStruct->GetPropertyDescs())
+			{
+				if (BoundParameters.Find(PropertyDesc.Name) == INDEX_NONE)
+				{
+					UnboundParameterNames.Add(FText::FromName(PropertyDesc.Name));
+				}
+			}
+
+			if (!UnboundParameterNames.IsEmpty())
+			{
+				ErrorsToReport->Emplace(EMessageSeverity::Warning
+					, FText::Format(LOCTEXT("UnboundParametersWarning", "The following parameters are not bound and could be removed: {0}")
+						, FText::Join(LOCTEXT("Separator", ", "), UnboundParameterNames)));
+			}
+		}
+	}
+#endif // WITH_EDITOR
 
 	// Detect null entries in default definitions
 	int32 NullEntryIndex;
@@ -132,7 +186,8 @@ bool USmartObjectDefinition::Validate(TArray<FText>* ErrorsToReport) const
 	{
 		if (ErrorsToReport)
 		{
-			ErrorsToReport->Emplace(FText::Format(LOCTEXT("NullDefaultBehaviorEntryError", "Null entry found at index {0} in default behavior definition list"), NullEntryIndex));
+			ErrorsToReport->Emplace(EMessageSeverity::Error
+				, FText::Format(LOCTEXT("NullDefaultBehaviorEntryError", "Null entry found at index {0} in default behavior definition list"), NullEntryIndex));
 		}
 		else
 		{
@@ -148,7 +203,8 @@ bool USmartObjectDefinition::Validate(TArray<FText>* ErrorsToReport) const
 		{
 			if (ErrorsToReport)
 			{
-				ErrorsToReport->Emplace(FText::Format(LOCTEXT("NullSlotBehaviorEntryError", "Null entry found at index {0} in default behavior definition list"), NullEntryIndex));
+				ErrorsToReport->Emplace(EMessageSeverity::Error
+					, FText::Format(LOCTEXT("NullSlotBehaviorEntryError", "Null entry found at index {0} in default behavior definition list"), NullEntryIndex));
 			}
 			else
 			{
@@ -167,7 +223,8 @@ bool USmartObjectDefinition::Validate(TArray<FText>* ErrorsToReport) const
 			{
 				if (ErrorsToReport)
 				{
-					ErrorsToReport->Emplace(FText::Format(LOCTEXT("MissingSlotBehaviorError", "Slot at index {0} needs to provide a behavior definition since there is no default one in the SmartObject definition"), i));
+					ErrorsToReport->Emplace(EMessageSeverity::Error
+						, FText::Format(LOCTEXT("MissingSlotBehaviorError", "Slot at index {0} needs to provide a behavior definition since there is no default one in the SmartObject definition"), i));
 				}
 				else
 				{
