@@ -158,7 +158,7 @@ void FChaosVDScene::UpdateFromRecordedSolverStageData(const int32 SolverID, cons
 
 	SolverSceneData->UpdateFromNewSolverStageData(InFrameData, InRecordedStepData);
 
-	OnSceneUpdated().Broadcast();
+	bPendingUpdateRequest = true;
 }
 
 void FChaosVDScene::AddFromCVDWorldTagToActor(AActor* Actor)
