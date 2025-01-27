@@ -81,39 +81,237 @@ TEST_CASE("UObject.NewObjectWithOuter")
 
 TEST_CASE("UObject.Rename")
 {
-	SECTION("Rename")
-	{
-		UMyAutoRTFMTestObject* OuterA = NewObject<UMyAutoRTFMTestObject>();
-		UMyAutoRTFMTestObject* OuterB = NewObject<UMyAutoRTFMTestObject>();
-		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>(OuterA);
-		REQUIRE(Object->IsInOuter(OuterA));
+	const TCHAR* Cat = TEXT("Cat");
+	const TCHAR* Dog = TEXT("Dog");
+	const TCHAR* Bat = TEXT("Bat");
+	UMyAutoRTFMTestObject* OuterA = NewObject<UMyAutoRTFMTestObject>();
+	UMyAutoRTFMTestObject* OuterB = NewObject<UMyAutoRTFMTestObject>();
+	UMyAutoRTFMTestObject* OuterC = NewObject<UMyAutoRTFMTestObject>();
+	UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>(OuterA, Cat);
+	REQUIRE(Object->GetOuter() == OuterA);
 
+	SECTION("Commit(Rename(Name))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(Dog, OuterA));
+		});
+
+		REQUIRE(Object->GetName() == Dog);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Abort(Rename(Name))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(Dog, OuterA));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Commit(Rename(Name), Rename(Name))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(Dog, OuterA));
+			REQUIRE(Object->Rename(Bat, OuterA));
+		});
+
+		REQUIRE(Object->GetName() == Bat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Abort(Rename(Name), Rename(Name))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(Dog, OuterA));
+			REQUIRE(Object->Rename(Bat, OuterA));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Commit(Rename(Name), Commit(Rename(Name)))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(Dog, OuterA));
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Object->Rename(Bat, OuterA));
+			});
+		});
+
+		REQUIRE(Object->GetName() == Bat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Commit(Rename(Name), Abort(Rename(Name)))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(Dog, OuterA));
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(Object->Rename(Bat, OuterA));
+				AutoRTFM::AbortTransaction();
+			});
+		});
+
+		REQUIRE(Object->GetName() == Dog);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Abort(Rename(Name), Commit(Rename(Name)))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(Bat, OuterA));
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Object->Rename(Dog, OuterA));
+			});
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Abort(Rename(Name), Commit(Rename(Name)))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(Bat, OuterA));
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(Object->Rename(Dog, OuterA));
+				AutoRTFM::AbortTransaction();
+			});
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Commit(Rename(Object))")
+	{
 		AutoRTFM::Testing::Commit([&]
 		{
 			REQUIRE(Object->Rename(nullptr, OuterB));
 		});
 
-		REQUIRE(nullptr != Object);
-		REQUIRE(!Object->IsInOuter(OuterA));
-		REQUIRE(Object->IsInOuter(OuterB));
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterB);
 	}
 
-	SECTION("Abort")
+	SECTION("Abort(Rename(Object))")
 	{
-		UMyAutoRTFMTestObject* OuterA = NewObject<UMyAutoRTFMTestObject>();
-		UMyAutoRTFMTestObject* OuterB = NewObject<UMyAutoRTFMTestObject>();
-		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>(OuterA);
-		REQUIRE(Object->IsInOuter(OuterA));
-
 		AutoRTFM::Testing::Abort([&]
 		{
 			REQUIRE(Object->Rename(nullptr, OuterB));
 			AutoRTFM::AbortTransaction();
 		});
 
-		REQUIRE(nullptr != Object);
-		REQUIRE(Object->IsInOuter(OuterA));
-		REQUIRE(!Object->IsInOuter(OuterB));
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+	
+	SECTION("Commit(Rename(Object), Rename(Object))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			REQUIRE(Object->Rename(nullptr, OuterC));
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterC);
+	}
+
+	SECTION("Abort(Rename(Object), Rename(Object))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			REQUIRE(Object->Rename(nullptr, OuterC));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Commit(Rename(Object), Commit(Rename(Object)))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Object->Rename(nullptr, OuterC));
+			});
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterC);
+	}
+
+	SECTION("Commit(Rename(Object), Abort(Rename(Object)))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(Object->Rename(nullptr, OuterC));
+				AutoRTFM::AbortTransaction();
+			});
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterB);
+	}
+
+	SECTION("Abort(Rename(Object), Commit(Rename(Object)))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Object->Rename(nullptr, OuterC));
+			});
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
+	}
+
+	SECTION("Abort(Rename(Object), Commit(Rename(Object)))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(Object->Rename(nullptr, OuterB));
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(Object->Rename(nullptr, OuterC));
+				AutoRTFM::AbortTransaction();
+			});
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetName() == Cat);
+		REQUIRE(Object->GetOuter() == OuterA);
 	}
 }
 

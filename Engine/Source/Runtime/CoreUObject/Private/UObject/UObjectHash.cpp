@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "UObject/UObjectHash.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollectionGlobals.h"
@@ -418,6 +419,7 @@ public:
 	{
 	}
 
+	UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transaction.
 	void ShrinkMaps()
 	{
 		const EParallelForFlags BaseFlags = FTaskGraphInterface::IsRunning() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
@@ -1056,6 +1058,7 @@ UObject* StaticFindObjectFastInternal(FRemoteObjectId RemoteId, EObjectFlags InE
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE static void AddToOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
+	ensureMsgf(!AutoRTFM::IsClosed(), TEXT("ObjectOuterMap must not be modified from a closed transaction"));
 	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Object->GetOuter());
 	checkSlow(!Bucket.Contains(Object)); // if it already exists, something is wrong with the external code
 	Bucket.Add(Object);
@@ -1123,6 +1126,7 @@ FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& ThreadHash, UObject
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
+	ensureMsgf(!AutoRTFM::IsClosed(), TEXT("ObjectOuterMap must not be modified from a closed transaction"));
 	UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Outer);
 	int32 NumRemoved = Bucket.Remove(Object);
@@ -1670,6 +1674,7 @@ bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor)
 	return false;
 }
 
+UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transaction.
 void HashObject(UObjectBase* Object)
 {
 	FName Name = Object->GetFName();
@@ -1724,6 +1729,7 @@ void HashObject(UObjectBase* Object)
  *
  * @param	Object		Object to remove from the hash tables
  */
+UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transaction.
 void UnhashObject(UObjectBase* Object)
 {
 	FName Name = Object->GetFName();

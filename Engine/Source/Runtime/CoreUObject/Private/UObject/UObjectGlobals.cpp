@@ -3744,6 +3744,17 @@ UObject* StaticAllocateObject
 				}
 #endif // !UE_WITH_REMOTE_OBJECT_HANDLE
 
+				// Record the memory of the object before destruction, so aborting will return the
+				// object to the previous object's state.
+				UE_AUTORTFM_OPEN_NO_VALIDATION
+				{
+					// We disable validation on this write because this spans the entire object's memory
+					// including fields that may be accessed only in the open (e.g. object flags which
+					// are set atomically), and mixing closed writes with open writes will trigger the
+					// memory validator.
+					AutoRTFM::RecordOpenWriteNoMemoryValidation((void *)Obj, TotalSize);
+				};
+
 				// Get the name before we start the destroy, as destroy renames it
 				FString OldName = Obj->GetFullName();
 
@@ -3814,19 +3825,6 @@ UObject* StaticAllocateObject
 
 		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
-			// If a this is a new object, we *do not* want to record the write as reverting the
-			// memory would bring the object to an uninitialized memory state, which will
-			// cause the GC to access uninitialized memory.
-			// If this is a recycled object, then we *do* want to record the write so an abort
-			// will return the object to the previous object's state.
-			if (bWasConstructedOnOldObject)
-			{
-				// We disable validation on this write because this spans the entire object's memory
-				// including fields that may be accessed only in the open (e.g. object flags which
-				// are set atomically), and mixing closed writes with open writes will trigger the
-				// memory validator.
-				AutoRTFM::RecordOpenWriteNoMemoryValidation((void *)Obj, TotalSize);
-			}
 			FMemory::Memzero((void *)Obj, TotalSize);
 			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber == 0 ? SerialNumber : OldSerialNumber, 
 #if UE_WITH_REMOTE_OBJECT_HANDLE

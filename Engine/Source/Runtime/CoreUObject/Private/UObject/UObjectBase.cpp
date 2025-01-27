@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "UObject/UObjectBase.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
@@ -233,6 +234,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
  *
  * @param Name name to assign to this uobject
  */
+UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId)
 {
 	NamePrivate = InName;
@@ -265,6 +267,27 @@ void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlag
  */
 void UObjectBase::LowLevelRename(FName NewName,UObject *NewOuter)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		FName OldName = NamePrivate;
+		UObject * OldOuter = OuterPrivate;
+		UE_AUTORTFM_ONABORT(this, NewName, NewOuter, OldName, OldOuter)
+		{
+			// Only rename if the new name / owner matches the current name / 
+			// owner, as the name may have been changed due to a whole-object
+			// revert.
+			if (NewName == NamePrivate && NewOuter == OuterPrivate)
+			{
+				LowLevelRename(OldName, OldOuter);
+			}
+		};
+		UE_AUTORTFM_OPEN
+		{
+			LowLevelRename(NewName, NewOuter);
+		};
+		return;
+	}
+
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 	((UObject*)this)->ResetStatID(); // reset the stat id since this thing now has a different name
 #endif
