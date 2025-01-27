@@ -14,3 +14,22 @@ bool UAnimNextAnimationGraphSchema::CanSetNodeTitle(URigVMController* InControll
 	}
 	return false;
 }
+
+bool UAnimNextAnimationGraphSchema::CanUnfoldPin(URigVMController* InController, const URigVMPin* InPinToUnfold) const
+{
+	if (Super::CanUnfoldPin(InController, InPinToUnfold))
+	{
+		return true;
+	}
+
+	if (InPinToUnfold->IsArray())
+	{
+		// Required in order to be able to set pin default values to arrays that exist as hidden pins at trait shared data
+		// URigVMController::SetPinDefaultValue only allows setting default values to arrays if can be unfolded
+		if (InPinToUnfold->IsTraitPin() && InPinToUnfold->GetDirection() == ERigVMPinDirection::Hidden)
+		{
+			return true;
+		}
+	}
+	return false;
+}

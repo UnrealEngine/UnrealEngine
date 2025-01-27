@@ -8,13 +8,17 @@
 
 class SWidget;
 class IMessageLogListing;
+class UEdGraphNode;
 struct FTopLevelAssetPath;
 struct FGraphContextMenuBuilder;
 
 namespace UE::Workspace
 {
 	class IWorkspaceEditor;
+	struct FWorkspaceEditorContext;
 }
+
+typedef TSet<class UObject*> FGraphPanelSelectionSet;
 
 namespace UE::AnimNext::Editor
 {
@@ -35,6 +39,9 @@ class IAnimNextEditorModule : public IModuleInterface
 public:
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FCollectGraphMenuActionsMulticast, const TWeakPtr<UE::Workspace::IWorkspaceEditor>& /*IWorkspaceEditor*/, FGraphContextMenuBuilder& /*InContexMenuBuilder*/, const FActionMenuContextData& /*ActionMenuContextData*/);
 	typedef FCollectGraphMenuActionsMulticast::FDelegate FOnCollectGraphMenuActionsDelegate;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FNodeDblClickNotificationMulticast, const UE::Workspace::FWorkspaceEditorContext& /*InWorkspaceEditorContext*/, const UEdGraphNode* /*InNode*/);
+	typedef FNodeDblClickNotificationMulticast::FDelegate FNodeDblClickNotificationDelegate;
 
 	// Register a valid fragment type name to be used with parameter UOLs
 	// @param InLocatorFragmentEditorName The name of the locator fragment editor
@@ -69,6 +76,14 @@ public:
 	// Unregister an asset compilation handler
 	// @param InClassPath The path of the asset's class
 	virtual void UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath) = 0;
+
+	// Register a node double click notifications handler
+	// @param InGraphNodeActionsHandler Handler interface to register
+	virtual FDelegateHandle RegisterNodeDblClickHandler(const FNodeDblClickNotificationDelegate& InNodeDblClickNotificationDelegate) = 0;
+
+	// Unregister a node double click notifications handler
+	// @param InDelegateHandle Handle of the delegate to remove
+	virtual void UnregisterNodeDblClickHandler(const FDelegateHandle& InDelegateHandle) = 0;
 };
 
 }

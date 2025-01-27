@@ -201,9 +201,11 @@ namespace UE::AnimNext
 				return GetTraitLatentPropertyIndex(TraitIndex, PropertyName);
 			};
 
-			TArray<FLatentPropertyMetadata> LatentProperties = Trait->GetLatentPropertyHandles(IsFilterEditorOnly(), GetTraitLatentPropertyIndexAt);
+			TArray<FLatentPropertyMetadata> LatentProperties;
+			LatentProperties.Reserve(32);
+			FAnimNextTraitSharedData* SharedData = TraitTemplates[TraitIndex].GetTraitDescription(*NodeDesc);
+			uint32 NumLatentProperties = Trait->GetLatentPropertyHandles(SharedData, LatentProperties, IsFilterEditorOnly(), GetTraitLatentPropertyIndexAt);
 
-			uint32 NumLatentProperties = LatentProperties.Num();
 			*this << NumLatentProperties;
 
 			for (FLatentPropertyMetadata& Metadata : LatentProperties)

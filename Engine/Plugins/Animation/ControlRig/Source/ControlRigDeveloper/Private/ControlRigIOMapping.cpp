@@ -287,9 +287,14 @@ void FControlRigIOMapping::OnPropertyExposeCheckboxChanged(ECheckBoxState NewSta
 
 const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::GetControls() const
 {
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-
 	const UClass* ControlRigClass = GetTargetClass();
+	USkeleton* TargetSkeleton = GetTargetSkeleton();
+	return RigControlsData.GetControls(ControlRigClass, TargetSkeleton);
+}
+
+const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const UClass* ControlRigClass, USkeleton* TargetSkeleton) const
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	if (ControlsInfoClass != ControlRigClass)
 	{
@@ -298,15 +303,15 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::GetCont
 
 		if (ControlRigClass)
 		{
-			if (USkeleton* Skeleton = GetTargetSkeleton())
+			if (TargetSkeleton != nullptr)
 			{
 				UControlRig* TemplateRig = NewObject<UControlRig>(GetTransientPackage(), ControlRigClass, NAME_None, RF_Transient);
 				TemplateRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-				TemplateRig->GetObjectBinding()->BindToObject(Skeleton);
+				TemplateRig->GetObjectBinding()->BindToObject(TargetSkeleton);
 				TemplateRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, TemplateRig->GetObjectBinding()->GetBoundObject());
 
 				TemplateRig->Initialize();
-				TemplateRig->SetBoneInitialTransformsFromRefSkeleton(Skeleton->GetReferenceSkeleton());
+				TemplateRig->SetBoneInitialTransformsFromRefSkeleton(TargetSkeleton->GetReferenceSkeleton());
 				{
 					// Empty event queue to evaluate only construction
 					TGuardValue<TArray<FName>> EventQueueGuard(TemplateRig->EventQueue, {});

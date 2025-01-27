@@ -20,7 +20,7 @@ class TAutoConsoleVariable;
 
 extern TAutoConsoleVariable<int32> CVarControlRigEnableAnimNodePerformanceOptimizations;
 
-struct FControlRigHierarchyMappings
+struct CONTROLRIG_API FControlRigHierarchyMappings
 {
 	FControlRigHierarchyMappings() = default;
 
@@ -53,8 +53,8 @@ struct FControlRigHierarchyMappings
 	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
 		, const FBoneContainer& InRequiredBones
-		, TArray<FBoneReference>& InInputBonesToTransfer
-		, TArray<FBoneReference>& InOutputBonesToTransfer
+		, const TArray<FBoneReference>& InInputBonesToTransfer
+		, const TArray<FBoneReference>& InOutputBonesToTransfer
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace
 		, bool bResetInputPoseToInitial);
@@ -113,8 +113,8 @@ private:
 	void UpdateInputOutputMappingIfRequiredImpl(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
 		, const FBoneContainer& InRequiredBones
-		, TArray<FBoneReference>& InInputBonesToTransfer
-		, TArray<FBoneReference>& InOutputBonesToTransfer
+		, const TArray<FBoneReference>& InInputBonesToTransfer
+		, const TArray<FBoneReference>& InOutputBonesToTransfer
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer);
 
 	/** Complete mapping from skeleton to control rig bone index */

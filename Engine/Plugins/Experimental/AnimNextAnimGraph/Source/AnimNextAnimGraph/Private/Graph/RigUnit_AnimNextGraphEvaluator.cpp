@@ -43,6 +43,12 @@ void FRigUnit_AnimNextGraphEvaluator::StaticExecute(FRigVMExtendedExecuteContext
 			continue;
 		}
 
+		if (!Handle.IsOffsetValid())
+		{
+			// This handle isn't valid
+			continue;
+		}
+
 		if (bIsFrozen && Handle.CanFreeze())
 		{
 			// This handle can freeze and we are frozen, no need to update it

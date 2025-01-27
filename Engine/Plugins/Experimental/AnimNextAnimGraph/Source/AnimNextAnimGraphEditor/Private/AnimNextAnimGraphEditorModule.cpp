@@ -69,14 +69,20 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 		// --- AnimNextAnimationGraph ---
 		Workspace::FObjectDocumentArgs AnimNextAnimationGraphDocumentArgs(
-			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](UObject* InObject)
+			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](UObject* InObject) -> UObject*
 			{
+				URigVMEdGraph* EdGraph = nullptr;
+
 				UAnimNextAnimationGraph* AnimationGraph = CastChecked<UAnimNextAnimationGraph>(InObject);
 				UAnimNextAnimationGraph_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(AnimationGraph);
 
+				UAnimNextAnimationGraphEntry* AnimationGraphEntry = Cast<UAnimNextAnimationGraphEntry>(EditorData->FindEntry(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint));
 				// Redirect to the inner graph
-				UAnimNextAnimationGraphEntry* AnimationGraphEntry = CastChecked<UAnimNextAnimationGraphEntry>(EditorData->FindEntry(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint));
-				return AnimationGraphEntry->GetEdGraph();
+				if (ensure(AnimationGraphEntry))
+				{
+					EdGraph = AnimationGraphEntry->GetEdGraph();
+				}
+				return EdGraph;
 			}));
 
 		WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/AnimNextAnimGraph.AnimNextAnimationGraph")), AnimNextAnimationGraphDocumentArgs);

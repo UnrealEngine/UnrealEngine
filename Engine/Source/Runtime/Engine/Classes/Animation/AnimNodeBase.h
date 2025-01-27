@@ -505,6 +505,16 @@ public:
 		PreviousNodeId = SourceContext.PreviousNodeId;
 	}
 
+	// This constructor allocates a new uninitialized pose, using the provided BoneContainer (when there is no AnimInstanceProxy available)
+	ENGINE_API FPoseContext(const FBoneContainer& InRequiredBones, bool bInExpectsAdditivePose = false)
+		: FAnimationBaseContext()
+		, bExpectsAdditivePose(bInExpectsAdditivePose)
+	{
+		checkSlow(InRequiredBones.IsValid());
+		Pose.SetBoneContainer(&InRequiredBones);
+		Curve.InitFrom(InRequiredBones);
+	}
+
 	UE_DEPRECATED(5.2, "This function will be made private. It should never be called externally, use the constructor instead.")
 	void Initialize(FAnimInstanceProxy* InAnimInstanceProxy) { InitializeImpl(InAnimInstanceProxy); }
 

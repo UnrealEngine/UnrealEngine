@@ -16,4 +16,7 @@ public:
 
 	// Returns true if a node supports setting a node title
 	virtual bool CanSetNodeTitle(URigVMController* InController, const URigVMNode* InNode) const override;
+
+	// Returns true if a pin should be unfolded (represented by its subpins)
+	virtual bool CanUnfoldPin(URigVMController* InController, const URigVMPin* InPinToUnfold) const override;
 };

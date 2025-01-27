@@ -125,10 +125,14 @@ namespace UE::AnimNext
 		}
 	}
 
-	TArray<FLatentPropertyMetadata> FTrait::GetLatentPropertyHandles(
+	uint32 FTrait::GetLatentPropertyHandles(
+		const FAnimNextTraitSharedData* InSharedData,
+		TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,
 		bool bFilterEditorOnly,
 		const TFunction<uint16(FName PropertyName)>& GetTraitLatentPropertyIndex) const
 	{
+		uint32 NumHandlesAdded = 0;
+
 		const UStruct* BaseStruct = GetTraitSharedDataStruct();
 
 		// The property linked list on UScriptStruct iterates over the properties starting in the derived type
@@ -142,8 +146,6 @@ namespace UE::AnimNext
 			BaseStruct = BaseStruct->GetSuperStruct();
 		}
 		while (BaseStruct != nullptr);
-
-		TArray<FLatentPropertyMetadata> LatentPropertyHandles;
 
 		// Gather our latent properties from base to most derived
 		for (auto It = StructHierarchy.rbegin(); It != StructHierarchy.rend(); ++It)
@@ -180,11 +182,12 @@ namespace UE::AnimNext
 				// Always false for now, we don't support freezing yet
 				Metadata.bCanFreeze = false;
 
-				LatentPropertyHandles.Add(Metadata);
+				OutLatentPropertyHandles.Add(Metadata);
+				NumHandlesAdded++;
 			}
 		}
 
-		return LatentPropertyHandles;
+		return NumHandlesAdded;
 	}
 #endif
 

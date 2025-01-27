@@ -40,6 +40,14 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 	};
 
 	const int32 StartPinIndex = OutPinArray.Num();
+
+	// Give the Trait an opportunity to generate its own pins
+	const UE::AnimNext::FTrait* Trait = GetTrait();
+	check(Trait != nullptr);
+	FAnimNextTraitSharedData* TraitSharedData = (FAnimNextTraitSharedData*)DefaultValueMemoryScope.GetStructMemory();
+	Trait->GetProgrammaticPins(TraitSharedData, InController, InParentPinIndex, InDefaultValue, OutPinArray);
+	
+	// Generate the shared data struct pins
 	OutPinArray.AddPins(DecoratorSharedDataStruct, InController, ERigVMPinDirection::Invalid, InParentPinIndex, DefaultValueTypeGetter, DefaultValueMemoryScope.GetStructMemory(), true);
 
 	for (int32 PinIndex = StartPinIndex; PinIndex < OutPinArray.Num(); ++PinIndex)

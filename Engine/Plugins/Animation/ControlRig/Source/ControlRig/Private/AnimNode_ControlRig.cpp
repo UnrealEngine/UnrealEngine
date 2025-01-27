@@ -14,7 +14,6 @@
 #include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimStats.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
-#include "Tools/ControlRigVariableMappings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ControlRig)
 
@@ -469,6 +468,7 @@ void FAnimNode_ControlRig::PropagateInputProperties(const UObject* InSourceInsta
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_ControlRig_PropagateInputProperties);
+
 
 	if (!InSourceInstance)
 	{

@@ -26,10 +26,24 @@ void SetControlValue(FRigControlElement* InControlElement, FProperty* InSourcePr
 	InTargetHierarchy->SetControlValue(InControlElement, Value, ERigControlValueType::Current);
 }
 
+template<typename ValueType, typename HierarchyValueType = ValueType>
+void SetControlValue(FRigControlElement* InControlElement, const uint8* ValuePtr, URigHierarchy* InTargetHierarchy)
+{
+	const FRigControlValue Value = FRigControlValue::Make<HierarchyValueType>(*((const ValueType*)ValuePtr));
+	InTargetHierarchy->SetControlValue(InControlElement, Value, ERigControlValueType::Current);
+}
+
 template<typename ValueType, typename VariableValueType = ValueType>
 void SetVariableValue(FRigVMExternalVariable& InVariable, FProperty* InSourceProperty, const UObject* InSourceInstance)
 {
 	const ValueType* ValuePtr = InSourceProperty->ContainerPtrToValuePtr<ValueType>(InSourceInstance);
+	InVariable.SetValue<VariableValueType>(*ValuePtr);
+}
+
+template<typename ValueType, typename VariableValueType = ValueType>
+void SetVariableValue(FRigVMExternalVariable& InVariable, const uint8* InValuePtr)
+{
+	const ValueType* ValuePtr = (const ValueType*)InValuePtr;
 	InVariable.SetValue<VariableValueType>(*ValuePtr);
 }
 
@@ -66,7 +80,7 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 
 		if (bUseFunctions)
 		{
-			if (TargetHierarchy && SourceProperty)
+			if (TargetControlRig && TargetHierarchy && SourceProperty)
 			{
 				const FName& DestPropertyName = InDestPropertyNames[Idx];
 				if (FRigControlElement* ControlElement = TargetControlRig->FindControl(DestPropertyName))
@@ -84,6 +98,52 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 			}
 		}
 	}
+}
+
+void FControlRigVariableMappings::InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping)
+{
+	const TArray<FCustomPropertyData>& Mappings = CustomPropertyMapping.GetMappings();
+
+	ResetCustomProperties(Mappings.Num());
+
+	if (TargetControlRig != nullptr)
+	{
+		URigHierarchy* TargetHierarchy = TargetControlRig->GetHierarchy();
+
+		for (const FCustomPropertyData& Mapping : Mappings)
+		{
+			switch (Mapping.Type)
+			{
+				case FCustomPropertyData::ECustomPropertyType::Variable:
+				{
+					const FRigVMExternalVariable Variable = TargetControlRig->GetPublicVariableByName(Mapping.TargetName);
+					if (Variable.IsValid() && !Variable.bIsReadOnly)
+					{
+						AddCustomVariableFunction(Variable, Mapping.Property, Mapping.SourceMemory);
+					}
+					break;
+				}
+				case FCustomPropertyData::ECustomPropertyType::Control:
+				{
+					if (FRigControlElement* ControlElement = TargetControlRig->FindControl(Mapping.TargetName))
+					{
+						AddCustomControlFunction(ControlElement, Mapping.ControlType, Mapping.SourceMemory, TargetHierarchy);
+					}
+					break;
+				}
+				default:
+				{
+					ensureMsgf(false, TEXT("Unsupported or Invalid Custom Property Type"));
+					break;
+				}
+			}
+		}
+	}
+}
+
+void FControlRigVariableMappings::ResetCustomProperties(int32 NewSize)
+{
+	CustomUpdateFunctions.Reset(NewSize);
 }
 
 void FControlRigVariableMappings::PropagateInputProperties(const UObject* InSourceInstance, UControlRig* InTargetControlRig, TArray<FName>& InDestPropertyNames)
@@ -117,6 +177,28 @@ void FControlRigVariableMappings::PropagateInputProperties(const UObject* InSour
 	else
 	{
 		PropagateInputPropertiesNoCache(InSourceInstance, InTargetControlRig, TargetHierarchy, InDestPropertyNames);
+	}
+}
+
+void FControlRigVariableMappings::PropagateCustomInputProperties(UControlRig* InTargetControlRig)
+{
+	if (!InTargetControlRig)
+	{
+		return;
+	}
+	
+	URigHierarchy* TargetHierarchy = InTargetControlRig->GetHierarchy();
+	if (!TargetHierarchy)
+	{
+		return;
+	}
+
+	if (!CustomUpdateFunctions.IsEmpty())
+	{
+		Algo::ForEach(CustomUpdateFunctions, [](const CustomPropertyUpdateFunction& InFunc)
+			{
+				InFunc();
+			});
 	}
 }
 
@@ -544,6 +626,11 @@ void FControlRigVariableMappings::AddUpdateFunction(PropertyUpdateFunction&& InF
 	UpdateFunctions.Add(MoveTemp(InFunction));
 }
 
+void FControlRigVariableMappings::AddCustomUpdateFunction(CustomPropertyUpdateFunction&& InFunction)
+{
+	CustomUpdateFunctions.Add(MoveTemp(InFunction));
+}
+
 void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty)
 {
 	using namespace AnimNodeLocals;
@@ -651,6 +738,209 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 				const uint8* SrcPtr = EnumProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
 				EnumProperty->CopyCompleteValue(Variables[VariableIndex].Memory, SrcPtr);
 			});
+		}
+	}
+	else
+	{
+		ensureMsgf(false, TEXT("Property %s type %s not recognized"), *InSourceProperty->GetName(), *InSourceProperty->GetCPPType());
+	}
+}
+
+void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* InControlElement, ERigControlType InControlType, const uint8* InSourcePropertyMemory, URigHierarchy* InTargetHierarchy)
+{
+	using namespace AnimNodeLocals;
+
+	if (!ensure(InControlType == InControlElement->Settings.ControlType))
+	{
+		return;
+	}
+
+	switch (InControlElement->Settings.ControlType)
+	{
+		case ERigControlType::Bool:
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<bool>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::Float:
+		case ERigControlType::ScaleFloat:
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<float>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::Integer:
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<int32>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::Vector2D:
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<FVector2D>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::Position:
+		case ERigControlType::Scale:
+		{
+			return AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<FVector>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::Rotator:
+		{
+			return AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<FRotator>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::Transform:
+		{
+			return AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<FTransform>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::TransformNoScale:
+		{
+			return AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					SetControlValue<FTransform, FTransformNoScale>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
+				});
+			break;
+		}
+		case ERigControlType::EulerTransform:
+		{
+			return AddCustomUpdateFunction([InSourcePropertyMemory, InTargetHierarchy, InControlElement]()
+				{
+					const FTransform* ValuePtr = (const FTransform*)InSourcePropertyMemory;
+					const FRigControlValue Value = FRigControlValue::Make<FEulerTransform>(FEulerTransform(*ValuePtr));
+					InTargetHierarchy->SetControlValue(InControlElement, Value, ERigControlValueType::Current);
+				});
+			break;
+		}
+		default:
+		{
+			checkNoEntry();
+		}
+	}
+}
+
+void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternalVariable& InVariable, const FProperty* InSourceProperty, const uint8* InSourcePropertyMemory)
+{
+	using namespace AnimNodeLocals;
+
+	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::BoolTypeName)
+	{
+		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+			{
+				SetVariableValue<bool>(Variable, InSourcePropertyMemory);
+			});
+	}
+	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	{
+		if (InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+				{
+					SetVariableValue<float>(Variable, InSourcePropertyMemory);
+				});
+		}
+		else
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+				{
+					SetVariableValue<float, double>(Variable, InSourcePropertyMemory);
+				});
+		}
+	}
+	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	{
+		if (InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+				{
+					SetVariableValue<double, float>(Variable, InSourcePropertyMemory);
+				});
+		}
+		else
+		{
+			AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+				{
+					SetVariableValue<double>(Variable, InSourcePropertyMemory);
+				});
+		}
+	}
+	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::Int32TypeName)
+	{
+		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+			{
+				SetVariableValue<int32>(Variable, InSourcePropertyMemory);
+			});
+	}
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FNameTypeName)
+	{
+		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+			{
+				SetVariableValue<FName>(Variable, InSourcePropertyMemory);
+			});
+	}
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FStringTypeName)
+	{
+		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
+			{
+				SetVariableValue<FString>(Variable, InSourcePropertyMemory);
+			});
+	}
+	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(InSourceProperty))
+	{
+		AddCustomUpdateFunction([StructProperty, InSourcePropertyMemory, Variable = InVariable]()
+			{
+				StructProperty->Struct->CopyScriptStruct(Variable.Memory, InSourcePropertyMemory, 1);
+			});
+	}
+	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
+	{
+		if (ensure(ArrayProperty->SameType(InVariable.Property)))
+		{
+			AddCustomUpdateFunction([ArrayProperty, InSourcePropertyMemory, Variable = InVariable]()
+				{
+					ArrayProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+				});
+		}
+	}
+	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InSourceProperty))
+	{
+		if (ensure(ObjectProperty->SameType(InVariable.Property)))
+		{
+			AddCustomUpdateFunction([ObjectProperty, InSourcePropertyMemory, Variable = InVariable]()
+				{
+					ObjectProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+				});
+		}
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InSourceProperty))
+	{
+		if (ensure(EnumProperty->SameType(InVariable.Property)))
+		{
+			AddCustomUpdateFunction([EnumProperty, InSourcePropertyMemory, Variable = InVariable]()
+				{
+					EnumProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+				});
 		}
 	}
 	else

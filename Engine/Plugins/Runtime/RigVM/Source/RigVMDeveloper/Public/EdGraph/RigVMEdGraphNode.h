@@ -224,6 +224,8 @@ public:
 	/** Sets the node's content from an external client, used for preview nodes without a graph */
 	void SetModelNode(URigVMNode* InModelNode);
 
+	const TArray<URigVMPin*>& GetInputPins() const { return InputPins; }
+
 protected:
 
 	FLinearColor GetNodeProfilingColor() const;

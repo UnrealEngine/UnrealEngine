@@ -92,8 +92,8 @@ void FControlRigHierarchyMappings::UpdateControlRigRefPoseIfNeeded(UControlRig* 
 void FControlRigHierarchyMappings::UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 	, URigHierarchy* InHierarchy
 	, const FBoneContainer& InRequiredBones
-	, TArray<FBoneReference>& InInputBonesToTransfer
-	, TArray<FBoneReference>& InOutputBonesToTransfer
+	, const TArray<FBoneReference>& InInputBonesToTransfer
+	, const TArray<FBoneReference>& InOutputBonesToTransfer
 	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInTransferPoseInGlobalSpace
 	, bool bInResetInputPoseToInitial)
@@ -535,8 +535,8 @@ void FControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
 void FControlRigHierarchyMappings::UpdateInputOutputMappingIfRequiredImpl(UControlRig* InControlRig
 	, URigHierarchy* InHierarchy
 	, const FBoneContainer& InRequiredBones
-	, TArray<FBoneReference>& InInputBonesToTransfer
-	, TArray<FBoneReference>& InOutputBonesToTransfer
+	, const TArray<FBoneReference>& InInputBonesToTransfer
+	, const TArray<FBoneReference>& InOutputBonesToTransfer
 	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -592,7 +592,7 @@ void FControlRigHierarchyMappings::UpdateInputOutputMappingIfRequiredImpl(UContr
 		}
 
 		auto UpdatingMappingFromSpecificTransferList = [](
-			TArray<FBoneReference>& InTransferList,
+			const TArray<FBoneReference>& InTransferList,
 			const TWeakObjectPtr<UNodeMappingContainer>& InMappingContainer,
 			const FBoneContainer& InRequiredBones,
 			const FReferenceSkeleton& InRefSkeleton,
@@ -608,16 +608,17 @@ void FControlRigHierarchyMappings::UpdateInputOutputMappingIfRequiredImpl(UContr
 					TMap<FName, FName> TargetToSourceMappingTable;
 					InMappingContainer->GetTargetToSourceMappingTable(TargetToSourceMappingTable);
 
-					for (FBoneReference& InputBoneToTransfer : InTransferList)
+					for (const FBoneReference& InputBoneToTransfer : InTransferList)
 					{
-						if (!InputBoneToTransfer.Initialize(InRequiredBones))
+						const int32 BoneIndex = InRequiredBones.GetPoseBoneIndexForBoneName(InputBoneToTransfer.BoneName);
+						if (BoneIndex == INDEX_NONE)
 						{
 							continue;
 						}
-						const FName TargetNodeName = InRefSkeleton.GetBoneName(InputBoneToTransfer.BoneIndex);
+						const FName TargetNodeName = InRefSkeleton.GetBoneName(BoneIndex/*InputBoneToTransfer.BoneIndex*/);
 						if (const FName* SourceName = TargetToSourceMappingTable.Find(TargetNodeName))
 						{
-							OutMapping.Add(*SourceName, InputBoneToTransfer.BoneIndex);
+							OutMapping.Add(*SourceName, BoneIndex/*InputBoneToTransfer.BoneIndex*/);
 						}
 					}
 				}
@@ -627,18 +628,19 @@ void FControlRigHierarchyMappings::UpdateInputOutputMappingIfRequiredImpl(UContr
 					TArray<FNodeItem> NodeItems;
 					InControlRig->GetMappableNodeData(NodeNames, NodeItems);
 
-					for (FBoneReference& InputBoneToTransfer : InTransferList)
+					for (const FBoneReference& InputBoneToTransfer : InTransferList)
 					{
-						if (!InputBoneToTransfer.Initialize(InRequiredBones))
+						const int32 BoneIndex = InRequiredBones.GetPoseBoneIndexForBoneName(InputBoneToTransfer.BoneName);
+						if (BoneIndex == INDEX_NONE)
 						{
 							continue;
 						}
-						if (InRequiredBonesArray.IsValidIndex(InputBoneToTransfer.BoneIndex))
+						if (InRequiredBonesArray.IsValidIndex(BoneIndex/*InputBoneToTransfer.BoneIndex*/))
 						{
-							const FName& BoneName = InRefSkeleton.GetBoneName(InRequiredBonesArray[InputBoneToTransfer.BoneIndex]);
+							const FName& BoneName = InRefSkeleton.GetBoneName(InRequiredBonesArray[BoneIndex/*InputBoneToTransfer.BoneIndex*/]);
 							if (NodeNames.Contains(BoneName))
 							{
-								OutMapping.Add(BoneName, InputBoneToTransfer.BoneIndex);
+								OutMapping.Add(BoneName, BoneIndex/*InputBoneToTransfer.BoneIndex*/);
 							}
 						}
 					}

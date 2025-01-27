@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Misc/Optional.h"
 #include "Animation/NamedValueArray.h"
+#include "Rigs/RigHierarchyDefines.h"
+#include "RigVMCore/RigVMExternalVariable.h"
 
 class UControlRig;
 class USkeletalMeshComponent;
@@ -13,10 +15,9 @@ class URigHierarchy;
 struct FBlendedCurve;
 struct FCompactPose;
 struct FBoneContainer;
-struct FRigVMExternalVariable;
 struct FRigControlElement;
 
-struct FControlRigVariableMappings
+struct CONTROLRIG_API FControlRigVariableMappings
 {
 	struct FControlRigCurveMapping
 	{
@@ -33,13 +34,78 @@ struct FControlRigVariableMappings
 
 	using FCurveMappings = UE::Anim::TNamedValueArray<FDefaultAllocator, FControlRigCurveMapping>;
 
+	struct FCustomPropertyData
+	{
+		enum class ECustomPropertyType : uint8
+		{
+			Variable = 0,
+			Control,
+			// --- ---
+			Num,
+			Invalid = Num
+		};
+
+		FCustomPropertyData() = default;
+		FCustomPropertyData(const FName& InTargetName, uint8* InTargetMemory, const FProperty* InProperty, const uint8* InSourceMemory, ECustomPropertyType InType)
+			: TargetName(InTargetName)
+			, TargetMemory(InTargetMemory)
+			, Property(InProperty)
+			, SourceMemory(InSourceMemory)
+			, Type(InType)
+		{}
+		FCustomPropertyData(const FName& InTargetName, uint8* InTargetMemory, const FProperty* InProperty, const uint8* InSourceMemory, ECustomPropertyType InType, ERigControlType InControlType)
+			: TargetName(InTargetName)
+			, TargetMemory(InTargetMemory)
+			, Property(InProperty)
+			, SourceMemory(InSourceMemory)
+			, Type(InType)
+			, ControlType(InControlType)
+		{}
+
+		const FName TargetName = NAME_None;
+		uint8* TargetMemory = nullptr;
+		const FProperty* Property = nullptr;
+		const uint8* SourceMemory = nullptr;
+		ECustomPropertyType Type = ECustomPropertyType::Invalid;
+		ERigControlType ControlType = ERigControlType::EulerTransform; // There is no invalid type for initialization
+	};
+
+	struct FCustomPropertyMappings
+	{
+		FCustomPropertyMappings() = default;
+		explicit FCustomPropertyMappings(int32 ReserveSize)
+		{
+			Mappings.Reserve(ReserveSize);
+		}
+
+		void Reset(int32 NewSize = 0) { Mappings.Reset(NewSize); }
+
+		void AddVariable(const FName& TargetName, uint8* TargetMemory, const FProperty* Property, const uint8* SourceMemory)
+		{
+			Mappings.Add(FCustomPropertyData(TargetName, TargetMemory, Property, SourceMemory, FCustomPropertyData::ECustomPropertyType::Variable));
+		}
+		void AddControl(ERigControlType InControlType, const FName& TargetName, uint8* TargetMemory, const FProperty* Property, const uint8* SourceMemory)
+		{
+			Mappings.Add(FCustomPropertyData(TargetName, TargetMemory, Property, SourceMemory, FCustomPropertyData::ECustomPropertyType::Control, InControlType));
+		}
+
+		const TArray<FCustomPropertyData>& GetMappings() const { return Mappings; }
+
+	private:
+		TArray<FCustomPropertyData> Mappings;
+	};
+
 	void InitializeProperties(const UClass* InSourceClass
 		, UObject* TargetInstance
 		, UClass* InTargetClass
 		, const TArray<FName>& SourcePropertyNames
 		, TArray<FName>& DestPropertyNames);
 
+	void InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping);
+	void ResetCustomProperties(int32 NewSize = 0);
+
 	void PropagateInputProperties(const UObject* InSourceInstance, UControlRig* InTargetInstance, TArray<FName>& InDestPropertyNames);
+	void PropagateCustomInputProperties(UControlRig* InTargetControlRig);
 
 	void UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName>& InputMapping, const FBlendedCurve& CurveData);
 
@@ -64,6 +130,7 @@ struct FControlRigVariableMappings
 
 private:
 	using PropertyUpdateFunction = TFunction<void(const UObject*)>;
+	using CustomPropertyUpdateFunction = TFunction<void()>;
 
 	/*
 	 * Cached functions used to copy property values to avoid looking for them for every PropagateInputProperties calls.
@@ -71,7 +138,14 @@ private:
 	 */
 	void AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy);
 	void AddUpdateFunction(PropertyUpdateFunction&& InFunction);
+	void AddCustomUpdateFunction(CustomPropertyUpdateFunction&& InFunction);
 	void AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty);
+
+	/**
+	 * Cached functions for non property based source data
+	 */
+	void AddCustomControlFunction(FRigControlElement* InControlElement, ERigControlType InControlType, const uint8* InSourcePropertyMemory, URigHierarchy* InTargetHierarchy);
+	void AddCustomVariableFunction(const FRigVMExternalVariable& InVariable, const FProperty* InSourceProperty, const uint8* InSourcePropertyMemory);
 	
 	/* This function is used to copy the property values going thru the hierarchy without any caching mechanism. */
 	void PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InTargetControlRig, URigHierarchy* InTargetHierarchy, TArray<FName>& InDestPropertyNames);
@@ -82,7 +156,11 @@ private:
 	TArray<FProperty*> DestProperties;
 
 	TArray<PropertyUpdateFunction> UpdateFunctions;
+	TArray<CustomPropertyUpdateFunction> CustomUpdateFunctions;
 	TArray<FRigVMExternalVariable> Variables;
+
+	TArray<const uint8*> SourcePropertiesMemory;
+	TArray<FName> DestPropertyNames;
 
 	// Bulk curves for I/O
 	FCurveMappings InputCurveMappings;

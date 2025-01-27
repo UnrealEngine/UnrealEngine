@@ -17,6 +17,8 @@
 #include <type_traits>
 
 class FArchive;
+class URigVMController;
+struct FRigVMPinInfoArray;
 
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName) \
 	using TraitSuper = SuperTraitName; \
@@ -420,8 +422,11 @@ namespace UE::AnimNext
 		// instance.
 		virtual void SaveTraitSharedData(const TFunction<FString(FName PropertyName)>& GetTraitProperty, FAnimNextTraitSharedData& OutSharedData) const;
 
-		// Takes the editor properties as authored in the graph and returns the latent property metadata using UE reflection.
-		TArray<FLatentPropertyMetadata> GetLatentPropertyHandles(
+		// Takes the trait shared data and the editor properties as authored in the graph and generates the latent property metadata using UE reflection.
+		// Returns the number of latent property metadatas added to OutLatentPropertyHandles
+		virtual uint32 GetLatentPropertyHandles(
+			const FAnimNextTraitSharedData* InSharedData,
+			TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,
 			bool bFilterEditorOnly,
 			const TFunction<uint16(FName PropertyName)>& GetTraitLatentPropertyIndex) const;
 
@@ -429,6 +434,9 @@ namespace UE::AnimNext
 		virtual bool IsHidden() const { return false; }
 
 		virtual bool MultipleInstanceSupport() const { return false; }
+
+		// Enable Traits to generate TraitStack pins
+		virtual void GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const {}
 #endif
 
 	protected:

@@ -41,6 +41,8 @@ private:
 	virtual void UnregisterGraphMenuActionsProvider(const FDelegateHandle& InDelegateHandle) override;
 	virtual void RegisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath, FAssetCompilationHandlerFactoryDelegate InAssetCompilationHandlerFactory) override;
 	virtual void UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath) override;
+	virtual FDelegateHandle RegisterNodeDblClickHandler(const FNodeDblClickNotificationDelegate& InNodeDblClickNotificationDelegate) override;
+	virtual void UnregisterNodeDblClickHandler(const FDelegateHandle& InDelegateHandle) override;
 
 private:
 	void CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData);
@@ -60,6 +62,7 @@ private:
 	TArray<FTopLevelAssetPath> SupportedAssetClasses;
 
 	FCollectGraphMenuActionsMulticast OnCollectGraphMenuActionsDelegateImpl;
+	FNodeDblClickNotificationMulticast OnNodeDblClickHandlerMulticast;
 
 	TMap<FTopLevelAssetPath, FAssetCompilationHandlerFactoryDelegate> AssetCompilationHandlerFactories;
 

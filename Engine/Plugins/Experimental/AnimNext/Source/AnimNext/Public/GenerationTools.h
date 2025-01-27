@@ -119,6 +119,26 @@ public:
 		const UE::Anim::FHeapAttributeContainer& InAttributes,
 		FPoseContext& OutPose);
 
+	// Converts AnimNext attributes to AnimBP attributes
+	static void RemapAttributes(
+		const FLODPose& LODPose,
+		const UE::Anim::FStackAttributeContainer& InAttributes,
+		FPoseContext& OutPose);
+
+	// Converts AnimBP attributes to AnimNext attributes
+	static void RemapAttributes(
+		const FPoseContext& OutPose,
+		const FLODPose& LODPose,
+		UE::Anim::FHeapAttributeContainer& OutAttributes
+	);
+
+	// Converts AnimBP attributes to AnimNext attributes
+	static void RemapAttributes(
+		const FPoseContext& OutPose,
+		const FLODPose& LODPose,
+		UE::Anim::FStackAttributeContainer& OutAttributes
+	);
+
 	// Converts a local space to component space buffer given a number of required bones
 	static void ConvertLocalSpaceToComponentSpace(TConstArrayView<FBoneIndexType> InParentIndices, TConstArrayView<FTransform> InBoneSpaceTransforms, TConstArrayView<FBoneIndexType> InRequiredBoneIndices, TArrayView<FTransform> OutComponentSpaceTransforms);
 };

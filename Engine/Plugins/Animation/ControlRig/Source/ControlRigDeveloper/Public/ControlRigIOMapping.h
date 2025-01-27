@@ -14,7 +14,6 @@ class UClass;
 class USkeleton;
 class UControlRig;
 
-
 struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 {
 	DECLARE_DELEGATE_RetVal(USkeleton*, FOnGetTargetSkeleton);
@@ -26,7 +25,7 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 	FControlRigIOMapping(TMap<FName, FName>& InInputMapping, TMap<FName, FName>& InOutputMapping, TArray<FOptionalPinFromProperty>& InCustomPinProperties);
 	virtual ~FControlRigIOMapping();
 
-	struct FControlsInfo
+	struct CONTROLRIGDEVELOPER_API FControlsInfo
 	{
 		FName Name;
 		FString DisplayName;
@@ -34,7 +33,20 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 		ERigControlType ControlType;
 		FString DefaultValue;
 	};
-	
+
+	// Helper enabling quering controls in editor from a Control Rig class
+	struct CONTROLRIGDEVELOPER_API FRigControlsData
+	{
+		FRigControlsData() = default;
+
+		const TArray<FControlsInfo>& GetControls(const UClass* ControlRigClass, USkeleton* TargetSkeleton) const;
+
+	private:
+		// Controls data
+		mutable const UClass* ControlsInfoClass = nullptr;
+		mutable TArray<FControlsInfo> ControlsInfo;
+	};
+
 	bool CreateVariableMappingWidget(IDetailLayoutBuilder& DetailBuilder);
 
 	const TMap<FName, FRigVMExternalVariable>& GetInputVariables() const
@@ -86,8 +98,7 @@ private:
 	TArray<FOptionalPinFromProperty>& CustomPinProperties;
 
 	// Controls data
-	mutable const UClass* ControlsInfoClass = nullptr;
-	mutable TArray<FControlsInfo> ControlsInfo;
+	FRigControlsData RigControlsData;
 
 	// property related things
 	static void GetVariables(const UClass* TargetClass, bool bInput, TMap<FName, FRigVMExternalVariable>& OutParameters);

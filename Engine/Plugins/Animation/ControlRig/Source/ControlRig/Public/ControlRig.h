@@ -603,6 +603,12 @@ private:
 
 	void CopyPoseFromOtherRig(UControlRig* Subject);
 
+public:
+	TGuardValue<bool> GetResetCurrentTransformsAfterConstructionGuard(bool bNewValue)
+	{
+		return TGuardValue<bool> (bResetCurrentTransformsAfterConstruction, bNewValue);
+	}
+
 protected:
 	bool bCopyHierarchyBeforeConstruction;
 	bool bResetInitialTransformsBeforeConstruction;

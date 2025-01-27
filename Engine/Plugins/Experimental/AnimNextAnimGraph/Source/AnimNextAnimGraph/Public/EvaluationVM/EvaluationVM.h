@@ -187,6 +187,10 @@ namespace UE::AnimNext
 		// Returns an uninitialized keyframe with memory pre-allocated
 		[[nodiscard]] FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
+		int32 GetCurrentLOD() const
+		{
+			return CurrentLOD;
+		}
 	private:
 		// Disallow copy
 		FEvaluationVM(const FEvaluationVM&) = delete;

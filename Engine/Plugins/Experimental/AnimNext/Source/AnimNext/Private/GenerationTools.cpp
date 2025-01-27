@@ -18,6 +18,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AnimNextStats.h"
+#include "Animation/AttributesContainer.h"
 
 DEFINE_STAT(STAT_AnimNext_GenerateReferencePose);
 DEFINE_STAT(STAT_AnimNext_RemapPose_FromAnimBP);
@@ -634,9 +635,10 @@ void FGenerationTools::RemapAttributes(
 	}
 }
 
-void FGenerationTools::RemapAttributes(
+template<typename BoneIndexType, typename InAllocator>
+static void RemapAttributesImpl(
 	const FLODPose& LODPose,
-	const UE::Anim::FHeapAttributeContainer& InAttributes,
+	const UE::Anim::TAttributeContainer<BoneIndexType, InAllocator>& InAttributes,
 	FPoseContext& OutPose)
 {
 	const TArrayView<const FBoneIndexType> LODBoneIndexToMeshBoneIndexMap = LODPose.GetLODBoneIndexToMeshBoneIndexMap();
@@ -648,7 +650,7 @@ void FGenerationTools::RemapAttributes(
 		const int32 TypeIndex = InAttributes.FindTypeIndex(ScriptStruct);
 		if (TypeIndex != INDEX_NONE)
 		{
-			const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
+			const TArray<UE::Anim::TWrappedAttribute<InAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
 			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIds = InAttributes.GetKeys(TypeIndex);
 
 			// Try and remap all the source attributes to their respective new bone indices
@@ -670,7 +672,7 @@ void FGenerationTools::RemapAttributes(
 				{
 					const UE::Anim::FAttributeId NewInfo(AttributeId.GetName(), CompactBoneIndex);
 					uint8* NewAttribute = OutPose.CustomAttributes.FindOrAdd(ScriptStruct, NewInfo);
-					ScriptStruct->CopyScriptStruct(NewAttribute, SourceValues[EntryIndex].GetPtr<void>());
+					ScriptStruct->CopyScriptStruct(NewAttribute, SourceValues[EntryIndex].template GetPtr<void>());
 				}
 				else
 				{
@@ -679,6 +681,87 @@ void FGenerationTools::RemapAttributes(
 			}
 		}
 	}
+}
+
+void FGenerationTools::RemapAttributes(
+	const FLODPose& LODPose,
+	const UE::Anim::FHeapAttributeContainer& InAttributes,
+	FPoseContext& OutPose)
+{
+	RemapAttributesImpl(LODPose, InAttributes, OutPose);
+}
+
+void FGenerationTools::RemapAttributes(
+	const FLODPose& LODPose,
+	const UE::Anim::FStackAttributeContainer& InAttributes,
+	FPoseContext& OutPose)
+{
+	RemapAttributesImpl(LODPose, InAttributes, OutPose);
+}
+
+template<typename InBoneIndexType, typename InAllocator, typename OutBoneIndexType, typename OutAllocator>
+static void RemapCompactPoseAttributesToLODPoseAttributes(
+	const FBoneContainer& InBoneContainer,
+	const UE::Anim::TAttributeContainer<InBoneIndexType, InAllocator>& InAttributes,
+	const TArrayView<const FBoneIndexType>& SkeletonBoneIndexToLODBoneIndexMap,
+	UE::Anim::TAttributeContainer<OutBoneIndexType, OutAllocator>& OutAttributes
+	)
+{
+	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : InAttributes.GetUniqueTypes())
+	{
+		const UScriptStruct* ScriptStruct = WeakScriptStruct.Get();
+		const int32 TypeIndex = InAttributes.FindTypeIndex(ScriptStruct);
+		if (TypeIndex != INDEX_NONE)
+		{
+			const TArray<UE::Anim::TWrappedAttribute<InAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
+			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIds = InAttributes.GetKeys(TypeIndex);
+
+			// Try and remap all the source attributes to their respective new bone indices
+			for (int32 EntryIndex = 0; EntryIndex < AttributeIds.Num(); ++EntryIndex)
+			{
+				const UE::Anim::FAttributeId& AttributeId = AttributeIds[EntryIndex];
+
+				// Obtain the compact pose bone index from the attribute
+				const FCompactPoseBoneIndex CompactBoneIndex(AttributeId.GetIndex());
+				ensure(CompactBoneIndex.IsValid());
+
+				// Remap the compact pose bone index to the skeleton index
+				const FSkeletonPoseBoneIndex SkeletonBoneIndex = InBoneContainer.GetSkeletonPoseIndexFromCompactPoseIndex(CompactBoneIndex);
+				ensure(SkeletonBoneIndex.IsValid());	// We expect the skeletal mesh bone to map to a valid skeleton bone
+				
+				// Remap our skeleton bone index into the LOD Pose bone index we output for
+				const FBoneIndexType& LODBoneIndex = SkeletonBoneIndexToLODBoneIndexMap[SkeletonBoneIndex.GetInt()];
+				if (ensure(LODBoneIndex != INDEX_NONE))	// We expect the skeleton bone to map to a valid LOD Pose bone index
+				{
+					const UE::Anim::FAttributeId NewInfo(AttributeId.GetName(), LODBoneIndex, AttributeId.GetNamespace());
+					uint8* NewAttribute = OutAttributes.FindOrAdd(ScriptStruct, NewInfo);
+					ScriptStruct->CopyScriptStruct(NewAttribute, SourceValues[EntryIndex].template GetPtr<void>());
+				}
+				else
+				{
+					// This bone is part of the LOD but isn't part of the required bones
+				}
+			}
+		}
+	}
+}
+
+void FGenerationTools::RemapAttributes(
+	const FPoseContext& OutPose,
+	const FLODPose& LODPose,
+	UE::Anim::FHeapAttributeContainer& OutAttributes
+	)
+{
+	RemapCompactPoseAttributesToLODPoseAttributes(OutPose.Pose.GetBoneContainer(), OutPose.CustomAttributes, LODPose.GetSkeletonBoneIndexToLODBoneIndexMap(), OutAttributes);
+}
+
+void FGenerationTools::RemapAttributes(
+	const FPoseContext& OutPose,
+	const FLODPose& LODPose,
+	UE::Anim::FStackAttributeContainer& OutAttributes
+	)
+{
+	RemapCompactPoseAttributesToLODPoseAttributes(OutPose.Pose.GetBoneContainer(), OutPose.CustomAttributes, LODPose.GetSkeletonBoneIndexToLODBoneIndexMap(), OutAttributes);
 }
 
 void FGenerationTools::ConvertLocalSpaceToComponentSpace(

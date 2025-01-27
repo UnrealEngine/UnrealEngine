@@ -368,38 +368,38 @@ void STraitEditorView::UpdateTraitStatusInStack(const TArray<TSharedPtr<FTraitDa
 		}
 	}
 
-	if (TraitData->TraitMode == ETraitMode::Additive)
+	const TArray<FTraitInterfaceUID>& RequiredInterfaces = TraitData->RequiredInterfaces;
+
+	const int32 NumRequired = RequiredInterfaces.Num();
+	if (NumRequired > 0)
 	{
-		const TArray<FTraitInterfaceUID>& RequiredInterfaces = TraitData->RequiredInterfaces;
-
-		const int32 NumRequired = RequiredInterfaces.Num();
-		if (NumRequired > 0)
+		for (int32 RequiredIndex = 0; RequiredIndex < NumRequired; RequiredIndex++)
 		{
-			for (int32 RequiredIndex = 0; RequiredIndex < NumRequired; RequiredIndex++)
+			const FTraitInterfaceUID& RequiredInterface = RequiredInterfaces[RequiredIndex];
+
+			bool bFound = false;
+			const int32 StartIndex = (TraitData->TraitMode == ETraitMode::Base) 
+				? CurrentTraitsData.Num() - 1 // Base traits scan all stack to find a valid interface
+				: TraitIndex; // Additive traits start search from current trait to enable traits that inherit from a trait with a required interface that is implemented in the derived class
+			
+			for (int32 SearchStartIndex = StartIndex; SearchStartIndex >= 0 && !bFound; SearchStartIndex--)
 			{
-				const FTraitInterfaceUID& RequiredInterface = RequiredInterfaces[RequiredIndex];
+				const TSharedPtr<FTraitDataEditorDef>& ParentTraitData = CurrentTraitsData[SearchStartIndex];
 
-				bool bFound = false;
-				// Start search from current trait to enable traits that inherit from a trait with a required interface that is implemented in the derived class
-				for (int32 SearchStartIndex = TraitIndex; SearchStartIndex >= 0 && !bFound; SearchStartIndex--)
+				const TArray<FTraitInterfaceUID>& ParentImplementedInterfaces = ParentTraitData->ImplementedInterfaces;
+
+				for (const FTraitInterfaceUID& ParentImplementedInterface : ParentImplementedInterfaces)
 				{
-					const TSharedPtr<FTraitDataEditorDef>& ParentTraitData = CurrentTraitsData[SearchStartIndex];
-
-					const TArray<FTraitInterfaceUID>& ParentImplementedInterfaces = ParentTraitData->ImplementedInterfaces;
-
-					for (const FTraitInterfaceUID& ParentImplementedInterface : ParentImplementedInterfaces)
+					if (ParentImplementedInterface == RequiredInterface)
 					{
-						if (ParentImplementedInterface == RequiredInterface)
-						{
-							bFound = true;
-							break;
-						}
+						bFound = true;
+						break;
 					}
 				}
-				if (!bFound)
-				{
-					TraitData->StackStatus.MissingInterfaces.Add(RequiredInterface);
-				}
+			}
+			if (!bFound)
+			{
+				TraitData->StackStatus.MissingInterfaces.Add(RequiredInterface);
 			}
 		}
 
