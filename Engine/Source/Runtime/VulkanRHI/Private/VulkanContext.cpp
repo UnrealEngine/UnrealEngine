@@ -40,18 +40,23 @@ void FVulkanContextCommon::NewPayload()
 
 void FVulkanContextCommon::EndPayload()
 {
-	if ((Payloads.Num() > 0) && (Payloads.Last()->CommandBuffers.Num() > 0))
+	if (Payloads.Num() > 0)
 	{
-		FVulkanCommandBuffer* CommandBuffer = Payloads.Last()->CommandBuffers.Last();
-		checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
+		FlushPendingSyncPoints();
 
-		if (!CommandBuffer->IsOutsideRenderPass())
+		if (Payloads.Last()->CommandBuffers.Num() > 0)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
-			CommandBuffer->EndRenderPass();
-		}
+			FVulkanCommandBuffer* CommandBuffer = Payloads.Last()->CommandBuffers.Last();
+			checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
 
-		CommandBuffer->End();
+			if (!CommandBuffer->IsOutsideRenderPass())
+			{
+				UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
+				CommandBuffer->EndRenderPass();
+			}
+
+			CommandBuffer->End();
+		}
 	}
 }
 
@@ -59,6 +64,8 @@ void FVulkanContextCommon::EndPayload()
 // payloads to the given array. Resets the context so new commands can be recorded.
 void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 {
+	FlushPendingSyncPoints();
+
 	if (ContextSyncPoint.IsValid())
 	{
 		AddSyncPoints(MakeArrayView<FVulkanSyncPointRef>(&ContextSyncPoint, 1));

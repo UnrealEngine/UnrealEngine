@@ -163,6 +163,23 @@ public:
 		Payload.SyncPoints.Append(InSyncs);
 	}
 
+	// Add provided sync points that will be appended next time a payload reaches the Signal phase
+	void AddPendingSyncPoint(const FVulkanSyncPointRef& InSyncs)
+	{
+		PendingSyncPoints.Add(InSyncs);
+	}
+
+	// Force pending syncs to be sent to a payload
+	void FlushPendingSyncPoints()
+	{
+		if (PendingSyncPoints.Num())
+		{
+			FVulkanPayload& Payload = GetPayload(EPhase::Signal);
+			Payload.SyncPoints.Append(PendingSyncPoints);
+			PendingSyncPoints.Empty();
+		}
+	}
+
 	// Returns a single sync point for the context that will be inserted when it is finalized
 	FVulkanSyncPoint* GetContextSyncPoint()
 	{
@@ -194,6 +211,10 @@ private:
 	TArray<FVulkanPayload*> Payloads;
 	EPhase CurrentPhase = EPhase::Wait;
 
+	// Sync points signaled at the next Signal phase (will not force a phase change) or when context is finalized
+	TArray<FVulkanSyncPointRef> PendingSyncPoints;
+
+	// Sync point signaled when the current context is finalized
 	FVulkanSyncPointRef ContextSyncPoint;
 };
 
