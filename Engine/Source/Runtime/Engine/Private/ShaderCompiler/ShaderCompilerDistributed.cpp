@@ -167,6 +167,12 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	}
 	BaseFilePath += BaseFilePathBuilder.ToView();
 
+	// Ensure input and output files don't exceed platform path limit
+	if (BaseFilePath.Len() + 4 > FPlatformMisc::GetMaxPathLength())
+	{
+		BaseFilePath.LeftChopInline(FPlatformMisc::GetMaxPathLength() - 4);
+	}
+
 	FString InputFilePath = BaseFilePath + TEXT(".in");
 	FString OutputFilePath = BaseFilePath + TEXT(".out");
 
