@@ -1,6 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UnrealBuildBase;
+using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests
 {
@@ -18,28 +26,28 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[DataTestMethod]
-		[DataRow(WarningLevel.Default, null, true, WarningLevel.Default)]					// Null applied, no overwrite
-		[DataRow(WarningLevel.Default, WarningLevel.Off, true, WarningLevel.Off)]			// Overwrite with Off
-		[DataRow(WarningLevel.Default, WarningLevel.Warning, true, WarningLevel.Warning)]	// Overwrite with Warning
-		[DataRow(WarningLevel.Default, WarningLevel.Error, true, WarningLevel.Error)]		// Overwrite with Error
-		[DataRow(WarningLevel.Default, WarningLevel.Default, true, WarningLevel.Default)]	// Applied is Default, no change
+		[DataRow(WarningLevel.Default, null, true, WarningLevel.Default)]                   // Null applied, no overwrite
+		[DataRow(WarningLevel.Default, WarningLevel.Off, true, WarningLevel.Off)]           // Overwrite with Off
+		[DataRow(WarningLevel.Default, WarningLevel.Warning, true, WarningLevel.Warning)]   // Overwrite with Warning
+		[DataRow(WarningLevel.Default, WarningLevel.Error, true, WarningLevel.Error)]       // Overwrite with Error
+		[DataRow(WarningLevel.Default, WarningLevel.Default, true, WarningLevel.Default)]   // Applied is Default, no change
 
-		[DataRow(WarningLevel.Default, WarningLevel.Warning, false, WarningLevel.Warning)]	// Default, non-overwrite, change
-		[DataRow(WarningLevel.Default, WarningLevel.Error, false, WarningLevel.Error)]		// Default, non-overwrite, change
+		[DataRow(WarningLevel.Default, WarningLevel.Warning, false, WarningLevel.Warning)]  // Default, non-overwrite, change
+		[DataRow(WarningLevel.Default, WarningLevel.Error, false, WarningLevel.Error)]      // Default, non-overwrite, change
 
-		[DataRow(WarningLevel.Off, null, true, WarningLevel.Off)]							// Null applied, no change
-		[DataRow(WarningLevel.Off, WarningLevel.Default, true, WarningLevel.Off)]			// Applied Default, no change
-		[DataRow(WarningLevel.Off, WarningLevel.Warning, true, WarningLevel.Warning)]		// Overwrite with Warning
-		[DataRow(WarningLevel.Off, WarningLevel.Error, true, WarningLevel.Error)]			// Overwrite with Error
-		[DataRow(WarningLevel.Off, WarningLevel.Warning, false, WarningLevel.Off)]			// No overwrite, no change
+		[DataRow(WarningLevel.Off, null, true, WarningLevel.Off)]                           // Null applied, no change
+		[DataRow(WarningLevel.Off, WarningLevel.Default, true, WarningLevel.Off)]           // Applied Default, no change
+		[DataRow(WarningLevel.Off, WarningLevel.Warning, true, WarningLevel.Warning)]       // Overwrite with Warning
+		[DataRow(WarningLevel.Off, WarningLevel.Error, true, WarningLevel.Error)]           // Overwrite with Error
+		[DataRow(WarningLevel.Off, WarningLevel.Warning, false, WarningLevel.Off)]          // No overwrite, no change
 
-		[DataRow(WarningLevel.Warning, WarningLevel.Error, true, WarningLevel.Error)]		// Overwrite with Error
-		[DataRow(WarningLevel.Warning, WarningLevel.Off, true, WarningLevel.Off)]			// Overwrite with Off
-		[DataRow(WarningLevel.Warning, WarningLevel.Off, false, WarningLevel.Warning)]		// No overwrite, remains Warning
+		[DataRow(WarningLevel.Warning, WarningLevel.Error, true, WarningLevel.Error)]       // Overwrite with Error
+		[DataRow(WarningLevel.Warning, WarningLevel.Off, true, WarningLevel.Off)]           // Overwrite with Off
+		[DataRow(WarningLevel.Warning, WarningLevel.Off, false, WarningLevel.Warning)]      // No overwrite, remains Warning
 
-		[DataRow(WarningLevel.Error, WarningLevel.Off, true, WarningLevel.Off)]				// Overwrite with Off
-		[DataRow(WarningLevel.Error, WarningLevel.Warning, true, WarningLevel.Warning)]		// Overwrite with Warning
-		[DataRow(WarningLevel.Error, WarningLevel.Off, false, WarningLevel.Error)]			// No overwrite, remains Error
+		[DataRow(WarningLevel.Error, WarningLevel.Off, true, WarningLevel.Off)]             // Overwrite with Off
+		[DataRow(WarningLevel.Error, WarningLevel.Warning, true, WarningLevel.Warning)]     // Overwrite with Warning
+		[DataRow(WarningLevel.Error, WarningLevel.Off, false, WarningLevel.Error)]          // No overwrite, remains Error
 		public void TestApplyWarnings(WarningLevel inSourceWarningLevel, WarningLevel? appliedWarningLevel, bool overwriteSourceValue, WarningLevel expected)
 		{
 			WarningLevel sourceWarningLevel = inSourceWarningLevel;
@@ -65,7 +73,7 @@ namespace UnrealBuildTool.Tests
 			defaultBuildSettings.ShadowVariableWarningLevel = WarningLevel.Error;
 			defaultBuildSettings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
 			defaultBuildSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
-			defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel= WarningLevel.Warning;
+			defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Warning;
 
 			ReadOnlyCppCompileWarnings wrapper = new ReadOnlyCppCompileWarnings(defaultBuildSettings);
 
@@ -227,6 +235,157 @@ namespace UnrealBuildTool.Tests
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.ShadowVariableWarningLevel);
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.UndefinedIdentifierWarningLevel);
+			}
+		}
+
+		[TestMethod]
+		public void TestGenerateWarningCommandLineAgs()
+		{
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(StaticTargetRulesInitializer.UBTTestFolderRoot, $"{StaticTargetRulesInitializer.UBTTestFolderPrefix}{Guid.NewGuid().ToString()}")))
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			{
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null);
+
+				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+
+				// Generate rules assembly & subsequent targets
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+
+				IEnumerable<string> args = null;
+
+				// No args, base check
+				{
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+					Assert.IsFalse(args.Any());
+				}
+
+				// VC toolchain check;
+				{
+					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+					Assert.IsTrue(args.Count() == 2);
+					Assert.IsTrue(args.Contains("/w44244"));
+					Assert.IsTrue(args.Contains("/w44838"));
+
+					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Default;
+				}
+
+				// MSVC compiler check;
+				{
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsTrue(args.Count() == 3);
+					Assert.IsTrue(args.Contains("/we4456"));
+					Assert.IsTrue(args.Contains("/we4458"));
+					Assert.IsTrue(args.Contains("/we4459"));
+
+					WindowsCompiler previousCompiler = testTargetRules.WindowsPlatform.Compiler;
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Intel;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsFalse(args.Any());
+
+					testTargetRules.WindowsPlatform.Compiler = previousCompiler;
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
+				}
+
+				// Specialized VC toolchain check; UndefinedIdentifier
+				{
+					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("/w44668"));
+
+
+					CppCompileEnvironment preprocessOnlyCompileEnvironment = new CppCompileEnvironment(newCompileEnvironment);
+					preprocessOnlyCompileEnvironment.bPreprocessOnly = true;
+					args = baseWarnings.GenerateWarningCommandLineArgs(preprocessOnlyCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsFalse(args.Any());
+
+					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Default;
+				}
+
+				// Specialized VC toolchain check;  UnsafeTypeCast
+				{
+					RulesAssembly generatedTestGameRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStub", false, false, false, null, false, new TestLogger());
+					TargetRules testTargetRulesNonWin64 = generatedTestGameRulesAssembly.CreateTargetRules("TestStub", UnrealTargetPlatform.Android, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+					CppCompileWarnings specializedWarnings = new CppCompileWarnings(testTargetRulesNonWin64, null);
+
+					specializedWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+					args = specializedWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsTrue(args.Count() == 2);
+					Assert.IsTrue(args.Contains("/wd4244"));
+					Assert.IsTrue(args.Contains("/wd4838"));
+
+					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsTrue(args.Count() == 2);
+					Assert.IsTrue(args.Contains("/w44244"));
+					Assert.IsTrue(args.Contains("/w44838"));
+
+					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Default;
+				}
+
+				// Clang toolchain version check - no version; should disable Shadow
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain));
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-shadow"));
+
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
+				}
+
+				// Clang toolchain version check - valid versions;
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
+
+					VersionNumber newVersionNumber = new VersionNumber(16, 9, 5);
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wshadow"));
+
+					newVersionNumber = new VersionNumber(17);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-shadow"));
+
+					newVersionNumber = new VersionNumber(17, 1);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-shadow"));
+
+					newVersionNumber = new VersionNumber(18, 1, 2);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-shadow"));
+
+					newVersionNumber = new VersionNumber(18, 1, 3);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wshadow"));
+
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
+				}
 			}
 		}
 	}
