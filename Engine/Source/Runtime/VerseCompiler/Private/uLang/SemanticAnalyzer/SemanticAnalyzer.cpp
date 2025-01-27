@@ -18197,6 +18197,22 @@ private:
         }
         return NormalType;
     }
+  
+    struct SCodePair {
+        CUTF8String Expected;
+        CUTF8String Given;
+    };
+
+    SCodePair QualifyIfUnqualifiedAreEqual(const CTypeBase* Expected, const CTypeBase* Given)
+    {
+        SCodePair CodePair({ Expected->AsCode(), Given->AsCode() });
+        if (CodePair.Expected == CodePair.Given)
+        {
+            CodePair.Expected = Expected->AsCode(ETypeSyntaxPrecedence::Min, ETypeStringFlag::Qualified);
+            CodePair.Given = Given->AsCode(ETypeSyntaxPrecedence::Min, ETypeStringFlag::Qualified);
+        }
+        return CodePair;
+    }
 
     void ConstrainExpressionToType(
         const TSRef<CExpressionBase>& Expression,
@@ -18218,14 +18234,15 @@ private:
             if (!SemanticTypeUtils::IsUnknownType(&TypeOrFunctorDomain)
                 && !SemanticTypeUtils::IsUnknownType(ExpressionType))
             {
+                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&TypeOrFunctorDomain, ExpressionType);
                 AppendGlitch(
                     FindMappedVstNode(*Expression),
                     TypeError,
                     CUTF8String("%s a value of type %s, but %s is an incompatible value of type %s.",
                         TypeOrFunctorDescription,
-                        TypeOrFunctorDomain.AsCode().AsCString(),
+                        CodePair.Expected.AsCString(),
                         ArgumentDescription,
-                        ExpressionType->AsCode().AsCString()));
+                        CodePair.Given.AsCString()));
             }
         }
         else if (!ConstrainCastable(ExpressionType, &TypeOrFunctorDomain))
@@ -18233,14 +18250,16 @@ private:
             if (!SemanticTypeUtils::IsUnknownType(&TypeOrFunctorDomain)
                 && !SemanticTypeUtils::IsUnknownType(ExpressionType))
             {
+                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&TypeOrFunctorDomain, ExpressionType);
+
                 AppendGlitch(
                     FindMappedVstNode(*Expression),
                     TypeError,
                     CUTF8String("%s a value of type %s, but %s is a non-castable value of type %s.",
                         TypeOrFunctorDescription,
-                        TypeOrFunctorDomain.AsCode().AsCString(),
+                        CodePair.Expected.AsCString(),
                         ArgumentDescription,
-                        ExpressionType->AsCode().AsCString()));
+                        CodePair.Given.AsCString()));
             }
         }
     }
