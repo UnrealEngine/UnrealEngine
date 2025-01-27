@@ -722,7 +722,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				if (GetMeshPaintingTextureMode() == NANITE_MESH_PAINTING_TEXTURE_DEFAULT)
 				{
 					// Sample the shared mesh paint virtual texture atlas.
-					TDual<float2> UV = GetTexCoord(Cluster, TriIndices, Barycentrics, GetMeshPaintTextureCoordinateIndex(PrimitiveData));
+					TDual<float2> UV = AttributeData.TexCoords[GetMeshPaintTextureCoordinateIndex(PrimitiveData)];
 					float2 SVPositionXY = (float2)PixelPos + 0.5f;
 					FVirtualTextureFeedbackParams VirtualTextureFeedback;
 					InitializeVirtualTextureFeedback(VirtualTextureFeedback, SVPositionXY, View.FrameNumber);
@@ -734,7 +734,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				else
 				{
 					// Sample a single selected mesh paint texture.
-					TDual<float2> UV = GetTexCoord(Cluster, TriIndices, Barycentrics, MeshPaintTextureCoordinate);
+					TDual<float2> UV = AttributeData.TexCoords[MeshPaintTextureCoordinate];
 					float4 Color = MeshPaintTexture.SampleGrad(View.SharedBilinearClampedSampler, UV.Value, UV.Value_dx, UV.Value_dy);
 					Result = LinearToPostTonemapSpace(ApplyMeshPaintingChannelMode(GetMeshPaintingChannelMode(), Color));
 				}
