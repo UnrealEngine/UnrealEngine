@@ -13,7 +13,6 @@
 #include "Systems/FloatChannelEvaluatorSystem.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 #include "Systems/MovieScenePreAnimatedMaterialParameters.h"
-#include "Systems/WeightAndEasingEvaluatorSystem.h"
 
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -25,56 +24,6 @@
 #include "Components/DecalComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneMaterialParameterCollectionSystem)
-
-namespace UE::MovieScene
-{
-
-struct FMPCGroupingPolicy
-{
-	using GroupKeyType = FObjectKey;
-
-	void InitializeGroupKeys(
-		TEntityGroupingHandlerBase<FMPCGroupingPolicy>& Handler,
-		FEntityGroupBuilder* Builder,
-		FEntityAllocationIteratorItem Item,
-		FReadEntityIDs EntityIDs,
-		TWrite<FEntityGroupID> GroupIDs,
-		TRead<TWeakObjectPtr<UMaterialParameterCollection>> MPCs)
-	{
-		const FEntityAllocation* Allocation = Item.GetAllocation();
-		const int32              Num        = Allocation->Num();
-
-		for (int32 Index = 0; Index < Num; ++Index)
-		{
-			if (!GroupIDs[Index].IsValid())
-			{
-				FObjectKey Key = MPCs[Index].Get();
-
-				const int32    NewGroupIndex = Handler.GetOrAllocateGroupIndex(Key, Builder);
-				FEntityGroupID NewGroupID = Builder->MakeGroupID(NewGroupIndex);
-
-				Builder->AddEntityToGroup(EntityIDs[Index], NewGroupID);
-
-				// Write out the group ID component
-				GroupIDs[Index] = NewGroupID;
-			}
-		}
-	}
-
-#if WITH_EDITOR
-	bool OnObjectsReplaced(FObjectKey& InOutKey, const TMap<UObject*, UObject*>& ReplacementMap)
-	{
-		if (UObject* const * NewObject = ReplacementMap.Find(InOutKey.ResolveObjectPtr()))
-		{
-			InOutKey = *NewObject;
-			return true;
-		}
-		return false;
-	}
-#endif
-};
-
-} // namespace UE::MovieScene
 
 
 UMovieSceneMaterialParameterCollectionSystem::UMovieSceneMaterialParameterCollectionSystem(const FObjectInitializer& ObjInit)
@@ -93,7 +42,6 @@ UMovieSceneMaterialParameterCollectionSystem::UMovieSceneMaterialParameterCollec
 		DefineComponentConsumer(GetClass(), BuiltInComponents->Tags.Root);
 		DefineComponentProducer(GetClass(), TracksComponents->BoundMaterial);
 		DefineImplicitPrerequisite(UMovieSceneCachePreAnimatedStateSystem::StaticClass(), GetClass());
-		DefineImplicitPrerequisite(UMovieSceneHierarchicalEasingInstantiatorSystem::StaticClass(), GetClass());
 	}
 }
 
@@ -103,25 +51,6 @@ void UMovieSceneMaterialParameterCollectionSystem::OnLink()
 
 	ScalarParameterStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedScalarMaterialParameterStorage>();
 	VectorParameterStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedVectorMaterialParameterStorage>();
-
-	UMovieSceneEntityGroupingSystem* GroupingSystem = Linker->LinkSystem<UMovieSceneEntityGroupingSystem>();
-
-	GroupingKey = GroupingSystem->AddGrouping(
-		FMPCGroupingPolicy(),
-		FMovieSceneTracksComponentTypes::Get()->MPC
-	);
-}
-
-void UMovieSceneMaterialParameterCollectionSystem::OnUnlink()
-{
-	using namespace UE::MovieScene;
-
-	UMovieSceneEntityGroupingSystem* GroupingSystem = Linker->FindSystem<UMovieSceneEntityGroupingSystem>();
-	if (ensure(GroupingSystem))
-	{
-		GroupingSystem->RemoveGrouping(GroupingKey);
-	}
-	GroupingKey = FEntityGroupingPolicyKey();
 }
 
 void UMovieSceneMaterialParameterCollectionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "EntitySystem/MovieSceneEntitySystem.h"
-#include "EntitySystem/BuiltInComponentTypes.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
 
 #include "Systems/MovieSceneMaterialSystem.h"
@@ -36,7 +35,6 @@ public:
 private:
 
 	virtual void OnLink() override;
-	virtual void OnUnlink() override;
 	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 
 private:
@@ -45,6 +43,4 @@ private:
 	TSharedPtr<UE::MovieScene::FPreAnimatedScalarMaterialParameterStorage> ScalarParameterStorage;
 	/** Holds pre-animated values for vector or color MPC values */
 	TSharedPtr<UE::MovieScene::FPreAnimatedVectorMaterialParameterStorage> VectorParameterStorage;
-	/** Registered key for the grouping policy that groups MPC tracks together */
-	UE::MovieScene::FEntityGroupingPolicyKey GroupingKey;
 };
