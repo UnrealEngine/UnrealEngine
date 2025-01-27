@@ -7,6 +7,8 @@
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/PropertyOptional.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/UObjectThreadContext.h"
 
@@ -1265,11 +1267,26 @@ void FOverriddenPropertySet::RemoveOverriddenSubProperties(FOverriddenPropertyNo
 	PropertyNode.SubPropertyNodeKeys.Empty();
 }
 
+// IDO properties are keyed as if they're instance properties. This creates some ambiguity so we need to check what we're looking at here.
+static UObject* GetOwningObjectOfProperty(UObject* ExpectedOwner, const FProperty* Property)
+{
+	UObject* PropertyOwner = ExpectedOwner;
+#if WITH_EDITOR
+	if (UE::StructIsInstanceDataObjectStruct(Property->GetOwnerClass()))
+	{
+		PropertyOwner = UE::FPropertyBagRepository::Get().FindInstanceDataObject(PropertyOwner);
+	}
+	checkf(PropertyOwner && PropertyOwner->GetClass()->IsChildOf(Property->GetOwnerClass()),
+		TEXT("Expected provided property to either be in the Owner class, or in it's IDO's class"));
+#endif
+	return PropertyOwner;
+}
+
 EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation /*= nullptr*/) const
 {
 	if (const FOverriddenPropertyNode* RootNode = OverriddenPropertyNodes.Find(RootNodeID))
 	{
-		return GetOverriddenPropertyOperation(*RootNode, PropertyIterator, bOutInheritedOperation, Owner);
+		return GetOverriddenPropertyOperation(*RootNode, PropertyIterator, bOutInheritedOperation, GetOwningObjectOfProperty(Owner, PropertyIterator->Property));
 	}
 	return EOverriddenPropertyOperation::None;
 }
@@ -1278,7 +1295,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FPropertyVisitorPath::Itera
 {
 	if (FOverriddenPropertyNode* RootNode = OverriddenPropertyNodes.Find(RootNodeID))
 	{
-		return ClearOverriddenProperty(*RootNode, PropertyIterator, Owner);
+		return ClearOverriddenProperty(*RootNode, PropertyIterator, GetOwningObjectOfProperty(Owner, PropertyIterator->Property));
 	}
 	return true;
 }

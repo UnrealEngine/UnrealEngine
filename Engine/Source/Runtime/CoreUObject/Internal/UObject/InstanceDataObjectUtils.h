@@ -33,6 +33,7 @@ UE_API bool IsInstanceDataObjectSupportEnabledForClass(const UClass* Class);
 UE_API bool IsUninitializedAlertUIEnabled();
 
 bool StructContainsLooseProperties(const UStruct* Struct);
+UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);
 
 UE_API bool IsPropertyLoose(const FProperty* Property);
 
