@@ -56,6 +56,141 @@ private:
 	uint32 RefCount = 0;
 };
 
+/**
+ * UE::Private::TTransactionalAtomicRefCount manages a transactionally-safe atomic refcount value.
+ * This is used by FRefCountBase, FThreadSafeRefCountedObject and TRefCountingMixin (in thread-safe mode).
+ */
+namespace UE::Private
+{
+
+CORE_API void CheckRefCountIsNonZero();
+
+template <typename AtomicType>
+class TTransactionalAtomicRefCount
+{
+public:
+	template <auto DeleteFn>
+	AtomicType AddRef() const
+	{
+		AtomicType Refs;
+
+		UE_AUTORTFM_OPEN
+		{
+			Refs = RefCount++;
+		};
+
+		// If we are inside a transaction, a rollback must undo our refcount bump.
+		// In general, this is best handled by Release(). However, there is one case 
+		// that needs to be handled with special care. A brand-new object has a
+		// refcount of zero, and a rollback must return it to this zero-refcount state.
+		// However, calling AddRef() followed by Release() would not accomplish this;
+		// instead, it would free the object entirely! We need to guard against this,
+		// since it could lead to a double-free, so we detect the zero-reference case
+		// and special-case it.
+		if (Refs == 0)
+		{
+			UE_AUTORTFM_ONABORT(this)
+			{
+				--RefCount;
+				// The refcount is likely zero now, but leaving the object alive isn't a leak.
+				// We are restoring the object back to its initial "just-created" state.
+			};
+		}
+		else
+		{
+			UE_AUTORTFM_ONABORT(this)
+			{
+				Release<DeleteFn>();
+			};
+		}
+
+		return Refs + 1;
+	}
+
+	template <auto DeleteFn>
+	AtomicType Release() const
+	{
+#if DO_GUARD_SLOW
+		if (RefCount == 0)
+		{
+			CheckRefCountIsNonZero();
+		}
+#endif
+
+		AtomicType RefsToReturn;
+
+		if (AutoRTFM::IsClosed())
+		{
+			// We return the active number of references minus one to maintain the existing
+			// Release() behavior as closely as possible while inside a transaction, even 
+			// though we are deferring reference count changes until commit time.
+			// Be advised that GetRefCount() would reveal our trickery, since it
+			// always returns the true refcount.
+			UE_AUTORTFM_OPEN
+			{
+				RefsToReturn = AtomicType(RefCount.load(std::memory_order_relaxed)) - 1;
+			};
+
+			// Refcount changes and frees are deferred until the transaction is concluded.
+			UE_AUTORTFM_ONCOMMIT(this)
+			{
+				ImmediatelyRelease<DeleteFn>();
+			};
+		}
+		else
+		{
+			RefsToReturn = ImmediatelyRelease<DeleteFn>();
+		}
+
+		return RefsToReturn;
+	}
+
+	AtomicType GetRefCount() const
+	{
+		// This is equivalent to https://en.cppreference.com/w/cpp/memory/shared_ptr/use_count
+		// 
+		// Inside of an AutoRTFM transaction, the returned refcount value may be higher than you'd
+		// expect, because all Release calls are deferred until the transaction commit time.
+		AtomicType Refs;
+		UE_AUTORTFM_OPEN
+		{
+			// A 'live' reference count is unstable by nature and so there's no benefit
+			// to try and enforce memory ordering around the reading of it.
+			Refs = RefCount.load(std::memory_order_relaxed);
+		};
+		return Refs;
+	}
+
+private:
+	template <auto DeleteFn>
+	AtomicType ImmediatelyRelease() const
+	{
+		// fetch_sub returns the refcount _before_ it was decremented. std::memory_order_acq_rel is
+		// used so that, if we do end up executing the destructor, it's not possible for side effects 
+		// from executing the destructor to end up being visible before we've determined that the 
+		// reference count is actually zero.
+		AtomicType RefsBeforeRelease = RefCount.fetch_sub(1, std::memory_order_acq_rel);
+
+#if DO_GUARD_SLOW
+		// A check-failure is issued if an object is over-released.
+		if (RefsBeforeRelease == 0)
+		{
+			CheckRefCountIsNonZero();
+		}
+#endif
+		// We immediately free the object if its refcount has become zero.
+		if (RefsBeforeRelease == 1)
+		{
+			DeleteFn(this);
+		}
+		return RefsBeforeRelease;
+	}
+
+	mutable std::atomic<AtomicType> RefCount = 0;
+};
+
+}
+
 /** A virtual interface for ref counted objects to implement. */
 class IRefCountedObject
 {
@@ -74,7 +209,7 @@ public:
 /**
  * Base class implementing thread-safe reference counting.
  */
-class FRefCountBase
+class FRefCountBase : UE::Private::TTransactionalAtomicRefCount<uint32>
 {
 public:
 	FRefCountBase() = default;
@@ -85,112 +220,26 @@ public:
 
 	FReturnedRefCountValue AddRef() const
 	{
-		uint32 Refs;
-		UE_AUTORTFM_OPEN
-		{
-			Refs = NumRefs++;
-		};
-
-		// If we are inside a transaction, a rollback must undo our refcount bump.
-		// In general, this is best handled by Release(). However, there is one case 
-		// that needs to be handled with special care. A brand-new object has a
-		// refcount of zero, and a rollback must return it to this zero-refcount state.
-		// However, calling AddRef() followed by Release() would not accomplish this;
-		// instead, it would free the object entirely! We need to guard against this,
-		// since it could lead to a double-free, so we detect the zero-reference case
-		// and special-case it.
-		if (Refs == 0)
-		{
-			UE_AUTORTFM_ONABORT(this)
-			{
-				--NumRefs;
-				// The refcount is likely zero now, but leaving the object alive isn't a leak.
-				// We are restoring the object back to its initial "just-created" state.
-			};
-		}
-		else
-		{
-			UE_AUTORTFM_ONABORT(this)
-			{
-				Release();
-			};
-		}
-
-		return FReturnedRefCountValue{Refs + 1};
+		return FReturnedRefCountValue{Super::AddRef<DeleteThis>()};
 	}
 
 	uint32 Release() const
 	{
-#if DO_GUARD_SLOW
-		if (NumRefs == 0)
-		{
-			CheckRefCountIsNonZero();
-		}
-#endif
-
-		uint32 RefsToReturn;
-
-		if (AutoRTFM::IsClosed())
-		{
-			// We return the active number of references minus one to maintain the existing
-			// Release() behavior as closely as possible while inside a transaction, even 
-			// though we are deferring reference count changes until commit time.
-			// Be advised that GetRefCount() would reveal our trickery, since it
-			// always returns the true refcount.
-			UE_AUTORTFM_OPEN
-			{
-				RefsToReturn = uint32(NumRefs.load(std::memory_order_relaxed)) - 1;
-			};
-
-			// Refcount changes and frees are deferred until the transaction is concluded.
-			UE_AUTORTFM_ONCOMMIT(this)
-			{
-				ImmediatelyRelease();
-			};
-		}
-		else
-		{
-			RefsToReturn = ImmediatelyRelease() - 1;
-		}
-
-		return RefsToReturn;
+		return Super::Release<DeleteThis>();
 	}
 
 	uint32 GetRefCount() const
 	{
-		// Inside of an AutoRTFM transaction, the returned refcount value may be higher than you'd
-		// expect, because all Release calls are deferred until the transaction commit time.
-		uint32 Refs;
-		UE_AUTORTFM_OPEN
-		{
-			Refs = uint32(NumRefs.load(std::memory_order_relaxed));
-		};
-		return Refs;
+		return Super::GetRefCount();
 	}
 
 private:
-	uint32 ImmediatelyRelease() const
+	using Super = UE::Private::TTransactionalAtomicRefCount<uint32>;
+
+	static void DeleteThis(const Super* This)
 	{
-		// This decrements the reference count and immediately frees the object if it has become zero.
-		// A check-failure is issued if an object is over-released.
-		// Returns the refcount _before_ it was decremented.
-		int32 RefsBeforeRelease = NumRefs--;
-#if DO_GUARD_SLOW
-		if (RefsBeforeRelease == 0)
-		{
-			CheckRefCountIsNonZero();
-		}
-#endif
-		if (RefsBeforeRelease == 1)
-		{
-			delete this;
-		}
-		return (uint32)RefsBeforeRelease;
+		delete static_cast<const FRefCountBase*>(This);
 	}
-
-	mutable std::atomic<int32> NumRefs = 0;
-
-	CORE_API void CheckRefCountIsNonZero() const;
 };
 
 /**
@@ -198,7 +247,6 @@ private:
  *
  * This class should not be used for new code as it does not use atomic operations to update 
  * the reference count.
- *
  */
 class FRefCountedObject
 {
@@ -229,46 +277,55 @@ private:
 };
 
 /**
- * Like FRefCountedObject, but internal ref count is thread safe
+ * Like FRefCountedObject, but the reference count is thread-safe.
  */
-class FThreadSafeRefCountedObject
+class FThreadSafeRefCountedObject : UE::Private::TTransactionalAtomicRefCount<uint32>
 {
 public:
-	FThreadSafeRefCountedObject() : NumRefs(0) {}
-	virtual ~FThreadSafeRefCountedObject() { check(NumRefs.GetValue() == 0); }
+	FThreadSafeRefCountedObject() = default;
+
 	FThreadSafeRefCountedObject(const FThreadSafeRefCountedObject& Rhs) = delete;
 	FThreadSafeRefCountedObject& operator=(const FThreadSafeRefCountedObject& Rhs) = delete;
+
+	virtual ~FThreadSafeRefCountedObject()
+	{ 
+		check(Super::GetRefCount() == 0); 
+	}
+	
 	FReturnedRefCountValue AddRef() const
 	{
-		return FReturnedRefCountValue{uint32(NumRefs.Increment())};
+		return FReturnedRefCountValue{Super::AddRef<DeleteThis>()};
 	}
+
 	uint32 Release() const
 	{
-		uint32 Refs = uint32(NumRefs.Decrement());
-		if (Refs == 0)
-		{
-			delete this;
-		}
-		return Refs;
+		return Super::Release<DeleteThis>();
 	}
+
 	uint32 GetRefCount() const
 	{
-		return uint32(NumRefs.GetValue());
+		return Super::GetRefCount();
 	}
+
 private:
-	mutable FThreadSafeCounter NumRefs;
+	using Super = UE::Private::TTransactionalAtomicRefCount<uint32>;
+
+	static void DeleteThis(const Super* This)
+	{
+		delete static_cast<const FThreadSafeRefCountedObject*>(This);
+	}
 };
 
 /**
  * ERefCountingMode is used select between either 'fast' or 'thread safe' ref-counting types.
- * This is only used by templates at compile time to generate one code path or another.
+ * This is only used at compile time to select between template specializations.
  */
 enum class ERefCountingMode : uint8
 {
 	/** Forced to be not thread-safe. */
 	NotThreadSafe = 0,
 
-	/** Thread-safe, never spin locks, but slower */
+	/** Thread-safe: never spin locks, but slower. */
 	ThreadSafe = 1
 };
 
@@ -276,8 +333,8 @@ enum class ERefCountingMode : uint8
  * Ref-counting mixin, designed to add ref-counting to an object without requiring a virtual destructor.
  * Implements support for AutoRTFM, is thread-safe by default, and can support custom deleters via T::StaticDestroyObject.
  * 
- * @note AutoRTFM means that the return value of AddRef/Release is nonsense (as the ref-count doesn't change until the
- *       transaction is committed), but this is fine for use with TRefCountPtr (as it doesn't use those return values).
+ * @note AutoRTFM means that the return value of AddRef/Release can't be trusted (as the ref-count doesn't decrement until
+ *       the transaction is committed), but this is fine for use with TRefCountPtr, as it doesn't use those return values.
  * 
  * Basic Example:
  *  struct FMyRefCountedObject : public TRefCountingMixin<FMyRefCountedObject>
@@ -295,10 +352,14 @@ enum class ERefCountingMode : uint8
  *  };
  */
 template <typename T, ERefCountingMode Mode = ERefCountingMode::ThreadSafe>
-class TRefCountingMixin
-{
-	using RefCountType = std::conditional_t<Mode == ERefCountingMode::ThreadSafe, std::atomic<uint32>, uint32>;
+class TRefCountingMixin;
 
+/**
+ * Thread-safe specialization
+ */
+template <typename T>
+class TRefCountingMixin<T, ERefCountingMode::ThreadSafe> : UE::Private::TTransactionalAtomicRefCount<uint32>
+{
 public:
 	TRefCountingMixin() = default;
 
@@ -307,74 +368,12 @@ public:
 
 	FReturnedRefCountValue AddRef() const
 	{
-		uint32 Refs;
-
-		if constexpr (Mode == ERefCountingMode::ThreadSafe)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Refs = RefCount++;
-			};
-
-			// If we are inside a transaction, a rollback must undo our refcount bump.
-			// In general, this is best handled by Release(). However, there is one case 
-			// that needs to be handled with special care. A brand-new object has a
-			// refcount of zero, and a rollback must return it to this zero-refcount state.
-			// However, calling AddRef() followed by Release() would not accomplish this;
-			// instead, it would free the object entirely! We need to guard against this,
-			// since it could lead to a double-free, so we detect the zero-reference case
-			// and special-case it.
-			if (Refs == 0)
-			{
-				UE_AUTORTFM_ONABORT(this)
-				{
-					--RefCount;
-					// The refcount is likely zero now, but leaving the object alive isn't a leak.
-					// We are restoring the object back to its initial "just-created" state.
-				};
-			}
-			else
-			{
-				UE_AUTORTFM_ONABORT(this)
-				{
-					Release();
-				};
-			}
-		}
-		else
-		{
-			Refs = RefCount++;
-		}
-
-		return FReturnedRefCountValue{Refs + 1};
+		return FReturnedRefCountValue{Super::template AddRef<StaticDestroyMixin>()};
 	}
 
 	uint32 Release() const
 	{
-		checkSlow(RefCount > 0);
-
-		if constexpr (Mode == ERefCountingMode::ThreadSafe)
-		{
-			UE_AUTORTFM_ONCOMMIT(this)
-			{
-				// std::memory_order_acq_rel is used here so that, if we do end up executing the
-				// destructor, it's not possible for side effects from executing the destructor end up
-				// being visible before we've determined that the reference count is actually zero.
-				uint32 OldCount = RefCount.fetch_sub(1, std::memory_order_acq_rel);
-				checkSlow(OldCount > 0);
-				if (OldCount == 1)
-				{
-					T::StaticDestroyObject(static_cast<const T*>(this));
-				}
-			};
-		}
-		else
-		{
-			if (--RefCount == 0)
-			{
-				T::StaticDestroyObject(static_cast<const T*>(this));
-			}
-		}
+		Super::template Release<StaticDestroyMixin>();
 
 		// Note: TRefCountPtr doesn't use the return value
 		return 0;
@@ -382,27 +381,7 @@ public:
 
 	uint32 GetRefCount() const
 	{
-		if constexpr (Mode == ERefCountingMode::ThreadSafe)
-		{
-			// A 'live' reference count is unstable by nature and so there's no benefit
-			// to try and enforce memory ordering around the reading of it.
-			//
-			// This is equivalent to https://en.cppreference.com/w/cpp/memory/shared_ptr/use_count
-
-			uint32 Count = 0;
-
-			UE_AUTORTFM_OPEN
-			{
-				// This reference count may be accessed by multiple threads
-				Count = RefCount.load(std::memory_order_relaxed);
-			};
-
-			return Count;
-		}
-		else
-		{
-			return RefCount;
-		}
+		return Super::GetRefCount();
 	}
 
 	static void StaticDestroyObject(const T* Obj)
@@ -411,7 +390,63 @@ public:
 	}
 
 private:
-	mutable RefCountType RefCount{0};
+	using Super = UE::Private::TTransactionalAtomicRefCount<uint32>;
+
+	static void StaticDestroyMixin(const Super* This)
+	{
+		// This static_cast is traversing two levels of the class hierarchy.
+		// We are casting from our parent class (TTransactionalAtomicRefCount*) to our subclass (T*).
+		T::StaticDestroyObject(static_cast<const T*>(This));
+	}
+};
+
+/**
+ * Not-thread-safe specialization
+ */
+template <typename T>
+class TRefCountingMixin<T, ERefCountingMode::NotThreadSafe> 
+{
+public:
+	TRefCountingMixin() = default;
+
+	TRefCountingMixin(const TRefCountingMixin&) = delete;
+	TRefCountingMixin& operator=(const TRefCountingMixin&) = delete;
+
+	FReturnedRefCountValue AddRef() const
+	{
+		return FReturnedRefCountValue{++RefCount};
+	}
+
+	uint32 Release() const
+	{
+		checkSlow(RefCount > 0);
+
+		if (--RefCount == 0)
+		{
+			StaticDestroyMixin(this);
+		}
+
+		// Note: TRefCountPtr doesn't use the return value
+		return 0;
+	}
+
+	uint32 GetRefCount() const
+	{
+		return RefCount;
+	}
+
+	static void StaticDestroyObject(const T* Obj)
+	{
+		delete Obj;
+	}
+
+private:
+	static void StaticDestroyMixin(const TRefCountingMixin* This)
+	{
+		T::StaticDestroyObject(static_cast<const T*>(This));
+	}
+
+	mutable uint32 RefCount;
 };
 
 /**
