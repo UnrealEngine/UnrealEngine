@@ -54,6 +54,7 @@
 	PARTICLE_MODULE(MeshIndex) \
 	PARTICLE_MODULE(MeshRotationRate) \
 	PARTICLE_MODULE(ScaleColor) \
+	PARTICLE_MODULE(ScaleRibbonWidth) \
 	PARTICLE_MODULE(ScaleSpriteSize) \
 	PARTICLE_MODULE(ScaleSpriteSizeBySpeed) \
 	PARTICLE_MODULE(ScaleMeshSize) \

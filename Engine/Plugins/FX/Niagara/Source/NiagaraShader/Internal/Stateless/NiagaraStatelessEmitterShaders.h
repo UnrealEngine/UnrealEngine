@@ -36,6 +36,7 @@ namespace NiagaraStateless
 			ADD_STATELESS_MODULE(FMeshIndexModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FMeshRotationRateModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FScaleColorModule_ShaderParameters)
+			ADD_STATELESS_MODULE(FScaleRibbonWidthModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FScaleSpriteSizeModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FScaleSpriteSizeBySpeedModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FScaleMeshSizeModule_ShaderParameters)

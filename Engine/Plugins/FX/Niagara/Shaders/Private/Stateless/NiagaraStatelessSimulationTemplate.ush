@@ -26,6 +26,7 @@
 #include "Modules/NiagaraStatelessModule_RotateAroundPoint.ush"
 #include "Modules/NiagaraStatelessModule_ShapeLocation.ush"
 #include "Modules/NiagaraStatelessModule_ScaleColor.ush"
+#include "Modules/NiagaraStatelessModule_ScaleRibbonWidth.ush"
 #include "Modules/NiagaraStatelessModule_ScaleSpriteSize.ush"
 #include "Modules/NiagaraStatelessModule_ScaleSpriteSizeBySpeed.ush"
 #include "Modules/NiagaraStatelessModule_ScaleMeshSize.ush"
