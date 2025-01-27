@@ -310,22 +310,31 @@ void FSkeletalMeshEditor::BindCommands()
 	constexpr bool bWithDialogFalse = false;
 	constexpr bool bWithDialogTrue = true;
 
-	ToolkitCommands->MapAction(FSkeletalMeshEditorCommands::Get().ReimportMesh,
+	const FSkeletalMeshEditorCommands Commands = FSkeletalMeshEditorCommands::Get();
+	ToolkitCommands->MapAction(Commands.ReimportMesh,
 		FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::HandleReimportMesh, FReimportParameters((int32)INDEX_NONE, bWithNewFileFalse, bWithDialogFalse)));
 
-	ToolkitCommands->MapAction(FSkeletalMeshEditorCommands::Get().ReimportAllMesh,
+	ToolkitCommands->MapAction(Commands.ReimportAllMesh,
 		FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::HandleReimportAllMesh, FReimportParameters((int32)INDEX_NONE, bWithNewFileFalse, bWithDialogFalse)));
 
-	ToolkitCommands->MapAction(FSkeletalMeshEditorCommands::Get().ReimportWithDialog,
+	ToolkitCommands->MapAction(Commands.ReimportWithDialog,
 		FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::HandleReimportMesh, FReimportParameters((int32)INDEX_NONE, bWithNewFileFalse, bWithDialogTrue)));
 
 	ToolkitCommands->MapAction(FPersonaCommonCommands::Get().TogglePlay,
 		FExecuteAction::CreateRaw(&GetPersonaToolkit()->GetPreviewScene().Get(), &IPersonaPreviewScene::TogglePlayback));
 
 	// Bake Materials
-	ToolkitCommands->MapAction(FSkeletalMeshEditorCommands::Get().BakeMaterials,
+	ToolkitCommands->MapAction(Commands.BakeMaterials,
 		FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::BakeMaterials),
 		FCanExecuteAction());
+
+	// Reset transforms
+	static constexpr bool bSelectedOnly = true;
+	ToolkitCommands->MapAction(Commands.ResetBoneTransforms,
+		FExecuteAction::CreateSP(GetSkeletonTree(), &ISkeletonTree::ResetBoneTransforms, bSelectedOnly));
+	
+	ToolkitCommands->MapAction(Commands.ResetAllBonesTransforms,
+		FExecuteAction::CreateSP(GetSkeletonTree(), &ISkeletonTree::ResetBoneTransforms, !bSelectedOnly));
 }
 
 TSharedPtr<FSkeletalMeshEditor> FSkeletalMeshEditor::GetSkeletalMeshEditor(const FToolMenuContext& InMenuContext)

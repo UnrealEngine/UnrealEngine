@@ -81,6 +81,7 @@ public:
 	virtual TArray<TSharedPtr<ISkeletonTreeItem>> GetSelectedItems() const override { return SkeletonTreeView->GetSelectedItems(); }
 	virtual void SelectItemsBy(TFunctionRef<bool(const TSharedRef<ISkeletonTreeItem>&, bool&)> Predicate, const ESelectInfo::Type SelectInfo) const override;
 	virtual void DuplicateAndSelectSocket(const FSelectedSocketInfo& SocketInfoToDuplicate, const FName& NewParentBoneName = FName()) override;
+	virtual void ResetBoneTransforms(const bool bSelectedOnly) override;
 
 	virtual FDelegateHandle RegisterOnSelectionChanged(const FOnSkeletonTreeSelectionChanged& Delegate) override
 	{
@@ -184,7 +185,7 @@ private:
 	void OnCopyBoneNames();
 
 	/** Function to reset the transforms of selected bones */
-	void OnResetBoneTransforms();
+	void OnResetBoneTransforms(const bool bSelectedOnly = true);
 
 	/** Function to copy selected sockets to the clipboard */
 	void OnCopySockets() const;

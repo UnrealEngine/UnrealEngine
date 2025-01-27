@@ -18,6 +18,9 @@ void FSkeletalMeshEditorCommands::RegisterCommands()
 	UI_COMMAND(ReimportWithDialog, "Reimport Mesh With Dialog", "Reimport the base mesh with dialog.", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(BakeMaterials, "Bake Out Materials", "Bake out Materials for given LOD(s).", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(ResetBoneTransforms, "Reset Bone Transforms", "Reset selected bones transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::I, EModifierKey::Control) );
+	UI_COMMAND(ResetAllBonesTransforms, "Reset All Bones Transforms", "Reset all bones transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::I, EModifierKey::Control | EModifierKey::Shift) );
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -34,4 +34,8 @@ public:
 	
 	// bake materials for this skeletal mesh
 	TSharedPtr<FUICommandInfo> BakeMaterials;
+
+	// Reset bones transforms
+	TSharedPtr< FUICommandInfo > ResetBoneTransforms;
+	TSharedPtr< FUICommandInfo > ResetAllBonesTransforms;
 };

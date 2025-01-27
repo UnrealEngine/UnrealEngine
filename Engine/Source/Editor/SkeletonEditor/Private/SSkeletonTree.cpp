@@ -476,9 +476,14 @@ void SSkeletonTree::BindCommands()
 		MenuActions.CopyBoneNames,
 		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCopyBoneNames ));
 
+	static constexpr bool bSelectedOnly = true;
 	CommandList.MapAction(
 		MenuActions.ResetBoneTransforms,
-		FExecuteAction::CreateSP(this, &SSkeletonTree::OnResetBoneTransforms ) );
+		FExecuteAction::CreateSP(this, &SSkeletonTree::OnResetBoneTransforms, bSelectedOnly ) );
+
+	CommandList.MapAction(
+		MenuActions.ResetAllBonesTransforms,
+		FExecuteAction::CreateSP(this, &SSkeletonTree::OnResetBoneTransforms, !bSelectedOnly ) );
 
 	CommandList.MapAction(
 		MenuActions.CopySockets,
@@ -1200,7 +1205,7 @@ void SSkeletonTree::OnCopyBoneNames()
 	}
 }
 
-void SSkeletonTree::OnResetBoneTransforms()
+void SSkeletonTree::OnResetBoneTransforms(const bool bSelectedOnly)
 {
 	if (GetPreviewScene().IsValid())
 	{
@@ -1209,6 +1214,24 @@ void SSkeletonTree::OnResetBoneTransforms()
 		UAnimPreviewInstance* PreviewInstance = PreviewComponent->PreviewInstance;
 		check(PreviewInstance);
 
+		const TArray<FAnimNode_ModifyBone>& ModifyBones = PreviewInstance->GetBoneControllers();
+		if (ModifyBones.IsEmpty())
+		{
+			return;
+		}
+		
+		if (!bSelectedOnly)
+		{
+			GEditor->BeginTransaction(LOCTEXT("SkeletonTree_ResetAllBonesTransforms", "Reset All Bone Transforms"));
+			{
+				PreviewInstance->SetFlags(RF_Transactional);
+				PreviewInstance->Modify();
+				PreviewInstance->ResetModifiedBone();
+			}
+			GEditor->EndTransaction();
+			return;
+		}
+		
 		TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTreeView->GetSelectedItems();
 		FSkeletonTreeSelection TreeSelection(SelectedItems);
 		TArray<TSharedPtr<FSkeletonTreeBoneItem>> SelectedBones = TreeSelection.GetSelectedItems<FSkeletonTreeBoneItem>();
@@ -2433,6 +2456,11 @@ void SSkeletonTree::DuplicateAndSelectSocket(const FSelectedSocketInfo& SocketIn
 
 	FSelectedSocketInfo NewSocketInfo(NewSocket, SocketInfoToDuplicate.bSocketIsOnSkeleton);
 	SetSelectedSocket(NewSocketInfo);
+}
+
+void SSkeletonTree::ResetBoneTransforms(const bool bSelectedOnly)
+{
+	OnResetBoneTransforms(bSelectedOnly);
 }
 
 void SSkeletonTree::HandleFocusCamera()

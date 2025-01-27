@@ -96,8 +96,11 @@ public:
 	/** Copy bone names */
 	TSharedPtr< FUICommandInfo > CopyBoneNames;
 
-	/** Reset bone transforms */
+	/** Reset selected bones transforms */
 	TSharedPtr< FUICommandInfo > ResetBoneTransforms;
+
+	/** Reset all bones transforms */
+	TSharedPtr< FUICommandInfo > ResetAllBonesTransforms;
 
 	/** Copy sockets to clipboard */
 	TSharedPtr< FUICommandInfo > CopySockets;

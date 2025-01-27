@@ -162,4 +162,7 @@ public:
 
 	/** Get the pinned commands widget, if any, for this tree */
 	virtual TSharedPtr<IPinnedCommandList> GetPinnedCommandList() const = 0;
+
+	/** Function to reset the transforms of selected bones */
+	virtual void ResetBoneTransforms(const bool bSelectedOnly) = 0;
 };
