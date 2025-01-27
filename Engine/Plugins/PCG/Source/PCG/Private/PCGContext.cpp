@@ -33,6 +33,8 @@ TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData(
 
 namespace PCGContextHelpers
 {
+	thread_local bool bIsInitializingSettings = false;
+
 	template <typename T>
 	bool GetOverrideParamValue(const IPCGAttributeAccessor& InAccessor, T& OutValue)
 	{
@@ -132,6 +134,11 @@ const UPCGSettingsInterface* FPCGContext::GetInputSettingsInterface() const
 	}
 }
 
+bool FPCGContext::IsInitializingSettings()
+{
+	return PCGContextHelpers::bIsInitializingSettings;
+}
+
 void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGContext::InitializeSettings);
@@ -140,6 +147,13 @@ void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 	{
 		return;
 	}
+
+	// Thread local
+	PCGContextHelpers::bIsInitializingSettings = true;
+	ON_SCOPE_EXIT
+	{
+		PCGContextHelpers::bIsInitializingSettings = false;
+	};
 
 	if (const UPCGSettings* NodeSettings = GetOriginalSettings<UPCGSettings>())
 	{
@@ -226,13 +240,6 @@ void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 							// We are not calling PostLoad so remove the NeedPostLoad flags here
 							KeyValuePair.Value->ClearFlags(EObjectFlags::RF_NeedPostLoad | EObjectFlags::RF_NeedPostLoadSubobjects);
 						}
-#if WITH_EDITOR
-						// @todo_pcg: find a way to avoid the call to SetupCallbacks() all together but for now unregister the callbacks after duplication
-						if (UPCGGraphInstance* GraphInstance = Cast<UPCGGraphInstance>(KeyValuePair.Value))
-						{
-							GraphInstance->TeardownCallbacks();
-						}
-#endif
 					}
 				}
 				

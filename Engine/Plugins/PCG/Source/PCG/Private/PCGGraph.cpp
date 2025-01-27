@@ -2132,6 +2132,11 @@ bool UPCGGraphInstance::CanEditChange(const FProperty* InProperty) const
 
 void UPCGGraphInstance::TeardownCallbacks()
 {
+	if (FPCGContext::IsInitializingSettings())
+	{
+		return;
+	}
+
 	if (Graph)
 	{
 		Graph->OnGraphChangedDelegate.RemoveAll(this);
@@ -2141,6 +2146,11 @@ void UPCGGraphInstance::TeardownCallbacks()
 
 void UPCGGraphInstance::SetupCallbacks()
 {
+	if (FPCGContext::IsInitializingSettings())
+	{
+		return;
+	}
+
 	if (Graph && !Graph->OnGraphChangedDelegate.IsBoundToObject(this))
 	{
 		Graph->OnGraphChangedDelegate.AddUObject(this, &UPCGGraphInstance::OnGraphChanged);

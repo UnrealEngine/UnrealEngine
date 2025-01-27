@@ -44,6 +44,11 @@ namespace PCGSubgraphSettings
 #if WITH_EDITOR
 void UPCGBaseSubgraphSettings::SetupCallbacks()
 {
+	if (FPCGContext::IsInitializingSettings())
+	{
+		return;
+	}
+
 	UPCGGraphInterface* Subgraph = GetSubgraphInterface();
 
 	if (Subgraph && !Subgraph->OnGraphChangedDelegate.IsBoundToObject(this))
@@ -54,6 +59,11 @@ void UPCGBaseSubgraphSettings::SetupCallbacks()
 
 void UPCGBaseSubgraphSettings::TeardownCallbacks()
 {
+	if (FPCGContext::IsInitializingSettings())
+	{
+		return;
+	}
+
 	if (UPCGGraphInterface* Subgraph = GetSubgraphInterface())
 	{
 		Subgraph->OnGraphChangedDelegate.RemoveAll(this);

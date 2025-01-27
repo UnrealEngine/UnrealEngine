@@ -104,6 +104,8 @@ struct PCG_API FPCGContext
 	// It will create a copy of the original settings if there is indeed a possible override.
 	void InitializeSettings(bool bSkipPostLoad = false);
 
+	static bool IsInitializingSettings();
+
 	// If we any any parameter override, it will read from the params and override matching values
 	// in the settings copy.
 	void OverrideSettings();
