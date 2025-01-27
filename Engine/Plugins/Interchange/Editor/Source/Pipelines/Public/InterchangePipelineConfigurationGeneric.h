@@ -33,5 +33,6 @@ protected:
 		, TWeakObjectPtr<UInterchangeSourceData> SourceData
 		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
 		, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer
-		, TWeakObjectPtr <UObject> ReimportAsset) override;
+		, TWeakObjectPtr <UObject> ReimportAsset
+		, bool bSceneImport) override;
 };

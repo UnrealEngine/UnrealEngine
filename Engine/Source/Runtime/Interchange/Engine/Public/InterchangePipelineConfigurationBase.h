@@ -89,7 +89,8 @@ public:
 		, UInterchangeSourceData* SourceData
 		, UInterchangeTranslatorBase* Translator
 		, UInterchangeBaseNodeContainer* BaseNodeContainer
-		, UObject* ReimportAsset);
+		, UObject* ReimportAsset
+		, bool bSceneImport = false);
 
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ShowReimportPipelineConfigurationDialog(). */
 	EInterchangePipelineConfigurationDialogResult ScriptedShowReimportPipelineConfigurationDialog_Implementation(TArray<FInterchangeStackInfo>& PipelineStacks
@@ -97,10 +98,11 @@ public:
 		, UInterchangeSourceData* SourceData
 		, UInterchangeTranslatorBase* Translator
 		, UInterchangeBaseNodeContainer* BaseNodeContainer
-		, UObject* ReimportAsset)
+		, UObject* ReimportAsset
+		, bool bSceneImport = false)
 	{
 		//By default we call the virtual import pipeline execution
-		return ShowReimportPipelineConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer, ReimportAsset);
+		return ShowReimportPipelineConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer, ReimportAsset, bSceneImport);
 	}
 
 protected:
@@ -139,7 +141,8 @@ protected:
 		, TWeakObjectPtr<UInterchangeSourceData> SourceData
 		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
 		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer
-		, TWeakObjectPtr <UObject> ReimportAsset)
+		, TWeakObjectPtr <UObject> ReimportAsset
+		, bool bSceneImport)
 	{
 		//Not implemented
 		return EInterchangePipelineConfigurationDialogResult::Cancel;

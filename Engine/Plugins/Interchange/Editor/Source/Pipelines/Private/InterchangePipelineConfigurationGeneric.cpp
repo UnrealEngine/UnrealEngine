@@ -175,7 +175,8 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationG
 	, TWeakObjectPtr<UInterchangeSourceData> SourceData
 	, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
 	, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer
-	, TWeakObjectPtr <UObject> ReimportAsset)
+	, TWeakObjectPtr <UObject> ReimportAsset
+	, bool bSceneImport)
 {
 	using namespace UE::Interchange::Private;
 	//Create and show the graph inspector UI dialog
@@ -201,7 +202,7 @@ EInterchangePipelineConfigurationDialogResult UInterchangePipelineConfigurationG
 		SAssignNew(InterchangePipelineConfigurationDialog, SInterchangePipelineConfigurationDialog)
 		.OwnerWindow(Window)
 		.SourceData(SourceData)
-		.bSceneImport(false)
+		.bSceneImport(bSceneImport)
 		.bReimport(true)
 		.PipelineStacks(PipelineStacks)
 		.OutPipelines(&OutPipelines)
