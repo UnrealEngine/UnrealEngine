@@ -257,10 +257,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildUAVTable(EShaderFrequenc
 	check((CurrentDirtySlotMask & SlotsNeededMask) == 0);	// Check all slots that needed to be set, were set.
 
 	// Gather the descriptors from the offline heaps to the online heap
-	GetParentDevice()->GetDevice()->CopyDescriptors(
-		1, &DestDescriptor, &SlotsNeeded,
-		SlotsNeeded, SrcDescriptors, nullptr /* sizes */,
-		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	GetParentDevice()->CopyDescriptors(DestDescriptor, SrcDescriptors, SlotsNeeded, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
 	return BindDescriptor;
 }
@@ -397,10 +394,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSamplerTable(EShaderFreq
 		}
 		FD3D12SamplerStateCache::CleanSlots(CurrentDirtySlotMask, SlotsNeeded);
 
-		GetParentDevice()->GetDevice()->CopyDescriptors(
-			1, &DestDescriptor, &SlotsNeeded,
-			SlotsNeeded, SrcDescriptors, nullptr /* sizes */,
-			FD3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+		GetParentDevice()->CopyDescriptors(DestDescriptor, SrcDescriptors, SlotsNeeded, FD3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
 
 		// Remember the locations of the samplers in the sampler map
 		if (SlotsNeeded <= UE_ARRAY_COUNT(Desc.SamplerID))
@@ -480,8 +474,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSRVTable(EShaderFrequenc
 	}
 	FD3D12ShaderResourceViewCache::CleanSlots(CurrentDirtySlotMask, SlotsNeeded);
 
-	ID3D12Device* Device = GetParentDevice()->GetDevice();
-	Device->CopyDescriptors(1, &DestDescriptor, &SlotsNeeded, SlotsNeeded, SrcDescriptors, nullptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	GetParentDevice()->CopyDescriptors(DestDescriptor, SrcDescriptors, SlotsNeeded, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
 	check((CurrentDirtySlotMask & SlotsNeededMask) == 0);	// Check all slots that needed to be set, were set.
 
@@ -1076,10 +1069,7 @@ void FD3D12GlobalOnlineSamplerHeap::ConsolidateUniqueSamplerTables(TArrayView<FD
 
 				D3D12_CPU_DESCRIPTOR_HANDLE DestDescriptor = GetCPUSlotHandle(HeapSlot);
 
-				GetParentDevice()->GetDevice()->CopyDescriptors(
-					1, &DestDescriptor, &Table.Key.Count,
-					Table.Key.Count, Table.CPUTable, nullptr /* sizes */,
-					FD3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+				GetParentDevice()->CopyDescriptors(DestDescriptor, Table.CPUTable, Table.Key.Count, FD3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
 
 				Table.GPUHandle = GetGPUSlotHandle(HeapSlot);
 				UniqueDescriptorTables->Add(Table);
