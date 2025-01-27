@@ -242,6 +242,7 @@ struct STATETREEMODULE_API FStateTreeTransitionRequest
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeTransitionRequest() = default;
 
 	explicit FStateTreeTransitionRequest(const FStateTreeStateLink& InStateLink)
@@ -259,6 +260,12 @@ struct STATETREEMODULE_API FStateTreeTransitionRequest
 		, Fallback(InFallback)
 	{
 	}
+
+	FStateTreeTransitionRequest(const FStateTreeTransitionRequest&) = default;
+	FStateTreeTransitionRequest(FStateTreeTransitionRequest&&) = default;
+	FStateTreeTransitionRequest& operator=(const FStateTreeTransitionRequest&) = default;
+	FStateTreeTransitionRequest& operator=(FStateTreeTransitionRequest&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Target state of the transition. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default")
