@@ -162,7 +162,7 @@ public:
 
 	FAnimationUpdateSharedContext* SharedContext;
 
-	FAnimationBaseContext();
+	ENGINE_API FAnimationBaseContext();
 
 protected:
 	// DEPRECATED - Please use constructor that uses an FAnimInstanceProxy*
