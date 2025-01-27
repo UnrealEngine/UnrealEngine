@@ -94,10 +94,5 @@ void UAvaShapesEditorShapeToolBase::SetShapeSize(AAvaShapeActor* InShapeActor, c
 
 bool UAvaShapesEditorShapeToolBase::UseIdentityLocation() const
 {
-	if (!bPerformingDefaultAction)
-	{
-		return false;
-	}
-
-	return !IsMotionDesignViewport();
+	return bPerformingDefaultAction;
 }
