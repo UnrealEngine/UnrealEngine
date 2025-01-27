@@ -628,7 +628,8 @@ struct FAutomationExpectedMessage
 	EAutomationExpectedMessageFlags::MatchType CompareType;
 	/** 
 	 * Number of occurrences expected for message. If set greater than 0, it will cause the test to fail if the
-	 * exact number of occurrences expected is not matched. If set to 0, it will suppress all matching messages. 
+	 * exact number of occurrences expected is not matched. If set to 0, it will cause the test to fail if
+	 * there were no occurrences at all. If negative, it will suppress all matching messages.
 	 */
 	int32 ExpectedNumberOfOccurrences;
 	int32 ActualNumberOfOccurrences;
@@ -1737,6 +1738,7 @@ public:
 	* @param CompareType - How to match this string with an encountered message, should it match exactly or simply just contain the string.
 	* @param Occurrences - How many times to expect this message string to be seen. If > 0, the message must be seen the exact number of times
 	* specified or the test will fail. If == 0, the message must be seen one or more times (with no upper limit) or the test will fail.
+	* If < 0, occurrences of this message will be silently ignored.
 	* @param IsRegex - If the pattern is to be used as regex or plain string. Default is true.
 	*/
 	CORE_API void AddExpectedMessage(FString ExpectedPatternString, ELogVerbosity::Type ExpectedVerbosity, EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains, int32 Occurrences = 1, bool IsRegex = true);
@@ -1751,6 +1753,7 @@ public:
 	* @param CompareType - How to match this string with an encountered message, should it match exactly or simply just contain the string.
 	* @param Occurrences - How many times to expect this message string to be seen. If > 0, the message must be seen the exact number of times
 	* specified or the test will fail. If == 0, the message must be seen one or more times (with no upper limit) or the test will fail.
+	* If < 0, occurrences of this message will be silently ignored.
 	*/
 	CORE_API void AddExpectedMessagePlain(FString ExpectedString, ELogVerbosity::Type ExpectedVerbosity, EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains, int32 Occurrences = 1);
 
@@ -1762,6 +1765,7 @@ public:
 	* @param CompareType - How to match this string with an encountered message, should it match exactly or simply just contain the string.
 	* @param Occurrences - How many times to expect this message string to be seen. If > 0, the message must be seen the exact number of times
 	* specified or the test will fail. If == 0, the message must be seen one or more times (with no upper limit) or the test will fail.
+	* If < 0, occurrences of this message will be silently ignored.
 	* @param IsRegex - If the pattern is to be used as regex or plain string. Default is true.
 	*/
 	CORE_API void AddExpectedMessage(FString ExpectedPatternString, EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains, int32 Occurrences = 1, bool IsRegex = true);
@@ -1774,6 +1778,7 @@ public:
 	* @param CompareType - How to match this string with an encountered message, should it match exactly or simply just contain the string.
 	* @param Occurrences - How many times to expect this message string to be seen. If > 0, the message must be seen the exact number of times
 	* specified or the test will fail. If == 0, the message must be seen one or more times (with no upper limit) or the test will fail.
+	* If < 0, occurrences of this message will be silently ignored.
 	*/
 	CORE_API void AddExpectedMessagePlain(FString ExpectedString, EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains, int32 Occurrences = 1);
 
@@ -1794,6 +1799,7 @@ public:
 	* @param CompareType - How to match this string with an encountered error, should it match exactly or simply just contain the string.
 	* @param Occurrences - How many times to expect this error string to be seen. If > 0, the error must be seen the exact number of times
 	* specified or the test will fail. If == 0, the error must be seen one or more times (with no upper limit) or the test will fail.
+	* If < 0, occurrences of this message will be silently ignored.
 	* @param IsRegex - If the pattern is to be used as regex or plain string. Default is true.
 	*/
 	CORE_API void AddExpectedError(FString ExpectedPatternString, EAutomationExpectedErrorFlags::MatchType CompareType = EAutomationExpectedErrorFlags::Contains, int32 Occurrences = 1, bool IsRegex = true);
@@ -1806,6 +1812,7 @@ public:
 	* @param CompareType - How to match this string with an encountered error, should it match exactly or simply just contain the string.
 	* @param Occurrences - How many times to expect this error string to be seen. If > 0, the error must be seen the exact number of times
 	* specified or the test will fail. If == 0, the error must be seen one or more times (with no upper limit) or the test will fail.
+	* If < 0, occurrences of this message will be silently ignored.
 	*/
 	CORE_API void AddExpectedErrorPlain(FString ExpectedString, EAutomationExpectedErrorFlags::MatchType CompareType = EAutomationExpectedErrorFlags::Contains, int32 Occurrences = 1);
 

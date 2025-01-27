@@ -1540,8 +1540,7 @@ bool FAutomationTestBase::HasMetExpectedMessages(ELogVerbosity::Type VerbosityTy
 		// Avoid ambiguity of the messages below when the verbosity is "All"
 		const TCHAR* LogVerbosityString = ExpectedMessage.Verbosity == ELogVerbosity::All ? TEXT("Any") : ToString(ExpectedMessage.Verbosity);
 
-		const bool bExpectsOneOrMore = ExpectedMessage.ExpectedNumberOfOccurrences == 0;
-		if (!bExpectsOneOrMore && (ExpectedMessage.ExpectedNumberOfOccurrences != ExpectedMessage.ActualNumberOfOccurrences))
+		if (ExpectedMessage.ExpectedNumberOfOccurrences > 0 && (ExpectedMessage.ExpectedNumberOfOccurrences != ExpectedMessage.ActualNumberOfOccurrences))
 		{
 			FWriteScopeLock WLock(ActionCS);
 			bHasMetAllExpectedMessages = false;
@@ -1555,7 +1554,7 @@ bool FAutomationTestBase::HasMetExpectedMessages(ELogVerbosity::Type VerbosityTy
 					, ExpectedMessage.ActualNumberOfOccurrences)
 				, ExecutionInfo.GetContext()));
 		}
-		else if (bExpectsOneOrMore)
+		else if (ExpectedMessage.ExpectedNumberOfOccurrences == 0)
 		{
 			FWriteScopeLock WLock(ActionCS);
 			if (ExpectedMessage.ActualNumberOfOccurrences == 0)
@@ -1634,15 +1633,8 @@ void FAutomationTestBase::AddExpectedMessage(
 	int32 Occurrences,
 	bool IsRegex)
 {
-	if (Occurrences >= 0)
-	{
-		FWriteScopeLock Lock(ActionCS);
-		ExpectedMessages.Add(FAutomationExpectedMessage(ExpectedPatternString, ExpectedVerbosity, CompareType, Occurrences, IsRegex));
-	}
-	else
-	{
-		UE_LOG(LogAutomationTest, Error, TEXT("Adding expected log message matching '%s' failed: number of expected occurrences must be >= 0"), *ExpectedPatternString);
-	}
+	FWriteScopeLock Lock(ActionCS);
+	ExpectedMessages.Add(FAutomationExpectedMessage(ExpectedPatternString, ExpectedVerbosity, CompareType, Occurrences, IsRegex));
 }
 
 void FAutomationTestBase::AddExpectedMessage(
