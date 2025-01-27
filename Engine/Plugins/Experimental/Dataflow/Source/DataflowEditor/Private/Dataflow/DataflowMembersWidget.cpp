@@ -56,7 +56,7 @@ namespace UE::Dataflow::Private
 	template<typename TAction>
 	struct FMemberSection: public SDataflowMembersWidget::ISection
 	{
-		virtual ~FMemberSection() {}
+		virtual ~FMemberSection() override {}
 
 		virtual const FText& GetTitle() const { return Title; }
 		virtual const SDataflowMembersWidget::FButton* GetAddButton() const { return &AddButton; }
@@ -112,6 +112,8 @@ namespace UE::Dataflow::Private
 	struct FSubGraphsSection : 
 		public FMemberSection<FEdGraphSchemaAction_DataflowSubGraph>
 	{
+		using Super = FMemberSection<FEdGraphSchemaAction_DataflowSubGraph>;
+
 		static TSharedPtr<FSubGraphsSection> Make()
 		{
 			TSharedPtr<FSubGraphsSection> SubGraphsSection = MakeShared<FSubGraphsSection>();
@@ -125,6 +127,8 @@ namespace UE::Dataflow::Private
 			};
 			return SubGraphsSection;
 		}
+
+		virtual ~FSubGraphsSection() override {}
 
 		virtual TSharedRef<SWidget> CreateWidgetForAction(FCreateWidgetForActionData* const InCreateData, TSharedPtr<SDataflowGraphEditor> Editor) const override
 		{
@@ -172,6 +176,8 @@ namespace UE::Dataflow::Private
 			};
 			return VariablesSection;
 		}
+
+		virtual ~FVariablesSection() override {}
 
 		virtual TSharedRef<SWidget> CreateWidgetForAction(FCreateWidgetForActionData* const InCreateData, TSharedPtr<SDataflowGraphEditor> Editor) const override
 		{
@@ -528,6 +534,35 @@ void SDataflowMembersWidget::OnSubGraphsChanged(const UDataflow* InDataflowAsset
 	if (InDataflowAsset == EditedAssetWeakPtr)
 	{
 		Refresh();
+	}
+	
+	// handle SubGraphs tabs
+	if (TSharedPtr<FDataflowEditorToolkit> Toolkit = EditorToolkitWeakPtr.Pin())
+	{
+		if (InDataflowAsset)
+		{
+			if (const UDataflowSubGraph* SubGraph = InDataflowAsset->FindSubGraphByGuid(InSubGraphGuid))
+			{
+				switch (InReason)
+				{
+				case UE::Dataflow::ESubGraphChangedReason::Created:
+					Toolkit->OpenSubGraphTab(SubGraph);
+					break;
+
+				case UE::Dataflow::ESubGraphChangedReason::Renamed:
+					Toolkit->ReOpenSubGraphTab(SubGraph);
+					break;
+
+				case UE::Dataflow::ESubGraphChangedReason::Deleting:
+					Toolkit->CloseSubGraphTab(SubGraph);
+					break;
+
+				case UE::Dataflow::ESubGraphChangedReason::Deleted:
+					// nothing to do 
+					break;
+				}
+			}
+		}
 	}
 }
 

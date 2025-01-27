@@ -310,7 +310,10 @@ void FEdGraphSchemaAction_DataflowSubGraph::PasteItemFromClipboard()
 
 void FEdGraphSchemaAction_DataflowSubGraph::DeleteItem()
 {
-	// NOT YET IMPLEMENTED
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		UE::Dataflow::FEditAssetUtils::DeleteSubGraph(DataflowAsset.Get(), SubGraphGuid);
+	}
 }
 
 void FEdGraphSchemaAction_DataflowSubGraph::DuplicateItem()

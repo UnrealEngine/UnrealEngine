@@ -87,7 +87,11 @@ public:
 	// End of FSerializableObject interface
 
 	void OpenSubGraphTab(FName SubGraphName);
+	void OpenSubGraphTab(const UDataflowSubGraph* SubGraph);
+	void CloseSubGraphTab(const UDataflowSubGraph* SubGraph);
+	void ReOpenSubGraphTab(const UDataflowSubGraph* SubGraph);
 	void SetSubGraphTabActiveState(TSharedPtr<SDataflowGraphEditor> SubGraphEditor, bool bActive);
+	UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
 
 protected:
 

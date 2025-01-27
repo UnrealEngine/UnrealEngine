@@ -942,6 +942,32 @@ namespace UE::Dataflow
 		}
 	}
 
+	void FEditAssetUtils::DeleteSubGraph(UDataflow* DataflowAsset, FGuid SubGraphGuid)
+	{
+		using namespace EditAssetUtils::Private;
+
+		if (DataflowAsset)
+		{
+			if (UDataflowSubGraph* SubGraphToDelete = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+			{
+				const FText TransactionName{ LOCTEXT("DeleteDataflowSubGraph", "Delete a Dataflow SubGraph") };
+
+				auto DeleteSubGraphInternal =
+					[&SubGraphToDelete, SubGraphGuid](UDataflow& DataflowAsset) -> EChangeResult
+					{
+						FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, SubGraphGuid, UE::Dataflow::ESubGraphChangedReason::Deleting);
+
+						DataflowAsset.RemoveSubGraph(SubGraphToDelete);
+						
+						FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, SubGraphGuid, UE::Dataflow::ESubGraphChangedReason::Deleted);
+						return EChangeResult::Changed;
+					};
+
+				ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, DeleteSubGraphInternal, NAME_None);
+			}
+		}
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

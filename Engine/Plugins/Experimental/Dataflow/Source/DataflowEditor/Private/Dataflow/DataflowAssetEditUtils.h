@@ -134,13 +134,18 @@ namespace UE::Dataflow
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		/**
-		* Add a new subgraph to teh Dataflow Asset and return its name
+		* Add a new SubGraph to the Dataflow Asset and return its name
 		*/
 		static FName AddNewSubGraph(UDataflow* DataflowAsset, FName BaseName = DefaultNewSubGraphBaseName);
 
 		/**
-		* Rename a Dataflow asset variable
+		* Rename a Dataflow SubGraph 
 		*/
 		static void RenameSubGraph(UDataflow* DataflowAsset, FName OldSubGraphName, FName NewSubGraphName);
+
+		/**
+		* Delete a Dataflow SubGraph 
+		*/
+		static void DeleteSubGraph(UDataflow* DataflowAsset, FGuid SubGraphGuid);
 	};
 }

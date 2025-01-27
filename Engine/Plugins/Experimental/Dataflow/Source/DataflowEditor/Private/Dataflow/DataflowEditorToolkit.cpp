@@ -1811,20 +1811,46 @@ void FDataflowEditorToolkit::SetSubGraphTabActiveState(TSharedPtr<SDataflowGraph
 	}
 }
 
-void FDataflowEditorToolkit::OpenSubGraphTab(FName SubGraphName)
+UDataflowSubGraph* FDataflowEditorToolkit::GetSubGraph(FName SubGraphName) const
 {
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		ensure(EditorContent);
 		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
 		{
-			if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByName(SubGraphName))
-			{
-				TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(SubGraph);
-				DocumentManager->OpenDocument(Payload, FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
-			}
+			return DataflowAsset->FindSubGraphByName(SubGraphName);
 		}
 	}
+	return nullptr;
+}
+
+void FDataflowEditorToolkit::OpenSubGraphTab(FName SubGraphName)
+{
+	OpenSubGraphTab(GetSubGraph(SubGraphName));
+}
+
+void FDataflowEditorToolkit::OpenSubGraphTab(const UDataflowSubGraph* SubGraph)
+{
+	if (SubGraph)
+	{
+		TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(SubGraph);
+		DocumentManager->OpenDocument(Payload, FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
+	}
+}
+
+void FDataflowEditorToolkit::CloseSubGraphTab(const UDataflowSubGraph* SubGraph)
+{
+	if (SubGraph)
+	{
+		TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(SubGraph);
+		DocumentManager->CloseTab(Payload);
+	}
+}
+
+void FDataflowEditorToolkit::ReOpenSubGraphTab(const UDataflowSubGraph* SubGraph)
+{
+	CloseSubGraphTab(SubGraph);
+	OpenSubGraphTab(SubGraph);
 }
 
 TSharedRef<SGraphEditor> FDataflowEditorToolkit::CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph)

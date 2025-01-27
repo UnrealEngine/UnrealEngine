@@ -527,8 +527,11 @@ void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDatafl
 			// Todo(Dataflow) : we do not care about the name right now but we may if the name is displayed 
 			break;
 
-		case UE::Dataflow::ESubGraphChangedReason::Deleted:
+		case UE::Dataflow::ESubGraphChangedReason::Deleting:
 			SetSubGraphGuid(FGuid());
+			break;
+
+		case UE::Dataflow::ESubGraphChangedReason::Deleted:
 			break;
 		}
 	}

@@ -34,7 +34,8 @@ namespace UE::Dataflow
 	{
 		Created,
 		Renamed,
-		Deleted
+		Deleting,
+		Deleted,
 	};
 }
 
