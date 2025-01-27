@@ -37,7 +37,7 @@ void FNetworkPredictionPhysicsState::FinalizeInterpolatedPhysics(UPrimitiveCompo
 void FNetworkPredictionPhysicsState::NetSend(const FNetSerializeParams& P, FBodyInstance* BodyInstance)
 {
 	npCheckSlow(BodyInstance);
-	FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 	Chaos::FRigidBodyHandle_External& Body_External = Handle->GetGameThreadAPI();
 	if (NetworkPredictionPhysicsCvars::FullPrecision())
 	{
@@ -71,7 +71,7 @@ void FNetworkPredictionPhysicsState::NetSend(const FNetSerializeParams& P, FBody
 bool FNetworkPredictionPhysicsState::ShouldReconcile(int32 PhysicsFrame, Chaos::FRewindData* RewindData, FBodyInstance* BodyInstance, FNetworkPredictionPhysicsState* RecvState)
 {
 	npCheckSlow(BodyInstance);
-	FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 
 	auto CompareVector = [](const FVector& Local, const FVector& Authority, const float Tolerance, const FAnsiStringView& DebugStr)
 	{
@@ -127,7 +127,7 @@ bool FNetworkPredictionPhysicsState::ShouldReconcile(int32 PhysicsFrame, Chaos::
 
 void FNetworkPredictionPhysicsState::PerformRollback(FBodyInstance* BodyInstance, FNetworkPredictionPhysicsState* RecvState)
 {
-	FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 	Chaos::FRigidBodyHandle_External& Body_External = Handle->GetGameThreadAPI();
 
 	npCheckSlow(RecvState);
@@ -147,7 +147,7 @@ void FNetworkPredictionPhysicsState::PerformRollback(FBodyInstance* BodyInstance
 
 void FNetworkPredictionPhysicsState::ToString(int32 PhysicsFrame, Chaos::FRewindData* RewindData, FBodyInstance* BodyInstance, FAnsiStringBuilderBase& Builder)
 {
-	FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 
 	const Chaos::FGeometryParticleState LocalState = RewindData->GetPastStateAtFrame(*Handle->GetHandle_LowLevel(), PhysicsFrame);
 	ToStringInternal(LocalState.GetX(), LocalState.GetR(), LocalState.GetV(), LocalState.GetW(), Builder);
@@ -157,7 +157,7 @@ void FNetworkPredictionPhysicsState::ToString(FBodyInstance* BodyInstance, FAnsi
 {
 	if (BodyInstance)
 	{
-		FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+		FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 		if (Handle)
 		{
 			Chaos::FRigidBodyHandle_External& Body_External = Handle->GetGameThreadAPI();

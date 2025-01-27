@@ -12,7 +12,7 @@
 FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType)
 	: LockType(InLockType)
 {
-	auto Scene = GetSceneForActor(InActorHandle);
+	FChaosScene* Scene = GetSceneForActor(InActorHandle);
 	Solver = Scene ? Scene->GetSolver() : nullptr;
 	LockScene();
 }
@@ -44,7 +44,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(const FPhysicsActorHandle& InActo
 FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActorHandle, EPhysicsInterfaceScopedLockType InLockType)
 	: LockType(InLockType)
 {
-	auto Scene = GetSceneForActor(*InActorHandle);
+	FChaosScene* Scene = GetSceneForActor(*InActorHandle);
 	Solver = Scene ? Scene->GetSolver() : nullptr;
 	LockScene();
 }
@@ -79,7 +79,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsConstraintHandle const* I
 {
 	if (InConstraintHandle)
 	{
-		auto Scene = GetSceneForActor(InConstraintHandle);
+		FChaosScene* Scene = GetSceneForActor(InConstraintHandle);
 		Solver = Scene ? Scene->GetSolver() : nullptr;
 	}
 #if CHAOS_CHECKED
@@ -100,7 +100,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(USkeletalMeshComponent* InSkelMes
 	{
 		for (FBodyInstance* BI : InSkelMeshComp->Bodies)
 		{
-			auto Scene = GetSceneForActor(BI->GetPhysicsActor());
+			FChaosScene* Scene = GetSceneForActor(BI->GetPhysicsActor());
 			if (Scene)
 			{
 				Solver = Scene->GetSolver();

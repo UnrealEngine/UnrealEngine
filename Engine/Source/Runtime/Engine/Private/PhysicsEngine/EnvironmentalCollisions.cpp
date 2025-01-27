@@ -67,7 +67,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 
 				bool bSuccessfulRead = false;
 
-				const FPhysicsActorHandle& ActorRef = Component->BodyInstance.GetActorReferenceWithWelding();
+				FPhysicsActorHandle ActorRef = Component->BodyInstance.GetPhysicsActorWeldRoot();
 				FPhysicsCommand::ExecuteRead(ActorRef, [&](const FPhysicsActorHandle& Actor)
 					{
 						TArray<FPhysicsShapeHandle> AllShapes;

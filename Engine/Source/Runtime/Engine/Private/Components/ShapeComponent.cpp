@@ -242,7 +242,7 @@ void UShapeComponent::CreateShapeBodySetupIfNeeded()
 		{
 			if(BodyInstance.IsValidBodyInstance())
 			{
-				FPhysicsCommand::ExecuteWrite(BodyInstance.GetActorReferenceWithWelding(), [this](const FPhysicsActorHandle& Actor)
+				FPhysicsCommand::ExecuteWrite(BodyInstance.GetPhysicsActorWeldRoot(), [this](const FPhysicsActorHandle& Actor)
 				{
 					TArray<FPhysicsShapeHandle> Shapes;
 					BodyInstance.GetAllShapes_AssumesLocked(Shapes);

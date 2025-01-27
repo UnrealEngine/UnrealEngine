@@ -79,7 +79,7 @@ void FMockPhysicsSimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 						// Debug: confirm the hit component and its underlying physics body are in sync
 						if (FBodyInstance* Instance = PrimitiveComp->GetBodyInstance())
 						{
-							FPhysicsActorHandle HitHandle = Instance->GetPhysicsActorHandle();
+							FPhysicsActorHandle HitHandle = Instance->GetPhysicsActor();
 							const FVector PhysicsLocation = HitHandle->GetGameThreadAPI().X();
 
 							const FVector Delta = PhysicsLocation - PrimitiveComp->GetComponentLocation();

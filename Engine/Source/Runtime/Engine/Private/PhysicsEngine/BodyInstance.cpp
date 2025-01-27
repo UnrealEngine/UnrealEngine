@@ -1571,7 +1571,7 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 				SCOPE_CYCLE_COUNTER(STAT_InitBodyAggregate);
 				for (FBodyInstance* BI : Bodies)
 				{
-					const FPhysicsActorHandle& ActorHandle = BI->GetPhysicsActor();
+					FPhysicsActorHandle ActorHandle = BI->GetPhysicsActor();
 					if (FPhysicsInterface::IsValid(ActorHandle))
 					{
 						FPhysicsInterface::AddActorToAggregate_AssumesLocked(Aggregate, ActorHandle);

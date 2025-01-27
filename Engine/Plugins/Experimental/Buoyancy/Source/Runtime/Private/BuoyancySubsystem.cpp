@@ -392,7 +392,7 @@ void UBuoyancySubsystem::UpdateSplineData()
 						FBodyInstance& BodyInstance = WaterPrimitiveComponent->BodyInstance;
 						if (BodyInstance.IsValidBodyInstance())
 						{
-							if (Chaos::FSingleParticlePhysicsProxy* WaterProxy = BodyInstance.GetPhysicsActorHandle())
+							if (Chaos::FSingleParticlePhysicsProxy* WaterProxy = BodyInstance.GetPhysicsActor())
 							{
 								SplineData->SetData_GT(WaterProxy->GetGameThreadAPI(), WaterSplineData);
 							}

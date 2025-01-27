@@ -122,6 +122,6 @@ void UNetworkPredictionPhysicsComponent::SetPrimitiveComponent(UPrimitiveCompone
 
 	if (UpdatedPrimitive)
 	{
-		PhysicsActorHandle = UpdatedPrimitive->BodyInstance.GetPhysicsActorHandle();
+		PhysicsActorHandle = UpdatedPrimitive->BodyInstance.GetPhysicsActor();
 	}
 }

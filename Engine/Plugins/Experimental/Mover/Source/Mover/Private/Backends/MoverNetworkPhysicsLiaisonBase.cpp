@@ -425,7 +425,7 @@ Chaos::FUniqueIdx UMoverNetworkPhysicsLiaisonComponentBase::GetUniqueIdx() const
 	{
 		if (FBodyInstance* BI = MoverComp.UpdatedCompAsPrimitive->GetBodyInstance())
 		{
-			if (FPhysicsActorHandle ActorHandle = BI->GetPhysicsActorHandle())
+			if (FPhysicsActorHandle ActorHandle = BI->GetPhysicsActor())
 			{
 				return ActorHandle->GetGameThreadAPI().UniqueIdx();
 			}

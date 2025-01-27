@@ -399,7 +399,7 @@ void UPhysicalAnimationComponent::UpdatePhysicsEngineImp()
 					int32 ChildBodyIdx = PhysAsset->FindBodyIndex(PhysAnimData.BodyName);
 					if (FBodyInstance* ChildBody = (ChildBodyIdx == INDEX_NONE ? nullptr : SkeletalMeshComponent->Bodies[ChildBodyIdx]))
 					{
-						if (FPhysicsActorHandle ActorHandle = ChildBody->GetPhysicsActorHandle())
+						if (FPhysicsActorHandle ActorHandle = ChildBody->GetPhysicsActor())
 						{
 							FPhysScene* Scene = ChildBody->GetPhysicsScene();
 
@@ -431,7 +431,7 @@ void UPhysicalAnimationComponent::UpdatePhysicsEngineImp()
 							// Save reference to the kinematic actor.
 							InstanceData.TargetActor = KineActor;
 
-							ConstraintInstance->InitConstraint_AssumesLocked(ChildBody->GetPhysicsActorHandle(), InstanceData.TargetActor, 1.f);
+							ConstraintInstance->InitConstraint_AssumesLocked(ChildBody->GetPhysicsActor(), InstanceData.TargetActor, 1.f);
 						}
 					}
 				}

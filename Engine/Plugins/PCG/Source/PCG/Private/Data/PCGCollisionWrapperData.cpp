@@ -152,7 +152,7 @@ bool FPCGCollisionWrapper::GetShapeArray(FBodyInstance* Body, EPCGCollisionQuery
 	}
 
 	PhysicsInterfaceTypes::FInlineShapeArray AllShapes;
-	FillInlineShapeArray_AssumesLocked(AllShapes, Body->GetPhysicsActorHandle());
+	FillInlineShapeArray_AssumesLocked(AllShapes, Body->GetPhysicsActor());
 
 	for (auto& Shape : AllShapes)
 	{

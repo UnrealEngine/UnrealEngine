@@ -29,7 +29,7 @@ bool FPhysicsBodyInstanceTest::RunTest(const FString& Parameters)
 
 	// TODO: Physics actor handle will be changing to a ptr!
 	FBodyInstance& BI = SMC->BodyInstance;
-	FPhysicsActorHandle PH = BI.GetPhysicsActorHandle();
+	FPhysicsActorHandle PH = BI.GetPhysicsActor();
 
 	check(FPhysicsInterface::IsValid(PH));
 	check(FPhysicsInterface::IsRigidBody(PH));

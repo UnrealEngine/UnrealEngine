@@ -22,8 +22,8 @@ void UPhysicsCollisionHandler::DefaultHandleCollision_AssumesLocked(const FRigid
 
 	if(BodyInst0 && BodyInst1)
 	{
-		const FPhysicsActorHandle Handle0 = BodyInst0->GetPhysicsActorHandle();
-		const FPhysicsActorHandle Handle1 = BodyInst1->GetPhysicsActorHandle();
+		const FPhysicsActorHandle Handle0 = BodyInst0->GetPhysicsActor();
+		const FPhysicsActorHandle Handle1 = BodyInst1->GetPhysicsActor();
 
 		if(!FPhysicsInterface::IsValid(Handle0) || !FPhysicsInterface::IsValid(Handle1))
 		{

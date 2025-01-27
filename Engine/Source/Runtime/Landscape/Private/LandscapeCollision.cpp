@@ -497,7 +497,7 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 				// Set body instance data
 				BodyInstance.PhysicsUserData = FPhysicsUserData(&BodyInstance);
 				BodyInstance.OwnerComponent = this;
-				BodyInstance.SetPhysicsActorHandle(PhysHandle);
+				BodyInstance.SetPhysicsActor(PhysHandle);
 
 				Body_External.SetUserData(&BodyInstance.PhysicsUserData);
 
@@ -533,7 +533,7 @@ void ULandscapeHeightfieldCollisionComponent::OnDestroyPhysicsState()
 	
 	if (FPhysScene_Chaos* PhysScene = GetWorld()->GetPhysicsScene())
 	{
-		FPhysicsActorHandle& ActorHandle = BodyInstance.GetPhysicsActorHandle();
+		FPhysicsActorHandle ActorHandle = BodyInstance.GetPhysicsActor();
 		if (FPhysicsInterface::IsValid(ActorHandle))
 		{
 			PhysScene->RemoveFromComponentMaps(ActorHandle);
@@ -1898,7 +1898,7 @@ struct FMeshCollisionInitHelper
 
 		TargetInstance->PhysicsUserData = FPhysicsUserData(TargetInstance);
 		TargetInstance->OwnerComponent = Component;
-		TargetInstance->SetPhysicsActorHandle(ActorHandle);
+		TargetInstance->SetPhysicsActor(ActorHandle);
 
 		ActorHandle->GetGameThreadAPI().SetUserData(&TargetInstance->PhysicsUserData);
 	}
@@ -2053,14 +2053,14 @@ void ULandscapeHeightfieldCollisionComponent::UpdateHeightfieldRegion(int32 Comp
 			return;
 		}
 
-		if(!BodyInstance.GetPhysicsActorHandle())
+		if(!BodyInstance.GetPhysicsActor())
 		{
 			return;
 		}
 
 		// We don't lock the async scene as we only set the geometry in the sync scene's RigidActor.
 		// This function is used only during painting for line traces by the painting tools.
-		FPhysicsActorHandle PhysActorHandle = BodyInstance.GetPhysicsActorHandle();
+		FPhysicsActorHandle PhysActorHandle = BodyInstance.GetPhysicsActor();
 
 		FPhysicsCommand::ExecuteWrite(PhysActorHandle, [&](const FPhysicsActorHandle& Actor)
 		{

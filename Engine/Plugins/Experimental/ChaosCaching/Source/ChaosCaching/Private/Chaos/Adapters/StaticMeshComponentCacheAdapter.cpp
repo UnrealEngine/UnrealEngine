@@ -64,7 +64,7 @@ namespace Chaos
 	{
 		UStaticMeshComponent* MeshComp = CastChecked<UStaticMeshComponent>(InComponent);
 
-		FSingleParticlePhysicsProxy* PhysProxy = MeshComp->BodyInstance.GetPhysicsActorHandle();
+		FSingleParticlePhysicsProxy* PhysProxy = MeshComp->BodyInstance.GetPhysicsActor();
 
 		RecordToCacheInternal(PhysProxy, InRootTransform, OutFrame, InTime);
 	}
@@ -106,7 +106,7 @@ namespace Chaos
 	{
 		UStaticMeshComponent* MeshComp = CastChecked<UStaticMeshComponent>(InComponent);
 
-		FSingleParticlePhysicsProxy* PhysProxy = MeshComp->BodyInstance.GetPhysicsActorHandle();
+		FSingleParticlePhysicsProxy* PhysProxy = MeshComp->BodyInstance.GetPhysicsActor();
 
 		PlayFromCacheInternal(PhysProxy, InCache, TickRecord, OutUpdatedRigids);
 	}
@@ -179,9 +179,9 @@ namespace Chaos
 	{
 		EnsureIsInGameThreadContext();
 
-		if(Cast<UStaticMeshComponent>(InComponent) && InComponent->GetBodyInstance() && InComponent->GetBodyInstance()->GetPhysicsActorHandle())
+		if(Cast<UStaticMeshComponent>(InComponent) && InComponent->GetBodyInstance() && InComponent->GetBodyInstance()->GetPhysicsActor())
 		{
-			FPhysInterface_Chaos::SetIsKinematic_AssumesLocked(InComponent->GetBodyInstance()->GetPhysicsActorHandle(), true);
+			FPhysInterface_Chaos::SetIsKinematic_AssumesLocked(InComponent->GetBodyInstance()->GetPhysicsActor(), true);
 		}
 
 		return true;

@@ -941,7 +941,7 @@ const FBodyInstance* FPhysScene_Chaos::GetBodyInstanceFromProxyAndShape(IPhysics
 	if(ProxyInstance && InShapeIndex != INDEX_NONE)
 	{
 		PhysicsInterfaceTypes::FInlineShapeArray ShapeHandles;
-		FPhysicsInterface::GetAllShapes_AssumedLocked(ProxyInstance->GetPhysicsActorHandle(), ShapeHandles);
+		FPhysicsInterface::GetAllShapes_AssumedLocked(ProxyInstance->GetPhysicsActor(), ShapeHandles);
 
 		if(ShapeHandles.IsValidIndex(InShapeIndex))
 		{
@@ -1540,22 +1540,22 @@ void FPhysScene_Chaos::AddCustomPhysics_AssumesLocked(FBodyInstance* BodyInstanc
 
 void FPhysScene_Chaos::AddForce_AssumesLocked(FBodyInstance* BodyInstance, const FVector& Force, bool bAllowSubstepping, bool bAccelChange)
 {
-	FPhysicsInterface::AddForce_AssumesLocked(BodyInstance->GetPhysicsActorHandle(), Force, bAllowSubstepping, bAccelChange);
+	FPhysicsInterface::AddForce_AssumesLocked(BodyInstance->GetPhysicsActor(), Force, bAllowSubstepping, bAccelChange);
 }
 
 void FPhysScene_Chaos::AddForceAtPosition_AssumesLocked(FBodyInstance* BodyInstance, const FVector& Force, const FVector& Position, bool bAllowSubstepping, bool bIsLocalForce /*= false*/)
 {
-	FPhysicsInterface::AddForceAtPosition_AssumesLocked(BodyInstance->GetPhysicsActorHandle(), Force, Position, bAllowSubstepping, bIsLocalForce);
+	FPhysicsInterface::AddForceAtPosition_AssumesLocked(BodyInstance->GetPhysicsActor(), Force, Position, bAllowSubstepping, bIsLocalForce);
 }
 
 void FPhysScene_Chaos::AddRadialForceToBody_AssumesLocked(FBodyInstance* BodyInstance, const FVector& Origin, const float Radius, const float Strength, const uint8 Falloff, bool bAccelChange, bool bAllowSubstepping)
 {
-	FPhysicsInterface::AddRadialForce_AssumesLocked(BodyInstance->GetPhysicsActorHandle(), Origin, Radius, Strength, Falloff, bAccelChange, bAllowSubstepping);
+	FPhysicsInterface::AddRadialForce_AssumesLocked(BodyInstance->GetPhysicsActor(), Origin, Radius, Strength, Falloff, bAccelChange, bAllowSubstepping);
 }
 
 void FPhysScene_Chaos::ClearForces_AssumesLocked(FBodyInstance* BodyInstance, bool bAllowSubstepping)
 {
-	FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 	if (ensure(FPhysicsInterface::IsValid(Handle)))
 	{
 		Handle->GetGameThreadAPI().ClearForces();
@@ -1564,12 +1564,12 @@ void FPhysScene_Chaos::ClearForces_AssumesLocked(FBodyInstance* BodyInstance, bo
 
 void FPhysScene_Chaos::AddTorque_AssumesLocked(FBodyInstance* BodyInstance, const FVector& Torque, bool bAllowSubstepping, bool bAccelChange)
 {
-	FPhysicsInterface::AddTorque_AssumesLocked(BodyInstance->GetPhysicsActorHandle(), Torque, bAllowSubstepping, bAccelChange);
+	FPhysicsInterface::AddTorque_AssumesLocked(BodyInstance->GetPhysicsActor(), Torque, bAllowSubstepping, bAccelChange);
 }
 
 void FPhysScene_Chaos::ClearTorques_AssumesLocked(FBodyInstance* BodyInstance, bool bAllowSubstepping)
 {
-	FPhysicsActorHandle& Handle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle Handle = BodyInstance->GetPhysicsActor();
 	if (ensure(FPhysicsInterface::IsValid(Handle)))
 	{
 		Handle->GetGameThreadAPI().ClearTorques();
@@ -1580,12 +1580,12 @@ void FPhysScene_Chaos::SetKinematicTarget_AssumesLocked(FBodyInstance* BodyInsta
 {
 	// #todo : Implement
 	//for now just pass it into actor directly
-	FPhysicsInterface::SetKinematicTarget_AssumesLocked(BodyInstance->GetPhysicsActorHandle(), TargetTM);
+	FPhysicsInterface::SetKinematicTarget_AssumesLocked(BodyInstance->GetPhysicsActor(), TargetTM);
 }
 
 bool FPhysScene_Chaos::GetKinematicTarget_AssumesLocked(const FBodyInstance* BodyInstance, FTransform& OutTM) const
 {
-	OutTM = FPhysicsInterface::GetKinematicTarget_AssumesLocked(BodyInstance->GetPhysicsActorHandle());
+	OutTM = FPhysicsInterface::GetKinematicTarget_AssumesLocked(BodyInstance->GetPhysicsActor());
 	return true;
 }
 
@@ -1673,7 +1673,7 @@ void GatherActorsAndTransforms(
 	for (int32 i = 0; i < NumBodies; i++)
 	{
 		FBodyInstance* BodyInst = SkelComp->Bodies[i];
-		FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
+		FPhysicsActorHandle ActorHandle = BodyInst->GetPhysicsActor();
 		if (bTeleport || !BodyInst->IsInstanceSimulatingPhysics())
 		{
 			const int32 BoneIndex = BodyInst->InstanceBoneIndex;
@@ -1940,7 +1940,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 						continue;
 					}
 
-					FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
+					FPhysicsActorHandle ActorHandle = BodyInst->GetPhysicsActor();
 					if (GKinematicDeferralCheckValidBodies && (ActorHandle == nullptr || ActorHandle->GetSyncTimestamp() == nullptr || ActorHandle->GetMarkedDeleted()))
 					{
 						if (GKinematicDeferralLogInvalidBodies)
@@ -2025,7 +2025,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 						continue;
 					}
 
-					FPhysicsActorHandle& ActorHandle = BodyInst->GetPhysicsActorHandle();
+					FPhysicsActorHandle ActorHandle = BodyInst->GetPhysicsActor();
 					if (GKinematicDeferralCheckValidBodies && (ActorHandle == nullptr || ActorHandle->GetSyncTimestamp() == nullptr || ActorHandle->GetMarkedDeleted()))
 					{
 						if (GKinematicDeferralLogInvalidBodies)
@@ -2358,7 +2358,7 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 
 						}
 
-						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActorHandle());
+						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
 					}
 
 					if (Proxy->GetWakeEvent() != Chaos::EWakeEventEntry::None && !bPendingMove)

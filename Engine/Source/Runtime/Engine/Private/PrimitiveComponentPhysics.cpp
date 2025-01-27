@@ -1535,7 +1535,7 @@ Chaos::FPhysicsObject* UPrimitiveComponent::GetPhysicsObjectById(Chaos::FPhysics
 		return nullptr;
 	}
 
-	return BodyInstance.GetPhysicsActorHandle()->GetPhysicsObject();
+	return BodyInstance.GetPhysicsActor()->GetPhysicsObject();
 }
 
 Chaos::FPhysicsObject* UPrimitiveComponent::GetPhysicsObjectByName(const FName& Name) const

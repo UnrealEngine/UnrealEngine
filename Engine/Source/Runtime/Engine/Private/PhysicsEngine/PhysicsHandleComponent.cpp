@@ -60,9 +60,9 @@ void UPhysicsHandleComponent::GrabComponent(class UPrimitiveComponent* InCompone
 
 	FRotator GrabbedRotation = FRotator::ZeroRotator;
 
-	if(FPhysicsInterface::IsValid(BodyInstance->GetPhysicsActorHandle()))
+	if(FPhysicsInterface::IsValid(BodyInstance->GetPhysicsActor()))
 	{
-		FPhysicsCommand::ExecuteRead(BodyInstance->GetPhysicsActorHandle(), [&](const FPhysicsActorHandle& Actor)
+		FPhysicsCommand::ExecuteRead(BodyInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Actor)
 		{
 			GrabbedRotation = FPhysicsInterface::GetGlobalPose_AssumesLocked(Actor).Rotator();
 		});
@@ -108,7 +108,7 @@ void UPhysicsHandleComponent::GrabComponentImp(UPrimitiveComponent* InComponent,
 	}
 
 	// simulatable bodies should have handles.
-	FPhysicsActorHandle& InHandle = BodyInstance->GetPhysicsActorHandle();
+	FPhysicsActorHandle InHandle = BodyInstance->GetPhysicsActor();
 	if (!InHandle)
 	{
 		return;

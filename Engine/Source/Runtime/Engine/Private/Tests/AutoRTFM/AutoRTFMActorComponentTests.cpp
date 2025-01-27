@@ -158,9 +158,9 @@ size_t CountAAutoRTFMTestActors()
 // See: SOL-6709
 AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 {
-	Component->BodyInstance.SetPhysicsActorHandle(Chaos::FSingleParticlePhysicsProxy::Create(Chaos::FGeometryParticle::CreateParticle()));
-	Component->BodyInstance.GetPhysicsActorHandle()->GetParticle_LowLevel()->SetGeometry(MakeImplicitObjectPtr<Chaos::FSphere>(Chaos::FVec3(1, 2, 3), 1));
-	World->GetPhysicsScene()->GetSolver()->RegisterObject(Component->BodyInstance.GetPhysicsActorHandle());
+	Component->BodyInstance.SetPhysicsActor(Chaos::FSingleParticlePhysicsProxy::Create(Chaos::FGeometryParticle::CreateParticle()));
+	Component->BodyInstance.GetPhysicsActor()->GetParticle_LowLevel()->SetGeometry(MakeImplicitObjectPtr<Chaos::FSphere>(Chaos::FVec3(1, 2, 3), 1));
+	World->GetPhysicsScene()->GetSolver()->RegisterObject(Component->BodyInstance.GetPhysicsActor());
 
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{

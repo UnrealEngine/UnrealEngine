@@ -13363,7 +13363,7 @@ void UCharacterMovementComponent::FillAsyncInput(const FVector& InputVector, FCh
 			UpdatedComponentInput->bForceGatherOverlaps = !FUpdatedComponentAsyncInput::ShouldCheckOverlapFlagToQueueOverlaps(*PrimitiveComponent);
 			UpdatedComponentInput->bGatherOverlaps = PrimitiveComponent->GetGenerateOverlapEvents() || UpdatedComponentInput->bForceGatherOverlaps;
 			UpdatedComponentInput->UpdatedComponent = PrimitiveComponent;
-			UpdatedComponentInput->PhysicsHandle = PrimitiveComponent->BodyInstance.GetPhysicsActorHandle();
+			UpdatedComponentInput->PhysicsHandle = PrimitiveComponent->BodyInstance.GetPhysicsActor();
 			ensure(UpdatedComponentInput->PhysicsHandle);
 
 			// TODO Double check we initialize all these SQ params correctly and use them in the right spots.
