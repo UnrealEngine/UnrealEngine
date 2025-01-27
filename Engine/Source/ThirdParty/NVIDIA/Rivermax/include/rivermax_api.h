@@ -1,14 +1,15 @@
 /*
- * Copyright © 2023-2023 NVIDIA CORPORATION & AFFILIATES. ALL RIGHTS RESERVED.
+ * SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
- * This software product is a proprietary product of Nvidia Corporation and its affiliates
- * (the "Company") and all right, title, and interest in and to the software
- * product, including all associated intellectual property rights, are and
- * shall remain exclusively with the Company.
- *
- * This software product is governed by the End User License Agreement
- * provided with the software product.
+ * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
+ * property and proprietary rights in and to this material, related
+ * documentation and any modifications thereto. Any use, reproduction,
+ * disclosure or distribution of this material and related documentation
+ * without an express license agreement from NVIDIA CORPORATION or
+ * its affiliates is strictly prohibited.
  */
+
 #ifndef SRC_RIVERMAX_API_H_
 #define SRC_RIVERMAX_API_H_
 
@@ -42,8 +43,13 @@ const char *rmx_get_version_string(void);
 //=============================================================================
 /** @} RivermaxVer */
 
-
-/** @addtogroup RivermaxInit */
+/** @addtogroup RivermaxInit
+ *
+ * This is a set of APIs to configure Rivermax initialization-time parameters
+ * and to control Rivermax initialization.
+ * @note The functions of this group except for @ref rmx_cleanup()
+ *       can be called only before @ref rmx_init().
+ */
 /** @{ */
 //=============================================================================
 
@@ -80,6 +86,55 @@ rmx_status rmx_set_cpu_affinity(const uint64_t *bitmask, size_t core_count);
  */
 __export
 rmx_status rmx_enable_system_signal_handling(void);
+
+/**
+ * @brief Initialize a library parameter descriptor
+ *        before setting parameter attributes
+ *        for @ref rmx_apply_lib_param
+ * @param[out] descriptor   Library parameter descriptor
+ * @see rmx_lib_param
+ */
+__export
+void rmx_init_lib_param(rmx_lib_param *descriptor);
+
+/**
+ * @brief Set library parameter name
+ *        for use in @ref rmx_apply_lib_param
+ * @param[out] descriptor   Library parameter descriptor
+ * @param[in]  name         Library parameter name
+ * @see rmx_lib_param
+ */
+__export
+void rmx_set_lib_param_name(rmx_lib_param *descriptor, const char *name);
+
+/**
+ * @brief Set library parameter value
+ *        for use in @ref rmx_apply_lib_param
+ * @param[out] descriptor   Library parameter descriptor
+ * @param[in]  value        Library parameter value
+ * @see rmx_lib_param
+ */
+__export
+void rmx_set_lib_param_value(rmx_lib_param *descriptor, const char *value);
+
+/**
+ * @brief Give the parameter value provided in @ref rmx_set_lib_param_value
+ *        priority over a value set with an environment variable.
+ * @param[out] descriptor   Library parameter descriptor
+ * @see rmx_lib_param
+ */
+__export
+void rmx_set_lib_param_forced(rmx_lib_param *descriptor);
+
+/**
+ * @brief Apply the library parameter
+ * @param[in] descriptor    Library parameter descriptor
+ * @return                  Status code as defined by @ref rmx_status
+ * @warning This function is allowed to be called only before @ref rmx_init
+ * @see rmx_lib_param
+ */
+__export
+rmx_status rmx_apply_lib_param(rmx_lib_param *descriptor);
 
 /**
  * @brief Initialize Rivermax library
@@ -260,7 +315,7 @@ rmx_status rmx_retrieve_device_iface_ipv4(rmx_device_iface *device_iface,
     const struct in_addr *ip){
     rmx_ip_addr ip_addr;
     ip_addr.family = AF_INET;
-    ip_addr.addr.ipv4 = *ip;
+    ip_addr.addr.ipv4.s_addr = ip->s_addr;
     return rmx_retrieve_device_iface(device_iface, &ip_addr);
 }
 
@@ -467,6 +522,15 @@ __export
 rmx_status rmx_use_ptp_clock(const rmx_ptp_clock_params *params);
 
 /**
+ * @brief Check whether Rivermax clock reached steady state
+ * @return RMX_OK - if the clock is steady enough to provide accurate timing;
+ *         RMX_BUSY - if the clock is not yet steady enough;
+ *         RMX_NOT_INITIALIZED - if Rivermax clock is not initialized
+ */
+__export
+rmx_status rmx_check_clock_steady(void);
+
+/**
  * @brief Get the current time
  * @param[in] type  Time type defining the source and measurement units
  * @param[in] time  The time value
@@ -477,6 +541,68 @@ rmx_status rmx_get_time(rmx_time_type type, uint64_t *time);
 
 //=============================================================================
 /**@} RivermaxClock */
+
+
+/** @addtogroup RivermaxSocketAddress */
+/** @{ */
+//=============================================================================
+
+/**
+ * @brief Initialize @ref rmx_sockaddr structure from @ref sockaddr_in structure
+ * @param[out] addr Address structure to initialize
+ * @param[in]  src  IPv4 socket address structure
+ * @return Status code as defined by @ref rmx_status
+ * @note The source address family must be AF_INET.
+ */
+__export
+rmx_status rmx_init_sockaddr_in(rmx_sockaddr *addr, const struct sockaddr_in *src);
+
+/**
+ * @brief Resolve low-level address (MAC)
+ *
+ * This function initiates low-level address resolution for the first hop to
+ * address passed in #addr parameter. This function always success for local or
+ * multicast addresses. For unicast addresses it returns the MAC of the first
+ * hop or MAC address of the destination itself if it is in the same subnet.
+ *
+ * @note Once resolved, @ref rmx_sockaddr can't be used with standard socket
+ * functions like @ref connect(). Use @ref rmx_sockaddr_as_sockaddr to
+ * convert to standard socket address.
+ *
+ * @param[in,out] addr          Address structure to get destination address from and
+ *                              save MAC address into
+ * @param[in]     device_iface  Device interface to be used for resolution
+ * @return Status code as defined by @ref rmx_status
+ */
+__export
+rmx_status rmx_resolve_sockaddr(rmx_sockaddr *addr, const rmx_device_iface *device_iface);
+
+/**
+ * @brief Cast @ref rmx_sockaddr to @ref sockaddr structure
+ * @param[in] addr Address structure
+ * @return Pointer to @ref sockaddr structure
+ */
+__RMX_INLINE
+struct sockaddr *rmx_sockaddr_as_sockaddr(const rmx_sockaddr *addr)
+{
+    return (struct sockaddr *)addr;
+}
+
+/**
+ * @brief Convert @ref rmx_sockaddr to a standard @ref sockaddr structure
+ *
+ * Resulting socket address will have one of the standard socket families like
+ * AF_INET.
+ *
+ * @param[out] dst Destination ddress structure
+ * @param[in]  src Source address structure
+ * @return Status code as defined by @ref rmx_status
+ */
+__export
+rmx_status rmx_sockaddr_to_std_sockaddr(struct sockaddr *dst, const rmx_sockaddr *src);
+
+//=============================================================================
+/**@} RivermaxSocketAddress */
 
 
 /** @addtogroup RivermaxNotifications */
@@ -901,7 +1027,11 @@ rmx_status rmx_input_detach_flow(rmx_stream_id id,
  * @param[in] timeout_usec A timeout in usec that @ref rmx_input_get_next_chunk
  *                         will busy-wait for at least @p min_count of packets
  * @return Status code as defined by @ref rmx_status
- */
+ * @note Setting @p timeout_usec to 0 results in Rivermax busy-looping until
+ *       @p max_count packets are received.
+ * @note To avoid Rivermax waiting for packets in a busy-loop, set both
+ *       @p min_count and @p max_count to 0.
+*/
 __export
 rmx_status rmx_input_set_completion_moderation(rmx_stream_id id,
     size_t min_count, size_t max_count, int timeout_usec);
@@ -932,6 +1062,7 @@ void rmx_input_init_chunk_handle(rmx_input_chunk_handle *handle,
  * @param[in,out] handle A chunk handle for an Input Stream obtained
  *                       with @ref rmx_input_init_chunk_handle
  * @return Status code as defined by @ref rmx_status
+ * @remarks A return value of #RMX_SIGNAL means that an exit signal was received.
  * @remarks The chunk details can be obtained
  *          via @ref rmx_input_get_chunk_completion and, if configured,
  *          via @ref rmx_input_get_packet_info (the latter is optional)
@@ -1152,6 +1283,21 @@ __export
 void rmx_output_media_set_source_ports(rmx_output_media_stream_params *params,
     const uint16_t *ports, size_t count);
 
+/**
+ * @brief Set a tx adaptive scheduling factor
+ *        for @ref rmx_output_media_create_stream
+ * @param[out] params                         A Media Output-Stream creation parameters
+ * @param[in]  tx_adaptive_scheduling_factor  The adaptive scheduling factor of the stream
+ *                                            (the minimal supported value is 1, the maximal supported value is 2)
+ * @note This factor is supported only with PTP clock
+ * @note This factor can be set via an environment variable called RIVERMAX_TX_ADAPTIVE_SCHEDULING_FACTOR
+ *       The environment variable gets higher priority
+ * @see rmx_output_media_stream_params
+ */
+__export
+void rmx_output_media_set_tx_adaptive_scheduling_factor(rmx_output_media_stream_params *params,
+    double tx_adaptive_scheduling_factor);
+
 //-----------------------------------------------------------------------------
 /**@} MediaOutputStream_Media */
 
@@ -1349,6 +1495,7 @@ void rmx_output_media_set_stride_size(rmx_output_media_stream_params *params,
  * @param[in,out] params   A configured Media Output-Stream descriptor
  * @param[out]    id       An ID of the created stream
  * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @see rmx_output_media_stream_params
  */
 __export
@@ -1464,9 +1611,9 @@ void rmx_output_media_set_chunk_packet_count(rmx_output_media_chunk_handle *hand
  * @param[in,out] handle A chunk handle, which can be either of a Static or
  *                       a Dynamic Media Output-Stream
  * @return Status code as defined by @ref rmx_status
- * @note If there are no available free chunks, status #RMX_NO_FREE_CHUNK is
- *       returned to the caller.
- *       The application shall continue retrying until the status code changes.
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
+ * @remark A return value of #RMX_NO_FREE_CHUNK means there are no available free chunks.
+ *         The application shall continue retrying until the status code changes.
  * @see rmx_output_media_chunk_handle
  */
 __export
@@ -1563,6 +1710,20 @@ void rmx_output_media_clear_chunk_all_options(const rmx_output_media_chunk_handl
 }
 
 /**
+ * @brief Mark for a progress tracking a given Media Output-Stream chunk,
+ *        acquired with @ref rmx_output_media_get_next_chunk
+ * @param[in] handle  A chunk handle, which can be either of a Static or
+ *                    a Dynamic Media Output-Stream
+ * @param[in] token   A unique ID given by the user for further
+ *                    identification of the chunk-related updates
+ * @return Status code as defined by @ref rmx_status
+ * @remark #RMX_OK status means that the chunk was successfully marked
+ * @see rmx_output_media_chunk_handle
+ */
+__export
+rmx_status rmx_output_media_mark_chunk_for_tracking(const rmx_output_media_chunk_handle *handle, uint64_t token);
+
+/**
  * @brief Send to the wire a Media Output-Stream chunk that is the oldest one
  *        acquired with @ref rmx_output_media_get_next_chunk
  * @param[in] handle  A chunk handle, which can be either of a Static or
@@ -1570,16 +1731,17 @@ void rmx_output_media_clear_chunk_all_options(const rmx_output_media_chunk_handl
  * @param[in] time    The time value in a format defined
  *                    by @ref rmx_output_commit_option
  * @return Status code as defined by @ref rmx_status
- * @remark #RMX_OK status means that send request was posted to wire.
- * @remark #RMX_NO_CHUNK_TO_SEND status means no chunks left to send; one
+ * @remark A return value of #RMX_OK means that send request was accepted.
+ * @remark A return value of #RMX_NO_CHUNK_TO_SEND means no chunks left to send; one
  *         shall call @ref rmx_output_media_get_next_chunk and only then shall
  *         retry this call.
- * @remark #RMX_HW_SEND_QUEUE_IS_FULL means that the send queue is full,
+ * @remark A return value of #RMX_HW_SEND_QUEUE_IS_FULL means that the send queue is full,
  *         one shall repeat the call until the status changes.
  *         another retry shall be performed after
  *         calling @ref rmx_output_media_get_next_chunk
- * @remark #RMX_NO_MEMORY means that for a Dynamic Stream, if a
+ * @remark A return value of #RMX_NO_MEMORY means that for a Dynamic Stream, a
  *         packet size exceeds the size of a stride.
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @see rmx_output_media_chunk_handle
  */
 __export
@@ -1587,9 +1749,33 @@ rmx_status rmx_output_media_commit_chunk(const rmx_output_media_chunk_handle *ha
     uint64_t time);
 
 /**
- * @brief Cancel all unsent chunks, which were obtained
-          via @ref rmx_output_media_get_next_chunk, but were not yet committed
+ * @brief Poll for a completion of Media Output-Stream chunk that marked for
+ *        tracking with @ref rmx_output_media_mark_chunk_for_tracking
+ * @param[in] handle  A chunk handle, which can be either of a Static or
+ *                    a Dynamic Media Output-Stream
  * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_OK means that a new completion was successfully acquired.
+ * @remark A return value of #RMX_BUSY means no new completion was received.
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
+ * @see rmx_output_media_chunk_handle
+ */
+__export
+rmx_status rmx_output_media_poll_for_completion(const rmx_output_media_chunk_handle *handle);
+
+/**
+ * @brief Get the completion details of the last chunk, which were acquired by polling
+ *        with @ref rmx_output_media_poll_for_completion
+ * @param[in] handle  A chunk handle, which can be either of a Static or
+ *                    a Dynamic Media Output-Stream
+ * @return The @ref rmx_output_chunk_completion "completion" details
+ * @remark NULL is returned upon incorrect or obsolete stream handle
+ * @see rmx_output_media_chunk_handle
+ */
+__export
+const rmx_output_chunk_completion *rmx_output_media_get_last_completion(const rmx_output_media_chunk_handle *handle);
+
+/**
+ * @brief Flush all unsent chunks to cancel all chunks transmissions scheduled in the future
  * @param[in] handle    A chunk handle, which can be either of a Static or
  *                      a Dynamic Media Output-Stream
  * @return Status code as defined by @ref rmx_status
@@ -1612,6 +1798,7 @@ rmx_status rmx_output_media_cancel_unsent_chunks(const rmx_output_media_chunk_ha
  *                          can be either Static or Dynamic
  * @param[in] chunks_count  An amount of chunks to skip ahead
  * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @note Skip ahead must be done to the beginning of a frame. The application
  *       can skip N frames ahead, but the amount to skip is provided in chunks.
  */
@@ -1727,8 +1914,11 @@ void rmx_output_gen_set_ecn(rmx_output_gen_stream_params *params, uint8_t ecn);
  *        configured with @ref GenericOutputStreamRate "Rate-configuration APIs"
  * @param[out] params   A Generic Output-Stream creation parameters
  * @param[in]  rate     A rate-parameters descriptor
+ * @warning Calling this API, when Rivermax is configured to utilize HW RTC,
+ *          will cause the @ref rmx_output_gen_create_stream call to fail
+ *          with error #RMX_METHOD_NOT_SUPPORTED
  * @remark If NULL pointer is provided for @p rate than default rate values
- *         (i.e. unrestricted) are restored.
+ *         (i.e. unrestricted) are set.
  * @see rmx_output_gen_stream_params
  */
 __export
@@ -1743,6 +1933,7 @@ void rmx_output_gen_set_rate(rmx_output_gen_stream_params *params,
  * @param[in,out] params   A configured Generic Output-Stream descriptor
  * @param[out]    id       An ID of the created stream
  * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @see rmx_output_gen_stream_params
  */
 __export
@@ -1801,8 +1992,11 @@ void rmx_output_gen_set_rate_typical_packet_size(rmx_output_gen_rate *rate,
  *                  with @ref rmx_output_gen_create_stream
  * @param[in] rate  A rate-configuration descriptor
  * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @attention One can restore to a full bandwidth by providing NULL pointer
  *            for the rate input argument.
+ * @warning Calling this API, when Rivermax is configured to utilize HW RTC,
+ *          will result in error #RMX_METHOD_NOT_SUPPORTED
  * @see rmx_output_gen_rate
  */
 __export
@@ -1811,6 +2005,30 @@ rmx_status rmx_output_gen_update_rate(rmx_stream_id id,
 
 //-----------------------------------------------------------------------------
 /**@} GenericOutputStreamRate */
+
+/** @defgroup GenericOutputStreamRemoteAddress Remote address configuration */
+/** @{ */
+//-----------------------------------------------------------------------------
+
+/**
+ * @brief Update remote address for a Generic Output-Stream
+ *
+ * Address can be:
+ * * Multicast: both sockaddr_in (AF_INET) and @ref rmx_sockaddr are supported.
+ * * Unicast: only resolved addresses of type @ref rmx_sockaddr.
+ *
+ * @param[in] id    An Id of a Generic Output-Stream
+ *                  with @ref rmx_output_gen_create_stream
+ * @param[in] addr  A valid address value.
+ * @return Status code as defined by @ref rmx_status
+ * @attention Only for Generic Output-Streams in Connected state.
+ */
+__export
+rmx_status rmx_output_gen_update_remote_addr(rmx_stream_id id,
+    const struct sockaddr *addr);
+
+//-----------------------------------------------------------------------------
+/**@} GenericOutputStreamRemoteAddress */
 
 /** @defgroup GenericOutputStreamChunk Handling Chunks */
 /** @{ */
@@ -1837,9 +2055,10 @@ void rmx_output_gen_init_chunk_handle(rmx_output_gen_chunk_handle *handle,
  * @brief Acquire the next free chunk for a Generic Output-Stream
  * @param[in,out] handle An initialized chunk handle for a Generic Output-Stream
  * @return Status code as defined by @ref rmx_status
- * @note If there are no available free chunks, status #RMX_NO_FREE_CHUNK is
- *       returned to the caller.
- *       The application shall continue retrying until the status code changes.
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
+ * @remark A return value of #RMX_NO_FREE_CHUNK means that there are no available
+ *         free chunks. The application shall continue retrying until the status
+ *         code changes.
  * @see rmx_output_gen_chunk_handle
  */
 __export
@@ -1848,6 +2067,11 @@ rmx_status rmx_output_gen_get_next_chunk(rmx_output_gen_chunk_handle *handle);
 /**
  * @brief Binds the specified chunk of a Generic Output-Stream to a remote
  *        address, via @ref rmx_output_gen_get_next_chunk
+ *
+ * Address can be:
+ * * Multicast: both sockaddr_in (AF_INET) and @ref rmx_sockaddr are supported.
+ * * Unicast: only resolved addresses of type @ref rmx_sockaddr.
+ *
  * @param[out] handle  A chunk descriptor
  * @param[in]  addr    A valid address value
  * @warning It shall be called for every chunk of a stream,
@@ -1913,11 +2137,25 @@ void rmx_output_gen_clear_chunk_all_options(rmx_output_gen_chunk_handle *handle)
  * @param[in]     sub_blocks  An IOV vector composing the packet
  * @param[in]     count       An amount of memory sub-blocks in the IOV vector
  * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @see rmx_output_gen_chunk_handle
  */
 __export
 rmx_status rmx_output_gen_append_packet_to_chunk(rmx_output_gen_chunk_handle *handle,
     const rmx_mem_region *sub_blocks, size_t count);
+
+/**
+ * @brief Mark for a progress tracking a given Generic Output-Stream chunk,
+ *        acquired with @ref rmx_output_gen_get_next_chunk
+ * @param[in] handle  A chunk handle for a Generic Output-Stream
+ * @param[in] token   A unique ID given by the user for further
+ *                    identification of the chunk-related updates
+ * @return Status code as defined by @ref rmx_status
+ * @remark #RMX_OK status means that the chunk was successfully marked
+ * @see rmx_output_gen_chunk_handle
+ */
+__export
+rmx_status rmx_output_gen_mark_chunk_for_tracking(const rmx_output_gen_chunk_handle *handle, uint64_t token);
 
 /**
  * @brief Send to the wire a Generic Output-Stream chunk that is the oldest
@@ -1926,19 +2164,43 @@ rmx_status rmx_output_gen_append_packet_to_chunk(rmx_output_gen_chunk_handle *ha
  * @param[in] time    The time value in a format defined
  *                    by @ref rmx_output_commit_option
  * @return Status code as defined by @ref rmx_status
- * @remark #RMX_OK status means that send request was posted to wire.
- * @remark #RMX_NO_CHUNK_TO_SEND status means no chunks left to send; one
+ * @remark A return value of #RMX_OK means that send request was accepted.
+ * @remark A return value of #RMX_NO_CHUNK_TO_SEND means no chunks left to send; one
  *         shall call @ref rmx_output_gen_get_next_chunk and only then shall
  *         retry this call.
- * @remark #RMX_HW_SEND_QUEUE_IS_FULL means that the send queue is full,
- *         one shall repeat the call until the status changes.
- *         another retry shall be performed after
- *         calling @ref rmx_output_gen_get_next_chunk
+ * @remark A return value of #RMX_HW_SEND_QUEUE_IS_FULL means that the send queue is full,
+ *         one shall repeat the call until the status changes. Another retry shall
+ *         be performed after calling @ref rmx_output_gen_get_next_chunk
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
  * @see rmx_output_gen_chunk_handle
  */
 __export
 rmx_status rmx_output_gen_commit_chunk(rmx_output_gen_chunk_handle *handle,
     uint64_t time);
+
+/**
+ * @brief Poll for a completion of Generic Output-Stream chunk that marked for
+ *        tracking with @ref rmx_output_gen_mark_chunk_for_tracking
+ * @param[in] handle  A chunk handle for a Generic Output-Stream
+ * @return Status code as defined by @ref rmx_status
+ * @remark A return value of #RMX_OK means that a new completion was successfully acquired.
+ * @remark A return value of #RMX_BUSY means no new completion was received.
+ * @remark A return value of #RMX_SIGNAL means that an exit signal was received.
+ * @see rmx_output_gen_chunk_handle
+ */
+__export
+rmx_status rmx_output_gen_poll_for_completion(const rmx_output_gen_chunk_handle *handle);
+
+/**
+ * @brief Get the completion details of the last chunk, which were acquired by polling
+ *        with @ref rmx_output_gen_poll_for_completion
+ * @param[in] handle  A chunk handle for a Generic Output-Stream
+ * @return The @ref rmx_output_chunk_completion "completion" details
+ * @remark NULL is returned upon incorrect or obsolete stream handle
+ * @see rmx_output_gen_chunk_handle
+ */
+__export
+const rmx_output_chunk_completion *rmx_output_gen_get_last_completion(const rmx_output_gen_chunk_handle *handle);
 
 //-----------------------------------------------------------------------------
 /**@} GenericOutputStreamChunk */
@@ -1980,6 +2242,30 @@ rmx_status rmx_output_update_dscp(rmx_stream_id id, uint8_t dscp);
  */
 __export
 rmx_status rmx_output_update_ecn(rmx_stream_id id, uint8_t ecn);
+
+
+/** @return A token that the user associated upon committing with a chunk,
+ *          a completion of which was acquired either
+ *          via @ref rmx_output_media_get_last_completion or
+ *          via @ref rmx_output_gen_get_last_completion
+ *  @see rmx_input_completion
+ */
+__RMX_INLINE
+uint64_t rmx_output_get_completion_user_token(const rmx_output_chunk_completion *completion)
+{
+    return ((const rmx_output_chunk_completion_metadata*)(const void*)completion)->user_token;
+}
+
+/** @return The completion timestamp within the specified output-completion acquired either
+ *          via @ref rmx_output_media_get_last_completion or
+ *          via @ref rmx_output_gen_get_last_completion
+ *  @see rmx_input_completion
+ */
+__RMX_INLINE
+uint64_t rmx_output_get_completion_timestamp(const rmx_output_chunk_completion *completion)
+{
+    return ((const rmx_output_chunk_completion_metadata*)(const void*)completion)->timestamp;
+}
 
 //=============================================================================
 /**@} AllOutputStreams_Common */

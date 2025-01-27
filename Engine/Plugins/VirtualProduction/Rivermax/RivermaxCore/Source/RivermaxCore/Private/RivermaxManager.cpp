@@ -41,7 +41,8 @@ namespace UE::RivermaxCore
 	TMap<uint8, FString> FRivermaxTracingUtils::RmaxInSelectedFrameTraceEvents;
 
 	// Environment variable used to specify where Rivermax library is located. This enables having an installed version different than the one used by Unreal
-	static const FString RivermaxLibraryEnvironmentVariable = TEXT("RIVERMAX_PATH");
+	static const FString RivermaxLibraryEnvironmentVariable = TEXT("RIVERMAX_PATH_1_60_6");
+	static const uint32 RivermaxVersion[3] = { 1, 60, 6 };
 }
 
 namespace UE::RivermaxCore::Private
@@ -52,7 +53,7 @@ namespace UE::RivermaxCore::Private
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarRivermaxEnableGPUDirectInputCapability(
-		TEXT("Rivermax.GPUDirectInput"), 0,
+		TEXT("Rivermax.GPUDirectInput"), 1,
 		TEXT("Whether GPUDirect capability is enabled for input purposes."),
 		ECVF_Default);
 
@@ -282,7 +283,20 @@ namespace UE::RivermaxCore::Private
 
 						bIsLibraryInitialized = true;
 						const TCHAR* GPUDirectSupport = bIsGPUDirectSupported ? TEXT("with GPUDirect support.") : TEXT("without GPUDirect support.");
-						UE_LOG(LogRivermax, Log, TEXT("Rivermax library version %d.%d.%d succesfully initialized, %s"), CurrentVersion->major, CurrentVersion->minor, CurrentVersion->patch, GPUDirectSupport);
+						if (RivermaxVersion[0] != CurrentVersion->major || RivermaxVersion[1] != CurrentVersion->minor || RivermaxVersion[2] != CurrentVersion->patch)
+						{
+							UE_LOG(LogRivermax, Warning, TEXT("Rivermax library version %d.%d.%d is not officially supported by this version of the engine.\n"
+															"Please install version: %d.%d.%d or set the environment variable %s to point to the lib folder of the Rivermax library."
+															),
+								CurrentVersion->major, CurrentVersion->minor, CurrentVersion->patch, 
+								RivermaxVersion[0], RivermaxVersion[1], RivermaxVersion[2], 
+								*RivermaxLibraryEnvironmentVariable);
+							UE_LOG(LogRivermax, Warning, TEXT("The engine will proceed with the current library version %s However, there might be unexpected issues."), GPUDirectSupport);
+						}
+						else
+						{
+							UE_LOG(LogRivermax, Log, TEXT("Rivermax library version %d.%d.%d succesfully initialized, %s"), CurrentVersion->major, CurrentVersion->minor, CurrentVersion->patch, GPUDirectSupport);
+						}
 					}
 					else
 					{

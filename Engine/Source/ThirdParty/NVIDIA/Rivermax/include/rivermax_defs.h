@@ -1,14 +1,15 @@
 /*
- * Copyright © 2023-2023 NVIDIA CORPORATION & AFFILIATES. ALL RIGHTS RESERVED.
+ * SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
- * This software product is a proprietary product of Nvidia Corporation and its affiliates
- * (the "Company") and all right, title, and interest in and to the software
- * product, including all associated intellectual property rights, are and
- * shall remain exclusively with the Company.
- *
- * This software product is governed by the End User License Agreement
- * provided with the software product.
+ * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
+ * property and proprietary rights in and to this material, related
+ * documentation and any modifications thereto. Any use, reproduction,
+ * disclosure or distribution of this material and related documentation
+ * without an express license agreement from NVIDIA CORPORATION or
+ * its affiliates is strictly prohibited.
  */
+
 #ifndef SRC_RIVERMAX_DEFS_H_
 #define SRC_RIVERMAX_DEFS_H_
 
@@ -36,6 +37,7 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 /** Deprecation decorator */
 #if defined(__DOXYGEN_ONLY__)
@@ -71,8 +73,8 @@
 
 /** Current library version */
 #define RMX_VERSION_MAJOR  1
-#define RMX_VERSION_MINOR  31
-#define RMX_VERSION_PATCH  10
+#define RMX_VERSION_MINOR  60
+#define RMX_VERSION_PATCH  6
 
 /** @brief Status codes */
 typedef enum {
@@ -125,6 +127,8 @@ typedef enum {
     RMX_NOT_IMPLEMENTED                 = 303,
     /** Not supported method was called */
     RMX_METHOD_NOT_SUPPORTED            = 304,
+    /** Unsupported value for environment variable */
+    RMX_UNSUPPORTED_ENVIRONMENT_VALUE   = 305,
 
     /* Bad input codes */
 
@@ -657,128 +661,180 @@ typedef enum {
     RMX_OUTPUT_PAUSE_AFTER_COMMIT    = 1,
 } rmx_output_commit_option;
 
+/**
+ * @brief Metadata of a chunk completion for any Output-Stream
+ * @warning Metadata structure should not be used directly for
+ *          backward-compatibility reasons
+ */
+typedef struct rmx_output_chunk_completion_metadata_v1 {
+    uint64_t user_token;
+    uint64_t timestamp;
+} rmx_output_chunk_completion_metadata;
+
+/**
+ * @brief An Output-Stream chunk completion details
+ * @implements rmx_output_chunk_completion_metadata
+ */
+typedef struct rmx_output_chunk_completion_v1 {
+    RMX_PLACEHOLDER_ALIGNED(sizeof(struct rmx_output_chunk_completion_metadata_v1));
+} rmx_output_chunk_completion;
+
+/**
+ * @brief Socket address wrapper
+ * @implements rmx_sockaddr
+ */
+typedef struct rmx_sockaddr_v1 {
+    RMX_PLACEHOLDER_ALIGNED(48);
+} rmx_sockaddr;
+
 /**@}*/
 
+/**
+ * @brief Rivermax library parameter descriptor
+ * @implements rmx_lib_param_metadata
+ */
+typedef struct rmx_lib_param_v1 {
+    RMX_PLACEHOLDER_ALIGNED(64);
+} rmx_lib_param;
+
 /** @cond VERSION_MAPPING */
-#define rmx_cleanup                                    rmx_cleanup_v1
-#define rmx_get_version_numbers                        rmx_get_version_numbers_v1
-#define rmx_get_version_string                         rmx_get_version_string_v1
-#define rmx_set_cpu_affinity                           rmx_set_cpu_affinity_v1
-#define rmx_enable_system_signal_handling              rmx_enable_system_signal_handling_v1
-#define rmx_get_device_list                            rmx_get_device_list_v1
-#define rmx_free_device_list                           rmx_free_device_list_v1
-#define rmx_get_device_count                           rmx_get_device_count_v1
-#define rmx_get_device                                 rmx_get_device_v1
-#define rmx_get_device_interface_name                  rmx_get_device_interface_name_v1
-#define rmx_get_device_ip_count                        rmx_get_device_ip_count_v1
-#define rmx_get_device_ip_address                      rmx_get_device_ip_address_v1
-#define rmx_get_device_mac_address                     rmx_get_device_mac_address_v1
-#define rmx_get_device_id                              rmx_get_device_id_v1
-#define rmx_get_device_serial_number                   rmx_get_device_serial_number_v1
-#define rmx_retrieve_device_iface                      rmx_retrieve_device_iface_v1
-#define rmx_clear_device_capabilities_enquiry          rmx_clear_device_capabilities_enquiry_v1
-#define rmx_enquire_device_capabilities                rmx_enquire_device_capabilities_v1
-#define rmx_apply_device_config                        rmx_apply_device_config_v1
-#define rmx_revert_device_config                       rmx_revert_device_config_v1
-#define rmx_init_user_clock                            rmx_init_user_clock_v1
-#define rmx_set_user_clock_handler                     rmx_set_user_clock_handler_v1
-#define rmx_set_user_clock_context                     rmx_set_user_clock_context_v1
-#define rmx_use_user_clock                             rmx_use_user_clock_v1
-#define rmx_init_ptp_clock                             rmx_init_ptp_clock_v1
-#define rmx_set_ptp_clock_device                       rmx_set_ptp_clock_device_v1
-#define rmx_use_ptp_clock                              rmx_use_ptp_clock_v1
-#define rmx_get_time                                   rmx_get_time_v1
-#define rmx_init_notification                          rmx_init_notification_v1
-#define rmx_set_notification_overlapped                rmx_set_notification_overlapped_v1
-#define rmx_request_notification                       rmx_request_notification_v1
-#define rmx_init_event_channel                         rmx_init_event_channel_v1
-#define rmx_set_event_channel_handle                   rmx_set_event_channel_handle_v1
-#define rmx_establish_event_channel                    rmx_establish_event_channel_v1
-#define rmx_set_memory_address                         rmx_set_memory_address_v1
-#define rmx_set_memory_as_zero_based                   rmx_set_memory_as_zero_based_v1
-#define rmx_set_memory_mkey_id                         rmx_set_memory_mkey_id_v1
-#define rmx_init_mem_registry                          rmx_init_mem_registry_v1
-#define rmx_set_mem_registry_option                    rmx_set_mem_registry_option_v1
-#define rmx_register_memory                            rmx_register_memory_v1
-#define rmx_deregister_memory                          rmx_deregister_memory_v1
-#define rmx_get_memory_mkey_id                         rmx_get_memory_mkey_id_v1
-#define rmx_input_init_stream                          rmx_input_init_stream_v1
-#define rmx_input_set_mem_capacity_in_packets          rmx_input_set_mem_capacity_in_packets_v1
-#define rmx_input_get_mem_capacity_in_packets          rmx_input_get_mem_capacity_in_packets_v1
-#define rmx_input_set_stream_nic_address               rmx_input_set_stream_nic_address_v1
-#define rmx_input_enable_stream_option                 rmx_input_enable_stream_option_v1
-#define rmx_input_set_mem_sub_block_count              rmx_input_set_mem_sub_block_count_v1
-#define rmx_input_set_entry_size_range                 rmx_input_set_entry_size_range_v1
-#define rmx_input_get_mem_block_buffer                 rmx_input_get_mem_block_buffer_v1
-#define rmx_input_get_stride_size                      rmx_input_get_stride_size_v1
-#define rmx_input_determine_mem_layout                 rmx_input_determine_mem_layout_v1
-#define rmx_input_set_timestamp_format                 rmx_input_set_timestamp_format_v1
-#define rmx_input_enable_info_per_packet               rmx_input_enable_info_per_packet_v1
-#define rmx_input_create_stream                        rmx_input_create_stream_v1
-#define rmx_input_destroy_stream                       rmx_input_destroy_stream_v1
-#define rmx_input_init_flow                            rmx_input_init_flow_v1
-#define rmx_input_set_flow_local_addr                  rmx_input_set_flow_local_addr_v1
-#define rmx_input_set_flow_remote_addr                 rmx_input_set_flow_remote_addr_v1
-#define rmx_input_set_flow_tag                         rmx_input_set_flow_tag_v1
-#define rmx_input_attach_flow                          rmx_input_attach_flow_v1
-#define rmx_input_detach_flow                          rmx_input_detach_flow_v1
-#define rmx_input_set_completion_moderation            rmx_input_set_completion_moderation_v1
-#define rmx_input_init_chunk_handle                    rmx_input_init_chunk_handle_v1
-#define rmx_input_get_next_chunk                       rmx_input_get_next_chunk_v1
-#define rmx_input_get_chunk_completion                 rmx_input_get_chunk_completion_v1
-#define rmx_input_get_packet_info                      rmx_input_get_packet_info_v1
-#define rmx_output_media_init                          rmx_output_media_init_v1
-#define rmx_output_media_set_sdp                       rmx_output_media_set_sdp_v1
-#define rmx_output_media_set_idx_in_sdp                rmx_output_media_set_idx_in_sdp_v1
-#define rmx_output_media_set_packets_per_frame         rmx_output_media_set_packets_per_frame_v1
-#define rmx_output_media_set_source_ports              rmx_output_media_set_source_ports_v1
-#define rmx_output_media_set_pcp                       rmx_output_media_set_pcp_v1
-#define rmx_output_media_set_dscp                      rmx_output_media_set_dscp_v1
-#define rmx_output_media_set_ecn                       rmx_output_media_set_ecn_v1
-#define rmx_output_media_assign_mem_blocks             rmx_output_media_assign_mem_blocks_v1
-#define rmx_output_media_init_mem_blocks               rmx_output_media_init_mem_blocks_v1
-#define rmx_output_media_get_sub_block                 rmx_output_media_get_sub_block_v1
-#define rmx_output_media_get_dup_sub_block             rmx_output_media_get_dup_sub_block_v1
-#define rmx_output_media_set_chunk_count               rmx_output_media_set_chunk_count_v1
-#define rmx_output_media_set_sub_block_count           rmx_output_media_set_sub_block_count_v1
-#define rmx_output_media_set_packets_per_chunk         rmx_output_media_set_packets_per_chunk_v1
-#define rmx_output_media_set_stride_size               rmx_output_media_set_stride_size_v1
-#define rmx_output_media_set_packet_layout             rmx_output_media_set_packet_layout_v1
-#define rmx_output_media_create_stream                 rmx_output_media_create_stream_v1
-#define rmx_output_media_destroy_stream                rmx_output_media_destroy_stream_v1
-#define rmx_output_media_init_context                  rmx_output_media_init_context_v1
-#define rmx_output_media_set_context_block             rmx_output_media_set_context_block_v1
-#define rmx_output_media_get_local_address             rmx_output_media_get_local_address_v1
-#define rmx_output_media_get_remote_address            rmx_output_media_get_remote_address_v1
-#define rmx_output_media_init_chunk_handle             rmx_output_media_init_chunk_handle_v1
-#define rmx_output_media_set_chunk_packet_count        rmx_output_media_set_chunk_packet_count_v1
-#define rmx_output_media_get_next_chunk                rmx_output_media_get_next_chunk_v1
-#define rmx_output_media_commit_chunk                  rmx_output_media_commit_chunk_v1
-#define rmx_output_media_cancel_unsent_chunks          rmx_output_media_cancel_unsent_chunks_v1
-#define rmx_output_media_skip_chunks                   rmx_output_media_skip_chunks_v1
-#define rmx_output_gen_init_stream                     rmx_output_gen_init_stream_v1
-#define rmx_output_gen_set_local_addr                  rmx_output_gen_set_local_addr_v1
-#define rmx_output_gen_set_packets_per_chunk           rmx_output_gen_set_packets_per_chunk_v1
-#define rmx_output_gen_set_remote_addr                 rmx_output_gen_set_remote_addr_v1
-#define rmx_output_gen_set_max_sub_blocks              rmx_output_gen_set_max_sub_blocks_v1
-#define rmx_output_gen_set_pcp                         rmx_output_gen_set_pcp_v1
-#define rmx_output_gen_set_dscp                        rmx_output_gen_set_dscp_v1
-#define rmx_output_gen_set_ecn                         rmx_output_gen_set_ecn_v1
-#define rmx_output_gen_set_rate                        rmx_output_gen_set_rate_v1
-#define rmx_output_gen_create_stream                   rmx_output_gen_create_stream_v1
-#define rmx_output_gen_destroy_stream                  rmx_output_gen_destroy_stream_v1
-#define rmx_output_gen_init_rate                       rmx_output_gen_init_rate_v1
-#define rmx_output_gen_set_rate_max_burst              rmx_output_gen_set_rate_max_burst_v1
-#define rmx_output_gen_set_rate_typical_packet_size    rmx_output_gen_set_rate_typical_packet_size_v1
-#define rmx_output_gen_update_rate                     rmx_output_gen_update_rate_v1
-#define rmx_output_gen_init_chunk_handle               rmx_output_gen_init_chunk_handle_v1
-#define rmx_output_gen_get_next_chunk                  rmx_output_gen_get_next_chunk_v1
-#define rmx_output_gen_set_chunk_remote_addr           rmx_output_gen_set_chunk_remote_addr_v1
-#define rmx_output_gen_append_packet_to_chunk          rmx_output_gen_append_packet_to_chunk_v1
-#define rmx_output_gen_commit_chunk                    rmx_output_gen_commit_chunk_v1
-#define rmx_output_get_chunk_count                     rmx_output_get_chunk_count_v1
-#define rmx_output_update_dscp                         rmx_output_update_dscp_v1
-#define rmx_output_update_ecn                          rmx_output_update_ecn_v1
+#define rmx_cleanup                                          rmx_cleanup_v1
+#define rmx_get_version_numbers                              rmx_get_version_numbers_v1
+#define rmx_get_version_string                               rmx_get_version_string_v1
+#define rmx_set_cpu_affinity                                 rmx_set_cpu_affinity_v1
+#define rmx_enable_system_signal_handling                    rmx_enable_system_signal_handling_v1
+#define rmx_get_device_list                                  rmx_get_device_list_v1
+#define rmx_free_device_list                                 rmx_free_device_list_v1
+#define rmx_get_device_count                                 rmx_get_device_count_v1
+#define rmx_get_device                                       rmx_get_device_v1
+#define rmx_get_device_interface_name                        rmx_get_device_interface_name_v1
+#define rmx_get_device_ip_count                              rmx_get_device_ip_count_v1
+#define rmx_get_device_ip_address                            rmx_get_device_ip_address_v1
+#define rmx_get_device_mac_address                           rmx_get_device_mac_address_v1
+#define rmx_get_device_id                                    rmx_get_device_id_v1
+#define rmx_get_device_serial_number                         rmx_get_device_serial_number_v1
+#define rmx_retrieve_device_iface                            rmx_retrieve_device_iface_v1
+#define rmx_clear_device_capabilities_enquiry                rmx_clear_device_capabilities_enquiry_v1
+#define rmx_enquire_device_capabilities                      rmx_enquire_device_capabilities_v1
+#define rmx_apply_device_config                              rmx_apply_device_config_v1
+#define rmx_revert_device_config                             rmx_revert_device_config_v1
+#define rmx_init_user_clock                                  rmx_init_user_clock_v1
+#define rmx_set_user_clock_handler                           rmx_set_user_clock_handler_v1
+#define rmx_set_user_clock_context                           rmx_set_user_clock_context_v1
+#define rmx_use_user_clock                                   rmx_use_user_clock_v1
+#define rmx_init_ptp_clock                                   rmx_init_ptp_clock_v1
+#define rmx_set_ptp_clock_device                             rmx_set_ptp_clock_device_v1
+#define rmx_use_ptp_clock                                    rmx_use_ptp_clock_v1
+#define rmx_check_clock_steady                               rmx_check_clock_steady_v1
+#define rmx_get_time                                         rmx_get_time_v1
+#define rmx_init_sockaddr_in                                 rmx_init_sockaddr_in_v1
+#define rmx_resolve_sockaddr                                 rmx_resolve_sockaddr_v1
+#define rmx_sockaddr_to_std_sockaddr                         rmx_sockaddr_to_std_sockaddr_v1
+#define rmx_init_notification                                rmx_init_notification_v1
+#define rmx_set_notification_overlapped                      rmx_set_notification_overlapped_v1
+#define rmx_request_notification                             rmx_request_notification_v1
+#define rmx_init_event_channel                               rmx_init_event_channel_v1
+#define rmx_set_event_channel_handle                         rmx_set_event_channel_handle_v1
+#define rmx_establish_event_channel                          rmx_establish_event_channel_v1
+#define rmx_set_memory_address                               rmx_set_memory_address_v1
+#define rmx_set_memory_as_zero_based                         rmx_set_memory_as_zero_based_v1
+#define rmx_set_memory_mkey_id                               rmx_set_memory_mkey_id_v1
+#define rmx_init_mem_registry                                rmx_init_mem_registry_v1
+#define rmx_set_mem_registry_option                          rmx_set_mem_registry_option_v1
+#define rmx_register_memory                                  rmx_register_memory_v1
+#define rmx_deregister_memory                                rmx_deregister_memory_v1
+#define rmx_get_memory_mkey_id                               rmx_get_memory_mkey_id_v1
+#define rmx_input_init_stream                                rmx_input_init_stream_v1
+#define rmx_input_set_mem_capacity_in_packets                rmx_input_set_mem_capacity_in_packets_v1
+#define rmx_input_get_mem_capacity_in_packets                rmx_input_get_mem_capacity_in_packets_v1
+#define rmx_input_set_stream_nic_address                     rmx_input_set_stream_nic_address_v1
+#define rmx_input_enable_stream_option                       rmx_input_enable_stream_option_v1
+#define rmx_input_set_mem_sub_block_count                    rmx_input_set_mem_sub_block_count_v1
+#define rmx_input_set_entry_size_range                       rmx_input_set_entry_size_range_v1
+#define rmx_input_get_mem_block_buffer                       rmx_input_get_mem_block_buffer_v1
+#define rmx_input_get_stride_size                            rmx_input_get_stride_size_v1
+#define rmx_input_determine_mem_layout                       rmx_input_determine_mem_layout_v1
+#define rmx_input_set_timestamp_format                       rmx_input_set_timestamp_format_v1
+#define rmx_input_enable_info_per_packet                     rmx_input_enable_info_per_packet_v1
+#define rmx_input_create_stream                              rmx_input_create_stream_v1
+#define rmx_input_destroy_stream                             rmx_input_destroy_stream_v1
+#define rmx_input_init_flow                                  rmx_input_init_flow_v1
+#define rmx_input_set_flow_local_addr                        rmx_input_set_flow_local_addr_v1
+#define rmx_input_set_flow_remote_addr                       rmx_input_set_flow_remote_addr_v1
+#define rmx_input_set_flow_tag                               rmx_input_set_flow_tag_v1
+#define rmx_input_attach_flow                                rmx_input_attach_flow_v1
+#define rmx_input_detach_flow                                rmx_input_detach_flow_v1
+#define rmx_input_set_completion_moderation                  rmx_input_set_completion_moderation_v1
+#define rmx_input_init_chunk_handle                          rmx_input_init_chunk_handle_v1
+#define rmx_input_get_next_chunk                             rmx_input_get_next_chunk_v1
+#define rmx_input_get_chunk_completion                       rmx_input_get_chunk_completion_v1
+#define rmx_input_get_packet_info                            rmx_input_get_packet_info_v1
+#define rmx_output_media_init                                rmx_output_media_init_v1
+#define rmx_output_media_set_sdp                             rmx_output_media_set_sdp_v1
+#define rmx_output_media_set_idx_in_sdp                      rmx_output_media_set_idx_in_sdp_v1
+#define rmx_output_media_set_packets_per_frame               rmx_output_media_set_packets_per_frame_v1
+#define rmx_output_media_set_source_ports                    rmx_output_media_set_source_ports_v1
+#define rmx_output_media_set_tx_adaptive_scheduling_factor   rmx_output_media_set_tx_adaptive_scheduling_factor_v1
+#define rmx_output_media_set_pcp                             rmx_output_media_set_pcp_v1
+#define rmx_output_media_set_dscp                            rmx_output_media_set_dscp_v1
+#define rmx_output_media_set_ecn                             rmx_output_media_set_ecn_v1
+#define rmx_output_media_assign_mem_blocks                   rmx_output_media_assign_mem_blocks_v1
+#define rmx_output_media_init_mem_blocks                     rmx_output_media_init_mem_blocks_v1
+#define rmx_output_media_get_sub_block                       rmx_output_media_get_sub_block_v1
+#define rmx_output_media_get_dup_sub_block                   rmx_output_media_get_dup_sub_block_v1
+#define rmx_output_media_set_chunk_count                     rmx_output_media_set_chunk_count_v1
+#define rmx_output_media_set_sub_block_count                 rmx_output_media_set_sub_block_count_v1
+#define rmx_output_media_set_packets_per_chunk               rmx_output_media_set_packets_per_chunk_v1
+#define rmx_output_media_set_stride_size                     rmx_output_media_set_stride_size_v1
+#define rmx_output_media_set_packet_layout                   rmx_output_media_set_packet_layout_v1
+#define rmx_output_media_create_stream                       rmx_output_media_create_stream_v1
+#define rmx_output_media_destroy_stream                      rmx_output_media_destroy_stream_v1
+#define rmx_output_media_init_context                        rmx_output_media_init_context_v1
+#define rmx_output_media_set_context_block                   rmx_output_media_set_context_block_v1
+#define rmx_output_media_get_local_address                   rmx_output_media_get_local_address_v1
+#define rmx_output_media_get_remote_address                  rmx_output_media_get_remote_address_v1
+#define rmx_output_media_init_chunk_handle                   rmx_output_media_init_chunk_handle_v1
+#define rmx_output_media_set_chunk_packet_count              rmx_output_media_set_chunk_packet_count_v1
+#define rmx_output_media_get_next_chunk                      rmx_output_media_get_next_chunk_v1
+#define rmx_output_media_mark_chunk_for_tracking             rmx_output_media_mark_chunk_for_tracking_v1
+#define rmx_output_media_commit_chunk                        rmx_output_media_commit_chunk_v1
+#define rmx_output_media_poll_for_completion                 rmx_output_media_poll_for_completion_v1
+#define rmx_output_media_get_last_completion                 rmx_output_media_get_last_completion_v1
+#define rmx_output_media_cancel_unsent_chunks                rmx_output_media_cancel_unsent_chunks_v1
+#define rmx_output_media_skip_chunks                         rmx_output_media_skip_chunks_v1
+#define rmx_output_gen_init_stream                           rmx_output_gen_init_stream_v1
+#define rmx_output_gen_set_local_addr                        rmx_output_gen_set_local_addr_v1
+#define rmx_output_gen_set_packets_per_chunk                 rmx_output_gen_set_packets_per_chunk_v1
+#define rmx_output_gen_set_remote_addr                       rmx_output_gen_set_remote_addr_v1
+#define rmx_output_gen_set_max_sub_blocks                    rmx_output_gen_set_max_sub_blocks_v1
+#define rmx_output_gen_set_pcp                               rmx_output_gen_set_pcp_v1
+#define rmx_output_gen_set_dscp                              rmx_output_gen_set_dscp_v1
+#define rmx_output_gen_set_ecn                               rmx_output_gen_set_ecn_v1
+#define rmx_output_gen_set_rate                              rmx_output_gen_set_rate_v1
+#define rmx_output_gen_create_stream                         rmx_output_gen_create_stream_v1
+#define rmx_output_gen_destroy_stream                        rmx_output_gen_destroy_stream_v1
+#define rmx_output_gen_init_rate                             rmx_output_gen_init_rate_v1
+#define rmx_output_gen_set_rate_max_burst                    rmx_output_gen_set_rate_max_burst_v1
+#define rmx_output_gen_set_rate_typical_packet_size          rmx_output_gen_set_rate_typical_packet_size_v1
+#define rmx_output_gen_update_rate                           rmx_output_gen_update_rate_v1
+#define rmx_output_gen_update_remote_addr                    rmx_output_gen_update_remote_addr_v1
+#define rmx_output_gen_init_chunk_handle                     rmx_output_gen_init_chunk_handle_v1
+#define rmx_output_gen_get_next_chunk                        rmx_output_gen_get_next_chunk_v1
+#define rmx_output_gen_set_chunk_remote_addr                 rmx_output_gen_set_chunk_remote_addr_v1
+#define rmx_output_gen_append_packet_to_chunk                rmx_output_gen_append_packet_to_chunk_v1
+#define rmx_output_gen_mark_chunk_for_tracking               rmx_output_gen_mark_chunk_for_tracking_v1
+#define rmx_output_gen_commit_chunk                          rmx_output_gen_commit_chunk_v1
+#define rmx_output_gen_poll_for_completion                   rmx_output_gen_poll_for_completion_v1
+#define rmx_output_gen_get_last_completion                   rmx_output_gen_get_last_completion_v1
+#define rmx_output_get_chunk_count                           rmx_output_get_chunk_count_v1
+#define rmx_output_update_dscp                               rmx_output_update_dscp_v1
+#define rmx_output_update_ecn                                rmx_output_update_ecn_v1
+#define rmx_init_lib_param                                   rmx_init_lib_param_v1
+#define rmx_set_lib_param_name                               rmx_set_lib_param_name_v1
+#define rmx_set_lib_param_value                              rmx_set_lib_param_value_v1
+#define rmx_set_lib_param_forced                             rmx_set_lib_param_forced_v1
+#define rmx_apply_lib_param                                  rmx_apply_lib_param_v1
+
 /** @endcond */
 
 #endif /* SRC_RIVERMAX_DEFS_H_ */

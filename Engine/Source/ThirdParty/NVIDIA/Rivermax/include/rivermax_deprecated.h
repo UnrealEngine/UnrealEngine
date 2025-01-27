@@ -1,13 +1,13 @@
 /*
- * Copyright © 2017-2023 NVIDIA CORPORATION & AFFILIATES. ALL RIGHTS RESERVED.
+ * SPDX-FileCopyrightText: Copyright (c) 2017-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-NvidiaProprietary
  *
- * This software product is a proprietary product of Nvidia Corporation and its affiliates
- * (the "Company") and all right, title, and interest in and to the software
- * product, including all associated intellectual property rights, are and
- * shall remain exclusively with the Company.
- *
- * This software product is governed by the End User License Agreement
- * provided with the software product.
+ * NVIDIA CORPORATION, its affiliates and licensors retain all intellectual
+ * property and proprietary rights in and to this material, related
+ * documentation and any modifications thereto. Any use, reproduction,
+ * disclosure or distribution of this material and related documentation
+ * without an express license agreement from NVIDIA CORPORATION or
+ * its affiliates is strictly prohibited.
  */
 
 #ifndef SRC_RIVERMAX_DEPRECATED_H_
@@ -49,6 +49,12 @@ typedef enum {
     RIVERMAX_HANDLE_SIGNAL               =   (1ul << 0), /**< features */
 
     RIVERMAX_CPU_MASK                    =   (1ul << 1), /**< use @ref rmax_init_config.cpu_mask to set CPU affinity */
+    /**
+    * @brief Tells Rivermax that the Legacy API is not going to be invoked by user.
+    *
+    * This flag is for internal use and should not be set by the user.
+    */
+    RIVERMAX_LEGACY_API_IS_INACTIVE      =   (1ul << 2),
 } rivermax_init_config_flags;
 
 /**
@@ -168,6 +174,8 @@ typedef enum {
     RMAX_ERR_CLOCK_TYPE_NOT_SUPPORTED        = RMX_CLOCK_TYPE_NOT_SUPPORTED,
     /* Device doesn't support PTP real time clock */
     RMAX_ERR_UNSUPPORTED_PTP_RT_CLOCK_DEVICE = RMX_UNSUPPORTED_PTP_RT_CLOCK_DEVICE,
+
+    RMAX_UNSUPPORTED_ENVIRONMENT_VALUE       = RMX_UNSUPPORTED_ENVIRONMENT_VALUE,
 
     RMAX_ERR_NOT_IMPLEMENTED                 = RMX_NOT_IMPLEMENTED,
     RMAX_ERR_METHOD_NOT_SUPPORTED_BY_STREAM  = RMX_METHOD_NOT_SUPPORTED,
@@ -1449,13 +1457,17 @@ rmax_status_t rmax_in_detach_flow(rmax_stream_id id, const struct rmax_in_flow_a
  * @param [in] flags - not supported yet
  * @param [in/out] rx_completion - holds incoming packets info as described in @ref rmax_in_completion
  * @return status code as defined by @ref rmax_status_t
- * @note: Chunk remains valid only until the next call to rmax_in_get_next_chunk()
- * @note: this function will block until min_chunk_size_in_strides packets arrive or processes is
+ * @note Chunk remains valid only until the next call to rmax_in_get_next_chunk()
+ * @note This function will block until min_chunk_size_in_strides packets arrive or processes is
  *     interrupted by signal.
- * @note calling this function without attach will return RMAX_ERR_NO_ATTACH
- * @note call can return a failure code but still contain data:
+ * @note Calling this function without attach will return RMAX_ERR_NO_ATTACH.
+ * @note Call can return a failure code but still contain data:
  *      e.g. if Rivermax detected a checksum issue it will return RMAX_ERR_CHECKSUM_ISSUE
- *      but all packets up to this packet will contain valid data
+ *      but all packets up to this packet will contain valid data.
+ * @note Setting timeout to 0 results in Rivermax busy-looping until max_chunk_size_in_strides
+ *      packets are received.
+ * @note To avoid Rivermax waiting for packets in a busy-loop, set both
+ *      min_chunk_size_in_strides and max_chunk_size_in_strides to 0.
  */
 __export
 rmax_status_t rmax_in_get_next_chunk(rmax_stream_id id, size_t min_chunk_size_in_strides,
