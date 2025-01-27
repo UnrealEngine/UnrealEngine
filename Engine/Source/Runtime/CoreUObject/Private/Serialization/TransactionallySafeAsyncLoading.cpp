@@ -75,6 +75,8 @@ public:
 					{
 						AutoRTFM::CascadingRetryTransaction([this, PackagePathClone, PackagePathAsString, CustomPackageNameClone, InPackageFlags, InPIEInstanceID, InPackagePriority, LinkerInstancingContextClone = ::MoveTemp(LinkerInstancingContextClone), InLoadFlags]
 						{
+							UE_LOG(LogStreaming, Display, TEXT("A call to LoadPackage within a transaction is causing Verse to abort and retry."));
+
 							FLoadPackageAsyncDelegate CompletionDelegate;
 							CompletionDelegate.BindLambda([this, PackagePathAsString](const FName& PackageName, UPackage* const Package, EAsyncLoadingResult::Type Result)
 							{
@@ -200,6 +202,7 @@ public:
 						{
 							AutoRTFM::CascadingRetryTransaction([this, RequestIdsClone]
 							{
+								UE_LOG(LogStreaming, Display, TEXT("A call to FlushLoading within a transaction is causing Verse to abort and retry."));
 								WrappedPackageLoader->FlushLoading(RequestIdsClone);
 
 								MaxFlushedRequestId = FMath::Max(MaxFlushedRequestId, FMath::Max(RequestIdsClone));
