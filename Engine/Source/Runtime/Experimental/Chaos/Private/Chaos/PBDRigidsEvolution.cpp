@@ -627,9 +627,7 @@ namespace Chaos
 		// The bounding volume associated to the particle will be updated in the acceleration structure.
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingData);
 
-		int32 NumWorker = !!GSingleThreadedPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * (FTaskGraphInterface::Get().GetNumWorkerThreads() - 1), Chaos::MaxNumWorkers), 1);
-		NumWorker = FMath::Max(1, NumWorker);
-
+		const int32 NumWorker = !!GSingleThreadedPhysics ? 1 : FTaskGraphInterface::Get().GetNumWorkerThreads();
 		const int32 NumParticles = InternalAccelerationQueue.PendingData.Num();
 		const int32 ParticleByContext = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumWorker), SmallBatchSize);
 		const int32 NumBatch = FMath::DivideAndRoundUp(NumParticles, ParticleByContext);

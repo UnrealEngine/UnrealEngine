@@ -583,8 +583,7 @@ namespace Chaos
 			}
 
 			// The number of contexts that may have new overlaps in them
-			NumActiveBroadphaseContexts = !!GSingleThreadedPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * (FTaskGraphInterface::Get().GetNumWorkerThreads() - 1), Chaos::MaxNumWorkers), 1);
-			NumActiveBroadphaseContexts = FMath::Max(1, NumActiveBroadphaseContexts);
+			NumActiveBroadphaseContexts = !!GSingleThreadedPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers), 1);
 
 			BroadphaseContexts.SetNum(NumActiveBroadphaseContexts);
 			Allocator->SetMaxContexts(NumActiveBroadphaseContexts);
