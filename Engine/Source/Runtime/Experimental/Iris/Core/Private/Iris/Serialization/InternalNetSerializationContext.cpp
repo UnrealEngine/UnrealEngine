@@ -3,7 +3,7 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
-#include "HAL/MemoryBase.h"
+#include "HAL/UnrealMemory.h"
 
 namespace UE::Net::Private
 {
@@ -19,17 +19,17 @@ FInternalNetSerializationContext::FInternalNetSerializationContext(UReplicationS
 
 void* FInternalNetSerializationContext::Alloc(SIZE_T Size, SIZE_T Alignment)
 {
-	return GMalloc->Malloc(Size, static_cast<uint32>(Alignment));
+	return FMemory::Malloc(Size, static_cast<uint32>(Alignment));
 }
 
 void FInternalNetSerializationContext::Free(void* Ptr)
 {
-	return GMalloc->Free(Ptr);
+	return FMemory::Free(Ptr);
 }
 
 void* FInternalNetSerializationContext::Realloc(void* PrevAddress, SIZE_T NewSize, uint32 Alignment)
 {
-	return GMalloc->Realloc(PrevAddress, NewSize, Alignment);
+	return FMemory::Realloc(PrevAddress, NewSize, Alignment);
 }
 
 void FInternalNetSerializationContext::Init(const FInitParameters& InitParams)

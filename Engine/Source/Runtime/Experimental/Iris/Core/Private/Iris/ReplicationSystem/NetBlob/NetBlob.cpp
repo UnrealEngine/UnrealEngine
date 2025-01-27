@@ -170,7 +170,7 @@ void FNetObjectAttachment::DeserializeSubObjectReference(FNetSerializationContex
 }
 
 FNetBlob::FQuantizedBlobState::FQuantizedBlobState(uint32 Size, uint32 Alignment)
-: StateBuffer(static_cast<uint8*>(GMalloc->Malloc(Size, Alignment)))
+: StateBuffer(static_cast<uint8*>(FMemory::Malloc(Size, Alignment)))
 {
 	if (StateBuffer)
 	{
