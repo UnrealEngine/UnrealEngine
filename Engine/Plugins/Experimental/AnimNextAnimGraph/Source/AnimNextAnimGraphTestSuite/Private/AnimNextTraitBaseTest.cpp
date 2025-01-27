@@ -126,7 +126,7 @@ namespace UE::AnimNext
 
 	struct FTraitA_Base : FBaseTrait, IInterfaceA
 	{
-		DECLARE_ANIM_TRAIT(FTraitA_Base, 0xd0f2ad3a, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitA_Base, FBaseTrait)
 
 		using FSharedData = FTraitA_BaseSharedData;
 
@@ -168,7 +168,7 @@ namespace UE::AnimNext
 
 	struct FTraitAB_Add : FAdditiveTrait, IInterfaceA, IInterfaceB
 	{
-		DECLARE_ANIM_TRAIT(FTraitAB_Add, 0x0996ac7c, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitAB_Add, FAdditiveTrait)
 
 		using FSharedData = FTraitAB_AddSharedData;
 
@@ -216,7 +216,7 @@ namespace UE::AnimNext
 
 	struct FTraitAC_Add : FAdditiveTrait, IInterfaceA, IInterfaceC
 	{
-		DECLARE_ANIM_TRAIT(FTraitAC_Add, 0xdbcc694f, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitAC_Add, FAdditiveTrait)
 
 		using FSharedData = FTraitAC_AddSharedData;
 
@@ -265,7 +265,7 @@ namespace UE::AnimNext
 
 	struct FTraitSerialization_Base : FBaseTrait, IInterfaceA
 	{
-		DECLARE_ANIM_TRAIT(FTraitSerialization_Base, 0x2ee50577, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitSerialization_Base, FBaseTrait)
 
 		using FSharedData = FTraitSerialization_BaseSharedData;
 	};
@@ -281,7 +281,7 @@ namespace UE::AnimNext
 
 	struct FTraitSerialization_Add : FAdditiveTrait, IInterfaceB
 	{
-		DECLARE_ANIM_TRAIT(FTraitSerialization_Add, 0x90996001, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitSerialization_Add, FAdditiveTrait)
 
 		using FSharedData = FTraitSerialization_AddSharedData;
 	};
@@ -297,7 +297,7 @@ namespace UE::AnimNext
 
 	struct FTraitNativeSerialization_Add : FAdditiveTrait, IInterfaceC
 	{
-		DECLARE_ANIM_TRAIT(FTraitNativeSerialization_Add, 0xe76d44dc, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitNativeSerialization_Add, FAdditiveTrait)
 
 		using FSharedData = FTraitNativeSerialization_AddSharedData;
 	};

@@ -28,7 +28,7 @@ namespace UE::AnimNext
 {
 	struct FTraitGraphTest_EventAB_NoChildren : FBaseTrait
 	{
-		DECLARE_ANIM_TRAIT(FTraitGraphTest_EventAB_NoChildren, 0xfe325e9e, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitGraphTest_EventAB_NoChildren, FBaseTrait)
 
 		ETraitStackPropagation OnEventA(const FExecutionContext& Context, FTraitBinding& Binding, FTraitAnimGraphTest_EventA& Event) const
 		{
@@ -53,7 +53,7 @@ namespace UE::AnimNext
 
 	struct FTraitGraphTest_EventAB_OneChild : FBaseTrait, IHierarchy
 	{
-		DECLARE_ANIM_TRAIT(FTraitGraphTest_EventAB_OneChild, 0xfc122a80, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitGraphTest_EventAB_OneChild, FBaseTrait)
 
 		using FSharedData = FTraitWithOneChildSharedData;
 
@@ -128,7 +128,7 @@ namespace UE::AnimNext
 
 	struct FTraitGraphTest_EventAB_TwoChildren : FBaseTrait, IHierarchy
 	{
-		DECLARE_ANIM_TRAIT(FTraitGraphTest_EventAB_TwoChildren, 0xa440e33f, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitGraphTest_EventAB_TwoChildren, FBaseTrait)
 
 		using FSharedData = FTraitWithChildrenSharedData;
 

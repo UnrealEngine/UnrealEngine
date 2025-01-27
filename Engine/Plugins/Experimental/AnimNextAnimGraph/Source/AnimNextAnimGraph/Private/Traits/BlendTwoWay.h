@@ -46,7 +46,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendTwoWayTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy, IContinuousBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendTwoWayTrait, 0x62f40e2b, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FBlendTwoWayTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextBlendTwoWayTraitSharedData;
 

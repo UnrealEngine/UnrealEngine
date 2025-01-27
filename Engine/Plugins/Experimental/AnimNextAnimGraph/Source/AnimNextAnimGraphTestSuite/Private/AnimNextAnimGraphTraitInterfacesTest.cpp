@@ -45,7 +45,7 @@ namespace UE::AnimNext
 
 	struct FTraitWithNoChildren : FBaseTrait, IUpdate, IEvaluate
 	{
-		DECLARE_ANIM_TRAIT(FTraitWithNoChildren, 0x79080a53, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitWithNoChildren, FBaseTrait)
 
 		// IUpdate impl
 		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override
@@ -101,7 +101,7 @@ namespace UE::AnimNext
 	// This trait does not update or evaluate
 	struct FTraitWithOneChild : FBaseTrait, IHierarchy
 	{
-		DECLARE_ANIM_TRAIT(FTraitWithOneChild, 0xab680b35, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitWithOneChild, FBaseTrait)
 
 		using FSharedData = FTraitWithOneChildSharedData;
 
@@ -138,7 +138,7 @@ namespace UE::AnimNext
 
 	struct FTraitWithChildren : FBaseTrait, IHierarchy, IUpdate, IUpdateTraversal, IEvaluate
 	{
-		DECLARE_ANIM_TRAIT(FTraitWithChildren, 0x4b296948, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitWithChildren, FBaseTrait)
 
 		using FSharedData = FTraitWithChildrenSharedData;
 
@@ -284,7 +284,7 @@ namespace UE::AnimNext
 	// Adds a scoped tag
 	struct FScopedTagTrait : FAdditiveTrait, IScopedTagInterface, IUpdate
 	{
-		DECLARE_ANIM_TRAIT(FScopedTagTrait, 0x4b296948, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FScopedTagTrait, FAdditiveTrait)
 
 		// IScopedTagInterface impl
 		virtual FName GetTag(const FExecutionContext& Context, const TTraitBinding<IScopedTagInterface>& Binding) const override
@@ -322,7 +322,7 @@ namespace UE::AnimNext
 	// Tests if we have a scoped tag
 	struct FTestScopedTagTrait : FAdditiveTrait, IUpdate
 	{
-		DECLARE_ANIM_TRAIT(FTestScopedTagTrait, 0x922bd23d, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTestScopedTagTrait, FAdditiveTrait)
 
 		// IUpdate impl
 		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override

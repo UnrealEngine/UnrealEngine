@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -23,7 +23,7 @@ namespace UE::AnimNext
 	 */
 	struct FMakeGraphFromAssetTrait : FAdditiveTrait, IGraphFactory
 	{
-		DECLARE_ANIM_TRAIT(FMakeGraphFromAssetTrait, 0x31b4fc8d, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FMakeGraphFromAssetTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextMakeGraphFromAssetTraitSharedData;
 

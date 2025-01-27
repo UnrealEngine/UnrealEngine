@@ -45,7 +45,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendByBoolTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendByBoolTrait, 0x452572ff, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FBlendByBoolTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextBlendByBoolTraitSharedData;
 

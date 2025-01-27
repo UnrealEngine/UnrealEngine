@@ -95,7 +95,7 @@ namespace UE::AnimNext
 	 */
 	struct FInertializationDeadBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 	{
-		DECLARE_ANIM_TRAIT(FInertializationDeadBlendTrait, 0xf11f2b26, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FInertializationDeadBlendTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextInertializationDeadBlendTraitSharedData;
 

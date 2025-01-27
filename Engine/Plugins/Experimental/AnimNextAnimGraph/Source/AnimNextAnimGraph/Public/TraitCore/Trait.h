@@ -20,10 +20,10 @@ class FArchive;
 class URigVMController;
 struct FRigVMPinInfoArray;
 
-#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName) \
+#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, SuperTraitName) \
 	using TraitSuper = SuperTraitName; \
 	/* FTrait impl */ \
-	static constexpr UE::AnimNext::FTraitUID TraitUID = UE::AnimNext::FTraitUID(TraitNameHash, TEXT(#TraitName)); \
+	static constexpr UE::AnimNext::FTraitUID TraitUID = UE::AnimNext::FTraitUID::MakeUID(TEXT(#TraitName)); \
 	virtual UE::AnimNext::FTraitUID GetTraitUID() const override { return TraitUID; } \
 	virtual FString GetTraitName() const override { return TEXT(#TraitName); } \
 	static_assert(std::is_base_of<TraitSuper::FSharedData, FSharedData>::value, "Trait shared data must derive from its Super's FSharedData"); \
@@ -52,15 +52,15 @@ struct FRigVMPinInfoArray;
 // Helper macros
 // In the trait class declaration, this macro declares the Super alias and base functions we override
 // We use use FNV1A32 to hash entire TraitName, including 'F' part (Currently must be manually done). 
-#define DECLARE_ANIM_TRAIT(TraitName, TraitNameHash, SuperTraitName) \
-	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName) \
+#define DECLARE_ANIM_TRAIT(TraitName, SuperTraitName) \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, SuperTraitName) \
 	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT() \
 	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT() \
 	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT() \
 	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT()
 
-#define DECLARE_ABSTRACT_ANIM_TRAIT(TraitName, TraitNameHash, SuperTraitName) \
-	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, TraitNameHash, SuperTraitName)
+#define DECLARE_ABSTRACT_ANIM_TRAIT(TraitName, SuperTraitName) \
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, SuperTraitName)
 
 // In the trait cpp, these three macros implement the base functionality
 // 
@@ -346,7 +346,7 @@ namespace UE::AnimNext
 		// The globally unique UID for this trait
 		// Derived types will have their own TraitUID member that hides/aliases/shadows this one
 		// @see DECLARE_ANIM_TRAIT
-		static constexpr FTraitUID TraitUID = FTraitUID(0x4d97bae7, TEXT("FTrait"));
+		static constexpr FTraitUID TraitUID = FTraitUID::MakeUID(TEXT("FTrait"));
 
 		// Returns the globally unique UID for this trait
 		virtual FTraitUID GetTraitUID() const { return TraitUID; };
@@ -460,7 +460,7 @@ namespace UE::AnimNext
 	// Base class for base traits that are standalone
 	struct ANIMNEXTANIMGRAPH_API FBaseTrait : FTrait
 	{
-		DECLARE_ABSTRACT_ANIM_TRAIT(FBaseTrait, 0xbb4b35d0, FTrait)
+		DECLARE_ABSTRACT_ANIM_TRAIT(FBaseTrait, FTrait)
 
 		virtual ETraitMode GetTraitMode() const override { return ETraitMode::Base; }
 	};
@@ -468,7 +468,7 @@ namespace UE::AnimNext
 	// Base class for additive traits that override behavior of other traits
 	struct ANIMNEXTANIMGRAPH_API FAdditiveTrait : FTrait
 	{
-		DECLARE_ABSTRACT_ANIM_TRAIT(FAdditiveTrait, 0x0dbd1b3f, FTrait)
+		DECLARE_ABSTRACT_ANIM_TRAIT(FAdditiveTrait, FTrait)
 
 		virtual ETraitMode GetTraitMode() const override { return ETraitMode::Additive; }
 

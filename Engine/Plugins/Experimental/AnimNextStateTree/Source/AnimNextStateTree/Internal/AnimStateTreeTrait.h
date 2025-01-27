@@ -38,7 +38,7 @@ namespace UE::AnimNext
 {
 struct FStateTreeTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 {
-	DECLARE_ANIM_TRAIT(FStateTreeTrait, 0x7a0dc697, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FStateTreeTrait, FAdditiveTrait)
 
 	using FSharedData = FAnimNextStateTreeTraitSharedData;
 

@@ -39,7 +39,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendInertializerCoreTrait : FAdditiveTrait, IDiscreteBlend, ISmoothBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendInertializerCoreTrait, 0x137a22ab, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FBlendInertializerCoreTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextBlendInertializerCoreTraitSharedData;
 
@@ -62,7 +62,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendInertializerTrait : FBlendInertializerCoreTrait, IInertializerBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendInertializerTrait, 0x7ea0bdee, FBlendInertializerCoreTrait)
+		DECLARE_ANIM_TRAIT(FBlendInertializerTrait, FBlendInertializerCoreTrait)
 
 		using FSharedData = FAnimNextBlendInertializerTraitSharedData;
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -69,7 +69,7 @@ namespace UE::AnimNext
 	 */
 	struct FNotifyDispatcherTrait : FAdditiveTrait, ITimeline
 	{
-		DECLARE_ANIM_TRAIT(FNotifyDispatcherTrait, 0x33a2435b, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FNotifyDispatcherTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextNotifyDispatcherTraitSharedData;
 

@@ -59,7 +59,7 @@ namespace UE::AnimNext
 	 */
 	struct FInjectionSiteTrait : FAdditiveTrait, IUpdate, IDiscreteBlend, IGarbageCollection, IEvaluate
 	{
-		DECLARE_ANIM_TRAIT(FInjectionSiteTrait, 0xf59a5e4b, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FInjectionSiteTrait, FAdditiveTrait)
 
 		// Injection tracker state
 		enum class EInjectionTrackerState : uint8

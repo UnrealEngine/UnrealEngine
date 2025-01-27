@@ -58,7 +58,7 @@ struct FAlphaBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 {
 	typedef FBaseTrait Super;
 
-	DECLARE_ANIM_TRAIT(FAlphaBlendTrait, 0xa7c496ca, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FAlphaBlendTrait, FAdditiveTrait)
 
 	using FSharedData = FAlphaBlendTraitSharedData;
 		

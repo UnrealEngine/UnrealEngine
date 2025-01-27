@@ -89,7 +89,7 @@ namespace UE::AnimNext
 
 struct FSteeringTrait : FAdditiveTrait, IUpdate, IEvaluate
 {
-	DECLARE_ANIM_TRAIT(FSteeringTrait, 0x387fdf2a, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FSteeringTrait, FAdditiveTrait)
 
 	using FSharedData = FSteeringTraitSharedData;
 

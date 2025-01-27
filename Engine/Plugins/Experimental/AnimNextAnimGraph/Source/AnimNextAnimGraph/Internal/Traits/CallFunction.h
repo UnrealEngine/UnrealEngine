@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -60,7 +60,7 @@ namespace UE::AnimNext
  */
 struct FCallFunctionTrait : FAdditiveTrait, IUpdate
 {
-	DECLARE_ANIM_TRAIT(FCallFunctionTrait, 0x76ef7c0f, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FCallFunctionTrait, FAdditiveTrait)
 
 	using FSharedData = FAnimNextCallFunctionSharedData;
 

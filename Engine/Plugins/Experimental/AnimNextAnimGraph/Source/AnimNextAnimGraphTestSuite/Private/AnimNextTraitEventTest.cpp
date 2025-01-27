@@ -29,7 +29,7 @@ namespace UE::AnimNext
 {
 	struct FTraitCoreTest_EventAB_Base : FBaseTrait
 	{
-		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventAB_Base, 0x6bab1b28, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventAB_Base, FBaseTrait)
 
 		// We support static functions
 		static ETraitStackPropagation OnEventA(const FExecutionContext& Context, FTraitBinding& Binding, FTraitCoreTest_EventA& Event)
@@ -56,7 +56,7 @@ namespace UE::AnimNext
 
 	struct FTraitCoreTest_EventAB_Add : FAdditiveTrait
 	{
-		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventAB_Add, 0x193709c4, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventAB_Add, FAdditiveTrait)
 
 		ETraitStackPropagation OnEventA(const FExecutionContext& Context, FTraitBinding& Binding, FTraitCoreTest_EventA& Event) const
 		{
@@ -81,7 +81,7 @@ namespace UE::AnimNext
 
 	struct FTraitCoreTest_EventA_Add : FAdditiveTrait
 	{
-		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventA_Add, 0xcf0402da, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventA_Add, FAdditiveTrait)
 
 		ETraitStackPropagation OnEventA(const FExecutionContext& Context, FTraitBinding& Binding, FTraitCoreTest_EventA& Event) const
 		{
@@ -99,7 +99,7 @@ namespace UE::AnimNext
 
 	struct FTraitCoreTest_EventB_Add : FAdditiveTrait
 	{
-		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventB_Add, 0x24ba435b, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FTraitCoreTest_EventB_Add, FAdditiveTrait)
 
 		ETraitStackPropagation OnEventB(const FExecutionContext& Context, FTraitBinding& Binding, FTraitCoreTest_EventB& Event) const
 		{

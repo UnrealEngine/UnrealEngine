@@ -49,7 +49,7 @@ namespace UE::AnimNext
 	 */
 	 struct FBlendLayerTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy, IContinuousBlend
 	 {
-		DECLARE_ANIM_TRAIT(FBlendLayerTrait, 0x57d56b7f, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FBlendLayerTrait, FBaseTrait)
 
 
 		using FSharedData = FAnimNextBlendLayerTraitSharedData;

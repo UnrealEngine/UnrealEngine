@@ -88,7 +88,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendStackCoreTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, ISmoothBlend, IInertializerBlend, IAttributeProvider, ITimeline, IGarbageCollection, IBlendStack
 	{
-		DECLARE_ANIM_TRAIT(FBlendStackCoreTrait, 0xda7b7f8d, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FBlendStackCoreTrait, FBaseTrait)
 
 		enum class EGraphState : uint8
 		{
@@ -187,7 +187,7 @@ namespace UE::AnimNext
 	 */	
 	struct FBlendStackTrait : FBlendStackCoreTrait
 	{
-		DECLARE_ANIM_TRAIT(FBlendStackTrait, 0x46678513, FBlendStackCoreTrait)
+		DECLARE_ANIM_TRAIT(FBlendStackTrait, FBlendStackCoreTrait)
 
 		using FSharedData = FAnimNextBlendStackTraitSharedData;
 
@@ -207,7 +207,7 @@ namespace UE::AnimNext
 	 */	
 	struct FBlendStackRequesterTrait : FAdditiveTrait, IUpdate
 	{
-		DECLARE_ANIM_TRAIT(FBlendStackRequesterTrait, 0x3076bf31, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FBlendStackRequesterTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextBlendStackRequesterTraitSharedData;
 

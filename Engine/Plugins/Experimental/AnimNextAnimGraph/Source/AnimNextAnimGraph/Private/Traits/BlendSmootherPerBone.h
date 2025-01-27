@@ -35,7 +35,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendSmootherPerBoneTrait : FAdditiveTrait, IEvaluate, IUpdate, IDiscreteBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendSmootherPerBoneTrait, 0xb97ffc16, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FBlendSmootherPerBoneTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextBlendSmootherPerBoneTraitSharedData;
 

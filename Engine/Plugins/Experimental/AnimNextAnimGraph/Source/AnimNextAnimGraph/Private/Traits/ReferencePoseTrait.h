@@ -40,7 +40,7 @@ namespace UE::AnimNext
 	 */
 	struct FReferencePoseTrait : FBaseTrait, IEvaluate
 	{
-		DECLARE_ANIM_TRAIT(FReferencePoseTrait, 0x7508ab89, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FReferencePoseTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextReferencePoseTraitSharedData;
 

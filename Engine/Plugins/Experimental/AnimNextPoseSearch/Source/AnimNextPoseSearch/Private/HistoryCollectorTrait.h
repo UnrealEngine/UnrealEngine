@@ -130,7 +130,7 @@ namespace UE::AnimNext
 {
 	struct FHistoryCollectorTrait : FAdditiveTrait, IUpdate, IEvaluate, IPoseHistory
 	{
-		DECLARE_ANIM_TRAIT(FHistoryCollectorTrait, 0xf1572b26, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FHistoryCollectorTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextHistoryCollectorTraitSharedData;
 

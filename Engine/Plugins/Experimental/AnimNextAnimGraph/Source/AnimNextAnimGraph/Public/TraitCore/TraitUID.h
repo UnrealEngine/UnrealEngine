@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Hash/Fnv.h"
 
 namespace UE::AnimNext
 {
@@ -12,11 +13,9 @@ namespace UE::AnimNext
 	/**
 	 * FTraitUID
 	 *
-	 * Encapsulates an trait global UID.
-	 * The string is exposed in non-shipping builds for logging and debugging purposes.
-	 * The UID should be generated from the provided string using FNV1a with 32 bits.
+	 * Encapsulates a trait global UID.
 	 *
-	 * The whole struct is meant to be 'constexpr' to allow inlining.
+	 * The whole struct is meant to be 'constexpr' to allow inlining within the assembly as constants.
 	 */
 	struct FTraitUID final
 	{
@@ -29,17 +28,24 @@ namespace UE::AnimNext
 		{
 		}
 
-		// Constructs a trait UID
-		explicit constexpr FTraitUID(FTraitUIDRaw InUID, const TCHAR* InTraitName = TEXT("<Unknown Trait Name>")) noexcept
+		// Constructs a trait UID from its raw value
+		explicit constexpr FTraitUID(FTraitUIDRaw InUID) noexcept
 			: UID(InUID)
 #if !UE_BUILD_SHIPPING
-			, TraitName(InTraitName)
+			, TraitName(TEXT("<Unknown Trait Name>"))
 #endif
 		{
 		}
 
+		// Constructs a trait UID from a string literal
+		template<typename CharType, int32 Len>
+		static UE_CONSTEVAL FTraitUID MakeUID(const CharType(&InTraitName)[Len]) noexcept
+		{
+			return FTraitUID(UE::HashStringFNV1a<FTraitUIDRaw>(MakeStringView(InTraitName, Len - 1)), InTraitName);
+		}
+
 #if !UE_BUILD_SHIPPING
-		// Returns a literal string to the interface name
+		// Returns a string literal to the trait name
 		constexpr const TCHAR* GetTraitName() const noexcept { return TraitName; }
 #endif
 
@@ -51,6 +57,15 @@ namespace UE::AnimNext
 
 	private:
 		static constexpr FTraitUIDRaw INVALID_UID = 0;
+
+		// Constructs a trait UID
+		explicit constexpr FTraitUID(FTraitUIDRaw InUID, const TCHAR* InTraitName) noexcept
+			: UID(InUID)
+#if !UE_BUILD_SHIPPING
+			, TraitName(InTraitName)
+#endif
+		{
+		}
 
 		FTraitUIDRaw	UID;
 

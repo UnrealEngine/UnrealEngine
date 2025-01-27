@@ -68,7 +68,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendSpacePlayerTrait : FBaseTrait, IEvaluate,  IUpdate, IUpdateTraversal, IHierarchy, ITimeline, IContinuousBlend, IGarbageCollection
 	{
-		DECLARE_ANIM_TRAIT(FBlendSpacePlayerTrait, 0x11a0f4e3, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FBlendSpacePlayerTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextBlendSpacePlayerTraitSharedData;
 

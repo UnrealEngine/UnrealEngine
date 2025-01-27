@@ -49,7 +49,7 @@ namespace UE::AnimNext
 	 */
 	struct FPlayAnimSlotTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, ISmoothBlend, IInertializerBlend, IGarbageCollection
 	{
-		DECLARE_ANIM_TRAIT(FPlayAnimSlotTrait, 0x5667d3ee, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FPlayAnimSlotTrait, FBaseTrait)
 
 		// Slot request state
 		enum class EPlayAnimRequestState : uint8

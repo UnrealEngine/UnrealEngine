@@ -36,7 +36,7 @@ namespace UE::AnimNext
 {
 	struct FTestTrait final : FBaseTrait, IEvaluate, IUpdate
 	{
-		DECLARE_ANIM_TRAIT(FTestTrait, 0x41cecb7f, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTestTrait, FBaseTrait)
 
 		using FSharedData = FTestTraitSharedData;
 
@@ -86,7 +86,7 @@ namespace UE::AnimNext
 
 	struct FTestBasicTrait final : FBaseTrait
 	{
-		DECLARE_ANIM_TRAIT(FTestBasicTrait, 0x24ce4372, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FTestBasicTrait, FBaseTrait)
 
 		using FSharedData = FTestTraitSharedData;
 	};

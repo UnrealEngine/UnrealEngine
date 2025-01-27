@@ -30,7 +30,7 @@ namespace UE::AnimNext
 {
 	struct FInputPoseTrait : FBaseTrait, IEvaluate
 	{
-		DECLARE_ANIM_TRAIT(FInputPoseTrait, 0xb2974c37, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FInputPoseTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextInputPoseTraitSharedData;
 

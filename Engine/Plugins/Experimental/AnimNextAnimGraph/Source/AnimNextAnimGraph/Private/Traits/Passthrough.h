@@ -29,7 +29,7 @@ namespace UE::AnimNext
 	 */
 	struct FPassthroughTrait : FBaseTrait, IHierarchy
 	{
-		DECLARE_ANIM_TRAIT(FPassthroughTrait, 0xa4982ed3, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FPassthroughTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextPassthroughSharedData;
 

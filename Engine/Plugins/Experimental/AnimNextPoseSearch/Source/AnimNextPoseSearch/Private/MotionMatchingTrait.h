@@ -96,7 +96,7 @@ namespace UE::AnimNext
 
 struct FMotionMatchingTrait : FAdditiveTrait, IUpdate
 {
-	DECLARE_ANIM_TRAIT(FMotionMatchingTrait, 0xf1572ff4, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FMotionMatchingTrait, FAdditiveTrait)
 
 	using FSharedData = FMotionMatchingTraitSharedData;
 		

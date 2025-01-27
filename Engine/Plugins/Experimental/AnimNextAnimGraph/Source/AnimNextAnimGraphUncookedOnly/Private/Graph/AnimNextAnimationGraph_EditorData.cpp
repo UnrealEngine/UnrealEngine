@@ -278,7 +278,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 
 			FString DefaultValue;
 			{
-				const UE::AnimNext::FTraitUID ReferencePoseTraitUID(0x7508ab89);	// Trait header is private, reference by UID directly
+				constexpr UE::AnimNext::FTraitUID ReferencePoseTraitUID = UE::AnimNext::FTraitUID::MakeUID(TEXT("FReferencePoseTrait"));	// Trait header is private, reference by UID directly
 				const FTrait* Trait = FTraitRegistry::Get().Find(ReferencePoseTraitUID);
 				check(Trait != nullptr);
 
@@ -382,7 +382,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 			URigVMUnitNode* VMNode = VMController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, 0.0f), FString(), false);
 
 			UAnimNextController* AnimNextController = CastChecked<UAnimNextController>(VMController);
-			constexpr UE::AnimNext::FTraitUID ReferencePoseTraitUID(0x7508ab89); // Trait header is private, reference by UID directly
+			constexpr UE::AnimNext::FTraitUID ReferencePoseTraitUID = UE::AnimNext::FTraitUID::MakeUID(TEXT("FReferencePoseTrait"));	// Trait header is private, reference by UID directly
 			const FName RigVMTraitName =  AnimNextController->AddTraitByName(VMNode->GetFName(), *UE::AnimNext::FTraitRegistry::Get().Find(ReferencePoseTraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
 		
 			check(RigVMTraitName != NAME_None);

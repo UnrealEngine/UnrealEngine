@@ -41,8 +41,7 @@ namespace UE::AnimNext
  */
 struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, ITimeline, IUpdate, IEvaluate
 {
-	// @TODO: Hash we use use FNV1A32. Update macro to mention that and also comment if we still need it (?)
-	DECLARE_ANIM_TRAIT(FEvaluationNotifiesTrait, 0x4aa0ccf2, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FEvaluationNotifiesTrait, FAdditiveTrait)
 
 	using FSharedData = FEvaluationNotifiesTraitSharedData;
 

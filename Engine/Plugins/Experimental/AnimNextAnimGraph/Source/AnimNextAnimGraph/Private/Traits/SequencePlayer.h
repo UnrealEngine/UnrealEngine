@@ -55,7 +55,7 @@ namespace UE::AnimNext
 	 */
 	struct FSequencePlayerTrait : FBaseTrait, IEvaluate, IAttributeProvider, ITimeline, IUpdate, IGarbageCollection, INotifySource
 	{
-		DECLARE_ANIM_TRAIT(FSequencePlayerTrait, 0x7a0dc157, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FSequencePlayerTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextSequencePlayerTraitSharedData;
 

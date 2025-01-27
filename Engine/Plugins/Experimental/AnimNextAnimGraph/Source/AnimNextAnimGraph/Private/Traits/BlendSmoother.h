@@ -51,7 +51,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendSmootherCoreTrait : FAdditiveTrait, IEvaluate, IUpdate, IDiscreteBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendSmootherCoreTrait, 0x440a43d2, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FBlendSmootherCoreTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextBlendSmootherCoreTraitSharedData;
 
@@ -101,7 +101,7 @@ namespace UE::AnimNext
 	 */
 	struct FBlendSmootherTrait : FBlendSmootherCoreTrait, ISmoothBlend
 	{
-		DECLARE_ANIM_TRAIT(FBlendSmootherTrait, 0xbaeb537b, FBlendSmootherCoreTrait)
+		DECLARE_ANIM_TRAIT(FBlendSmootherTrait, FBlendSmootherCoreTrait)
 
 		using FSharedData = FAnimNextBlendSmootherTraitSharedData;
 

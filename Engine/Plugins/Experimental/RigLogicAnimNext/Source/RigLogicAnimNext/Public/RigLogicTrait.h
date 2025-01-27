@@ -46,7 +46,7 @@ namespace UE::AnimNext
 	 */
 	struct RIGLOGICANIMNEXT_API FRigLogicTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy
 	{
-		DECLARE_ANIM_TRAIT(FRigLogicTrait, 0x4311e25e, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FRigLogicTrait, FBaseTrait)
 
 		using FSharedData = FAnimNextRigLogicTraitSharedData;
 

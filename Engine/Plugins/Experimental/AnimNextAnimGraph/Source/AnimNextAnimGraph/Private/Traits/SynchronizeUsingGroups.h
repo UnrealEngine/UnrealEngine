@@ -40,7 +40,7 @@ namespace UE::AnimNext
 	 */
 	struct FSynchronizeUsingGroupsTrait : FAdditiveTrait, IUpdate, IGroupSynchronization, ITimeline
 	{
-		DECLARE_ANIM_TRAIT(FSynchronizeUsingGroupsTrait, 0x6d318931, FAdditiveTrait)
+		DECLARE_ANIM_TRAIT(FSynchronizeUsingGroupsTrait, FAdditiveTrait)
 
 		using FSharedData = FAnimNextSynchronizeUsingGroupsTraitSharedData;
 

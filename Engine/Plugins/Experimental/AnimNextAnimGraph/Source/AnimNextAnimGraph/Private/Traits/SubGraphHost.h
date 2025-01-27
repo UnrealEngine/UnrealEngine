@@ -49,7 +49,7 @@ namespace UE::AnimNext
 	 */
 	struct FSubGraphHostTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, IGarbageCollection
 	{
-		DECLARE_ANIM_TRAIT(FSubGraphHostTrait, 0xb1085d7b, FBaseTrait)
+		DECLARE_ANIM_TRAIT(FSubGraphHostTrait, FBaseTrait)
 
 		enum class ESlotState : uint8
 		{
