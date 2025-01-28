@@ -864,12 +864,7 @@ struct FNiagaraSimCacheHelper
 						GPUExecContext->CountOffset_RT = CountManager.AcquireOrAllocateEntry(RHICmdList);
 					}
 
-					uint32 CurrentCountOffset = DataBuffer.GetGPUInstanceCountBufferOffset();
-					if (CurrentCountOffset != INDEX_NONE && CurrentCountOffset != GPUExecContext->CountOffset_RT)
-					{
-						CountManager.FreeEntry(CurrentCountOffset);
-						DataBuffer.SetGPUInstanceCountBufferOffset(GPUExecContext->CountOffset_RT);
-					}
+					DataBuffer.SetGPUInstanceCountBufferOffset(GPUExecContext->CountOffset_RT);
 
 					GPUExecContext->CurrentNumInstances_RT = NumInstances;
 					GPUExecContext->ParticleCountWriteFence = ParticleCountFence;
