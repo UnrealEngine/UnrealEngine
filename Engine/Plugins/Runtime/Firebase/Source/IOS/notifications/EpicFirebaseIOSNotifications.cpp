@@ -15,9 +15,9 @@ THIRD_PARTY_INCLUDES_END
 #include "IOS/IOSAppDelegate.h"
 
 bool FFirebaseIOSNotifications::bIsInitialized = false;
-bool FFirebaseIOSNotifications::bIsConfigured = false;
 FString FFirebaseIOSNotifications::IOSFirebaseToken;
 NSString* KEY_FIREBASE_TOKEN = @"firebasetoken";
+NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 
 @interface IOSAppDelegate (FirebaseHandling) <FIRMessagingDelegate>
 
@@ -28,13 +28,12 @@ NSString* KEY_FIREBASE_TOKEN = @"firebasetoken";
 
 @implementation IOSAppDelegate (FirebaseHandling)
 
--(void)SetupFirebase  : (Boolean) enableAnalytics
+-(void)SetupFirebase : (Boolean) enableAnalytics
 {
-    [FIRMessaging messaging].autoInitEnabled = YES;
-    if (enableAnalytics)
-    {
-        [FIRAnalytics setAnalyticsCollectionEnabled:YES];
-    }
+	if (enableAnalytics)
+	{
+		[FIRAnalytics setAnalyticsCollectionEnabled:YES];
+	}
     [FIRMessaging messaging].delegate = self;
     [UNUserNotificationCenter currentNotificationCenter].delegate = self;
     
@@ -60,8 +59,37 @@ NSString* KEY_FIREBASE_TOKEN = @"firebasetoken";
     [FIRApp configure];
 }
 
+-(void)ConfigureFirebaseWithCustomFile : (NSString*)fileName fileExtension:(NSString*)ext
+{
+	NSString* filePath = [[NSBundle mainBundle] pathForResource:fileName ofType:ext];
+	if (filePath == nil)
+	{
+		UE_LOG(LogFirebase, Warning, TEXT("Failed to find custom Firebase file, using default configuration"));
+		[self ConfigureFirebase];
+	}
+	else
+	{
+		FIROptions* options = [[FIROptions alloc] initWithContentsOfFile:filePath];
+		if (options == nil)
+		{
+			UE_LOG(LogFirebase, Warning, TEXT("Failed to parse custom Firebase options, using default configuration"));
+			[self ConfigureFirebase];
+		}
+		else
+		{
+			[FIRApp configureWithOptions:options];
+		}
+	}
+}
+
 -(void)messaging:(FIRMessaging *)messaging didReceiveRegistrationToken:(NSString *)fcmToken 
 {
+	if (fcmToken == nil)
+	{
+		// happens when deleting the token
+		return;
+	}
+	
     NSDictionary *dataDict = [NSDictionary dictionaryWithObject:fcmToken forKey:@"token"];
     [[NSNotificationCenter defaultCenter] postNotificationName:
      @"FCMToken" object:nil userInfo:dataDict];
@@ -69,15 +97,28 @@ NSString* KEY_FIREBASE_TOKEN = @"firebasetoken";
     FString Token = FString(fcmToken);
     FFirebaseIOSNotifications::SetFirebaseToken(Token);
 #if !UE_BUILD_SHIPPING
-    UE_LOG(LogFirebase, Log, TEXT("Firebase Token : %s"), *Token);
+    UE_LOG(LogFirebase, Log, TEXT("Firebase Token Refreshed : %s"), *Token);
 #endif
+	NSString* projectID = [[[FIRApp defaultApp] options] GCMSenderID];
     [[NSUserDefaults standardUserDefaults] setObject:fcmToken forKey:KEY_FIREBASE_TOKEN];
+	[[NSUserDefaults standardUserDefaults] setObject:projectID forKey:KEY_FIREBASE_PROJECT_ID];
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
 - (void)UpdateFirebaseToken : (UInt64) Timeout
 {
     NSUserDefaults* UserDefaults = [NSUserDefaults standardUserDefaults];
+	NSString* currentProjectID = [[[FIRApp defaultApp] options] GCMSenderID];
+	if ([UserDefaults objectForKey:KEY_FIREBASE_PROJECT_ID] == nil ||
+		![[UserDefaults stringForKey:KEY_FIREBASE_PROJECT_ID] isEqualToString:currentProjectID])
+	{
+		if ([UserDefaults objectForKey:KEY_FIREBASE_TOKEN] != nil)
+		{
+			UE_LOG(LogFirebase, Log, TEXT("Firebase project changed, removing token"));
+			[UserDefaults removeObjectForKey:KEY_FIREBASE_TOKEN];
+		}
+	}
+	
     if ([UserDefaults objectForKey:KEY_FIREBASE_TOKEN] != nil)
     {
         FString Token = FString([UserDefaults stringForKey:KEY_FIREBASE_TOKEN]);
@@ -99,9 +140,11 @@ NSString* KEY_FIREBASE_TOKEN = @"firebasetoken";
                 FString Token = FString(firebaseToken);
                 FFirebaseIOSNotifications::SetFirebaseToken(Token);
 #if !UE_BUILD_SHIPPING
-                UE_LOG(LogFirebase, Log, TEXT("Firebase Token : %s"), *Token);
+                UE_LOG(LogFirebase, Log, TEXT("Firebase Token Queried : %s"), *Token);
 #endif
+				NSString* projectID = [[[FIRApp defaultApp] options] GCMSenderID];
                 [[NSUserDefaults standardUserDefaults] setObject:firebaseToken forKey:KEY_FIREBASE_TOKEN];
+                [[NSUserDefaults standardUserDefaults] setObject:projectID forKey:KEY_FIREBASE_PROJECT_ID];
                 [[NSUserDefaults standardUserDefaults] synchronize];
                 
                 dispatch_semaphore_signal(updateTokenSemaphore);
@@ -115,16 +158,30 @@ NSString* KEY_FIREBASE_TOKEN = @"firebasetoken";
 
 void FFirebaseIOSNotifications::ConfigureFirebase()
 {
-    if (!bIsConfigured)
+    if (!IsConfigured())
     {
-        bIsConfigured = true;
         [[IOSAppDelegate GetDelegate] ConfigureFirebase];
     }
 }
 
+void FFirebaseIOSNotifications::ConfigureFirebaseWithCustomFile(const FString& FileName)
+{
+	if (IsConfigured())
+	{
+		UE_LOG(LogFirebase, Warning, TEXT("Failed to configure Firebase with custom file. Firebase is already configured!"));
+		return;
+	}
+	
+	FString Name = FPaths::GetBaseFilename(FileName);
+	FString Extension = FPaths::GetExtension(FileName);
+	CFStringRef NameStr = FPlatformString::TCHARToCFString(*Name);
+	CFStringRef ExtensionStr = FPlatformString::TCHARToCFString(*Extension);
+	[[IOSAppDelegate GetDelegate] ConfigureFirebaseWithCustomFile:(NSString*)NameStr fileExtension:(NSString*)ExtensionStr];
+}
+
 void FFirebaseIOSNotifications::Initialize(uint64 TokenQueryTimeoutNanoseconds, bool bEnableAnalytics)
 {
-    if (!bIsConfigured)
+    if (!IsConfigured())
     {
         ConfigureFirebase();
     }
@@ -159,6 +216,35 @@ FString FFirebaseIOSNotifications::GetFirebaseToken()
     }
     
     return Token;
+}
+
+void FFirebaseIOSNotifications::EnableFirebaseAutoInit()
+{
+	[FIRMessaging messaging].autoInitEnabled = YES;
+}
+
+bool FFirebaseIOSNotifications::IsConfigured()
+{
+	return [[FIRApp allApps] count] != 0;
+}
+
+void FFirebaseIOSNotifications::DeleteFirebaseToken()
+{
+	if (!IsConfigured())
+	{
+		UE_LOG(LogFirebase, Warning, TEXT("Trying to delete Firebase token, but Firebase is not configured."))
+		return;
+	}
+	
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:KEY_FIREBASE_TOKEN];
+	[[NSUserDefaults standardUserDefaults] synchronize];
+	
+	[[FIRMessaging messaging] deleteTokenWithCompletion:^(NSError *error)
+	 {
+#if !UE_BUILD_SHIPPING
+		NSLog(@"Error when deleting Firebase token: %@", error);
+#endif
+	}];
 }
 
 #endif // PLATFORM_IOS

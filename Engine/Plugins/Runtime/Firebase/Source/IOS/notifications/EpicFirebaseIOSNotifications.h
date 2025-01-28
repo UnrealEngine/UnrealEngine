@@ -16,12 +16,17 @@ private:
     static bool bIsInitialized;
     static bool bIsConfigured;
     static FString IOSFirebaseToken;
+	
+	static bool IsConfigured();
     
 public:
     static void ConfigureFirebase();
+	static void ConfigureFirebaseWithCustomFile(const FString& FileName);
+	static void EnableFirebaseAutoInit();
     static void Initialize(uint64 TokenQueryTimeoutNanoseconds, bool bEnableAnalytics);
     static void SetFirebaseToken(FString Token);
     static FString GetFirebaseToken();
+	static void DeleteFirebaseToken();
 };
 
 #endif // PLATFORM_IOS
