@@ -3261,7 +3261,7 @@ static TSharedPtr<ANSICHAR> PrepareCodeForOfflineCompilationInternal(const GLSLV
 
 	const int32 SourceLen = StrOutSource.Len();
 	TSharedPtr<ANSICHAR> RetShaderSource = MakeShareable(new ANSICHAR[SourceLen + 1]);
-	FCStringAnsi::Strcpy(RetShaderSource.Get(), SourceLen + 1, TCHAR_TO_ANSI(*StrOutSource));
+	FCStringAnsi::Strncpy(RetShaderSource.Get(), TCHAR_TO_ANSI(*StrOutSource), SourceLen + 1);
 
 	return RetShaderSource;
 }

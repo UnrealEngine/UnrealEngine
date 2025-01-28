@@ -261,7 +261,7 @@ void FBackChannelOSCMessage::WriteToBuffer(TArray<uint8>& OutBuffer) const
 	pOutBuffer[kAddressLength] = 0;
 	pOutBuffer += AddressSize;
 
-	FCStringAnsi::Strcpy(pOutBuffer, kTagLength, TCHAR_TO_ANSI(*FinalTagString));
+	FCStringAnsi::Strncpy(pOutBuffer, TCHAR_TO_ANSI(*FinalTagString), kTagLength);
 	pOutBuffer[kTagLength] = 0;
 	pOutBuffer += TagSize;
 

@@ -402,7 +402,7 @@ public:
 	FLobbyInviteIdEOS() = default;
 	FLobbyInviteIdEOS(const char* InviteIdEOS)
 	{
-		FPlatformString::Strcpy(Data, MaxLobbyInviteIdSize, InviteIdEOS);
+		FPlatformString::Strncpy(Data, InviteIdEOS, MaxLobbyInviteIdSize);
 	}
 
 	const char* Get() const { return Data; }

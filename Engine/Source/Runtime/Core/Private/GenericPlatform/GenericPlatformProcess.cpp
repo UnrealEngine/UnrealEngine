@@ -647,7 +647,7 @@ FGenericPlatformProcess::FSemaphore::FSemaphore(const FString& InName)
 
 FGenericPlatformProcess::FSemaphore::FSemaphore(const TCHAR* InName) 
 {
-	FCString::Strcpy(Name, sizeof(Name) - 1, InName);
+	FCString::Strncpy(Name, InName, UE_ARRAY_COUNT(Name));
 }
 
 FGenericPlatformProcess::FSemaphore* FGenericPlatformProcess::NewInterprocessSynchObject(const FString& Name, bool bCreate, uint32 MaxLocks)

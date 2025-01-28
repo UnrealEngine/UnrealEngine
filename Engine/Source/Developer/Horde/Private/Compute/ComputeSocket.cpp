@@ -211,7 +211,7 @@ size_t FWorkerComputeSocket::ReadString(const unsigned char* Pos, char* OutText,
 	unsigned int TextLen;
 
 	size_t Len = ReadVarUInt(Pos, &TextLen);
-	FCStringAnsi::Strcpy(OutText, OutTextMaxLen, (const char*)Pos + Len);
+	FCStringAnsi::Strncpy(OutText, (const char*)Pos + Len, OutTextMaxLen);
 
 	return Len + TextLen;
 }

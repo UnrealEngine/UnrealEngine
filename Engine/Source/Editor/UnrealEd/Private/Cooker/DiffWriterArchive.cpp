@@ -226,7 +226,7 @@ ANSICHAR* FCallstacks::AddUniqueCallstack(bool bIsCollectingCallstacks, UObject*
 		{
 			const int32 Len = FCStringAnsi::Strlen(StackTrace.Get()) + 1;
 			TUniquePtr<ANSICHAR[]> NewCallstack = MakeUnique<ANSICHAR[]>(Len);
-			FCStringAnsi::Strcpy(NewCallstack.Get(), Len, StackTrace.Get());
+			FCStringAnsi::Strncpy(NewCallstack.Get(), StackTrace.Get(), Len);
 			FCallstackData& NewEntry = UniqueCallstacks.Add(OutCallstackCRC, FCallstackData(MoveTemp(NewCallstack), SerializedObject, SerializedProperty));
 			Callstack = NewEntry.Callstack.Get();
 		}
@@ -265,7 +265,7 @@ void FCallstacks::Add(
 		//if we have a debug name stack, plaster it onto the end of the current stack buffer so that it's a part of the unique stack entry.
 		if (DebugDataStack.Num() > 0)
 		{
-			FCStringAnsi::Strcat(StackTrace.Get(), StackTraceSize, DebugDataStackMarker);
+			FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, DebugDataStackMarker);
 
 			const FString SubIndent = FString(IndentToken) + FString(TEXT("    "));
 
@@ -274,17 +274,17 @@ void FCallstacks::Add(
 			{
 				if (bIsIndenting)
 				{
-					FCStringAnsi::Strcat(StackTrace.Get(), StackTraceSize, TCHAR_TO_ANSI(*SubIndent));
+					FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, TCHAR_TO_ANSI(*SubIndent));
 				}
 
 				ANSICHAR DebugName[NAME_SIZE];
 				DebugData.GetPlainANSIString(DebugName);
-				FCStringAnsi::Strcat(StackTrace.Get(), StackTraceSize, DebugName);
+				FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, DebugName);
 
 				//these are special-cased, as we assume they'll be followed by object/property names and want the names on the same line for readability's sake.
 				const bool bIsPropertyLabel = (DebugData == TEXT("SerializeScriptProperties") || DebugData == TEXT("PropertySerialize") || DebugData == TEXT("SerializeTaggedProperty"));
 				const ANSICHAR* const LineEnd = bIsPropertyLabel ? ": " : "\r\n";
-				FCStringAnsi::Strcat(StackTrace.Get(), StackTraceSize, LineEnd);
+				FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, LineEnd);
 				bIsIndenting = !bIsPropertyLabel;
 			}
 		}

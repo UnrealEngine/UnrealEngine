@@ -369,11 +369,11 @@ bool CreateCrashReportClientPath(TCHAR* OutClientPath, int32 MaxLength)
 
 		// Find the path to crash reporter binary. Avoid creating FStrings.
 		*OutClientPath = TCHAR('\0');
-		FCString::Strncat(OutClientPath, EngineDir, MaxLength);
-		FCString::Strncat(OutClientPath, TEXT("Binaries/"), MaxLength);
-		FCString::Strncat(OutClientPath, BinariesDir, MaxLength);
-		FCString::Strncat(OutClientPath, TEXT("/"), MaxLength);
-		FCString::Strncat(OutClientPath, CrashReportClientExeName, MaxLength);
+		FCString::StrncatTruncateDest(OutClientPath, MaxLength, EngineDir);
+		FCString::StrncatTruncateDest(OutClientPath, MaxLength, TEXT("Binaries/"));
+		FCString::StrncatTruncateDest(OutClientPath, MaxLength, BinariesDir);
+		FCString::StrncatTruncateDest(OutClientPath, MaxLength, TEXT("/"));
+		FCString::StrncatTruncateDest(OutClientPath, MaxLength, CrashReportClientExeName);
 
 		const DWORD Results = GetFileAttributesW(OutClientPath);
 		return Results != INVALID_FILE_ATTRIBUTES;
@@ -446,7 +446,7 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 	{
 		TCHAR PidStr[128] = { 0 };
 		FCString::Sprintf(PidStr, TEXT(" -MONITOR=%u"), FPlatformProcess::GetCurrentProcessId());
-		FCString::Strncat(CrashReporterClientArgs, PidStr, CR_CLIENT_MAX_ARGS_LEN);
+		FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, PidStr);
 	}
 
 	{
@@ -454,12 +454,12 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 		// The summaries are matched together using this process group ID.
 		TCHAR AnalyticsSummaryGuid[128] = { 0 };
 		FCString::Sprintf(AnalyticsSummaryGuid, TEXT(" -ProcessGroupId=%s"), *FApp::GetInstanceId().ToString(EGuidFormats::Digits));
-		FCString::Strncat(CrashReporterClientArgs, AnalyticsSummaryGuid, CR_CLIENT_MAX_ARGS_LEN);
+		FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, AnalyticsSummaryGuid);
 	}
 
 #if DISABLE_CRC_SUBMIT_AND_RESTART_BUTTON
 	// Prevent showing the button if the application cannot be restarted.
-	FCString::Strncat(CrashReporterClientArgs, TEXT(" -HideSubmitAndRestart"), CR_CLIENT_MAX_ARGS_LEN);
+	FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -HideSubmitAndRestart"));
 #endif
 
 	// Parse commandline arguments relevant to pass to the client. Note that since we run this from static initialization
@@ -475,8 +475,8 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 				TCHAR Path[MAX_PATH];
 				if (FParse::Value(ArgList[It], TEXT("abscrashreportclientlog="), Path, UE_ARRAY_COUNT(Path)))
 				{
-					FCString::Strncat(CrashReporterClientArgs, TEXT(" -abslog="), CR_CLIENT_MAX_ARGS_LEN);
-					FCString::Strncat(CrashReporterClientArgs, Path, CR_CLIENT_MAX_ARGS_LEN);
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -abslog="));
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, Path);
 				}
 				
 			#if !USE_NULL_RHI
@@ -484,19 +484,19 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 				if (bHasNullRHIOnCommandline)
 			#endif
 				{
-					FCString::Strncat(CrashReporterClientArgs, TEXT(" -nullrhi"), CR_CLIENT_MAX_ARGS_LEN);
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -nullrhi"));
 				}
 
 				// Pass through any unattended flag
 				if (FParse::Param(ArgList[It], TEXT("unattended")))
 				{
-					FCString::Strncat(CrashReporterClientArgs, TEXT(" -unattended"), CR_CLIENT_MAX_ARGS_LEN);
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -unattended"));
 				}
 
 				// Whether to clean up crash reports after send
 				if (FParse::Param(ArgList[It], TEXT("CleanCrashReports")))
 				{
-					FCString::Strncat(CrashReporterClientArgs, TEXT(" -CleanCrashReports"), CR_CLIENT_MAX_ARGS_LEN);
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -CleanCrashReports"));
 				}
 			}
 		}
@@ -504,7 +504,7 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 		// Tell CRC if we're using low integrity paths (AppData\LocalLow instead of AppData\Local).
 		if (FWindowsPlatformProcess::ShouldExpectLowIntegrityLevel())
 		{
-			FCString::Strncat(CrashReporterClientArgs, TEXT(" -ExpectLowIntegrityLevel"), CR_CLIENT_MAX_ARGS_LEN);
+			FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -ExpectLowIntegrityLevel"));
 		}
 	}
 
@@ -514,7 +514,7 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 		FString DisasterRecoveryServiceCommandLine;
 		DisasterRecoveryServiceCommandLine += FString::Printf(TEXT(" -ConcertServer=\"%s\""), *RecoveryService::GetRecoveryServerName()); // Must be in-sync with disaster recovery client module.
 
-		FCString::Strncat(CrashReporterClientArgs, *DisasterRecoveryServiceCommandLine, CR_CLIENT_MAX_ARGS_LEN);
+		FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, *DisasterRecoveryServiceCommandLine);
 	}
 #endif
 
@@ -1581,11 +1581,11 @@ private:
 			if (ExceptionInfo->ExceptionRecord->ExceptionCode != EnsureExceptionCode && ExceptionInfo->ExceptionRecord->ExceptionCode != AssertExceptionCode)
 			{
 				CreateExceptionInfoString(ExceptionInfo->ExceptionRecord, GErrorExceptionDescription, UE_ARRAY_COUNT(GErrorExceptionDescription));
-				FCString::Strncat(GErrorHist, GErrorExceptionDescription, UE_ARRAY_COUNT(GErrorHist));
-				FCString::Strncat(GErrorHist, TEXT("\r\n\r\n"), UE_ARRAY_COUNT(GErrorHist));
+				FCString::StrncatTruncateDest(GErrorHist, UE_ARRAY_COUNT(GErrorHist), GErrorExceptionDescription);
+				FCString::StrncatTruncateDest(GErrorHist, UE_ARRAY_COUNT(GErrorHist), TEXT("\r\n\r\n"));
 			}
 
-			FCString::Strncat(GErrorHist, ANSI_TO_TCHAR(StackTrace), UE_ARRAY_COUNT(GErrorHist));
+			FCString::StrncatTruncateDest(GErrorHist, UE_ARRAY_COUNT(GErrorHist), ANSI_TO_TCHAR(StackTrace));
 
 			GMalloc->Free(StackTrace);
 		}

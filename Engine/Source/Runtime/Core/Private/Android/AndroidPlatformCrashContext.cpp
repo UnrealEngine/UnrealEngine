@@ -176,15 +176,15 @@ void FAndroidCrashContext::GenerateReportDirectoryName(char(&DirectoryNameOUT)[C
 {
 	FGuid ReportGUID = FGuid::NewGuid();
 	FCStringAnsi::Strncpy(DirectoryNameOUT, GAndroidCrashInfo.AndroidCrashReportPath, CrashReportMaxPathSize);
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, "/CrashReport-UE-");
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, GAndroidCrashInfo.ProjectNameUTF8);
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, "-pid-");
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI((uint32)getpid(), 10));
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, "-");
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.A, 16, 8));
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.B, 16, 8));
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.C, 16, 8));
-	FCStringAnsi::Strcat(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.D, 16, 8));
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, "/CrashReport-UE-");
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, GAndroidCrashInfo.ProjectNameUTF8);
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, "-pid-");
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI((uint32)getpid(), 10));
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, "-");
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.A, 16, 8));
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.B, 16, 8));
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.C, 16, 8));
+	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.D, 16, 8));
 }
 
 static void CrashReportFileCopy(const char* DestPath, const char* SourcePath)
@@ -206,18 +206,18 @@ static void CrashReportFileCopy(const char* DestPath, const char* SourcePath)
 void FAndroidCrashContext::StoreCrashInfo(bool bWriteLog) const
 {
 	char FilePath[CrashReportMaxPathSize] = { 0 };
-	FCStringAnsi::Strcpy(FilePath, ReportDirectory);
-	FCStringAnsi::Strcat(FilePath, "/");
-	FCStringAnsi::Strcat(FilePath, FGenericCrashContext::CrashContextRuntimeXMLNameA);
+	FCStringAnsi::Strncpy(FilePath, ReportDirectory, CrashReportMaxPathSize);
+	FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, "/");
+	FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, FGenericCrashContext::CrashContextRuntimeXMLNameA);
 	SerializeAsXML(*FString(FilePath)); // CreateFileWriter will also create destination directory.
 
 	if(bWriteLog)
 	{
 		// copy log:
-		FCStringAnsi::Strcpy(FilePath, ReportDirectory);
-		FCStringAnsi::Strcat(FilePath, "/");
-		FCStringAnsi::Strcat(FilePath, FCStringAnsi::Strlen(GAndroidCrashInfo.AppName) ? GAndroidCrashInfo.AppName : "UE4");
-		FCStringAnsi::Strcat(FilePath, ".log");
+		FCStringAnsi::Strncpy(FilePath, ReportDirectory, CrashReportMaxPathSize);
+		FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, "/");
+		FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, FCStringAnsi::Strlen(GAndroidCrashInfo.AppName) ? GAndroidCrashInfo.AppName : "UE4");
+		FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, ".log");
 		CrashReportFileCopy(FilePath, GAndroidCrashInfo.AppLogPath);
 	}
 }
@@ -233,8 +233,8 @@ void FAndroidCrashContext::DumpAllThreadCallstacks(FAsyncThreadBackTrace* BackTr
 	}
 
 	char FilePath[FAndroidCrashContext::CrashReportMaxPathSize] = { 0 };
-	FCStringAnsi::Strcpy(FilePath, ReportDirectory);
-	FCStringAnsi::Strcat(FilePath, FAndroidCrashContext::CrashReportMaxPathSize, "/AllThreads.txt");
+	FCStringAnsi::Strncpy(FilePath, ReportDirectory, FAndroidCrashContext::CrashReportMaxPathSize);
+	FCStringAnsi::StrncatTruncateDest(FilePath, FAndroidCrashContext::CrashReportMaxPathSize, "/AllThreads.txt");
 	TArray<FCrashStackFrame> CrashStackFrames;
 	CrashStackFrames.Empty(32);
 	int DestHandle = open(FilePath, O_CREAT | O_WRONLY, S_IRUSR | S_IWUSR);
@@ -276,10 +276,10 @@ void FAndroidCrashContext::DumpAllThreadCallstacks(FAsyncThreadBackTrace* BackTr
 				for (const FCrashStackFrame& CrashStackFrame : CrashStackFrames)
 				{
 					FCStringAnsi::Strncpy(Line, TCHAR_TO_UTF8(*CrashStackFrame.ModuleName), UE_ARRAY_COUNT(Line));
-					FCStringAnsi::Strcat(Line, " 0x");
-					FCStringAnsi::Strcat(Line, ItoANSI(CrashStackFrame.BaseAddress, (uint64)16, 16));
-					FCStringAnsi::Strcat(Line, " + ");
-					FCStringAnsi::Strcat(Line, ItoANSI(CrashStackFrame.Offset, (uint64)16, 16));
+					FCStringAnsi::StrncatTruncateDest(Line, UE_ARRAY_COUNT(Line), " 0x");
+					FCStringAnsi::StrncatTruncateDest(Line, UE_ARRAY_COUNT(Line), ItoANSI(CrashStackFrame.BaseAddress, (uint64)16, 16));
+					FCStringAnsi::StrncatTruncateDest(Line, UE_ARRAY_COUNT(Line), " + ");
+					FCStringAnsi::StrncatTruncateDest(Line, UE_ARRAY_COUNT(Line), ItoANSI(CrashStackFrame.Offset, (uint64)16, 16));
 					Writeln(DestHandle, Line);
 				}
 				Writeln(DestHandle, "</CallStack>");

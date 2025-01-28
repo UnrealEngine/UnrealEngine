@@ -567,7 +567,7 @@ public:
 	{
 		int32 Len = FCString::Strlen(Name) + 1;
 		TCHAR* NameCopy  = (TCHAR*)Alloc(Len * (int32)sizeof(TCHAR), (int32)sizeof(TCHAR));
-		FCString::Strcpy(NameCopy, Len, Name);
+		FCString::Strncpy(NameCopy, Name, Len);
 		return NameCopy;
 	}
 

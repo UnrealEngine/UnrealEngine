@@ -968,7 +968,7 @@ const TCHAR* FGenericPlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32
 	const TCHAR* Message = TEXT("No system errors available on this platform.");
 	check(OutBuffer && BufferCount > 80);
 	Error = 0;
-	FCString::Strcpy(OutBuffer, BufferCount - 1, Message);
+	FCString::Strncpy(OutBuffer, Message, BufferCount);
 	return OutBuffer;
 }
 

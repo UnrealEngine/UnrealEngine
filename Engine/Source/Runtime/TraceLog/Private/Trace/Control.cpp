@@ -314,7 +314,7 @@ void Writer_InitializeControl()
 			ANSICHAR Channels[BufferSize] = {};
 			ANSICHAR* Ctx;
 			const bool bState = (ArgV[1][0] != '0');
-			FCStringAnsi::Strcpy(Channels, BufferSize, ArgV[0]);
+			FPlatformString::Strncpy(Channels, ArgV[0], BufferSize);
 			ANSICHAR* Channel = FCStringAnsi::Strtok(Channels, ",", &Ctx);
 			while (Channel)
 			{

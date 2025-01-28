@@ -88,7 +88,7 @@ void FBackChannelOSCBundle::WriteToBuffer(TArray<uint8>& OutBuffer) const
 	uint8* DataPtr = (OutBuffer.GetData() + BufferSize);
 
 	// write header (fixed size of 8-bytes)
-	FCStringAnsi::Strcpy((ANSICHAR*)DataPtr, Size, BundleHeader);
+	FCStringAnsi::Strncpy((ANSICHAR*)DataPtr, BundleHeader, Size);
 	DataPtr[7] = 0;
 	DataPtr += 8;
 

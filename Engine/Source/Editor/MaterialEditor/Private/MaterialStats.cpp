@@ -1573,7 +1573,7 @@ void FMaterialStats::ExtractHLSLCode()
 
 		// Make a copy so we can insert null terminators.
 		TCHAR* MarkupSourceCopy = new TCHAR[MarkupSource.Len() + 1];
-		FCString::Strcpy(MarkupSourceCopy, MarkupSource.Len() + 1, *MarkupSource);
+		FCString::Strncpy(MarkupSourceCopy, *MarkupSource, MarkupSource.Len() + 1);
 
 		TCHAR* Ptr = MarkupSourceCopy;
 		while (Ptr && *Ptr != '\0')

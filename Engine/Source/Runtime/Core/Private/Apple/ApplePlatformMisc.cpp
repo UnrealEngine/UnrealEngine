@@ -88,7 +88,7 @@ const TCHAR* FApplePlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 B
 	char* ErrorBuffer = (char*)alloca(BufferCount);
 	if (strerror_r(Error, ErrorBuffer, 1024) == 0)
 	{
-		FCString::Strcpy(OutBuffer, BufferCount, UTF8_TO_TCHAR((const ANSICHAR*)ErrorBuffer));
+		FCString::Strncpy(OutBuffer, UTF8_TO_TCHAR((const ANSICHAR*)ErrorBuffer), BufferCount);
 	}
 	else
 	{

@@ -945,14 +945,14 @@ void SSlateFileOpenDlg::BuildDirectoryPath()
 			BuiltPath = BuiltPath + TEXT("/") + AbsPath.Left(Idx);
 		}
 
-		FCString::Strcpy(Temp, UE_ARRAY_COUNT(Temp), &AbsPath[Idx < AbsPath.Len() - 1 ? Idx + 1 : Idx]);
+		FCString::Strncpy(Temp, &AbsPath[Idx < AbsPath.Len() - 1 ? Idx + 1 : Idx], UE_ARRAY_COUNT(Temp));
 
 		DirectoryNodesArray.Add(FDirNode(AbsPath.Left(Idx), nullptr));
 	}
 	else if (PLATFORM_LINUX)
 	{
 		// start with system base directory
-		FCString::Strcpy(Temp, UE_ARRAY_COUNT(Temp), *AbsPath);
+		FCString::Strncpy(Temp, *AbsPath, UE_ARRAY_COUNT(Temp));
 
 		BuiltPath = "/";
 		DirectoryNodesArray.Add(FDirNode(FString(TEXT("/")), nullptr));
@@ -1614,7 +1614,7 @@ void SSlateFileOpenDlg::ParseFilters()
 			if (FilterNameArray.Num() == 0)
 			{
 				TCHAR Temp[MAX_FILTER_LENGTH] = {0};
-				FCString::Strcpy(Temp, UE_ARRAY_COUNT(Temp), *Filters);
+				FCString::Strncpy(Temp, *Filters, UE_ARRAY_COUNT(Temp));
 
 				// break path into tokens
 				TCHAR *ContextStr = nullptr;

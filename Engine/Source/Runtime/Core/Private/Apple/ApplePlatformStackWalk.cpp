@@ -232,7 +232,7 @@ bool FApplePlatformStackWalk::ProgramCounterToHumanReadableString( int32 Current
 	// Write out prefix, address, module, and function na,e
 	FCStringAnsi::Sprintf(TempArray, "0x%08x %s!%s ", (uint32)ProgramCounter, SymbolInfo.ModuleName, SymbolInfo.FunctionName);
 	
-	FCStringAnsi::Strcat(HumanReadableString, HumanReadableStringSize, TempArray);
+	FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, TempArray);
 
 	// Get filename.
 	{
@@ -249,11 +249,11 @@ bool FApplePlatformStackWalk::ProgramCounterToHumanReadableString( int32 Current
 			FCStringAnsi::Sprintf(FileNameLine, " [%s:%d] ", SymbolInfo.Filename, SymbolInfo.LineNumber);
 		}
 		
-		FCStringAnsi::Strcat(HumanReadableString, HumanReadableStringSize, FileNameLine);
+		FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, FileNameLine);
 	}
 
 	// For the crash reporting code this needs a Windows line ending, the caller is responsible for the '\n'
-	FCStringAnsi::Strcat(HumanReadableString, HumanReadableStringSize, "\r");
+	FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, "\r");
 
 	return true;
 }
@@ -450,7 +450,7 @@ int32 ReportCrash(ucontext_t *Context, int32 Signal, struct __siginfo* Info)
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump( StackTrace, StackTraceSize, Info->si_addr, Context );
 #if WITH_EDITORONLY_DATA
-        FCString::Strncat( GErrorHist, ANSI_TO_TCHAR(StackTrace), UE_ARRAY_COUNT(GErrorHist) - 1 );
+		FCString::StrncatTruncateDest( GErrorHist, UE_ARRAY_COUNT(GErrorHist), ANSI_TO_TCHAR(StackTrace) );
 		CreateExceptionInfoString(Signal, Info);
 #endif
 	}

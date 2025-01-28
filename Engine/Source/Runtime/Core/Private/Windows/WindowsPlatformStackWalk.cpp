@@ -511,8 +511,8 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::EnumerateSymbolInfosForP
 					if (SymFromInlineContext(ProcessHandle, ProgramCounter, InlineContext, &Displacement, Symbol))
 					{
 						FCStringAnsi::Strncpy(SymbolInfo.FunctionName, "[Inline Frame] ", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-						FCStringAnsi::Strncat(SymbolInfo.FunctionName, Symbol->Name, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-						FCStringAnsi::Strncat(SymbolInfo.FunctionName, "()", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+						FCStringAnsi::StrncatTruncateDest(SymbolInfo.FunctionName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH, Symbol->Name);
+						FCStringAnsi::StrncatTruncateDest(SymbolInfo.FunctionName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH, "()");
 
 						SymbolInfo.OffsetInModule = ProgramCounter - Symbol->ModBase;
 
@@ -544,7 +544,7 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::EnumerateSymbolInfosForP
 
 		// Write out function name.
 		FCStringAnsi::Strncpy(SymbolInfo.FunctionName, Symbol->Name + Offset, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-		FCStringAnsi::Strncat(SymbolInfo.FunctionName, "()", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+		FCStringAnsi::StrncatTruncateDest(SymbolInfo.FunctionName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH, "()");
 	}
 
 	// Get filename and line number.

@@ -113,7 +113,7 @@ void FUnixCrashContext::InitFromSignal(int32 InSignal, siginfo_t* InInfo, void* 
 	Info = InInfo;
 	Context = reinterpret_cast< ucontext_t* >( InContext );
 
-	FCString::Strcat(SignalDescription, UE_ARRAY_COUNT( SignalDescription ) - 1, *DescribeSignal(Signal, Info, Context));
+	FCString::StrncatTruncateDest(SignalDescription, UE_ARRAY_COUNT( SignalDescription ), *DescribeSignal(Signal, Info, Context));
 }
 
 void FUnixCrashContext::InitFromDiagnostics(const void* InAddress)
@@ -128,7 +128,7 @@ void FUnixCrashContext::InitFromDiagnostics(const void* InAddress)
 	Context = nullptr;
 
 	// set signal description to a more human-readable one for ensures
-	FCString::Strcpy(SignalDescription, UE_ARRAY_COUNT(SignalDescription) - 1, ErrorMessage);
+	FCString::Strncpy(SignalDescription, ErrorMessage, UE_ARRAY_COUNT(SignalDescription));
 
 	// only need the first string
 	for (int Idx = 0; Idx < UE_ARRAY_COUNT(SignalDescription); ++Idx)
@@ -301,7 +301,7 @@ void FUnixCrashContext::CaptureStackTrace(void* ErrorProgramCounter)
 		printf("StackTrace:\n%s\n", StackTrace);
 #endif
 
-		FCString::Strncat( GErrorHist, UTF8_TO_TCHAR(StackTrace), UE_ARRAY_COUNT(GErrorHist) - 1 );
+		FCString::StrncatTruncateDest( GErrorHist, UE_ARRAY_COUNT(GErrorHist), UTF8_TO_TCHAR(StackTrace) );
 		CreateExceptionInfoString(Signal, Info, Context);
 	}
 }
@@ -324,7 +324,7 @@ void FUnixCrashContext::CaptureThreadStackTrace(uint32_t ThreadId)
 		for ( int i=0; i<CallStack.Num(); i++ )
 		{
 			FPlatformStackWalk::ProgramCounterToHumanReadableString( i, CallStack[i].BaseAddress + CallStack[i].Offset, StackTrace, StackTraceSize, this );
-			FCStringAnsi::Strncat(StackTrace, LINE_TERMINATOR_ANSI, (int32)StackTraceSize);
+			FCStringAnsi::StrncatTruncateDest(StackTrace, (int32)StackTraceSize, LINE_TERMINATOR_ANSI);
 		}
 
 		// We do not set the ExceptionInfo string here as it just gets details for the exact callsite,

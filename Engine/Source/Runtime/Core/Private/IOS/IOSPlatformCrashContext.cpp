@@ -131,7 +131,7 @@ void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool b
     {
         char FilePath[PATH_MAX] = {};
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, "/report.wer");
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/report.wer");
         int ReportFile = open(FilePath, O_CREAT|O_WRONLY, 0766);
         if (ReportFile != -1)
         {
@@ -148,12 +148,12 @@ void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool b
                 
         // generate "minidump" (Apple crash log format)
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, "/minidump.dmp");
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/minidump.dmp");
         CopyMinidump(FilePath, GIOSAppInfo.PLCrashReportPath);
         
         // generate "info.txt" custom data for our server
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, "/info.txt");
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/info.txt");
         ReportFile = open(FilePath, O_CREAT|O_WRONLY, 0766);
         if (ReportFile != -1)
         {
@@ -179,15 +179,15 @@ void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool b
         
         // Introduces a new runtime crash context. Will replace all Windows related crash reporting.
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, "/" );
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, FGenericCrashContext::CrashContextRuntimeXMLNameA );
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/" );
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, FGenericCrashContext::CrashContextRuntimeXMLNameA );
         SerializeAsXML(*FString(FilePath));
         
         // copy log
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, "/");
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, (!GIOSAppInfo.AppName.IsEmpty() ? GIOSAppInfo.AppNameUTF8 : "Unreal"));
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, ".log");
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/");
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, (!GIOSAppInfo.AppName.IsEmpty() ? GIOSAppInfo.AppNameUTF8 : "Unreal"));
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, ".log");
         
         int LogSrc = open(GIOSAppInfo.AppLogPath, O_RDONLY);
         int LogDst = open(FilePath, O_CREAT|O_WRONLY, 0766);
@@ -201,8 +201,8 @@ void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool b
         
         // If present, include the crash report config file to pass config values to the CRC
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, "/");
-        FCStringAnsi::Strcat(FilePath, PATH_MAX, FGenericCrashContext::CrashConfigFileNameA);
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/");
+        FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, FGenericCrashContext::CrashConfigFileNameA);
         int ConfigSrc = open(TCHAR_TO_ANSI(GetCrashConfigFilePath()), O_RDONLY);
         int ConfigDst = open(FilePath, O_CREAT | O_WRONLY, 0766);
         
@@ -229,15 +229,15 @@ void FIOSCrashContext::GenerateCrashInfo() const
     // create a crash-specific directory
     char CrashInfoFolder[PATH_MAX] = {};
     FCStringAnsi::Strncpy(CrashInfoFolder, GIOSAppInfo.CrashReportPath, PATH_MAX);
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, "/CrashReport-UE-");
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, GIOSAppInfo.AppNameUTF8);
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, "-pid-");
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, ItoANSI(getpid(), 10));
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, "-");
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.A, 16));
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.B, 16));
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.C, 16));
-    FCStringAnsi::Strcat(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.D, 16));
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, "/CrashReport-UE-");
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, GIOSAppInfo.AppNameUTF8);
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, "-pid-");
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, ItoANSI(getpid(), 10));
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, "-");
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.A, 16));
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.B, 16));
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.C, 16));
+    FCStringAnsi::StrncatTruncateDest(CrashInfoFolder, PATH_MAX, ItoANSI(GIOSAppInfo.RunUUID.D, 16));
         
     const bool bIsEnsure = false;
     GenerateInfoInFolder(CrashInfoFolder, bIsEnsure);
@@ -327,7 +327,7 @@ void FIOSApplicationInfo::Init()
 	SCOPED_AUTORELEASE_POOL;
 	
 	AppName = FApp::GetProjectName();
-	FCStringAnsi::Strcpy(AppNameUTF8, PATH_MAX+1, TCHAR_TO_UTF8(*AppName));
+	FCStringAnsi::Strncpy(AppNameUTF8, TCHAR_TO_UTF8(*AppName), PATH_MAX + 1);
 	
 	ExecutableName = FPlatformProcess::ExecutableName();
 	
@@ -345,7 +345,7 @@ void FIOSApplicationInfo::Init()
 	
 	OSXVersion = [[NSProcessInfo processInfo] operatingSystemVersion];
 	OSVersion = FString::Printf(TEXT("%ld.%ld.%ld"), OSXVersion.majorVersion, OSXVersion.minorVersion, OSXVersion.patchVersion);
-	FCStringAnsi::Strcpy(OSVersionUTF8, PATH_MAX+1, TCHAR_TO_UTF8(*OSVersion));
+	FCStringAnsi::Strncpy(OSVersionUTF8, TCHAR_TO_UTF8(*OSVersion), PATH_MAX + 1);
 	
 	// macOS build number is only accessible on non-sandboxed applications as it resides outside the accessible sandbox
 	if(!bIsSandboxed)
@@ -384,13 +384,13 @@ void FIOSApplicationInfo::Init()
 	CommandLine = FCommandLine::Get();
 	FString LogPath = FGenericPlatformOutputDevices::GetAbsoluteLogFilename();
 	LogPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogPath);
-	FCStringAnsi::Strcpy(AppLogPath, PATH_MAX + 1, TCHAR_TO_UTF8(*LogPath));
+	FCStringAnsi::Strncpy(AppLogPath, TCHAR_TO_UTF8(*LogPath), PATH_MAX + 1);
 	
 	// Cache & create the crash report folder.
 	FString ReportPath = FPaths::ConvertRelativePathToFull(FString::Printf(TEXT("%s"), *(FPaths::GameAgnosticSavedDir() / TEXT("Crashes"))));
 	IFileManager::Get().MakeDirectory(*ReportPath, true);
 	ReportPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ReportPath);
-	FCStringAnsi::Strcpy(CrashReportPath, PATH_MAX+1, TCHAR_TO_UTF8(*ReportPath));
+	FCStringAnsi::Strncpy(CrashReportPath, TCHAR_TO_UTF8(*ReportPath), PATH_MAX + 1);
 	
 	NSString* PLCrashReportFile = [TemporaryCrashReportFolder().GetNSString() stringByAppendingPathComponent:TemporaryCrashReportName().GetNSString()];
 	[PLCrashReportFile getCString:PLCrashReportPath maxLength:PATH_MAX encoding:NSUTF8StringEncoding];

@@ -314,7 +314,7 @@ struct FComputeBufferDetail
 		static_assert(sizeof(FChunkStatePtr) == sizeof(long long), "Incorrect size of FChunkStatePtr; check union is declared correctly.");
 		static_assert(sizeof(FWriterStatePtr) == sizeof(long long), "Incorrect size of FWriterStatePtr; check union is declared correctly.");
 
-		FCStringAnsi::Strcpy(Name, FComputeBuffer::MaxNameLength, InName);
+		FCStringAnsi::Strncpy(Name, InName, FComputeBuffer::MaxNameLength);
 	}
 
 	~FComputeBufferDetail()

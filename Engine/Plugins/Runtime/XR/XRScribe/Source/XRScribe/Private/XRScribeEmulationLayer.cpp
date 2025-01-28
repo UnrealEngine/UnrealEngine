@@ -92,7 +92,7 @@ struct FOpenXREmulatedInstance
 	FOpenXREmulatedInstance()
 	{
 		FOpenXREmulatedPath NullPathString;
-		FCStringAnsi::Strcpy(NullPathString.GetData(), XR_MAX_PATH_LENGTH, "XR_NULL_PATH");
+		FCStringAnsi::Strncpy(NullPathString.GetData(), "XR_NULL_PATH", XR_MAX_PATH_LENGTH);
 		PathList.Add(MoveTemp(NullPathString));
 		ANSIStringToPathMap.Add(NullPathString.GetData(), 0);
 	}
@@ -2072,7 +2072,7 @@ XrResult FOpenXREmulationLayer::XrLayerStringToPath(XrInstance instance, const c
 
 		// TODO: well-formed path string filtering
 
-		FCStringAnsi::Strcpy(EmulatedPathString.GetData(), XR_MAX_PATH_LENGTH, pathString);
+		FCStringAnsi::Strncpy(EmulatedPathString.GetData(), pathString, XR_MAX_PATH_LENGTH);
 		{
 			FWriteScopeLock InstanceLock(InstanceMutex);
 			const int32 AddedIndex = CurrentInstance->PathList.Add(MoveTemp(EmulatedPathString));
@@ -2176,8 +2176,8 @@ XrResult FOpenXREmulationLayer::XrLayerCreateActionSet(XrInstance instance, cons
 
 	TUniquePtr<FOpenXREmulatedActionSet> ActionSet = MakeUnique<FOpenXREmulatedActionSet>();
 	ActionSet->Priority = createInfo->priority;
-	FCStringAnsi::Strcpy(ActionSet->ActionSetName.GetData(), XR_MAX_ACTION_NAME_SIZE, createInfo->actionSetName);
-	FCStringAnsi::Strcpy(ActionSet->LocalizedActionSetName.GetData(), XR_MAX_LOCALIZED_ACTION_NAME_SIZE, createInfo->localizedActionSetName);
+	FCStringAnsi::Strncpy(ActionSet->ActionSetName.GetData(), createInfo->actionSetName, XR_MAX_ACTION_NAME_SIZE);
+	FCStringAnsi::Strncpy(ActionSet->LocalizedActionSetName.GetData(), createInfo->localizedActionSetName, XR_MAX_LOCALIZED_ACTION_NAME_SIZE);
 
 	{
 		FWriteScopeLock InstanceLock(InstanceMutex);
@@ -2271,8 +2271,8 @@ XrResult FOpenXREmulationLayer::XrLayerCreateAction(XrActionSet actionSet, const
 	
 	Action->OwningActionSet = EmulatedActionSet;
 	Action->ActionType = createInfo->actionType;
-	FCStringAnsi::Strcpy(Action->ActionName.GetData(), XR_MAX_ACTION_NAME_SIZE, createInfo->actionName);
-	FCStringAnsi::Strcpy(Action->LocalizedActionName.GetData(), XR_MAX_LOCALIZED_ACTION_NAME_SIZE, createInfo->localizedActionName);
+	FCStringAnsi::Strncpy(Action->ActionName.GetData(), createInfo->actionName, XR_MAX_ACTION_NAME_SIZE);
+	FCStringAnsi::Strncpy(Action->LocalizedActionName.GetData(), createInfo->localizedActionName, XR_MAX_LOCALIZED_ACTION_NAME_SIZE);
 	Action->SubactionPaths.Append(createInfo->subactionPaths, createInfo->countSubactionPaths);
 
 	*action = reinterpret_cast<XrAction>(Action.Get());

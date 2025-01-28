@@ -153,7 +153,7 @@ FURL::FURL( FURL* Base, const TCHAR* TextURL, ETravelType Type )
 	TCHAR* TempURL = new TCHAR[URLLength+1];
 	TCHAR* URL = TempURL;
 
-	FCString::Strcpy( TempURL, URLLength + 1, TextURL );
+	FCString::Strncpy( TempURL, TextURL, URLLength + 1 );
 
 	// Copy Base.
 	if( Type==TRAVEL_Relative )

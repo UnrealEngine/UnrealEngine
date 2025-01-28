@@ -114,7 +114,7 @@ void FVariantData::SetValue(const TCHAR* InData)
 		if (StrLen > 0)
 		{
 			// Copy the data
-			FCString::Strcpy(Value.AsTCHAR, StrLen + 1, InData);
+			FCString::Strncpy(Value.AsTCHAR, InData, StrLen + 1);
 		}
 		else
 		{

@@ -128,7 +128,7 @@ FBudget::FBudget(const TCHAR* InName, FHeuristicSettings (*InHeuristicSettingsGe
 	check(InName);
 
 	AnsiName.SetNumZeroed(FCString::Strlen(InName) + 1);
-	FCStringAnsi::Strcpy(AnsiName.GetData(), AnsiName.Num(), TCHAR_TO_ANSI(InName));
+	FCStringAnsi::Strncpy(AnsiName.GetData(), TCHAR_TO_ANSI(InName), AnsiName.Num());
 
 	GlobalListLink.LinkHead(FBudget::GetGlobalList());
 	BudgetId = GRDSGlobalListLinkSize;

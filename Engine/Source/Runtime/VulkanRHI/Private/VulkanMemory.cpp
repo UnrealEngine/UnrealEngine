@@ -325,7 +325,7 @@ FString VulkanTrackGetString(FVulkanTrackInfo& Track)
 		for (int32 Index = 0; Index < -Track.SizeOrLine; ++Index)
 		{
 			FPlatformStackWalk::ProgramCounterToHumanReadableString(Index, Stack[Index], StackTraceString, StringSize, 0);
-			FCStringAnsi::Strncat(StackTraceString, LINE_TERMINATOR_ANSI, (int32)StringSize);
+			FCStringAnsi::StrncatTruncateDest(StackTraceString, (int32)StringSize, LINE_TERMINATOR_ANSI);
 		}
 		FString Out = FString::Printf(TEXT("\n%S\n"), StackTraceString);
 		return Out;

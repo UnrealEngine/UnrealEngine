@@ -343,8 +343,8 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 		ErrorCode |= FWindowsOSVersionHelper::ERROR_GETVERSIONEX_FAILED;
 	}
 
-	FCString::Strcpy(OutOSVersionLabel, OSVersionLabelLength, *OSVersionLabel);
-	FCString::Strcpy(OutOSSubVersionLabel, OSSubVersionLabelLength, *OSSubVersionLabel);
+	FCString::Strncpy(OutOSVersionLabel, *OSVersionLabel, OSVersionLabelLength);
+	FCString::Strncpy(OutOSSubVersionLabel, *OSSubVersionLabel, OSSubVersionLabelLength);
 
 	return ErrorCode;
 }

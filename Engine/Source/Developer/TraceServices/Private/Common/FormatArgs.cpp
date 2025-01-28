@@ -353,7 +353,7 @@ void FFormatArgsHelper::Format(TCHAR* Out, uint64 MaxOut, TCHAR* Temp, uint64 Ma
 	InitArgumentStream(ArgumentStream, FormatArgs);
 	if (ArgumentStream.ArgumentCount == 0)
 	{
-		FCString::Strcpy(Out, MaxOut, FormatString);
+		FCString::Strncpy(Out, FormatString, MaxOut);
 		return;
 	}
 

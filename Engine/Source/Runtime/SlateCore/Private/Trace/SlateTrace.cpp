@@ -450,7 +450,7 @@ void FSlateTrace::WidgetInvalidated(const SWidget* Widget, const SWidget* Invest
 							FProgramCounterSymbolInfo SymbolInfo;
 							FPlatformStackWalk::ProgramCounterToSymbolInfo(StackTrace[StackDepth], SymbolInfo);
 							FPlatformStackWalk::SymbolInfoToHumanReadableString(SymbolInfo, CallStack, CallStackSize);
-							FCStringAnsi::Strncat(CallStack, LINE_TERMINATOR_ANSI, CallStackSize);
+							FCStringAnsi::StrncatTruncateDest(CallStack, CallStackSize, LINE_TERMINATOR_ANSI);
 						}
 						StackDepth++;
 					}

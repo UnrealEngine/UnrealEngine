@@ -497,7 +497,7 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 			}
 
 			// Also append the stack trace
-			FCString::Strncat(ErrorMsg, ANSI_TO_TCHAR(StackTrace), UE_ARRAY_COUNT(ErrorMsg) - 1);
+			FCString::StrncatTruncateDest(ErrorMsg, UE_ARRAY_COUNT(ErrorMsg), ANSI_TO_TCHAR(StackTrace));
 			FMemory::SystemFree(StackTrace);
 
 			// Dump the error and flush the log.

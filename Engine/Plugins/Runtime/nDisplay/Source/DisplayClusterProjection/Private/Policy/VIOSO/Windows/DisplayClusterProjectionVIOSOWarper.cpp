@@ -285,7 +285,7 @@ bool FDisplayClusterProjectionVIOSOWarper::Initialize(void* pDxDevice, const FVe
 			}
 
 			// Assign calib file
-			FPlatformString::Strcpy(pWarper->calibFile, sizeof(VWB_Warper::calibFile), TCHAR_TO_ANSI(*VIOSOConfigData.CalibrationFile));
+			FPlatformString::Strncpy(pWarper->calibFile, TCHAR_TO_ANSI(*VIOSOConfigData.CalibrationFile), UE_ARRAY_COUNT(VWB_Warper::calibFile));
 
 			/// set to true to make the world turn and move with view direction and eye position, this is the case if the viewer gets
 			/// moved by a motion platform, defaults to false

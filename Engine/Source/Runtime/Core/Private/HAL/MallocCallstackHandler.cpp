@@ -194,7 +194,7 @@ FORCENOINLINE void FMallocCallstackHandler::DumpStackTraceToLog(int32 StackIndex
 		while (CurrentDepth < MaxCallStackDepth && CallStackInfoArray[StackIndex].FramePointers[CurrentDepth] != 0)
 		{
 			FPlatformStackWalk::ProgramCounterToHumanReadableString(CurrentDepth, CallStackInfoArray[StackIndex].FramePointers[CurrentDepth], &StackTraceString[0], StackTraceStringSize, reinterpret_cast<FGenericCrashContext*>(0));
-			FCStringAnsi::Strncat(StackTraceString, LINE_TERMINATOR_ANSI, StackTraceStringSize);
+			FCStringAnsi::StrncatTruncateDest(StackTraceString, StackTraceStringSize, LINE_TERMINATOR_ANSI);
 			CurrentDepth++;
 		}
 	}

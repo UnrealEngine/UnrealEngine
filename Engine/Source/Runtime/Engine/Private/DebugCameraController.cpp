@@ -287,7 +287,7 @@ FString ADebugCameraController::ConsoleCommand(const FString& Cmd,bool bWriteToL
 
 		const TCHAR* Command = CommandBuffer;
 		// copy the command into a modifiable buffer
-		FCString::Strcpy(CommandBuffer, (CmdLen+1), *Cmd.Left(CmdLen)); 
+		FCString::Strncpy(CommandBuffer, *Cmd.Left(CmdLen), (CmdLen+1));
 
 		// iterate over the line, breaking up on |'s
 		while (FParse::Line(&Command, Line, CmdLen+1))	// The FParse::Line function expects the full array size, including the NULL character.

@@ -562,7 +562,7 @@ FRDGTextureRef FMinimalSceneTextures::FindOrAddUserSceneTexture(FRDGBuilder& Gra
 			FString::Printf(TEXT("UST.%s"), *Name.ToString()) :
 			FString::Printf(TEXT("UST.%s[%d]"), *Name.ToString(), TransientUserTexture.AllocationOrder);
 		TCHAR* HeapDebugName = new TCHAR[DebugName.Len() + 1];
-		FCString::Strcpy(HeapDebugName, DebugName.Len() + 1, *DebugName);
+		FCString::Strncpy(HeapDebugName, *DebugName, DebugName.Len() + 1);
 
 		TransientUserTexture.Texture = GraphBuilder.CreateTexture(Desc, HeapDebugName);
 		TransientUserTexture.Texture->SetDebugNameIsHeapAllocated();

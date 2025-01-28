@@ -93,7 +93,7 @@ namespace CrossCompiler
 			const auto Length = FCString::Strlen(String);
 			const auto Size = (Length + 1) * sizeof(TCHAR);
 			auto* Data = (TCHAR*)Alloc(Size, sizeof(TCHAR));
-			FCString::Strcpy(Data, Length, String);
+			FCString::Strncpy(Data, String, Length+1);
 			return Data;
 		}
 

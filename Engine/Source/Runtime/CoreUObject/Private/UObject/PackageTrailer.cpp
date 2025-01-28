@@ -50,7 +50,7 @@ void LogPackageOpenFailureMessage(const FString& DebugName)
 	if (SystemError != 0)
 	{
 		TCHAR SystemErrorMsg[2048] = { 0 };
-		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, sizeof(SystemErrorMsg), SystemError);
+		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
 		UE_LOG(LogSerialization, Error, TEXT("Could not open the file '%s' for reading due to system error: '%s' (%d))"), *DebugName, SystemErrorMsg, SystemError);
 	}
 	else

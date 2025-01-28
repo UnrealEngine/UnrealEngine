@@ -413,7 +413,7 @@ bool FApplePlatformSymbolication::SymbolInfoForStrippedSymbol(FApplePlatformSymb
 				ANSICHAR const* FunctionName = CSSymbolGetName(Symbol);
 				if(FunctionName)
 				{
-					FCStringAnsi::Strcpy(Info.FunctionName, UE_ARRAY_COUNT(Info.FunctionName), FunctionName);
+					FCStringAnsi::Strncpy(Info.FunctionName, FunctionName, UE_ARRAY_COUNT(Info.FunctionName));
 				}
 				
 				CSRange Range = CSSymbolGetRange(Symbol);
@@ -429,7 +429,7 @@ bool FApplePlatformSymbolication::SymbolInfoForStrippedSymbol(FApplePlatformSymb
 					ANSICHAR const* FileName = CSSourceInfoGetPath(SymbolInfo);
 					if(FileName)
 					{
-						FCStringAnsi::Strcpy(Info.Filename, UE_ARRAY_COUNT(Info.FunctionName), FileName);
+						FCStringAnsi::Strncpy(Info.Filename, FileName, UE_ARRAY_COUNT(Info.FunctionName));
 					}
 				}
 				
@@ -459,7 +459,7 @@ bool FApplePlatformSymbolication::SymbolInfoForAddress(uint64 ProgramCounter, FP
 			{
 				out_SymbolInfo.LineNumber = CSSourceInfoGetLineNumber(Symbol);
 				FGenericPlatformStackWalk::CopyVirtualPathToLocal(out_SymbolInfo.Filename, UE_ARRAY_COUNT(out_SymbolInfo.Filename), CSSourceInfoGetPath(Symbol));
-				FCStringAnsi::Strcpy(out_SymbolInfo.FunctionName, UE_ARRAY_COUNT(out_SymbolInfo.FunctionName), CSSymbolGetName(CSSourceInfoGetSymbol(Symbol)));
+				FCStringAnsi::Strncpy(out_SymbolInfo.FunctionName, CSSymbolGetName(CSSourceInfoGetSymbol(Symbol)), UE_ARRAY_COUNT(out_SymbolInfo.FunctionName));
 				CSRange CodeRange = CSSourceInfoGetRange(Symbol);
 				out_SymbolInfo.SymbolDisplacement = (ProgramCounter - CodeRange.Location);
 				
@@ -467,7 +467,7 @@ bool FApplePlatformSymbolication::SymbolInfoForAddress(uint64 ProgramCounter, FP
 				if(!CSIsNull(Owner))
 				{
 					ANSICHAR const* DylibName = CSSymbolOwnerGetName(Owner);
-					FCStringAnsi::Strcpy(out_SymbolInfo.ModuleName, UE_ARRAY_COUNT(out_SymbolInfo.ModuleName), DylibName);
+					FCStringAnsi::Strncpy(out_SymbolInfo.ModuleName, DylibName, UE_ARRAY_COUNT(out_SymbolInfo.ModuleName));
 					
 					bOK = out_SymbolInfo.LineNumber != 0;
 				}

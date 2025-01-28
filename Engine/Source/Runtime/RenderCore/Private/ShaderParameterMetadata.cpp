@@ -940,7 +940,7 @@ static uint32 CacheResourceTableEntriesRecursive(
 			uint32 StringStorageCount = Prefix.Len() + 1;
 			if (MemberNameBuffer)
 			{
-				FCString::Strcpy(MemberNameBuffer, StringStorageCount, Prefix.ToString());
+				FCString::Strncpy(MemberNameBuffer, Prefix.ToString(), StringStorageCount);
 
 				check(Entries);
 				Entries->Add({

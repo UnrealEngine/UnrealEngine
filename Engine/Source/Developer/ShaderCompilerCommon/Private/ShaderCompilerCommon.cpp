@@ -1861,7 +1861,7 @@ void CompileShaderOffline(const FShaderCompilerInput& Input,
 					FString StatsOutput = CompilerCommand + FString("\n") + StdOut;
 					const int32 StatsLen = StatsOutput.Len();
 					TSharedPtr<ANSICHAR> ShaderStats = MakeShareable(new ANSICHAR[StatsLen + 1]);
-					FCStringAnsi::Strcpy(ShaderStats.Get(), StatsLen + 1, TCHAR_TO_ANSI(*StatsOutput));
+					FCStringAnsi::Strncpy(ShaderStats.Get(), TCHAR_TO_ANSI(*StatsOutput), StatsLen + 1);
 					ArOutput->Serialize((void*)ShaderStats.Get(), StatsLen);
 					delete ArOutput;
 				}

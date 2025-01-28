@@ -391,7 +391,7 @@ void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 		GlobalMem = GlobalAlloc( GMEM_MOVEABLE, sizeof(TCHAR)*(StrLen+1) );
 		check(GlobalMem);
 		TCHAR* Data = (TCHAR*) GlobalLock( GlobalMem );
-		FCString::Strcpy( Data, (StrLen+1), Str );
+		FCString::Strncpy( Data, Str, (StrLen+1) );
 		GlobalUnlock( GlobalMem );
 		if( SetClipboardData( CF_UNICODETEXT, GlobalMem ) == NULL )
 			UE_LOG(LogWindows, Fatal,TEXT("SetClipboardData failed with error code %i"), (uint32)GetLastError() );

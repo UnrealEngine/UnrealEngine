@@ -16,11 +16,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogStandardPlatformString, Log, All);
 
-WIDECHAR* FGenericWidePlatformString::Strcpy(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
+WIDECHAR* FGenericWidePlatformString::Strcpy(WIDECHAR* Dest, const WIDECHAR* Src)
 {
 	TCHAR *BufPtr = Dest;
 	
-	while (*Src && --DestCount)
+	while (*Src)
 	{
 		*BufPtr++ = *Src++;
 	}
@@ -59,27 +59,35 @@ WIDECHAR* FGenericWidePlatformString::Strncpy(WIDECHAR* Dest, const WIDECHAR* Sr
 	return Dest;
 }
 
-WIDECHAR* FGenericWidePlatformString::Strcat(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
+WIDECHAR* FGenericWidePlatformString::Strcat(WIDECHAR* Dest, const WIDECHAR* Src)
 {
-	TCHAR *String = Dest;
-	
-	while (*String != 0 && DestCount > 1)
+	if (!*Src)
 	{
-		String++;
-		// remove how much we can copy in the lower loop
-		DestCount--;
+		return Dest;
 	}
-	
-	while (*Src != 0 && DestCount > 1)
+	TCHAR *NewDest = Dest + Strlen(Dest);
+	do
 	{
-		*String++ = *Src++;
-		DestCount--;
+		*NewDest++ = *Src++;
+	} while (*Src != 0);
+	*NewDest = 0;
+	return Dest;
+}
+
+WIDECHAR* FGenericWidePlatformString::Strncat(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T SrcLen)
+{
+	if (!SrcLen || !*Src)
+	{
+		return Dest;
 	}
-	
-//	// rewind 1 for trailing zero
-//	String--;
-	*String = 0;
-	
+	TCHAR* NewDest = Dest + Strlen(Dest);
+	SIZE_T AppendedCount = 0;
+	do
+	{
+		*NewDest++ = *Src++;
+		++AppendedCount;
+	} while (AppendedCount < SrcLen && *Src);
+	*NewDest = 0;
 	return Dest;
 }
 

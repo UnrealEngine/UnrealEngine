@@ -533,7 +533,7 @@ FGenericPlatformMemory::FSharedMemoryRegion::FSharedMemoryRegion(const FString& 
 	,	Address(InAddress)
 	,	Size(InSize)
 {
-	FCString::Strcpy(Name, sizeof(Name) - 1, *InName);
+	FCString::Strncpy(Name, *InName, UE_ARRAY_COUNT(Name));
 }
 
 FGenericPlatformMemory::FSharedMemoryRegion * FGenericPlatformMemory::MapNamedSharedMemoryRegion(const FString& Name, bool bCreate, uint32 AccessMode, SIZE_T Size)

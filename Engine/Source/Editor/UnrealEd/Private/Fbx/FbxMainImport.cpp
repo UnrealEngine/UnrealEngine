@@ -2013,7 +2013,7 @@ int32 GetNodeNameDiffScore(const char* MeshName, const FbxNode* FbxMeshNode)
 FbxNode* FFbxImporter::GetMeshNodesFromName(const FString& ReimportMeshName, TArray<FbxNode*>& FbxMeshArray)
 {
 	char MeshName[2048];
-	FCStringAnsi::Strcpy(MeshName, 2048, TCHAR_TO_UTF8(*ReimportMeshName));
+	FCStringAnsi::Strncpy(MeshName, TCHAR_TO_UTF8(*ReimportMeshName), UE_ARRAY_COUNT(MeshName));
 
 	// find the Fbx mesh node that the Unreal Mesh matches according to name
 	int32 BestMatchIndex = INDEX_NONE;

@@ -51,7 +51,7 @@ void GetFormattedSystemError(FStringBuilderBase& SystemErrorMessage)
 	if (SystemError != 0)
 	{
 		TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, sizeof(SystemErrorMsg), SystemError);
+		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
 
 		SystemErrorMessage.Appendf(TEXT("'%s' (%d)"), SystemErrorMsg, SystemError);
 	}

@@ -518,7 +518,7 @@ void FIoStoreOnDemandModule::StartupModule()
 		else
 		{
 			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, sizeof(SystemErrorMsg), Result);
+			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), Result);
 
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSAStartup failed due to: %s (%d)"), SystemErrorMsg, Result);
 		}
@@ -563,7 +563,7 @@ void FIoStoreOnDemandModule::ShutdownModule()
 			const uint32 SystemError = FPlatformMisc::GetLastError();
 
 			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, sizeof(SystemErrorMsg), SystemError);
+			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
 
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSACleanup failed due to: %s (%u)"), SystemErrorMsg, SystemError);
 		}

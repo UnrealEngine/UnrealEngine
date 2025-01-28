@@ -100,14 +100,14 @@ FOpenXRViveTracker::FViveTracker::FViveTracker(XrActionSet InActionSet, FOpenXRP
 	Info.countSubactionPaths = 0;
 	Info.subactionPaths = nullptr;
 
-	FCStringAnsi::Strcpy(Info.localizedActionName, XR_MAX_ACTION_NAME_SIZE, InName);
-	FCStringAnsi::Strcat(Info.localizedActionName, XR_MAX_ACTION_NAME_SIZE, " Pose");
+	FCStringAnsi::Strncpy(Info.localizedActionName, InName, XR_MAX_ACTION_NAME_SIZE);
+	FCStringAnsi::StrncatTruncateDest(Info.localizedActionName, XR_MAX_ACTION_NAME_SIZE, " Pose");
 	FilterActionName(Info.localizedActionName, Info.actionName);
 	Info.actionType = XR_ACTION_TYPE_POSE_INPUT;
 	XR_ENSURE(xrCreateAction(ActionSet, &Info, &GripAction));
 
-	FCStringAnsi::Strcpy(Info.localizedActionName, XR_MAX_ACTION_NAME_SIZE, InName);
-	FCStringAnsi::Strcat(Info.localizedActionName, XR_MAX_ACTION_NAME_SIZE, " Vibration");
+	FCStringAnsi::Strncpy(Info.localizedActionName, InName, XR_MAX_ACTION_NAME_SIZE);
+	FCStringAnsi::StrncatTruncateDest(Info.localizedActionName, XR_MAX_ACTION_NAME_SIZE, " Vibration");
 	FilterActionName(Info.localizedActionName, Info.actionName);
 	Info.actionType = XR_ACTION_TYPE_VIBRATION_OUTPUT;
 	XR_ENSURE(xrCreateAction(ActionSet, &Info, &VibrationAction));
@@ -193,9 +193,9 @@ const void* FOpenXRViveTracker::OnCreateSession(XrInstance InInstance, XrSystemI
 	}
 
 	XrActionSetCreateInfo CreateInfo = { XR_TYPE_ACTION_SET_CREATE_INFO };
-	FCStringAnsi::Strcpy(CreateInfo.actionSetName, XR_MAX_ACTION_SET_NAME_SIZE, "trackers");
-	FCStringAnsi::Strcpy(CreateInfo.localizedActionSetName,
-		XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE, "Vive Trackers");
+	FCStringAnsi::Strncpy(CreateInfo.actionSetName, "trackers", XR_MAX_ACTION_SET_NAME_SIZE);
+	FCStringAnsi::Strncpy(CreateInfo.localizedActionSetName, "Vive Trackers",
+		XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE);
 	XR_ENSURE(xrCreateActionSet(InInstance, &CreateInfo, &TrackerActionSet));
 
 	Trackers.Add(EControllerHand::Pad, FViveTracker(TrackerActionSet, FOpenXRPath("/user/vive_tracker_htcx/role/keyboard"), "Keyboard"));

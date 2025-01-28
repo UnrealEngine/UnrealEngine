@@ -694,7 +694,7 @@ const TCHAR* FAndroidMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferC
 	char ErrorBuffer[1024];
 	if (strerror_r(Error, ErrorBuffer, 1024) == 0)
 	{
-		FCString::Strcpy(OutBuffer, BufferCount, UTF8_TO_TCHAR((const ANSICHAR*)ErrorBuffer));
+		FCString::Strncpy(OutBuffer, UTF8_TO_TCHAR((const ANSICHAR*)ErrorBuffer), BufferCount);
 	}
 	else
 	{

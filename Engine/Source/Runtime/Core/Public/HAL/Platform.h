@@ -970,7 +970,7 @@ int32 main(int32 ArgC, ANSICHAR* Utf8ArgV[]) \
 	{ \
 		FUTF8ToTCHAR ConvertFromUtf8(Utf8ArgV[a]); \
 		ArgV[a] = new TCHAR[ConvertFromUtf8.Length() + 1]; \
-		FCString::Strcpy(ArgV[a], ConvertFromUtf8.Length() + 1, ConvertFromUtf8.Get()); \
+		FCString::Strncpy(ArgV[a], ConvertFromUtf8.Get(), ConvertFromUtf8.Length() + 1); \
 	} \
 	int32 Result = tchar_main(ArgC, ArgV); \
 	for (int32 a = 0; a < ArgC; a++) \

@@ -225,4 +225,303 @@ bool FCStringStrnstrTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCStringStrcpyTest, "System.Core.Misc.CString.Strcpy", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FCStringStrcpyTest::RunTest(const FString& Parameters)
+{
+	constexpr int32 BufferLen = 32;
+	WIDECHAR WideBuffer[BufferLen];
+	UTF8CHAR Utf8Buffer[BufferLen];
+	ANSICHAR AnsiBuffer[BufferLen];
+
+	const WIDECHAR* WideTest = WIDETEXT("12345");
+	const UTF8CHAR* Utf8Test = UTF8TEXT("12345");
+	const ANSICHAR* AnsiTest = "12345";
+	constexpr int32 TestLen = 5;
+
+	auto Reset = [&WideBuffer, &Utf8Buffer, &AnsiBuffer, BufferLen]()
+		{
+			for (int32 n = 0; n < BufferLen; ++n)
+			{
+				WideBuffer[n] = '%';
+				Utf8Buffer[n] = UTF8CHAR('%');
+				AnsiBuffer[n] = '%';
+			}
+		};
+
+	Reset();
+	FCStringWide::Strcpy(WideBuffer, WideTest);
+	FCStringUtf8::Strcpy(Utf8Buffer, Utf8Test);
+	FCStringAnsi::Strcpy(AnsiBuffer, AnsiTest);
+	this->TestTrue(TEXT("WideStrcpy"),
+		WideBuffer[TestLen] == 0 && FCStringWide::Strcmp(WideTest, WideBuffer) == 0 && WideBuffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8Strcpy"),
+		Utf8Buffer[TestLen] == 0 && FCStringUtf8::Strcmp(Utf8Test, Utf8Buffer) == 0 && Utf8Buffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrcpy"),
+		AnsiBuffer[TestLen] == 0 && FCStringAnsi::Strcmp(AnsiTest, AnsiBuffer) == 0 && AnsiBuffer[TestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::Strncpy(WideBuffer, WideTest, TestLen + 10);
+	FCStringUtf8::Strncpy(Utf8Buffer, Utf8Test, TestLen + 10);
+	FCStringAnsi::Strncpy(AnsiBuffer, AnsiTest, TestLen + 10);
+	this->TestTrue(TEXT("WideStrncpyTestLenPlus10"),
+		WideBuffer[TestLen] == 0 && FCStringWide::Strcmp(WideTest, WideBuffer) == 0 && WideBuffer[TestLen + 10] == '%');
+	this->TestTrue(TEXT("Utf8StrncpyTestLenPlus10"),
+		Utf8Buffer[TestLen] == 0 && FCStringUtf8::Strcmp(Utf8Test, Utf8Buffer) == 0 && Utf8Buffer[TestLen + 10] == '%');
+	this->TestTrue(TEXT("AnsiStrncpyTestLenPlus10"),
+		AnsiBuffer[TestLen] == 0 && FCStringAnsi::Strcmp(AnsiTest, AnsiBuffer) == 0 && AnsiBuffer[TestLen + 10] == '%');
+
+	Reset();
+	FCStringWide::Strncpy(WideBuffer, WideTest, TestLen + 1);
+	FCStringUtf8::Strncpy(Utf8Buffer, Utf8Test, TestLen + 1);
+	FCStringAnsi::Strncpy(AnsiBuffer, AnsiTest, TestLen + 1);
+	this->TestTrue(TEXT("WideStrncpyTestLenPlus1"),
+		WideBuffer[TestLen] == 0 && FCStringWide::Strcmp(WideTest, WideBuffer) == 0 && WideBuffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncpyTestLenPlus1"),
+		Utf8Buffer[TestLen] == 0 && FCStringUtf8::Strcmp(Utf8Test, Utf8Buffer) == 0 && Utf8Buffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncpyTestLenPlus1"),
+		AnsiBuffer[TestLen] == 0 && FCStringAnsi::Strcmp(AnsiTest, AnsiBuffer) == 0 && AnsiBuffer[TestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::Strncpy(WideBuffer, WideTest, TestLen);
+	FCStringUtf8::Strncpy(Utf8Buffer, Utf8Test, TestLen);
+	FCStringAnsi::Strncpy(AnsiBuffer, AnsiTest, TestLen);
+	this->TestTrue(TEXT("WideStrncpyTestLen"),
+		WideBuffer[TestLen - 1] == 0 && WideBuffer[TestLen] == '%' && FCStringWide::Strncmp(WideTest, WideBuffer, TestLen - 1) == 0 && WideBuffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncpyTestLen"),
+		Utf8Buffer[TestLen - 1] == 0 && Utf8Buffer[TestLen] == '%' && FCStringUtf8::Strncmp(Utf8Test, Utf8Buffer, TestLen - 1) == 0 && Utf8Buffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncpyTestLen"),
+		AnsiBuffer[TestLen - 1] == 0 && AnsiBuffer[TestLen] == '%' && FCStringAnsi::Strncmp(AnsiTest, AnsiBuffer, TestLen - 1) == 0 && AnsiBuffer[TestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::Strncpy(WideBuffer, WideTest, TestLen - 1);
+	FCStringUtf8::Strncpy(Utf8Buffer, Utf8Test, TestLen - 1);
+	FCStringAnsi::Strncpy(AnsiBuffer, AnsiTest, TestLen - 1);
+	this->TestTrue(TEXT("WideStrncpyTestLenMinus1"),
+		WideBuffer[TestLen - 2] == 0 && WideBuffer[TestLen - 1] == '%' && FCStringWide::Strncmp(WideTest, WideBuffer, TestLen - 2) == 0 && WideBuffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncpyTestLenMinus1"),
+		Utf8Buffer[TestLen - 2] == 0 && Utf8Buffer[TestLen - 1] == '%' && FCStringUtf8::Strncmp(Utf8Test, Utf8Buffer, TestLen - 2) == 0 && Utf8Buffer[TestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncpyTestLenMinus1"),
+		AnsiBuffer[TestLen - 2] == 0 && AnsiBuffer[TestLen - 1] == '%' && FCStringAnsi::Strncmp(AnsiTest, AnsiBuffer, TestLen - 2) == 0 && AnsiBuffer[TestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::Strncpy(WideBuffer, WideTest, 2);
+	FCStringUtf8::Strncpy(Utf8Buffer, Utf8Test, 2);
+	FCStringAnsi::Strncpy(AnsiBuffer, AnsiTest, 2);
+	this->TestTrue(TEXT("WideStrncpyTwoLen"),
+		WideBuffer[0] == WideTest[0] && WideBuffer[1] == 0 && WideBuffer[2] == '%' && WideBuffer[TestLen] == '%');
+	this->TestTrue(TEXT("Utf8StrncpyTwoLen"),
+		Utf8Buffer[0] == Utf8Test[0] && Utf8Buffer[1] == 0 && Utf8Buffer[2] == '%' && Utf8Buffer[TestLen] == '%');
+	this->TestTrue(TEXT("AnsiStrncpyTwoLen"),
+		AnsiBuffer[0] == AnsiTest[0] && AnsiBuffer[1] == 0 && AnsiBuffer[2] == '%' && AnsiBuffer[TestLen] == '%');
+
+	Reset();
+	FCStringWide::Strncpy(WideBuffer, WideTest, 1);
+	FCStringUtf8::Strncpy(Utf8Buffer, Utf8Test, 1);
+	FCStringAnsi::Strncpy(AnsiBuffer, AnsiTest, 1);
+	this->TestTrue(TEXT("WideStrncpyOneLen"),
+		WideBuffer[0] == 0 && WideBuffer[1] == '%' && WideBuffer[TestLen] == '%');
+	this->TestTrue(TEXT("Utf8StrncpyOneLen"),
+		Utf8Buffer[0] == 0 && Utf8Buffer[1] == '%' && Utf8Buffer[TestLen] == '%');
+	this->TestTrue(TEXT("AnsiStrncpyOneLen"),
+		AnsiBuffer[0] == 0 && AnsiBuffer[1] == '%' && AnsiBuffer[TestLen] == '%');
+
+	// ZeroLen Strncpy is undefined
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCStringStrcatTest, "System.Core.Misc.CString.Strcat", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FCStringStrcatTest::RunTest(const FString& Parameters)
+{
+	constexpr int32 BufferLen = 32;
+	WIDECHAR WideBuffer[BufferLen];
+	UTF8CHAR Utf8Buffer[BufferLen];
+	ANSICHAR AnsiBuffer[BufferLen];
+
+	const WIDECHAR* WidePrefix = WIDETEXT("ABCD");
+	const UTF8CHAR* Utf8Prefix = UTF8TEXT("ABCD");
+	const ANSICHAR* AnsiPrefix = "ABCD";
+	const WIDECHAR* WideTest = WIDETEXT("12345");
+	const UTF8CHAR* Utf8Test = UTF8TEXT("12345");
+	const ANSICHAR* AnsiTest = "12345";
+	const WIDECHAR* WidePrefixPlusTest = WIDETEXT("ABCD12345");
+	const UTF8CHAR* Utf8PrefixPlusTest = UTF8TEXT("ABCD12345");
+	const ANSICHAR* AnsiPrefixPlusTest = "ABCD12345";
+	constexpr int32 PrefixLen = 4;
+	constexpr int32 TestLen = 5;
+	constexpr int32 PrefixPlusTestLen = 9;
+
+	auto Reset = [&WideBuffer, &Utf8Buffer, &AnsiBuffer, WidePrefix, Utf8Prefix, AnsiPrefix, BufferLen]()
+		{
+			int32 n = 0;
+			for (; n < PrefixLen+1; ++n)
+			{
+				WideBuffer[n] = WidePrefix[n];
+				Utf8Buffer[n] = Utf8Prefix[n];
+				AnsiBuffer[n] = AnsiPrefix[n];
+			}
+			for (; n < BufferLen; ++n)
+			{
+				WideBuffer[n] = '%';
+				Utf8Buffer[n] = UTF8CHAR('%'); 
+				AnsiBuffer[n] = '%';
+			}
+		};
+
+	Reset();
+	FCStringWide::Strcat(WideBuffer, WideTest);
+	FCStringUtf8::Strcat(Utf8Buffer, Utf8Test);
+	FCStringAnsi::Strcat(AnsiBuffer, AnsiTest);
+	this->TestTrue(TEXT("WideStrcat"),
+		WideBuffer[PrefixPlusTestLen] == 0 && FCStringWide::Strcmp(WidePrefixPlusTest, WideBuffer) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8Strcat"),
+		Utf8Buffer[PrefixPlusTestLen] == 0 && FCStringUtf8::Strcmp(Utf8PrefixPlusTest, Utf8Buffer) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrcat"),
+		AnsiBuffer[PrefixPlusTestLen] == 0 && FCStringAnsi::Strcmp(AnsiPrefixPlusTest, AnsiBuffer) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixPlusTestLen + 10, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixPlusTestLen + 10, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixPlusTestLen + 10, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestTestLenPlus10"),
+		WideBuffer[PrefixPlusTestLen] == 0 && FCStringWide::Strcmp(WidePrefixPlusTest, WideBuffer) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestTestLenPlus10"),
+		Utf8Buffer[PrefixPlusTestLen] == 0 && FCStringUtf8::Strcmp(Utf8PrefixPlusTest, Utf8Buffer) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestTestLenPlus10"),
+		AnsiBuffer[PrefixPlusTestLen] == 0 && FCStringAnsi::Strcmp(AnsiPrefixPlusTest, AnsiBuffer) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixPlusTestLen + 1, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixPlusTestLen + 1, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixPlusTestLen + 1, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestTestLenPlus1"),
+		WideBuffer[PrefixPlusTestLen] == 0 && FCStringWide::Strcmp(WidePrefixPlusTest, WideBuffer) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestTestLenPlus1"),
+		Utf8Buffer[PrefixPlusTestLen] == 0 && FCStringUtf8::Strcmp(Utf8PrefixPlusTest, Utf8Buffer) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestTestLenPlus1"),
+		AnsiBuffer[PrefixPlusTestLen] == 0 && FCStringAnsi::Strcmp(AnsiPrefixPlusTest, AnsiBuffer) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixPlusTestLen, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixPlusTestLen, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixPlusTestLen, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestTestLen"),
+		WideBuffer[PrefixPlusTestLen - 1] == 0 && WideBuffer[PrefixPlusTestLen] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixPlusTestLen - 1) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestTestLen"),
+		Utf8Buffer[PrefixPlusTestLen - 1] == 0 && Utf8Buffer[PrefixPlusTestLen] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixPlusTestLen - 1) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestTestLen"),
+		AnsiBuffer[PrefixPlusTestLen - 1] == 0 && AnsiBuffer[PrefixPlusTestLen] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixPlusTestLen - 1) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixPlusTestLen - 1, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixPlusTestLen - 1, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixPlusTestLen - 1, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestTestLenMinus1"),
+		WideBuffer[PrefixPlusTestLen - 2] == 0 && WideBuffer[PrefixPlusTestLen - 1] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixPlusTestLen - 2) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestTestLenMinus1"),
+		Utf8Buffer[PrefixPlusTestLen - 2] == 0 && Utf8Buffer[PrefixPlusTestLen - 1] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixPlusTestLen - 2) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestTestLenMinus1"),
+		AnsiBuffer[PrefixPlusTestLen - 2] == 0 && AnsiBuffer[PrefixPlusTestLen - 1] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixPlusTestLen - 2) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixLen + 2, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixLen + 2, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixLen + 2, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestTwoLen"),
+		WideBuffer[PrefixLen + 1] == 0 && WideBuffer[PrefixLen + 2] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixLen + 1) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestTwoLen"),
+		Utf8Buffer[PrefixLen + 1] == 0 && Utf8Buffer[PrefixLen + 2] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixLen + 1) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestTwoLen"),
+		AnsiBuffer[PrefixLen + 1] == 0 && AnsiBuffer[PrefixLen + 2] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixLen + 1) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixLen + 1, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixLen + 1, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixLen + 1, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestOneLen"),
+		WideBuffer[PrefixLen] == 0 && WideBuffer[PrefixLen + 1] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixLen) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestOneLen"),
+		Utf8Buffer[PrefixLen] == 0 && Utf8Buffer[PrefixLen + 1] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixLen) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestOneLen"),
+		AnsiBuffer[PrefixLen] == 0 && AnsiBuffer[PrefixLen + 1] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixLen) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateDest(WideBuffer, PrefixLen, WideTest);
+	FCStringUtf8::StrncatTruncateDest(Utf8Buffer, PrefixLen, Utf8Test);
+	FCStringAnsi::StrncatTruncateDest(AnsiBuffer, PrefixLen, AnsiTest);
+	this->TestTrue(TEXT("WideStrncatTruncateDestZeroLen"),
+		WideBuffer[PrefixLen] == 0 && WideBuffer[PrefixLen + 1] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixLen) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateDestZeroLen"),
+		Utf8Buffer[PrefixLen] == 0 && Utf8Buffer[PrefixLen + 1] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixLen) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateDestZeroLen"),
+		AnsiBuffer[PrefixLen] == 0 && AnsiBuffer[PrefixLen + 1] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixLen) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateSrc(WideBuffer, WideTest, TestLen + 10);
+	FCStringUtf8::StrncatTruncateSrc(Utf8Buffer, Utf8Test, TestLen + 10);
+	FCStringAnsi::StrncatTruncateSrc(AnsiBuffer, AnsiTest, TestLen + 10);
+	this->TestTrue(TEXT("WideStrncatTruncateSrcTestLenPlus10"),
+		WideBuffer[PrefixPlusTestLen] == 0 && FCStringWide::Strcmp(WidePrefixPlusTest, WideBuffer) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateSrcTestLenPlus10"),
+		Utf8Buffer[PrefixPlusTestLen] == 0 && FCStringUtf8::Strcmp(Utf8PrefixPlusTest, Utf8Buffer) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateSrcTestLenPlus10"),
+		AnsiBuffer[PrefixPlusTestLen] == 0 && FCStringAnsi::Strcmp(AnsiPrefixPlusTest, AnsiBuffer) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateSrc(WideBuffer, WideTest, TestLen);
+	FCStringUtf8::StrncatTruncateSrc(Utf8Buffer, Utf8Test, TestLen);
+	FCStringAnsi::StrncatTruncateSrc(AnsiBuffer, AnsiTest, TestLen);
+	this->TestTrue(TEXT("WideStrncatTruncateSrcTestLenPlus1"),
+		WideBuffer[PrefixPlusTestLen] == 0 && FCStringWide::Strcmp(WidePrefixPlusTest, WideBuffer) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateSrcTestLenPlus1"),
+		Utf8Buffer[PrefixPlusTestLen] == 0 && FCStringUtf8::Strcmp(Utf8PrefixPlusTest, Utf8Buffer) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateSrcTestLenPlus1"),
+		AnsiBuffer[PrefixPlusTestLen] == 0 && FCStringAnsi::Strcmp(AnsiPrefixPlusTest, AnsiBuffer) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateSrc(WideBuffer, WideTest, TestLen - 1);
+	FCStringUtf8::StrncatTruncateSrc(Utf8Buffer, Utf8Test, TestLen - 1);
+	FCStringAnsi::StrncatTruncateSrc(AnsiBuffer, AnsiTest, TestLen - 1);
+	this->TestTrue(TEXT("WideStrncatTruncateSrcTestLenMinus1"),
+		WideBuffer[PrefixPlusTestLen - 1] == 0 && WideBuffer[PrefixPlusTestLen] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixPlusTestLen - 1) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateSrcTestLenMinus1"),
+		Utf8Buffer[PrefixPlusTestLen - 1] == 0 && Utf8Buffer[PrefixPlusTestLen] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixPlusTestLen - 1) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateSrcTestLenMinus1"),
+		AnsiBuffer[PrefixPlusTestLen - 1] == 0 && AnsiBuffer[PrefixPlusTestLen] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixPlusTestLen - 1) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateSrc(WideBuffer, WideTest, TestLen - 2);
+	FCStringUtf8::StrncatTruncateSrc(Utf8Buffer, Utf8Test, TestLen - 2);
+	FCStringAnsi::StrncatTruncateSrc(AnsiBuffer, AnsiTest, TestLen - 2);
+	this->TestTrue(TEXT("WideStrncatTruncateSrcTestLenMinus2"),
+		WideBuffer[PrefixPlusTestLen - 2] == 0 && WideBuffer[PrefixPlusTestLen - 1] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixPlusTestLen - 2) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateSrcTestLenMinus2"),
+		Utf8Buffer[PrefixPlusTestLen - 2] == 0 && Utf8Buffer[PrefixPlusTestLen - 1] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixPlusTestLen - 2) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateSrcTestLenMinus2"),
+		AnsiBuffer[PrefixPlusTestLen - 2] == 0 && AnsiBuffer[PrefixPlusTestLen - 1] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixPlusTestLen - 2) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateSrc(WideBuffer, WideTest, 1);
+	FCStringUtf8::StrncatTruncateSrc(Utf8Buffer, Utf8Test, 1);
+	FCStringAnsi::StrncatTruncateSrc(AnsiBuffer, AnsiTest, 1);
+	this->TestTrue(TEXT("WideStrncatTruncateSrcOneLen"),
+		WideBuffer[PrefixLen + 1] == 0 && WideBuffer[PrefixLen + 2] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixLen + 1) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateSrcOneLen"),
+		Utf8Buffer[PrefixLen + 1] == 0 && Utf8Buffer[PrefixLen + 2] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixLen + 1) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateSrcOneLen"),
+		AnsiBuffer[PrefixLen + 1] == 0 && AnsiBuffer[PrefixLen + 2] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixLen + 1) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	Reset();
+	FCStringWide::StrncatTruncateSrc(WideBuffer, WideTest, 0);
+	FCStringUtf8::StrncatTruncateSrc(Utf8Buffer, Utf8Test, 0);
+	FCStringAnsi::StrncatTruncateSrc(AnsiBuffer, AnsiTest, 0);
+	this->TestTrue(TEXT("WideStrncatTruncateSrcZeroLen"),
+		WideBuffer[PrefixLen] == 0 && WideBuffer[PrefixLen + 1] == '%' && FCStringWide::Strncmp(WidePrefixPlusTest, WideBuffer, PrefixLen) == 0 && WideBuffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("Utf8StrncatTruncateSrcZeroLen"),
+		Utf8Buffer[PrefixLen] == 0 && Utf8Buffer[PrefixLen + 1] == '%' && FCStringUtf8::Strncmp(Utf8PrefixPlusTest, Utf8Buffer, PrefixLen) == 0 && Utf8Buffer[PrefixPlusTestLen + 1] == '%');
+	this->TestTrue(TEXT("AnsiStrncatTruncateSrcZeroLen"),
+		AnsiBuffer[PrefixLen] == 0 && AnsiBuffer[PrefixLen + 1] == '%' && FCStringAnsi::Strncmp(AnsiPrefixPlusTest, AnsiBuffer, PrefixLen) == 0 && AnsiBuffer[PrefixPlusTestLen + 1] == '%');
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

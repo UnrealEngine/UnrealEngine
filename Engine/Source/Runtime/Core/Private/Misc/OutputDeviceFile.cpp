@@ -494,7 +494,7 @@ bool FOutputDeviceFile::CreateWriter(uint32 MaxAttempts)
 			// Continue to increment indices until a valid filename is found
 			FinalFilename = FilenamePart + FString::FromInt(FileIndex++) + ExtensionPart;
 			CreateBackupCopy(*FinalFilename);
-			FCString::Strcpy(Filename, UE_ARRAY_COUNT(Filename), *FinalFilename);
+			FCString::Strncpy(Filename, *FinalFilename, UE_ARRAY_COUNT(Filename));
 			Ar = IFileManager::Get().CreateFileWriter(*FinalFilename, WriteFlags);
 		} while (!Ar && FileIndex < MaxAttempts);
 	}

@@ -31,7 +31,7 @@
 		const int AllocatorNameBufferSize = 256;
 		char AllocatorNameBuffer[AllocatorNameBufferSize] = "epicgames.";
 		const int Len = FCStringAnsi::Strlen(AllocatorNameBuffer);
-		FCStringAnsi::Strcpy(AllocatorNameBuffer + Len, AllocatorNameBufferSize - Len, TCHAR_TO_ANSI(AllocatorName));
+		FCStringAnsi::Strncpy(AllocatorNameBuffer + Len, TCHAR_TO_ANSI(AllocatorName), AllocatorNameBufferSize - Len);
 		return AHeapProfileRegisterHeap(AHeapInfoCreate(AllocatorNameBuffer));
 	}
 #endif

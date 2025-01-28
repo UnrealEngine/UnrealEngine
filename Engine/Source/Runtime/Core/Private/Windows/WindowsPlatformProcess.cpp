@@ -76,7 +76,7 @@ namespace WindowsPlatformProcess
 
 		TCHAR MutexName[MAX_SPRINTF] = TEXT("");
 
-		FCString::Strcpy(MutexName, MAX_SPRINTF, TEXT("UnrealEngine4"));
+		FCString::Strncpy(MutexName, TEXT("UnrealEngine4"), MAX_SPRINTF);
 
 		GNamedMutex = CreateMutex(NULL, true, MutexName);
 

@@ -28,7 +28,7 @@ class FIOSCommandLineHelper
 				// handle the easy - case, just use the saved command line part as the start, in case it
 				// started with a ?
 				FString CombinedCommandLine = GSavedCommandLine + CommandLine;
-				FCString::Strcpy(CommandLine, CMD_LINE_MAX, *CombinedCommandLine);
+				FCString::Strncpy(CommandLine, *CombinedCommandLine, CMD_LINE_MAX);
 			}
 			else
 			{
@@ -37,16 +37,16 @@ class FIOSCommandLineHelper
 				if (Space == NULL)
 				{
 					// if there is only one token (no spaces), just append us after it
-					FCString::Strcat(CommandLine, CMD_LINE_MAX, *GSavedCommandLine);
+					FCString::StrncatTruncateDest(CommandLine, CMD_LINE_MAX, *GSavedCommandLine);
 				}
 				else
 				{
 					// save off what's after the space (include the space for pasting later)
 					FString AfterSpace(Space);
 					// copy the save part where the space was
-					FCString::Strcpy(Space, CMD_LINE_MAX - (Space - CommandLine), *GSavedCommandLine);
+					FCString::Strncpy(Space, *GSavedCommandLine, CMD_LINE_MAX - (Space - CommandLine));
 					// now put back the 2nd and so on token
-					FCString::Strcat(CommandLine, CMD_LINE_MAX, *AfterSpace);
+					FCString::StrncatTruncateDest(CommandLine, CMD_LINE_MAX, *AfterSpace);
 				}
 			}
 		}

@@ -281,7 +281,7 @@ const char* FTextureProfiler::GetTextureNameString(FName TextureName)
 			const auto ConvertedTextureNameString = StringCast<ANSICHAR>(NewTextureNameString);
 			int Length = ConvertedTextureNameString.Length();
 			TextureNameString = new char[Length + 1];
-			FCStringAnsi::Strcpy(const_cast<char*>(TextureNameString), Length + 1, ConvertedTextureNameString.Get());
+			FCStringAnsi::Strncpy(const_cast<char*>(TextureNameString), ConvertedTextureNameString.Get(), Length + 1);
 		}
 		else
 		{
@@ -289,7 +289,7 @@ const char* FTextureProfiler::GetTextureNameString(FName TextureName)
 			TextureName.GetPlainANSIString(NewTextureNameString);
 			int Length = FCStringAnsi::Strlen(NewTextureNameString);
 			TextureNameString = new char[Length + 1];
-			FCStringAnsi::Strcpy(const_cast<char*>(TextureNameString), Length + 1, NewTextureNameString);
+			FCStringAnsi::Strncpy(const_cast<char*>(TextureNameString), NewTextureNameString, Length + 1);
 		}
 	}
 

@@ -442,7 +442,7 @@ namespace AsyncCompilationHelpers
 			for (int32 Index = 2; Index < FStackData::MaxDepth && StackData->Backtrace[Index]; ++Index)
 			{
 				FPlatformStackWalk::ProgramCounterToHumanReadableString(Index, StackData->Backtrace[Index], HumanReadableString, HumanReadableStringSize);
-				FCStringAnsi::Strncat(HumanReadableString, LINE_TERMINATOR_ANSI, HumanReadableStringSize);
+				FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, LINE_TERMINATOR_ANSI);
 			}
 
 			TotalCount += StackData->Count;

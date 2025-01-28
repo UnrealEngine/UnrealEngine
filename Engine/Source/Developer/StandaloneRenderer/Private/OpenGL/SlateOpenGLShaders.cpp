@@ -128,10 +128,10 @@ void FSlateOpenGLShader::CompileShader( const FString& Filename, GLenum ShaderTy
 	ANSICHAR* Chars[2] = {0};
 	
 	Chars[0] = new ANSICHAR[Header.Len()+1];
-	FCStringAnsi::Strcpy(Chars[0], Header.Len() + 1, TCHAR_TO_ANSI(*Header));
+	FCStringAnsi::Strncpy(Chars[0], TCHAR_TO_ANSI(*Header), Header.Len() + 1);
 	
 	Chars[1] = new ANSICHAR[Source.Len()+1];
-	FCStringAnsi::Strcpy(Chars[1], Source.Len() + 1, TCHAR_TO_ANSI(*Source));
+	FCStringAnsi::Strncpy(Chars[1], TCHAR_TO_ANSI(*Source), Source.Len() + 1);
 
 	// give opengl the source code for the shader
 	glShaderSource( ShaderID, 2, (const ANSICHAR**)Chars, NULL );

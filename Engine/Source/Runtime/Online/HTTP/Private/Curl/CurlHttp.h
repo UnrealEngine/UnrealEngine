@@ -98,7 +98,7 @@ namespace
 			Copy = reinterpret_cast<char*>(FMemory::Malloc(StrLen + 1));
 			if (Copy)
 			{
-				FCStringAnsi::Strcpy(Copy, StrLen, ZeroTerminatedString);
+				FCStringAnsi::Strncpy(Copy, ZeroTerminatedString, StrLen + 1);
 				check(FCStringAnsi::Strcmp(Copy, ZeroTerminatedString) == 0);
 			}
 		}

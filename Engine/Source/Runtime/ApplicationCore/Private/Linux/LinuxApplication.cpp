@@ -1970,7 +1970,7 @@ bool FLinuxApplication::IsMouseAttached() const
 	int rc;
 	char Mouse[64] = "/sys/class/input/mouse0";
 	int MouseIdx = strlen(Mouse) - 1;
-	FCStringAnsi::Strncat(Mouse, "/device/name", sizeof(Mouse) - 1);
+	FCStringAnsi::StrncatTruncateDest(Mouse, UE_ARRAY_COUNT(Mouse), "/device/name");
 
 	for (int i=0; i<9; i++)
 	{

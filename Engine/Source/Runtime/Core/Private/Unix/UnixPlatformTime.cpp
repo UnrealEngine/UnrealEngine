@@ -243,7 +243,7 @@ uint64 FUnixTime::CallsPerSecondBenchmark(clockid_t BenchClockId, const char * B
 	if (clock_gettime(BenchClockId, &ts) == -1)
 	{
 		FCStringAnsi::Snprintf(Buffer, sizeof(Buffer), "Clock_id %d (%s) is not supported on this system, clock_gettime() fails.\n", BenchClockId, BenchClockIdName);
-		FCStringAnsi::Strncat(CalibrationLog, Buffer, sizeof(CalibrationLog));
+		FCStringAnsi::StrncatTruncateDest(CalibrationLog, sizeof(CalibrationLog), Buffer);
 		return 0;	// unsupported clock id either
 	}
 
@@ -264,7 +264,7 @@ uint64 FUnixTime::CallsPerSecondBenchmark(clockid_t BenchClockId, const char * B
 		if (NewEndTimeStamp < EndTimeStamp)
 		{
 			FCStringAnsi::Snprintf(Buffer, sizeof(Buffer), "Clock_id %d (%s) is unusable, can go backwards.\n", BenchClockId, BenchClockIdName);
-			FCStringAnsi::Strncat(CalibrationLog, Buffer, sizeof(CalibrationLog));
+			FCStringAnsi::StrncatTruncateDest(CalibrationLog, sizeof(CalibrationLog), Buffer);
 			return 0;
 		}
 		else if (NewEndTimeStamp == EndTimeStamp)
@@ -275,7 +275,7 @@ uint64 FUnixTime::CallsPerSecondBenchmark(clockid_t BenchClockId, const char * B
 			if (NumZeroDeltas > kHardLimitOnZeroDeltas)
 			{
 				FCStringAnsi::Snprintf(Buffer, sizeof(Buffer), "Clock_id %d (%s) is unusable, too many (%llu) zero deltas.\n", BenchClockId, BenchClockIdName, NumZeroDeltas);
-				FCStringAnsi::Strncat(CalibrationLog, Buffer, sizeof(CalibrationLog));
+				FCStringAnsi::StrncatTruncateDest(CalibrationLog, sizeof(CalibrationLog), Buffer);
 				return 0;
 			}
 		}
@@ -297,7 +297,7 @@ uint64 FUnixTime::CallsPerSecondBenchmark(clockid_t BenchClockId, const char * B
 	FCStringAnsi::Snprintf(Buffer, sizeof(Buffer), (" - %s (id=%d) can sustain %llu (%lluK, %lluM) calls per second %s.\n"), BenchClockIdName, BenchClockId,
 		RealNumCalls, (RealNumCalls + 500) / 1000, (RealNumCalls + 500000) / 1000000,
 		NumZeroDeltas ? ZeroDeltasBuf : "without zero deltas");
-	FCStringAnsi::Strncat(CalibrationLog, Buffer, sizeof(CalibrationLog));
+	FCStringAnsi::StrncatTruncateDest(CalibrationLog, sizeof(CalibrationLog), Buffer);
 
 	// if clock had zero deltas, we don't want it
 	if (NumZeroDeltas)
@@ -362,13 +362,13 @@ int FUnixTime::CalibrateAndSelectClock()
 
 		FCStringAnsi::Snprintf(Buffer, sizeof(Buffer), "Selected clock_id %d (%s) since it is the fastest support clock without zero deltas.\n",
 			Clocks[ChosenClock].Id, Clocks[ChosenClock].Desc);
-		FCStringAnsi::Strncat(CalibrationLog, Buffer, sizeof(CalibrationLog));
+		FCStringAnsi::StrncatTruncateDest(CalibrationLog, sizeof(CalibrationLog), Buffer);
 
 		// Warn if our current clock source cannot be called at least 1M times a second (<30k a frame) as this may affect tight loops
 		if (ChosenClock != 0 && Clocks[ChosenClock].Rate < 1000000)
 		{
 			FCStringAnsi::Snprintf(Buffer, sizeof(Buffer), "The clock source is too slow on this machine, performance may be affected.\n");
-			FCStringAnsi::Strncat(CalibrationLog, Buffer, sizeof(CalibrationLog));
+			FCStringAnsi::StrncatTruncateDest(CalibrationLog, sizeof(CalibrationLog), Buffer);
 		}
 
 		return Clocks[ChosenClock].Id;

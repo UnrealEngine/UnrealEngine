@@ -124,7 +124,7 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 
 void FCommandLine::Append(const TCHAR* AppendString)
 {
-	FCString::Strncat( CmdLine, AppendString, UE_ARRAY_COUNT(CmdLine) );
+	FCString::StrncatTruncateDest( CmdLine, UE_ARRAY_COUNT(CmdLine), AppendString );
 	CmdLineVersion++;
 	// If configured as part of the build, strip out any unapproved args
 	ApplyCommandLineAllowList();

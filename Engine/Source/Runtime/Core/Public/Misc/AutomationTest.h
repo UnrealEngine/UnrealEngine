@@ -66,7 +66,7 @@ class FTextFilterExpressionEvaluator;
 	{																										\
 		/* This is a rare failure that can occur in some circumstances */									\
 		FProgramCounterSymbolInfo& Info = VariableName.Emplace_GetRef();									\
-		TCString<ANSICHAR>::Strcpy(Info.Filename, FProgramCounterSymbolInfo::MAX_NAME_LENGTH, "Unknown");	\
+		TCString<ANSICHAR>::Strncpy(Info.Filename, "Unknown", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);	\
 		Info.LineNumber = 1;																				\
 	}
 
@@ -3702,7 +3702,7 @@ private:
 		LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 		TArray<FProgramCounterSymbolInfo> Stack;
 		FProgramCounterSymbolInfo First;
-		TCString<ANSICHAR>::Strcpy(First.Filename, FProgramCounterSymbolInfo::MAX_NAME_LENGTH, "Unknown");
+		TCString<ANSICHAR>::Strncpy(First.Filename, "Unknown", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
 		First.LineNumber = 0;
 		Stack.Add(First);
 

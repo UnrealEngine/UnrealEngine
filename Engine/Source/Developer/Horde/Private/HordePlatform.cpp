@@ -66,7 +66,7 @@ bool FHordePlatform::GetEnvironmentVariable(const char* Name, char* Buffer, size
 	char* Value = getenv(Name);
 	if (Value != nullptr)
 	{
-		FCStringAnsi::Strcpy(Buffer, BufferLen, Value);
+		FCStringAnsi::Strncpy(Buffer, Value, BufferLen);
 		return true;
 	}
 	return false;

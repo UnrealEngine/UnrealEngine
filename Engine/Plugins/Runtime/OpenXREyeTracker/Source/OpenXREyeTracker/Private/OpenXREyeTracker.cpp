@@ -93,8 +93,8 @@ void FOpenXREyeTracker::AttachActionSets(TSet<XrActionSet>& OutActionSets)
 		XrActionSetCreateInfo Info;
 		Info.type = XR_TYPE_ACTION_SET_CREATE_INFO;
 		Info.next = nullptr;
-		FCStringAnsi::Strcpy(Info.actionSetName, XR_MAX_ACTION_SET_NAME_SIZE, "openxreyetrackeractionset");
-		FCStringAnsi::Strcpy(Info.localizedActionSetName, XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE, "OpenXR Eye Tracker Action Set");
+		FCStringAnsi::Strncpy(Info.actionSetName, "openxreyetrackeractionset", XR_MAX_ACTION_SET_NAME_SIZE);
+		FCStringAnsi::Strncpy(Info.localizedActionSetName, "OpenXR Eye Tracker Action Set", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE);
 		Info.priority = 0;
 		XR_ENSURE(xrCreateActionSet(Instance, &Info, &EyeTrackerActionSet));
 	}
@@ -106,8 +106,8 @@ void FOpenXREyeTracker::AttachActionSets(TSet<XrActionSet>& OutActionSets)
 		Info.next = nullptr;
 		Info.countSubactionPaths = 0;
 		Info.subactionPaths = nullptr;
-		FCStringAnsi::Strcpy(Info.actionName, XR_MAX_ACTION_NAME_SIZE, "openxreyetrackeraction");
-		FCStringAnsi::Strcpy(Info.localizedActionName, XR_MAX_LOCALIZED_ACTION_NAME_SIZE, "OpenXR Eye Tracker Action");
+		FCStringAnsi::Strncpy(Info.actionName, "openxreyetrackeraction", XR_MAX_ACTION_NAME_SIZE);
+		FCStringAnsi::Strncpy(Info.localizedActionName, "OpenXR Eye Tracker Action", XR_MAX_LOCALIZED_ACTION_NAME_SIZE);
 		Info.actionType = XR_ACTION_TYPE_POSE_INPUT;
 		XR_ENSURE(xrCreateAction(EyeTrackerActionSet, &Info, &EyeTrackerAction));
 	}

@@ -552,7 +552,7 @@ private:
 				TArray<ANSICHAR> AnsiString;
 				AnsiString.SetNumZeroed(Name.Len() + 1);
 				ANSICHAR* Dest = &AnsiString[0];
-				FCStringAnsi::Strcpy(Dest, Name.Len() + 1, TCHAR_TO_ANSI(*Name));
+				FCStringAnsi::Strncpy(Dest, TCHAR_TO_ANSI(*Name), Name.Len() + 1);
 
 				AllocatedAnsiStrings.Add(MakeUnique<TArray<ANSICHAR>>(AnsiString));
 				CharName = &(*AllocatedAnsiStrings.Last())[0];

@@ -356,28 +356,28 @@ bool FAndroidPlatformStackWalk::SymbolInfoToHumanReadableString(const FProgramCo
 		// Start with address
 		ANSICHAR PCAddress[MAX_TEMP_SPRINTF] = { 0 };
 		FCStringAnsi::Snprintf(PCAddress, MAX_TEMP_SPRINTF, "0x%016llX ", SymbolInfo.ProgramCounter);
-		FCStringAnsi::Strncat(StackLine, PCAddress, MAX_SPRINTF);
+		FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, PCAddress);
 
 		// Module if it's present
 		const bool bHasValidModuleName = FCStringAnsi::Strlen(StrippedModuleName) > 0;
 		if (bHasValidModuleName)
 		{
-			FCStringAnsi::Strncat(StackLine, StrippedModuleName, MAX_SPRINTF);
+			FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, StrippedModuleName);
 		}
 
 		FCStringAnsi::Snprintf(PCAddress, MAX_TEMP_SPRINTF, "(0x%016llX)", SymbolInfo.OffsetInModule);
-		FCStringAnsi::Strncat(StackLine, PCAddress, MAX_SPRINTF);
-		FCStringAnsi::Strncat(StackLine, "!", MAX_SPRINTF);
+		FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, PCAddress);
+		FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, "!");
 
 		// Function if it's available, unknown if it's not
 		const bool bHasValidFunctionName = FCStringAnsi::Strlen(SymbolInfo.FunctionName) > 0;
 		if (bHasValidFunctionName)
 		{
-			FCStringAnsi::Strncat(StackLine, SymbolInfo.FunctionName, MAX_SPRINTF);
+			FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, SymbolInfo.FunctionName);
 		}
 		else
 		{
-			FCStringAnsi::Strncat(StackLine, "UnknownFunction", MAX_SPRINTF);
+			FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, "UnknownFunction");
 		}
 
 		// file info
@@ -386,15 +386,15 @@ bool FAndroidPlatformStackWalk::SymbolInfoToHumanReadableString(const FProgramCo
 		{
 			ANSICHAR FilenameAndLineNumber[MAX_TEMP_SPRINTF] = { 0 };
 			FCStringAnsi::Snprintf(FilenameAndLineNumber, MAX_TEMP_SPRINTF, " [%s:%i]", SymbolInfo.Filename, SymbolInfo.LineNumber);
-			FCStringAnsi::Strncat(StackLine, FilenameAndLineNumber, MAX_SPRINTF);
+			FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, FilenameAndLineNumber);
 		}
 		else
 		{
-			FCStringAnsi::Strncat(StackLine, " []", MAX_SPRINTF);
+			FCStringAnsi::StrncatTruncateDest(StackLine, MAX_SPRINTF, " []");
 		}
 
 		// Append the stack line.
-		FCStringAnsi::Strncat(HumanReadableString, StackLine, HumanReadableStringSize);
+		FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, StackLine);
 
 		// Return true, if we have a valid function name.
 		return bHasValidFunctionName;

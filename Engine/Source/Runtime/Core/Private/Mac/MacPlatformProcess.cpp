@@ -1042,8 +1042,8 @@ const TCHAR* FMacPlatformProcess::BaseDir()
 			}
 #endif
 
-			FCString::Strcpy(Result, MAC_MAX_PATH, *FString(BasePath));
-			FCString::Strcat(Result, TEXT("/"));
+			FCString::Strncpy(Result, *FString(BasePath), MAC_MAX_PATH);
+			FCString::StrncatTruncateDest(Result, MAC_MAX_PATH, TEXT("/"));
 		}
 	}
 	return Result;
