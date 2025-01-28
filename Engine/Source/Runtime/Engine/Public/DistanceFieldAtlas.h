@@ -22,6 +22,7 @@
 #include "MeshUtilities.h"
 #endif
 
+struct FAppendToClassSchemaContext;
 struct FAssetCompileData;
 class FAsyncCompilationNotification;
 class FDistanceFieldVolumeData;
@@ -440,7 +441,16 @@ private:
 /** Global build queue. */
 extern ENGINE_API FDistanceFieldAsyncQueue* GDistanceFieldAsyncQueue;
 
+#if WITH_EDITOR
+/**
+ * IncrementalCook: Any UClass that serializes cooked data with data loaded from DDC with key created from
+ * BuildDistanceFieldDerivedDataKey must add the version numbers for that calculation to their ClassSchema,
+ * to invalidate their cooked data when those constants change. This function handles that appending.
+ */
+extern ENGINE_API void AppendDistanceFieldConstantsToClassSchema(FAppendToClassSchemaContext& Context);
+
 extern ENGINE_API FString BuildDistanceFieldDerivedDataKey(const FString& InMeshKey);
+#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
 #include "CoreMinimal.h"

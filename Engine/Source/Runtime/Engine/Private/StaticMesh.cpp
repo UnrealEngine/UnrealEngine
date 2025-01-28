@@ -7066,6 +7066,12 @@ void UStaticMesh::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstru
 	OutConstructClasses.Add(FTopLevelAssetPath(UStaticMeshDescriptionBulkData::StaticClass()));
 	OutConstructClasses.Add(FTopLevelAssetPath(TEXT("/Script/NavigationSystem.NavCollision")));
 }
+void UStaticMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	AppendMeshCardConstantsToClassSchema(Context);
+	AppendDistanceFieldConstantsToClassSchema(Context);
+}
 #endif
 
 void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)

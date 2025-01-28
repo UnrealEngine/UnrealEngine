@@ -12,6 +12,7 @@
 
 class FAsyncCompilationNotification;
 class UStaticMesh;
+struct FAppendToClassSchemaContext;
 struct FSignedDistanceFieldBuildSectionData;
 
 class FLumenCardBuildData
@@ -318,9 +319,17 @@ private:
 /** Global build queue. */
 extern ENGINE_API FCardRepresentationAsyncQueue* GCardRepresentationAsyncQueue;
 
-extern ENGINE_API FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey);
+#if WITH_EDITORONLY_DATA
+/**
+ * IncrementalCook: Any UClass that uses data created by BeginCacheMeshCardRepresentation must add the version
+ * numbers for that calculation to their ClassSchema, to invalidate their cooked data when those constants change.
+ * This function handles that appending.
+ */
+extern ENGINE_API void AppendMeshCardConstantsToClassSchema(FAppendToClassSchemaContext& Context);
 
+extern ENGINE_API FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey);
 extern ENGINE_API void BeginCacheMeshCardRepresentation(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMeshAsset, class FStaticMeshRenderData& RenderData, const FString& DistanceFieldKey, FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData);
+#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "AssetCompilingManager.h"

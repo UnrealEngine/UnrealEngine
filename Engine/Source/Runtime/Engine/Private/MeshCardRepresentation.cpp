@@ -98,10 +98,23 @@ int32 MeshCardRepresentation::GetDebugSurfelDirection()
 
 FCardRepresentationAsyncQueue* GCardRepresentationAsyncQueue = NULL;
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 
 // DDC key for card representation data, must be changed when modifying the generation code or data format
 #define CARDREPRESENTATION_DERIVEDDATA_VER TEXT("59BE661D-D92C-4158-B14D-3C384D5F5FEF")
+
+void AppendMeshCardConstantsToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	const float MinDensity = MeshCardRepresentation::GetMinDensity();
+	const float NormalTreshold = MeshCardRepresentation::GetNormalTreshold();
+	uint8 DebugMode = MeshCardRepresentation::IsDebugMode() ? 1 : 0;
+	FStringView VersionString(CARDREPRESENTATION_DERIVEDDATA_VER);
+
+	Context.Update(&MinDensity, sizeof(MinDensity));
+	Context.Update(&NormalTreshold, sizeof(NormalTreshold));
+	Context.Update(&DebugMode, sizeof(DebugMode));
+	Context.Update(VersionString.GetData(), VersionString.Len() * sizeof(VersionString[0]));
+}
 
 FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey, int32 MaxLumenMeshCards)
 {
@@ -116,10 +129,6 @@ FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey, int32 Ma
 			MinDensity, NormalTreshold, MaxLumenMeshCards),
 		TEXT(""));
 }
-
-#endif
-
-#if WITH_EDITORONLY_DATA
 
 extern void BuildSignedDistanceFieldBuildSectionData(UStaticMesh* Mesh, uint32 LODIndex, TArray<FSignedDistanceFieldBuildSectionData>& OutData);
 

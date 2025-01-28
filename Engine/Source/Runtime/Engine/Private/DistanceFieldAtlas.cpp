@@ -130,6 +130,20 @@ FDistanceFieldAsyncQueue* GDistanceFieldAsyncQueue = NULL;
 // DDC key for distance field data, must be changed when modifying the generation code or data format
 #define DISTANCEFIELD_DERIVEDDATA_VER TEXT("9137A53B-09F6-4C2F-86E1-29FE6834D74B")
 
+void AppendDistanceFieldConstantsToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	IConsoleManager& CM = IConsoleManager::Get();
+	const int32 PerMeshMax
+		= CM.FindTConsoleVariableDataInt(TEXT("r.DistanceFields.MaxPerMeshResolution"))->GetValueOnAnyThread();
+	const float VoxelDensity
+		= CM.FindTConsoleVariableDataFloat(TEXT("r.DistanceFields.DefaultVoxelDensity"))->GetValueOnAnyThread();
+	FStringView VersionString(DISTANCEFIELD_DERIVEDDATA_VER);
+
+	Context.Update(&PerMeshMax, sizeof(PerMeshMax));
+	Context.Update(&VoxelDensity, sizeof(VoxelDensity));
+	Context.Update(VersionString.GetData(), VersionString.Len() * sizeof(VersionString[0]));
+}
+
 FString BuildDistanceFieldDerivedDataKey(const FString& InMeshKey)
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DistanceFields.MaxPerMeshResolution"));
