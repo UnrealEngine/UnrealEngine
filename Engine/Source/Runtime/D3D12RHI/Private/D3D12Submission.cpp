@@ -818,6 +818,9 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 				DispatchNum = Index;
 			}
 
+			INC_DWORD_STAT(STAT_D3D12ExecutedCommandListBatches);
+			INC_DWORD_STAT_BY(STAT_D3D12ExecutedCommandLists, DispatchNum);
+
 			Queue.ExecuteCommandLists(
 				MakeArrayView<ID3D12CommandList*>(&D3DCommandLists[Offset], DispatchNum)
 #if ENABLE_RESIDENCY_MANAGEMENT
