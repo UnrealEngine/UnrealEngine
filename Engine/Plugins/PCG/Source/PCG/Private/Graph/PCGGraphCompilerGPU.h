@@ -73,6 +73,12 @@ private:
 		TArray<FPCGGraphTask>& InOutCompiledTasks,
 		const FOriginalToVirtualPin& InOriginalToVirtualPin);
 
+	/** Collates data for the compute graph which is statically known. */
+	static void BuildComputeGraphStaticData(
+		const TArray<FPCGGraphTask>& InCompiledTasks,
+		const TSet<FPCGTaskId>& InCollapsedTasks,
+		UPCGComputeGraph* InOutComputeGraph);
+
 	/** Creates and configures all data interfaces for the graph. */
 	static void CreateDataInterfaces(
 		FPCGGPUCompilationContext& InOutContext,

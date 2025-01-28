@@ -119,9 +119,9 @@ namespace PCGComputeHelpers
 		return bBufferTooLarge;
 	}
 
-	bool ComputeDataDescription(const UPCGData* InData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription)
+	bool ComputeDataDescription(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription)
 	{
-		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InTaggedData.Data))
 		{
 			if (!Proxy->GetDescription(OutDescription))
 			{
@@ -149,7 +149,7 @@ namespace PCGComputeHelpers
 		}
 		else
 		{
-			OutDescription = FPCGDataDesc(InData, InBinding);
+			OutDescription = FPCGDataDesc(InTaggedData, InBinding);
 		}
 
 		return true;

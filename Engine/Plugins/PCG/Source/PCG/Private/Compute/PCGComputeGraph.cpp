@@ -224,6 +224,17 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 					*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.Type)).ToString(),
 					UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys);
 			}
+
+			UE_LOG(LogPCG, Display, TEXT("\t\t\tTags (%d)"), DataDesc.TagStringKeys.Num());
+
+			FString TagStringKeys;
+			for (int32 TagStringKey : DataDesc.TagStringKeys)
+			{
+				TagStringKeys += TEXT(", ");
+				TagStringKeys += FString::Format(TEXT("{0}"), { TagStringKey });
+			}
+
+			UE_LOG(LogPCG, Display, TEXT("\t\t\tTag String Keys%s"), *TagStringKeys);
 		}
 	};
 

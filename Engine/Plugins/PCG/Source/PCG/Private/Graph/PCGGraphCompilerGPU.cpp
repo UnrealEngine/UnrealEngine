@@ -515,6 +515,8 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 
 		FPinToDataInterface OutputPinDataInterfaces;
 
+		BuildComputeGraphStaticData(InOutCompiledTasks, InCollapsedTasks, ComputeGraph);
+
 		CreateDataInterfaces(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, ComputeGraph, OutputPinDataInterfaces);
 
 		CompileComputeGraph(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, OutputPinDataInterfaces, ComputeGraph);
@@ -545,6 +547,36 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 
 		// Compile shader resources and create render proxies.
 		ComputeGraph->UpdateResources();
+	}
+}
+
+void FPCGGraphCompilerGPU::BuildComputeGraphStaticData(
+	const TArray<FPCGGraphTask>& InCompiledTasks,
+	const TSet<FPCGTaskId>& InCollapsedTasks,
+	UPCGComputeGraph* InOutComputeGraph)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::BuildComputeGraphStaticData);
+
+	for (FPCGTaskId TaskId : InCollapsedTasks)
+	{
+		// TODO: The kernel being used here is a duplicate of the actual kernel that will be created during compute graph creation.
+		// This is okay for now because the functions just pass through data from the Settings at the moment, which doesn't require a fully initialized kernel.
+		const UPCGComputeKernel* Kernel = InCompiledTasks[TaskId].Kernel;
+
+		if (ensure(Kernel))
+		{
+			// Record attributes.
+			TArray<FPCGKernelAttributeKey> AttributeKeys;
+			Kernel->GetKernelAttributeKeys(AttributeKeys);
+
+			for (const FPCGKernelAttributeKey& Key : AttributeKeys)
+			{
+				InOutComputeGraph->StaticAttributeTable.AttributeTable.AddUnique(Key);
+			}
+
+			// Record strings.
+			Kernel->AddStaticCreatedStrings(InOutComputeGraph->StringTable);
+		}
 	}
 }
 
@@ -645,46 +677,9 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 	// Create DIs for output pins (either output pins within this compute graph or outside).
 	for (FPCGTaskId TaskId : InCollapsedTasks)
 	{
-		const UPCGComputeKernel* ProducerKernel = InCompiledTasks[TaskId].Kernel;
-		const UPCGSettings* Settings = InCompiledTasks[TaskId].Node ? InCompiledTasks[TaskId].Node->GetSettings() : nullptr;
-
 		// Create DIs for all output pins regardless of outbound connections, because the kernels currently need their outputs to be bound to valid resources.
-		if (Settings && ProducerKernel)
+		if (const UPCGSettings* Settings = InCompiledTasks[TaskId].Node ? InCompiledTasks[TaskId].Node->GetSettings() : nullptr)
 		{
-			// Record attributes.
-			TArray<FPCGKernelAttributeKey> AttributeKeys;
-			ProducerKernel->GetKernelAttributeKeys(AttributeKeys);
-
-			for (const FPCGKernelAttributeKey& Key : AttributeKeys)
-			{
-				InOutComputeGraph->AttributeStaticTable.AttributeTable.AddUnique(Key);
-			}
-
-			// Record strings.
-			ProducerKernel->AddStaticCreatedStrings(InOutComputeGraph->StringTable);
-
-			// Create all the data index remaps for input pins.
-			auto GetDataLabels = [ProducerKernel, Settings, InOutComputeGraph](const TArray<FPCGPinProperties>& PinProperties)
-			{
-				for (const FPCGPinProperties& PinProps : PinProperties)
-				{
-					TArray<FString> DataLabels;
-					ProducerKernel->GetDataLabels(PinProps.Label, DataLabels);
-
-					if (!DataLabels.IsEmpty())
-					{
-						FPCGPinDataLabels& PinDataLabels = InOutComputeGraph->DataLabelsStaticTable.FindOrAdd(Settings);
-						ensure(!PinDataLabels.PinToDataLabels.Contains(PinProps.Label));
-
-						FPCGDataLabels& Labels = PinDataLabels.PinToDataLabels.Add(PinProps.Label);
-						Labels.Labels = MoveTemp(DataLabels);
-					}
-				}
-			};
-
-			GetDataLabels(Settings->AllInputPinProperties());
-			GetDataLabels(Settings->AllOutputPinProperties());
-
 			// Create all the output data interfaces.
 			for (const FPCGPinProperties& OutputPinProperties : Settings->AllOutputPinProperties())
 			{
@@ -900,6 +895,30 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			InOutComputeGraph->StaticMeshSpawners.Add(SMSpawnerKernel);
 		}
 
+		// Populate static data labels. Cannot happen during BuildComputeGraphStaticData() because this relies on kernel index, which is not initialized at that time.
+		{
+			auto GetDataLabels = [Kernel = KernelWithBindings.Kernel, InOutComputeGraph](const TArray<FPCGPinProperties>& PinProperties)
+			{
+				for (const FPCGPinProperties& PinProps : PinProperties)
+				{
+					TArray<FString> DataLabels;
+					Kernel->GetDataLabels(PinProps.Label, DataLabels);
+
+					if (!DataLabels.IsEmpty())
+					{
+						FPCGPinDataLabels& PinDataLabels = InOutComputeGraph->StaticDataLabelsTable.FindOrAdd(Kernel->GetKernelIndex());
+						ensure(!PinDataLabels.PinToDataLabels.Contains(PinProps.Label));
+
+						FPCGDataLabels& Labels = PinDataLabels.PinToDataLabels.Add(PinProps.Label);
+						Labels.Labels = MoveTemp(DataLabels);
+					}
+				}
+			};
+
+			GetDataLabels(Settings->AllInputPinProperties());
+			GetDataLabels(Settings->AllOutputPinProperties());
+		}
+
 		// A given data interface may be connected to multiple downstream pins. Because each entry in these arrays produces its own bindings and graph edges,
 		// we also need to specify the prefix to uniquely describe each edge.
 		TArray<TPair</*DataInterfaceIndex*/int, /*DataInterfacePrefix*/FName>> InputDataInterfaceIndexAndPrefix;
@@ -910,17 +929,21 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		TMap</*OriginalPinLabel*/FName, /*VirtualPinLabel*/FName> OriginalToVirtualInputPin;
 		OriginalToVirtualInputPin.Reserve(InputDataInterfaceIndexAndPrefix.Num());
 
-		auto CreateDataResolverDataInterface = [&InOutContext, Settings, InOutComputeGraph](TArray<TPair</*DataInterfaceIndex=*/int, /*DataInterfacePrefix=*/FName>>& InOutDataInterfaceIndexAndPrefix, FName PinLabel)
+		auto CreateDataResolverDataInterface = [&InOutContext, Kernel = KernelWithBindings.Kernel, InOutComputeGraph](
+			TArray<TPair</*DataInterfaceIndex=*/int, /*DataInterfacePrefix=*/FName>>& InOutDataInterfaceIndexAndPrefix,
+			FName PinLabel,
+			bool bIsInput)
 		{
 			// Add data label resolver DI if this pin uses any data labels.
-			const FPCGPinDataLabels* PinDataLabels = InOutComputeGraph->GetDataLabelsStaticTable().Find(Settings);
+			const FPCGPinDataLabels* PinDataLabels = InOutComputeGraph->GetStaticDataLabelsTable().Find(Kernel->GetKernelIndex());
 			const FPCGDataLabels* DataLabels = PinDataLabels ? PinDataLabels->PinToDataLabels.Find(PinLabel) : nullptr;
 
 			if (DataLabels && !DataLabels->Labels.IsEmpty())
 			{
 				UPCGDataLabelResolverDataInterface* Resolver = InOutContext.NewObject_AnyThread<UPCGDataLabelResolverDataInterface>(InOutComputeGraph);
-				Resolver->InputPinLabel = PinLabel;
-				Resolver->ConsumerSettings = Settings;
+				Resolver->Kernel = Kernel;
+				Resolver->PinLabel = PinLabel;
+				Resolver->bIsInput = bIsInput;
 
 				const int ResolverIndex = InOutComputeGraph->DataInterfaces.Add(Resolver);
 				InOutDataInterfaceIndexAndPrefix.Emplace(ResolverIndex, PCGComputeHelpers::GetDataLabelResolverName(PinLabel));
@@ -961,12 +984,13 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			}
 
 			InputDataInterfaceIndexAndPrefix.Emplace(Index, Input.DownstreamPin->Label);
-			CreateDataResolverDataInterface(InputDataInterfaceIndexAndPrefix, Input.DownstreamPin->Label);
 
 			if (const FName* VirtualPin = InOriginalToVirtualPin.Find(FNodePin(TaskId, Input.DownstreamPin->Label, /*IsInput*/true)))
 			{
 				OriginalToVirtualInputPin.Add(Input.DownstreamPin->Label, *VirtualPin);
 			}
+
+			CreateDataResolverDataInterface(InputDataInterfaceIndexAndPrefix, Input.DownstreamPin->Label, /*bIsInput=*/true);
 		}
 
 		// Setup output pin DIs. Always bind a DI to every output pin, so kernel always has something to write to.
@@ -992,7 +1016,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			}
 
 			OutputDataInterfaceIndexAndPrefix.Emplace(Index, OutputPinProperties.Label);
-			CreateDataResolverDataInterface(OutputDataInterfaceIndexAndPrefix, OutputPinProperties.Label);
+			CreateDataResolverDataInterface(OutputDataInterfaceIndexAndPrefix, OutputPinProperties.Label, /*bIsInput=*/false);
 		}
 
 		// Kernel data interface.
@@ -1135,7 +1159,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			if (PCGGraphCompilerGPU::CVarEnableDebugging.GetValueOnAnyThread())
 			{
 				UE_LOG(LogPCG, Display, TEXT("\n### STATIC METADATA ATTRIBUTE TABLE ###"));
-				InOutComputeGraph->AttributeStaticTable.DebugLog();
+				InOutComputeGraph->StaticAttributeTable.DebugLog();
 			}
 #endif
 

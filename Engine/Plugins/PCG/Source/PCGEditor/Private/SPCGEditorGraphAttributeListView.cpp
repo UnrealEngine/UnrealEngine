@@ -730,12 +730,12 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 			return;
 		}
 
-		if (!Result.Data)
+		if (!Result.TaggedData.Data)
 		{
 			return;
 		}
 
-		PCGData = Result.Data;
+		PCGData = Result.TaggedData.Data;
 	}
 
 	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();

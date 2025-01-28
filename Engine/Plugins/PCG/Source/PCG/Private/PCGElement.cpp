@@ -386,9 +386,9 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		bool bHasPendingReadbacks = false;
 
 		// If there are any proxies in the input data, request readback to CPU.
-		for (FPCGTaggedData& Data : Context->InputData.TaggedData)
+		for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 		{
-			if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(Data.Data))
+			if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 			{
 				// Poll until readback is done.
 				UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
@@ -396,8 +396,9 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 				if (Result.bComplete)
 				{
 					// Readback done, replace the proxy with the result data.
-					ensure(Result.Data);
-					Data.Data = Result.Data;
+					ensure(Result.TaggedData.Data);
+					TaggedData.Data = Result.TaggedData.Data;
+					TaggedData.Tags.Append(Result.TaggedData.Tags);
 
 					// Will update referenced data objects.
 					Context->bInputDataModified = true;
@@ -844,11 +845,13 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 			if (Result.bComplete)
 			{
 				// Readback done. Queue up data for debug (unless we've found pending readbacks, in which case we'll run again later).
-				if (ensure(Result.Data) && !bHasPendingReadbacks)
+				if (ensure(Result.TaggedData.Data) && !bHasPendingReadbacks)
 				{
-					FPCGTaggedData Data = Output;
-					Data.Data = Result.Data;
-					DataToDebug.Add(Data);
+					FPCGTaggedData TaggedData = Output;
+					TaggedData.Data = Result.TaggedData.Data;
+					TaggedData.Tags.Append(Result.TaggedData.Tags);
+
+					DataToDebug.Add(TaggedData);
 				}
 			}
 			else
