@@ -1,5 +1,6 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 using System.Diagnostics;
-using System.Net;
 using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
@@ -105,7 +106,7 @@ namespace OidcToken.Tests
 				TokenResultFile? result = JsonSerializer.Deserialize<TokenResultFile>(fs);
 
 				Assert.AreEqual(mockAccessToken, result!.Token);
-				Assert.AreEqual(mockExpiryTime, result!.ExpiresAt);
+				Assert.AreEqual(mockExpiryTime, result.ExpiresAt);
 				tokenStoreMock.VerifyAll();
 			}
 			finally
@@ -175,8 +176,8 @@ namespace OidcToken.Tests
 					{
 						Mock<OidcHttpServer> httpMock = new Mock<OidcHttpServer>();
 
-						OidcHttpServer.OidcHttpRequest request = new OidcHttpServer.OidcHttpRequest("", MediaTypeNames.Application.FormUrlEncoded, "POST", new MemoryStream(Encoding.Default.GetBytes("input-object")), hasBody: true, Encoding.ASCII);
-						OidcHttpServer.NullOidcHttpResponse response = new OidcHttpServer.NullOidcHttpResponse(new MemoryStream());
+						OidcHttpRequest request = new OidcHttpRequest("", MediaTypeNames.Application.FormUrlEncoded, "POST", new MemoryStream(Encoding.Default.GetBytes("input-object")), hasBody: true, Encoding.ASCII);
+						NullOidcHttpResponse response = new NullOidcHttpResponse(new MemoryStream());
 
 						httpMock.Setup(listener => listener.ProcessNextRequestAsync()).ReturnsAsync(() => (request, response));
 
@@ -234,7 +235,7 @@ namespace OidcToken.Tests
 				Mock<OidcHttpServer> httpMock = new Mock<OidcHttpServer>();
 				// buffer to store the response in
 				byte[] responseBuffer = new byte[16 * 1024];
-				OidcHttpServer.NullOidcHttpResponse response = new OidcHttpServer.NullOidcHttpResponse(new MemoryStream(responseBuffer));
+				NullOidcHttpResponse response = new NullOidcHttpResponse(new MemoryStream(responseBuffer));
 
 				using IHost host = SetupMocks(cliOptions =>
 				{
@@ -272,7 +273,7 @@ namespace OidcToken.Tests
 
 					tokenClientMock.Setup(client => client.CreateHttpServer()).Returns(() =>
 					{
-						OidcHttpServer.OidcHttpRequest request = new OidcHttpServer.OidcHttpRequest("", MediaTypeNames.Application.FormUrlEncoded, "POST", new MemoryStream(Encoding.Default.GetBytes("input-object")), hasBody: true, Encoding.ASCII);
+						OidcHttpRequest request = new OidcHttpRequest("", MediaTypeNames.Application.FormUrlEncoded, "POST", new MemoryStream(Encoding.Default.GetBytes("input-object")), hasBody: true, Encoding.ASCII);
 						httpMock.Setup(listener => listener.ProcessNextRequestAsync()).ReturnsAsync(() => (request, response)).Verifiable(Times.Once);
 
 						return httpMock.Object;
@@ -297,7 +298,7 @@ namespace OidcToken.Tests
 
 				// this does not actually verify that a token is correctly allocated  as that requires reaching out to a idp, and we mock away all of those parts. This can only check that the parts we do are working as such these are just the same values as we specified in the mock
 				Assert.AreEqual(mockAccessToken, result!.Token);
-				Assert.AreEqual(mockExpiryTime, result!.ExpiresAt);
+				Assert.AreEqual(mockExpiryTime, result.ExpiresAt);
 
 				tokenStoreMock.VerifyAll();
 			}

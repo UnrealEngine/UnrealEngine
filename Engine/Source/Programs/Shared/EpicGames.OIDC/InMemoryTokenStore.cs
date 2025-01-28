@@ -38,6 +38,10 @@ public class InMemoryTokenStore : ITokenStore
 		// No need - data exists only in-memory
 	}
 
+	/// <summary>
+	/// Dispose method
+	/// </summary>
+	/// <param name="disposing"></param>
 	protected virtual void Dispose(bool disposing)
 	{
 		if (disposing)
@@ -46,6 +50,7 @@ public class InMemoryTokenStore : ITokenStore
 		}
 	}
 
+	/// <inheritdoc/>
 	public void Dispose()
 	{
 		Dispose(true);
