@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 		{
 			string[] BoolKeys = new string[] {
 				"bBuildForArm64", "bBuildForX8664",
-				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols"
+				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols", "bSupportsVulkanSM5"
 			};
 			string[] StringKeys = new string[] {
 				"NDKAPILevelOverride"
