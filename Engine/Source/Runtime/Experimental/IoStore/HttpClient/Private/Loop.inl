@@ -1574,6 +1574,7 @@ FRequest FEventLoop::Request(
 	Activity->Host = Pool.Ptr;
 	Activity->IsKeepAlive = 1;
 	Activity->bFollow30x = (Params->bAutoRedirect == true);
+	Activity->bAllowChunked = (Params->bAllowChunked == true);
 
 	return Impl->Request(Method, Path, Activity);
 }
