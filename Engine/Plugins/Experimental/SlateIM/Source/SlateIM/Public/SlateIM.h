@@ -233,6 +233,10 @@ namespace SlateIM
 	 */
 	SLATEIM_API bool BeginScrollBox(EOrientation ScrollBarOrientation = EOrientation::Orient_Vertical);
 	SLATEIM_API void EndScrollBox();
+
+	SLATEIM_API void BeginPopUp(const FName BorderStyleName = TEXT("ToolPanel.GroupBorder"), EOrientation Orientation = Orient_Vertical, bool bAbsorbMouse = true, FMargin ContentPadding = FMargin(2.0f));
+	SLATEIM_API void BeginPopUp(const FSlateBrush* BorderBrush, EOrientation Orientation = Orient_Vertical, bool bAbsorbMouse = true, FMargin ContentPadding = FMargin(2.0f));
+	SLATEIM_API void EndPopUp();
 #pragma endregion Containers
 
 #pragma region Slots

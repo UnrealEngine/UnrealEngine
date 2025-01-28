@@ -248,6 +248,22 @@ void FSlateIMTestWidget::Draw()
 		}
 		
 		{
+			SCOPED_NAMED_EVENT_TEXT("PopUp example", FColorList::Goldenrod);
+			// PopUp example
+			SlateIM::Padding(0);
+			SlateIM::BeginHorizontalStack();
+			SlateIM::CheckBox(TEXT("Show a floating popup"), bShowPopUp);
+			if (bShowPopUp)
+			{
+				SlateIM::BeginPopUp();
+				SlateIM::Text(TEXT("Pop Up Test:"));
+				SlateIM::Image("AppIcon");
+				SlateIM::EndPopUp();
+			}
+			SlateIM::EndHorizontalStack();
+		}
+		
+		{
 			SCOPED_NAMED_EVENT_TEXT("DisabledState example", FColorList::Goldenrod);
 			// DisabledState example
 			SlateIM::CheckBox(TEXT("Disable Everything Below Me"), bShouldBeDisabled);

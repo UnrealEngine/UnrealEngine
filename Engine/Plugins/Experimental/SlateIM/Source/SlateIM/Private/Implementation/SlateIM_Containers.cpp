@@ -4,6 +4,7 @@
 
 #include "Containers/SImCompoundWidget.h"
 #include "Containers/SImContextMenuAnchor.h"
+#include "Containers/SImPopUp.h"
 #include "Containers/SImScrollBox.h"
 #include "Containers/SImStackBox.h"
 #include "Containers/SImTableView.h"
@@ -181,7 +182,41 @@ namespace SlateIM
 	{
 		FSlateIMManager::Get().PopContainer<SImScrollBox>();
 	}
-	
+
+	void BeginPopUp(const FName BorderStyleName, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
+	{
+		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), Orientation, bAbsorbMouse, ContentPadding);
+	}
+
+	void BeginPopUp(const FSlateBrush* BorderBrush, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
+	{
+		TSharedPtr<SImPopUp> ContainerWidget;
+		{
+			FWidgetScope<SImPopUp> Scope(FMargin(0));
+			ContainerWidget = Scope.GetWidget();
+
+			if (!ContainerWidget)
+			{
+				ContainerWidget =
+					SNew(SImPopUp)
+					.ShowMenuBackground(false); 
+				
+				Scope.UpdateWidget(ContainerWidget);
+			}
+
+			ContainerWidget->SetIsOpen(true);
+		}
+
+		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
+		SlateIM::BeginBorder(BorderBrush, Orientation, bAbsorbMouse, ContentPadding);
+	}
+
+	void EndPopUp()
+	{
+		SlateIM::EndBorder();
+		FSlateIMManager::Get().PopContainer<SImPopUp>();
+	}
+
 	void BeginTableRow()
 	{
 		// If we're in a row, we're adding a child row, otherwise it's a top-level row in the table
