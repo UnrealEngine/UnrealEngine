@@ -80,9 +80,10 @@ public class ScyllaBlockStore : IBlockStore
 
 		if (scyllaBlockIndexEntry != null)
 		{
+			scope.SetAttribute("found", bool.TrueString);
 			return new BlobId(scyllaBlockIndexEntry.MetadataBlobId);
 		}
-
+		scope.SetAttribute("found", bool.FalseString);
 		return null;
 	}
 
