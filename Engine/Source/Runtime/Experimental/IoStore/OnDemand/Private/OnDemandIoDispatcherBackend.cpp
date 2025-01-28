@@ -191,6 +191,13 @@ static FAutoConsoleVariableRef CVar_DistributedEndpointAttemptCount(
 	TEXT("Number of times we should try to resolve a distributed endpoint befor eusing the fallback url (if there is one)")
 );
 
+static bool GIasHttpAllowChunkedXfer = false;
+static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
+	TEXT("ias.HttpAllowChunkedXfer"),
+	GIasHttpAllowChunkedXfer,
+	TEXT("Enable/disable IAS' support for chunked transfer encoding")
+);
+
 bool GIasEnableWriteOnlyDecoding = false;
 static FAutoConsoleVariableRef CVar_WriteOnlyDecoding(
 	TEXT("ias.EnableWriteOnlyDecoding"),
@@ -1743,6 +1750,7 @@ uint32 FOnDemandIoBackend::Run()
 			.MaxRetryCount = (uint32)FMath::Max(AvailableEps.Urls.Num(), GIasHttpRetryCount),
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.bEnableThreadSafetyChecks = true,
+			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
 
 #if !NO_LOGGING
 			.LogCategoryName = LogIas.GetCategoryName(),

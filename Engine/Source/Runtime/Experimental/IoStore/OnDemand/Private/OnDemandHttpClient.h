@@ -91,6 +91,7 @@ struct FMultiEndpointHttpClientConfig
 	int32				TimeoutMs = 0;
 	EHttpRedirects		Redirects = EHttpRedirects::Follow;
 	bool				bEnableThreadSafetyChecks = false;
+	bool				bAllowChunkedTransfer = true;
 
 #if !NO_LOGGING
 	/** When not set (the default) this will disable logging, it is up to the system creating the client to assign a LogCategory */

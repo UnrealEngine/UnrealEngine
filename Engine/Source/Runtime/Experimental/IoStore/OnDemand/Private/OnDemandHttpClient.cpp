@@ -20,13 +20,6 @@
 namespace UE::IoStore
 {
 
-static bool GIasHttpAllowChunkedXfer = false;
-static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
-	TEXT("ias.HttpAllowChunkedXfer"),
-	GIasHttpAllowChunkedXfer,
-	TEXT("Enable/disable IAS' support for chunked transfer encoding")
-);
-
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
 {
 	using namespace UE::IoStore::HTTP;
@@ -270,8 +263,7 @@ void FHttpClient::IssueRequest(FRequestParams&& Params)
 	TUniquePtr<FConnectionPool>& Connection = Connections[Params.Endpoint];
 	check(Connection.IsValid());
 
-	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = GIasHttpAllowChunkedXfer };
-	FRequest Request = EventLoop.Get(Url, *Connection, &RequestParams);
+	FRequest Request = EventLoop.Get(Url, *Connection);
 
 	if (Params.Range.GetOffset() > 0 || Params.Range.GetLength() > 0)
 	{
@@ -541,7 +533,8 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 		}
 	};
 
-	UE::IoStore::HTTP::FRequest HttpRequest = EventLoop.Get(Url, ConnectionPool);
+	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = Config.bAllowChunkedTransfer };
+	UE::IoStore::HTTP::FRequest HttpRequest = EventLoop.Get(Url, ConnectionPool, &RequestParams);
 
 	if (Request.Range.GetOffset() > 0 || Request.Range.GetLength() > 0)
 	{
