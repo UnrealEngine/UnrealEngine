@@ -3474,6 +3474,23 @@ float3 SubstrateGetBSDFSubSurfaceColor(in FSubstrateBSDF BSDF)
 	return 0.f;
 }
 
+uint SubstrateGetBSDFSubSurfaceProfileID(in FSubstrateBSDF BSDF)
+{
+	switch (BSDF_GETTYPE(BSDF))
+	{
+	case SUBSTRATE_BSDF_TYPE_SLAB:
+	case SUBSTRATE_BSDF_TYPE_EYE:
+	{
+		if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_DIFFUSION_PROFILE)
+		{
+			return SubstrateSubsurfaceProfileIdTo8bits(SLAB_SSSPROFILEID(BSDF));
+		}
+		return 0;
+	}
+	}
+	return 0;
+}
+
 float SubstrateGetBSDFSpecular(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))

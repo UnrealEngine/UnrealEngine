@@ -740,6 +740,8 @@ void Main(
 	#endif
 		MaterialParameters.TangentToWorld[2].xyz = Export.WorldTangent;
 
+		// SUBSTRATE_TODO when clear coat or cloth are clarified for mobile deferred, SetGBufferForShadingModel should read data directly from Export. It will depend on material conversion features and mobile deferred support.
+		// Right now it uses GetMaterialCustomData0(MaterialParameters) to get some specific data. Which does not work with Substrate (but it also do not work for mobile deferred it seems).
 		SetGBufferForShadingModel(
 			GBuffer,
 			MaterialParameters,
@@ -750,7 +752,7 @@ void Main(
 			Export.Roughness,
 			Export.Anisotropy,
 			Export.SubsurfaceColor,
-			0,						// SUBSTRATE_TODO SubsurfaceProfile
+			Export.SubsurfaceProfileID,
 			0.0f,					// Dither
 			Export.ShadingModelID
 		);

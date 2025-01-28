@@ -949,9 +949,10 @@ struct FExportResult
 	float  Roughness;
 	float  Anisotropy;
 	float  Metallic;
-	float3 CustomData0;
-	float3 CustomData1;
+	float3 CustomData0;	// Not sur CustomDataX memeber here is the best approach yet.
+	float3 CustomData1;	// Idem
 	float3 SubsurfaceColor;
+	uint   SubsurfaceProfileID;
 	float3 WorldTangent;
 	float  ShadingModelID;
 };
@@ -995,11 +996,12 @@ FExportResult SubstrateMaterialExportOut(
 				Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
 				Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
 				Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
+				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
+				Out.SubsurfaceProfileID		= SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF);
+				Out.WorldTangent			= T;
+				Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
 				Out.CustomData0				= 0;											// SUBSTRATE_TODO not tested since not exposed in the only use case so far: material baking.
 				Out.CustomData1				= 0;											// idem
-				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);	// idem
-				Out.WorldTangent			= T;
-				Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);	// idem
 			}
 		#undef CurrentBSDF
 		}
