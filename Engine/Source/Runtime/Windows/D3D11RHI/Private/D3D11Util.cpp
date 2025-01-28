@@ -7,6 +7,7 @@
 #include "D3D11Util.h"
 #include "D3D11RHIPrivate.h"
 #include "EngineModule.h"
+#include "Engine/GameEngine.h"
 #include "RendererInterface.h"
 #include "ProfilingDebugging/ScopedDebugInfo.h"
 #include "HAL/ExceptionHandling.h"
@@ -97,6 +98,12 @@ static void TerminateOnDeviceRemoved(HRESULT D3DResult, ID3D11Device* Direct3DDe
 	#if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::OnGPUCrash();
 	#endif
+
+		UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+		if (GameEngine)
+		{
+			GameEngine->OnGPUCrash();
+		}
 
 		// Report the GPU crash which will raise the exception
 		ReportGPUCrash(TEXT("GPU Crash dump Triggered"), nullptr);

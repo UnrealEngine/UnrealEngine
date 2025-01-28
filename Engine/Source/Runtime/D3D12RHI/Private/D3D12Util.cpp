@@ -9,6 +9,7 @@ D3D12Util.h: D3D RHI utility implementation.
 #include "EngineModule.h"
 #include "RendererInterface.h"
 #include "CoreGlobals.h"
+#include "Engine/GameEngine.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/ExceptionHandling.h"
 #if PLATFORM_WINDOWS
@@ -957,6 +958,12 @@ void FD3D12DynamicRHI::TerminateOnGPUCrash()
 {
 	FTextBuilder ErrorMessage;
 	OutputGPUCrashReport(ErrorMessage);
+
+	UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+	if (GameEngine)
+	{
+		GameEngine->OnGPUCrash();
+	}
 
 	// Show message box or trace information
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

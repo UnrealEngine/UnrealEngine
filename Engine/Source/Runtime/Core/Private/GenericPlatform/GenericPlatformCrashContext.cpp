@@ -236,12 +236,15 @@ const TCHAR* const FGenericCrashContext::ConfigSectionName = TEXT("CrashReportCl
 const TCHAR* const FGenericCrashContext::CrashConfigPurgeDays = TEXT("CrashConfigPurgeDays");
 const TCHAR* const FGenericCrashContext::CrashGUIDRootPrefix = TEXT("UECC-");
 
+const TCHAR* const FGenericCrashContext::CrashReportOptionalAttachmentsDirName = TEXT("OptionalAttachments");
+
 const TCHAR* const FGenericCrashContext::CrashContextExtension = TEXT(".runtime-xml");
 const TCHAR* const FGenericCrashContext::RuntimePropertiesTag = TEXT( "RuntimeProperties" );
 const TCHAR* const FGenericCrashContext::DeploymentNameTag = TEXT( "DeploymentName" );
 const TCHAR* const FGenericCrashContext::PlatformPropertiesTag = TEXT( "PlatformProperties" );
 const TCHAR* const FGenericCrashContext::EngineDataTag = TEXT( "EngineData" );
 const TCHAR* const FGenericCrashContext::GameDataTag = TEXT( "GameData" );
+const TCHAR* const FGenericCrashContext::RequestDataTag = TEXT( "RequestData" );
 const TCHAR* const FGenericCrashContext::GameNameTag = TEXT( "GameName" );
 const TCHAR* const FGenericCrashContext::EnabledPluginsTag = TEXT("EnabledPlugins");
 const TCHAR* const FGenericCrashContext::CrashVersionTag = TEXT("CrashVersion");

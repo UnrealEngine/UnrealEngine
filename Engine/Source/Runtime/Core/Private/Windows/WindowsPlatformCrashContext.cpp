@@ -21,6 +21,7 @@
 #include "Misc/EngineBuildSettings.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/OutputDeviceFile.h"
@@ -209,6 +210,85 @@ namespace UE::Core::Private
 		false,
 		TEXT("If true, force the crash report dialog to not be displayed in the event of a crash."),
 		ECVF_Default);
+
+	static TAutoConsoleVariable<bool> CVarScreenshotOnGPUCrash(
+		TEXT("WindowsPlatformCrashContext.ScreenshotOnGPUCrash"),
+		false,
+		TEXT("Take a screenshot of the game window to include in crash reports for GPU crashes (Windows only, cooked client only)\n"),
+		ECVF_Default
+	);
+}
+
+/** Optional attachments */
+TArray<FString> OptionalAttachmentFilepaths;
+
+CORE_API void FWindowsPlatformCrashContext::AddOptionalAttachment(const FString& OptionalAttachmentFilepath)
+{
+	OptionalAttachmentFilepaths.Add(OptionalAttachmentFilepath);
+}
+
+void FWindowsPlatformCrashContext::CopyOptionalAttachments(const TCHAR* BaseOutputDirectory) const
+{
+	// If there are any optional attachments, copy them to the appropriate subdirectory.
+	if (OptionalAttachmentFilepaths.IsEmpty())
+	{
+		return;
+	}
+
+	FString OptionalAttachmentsDirectory = FPaths::Combine(BaseOutputDirectory, CrashReportOptionalAttachmentsDirName);
+	if (!IFileManager::Get().MakeDirectory(*OptionalAttachmentsDirectory))
+	{
+		UE_LOG(LogWindows, Error, TEXT("Error creating crash report's optional attachments directory %s"), *OptionalAttachmentsDirectory);
+		return;
+	}
+
+	bool bHasOptionalAttachments = false;
+	for (const FString& OptionalAttachmentFilepath : OptionalAttachmentFilepaths)
+	{
+		FString OutputFilepath = FPaths::Combine(OptionalAttachmentsDirectory, FPaths::GetCleanFilename(OptionalAttachmentFilepath));
+		if (IFileManager::Get().Move(*OutputFilepath, *OptionalAttachmentFilepath))
+		{
+			bHasOptionalAttachments = true;
+
+		}
+		else
+		{
+			UE_LOG(LogWindows, Error, TEXT("Error moving crash report's optional attachment file %s to output directory"), *OptionalAttachmentFilepath);
+		}
+	}
+
+	if (bHasOptionalAttachments)
+	{
+		FString OptionalAttachmentsXML = FPaths::Combine(OptionalAttachmentsDirectory, FPlatformCrashContext::CrashContextRuntimeXMLNameW);
+		WriteOptionalAttachmentsXML(OptionalAttachmentsXML);
+	}
+}
+
+void FWindowsPlatformCrashContext::WriteOptionalAttachmentsXML(const FString& Filepath) const
+{
+	FString Buffer;
+
+	TCHAR CrashGUID[CrashGUIDLength];
+	GetUniqueCrashName(CrashGUID, CrashGUIDLength);
+
+	AddHeader(Buffer);
+
+	// Use the same GUID from the base crash report.
+	BeginSection(Buffer, RuntimePropertiesTag);
+	AddCrashProperty(Buffer, CrashGuidTag, (const TCHAR*)CrashGUID);
+	EndSection(Buffer, RuntimePropertiesTag);
+
+	// Mark this as an update ("patch") request.
+	BeginSection(Buffer, RequestDataTag);
+	AddCrashProperty(Buffer, TEXT("Type"), TEXT("PATCH"));
+	EndSection(Buffer, RequestDataTag);
+
+	AddFooter(Buffer);
+
+	if (!FFileHelper::SaveStringToFile(Buffer, *Filepath, FFileHelper::EEncodingOptions::AutoDetect))
+	{
+		UE_LOG(LogWindows, Error, TEXT("Error writing optional attachments XML file %s"), *Filepath);
+	}
 }
 
 /**
@@ -331,6 +411,8 @@ void FWindowsPlatformCrashContext::CopyPlatformSpecificFiles(const TCHAR* Output
 			}
 		}
 	}
+
+	CopyOptionalAttachments(OutputDirectory);
 }
 
 

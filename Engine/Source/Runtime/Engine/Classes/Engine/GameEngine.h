@@ -121,6 +121,11 @@ public:
 
 	ENGINE_API void OnViewportResized(FViewport* Viewport, uint32 Unused);
 
+	/**
+	 * Called when the RHI detects a GPU crash. This can be called from any thread.
+	 */
+	ENGINE_API void OnGPUCrash();
+
 public:
 
 	// UObject interface

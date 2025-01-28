@@ -94,6 +94,10 @@ public:
 	/** @return True if the window is enabled */
 	APPLICATIONCORE_API bool IsEnabled();
 
+	// Attempts to retrieve the window's pixels using PrintWindow (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow).
+	// Only the client area's pixels are retrieved, which excludes the title bar, border, etc.
+	APPLICATIONCORE_API TArray<FColor> GetWindowPixels(uint32& OutWidth, uint32& OutHeight);
+
 public:
 
 	// FGenericWindow interface

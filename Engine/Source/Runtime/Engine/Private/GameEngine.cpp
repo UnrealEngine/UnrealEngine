@@ -52,6 +52,8 @@
 #include "Components/ReflectionCaptureComponent.h"
 #include "GameFramework/GameUserSettings.h"
 #include "GameDelegates.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Engine/CoreSettings.h"
 #include "EngineAnalytics.h"
@@ -65,6 +67,11 @@
 #include "RenderGraphBuilder.h"
 #include "CustomResourcePool.h"
 #include "ComponentRecreateRenderStateContext.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsWindow.h"
+#include "Windows/WindowsPlatformCrashContext.h"
+#endif
 
 #if WITH_EDITOR
 #include "PIEPreviewDeviceProfileSelectorModule.h"
@@ -796,6 +803,52 @@ void UGameEngine::OnViewportResized(FViewport* Viewport, uint32 Unused)
 			Settings->RequestUIUpdate();
 		}
 	}
+}
+
+void UGameEngine::OnGPUCrash()
+{
+#if PLATFORM_WINDOWS
+	static IConsoleVariable* ScreenshotOnCrash = IConsoleManager::Get().FindConsoleVariable(TEXT("WindowsPlatformCrashContext.ScreenshotOnGPUCrash"));
+	if (GIsEditor || !ScreenshotOnCrash || !ScreenshotOnCrash->GetBool())
+	{
+		return;
+	}
+
+	// Find the game window and attempt to retrieve its pixels.
+	uint32 Width = 0, Height = 0;
+	TArray<FColor> Pixels;
+
+	TSharedPtr<SWindow> Window = GameViewportWindow.Pin();
+	if (Window)
+	{
+		TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
+		if (NativeWindow && NativeWindow->IsDefinitionValid())
+		{
+			const TSharedPtr<FWindowsWindow> WindowsWindow = StaticCastSharedPtr<FWindowsWindow>(NativeWindow);
+			Pixels = WindowsWindow->GetWindowPixels(Width, Height);
+		}
+	}
+
+	if (!Pixels.IsEmpty())
+	{
+		check(Width > 0 && Height > 0);
+		TArray64<uint8> JPGData;
+		FImageView Image((void*)Pixels.GetData(), Width, Height, ERawImageFormat::BGRA8);
+		FImageUtils::CompressImage(JPGData, TEXT("jpg"), Image, 70);
+
+		FString ScreenshotPath = FPaths::Combine(FPaths::ProjectLogDir(), TEXT("CrashCapture.jpg"));
+		if (FFileHelper::SaveArrayToFile(JPGData, *ScreenshotPath))
+		{
+			FWindowsPlatformCrashContext::SetEngineData(TEXT("CrashScreenshotWidth"), FString::FromInt(Width));
+			FWindowsPlatformCrashContext::SetEngineData(TEXT("CrashScreenshotHeight"), FString::FromInt(Height));
+			FWindowsPlatformCrashContext::AddOptionalAttachment(ScreenshotPath);
+		}
+		else
+		{
+			UE_LOG(LogEngine, Warning, TEXT("Error saving crash screenshot to file: %s"), *ScreenshotPath);
+		}
+	}
+#endif
 }
 
 /*-----------------------------------------------------------------------------

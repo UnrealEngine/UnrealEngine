@@ -9,6 +9,7 @@
 #include "VulkanPendingState.h"
 #include "VulkanContext.h"
 #include "VulkanMemory.h"
+#include "Engine/GameEngine.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "RHIValidationContext.h"
@@ -931,6 +932,12 @@ namespace VulkanRHI
 #if NV_AFTERMATH
 			UE::RHICore::Nvidia::Aftermath::OnGPUCrash();
 #endif
+
+			UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+			if (GameEngine)
+			{
+				GameEngine->OnGPUCrash();
+			}
 		}
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
