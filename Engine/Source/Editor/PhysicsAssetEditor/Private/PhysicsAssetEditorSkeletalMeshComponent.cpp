@@ -7,6 +7,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/Material.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
+#include "SceneManagement.h"
+#include "PhysicsAssetEditorSelection.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PhysicsAssetEditorSharedData.h"
 #include "PhysicsAssetEditorHitProxies.h"
@@ -230,25 +232,9 @@ FTransform UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveTransform(const
 	UBodySetup* SharedBodySetup = SharedData->PhysicsAsset->SkeletalBodySetups[BodyIndex];
 	FVector Scale3D(Scale);
 
-	FTransform ManTM = FTransform::Identity;
-
-	if (SharedData->bManipulating && !SharedData->bRunningSimulation)
-	{
-		FPhysicsAssetEditorSharedData::FSelection Body(BodyIndex, PrimType, PrimIndex);
-		for (int32 i = 0; i<SharedData->SelectedBodies.Num(); ++i)
-		{
-			if (Body == SharedData->SelectedBodies[i])
-			{
-				ManTM = SharedData->SelectedBodies[i].ManipulateTM;
-				break;
-			}
-
-		}
-	}
-
 	if (const FKShapeElem* const Prim = SharedBodySetup->AggGeom.GetElement(PrimType, PrimIndex))
 	{
-		FTransform PrimTM = ManTM * Prim->GetTransform();
+		FTransform PrimTM = Prim->GetTransform();
 		PrimTM.ScaleTranslation(Scale3D);
 		return PrimTM * BoneTM;
 	}
@@ -276,8 +262,6 @@ FColor UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveColor(const int32 B
 		}
 	}
 
-	FPhysicsAssetEditorSharedData::FSelection Body(BodyIndex, PrimitiveType, PrimitiveIndex);
-
 	static FName SelectionColorName(TEXT("SelectionColor"));
 	const FSlateColor SelectionColor = FAppStyle::GetSlateColor(SelectionColorName);
 	const FLinearColor SelectionColorLinear(SelectionColor.IsColorSpecified() ? SelectionColor.GetSpecifiedColor() : FLinearColor::White);
@@ -285,14 +269,14 @@ FColor UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveColor(const int32 B
 	const FColor ElemSelectedBodyColor = (SelectionColorLinear* 0.5f).ToFColor(true);
 
 	bool bInBody = false;
-	for (int32 i = 0; i<SharedData->SelectedBodies.Num(); ++i)
+	for (const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : SharedData->SelectedPrimitives())
 	{
-		if (BodyIndex == SharedData->SelectedBodies[i].Index)
+		if (BodyIndex == SelectedElement.Index)
 		{
 			bInBody = true;
 		}
 
-		if (Body == SharedData->SelectedBodies[i] && !SharedData->bRunningSimulation)
+		if (IsReferencingPrimitive(SelectedElement, BodyIndex, PrimitiveType, PrimitiveIndex) && !SharedData->bRunningSimulation)
 		{
 			return ElemSelectedColor;
 		}
@@ -317,7 +301,7 @@ FColor UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveColor(const int32 B
 	}
 	else
 	{
-		if (!SharedData->bRunningSimulation && SharedData->SelectedBodies.Num())
+		if (!SharedData->bRunningSimulation && !SharedData->SelectedBodiesAndPrimitives().IsEmpty())
 		{
 			// If there is no collision with this body, use 'no collision material'.
 			if (SharedData->NoCollisionBodies.Find(BodyIndex) != INDEX_NONE)
@@ -337,11 +321,9 @@ UMaterialInterface* UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveMateri
 		return PrimitiveType == EAggCollisionShape::TaperedCapsule ? BoneNoCollisionMaterial : BoneUnselectedMaterial;
 	}
 
-	FPhysicsAssetEditorSharedData::FSelection Body(BodyIndex, PrimitiveType, PrimitiveIndex);
-
-	for (int32 i = 0; i < SharedData->SelectedBodies.Num(); ++i)
+	for (const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : SharedData->SelectedBodiesAndPrimitives())
 	{
-		if (Body == SharedData->SelectedBodies[i] && !SharedData->bRunningSimulation)
+		if (IsReferencingPrimitive(SelectedElement, BodyIndex, PrimitiveType, PrimitiveIndex))
 		{
 			return ElemSelectedMaterial;
 		}
@@ -353,7 +335,7 @@ UMaterialInterface* UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveMateri
 	}
 
 	// If there is no collision with this body, use 'no collision material'.
-	if (SharedData->SelectedBodies.Num() && SharedData->NoCollisionBodies.Find(BodyIndex) != INDEX_NONE && !SharedData->bRunningSimulation)
+	if (!SharedData->SelectedBodiesAndPrimitives().IsEmpty() && SharedData->NoCollisionBodies.Find(BodyIndex) != INDEX_NONE && !SharedData->bRunningSimulation)
 	{
 		return BoneNoCollisionMaterial;
 	}

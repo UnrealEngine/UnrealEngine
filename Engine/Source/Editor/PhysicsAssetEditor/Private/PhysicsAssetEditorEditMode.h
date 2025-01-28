@@ -93,9 +93,6 @@ private:
 	bool HandleBeginTransform();
 	bool HandleEndTransform(FEditorViewportClient* InViewportClient) const;
 
-	// Update the Center of Mass position after body transforms have been manipulated in the view port.
-	void UpdateCoM();
-
 private:
 	/** Shared data */
 	FPhysicsAssetEditorSharedData* SharedData;
@@ -121,10 +118,11 @@ private:
 	FVector SimGrabZ;
 
 	/** Members used for interacting with the asset while the simulation is running */
+	TArray<FTransform> ManConTM;
 	TArray<FTransform> StartManRelConTM;
 	TArray<FTransform> StartManParentConTM;
 	TArray<FTransform> StartManChildConTM;
-
+	
 	float DragX;
 	float DragY;
 

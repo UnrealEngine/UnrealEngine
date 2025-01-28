@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ObjectEditorUtils.h"
 #include "PhysicsAssetEditor.h"
+#include "PhysicsAssetEditorSelection.h"
 #include "PhysicsAssetEditorSharedData.h"
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -33,7 +34,7 @@ void OnGeometryPropertyPreChange(TSharedPtr<IPropertyHandle> PropertyHandle, FPh
 {
 	if (SharedData)
 	{
-		SharedData->RecordSelectedBodiesCoM();
+ 		SharedData->RecordSelectedCoM();
 	}
 }
 
@@ -41,7 +42,7 @@ void OnGeometryPropertyChanged(TSharedPtr<IPropertyHandle> PropertyHandle, FPhys
 {
 	if (SharedData)
 	{
-		SharedData->UpdateSelectedBodiesCoM();
+		SharedData->PostManipulationUpdateCoM();
 		SharedData->RefreshPhysicsAssetChange(SharedData->PhysicsAsset, false);
 	}
 }
@@ -227,7 +228,7 @@ bool FPhysicsAssetEditorBodySetupDetailsCustomization::IsCOMAxisFixedInComponent
 
 	if (SharedData)
 	{
-		for (const FPhysicsAssetEditorSharedData::FSelection& SelectedBody : SharedData->GetUniqueSelectedBodies())
+		for (const FPhysicsAssetEditorSharedData::FSelection& SelectedBody : SharedData->UniqueSelectionReferencingBodies())
 		{
 			bIsCOMFixed &= SharedData->IsCoMAxisFixedInComponentSpace(SelectedBody.Index, Axis);
 		}
@@ -240,7 +241,7 @@ void FPhysicsAssetEditorBodySetupDetailsCustomization::SetCoMAxisFixedInComponen
 {
 	if (SharedData)
 	{
-		for (const FPhysicsAssetEditorSharedData::FSelection& SelectedBody : SharedData->GetUniqueSelectedBodies())
+		for (const FPhysicsAssetEditorSharedData::FSelection& SelectedBody : SharedData->UniqueSelectionReferencingBodies())
 		{
 			SharedData->SetCoMAxisFixedInComponentSpace(SelectedBody.Index, Axis, bCOMFixed);
 		}

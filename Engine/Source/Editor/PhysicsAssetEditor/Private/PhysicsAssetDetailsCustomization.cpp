@@ -8,11 +8,12 @@
 #include "IDetailPropertyRow.h"
 #include "DetailWidgetRow.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "PhysicsAssetEditorActions.h"
 #include "PhysicsAssetEditor.h"
+#include "PhysicsAssetEditorActions.h"
+#include "PhysicsAssetEditorSelection.h"
+#include "PhysicsAssetEditorSkeletalMeshComponent.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
-#include "PhysicsAssetEditorSkeletalMeshComponent.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "EditorFontGlyphs.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
@@ -688,10 +689,10 @@ void FPhysicsAssetDetailsCustomization::AddBodyToPhysicalAnimationProfile()
 	
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData = PhysicsAssetEditorPtr.Pin()->GetSharedData();
 	UPhysicsAsset* PhysicsAsset = SharedData->PhysicsAsset;
-	for(int32 BodySetupIndex = 0; BodySetupIndex < SharedData->SelectedBodies.Num(); ++BodySetupIndex)
+		
+	for(const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : SharedData->UniqueSelectionReferencingBodies())
 	{
-		USkeletalBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[SharedData->SelectedBodies[BodySetupIndex].Index];
-		if(BodySetup)
+		if(USkeletalBodySetup* const BodySetup = PhysicsAsset->SkeletalBodySetups[SelectedElement.Index])
 		{
 			BodySetup->Modify();
 			FName ProfileName = BodySetup->GetCurrentPhysicalAnimationProfileName();
@@ -712,28 +713,32 @@ bool FPhysicsAssetDetailsCustomization::CanAddBodyToPhysicalAnimationProfile() c
 
 	auto PhysicalAnimationProfileExistsForAll = [WeakSharedData]()
 	{
-		TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin();
-
-		for(int32 BodySetupIndex = 0; BodySetupIndex < LocalSharedData->SelectedBodies.Num(); ++BodySetupIndex)
+		if (TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin())
 		{
-			USkeletalBodySetup* BodySetup = LocalSharedData->PhysicsAsset->SkeletalBodySetups[LocalSharedData->SelectedBodies[BodySetupIndex].Index];
-			if(BodySetup)
+			for (const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : LocalSharedData->UniqueSelectionReferencingBodies())
 			{
-				if (!BodySetup->FindPhysicalAnimationProfile(BodySetup->GetCurrentPhysicalAnimationProfileName()))
+				const int32 BodySetupIndex = SelectedElement.Index;
+
+				check(LocalSharedData->PhysicsAsset->SkeletalBodySetups.IsValidIndex(BodySetupIndex));
+
+				if (const USkeletalBodySetup* const BodySetup = LocalSharedData->PhysicsAsset->SkeletalBodySetups[BodySetupIndex])
+				{
+					if (!BodySetup->FindPhysicalAnimationProfile(BodySetup->GetCurrentPhysicalAnimationProfileName()))
+					{
+						return false;
+					}
+				}
+				else
 				{
 					return false;
 				}
-			}
-			else
-			{
-				return false;
 			}
 		}
 
 		return true;
 	};
 
-	const bool bSelectedBodies = SharedData->SelectedBodies.Num() > 0;
+	const bool bSelectedBodies = !SharedData->UniqueSelectionReferencingBodies().IsEmpty();
 	return (PhysicsAssetEditorPtr.Pin()->IsNotSimulation() && bSelectedBodies && !PhysicalAnimationProfileExistsForAll() && PhysicsAsset->CurrentPhysicalAnimationProfileName != NAME_None);
 }
 
@@ -743,10 +748,10 @@ void FPhysicsAssetDetailsCustomization::RemoveBodyFromPhysicalAnimationProfile()
 
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData = PhysicsAssetEditorPtr.Pin()->GetSharedData();
 	UPhysicsAsset* PhysicsAsset = SharedData->PhysicsAsset;
-	for(int32 BodySetupIndex = 0; BodySetupIndex < SharedData->SelectedBodies.Num(); ++BodySetupIndex)
-	{
-		USkeletalBodySetup* BodySetup = SharedData->PhysicsAsset->SkeletalBodySetups[SharedData->SelectedBodies[BodySetupIndex].Index];
-		if(BodySetup)
+	
+	for (const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : SharedData->UniqueSelectionReferencingBodies())
+	{	
+		if(USkeletalBodySetup* const BodySetup = SharedData->PhysicsAsset->SkeletalBodySetups[SelectedElement.Index])
 		{
 			FName ProfileName = BodySetup->GetCurrentPhysicalAnimationProfileName();
 			BodySetup->RemovePhysicalAnimationProfile(ProfileName);
@@ -762,21 +767,22 @@ bool FPhysicsAssetDetailsCustomization::CanRemoveBodyFromPhysicalAnimationProfil
 
 	auto PhysicalAnimationProfileExistsForAny = [WeakSharedData]()
 	{
-		TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin();
-
-		for(int32 BodySetupIndex = 0; BodySetupIndex < LocalSharedData->SelectedBodies.Num(); ++BodySetupIndex)
+		if (TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin())
 		{
-			USkeletalBodySetup* BodySetup = LocalSharedData->PhysicsAsset->SkeletalBodySetups[LocalSharedData->SelectedBodies[BodySetupIndex].Index];
-			if(BodySetup && BodySetup->FindPhysicalAnimationProfile(BodySetup->GetCurrentPhysicalAnimationProfileName()))
+			for (const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : LocalSharedData->UniqueSelectionReferencingBodies())
 			{
-				return true;
+				USkeletalBodySetup* const BodySetup = LocalSharedData->PhysicsAsset->SkeletalBodySetups[SelectedElement.Index];
+				if (BodySetup && BodySetup->FindPhysicalAnimationProfile(BodySetup->GetCurrentPhysicalAnimationProfileName()))
+				{
+					return true;
+				}
 			}
 		}
 
 		return false;
 	};
 
-	const bool bSelectedBodies = SharedData->SelectedBodies.Num() > 0;
+	const bool bSelectedBodies = !SharedData->UniqueSelectionReferencingBodies().IsEmpty();
 	return (PhysicsAssetEditorPtr.Pin()->IsNotSimulation() && bSelectedBodies && PhysicalAnimationProfileExistsForAny() && PhysicsAsset->CurrentPhysicalAnimationProfileName != NAME_None);
 }
 
@@ -795,8 +801,8 @@ void FPhysicsAssetDetailsCustomization::SelectAllBodiesInCurrentPhysicalAnimatio
 			NewBodiesSelection.Add(BSIndex);
 		}
 	}
-	SharedData->ClearSelectedBody();	//clear selection
-	SharedData->SetSelectedBodiesAnyPrimitive(NewBodiesSelection, true);
+
+	SharedData->SetSelectedBodies(NewBodiesSelection);
 
 	return;
 }
@@ -824,9 +830,10 @@ bool FPhysicsAssetDetailsCustomization::ConstraintProfileExistsForAny() const
 {
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData = PhysicsAssetEditorPtr.Pin()->GetSharedData();
 	const FName ProfileName = SharedData->PhysicsAsset->CurrentConstraintProfileName;
-	for(int32 ConstraintIndex = 0; ConstraintIndex < SharedData->SelectedConstraints.Num(); ++ConstraintIndex)
+	
+	for(const FPhysicsAssetEditorSharedData::FSelection& SelectedConstraint : SharedData->SelectedConstraints())
 	{
-		UPhysicsConstraintTemplate* ConstraintSetup = SharedData->PhysicsAsset->ConstraintSetup[SharedData->SelectedConstraints[ConstraintIndex].Index];
+		const UPhysicsConstraintTemplate* const ConstraintSetup = SharedData->PhysicsAsset->ConstraintSetup[SelectedConstraint.Index];
 		if(ConstraintSetup && ConstraintSetup->ContainsConstraintProfile(ProfileName))
 		{
 			return true;
@@ -901,9 +908,10 @@ void FPhysicsAssetDetailsCustomization::AddConstraintToCurrentConstraintProfile(
 {
 	const FScopedTransaction Transaction(LOCTEXT("AssignToConstraintProfile", "Assign To Constraint Profile"));
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData = PhysicsAssetEditorPtr.Pin()->GetSharedData();
-	for(int32 ConstraintIndex = 0; ConstraintIndex < SharedData->SelectedConstraints.Num(); ++ConstraintIndex)
-	{
-		UPhysicsConstraintTemplate* ConstraintSetup = SharedData->PhysicsAsset->ConstraintSetup[SharedData->SelectedConstraints[ConstraintIndex].Index];
+	
+	for (const FPhysicsAssetEditorSharedData::FSelection& SelectedConstraint : SharedData->SelectedConstraints())
+	{	
+		UPhysicsConstraintTemplate* const ConstraintSetup = SharedData->PhysicsAsset->ConstraintSetup[SelectedConstraint.Index];
 		FName ProfileName = ConstraintSetup->GetCurrentConstraintProfileName();
 		if (!ConstraintSetup->ContainsConstraintProfile(ProfileName))
 		{
@@ -921,29 +929,30 @@ bool FPhysicsAssetDetailsCustomization::CanAddConstraintToCurrentConstraintProfi
 
 	auto ConstraintProfileExistsForAll = [WeakSharedData]()
 	{
-		TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin();
-
-		const FName ProfileName = LocalSharedData->PhysicsAsset->CurrentConstraintProfileName;
-		for(int32 ConstraintIndex = 0; ConstraintIndex < LocalSharedData->SelectedConstraints.Num(); ++ConstraintIndex)
+		if (TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin())
 		{
-			UPhysicsConstraintTemplate* ConstraintSetup = LocalSharedData->PhysicsAsset->ConstraintSetup[LocalSharedData->SelectedConstraints[ConstraintIndex].Index];
-			if(ConstraintSetup)
+			const FName ProfileName = LocalSharedData->PhysicsAsset->CurrentConstraintProfileName;
+			for (const FPhysicsAssetEditorSharedData::FSelection& SelectedConstraint : LocalSharedData->SelectedConstraints())
 			{
-				if(!ConstraintSetup->ContainsConstraintProfile(ProfileName))
+				UPhysicsConstraintTemplate* ConstraintSetup = LocalSharedData->PhysicsAsset->ConstraintSetup[SelectedConstraint.Index];
+				if (ConstraintSetup)
+				{
+					if (!ConstraintSetup->ContainsConstraintProfile(ProfileName))
+					{
+						return false;
+					}
+				}
+				else
 				{
 					return false;
 				}
-			}
-			else
-			{
-				return false;
 			}
 		}
 
 		return true;
 	};
 
-	const bool bSelectedConstraints = SharedData->SelectedConstraints.Num() > 0;
+	const bool bSelectedConstraints = !SharedData->SelectedConstraints().IsEmpty();
 	return (PhysicsAssetEditorPtr.Pin()->IsNotSimulation() && bSelectedConstraints && PhysicsAsset->CurrentConstraintProfileName != NAME_None && !ConstraintProfileExistsForAll());
 }
 
@@ -951,9 +960,9 @@ void FPhysicsAssetDetailsCustomization::RemoveConstraintFromCurrentConstraintPro
 {
 	const FScopedTransaction Transaction(LOCTEXT("UnassignFromConstraintProfile", "Unassign From Constraint Profile"));
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData = PhysicsAssetEditorPtr.Pin()->GetSharedData();
-	for(int32 ConstraintIndex = 0; ConstraintIndex < SharedData->SelectedConstraints.Num(); ++ConstraintIndex)
+	for (const FPhysicsAssetEditorSharedData::FSelection& SelectedConstraint : SharedData->SelectedConstraints())
 	{
-		UPhysicsConstraintTemplate* ConstraintSetup = SharedData->PhysicsAsset->ConstraintSetup[SharedData->SelectedConstraints[ConstraintIndex].Index];
+		UPhysicsConstraintTemplate* const ConstraintSetup = SharedData->PhysicsAsset->ConstraintSetup[SelectedConstraint.Index];
 
 		ConstraintSetup->Modify();
 		FName ProfileName = ConstraintSetup->GetCurrentConstraintProfileName();
@@ -969,22 +978,23 @@ bool FPhysicsAssetDetailsCustomization::CanRemoveConstraintFromCurrentConstraint
 
 	auto ConstraintProfileExistsForAny = [WeakSharedData]()
 	{
-		TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin();
-
-		const FName ProfileName = LocalSharedData->PhysicsAsset->CurrentConstraintProfileName;
-		for(int32 ConstraintIndex = 0; ConstraintIndex < LocalSharedData->SelectedConstraints.Num(); ++ConstraintIndex)
+		if (TSharedPtr<FPhysicsAssetEditorSharedData> LocalSharedData = WeakSharedData.Pin())
 		{
-			UPhysicsConstraintTemplate* ConstraintSetup = LocalSharedData->PhysicsAsset->ConstraintSetup[LocalSharedData->SelectedConstraints[ConstraintIndex].Index];
-			if(ConstraintSetup && ConstraintSetup->ContainsConstraintProfile(ProfileName))
+			const FName ProfileName = LocalSharedData->PhysicsAsset->CurrentConstraintProfileName;
+			for (const FPhysicsAssetEditorSharedData::FSelection& SelectedConstraint : LocalSharedData->SelectedConstraints())
 			{
-				return true;
+				const UPhysicsConstraintTemplate* const ConstraintSetup = LocalSharedData->PhysicsAsset->ConstraintSetup[SelectedConstraint.Index];
+				if (ConstraintSetup && ConstraintSetup->ContainsConstraintProfile(ProfileName))
+				{
+					return true;
+				}
 			}
 		}
 
 		return false;
 	};
 
-	const bool bSelectedConstraints = SharedData->SelectedConstraints.Num() > 0;
+	const bool bSelectedConstraints = !SharedData->SelectedConstraints().IsEmpty();
 	return (PhysicsAssetEditorPtr.Pin()->IsNotSimulation() && bSelectedConstraints && PhysicsAsset->CurrentConstraintProfileName != NAME_None && ConstraintProfileExistsForAny());
 }
 
@@ -1005,7 +1015,7 @@ void FPhysicsAssetDetailsCustomization::SelectAllBodiesInCurrentConstraintProfil
 	}
 
 	SharedData->ClearSelectedConstraints();	//clear selection
-	SharedData->SetSelectedConstraints(NewSelectedConstraints, true);
+	SharedData->ModifySelectedConstraints(NewSelectedConstraints, true);
 
 	return;
 }

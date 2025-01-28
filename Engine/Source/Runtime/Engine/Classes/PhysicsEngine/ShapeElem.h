@@ -10,6 +10,7 @@
 #include "Engine/EngineTypes.h"
 #include "ShapeElem.generated.h"
 
+UENUM()
 namespace EAggCollisionShape
 {
 	enum Type : int

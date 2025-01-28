@@ -25,6 +25,7 @@
 
 class IDetailLayoutBuilder;
 struct FAssetData;
+struct FPhysicsAssetEditorSelectedElement;
 class FPhysicsAssetEditorTreeInfo;
 class IDetailsView;
 class SComboButton;
@@ -74,7 +75,7 @@ public:
 	TSharedPtr<FPhysicsAssetEditorSharedData> GetSharedData() const;
 
 	/** Handles a group selection change... assigns the proper object to the properties widget and the hierarchy tree view */
-	void HandleViewportSelectionChanged(const TArray<FPhysicsAssetEditorSharedData::FSelection>& InSelectedBodies, const TArray<FPhysicsAssetEditorSharedData::FSelection>& InSelectedConstraints, const TArray<FPhysicsAssetEditorSharedData::FSelection>& InSelectedCoMs);
+	void HandleViewportSelectionChanged(const TArray<FPhysicsAssetEditorSelectedElement>& InSelectedElements);
 
 	/** Repopulates the hierarchy tree view */
 	void RefreshHierachyTree();
