@@ -40,11 +40,12 @@ struct FAnimNextNotifyDispatcherComponent : public FAnimNextModuleInstanceCompon
 	FAnimNextNotifyDispatcherComponent() = default;
 
 	// FAnimNextModuleInstanceComponent interface
+	virtual void OnInitialize() override;
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 	virtual void OnEndExecution(float InDeltaTime) override;
 
 	// Triggers a single anim notify in the dispatcher
-	void TriggerSingleAnimNotify(float InDeltaTime, UE::AnimNext::FNotifyQueueDispatchEvent& Dispatcher, const FAnimNotifyEventReference& EventReference);
+	void TriggerSingleAnimNotify(float InDeltaTime, UE::AnimNext::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference);
 
 	// Notify queue to dispatch
 	UPROPERTY()
