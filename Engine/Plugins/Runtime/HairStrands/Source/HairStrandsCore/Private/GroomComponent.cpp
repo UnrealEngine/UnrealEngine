@@ -4100,6 +4100,20 @@ bool UGroomComponent::CanEditChange(const FProperty* InProperty) const
 			#endif
 			return bIsEditable;
 		}
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UGroomComponent, MeshDeformer))
+		{
+			if(GroomAsset)
+			{
+				for(int32 GroupIndex = 0, NumGroups = GroomAsset->GetNumHairGroups(); GroupIndex < NumGroups; ++GroupIndex)
+				{
+					if(GroomAsset->IsDeformationEnable(GroupIndex))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
 	}
 
 	return Super::CanEditChange(InProperty);

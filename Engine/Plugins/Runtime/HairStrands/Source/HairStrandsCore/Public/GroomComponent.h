@@ -60,7 +60,7 @@ public:
 	FHairSimulationSettings SimulationSettings;
 
 	/** If set the MeshDeformer will be applied on groom instance for deformation. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", Meta = (ToolTip = "Mesh deformer that will be applied on groom instance for deformation. Enable the groom asset deformation flags on groups to be able to set it."))
 	TObjectPtr<UMeshDeformer> MeshDeformer;
 
 	/** Object containing state for the bound MeshDeformer. */

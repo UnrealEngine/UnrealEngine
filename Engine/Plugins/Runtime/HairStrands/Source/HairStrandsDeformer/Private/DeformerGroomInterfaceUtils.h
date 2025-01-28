@@ -15,7 +15,7 @@ namespace UE::Groom::Private
 {
 	FORCEINLINE bool HasDeformationEnabledOrHasMeshDeformer(const UGroomComponent* GroomComponent, const int32 GroupIndex)
 	{
-		return GroomComponent->IsDeformationEnable(GroupIndex) || GroomComponent->MeshDeformer;
+		return GroomComponent->IsDeformationEnable(GroupIndex);
 	}
 
 	FORCEINLINE USkeletalMeshComponent* GetGroupSkelMesh(const UGroomComponent* GroomComponent, const int32 GroupIndex, int32& MeshLOD)
@@ -83,37 +83,39 @@ namespace UE::Groom::Private
 					{
 						if(USkeletalMeshComponent* SkelMesh =  GetGroupSkelMesh(GroomComponent, GroupIndex, MeshLOD))
 						{
-							const FSkeletalMeshRenderData* const RenderData = SkelMesh->GetSkinnedAsset()->GetResourceForRendering();
-
-							if(RenderData && RenderData->LODRenderData.IsValidIndex(MeshLOD))
+							if(USkinnedAsset* SkinnedAsset = SkelMesh->GetSkinnedAsset())
 							{
-								// Get the matching active indices used for skinning
-								TArray<FBoneIndexType> GuidesBones = RenderData->LODRenderData[MeshLOD].ActiveBoneIndices;
-								
-								// Get inv ref pose matrices
-								const TArray<FMatrix44f>* RefBasesInvMatrix = &SkelMesh->GetSkinnedAsset()->GetRefBasesInvMatrix();
-
-								// Get the component space transforms
-								BonesTransforms.Init(FTransform::Identity, RefBasesInvMatrix->Num());
-								
-								SkelMesh->GetSkinnedAsset()->FillComponentSpaceTransforms(
-									SkelMesh->GetBoneSpaceTransforms(), GuidesBones, BonesTransforms);
-
-								// Fill ref to local matrices
-								RefToLocals.Init(FMatrix44f::Identity, RefBasesInvMatrix->Num());
-								
-								for (int32 BoneIndex = 0; BoneIndex < RefToLocals.Num(); ++BoneIndex)
+								const FSkeletalMeshRenderData* const RenderData = SkinnedAsset->GetResourceForRendering();
+								if(RenderData && RenderData->LODRenderData.IsValidIndex(MeshLOD))
 								{
-									RefToLocals[BoneIndex] = (*RefBasesInvMatrix)[BoneIndex] * (FMatrix44f)BonesTransforms[BoneIndex].ToMatrixWithScale();
-								}
+									// Get the matching active indices used for skinning
+									TArray<FBoneIndexType> GuidesBones = RenderData->LODRenderData[MeshLOD].ActiveBoneIndices;
+								
+									// Get inv ref pose matrices
+									const TArray<FMatrix44f>* RefBasesInvMatrix = &SkelMesh->GetSkinnedAsset()->GetRefBasesInvMatrix();
+
+									// Get the component space transforms
+									BonesTransforms.Init(FTransform::Identity, RefBasesInvMatrix->Num());
+								
+									SkelMesh->GetSkinnedAsset()->FillComponentSpaceTransforms(
+										SkelMesh->GetBoneSpaceTransforms(), GuidesBones, BonesTransforms);
+
+									// Fill ref to local matrices
+									RefToLocals.Init(FMatrix44f::Identity, RefBasesInvMatrix->Num());
+								
+									for (int32 BoneIndex = 0; BoneIndex < RefToLocals.Num(); ++BoneIndex)
+									{
+										RefToLocals[BoneIndex] = (*RefBasesInvMatrix)[BoneIndex] * (FMatrix44f)BonesTransforms[BoneIndex].ToMatrixWithScale();
+									}
 							
-								const FTransform& BonesTransform = SkelMesh->GetComponentTransform();
-								const FTransform& GroupTransform = GroomComponent->GetGroupInstance(GroupIndex)->GetCurrentLocalToWorld();
-								//SkelMesh->GetCurrentRefToLocalMatrices(RefToLocals, SkelMesh->MeshObject->GetLOD(), &RequiredExtraBoneIndices);//MeshLOD);
+									const FTransform& BonesTransform = SkelMesh->GetComponentTransform();
+									const FTransform& GroupTransform = GroomComponent->GetGroupInstance(GroupIndex)->GetCurrentLocalToWorld();
+									//SkelMesh->GetCurrentRefToLocalMatrices(RefToLocals, SkelMesh->MeshObject->GetLOD(), &RequiredExtraBoneIndices);//MeshLOD);
 		
-								SkeletalTransforms.Add(FMatrix44f(BonesTransform.ToMatrixWithScale() * GroupTransform.ToInverseMatrixWithScale()));
-								BonesRefToLocals.Add(RefToLocals);
-								SkeletalMeshes.Add(SkelMesh->MeshObject);
+									SkeletalTransforms.Add(FMatrix44f(BonesTransform.ToMatrixWithScale() * GroupTransform.ToInverseMatrixWithScale()));
+									BonesRefToLocals.Add(RefToLocals);
+									SkeletalMeshes.Add(SkelMesh->MeshObject);
+								}
 							}
 						}
 					}

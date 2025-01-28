@@ -113,7 +113,7 @@ void UGroomSolverComponent::SelectDynamicCurves()
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
 				{
 					const FHairGroupInstance* GroupInstance = GroomComponent->GetGroupInstance(GroupIndex);
-					if(GroomComponent->IsDeformationEnable(GroupIndex) && GroupInstance)
+					if(GroomComponent->IsDeformationEnable(GroupIndex) && GroupInstance && GroupInstance->Guides.IsValid())
 					{
 						const int32 NumTotalCurves = GroupInstance->Guides.GetData().GetNumCurves();
 						const int32 NumTotalPoints = GroupInstance->Guides.GetData().GetNumPoints();
