@@ -31,6 +31,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogPropertyEditor, Log, All);
 
 namespace UE::Private
 {
+	static FAutoConsoleVariable CVarExpandAddedItem(
+		TEXT("DetailsPanel.ExpandAddedItems"),
+		true,
+		TEXT("Automatically expands items added to container in the details panel"),
+		ECVF_Default);
+	
 	static UClass* GetMetaClass(const FProperty* ForProperty)
 	{
 		if(!ForProperty)
@@ -227,22 +233,33 @@ void FPropertyEditor::OnAddItem()
 
 	check(ArrayHandle.IsValid() || SetHandle.IsValid() || MapHandle.IsValid());
 
+	FPropertyHandleItemAddResult Result;
+
 	if (ArrayHandle.IsValid())
 	{
-		ArrayHandle->AddItem();
+		Result = ArrayHandle->AddItem();
 	}
 	else if (SetHandle.IsValid())
 	{
-		SetHandle->AddItem();
+		Result = SetHandle->AddItem();
 	}
 	else if (MapHandle.IsValid())
 	{
-		MapHandle->AddItem();
+		Result = MapHandle->AddItem();
 	}
 
 	// Expand containers when an item is added to them
 	PropertyNode->SetNodeFlags(EPropertyNodeFlags::Expanded, true);
 
+	if (Result.GetAccessResult() == FPropertyAccess::Success && UE::Private::CVarExpandAddedItem->GetBool())
+	{
+		TSharedPtr<FPropertyNode>& ChildNode = PropertyNode->GetChildNode(Result.GetIndex());
+		if (ChildNode)
+		{
+			ChildNode->SetNodeFlags(EPropertyNodeFlags::Expanded, true);
+		}
+	}
+	
 	//In case the property is show in the favorite category refresh the whole tree
 	if (PropertyNode->IsFavorite())
 	{

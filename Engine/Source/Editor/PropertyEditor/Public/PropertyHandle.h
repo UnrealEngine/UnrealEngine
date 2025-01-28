@@ -784,6 +784,25 @@ public:
 	virtual bool IsCategoryHandle() const = 0;
 };
 
+class FPropertyHandleItemAddResult
+{
+public:
+	FPropertyHandleItemAddResult() = default;
+	FPropertyHandleItemAddResult(int32 InIndex, FPropertyAccess::Result InResult)
+		: Index(InIndex)
+		, PropertyAccessResult(InResult)
+	{}
+
+	int32 GetIndex() const { return Index; }
+	FPropertyAccess::Result GetAccessResult() const { return PropertyAccessResult; }
+
+	operator FPropertyAccess::Result() const { return PropertyAccessResult; }
+	
+private:
+	int32 Index = INDEX_NONE;
+	FPropertyAccess::Result PropertyAccessResult = FPropertyAccess::Fail;
+};
+
 /**
  * A handle to an array property which allows you to manipulate the array                                                              
  */
@@ -796,7 +815,7 @@ public:
 	 * Adds an item to the end of the array
 	 * @return Whether or not this was successful
 	 */
-	virtual FPropertyAccess::Result AddItem() = 0;
+	virtual FPropertyHandleItemAddResult AddItem() = 0;
 
 	/**
 	 * Empty the array
@@ -873,7 +892,7 @@ public:
 	 * Adds an item to the set.
 	 * @return Whether or not this was successful
 	 */
-	virtual FPropertyAccess::Result AddItem() = 0;
+	virtual FPropertyHandleItemAddResult AddItem() = 0;
 
 	/**
 	 * Empties the set
@@ -926,7 +945,7 @@ public:
 	 * Adds an item to the map.
 	 * @return Whether or not this was successful
 	 */
-	virtual FPropertyAccess::Result AddItem() = 0;
+	virtual FPropertyHandleItemAddResult AddItem() = 0;
 
 	/**
 	 * Empties the map

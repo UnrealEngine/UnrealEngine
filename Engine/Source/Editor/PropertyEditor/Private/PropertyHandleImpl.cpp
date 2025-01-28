@@ -5180,17 +5180,18 @@ bool FPropertyHandleArray::Supports( TSharedRef<FPropertyNode> PropertyNode )
 }
 
 
-FPropertyAccess::Result FPropertyHandleArray::AddItem()
+FPropertyHandleItemAddResult FPropertyHandleArray::AddItem()
 {
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
+	int32 Index = INDEX_NONE;
 	if( IsEditable() )
 	{
-		Implementation->AddChild();
+		Index = Implementation->AddChild();
 		Implementation->GetPropertyNode()->RebuildChildren();
 		Result = FPropertyAccess::Success;
+		return FPropertyHandleItemAddResult(Index, Result);
 	}
-
-	return Result;
+	return FPropertyHandleItemAddResult();
 }
 
 FPropertyAccess::Result FPropertyHandleArray::EmptyArray()
@@ -5779,7 +5780,7 @@ bool FPropertyHandleSet::HasDefaultElement()
 	return false;
 }
 
-FPropertyAccess::Result FPropertyHandleSet::AddItem()
+FPropertyHandleItemAddResult FPropertyHandleSet::AddItem()
 {
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if (IsEditable())
@@ -5869,7 +5870,7 @@ FPropertyAccess::Result FPropertyHandleSet::AddItem()
 									// Set the new entry to have the element value.
 									Implementation->ImportText(Enum->GetNameStringByIndex(EnumIndex), ChildNode.Get(), EPropertyValueSetFlags::DefaultFlags);
 									Result = FPropertyAccess::Success;
-									break;
+									return FPropertyHandleItemAddResult(ChildNodeIndex, Result);
 								}
 							}
 						}
@@ -5879,9 +5880,10 @@ FPropertyAccess::Result FPropertyHandleSet::AddItem()
 				{
 					if (!HasDefaultElement())
 					{
-						Implementation->AddChild();
+						int32 Index = Implementation->AddChild();
 						Implementation->GetPropertyNode()->RebuildChildren();
 						Result = FPropertyAccess::Success;
+						return FPropertyHandleItemAddResult(Index, Result);
 					}
 				}
 			}
@@ -5893,7 +5895,7 @@ FPropertyAccess::Result FPropertyHandleSet::AddItem()
 		Implementation->ShowInvalidOperationError(LOCTEXT("DuplicateSetElement_Add", "Cannot add a new element to the set while an element with the same value exists"));
 	}
 
-	return Result;
+	return FPropertyHandleItemAddResult();
 }
 
 FPropertyAccess::Result FPropertyHandleSet::Empty()
@@ -6026,7 +6028,7 @@ bool FPropertyHandleMap::HasDefaultKey()
 	return false;
 }
 
-FPropertyAccess::Result FPropertyHandleMap::AddItem()
+FPropertyHandleItemAddResult FPropertyHandleMap::AddItem()
 {
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
 	if (IsEditable())
@@ -6120,7 +6122,7 @@ FPropertyAccess::Result FPropertyHandleMap::AddItem()
 										// Set the new entry to have the key value.
 										Implementation->ImportText(Enum->GetNameStringByIndex(EnumIndex), ChildKeyNode.Get(), EPropertyValueSetFlags::DefaultFlags);
 										Result = FPropertyAccess::Success;
-										break;
+										return FPropertyHandleItemAddResult(ChildNodeIndex, Result);
 									}
 								}
 							}
@@ -6131,8 +6133,9 @@ FPropertyAccess::Result FPropertyHandleMap::AddItem()
 				{
 					if (!HasDefaultKey())
 					{
-						Implementation->AddChild();
+						const int32 Index = Implementation->AddChild();
 						Result = FPropertyAccess::Success;
+						return FPropertyHandleItemAddResult(Index, Result);
 					}
 				}
 			}
@@ -6144,7 +6147,7 @@ FPropertyAccess::Result FPropertyHandleMap::AddItem()
 		Implementation->ShowInvalidOperationError(LOCTEXT("DuplicateMapKey_Add", "Cannot add a new key to the map while a key with the same value exists"));
 	}
 
-	return Result;
+	return FPropertyHandleItemAddResult();
 }
 
 FPropertyAccess::Result FPropertyHandleMap::Empty()

@@ -717,7 +717,7 @@ public:
 	FPropertyHandleArray( TSharedRef<FPropertyNode> PropertyNode, FNotifyHook* NotifyHook, TSharedPtr<IPropertyUtilities> PropertyUtilities );
 	static bool Supports( TSharedRef<FPropertyNode> PropertyNode );
 	/** IPropertyHandleArray interface */
-	virtual FPropertyAccess::Result AddItem() override;
+	virtual FPropertyHandleItemAddResult AddItem() override;
 	virtual FPropertyAccess::Result EmptyArray() override;
 	virtual FPropertyAccess::Result Insert( int32 Index ) override;
 	virtual FPropertyAccess::Result DuplicateItem( int32 Index ) override;
@@ -771,7 +771,7 @@ public:
 
 	/** IPropertyHandleSet Interface */
 	virtual bool HasDefaultElement() override;
-	virtual FPropertyAccess::Result AddItem() override;
+	virtual FPropertyHandleItemAddResult AddItem() override;
 	virtual FPropertyAccess::Result Empty() override;
 	virtual FPropertyAccess::Result DeleteItem(int32 Index) override;
 	virtual FPropertyAccess::Result GetNumElements(uint32& OutNumElements) override;
@@ -795,7 +795,7 @@ public:
 
 	/** IPropertyHandleMap Interface */
 	virtual bool HasDefaultKey() override;
-	virtual FPropertyAccess::Result AddItem() override;
+	virtual FPropertyHandleItemAddResult AddItem() override;
 	virtual FPropertyAccess::Result Empty() override;
 	virtual FPropertyAccess::Result DeleteItem(int32 Index) override;
 	virtual FPropertyAccess::Result GetNumElements(uint32& OutNumElements) override;
