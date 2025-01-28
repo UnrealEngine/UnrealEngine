@@ -2544,6 +2544,8 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackag
 	if (InCOTFS.PackageTracker->NeverCookPackageList.Contains(PackageName))
 	{
 		if (INDEX_NONE != UE::String::FindFirst(NameBuffer, ULevel::GetExternalActorsFolderName(), 
+			ESearchCase::IgnoreCase) ||
+			INDEX_NONE != UE::String::FindFirst(NameBuffer, FPackagePath::GetExternalObjectsFolderName(),
 			ESearchCase::IgnoreCase))
 		{
 			// EXTERNALACTOR_TODO: Add a separate category for ExternalActors rather than putting them in

@@ -1374,6 +1374,7 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 	if (Options.bRecurseModifications)
 	{
 		const FStringView ExternalActorsFolderName(ULevel::GetExternalActorsFolderName());
+		const FStringView ExternalObjectsFolderName = FPackagePath::GetExternalObjectsFolderName();
 
 		// Recurse modified packages to their dependencies. This is needed because we only compare package guids
 		TArray<FName> VisitStack;
@@ -1416,19 +1417,28 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 				// Workaround: Detect external actors by naming convention and suppress their reference to the map package.
 				// See also UAssetManager::ShouldSetManager
 				TStringBuilder<256> ReferencerPackageNameStr(InPlace, ReferencerPackageName);
-				int32 ExternalActorsFolderIndex = UE::String::FindFirst(ReferencerPackageNameStr, ExternalActorsFolderName, ESearchCase::IgnoreCase);
-				if (ExternalActorsFolderIndex != INDEX_NONE)
+				bool bReferencerIsMapExternalPackage = false;
+				for (FStringView ExternalFolderName : { ExternalActorsFolderName, ExternalObjectsFolderName })
 				{
-					if (ModifiedPackageLeafName.IsEmpty())
+					int32 ExternalFolderIndex = UE::String::FindFirst(ReferencerPackageNameStr, ExternalFolderName, ESearchCase::IgnoreCase);
+					if (ExternalFolderIndex != INDEX_NONE)
 					{
-						ModifiedPackageLeafName = FPathViews::GetCleanFilename(WriteToString<256>(ModifiedPackage));
+						if (ModifiedPackageLeafName.IsEmpty())
+						{
+							ModifiedPackageLeafName = FPathViews::GetCleanFilename(WriteToString<256>(ModifiedPackage));
+						}
+						FStringView GeneratedRelativePath = ReferencerPackageNameStr.ToView().RightChop(ExternalFolderIndex + ExternalFolderName.Len());
+						if (GeneratedRelativePath.Contains(ModifiedPackageLeafName))
+						{
+							bReferencerIsMapExternalPackage = true;
+							break;
+						}
 					}
-					FStringView GeneratedRelativePath = ReferencerPackageNameStr.ToView().RightChop(ExternalActorsFolderIndex + ExternalActorsFolderName.Len());
-					if (GeneratedRelativePath.Contains(ModifiedPackageLeafName))
-					{
-						// Suppress this reference; External actors should not be marked dirty if only their map package is dirty
-						continue;
-					}
+				}
+				if (bReferencerIsMapExternalPackage)
+				{
+					// Suppress this reference; External actors should not be marked dirty if only their map package is dirty
+					continue;
 				}
 
 				int32 ReferencerPackageHash = GetTypeHash(ReferencerPackageName);

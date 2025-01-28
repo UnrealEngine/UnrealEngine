@@ -1448,7 +1448,9 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 			if (bIncludePackage)
 			{
 				// Skip printing out a message for external actors
-				if (INDEX_NONE != UE::String::FindFirst(WriteToString<256>(PackageData->GetPackageName()), ULevel::GetExternalActorsFolderName()))
+				TStringBuilder<256> PackageNameStr(InPlace, PackageData->GetPackageName());
+				if (INDEX_NONE != UE::String::FindFirst(PackageNameStr, ULevel::GetExternalActorsFolderName()) ||
+					INDEX_NONE != UE::String::FindFirst(PackageNameStr, FPackagePath::GetExternalObjectsFolderName()))
 				{
 					bIncludePackage = false;
 				}
@@ -2910,6 +2912,8 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			{
 				bPrintDiagnostic &= UE::String::FindFirst(PackageNameStr.ToView(),
 					ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase) == INDEX_NONE;
+				bPrintDiagnostic &= UE::String::FindFirst(PackageNameStr.ToView(),
+					FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase) == INDEX_NONE;
 			}
 
 			// Reachability: Suppress the diagnostic that were found via cookload reference traversal but are not reachable on the target platforms
@@ -4632,12 +4636,15 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		}
 
 		AddToOutDiscovered(PackageData, Instigator);
+		TStringBuilder<256> PackageNameStr(InPlace, PackageData->GetPackageName());
 
 		if (bSkipOnlyEditorOnly &&
 			(Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency ||
 				(PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName()) &&
-					INDEX_NONE != UE::String::FindFirst(WriteToString<256>(PackageData->GetPackageName()),
-						ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase))))
+					(INDEX_NONE != UE::String::FindFirst(PackageNameStr,
+						ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase) ||
+						INDEX_NONE != UE::String::FindFirst(PackageNameStr,
+							FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase)))))
 		{
 			// ONLYEDITORONLY_TODO: WorldPartition should mark up these loads with EInstigator::ForceExplorableSaveTimeSoftDependency rather than
 			// needing to use a naming convention. We should also mark them once, during Save, rather than marking them
@@ -11807,14 +11814,23 @@ TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FSt
 
 	// For all modes, never cook External Actors; they are handled by the parent map
 	FString ExternalActorsFolderName = ULevel::GetExternalActorsFolderName();
-	FString FullExternalActorsPath = FPaths::Combine(TEXT("/Game/"), ExternalActorsFolderName);
-	NeverCookDirectories.Add(MoveTemp(FullExternalActorsPath));
-	FullExternalActorsPath = FPaths::Combine(TEXT("/Engine/"), ExternalActorsFolderName);
-	NeverCookDirectories.Add(MoveTemp(FullExternalActorsPath));
+	FString ExternalObjectsFolderName = FPackagePath::GetExternalObjectsFolderName();
+	FString FullExternalPath;
+	for (const TCHAR* ProjectFolder : { TEXT("/Game/"), TEXT("/Engine/") })
+	{
+		for (const FString* ExternalFolderName : { &ExternalActorsFolderName, &ExternalObjectsFolderName })
+		{
+			FullExternalPath = FPaths::Combine(FString(ProjectFolder), *ExternalFolderName);
+			NeverCookDirectories.Add(MoveTemp(FullExternalPath));
+		}
+	}
 	for (TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
 	{
-		FullExternalActorsPath = FPaths::Combine(Plugin->GetMountedAssetPath(), ExternalActorsFolderName);
-		NeverCookDirectories.Add(MoveTemp(FullExternalActorsPath));
+		for (const FString* ExternalFolderName : { &ExternalActorsFolderName, &ExternalObjectsFolderName })
+		{
+			FullExternalPath = FPaths::Combine(Plugin->GetMountedAssetPath(), *ExternalFolderName);
+			NeverCookDirectories.Add(MoveTemp(FullExternalPath));
+		}
 	}
 
 	TArray<FName> NeverCookPackages;
