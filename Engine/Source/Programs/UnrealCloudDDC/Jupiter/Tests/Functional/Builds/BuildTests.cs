@@ -677,6 +677,11 @@ namespace Jupiter.FunctionalTests.Builds
 			// list blocks, one block should already exist
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/listBlocks", UriKind.Relative));
+				if (result.StatusCode == HttpStatusCode.InternalServerError)
+				{
+					string errorMsg = await result.Content.ReadAsStringAsync();
+					Assert.Fail($"500 response with error: {errorMsg}");
+				}
 				result.EnsureSuccessStatusCode();
 
 				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
