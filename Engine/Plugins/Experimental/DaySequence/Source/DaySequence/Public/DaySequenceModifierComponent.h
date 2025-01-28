@@ -54,8 +54,11 @@ enum class EDaySequenceModifierMode : uint8
 	// Blend weight is always 1.0.
 	Global,
 
-	// Blend weight smoothly moves between 0.0 and 1.0 as the blend target crosses the volume boundary.
-	Volume
+	// Blend weight smoothly moves between 0.0 and 1.0 according to how far the blend target is from the volume boundary.
+	Volume,
+
+	// Blend weight smoothly moves between 0.0 and 1.0 at a fixed rate according to when the blend target last crossed the volume boundary.
+	Time
 };
 
 /** Enum specifying how the modifier resolves the user specified blend weight against the internal blend weight. */
@@ -284,6 +287,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode", EditCondition="Mode==EDaySequenceModifierMode::Volume", EditConditionHides))
 	float BlendAmount;
 
+	/** Defines the amount of time (in seconds) that it takes for blend weight to move across the full range (0.0, 1.0) when Mode == EDaySequenceModifierMode::Time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode", EditCondition="Mode==EDaySequenceModifierMode::Time", EditConditionHides))
+	float BlendTime;
+
 	/** User specified blend weight. The final blend weight is determined by BlendPolicy. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Getter, Category="Day Sequence", meta=(DisplayAfter="BlendPolicy", EditCondition="BlendPolicy!=EDaySequenceModifierUserBlendPolicy::Ignored", EditConditionHides))
 	float UserBlendWeight;
@@ -362,6 +369,9 @@ private:
 	 * Used to compute effective blend weight along with BlendPolicy and UserBlendWeight.
 	 */
 	float InternalBlendWeight;
+
+	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
+	float InternalBlendWeightUpdatedTime;
 	
 	/**
 	 * Creates and adds or marks for preserve all subsections that the modifier is responsible for.

@@ -1095,6 +1095,10 @@ float UDaySequenceModifierComponent::GetBlendWeight() const
 float UDaySequenceModifierComponent::UpdateInternalBlendWeight()
 {
 	CSV_SCOPED_TIMING_STAT(DaySequence, UpdateInternalBlendWeight);
+
+	const float CurrentTime = GetWorld()->GetTimeSeconds();
+	const float DeltaTime = CurrentTime - InternalBlendWeightUpdatedTime;
+	const float PreviousBlendWeight = InternalBlendWeight;
 	
 	switch (Mode)
 	{
@@ -1102,7 +1106,9 @@ float UDaySequenceModifierComponent::UpdateInternalBlendWeight()
 	case EDaySequenceModifierMode::Global:
 		InternalBlendWeight = 1.f;
 		break;
-	
+
+	case EDaySequenceModifierMode::Time:
+		// Intentional fallthrough in order to determine if we are currently inside or outside the volume
 	case EDaySequenceModifierMode::Volume:
 		if (FVector BlendPosition; GetBlendPosition(BlendPosition))
 		{
@@ -1126,6 +1132,18 @@ float UDaySequenceModifierComponent::UpdateInternalBlendWeight()
 		break;
 	}
 
+	if (Mode == EDaySequenceModifierMode::Time)
+	{
+		if (InternalBlendWeight > 0.f)
+		{
+			InternalBlendWeight = FMath::Clamp(PreviousBlendWeight + DeltaTime / FMath::Max(BlendTime, UE_SMALL_NUMBER), UE_SMALL_NUMBER, 1.f);
+		}
+		else
+		{
+			InternalBlendWeight = FMath::Clamp(PreviousBlendWeight - DeltaTime / FMath::Max(BlendTime, UE_SMALL_NUMBER), 0.f, 1.f);
+		}
+	}
+	
 	if (UE::DaySequence::CVarModifierDisableWhenInvisible.GetValueOnAnyThread())
 	{
 		if (!IsVisible())
@@ -1134,6 +1152,7 @@ float UDaySequenceModifierComponent::UpdateInternalBlendWeight()
 		}
 	}
 
+	InternalBlendWeightUpdatedTime = CurrentTime;
 	return InternalBlendWeight;
 }
 
