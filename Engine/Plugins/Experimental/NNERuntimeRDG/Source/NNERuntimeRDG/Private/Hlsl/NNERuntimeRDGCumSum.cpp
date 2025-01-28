@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NNERuntimeRDGCumSum.h"
 #include "NNEHlslShadersCumSumCS.h"
 
 #include "Helper/NNERuntimeRDGOperatorHelper.h"

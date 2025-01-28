@@ -8,8 +8,6 @@ public class NNERuntimeRDG : ModuleRules
 {
 	public NNERuntimeRDG(ReadOnlyTargetRules Target) : base(Target)
 	{
-		CppStandard = CppStandardVersion.Cpp17;
-
 		PublicDependencyModuleNames.AddRange(new string[] 
 		{ 
 			"Core", 
