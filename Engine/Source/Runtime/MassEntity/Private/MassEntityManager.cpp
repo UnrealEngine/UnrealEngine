@@ -103,6 +103,7 @@ void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArra
 
 	if (EntitiesToAppend.Num())
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 		if (CreatedEntities.Num())
 		{
 			// since we already have entities in CreatedEntities (initially ensured to have no duplicates) we cannot 
@@ -126,7 +127,9 @@ void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArra
 	{
 		return;
 	}
-	
+
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
+
 	AppendEntities(EntitiesToAppend);
 
 	// this condition boils down to checking if this FEntityCreationContext instance only connects the just added EntitiesToAppend
@@ -248,6 +251,8 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 		return;
 	}
 
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
+
 	Visit(UE::Mass::Private::FEntityStorageInitializer{&EntityStorage}, InitializationParams);
 #if WITH_MASSENTITY_DEBUG
 	DebugEntityStoragePtr = &DebugGetEntityStorageInterface();
@@ -362,6 +367,7 @@ void FMassEntityManager::OnPostFork(EForkProcessRole Role)
 {
 	if (Role == EForkProcessRole::Child)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 		for (TSharedPtr<FMassCommandBuffer>& CommandBuffer : DeferredCommandBuffers)
 		{
 			if (CommandBuffer)
@@ -440,6 +446,7 @@ FMassArchetypeHandle FMassEntityManager::GetOrCreateSuitableArchetype(const FMas
 
 FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassArchetypeCompositionDescriptor& Composition, const FMassArchetypeCreationParams& CreationParams)
 {
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 	const uint32 TypeHash = HashCombine(Composition.CalculateHash(), GetTypeHash(UE::Mass::FArchetypeGroups()));
 
 	TArray<TSharedPtr<FMassArchetypeData>>& HashRow = FragmentHashToArchetypeMap.FindOrAdd(TypeHash);
@@ -526,6 +533,7 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TS
 
 FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition, const UE::Mass::FArchetypeGroups& Groups)
 {
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 	// we require Groups to be already shrunk. Shrinking is required to remove any trailing, invalid group IDs that would
 	// be there if IDs were added and removed to this specific Groups container instance
 	checkf(Groups.IsShrunk(), TEXT("A group container with invalid trailing IDs has been passed to archetype creation - this is not expected and will cause issues. Make sure to Shrink your Groups before passing to %hs"), __FUNCTION__);
@@ -1045,6 +1053,7 @@ UE::Mass::FArchetypeGroupHandle FMassEntityManager::GetGroupForEntity(FMassEntit
 
 UE::Mass::FArchetypeGroupType FMassEntityManager::FinOrAddArchetypeGroupType(const FName GroupName)
 {
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 	const int32* FoundGroupIndex = GroupNameToTypeIndex.Find(GroupName);
 	if (LIKELY(FoundGroupIndex))
 	{
@@ -2081,6 +2090,7 @@ void FMassEntityManager::AppendCommands(TSharedPtr<FMassCommandBuffer>& InOutCom
 	{
 		return;
 	}
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 	Defer().MoveAppend(*InOutCommandBuffer.Get());
 }
 
@@ -2102,6 +2112,7 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::GetOr
 TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities
 	, FMassArchetypeEntityCollection&& EntityCollection)
 {
+	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 	if (ActiveCreationContext.IsValid())
 	{
 		TSharedPtr<FEntityCreationContext> SharedContext = ActiveCreationContext.Pin();

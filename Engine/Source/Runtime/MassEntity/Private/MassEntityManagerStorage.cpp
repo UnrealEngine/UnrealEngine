@@ -111,6 +111,7 @@ namespace UE::Mass
 
 	FMassEntityHandle FSingleThreadedEntityStorage::AcquireOne()
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/SingleThreadedStorage"));
 		const int32 SerialNumber = SerialNumberGenerator.fetch_add(1);
 		const int32 Index = (EntityFreeIndexList.Num() > 0) ? EntityFreeIndexList.Pop(EAllowShrinking::No) : Entities.Add();
 		Entities[Index].SerialNumber = SerialNumber;
@@ -123,6 +124,7 @@ namespace UE::Mass
 
 	int32 FSingleThreadedEntityStorage::Acquire(TArrayView<FMassEntityHandle> OutEntityHandles)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/SingleThreadedStorage"));
 		const int32 NumToAdd = OutEntityHandles.Num();
 
 		const int32 SerialNumber = SerialNumberGenerator.fetch_add(1);
@@ -162,6 +164,7 @@ namespace UE::Mass
 
 	int32 FSingleThreadedEntityStorage::Release(TConstArrayView<FMassEntityHandle> Handles)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/SingleThreadedStorage"));
 		int DeallocateCount = 0;
 
 		EntityFreeIndexList.Reserve(EntityFreeIndexList.Num() + Handles.Num());
@@ -187,6 +190,7 @@ namespace UE::Mass
 
 	int32 FSingleThreadedEntityStorage::ForceRelease(TConstArrayView<FMassEntityHandle> Handles)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/SingleThreadedStorage"));
 		EntityFreeIndexList.Reserve(EntityFreeIndexList.Num() + Handles.Num());
 		for (const FMassEntityHandle& Handle : Handles)
 		{
@@ -235,6 +239,7 @@ namespace UE::Mass
 
 	void FConcurrentEntityStorage::Initialize(const FMassEntityManager_InitParams_Concurrent& InInitializationParams)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		// Compute number of pages required
 		check(FMath::IsPowerOfTwo(InInitializationParams.MaxEntitiesPerPage));
 		check(FMath::IsPowerOfTwo(InInitializationParams.MaxEntityCount));
@@ -357,6 +362,7 @@ namespace UE::Mass
 
 	bool FConcurrentEntityStorage::AddPage()
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		check(FreeListMutex.IsLocked());
 		UE::TUniqueLock PageAllocateLock(PageAllocateMutex);
 
@@ -489,6 +495,7 @@ namespace UE::Mass
 
 	int32 FConcurrentEntityStorage::Release(TConstArrayView<FMassEntityHandle> Handles)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		int32 DeallocateCount = 0;
 	
 		int32 BeginHandlesIndexToFree = 0;
@@ -552,6 +559,7 @@ namespace UE::Mass
 
 	int32 FConcurrentEntityStorage::ForceRelease(TConstArrayView<FMassEntityHandle> Handles)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		// ForceRelease assumes the caller knows all handles are allocated
 		// no need to have complexity of tracking "runs" of handles 
 		for (const FMassEntityHandle& Handle : Handles)

@@ -8,6 +8,7 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "HAL/LowLevelMemTracker.h"
 
 struct FMassEntityQuery;
 struct FMassExecutionContext;
@@ -38,6 +39,8 @@ public:
 		, ChunkFragmentData(InChunkFragmentTemplates)
 		, SharedFragmentValues(InSharedFragmentValues)
 	{
+		
+		LLM_SCOPE_BYNAME(TEXT("Mass/ArchetypeChunk"));
 		RawMemory = (uint8*)FMemory::Malloc(AllocSize);
 	}
 
