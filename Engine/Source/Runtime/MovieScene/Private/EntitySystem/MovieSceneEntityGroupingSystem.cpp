@@ -21,45 +21,81 @@ FEntityGroupBuilder::FEntityGroupBuilder(UMovieSceneEntityGroupingSystem* InOwne
 
 void FEntityGroupBuilder::AddEntityToGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InNewGroupID)
 {
+	const int32 EntityIndex = InEntity.AsIndex();
+
 	if (ensure(InNewGroupID.HasGroup()))
 	{
-		// Add the entity to the group.
+		const bool bAlreadyHasGroup = Owner->EntityIDToGroup.IsValidIndex(EntityIndex);
+		if (bAlreadyHasGroup)
+		{
+			// Remove it from the old group
+			FEntityGroupID OldGroupID = Owner->EntityIDToGroup[EntityIndex];
+			if (OldGroupID == InNewGroupID)
+			{
+				// Already part of this group - nothing to do
+				return;
+			}
+			RemoveEntityFromGroup(InEntity, OldGroupID);
+		}
+
 		UMovieSceneEntityGroupingSystem::FEntityGroupInfo& GroupInfo = Owner->Groups.FindOrAdd(InNewGroupID);
-		GroupInfo.Entities.Add(InEntity);
+
+		++GroupInfo.NumEntities;
+		Owner->EntityIDToGroup.Insert(EntityIndex, InNewGroupID);
 	}
 }
 
-bool FEntityGroupBuilder::RemoveEntityFromGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InPreviousGroupID)
+void FEntityGroupBuilder::RemoveEntityFromGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InPreviousGroupID)
 {
-	if (ensure(InPreviousGroupID.HasGroup()))
+	const int32 EntityIndex = InEntity.AsIndex();
+
+	if (ensure(InPreviousGroupID.HasGroup()) && Owner->EntityIDToGroup.IsValidIndex(EntityIndex))
 	{
+		ensureMsgf(InPreviousGroupID == Owner->EntityIDToGroup[EntityIndex], TEXT("Attempting to remove an entity from the wrong group!"));
+
+		Owner->EntityIDToGroup.RemoveAt(InEntity.AsIndex());
+
 		// Remove the entity from the group. We should find that group, and find that entity inside it.
 		UMovieSceneEntityGroupingSystem::FEntityGroupInfo* PreviousGroup = Owner->Groups.Find(InPreviousGroupID);
-		if (ensure(PreviousGroup))
+		if (ensureAlways(PreviousGroup))
 		{
 			using FEntityGroupingHandlerInfo = UMovieSceneEntityGroupingSystem::FEntityGroupingHandlerInfo;
 
-			const int32 NumRemoved = PreviousGroup->Entities.Remove(InEntity);
-			ensureAlwaysMsgf(NumRemoved == 1, TEXT("Expected 1 entry to be removed from group by got %d instead."), NumRemoved);
-			if (PreviousGroup->Entities.Num() == 0)
+			--PreviousGroup->NumEntities;
+			if (PreviousGroup->NumEntities <= 0)
 			{
-				// The group is now empty! Let's remove it.
-				Owner->Groups.Remove(InPreviousGroupID);
-				return true;
+				ensure(PreviousGroup->NumEntities == 0);
+
+				// The group is now empty, we can re-use its index for a new group... but we don't
+				// want to re-use it until later, because we could end up in two situations we
+				// want to avoid:
+				//
+				// 1) At the same time that a group is emptied of all its entities, new entities
+				//    come in that belong to that group because they generate the exact same key.
+				//    We want that group to effectively "persist" with the same index.
+				//
+				// 2) If we freed the index right away, we couldn't tell the difference between
+				//	  the above situation, and a brand new group that just happens to re-use the
+				//	  recently freed index.
+				//
+				Owner->EmptyGroupIndices.PadToNum(InPreviousGroupID.GroupIndex + 1, false);
+				Owner->EmptyGroupIndices[InPreviousGroupID.GroupIndex] = true;
 			}
 		}
 	}
-	return false;
+}
+
+void FEntityGroupBuilder::ReportUsedGroupIndex(int32 GroupIndex)
+{
+	if (Owner->EmptyGroupIndices.IsValidIndex(GroupIndex))
+	{
+		Owner->EmptyGroupIndices[GroupIndex] = false;
+	}
 }
 
 int32 FEntityGroupBuilder::AllocateGroupIndex()
 {
-	return Owner->AllocateGroupIndex();
-}
-
-void FEntityGroupBuilder::FreeGroupIndex(int32 InGroupIndex)
-{
-	return Owner->FreeGroupIndex(InGroupIndex);
+	return Owner->AllocateGroupIndex(PolicyKey);
 }
 
 
@@ -78,7 +114,7 @@ struct FAddGroupMutation : IMovieSceneEntityMutation
 	{
 		for (const UMovieSceneEntityGroupingSystem::FEntityGroupingHandlerInfo& HandlerInfo : System->GroupHandlers)
 		{
-			if (InOutEntityComponentTypes->ContainsAll(HandlerInfo.ComponentMask))
+			if (HandlerInfo.ComponentFilter.Match(*InOutEntityComponentTypes))
 			{
 				InOutEntityComponentTypes->Set(BuiltInComponents->Group);
 				break;
@@ -96,7 +132,7 @@ struct FAddGroupMutation : IMovieSceneEntityMutation
 		FEntityGroupingPolicyKey PolicyKey;
 		for (auto It = System->GroupHandlers.CreateConstIterator(); It; ++It)
 		{
-			if (AllocationType.ContainsAll(It->ComponentMask))
+			if (It->ComponentFilter.Match(AllocationType))
 			{
 				PolicyKey = FEntityGroupingPolicyKey(It.GetIndex());
 				break;
@@ -128,23 +164,6 @@ struct FUpdateGroupsTask
 	{
 	}
 
-	void PreTask()
-	{
-		BuiltInComponents = FBuiltInComponentTypes::Get();
-
-		// Run the handlers' pre-task callback.
-		
-		for (auto It = System->GroupHandlers.CreateIterator(); It; ++It)
-		{
-			const UMovieSceneEntityGroupingSystem::FEntityGroupingHandlerInfo& HandlerInfo = *It;
-			if (HandlerInfo.Handler.IsValid())
-			{
-				FEntityGroupBuilder Builder(System, FEntityGroupingPolicyKey{ It.GetIndex() });
-				HandlerInfo.Handler->PreTask(&Builder);
-			}
-		}
-	}
-
 	void ForEachAllocation(FEntityAllocationIteratorItem Item, FReadEntityIDs EntityIDs, TWrite<FEntityGroupID> GroupComponents)
 	{
 		TBitArray<> MatchingHandlers;
@@ -171,7 +190,7 @@ struct FUpdateGroupsTask
 	{
 		for (auto It = System->GroupHandlers.CreateConstIterator(); It; ++It)
 		{
-			if (AllocationType.ContainsAll(It->ComponentMask))
+			if (It->ComponentFilter.Match(AllocationType))
 			{
 				int32 Index = It.GetIndex();
 				OutMatchingHandlers.PadToNum(Index + 1, false);
@@ -182,15 +201,9 @@ struct FUpdateGroupsTask
 
 	void PostTask()
 	{
-		// Run the handlers' post-task callback.
-		for (auto It = System->GroupHandlers.CreateIterator(); It; ++It)
+		if (bFreeGroupIDs)
 		{
-			const UMovieSceneEntityGroupingSystem::FEntityGroupingHandlerInfo& HandlerInfo = *It;
-			if (HandlerInfo.Handler.IsValid())
-			{
-				FEntityGroupBuilder Builder(System, FEntityGroupingPolicyKey{ It.GetIndex() });
-				HandlerInfo.Handler->PostTask(bFreeGroupIDs, &Builder);
-			}
+			System->FreeEmptyGroups();
 		}
 	}
 };
@@ -230,27 +243,31 @@ bool UMovieSceneEntityGroupingSystem::IsRelevantImpl(UMovieSceneEntitySystemLink
 	return !GroupHandlers.IsEmpty();
 }
 
-int32 UMovieSceneEntityGroupingSystem::AllocateGroupIndex()
+int32 UMovieSceneEntityGroupingSystem::AllocateGroupIndex(FEntityGroupingPolicyKey InPolicy)
 {
-	// Find an existing free index
-	int32 NewGroupIndex = AllocatedGroupIndices.Find(false);
-	if (NewGroupIndex == INDEX_NONE)
-	{
-		NewGroupIndex = AllocatedGroupIndices.Add(true);
-	}
-	else
-	{
-		AllocatedGroupIndices[NewGroupIndex] = true;
-	}
-	return NewGroupIndex;
+	return AllocatedGroupIndices.Emplace(InPolicy);
 }
 
-void UMovieSceneEntityGroupingSystem::FreeGroupIndex(int32 InGroupIndex)
+void UMovieSceneEntityGroupingSystem::FreeEmptyGroups()
 {
-	if (ensure(AllocatedGroupIndices.IsValidIndex(InGroupIndex) && AllocatedGroupIndices[InGroupIndex]))
+	if (EmptyGroupIndices.Find(true) == INDEX_NONE)
 	{
-		AllocatedGroupIndices[InGroupIndex] = false;
+		return;
 	}
+
+	// Free the indices we don't use anymore, and free the group key lookup entry too.
+	for (TConstSetBitIterator<> It(EmptyGroupIndices); It; ++It)
+	{
+		const int32 GroupIndex = It.GetIndex();
+		FEntityGroupingPolicyKey Policy = AllocatedGroupIndices[GroupIndex];
+
+		GroupHandlers[Policy.Index].Handler->OnGroupIndexFreed(GroupIndex);
+		
+		// The group is now empty! Let's remove it.
+		Groups.Remove(FEntityGroupID{ Policy, GroupIndex });
+		AllocatedGroupIndices.RemoveAt(GroupIndex);
+	}
+	EmptyGroupIndices.Empty();
 }
 
 void UMovieSceneEntityGroupingSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
@@ -273,16 +290,18 @@ void UMovieSceneEntityGroupingSystem::OnRun(FSystemTaskPrerequisites& InPrerequi
 	.FilterAny({ BuiltInComponents->Tags.NeedsLink, BuiltInComponents->Tags.NeedsUnlink })
 	.RunInline_PerAllocation(&Linker->EntityManager, GroupTask);
 
-#if !UE_BUILD_SHIPPING
-	for (const TPair<FEntityGroupID, FEntityGroupInfo>& Pair : Groups)
+#if DO_CHECK && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	for (int32 EntityIndex = 0; EntityIndex < EntityIDToGroup.GetMaxIndex(); ++EntityIndex)
 	{
-		for (FMovieSceneEntityID EntityID : Pair.Value.Entities)
+		if (!EntityIDToGroup.IsValidIndex(EntityIndex))
 		{
-			TReadOptional<FEntityGroupID> GroupComponent = Linker->EntityManager.ReadComponent(EntityID, BuiltInComponents->Group);
-			ensureMsgf(
-					GroupComponent.IsValid() && *GroupComponent == Pair.Key,
-					TEXT("Found mismatch between group cache and group component!"));
+			continue;
 		}
+
+		TReadOptional<FEntityGroupID> GroupComponent = Linker->EntityManager.ReadComponent(FMovieSceneEntityID::FromIndex(EntityIndex), BuiltInComponents->Group);
+		ensureMsgf(
+				GroupComponent.IsValid() && *GroupComponent == EntityIDToGroup[EntityIndex],
+				TEXT("Found mismatch between group cache and group component!"));
 	}
 #endif
 }
@@ -360,13 +379,3 @@ void UMovieSceneEntityGroupingSystem::RemoveGrouping(FEntityGroupingPolicyKey In
 	// Remove the handler itself.
 	GroupHandlers.RemoveAt(InPolicyKey.Index);
 }
-
-TArrayView<const UE::MovieScene::FMovieSceneEntityID> UMovieSceneEntityGroupingSystem::GetGroup(const FEntityGroupID& InGroupID) const
-{
-	if (const FEntityGroupInfo* GroupInfo = Groups.Find(InGroupID))
-	{
-		return MakeArrayView(GroupInfo->Entities);
-	}
-	return TArrayView<const UE::MovieScene::FMovieSceneEntityID>();
-}
-
