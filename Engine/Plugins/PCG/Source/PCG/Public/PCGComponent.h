@@ -35,6 +35,10 @@ class FLandscapeProxyComponentDataChangedParams;
 class UClass;
 struct FPCGContext;
 struct FPCGStackContext;
+namespace UE 
+{
+	class FPCGInternalHelpers;
+}
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStartGenerating, UPCGComponent*);
@@ -94,6 +98,7 @@ class PCG_API UPCGComponent : public UActorComponent
 	friend class UPCGSubsystem;
 	friend class FPCGGraphExecutor;
 	friend class FPCGActorAndComponentMapping;
+	friend class UE::FPCGInternalHelpers;
 	friend struct FPCGWorldPartitionBuilder;
 
 public:

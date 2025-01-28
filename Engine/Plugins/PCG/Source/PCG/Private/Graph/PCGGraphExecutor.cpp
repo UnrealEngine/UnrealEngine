@@ -697,6 +697,12 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGCont
 
 FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
 {
+	return ScheduleSingleElement(MakeShared<FPCGGenericElement>(InOperation, InAbortOperation, bSupportBasePointDataInput), 
+		!!InAbortOperation, InSourceComponent, TaskExecutionDependencies, TaskDataDependencies, bSupportBasePointDataInput);
+}
+
+FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
+{
 	// Build task & element to hold the operation to perform
 	FPCGGraphTask Task;
 
@@ -713,7 +719,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGCont
 	}
 
 	Task.SourceComponent = InSourceComponent;
-	Task.Element = MakeShared<FPCGGenericElement>(InOperation, InAbortOperation, bSupportBasePointDataInput);
+	Task.Element = Element;
 
 	{
 		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
@@ -724,9 +730,19 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGCont
 		FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks.Emplace_GetRef();
 		ScheduledTask.Tasks.Add(Task);
 		ScheduledTask.SourceComponent = InSourceComponent;
-		ScheduledTask.bHasAbortCallbacks = !!InAbortOperation;
+		ScheduledTask.bHasAbortCallbacks = bHasAbortCallbacks;
 	}
 	return Task.NodeId;
+}
+
+// Used to expose ScheduleSingleElement to internal helpers without exposing everything
+FPCGTaskId UE::FPCGGraphExecutorInternalAccess::ScheduleSingleElement(FPCGGraphExecutor& Executor, 
+	TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, 
+	const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, 
+	bool bSupportBasePointDataInput)
+{
+	return Executor.ScheduleSingleElement(Element, bHasAbortCallbacks, InSourceComponent, 
+		TaskExecutionDependencies, TaskDataDependencies, bSupportBasePointDataInput);
 }
 
 void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputResults)
@@ -869,7 +885,6 @@ bool FPCGGraphExecutor::ProcessScheduledTasks()
 
 void FPCGGraphExecutor::ExecuteTasksEnded()
 {
-	check(IsInGameThread());
 	if (!bNeedToExecuteTasksEnded)
 	{
 		return;
@@ -1613,8 +1628,6 @@ void FPCGGraphExecutor::Execute()
 
 void FPCGGraphExecutor::ClearAllTasks()
 {
-	check(IsInGameThread());
-
 	Tasks.Reset();
 	TaskSuccessors.Reset();
 	
