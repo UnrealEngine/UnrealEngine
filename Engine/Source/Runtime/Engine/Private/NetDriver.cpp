@@ -5545,11 +5545,12 @@ int32 UNetDriver::ServerReplicateActors_ProcessPrioritizedActorsRange( UNetConne
 
 			const bool bLevelInitializedForActor = IsLevelInitializedForActor( Actor, Connection );
 
-			// only check visibility on already visible actors every 1.0 + 0.5R seconds
+			// only check visibility on already visible actors every 1.0 + 0.5R seconds or every RelevantTimeout if it's lower then 1sec.
 			// bTearOff actors should never be checked
 			if ( bLevelInitializedForActor )
 			{
-				if ( !Actor->GetTearOff() && ( !Channel || ElapsedTime - Channel->RelevantTime > 1.0 ) )
+				const float MinVisibilityTimeout = FMath::Min(RelevantTimeout, 1.0f);
+				if ( !Actor->GetTearOff() && ( !Channel || ElapsedTime - Channel->RelevantTime >= MinVisibilityTimeout) )
 				{
 					if ( IsActorRelevantToConnection( Actor, ConnectionViewers ) )
 					{

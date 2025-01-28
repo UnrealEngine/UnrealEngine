@@ -2581,7 +2581,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 
 	const bool bIsServer = Connection->Driver->IsServer();
 
-	UE_LOG( LogNetTraffic, Log, TEXT( "UActorChannel::CleanUp: %s" ), *Describe() );
+	UE_LOG( LogNetTraffic, Log, TEXT( "UActorChannel::CleanUp (ChIndex: %i): %s | NetGuid: %s | Reason: %s" ), ChIndex, *GetFullNameSafe(Actor), *ActorNetGUID.ToString(), LexToString(CloseReason));
 
 	if (!bIsServer && QueuedBunches.Num() > 0 && ChIndex >= 0 && !bForDestroy)
 	{
@@ -2676,7 +2676,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 			}
 			else if (!Actor->bNetTemporary && Actor->GetWorld() != NULL && !IsEngineExitRequested() && Connection->Driver->ShouldClientDestroyActor(Actor))
 			{
-				UE_LOG(LogNetDormancy, Verbose, TEXT("UActorChannel::CleanUp: Destroying Actor. %s"), *Describe() );
+				UE_LOG(LogNetDormancy, Verbose, TEXT("UActorChannel::CleanUp: Destroying Actor (ChIndex: %i): %s"), ChIndex, *GetFullNameSafe(Actor));
 
 				DestroyActorAndComponents();
 			}
@@ -2788,7 +2788,7 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 	// Further, expect calling code to do these checks.
 	bActorIsPendingKill = false;
 
-	UE_LOG(LogNetTraffic, VeryVerbose, TEXT("SetChannelActor: ChIndex: %i, Actor: %s, NetGUID: %s"), ChIndex, Actor ? *Actor->GetFullName() : TEXT("NULL"), *ActorNetGUID.ToString() );
+	UE_LOG(LogNetTraffic, VeryVerbose, TEXT("SetChannelActor (ChIndex: %i): Actor: %s | NetGUID: %s"), ChIndex, *GetFullNameSafe(Actor), *ActorNetGUID.ToString() );
 
 	// Internal ack connections never add to PendingOutRec
 	if (Connection->PendingOutRec.IsValidIndex(ChIndex) && Connection->PendingOutRec[ChIndex] > 0)

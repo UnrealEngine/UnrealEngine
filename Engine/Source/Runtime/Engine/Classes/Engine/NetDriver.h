@@ -905,7 +905,11 @@ public:
 	UPROPERTY(Config)
 	float SpawnPrioritySeconds;
 
-	/** @todo document */
+	/** 
+	 * Amount of time (in seconds) before we close the channel of a replicated actor when it goes out of relevancy. Ex: If the client moves farther then the actor's netculldistance, the actor will still be replicated to that client for the duration of the RelevantTimeout.
+	 * Default value is 5 seconds
+	 * Note: ReplicationGraph and Iris do not use this value directly and instead have their unique config.
+	 */
 	UPROPERTY(Config)
 	float RelevantTimeout;
 
@@ -1146,7 +1150,9 @@ public:
 	}
 
 private:
-	double						ElapsedTime;
+
+	/** Accumulated delta time since the creation of the NetDriver */
+	double ElapsedTime;
 
 	/** Whether or not the NetDriver is ticking */
 	bool bInTick;
