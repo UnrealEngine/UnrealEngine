@@ -575,7 +575,7 @@ namespace AutomationTool.Tasks
 						FileInfo tempFileInfo = new FileInfo(tempFileName!);
 						{
 							await using Stream s = tempFileInfo.OpenWrite();
-							CompressedBuffer.CompressContent(s, OodleCompressorType.Kraken, OodleCompressionLevel.VeryFast, await sourceStream.ReadAllBytesAsync());
+							CompressedBuffer.CompressContent(s, OodleCompressorType.Kraken, OodleCompressionLevel.VeryFast, sourceStream);
 						}
 
 						tempFileInfo.Refresh();
@@ -585,7 +585,7 @@ namespace AutomationTool.Tasks
 					else
 					{
 						MemoryStream ms = new MemoryStream();
-						CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.VeryFast, await sourceStream.ReadAllBytesAsync());
+						CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.VeryFast, sourceStream);
 						ms.Position = 0;
 						
 						streamToSend = ms;
