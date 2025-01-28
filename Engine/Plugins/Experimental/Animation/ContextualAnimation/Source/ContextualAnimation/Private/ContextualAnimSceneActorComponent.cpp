@@ -947,7 +947,37 @@ void UContextualAnimSceneActorComponent::SetIgnoreCollisionWithActor(AActor& Act
 	if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
 	{
 		RootPrimitiveComponent->IgnoreActorWhenMoving(&Actor, bValue);
+
+		// MoveIgnoreActors is an array of hard references, so handle this actor receiving EndPlay (e.g. when it streams out)
+		//  so we explicitly remove its reference, which unblocks it from being cleaned up by garbage collection
+		if (bValue)
+		{
+			Actor.OnEndPlay.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnIgnoredActorEndPlay);
+		}
+		else
+		{
+			Actor.OnEndPlay.RemoveDynamic(this, &UContextualAnimSceneActorComponent::OnIgnoredActorEndPlay);
+		}
 	}
+}
+
+void UContextualAnimSceneActorComponent::OnIgnoredActorEndPlay(AActor* InEndPlayActor, EEndPlayReason::Type EndPlayReason)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor)
+	{
+		return;
+	}
+
+	UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(OwnerActor->GetRootComponent());
+	if (!RootPrimitiveComponent)
+	{
+		return;
+	}
+
+	// If we were ignoring an Actor and it was removed from Play, remove it from our MoveIgnoreActors list immediately 
+	//  so that this hard reference to it doesn't block garbage collection, causing leaks
+	RootPrimitiveComponent->IgnoreActorWhenMoving(InEndPlayActor, false);
 }
 
 void UContextualAnimSceneActorComponent::SetCollisionState(const FContextualAnimSceneBinding& Binding)

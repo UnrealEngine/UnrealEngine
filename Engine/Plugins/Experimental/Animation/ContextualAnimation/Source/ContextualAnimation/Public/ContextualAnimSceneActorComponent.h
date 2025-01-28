@@ -232,6 +232,9 @@ public:
 
 	bool IsOwnerLocallyControlled() const;
 
+	UFUNCTION()
+	void OnIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+
 protected:
 
 	/** Cache of the owner's AnimInstance for easy access. Only valid while an interaction is active */
