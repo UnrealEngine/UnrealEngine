@@ -109,6 +109,7 @@ public:
 	void TryLoadGlobalShaders(EShaderPlatform ShaderPlatform);
 
 	static void ReportODSCError(const FString& InErrorMessage);
+	static bool UseDefaultMaterialOnRecompile();
 
 	bool CheckIfRequestAlreadySent(const TArray<FShaderId>& RequestShaderIds, const FMaterial* Material) const;
 

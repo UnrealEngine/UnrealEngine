@@ -3588,9 +3588,11 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 #if WITH_ODSC
 	const bool bIsODSCActive = FODSCManager::IsODSCActive();
 	bool bShouldForceRecompile = bIsODSCActive && FODSCManager::ShouldForceRecompile(ShaderMap, this);
+	const bool bUseDefaultMaterialOnRecompile = FODSCManager::UseDefaultMaterialOnRecompile();
 #else
 	constexpr bool bIsODSCActive = false;
 	constexpr bool bShouldForceRecompile = false;
+	constexpr bool bUseDefaultMaterialOnRecompile = false;
 #endif
 
 	OutShaders.ShaderMap = ShaderMap;
@@ -3649,6 +3651,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 			}
 		}
 
+		bool bRequestNewCompilation = (Pipeline == nullptr) || bShouldForceRecompile;
 #if WITH_ODSC
 		TArray<FShaderId> RequestShaderIds;
 		TArray<FString> ShaderStageNamesToCompile;
@@ -3662,22 +3665,23 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 			}
 
 			bODSCRequestAlreadySent = GODSCManager->CheckIfRequestAlreadySent(RequestShaderIds, this);
-			if (bODSCRequestAlreadySent)
-			{
-				bShouldForceRecompile = false;
-			}
+		}
 
+		if (bODSCRequestAlreadySent)
+		{
+			bRequestNewCompilation = false;
+		    bMissingShader |= ((Pipeline == nullptr) || bUseDefaultMaterialOnRecompile);
 		}
 #endif
 
         // we don't do 'else' here because when bShouldForceRecompile is true, we still want to use the current 
         // pipeline until we have a new one ready. The ODSC server might fail to find the right shader, and this might
         // skew results when doing some A/B comparisons		
-		if (Pipeline == nullptr || bShouldForceRecompile)
+		if (bRequestNewCompilation)
 		{
 			if (InTypes.PipelineType->ShouldOptimizeUnusedOutputs(ShaderPlatform))
 			{
-				bMissingShader = (Pipeline == nullptr);
+    		    bMissingShader |= ((Pipeline == nullptr) || bUseDefaultMaterialOnRecompile);
 
 #if WITH_EDITOR || WITH_ODSC
 				for (const FShaderType* ShaderType : InTypes.PipelineType->GetStages())
@@ -3768,8 +3772,9 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 		        // we don't do 'else' here because when bShouldForceRecompile is true, we still want to use the current 
 		        // shader until we have a new one ready. The ODSC server might fail to find the right shader, and this might
 		        // skew results when doing some A/B comparisons		
-#if WITH_ODSC
 
+				bool bRequestNewCompilation = (Shader == nullptr) || bShouldForceRecompile;
+#if WITH_ODSC
 				TArray<FShaderId> RequestShaderIds;
                 bool bODSCRequestAlreadySent = false;
 				if (bIsODSCActive && (Shader == nullptr || bShouldForceRecompile))
@@ -3777,17 +3782,18 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 					RequestShaderIds.Add(FShaderId(ShaderType, ShaderMap->GetShaderMapId().CookedShaderMapIdHash, FHashedName(), InVertexFactoryType, PermutationId, ShaderPlatform));
 
 					bODSCRequestAlreadySent = GODSCManager->CheckIfRequestAlreadySent(RequestShaderIds, this);
-					if (bODSCRequestAlreadySent)
-					{
-						bShouldForceRecompile = false;
-					}
+				}
+
+				if (bODSCRequestAlreadySent)
+				{
+    				bMissingShader |= ((Shader == nullptr) || bUseDefaultMaterialOnRecompile);
+					bRequestNewCompilation = false;
 				}
 #endif
 				
-				if (Shader == nullptr || bShouldForceRecompile)
+				if (bRequestNewCompilation)
 				{
-					bMissingShader = (Shader == nullptr);
-
+    				bMissingShader |= ((Shader == nullptr) || bUseDefaultMaterialOnRecompile);
 #if WITH_EDITOR || WITH_ODSC
 					if (!ShouldCacheShaderType(ShaderType, InVertexFactoryType, PermutationId))
 					{

@@ -32,6 +32,18 @@ static TAutoConsoleVariable<int32> CVarODSCRecompileMode(
 	TEXT("1 (default): Compile only the permutations that are requested by the renderer. Faster iteration but more prone to hitching because of MDC recaching\n")
 	);
 
+static int32 GODSCUseDefaultMaterialOnRecompile = 0;
+static FAutoConsoleVariableRef CVarODSCUseDefaultMaterialOnRecompile(
+	TEXT("ODSC.usedefaultmaterialonrecompile"),
+	GODSCUseDefaultMaterialOnRecompile,
+	TEXT("Indicates if the default material should be used while waiting for a shader to be compiled by ODSC\n")
+	TEXT("0 (default) - use the default material only if the permutation is misssing\n")
+	TEXT("1 - use the default material even if a permutation exists\n")
+	TEXT("Setting to 1 can be useful when changing uniform buffer layout on some shaders (SHADER_PARAMETER_STRUCT for example) and avoid recooking.\n")
+	TEXT("This won't work if the default material's layout is changed\n"),
+	ECVF_RenderThreadSafe
+);
+
 FODSCManager* GODSCManager = nullptr;
 
 class FODSCManagerAccess
@@ -426,6 +438,11 @@ void FODSCManager::ReportODSCError(const FString& InErrorMessage)
 		GODSCManager->ErrorMessage += InErrorMessage;
 		GODSCManager->ErrorMessage += FString(TEXT("\n"));
 	}
+}
+
+bool FODSCManager::UseDefaultMaterialOnRecompile()
+{
+	return GODSCUseDefaultMaterialOnRecompile > 0;
 }
 
 void FODSCManager::RetrieveErrorMessage(FString& OutErrorMessage)
