@@ -328,7 +328,8 @@ void FRemoteControlProperty::EnableEditCondition()
 
 bool FRemoteControlProperty::IsEditableInPackaged(FString* OutError) const
 {
-	return bIsEditableInPackaged || IRemoteControlModule::Get().PropertySupportsRawModification(GetProperty(), GetBoundObject(), false, OutError);
+	// Inaccurate: bIsEditableInPackaged = !Property->HasAnyPropertyFlags(CPF_BlueprintReadOnly) -> leads to false positives
+	return IRemoteControlModule::Get().PropertySupportsRawModification(GetProperty(), GetBoundObject(), false, OutError);
 }
 
 bool FRemoteControlProperty::IsEditableInEditor(FString* OutError) const
