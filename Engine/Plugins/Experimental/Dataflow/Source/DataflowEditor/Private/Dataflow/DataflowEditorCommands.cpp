@@ -394,30 +394,16 @@ void FDataflowEditorCommands::UnfreezeNodes(UE::Dataflow::FContext& Context, con
 
 void FDataflowEditorCommands::DeleteNodes(UEdGraph* EdGraph, const FGraphPanelSelectionSet& SelectedNodes)
 {
-	if (ensureMsgf(EdGraph != nullptr, TEXT("Warning : Failed to find valid graph.")))
+	TArray<UEdGraphNode*> NodesToDelete;
+	NodesToDelete.Reserve(SelectedNodes.Num());
+	for (UObject* Node : SelectedNodes)
 	{
-		for (UObject* Node : SelectedNodes)
+		if (UEdGraphNode* EdNode = Cast<UEdGraphNode>(Node))
 		{
-			if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Node))
-			{
-				if (const TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = EdNode->GetDataflowGraph())
-				{
-					EdGraph->RemoveNode(EdNode);
-					if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(EdNode->GetDataflowNodeGuid()))
-					{
-						DataflowGraph->RemoveNode(DataflowNode);
-					}
-				}
-			}
-			else if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(Node))
-			{
-				EdGraph->RemoveNode(CommentNode);
-			}
-
-			// Auto-rename node so that its current name is made available until it is garbage collected
-			Node->Rename();
+			NodesToDelete.Add(EdNode);
 		}
 	}
+	UE::Dataflow::FEditAssetUtils::DeleteNodes(EdGraph, NodesToDelete);
 }
 
 void FDataflowEditorCommands::RenameNode(const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, UEdGraphNode* EdNode)

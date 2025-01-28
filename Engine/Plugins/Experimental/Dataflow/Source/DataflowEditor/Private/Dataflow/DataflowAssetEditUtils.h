@@ -60,6 +60,13 @@ namespace UE::Dataflow
 		static UEdGraphNode* AddNewComment(UEdGraph* EdGraph, const FVector2D& Location, const FVector2D& Size);
 
 		/**
+		* Delete some nodes from a graph 
+		* @param EdGraph			Main Graph or Subgraph to duplicate the node in
+		* @param NodesToDelete		List of node to delete 
+		*/
+		static void DeleteNodes(UEdGraph* EdGraph, const TArray<UEdGraphNode*>& NodesToDelete);
+
+		/**
 		* Duplicate a node
 		* @param EdGraph			Main Graph or Subgraph to duplicate the node in 
 		* @param NodeToDuplicate	List of nodes to duplicate

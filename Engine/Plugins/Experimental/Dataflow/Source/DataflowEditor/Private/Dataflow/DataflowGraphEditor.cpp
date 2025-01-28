@@ -286,22 +286,8 @@ void SDataflowGraphEditor::DeleteNode()
 		const FGraphPanelSelectionSet& SelectedNodes = GetSelectedNodes();
 		if (SelectedNodes.Num() > 0)
 		{
-			if (UDataflow* Dataflow = UDataflow::GetDataflowAssetFromEdGraph(EdGraph.Get()))
-			{
-				const FScopedTransaction Transaction(LOCTEXT("DeleteSelectedNodes", "Delete selected nodes"));
-
-				Dataflow->Modify();
-				EdGraph->Modify();
-
-				for (FGraphPanelSelectionSet::TConstIterator It(SelectedNodes); It; ++It)
-				{
-					(*It)->Modify();
-				}
-
-				FDataflowEditorCommands::DeleteNodes(EdGraph.Get(), SelectedNodes);
-
-				OnNodeDeletedMulticast.Broadcast(SelectedNodes);
-			}
+			FDataflowEditorCommands::DeleteNodes(EdGraph.Get(), SelectedNodes);
+			OnNodeDeletedMulticast.Broadcast(SelectedNodes);
 		}
 	}
 }
