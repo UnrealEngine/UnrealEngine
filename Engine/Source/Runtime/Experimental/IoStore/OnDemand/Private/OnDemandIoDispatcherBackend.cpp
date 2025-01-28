@@ -1642,11 +1642,10 @@ void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClien
 								}
 							}
 
-							UE::Tasks::ETaskPriority TaskPriority = GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
 							UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
 								{
 									CompleteRequest(ChunkRequest);
-								}, TaskPriority);
+								}, GetRequestCompletionTaskPriority());
 
 						});
 				}
