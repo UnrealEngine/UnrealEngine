@@ -2807,7 +2807,7 @@ namespace LevelAssetRegistryHelper
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
 		// Always ask for scan in case no initial scan was done (Commandlets, IsRunningGame) or if AssetRegistry isn't done scanning
-		AssetRegistry.ScanFilesSynchronous({ LevelPackage.ToString()});
+		AssetRegistry.ScanSynchronous({ }, { LevelPackage.ToString()});
 		
 		TArray<FAssetData> LevelPackageAssets;
 		AssetRegistry.GetAssetsByPackageName(LevelPackage, LevelPackageAssets, true);
