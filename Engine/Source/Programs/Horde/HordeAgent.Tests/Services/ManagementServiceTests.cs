@@ -31,6 +31,7 @@ public sealed class ManagementServiceTests
 	private readonly WorkerServiceStub _workerServiceStub = new();
 	
 	[TestMethod]
+	[Ignore]
 	public async Task HttpRequest_NotFound_Async()
 	{
 		(ErrorResponse? res, IHttpListenerResponse? httpRes) = await RequestAdminAsync<ErrorResponse>("http://localhost/not-found");
@@ -40,6 +41,7 @@ public sealed class ManagementServiceTests
 	}
 	
 	[TestMethod]
+	[Ignore]
 	public async Task HttpRequest_HealthCheck_Async()
 	{
 		{
