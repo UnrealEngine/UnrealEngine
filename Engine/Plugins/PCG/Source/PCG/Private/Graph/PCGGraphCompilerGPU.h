@@ -8,7 +8,6 @@ class FPCGGraphCompiler;
 class UPCGComputeDataInterface;
 class UPCGComputeGraph;
 class UPCGGraph;
-class UPCGPin;
 struct FPCGGraphTask;
 struct FPCGGPUCompilationContext;
 
@@ -51,8 +50,7 @@ private:
 		const TSet<FPCGTaskId>& InCollapsedTasks,
 		const TArray<FPCGGraphTask>& InCompiledTasks,
 		const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors,
-		FOriginalToVirtualPin& OutOriginalToVirtualPin,
-		TMap<TSoftObjectPtr<const UPCGPin>, FName>& OutOutputCPUPinToVirtualPin);
+		FOriginalToVirtualPin& OutOriginalToVirtualPin);
 
 	/** Wires in a compute graph task alongside each set of GPU compatible nodes. The tasks for each node will be culled later. */
 	static void WireComputeGraphTask(
@@ -73,8 +71,7 @@ private:
 		const TArray<FPCGTaskId>& InComputeElementTasks,
 		const FTaskToSuccessors& InTaskSuccessors,
 		TArray<FPCGGraphTask>& InOutCompiledTasks,
-		const FOriginalToVirtualPin& InOriginalToVirtualPin,
-		const TMap<TSoftObjectPtr<const UPCGPin>, FName>& InOutputCPUPinToVirtualPin);
+		const FOriginalToVirtualPin& InOriginalToVirtualPin);
 
 	/** Creates and configures all data interfaces for the graph. */
 	static void CreateDataInterfaces(
