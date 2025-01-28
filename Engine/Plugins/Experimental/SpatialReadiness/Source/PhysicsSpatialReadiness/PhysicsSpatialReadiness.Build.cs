@@ -9,6 +9,7 @@ public class PhysicsSpatialReadiness : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "CoreUObject",
                 "Engine",
                 "SpatialReadiness",
             });
