@@ -1440,7 +1440,7 @@ TSharedRef<SWidget> SSequencer::MakeToolBar()
 
 void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 {
-	const FName SequencerToolbarStyleName = UE::Sequencer::SequencerToolbarStyleName;
+	const FName SequencerToolbarStyleName = UE::Sequencer::GSequencerToolbarStyleName;
 	
 	USequencerToolMenuContext* ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
 	if (!ContextObject)

@@ -15,7 +15,7 @@ template<typename OptionalType>struct TOptional;
 
 namespace UE::Sequencer
 {
-extern const FName SequencerToolbarStyleName;
+extern const FName GSequencerToolbarStyleName;
 
 /** Makes the combo button for changing the key group settings. */
 FToolMenuEntry MakeKeyGroupMenuEntry_ToolMenus(const TWeakPtr<FSequencer>& InWeakSequencer);

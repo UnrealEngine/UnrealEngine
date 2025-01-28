@@ -16,7 +16,7 @@
 
 namespace UE::Sequencer
 {
-const FName SequencerToolbarStyleName("SequencerToolbar");
+const FName GSequencerToolbarStyleName("SequencerToolbar");
 	
 namespace ToolbarUtilsDetail
 {
@@ -159,7 +159,7 @@ FToolMenuEntry MakeKeyGroupMenuEntry_ToolMenus(const TWeakPtr<FSequencer>& InWea
 		KeyGroupEntry = FToolMenuEntry::InitComboButton(
 			InName, InAction, InMenuContentGenerator, InLabelOverride, ToolTipAttr, IconAttr
 		);
-		KeyGroupEntry.StyleNameOverride = SequencerToolbarStyleName;
+		KeyGroupEntry.StyleNameOverride = GSequencerToolbarStyleName;
 	});
 	return KeyGroupEntry;
 }
@@ -249,13 +249,13 @@ FToolMenuEntry MakeAutoKeyMenuEntry(const TSharedPtr<FSequencer>& InSequencer)
 		KeyGroupEntry = FToolMenuEntry::InitComboButton(
 			InName, InAction, InMenuContentGenerator, InLabelOverride, ToolTipAttr, IconAttr
 		);
-		KeyGroupEntry.StyleNameOverride = SequencerToolbarStyleName;
+		KeyGroupEntry.StyleNameOverride = GSequencerToolbarStyleName;
 		},
 		[&KeyGroupEntry](TSharedPtr<FUICommandInfo> ToggleAutoKeyEnabled)
 		{
 			KeyGroupEntry = FToolMenuEntry::InitMenuEntry(ToggleAutoKeyEnabled);
 		});
-	KeyGroupEntry.StyleNameOverride = SequencerToolbarStyleName;
+	KeyGroupEntry.StyleNameOverride = GSequencerToolbarStyleName;
 	return KeyGroupEntry;
 }
 
@@ -331,7 +331,7 @@ TOptional<FToolMenuEntry> MakeAllowEditsModeMenuEntry(const TSharedPtr<FSequence
 		KeyGroupEntry = FToolMenuEntry::InitComboButton(
 			InName, InAction, InMenuContentGenerator, InLabelOverride, ToolTipAttr, IconAttr
 		);
-		KeyGroupEntry.StyleNameOverride = SequencerToolbarStyleName;
+		KeyGroupEntry.StyleNameOverride = GSequencerToolbarStyleName;
 	});
 	if (bMade)
 	{
@@ -344,7 +344,7 @@ void AppendSequencerToolbarEntries(const TSharedPtr<FSequencer>& InSequencer, FT
 {
 	const TWeakPtr<FSequencer> WeakSequencer = InSequencer.ToWeakPtr();
 
-	InToolbarBuilder.BeginStyleOverride(SequencerToolbarStyleName);
+	InToolbarBuilder.BeginStyleOverride(GSequencerToolbarStyleName);
 	
 	if (EnumHasAnyFlags(InFlags, EToolbarItemFlags::KeyGroup))
 	{
