@@ -7,13 +7,13 @@
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeNodeRef.h"
+#include "StateTreeReference.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 
 struct FGameplayTag;
 struct FInstancedPropertyBag;
 struct FStateTreeExecutionContext;
-struct FStateTreeReferenceOverrides;
 struct FStateTreeEvaluatorBase;
 struct FStateTreeTaskBase;
 struct FStateTreeConditionBase;
@@ -22,7 +22,6 @@ struct FStateTreeEvent;
 struct FStateTreeMinimalExecutionContext;
 struct FStateTreeTransitionRequest;
 struct FStateTreeInstanceDebugId;
-struct FStateTreeReference;
 struct FStateTreeWeakExecutionContext;
 
 /**
@@ -198,11 +197,18 @@ public:
 	/** Sets callback used to collect external data views during State Tree execution. */
 	void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
 
+	UE_DEPRECATED(5.6, "Use SetLinkedStateTreeOverrides that creates a copy.")
 	/**
 	 * Overrides for linked State Trees. This table is used to override State Tree references on linked states.
 	 * If a linked state's tag is exact match of the tag specified on the table, the reference from the table is used instead.
 	 */
 	void SetLinkedStateTreeOverrides(const FStateTreeReferenceOverrides* InLinkedStateTreeOverrides);
+
+	/**
+	 * Overrides for linked State Trees. This table is used to override State Tree references on linked states.
+	 * If a linked state's tag is exact match of the tag specified on the table, the reference from the table is used instead.
+	 */
+	void SetLinkedStateTreeOverrides(FStateTreeReferenceOverrides InLinkedStateTreeOverrides);
 
 	/** @return the first state tree reference set by SetLinkedStateTreeOverrides that matches the StateTag. Or null if not found. */
 	const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
@@ -925,8 +931,13 @@ protected:
 	/** Events queue to use, cached for less indirections. */
 	TSharedPtr<FStateTreeEventQueue> EventQueue;
 
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Use the LinkedStateTreeOverrides copy")
 	/** Pointer to linked state tree overrides. */
 	const FStateTreeReferenceOverrides* LinkedStateTreeOverrides = nullptr;
+#endif
+	/** Current linked state tree overrides. */
+	FStateTreeReferenceOverrides LinkedAssetStateTreeOverrides;
 	
 	/** Data view of the context data. */
 	TArray<FStateTreeDataView, TConcurrentLinearArrayAllocator<FDefaultBlockAllocationTag>> ContextAndExternalDataViews;

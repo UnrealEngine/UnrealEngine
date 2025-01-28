@@ -22,8 +22,10 @@ struct FMassExecutionExtension : public FStateTreeExecutionExtension
 
 public:
 	virtual FString GetInstanceDescription(const FContextParameters& Context) const override;
+	virtual void OnLinkedStateTreeOverridesSet(const FContextParameters& Context, const FStateTreeReferenceOverrides& Overrides) override;
 
 	FMassEntityHandle Entity;
+	uint32 LinkedStateTreeOverridesHash = 0;
 };
 
 /**

@@ -8,6 +8,7 @@ class UObject;
 class UStateTree;
 struct FStateTreeInstanceStorage;
 struct FStateTreeTransitionDelayedState;
+struct FStateTreeReferenceOverrides;
 
 
 /** Used by the execution context or a weak execution context to extend their functionalities. */
@@ -39,6 +40,11 @@ public:
 
 	/** Callback when the execution context request the tree to wakeup from a schedule tick sleep. */
 	virtual void ScheduleNextTick(const FContextParameters& Context)
+	{
+	}
+
+	/** Callback when the overrides are set to the execution context . */
+	virtual void OnLinkedStateTreeOverridesSet(const FContextParameters& Context, const FStateTreeReferenceOverrides& Overrides)
 	{
 	}
 };

@@ -1858,7 +1858,7 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 			Overrides.AddOverride(Tag, OverrideRef);
 			
 			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
-			Exec.SetLinkedStateTreeOverrides(&Overrides);
+			Exec.SetLinkedStateTreeOverrides(Overrides);
 			
 			const bool bInitSucceeded = Exec.IsValid();
 			AITEST_TRUE("StateTree should init", bInitSucceeded);

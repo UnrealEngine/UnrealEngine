@@ -414,7 +414,7 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(UObject& InOwner, const U
 FStateTreeExecutionContext::FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
 	: FStateTreeExecutionContext(InContextToCopy.Owner, InStateTree, InInstanceData, InContextToCopy.CollectExternalDataDelegate)
 {
-	LinkedStateTreeOverrides = InContextToCopy.LinkedStateTreeOverrides;
+	SetLinkedStateTreeOverrides(InContextToCopy.LinkedAssetStateTreeOverrides);
 	const bool bIsSameSchema = RootStateTree.GetSchema()->GetClass() == InContextToCopy.GetStateTree()->GetSchema()->GetClass();
 	if (bIsSameSchema)
 	{
@@ -445,24 +445,108 @@ FStateTreeExecutionContext::~FStateTreeExecutionContext()
 
 void FStateTreeExecutionContext::SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback)
 {
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	FStateTreeExecutionState& Exec = GetExecState();
+	if (!ensureMsgf(Exec.CurrentPhase == EStateTreeUpdatePhase::Unset, TEXT("%hs can't be called while already in %s ('%s' using StateTree '%s')."),
+		__FUNCTION__, *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString(), *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree)))
+	{
+		return;
+	}
+
 	CollectExternalDataDelegate = Callback;
 }
 
 void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(const FStateTreeReferenceOverrides* InLinkedStateTreeOverrides)
 {
-	LinkedStateTreeOverrides = InLinkedStateTreeOverrides;
+	if (InLinkedStateTreeOverrides)
+	{
+		SetLinkedStateTreeOverrides(*InLinkedStateTreeOverrides);
+	}
+	else
+	{
+		SetLinkedStateTreeOverrides(FStateTreeReferenceOverrides());
+	}
+}
+
+void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReferenceOverrides InLinkedStateTreeOverrides)
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	FStateTreeExecutionState& Exec = GetExecState();
+	if (!ensureMsgf(Exec.CurrentPhase == EStateTreeUpdatePhase::Unset, TEXT("%hs can't be called while already in %s ('%s' using StateTree '%s')."),
+		__FUNCTION__, *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString(), *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree)))
+	{
+		return;
+	}
+
+	bool bValid = true;
+
+	// Confirms that the overrides schema matches.
+	const TConstArrayView<FStateTreeReferenceOverrideItem> OverrideItems = LinkedAssetStateTreeOverrides.GetOverrideItems();
+	for (const FStateTreeReferenceOverrideItem& Item : OverrideItems)
+	{
+		if (const UStateTree* ItemStateTree = Item.GetStateTreeReference().GetStateTree())
+		{
+			if (!ItemStateTree->IsReadyToRun())
+			{
+				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree is not initialized properly."),
+					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
+				bValid = false;
+				break;
+			}
+
+			const UStateTreeSchema* OverrideSchema = ItemStateTree->GetSchema();
+			if (ItemStateTree->GetSchema() == nullptr)
+			{
+				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree does not have a schema."),
+					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
+				bValid = false;
+				break;
+			}
+				
+			const bool bIsSameSchema = RootStateTree.GetSchema()->GetClass() == OverrideSchema->GetClass();
+			if (!bIsSameSchema)
+			{
+				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but their schemas don't match."),
+					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(Item.GetStateTreeReference().GetStateTree()));
+				bValid = false;
+				break;
+			}
+		}
+	}
+
+	if (bValid)
+	{
+		LinkedAssetStateTreeOverrides = MoveTemp(InLinkedStateTreeOverrides);
+	}
+	else
+	{
+		LinkedAssetStateTreeOverrides.Reset();
+	}
+	
+	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
+	if (ExecutionExtension.IsValid())
+	{
+		ExecutionExtension.GetMutable().OnLinkedStateTreeOverridesSet(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage), LinkedAssetStateTreeOverrides);
+	}
 }
 
 const FStateTreeReference* FStateTreeExecutionContext::GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const
 {
-	if (!LinkedStateTreeOverrides)
+	for (const FStateTreeReferenceOverrideItem& Item : LinkedAssetStateTreeOverrides.GetOverrideItems())
 	{
-		return nullptr;
-	}
-	
-	for (const FStateTreeReferenceOverrideItem& Item : LinkedStateTreeOverrides->GetOverrideItems())
-	{
-		if (Item.GetStateTag() == StateTag)
+		if (StateTag.MatchesTag(Item.GetStateTag()))
 		{
 			return &Item.GetStateTreeReference();
 		}
@@ -470,7 +554,6 @@ const FStateTreeReference* FStateTreeExecutionContext::GetLinkedStateTreeOverrid
 
 	return nullptr;
 }
-
 
 bool FStateTreeExecutionContext::AreContextDataViewsValid() const
 {

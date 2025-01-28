@@ -82,14 +82,14 @@ struct STATETREEMODULE_API FStateTreeReference
 	void PostSerialize(const FArchive& Ar);
 
 protected:
-	UPROPERTY(EditAnywhere, Category = "")
+	UPROPERTY(EditAnywhere, Category = "StateTree")
 	TObjectPtr<UStateTree> StateTree = nullptr;
 
-	UPROPERTY(EditAnywhere, Category = "", meta = (FixedLayout))
+	UPROPERTY(EditAnywhere, Category = "StateTree", meta = (FixedLayout))
 	FInstancedPropertyBag Parameters;
 
 	/** Array of overridden properties. Non-overridden properties will inherit the values from the StateTree default parameters. */
-	UPROPERTY(EditAnywhere, Category = "")
+	UPROPERTY(EditAnywhere, Category = "StateTree")
 	TArray<FGuid> PropertyOverrides;
 
 	friend class FStateTreeReferenceDetails;
@@ -130,15 +130,19 @@ struct STATETREEMODULE_API FStateTreeReferenceOverrideItem
 	{
 		return StateTreeReference;
 	}
+
+	friend uint32 GetTypeHash(const FStateTreeReferenceOverrideItem& Item)
+	{
+		return HashCombine(GetTypeHash(Item.StateTag), GetTypeHash(Item.StateTreeReference.GetStateTree()));
+	}
 	
 private:
-
 	/** Exact tag used to match against a tag on a linked State Tree state. */
-	UPROPERTY(EditAnywhere, Category = "")
+	UPROPERTY(EditAnywhere, Category = "StateTree")
 	FGameplayTag StateTag;
 
 	/** State Tree and parameters to replace the linked state asset with. */
-	UPROPERTY(EditAnywhere, Category = "", meta=(SchemaCanBeOverriden))
+	UPROPERTY(EditAnywhere, Category = "StateTree", meta=(SchemaCanBeOverriden))
 	FStateTreeReference StateTreeReference;
 	
 	friend class FStateTreeReferenceOverridesDetails;
@@ -156,9 +160,9 @@ struct STATETREEMODULE_API FStateTreeReferenceOverrides
 	/** Removes all overrides. */
 	void Reset()
 	{
-		OverrideItems.Reset();	
+		OverrideItems.Empty();
 	}
-	
+
 	/** Adds or replaces override for a selected tag. */
 	void AddOverride(const FGameplayTag StateTag, const FStateTreeReference& StateTreeReference)
 	{
@@ -196,11 +200,16 @@ struct STATETREEMODULE_API FStateTreeReferenceOverrides
 
 	TConstArrayView<FStateTreeReferenceOverrideItem> GetOverrideItems() const
 	{
-		return OverrideItems;		
+		return OverrideItems;
 	}
-	
+
+	friend uint32 GetTypeHash(const FStateTreeReferenceOverrides& Overrides)
+	{
+		return GetTypeHash(Overrides.OverrideItems);
+	}
+
 private:
-	UPROPERTY(EditAnywhere, Category = "")
+	UPROPERTY(EditAnywhere, Category = "StateTree")
 	TArray<FStateTreeReferenceOverrideItem> OverrideItems;
 
 	friend class FStateTreeReferenceOverridesDetails;

@@ -171,6 +171,16 @@ FString FMassExecutionExtension::GetInstanceDescription(const FContextParameters
 	return FString::Printf(TEXT("Entity [%s]"), *Entity.DebugGetDescription());
 }
 
+void FMassExecutionExtension::OnLinkedStateTreeOverridesSet(const FContextParameters& Context, const FStateTreeReferenceOverrides& Overrides)
+{
+	const uint32 NewLinkedStateTreeOverridesHash = GetTypeHash(Overrides);
+	if (LinkedStateTreeOverridesHash != LinkedStateTreeOverridesHash)
+	{
+		LinkedStateTreeOverridesHash = NewLinkedStateTreeOverridesHash;
+		//@todo update mass dependencies
+	}
+}
+
 void FMassStateTreeExecutionContext::BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState)
 {
 	UMassSignalSubsystem* SignalSubsystem = MassEntityExecutionContext->GetMutableSubsystem<UMassSignalSubsystem>();
