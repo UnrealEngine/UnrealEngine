@@ -51,7 +51,6 @@ void FSourceControlCommands::RegisterCommands()
 	UI_COMMAND(ChangeSourceControlSettings, "Change Revision Control Settings...", "Opens a dialog to change revision control settings.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewSnapshotHistory, "Open Snapshot History", "See all the changes that have been made to this project over time.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CheckOutModifiedFiles, "Check Out Modified Files", "Opens a dialog to check out any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RevertAll, "Revert All Files", "Opens a dialog to revert any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 
@@ -79,14 +78,6 @@ void FSourceControlCommands::RegisterCommands()
 		FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_CanExecute),
 		FIsActionChecked::CreateLambda([]() { return false; }),
 		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_IsVisible)
-	);
-
-	ActionList->MapAction(
-		SubmitContent,
-		FExecuteAction::CreateLambda([]() { FSourceControlWindows::ChoosePackagesToCheckIn(); }),
-		FCanExecuteAction::CreateStatic(&FSourceControlWindows::CanChoosePackagesToCheckIn),
-		FIsActionChecked::CreateLambda([]() { return false; }),
-		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::SubmitContent_IsVisible)
 	);
 
 	ActionList->MapAction(
@@ -127,21 +118,6 @@ bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()
 bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 {
 	return ISourceControlModule::Get().GetProvider().GetName() == TEXT("Unreal Revision Control");
-}
-
-bool FSourceControlCommands::SubmitContent_IsVisible()
-{
-	if (SSourceControlControls::GetSourceControlCheckInStatusVisibility() == EVisibility::Visible)
-	{
-		return false;
-	}
-
-	if (!FSourceControlWindows::ShouldChoosePackagesToCheckBeVisible())
-	{
-		return false;
-	}
-
-	return true;
 }
 
 void FSourceControlCommands::ViewChangelists_Clicked()
@@ -262,13 +238,6 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Rewind")
-	);
-
-	Section.AddMenuEntry(
-		FSourceControlCommands::Get().SubmitContent,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Submit")
 	);
 
 	Section.AddMenuEntry(

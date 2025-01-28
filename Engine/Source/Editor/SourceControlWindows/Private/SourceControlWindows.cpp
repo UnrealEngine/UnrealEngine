@@ -162,11 +162,6 @@ bool FSourceControlWindows::CanChoosePackagesToCheckIn()
 	return false;
 }
 
-bool FSourceControlWindows::ShouldChoosePackagesToCheckBeVisible()
-{
-	return GetDefault<USourceControlSettings>()->bEnableSubmitContentMenuAction;
-}
-
 bool FSourceControlWindows::SyncLatest()
 {
 	return SyncRevision(TEXT(""));

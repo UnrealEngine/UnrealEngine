@@ -28,7 +28,6 @@ private:
 	static bool ViewChangelists_IsVisible();
 	static bool ViewSnapshotHistory_CanExecute();
 	static bool ViewSnapshotHistory_IsVisible();
-	static bool SubmitContent_IsVisible();
 	static void ViewChangelists_Clicked();
 	static void ViewSnapshotHistory_Clicked();
 	static bool CheckOutModifiedFiles_CanExecute();
@@ -44,7 +43,6 @@ public:
 	TSharedPtr< FUICommandInfo > ChangeSourceControlSettings;
 	TSharedPtr< FUICommandInfo > ViewChangelists;
 	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
-	TSharedPtr< FUICommandInfo > SubmitContent;
 	TSharedPtr< FUICommandInfo > CheckOutModifiedFiles;
 	TSharedPtr< FUICommandInfo > RevertAll;
 

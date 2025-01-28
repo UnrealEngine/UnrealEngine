@@ -22,7 +22,4 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category="Revision Control Changelist View", meta = (Keywords = "Source Control"))
 	bool bShowAssetCheckedOutByColumn = true;
-
-	UPROPERTY(EditAnywhere, config, Category="Revision Control Tools", meta = (Keywords = "Source Control"))
-	bool bEnableSubmitContentMenuAction = true;
 };

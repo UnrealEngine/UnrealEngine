@@ -77,7 +77,8 @@ public:
 	static bool CanChoosePackagesToCheckIn();
 
 	/** Determines if the Submit Content action should be visible or not */
-	static bool ShouldChoosePackagesToCheckBeVisible();
+	UE_DEPRECATED(5.6, "ShouldChoosePackagesToCheckBeVisible is deprecated and will be removed")
+	static bool ShouldChoosePackagesToCheckBeVisible() { return false; }
 	
 	/**
 	 * Saves all unsaved levels and assets and then - conditionally - performs an FSync operation to get latest and reloads the world
