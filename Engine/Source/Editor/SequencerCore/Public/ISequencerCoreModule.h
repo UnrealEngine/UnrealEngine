@@ -30,7 +30,7 @@ public:
 	 * 
 	 * @return A delegate handle that can be passed to UnRegisterModelType to unregister this factory
 	 */
-	virtual FDelegateHandle RegisterModelType(TWeakObjectPtr<UClass> WeakClass, TFunction<TSharedPtr<FViewModel>(UObject*)> FactoryFunctor) = 0;
+	virtual FDelegateHandle RegisterModelType(const TWeakObjectPtr<UClass>& WeakClass, TFunction<TSharedPtr<FViewModel>(UObject*)> FactoryFunctor) = 0;
 
 
 	/**
@@ -60,7 +60,7 @@ public:
 	 * @return A delegate handle that can be passed to UnRegisterModelType to unregister this factory
 	 */
 	template<typename T>
-	FDelegateHandle RegisterModelType(TWeakObjectPtr<UClass> WeakClass, TViewModelTypeID<T> Type)
+	FDelegateHandle RegisterModelType(const TWeakObjectPtr<UClass>& WeakClass, TViewModelTypeID<T> Type)
 	{
 		auto Factory = [this, Type](UObject* Object)
 		{

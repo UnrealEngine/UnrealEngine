@@ -19,7 +19,7 @@ namespace Sequencer
 class FSequencerCoreModule
 	: public ISequencerCoreModule
 {
-	virtual FDelegateHandle RegisterModelType(TWeakObjectPtr<UClass> WeakClass, TFunction<TSharedPtr<FViewModel>(UObject*)> FactoryFunctor) override
+	virtual FDelegateHandle RegisterModelType(const TWeakObjectPtr<UClass>& WeakClass, TFunction<TSharedPtr<FViewModel>(UObject*)> FactoryFunctor) override
 	{
 		TObjectKey<UClass> Key = WeakClass.Get();
 		ensureMsgf(!ModelFactories.Contains(Key), TEXT("Attempting to register a duplicate model factory type"));
