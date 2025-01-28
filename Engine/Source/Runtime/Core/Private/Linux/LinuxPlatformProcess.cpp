@@ -39,7 +39,7 @@ const TCHAR* FLinuxPlatformProcess::BaseDir()
 		}
 
 		FPaths::CollapseRelativeDirectories(CollapseResult);
-		FCString::Strcpy(CachedResult, UNIX_MAX_PATH, *CollapseResult);
+		FCString::Strncpy(CachedResult, *CollapseResult, UNIX_MAX_PATH);
 #endif
 
 		bHaveResult = true;

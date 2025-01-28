@@ -215,8 +215,8 @@ TEST_CASE("CommandLine::Filtering::FilterCLI_Comparison", "[Smoke]")
 		TCHAR NewMethod[1024];
 		TCHAR OldMethod[1024];
 
-		FCString::Strcpy(NewMethod, UE_ARRAY_COUNT(NewMethod), Original);
-		FCString::Strcpy(OldMethod, UE_ARRAY_COUNT(NewMethod), Original);
+		FCString::Strncpy(NewMethod, Original, UE_ARRAY_COUNT(NewMethod));
+		FCString::Strncpy(OldMethod, Original, UE_ARRAY_COUNT(OldMethod));
 
 		FCommandLine::FilterCLIUsingGrammarBasedParser(NewMethod, UE_ARRAY_COUNT(NewMethod), NewMethod, ApprovedArgs);
 		OldFilterMethod::FilterCLI(OldMethod, UE_ARRAY_COUNT(OldMethod), OldMethod, ApprovedArgs);
