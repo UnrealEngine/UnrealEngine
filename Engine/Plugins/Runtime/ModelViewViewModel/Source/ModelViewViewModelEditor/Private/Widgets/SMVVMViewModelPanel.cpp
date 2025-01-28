@@ -577,7 +577,7 @@ bool SMVVMViewModelPanel::HandleCanRename(FGuid ViewModelGuid) const
 	const UMVVMBlueprintView* BlueprintView = WeakBlueprintView.Get();
 	const FMVVMBlueprintViewModelContext* ViewModelContext = BlueprintView ? BlueprintView->FindViewModel(ViewModelGuid) : nullptr;
 	TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor = WeakBlueprintEditor.Pin();
-	return ViewModelContext && ViewModelContext->bCanRename && BlueprintEditor && BlueprintEditor->InEditingMode();
+	return ViewModelContext && ViewModelContext->CanRename() && BlueprintEditor && BlueprintEditor->InEditingMode();
 }
 
 
@@ -884,7 +884,7 @@ bool SMVVMViewModelPanel::RenameViewModelProperty(FGuid ViewModelGuid, const FTe
 			{
 				if (const FMVVMBlueprintViewModelContext* ViewModelContext = View->FindViewModel(ViewModelGuid))
 				{
-					if (ViewModelContext->bCanRename)
+					if (ViewModelContext->CanRename())
 					{
 						if (bCommit)
 						{

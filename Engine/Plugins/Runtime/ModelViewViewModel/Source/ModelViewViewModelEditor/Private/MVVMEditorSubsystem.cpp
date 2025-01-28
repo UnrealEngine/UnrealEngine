@@ -251,27 +251,40 @@ FGuid UMVVMEditorSubsystem::AddViewModel(UWidgetBlueprint* WidgetBlueprint, cons
 	{
 		if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
 		{
-			FString ClassName = ViewModelClass->ClassGeneratedBy != nullptr ? ViewModelClass->ClassGeneratedBy->GetName() : ViewModelClass->GetAuthoredName();
-			if (Cast<UBlueprintGeneratedClass>(ViewModelClass) && ClassName.EndsWith(TEXT("_C")))
-			{
-				ClassName.RemoveAt(ClassName.Len() - 2, 2);
-			}
-			FString ViewModelName = ClassName;
+			FString DefaultViewModelName = GetDefaultViewModelName(ViewModelClass);
+			FString ViewModelName = DefaultViewModelName;
 			FKismetNameValidator NameValidator(WidgetBlueprint);
+
+			bool bHasInterfaceOfSameType = false;
+			const TArrayView<const FMVVMBlueprintViewModelContext> ViewModels = View->GetViewModels();
+			if (const FMVVMBlueprintViewModelContext* ViewModel = ViewModels.FindByPredicate([&ViewModelClass](FMVVMBlueprintViewModelContext ViewModel) { return ViewModel.GetViewModelClass() == ViewModelClass && ViewModel.bUseAsInterface; }))
+			{
+				bHasInterfaceOfSameType = true;
+			}
 
 			int32 Index = 1;
 			while (NameValidator.IsValid(ViewModelName) != EValidatorResult::Ok)
 			{
-				ViewModelName = ClassName + "_";
+				ViewModelName = DefaultViewModelName + "_";
 				ViewModelName.AppendInt(Index);
 
 				++Index;
 			}
+			const bool bHasViewModelWithDefaultName = ViewModelName != DefaultViewModelName;
+
+			bool bSupportUseAsInterfaceSetting = false;
+			IConsoleVariable* CVarSupportUseAsInterfaceSetting = IConsoleManager::Get().FindConsoleVariable(TEXT("MVVM.SupportUseAsInterfaceSetting")); ensure(CVarSupportUseAsInterfaceSetting);
+			if (CVarSupportUseAsInterfaceSetting)
+			{
+				bSupportUseAsInterfaceSetting = CVarSupportUseAsInterfaceSetting->GetBool();
+			}
+			const bool bCanAddAsInterface = bSupportUseAsInterfaceSetting && !bHasInterfaceOfSameType && !bHasViewModelWithDefaultName;
 
 			FMVVMBlueprintViewModelContext Context = FMVVMBlueprintViewModelContext(ViewModelClass, *ViewModelName);
 			if (Context.IsValid())
 			{
 				Context.Resolver = Context.CreateDefaultResolver(WidgetBlueprint->GetPackage());
+				Context.bUseAsInterface = bCanAddAsInterface;
 
 				const FScopedTransaction Transaction(LOCTEXT("AddViewModel", "Add viewmodel"));
 				View->Modify();
@@ -281,6 +294,22 @@ FGuid UMVVMEditorSubsystem::AddViewModel(UWidgetBlueprint* WidgetBlueprint, cons
 		}
 	}
 	return Result;
+}
+
+FString UMVVMEditorSubsystem::GetDefaultViewModelName(const UClass* ViewModelClass)
+{
+	if (ViewModelClass == nullptr)
+	{
+		return "";
+	}
+
+	FString ClassName = ViewModelClass->ClassGeneratedBy != nullptr ? ViewModelClass->ClassGeneratedBy->GetName() : ViewModelClass->GetAuthoredName();
+	if (Cast<UBlueprintGeneratedClass>(ViewModelClass) && ClassName.EndsWith(TEXT("_C")))
+	{
+		ClassName.RemoveAt(ClassName.Len() - 2, 2);
+	}
+
+	return ClassName;
 }
 
 FGuid UMVVMEditorSubsystem::AddInstancedViewModel(UWidgetBlueprint* WidgetBlueprint)

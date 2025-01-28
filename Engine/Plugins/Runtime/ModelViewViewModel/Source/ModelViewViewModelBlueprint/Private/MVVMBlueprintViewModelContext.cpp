@@ -2,6 +2,7 @@
 
 #include "MVVMBlueprintViewModelContext.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "View/MVVMViewModelContextResolver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMBlueprintViewModelContext)
@@ -58,6 +59,14 @@ namespace Private
 {
 static const FName NAME_MVVMAllowedContextCreationType = TEXT("MVVMAllowedContextCreationType");
 static const FName NAME_MVVMDisallowedContextCreationType = TEXT("MVVMDisallowedContextCreationType");
+
+bool GSupportUseAsInterfaceSetting = false;
+static FAutoConsoleVariableRef CVarSupportUseAsInterfaceSetting(
+	TEXT("MVVM.SupportUseAsInterfaceSetting"),
+	GSupportUseAsInterfaceSetting,
+	TEXT("Enable in order to have the UseAsInterface option available in UMG's viewmodel."),
+	ECVF_ReadOnly
+);
 
 // Find the Allowed and Disallowed from first class in the hierarchy that defines it.
 void GenerateAllowedList(const UClass* Class, TArray<FString>& AllowedStrings, TArray<FString>& DisallowedStrings)
