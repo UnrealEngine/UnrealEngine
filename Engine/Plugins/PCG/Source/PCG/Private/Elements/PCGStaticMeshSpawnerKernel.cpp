@@ -8,6 +8,7 @@
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/PCGInstanceDataInterface.h"
 #include "Compute/DataInterfaces/Elements/PCGStaticMeshSpawnerDataInterface.h"
 #include "Elements/PCGStaticMeshSpawner.h"
@@ -28,6 +29,13 @@ namespace PCGStaticMeshSpawnerKernel
 	static const FText CouldNotLoadStaticMeshFormat = LOCTEXT("CouldNotLoadStaticMesh", "Could not load static mesh from path '{0}'.");
 	static const FText TooManyPrimitivesFormat = LOCTEXT("TooManyPrimitives", "Attempted to emit too many primitive components, terminated after creating '{0}'.");
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
+}
+
+void UPCGStaticMeshSpawnerKernel::Initialize(const UPCGStaticMeshSpawnerSettings* InSettings, bool bLogDescriptions)
+{
+	Super::Initialize(bLogDescriptions);
+
+	Settings = InSettings;
 }
 
 bool UPCGStaticMeshSpawnerKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
@@ -196,6 +204,16 @@ void UPCGStaticMeshSpawnerKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttrib
 {
 	// Register the attribute this node creates.
 	OutKeys.AddUnique(FPCGKernelAttributeKey(Settings->OutAttributeName, EPCGKernelAttributeType::StringKey));
+}
+
+void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
+{
+	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+}
+
+void UPCGStaticMeshSpawnerKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
+{
+	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
 }
 
 bool UPCGStaticMeshSpawnerKernel::SetupProceduralISMComponents(FPCGContext* InContext, UPCGDataBinding* InBinding) const

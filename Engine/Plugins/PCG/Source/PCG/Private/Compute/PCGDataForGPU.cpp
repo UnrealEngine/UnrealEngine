@@ -630,7 +630,7 @@ int32 FPCGKernelAttributeTable::AddAttribute(FName InName, EPCGKernelAttributeTy
 }
 
 #if PCG_KERNEL_LOGGING_ENABLED
-void FPCGKernelAttributeTable::DebugLog()
+void FPCGKernelAttributeTable::DebugLog() const
 {
 	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
 

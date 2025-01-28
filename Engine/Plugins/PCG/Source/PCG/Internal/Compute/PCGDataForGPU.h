@@ -85,7 +85,7 @@ struct FPCGKernelAttributeTable
 	int32 AddAttribute(FName InName, EPCGKernelAttributeType InType);
 
 #if PCG_KERNEL_LOGGING_ENABLED
-	void DebugLog();
+	void DebugLog() const;
 #endif
 
 protected:

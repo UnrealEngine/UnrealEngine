@@ -6,6 +6,7 @@
 #include "PCGModule.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/Elements/PCGMetadataPartitionDataInterface.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
@@ -16,6 +17,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataPartitionKernel)
 
 #define LOCTEXT_NAMESPACE "PCGMetadataPartitionKernel"
+
+void UPCGMetadataPartitionKernel::Initialize(const UPCGMetadataPartitionSettings* InSettings, bool bLogDescriptions)
+{
+	Super::Initialize(bLogDescriptions);
+
+	Settings = InSettings;
+}
 
 bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
@@ -179,6 +187,16 @@ void UPCGMetadataPartitionKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttrib
 	{
 		OutKeys.AddUnique(FPCGKernelAttributeKey(Settings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int));
 	}
+}
+
+void UPCGMetadataPartitionKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
+{
+	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+}
+
+void UPCGMetadataPartitionKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
+{
+	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
 }
 
 #undef LOCTEXT_NAMESPACE

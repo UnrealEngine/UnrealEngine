@@ -48,7 +48,7 @@ UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitia
 UPCGComputeKernel* UPCGStaticMeshSpawnerSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
 {
 	UPCGStaticMeshSpawnerKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGStaticMeshSpawnerKernel>(InObjectOuter);
-	Kernel->Settings = this;
+	Kernel->Initialize(this, bDumpDataDescriptions);
 
 	return Kernel;
 }

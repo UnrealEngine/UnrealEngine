@@ -327,7 +327,7 @@ bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
 UPCGComputeKernel* UPCGCustomHLSLSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
 {
 	UPCGCustomHLSLKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCustomHLSLKernel>(InObjectOuter);
-	Kernel->Settings = this;
+	Kernel->Initialize(this, bDumpDataDescriptions);
 
 	return Kernel;
 }

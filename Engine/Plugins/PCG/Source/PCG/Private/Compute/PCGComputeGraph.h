@@ -99,6 +99,8 @@ public:
 
 	bool IsGraphValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
 
+	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;
+
 public:
 	TMap<TObjectKey<const UPCGNode>, TArray<FComputeKernelCompileMessage>> KernelToCompileMessages;
 	

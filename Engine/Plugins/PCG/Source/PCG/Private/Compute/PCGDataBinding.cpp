@@ -298,13 +298,9 @@ void UPCGDataBinding::BuildStringTable()
 	}
 }
 
-void UPCGDataBinding::DebugLogDataDescriptions()
+void UPCGDataBinding::DebugLogDataDescriptions() const
 {
 #if PCG_KERNEL_LOGGING_ENABLED
-	const UEnum* PCGDataTypeEnum = StaticEnum<EPCGDataType>();
-	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-	check(PCGDataTypeEnum && PCGKernelAttributeTypeEnum);
-
 	UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
 	AttributeTable.DebugLog();
 
@@ -314,67 +310,8 @@ void UPCGDataBinding::DebugLogDataDescriptions()
 		UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
 	}
 
-	auto LogDataDescription = [this, PCGDataTypeEnum, PCGKernelAttributeTypeEnum](const FPCGDataCollectionDesc& InDataDesc)
-	{
-		for (int32 DataIndex = 0; DataIndex < InDataDesc.DataDescs.Num(); ++DataIndex)
-		{
-			const FPCGDataDesc& DataDesc = InDataDesc.DataDescs[DataIndex];
-
-			UE_LOG(LogPCG, Display, TEXT("\t\tData Index %d"), DataIndex);
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *PCGDataTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(DataDesc.Type)).ToString());
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tElementCount: %d"), DataDesc.ElementCount);
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tAttributes (%d)"), DataDesc.AttributeDescs.Num());
-				
-			for (int32 AttributeIndex = 0; AttributeIndex < DataDesc.AttributeDescs.Num(); ++AttributeIndex)
-			{
-				const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttributeIndex];
-
-				FString UniqueStringKeys;
-				for (int32 StringKey : AttributeDesc.GetUniqueStringKeys())
-				{
-					UniqueStringKeys += TEXT(", ");
-					UniqueStringKeys += FString::Format(TEXT("{0}"), { StringKey });
-				}
-
-				UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tUniqueStringKeys%s"),
-					AttributeDesc.Index,
-					*AttributeDesc.Name.ToString(),
-					*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.Type)).ToString(),
-					UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys);
-			}
-		}
-	};
-
 	// TODO - we don't have explicit pin lists for kernels because we don't need them. Decide how to bring this back or pivot the feature.
-	//UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
-	//for (const TSoftObjectPtr<const UPCGNode>& Node : Graph->KernelToNode)
-	//{
-	//	const UPCGSettings* Settings = Node.IsValid() ? Node->GetSettings() : nullptr;
-	//	if (Settings && Settings->bDumpDataDescriptions)
-	//	{
-	//		UE_LOG(LogPCG, Display, TEXT("Node: %s"), *Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString());
-
-	//		for (const UPCGPin* Pin : Node->GetInputPins())
-	//		{
-	//			const FPCGDataCollectionDesc DataDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(Pin, this);
-	//			UE_LOG(LogPCG, Display, TEXT("\tInput Pin: %s (%d data)"), *Pin->Properties.Label.ToString(), DataDesc.DataDescs.Num());
-	//			LogDataDescription(DataDesc);
-	//		}
-
-	//		for (const UPCGPin* Pin : Node->GetOutputPins())
-	//		{
-	//			FPCGDataCollectionDesc DataDesc;
-	//			if (ensure(GetOutputPinDataDesc_GameThread(Pin, Settings, DataDesc)))
-	//			{
-	//				UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s (%d data)"), *Pin->Properties.Label.ToString(), DataDesc.DataDescs.Num());
-	//				LogDataDescription(DataDesc);
-	//			}
-	//			else
-	//			{
-	//				UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s MISSING!"), *Pin->Properties.Label.ToString());
-	//			}
-	//		}
-	//	}
-	//}
+	UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
+	Graph->DebugLogDataDescriptions(this);
 #endif
 }

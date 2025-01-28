@@ -90,7 +90,7 @@ private:
 
 	void BuildStringTable();
 
-	void DebugLogDataDescriptions();
+	void DebugLogDataDescriptions() const;
 
 public:
 	UPROPERTY()

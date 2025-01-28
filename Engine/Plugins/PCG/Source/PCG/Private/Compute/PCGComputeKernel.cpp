@@ -20,6 +20,11 @@ namespace PCGComputeKernel
 		TEXT("Enables warnings when parameters are overidden on GPU nodes."));
 }
 
+void UPCGComputeKernel::Initialize(bool bLogDescriptions)
+{
+	bLogDataDescriptions = bLogDescriptions;
+}
+
 void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
 {
 	check(InBinding);

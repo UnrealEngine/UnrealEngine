@@ -25,7 +25,7 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 UPCGComputeKernel* UPCGCopyPointsSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
 {
 	UPCGCopyPointsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
-	Kernel->Settings = this;
+	Kernel->Initialize(this, bDumpDataDescriptions);
 
 	return Kernel;
 }

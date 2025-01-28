@@ -71,7 +71,7 @@ void UPCGMetadataPartitionSettings::ApplyDeprecation(UPCGNode* InOutNode)
 UPCGComputeKernel* UPCGMetadataPartitionSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
 {
 	UPCGMetadataPartitionKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGMetadataPartitionKernel>(InObjectOuter);
-	Kernel->Settings = this;
+	Kernel->Initialize(this, bDumpDataDescriptions);
 
 	return Kernel;
 }

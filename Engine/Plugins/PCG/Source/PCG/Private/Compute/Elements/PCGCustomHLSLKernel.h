@@ -16,6 +16,8 @@ class UPCGCustomHLSLKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
+	void Initialize(const UPCGCustomHLSLSettings* InSettings, bool bLogDescriptions);
+
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 #if WITH_EDITOR
@@ -26,6 +28,8 @@ public:
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
 	virtual uint32 GetThreadCountMultiplier() const override;
 	virtual uint32 GetElementCountMultiplier(FName InOutputPinLabel) const override;
+	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
+	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
 protected:
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */

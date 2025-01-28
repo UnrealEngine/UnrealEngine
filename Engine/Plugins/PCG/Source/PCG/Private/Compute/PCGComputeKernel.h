@@ -25,6 +25,8 @@ class UPCGComputeKernel : public UComputeKernel
 	GENERATED_BODY()
 
 public:
+	void Initialize(bool bLogDescriptions);
+
 	/** Get/set index of kernel in kernels array on owning compute graph. */
 	int32 GetKernelIndex() const { return KernelIndex; }
 	void SetKernelIndex(int32 InKernelIndex) { KernelIndex = InKernelIndex; }
@@ -76,8 +78,16 @@ public:
 	/** Do any validation of the PCG node. Returns true if node is valid and GPU execution can proceed. */
 	bool ValidatePCGNode(FPCGContext* InContext, bool bQuiet, const UPCGSettings* InSettings) const;
 
+	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const {}
+	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const {}
+
+	virtual bool GetLogDataDescriptions() const { return bLogDataDescriptions; }
+
 protected:
 	/** Index into kernels array on owning compute graph. */
 	UPROPERTY()
 	int32 KernelIndex = INDEX_NONE;
+
+	UPROPERTY()
+	bool bLogDataDescriptions = false;
 };

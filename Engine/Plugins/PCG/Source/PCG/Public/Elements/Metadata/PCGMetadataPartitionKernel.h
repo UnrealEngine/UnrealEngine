@@ -14,6 +14,8 @@ class UPCGMetadataPartitionKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
+	void Initialize(const UPCGMetadataPartitionSettings* InSettings, bool bLogDescriptions);
+
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
@@ -23,6 +25,8 @@ public:
 #endif
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
 	virtual bool DoesOutputPinRequireElementCounters(FName InOutputPinLabel) const override { return true; }
+	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
+	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
 public:
 	UPROPERTY()

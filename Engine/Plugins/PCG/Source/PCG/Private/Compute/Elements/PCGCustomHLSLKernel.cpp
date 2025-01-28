@@ -44,6 +44,13 @@ namespace PCGCustomHLSLKernel
 	}
 }
 
+void UPCGCustomHLSLKernel::Initialize(const UPCGCustomHLSLSettings* InSettings, bool bLogDescriptions)
+{
+	Super::Initialize(bLogDescriptions);
+
+	Settings = InSettings;
+}
+
 bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::IsKernelValid);
@@ -824,6 +831,18 @@ uint32 UPCGCustomHLSLKernel::GetElementCountMultiplier(FName InOutputPinLabel) c
 		ensure(false);
 		return 1u;
 	}
+}
+
+void UPCGCustomHLSLKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
+{
+	check(Settings);
+	OutPins = Settings->InputPins;
+}
+
+void UPCGCustomHLSLKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
+{
+	check(Settings);
+	OutPins = Settings->OutputPins;
 }
 
 bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const

@@ -8,6 +8,7 @@
 #include "Compute/PCGCompilerDiagnostic.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "ComputeFramework/ComputeKernelCompileResult.h"
@@ -186,6 +187,74 @@ bool UPCGComputeGraph::IsGraphValid(FPCGContext* InContext, bool bQuiet) const
 	}
 
 	return bAllKernelsValid;
+}
+
+void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const
+{
+#if PCG_KERNEL_LOGGING_ENABLED
+	const UEnum* PCGDataTypeEnum = StaticEnum<EPCGDataType>();
+	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+	check(PCGDataTypeEnum && PCGKernelAttributeTypeEnum);
+
+	auto LogDataDescription = [this, PCGDataTypeEnum, PCGKernelAttributeTypeEnum](const FPCGDataCollectionDesc& InDataDesc)
+	{
+		for (int32 DataIndex = 0; DataIndex < InDataDesc.DataDescs.Num(); ++DataIndex)
+		{
+			const FPCGDataDesc& DataDesc = InDataDesc.DataDescs[DataIndex];
+
+			UE_LOG(LogPCG, Display, TEXT("\t\tData Index %d"), DataIndex);
+			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *PCGDataTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(DataDesc.Type)).ToString());
+			UE_LOG(LogPCG, Display, TEXT("\t\t\tElementCount: %d"), DataDesc.ElementCount);
+			UE_LOG(LogPCG, Display, TEXT("\t\t\tAttributes (%d)"), DataDesc.AttributeDescs.Num());
+
+			for (int32 AttributeIndex = 0; AttributeIndex < DataDesc.AttributeDescs.Num(); ++AttributeIndex)
+			{
+				const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttributeIndex];
+
+				FString UniqueStringKeys;
+				for (int32 StringKey : AttributeDesc.GetUniqueStringKeys())
+				{
+					UniqueStringKeys += TEXT(", ");
+					UniqueStringKeys += FString::Format(TEXT("{0}"), { StringKey });
+				}
+
+				UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tUniqueStringKeys%s"),
+					AttributeDesc.Index,
+					*AttributeDesc.Name.ToString(),
+					*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.Type)).ToString(),
+					UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys);
+			}
+		}
+	};
+
+	for (TObjectPtr<const UComputeKernel> Kernel : KernelInvocations)
+	{
+		if (const UPCGComputeKernel* PCGKernel = Cast<UPCGComputeKernel>(Kernel); PCGKernel && PCGKernel->GetLogDataDescriptions())
+		{
+			UE_LOG(LogPCG, Display, TEXT("Kernel: %s"), *PCGKernel->GetName());
+
+			TArray<FPCGPinProperties> InputPins;
+			PCGKernel->GetInputPins(InputPins);
+			for (const FPCGPinProperties& Pin : InputPins)
+			{
+				FPCGDataCollectionDesc DataDesc;
+				ensure(InBinding->GetKernelPinDataDesc_GameThread(PCGKernel, Pin.Label, true, DataDesc));
+				UE_LOG(LogPCG, Display, TEXT("\tInput Pin: %s (%d data)"), *Pin.Label.ToString(), DataDesc.DataDescs.Num());
+				LogDataDescription(DataDesc);
+			}
+
+			TArray<FPCGPinPropertiesGPU> OutputPins;
+			PCGKernel->GetOutputPins(OutputPins);
+			for (const FPCGPinPropertiesGPU& Pin : OutputPins)
+			{
+				FPCGDataCollectionDesc DataDesc;
+				ensure(InBinding->GetKernelPinDataDesc_GameThread(PCGKernel, Pin.Label, false, DataDesc));
+				UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s (%d data)"), *Pin.Label.ToString(), DataDesc.DataDescs.Num());
+				LogDataDescription(DataDesc);
+			}
+		}
+	}
+#endif
 }
 
 #undef PCG_DATA_DESCRIPTION_LOGGING 
