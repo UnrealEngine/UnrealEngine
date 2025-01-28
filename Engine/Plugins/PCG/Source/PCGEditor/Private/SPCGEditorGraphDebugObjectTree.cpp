@@ -625,12 +625,21 @@ void SPCGEditorGraphDebugObjectTree::SetDebugObjectFromSelection_OnClicked()
 				continue;
 			}
 
+			bool bSelectedDebugObject = false;
+
 			for (const FPCGStack& Stack : StackContext.GetStacks())
 			{
-				if (SetDebugObjectFromStack(Stack))
+				if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(Stack))
 				{
+					ExpandAndSelectFirstLeafDebugObject(Item);
+					bSelectedDebugObject = true;
 					break;
 				}
+			}
+
+			if (bSelectedDebugObject)
+			{
+				break;
 			}
 		}
 	}
@@ -641,38 +650,29 @@ bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStackFromAnotherEditor(co
 	RefreshTree();
 
 	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
+	// If the given stack is already valid for this editor, try to select it as-is.
 	if (InStack.GetGraphForCurrentFrame() == CurrentGraph)
 	{
-		return SetDebugObjectFromStack(InStack);
-	}
-	else
-	{
-		// Find first instance that starts with the given stack but has the current graph at its end.
-		for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+		if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(InStack))
 		{
-			const FPCGStack* ItemStack = Item->GetPCGStack();
-
-			if (ItemStack && ItemStack->BeginsWith(InStack) && ItemStack->GetGraphForCurrentFrame() == CurrentGraph)
-			{
-				return SetDebugObjectFromStack(*ItemStack);
-			}
+			ExpandAndSelectDebugObject(Item);
+			return true;
 		}
+	}
 
-		return false;
-	}
-}
+	// Find first instance that starts with the given stack but has the current graph at its end.
+	for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+	{
+		const FPCGStack* ItemStack = Item->GetPCGStack();
 
-bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStack(const FPCGStack& InStack)
-{
-	if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(InStack))
-	{
-		ExpandAndSelectDebugObject(Item);
-		return true;
+		if (ItemStack && ItemStack->BeginsWith(InStack) && ItemStack->GetGraphForCurrentFrame() == CurrentGraph)
+		{
+			ExpandAndSelectDebugObject(Item);
+			return true;
+		}
 	}
-	else
-	{
-		return false;
-	}
+
+	return false;
 }
 
 void SPCGEditorGraphDebugObjectTree::ExpandAndSelectDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem)
@@ -1466,15 +1466,8 @@ void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(const F
 		}
 	}
 
-	if (ItemToSelect.IsValid())
-	{
-		ExpandAndSelectDebugObject(ItemToSelect);
-	}
-	else
-	{
-		// Nothing found, just reselect the original item
-		DebugObjectTreeView->SetSelection(InItem);
-	}
+	// If we've found nothing, we'll select the original item, otherwise we'll pick the first occurrence we found.
+	ExpandAndSelectDebugObject(ItemToSelect.IsValid() ? ItemToSelect : InItem);
 }
 
 TSharedPtr<SWidget> SPCGEditorGraphDebugObjectTree::OpenContextMenu()

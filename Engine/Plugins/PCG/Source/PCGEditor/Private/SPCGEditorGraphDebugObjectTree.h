@@ -309,8 +309,6 @@ private:
 
 	/** Returns the matching item from the AllGraphItems array if any. */
 	FPCGEditorGraphDebugObjectItemPtr GetItemFromStack(const FPCGStack& InStack) const;
-	/** If the stack matches to an item, Expands the tree view to make that item visible and select it, and return true. Otherwise, return false. */
-	bool SetDebugObjectFromStack(const FPCGStack& InStack);
 	/** Expands the tree view to make an item visible and select it. */
 	void ExpandAndSelectDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 
