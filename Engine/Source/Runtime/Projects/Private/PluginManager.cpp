@@ -572,10 +572,17 @@ void FPluginManager::RefreshPluginsList()
 	for (const FDiscoveredPluginMap::ElementType& PluginPair : AllPlugins)
 	{
 		const TSharedRef<FPlugin>& Plugin = DiscoveredPluginMapUtils::ResolvePluginFromMapVal(PluginPair.Value);
-		if (!Plugin->bEnabled) // if it's not enabled, it's a new plugin
+		
+		// Use Plugin->FileName to ensure uniqueness if two plugins share the same Name
+		const FString& PluginFilePath = Plugin->FileName;
+		uint32 FilePathHash = GetTypeHash(PluginFilePath);
+
+		if (!PreviouslyDiscoveredPlugins.ContainsByHash(FilePathHash, PluginFilePath))
 		{
-			const uint32 PluginNameHash = GetTypeHash(Plugin->GetName());
-			PluginsToConfigure.AddByHash(PluginNameHash, Plugin->GetName());
+			PluginsToConfigure.Add(Plugin->GetName());
+			
+			// store the file path to distinguish different plugin locations
+			PreviouslyDiscoveredPlugins.AddByHash(FilePathHash, PluginFilePath);
 		}
 
 #if WITH_EDITOR
