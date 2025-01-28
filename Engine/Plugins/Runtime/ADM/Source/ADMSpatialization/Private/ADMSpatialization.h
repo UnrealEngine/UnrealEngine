@@ -97,6 +97,21 @@ namespace UE::ADM::Spatialization
 
 		FOSCAddress CreateConfigAddress(int32 InObjIndex, FString InMethod) const;
 		FOSCAddress CreatePositionAddress(int32 InObjIndex, FString InMethod) const;
+
+		FORCEINLINE FVector UnrealToADMCoordinates(const FVector& InPosition)
+		{
+			/*       
+				UNREAL                    ADM-OSC
+				 Z                          Z
+				 |    X                     |    Y
+				 |   /                      |   /
+				 |  /                       |  /
+				 | /                        | /
+				 |/_______________Y         |/_______________X
+			*/
+
+			return { InPosition.Y, InPosition.X, InPosition.Z };
+		}
 	};
 
 

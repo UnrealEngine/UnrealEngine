@@ -20,9 +20,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = ADM, meta = (DisplayName = "OSC IP Address"))
 	FString IPAddress;
 
-	// Default port source data to the given IP Address.
+	// The IP port used in conjunction with the given IP Address. Default value of 4001
+	// per the ADM-OSC spec.
 	UPROPERTY(config, EditAnywhere, Category = ADM, meta = (DisplayName = "OSC IP Port"))
-	int32 IPPort = 8094;
+	int32 IPPort = 4001;
 
 #if WITH_EDITOR
 	// Initializes (or reinitializes) the ADM client with the given settings.
