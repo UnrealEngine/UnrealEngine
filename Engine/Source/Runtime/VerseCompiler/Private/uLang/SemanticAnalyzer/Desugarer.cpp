@@ -1193,10 +1193,18 @@ private:
             if ((VarChild0->GetTag<Vst::PrePostCall::Op>() == Vst::PrePostCall::Op::Option)
                 && (VarChild0->GetElementType() == Vst::NodeType::Clause)
                 && (VarChild1->GetTag<Vst::PrePostCall::Op>() == Vst::PrePostCall::Op::Expression)
-                && (VarChild1->GetElementType() == Vst::NodeType::Identifier)
-                && !static_cast<const Vst::Identifier*>(VarChild1)->IsQualified())
+                && (VarChild1->GetElementType() == Vst::NodeType::Identifier))
             {
-                Name = VerifyAddSymbol(VarChild1, VarChild1->As<Vst::Identifier>().GetSourceText());
+                const Vst::Identifier& Identifier = VarChild1->As<Vst::Identifier>();
+                if (Identifier.IsQualified())
+                {
+                    AppendGlitch(
+                        Identifier.GetQualification(),
+                        EDiagnostic::ErrSemantic_Unsupported,
+                        "Qualifiers are not yet supported on named parameters.");
+                }
+
+                Name = VerifyAddSymbol(VarChild1, Identifier.GetSourceText());
                 // Temporarily remove option clause so option not created and track as explicitly ?named parameter or argument
                 VstNode.AccessChildren().RemoveAt(0);
                 // Continue processing
