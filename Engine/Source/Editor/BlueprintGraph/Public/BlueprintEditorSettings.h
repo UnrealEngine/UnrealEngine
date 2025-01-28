@@ -389,6 +389,8 @@ public:
 	bool HasClassPathOnPinFiltering() const { return IsClassPathAllowedOnPinDelegates.Num() > 0; }
 
 	bool IsFunctionAllowed(const UBlueprint* InBlueprint, const FName FunctionName) const;
+
+	static bool IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName FunctionName, const FPathPermissionList& InFunctionPermissions);
 	
 private:
 	/** All function permissions */

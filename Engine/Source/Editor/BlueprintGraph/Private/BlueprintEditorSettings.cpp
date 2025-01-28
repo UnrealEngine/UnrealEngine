@@ -277,12 +277,17 @@ bool UBlueprintEditorSettings::IsClassPathAllowedOnPin(const FTopLevelAssetPath&
 
 bool UBlueprintEditorSettings::IsFunctionAllowed(const UBlueprint* InBlueprint, const FName FunctionName) const
 {
-	if (!FunctionPermissions.HasFiltering())
+	return IsFunctionAllowedForPermissions(InBlueprint, FunctionName, FunctionPermissions);
+}
+
+bool UBlueprintEditorSettings::IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName FunctionName, const FPathPermissionList& InFunctionPermissions)
+{
+	if (!InFunctionPermissions.HasFiltering())
 	{
 		return true;
 	}
 
-	if (FunctionPermissions.PassesFilter(FunctionName))
+	if (InFunctionPermissions.PassesFilter(FunctionName))
 	{
 		return true;
 	}
@@ -293,7 +298,7 @@ bool UBlueprintEditorSettings::IsFunctionAllowed(const UBlueprint* InBlueprint, 
 		{
 			if (const UFunction* NativeParentFunction = NativeParentClass->FindFunctionByName(FunctionName))
 			{
-				if (FunctionPermissions.PassesFilter(NativeParentFunction->GetPathName()))
+				if (InFunctionPermissions.PassesFilter(NativeParentFunction->GetPathName()))
 				{
 					return true;
 				}
