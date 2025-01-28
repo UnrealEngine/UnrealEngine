@@ -425,6 +425,12 @@ export enum AuthMethod {
 	Horde = "Horde"
 }
 
+/// Artifact type information
+export type GetDashboardArtifactTypeResponse = {
+	type: string;
+	keepDays?: number;
+}
+
 /** Setting information required by dashboard */
 export type GetDashboardConfigResponse = {
 
@@ -457,6 +463,9 @@ export type GetDashboardConfigResponse = {
 
 	/** Categories to display on the pools page */
 	artifactTypes: string[];
+
+	/** Artifact type information */
+	artifactTypeInfo: GetDashboardArtifactTypeResponse[];
 
 	/** Telemetry views */
 	telemetryViews: any[];

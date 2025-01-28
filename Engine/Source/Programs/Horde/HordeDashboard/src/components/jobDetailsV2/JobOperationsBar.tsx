@@ -401,8 +401,19 @@ const StepOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: string }> = o
       return null;
    }
 
+   const stepOutputInfo = dashboard.getArtifactTypeInfo("step-output")
 
-   const canRunDisabled = !step?.allowRetry || !!step.retriedByUserInfo || !!jobData.abortedByUserInfo || !jobDetails.template?.canRun;
+   let tempStorageExpired = false;
+   if (stepOutputInfo && stepOutputInfo.keepDays && step.startTime) {
+
+      const expireMs = stepOutputInfo.keepDays * 86400000;
+      if ((Date.now() - new Date(step.startTime).getTime()) > expireMs)
+      {         
+         tempStorageExpired = true;
+      }      
+   }
+
+   const canRunDisabled = !step?.allowRetry || !!step.retriedByUserInfo || !!jobData.abortedByUserInfo || !jobDetails.template?.canRun || tempStorageExpired;
    const canTryFix = jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;
    let canBisect = (step.outcome === JobStepOutcome.Failure || step.outcome === JobStepOutcome.Warnings) && !!jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;
 

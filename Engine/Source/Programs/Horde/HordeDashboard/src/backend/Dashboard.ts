@@ -2,7 +2,7 @@
 
 import { action, makeObservable, observable } from 'mobx';
 import backend from '.';
-import { AuthMethod, DashboardPreference, DownloadFormat, GetDashboardAgentCategoryResponse, GetDashboardConfigResponse, GetDashboardPoolCategoryResponse, GetJobTemplateSettingsResponse, GetUserResponse, UserClaim } from './Api';
+import { AuthMethod, DashboardPreference, DownloadFormat, GetDashboardAgentCategoryResponse, GetDashboardArtifactTypeResponse, GetDashboardConfigResponse, GetDashboardPoolCategoryResponse, GetJobTemplateSettingsResponse, GetUserResponse, UserClaim } from './Api';
 import { getSiteConfig } from './Config';
 
 export enum StatusColor {
@@ -204,6 +204,10 @@ export class Dashboard {
 
     get artifactTypes(): string[] {
         return this.config?.artifactTypes ?? [];
+    }
+
+    getArtifactTypeInfo(type:string): GetDashboardArtifactTypeResponse | undefined {
+        return this.config?.artifactTypeInfo?.find(a => a.type === type);
     }
 
     get deviceProblemCooldownMinutes(): number {
@@ -558,7 +562,7 @@ export class Dashboard {
                     this.config = await backend.getDashboardConfig();
                 } catch (reason) {
                     console.error("Error getting dashboard config, defaults used: " + reason);
-                    this.config = { agentCategories: [], poolCategories: [], telemetryViews: [], artifactTypes: [] };
+                    this.config = { agentCategories: [], poolCategories: [], telemetryViews: [], artifactTypes: [], artifactTypeInfo: [] };
                 }
             }
 
