@@ -22,7 +22,7 @@ public:
 
 	void Initialize(FNotifyHook* InNotifyHook);
 
-	TSharedPtr<IDetailTreeNode> FindTreeNode(const FRCFieldPathInfo& InPathInfo) const;
+	TSharedPtr<IDetailTreeNode> FindTreeNode(const FString& InPathInfo) const;
 
 	bool operator==(const FAvaRundownPageRCObject& InOther) const
 	{
@@ -34,9 +34,9 @@ public:
 		return GetTypeHash(InObject.ObjectKey);
 	}
 
-private:
 	void CacheTreeNodes();
 
+private:
 	FObjectKey ObjectKey;
 
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;

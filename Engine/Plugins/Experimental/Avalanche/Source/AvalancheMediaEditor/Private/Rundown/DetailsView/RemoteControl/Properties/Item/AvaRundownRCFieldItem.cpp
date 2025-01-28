@@ -46,3 +46,8 @@ TSharedRef<ITableRow> FAvaRundownRCFieldItem::CreateWidget(const TSharedRef<SAva
 {
 	return SNew(SAvaRundownRCPropertyItemRow, InPropertyPanel, InOwnerTable, SharedThis(this));
 }
+
+FStringView FAvaRundownRCFieldItem::GetPath() const
+{
+	return FStringView();
+}

@@ -19,9 +19,17 @@ public:
 	void Initialize(TSharedRef<IDetailTreeNode> InDetailTreeNode);
 
 	//~ Begin FAvaRundownRCFieldItem
-	virtual void RefreshChildren() override;
+	virtual FStringView GetPath() const override;
+	virtual void Refresh(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel) override;
 	//~ End FAvaRundownRCFieldItem
 
 private:
+	void RefreshChildren();
+
+	TWeakPtr<FRemoteControlProperty> PropertyEntityWeak;
+
 	TSharedPtr<IDetailTreeNode> DetailTreeNode;
+
+	/** Cached path of the Field */
+	FString FieldPath;
 };

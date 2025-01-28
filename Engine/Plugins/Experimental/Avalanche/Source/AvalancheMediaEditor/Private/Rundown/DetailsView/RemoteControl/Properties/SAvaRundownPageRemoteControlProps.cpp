@@ -105,6 +105,7 @@ void SAvaRundownPageRemoteControlProps::Construct(const FArguments& InArgs, TSha
 			.OnContextMenuOpening(this, &SAvaRundownPageRemoteControlProps::GetContextMenuContent)
 			.OnGenerateRow(this, &SAvaRundownPageRemoteControlProps::OnGenerateControllerRow)
 			.OnGetChildren(this, &SAvaRundownPageRemoteControlProps::OnGetEntityChildren)
+			.OnExpansionChanged(this, &SAvaRundownPageRemoteControlProps::OnExpansionChanged)
 			.HeaderRow(HeaderRow)
 		]
 	];
@@ -143,6 +144,36 @@ void SAvaRundownPageRemoteControlProps::OnGetEntityChildren(TSharedPtr<FAvaRundo
 	if (InItem.IsValid())
 	{
 		OutChildren.Append(InItem->GetChildren());
+	}
+}
+
+void SAvaRundownPageRemoteControlProps::OnExpansionChanged(TSharedPtr<FAvaRundownRCFieldItem> InItem, bool bInIsExpanded)
+{
+	if (InItem.IsValid())
+	{
+		const FStringView Path = InItem->GetPath();
+		if (bInIsExpanded)
+		{
+			ExpandedPaths.Emplace(Path);
+		}
+		else
+		{
+			ExpandedPaths.RemoveByHash(GetTypeHash(Path), Path);
+		}
+	}
+}
+
+void SAvaRundownPageRemoteControlProps::UpdateItemExpansionsRecursive(TConstArrayView<TSharedPtr<FAvaRundownRCFieldItem>> InItems)
+{
+	for (const TSharedPtr<FAvaRundownRCFieldItem>& Item : InItems)
+	{
+		if (Item.IsValid())
+		{
+			const FStringView Path = Item->GetPath();
+			const bool bShouldExpand = ExpandedPaths.ContainsByHash(GetTypeHash(Path), Path);
+			FieldContainer->SetItemExpansion(Item, bShouldExpand);
+			UpdateItemExpansionsRecursive(Item->GetChildren());
+		}
 	}
 }
 
@@ -364,10 +395,17 @@ void SAvaRundownPageRemoteControlProps::Tick(const FGeometry& InAllottedGeometry
 	// Ensure all the items have their hierarchies up-to-date prior to Tree Refresh
 	if (bRefreshRequested)
 	{
+		for (FAvaRundownPageRCObject& PageRCObject : PageRCObjects)
+		{
+			PageRCObject.CacheTreeNodes();
+		}
+
+		TSharedRef<SAvaRundownPageRemoteControlProps> This = SharedThis(this);
 		for (const TSharedPtr<FAvaRundownRCFieldItem>& FieldItem : FieldItems)
 		{
-			FieldItem->RefreshChildren();
+			FieldItem->Refresh(This);
 		}
+		UpdateItemExpansionsRecursive(FieldItems);
 		bRefreshRequested = false;
 	}
 }
@@ -602,7 +640,7 @@ TSharedPtr<FAvaRundownPageRCPropsNotifyHook> SAvaRundownPageRemoteControlProps::
 FAvaRundownPageRCObject& SAvaRundownPageRemoteControlProps::FindOrAddPageRCObject(UObject* InObject)
 {
 	bool bIsAlreadyInSet;
-	FAvaRundownPageRCObject& PageRCObject = PageRCObjectMap.FindOrAdd(FAvaRundownPageRCObject(InObject), &bIsAlreadyInSet);
+	FAvaRundownPageRCObject& PageRCObject = PageRCObjects.FindOrAdd(FAvaRundownPageRCObject(InObject), &bIsAlreadyInSet);
 
 	// Initialize if new element in set
 	if (!bIsAlreadyInSet)

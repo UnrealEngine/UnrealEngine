@@ -17,5 +17,7 @@ public:
 private:
 	void Initialize();
 
+	FText GetLabel() const;
+
 	FReply OnFunctionButtonClicked() const;
 };

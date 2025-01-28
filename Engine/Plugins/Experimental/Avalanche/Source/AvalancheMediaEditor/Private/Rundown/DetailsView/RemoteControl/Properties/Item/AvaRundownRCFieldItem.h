@@ -33,7 +33,7 @@ public:
 		return bEntityControlled;
 	}
 
-	virtual void RefreshChildren() {}
+	virtual void Refresh(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel) {}
 
 	TConstArrayView<TSharedPtr<FAvaRundownRCFieldItem>> GetChildren() const
 	{
@@ -47,12 +47,14 @@ public:
 		return NodeWidgets;
 	}
 
+	virtual FStringView GetPath() const;
+
 protected:
 	TWeakPtr<FRemoteControlEntity> EntityOwnerWeak;
-
-	bool bEntityControlled = false;
 
 	TArray<TSharedPtr<FAvaRundownRCFieldItem>> Children;
 
 	FNodeWidgets NodeWidgets;
+
+	bool bEntityControlled = false;
 };

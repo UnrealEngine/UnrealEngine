@@ -11,24 +11,11 @@ TSharedPtr<FAvaRundownRCDetailTreeNodeItem> FAvaRundownRCDetailTreeNodeItem::Cre
 	, const TSharedRef<FRemoteControlProperty>& InPropertyEntity
 	, bool bInControlled)
 {
-	TArray<UObject*> Objects = InPropertyEntity->GetBoundObjects();
-	if (Objects.IsEmpty())
-	{
-		return nullptr;
-	}
-
-	FAvaRundownPageRCObject& PageRCObject = InPropertyPanel->FindOrAddPageRCObject(Objects[0]);
-
-	TSharedPtr<IDetailTreeNode> PropertyNode = PageRCObject.FindTreeNode(InPropertyEntity->FieldPathInfo);
-	if (!PropertyNode.IsValid())
-	{
-		return nullptr;
-	}
-
 	TSharedRef<FAvaRundownRCDetailTreeNodeItem> PropertyItem = MakeShared<FAvaRundownRCDetailTreeNodeItem>();
+	PropertyItem->PropertyEntityWeak = InPropertyEntity;
 	PropertyItem->EntityOwnerWeak = InPropertyEntity;
 	PropertyItem->bEntityControlled = bInControlled;
-	PropertyItem->Initialize(PropertyNode.ToSharedRef());
+	PropertyItem->Refresh(InPropertyPanel);
 
 	PropertyItem->NodeWidgets.NameWidget = SNew(STextBlock)
 		.Margin(FMargin(8.f, 2.f, 0.f, 2.f))
@@ -43,6 +30,39 @@ void FAvaRundownRCDetailTreeNodeItem::Initialize(TSharedRef<IDetailTreeNode> InD
 	DetailTreeNode = InDetailTreeNode;
 	NodeWidgets = InDetailTreeNode->CreateNodeWidgets();
 	RefreshChildren();
+}
+
+FStringView FAvaRundownRCDetailTreeNodeItem::GetPath() const
+{
+	return FieldPath;
+}
+
+void FAvaRundownRCDetailTreeNodeItem::Refresh(const TSharedRef<SAvaRundownPageRemoteControlProps>& InPropertyPanel)
+{
+	FieldPath.Reset();
+
+	TSharedPtr<FRemoteControlProperty> PropertyEntity = PropertyEntityWeak.Pin();
+	if (!PropertyEntity.IsValid())
+	{
+		return;
+	}
+
+	TArray<UObject*> Objects = PropertyEntity->GetBoundObjects();
+	if (Objects.IsEmpty())
+	{
+		return;
+	}
+
+	FAvaRundownPageRCObject& PageRCObject = InPropertyPanel->FindOrAddPageRCObject(Objects[0]);
+	FieldPath = PropertyEntity->FieldPathInfo.ToString();
+
+	TSharedPtr<IDetailTreeNode> PropertyNode = PageRCObject.FindTreeNode(FieldPath);
+	if (!PropertyNode.IsValid())
+	{
+		return;
+	}
+
+	Initialize(PropertyNode.ToSharedRef());
 }
 
 void FAvaRundownRCDetailTreeNodeItem::RefreshChildren()
@@ -61,6 +81,7 @@ void FAvaRundownRCDetailTreeNodeItem::RefreshChildren()
 	for (const TSharedRef<IDetailTreeNode>& ChildNode : ChildNodes)
 	{
 		TSharedRef<FAvaRundownRCDetailTreeNodeItem> ChildPropertyItem = MakeShared<FAvaRundownRCDetailTreeNodeItem>();
+		ChildPropertyItem->PropertyEntityWeak = PropertyEntityWeak;
 		ChildPropertyItem->EntityOwnerWeak = EntityOwnerWeak;
 		ChildPropertyItem->bEntityControlled = bEntityControlled;
 		ChildPropertyItem->Initialize(ChildNode);

@@ -25,9 +25,9 @@ void FAvaRundownPageRCObject::Initialize(FNotifyHook* InNotifyHook)
 	CacheTreeNodes();
 }
 
-TSharedPtr<IDetailTreeNode> FAvaRundownPageRCObject::FindTreeNode(const FRCFieldPathInfo& InPathInfo) const
+TSharedPtr<IDetailTreeNode> FAvaRundownPageRCObject::FindTreeNode(const FString& InPathInfo) const
 {
-	if (const TSharedRef<IDetailTreeNode>* FoundTreeNode = TreeNodeMap.Find(InPathInfo.ToString()))
+	if (const TSharedRef<IDetailTreeNode>* FoundTreeNode = TreeNodeMap.Find(InPathInfo))
 	{
 		return *FoundTreeNode;
 	}

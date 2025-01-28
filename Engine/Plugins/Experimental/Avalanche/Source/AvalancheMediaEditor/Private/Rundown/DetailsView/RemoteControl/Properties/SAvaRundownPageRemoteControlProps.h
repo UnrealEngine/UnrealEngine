@@ -134,6 +134,10 @@ private:
 
 	void OnGetEntityChildren(TSharedPtr<FAvaRundownRCFieldItem> InItem, TArray<TSharedPtr<FAvaRundownRCFieldItem>>& OutChildren);
 
+	void OnExpansionChanged(TSharedPtr<FAvaRundownRCFieldItem> InItem, bool bInIsExpanded);
+
+	void UpdateItemExpansionsRecursive(TConstArrayView<TSharedPtr<FAvaRundownRCFieldItem>> InItems);
+
 	void RefreshTable(const TSet<FGuid>& InEntityIds = TSet<FGuid>());
 
 	TSharedPtr<SWidget> GetContextMenuContent();
@@ -156,7 +160,9 @@ private:
 
 	TSharedPtr<FAvaRundownPageRCPropsNotifyHook> NotifyHook;
 
-	TSet<FAvaRundownPageRCObject> PageRCObjectMap;
+	TSet<FAvaRundownPageRCObject> PageRCObjects;
+
+	TSet<FString> ExpandedPaths;
 
 	friend class FAvaRundownPageRCPropsNotifyHookImpl;
 
