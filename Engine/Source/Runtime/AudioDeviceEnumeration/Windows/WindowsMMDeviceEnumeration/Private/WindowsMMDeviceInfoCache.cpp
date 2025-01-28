@@ -71,7 +71,8 @@ FWindowsMMDeviceCache::FCacheEntry::FCacheEntry(const FCacheEntry& InOther)
 	*this = InOther;
 }
 
-FWindowsMMDeviceCache::FWindowsMMDeviceCache()
+FWindowsMMDeviceCache::FWindowsMMDeviceCache(bool bInEnumerateHardware)
+	: bEnumerateHardware(bInEnumerateHardware)
 {
 	ensure(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator))) && DeviceEnumerator);
 
@@ -291,6 +292,8 @@ bool FWindowsMMDeviceCache::EnumerateDeviceProps(const TComPtr<IMMDevice>& InDev
 
 bool FWindowsMMDeviceCache::EnumerateHardwareTopology(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo)
 {
+	SCOPED_NAMED_EVENT(FWindowsMMDeviceCache_EnumerateHardwareTopology, FColor::Blue);
+
 	if (!DeviceEnumerator)
 	{
 		return false;
@@ -358,6 +361,8 @@ bool FWindowsMMDeviceCache::EnumerateHardwareTopology(const TComPtr<IMMDevice>& 
 
 void FWindowsMMDeviceCache::EnumerateEndpoints()
 {
+	SCOPED_NAMED_EVENT(FWindowsMMDeviceCache_EnumerateEndpoints, FColor::Blue);
+
 	// Build a new cache from scratch.
 	TMap<FName, FCacheEntry> NewCache;
 
@@ -385,7 +390,10 @@ void FWindowsMMDeviceCache::EnumerateEndpoints()
 						EnumerateDeviceProps(Device, Info);
 
 						// Enumerate hardware topology to fetch hardware Id.
-						EnumerateHardwareTopology(Device, Info);
+						if (bEnumerateHardware)
+						{
+							EnumerateHardwareTopology(Device, Info);
+						}
 
 						UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: %s Device '%s' ID='%s'"),
 							Info.Type == FCacheEntry::EEndpointType::Capture ? TEXT("Capture") :

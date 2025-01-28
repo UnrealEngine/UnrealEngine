@@ -63,8 +63,9 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 	TMap<FName, FCacheEntry> Cache;								// DeviceID GUID -> Info.
 	FName DefaultCaptureId[(int32)EAudioDeviceRole::COUNT];		// Role -> DeviceID GUID
 	FName DefaultRenderId[(int32)EAudioDeviceRole::COUNT];		// Role -> DeviceID GUID
+	bool bEnumerateHardware = false;							// Hardware enumeration can be slow. Enumerate only if requested.
 
-	FWindowsMMDeviceCache();
+	explicit FWindowsMMDeviceCache(bool bInEnumerateHardware = false);
 	virtual ~FWindowsMMDeviceCache() = default;
 
 	bool EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo);

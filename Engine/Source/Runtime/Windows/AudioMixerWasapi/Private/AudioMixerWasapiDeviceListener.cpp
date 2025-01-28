@@ -40,7 +40,7 @@ namespace Audio
 		if (!DeviceInfoCache.IsValid())
 		{
 			// Setup device info cache.
-			DeviceInfoCache = MakeUnique<FWindowsMMDeviceCache>();
+			DeviceInfoCache = MakeUnique<FWindowsMMDeviceCache>(bUseWasapiAggregateDevice);
 			WasapiWinNotificationClient->RegisterDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
 		}
 
