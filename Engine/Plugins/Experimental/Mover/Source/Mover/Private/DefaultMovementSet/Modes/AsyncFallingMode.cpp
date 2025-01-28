@@ -30,6 +30,7 @@ UAsyncFallingMode::UAsyncFallingMode(const FObjectInitializer& ObjectInitializer
 
 	GameplayTags.AddTag(Mover_IsInAir);
 	GameplayTags.AddTag(Mover_IsFalling);
+	GameplayTags.AddTag(Mover_SkipAnimRootMotion);
 }
 
 

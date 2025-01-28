@@ -123,11 +123,10 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 		const FCharacterDefaultInputs* InputCmd = SimState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 
-		// TODO: Provide better options to control when we should skip proposed movement
 		if (!bHasValidWarpingContext &&
-				((InputCmd && InputCmd->bIsJumpJustPressed) || MoverComp->HasGameplayTag(Mover_IsFalling, false)))
+				((InputCmd && InputCmd->bIsJumpJustPressed) || MoverComp->HasGameplayTag(Mover_SkipAnimRootMotion, false)))
 		{
-			return false;	// do not perform root motion while jumping or falling, so that we can have air control, unless we're under montage influence
+			return false;	// do not perform root motion while we have the SkipAnimRootMotion tag. i.e. jumping or falling, so that we can have air control, unless we're under montage influence
 		}
 
 		// Note that we're forcing the use of the sync state's actor transform data. This is necessary when the movement simulation 
