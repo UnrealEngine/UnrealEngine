@@ -1082,30 +1082,25 @@ void FRenderCommandFence::BeginFence(ESyncDepth SyncDepth)
 
 	ENQUEUE_RENDER_COMMAND(BeginFence)([Event, SyncDepth](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		if (SyncDepth == ESyncDepth::RenderThread)
+		if (SyncDepth == ESyncDepth::Swapchain)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SyncTrigger_RenderThread);
-			Event.Trigger();
-		}
-		else
-		{
-			RHICmdList.EnqueueLambda([SyncDepth, Event](FRHICommandListImmediate&) mutable
+			UE::Tasks::FTaskEvent SwapchainEvent{ UE_SOURCE_LOCATION };
+			Event.AddPrerequisites(SwapchainEvent);
+
+			RHICmdList.EnqueueLambda([SyncDepth, SwapchainEvent](FRHICommandListImmediate&) mutable
 			{
-				if (SyncDepth == ESyncDepth::RHIThread)
-				{
-					// Sync the Game Thread with the RHI Thread
-					TRACE_CPUPROFILER_EVENT_SCOPE(SyncTrigger_RHIThread);
-					Event.Trigger();
-				}
-				else
-				{
-					// This command runs *after* a present has happened, so the counter has already been incremented.
-					// Subtracting 1 gives us the index of the frame that has *just* been presented.
-					RHITriggerTaskEventOnFlip(GRHIPresentCounter - 1, Event);
-				}
+				// This command runs *after* a present has happened, so the counter has already been incremented.
+				// Subtracting 1 gives us the index of the frame that has *just* been presented.
+				RHITriggerTaskEventOnFlip(GRHIPresentCounter - 1, SwapchainEvent);
 			});
-			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 		}
+		else if (SyncDepth == ESyncDepth::RHIThread)
+		{
+			Event.AddPrerequisites(GRHICommandList.Submit({}, ERHISubmitFlags::SubmitToGPU));
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(SyncTrigger_RenderThread);
+		Event.Trigger();
 	});
 
 	CompletionTask = MoveTemp(Event);

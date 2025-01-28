@@ -1106,7 +1106,7 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 	delete this;
 }
 
-RHI_API void FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase*> AdditionalCommandLists, ERHISubmitFlags SubmitFlags)
+RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase*> AdditionalCommandLists, ERHISubmitFlags SubmitFlags)
 {
 	check(IsInRenderingThread());
 	SCOPED_NAMED_EVENT(RHICmdList_Submit, FColor::White);
@@ -1322,6 +1322,7 @@ RHI_API void FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase
 #endif
 
 	CommandListImmediate.InitializeImmediateContexts();
+	return CompletionEvent;
 }
 
 void FRHICommandListImmediate::InitializeImmediateContexts()

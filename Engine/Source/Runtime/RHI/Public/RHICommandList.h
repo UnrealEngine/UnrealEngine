@@ -5633,7 +5633,7 @@ public:
 	static inline FRHICommandListImmediate& GetImmediateCommandList();
 	RHI_API void LatchBypass();
 
-	RHI_API void Submit(TConstArrayView<FRHICommandListBase*> AdditionalCommandLists, ERHISubmitFlags SubmitFlags);
+	RHI_API FGraphEventRef Submit(TConstArrayView<FRHICommandListBase*> AdditionalCommandLists, ERHISubmitFlags SubmitFlags);
 
 	RHI_API static void WaitOnRHIThreadFence(FGraphEventRef& Fence);
 
