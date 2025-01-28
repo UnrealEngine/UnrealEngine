@@ -27,3 +27,19 @@ TSharedPtr<SWidget> ULiveLinkDeviceCapability_Connection::GenerateWidgetForColum
 			}
 		);
 }
+
+ILiveLinkDeviceCapability_Connection::ILiveLinkDeviceCapability_Connection()
+	: ConnectionDelegate(NewObject<UConnectionDelegate>())
+{
+}
+
+UConnectionDelegate* ILiveLinkDeviceCapability_Connection::GetConnectionDelegate_Implementation()
+{
+	return ConnectionDelegate.Get();
+}
+
+void ILiveLinkDeviceCapability_Connection::SetConnectionStatus(ELiveLinkDeviceConnectionStatus InStatus)
+{
+	ConnectionDelegate->ConnectionChanged.Broadcast(InStatus);
+	ConnectionDelegate->ConnectionChangedDynamic.Broadcast(InStatus);
+}
