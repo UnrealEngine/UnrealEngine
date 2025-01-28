@@ -68,18 +68,22 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 			return;
 		}
 
+		const UE::AnimNext::FLODPoseStack& Pose = KeyFrameState.Pose;
+		const UE::AnimNext::FReferencePose& RefPose = Pose.GetRefPose();
+		const USkeletalMesh* SkeletalMesh = RefPose.SkeletalMesh.Get();
+
 		// TODO : hack to get things rolling, as we don't have AnimInstanceProxy to obtain RequiredBones, until ControlRig helpers can use anim next data
 		FBoneContainer RequiredBones;
-		TArray<FBoneIndexType> LODBoneIndexToMeshBoneIndex(KeyFrameState.Pose.RefPose->GetLODBoneIndexToMeshBoneIndexMap(VM.GetCurrentLOD()));
+		TArray<FBoneIndexType> LODBoneIndexToMeshBoneIndex(RefPose.GetLODBoneIndexToMeshBoneIndexMap(VM.GetCurrentLOD()));
 		LODBoneIndexToMeshBoneIndex.Sort();
-		RequiredBones.InitializeTo(LODBoneIndexToMeshBoneIndex, InstanceData->SkeletalMeshComponent->GetCurveFilterSettings(), *InstanceData->SkeletalMeshComponent->GetSkeletalMeshAsset());
+		RequiredBones.InitializeTo(LODBoneIndexToMeshBoneIndex, InstanceData->SkeletalMeshComponent->GetCurveFilterSettings(), *SkeletalMesh);
 		RequiredBones.SetRefPoseOverride(InstanceData->SkeletalMeshComponent->GetRefPoseOverride());
 
 		FPoseContext Output(RequiredBones);
 
-		UE::AnimNext::FGenerationTools::RemapPose(KeyFrameState.Pose, Output);
+		UE::AnimNext::FGenerationTools::RemapPose(Pose, Output);
 		Output.Curve.CopyFrom(KeyFrameState.Curves);
-		UE::AnimNext::FGenerationTools::RemapAttributes(KeyFrameState.Pose, KeyFrameState.Attributes, Output);
+		UE::AnimNext::FGenerationTools::RemapAttributes(Pose, KeyFrameState.Attributes, Output);
 
 		// temporarily give control rig access to the stack allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container
