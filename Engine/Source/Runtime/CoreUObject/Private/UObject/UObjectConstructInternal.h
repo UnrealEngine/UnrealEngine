@@ -114,7 +114,7 @@ void ConstructUClassNoInitHelper(
 	InPostNewFn(NewClass);
 
 	InitializePrivateStaticClass(
-		UClass::StaticClass,
+		UClassClass::StaticClass,
 		InSuperClassFn(),
 		NewClass,
 		InWithinClassFn(),
