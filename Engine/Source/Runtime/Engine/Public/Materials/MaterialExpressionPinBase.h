@@ -92,6 +92,8 @@ class UMaterialExpressionPinBase : public UMaterialExpression
 	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	//~ End UObject Interface.
 
+	virtual bool CanUserDeleteExpression() const override;
+
 private:
 	/** Used to remove reroute expressions from the material after we remove them. */
 	TArray<UMaterialExpressionReroute*> PreEditRereouteExpresions;

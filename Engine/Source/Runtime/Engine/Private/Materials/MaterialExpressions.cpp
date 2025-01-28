@@ -11461,7 +11461,6 @@ UMaterialExpressionComposite::UMaterialExpressionComposite(const FObjectInitiali
 
 #if WITH_EDITORONLY_DATA
 	bShowOutputNameOnPin = true;
-
 	Outputs.Reset();
 #endif
 }
@@ -11880,6 +11879,12 @@ bool UMaterialExpressionPinBase::Modify(bool bAlwaysMarkDirty)
 
 	return Super::Modify(bAlwaysMarkDirty);
 }
+
+bool UMaterialExpressionPinBase::CanUserDeleteExpression() const
+{
+	return false;
+}
+
 
 int32 UMaterialExpressionFresnel::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
