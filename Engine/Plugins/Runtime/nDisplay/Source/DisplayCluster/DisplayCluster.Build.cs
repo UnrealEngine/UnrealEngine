@@ -27,6 +27,7 @@ public class DisplayCluster : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"HeadMountedDisplay",
+				"HoldoutComposite",
 				"InputCore",
 				"Json",
 				"JsonUtilities",

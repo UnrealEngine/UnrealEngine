@@ -52,6 +52,8 @@
 #include "Components/DisplayClusterStageGeometryComponent.h"
 #include "Components/DisplayClusterStageIsosphereComponent.h"
 #include "Components/LineBatchComponent.h"
+
+#include "HoldoutCompositeSubsystem.h"
 #include "UObject/Package.h"
 
 namespace UE::DisplayCluster::RootActor
@@ -879,6 +881,17 @@ void ADisplayClusterRootActor::SetPreviewEnablePostProcess(const bool bNewPrevie
 #endif // WITH_EDITOR
 }
 
+void ADisplayClusterRootActor::SetPreviewEnableHoldoutComposite(const bool bNewPreviewEnableHoldoutComposite)
+{
+#if WITH_EDITOR
+	if (bNewPreviewEnableHoldoutComposite != bPreviewEnableHoldoutComposite)
+	{
+		bPreviewEnableHoldoutComposite = bNewPreviewEnableHoldoutComposite;
+
+		ResetEntireClusterPreviewRendering();
+	}
+#endif // WITH_EDITOR
+}
 
 bool ADisplayClusterRootActor::BuildHierarchy()
 {
@@ -1246,6 +1259,22 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 		NewPreviewSettings.bPreviewEnable = false;
 	}
 
+	// To use the `HoldoutComposite` plugin, a post-process is required
+	if (!NewPreviewSettings.bPreviewEnablePostProcess)
+	{
+		NewPreviewSettings.bPreviewEnableHoldoutComposite = false;
+	}
+
+	// The HoldoutComposite plugin requires special project settings.
+	if (NewPreviewSettings.bPreviewEnableHoldoutComposite
+	&& !UHoldoutCompositeSubsystem::IsProjectSettingsValid())
+	{
+		NewPreviewSettings.bPreviewEnableHoldoutComposite = false;
+
+		// In this particular case, also disable the postprocess.
+		NewPreviewSettings.bPreviewEnablePostProcess = false;
+	}
+
 #if WITH_EDITOR
 	// The StageIsosphereComponent can only be seen if DCRA preview is enabled.
 	const bool bShowStageIsosphere = NewPreviewSettings.bPreviewEnable && bPreviewStageGeometryMesh;
@@ -1320,6 +1349,8 @@ FDisplayClusterViewport_PreviewSettings ADisplayClusterRootActor::GetPreviewSett
 
 	OutPreviewSettings.bPreviewInGameEnable        = bPreviewInGameEnable;
 	OutPreviewSettings.bPreviewInGameRenderFrustum = bPreviewInGameRenderFrustum;
+
+	OutPreviewSettings.bPreviewEnableHoldoutComposite = bPreviewEnableHoldoutComposite;
 
 	return OutPreviewSettings;
 }
@@ -1596,6 +1627,7 @@ void ADisplayClusterRootActor::OverrideRootActorProperties(const FDisplayCluster
 	OVERRIDE_PROPERTY(PreviewRenderTargetRatioMult);
 	OVERRIDE_PROPERTY(bPreviewEnablePostProcess);
 	OVERRIDE_PROPERTY(bPreviewEnableOCIO);
+	OVERRIDE_PROPERTY(bPreviewEnableHoldoutComposite);
 	OVERRIDE_PROPERTY(bPreviewEnableOverlayMaterial);
 	OVERRIDE_PROPERTY(bEnablePreviewTechvis);
 	OVERRIDE_PROPERTY(bEnablePreviewMesh);

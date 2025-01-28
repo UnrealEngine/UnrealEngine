@@ -303,6 +303,10 @@
 		{
 			"Name": "OnlineSubsystemUtils",
 			"Enabled": true
+		},
+		{
+			"Name": "HoldoutComposite",
+			"Enabled": true
 		}
 	]
 }

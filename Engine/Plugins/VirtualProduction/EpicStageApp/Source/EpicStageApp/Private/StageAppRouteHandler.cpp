@@ -417,6 +417,9 @@ void FStageAppRouteHandler::SetRendererRootActorPath(const int32 RendererId, con
 		PropertyOverrides.bPreviewEnablePostProcess = true;
 		PropertyOverrides.bPreviewEnable = true;
 
+		// Can render a DCRA preview without the HoldoutComposite plugin.
+		PropertyOverrides.bPreviewEnableHoldoutComposite = false;
+
 		PropertyOverrides.PreviewSetttingsSource = EDisplayClusterConfigurationRootActorPreviewSettingsSource::RootActor;
 	}
 

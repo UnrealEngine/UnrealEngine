@@ -252,6 +252,14 @@ public:
 	UFUNCTION(BlueprintSetter)
 	void SetPreviewEnablePostProcess(const bool bNewPreviewEnablePostProcess);
 
+	/**
+	* Blueprint setter for the PreviewEnableHoldoutComposite property. Makes sure preview pipeline is updated properly.
+	*
+	* @param bNewbPreviewEnableHoldoutComposite - Desired new property value.
+	*/
+	UFUNCTION(BlueprintSetter)
+	void SetPreviewEnableHoldoutComposite(const bool bNewPreviewEnableHoldoutComposite);
+
 public:
 	/** Get ViewportManager API. */
 	IDisplayClusterViewportManager* GetViewportManager() const;
@@ -461,6 +469,18 @@ public:
 	/** Enable PostProcess for preview. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Enable Post Process"), BlueprintSetter = SetPreviewEnablePostProcess)
 	bool bPreviewEnablePostProcess = false;
+
+	/**
+	* Render a preview with postprocessing in the scene using the HoldoutComposite plugin.
+	* 
+	* The `Preview`>`Enable Post Process` option must be set
+	* 
+	* These project settings also need to be set:
+	* 1. "Alpha Output"
+	* 2. "Support Primitive Alpha Holdout (Deferred)"
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Enable Preview Holdout", EditCondition = "bPreviewEnablePostProcess"), BlueprintSetter = SetPreviewEnableHoldoutComposite)
+	bool bPreviewEnableHoldoutComposite = true;
 
 	/** Enable OCIO on preview. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Enable OCIO on Preview"))
