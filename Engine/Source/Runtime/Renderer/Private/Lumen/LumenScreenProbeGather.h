@@ -55,7 +55,6 @@ enum class EScreenProbeIndirectArgs
 	ThreadPerTrace,
 	ThreadPerGather,
 	ThreadPerGatherWithBorder,
-	ThreadPerLightSample,
 	Max
 };
 
@@ -76,7 +75,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER(uint32, ScreenProbeTracingOctahedronResolution)
-	SHADER_PARAMETER(uint32, ScreenProbeLightSampleResolutionXY)
 	SHADER_PARAMETER(uint32, ScreenProbeGatherOctahedronResolution)
 	SHADER_PARAMETER(uint32, ScreenProbeGatherOctahedronResolutionWithBorder)
 	SHADER_PARAMETER(uint32, ScreenProbeDownsampleFactor)
@@ -113,15 +111,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWTraceRadiance)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTraceHit)
 
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LightSampleTraceRadiance)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LightSampleTraceHit)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeLightSampleDirection)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeLightSampleFlags)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeLightSampleRadiance)
-
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWLightSampleTraceRadiance)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleTraceHit)
-
 	SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeImportanceSamplingParameters, ImportanceSampling)
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 
@@ -140,7 +129,6 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CompactedLightSampleTraceTexelData)
 	RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -153,7 +141,6 @@ namespace LumenScreenProbeGather
 		bool bCullByDistanceFromCamera,
 		float CompactionTracingEndDistanceFromCamera,
 		float CompactionMaxTraceDistance,
-		bool bRenderDirectLighting,
 		bool bCompactForFarField,
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 }
@@ -183,7 +170,6 @@ extern void TraceScreenProbes(
 	const FViewInfo& View,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,
-	bool bRenderDirectLighting,
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -200,7 +186,6 @@ void RenderHardwareRayTracingScreenProbe(
 	const FLumenCardTracingParameters& TracingParameters,
 	FLumenIndirectTracingParameters& DiffuseTracingParameters,
 	const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
-	bool bRenderDirectLighting,
 	ERDGPassFlags ComputePassFlags);
 
 extern void RenderHardwareRayTracingShortRangeAO(
@@ -218,7 +203,6 @@ extern void FilterScreenProbes(
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
 	const FScreenProbeParameters& ScreenProbeParameters,
-	bool bRenderDirectLighting,
 	FScreenProbeGatherParameters& GatherParameters,
 	ERDGPassFlags ComputePassFlags);
 

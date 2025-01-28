@@ -2703,7 +2703,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				LumenFrameTemporaries,
 				InitViewTaskDatas.DynamicShadows,
 				LightingChannelsTexture,
-				/*bHasLumenLights*/ false,
 				AsyncLumenIndirectLightingOutputs);
 
 			// Kick off volumetric clouds async dispatch after Lumen
@@ -2868,7 +2867,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				SceneTextures,
 				LumenFrameTemporaries,
 				LightingChannelsTexture,
-				/*bHasLumenLights*/ false,
 				/* bCompositeRegularLumenOnly = */ false,
 				/* bIsVisualizePass = */ false,
 				AsyncLumenIndirectLightingOutputs);
@@ -2918,7 +2916,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				SceneTextures,
 				LumenFrameTemporaries,
 				LightingChannelsTexture,
-				/*bHasLumenLights*/ false,
 				/* bCompositeRegularLumenOnly = */ true,
 				/* bIsVisualizePass = */ false,
 				AsyncLumenIndirectLightingOutputs);
@@ -3373,7 +3370,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				SceneTextures,
 				LumenFrameTemporaries,
 				LightingChannelsTexture,
-				/* bHasLumenLights = */ false,
 				/* bCompositeRegularLumenOnly = */ false,
 				/* bIsVisualizePass = */ true,
 				AsyncLumenIndirectLightingOutputs);

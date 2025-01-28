@@ -189,13 +189,7 @@ float3 AddContrastAndSpecularScale(float3 In)
 float3 MixSpecularAndRoughReflections(float InRoughness, bool bHasBackfaceDiffuse, float4 SpecularReflections, float3 RoughReflections)
 {
 	const float FadeAlpha = LumenCombineReflectionsAlpha(InRoughness, bHasBackfaceDiffuse);
-
-	#if SUPPORT_LUMEN_DIRECT_LIGHTING
-	// (1 - FadeAlpha) applied during Lumen rough specular integration to allow direct lighting specular which shouldn't be lerped out
-	float3 Lighting = RoughReflections;
-	#else
 	float3 Lighting = bLumenReflectionInputIsSSR ? RoughReflections : RoughReflections * (1 - FadeAlpha);
-	#endif
 
 	if (bLumenReflectionInputIsSSR > 0)
 	{

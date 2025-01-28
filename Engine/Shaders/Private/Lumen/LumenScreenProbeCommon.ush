@@ -19,8 +19,6 @@
 
 // Main control for Screen Probe tracing resolution.  8 = 8x8 traces per probe
 uint ScreenProbeTracingOctahedronResolution;
-// Analytical light samples, in each dimension
-uint ScreenProbeLightSampleResolutionXY;
 // Screen probe traces are re-sampled to this resolution before filtering / BRDF integration
 uint ScreenProbeGatherOctahedronResolution;
 uint ScreenProbeGatherOctahedronResolutionWithBorder;
@@ -197,7 +195,6 @@ float GetScreenProbeMoving(uint2 ScreenProbeAtlasCoord)
 
 Buffer<uint> CompactedTraceTexelAllocator;
 Buffer<uint> CompactedTraceTexelData;
-StructuredBuffer<uint> CompactedLightSampleTraceTexelData;
 
 uint EncodeScreenProbeTraceTexel(uint ScreenProbeIndex, uint2 TraceTexelCoord)
 {
@@ -226,12 +223,6 @@ float GetScreenTraceDepthThresholdScale(float2 ScreenUV)
 	}
 	return ScreenTraceNoFallbackThicknessScale;
 }
-
-Texture2D ScreenProbeLightSampleDirection;
-Texture2D<uint> ScreenProbeLightSampleFlags;
-Texture2D<float3> ScreenProbeLightSampleRadiance;
-Texture2D<uint> LightSampleTraceHit;
-
 
 float GetProbeMaxHitDistance()
 {
@@ -268,15 +259,4 @@ FProbeRayDistance DecodeProbeRayDistance(uint Encoded)
 	ProbeRayDistance.bReachedRadianceCache = (Encoded & (1 << 31)) != 0;
 	ProbeRayDistance.HitDistance = (Encoded & 0x1FFFFFFF) / PROBE_RAY_DISTANCE_ENCODE_SCALE;
 	return ProbeRayDistance;
-}
-
-uint EncodeLightSampleFlags(bool bValid, bool bCastShadow)
-{
-	return (bValid ? 1 : 0) | (bCastShadow ? 2 : 0);
-}
-
-void DecodeLightSampleFlags(uint Encoded, out bool bValid, out bool bCastShadow)
-{
-	bValid = (Encoded & 1) != 0;
-	bCastShadow = (Encoded & 2) != 0;
 }

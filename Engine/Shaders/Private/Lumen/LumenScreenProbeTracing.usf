@@ -38,19 +38,6 @@ void ClearTracesCS(
 
 #endif
 
-#ifdef ClearLightSampleTracesCS
-[numthreads(PROBE_THREADGROUP_SIZE_2D, PROBE_THREADGROUP_SIZE_2D, 1)]
-void ClearLightSampleTracesCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupThreadId : SV_GroupThreadID)
-{
-	RWLightSampleTraceHit[DispatchThreadId.xy] = EncodeProbeRayDistance(0.0f, false, false, /*bReachedRadianceCache*/ false);
-}
-
-#endif
-
-
 float MaxTraceDistance;
 
 Texture2D FurthestHZBTexture;
@@ -72,7 +59,7 @@ void ScreenProbeTraceScreenTexturesCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint ProbeTracingResolution = TRACE_LIGHT_SAMPLES ? ScreenProbeLightSampleResolutionXY : ScreenProbeTracingOctahedronResolution;
+	uint ProbeTracingResolution = ScreenProbeTracingOctahedronResolution;
 	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy / ProbeTracingResolution;
 	uint2 TraceTexelCoord = DispatchThreadId.xy - ScreenProbeAtlasCoord * ProbeTracingResolution;
 
@@ -337,7 +324,6 @@ void ScreenProbeTraceScreenTexturesCS(
 						}
 					}
 
-#if !TRACE_LIGHT_SAMPLES
 					if (bHit)
 					{
 						float2 HitHistoryScreenUV = HitHistoryScreenPosition.xy * PrevScreenPositionScaleBias.xy + PrevScreenPositionScaleBias.zw;
@@ -361,7 +347,6 @@ void ScreenProbeTraceScreenTexturesCS(
 							bFastMoving = IsTraceMoving(TranslatedWorldPosition, SceneDepth, ScreenProbeAtlasCoord, HitTranslatedWorldPosition, HitWorldVelocity);
 						}
 					}
-#endif
 				}
 
 				if (bHit || bWriteDepthOnMiss)
@@ -569,7 +554,7 @@ void TraceMeshSDFs(
 {
 	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
 	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
-	uint ProbeTracingResolution = TRACE_LIGHT_SAMPLES ? ScreenProbeLightSampleResolutionXY : ScreenProbeTracingOctahedronResolution;
+	uint ProbeTracingResolution = ScreenProbeTracingOctahedronResolution;
 
 	{
 		float2 ScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
@@ -673,7 +658,6 @@ void TraceMeshSDFs(
 				bHit = true;
 			}
 
-#if !TRACE_LIGHT_SAMPLES
 			if (bHit)
 			{
 				Lighting *= 1 - DistanceFade;
@@ -692,7 +676,6 @@ void TraceMeshSDFs(
 					RWTraceRadiance[TraceBufferCoord] = Lighting;
 				#endif
 			}
-#endif
 
 			TraceHitDistance = OpaqueHitDistance + length(WorldPosition - SamplePosition);
 		}
@@ -716,9 +699,7 @@ void ScreenProbeTraceMeshSDFsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint AllocatorIndex = TRACE_LIGHT_SAMPLES ? 1 : 0;
-
-	if (DispatchThreadId.x < CompactedTraceTexelAllocator[AllocatorIndex])
+	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
 	{
 		uint ScreenProbeIndex;
 		uint2 TraceTexelCoord;
@@ -740,7 +721,7 @@ void TraceVoxels(
 {
 	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
 	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
-	uint ProbeTracingResolution = TRACE_LIGHT_SAMPLES ? ScreenProbeLightSampleResolutionXY : ScreenProbeTracingOctahedronResolution;
+	uint ProbeTracingResolution = ScreenProbeTracingOctahedronResolution;
 	uint2 TraceBufferCoord = GetTraceBufferCoord(ScreenProbeAtlasCoord, TraceTexelCoord);
 
 	float TraceHitDistance = DecodeProbeRayDistance(RWTraceHit[TraceBufferCoord]).HitDistance;
@@ -846,8 +827,6 @@ void TraceVoxels(
 				bHit = true;
 			}
 
-#if !TRACE_LIGHT_SAMPLES
-
 			float CoverageForFog = bHit ? 1.0f - TraceResult.Transparency : 0.0f;
 
 #if RADIANCE_CACHE
@@ -894,7 +873,6 @@ void TraceVoxels(
 			#else
 				RWTraceRadiance[TraceBufferCoord] = TraceResult.Lighting;
 			#endif
-#endif
 		}
 
 		WriteTraceHit(TraceBufferCoord, TraceHitDistance, bHit, false, /*bReachedRadianceCache*/ false);
@@ -907,9 +885,7 @@ void ScreenProbeTraceVoxelsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint AllocatorIndex = TRACE_LIGHT_SAMPLES ? 1 : 0;
-
-	if (DispatchThreadId.x < CompactedTraceTexelAllocator[AllocatorIndex])
+	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
 	{
 		uint ScreenProbeIndex;
 		uint2 TraceTexelCoord;

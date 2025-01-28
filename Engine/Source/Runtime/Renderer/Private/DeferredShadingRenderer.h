@@ -673,7 +673,6 @@ private:
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 		FDynamicShadowsTaskData* DynamicShadowsTaskData,
 		FRDGTextureRef LightingChannelsTexture,
-		bool bHasLumenLights,
 		FAsyncLumenIndirectLightingOutputs& Outputs);
 
 	/** Render diffuse indirect (regardless of the method) of the views into the scene color. */
@@ -682,7 +681,6 @@ private:
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
-		bool bHasLumenLights,
 		bool bCompositeRegularLumenOnly,
 		bool bIsVisualizePass,
 		FAsyncLumenIndirectLightingOutputs& AsyncLumenIndirectLightingOutputs);
@@ -741,7 +739,6 @@ private:
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
 		FPreviousViewInfo* PreviousViewInfos,
-		bool bRenderDirectLighting,
 		class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 		class FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
@@ -754,7 +751,6 @@ private:
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
 		FPreviousViewInfo* PreviousViewInfos,
-		bool bRenderDirectLighting,
 		class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 		class FLumenScreenSpaceBentNormalParameters& ScreenBentNormalParameters,

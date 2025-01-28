@@ -25,8 +25,6 @@ RWTexture2D<uint> RWTraceHit;
 RWTexture2D<float3> RWTraceRadiance;
 Texture2D<uint> TraceHit;
 
-RWTexture2D<uint> RWLightSampleTraceHit;
-
 bool IsTraceMoving(float3 ProbeWorldPosition, float ProbeSceneDepth, uint2 ScreenProbeAtlasCoord, float3 HitWorldPosition, float3 HitWorldVelocity)
 {
 	//@todo - for pixels that use the velocity texture in GetHistoryScreenPosition, velocities transformed to world space are too inaccurate to use for a dis-occlusion test
@@ -105,35 +103,19 @@ void GetProbeTracingUV(
 #endif
 }
 
-#ifndef TRACE_LIGHT_SAMPLES
-#define TRACE_LIGHT_SAMPLES 0
-#endif
-
 uint2 GetTraceBufferCoord(uint2 ScreenProbeAtlasCoord, uint2 TraceTexelCoord)
 {
-#if TRACE_LIGHT_SAMPLES
-	return ScreenProbeAtlasCoord * ScreenProbeLightSampleResolutionXY + TraceTexelCoord;
-#else
 	#define DEINTERLEAVED_TRACE_BUFFER_STORAGE 0
 	#if DEINTERLEAVED_TRACE_BUFFER_STORAGE
 		return TraceTexelCoord * ScreenProbeAtlasViewSize + ScreenProbeAtlasCoord;
 	#else
 		return ScreenProbeAtlasCoord * ScreenProbeTracingOctahedronResolution + TraceTexelCoord;
 	#endif
-#endif
 }
 
 bool ShouldTraceScreenProbeTexel(uint2 TraceBufferCoord, float ProbeSceneDepth)
 {
 	bool bShouldTrace = ProbeSceneDepth > 0.0f;
-
-#if TRACE_LIGHT_SAMPLES
-	bool bValidLightSample;
-	bool bCastShadow;
-	DecodeLightSampleFlags(ScreenProbeLightSampleFlags[TraceBufferCoord], bValidLightSample, bCastShadow);
-	bShouldTrace = bShouldTrace && bValidLightSample && bCastShadow;
-#endif
-
 	return bShouldTrace;
 }
 
@@ -146,20 +128,10 @@ void GetScreenProbeTexelRay(
 	inout float TraceDistance,
 	inout float ConeHalfAngle)
 {
-#if TRACE_LIGHT_SAMPLES
-	{
-		float4 LightSampleDirectionAndTraceDistance = ScreenProbeLightSampleDirection[TraceBufferCoord];
-		RayDirection = LightSampleDirectionAndTraceDistance.xyz;
-		TraceDistance = LightSampleDirectionAndTraceDistance.w;
-	}
-#else
-	{
-		float2 ProbeUV;
-		GetProbeTracingUV(TraceBufferCoord, TraceTexelCoord, GetProbeTexelCenter(ScreenTileCoord), 1, ProbeUV, ConeHalfAngle);
+	float2 ProbeUV;
+	GetProbeTracingUV(TraceBufferCoord, TraceTexelCoord, GetProbeTexelCenter(ScreenTileCoord), 1, ProbeUV, ConeHalfAngle);
 
-		RayDirection = EquiAreaSphericalMapping(ProbeUV);
-	}
-#endif
+	RayDirection = EquiAreaSphericalMapping(ProbeUV);
 }
 
 float3 GetScreenProbeNormalForBiasing(uint2 ScreenProbeAtlasCoord, float3 RayWorldDirection, out bool bBackfaceRay)
@@ -188,27 +160,15 @@ float3 GetScreenProbeNormalForBiasing(uint2 ScreenProbeAtlasCoord, float3 RayWor
 
 void WriteTraceHit(uint2 TraceBufferCoord, float HitDistance, bool bHit, bool bFastMoving, bool bReachedRadianceCache)
 {
-#if TRACE_LIGHT_SAMPLES
-	RWLightSampleTraceHit[TraceBufferCoord] = EncodeProbeRayDistance(HitDistance, bHit, bFastMoving, bReachedRadianceCache);
-#else
 	RWTraceHit[TraceBufferCoord] = EncodeProbeRayDistance(HitDistance, bHit, bFastMoving, bReachedRadianceCache);
-#endif
 }
 
 FProbeRayDistance ReadTraceHit(uint2 TraceBufferCoord)
 {
-#if TRACE_LIGHT_SAMPLES
-	return DecodeProbeRayDistance(LightSampleTraceHit[TraceBufferCoord].x);
-#else
 	return DecodeProbeRayDistance(TraceHit[TraceBufferCoord].x);
-#endif
 }
 
 void ReadTraceTexel(uint DispatchThreadId, out uint ScreenProbeIndex, out uint2 TraceTexelCoord)
 {
-#if TRACE_LIGHT_SAMPLES
-	DecodeScreenProbeTraceTexel(CompactedLightSampleTraceTexelData[DispatchThreadId], ScreenProbeIndex, TraceTexelCoord);
-#else
 	DecodeScreenProbeTraceTexel(CompactedTraceTexelData[DispatchThreadId], ScreenProbeIndex, TraceTexelCoord);
-#endif
 }

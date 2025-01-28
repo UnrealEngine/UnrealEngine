@@ -392,7 +392,6 @@ void SetupAdaptiveProbeIndirectArgsCS(
 	WriteArgs2D(3, PROBE_THREADGROUP_SIZE_2D, AtlasSizeInProbes * ScreenProbeTracingOctahedronResolution);	// ThreadPerTrace,
 	WriteArgs2D(4, PROBE_THREADGROUP_SIZE_2D, AtlasSizeInProbes * ScreenProbeGatherOctahedronResolution);
 	WriteArgs2D(5, PROBE_THREADGROUP_SIZE_2D, AtlasSizeInProbes * ScreenProbeGatherOctahedronResolutionWithBorder);
-	WriteArgs2D(6, PROBE_THREADGROUP_SIZE_2D, AtlasSizeInProbes * ScreenProbeLightSampleResolutionXY);
 }
 
 #endif
@@ -1083,60 +1082,6 @@ float3 SimpleSpecularShading2(float Roughness, float3 SpecularColor, float3 L, f
 	return (D * Vis) * F;
 }
 
-void AddScreenProbeDirectLighting(
-	uint2 ScreenProbeAtlasCoord, 
-	uint2 LightSampleCoord, 
-	float Weight, 
-	float3 CameraVector, 
-	float3 WorldNormal, 
-	float3 SpecularColor,
-	float Roughness, 
-	inout float3 DiffuseLighting, 
-	inout float3 SpecularLighting)
-{
-	uint2 LightSampleBufferCoord = ScreenProbeAtlasCoord * ScreenProbeLightSampleResolutionXY + LightSampleCoord;
-
-	bool bHit = DecodeProbeRayDistance(LightSampleTraceHit[LightSampleBufferCoord].x).bHit;
-
-	bool bValidLightSample;
-	bool bCastShadow;
-	DecodeLightSampleFlags(ScreenProbeLightSampleFlags[LightSampleBufferCoord], bValidLightSample, bCastShadow);
-
-	if (bValidLightSample && !bHit)
-	{
-		float3 LightDirection = ScreenProbeLightSampleDirection[LightSampleBufferCoord].xyz;
-		float3 Lighting = ScreenProbeLightSampleRadiance[LightSampleBufferCoord];
-
-		float NoL = max(dot(LightDirection, WorldNormal), 0.0f);
-		DiffuseLighting += (NoL * Weight) * Lighting;
-		SpecularLighting += (SimpleSpecularShading2(Roughness, SpecularColor, LightDirection, -CameraVector, WorldNormal) * (NoL * Weight)) * Lighting;
-	}
-}
-
-void EvaluateDirectLighting(
-	FScreenProbeSample ScreenProbeSample, 
-	float3 CameraVector,
-	float3 WorldNormal, 
-	float3 SpecularColor,
-	float Roughness,
-	inout float3 DiffuseLighting, 
-	inout float3 SpecularLighting)
-{
-	for (uint LightIndexY = 0; LightIndexY < ScreenProbeLightSampleResolutionXY; LightIndexY++)
-	{
-		for (uint LightIndexX = 0; LightIndexX < ScreenProbeLightSampleResolutionXY; LightIndexX++)
-		{
-			AddScreenProbeDirectLighting(ScreenProbeSample.AtlasCoord[0], uint2(LightIndexX, LightIndexY), ScreenProbeSample.Weights.x, CameraVector, WorldNormal, SpecularColor, Roughness, DiffuseLighting, SpecularLighting);
-
-			#if !STOCHASTIC_PROBE_INTERPOLATION
-				AddScreenProbeDirectLighting(ScreenProbeSample.AtlasCoord[1], uint2(LightIndexX, LightIndexY), ScreenProbeSample.Weights.y, CameraVector, WorldNormal, SpecularColor, Roughness, DiffuseLighting, SpecularLighting);
-				AddScreenProbeDirectLighting(ScreenProbeSample.AtlasCoord[2], uint2(LightIndexX, LightIndexY), ScreenProbeSample.Weights.z, CameraVector, WorldNormal, SpecularColor, Roughness, DiffuseLighting, SpecularLighting);
-				AddScreenProbeDirectLighting(ScreenProbeSample.AtlasCoord[3], uint2(LightIndexX, LightIndexY), ScreenProbeSample.Weights.w, CameraVector, WorldNormal, SpecularColor, Roughness, DiffuseLighting, SpecularLighting);
-			#endif
-		}
-	}
-}
-
 #define TONEMAP_DURING_INTEGRATION 1
 
 float3 TonemapLighting(float3 Lighting)
@@ -1446,16 +1391,6 @@ void ScreenProbeIntegrateCS(
 			}
 			#endif
 
-			float3 DirectDiffuseLighting = 0;
-			float3 DirectSpecularLighting = 0;
-
-			#if SUPPORT_DIRECT_LIGHTING && SUPPORT_LUMEN_DIRECT_LIGHTING
-			{
-				float3 CameraVector = normalize(WorldPosition - DFHackToFloat(PrimaryView.WorldCameraOrigin));
-				EvaluateDirectLighting(ScreenProbeSample, CameraVector, Material.GBufferData.WorldNormal, Material.GBufferData.SpecularColor, Material.GBufferData.Roughness, DirectDiffuseLighting, DirectSpecularLighting);
-			}
-			#endif
-
 			float LightingIsMoving = GetScreenProbeMoving(StochasticScreenProbeSample.AtlasCoord[0]) * StochasticScreenProbeSample.Weights.x;
 			#if !STOCHASTIC_PROBE_INTERPOLATION
 				LightingIsMoving += GetScreenProbeMoving(StochasticScreenProbeSample.AtlasCoord[1]) * StochasticScreenProbeSample.Weights.y;
@@ -1465,7 +1400,7 @@ void ScreenProbeIntegrateCS(
 
 			float EncodedAlpha = (bLightingIsValid ? 1.0f : -1.0f) * max(LightingIsMoving, .001f);
 
-			float3 DiffuseIndirectOutput = (DiffuseLighting + DirectDiffuseLighting) * (bLightingIsValid ? 1.0f : 0.0f) * Diffuse_Lambert(float3(1, 1, 1));
+			float3 DiffuseIndirectOutput = DiffuseLighting * (bLightingIsValid ? 1.0f : 0.0f) * Diffuse_Lambert(float3(1, 1, 1));
 
 			#define DEBUG_VISUALIZE_PROBE_WORLD_SPEED 0
 			#if DEBUG_VISUALIZE_PROBE_WORLD_SPEED
@@ -1595,22 +1530,11 @@ void ScreenProbeIntegrateCS(
 
 		#endif // Rough-Specular
 
-			// Premultiply FadeAlpha for blending in MixSpecularAndRoughReflections
-			if (!NeedsLumenClearCoatRoughReflections(Material.TopLayerRoughness, IsClearCoat(Material)) && LumenReflectionInputIsSSR == 0)
-			{
-				#if SUPPORT_LUMEN_DIRECT_LIGHTING
-				SpecularLighting *= (1.0f - LumenSpecularRayAlpha);
-				#endif
-			}
-
 			#if DEBUG_VISUALIZE_TILE_CLASSIFICATION
 				SpecularLighting = TileClassificationColoring;
 			#endif
 
 				float3 OutRoughSpecularIndirect = SpecularLighting;
-				#if SUPPORT_LUMEN_DIRECT_LIGHTING
-				OutRoughSpecularIndirect += DirectSpecularLighting;
-				#endif
 				RWRoughSpecularIndirect[Coord.SvPositionFlatten] = OutRoughSpecularIndirect;
 		}
 		else

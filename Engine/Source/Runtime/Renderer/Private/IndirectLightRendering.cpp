@@ -887,7 +887,6 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	FDynamicShadowsTaskData* DynamicShadowsTaskData,
 	FRDGTextureRef LightingChannelsTexture,
-	bool bHasLumenLights,
 	FAsyncLumenIndirectLightingOutputs& Outputs)
 {
 	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
@@ -949,7 +948,6 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 				LightingChannelsTexture,
 				View,
 				&View.PrevViewInfo,
-				bHasLumenLights,
 				ViewOutputs.MeshSDFGridParameters,
 				ViewOutputs.RadianceCacheParameters,
 				ViewOutputs.ScreenBentNormalParameters,
@@ -979,7 +977,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 	FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
-	bool bHasLumenLights,
 	bool bCompositeRegularLumenOnly,
 	bool bIsVisualizePass,
 	FAsyncLumenIndirectLightingOutputs& AsyncLumenIndirectLightingOutputs)
@@ -1076,7 +1073,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					LightingChannelsTexture,
 					View,
 					&View.PrevViewInfo,
-					bHasLumenLights,
 					MeshSDFGridParameters,
 					RadianceCacheParameters,
 					ScreenBentNormalParameters,

@@ -395,7 +395,6 @@ void RenderHardwareRayTracingScreenProbe(
 	const FLumenCardTracingParameters& TracingParameters,
 	FLumenIndirectTracingParameters& IndirectTracingParameters,
 	const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
-	bool bRenderDirectLighting,
 	ERDGPassFlags ComputePassFlags)
 #if RHI_RAYTRACING
 {
@@ -419,7 +418,6 @@ void RenderHardwareRayTracingScreenProbe(
 			false,
 			0.0f,
 			IndirectTracingParameters.MaxTraceDistance,
-			bRenderDirectLighting,
 			/*bCompactForFarField*/ false,
 			ComputePassFlags);
 
@@ -444,7 +442,6 @@ void RenderHardwareRayTracingScreenProbe(
 			false,
 			0.0f,
 			Lumen::GetFarFieldMaxTraceDistance(),
-			bRenderDirectLighting,
 			/*bCompactForFarField*/ true,
 			ComputePassFlags);
 

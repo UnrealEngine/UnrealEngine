@@ -82,29 +82,6 @@ FAutoConsoleVariableRef GVarLumenScreenProbeDownsampleFactor(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-FAutoConsoleVariableRef CVarLumenScreenProbeGatherDirectLighting(
-	TEXT("r.Lumen.ScreenProbeGather.DirectLighting"),
-	GLumenGatherCvars.DirectLighting,
-	TEXT("Whether to render all local lights through Lumen's Final Gather, when enabled.  This gives very cheap but low quality direct lighting."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-int32 GLumenScreenProbeLightSampleResolutionXY = 2;
-FAutoConsoleVariableRef CVarLumenScreenProbeLightSampleResolutionXY(
-	TEXT("r.Lumen.ScreenProbeGather.LightSampleResolutionXY"),
-	GLumenScreenProbeLightSampleResolutionXY,
-	TEXT("Number of light samples per screen probe, in one dimension.  When the number of lights overlapping a pixel is larger, noise in the direct lighting will increase."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-int32 GLumenScreenProbeInjectLightsToProbes = 0;
-FAutoConsoleVariableRef CVarLumenScreenProbeInjectLightsToProbes(
-	TEXT("r.Lumen.ScreenProbeGather.InjectLightsToProbes"),
-	GLumenScreenProbeInjectLightsToProbes,
-	TEXT("Whether to inject local lights into probes.  Experimental - fast but causes wrap-around lighting due to lack of directionality and SH ringing."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 float GLumenScreenProbeFullResolutionJitterWidth = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeFullResolutionJitterWidth(
 	TEXT("r.Lumen.ScreenProbeGather.FullResolutionJitterWidth"),
@@ -745,36 +722,6 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FMarkRadianceProbesUsedByHairStrandsCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "MarkRadianceProbesUsedByHairStrandsCS", SF_Compute);
 
-class FScreenProbeGenerateLightSamplesCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FScreenProbeGenerateLightSamplesCS)
-	SHADER_USE_PARAMETER_STRUCT(FScreenProbeGenerateLightSamplesCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWScreenProbeLightSampleDirection)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenProbeLightSampleFlags)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeLightSampleRadiance)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
-	END_SHADER_PARAMETER_STRUCT()
-
-public:
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FScreenProbeGenerateLightSamplesCS, "/Engine/Private/Lumen/LumenScreenProbeLightSampling.usf", "ScreenProbeGenerateLightSamplesCS", SF_Compute);
-
 // Must match usf INTEGRATE_TILE_SIZE
 const int32 GScreenProbeIntegrateTileSize = 8;
 
@@ -946,11 +893,6 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
-		if (PermutationVector.Get<FDirectLighting>() && GLumenScreenProbeInjectLightsToProbes == 0)
-		{
-			return EShaderPermutationPrecacheRequest::NotUsed;
-		}
-
 		const int32 RoughSpecularSamplingMode = GLumenScreenProbeRoughSpecularSamplingMode > 0 ? 1 : 0;
 		if (PermutationVector.Get<FRoughSpecularSamplingMode>() != RoughSpecularSamplingMode)
 		{
@@ -965,10 +907,9 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	class FProbeIrradianceFormat : SHADER_PERMUTATION_ENUM_CLASS("PROBE_IRRADIANCE_FORMAT", EScreenProbeIrradianceFormat);
 	class FStochasticProbeInterpolation : SHADER_PERMUTATION_BOOL("STOCHASTIC_PROBE_INTERPOLATION");
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
-	class FDirectLighting : SHADER_PERMUTATION_BOOL("SUPPORT_DIRECT_LIGHTING");
 	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
 	class FRoughSpecularSamplingMode : SHADER_PERMUTATION_INT("ROUGH_SPECULAR_SAMPLING_MODE", 2);
-	using FPermutationDomain = TShaderPermutationDomain<FTileClassificationMode, FShortRangeAO, FProbeIrradianceFormat, FStochasticProbeInterpolation, FOverflowTile, FDirectLighting, FSupportBackfaceDiffuse, FRoughSpecularSamplingMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FTileClassificationMode, FShortRangeAO, FProbeIrradianceFormat, FStochasticProbeInterpolation, FOverflowTile, FSupportBackfaceDiffuse, FRoughSpecularSamplingMode>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1155,7 +1096,6 @@ void InterpolateAndIntegrate(
 	FScreenProbeParameters ScreenProbeParameters,
 	FScreenProbeGatherParameters GatherParameters,
 	FLumenScreenSpaceBentNormalParameters ScreenSpaceBentNormalParameters,
-	bool bRenderDirectLighting,
 	bool bSSREnabled,
 	FRDGTextureRef DiffuseIndirect,
 	FRDGTextureRef BackfaceDiffuseIndirect,
@@ -1357,7 +1297,6 @@ void InterpolateAndIntegrate(
 				PermutationVector.Set< FScreenProbeIntegrateCS::FShortRangeAO >(bApplyShortRangeAO);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FProbeIrradianceFormat >(LumenScreenProbeGather::GetScreenProbeIrradianceFormat(View.Family->EngineShowFlags));
 				PermutationVector.Set< FScreenProbeIntegrateCS::FStochasticProbeInterpolation >(GLumenScreenProbeStochasticInterpolation != 0);
-				PermutationVector.Set< FScreenProbeIntegrateCS::FDirectLighting >(bRenderDirectLighting && !GLumenScreenProbeInjectLightsToProbes);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FRoughSpecularSamplingMode >(RoughSpecularSamplingMode);
 				auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateCS>(PermutationVector);
@@ -1425,7 +1364,6 @@ void InterpolateAndIntegrate(
 			PermutationVector.Set< FScreenProbeIntegrateCS::FShortRangeAO >(bApplyShortRangeAO);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FProbeIrradianceFormat >(LumenScreenProbeGather::GetScreenProbeIrradianceFormat(View.Family->EngineShowFlags));
 			PermutationVector.Set< FScreenProbeIntegrateCS::FStochasticProbeInterpolation >(GLumenScreenProbeStochasticInterpolation != 0);
-			PermutationVector.Set< FScreenProbeIntegrateCS::FDirectLighting >(bRenderDirectLighting && !GLumenScreenProbeInjectLightsToProbes);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FRoughSpecularSamplingMode >(RoughSpecularSamplingMode);
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateCS>(PermutationVector);
@@ -1767,7 +1705,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
 	FPreviousViewInfo* PreviousViewInfos,
-	bool bRenderDirectLighting,
 	FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
@@ -1808,7 +1745,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			LightingChannelsTexture, 
 			View, 
 			PreviousViewInfos, 
-			bRenderDirectLighting,
 			MeshSDFGridParameters, 
 			RadianceCacheParameters, 
 			ScreenSpaceBentNormalParameters,
@@ -1828,7 +1764,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
 	FPreviousViewInfo* PreviousViewInfos,
-	bool bRenderDirectLighting,
 	FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
@@ -1868,8 +1803,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolution = LumenScreenProbeGather::GetGatherOctahedronResolution(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolutionWithBorder = ScreenProbeParameters.ScreenProbeGatherOctahedronResolution + 2 * (1 << (GLumenScreenProbeGatherNumMips - 1));
 	ScreenProbeParameters.ScreenProbeDownsampleFactor = LumenScreenProbeGather::GetScreenDownsampleFactor(View);
-
-	ScreenProbeParameters.ScreenProbeLightSampleResolutionXY = FMath::Clamp<uint32>(GLumenScreenProbeLightSampleResolutionXY, 1, 8);
 
 	ScreenProbeParameters.ScreenProbeViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
 	ScreenProbeParameters.ScreenProbeAtlasViewSize = ScreenProbeParameters.ScreenProbeViewSize;
@@ -2172,44 +2105,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	}
 
 	const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
-
-	if (bRenderDirectLighting)
-	{
-		const FIntPoint ScreenProbeLightSampleBufferSize = ScreenProbeParameters.ScreenProbeAtlasBufferSize * ScreenProbeParameters.ScreenProbeLightSampleResolutionXY;
-		FRDGTextureDesc LightSampleDirectionDesc(FRDGTextureDesc::Create2D(ScreenProbeLightSampleBufferSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-		ScreenProbeParameters.ScreenProbeLightSampleDirection = GraphBuilder.CreateTexture(LightSampleDirectionDesc, TEXT("Lumen.ScreenProbeGather.LightSampleDirection"));
-
-		FRDGTextureDesc LightSampleFlagsDesc(FRDGTextureDesc::Create2D(ScreenProbeLightSampleBufferSize, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-		ScreenProbeParameters.ScreenProbeLightSampleFlags = GraphBuilder.CreateTexture(LightSampleFlagsDesc, TEXT("Lumen.ScreenProbeGather.LightSampleFlags"));
-
-		FRDGTextureDesc LightSampleRadianceDesc(FRDGTextureDesc::Create2D(ScreenProbeLightSampleBufferSize, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-		ScreenProbeParameters.ScreenProbeLightSampleRadiance = GraphBuilder.CreateTexture(LightSampleRadianceDesc, TEXT("Lumen.ScreenProbeGather.LightSampleRadiance"));
-
-		{
-			FScreenProbeGenerateLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeGenerateLightSamplesCS::FParameters>();
-			PassParameters->RWScreenProbeLightSampleDirection = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeLightSampleDirection));
-			PassParameters->RWScreenProbeLightSampleFlags = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeLightSampleFlags));
-			PassParameters->RWScreenProbeLightSampleRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeLightSampleRadiance));
-			PassParameters->View = View.ViewUniformBuffer;
-			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
-			PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-
-			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeGenerateLightSamplesCS>(0);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("GenerateLightSamples"),
-				ComputePassFlags,
-				ComputeShader,
-				PassParameters,
-				PassParameters->ScreenProbeParameters.ProbeIndirectArgs,
-				(uint32)EScreenProbeIndirectArgs::ThreadPerProbe * sizeof(FRHIDispatchIndirectParameters));
-		}
-
-		FRDGTextureDesc LightSampleTraceHitDesc(FRDGTextureDesc::Create2D(ScreenProbeLightSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-		ScreenProbeParameters.LightSampleTraceHit = GraphBuilder.CreateTexture(LightSampleTraceHitDesc, TEXT("Lumen.ScreenProbeGather.LightSampleTraceHit"));
-		ScreenProbeParameters.RWLightSampleTraceHit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.LightSampleTraceHit));
-	}
 	
 	const FIntPoint ScreenProbeTraceBufferSize = ScreenProbeParameters.ScreenProbeAtlasBufferSize * ScreenProbeParameters.ScreenProbeTracingOctahedronResolution;
 	FRDGTextureDesc TraceRadianceDesc(FRDGTextureDesc::Create2D(ScreenProbeTraceBufferSize, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
@@ -2226,7 +2121,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		View, 
 		FrameTemporaries,
 		GLumenGatherCvars.TraceMeshSDFs != 0 && Lumen::UseMeshSDFTracing(ViewFamily.EngineShowFlags),
-		bRenderDirectLighting,
 		SceneTextures,
 		LightingChannelsTexture,
 		RadianceCacheParameters,
@@ -2235,7 +2129,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		ComputePassFlags);
 	
 	FScreenProbeGatherParameters GatherParameters;
-	FilterScreenProbes(GraphBuilder, View, SceneTextures, ScreenProbeParameters, bRenderDirectLighting, GatherParameters, ComputePassFlags);
+	FilterScreenProbes(GraphBuilder, View, SceneTextures, ScreenProbeParameters, GatherParameters, ComputePassFlags);
 
 	if (LumenScreenProbeGather::UseShortRangeAmbientOcclusion(ViewFamily.EngineShowFlags))
 	{
@@ -2270,7 +2164,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		ScreenProbeParameters,
 		GatherParameters,
 		ScreenSpaceBentNormalParameters,
-		bRenderDirectLighting,
 		bSSREnabled,
 		DiffuseIndirect,
 		BackfaceDiffuseIndirect,
