@@ -166,6 +166,9 @@ public:
 	/** @return true if node is animating */
 	virtual bool IsNodeAnimating(TSharedPtr<FPropertyNode> InNode) = 0;
 
+	/** @return the time/progress of the given node (time since creation/play), if it's animating. The time is in seconds. */
+	virtual float GetNodeAnimationTime(TSharedPtr<FPropertyNode> InNode) = 0;
+
 	/** Column width accessibility */
 	virtual class FDetailColumnSizeData& GetColumnSizeData() = 0;
 

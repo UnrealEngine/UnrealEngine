@@ -152,6 +152,7 @@ public:
 	virtual void RestoreExpandedItems(TSharedRef<FPropertyNode> StartNode, TMap<UStruct*, FStringPrefixTree>* OptionalExpansionStates);
 	virtual void MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float InAnimationDuration, TOptional<FGuid> InAnimationBatchId) override;
 	virtual bool IsNodeAnimating(TSharedPtr<FPropertyNode> InNode) override;
+	virtual float GetNodeAnimationTime(TSharedPtr<FPropertyNode> InNode) override;
 	virtual FDetailColumnSizeData& GetColumnSizeData() override { return ColumnSizeData; }
 	virtual bool IsFavoritingEnabled() const override { return DetailsViewArgs.bAllowFavoriteSystem; }
 	virtual bool IsConnected() const = 0;
@@ -210,14 +211,12 @@ protected:
 	{
 		FAnimatingNodeCollection()
 			: BatchId(FGuid::NewGuid())
+			, CreationTime(FPlatformTime::Seconds())
 		{
 		}
 
-		explicit FAnimatingNodeCollection(const TConstArrayView<TSharedPtr<FPropertyPath>>& InNodePaths, const FGuid& InBatchId = FGuid::NewGuid())
-			: NodePaths(InNodePaths)
-			, BatchId(InBatchId)
-		{
-		}
+		/** Creates a collection for the given node(s). If a BatchId is not specified, it's calculated based on the provided nodes. */
+		explicit FAnimatingNodeCollection(const TConstArrayView<TSharedPtr<FPropertyPath>>& InNodePaths, const FGuid& InBatchId = FGuid());
 
 		TArray<TSharedPtr<FPropertyPath>> NodePaths;
 
@@ -225,6 +224,9 @@ protected:
 		FGuid BatchId;
 
 		FTimerHandle NodeTimer;
+
+		/** Utility function that provides a deterministic Id for the given NodePath. */
+		static FGuid GetIdForNodePath(const TSharedPtr<FPropertyPath>& InNodePath);
 
 		/** Get validity of this AnimatingNode, determined by it's node path. */
 		bool IsValid() const;
@@ -262,10 +264,22 @@ protected:
 		{
 			return !(*this == Other);
 		}
+
+		/** Effectively resets the stored animation time. */
+		void ResetElapsedSeconds();
+
+		float GetElapsedSeconds() const;
+
+	private:
+        /** The time at which this FAnimatingNodeCollection was created, useful for resuming animation on widget reconstruction. */
+        double CreationTime = 0.0f;
 	};
 
 	/** Called when a node collection animation completes */
 	void HandleNodeAnimationComplete(FAnimatingNodeCollection* InAnimatedNode);
+
+	/** Returns the owning FAnimatingNodeCollection for the provided PropertyNode, if any. */
+	FAnimatingNodeCollection* GetAnimatingNodeCollectionForPropertyNode(const TSharedPtr<FPropertyNode>& InNode);
 
 	/** Updates the property map for access when customizing the details view.  Generates default layout for properties */
 	void UpdatePropertyMaps();

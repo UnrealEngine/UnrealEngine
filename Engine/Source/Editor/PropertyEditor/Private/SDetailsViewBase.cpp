@@ -1347,6 +1347,52 @@ void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InC
 	}
 }
 
+SDetailsViewBase::FAnimatingNodeCollection::FAnimatingNodeCollection(
+	const TConstArrayView<TSharedPtr<FPropertyPath>>& InNodePaths,
+	const FGuid& InBatchId)
+	: NodePaths(InNodePaths)
+	, BatchId((InBatchId))
+	, CreationTime(FPlatformTime::Seconds())
+{
+	if (!InBatchId.IsValid())
+	{
+		FGuid CombinedBatchId;
+		for (const TSharedPtr<FPropertyPath>& NodePath : NodePaths)
+		{
+			if (NodePath.IsValid())
+			{
+				CombinedBatchId = FGuid::Combine(CombinedBatchId, GetIdForNodePath(NodePath));
+			}
+		}
+
+		BatchId = CombinedBatchId;
+	}
+}
+
+FGuid SDetailsViewBase::FAnimatingNodeCollection::GetIdForNodePath(const TSharedPtr<FPropertyPath>& InNodePath)
+{
+	return InNodePath.IsValid() ? FGuid::NewDeterministicGuid(InNodePath->ToString()) : FGuid();
+}
+
+bool SDetailsViewBase::FAnimatingNodeCollection::IsValid() const
+{
+	return Algo::AllOf(NodePaths,
+		[](const TSharedPtr<FPropertyPath>& InNodePath)
+		{
+			return InNodePath.IsValid();
+		});
+}
+
+void SDetailsViewBase::FAnimatingNodeCollection::ResetElapsedSeconds()
+{
+	CreationTime = FPlatformTime::Seconds();
+}
+
+float SDetailsViewBase::FAnimatingNodeCollection::GetElapsedSeconds() const
+{
+	return FPlatformTime::Seconds() - CreationTime;
+}
+
 /**
 * Recursively gets expanded items for a node
 *
@@ -1630,14 +1676,7 @@ void SDetailsViewBase::MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float
 		TSharedPtr<FPropertyPath> NodePropertyPath = FPropertyNode::CreatePropertyPath(InNode.ToSharedRef());
 		
 		// Try finding existing, ignore Batch Id
-		FAnimatingNodeCollection* AnimatingNode = CurrentlyAnimatingNodeCollections.FindByPredicate(
-			[NodePropertyPath](const FAnimatingNodeCollection& AnimatingNode)
-			{
-				return Algo::AnyOf(AnimatingNode.NodePaths, [NodePropertyPath](const TSharedPtr<FPropertyPath>& NodePath)
-				{
-					return FPropertyPath::AreEqual(NodePath.ToSharedRef(), NodePropertyPath.ToSharedRef());
-				});
-			});
+		FAnimatingNodeCollection* AnimatingNode = GetAnimatingNodeCollectionForPropertyNode(InNode);
 
 		// If this node is part of a batch animation, let it play out (don't reset it)
 		if (AnimatingNode)
@@ -1648,7 +1687,7 @@ void SDetailsViewBase::MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float
 				return;
 			}
 		}
-		
+
 		// If not found, but batch id found, add it to that batch
 		if (!AnimatingNode && InAnimationBatchId.IsSet())
 		{
@@ -1676,8 +1715,13 @@ void SDetailsViewBase::MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float
 				AnimatingNode->BatchId = InAnimationBatchId.GetValue();
 			}
 		}
-		
-		GEditor->GetTimerManager()->ClearTimer(AnimatingNode->NodeTimer);
+		// Otherwise it already exists, so reset it's animated state
+		else
+		{
+			AnimatingNode->ResetElapsedSeconds();
+			GEditor->GetTimerManager()->ClearTimer(AnimatingNode->NodeTimer);
+		}
+
 		GEditor->GetTimerManager()->SetTimer(AnimatingNode->NodeTimer, FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandleNodeAnimationComplete, AnimatingNode), InAnimationDuration, false);
 	}
 }
@@ -1689,24 +1733,17 @@ bool SDetailsViewBase::IsNodeAnimating(TSharedPtr<FPropertyNode> InNode)
 		return false;
 	}
 
-	TSharedRef<FPropertyPath> InNodePath = FPropertyNode::CreatePropertyPath(InNode.ToSharedRef());
-	return CurrentlyAnimatingNodeCollections.ContainsByPredicate(
-		[InNodePath](const FAnimatingNodeCollection& AnimatingNode)
-		{
-			return Algo::AnyOf(AnimatingNode.NodePaths, [InNodePath](const TSharedPtr<FPropertyPath>& NodePath)
-			{
-				return FPropertyPath::AreEqual(NodePath.ToSharedRef(), InNodePath);
-			});
-		});
+	return GetAnimatingNodeCollectionForPropertyNode(InNode) != nullptr;
 }
 
-bool SDetailsViewBase::FAnimatingNodeCollection::IsValid() const
+float SDetailsViewBase::GetNodeAnimationTime(TSharedPtr<FPropertyNode> InNode)
 {
-	return Algo::AllOf(NodePaths,
-			[](const TSharedPtr<FPropertyPath>& InNodePath)
-			{
-				return InNodePath.IsValid();
-			});
+	if (const FAnimatingNodeCollection* AnimatingNodeCollection = GetAnimatingNodeCollectionForPropertyNode(InNode))
+	{
+		return AnimatingNodeCollection->GetElapsedSeconds();
+	}
+
+	return 0.0f;
 }
 
 void SDetailsViewBase::HandleNodeAnimationComplete(FAnimatingNodeCollection* InAnimatedNode)
@@ -1719,6 +1756,26 @@ void SDetailsViewBase::HandleNodeAnimationComplete(FAnimatingNodeCollection* InA
 			return AnimatedNode == *InAnimatedNode;		
 		});
 	}
+}
+
+SDetailsViewBase::FAnimatingNodeCollection* SDetailsViewBase::GetAnimatingNodeCollectionForPropertyNode(const TSharedPtr<FPropertyNode>& InNode)
+{
+	if (!InNode.IsValid())
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FPropertyPath> InNodePath = FPropertyNode::CreatePropertyPath(InNode.ToSharedRef());
+	return CurrentlyAnimatingNodeCollections.FindByPredicate(
+		[InNodePath](const FAnimatingNodeCollection& AnimatingNode)
+		{
+			return Algo::AnyOf(
+				AnimatingNode.NodePaths,
+				[InNodePath](const TSharedPtr<FPropertyPath>& NodePath)
+				{
+					return FPropertyPath::AreEqual(NodePath.ToSharedRef(), InNodePath);
+				});
+		});
 }
 
 void SDetailsViewBase::FilterRootNode(const TSharedPtr<FComplexPropertyNode>& RootNode)

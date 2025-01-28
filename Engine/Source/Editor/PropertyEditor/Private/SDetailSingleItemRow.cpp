@@ -313,9 +313,12 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 	PulseAnimation.AddCurve(0.0f, UE::PropertyEditor::Private::PulseAnimationLength, ECurveEaseFunction::CubicInOut);
 
 	// Play on construction if animation was started from a behavior the re-constructs this widget
-	if (DetailsView && DetailsView->IsNodeAnimating(GetPropertyNode()))
+	const TSharedPtr<FPropertyNode> AssociatedPropertyNode = GetPropertyNode();
+	if (DetailsView && DetailsView->IsNodeAnimating(AssociatedPropertyNode))
 	{
-		PulseAnimation.Play(SharedThis(this));
+		// Resume from the stored animation time if it's still animating
+		float AnimationTime = DetailsView->GetNodeAnimationTime(AssociatedPropertyNode);
+		PulseAnimation.Play(SharedThis(this), false, AnimationTime);
 	}
 
 	TSharedPtr<FDetailCategoryImpl> Category = InOwnerTreeNode->GetParentCategory();
