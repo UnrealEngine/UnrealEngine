@@ -418,6 +418,45 @@ void UPCGEditorGraphNodeBase::PostPaste()
 	bDisableReconstructFromNode = false;
 }
 
+void UPCGEditorGraphNodeBase::SetInspected(bool bInIsInspecting)
+{
+	if (UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr; ensure(Settings))
+	{
+		const bool bWasInspectingBefore = Settings->bIsInspecting;
+
+		Settings->bIsInspecting = bInIsInspecting;
+
+		// If we start inspecting a GPU node, we need to generate to populate inspection data. The
+		// normal workflow optimization that avoids re-executing when moving inspection flag around
+		// graph relies on all nodes storing inspection data which is efficient for CPU but not for GPU,
+		// where we only do expensive GPU->CPU readbacks for the currently inspected GPU node.
+		if (!bWasInspectingBefore && bInIsInspecting && Settings->bEnabled && Settings->ShouldExecuteOnGPU())
+		{
+			const UPCGEditorGraph* EditorGraph = CastChecked<UPCGEditorGraph>(GetGraph());
+			const FPCGEditor* Editor = EditorGraph ? EditorGraph->GetEditor().Pin().Get() : nullptr;
+
+			// Force refresh/regenerate.
+			if (UPCGComponent* Component = Editor ? Editor->GetPCGComponentBeingInspected() : nullptr)
+			{
+				if (Component->IsManagedByRuntimeGenSystem())
+				{
+					Component->Refresh(EPCGChangeType::Node);
+				}
+				else
+				{
+					Component->GenerateLocal(/*bForce=*/true);
+				}
+			}
+		}
+	}
+}
+
+bool UPCGEditorGraphNodeBase::GetInspected() const
+{
+	const UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
+	return ensure(Settings) && Settings->bIsInspecting;
+}
+
 void UPCGEditorGraphNodeBase::EnableDeferredReconstruct()
 {
 	ensure(DeferredReconstructCounter >= 0);

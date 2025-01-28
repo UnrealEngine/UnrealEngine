@@ -62,8 +62,8 @@ public:
 	void RebuildAfterPaste();
 	virtual void PostPaste();
 
-	void SetInspected(bool InIsInspecting) { bIsInspected = InIsInspecting; }
-	bool GetInspected() const { return bIsInspected; }
+	void SetInspected(bool bInIsInspecting);
+	bool GetInspected() const;
 
 	/** Whether node was culled either during compilation or at execution time. */
 	void SetIsCulledFromExecution(bool bInIsCulledFromExecution) { bIsCulledFromExecution = bInIsCulledFromExecution; }
@@ -156,7 +156,6 @@ protected:
 	int32 DeferredReconstructCounter = 0;
 	bool bDeferredReconstruct = false;
 	bool bDisableReconstructFromNode = false;
-	bool bIsInspected = false;
 
 	/** Whether this node was culled in the last execution. */
 	bool bIsCulledFromExecution = false;

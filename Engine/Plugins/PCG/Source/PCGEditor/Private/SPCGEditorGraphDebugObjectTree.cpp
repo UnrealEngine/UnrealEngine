@@ -877,7 +877,16 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 		}
 
 		// If we're inspecting a node which has not logged inspection data in a previous execution, display grayed out.
-		const bool bDisplayGrayedOut = PCGNodeBeingInspected.IsValid() && !PCGComponent->HasNodeProducedData(PCGNodeBeingInspected.Get(), Stack);
+		bool bDisplayGrayedOut = false;
+		if (PCGNodeBeingInspected.IsValid())
+		{
+			const UPCGSettings* Settings = PCGNodeBeingInspected->GetSettings();
+			const bool bGPUNode = Settings && Settings->bEnabled && Settings->ShouldExecuteOnGPU();
+
+			// Display grayed out if no inspection data has been stored for this node, and node does not run on GPU,
+			// because we don't opportunistically store inspection data for GPU nodes.
+			bDisplayGrayedOut = !bGPUNode && !PCGComponent->HasNodeProducedData(PCGNodeBeingInspected.Get(), Stack);
+		}
 
 		AActor* Actor = PCGComponent->GetOwner();
 		if (!Actor)
