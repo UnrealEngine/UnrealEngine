@@ -29,6 +29,18 @@ FAutoConsoleCommand CVarCommandEnableSubmitTool = FAutoConsoleCommand(
 );
 
 
+FAutoConsoleCommand CVarCommandDisableSubmitTool = FAutoConsoleCommand(
+	TEXT("SubmitTool.Disable"),
+	TEXT("Disable the submit tool override"),
+	FConsoleCommandDelegate::CreateLambda([]() {
+		USubmitToolEditorSettings* Settings = GetMutableDefault<USubmitToolEditorSettings>();
+		Settings->bSubmitToolEnabled = false;
+		if (!GIsBuildMachine && !IsRunningCommandlet())
+		{
+			FSubmitToolEditorModule::Get().UnregisterSubmitOverrideDelegate();
+		}
+		})
+);
 
 void FSubmitToolEditorModule::StartupModule()
 {
