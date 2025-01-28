@@ -290,6 +290,13 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyDebug(
 	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxRayIntensity(
+	TEXT("r.RayTracedTranslucency.MaxRayIntensity"),
+	1000.0f,
+	TEXT("Clamps the maximum ray lighting intensity (with PreExposure) to reduce fireflies for raytraced translucency surfaces."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 float GetLumenReflectionSpecularScale()
 {
 	return FMath::Max(GLumenReflectionsSpecularScale, 0.f);
@@ -1627,7 +1634,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	ReflectionTracingParameters.ReflectionTracingViewSize = ViewSize;
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;
-	ReflectionTracingParameters.MaxRayIntensity = CVarLumenReflectionMaxRayIntensity.GetValueOnRenderThread();
+	ReflectionTracingParameters.MaxRayIntensity = CVarRayTracedTranslucencyMaxRayIntensity.GetValueOnRenderThread();
 	ReflectionTracingParameters.ReflectionSmoothBias = GLumenReflectionSmoothBias;
 	ReflectionTracingParameters.ReflectionPass = (uint32)ELumenReflectionPass::FrontLayerTranslucency;
 	ReflectionTracingParameters.UseJitter = bDenoise && GLumenReflectionTemporalFilter ? 1 : 0;
