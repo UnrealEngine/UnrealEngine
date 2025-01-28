@@ -4,94 +4,22 @@
 #include "Animation/AnimClassInterface.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/MultiAnimAsset.h"
+#include "PoseSearch/PoseSearchContext.h"
+#include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchLibrary.h"
-#include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "VisualLogger/VisualLogger.h"
 
 namespace UE::PoseSearch
 {
-
-// Utils functions
-///////////////////////////////////////////////////////////
-const FTransform& GetContextTransform(const UObject* AnimContext)
-{
-	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-	{
-		return AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
-	}
-	
-	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
-	{
-		const AActor* Actor = ActorComponent->GetOwner();
-		check(Actor);
-		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
-		{
-			return SkeletalMeshComponent->GetComponentTransform();
-		}
-
-		return ActorComponent->GetOwner()->GetTransform();
-	}
-
-	unimplemented();
-	return FTransform::Identity;
-}
-
-const USkeleton* GetContextSkeleton(const UObject* AnimContext)
-{
-	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-	{
-		return AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
-	}
-
-	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
-	{
-		const AActor* Actor = ActorComponent->GetOwner();
-		check(Actor);
-		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
-		{
-			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
-			{
-				return SkeletalMesh->GetSkeleton();
-			}
-		}
-		return nullptr;
-	}
-
-	unimplemented();
-	return nullptr;
-}
-
-const AActor* GetContextOwningActor(const UObject* AnimContext)
-{
-	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-	{
-		return AnimInstance->GetOwningActor();
-	}
-	
-	if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(AnimContext))
-	{
-		return AnimNextComponent->GetOwner();
-	}
-	
-	unimplemented();
-	return nullptr;
-}
-
-FVector GetContextLocation(const UObject* AnimContext)
-{
-	return GetContextTransform(AnimContext).GetLocation();
-}
 
 static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, const FInteractionSearchContext& SearchContext, int32 SearchIndex)
 {

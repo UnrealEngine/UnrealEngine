@@ -847,7 +847,7 @@ void UPoseSearchLibrary::MotionMatch(
 	AnimInstances.Add(AnimInstance);
 
 	TArray<FName, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Roles;
-	Roles.Add(UE::PoseSearch::DefaultRole);
+	Roles.Add(DefaultRole);
 
 	TArray<const UObject*>& AssetsToSearchConst = reinterpret_cast<TArray<const UObject*>&>(AssetsToSearch);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -899,7 +899,7 @@ void UPoseSearchLibrary::MotionMatch(
 
 	FMemMark Mark(FMemStack::Get());
 
-	TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
+	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
 	for (UAnimInstance* AnimInstance : AnimInstances)
 	{
@@ -968,7 +968,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 
 	FMemMark Mark(FMemStack::Get());
 
-	TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> InternalPoseHistories;
+	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> InternalPoseHistories;
 	InternalPoseHistories = PoseHistories;
 
 	// MemStackPoseHistories will hold future poses to match AssetSamplerBase (at FutureAnimationStartTime) TimeToFutureAnimationStart seconds in the future
@@ -994,48 +994,71 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 
 		for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
 		{
-			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[RoleIndex]))
+			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
-				MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
-
-				// extracting 2 poses to be able to calculate velocities
-				FCSPose<FCompactPose> ComponentSpacePose;
-				FCompactPose Pose;
-				FBlendedCurve Curves;
-				Pose.SetBoneContainer(&AnimInstance->GetRequiredBonesOnAnyThread());
-
-				// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
-				const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
-				if (!AnimationAsset)
+				if (USkeleton* Skeleton = const_cast<USkeleton*>(GetContextSkeleton(AnimContexts[RoleIndex])))
 				{
-					if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
+					MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
+
+					TArray<uint16> BoneIndices;
+					const FBoneToTransformMap& BoneToTransformMap = PoseHistory->GetBoneToTransformMap();
+					if (BoneToTransformMap.IsEmpty())
 					{
-						AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
+						const int32 NumBones = Skeleton->GetReferenceSkeleton().GetNum();
+						BoneIndices.SetNum(NumBones);
+						for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+						{
+							BoneIndices[BoneIndex] = BoneIndex;
+						}
 					}
 					else
 					{
-						checkNoEntry();
+						for (const FBoneToTransformPair& BoneToTransformPair : BoneToTransformMap)
+						{
+							BoneIndices.Add(BoneToTransformPair.Key);
+						}
+
+						BoneIndices.Sort();
+						FAnimationRuntime::EnsureParentsPresent(BoneIndices, Skeleton->GetReferenceSkeleton());
 					}
+
+					FBoneContainer BoneContainer;
+					BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
+
+					// extracting 2 poses to be able to calculate velocities
+					FCSPose<FCompactPose> ComponentSpacePose;
+					FCompactPose Pose;
+					FBlendedCurve Curves;
+					Pose.SetBoneContainer(&BoneContainer);
+
+					// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
+					const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
+					if (!AnimationAsset)
+					{
+						if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
+						{
+							AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
+						}
+						else
+						{
+							checkNoEntry();
+						}
+					}
+
+					const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+					for (int32 i = 0; i < 2; ++i)
+					{
+						const float FuturePoseExtractionTime = FutureAnimationTime + (i - 1) * FiniteDelta;
+						const float FuturePoseAnimationTime = FutureIntervalTime + (i - 1) * FiniteDelta;
+
+						Sampler.ExtractPose(FuturePoseExtractionTime, Pose, Curves);
+						ComponentSpacePose.InitPose(Pose);
+						FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+						MemStackPoseHistories[RoleIndex].AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
+					}
+
+					InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
 				}
-
-				const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
-				for (int32 i = 0; i < 2; ++i)
-				{
-					const float FuturePoseExtractionTime = FutureAnimationTime + (i - 1) * FiniteDelta;
-					const float FuturePoseAnimationTime = FutureIntervalTime + (i - 1) * FiniteDelta;
-
-					Sampler.ExtractPose(FuturePoseExtractionTime, Pose, Curves);
-					ComponentSpacePose.InitPose(Pose);
-					FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-					MemStackPoseHistories[RoleIndex].AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
-				}
-
-				InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
-			}
-			else
-			{
-				// @todo: implement FPoseSearchFutureProperties support for AnimNext
-				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - FPoseSearchFutureProperties is supported only for UAnimInstance AnimContexts! (Unimplemented)"));
 			}
 		}		
 	}

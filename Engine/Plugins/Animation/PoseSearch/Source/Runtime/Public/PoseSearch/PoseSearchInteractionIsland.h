@@ -16,18 +16,6 @@ namespace UE::PoseSearch
 struct FInteractionIsland;
 
 // Experimental, this feature might be removed without warning, not for production use
-const FTransform& GetContextTransform(const UObject* AnimContext);
-
-// Experimental, this feature might be removed without warning, not for production use
-const USkeleton* GetContextSkeleton(const UObject* AnimContext);
-
-// Experimental, this feature might be removed without warning, not for production use
-const AActor* GetContextOwningActor(const UObject* AnimContext);
-
-// Experimental, this feature might be removed without warning, not for production use
-FVector GetContextLocation(const UObject* AnimContext);
-
-// Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchContextBase
 {
 	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;

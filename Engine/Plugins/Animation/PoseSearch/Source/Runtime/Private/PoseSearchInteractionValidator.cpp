@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchInteractionValidator.h"
+#include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
 
 namespace UE::PoseSearch

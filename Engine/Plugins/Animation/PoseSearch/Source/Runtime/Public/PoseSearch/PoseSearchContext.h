@@ -16,6 +16,12 @@ class UPoseSearchFeatureChannel_Position;
 namespace UE::PoseSearch
 {
 
+// Utils functions
+const FTransform& GetContextTransform(const UObject* AnimContext);
+const USkeleton* GetContextSkeleton(const UObject* AnimContext);
+const AActor* GetContextOwningActor(const UObject* AnimContext);
+FVector GetContextLocation(const UObject* AnimContext);
+
 struct FPoseIndicesHistory;
 struct IPoseHistory;
 

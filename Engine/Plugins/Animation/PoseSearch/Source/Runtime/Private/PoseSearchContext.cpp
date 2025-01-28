@@ -15,6 +15,77 @@
 namespace UE::PoseSearch
 {
 	
+const FTransform& GetContextTransform(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+	}
+	
+	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			return SkeletalMeshComponent->GetComponentTransform();
+		}
+
+		return ActorComponent->GetOwner()->GetTransform();
+	}
+
+	unimplemented();
+	return FTransform::Identity;
+}
+
+const USkeleton* GetContextSkeleton(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
+	}
+
+	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				return SkeletalMesh->GetSkeleton();
+			}
+		}
+		return nullptr;
+	}
+
+	unimplemented();
+	return nullptr;
+}
+
+const AActor* GetContextOwningActor(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetOwningActor();
+	}
+	
+	if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(AnimContext))
+	{
+		return AnimNextComponent->GetOwner();
+	}
+	
+	unimplemented();
+	return nullptr;
+}
+
+FVector GetContextLocation(const UObject* AnimContext)
+{
+	return GetContextTransform(AnimContext).GetLocation();
+}
+
 #if ENABLE_DRAW_DEBUG
 
 class UAnimInstanceProxyProvider : public UAnimInstance
