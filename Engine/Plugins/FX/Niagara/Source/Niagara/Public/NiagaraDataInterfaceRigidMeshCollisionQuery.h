@@ -307,5 +307,5 @@ class UNiagaraDIRigidMeshCollisionFunctionLibrary : public UBlueprintFunctionLib
 public:
 
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Niagara Set Source Actors"))
-	static NIAGARA_API void SetSourceActors(UNiagaraComponent* NiagaraSystem, FName OverrideName, const TArray<AActor*>& SourceActors);
+	static NIAGARA_API void SetSourceActors(UNiagaraComponent* NiagaraSystem, UPARAM(DisplayName = "Parameter Name") FName OverrideName, const TArray<AActor*>& SourceActors);
 };
