@@ -87,7 +87,7 @@ void FForkProcessHelper::OnForkingOccured()
 {
 	if (SupportsMultithreadingPostFork())
 	{
-		ensureMsgf(GMalloc->IsInternallyThreadSafe(), TEXT("The BaseAllocator %s is not threadsafe. Switch to a multithread allocator or ensure the FMallocThreadSafeProxy wraps it."), GMalloc->GetDescriptiveName());
+		ensureMsgf(UE::Private::GMalloc->IsInternallyThreadSafe(), TEXT("The BaseAllocator %s is not threadsafe. Switch to a multithread allocator or ensure the FMallocThreadSafeProxy wraps it."), UE::Private::GMalloc->GetDescriptiveName());
 
 		ForkInternal::bIsForkedMultithreadInstance = true;
 
@@ -126,7 +126,7 @@ bool FForkProcessHelper::SupportsMultithreadingPostFork()
 
 void FForkProcessHelper::LowLevelPreFork()
 {
-	GMalloc->OnPreFork();
+	UE::Private::GMalloc->OnPreFork();
 }
 
 void FForkProcessHelper::LowLevelPostForkParent()
@@ -137,5 +137,5 @@ void FForkProcessHelper::LowLevelPostForkParent()
 void FForkProcessHelper::LowLevelPostForkChild(uint16 ChildIndex)
 {
 	FForkProcessHelper::SetIsForkedChildProcess(ChildIndex);
-	GMalloc->OnPostFork();
+	UE::Private::GMalloc->OnPostFork();
 }

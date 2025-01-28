@@ -1382,7 +1382,7 @@ void FUnixPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		TCHAR ErrorMsg[ErrorMsgSize];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, ErrorMsgSize, 0);
 
-		FMalloc* Prev = GMalloc;
+		FMalloc* Prev = UE::Private::GMalloc;
 		FPlatformMallocCrash::Get().SetAsGMalloc();
 
 		FPlatformMemoryStats PlatformMemoryStats = FPlatformMemory::GetStats();

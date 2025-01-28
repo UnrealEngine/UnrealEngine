@@ -718,7 +718,7 @@ bool FForkPageProtector::DumpCallstackInfoToFile()
 
 void FForkPageProtector::OverrideGMalloc()
 {
-	GMalloc = new FMallocLinked(GMalloc);
+	UE::Private::GMalloc = new FMallocLinked(UE::Private::GMalloc);
 }
 
 int (*RealPThreadCreate)(pthread_t*, const pthread_attr_t*, void*(*start) (void*), void*);

@@ -69,12 +69,12 @@ void FHealthSnapshot::CaptureMemoryStats()
 
 	// Get used CPU memory from the allocator
 	FGenericMemoryStats MallocStats;
-	if (GMalloc)
+	if (UE::Private::GMalloc)
 	{
 		static SIZE_T MaxAllocated = 0;
 		SIZE_T Allocated = 0;
 
-		GMalloc->GetAllocatorStats(MallocStats);
+		UE::Private::GMalloc->GetAllocatorStats(MallocStats);
 		const SIZE_T *MallocTotalAllocated = nullptr;
 		if ((MallocTotalAllocated = MallocStats.Find(TEXT("TotalAllocated"))) != nullptr)
 		{

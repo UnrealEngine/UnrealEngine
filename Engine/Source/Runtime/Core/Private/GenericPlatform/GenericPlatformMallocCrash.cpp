@@ -288,7 +288,7 @@ FGenericPlatformMallocCrash& FGenericPlatformMallocCrash::Get( FMalloc* MainMall
 void FGenericPlatformMallocCrash::SetAsGMalloc()
 {
 	InternalLock.Lock();
-	GMalloc = this;
+	UE::Private::GMalloc = this;
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS && GFixedMallocLocationPtr)
 	{
 		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
@@ -298,7 +298,7 @@ void FGenericPlatformMallocCrash::SetAsGMalloc()
 
 bool FGenericPlatformMallocCrash::IsActive() const
 {
-	return GMalloc == this;
+	return UE::Private::GMalloc == this;
 }
 
 void* FGenericPlatformMallocCrash::Malloc( SIZE_T Size, uint32 Alignment )
@@ -646,12 +646,12 @@ void FGenericStackBasedMallocCrash::SetAsGMalloc()
 	{
 		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
 	}
-	GMalloc = this;
+	UE::Private::GMalloc = this;
 }
 
 bool FGenericStackBasedMallocCrash::IsActive() const
 {
-	return GMalloc == this;
+	return UE::Private::GMalloc == this;
 }
 
 void* FGenericStackBasedMallocCrash::Malloc(SIZE_T Size, uint32 Alignment)

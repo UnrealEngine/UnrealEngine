@@ -1958,7 +1958,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	GTraceAuxiliary.RegisterEndFrameCallbacks();
 
 	// Initialize callstack tracing with the regular malloc (it might have already been initialized by memory tracing).
-	CallstackTrace_Create(GMalloc);
+	CallstackTrace_Create(UE::Private::GMalloc);
 	CallstackTrace_Initialize();
 
 	// By default use 1 msec for stack sampling interval.

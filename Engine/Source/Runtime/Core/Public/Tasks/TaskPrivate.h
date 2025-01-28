@@ -941,13 +941,13 @@ protected:
 				else
 				{
 					TASKGRAPH_VERBOSE_EVENT_SCOPE(TExecutableTask::LargeAlloc);
-					return GMalloc->Malloc(sizeof(TExecutableTask), LargeTaskAlignment);
+					return UE::Private::GMalloc->Malloc(sizeof(TExecutableTask), LargeTaskAlignment);
 				}
 			}
 
 			static void operator delete(void* Ptr, size_t Size)
 			{
-				Size <= SmallTaskSize ? SmallTaskAllocator.Free(Ptr) : GMalloc->Free(Ptr);
+				Size <= SmallTaskSize ? SmallTaskAllocator.Free(Ptr) : UE::Private::GMalloc->Free(Ptr);
 			}
 		};
 

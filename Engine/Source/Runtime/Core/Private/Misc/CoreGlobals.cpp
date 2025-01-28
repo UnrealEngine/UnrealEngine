@@ -49,12 +49,12 @@ IMPLEMENT_MODULE( FCoreModule, Core );
 /*-----------------------------------------------------------------------------
 	Global variables.
 -----------------------------------------------------------------------------*/
-CORE_API FFeedbackContext*	GWarn						= nullptr;		/* User interaction and non critical warnings */
-FConfigCacheIni*			GConfig						= nullptr;		/* Configuration database cache */
-ITransaction*				GUndo						= nullptr;		/* Transaction tracker, non-NULL when a transaction is in progress */
-FOutputDeviceConsole*		GLogConsole					= nullptr;		/* Console log hook */
-CORE_API FMalloc*			GMalloc						= nullptr;		/* Memory allocator */
+CORE_API FFeedbackContext*	GWarn					= nullptr;		/* User interaction and non critical warnings */
+FConfigCacheIni*			GConfig					= nullptr;		/* Configuration database cache */
+ITransaction*				GUndo					= nullptr;		/* Transaction tracker, non-NULL when a transaction is in progress */
+FOutputDeviceConsole*		GLogConsole				= nullptr;		/* Console log hook */
 CORE_API FMalloc**			GFixedMallocLocationPtr = nullptr;		/* Memory allocator pointer location when PLATFORM_USES_FIXED_GMalloc_CLASS is true */
+CORE_API FMalloc*			UE::Private::GMalloc	= nullptr;		/* Memory allocator */
 
 class FPropertyWindowManager*	GPropertyWindowManager	= nullptr;		/* Manages and tracks property editing windows */
 

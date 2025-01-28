@@ -44,7 +44,7 @@ FStatsMallocProfilerProxy* FStatsMallocProfilerProxy::Get()
 	static FStatsMallocProfilerProxy* Instance = nullptr;
 	if( Instance == nullptr )
 	{
-		Instance = new FStatsMallocProfilerProxy( GMalloc );
+		Instance = new FStatsMallocProfilerProxy(UE::Private::GMalloc);
 		// Initialize stats metadata.
 		// We need to do here, after all hardcoded names have been initialized.
 		Instance->InitializeStatsMetadata();

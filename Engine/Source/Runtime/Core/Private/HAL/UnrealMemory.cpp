@@ -256,9 +256,9 @@ void FMemory::EnablePurgatoryTests()
 	bOnce = true;
 	while (true)
 	{
-		FMalloc* LocalGMalloc = GMalloc;
+		FMalloc* LocalGMalloc = UE::Private::GMalloc;
 		FMalloc* Proxy = new FMallocPurgatoryProxy(LocalGMalloc);
-		if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
+		if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&UE::Private::GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
 		{
 			UE_LOG(LogConsoleResponse, Display, TEXT("Purgatory proxy is now on."));
 			return;
@@ -288,9 +288,9 @@ void FMemory::EnablePoisonTests()
 	bOnce = true;
 	while (true)
 	{
-		FMalloc* LocalGMalloc = GMalloc;
+		FMalloc* LocalGMalloc = UE::Private::GMalloc;
 		FMalloc* Proxy = new FMallocPoisonProxy(LocalGMalloc);
-		if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
+		if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&UE::Private::GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
 		{
 			UE_LOG(LogConsoleResponse, Display, TEXT("Poison proxy is now on."));
 			return;
@@ -343,7 +343,7 @@ FConsoleCommandDelegate::CreateStatic(&FMemory::EnablePoisonTests)
 /** Helper function called on first allocation to create and initialize GMalloc */
 static int FMemory_GCreateMalloc_ThreadUnsafe()
 {
-	GMalloc = FPlatformMemory::BaseAllocator();
+	UE::Private::GMalloc = FPlatformMemory::BaseAllocator();
 
 #if !PLATFORM_MAC
 	FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
@@ -351,49 +351,49 @@ static int FMemory_GCreateMalloc_ThreadUnsafe()
 #endif
 
 	// Setup malloc crash as soon as possible.
-	FPlatformMallocCrash::Get( GMalloc );
+	FPlatformMallocCrash::Get(UE::Private::GMalloc);
 
 #if PLATFORM_USES_FIXED_GMalloc_CLASS
 #if MALLOC_VERIFY || MALLOC_LEAKDETECTION || UE_USE_MALLOC_FILL_BYTES
 #error "Turn off PLATFORM_USES_FIXED_GMalloc_CLASS in order to use special allocator proxies"
 #endif
-	if (!GMalloc->IsInternallyThreadSafe())
+	if (!UE::Private::GMalloc->IsInternallyThreadSafe())
 	{
 		UE_LOG(LogMemory, Fatal, TEXT("PLATFORM_USES_FIXED_GMalloc_CLASS only makes sense for allocators that are internally threadsafe."));
 	}
 #else
 
 #if UE_MEMORY_TRACE_ENABLED
-	FMalloc* TraceMalloc = MemoryTrace_Create(GMalloc);
-	if (TraceMalloc != GMalloc)
+	FMalloc* TraceMalloc = MemoryTrace_Create(UE::Private::GMalloc);
+	if (TraceMalloc != UE::Private::GMalloc)
 	{
-		GMalloc = TraceMalloc;
+		UE::Private::GMalloc = TraceMalloc;
 		MemoryTrace_Initialize();
 	}
 #endif // UE_MEMORY_TRACE_ENABLED
 
 #if WITH_MALLOC_STOMP2
-	GMalloc = FMallocStomp2::OverrideIfEnabled(GMalloc);
+	UE::Private::GMalloc = FMallocStomp2::OverrideIfEnabled(UE::Private::GMalloc);
 #endif
 
 	// if the allocator is already thread safe, there is no need for the thread safe proxy
-	if (!GMalloc->IsInternallyThreadSafe())
+	if (!UE::Private::GMalloc->IsInternallyThreadSafe())
 	{
-		GMalloc = new FMallocThreadSafeProxy( GMalloc );
+		UE::Private::GMalloc = new FMallocThreadSafeProxy(UE::Private::GMalloc);
 	}
 
 #if MALLOC_VERIFY
 	// Add the verifier
-	GMalloc = new FMallocVerifyProxy( GMalloc );
+	UE::Private::GMalloc = new FMallocVerifyProxy(UE::Private::GMalloc);
 #endif
 
 #if MALLOC_LEAKDETECTION
-	GMalloc = new FMallocLeakDetectionProxy(GMalloc);
+	UE::Private::GMalloc = new FMallocLeakDetectionProxy(UE::Private::GMalloc);
 #endif
 
 	// poison memory allocations in Debug and Development non-editor/non-editoronly data builds
 #if UE_USE_MALLOC_FILL_BYTES
-	GMalloc = new FMallocPoisonProxy(GMalloc);
+	UE::Private::GMalloc = new FMallocPoisonProxy(UE::Private::GMalloc);
 #endif
 
 #endif
@@ -406,10 +406,10 @@ static int FMemory_GCreateMalloc_ThreadUnsafe()
 	UE_LOG(LogMemory, Display, TEXT("Used memory before allocating anything was %.2fMB"), SizeInMb);
 #endif
 
-	GMalloc = FMallocDoubleFreeFinder::OverrideIfEnabled(GMalloc);
-	GMalloc = FMallocFrameProfiler::OverrideIfEnabled(GMalloc);
+	UE::Private::GMalloc = FMallocDoubleFreeFinder::OverrideIfEnabled(UE::Private::GMalloc);
+	UE::Private::GMalloc = FMallocFrameProfiler::OverrideIfEnabled(UE::Private::GMalloc);
 
-	GMalloc->OnMallocInitialized();
+	UE::Private::GMalloc->OnMallocInitialized();
 
 	return 0;
 }
@@ -417,8 +417,8 @@ static int FMemory_GCreateMalloc_ThreadUnsafe()
 void FMemory::ExplicitInit(FMalloc& Allocator)
 {
 #if defined(REQUIRE_EXPLICIT_GMALLOC_INIT) && REQUIRE_EXPLICIT_GMALLOC_INIT
-	check(!GMalloc);
-	GMalloc = &Allocator;
+	check(!UE::Private::GMalloc);
+	UE::Private::GMalloc = &Allocator;
 #else
 	checkf(false, TEXT("ExplicitInit() forbidden when global allocator is created lazily"));
 #endif
@@ -490,75 +490,75 @@ void FScopedMallocTimer::Spew()
 
 void* FMemory::MallocExternal(SIZE_T Count, uint32 Alignment)
 {
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
-	return GMalloc->Malloc(Count, Alignment);
+	return UE::Private::GMalloc->Malloc(Count, Alignment);
 }
 
 void* FMemory::ReallocExternal(void* Original, SIZE_T Count, uint32 Alignment)
 {
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
-	return GMalloc->Realloc(Original, Count, Alignment);
+	return UE::Private::GMalloc->Realloc(Original, Count, Alignment);
 }
 
 void FMemory::FreeExternal(void* Original)
 {
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
 	if (Original)
 	{
-		GMalloc->Free(Original);
+		UE::Private::GMalloc->Free(Original);
 }
 }
 
 SIZE_T FMemory::GetAllocSizeExternal(void* Original)
 { 
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
 	SIZE_T Size = 0;
-	return GMalloc->GetAllocationSize(Original, Size) ? Size : 0;
+	return UE::Private::GMalloc->GetAllocationSize(Original, Size) ? Size : 0;
 }
 
 void* FMemory::MallocZeroedExternal(SIZE_T Count, uint32 Alignment)
 {
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
-	return GMalloc->MallocZeroed(Count, Alignment);
+	return UE::Private::GMalloc->MallocZeroed(Count, Alignment);
 }
 
 SIZE_T FMemory::QuantizeSizeExternal(SIZE_T Count, uint32 Alignment)
 { 
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();	
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
-	return GMalloc->QuantizeSize(Count, Alignment);
+	return UE::Private::GMalloc->QuantizeSize(Count, Alignment);
 }	
 
 
 void FMemory::Trim(bool bTrimThreadCaches)
 {
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMemory::Trim);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FMemory_Trim);
@@ -567,50 +567,50 @@ void FMemory::Trim(bool bTrimThreadCaches)
 		FCoreDelegates::GetMemoryTrimDelegate().Broadcast();
 	}
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FMemory_Trim_GMalloc);
-	GMalloc->Trim(bTrimThreadCaches);
+	UE::Private::GMalloc->Trim(bTrimThreadCaches);
 }
 
 void FMemory::SetupTLSCachesOnCurrentThread()
 {
-	if (!GMalloc)
+	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();	
-		CA_ASSUME(GMalloc != NULL);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
-	GMalloc->SetupTLSCachesOnCurrentThread();
+	UE::Private::GMalloc->SetupTLSCachesOnCurrentThread();
 }
 	
 void FMemory::ClearAndDisableTLSCachesOnCurrentThread()
 {
-	if (GMalloc)
+	if (UE::Private::GMalloc)
 	{
-		GMalloc->ClearAndDisableTLSCachesOnCurrentThread();
+		UE::Private::GMalloc->ClearAndDisableTLSCachesOnCurrentThread();
 	}
 }
 
 void FMemory::MarkTLSCachesAsUsedOnCurrentThread()
 {
-	if (GMalloc)
+	if (UE::Private::GMalloc)
 	{
-		GMalloc->MarkTLSCachesAsUsedOnCurrentThread();
+		UE::Private::GMalloc->MarkTLSCachesAsUsedOnCurrentThread();
 	}
 }
 
 void FMemory::MarkTLSCachesAsUnusedOnCurrentThread()
 {
-	if (GMalloc)
+	if (UE::Private::GMalloc)
 	{
-		GMalloc->MarkTLSCachesAsUnusedOnCurrentThread();
+		UE::Private::GMalloc->MarkTLSCachesAsUnusedOnCurrentThread();
 	}
 }
 
 void FMemory::TestMemory()
 {
 #if !UE_BUILD_SHIPPING
-	if( !GMalloc )
+	if( !UE::Private::GMalloc)
 	{
 		GCreateMalloc();	
-		CA_ASSUME( GMalloc != NULL );	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
+		CA_ASSUME(UE::Private::GMalloc != nullptr);	// Don't want to assert, but suppress static analysis warnings about potentially NULL GMalloc
 	}
 
 	// track the pointers to free next call to the function

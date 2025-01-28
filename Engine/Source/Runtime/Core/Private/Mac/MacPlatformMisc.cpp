@@ -432,7 +432,7 @@ struct FMacApplicationInfo
 	
 	~FMacApplicationInfo()
 	{
-		if(GMalloc != GCrashMalloc)
+		if (UE::Private::GMalloc != GCrashMalloc)
 		{
 			delete GCrashMalloc;
 		}

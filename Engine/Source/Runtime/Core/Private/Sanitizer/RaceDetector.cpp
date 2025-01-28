@@ -1217,9 +1217,9 @@ namespace UE::Sanitizer::RaceDetector {
 	{
 		while (true)
 		{
-			FMalloc* LocalGMalloc = GMalloc;
+			FMalloc* LocalGMalloc = UE::Private::GMalloc;
 			FMalloc* Proxy = new FMallocInstrumentation(LocalGMalloc);
-			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
+			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&UE::Private::GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
 			{
 				return;
 			}

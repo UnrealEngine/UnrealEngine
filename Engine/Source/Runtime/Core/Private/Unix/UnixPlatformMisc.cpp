@@ -209,7 +209,7 @@ void FUnixPlatformMisc::PlatformInit()
 		UE_LOG(LogInit, Log, TEXT(" - GPU Brand Info: %s"), *GPUBrandInfo);
 	}
 
-	UE_LOG(LogInit, Log, TEXT(" - Memory allocator used: %s"), GMalloc->GetDescriptiveName());
+	UE_LOG(LogInit, Log, TEXT(" - Memory allocator used: %s"), UE::Private::GMalloc->GetDescriptiveName());
 	UE_LOG(LogInit, Log, TEXT(" - This is %s build."), BuildSettings::IsLicenseeVersion() ? TEXT("a licensee") : TEXT("an internal"));
 
 	FPlatformTime::PrintCalibrationLog();

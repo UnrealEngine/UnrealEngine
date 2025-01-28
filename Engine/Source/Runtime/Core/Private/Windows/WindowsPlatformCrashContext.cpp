@@ -1564,7 +1564,7 @@ private:
 		if (bGenerateRuntimeCallstack)
 		{
 			const SIZE_T StackTraceSize = 65535;
-			ANSICHAR* StackTrace = (ANSICHAR*)GMalloc->Malloc(StackTraceSize);
+			ANSICHAR* StackTrace = (ANSICHAR*)UE::Private::GMalloc->Malloc(StackTraceSize);
 			StackTrace[0] = 0;
 			// Walk the stack and dump it to the allocated memory. This process usually allocates a lot of memory.
 			if (!ContextWrapper)
@@ -1587,7 +1587,7 @@ private:
 
 			FCString::StrncatTruncateDest(GErrorHist, UE_ARRAY_COUNT(GErrorHist), ANSI_TO_TCHAR(StackTrace));
 
-			GMalloc->Free(StackTrace);
+			UE::Private::GMalloc->Free(StackTrace);
 		}
 
 		// Make sure any thread context wrapper is released

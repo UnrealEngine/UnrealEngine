@@ -514,7 +514,7 @@ void FMacPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
 	// Don't attempt to copy the text to the clipboard if we've crashed or we'll crash again & become unkillable.
 	// The MallocZone used for crash reporting will be enabled before this call if we've crashed so that will do for testing.
-	if ( GMalloc != GCrashMalloc )
+	if (UE::Private::GMalloc != GCrashMalloc)
 	{
 		SCOPED_AUTORELEASE_POOL;
 

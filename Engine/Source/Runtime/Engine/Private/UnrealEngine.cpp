@@ -5096,7 +5096,7 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 		return true;
 	}
 
-	if (GMalloc && (GMalloc->Exec( InWorld, Cmd,Ar) == true))
+	if (UE::Private::GMalloc && (UE::Private::GMalloc->Exec( InWorld, Cmd,Ar) == true))
 	{
 		return true;
 	}
@@ -8421,7 +8421,7 @@ bool UEngine::HandleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 #endif
 	FPlatformMemory::DumpStats( Ar );
 	Ar.CategorizedLogf( CategoryName, ELogVerbosity::Log, TEXT("") );
-	GMalloc->DumpAllocatorStats( Ar );
+	UE::Private::GMalloc->DumpAllocatorStats( Ar );
 
 	if( bDetailed || bReport)
 	{
@@ -10061,13 +10061,13 @@ bool UEngine::HandleTrackParticleRenderingStatsCommand( const TCHAR* Cmd, FOutpu
 
 bool UEngine::HandleDumpAllocatorStats( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	GMalloc->DumpAllocatorStats(Ar);
+	UE::Private::GMalloc->DumpAllocatorStats(Ar);
 	return true;
 }
 
 bool UEngine::HandleHeapCheckCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	GMalloc->ValidateHeap();
+	UE::Private::GMalloc->ValidateHeap();
 	return true;
 }
 

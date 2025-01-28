@@ -253,7 +253,7 @@ void FGenericPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		);
 		if (GWarn)
 		{
-			GMalloc->DumpAllocatorStats(*GWarn);
+			UE::Private::GMalloc->DumpAllocatorStats(*GWarn);
 		}
 
 		// let any registered handlers go
@@ -359,7 +359,7 @@ void FGenericPlatformMemory::DumpStats( class FOutputDevice& Ar )
 void FGenericPlatformMemory::DumpPlatformAndAllocatorStats( class FOutputDevice& Ar )
 {
 	FPlatformMemory::DumpStats( Ar );
-	GMalloc->DumpAllocatorStats( Ar );
+	UE::Private::GMalloc->DumpAllocatorStats( Ar );
 }
 
 EPlatformMemorySizeBucket FGenericPlatformMemory::GetMemorySizeBucket()

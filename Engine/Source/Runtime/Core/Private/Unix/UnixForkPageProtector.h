@@ -157,7 +157,7 @@ public:
 	bool HandleNewCrashAddress(void* CrashAddress);
 
 	/* 
-	 * Overrides GMalloc with our own allocator so we dont stomp on possible protected pages allocating
+	 * Overrides GMalloc with our own allocator so we don't stomp on possible protected pages when allocating
 	 */
 	static void OverrideGMalloc();
 

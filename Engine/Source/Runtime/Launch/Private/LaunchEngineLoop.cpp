@@ -2070,7 +2070,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			UE_LOG(LogMemory, Fatal, TEXT("Cannot do malloc profiling with PLATFORM_USES_FIXED_GMalloc_CLASS."));
 		}
 		// Assumes no concurrency here.
-		GMalloc = FStatsMallocProfilerProxy::Get();
+		UE::Private::GMalloc = FStatsMallocProfilerProxy::Get();
 	}
 #endif // STATS && UE_STATS_MEMORY_PROFILER_ENABLED
 
@@ -2132,7 +2132,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	if (FParse::Param(FCommandLine::Get(), TEXT("mallocframeprofiler")))
 	{
 		GMallocFrameProfilerEnabled = true;
-		GMalloc = FMallocFrameProfiler::OverrideIfEnabled(GMalloc);
+		UE::Private::GMalloc = FMallocFrameProfiler::OverrideIfEnabled(UE::Private::GMalloc);
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -5799,7 +5799,7 @@ void FEngineLoop::Tick()
 		// update memory allocator stats
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FEngineLoop_Malloc_UpdateStats);
-			GMalloc->UpdateStats();
+			UE::Private::GMalloc->UpdateStats();
 		}
 #endif
 	}

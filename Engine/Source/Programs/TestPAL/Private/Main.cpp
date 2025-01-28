@@ -617,8 +617,8 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 	SIZE_T TotalMemoryRequested = 0, TotalMemoryAllocated = 0;
 
 	// force proxy malloc
-	FMalloc* OldGMalloc = GMalloc;
-	GMalloc = new FMallocPoisonProxy(GMalloc);
+	FMalloc* OldGMalloc = UE::Private::GMalloc;
+	UE::Private::GMalloc = new FMallocPoisonProxy(UE::Private::GMalloc);
 
 	// allocate all the memory and initialize with 0
 	for (uint32 Size = 16; Size < 4096; Size += 16)
@@ -630,8 +630,8 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 			Allocation New;
 			New.RequestedSize = Size;
 			New.Alignment = Alignment;
-			New.Memory = GMalloc->Malloc(New.RequestedSize, New.Alignment);
-			if (!GMalloc->GetAllocationSize(New.Memory, New.ActualSize))
+			New.Memory = UE::Private::GMalloc->Malloc(New.RequestedSize, New.Alignment);
+			if (!UE::Private::GMalloc->GetAllocationSize(New.Memory, New.ActualSize))
 			{
 				UE_LOG(LogTestPAL, Fatal, TEXT("Could not get allocation size for %p"), New.Memory);
 			}
@@ -652,7 +652,7 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 		{
 			// resize
 			Alloc.RequestedSize += 16;
-			Alloc.Memory = GMalloc->Realloc(Alloc.Memory, Alloc.RequestedSize, Alloc.Alignment);
+			Alloc.Memory = UE::Private::GMalloc->Realloc(Alloc.Memory, Alloc.RequestedSize, Alloc.Alignment);
 			FMemory::Memzero(Alloc.Memory, Alloc.RequestedSize);
 		}
 	}
@@ -687,9 +687,9 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 
 	for (Allocation & Alloc : Allocs)
 	{
-		GMalloc->Free(Alloc.Memory);
+		UE::Private::GMalloc->Free(Alloc.Memory);
 	}
-	GMalloc = OldGMalloc;
+	UE::Private::GMalloc = OldGMalloc;
 
 	Allocs.Empty();
 
@@ -723,7 +723,7 @@ int32 StringsAllocationTest(const TCHAR* CommandLine)
 
 	if (GWarn)
 	{
-		GMalloc->DumpAllocatorStats(*GWarn);
+		UE::Private::GMalloc->DumpAllocatorStats(*GWarn);
 	}
 
 	for(int32 i = 0; i < NumOfStrings; ++i)
@@ -732,7 +732,7 @@ int32 StringsAllocationTest(const TCHAR* CommandLine)
 	}
 	delete [] Strings;
 
-	// GMalloc = OldGMalloc;
+	// UE::Private::GMalloc = OldGMalloc;
 	FEngineLoop::AppExit();
 	return 0;
 }
@@ -861,7 +861,7 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 			*GuidPlatform.ToString(EGuidFormats::DigitsWithHyphensInBraces));
 	}
 
-	// GMalloc = OldGMalloc;
+	// UE::Private::GMalloc = OldGMalloc;
 	FEngineLoop::AppExit();
 	return 0;
 }
@@ -1006,7 +1006,7 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 	}
 
 	UE_LOG(LogTestPAL, Display, TEXT("Running malloc threading test using %s malloc and %d threads, each allocating %sup to %d KB (%d MB) memory %d times."),
-		bUseSystemMalloc ? TEXT("libc") : GMalloc->GetDescriptiveName(),
+		bUseSystemMalloc ? TEXT("libc") : UE::Private::GMalloc->GetDescriptiveName(),
 		NumTestThreads,
 		GMallocTestTouchTMemory ? TEXT("and touching ") : TEXT(""),
 		GMallocTestMemoryPerThreadKB, GMallocTestMemoryPerThreadKB / 1024,
@@ -1037,7 +1037,7 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 			RunnableArray[Idx] = nullptr;
 		}
 	}
-	UE_LOG(LogTestPAL, Display, TEXT("--- Results for %s malloc ---"), bUseSystemMalloc ? TEXT("libc") : GMalloc->GetDescriptiveName());
+	UE_LOG(LogTestPAL, Display, TEXT("--- Results for %s malloc ---"), bUseSystemMalloc ? TEXT("libc") : UE::Private::GMalloc->GetDescriptiveName());
 	UE_LOG(LogTestPAL, Display, TEXT("Total wall time:        %f seconds"), WallTimeDuration);
 	UE_LOG(LogTestPAL, Display, TEXT("Total allocations done: %llu"), GTotalAllocsDone.GetValue());
 	UE_LOG(LogTestPAL, Display, TEXT("Total memory allocated: %llu bytes (%llu KB, %llu MB)"), GTotalMemoryAllocated.GetValue(),

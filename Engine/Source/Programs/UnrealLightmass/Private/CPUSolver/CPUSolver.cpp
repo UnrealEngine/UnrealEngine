@@ -157,7 +157,7 @@ void ReportLogFile()
 void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTextures)
 {
 	// Place a marker in the memory profile data.
-	GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
+	UE::Private::GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
 
 	UE_LOG(LogLightmass, Log, TEXT("Building static lighting..."));
 
@@ -193,7 +193,7 @@ void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTex
 
 
 	// Place a marker in the memory profile data.
-	GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
+	UE::Private::GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
 
 	double LightTimeStart = FPlatformTime::Seconds();
 
@@ -203,7 +203,7 @@ void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTex
 	GStatistics.TotalTimeEnd = FPlatformTime::Seconds();
 
 	// Place a marker in the memory profile data.
-	GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
+	UE::Private::GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
 
 	// Report back statistics over Swarm.
 	ReportStatistics();
@@ -226,7 +226,7 @@ void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTex
 	delete Swarm;
 	
 	// Write out memory profiling data to the .mprof file.
-	GMalloc->Exec(NULL, TEXT("DUMPALLOCSTOFILE"), *GLog);
+	UE::Private::GMalloc->Exec(NULL, TEXT("DUMPALLOCSTOFILE"), *GLog);
 }
 
 } //namespace Lightmass

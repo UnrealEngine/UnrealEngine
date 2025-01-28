@@ -64,11 +64,11 @@ const TCHAR* FIOSMallocZone::GetDescriptiveName()
 
 FIOSMallocCrashHandler::FIOSMallocCrashHandler( uint64 const InitialSize )
 : FIOSMallocZone( InitialSize )
-, OriginalHeap( GMalloc )
+, OriginalHeap(UE::Private::GMalloc)
 , CrashContext( nullptr )
 , ThreadId( -1 )
 {
-	check( GMalloc );
+	check(UE::Private::GMalloc);
 }
 
 FIOSMallocCrashHandler::~FIOSMallocCrashHandler()
@@ -85,12 +85,12 @@ void FIOSMallocCrashHandler::Enable( FIOSCrashContext* Context, uint32 CrashedTh
 	check(Context);
 	CrashContext = Context;
 	ThreadId = CrashedThreadId;
-	OriginalHeap = GMalloc;
+	OriginalHeap = UE::Private::GMalloc;
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS && GFixedMallocLocationPtr)
 	{
 		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
 	}
-	GMalloc = this;
+	UE::Private::GMalloc = this;
 }
 	
 void FIOSMallocCrashHandler::SetContext( FIOSCrashContext* Context )
