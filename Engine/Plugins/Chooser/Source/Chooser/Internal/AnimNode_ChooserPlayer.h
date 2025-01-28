@@ -128,7 +128,7 @@ public:
 	bool bUpdateAllActiveBlendSpaces = true;
 	
 	// Settings when starting an animation - these can be overridden per animation asset by the chooser itself
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PinHiddenByDefault))
 	FChooserPlayerSettings DefaultSettings;
 	
 	UPROPERTY()
