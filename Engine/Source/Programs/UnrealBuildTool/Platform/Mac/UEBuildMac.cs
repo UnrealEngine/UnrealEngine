@@ -286,7 +286,8 @@ namespace UnrealBuildTool
 			UnrealArchitectures Result = new UnrealArchitectures(Architectures);
 			lock (ProjectArchitectureCache)
 			{
-				ProjectArchitectureCache.Add(Key, Result);
+				// Another thread could have beaten us to the add
+				ProjectArchitectureCache.TryAdd(Key, Result);
 			}
 			return Result;
 		}
