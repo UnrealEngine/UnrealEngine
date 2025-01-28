@@ -70,6 +70,27 @@ namespace EpicGames.Horde.Dashboard
 		/// </summary>
 		public List<string> ArtifactTypes { get; set; } = new List<string>();
 
+		/// <summary>
+		/// Configured artifact type info
+		/// </summary>
+		public List<GetDashboardArtifactTypeResponse> ArtifactTypeInfo { get; set; } = new List<GetDashboardArtifactTypeResponse>();
+
+	}
+
+	/// <summary>
+	/// Describes an artifact type
+	/// </summary>
+	public class GetDashboardArtifactTypeResponse
+	{
+		/// <summary>
+		/// Type of the artifact
+		/// </summary>
+		public string Type { get; set; } = "UnnamedArtifactType";
+
+		/// <summary>
+		/// Number of days to retain artifacts of this type
+		/// </summary>
+		public int? KeepDays { get; set; }
 	}
 
 	/// <summary>
