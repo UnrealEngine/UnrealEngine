@@ -21,33 +21,37 @@ public:
 	 * Creates a new element locator that exposes the collection of SWidgets returned from the FLocateSlateWidgetElementDelegate
 	 * as discovered elements
 	 * @param Value - The delegate to use
+	 * @param DebugName - The string to display for errors when no elements can be located
 	 * @return a locator which uses the specified delegate to discover appropriate elements
 	 */
-	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Delegate(const FLocateSlateWidgetElementDelegate& Value);
+	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Delegate(const FLocateSlateWidgetElementDelegate& Value, FStringView DebugName = { });
 
 	/**
 	 * Creates a new element locator that exposes the collection of FWidgetPaths returned from the FLocateSlateWidgetElementDelegate
 	 * as discovered elements
 	 * @param Value - The delegate to use
+	 * @param DebugName - The string to display for errors when no elements can be located
 	 * @return a locator which uses the specified delegate to discover appropriate elements
 	 */
-	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Delegate(const FLocateSlateWidgetPathElementDelegate& Value);
+	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Delegate(const FLocateSlateWidgetPathElementDelegate& Value, FStringView DebugName = { });
 
 	/**
 	 * Creates a new element locator that exposes the collection of SWidgets returned from the lambda
 	 * as discovered elements
 	 * @param Value - The lambda to use
+	 * @param DebugName - The string to display for errors when no elements can be located
 	 * @return a locator which uses the specified lambda to discover appropriate elements
 	 */
-	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> WidgetLambda(const TFunction<void(TArray<TSharedRef<SWidget>>&)>& Value);
+	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> WidgetLambda(const TFunction<void(TArray<TSharedRef<SWidget>>&)>& Value, FStringView DebugName = { });
 
 	/**
 	 * Creates a new element locator that exposes the collection of FWidgetPaths returned from the lambda
 	 * as discovered elements
 	 * @param Value - The lambda to use
+	 * @param DebugName - The string to display for errors when no elements can be located
 	 * @return a locator which uses the specified lambda to discover appropriate elements
 	 */
-	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> WidgetPathLambda(const TFunction<void(TArray<FWidgetPath>&)>& Value);
+	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> WidgetPathLambda(const TFunction<void(TArray<FWidgetPath>&)>& Value, FStringView DebugName = { });
 
 	/**
 	 * Creates a new element locator that limits its discovered elements to ones with the specified Id
@@ -314,6 +318,18 @@ public:
 	 */
 	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Cursor();
 	
+	/**
+	 * Creates a new element locator that limits its discovered element to the one that's currently in keyboard focus
+	 * @return a locator which uses the keyboard focus to discover the appropriate element
+	 */
+	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> KeyboardFocus();
+
+	/**
+	 * Creates a new element locator that limits its discovered element to the one that's currently in user focus
+	 * @return a locator which uses the user focus to discover the appropriate element
+	 */
+	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> UserFocus(uint32 UserIndex = 0);
+
 	class AUTOMATIONDRIVER_API TextFilter
 	{
 	public:
