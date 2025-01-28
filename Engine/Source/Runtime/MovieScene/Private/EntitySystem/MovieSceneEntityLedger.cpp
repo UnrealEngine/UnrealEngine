@@ -5,6 +5,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityMutations.h"
+#include "EntitySystem/IMovieSceneEntityDecorator.h"
 
 #include "Evaluation/MovieSceneEvaluationField.h"
 #include "Conditions/MovieSceneCondition.h"
@@ -172,6 +173,17 @@ void FEntityLedger::UpdateConditionalEntities(UMovieSceneEntitySystemLinker* Lin
 
 			if (!ImportedEntity.IsEmpty())
 			{
+				if (UMovieSceneDecorationContainerObject* DecorationContainer = Cast<UMovieSceneDecorationContainerObject>(EntityOwner))
+				{
+					for (UObject* Decoration : DecorationContainer->GetDecorations())
+					{
+						if (IMovieSceneEntityDecorator* EntityDecorator = Cast<IMovieSceneEntityDecorator>(Decoration))
+						{
+							EntityDecorator->ExtendEntity(Linker, Params, &ImportedEntity);
+						}
+					}
+				}
+
 				if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(EntityOwner))
 				{
 					Section->BuildDefaultComponents(Linker, Params, &ImportedEntity);

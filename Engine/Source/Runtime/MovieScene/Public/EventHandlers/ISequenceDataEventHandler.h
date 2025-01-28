@@ -44,6 +44,10 @@ public:
 
 	virtual void OnClockChanged(EUpdateClockSource NewClock, UMovieSceneClock* NewCustomClock) {}
 
+	virtual void OnDecorationAdded(UObject* AddedDecoration) {}
+
+	virtual void OnDecorationRemoved(UObject* RemovedDecoration) {}
+
 };
 
 } // namespace MovieScene

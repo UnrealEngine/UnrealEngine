@@ -12,6 +12,8 @@
 #include "Compilation/MovieSceneEvaluationTreePopulationRules.h"
 #include "Compilation/IMovieSceneTemplateGenerator.h"
 
+#include "Decorations/IMovieSceneTrackDecoration.h"
+
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplate.h"
 
@@ -88,6 +90,32 @@ void UMovieSceneTrack::PostLoad()
 		{
 			++SectionIndex;
 		}
+	}
+}
+
+void UMovieSceneTrack::OnAddedToMovieScene(UMovieScene* MovieScene)
+{
+	OnAddedToMovieSceneImpl(MovieScene);
+}
+
+void UMovieSceneTrack::OnRemovedFromMovieScene()
+{
+	OnRemovedFromMovieSceneImpl();
+}
+
+void UMovieSceneTrack::OnDecorationAdded(UObject* NewDecoration)
+{
+	if (IMovieSceneTrackDecoration* DecorationInterface = Cast<IMovieSceneTrackDecoration>(NewDecoration))
+	{
+		DecorationInterface->OnDecorationAdded(this);
+	}
+}
+
+void UMovieSceneTrack::OnDecorationRemoved(UObject* Decoration)
+{
+	if (IMovieSceneTrackDecoration* DecorationInterface = Cast<IMovieSceneTrackDecoration>(Decoration))
+	{
+		DecorationInterface->OnDecorationRemoved();
 	}
 }
 

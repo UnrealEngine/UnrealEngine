@@ -4,11 +4,22 @@
 
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MovieSceneSection.h"
+#include "ISequencerCoreModule.h"
+#include "Modules/ModuleManager.h"
 
-namespace UE
+namespace UE::Sequencer
 {
-namespace Sequencer
+
+namespace SectionModelStorage
 {
+
+	ISequencerCoreModule& GetSequencerCoreModule()
+	{
+		static ISequencerCoreModule* Module = &FModuleManager::Get().LoadModuleChecked<ISequencerCoreModule>("SequencerCore");
+		return *Module;
+	}
+
+}// namespace SectionModelStorage
 
 FSectionModelStorageExtension::FSectionModelStorageExtension()
 {
@@ -34,10 +45,25 @@ TSharedPtr<FSectionModel> FSectionModelStorageExtension::CreateModelForSection(U
 		return Existing;
 	}
 
-	TSharedPtr<FSectionModel> NewModel = MakeShared<FSectionModel>(InSection, SectionInterface);
-	SectionToModel.Add(SectionAsKey, NewModel);
+	TSharedPtr<FSectionModel> SectionModel;
 
-	return NewModel;
+	if (TSharedPtr<FViewModel> ViewModel = SectionModelStorage::GetSequencerCoreModule().FactoryNewModel(InSection))
+	{
+		SectionModel = ViewModel->CastThisShared<FSectionModel>();
+		ensureMsgf(SectionModel, TEXT("Section model type for Section Object was not an FSectionModel! %s (type: %s)"), *InSection->GetPathName(), *InSection->GetClass()->GetName());
+	}
+	
+	if (!SectionModel)
+	{
+		SectionModel = MakeShared<FSectionModel>();
+		SectionModel->InitializeObject(InSection);
+	}
+
+	SectionModel->InitializeSection(SectionInterface);
+
+	SectionToModel.Add(SectionAsKey, SectionModel);
+
+	return SectionModel;
 }
 
 TSharedPtr<FSectionModel> FSectionModelStorageExtension::FindModelForSection(const UMovieSceneSection* InSection) const
@@ -46,6 +72,5 @@ TSharedPtr<FSectionModel> FSectionModelStorageExtension::FindModelForSection(con
 	return SectionToModel.FindRef(SectionAsKey).Pin();
 }
 
-} // namespace Sequencer
-} // namespace UE
+} // namespace UE::Sequencer
 

@@ -13,6 +13,7 @@
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Tracks/MovieSceneTimeWarpTrack.h"
 #include "Channels/MovieSceneTimeWarpChannel.h"
+#include "Decorations/IMovieSceneDecoration.h"
 #include "IMovieSceneModule.h"
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneTransformTypes.h"
@@ -883,6 +884,14 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (ensure(MovieScene))
 	{
+		for (TObjectPtr<UObject> DecorationObject : MovieScene->GetDecorations())
+		{
+			if (IMovieSceneDecoration* Decoration = Cast<IMovieSceneDecoration>(DecorationObject))
+			{
+				Decoration->OnPreDecorationCompiled();
+			}
+		}
+
 		MovieScene->ResetGeneratedConditions();
 	}
 
@@ -1008,6 +1017,14 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	CompiledDataEntries[DataID.Value] = Entry;
 	++ReallocationVersion;
 
+	for (TObjectPtr<UObject> DecorationObject : Sequence->GetMovieScene()->GetDecorations())
+	{
+		if (IMovieSceneDecoration* Decoration = Cast<IMovieSceneDecoration>(DecorationObject))
+		{
+			Decoration->OnPostDecorationCompiled();
+		}
+	}
+
 #if 0
 #if !NO_LOGGING
 	if (bHasHierarchy)
@@ -1037,6 +1054,20 @@ void UMovieSceneCompiledDataManager::Gather(const FMovieSceneCompiledDataEntry& 
 
 	if (ensure(MovieScene))
 	{
+		// Allow decorations on the movie scene to define entities in the field
+		if (OutCompilerData->EntityField)
+		{
+			FMovieSceneEntityComponentFieldBuilder FieldBuilder(OutCompilerData->EntityField);
+			for (TObjectPtr<UObject> DecorationObject : MovieScene->GetDecorations())
+			{
+				if (IMovieSceneEntityProvider* Provider = Cast<IMovieSceneEntityProvider>(DecorationObject))
+				{
+					FMovieSceneEvaluationFieldEntityMetaData MetaData;
+					Provider->PopulateEvaluationField(TRange<FFrameNumber>::All(), MetaData, &FieldBuilder);
+				}
+			}
+		}
+
 		if (UMovieSceneTrack* Track = MovieScene->GetCameraCutTrack())
 		{
 			GatherTrack(nullptr, Track, Params, TrackTemplate, OutCompilerData);
@@ -1449,6 +1480,19 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 		if (ObjectBinding)
 		{
 			FieldBuilder.GetSharedMetaData().ObjectBindingID = ObjectBinding->GetObjectGuid();
+		}
+
+		for (UObject* Decoration : Track->GetDecorations())
+		{
+			if (IMovieSceneEntityProvider* Provider = Cast<IMovieSceneEntityProvider>(Decoration))
+			{
+				FMovieSceneEvaluationFieldEntityMetaData MetaData(PreCompileResult.DefaultMetaData);
+				MetaData.bEvaluateInSequencePreRoll  = Track->EvalOptions.bEvaluateInPreroll;
+				MetaData.bEvaluateInSequencePostRoll = Track->EvalOptions.bEvaluateInPostroll;
+				MetaData.Condition = Track->ConditionContainer.Condition;
+
+				Provider->PopulateEvaluationField(Params.LocalClampRange, MetaData, &FieldBuilder);
+			}
 		}
 
 		IMovieSceneEntityProvider* TrackEntityProvider = Cast<IMovieSceneEntityProvider>(Track);

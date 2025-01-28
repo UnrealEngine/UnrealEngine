@@ -37,15 +37,9 @@ struct FSectionModel_StretchParams : IDynamicExtension
 
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FSectionModel_StretchParams);
 
-FSectionModel::FSectionModel(UMovieSceneSection* InSection, TSharedPtr<ISequencerSection> InSectionInterface)
+FSectionModel::FSectionModel()
 	: ChannelList(FTrackModel::GetTopLevelChannelType() | EViewModelListType::Generic)
-	, SectionInterface(InSectionInterface)
-	, WeakSection(InSection)
 {
-	InSection->EventHandlers.Link(this);
-	InSection->UMovieSceneSignedObject::EventHandlers.Link(this);
-
-	UpdateCachedData();
 	RegisterChildList(&ChannelList);
 }
 
@@ -56,6 +50,28 @@ FSectionModel::~FSectionModel()
 	WeakSection.Reset();
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FSectionModel::InitializeSection(TSharedPtr<ISequencerSection> InSectionInterface)
+{
+	SectionInterface = InSectionInterface;
+}
+
+void FSectionModel::InitializeObject(TWeakObjectPtr<> InWeakObject)
+{
+	UMovieSceneSection* Section = CastChecked<UMovieSceneSection>(InWeakObject.Get());
+
+	WeakSection = Section;
+
+	Section->EventHandlers.Link(this);
+	Section->UMovieSceneSignedObject::EventHandlers.Link(this);
+
+	UpdateCachedData();
+}
+
+UObject* FSectionModel::GetObject() const
+{
+	return WeakSection.Get();
+}
 
 TRange<FFrameNumber> FSectionModel::GetRange() const
 {

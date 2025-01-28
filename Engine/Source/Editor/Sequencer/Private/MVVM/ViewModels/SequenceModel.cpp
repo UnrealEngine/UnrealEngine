@@ -2,6 +2,7 @@
 
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "MVVM/Extensions/IObjectModelExtension.h"
 #include "MVVM/Extensions/ILockableExtension.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Extensions/ISoloableExtension.h"
@@ -21,6 +22,7 @@
 
 #include "Sequencer.h"
 #include "SequencerOutlinerItemDragDropOp.h"
+#include "ISequencerCoreModule.h"
 
 #include "ScopedTransaction.h"
 
@@ -35,13 +37,21 @@ FOnInitializeSequenceModel FSequenceModel::CreateExtensionsEvent;
 
 FSequenceModel::FSequenceModel(TWeakPtr<FSequencerEditorViewModel> InEditorViewModel)
 	: RootOutlinerItems(EViewModelListType::Outliner)
+	, DecorationModelList(GetDecorationModelListType())
 {
 	WeakEditor = InEditorViewModel;
 
 	RegisterChildList(&RootOutlinerItems);
+	RegisterChildList(&DecorationModelList);
 
 	TSharedPtr<FSharedViewModelData> NewSharedData = MakeShared<FEditorSharedViewModelData>(WeakEditor.Pin().ToSharedRef());
 	SetSharedDataFromConstructor(NewSharedData);
+}
+
+EViewModelListType FSequenceModel::GetDecorationModelListType()
+{
+	static EViewModelListType DecorationModelList = RegisterCustomModelListType();
+	return DecorationModelList;
 }
 
 void FSequenceModel::InitializeExtensions()
@@ -79,6 +89,29 @@ void FSequenceModel::InitializeExtensions()
 	PostInitializeExtensions();
 }
 
+void FSequenceModel::OnDecorationAdded(UObject* AddedDecoration)
+{
+	static ISequencerCoreModule& SequencerCore = FModuleManager::Get().LoadModuleChecked<ISequencerCoreModule>("SequencerCore");
+
+	TSharedPtr<FViewModel> NewModel = SequencerCore.FactoryNewModel(AddedDecoration);
+	if (NewModel && NewModel->IsA<IObjectModelExtension>())
+	{
+		GetChildrenForList(&DecorationModelList).AddChild(NewModel);
+	}
+}
+
+void FSequenceModel::OnDecorationRemoved(UObject* RemovedDecoration)
+{
+	for (TViewModelPtr<IObjectModelExtension> Object : GetChildrenForList(&DecorationModelList).IterateSubList<IObjectModelExtension>())
+	{
+		if (Object->GetObject() == RemovedDecoration)
+		{
+			Object.AsModel()->RemoveFromParent();
+			break;
+		}
+	}
+}
+
 FMovieSceneSequenceID FSequenceModel::GetSequenceID() const
 {
 	return SequenceID;
@@ -113,14 +146,25 @@ void FSequenceModel::SetSequence(UMovieSceneSequence* InSequence, FMovieSceneSeq
 
 		SequenceEventHandler.Unlink();
 		MovieSceneEventHandler.Unlink();
+		MovieSceneDataEventHandler.Unlink();
 
 		if (InSequence)
 		{
 			InSequence->EventHandlers.Link(SequenceEventHandler, this);
 			InSequence->GetMovieScene()->UMovieSceneSignedObject::EventHandlers.Link(MovieSceneEventHandler, this);
+			InSequence->GetMovieScene()->EventHandlers.Link(MovieSceneDataEventHandler, this);
 		}
 
 		ReinitializeExtensions();
+
+		GetChildrenForList(&DecorationModelList).Empty();
+		if (InSequence)
+		{
+			for (UObject* Decoration : InSequence->GetMovieScene()->GetDecorations())
+			{
+				OnDecorationAdded(Decoration);
+			}
+		}
 	}
 }
 

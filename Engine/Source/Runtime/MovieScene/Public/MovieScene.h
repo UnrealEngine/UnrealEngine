@@ -11,6 +11,7 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
@@ -340,7 +341,7 @@ public:
  */
 UCLASS(DefaultToInstanced, MinimalAPI)
 class UMovieScene
-	: public UMovieSceneSignedObject
+	: public UMovieSceneDecorationContainerObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -721,7 +722,7 @@ public:
 	* @return			Pointer to the binding, otherwise nullptr.
 	*/
 	MOVIESCENE_API const FMovieSceneBinding* FindBinding(const FGuid& ForGuid) const;
-	
+
 public:
 
 	// @todo sequencer: the following methods really shouldn't be here
@@ -1241,6 +1242,8 @@ protected:
 
 	/** Called before this object is being deserialized. */
 	MOVIESCENE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	MOVIESCENE_API virtual void OnDecorationAdded(UObject* NewDecoration) override;
+	MOVIESCENE_API virtual void OnDecorationRemoved(UObject* NewDecoration) override;
 
 	/** Perform legacy upgrade of time ranges */
 	MOVIESCENE_API void UpgradeTimeRanges();

@@ -11,6 +11,7 @@
 
 #include "MovieSceneSequenceID.h"
 #include "EventHandlers/ISignedObjectEventHandler.h"
+#include "EventHandlers/ISequenceDataEventHandler.h"
 
 #include "SequencerCoreFwd.h"
 #include "MVVM/ViewModels/ViewModel.h"
@@ -41,6 +42,7 @@ class SEQUENCER_API FSequenceModel
 	, public ISortableExtension
 	, public IOutlinerDropTargetOutlinerExtension
 	, public UE::MovieScene::ISignedObjectEventHandler
+	, public UE::MovieScene::ISequenceDataEventHandler
 {
 public:
 
@@ -73,13 +75,21 @@ public:
 	FSortingKey GetSortingKey() const override;
 	void SetCustomOrder(int32 InCustomOrder) override;
 
+	/*~ Begin ISequenceDataEventHandler */
+	virtual void OnDecorationAdded(UObject* AddedDecoration) override;
+	virtual void OnDecorationRemoved(UObject* RemovedDecoration) override;
+	/*~ End ISequenceDataEventHandler */
+
 	/*~ IOutlinerDropTargetOutlinerExtension */
 	TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
 	void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
 
+	static EViewModelListType GetDecorationModelListType();
+
 private:
 
 	FViewModelListHead RootOutlinerItems;
+	FViewModelListHead DecorationModelList;
 
 	TWeakObjectPtr<UMovieSceneSequence> WeakSequence;
 	TWeakPtr<FSequencerEditorViewModel> WeakEditor;
@@ -89,6 +99,7 @@ private:
 
 	MovieScene::TNonIntrusiveEventHandler<MovieScene::ISignedObjectEventHandler> SequenceEventHandler;
 	MovieScene::TNonIntrusiveEventHandler<MovieScene::ISignedObjectEventHandler> MovieSceneEventHandler;
+	MovieScene::TNonIntrusiveEventHandler<MovieScene::ISequenceDataEventHandler> MovieSceneDataEventHandler;
 };
 
 } // namespace Sequencer

@@ -14,6 +14,7 @@
 #include "Evaluation/MovieSceneEvaluationCustomVersion.h"
 #include "EventHandlers/ISectionEventHandler.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/Range.h"
 #include "Math/RangeBound.h"
@@ -233,7 +234,7 @@ enum class EMovieSceneTransformChannel : uint32
  */
 UCLASS(abstract, DefaultToInstanced, MinimalAPI, BlueprintType)
 class UMovieSceneSection
-	: public UMovieSceneSignedObject
+	: public UMovieSceneDecorationContainerObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -718,6 +719,9 @@ protected:
 	MOVIESCENE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	MOVIESCENE_API virtual void PostEditImport() override;
 	MOVIESCENE_API virtual void Serialize(FArchive& Ar) override;
+
+	MOVIESCENE_API virtual void OnDecorationAdded(UObject* NewDecoration) override;
+	MOVIESCENE_API virtual void OnDecorationRemoved(UObject* NewDecoration) override;
 
 	virtual void OnMoved(int32 DeltaTime) {}
 	virtual void OnDilated(float DilationFactor, FFrameNumber Origin) {}

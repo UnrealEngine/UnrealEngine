@@ -9,6 +9,7 @@
 #include "CoreTypes.h"
 #include "Evaluation/Blending/MovieSceneBlendType.h"
 #include "Evaluation/MovieSceneEvaluationField.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
@@ -185,7 +186,7 @@ struct MOVIESCENE_API FMovieSceneTrackRowMetadata
  */
 UCLASS(abstract, DefaultToInstanced, MinimalAPI, BlueprintType)
 class UMovieSceneTrack
-	: public UMovieSceneSignedObject
+	: public UMovieSceneDecorationContainerObject
 {
 	GENERATED_BODY()
 
@@ -235,12 +236,19 @@ public:
 	 */
 	MOVIESCENE_API virtual void UpdateEasing();
 
+
+	void OnAddedToMovieScene(UMovieScene* MovieScene);
+	void OnRemovedFromMovieScene();
+
 protected:
 
 	//~ UObject interface
 	MOVIESCENE_API virtual void PostInitProperties() override;
 	MOVIESCENE_API virtual void PostLoad() override;
 	MOVIESCENE_API virtual bool IsPostLoadThreadSafe() const override;
+
+	MOVIESCENE_API virtual void OnDecorationAdded(UObject* NewDecoration) override;
+	MOVIESCENE_API virtual void OnDecorationRemoved(UObject* Decoration) override;
 
 	/** Intentionally not a UPROPERTY so this isn't serialized */
 	FMovieSceneBlendTypeField SupportedBlendTypes;
@@ -304,6 +312,14 @@ private:
 
 	/** Sub-classes can override this method to perform custom pre-compilation logic. */
 	virtual void PreCompileImpl(FMovieSceneTrackPreCompileResult& OutPreCompileResult)
+	{
+	}
+
+	virtual void OnAddedToMovieSceneImpl(UMovieScene* InMovieScene)
+	{
+	}
+
+	virtual void OnRemovedFromMovieSceneImpl()
 	{
 	}
 

@@ -29,6 +29,7 @@ bool FMovieSceneBinding::RemoveTrack(UMovieSceneTrack& Track, UMovieScene* Owner
 {
 	if (Tracks.RemoveSingle(&Track) != 0)
 	{
+		Track.OnRemovedFromMovieScene();
 		Owner->EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnTrackRemovedFromBinding, &Track, ObjectGuid);
 		return true;
 	}
@@ -53,6 +54,7 @@ TArray<UMovieSceneTrack*> FMovieSceneBinding::StealTracks(UMovieScene* Owner)
 	{
 		for (UMovieSceneTrack* Track : Tracks)
 		{
+			Track->OnRemovedFromMovieScene();
 			Owner->EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnTrackRemovedFromBinding, Track, ObjectGuid);
 		}
 	}
@@ -77,6 +79,7 @@ void FMovieSceneBinding::SetTracks(TArray<UMovieSceneTrack*>&& InTracks, UMovieS
 		UMovieSceneTrack* Track = Tracks[Index];
 		if (!NewTracks.Contains(Track))
 		{
+			Track->OnRemovedFromMovieScene();
 			Tracks.RemoveAt(Index, EAllowShrinking::No);
 			if (Owner)
 			{
@@ -94,6 +97,7 @@ void FMovieSceneBinding::SetTracks(TArray<UMovieSceneTrack*>&& InTracks, UMovieS
 		Tracks.Add(Track);
 		if (Owner)
 		{
+			Track->OnAddedToMovieScene(Owner);
 			Owner->EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnTrackAddedToBinding, Track, ObjectGuid);
 		}
 	}

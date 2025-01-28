@@ -6,6 +6,7 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
+#include "Decorations/IMovieSceneSectionDecoration.h"
 #include "Evaluation/MovieSceneEvalTemplate.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
 #include "Generators/MovieSceneEasingCurves.h"
@@ -124,6 +125,25 @@ void UMovieSceneSection::Serialize(FArchive& Ar)
 		Easing.ManualEaseOutDuration = (Easing.ManualEaseOutTime_DEPRECATED * LegacyFrameRate).RoundToFrame().Value;
 #endif
 	}
+}
+
+void UMovieSceneSection::OnDecorationAdded(UObject* NewDecoration)
+{
+	if (IMovieSceneSectionDecoration* DecorationInterface = Cast<IMovieSceneSectionDecoration>(NewDecoration))
+	{
+		DecorationInterface->OnDecorationAdded(this);
+	}
+
+	EventHandlers.Trigger(&UE::MovieScene::ISectionEventHandler::OnDecorationAdded, NewDecoration);
+}
+
+void UMovieSceneSection::OnDecorationRemoved(UObject* Decoration)
+{
+	if (IMovieSceneSectionDecoration* DecorationInterface = Cast<IMovieSceneSectionDecoration>(Decoration))
+	{
+		DecorationInterface->OnDecorationRemoved();
+	}
+	EventHandlers.Trigger(&UE::MovieScene::ISectionEventHandler::OnDecorationRemoved, Decoration);
 }
 
 #if WITH_EDITORONLY_DATA

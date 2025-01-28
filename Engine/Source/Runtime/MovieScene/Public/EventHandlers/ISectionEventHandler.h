@@ -18,6 +18,10 @@ class ISectionEventHandler
 public:
 
 	virtual void OnRowChanged(UMovieSceneSection*) {}
+
+	virtual void OnDecorationAdded(UObject* AddedDecoration) {}
+
+	virtual void OnDecorationRemoved(UObject* RemovedDecoration) {}
 };
 
 } // namespace MovieScene
