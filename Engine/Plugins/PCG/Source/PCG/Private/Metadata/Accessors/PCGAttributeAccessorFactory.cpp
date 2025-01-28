@@ -132,6 +132,22 @@ void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* En
 		return;
 	}
 
+	FPCGAttributeSelectorMenu* CurrentMenu = &AttributeSelectorMenu;
+	for (const FText& MenuLabel : InMenuHierarchy)
+	{
+		FPCGAttributeSelectorMenu* It = CurrentMenu->SubMenus.FindByPredicate([&MenuLabel](const FPCGAttributeSelectorMenu& Menu) { return Menu.Label.EqualTo(MenuLabel); });
+		if (!It)
+		{
+			It = &CurrentMenu->SubMenus.Emplace_GetRef();
+			It->Label = MenuLabel;
+		}
+
+		check(It);
+		CurrentMenu = It;
+	}
+
+	check(CurrentMenu);
+
 	const int32 NumEnums = EnumType->ContainsExistingMax() ? EnumType->NumEnums() - 1 : EnumType->NumEnums();
 	for (int32 i = 0; i < NumEnums; ++i)
 	{
@@ -143,10 +159,9 @@ void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* En
 		// Not const to be able to move them.
 		FText EnumName = EnumType->GetDisplayNameTextByIndex(i);
 		FText Tooltip = EnumType->GetToolTipTextByIndex(i);
-		const FName InvariantName = EnumType->GetNameByIndex(i);
+		const FString InvariantName = EnumType->GetNameStringByIndex(i); // Use string version as it strips out the namespace.
 
-		// Can't move the menu hierarchy as it will be copied for each entry.
-		AttributeSelectorOptions.Emplace(std::move(EnumName), std::move(Tooltip), FPCGAttributePropertySelector::CreatePropertySelector(InvariantName), InMenuHierarchy);
+		CurrentMenu->Entries.Emplace(std::move(EnumName), std::move(Tooltip), FPCGAttributePropertySelector::CreatePropertySelector(*InvariantName));
 	}
 }
 #endif // WITH_EDITOR
@@ -218,14 +233,11 @@ TUniquePtr<const IPCGAttributeAccessorKeys> FPCGAttributeAccessorFactory::Create
 }
 
 #if WITH_EDITOR
-void FPCGAttributeAccessorFactory::ForEachSelectorMenuEntry(TFunctionRef<void(const FPCGAttributeSelectorMenuEntry&)> Callback) const
+void FPCGAttributeAccessorFactory::ForEachSelectorMenu(TFunctionRef<void(const FPCGAttributeSelectorMenu&)> Callback) const
 {
 	for (const auto& [Class, Methods] : AccessorMethods)
 	{
-		for (const FPCGAttributeSelectorMenuEntry& SelectorMenuEntry : Methods.AttributeSelectorOptions)
-		{
-			Callback(SelectorMenuEntry);
-		}
+		Callback(Methods.AttributeSelectorMenu);
 	}
 }
 #endif // WITH_EDITOR

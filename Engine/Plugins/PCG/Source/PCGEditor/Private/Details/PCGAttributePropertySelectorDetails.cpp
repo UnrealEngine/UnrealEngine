@@ -3,6 +3,7 @@
 #include "Details/PCGAttributePropertySelectorDetails.h"
 
 #include "PCGCommon.h"
+#include "PCGModule.h"
 #include "Metadata/Accessors/PCGAttributeExtractor.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataAttribute.h"
@@ -128,14 +129,14 @@ namespace PCGAttributePropertySelectorDetails
 
 	// Func signature: bool(FPCGAttributePropertySelector*, T)
 	template <typename T, typename Func>
-	void SetValue(FPCGAttributePropertySelector* InSelector, TSharedPtr<IPropertyHandle>& InPropertyHandle, T InValue, Func InCallback)
+	void SetValue(FPCGAttributePropertySelector* InSelector, TSharedPtr<IPropertyHandle>& InPropertyHandle, T&& InValue, Func InCallback)
 	{
 		if (InSelector)
 		{
 			FScopedTransaction Transaction(SetAttributePropertyNameTransaction);
 
 			InPropertyHandle->NotifyPreChange();
-			if (!InCallback(InSelector, std::move(InValue)))
+			if (!InCallback(InSelector, std::forward<T>(InValue)))
 			{
 				Transaction.Cancel();
 				return;
@@ -284,16 +285,54 @@ TSharedRef<SWidget> FPCGAttributePropertySelectorDetails::GenerateExtraMenu()
 
 	if (!StructProperty->HasMetaData(PCGObjectMetadata::DiscardPropertySelection))
 	{
-		MenuBuilder.BeginSection("PointProperties", LOCTEXT("PointPropertiesHeader", "Point Properties"));
+		MenuBuilder.BeginSection(TEXT("Properties"), LOCTEXT("PropertiesHeader", "Properties"));
+
+		TWeakPtr<FPCGAttributePropertySelectorDetails> ThisWeak = StaticCastWeakPtr<FPCGAttributePropertySelectorDetails>(AsWeak());
+
+		auto BuildMenu = [ThisWeak](const FPCGAttributeSelectorMenu& InSelectorMenu, FMenuBuilder& MenuBuilder, auto RecurseCallback) -> void
 		{
-			PCGAttributePropertySelectorDetails::BuildMenuSectionFromEnum<EPCGPointProperties>(MenuBuilder, this, &FPCGAttributePropertySelectorDetails::SetPointProperty);
-		}
+			for (const FPCGAttributeSelectorMenu& SubMenu : InSelectorMenu.SubMenus)
+			{
+				MenuBuilder.AddSubMenu(SubMenu.Label,
+					SubMenu.Tooltip,
+					FNewMenuDelegate::CreateLambda([SubMenu, RecurseCallback](FMenuBuilder& InSubMenuBuilder) -> void
+					{
+						RecurseCallback(SubMenu, InSubMenuBuilder, RecurseCallback);
+					}));
+			}
+
+			for (const FPCGAttributeSelectorMenuEntry& MenuEntry : InSelectorMenu.Entries)
+			{
+				auto SetSelector = [ThisWeak, Selector = MenuEntry.Selector]()
+				{
+					if (FPCGAttributePropertySelectorDetails* This = ThisWeak.Pin().Get())
+					{
+						This->SetSelector(Selector);
+					}
+				};
+				
+				MenuBuilder.AddMenuEntry(
+					MenuEntry.Label,
+					MenuEntry.Tooltip,
+					FSlateIcon(),
+					FExecuteAction::CreateLambda(std::move(SetSelector)),
+					NAME_None,
+					EUserInterfaceActionType::Button
+				);
+			}
+		};
+
+		FPCGModule::GetConstAttributeAccessorFactory().ForEachSelectorMenu([&BuildMenu, &MenuBuilder](const FPCGAttributeSelectorMenu& InSelectorMenu) -> void
+		{
+			BuildMenu(InSelectorMenu, MenuBuilder, BuildMenu);
+		});
+
 		MenuBuilder.EndSection();
 	}
 
 	if (!StructProperty->HasMetaData(PCGObjectMetadata::DiscardExtraSelection))
 	{
-		MenuBuilder.BeginSection("OtherProperties", LOCTEXT("OtherPropertiesHeader", "Other Properties"));
+		MenuBuilder.BeginSection(TEXT("OtherProperties"), LOCTEXT("OtherPropertiesHeader", "Other Properties"));
 		{
 			PCGAttributePropertySelectorDetails::BuildMenuSectionFromEnum<EPCGExtraProperties>(MenuBuilder, this, &FPCGAttributePropertySelectorDetails::SetExtraProperty);
 		}
@@ -349,6 +388,25 @@ void FPCGAttributePropertySelectorDetails::SetAttributeName(FName NewName)
 void FPCGAttributePropertySelectorDetails::SetExtraProperty(EPCGExtraProperties EnumValue)
 {
 	PCGAttributePropertySelectorDetails::SetValue(GetStruct(), PropertyHandle, EnumValue, [](FPCGAttributePropertySelector* InStruct, EPCGExtraProperties InValue) -> bool { return InStruct && InStruct->SetExtraProperty(InValue); });
+}
+
+void FPCGAttributePropertySelectorDetails::SetSelector(FPCGAttributePropertySelector InSelector)
+{
+	PCGAttributePropertySelectorDetails::SetValue(GetStruct(), PropertyHandle, InSelector, [](FPCGAttributePropertySelector* InStruct, FPCGAttributePropertySelector InValue) -> bool
+	{
+		if (!InStruct)
+		{
+			return false;
+		}
+
+		const bool bIsDifferent = *InStruct != InValue;
+		if (bIsDifferent)
+		{
+			*InStruct = InValue;
+		}
+		
+		return bIsDifferent;
+	});
 }
 
 void FPCGAttributePropertySelectorDetails::AddExtractor(FName InExtractor)

@@ -4,6 +4,7 @@
 
 #include "IPropertyTypeCustomization.h"
 #include "Layout/Visibility.h"
+#include "Metadata/PCGAttributePropertySelector.h"
 
 enum class EPCGPointProperties : uint8;
 enum class EPCGExtraProperties : uint8;
@@ -40,6 +41,7 @@ protected:
 	void SetPointProperty(EPCGPointProperties EnumValue);
 	void SetAttributeName(FName NewName);
 	void SetExtraProperty(EPCGExtraProperties EnumValue);
+	void SetSelector(FPCGAttributePropertySelector InSelector);
 
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 };

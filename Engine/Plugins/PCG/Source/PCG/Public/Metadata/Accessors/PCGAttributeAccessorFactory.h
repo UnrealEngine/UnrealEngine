@@ -17,26 +17,33 @@ class UPCGData;
 class UPCGMetadata;
 
 #if WITH_EDITOR
+struct FPCGAttributeSelectorMenuEntry;
+
+struct FPCGAttributeSelectorMenu
+{
+	FText Label;
+	FText Tooltip;
+	
+	TArray<FPCGAttributeSelectorMenu> SubMenus;
+	TArray<FPCGAttributeSelectorMenuEntry> Entries;
+};
+
 struct FPCGAttributeSelectorMenuEntry
 {
-	FPCGAttributeSelectorMenuEntry(FText InDisplayName, FText InTooltip, FPCGAttributePropertySelector InSelector, TArray<FText> InMenuHierarchy = {})
-		: DisplayName(std::move(InDisplayName))
+	FPCGAttributeSelectorMenuEntry(FText InLabel, FText InTooltip, FPCGAttributePropertySelector InSelector)
+		: Label(std::move(InLabel))
 		, Tooltip(std::move(InTooltip))
 		, Selector(std::move(InSelector))
-		, MenuHierarchy(std::move(InMenuHierarchy))
 	{}
 
-	/** Display name for the entry. */
-	FText DisplayName;
+	/** Label for the entry. */
+	FText Label;
 
 	/** Tooltip to display for the entry. */
 	FText Tooltip;
 
 	/** Selector to copy if this entry is selected. */
 	FPCGAttributePropertySelector Selector;
-	
-	/** Hierarchy of the menus, for all the sub menus to reach this entry. */
-	TArray<FText> MenuHierarchy;
 };
 #endif // WITH_EDITOR
 
@@ -54,7 +61,7 @@ struct FPCGAttributeAccessorMethods
 	PCG_API void FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArray<FText>& InMenuHierarchy = {});
 	
 	// Special option to gather all the possible options for a given data type in the Selector context menu.
-	TArray<FPCGAttributeSelectorMenuEntry> AttributeSelectorOptions;
+	FPCGAttributeSelectorMenu AttributeSelectorMenu;
 #endif // WITH_EDITOR
 };
 
@@ -79,8 +86,8 @@ public:
 	TUniquePtr<const IPCGAttributeAccessorKeys> CreateSimpleConstKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet) const;
 
 #if WITH_EDITOR
-	/** Call a Callback on all the FPCGAttributeSelectorMenuEntry currently registered. */
-	PCG_API void ForEachSelectorMenuEntry(TFunctionRef<void(const FPCGAttributeSelectorMenuEntry&)> Callback) const;
+	/** Call a Callback on all the FPCGAttributeSelectorMenu currently registered. */
+	PCG_API void ForEachSelectorMenu(TFunctionRef<void(const FPCGAttributeSelectorMenu&)> Callback) const;
 #endif // WITH_EDITOR
 	
 	template <typename T, typename std::enable_if_t<std::is_base_of_v<UPCGData, T>, bool> = false>
