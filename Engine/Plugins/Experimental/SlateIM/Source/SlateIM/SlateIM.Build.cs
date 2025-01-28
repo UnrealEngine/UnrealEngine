@@ -18,7 +18,7 @@ public class SlateIM : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
+				"ApplicationCore",
 				"Slate",
 				"SlateCore",
 				"InputCore",
@@ -30,6 +30,7 @@ public class SlateIM : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"CoreUObject",
 					"Engine",
 				});
 		}

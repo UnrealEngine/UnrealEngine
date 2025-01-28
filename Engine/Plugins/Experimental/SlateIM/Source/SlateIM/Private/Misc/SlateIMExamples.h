@@ -42,6 +42,24 @@ private:
 #endif
 };
 
+class FSlateStyleBrowser : public FSlateIMWindowBase
+{
+public:
+	FSlateStyleBrowser()
+		: FSlateIMWindowBase(TEXT("SlateIM Style Browser"), FVector2f(1000, 500), TEXT("SlateIM.ToggleSlateStyleBrowser"), TEXT("Opens a window that previews available slate styles"))
+	{}
+	
+	virtual void DrawWindow(float DeltaTime) override;
+
+private:
+	FString SearchString;
+	FString PreviewText;
+	float SpinBoxValue = 66.7f;
+	float SliderValue = 66.7f;
+	int32 SelectedComboIndex = INDEX_NONE;
+	int32 SelectedListIndex = INDEX_NONE;
+};
+
 class FSlateIMTestWindowWidget : public FSlateIMWindowBase
 {
 public:

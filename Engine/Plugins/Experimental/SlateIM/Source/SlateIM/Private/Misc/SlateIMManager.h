@@ -211,6 +211,7 @@ namespace SlateIM
 		bool bIsSlateIMModalOpen = false;
 
 #if WITH_SLATEIM_EXAMPLES
+		FSlateStyleBrowser SlateStyleBrowser;
 		FSlateIMTestWindowWidget TestWindowWidget;
 #if WITH_ENGINE
 		FSlateIMTestViewportWidget TestViewportWidget;
