@@ -2611,14 +2611,13 @@ static void InternalRenderLight(
 			}
 #endif // PSO_PRECACHING_VALIDATE
 
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
-
 			Substrate::FSubstrateTilePassVS::FParameters VSParameters;
 			if (Substrate::IsSubstrateEnabled())
 			{
 				VSParameters = Substrate::SetTileParameters(View, SubstrateTileMaterialType, GraphicsPSOInit.PrimitiveType);
 			}
 
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
 			if (SubstrateTileMaterialType != ECount)
