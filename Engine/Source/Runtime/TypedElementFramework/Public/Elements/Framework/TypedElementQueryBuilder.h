@@ -164,7 +164,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		// Dynamic Column Support
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery& Any(const FDynamicColumnDescription& Description);
-		template<TColumnType T>
+		template<TDynamicColumnTemplate T>
 		FSimpleQuery& Any(const FName&);
 
 		// ValueTags not yet supported for Any
@@ -187,7 +187,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		// Dynamic Column Support
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery& None(const FDynamicColumnDescription& Description);
-		template<TColumnType T>
+		template<TDynamicColumnTemplate T>
 		FSimpleQuery& None(const FName&);
 		
 		// Value Tags
@@ -203,7 +203,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		// Dynamic Column support
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery& All(const FDynamicColumnDescription& Description);
-		template<TColumnType T>
+		template<TDynamicColumnTemplate T>
 		FSimpleQuery& All(const FName&);
 
 		// Adds a filter to the query which must match a given ValueTag.  The value of the DynamicTag will not be checked.
@@ -408,8 +408,10 @@ namespace UE::Editor::DataStorage::Queries
 		 * it will not be used for finding matching tables. Columns bound with optional can not be bound to a query callback argument.
 		 */
 		TYPEDELEMENTFRAMEWORK_API Select& ReadOnly(TConstArrayView<const UScriptStruct*> Targets, EOptional Optional);
-		template<TDataColumnType Target>
+		template<TDynamicColumnTemplate Target>
 		Select& ReadOnly(const FName& Identifier);
+		template<TDynamicColumnTemplate Target>
+		Select& ReadOnly();
 		/** Request read and write access to the listed columns. */
 		template<TDataColumnType... TargetTypes>
 		Select& ReadWrite();
@@ -418,8 +420,10 @@ namespace UE::Editor::DataStorage::Queries
 		/** Request read and write access to the listed columns. */
 		TYPEDELEMENTFRAMEWORK_API Select& ReadWrite(TConstArrayView<const UScriptStruct*> Targets);
 		TYPEDELEMENTFRAMEWORK_API Select& ReadWrite(const FDynamicColumnDescription& Description);
-		template<TDataColumnType Target>
+		template<TDynamicColumnTemplate Target>
 		Select& ReadWrite(const FName& Identifier);
+		template<TDynamicColumnTemplate Target>
+		Select& ReadWrite();
 
 		// Query Condition API
 		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(const Queries::FConditions& Condition);

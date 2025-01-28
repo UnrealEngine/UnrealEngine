@@ -495,11 +495,14 @@ namespace UE::Editor::DataStorage::Queries
 		return *this;
 	}
 
-	Select& Select::ReadWrite(const FDynamicColumnDescription& Descirption)
+	Select& Select::ReadWrite(const FDynamicColumnDescription& Description)
 	{
-		Query.DynamicSelectionTypes.Emplace(Descirption);
-		Query.DynamicSelectionAccessTypes.Emplace(EQueryAccessType::ReadWrite);
-		Query.DynamicSelectionMetaData.Emplace(FColumnMetaData::EFlags::IsMutable);
+		if (ensureMsgf(!Description.Identifier.IsNone(), TEXT("Cannot pass special identifier None to select a specific dynamic column")))
+		{
+			Query.DynamicSelectionTypes.Emplace(Description);
+			Query.DynamicSelectionAccessTypes.Emplace(EQueryAccessType::ReadWrite);
+			Query.DynamicSelectionMetaData.Emplace(FColumnMetaData::EFlags::IsMutable);
+		}
 		return *this;
 	}
 

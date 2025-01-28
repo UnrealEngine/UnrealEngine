@@ -222,10 +222,10 @@ public:
 	template<auto Value, UE::Editor::DataStorage::TEnumType EnumT = decltype(Value)>
 	void AddColumn(RowHandle Row);
 
-	template<UE::Editor::DataStorage::TColumnType DynamicColumnTemplate>
+	template<UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 	void AddColumn(RowHandle Row, const FName& Identifier);
 	
-	template<UE::Editor::DataStorage::TColumnType DynamicColumnTemplate>
+	template<UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 	void AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance);
 
 	/**
@@ -253,7 +253,7 @@ public:
 	template<typename T>
 	void RemoveColumn(RowHandle Row, const FName& Tag) = delete;
 
-	template<UE::Editor::DataStorage::TColumnType DynamicColumnTemplateType>
+	template<UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplateType>
 	void RemoveColumn(RowHandle Row, const FName& Identifier);
 	
 	template<>
@@ -290,9 +290,9 @@ public:
 	template<UE::Editor::DataStorage::TDataColumnType ColumnType>
 	const ColumnType* GetColumn(RowHandle Row) const;
 	// Gets a dynamic column identified by the ColumnTypeTemplate and Identifier
-	template<UE::Editor::DataStorage::TDataColumnType ColumnTypeTemplate>
+	template<UE::Editor::DataStorage::TDynamicColumnTemplate ColumnTypeTemplate>
 	ColumnTypeTemplate* GetColumn(RowHandle Row, const FName& Identifer);
-	template<UE::Editor::DataStorage::TDataColumnType ColumnTypeTemplate>
+	template<UE::Editor::DataStorage::TDynamicColumnTemplate ColumnTypeTemplate>
 	const ColumnTypeTemplate* GetColumn(RowHandle Row, const FName& Identifer) const;
 	
 	/** 
@@ -524,7 +524,7 @@ inline void IEditorDataStorageProvider::RemoveColumn<UE::Editor::DataStorage::FV
 	RemoveColumn(Row, FValueTag(Tag));
 }
 
-template<UE::Editor::DataStorage::TColumnType DynamicColumnTemplate>
+template<UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 void IEditorDataStorageProvider::RemoveColumn(RowHandle Row, const FName& Identifier)
 {
 	const UE::Editor::DataStorage::FDynamicColumnDescription Description
@@ -559,11 +559,9 @@ void IEditorDataStorageProvider::AddColumn(RowHandle Row)
 	AddColumn<EnumT>(Row, Value);
 }
 
-template <UE::Editor::DataStorage::TColumnType DynamicColumnTemplate>
+template <UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 void IEditorDataStorageProvider::AddColumn(RowHandle Row, const FName& Identifier)
 {
-	static_assert(UE::Editor::DataStorage::TDataColumnType<DynamicColumnTemplate> || UE::Editor::DataStorage::TTagColumnType<DynamicColumnTemplate>,
-		"DynamicColumnTemplate must be derived from either a Tag or Column");
 	const UE::Editor::DataStorage::FDynamicColumnDescription Description
 	{
 		.TemplateType = DynamicColumnTemplate::StaticStruct(),
@@ -573,11 +571,9 @@ void IEditorDataStorageProvider::AddColumn(RowHandle Row, const FName& Identifie
 	AddColumn(Row, StructInfo);
 }
 
-template <UE::Editor::DataStorage::TColumnType DynamicColumnTemplate>
+template <UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 void IEditorDataStorageProvider::AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance)
 {
-	static_assert(UE::Editor::DataStorage::TDataColumnType<DynamicColumnTemplate> || UE::Editor::DataStorage::TTagColumnType<DynamicColumnTemplate>,
-		"DynamicColumnTemplate must be derived from either a Tag or Column");
 	const UE::Editor::DataStorage::FDynamicColumnDescription Description
 	{
 		.TemplateType = DynamicColumnTemplate::StaticStruct(),
@@ -663,7 +659,7 @@ const ColumnType* IEditorDataStorageProvider::GetColumn(RowHandle Row) const
 	return reinterpret_cast<const ColumnType*>(GetColumnData(Row, ColumnType::StaticStruct()));
 }
 
-template <UE::Editor::DataStorage::TDataColumnType DynamicColumnTemplate>
+template <UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 DynamicColumnTemplate* IEditorDataStorageProvider::GetColumn(RowHandle Row, const FName& Identifier)
 {
 	const UE::Editor::DataStorage::FDynamicColumnDescription Description
@@ -679,7 +675,7 @@ DynamicColumnTemplate* IEditorDataStorageProvider::GetColumn(RowHandle Row, cons
 	return nullptr;
 }
 
-template <UE::Editor::DataStorage::TDataColumnType DynamicColumnTemplate>
+template <UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplate>
 const DynamicColumnTemplate* IEditorDataStorageProvider::GetColumn(RowHandle Row, const FName& Identifier) const
 {
 	const UE::Editor::DataStorage::FDynamicColumnDescription Description

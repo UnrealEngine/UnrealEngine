@@ -128,6 +128,9 @@ namespace UE::Editor::DataStorage::Queries
 		TYPEDELEMENTFRAMEWORK_API bool IsEmpty() const;
 
 	private:
+		template<typename AvailableColumnType, typename ProjectionFunction>
+		bool VerifyWithDynamicColumn(TConstArrayView<AvailableColumnType> AvailableColumns, uint64& OutMatches, ProjectionFunction Projection) const;
+		
 		void AppendName(FString& Output, TWeakObjectPtr<const UScriptStruct> TypeInfo) const;
 
 		bool EntersScopeNext(uint8_t Index) const;
@@ -140,6 +143,8 @@ namespace UE::Editor::DataStorage::Queries
 		void ConvertColumnBitToArray(TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns, uint64 ColumnBits) const;
 
 		uint8_t MinimumColumnMatchRequiredRange(uint8_t& Front) const;
+
+		bool UsesDynamicTemplates() const;
 
 		static void AppendQuery(FConditions& Target, const FConditions& Source);
 
@@ -154,11 +159,20 @@ namespace UE::Editor::DataStorage::Queries
 			ScopeOpen,
 			ScopeClose
 		};
+
+		enum class EColumnFlags : uint8_t
+		{
+			DynamicColumnTemplate = 1 << 0
+		};
+		FRIEND_ENUM_CLASS_FLAGS(EColumnFlags);
+		
 		using ColumnArray = TWeakObjectPtr<const UScriptStruct>[MaxColumnCount];
 		using TokenArray = Token[MaxTokenCount];
 		using IdentifierArray = TArray<FName, TInlineAllocator<MaxColumnCount>>;
+		using ColumnFlagArray = TArray<EColumnFlags, TInlineAllocator<MaxColumnCount>>;
 
 		ColumnArray Columns{ nullptr };
+		ColumnFlagArray ColumnFlags;
 		TokenArray Tokens{ Token::None };
 		IdentifierArray Identifiers;
 		uint8_t ColumnCount = 0;

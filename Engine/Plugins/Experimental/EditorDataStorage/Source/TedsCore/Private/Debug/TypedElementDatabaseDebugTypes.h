@@ -22,7 +22,7 @@ enum class ETedsDebugEnum : int8
 	Purple
 };
 
-USTRUCT()
+USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FTestDynamicColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
@@ -32,7 +32,7 @@ struct FTestDynamicColumn : public FEditorDataStorageColumn
 	TArray<int32> IntArray;
 };
 
-USTRUCT()
+USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FTestDynamicTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()

@@ -2,11 +2,15 @@
 
 #include "Elements/Common/TypedElementQueryConditions.h"
 
+#include "RHIStats.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UObject/Class.h"
 
 namespace UE::Editor::DataStorage::Queries
 {
+	static const FName NAME_DynamicTemplateMetadata(TEXT("EditorDataStorage_DynamicColumnTemplate"));
+	static const FName NAME_DerivedFromDynamicTemplateMetadata(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
+	
 	FEditorStorageQueryConditionCompileContext::FEditorStorageQueryConditionCompileContext(IEditorDataStorageProvider* InDataStorage)
 		: DataStorage(InDataStorage)
 	{
@@ -81,22 +85,103 @@ namespace UE::Editor::DataStorage::Queries
 		}
 	}
 
+	template <typename AvailableColumnType, typename ProjectionFunctionType>
+	bool FConditions::VerifyWithDynamicColumn(TConstArrayView<AvailableColumnType> AvailableColumns, uint64& Matches, ProjectionFunctionType Projection) const
+	{
+		// Upfront process AvailableColumns since AvailableColumns may be searched through more than once
+		TBitArray<TInlineAllocator<512>> DerivedFromDynamicTemplate;
+#if WITH_EDITORONLY_DATA
+		DerivedFromDynamicTemplate.SetNum(AvailableColumns.Num(), false);
+		const FName DerivedFromDynamicTemplateMetadata = NAME_DerivedFromDynamicTemplateMetadata;
+		for (int32 AvailableColumnIndex = 0; AvailableColumnIndex < AvailableColumns.Num(); ++AvailableColumnIndex)
+		{
+			const TWeakObjectPtr<const UScriptStruct>& AvailableColumn = Projection(AvailableColumns[AvailableColumnIndex]);
+			if (const UScriptStruct* AvailableColumnStruct = AvailableColumn.Get())
+			{
+				DerivedFromDynamicTemplate[AvailableColumnIndex] = AvailableColumnStruct->FindMetaData(DerivedFromDynamicTemplateMetadata) != nullptr;
+			}
+		}
+#endif
+		
+		bool Result = VerifyBootstrap(
+			[this, &Matches, &AvailableColumns, &DerivedFromDynamicTemplate, &Projection](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
+			{
+				bool bContains = false;
+				// Looping through each column in the condition, if the column is a template then determine if any of the available
+				// columns that are being matched against are derived from that template
+				if ((ColumnFlags[ColumnIndex] & EColumnFlags::DynamicColumnTemplate) == EColumnFlags::DynamicColumnTemplate)
+				{
+					for (int32 AvailableColumnIndex = 0; AvailableColumnIndex < AvailableColumns.Num(); ++AvailableColumnIndex)
+					{
+						// Only check if this available column is derived from our dynamic template if we know it derives from any DynamicTemplate
+						if (DerivedFromDynamicTemplate[AvailableColumnIndex])
+						{
+							if (Projection(AvailableColumns[AvailableColumnIndex])->IsChildOf(Column.Get()))
+							{
+								Matches |= (uint64)1 << ColumnIndex;
+								bContains = true;
+							}
+						}
+						else
+						{
+							if (Projection(AvailableColumns[AvailableColumnIndex]) == Column.Get())
+							{
+								Matches |= (uint64)1 << ColumnIndex;
+								bContains = true;
+							}
+						}
+					}
+				}
+				else
+				{
+					for (int32 AvailableColumnIndex = 0; AvailableColumnIndex < AvailableColumns.Num(); ++AvailableColumnIndex)
+					{
+						if (Projection(AvailableColumns[AvailableColumnIndex]) == Column.Get())
+						{
+							Matches |= (uint64)1 << ColumnIndex;
+							bContains = true;
+						}
+					}
+					//auto FindPredicate = ;
+					if ( AvailableColumns.FindByPredicate([&Column, &Projection](const AvailableColumnType& Entry) { return Projection(Entry) == Column.Get(); }) != nullptr)
+					{
+						Matches |= (uint64)1 << ColumnIndex;
+						bContains = true;
+					}
+				}
+				return bContains;
+			});
+
+		return Result;
+	}
+	
 	bool FConditions::Verify(TConstArrayView<FColumnBase> AvailableColumns) const
 	{
 		checkf(bIsCompiled, TEXT("Query Conditions must call Compile() before you can use them"));
-		
-		return VerifyBootstrap(
-			[&AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-			{
-				for (const FColumnBase& Target : AvailableColumns)
+
+		bool Result;
+		if (!UsesDynamicTemplates())
+		{
+			Result = VerifyBootstrap(
+				[&AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
 				{
-					if (Target.TypeInfo == Column)
+					for (const FColumnBase& Target : AvailableColumns)
 					{
-						return true;
+						if (Target.TypeInfo == Column)
+						{
+							return true;
+						}
 					}
-				}
-		return false;
-			});
+					return false;
+				});
+		}
+		else
+		{
+			uint64 Matches = 0;
+			Result = VerifyWithDynamicColumn(AvailableColumns, Matches, [](const FColumnBase& Column) { return Column.TypeInfo; });
+		}
+		
+		return Result;
 	}
 
 	bool FConditions::Verify(TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns, TConstArrayView<FColumnBase> AvailableColumns,
@@ -107,34 +192,42 @@ namespace UE::Editor::DataStorage::Queries
 		checkf(bIsCompiled, TEXT("Query Conditions must call Compile() before you can use them"));
 		
 		uint64 Matches = 0;
-		bool Result = AvailableColumnsAreSorted
-			? VerifyBootstrap(
-				[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-				{
-					auto Projection = [](const FColumnBase& ColumnBase)
+		bool Result;
+		if (!UsesDynamicTemplates())
+		{
+			Result = AvailableColumnsAreSorted
+				? VerifyBootstrap(
+					[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
 					{
-						return ColumnBase.TypeInfo.Get();
-					};
-					if (Algo::BinarySearchBy(AvailableColumns, Column.Get(), Projection) != INDEX_NONE)
-					{
-						Matches |= (uint64)1 << ColumnIndex;
-						return true;
-					}
-					return false;
-				})
-			: VerifyBootstrap(
-				[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-				{
-					for (const FColumnBase& Target : AvailableColumns)
-					{
-						if (Target.TypeInfo == Column)
+						auto Projection = [](const FColumnBase& ColumnBase)
+						{
+							return ColumnBase.TypeInfo.Get();
+						};
+						if (Algo::BinarySearchBy(AvailableColumns, Column.Get(), Projection) != INDEX_NONE)
 						{
 							Matches |= (uint64)1 << ColumnIndex;
 							return true;
 						}
-					}
-					return false;
-				});
+						return false;
+					})
+				: VerifyBootstrap(
+					[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
+					{
+						for (const FColumnBase& Target : AvailableColumns)
+						{
+							if (Target.TypeInfo == Column)
+							{
+								Matches |= (uint64)1 << ColumnIndex;
+								return true;
+							}
+						}
+						return false;
+					});
+		}
+		else
+		{
+			Result = VerifyWithDynamicColumn(AvailableColumns, Matches, [](const FColumnBase& ColumnBase) { return ColumnBase.TypeInfo; });
+		}
 		if (Result)
 		{
 			ConvertColumnBitToArray(MatchedColumns, Matches);
@@ -146,22 +239,32 @@ namespace UE::Editor::DataStorage::Queries
 		bool AvailableColumnsAreSorted) const
 	{
 		checkf(bIsCompiled, TEXT("Query Conditions must call Compile() before you can use them"));
-		
-		return AvailableColumnsAreSorted
-			? VerifyBootstrap(
-				[&AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-				{
-					auto Projection = [](TWeakObjectPtr<const UScriptStruct> ColumnBase)
+
+		bool Result;
+		if (!UsesDynamicTemplates())
+		{
+			Result = AvailableColumnsAreSorted
+				? VerifyBootstrap(
+					[&AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
 					{
-						return ColumnBase.Get();
-					};
-					return Algo::BinarySearchBy(AvailableColumns, Column.Get(), Projection) != INDEX_NONE;
-				})
-			: VerifyBootstrap(
-				[&AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-				{
-					return AvailableColumns.Find(Column) != INDEX_NONE;
-				});
+						auto Projection = [](TWeakObjectPtr<const UScriptStruct> ColumnBase)
+						{
+							return ColumnBase.Get();
+						};
+						return Algo::BinarySearchBy(AvailableColumns, Column.Get(), Projection) != INDEX_NONE;
+					})
+				: VerifyBootstrap(
+					[&AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
+					{
+						return AvailableColumns.Find(Column) != INDEX_NONE;
+					});
+		}
+		else
+		{
+			uint64 Matches = 0;
+			Result = VerifyWithDynamicColumn(AvailableColumns, Matches, [](TWeakObjectPtr<const UScriptStruct> ColumnType) { return ColumnType; });
+		}
+		return Result;
 	}
 
 	bool FConditions::Verify(TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns,
@@ -173,26 +276,39 @@ namespace UE::Editor::DataStorage::Queries
 		checkf(bIsCompiled, TEXT("Query Conditions must call Compile() before you can use them"));
 		
 		uint64 Matches = 0;
-		bool Result = AvailableColumnsAreSorted
-			? VerifyBootstrap(
-				[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-				{
-					auto Projection = [](TWeakObjectPtr<const UScriptStruct> ColumnBase)
+		bool Result;
+		if (!UsesDynamicTemplates())
+		{
+			Result = AvailableColumnsAreSorted
+				? VerifyBootstrap(
+					[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
 					{
-						return ColumnBase.Get();
-					};
-					if (Algo::BinarySearchBy(AvailableColumns, Column.Get(), Projection) != INDEX_NONE)
+						auto Projection = [](TWeakObjectPtr<const UScriptStruct> ColumnBase)
+						{
+							return ColumnBase.Get();
+						};
+						if (Algo::BinarySearchBy(AvailableColumns, Column.Get(), Projection) != INDEX_NONE)
+						{
+							Matches |= (uint64)1 << ColumnIndex;
+							return true;
+						}
+						return false;
+					})
+				: VerifyBootstrap(
+					[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
 					{
-						Matches |= (uint64)1 << ColumnIndex;
-						return true;
-					}
-					return false;
-				})
-			: VerifyBootstrap(
-				[&Matches, &AvailableColumns](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> Column)
-				{
-					return AvailableColumns.Find(Column) != INDEX_NONE;
-				});
+						if ( AvailableColumns.Find(Column) != INDEX_NONE)
+						{
+							Matches |= (uint64)1 << ColumnIndex;
+							return true;
+						}
+						return false;
+					});
+		}
+		else
+		{
+			Result = VerifyWithDynamicColumn(AvailableColumns, Matches, [](TWeakObjectPtr<const UScriptStruct> ColumnType) { return ColumnType; });
+		}
 		if (Result)
 		{
 			ConvertColumnBitToArray(MatchedColumns, Matches);
@@ -253,6 +369,8 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			return *this;
 		}
+		
+		ColumnFlags.SetNumZeroed(ColumnCount);
 
 		// Resolve all dynamic columns by generating their UScriptStruct
 		for (uint8_t ColumnIndex = 0; ColumnIndex < ColumnCount; ++ColumnIndex)
@@ -267,6 +385,16 @@ namespace UE::Editor::DataStorage::Queries
 						});
 				
 				Columns[ColumnIndex] = ResolvedDynamicColumn;
+			}
+			else
+			{
+#if WITH_EDITORONLY_DATA
+				bool bIsDynamicTemplate = Columns[ColumnIndex]->FindMetaData(NAME_DynamicTemplateMetadata) != nullptr;
+				if (bIsDynamicTemplate)
+				{
+					ColumnFlags[ColumnIndex] |= EColumnFlags::DynamicColumnTemplate;
+				}
+#endif
 			}
 		}
 
@@ -447,6 +575,18 @@ namespace UE::Editor::DataStorage::Queries
 		return Result;
 	}
 
+	bool FConditions::UsesDynamicTemplates() const
+	{
+		for (EColumnFlags Flags : ColumnFlags)
+		{
+			if((Flags & EColumnFlags::DynamicColumnTemplate) == EColumnFlags::DynamicColumnTemplate)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void FConditions::AppendQuery(FConditions& Target, const FConditions& Source)
 	{
 		checkf(Target.ColumnCount + Source.ColumnCount < MaxColumnCount, TEXT("Too many columns in the query."));
@@ -553,4 +693,6 @@ namespace UE::Editor::DataStorage::Queries
 		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeClose;
 		return Result;
 	}
+
+	ENUM_CLASS_FLAGS(FConditions::EColumnFlags)
 } // namespace UE::Editor::DataStorage::Queries

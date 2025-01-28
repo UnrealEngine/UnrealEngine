@@ -10,11 +10,13 @@ namespace UE::Editor::DataStorage
 		: DataStorage(InDataStorage)
 		, DirectDeferredCommands(*this)
 		, IndexTable(InDataStorage)
+		, Queries(DynamicColumnGenerator)
 		, MementoSystem(InDataStorage)
 		, ValueTagManager(DynamicColumnGenerator)
 		, MassEntityManager(InMassEntityManager)
 		, MassPhaseManager(InMassPhaseManager)
 	{
+		DynamicColumnGenerator.SetQueryStore(Queries);
 	}
 
 	Legacy::FCommandBuffer& FEnvironment::GetDirectDeferredCommands()
@@ -94,7 +96,7 @@ namespace UE::Editor::DataStorage
 
 	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier)
 	{
-		return DynamicColumnGenerator.FindColumn(Template, Identifier);
+		return DynamicColumnGenerator.FindByTemplateId(Template, Identifier);
 	}
 
 	const UScriptStruct* FEnvironment::GenerateDynamicColumn(const UScriptStruct& Template, const FName& Identifier)

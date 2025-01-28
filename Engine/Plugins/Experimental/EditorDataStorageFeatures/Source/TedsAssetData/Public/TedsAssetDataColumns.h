@@ -175,7 +175,7 @@ struct FItemTextAttributeColumn_Experimental : public FItemAttributeBaseColumn_E
 	FText Value;
 };
 
-USTRUCT()
+USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FItemStringAttributeColumn_Experimental : public FItemAttributeBaseColumn_Experimental
 {
 	GENERATED_BODY()

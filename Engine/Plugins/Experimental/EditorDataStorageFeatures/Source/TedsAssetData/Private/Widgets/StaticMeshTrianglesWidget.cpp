@@ -27,6 +27,6 @@ TSharedPtr<SWidget> FStaticMeshTrianglesWidgetConstructor::CreateWidget(IEditorD
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
 	
 	return SNew(STextBlock)
-			.Text(Binder.BindText(&FItemStringAttributeColumn_Experimental::Value, FName("Triangles")));
+			.Text(Binder.BindText(FName("Triangles"), &FItemStringAttributeColumn_Experimental::Value));
 			
 }

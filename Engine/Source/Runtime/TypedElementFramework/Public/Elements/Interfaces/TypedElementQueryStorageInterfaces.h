@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage
 
 	using SubqueryCallback = TFunction<void(const FQueryDescription&, ISubqueryContext&)>;
 	using SubqueryCallbackRef = TFunctionRef<void(const FQueryDescription&, ISubqueryContext&)>;
-
+	
 	/**
 	 * Base interface for any contexts provided to query callbacks.
 	 */
@@ -40,16 +40,16 @@ namespace UE::Editor::DataStorage
 		/** Return the address of a immutable column matching the requested type or a nullptr if not found. */
 		virtual const void* GetColumn(const UScriptStruct* ColumnType) const = 0;
 		/** Return the address of a immutable column matching the requested type or a nullptr if not found. */
-		template<typename Column>
+		template<TDataColumnType Column>
 		const Column* GetColumn() const;
-		template<TDataColumnType TemplateType>
+		template<TDynamicColumnTemplate TemplateType>
 		const TemplateType* GetColumn(const FName& Identifier) const;
 		/** Return the address of a mutable column matching the requested type or a nullptr if not found. */
 		virtual void* GetMutableColumn(const UScriptStruct* ColumnType) = 0;
 		/** Return the address of a mutable column matching the requested type or a nullptr if not found. */
 		template<typename Column>
 		Column* GetMutableColumn();
-		template<TDataColumnType TemplateType>
+		template<TDynamicColumnTemplate TemplateType>
 		TemplateType* GetMutableColumn(const FName& Identifier);
 
 		/**
@@ -92,7 +92,7 @@ namespace UE::Editor::DataStorage
 		template<typename Column>
 		bool HasColumn(RowHandle Row) const;
 
-		template<TColumnType DynamicColumnTemplate>
+		template<TDynamicColumnTemplate DynamicColumnTemplate>
 		bool HasColumn(RowHandle Row, const FName& Identifier) const;
 
 		/**
@@ -100,7 +100,7 @@ namespace UE::Editor::DataStorage
 		 * @return The UScriptStruct for a previously created Dynamic Column.  If no column exists, then nullptr
 		 */
 		virtual const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const = 0;
-		template<TColumnType TemplateType>
+		template<TDynamicColumnTemplate TemplateType>
 		const UScriptStruct* FindDynamicColumnType(const FName& Identifier) const;
 	};
 
@@ -400,13 +400,13 @@ namespace UE::Editor::DataStorage
 	// ICommonQueryContext
 	//
 
-	template<typename Column>
+	template<TDataColumnType Column>
 	const Column* ICommonQueryContext::GetColumn() const
 	{
 		return reinterpret_cast<const Column*>(GetColumn(Column::StaticStruct()));
 	}
 
-	template <TDataColumnType TemplateType>
+	template <TDynamicColumnTemplate TemplateType>
 	const TemplateType* ICommonQueryContext::GetColumn(const FName& Identifier) const
 	{
 		const UScriptStruct* DynamicColumnType = FindDynamicColumnType<TemplateType>(Identifier);
@@ -419,7 +419,7 @@ namespace UE::Editor::DataStorage
 		return reinterpret_cast<Column*>(GetMutableColumn(Column::StaticStruct()));
 	}
 
-	template <TDataColumnType TemplateType>
+	template <TDynamicColumnTemplate TemplateType>
 	TemplateType* ICommonQueryContext::GetMutableColumn(const FName& Identifier)
 	{
 		const UScriptStruct* DynamicColumnType = FindDynamicColumnType<TemplateType>(Identifier);
@@ -438,7 +438,7 @@ namespace UE::Editor::DataStorage
 		return HasColumn(Row, Column::StaticStruct());
 	}
 
-	template <TColumnType DynamicColumnTemplate>
+	template <TDynamicColumnTemplate DynamicColumnTemplate>
 	bool ICommonQueryContext::HasColumn(RowHandle Row, const FName& Identifier) const
 	{
 		if (const UScriptStruct* DynamicColumnType = FindDynamicColumnType<DynamicColumnTemplate>(Identifier))
@@ -448,7 +448,7 @@ namespace UE::Editor::DataStorage
 		return false;
 	}
 
-	template <TColumnType TemplateType>
+	template <TDynamicColumnTemplate TemplateType>
 	const UScriptStruct* ICommonQueryContext::FindDynamicColumnType(const FName& Identifier) const
 	{
 		return FindDynamicColumnType(FDynamicColumnDescription

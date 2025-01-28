@@ -78,9 +78,9 @@ namespace UE::Editor::DataStorage
 		Legacy::FCommandBuffer DirectDeferredCommands;
 		FIndexTable IndexTable;
 		FScratchBuffer ScratchBuffer;
+		FDynamicColumnGenerator DynamicColumnGenerator;
 		FExtendedQueryStore Queries;
 		FMementoSystem MementoSystem;
-		FDynamicColumnGenerator DynamicColumnGenerator;
 		FValueTagManager ValueTagManager;
 
 		FMutex CommandQueueMutex;

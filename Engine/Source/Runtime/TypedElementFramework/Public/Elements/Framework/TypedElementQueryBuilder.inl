@@ -1138,7 +1138,7 @@ e.g. void(FCachedQueryContext<Subsystem1, const Subsystem2>& Context, RowHandle 
 		return *this;
 	}
 
-	template<TDataColumnType Target>
+	template<TDynamicColumnTemplate Target>
 	Select& Select::ReadOnly(const FName& Identifier)
 	{
 		ReadOnly(FDynamicColumnDescription
@@ -1156,7 +1156,7 @@ e.g. void(FCachedQueryContext<Subsystem1, const Subsystem2>& Context, RowHandle 
 		return *this;
 	}
 
-	template<TDataColumnType Target>
+	template<TDynamicColumnTemplate Target>
 	Select& Select::ReadWrite(const FName& Identifier)
 	{
 		ReadWrite(FDynamicColumnDescription
@@ -1166,7 +1166,6 @@ e.g. void(FCachedQueryContext<Subsystem1, const Subsystem2>& Context, RowHandle 
 			});
 		return *this;
 	}
-
 
 	//
 	// FSimpleQuery
@@ -1186,7 +1185,7 @@ e.g. void(FCachedQueryContext<Subsystem1, const Subsystem2>& Context, RowHandle 
 		return *this;
 	}
 
-	template <TColumnType DynamicColumnTemplate>
+	template <TDynamicColumnTemplate DynamicColumnTemplate>
 	FSimpleQuery& FSimpleQuery::Any(const FName& Identifier)
 	{
 		return Any(FDynamicColumnDescription
@@ -1215,7 +1214,7 @@ e.g. void(FCachedQueryContext<Subsystem1, const Subsystem2>& Context, RowHandle 
 		return All(FValueTag(Tag), Value);
 	}
 	
-	template <TColumnType DynamicColumnTemplate>
+	template <TDynamicColumnTemplate DynamicColumnTemplate>
 	FSimpleQuery& FSimpleQuery::None(const FName& Identifier)
 	{
 		return None(FDynamicColumnDescription
@@ -1225,7 +1224,7 @@ e.g. void(FCachedQueryContext<Subsystem1, const Subsystem2>& Context, RowHandle 
 			});
 	}
 
-	template <TColumnType DynamicColumnTemplate>
+	template <TDynamicColumnTemplate DynamicColumnTemplate>
 	FSimpleQuery& FSimpleQuery::All(const FName& Identifier)
 	{
 		return All(FDynamicColumnDescription

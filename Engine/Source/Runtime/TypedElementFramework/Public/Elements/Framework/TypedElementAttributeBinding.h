@@ -36,16 +36,28 @@ namespace UE::Editor::DataStorage
 		 * 
 		 * @param InVariable The data member inside a column to be bound
 		 * @param InDefaultValue The default value to be used when the column isn't present on a row
-		 * @param InIdentifier The identifier for this column if it is a dynamic column, NAME_None if it is not a dynamic column
-		 * @return A TAttribute bound to the row, column pair specified
 		 *
 		 * Example:
 		 * FAttributeBinder Binder(RowHandle);
 		 * TAttribute<FString> TestAttribute(Binder.BindData(&FTypedElementLabelColumn::Label))
 		 */
 		template <typename AttributeType, TDataColumnType ColumnType>
-		TAttribute<AttributeType> BindData(AttributeType ColumnType::* InVariable, const AttributeType& InDefaultValue = AttributeType(),
-			const FName& InIdentifier = NAME_None);
+		TAttribute<AttributeType> BindData(AttributeType ColumnType::* InVariable, const AttributeType& InDefaultValue = AttributeType());
+
+		/**
+		 * Bind a specific data member inside a TEDS column to an attribute of the same type as the data
+		 * 
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row
+		 * @param InIdentifier The identifier for this dynamic column
+		 * @return A TAttribute bound to the row, column pair specified
+		 *
+		 * Example:
+		 * FAttributeBinder Binder(RowHandle);
+		 * TAttribute<FString> TestAttribute(Binder.BindData(&FTypedElementLabelColumn::Label, FName(TEXT("Id"))))
+		 */
+		template <typename AttributeType, TDynamicColumnTemplate ColumnType>
+		TAttribute<AttributeType> BindData(const FName& InIdentifier, AttributeType ColumnType::* InVariable, const AttributeType& InDefaultValue = AttributeType());
 
 		/**
 		 * Bind a specific data member inside a TEDS column to an attribute of a different type than the data by providing a conversion function
@@ -67,7 +79,40 @@ namespace UE::Editor::DataStorage
 		 *                                 ));
 		 */
 		template <typename AttributeType, typename DataType, TDataColumnType ColumnType>
-		TAttribute<AttributeType> BindData(DataType ColumnType::* InVariable, TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue = DataType(), const FName& InIdentifier = NAME_None);
+		TAttribute<AttributeType> BindData(DataType ColumnType::* InVariable, TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue = DataType());
+
+		/**
+		 * Bind a specific data member inside a TEDS column to an attribute of a different type than the data by providing a conversion function
+		 * NOTE: the default value is not the actual attribute type but rather the data type in the column and it gets passed to the conversion function
+		 *
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		*  @param InIdentifier The identifier for this column if it is a dynamic column
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row
+		 * @return A TAttribute bound to the row, column pair specified
+		 *
+		 * Example:
+		 * UE::Editor::DataStorage::FAttributeBinder Binder(RowHandle);
+		 * TAttribute<FText> TestAttribute(Binder.BindData(&FTypedElementLabelColumn::Label),
+		 *                                 [](const FString& Data)
+		 *                                   {
+		 *                                      return FText::FromString(Data);
+		 *                                   }
+		 *                                 ));
+		 */
+		template <typename AttributeType, typename DataType, TDynamicColumnTemplate ColumnType>
+		TAttribute<AttributeType> BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue = DataType());
+
+		/**
+		 * Overload for the conversion binder to accept lambdas instead of TFunctions
+		 *
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row\
+		 */
+		template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
+			requires Private::AttributeBinderInvocable<FunctionType, DataType>
+		auto BindData(DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue = DataType());
 
 		/**
 		 * Overload for the conversion binder to accept lambdas instead of TFunctions
@@ -78,10 +123,9 @@ namespace UE::Editor::DataStorage
 		 * @param InIdentifier The identifier for this column if it is a dynamic column, NAME_None if it is not a dynamic column
 		 * @return A TAttribute bound to the row, column pair specified
 		 */
-		template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
+		template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
 			requires Private::AttributeBinderInvocable<FunctionType, DataType>
-		auto BindData(DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue = DataType(),
-			const FName& InIdentifier = NAME_None);
+		auto BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue = DataType());
 
 		/**
 		 * Bind a delegate inside a TEDS column to a SLATE_EVENT macro on a widget
@@ -90,8 +134,10 @@ namespace UE::Editor::DataStorage
 		 * @return A delegate that can be provided to an event on a slate widget
 		 */
 		template <typename InRetValType, typename... ParamTypes, TDataColumnType ColumnType>
-		TDelegate<InRetValType(ParamTypes...)> BindEvent(TDelegate<InRetValType(ParamTypes...)> ColumnType::* InVariable,
-			const FName& InIdentifier = NAME_None);
+		TDelegate<InRetValType(ParamTypes...)> BindEvent(TDelegate<InRetValType(ParamTypes...)> ColumnType::* InVariable);
+
+		template <typename InRetValType, typename... ParamTypes, TDynamicColumnTemplate ColumnType>
+		TDelegate<InRetValType(ParamTypes...)> BindEvent(const FName& InIdentifier, TDelegate<InRetValType(ParamTypes...)> ColumnType::* InVariable);
 
 		/**
 		 * Directly bind an FString member in a TEDS column to an FText attribute as a shortcut
@@ -100,7 +146,10 @@ namespace UE::Editor::DataStorage
 		 * @return A delegate that can be provided to a text widget in Slate (e.g STextBlock)
 		 */
 		template <TDataColumnType ColumnType>
-		TAttribute<FText> BindText(FString ColumnType::* InFStringVariable, const FName& InIdentifier = NAME_None);
+		TAttribute<FText> BindText(FString ColumnType::* InFStringVariable);
+		
+		template <TDynamicColumnTemplate ColumnType>
+		TAttribute<FText> BindText(const FName& InIdentifier, FString ColumnType::* InFStringVariable);
 
 		/**
 		 * Directly bind an FName member in a TEDS column to an FText attribute as a shortcut
@@ -109,7 +158,10 @@ namespace UE::Editor::DataStorage
 		 * @return A delegate that can be provided to a text widget in Slate (e.g STextBlock)
 		 */
 		template <TDataColumnType ColumnType>
-		TAttribute<FText> BindText(FName ColumnType::* InFNameVariable, const FName& InIdentifier = NAME_None);
+		TAttribute<FText> BindText(FName ColumnType::* InFNameVariable);
+		
+		template <TDynamicColumnTemplate ColumnType>
+		TAttribute<FText> BindText(const FName& InIdentifier, FName ColumnType::* InFNameVariable);
 
 		/**
 		 * Composite a FText attribute using a format string and named arguments bound to TEDS columns.

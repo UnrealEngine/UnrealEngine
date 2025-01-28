@@ -6,26 +6,44 @@
 #include "TypedElementDataStorageSharedColumn.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
 #include "Kismet2/ReloadUtilities.h"
+#include "Queries/TypedElementExtendedQueryStore.h"
+#include "UObject/MetaData.h"
 
 namespace UE::Editor::DataStorage
 {
+	void FDynamicColumnGenerator::SetQueryStore(FExtendedQueryStore& InQueryStore)
+	{
+		QueryStore = &InQueryStore;
+	}
+
 	FDynamicColumnGeneratorInfo FDynamicColumnGenerator::GenerateColumn(const UScriptStruct& Template, const FName& Identifier)
 	{
-		const FGeneratedColumnKey Key
+		const FTemplateIdKey Key
 		{
 			.Template = Template,
 			.Identifier = Identifier,
 		};
+
+		if (!ensureMsgf(!Identifier.IsNone(), TEXT("Identifier cannot be None")))
+		{
+			return FDynamicColumnGeneratorInfo
+			{
+				.Type = nullptr,
+				.Template = nullptr,
+				.bNewlyGenerated = false
+			};
+		}
 	
 		FDynamicColumnGeneratorInfo GeneratedColumnInfo;
 		UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
 		
 		{
-			const int32* GeneratedColumnIndex = GeneratedColumnLookup.Find(Key);
+			const int32* GeneratedColumnIndex = TemplateIdLookup.Find(Key);
 			if (GeneratedColumnIndex != nullptr)
 			{
 				const FGeneratedColumnRecord& GeneratedColumnRecord = GeneratedColumnData[*GeneratedColumnIndex];
 				GeneratedColumnInfo.Type = GeneratedColumnRecord.Type;
+				GeneratedColumnInfo.Template = GeneratedColumnRecord.Template;
 				GeneratedColumnInfo.bNewlyGenerated = false;
 				return GeneratedColumnInfo;
 			}		
@@ -34,18 +52,36 @@ namespace UE::Editor::DataStorage
 		auto IsValidType = [](const UScriptStruct& Template)
 		{
 			return
-				Template.IsChildOf(UE::Editor::DataStorage::FColumn::StaticStruct()) ||
-				Template.IsChildOf(UE::Editor::DataStorage::FTag::StaticStruct()) ||
+				Template.IsChildOf(FColumn::StaticStruct()) ||
+				Template.IsChildOf(FTag::StaticStruct()) ||
 				Template.IsChildOf(FTedsSharedColumn::StaticStruct());
 		};
-		if (!ensureMsgf(IsValidType(Template), TEXT("Template struct [%s] must derive from Column, Tag or SharedColumn"), *Template.GetName()))
+		auto HasTemplateMetadata = [](const UScriptStruct& Template)
+		{
+			return Template.FindMetaData(TEXT("EditorDataStorage_DynamicColumnTemplate")) != nullptr;
+		};
+		bool bCanUseTemplate = true;
+		if (!IsValidType(Template))
+		{
+			ensureAlwaysMsgf(false,  TEXT("Template struct [%s] must derive from Column, Tag or SharedColumn"), *Template.GetName());
+			bCanUseTemplate = false;
+		}
+		if (!HasTemplateMetadata(Template))
+		{
+			ensureAlwaysMsgf(false,  TEXT("Template struct [%s] must be declared with 'meta=(EditorDataStorage_DynamicColumnTemplate)'"), *Template.GetName());
+			bCanUseTemplate = false;
+		}
+		if (!bCanUseTemplate)
 		{
 			return FDynamicColumnGeneratorInfo
 			{
 				.Type = nullptr,
+				.Template = nullptr,
 				.bNewlyGenerated = false
 			};
 		}
+
+		TemplateTypeLookup.Add(&Template);
 	
 		{
 			checkf(Template.GetCppStructOps() != nullptr && Template.IsNative(), TEXT("Can only create column from native struct"));
@@ -56,7 +92,6 @@ namespace UE::Editor::DataStorage
 			ObjectNameBuilder.Append(Identifier.ToString());
 
 			const FName ObjectName = FName(ObjectNameBuilder);
-			const FTopLevelAssetPath AssetPath(GetTransientPackage()->GetFName(), ObjectName);
 			
 			UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(GetTransientPackage(), ObjectName);
 			// Ensure it is not garbage collected
@@ -69,28 +104,62 @@ namespace UE::Editor::DataStorage
 			
 			NewScriptStruct->Bind();
 			NewScriptStruct->PrepareCppStructOps();
-			NewScriptStruct->StaticLink(true);			
+			NewScriptStruct->StaticLink(true);
+			// Set metadata to indicate that this struct is derived from a dynamic template
+			// The value will contain the identifier
+			TStringBuilder<256> IdentifierStringBuilder;
+			Identifier.AppendString(IdentifierStringBuilder);
+			NewScriptStruct->GetPackage()->GetMetaData()->SetValue(NewScriptStruct, TEXT("EditorDataStorage_DerivedFromDynamicTemplate"), IdentifierStringBuilder.ToString());
 			const int32 Index = GeneratedColumnData.Emplace(FGeneratedColumnRecord
 			{
 				.Identifier = Identifier,
 				.Template = &Template,
-				.Type = NewScriptStruct,
-				.AssetPath = AssetPath
+				.Type = NewScriptStruct
 			});
 			
-			GeneratedColumnLookup.Add(Key, Index);
-						
+			TemplateIdLookup.Add(Key, Index);
+			GeneratedTypeLookup.Add(NewScriptStruct, Index);
+			
 			GeneratedColumnInfo.Type = NewScriptStruct;
+			GeneratedColumnInfo.Template = &Template;
 			GeneratedColumnInfo.bNewlyGenerated = true;
+
+			if (QueryStore)
+			{
+				QueryStore->NotifyNewDynamicColumn(GeneratedColumnInfo);
+			}
+			
 			return GeneratedColumnInfo;
 		}
 	}
-	
-	const UScriptStruct* FDynamicColumnGenerator::FindColumn(const UScriptStruct& Template, const FName& Identifier) const
+
+	void FDynamicColumnGenerator::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback)
+	{
+		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
+
+		for (const FGeneratedColumnRecord& Record : GeneratedColumnData)
+		{
+			if (Record.Type->IsChildOf(&Template))
+			{
+				FDynamicColumnGeneratorInfo Info;
+				Info.Template = &Template;
+				Info.Type = Record.Type;
+				Info.bNewlyGenerated = false;
+				Callback(Info);
+			}
+		}
+	}
+
+	bool FDynamicColumnGenerator::IsDynamicTemplate(const UScriptStruct& InCandidate) const
+	{
+		return TemplateTypeLookup.Find(&InCandidate) != nullptr;
+	}
+
+	const UScriptStruct* FDynamicColumnGenerator::FindByTemplateId(const UScriptStruct& Template, const FName& Identifier) const
 	{
 		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
 	
-		const int32* IndexPtr = GeneratedColumnLookup.Find(FGeneratedColumnKey{
+		const int32* IndexPtr = TemplateIdLookup.Find(FTemplateIdKey{
 			.Template = Template,
 			.Identifier = Identifier
 			});
@@ -100,7 +169,23 @@ namespace UE::Editor::DataStorage
 		}
 		return nullptr;
 	}
-	
+
+	bool FDynamicColumnGenerator::FindByGeneratedType(const UScriptStruct& GeneratedType, FDynamicColumnGeneratorInfo& Out) const
+	{
+		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
+
+		const int32* IndexPtr = GeneratedTypeLookup.Find(&GeneratedType);
+		if (IndexPtr)
+		{
+			const FGeneratedColumnRecord& Record = GeneratedColumnData[*IndexPtr];
+			Out.Type = Record.Type;
+			Out.Template = Record.Template;
+			Out.bNewlyGenerated = false;
+			return true;
+		}
+		return false;
+	}
+
 	FValueTagManager::FValueTagManager(FDynamicColumnGenerator& InColumnGenerator)
 		: ColumnGenerator(InColumnGenerator)
 	{

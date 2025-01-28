@@ -27,6 +27,7 @@ struct FTedsValueTagColumn : public FTedsSharedColumn
 
 namespace UE::Editor::DataStorage
 {
+	class FExtendedQueryStore;
 	using FValueTagColumn = FTedsValueTagColumn;
 
 	struct FDynamicColumnInfo
@@ -37,6 +38,7 @@ namespace UE::Editor::DataStorage
 	struct FDynamicColumnGeneratorInfo
 	{
 		const UScriptStruct* Type;
+		const UScriptStruct* Template;
 		bool bNewlyGenerated;
 	};
 
@@ -46,12 +48,20 @@ namespace UE::Editor::DataStorage
 	class FDynamicColumnGenerator
 	{
 	public:
+		void SetQueryStore(FExtendedQueryStore& InQueryStore);
+		
 		/**
 		 * Generates a dynamic TEDS column type based on a Template type (if it hasn't been generated before)
 		 */
 		FDynamicColumnGeneratorInfo GenerateColumn(const UScriptStruct& Template, const FName& Identifier);
 
-		const UScriptStruct* FindColumn(const UScriptStruct& Template, const FName& Identifier) const;
+		void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback);
+
+		bool IsDynamicTemplate(const UScriptStruct& InCandidate) const;
+		const UScriptStruct* FindByTemplateId(const UScriptStruct& Template, const FName& Identifier) const;
+		// Returns true if found, false otherwise.
+		// If found, Out will be populated
+		bool FindByGeneratedType(const UScriptStruct& GeneratedType, FDynamicColumnGeneratorInfo& Out) const;
 	private:
 
 		struct FGeneratedColumnRecord
@@ -59,20 +69,24 @@ namespace UE::Editor::DataStorage
 			FName Identifier;
 			const UScriptStruct* Template;
 			const UScriptStruct* Type;
-			FTopLevelAssetPath AssetPath;
 		};
 
-		struct FGeneratedColumnKey
+		struct FTemplateIdKey
 		{
 			const UScriptStruct& Template;
 			FName Identifier;
 
-			friend bool operator==(const FGeneratedColumnKey& Lhs, const FGeneratedColumnKey& Rhs)
+			friend bool operator==(const FTemplateIdKey& Lhs, const FTemplateIdKey& Rhs)
 			{
 				return Lhs.Identifier == Rhs.Identifier && &Lhs.Template == &Rhs.Template;
 			}
 
-			friend uint32 GetTypeHash(const FGeneratedColumnKey& Key)
+			friend bool operator!=(const FTemplateIdKey& Lhs, const FTemplateIdKey& Rhs)
+			{
+				return !operator==(Lhs, Rhs);
+			}
+
+			friend uint32 GetTypeHash(const FTemplateIdKey& Key)
 			{
 				return HashCombineFast(GetTypeHash(Key.Identifier), PointerHash(&Key.Template));
 			}
@@ -81,10 +95,17 @@ namespace UE::Editor::DataStorage
 		UE_MT_DECLARE_RW_ACCESS_DETECTOR(AccessDetector);
 
 		TArray<FGeneratedColumnRecord> GeneratedColumnData;
+
+		TSet<const UScriptStruct*> TemplateTypeLookup;
 		
-		// Looks up generated column index by the parameters used to generate it
+		// Looks up generated column index by template and ID used to generate it
 		// Used to de-duplicate
-		TMap<FGeneratedColumnKey, int32> GeneratedColumnLookup;
+		TMap<FTemplateIdKey, int32> TemplateIdLookup;
+
+		// Looks up generated column data by the generated column type
+		TMap<const UScriptStruct*, int32> GeneratedTypeLookup;
+
+		FExtendedQueryStore* QueryStore = nullptr;
 	};
 
 	class FValueTagManager

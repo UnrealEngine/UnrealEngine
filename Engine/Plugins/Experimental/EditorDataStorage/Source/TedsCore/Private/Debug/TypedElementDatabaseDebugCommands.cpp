@@ -502,30 +502,36 @@ static FAutoConsoleCommand CVarCountDynamicTagWithQuery(
 	}),
 	ECVF_Default);
 
+
+static TArray<UE::Editor::DataStorage::QueryHandle> DynamicColumnQueries;
 /**
  * Registers an activatable query which will run against rows that have the FTestDynamicTag::<Identifier> column
  */
 static FAutoConsoleCommand CVarRegisterListDynamicColumnQuery(
 	TEXT("TEDS.Debug.DynamicColumn.RegisterListDynamicColumnQuery"),
-	TEXT("Argument: Identifier ActivationGroup\n"),
+	TEXT("Argument: ActivationGroup [Identifier]\n"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 				
 		// Print column using query
-		if (Args.Num() != 2)
+		if (Args.Num() < 1 || Args.Num() > 2)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Identifier ActivationGroup"));
+			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. ActivationGroup [Identifer]"));
 			return;
 		}
 				
 		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-				
-		const FName Identifier(*Args[0]);
-		const FName ActivationGroup(*Args[1]);
+		
+		const FName ActivationGroup(*Args[0]);
+		FName Identifier;
+		if (Args.Num() == 2)
+		{
+			Identifier = *Args[1];
+		}
 
 		// Lists the rows processed that have 
-		DataStorage->RegisterQuery(
+		QueryHandle Handle = DataStorage->RegisterQuery(
 			Select(
 				TEXT("ProcessDynamicTagColumns"),
 				FProcessor(EQueryTickPhase::FrameEnd, DataStorage->GetQueryTickGroupName(EQueryTickGroups::Default))
@@ -535,14 +541,34 @@ static FAutoConsoleCommand CVarRegisterListDynamicColumnQuery(
 					auto RowView = MakeConstArrayView(Rows, Context.GetRowCount());
 					for (RowHandle Row : RowView)
 					{
-						UE_LOG(LogEditorDataStorage, Warning, TEXT("- '%llu'\n"), Row);
+						UE_LOG(LogEditorDataStorage, Log, TEXT("- '%llu'\n"), Row);
 					}
 				})
-			.Where()
-				.All<FTestDynamicTag>(Identifier)
+			.Where(TColumn<FTestDynamicTag>(Identifier))
 			.Compile());
 
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("Query registered for Dynamic Column FTestDynamicTag::%s with activation group '%s'"), *Identifier.ToString(), *ActivationGroup.ToString());
+		DynamicColumnQueries.Add(Handle);
+
+		UE_LOG(LogEditorDataStorage, Log, TEXT("Query registered for Dynamic Column FTestDynamicTag::%s with activation group '%s'"), *Identifier.ToString(), *ActivationGroup.ToString());
+	}),
+	ECVF_Default);
+
+/**
+ * Registers an activatable query which will run against rows that have the FTestDynamicTag::<Identifier> column
+ */
+static FAutoConsoleCommand CVarUnRegisterListDynamicColumnQueries(
+	TEXT("TEDS.Debug.DynamicColumn.UnregisterListDynamicColumnQueries"),
+	TEXT(""),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		IEditorDataStorageProvider* DataStorage = UE::Editor::DataStorage::GetMutableDataStorageFeature<IEditorDataStorageProvider>(UE::Editor::DataStorage::StorageFeatureName);
+
+		for (UE::Editor::DataStorage::QueryHandle& Handle : DynamicColumnQueries)
+		{
+			DataStorage->UnregisterQuery(Handle);
+		}
+		DynamicColumnQueries.Empty();
+		
 	}),
 	ECVF_Default);
 

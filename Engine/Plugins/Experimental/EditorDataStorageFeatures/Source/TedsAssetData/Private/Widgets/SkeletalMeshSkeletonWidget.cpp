@@ -54,11 +54,11 @@ TSharedPtr<SWidget> FSkeletalMeshSkeletonWidgetConstructor::CreateWidget(IEditor
 			.AutoWidth()
 			[
 				SNew(SHyperlink)
-				.Text(Binder.BindData(&FItemStringAttributeColumn_Experimental::Value, [](const FString& SkeletonPath)
+				.Text(Binder.BindData(FName("Skeleton"), &FItemStringAttributeColumn_Experimental::Value, [](const FString& SkeletonPath)
 				{
 					return FText::FromString(UE::SkeletalMeshSkeletonWidget::Private::GetAssetName(SkeletonPath));
-				}, FString(), FName("Skeleton")))
-				.ToolTipText(Binder.BindText(&FItemStringAttributeColumn_Experimental::Value, FName("Skeleton")))
+				}, FString()))
+				.ToolTipText(Binder.BindText(FName("Skeleton"), &FItemStringAttributeColumn_Experimental::Value))
 				.OnNavigate_Static(&UE::SkeletalMeshSkeletonWidget::Private::NavigateToAsset, DataStorage, TargetRow)
 				.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
 			];

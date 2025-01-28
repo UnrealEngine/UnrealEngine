@@ -16,6 +16,9 @@ class FOutputDevice;
 namespace UE::Editor::DataStorage
 {
 	class FEnvironment;
+	
+	class FDynamicColumnGenerator;
+	struct FDynamicColumnGeneratorInfo;
 
 	struct FExtendedQuery
 	{
@@ -37,7 +40,7 @@ namespace UE::Editor::DataStorage
 		}
 		
 	};
-
+	
 	/**
 	 * Storage and utilities for Typed Element queries after they've been processed by the Data Storage implementation.
 	 */
@@ -48,6 +51,8 @@ namespace UE::Editor::DataStorage
 	public:
 		using Handle = QueryStore::Handle;
 		using ListAliveEntriesConstCallback = QueryStore::ListAliveEntriesConstCallback;
+
+		explicit FExtendedQueryStore(FDynamicColumnGenerator& InDynamicColumnGenerator);
 
 		/**
 		 * @section Registration
@@ -146,6 +151,8 @@ namespace UE::Editor::DataStorage
 			IEditorDataStorageProvider::EQueryTickPhase Phase,
 			float DeltaTime);
 
+		void NotifyNewDynamicColumn(const FDynamicColumnGeneratorInfo& GeneratedColumnInfo);
+
 		void DebugPrintQueryCallbacks(FOutputDevice& Output) const;
 
 	private:
@@ -191,6 +198,7 @@ namespace UE::Editor::DataStorage
 
 		EMassFragmentAccess ConvertToNativeAccessType(IEditorDataStorageProvider::EQueryAccessType AccessType);
 		EMassFragmentPresence ConvertToNativePresenceType(IEditorDataStorageProvider::EQueryAccessType AccessType);
+		EMassFragmentPresence ConvertToNativePresenceType(FQueryDescription::EOperatorType OperatorType);
 
 		void RegisterPreambleQuery(IEditorDataStorageProvider::EQueryTickPhase Phase, Handle Query);
 		void RegisterPostambleQuery(IEditorDataStorageProvider::EQueryTickPhase Phase, Handle Query);
@@ -210,5 +218,6 @@ namespace UE::Editor::DataStorage
 		TArray<Handle> PhaseFinalizationQueries[MaxTickPhase];
 		TArray<Handle> PendingActivatables;
 		TArray<Handle> ActiveActivatables;
+		FDynamicColumnGenerator* DynamicColumnGenerator;
 	};
 } // namepsace UE::Editor::DataStorage

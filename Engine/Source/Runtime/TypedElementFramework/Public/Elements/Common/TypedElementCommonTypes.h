@@ -84,15 +84,19 @@ namespace UE
 		using ColumnListWithDataCallbackRef = TFunctionRef<void(void* Column, const UScriptStruct& ColumnType)>;
 		using ColumnCopyOrMoveCallback = void (*)(const UScriptStruct& ColumnType, void* Destination, void* Source);
 
-
-
+		template<typename T>
+		concept THasDynamicColumnTemplateSpecifier = std::is_empty_v<typename T::EditorDataStorage_DynamicColumnTemplate>;
+		
+		template<typename T>
+		concept TDynamicColumnTemplate = (UE::derived_from<T, FColumn> || UE::derived_from<T, FTag>) && THasDynamicColumnTemplateSpecifier<T>;
+		
 		// Template concepts to enforce type correctness.
 		template<typename T>
-		concept TDataColumnType = UE::derived_from<T, FColumn>;
+		concept TDataColumnType = UE::derived_from<T, FColumn> && !THasDynamicColumnTemplateSpecifier<T>;
 
 		template<typename T>
-		concept TTagColumnType = UE::derived_from<T, FTag>;
-
+		concept TTagColumnType = UE::derived_from<T, FTag> && !THasDynamicColumnTemplateSpecifier<T>;
+		
 		template<typename T>
 		concept TColumnType = TDataColumnType<T> || TTagColumnType<T>;
 
