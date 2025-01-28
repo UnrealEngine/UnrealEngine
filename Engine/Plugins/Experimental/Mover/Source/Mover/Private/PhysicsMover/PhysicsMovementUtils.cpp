@@ -47,6 +47,8 @@ void UPhysicsMovementUtils::FloorSweep_Internal(
 		ResponseParams.CollisionResponse.SetResponse(ECC_Destructible, ECR_Block);
 		ResponseParams.CollisionResponse.SetResponse(ECC_PhysicsBody, ECR_Block);
 
+		UpdatedPrimitive->InitSweepCollisionParams(QueryParams, ResponseParams);
+
 		TArray<FHitResult> Hits;
 
 		const float DeltaPosVertLength = DeltaPos.Dot(UpDir);
