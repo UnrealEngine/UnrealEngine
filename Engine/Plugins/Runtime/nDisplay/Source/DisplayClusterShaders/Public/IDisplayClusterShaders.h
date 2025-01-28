@@ -12,6 +12,7 @@
 class IDisplayClusterRender_MeshComponentProxy;
 class FDisplayClusterShaderParameters_ICVFX;
 class FDisplayClusterShaderParameters_Override;
+class IDisplayClusterShadersTextureUtils;
 
 class FSceneInterface;
 class FRDGBuilder;
@@ -151,4 +152,17 @@ public:
 	* @param Parameters   - Conversion parameters
 	*/
 	virtual void AddPQToLinearPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_MediaPQ& Parameters) const = 0;
+
+	/**
+	* Return new instance of the resource utils.
+	* 
+	* @param RHICmdList   - RHI API
+	*/
+	virtual TSharedRef<IDisplayClusterShadersTextureUtils> CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const = 0;
+
+	/**
+	* Return new instance of the resource utils.
+	* @param GraphBuilder - RDG builder
+	*/
+	virtual TSharedRef<IDisplayClusterShadersTextureUtils> CreateTextureUtils_RenderThread(FRDGBuilder& GraphBuilder) const = 0;
 };

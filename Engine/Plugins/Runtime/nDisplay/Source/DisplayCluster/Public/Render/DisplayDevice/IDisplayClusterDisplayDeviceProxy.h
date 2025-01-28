@@ -13,6 +13,8 @@
 class FDisplayClusterViewport_Context;
 class FRDGBuilder;
 class FSceneView;
+class IDisplayClusterShadersTextureUtils;
+struct FDisplayClusterShadersTextureUtilsSettings;
 struct FPostProcessMaterialInputs;
 struct FScreenPassTexture;
 
@@ -35,18 +37,15 @@ public:
 
 	/** Add render pass at the end of nDisplay pipeline.
 	 *
-	 * @param GraphBuilder      - RDG interface.
-	 * @param InViewportContext - DC viewport context.
-	 * @param InputTextureRHI   - Source texture.
-	 * @param InputRect         - Source rec.
-	 * @param OutputTextureRHI  - Destination texture.
-	 * @param OutputRect        - Destination rec.
+	 * @param InTextureUtilsSettings - A settings for render
+	 * @param InTextureUtils         - A container of resources for processing.
 	 *
 	 * @return - true if success.
 	 */
-	virtual bool AddFinalPass_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext,
-		FRHITexture* InputTextureRHI, const FIntRect& InputRect, FRHITexture* OutputTextureRHI, const FIntRect& OutputRect) const
-	{ return false; }
+	virtual bool AddFinalPass_RenderThread(const FDisplayClusterShadersTextureUtilsSettings& InTextureUtilsSettings, const TSharedRef<IDisplayClusterShadersTextureUtils, ESPMode::ThreadSafe>& InTextureUtils) const
+	{
+		return false;
+	}
 
 	/** Allow callback OnPostProcessPassAfterFXAA.  */
 	virtual bool ShouldUsePostProcessPassAfterFXAA() const
@@ -95,4 +94,22 @@ public:
 	 */
 	virtual FScreenPassTexture OnPostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 ContextNum)
 	{ return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder); }
+
+	/** Add render pass at the end of nDisplay pipeline.
+	 *
+	 * @param GraphBuilder      - RDG interface.
+	 * @param InViewportContext - DC viewport context.
+	 * @param InputTextureRHI   - Source texture.
+	 * @param InputRect         - Source rec.
+	 * @param OutputTextureRHI  - Destination texture.
+	 * @param OutputRect        - Destination rec.
+	 *
+	 * @return - true if success.
+	 */
+	UE_DEPRECATED(5.6, "This function has been deprecated. Please use 'AddFinalPass_RenderThread()'.")
+	virtual bool AddFinalPass_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext,
+		FRHITexture* InputTextureRHI, const FIntRect& InputRect, FRHITexture* OutputTextureRHI, const FIntRect& OutputRect) const
+	{
+		return false;
+	}
 };

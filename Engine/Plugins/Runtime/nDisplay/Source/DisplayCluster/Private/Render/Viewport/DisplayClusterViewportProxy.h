@@ -29,16 +29,6 @@ struct FScreenPassTexture;
 struct FSceneTextures;
 
 /**
- * Copy mode for texture channels.
- */
-enum class EDisplayClusterTextureCopyMode : uint8
-{
-	RGBA = 0,
-	RGB,
-	Alpha,
-};
-
-/**
  * OCIO is applied in different ways. It depends on the rendering workflow
  */
 enum class EDisplayClusterViewportOpenColorIOMode : uint8
@@ -134,6 +124,8 @@ public:
 		Contexts.Empty();
 		Contexts.Append(InContexts);
 	}
+
+	virtual FDisplayClusterColorEncoding GetResourceColorEncoding_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const override;
 
 	//  Return viewport scene proxy resources by type
 	virtual bool GetResources_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources) const override;
@@ -301,6 +293,9 @@ public:
 	/** Returns the OCIO rendering type for the given viewport. */
 	EDisplayClusterViewportOpenColorIOMode GetOpenColorIOMode() const;
 
+	/** Return shaders API. */
+	static class IDisplayClusterShaders& GetShadersAPI();
+
 private:
 	bool ImplGetResourcesWithRects_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>& OutResourceRects, const int32 InRecursionDepth) const;
 	bool ImplGetResources_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, const int32 InRecursionDepth) const;
@@ -321,51 +316,11 @@ private:
 	/** When a resource by type can be overridden from another viewport, true is returned. */
 	bool ShouldOverrideViewportResource(const EDisplayClusterViewportResourceType InResourceType) const;
 
-	/** Copy pixel channels between resources.
-	 *
-	 * @param GraphBuilder       - RDG interface
-	 * @param InCopyMode         - channels copy mode
-	 * @param InContextNum       - viewport context
-	 * @param InSrcTextureRef    - Input resource
-	 * @param InSrcRect          - Input resource rect
-	 * @param InDestResourceType - Dest viewport resource type
-	 *
-	 * @return - true, if success
-	 */
-	bool CopyResource_RenderThread(FRDGBuilder& GraphBuilder, const EDisplayClusterTextureCopyMode InCopyMode, const int32 InContextNum, FRDGTextureRef InSrcTextureRef, const FIntRect& InSrcRect, const EDisplayClusterViewportResourceType InDestResourceType);
-
-	/** Copy pixel channels between resources.
-	 *
-	 * @param GraphBuilder      - RDG interface
-	 * @param InCopyMode        - channels copy mode
-	 * @param InContextNum      - viewport context
-	 * @param InDestTextureRef  - Dest resource
-	 * @param InDestRect        - Dest resource rect
-	 *
-	 * @return - true, if success
-	 */
-	bool CopyResource_RenderThread(FRDGBuilder& GraphBuilder, const EDisplayClusterTextureCopyMode InCopyMode, const int32 InContextNum, const EDisplayClusterViewportResourceType InSrcResourceType, FRDGTextureRef InDestTextureRef, const FIntRect& InDestRect);
-
-	/** Copy pixel channels between resources.
-	 *
-	 * @param GraphBuilder       - RDG interface
-	 * @param InCopyMode         - channels copy mode
-	 * @param InContextNum       - viewport context
-	 * @param InSrcResourceType  - Input viewport resource type
-	 * @param InDestResourceType - Dest viewport resource type
-	 *
-	 * @return - true, if success
-	 */
-	bool CopyResource_RenderThread(FRDGBuilder& GraphBuilder, const EDisplayClusterTextureCopyMode InCopyMode, const int32 InContextNum, const EDisplayClusterViewportResourceType InSrcResourceType, const EDisplayClusterViewportResourceType InDestResourceType);
-
 	/** Return viewport used to render RTT (support ViewportOverride)
 	 *
 	 * @return - viewport proxy with valid render resources
 	 */
 	const FDisplayClusterViewportProxy& GetRenderingViewportProxy() const;
-
-	/** Apply OCIO to the image from the 'InSrcResourceType' and put the result image to the EDisplayClusterViewportResourceType::InputShaderResource. */
-	bool ApplyOCIO_RenderThread(FRHICommandListImmediate& RHICmdList, const FDisplayClusterViewportProxy& InSrcViewportProxy, const EDisplayClusterViewportResourceType InSrcResourceType) const;
 
 	/** Check if there is an RTT source (internal or external) in this viewport proxy. */
 	bool IsInputRenderTargetResourceExists() const;

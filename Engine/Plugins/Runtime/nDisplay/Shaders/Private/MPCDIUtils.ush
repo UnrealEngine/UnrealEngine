@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Public/Platform.ush"
-#include "/Engine/Private/GammaCorrectionCommon.ush"
-
+#include "DisplayClusterColorCorrection.ush"
 
 //VS Parameters
 float4 DrawRectanglePosScaleBias;

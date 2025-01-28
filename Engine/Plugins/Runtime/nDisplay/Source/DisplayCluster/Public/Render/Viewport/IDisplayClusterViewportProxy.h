@@ -13,6 +13,8 @@
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
 #include "Render/Viewport/IDisplayClusterViewportConfigurationProxy.h"
 
+#include "Misc/DisplayClusterColorEncoding.h"
+
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RHIResources.h"
@@ -53,6 +55,13 @@ public:
 
 	/** Return viewport proxy contexts data. */
 	virtual const TArray<FDisplayClusterViewport_Context>& GetContexts_RenderThread() const = 0;
+
+	/**
+	* Return color-encoding information for the resource
+	* 
+	* @param InResourceType   - (in) resource type (RTT, Shader, MIPS, etc)
+	*/
+	virtual FDisplayClusterColorEncoding GetResourceColorEncoding_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const = 0;
 
 	/** Get viewport resources by type
 	 *

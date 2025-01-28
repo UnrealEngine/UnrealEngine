@@ -116,6 +116,9 @@ public:
 	/** Should use linear gamma. */
 	bool ShouldUseLinearGamma() const;
 
+	/** Should use Holdout. */
+	bool ShouldUseHoldout() const;
+
 	/** true, if output frame RTTs is used. */
 	bool ShouldUseOutputFrameTargetableResources() const;
 

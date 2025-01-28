@@ -14,6 +14,7 @@
 #include "Shaders/DisplayClusterShadersPostprocess_OutputRemap.h"
 #include "Shaders/DisplayClusterShadersWarpblend_ICVFX.h"
 #include "Shaders/DisplayClusterShadersWarpblend_MPCDI.h"
+#include "DisplayClusterShadersTextureUtils.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IModuleInterface
@@ -74,5 +75,14 @@ void FDisplayClusterShadersModule::AddPQToLinearPass(FRDGBuilder& GraphBuilder, 
 	FDisplayClusterShadersMedia::AddPQToLinearPass(GraphBuilder, Parameters);
 }
 
-IMPLEMENT_MODULE(FDisplayClusterShadersModule, DisplayClusterShaders);
+TSharedRef<IDisplayClusterShadersTextureUtils> FDisplayClusterShadersModule::CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const
+{
+	return FDisplayClusterShadersTextureUtils::CreateTextureUtils_RenderThread(RHICmdList);
+}
 
+TSharedRef<IDisplayClusterShadersTextureUtils> FDisplayClusterShadersModule::CreateTextureUtils_RenderThread(FRDGBuilder& GraphBuilder) const
+{
+	return FDisplayClusterShadersTextureUtils::CreateTextureUtils_RenderThread(GraphBuilder);
+}
+
+IMPLEMENT_MODULE(FDisplayClusterShadersModule, DisplayClusterShaders);

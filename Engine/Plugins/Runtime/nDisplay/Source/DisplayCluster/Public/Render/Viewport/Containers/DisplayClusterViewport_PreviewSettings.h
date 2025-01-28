@@ -22,6 +22,9 @@ struct FDisplayClusterViewport_PreviewSettings
 	bool bPreviewInGameEnable = false;
 	bool bPreviewInGameRenderFrustum = false;
 
+	/** Enables the use of 'HoldoutComposite' plugin for the preview rendering. */
+	bool bPreviewEnableHoldoutComposite = true;
+
 	// Preview uses techvis mode for rendering
 	bool bEnablePreviewTechvis = false;
 

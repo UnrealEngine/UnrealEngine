@@ -2,6 +2,9 @@
 
 #include "Render/DisplayDevice/Proxy/DisplayClusterDisplayDeviceProxy_OpenColorIO.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Context.h"
+#include "Render/Viewport/DisplayClusterViewport_OpenColorIO.h"
+
+#include "IDisplayClusterShadersTextureUtils.h"
 
 #include "Shader.h"
 #include "SceneView.h"
@@ -10,50 +13,61 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Engine/TextureRenderTarget.h"
 
-namespace UE::DisplayCluster
-{
-	static inline float GetDisplayGamma(const FDisplayClusterViewport_Context& InViewportContext)
-	{
-		const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
-		const float EngineDisplayGamma = InViewportContext.RenderThreadData.EngineDisplayGamma;
-
-		// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.
-		// In the case when Both PostProcessing and ToneMapper are disabled we apply gamma manually. In every other case we apply inverse gamma before applying OCIO.
-		const float DisplayGamma = (InViewportContext.RenderThreadData.EngineShowFlags.Tonemapper == 0) || (InViewportContext.RenderThreadData.EngineShowFlags.PostProcessing == 0) ? DefaultDisplayGamma : DefaultDisplayGamma / EngineDisplayGamma;
-
-		return DisplayGamma;
-	}
-};
-
-FDisplayClusterDisplayDeviceProxy_OpenColorIO::FDisplayClusterDisplayDeviceProxy_OpenColorIO(FOpenColorIOColorConversionSettings& InColorConversionSettings)
-	: OCIOPassId(InColorConversionSettings.ToString())
-	, OCIOPassResources(FOpenColorIORendering::GetRenderPassResources(InColorConversionSettings, GMaxRHIFeatureLevel))
-{ }
-
 bool FDisplayClusterDisplayDeviceProxy_OpenColorIO::HasFinalPass_RenderThread() const
+	{
+	return true;
+	}
+
+bool FDisplayClusterDisplayDeviceProxy_OpenColorIO::AddFinalPass_RenderThread(
+	const FDisplayClusterShadersTextureUtilsSettings& InTextureUtilsSettings,
+	const TSharedRef<IDisplayClusterShadersTextureUtils, ESPMode::ThreadSafe>& InTextureUtils) const
 {
+	if (!OCIOPassResources.IsValid())
+{
+		// The OCIO shader is not ready at this point, use the default resolve method.
+		InTextureUtils->Resolve(InTextureUtilsSettings);
+
 	return true;
 }
 
-bool FDisplayClusterDisplayDeviceProxy_OpenColorIO::AddFinalPass_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext,
-	FRHITexture* InputTextureRHI, const FIntRect& InputRect, FRHITexture* OutputTextureRHI, const FIntRect& OutputRect) const
-{
-	FRDGTextureRef InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InputTextureRHI, TEXT("FDisplayClusterDisplayDeviceOCIOInputTexture")));
-	FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTextureRHI, TEXT("FDisplayClusterDisplayDeviceOCIORenderTargetTexture")));
+	// When requesting RDG from the TextureUtils API, it switches from RHI to RDG.
+	FRDGBuilder& GraphBuilder = InTextureUtils->GetOrCreateRDGBuilder();
 
-	FScreenPassRenderTarget Output = FScreenPassRenderTarget(OutputTexture, OutputRect, ERenderTargetLoadAction::EClear);
-	EOpenColorIOTransformAlpha TransformAlpha = EOpenColorIOTransformAlpha::None;
+	bool bFinalPassResult = false;
+	InTextureUtils->ForEachContextByPredicate([&](
+		const FDisplayClusterShadersTextureViewportContext& Input,
+		const FDisplayClusterShadersTextureViewportContext& Output)
+		{
+			// returns true if OCIO is applied.
+			bFinalPassResult = true;
 
-	FOpenColorIORendering::AddPass_RenderThread(
-		GraphBuilder,
-		FScreenPassViewInfo(),
-		GMaxRHIFeatureLevel,
-		FScreenPassTexture(InputTexture),
-		Output,
-		OCIOPassResources,
-		UE::DisplayCluster::GetDisplayGamma(InViewportContext),
-		TransformAlpha
-	);
+			// The OCIO output is in sRGB
+			FOpenColorIORendering::AddPass_RenderThread(
+				GraphBuilder,
+				FScreenPassViewInfo(),
+				GMaxRHIFeatureLevel,
+				Input.ToScreenPassTexture(),
+				FScreenPassRenderTarget(Output.ToScreenPassTexture(), ERenderTargetLoadAction::EClear),
+				OCIOPassResources,
+				FDisplayClusterViewport_OpenColorIO::GetGammaCorrection(Input.ColorEncoding),
+				FDisplayClusterViewport_OpenColorIO::GetTransformAlpha(Input.ColorEncoding)
+			);
 
-	return true;
+			// Convert to output color space if necessary.
+			if (Output.ColorEncoding.GetEqualEncoding() != EDisplayClusterColorEncoding::sRGB)
+			{
+				// Convert OutputTexture color encoding from sRGB to Linear(Holdout):
+				InTextureUtils->ResolveTextureContext(
+					// Customize the settings by requesting a temporary input texture cloned from the output texture.
+					{ InTextureUtilsSettings , EDisplayClusterShaderTextureUtilsFlags::UseOutputTextureAsInput },
+					// The input texture is empty, a temporary texture created from the output will be used instead.
+					// Holdout uses the Liner->sRGB transform at the end, so use sRGB as the input encoding here even if it's different.
+					{ {}, {EDisplayClusterColorEncoding::sRGB, Input.ColorEncoding.Premultiply } },
+					// The output texture already contains the OCIO result and will be used as input in this pass.
+					Output
+				);
+			}
+		});
+
+	return bFinalPassResult;
 }

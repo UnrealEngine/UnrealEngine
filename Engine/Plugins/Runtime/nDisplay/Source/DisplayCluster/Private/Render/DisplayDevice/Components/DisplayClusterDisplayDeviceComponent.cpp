@@ -60,7 +60,12 @@ void UDisplayClusterDisplayDeviceComponent::UpdateDisplayDeviceProxyImpl(IDispla
 
 	if (!DisplayDeviceProxy.IsValid())
 	{
-		// create a new proxy object for the current settings
-		DisplayDeviceProxy = MakeShared<FDisplayClusterDisplayDeviceProxy_OpenColorIO, ESPMode::ThreadSafe>(ColorConversionSettings);
+		// OCIO shaders may not be ready at the moment, so we should check for them before creating our own proxy.
+		FOpenColorIORenderPassResources OCIOPassResources = FOpenColorIORendering::GetRenderPassResources(ColorConversionSettings, GMaxRHIFeatureLevel);
+		if(OCIOPassResources.IsValid())
+		{
+			// Create a DisplayDevice proxy only when OCIO render pass resources are available for use.
+			DisplayDeviceProxy = MakeShared<FDisplayClusterDisplayDeviceProxy_OpenColorIO, ESPMode::ThreadSafe>(ColorConversionSettings.ToString(), OCIOPassResources);
+		}
 	}
 }

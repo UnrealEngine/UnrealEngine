@@ -4,12 +4,15 @@
 #include "Render/Viewport/DisplayClusterViewport.h"
 
 #include "Render/Viewport/Containers/DisplayClusterViewport_Context.h"
+#include "Misc/DisplayClusterColorEncoding.h"
 
 #include "OpenColorIOConfiguration.h"
 #include "OpenColorIOColorTransform.h"
 #include "OpenColorIODisplayManager.h"
 #include "OpenColorIODisplayExtension.h"
 #include "OpenColorIOShader.h"
+
+#include "IDisplayClusterShadersTextureUtils.h"
 
 #include "SceneView.h"
 #include "ScreenPass.h"
@@ -50,47 +53,99 @@ bool FDisplayClusterViewport_OpenColorIO::IsConversionSettingsEqual(const FOpenC
 	return ConversionSettings.ToString() == InConversionSettings.ToString();
 }
 
-float FDisplayClusterViewport_OpenColorIO::GetDisplayGamma(const FDisplayClusterViewport_Context& InViewportContext) const
+float FDisplayClusterViewport_OpenColorIO::GetGammaCorrection(const struct FDisplayClusterColorEncoding& InColorEncoding)
 {
-	const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
-	const float EngineDisplayGamma = InViewportContext.RenderThreadData.EngineDisplayGamma;
+	// Convert input to the sRGB: default DisplayGamma is 2.2 which corresponds to SRGB
+	const EDisplayClusterColorEncoding EqualEncoding = InColorEncoding.GetEqualEncoding();
+	switch (EqualEncoding)
+	{
+	case EDisplayClusterColorEncoding::Linear: // Linear -> DefaultGamma/sRGB
+		return UTextureRenderTarget::GetDefaultDisplayGamma();
 
-	// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.
-	// In the case when Both PostProcessing and ToneMapper are disabled we apply gamma manually. In every other case we apply inverse gamma before applying OCIO.
-	const float DisplayGamma = (InViewportContext.RenderThreadData.EngineShowFlags.Tonemapper == 0) || (InViewportContext.RenderThreadData.EngineShowFlags.PostProcessing == 0) ? DefaultDisplayGamma : DefaultDisplayGamma / EngineDisplayGamma;
+	case EDisplayClusterColorEncoding::Gamma: // CustomGamma -> DefaultGamma/sRGB
+		return UTextureRenderTarget::GetDefaultDisplayGamma() / InColorEncoding.GammaValue;
 
-	return DisplayGamma;
+	case EDisplayClusterColorEncoding::sRGB: // DefaultGamma/sRGB
+		return 1.f;
+
+	default:
+		break;
 }
 
-bool FDisplayClusterViewport_OpenColorIO::AddPass_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext,
-	FRHITexture* InputTextureRHI, const FIntRect& InputRect, FRHITexture* OutputTextureRHI, const FIntRect& OutputRect, bool bUnpremultiply, bool bInvertAlpha) const
-{
-	FRDGTextureRef InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InputTextureRHI, TEXT("nDisplayOCIOInputTexture")));
-	FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputTextureRHI, TEXT("nDisplayOCIORenderTargetTexture")));
+	// Unsupported input encoding, but we'll return 1 anyway, meaning we'll use the input as is.	
+	return 1.f;
+}
 
-	FScreenPassRenderTarget Output = FScreenPassRenderTarget(OutputTexture, OutputRect, ERenderTargetLoadAction::EClear);
-	EOpenColorIOTransformAlpha TransformAlpha = EOpenColorIOTransformAlpha::None;
-	if (bUnpremultiply)
+EOpenColorIOTransformAlpha FDisplayClusterViewport_OpenColorIO::GetTransformAlpha(const FDisplayClusterColorEncoding& InColorEncoding)
+{
+	// Unpremultiply while gamma conversion
+	switch (InColorEncoding.Premultiply)
 	{
-		TransformAlpha = bInvertAlpha ? EOpenColorIOTransformAlpha::InvertUnpremultiply : EOpenColorIOTransformAlpha::Unpremultiply;
+	case EDisplayClusterColorPremultiply::Premultiply:       return EOpenColorIOTransformAlpha::Unpremultiply;
+	case EDisplayClusterColorPremultiply::InvertPremultiply: return EOpenColorIOTransformAlpha::InvertUnpremultiply;
+	default:
+		break;
 	}
 
-	FOpenColorIORendering::AddPass_RenderThread(
-		GraphBuilder,
-		FScreenPassViewInfo(),
-		GMaxRHIFeatureLevel,
-		FScreenPassTexture(InputTexture),
-		Output,
-		CachedResourcesRenderThread,
-		GetDisplayGamma(InViewportContext),
-		TransformAlpha
-	);
+	return EOpenColorIOTransformAlpha::None;;
+}
+
+bool FDisplayClusterViewport_OpenColorIO::AddPass_RenderThread(
+	const FDisplayClusterShadersTextureUtilsSettings& InTextureUtilsSettings,
+	const TSharedRef<IDisplayClusterShadersTextureUtils>& InTextureUtils) const
+{
+	if (!CachedResourcesRenderThread.IsValid())
+{
+		// The OCIO shader is not ready at this point, use the default resolve method.
+		InTextureUtils->Resolve(InTextureUtilsSettings);
+
+		return true;
+	}
+
+	// When requesting RDG from the TextureUtils API, it switches from RHI to RDG.
+	FRDGBuilder& GraphBuilder = InTextureUtils->GetOrCreateRDGBuilder();
+
+	bool bFinalPassResult = false;
+	InTextureUtils->ForEachContextByPredicate([&](
+		const FDisplayClusterShadersTextureViewportContext& Input,
+		const FDisplayClusterShadersTextureViewportContext& Output)
+		{
+			// returns true if OCIO is applied.
+			bFinalPassResult = true;
+
+			// The OCIO output is in sRGB
+			FOpenColorIORendering::AddPass_RenderThread(
+				GraphBuilder,
+				FScreenPassViewInfo(),
+				GMaxRHIFeatureLevel,
+						Input.ToScreenPassTexture(),
+						FScreenPassRenderTarget(Output.ToScreenPassTexture(), ERenderTargetLoadAction::EClear),
+				CachedResourcesRenderThread,
+				GetGammaCorrection(Input.ColorEncoding),
+				GetTransformAlpha(Input.ColorEncoding)
+			);
+
+			// Convert OCIO output(sRGB) to output color space if necessary.
+			if (Output.ColorEncoding.GetEqualEncoding() != EDisplayClusterColorEncoding::sRGB)
+			{
+				// Convert OutputTexture color encoding from sRGB to Linear(Holdout):
+				InTextureUtils->ResolveTextureContext(
+					// Customize the settings by requesting a temporary input texture cloned from the output texture.
+					{ InTextureUtilsSettings , EDisplayClusterShaderTextureUtilsFlags::UseOutputTextureAsInput },
+					// The input texture is empty, a temporary texture created from the output will be used instead.
+					{ {}, {EDisplayClusterColorEncoding::Gamma, Input.ColorEncoding.Premultiply} },
+					// The output texture already contains the OCIO result and will be used as input in this pass.
+					Output
+				);
+			}
+		});
 
 	return true;
 }
 
 // This is a copy of FOpenColorIODisplayExtension::PostProcessPassAfterTonemap_RenderThread()
-FScreenPassTexture FDisplayClusterViewport_OpenColorIO::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
+FScreenPassTexture FDisplayClusterViewport_OpenColorIO::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterColorEncoding& InColorEncoding,
+	const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
 {
 	const FScreenPassTexture& SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, InOutInputs.GetInput(EPostProcessMaterialInput::SceneColor));
 	check(SceneColor.IsValid());
@@ -107,7 +162,8 @@ FScreenPassTexture FDisplayClusterViewport_OpenColorIO::PostProcessPassAfterTone
 		View,
 		SceneColor,
 		Output,
-		CachedResourcesRenderThread
+		CachedResourcesRenderThread,
+		GetTransformAlpha(InColorEncoding)
 	);
 
 	return MoveTemp(Output);

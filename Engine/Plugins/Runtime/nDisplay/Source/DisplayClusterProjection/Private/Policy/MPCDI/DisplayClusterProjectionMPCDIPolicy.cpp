@@ -419,6 +419,17 @@ void FDisplayClusterProjectionMPCDIPolicy::ApplyWarpBlend_RenderThread(FRHIComma
 			// cleanup camera list for render
 			ShaderICVFX.CleanupCamerasForRender();
 
+			// Convert Lightcards gamma from linear to the Outer viewport gamma
+			FDisplayClusterColorEncoding InputEncoding = InViewportProxy->GetResourceColorEncoding_RenderThread(EDisplayClusterViewportResourceType::InputShaderResource);
+			if (InputEncoding == EDisplayClusterColorEncoding::Linear)
+			{
+				ShaderICVFX.LightCardGamma = 1.0f;
+			}
+			else
+			{
+				ShaderICVFX.LightCardGamma = 2.2f;
+			}
+
 			// Initialize shader input data
 			FDisplayClusterShaderParameters_WarpBlend WarpBlendParameters;
 

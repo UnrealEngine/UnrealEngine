@@ -37,6 +37,21 @@ float3 ComposeOverlayColor(float4 InColor, float4 InOverlayColor)
 	return InOverlayColor.xyz + InColor.xyz * InOverlayColor.w;
 }
 
+/** Apply final gamma for LightCard color. */
+float4 GetFinalLightcardColor(float4 InColor)
+{
+    // Lightcard color is premultiplied. Unpremultiply before gamma correction.
+	float4 OutColor = InvertedUnpremultiply(InColor);
+
+	// Apply gamma conversion for unpremultiplied color
+	OutColor.rgb = DisplayGammaCorrection(OutColor.rgb, LightCardGamma);
+
+	// And finally premultiply it back
+	OutColor = InvertedPremultiply(InColor);
+	
+	return OutColor;
+}
+
 // Additive render pass with 2 overlays
 // a = in\out, b,c = ordered overlays (a + b + c)
 // c.xyz + (b.xyz + a.xyz * b.w)*c.w = a.xyz * (b.w *c.w) + b.xyz*c.w + c.xyz
@@ -48,36 +63,26 @@ float4 ComposeRenderPassTwoOverlays(float4 InOverlay1, float4 InOverlay2)
 ////////////////////////////////////////////////////////////////////////////////
 // LightCard
 ////////////////////////////////////////////////////////////////////////////////
-float4 NormalizeLightCardColor(float4 LightCardColorLin)
-{
-	return float4(pow(LightCardColorLin.xyz, LightCardGamma), LightCardColorLin.w);
-}
-
-float4 NormalizeLightCardColorInvAlpha(float4 LightCardColorLin)
-{
-	return float4(pow(LightCardColorLin.xyz, LightCardGamma), 1 - LightCardColorLin.w);
-}
-
 float4 GetLightCardUnderTextureColor(float2 InUV)
 {
-	return NormalizeLightCardColor(LightCardUnderTexture.Sample(LightCardUnderSampler, InUV));
+	return LightCardUnderTexture.Sample(LightCardUnderSampler, InUV);
 }
 
 float4 GetLightCardOverTextureColor(float2 InUV)
 {
-	return NormalizeLightCardColor(LightCardOverTexture.Sample(LightCardOverSampler, InUV));
+	return LightCardOverTexture.Sample(LightCardOverSampler, InUV);
 }
 
 float4 GetUVLightCardUnderTextureColor(float2 InUV)
 {
-	float4 UVLightCardUnderColor = NormalizeLightCardColorInvAlpha(UVLightCardUnderTexture.Sample(UVLightCardUnderSampler, InUV));
+	float4 UVLightCardUnderColor = UVLightCardUnderTexture.Sample(UVLightCardUnderSampler, InUV);
 	
 	if (LightCardMode & UVLIGHTCARD_MERGE)
 	{
 		// UVLIGHTCARD_MERGE - special rendering mode, for Outer viewports that are forced to render LightCards only in "over" or "under" mode.
 		// both UV lightcard textures are rendered under or over the inner frustum.
 
-		float4 UVLightCardOverColor= NormalizeLightCardColorInvAlpha(UVLightCardOverTexture.Sample(UVLightCardOverSampler, InUV));
+		float4 UVLightCardOverColor= UVLightCardOverTexture.Sample(UVLightCardOverSampler, InUV);
 
 		return ComposeRenderPassTwoOverlays(UVLightCardUnderColor, UVLightCardOverColor);
 	}
@@ -87,14 +92,14 @@ float4 GetUVLightCardUnderTextureColor(float2 InUV)
 
 float4 GetUVLightCardOverTextureColor(float2 InUV)
 {
-	float4 UVLightCardOverColor = NormalizeLightCardColorInvAlpha(UVLightCardOverTexture.Sample(UVLightCardOverSampler, InUV));
+	float4 UVLightCardOverColor = UVLightCardOverTexture.Sample(UVLightCardOverSampler, InUV);
 
 	if (LightCardMode & UVLIGHTCARD_MERGE)
 	{
 		// UVLIGHTCARD_MERGE - special rendering mode, for Outer viewports that are forced to render LightCards only in "over" or "under" mode.
 		// both UV lightcard textures are rendered under or over the inner frustum.
 
-		float4 UVLightCardUnderColor = NormalizeLightCardColorInvAlpha(UVLightCardUnderTexture.Sample(UVLightCardUnderSampler, InUV));
+		float4 UVLightCardUnderColor = UVLightCardUnderTexture.Sample(UVLightCardUnderSampler, InUV);
 
 		return ComposeRenderPassTwoOverlays(UVLightCardUnderColor, UVLightCardOverColor);
 	}
@@ -147,6 +152,9 @@ float3 ComposeLightCardUnderColor(float4 InColor, OutputVS IN, float2 OverlayUV)
 	{
 		float4 LightCardUnderColor = GetLightCardUnderColor(IN, OverlayUV);
 
+		// Convert final LC color from linear to the output color space
+		LightCardUnderColor = GetFinalLightcardColor(LightCardUnderColor);
+
 		return ComposeOverlayColor(InColor, LightCardUnderColor);
 	}
 	
@@ -158,6 +166,9 @@ float3 ComposeLightCardOverColor(float4 InColor, OutputVS IN, float2 OverlayUV)
 	if( LightCardMode & (LIGHTCARD_OVER | UVLIGHTCARD_OVER))
 	{
 		float4 LightCardOverColor = GetLightCardOverColor(IN, OverlayUV);
+
+		// Convert final LC color from linear to the output color space
+		LightCardOverColor = GetFinalLightcardColor(LightCardOverColor);
 
 		return ComposeOverlayColor(InColor, LightCardOverColor);
 	}
@@ -413,7 +424,7 @@ OutputPS IcvfxWarpPS(OutputVS IN)
 	#endif
 
 	
-	// Compose a “Under” lightcard, if used.
+	// Compose a "Under" lightcard, if used.
 	OutColor.xyz = ComposeLightCardUnderColor(OutColor, IN, OverlayUV);
 	
 	#if INNER_CAMERA
@@ -422,7 +433,7 @@ OutputPS IcvfxWarpPS(OutputVS IN)
 	#endif
 
 
-	// Compose a “Over” lightcard, if used.
+	// Compose a "Over" lightcard, if used.
 	OutColor.xyz = ComposeLightCardOverColor(OutColor,IN, OverlayUV);
 
 #else 
@@ -435,6 +446,9 @@ OutputPS IcvfxWarpPS(OutputVS IN)
 		if( LightCardMode & (LIGHTCARD_OVER | UVLIGHTCARD_OVER))
 		{
 			OutColor = GetLightCardOverColor(IN, OverlayUV);
+
+			// Convert final LC color from linear to the output color space
+			OutColor = GetFinalLightcardColor(OutColor);
 		}
 		else
 		{

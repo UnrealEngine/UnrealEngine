@@ -367,12 +367,6 @@ bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportRe
 	switch (InResourceType)
 	{
 	case EDisplayClusterViewportResource::AdditionalTargetableResources:
-		// PostRender Blur require additional RTT for shader
-		if (PostRenderSettings.PostprocessBlur.IsEnabled())
-		{
-			return true;
-		}
-
 		// Supoport projection policy additional resource
 		if (ProjectionPolicy.IsValid() && ProjectionPolicy->ShouldUseAdditionalTargetableResource(this))
 		{

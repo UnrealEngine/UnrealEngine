@@ -105,6 +105,16 @@ bool FDisplayClusterRenderFrameSettings::IsPostProcessDisabled() const
 	return false;
 }
 
+bool FDisplayClusterRenderFrameSettings::ShouldUseHoldout() const
+{
+	if (IsPreviewRendering())
+	{
+		return PreviewSettings.bPreviewEnableHoldoutComposite;
+	}
+
+	return false;
+}
+
 bool FDisplayClusterRenderFrameSettings::IsPreviewRendering() const
 {
 	if (RenderMode == EDisplayClusterRenderFrameMode::PreviewInScene

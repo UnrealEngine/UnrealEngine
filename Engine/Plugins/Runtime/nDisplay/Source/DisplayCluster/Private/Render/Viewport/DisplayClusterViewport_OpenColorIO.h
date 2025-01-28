@@ -17,6 +17,7 @@ class FSceneView;
 class FSceneViewFamily;
 struct FScreenPassTexture;
 struct FPostProcessMaterialInputs;
+struct FDisplayClusterColorEncoding;
 class FRDGBuilder;
 class FDisplayClusterViewport_Context;
 
@@ -43,20 +44,17 @@ public:
 
 	/** Add OCIO render pass.
 	 *
-	 * @param GraphBuilder      - RDG interface.
-	 * @param InViewportContext - DC viewport context.
-	 * @param InputTextureRHI   - Source texture.
-	 * @param InputRect         - Source rec.
-	 * @param OutputTextureRHI  - Destination texture.
-	 * @param OutputRect        - Destination rec.
+	 * @param TextureUtils   - resolving data
 	 *
 	 * @return - true if success.
 	 */
-	bool AddPass_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext,
-		FRHITexture* InputTextureRHI, const FIntRect& InputRect, FRHITexture* OutputTextureRHI, const FIntRect& OutputRect, bool bUnpremultiply, bool InvertedAlpha) const;
+	bool AddPass_RenderThread(
+		const struct FDisplayClusterShadersTextureUtilsSettings& InTextureUtilsSettings,
+		const TSharedRef<class IDisplayClusterShadersTextureUtils>& TextureUtils) const;
 
 	/* This is a copy of FOpenColorIODisplayExtension::PostProcessPassAfterTonemap_RenderThread() */
-	FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterViewport_Context& InViewportContext, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs);
+	FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FDisplayClusterColorEncoding& InColorEncoding,
+		const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs);
 
 	/** Compare two OCIO configurations.
 	 *
@@ -78,9 +76,11 @@ public:
 		return CachedResourcesRenderThread.IsValid();
 	}
 
-private:
-	/* returns the DisplayGamma of OCIO for the viewport context.*/
-	float GetDisplayGamma(const FDisplayClusterViewport_Context& InViewportContext) const;
+	/** Gets the gamma correction for the OCIO shader from the InColorEncoding parameter. */
+	static float GetGammaCorrection(const FDisplayClusterColorEncoding& InColorEncoding);
+
+	/** Gets transform alpha value from the InColorEncoding parameter. */
+	static EOpenColorIOTransformAlpha GetTransformAlpha(const FDisplayClusterColorEncoding& InColorEncoding);
 
 private:
 	/** Cached pass resources required to apply conversion for render thread. */
