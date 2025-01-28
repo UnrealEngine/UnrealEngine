@@ -142,6 +142,11 @@ namespace UE::DXGIUtilities
 		return InFormat;
 	}
 
+	inline DXGI_FORMAT GetPlatformTextureResourceFormat(EPixelFormat InPixelFormat, ETextureCreateFlags InFlags)
+	{
+		return GetPlatformTextureResourceFormat((DXGI_FORMAT)GPixelFormats[InPixelFormat].PlatformFormat, InFlags);
+	}
+
 	/** Find an appropriate DXGI format unordered access of the raw format. */
 	inline DXGI_FORMAT FindUnorderedAccessFormat(DXGI_FORMAT InFormat)
 	{

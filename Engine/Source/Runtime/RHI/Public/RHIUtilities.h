@@ -14,6 +14,14 @@
 #include "RHICommandList.h"
 #include "Tasks/Task.h"
 
+namespace UE::RHI
+{
+	static uint32 CalculateMipBlockCount(uint32 Extent, uint32 MipIndex, uint32 BlockSize)
+	{
+		return FMath::Max<uint32>(1, FMath::DivideAndRoundUp(Extent >> MipIndex, BlockSize));
+	}
+}
+
 static inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat Format)
 {
 	switch (Format)

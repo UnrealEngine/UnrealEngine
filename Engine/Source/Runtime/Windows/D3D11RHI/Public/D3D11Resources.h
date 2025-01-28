@@ -153,8 +153,8 @@ private:
 class FD3D11Texture final : public FRHITexture, public FD3D11ViewableResource
 {
 public:
-	D3D11RHI_API explicit FD3D11Texture(
-		const FRHITextureCreateDesc& InDesc,
+	FD3D11Texture(const FRHITextureCreateDesc& InDesc);
+	void FinalizeCreation(
 		ID3D11Resource* InResource,
 		ID3D11ShaderResourceView* InShaderResourceView,
 		int32 InRTVArraySize,
@@ -162,6 +162,19 @@ public:
 		TConstArrayView<TRefCountPtr<ID3D11RenderTargetView>> InRenderTargetViews,
 		TConstArrayView<TRefCountPtr<ID3D11DepthStencilView>> InDepthStencilViews
 	);
+
+	FD3D11Texture(
+		const FRHITextureCreateDesc& InDesc,
+		ID3D11Resource* InResource,
+		ID3D11ShaderResourceView* InShaderResourceView,
+		int32 InRTVArraySize,
+		bool bInCreatedRTVsPerSlice,
+		TConstArrayView<TRefCountPtr<ID3D11RenderTargetView>> InRenderTargetViews,
+		TConstArrayView<TRefCountPtr<ID3D11DepthStencilView>> InDepthStencilViews)
+		: FD3D11Texture(InDesc)
+	{
+		FinalizeCreation(InResource, InShaderResourceView, InRTVArraySize, bInCreatedRTVsPerSlice, InRenderTargetViews, InDepthStencilViews);
+	}
 
 	enum EAliasResourceParam { CreateAlias };
 	D3D11RHI_API explicit FD3D11Texture(FD3D11Texture const& Other, const FString& Name, EAliasResourceParam);
@@ -300,7 +313,7 @@ private:
 	/** A depth-stencil targetable view of the texture. */
 	TRefCountPtr<ID3D11DepthStencilView> DepthStencilViews[FExclusiveDepthStencil::MaxIndex];
 
-	int32 RTVArraySize;
+	int32 RTVArraySize = 0;
 
 	uint8 bCreatedRTVsPerSlice : 1;
 	uint8 bAlias : 1;
