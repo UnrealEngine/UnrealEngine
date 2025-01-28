@@ -76,7 +76,7 @@ void FRHITransition::Cleanup() const
 {
 	FRHITransition* Transition = const_cast<FRHITransition*>(this);
 	RHIReleaseTransition(Transition);
-	checkSlow(CreationInfoData == nullptr);
+	checkSlow((CreationInfoData == nullptr) || GRHIGlobals.NeedsAllPlanes);
 
 	// Explicit destruction of the transition.
 	Transition->~FRHITransition();
