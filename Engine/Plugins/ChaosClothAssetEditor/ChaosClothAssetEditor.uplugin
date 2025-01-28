@@ -45,6 +45,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ChaosCaching",
+			"Enabled": true
+		},
+		{
 			"Name": "ChaosClothAsset",
 			"Enabled": true
 		},
@@ -70,7 +74,9 @@
 			"Name": "USDImporter",
 			"Enabled": true,
 			"SupportedTargetPlatforms": [
-				"Win64", "Mac", "Linux"
+				"Win64",
+				"Mac",
+				"Linux"
 			]
 		}
 	]

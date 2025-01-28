@@ -18,6 +18,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 			new string[]
 			{
 				"Chaos",
+				"ChaosCaching",
 				"ChaosCloth",
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
