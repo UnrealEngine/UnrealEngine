@@ -272,6 +272,7 @@ FCounterAtomicInt		GCachePendingBytes(TEXT("Ias/CachePendingBytes"), TraceCounte
 FCounterAtomicInt		GCacheReadBytes(TEXT("Ias/CacheReadBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheRejectBytes(TEXT("Ias/CachePutRejectBytes"), TraceCounterDisplayHint_Memory);
 // http stats
+bool					GHttpDistributedEndpointResolved = false;
 FCounterInt				GHttpConnectCount(TEXT("Ias/HttpConnectCount"), TraceCounterDisplayHint_None);
 FCounterInt				GHttpDisconnectCount(TEXT("Ias/HttpDisconnectCount"), TraceCounterDisplayHint_None);
 FCounterInt				GHttpGetCount(TEXT("Ias/HttpGetCount"), TraceCounterDisplayHint_None);
@@ -549,6 +550,7 @@ void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttri
 	// not since with the current system we are unable to specify our own analytics payload.
 
 	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+		, TEXT("IasHttpDistributedEndpointResolved"), GHttpDistributedEndpointResolved
 		, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0 // Report if the system has ever actually managed to make a connection
 	);
 }
@@ -894,6 +896,11 @@ void FOnDemandIoBackendStats::OnCacheWriteBytes(uint64 WriteSize)
 void FOnDemandIoBackendStats::OnCacheSetMaxBytes(uint64 TotalSize)
 {
 	GCacheMaxBytes = TotalSize;
+}
+
+void FOnDemandIoBackendStats::OnHttpDistributedEndpointResolved()
+{
+	GHttpDistributedEndpointResolved = true;
 }
 
 void FOnDemandIoBackendStats::OnHttpConnected()

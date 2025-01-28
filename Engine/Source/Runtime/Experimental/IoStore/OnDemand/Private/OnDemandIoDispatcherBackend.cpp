@@ -1460,6 +1460,8 @@ bool FOnDemandIoBackend::ResolveDistributedEndpoint(const FDistributedEndpointUr
 		FDistributionEndpoints::EResult Result = Resolver.ResolveEndpoints(DistributedEndpointUrl.EndpointUrl, ServiceUrls, *DistributedEndpointEvent.Get());
 		if (Result == FDistributionEndpoints::EResult::Success)
 		{
+			Stats.OnHttpDistributedEndpointResolved();
+
 			FWriteScopeLock _(Lock);
 			AvailableEps.Urls.Reserve(AvailableEps.Urls.Num() + ServiceUrls.Num());
 
