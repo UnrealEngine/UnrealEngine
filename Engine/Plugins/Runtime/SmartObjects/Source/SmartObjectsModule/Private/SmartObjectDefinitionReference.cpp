@@ -123,7 +123,7 @@ void FSmartObjectDefinitionReference::ConditionallySyncParameters() const
 	{
 		FSmartObjectDefinitionReference* NonConstThis = const_cast<FSmartObjectDefinitionReference*>(this);
 		NonConstThis->SyncParameters();
-		UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Warning, TEXT("%hs: Parameters for '%s' stored in SmartObjectDefinitionReference were auto-fixed to be usable at runtime.")
+		UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Log, TEXT("%hs: Parameters for '%s' stored in SmartObjectDefinitionReference were auto-fixed to be usable at runtime.")
 			, __FUNCTION__, *GetNameSafe(SmartObjectDefinition));
 	}
 }
