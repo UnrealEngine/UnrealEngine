@@ -27,7 +27,6 @@ class FAsyncMessageBindingEndpoint final :
 public:
 
 	ASYNCMESSAGESYSTEM_API FAsyncMessageBindingEndpoint() = default;
-	ASYNCMESSAGESYSTEM_API virtual ~FAsyncMessageBindingEndpoint() = default;
 	
 	using FMessageCallbackFunc = TFunction<void(const FAsyncMessage&)>;
 	
