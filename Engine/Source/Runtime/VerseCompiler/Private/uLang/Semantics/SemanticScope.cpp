@@ -235,6 +235,19 @@ const CLogicalScope& CScope::GetLogicalScope() const
     }
 }
 
+uLang::CLogicalScope* CScope::GetEnclosingClassOrInterface()
+{
+    for (CScope* Scope = this; Scope; Scope = Scope->_Parent)
+    {
+        if (Scope->_Kind == EKind::Class || Scope->_Kind == EKind::Interface)
+        {
+            return static_cast<CLogicalScope*>(Scope);
+        }
+    }
+
+    return nullptr;
+}
+
 bool CScope::IsSameOrChildOf(const CScope* Other) const
 {
     for (const CScope* Scope = this; Scope; Scope = Scope->_Parent)
@@ -606,23 +619,6 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         return false;
     }
 
-    auto GetScopeClassOrInterface = [](const CScope* Scope) -> const CLogicalScope*
-    {
-        const CLogicalScope* CallingScope = nullptr;
-        const CScope* QueryingScope = Scope;
-        while (QueryingScope)
-        {
-            if (QueryingScope->GetKind() == Cases<CScope::EKind::Class, CScope::EKind::Interface>)
-            {
-                CallingScope = static_cast<const CLogicalScope*>(QueryingScope);
-                break;
-            }
-            QueryingScope = QueryingScope->GetParentScope();
-        }
-
-        return CallingScope;
-    };
-
     switch (DefinitionAccessLevel._Kind)
     {
     case SAccessLevel::EKind::Public:
@@ -650,7 +646,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     }
     case SAccessLevel::EKind::Protected:
     {
-        const CLogicalScope* ReferencingScope = GetScopeClassOrInterface(this);
+        const CLogicalScope* ReferencingScope = GetEnclosingClassOrInterface();
         if (ReferencingScope == nullptr)
         {
             return false;
@@ -679,7 +675,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     case SAccessLevel::EKind::Private:
     {
         // Must be in same class or interface
-        return GetScopeClassOrInterface(this) == &DefinitionScope;
+        return GetEnclosingClassOrInterface() == &DefinitionScope;
     }
     case SAccessLevel::EKind::EpicInternal:
     {
