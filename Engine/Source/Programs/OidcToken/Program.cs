@@ -137,7 +137,8 @@ namespace OidcToken
 					}
 					services.AddOptions<OidcTokenOptions>().Bind(serviceConfig).ValidateDataAnnotations();
 
-					services.AddSingleton<OidcTokenManager>();
+					services.AddSingleton<IOidcTokenManager, OidcTokenManager>();
+					services.AddSingleton<IOidcTokenClientFactory, OidcTokenClientFactory>();
 					services.AddSingleton<ITokenStore>(TokenStoreFactory.CreateTokenStore);
 
 					services.AddHostedService<TokenService>();

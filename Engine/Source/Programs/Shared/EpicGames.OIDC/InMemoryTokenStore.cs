@@ -8,12 +8,13 @@ namespace EpicGames.OIDC;
 /// <summary>
 /// An in-memory token store without encryption, intended for testing
 /// </summary>
-public sealed class InMemoryTokenStore : ITokenStore
+// ReSharper disable once ClassNeverInstantiated.Global
+public class InMemoryTokenStore : ITokenStore
 {
 	private readonly Dictionary<string, string> _providerToRefreshToken = new ();
 
 	/// <inheritdoc/>
-	public bool TryGetRefreshToken(string oidcProvider, out string refreshToken)
+	public virtual bool TryGetRefreshToken(string oidcProvider, out string refreshToken)
 	{
 		if (!_providerToRefreshToken.TryGetValue(oidcProvider, out string? result))
 		{
@@ -26,20 +27,28 @@ public sealed class InMemoryTokenStore : ITokenStore
 	}
 
 	/// <inheritdoc/>
-	public void AddRefreshToken(string providerIdentifier, string refreshToken)
+	public virtual void AddRefreshToken(string providerIdentifier, string refreshToken)
 	{
 		_providerToRefreshToken[providerIdentifier] = refreshToken;
 	}
 
 	/// <inheritdoc/>
-	public void Save()
+	public virtual void Save()
 	{
 		// No need - data exists only in-memory
 	}
 
-	/// <inheritdoc/>
+	protected virtual void Dispose(bool disposing)
+	{
+		if (disposing)
+		{
+			// no resources to release
+		}
+	}
+
 	public void Dispose()
 	{
+		Dispose(true);
 		GC.SuppressFinalize(this);
 	}
 }

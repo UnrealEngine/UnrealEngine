@@ -27,10 +27,10 @@ namespace OidcToken
 		private readonly ILogger<TokenService> Logger;
 		private readonly IHostApplicationLifetime AppLifetime;
 		private readonly IOptionsMonitor<TokenServiceOptions> Settings;
-		private readonly OidcTokenManager TokenManager;
+		private readonly IOidcTokenManager TokenManager;
 		private int? ExitCode;
 
-		public TokenService(ILogger<TokenService> logger, IHostApplicationLifetime appLifetime, IOptionsMonitor<TokenServiceOptions> settings, OidcTokenManager tokenManager)
+		public TokenService(ILogger<TokenService> logger, IHostApplicationLifetime appLifetime, IOptionsMonitor<TokenServiceOptions> settings, IOidcTokenManager tokenManager)
 		{
 			this.Logger = logger;
 			this.AppLifetime = appLifetime;
@@ -73,7 +73,7 @@ namespace OidcToken
 			return Task.CompletedTask;
 		}
 
-		private async Task Main()
+		public async Task Main()
 		{
 			string providerName = Settings.CurrentValue.Service;
 
@@ -227,7 +227,7 @@ namespace OidcToken
 	{
 	}
 
-	internal class TokenResultFile
+	public class TokenResultFile
 	{
 		public string Token { get; set; }
 		public DateTimeOffset ExpiresAt { get; set; }
@@ -239,8 +239,7 @@ namespace OidcToken
 		}
 	}
 
-
-	internal class TokenStatusFile
+	public class TokenStatusFile
 	{
 		public string Service { get; set; }
 

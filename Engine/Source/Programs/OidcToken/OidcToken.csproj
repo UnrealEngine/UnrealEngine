@@ -27,6 +27,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="OidcToken.Tests\**" />
+    <EmbeddedResource Remove="OidcToken.Tests\**" />
+    <None Remove="OidcToken.Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Shared\EpicGames.OIDC\EpicGames.OIDC.csproj" />
   </ItemGroup>
 

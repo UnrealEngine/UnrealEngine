@@ -62,7 +62,7 @@ namespace EpicGames.OIDC
 			}
 		}
 
-		public OidcTokenManager(IServiceProvider provider, IOptionsMonitor<OidcTokenOptions> settings, ITokenStore tokenStore, List<string>? allowedProviders = null)
+		public OidcTokenManager(IServiceProvider provider, IOptionsMonitor<OidcTokenOptions> settings, ITokenStore tokenStore, IOidcTokenClientFactory tokenClientFactory, List<string>? allowedProviders = null)
 			: this(tokenStore)
 		{
 			Dictionary<string, string> refreshTokens = new Dictionary<string, string>();
@@ -82,7 +82,7 @@ namespace EpicGames.OIDC
 					continue;
 				}
 
-				OidcTokenClient tokenClient = ActivatorUtilities.CreateInstance<OidcTokenClient>(provider, key, providerInfo, settings.CurrentValue.LoginTimeout);
+				OidcTokenClient tokenClient = tokenClientFactory.CreateTokenClient(key, providerInfo, settings.CurrentValue.LoginTimeout);
 
 				if (refreshTokens.TryGetValue(key, out string? refreshToken))
 				{
@@ -140,18 +140,9 @@ namespace EpicGames.OIDC
 		}
 
 		/// <inheritdoc/>
-		public async Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
-			OidcTokenClient tokenClient = _tokenClients[providerIdentifier];
-
-			OidcTokenInfo tokenInfo = await tokenClient.LoginAsync(cancellationToken);
-
-			if (!String.IsNullOrEmpty(tokenInfo.RefreshToken))
-			{
-				_tokenStore.AddRefreshToken(providerIdentifier, tokenInfo.RefreshToken);
-			}
-
-			return tokenInfo;
+			return _tokenClients[providerIdentifier].LoginAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -170,6 +161,19 @@ namespace EpicGames.OIDC
 		public OidcStatus GetStatusForProvider(string providerIdentifier)
 		{
 			return _tokenClients[providerIdentifier].GetStatus();
+		}
+	}
+
+	public interface IOidcTokenClientFactory
+	{
+		OidcTokenClient CreateTokenClient(string key, ProviderInfo providerInfo, TimeSpan loginTimeout);
+	}
+
+	public class OidcTokenClientFactory(IServiceProvider provider) : IOidcTokenClientFactory
+	{
+		public OidcTokenClient CreateTokenClient(string key, ProviderInfo providerInfo, TimeSpan loginTimeout)
+		{
+			return ActivatorUtilities.CreateInstance<OidcTokenClient>(provider, key, providerInfo, loginTimeout);
 		}
 	}
 
@@ -218,6 +222,116 @@ namespace EpicGames.OIDC
 		}
 	}
 
+	/// <summary>
+	/// Wrapper around HttpListener to make it possible to inject a mock and thus test the Oidc flow without starting a http server
+	/// </summary>
+	public class OidcHttpServer : IDisposable
+	{
+		public class OidcHttpRequest
+		{
+			public OidcHttpRequest(HttpListenerContext context)
+			{
+				HttpListenerRequest request = context.Request;
+				HasBody = request.HasEntityBody;
+				HttpMethod = request.HttpMethod;
+				RawUrl = request.RawUrl;
+				ContentType = request.ContentType;
+				Body = request.InputStream;
+				BodyEncoding = request.ContentEncoding;
+			}
+
+			public OidcHttpRequest(string rawUrl, string contentType, string httpMethod, Stream body, bool hasBody, Encoding bodyEncoding)
+			{
+				RawUrl = rawUrl;
+				ContentType = contentType;
+				HttpMethod = httpMethod;
+				Body = body;
+				HasBody = hasBody;
+				BodyEncoding = bodyEncoding;
+			}
+
+
+			public bool HasBody { get; init; }
+			public string HttpMethod { get; init; }
+			public string? RawUrl { get; init; }
+			public string? ContentType { get; init; }
+			public Stream Body { get; init;}
+			public Encoding BodyEncoding { get; init; }
+		}
+
+		public interface IOidcHttpResponse : IDisposable
+		{
+			public long ContentLength64 { get; set; }
+			public int StatusCode { get; set; }
+			public Stream OutputStream { get; }
+			public void Close()
+			{
+				Dispose();
+			}
+		}
+
+		// Implementation of a response writer for http listener
+		public class OidcHttpResponse(HttpListenerContext context) : IOidcHttpResponse
+		{
+			private readonly HttpListenerResponse _response = context.Response;
+
+			public long ContentLength64 { get => _response.ContentLength64; set => _response.ContentLength64 = value; }
+			public int StatusCode  { get => _response.StatusCode; set => _response.StatusCode = value; }
+			public Stream OutputStream => _response.OutputStream;
+
+			public void Close()
+			{
+				_response.Close();
+			}
+
+			public void Dispose()
+			{
+				((IDisposable)_response).Dispose();
+			}
+		}
+
+		// a response writer that does not actually use the response in any way, just buffering it internally
+		public class NullOidcHttpResponse(Stream outputStream) : IOidcHttpResponse
+		{
+			public void Dispose()
+			{
+				// nothing to dispose
+			}
+
+			public long ContentLength64 { get; set; }
+			public int StatusCode { get; set; }
+			public Stream OutputStream { get; } = outputStream;
+		}
+
+		private readonly HttpListener _http = new();
+
+		public virtual void Start()
+		{
+			_http.Start();
+		}
+
+		public virtual void Dispose()
+		{
+			((IDisposable)_http).Dispose();
+		}
+
+		public virtual void Stop()
+		{
+			_http.Stop();
+		}
+
+		public virtual void AddPrefixes(string prefix)
+		{
+			_http.Prefixes.Add(prefix);
+		}
+
+		public virtual async Task<(OidcHttpRequest, IOidcHttpResponse)> ProcessNextRequestAsync()
+		{
+			HttpListenerContext context = await _http.GetContextAsync();
+			return (new OidcHttpRequest(context), new OidcHttpResponse(context));
+		}
+	}
+	
 	public class OidcTokenClient
 	{
 		public string Name => _name;
@@ -238,6 +352,7 @@ namespace EpicGames.OIDC
 
 		private readonly List<Uri> _redirectUris;
 		private readonly string? _genericErrorInformation;
+		private readonly bool _useDiscoveryDocument;
 
 		public OidcTokenClient(string name, ProviderInfo providerInfo, TimeSpan loginTimeout, ITokenStore tokenStore, ILogger<OidcTokenClient>? logger = null)
 		{
@@ -262,6 +377,7 @@ namespace EpicGames.OIDC
 			_redirectUris = possibleRedirectUris;
 
 			_scopes = providerInfo.Scopes;
+			_useDiscoveryDocument = providerInfo.UseDiscoveryDocument;
 
 			_genericErrorInformation = providerInfo.GenericErrorInformation;
 			_tokenStore.TryGetRefreshToken(name, out _refreshToken);
@@ -278,29 +394,53 @@ namespace EpicGames.OIDC
 				FilterClaims = false,
 				RedirectUri = redirectUri.ToString(),
 				LoadProfile = _providerInfo.LoadClaimsFromUserProfile,
-				//Flow = OidcClientOptions.AuthenticationFlow.AuthorizationCode,
-				//ResponseMode = OidcClientOptions.AuthorizeResponseMode.Redirect
 			};
 
 			// we need to fetch the discovery document ourselves to support OIDC Authorities which have a subresource for it
-			// with Okta has for authorization servers for instance.
-			DiscoveryDocumentResponse discoveryDocument = await GetDiscoveryDocumentAsync(cancellationToken);
-			options.ProviderInformation = new ProviderInformation
-			{
-				IssuerName = discoveryDocument.Issuer,
-				KeySet = discoveryDocument.KeySet,
+			// which Okta has for authorization servers for instance.
 
-				AuthorizeEndpoint = discoveryDocument.AuthorizeEndpoint,
-				TokenEndpoint = discoveryDocument.TokenEndpoint,
-				EndSessionEndpoint = discoveryDocument.EndSessionEndpoint,
-				UserInfoEndpoint = discoveryDocument.UserInfoEndpoint,
-				TokenEndPointAuthenticationMethods = discoveryDocument.TokenEndpointAuthenticationMethodsSupported
-			};
+			if (_useDiscoveryDocument)
+			{
+				DiscoveryDocumentResponse discoveryDocument = await GetDiscoveryDocumentAsync(cancellationToken);
+				options.ProviderInformation = new ProviderInformation
+				{
+					IssuerName = discoveryDocument.Issuer,
+					KeySet = discoveryDocument.KeySet,
+
+					AuthorizeEndpoint = discoveryDocument.AuthorizeEndpoint,
+					TokenEndpoint = discoveryDocument.TokenEndpoint,
+					EndSessionEndpoint = discoveryDocument.EndSessionEndpoint,
+					UserInfoEndpoint = discoveryDocument.UserInfoEndpoint,
+					TokenEndPointAuthenticationMethods = discoveryDocument.TokenEndpointAuthenticationMethodsSupported
+				};
+			}
 
 			return options;
 		}
 
 		public async Task<OidcTokenInfo> LoginAsync(CancellationToken cancellationToken)
+		{
+			OidcTokenInfo tokenInfo = await DoLoginAsync(cancellationToken);
+
+   			if (String.IsNullOrEmpty(tokenInfo.RefreshToken))
+			{
+				throw new Exception("No refresh token was provided in response.");
+			}
+
+			_refreshToken = tokenInfo.RefreshToken;
+			_accessToken = tokenInfo.AccessToken;
+			_tokenExpiry = tokenInfo.TokenExpiry;
+
+			if (_refreshToken != null)
+			{
+				_tokenStore.AddRefreshToken(_name, _refreshToken);
+				_tokenStore.Save();
+			}
+
+			return tokenInfo;
+		}
+
+		public virtual async Task<OidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
 		{
 			// setup a local http server to listen for the result of the login
 			LoginResult? loginResult = null;
@@ -309,16 +449,16 @@ namespace EpicGames.OIDC
 				try
 				{
 #pragma warning disable CA2000 // Dispose objects before losing scope <-- FALSE POSITIVE?
-					using HttpListener http = new HttpListener();
+					using OidcHttpServer http = CreateHttpServer();
 #pragma warning restore CA2000 // Dispose objects before losing scope
 
 					// build the url the server should be hosted at
 					string prefix = $"{uri.Scheme}{Uri.SchemeDelimiter}{uri.Authority}/";
-					http.Prefixes.Add(prefix);
+					http.AddPrefixes(prefix);
 					http.Start();
 
 					OidcClientOptions options = await BuildClientOptionsAsync(uri, cancellationToken);
-					OidcClient oidcClient = new OidcClient(options);
+					OidcClient oidcClient = DoCreateOidcClient(options);
 					// generate the appropriate codes we need to login
 					AuthorizeState loginState = await oidcClient!.PrepareLoginAsync(cancellationToken: cancellationToken);
 
@@ -376,18 +516,6 @@ namespace EpicGames.OIDC
 				throw new LoginFailedException("Failed to login due to error: " + loginResult.Error, loginResult.ErrorDescription);
 			}
 
-   			if (String.IsNullOrEmpty(loginResult.RefreshToken))
-			{
-				throw new Exception("No refresh token was provided in response.");
-			}
-
-			_refreshToken = loginResult.RefreshToken;
-			_accessToken = loginResult.AccessToken;
-			_tokenExpiry = loginResult.AccessTokenExpiration;
-
-			_tokenStore.AddRefreshToken(_name, _refreshToken);
-			_tokenStore.Save();
-
 			return new OidcTokenInfo
 			{
 				RefreshToken = loginResult.RefreshToken,
@@ -396,11 +524,19 @@ namespace EpicGames.OIDC
 			};
 		}
 
-		private async Task<LoginResult> ProcessHttpRequestAsync(HttpListener http, AuthorizeState loginState, OidcClient oidcClient, CancellationToken cancellationToken)
+		public virtual OidcHttpServer CreateHttpServer()
 		{
-			LoginResult? loginResult = null;
+			return new OidcHttpServer();
+		}
+
+		public virtual OidcClient DoCreateOidcClient(OidcClientOptions options)
+		{
+			return new OidcClient(options);
+		}
+
+		private async Task<LoginResult> ProcessHttpRequestAsync(OidcHttpServer http, AuthorizeState loginState, OidcClient oidcClient, CancellationToken cancellationToken)
+		{
 			const int MaxAttempts = 5;
-			HttpListenerContext? context = null;
 			for (int i = 0; i < MaxAttempts; i++)
 			{
 				if (cancellationToken.IsCancellationRequested)
@@ -408,82 +544,76 @@ namespace EpicGames.OIDC
 					return new LoginResult("Login cancelled");
 				}
 
-				context = await http.GetContextAsync();
+				(OidcHttpServer.OidcHttpRequest request, OidcHttpServer.IOidcHttpResponse response) = await http.ProcessNextRequestAsync();
 
 				if (cancellationToken.IsCancellationRequested)
 				{
 					return new LoginResult("Login cancelled");
 				}
 
+				LoginResult loginResult;
 				string? responseData;
-				switch (context.Request.HttpMethod)
+				switch (request.HttpMethod)
 				{
 					case "GET":
-						responseData = context.Request.RawUrl;
+						responseData = request.RawUrl;
 
 						// parse the returned url for the tokens needed to complete the login
 						loginResult = await oidcClient!.ProcessResponseAsync(responseData, loginState, cancellationToken: cancellationToken);
 						break;
 					case "POST":
 						{
-							HttpListenerRequest request = context.Request;
 							if (request.ContentType != null && !request.ContentType.Equals("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
 							{
 								// we do not support url encoded return types
-								context.Response.StatusCode = 415;
+								response.StatusCode = 415;
 								throw new Exception("URL encoded responses not support");
 							}
 
 							// attempt to parse the body
 
 							// if there is no body we can not handle the post
-							if (!context.Request.HasEntityBody)
+							if (!request.HasBody)
 							{
-								context.Response.StatusCode = 415;
+								response.StatusCode = 415;
 								throw new Exception("Empty body not supported");
 							}
 
-							await using Stream body = request.InputStream;
-							using StreamReader reader = new StreamReader(body, request.ContentEncoding);
+							await using Stream body = request.Body;
+							using StreamReader reader = new StreamReader(body, request.BodyEncoding);
 							responseData = await reader.ReadToEndAsync(cancellationToken);
 
 							loginResult = await oidcClient!.ProcessResponseAsync(responseData, loginState, cancellationToken: cancellationToken);
 							break;
 						}
 					case "OPTIONS":
-						context.Response.StatusCode = 200;
-						context.Response.Close();
+						response.StatusCode = 200;
+						response.Close();
 						continue;
 					default:
 						// if we receive any other http method something is very odd. Tell them to use a different method.
-						context.Response.StatusCode = 415;
-						throw new Exception("Unsupported method used: " + context.Request.HttpMethod);
+						response.StatusCode = 415;
+						throw new Exception("Unsupported method used: " + request.HttpMethod);
 				}
 
-				break;
+				if (cancellationToken.IsCancellationRequested)
+				{
+					return new LoginResult("Login cancelled");
+				}
+
+				// generate a simple http page to show the user
+				string httpPage = loginResult.IsError ? GetFailurePage(loginResult, _genericErrorInformation) : GetSuccessPage();
+				byte[] buffer = Encoding.UTF8.GetBytes(httpPage);
+				response.ContentLength64 = buffer.Length;
+				Stream responseOutput = response.OutputStream;
+				await responseOutput.WriteAsync(buffer, 0, buffer.Length, cancellationToken);
+				responseOutput.Close();
+
+				return loginResult;
 			}
 
-			if (cancellationToken.IsCancellationRequested)
-			{
-				return new LoginResult("Login cancelled");
-			}
-
-			if (context == null || loginResult == null)
-			{
-				throw new Exception("Context or loginResult not set");
-			}
-
-			// generate a simple http page to show the user
-			HttpListenerResponse response = context.Response;
-			string httpPage = loginResult.IsError ? GetFailurePage(loginResult, _genericErrorInformation) : GetSuccessPage();
-			byte[] buffer = Encoding.UTF8.GetBytes(httpPage);
-			response.ContentLength64 = buffer.Length;
-			Stream responseOutput = response.OutputStream;
-			await responseOutput.WriteAsync(buffer, 0, buffer.Length, cancellationToken);
-			responseOutput.Close();
-
-			return loginResult;
-		}	
+			throw new Exception("Failed to process login after multiple attempts");
+		}
 
 		private static string GetSuccessPage()
 		{
@@ -507,7 +637,7 @@ namespace EpicGames.OIDC
 			return httpPageFailure;
 		}
 
-		private Process? OpenBrowser(string url)
+		public virtual Process? OpenBrowser(string url)
 		{
 			_logger?.LogDebug("Opening browser.");
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -684,7 +814,6 @@ namespace EpicGames.OIDC
 			_refreshToken = inRefreshToken;
 		}
 	}
-
 	public class LoginFailedException : Exception
 	{
 		public LoginFailedException(string message, string errorDescription) : base(message)
@@ -733,5 +862,8 @@ namespace EpicGames.OIDC
 
 		public string Scopes { get; set; } = "openid profile offline_access email";
 		public string? GenericErrorInformation { get; set; }
+		public bool UseDiscoveryDocument { get; set; } = true;
+		public string? ClientSecret { get; set; } = null;
+
 	}
 }
