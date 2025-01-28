@@ -33,7 +33,8 @@ namespace UE::Tasks
 		// @param InDebugName helps to identify the pipe in debugger and profiler. `UE_SOURCE_LOCATION` can be used as an auto-generated
 		// unique name.
 		explicit FPipe(const TCHAR* InDebugName)
-			: DebugName(InDebugName)
+			: EmptyEventRef(MakeShared<UE::FEventCount>())
+			, DebugName(InDebugName)
 		{}
 
 		~FPipe()
@@ -134,7 +135,7 @@ namespace UE::Tasks
 		// pipe builds a chain (a linked list) of tasks and so needs to store only the last one. the last task is null if the pipe is not blocked
 		std::atomic<Private::FTaskBase*> LastTask{ nullptr };
 		std::atomic<uint64> TaskCount { 0 };
-		UE::FEventCount EmptyEvent;
+		TSharedRef<UE::FEventCount> EmptyEventRef;
 	public:
 		FORCENOINLINE const TCHAR* GetDebugName() const
 		{

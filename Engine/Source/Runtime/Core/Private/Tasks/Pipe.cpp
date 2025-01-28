@@ -43,15 +43,21 @@ namespace UE::Tasks
 			Task.Release(); // it was still pipe's last task. now that we cleared it, release the reference
 		}
 
-		if (TaskCount.fetch_sub(1, std::memory_order_relaxed) == 1)
+		// Avoid use-after-free by taking a ref on the event before decrementing the value.
+		// Since WaitUntilEmpty only looks at TaskCount to early out at which point
+		// we could decide to get rid of the pipe object.
+		TSharedRef<UE::FEventCount> LocalEmptyEvent = EmptyEventRef;
+		if (TaskCount.fetch_sub(1, std::memory_order_release) == 1)
 		{
-			EmptyEvent.Notify();
+			// use-after-free territory!
+
+			LocalEmptyEvent->Notify();
 		}
 	}
 
 	bool FPipe::WaitUntilEmpty(FTimespan InTimeout/* = FTimespan::MaxValue()*/)
 	{
-		if (TaskCount.load(std::memory_order_relaxed) == 0)
+		if (TaskCount.load(std::memory_order_acquire) == 0)
 		{
 			return true;
 		}
@@ -61,7 +67,7 @@ namespace UE::Tasks
 		UE::FTimeout Timeout(InTimeout);
 		while (true)
 		{
-			if (TaskCount.load(std::memory_order_relaxed) == 0)
+			if (TaskCount.load(std::memory_order_acquire) == 0)
 			{
 				return true;
 			}
@@ -71,14 +77,14 @@ namespace UE::Tasks
 				return false;
 			}
 
-			UE::FEventCountToken Token = EmptyEvent.PrepareWait();
+			UE::FEventCountToken Token = EmptyEventRef->PrepareWait();
 
-			if (TaskCount.load(std::memory_order_relaxed) == 0)
+			if (TaskCount.load(std::memory_order_acquire) == 0)
 			{
 				return true;
 			}
 
-			if (!EmptyEvent.WaitFor(Token, UE::FMonotonicTimeSpan::FromMilliseconds(Timeout.GetRemainingRoundedUpMilliseconds())))
+			if (!EmptyEventRef->WaitFor(Token, UE::FMonotonicTimeSpan::FromMilliseconds(Timeout.GetRemainingRoundedUpMilliseconds())))
 			{
 				break;
 			}
