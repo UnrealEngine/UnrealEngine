@@ -16,6 +16,7 @@ class FWholeSceneProjectedShadowInitializer;
 class FRDGBuilder;
 class FVirtualShadowMapPerLightCacheEntry;
 struct FNaniteVisibilityQuery;
+enum class EVirtualShadowMapProjectionInputType;
 
 namespace UE::Renderer::Private
 {
@@ -85,8 +86,8 @@ public:
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
 		const FLightSceneInfo* LightSceneInfo,
-		FRDGTextureRef OutputScreenShadowMaskTexture,
-		FRDGTextureRef OutputScreenShadowMaskSubPixelTexture);
+		const EVirtualShadowMapProjectionInputType InputType,
+		FRDGTextureRef OutputScreenShadowMaskTexture);
 
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits
 	FRDGTextureRef VirtualShadowMapMaskBits = nullptr;
