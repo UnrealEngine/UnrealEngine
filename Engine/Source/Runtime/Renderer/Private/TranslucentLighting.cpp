@@ -1179,7 +1179,7 @@ void FTranslucentLightInjectionCollector::AddLightForInjection(
 		for (uint32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; ++VolumeCascadeIndex)
 		{
 			VolumeBounds[VolumeCascadeIndex] = CalculateLightVolumeBounds(LightSceneInfo.Proxy->GetBoundingSphere(), View, VolumeCascadeIndex, LightType == LightType_Directional);
-			bAnyBoundsValid = bAnyBoundsValid || VolumeBounds->IsValid();
+			bAnyBoundsValid = bAnyBoundsValid || VolumeBounds[VolumeCascadeIndex].IsValid();
 		}
 		if (!bAnyBoundsValid)
 		{
