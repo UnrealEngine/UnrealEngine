@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Updates element counts and attribute IDs in a data collection. Used to adapt a data collection
+// to a downstream compute graph which has different attribute IDs, and to apply an updated data
+// description.
+
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Public/Platform.ush"
 
@@ -78,6 +82,7 @@ void MainCS(uint InThreadIndex : SV_DispatchThreadID)
 		const uint TargetAddress = GetAttributeHeaderAddress(RemapDataIndex, SourceIdToTargetId[1]);
 
 		// Write ID, stride, address to target to apply remap.
-		OutDataCollection.Store2(TargetAddress, InDataCollection.Load2(SourceAddress));
+		const uint2 AttrIDStrideAddress = InDataCollection.Load2(SourceAddress);
+		OutDataCollection.Store2(TargetAddress, AttrIDStrideAddress);
 	}
 }

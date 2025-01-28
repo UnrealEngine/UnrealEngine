@@ -151,8 +151,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBind
 
 FRDGBufferSRVRef FPCGDataUploadAdaptor::GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder)
 {
-	const uint32 SizeBytes = FMath::Max(SourceToTargetAttributeId.Num(), 1) * SourceToTargetAttributeId.GetTypeSize();
-	const FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
+	const FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FIntVector2), FMath::Max(SourceToTargetAttributeId.Num(), 1));
 
 	if (SourceToTargetAttributeId.IsEmpty())
 	{
@@ -165,7 +164,7 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetAttributeRemapBufferSRV(FRDGBuilder& 
 	{
 		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload_AttributeRemap"));
 
-		InGraphBuilder.QueueBufferUpload(Buffer, SourceToTargetAttributeId.GetData(), SizeBytes);
+		InGraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(SourceToTargetAttributeId));
 
 		return InGraphBuilder.CreateSRV(Buffer);
 	}
@@ -184,7 +183,7 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilde
 
 	if (DataElementCounts.IsEmpty())
 	{
-		const FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(DataElementCounts.GetTypeSize());
+		const FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DataElementCounts.Num());
 		FRDGBufferRef NullBuffer = InGraphBuilder.CreateBuffer(Desc, TEXT("EmptyDataElementCounts"));
 
 		uint32 Zero = 0;
@@ -194,12 +193,11 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilde
 	}
 	else
 	{
-		const uint32 SizeBytes = DataElementCounts.Num() * DataElementCounts.GetTypeSize();
-		const FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
+		const FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DataElementCounts.Num());
 
 		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload_DataElementCounts"));
 
-		InGraphBuilder.QueueBufferUpload(Buffer, DataElementCounts.GetData(), SizeBytes);
+		InGraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(DataElementCounts));
 
 		return InGraphBuilder.CreateSRV(Buffer);
 	}
@@ -248,7 +246,7 @@ FRDGBufferRef FPCGDataUploadAdaptor::GetBuffer_RenderThread(FRDGBuilder& InGraph
 		OutputDesc.Usage |= BUF_SourceCopy;
 	}
 
-	FRDGBufferRef OutputBuffer = InGraphBuilder.CreateBuffer(OutputDesc, InBufferDebugName);
+	FRDGBufferRef OutputBuffer = InGraphBuilder.CreateBuffer(OutputDesc, TEXT("PCG_UDC_AttributesRemapped"));
 
 	// Populate using copy. We can't do everything in one pass trivially due to race conditions between groups.
 	AddCopyBufferPass(InGraphBuilder, OutputBuffer, InputBuffer);

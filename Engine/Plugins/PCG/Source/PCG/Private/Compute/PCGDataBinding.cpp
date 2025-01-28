@@ -170,22 +170,20 @@ void UPCGDataBinding::AddInputDataAttributesToTable(const FPCGDataCollection& In
 				{
 					// Convert from absolute ID to index into metadata attributes.
 					const int32 SourceAttributeTableIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(SourceAttrDesc.Index);
-
-					// Negative index means the attribute is a property rather than metadata.
-					if (SourceAttributeTableIndex < 0)
+					if (SourceAttributeTableIndex == INDEX_NONE)
 					{
+						// Invalid index means the attribute is a property rather than metadata.
 						continue;
 					}
 
-					const int32 ExistingAttributeId = AttributeTable.AddAttribute(SourceAttrDesc.Name, SourceAttrDesc.Type);
+					const int32 ExistingAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.Name, SourceAttrDesc.Type);
 
-					if (ExistingAttributeId != SourceAttributeTableIndex)
+					if (ExistingAttributeIndex != SourceAttributeTableIndex)
 					{
-						AttributeIdRemap.Add(FSourceBufferAndAttributeIndex(Proxy->GetGPUInfo(), SourceAttributeTableIndex), ExistingAttributeId);
+						AttributeIdRemap.Add(FSourceBufferAndAttributeIndex(Proxy->GetGPUInfo(), SourceAttributeTableIndex), ExistingAttributeIndex);
 					}
 				}
 			}
-
 		}
 		else if (const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr)
 		{
