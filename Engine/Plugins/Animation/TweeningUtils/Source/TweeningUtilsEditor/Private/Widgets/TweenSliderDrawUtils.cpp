@@ -360,7 +360,7 @@ static void DrawButton(
 
 	const FSlateColor& BaseIconTint = InDrawArgs.bDrawButtonPressed
 		? Style->PressedIconTint
-		: InDrawArgs.HoverState.bIsSliderHovered ? Style->HoveredIconTint : Style->PressedIconTint;
+		: InDrawArgs.HoverState.bIsSliderHovered ? Style->HoveredIconTint : Style->NormalIconTint;
 	
 	const FLinearColor ColorAndOpacity = InWidgetArgs.ColorAndOpacity.Get().GetColor(InWidgetStyle);
 	const FLinearColor ButtonTint = ColorAndOpacity * InWidgetArgs.SliderColor.Get() * SliderButtonBrush->TintColor.GetColor(InWidgetStyle);

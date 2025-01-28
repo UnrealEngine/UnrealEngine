@@ -6,12 +6,53 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Math/Abstraction/ITweenFunctionContainer.h"
 #include "Math/Color.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "TweeningUtilsCommands.h"
 #include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
 #include "Widgets/MVC/STweenView.h"
 
 namespace UE::TweeningUtilsEditor
 {
+class FOvershootButtonStyleHack : public FSlateStyleSet
+{
+public:
+
+	explicit FOvershootButtonStyleHack(const ITweenFunctionContainer& InTweenFunctions)
+		: FSlateStyleSet(*FString::Printf(TEXT("TweeningUtils_OvershootOverride_%s"), *FGuid::NewGuid().ToString()))
+	{
+		const FString PluginContentDir = FPaths::EnginePluginsDir() / TEXT("Animation") / TEXT("TweeningUtils") / TEXT("Resources");
+		const FString EngineEditorSlateDir = FPaths::EngineContentDir() / TEXT("Editor") / TEXT("Slate");
+		FSlateStyleSet::SetContentRoot(PluginContentDir);
+		FSlateStyleSet::SetCoreContentRoot(EngineEditorSlateDir);
+		
+		const FVector2D Icon20x20(20.0f, 20.0f);
+		FSlateBrush* BaseBrush = new IMAGE_BRUSH_SVG("Icons/OvershootMode", Icon20x20);
+		Set(TEXT("OvershootMode"), BaseBrush);
+		InTweenFunctions.ForEachFunction([this, &InTweenFunctions, &BaseBrush](const TSharedRef<ITweenFunction>& Function) 
+		{
+			FSlateBrush* Brush = new FSlateBrush(*BaseBrush);
+			Brush->TintColor = InTweenFunctions.GetColorForFunction(Function);
+			Set(*GetOvershootButtonStyleName(InTweenFunctions, Function), Brush);
+		});
+		
+		FSlateStyleRegistry::RegisterSlateStyle(*this);
+	}
+
+	virtual ~FOvershootButtonStyleHack() override
+	{
+		FSlateStyleRegistry::UnRegisterSlateStyle(*this);
+	}
+
+	static FString GetOvershootButtonStyleName(
+		const ITweenFunctionContainer& InTweenFunctions, const TSharedRef<ITweenFunction>& InFunction
+		)
+	{
+		return InTweenFunctions.GetFunctionIdentifier(InFunction);
+	}
+};
+	
 FTweenToolbarController::FTweenToolbarController(
 	const TSharedRef<FFunctionBasedTweenModel>& InModel,
 	const TSharedRef<FUICommandList>& InCommandList,
@@ -20,6 +61,7 @@ FTweenToolbarController::FTweenToolbarController(
 	: TweenModel(InModel)
 	, CommandList(InCommandList)
 	, TweenFunctions(InTweenFunctions)
+	, OverrideStyle(MakePimpl<FOvershootButtonStyleHack>(*InTweenFunctions))
 {
 	// Function changing commands
 	TweenFunctions->ForEachFunction([this](const TSharedRef<ITweenFunction>& InFunction)
@@ -72,7 +114,11 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, TAtt
 		.SliderColor(TAttribute<FLinearColor>::CreateRaw(this, &FTweenToolbarController::GetColorForSlider))
 		.OverrideSliderPosition(MoveTemp(InOverrideSliderPosition))
 		);
-	ToolBarBuilder.AddToolBarButton(FTweeningUtilsCommands::Get().ToggleOvershootMode);
+	
+	ToolBarBuilder.AddToolBarButton(FTweeningUtilsCommands::Get().ToggleOvershootMode,
+		NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+		TAttribute<FSlateIcon>::CreateRaw(this, &FTweenToolbarController::GetOvershootModeIcon)
+		);
 }
 
 TSharedRef<SWidget> FTweenToolbarController::MakeTweenModeMenu() const
@@ -124,6 +170,14 @@ void FTweenToolbarController::ToggleOvershootMode() const
 bool FTweenToolbarController::IsOvershootModeEnabled() const
 {
 	return TweenModel->GetScaleMode() == ETweenScaleMode::Overshoot;
+}
+
+FSlateIcon FTweenToolbarController::GetOvershootModeIcon() const
+{
+	return FSlateIcon(
+		OverrideStyle->GetStyleSetName(),
+		IsOvershootModeEnabled() ? TEXT("OvershootMode") : *OverrideStyle->GetOvershootButtonStyleName(*TweenFunctions, TweenModel->GetTweenFunction())
+		);
 }
 
 const FSlateBrush* FTweenToolbarController::GetIconForSlider() const

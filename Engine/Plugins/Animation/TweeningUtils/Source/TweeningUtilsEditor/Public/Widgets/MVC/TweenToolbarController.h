@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/Attribute.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -45,7 +46,7 @@ public:
 		const TSharedRef<ITweenFunctionContainer>& InTweenFunctions
 		);
 	~FTweenToolbarController();
-	
+
 	/**
 	 * Extends the toolbar. Safe to call multiple times (although typically you'll call this exactly once).
 	 * 
@@ -68,6 +69,9 @@ private:
 	/** Holds the functions that can be selected and gives us information about how to display them. */
 	const TSharedRef<ITweenFunctionContainer> TweenFunctions;
 
+	/** Used to override the color of the overshoot button to match the color of the function. */
+	const TPimplPtr<class FOvershootButtonStyleHack> OverrideStyle;
+
 	/** Invoked when the tween function is changed by this controller. */
 	FOnTweenFunctionChanged OnTweenFunctionChangedDelegate;
 
@@ -82,6 +86,7 @@ private:
 	
 	void ToggleOvershootMode() const;
 	bool IsOvershootModeEnabled() const;
+	FSlateIcon GetOvershootModeIcon() const;
 	
 	const FSlateBrush* GetIconForSlider() const;
 	FLinearColor GetColorForSlider() const;
