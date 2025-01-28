@@ -74,6 +74,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("#include \"VerseInteropMacros.h\"\r\n");
 				}
+				if (headerInfo.NeedsVerseField)
+				{
+					builder.Append("#include \"VerseField.h\"\r\n");
+				}
+				if (headerInfo.NeedsVersePointer)
+				{
+					builder.Append("#include \"VersePointer.h\"\r\n");
+				}
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 

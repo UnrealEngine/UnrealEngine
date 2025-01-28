@@ -87,6 +87,16 @@ namespace EpicGames.UHT.Types
 		/// If true, the property should have a generated setter function
 		/// </summary>
 		SetterSpecifiedAuto = 0x00002000,
+
+		/// <summary>
+		/// If true, the type is a TVal
+		/// </summary>
+		TVal = 0x00004000,
+
+		/// <summary>
+		/// If true, the type is a TPtr
+		/// </summary>
+		TPtr = 0x00008000,
 	};
 
 	/// <summary>
@@ -814,6 +824,36 @@ namespace EpicGames.UHT.Types
 			Getter = null;
 			IsBitfield = false;
 			TypeTokens = parentPropertySettings.TypeTokens;
+		}
+
+		/// <summary>
+		/// Copy property settings
+		/// </summary>
+		/// <param name="propertySettings">Setting to copy</param>
+		public void Copy(UhtPropertySettings propertySettings)
+		{
+			ParentSettings = propertySettings.ParentSettings;
+			SourceName = propertySettings.SourceName;
+			EngineName = propertySettings.EngineName;
+			VerseName = propertySettings.VerseName;
+			MetaData = propertySettings.MetaData;
+			Outer = propertySettings.Outer;
+			LineNumber = propertySettings.LineNumber;
+			PropertyCategory = propertySettings.PropertyCategory;
+			PropertyFlags = propertySettings.PropertyFlags;
+			DisallowPropertyFlags = propertySettings.DisallowPropertyFlags;
+			PropertyExportFlags = propertySettings.PropertyExportFlags;
+			DefineScope = propertySettings.DefineScope;
+			RepNotifyName = propertySettings.RepNotifyName;
+			Allocator = propertySettings.Allocator;
+			Options = propertySettings.Options;
+			PointerType = propertySettings.PointerType;
+			ArrayDimensions = propertySettings.ArrayDimensions;
+			DefaultValueTokens = propertySettings.DefaultValueTokens;
+			Setter = propertySettings.Setter;
+			Getter = propertySettings.Getter;
+			IsBitfield = propertySettings.IsBitfield;
+			TypeTokens = propertySettings.TypeTokens;
 		}
 
 		/// <summary>

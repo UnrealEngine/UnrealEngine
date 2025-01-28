@@ -46,6 +46,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public bool NeedsVerseStruct { get; set; }
 			public bool NeedsVerseEnum { get; set; }
 			public bool NeedsVerseInterop { get; set; }
+			public bool NeedsVerseField { get; set; }
+			public bool NeedsVersePointer { get; set; }
 		}
 		public HeaderInfo[] HeaderInfos { get; set; }
 
@@ -442,13 +444,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				headerInfo.NeedsVerseStruct = true;
 			}
-			if (structObj.Children.Any(x => x is UhtVerseValueProperty))
+			foreach (UhtType childType in structObj.Children)
 			{
-				headerInfo.NeedsVerseValue = true;
-			}
-			if (structObj.Children.Any(x => x is UhtVerseStringProperty))
-			{
-				headerInfo.NeedsVerseString = true;
+				if (childType is UhtProperty childProperty)
+				{
+					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
+					{
+						headerInfo.NeedsVerseField = true;
+					}
+					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
+					{
+						headerInfo.NeedsVersePointer = true;
+					}
+					if (!headerInfo.NeedsVerseValue && childProperty is UhtVerseValueProperty)
+					{
+						headerInfo.NeedsVerseValue = true;
+					}
+					if (!headerInfo.NeedsVerseString && childProperty is UhtVerseStringProperty)
+					{
+						headerInfo.NeedsVerseString = true;
+					}
+				}
 			}
 		}
 		#endregion

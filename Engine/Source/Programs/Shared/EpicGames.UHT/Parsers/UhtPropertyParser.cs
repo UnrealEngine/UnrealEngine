@@ -1129,6 +1129,44 @@ namespace EpicGames.UHT.Parsers
 	}
 
 	[UnrealHeaderTool]
+	static class UhtVerseTypeParser
+	{
+		[UhtPropertyType(Keyword = "verse::TVal")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseTValType(UhtPropertyResolveArgs args)
+		{
+			if (!args.SkipExpectedType())
+			{
+				return null;
+			}
+
+			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TVal;
+			args.TokenReader.Require('<');
+			UhtProperty? inner = args.ParseWrappedType();
+			args.TokenReader.Require('>');
+			return inner;
+		}
+
+		[UhtPropertyType(Keyword = "verse::TPtr")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseTPtrType(UhtPropertyResolveArgs args)
+		{
+			if (!args.SkipExpectedType())
+			{
+				return null;
+			}
+
+			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TPtr;
+			args.TokenReader.Require('<');
+			UhtProperty? inner = args.ParseWrappedType();
+			args.TokenReader.Require('>');
+			return inner;
+		}
+	}
+
+	[UnrealHeaderTool]
 	static class UhtDefaultPropertyParser
 	{
 		[UhtPropertyType(Options = UhtPropertyTypeOptions.Default)]

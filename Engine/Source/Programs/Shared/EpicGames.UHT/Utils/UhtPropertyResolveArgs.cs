@@ -107,26 +107,6 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Parsed property</returns>
 		public readonly UhtProperty? ParseTemplateParam(StringView paramName)
 		{
-			// From the current segment index, look forward for the template segment being parsed
-			int tokenIndex = TokenReader.GetReplayTokenIndex();
-			int templateSegmentIndex = TypeTokens.SegmentIndex + 1;
-			foreach (UhtTypeSegment segment in TypeTokens.Segments[(TypeTokens.SegmentIndex + 1)..].Span)
-			{
-				if (tokenIndex < segment.Start)
-				{
-					throw new UhtIceException("Error parsing template argument");
-				}
-				if (tokenIndex < segment.End)
-				{
-					break;
-				}
-				templateSegmentIndex++;
-			}
-			if (templateSegmentIndex == TypeTokens.Segments.Length)
-			{
-				throw new UhtIceException("Error parsing template argument");
-			}
-
 			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
 			UhtPropertySpecifierContext specifierContext = borrower.Instance;
 			specifierContext.Type = PropertySettings.Outer;
@@ -134,8 +114,37 @@ namespace EpicGames.UHT.Utils
 			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
 			specifierContext.MessageSite = TokenReader;
 			specifierContext.PropertySettings.Reset(PropertySettings, paramName.ToString(), TokenReader);
-			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, templateSegmentIndex);
+			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
 			specifierContext.MetaData = specifierContext.PropertySettings.MetaData;
+			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
+			specifierContext.SeenEditSpecifier = false;
+			specifierContext.SeenBlueprintWriteSpecifier = false;
+			specifierContext.SeenBlueprintReadOnlySpecifier = false;
+			specifierContext.SeenBlueprintGetterSpecifier = false;
+
+			// Pre-parse any UPARAM 
+			UhtPropertyParser.PreParseType(specifierContext, true);
+
+			// Parse the type
+			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, specifierContext.PropertySettings, TokenReader);
+			return templateArgs.ResolveProperty();
+		}
+
+		/// <summary>
+		/// For types such as TPtr or TVal, this method parses the template parameter and extracts the type
+		/// </summary>
+		/// <returns></returns>
+		public readonly UhtProperty? ParseWrappedType()
+		{
+			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
+			UhtPropertySpecifierContext specifierContext = borrower.Instance;
+			specifierContext.Type = PropertySettings.Outer;
+			specifierContext.TokenReader = TokenReader;
+			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
+			specifierContext.MessageSite = TokenReader;
+			specifierContext.PropertySettings.Copy(PropertySettings);
+			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
+			specifierContext.MetaData = PropertySettings.MetaData;
 			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
 			specifierContext.SeenEditSpecifier = false;
 			specifierContext.SeenBlueprintWriteSpecifier = false;
@@ -370,6 +379,36 @@ namespace EpicGames.UHT.Utils
 			}
 			string fullType = UhtTypeTokens.ToString(copiedArray);
 			return Session.TryGetPropertyType(fullType, out propertyType);
+		}
+
+
+		/// <summary>
+		/// Given the current position of the token reader, return the segment being parsed
+		/// </summary>
+		/// <returns>Segment index being parsed</returns>
+		/// <exception cref="UhtIceException"></exception>
+		private readonly int GetTypeTokenSegment()
+		{
+			// From the current segment index, look forward for the template segment being parsed
+			int tokenIndex = TokenReader.GetReplayTokenIndex();
+			int templateSegmentIndex = TypeTokens.SegmentIndex + 1;
+			foreach (UhtTypeSegment segment in TypeTokens.Segments[(TypeTokens.SegmentIndex + 1)..].Span)
+			{
+				if (tokenIndex < segment.Start)
+				{
+					throw new UhtIceException("Error parsing template argument");
+				}
+				if (tokenIndex < segment.End)
+				{
+					break;
+				}
+				templateSegmentIndex++;
+			}
+			if (templateSegmentIndex == TypeTokens.Segments.Length)
+			{
+				throw new UhtIceException("Error parsing template argument");
+			}
+			return templateSegmentIndex;
 		}
 	}
 }
