@@ -62,4 +62,4 @@ if [ "$WineUATCompileArg" = "-compile" ]; then
 fi
 
 # Never UBT/UAT compile through Wine (see comment above)
-wine64 "$SCRIPT_DIR/RunUAT.bat" -nocompileuat -nocompile -NoP4 "$@" 2>&1
+wine "$SCRIPT_DIR/RunUAT.bat" -nocompileuat -nocompile -NoP4 "$@" 2>&1
