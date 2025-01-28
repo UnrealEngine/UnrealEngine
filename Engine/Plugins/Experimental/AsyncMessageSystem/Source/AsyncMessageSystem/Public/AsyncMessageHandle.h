@@ -5,8 +5,11 @@
 #include "AsyncMessageId.h"
 #include "Containers/UnrealString.h"	// For FString
 #include "HAL/Platform.h"				// For uint32 type declaration
+#include "Templates/SharedPointer.h"	// For TWeakPtr
 
 #include "AsyncMessageHandle.generated.h"
+
+class FAsyncMessageBindingEndpoint;
 
 /**
  * Handle used to identify a bound listener to an Async Message.
@@ -54,6 +57,11 @@ public:
 	ASYNCMESSAGESYSTEM_API friend uint32 GetTypeHash(const FAsyncMessageHandle& InMapping);
 
 	/**
+	 * @return A pointer to the endpoint which this handle is bound to.
+	 */
+	TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
+	
+	/**
 	 * Represents an invalid handle which cannot have any Message listeners bound to it
 	 * and means that no more Messages will be received. 
 	 */
@@ -64,7 +72,10 @@ private:
 	/**
 	 * Private constructor for use by the message system
 	 */
-	FAsyncMessageHandle(const uint32 InHandleValue, const FAsyncMessageId BoundMessageId);
+	FAsyncMessageHandle(
+		const uint32 InHandleValue,
+		 const FAsyncMessageId BoundMessageId,
+		TWeakPtr<FAsyncMessageBindingEndpoint> InBindingEndpoint);
 
 	/**
 	 * Internal index for message handles which we consider to be invalid.
@@ -83,7 +94,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category="Async Message")
 	FAsyncMessageId BoundMessage = FAsyncMessageId::Invalid;
 
-	// TODO: Should these handles also have a pointer back to the message system that they
-	// were generated from? That might be useful in the context of having multiple different
-	// message systems perhaps...
+	/**
+	 * The endpoint which this handle is bound to.
+	 */
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr;
 };

@@ -4,15 +4,17 @@
 
 #include "AsyncMessage.h"
 #include "AsyncMessageHandle.h"
+#include "AsyncMessageBindingEndpoint.h"
 #include "AsyncMessageId.h"
 #include "AsyncMessageStore.h"
 #include <atomic>
-#include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
 #include "StructUtils/StructView.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+class FAsyncMessageBindingEndpoint;
 
 /**
  * Base abstract implementation of an async message system which can be used to easily
@@ -59,7 +61,8 @@ public:
 	FAsyncMessageHandle BindListener(
 		const FAsyncMessageId MessageId,
 		FMessageCallbackFunc&& Callback,
-		const FAsyncMessageBindingOptions& Options = {});
+		const FAsyncMessageBindingOptions& Options = {},
+		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr);
 
 	/**
 	 * Binds the given callback to this message so that when an message of type MessageId is broadcast, it will be executed.
@@ -79,7 +82,8 @@ public:
 		const FAsyncMessageId MessageId,
 		TWeakObjectPtr<TOwner> WeakOwnerObject,
 		void(TOwner::* Callback)(const FAsyncMessage&),
-		const FAsyncMessageBindingOptions& Options = {});
+		const FAsyncMessageBindingOptions& Options = {},
+		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr);
 	
 	/**
 	 * Binds the given callback to this message so that when an message of type MessageId is broadcast, it will be executed.
@@ -99,7 +103,8 @@ public:
 		const FAsyncMessageId MessageId,
 		TWeakPtr<TOwner> WeakObject,
 		void(TOwner::* Callback)(const FAsyncMessage&),
-		const FAsyncMessageBindingOptions& Options = {});
+		const FAsyncMessageBindingOptions& Options = {},
+		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr);
 
 	/**
 	 * Unbinds the given listener from its message so that it will no longer receive callbacks
@@ -120,7 +125,10 @@ public:
 	 *
 	 * @return True if this message had an listeners bound to it and it was successfully queued
 	 */
-	bool QueueMessageForBroadcast(const FAsyncMessageId MessageId, FConstStructView PayloadData = nullptr);
+	bool QueueMessageForBroadcast(
+		const FAsyncMessageId MessageId,
+		FConstStructView PayloadData = nullptr,
+		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr);
 
 	/**
 	 * Processes all async message on within the queue for the given binding options.
@@ -165,7 +173,11 @@ protected:
 	* Handles binding the message callback to the given async message handle. This will return true if the binding was successful 
 	* and false if it failed for some reason (the message system could be shutting down, the MessageId could be invalid, etc.
 	*/
-	[[nodiscard]] virtual bool BindListener_Impl(const FAsyncMessageHandle& HandleToBindTo, const FAsyncMessageId MessageId, FMessageCallbackFunc&& Callback, const FAsyncMessageBindingOptions& Options);
+	[[nodiscard]] virtual bool BindListener_Impl(
+		const FAsyncMessageHandle& HandleToBindTo,
+		const FAsyncMessageId MessageId,
+		FMessageCallbackFunc&& Callback,
+		const FAsyncMessageBindingOptions& Options);
 	
 	/**
 	 * Marks the given handle as ready to be unbound. Enqueues this handle to a queue which will be 
@@ -178,7 +190,10 @@ protected:
 	* 
 	* Note: The payload data provided will be copied to make it safe for listeners on different threads. 
 	*/
-	virtual bool QueueMessageForBroadcast_Impl(const FAsyncMessageId MessageId, FConstStructView PayloadData);
+	virtual bool QueueMessageForBroadcast_Impl(
+		const FAsyncMessageId MessageId,
+		FConstStructView PayloadData,
+		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint);
 	
 	/**
 	 * Called after an message was queued (from QueueMessageForBroadcast_Impl). This forces child classes of the message system
@@ -219,7 +234,9 @@ protected:
 	 * Generates a new async message handle by atomically incrementing the NextMessageHandleId.
 	 * If the new value of NextMessageHandleId is above the max allowed handle id, it will be wrapped.
 	 */
-	[[nodiscard]] FAsyncMessageHandle GenerateNextValidMessageHandle(const FAsyncMessageId ForMessageId);
+	[[nodiscard]] FAsyncMessageHandle GenerateNextValidMessageHandle(
+		const FAsyncMessageId ForMessageId,
+		TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint);
 	
 	/**
 	 * Critical section for when the message listeners map is changed (listeners are bound/unbound)
@@ -246,44 +263,12 @@ protected:
 	 * A quick flag to check if this system is in the process of shutting down.
 	 */
 	std::atomic<bool> bIsShuttingDown = false;
-	
-	/**
-	 * Data stored about a single individual listener of a message
-	 */
-	template <typename CallbackFuncSignature>
-	struct FAsyncMessageIndividualListener
-	{
-		/**
-		* The handle to this individual listener assigned when it is bound to this message system.
-		*/
-		FAsyncMessageHandle Handle;
-		
-		/**
-		 * The delegate that listeners can bind to if they want to be called when this message
-		 * is broadcast. 
-		 */
-		CallbackFuncSignature Callback;
-	};
-	
-	/**
-	 * Data store for everything related to a single message
-	 */
-	struct FAsyncMessageBoundData
-	{
-		/**
-		 * A map of listeners for this message, ordered by their binding options.
-		 * 
-		 * This lets us keep track of how many binders are listening for this message on a specific
-		 * tick group or thread id
-		 */
-		TMap<FAsyncMessageBindingOptions, TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>> ListenerMap;
-	};
-	
-	/**
-	 * Map of message ID's to their associated message data.
-	 */
-	TMap<FAsyncMessageId, FAsyncMessageBoundData> BoundMessageListenerMap;
 
+	/**
+	 * The default binding endpoint for this message system. When listeners are bound or messages are queued
+	 * which do not specify a specific endpoint, this one will be used.
+	 */
+	TSharedPtr<FAsyncMessageBindingEndpoint> DefaultBindingEndpoint = nullptr;
 
 	/**
 	 * Where we store the messages when they are queued for broadcasting and where we can
@@ -302,7 +287,7 @@ protected:
 		const FAsyncMessageId MessageId;
 
 		// The data for this message, populated in FAsyncMessageSystemBase::BindListener_Impl
-		FAsyncMessageIndividualListener<TCallbackFuncSignature> Data;
+		FAsyncMessageBindingEndpoint::FAsyncMessageIndividualListener<TCallbackFuncSignature> Data;
 
 		// Binding options that this listener requires
 		FAsyncMessageBindingOptions Options = {};
@@ -329,7 +314,10 @@ public:
     /**
      * A test-only helper function to quickly create an message handle from an index.
      */
-    [[nodiscard]] static FAsyncMessageHandle GenerateHandleAtIndex(const uint32 Index, const FAsyncMessageId& ForId);
+    [[nodiscard]] static FAsyncMessageHandle GenerateHandleAtIndex(
+    	const uint32 Index,
+    	const FAsyncMessageId& ForId,
+    	TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint);
 #endif
 };
 
@@ -355,12 +343,13 @@ FAsyncMessageHandle FAsyncMessageSystemBase::BindListener(
 	const FAsyncMessageId MessageId,
 	TWeakObjectPtr<TOwner> WeakOwnerObject,
 	void(TOwner::* Callback)(const FAsyncMessage&),
-	const FAsyncMessageBindingOptions& Options)
+	const FAsyncMessageBindingOptions& Options,
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint /*= nullptr*/)
 {
 	// This function is only for UObjects, because TWeakObjectPtr is a thing
 	static_assert(std::is_base_of<UObject, TOwner>::value, "TOwner not derived from UObject");
 
-	const FAsyncMessageHandle NewListenerHandle = GenerateNextValidMessageHandle(MessageId);
+	const FAsyncMessageHandle NewListenerHandle = GenerateNextValidMessageHandle(MessageId, BindingEndpoint);
 	
 	const bool bWasSuccessfullyBound = BindListener_Impl(
 		NewListenerHandle,
@@ -387,9 +376,10 @@ FAsyncMessageHandle FAsyncMessageSystemBase::BindListener(
 	const FAsyncMessageId MessageId,
 	TWeakPtr<TOwner> WeakObject,
 	void(TOwner::* Callback)(const FAsyncMessage&),
-	const FAsyncMessageBindingOptions& Options)
+	const FAsyncMessageBindingOptions& Options,
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint /*= nullptr*/)
 {
-	const FAsyncMessageHandle NewListenerHandle = GenerateNextValidMessageHandle(MessageId);
+	const FAsyncMessageHandle NewListenerHandle = GenerateNextValidMessageHandle(MessageId, BindingEndpoint);
 	
 	const bool bWasSuccessfullyBound = BindListener_Impl(
 		NewListenerHandle,

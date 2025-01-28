@@ -59,7 +59,7 @@ void AASyncMessagePerfTest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	auto Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(GetWorld());
 	if (Sys.IsValid())
 	{
-		for (const FAsyncMessageHandle BoundHandle : BoundHandles)
+		for (const FAsyncMessageHandle& BoundHandle : BoundHandles)
 		{
 			Sys->UnbindListener(BoundHandle);
 		}

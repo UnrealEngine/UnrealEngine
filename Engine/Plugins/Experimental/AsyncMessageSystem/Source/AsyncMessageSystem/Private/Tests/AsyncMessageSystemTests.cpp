@@ -4,6 +4,7 @@
 
 #include "AsyncMessageHandle.h"
 #include "AsyncMessageSystemBase.h"
+#include "AsyncMessageBindingEndpoint.h"
 #include "Misc/AutomationTest.h"
 #include "NativeGameplayTags.h"
 #include "Tasks/Task.h"
@@ -41,9 +42,15 @@ namespace UE::AsyncMessageSystem
 		}
 		
 		bool bHasStarted = false;
-		bool bHasShutdown = false;	
-
+		bool bHasShutdown = false;
 	public:
+		[[nodiscard]] FAsyncMessageHandle GenerateHandleAtIndex(
+		   const uint32 Index,
+		   const FAsyncMessageId& ForId)
+		{
+			return FAsyncMessageSystemBase::GenerateHandleAtIndex(Index, ForId, DefaultBindingEndpoint);
+		}
+		
 		const bool HasStarted() const { return bHasStarted; }
 		const bool HasShutdown() const { return bHasShutdown && bIsShuttingDown; }
 		
@@ -53,43 +60,15 @@ namespace UE::AsyncMessageSystem
 		bool IsHandleBound(const FAsyncMessageHandle& Handle) const
 		{
 			FScopeLock ListenerLock(&MessageListenerMapCS);
-
-			if (const FAsyncMessageBoundData* FoundBindingData = BoundMessageListenerMap.Find(Handle.GetBoundMessageId()))
-			{
-				for (const TPair<FAsyncMessageBindingOptions, TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>>& ListenerPair : FoundBindingData->ListenerMap)
-				{
-					const bool bHasHandle = ListenerPair.Value.ContainsByPredicate([Handle](const FAsyncMessageIndividualListener<FMessageCallbackFunc>& Listener)
-					{
-						return Listener.Handle == Handle;	
-					});
-		
-					if (bHasHandle)
-					{
-						return true;
-					}
-				}	
-			}
 			
-			return false;	
+			return DefaultBindingEndpoint->IsHandleBound(Handle);	
 		}
 
 		uint32 GetNumberOfListeners() const
 		{
-			uint32 Res = 0;
-			// Check any message listeners...
-			{
-				FScopeLock ListenerLock(&MessageListenerMapCS);
-				for (const TPair<FAsyncMessageId, FAsyncMessageBoundData>& MessagePair : BoundMessageListenerMap)
-				{
-					const FAsyncMessageBoundData& BoundData = MessagePair.Value;
-					for (const TPair<FAsyncMessageBindingOptions, TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>>& ListenerPair : BoundData.ListenerMap)
-					{
-						Res += ListenerPair.Value.Num();
-					}
-				}	
-			}
+			FScopeLock ListenerLock(&MessageListenerMapCS);
 
-			return Res;
+			return DefaultBindingEndpoint->GetNumberOfBoundListeners();
 		}
 		
 		void RunOnce(const TArray<FAsyncMessageBindingOptions>& OptsToProcess = { FAsyncMessageBindingOptions{} })
@@ -107,7 +86,7 @@ namespace UE::AsyncMessageSystem
 
 		FAsyncMessageHandle GenerateTestHandle()
 		{
-			return GenerateNextValidMessageHandle({InternalTestTag_Invalid});
+			return GenerateNextValidMessageHandle({InternalTestTag_Invalid}, DefaultBindingEndpoint);
 		}
 	};
 	
@@ -115,6 +94,7 @@ namespace UE::AsyncMessageSystem
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMessageHandleDefaults, "AsyncMessagePassing.MessageHandles", QuickTestFlags)
 	bool TMessageHandleDefaults::RunTest(const FString& InParameters)
 	{
+		TSharedPtr<FTestMessageSystem, ESPMode::ThreadSafe> TestSystem = FAsyncMessageSystemBase::CreateMessageSystem<FTestMessageSystem>();
 		// Test defaults
 		{
 			FAsyncMessageHandle DefaultHandle = {};
@@ -127,14 +107,14 @@ namespace UE::AsyncMessageSystem
 
 		// Test Invalidate
 		{
-			FAsyncMessageHandle TestHandle = FAsyncMessageSystemBase::GenerateHandleAtIndex(123, {InternalTestTag_Invalid});
+			FAsyncMessageHandle TestHandle = TestSystem->GenerateHandleAtIndex(123, {InternalTestTag_Invalid});
 			TestTrue(TEXT("Test handle starts as a valid handle"), TestHandle.IsValid());
 		}
 
 		// Test GetId()
 		{
 			constexpr uint32 TestHandleIdx = 456;
-			FAsyncMessageHandle Handle = FAsyncMessageSystemBase::GenerateHandleAtIndex(TestHandleIdx, {InternalTestTag_Invalid});
+			FAsyncMessageHandle Handle = TestSystem->GenerateHandleAtIndex(TestHandleIdx, {InternalTestTag_Invalid});
 			TestTrue(TEXT("Handle Is Valid"), Handle.IsValid());
 			
 			TestTrue(TEXT("Handle Is the same as the given index"), TestHandleIdx == Handle.GetId());
@@ -143,7 +123,7 @@ namespace UE::AsyncMessageSystem
 		// Test ToString()
 		{
 			constexpr uint32 TestHandleIdx = 456;
-			FAsyncMessageHandle Handle = FAsyncMessageSystemBase::GenerateHandleAtIndex(TestHandleIdx, {InternalTestTag_Invalid});
+			FAsyncMessageHandle Handle = TestSystem->GenerateHandleAtIndex(TestHandleIdx, {InternalTestTag_Invalid});
 			
 			const FString DefaultHandleToString = Handle.ToString();
 			const FString ExpectedToString = TEXT("456");
@@ -152,18 +132,23 @@ namespace UE::AsyncMessageSystem
 
 		// Test handle == operator
 		{
-			FAsyncMessageHandle A = FAsyncMessageSystemBase::GenerateHandleAtIndex(789, {InternalTestTag_Invalid});
-			FAsyncMessageHandle B = FAsyncMessageSystemBase::GenerateHandleAtIndex(789, {InternalTestTag_Invalid});
+			FAsyncMessageHandle A = TestSystem->GenerateHandleAtIndex(789, {InternalTestTag_Invalid});
+			FAsyncMessageHandle B = TestSystem->GenerateHandleAtIndex(789, {InternalTestTag_Invalid});
 			TestTrue(TEXT("Async Message Handle == operator works"), A == B);
 		}
 
 		// Test handle != operator
 		{
-			FAsyncMessageHandle A = FAsyncMessageSystemBase::GenerateHandleAtIndex(123, {InternalTestTag_Invalid});
-			FAsyncMessageHandle B = FAsyncMessageSystemBase::GenerateHandleAtIndex(789, {InternalTestTag_Invalid});
+			FAsyncMessageHandle A = TestSystem->GenerateHandleAtIndex(123, {InternalTestTag_Invalid});
+			FAsyncMessageHandle B = TestSystem->GenerateHandleAtIndex(789, {InternalTestTag_Invalid});
 			TestTrue(TEXT("Async Message Handle != operator works"), A != B);
 		}
 
+		TestSystem->Shutdown();
+		TestTrue(TEXT("MessageSystem shutdown has been called"), TestSystem->HasShutdown());
+
+		TestSystem.Reset();
+		
 		return true;
 	}
 
@@ -462,6 +447,62 @@ namespace UE::AsyncMessageSystem
 		TestTrue(TEXT("Callback lambda mutated successfully"), TestDataToMutate == (TestStartValue + TestAmountToAdd));
 		TestSystem->Shutdown();
 		TestSystem.Reset();
+		return true;
+	}
+
+	// Test to queue messages from multiple threads on a single message system
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMessageSystemBindingEndpointsTest, "AsyncMessagePassing.Binding.CustomEndpoints", QuickTestFlags)
+	bool TMessageSystemBindingEndpointsTest::RunTest(const FString& InParameters)
+	{
+		TSharedPtr<FTestMessageSystem, ESPMode::ThreadSafe> TestSystem = FAsyncMessageSystemBase::CreateMessageSystem<FTestMessageSystem>();
+		TestTrue(TEXT("MessageSystem startup has been called"), TestSystem->HasStarted());
+
+		static const FAsyncMessageId TestMessageId { InternalTestTag_A };
+
+		FAsyncMessageBindingOptions BindOptions = {};
+		TArray<FAsyncMessageBindingOptions> BindingsToTick = { BindOptions };
+		
+		// Bind to the normal (default) endpoint
+		uint32 DefaultEndpointValue = 0;
+		{
+			TestSystem->BindListener(TestMessageId, [&DefaultEndpointValue](const FAsyncMessage& Message)
+			{
+				DefaultEndpointValue++;
+			},
+			BindOptions);
+		}
+
+		// Create a custom binding endpoint
+		TSharedPtr<FAsyncMessageBindingEndpoint> CustomEndpoint = MakeShared<FAsyncMessageBindingEndpoint>();
+		uint32 CustomEndpointValue = 0;
+		{
+			TestSystem->BindListener(TestMessageId, [&CustomEndpointValue](const FAsyncMessage& Message)
+			{
+				CustomEndpointValue++;
+			},
+			BindOptions,
+			CustomEndpoint);
+		}
+
+		// Queue a message for the default endpoint
+		TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr);
+
+		// and tick the bindings
+		TestSystem->RunOnce(BindingsToTick);
+
+		TestEqual(TEXT("Default endpoint got called correctly"), DefaultEndpointValue, 1);
+		TestEqual(TEXT("CustomEndpoint did not get called, as expected"), CustomEndpointValue, 0);
+
+		// Queue a message for the custom endpoint...
+		TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr, CustomEndpoint);
+		TestSystem->RunOnce(BindingsToTick);
+		
+		TestEqual(TEXT("Default endpoint did not get called, as expected"), DefaultEndpointValue, 1);
+		TestEqual(TEXT("CustomEndpoint was called correctly"), CustomEndpointValue, 1);
+		
+		TestSystem->Shutdown();
+		TestSystem.Reset();
+		
 		return true;
 	}
 	

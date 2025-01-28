@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AsyncMessage.h"
+#include "AsyncMessageBindingEndpoint.h"
 
 #if ENABLE_ASYNC_MESSAGES_DEBUG
 #include "HAL/PlatformStackWalk.h"
@@ -13,7 +14,8 @@ FAsyncMessage::FAsyncMessage(
 	const uint64 CurrentFrame,
 	const uint32 InThreadQueuedFrom,
 	const uint32 InMessageSequenceCount,
-	FConstStructView InPayloadData)
+	FConstStructView InPayloadData,
+	TWeakPtr<FAsyncMessageBindingEndpoint> InBindingEndpoint)
 	: MessageId(InMessageId)
 	, MessageSourceId(InMessageSourceId)
 	, QueueTime(MessageTimestamp)
@@ -26,6 +28,7 @@ FAsyncMessage::FAsyncMessage(
 									// This is the same as : 
 									//		PayloadCopy.InitializeAs(InPayloadData.GetScriptStruct(), InPayloadData.GetMemory());
 									// TODO: Use some custom linear allocator here on the message system to make the copying cheaper
+	, BindingEndpoint(InBindingEndpoint)
 {
 
 }
@@ -73,6 +76,11 @@ FStructView FAsyncMessage::GetPayloadView()
 FConstStructView FAsyncMessage::GetPayloadView() const
 {
 	return FConstStructView(PayloadCopy);
+}
+
+TSharedPtr<FAsyncMessageBindingEndpoint> FAsyncMessage::GetBindingEndpoint() const
+{
+	return BindingEndpoint.Pin();
 }
 
 #if ENABLE_ASYNC_MESSAGES_DEBUG

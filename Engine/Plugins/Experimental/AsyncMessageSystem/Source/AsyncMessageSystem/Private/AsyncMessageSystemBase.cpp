@@ -3,6 +3,7 @@
 #include "AsyncMessageSystemBase.h"
 
 #include "AsyncMessageDeveloperSettings.h"
+#include "AsyncMessageBindingEndpoint.h"
 #include "AsyncMessageSystemLogs.h"
 #include "CoreGlobals.h"
 #include "Misc/App.h"
@@ -21,11 +22,16 @@ FAsyncMessageSystemBase::~FAsyncMessageSystemBase()
 FAsyncMessageHandle FAsyncMessageSystemBase::BindListener(
 	const FAsyncMessageId MessageId,
 	FMessageCallbackFunc&& Callback,
-	const FAsyncMessageBindingOptions& Options /* = {} */)
+	const FAsyncMessageBindingOptions& Options /* = {} */,
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint /* = nullptr */)
 {
-	const FAsyncMessageHandle OutHandle = GenerateNextValidMessageHandle(MessageId);
+	const FAsyncMessageHandle OutHandle = GenerateNextValidMessageHandle(MessageId, BindingEndpoint);
 	
-	const bool bWasSuccessfullyBound = BindListener_Impl(OutHandle, MessageId, MoveTemp(Callback), Options);
+	const bool bWasSuccessfullyBound = BindListener_Impl(
+		OutHandle,
+		MessageId,
+		MoveTemp(Callback),
+		Options);
 	
 	return bWasSuccessfullyBound ? OutHandle : FAsyncMessageHandle::Invalid;
 }
@@ -35,7 +41,10 @@ void FAsyncMessageSystemBase::UnbindListener(const FAsyncMessageHandle& HandleTo
 	UnbindListener_Impl(HandleToUnbind);
 }
 
-bool FAsyncMessageSystemBase::QueueMessageForBroadcast(const FAsyncMessageId MessageId, FConstStructView PayloadData)
+bool FAsyncMessageSystemBase::QueueMessageForBroadcast(
+	const FAsyncMessageId MessageId,
+	FConstStructView PayloadData,
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint /*= nullptr*/)
 {
 #if ENABLE_ASYNC_MESSAGES_DEBUG
 	const UAsyncMessageDeveloperSettings* Settings = GetDefault<UAsyncMessageDeveloperSettings>();
@@ -51,7 +60,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast(const FAsyncMessageId Mes
 		// Print the BP callstack if desired
 		if (Settings->ShouldPrintScriptCallstackOnMessageQueue())
 		{
-			PrintScriptCallstack();	
+			PrintScriptCallstack();
 		}
 		
 		// Note: In case you forgot to enable the printing of the Blueprint VM callstack, you can use these commands
@@ -73,7 +82,18 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast(const FAsyncMessageId Mes
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::QueueMessageForBroadcast);
 	
-	return QueueMessageForBroadcast_Impl(MessageId, MoveTemp(PayloadData));
+	// If BindingEndpoint is not set, then use the default listen handler.
+	// We will require a default listen handler to be set on the message system before you can queue any messages
+	if (!DefaultBindingEndpoint.IsValid())
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to queue message: There is no valid DefaultBindingEndpoint on this message system."), __func__);
+		return false;
+	}
+	
+	return QueueMessageForBroadcast_Impl(
+		MessageId,
+		MoveTemp(PayloadData),
+		BindingEndpoint.IsValid() ? BindingEndpoint : DefaultBindingEndpoint);
 }
 
 void FAsyncMessageSystemBase::ProcessMessageQueueForBinding(const FAsyncMessageBindingOptions& Options)
@@ -94,7 +114,10 @@ void FAsyncMessageSystemBase::Startup()
 	
 	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Startup..."), __func__);
 	
-	checkf(bIsShuttingDown == false, TEXT("Attempting to restart a message system is not supported."));
+	checkf(bIsShuttingDown == false && DefaultBindingEndpoint.IsValid() == false, TEXT("Attempting to restart a message system is not supported."));
+
+	// Create a default handler
+	DefaultBindingEndpoint = MakeShared<FAsyncMessageBindingEndpoint>();
 	
 	Startup_Impl();
 }
@@ -108,6 +131,8 @@ void FAsyncMessageSystemBase::Shutdown()
 	// Flag this message system as being shut down so that we don't
 	// attempt to queue any more messages or start any new tasks
 	bIsShuttingDown = true;
+
+	DefaultBindingEndpoint.Reset();
 
 	Shutdown_Impl();
 }
@@ -126,7 +151,11 @@ void FAsyncMessageSystemBase::AddReferencedObjects(UObject* InReferencer, FRefer
 ///////////////////////////////////////////////////////////
 // Virtual Implementations
 
-bool FAsyncMessageSystemBase::BindListener_Impl(const FAsyncMessageHandle& HandleToBindTo, const FAsyncMessageId MessageId, FMessageCallbackFunc&& Callback, const FAsyncMessageBindingOptions& Options)
+bool FAsyncMessageSystemBase::BindListener_Impl(
+	const FAsyncMessageHandle& HandleToBindTo,
+	const FAsyncMessageId MessageId,
+	FMessageCallbackFunc&& Callback,
+	const FAsyncMessageBindingOptions& Options)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::BindListener_Impl);
 	
@@ -164,8 +193,12 @@ bool FAsyncMessageSystemBase::BindListener_Impl(const FAsyncMessageHandle& Handl
 		FPendingBoundListener<FMessageCallbackFunc> 
 		{
 			.MessageId = MessageId, 
-			.Data = FAsyncMessageIndividualListener<FMessageCallbackFunc> { .Handle = HandleToBindTo, .Callback = MoveTempIfPossible(Callback) }, 
-			.Options = Options 
+			.Data = FAsyncMessageBindingEndpoint::FAsyncMessageIndividualListener<FMessageCallbackFunc>
+				{
+					.Handle = HandleToBindTo,
+					.Callback = MoveTempIfPossible(Callback)
+				}, 
+			.Options = Options
 		});
 
 	// Successfully queued for binding
@@ -180,7 +213,10 @@ void FAsyncMessageSystemBase::UnbindListener_Impl(const FAsyncMessageHandle& Han
 	}
 }
 
-bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(const FAsyncMessageId MessageId, FConstStructView PayloadData)
+bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(
+	const FAsyncMessageId MessageId,
+	FConstStructView PayloadData,
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint)
 {
 	// Do not allow the queue of new listeners during the shutdown of this message system
 	if (bIsShuttingDown)
@@ -228,7 +264,8 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(const FAsyncMessageI
 			/* .QueueFrame= */ QueuedFrame,
 			/* .ThreadQueuedFrom= */ ThreadQueuedFrom,
 			/* .SequenceId= */ MessageSequence,		
-			/* Payload= */ MoveTemp(PayloadData)		// <--- Note: The payload data is going to be copied for each message in the queue
+			/* Payload= */ MoveTemp(PayloadData),		// <--- Note: The payload data is going to be copied for each message in the queue
+			/* BindingEndpoint= */ BindingEndpoint
 		);
 			
 	// Queue this message to the parent message
@@ -291,39 +328,47 @@ void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMes
 		//
 		//const double CurrentTime = FApp::GetCurrentTime();
 		//const uint64 CurrentFrame = GFrameCounter;
-		
-		// For each message in the hierarchy of this message...
-		FAsyncMessageId::WalkMessageHierarchy(Message.GetMessageId(), [&](const FAsyncMessageId CurrentMessageId)
+
+		TSharedPtr<FAsyncMessageBindingEndpoint> MessageHandler = Message.GetBindingEndpoint();
+
+		// Only process messages with valid handlers.
+		// A message handler might be invalid the handler goes out of scope
+		// (gets GC'd, or is otherwise destroyed after a message is queued)
+		if (MessageHandler.IsValid())
 		{
-			// Set this message ID to the current message id
-			Message.SetMessageId(CurrentMessageId);
-			
-			// If we know of any bound listeners to this message, notify them.
-			if (FAsyncMessageBoundData* BoundData = BoundMessageListenerMap.Find(Message.GetMessageId()))
+			// For each message in the hierarchy of this message...
+			FAsyncMessageId::WalkMessageHierarchy(Message.GetMessageId(), [&](const FAsyncMessageId CurrentMessageId)
 			{
-				// Look for any listeners associated with this binding option
-				if (TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>* Listeners = BoundData->ListenerMap.Find(Options))
-				{
-					for (const FAsyncMessageIndividualListener<FMessageCallbackFunc>& Listener : *Listeners)
-					{
-						// As long as the callback for this listener is valid, broadcast it
-						if (Listener.Callback)
-						{
-							// Broadcast to the listener!					
-							Listener.Callback(Message);
+				// Set this message ID to the current message id
+				Message.SetMessageId(CurrentMessageId);
 						
-							MessagesCalled++;	
-						}
-						// Otherwise, this callback is no long valid (the lambda may have gone out of scope)
-						// and we should unbind it so that we don't bother trying to call it again
-						else
+				// If we know of any bound listeners to this message, notify them.
+				if (const FAsyncMessageBindingEndpoint::FAsyncMessageBoundData* BoundData = MessageHandler->GetBoundDataForMessage(Message.GetMessageId()))
+				{
+					// Look for any listeners associated with this binding option
+					if (const TArray<FAsyncMessageBindingEndpoint::FAsyncMessageIndividualListener<FMessageCallbackFunc>>* Listeners = BoundData->ListenerMap.Find(Options))
+					{
+						for (const FAsyncMessageBindingEndpoint::FAsyncMessageIndividualListener<FMessageCallbackFunc>& Listener : *Listeners)
 						{
-							UnbindListener(Listener.Handle);
+							// As long as the callback for this listener is valid, broadcast it
+							if (Listener.Callback)
+							{
+								// Broadcast to the listener!					
+								Listener.Callback(Message);
+						
+								MessagesCalled++;	
+							}
+							// Otherwise, this callback is no long valid (the lambda may have gone out of scope)
+							// and we should unbind it so that we don't bother trying to call it again
+							else
+							{
+								UnbindListener(Listener.Handle);
+							}
 						}
 					}
 				}
-			}
-		});
+			});	
+		}
 		
 		OptionalNextMessage = MessageStore.GetNextMessageForBindingOption(Options);
 	}
@@ -347,13 +392,13 @@ void FAsyncMessageSystemBase::ProcessUnbindHandleRequests()
 	while (HandleToRemoveOpt.IsSet())
 	{
 		FAsyncMessageHandle& HandleToRemove = HandleToRemoveOpt.GetValue();
-
-		if (FAsyncMessageBoundData* FoundBindingData = BoundMessageListenerMap.Find(HandleToRemove.GetBoundMessageId()))
+		
+		if (FAsyncMessageBindingEndpoint::FAsyncMessageBoundData* FoundBindingData = HandleToRemove.GetBindingEndpoint()->GetBoundDataForMessage(HandleToRemove.GetBoundMessageId()))
 		{
 			// Check the listener map for this message...
 			for (auto& BindingPair : FoundBindingData->ListenerMap)
 			{
-				TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>& Listeners = BindingPair.Value;
+				TArray<FAsyncMessageBindingEndpoint::FAsyncMessageIndividualListener<FMessageCallbackFunc>>& Listeners = BindingPair.Value;
 
 				// Remove any listeners whose handles have been marked for unbinding
 				for (int32 i = Listeners.Num() - 1; i >= 0; --i)
@@ -389,7 +434,10 @@ void FAsyncMessageSystemBase::ProcessListenersPendingBinding()
 	TOptional<FPendingBoundListener<FMessageCallbackFunc>> ListenerToBind = PendingBoundListenerQueue.Dequeue();
 	while (ListenerToBind.IsSet())
 	{
-		FAsyncMessageBoundData& MessageData = BoundMessageListenerMap.FindOrAdd(ListenerToBind->MessageId);
+		TSharedPtr<FAsyncMessageBindingEndpoint> MessageHandler = ListenerToBind->Data.Handle.GetBindingEndpoint();
+		
+		// Bind a new listener to the message handler
+		FAsyncMessageBindingEndpoint::FAsyncMessageBoundData& MessageData = MessageHandler->FindOrAddMessageData(ListenerToBind->MessageId);
 
 		// Add a new listener which we can broadcast the callback to later
 		MessageData.ListenerMap.FindOrAdd(ListenerToBind->Options).Add(MoveTemp(ListenerToBind->Data));
@@ -398,7 +446,7 @@ void FAsyncMessageSystemBase::ProcessListenersPendingBinding()
 	}
 }
 
-FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(const FAsyncMessageId ForMessageId)
+FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(const FAsyncMessageId ForMessageId, TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint)
 {
 	// Increment to the next handle, checking if its value is zero.
 	// If the value is zero, that means that we have hit uint32 max and overflowed back around
@@ -413,13 +461,13 @@ FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(cons
 		UE_LOG(LogAsyncMessageSystem, Warning, TEXT("The Async Message Handle index has been wrapped!"));
 	}
 	
-	return FAsyncMessageHandle(HandleValue, ForMessageId);
+	return FAsyncMessageHandle(HandleValue, ForMessageId, Endpoint.IsValid() ? Endpoint: DefaultBindingEndpoint);
 }
 
 // Dev test function only to test creation of valid handles, just to make unit testing easier.
 #if WITH_DEV_AUTOMATION_TESTS
-FAsyncMessageHandle FAsyncMessageSystemBase::GenerateHandleAtIndex(const uint32 Index, const FAsyncMessageId& ForId)
+FAsyncMessageHandle FAsyncMessageSystemBase::GenerateHandleAtIndex(const uint32 Index, const FAsyncMessageId& ForId, TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint)
 {
-	return FAsyncMessageHandle(Index, ForId);
+	return FAsyncMessageHandle(Index, ForId, Endpoint);
 }
 #endif

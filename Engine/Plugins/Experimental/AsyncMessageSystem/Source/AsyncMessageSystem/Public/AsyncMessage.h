@@ -3,8 +3,9 @@
 #pragma once
 
 #include "AsyncMessageId.h"
-#include "HAL/Platform.h"	// For uint64 type declaration
+#include "HAL/Platform.h"				// For uint64 type declaration
 #include "StructUtils/StructView.h"
+#include "Templates/SharedPointer.h"	// For TWeakPtr
 
 #include "AsyncMessage.generated.h"
 
@@ -21,6 +22,8 @@
 #ifndef ENABLE_ASYNC_MESSAGES_DEBUG
 	#define ENABLE_ASYNC_MESSAGES_DEBUG WITH_EDITOR || !UE_BUILD_SHIPPING
 #endif
+
+class FAsyncMessageBindingEndpoint;
 
 /**
  * A single async message which has been queued for broadcasting, and listeners are
@@ -44,7 +47,8 @@ public:
 		const uint64 CurrentFrame,
 		const uint32 ThreadQueuedFrom,
 		const uint32 MessageSequenceCounter,
-		FConstStructView InPayloadData);
+		FConstStructView InPayloadData,
+		TWeakPtr<FAsyncMessageBindingEndpoint> InBindingEndpoint);
 
 	/**
 	 * Returns this message's unique ID which listeners use to bind to it. 
@@ -104,6 +108,10 @@ public:
 		return PayloadCopy.GetPtr<TDataType>();
 	}
 
+	/**
+	 * Returns the endpoint which this message should be broadcast on.
+	 */
+	TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
 	
 	FORCEINLINE void AddReferencedObjects(FReferenceCollector& Collector)
 	{
@@ -172,6 +180,14 @@ private:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Async Message", meta = (DisplayName="Payload", AllowPrivateAccess = "true"))
 	FInstancedStruct PayloadCopy;
 
+	/**
+	 * Pointer to which endpoint this message should be broadcast on.
+	 * 
+	 * Store this as a weak pointer because we don't want any messages to be keeping handlers
+	 * from GC'ing if they are destroyed over time
+	 */
+	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr;
+	
 	// TODO: We could perhaps define a "lifetime" concept on these messages, similar to how AnimNext's
 	// TraitEvents (TraitEvent.h) work, as well as consumption perhaps?
 
