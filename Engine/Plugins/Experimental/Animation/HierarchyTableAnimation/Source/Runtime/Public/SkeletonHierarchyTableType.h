@@ -31,5 +31,5 @@ struct FHierarchyTable_TablePayloadType_Skeleton final : public FHierarchyTable_
 	GENERATED_BODY()
 
 	UPROPERTY()
-	ESkeletonHierarchyTable_TablePayloadEntryType EntryType;
+	ESkeletonHierarchyTable_TablePayloadEntryType EntryType = ESkeletonHierarchyTable_TablePayloadEntryType::Bone;
 };
