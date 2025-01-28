@@ -174,7 +174,7 @@ FString FMassExecutionExtension::GetInstanceDescription(const FContextParameters
 void FMassExecutionExtension::OnLinkedStateTreeOverridesSet(const FContextParameters& Context, const FStateTreeReferenceOverrides& Overrides)
 {
 	const uint32 NewLinkedStateTreeOverridesHash = GetTypeHash(Overrides);
-	if (LinkedStateTreeOverridesHash != LinkedStateTreeOverridesHash)
+	if (NewLinkedStateTreeOverridesHash != LinkedStateTreeOverridesHash)
 	{
 		LinkedStateTreeOverridesHash = NewLinkedStateTreeOverridesHash;
 		//@todo update mass dependencies
