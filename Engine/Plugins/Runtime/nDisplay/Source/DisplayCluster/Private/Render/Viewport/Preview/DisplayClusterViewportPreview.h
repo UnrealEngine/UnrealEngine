@@ -130,7 +130,12 @@ protected:
 	TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe> GetOutputPreviewTargetableResources() const;
 
 	/** Calculating stereoviewer offset for preview. */
-	bool CalculateStereoViewOffset(FDisplayClusterViewport& InViewport, const uint32 InContextNum, FRotator& ViewRotation, FVector& ViewLocation);
+	bool CalculateStereoViewOffset(
+		FDisplayClusterViewport& InViewport,
+		const uint32 InContextNum,
+		FRotator& ViewRotation,
+		FVector& ViewLocation,
+		FVector& StereoViewLocation);
 
 	/** Get viewport context projection matrix. */
 	FMatrix GetStereoProjectionMatrix(FDisplayClusterViewport& InViewport, const uint32 InContextNum);

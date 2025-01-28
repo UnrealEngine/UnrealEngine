@@ -7,6 +7,7 @@
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
 #include "Render/Viewport/DisplayClusterViewport_OpenColorIO.h"
 #include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
+#include "Render/Viewport/DisplayClusterViewportManagerViewPointExtension.h"
 
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
@@ -189,7 +190,30 @@ void FDisplayClusterViewport::FinalizeNewFrame()
 	RenderSettings.FinishUpdateSettings();
 }
 
-const TArray<FSceneViewExtensionRef> FDisplayClusterViewport::GatherActiveExtensions(FViewport* InViewport) const
+const TArray<FSceneViewExtensionRef> FDisplayClusterViewport::GatherActiveExtensions(const int32 ViewIndex, FViewport* InViewport) const
+{
+	FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl();
+	if (ViewportManager && Contexts.IsValidIndex(ViewIndex))
+	{
+		// Configure FDisplayClusterViewportManagerViewPointExtension for this viewport.
+		ViewportManager->SetCurrentStereoViewIndexForViewPointExtension(Contexts[ViewIndex].StereoViewIndex);
+	}
+
+	TArray<FSceneViewExtensionRef> OutExtensions;
+	ImplGatherActiveExtensions(ViewIndex, InViewport, OutExtensions);
+
+	if (ViewportManager)
+	{
+		ViewportManager->SetCurrentStereoViewIndexForViewPointExtension(INDEX_NONE);
+	}
+
+	// Sort extensions in order of priority (copied from FSceneViewExtensions::GatherActiveExtensions)
+	Algo::SortBy(OutExtensions, &ISceneViewExtension::GetPriority, TGreater<>());
+
+	return OutExtensions;
+}
+
+void FDisplayClusterViewport::ImplGatherActiveExtensions(const int32 ViewIndex, FViewport* InViewport, TArray<FSceneViewExtensionRef>& OutExtensions) const
 {
 	// Use VE from engine for default render and MRQ:
 	switch (RenderSettings.CaptureMode)
@@ -199,53 +223,44 @@ const TArray<FSceneViewExtensionRef> FDisplayClusterViewport::GatherActiveExtens
 		if (InViewport)
 		{
 			FDisplayClusterSceneViewExtensionContext ViewExtensionContext(InViewport, Configuration, GetId());
-			return GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+			OutExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+			return;
 		}
 		else
 		{
 			if (UWorld* CurrentWorld = Configuration->GetCurrentWorld())
 			{
 				FDisplayClusterSceneViewExtensionContext ViewExtensionContext(CurrentWorld->Scene, Configuration, GetId());
-				return GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+				OutExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+				return;
 			}
 		}
 
 		// No extension found.
-		return TArray<FSceneViewExtensionRef>();
+		return;
 		
-	default:
-		break;
-	}
-
-	// Get custom VE:
-	TArray<FSceneViewExtensionRef> OutCustomExtensions;
-
-	// Initialize custom extensions:
-	switch (RenderSettings.CaptureMode)
-	{
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 	case EDisplayClusterViewportCaptureMode::Lightcard:
 	{
-		// Chromakey and LightCard use only nDisplay VE for callback purposes (preserve alpha channel, etc).
+		// Chromakey and LightCard only use some internal nDisplay ViewExtensions:
 		if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 		{
-			TSharedPtr<FDisplayClusterViewportManagerViewExtension, ESPMode::ThreadSafe> ViewportManagerViewExtension = ViewportManager->GetViewportManagerViewExtension();
-			if (ViewportManagerViewExtension.IsValid())
+			if (ViewportManager->GetViewportManagerViewPointExtension().IsValid())
 			{
-				OutCustomExtensions.Add(ViewportManagerViewExtension->AsShared());
+				// To call SetupView() as early as possible: integration with other VEs
+				OutExtensions.Add(ViewportManager->GetViewportManagerViewPointExtension()->AsShared());
+			}
+			if (ViewportManager->GetViewportManagerViewExtension().IsValid())
+			{
+				// For callback purposes (preserving alpha channel, etc.)
+				OutExtensions.Add(ViewportManager->GetViewportManagerViewExtension()->AsShared());
 			}
 		}
+		break;
 	}
-	break;
-
 	default:
 		break;
 	}
-
-	// Sort extensions in order of priority (copied from FSceneViewExtensions::GatherActiveExtensions)
-	Algo::SortBy(OutCustomExtensions, &ISceneViewExtension::GetPriority, TGreater<>());
-
-	return OutCustomExtensions;
 }
 
 void FDisplayClusterViewport::Initialize()

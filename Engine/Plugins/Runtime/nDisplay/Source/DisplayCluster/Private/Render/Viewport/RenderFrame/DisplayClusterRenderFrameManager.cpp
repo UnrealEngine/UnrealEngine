@@ -99,7 +99,7 @@ bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, 
 				{
 					FrameViewFamily.Views.Add(FrameView);
 					FrameViewFamily.CustomBufferRatio = ContextIt.CustomBufferRatio;
-					FrameViewFamily.ViewExtensions = ViewportIt->GatherActiveExtensions(InViewport);
+					FrameViewFamily.ViewExtensions = ViewportIt->GatherActiveExtensions(ContextIt.ContextNum, InViewport);
 				}
 
 				FDisplayClusterRenderFrameTarget FrameRenderTarget;

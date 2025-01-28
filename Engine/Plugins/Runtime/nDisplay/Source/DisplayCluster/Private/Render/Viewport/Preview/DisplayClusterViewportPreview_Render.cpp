@@ -26,12 +26,13 @@ bool FDisplayClusterViewportPreview::CalculateViewportContext(uint32 InContextNu
 {
 	if (FDisplayClusterViewport* InViewport = GetViewportImpl())
 	{
-		FVector  ViewLocation;
+		FVector ViewLocation;
+		FVector StereoViewLocation;
 		FRotator ViewRotation;
 		FMatrix ProjectionMatrix;
 
 		return Configuration->IsSceneOpened()
-			&& CalculateStereoViewOffset(*InViewport, InContextNum, ViewRotation, ViewLocation)
+			&& CalculateStereoViewOffset(*InViewport, InContextNum, ViewRotation, ViewLocation, StereoViewLocation)
 			&& InViewport->GetProjectionMatrix(InContextNum, ProjectionMatrix);
 	}
 
@@ -54,10 +55,11 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 
 	const AActor* ViewOwner = nullptr;
 
-	FVector  ViewLocation;
+	FVector ViewLocation;
+	FVector StereoViewLocation;
 	FRotator ViewRotation;
 
-	if (CalculateStereoViewOffset(*InViewport, InContextNum, ViewRotation, ViewLocation))
+	if (CalculateStereoViewOffset(*InViewport, InContextNum, ViewRotation, ViewLocation, StereoViewLocation))
 	{
 		FMatrix ProjectionMatrix = GetStereoProjectionMatrix(*InViewport, InContextNum);
 
@@ -79,7 +81,10 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		ViewInitOptions.SceneViewStateInterface = InViewport->GetViewState(InContextNum);
 		ViewInitOptions.ViewActor = ViewOwner;
 
-		ViewInitOptions.ViewOrigin = ViewLocation;
+		ViewInitOptions.ViewOrigin = StereoViewLocation;
+		ViewInitOptions.ViewLocation = ViewLocation;
+		ViewInitOptions.ViewRotation = ViewRotation;
+
 		ViewInitOptions.ViewRotationMatrix = ViewRotationMatrix;
 		ViewInitOptions.ProjectionMatrix = ProjectionMatrix;
 
@@ -123,10 +128,23 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		View->EndFinalPostprocessSettings(ViewInitOptions);
 		}
 
+		FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl();
+		if (ViewportManager && InViewport->GetContexts().IsValidIndex(InContextNum))
+		{
+			// Configure FDisplayClusterViewportManagerViewPointExtension for this viewport.
+			ViewportManager->SetCurrentStereoViewIndexForViewPointExtension(InViewport->GetContexts()[InContextNum].StereoViewIndex);
+		}
+
 		// Setup view extension for this view
 		for (int32 ViewExt = 0; ViewExt < InOutViewFamily.ViewExtensions.Num(); ViewExt++)
 		{
 			InOutViewFamily.ViewExtensions[ViewExt]->SetupView(InOutViewFamily, *View);
+		}
+
+		if (ViewportManager)
+		{
+			// Configure FDisplayClusterViewportManagerViewPointExtension for this viewport.
+			ViewportManager->SetCurrentStereoViewIndexForViewPointExtension(INDEX_NONE);
 		}
 
 		return View;
@@ -153,7 +171,12 @@ FMatrix FDisplayClusterViewportPreview::GetStereoProjectionMatrix(FDisplayCluste
 	return PrjMatrix;
 }
 
-bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(FDisplayClusterViewport& InViewport, const uint32 InContextNum, FRotator& ViewRotation, FVector& ViewLocation)
+bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(
+	FDisplayClusterViewport& InViewport,
+	const uint32 InContextNum,
+	FRotator& ViewRotation,
+	FVector& ViewLocation,
+	FVector& StereoViewLocation)
 {
 	check(IsInGameThread());
 
@@ -169,7 +192,8 @@ bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(FDisplayClusterVi
 
 	// Obtaining the offset of the stereo eye and the values of the projection clipping plane for the given viewport was moved inside CalculateView().
 	// Perform view calculations on a policy side
-	if (!InViewport.CalculateView(InContextNum, ViewLocation, ViewRotation, Configuration->GetWorldToMeters()))
+	StereoViewLocation = ViewInfo.Location;
+	if (!InViewport.CalculateView(InContextNum, StereoViewLocation, ViewRotation, Configuration->GetWorldToMeters()))
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportPreviewShowLogMsgOnce::CalculateViewIsFailed))
 		{

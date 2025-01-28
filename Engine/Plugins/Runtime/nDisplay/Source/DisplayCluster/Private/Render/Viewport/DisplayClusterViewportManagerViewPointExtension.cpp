@@ -15,10 +15,10 @@ FDisplayClusterViewportManagerViewPointExtension::FDisplayClusterViewportManager
 
 bool FDisplayClusterViewportManagerViewPointExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
-	return IsActive() && Context.IsStereoSupported();
+	// This VE can be used in the editor to preview in the scene
+	return IsActive();
 }
 
-/** True, if VE can be used at the moment. */
 bool FDisplayClusterViewportManagerViewPointExtension::IsActive() const
 {
 	return Configuration->GetViewportManager() != nullptr && CurrentStereoViewIndex != INDEX_NONE;
@@ -30,5 +30,23 @@ void FDisplayClusterViewportManagerViewPointExtension::SetupViewPoint(APlayerCon
 	if (IDisplayClusterViewport* DCViewport = IsActive() ? Configuration->GetViewportManager()->FindViewport(CurrentStereoViewIndex, &ContextNum) : nullptr)
 	{
 		DCViewport->SetupViewPoint(ContextNum, InOutViewInfo);
+	}
+}
+
+void FDisplayClusterViewportManagerViewPointExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
+{
+	uint32 ContextNum = 0;
+	if (IDisplayClusterViewport* DCViewport = IsActive() ? Configuration->GetViewportManager()->FindViewport(CurrentStereoViewIndex, &ContextNum) : nullptr)
+	{
+		UWorld* CurrentWorld = InViewFamily.Scene ? InViewFamily.Scene->GetWorld() : nullptr;
+		if (!CurrentWorld)
+		{
+			CurrentWorld = Configuration->GetCurrentWorld();
+		}
+		if (CurrentWorld)
+		{
+			// Apply viewport context settings to view (crossGPU, visibility, etc)
+			DCViewport->SetupSceneView(ContextNum, CurrentWorld, InViewFamily, InView);
+		}
 	}
 }

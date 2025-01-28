@@ -573,9 +573,6 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 				{
 					Views.Add(View);
 
-					// Apply viewport context settings to view (crossGPU, visibility, etc)
-					DCView.Viewport->SetupSceneView(DCView.ContextNum, MyWorld, ViewFamily, *View);
-
 					// We don't allow instanced stereo currently
 					View->bIsInstancedStereoEnabled = false;
 					View->bShouldBindInstancedViewUB = false;

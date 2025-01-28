@@ -1187,6 +1187,14 @@ void FDisplayClusterViewportManager::AddReferencedObjects(FReferenceCollector& C
 	}
 }
 
+void FDisplayClusterViewportManager::SetCurrentStereoViewIndexForViewPointExtension(const int32 InStereoViewIndex) const
+{
+	if (ViewportManagerViewPointExtension.IsValid())
+	{
+		ViewportManagerViewPointExtension->SetCurrentStereoViewIndex(InStereoViewIndex);
+	}
+}
+
 FSceneView* FDisplayClusterViewportManager::CalcSceneView(ULocalPlayer* LocalPlayer, FSceneViewFamily* ViewFamily, FVector& OutViewLocation, FRotator& OutViewRotation, FViewport* InViewport, FViewElementDrawer* InViewDrawer, int32 InStereoViewIndex)
 {
 	check(ViewportManagerViewPointExtension.IsValid());
@@ -1195,13 +1203,13 @@ FSceneView* FDisplayClusterViewportManager::CalcSceneView(ULocalPlayer* LocalPla
 	// Set current view index for this VE:
 	// This function must be used because LocalPlayer::GetViewPoint() calls the ISceneViewExtension::SetupViewPoint() function from this VE.
 	// And at this point the VE must know the current StereoViewIndex value in order to understand which viewport will be used for this SetupViewPoint() call.
-	ViewportManagerViewPointExtension->SetCurrentStereoViewIndex(InStereoViewIndex);
+	SetCurrentStereoViewIndexForViewPointExtension(InStereoViewIndex);
 
 	// Calculate view inside LocalPlayer: VE used to override view point for this StereoViewIndex
 	FSceneView* View = LocalPlayer->CalcSceneView(ViewFamily, OutViewLocation, OutViewRotation, InViewport, InViewDrawer, InStereoViewIndex);
 
 	// Set INDEX_NONE when this VE no longer needs to be used.
-	ViewportManagerViewPointExtension->SetCurrentStereoViewIndex(INDEX_NONE);
+	SetCurrentStereoViewIndexForViewPointExtension(INDEX_NONE);
 
 	return View;
 }

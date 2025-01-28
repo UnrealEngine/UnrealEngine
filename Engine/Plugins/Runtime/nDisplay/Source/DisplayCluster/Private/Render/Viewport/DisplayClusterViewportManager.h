@@ -182,8 +182,15 @@ public:
 	bool ShouldRenderFinalColor() const;
 
 	/** Return nDisplay VE object. */
-	TSharedPtr<class FDisplayClusterViewportManagerViewExtension, ESPMode::ThreadSafe> GetViewportManagerViewExtension() const
+	const TSharedPtr<class FDisplayClusterViewportManagerViewExtension, ESPMode::ThreadSafe>& GetViewportManagerViewExtension() const
 	{ return ViewportManagerViewExtension; }
+
+	/** Return ViewPoint VE instance. */
+	const TSharedPtr<class FDisplayClusterViewportManagerViewPointExtension, ESPMode::ThreadSafe>& GetViewportManagerViewPointExtension() const
+	{ return ViewportManagerViewPointExtension; }
+
+	/** Set current view index for FDisplayClusterViewportManagerViewPointExtension */
+	void SetCurrentStereoViewIndexForViewPointExtension(const int32 InStereoViewIndex) const;
 
 	/** Returns true if at least one of the viewports are visible on the frame RTT. */
 	bool ShouldUseOutputFrameTargetableResources() const;

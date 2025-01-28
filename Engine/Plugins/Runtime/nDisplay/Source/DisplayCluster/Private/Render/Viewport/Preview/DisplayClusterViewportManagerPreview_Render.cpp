@@ -177,9 +177,6 @@ bool FDisplayClusterViewportManagerPreview::InitializeClusterNodePreview(const E
 								if (FSceneView* View = ViewportPtr->ViewportPreview->CalcSceneView(*ViewFamily, ViewIt.ContextNum))
 								{
 									Views.Add(View);
-
-									// Apply viewport context settings to view (crossGPU, visibility, etc)
-									ViewportPtr->SetupSceneView(ViewIt.ContextNum, PreviewScene->GetWorld(), *ViewFamily, *View);
 								}
 							}
 							else

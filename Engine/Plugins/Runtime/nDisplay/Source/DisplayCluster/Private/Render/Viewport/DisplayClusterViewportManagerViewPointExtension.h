@@ -4,7 +4,8 @@
 #include "SceneViewExtension.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 
-#define DISPLAYCLUSTER_SCENE_VIEWPOINT_EXTENSION_PRIORITY -1
+// This VE should be used before all others.
+#define DISPLAYCLUSTER_SCENE_VIEWPOINT_EXTENSION_PRIORITY 1000
 
 /**
  * View extension applying an DC Viewport features
@@ -18,6 +19,7 @@ public:
 public:
 	//~ Begin ISceneViewExtension interface
 	virtual void SetupViewPoint(APlayerController* Player, FMinimalViewInfo& InOutViewInfo) override;
+	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
 
 	virtual int32 GetPriority() const override { return DISPLAYCLUSTER_SCENE_VIEWPOINT_EXTENSION_PRIORITY; }
 

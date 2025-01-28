@@ -207,8 +207,11 @@ public:
 	/** This function MUST always be called before configuring the viewport at the beginning of each frame. */
 	void ResetRuntimeParameters(const UDisplayClusterConfigurationViewport* InConfigurationViewport = nullptr);
 
-	// Active view extension for this viewport
-	const TArray<FSceneViewExtensionRef> GatherActiveExtensions(FViewport* InViewport) const;
+	/** Collect the view extension active for the desired context of this viewport
+	* @param ViewIndex - view index
+	* @param InViewport - the viewport display
+	*/
+	const TArray<FSceneViewExtensionRef> GatherActiveExtensions(const int32 ViewIndex, FViewport* InViewport) const;
 
 	/** Initialize viewport contexts and resources for new frame
 	 *
@@ -421,6 +424,13 @@ private:
 	* This is function can be used only by the IsResourceUsed();
 	*/
 	bool IsResourceUsedImpl(const EDisplayClusterViewportResource InResourceType) const;
+
+	/** Collect the view extension active for the desired context of this viewport
+	* @param ViewIndex     - view index
+	* @param InViewport    - the viewport display
+	* @param OutExtensions - (out) Extension that can be used by this viewport context
+	*/
+	void ImplGatherActiveExtensions(const int32 ViewIndex, FViewport* InViewport, TArray<FSceneViewExtensionRef>& OutExtensions) const;
 
 public:
 	// Configuration of the current cluster node
