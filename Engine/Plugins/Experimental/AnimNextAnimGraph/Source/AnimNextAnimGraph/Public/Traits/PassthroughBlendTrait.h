@@ -9,10 +9,10 @@
 #include "TraitInterfaces/IEvaluate.h"
 #include "Animation/InputScaleBias.h"
 // --- ---
-#include "AlphaBlendTrait.generated.h"
+#include "PassthroughBlendTrait.generated.h"
 
-USTRUCT(meta = (DisplayName = "Alpha Blend"))
-struct FAlphaBlendTraitSharedData : public FAnimNextTraitSharedData
+USTRUCT(meta = (DisplayName = "Passthrough Blend"))
+struct FPassthroughBlendTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
@@ -46,21 +46,21 @@ struct FAlphaBlendTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(AlphaCurveName) \
 		GeneratorMacro(AlphaInputType) \
 
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAlphaBlendTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
+	GENERATE_TRAIT_LATENT_PROPERTIES(FPassthroughBlendTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
 namespace UE::AnimNext
 {
 
-USTRUCT(meta = (DisplayName = "Alpha Blend"))
-struct FAlphaBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
+USTRUCT(meta = (DisplayName = "Passthrough Blend"))
+struct FPassthroughBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 {
 	typedef FBaseTrait Super;
 
-	DECLARE_ANIM_TRAIT(FAlphaBlendTrait, FAdditiveTrait)
+	DECLARE_ANIM_TRAIT(FPassthroughBlendTrait, FAdditiveTrait)
 
-	using FSharedData = FAlphaBlendTraitSharedData;
+	using FSharedData = FPassthroughBlendTraitSharedData;
 		
 	struct FInstanceData : FTrait::FInstanceData
 	{
@@ -81,7 +81,7 @@ struct FAlphaBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 	// IEvaluate impl
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 
-	static float ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FAlphaBlendTraitSharedData* SharedData, FInstanceData* InstanceData, float DeltaTime);
+	static float ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, float DeltaTime);
 };
 
 } // namespace UE::AnimNext

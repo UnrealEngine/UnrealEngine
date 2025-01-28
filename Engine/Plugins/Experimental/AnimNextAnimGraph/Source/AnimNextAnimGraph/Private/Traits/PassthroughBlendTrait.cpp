@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Traits/AlphaBlendTrait.h"
+#include "Traits/PassthroughBlendTrait.h"
 
 #include "Animation/AnimTypes.h"
 #include "TraitCore/ExecutionContext.h"
@@ -10,18 +10,18 @@
 namespace UE::AnimNext
 {
 
-AUTO_REGISTER_ANIM_TRAIT(FAlphaBlendTrait)
+AUTO_REGISTER_ANIM_TRAIT(FPassthroughBlendTrait)
 
 #define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 	GeneratorMacro(IUpdate) \
 	GeneratorMacro(IEvaluate) \
 
 // Trait implementation boilerplate
-GENERATE_ANIM_TRAIT_IMPLEMENTATION(FAlphaBlendTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+GENERATE_ANIM_TRAIT_IMPLEMENTATION(FPassthroughBlendTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 #undef TRAIT_INTERFACE_ENUMERATOR
 
 
-void FAlphaBlendTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
+void FPassthroughBlendTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
@@ -31,7 +31,7 @@ void FAlphaBlendTrait::FInstanceData::Construct(const FExecutionContext& Context
 	AlphaScaleBiasClamp = SharedData->AlphaScaleBiasClamp;
 }
 
-void FAlphaBlendTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+void FPassthroughBlendTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
 	IUpdate::OnBecomeRelevant(Context, Binding, TraitState);
 
@@ -45,7 +45,7 @@ void FAlphaBlendTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const 
 	InstanceData->AlphaScaleBiasClamp.Reinitialize();
 }
 
-void FAlphaBlendTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+void FPassthroughBlendTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
 	IUpdate::PreUpdate(Context, Binding, TraitState);
 
@@ -58,7 +58,7 @@ void FAlphaBlendTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitB
 }
 
 // IEvaluate impl
-void FAlphaBlendTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
+void FPassthroughBlendTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 {
 	// Duplicate existing pose in the stack
 	Context.AppendTask(FAnimNextDuplicateTopKeyframeTask::Make());
@@ -91,7 +91,7 @@ void FAlphaBlendTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TT
 }
 
 
-float FAlphaBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FAlphaBlendTraitSharedData* SharedData, FInstanceData* InstanceData, float DeltaTime)
+float FPassthroughBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, float DeltaTime)
 {
 	// alpha handlers
 	float CurrentAlpha = 0.f;
