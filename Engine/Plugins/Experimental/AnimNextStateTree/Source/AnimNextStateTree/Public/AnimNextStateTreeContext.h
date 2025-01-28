@@ -30,7 +30,7 @@ struct FAnimNextStateTreeTraitContext
 	float QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const;
 
 	UE::AnimNext::FExecutionContext* GetAnimExecuteContext() { return Context; }
-protected:
+public:
 	FAnimNextStateTreeTraitContext(UE::AnimNext::FExecutionContext& InContext, const UE::AnimNext::FTraitBinding* InBinding) : Context(&InContext), Binding(InBinding) {}
 protected:
 	UE::AnimNext::FExecutionContext* Context = nullptr;

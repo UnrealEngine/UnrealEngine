@@ -122,6 +122,8 @@ UE_TRACE_EVENT_END()
 namespace UE::StateTreeTrace
 {
 
+static double GWorldTime = 0.0;
+
 FDelegateHandle GOnWorldTickStartDelegateHandle;
 FDelegateHandle GTracingStateChangedDelegateHandle;
 
@@ -256,7 +258,6 @@ struct FInstanceEventBufferedData
 /** Struct to keep track of the buffered event data and flush them. */
 struct FBufferedDataList
 {
-	double RecordingWorldTime = -1;
 	double TracedRecordingWorldTime = -1;
 	
 	/**
@@ -293,7 +294,7 @@ struct FBufferedDataList
 		// Trace asset events first since they are required for instance lifetime event types.
 		// Events are preserved in case the trace session is stopped and then a new one gets started
 		// in the same game session. In which case we need to output the ids to that new trace.
-		if (bTraceLifetimeEvents)
+		if (bTraceLifetimeEvents || !IsInGameThread())
 		{
 			for (const FAssetDebugIdEventBufferedData& AssetDebugIdEventData : AssetDebugIdEvents)
 			{
@@ -326,11 +327,11 @@ struct FBufferedDataList
 	 */
 	void TraceWorldTime()
 	{
-		if (TracedRecordingWorldTime != RecordingWorldTime)
+		if (TracedRecordingWorldTime != GWorldTime)
 		{
-			TracedRecordingWorldTime = RecordingWorldTime;
+			TracedRecordingWorldTime = GWorldTime;
 			UE_TRACE_LOG(StateTreeDebugger, WorldTimestampEvent, StateTreeDebugChannel)
-				<< WorldTimestampEvent.WorldTime(RecordingWorldTime);
+				<< WorldTimestampEvent.WorldTime(GWorldTime);
 		}
 	}
 
@@ -379,7 +380,7 @@ struct FBufferedDataList
 		CurrentVersion++;
 
 		// Force world time to trace on the next event
-		RecordingWorldTime = -1;
+		GWorldTime = -1;
 	}
 };
 
@@ -488,10 +489,10 @@ void SerializeDataViewToArchive(FBufferArchive& Ar, const FStateTreeDataView Dat
 
 void RegisterGlobalDelegates()
 {
-	GOnWorldTickStartDelegateHandle = FWorldDelegates::OnWorldTickStart.AddLambda([&WorldTime=GBufferedEvents.RecordingWorldTime](const UWorld* TickedWorld, ELevelTick TickType, float DeltaTime)
+	GOnWorldTickStartDelegateHandle = FWorldDelegates::OnWorldTickStart.AddLambda([](const UWorld* TickedWorld, ELevelTick TickType, float DeltaTime)
 		{
 #if OBJECT_TRACE_ENABLED
-			WorldTime = FObjectTrace::GetWorldElapsedTime(TickedWorld);
+			GWorldTime = FObjectTrace::GetWorldElapsedTime(TickedWorld);
 #endif// OBJECT_TRACE_ENABLED
 		});
 

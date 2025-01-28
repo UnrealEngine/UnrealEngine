@@ -32,12 +32,13 @@ UObject* UAnimNextStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InP
 	// Create internal state tree	
 	UStateTreeFactory* StateTreeFactory = NewObject<UStateTreeFactory>(GetTransientPackage());
 	StateTreeFactory->SetSchemaClass(UStateTreeAnimNextSchema::StaticClass());
-	UStateTree* StateTree = CastChecked<UStateTree>(StateTreeFactory->FactoryCreateNew(UStateTree::StaticClass(), NewStateTree, TEXT("StateTree"), RF_Transactional, nullptr, nullptr));
+
+	UStateTree* StateTree = CastChecked<UStateTree>(StateTreeFactory->FactoryCreateNew(UStateTree::StaticClass(), NewStateTree, FName(Name.ToString() + "_StateTree"), RF_Transactional, nullptr, nullptr));
 
 	NewStateTree->StateTree = StateTree;
 
 	// Create internal editor data
-	UAnimNextStateTree_EditorData* EditorData = NewObject<UAnimNextStateTree_EditorData>(NewStateTree, TEXT("EditorData"), RF_Transactional);
+	UAnimNextStateTree_EditorData* EditorData = NewObject<UAnimNextStateTree_EditorData>(NewStateTree, FName(Name.ToString() + "_StateTree_EditorData"), RF_Transactional);
 	NewStateTree->EditorData = EditorData;
 	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);

@@ -9,6 +9,10 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "TraitCore/NodeInstance.h"
 
+#if ENABLE_ANIM_DEBUG 
+#include "Debugger/StateTreeRuntimeValidation.h"
+#endif // ENABLE_ANIM_DEBUG 
+
 namespace UE::AnimNext
 {
 	AUTO_REGISTER_ANIM_TRAIT(FStateTreeTrait)
@@ -30,6 +34,43 @@ namespace UE::AnimNext
 
 	void FStateTreeTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
+		// @TODO: UE-240683
+		// We should call stop, but at the moment we don't have a good time / way to do that 
+		
+//		// Use Transient as owner, since our owning component is already dis-associated by now and all we need is the ST + Instance to stop.
+//		UObject* Owner = GetTransientPackage();
+//
+//		if (StateTree && false)
+//		{
+//			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *StateTree, InstanceData);
+//#if ENABLE_ANIM_DEBUG 
+//			// Clear owner, since at this point we are destructing and don't care about the context.
+//			// Also since the real owner may be GC'd by now (shutdown, level swap, etc).
+//			InstanceData.GetRuntimeValidation().SetContext(nullptr, StateTree);
+//#endif // ENABLE_ANIM_DEBUG 
+//			FAnimNextStateTreeTraitContext TraitContext(const_cast<FExecutionContext&>(Context), &Binding);
+//
+//			// @TODO: In separate CL make a helper method to do this. 
+//			StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &TraitContext]( const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
+//			{
+//				for (int32 Index = 0; Index < ExternalDataDescs.Num(); Index++)
+//				{
+//					const FStateTreeExternalDataDesc& ItemDesc = ExternalDataDescs[Index];
+//					if (ItemDesc.Struct != nullptr)
+//					{
+//						if (ItemDesc.Struct->IsChildOf(FAnimNextStateTreeTraitContext::StaticStruct()))
+//						{
+//							OutDataViews[Index] = FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
+//						}
+//					}
+//				}
+//
+//				return true;
+//			}));
+//
+//			StateTreeExecutionContext.Stop();
+//		}
+
 		FTrait::FInstanceData::Destruct(Context, Binding);
 		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
@@ -43,6 +84,17 @@ namespace UE::AnimNext
 		if (InstanceData->StateTree)
 		{
 			UObject* Owner = GetTransientPackage();
+#if ENABLE_ANIM_DEBUG 
+			Owner = const_cast<UObject*>(Context.GetHostObject());
+			// @TODO: Makes unique, but breaks visual logger
+			Owner = Owner ? Owner->GetOuter() : Owner;
+
+			if (!Owner)
+			{
+				return;
+			}
+#endif // ENABLE_ANIM_DEBUG 
+
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
 
 			FAnimNextStateTreeTraitContext TraitContext(Context, &Binding);
@@ -102,6 +154,16 @@ namespace UE::AnimNext
 		if (InstanceData->StateTree)
 		{
 			UObject* Owner = GetTransientPackage();
+#if ENABLE_ANIM_DEBUG 
+			Owner = const_cast<UObject*>(Context.GetHostObject());
+			// @TODO: Makes unique, but breaks visual logger
+			Owner = Owner ? Owner->GetOuter() : Owner;
+
+			if (!Owner)
+			{
+				return;
+			}
+#endif // ENABLE_ANIM_DEBUG 
 			
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
 			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();

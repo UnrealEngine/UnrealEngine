@@ -105,7 +105,13 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 							}
 						}
 
-						SharedWorkspaceEditor->SetGlobalSelection(WeakStateTreeViewWidget, UE::Workspace::FOnClearGlobalSelection::CreateLambda([WeakViewModel](){ if (const TSharedPtr<FStateTreeViewModel> SharedViewModel = WeakViewModel.Pin()) { SharedViewModel->ClearSelection(); } }));						
+						SharedWorkspaceEditor->SetGlobalSelection(WeakStateTreeViewWidget, UE::Workspace::FOnClearGlobalSelection::CreateLambda([WeakViewModel]()
+						{ 
+							if (const TSharedPtr<FStateTreeViewModel> SharedViewModel = WeakViewModel.Pin()) 
+							{ 
+								SharedViewModel->ClearSelection();
+							} 
+						}));						
 						SharedWorkspaceEditor->SetDetailsObjects(Selected);
 					}					
 				});

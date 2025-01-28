@@ -9,6 +9,8 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
+class UAnimNextStateTree;
+
 class FAnimNextStateTreeEditorHost : public IStateTreeEditorHost
 {
 public:
@@ -28,4 +30,7 @@ protected:
 
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;	
 	FSimpleMulticastDelegate OnStateTreeChangedDelegate;
+
+	/** Last state tree, cached to avoid changing debugger & losing context more than needed */
+	mutable TWeakObjectPtr<UAnimNextStateTree> WeakLastStateTree;
 };

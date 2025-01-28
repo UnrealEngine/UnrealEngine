@@ -45,7 +45,22 @@ bool FAnimNextStateTreeEditorHost::ShouldShowCompileButton() const
 
 void FAnimNextStateTreeEditorHost::OnWorkspaceFocussedDocumentChanged(TObjectPtr<UObject> InObject) const
 {
-	OnStateTreeChangedDelegate.Broadcast();
+	TObjectPtr<UAnimNextStateTree> InStateTree = Cast<UAnimNextStateTree>(InObject);
+
+	if (TStrongObjectPtr<UAnimNextStateTree> LastStateTreePinned = WeakLastStateTree.Pin())
+	{
+		if (LastStateTreePinned != InStateTree)
+		{
+			OnStateTreeChangedDelegate.Broadcast();
+		}
+	}
+	else if (InStateTree)
+	{
+		OnStateTreeChangedDelegate.Broadcast();
+	}
+
+	// Always set the last state tree as incoming object after cast. If it's null that will clear the last state tree
+	WeakLastStateTree = InStateTree;
 }
 
 FSimpleMulticastDelegate& FAnimNextStateTreeEditorHost::OnStateTreeChanged()

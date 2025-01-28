@@ -20,6 +20,7 @@
 #include "StateTreeDebuggerTrack.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorModule.h"
 #include "StateTreeEditorSettings.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeModule.h"
@@ -885,6 +886,13 @@ void SStateTreeDebuggerView::OnDebuggerScrubStateChanged(const UE::StateTreeDebu
 	TArray<TSharedPtr<FStateTreeDebuggerEventTreeElement>, TInlineAllocator<8>> ScopeStack;
 
 	const int32 SpanIdx = ScrubState.GetFrameSpanIndex();
+
+	if (!Spans.IsValidIndex(SpanIdx))
+	{
+		UE_LOG(LogStateTreeEditor, Error, TEXT("Invalid index in span: Idx: %i, Num Spans: %i"), SpanIdx, Spans.Num());
+		return;
+	}
+
 	const int32 FirstEventIdx = Spans[SpanIdx].EventIdx;
 	const TraceServices::FFrame Frame = Spans[SpanIdx].Frame;
 	const int32 MaxEventIdx = Spans.IsValidIndex(SpanIdx+1) ? Spans[SpanIdx+1].EventIdx : Events.Num();

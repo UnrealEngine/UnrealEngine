@@ -601,6 +601,15 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 void FStateTreeEditorModeToolkit::UpdateDebuggerView()
 {
 	DebuggerView = SNullWidget::NullWidget;
+	TSharedPtr<SDockTab> SharedDebuggerTab = WeakDebuggerTab.Pin();
+
+	if (SharedDebuggerTab)
+	{
+		// Clear any references the previous tab might have to a previous debugger view.
+		// The view will clear the shared debugger's bindings on dtor.
+		// We don't want it to clear newly created bindings from our new view.
+		SharedDebuggerTab->SetContent(SNullWidget::NullWidget);
+	}
 	
 	if (UStateTree* StateTree = WeakEditorMode->GetStateTree())
     {
@@ -610,7 +619,7 @@ void FStateTreeEditorModeToolkit::UpdateDebuggerView()
     	}		
     }
 
-	if(TSharedPtr<SDockTab> SharedDebuggerTab = WeakDebuggerTab.Pin())
+	if (SharedDebuggerTab)
 	{
 		SharedDebuggerTab->SetContent(DebuggerView.ToSharedRef());
 	}
