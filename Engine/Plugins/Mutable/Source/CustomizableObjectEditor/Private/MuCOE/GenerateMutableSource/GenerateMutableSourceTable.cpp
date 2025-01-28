@@ -28,6 +28,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 #include "ClothingAsset.h"
+#include "UObject/ICookInfo.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -937,6 +938,8 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 	// Pre-pass to request async loading of all data. This seems to be slightly faster because it avoids the sync after every separate load.
 	if (!GenerationContext.bParticipatingObjectsPass)
 	{
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
 		TArray<int32> LoadRequests;
 		LoadRequests.Reserve(RowNames.Num());
 
@@ -1255,6 +1258,8 @@ UDataTable* GenerateDataTableFromStruct(const UCustomizableObjectNodeTable* Tabl
 
 		return nullptr;
 	}
+
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
 	TArray<FAssetData> DataTableAssets = TableNode->GetParentTables();
 

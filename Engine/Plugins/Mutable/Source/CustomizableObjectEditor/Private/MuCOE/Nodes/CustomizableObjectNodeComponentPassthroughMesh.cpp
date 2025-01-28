@@ -14,6 +14,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByNameDefaultPin.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
+#include "UObject/ICookInfo.h"
 
 class UCustomizableObjectNodeRemapPinsByName;
 class UObject;
@@ -87,6 +88,8 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 	{
 		return;
 	}
+
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
 	// Support SkeletalMeshes only, for now.
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>( Mesh.TryLoad() );
@@ -183,6 +186,8 @@ void UCustomizableObjectNodeComponentPassthroughMesh::GetPinSection(const UEdGra
 
 UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterialFor(const UEdGraphPin* Pin) const
 {
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Mesh.TryLoad());
 	if (SkeletalMesh)
 	{
@@ -234,6 +239,8 @@ UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterial
 
 FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalMaterialFor(const int32 LODIndex, const int32 SectionIndex, const FSkeletalMeshModel* ImportedModel) const
 {
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Mesh.TryLoad());
 	if (!SkeletalMesh)
 	{

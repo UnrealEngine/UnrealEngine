@@ -25,6 +25,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeReroute.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/ICookInfo.h"
 
 
 TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan, bool* bOutCycleDetected)
@@ -652,6 +653,8 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, FAssetR
 			Filter.PackageNames.Add(ReferenceName);
 		}
 	}
+
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
 	Filter.bIncludeOnlyOnDiskAssets = false;
 	

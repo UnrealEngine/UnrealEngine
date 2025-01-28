@@ -117,6 +117,8 @@ void FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback(bool bAsync
 	
 	if (AsynchronousStreamableHandlePtr)
 	{
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
 		TArray<FSoftObjectPath> AssetsToStream;
 		AsynchronousStreamableHandlePtr->GetRequestedAssets(AssetsToStream);
 
@@ -368,6 +370,8 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 	{
 		return;
 	}
+	
+	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 	
 	// Required to be deterministic.
 	ReferencedObjectNames.Sort([](const FName& A, const FName& B)
@@ -1038,7 +1042,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		for (const TPair<TSoftObjectPtr<const UTexture>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.CompileTimeTextureMap)
 		{
 			check(Pair.Value.ID == NewCompileTimeReferencedTextures.Num());
-
+			FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 			FMutableSourceTextureData Tex(*Pair.Key.LoadSynchronous());
 			NewCompileTimeReferencedTextures.Add(Tex);
 		}
