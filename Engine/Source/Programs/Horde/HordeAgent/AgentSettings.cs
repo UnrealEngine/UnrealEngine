@@ -216,6 +216,21 @@ namespace HordeAgent
 		/// Key/value properties in addition to those set internally by the agent
 		/// </summary>
 		public Dictionary<string, string> Properties { get; } = new();
+		
+		/// <summary>
+		/// Listen addresses for the built-in HTTP admin/management server. Disabled when empty.
+		/// If activated, it's recommended to bind only to localhost for security reasons.
+		/// Example: localhost:7008 to listen on localhost, port 7008
+		/// </summary>
+		public string[] AdminEndpoints { get; set; } = [];
+		
+		/// <summary>
+		/// Listen addresses for the built-in HTTP health check server. Disabled when empty.
+		/// If activated, it's recommended to bind only to localhost for security reasons.
+		/// Example: *:7009 to listen on all interfaces/IPs, port 7009
+		/// If all interfaces are bound with *, make sure to run process as administrator.
+		/// </summary>
+		public string[] HealthCheckEndpoints { get; set; } = [];
 
 		/// <summary>
 		/// Gets the current server settings

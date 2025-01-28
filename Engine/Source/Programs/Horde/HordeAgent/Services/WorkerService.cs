@@ -24,6 +24,11 @@ namespace HordeAgent.Services
 		/// Stop the session loop after at least one lease has finished executing
 		/// </summary>
 		public void TerminateSessionAfterLease();
+		
+		/// <summary>
+		/// Whether agent is connected to Horde server
+		/// </summary>
+		public bool IsConnected { get; }
 	}
 	
 	/// <summary>
@@ -72,7 +77,10 @@ namespace HordeAgent.Services
 				_currentLeaseManager.TerminateSessionAfterLease = true;
 			}
 		}
-
+		
+		/// <inheritdoc/>
+		public bool IsConnected { get; private set; } = false;
+		
 		/// <summary>
 		/// Executes the ServerTaskAsync method and swallows the exception for the task being cancelled. This allows waiting for it to terminate.
 		/// </summary>
@@ -129,8 +137,10 @@ namespace HordeAgent.Services
 
 						await using (ISession session = await _sessionFactory.CreateAsync(stoppingToken))
 						{
+							IsConnected = true;
 							_currentLeaseManager = new LeaseManager(session, _serviceProvider);
 							result = await _currentLeaseManager.RunAsync(stoppingToken);
+							IsConnected = false;
 						}
 
 						failureCount = 0;

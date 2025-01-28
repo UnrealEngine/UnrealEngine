@@ -33,6 +33,8 @@ public class WorkerServiceStub : IWorkerService
 	{
 		TerminateSession = true;
 	}
+	
+	public bool IsConnected { get; set; }
 }
 
 /// <summary>

@@ -205,6 +205,8 @@ namespace HordeAgent
 			services.AddSingleton<JobHandlerFactory>();
 			services.AddSingleton<StatusService>();
 			services.AddHostedService<StatusService>(sp => sp.GetRequiredService<StatusService>());
+			services.AddSingleton<ManagementService>();
+			services.AddHostedService<ManagementService>(sp => sp.GetRequiredService<ManagementService>());
 
 			services.AddSingleton<LeaseHandlerFactory, ComputeHandlerFactory>();
 			services.AddSingleton<LeaseHandlerFactory, ConformHandlerFactory>();
