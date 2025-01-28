@@ -289,7 +289,7 @@ void UScalableConeGizmo::OnUpdateDrag(const FInputDeviceRay& Ray)
 	FVector End = AxisNearestPt - GizmoLocation;
 	End.Normalize();
 
-	float DotP = FVector::DotProduct(Start, End);
+	float DotP = static_cast<float>(FVector::DotProduct(Start, End));
 
 	float DeltaAngle = FMath::Acos(DotP);
 
@@ -297,8 +297,8 @@ void UScalableConeGizmo::OnUpdateDrag(const FInputDeviceRay& Ray)
 
 	FVector Forward = ActiveTarget->GetTransform().GetRotation().Vector();
 
-	float StartAngle = FMath::Acos(FVector::DotProduct(Start, Forward));
-	float EndAngle = FMath::Acos(FVector::DotProduct(End, Forward));
+	float StartAngle = FMath::Acos(static_cast<float>(FVector::DotProduct(Start, Forward)));
+	float EndAngle = FMath::Acos(static_cast<float>(FVector::DotProduct(End, Forward)));
 
 	if (StartAngle > EndAngle)
 	{

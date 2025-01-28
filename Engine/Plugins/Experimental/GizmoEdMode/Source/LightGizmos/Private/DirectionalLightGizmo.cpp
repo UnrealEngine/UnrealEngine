@@ -120,7 +120,7 @@ void UDirectionalLightGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 	RenderAPI->GetPrimitiveDrawInterface()->DrawLine(Start, LineEndWorld, FLinearColor::Red, SDPG_Foreground);
 
 	// Figure out the angle of the arc between the line and the arrow
-	float ArcAngle = FMath::Acos(FVector::DotProduct(LineDir, ArrowDir));
+	float ArcAngle = FMath::Acos(static_cast<float>(FVector::DotProduct(LineDir, ArrowDir)));
 	ArcAngle = FMath::RadiansToDegrees(ArcAngle);
 
 	// Draw an arc between the arrow and the line
