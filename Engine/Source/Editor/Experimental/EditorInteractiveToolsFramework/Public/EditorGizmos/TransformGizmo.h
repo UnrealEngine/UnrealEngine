@@ -511,7 +511,7 @@ protected:
 	virtual float GetNearestRayParamToInteractionAxis(const FInputDeviceRay& InRay);
 
 	/** Return true if input ray intersects current interaction plane and return param along ray in OutHitParam */
-	virtual bool GetRayParamIntersectionWithInteractionPlane(const FInputDeviceRay& InRay, float& OutHitParam);
+	virtual bool GetRayParamIntersectionWithInteractionPlane(const FInputDeviceRay& InRay, FVector::FReal& OutHitParam);
 
 	/** Update hover state for given part id */
 	virtual void UpdateHoverState(const bool bInHover, const ETransformGizmoPartIdentifier InPartId);
@@ -660,7 +660,7 @@ protected:
 	virtual void OnClickReleaseScreenSpaceRotate(const FInputDeviceRay& ReleasePos);
 
 	/** Compute rotate delta based on start/end angles */
-	virtual FQuat ComputeAngularRotateDelta(double InStartAngle, double InEndAngle);
+	virtual FQuat ComputeAngularRotateDelta(FQuat::FReal InStartAngle, FQuat::FReal InEndAngle);
 	
 	/**
 	 * Arc ball rotate interaction methods

@@ -1016,9 +1016,9 @@ bool UModeManagerInteractiveToolsContext::InputKey(FEditorViewportClient* Viewpo
 					ModifierKeys.IsShiftDown(), ModifierKeys.IsAltDown(),
 					ModifierKeys.IsControlDown(), ModifierKeys.IsCommandDown());
 
-				InputState.Mouse.WheelDelta = (Event != IE_Pressed) ? 0
-					: (Key == EKeys::MouseScrollUp) ? 1 
-					: -1;
+				InputState.Mouse.WheelDelta = (Event != IE_Pressed) ? 0.f
+					: (Key == EKeys::MouseScrollUp) ? 1.f 
+					: -1.f;
 
 				return InputRouter->PostInputEvent(InputState);
 			}
