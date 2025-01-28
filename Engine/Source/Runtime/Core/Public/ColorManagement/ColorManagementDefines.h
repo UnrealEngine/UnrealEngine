@@ -59,6 +59,7 @@ enum class EColorSpace : uint8
 	GoProProtuneNative = 12,
 	PanasonicVGamut = 13,
 	PLASA_E1_54 = 14,
+	ACESCAM16 = 15,
 	Max,
 };
 
