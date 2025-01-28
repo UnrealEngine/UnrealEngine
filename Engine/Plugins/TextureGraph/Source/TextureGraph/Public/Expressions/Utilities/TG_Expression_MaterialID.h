@@ -49,7 +49,6 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
-	virtual bool IgnoreInputTextureOnUndo() const override { return true; }
 	virtual FTG_Name GetDefaultName() const override { return TEXT("MaterialID"); }
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Extracts colors from the texture and creates a mask with selected colors")); }
 	void SetMaterialIdMask(int32 Id, bool bEnable);

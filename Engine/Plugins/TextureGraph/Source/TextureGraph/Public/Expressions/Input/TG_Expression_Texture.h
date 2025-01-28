@@ -48,6 +48,7 @@ public:
 	virtual void SetTitleName(FName NewName) override;
 	virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Makes an existing texture asset available. It is automatically exposed as a graph input parameter.")); }
+	virtual bool IgnoreInputTextureOnUndo() const override { return false; }
 
 	virtual void SetAsset(UObject* Asset) override;
 	virtual bool CanHandleAsset(UObject* Asset) override;

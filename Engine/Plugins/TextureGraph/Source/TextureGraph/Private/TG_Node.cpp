@@ -53,8 +53,7 @@ void UTG_Node::OnPostUndo()
 		for (const auto& Pin : Pins)
 		{
 			/// exclude the case of input textures but only for expressions that can't handle it (MaterialID change made by Zohaib Javed in CL: 31512086)
-			//&& Expression && Expression->IgnoreInputTextureOnUndo()
-			if (!(Pin->IsInput() && Pin->IsArgTexture()))
+			if (!(Pin->IsInput() && Pin->IsArgTexture() && Expression && Expression->IgnoreInputTextureOnUndo()))
 			{
 				auto Arg = Pin->GetArgument();
 				Pin->EditSelfVar()->CopyFrom(GetExpression(), Arg);
