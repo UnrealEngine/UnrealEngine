@@ -10,6 +10,7 @@
 #include "IStructureDetailsView.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "CurveEditorAxis.h"
+#include "ICurveEditorExtension.h"
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorToolProperties.h"
@@ -18,6 +19,7 @@
 #include "STemporarilyFocusedSpinBox.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
+#include "Menus/SequencerToolbarUtils.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Tree/SCurveEditorTreeFilterStatusBar.h"
@@ -224,10 +226,37 @@ struct FSequencerCurveEditorBounds : ICurveEditorBounds
 	TWeakPtr<FSequencer> WeakSequencer;
 };
 
+class FSequencerCurveEditorToolbarExtender : public ICurveEditorExtension
+{
+	TWeakPtr<FSequencer> WeakSequencer;
+public:
+
+	explicit FSequencerCurveEditorToolbarExtender(TWeakPtr<FSequencer> InWeakSequencer) : WeakSequencer(MoveTemp(InWeakSequencer)) {}
+	
+	virtual void BindCommands(TSharedRef<FUICommandList> CommandBindings) override {}
+	virtual TSharedPtr<FExtender> MakeToolbarExtender(const TSharedRef<FUICommandList>& InCommandList) override
+	{
+		TSharedRef<FExtender> Extender = MakeShared<FExtender>();
+		Extender->AddToolBarExtension("Adjustment", EExtensionHook::After, InCommandList,
+			FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
+			{
+				TSharedPtr<FSequencer> SequenerPin = WeakSequencer.Pin();
+				
+				ToolbarBuilder.BeginSection("Keying");
+				ToolbarBuilder.PushCommandList(SequenerPin->GetCommandBindings().ToSharedRef());
+				AppendSequencerToolbarEntries(SequenerPin, ToolbarBuilder);
+				ToolbarBuilder.PopCommandList();
+				ToolbarBuilder.EndSection();
+			}));
+		return Extender;
+	}
+};
+
 const FName FCurveEditorExtension::CurveEditorTabName = FName(TEXT("SequencerGraphEditor"));
 
 FCurveEditorExtension::FCurveEditorExtension()
 {
+	
 }
 
 void FCurveEditorExtension::OnCreated(TSharedRef<FViewModel> InWeakOwner)
@@ -260,6 +289,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 	// Create the curve editor;
 	{
 		FCurveEditorInitParams CurveEditorInitParams;
+		CurveEditorInitParams.AdditionalEditorExtensions = { MakeShared<FSequencerCurveEditorToolbarExtender>(Sequencer.ToWeakPtr()) };
 
 		USequencerSettings* SequencerSettings = Sequencer->GetSequencerSettings();
 

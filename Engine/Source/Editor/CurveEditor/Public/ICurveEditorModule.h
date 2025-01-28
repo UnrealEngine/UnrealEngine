@@ -33,6 +33,9 @@ struct FCurveEditorInitParams
 {
 	FCurveEditorInitParams()
 	{}
+	
+	/** Extensions you want to inject for this curve editor. */
+	TArray<TSharedRef<ICurveEditorExtension>> AdditionalEditorExtensions;
 };
 
 /**

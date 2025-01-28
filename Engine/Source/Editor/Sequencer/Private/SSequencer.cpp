@@ -141,6 +141,7 @@
 #include "Widgets/SSequencerSearchBox.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "Menus/SequencerToolbarUtils.h"
 #include "Settings/EditorExperimentalSettings.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
@@ -1439,7 +1440,7 @@ TSharedRef<SWidget> SSequencer::MakeToolBar()
 
 void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 {
-	const FName SequencerToolbarStyleName = "SequencerToolbar";
+	const FName SequencerToolbarStyleName = UE::Sequencer::SequencerToolbarStyleName;
 	
 	USequencerToolMenuContext* ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
 	if (!ContextObject)
@@ -1566,138 +1567,12 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		Section.AddEntry(PlaybackOptionsEntry);
 
 		Section.AddSeparator(NAME_None);
-
-		TAttribute<FSlateIcon> KeyGroupModeIcon;
-		KeyGroupModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
+		
+		Section.AddEntry(UE::Sequencer::MakeKeyGroupMenuEntry_ToolMenus(WeakSequencer));
+		Section.AddEntry(UE::Sequencer::MakeAutoKeyMenuEntry(Sequencer));
+		if (const TOptional<FToolMenuEntry> AllowEditsEntry = UE::Sequencer::MakeAllowEditsModeMenuEntry(Sequencer))
 		{
-			switch (WeakSequencer.Pin()->GetKeyGroupMode())
-			{
-			case EKeyGroupMode::KeyAll:
-				return FSequencerCommands::Get().SetKeyAll->GetIcon();
-			case EKeyGroupMode::KeyGroup:
-				return FSequencerCommands::Get().SetKeyGroup->GetIcon();
-			default: // EKeyGroupMode::KeyChanged
-				return FSequencerCommands::Get().SetKeyChanged->GetIcon();
-			}
-		}));
-
-		TAttribute<FText> KeyGroupModeToolTip;
-		KeyGroupModeToolTip.Bind(TAttribute<FText>::FGetter::CreateLambda([WeakSequencer] 
-		{
-			switch (WeakSequencer.Pin()->GetKeyGroupMode())
-			{
-			case EKeyGroupMode::KeyAll:
-				return FSequencerCommands::Get().SetKeyAll->GetDescription();
-			case EKeyGroupMode::KeyGroup:
-				return FSequencerCommands::Get().SetKeyGroup->GetDescription();
-			default: // EKeyGroupMode::KeyChanged
-				return FSequencerCommands::Get().SetKeyChanged->GetDescription();
-			}
-		}));
-
-		FToolMenuEntry KeyGroupEntry = FToolMenuEntry::InitComboButton(
-			"KeyGroup",
-			FUIAction(),
-			FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeKeyGroupMenu),
-			LOCTEXT("KeyGroup", "Key All"),
-			KeyGroupModeToolTip,
-			KeyGroupModeIcon
-		);
-		KeyGroupEntry.StyleNameOverride = SequencerToolbarStyleName;
-		Section.AddEntry(KeyGroupEntry);
-	
-		if (IVREditorModule::Get().IsVREditorModeActive() || (Sequencer->IsLevelEditorSequencer() && ExactCast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence()) == nullptr))
-		{
-			TAttribute<FSlateIcon> AutoChangeModeIcon;
-			AutoChangeModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
-			{
-				switch ( WeakSequencer.Pin()->GetAutoChangeMode() )
-				{
-				case EAutoChangeMode::AutoKey:
-					return FSequencerCommands::Get().SetAutoKey->GetIcon();
-				case EAutoChangeMode::AutoTrack:
-					return FSequencerCommands::Get().SetAutoTrack->GetIcon();
-				case EAutoChangeMode::All:
-					return FSequencerCommands::Get().SetAutoChangeAll->GetIcon();
-				default: // EAutoChangeMode::None
-					return FSequencerCommands::Get().SetAutoChangeNone->GetIcon();
-				}
-			} ) );
-
-			TAttribute<FText> AutoChangeModeToolTip;
-			AutoChangeModeToolTip.Bind( TAttribute<FText>::FGetter::CreateLambda([WeakSequencer] 
-			{
-				switch ( WeakSequencer.Pin()->GetAutoChangeMode() )
-				{
-				case EAutoChangeMode::AutoKey:
-					return FSequencerCommands::Get().SetAutoKey->GetDescription();
-				case EAutoChangeMode::AutoTrack:
-					return FSequencerCommands::Get().SetAutoTrack->GetDescription();
-				case EAutoChangeMode::All:
-					return FSequencerCommands::Get().SetAutoChangeAll->GetDescription();
-				default: // EAutoChangeMode::None
-					return FSequencerCommands::Get().SetAutoChangeNone->GetDescription();
-				}
-			} ) );
-			
-			FToolMenuEntry AutoChangeEntry = FToolMenuEntry::InitComboButton(
-				"AutoChange",
-				FUIAction(),
-				FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeAutoChangeMenu),
-				LOCTEXT("AutoChangeMode", "Auto-Change Mode"),
-				AutoChangeModeToolTip,
-				AutoChangeModeIcon
-			);
-			AutoChangeEntry.StyleNameOverride = SequencerToolbarStyleName;
-			Section.AddEntry(AutoChangeEntry);
-		}
-		else	
-		{
-			FToolMenuEntry ToggleAutoKeyEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleAutoKeyEnabled);
-			ToggleAutoKeyEntry.StyleNameOverride = SequencerToolbarStyleName;
-			Section.AddEntry(ToggleAutoKeyEntry);
-		}
-
-		if (Sequencer->IsLevelEditorSequencer())
-		{
-			TAttribute<FSlateIcon> AllowEditsModeIcon;
-			AllowEditsModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
-			{
-				switch ( WeakSequencer.Pin()->GetAllowEditsMode() )
-				{
-				case EAllowEditsMode::AllEdits:
-					return FSequencerCommands::Get().AllowAllEdits->GetIcon();
-				case EAllowEditsMode::AllowSequencerEditsOnly:
-					return FSequencerCommands::Get().AllowSequencerEditsOnly->GetIcon();
-				default: // EAllowEditsMode::AllowLevelEditsOnly
-					return FSequencerCommands::Get().AllowLevelEditsOnly->GetIcon();
-				}
-			} ) );
-
-			TAttribute<FText> AllowEditsModeToolTip;
-			AllowEditsModeToolTip.Bind( TAttribute<FText>::FGetter::CreateLambda([WeakSequencer] 
-			{
-				switch ( WeakSequencer.Pin()->GetAllowEditsMode() )
-				{
-				case EAllowEditsMode::AllEdits:
-					return FSequencerCommands::Get().AllowAllEdits->GetDescription();
-				case EAllowEditsMode::AllowSequencerEditsOnly:
-					return FSequencerCommands::Get().AllowSequencerEditsOnly->GetDescription();
-				default: // EAllowEditsMode::AllowLevelEditsOnly
-					return FSequencerCommands::Get().AllowLevelEditsOnly->GetDescription();
-				}
-			} ) );
-
-			FToolMenuEntry AllowEditsModeEntry = FToolMenuEntry::InitComboButton(
-				"AllowEditsMode",
-				FUIAction(),
-				FOnGetContent::CreateSP(SequencerWidget, &SSequencer::MakeAllowEditsMenu),
-				LOCTEXT("AllowEditsMode", "Allow Edits"),
-				AllowEditsModeToolTip,
-				AllowEditsModeIcon
-			);
-			AllowEditsModeEntry.StyleNameOverride = SequencerToolbarStyleName;
-			Section.AddEntry(AllowEditsModeEntry);
+			Section.AddEntry(*AllowEditsEntry);
 		}
 		
 		Section.AddSeparator(NAME_None);
@@ -2631,133 +2506,6 @@ TSharedRef<SWidget> SSequencer::MakeSnapMenu()
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
-}
-
-
-TSharedRef<SWidget> SSequencer::MakeAutoChangeMenu()
-{
-	FMenuBuilder MenuBuilder(false, SequencerPtr.Pin()->GetCommandBindings());
-
-	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetAutoKey);
-
-	if (SequencerPtr.Pin()->IsLevelEditorSequencer())
-	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetAutoTrack);
-	}
-
-	if (IVREditorModule::Get().IsVREditorModeActive() || (SequencerPtr.Pin()->IsLevelEditorSequencer() && ExactCast<ULevelSequence>(SequencerPtr.Pin()->GetFocusedMovieSceneSequence()) == nullptr))
-	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetAutoChangeAll);
-	}
-
-	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetAutoChangeNone);
-
-	return MenuBuilder.MakeWidget();
-}
-
-TSharedRef<SWidget> SSequencer::MakeAllowEditsMenu()
-{
-	const bool bShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, SequencerPtr.Pin()->GetCommandBindings());
-
-	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().AllowAllEdits);
-	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().AllowSequencerEditsOnly);
-	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().AllowLevelEditsOnly);
-
-	return MenuBuilder.MakeWidget();
-
-}
-
-TSharedRef<SWidget> SSequencer::MakeKeyGroupMenu()
-{
-	const bool bShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, SequencerPtr.Pin()->GetCommandBindings());
-
-	if (SequencerPtr.Pin()->IsLevelEditorSequencer())
-	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetKeyAll);
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetKeyGroup);
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetKeyChanged);
-	}
-
-	// Interpolation
-	MenuBuilder.BeginSection("SequencerInterpolation", LOCTEXT("KeyInterpolationMenu", "Default Key Interpolation"));
-	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SetKeyInterpolationSmartAuto", "Cubic (Smart Auto)"),
-			LOCTEXT("SetKeyInterpolationSmartAutoTooltip", "Set key interpolation to smart auto"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.IconKeySmartAuto"),
-			FUIAction(
-				FExecuteAction::CreateLambda([this] { SequencerPtr.Pin()->SetKeyInterpolation(EMovieSceneKeyInterpolation::SmartAuto); }),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this] { return SequencerPtr.Pin()->GetKeyInterpolation() == EMovieSceneKeyInterpolation::SmartAuto; })),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SetKeyInterpolationAuto", "Cubic (Auto)"),
-			LOCTEXT("SetKeyInterpolationAutoTooltip", "Set key interpolation to auto"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.IconKeyAuto"),
-			FUIAction(
-				FExecuteAction::CreateLambda([this] { SequencerPtr.Pin()->SetKeyInterpolation(EMovieSceneKeyInterpolation::Auto); }),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this] { return SequencerPtr.Pin()->GetKeyInterpolation() == EMovieSceneKeyInterpolation::Auto; })),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SetKeyInterpolationUser", "Cubic (User)"),
-			LOCTEXT("SetKeyInterpolationUserTooltip", "Set key interpolation to user"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.IconKeyUser"),
-			FUIAction(
-				FExecuteAction::CreateLambda([this] { SequencerPtr.Pin()->SetKeyInterpolation(EMovieSceneKeyInterpolation::User); }),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this] { return SequencerPtr.Pin()->GetKeyInterpolation() == EMovieSceneKeyInterpolation::User; })),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SetKeyInterpolationBreak", "Cubic (Break)"),
-			LOCTEXT("SetKeyInterpolationBreakTooltip", "Set key interpolation to break"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.IconKeyBreak"),
-			FUIAction(
-				FExecuteAction::CreateLambda([this] { SequencerPtr.Pin()->SetKeyInterpolation(EMovieSceneKeyInterpolation::Break); }),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this] { return SequencerPtr.Pin()->GetKeyInterpolation() == EMovieSceneKeyInterpolation::Break; })),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SetKeyInterpolationLinear", "Linear"),
-			LOCTEXT("SetKeyInterpolationLinearTooltip", "Set key interpolation to linear"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.IconKeyLinear"),
-			FUIAction(
-				FExecuteAction::CreateLambda([this] { SequencerPtr.Pin()->SetKeyInterpolation(EMovieSceneKeyInterpolation::Linear); }),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this] { return SequencerPtr.Pin()->GetKeyInterpolation() == EMovieSceneKeyInterpolation::Linear; })),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SetKeyInterpolationConstant", "Constant"),
-			LOCTEXT("SetKeyInterpolationConstantTooltip", "Set key interpolation to constant"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.IconKeyConstant"),
-			FUIAction(
-				FExecuteAction::CreateLambda([this] { SequencerPtr.Pin()->SetKeyInterpolation(EMovieSceneKeyInterpolation::Constant); }),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this] { return SequencerPtr.Pin()->GetKeyInterpolation() == EMovieSceneKeyInterpolation::Constant; })),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton
-		);
-	}
-	MenuBuilder.EndSection(); // SequencerInterpolation
-
-	return MenuBuilder.MakeWidget();
-
 }
 
 TSharedRef<SWidget> SSequencer::MakeTimeRange(const TSharedRef<SWidget>& InnerContent, bool bShowWorkingRange, bool bShowViewRange, bool bShowPlaybackRange)

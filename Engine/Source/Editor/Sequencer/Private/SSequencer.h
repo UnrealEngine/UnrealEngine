@@ -422,15 +422,6 @@ private:
 	/** Makes the snapping menu for the toolbar. */
 	TSharedRef<SWidget> MakeSnapMenu();
 
-	/** Makes the auto-change menu for the toolbar. */
-	TSharedRef<SWidget> MakeAutoChangeMenu();
-
-	/** Makes the allow edits menu for the toolbar. */
-	TSharedRef<SWidget> MakeAllowEditsMenu();
-
-	/** Makes the key group menu for the toolbar. */
-	TSharedRef<SWidget> MakeKeyGroupMenu();
-
 	void OpenTaggedBindingManager();
 
 	/** Makes the advanced menu for the toolbar. */

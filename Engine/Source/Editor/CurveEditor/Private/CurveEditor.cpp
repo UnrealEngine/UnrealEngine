@@ -108,6 +108,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	// we have to manually reach out to the module and get a list of extensions to create an instance of them.
 	// If none of your extensions are showing up, it's because you forgot to call this function after construction
 	// We're not allowed to use SharedThis(...) in a Constructor so it must exist as a separate function call.
+	EditorExtensions.Append(InInitParams.AdditionalEditorExtensions);
 	TArrayView<const FOnCreateCurveEditorExtension> Extensions = CurveEditorModule.GetEditorExtensions();
 	for (int32 DelegateIndex = 0; DelegateIndex < Extensions.Num(); ++DelegateIndex)
 	{
@@ -126,6 +127,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 		// We call a delegate and have the delegate create the instance to cover cross-module
 		AddTool(Tools[DelegateIndex].Execute(SharedThis(this)));
 	}
+	
 	SuspendBroadcastCount = 0;
 	// Listen to global undo so we can fix up our selection state for keys that no longer exist.
 	GEditor->RegisterForUndo(this);
