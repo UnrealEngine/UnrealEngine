@@ -189,7 +189,7 @@ void SUndoHistory::Construct( const FArguments& InArgs )
 					.HAlign(HAlign_Right)
 					[
 						SNew(SComboButton)
-							.ContentPadding(0)
+							.ContentPadding(0.f)
 							.ForegroundColor(FSlateColor::UseForeground())
 							.ButtonStyle(FAppStyle::Get(), "ToggleButton")
 							.OnGetMenuContent(this, &SUndoHistory::GetViewButtonContent)
@@ -430,7 +430,7 @@ void SUndoHistory::HandleUndoListJumpToTransaction(TSharedPtr<FTransactionInfo> 
 
 	const int32 RemainingUndoRedo = FMath::Abs(InItem->QueueIndex - LastActiveTransactionIndex);
 
- 	FScopedSlowTask SlowTask(RemainingUndoRedo, LOCTEXT("ReplayingTransactions", "Replaying Transactions..."));
+ 	FScopedSlowTask SlowTask(static_cast<float>(RemainingUndoRedo), LOCTEXT("ReplayingTransactions", "Replaying Transactions..."));
  	SlowTask.MakeDialogDelayed(0.5f);
 
 	const auto ProgressLambda = [&SlowTask](const int32 InTransactionIndex)

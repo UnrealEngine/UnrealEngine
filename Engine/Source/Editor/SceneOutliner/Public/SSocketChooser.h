@@ -115,7 +115,7 @@ public:
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(2)
+				.Padding(2.f)
 				.VAlign(VAlign_Center)
 				[
 					SNew(SImage)
@@ -185,7 +185,7 @@ public:
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush(TEXT("Menu.Background")))
-			.Padding(5)
+			.Padding(5.f)
 			.Content()
 			[
 				SNew(SVerticalBox)
@@ -206,10 +206,10 @@ public:
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.MaxHeight(512)
+				.MaxHeight(512.f)
 				[
 					SNew(SBox)
-					.WidthOverride(256)
+					.WidthOverride(256.f)
 					.Content()
 					[
 						SAssignNew(SocketListView, SListView< TSharedPtr<FSocketInfo> >)
@@ -230,8 +230,8 @@ public:
 		TSharedPtr<SWindow> Window = CheckAndGetWindowPtr();
 		if(Window.IsValid())
 		{
-			FVector2D WindowLocation = Window->IsMorphing() ? Window->GetMorphTargetPosition() : Window->GetPositionInScreen();
-			FVector2D WindowSize = Window->GetDesiredSize();
+			FVector2f WindowLocation = Window->IsMorphing() ? Window->GetMorphTargetPosition() : Window->GetPositionInScreen();
+			FVector2f WindowSize = Window->GetDesiredSize();
 			FSlateRect Anchor(WindowLocation.X, WindowLocation.Y, WindowLocation.X, WindowLocation.Y);
 			WindowLocation = FSlateApplication::Get().CalculatePopupWindowPosition( Anchor, WindowSize, false );
 

@@ -72,7 +72,7 @@ namespace SceneOutliner
 	/** Set of actions to apply to new tree items */
 	namespace ENewItemAction
 	{
-		enum Type
+		enum Type : uint8
 		{
 			/** Do nothing when it is created */
 			None = 0,
