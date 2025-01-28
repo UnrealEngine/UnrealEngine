@@ -219,7 +219,8 @@ private:
 	void ActivateSequencerEditorMode();
 	void DeactivateSequencerEditorMode();
 	void AddLevelViewportMenuExtender();
-	void ActivateDetailHandler(const FLevelEditorSequencerIntegrationOptions& Options);
+	void BindDetailHandler(const FLevelEditorSequencerIntegrationOptions& Options);
+	void ActivateDetailHandler();
 	void AttachOutlinerColumn();
 	void DetachOutlinerColumn();
 	void ActivateRealtimeViewports();
