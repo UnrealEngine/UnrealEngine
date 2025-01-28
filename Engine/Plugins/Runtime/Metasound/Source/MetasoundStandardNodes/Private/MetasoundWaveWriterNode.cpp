@@ -115,22 +115,6 @@ namespace Metasound
 		{
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-	
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		static const FVertexInterface& DeclareVertexInterface()
 		{
 			auto CreateDefaultInterface = []()-> FVertexInterface
@@ -396,20 +380,8 @@ namespace Metasound
 	}
 
 	template<int32 NumInputChannels>
-	class METASOUNDSTANDARDNODES_API TWaveWriterNode : public FNodeFacade
-	{
-	public:
-		TWaveWriterNode(const FVertexName& InName, const FGuid& InInstanceID)
-			: FNodeFacade(InName, InInstanceID, TFacadeOperatorClass<TWaveWriterOperator<NumInputChannels>>())
-		{
-		}
-
-		TWaveWriterNode(const FNodeInitData& InInitData)
-			: TWaveWriterNode(InInitData.InstanceName, InInitData.InstanceID)
-		{
-		}
-	};
-
+	using TWaveWriterNode = TNodeFacade<TWaveWriterOperator<NumInputChannels>>;
+		
 	#define REGISTER_WAVEWRITER_NODE(A) \
 		using FWaveWriterNode_##A = TWaveWriterNode<A>; \
 		METASOUND_REGISTER_NODE(FWaveWriterNode_##A)

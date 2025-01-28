@@ -195,22 +195,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void GetAbs()
 		{
 			using namespace MetasoundAbsNodePrivate;
@@ -239,18 +223,7 @@ namespace Metasound
 	 *  Returns the Aof the input
 	 */
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TAbsNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TAbsNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TAbsNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TAbsNode() = default;
-	};
+	using TAbsNode = TNodeFacade<TAbsNodeOperator<ValueType>>;
 
 	using FAbsNodeInt32 = TAbsNode<int32>;
  	METASOUND_REGISTER_NODE(FAbsNodeInt32)

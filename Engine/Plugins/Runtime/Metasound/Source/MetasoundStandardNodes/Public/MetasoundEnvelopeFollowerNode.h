@@ -18,6 +18,10 @@ namespace Metasound
 		 * Constructor used by the Metasound Frontend.
 		 */
 		FEnvelopeFollowerNode(const FNodeInitData& InitData);
+
+		FEnvelopeFollowerNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
+
+		static FNodeClassMetadata CreateNodeClassMetadata();
 	};
 } // namespace Metasound
 

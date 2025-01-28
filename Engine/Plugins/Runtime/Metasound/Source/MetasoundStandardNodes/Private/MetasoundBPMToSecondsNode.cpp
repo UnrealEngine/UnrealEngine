@@ -36,8 +36,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -87,22 +85,6 @@ namespace Metasound
 		using namespace BPMToSecondsVertexNames;
 
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputTimeSeconds), TimeSeconds);
-	}
-
-	FDataReferenceCollection FBPMToSecondsOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FBPMToSecondsOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FBPMToSecondsOperator::UpdateTime()
@@ -194,8 +176,18 @@ namespace Metasound
 	}
 
 	FBPMToSecondsNode::FBPMToSecondsNode(const FNodeInitData& InitData)
-		: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FBPMToSecondsOperator>())
+	: FBPMToSecondsNode(FNodeData(InitData.InstanceName, InitData.InstanceID, FBPMToSecondsOperator::GetNodeInfo().DefaultInterface), MakeShared<const FNodeClassMetadata>(FBPMToSecondsOperator::GetNodeInfo()))
 	{
+	}
+
+	FBPMToSecondsNode::FBPMToSecondsNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
+	: FNodeFacade(MoveTemp(InNodeData), MoveTemp(InClassMetadata), TFacadeOperatorClass<FBPMToSecondsOperator>())
+	{
+	}
+
+	FNodeClassMetadata FBPMToSecondsNode::CreateNodeClassMetadata()
+	{
+		return FBPMToSecondsOperator::GetNodeInfo();
 	}
 
 	METASOUND_REGISTER_NODE(FBPMToSecondsNode)

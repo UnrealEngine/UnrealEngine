@@ -36,8 +36,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -70,22 +68,6 @@ namespace Metasound
 	{
 		using namespace FrequencyMultiplierToSemitoneVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputSemitone), SemitoneOutput);
-	}
-
-	FDataReferenceCollection FFrequencyMultiplierToSemitoneOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FFrequencyMultiplierToSemitoneOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FFrequencyMultiplierToSemitoneOperator::Reset(const IOperator::FResetParams& InParams)
@@ -159,17 +141,7 @@ namespace Metasound
 		return MakeUnique<FFrequencyMultiplierToSemitoneOperator>(InParams.OperatorSettings, InFrequencyMultiplier);
 	}
 
-	class METASOUNDSTANDARDNODES_API FFrequencyMultiplierToSemitoneNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		FFrequencyMultiplierToSemitoneNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass <FFrequencyMultiplierToSemitoneOperator>())
-		{
-		}
-	};
+	using FFrequencyMultiplierToSemitoneNode = TNodeFacade<FFrequencyMultiplierToSemitoneOperator>;
 
 	METASOUND_REGISTER_NODE(FFrequencyMultiplierToSemitoneNode)
 }

@@ -40,8 +40,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Execute();
 		void Reset(const IOperator::FResetParams& InParams);
 
@@ -80,22 +78,6 @@ namespace Metasound
 	{
 		using namespace TriggerPipeVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputOutTrigger), TriggerOut);
-	}
-
-	FDataReferenceCollection FTriggerPipeOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FTriggerPipeOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FTriggerPipeOperator::Execute()
@@ -205,16 +187,7 @@ namespace Metasound
 		return Info;
 	}
 
-	class METASOUNDSTANDARDNODES_API FTriggerPipeNode : public FNodeFacade
-	{
-	public:
-		FTriggerPipeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FTriggerPipeOperator>())
-		{
-		}
-
-		virtual ~FTriggerPipeNode() = default;
-	};
+	using FTriggerPipeNode = TNodeFacade<FTriggerPipeOperator>;
 
 	METASOUND_REGISTER_NODE(FTriggerPipeNode)
 }

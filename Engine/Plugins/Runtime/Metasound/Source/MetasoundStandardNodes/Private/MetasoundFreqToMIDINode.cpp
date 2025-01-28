@@ -32,8 +32,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -65,22 +63,6 @@ namespace Metasound
 	{
 		using namespace FrequencyToMidiVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputMidi), MidiOutput);
-	}
-
-	FDataReferenceCollection FFreqToMidiOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FFreqToMidiOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FFreqToMidiOperator::Reset(const IOperator::FResetParams& InParams)
@@ -156,17 +138,7 @@ namespace Metasound
 		return MakeUnique<FFreqToMidiOperator>(InParams.OperatorSettings, InFreq);
 	}
 
-	class METASOUNDSTANDARDNODES_API FFreqToMidiNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		FFreqToMidiNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass <FFreqToMidiOperator>())
-		{
-		}
-	};
+	using FFreqToMidiNode = TNodeFacade<FFreqToMidiOperator>;
 
 	METASOUND_REGISTER_NODE(FFreqToMidiNode)
 }

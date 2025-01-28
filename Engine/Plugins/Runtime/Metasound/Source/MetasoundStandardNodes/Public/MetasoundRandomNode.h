@@ -405,22 +405,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Execute()
 		{
 			TriggerOutOnReset->AdvanceBlock();
@@ -517,18 +501,7 @@ namespace Metasound
 	 *  Generates a random float value when triggered.
 	 */
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TRandomNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TRandomNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TRandomNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TRandomNode() = default;
-	};
+	using TRandomNode = TNodeFacade<TRandomNodeOperator<ValueType>>;
 
 } // namespace Metasound
 

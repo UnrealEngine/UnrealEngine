@@ -138,22 +138,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputAudio), AudioOutput);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace LimiterVertexNames;
@@ -262,14 +246,7 @@ namespace Metasound
 	};
 
 	// Node Class
-	class FLimiterNode : public FNodeFacade
-	{
-	public:
-		FLimiterNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FLimiterOperator>())
-		{
-		}
-	};
+	using FLimiterNode = TNodeFacade<FLimiterOperator>;
 
 	// Register node
 	METASOUND_REGISTER_NODE(FLimiterNode)

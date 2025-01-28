@@ -47,10 +47,6 @@ namespace Metasound
 
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
 
-			virtual FDataReferenceCollection GetInputs() const override;
-
-			virtual FDataReferenceCollection GetOutputs() const override;
-
 			void Execute();
 			void Reset(const IOperator::FResetParams& InParams);
 
@@ -100,22 +96,6 @@ namespace Metasound
 	{
 		using namespace TriggerRepeatVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(RepeatOutputOnTrigger), TriggerOut);
-	}
-
-	FDataReferenceCollection FTriggerRepeatOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FTriggerRepeatOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FTriggerRepeatOperator::Execute()
@@ -239,6 +219,16 @@ namespace Metasound
 	FTriggerRepeatNode::FTriggerRepeatNode(const FNodeInitData& InInitData)
 	:	FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FTriggerRepeatOperator>())
 	{
+	}
+
+	FTriggerRepeatNode::FTriggerRepeatNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	:	FNodeFacade(MoveTemp(InNodeData), MoveTemp(InMetadata), TFacadeOperatorClass<FTriggerRepeatOperator>())
+	{
+	}
+
+	FNodeClassMetadata FTriggerRepeatNode::CreateNodeClassMetadata()
+	{
+		return FTriggerRepeatOperator::GetNodeInfo();
 	}
 }
 

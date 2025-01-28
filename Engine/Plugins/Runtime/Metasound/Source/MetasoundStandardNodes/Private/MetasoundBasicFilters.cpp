@@ -109,22 +109,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamAudioOutput), AudioOutput);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -292,22 +276,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamHighPassOutput), HighPassOutput);
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamBandPassOutput), BandPassOutput);
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamBandStopOutput), BandStopOutput);
-		}
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
 		}
 
 		void Reset(const IOperator::FResetParams& InParams);
@@ -514,22 +482,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamAudioOutput), AudioOutput);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -663,29 +615,6 @@ namespace Metasound
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 		{
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamAudioOutput), AudioOutput);
-		}
-
-		virtual void Bind(FVertexInterfaceData& InVertexData) const override
-		{
-			FInputVertexInterfaceData& Inputs = InVertexData.GetInputs();
-
-			FOutputVertexInterfaceData& Outputs = InVertexData.GetOutputs();
-		}
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
 		}
 
 		void Reset(const IOperator::FResetParams& InParams);
@@ -824,29 +753,6 @@ namespace Metasound
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 		{
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamAudioOutput), AudioOutput);
-		}
-
-		virtual void Bind(FVertexInterfaceData& InVertexData) const override
-		{
-			FInputVertexInterfaceData& Inputs = InVertexData.GetInputs();
-			FOutputVertexInterfaceData& Outputs = InVertexData.GetOutputs();
-
-		}
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
 		}
 
 		void Reset(const IOperator::FResetParams& InParams);
@@ -1037,80 +943,11 @@ namespace Metasound
 
 
 #pragma region Node Declarations
-	class METASOUNDSTANDARDNODES_API FLadderFilterNode : public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// 1.) from FString
-		FLadderFilterNode(const FVertexName& InInstanceName, const FGuid& InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass<FLadderFilterOperator>())
-		{ }
-
-		// 2.) From an NodeInitData struct
-		FLadderFilterNode(const FNodeInitData& InInitData)
-			: FLadderFilterNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-	};
-
-	class METASOUNDSTANDARDNODES_API FStateVariableFilterNode : public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// 1.) from FString
-		FStateVariableFilterNode(const FVertexName& InInstanceName, const FGuid& InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass<FStateVariableFilterOperator>())
-		{ }
-
-		// 2.) From an NodeInitData struct
-		FStateVariableFilterNode(const FNodeInitData& InInitData)
-			: FStateVariableFilterNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-	};
-
-	class METASOUNDSTANDARDNODES_API FOnePoleLowPassFilterNode : public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// 1.) from FString
-		FOnePoleLowPassFilterNode(const FVertexName& InInstanceName, const FGuid& InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass<FOnePoleLowPassFilterOperator>())
-		{ }
-
-		// 2.) From an NodeInitData struct
-		FOnePoleLowPassFilterNode(const FNodeInitData& InInitData)
-			: FOnePoleLowPassFilterNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-	};
-
-	class METASOUNDSTANDARDNODES_API FOnePoleHighPassFilterNode : public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// 1.) from FString
-		FOnePoleHighPassFilterNode(const FVertexName& InInstanceName, const FGuid& InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass<FOnePoleHighPassFilterOperator>())
-		{ }
-
-		// 2.) From an NodeInitData struct
-		FOnePoleHighPassFilterNode(const FNodeInitData& InInitData)
-			: FOnePoleHighPassFilterNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-	};
-
-	class METASOUNDSTANDARDNODES_API FBiquadFilterNode : public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// 1.) from FString
-		FBiquadFilterNode(const FVertexName& InInstanceName, const FGuid& InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass<FBiquadFilterOperator>())
-		{ }
-
-		// 2.) From an NodeInitData struct
-		FBiquadFilterNode(const FNodeInitData& InInitData)
-			: FBiquadFilterNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-	};
+	using FLadderFilterNode = TNodeFacade<FLadderFilterOperator>;
+	using FStateVariableFilterNode = TNodeFacade<FStateVariableFilterOperator>;
+	using FOnePoleLowPassFilterNode = TNodeFacade<FOnePoleLowPassFilterOperator>;
+	using FOnePoleHighPassFilterNode = TNodeFacade<FOnePoleHighPassFilterOperator>;
+	using FBiquadFilterNode = TNodeFacade<FBiquadFilterOperator>;
 #pragma endregion
 
 

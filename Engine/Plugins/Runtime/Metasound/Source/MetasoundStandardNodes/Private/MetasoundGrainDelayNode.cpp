@@ -72,8 +72,6 @@ namespace Metasound
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults);
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -257,22 +255,6 @@ namespace Metasound
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutAudio), AudioOutput);
 	}
 
-	FDataReferenceCollection FGrainDelayOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FGrainDelayOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
 	void FGrainDelayOperator::Reset(const IOperator::FResetParams& InParams)
 	{
 		AudioOutput->Zero();
@@ -370,14 +352,7 @@ namespace Metasound
 		}
 	}
 	
-	class FGrainDelayNode final : public FNodeFacade
-	{
-	public:
-		explicit FGrainDelayNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FGrainDelayOperator>())
-		{
-		}
-	};
+	using FGrainDelayNode = TNodeFacade<FGrainDelayOperator>;
 
 	METASOUND_REGISTER_NODE(FGrainDelayNode)
 }

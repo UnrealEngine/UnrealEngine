@@ -125,22 +125,6 @@ namespace Metasound
 				InOutVertexData.BindReadVertex(OutputName, Stereo);
 			}
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
 		private:
 
 			FVertexName OutputName;
@@ -272,22 +256,6 @@ namespace Metasound
 				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(RightChannelVertex), Right);
 			}
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
 		private:
 
 			FVertexName InputName;
@@ -412,22 +380,6 @@ namespace Metasound
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 			{
 				InOutVertexData.BindReadVertex(OutputName, Mono);
-			}
-
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
 			}
 
 			virtual FExecuteFunction GetExecuteFunction() override
@@ -558,22 +510,6 @@ namespace Metasound
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 			{
 				InOutVertexData.BindReadVertex(InputName, Center);
-			}
-
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
 			}
 
 			virtual FExecuteFunction GetExecuteFunction() override

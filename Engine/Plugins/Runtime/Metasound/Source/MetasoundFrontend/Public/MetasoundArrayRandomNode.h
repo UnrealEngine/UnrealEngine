@@ -559,15 +559,6 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArrayRandomGetNode : public FNodeFacade
-	{
-	public:
-		TArrayRandomGetNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArrayRandomGetOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArrayRandomGetNode() = default;
-	};
+	using TArrayRandomGetNode = TNodeFacade<TArrayRandomGetOperator<ArrayType>>;
 }
 #undef LOCTEXT_NAMESPACE

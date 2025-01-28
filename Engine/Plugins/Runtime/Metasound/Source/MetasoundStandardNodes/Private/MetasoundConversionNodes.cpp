@@ -254,22 +254,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams)
 		{
 			using namespace MetasoundConversionNodePrivate;
@@ -293,18 +277,7 @@ namespace Metasound
 	 *  Generates a random float value when triggered.
 	 */
 	template<typename FromType, typename ToType>
-	class METASOUNDSTANDARDNODES_API TConversionNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TConversionNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TConversionOperator<FromType, ToType>>())
-		{}
-
-		virtual ~TConversionNode() = default;
-	};
+	using TConversionNode = TNodeFacade<TConversionOperator<FromType, ToType>>;
 
 	using FConversionFloatToTime = TConversionNode<float, FTime>;
 	METASOUND_REGISTER_NODE(FConversionFloatToTime)

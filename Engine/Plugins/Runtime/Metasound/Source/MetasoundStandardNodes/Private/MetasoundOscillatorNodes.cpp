@@ -255,13 +255,18 @@ namespace Metasound
 	};
 
 	FOscilatorNodeBase::FOscilatorNodeBase(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InInfo, const TSharedRef<IOperatorFactory, ESPMode::ThreadSafe>& InFactory, float InDefaultFrequency, float InDefaultGlideFactor, bool bInDefaultEnablement)
-		: FNode(InInstanceName, InInstanceID, InInfo)
+		: FBasicNode(FNodeData(InInstanceName, InInstanceID, InInfo.DefaultInterface), MakeShared<FNodeClassMetadata>(InInfo))
 		, Factory(InFactory)
-		, VertexInterface(GetMetadata().DefaultInterface)
 		, DefaultFrequency(InDefaultFrequency)
 		, DefaultGlideFactor(InDefaultGlideFactor)
 		, bDefaultEnablement(bInDefaultEnablement)
 	{}
+
+	FOscilatorNodeBase::FOscilatorNodeBase(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata, TSharedRef<IOperatorFactory> InFactory)
+	: FBasicNode(MoveTemp(InNodeData), MoveTemp(InClassMetadata))
+	, Factory(MoveTemp(InFactory))
+	{
+	}
 	
 #pragma endregion Common
 
@@ -315,6 +320,7 @@ namespace Metasound
 			static const FNodeClassMetadata Info = InitNodeInfo();
 			return Info;
 		}
+
 		static const FVertexInterface& GetVertexInterface()
 		{
 			using namespace SineOscilatorVertexNames; 
@@ -388,8 +394,18 @@ namespace Metasound
 	{}
 
 	FSineOscilatorNode::FSineOscilatorNode(const FNodeInitData& InInitData)
-		: FSineOscilatorNode(InInitData.InstanceName, InInitData.InstanceID, 440.0f, 0.0f, true)
+	: FSineOscilatorNode(FNodeData(InInitData.InstanceName, InInitData.InstanceID, FFactory::GetNodeInfo().DefaultInterface), MakeShared<const FNodeClassMetadata>(FFactory::GetNodeInfo()))
 	{}
+
+	FSineOscilatorNode::FSineOscilatorNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	: FOscilatorNodeBase(MoveTemp(InNodeData), MoveTemp(InMetadata), MakeShared<FFactory>())
+	{
+	}
+
+	FNodeClassMetadata FSineOscilatorNode::CreateNodeClassMetadata()
+	{
+		return FFactory::GetNodeInfo();
+	}
 
 	METASOUND_REGISTER_NODE(FSineOscilatorNode);
 
@@ -513,8 +529,18 @@ namespace Metasound
 	{}
 
 	FSawOscilatorNode::FSawOscilatorNode(const FNodeInitData& InInitData)
-		: FSawOscilatorNode(InInitData.InstanceName, InInitData.InstanceID, 440.0f, 0.0f, true)
+	: FSawOscilatorNode(FNodeData(InInitData.InstanceName, InInitData.InstanceID, FFactory::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(FFactory::GetNodeInfo()))
 	{}
+
+	FSawOscilatorNode::FSawOscilatorNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	: FOscilatorNodeBase(MoveTemp(InNodeData), MoveTemp(InMetadata), MakeShared<FFactory>())
+	{
+	}
+
+	FNodeClassMetadata FSawOscilatorNode::CreateNodeClassMetadata()
+	{
+		return FFactory::GetNodeInfo();
+	}
 
 	METASOUND_REGISTER_NODE(FSawOscilatorNode);
 
@@ -733,8 +759,18 @@ namespace Metasound
 	{}
 
 	FSquareOscilatorNode::FSquareOscilatorNode(const FNodeInitData& InInitData)
-		: FSquareOscilatorNode(InInitData.InstanceName, InInitData.InstanceID, 440.0f, 0.0f, true)
+	: FSquareOscilatorNode(FNodeData(InInitData.InstanceName, InInitData.InstanceID, FFactory::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(FFactory::GetNodeInfo()))
 	{}
+
+	FSquareOscilatorNode::FSquareOscilatorNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	: FOscilatorNodeBase(MoveTemp(InNodeData), MoveTemp(InMetadata), MakeShared<FFactory>())
+	{
+	}
+
+	FNodeClassMetadata FSquareOscilatorNode::CreateNodeClassMetadata()
+	{
+		return FFactory::GetNodeInfo();
+	}
 
 	METASOUND_REGISTER_NODE(FSquareOscilatorNode)
 #pragma endregion Square
@@ -857,8 +893,18 @@ namespace Metasound
 	}
 
 	FTriangleOscilatorNode::FTriangleOscilatorNode(const FNodeInitData& InInitData)
-		: FTriangleOscilatorNode(InInitData.InstanceName, InInitData.InstanceID, 440.0f, 0.0f, true)
+	: FTriangleOscilatorNode(FNodeData(InInitData.InstanceName, InInitData.InstanceID, FFactory::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(FFactory::GetNodeInfo()))
 	{}
+
+	FTriangleOscilatorNode::FTriangleOscilatorNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	: FOscilatorNodeBase(MoveTemp(InNodeData), MoveTemp(InMetadata), MakeShared<FFactory>())
+	{
+	}
+
+	FNodeClassMetadata FTriangleOscilatorNode::CreateNodeClassMetadata()
+	{
+		return FFactory::GetNodeInfo();
+	}
 
 	METASOUND_REGISTER_NODE(FTriangleOscilatorNode);
 #pragma endregion Triangle
@@ -1084,6 +1130,16 @@ namespace Metasound
 	FLfoNode::FLfoNode(const FNodeInitData& InInitData)
 		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FLfoOperator>())
 	{}
+
+	FLfoNode::FLfoNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	: FNodeFacade(MoveTemp(InNodeData), MoveTemp(InMetadata), TFacadeOperatorClass<FLfoOperator>())
+	{
+	}
+
+	FNodeClassMetadata FLfoNode::CreateNodeClassMetadata()
+	{
+		return FLfoOperator::GetNodeInfo();
+	}
 
 	METASOUND_REGISTER_NODE(FLfoNode);
 

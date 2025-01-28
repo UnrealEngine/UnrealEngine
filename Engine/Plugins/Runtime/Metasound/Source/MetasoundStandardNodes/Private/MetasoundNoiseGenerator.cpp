@@ -106,8 +106,6 @@ namespace Metasound
 		}
 	};
 
-	constexpr int32 FNoiseOperator::DefaultSeed;
-
 	struct FNoiseOperator_White final : public FNoiseOperator
 	{
 		Audio::FWhiteNoise Generator;
@@ -229,14 +227,23 @@ namespace Metasound
 		return Info;
 	}
 
-	FNoiseNode::FNoiseNode(const FVertexName& InName, const FGuid& InInstanceID, int32 InDefaultSeed)
-		: FNodeFacade(InName, InInstanceID, TFacadeOperatorClass<FNoiseOperator>())
-		, DefaultSeed(InDefaultSeed)
+	FNoiseNode::FNoiseNode(const FVertexName& InName, const FGuid& InInstanceID, int32)
+	: FNoiseNode(FNodeInitData{InName, InInstanceID})
 	{}
 
 	FNoiseNode::FNoiseNode(const FNodeInitData& InInitData)
-		: FNoiseNode(InInitData.InstanceName, InInitData.InstanceID, FNoiseOperator::DefaultSeed)
+	: FNoiseNode(FNodeData(InInitData.InstanceName, InInitData.InstanceID, FNoiseOperator::GetNodeInfo().DefaultInterface), MakeShared<const FNodeClassMetadata>(FNoiseOperator::GetNodeInfo()))
 	{}
+
+	FNoiseNode::FNoiseNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
+	: FNodeFacade(MoveTemp(InNodeData), MoveTemp(InClassMetadata), TFacadeOperatorClass<FNoiseOperator>())
+	{
+	}
+
+	FNodeClassMetadata FNoiseNode::CreateNodeClassMetadata()
+	{
+		return FNoiseOperator::GetNodeInfo();
+	}
 
 	TUniquePtr<IOperator> FNoiseOperator::CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 	{

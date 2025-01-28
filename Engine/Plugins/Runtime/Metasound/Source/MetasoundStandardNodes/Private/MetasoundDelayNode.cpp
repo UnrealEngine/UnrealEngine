@@ -208,22 +208,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamAudio), AudioOutput);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		float GetClampedDelayTimeMsec(float InDelayTime) const
 		{
 			// Clamp the delay time to the max delay allowed
@@ -369,16 +353,7 @@ namespace Metasound
 	};
 
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TDelayNode : public FNodeFacade
-	{
-	public:
-		TDelayNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TDelayNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TDelayNode() = default;
-	};
-
+	using TDelayNode = TNodeFacade<TDelayNodeOperator<ValueType>>;
 
 	using FDelayNode = TDelayNode<FTime>;
 	METASOUND_REGISTER_NODE(FDelayNode)

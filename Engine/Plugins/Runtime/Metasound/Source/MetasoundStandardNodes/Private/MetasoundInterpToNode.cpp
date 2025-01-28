@@ -24,18 +24,6 @@ namespace Metasound
 		METASOUND_PARAM(OutParamValue, "Value", "The current value.")
 	}
 
-	/** FInterpToNode
-	*
-	*  Interpolates to a target value over a given time.
-	*/
-	class METASOUNDSTANDARDNODES_API FInterpToNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		FInterpToNode(const FNodeInitData& InitData);
-	};
 
 	class FInterpToOperator : public TExecutableOperator<FInterpToOperator>
 	{
@@ -49,8 +37,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -95,22 +81,6 @@ namespace Metasound
 		using namespace InterpToVertexNames;
 
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamValue), ValueOutput);
-	}
-
-	FDataReferenceCollection FInterpToOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FInterpToOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FInterpToOperator::Reset(const IOperator::FResetParams& InParams)
@@ -189,12 +159,6 @@ namespace Metasound
 		return Info;
 	}
 
-
-	FInterpToNode::FInterpToNode(const FNodeInitData& InitData)
-		: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FInterpToOperator>())
-	{
-	}
-
 	TUniquePtr<IOperator> FInterpToOperator::CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 	{
 		using namespace InterpToVertexNames; 
@@ -207,6 +171,7 @@ namespace Metasound
 		return MakeUnique<FInterpToOperator>(InParams, TargetValue, InterpTime);
 	}
 
+	using FInterpToNode = TNodeFacade<FInterpToOperator>;
 
 	METASOUND_REGISTER_NODE(FInterpToNode)
 }

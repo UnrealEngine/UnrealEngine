@@ -48,8 +48,6 @@ namespace Metasound
 
 			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-			virtual FDataReferenceCollection GetInputs() const override;
-			virtual FDataReferenceCollection GetOutputs() const override;
 
 			void Execute();
 			void Reset(const IOperator::FResetParams& InParams);
@@ -113,22 +111,6 @@ namespace Metasound
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputOnReset), TriggerOnReset);
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputCount), OutCount);
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutValue);
-	}
-
-	FDataReferenceCollection FTriggerCounterOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FTriggerCounterOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FTriggerCounterOperator::Execute()
@@ -258,16 +240,7 @@ namespace Metasound
 		return Info;
 	}
 
-	class FTriggerCounterNode : public FNodeFacade
-	{
-	public:
-		FTriggerCounterNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FTriggerCounterOperator>())
-		{
-		}
-
-		virtual ~FTriggerCounterNode() = default;
-	};
+	using FTriggerCounterNode = TNodeFacade<FTriggerCounterOperator>;
 
 	METASOUND_REGISTER_NODE(FTriggerCounterNode)
 }

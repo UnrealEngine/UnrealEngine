@@ -125,22 +125,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputFreq), FreqOutput);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams)
 		{
 			PrevInputValue = *Value;
@@ -178,19 +162,7 @@ namespace Metasound
 		float PrevInputValue;
 	};
 
-
-	class METASOUNDSTANDARDNODES_API FLinearToLogFrequencyNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		FLinearToLogFrequencyNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FLinearToLogFrequencyOperator>())
-		{
-
-		}
-	};
+	using FLinearToLogFrequencyNode = TNodeFacade<FLinearToLogFrequencyOperator>;
 
 	METASOUND_REGISTER_NODE(FLinearToLogFrequencyNode)
 }

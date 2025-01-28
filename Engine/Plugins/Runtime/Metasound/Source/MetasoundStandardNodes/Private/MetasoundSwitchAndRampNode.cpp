@@ -117,22 +117,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputAudio), AudioOut);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Execute()
 		{
 			// Lambda is used for both pre and post trigger frames
@@ -217,17 +201,7 @@ namespace Metasound
 		int32 RampSampleIndex = 0;
 	};
 
-	class METASOUNDSTANDARDNODES_API FSwitchAndRampNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		FSwitchAndRampNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FSwitchAndRampOperator>())
-		{
-		}
-	};
+	using FSwitchAndRampNode = TNodeFacade<FSwitchAndRampOperator>;
 
 	METASOUND_REGISTER_NODE(FSwitchAndRampNode)
 }

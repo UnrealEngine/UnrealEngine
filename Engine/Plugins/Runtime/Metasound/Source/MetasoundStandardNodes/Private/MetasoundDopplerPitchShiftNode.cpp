@@ -34,8 +34,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -73,22 +71,6 @@ namespace Metasound
 	{
 		using namespace DopplerPitchShift;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamAudio), AudioOutput);
-	}
-
-	FDataReferenceCollection FDopplerPitchShiftOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FDopplerPitchShiftOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FDopplerPitchShiftOperator::Reset(const IOperator::FResetParams& InParams)
@@ -158,15 +140,7 @@ namespace Metasound
 		return MakeUnique<FDopplerPitchShiftOperator>(InParams, AudioIn, PitchShift, DelayLength);
 	}
 
-	class FDopperPitchShiftNode : public FNodeFacade
-	{
-	public:
-		FDopperPitchShiftNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FDopplerPitchShiftOperator>())
-		{
-		}
-	};
-
+	using FDopperPitchShiftNode = TNodeFacade<FDopplerPitchShiftOperator>;
 
 	METASOUND_REGISTER_NODE(FDopperPitchShiftNode)
 }

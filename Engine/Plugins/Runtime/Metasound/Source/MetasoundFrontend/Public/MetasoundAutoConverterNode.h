@@ -2,9 +2,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MetasoundBasicNode.h"
 #include "MetasoundBuilderInterface.h"
 #include "MetasoundBuildError.h"
-#include "MetasoundNode.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundOperatorInterface.h"
@@ -17,11 +17,29 @@
 
 #include <type_traits>
 
-#define LOCTEXT_NAMESPACE "MetasoundFrontend"
-
-
 namespace Metasound
 {
+	namespace AutoConverterNodePrivate
+	{
+		struct FConvertDataTypeInfo
+		{
+			FName FromDataTypeName;
+			FText FromDataTypeText;
+			FName ToDataTypeName;
+			FText ToDataTypeText;
+			bool bIsFromEnum;
+			bool bIsToEnum;
+		};
+
+		METASOUNDFRONTEND_API FVertexName GetInputName(const FConvertDataTypeInfo& InInfo);
+
+		METASOUNDFRONTEND_API FVertexName GetOutputName(const FConvertDataTypeInfo& InInfo);
+
+		METASOUNDFRONTEND_API FVertexInterface CreateVertexInterface(const FConvertDataTypeInfo& InInfo);
+
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateAutoConverterNodeMetadata(const FConvertDataTypeInfo& InInfo);
+	}
+
 	// Determines whether an auto converter node will be registered to convert 
 	// between two types. 
 	template<typename TFromDataType, typename TToDataType>
@@ -39,10 +57,23 @@ namespace Metasound
 	// This convenience node can be registered and will invoke static_cast<ToDataType>(FromDataType) every time it is executed, 
 	// with a special case for enum <-> int32 conversions. 
 	template<typename FromDataType, typename ToDataType>
-	class TAutoConverterNode : public FNode
+	class TAutoConverterNode : public FBasicNode
 	{
 		static_assert(TIsAutoConvertible<FromDataType, ToDataType>::Value,
 		"Tried to create an auto converter node between two types we can't static_cast between.");
+
+		static AutoConverterNodePrivate::FConvertDataTypeInfo GetConverterDataTypeInfo()
+		{
+			return AutoConverterNodePrivate::FConvertDataTypeInfo
+			{
+				GetMetasoundDataTypeName<FromDataType>(),
+				GetMetasoundDataTypeDisplayText<FromDataType>(),
+				GetMetasoundDataTypeName<ToDataType>(),
+				GetMetasoundDataTypeDisplayText<ToDataType>(),
+				TEnumTraits<FromDataType>::bIsEnum,
+				TEnumTraits<ToDataType>::bIsEnum
+			};
+		}
 		
 	public:
 		static const FVertexName& GetInputName()
@@ -59,60 +90,14 @@ namespace Metasound
 
 		static FVertexInterface DeclareVertexInterface()
 		{
-			static const FText InputDesc = METASOUND_LOCTEXT_FORMAT("AutoConvDisplayNamePatternFrom", "Input {0} value.", GetMetasoundDataTypeDisplayText<FromDataType>());
-			static const FText OutputDesc = METASOUND_LOCTEXT_FORMAT("AutoConvDisplayNamePatternTo", "Output {0} value.", GetMetasoundDataTypeDisplayText<ToDataType>());
-
-			return FVertexInterface(
-				FInputVertexInterface(
-					TInputDataVertex<FromDataType>(GetInputName(), FDataVertexMetadata{ InputDesc })
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<ToDataType>(GetOutputName(), FDataVertexMetadata{ OutputDesc })
-				)
-			);
+			using namespace AutoConverterNodePrivate;
+			return CreateVertexInterface(GetConverterDataTypeInfo());
 		}
 
 		static const FNodeClassMetadata& GetAutoConverterNodeMetadata()
 		{
-			auto InitNodeInfo = []() -> FNodeClassMetadata
-			{
-				FNodeDisplayStyle DisplayStyle;
-				DisplayStyle.bShowName = false;
-				DisplayStyle.ImageName = TEXT("MetasoundEditor.Graph.Node.Conversion");
-				DisplayStyle.bShowInputNames = false;
-				DisplayStyle.bShowOutputNames = false;
-
-				const FText FromTypeText = GetMetasoundDataTypeDisplayText<FromDataType>();
-				const FText ToTypeText = GetMetasoundDataTypeDisplayText<ToDataType>();
-
-				FNodeClassMetadata Info;
-				Info.ClassName = { TEXT("Convert"), GetMetasoundDataTypeName<ToDataType>(), GetMetasoundDataTypeName<FromDataType>() };
-				Info.MajorVersion = 1;
-				Info.MinorVersion = 0;
-				Info.DisplayName = METASOUND_LOCTEXT_FORMAT("Metasound_AutoConverterNodeDisplayNameFormat", "{0} to {1}", FromTypeText, ToTypeText);
-				Info.Description = METASOUND_LOCTEXT_FORMAT("Metasound_AutoConverterNodeDescriptionNameFormat", "Converts from {0} to {1}.", FromTypeText, ToTypeText);
-				Info.Author = PluginAuthor;
-				Info.DisplayStyle = DisplayStyle;
-				Info.PromptIfMissing = PluginNodeMissingPrompt;
-				Info.DefaultInterface = DeclareVertexInterface();
-
-				Info.CategoryHierarchy.Emplace(NodeCategories::Conversions);
-				if (TEnumTraits<FromDataType>::bIsEnum || TEnumTraits<ToDataType>::bIsEnum)
-				{
-					Info.CategoryHierarchy.Emplace(NodeCategories::EnumConversions);
-				}
-				
-				Info.Keywords =
-				{
-					METASOUND_LOCTEXT("MetasoundConvertKeyword", "Convert"),
-					GetMetasoundDataTypeDisplayText<FromDataType>(),
-					GetMetasoundDataTypeDisplayText<ToDataType>()
-				};
-
-				return Info;
-			};
-
-			static const FNodeClassMetadata Info = InitNodeInfo();
+			using namespace AutoConverterNodePrivate;
+			static const FNodeClassMetadata Info = CreateAutoConverterNodeMetadata(GetConverterDataTypeInfo());
 
 			return Info;
 		}
@@ -133,18 +118,6 @@ namespace Metasound
 			}
 
 			virtual ~FConverterOperator() {}
-
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				checkNoEntry();
-				return {};
-			}
 
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{
@@ -261,28 +234,17 @@ namespace Metasound
 		public:
 
 			TAutoConverterNode(const FNodeInitData& InInitData)
-				: FNode(InInitData.InstanceName, InInitData.InstanceID, GetAutoConverterNodeMetadata())
-				, Interface(DeclareVertexInterface())
+				: TAutoConverterNode(FNodeData(InInitData.InstanceName, InInitData.InstanceID, DeclareVertexInterface()), MakeShared<const FNodeClassMetadata>(GetAutoConverterNodeMetadata()))
+			{
+			}
+
+			TAutoConverterNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
+				: FBasicNode(MoveTemp(InNodeData), MoveTemp(InClassMetadata))
 				, Factory(MakeOperatorFactoryRef<FCoverterOperatorFactory>())
 			{
 			}
 
 			virtual ~TAutoConverterNode() = default;
-
-			virtual const FVertexInterface& GetVertexInterface() const override
-			{
-				return Interface;
-			}
-
-			virtual bool SetVertexInterface(const FVertexInterface& InInterface) override
-			{
-				return Interface == InInterface;
-			}
-
-			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override
-			{
-				return Interface == InInterface;
-			}
 
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override
 			{
@@ -290,8 +252,6 @@ namespace Metasound
 			}
 
 		private:
-			FVertexInterface Interface;
 			FOperatorFactorySharedRef Factory;
 	};
 } // namespace Metasound
-#undef LOCTEXT_NAMESPACE

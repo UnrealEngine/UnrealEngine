@@ -20,10 +20,10 @@ namespace Metasound
 	{
 		public:
 			FTriggerRepeatNode(const FNodeInitData& InInitData);
+			FTriggerRepeatNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata);
 
 			virtual ~FTriggerRepeatNode() = default;
 
-		private:
-			float DefaultPeriod = 1.0f;
+			static FNodeClassMetadata CreateNodeClassMetadata();
 	};
 }

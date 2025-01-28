@@ -41,9 +41,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
-
 		void Execute();
 
 	private:
@@ -86,22 +83,6 @@ namespace Metasound
 		using namespace TriggerOnNanVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputTriggerOnNan), TriggerOutput);
 	}
-
-    FDataReferenceCollection FTriggerOnNanOperator::GetInputs() const
-    {
-    	// This should never be called. Bind(...) is called instead. This method
-    	// exists as a stop-gap until the API can be deprecated and removed.
-    	checkNoEntry();
-    	return {};
-    }
-
-    FDataReferenceCollection FTriggerOnNanOperator::GetOutputs() const
-    {
-    	// This should never be called. Bind(...) is called instead. This method
-    	// exists as a stop-gap until the API can be deprecated and removed.
-    	checkNoEntry();
-    	return {};
-    }
 
 	void FTriggerOnNanOperator::Execute()
 	{
@@ -176,14 +157,7 @@ namespace Metasound
 	}
 
 	// Node Class
-	class FTriggerOnNanNode : public FNodeFacade
-	{
-	public:
-		FTriggerOnNanNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FTriggerOnNanOperator>())
-		{
-		}
-	};
+	using FTriggerOnNanNode = TNodeFacade<FTriggerOnNanOperator>;
 
 	METASOUND_REGISTER_NODE(FTriggerOnNanNode)
 }

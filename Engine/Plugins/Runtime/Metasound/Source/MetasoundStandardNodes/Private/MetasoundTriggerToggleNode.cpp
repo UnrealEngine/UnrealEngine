@@ -41,8 +41,6 @@ namespace Metasound
 
 			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-			virtual FDataReferenceCollection GetInputs() const override;
-			virtual FDataReferenceCollection GetOutputs() const override;
 
 			void Execute();
 			void Reset(const IOperator::FResetParams& InParams);
@@ -78,22 +76,6 @@ namespace Metasound
 		using namespace TriggerToggle;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputTrigger), TriggerOutput);
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), ValueOutput);
-	}
-
-	FDataReferenceCollection FTriggerToggleOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FTriggerToggleOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FTriggerToggleOperator::Execute()
@@ -186,6 +168,17 @@ namespace Metasound
 	:	FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FTriggerToggleOperator>())
 	{
 	}
+
+	FTriggerToggleNode::FTriggerToggleNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)
+	:	FNodeFacade(MoveTemp(InNodeData), InMetadata, TFacadeOperatorClass<FTriggerToggleOperator>())
+	{
+	}
+
+	FNodeClassMetadata FTriggerToggleNode::CreateNodeClassMetadata()
+	{
+		return FTriggerToggleOperator::GetNodeInfo();
+	}
+	
 
 	METASOUND_REGISTER_NODE(FTriggerToggleNode)
 }

@@ -143,22 +143,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputOnFalse), TriggerOutOnFalse);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Execute()
 		{
 			TriggerOutOnTrue->AdvanceBlock();
@@ -230,18 +214,7 @@ namespace Metasound
 	 *  Compares two inputs against enumerated comparison types.
 	 */
 	template<typename ValueType>
-	class TTriggerCompareNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TTriggerCompareNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TTriggerCompareNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TTriggerCompareNode() = default;
-	};
+	using TTriggerCompareNode = TNodeFacade<TTriggerCompareNodeOperator<ValueType>>;
 }
 
 #undef LOCTEXT_NAMESPACE

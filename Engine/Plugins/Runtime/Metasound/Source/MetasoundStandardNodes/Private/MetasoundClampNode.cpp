@@ -232,22 +232,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void GetClamped()
 		{
 			using namespace MetasoundClampNodePrivate;
@@ -278,18 +262,7 @@ namespace Metasound
  *  Returns the clamped value of the input in the specified range.
  */
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TClampNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TClampNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TClampNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TClampNode() = default;
-	};
+	using TClampNode = TNodeFacade<TClampNodeOperator<ValueType>>;
 
 	using FClampNodeInt32 = TClampNode<int32>;
  	METASOUND_REGISTER_NODE(FClampNodeInt32)

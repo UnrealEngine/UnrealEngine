@@ -199,18 +199,8 @@ namespace Metasound
 	 *  Generates a random float value when triggered.
 	 */
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TValueNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TValueNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TValueOperator<ValueType>>())
-		{}
+	using TValueNode = TNodeFacade<TValueOperator<ValueType>>;
 
-		virtual ~TValueNode() = default;
-	};
 } // namespace Metasound
 
 #undef LOCTEXT_NAMESPACE

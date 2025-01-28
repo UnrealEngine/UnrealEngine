@@ -451,16 +451,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArrayShuffleNode : public FNodeFacade
-	{
-	public:
-		TArrayShuffleNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArrayShuffleOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArrayShuffleNode() = default;
-	};
+	using TArrayShuffleNode = TNodeFacade<TArrayShuffleOperator<ArrayType>>;
 }
 
 #undef LOCTEXT_NAMESPACE

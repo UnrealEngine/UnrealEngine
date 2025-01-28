@@ -204,22 +204,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void GetMin()
 		{
 			using namespace MetasoundMinNodePrivate;
@@ -249,18 +233,7 @@ namespace Metasound
 	 *  Returns the min of both inputs
 	 */
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TMinNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TMinNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TMinNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TMinNode() = default;
-	};
+	using TMinNode = TNodeFacade<TMinNodeOperator<ValueType>>;
 
 	using FMinNodeInt32 = TMinNode<int32>;
 	METASOUND_REGISTER_NODE(FMinNodeInt32)

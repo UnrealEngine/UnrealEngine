@@ -120,22 +120,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(AccumulateOutputOnTrigger), OutputTrigger);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void TriggerOutputIfReady(int32 InStartFrame)
 		{
 			for (bool WasTriggered : bInputWasTriggered)
@@ -210,18 +194,7 @@ namespace Metasound
 	*  Routes values from multiple input pins to a single output pin based on trigger inputs.
 	*/
 	template<uint32 NumInputs>
-	class METASOUNDSTANDARDNODES_API TTriggerAccumulatorNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TTriggerAccumulatorNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TTriggerAccumulatorOperator<NumInputs>>())
-		{}
-
-		virtual ~TTriggerAccumulatorNode() = default;
-	};
+	using TTriggerAccumulatorNode = TNodeFacade<TTriggerAccumulatorOperator<NumInputs>>;
 
 } // namespace Metasound
 

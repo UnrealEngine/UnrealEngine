@@ -194,22 +194,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputValue), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Execute()
 		{
 			OutputTrigger->AdvanceBlock();
@@ -257,18 +241,7 @@ namespace Metasound
 	 *  Routes values from multiple input pins to a single output pin based on trigger inputs.
 	 */
 	template<typename ValueType, uint32 NumInputs>
-	class METASOUNDSTANDARDNODES_API TTriggerRouteNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TTriggerRouteNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TTriggerRouteOperator<ValueType, NumInputs>>())
-		{}
-
-		virtual ~TTriggerRouteNode() = default;
-	};
+	using TTriggerRouteNode = TNodeFacade<TTriggerRouteOperator<ValueType, NumInputs>>;
 
 	REGISTER_TRIGGER_ROUTE_NODE(int32, 2)
 	REGISTER_TRIGGER_ROUTE_NODE(int32, 3)

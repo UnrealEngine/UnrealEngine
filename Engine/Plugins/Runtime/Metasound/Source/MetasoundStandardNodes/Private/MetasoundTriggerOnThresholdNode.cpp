@@ -317,14 +317,7 @@ namespace Metasound
 	constexpr int32 TTriggerOnThresholdOperator<int32, int32>::DefaultThreshold = 1;
 	
 	template <typename ValueType, typename ThresholdType>
-	class TTriggerOnThresholdNode : public FNodeFacade
-	{
-	public:
-		TTriggerOnThresholdNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<TTriggerOnThresholdOperator<ValueType, ThresholdType>>())
-		{
-		}
-	};
+	using TTriggerOnThresholdNode = TNodeFacade<TTriggerOnThresholdOperator<ValueType, ThresholdType>>;
 
 	using FTriggerOnThresholdAudioNode = TTriggerOnThresholdNode<FAudioBuffer, float>;
 	METASOUND_REGISTER_NODE(FTriggerOnThresholdAudioNode);

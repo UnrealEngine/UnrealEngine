@@ -122,22 +122,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputAudioSide), AudioOutputSide);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-		
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace MidSideEncodeVertexNames;
@@ -251,14 +235,7 @@ namespace Metasound
 	};
 
 	// Node Class
-	class FMidSideEncodeNode : public FNodeFacade
-	{
-	public:
-		FMidSideEncodeNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FMidSideEncodeOperator>())
-		{
-		}
-	};
+	using FMidSideEncodeNode = TNodeFacade<FMidSideEncodeOperator>;
 
 	// Register node
 	METASOUND_REGISTER_NODE(FMidSideEncodeNode)
@@ -376,22 +353,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputAudioRight), AudioOutputRight);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace MidSideDecodeVertexNames;
@@ -507,14 +468,7 @@ namespace Metasound
 	};
 
 	// Node Class
-	class FMidSideDecodeNode : public FNodeFacade
-	{
-	public:
-		FMidSideDecodeNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FMidSideDecodeOperator>())
-		{
-		}
-	};
+	using FMidSideDecodeNode = TNodeFacade<FMidSideDecodeOperator>;
 
 	// Register node
 	METASOUND_REGISTER_NODE(FMidSideDecodeNode)

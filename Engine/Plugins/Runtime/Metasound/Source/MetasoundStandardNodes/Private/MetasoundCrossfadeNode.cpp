@@ -249,22 +249,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputTrigger), OutputValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void PerformCrossfadeOutput()
 		{
 			// Clamp the cross fade value based on the number of inputs
@@ -306,18 +290,7 @@ namespace Metasound
 	};
 
 	template<typename ValueType, uint32 NumInputs>
-	class TCrossfadeNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TCrossfadeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TCrossfadeOperator<ValueType, NumInputs>>())
-		{}
-
-		virtual ~TCrossfadeNode() = default;
-	};
+	using TCrossfadeNode = TNodeFacade<TCrossfadeOperator<ValueType, NumInputs>>;
 
 	REGISTER_CROSSFADE_NODE(float, 2);
 	REGISTER_CROSSFADE_NODE(float, 3);

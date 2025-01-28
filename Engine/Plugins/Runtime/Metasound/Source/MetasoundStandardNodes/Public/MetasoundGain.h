@@ -8,7 +8,7 @@
 namespace Metasound
 {
 	/** Representation of a gain */
-	enum class EGainRepresentation  : uint8
+	enum class UE_DEPRECATED(5.6, "EGainRepresentation is not used and will be removed") EGainRepresentation  : uint8
 	{
 		/** Gain in linear scale  */
 		Linear,
@@ -21,7 +21,7 @@ namespace Metasound
 	 * getters and setters as well as several convenience functions for 
 	 * converting gain to decibels.
 	 */
-	class FGain
+	class UE_DEPRECATED(5.6, "FGain is not used and will be removed") FGain
 	{
 		public:
 			static constexpr const float DefaultGain = 1.0f;
@@ -32,6 +32,7 @@ namespace Metasound
 			{
 			}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			/** Construct a Gain with a given value and representation.
 			 *
 			 * @param InValue - The value of the gain at the given 
@@ -62,6 +63,7 @@ namespace Metasound
 				: FGain(InValue, EGainRepresentation::Linear)
 			{}
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			/** Implicit operator used for math operations. */
 			operator float() const
 			{

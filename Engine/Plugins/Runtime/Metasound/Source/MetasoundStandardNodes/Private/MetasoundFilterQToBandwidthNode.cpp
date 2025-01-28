@@ -100,22 +100,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputBandwidth), OutValue);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams)
 		{
 			*OutValue = Audio::GetBandwidthFromQ(FMath::Max(*InValue, KINDA_SMALL_NUMBER));
@@ -131,16 +115,7 @@ namespace Metasound
 		FFloatWriteRef OutValue;
 	};
 
-	class FConvertQToBandwidthNode : public FNodeFacade
-	{
-	public:
-		FConvertQToBandwidthNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FConvertQToBandwidthNodeOperator>())
-		{
-		}
-
-		virtual ~FConvertQToBandwidthNode() = default;
-	};
+	using FConvertQToBandwidthNode = TNodeFacade<FConvertQToBandwidthNodeOperator>;
 
 	METASOUND_REGISTER_NODE(FConvertQToBandwidthNode)
 } 

@@ -46,9 +46,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
-
 		void Execute();
 		void Reset(const IOperator::FResetParams& InParams);
 
@@ -88,25 +85,6 @@ namespace Metasound
 		{
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME_WITH_INDEX(OutputTrigger, i), TriggerOutputs[i]);
 		}
-	}
-
-	template<uint32 NumOutputs>
-	FDataReferenceCollection TTriggerSelectOperator<NumOutputs>::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	template<uint32 NumOutputs>
-	FDataReferenceCollection TTriggerSelectOperator<NumOutputs>::GetOutputs() const
-	{
-
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	template<uint32 NumOutputs>
@@ -209,14 +187,7 @@ namespace Metasound
 
 	// Node Class
 	template <uint32 NumOutputs>
-	class TTriggerSelectNode : public FNodeFacade
-	{
-	public:
-		TTriggerSelectNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<TTriggerSelectOperator<NumOutputs>>())
-		{
-		}
-	};
+	using TTriggerSelectNode = TNodeFacade<TTriggerSelectOperator<NumOutputs>>;
 
 	REGISTER_TRIGGER_SELECT_NODE(2)
 	REGISTER_TRIGGER_SELECT_NODE(3)

@@ -35,8 +35,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -65,22 +63,6 @@ namespace Metasound
 	{
 		using namespace DecibelsToLinearGainVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputLinearGain), LinearGainOutput);
-	}
-
-	FDataReferenceCollection FDecibelsToLinearGainOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FDecibelsToLinearGainOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FDecibelsToLinearGainOperator::Reset(const IOperator::FResetParams& InParams)
@@ -148,17 +130,7 @@ namespace Metasound
 		return MakeUnique<FDecibelsToLinearGainOperator>(InParams, InDecibelGain);
 	}
 
-	class METASOUNDSTANDARDNODES_API FDecibelsToLinearGainNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		FDecibelsToLinearGainNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass <FDecibelsToLinearGainOperator>())
-		{
-		}
-	};
+	using FDecibelsToLinearGainNode = TNodeFacade<FDecibelsToLinearGainOperator>;
 
 	METASOUND_REGISTER_NODE(FDecibelsToLinearGainNode)
 }

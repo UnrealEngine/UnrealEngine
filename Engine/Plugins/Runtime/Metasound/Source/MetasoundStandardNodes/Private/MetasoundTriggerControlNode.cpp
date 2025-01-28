@@ -49,10 +49,6 @@ namespace Metasound
 
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
 
-		virtual FDataReferenceCollection GetInputs() const override;
-
-		virtual FDataReferenceCollection GetOutputs() const override;
-
 		void Execute();
 		void Reset(const IOperator::FResetParams& InParams);
 
@@ -105,22 +101,6 @@ namespace Metasound
 	{
 		using namespace TriggerControlVertexNames;
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputExit), TriggerExitOutput);
-	}
-
-	FDataReferenceCollection FTriggerControlOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FTriggerControlOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FTriggerControlOperator::Execute()
@@ -239,14 +219,7 @@ namespace Metasound
 	}
 
 	// Node Class
-	class FTriggerControlNode : public FNodeFacade
-	{
-	public:
-		FTriggerControlNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FTriggerControlOperator>())
-		{
-		}
-	};
+	using FTriggerControlNode = TNodeFacade<FTriggerControlOperator>;
 
 	METASOUND_REGISTER_NODE(FTriggerControlNode)
 }

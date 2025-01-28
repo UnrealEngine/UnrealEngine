@@ -21,6 +21,10 @@ namespace Metasound
 		public:
 			FTriggerToggleNode(const FNodeInitData& InInitData);
 
+			FTriggerToggleNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata);
+
 			virtual ~FTriggerToggleNode() = default;
+
+			static FNodeClassMetadata CreateNodeClassMetadata();
 	};
 }

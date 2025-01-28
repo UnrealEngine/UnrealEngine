@@ -124,22 +124,6 @@ namespace Metasound
 			{
 			}
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
 			void Reset(const IOperator::FResetParams& InParams)
 			{
 				GraphName = TEXT("");
@@ -185,18 +169,7 @@ namespace Metasound
 	 *  Records a value to the log when triggered
 	 */
 	template<typename PrintLogType>
-	class METASOUNDSTANDARDNODES_API TPrintLogNode : public FNodeFacade
-	{
-		public:
-			/**
-			 * Constructor used by the Metasound Frontend.
-			 */
-			TPrintLogNode(const FNodeInitData& InInitData)
-				: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TPrintLogOperator<PrintLogType>>())
-			{}
-
-			virtual ~TPrintLogNode() = default;
-	};
+	using TPrintLogNode = TNodeFacade<TPrintLogOperator<PrintLogType>>;
 
 	using FPrintLogNodeInt32 = TPrintLogNode<int32>;
 	METASOUND_REGISTER_NODE(FPrintLogNodeInt32)

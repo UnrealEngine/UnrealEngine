@@ -18,6 +18,10 @@ namespace Metasound
 		 * Constructor used by the Metasound Frontend.
 		 */
 		FBPMToSecondsNode(const FNodeInitData& InitData);
+
+		FBPMToSecondsNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
+
+		static FNodeClassMetadata CreateNodeClassMetadata();
 	};
 } // namespace Metasound
 

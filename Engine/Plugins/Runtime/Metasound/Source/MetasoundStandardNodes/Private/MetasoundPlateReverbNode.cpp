@@ -293,14 +293,7 @@ namespace Metasound
 		float LastWetLevel{ -1 };
 	};
 
-	class FPlateReverbNode final : public FNodeFacade
-	{
-	public:
-		explicit FPlateReverbNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FPlateReverbOperator>())
-		{
-		}
-	};
+	using FPlateReverbNode = TNodeFacade<FPlateReverbOperator>;
 
 	METASOUND_REGISTER_NODE(FPlateReverbNode)
 }

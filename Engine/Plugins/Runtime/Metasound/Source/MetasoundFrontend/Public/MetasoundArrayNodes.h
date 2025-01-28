@@ -186,16 +186,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArrayNumNode : public FNodeFacade
-	{
-	public:
-		TArrayNumNode(const FNodeInitData& InInitData)
-		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArrayNumOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArrayNumNode() = default;
-	};
+	using TArrayNumNode = TNodeFacade<TArrayNumOperator<ArrayType>>;
 
 	/** TArrayGetOperator copies a value from the array to the output when
 	 * a trigger occurs. Initially, the output value is default constructed and
@@ -389,16 +380,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArrayGetNode : public FNodeFacade
-	{
-	public:
-		TArrayGetNode(const FNodeInitData& InInitData)
-		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArrayGetOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArrayGetNode() = default;
-	};
+	using TArrayGetNode = TNodeFacade<TArrayGetOperator<ArrayType>>;
 
 	/** TArraySetOperator sets an element in an array to a specific value. */
 	template<typename ArrayType>
@@ -580,16 +562,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArraySetNode : public FNodeFacade
-	{
-	public:
-		TArraySetNode(const FNodeInitData& InInitData)
-		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArraySetOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArraySetNode() = default;
-	};
+	using TArraySetNode = TNodeFacade<TArraySetOperator<ArrayType>>;
 
 	/** TArrayConcatOperator concatenates two arrays on trigger. */
 	template<typename ArrayType>
@@ -717,16 +690,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArrayConcatNode : public FNodeFacade
-	{
-	public:
-		TArrayConcatNode(const FNodeInitData& InInitData)
-		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArrayConcatOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArrayConcatNode() = default;
-	};
+	using TArrayConcatNode = TNodeFacade<TArrayConcatOperator<ArrayType>>;
 
 	/** TArraySubsetOperator slices an array on trigger. */
 	template<typename ArrayType>
@@ -872,16 +836,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArraySubsetNode : public FNodeFacade
-	{
-	public:
-		TArraySubsetNode(const FNodeInitData& InInitData)
-		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArraySubsetOperator<ArrayType>>())
-		{
-		}
-
-		virtual ~TArraySubsetNode() = default;
-	};
+	using TArraySubsetNode = TNodeFacade<TArraySubsetOperator<ArrayType>>;
 
 	/** TArrayLastIndex gets last index of an array. */
 	template<typename ArrayType>
@@ -978,15 +933,7 @@ namespace Metasound
 	};
 
 	template<typename ArrayType>
-	class TArrayLastIndexNode : public FNodeFacade
-	{
-	public:
-		TArrayLastIndexNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TArrayLastIndexOperator<ArrayType>>())
-		{
-		}
+	using TArrayLastIndexNode = TNodeFacade<TArrayLastIndexOperator<ArrayType>>;
 
-		virtual ~TArrayLastIndexNode() = default;
-	};
 } // namespace Metasound
 #undef LOCTEXT_NAMESPACE

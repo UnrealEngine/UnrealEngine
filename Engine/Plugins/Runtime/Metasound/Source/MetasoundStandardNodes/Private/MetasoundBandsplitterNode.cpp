@@ -151,22 +151,6 @@ namespace Metasound
 			}
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		static const FVertexInterface& GetDefaultInterface()
 		{
 			using namespace BandSplitterNode;
@@ -567,14 +551,7 @@ namespace Metasound
 
 	// Node Class
 	template<uint32 NumBands, uint32 NumChannels>
-	class METASOUNDSTANDARDNODES_API TBandSplitterNode : public FNodeFacade
-	{
-	public:
-		TBandSplitterNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<TBandSplitterOperator<NumBands, NumChannels>>())
-		{
-		}
-	};
+	using TBandSplitterNode = TNodeFacade<TBandSplitterOperator<NumBands, NumChannels>>;
 
 #define REGISTER_BANDSPLITTER_NODE(A, B) \
 	using FBandSplitterNode_##A ## _ ##B = TBandSplitterNode<A, B>; \

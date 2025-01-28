@@ -13,9 +13,12 @@ namespace Metasound
 	public:
 		FNoiseNode(const FVertexName& InName, const FGuid& InInstanceID, int32 InDefaultSeed);
 		FNoiseNode(const FNodeInitData& InInitData);
+		FNoiseNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
 
-		int32 GetDefaultSeed() const { return DefaultSeed; }
+		UE_DEPRECATED(5.6, "The default seed is stored on the vertex interface of the node")
+		int32 GetDefaultSeed() const { return INDEX_NONE; }
+
+		static FNodeClassMetadata CreateNodeClassMetadata();
 	private:
-		int32 DefaultSeed;
 	};
 }

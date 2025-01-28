@@ -70,8 +70,6 @@ namespace Metasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -109,24 +107,6 @@ namespace Metasound
 		using namespace MidiToFrequencyVertexNames;
 
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputFreq), FreqOutput);
-	}
-
-	template<typename ValueType>
-	FDataReferenceCollection TMidiToFreqOperator<ValueType>::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	template<typename ValueType>
-	FDataReferenceCollection TMidiToFreqOperator<ValueType>::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	template<typename ValueType>
@@ -210,18 +190,7 @@ namespace Metasound
 	}
 
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TMidiToFreqNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TMidiToFreqNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass <TMidiToFreqOperator<ValueType>>())
-		{
-
-		}
-	};
+	using TMidiToFreqNode = TNodeFacade<TMidiToFreqOperator<ValueType>>;
 
 	using FMidiToFreqNodeInt32 = TMidiToFreqNode<int32>;
 	METASOUND_REGISTER_NODE(FMidiToFreqNodeInt32)

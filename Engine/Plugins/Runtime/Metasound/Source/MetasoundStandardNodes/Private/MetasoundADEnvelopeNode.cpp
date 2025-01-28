@@ -349,22 +349,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputEnvelopeValue), OutputEnvelope);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void UpdateParams()
 		{
 			float AttackTimeSeconds = AttackTime->GetSeconds();
@@ -479,18 +463,7 @@ namespace Metasound
 	 *  Creates an Attack/Decay envelope node.
 	 */
 	template<typename ValueType>
-	class METASOUNDSTANDARDNODES_API TADEnvelopeNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TADEnvelopeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TADEnvelopeNodeOperator<ValueType>>())
-		{}
-
-		virtual ~TADEnvelopeNode() = default;
-	};
+	using TADEnvelopeNode = TNodeFacade<TADEnvelopeNodeOperator<ValueType>>;
 
 	using FADEnvelopeNodeFloat = TADEnvelopeNode<float>;
 	METASOUND_REGISTER_NODE(FADEnvelopeNodeFloat)

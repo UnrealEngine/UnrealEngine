@@ -100,8 +100,6 @@ namespace Metasound
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults);
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const IOperator::FResetParams& InParams);
 		void Execute();
 
@@ -207,22 +205,6 @@ namespace Metasound
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamNoteArrayOutput), ScaleArrayOutput);
 	}
 
-	FDataReferenceCollection FMusicalScaleToNoteArrayOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FMusicalScaleToNoteArrayOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
 	void FMusicalScaleToNoteArrayOperator::Reset(const IOperator::FResetParams& InParams)
 	{
 		PreviousScale = *Scale;
@@ -248,21 +230,7 @@ namespace Metasound
 
 
 #pragma region Node Declaration
-	class METASOUNDSTANDARDNODES_API FMusicalScaleToNoteArrayNode: public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// (1: from FString)
-		FMusicalScaleToNoteArrayNode(const FVertexName& InInstanceName, const FGuid & InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass <FMusicalScaleToNoteArrayOperator>())
-		{ }
-
-		// (2: From an NodeInitData struct)
-		FMusicalScaleToNoteArrayNode(const FNodeInitData & InInitData)
-			: FMusicalScaleToNoteArrayNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-
-	};
+	using FMusicalScaleToNoteArrayNode = TNodeFacade<FMusicalScaleToNoteArrayOperator>;
 #pragma endregion // Node Declaration
 
 

@@ -55,8 +55,6 @@ namespace Metasound
 		METASOUND_PARAM(ScaledOutputPin, "Out", "Output value scaled (Min Value...Max Value)")
 	}
 
-	class FRandomLowFrequencyNoiseNode;
-
 	class FLowFrequencyNoiseOperator : public TExecutableOperator<FLowFrequencyNoiseOperator>
 	{
 	public:
@@ -235,22 +233,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(NormalizedOutputPin), NormalizedOutput);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void SetSeed(int32 InSeedValue)
 		{
 			if (InSeedValue != -1)
@@ -419,15 +401,7 @@ namespace Metasound
 		FFloatWriteRef NormalizedOutput;	// Unit value (0..1)
 	};
 
-	class FRandomLowFrequencyNoiseNode : public FNodeFacade
-	{
-	public:
-		FRandomLowFrequencyNoiseNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FLowFrequencyNoiseOperator>())
-		{}
-
-		virtual ~FRandomLowFrequencyNoiseNode() = default;
-	};
+	using FRandomLowFrequencyNoiseNode = TNodeFacade<FLowFrequencyNoiseOperator>;
 
 	METASOUND_REGISTER_NODE(FRandomLowFrequencyNoiseNode);
 }

@@ -340,22 +340,6 @@ namespace Metasound
 			MappingObject.BindOutputs(InOutVertexData);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams)
 		{
 			MappingObject.DoMapping();
@@ -371,18 +355,7 @@ namespace Metasound
 	};
 
 	template<typename FMappingClass>
-	class TMapRangeNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TMapRangeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TMapRangeOperator<FMappingClass>>())
-		{}
-
-		virtual ~TMapRangeNode() = default;
-	};
+	using TMapRangeNode = TNodeFacade<TMapRangeOperator<FMappingClass>>;
 
 	using FMapRangeNodeInt32 = TMapRangeNode<MetasoundMapRangeNodePrivate::FIntRange>;
  	METASOUND_REGISTER_NODE(FMapRangeNodeInt32)

@@ -186,22 +186,6 @@ namespace Metasound
 			}
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const IOperator::FResetParams& InParams)
 		{
 			for (uint32 i = 0; i < NumInputs; ++i)
@@ -429,19 +413,7 @@ namespace Metasound
 
 
 	template<uint32 NumInputs, uint32 NumChannels>
-	class METASOUNDSTANDARDNODES_API TAudioMixerNode : public FNodeFacade
-	{
-	public:
-		/**
-		 * Constructor used by the Metasound Frontend.
-		 */
-		TAudioMixerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TAudioMixerNodeOperator<NumInputs, NumChannels>>())
-		{}
-
-		virtual ~TAudioMixerNode() = default;
-	};
-
+	using TAudioMixerNode = TNodeFacade<TAudioMixerNodeOperator<NumInputs, NumChannels>>;
 
 	#define REGISTER_AUDIOMIXER_NODE(A, B) \
 		using FAudioMixerNode_##A ## _ ##B = TAudioMixerNode<A, B>; \
