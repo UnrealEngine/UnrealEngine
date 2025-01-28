@@ -175,6 +175,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3577, Error,   ErrSemantic_UnexpectedExpression,              "Unexpected expression") \
     v(3578, Error,   ErrSemantic_ExpectedExprs,                     "Expected one or more expressions in the code block body and found none.") \
     v(3579, Error,   ErrSemantic_InfiniteIteration,                 "To prevent infinite immediate iteration, `loop` must have one or more subexpressions that are either async (such as a coroutine) or a jump out (such as `break` or `return`).") \
+    v(3580, Error,   ErrSemantic_ExpectedExternal,                  "external{} macro expected here since the code is a digest.") \
     v(3581, Error,   ErrSemantic_BreakNotInBreakableContext,        "This `break` is not in a breakable context. `break` may currently only be used inside a `loop`.") \
     v(3582, Error,   ErrSemantic_CannotInitDataMemberWithSideEffect,"Expressions with potential side effects cannot be used when defining data-members.") \
     v(3583, Error,   ErrSemantic_StructContainsItself,              "Structs may not contain themselves.") \

@@ -7463,7 +7463,10 @@ private:
         const TSPtr<CExpressionBase>& Value = Function.GetAstNode()->Value();
         if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
         {
-            // Trust either dependency asset manifest generation or digest generation to do the right thing.
+            if (Value->GetNodeType() != EAstNodeType::External)
+            {
+                AppendGlitch(*Function.GetAstNode(), EDiagnostic::ErrSemantic_ExpectedExternal);
+            }
         }
         else if (Value->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
         {
@@ -7498,7 +7501,11 @@ private:
         {
             if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
             {
-                // Trust either dependency asset manifest generation or digest generation to do the right thing.
+                // If this package is external the function body must be a single external{} macro
+                if (Function.GetAstNode()->Value()->GetNodeType() != EAstNodeType::External)
+                {
+                    AppendGlitch(*Function.GetAstNode(), EDiagnostic::ErrSemantic_ExpectedExternal);
+                }
             }
             else
             {
@@ -16561,7 +16568,11 @@ private:
 
                 if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
                 {
-                    // Trust either dependency asset manifest generation or digest generation to do the right thing.
+                    // If this package is external the value of the definition must be a single external{} macro
+                    if (DataDefAst->Value()->GetNodeType() != EAstNodeType::External)
+                    {
+                        AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_ExpectedExternal);
+                    }
                 }
                 else
                 {
