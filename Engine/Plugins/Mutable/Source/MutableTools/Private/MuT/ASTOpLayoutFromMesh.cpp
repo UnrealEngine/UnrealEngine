@@ -20,6 +20,7 @@
 #include "MuT/ASTOpMeshApplyShape.h"
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshMerge.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpLayoutMerge.h"
 
@@ -219,11 +220,11 @@ namespace mu
 
 				case EOpType::ME_MERGE:
 				{
-					const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(at.get());
+					const ASTOpMeshMerge* Typed = static_cast<const ASTOpMeshMerge*>(at.get());
 
 					Ptr<ASTOpLayoutMerge> NewMerge = new ASTOpLayoutMerge;
-					NewMerge->Base = Visit(Typed->children[Typed->op.args.MeshMerge.base].child(), CurrentSinkingOp);
-					NewMerge->Added = Visit(Typed->children[Typed->op.args.MeshMerge.added].child(), CurrentSinkingOp);
+					NewMerge->Base = Visit(Typed->Base.child(), CurrentSinkingOp);
+					NewMerge->Added = Visit(Typed->Added.child(), CurrentSinkingOp);
 					newAt = NewMerge;
 					break;
 				}

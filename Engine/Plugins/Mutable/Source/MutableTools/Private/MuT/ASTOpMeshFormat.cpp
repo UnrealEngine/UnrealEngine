@@ -19,6 +19,9 @@
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshAddTags.h"
 #include "MuT/ASTOpMeshApplyPose.h"
+#include "MuT/ASTOpMeshApplyLayout.h"
+#include "MuT/ASTOpMeshMerge.h"
+#include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuT/ASTOpSwitch.h"
 
 #include "GPUSkinPublicDefs.h"
@@ -274,7 +277,10 @@ namespace
 
 mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMeshFormat* currentFormatOp)
 {
-	if (!at) return nullptr;
+	if (!at)
+	{
+		return nullptr;
+	}
 
 	// Already visited?
 	const Ptr<ASTOp>* Cached = OldToNew.Find({ at,currentFormatOp });
@@ -289,17 +295,17 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 
 	case EOpType::ME_APPLYLAYOUT:
 	{
-		auto newOp = mu::Clone<ASTOpFixed>(at);
-		newOp->SetChild(newOp->op.args.MeshApplyLayout.mesh, Visit(newOp->children[newOp->op.args.MeshApplyLayout.mesh].child(), currentFormatOp));
-		newAt = newOp;
+		Ptr<ASTOpMeshApplyLayout> NewOp = mu::Clone<ASTOpMeshApplyLayout>(at);
+		NewOp->Mesh = Visit(NewOp->Mesh.child(), currentFormatOp);
+		newAt = NewOp;
 		break;
 	}
 
 	case EOpType::ME_SETSKELETON:
 	{
-		auto newOp = mu::Clone<ASTOpFixed>(at);
-		newOp->SetChild(newOp->op.args.MeshSetSkeleton.source, Visit(newOp->children[newOp->op.args.MeshSetSkeleton.source].child(), currentFormatOp));
-		newAt = newOp;
+		Ptr<ASTOpMeshSetSkeleton> NewOp = mu::Clone<ASTOpMeshSetSkeleton>(at);
+		NewOp->Source = Visit(NewOp->Source.child(), currentFormatOp);
+		newAt = NewOp;
 		break;
 	}
 
@@ -314,7 +320,7 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 	case EOpType::ME_CLIPMORPHPLANE:
 	{
 		Ptr<ASTOpMeshClipMorphPlane> newOp = mu::Clone<ASTOpMeshClipMorphPlane>(at);
-		newOp->source = Visit(newOp->source.child(), currentFormatOp);
+		newOp->Source = Visit(newOp->Source.child(), currentFormatOp);
 		newAt = newOp;
 		break;
 	}
@@ -361,10 +367,10 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 
 	case EOpType::ME_MERGE:
 	{
-		Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
-		newOp->SetChild(newOp->op.args.MeshMerge.base, Visit(newOp->children[newOp->op.args.MeshMerge.base].child(), currentFormatOp));
-		newOp->SetChild(newOp->op.args.MeshMerge.added, Visit(newOp->children[newOp->op.args.MeshMerge.added].child(), currentFormatOp));
-		newAt = newOp;
+		Ptr<ASTOpMeshMerge> NewOp = mu::Clone<ASTOpMeshMerge>(at);
+		NewOp->Base = Visit(NewOp->Base.child(), currentFormatOp);
+		NewOp->Added = Visit(NewOp->Added.child(), currentFormatOp);
+		newAt = NewOp;
 		break;
 	}
 
@@ -388,7 +394,7 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
         // to indicate it should copy the skinning from the base mesh.
         NewFormat->Format = NewFormatConstant;
 
-        NewOp->base = Visit(NewOp->base.child(), NewFormat.get());
+        NewOp->Base = Visit(NewOp->Base.child(), NewFormat.get());
 		
 		newAt = NewOp;
 		break;

@@ -1019,15 +1019,7 @@ void ASTOpFixed::Link( FProgram& program, FLinkerOptions* )
         program.OpAddress.Add((uint32)program.ByteCode.Num());
 
         AppendCode(program.ByteCode,lop.type);
-        if (lop.type==EOpType::ME_MERGE)
-        {
-            AppendCode(program.ByteCode,lop.args.MeshMerge);
-        }
-        else
-        {
-            // Generic encoding
-            AppendCode(program.ByteCode,lop.args);
-        }
+        AppendCode(program.ByteCode,lop.args);
     }
 }
 
@@ -1711,27 +1703,7 @@ FSourceDataDescriptor ASTOpFixed::GetSourceDataDescriptor(FGetSourceDataDescript
 	case EOpType::IM_COLOURMAP:
 		Result = GetSourceDataDescriptor(op.args.ImageColourMap.base, Context);
 		break;
-	case EOpType::ME_APPLYLAYOUT:
-		Result = GetSourceDataDescriptor(op.args.MeshApplyLayout.mesh, Context);
-		break;	
-	case EOpType::ME_MERGE:
-		Result = GetSourceDataDescriptor(op.args.MeshMerge.base, Context);
-		break;	
-	case EOpType::ME_MASKDIFF:
-		Result = GetSourceDataDescriptor(op.args.MeshMaskDiff.source, Context);
-		break;	
-	case EOpType::ME_CLIPMORPHPLANE:
-		Result = GetSourceDataDescriptor(op.args.MeshClipMorphPlane.source, Context);
-		break;	
-	case EOpType::ME_CLIPWITHMESH:
-		Result = GetSourceDataDescriptor(op.args.MeshClipWithMesh.source, Context);
-		break;	
-	case EOpType::ME_SETSKELETON:
-		Result = GetSourceDataDescriptor(op.args.MeshSetSkeleton.source, Context);
-		break;	
-	case EOpType::ME_PROJECT:
-		Result = GetSourceDataDescriptor(op.args.MeshProject.mesh, Context);
-		break;
+
 	default:
 		// This should probably be implemented
 		ensure(false);

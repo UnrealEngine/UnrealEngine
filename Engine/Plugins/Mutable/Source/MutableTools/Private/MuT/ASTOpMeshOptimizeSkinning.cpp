@@ -5,6 +5,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
@@ -144,8 +145,8 @@ namespace mu
 
 		case EOpType::ME_APPLYLAYOUT:
 		{
-			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
-			NewOp->SetChild(NewOp->op.args.MeshApplyLayout.mesh, Visit(NewOp->children[NewOp->op.args.MeshApplyLayout.mesh].child(), CurrentSinkOp));
+			Ptr<ASTOpMeshApplyLayout> NewOp = mu::Clone<ASTOpMeshApplyLayout>(at);
+			NewOp->Mesh = Visit(NewOp->Mesh.child(), CurrentSinkOp);
 			NewAt = NewOp;
 			break;
 		}

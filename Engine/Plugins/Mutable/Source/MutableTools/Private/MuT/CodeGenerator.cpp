@@ -38,6 +38,9 @@
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshOptimizeSkinning.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
+#include "MuT/ASTOpMeshApplyLayout.h"
+#include "MuT/ASTOpMeshMerge.h"
+#include "MuT/ASTOpMeshMaskDiff.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpLayoutRemoveBlocks.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
@@ -1088,11 +1091,10 @@ namespace mu
 
 				// Create the expression to apply the layout to the mesh
 				{
-					Ptr<ASTOpFixed> ApplyLayoutOp = new ASTOpFixed();
-					ApplyLayoutOp->op.type = EOpType::ME_APPLYLAYOUT;
-					ApplyLayoutOp->SetChild(ApplyLayoutOp->op.args.MeshApplyLayout.mesh, LastMeshOp);
-					ApplyLayoutOp->SetChild(ApplyLayoutOp->op.args.MeshApplyLayout.layout, SurfaceLayoutOps[LayoutIndex]);
-					ApplyLayoutOp->op.args.MeshApplyLayout.channel = (uint16)LayoutIndex;
+					Ptr<ASTOpMeshApplyLayout> ApplyLayoutOp = new ASTOpMeshApplyLayout();
+					ApplyLayoutOp->Mesh = LastMeshOp;
+					ApplyLayoutOp->Layout = SurfaceLayoutOps[LayoutIndex];
+					ApplyLayoutOp->Channel = (uint16)LayoutIndex;
 					
 					LastMeshOp = ApplyLayoutOp;
 				}
@@ -1626,14 +1628,13 @@ namespace mu
                 // We add the merge op even for the first mesh, so that we set the surface id.
 				Ptr<ASTOp> mergeAd;
 				{
-                    Ptr<ASTOp> added = its.ResultMeshOp;
+                    Ptr<ASTOp> Added = its.ResultMeshOp;
  
-                    Ptr<ASTOpFixed> mop = new ASTOpFixed();
-                    mop->op.type = EOpType::ME_MERGE;
-                    mop->SetChild(mop->op.args.MeshMerge.base, lastMeshOp );
-                    mop->SetChild(mop->op.args.MeshMerge.added, added );
-                    mop->op.args.MeshMerge.newSurfaceID = surfaceID;
-                    mergeAd = mop;
+                    Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
+					MergeOp->Base = lastMeshOp;
+					MergeOp->Added = Added;
+					MergeOp->NewSurfaceID = surfaceID;
+                    mergeAd = MergeOp;
                 }
 
                 if (SurfaceConditionOp)
@@ -2115,12 +2116,11 @@ namespace mu
 					data.MeshFragment = AddedMeshOp;
 					BaseMeshResult.ExtraMeshLayouts[EditIndex] = data;
 
-					Ptr<ASTOpFixed> mop = new ASTOpFixed();
-					mop->op.type = EOpType::ME_MERGE;
-					mop->SetChild(mop->op.args.MeshMerge.base, LastMeshOp);
-					mop->SetChild(mop->op.args.MeshMerge.added, AddedMeshOp);
+					Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
+					MergeOp->Base = LastMeshOp;
+					MergeOp->Added = AddedMeshOp;
 					// will merge the meshes under the same surface
-					mop->op.args.MeshMerge.newSurfaceID = 0;
+					MergeOp->NewSurfaceID = 0;
 
 					// Condition to apply
 					if (m.FinalCondition)
@@ -2128,13 +2128,13 @@ namespace mu
 						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
 						conditionalAd->type = EOpType::ME_CONDITIONAL;
 						conditionalAd->no = LastMeshOp;
-						conditionalAd->yes = mop;
+						conditionalAd->yes = MergeOp;
 						conditionalAd->condition = m.FinalCondition;
 						LastMeshOp = conditionalAd;
 					}
 					else
 					{
-						LastMeshOp = mop;
+						LastMeshOp = MergeOp;
 					}
 				}
 
@@ -2171,13 +2171,12 @@ namespace mu
 
 					GenerateMesh(RemoveMeshOptions, removeResults, pRemove);
 
-					Ptr<ASTOpFixed> maskOp = new ASTOpFixed();
-					maskOp->op.type = EOpType::ME_MASKDIFF;
+					Ptr<ASTOpMeshMaskDiff> MaskOp = new ASTOpMeshMaskDiff();
 
 					// By default, remove from the base
-					Ptr<ASTOp> removeFrom = BaseMeshResult.BaseMeshOp;
-					maskOp->SetChild(maskOp->op.args.MeshMaskDiff.source, removeFrom);
-					maskOp->SetChild(maskOp->op.args.MeshMaskDiff.fragment, removeResults.MeshOp);
+					Ptr<ASTOp> RemoveFrom = BaseMeshResult.BaseMeshOp;
+					MaskOp->Source = RemoveFrom;
+					MaskOp->Fragment = removeResults.MeshOp;
 
 					if (!RemoveOp)
 					{
@@ -2187,7 +2186,7 @@ namespace mu
 						LastMeshOp = RemoveOp;
 					}
 
-					RemoveOp->AddRemove(m.FinalCondition, maskOp);
+					RemoveOp->AddRemove(m.FinalCondition, MaskOp);
 				}
 			}
 		}
@@ -2412,7 +2411,7 @@ namespace mu
 			{
 				const NodeModifierMeshClipMorphPlane* TypedNode = static_cast<const NodeModifierMeshClipMorphPlane*>(m.Node);
 				Ptr<ASTOpMeshClipMorphPlane> op = new ASTOpMeshClipMorphPlane();
-				op->source = LastMeshOp;
+				op->Source = LastMeshOp;
 				op->FaceCullStrategy = TypedNode->Parameters.FaceCullStrategy;
 
 				// Morph to an ellipse
@@ -2437,7 +2436,7 @@ namespace mu
 
 						morphShape.side = FVector3f::CrossProduct(TypedNode->Parameters.Normal, aux_base);
 					}
-					op->morphShape = morphShape;
+					op->MorphShape = morphShape;
 				}
 
 				// Selection box
@@ -2448,17 +2447,17 @@ namespace mu
 					selectionShape.type = (uint8)FShape::Type::AABox;
 					selectionShape.position = TypedNode->Parameters.SelectionBoxOrigin;
 					selectionShape.size = TypedNode->Parameters.SelectionBoxRadius;
-					op->selectionShape = selectionShape;
+					op->SelectionShape = selectionShape;
 				}
 				else if (op->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 				{
-					op->vertexSelectionBone = TypedNode->Parameters.VertexSelectionBone;
-					op->vertexSelectionBoneMaxRadius = TypedNode->Parameters.MaxEffectRadius;
+					op->VertexSelectionBone = TypedNode->Parameters.VertexSelectionBone;
+					op->VertexSelectionBoneMaxRadius = TypedNode->Parameters.MaxEffectRadius;
 				}
 
 				// FParameters
-				op->dist = TypedNode->Parameters.DistanceToPlane;
-				op->factor = TypedNode->Parameters.LinearityFactor;
+				op->Dist = TypedNode->Parameters.DistanceToPlane;
+				op->Factor = TypedNode->Parameters.LinearityFactor;
 
 				modifiedMeshOp = op;
 

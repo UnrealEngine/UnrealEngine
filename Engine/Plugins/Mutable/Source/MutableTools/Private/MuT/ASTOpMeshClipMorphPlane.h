@@ -8,28 +8,25 @@
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 
-
 namespace mu
 {
-struct FProgram;
+	struct FProgram;
 
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
+	/** */
 	class ASTOpMeshClipMorphPlane final : public ASTOp
 	{
 	public:
 
-		ASTChild source;
+		ASTChild Source;
 
-		FShape morphShape;
-		FShape selectionShape;
-		FBoneName vertexSelectionBone;
+		FShape MorphShape;
+		FShape SelectionShape;
+		FBoneName VertexSelectionBone;
 
 		EClipVertexSelectionType VertexSelectionType = EClipVertexSelectionType::None;
 		EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
 
-		float dist = 0.f, factor = 0.f, vertexSelectionBoneMaxRadius = -1.f;
+		float Dist = 0.f, Factor = 0.f, VertexSelectionBoneMaxRadius = -1.f;
 
 	public:
 

@@ -9,6 +9,9 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 #include "MuT/ASTOpMeshApplyPose.h"
+#include "MuT/ASTOpMeshApplyLayout.h"
+#include "MuT/ASTOpMeshMerge.h"
+#include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -150,33 +153,33 @@ namespace mu
 
 		case EOpType::ME_APPLYLAYOUT:
 		{
-			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
-			newOp->SetChild(newOp->op.args.MeshApplyLayout.mesh, Visit(newOp->children[newOp->op.args.MeshApplyLayout.mesh].child(), currentSinkOp));
-			newAt = newOp;
+			Ptr<ASTOpMeshApplyLayout> NewOp = mu::Clone<ASTOpMeshApplyLayout>(at);
+			NewOp->Mesh = Visit(NewOp->Mesh.child(), currentSinkOp);
+			newAt = NewOp;
 			break;
 		}
 
 		case EOpType::ME_SETSKELETON:
 		{
-			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
-			newOp->SetChild(newOp->op.args.MeshSetSkeleton.source, Visit(newOp->children[newOp->op.args.MeshSetSkeleton.source].child(), currentSinkOp));
-			newAt = newOp;
+			Ptr<ASTOpMeshSetSkeleton> NewOp = mu::Clone<ASTOpMeshSetSkeleton>(at);
+			NewOp->Source = Visit( NewOp->Source.child(), currentSinkOp);
+			newAt = NewOp;
 			break;
 		}
 
 		case EOpType::ME_ADDTAGS:
 		{
-			Ptr<ASTOpMeshAddTags> newOp = mu::Clone<ASTOpMeshAddTags>(at);
-			newOp->Source = Visit(newOp->Source.child(), currentSinkOp);
-			newAt = newOp;
+			Ptr<ASTOpMeshAddTags> NewOp = mu::Clone<ASTOpMeshAddTags>(at);
+			NewOp->Source = Visit(NewOp->Source.child(), currentSinkOp);
+			newAt = NewOp;
 			break;
 		}
 
 		case EOpType::ME_CLIPMORPHPLANE:
 		{
-			Ptr<ASTOpMeshClipMorphPlane> newOp = mu::Clone<ASTOpMeshClipMorphPlane>(at);
-			newOp->source = Visit(newOp->source.child(), currentSinkOp);
-			newAt = newOp;
+			Ptr<ASTOpMeshClipMorphPlane> NewOp = mu::Clone<ASTOpMeshClipMorphPlane>(at);
+			NewOp->Source = Visit(NewOp->Source.child(), currentSinkOp);
+			newAt = NewOp;
 			break;
 		}
 
@@ -191,17 +194,17 @@ namespace mu
 
 		case EOpType::ME_MERGE:
 		{
-			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
-			newOp->SetChild(newOp->op.args.MeshMerge.base, Visit(newOp->children[newOp->op.args.MeshMerge.base].child(), currentSinkOp));
-			newOp->SetChild(newOp->op.args.MeshMerge.added, Visit(newOp->children[newOp->op.args.MeshMerge.added].child(), currentSinkOp));
-			newAt = newOp;
+			Ptr<ASTOpMeshMerge> NewOp = mu::Clone<ASTOpMeshMerge>(at);
+			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
+			NewOp->Added = Visit(NewOp->Added.child(), currentSinkOp);
+			newAt = NewOp;
 			break;
 		}
 
 		case EOpType::ME_APPLYPOSE:
 		{
 			Ptr<ASTOpMeshApplyPose> NewOp = mu::Clone<ASTOpMeshApplyPose>(at);
-			NewOp->base = Visit(NewOp->base.child(), currentSinkOp);
+			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
 		}

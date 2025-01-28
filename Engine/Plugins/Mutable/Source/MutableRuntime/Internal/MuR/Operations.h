@@ -837,26 +837,18 @@ namespace mu
         //-------------------------------------------------------------------------------------
         struct MeshApplyLayoutArgs
         {
-            ADDRESS mesh;
-            ADDRESS layout;
-            uint16 channel;
+            ADDRESS Mesh;
+            ADDRESS Layout;
+            uint16 Channel;
         };
 
         struct MeshMergeArgs
         {
-            ADDRESS base;
-            ADDRESS added;
+            ADDRESS Base;
+            ADDRESS Added;
 
-            // If 0, it merges the surfaces, otherwise, add a new surface
-            // for the added mesh.
-            uint32 newSurfaceID;
-        };
-
-        struct MeshInterpolateArgs
-        {
-            ADDRESS factor;
-            ADDRESS base;
-            ADDRESS targets[ MUTABLE_OP_MAX_INTERPOLATE_COUNT-1 ];
+            // If 0, it merges the surfaces, otherwise, add a new surface for the added mesh.
+            uint32 NewSurfaceID;
         };
 
 		struct MeshMaskClipMeshArgs
@@ -876,8 +868,8 @@ namespace mu
 
         struct MeshMaskDiffArgs
         {
-            ADDRESS source;
-            ADDRESS fragment;
+            ADDRESS Source;
+            ADDRESS Fragment;
         };
 
         struct MeshFormatArgs
@@ -914,12 +906,11 @@ namespace mu
 
 		struct MeshClipMorphPlaneArgs
 		{
-			ADDRESS source;
+			ADDRESS Source;
+			ADDRESS MorphShape;
+			ADDRESS VertexSelectionShapeOrBone;
 
-			ADDRESS morphShape;
-			ADDRESS vertexSelectionShapeOrBone;
-
-			float dist, factor, maxBoneRadius;
+			float Dist, Factor, MaxBoneRadius;
 
 			EClipVertexSelectionType VertexSelectionType;
 
@@ -928,20 +919,20 @@ namespace mu
 
         struct MeshClipWithMeshArgs
         {
-            ADDRESS source;
-            ADDRESS clipMesh;
+            ADDRESS Source;
+            ADDRESS ClipMesh;
         };
 
         struct MeshSetSkeletonArgs
         {
-            ADDRESS source;
-            ADDRESS skeleton;
+            ADDRESS Source;
+            ADDRESS Skeleton;
         };
 
         struct MeshProjectArgs
         {
-            ADDRESS mesh;
-            ADDRESS projector;
+            ADDRESS Mesh;
+            ADDRESS Projector;
         };
 
         struct MeshApplyPoseArgs
@@ -1110,7 +1101,6 @@ namespace mu
             ScalarConstantArgs ScalarConstant;
             ColourConstantArgs ColourConstant;
         	MatrixConstantArgs TransformConstant;
-            //ParameterArgs Parameter;
 
             //-------------------------------------------------------------------------------------
             BoolLessArgs BoolLess;
@@ -1146,16 +1136,6 @@ namespace mu
             ImageGPUArgs ImageGPU;
             ImageDisplaceArgs ImageDisplace;
 			ImageInvertArgs ImageInvert;
-
-            //-------------------------------------------------------------------------------------
-            MeshApplyLayoutArgs MeshApplyLayout;
-            MeshMergeArgs MeshMerge;
-            MeshInterpolateArgs MeshInterpolate;
-            MeshMaskDiffArgs MeshMaskDiff;
-			MeshClipMorphPlaneArgs MeshClipMorphPlane;
-            MeshClipWithMeshArgs MeshClipWithMesh;
-            MeshSetSkeletonArgs MeshSetSkeleton;
-			MeshProjectArgs MeshProject;
 
         } FArgs;
 

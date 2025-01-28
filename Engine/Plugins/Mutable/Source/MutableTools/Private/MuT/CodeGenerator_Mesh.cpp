@@ -23,6 +23,7 @@
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshClipDeform.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
+#include "MuT/ASTOpMeshClipWithMesh.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
 #include "MuT/ASTOpMeshMorphReshape.h"
@@ -1324,7 +1325,7 @@ namespace mu
         {
 			FMeshGenerationOptions BaseOptions = InOptions;
             GenerateMesh(BaseOptions, OutResult, ClipNode->Source);
-            op->source = OutResult.MeshOp;
+            op->Source = OutResult.MeshOp;
         }
         else
         {
@@ -1334,10 +1335,10 @@ namespace mu
 
         // Morph to an ellipse
         {
-            op->morphShape.type = (uint8_t)FShape::Type::Ellipse;
-            op->morphShape.position = ClipNode->Parameters.Origin;
-            op->morphShape.up = ClipNode->Parameters.Normal;
-            op->morphShape.size = FVector3f(ClipNode->Parameters.Radius1, ClipNode->Parameters.Radius2, ClipNode->Parameters.Rotation); // TODO: Move rotation to ellipse rotation reference base instead of passing it directly
+            op->MorphShape.type = (uint8_t)FShape::Type::Ellipse;
+            op->MorphShape.position = ClipNode->Parameters.Origin;
+            op->MorphShape.up = ClipNode->Parameters.Normal;
+            op->MorphShape.size = FVector3f(ClipNode->Parameters.Radius1, ClipNode->Parameters.Radius2, ClipNode->Parameters.Rotation); // TODO: Move rotation to ellipse rotation reference base instead of passing it directly
 
             // Generate a "side" vector.
             // \todo: make generic and move to the vector class
@@ -1350,7 +1351,7 @@ namespace mu
                     aux_base = FVector3f(0.f, 0.f, 1.f);
                 }
 
-                op->morphShape.side = FVector3f::CrossProduct(ClipNode->Parameters.Normal, aux_base);
+                op->MorphShape.side = FVector3f::CrossProduct(ClipNode->Parameters.Normal, aux_base);
             }
         }
 
@@ -1358,20 +1359,20 @@ namespace mu
 		op->VertexSelectionType = ClipNode->Parameters.VertexSelectionType;
         if (op->VertexSelectionType == EClipVertexSelectionType::Shape)
         {
-            op->selectionShape.type = (uint8_t)FShape::Type::AABox;
-            op->selectionShape.position = ClipNode->Parameters.SelectionBoxOrigin;
-            op->selectionShape.size = ClipNode->Parameters.SelectionBoxRadius;
+            op->SelectionShape.type = (uint8_t)FShape::Type::AABox;
+            op->SelectionShape.position = ClipNode->Parameters.SelectionBoxOrigin;
+            op->SelectionShape.size = ClipNode->Parameters.SelectionBoxRadius;
         }
         else if (op->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
         {
             // Selection by bone hierarchy?
-            op->vertexSelectionBone = ClipNode->Parameters.VertexSelectionBone;
-			op->vertexSelectionBoneMaxRadius = ClipNode->Parameters.MaxEffectRadius;
+            op->VertexSelectionBone = ClipNode->Parameters.VertexSelectionBone;
+			op->VertexSelectionBoneMaxRadius = ClipNode->Parameters.MaxEffectRadius;
         }
  
         // FParameters
-        op->dist = ClipNode->Parameters.DistanceToPlane;
-        op->factor = ClipNode->Parameters.LinearityFactor;
+        op->Dist = ClipNode->Parameters.DistanceToPlane;
+        op->Factor = ClipNode->Parameters.LinearityFactor;
 
         OutResult.MeshOp = op;
     }
@@ -1381,14 +1382,13 @@ namespace mu
     void CodeGenerator::GenerateMesh_ClipWithMesh(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
                                                    const NodeMeshClipWithMesh* ClipNode)
     {
-        Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::ME_CLIPWITHMESH;
+        Ptr<ASTOpMeshClipWithMesh> Op = new ASTOpMeshClipWithMesh();
 
         // Base
         if (ClipNode->Source)
         {
             GenerateMesh(InOptions, OutResult, ClipNode->Source );
-            op->SetChild( op->op.args.MeshClipWithMesh.source, OutResult.MeshOp );
+			Op->Source = OutResult.MeshOp;
         }
         else
         {
@@ -1406,7 +1406,7 @@ namespace mu
 
             FMeshGenerationResult clipResult;
             GenerateMesh(ClipOptions, clipResult, ClipNode->ClipMesh);
-            op->SetChild( op->op.args.MeshClipWithMesh.clipMesh, clipResult.MeshOp );
+            Op->ClipMesh = clipResult.MeshOp;
 		}
         else
         {
@@ -1414,7 +1414,7 @@ namespace mu
             ErrorLog->Add("Mesh clip-with-mesh clipping mesh node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
         }
 
-        OutResult.MeshOp = op;
+        OutResult.MeshOp = Op;
     }
 
 	//---------------------------------------------------------------------------------------------
@@ -1466,7 +1466,7 @@ namespace mu
         if (node.m_pBase)
         {
             GenerateMesh(InOptions, OutResult, node.m_pBase );
-            op->base = OutResult.MeshOp;
+            op->Base = OutResult.MeshOp;
         }
         else
         {
@@ -1482,9 +1482,9 @@ namespace mu
 			PoseOptions.OverrideLayouts.Empty();
 			PoseOptions.ActiveTags.Empty();
 
-            FMeshGenerationResult poseResult;
-            GenerateMesh(PoseOptions, poseResult, node.m_pPose );
-            op->pose = poseResult.MeshOp;
+            FMeshGenerationResult PoseResult;
+            GenerateMesh(PoseOptions, PoseResult, node.m_pPose );
+            op->Pose = PoseResult.MeshOp;
 		}
         else
         {

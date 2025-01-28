@@ -325,7 +325,7 @@ namespace mu
 		TEXT("LA_FROMMESH	   "),
 	};
 
-	static_assert(sizeof(s_opNames) / sizeof(void*) == int32(EOpType::COUNT));
+	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));
 
     // clang-format on
 

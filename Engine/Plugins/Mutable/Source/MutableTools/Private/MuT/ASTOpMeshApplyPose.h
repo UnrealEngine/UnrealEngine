@@ -10,18 +10,15 @@
 
 namespace mu
 {
-struct FProgram;
+	struct FProgram;
 
-
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
+	/** */
 	class ASTOpMeshApplyPose final : public ASTOp
 	{
 	public:
 
-		ASTChild base;
-		ASTChild pose;
+		ASTChild Base;
+		ASTChild Pose;
 
 	public:
 
@@ -29,13 +26,14 @@ struct FProgram;
 		ASTOpMeshApplyPose(const ASTOpMeshApplyPose&) = delete;
 		~ASTOpMeshApplyPose();
 
-		EOpType GetOpType() const override { return EOpType::ME_APPLYPOSE; }
-		uint64 Hash() const override;
-		bool IsEqual(const ASTOp& otherUntyped) const override;
-		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
-		void Link(FProgram& program, FLinkerOptions* Options) override;
-		Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
+		// ASTOp interface
+		virtual EOpType GetOpType() const override { return EOpType::ME_APPLYPOSE; }
+		virtual uint64 Hash() const override;
+		virtual bool IsEqual(const ASTOp&) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
+		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
+		virtual void Link(FProgram&, FLinkerOptions*) override;
+		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 	};
 

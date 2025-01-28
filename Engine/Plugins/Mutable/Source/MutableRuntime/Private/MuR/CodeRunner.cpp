@@ -1079,22 +1079,22 @@ namespace mu
 			case 0:
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp(Args.mesh, Item),
-					FScheduledOp(Args.layout, Item));
+					FScheduledOp(Args.Mesh, Item),
+					FScheduledOp(Args.Layout, Item));
 				break;
 			}
             case 1:
             {
            		MUTABLE_CPUPROFILER_SCOPE(ME_APPLYLAYOUT)
             		
-                TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.mesh, Item));
+                TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
 
                 if (Base)
                 {
 					TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
 
-                    TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.layout, Item));
-                    int32 texCoordsSet = Args.channel;
+                    TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+                    int32 texCoordsSet = Args.Channel;
 
                     MeshApplyLayout(Result.Get(), Layout.Get(), texCoordsSet);
 					
@@ -1315,16 +1315,16 @@ namespace mu
             case 0:
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp(Args.base, Item),
-					FScheduledOp(Args.added, Item));
+					FScheduledOp(Args.Base, Item),
+					FScheduledOp(Args.Added, Item));
 				break;
 			}
             case 1:
             {
 				MUTABLE_CPUPROFILER_SCOPE(ME_MERGE_1)
 
-                TSharedPtr<const FMesh> pA = LoadMesh(FCacheAddress(Args.base, Item));
-                TSharedPtr<const FMesh> pB = LoadMesh(FCacheAddress(Args.added, Item));
+                TSharedPtr<const FMesh> pA = LoadMesh(FCacheAddress(Args.Base, Item));
+                TSharedPtr<const FMesh> pB = LoadMesh(FCacheAddress(Args.Added, Item));
 
                 if (pA && pB && pA->GetVertexCount() && pB->GetVertexCount())
                 {
@@ -1336,15 +1336,15 @@ namespace mu
 
 					TSharedPtr<FMesh> Result = CreateMesh(pA->GetDataSize() + pB->GetDataSize());
 
-					MeshMerge(Result.Get(), pA.Get(), pB.Get(), !Args.newSurfaceID, Scratch);
+					MeshMerge(Result.Get(), pA.Get(), pB.Get(), !Args.NewSurfaceID, Scratch);
 
 					Release(Scratch.FirstReformat);
 					Release(Scratch.SecondReformat);
 
-                    if (Args.newSurfaceID)
+                    if (Args.NewSurfaceID)
                     {
 						check(pB->GetSurfaceCount() == 1);
-						Result->Surfaces.Last().Id = Args.newSurfaceID;
+						Result->Surfaces.Last().Id = Args.NewSurfaceID;
                     }
 
 					Release(pA);
@@ -1362,9 +1362,9 @@ namespace mu
 
                     check(Result->IsReference() || (Result->GetSurfaceCount() == 1) );
 
-                    if (Result->GetSurfaceCount() > 0 && Args.newSurfaceID)
+                    if (Result->GetSurfaceCount() > 0 && Args.NewSurfaceID)
                     {
-                        Result->Surfaces.Last().Id = Args.newSurfaceID;
+                        Result->Surfaces.Last().Id = Args.NewSurfaceID;
                     }
 
 					Release(pA);
@@ -1533,16 +1533,16 @@ namespace mu
             case 0:
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp(Args.source, Item),
-					FScheduledOp(Args.fragment, Item));
+					FScheduledOp(Args.Source, Item),
+					FScheduledOp(Args.Fragment, Item));
 				break;
 			}
             case 1:
             {
            		MUTABLE_CPUPROFILER_SCOPE(ME_MASKDIFF_1)
             		
-                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-                TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.fragment, Item));
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.Fragment, Item));
 
                 // Only if both are valid.
                 if (Source.Get() && pClip.Get())
@@ -1815,10 +1815,10 @@ namespace mu
             {
             case 0:
 			{
-				if (Args.source)
+				if (Args.Source)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item));
+						FScheduledOp(Args.Source, Item));
 				}
 				else
 				{
@@ -1830,29 +1830,29 @@ namespace mu
             {
            		MUTABLE_CPUPROFILER_SCOPE(ME_CLIPMORPHPLANE_1)
             		
-                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 
-                check(Args.morphShape < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+                check(Args.MorphShape < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
 
                 // Should be an ellipse
-                const FShape& morphShape = Program.ConstantShapes[Args.morphShape];
+                const FShape& MorphShape = Program.ConstantShapes[Args.MorphShape];
 
-                const FVector3f& origin = morphShape.position;
-                const FVector3f& normal = morphShape.up;
+                const FVector3f& Origin = MorphShape.position;
+                const FVector3f& Normal = MorphShape.up;
 
 				bool bRemoveFaceIfAllVerticesCulled = Args.FaceCullStrategy==EFaceCullStrategy::AllVerticesCulled;
 
                 if (Args.VertexSelectionType == EClipVertexSelectionType::Shape)
                 {
-                    check(Args.vertexSelectionShapeOrBone < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+                    check(Args.VertexSelectionShapeOrBone < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
 
                     // Should be None or an axis aligned box
-                    const FShape& selectionShape = Program.ConstantShapes[Args.vertexSelectionShapeOrBone];
+                    const FShape& SelectionShape = Program.ConstantShapes[Args.VertexSelectionShapeOrBone];
 
 					TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 
 					bool bOutSuccess = false;
-					MeshClipMorphPlane(Result.Get(), Source.Get(), origin, normal, Args.dist, Args.factor, morphShape.size[0], morphShape.size[1], morphShape.size[2], selectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1);
+					MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1);
 					
 					if (!bOutSuccess)
 					{
@@ -1868,16 +1868,16 @@ namespace mu
 
 				else if (Args.VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 				{
-					FShape selectionShape;
-					selectionShape.type = (uint8)FShape::Type::None;
+					FShape SelectionShape;
+					SelectionShape.type = (uint8)FShape::Type::None;
 
 					TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
 
-					check(Args.vertexSelectionShapeOrBone <= MAX_uint32);
-					const FBoneName Bone(Args.vertexSelectionShapeOrBone);
+					check(Args.VertexSelectionShapeOrBone <= MAX_uint32);
+					const FBoneName Bone(Args.VertexSelectionShapeOrBone);
 
 					bool bOutSuccess = false;
-					MeshClipMorphPlane(Result.Get(), Source.Get(), origin, normal, Args.dist, Args.factor, morphShape.size[0], morphShape.size[1], morphShape.size[2], selectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, &Bone, Args.maxBoneRadius);
+					MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, &Bone, Args.MaxBoneRadius);
 
 					if (!bOutSuccess)
 					{
@@ -1893,13 +1893,13 @@ namespace mu
                 else
                 {
                     // No vertex selection
-                    FShape selectionShape;
-                    selectionShape.type = (uint8)FShape::Type::None;
+                    FShape SelectionShape;
+                    SelectionShape.type = (uint8)FShape::Type::None;
 
 					TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 
 					bool bOutSuccess = false;
-					MeshClipMorphPlane(Result.Get(), Source.Get(), origin, normal, Args.dist, Args.factor, morphShape.size[0], morphShape.size[1], morphShape.size[2], selectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1.0f);
+					MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1.0f);
 
 					if (!bOutSuccess)
 					{
@@ -1931,11 +1931,11 @@ namespace mu
             {
             case 0:
 			{
-				if (Args.source)
+				if (Args.Source)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item),
-						FScheduledOp(Args.clipMesh, Item));
+						FScheduledOp(Args.Source, Item),
+						FScheduledOp(Args.ClipMesh, Item));
 				}
 				else
 				{
@@ -1948,8 +1948,8 @@ namespace mu
             {
 				MUTABLE_CPUPROFILER_SCOPE(ME_CLIPWITHMESH_1)
 
-                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-                TSharedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(Args.clipMesh, Item));
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                TSharedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(Args.ClipMesh, Item));
 
                 // Only if both are valid.
                 if (Source && Clip)
@@ -2378,11 +2378,11 @@ namespace mu
             {
             case 0:
 			{
-				if (Args.source)
+				if (Args.Source)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item),
-						FScheduledOp(Args.skeleton, Item));
+						FScheduledOp(Args.Source, Item),
+						FScheduledOp(Args.Skeleton, Item));
 				}
 				else
 				{
@@ -2394,8 +2394,8 @@ namespace mu
             {
             	MUTABLE_CPUPROFILER_SCOPE(ME_SETSKELETON_1)
             		
-                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-                TSharedPtr<const FMesh> Skeleton = LoadMesh(FCacheAddress(Args.skeleton, Item));
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                TSharedPtr<const FMesh> Skeleton = LoadMesh(FCacheAddress(Args.Skeleton, Item));
 
                 // Only if both are valid.
                 if (Source && Skeleton)
@@ -2689,11 +2689,11 @@ namespace mu
             {
             case 0:
 			{
-				if (Args.mesh)
+				if (Args.Mesh)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.mesh, Item),
-						FScheduledOp(Args.projector, Item));
+						FScheduledOp(Args.Mesh, Item),
+						FScheduledOp(Args.Projector, Item));
 				}
 				else
 				{
@@ -2705,8 +2705,8 @@ namespace mu
             {
 				MUTABLE_CPUPROFILER_SCOPE(ME_PROJECT_1)
 
-                TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.mesh,Item));
-                const FProjector Projector = LoadProjector(FCacheAddress(Args.projector, Item));
+                TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh,Item));
+                const FProjector Projector = LoadProjector(FCacheAddress(Args.Projector, Item));
 
                 // Only if both are valid.
                 if (Mesh && Mesh->GetVertexBuffers().GetBufferCount() > 0)

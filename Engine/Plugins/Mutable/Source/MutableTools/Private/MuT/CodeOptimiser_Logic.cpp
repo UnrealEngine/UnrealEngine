@@ -9,6 +9,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpSwitch.h"
+#include "MuT/ASTOpMeshMerge.h"
 #include "MuT/CodeOptimiser.h"
 
 
@@ -1080,13 +1081,13 @@ namespace mu
                     Ptr<ASTOp> yes = topConditional->yes.child();
                     if ( yes && yes->GetOpType()==EOpType::ME_MERGE )
                     {
-                        Ptr<ASTOpFixed> merge = static_cast<ASTOpFixed*>(yes.get());
+                        Ptr<ASTOpMeshMerge> Merge = static_cast<ASTOpMeshMerge*>(yes.get());
 
                         bool ended = false;
                         while (!ended)
                         {
                             ended = true;
-							Ptr<ASTOp> base = merge->children[merge->op.args.MeshMerge.base].child();
+							Ptr<ASTOp> base = Merge->Base.child();
                             if ( base && base->GetOpType()==EOpType::ME_CONDITIONAL )
                             {
 								ASTOpConditional* bottomConditional = static_cast<ASTOpConditional*>(base.get());
@@ -1107,19 +1108,19 @@ namespace mu
 
                                 if (conditionaAreExclusive)
                                 {
-                                    if (merge->GetParentCount()==1)
+                                    if (Merge->GetParentCount()==1)
                                     {
                                         // Directly modify the instruction to skip the impossible child option
-                                        merge->SetChild(merge->op.args.MeshMerge.base, bottomConditional->no.child() );
+										Merge->Base = bottomConditional->no.child();
                                     }
                                     else
                                     {
                                         // Other parents may not impose the same condition that allows
                                         // the optimisation.
-                                        Ptr<ASTOpFixed> newMerge = mu::Clone<ASTOpFixed>(merge);
-                                        newMerge->SetChild(newMerge->op.args.MeshMerge.base, bottomConditional->no.child());
-                                        topConditional->yes = newMerge;
-                                        merge = newMerge;
+                                        Ptr<ASTOpMeshMerge> NewMerge = mu::Clone<ASTOpMeshMerge>(Merge);
+										NewMerge->Base = bottomConditional->no.child();
+                                        topConditional->yes = NewMerge;
+                                        Merge = NewMerge;
                                     }
 
                                     modified = true;

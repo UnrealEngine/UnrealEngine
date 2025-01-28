@@ -17,7 +17,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	//-------------------------------------------------------------------------------------------------
 	ASTOpMeshClipMorphPlane::ASTOpMeshClipMorphPlane()
-		: source(this)
+		: Source(this)
 	{
 	}
 
@@ -35,14 +35,14 @@ namespace mu
 		{
 			const ASTOpMeshClipMorphPlane* other = static_cast<const ASTOpMeshClipMorphPlane*>(&otherUntyped);
 
-			return source == other->source &&
-				morphShape == other->morphShape &&
-				selectionShape == other->selectionShape &&
-				vertexSelectionBone == other->vertexSelectionBone &&
+			return Source == other->Source &&
+				MorphShape == other->MorphShape &&
+				SelectionShape == other->SelectionShape &&
+				VertexSelectionBone == other->VertexSelectionBone &&
 				VertexSelectionType == other->VertexSelectionType &&
 				FaceCullStrategy == other->FaceCullStrategy &&
-				dist == other->dist &&
-				factor == other->factor;
+				Dist == other->Dist &&
+				Factor == other->Factor;
 		}
 		return false;
 	}
@@ -50,9 +50,9 @@ namespace mu
 
 	uint64 ASTOpMeshClipMorphPlane::Hash() const
 	{
-		uint64 res = std::hash<void*>()(source.child().get());
-		hash_combine(res, factor);
-		hash_combine(res, dist);
+		uint64 res = std::hash<void*>()(Source.child().get());
+		hash_combine(res, Factor);
+		hash_combine(res, Dist);
 		return res;
 	}
 
@@ -60,21 +60,21 @@ namespace mu
 	mu::Ptr<ASTOp> ASTOpMeshClipMorphPlane::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshClipMorphPlane> n = new ASTOpMeshClipMorphPlane();
-		n->source = mapChild(source.child());
-		n->morphShape = morphShape;
-		n->selectionShape = selectionShape;
-		n->vertexSelectionBone = vertexSelectionBone;
+		n->Source = mapChild(Source.child());
+		n->MorphShape = MorphShape;
+		n->SelectionShape = SelectionShape;
+		n->VertexSelectionBone = VertexSelectionBone;
 		n->VertexSelectionType = VertexSelectionType;
 		n->FaceCullStrategy = FaceCullStrategy;
-		n->dist = dist;
-		n->factor = factor;
+		n->Dist = Dist;
+		n->Factor = Factor;
 		return n;
 	}
 
 
 	void ASTOpMeshClipMorphPlane::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
-		f(source);
+		f(Source);
 	}
 
 
@@ -86,27 +86,27 @@ namespace mu
 			OP::MeshClipMorphPlaneArgs args;
 			FMemory::Memzero(&args, sizeof(args));
 
-			if (source) args.source = source->linkedAddress;
+			if (Source) args.Source = Source->linkedAddress;
 
-			args.morphShape = (OP::ADDRESS)program.ConstantShapes.Num();
-			program.ConstantShapes.Add(morphShape);
+			args.MorphShape = (OP::ADDRESS)program.ConstantShapes.Num();
+			program.ConstantShapes.Add(MorphShape);
 
 			args.FaceCullStrategy = FaceCullStrategy;
 
 			args.VertexSelectionType = VertexSelectionType;
 			if (VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 			{
-				check(vertexSelectionBone.Id < MAX_uint32);
-				args.vertexSelectionShapeOrBone = vertexSelectionBone.Id;
+				check(VertexSelectionBone.Id < MAX_uint32);
+				args.VertexSelectionShapeOrBone = VertexSelectionBone.Id;
 			}
 			else if (VertexSelectionType == EClipVertexSelectionType::Shape)
 			{
-				args.vertexSelectionShapeOrBone = program.AddConstant(selectionShape);
+				args.VertexSelectionShapeOrBone = program.AddConstant(SelectionShape);
 			}
 
-			args.dist = dist;
-			args.factor = factor;
-			args.maxBoneRadius = vertexSelectionBoneMaxRadius;
+			args.Dist = Dist;
+			args.Factor = Factor;
+			args.MaxBoneRadius = VertexSelectionBoneMaxRadius;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
@@ -122,12 +122,12 @@ namespace mu
 	{
 		Ptr<ASTOp> NewOp;
 
-		if (!source.child())
+		if (!Source.child())
 		{
 			return nullptr;
 		}
 
-		EOpType SourceType = source.child()->GetOpType();
+		EOpType SourceType = Source.child()->GetOpType();
 
 		// Optimize only the mesh parameter
 		switch (SourceType)
@@ -135,12 +135,12 @@ namespace mu
 
 		case EOpType::ME_ADDTAGS:
 		{
-			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(source.child());
+			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(Source.child());
 
 			if (NewAddTags->Source)
 			{
 				Ptr<ASTOpMeshClipMorphPlane> New = mu::Clone<ASTOpMeshClipMorphPlane>(this);
-				New->source = NewAddTags->Source.child();
+				New->Source = NewAddTags->Source.child();
 				NewAddTags->Source = New;
 			}
 
@@ -159,9 +159,9 @@ namespace mu
 
 	FSourceDataDescriptor ASTOpMeshClipMorphPlane::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
 	{
-		if (source)
+		if (Source)
 		{
-			return source->GetSourceDataDescriptor(Context);
+			return Source->GetSourceDataDescriptor(Context);
 		}
 
 		return {};

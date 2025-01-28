@@ -1234,7 +1234,7 @@ namespace mu
 				if (typedOp->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 				{
 					// We need the skeleton for the source mesh
-					RecurseWithState( typedOp->source.child(), true );
+					RecurseWithState( typedOp->Source.child(), true );
 					return false;
 				}
 
@@ -1246,8 +1246,8 @@ namespace mu
 				ASTOpMeshApplyPose* typedOp = static_cast<ASTOpMeshApplyPose*>(node.get());
 
 				// We need the skeleton for both meshes
-				RecurseWithState(typedOp->base.child(), true);
-				RecurseWithState(typedOp->pose.child(), true);
+				RecurseWithState(typedOp->Base.child(), true);
+				RecurseWithState(typedOp->Pose.child(), true);
 				return false;
 
 				break;
@@ -1401,31 +1401,6 @@ namespace mu
 			}
 			return true;
 		});
-
-	//    for( auto& rep: replacementsFound )
-	//    {
-	//        check(rep.AddMeshOp->GetOpType()==EOpType::IN_ADDMESH);
-	//        auto newAddMeshRootTyped = dynamic_cast<ASTOpInstanceAdd*>(rep.AddMeshOp.get());
-	//        auto meshRoot = newAddMeshRootTyped->value.child();
-
-	//        // Add new skeleton constant instruction
-	//        Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-	//        cop->type = EOpType::ME_CONSTANT;
-	//        cop->SetValue( rep.FinalSkeleton, options.bUseDiskCache );
-
-	//        // Add new "apply skeleton" instruction
-	//        Ptr<ASTOpFixed> skop = new ASTOpFixed();
-	//        skop->op.type = EOpType::ME_SETSKELETON;
-	//        skop->SetChild( skop->op.args.MeshSetSkeleton.source, meshRoot);
-	//        skop->SetChild( skop->op.args.MeshSetSkeleton.skeleton, cop);
-
-	//        // We need a new mesh add instruction, it is not safe to edit the current one.
-	//        auto newOp = mu::Clone<ASTOpInstanceAdd>(newAddMeshRootTyped);
-	//        newOp->value = skop;
-
-	//        // TODO BLEH UNSAFE?
-	//        ASTOp::Replace(rep.AddMeshOp,newOp);
-	//    }
 	}
 
 

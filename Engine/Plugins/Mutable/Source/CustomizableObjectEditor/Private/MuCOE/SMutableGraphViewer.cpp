@@ -108,7 +108,6 @@ static const char* MutableNodeNames[] =
 
 	"Mesh",
 	"MeshConstant",
-	"MeshInterpolate",
 	"MeshTable",
 	"MeshFormat",
 	"MeshTangents",
@@ -121,7 +120,6 @@ static const char* MutableNodeNames[] =
 	"MeshClipWithMesh",
 	"MeshApplyPose",
 	"MeshVariation",
-	"MeshGeometryOperation",
 	"MeshReshape",
 	"MeshClipDeform",
 

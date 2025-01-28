@@ -25,6 +25,8 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
+#include "MuT/ASTOpMeshProject.h"
+#include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/CompilerPrivate.h"
@@ -593,13 +595,13 @@ namespace mu
             {
                 recurse = false;
 
-				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
+				const ASTOpMeshApplyLayout* Op = static_cast<const ASTOpMeshApplyLayout*>(node.get());
 
-                uint64 newState = currentSemantics;
-                newState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::LayoutBlock));
-                RecurseWithState( op->children[op->op.args.MeshApplyLayout.mesh].child(), newState );
+                uint64 NewState = currentSemantics;
+				NewState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::LayoutBlock));
+                RecurseWithState( Op->Mesh.child(), NewState);
 
-                RecurseWithState( op->children[op->op.args.MeshApplyLayout.layout].child(), currentSemantics );
+                RecurseWithState( Op->Layout.child(), currentSemantics );
                 break;
             }
 
@@ -607,13 +609,13 @@ namespace mu
 			{
 				recurse = false;
 
-				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
+				const ASTOpMeshProject* op = static_cast<const ASTOpMeshProject*>(node.get());
 
 				uint64 newState = currentSemantics;
 				newState |= (UINT64_C(1) << uint32(EMeshBufferSemantic::LayoutBlock));
-				RecurseWithState(op->children[op->op.args.MeshProject.mesh].child(), newState);
+				RecurseWithState(op->Mesh.child(), newState);
 
-				RecurseWithState(op->children[op->op.args.MeshProject.projector].child(), currentSemantics);
+				RecurseWithState(op->Projector.child(), currentSemantics);
 				break;
 			}
 

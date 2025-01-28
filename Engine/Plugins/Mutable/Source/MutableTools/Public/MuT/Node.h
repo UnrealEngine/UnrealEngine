@@ -32,7 +32,6 @@ namespace mu
 
 			Mesh,
 			MeshConstant,
-			MeshInterpolate,
 			MeshTable,
 			MeshFormat,
 			MeshTangents,
@@ -45,7 +44,6 @@ namespace mu
 			MeshClipWithMesh,
 			MeshApplyPose,
 			MeshVariation,
-			MeshGeometryOperation,
 			MeshReshape,
 			MeshClipDeform,
 

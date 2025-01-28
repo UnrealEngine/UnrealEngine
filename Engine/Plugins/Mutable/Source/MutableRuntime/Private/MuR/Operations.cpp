@@ -301,41 +301,6 @@ namespace mu
 			f(&op.args.ImageInvert.base);
 			break;
 
-        //-------------------------------------------------------------------------------------
-        case EOpType::ME_APPLYLAYOUT:
-            f(&op.args.MeshApplyLayout.layout );
-            f(&op.args.MeshApplyLayout.mesh );
-            break;
-
-        case EOpType::ME_MERGE:
-            f(&op.args.MeshMerge.base );
-            f(&op.args.MeshMerge.added );
-            break;
-
-        case EOpType::ME_MASKDIFF:
-            f(&op.args.MeshMaskDiff.source );
-            f(&op.args.MeshMaskDiff.fragment );
-            break;
-
-        case EOpType::ME_CLIPMORPHPLANE:
-            f(&op.args.MeshClipMorphPlane.source);
-            break;
-
-        case EOpType::ME_CLIPWITHMESH :
-            f(&op.args.MeshClipWithMesh.source);
-            f(&op.args.MeshClipWithMesh.clipMesh);
-            break;
-
-        case EOpType::ME_SETSKELETON :
-            f(&op.args.MeshSetSkeleton.source);
-            f(&op.args.MeshSetSkeleton.skeleton);
-            break;
-
-		case EOpType::ME_PROJECT:
-			f(&op.args.MeshProject.mesh);
-			f(&op.args.MeshProject.projector);
-			break;
-
         default:
 			check( false );
             break;
@@ -767,8 +732,8 @@ namespace mu
         case EOpType::ME_APPLYLAYOUT:
         {
 			OP::MeshApplyLayoutArgs args = program.GetOpArgs<OP::MeshApplyLayoutArgs>(at);
-            f(args.layout );
-            f(args.mesh );
+            f(args.Layout );
+            f(args.Mesh );
             break;
         }
 
@@ -807,8 +772,8 @@ namespace mu
         case EOpType::ME_MERGE:
         {
 			OP::MeshMergeArgs args = program.GetOpArgs<OP::MeshMergeArgs>(at);
-            f(args.base );
-            f(args.added );
+            f(args.Base );
+            f(args.Added );
             break;
         }
 
@@ -832,8 +797,8 @@ namespace mu
         case EOpType::ME_MASKDIFF:
         {
 			OP::MeshMaskDiffArgs args = program.GetOpArgs<OP::MeshMaskDiffArgs>(at);
-            f(args.source );
-            f(args.fragment );
+            f(args.Source );
+            f(args.Fragment );
             break;
         }
 
@@ -899,15 +864,15 @@ namespace mu
         case EOpType::ME_CLIPMORPHPLANE:
         {
 			OP::MeshClipMorphPlaneArgs args = program.GetOpArgs<OP::MeshClipMorphPlaneArgs>(at);
-            f(args.source);
+            f(args.Source);
             break;
         }
 
         case EOpType::ME_CLIPWITHMESH :
         {
-			OP::MeshClipWithMeshArgs args = program.GetOpArgs<OP::MeshClipWithMeshArgs>(at);
-            f(args.source);
-            f(args.clipMesh);
+			OP::MeshClipWithMeshArgs Args = program.GetOpArgs<OP::MeshClipWithMeshArgs>(at);
+            f(Args.Source);
+            f(Args.ClipMesh);
             break;
         }
 
@@ -930,25 +895,25 @@ namespace mu
  
         case EOpType::ME_SETSKELETON :
         {
-			OP::MeshSetSkeletonArgs args = program.GetOpArgs<OP::MeshSetSkeletonArgs>(at);
-            f(args.source);
-            f(args.skeleton);
+			OP::MeshSetSkeletonArgs Args = program.GetOpArgs<OP::MeshSetSkeletonArgs>(at);
+            f(Args.Source);
+            f(Args.Skeleton);
             break;
         }
 
         case EOpType::ME_PROJECT :
         {
-			OP::MeshProjectArgs args = program.GetOpArgs<OP::MeshProjectArgs>(at);
-            f(args.mesh);
-            f(args.projector);
+			OP::MeshProjectArgs Args = program.GetOpArgs<OP::MeshProjectArgs>(at);
+            f(Args.Mesh);
+            f(Args.Projector);
             break;
         }
 
 		case EOpType::ME_APPLYPOSE:
 		{
-			OP::MeshApplyPoseArgs args = program.GetOpArgs<OP::MeshApplyPoseArgs>(at);
-			f(args.base);
-			f(args.pose);
+			OP::MeshApplyPoseArgs Args = program.GetOpArgs<OP::MeshApplyPoseArgs>(at);
+			f(Args.base);
+			f(Args.pose);
 			break;
 		}
 

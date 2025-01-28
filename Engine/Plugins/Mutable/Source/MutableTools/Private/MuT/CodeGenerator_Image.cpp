@@ -33,6 +33,7 @@
 #include "MuT/ASTOpImageCrop.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
+#include "MuT/ASTOpMeshProject.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
@@ -1387,8 +1388,7 @@ namespace mu
 
         // Mesh project operation
         //------------------------------
-        Ptr<ASTOpFixed> ProjectOp = new ASTOpFixed();
-		ProjectOp->op.type = EOpType::ME_PROJECT;
+        Ptr<ASTOpMeshProject> ProjectOp = new ASTOpMeshProject();
 
         Ptr<ASTOp> LastMeshOp = ProjectOp;
 
@@ -1405,7 +1405,7 @@ namespace mu
             GenerateMissingProjectorCode( projectorResult, InNode->GetMessageContext() );
         }
 
-		ProjectOp->SetChild(ProjectOp->op.args.MeshProject.projector, projectorResult.op );
+		ProjectOp->Projector = projectorResult.op;
 
 		int32 LayoutBlockIndex = -1;
 		if (Options.LayoutToApply)
@@ -1505,7 +1505,7 @@ namespace mu
 				CurrentMeshToProjectOp = FormatOp;
             }
 
-			ProjectOp->SetChild(ProjectOp->op.args.MeshProject.mesh, CurrentMeshToProjectOp);
+			ProjectOp->Mesh = CurrentMeshToProjectOp;
 
         }
         else
@@ -1515,7 +1515,7 @@ namespace mu
             Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
             cop->Type = EOpType::ME_CONSTANT;
             cop->SetValue(TempMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
-			ProjectOp->SetChild(ProjectOp->op.args.MeshProject.mesh, cop );
+			ProjectOp->Mesh = cop;
             ErrorLog->Add( "Projector mesh not set.", ELMT_ERROR, InNode->GetMessageContext() );
         }
 
