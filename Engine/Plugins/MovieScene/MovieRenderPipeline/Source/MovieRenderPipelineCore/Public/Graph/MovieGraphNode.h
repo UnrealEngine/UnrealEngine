@@ -238,7 +238,15 @@ public:
 	/** Toggles the promotion of the property with the given name to a pin on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	virtual void TogglePromotePropertyToPin(const FName& PropertyName);
-
+	
+	/** Promotes the given PropertyName to a pinned property, if it is found in GetOverrideablePropertyInfo(). Throws a kismet (scripting) exception if it isn't a overridable property. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	virtual void PromotePropertyToPin(const FName& PropertyName);
+	
+	/** Unpromotes a given PropertyName from being pinned. Throws a kismet (scripting) exception if it's not already exposed. See GetExposedProperties() */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	virtual void UnpromotePropertyFromPin(const FName& PropertyName);
+	
 	/**
 	 * Determines if this node type can be added to the graph interactively by a user or via the API when constructing a graph.
 	 * @return true if the object can be added via the API, false otherwise
@@ -445,6 +453,21 @@ public:
 	 * The need for this should be exceedingly uncommon, so only use if absolutely necessary.
 	 */
 	virtual void PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode) { }
+
+
+	/**
+	* When the graph asset was loaded, any deprecated properties were converted to their "real" representations
+	* in PostLoad. However, scripting can edit these assets after load - either an editor script, or
+	* an ExecuteScript node, and these custom scripts may still be (re) setting the deprecated property, at which
+	* point the runtime code will ignore it.
+	* 
+	* To catch these scenarios, after the graph is flattened, we call PostFlatten on each node in the graph which
+	* gives it one more chance to do the conversion from deprecated properties to real ones, and warn the user that
+	* they need to update their scripts.
+	* 
+	* This is called on the flattened graph, so only one "merged" copy of the nodes exist at this point.
+	*/
+	virtual void PostFlatten() {}
 	
 	/*
 	* This is called either on the CDO, or on a "flattened" instance of the node every frame when

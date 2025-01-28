@@ -355,6 +355,53 @@ void UMoviePipelineEdGraphNode::GetPropertyPromotionContextMenuActions(UToolMenu
 				FCanExecuteAction::CreateLambda([]() { return false; }))
 		);
 	}
+
+	// Show legacy/deprecated properties as pins so they can be unchecked (to remove the pin), as they no longer show up in the OverrideablePropertyInfo
+	// Unfortunately, the only way we know a legacy property is if there's already a pin exposed for it, but it's no longer in the OverrideablePropertyInfo
+	// list. Once unchecked, the pin cannot be re-added anymore.
+	TArray<FMovieGraphPropertyInfo> DeprecatedProperties;
+	for (const FMovieGraphPropertyInfo& ExposedProperty : RuntimeNode->GetExposedProperties())
+	{
+		// For each of our actually exposed properties, check them against the properties that are overrideable.
+		// If we find a match, then we know that the exposed property is still overrideable, thus not a deprecated one.
+		bool bIsRealProperty = OverrideablePropertyInfo.ContainsByPredicate([ExposedProperty](const FMovieGraphPropertyInfo& OverrideableProperty)
+			{
+				return ExposedProperty == OverrideableProperty;
+			});
+
+		if (!bIsRealProperty)
+		{
+			// This adds a copy but the only thing we need from it below are the name and context menu name.
+			DeprecatedProperties.Add(ExposedProperty);
+		}
+	}
+
+	if (DeprecatedProperties.Num() > 0)
+	{
+		FToolMenuSection& DeprecatedPropertiesSection = Menu->AddSection("DeprecatedProperties", LOCTEXT("DeprecatedProperties", "Deprecated Properties"));
+		for (const FMovieGraphPropertyInfo& PropertyInfo : DeprecatedProperties)
+		{
+			DeprecatedPropertiesSection.AddMenuEntry(
+				PropertyInfo.Name,
+				PropertyInfo.ContextMenuName.IsEmpty() ? FText::FromName(PropertyInfo.Name) : PropertyInfo.ContextMenuName,
+				LOCTEXT("UnPromoteLegacyProperty", "Remove this deprecated pin (which cannot be re-added once removed due to being deprecated)"),
+				FSlateIcon(),
+				FUIAction(
+					// This can still call Toggle because toggle will see that it is a exposed property and allow untoggling it, even if
+					// it's no longer a overrideable property (because it's deprecated).
+					FExecuteAction::CreateUObject(this, &UMoviePipelineEdGraphNode::TogglePromotePropertyToPin, PropertyInfo.Name),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([this, PropertyInfo]()
+						{
+							const TArray<FMovieGraphPropertyInfo>& ExposedProperties = RuntimeNode->GetExposedProperties();
+							return ExposedProperties.Contains(PropertyInfo) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})),
+				EUserInterfaceActionType::ToggleButton
+			);
+
+		}
+	}
+
 }
 
 void UMoviePipelineEdGraphNode::PromotePropertyToVariable(const FMovieGraphPropertyInfo& TargetProperty) const

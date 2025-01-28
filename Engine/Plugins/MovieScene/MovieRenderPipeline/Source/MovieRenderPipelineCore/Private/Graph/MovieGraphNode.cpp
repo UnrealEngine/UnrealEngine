@@ -121,6 +121,26 @@ TArray<FMovieGraphPinProperties> UMovieGraphNode::GetExposedPinProperties() cons
 
 void UMovieGraphNode::TogglePromotePropertyToPin(const FName& PropertyName)
 {
+	bool bIsAlreadyExposedProperty = ExposedPropertyInfo.ContainsByPredicate([PropertyName](const FMovieGraphPropertyInfo& ExposedProperty)
+	{
+		return ExposedProperty.Name == PropertyName;
+	});
+	
+	// Both Promote and Unpromote will call Modify() and UpdatePins() on their own.
+	if(bIsAlreadyExposedProperty)
+	{
+		UnpromotePropertyFromPin(PropertyName);
+	}
+	else
+	{
+		PromotePropertyToPin(PropertyName);
+	}
+}
+
+void UMovieGraphNode::PromotePropertyToPin(const FName& PropertyName)
+{
+	Modify();
+	
 	// Ensure this is a property that can be promoted
 	bool bIsPromotableProperty = false;
 	FMovieGraphPropertyInfo OverrideablePropertyInfo;
@@ -133,28 +153,10 @@ void UMovieGraphNode::TogglePromotePropertyToPin(const FName& PropertyName)
 			break;
 		}
 	}
-
-	// Add this property to promoted properties if it hasn't already been promoted, otherwise remove it
+	
 	if (bIsPromotableProperty)
 	{
-		const bool bFoundExposedPropertyInfo = ExposedPropertyInfo.ContainsByPredicate([&OverrideablePropertyInfo](const FMovieGraphPropertyInfo& ExposedInfo)
-		{
-			return OverrideablePropertyInfo.IsSamePropertyAs(ExposedInfo);
-		});
-
-		Modify();
-
-		if (!bFoundExposedPropertyInfo)
-		{
-			ExposedPropertyInfo.Add(MoveTemp(OverrideablePropertyInfo));
-		}
-		else
-		{
-			ExposedPropertyInfo.RemoveAll([&OverrideablePropertyInfo](const FMovieGraphPropertyInfo& ExposedInfo)
-			{
-				return OverrideablePropertyInfo.IsSamePropertyAs(ExposedInfo);
-			});
-		}
+		ExposedPropertyInfo.AddUnique(MoveTemp(OverrideablePropertyInfo));
 	}
 	else
 	{
@@ -164,7 +166,38 @@ void UMovieGraphNode::TogglePromotePropertyToPin(const FName& PropertyName)
 				TEXT("%hs: Could not find a property with the name '%s' to promote to pin."), __FUNCTION__, *PropertyName.ToString()),
 			ELogVerbosity::Error);
 	}
+	
+	UpdatePins();
+}
 
+void UMovieGraphNode::UnpromotePropertyFromPin(const FName& PropertyName)
+{
+	Modify();
+	
+	bool bIsExistingProperty = ExposedPropertyInfo.ContainsByPredicate([PropertyName](const FMovieGraphPropertyInfo& ExposedProperty)
+	{
+		return ExposedProperty.Name == PropertyName;
+	});
+	
+	if(bIsExistingProperty)
+	{
+		// Remove the requested pin from our ExposedPropertyInfo array. We use ExposedPropertyInfo here (and not GetOverrideablePropertyInfo)
+		// because this reflects the actual currently exposed pins, even if they're no longer something you could override. This allows you to
+		// unpromote an old property.
+		ExposedPropertyInfo.RemoveAll([&PropertyName](const FMovieGraphPropertyInfo& ExposedInfo)
+		{
+			return ExposedInfo.Name == PropertyName;
+		});
+	}
+	else
+	{
+		// They requested a property that didn't exist, throw a kismet exception so scripts can know.
+		FFrame::KismetExecutionMessage(
+			*FString::Printf(
+				TEXT("%hs: Could not find a property with the name '%s' to promote to pin."), __FUNCTION__, *PropertyName.ToString()),
+			ELogVerbosity::Error);
+	}
+	
 	UpdatePins();
 }
 

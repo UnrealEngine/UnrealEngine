@@ -30,17 +30,56 @@ struct FMovieGraphVersioningSettings
 	int32 VersionNumber = 1;
 };
 
+UENUM(BlueprintType)
+enum class EMovieGraphSequenceRangeType : uint8
+{
+	/** Use the Playback Range value from the Level Sequence (without overriding it.) */
+	SequenceDefault,
+	/** Override the Playback Range value from the Level Sequence and instead override it to use a custom Frame Number. */
+	Custom
+};
+
+USTRUCT(BlueprintType)
+struct FMovieGraphSequencePlaybackRangeBound
+{
+	GENERATED_BODY()
+
+public:
+	FMovieGraphSequencePlaybackRangeBound()
+		: Type(EMovieGraphSequenceRangeType::Custom)
+		, Value(0)
+	{}
+			
+	/** 
+	* By default the render will use the Playback Range Start/End frame to determine what to render. Set this to Custom to
+	* override the Playback Range bound value, and instead use the Value below as the Start or End frame. 
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Value")
+	EMovieGraphSequenceRangeType Type;
+
+	/**
+	* If Type is set to Custom, then this value is used for the Playback Range Start or End frame. Value is considered frames at the original Sequence
+	* frame rate (it is applied before Frame Rate Override.)
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Value", meta = (EditCondition = "Type == EMovieGraphSequenceRangeType::Custom"))
+	int32 Value;
+};
+
 UCLASS()
 class MOVIERENDERPIPELINECORE_API UMovieGraphGlobalOutputSettingNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:
 	UMovieGraphGlobalOutputSettingNode();
+	
+	// UObject Interface
+	virtual void PostLoad() override;
+	// ~UObject Interface
 
 	// UMovieGraphSettingNode Interface
 	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
-
+	virtual void PostFlatten() override;
 #if WITH_EDITOR
 	virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
 	virtual FText GetMenuCategory() const override;
@@ -49,6 +88,15 @@ public:
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 #endif
 	// ~UMovieGraphSettingNode Interface
+	
+protected:
+	/*
+	* This is called from PostLoad and when the UMovieGraphPipeline is initialized to convert any legacy properties. We do it this way to preserve
+	* existing code that may be configuring assets after loading them but before rendering them.
+	*
+	* @param bEmitWarning - If true, a warning will be printed that the conversion took place and the users need to update their scripts.
+	*/	
+	virtual void ApplyPostLoadPropertyConversions(bool bEmitWarning);
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -72,11 +120,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_HandleFrameCount : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UE_DEPRECATED(5.6, "Use bOverride_CustomPlaybackRangeStart instead.")
+	UPROPERTY(BlueprintReadWrite, Category = Overrides, meta = (DeprecatedProperty, DeprecationMessage = "Use bOverride_CustomPlaybackRangeStart instead."))
 	uint8 bOverride_CustomPlaybackRangeStartFrame : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UE_DEPRECATED(5.6, "Use bOverride_CustomPlaybackRangeEnd instead.")
+	UPROPERTY(BlueprintReadWrite, Category = Overrides, meta = (DeprecatedProperty, DeprecationMessage = "Use bOverride_CustomPlaybackRangeEnd instead."))
 	uint8 bOverride_CustomPlaybackRangeEndFrame : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_CustomPlaybackRangeStart : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_CustomPlaybackRangeEnd : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_CustomTimecodeStart : 1;
@@ -126,11 +182,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Frames", meta = (UIMin = 0, ClampMin = 0, EditCondition = "bOverride_HandleFrameCount"))
 	int32 HandleFrameCount;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Frames", meta = (EditCondition = "bOverride_CustomPlaybackRangeStartFrame"))
-	int32 CustomPlaybackRangeStartFrame;
+	/**
+	* If overwritten, and the Type is set to "Custom", then the Value field will override the Sequence's Playback Range Start when rendering.
+	* Values are expected to be in the Sequence's original Frame Rate (the custom range is applied before Frame Rate Override).
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Frames", meta = (EditCondition = "bOverride_CustomPlaybackRangeStart"))
+	FMovieGraphSequencePlaybackRangeBound CustomPlaybackRangeStart;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Frames", meta = (EditCondition = "bOverride_CustomPlaybackRangeEndFrame"))
-	int32 CustomPlaybackRangeEndFrame;
+
+	/**
+	* If overwritten, and the Type is set to "Custom", then the Value field will override the Sequence's Playback Range End when rendering.
+	* Values are expected to be in the Sequence's original Frame Rate (the custom range is applied before Frame Rate Override).
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Frames", meta = (EditCondition = "bOverride_CustomPlaybackRangeEnd"))
+	FMovieGraphSequencePlaybackRangeBound CustomPlaybackRangeEnd;
 
 	/** Start the timecode at a specific value, rather than the value coming from the Level Sequence. Only applicable to output formats that support timecode. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Timecode", meta = (EditCondition = "bOverride_CustomTimecodeStart"))
@@ -152,4 +217,16 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scripting", meta = (EditCondition = "bOverride_bFlushDiskWritesPerShot"))
 	bool bFlushDiskWritesPerShot;
+
+// These are deprecated but not moved to WITH_EDITORONLY_DATA because that would break existing plugins when they compiled for shipping. 	
+public:
+
+	UE_DEPRECATED(5.6, "Use CustomPlaybackRangeStart with Type set to Custom and Value set to the desired value instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Frames", meta = (DeprecatedFunction, DeprecationMessage = "Use CustomPlaybackRangeStart with Type set to Custom and Value set to the desired value instead."))
+	int32 CustomPlaybackRangeStartFrame;
+	
+	UE_DEPRECATED(5.6, "Use CustomPlaybackRangeEnd with Type set to Custom and Value set to the desired value instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Frames", meta = (DeprecatedFunction, DeprecationMessage = "Use CustomPlaybackRangeEnd with Type set to Custom and Value set to the desired value instead."))
+	int32 CustomPlaybackRangeEndFrame;
+
 };

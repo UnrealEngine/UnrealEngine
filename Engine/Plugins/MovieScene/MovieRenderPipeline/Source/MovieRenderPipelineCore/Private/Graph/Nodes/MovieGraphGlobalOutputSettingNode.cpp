@@ -7,6 +7,7 @@
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
+#include "MovieRenderPipelineCoreModule.h"
 
 UMovieGraphGlobalOutputSettingNode::UMovieGraphGlobalOutputSettingNode()
 	: OutputFrameRate(FFrameRate(24, 1))
@@ -14,10 +15,10 @@ UMovieGraphGlobalOutputSettingNode::UMovieGraphGlobalOutputSettingNode()
 	, ZeroPadFrameNumbers(4)
 	, FrameNumberOffset(0)
 	, HandleFrameCount(0)
-	, CustomPlaybackRangeStartFrame(0)
-	, CustomPlaybackRangeEndFrame(0)
 	, bDropFrameTimecode(true)	// Defaults to true because most 29.97 FPS content uses this
 	, bFlushDiskWritesPerShot(false)
+	, CustomPlaybackRangeStartFrame(0)
+	, CustomPlaybackRangeEndFrame(0)
 {
 	OutputDirectory.Path = TEXT("{project_dir}/Saved/MovieRenders/");
 }
@@ -87,4 +88,63 @@ EMovieGraphBranchRestriction UMovieGraphGlobalOutputSettingNode::GetBranchRestri
 	return EMovieGraphBranchRestriction::Globals;
 }
 #endif // WITH_EDITOR
+
+void UMovieGraphGlobalOutputSettingNode::PostLoad()
+{
+	Super::PostLoad();
+
+	// We don't emit a warning here because old assets that are just
+	// upgrading will update the properties and be fixed on next save.
+	// The ability to warn when running ApplyPostLoadPropertyConversions 
+	// is meant to catch scripting which changes it after load, but before render.
+	constexpr bool bEmitWarning = false;
+	ApplyPostLoadPropertyConversions(bEmitWarning);
+}
+
+void UMovieGraphGlobalOutputSettingNode::PostFlatten()
+{
+	Super::PostFlatten();
+	const bool bEmitWarning = true;
+	ApplyPostLoadPropertyConversions(bEmitWarning);
+}
+
+void UMovieGraphGlobalOutputSettingNode::ApplyPostLoadPropertyConversions(bool bEmitWarning)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// If they had previously stated that they wanted to use a custom Start Frame
+	// then we transfer that override to the new Playback Start, and then clear
+	// the override flag so that the upgrade doesn't get performed again on next load.
+	if (bOverride_CustomPlaybackRangeStartFrame)
+	{
+		bOverride_CustomPlaybackRangeStart = true;
+		CustomPlaybackRangeStart.Type = EMovieGraphSequenceRangeType::Custom;
+		CustomPlaybackRangeStart.Value = CustomPlaybackRangeStartFrame;
+
+		// Clear the original override the user had so that we don't upgrade again next load.
+		bOverride_CustomPlaybackRangeStartFrame = false;
+		CustomPlaybackRangeStartFrame = 0;
+
+		if (bEmitWarning)
+		{
+			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("CustomPlaybackRangeStartFrame is deprecated, but it was changed after the asset was loaded. Please update your scripts/pipeline to use CustomPlaybackRangeStart instead!"));
+		}
+	}
+
+	if (bOverride_CustomPlaybackRangeEndFrame)
+	{
+		bOverride_CustomPlaybackRangeEnd = true;
+		CustomPlaybackRangeEnd.Type = EMovieGraphSequenceRangeType::Custom;
+		CustomPlaybackRangeEnd.Value = CustomPlaybackRangeEndFrame;
+
+		// Clear the original override the user had so that we don't upgrade again next load.
+		bOverride_CustomPlaybackRangeEndFrame = false;
+		CustomPlaybackRangeEndFrame = 0;
+
+		if (bEmitWarning)
+		{
+			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("CustomPlaybackRangeEndFrame is deprecated, but it was changed after the asset was loaded. Please update your scripts/pipeline to use CustomPlaybackRangeStart instead!"));
+		}
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 

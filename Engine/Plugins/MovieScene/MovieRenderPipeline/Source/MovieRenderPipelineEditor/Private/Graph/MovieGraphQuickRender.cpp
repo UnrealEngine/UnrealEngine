@@ -206,12 +206,13 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 			const int32 EndFrame = (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
 				? ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd()
 				: InQuickRenderSettings.CustomEndFrame;
-		
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			GlobalOutputSettings->bOverride_CustomPlaybackRangeStartFrame = true;
 			GlobalOutputSettings->CustomPlaybackRangeStartFrame = StartFrame;
 
 			GlobalOutputSettings->bOverride_CustomPlaybackRangeEndFrame = true;
 			GlobalOutputSettings->CustomPlaybackRangeEndFrame = EndFrame;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 

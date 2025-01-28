@@ -2158,6 +2158,20 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 		}		
 	}
 
+	// Now that we have traversed the graph and flattened it, we need to give nodes a chance to perform a Post-Load type upgrade to the flattened graph.
+	// This is because their scripting pipeline may have modified the source graph this flattened graph was created from to set legacy properties,
+	// so we need to give the flattened graphs a chance to migrate that data and warn the user of the need to update their scripts.
+	for (const TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)
+	{
+		for (UMovieGraphNode* Node : Pair.Value.GetNodes())
+		{
+			if (UMovieGraphSettingNode* Setting = Cast<UMovieGraphSettingNode>(Node))
+			{
+				Setting->PostFlatten();	
+			}
+		}
+	}
+	
 	bool bHasRenderLayerNode = false;
 
 	for (const TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)
