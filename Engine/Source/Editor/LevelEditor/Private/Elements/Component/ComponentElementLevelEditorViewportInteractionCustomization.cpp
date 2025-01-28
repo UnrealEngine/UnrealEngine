@@ -146,9 +146,9 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 	};
 
 	/** Check scale criteria to see if this is allowed, returns modified absolute scale*/
-	auto CheckScaleValue = [](float ScaleDeltaToCheck, float CurrentScaleFactor, float CurrentExtent, bool bCheckSmallExtent, bool bSnap) -> float
+	auto CheckScaleValue = [](FVector::FReal ScaleDeltaToCheck, FVector::FReal CurrentScaleFactor, FVector::FReal CurrentExtent, bool bCheckSmallExtent, bool bSnap) -> FVector::FReal
 	{
-		float AbsoluteScaleValue = ScaleDeltaToCheck + CurrentScaleFactor;
+		FVector::FReal AbsoluteScaleValue = ScaleDeltaToCheck + CurrentScaleFactor;
 		if (bSnap)
 		{
 			AbsoluteScaleValue = FMath::GridSnap(AbsoluteScaleValue, GEditor->GetScaleGridSize());
@@ -157,8 +157,8 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 		if (FMath::Abs(CurrentExtent) < KINDA_SMALL_NUMBER) {
 			return AbsoluteScaleValue;
 		}
-		float UnscaledExtent = CurrentExtent / CurrentScaleFactor;
-		float ScaledExtent = UnscaledExtent * AbsoluteScaleValue;
+		FVector::FReal UnscaledExtent = CurrentExtent / CurrentScaleFactor;
+		FVector::FReal ScaledExtent = UnscaledExtent * AbsoluteScaleValue;
 
 		if ((FMath::Square(ScaledExtent)) > BIG_NUMBER)	// cant get too big...
 		{
@@ -168,7 +168,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 			(FMath::Abs(ScaledExtent) < MIN_ACTOR_BOUNDS_EXTENT * 0.5f ||		// ...or too small (apply sign in this case)...
 				(CurrentScaleFactor < 0.0f) != (AbsoluteScaleValue < 0.0f)))	// ...also cant cross the zero boundary
 		{
-			return ((MIN_ACTOR_BOUNDS_EXTENT * 0.5) / UnscaledExtent) * (CurrentScaleFactor < 0.0f ? -1.0f : 1.0f);
+			return ((MIN_ACTOR_BOUNDS_EXTENT * 0.5f) / UnscaledExtent) * (CurrentScaleFactor < 0.0f ? -1.0f : 1.0f);
 		}
 
 		return AbsoluteScaleValue;
@@ -189,7 +189,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 		int ActiveAxisCount = 0;
 		bool CurrentValueSameSign = true;
 		bool FirstSignPositive = true;
-		float MaxComponentSum = -1.0f;
+		FVector::FReal MaxComponentSum = -1.0f;
 		int32 MaxAxisIndex = -1;
 		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 		bool SnapScaleAfter = ViewportSettings->SnapScaleEnabled;
@@ -288,7 +288,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 	{
 		if (bActiveAxes[Axis])
 		{
-			float ModifiedScaleAbsolute = CheckScaleValue(InOutScaleDelta[Axis], InCurrentScale[Axis], InBoxExtent[Axis], bInCheckSmallExtent, bSnapAxes);
+			FVector::FReal ModifiedScaleAbsolute = CheckScaleValue(InOutScaleDelta[Axis], InCurrentScale[Axis], InBoxExtent[Axis], bInCheckSmallExtent, bSnapAxes);
 			InOutScaleDelta[Axis] = ModifiedScaleAbsolute - InCurrentScale[Axis];
 		}
 		else

@@ -216,7 +216,7 @@ bool FLightmapResRatioAdjustSettings::ApplyRatioAdjustment()
 				if (bConvertIt == true)
 				{
 					// Process it!
-					int32 CurrentResolution = Surf.LightMapScale;
+					int32 CurrentResolution = FMath::TruncToInt32(Surf.LightMapScale);
 					float Scalar = 1.0f / Settings.Ratio;
 					if ((Scalar < 1.0f) && (CurrentResolution <= Settings.Min_BSPSurfaces))
 					{

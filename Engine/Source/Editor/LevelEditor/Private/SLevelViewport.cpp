@@ -545,7 +545,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 	ViewportOverlay->AddSlot(SlotIndex)
 	.VAlign( VAlign_Fill )
 	.HAlign( HAlign_Fill )
-	.Padding( 0 )
+	.Padding( 0.f )
 	[
 		SAssignNew(CaptureRegionWidget, SCaptureRegionWidget)
 	];
@@ -907,9 +907,8 @@ bool SLevelViewport::HandleDragObjects(const FGeometry& MyGeometry, const FDragD
 		LevelViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 
 		// Save off the local mouse position from the drop point for potential use later (with Drag Drop context menu)
-		CachedOnDropLocalMousePos = MyGeometry.AbsoluteToLocal( DragDropEvent.GetScreenSpacePosition() ) * MyGeometry.Scale;
-		CachedOnDropLocalMousePos.X -= ViewportOrigin.X;
-		CachedOnDropLocalMousePos.Y -= ViewportOrigin.Y;
+		CachedOnDropLocalMousePos = FVector2f(MyGeometry.AbsoluteToLocal( DragDropEvent.GetScreenSpacePosition() ) * MyGeometry.Scale).IntPoint();
+		CachedOnDropLocalMousePos -= ViewportOrigin;
 	}
 
 	// Update the currently dragged actor if it exists
@@ -3337,7 +3336,7 @@ void SActorPreview::Construct( const FArguments& InArgs )
 	this->ChildSlot
 	[
 		SNew(SBorder)
-		.Padding(0)
+		.Padding(0.f)
 
 		.Visibility(EVisibility::SelfHitTestInvisible)
 
@@ -3398,7 +3397,7 @@ void SActorPreview::Construct( const FArguments& InArgs )
 			[
 				// Create a button to pin/unpin this viewport
 				SNew(SButton)
-					.ContentPadding(0)
+					.ContentPadding(0.f)
 					.ForegroundColor(FSlateColor::UseForeground())
 					.ButtonStyle(FAppStyle::Get(), "ToggleButton")
 
@@ -3419,15 +3418,15 @@ void SActorPreview::Construct( const FArguments& InArgs )
 			+SOverlay::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Bottom)
-			.Padding( 0 )
+			.Padding( 0.f )
 			[
 				SNew(SBox)
-				.WidthOverride(45)
-				.HeightOverride(45)
+				.WidthOverride(45.f)
+				.HeightOverride(45.f)
 				[
 					// Create a button to pin/unpin this viewport
 					SNew( SButton )
-						.ContentPadding(0)
+						.ContentPadding(0.f)
 						.ForegroundColor( FSlateColor::UseForeground() )
 						.ButtonStyle( FAppStyle::Get(), "ToggleButton" )
 
@@ -3449,15 +3448,15 @@ void SActorPreview::Construct( const FArguments& InArgs )
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Bottom)
-			.Padding(0)
+			.Padding(0.f)
 			[
 				SNew(SBox)
-				.WidthOverride(45)
-				.HeightOverride(45)
+				.WidthOverride(45.f)
+				.HeightOverride(45.f)
 				[
 					// Create a button to attach/detach this viewport
 					SNew(SButton)
-						.ContentPadding(0)
+						.ContentPadding(0.f)
 						.ForegroundColor(FSlateColor::UseForeground())
 						.ButtonStyle(FAppStyle::Get(), "ToggleButton")
 						.IsFocusable(false)
@@ -3785,11 +3784,11 @@ FOptionalSize SActorPreview::OnReadHeight() const
 {
 	const float MinimumHeight = 32;
 	// Also used as parent height in case valid parent viewport is not set
-	const float MaximumHeight = 428;
+	const FIntPoint::IntType MaximumHeight = 428;
 	// Used to make sure default viewport scale * parent viewport height = roughly same size as original windows
 	const float PreviewScalingFactor = 0.06308f;
 
-	float ParentHeight = MaximumHeight;
+	FIntPoint::IntType ParentHeight = MaximumHeight;
 	if ( ParentViewport.IsValid() )
 	{
 		ParentHeight = ParentViewport.Pin()->GetActiveViewport()->GetSizeXY().Y;

@@ -38,12 +38,12 @@
 namespace UE::LevelEditor::Private
 {
 
-bool IsLandscapeLODSettingChecked(FLevelEditorViewportClient& ViewportClient, int32 Value)
+bool IsLandscapeLODSettingChecked(FLevelEditorViewportClient& ViewportClient, int8 Value)
 {
 	return ViewportClient.LandscapeLODOverride == Value;
 }
 
-void OnLandscapeLODChanged(FLevelEditorViewportClient& ViewportClient, int32 NewValue)
+void OnLandscapeLODChanged(FLevelEditorViewportClient& ViewportClient, int8 NewValue)
 {
 	ViewportClient.LandscapeLODOverride = NewValue;
 	ViewportClient.Invalidate();
@@ -814,7 +814,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			FToolMenuSection& SubMenuSection =
 				InMenu->AddSection("LevelViewportLandScapeLOD", LOCTEXT("LandscapeLODHeader", "Landscape LOD"));
 
-			auto CreateLandscapeLODAction = [WeakViewport](int32 LODValue)
+			auto CreateLandscapeLODAction = [WeakViewport](int8 LODValue)
 			{
 				FUIAction LandscapeLODAction;
 				LandscapeLODAction.ExecuteAction = FExecuteAction::CreateLambda(
@@ -855,7 +855,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			SubMenuSection.AddSeparator("LandscapeLODSeparator");
 
 			static const FText FormatString = LOCTEXT("LandscapeLODFixed", "Fixed at {0}");
-			for (int32 i = 0; i < 8; ++i)
+			for (int8 i = 0; i < 8; ++i)
 			{
 				SubMenuSection.AddMenuEntry(
 					NAME_None,
@@ -1180,7 +1180,7 @@ FToolMenuEntry CreateShowHLODsSubmenu()
 											}
 										)
 										.OnEndSliderMovement_Lambda(
-											[](float)
+											[](double)
 											{
 												FSlateThrottleManager::Get().DisableThrottle(false);
 											}
@@ -1230,7 +1230,7 @@ FToolMenuEntry CreateShowHLODsSubmenu()
 											}
 										)
 										.OnEndSliderMovement_Lambda(
-											[](float)
+											[](double)
 											{
 												FSlateThrottleManager::Get().DisableThrottle(false);
 											}

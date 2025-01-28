@@ -855,7 +855,7 @@ private:
 	TArray<UObject*> DroppedObjects;
 
 	/** Caching off of the DragDropEvent Local Mouse Position grabbed from OnDrop */
-	FVector2D CachedOnDropLocalMousePos;
+	FIntPoint CachedOnDropLocalMousePos;
 
 	/** Weak pointer to the highres screenshot dialog if it's open. Will become invalid if UI is closed whilst the viewport is open */
 	TWeakPtr<class SWindow> HighResScreenshotDialog;

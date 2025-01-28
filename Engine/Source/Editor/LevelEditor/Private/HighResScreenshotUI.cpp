@@ -399,14 +399,14 @@ FReply SHighResScreenshotDialog::OnCaptureClicked()
 		auto ConfigViewport = Config.TargetViewport.Pin();
 		if (ConfigViewport.IsValid())
 		{
-			GScreenshotResolutionX = ConfigViewport->GetRenderTargetTextureSizeXY().X * Config.ResolutionMultiplier;
-			GScreenshotResolutionY = ConfigViewport->GetRenderTargetTextureSizeXY().Y * Config.ResolutionMultiplier;
+			GScreenshotResolutionX = FMath::AsUInt(ConfigViewport->GetRenderTargetTextureSizeXY().X * Config.ResolutionMultiplier);
+			GScreenshotResolutionY = FMath::AsUInt(ConfigViewport->GetRenderTargetTextureSizeXY().Y * Config.ResolutionMultiplier);
 			FIntRect ScaledCaptureRegion = Config.UnscaledCaptureRegion;
 
 			if (ScaledCaptureRegion.Area() > 0)
 			{
 				ScaledCaptureRegion.Clip(FIntRect(FIntPoint::ZeroValue, ConfigViewport->GetRenderTargetTextureSizeXY()));
-				ScaledCaptureRegion *= Config.ResolutionMultiplier;
+				ScaledCaptureRegion *= FMath::TruncToInt32(Config.ResolutionMultiplier);
 			}
 
 			Config.CaptureRegion = ScaledCaptureRegion;

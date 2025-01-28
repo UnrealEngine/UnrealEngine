@@ -1163,7 +1163,7 @@ class SOnlyExpandsBox : public SBox
 protected:
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override
 	{
-		FVector2D RequestedDesiredSize = SBox::ComputeDesiredSize(LayoutScaleMultiplier);
+		UE::Slate::FDeprecateVector2DResult RequestedDesiredSize = UE::Slate::CastToVector2f(SBox::ComputeDesiredSize(LayoutScaleMultiplier));
 		if (RequestedDesiredSize.X > MaxPreviousWidth)
 		{
 			MaxPreviousWidth = RequestedDesiredSize.X;
