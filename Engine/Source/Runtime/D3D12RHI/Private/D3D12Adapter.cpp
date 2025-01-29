@@ -1045,6 +1045,9 @@ void FD3D12Adapter::InitializeDevices()
 
 							GRHISupportsRayTracingPSOAdditions = true;
 							GRHISupportsInlineRayTracing = GRHISupportsRayTracing && RHISupportsInlineRayTracing(GMaxRHIShaderPlatform) && (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6);
+														
+							// Inline RayTracing SBT is required
+							GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT = GRHISupportsInlineRayTracing;
 						}
 						else
 						{
