@@ -542,6 +542,7 @@ FName ApplyPackageNameRedirections(FName PackageName)
 		// Handle localization when running in -game
 		if (!GIsEditor)
 		{
+			UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(INDEX_NONE);
 			NewPackageName = FPackageLocalizationManager::Get().FindLocalizedPackageName(PackageName);
 			if (!NewPackageName.IsNone())
 			{
