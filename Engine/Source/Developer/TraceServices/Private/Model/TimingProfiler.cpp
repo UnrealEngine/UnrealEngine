@@ -189,11 +189,14 @@ FTimingProfilerProvider::TimelineInternal& FTimingProfilerProvider::EditGpu2Time
 
 void FTimingProfilerProvider::AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name)
 {
+	Session.WriteAccessCheck();
+
 	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
 	if (!FoundQueueIndex)
 	{
 		GpuQueueIdToQueueIndexMap.Add(QueueId, (uint32)GpuQueues.Num());
 
+		GpuQueueData.AddDefaulted();
 		FGpuQueueInfo& GpuQueue = GpuQueues.AddDefaulted_GetRef();
 
 		GpuQueue.Id = QueueId;
@@ -209,6 +212,180 @@ void FTimingProfilerProvider::AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index
 		GpuQueue.WorkTimelineIndex = Timelines.Num();
 		TSharedRef<TimelineInternal> WorkTimeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
 		Timelines.Add(WorkTimeline);
+	}
+}
+
+void FTimingProfilerProvider::AddGpuSignalFence(uint32 QueueId, const FGpuSignalFence& Fence)
+{
+	Session.WriteAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex)
+	{
+		check(*FoundQueueIndex < (uint32)GpuQueueData.Num());
+
+		FGpuQueueData& Data = GpuQueueData[*FoundQueueIndex];
+
+		if (Data.SignalFenceArray.Num())
+		{
+			ensure(Fence.Timestamp >= Data.SignalFenceArray.Last().Timestamp);
+		}
+
+		Data.SignalFenceArray.Add(Fence);
+	}
+}
+
+void FTimingProfilerProvider::AddGpuWaitFence(uint32 QueueId, const FGpuWaitFence& Fence)
+{
+	Session.WriteAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex)
+	{
+		check(*FoundQueueIndex < (uint32)GpuQueueData.Num());
+
+		FGpuQueueData& Data = GpuQueueData[*FoundQueueIndex];
+
+		if (Data.WaitFenceArray.Num())
+		{
+			ensure(Fence.Timestamp >= Data.WaitFenceArray.Last().Timestamp);
+		}
+
+		Data.WaitFenceArray.Add(Fence);
+	}
+}
+
+void FTimingProfilerProvider::EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const
+{
+	Session.ReadAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex == nullptr)
+	{
+		return;
+	}
+
+	const FGpuQueueData& Data = GpuQueueData[*FoundQueueIndex];
+	const TArray<FGpuSignalFence>& Array = Data.SignalFenceArray;
+
+	int32 StartIndex = Algo::LowerBoundBy(Array, StartTime,
+		[](const FGpuSignalFence& Fence) { return Fence.Timestamp; });
+
+	for (int32 Index = StartIndex; Index < Array.Num() && Array[Index].Timestamp <= EndTime; ++Index)
+	{
+		if (Callback(Array[Index]) == EEnumerateResult::Stop)
+		{
+			break;
+		}
+	}
+}
+
+void FTimingProfilerProvider::EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const
+{
+	Session.ReadAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex == nullptr)
+	{
+		return;
+	}
+
+	const FGpuQueueData& Data = GpuQueueData[*FoundQueueIndex];
+	const TArray<FGpuWaitFence>& Array = Data.WaitFenceArray;
+
+	int32 StartIndex = Algo::LowerBoundBy(Array, StartTime,
+		[](const FGpuWaitFence& Fence) { return Fence.Timestamp; });
+
+	for (int32 Index = StartIndex; Index < Array.Num() && Array[Index].Timestamp <= EndTime; ++Index)
+	{
+		if (Callback(Array[Index]) == EEnumerateResult::Stop)
+		{
+			break;
+		}
+	}
+}
+
+void FTimingProfilerProvider::EnumerateResolvedGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateResolvedGpuFencesCallback Callback) const
+{
+	Session.ReadAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex == nullptr)
+	{
+		return;
+	}
+
+	const FGpuQueueData& QueueData = GpuQueueData[*FoundQueueIndex];
+	const TArray<FGpuSignalFence>& SignalFenceArray = QueueData.SignalFenceArray;
+
+	int32 SignalFenceIndex = Algo::LowerBoundBy(SignalFenceArray, StartTime,
+		[](const FGpuSignalFence& Fence) { return Fence.Timestamp; });
+
+	while (SignalFenceIndex < SignalFenceArray.Num() && SignalFenceArray[SignalFenceIndex].Timestamp <= EndTime)
+	{
+		const FGpuSignalFence& SignalFence = SignalFenceArray[SignalFenceIndex];
+		uint64 PrevSignalFenceValue = 0;
+		if (SignalFenceIndex > 0)
+		{
+			PrevSignalFenceValue = SignalFenceArray[SignalFenceIndex - 1].Value;
+		}
+
+		for (uint32 QueueIndex = 0; QueueIndex < (uint32) GpuQueueData.Num(); ++QueueIndex)
+		{
+			if (QueueIndex == *FoundQueueIndex)
+			{
+				continue;
+			}
+
+			const FGpuQueueData& TargetQueueData = GpuQueueData[QueueIndex];
+			const TArray<FGpuWaitFence>& TargetQueueArray = TargetQueueData.WaitFenceArray;
+
+			int32 TargetIndex = Algo::LowerBoundBy(TargetQueueArray, PrevSignalFenceValue,
+				[](const FGpuWaitFence& Fence) { return Fence.Value; });
+
+			while (TargetIndex < TargetQueueArray.Num() &&
+				   TargetQueueArray[TargetIndex].QueueToWaitForId == QueueId &&
+				   TargetQueueArray[TargetIndex].Value <= SignalFence.Value)
+			{
+				if (((TargetQueueArray[TargetIndex].Value > PrevSignalFenceValue) || SignalFence.Value == 0))
+				{
+					uint32 WaitFenceQueueId = GpuQueues[QueueIndex].Id;
+					Callback(QueueId, SignalFence, WaitFenceQueueId, TargetQueueArray[TargetIndex]);
+				}
+				++TargetIndex;
+			}
+		}
+		++SignalFenceIndex;
+	}
+	
+	const TArray<FGpuWaitFence>& WaitFenceArray = QueueData.WaitFenceArray;
+
+	int32 WaitFenceIndex = Algo::LowerBoundBy(WaitFenceArray, StartTime,
+		[](const FGpuWaitFence& Fence) { return Fence.Timestamp; });
+
+	while (WaitFenceIndex < WaitFenceArray.Num() && WaitFenceArray[WaitFenceIndex].Timestamp <= EndTime)
+	{
+		const FGpuWaitFence& WaitFence = WaitFenceArray[WaitFenceIndex];
+
+		const uint32* SignalQueueIndex = GpuQueueIdToQueueIndexMap.Find(WaitFence.QueueToWaitForId);
+		if (SignalQueueIndex == nullptr)
+		{
+			continue;
+		}
+
+		const FGpuQueueData& SignalQueueData = GpuQueueData[*SignalQueueIndex];
+
+		const TArray<FGpuSignalFence>& TargetQueueArray = SignalQueueData.SignalFenceArray;
+
+		int32 TargetIndex = Algo::LowerBoundBy(TargetQueueArray, WaitFence.Value,
+			[](const FGpuSignalFence& Fence) { return Fence.Value; });
+
+		if (TargetIndex < TargetQueueArray.Num())
+		{
+			Callback(WaitFence.QueueToWaitForId, TargetQueueArray[TargetIndex], QueueId, WaitFence);
+		}
+
+		++WaitFenceIndex;
 	}
 }
 
@@ -281,6 +458,19 @@ void FTimingProfilerProvider::EnumerateGpuQueues(TFunctionRef<void(const FGpuQue
 	{
 		Callback(GpuQueue);
 	}
+}
+
+bool FTimingProfilerProvider::GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const
+{
+	Session.ReadAccessCheck();
+
+	const uint32* Index = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (Index)
+	{
+		OutTimelineIndex = GpuQueues[*Index].TimelineIndex;
+		return true;
+	}
+	return false;
 }
 
 bool FTimingProfilerProvider::ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline &)> Callback) const

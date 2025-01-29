@@ -10,11 +10,6 @@
 #include "Trace/Detail/Important/ImportantLogScope.h"
 #include "Trace/Detail/LogScope.h"
 
-// Tracing for the new GPU Profiler
-#ifndef UE_TRACE_GPU_PROFILER_ENABLED
-#define UE_TRACE_GPU_PROFILER_ENABLED UE_TRACE_ENABLED && RHI_NEW_GPU_PROFILER && !UE_BUILD_SHIPPING
-#endif
-
 // Both (old and new) GPU profilers uses same "GPU" trace channel.
 #if GPUPROFILERTRACE_ENABLED || UE_TRACE_GPU_PROFILER_ENABLED
 	UE_TRACE_CHANNEL_EXTERN(GpuChannel, RHI_API)
@@ -325,162 +320,107 @@ UE_TRACE_EVENT_BEGIN(GpuProfiler, EventStats)
 	//UE_TRACE_EVENT_FIELD(uint32, NumVertices)
 UE_TRACE_EVENT_END()
 
-struct FGPUProfilerSink_Trace final : public FEventSink
+UE_TRACE_EVENT_BEGIN(GpuProfiler, SignalFence)
+	UE_TRACE_EVENT_FIELD(uint32, QueueId)
+	UE_TRACE_EVENT_FIELD(uint64, CPUTimestamp)
+	UE_TRACE_EVENT_FIELD(uint64, Value)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(GpuProfiler, WaitFence)
+	UE_TRACE_EVENT_FIELD(uint32, QueueId)
+	UE_TRACE_EVENT_FIELD(uint64, CPUTimestamp)
+	UE_TRACE_EVENT_FIELD(uint32, QueueToWaitForId)
+	UE_TRACE_EVENT_FIELD(uint64, Value)
+UE_TRACE_EVENT_END()
+
+bool FGpuProfilerTrace::IsAvailable()
 {
-	bool bInitialized = false;
-	TSet<FQueue> CachedQueues;
+	return UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuChannel);
+}
 
-	void Initialize()
-	{
-		ensure(!bInitialized);
+void FGpuProfilerTrace::Initialize()
+{
+	static bool bInitialized = false;
+	ensure(!bInitialized);
 
-		constexpr uint8 Version = 2;
+	constexpr uint8 Version = 2;
 
-		UE_TRACE_LOG(GpuProfiler, Init, GpuChannel)
-			<< Init.Version(Version);
+	UE_TRACE_LOG(GpuProfiler, Init, GpuChannel)
+		<< Init.Version(Version);
 
-		bInitialized = true;
-	}
+	bInitialized = true;
+}
 
-	void TraceQueues(TSet<FQueue>& Queues)
-	{
-		for (FQueue const& Queue : Queues)
-		{
-			FStringView TypeString(Queue.GetTypeString());
-			UE_TRACE_LOG(GpuProfiler, QueueSpec, GpuChannel, TypeString.Len() * sizeof(TCHAR))
-				<< QueueSpec.QueueId(Queue.Value)
-				<< QueueSpec.TypeString(TypeString.GetData(), TypeString.Len());
-		}
-	}
+void FGpuProfilerTrace::InitializeQueue(uint32 QueueId, const TCHAR* Name)
+{
+	FStringView TypeString(Name);
+	UE_TRACE_LOG(GpuProfiler, QueueSpec, GpuChannel, TypeString.Len() * sizeof(TCHAR))
+		<< QueueSpec.QueueId(QueueId)
+		<< QueueSpec.TypeString(TypeString.GetData(), TypeString.Len());
+}
 
-	void InitializeQueues(TConstArrayView<FQueue> Queues) override
-	{
-		for (FQueue Queue : Queues)
-		{
-			CachedQueues.Add(Queue);
-		}
-	}
+void FGpuProfilerTrace::FrameBoundary(uint32 QueueId, uint32 FrameId)
+{
+	UE_TRACE_LOG(GpuProfiler, EventFrameBoundary, GpuChannel)
+		<< EventFrameBoundary.QueueId(QueueId)
+		<< EventFrameBoundary.FrameNumber(FrameId);
+}
 
-	void ProcessStream(TSharedRef<FEventStream> const& EventStream)
-	{
-		FQueue Queue = EventStream->Queue;
-		if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuChannel))
-		{
-			CachedQueues.Add(Queue);
-			return;
-		}
+void FGpuProfilerTrace::BeginBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name)
+{
+	UE_TRACE_LOG(GpuProfiler, EventBeginBreadcrumb, GpuChannel)
+		<< EventBeginBreadcrumb.QueueId(QueueId)
+		<< EventBeginBreadcrumb.GPUTimestampTOP(GPUTimestampTOP)
+		<< EventBeginBreadcrumb.Name(Name);
+}
 
-		if (!bInitialized)
-		{
-			Initialize();
-		}
+void FGpuProfilerTrace::EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name)
+{
+	UE_TRACE_LOG(GpuProfiler, EventEndBreadcrumb, GpuChannel)
+		<< EventEndBreadcrumb.QueueId(QueueId)
+		<< EventEndBreadcrumb.GPUTimestampBOP(GPUTimestampTOP)
+		<< EventEndBreadcrumb.Name(Name); // for debugging
+}
 
-		if (!CachedQueues.IsEmpty())
-		{
-			TraceQueues(CachedQueues);
-			CachedQueues.Empty();
-		}
+void FGpuProfilerTrace::BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp)
+{
+	UE_TRACE_LOG(GpuProfiler, EventBeginWork, GpuChannel)
+		<< EventBeginWork.QueueId(QueueId)
+		<< EventBeginWork.GPUTimestampTOP(GPUTimestampTOP)
+		<< EventBeginWork.CPUTimestamp(CPUTimestamp);
+}
 
-		FEventSink::FIterator Iterator = EventStream;
-		while (FEvent const* Event = Iterator.Pop())
-		{
-			switch (Event->GetType())
-			{
-				case FEvent::EType::FrameBoundary:
-				{
-					FEvent::FFrameBoundary const& FrameBoundary = Event->Value.Get<FEvent::FFrameBoundary>();
-					UE_TRACE_LOG(GpuProfiler, EventFrameBoundary, GpuChannel)
-						<< EventFrameBoundary.QueueId(Queue.Value)
-						<< EventFrameBoundary.FrameNumber(FrameBoundary.FrameNumber);
-					break;
-				}
+void FGpuProfilerTrace::EndWork(uint32 QueueId, uint64 GPUTimestampBOP)
+{
+	UE_TRACE_LOG(GpuProfiler, EventEndWork, GpuChannel)
+		<< EventEndWork.QueueId(QueueId)
+		<< EventEndWork.GPUTimestampBOP(GPUTimestampBOP);
+}
 
-#if WITH_RHI_BREADCRUMBS
-				case FEvent::EType::BeginBreadcrumb:
-				{
-					FEvent::FBeginBreadcrumb const& BeginBreadcrumb = Event->Value.Get<FEvent::FBeginBreadcrumb>();
-					FRHIBreadcrumb::FBuffer Buffer;
-					const TCHAR* Name = BeginBreadcrumb.Breadcrumb->Name.GetTCHAR(Buffer);
-					UE_TRACE_LOG(GpuProfiler, EventBeginBreadcrumb, GpuChannel)
-						<< EventBeginBreadcrumb.QueueId(Queue.Value)
-						<< EventBeginBreadcrumb.GPUTimestampTOP(BeginBreadcrumb.GPUTimestampTOP)
-						<< EventBeginBreadcrumb.Name(Name);
-					break;
-				}
+void FGpuProfilerTrace::Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives)
+{
+	UE_TRACE_LOG(GpuProfiler, EventStats, GpuChannel)
+		<< EventStats.QueueId(QueueId)
+		<< EventStats.NumDraws(NumDraws)
+		<< EventStats.NumPrimitives(NumPrimitives);
+}
 
-				case FEvent::EType::EndBreadcrumb:
-				{
-					FEvent::FEndBreadcrumb const& EndBreadcrumb = Event->Value.Get<FEvent::FEndBreadcrumb>();
-					FRHIBreadcrumb::FBuffer Buffer;
-					const TCHAR* Name = EndBreadcrumb.Breadcrumb->Name.GetTCHAR(Buffer);
-					UE_TRACE_LOG(GpuProfiler, EventEndBreadcrumb, GpuChannel)
-						<< EventEndBreadcrumb.QueueId(Queue.Value)
-						<< EventEndBreadcrumb.GPUTimestampBOP(EndBreadcrumb.GPUTimestampBOP)
-						<< EventEndBreadcrumb.Name(Name); // for debugging
-					break;
-				}
-#endif // WITH_RHI_BREADCRUMBS
+void FGpuProfilerTrace::SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value)
+{
+	UE_TRACE_LOG(GpuProfiler, SignalFence, GpuChannel)
+		<< SignalFence.QueueId(QueueId)
+		<< SignalFence.CPUTimestamp(ResolvedTimestamp)
+		<< SignalFence.Value(Value);
+}
 
-				case FEvent::EType::BeginWork:
-				{
-					FEvent::FBeginWork const& BeginWork = Event->Value.Get<FEvent::FBeginWork>();
-					UE_TRACE_LOG(GpuProfiler, EventBeginWork, GpuChannel)
-						<< EventBeginWork.QueueId(Queue.Value)
-						<< EventBeginWork.GPUTimestampTOP(BeginWork.GPUTimestampTOP)
-						<< EventBeginWork.CPUTimestamp(BeginWork.CPUTimestamp);
-					break;
-				}
-
-				case FEvent::EType::EndWork:
-				{
-					FEvent::FEndWork const& EndWork = Event->Value.Get<FEvent::FEndWork>();
-					UE_TRACE_LOG(GpuProfiler, EventEndWork, GpuChannel)
-						<< EventEndWork.QueueId(Queue.Value)
-						<< EventEndWork.GPUTimestampBOP(EndWork.GPUTimestampBOP);
-					break;
-				}
-
-				case FEvent::EType::Stats:
-				{
-					FEvent::FStats const& Stats = Event->Value.Get<FEvent::FStats>();
-					UE_TRACE_LOG(GpuProfiler, EventStats, GpuChannel)
-						<< EventStats.QueueId(Queue.Value)
-						<< EventStats.NumDraws(Stats.NumDraws)
-						<< EventStats.NumPrimitives(Stats.NumPrimitives)
-						// @todo add num dispatches / num vertices stats
-						//<< EventStats.NumDispatches(Stats.NumDispatches)
-						//<< EventStats.NumVertices(Stats.NumVertices)
-						;
-					break;
-				}
-
-				case FEvent::EType::SignalFence:
-				case FEvent::EType::WaitFence:
-				case FEvent::EType::Flip:
-				case FEvent::EType::VSync:
-				{
-					//TODO
-					break;
-				}
-
-				default:
-				{
-					unimplemented();
-					break;
-				}
-			}
-		}
-	}
-
-	void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) override
-	{
-		for (TSharedRef<FEventStream> const& Stream : EventStreams)
-		{
-			ProcessStream(Stream);
-		}
-	}
-
-} GGPUProfilerSink_Trace;
+void FGpuProfilerTrace::WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value)
+{
+	UE_TRACE_LOG(GpuProfiler, WaitFence, GpuChannel)
+		<< WaitFence.QueueId(QueueId)
+		<< WaitFence.CPUTimestamp(ResolvedTimestamp)
+		<< WaitFence.QueueToWaitForId(QueueToWaitForId)
+		<< WaitFence.Value(Value);
+}
 
 } // namespace UE::RHI::GPUProfiler
 

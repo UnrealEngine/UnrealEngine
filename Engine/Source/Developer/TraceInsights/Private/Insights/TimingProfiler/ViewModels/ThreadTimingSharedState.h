@@ -116,6 +116,8 @@ private:
 	void AddGpuWorkChildTracks();
 	void RemoveGpuWorkChildTracks();
 
+	void OnTimingEventSelected(TSharedPtr<const ITimingEvent> InSelectedEvent);
+
 private:
 	STimingView* TimingView = nullptr;
 

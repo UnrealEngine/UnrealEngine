@@ -32,6 +32,8 @@ void FGpuProfilerAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_EventBeginWork, "GpuProfiler", "EventBeginWork");
 	Builder.RouteEvent(RouteId_EventEndWork, "GpuProfiler", "EventEndWork");
 	Builder.RouteEvent(RouteId_EventStats, "GpuProfiler", "EventStats");
+	Builder.RouteEvent(RouteId_SignalFence, "GpuProfiler", "SignalFence");
+	Builder.RouteEvent(RouteId_WaitFence, "GpuProfiler", "WaitFence");
 
 	// The Old GPU Profiler (deprecated in UE 5.6)
 	// Analysis code is maintained for backward compatibility with old traces.
@@ -122,6 +124,13 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	{
 		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
 		const uint64 GPUTimestampTOP = EventData.GetValue<uint64>("GPUTimestampTOP");
+		
+		// Ignore events for which the timestamp could not be determined.
+		if (GPUTimestampTOP == 0)
+		{
+			break;
+		}
+
 		const double Time = Context.EventTime.AsSeconds(GPUTimestampTOP);
 
 		FString Name;
@@ -138,6 +147,13 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	{
 		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
 		const uint64 GPUTimestampBOP = EventData.GetValue<uint64>("GPUTimestampBOP");
+
+		// Ignore events for which the timestamp could not be determined.
+		if (GPUTimestampBOP == 0)
+		{
+			break;
+		}
+
 		const double Time = Context.EventTime.AsSeconds(GPUTimestampBOP);
 
 		FString Name;
@@ -205,6 +221,39 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 
 		Queue.NumDraws += NumDraws;
 		Queue.NumPrimitives += NumPrimitives;
+
+		break;
+	}
+	case RouteId_SignalFence:
+	{
+		uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		uint64 Timestamp = EventData.GetValue<uint64>("CPUTimestamp");
+		uint64 Value = EventData.GetValue<uint64>("Value");;
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		FGpuSignalFence Fence;
+		Fence.Timestamp = Context.EventTime.AsSeconds(Timestamp);
+		Fence.Value = Value;
+
+		FAnalysisSessionEditScope _(Session);
+		TimingProfilerProvider.AddGpuSignalFence(QueueId, Fence);
+
+		break;
+	}
+	case RouteId_WaitFence:
+	{
+		uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		uint64 Timestamp = EventData.GetValue<uint64>("CPUTimestamp");
+		uint32 QueueToWaitForId = EventData.GetValue<uint32>("QueueToWaitForId");
+		uint64 Value = EventData.GetValue<uint64>("Value");;
+
+		FGpuWaitFence Fence;
+		Fence.Timestamp = Context.EventTime.AsSeconds(Timestamp);
+		Fence.Value = Value;
+		Fence.QueueToWaitForId = QueueToWaitForId;
+
+		FAnalysisSessionEditScope _(Session);
+		TimingProfilerProvider.AddGpuWaitFence(QueueId, Fence);
 
 		break;
 	}

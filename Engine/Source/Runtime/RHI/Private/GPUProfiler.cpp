@@ -1644,6 +1644,8 @@ namespace UE::RHI::GPUProfiler
 
 			bool bBusy = false;
 
+			bool bWasTraced = false;
+
 		#if WITH_RHI_BREADCRUMBS
 			TMap<FRHIBreadcrumbData_Stats, int32> ActiveStats;
 			FRHIBreadcrumbNode* Breadcrumb = nullptr;
@@ -1835,6 +1837,8 @@ namespace UE::RHI::GPUProfiler
 				Result.GPUTimestampBOP = FMath::Max(LastGPUCycles, Event.CPUTimestamp);
 				Result.Value = Event.Value;
 
+				FGpuProfilerTrace::SignalFence(Queue.Value, Result.GPUTimestampBOP, Event.Value);
+
 				//
 				// Fences signals *MUST* be sequential, to remove ambiguity caused by trimming the Signals array.
 				// 
@@ -1903,6 +1907,9 @@ namespace UE::RHI::GPUProfiler
 					: 0;
 
 				AccumulateTime(0, 0, Idle);
+
+				FGpuProfilerTrace::BeginWork(Queue.Value, Event.GPUTimestampTOP, Event.CPUTimestamp);
+
 				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampTOP);
 			}
 
@@ -1915,6 +1922,9 @@ namespace UE::RHI::GPUProfiler
 					: 0;
 
 				AccumulateTime(Busy, 0, 0);
+
+				FGpuProfilerTrace::EndWork(Queue.Value, Event.GPUTimestampBOP);
+
 				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampBOP);
 			}
 
@@ -1941,12 +1951,15 @@ namespace UE::RHI::GPUProfiler
 
 				Breadcrumb = Event.Breadcrumb;
 
+				FRHIBreadcrumb::FBuffer Buffer;
+				const TCHAR* Name = Event.Breadcrumb->Name.GetTCHAR(Buffer);
+				FGpuProfilerTrace::BeginBreadcrumb(Queue.Value, Event.GPUTimestampTOP, Name);
+
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)
 				{
 					// Push a new node
-					FRHIBreadcrumb::FBuffer Buffer;
-					Profile.PushNode(Breadcrumb->Name.GetTCHAR(Buffer));
+					Profile.PushNode(Name);
 				}
 			#endif
 			}
@@ -1973,6 +1986,10 @@ namespace UE::RHI::GPUProfiler
 
 				Breadcrumb = Event.Breadcrumb->GetParent();
 
+				FRHIBreadcrumb::FBuffer Buffer;
+				const TCHAR* Name = Event.Breadcrumb->Name.GetTCHAR(Buffer);
+				FGpuProfilerTrace::EndBreadcrumb(Queue.Value, Event.GPUTimestampBOP, Name);
+
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)
 				{
@@ -1994,9 +2011,10 @@ namespace UE::RHI::GPUProfiler
 					}
 				}
 			#endif
+				FGpuProfilerTrace::Stats(Queue.Value, Event.NumDraws, Event.NumPrimitives);
 			}
 
-			void Wait(FResolvedWait const& ResolvedWait)
+			void Wait(FResolvedWait const& ResolvedWait, const FEvent::FWaitFence& WaitFence)
 			{
 				// Time the queue was idle between the last EndWork event, and the Wait command being submitted to the GPU driver.
 				uint64 Idle = ResolvedWait.CPUTimestamp > LastGPUCycles
@@ -2004,6 +2022,8 @@ namespace UE::RHI::GPUProfiler
 					: 0;
 
 				uint64 WaitStart = FMath::Max(ResolvedWait.CPUTimestamp, LastGPUCycles);
+
+				FGpuProfilerTrace::WaitFence(Queue.Value, ResolvedWait.GPUTimestampTOP, WaitFence.Queue.Value, WaitFence.Value);
 
 				// Time the queue spent waiting for the fence to signal on another queue.
 				uint64 Wait = ResolvedWait.GPUTimestampTOP > WaitStart
@@ -2137,6 +2157,8 @@ namespace UE::RHI::GPUProfiler
 
 		void InitializeQueues(TConstArrayView<FQueue> Queues) override
 		{
+			FGpuProfilerTrace::Initialize();
+
 			for (FQueue Queue : Queues)
 			{
 				TUniquePtr<FQueueState>& Ptr = QueueStates.FindOrAdd(Queue);
@@ -2149,6 +2171,12 @@ namespace UE::RHI::GPUProfiler
 
 		bool ProcessQueue(FQueueState& QueueState, FIterator& Iterator)
 		{
+			if (FGpuProfilerTrace::IsAvailable() && !QueueState.bWasTraced)
+			{
+				FGpuProfilerTrace::InitializeQueue(QueueState.Queue.Value, QueueState.Queue.GetTypeString());
+				QueueState.bWasTraced = true;
+			}
+
 			while (FEvent const* Event = Iterator.Peek())
 			{
 				switch (Event->GetType())
@@ -2204,6 +2232,7 @@ namespace UE::RHI::GPUProfiler
 				case FEvent::EType::WaitFence:
 					{
 						check(!QueueState.bBusy);
+						const FEvent::FWaitFence& WaitFence= Event->Value.Get<FEvent::FWaitFence>();
 						TOptional<FResolvedWait> ResolvedWait = ResolveWait(QueueState, Event->Value.Get<FEvent::FWaitFence>());
 
 						if (!ResolvedWait.IsSet())
@@ -2212,7 +2241,7 @@ namespace UE::RHI::GPUProfiler
 							return false;
 						}
 
-						QueueState.Wait(*ResolvedWait);
+						QueueState.Wait(*ResolvedWait, WaitFence);
 					}
 					break;
 

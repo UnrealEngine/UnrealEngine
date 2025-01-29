@@ -15,6 +15,11 @@
 #endif
 #endif
 
+// Tracing for the new GPU Profiler
+#ifndef UE_TRACE_GPU_PROFILER_ENABLED
+	#define UE_TRACE_GPU_PROFILER_ENABLED UE_TRACE_ENABLED && RHI_NEW_GPU_PROFILER && !UE_BUILD_SHIPPING
+#endif
+
 #if GPUPROFILERTRACE_ENABLED
 
 #if RHI_NEW_GPU_PROFILER
@@ -60,3 +65,83 @@ struct FGpuProfilerTrace
 #define TRACE_GPUPROFILER_END_EVENT(...)                 UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_END_EVENT has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
 #define TRACE_GPUPROFILER_END_FRAME(...)                 UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_END_FRAME has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
 #define TRACE_GPUPROFILER_DEINITIALIZE(...)              UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_DEINITIALIZE has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+
+namespace UE::RHI::GPUProfiler
+{
+
+struct FGpuProfilerTrace
+{
+#if UE_TRACE_GPU_PROFILER_ENABLED
+
+	/**
+	 * Returns true if the Gpu channel is enabled.
+	 */
+	RHI_API static bool IsAvailable();
+
+	/**
+	 * Initialize Gpu Profiling Trace. Must only be called once.
+	 */
+	RHI_API static void Initialize();
+
+	/**
+	 * Trace an initialization event for a Gpu Queue.
+	 */
+	RHI_API static void InitializeQueue(uint32 QueueId, const TCHAR* Name);
+
+	/**
+	 * Trace a frame boundary for a Gpu Queue. 
+	 */
+	RHI_API static void FrameBoundary(uint32 QueueId, uint32 FrameId);
+
+	/**
+	 * Trace the start of a breadcrump on a Gpu Queue. 
+	 */
+	RHI_API static void BeginBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name);
+
+	/**
+	 * Trace the end of a breadcrump on a Gpu Queue. 
+	 */
+	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP, const TCHAR* Name);
+	
+	/**
+	 * Trace the start of a work event on a Gpu Queue. 
+	 */
+	RHI_API static void BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp);
+
+	/**
+	 * Trace the end of a work event on a Gpu Queue. 
+	 */
+	RHI_API static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP);
+
+	/**
+	 * Trace Gpu stats. 
+	 */
+	RHI_API static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives);
+
+	/**
+	 * Trace a signal fence event on a Gpu Queue. 
+	 */
+	RHI_API static void SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value);
+
+	/**
+	 * Trace a wait fence event on a Gpu Queue. 
+	 */
+	RHI_API static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value);
+
+#else
+	RHI_API static bool IsAvailable() { return false; }
+	RHI_API static void Initialize() {}
+	RHI_API static void InitializeQueue(uint32 QueueId, const TCHAR* Name) {}
+	RHI_API static void FrameBoundary(uint32 QueueId, uint32 FrameId) {}
+	RHI_API static void BeginBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name) {}
+	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP, const TCHAR* Name) {}
+	RHI_API static void BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp) {}
+	RHI_API static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP) {}
+	RHI_API static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives) {}
+	RHI_API static void SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value) {}
+	RHI_API static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value) {}
+#endif
+};
+
+}
+

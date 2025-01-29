@@ -23,6 +23,7 @@
 #include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
+#include "Insights/TimingProfiler/ViewModels/GpuFenceRelation.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::ThreadTiming"
@@ -279,6 +280,8 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 
 	TimingProfilerTimelineCount = 0;
 	LoadTimeProfilerTimelineCount = 0;
+
+	TimingView->OnSelectedEventChanged().AddSP(this, &FThreadTimingSharedState::OnTimingEventSelected);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -301,6 +304,8 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 
 	TimingProfilerTimelineCount = 0;
 	LoadTimeProfilerTimelineCount = 0;
+
+	TimingView->OnSelectedEventChanged().RemoveAll(this);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -843,6 +848,120 @@ void FThreadTimingSharedState::RemoveGpuWorkChildTracks()
 			Track->RemoveChildTrack(WorkTrack.ToSharedRef());
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::OnTimingEventSelected(TSharedPtr<const ITimingEvent> InSelectedEvent)
+{
+	if (TimingView)
+	{
+		TimingView->EditCurrentRelations().RemoveAll([](TUniquePtr<ITimingEventRelation>& Item)
+			{
+				return Item->Is<FGpuFenceRelation>();
+			});
+	}
+
+	if (!InSelectedEvent.IsValid())
+	{
+		return;
+	}
+
+	TSharedRef<const FBaseTimingTrack> BaseTrack = InSelectedEvent->GetTrack();
+
+	uint32 QueueId = 0;
+	if (BaseTrack->Is<FGpuQueueTimingTrack>())
+	{
+		const FGpuQueueTimingTrack& GpuQueueTrack = BaseTrack->As<const FGpuQueueTimingTrack>();
+		QueueId = GpuQueueTrack.GetThreadId();
+	}
+	else if (BaseTrack->Is<FGpuQueueWorkTimingTrack>())
+	{
+		const FGpuQueueWorkTimingTrack& GpuQueueWorkTrack = BaseTrack->As<const FGpuQueueWorkTimingTrack>();
+		QueueId = GpuQueueWorkTrack.GetThreadId();
+	}
+	else
+	{
+		return;
+	}
+
+	using namespace TraceServices;
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session);
+
+	if (TimingProfilerProvider == nullptr)
+	{
+		return;
+	}
+
+	auto AddFenceRelation = [this, TimingProfilerProvider](const FGpuSignalFence& SignalFence, const FGpuWaitFence& WaitFence, uint32 WaitFenceQueueId)
+	{
+		uint32 Index = 0;
+		uint32 SignalFenceQueueId = WaitFence.QueueToWaitForId;
+		bool Result = TimingProfilerProvider->GetGpuQueueTimelineIndex(SignalFenceQueueId, Index);
+		if (!Result)
+		{
+			return;
+		}
+
+		int32 SourceDepth = 0;
+		TimingProfilerProvider->ReadTimeline(Index, [SignalFence, &SourceDepth](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+		{
+			SourceDepth = FMath::Max(Timeline.GetDepthAt(SignalFence.Timestamp) - 1, 0);
+		});
+
+		Result = TimingProfilerProvider->GetGpuQueueTimelineIndex(WaitFenceQueueId, Index);
+		if (!Result)
+		{
+			return;
+		}
+
+		int32 TargetDepth = 0;
+		TimingProfilerProvider->ReadTimeline(Index, [WaitFence, &TargetDepth](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+		{
+			TargetDepth = FMath::Max(Timeline.GetDepthAt(WaitFence.Timestamp) - 1, 0);
+		});
+
+		TUniquePtr<ITimingEventRelation> RelationBase = MakeUnique<FGpuFenceRelation>(SignalFence.Timestamp, SignalFenceQueueId, WaitFence.Timestamp, WaitFenceQueueId);
+		FGpuFenceRelation& Relation = RelationBase->As<FGpuFenceRelation>();
+
+		Relation.SetSourceDepth(SourceDepth);
+		Relation.SetTargetDepth(TargetDepth);
+
+		TSharedPtr<FGpuQueueTimingTrack>* Track = GpuTracks.Find(SignalFenceQueueId);
+		if (Track == nullptr)
+		{
+			return;
+		}
+		Relation.SetSourceTrack(*Track);
+
+		Track = GpuTracks.Find(WaitFenceQueueId);
+		if (Track == nullptr)
+		{
+			return;
+		}
+		Relation.SetTargetTrack(*Track);
+
+		if (TimingView)
+		{
+			TimingView->AddRelation(RelationBase);
+		}
+	};
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+
+	TimingProfilerProvider->EnumerateResolvedGpuFences(QueueId, InSelectedEvent->GetStartTime(), InSelectedEvent->GetEndTime(), 
+		[AddFenceRelation, TimingProfilerProvider, QueueId](uint32 SignalFenceQueueId, const FGpuSignalFence& SignalFence, uint32 WaitFenceQueueId, const FGpuWaitFence& WaitFence)
+	{
+		AddFenceRelation(SignalFence, WaitFence, WaitFenceQueueId);
+		return EEnumerateResult::Continue;
+	});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

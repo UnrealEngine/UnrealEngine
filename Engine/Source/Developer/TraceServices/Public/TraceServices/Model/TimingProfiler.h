@@ -130,6 +130,19 @@ public:
 	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const { return TArrayView<const uint8>(); }
 };
 
+struct FGpuSignalFence
+{
+	double Timestamp = 0.0f;
+	uint64 Value = 0;
+};
+
+struct FGpuWaitFence
+{
+	double Timestamp = 0.0f;
+	uint64 Value = 0;
+	uint32 QueueToWaitForId = 0;
+};
+
 struct FGpuQueueInfo
 {
 	uint32 Id = 0;
@@ -141,11 +154,20 @@ struct FGpuQueueInfo
 	uint32 WorkTimelineIndex = ~0;
 };
 
+enum class EEnumerateResult
+{
+	Continue,
+	Stop,
+};
+
 class ITimingProfilerProvider
 	: public IProvider
 {
 public:
 	typedef ITimeline<FTimingProfilerEvent> Timeline;
+	typedef TFunctionRef<EEnumerateResult(const FGpuSignalFence&)> EnumerateGpuSignalFencesCallback;
+	typedef TFunctionRef<EEnumerateResult(const FGpuWaitFence&)> EnumerateGpuWaitFencesCallback;
+	typedef TFunctionRef<EEnumerateResult(uint32 /*SignalFenceQueueId*/, const FGpuSignalFence& /*SignalFence*/, uint32 /*WaitFenceQueueId*/, const FGpuWaitFence& /*WaitFence*/)> EnumerateResolvedGpuFencesCallback;
 
 	virtual ~ITimingProfilerProvider() = default;
 
@@ -153,6 +175,11 @@ public:
 	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const = 0;
 	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const = 0;
 	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const {}
+	virtual bool GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const { return false; };
+
+	virtual void EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const {}
+	virtual void EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const {}
+	virtual void EnumerateResolvedGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateResolvedGpuFencesCallback Callback) const {}
 
 	virtual bool ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline&)> Callback) const = 0;
 	virtual uint32 GetTimelineCount() const = 0;
@@ -264,6 +291,22 @@ public:
 	* @param QueueId	The GPU queue for which the events are for.
 	*/
 	virtual void AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name) {}
+
+	/*
+	* Adds a new GPU signal fence to a queue.
+	*
+	* @param QueueId		The GPU queue that issues the signal.
+	* @param SignalFence	The signal fence.
+	*/
+	virtual void AddGpuSignalFence(uint32 QueueId, const FGpuSignalFence& SignalFence) {};
+
+	/*
+	* Adds a new GPU wait fence to a queue.
+	*
+	* @param QueueId		The GPU queue that waits.
+	* @param WaitFence		The wait fence.
+	*/
+	virtual void AddGpuWaitFence(uint32 QueueId, const FGpuWaitFence& WaitFence) {};
 
 	/*
 	* Gets an object to receive ordered timeline events for a CPU thread.

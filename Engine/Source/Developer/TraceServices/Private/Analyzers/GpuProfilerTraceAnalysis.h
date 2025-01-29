@@ -26,6 +26,8 @@ private:
 		RouteId_EventBeginWork,
 		RouteId_EventEndWork,
 		RouteId_EventStats,
+		RouteId_SignalFence,
+		RouteId_WaitFence,
 
 		// The Old GPU Profiler
 		RouteId_EventSpec,
