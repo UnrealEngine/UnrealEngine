@@ -409,6 +409,8 @@ namespace Chaos
 			const FCollisionDetectorSettings& Settings,
 			IResimCacheBase* ResimCache)
 		{
+			SCOPE_CYCLE_COUNTER(STAT_Collisions_BroadPhase);
+			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, DetectCollisions_BroadPhase);
 
 			if (!ensure(SpatialAcceleration))
 			{
@@ -446,11 +448,7 @@ namespace Chaos
 					check(false);  //question: do we want to support a dynamic dispatch version?
 				}
 			}
-
 			{
-				SCOPE_CYCLE_COUNTER(STAT_Collisions_MidPhase);
-				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, DetectCollisions_AssignMidPhases);
-
 				FChaosVDContextWrapper CVDContext;
 				CVD_GET_WRAPPED_CURRENT_CONTEXT(CVDContext);
 
@@ -485,9 +483,6 @@ namespace Chaos
 		*/
 		void ProduceCollisions(FReal Dt)
 		{
-			SCOPE_CYCLE_COUNTER(STAT_Collisions_NarrowPhase);
-			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, DetectCollisions_MidPhase);
-
 			FChaosVDContextWrapper CVDContext;
 			CVD_GET_WRAPPED_CURRENT_CONTEXT(CVDContext);
 
@@ -516,7 +511,6 @@ namespace Chaos
 
 		void GatherConstraints(bool bIsDeterministic)
 		{
-			SCOPE_CYCLE_COUNTER(STAT_Collisions_NarrowPhase);
 			if (bIsDeterministic)
 			{
 				FGraphEventArray ProcessSorting;
@@ -957,6 +951,7 @@ namespace Chaos
 		int32 NumMidPhases;
 
 		FGraphEventArray PendingTasks;
+		// Contexts indexes in which there are constraints
 		TArray<int32> ContextsWithConstraints;
 
 		template<bool bOnlyRigid, typename THandle, typename LambdaHandle, typename SpatialAccelerationType>

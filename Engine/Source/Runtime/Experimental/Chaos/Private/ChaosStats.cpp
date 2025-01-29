@@ -112,7 +112,7 @@ DEFINE_STAT(STAT_ForceUpdateField_LinearImpulse);
 DEFINE_STAT(STAT_Collisions_Detect);
 DEFINE_STAT(STAT_Collisions_ParticlePairBroadPhase);
 DEFINE_STAT(STAT_Collisions_SpatialBroadPhase);
-DEFINE_STAT(STAT_Collisions_MidPhase);
+DEFINE_STAT(STAT_Collisions_BroadPhase);
 DEFINE_STAT(STAT_Collisions_AssignMidPhases);
 DEFINE_STAT(STAT_Collisions_NarrowPhase);
 DEFINE_STAT(STAT_Collisions_GenerateCollisions);

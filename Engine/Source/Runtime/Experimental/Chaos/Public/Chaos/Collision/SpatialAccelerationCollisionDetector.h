@@ -45,9 +45,12 @@ namespace Chaos
 			}
 
 			// Run collision detection on the output of the broadphase
-			BroadPhase.ProduceCollisions(Dt);
-
-			BroadPhase.GatherConstraints(GetCollisionContainer().GetIsDeterministic());
+			{
+				SCOPE_CYCLE_COUNTER(STAT_Collisions_NarrowPhase);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, DetectCollisions_NarrowPhase);
+				BroadPhase.ProduceCollisions(Dt);
+				BroadPhase.GatherConstraints(GetCollisionContainer().GetIsDeterministic());
+			}
 			GetCollisionContainer().EndDetectCollisions();
 
 			// If we have a resim cache restore and save contacts
