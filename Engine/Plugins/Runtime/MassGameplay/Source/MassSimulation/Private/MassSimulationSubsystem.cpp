@@ -3,7 +3,6 @@
 #include "MassSimulationSubsystem.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
-#include "MassExecutor.h"
 #include "MassSimulationSettings.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassEntitySettings.h"
@@ -41,23 +40,7 @@ UMassSimulationSubsystem::UMassSimulationSubsystem(const FObjectInitializer&)
 
 void UMassSimulationSubsystem::BeginDestroy()
 {
-#if WITH_EDITOR
-	if (PieBeginEventHandle.IsValid())
-	{
-		FEditorDelegates::BeginPIE.Remove(PieBeginEventHandle);
-	}
-	if (PieEndedEventHandle.IsValid())
-	{
-		FEditorDelegates::PrePIEEnded.Remove(PieEndedEventHandle);
-	}
-	if (MassEntitySettingsChangeHandle.IsValid())
-	{
-		if (UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>())
-		{
-			Settings->GetOnSettingsChange().Remove(MassEntitySettingsChangeHandle);
-		}
-	}
-#endif //  WITH_EDITOR
+	ReleaseEventHandles();
 
 	if (bSimulationStarted)
 	{
@@ -108,6 +91,8 @@ void UMassSimulationSubsystem::Deinitialize()
 
 	PhaseManager->Deinitialize();
 	EntityManager.Reset();
+
+	ReleaseEventHandles();
 
 	Super::Deinitialize();
 }
@@ -286,3 +271,27 @@ void UMassSimulationSubsystem::OnMassEntitySettingsChange(const FPropertyChanged
 	RebuildTickPipeline();
 }
 #endif // WITH_EDITOR
+
+void UMassSimulationSubsystem::ReleaseEventHandles()
+{
+#if WITH_EDITOR
+	if (PieBeginEventHandle.IsValid())
+	{
+		FEditorDelegates::BeginPIE.Remove(PieBeginEventHandle);
+		PieBeginEventHandle.Reset();
+	}
+	if (PieEndedEventHandle.IsValid())
+	{
+		FEditorDelegates::PrePIEEnded.Remove(PieEndedEventHandle);
+		PieEndedEventHandle.Reset();
+	}
+	if (MassEntitySettingsChangeHandle.IsValid())
+	{
+		if (UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>())
+		{
+			Settings->GetOnSettingsChange().Remove(MassEntitySettingsChangeHandle);
+		}
+		MassEntitySettingsChangeHandle.Reset();
+	}
+#endif // WITH_EDITOR
+}
