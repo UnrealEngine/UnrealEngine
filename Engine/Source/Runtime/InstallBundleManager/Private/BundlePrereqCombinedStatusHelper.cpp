@@ -303,6 +303,7 @@ void FInstallBundleCombinedProgressTracker::UpdateCombinedProgress()
 	float AllBundleInstallOnlyProgressPercent = 0.f;
 	int32 InstalledBundlesCount = 0;
 	int32 TotalBundlesCount = 0;
+	CurrentCombinedProgress.Stats.Empty();
 	
 	ensureAlwaysMsgf((CachedBundleWeights.Num() >= BundleStatusCache.Num()), TEXT("Missing Cache Entries for BundleWeights!Any missing bundles will have 0 for their progress!"));
 	
@@ -319,6 +320,8 @@ void FInstallBundleCombinedProgressTracker::UpdateCombinedProgress()
 				InstalledBundlesCount++;
 			}
 			TotalBundlesCount++;
+
+			CurrentCombinedProgress.Stats.Append(BundleStatusPair.Value.Stats);
 		}
 	}
 

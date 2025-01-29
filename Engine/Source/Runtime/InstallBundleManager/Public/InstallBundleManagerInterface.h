@@ -38,6 +38,8 @@ struct FInstallBundleProgress
 	float BackgroundDownload_Percent = 0;
 	float InstallOnly_Percent = 0;
 	float Install_Percent = 0; // Download and Install progress combined
+	
+	TArray<FBuildInstallerStat> Stats; // Used for additional information about the install
 
 	float Finishing_Percent = 0;
 };

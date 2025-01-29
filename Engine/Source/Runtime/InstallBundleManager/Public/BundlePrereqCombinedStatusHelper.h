@@ -45,6 +45,7 @@ public:
 		float ProgressPercent = 0.0f; // Download and Install progress combined
 		int32 InstalledBundlesCount = 0;
 		int32 TotalBundlesCount = 0;
+		TArray<FBuildInstallerStat> Stats; // Used for additional information about the installs
 		ECombinedBundleStatus CombinedStatus = ECombinedBundleStatus::Unknown;
 		EInstallBundlePauseFlags CombinedPauseFlags = EInstallBundlePauseFlags::None;
 		bool bIsPaused = false;

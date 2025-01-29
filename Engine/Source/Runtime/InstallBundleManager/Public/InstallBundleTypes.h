@@ -14,6 +14,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/EnumRange.h"
+#include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
 
 #if !defined(WITH_PLATFORM_INSTALL_BUNDLE_SOURCE)
@@ -412,6 +413,14 @@ struct FInstallBundleSourceReleaseContentResultInfo
 	bool bContentWasRemoved = false;
 };
 
+// Useful to store any kind of information about the build installer
+struct FBuildInstallerStat
+{
+	FName BundleName; // To known which Bundle this stat was for even after all the stats are aggregated
+	FName StatName;
+	TVariant<bool, int32, int64, float, double, FString> StatValue;
+};
+
 struct FInstallBundleSourceProgress
 {
 	FName BundleName;
@@ -419,6 +428,8 @@ struct FInstallBundleSourceProgress
 	float BackgroundDownload_Percent = 0;
 	float InstallOnly_Percent = -1; // -1 means the value is not valid and Install_Percent should be used instead
 	float Install_Percent = 0; // Download and Install progress combined
+	
+	TArray<FBuildInstallerStat> Stats; // Used for additional information about the install
 };
 
 struct FInstallBundleSourcePauseInfo

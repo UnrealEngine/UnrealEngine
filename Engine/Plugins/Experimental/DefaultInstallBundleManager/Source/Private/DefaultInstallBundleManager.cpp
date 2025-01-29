@@ -4128,6 +4128,12 @@ TOptional<FInstallBundleProgress> FDefaultInstallBundleManager::GetBundleProgres
 
 	EContentRequestState State = Request->Steps[Request->iStep];
 
+	// Combine bundle installer stats
+	for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
+	{
+		CombinedStatus->Stats.Append(Pair.Value->GetBundleUpdateStats(BundleName));
+	}
+
 	if (State == EContentRequestState::UpdatingBundleSources && Request->Result == EInstallBundleResult::OK)
 	{
 		// Update cached status
