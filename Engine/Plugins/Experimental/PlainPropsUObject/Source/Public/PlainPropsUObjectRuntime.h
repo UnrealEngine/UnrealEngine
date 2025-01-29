@@ -25,16 +25,16 @@ class FDefaultStructs final : public IDefaultStructs
 {
 public:
 	~FDefaultStructs();
-	void									Bind(FStructSchemaId Id, const UScriptStruct* Struct);
-	void									BindZeroes(FStructSchemaId Id, SIZE_T Size, uint32 Alignment);
-	void									BindStatic(FStructSchemaId Id, const void* Struct);
-	void									Drop(FStructSchemaId Id);
-	virtual const void*						Get(FStructSchemaId Id) override;
+	void									Bind(FStructId Id, const UScriptStruct* Struct);
+	void									BindZeroes(FStructId Id, SIZE_T Size, uint32 Alignment);
+	void									BindStatic(FStructId Id, const void* Struct);
+	void									Drop(FStructId Id);
+	virtual const void*						Get(FStructId Id) override;
 
 private:
 	FMutableMemoryView						Zeroes;
 	TBitArray<>								Instanced;
-	TMap<FStructSchemaId, FDefaultInstance>	Instances;
+	TMap<FStructId, FDefaultInstance>		Instances;
 #if DO_CHECK
 	TBitArray<>								Bound;
 #endif
@@ -95,24 +95,24 @@ struct FCommonStructIds
 {
 	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FName>& Names);
 	
-	FStructSchemaId				Name;
-	FStructSchemaId				Text;
-	FStructSchemaId				Guid;
-	FStructSchemaId				FieldPath;
-	FStructSchemaId				SoftObjectPath;
-	FStructSchemaId				ClassPtr;
-	FStructSchemaId				ObjectPtr;
-	FStructSchemaId				WeakObjectPtr;
-	FStructSchemaId				LazyObjectPtr;
-	FStructSchemaId				SoftObjectPtr;
-	FStructSchemaId				ScriptInterface;
-	FStructSchemaId				Delegate;
-	FStructSchemaId				MulticastDelegate;
-	FStructSchemaId				MulticastInlineDelegate;
-	FStructSchemaId				MulticastSparseDelegate;
-	FStructSchemaId				VerseFunction;
-	FStructSchemaId				DynamicallyTypedValue;
-	FStructSchemaId				ReferencePropertyValue;
+	FStructId					Name;
+	FStructId					Text;
+	FStructId					Guid;
+	FStructId					FieldPath;
+	FStructId					SoftObjectPath;
+	FStructId					ClassPtr;
+	FStructId					ObjectPtr;
+	FStructId					WeakObjectPtr;
+	FStructId					LazyObjectPtr;
+	FStructId					SoftObjectPtr;
+	FStructId					ScriptInterface;
+	FStructId					Delegate;
+	FStructId					MulticastDelegate;
+	FStructId					MulticastInlineDelegate;
+	FStructId					MulticastSparseDelegate;
+	FStructId					VerseFunction;
+	FStructId					DynamicallyTypedValue;
+	FStructId					ReferencePropertyValue;
 };
 
 struct FCommonMemberIds
@@ -156,8 +156,8 @@ struct FRuntimeIds
 	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GUE.Names.NameMember(FName(Name)); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)		{ return GUE.Names.NameType(FName(Name)); }
 	static FFlatScopeId			IndexScope(FAnsiStringView Name)		{ return GUE.Names.NameScope(FName(Name)); }
-	static FEnumSchemaId		IndexEnum(FType Type)					{ return GUE.Names.IndexEnum(Type); }
-	static FStructSchemaId		IndexStruct(FType Type)					{ return GUE.Names.IndexStruct(Type); }
+	static FEnumId				IndexEnum(FType Type)					{ return GUE.Names.IndexEnum(Type); }
+	static FStructId			IndexStruct(FType Type)					{ return GUE.Names.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }
 };
 
@@ -269,9 +269,9 @@ template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FRefer
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 
 // Temporary way to tie certain types to /Script/Core scope
-template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
-template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
-template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
-template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()	{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()		{ return UE::GUE.Scopes.Core; }
 
 }

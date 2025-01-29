@@ -504,8 +504,8 @@ struct FTransformBinding : ICustomBinding
 	using Type = FTransform;
 	enum class EMember : uint8 { Translate, Rotate, Scale };
 	const FMemberId MemberIds[3];
-	const FStructSchemaId VectorId;
-	const FStructSchemaId QuatId;
+	const FStructId VectorId;
+	const FStructId QuatId;
 
 	template<class Ids>
 	FTransformBinding(TCustomInit<Ids>)

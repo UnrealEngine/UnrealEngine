@@ -57,8 +57,8 @@ public:
 	FType								MakeLeafParameter(FUnpackedLeafType Leaf)			{ return { NoId, FTypenameId(Leaves[uint8(Leaf.Type)][uint8(Leaf.Width)]) }; }
 	FType								MakeRangeParameter(ERangeSizeType SizeType)			{ return { NoId, FTypenameId(Ranges[uint8(SizeType)]) }; }
 
-	PLAINPROPS_API FEnumSchemaId		IndexEnum(FType Type);
-	PLAINPROPS_API FStructSchemaId		IndexStruct(FType Type);
+	PLAINPROPS_API FEnumId				IndexEnum(FType Type);
+	PLAINPROPS_API FStructId			IndexStruct(FType Type);
 	
 	virtual uint32						NumNestedScopes() const override final				{ return IntCastChecked<uint32>(NestedScopes.Num()); }
 	virtual uint32						NumParametricTypes() const override final			{ return IntCastChecked<uint32>(ParametricTypes.Num()); }
@@ -67,8 +67,8 @@ public:
 	
 	virtual FNestedScope				Resolve(FNestedScopeId Id) const override final		{ return NestedScopes.Resolve(Id); }
 	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const override final	{ return ParametricTypes.Resolve(Id); }
-	PLAINPROPS_API virtual FType		Resolve(FEnumSchemaId Id) const override final;
-	PLAINPROPS_API virtual FType		Resolve(FStructSchemaId Id) const override final;
+	PLAINPROPS_API virtual FType		Resolve(FEnumId Id) const override final;
+	PLAINPROPS_API virtual FType		Resolve(FStructId Id) const override final;
 	
 	const FNestedScopeIndexer&			GetNestedScopes() const								{ return NestedScopes; }
 	const FParametricTypeIndexer&		GetParametricTypes() const							{ return ParametricTypes; }
@@ -93,6 +93,8 @@ template<class NameT>
 class TIdIndexer : public FIdIndexerBase
 {
 public:
+	using FIdIndexerBase::AppendString;
+
 	TIdIndexer() { InitParameterNames(); }
 
 	template<typename T> FNameId				MakeName(T&& Name)						{ return { static_cast<uint32>(Names.Add(NameT(Name)).AsInteger()) }; }
@@ -110,7 +112,7 @@ public:
 protected:
 	TSet<NameT>									Names;
 
-	virtual void								AppendString(FUtf8StringBuilderBase& Out, FNameId Id) const override final
+	virtual void								AppendString(FUtf8Builder& Out, FNameId Id) const override final
 	{
 		PlainProps::AppendString(Out, ResolveName(Id));
 	}

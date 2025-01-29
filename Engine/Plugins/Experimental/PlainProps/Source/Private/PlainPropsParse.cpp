@@ -35,15 +35,15 @@ auto Print(FToken Token)
 	return WriteToString<64>(FStringView(StringCast<TCHAR>(Token.Str, Token.Len)));
 }
 
-inline const FParsedStructSchema& ResolveStructSchema(const FParsedSchemas& Schemas, FStructSchemaId Id)
+inline const FParsedStructSchema& ResolveStructSchema(const FParsedSchemas& Schemas, FStructId Id)
 {
-	check(Id.Idx < IntCastChecked<uint32>(Schemas.Structs.Num()));
+	check(Id.Idx < static_cast<uint32>(Schemas.Structs.Num()));
 	return Schemas.Structs[Id.Idx];
 }
 
-inline const FParsedEnumSchema& ResolveEnumSchema(const FParsedSchemas& Schemas, FEnumSchemaId Id)
+inline const FParsedEnumSchema& ResolveEnumSchema(const FParsedSchemas& Schemas, FEnumId Id)
 {
-	check(Id.Idx < IntCastChecked<uint32>(Schemas.Enums.Num()));
+	check(Id.Idx < static_cast<uint32>(Schemas.Enums.Num()));
 	return Schemas.Enums[Id.Idx];
 }
 
@@ -540,7 +540,7 @@ public:
 		FDeclarations& InTypes,
 		FParsedSchemas& InSchemas);
 
-	FBuiltStruct* ParseMembers(FStructSchemaId SchemaId);
+	FBuiltStruct* ParseMembers(FStructId SchemaId);
 
 private:
 	FDebugIds GetDebug() const { return FDebugIds(Names); }
@@ -552,9 +552,9 @@ private:
 	bool ParseRange();
 
 	bool AdvanceToNextMember();
-	bool ParseDynamicStructType(FOptionalStructSchemaId& Out);
+	FStructId ParseDynamicStructType();
 
-	[[nodiscard]] FBuiltStruct* BuildAndReset(FStructSchemaId Schema);
+	[[nodiscard]] FBuiltStruct* BuildAndReset(FStructId Schema);
 
 	[[nodiscard]] FTypedRange	ParseLeaves(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens);
 	[[nodiscard]] FTypedRange	ParseStructs(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens);
@@ -564,7 +564,7 @@ private:
 
 	[[nodiscard]] FBuiltStruct*	ParseMembersInternal(
 		FStructType StructType,
-		FStructSchemaId Schema,
+		FStructId Schema,
 		FScopedTokenReader InnerTokens);
 
 	[[nodiscard]] FTypedRange	ParseUnicodeLeafValueAsRange(
@@ -580,7 +580,7 @@ private:
 	FTextIndexer&							Names;
 	FDeclarations&							Types;
 	FParsedSchemas&							Schemas;
-	FOptionalStructSchemaId					UsedSuper;
+	FOptionalStructId						UsedSuper;
 	uint32									TokenIdx = 0;
 	uint32								 	MemberIdx = 0;
 	bool									HasSuper = false;
@@ -952,7 +952,7 @@ FParsedEnumSchema FEnumSchemaParser::DeclareEnumSchema(
 	TConstArrayView<uint64> ConstantValues)
 {
 	FType Type = MakeType(TypeTokens, Names);
-	FEnumSchemaId Id = Names.IndexEnum(Type);
+	FEnumId Id = Names.IndexEnum(Type);
 
 	TArray<FEnumerator, TInlineAllocator<64>> Enumerators;
 	Enumerators.Reserve(ConstantNames.Num());
@@ -1045,12 +1045,10 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 	TConstArrayView<FUtf8StringView> MemberTypes)
 {
 	const FType Type = MakeType(TypeTokens, Names);
-	const FStructSchemaId Id = Names.IndexStruct(Type);
-	const FOptionalStructSchemaId DeclaredSuper = ParsedSuper ?
-		Names.IndexStruct(MakeType(ParsedSuper.GetValue(), Names)) :
-		FOptionalStructSchemaId(NoId);
+	const FStructId Id = Names.IndexStruct(Type);
+	const FOptionalStructId DeclaredSuper = ParsedSuper ? ToOptional(Names.IndexStruct(MakeType(ParsedSuper.GetValue(), Names))) : NoId;
 
-	FOptionalStructSchemaId UsedSuper;
+	FOptionalStructId UsedSuper;
 
 	TArray<FMemberId, TInlineAllocator<64>> MemberIds;
 	TArray<FParsedMemberSchema> MemberSchemas;
@@ -1131,23 +1129,19 @@ bool FStructSchemaParser::ParseMemberSchema(FParsedMemberSchema& Out, FUtf8Strin
 	else if (TOptional<FTypeTokens> TypeTokens = TokenizeType(TypeOrLeaf))
 	{
 		FType Type = MakeType(TypeTokens.GetValue(), Names);
-		FOptionalEnumSchemaId Enum = Names.GetEnumId(Type);
+		FOptionalEnumId Enum = Names.GetEnumId(Type);
 		if (Enum)
 		{
 			// All Enum types have already been parsed and are known before parsing structs and members
 			const FParsedEnumSchema& EnumSchema = ResolveEnumSchema(Schemas, Enum.Get());
 			Out.Type = FMemberType(ELeafType::Enum, EnumSchema.Width);
-			Out.InnerSchema = Enum.Get();
+			Out.InnerSchema = FInnerId(Enum.Get());
 		}
 		else
 		{
 			// PP-TEXT: Index all Struct types in a pass before parsing struct members?
-			// FOptionalStructSchemaId Struct = Names.GetStructId(Type);
-			// check(Struct);
-			// Out.InnerSchema = Struct.Get();
-			Out.Type = FMemberType(FStructType{ EMemberKind::Struct});
-			FStructSchemaId Struct = Names.IndexStruct(Type);
-			Out.InnerSchema = Struct;
+			Out.Type = DefaultStructType;
+			Out.InnerSchema = FInnerId(Names.IndexStruct(Type));
 		}
 	}
 
@@ -1193,10 +1187,10 @@ FMemberParser::FMemberParser(
 {
 }
 
-FBuiltStruct* FMemberParser::ParseMembers(FStructSchemaId SchemaId)
+FBuiltStruct* FMemberParser::ParseMembers(FStructId Id)
 {
 	ParseAll();
-	return BuildAndReset(SchemaId);
+	return BuildAndReset(Id);
 }
 
 bool FMemberParser::PeekKind(EMemberKind& MemberKind) const
@@ -1250,7 +1244,7 @@ void AddMember(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
 }
 
 template<typename T>
-void AddEnum(FMemberBuilder& Members, FMemberId Id, FEnumSchemaId Enum, FUtf8StringView String)
+void AddEnum(FMemberBuilder& Members, FMemberId Id, FEnumId Enum, FUtf8StringView String)
 {
 	if (TOptional<T> Value = Parse<T>(String))
 	{
@@ -1288,7 +1282,7 @@ bool FMemberParser::ParseLeaf()
 	}
 
 	const FUnpackedLeafType Leaf = MemberSchema.Type.AsLeaf();
-	const FOptionalEnumSchemaId Enum = static_cast<FOptionalEnumSchemaId>(MemberSchema.InnerSchema);
+	const FOptionalEnumId Enum = ToOptionalEnum(MemberSchema.InnerSchema);
 
 	switch (Leaf.Type)
 	{
@@ -1355,7 +1349,7 @@ bool FMemberParser::ParseStruct()
 		FToken Token = MemberTokens.GrabToken(EToken::BeginStruct);
 		if (!UsedSuper)
 		{
-			verify(ParseDynamicStructType(UsedSuper));
+			UsedSuper = ParseDynamicStructType();
 		}
 
 		FBuiltStruct* Struct = ParseMembersInternal(
@@ -1379,14 +1373,10 @@ bool FMemberParser::ParseStruct()
 
 	FToken Token = MemberTokens.GrabToken(EToken::BeginStruct);
 
-	FOptionalStructSchemaId Schema = static_cast<FOptionalStructSchemaId>(MemberSchema.InnerSchema);
-	if (StructType.IsDynamic)
-	{
-		verify(ParseDynamicStructType(Schema));
-	}
+	FStructId Id = StructType.IsDynamic ? ParseDynamicStructType() : MemberSchema.InnerSchema.Get().AsStruct();
 
-	FBuiltStruct* Struct = ParseMembersInternal(StructType, Schema.Get(), { MemberTokens.GetTokens(), Token });
-	MemberBuilder.AddStruct(MemberId, Schema.Get(), Struct);
+	FBuiltStruct* Struct = ParseMembersInternal(StructType, Id, { MemberTokens.GetTokens(), Token });
+	MemberBuilder.AddStruct(MemberId, Id, Struct);
 
 	Token = MemberTokens.GrabToken(EToken::EndStruct);
 	return true;
@@ -1446,7 +1436,7 @@ bool FMemberParser::AdvanceToNextMember()
 	return false;
 }
 
-bool FMemberParser::ParseDynamicStructType(FOptionalStructSchemaId& Out)
+FStructId FMemberParser::ParseDynamicStructType()
 {
 	FToken Token = MemberTokens.GrabToken(EToken::LeafId);
 	check(Token.Value() == GLiterals.Dynamic);
@@ -1456,20 +1446,14 @@ bool FMemberParser::ParseDynamicStructType(FOptionalStructSchemaId& Out)
 	TOptional<FTypeTokens> TypeTokens = TokenizeType(StructName);
 	check(TypeTokens);
 	FType Type = MakeType(TypeTokens.GetValue(), Names);
-	FOptionalStructSchemaId Schema = Names.GetStructId(Type); 
-	if (Schema)
-	{
-		Out = Schema;
-		return true;
-	}
-	checkf(false, TEXT("Failed to parse dynamic struct schema '%s'"), *Print(Token));
-	return false;
+	FOptionalStructId Out = Names.GetStructId(Type);
+	checkf(Out, TEXT("Failed to parse dynamic struct schema '%s'"), *Print(Token));
+	return Out.Get();
 }
 
-FBuiltStruct* FMemberParser::BuildAndReset(FStructSchemaId Schema)
+FBuiltStruct* FMemberParser::BuildAndReset(FStructId Id)
 {
-	const FStructDeclaration& StructDeclaration = Types.Get(static_cast<FStructSchemaId>(Schema));
-	return MemberBuilder.BuildAndReset(Scratch, StructDeclaration, GetDebug());
+	return MemberBuilder.BuildAndReset(Scratch, Types.Get(Id), GetDebug());
 }
 
 template<Arithmetic T>
@@ -1493,7 +1477,7 @@ template<Arithmetic T>
 template<Arithmetic T>
 [[nodiscard]] static FTypedRange ParseEnumRange(
 	FScratchAllocator& Scratch,
-	FEnumSchemaId Enum,
+	FEnumId Enum,
 	ERangeSizeType MaxSize,
 	FScopedTokenReader& RangeTokens)
 {
@@ -1511,10 +1495,10 @@ template<Arithmetic T>
 
 FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens)
 {
-	const FOptionalEnumSchemaId Enum = static_cast<FOptionalEnumSchemaId>(RangeSchema.InnerSchema);
+	const FOptionalEnumId Enum = ToOptionalEnum(RangeSchema.InnerSchema);
 	const FMemberType InnermostType = RangeSchema.GetInnerRangeTypes().Last();
 	const FUnpackedLeafType Leaf = InnermostType.AsLeaf();
-	ERangeSizeType NumType = RangeSchema.Type.AsRange().MaxSize;
+	const ERangeSizeType NumType = RangeSchema.Type.AsRange().MaxSize;
 
 	FTypedRange TypedRange;
 	switch (Leaf.Type)
@@ -1585,7 +1569,7 @@ FTypedRange FMemberParser::ParseStructs(const FMemberSchema& RangeSchema, FScope
 	check(RangeSchema.InnerSchema || StructType.IsDynamic);
 
 	TArray<FBuiltStruct*, TInlineAllocator64<64>> Structs;
-	FOptionalStructSchemaId Schema = static_cast<FOptionalStructSchemaId>(RangeSchema.InnerSchema);
+	FOptionalStructId Schema = ToOptionalStruct(RangeSchema.InnerSchema);
 
 	if (StructType.IsDynamic)
 	{
@@ -1593,11 +1577,8 @@ FTypedRange FMemberParser::ParseStructs(const FMemberSchema& RangeSchema, FScope
 		while (RangeTokens.HasMore())
 		{
 			FToken Token = RangeTokens.GrabToken(EToken::BeginStruct);
-			FOptionalStructSchemaId DynamicSchema;
-			verify(ParseDynamicStructType(DynamicSchema));
-			
-			checkf(!Schema || Schema == DynamicSchema,
-				TEXT("Heterogeneous struct ranges have not been implemented yet"));
+			FStructId DynamicSchema = ParseDynamicStructType();
+			checkf(!Schema || Schema == DynamicSchema, TEXT("Heterogeneous struct ranges have not been implemented yet"));
 			Schema = DynamicSchema;
 
 			FBuiltStruct* Struct = ParseMembersInternal(
@@ -1704,7 +1685,7 @@ FTypedRange FMemberParser::ParseRangeInternal(const FMemberSchema& RangeSchema)
 
 FBuiltStruct* FMemberParser::ParseMembersInternal(
 	FStructType StructType,
-	FStructSchemaId Schema,
+	FStructId Schema,
 	FScopedTokenReader InnerTokens)
 {
 	const FParsedStructSchema& ParsedSchema = ResolveStructSchema(Schemas, Schema);
@@ -1849,7 +1830,7 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 		}
 
 		const FType Type = MakeType(TypeTokens.GetValue(), Names);
-		const FOptionalStructSchemaId StructId = Names.GetStructId(Type);
+		const FOptionalStructId StructId = Names.GetStructId(Type);
 
 		checkf(StructId, TEXT("Object struct schema '%s' not found"), *Print(Token));
 		const FParsedStructSchema& ParsedSchema = ResolveStructSchema(Schemas, StructId.Get());
@@ -1869,7 +1850,7 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 class FParseBindings : public IStructBindIds
 {
 public:
-	virtual FStructSchemaId GetDeclId(FStructSchemaId BindId) const override final
+	virtual FStructId GetDeclId(FStructId BindId) const override final
 	{
 		checkf(false, TEXT("All struct ids should be declared, nothing is bound with different names for text"));
 		return BindId;
@@ -1880,7 +1861,7 @@ void FBatchParser::Write(TArray64<uint8>& Out)
 {
 	FParseBindings Bindings;
 	FSchemasBuilder SchemaBuilders(Types, Names, Bindings, Scratch, ESchemaFormat::StableNames);
-	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : Objects)
+	for (const TPair<FStructId, FBuiltStruct*>& Object : Objects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
 	}

@@ -18,7 +18,7 @@ struct TStructSerializer
 	static constexpr EMemberKind Kind = EMemberKind::Struct;
 
 	template<class Ids>
-	TStructSerializer(TCustomInit<Ids> Init, TConstArrayView<FMemberId> Names, FDualStructSchemaId Dual = GetStructDualId<Ids, T>())
+	TStructSerializer(TCustomInit<Ids> Init, TConstArrayView<FMemberId> Names, FDualStructId Dual = GetStructDualId<Ids, T>())
 	: BindId(Dual.BindId)
 	{
 		Init.RegisterInnerStruct(Dual, Names);
@@ -26,7 +26,7 @@ struct TStructSerializer
 
 	FTypedValue SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
-		FMemberSchema Schema = { DefaultStructType, DefaultStructType, 0, BindId, nullptr};
+		FMemberSchema Schema = { DefaultStructType, DefaultStructType, 0, FInnerId(BindId), nullptr};
 		return { Schema, {.Struct = SaveItem(Value, Ctx)} };
 	}
 
@@ -59,10 +59,10 @@ struct TStructSerializer
 
 	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
 	{
-		return { FMemberType(MaxSize), DefaultStructType, 1, BindId, nullptr };
+		return { FMemberType(MaxSize), DefaultStructType, 1, FInnerId(BindId), nullptr };
 	}
 
-	const FStructSchemaId BindId;
+	const FStructId BindId;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -101,7 +101,7 @@ struct TRangeSerializer
 	static constexpr uint16			NumTypes = NumRanges + 1;
 
 	FRangeBinding const* const		Bindings = nullptr;
-	FOptionalSchemaId				InnermostSchema;
+	FOptionalInnerId				InnermostSchema;
 	FMemberBindTypeInitializer		BindTypes[NumTypes];
 	FMemberType						Types[NumTypes];
 
@@ -123,7 +123,7 @@ struct TRangeSerializer
 
 		if constexpr (!LeafType<InnermostType>)
 		{			
-			FDualStructSchemaId Id = {static_cast<FStructSchemaId>(InnermostSchema.Get()), GetStructDeclId<Ids, InnermostType>()};
+			FDualStructId Id = {InnermostSchema.Get().AsStruct(), GetStructDeclId<Ids, InnermostType>()};
 			Init.RegisterInnerStruct(Id, Names);
 		}
 	}
@@ -183,7 +183,7 @@ struct TLeafSerializer
 		LoadMember(Dst, Src);
 	}
 
-	static FTypedValue SaveLeaf(FMemberType Type, FOptionalSchemaId Id, T Value)
+	static FTypedValue SaveLeaf(FMemberType Type, FOptionalInnerId Id, T Value)
 	{
 		return { {Type, Type, 0, Id, nullptr}, {.Leaf = ValueCast(Value)} };
 	}
@@ -224,7 +224,7 @@ struct TEnumSerializer : TLeafSerializer<T>
 {
 	static constexpr FMemberType MemberType = ReflectEnum<T>.Pack();
 	
-	const FEnumSchemaId Id;
+	const FEnumId Id;
 
 	template<class Ids>
 	TEnumSerializer(TCustomInit<Ids>, TConstArrayView<FMemberId>)
@@ -240,7 +240,7 @@ struct TEnumSerializer : TLeafSerializer<T>
 
 	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
 	{
-		return { FMemberType(MaxSize), MemberType, 1, Id, nullptr };
+		return { FMemberType(MaxSize), MemberType, 1, FInnerId(Id), nullptr };
 	}
 };
 

@@ -64,22 +64,22 @@ struct FToken
 struct FParsedMemberSchema
 {
 	FMemberType						Type;
-	FOptionalSchemaId				InnerSchema;
+	FOptionalInnerId				InnerSchema;
 	TArray<FMemberType>				InnerRangeTypes;
 };
 
 struct FParsedStructSchema
 {
-	FStructSchemaId					Id;
-	FOptionalStructSchemaId			DeclaredSuper;
-	FOptionalStructSchemaId			UsedSuper;
+	FStructId						Id;
+	FOptionalStructId				DeclaredSuper;
+	FOptionalStructId				UsedSuper;
 	TConstArrayView<FMemberId>		MemberNames;	// FStructDeclaration.MemberOrder
 	TArray<FParsedMemberSchema>		MemberSchemas;	// Same size as declared member names
 };
 
 struct FParsedEnumSchema
 {
-	FEnumSchemaId					Id;
+	FEnumId							Id;
 	ELeafWidth						Width;
 	TConstArrayView<FEnumerator>	Enumerators;	// FEnumDeclaration.Enumerators
 };
@@ -97,22 +97,22 @@ struct FParsedSchemas
 class FTextIndexer : public TIdIndexer<FUtf8StringView>
 {
 public:
-	FOptionalStructSchemaId GetStructId(FType Type) const
+	FOptionalStructId GetStructId(FType Type) const
 	{
 		FSetElementId Id = Structs.FindId(Type);
 		if (Id.IsValidId())
 		{
-			return FStructSchemaId{ IntCastChecked<uint32>(Id.AsInteger()) };
+			return FStructId{ IntCastChecked<uint32>(Id.AsInteger()) };
 		}
 		return NoId;
 	}
 
-	FOptionalEnumSchemaId GetEnumId(FType Type) const
+	FOptionalEnumId GetEnumId(FType Type) const
 	{
 		FSetElementId Id = Enums.FindId(Type);
 		if (Id.IsValidId())
 		{
-			return FEnumSchemaId{ IntCastChecked<uint32>(Id.AsInteger()) };
+			return FEnumId{ IntCastChecked<uint32>(Id.AsInteger()) };
 		}
 		return NoId;
 	}
@@ -155,7 +155,7 @@ private:
 	FScratchAllocator&								Scratch;
 	FTextIndexer									Names;
 	FDeclarations									Types;
-	TArray<TTuple<FStructSchemaId, FBuiltStruct*>>	Objects;
+	TArray<TTuple<FStructId, FBuiltStruct*>>		Objects;
 	FParsedSchemas									Schemas;
 };
 

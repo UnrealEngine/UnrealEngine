@@ -47,9 +47,9 @@ struct FWriteIds
 	FConcreteTypenameId					Remap(FConcreteTypenameId Old) const	{ return { Remap(Old.Id) }; }	
 	FParametricTypeId					Remap(FParametricTypeId Old) const		{ return ParametricTypes[Old.Idx].Get(); }
 	FTypenameId							Remap(FTypenameId Old) const			{ return Old.IsConcrete() ? FTypenameId(Remap(Old.AsConcrete())) : FTypenameId(Remap(Old.AsParametric())); }
-	FType								Remap(FType Old) const				{ return { Remap(Old.Scope), Remap(Old.Name) }; }
-	FStructSchemaId						RemapStruct(FSchemaId Old) const;
-	FEnumSchemaId						RemapEnum(FSchemaId Old) const			{ return Enums[Old.Idx].Get(); }
+	FType								Remap(FType Old) const					{ return { Remap(Old.Scope), Remap(Old.Name) }; }
+	FStructSchemaId						RemapStruct(FStructId Old) const;
+	FEnumSchemaId						RemapEnum(FEnumId Old) const			{ return Enums[Old.Idx].Get(); }
 
 	template<typename T>
 	TOptionalId<T>						Remap(TOptionalId<T> Old) const			{ return Old ? ToOptional(Remap(Old.Get())) : Old; }
@@ -290,16 +290,15 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds,
 	check(HasStableNames() == (Format == ESchemaFormat::StableNames));
 }
 
-FStructSchemaId
-FWriteIds::RemapStruct(FSchemaId OldBindId) const
+FStructSchemaId FWriteIds::RemapStruct(FStructId OldBindId) const
 {
-	if (FOptionalStructSchemaId NewDeclId = Structs[OldBindId.Idx])
+	if (FOptionalStructSchemaId WriteDeclId = Structs[OldBindId.Idx])
 	{
-		return NewDeclId.Get();
+		return WriteDeclId.Get();
 	}
 
 	// Could optimize by caching Structs[OldBindId.Idx] here
-	FStructSchemaId OldDeclId = BindIds.GetDeclId(static_cast<FStructSchemaId>(OldBindId));
+	FStructId OldDeclId = BindIds.GetDeclId(OldBindId);
 	return Structs[OldDeclId.Idx].Get();
 }
 
@@ -328,17 +327,17 @@ static TArray<FMemberType> GetInnerRangeTypes(const FBuiltStructSchema& Struct)
 
 static FOptionalSchemaId GetStaticInnerSchema(const FMemberSchema& Schema, const FWriteIds& NewIds)
 {
-	if (FOptionalSchemaId InnerSchema = Schema.InnerSchema)
+	if (FOptionalInnerId InnerSchema = Schema.InnerSchema)
 	{
 		FMemberType InnermostType = Schema.GetInnermostType();
 		check(IsStructOrEnum(InnermostType));
 		if (InnermostType.IsLeaf())
 		{
-			return { NewIds.RemapEnum(InnerSchema.Get()) };
+			return { NewIds.RemapEnum(InnerSchema.Get().AsEnum()) };
 		}
 		else if (!InnermostType.AsStruct().IsDynamic)
 		{
-			return { NewIds.RemapStruct(InnerSchema.Get()) };
+			return { NewIds.RemapStruct(InnerSchema.Get().AsStruct()) };
 		}
 	}
 	return {};
@@ -373,7 +372,7 @@ static TArray<IdType> RemapIds(const FWriteIds& NewIds, const TArray<IdType>& Na
 	return Out;
 }
 
-static ESuper GetInheritance(FOptionalStructSchemaId Super, TConstArrayView<const FMemberSchema*> Members)
+static ESuper GetInheritance(FOptionalStructId Super, TConstArrayView<const FMemberSchema*> Members)
 {
 	if (Super)
 	{
@@ -382,7 +381,7 @@ static ESuper GetInheritance(FOptionalStructSchemaId Super, TConstArrayView<cons
 			return ESuper::Unused;
 		}
 
-		if (Super != static_cast<FOptionalStructSchemaId>(Members[0]->InnerSchema))
+		if (Super != ToOptionalStruct(Members[0]->InnerSchema))
 		{
 			return ESuper::Used;
 		}
@@ -638,7 +637,7 @@ public:
 	, Debug(InDebug)
 	{}
 
-	FStructSchemaId WriteMembers(FStructSchemaId BuiltId, const FBuiltStruct& Struct)
+	FStructSchemaId WriteMembers(FStructId BuiltId, const FBuiltStruct& Struct)
 	{
 		FStructSchemaId WriteId = NewIds.RemapStruct(BuiltId);
 		const FBuiltStructSchema& Schema = Schemas.Structs[WriteId.Idx];
@@ -703,15 +702,15 @@ private:
 	{
 		if (InnermostType.IsStruct() && InnermostType.AsStruct().IsDynamic)
 		{
-			FSchemaId NewId = NewIds.RemapStruct(Schema.InnerSchema.Get());
-			Bytes.Append(reinterpret_cast<uint8*>(&NewId.Idx), sizeof(NewId.Idx));
+			FSchemaId WriteId = NewIds.RemapStruct(Schema.InnerSchema.Get().AsStruct());
+			Bytes.Append(reinterpret_cast<uint8*>(&WriteId.Idx), sizeof(WriteId.Idx));
 		}
 
 		switch (Schema.Type.GetKind())
 		{
 		case EMemberKind::Leaf:		WriteLeaf(Schema.Type.AsLeaf(), Value.Leaf); break;
 		case EMemberKind::Range:	WriteRange(Schema.Type.AsRange().MaxSize, Schema.GetInnerRangeTypes(), Schema.InnerSchema, Value.Range); break;
-		case EMemberKind::Struct:	WriteStruct(Schema.Type.AsStruct(), static_cast<FStructSchemaId>(Schema.InnerSchema.Get()), *Value.Struct); break;
+		case EMemberKind::Struct:	WriteStruct(Schema.Type.AsStruct(), Schema.InnerSchema.Get().AsStruct(), *Value.Struct); break;
 		}
 	}
 
@@ -728,15 +727,15 @@ private:
 		}
 	}
 		
-	void WriteStruct(FStructType StructType, FStructSchemaId Schema, const FBuiltStruct& Struct)
+	void WriteStruct(FStructType StructType, FStructId Id, const FBuiltStruct& Struct)
 	{
 		Tmp.Reserve(1024);
-		FMemberWriter(Tmp, Schemas, NewIds, Debug).WriteMembers(Schema, Struct);
+		FMemberWriter(Tmp, Schemas, NewIds, Debug).WriteMembers(Id, Struct);
 		WriteSkippableSlice(Bytes, Tmp);
 		Tmp.Reset();
 	}
 
-	void WriteRange(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, FOptionalSchemaId InnermostSchema, const FBuiltRange* Range)
+	void WriteRange(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, FOptionalInnerId InnermostSchema, const FBuiltRange* Range)
 	{
 		check(Types.Num() > 0);
 		check((Types.Num() > 1) == (Types[0].GetKind() == EMemberKind::Range));
@@ -760,7 +759,7 @@ private:
 			{
 			case EMemberKind::Leaf:		WriteLeaves(Types[0].AsLeaf(), *Range);	break;
 			case EMemberKind::Range:	WriteRanges(Types[0].AsRange().MaxSize, Types.RightChop(1), InnermostSchema, Range->AsRanges()); break;
-			case EMemberKind::Struct:	WriteStructs(Types[0].AsStruct(), static_cast<FStructSchemaId>(InnermostSchema.Get()), Range->AsStructs()); break;
+			case EMemberKind::Struct:	WriteStructs(Types[0].AsStruct(), InnermostSchema.Get().AsStruct(), Range->AsStructs()); break;
 			}
 		}
 	}
@@ -798,13 +797,14 @@ private:
 		Tmp.Reset();
 	}
 
-	void WriteStructs(FStructType StructType, FStructSchemaId Schema, TConstArrayView64<const FBuiltStruct*> Structs)
+	void WriteStructs(FStructType StructType, FStructId BuiltId, TConstArrayView64<const FBuiltStruct*> Structs)
 	{
-		Bytes.Append(reinterpret_cast<uint8*>(&Schema.Idx), StructType.IsDynamic * sizeof(Schema.Idx));
-		WriteSkippableItems(Structs, [=](FMemberWriter& Out, const FBuiltStruct* Struct) { Out.WriteStruct(StructType, Schema, *Struct); });
+		FStructSchemaId WriteId = NewIds.RemapStruct(BuiltId);
+		Bytes.Append(reinterpret_cast<uint8*>(&WriteId.Idx), StructType.IsDynamic * sizeof(WriteId.Idx));
+		WriteSkippableItems(Structs, [=](FMemberWriter& Out, const FBuiltStruct* Struct) { Out.WriteStruct(StructType, BuiltId, *Struct); });
 	}
 	
-	void WriteRanges(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, FOptionalSchemaId InnermostSchema, TConstArrayView64<const FBuiltRange*> Ranges)
+	void WriteRanges(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, FOptionalInnerId InnermostSchema, TConstArrayView64<const FBuiltRange*> Ranges)
 	{	
 		WriteSkippableItems(Ranges, [=](FMemberWriter& Out, const FBuiltRange* Range) { Out.WriteRange(NumType, Types, InnermostSchema, Range); });
 	}
@@ -832,7 +832,7 @@ TConstArrayView<FNameId> FWriter::GetUsedNames() const
 	return NewIds->KeptNames;
 }
 
-FOptionalStructSchemaId FWriter::GetWriteId(FStructSchemaId BuiltId) const
+FOptionalStructSchemaId FWriter::GetWriteId(FStructId BuiltId) const
 {
 	return static_cast<FOptionalStructSchemaId>(NewIds->Structs[BuiltId.Idx]);
 }
@@ -842,7 +842,7 @@ void FWriter::WriteSchemas(TArray64<uint8>& Out) const
 	WriteSchemasImpl(Out, Schemas, *NewIds);
 }
 
-FStructSchemaId FWriter::WriteMembers(TArray64<uint8>& Out, FStructSchemaId BuiltId, const FBuiltStruct& Struct) const
+FStructSchemaId FWriter::WriteMembers(TArray64<uint8>& Out, FStructId BuiltId, const FBuiltStruct& Struct) const
 {
 	return FMemberWriter(Out, Schemas, *NewIds, Debug).WriteMembers(BuiltId, Struct);
 }

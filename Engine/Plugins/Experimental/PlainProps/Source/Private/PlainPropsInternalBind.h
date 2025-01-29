@@ -23,7 +23,7 @@ public:
 	FLeafMemberBinding			GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
 	FRangeMemberBinding			GrabRange();			// @pre PeekKind() == EMemberKind::Range
 	FStructMemberBinding		GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
-	FStructSchemaId				GrabSuper();			// @pre First grab and has declared super
+	FStructId					GrabSuper();			// @pre First grab and has declared super
 	void						SkipMember();
 
 protected: // for unit tests
@@ -37,31 +37,29 @@ protected: // for unit tests
 
 	uint64						GrabMemberOffset();
 	FMemberBindTypeRange		GrabInnerTypes();
-	FSchemaId					GrabInnerSchema();
-	FStructSchemaId				GrabStructSchema(FStructType Type);
-	FOptionalSchemaId			GrabRangeSchema(FMemberType InnermostType);
-	FEnumSchemaId				GrabEnumSchema()			{ return static_cast<FEnumSchemaId&&>(GrabInnerSchema()); }
+	FInnerId					GrabInnerSchema();
+	FStructId					GrabStructSchema(FStructType Type);
+	FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
+	FEnumId						GrabEnumSchema()		{ return GrabInnerSchema().AsEnum(); }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FMemberBinder
+struct FMemberBinderBase
 {
-	FMemberBinder(FSchemaBinding& InSchema)
+	FMemberBinderBase(FSchemaBinding& InSchema)
 	: Schema(InSchema)
 	, MemberIt(Schema.Members)
 	, RangeTypeIt(const_cast<FMemberBindType*>(Schema.GetInnerRangeTypes()))
 	, OffsetIt(const_cast<uint32*>(Schema.GetOffsets()))
-	, InnerSchemaIt(const_cast<FSchemaId*>(Schema.GetInnerSchemas()))
 	, RangeBindingIt(const_cast<FRangeBinding*>(Schema.GetRangeBindings()))
 	{}
 
-	~FMemberBinder()
+	~FMemberBinderBase()
 	{
 		check(MemberIt == Schema.GetInnerRangeTypes());
 		check(Align(RangeTypeIt, alignof(uint32)) == (const void*)Schema.GetOffsets());
 		check(OffsetIt == (const void*)Schema.GetInnerSchemas());
-		check(Align(InnerSchemaIt, alignof(FRangeBinding)) == (const void*)Schema.GetRangeBindings() || Schema.NumInnerRanges == 0);
 		check(Schema.NumInnerRanges == RangeBindingIt - Schema.GetRangeBindings());
 	}
 
@@ -85,16 +83,10 @@ struct FMemberBinder
 		RangeBindingIt += Ranges.Num();
 	}
 	
-	void AddInnerSchema(FSchemaId InnermostSchema)
-	{
-		*InnerSchemaIt++ = InnermostSchema;
-	}
-
 	FSchemaBinding& Schema;
 	FMemberBindType* MemberIt;
 	FMemberBindType* RangeTypeIt;
 	uint32* OffsetIt;
-	FSchemaId* InnerSchemaIt;
 	FRangeBinding* RangeBindingIt;
 };
 

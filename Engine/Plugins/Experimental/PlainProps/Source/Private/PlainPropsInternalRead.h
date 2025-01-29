@@ -50,6 +50,13 @@ inline FMemoryView GrabRangeValues(uint64 Num, FMemberType InnerType, /* in-out 
 	return ByteIt.GrabSlice(NumBytes);
 }
 
+inline FMemberType GetInnermostType(FRangeSchema Schema)
+{
+	FMemberType Inner = Schema.ItemType;
+	for (const FMemberType* It = Schema.NestedItemTypes; Inner.IsRange(); Inner = *It++) {}
+	return Inner;
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 template<class T>

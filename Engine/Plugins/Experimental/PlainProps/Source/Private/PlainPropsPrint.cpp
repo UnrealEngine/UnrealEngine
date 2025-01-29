@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsPrint.h"
+#include "PlainPropsBuild.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsIndex.h"
 #include "Containers/StringConv.h"
@@ -55,63 +56,87 @@ void FIdIndexerBase::InitParameterNames()
 
 ///////////////////////////////////////////////////////////////////////////////
 
-FUtf8StringView PrintMemberSchemaImpl(
-	FUtf8Builder& Out,
-	const FIds& Ids,
-	FMemberType Type,
-	FOptionalSchemaId InnerSchema = NoId,
-	TConstArrayView<FMemberType> InnerRangeTypes = {})
+static void PrintRangeType(FUtf8Builder& Out, FRangeType Type)
 {
-	FMemberType InnermostType = InnerRangeTypes.Num() > 0 ? InnerRangeTypes.Last() : Type;
-	check(!InnermostType.IsRange());
-	if (InnerSchema)
-	{
-		check(IsStructOrEnum(InnermostType));
-		if (InnermostType.IsLeaf())
-		{
-			check(IsEnum(InnermostType));
-			Ids.AppendString(Out, static_cast<FEnumSchemaId>(InnerSchema.Get()));
-		}
-		else
-		{
-			check(InnermostType.IsStruct());
-			Ids.AppendString(Out, static_cast<FStructSchemaId>(InnerSchema.Get()));
-		}
-	}
-	else if (InnermostType.IsLeaf())
-	{
-		check(!IsEnum(InnermostType));
-		Out.Append(ToString(InnermostType.AsLeaf()));
-	}
-	else if (InnermostType.IsStruct())
-	{
-		check(InnermostType.AsStruct().IsDynamic);
-		Out.Append(GLiterals.Dynamic);
-	}
-
-	if (Type.IsRange())
-	{
-		Out.AppendChar('(');
-		Out.Append(ToString(Type.AsRange().MaxSize));
-		Out.AppendChar(')');
-		for (FMemberType MemberType : InnerRangeTypes.LeftChop(1))
-		{
-			Out.AppendChar('(');
-			Out.Append(ToString(MemberType.AsRange().MaxSize));
-			Out.AppendChar(')');
-		}
-	}
-	return Out.ToView();
+	Out.AppendChar('(');
+	Out.Append(ToString(Type.MaxSize));
+	Out.AppendChar(')');
 }
 
-void PrintMemberSchema(
-	FUtf8Builder& Out,
-	const FIds& Ids, 
-	FMemberType Type,
-	FOptionalSchemaId InnerSchema,
-	TConstArrayView<FMemberType> InnerRangeTypes)
+inline void PrintStructFlags(FUtf8Builder& Out, FStructType StructType)
 {
-	PrintMemberSchemaImpl(Out, Ids, Type, InnerSchema, InnerRangeTypes);
+	if (StructType.IsDynamic)
+	{
+		Out.Append(GLiterals.Dynamic);
+	}
+}
+
+void PrintSchema(FUtf8Builder& Out, const FBatchIds& Ids, FStructType StructType, FStructSchemaId Id)
+{
+	PrintStructFlags(Out, StructType);
+	Ids.AppendString(Out, Id);
+}
+
+template<typename IdsType, typename OptionalStructId>
+void PrintSchema(FUtf8Builder& Out, const IdsType& Ids, FStructType StructType, OptionalStructId Id)
+{
+	PrintStructFlags(Out, StructType);
+	if (Id)
+	{
+		Ids.AppendString(Out, Id.Get());
+	}
+}
+
+template<typename IdsType, typename OptionalEnumId>
+void PrintSchema(FUtf8Builder& Out, const IdsType& Ids, FUnpackedLeafType Leaf, OptionalEnumId Id)
+{
+	if (Id)
+	{
+		Ids.AppendString(Out, Id.Get());
+	}
+	else
+	{
+		Out.Append(ToString(Leaf));
+	}	
+}
+
+template<typename IdsType, typename OptionalId>
+void PrintInnermostSchema(FUtf8Builder& Out, const IdsType& Ids, FMemberType InnermostType, OptionalId InnerSchema)
+{
+	if (InnermostType.IsStruct())
+	{
+		PrintSchema(Out, Ids, InnermostType.AsStruct(), ToOptionalStruct(InnerSchema));
+	}
+	else
+	{
+		PrintSchema(Out, Ids, InnermostType.AsLeaf(), ToOptionalEnum(InnerSchema));
+	}
+}
+
+static void PrintSchema(FUtf8Builder& Out, const FBatchIds& Ids, FRangeType Type, FRangeSchema Schema)
+{
+	PrintInnermostSchema(Out, Ids, GetInnermostType(Schema), Schema.InnermostSchema);
+
+	PrintRangeType(Out, Type);
+	FMemberType Inner = Schema.ItemType;
+	for (const FMemberType* It = Schema.NestedItemTypes; Inner.IsRange(); Inner = *It++)
+	{
+		PrintRangeType(Out, Inner.AsRange());
+	}
+}
+
+void PrintMemberSchema(FUtf8Builder& Out, const FIds& Ids, FMemberSchema Member)
+{
+	PrintInnermostSchema(Out, Ids, Member.GetInnermostType(), Member.InnerSchema);
+
+	if (Member.Type.IsRange())
+	{
+		PrintRangeType(Out, Member.Type.AsRange());
+		for (FMemberType Inner : Member.GetInnerRangeTypes())
+		{
+			PrintRangeType(Out, Inner.AsRange());
+		}
+	}	
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -128,6 +153,12 @@ struct FMemberSchemaView
 	FMemberType GetInnermostType() const
 	{
 		return InnerRangeTypes.Num() > 0 ? InnerRangeTypes.Last() : Type;
+	}
+
+	FRangeSchema AsRangeSchema() const
+	{
+		check(Type.IsRange());
+		return { InnerRangeTypes[0], Batch, InnerSchema, InnerRangeTypes.Num() > 1 ? &InnerRangeTypes[1] : nullptr };
 	}
 };
 
@@ -233,45 +264,53 @@ private:
 class FMemberPrinter
 {
 public:
-	FMemberPrinter(FYamlBuilder& InTextBuilder, const FIds& InIds)
+	FMemberPrinter(FYamlBuilder& InTextBuilder, const FBatchIds& InIds)
 	: TextBuilder(InTextBuilder)
 	, Ids(InIds)
 	{}
 
-	void PrintMembers(const FStructView& StructView);
+	void PrintMembers(FStructView StructView);
 
 private:
-	void PrintLeaf(FMemberId Id, const FLeafView& LeafView);
-	void PrintStruct(FOptionalMemberId Id, FStructType StructType, const FStructView& StructView);
-	void PrintRange(FMemberId Id, ERangeSizeType NumType, const FRangeView& RangeView);
+	void PrintLeaf(FMemberId Id, FLeafView LeafView);
+	void PrintStruct(FOptionalMemberId Id, FStructType StructType, FStructView StructView);
+	void PrintRange(FMemberId Id, FRangeType RangeType, const FRangeView& RangeView);
 
 	void PrintLeaves(FUnpackedLeafType Leaf, const FLeafRangeView& LeafRange);
 	void PrintStructs(FStructType StructType, const FStructRangeView& StructRange);
-	void PrintRanges(ERangeSizeType NumType, const FNestedRangeView& NestedRange);
+	void PrintRanges(FRangeType RangeType, const FNestedRangeView& NestedRange);
 
-	void PrintMembersInternal(FStructType StructType, const FStructView& StructView, const FStructSchema& Schema);
-	void PrintRangeInternal(ERangeSizeType NumType, const FRangeView& RangeView);
+	void PrintMembersInternal(FStructType StructType, FStructView StructView, const FStructSchema& Schema);
+	void PrintRangeInternal(FRangeType RangeType, const FRangeView& RangeView);
 
 	bool IsUnicodeString(const FRangeView& RangeView);
-	void PrintUnicodeLeafValue(const FLeafView& LeafView);
-	void PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, ERangeSizeType NumType, const FRangeView& RangeView);
+	void PrintUnicodeLeafValue(FLeafView LeafView);
+	void PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, FRangeType RangeType, const FRangeView& RangeView);
+	
+	template<typename MemberType, typename SchemaType>
+	void PrintSchemaComment(MemberType Type, SchemaType Schema)
+	{
+		if constexpr (PrintWithComments)
+		{
+			PrintSchema(/* out */ Tmp, Ids, Type, Schema);
+			TextBuilder.AddComment(Tmp);
+			Tmp.Reset();
+		}
+	}	
 
 	FYamlBuilder& TextBuilder;
-	const FIds& Ids;
+	const FBatchIds& Ids;
+	TUtf8StringBuilder<256> Tmp;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void PrintYamlBatch(
-	FUtf8Builder& Out,
-	const FIds& Ids,
-	FReadBatchId Batch,
-	TConstArrayView<FStructView> Objects)
+void PrintYamlBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FStructView> Objects)
 {
 	FYamlBuilder YamlBuilder(Out);
 	FBatchPrinter Printer(YamlBuilder, Ids);
 	YamlBuilder.BeginDocument();
-	Printer.PrintSchemas(Batch);
+	Printer.PrintSchemas();
 	Printer.PrintObjects(Objects);
 	YamlBuilder.EndDocument();
 }
@@ -557,32 +596,25 @@ void FYamlBuilder::AppendIdentifier(FUtf8StringView Id)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-
-FBatchPrinter::FBatchPrinter(FYamlBuilder& InTextBuilder, const FIds& InIds)
+FBatchPrinter::FBatchPrinter(FYamlBuilder& InTextBuilder, const FBatchIds& InIds)
 : TextBuilder(InTextBuilder)
 , Ids(InIds)
-{
-}
+{}
 
 FBatchPrinter::~FBatchPrinter()
 {}
 
-void FBatchPrinter::PrintSchemas(FReadBatchId Batch)
-{
-	PrintSchemas(GetReadSchemas(Batch), Batch);
-}
-
-void FBatchPrinter::PrintSchemas(const FSchemaBatch& Batch, FReadBatchId BatchId)
+void FBatchPrinter::PrintSchemas()
 {
 	TextBuilder.BeginRange(GLiterals.Structs);
-	for (const FStructSchema& Struct : GetStructSchemas(Batch))
+	for (const FStructSchema& Struct : GetStructSchemas(Ids.GetSchemas()))
 	{
-		PrintStructSchema(Struct, BatchId);
+		PrintStructSchema(Struct, Ids.GetBatchId());
 	}
 	TextBuilder.EndRange();
 
 	TextBuilder.BeginRange(GLiterals.Enums);
-	for (const FEnumSchema& EnumSchema : GetEnumSchemas(Batch))
+	for (const FEnumSchema& EnumSchema : GetEnumSchemas(Ids.GetSchemas()))
 	{
 		PrintEnumSchema(EnumSchema);
 	}
@@ -599,12 +631,14 @@ void FBatchPrinter::PrintObjects(TConstArrayView<FStructView> Objects)
 	TextBuilder.EndRange();
 }
 
-static FUtf8StringView PrintMemberSchema(
-	FUtf8Builder& Out,
-	const FIds& Ids,
-	const FMemberSchemaView& Schema)
+static void PrintMemberSchema(FUtf8Builder& Out, const FBatchIds& Ids, const FMemberSchemaView& Schema)
 {
-	return PrintMemberSchemaImpl(Out, Ids, Schema.Type, Schema.InnerSchema, Schema.InnerRangeTypes);
+	switch (Schema.Type.GetKind())
+	{
+	case EMemberKind::Leaf:		PrintSchema(Out, Ids, Schema.Type.AsLeaf(), ToOptionalEnum(Schema.InnerSchema)); break;
+	case EMemberKind::Range:	PrintSchema(Out, Ids, Schema.Type.AsRange(), Schema.AsRangeSchema()); break;
+	case EMemberKind::Struct:	PrintSchema(Out, Ids, Schema.Type.AsStruct(), ToOptionalStruct(Schema.InnerSchema)); break;
+	}
 }
 
 template <int32 BufferSize>
@@ -613,7 +647,7 @@ class FPrintId
 	TUtf8StringBuilder<BufferSize>		Buffer;
 public:
 	template <typename T>
-	FPrintId(const FIds& Ids, T Id)		{ Ids.AppendString(Buffer, Id); }
+	FPrintId(const FBatchIds& Ids, T Id) { Ids.AppendString(Buffer, Id); }
 	FUtf8StringView operator*() const	{ return Buffer.ToView(); }
 };
 
@@ -630,11 +664,16 @@ void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FReadBatchId 
 	}
 
 	TextBuilder.BeginRange(GLiterals.Members);
+	TUtf8StringBuilder<256> Buf;
 	while (Reader.HasMore())
 	{
-		TUtf8StringBuilder<256> Buf;
-		FOptionalMemberId MemberId = Reader.PeekName();
-		TextBuilder.AddLeaf(*FPrintId<128>(Ids, MemberId), PrintMemberSchema(Buf, Ids, Reader.GrabMember()));
+		Ids.AppendString(Buf, Reader.PeekName());
+		TextBuilder.AddLeafId(Buf);
+		Buf.Reset();
+
+		PrintMemberSchema(Buf, Ids, Reader.GrabMember());
+		TextBuilder.AddLeafValue(FUtf8StringView(Buf));
+		Buf.Reset();
 	}
 	TextBuilder.EndRange();
 
@@ -704,14 +743,14 @@ void FBatchPrinter::PrintEnumConstants(
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void FMemberPrinter::PrintMembers(const FStructView& StructView)
+void FMemberPrinter::PrintMembers(FStructView StructView)
 {
 	const FStructSchema& Schema = StructView.Schema.Resolve();
 	TextBuilder.BeginStruct(*FPrintId<128>(Ids, Schema.Type));
 	PrintMembersInternal({ EMemberKind::Struct }, StructView, Schema);
 }
 
-void FMemberPrinter::PrintLeaf(FMemberId Id, const FLeafView& LeafView)
+void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)
 {
 	TextBuilder.AddLeafId(*FPrintId<128>(Ids, Id));
 
@@ -766,30 +805,25 @@ void FMemberPrinter::PrintLeaf(FMemberId Id, const FLeafView& LeafView)
 		break;
 	}
 
-	if constexpr(PrintWithComments)
-	{
-		TUtf8StringBuilder<256> Buf;
-		PrintMemberSchemaImpl(Buf, Ids, FMemberType(LeafView.Leaf.Pack()), static_cast<FOptionalSchemaId>(LeafView.Enum));
-		TextBuilder.AddComment(Buf);
-	}
+	PrintSchemaComment(LeafView.Leaf, LeafView.Enum);
 }
 
-void FMemberPrinter::PrintStruct(FOptionalMemberId MemberId, FStructType StructType, const FStructView& StructView)
+void FMemberPrinter::PrintStruct(FOptionalMemberId MemberId, FStructType StructType, FStructView StructView)
 {
 	TextBuilder.BeginStruct(*FPrintId<128>(Ids, MemberId));
 	PrintMembersInternal(StructType, StructView, StructView.Schema.Resolve());
 }
 
-void FMemberPrinter::PrintRange(FMemberId Id, ERangeSizeType NumType, const FRangeView& RangeView)
+void FMemberPrinter::PrintRange(FMemberId Id, FRangeType RangeType, const FRangeView& RangeView)
 {
 	if (IsUnicodeString(RangeView))
 	{
-		PrintUnicodeRangeAsLeaf(Id, NumType, RangeView);
+		PrintUnicodeRangeAsLeaf(Id, RangeType, RangeView);
 	}
 	else
 	{
 		TextBuilder.BeginRange(*FPrintId<128>(Ids, Id));
-		PrintRangeInternal(NumType, RangeView);
+		PrintRangeInternal(RangeType, RangeView);
 	}
 }
 
@@ -856,34 +890,30 @@ void FMemberPrinter::PrintStructs(FStructType StructType, const FStructRangeView
 	}
 }
 
-void FMemberPrinter::PrintRanges(ERangeSizeType NumType, const FNestedRangeView& NestedRange)
+void FMemberPrinter::PrintRanges(FRangeType RangeType, const FNestedRangeView& NestedRange)
 {
 	for (FRangeView RangeView : NestedRange)
 	{
 		if (IsUnicodeString(RangeView))
 		{
-			PrintUnicodeRangeAsLeaf(NoId, NumType, RangeView);
+			PrintUnicodeRangeAsLeaf(NoId, RangeType, RangeView);
 		}
 		else
 		{
 			TextBuilder.BeginRange();
-			PrintRangeInternal(NumType, RangeView);
+			PrintRangeInternal(RangeType, RangeView);
 		}
 	}
 }
 
-void FMemberPrinter::PrintMembersInternal(FStructType StructType, const FStructView& StructView, const FStructSchema& Schema)
+void FMemberPrinter::PrintMembersInternal(FStructType StructType, FStructView StructView, const FStructSchema& Schema)
 {
 	FMemberReader It(Schema, StructView.Values, StructView.Schema.Batch);
 
 	const bool HasMembers = StructType.IsDynamic || It.HasMore();
-	if constexpr(PrintWithComments)
+	if (HasMembers)
 	{
-		if (HasMembers)
-		{
-			TUtf8StringBuilder<256> Buf;
-			TextBuilder.AddComment(PrintMemberSchemaImpl(Buf, Ids, FMemberType(StructType), StructView.Schema.Id));
-		}
+		PrintSchemaComment(StructType, StructView.Schema.Id);
 	}
 
 	if (StructType.IsDynamic)
@@ -903,53 +933,24 @@ void FMemberPrinter::PrintMembersInternal(FStructType StructType, const FStructV
 				PrintStruct(Id, Type.AsStruct(), It.GrabStruct());
 				break;
 			case EMemberKind::Range:
-				PrintRange(Id.Get(), Type.AsRange().MaxSize, It.GrabRange());
+				PrintRange(Id.Get(), Type.AsRange(), It.GrabRange());
 				break;
 		}
 	}
 	TextBuilder.EndStruct();
 
-	if constexpr(PrintWithComments)
+	if (!HasMembers)
 	{
-		if (!HasMembers)
-		{
-			TUtf8StringBuilder<256> Buf;
-			TextBuilder.AddComment(PrintMemberSchemaImpl(Buf, Ids, FMemberType(StructType), StructView.Schema.Id));
-		}
+		PrintSchemaComment(StructType, StructView.Schema.Id);
 	}
 }
 
-static TArray<FMemberType, TInlineAllocator<16>> GetInnerRangeTypes(const FRangeSchema& Schema)
-{
-	TArray<FMemberType, TInlineAllocator<16>> InnerRangeTypes;
-	InnerRangeTypes.Add(Schema.ItemType);
-	if (Schema.ItemType.IsRange())
-	{
-		const FMemberType* It = Schema.NestedItemTypes;
-		do { InnerRangeTypes.Add(*It); } while ((It++)->IsRange());
-	}
-	return InnerRangeTypes;
-}
-
-static void AddRangeSchemaComment(
-	FYamlBuilder& TextBuilder,
-	const FIds& Ids,
-	FMemberType Type,
-	const FRangeSchema& Schema)
-{
-	TUtf8StringBuilder<256> Comment;
-	TextBuilder.AddComment(PrintMemberSchemaImpl(Comment, Ids, Type, Schema.InnermostSchema, GetInnerRangeTypes(Schema)));
-}
-
-void FMemberPrinter::PrintRangeInternal(ERangeSizeType NumType, const FRangeView& RangeView)
+void FMemberPrinter::PrintRangeInternal(FRangeType RangeType, const FRangeView& RangeView)
 {
 	const FRangeSchema& Schema = RangeView.Schema;
-	if constexpr(PrintWithComments)
+	if (RangeView.Num() > 0)
 	{
-		if (RangeView.Num() > 0)
-		{
-			AddRangeSchemaComment(TextBuilder, Ids, FMemberType(NumType), Schema);
-		}
+		PrintSchemaComment(RangeType, Schema);
 	}
 
 	switch (Schema.ItemType.GetKind())
@@ -961,17 +962,14 @@ void FMemberPrinter::PrintRangeInternal(ERangeSizeType NumType, const FRangeView
 			PrintStructs(Schema.ItemType.AsStruct(), RangeView.AsStructs());
 			break;
 		case EMemberKind::Range:
-			PrintRanges(Schema.ItemType.AsRange().MaxSize, RangeView.AsRanges());
+			PrintRanges(Schema.ItemType.AsRange(), RangeView.AsRanges());
 			break;
 	}
 	TextBuilder.EndRange();
 
-	if constexpr(PrintWithComments)
+	if (RangeView.Num() == 0)
 	{
-		if (RangeView.Num() == 0)
-		{
-			AddRangeSchemaComment(TextBuilder, Ids, FMemberType(NumType), Schema);
-		}
+		PrintSchemaComment(RangeType, Schema);
 	}
 }
 
@@ -999,7 +997,7 @@ static void AddUnicodeLeaf(FYamlBuilder& TextBuilder, LeafCharType Char)
 	}
 }
 
-void FMemberPrinter::PrintUnicodeLeafValue(const FLeafView& LeafView)
+void FMemberPrinter::PrintUnicodeLeafValue(FLeafView LeafView)
 {
 	switch (LeafView.Leaf.Width)
 	{
@@ -1027,7 +1025,7 @@ static void AddUnicodeRangeLeaf(FYamlBuilder& TextBuilder, FOptionalMemberId Id,
 	}
 }
 
-void FMemberPrinter::PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, ERangeSizeType NumType, const FRangeView& RangeView)
+void FMemberPrinter::PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, FRangeType RangeType, const FRangeView& RangeView)
 {
 	check(IsUnicodeString(RangeView));
 
@@ -1046,21 +1044,18 @@ void FMemberPrinter::PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, ERangeSizeTyp
 		case ELeafWidth::B32:	AddUnicodeRangeLeaf<UTF32CHAR>(TextBuilder, Id, LeafRange.AsUtf32());	break;
 		case ELeafWidth::B64:	check(false);															break;
 	};
-
-	if constexpr(PrintWithComments)
-	{
-		AddRangeSchemaComment(TextBuilder, Ids, FMemberType(NumType), RangeView.Schema);
-	}
+	
+	PrintSchemaComment(FRangeType(RangeType), RangeView.Schema);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void FIds::AppendString(FUtf8Builder& Out, FMemberId Name) const
+void FIdsBase::AppendString(FUtf8Builder& Out, FMemberId Name) const
 {
 	AppendString(Out, Name.Id);
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const
+void FIdsBase::AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const
 {
 	if (Name)
 	{
@@ -1072,7 +1067,7 @@ void FIds::AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const
 	}
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FScopeId Scope) const
+void FIdsBase::AppendString(FUtf8Builder& Out, FScopeId Scope) const
 {
 	if (Scope.IsFlat())
 	{
@@ -1087,7 +1082,7 @@ void FIds::AppendString(FUtf8Builder& Out, FScopeId Scope) const
 	}
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
+void FIdsBase::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 {
 	if (Typename.IsConcrete())
 	{
@@ -1117,7 +1112,7 @@ void FIds::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 	}
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FType Type) const
+void FIdsBase::AppendString(FUtf8Builder& Out, FType Type) const
 {
 	if (Type.Scope)
 	{
@@ -1127,12 +1122,22 @@ void FIds::AppendString(FUtf8Builder& Out, FType Type) const
 	AppendString(Out, Type.Name);
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FEnumSchemaId Name) const
+void FIds::AppendString(FUtf8Builder& Out, FEnumId Name) const
 {
 	AppendString(Out, Resolve(Name));
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FStructSchemaId Name) const
+void FIds::AppendString(FUtf8Builder& Out, FStructId Name) const
+{
+	AppendString(Out, Resolve(Name));
+}
+
+void FBatchIds::AppendString(FUtf8Builder& Out, FEnumSchemaId Name) const
+{
+	AppendString(Out, Resolve(Name));
+}
+
+void FBatchIds::AppendString(FUtf8Builder& Out, FStructSchemaId Name) const
 {
 	AppendString(Out, Resolve(Name));
 }
@@ -1228,7 +1233,7 @@ FString FDebugIds::Print(FType Type) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
-FString FDebugIds::Print(FEnumSchemaId Name) const
+FString FDebugIds::Print(FEnumId Name) const
 {
 	TUtf8StringBuilder<128> Out;
 	if (Name.Idx < Ids.NumEnums())
@@ -1242,7 +1247,7 @@ FString FDebugIds::Print(FEnumSchemaId Name) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
-FString FDebugIds::Print(FStructSchemaId Name) const
+FString FDebugIds::Print(FStructId Name) const
 {
 	TUtf8StringBuilder<128> Out;
 	if (Name.Idx < Ids.NumStructs())
@@ -1258,7 +1263,7 @@ FString FDebugIds::Print(FStructSchemaId Name) const
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FIds& Ids)
+void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 {
 	check(Diff.Num());
 
@@ -1280,7 +1285,7 @@ void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FIds& Ids)
 		{
 			Ids.AppendString(Out, FTypenameId(Node.Meta.Range.GetBindName()));	
 		}
-		else if (FOptionalEnumSchemaId Enum = Node.Meta.Leaf)
+		else if (FOptionalEnumId Enum = Node.Meta.Leaf)
 		{
 			Ids.AppendString(Out, Ids.Resolve(Enum.Get()).Name);
 		}

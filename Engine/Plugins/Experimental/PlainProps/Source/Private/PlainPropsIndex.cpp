@@ -154,23 +154,23 @@ FType FIdIndexerBase::MakeAnonymousParametricType(TConstArrayView<FType> Params)
 	return { NoId, FTypenameId(MakeParametricTypeId(NoId, Params)) };
 }
 
-FEnumSchemaId FIdIndexerBase::IndexEnum(FType Type)
+FEnumId FIdIndexerBase::IndexEnum(FType Type)
 {
 	return { IntCastChecked<uint32>(Enums.Add(Type).AsInteger()) };
 }
 
-FStructSchemaId	FIdIndexerBase::IndexStruct(FType Type)
+FStructId FIdIndexerBase::IndexStruct(FType Type)
 {
 	return { IntCastChecked<uint32>(Structs.Add(Type).AsInteger()) };
 }
 
-FType FIdIndexerBase::Resolve(FEnumSchemaId Id) const
+FType FIdIndexerBase::Resolve(FEnumId Id) const
 {
 	check(Id.Idx < uint32(Enums.Num()));
 	return Enums.Get(FSetElementId::FromInteger(Id.Idx));
 }
 
-FType FIdIndexerBase::Resolve(FStructSchemaId Id) const
+FType FIdIndexerBase::Resolve(FStructId Id) const
 {
 	check(Id.Idx < uint32(Structs.Num()));
 	return Structs.Get(FSetElementId::FromInteger(Id.Idx));

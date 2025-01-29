@@ -9,9 +9,9 @@ namespace PlainProps
 
 union FDiffMetadata
 {
-	FOptionalEnumSchemaId	Leaf;
+	FOptionalEnumId			Leaf;
 	FRangeBinding			Range;
-	FStructSchemaId			Struct;
+	FStructId				Struct;
 };
 
 // Currently lacking range indices
@@ -34,6 +34,6 @@ struct FDiffContext
 	FDiffPath				Out;
 };
 
-[[nodiscard]] PLAINPROPS_API bool DiffStructs(FStructSchemaId BindId, const void* A, const void* B, FDiffContext& Ctx);
+[[nodiscard]] PLAINPROPS_API bool DiffStructs(FStructId BindId, const void* A, const void* B, FDiffContext& Ctx);
 
 } // namespace PlainProps

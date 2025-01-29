@@ -18,8 +18,8 @@ struct FStructSchemaBuilder;
 struct FBuiltStructSchema
 {
 	FType							Type;
-	FStructSchemaId					Id;
-	FOptionalStructSchemaId			Super;
+	FStructId						Id;
+	FOptionalStructId				Super;
 	bool							bDense = false;
 	TArray<FMemberId>				MemberNames;
 	TArray<const FMemberSchema*>	MemberSchemas;
@@ -28,7 +28,7 @@ struct FBuiltStructSchema
 struct FBuiltEnumSchema
 {
 	FType							Type;
-	FEnumSchemaId					Id;
+	FEnumId							Id;
 	EEnumMode						Mode = EEnumMode::Flat;
 	ELeafWidth						Width = ELeafWidth::B8;
 	TArray<FNameId>					Names;
@@ -51,9 +51,9 @@ public:
 	PLAINPROPS_API FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const FIds& InIds, const IStructBindIds& BindIds, FScratchAllocator& Scratch, ESchemaFormat InFormat);
 	PLAINPROPS_API ~FSchemasBuilder();
 
-	PLAINPROPS_API FEnumSchemaBuilder&			NoteEnum(FEnumSchemaId Id);
-	PLAINPROPS_API FStructSchemaBuilder&		NoteStruct(FStructSchemaId BindId);
-	PLAINPROPS_API void							NoteStructAndMembers(FStructSchemaId BindId, const FBuiltStruct& Struct);
+	PLAINPROPS_API FEnumSchemaBuilder&			NoteEnum(FEnumId Id);
+	PLAINPROPS_API FStructSchemaBuilder&		NoteStruct(FStructId BindId);
+	PLAINPROPS_API void							NoteStructAndMembers(FStructId BindId, const FBuiltStruct& Struct);
 	PLAINPROPS_API FBuiltSchemas				Build();
 	
 	FScratchAllocator&							GetScratch() const { return Scratch; }
@@ -63,8 +63,8 @@ public:
 private:
 	FStructDeclarations							DeclaredStructs;
 	FEnumDeclarations							DeclaredEnums;
-	TSet<FStructSchemaId>						StructIndices;
-	TSet<FEnumSchemaId>							EnumIndices;
+	TSet<FStructId>								StructIndices;
+	TSet<FEnumId>								EnumIndices;
 	const FIds&									Ids;
 	const IStructBindIds&						BindIds;
 	ESchemaFormat								Format;
@@ -78,6 +78,6 @@ private:
 };
 
 // Extract runtime ids to side-channel for loading to avoid reindexing with IndexRuntimeIds()
-[[nodiscard]] PLAINPROPS_API TArray<FStructSchemaId> ExtractRuntimeIds(const FBuiltSchemas& In);
+[[nodiscard]] PLAINPROPS_API TArray<FStructId> ExtractRuntimeIds(const FBuiltSchemas& In);
 
 } // namespace PlainProps

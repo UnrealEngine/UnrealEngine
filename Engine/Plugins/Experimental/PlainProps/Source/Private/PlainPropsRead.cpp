@@ -415,4 +415,17 @@ FFlatMemberReader::FFlatMemberReader(FStructView Struct)
 	It = &Lineage.Last();
 }
 
+//////////////////////////////////////////////////////////////////////////
+
+FBatchIds::FBatchIds(FReadBatchId Batch) : Schemas(GReadSchemas.Get(Batch)), BatchId(Batch) {}
+uint32 FBatchIds::NumEnums() const { return Schemas.NumSchemas - Schemas.NumStructSchemas; }
+uint32 FBatchIds::NumStructs() const { return Schemas.NumStructSchemas; }
+FType FBatchIds::Resolve(FEnumSchemaId Id) const { return ResolveEnumSchema(Schemas, Id).Type; }
+FType FBatchIds::Resolve(FStructSchemaId Id) const	{ return ResolveStructSchema(Schemas, Id).Type; }
+
+uint32 FStableBatchIds::NumNestedScopes() const { return Schemas.NumNestedScopes; }
+uint32 FStableBatchIds::NumParametricTypes() const { return Schemas.NumParametricTypes; }
+FNestedScope FStableBatchIds::Resolve(FNestedScopeId Id) const { return ResolveNestedScope(Schemas, Id); }
+FParametricTypeView FStableBatchIds::Resolve(FParametricTypeId Id) const { return ResolveParametricType(Schemas, Id); }
+
 } // namespace PlainProps

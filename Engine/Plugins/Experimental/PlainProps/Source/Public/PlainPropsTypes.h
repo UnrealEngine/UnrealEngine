@@ -123,17 +123,53 @@ struct FMemberId
 
 //////////////////////////////////////////////////////////////////////////
 
+// Runtime id for an enum FType
+struct FEnumId
+{
+	uint32 Idx = ~0u;
+	friend uint32 GetTypeHash(FEnumId In) { return GetTypeHash(In.Idx); };
+	friend bool operator==(FEnumId, FEnumId) = default;
+};
+
+// Runtime id for a struct FType
+struct FStructId
+{
+	uint32 Idx = ~0u;
+	friend uint32 GetTypeHash(FStructId In) { return GetTypeHash(In.Idx); };
+	friend bool operator==(FStructId, FStructId) = default;
+};
+
+// Either a runtime FStructId or FEnumId of a member
+struct FInnerId
+{
+	uint32 Idx = ~0u;
+
+	explicit FInnerId(FEnumId In) : Idx(In.Idx) {}
+	explicit FInnerId(FStructId In) : Idx(In.Idx) {}
+	
+	FEnumId		AsEnum() const		{ return {Idx}; }
+	FStructId	AsStruct() const	{ return {Idx}; }
+
+	friend uint32 GetTypeHash(FInnerId In) { return GetTypeHash(In.Idx); };
+	friend bool operator==(FInnerId, FInnerId) = default;
+	explicit FInnerId(uint32 InIdx) : Idx(InIdx) {}
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+// Serialized schema id of a runtime FInnerId
 struct FSchemaId
 {
 	uint32 Idx = ~0u;
 	
-	// TODO: Consider moving these to FEnumSchemaId/FStructSchemaId.
-	// They're not comparable in the building stage when the overlap.
-	// After remap they are comparable during reading.
 	bool operator==(FSchemaId O) const { return Idx == O.Idx; }
 	friend uint32 GetTypeHash(FSchemaId Schema) { return GetTypeHash(Schema.Idx); };
 };
+
+// Serialized struct id of a runtime FStructId
 struct FStructSchemaId : FSchemaId {};
+
+// Serialized enum id of a runtime FEnumId
 struct FEnumSchemaId : FSchemaId {};
 
 //////////////////////////////////////////////////////////////////////////
@@ -221,21 +257,24 @@ struct FType
 
 //////////////////////////////////////////////////////////////////////////
 
+inline uint32 ToIdx(FInnerId Id) { return Id.Idx; }
 inline uint32 ToIdx(FNameId Id) { return Id.Idx; }
 inline uint32 ToIdx(FMemberId Name) { return Name.Id.Idx; }
+inline uint32 ToIdx(FEnumId Id) { return Id.Idx; }
+inline uint32 ToIdx(FStructId Id) { return Id.Idx; }
 inline uint32 ToIdx(FSchemaId Id) { return Id.Idx; }
 inline uint32 ToIdx(FNestedScopeId Id) { return Id.Idx; }
 inline uint32 ToIdx(FParametricTypeId Id) { return Id.AsInt(); }
 inline uint32 ToIdx(FConcreteTypenameId Name) { return Name.Id.Idx; }
 
 template<class IdType>
-IdType FromIdx(uint32 Idx) { return {Idx}; }
-
-template<>
-inline FMemberId FromIdx(uint32 Idx) { return {{Idx}}; }
-
-template<>
-inline FParametricTypeId FromIdx(uint32 Idx) { return FParametricTypeId::FromInt(Idx); }
+IdType FromIdx(uint32 Idx)
+{
+	return {Idx};
+}
+template<> inline FMemberId FromIdx(uint32 Idx) { return {{Idx}}; }
+template<> inline FInnerId FromIdx(uint32 Idx) { return FInnerId(Idx); }
+template<> inline FParametricTypeId FromIdx(uint32 Idx) { return FParametricTypeId::FromInt(Idx); }
 
 class FOptionalId
 {
@@ -253,11 +292,15 @@ public:
 	constexpr TOptionalId() = default;
 	constexpr TOptionalId(FNoId) {}
     constexpr TOptionalId(T Id) { Idx = ToIdx(Id); }
+
+	template<typename U>
+	constexpr explicit TOptionalId(TOptionalId<U> In) requires (std::is_constructible_v<T,U>)
+	: FOptionalId(static_cast<const FOptionalId&>(In))
+	{}
     
 	template<class U>
-    explicit operator TOptionalId<U>() const
+    explicit operator TOptionalId<U>() const requires(std::is_convertible_v<U, T> || std::is_convertible_v<T, U>)
     {
-		static_assert(std::is_convertible_v<U, T> || std::is_convertible_v<T, U>);
 		return static_cast<const TOptionalId<U>&>(static_cast<const FOptionalId&>(*this));
     }
 
@@ -271,9 +314,11 @@ public:
 	friend bool operator!=(TOptionalId A, TOptionalId B) { return A.Idx != B.Idx;}
 };
 
-
 using FOptionalNameId = TOptionalId<FNameId>;
 using FOptionalMemberId = TOptionalId<FMemberId>;
+using FOptionalEnumId = TOptionalId<FEnumId>;
+using FOptionalStructId = TOptionalId<FStructId>;
+using FOptionalInnerId = TOptionalId<FInnerId>;
 using FOptionalSchemaId = TOptionalId<FSchemaId>;
 using FOptionalStructSchemaId = TOptionalId<FStructSchemaId>;
 using FOptionalEnumSchemaId = TOptionalId<FEnumSchemaId>;
@@ -283,6 +328,11 @@ using FOptionalConcreteTypenameId = TOptionalId<FConcreteTypenameId>;
 
 template<class IdType>
 inline constexpr TOptionalId<IdType> ToOptional(IdType Id) { return Id; }
+
+inline FOptionalEnumId			ToOptionalEnum(FOptionalInnerId In)		{ return static_cast<const FOptionalEnumId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructId		ToOptionalStruct(FOptionalInnerId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalEnumSchemaId	ToOptionalEnum(FOptionalSchemaId In)	{ return static_cast<const FOptionalEnumSchemaId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructSchemaId	ToOptionalStruct(FOptionalSchemaId In)	{ return static_cast<const FOptionalStructSchemaId&>(static_cast<const FOptionalId&>(In)); }
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -420,48 +470,59 @@ enum class ESchemaFormat { StableNames, InMemoryNames };
 
 using FUtf8Builder = FUtf8StringBuilderBase;
 
-class FIds
+// Resolves structured ids and converts ids to strings
+class FIdsBase
 {
 public:
-	virtual ~FIds() {}
+	virtual ~FIdsBase() {}
 
-	virtual uint32						NumNames() const = 0;
-	virtual uint32						NumNestedScopes() const = 0;
-	virtual uint32						NumParametricTypes() const = 0;
-	virtual uint32						NumEnums() const = 0;
-	virtual uint32						NumStructs() const = 0;
+	virtual uint32					NumNames() const = 0;
+	virtual uint32					NumNestedScopes() const = 0;
+	virtual uint32					NumParametricTypes() const = 0;
 
-	virtual FNestedScope				Resolve(FNestedScopeId Id) const = 0;
-	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const = 0;
-	virtual FType						Resolve(FEnumSchemaId Id) const = 0;
-	virtual FType						Resolve(FStructSchemaId Id) const = 0;
+	virtual FNestedScope			Resolve(FNestedScopeId Id) const = 0;
+	virtual FParametricTypeView		Resolve(FParametricTypeId Id) const = 0;
 
-	virtual void						AppendString(FUtf8Builder& Out, FNameId Name) const = 0;
-
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FMemberId Name) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FScopeId Scope) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypenameId Typename) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FType Type) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FEnumSchemaId Enum) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FStructSchemaId Struct) const;
+	virtual void					AppendString(FUtf8Builder& Out, FNameId Name) const = 0;
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FMemberId Name) const;
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FOptionalMemberId Name) const;
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FScopeId Scope) const;
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FTypenameId Typename) const;
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FType Type) const;
 };
 
+// Runtime id resolver
+class FIds : public FIdsBase
+{
+public:
+	using FIdsBase::Resolve;
+	using FIdsBase::AppendString;
+
+	virtual uint32					NumEnums() const = 0;
+	virtual uint32					NumStructs() const = 0;
+	virtual FType					Resolve(FEnumId Id) const = 0;
+	virtual FType					Resolve(FStructId Id) const = 0;
+
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FEnumId Enum) const;
+	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FStructId Struct) const;
+};
+
+// Helps format log messages
 class FDebugIds
 {
 public:
 	PLAINPROPS_API explicit	FDebugIds(const FIds& InIds) : Ids(InIds) {}
 
-	PLAINPROPS_API FString				Print(FNameId Name) const;
-	PLAINPROPS_API FString				Print(FMemberId Name) const;
-	PLAINPROPS_API FString				Print(FOptionalMemberId Name) const;
-	PLAINPROPS_API FString				Print(FScopeId Scope) const;
-	PLAINPROPS_API FString				Print(FTypenameId Typename) const;
-	PLAINPROPS_API FString				Print(FConcreteTypenameId Typename) const;
-	PLAINPROPS_API FString				Print(FParametricTypeId Typename) const;
-	PLAINPROPS_API FString				Print(FType Type) const;
-	PLAINPROPS_API FString				Print(FEnumSchemaId Enum) const;
-	PLAINPROPS_API FString				Print(FStructSchemaId Struct) const;
+	PLAINPROPS_API FString			Print(FNameId Name) const;
+	PLAINPROPS_API FString			Print(FMemberId Name) const;
+	PLAINPROPS_API FString			Print(FOptionalMemberId Name) const;
+	PLAINPROPS_API FString			Print(FScopeId Scope) const;
+	PLAINPROPS_API FString			Print(FTypenameId Typename) const;
+	PLAINPROPS_API FString			Print(FConcreteTypenameId Typename) const;
+	PLAINPROPS_API FString			Print(FParametricTypeId Typename) const;
+	PLAINPROPS_API FString			Print(FType Type) const;
+	PLAINPROPS_API FString			Print(FEnumId Enum) const;
+	PLAINPROPS_API FString			Print(FStructId Struct) const;
 private:
 	const FIds& Ids;
 };

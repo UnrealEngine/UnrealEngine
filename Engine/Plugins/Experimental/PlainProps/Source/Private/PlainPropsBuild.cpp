@@ -118,7 +118,7 @@ FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* InD
 
 //////////////////////////////////////////////////////////////////////////
 
-void FMemberBuilder::AddSuperStruct(FStructSchemaId SuperSchema, FBuiltStruct* SuperStruct)
+void FMemberBuilder::AddSuperStruct(FStructId SuperSchema, FBuiltStruct* SuperStruct)
 {
 	check(SuperStruct);
 	check(Members.IsEmpty());
@@ -222,13 +222,13 @@ uint64 ValueCast(double Value)
 
 //////////////////////////////////////////////////////////////////////////
 
-template<typename SchemaIdType>
-static FMemberSchema MakeMemberSchema(FMemberType Type, SchemaIdType InnerSchema)
+template<typename InnerIdType>
+static FMemberSchema MakeMemberSchema(FMemberType Type, InnerIdType InnerSchema)
 {
-	return {Type, Type, 0, FOptionalSchemaId(InnerSchema), nullptr};
+	return {Type, Type, 0, FOptionalInnerId(InnerSchema), nullptr};
 }
 
-FBuiltMember::FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Enum, uint64 Value)
+FBuiltMember::FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumId Enum, uint64 Value)
 : FBuiltMember(Name, MakeMemberSchema(Leaf.Pack(), Enum), { .Leaf = Value})
 {}
 
@@ -236,13 +236,13 @@ FBuiltMember::FBuiltMember(FMemberId Name, FTypedRange Range)
 : FBuiltMember(Name, MoveTemp(Range.Schema), { .Range = Range.Values })
 {}
 
-FBuiltMember::FBuiltMember(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Value)
-: FBuiltMember(Name, MakeMemberSchema(DefaultStructType, Schema), { .Struct = Value })
+FBuiltMember::FBuiltMember(FMemberId Name, FStructId Schema, FBuiltStruct* Value)
+: FBuiltMember(Name, MakeMemberSchema(DefaultStructType, FInnerId(Schema)), { .Struct = Value })
 {}
 
-FBuiltMember FBuiltMember::MakeSuper(FStructSchemaId Schema, FBuiltStruct* Value)
+FBuiltMember FBuiltMember::MakeSuper(FStructId Schema, FBuiltStruct* Value)
 {
-	return FBuiltMember(NoId, MakeMemberSchema(SuperStructType, Schema), { .Struct = Value });
+	return FBuiltMember(NoId, MakeMemberSchema(SuperStructType, FInnerId(Schema)), { .Struct = Value });
 }
 
 //////////////////////////////////////////////////////////////////////////

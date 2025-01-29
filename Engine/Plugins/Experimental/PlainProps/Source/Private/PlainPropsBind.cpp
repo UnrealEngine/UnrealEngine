@@ -25,7 +25,7 @@ uint32 FSchemaBinding::CalculateSize() const
 {
 	uint32 Out = sizeof(FSchemaBinding) + (NumMembers + NumInnerRanges) * sizeof(FMemberBindType);
 	Out = Align(Out + NumMembers * sizeof(uint32), sizeof(uint32));
-	Out = Align(Out + NumInnerSchemas * sizeof(FSchemaId), sizeof(FSchemaId));
+	Out = Align(Out + NumInnerSchemas * sizeof(FInnerId), sizeof(FInnerId));
 	Out = Align(Out + NumInnerRanges * sizeof(FRangeBinding), sizeof(FRangeBinding));
 	return Out;
 }
@@ -62,7 +62,7 @@ uint64 FMemberVisitor::GrabMemberOffset()
 FLeafMemberBinding FMemberVisitor::GrabLeaf()
 {
 	FUnpackedLeafBindType Leaf = PeekType().AsLeaf();
-	FOptionalEnumSchemaId Enum = Leaf.Type == ELeafBindType::Enum ? ToOptional(GrabEnumSchema()) : NoId;
+	FOptionalEnumId Enum = Leaf.Type == ELeafBindType::Enum ? ToOptional(GrabEnumSchema()) : NoId;
 	uint64 Offset = GrabMemberOffset();
 
 	return {Leaf, Enum, Offset};
@@ -71,7 +71,7 @@ FLeafMemberBinding FMemberVisitor::GrabLeaf()
 FStructMemberBinding FMemberVisitor::GrabStruct()
 {
 	checkf(!PeekType().AsStruct().IsDynamic, TEXT("Bound structs can't be dynamic"));
-	return { PeekType().AsStruct(), static_cast<FStructSchemaId>(GrabInnerSchema()), GrabMemberOffset() };
+	return { PeekType().AsStruct(), GrabInnerSchema().AsStruct(), GrabMemberOffset() };
 }
 
 static bool HasSchema(FMemberBindType Type)
@@ -93,7 +93,7 @@ FRangeMemberBinding FMemberVisitor::GrabRange()
 	const FRangeBinding* RangeBindings = Schema.GetRangeBindings() + InnerRangeIdx;
 	check(MaxSize == RangeBindings[0].GetSizeType());
 	FMemberBindTypeRange InnerTypes = GrabInnerTypes();
-	FOptionalSchemaId InnermostSchema = HasSchema(InnerTypes.Last()) ? ToOptional(GrabInnerSchema()) : NoId; 
+	FOptionalInnerId InnermostSchema = HasSchema(InnerTypes.Last()) ? ToOptional(GrabInnerSchema()) : NoId; 
 	uint64 Offset = GrabMemberOffset();
 		
 	return { &InnerTypes[0], RangeBindings, static_cast<uint16>(InnerTypes.Num()), InnermostSchema, Offset};
@@ -115,16 +115,16 @@ void FMemberVisitor::SkipMember()
 	++MemberIdx;
 }
 
-FStructSchemaId FMemberVisitor::GrabSuper()
+FStructId FMemberVisitor::GrabSuper()
 {
 	check(MemberIdx == 0);
 	checkSlow(Schema.Members[0].AsByte() == SuperStructType.AsByte());
 	MemberIdx = 1;
 	InnerSchemaIdx = 1;
-	return static_cast<FStructSchemaId>(Schema.GetInnerSchemas()[0]);
+	return Schema.GetInnerSchemas()[0].AsStruct();
 }
 
-FSchemaId FMemberVisitor::GrabInnerSchema()
+FInnerId FMemberVisitor::GrabInnerSchema()
 {
 	check(InnerSchemaIdx < Schema.NumInnerSchemas);
 	return Schema.GetInnerSchemas()[InnerSchemaIdx++];
@@ -197,7 +197,7 @@ struct FCustomBindingHandle
 	FInnersHandle*					GetLoweredInners() { return reinterpret_cast<FInnersHandle*>(Bindings + 2 * Max); }
 };
 
-void FCustomBindingMap::Bind(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, FInnersHandle LoweredInners)
+void FCustomBindingMap::Bind(FStructId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, FInnersHandle LoweredInners)
 {
 	// Add key
 	bool bExists = false;
@@ -233,7 +233,7 @@ void FCustomBindingMap::Bind(FStructSchemaId BindId, ICustomBinding& Binding, co
 	UpdateCulling(/* in-out */ Window, BindId.Idx);
 }
 
-inline FCustomBindingHandle FCustomBindingMap::Find(FStructSchemaId BindId) const
+inline FCustomBindingHandle FCustomBindingMap::Find(FStructId BindId) const
 {
 	if (Cull(Window, BindId.Idx))
 	{
@@ -245,7 +245,7 @@ inline FCustomBindingHandle FCustomBindingMap::Find(FStructSchemaId BindId) cons
 	return {};
 }
 
-void FCustomBindingMap::Drop(FStructSchemaId BindId)
+void FCustomBindingMap::Drop(FStructId BindId)
 {
 	int32 NumRemoved = Keys.Remove(BindId);
 	checkf(NumRemoved == 1, TEXT("'%s' unbound"), *Debug.Print(BindId));
@@ -280,20 +280,20 @@ static bool operator==(FInnerStruct A, FInnerStruct B) { return A.Name == B.Name
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FCustomBindings::BindStruct(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, TConstArrayView<FInnerStruct> LoweredInners)
+void FCustomBindings::BindStruct(FStructId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, TConstArrayView<FInnerStruct> LoweredInners)
 {
 	FInnersHandle StoredInners = StoreInners(/* out */ BottomInners, LoweredInners);
 	check(Algo::Compare(LoweredInners, FetchInners(BottomInners, StoredInners)));
 	Map.Bind(BindId, Binding, Declaration, StoredInners);
 }
 
-const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId) const
+const ICustomBinding* FCustomBindings::FindStruct(FStructId BindId) const
 {
 	FCustomBindingHandle Handle = Find(BindId);
 	return Handle ? *Handle.Bindings : nullptr;
 }
 
-const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const
+const ICustomBinding* FCustomBindings::FindStruct(FStructId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const
 {
 	if (FCustomBindingHandle Handle = Find(BindId))
 	{
@@ -303,30 +303,30 @@ const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId, TConst
 	return nullptr;
 }
 
-ICustomBinding* FCustomBindings::FindStructToSave(FStructSchemaId BindId, const FStructDeclaration*& OutDeclaration) const
+ICustomBinding* FCustomBindings::FindStructToSave(FStructId BindId, const FStructDeclaration*& OutDeclaration) const
 {
 	FCustomBindingHandle Handle = Find(BindId);
 	OutDeclaration = Handle ? *Handle.GetDeclarations() : nullptr;
 	return Handle ? *Handle.Bindings : nullptr;
 }
 
-const FStructDeclaration* FCustomBindings::FindDeclaration(FStructSchemaId BindId) const
+const FStructDeclaration* FCustomBindings::FindDeclaration(FStructId BindId) const
 { 
 	FCustomBindingHandle Handle = Find(BindId);
 	return Handle ? *Handle.GetDeclarations() : nullptr;
 }
 
-void FCustomBindings::DropStruct(FStructSchemaId BindId)
+void FCustomBindings::DropStruct(FStructId BindId)
 {
 	Map.Drop(BindId);
 }
 
-FCustomBindingHandle FCustomBindingsBottom::Find(FStructSchemaId BindId) const
+FCustomBindingHandle FCustomBindingsBottom::Find(FStructId BindId) const
 {
 	return Map.Find(BindId);
 }
 
-FCustomBindingHandle FCustomBindingsOverlay::Find(FStructSchemaId BindId) const
+FCustomBindingHandle FCustomBindingsOverlay::Find(FStructId BindId) const
 {
 	FCustomBindingHandle Handle = Map.Find(BindId);
 	return Handle ? Handle : Underlay.Find(BindId);
@@ -334,23 +334,23 @@ FCustomBindingHandle FCustomBindingsOverlay::Find(FStructSchemaId BindId) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalSchemaId Schema)
+inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalInnerId Schema)
 {
 	if (Type.IsStruct())
 	{
-		return Ids.Resolve(static_cast<FStructSchemaId>(Schema.Get()));
+		return Ids.Resolve(Schema.Get().AsStruct());
 	}
 
 	FUnpackedLeafType Leaf = ToLeafType(Type.AsLeaf());
 	if (Leaf.Type == ELeafType::Enum)
 	{
-		return Ids.Resolve(static_cast<FEnumSchemaId>(Schema.Get()));
+		return Ids.Resolve(Schema.Get().AsEnum());
 	}
 
 	return Ids.MakeLeafParameter(Leaf);
 }
 
-FDualType	FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
+FDualType FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
 {
 	FType BindType = IndexInnermost(Ids, InnermostType, InnermostSchema);
 	FType DeclType = BindType;
@@ -388,7 +388,27 @@ static uint16 CountRanges(TConstArrayView<FMemberBinding> Members)
 	return IntCastChecked<uint16>(Out);
 }
 
-void FSchemaBindings::BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId, TConstArrayView<FMemberBinding> Members)
+struct FMemberBinder : FMemberBinderBase
+{
+	FMemberBinder(FSchemaBinding& InSchema)
+	: FMemberBinderBase(InSchema)
+	, InnerSchemaIt(const_cast<FInnerId*>(InSchema.GetInnerSchemas()))
+	{}
+	
+	~FMemberBinder()
+	{
+		check(Align(InnerSchemaIt, alignof(FRangeBinding)) == (const void*)Schema.GetRangeBindings() || Schema.NumInnerRanges == 0);
+	}
+
+	void AddInnerSchema(FInnerId InnermostSchema)
+	{
+		*InnerSchemaIt++ = InnermostSchema;
+	}
+
+	FInnerId* InnerSchemaIt;
+};
+
+void FSchemaBindings::BindStruct(FStructId BindId, FStructId DeclId, TConstArrayView<FMemberBinding> Members)
 {
 	// Make header, allocate and copy header
 	FSchemaBinding Header = { DeclId, IntCastChecked<uint16>(Members.Num()), CountInnerSchemas(Members), CountRanges(Members) };
@@ -423,31 +443,31 @@ void FSchemaBindings::BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId,
 	Bindings[BindId.Idx].Reset(Schema);
 }
 
-const FSchemaBinding* FSchemaBindings::FindStruct(FStructSchemaId BindId) const
+const FSchemaBinding* FSchemaBindings::FindStruct(FStructId BindId) const
 {
 	return BindId.Idx < (uint32)Bindings.Num() ? Bindings[BindId.Idx].Get() : nullptr;
 }
 
-const FSchemaBinding& FSchemaBindings::GetStruct(FStructSchemaId BindId) const
+const FSchemaBinding& FSchemaBindings::GetStruct(FStructId BindId) const
 {
 	checkf(BindId.Idx < (uint32)Bindings.Num() && Bindings[BindId.Idx], TEXT("'%s' is unbound"), *Debug.Print(BindId));
 	return *Bindings[BindId.Idx].Get();
 }
 
-void FSchemaBindings::DropStruct(FStructSchemaId BindId)
+void FSchemaBindings::DropStruct(FStructId BindId)
 {
 	checkf(BindId.Idx < (uint32)Bindings.Num() && Bindings[BindId.Idx], TEXT("'%s' is unbound"), *Debug.Print(BindId));
 	Bindings[BindId.Idx].Reset();
 }
 
-FStructSchemaId FSchemaBindings::GetDeclId(FStructSchemaId BindId) const
+FStructId FSchemaBindings::GetDeclId(FStructId BindId) const
 {
 	return GetStruct(BindId).DeclId;
 }
 
 //////////////////////////////////////////////////////////////////////////
 
-FStructSchemaId FStructBindIds::GetDeclId(FStructSchemaId BindId) const
+FStructId FStructBindIds::GetDeclId(FStructId BindId) const
 {
 	const FStructDeclaration* CustomDecl = Customs.FindDeclaration(BindId);
 	return CustomDecl ? CustomDecl->Id : Schemas.GetDeclId(BindId);
@@ -455,12 +475,12 @@ FStructSchemaId FStructBindIds::GetDeclId(FStructSchemaId BindId) const
 
 //////////////////////////////////////////////////////////////////////////
 
-TArray<FStructSchemaId> IndexRuntimeIds(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
+TArray<FStructId> IndexRuntimeIds(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
 {
 	const uint8* Base = reinterpret_cast<const uint8*>(&Schemas);
 	const uint32* Offsets = Schemas.SchemaOffsets;
 
-	TArray<FStructSchemaId> Out;
+	TArray<FStructId> Out;
 	Out.SetNumUninitialized(Schemas.NumStructSchemas);
 	for (int32 Idx = 0; Idx < Out.Num(); ++Idx)
 	{
@@ -475,7 +495,7 @@ uint32 FIdTranslatorBase::CalculateTranslationSize(int32 NumSavedNames, const FS
 {
 	static_assert(sizeof(FNameId) == sizeof(FNestedScopeId));
 	static_assert(sizeof(FNameId) == sizeof(FParametricTypeId));
-	static_assert(sizeof(FNameId) == sizeof(FSchemaId));
+	static_assert(sizeof(FNameId) == sizeof(FInnerId));
 	return sizeof(FNameId) * (NumSavedNames + Batch.NumNestedScopes + Batch.NumParametricTypes + Batch.NumSchemas);
 }
 
@@ -511,20 +531,20 @@ static void TranslateParametricTypeIds(TArrayView<FParametricTypeId> Out, FIdInd
 	}
 }
 
-static void TranslateSchemaIds(TArrayView<FSchemaId> Out, FIdIndexerBase& Indexer, const FIdBinding& To, const FSchemaBatch& From)
+static void TranslateSchemaIds(TArrayView<FInnerId> Out, FIdIndexerBase& Indexer, const FIdBinding& To, const FSchemaBatch& From)
 {
 	uint32 OutIdx = 0;
 	for (const FStructSchema& FromSchema : GetStructSchemas(From))
 	{
 		FType ToType = To.Remap(FromSchema.Type);
 		checkSlow(ToType.Name.NumParameters == FromSchema.Type.Name.NumParameters);
-		Out[OutIdx++] = Indexer.IndexStruct(ToType);
+		Out[OutIdx++] = FInnerId(Indexer.IndexStruct(ToType));
 	}
 	
 	for (const FEnumSchema& FromSchema : GetEnumSchemas(From))
 	{
 		FType ToType = To.Remap(FromSchema.Type);
-		Out[OutIdx++] = Indexer.IndexEnum(ToType);
+		Out[OutIdx++] = FInnerId(Indexer.IndexEnum(ToType));
 	}
 }
 
@@ -532,7 +552,7 @@ FIdBinding FIdTranslatorBase::TranslateIds(FMutableMemoryView To, FIdIndexerBase
 {
 	TArrayView<FNestedScopeId> ToScopes(static_cast<FNestedScopeId*>(To.GetData()), From.NumNestedScopes);
 	TArrayView<FParametricTypeId> ToParametricTypes(reinterpret_cast<FParametricTypeId*>(ToScopes.end()), From.NumParametricTypes);
-	TArrayView<FSchemaId> ToSchemas(reinterpret_cast<FSchemaId*>(ToParametricTypes.end()), From.NumSchemas);
+	TArrayView<FInnerId> ToSchemas(reinterpret_cast<FInnerId*>(ToParametricTypes.end()), From.NumSchemas);
 	FIdBinding Out = {ToNames, ToScopes, ToParametricTypes, ToSchemas};
 	check(uintptr_t(To.GetDataEnd()) == uintptr_t(ToSchemas.end()));
 
