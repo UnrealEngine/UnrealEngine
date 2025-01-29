@@ -7,6 +7,8 @@
 class FSequencerTrackFilter_Level : public FSequencerTrackFilter
 {
 public:
+	static FString StaticName() { return TEXT("Level"); }
+
 	FSequencerTrackFilter_Level(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 	virtual ~FSequencerTrackFilter_Level() override;
 

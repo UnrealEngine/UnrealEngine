@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Level.h"
+#include "Filters/Filters/SequencerTrackFilter_Level.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Filters/SequencerTrackFilterCommands.h"
@@ -54,7 +54,7 @@ FSlateIcon FSequencerTrackFilter_Level::GetIcon() const
 
 FString FSequencerTrackFilter_Level::GetName() const
 {
-	return TEXT("Level");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Level::PassesFilter(FSequencerTrackFilterType InItem) const

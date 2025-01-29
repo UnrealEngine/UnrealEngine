@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Selected.h"
+#include "Filters/Filters/SequencerTrackFilter_Selected.h"
 #include "EditorModeManager.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Filters/SequencerFilterBar.h"
@@ -100,7 +100,7 @@ FSlateIcon FSequencerTrackFilter_Selected::GetIcon() const
 
 FString FSequencerTrackFilter_Selected::GetName() const
 {
-	return TEXT("Selected");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InItem) const

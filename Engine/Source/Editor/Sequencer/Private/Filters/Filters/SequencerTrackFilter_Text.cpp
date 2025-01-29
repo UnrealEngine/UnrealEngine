@@ -96,7 +96,7 @@ FText FSequencerTrackFilter_Text::GetToolTipText() const
 
 FString FSequencerTrackFilter_Text::GetName() const
 {
-	return TEXT("TextFilter");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Text::PassesFilter(FSequencerTrackFilterType InItem) const

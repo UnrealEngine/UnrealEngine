@@ -431,4 +431,9 @@ ETrackSupport UMovieSceneSequence::IsTrackSupported(TSubclassOf<class UMovieScen
 	return IsTrackSupportedImpl(InTrackClass); 
 }
 
+bool UMovieSceneSequence::IsFilterSupported(const FString& InFilterName) const
+{
+	return IsFilterSupportedImpl(InFilterName); 
+}
+
 #endif

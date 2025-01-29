@@ -3,6 +3,8 @@
 #include "SequencerTrackFilterMenu.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
+#include "Filters/Filters/SequencerTrackFilter_Level.h"
+#include "Filters/Filters/SequencerTrackFilter_Group.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
 #include "Filters/Widgets/SSequencerCustomTextFilterDialog.h"
 #include "ISequencer.h"
@@ -167,7 +169,8 @@ void FSequencerTrackFilterMenu::PopulateOtherFilterSections(UToolMenu& InMenu)
 
 	const UMovieSceneSequence* const FocusedSequence = FilterBar->GetSequencer().GetFocusedMovieSceneSequence();
 
-	if (FocusedSequence->IsA(ULevelSequence::StaticClass()))
+	if (FocusedSequence->IsA(ULevelSequence::StaticClass())
+		&& FocusedSequence->IsFilterSupported(FSequencerTrackFilter_Level::StaticName()))
 	{
 		Section.AddSubMenu(TEXT("LevelFilters"),
 			LOCTEXT("LevelFilters", "Level Filters"),
@@ -184,19 +187,22 @@ void FSequencerTrackFilterMenu::PopulateOtherFilterSections(UToolMenu& InMenu)
 			false);
 	}
 
-	Section.AddSubMenu(TEXT("GroupFilters"),
-		LOCTEXT("GroupFilters", "Group Filters"),
-		LOCTEXT("GroupFiltersToolTip", "Filter tracks by group"),
-		FNewToolMenuDelegate::CreateSP(this, &FSequencerTrackFilterMenu::FillGroupFilterMenu),
-		FUIAction(
-			FExecuteAction::CreateSP(this, &FSequencerTrackFilterMenu::ToggleAllGroupFilters),
-			FCanExecuteAction(),
-			FGetActionCheckState::CreateSP(this, &FSequencerTrackFilterMenu::GetAllGroupsCheckState)
-		),
-		EUserInterfaceActionType::ToggleButton,
-		false,
-		FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.GroupActors")),
-		false);
+	if (FocusedSequence->IsFilterSupported(FSequencerTrackFilter_Group::StaticName()))
+	{
+		Section.AddSubMenu(TEXT("GroupFilters"),
+			LOCTEXT("GroupFilters", "Group Filters"),
+			LOCTEXT("GroupFiltersToolTip", "Filter tracks by group"),
+			FNewToolMenuDelegate::CreateSP(this, &FSequencerTrackFilterMenu::FillGroupFilterMenu),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FSequencerTrackFilterMenu::ToggleAllGroupFilters),
+				FCanExecuteAction(),
+				FGetActionCheckState::CreateSP(this, &FSequencerTrackFilterMenu::GetAllGroupsCheckState)
+			),
+			EUserInterfaceActionType::ToggleButton,
+			false,
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.GroupActors")),
+			false);
+	}
 }
 
 void FSequencerTrackFilterMenu::FillLevelFilterMenu(UToolMenu* const InMenu)
@@ -360,12 +366,9 @@ void FSequencerTrackFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : FilterBar->GetCommonFilters())
 	{
-		if (Filter->GetCategory() != InMenuCategory)
-		{
-			continue;
-		}
-
-		if (!Filter->SupportsSequence(FocusedSequence))
+		if (!FocusedSequence->IsFilterSupported(Filter->GetName())
+			|| Filter->GetCategory() != InMenuCategory
+			|| !Filter->SupportsSequence(FocusedSequence))
 		{
 			continue;
 		}

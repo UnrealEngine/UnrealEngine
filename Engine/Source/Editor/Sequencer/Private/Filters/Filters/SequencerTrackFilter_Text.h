@@ -8,6 +8,8 @@
 class FSequencerTrackFilter_Text : public FSequencerTrackFilter
 {
 public:
+	static FString StaticName() { return TEXT("Text"); }
+
 	FSequencerTrackFilter_Text(ISequencerTrackFilters& InFilterInterface);
 
 	//~ Begin FFilterBase

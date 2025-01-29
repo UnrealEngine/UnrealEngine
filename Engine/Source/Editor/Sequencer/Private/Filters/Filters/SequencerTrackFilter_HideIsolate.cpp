@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_HideIsolate.h"
+#include "Filters/Filters/SequencerTrackFilter_HideIsolate.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
@@ -306,7 +306,7 @@ FSlateIcon FSequencerTrackFilter_HideIsolate::GetIcon() const
 
 FString FSequencerTrackFilter_HideIsolate::GetName() const
 {
-	return TEXT("HideIsolate");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_HideIsolate::PassesFilter(FSequencerTrackFilterType InItem) const

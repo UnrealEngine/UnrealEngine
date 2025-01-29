@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Condition.h"
+#include "Filters/Filters/SequencerTrackFilter_Condition.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
@@ -42,7 +42,7 @@ FSlateIcon FSequencerTrackFilter_Condition::GetIcon() const
 
 FString FSequencerTrackFilter_Condition::GetName() const
 {
-	return TEXT("Condition");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Condition::PassesFilter(FSequencerTrackFilterType InItem) const

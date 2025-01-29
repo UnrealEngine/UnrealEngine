@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Modified.h"
+#include "Filters/Filters/SequencerTrackFilter_Modified.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "UObject/Package.h"
@@ -39,7 +39,7 @@ FSlateIcon FSequencerTrackFilter_Modified::GetIcon() const
 
 FString FSequencerTrackFilter_Modified::GetName() const
 {
-	return TEXT("Modified");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Modified::PassesFilter(FSequencerTrackFilterType InItem) const

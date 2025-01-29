@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Unbound.h"
+#include "Filters/Filters/SequencerTrackFilter_Unbound.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
@@ -42,7 +42,7 @@ FSlateIcon FSequencerTrackFilter_Unbound::GetIcon() const
 
 FString FSequencerTrackFilter_Unbound::GetName() const
 {
-	return TEXT("Unbound");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Unbound::PassesFilter(FSequencerTrackFilterType InItem) const

@@ -1279,18 +1279,25 @@ bool FSequencerFilterBar::IsGroupFilterActive(const FString& InGroupName) const
 
 bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	if (!IsValid(FocusedSequence))
+	{
+		return true;
+	}
+
 	bool bPassedAnyFilters = false;
 	bool bAnyFilterActive = false;
 
 	// Only one common filter needs to pass for this node to be included in the filtered set
-	CommonFilters->ForEachFilter([this, &InNode, &bPassedAnyFilters, &bAnyFilterActive]
+	CommonFilters->ForEachFilter([this, &InNode, &bPassedAnyFilters, &bAnyFilterActive, FocusedSequence]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
 			const FString FilterName = InFilter->GetDisplayName().ToString();
-			if (IsFilterActive(InFilter))
+			if (FocusedSequence->IsFilterSupported(FilterName)
+				&& IsFilterActive(InFilter))
 			{
 				bAnyFilterActive = true;
-				
+			
 				if (InFilter->PassesFilter(InNode))
 				{
 					bPassedAnyFilters = true;
@@ -1312,12 +1319,19 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 
 bool FSequencerFilterBar::PassesAllInternalFilters(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	if (!IsValid(FocusedSequence))
+	{
+		return true;
+	}
+
 	bool bPassedAllFilters = true;
 
-	InternalFilters->ForEachFilter([this, &InNode, &bPassedAllFilters]
+	InternalFilters->ForEachFilter([this, &InNode, &bPassedAllFilters, FocusedSequence]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
-			if (!InFilter->PassesFilter(InNode))
+			if (FocusedSequence->IsFilterSupported(InFilter->GetName())
+				&& !InFilter->PassesFilter(InNode))
 			{
 				bPassedAllFilters = false;
 				return false; // Stop processing filters

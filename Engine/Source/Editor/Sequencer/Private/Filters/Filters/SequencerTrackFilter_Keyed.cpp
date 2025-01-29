@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Keyed.h"
+#include "Filters/Filters/SequencerTrackFilter_Keyed.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Framework/Commands/Commands.h"
@@ -70,7 +70,7 @@ FSlateIcon FSequencerTrackFilter_Keyed::GetIcon() const
 
 FString FSequencerTrackFilter_Keyed::GetName() const
 {
-	return TEXT("Keyed");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Keyed::DoesTrackExtensionHaveKeys(const TWeakViewModelPtr<ITrackExtension>& InTrack)

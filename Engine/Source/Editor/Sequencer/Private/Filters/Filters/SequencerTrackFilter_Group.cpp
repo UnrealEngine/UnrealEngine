@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilter_Group.h"
+#include "Filters/Filters/SequencerTrackFilter_Group.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "MovieScene.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
@@ -47,7 +47,7 @@ FSlateIcon FSequencerTrackFilter_Group::GetIcon() const
 
 FString FSequencerTrackFilter_Group::GetName() const
 {
-	return TEXT("Group");
+	return StaticName();
 }
 
 bool FSequencerTrackFilter_Group::PassesFilter(FSequencerTrackFilterType InItem) const

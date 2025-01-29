@@ -7,6 +7,8 @@
 class FSequencerTrackFilter_HideIsolate : public FSequencerTrackFilter
 {
 public:
+	static FString StaticName() { return TEXT("HideIsolate"); }
+
 	FSequencerTrackFilter_HideIsolate(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 
 	void ResetFilter();

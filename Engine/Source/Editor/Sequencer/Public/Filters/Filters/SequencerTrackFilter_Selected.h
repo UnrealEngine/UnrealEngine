@@ -10,6 +10,8 @@ class ILevelEditor;
 class FSequencerTrackFilter_Selected : public FSequencerTrackFilter
 {
 public:
+	static FString StaticName() { return TEXT("Selected"); }
+
 	FSequencerTrackFilter_Selected(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 	virtual ~FSequencerTrackFilter_Selected() override;
 

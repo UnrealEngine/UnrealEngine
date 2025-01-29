@@ -10,6 +10,8 @@ class UMovieSceneNodeGroup;
 class FSequencerTrackFilter_Group : public FSequencerTrackFilter
 {
 public:
+	static FString StaticName() { return TEXT("Group"); }
+
 	static void ForEachMovieSceneNodeGroup(UMovieScene* const InMovieScene
 		, FSequencerTrackFilterType InItem
 		, const TFunctionRef<bool(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InParent, UMovieSceneNodeGroup*)>& InFunction);

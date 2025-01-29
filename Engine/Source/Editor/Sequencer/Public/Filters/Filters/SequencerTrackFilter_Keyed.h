@@ -1,18 +1,23 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Filters/SequencerTrackFilterBase.h"
 
-class FSequencerTrackFilter_Condition : public FSequencerTrackFilter
+class FSequencerTrackFilter_Keyed : public FSequencerTrackFilter
 {
 public:
-	FSequencerTrackFilter_Condition(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
+	static FString StaticName() { return TEXT("Keyed"); }
+
+	static bool DoesTrackExtensionHaveKeys(const UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension>& InTrack);
+
+	FSequencerTrackFilter_Keyed(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 
 	//~ Begin FSequencerTrackFilter
 	virtual bool ShouldUpdateOnTrackValueChanged() const override;
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 
 	//~ Begin FFilterBase

@@ -1,13 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Filters/SequencerTrackFilterBase.h"
 
-class FSequencerTrackFilter_Unbound : public FSequencerTrackFilter
+class FSequencerTrackFilter_TimeWarp : public FSequencerTrackFilter
 {
 public:
-	FSequencerTrackFilter_Unbound(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
+	static FString StaticName() { return TEXT("TimeWarp"); }
+
+	FSequencerTrackFilter_TimeWarp(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 
 	//~ Begin FSequencerTrackFilter
 	virtual bool ShouldUpdateOnTrackValueChanged() const override;
@@ -24,6 +26,4 @@ public:
 	virtual FString GetName() const override;
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override;
 	//~ End IFilter
-
-	void ToggleShowOnlyModifiedTracks();
 };

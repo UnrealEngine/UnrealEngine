@@ -4,18 +4,17 @@
 
 #include "Filters/SequencerTrackFilterBase.h"
 
-class FSequencerTrackFilter_Keyed : public FSequencerTrackFilter
+class FSequencerTrackFilter_Modified : public FSequencerTrackFilter
 {
 public:
-	static bool DoesTrackExtensionHaveKeys(const UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension>& InTrack);
-
-	FSequencerTrackFilter_Keyed(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
+	static FString StaticName() { return TEXT("Modified"); }
+	
+	FSequencerTrackFilter_Modified(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 
 	//~ Begin FSequencerTrackFilter
 	virtual bool ShouldUpdateOnTrackValueChanged() const override;
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
-	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 
 	//~ Begin FFilterBase
@@ -27,4 +26,6 @@ public:
 	virtual FString GetName() const override;
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override;
 	//~ End IFilter
+
+	void ToggleShowOnlyModifiedTracks();
 };

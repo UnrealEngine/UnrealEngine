@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SequencerTrackFilterCommands.h"
+#include "Filters/SequencerTrackFilterCommands.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilterCommands"

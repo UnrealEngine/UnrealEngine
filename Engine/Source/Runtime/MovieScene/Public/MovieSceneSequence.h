@@ -441,5 +441,13 @@ public:
 	/** Subclasses can implement this to determine whether they support a particular track type */
 	virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<UMovieSceneTrack> InTrackClass) const { return ETrackSupport::Default; }
 
+	/*
+	 * Sequences can determine whether they support a particular filter type
+	 */
+	MOVIESCENE_API bool IsFilterSupported(const FString& InFilterName) const;
+
+	/** Subclasses can implement this to determine whether they support a particular filter type */
+	virtual bool IsFilterSupportedImpl(const FString& InFilterName) const { return true; }
+
 #endif
 };
