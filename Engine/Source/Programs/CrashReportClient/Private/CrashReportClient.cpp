@@ -44,6 +44,7 @@ FCrashReportClient::FCrashReportClient(const FPlatformErrorReport& InErrorReport
 	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL(), FCrashReportCoreConfig::Get().GetDataRouterUnixSocket())
 	, bShouldWindowBeHidden(false)
 	, bSendData(bImplicitSend)
+	, bSendOptionalAttachments(false)
 	, bIsSuccesfullRestart(false)
 	, bIsUploadComplete(false)
 {
@@ -131,10 +132,23 @@ FReply FCrashReportClient::CopyFilesToClipboard()
 }
 #endif
 
-FReply FCrashReportClient::Submit()
+FReply FCrashReportClient::Submit(bool bIncludeOptionalAttachments)
 {
 	bSendData = true;
 	StoreCommentAndUpload();
+
+	if (bIncludeOptionalAttachments)
+	{
+		bSendOptionalAttachments = true;
+	}
+
+	bShouldWindowBeHidden = true;
+	return FReply::Handled();
+}
+
+FReply FCrashReportClient::SubmitOptionalAttachmentsAndClose()
+{
+	bSendOptionalAttachments = true;
 	bShouldWindowBeHidden = true;
 	return FReply::Handled();
 }
@@ -326,6 +340,33 @@ bool FCrashReportClient::Tick(float UnusedDeltaTime)
 				// More ticks, please
 				return true;
 			}
+		}
+	}
+
+	// Optional attachments are only supported by the Data Router uploader.
+	if (bSendData && bSendOptionalAttachments && DataRouterUploader.IsEnabled())
+	{
+		UE_LOG(CrashReportClientLog, Log, TEXT("User has requested to upload optional attachments"));
+
+		// Wait until the base report has been sent (successfully or not).
+		if (!DataRouterUploader.IsFinished())
+		{
+			return true;
+		}
+
+		// Only send optional attachments if the base report was uploaded successfully.
+		if (DataRouterUploader.IsFinishedSuccessfully())
+		{
+			// Start upload and keep ticking until done.
+			DataRouterUploader.BeginUploadOptionalAttachments(ErrorReport);
+
+			bSendOptionalAttachments = false;
+			return true;
+		}
+		else
+		{
+			UE_LOG(CrashReportClientLog, Warning, TEXT("User has requested to upload optional attachments but the base report wasn't uploaded successfully: cancelling optional attachments upload"));
+			bSendOptionalAttachments = false;
 		}
 	}
 

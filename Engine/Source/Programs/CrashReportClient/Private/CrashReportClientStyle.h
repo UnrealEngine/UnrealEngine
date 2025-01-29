@@ -9,6 +9,13 @@
 
 #include "Styling/SlateStyle.h"
 
+struct FCrashReportClientStyleOptions {
+	struct {
+		FString Filepath;
+		FVector2D ImageSize = { 0,0 };
+	} OptionalCrashScreenshot;
+};
+
 /** Slate styles for the crash report client app */
 class FCrashReportClientStyle
 {
@@ -16,7 +23,7 @@ public:
 	/**
 	 * Set up specific styles for the crash report client app
 	 */
-	static void Initialize();
+	static void Initialize(const FCrashReportClientStyleOptions& Options);
 
 	/**
 	 * Tidy up on shut-down
@@ -29,7 +36,7 @@ public:
 	static const ISlateStyle& Get();
 
 private:
-	static TSharedRef< FSlateStyleSet > Create();
+	static TSharedRef<FSlateStyleSet> Create(const FCrashReportClientStyleOptions& Options);
 
 	/** Singleton style object */
 	static TSharedPtr<FSlateStyleSet> StyleSet;

@@ -86,6 +86,8 @@ private:
 
 	bool bHasUserCommentErrors;
 	bool bHideSubmitAndRestart;
+
+	bool bIncludeScreenshotInCrashReport = false;
 };
 
 #endif // !CRASH_REPORT_UNATTENDED_ONLY

@@ -11,6 +11,8 @@
 #include "CrashUpload.h"
 #include "Containers/Ticker.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(CrashReportClientLog, Log, All);
+
 #if !CRASH_REPORT_UNATTENDED_ONLY
 
 #include "Input/Reply.h"
@@ -86,7 +88,13 @@ public:
 	 * Respond to the user pressing Submit
 	 * @return Whether the request was handled
 	 */
-	FReply Submit();
+	FReply Submit(bool bIncludeOptionalAttachments = false);
+
+	/**
+	 * Respond to the user pressing Submit for optional attachments
+	 * @return Whether the request was handled
+	 */
+	FReply SubmitOptionalAttachmentsAndClose();
 
 	/**
 	* Respond to the user pressing Submit and Restart
@@ -199,6 +207,9 @@ private:
 
 	/** Whether we send the data. */
 	bool bSendData;
+
+	/** Whether to send optional attachments, after the base crash report has been successfully sent. */
+	bool bSendOptionalAttachments;
 
 	/** Store if user has elected to restart crashing process, and if it was a success.*/
 	bool bIsSuccesfullRestart;

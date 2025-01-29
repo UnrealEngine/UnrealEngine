@@ -768,6 +768,21 @@ void FCrashUploadToDataRouter::BeginUpload(const FPlatformErrorReport& PlatformE
 	}
 }
 
+void FCrashUploadToDataRouter::BeginUploadOptionalAttachments(const FPlatformErrorReport& PlatformErrorReport)
+{
+	ErrorReport = PlatformErrorReport;
+	PendingFiles = FPlatformErrorReport(ErrorReport.GetReportDirectory()).GetOptionalAttachmentsToUpload();
+	UE_LOG(CrashReportCoreLog, Log, TEXT("Got %d pending optional attachment files to upload"), PendingFiles.Num());
+
+	PauseState = EUploadState::Finished;
+	// We should only upload optional attachments when the base report was successfully uploaded (EUploadState::Finished).
+	if (State == EUploadState::Finished)
+	{
+		SetCurrentState(EUploadState::CompressAndSendData);
+		CompressAndSendData();
+	}
+}
+
 void FCrashUploadToDataRouter::CompressAndSendData()
 {
 	FCompressedHeader CompressedHeader;

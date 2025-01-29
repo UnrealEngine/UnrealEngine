@@ -66,6 +66,12 @@ public:
 	TArray<FString> GetFilesToUpload() const;
 
 	/**
+	 * Provide full paths to all the report's optional attachment files
+	 * @return List of paths
+	 */
+	TArray<FString> GetOptionalAttachmentsToUpload() const;
+
+	/**
 	 * Load the WER XML file for this report
 	 * @note This is Windows specific and so shouldn't really be part of the public interface, but currently the server
 	 * is Windows-specific in its checking of reports, so this is needed.
@@ -132,6 +138,12 @@ protected:
 
 	/** List of leaf filenames of all the files in the report folder */
 	TArray<FString> ReportFilenames;
+
+	/** Full path to the directory the report's optional attachment files are in */
+	FString OptionalAttachmentsDirectory;
+
+	/** List of leaf filenames of all the files in the report's optional attachments folder */
+	TArray<FString> OptionalAttachmentsFilenames;
 
 	/** Whether the error report generated an valid callstack. */
 	mutable bool bValidCallstack;

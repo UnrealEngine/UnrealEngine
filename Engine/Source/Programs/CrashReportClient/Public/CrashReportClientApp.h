@@ -11,8 +11,6 @@
 	#include "StandaloneRenderer.h"
 #endif // CRASH_REPORT_UNATTENDED_ONLY
 
-DECLARE_LOG_CATEGORY_EXTERN(CrashReportClientLog, Log, All)
-
 /**
  * Run the crash report client app
  */

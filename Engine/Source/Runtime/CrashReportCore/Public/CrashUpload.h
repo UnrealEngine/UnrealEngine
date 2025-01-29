@@ -46,6 +46,14 @@ public:
 		return State >= EUploadState::FirstCompletedState;
 	}
 
+	/**
+	 * Determine whether the upload has finished successfully.
+	 */
+	bool IsFinishedSuccessfully() const
+	{
+		return State == EUploadState::Finished;
+	}
+
 	void Cancel()
 	{
 		SetCurrentState(EUploadState::Cancelled);
@@ -259,6 +267,12 @@ public:
 	virtual ~FCrashUploadToDataRouter();
 
 	void BeginUpload(const FPlatformErrorReport& PlatformErrorReport);
+
+	/**
+	 * Compresses all optional attachments files and sends one compressed file.
+	 * Requires the base report to have been already sent (via BeginUpload).
+	 */
+	void BeginUploadOptionalAttachments(const FPlatformErrorReport& PlatformErrorReport);
 
 	/**
 	 * Compresses all crash report files and sends one compressed file.

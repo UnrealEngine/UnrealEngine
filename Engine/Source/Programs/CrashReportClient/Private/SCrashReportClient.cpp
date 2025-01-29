@@ -14,6 +14,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
@@ -82,6 +83,63 @@ void SCrashReportClient::ConstructDetailedDialog(const TSharedRef<FCrashReportCl
 		LOCTEXT( "CrashReportData", "Crash reports comprise diagnostics files (<a id=\"browser\" href=\"{0}\" style=\"Richtext.Hyperlink\">click here to view directory</>) and the following summary information: " ),
 		FText::FromString( CrashReportClient->GetCrashDirectory()) );
 
+	const FText IncludeScreenshotText = LOCTEXT("CrashReportIncludeScreenshot", "Include screenshot in the crash report");
+
+	const FSlateBrush* Screenshot = FCrashReportClientStyle::Get().GetOptionalBrush("CrashScreenshot", nullptr, nullptr);
+
+	SVerticalBox::FSlot::FSlotArguments ScreenshotSlot = SVerticalBox::Slot();
+	if (Screenshot)
+	{
+		ScreenshotSlot.Padding(FMargin(4, 10))
+		.MaxHeight(500)
+			[
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(4)
+					[
+						SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(SCheckBox)
+									.IsChecked_Lambda([this]()
+										{
+											return bIncludeScreenshotInCrashReport ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+										})
+									.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+										{
+											bIncludeScreenshotInCrashReport = InCheckBoxState == ECheckBoxState::Checked;
+										})
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(4, 1,1,1)
+							[
+								SNew(SRichTextBlock)
+									.Text(IncludeScreenshotText)
+							]
+					]
+					+ SVerticalBox::Slot()
+					[
+						SNew(SScaleBox)
+							.Stretch(EStretch::ScaleToFit)
+							[
+								SNew(SImage)
+									.IsEnabled(Screenshot != nullptr)
+									.Image(Screenshot)
+									.ColorAndOpacity_Lambda([this]() {
+										return FLinearColor(1.0f, 1.0f, 1.0f, bIncludeScreenshotInCrashReport ? 1.0f : 0.4f);
+									})
+							]
+					]
+			];
+	}
+	else
+	{
+		ScreenshotSlot.MaxHeight(0);
+	}
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -121,6 +179,8 @@ void SCrashReportClient::ConstructDetailedDialog(const TSharedRef<FCrashReportCl
 				.AutoWrapText(true)
 				+ SRichTextBlock::HyperlinkDecorator( TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateStatic( &OnBrowserLinkClicked ) )
 			]
+
+			+ScreenshotSlot
 
 			+SVerticalBox::Slot()
 			.Padding(FMargin(4, 10, 4, 4))
@@ -319,7 +379,7 @@ void SCrashReportClient::ConstructDetailedDialog(const TSharedRef<FCrashReportCl
 					SNew(SButton)
 					.ContentPadding( FMargin(8,2) )
 					.Text(LOCTEXT("Send", "Send and Close"))
-					.OnClicked(Client, &FCrashReportClient::Submit)
+					.OnClicked(Client, &FCrashReportClient::Submit, bIncludeScreenshotInCrashReport)
 					.IsEnabled(this, &SCrashReportClient::IsSendEnabled)
 					.ToolTipText_Static(&SCrashReportClient::GetSendTooltip)
 				]
@@ -356,6 +416,45 @@ void SCrashReportClient::ConstructSimpleDialog(const TSharedRef<FCrashReportClie
 	}
 	CrashedAppName.RemoveFromEnd(TEXT("Game"));
 
+	// This simple dialog is used for the unattended mode where the base crash report is sent
+	// unconditionally, but we still show options for optional attachments such as the screenshot.
+	const FText SendScreenshotText = LOCTEXT("CrashReportSendScreenshot", "Send screenshot");
+	const FText ScreenshotDescriptionText = LOCTEXT("CrashReportScreenshotDescription",
+		"The following screenshot was captured when the application crashed. You can optionally include this screenshot as part of the crash report.");
+	const FSlateBrush* Screenshot = FCrashReportClientStyle::Get().GetOptionalBrush("CrashScreenshot", nullptr, nullptr);
+
+	SVerticalBox::FSlot::FSlotArguments ScreenshotDescriptionSlot = SVerticalBox::Slot();
+	SVerticalBox::FSlot::FSlotArguments ScreenshotSlot = SVerticalBox::Slot();
+	if (Screenshot)
+	{
+		ScreenshotDescriptionSlot
+		.AutoHeight()
+		.Padding(FMargin(4, 10))
+		[
+			SNew(SRichTextBlock)
+			.Text(ScreenshotDescriptionText)
+			.AutoWrapText(true)
+		];
+
+		ScreenshotSlot
+		.Padding(FMargin(4, 4))
+		.MaxHeight(500)
+		.AutoHeight()
+		[
+			SNew(SScaleBox)
+			.Stretch(EStretch::ScaleToFit)
+			[
+				SNew(SImage)
+				.Image(Screenshot)
+			]
+		];
+	}
+	else
+	{
+		ScreenshotDescriptionSlot.MaxHeight(0);
+		ScreenshotSlot.MaxHeight(0);
+	}
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -388,20 +487,48 @@ void SCrashReportClient::ConstructSimpleDialog(const TSharedRef<FCrashReportClie
 				+ SRichTextBlock::HyperlinkDecorator( TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateStatic( &OnBrowserLinkClicked ) )
 			]
 
+			+ScreenshotDescriptionSlot
+			+ScreenshotSlot
+
 			// Stuff anchored to the bottom
 			+SVerticalBox::Slot()
-			.Padding( FMargin(4, 4+16, 4, 4) )
+			.Padding( FMargin(4, 4, 4, 4) )
 			[
 				SNew(SHorizontalBox)
 
 				+SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
+				.FillWidth(1.0f)
+				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Bottom)
+				.Padding(0)
+				[
+					SNew(SSpacer)
+				]
+
+				+SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Bottom)
+				.AutoWidth()
+				.Padding( FMargin(6) )
+				[
+					SNew(SButton)
+					.ContentPadding(FMargin(8, 2))
+					.Text(SendScreenshotText)
+					.Visibility(Screenshot ? EVisibility::Visible : EVisibility::Collapsed)
+					.OnClicked_Lambda([Client]() {
+						return Client->SubmitOptionalAttachmentsAndClose();
+					 })
+				]
+
+				+SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Bottom)
+				.AutoWidth()
 				.Padding( FMargin(6) )
 				[
 					SNew(SButton)
 					.ContentPadding( FMargin(8,2) )
-					.Text(LOCTEXT("Close", "Close"))
+					.Text(Screenshot ? LOCTEXT("CloseWithoutSending", "Close Without Sending") : LOCTEXT("Close", "Close"))
 					.OnClicked(Client, &FCrashReportClient::Close)
 				]		
 			]

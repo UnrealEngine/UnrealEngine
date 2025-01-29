@@ -57,6 +57,12 @@ const FVector2D InitialWindowDimensions(740, 560);
 /** Simple dialog window size */
 const FVector2D InitialSimpleWindowDimensions(740, 300);
 
+/** Default main window size with screenshot present */
+const FVector2D InitialWindowDimensionsWithScreenshot(740, 1000);
+
+/** Simple dialog window size with screenshot present */
+const FVector2D InitialSimpleWindowDimensionsWithScreenshot(920, 700);
+
 /** Average tick rate the app aims for */
 const float IdealTickRate = 30.f;
 
@@ -295,7 +301,7 @@ SubmitCrashReportResult RunWithUI(FPlatformErrorReport ErrorReport, bool bImplic
 	// Try to initialize the renderer. It's possible that we launched when the driver crashed so try a few times before giving up.
 	bool bRendererInitialized = false;
 	bool bRendererFailedToInitializeAtLeastOnce = false;
-	do 
+	do
 	{
 		SlateRendererInitRetryCount--;
 		bRendererInitialized = FSlateApplication::Get().InitializeRenderer(SlateRenderer, true);
@@ -329,8 +335,20 @@ SubmitCrashReportResult RunWithUI(FPlatformErrorReport ErrorReport, bool bImplic
 	// set the normal IsEngineExitRequested() when outer frame is closed
 	FSlateApplication::Get().SetExitRequestedHandler(FSimpleDelegate::CreateStatic(&OnRequestExit));
 
-	// Prepare the custom Slate styles
-	FCrashReportClientStyle::Initialize();
+	// Prepare the custom Slate styles.
+	// If there's an optional screenshot attachment, ensure Slate loads it so that we can show it as part of the dialog.
+	FCrashReportClientStyleOptions StyleOptions = {};
+	FString CrashScreenshotPath = FPaths::Combine(ErrorReport.GetReportDirectory(), FGenericCrashContext::CrashReportOptionalAttachmentsDirName, TEXT("CrashCapture.jpg"));
+	bool bHasScreenshot = FPaths::FileExists(CrashScreenshotPath);
+	FVector2D CrashScreenshotSize{ 0, 0 };
+	if (bHasScreenshot && FPrimaryCrashProperties::Get()->IsValid())
+	{
+		StyleOptions.OptionalCrashScreenshot.Filepath = CrashScreenshotPath;
+		StyleOptions.OptionalCrashScreenshot.ImageSize = FVector2D(FPrimaryCrashProperties::Get()->CrashScreenshotWidth, FPrimaryCrashProperties::Get()->CrashScreenshotHeight);
+
+		bHasScreenshot = !StyleOptions.OptionalCrashScreenshot.ImageSize.IsZero();
+	}
+	FCrashReportClientStyle::Initialize(StyleOptions);
 
 	// Create the main implementation object
 	TSharedRef<FCrashReportClient> CrashReportClient = MakeShared<FCrashReportClient>(ErrorReport, bImplicitSend);
@@ -362,11 +380,21 @@ SubmitCrashReportResult RunWithUI(FPlatformErrorReport ErrorReport, bool bImplic
 		FText::Format(NSLOCTEXT("CrashReportClient", "CrashReportClientAppName", "Unreal Engine {0} Crash Reporter"), MajorEngineVersion) :
 		CrashedAppText;
 
+	FVector2D WindowDimensions;
+	if (bImplicitSend)
+	{
+		WindowDimensions = bHasScreenshot ? InitialSimpleWindowDimensionsWithScreenshot : InitialSimpleWindowDimensions;
+	}
+	else
+	{
+		WindowDimensions = bHasScreenshot ? InitialWindowDimensionsWithScreenshot : InitialWindowDimensions;
+	}
+
 	TSharedRef<SWindow> Window = FSlateApplication::Get().AddWindow(
 		SNew(SWindow)
 		.Title(WindowTitle)
 		.HasCloseButton(FCrashReportCoreConfig::Get().IsAllowedToCloseWithoutSending())
-		.ClientSize(bImplicitSend ? InitialSimpleWindowDimensions : InitialWindowDimensions)
+		.ClientSize(WindowDimensions)
 		[
 			ClientControl
 		]);

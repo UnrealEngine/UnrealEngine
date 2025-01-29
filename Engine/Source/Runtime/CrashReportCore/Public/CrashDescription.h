@@ -473,6 +473,12 @@ struct FPrimaryCrashProperties
 	 */
 	bool bIsRequestingExit;
 
+	/**
+	 * Width and height of the crash screenshot, if present
+	 */
+	uint32 CrashScreenshotWidth = 0;
+	uint32 CrashScreenshotHeight = 0;
+
 protected:
 	/** Default constructor. */
 	FPrimaryCrashProperties();

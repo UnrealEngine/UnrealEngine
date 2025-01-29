@@ -20,11 +20,11 @@
 
 TSharedPtr< FSlateStyleSet > FCrashReportClientStyle::StyleSet = nullptr;
 
-void FCrashReportClientStyle::Initialize()
+void FCrashReportClientStyle::Initialize(const FCrashReportClientStyleOptions& Options)
 {
 	if(!StyleSet.IsValid())
 	{
-		StyleSet = Create();
+		StyleSet = Create(Options);
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleSet);
 	}
 }
@@ -45,7 +45,7 @@ namespace
 	}
 }
 
-TSharedRef< FSlateStyleSet > FCrashReportClientStyle::Create()
+TSharedRef< FSlateStyleSet > FCrashReportClientStyle::Create(const FCrashReportClientStyleOptions& Options)
 {
 	TSharedRef<FSlateStyleSet> StyleRef = MakeShareable(new FSlateStyleSet("CrashReportClientStyle"));
 	FSlateStyleSet& Style = StyleRef.Get();
@@ -72,6 +72,14 @@ TSharedRef< FSlateStyleSet > FCrashReportClientStyle::Create()
 
 	const FVector2D Icon16x16( 16.0f, 16.0f );
 	FSlateBrush* GenericWhiteBox = new IMAGE_BRUSH( "Old/White", Icon16x16 );
+
+	// Load the screenshot image, if one is specified.
+	const FString& ScreenshotPath = Options.OptionalCrashScreenshot.Filepath;
+	bool bHasValidScreenshotFile = FPaths::FileExists(ScreenshotPath);
+	if (bHasValidScreenshotFile && !Options.OptionalCrashScreenshot.ImageSize.IsZero())
+	{
+		Style.Set("CrashScreenshot", new FSlateImageBrush(ScreenshotPath, Options.OptionalCrashScreenshot.ImageSize));
+	}
 
 	// Scrollbar
 	const FScrollBarStyle ScrollBar = FScrollBarStyle()
