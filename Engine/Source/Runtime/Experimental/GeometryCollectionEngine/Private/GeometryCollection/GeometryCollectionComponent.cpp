@@ -4552,7 +4552,10 @@ void UGeometryCollectionComponent::RequestUpdateRepData()
 			PhysScene->EnqueueAsyncPhysicsCommand(CurrentFrame, this,
 				[this]()
 				{
-					UpdateRepData();
+					if (GetIsReplicated() && GetNetMode() != ENetMode::NM_Client)
+					{
+						UpdateRepData();
+					}
 				}, false
 			);
 		}
