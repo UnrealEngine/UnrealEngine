@@ -107,6 +107,14 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames("",  "AutomatedPerfTest.ReportPath")]
 		public string ReportPath;
+
+		/// <summary>
+		/// Specify whether this test requires additional debug memory
+		/// on target device. The allocation of this memory is entirely
+		/// dependent on the target device and may not be guaranteed.
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.UsePlatformExtraDebugMemory")]
+		public bool UsePlatformExtraDebugMemory;
 		
 		public string DataSourceName;
 
@@ -135,6 +143,15 @@ namespace AutomatedPerfTest
 			string dataSourceType = string.IsNullOrEmpty(DataSourceTypeOverride) ? DataSourceType : DataSourceTypeOverride;
 			
 			return $"Automation.{ProjectName}.{dataSourceType}";
+		}
+
+		public override void ApplyToConfig(UnrealAppConfig AppConfig, UnrealSessionRole ConfigRole, IEnumerable<UnrealSessionRole> OtherRoles)
+		{
+			base.ApplyToConfig(AppConfig, ConfigRole, OtherRoles);
+
+			// Let the app know if we need to use extra debug memory before we 
+			// instantiate it. 
+			AppConfig.UsePlatformExtraDebugMemory = UsePlatformExtraDebugMemory;
 		}
 	}
 

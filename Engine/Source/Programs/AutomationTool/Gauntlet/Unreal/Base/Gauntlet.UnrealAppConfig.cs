@@ -114,6 +114,10 @@ namespace Gauntlet
 		// Performs a full clean on the device before installing
 		public bool FullClean => DevicePool.FullClean;
 
+		/// <summary>
+		/// Use additional debug memory on target device if available. 
+		/// </summary>
+		public bool UsePlatformExtraDebugMemory { get; set; }
 
 		/// <summary>
 		/// Constructor that sets some required values to defaults
