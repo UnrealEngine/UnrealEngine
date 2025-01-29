@@ -97,11 +97,6 @@ void FChaosSimModuleManager::DetachFromPhysScene(FPhysScene* PhysScene)
 		UnregisterCallbacks();
 	}
 
-	if (PhysScene->GetOwningWorld())
-	{
-		PhysScene->GetOwningWorld()->OnWorldBeginPlay.RemoveAll(this);
-	}
-
 	FChaosSimModuleManager::SceneToModuleManagerMap.Remove(PhysScene);
 }
 

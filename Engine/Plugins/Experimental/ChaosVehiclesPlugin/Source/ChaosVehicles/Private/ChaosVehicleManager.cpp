@@ -101,11 +101,6 @@ void FChaosVehicleManager::DetachFromPhysScene(FPhysScene* PhysScene)
 		UnregisterCallbacks();
 	}
 
-	if (PhysScene->GetOwningWorld())
-	{
-		PhysScene->GetOwningWorld()->OnWorldBeginPlay.RemoveAll(this);
-	}
-
 	FChaosVehicleManager::SceneToVehicleManagerMap.Remove(PhysScene);
 }
 
