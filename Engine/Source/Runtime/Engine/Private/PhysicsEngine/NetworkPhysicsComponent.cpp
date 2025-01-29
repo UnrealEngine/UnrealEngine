@@ -66,10 +66,17 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarResimApplySimProxyStateAtRuntime(TEXT("np2.Resim.ApplySimProxyStateAtRuntime"), bApplySimProxyStateAtRuntime, TEXT("When true, call ApplyData on received states for simulated proxies at runtime."));
 		bool bApplySimProxyInputAtRuntime = true;
 		static FAutoConsoleVariableRef CVarResimApplySimProxyInputAtRuntime(TEXT("np2.Resim.ApplySimProxyInputAtRuntime"), bApplySimProxyInputAtRuntime, TEXT("When true, call ApplyData on received inputs for simulated proxies at runtime."));
+
+		bool bEnableStatefulDeltaSerialization = true;
+		static FAutoConsoleVariableRef CVarResimEnableStatefulDeltaSerialization(TEXT("np2.Resim.StatefulDeltaSerialization.Enable"), bEnableStatefulDeltaSerialization, TEXT("Enables stateful delta serialization for FNetworkPhysicsData derived inputs and states. During FNetworkPhysicsData::NetSerialize there will be a valid pointer to a previous FNetworkPhysicsData which can be used for delta serialization, FNetworkPhysicsData::DeltaSourceData. NOTE: Switching this during gameplay might cause disconnections."));
+		bool bUseDefaultDeltaForDeltaSourceReplication = true;
+		static FAutoConsoleVariableRef CVarResimUseDefaultForDeltaSourceReplication(TEXT("np2.Resim.StatefulDeltaSerialization.UseDefaultForDeltaSourceReplication"), bUseDefaultDeltaForDeltaSourceReplication, TEXT("When false delta sources will use standard serialization when being replicated. When true there will be a valid delta source pointer to default data which can be used for delta serialization when replicating delta sources."));
+		float TimeToSyncStatefulDeltaSource = 5.0f;
+		static FAutoConsoleVariableRef CVarResimTimeToSyncStatefulDeltaSource(TEXT("np2.Resim.StatefulDeltaSerialization.TimeToSyncStatefulDeltaSource"), TimeToSyncStatefulDeltaSource, TEXT("The time in seconds between synchronizing the stateful delta source from server to clients."));
 	}
 }
 
-bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory>()> CreateHistoryFunction)
+bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory> ()> CreateHistoryFunction , TUniqueFunction<FNetworkPhysicsData* (const int32)> GetDeltaSourceData)
 {
 	Ar << Owner;
 
@@ -98,7 +105,52 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 			}
 		}
 
-		History->NetSerialize(Ar, Map);
+		History->NetSerialize(Ar, Map, [&](void* Data, const int32 DataIndex)
+			{
+				if (FNetworkPhysicsData* NetData = static_cast<FNetworkPhysicsData*>(Data))
+				{
+					if (Owner)
+					{
+						// Set the component pointer to the implementation that uses this data
+						NetData->SetImplementationComponent(Owner.Get()->ActorComponent.Get());
+
+						// Only use stateful delta source for the first entry in history, the following entries will use the previous entry as delta source
+						if (PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && DataIndex == 0 && GetDeltaSourceData)
+						{
+							// Stateful Delta Serialization
+							uint32 DeltaSourceFrame = 0;
+							if (Ar.IsLoading())
+							{
+								Ar.SerializeIntPacked(DeltaSourceFrame);
+								
+								if (FNetworkPhysicsData* DeltaSourceData = GetDeltaSourceData(static_cast<int32>(DeltaSourceFrame) - 1))
+								{
+									NetData->SetDeltaSourceData(DeltaSourceData);
+								}
+								else
+								{
+#if DEBUG_NETWORK_PHYSICS
+									UE_LOG(LogChaos, Warning, TEXT("DEBUGGING - Delta Serialization ISSUE, did not find delta source with frame: %d"), DeltaSourceFrame);
+#endif
+									bDeltaSerializationIssue = true;
+									NetData->SetDeltaSourceData(GetDeltaSourceData(/*Default*/ -2));
+								}
+							}
+							else
+							{
+								if (FNetworkPhysicsData* DeltaSourceData = GetDeltaSourceData(/*Latest*/ -1))
+								{
+									NetData->SetDeltaSourceData(DeltaSourceData);
+
+									ensure((DeltaSourceData->ServerFrame + 1) >= 0);
+									DeltaSourceFrame = static_cast<uint32>(DeltaSourceData->ServerFrame + 1); // +1 since ServerFrame has a default value of -1 and it needs to be serialized unsigned
+								}
+								Ar.SerializeIntPacked(DeltaSourceFrame);
+							}
+						}
+					}
+				}
+			});
 	}
 
 	return true;
@@ -121,33 +173,62 @@ UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(Ne
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataStateProxy);
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataImportantInputProxy);
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataImportantStateProxy);
+UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataDeltaSourceInputProxy);
+UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataDeltaSourceStateProxy);
 #endif // UE_WITH_IRIS
 
 bool FNetworkPhysicsRewindDataInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedInputs.History->CreateNew(); });
+	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ false); });
 }
 
 bool FNetworkPhysicsRewindDataRemoteInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedRemoteInputs.History->CreateNew(); });
+	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ false); });
 }
 
 bool FNetworkPhysicsRewindDataStateProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedStates.History->CreateNew(); });
+	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceState(Value, /*bValueIsIndex*/ false); });
 }
 
 bool FNetworkPhysicsRewindDataImportantInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedImportantInput.History->CreateNew(); });
+	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ false); });
 }
 
 bool FNetworkPhysicsRewindDataImportantStateProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedImportantState.History->CreateNew(); });
+	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceState(Value, /*bValueIsIndex*/ false); });
 }
 
+bool FNetworkPhysicsRewindDataDeltaSourceInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	if (PhysicsReplicationCVars::ResimulationCVars::bUseDefaultDeltaForDeltaSourceReplication)
+	{
+		// Use default as base for delta serialization when sending delta source
+		return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(/*Default*/ -2, /*bValueIsIndex*/ false); });
+	}
+	else
+	{
+		// Standard serialization for delta source
+		return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }, nullptr);
+	}
+}
+
+bool FNetworkPhysicsRewindDataDeltaSourceStateProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	if (PhysicsReplicationCVars::ResimulationCVars::bUseDefaultDeltaForDeltaSourceReplication)
+	{
+		// Use default as base for delta serialization when sending delta source
+		return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceState(/*Default*/ -2, /*bValueIsIndex*/ false); });
+	}
+	else
+	{
+		// Standard serialization for delta source
+		return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->StateHelper->CreateUniqueRewindHistory(0); }, nullptr);
+	}
+}
 
 // --------------------------- Network Physics Callback ---------------------------
 
@@ -444,6 +525,8 @@ void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimePrope
 	ReplicatedParamsAll.RepNotifyCondition = REPNOTIFY_Always;
 	ReplicatedParamsAll.bIsPushBased = true;
 
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, ReplicatedParamsAll);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, ReplicatedParamsAll);
 	DOREPLIFETIME_CONDITION(UNetworkPhysicsComponent, InputsToNetwork_Owner, COND_OwnerOnly);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedInputs, ReplicatedParamsOwner);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, ReplicatedParamsRemote);
@@ -454,12 +537,20 @@ void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimePrope
 void UNetworkPhysicsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
 	UpdateAsyncComponent(false);
 	NetworkMarshaledData();
 }
 
 void UNetworkPhysicsComponent::NetworkMarshaledData()
 {
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+
 	if (NetworkPhysicsComponent_Internal)
 	{
 		const bool bIsServer = HasServerWorld();
@@ -468,6 +559,43 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 			// Don't replicate data to the server until networked physics is setup with a synchronized physics tick offset
 			return;
 		}
+
+		const bool bShouldSyncDeltaSourceInput = bIsServer && PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && World->GetRealTimeSeconds() > TimeToSyncDeltaSourceInput;
+		const bool bShouldSyncDeltaSourceState = bIsServer && PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && World->GetRealTimeSeconds() > TimeToSyncDeltaSourceState;
+		bool bHasSyncedDeltaSourceInput = false;
+		bool bHasSyncedDeltaSourceState = false;
+
+		// Replicate source data for input delta serialization
+		auto DeltaSourceInputSyncHelper = [&](const TUniquePtr<Chaos::FBaseRewindHistory>& InputData)
+		{
+			if (bShouldSyncDeltaSourceInput && !bHasSyncedDeltaSourceInput && IsValidNextDeltaSourceInput(InputData->GetLatestFrame()))
+			{
+				ReplicatedDeltaSourceInput.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+				if (InputData->CopyAllData(*ReplicatedDeltaSourceInput.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true))
+				{
+					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, this);
+					bHasSyncedDeltaSourceInput = true;
+					TimeToSyncDeltaSourceInput = World->GetRealTimeSeconds() + PhysicsReplicationCVars::ResimulationCVars::TimeToSyncStatefulDeltaSource;
+					AddDeltaSourceInput();
+				}
+			}
+		};
+
+		// Replicate source data for state delta serialization
+		auto DeltaSourceStateSyncHelper = [&](const TUniquePtr<Chaos::FBaseRewindHistory>& StateData)
+		{
+			if (bShouldSyncDeltaSourceState && !bHasSyncedDeltaSourceState && IsValidNextDeltaSourceState(StateData->GetLatestFrame()))
+			{
+				ReplicatedDeltaSourceState.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+				if (StateData->CopyAllData(*ReplicatedDeltaSourceState.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true))
+				{
+					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, this);
+					bHasSyncedDeltaSourceState = true;
+					TimeToSyncDeltaSourceState = World->GetRealTimeSeconds() + PhysicsReplicationCVars::ResimulationCVars::TimeToSyncStatefulDeltaSource;
+					AddDeltaSourceState();
+				}
+			}
+		};
 
 		while (Chaos::TSimCallbackOutputHandle<FAsyncNetworkPhysicsComponentOutput> AsyncOutput = NetworkPhysicsComponent_Internal->PopFutureOutputData_External())
 		{
@@ -484,6 +612,9 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 			{
 				if (bIsServer)
 				{
+					// Replicate source data for delta serialization
+					DeltaSourceInputSyncHelper(AsyncOutput->InputData);
+
 					if (IsLocallyControlled())
 					{
 						// Send inputs to remote clients after getting marshaled from PT if server is the one controlling the component
@@ -526,6 +657,9 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						continue;
 					}
 
+					// Replicate source data for delta serialization
+					DeltaSourceInputSyncHelper(InputImportant);
+
 					ReplicatedImportantInput.History->ResizeDataHistory(InputImportant->GetHistorySize(), EAllowShrinking::Yes);
 					if (InputImportant->CopyAllData(*ReplicatedImportantInput.History, /*bIncludeUnimportant*/ false, /*bIncludeImportant*/ true))
 					{
@@ -546,11 +680,16 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 				// Unimportant / Unreliable
 				if (bEnableUnreliableFlow
 					&& AsyncOutput->StateData
-					&& AsyncOutput->StateData->HasDataInHistory()
-					&& AsyncOutput->StateData->CopyAllData(*ReplicatedStates.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false))
+					&& AsyncOutput->StateData->HasDataInHistory())
 				{
-					// If on server we should send the states onto all the clients through repnotify
-					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedStates, this);
+					// Replicate source data for delta serialization
+					DeltaSourceStateSyncHelper(AsyncOutput->StateData);
+
+					if (AsyncOutput->StateData->CopyAllData(*ReplicatedStates.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false))
+					{
+						// If on server we should send the states onto all the clients through repnotify
+						MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedStates, this);
+					}
 				}
 
 				// Important / Reliable
@@ -562,6 +701,9 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						{
 							continue;
 						}
+
+						// Replicate source data for delta serialization
+						DeltaSourceStateSyncHelper(StateImportant);
 
 						ReplicatedImportantState.History->ResizeDataHistory(StateImportant->GetHistorySize(), EAllowShrinking::Yes);
 						if (StateImportant->CopyAllData(*ReplicatedImportantState.History, /*bIncludeUnimportant*/ false, /*bIncludeImportant*/ true))
@@ -581,9 +723,187 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 	}
 }
 
+void UNetworkPhysicsComponent::OnRep_SetReplicatedDeltaSourceInput()
+{
+	if (ReplicatedDeltaSourceInput.bDeltaSerializationIssue)
+	{
+		return;
+	}
+	AddDeltaSourceInput();
+}
+
+void UNetworkPhysicsComponent::ServerReceiveDeltaSourceInputFrame_Implementation(const int32 Frame)
+{
+	for (int32 I = 0; I < DeltaSourceInputs.Num(); I++)
+	{
+		TUniquePtr<FNetworkPhysicsData>& Data = DeltaSourceInputs[I];
+		if (Data->ServerFrame == Frame)
+		{
+			// Set latest delta source index acknowledged by the client so that we can start using this delta source
+			LatestAcknowledgedDeltaSourceInputIndex = I;
+			break;
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::AddDeltaSourceInput()
+{
+	// Get the data entry for the correct index in the data sources array
+	const int32 Index = GetDeltaSourceIndexForFrame(ReplicatedDeltaSourceInput.History->GetLatestFrame());
+	check(Index <= DeltaSourceInputs.Num());
+	FNetworkPhysicsData* PhysicsData = DeltaSourceInputs[Index].Get();
+
+	// Extract the data from the replicated DeltaSources property
+	if (ReplicatedDeltaSourceInput.History->ExtractData(ReplicatedDeltaSourceInput.History->GetLatestFrame(), /*bResetSolver*/false, PhysicsData, /*bExactFrame*/true))
+	{
+		// The data is now extracted via PhysicsData and stored inside DeltaSourceInputs
+		
+		if (!HasServerWorld())
+		{
+			// On the client, set the latest index, to be used when sending inputs to the server
+			LatestAcknowledgedDeltaSourceInputIndex = Index;
+
+			if (IsLocallyControlled())
+			{
+				// If this client is the one controlling this entity, send back an acknowledgment to the server we have received the delta source for ServerFrame
+				ServerReceiveDeltaSourceInputFrame(PhysicsData->ServerFrame);
+			}
+		}
+		else if (IsLocallyControlled())
+		{
+			// If server is locally controlled, set the latest index directly, else wait for the owning client to send back ServerReceiveDeltaSourceInputFrame before the server starts to use this 
+			LatestAcknowledgedDeltaSourceInputIndex = Index;
+		}
+
+		LatestCachedDeltaSourceInputIndex = Index;
+	}
+}
+
+void UNetworkPhysicsComponent::OnRep_SetReplicatedDeltaSourceState()
+{
+	if (ReplicatedDeltaSourceState.bDeltaSerializationIssue)
+	{
+		return;
+	}
+	AddDeltaSourceState();
+}
+
+void UNetworkPhysicsComponent::ServerReceiveDeltaSourceStateFrame_Implementation(const int32 Frame)
+{
+	for (int32 I = 0; I < DeltaSourceStates.Num(); I++)
+	{
+		TUniquePtr<FNetworkPhysicsData>& Data = DeltaSourceStates[I];
+		if (Data->ServerFrame == Frame)
+		{
+			// Set latest delta source index acknowledged by the client so that we can start using this delta source
+			LatestAcknowledgedDeltaSourceStateIndex = I;
+			break;
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::AddDeltaSourceState()
+{
+	// Get the data entry for the correct index in the data sources array
+	const int32 Index = GetDeltaSourceIndexForFrame(ReplicatedDeltaSourceState.History->GetLatestFrame());
+	check(Index <= DeltaSourceStates.Num());
+	FNetworkPhysicsData* PhysicsData = DeltaSourceStates[Index].Get();
+
+	// Extract the data from the replicated DeltaSources property
+	if (ReplicatedDeltaSourceState.History->ExtractData(ReplicatedDeltaSourceState.History->GetLatestFrame(), /*bResetSolver*/false, PhysicsData, /*bExactFrame*/true))
+	{
+		// The data is now extracted via PhysicsData and stored inside DeltaSourceStates
+
+		if (!HasServerWorld())
+		{
+			// On the client, set the latest index (unlike for DeltaSourceInput this latest index is not used on the client since the client doesn't send states towards the server, but set the value for the future)
+			LatestAcknowledgedDeltaSourceStateIndex = Index;
+
+			if (IsLocallyControlled())
+			{
+				// If this client is the one controlling this entity, send back an acknowledgment to the server we have received the delta source for ServerFrame
+				ServerReceiveDeltaSourceStateFrame(PhysicsData->ServerFrame);
+			}
+		}
+		else if (IsLocallyControlled())
+		{
+			// If server is locally controlled, set the latest index directly, else wait for the owning client to send back ServerReceiveDeltaSourceStateFrame before the server starts to use this 
+			LatestAcknowledgedDeltaSourceStateIndex = Index;
+		}
+
+		LatestCachedDeltaSourceStateIndex = Index;
+	}
+}
+
+FNetworkPhysicsData* UNetworkPhysicsComponent::GetDeltaSourceInput(const int32 Value, const bool bValueIsIndexElseFrame)
+{
+	TUniquePtr<FNetworkPhysicsData>* DataPtr = nullptr;
+	if (Value == -1) // Latest
+	{
+		DataPtr = &DeltaSourceInputs[LatestAcknowledgedDeltaSourceInputIndex];
+	}
+	else if (Value == -2) // Default
+	{
+		DataPtr = &InputDataDefault;
+	}
+	else if(bValueIsIndexElseFrame)
+	{
+		if (Value < DeltaSourceInputs.Num())
+		{
+			DataPtr = &DeltaSourceInputs[Value];
+		}
+	}
+	else // Value is Frame
+	{
+		int32 Index = GetDeltaSourceIndexForFrame(Value);
+		if (Index < DeltaSourceInputs.Num())
+		{
+			if (DeltaSourceInputs[Index]->ServerFrame == Value)
+			{
+				DataPtr = &DeltaSourceInputs[Index];
+			}
+		}
+	}
+
+	return DataPtr ? DataPtr->Get() : nullptr;
+}
+
+FNetworkPhysicsData* UNetworkPhysicsComponent::GetDeltaSourceState(const int32 Value, const bool bValueIsIndexElseFrame)
+{
+	TUniquePtr<FNetworkPhysicsData>* DataPtr = nullptr;
+	if (Value == -1) // Latest
+	{
+		DataPtr = &DeltaSourceStates[LatestAcknowledgedDeltaSourceStateIndex];
+	}
+	else if (Value == -2) // Default
+	{
+		DataPtr = &StateDataDefault;
+	}
+	else if (bValueIsIndexElseFrame)
+	{
+		if (Value < DeltaSourceStates.Num())
+		{
+			DataPtr = &DeltaSourceStates[Value];
+		}
+	}
+	else // Value is Frame
+	{
+		int32 Index = GetDeltaSourceIndexForFrame(Value);
+		if (Index < DeltaSourceStates.Num())
+		{
+			if (DeltaSourceStates[Index]->ServerFrame == Value)
+			{
+				DataPtr = &DeltaSourceStates[Index];
+			}
+		}
+	}
+
+	return DataPtr ? DataPtr->Get() : nullptr;
+}
+
 void UNetworkPhysicsComponent::OnRep_SetReplicatedStates()
 {
-	if (!NetworkPhysicsComponent_Internal || !StateHelper || !ReplicatedStates.History)
+	if (!NetworkPhysicsComponent_Internal || !StateHelper || !ReplicatedStates.History || ReplicatedStates.bDeltaSerializationIssue)
 	{
 		return;
 	}
@@ -603,7 +923,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStates()
 
 void UNetworkPhysicsComponent::OnRep_SetReplicatedInputs()
 {
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedInputs.History)
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedInputs.History || ReplicatedInputs.bDeltaSerializationIssue)
 	{
 		return ;
 	}
@@ -623,7 +943,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputs()
 
 void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputs()
 {
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedRemoteInputs.History)
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedRemoteInputs.History || ReplicatedRemoteInputs.bDeltaSerializationIssue)
 	{
 		return ;
 	}
@@ -643,7 +963,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputs()
 
 void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetworkPhysicsRewindDataInputProxy& ClientInputs)
 {
-	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputs.History)
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputs.History || ClientInputs.bDeltaSerializationIssue)
 	{
 		return;
 	}
@@ -656,9 +976,9 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 		}
 
 		// Validate data in the received inputs
-		if (bValidateDataOnGameThread && ActorComponent)
+		if (bValidateDataOnGameThread && ActorComponent.IsValid())
 		{
-			ClientInputs.History->ValidateDataInHistory(ActorComponent);
+			ClientInputs.History->ValidateDataInHistory(ActorComponent.Get());
 		}
 
 		AsyncInput->InputData->ResetFast();
@@ -675,7 +995,7 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 
 void UNetworkPhysicsComponent::ServerReceiveImportantInputData_Implementation(const FNetworkPhysicsRewindDataImportantInputProxy& ClientInputs)
 {
-	if (!NetworkPhysicsComponent_Internal || !ClientInputs.History)
+	if (!NetworkPhysicsComponent_Internal || !ClientInputs.History || ClientInputs.bDeltaSerializationIssue)
 	{
 		return;
 	}
@@ -686,9 +1006,9 @@ void UNetworkPhysicsComponent::ServerReceiveImportantInputData_Implementation(co
 		ClientInputs.History->Initialize();
 
 		// Validate data in the received inputs
-		if (bValidateDataOnGameThread && ActorComponent)
+		if (bValidateDataOnGameThread && ActorComponent.IsValid())
 		{
-			ClientInputs.History->ValidateDataInHistory(ActorComponent);
+			ClientInputs.History->ValidateDataInHistory(ActorComponent.Get());
 		}
 
 		// Create new data collection for marshaling
@@ -704,7 +1024,7 @@ void UNetworkPhysicsComponent::MulticastReceiveImportantInputData_Implementation
 		return;
 	}
 
-	if (!NetworkPhysicsComponent_Internal || !ServerInputs.History)
+	if (!NetworkPhysicsComponent_Internal || !ServerInputs.History || ServerInputs.bDeltaSerializationIssue)
 	{
 		return;
 	}
@@ -727,7 +1047,7 @@ void UNetworkPhysicsComponent::MulticastReceiveImportantStateData_Implementation
 		return;
 	}
 
-	if (!NetworkPhysicsComponent_Internal || !ServerStates.History)
+	if (!NetworkPhysicsComponent_Internal || !ServerStates.History || ServerStates.bDeltaSerializationIssue)
 	{
 		return;
 	}
@@ -897,9 +1217,9 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 					}
 				}
 				
-				if (ActorComponent)
+				if (ActorComponent.IsValid())
 				{
-					AsyncInput->ActorComponent = ActorComponent;
+					AsyncInput->ActorComponent = ActorComponent.Get();
 				}
 			}
 		}
@@ -912,7 +1232,7 @@ void UNetworkPhysicsComponent::CreateAsyncDataHistory()
 	{
 		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 		{
-			AsyncInput->ActorComponent = ActorComponent;
+			AsyncInput->ActorComponent = ActorComponent.Get();
 
 			if (InputHelper)
 			{

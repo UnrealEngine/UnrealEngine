@@ -102,7 +102,11 @@ struct FBaseRewindHistory
 	virtual int32 ReceiveNewData(FBaseRewindHistory& NewData, const int32 FrameOffset, const bool CompareDataForRewind = false, const bool bImportant = false) { return INDEX_NONE; }
 
 	/** Serialize the data to or from a network archive */
-	virtual void NetSerialize(FArchive& Ar, UPackageMap* PackageMap) {}
+	UE_DEPRECATED(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
+	virtual void NetSerialize(FArchive& Ar, UPackageMap* PackageMap) { NetSerialize(Ar, PackageMap, [](void* Data, const int32 DataIndex){}); }
+
+	/** Serialize the data to or from a network archive */
+	virtual void NetSerialize(FArchive& Ar, UPackageMap* PackageMap, TUniqueFunction<void(void* Data, const int32 DataIndex)> DataSetupFunction) {}
 	
 	/** Validate data in history buffer received from clients on the server */
 	virtual void ValidateDataInHistory(const void* ActorComponent) {}

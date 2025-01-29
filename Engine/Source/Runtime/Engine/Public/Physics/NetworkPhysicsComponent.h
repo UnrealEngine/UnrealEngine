@@ -275,11 +275,27 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		return false;
 	}
 
+	UE_DEPRECATED(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
 	virtual void NetSerialize(FArchive& Ar, UPackageMap* InPackageMap) override
 	{
-		uint32 NumFramesUnsigned = static_cast<uint32>(Super::NumFrames);
-		Ar.SerializeIntPacked(NumFramesUnsigned);
-		Super::NumFrames = static_cast<int32>(NumFramesUnsigned);
+		NetSerialize(Ar, InPackageMap, [](void* Data, const int32 DataIndex) {});
+	}
+
+	virtual void NetSerialize(FArchive& Ar, UPackageMap* InPackageMap, TUniqueFunction<void(void* Data, const int32 DataIndex)> DataSetupFunction) override
+	{
+		bool bOneEntry = Super::NumFrames == 1;
+		Ar.SerializeBits(&bOneEntry, 1);
+
+		if (!bOneEntry)
+		{
+			uint32 NumFramesUnsigned = static_cast<uint32>(Super::NumFrames);
+			Ar.SerializeIntPacked(NumFramesUnsigned);
+			Super::NumFrames = static_cast<int32>(NumFramesUnsigned);
+		}
+		else
+		{
+			Super::NumFrames = 1;
+		}
 
 		if (Super::NumFrames > GetMaxArraySize())
 		{
@@ -293,10 +309,33 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			Super::DataHistory.SetNum(Super::NumFrames);
 		}
 
+		for (int32 I = 0; I < Super::DataHistory.Num(); I++)
+		{
+			DataType& Data = Super::DataHistory[I];
+
+			// Set the implementation component pointer and stateful delta serialization source
+			if (DataSetupFunction)
+			{
+				DataSetupFunction(&Data, I);
+			}
+
+			// Set the internal delta serialization source (between data entries in the collection)
+			if (I > 0)
+			{
+				Data.SetDeltaSourceData(&Super::DataHistory[I - 1]);
+			}
+		}
+
 		for (DataType& Data : Super::DataHistory)
 		{
 			NetSerializeData(Data, Ar, InPackageMap);
+
+			// Clear delta source and strong pointer to implementation component after serialization
+			Data.ClearImplementationComponent();
+			Data.ClearDeltaSourceData();
 		}
+
+		Super::Initialize();
 	}
 
 	/** Debug the data from the archive */
@@ -396,7 +435,10 @@ struct FNetworkPhysicsRewindDataProxy
 	bool operator==(const FNetworkPhysicsRewindDataProxy& Other) const { return false; }
 
 protected:
-	bool NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory>()> CreateHistoryFunction);
+	UE_DEPRECATED(5.6, "Deprecated, use the NetSerializeBase call with parameter that takes a function GetDeltaSourceData, pass in nullptr to opt out of implementing a source for delta compression")
+	bool NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory>()> CreateHistoryFunction) { return NetSerializeBase(Ar, Map, bOutSuccess, [&](){ return CreateHistoryFunction(); }, nullptr); };
+
+	bool NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory>()> CreateHistoryFunction, TUniqueFunction<FNetworkPhysicsData*(const int32)> GetDeltaSourceData);
 
 public:
 	/** The history to be serialized */
@@ -405,6 +447,9 @@ public:
 	/** Component that utilizes this data */
 	UPROPERTY()
 	TObjectPtr<UNetworkPhysicsComponent> Owner = nullptr;
+
+	/** If a delta serialization issue was detected, i.e. the data might be corrupt if this is true*/
+	bool bDeltaSerializationIssue = false;
 };
 
 /**
@@ -503,6 +548,49 @@ struct FNetworkPhysicsRewindDataImportantStateProxy : public FNetworkPhysicsRewi
 
 template<>
 struct TStructOpsTypeTraits<FNetworkPhysicsRewindDataImportantStateProxy> : public TStructOpsTypeTraitsBase2<FNetworkPhysicsRewindDataImportantStateProxy>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithIdenticalViaEquality = true
+	};
+};
+
+
+/**
+ * Struct suitable for use as a replicated property to replicate state rewind history
+ */
+USTRUCT()
+struct FNetworkPhysicsRewindDataDeltaSourceStateProxy : public FNetworkPhysicsRewindDataProxy
+{
+	GENERATED_BODY()
+
+	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+};
+
+template<>
+struct TStructOpsTypeTraits<FNetworkPhysicsRewindDataDeltaSourceStateProxy> : public TStructOpsTypeTraitsBase2<FNetworkPhysicsRewindDataDeltaSourceStateProxy>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithIdenticalViaEquality = true
+	};
+};
+
+/**
+ * Struct suitable for use as a replicated property to replicate state rewind history
+ */
+USTRUCT()
+struct FNetworkPhysicsRewindDataDeltaSourceInputProxy : public FNetworkPhysicsRewindDataProxy
+{
+	GENERATED_BODY()
+
+	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+};
+
+template<>
+struct TStructOpsTypeTraits<FNetworkPhysicsRewindDataDeltaSourceInputProxy> : public TStructOpsTypeTraitsBase2<FNetworkPhysicsRewindDataDeltaSourceInputProxy>
 {
 	enum
 	{
@@ -617,22 +705,84 @@ struct FNetworkPhysicsData
 	// If this data is marked as important (replicated reliably)
 	bool bImportant = false;
 
+	/** Thread safe pointer to the UActorComponent that implements the derived type of this data
+	* Note: This pointer can be accessed on both Game Thread and Physics Thread but you still need to ensure the read and write calls inside the UActorComponent are thread safe. */
+	TStrongObjectPtr<UActorComponent> ImplementationComponent = nullptr;
+	
+	void SetImplementationComponent(UActorComponent* InImplementationComponent)
+	{
+		ImplementationComponent = TStrongObjectPtr<UActorComponent>(InImplementationComponent);
+	}
+	void ClearImplementationComponent() { ImplementationComponent = nullptr; }
+
+	/** Pointer to a previous FNetworkPhysicsData which is valid during NetSerialize() to be used for delta serialization */
+	FNetworkPhysicsData* DeltaSourceData = nullptr;
+
+	void SetDeltaSourceData(FNetworkPhysicsData* IntDeltaSourceData)
+	{
+		DeltaSourceData = IntDeltaSourceData ? IntDeltaSourceData : nullptr;
+	}
+	void ClearDeltaSourceData() { DeltaSourceData = nullptr; }
+
 	// Serialize the data into/from the archive
 	void SerializeFrames(FArchive& Ar)
 	{
-		uint32 ServerFrameUnsigned = 0;
+		// Delta Serialization
+		if (DeltaSourceData) 
+		{
+			uint32 ServerFrameUnsigned = 0;
 
-		if (Ar.IsLoading()) // Deserializing
-		{
-			Ar.SerializeIntPacked(ServerFrameUnsigned);
-			ServerFrame = static_cast<int32>(ServerFrameUnsigned) - 1;
-			LocalFrame = ServerFrame; // Temporarily set LocalFrame to ServerFrame, it will get recalculated later in TRewindHistory::ReceiveNewData
+			bool bIncrememtalFrame = false;
+			if (Ar.IsLoading())
+			{
+				Ar.SerializeBits(&bIncrememtalFrame, 1);
+				if (!bIncrememtalFrame)
+				{
+					bool bFrameDeltaNegative = false;
+					Ar.SerializeBits(&bFrameDeltaNegative, 1); // Get if the delta is negative
+					uint32 FrameDeltaUnsigned = 0;
+					Ar.SerializeIntPacked(FrameDeltaUnsigned); // Get the frame delta
+
+					// Apply the frame delta to the delta source to get the ServerFrame value
+					ServerFrame = bFrameDeltaNegative ? (DeltaSourceData->ServerFrame - FrameDeltaUnsigned) : (DeltaSourceData->ServerFrame + FrameDeltaUnsigned);
+				}
+				else
+				{
+					// Increment the delta source ServerFrame once to get the ServerFrame value 
+					ServerFrame = DeltaSourceData->ServerFrame + 1;
+				}
+
+				LocalFrame = ServerFrame; // Temporarily set LocalFrame to ServerFrame, it will get recalculated later in TRewindHistory::ReceiveNewData
+			}
+			else
+			{
+				bIncrememtalFrame = ServerFrame == (DeltaSourceData->ServerFrame + 1);
+				Ar.SerializeBits(&bIncrememtalFrame, 1); // Write if the frame delta is just +1, which is most common for internal deltas
+				if (!bIncrememtalFrame)
+				{
+					int32 FrameDelta = ServerFrame - DeltaSourceData->ServerFrame; // Get the frame delta
+					bool bFrameDeltaNegative = FrameDelta < 0;
+					Ar.SerializeBits(&bFrameDeltaNegative, 1); // Write if the delta is negative
+					uint32 FrameDeltaUnsigned = FMath::Abs(FrameDelta);
+					Ar.SerializeIntPacked(FrameDeltaUnsigned); // Write the unsigned delta frame
+				}
+			}
 		}
-		else // Serializing
+		else // Standard Serialization
 		{
-			check((ServerFrame + 1) >= 0);
-			ServerFrameUnsigned = static_cast<uint32>(ServerFrame + 1);
-			Ar.SerializeIntPacked(ServerFrameUnsigned);
+			uint32 ServerFrameUnsigned = 0;
+			if (Ar.IsLoading()) // Deserializing
+			{
+				Ar.SerializeIntPacked(ServerFrameUnsigned);
+				ServerFrame = static_cast<int32>(ServerFrameUnsigned) - 1;
+				LocalFrame = ServerFrame; // Temporarily set LocalFrame to ServerFrame, it will get recalculated later in TRewindHistory::ReceiveNewData
+			}
+			else // Serializing
+			{
+				check((ServerFrame + 1) >= 0);
+				ServerFrameUnsigned = static_cast<uint32>(ServerFrame + 1);
+				Ar.SerializeIntPacked(ServerFrameUnsigned);
+			}
 		}
 	}
 
@@ -710,6 +860,7 @@ struct FNetworkPhysicsDataHelper
 	
 	virtual TUniquePtr<FNetworkPhysicsDataHelper> Clone() const = 0;
 	virtual TUniquePtr<FNetworkPhysicsData> CreateUniqueData() const = 0;
+	virtual void CopyData(FNetworkPhysicsData* To, FNetworkPhysicsData* From) = 0;
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const = 0;
 };
 
@@ -721,6 +872,10 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 
 	virtual TUniquePtr<FNetworkPhysicsDataHelper> Clone() const { return MakeUnique<TNetworkPhysicsDataHelper>(*this); }
 	virtual TUniquePtr<FNetworkPhysicsData> CreateUniqueData() const { return MakeUnique<DataType>(); }
+	virtual void CopyData(FNetworkPhysicsData* To, FNetworkPhysicsData* From)
+	{
+		*static_cast<DataType*>(To) = *static_cast<DataType*>(From);
+	};
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const { return MakeUnique<TNetRewindHistory<DataType>>(Size); }
 };
 
@@ -815,7 +970,32 @@ public:
 	/** Get FAsyncNetworkPhysicsComponent on the Physics Thread */
 	FAsyncNetworkPhysicsComponent* GetNetworkPhysicsComponent_Internal() { return NetworkPhysicsComponent_Internal; }
 
-protected : 
+protected: 
+
+	// repnotify for input, used for delta serialization
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedDeltaSourceInput();
+
+	// repnotify for state, used for delta serialization
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedDeltaSourceState();
+
+	// replicated physics input, used for delta serialization
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedDeltaSourceInput)
+	FNetworkPhysicsRewindDataDeltaSourceInputProxy ReplicatedDeltaSourceInput;
+
+	// replicated physics states, used for delta serialization
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedDeltaSourceState)
+	FNetworkPhysicsRewindDataDeltaSourceStateProxy ReplicatedDeltaSourceState;
+
+	/** Server RPC to acknowledge which Delta Source Input Frame the owning client has received */
+	UFUNCTION(Server, reliable)
+	ENGINE_API void ServerReceiveDeltaSourceInputFrame(const int32 Frame);
+	
+	/** Server RPC to acknowledge which Delta Source State Frame the owning client has received */
+	UFUNCTION(Server, reliable)
+	ENGINE_API void ServerReceiveDeltaSourceStateFrame(const int32 Frame);
+
 
 	// Server RPC to receive inputs from client
 	UFUNCTION(Server, unreliable)
@@ -897,7 +1077,41 @@ private:
 		StatesToNetwork = FMath::Max(NumInputs, static_cast<uint16>(1));
 	}
 
+	/** Inject the current delta source data into array */
+	void AddDeltaSourceInput();
+
+	/** Inject the current delta source data into array */
+	void AddDeltaSourceState();
+
+	/** Returns the next index in the delta source input array */
+	const int32 GetNextDeltaSourceInputIndex() const { return GetDeltaSourceIndexForFrame(LatestCachedDeltaSourceInputIndex + 1); }
+
+	/** Returns the next index in the delta source state array */
+	const int32 GetNextDeltaSourceStateIndex() const { return GetDeltaSourceIndexForFrame(LatestCachedDeltaSourceStateIndex + 1); }
+
+	/** Returns if this frame is valid to store at the next index in the delta source input array, frame value needs to match with the modulo of the array size */
+	const bool IsValidNextDeltaSourceInput(const int32 Frame) const { return GetDeltaSourceIndexForFrame(Frame) == GetNextDeltaSourceInputIndex(); }
+
+	/** Returns if this frame is valid to store at the next index in the delta source state array, frame value needs to match with the modulo of the array size */
+	const bool IsValidNextDeltaSourceState(const int32 Frame) const { return GetDeltaSourceIndexForFrame(Frame) == GetNextDeltaSourceStateIndex(); }
+
 public:
+	/** Get the delta source stored at index or with frame, @param bValueIsIndex switches between grabbing frame vs index
+	* Note, passing in @param Value as -1 returns the latest data
+	* Note, passing in @param Value as -2 returns default data */
+	FNetworkPhysicsData* GetDeltaSourceInput(const int32 Value, const bool bValueIsIndexElseFrame);
+
+	/** Get the delta source stored at index or with frame, @param bValueIsIndex switches between grabbing frame vs index
+	* Note, passing in @param Value as - 1 returns the latest data
+	* Note, passing in @param Value as - 2 returns default data */
+	FNetworkPhysicsData* GetDeltaSourceState(const int32 Value, const bool bValueIsIndexElseFrame);
+
+	/** Size of the array caching Delta Sources for delta serialization. */
+	static const int32 DeltaSourceBufferSize = 10;
+
+	/** Convert frame number to its corresponding index it would hold in the delta sources array */
+	static const int32 GetDeltaSourceIndexForFrame(const int32 Frame) { return FMath::Abs(Frame % DeltaSourceBufferSize); }
+
 	/** Register and create both state and input to be both networked and cached in history */
 	template<typename PhysicsTraits>
 	void CreateDataHistory(UActorComponent* HistoryComponent);
@@ -916,6 +1130,8 @@ private:
 	friend struct FNetworkPhysicsRewindDataStateProxy;
 	friend struct FNetworkPhysicsRewindDataImportantInputProxy;
 	friend struct FNetworkPhysicsRewindDataImportantStateProxy;
+	friend struct FNetworkPhysicsRewindDataDeltaSourceInputProxy;
+	friend struct FNetworkPhysicsRewindDataDeltaSourceStateProxy;
 
 	// Network Physics Component data internal to the physics thread
 	FAsyncNetworkPhysicsComponent* NetworkPhysicsComponent_Internal;
@@ -932,6 +1148,12 @@ private:
 	// Helper for the creation of state data and history with correct derived type
 	TUniquePtr<FNetworkPhysicsDataHelper> StateHelper;
 
+	// Local temporary input data
+	TUniquePtr<FNetworkPhysicsData> InputDataDefault;
+
+	// Local temporary state data
+	TUniquePtr<FNetworkPhysicsData> StateDataDefault;
+
 	// The number of inputs the owning client should send to the server with each RPC, replicated from the server. This is dynamically scaled based on when there are holes in the inputs buffer if np2.Resim.DynamicInputScaling.Enabled is enabled
 	UPROPERTY( Replicated )
 	uint16 InputsToNetwork_Owner = 3;
@@ -945,9 +1167,23 @@ private:
 	// Send last N number of states each replication call from server to remote clients
 	uint16 StatesToNetwork = 1;
 
-	// Actor component that will be used to fill the histories
-	TObjectPtr<UActorComponent> ActorComponent;
+	// Array of delta sources, used as a base for delta serialization
+	TArray<TUniquePtr<FNetworkPhysicsData>> DeltaSourceInputs;
+	int32 LatestAcknowledgedDeltaSourceInputIndex = 0;
+	int32 LatestCachedDeltaSourceInputIndex = 0;
+	double TimeToSyncDeltaSourceInput = 0;
+	
+	// Array of delta sources, used as a base for delta serialization
+	TArray<TUniquePtr<FNetworkPhysicsData>> DeltaSourceStates;
+	int32 LatestAcknowledgedDeltaSourceStateIndex = 0;
+	int32 LatestCachedDeltaSourceStateIndex = 0;
+	double TimeToSyncDeltaSourceState = 0;
 
+public:
+	// Actor component that will be used to fill the histories
+	TWeakObjectPtr<UActorComponent> ActorComponent;
+
+private:
 	// Root components physics object
 	Chaos::FPhysicsObjectHandle RootPhysicsObject;
 
@@ -1006,23 +1242,39 @@ FORCEINLINE void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* Hi
 {
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType>>();
 	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType>>();
+	
+	InputDataDefault = InputHelper->CreateUniqueData();
+	StateDataDefault = StateHelper->CreateUniqueData();
 
-	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetwork_OwnerDefault);
+	// Initialize delta source arrays
+	for (int32 I = 0; I < DeltaSourceBufferSize; I++)
+	{
+		DeltaSourceInputs.Add(InputHelper->CreateUniqueData());
+		DeltaSourceStates.Add(StateHelper->CreateUniqueData());
+	}
+
+	ReplicatedInputs.History = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_OwnerDefault);
 	ReplicatedInputs.Owner = this;
 
-	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetwork_Simulated);
+	ReplicatedRemoteInputs.History = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_Simulated);
 	ReplicatedRemoteInputs.Owner = this;
 
-	ReplicatedStates.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::StatesType>>(StatesToNetwork);
+	ReplicatedStates.History = StateHelper->CreateUniqueRewindHistory(StatesToNetwork);
 	ReplicatedStates.Owner = this;
 
-	ReplicatedImportantInput.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(1);
+	ReplicatedImportantInput.History = InputHelper->CreateUniqueRewindHistory(1);
 	ReplicatedImportantInput.Owner = this;
 
-	ReplicatedImportantState.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::StatesType>>(1);
+	ReplicatedImportantState.History = StateHelper->CreateUniqueRewindHistory(1);
 	ReplicatedImportantState.Owner = this;
 
-	ActorComponent = HistoryComponent;
+	ReplicatedDeltaSourceInput.History = InputHelper->CreateUniqueRewindHistory(1);
+	ReplicatedDeltaSourceInput.Owner = this;
+
+	ReplicatedDeltaSourceState.History = StateHelper->CreateUniqueRewindHistory(1);
+	ReplicatedDeltaSourceState.Owner = this;
+
+	ActorComponent = TWeakObjectPtr<UActorComponent>(HistoryComponent);
 
 	CreateAsyncDataHistory();
 }
@@ -1031,17 +1283,28 @@ template<class InputsType>
 FORCEINLINE void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* HistoryComponent)
 {
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType>>();
+	
+	InputDataDefault = InputHelper->CreateUniqueData();
 
-	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetwork_OwnerDefault);
+	// Initialize delta source array
+	for (int32 I = 0; I < DeltaSourceBufferSize; I++)
+	{
+		DeltaSourceInputs.Add(InputHelper->CreateUniqueData());
+	}
+
+	ReplicatedInputs.History = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_OwnerDefault);
 	ReplicatedInputs.Owner = this;
 
-	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetwork_Simulated);
+	ReplicatedRemoteInputs.History = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_Simulated);
 	ReplicatedRemoteInputs.Owner = this;
 
-	ReplicatedImportantInput.History = MakeUnique<TNetRewindHistory<InputsType>>(1);
+	ReplicatedImportantInput.History = InputHelper->CreateUniqueRewindHistory(1);
 	ReplicatedImportantInput.Owner = this;
 
-	ActorComponent = HistoryComponent;
+	ReplicatedDeltaSourceInput.History = InputHelper->CreateUniqueRewindHistory(1);
+	ReplicatedDeltaSourceInput.Owner = this;
+
+	ActorComponent = TWeakObjectPtr<UActorComponent>(HistoryComponent);
 
 	CreateAsyncDataHistory();
 }
@@ -1057,7 +1320,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<int32> NetworkPhysicsTickOffset;
 	TOptional<uint16> InputsToNetwork_Owner;
 	TOptional<EPhysicsReplicationMode> PhysicsReplicationMode;
-	TOptional<TObjectPtr<UActorComponent>> ActorComponent;
+	TOptional<TWeakObjectPtr<UActorComponent>> ActorComponent;
 	TOptional<FString> ActorName;
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> InputHelper;
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> StateHelper;
