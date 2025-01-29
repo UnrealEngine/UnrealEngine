@@ -154,6 +154,26 @@ struct FTransformContext
 	ETransformSpace Space = ETransformSpace::World;
 };
 
+/**
+ * FInteractionDependencyCache provides a minimal "dependency graph" between the selected controls during interaction.
+ * it simply stores information on who is a child and who is a parent in whatever is being manipulated.
+ */
+struct FInteractionDependencyCache
+{
+	bool HasDownwardDependencies(const FRigElementKey& InKey) const
+	{
+		return Parents.Contains(InKey);
+	}
+	
+	bool HasUpwardDependencies(const FRigElementKey& InKey) const
+	{
+		return Children.Contains(InKey);
+	}
+	
+	TSet<FRigElementKey> Parents;
+	TSet<FRigElementKey> Children;
+};
+	
 }
 
 
@@ -492,6 +512,12 @@ protected:
 
 	/** previous Gizmo(Widget) scale before we enter this mode, used to set it back*/
 	float PreviousGizmoScale = 1.0f;
+
+	/** Per ControlRig dependencies between the selected controls during interaction. */
+	TMap<UControlRig*, UE::ControlRigEditMode::FInteractionDependencyCache> InteractionDependencies;
+	
+	/** Returns the interaction dependencies of that ControlRig. */
+	const UE::ControlRigEditMode::FInteractionDependencyCache& GetInteractionDependencies(UControlRig* InControlRig);
 	
 public: 
 	/** Clear all selected RigElements */

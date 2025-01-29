@@ -1184,6 +1184,7 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	
 	InteractionType = GetInteractionType(InViewportClient);
 	bIsTracking = true;
+	InteractionDependencies.Reset();
 	
 	if (InteractionScopes.Num() == 0)
 	{
@@ -1282,6 +1283,7 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 	
 	InteractionType = (uint8)EControlRigInteractionType::None;
 	bIsTracking = false;
+	InteractionDependencies.Reset();
 	
 	if (InteractionScopes.Num() > 0)
 	{		
@@ -2108,6 +2110,12 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 	if (InteractionScopes.Num() > 0 && bMouseButtonDown && CurrentAxis != EAxisList::None
 		&& TransformContext.CanTransform())
 	{
+		if (bSequencerPlaying)
+		{
+			// reset the dependency cache as the hierarchy might have changed since the previous frame
+			InteractionDependencies.Reset();
+		}
+		
 		for (auto& Pairs : ControlRigShapeActors)
 		{
 			if (AreRigElementsSelected(ValidControlTypeMask(), Pairs.Key))
@@ -5437,7 +5445,9 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		}
 
 		// for readability
-		const bool bSolveImmediately = (bUseLocal == false) && (bCalcLocal == true);
+		const FInteractionDependencyCache& Dependencies = GetInteractionDependencies(ControlRig);
+		const bool bSolveImmediately = (bUseLocal == false) && (bCalcLocal == true) ||
+			Dependencies.HasDownwardDependencies(ShapeActor->GetElementKey());
 		const bool bQueueTasks = !bSolveImmediately;
 
 		if(bQueueTasks)
@@ -6348,6 +6358,68 @@ void FControlRigEditMode::UpdateRotationContext()
 			}
 		}
 	}
+}
+
+const FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UControlRig* InControlRig)
+{
+	if (FInteractionDependencyCache* DependencyCache = InteractionDependencies.Find(InControlRig))
+	{
+		return *DependencyCache;
+	}
+
+	static FInteractionDependencyCache DummyDependencies;
+	
+	if (const TArray<TObjectPtr<AControlRigShapeActor>>* ShapeActors = ControlRigShapeActors.Find(InControlRig))
+	{
+		URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+
+		// get selected controls 
+		TArray<FRigControlElement*> SelectedControls;
+		for (const TObjectPtr<AControlRigShapeActor>& ShapeActor: *ShapeActors)
+		{
+			if (ShapeActor && ShapeActor->IsEnabled() && ShapeActor->IsSelected())
+			{
+				if (FRigControlElement* Control = Hierarchy->Find<FRigControlElement>(ShapeActor->GetElementKey()))
+				{
+					SelectedControls.Add(Control);
+				}
+			}
+		}
+
+		if (SelectedControls.IsEmpty())
+		{
+			return DummyDependencies;
+		}
+
+		// build dependencies between selected controls
+		FInteractionDependencyCache& NewDependency = InteractionDependencies.Add(InControlRig);
+
+		// NOTE: this is not enough for modular rigs since there are several VMs
+		const URigHierarchy::TElementDependencyMap HierarchyDependencyMap = Hierarchy->GetDependenciesForVM(InControlRig->GetVM());
+		
+		for (int32 Index = 0; Index < SelectedControls.Num(); ++Index)
+		{
+			FRigControlElement* Control = SelectedControls[Index];
+			for (int32 NextIndex = Index+1; NextIndex < SelectedControls.Num(); ++NextIndex)
+			{
+				FRigControlElement* OtherControl = SelectedControls[NextIndex];
+				if (Hierarchy->IsParentedTo(Control, OtherControl, HierarchyDependencyMap))
+				{
+					NewDependency.Parents.Add(OtherControl->GetKey());
+					NewDependency.Children.Add(Control->GetKey());
+				}
+				else if (Hierarchy->IsParentedTo(OtherControl, Control, HierarchyDependencyMap))
+				{
+					NewDependency.Parents.Add(Control->GetKey());
+					NewDependency.Children.Add(OtherControl->GetKey());
+				}
+			}
+		}
+
+		return NewDependency;
+	}
+
+	return DummyDependencies;
 }
 
 /**
