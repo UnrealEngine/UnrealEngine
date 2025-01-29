@@ -28,6 +28,10 @@
 		{
 			"Name": "LevelSequenceEditor",
 			"Enabled": true
+		},
+		{
+			"Name": "DirectoryPlaceholder",
+			"Enabled": true
 		}
 	]
 }

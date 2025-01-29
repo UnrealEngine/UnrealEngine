@@ -15,9 +15,6 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"AssetDefinition",
-					"ContentBrowser",
-					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
 					"DeveloperSettings",
@@ -32,7 +29,6 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"SourceControl",
 					"TimeManagement",
-					"UnrealEd",
 					"WorkspaceMenuStructure"
 				}
 			);
