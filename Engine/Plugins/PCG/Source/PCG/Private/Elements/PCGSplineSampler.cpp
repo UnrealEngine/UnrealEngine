@@ -687,8 +687,7 @@ namespace PCGSplineSamplerHelpers
 			{
 				constexpr double DefaultValue = 0.0;
 
-				bHasCustomMetadata = LineData->HasCustomMetadata();
-				bSetMetadata |= bHasCustomMetadata;
+				bSetMetadata = false;
 
 				if (Params.bComputeDirectionDelta)
 				{
@@ -750,61 +749,57 @@ namespace PCGSplineSamplerHelpers
 			if (bSetMetadata)
 			{
 				OutMetadata->InitializeOnSet(OutPoint.MetadataEntry);
-			}
 
-			if (bHasCustomMetadata)
-			{
-				LineData->WriteMetadataToPoint(InResult.InputKey, OutPoint, OutMetadata);
-			}
+				if (NextDirectionDeltaAttribute)
+				{
+					NextDirectionDeltaAttribute->SetValue(OutPoint.MetadataEntry, InResult.NextDeltaAngle);
+				}
 
-			if (NextDirectionDeltaAttribute)
-			{
-				NextDirectionDeltaAttribute->SetValue(OutPoint.MetadataEntry, InResult.NextDeltaAngle);
-			}
+				if (CurvatureAttribute)
+				{
+					CurvatureAttribute->SetValue(OutPoint.MetadataEntry, InResult.Curvature);
+				}
 
-			if (CurvatureAttribute)
-			{
-				CurvatureAttribute->SetValue(OutPoint.MetadataEntry, InResult.Curvature);
-			}
-
-			if (SegmentIndexAttribute)
-			{
-				SegmentIndexAttribute->SetValue(OutPoint.MetadataEntry, InResult.SegmentIndex);
-			}
+				if (SegmentIndexAttribute)
+				{
+					SegmentIndexAttribute->SetValue(OutPoint.MetadataEntry, InResult.SegmentIndex);
+				}
 			
-			if (SubsegmentIndexAttribute)
-			{
-				SubsegmentIndexAttribute->SetValue(OutPoint.MetadataEntry, InResult.SubsegmentIndex);
-			}
+				if (SubsegmentIndexAttribute)
+				{
+					SubsegmentIndexAttribute->SetValue(OutPoint.MetadataEntry, InResult.SubsegmentIndex);
+				}
 
-			if (ArriveTangentAttribute)
-			{
-				ArriveTangentAttribute->SetValue(OutPoint.MetadataEntry, InResult.ArriveTangent);
-			}
+				if (ArriveTangentAttribute)
+				{
+					ArriveTangentAttribute->SetValue(OutPoint.MetadataEntry, InResult.ArriveTangent);
+				}
 
-			if (LeaveTangentAttribute)
-			{
-				LeaveTangentAttribute->SetValue(OutPoint.MetadataEntry, InResult.LeaveTangent);
-			}
+				if (LeaveTangentAttribute)
+				{
+					LeaveTangentAttribute->SetValue(OutPoint.MetadataEntry, InResult.LeaveTangent);
+				}
 
-			if (AlphaAttribute)
-			{
-				AlphaAttribute->SetValue(OutPoint.MetadataEntry, InResult.Alpha);
-			}
+				if (AlphaAttribute)
+				{
+					AlphaAttribute->SetValue(OutPoint.MetadataEntry, InResult.Alpha);
+				}
 
-			if (DistanceAttribute)
-			{
-				DistanceAttribute->SetValue(OutPoint.MetadataEntry, InResult.Distance);
-			}
+				if (DistanceAttribute)
+				{
+					DistanceAttribute->SetValue(OutPoint.MetadataEntry, InResult.Distance);
+				}
 
-			if (InputKeyAttribute)
-			{
-				InputKeyAttribute->SetValue(OutPoint.MetadataEntry, InResult.InputKey);
+				if (InputKeyAttribute)
+				{
+					InputKeyAttribute->SetValue(OutPoint.MetadataEntry, InResult.InputKey);
+				}
 			}
 		}
 
 		virtual void Sample(const FSamplerResult& InResult, UPCGPointData* OutPointData)
 		{
+			// Mimic PCGSplineData sampling.
 			const FTransform Transform = InResult.LocalTransform * LineData->GetTransform();
 
 			bool bValid = true;
@@ -813,11 +808,13 @@ namespace PCGSplineSamplerHelpers
 			OutPoint.Density = 1.0f;
 			OutPoint.SetLocalBounds(InResult.Box);
 			OutPoint.Steepness = Params.PointSteepness;
+			
+			LineData->WriteMetadataToPoint(InResult.InputKey, OutPoint, OutPointData->Metadata);
 
 			if (ProjectionTargetData)
 			{
 				FPCGPoint ProjPoint;
-				bValid = ProjectionTargetData->ProjectPoint(Transform, InResult.Box, ProjectionParams, ProjPoint, nullptr);
+				bValid = ProjectionTargetData->ProjectPoint(Transform, InResult.Box, ProjectionParams, ProjPoint, OutPointData->Metadata);
 				OutPoint.Transform = ProjPoint.Transform;
 			}
 			else
@@ -827,7 +824,7 @@ namespace PCGSplineSamplerHelpers
 
 			// Only add valid points within bounds
 			FPCGPoint BoundsTestPoint;
-			if (bValid && (!BoundingShapeData || BoundingShapeData->SamplePoint(Transform, InResult.Box, BoundsTestPoint, nullptr)))
+			if (bValid && (!BoundingShapeData || BoundingShapeData->SamplePoint(Transform, InResult.Box, BoundsTestPoint, OutPointData->Metadata)))
 			{
 				SetSeed(OutPoint, InResult.LocalTransform.GetLocation(), Params, Seed, InResult.SampleIndex);
 				SetMetadata(InResult, OutPoint, OutPointData->Metadata);
@@ -843,7 +840,6 @@ namespace PCGSplineSamplerHelpers
 		int Seed = 0;
 
 		bool bSetMetadata = false;
-		bool bHasCustomMetadata = false;
 		FPCGMetadataAttribute<double>* NextDirectionDeltaAttribute = nullptr;
 		FPCGMetadataAttribute<double>* CurvatureAttribute = nullptr;
 		FPCGMetadataAttribute<int>* SegmentIndexAttribute = nullptr;
@@ -919,7 +915,7 @@ namespace PCGSplineSamplerHelpers
 
 					// Sample spline to get density.
 					FPCGPoint OutPoint;
-					if (!LineData->SamplePoint(TentativeTransform, SubBox, OutPoint, nullptr))
+					if (!LineData->SamplePoint(TentativeTransform, SubBox, OutPoint, OutPointData->Metadata))
 					{
 						continue;
 					}
@@ -928,7 +924,7 @@ namespace PCGSplineSamplerHelpers
 					if (ProjectionTargetData)
 					{
 						FPCGPoint ProjPoint;
-						if (!ProjectionTargetData->ProjectPoint(OutPoint.Transform, OutPoint.GetLocalBounds(), ProjectionParams, ProjPoint, nullptr))
+						if (!ProjectionTargetData->ProjectPoint(OutPoint.Transform, OutPoint.GetLocalBounds(), ProjectionParams, ProjPoint, OutPointData->Metadata))
 						{
 							continue;
 						}
@@ -937,7 +933,7 @@ namespace PCGSplineSamplerHelpers
 
 					// Prune points outside of bounds
 					FPCGPoint BoundsTestPoint;
-					if (BoundingShapeData && !BoundingShapeData->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), BoundsTestPoint, nullptr))
+					if (BoundingShapeData && !BoundingShapeData->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), BoundsTestPoint, OutPointData->Metadata))
 					{
 						continue;
 					}
@@ -1286,7 +1282,7 @@ namespace PCGSplineSamplerHelpers
 
 						// if bTreatAsPolyline, then we shouldnt use this, we should use nearest point on the polygon line segments
 						float Dummy;
-						const float NearestSplineKey = bFindNearestSplineKey ? Spline->SplineCurves.Position.InaccurateFindNearest(SurfaceLocation, Dummy) : 0.f;
+						const float NearestSplineKey = bFindNearestSplineKey ? Spline->GetSplinePointsPosition().InaccurateFindNearest(SurfaceLocation, Dummy) : 0.f;
 
 						const FVector PointLocationLS = (Params.bProjectOntoSurface ? FVector(SurfaceLocation) : FVector(SampleLocation, MinPoint.Z));
 
@@ -1357,7 +1353,7 @@ namespace PCGSplineSamplerHelpers
 						if (InProjectionTarget)
 						{
 							FPCGPoint ProjectedPoint;
-							if (!InProjectionTarget->ProjectPoint(TransformWS, FBox(BoundsMin, BoundsMax), InProjectionParams, ProjectedPoint, nullptr))
+							if (!InProjectionTarget->ProjectPoint(TransformWS, FBox(BoundsMin, BoundsMax), InProjectionParams, ProjectedPoint, OutPointData->Metadata))
 							{
 								continue;
 							}
@@ -1380,7 +1376,7 @@ namespace PCGSplineSamplerHelpers
 
 						// Prune points outside of bounds
 						FPCGPoint BoundsTestPoint;
-						if (InBoundingShape && !InBoundingShape->SamplePoint(TransformWS, GeneratedPointBounds, BoundsTestPoint, nullptr))
+						if (InBoundingShape && !InBoundingShape->SamplePoint(TransformWS, GeneratedPointBounds, BoundsTestPoint, OutPointData->Metadata))
 						{
 							continue;
 						}

@@ -2,6 +2,8 @@
 
 #include "Data/PCGSplineStruct.h"
 
+#include "Metadata/PCGMetadataCommon.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineStruct)
 
 namespace PCGSplineStruct
@@ -87,9 +89,11 @@ void FPCGSplineStruct::Initialize(const USplineComponent* InSplineComponent)
 
 	Bounds = InSplineComponent->Bounds;
 	LocalBounds = InSplineComponent->CalcLocalBounds();
+
+	ControlPointsEntryKeys.Empty();
 }
 
-void FPCGSplineStruct::Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform)
+void FPCGSplineStruct::Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys)
 {
 	Transform = InTransform;
 	DefaultUpVector = FVector::ZAxisVector;
@@ -100,6 +104,16 @@ void FPCGSplineStruct::Initialize(const TArray<FSplinePoint>& InSplinePoints, bo
 
 	Bounds = PCGSplineStruct::CalcBounds(SplineCurves, bClosedLoop, InTransform);
 	LocalBounds = PCGSplineStruct::CalcBounds(SplineCurves, bClosedLoop, FTransform::Identity);
+
+	if (!InOptionalEntryKeys.IsEmpty() && InSplinePoints.Num() == InOptionalEntryKeys.Num())
+	{
+		ControlPointsEntryKeys = std::move(InOptionalEntryKeys);
+	}
+	else
+	{
+		// If we have a mismatch, we can't set the entry keys, so reset it
+		ControlPointsEntryKeys.Empty();
+	}
 }
 
 void FPCGSplineStruct::ApplyTo(USplineComponent* InSplineComponent) const
@@ -150,12 +164,10 @@ void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateS
 		),
 		Index);
 
-	// TODO spline metadata?
-	//USplineMetadata* Metadata = GetSplinePointsMetadata();
-	//if (Metadata)
-	//{
-	//	Metadata->AddPoint(InSplinePoint.InputKey);
-	//}
+	if (!ControlPointsEntryKeys.IsEmpty())
+	{
+		ControlPointsEntryKeys.Insert(PCGInvalidEntryKey, Index);
+	}
 
 	if (bUpdateSpline)
 	{
@@ -168,6 +180,11 @@ void FPCGSplineStruct::AddPoints(const TArray<FSplinePoint>& InSplinePoints, boo
 	SplineCurves.Position.Points.Reserve(SplineCurves.Position.Points.Num() + InSplinePoints.Num());
 	SplineCurves.Rotation.Points.Reserve(SplineCurves.Rotation.Points.Num() + InSplinePoints.Num());
 	SplineCurves.Scale.Points.Reserve(SplineCurves.Scale.Points.Num() + InSplinePoints.Num());
+	
+	if (!ControlPointsEntryKeys.IsEmpty())
+	{
+		ControlPointsEntryKeys.Reserve(ControlPointsEntryKeys.Num() + InSplinePoints.Num());
+	}
 
 	for (const auto& SplinePoint : InSplinePoints)
 	{
@@ -247,6 +264,16 @@ const FInterpCurveVector& FPCGSplineStruct::GetSplinePointsPosition() const
 	return SplineCurves.Position;
 }
 
+const FInterpCurveFloat& FPCGSplineStruct::GetSplineRepramTable() const
+{
+	return SplineCurves.ReparamTable;
+}
+
+const FInterpCurveQuat& FPCGSplineStruct::GetSplinePointsRotation() const
+{
+	return SplineCurves.Rotation;
+}
+
 FVector::FReal FPCGSplineStruct::GetDistanceAlongSplineAtSplinePoint(int32 PointIndex) const
 {
 	const int32 NumPoints = SplineCurves.Position.Points.Num();
@@ -310,6 +337,25 @@ float FPCGSplineStruct::FindInputKeyClosestToWorldLocation(const FVector& WorldL
 	return SplineCurves.Position.InaccurateFindNearest(LocalLocation, Dummy);
 }
 
+void FPCGSplineStruct::AllocateMetadataEntries()
+{
+	// Add robustness to cleanup everything if we have a mismatch between the number of points and the number of entry keys
+	const int32 NumPoints = SplineCurves.Position.Points.Num();
+	if (ControlPointsEntryKeys.Num() != NumPoints)
+	{
+		ControlPointsEntryKeys.Empty(NumPoints);
+	}
+	
+	if (ControlPointsEntryKeys.IsEmpty())
+	{
+		ControlPointsEntryKeys.Reserve(NumPoints);
+		for (int32 i = 0; i < NumPoints; ++i)
+		{
+			ControlPointsEntryKeys.Add(PCGInvalidEntryKey);
+		}
+	}
+}
+
 FVector FPCGSplineStruct::GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const
 {
 	FVector Location = SplineCurves.Position.Eval(InKey, FVector::ZeroVector);
@@ -336,7 +382,6 @@ FQuat FPCGSplineStruct::GetQuaternionAtSplineInputKey(float InKey, ESplineCoordi
 	{
 		Rot = Transform.GetRotation() * Rot;
 	}
-
 
 	return Rot;
 }

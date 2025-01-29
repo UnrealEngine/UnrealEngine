@@ -89,7 +89,7 @@ bool UPCGSplineInteriorSurfaceData::ProjectPoint(const FTransform& InTransform, 
 	{
 		// Project rotation by sampling the rotation of the nearest point on the spline.
 		float OutDistanceSquared, OutSegment;
-		const float NearestSplineKey = SplineStruct.SplineCurves.Position.FindNearest(FVector(InLocation.X, InLocation.Y, ProjectionHeight), OutDistanceSquared, OutSegment);
+		const float NearestSplineKey = SplineStruct.GetSplinePointsPosition().FindNearest(FVector(InLocation.X, InLocation.Y, ProjectionHeight), OutDistanceSquared, OutSegment);
 		ProjectedTransform.SetRotation(SplineStruct.GetQuaternionAtSplineInputKey(NearestSplineKey, ESplineCoordinateSpace::Local));
 	}
 

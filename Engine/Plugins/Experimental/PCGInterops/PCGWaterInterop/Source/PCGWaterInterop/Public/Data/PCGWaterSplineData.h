@@ -48,7 +48,6 @@ protected:
 	//~Begin UPCGPolyLineData interface
 	virtual FTransform GetTransformAtDistance(int SegmentIndex, FVector::FReal Distance, bool bWorldSpace = true, FBox* OutBounds = nullptr) const override;
 	virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	virtual bool HasCustomMetadata() const override { return true; }
 	//~End UPCGPolyLineData interface
 
 	UPROPERTY()

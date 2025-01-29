@@ -264,31 +264,60 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 
 			Context->InputSource = Settings->InputSource.CopyAndFixLast(InputData);
 
-			// Create a dummy accessor on the input before allocating the output, to avoid doing useless allocation.
-			TUniquePtr<const IPCGAttributeAccessor> TempInputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, Context->InputSource);
-			if (!TempInputAccessor)
+			Context->InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, Context->InputSource);
+			if (!Context->InputAccessor)
 			{
-				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("CantCreateAccessor", "Could not find Attribute/Property '{0}'"), Context->InputSource.GetDisplayText()));
+				PCGLog::Metadata::LogFailToCreateAccessorError(Context->InputSource, Context);
 				Context->CurrentInput++;
 				continue;
 			}
 
 			// Also need to make sure the accessor is a "noisable" type
-			if (!PCG::Private::IsOfTypes<int32, int64, float, double, FVector, FVector2D, FVector4, FRotator, FQuat>(TempInputAccessor->GetUnderlyingType()))
+			if (!PCG::Private::IsOfTypes<int32, int64, float, double, FVector, FVector2D, FVector4, FRotator, FQuat>(Context->InputAccessor->GetUnderlyingType()))
 			{
 				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("AttributeIsNotANumericalType", "Attribute/Property '{0}' is not a numerical type, we can't apply noise to it."), Context->InputSource.GetDisplayText()));
 				Context->CurrentInput++;
 				continue;
 			}
 
-			TempInputAccessor.Reset();
+			// Same verification for the seed. If we have no custom seed but points, use the $Seed accessor.
+			// Otherwise, it will just use the index of the element as the seed (combined with component + settings seed of course)
+			const UPCGPointData* InputPointData = Cast<UPCGPointData>(Input.Data);
+			if (Settings->bHasCustomSeedSource || InputPointData)
+			{
+				if (Settings->bHasCustomSeedSource)
+				{
+					Context->CustomSeedSource = Settings->InputSource.CopyAndFixLast(InputData);
+				}
+				else
+				{
+					Context->CustomSeedSource.SetPointProperty(EPCGPointProperties::Seed);
+				}
+				
+				Context->CustomSeedAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, Context->CustomSeedSource);
+				if (!Context->CustomSeedAccessor)
+				{
+					PCGLog::Metadata::LogFailToCreateAccessorError(Context->CustomSeedSource, Context);
+					Context->CurrentInput++;
+					continue;
+				}
+				
+				if (!PCG::Private::IsBroadcastableOrConstructible(Context->CustomSeedAccessor->GetUnderlyingType(), PCG::Private::MetadataTypes<int32>::Id))
+				{
+					PCGLog::Metadata::LogFailToGetAttributeError<int32>(Context->CustomSeedSource, Context->CustomSeedAccessor.Get(), Context);
+					Context->CurrentInput++;
+					continue;
+				}
+
+				Context->CustomSeedKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputData, Context->CustomSeedSource);
+				check(Context->CustomSeedKeys);
+			}
 
 			FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
 			UPCGData* OutputData = InputData->DuplicateData(Context);
 			Output.Data = OutputData;
 
-			// Then create the accessor/keys
-			Context->InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, Context->InputSource);
+			// Then create the keys
 			Context->InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputData, Context->InputSource);
 
 			// It won't fail because we validated on the input data and output is initialized from input.
@@ -334,14 +363,10 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->bDataPreparedForCurrentInput = true;
 		}
 
-		// Input points are solely used to use the point seed for randomness. Otherwise, it will just use the index of the element as the seed (combined with component + settings seed of course)
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(Input.Data);
-		const TArray<FPCGPoint>* InputPoints = InputPointData ? &InputPointData->GetPoints() : nullptr;
-
 		// Force clamp on Density
 		const bool bClampResult = Settings->bClampResult || (Context->OutputTarget.GetSelection() == EPCGAttributePropertySelection::Property && Context->OutputTarget.GetPointProperty() == EPCGPointProperties::Density);
 
-		const bool bDone = PCGMetadataAttribute::CallbackWithRightType(Context->InputAccessor->GetUnderlyingType(), [Settings, Context, Seed, bClampResult, InputPoints](auto&& Dummy) -> bool
+		const bool bDone = PCGMetadataAttribute::CallbackWithRightType(Context->InputAccessor->GetUnderlyingType(), [Settings, Context, Seed, bClampResult](auto&& Dummy) -> bool
 		{
 			using AttributeType = std::decay_t<decltype(Dummy)>;
 			constexpr int32 ChunkSize = 64;
@@ -354,10 +379,22 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 			// It's finished if we processed all elements.
 			auto Finished = [NumIterations](int32 Count) { ensure(NumIterations == Count); };
 
-			return FPCGAsync::AsyncProcessingRangeEx(&Context->AsyncState, NumIterations, Initialize, [Settings, Seed, bClampResult, Context, ChunkSize, InputPoints, NumIterations](int32 StartReadIndex, int32 StartWriteIndex, int32 Count) -> int32
+			return FPCGAsync::AsyncProcessingRangeEx(&Context->AsyncState, NumIterations, Initialize, [Settings, Seed, bClampResult, Context, ChunkSize, NumIterations](int32 StartReadIndex, int32 StartWriteIndex, int32 Count) -> int32
 			{
 				TArray<AttributeType, TInlineAllocator<ChunkSize>> Values;
 				Values.SetNumUninitialized(Count);
+
+				TArray<int32, TInlineAllocator<ChunkSize>> Seeds;
+				bool bHasCustomSeed = false;
+				if (Context->CustomSeedAccessor.IsValid())
+				{
+					bHasCustomSeed = true;
+					Seeds.SetNumUninitialized(Count);
+					if (!ensure(Context->CustomSeedAccessor->GetRange<int32>(Seeds, StartReadIndex, *Context->CustomSeedKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)))
+					{
+						return 0;
+					}
+				}
 
 				if (Context->InputAccessor->GetRange<AttributeType>(Values, StartReadIndex, *Context->InputKeys))
 				{
@@ -365,12 +402,12 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 					{
 						// Use the point seed if we have points, otherwise the index. Don't start at 0 (that's why there is a +1)
 						// Warning: It makes it order independant for points, but order dependant for the rest.
-						const int32 ElementSeed = InputPoints ? (*InputPoints)[StartReadIndex + i].Seed : StartReadIndex + i + 1;
+						const int32 ElementSeed = bHasCustomSeed ? Seeds[i] : StartReadIndex + i + 1;
 						FRandomStream RandomSource(PCGHelpers::ComputeSeed(Seed, ElementSeed));
 						PCGAttributeNoiseSettings::ProcessNoise(Values[i], RandomSource, Settings, bClampResult);
 					}
 
-					Context->OutputAccessor->SetRange<AttributeType>(Values, StartWriteIndex, *Context->OutputKeys, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
+					Context->OutputAccessor->SetRange<AttributeType>(Values, StartWriteIndex, *Context->OutputKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 				}
 
 				return Count;

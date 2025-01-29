@@ -189,6 +189,9 @@ public:
 	virtual int32 GetNum() const override { return Entries.Num(); }
 
 protected:
+	/** For subclasses that have their own initialization logic, but protected to not make it default constructible. */
+	FPCGAttributeAccessorKeysEntries();
+
 	virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<PCGMetadataEntryKey*> OutEntryKeys) override;
 	virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<const PCGMetadataEntryKey*> OutEntryKeys) const override;
 
@@ -428,6 +431,21 @@ public:
 	using FPCGAttributeAccessorKeysSingleObjectPtr::FPCGAttributeAccessorKeysSingleObjectPtr;
 	
 	virtual int32 GetNum() const override;
+};
+
+/**
+* Keys for metadata on a spline data
+*/
+class FPCGAttributeAccessorKeysSplineDataEntries : public FPCGAttributeAccessorKeysEntries
+{
+public:
+	explicit FPCGAttributeAccessorKeysSplineDataEntries(const UPCGSplineData* InSplineData);
+	explicit FPCGAttributeAccessorKeysSplineDataEntries(UPCGSplineData* InSplineData);
+
+	virtual int32 GetNum() const override;
+
+private:
+	const UPCGSplineData* Ptr = nullptr;
 };
 
 template <typename ObjectType>

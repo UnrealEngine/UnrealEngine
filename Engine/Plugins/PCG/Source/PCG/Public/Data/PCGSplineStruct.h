@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Metadata/PCGMetadataCommon.h"
+
 #include "CoreMinimal.h"
 #include "Components/SplineComponent.h"
 
@@ -25,7 +27,7 @@ struct PCG_API FPCGSplineStruct
 	GENERATED_BODY()
 
 	void Initialize(const USplineComponent* InSplineComponent);
-	void Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform);
+	void Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys = {});
 	void ApplyTo(USplineComponent* InSplineComponent) const;
 
 	FTransform GetTransform() const { return Transform; }
@@ -41,7 +43,9 @@ struct PCG_API FPCGSplineStruct
 	FBox GetBounds() const;
 
 	const FInterpCurveVector& GetSplinePointsScale() const;
+	const FInterpCurveQuat& GetSplinePointsRotation() const;
 	const FInterpCurveVector& GetSplinePointsPosition() const;
+	const FInterpCurveFloat& GetSplineRepramTable() const;
 
 	FVector GetRightVectorAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
 	FTransform GetTransformAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace, bool bUseScale = false) const;
@@ -59,12 +63,14 @@ struct PCG_API FPCGSplineStruct
 	/** Given a threshold, returns a list of vertices along the spline that, treated as a list of segments (polyline), matches the spline shape. Taken from USplineComponent. */
 	bool ConvertSplineToPolyLine(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
 	
-	float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;	
+	float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
 
-	UPROPERTY()
-	FSplineCurves SplineCurves;
-
-	// Replaces the component trasnform
+	/** To be called at any moment we want to access individual metadata, like with accessors. Does nothing if it was already allocated. */
+	void AllocateMetadataEntries();
+	TConstArrayView<PCGMetadataEntryKey> GetConstControlPointsEntryKeys() const { return ControlPointsEntryKeys; }
+	TArrayView<PCGMetadataEntryKey> GetMutableControlPointsEntryKeys() { return ControlPointsEntryKeys; }
+	
+	// Replaces the component transform
 	UPROPERTY()
 	FTransform Transform = FTransform::Identity;
 
@@ -82,6 +88,13 @@ struct PCG_API FPCGSplineStruct
 
 	UPROPERTY()
 	FBoxSphereBounds Bounds = FBoxSphereBounds(EForceInit::ForceInit);
+
+protected:
+	UPROPERTY()
+	FSplineCurves SplineCurves;
+	
+	UPROPERTY()
+	TArray<int64> ControlPointsEntryKeys; // Needs to be int64 for UHT, but it is a PCGMetadataEntryKey
 
 private:
 	// Internal helper function called by ConvertSplineSegmentToPolyLine -- assumes the input is within a half-segment, so testing the distance to midpoint will be an accurate guide to subdivision. Taken from USplineComponent.

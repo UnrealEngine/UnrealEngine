@@ -86,6 +86,11 @@ void FPCGAttributeAccessorKeysEntries::InitializeFromMetadata(const FPCGMetadata
 	}
 }
 
+FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries()
+	: IPCGAttributeAccessorKeys(/*bReadOnly=*/true)
+{
+}
+
 bool FPCGAttributeAccessorKeysEntries::GetMetadataEntryKeys(int32 InStart, TArrayView<PCGMetadataEntryKey*> OutEntryKeys)
 {
 	return PCGAttributeAccessorKeys::GetKeys(Entries, InStart, OutEntryKeys, [](PCGMetadataEntryKey& Key) -> PCGMetadataEntryKey* { return &Key; });
@@ -217,5 +222,39 @@ bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, 
 
 int32 FPCGAttributeAccessorKeysSplineData::GetNum() const
 {
-	return Ptr ? Ptr->SplineStruct.SplineCurves.Position.Points.Num() : 0;
+	return Ptr ? Ptr->SplineStruct.GetSplinePointsPosition().Points.Num() : 0;
+}
+
+/////////////////////////////////////////////////////////
+
+FPCGAttributeAccessorKeysSplineDataEntries::FPCGAttributeAccessorKeysSplineDataEntries(const UPCGSplineData* InSplineData)
+	: Ptr(InSplineData)
+{
+	check(InSplineData);
+
+	bIsReadOnly = true;
+	// const_cast the view
+	TConstArrayView<PCGMetadataEntryKey> ConstEntries = InSplineData->SplineStruct.GetConstControlPointsEntryKeys();
+	Entries = MakeArrayView(const_cast<PCGMetadataEntryKey*>(ConstEntries.GetData()), ConstEntries.Num());
+	
+	if (Entries.IsEmpty())
+	{
+		ExtractedEntries = { PCGInvalidEntryKey };
+		Entries = MakeArrayView(ExtractedEntries);
+	}
+}
+
+FPCGAttributeAccessorKeysSplineDataEntries::FPCGAttributeAccessorKeysSplineDataEntries(UPCGSplineData* InSplineData)
+	: Ptr(InSplineData)
+{
+	check(InSplineData);
+	
+	bIsReadOnly = false;
+	InSplineData->SplineStruct.AllocateMetadataEntries();
+	Entries = InSplineData->SplineStruct.GetMutableControlPointsEntryKeys();
+}
+
+int32 FPCGAttributeAccessorKeysSplineDataEntries::GetNum() const
+{
+	return Ptr ? Ptr->SplineStruct.GetSplinePointsPosition().Points.Num() : 0;
 }

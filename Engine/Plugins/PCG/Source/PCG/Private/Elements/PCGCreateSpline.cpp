@@ -123,11 +123,16 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
+		SplineData->InitializeFromData(PointData);
 		AActor* SplineActor = TargetActor;
 
 		const TArray<FPCGPoint>& Points = PointData->GetPoints();
 		TArray<FSplinePoint> SplinePoints;
 		SplinePoints.Reserve(Points.Num());
+
+		TArray<PCGMetadataEntryKey> SplineEntryKeys;
+		SplineEntryKeys.Reserve(Points.Num());
+		bool bHasAValidEntry = false;
 
 		const FTransform SplineActorTransform = SplineActor->GetTransform();
 		
@@ -154,9 +159,17 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 				PointTransform.GetRotation().Rotator(),
 				PointTransform.GetScale3D(),
 				PointType);
+
+			SplineEntryKeys.Emplace(Point.MetadataEntry);
+			bHasAValidEntry |= (Point.MetadataEntry != PCGInvalidEntryKey);
 		}
 
-		SplineData->Initialize(SplinePoints, Settings->bClosedLoop, FTransform(SplineActorTransform.GetLocation()));
+		if (!bHasAValidEntry)
+		{
+			SplineEntryKeys.Empty();
+		}
+
+		SplineData->Initialize(SplinePoints, Settings->bClosedLoop, FTransform(SplineActorTransform.GetLocation()), std::move(SplineEntryKeys));
 
 		USplineComponent* SplineComponent = nullptr;
 

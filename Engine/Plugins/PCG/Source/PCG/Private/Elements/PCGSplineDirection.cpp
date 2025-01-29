@@ -14,7 +14,7 @@ namespace PCGSplineDirection
 		check(InputSplineData);
 
 		double CumulativeAngle = 0.0;
-		int NumPoints = InputSplineData->SplineStruct.SplineCurves.Position.Points.Num();
+		int NumPoints = InputSplineData->SplineStruct.GetSplinePointsPosition().Points.Num();
 		if (!InputSplineData->IsClosed())
 		{
 			NumPoints--;
@@ -39,9 +39,10 @@ namespace PCGSplineDirection
 	{
 		check(InputSplineData);
 
-		const FInterpCurveVector& ControlPointsPosition = InputSplineData->SplineStruct.SplineCurves.Position;
-		const FInterpCurveQuat& ControlPointsRotation = InputSplineData->SplineStruct.SplineCurves.Rotation;
-		const FInterpCurveVector& ControlPointsScale = InputSplineData->SplineStruct.SplineCurves.Scale;
+		const FInterpCurveVector& ControlPointsPosition = InputSplineData->SplineStruct.GetSplinePointsPosition();
+		const FInterpCurveQuat& ControlPointsRotation = InputSplineData->SplineStruct.GetSplinePointsRotation();
+		const FInterpCurveVector& ControlPointsScale = InputSplineData->SplineStruct.GetSplinePointsScale();
+		TArray<PCGMetadataEntryKey> ControlPointKeys(InputSplineData->SplineStruct.GetConstControlPointsEntryKeys());
 
 		TArray<FSplinePoint> NewControlPoints;
 		NewControlPoints.Reserve(ControlPointsPosition.Points.Num());
@@ -66,7 +67,7 @@ namespace PCGSplineDirection
 
 		UPCGSplineData* NewSplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 		NewSplineData->InitializeFromData(InputSplineData);
-		NewSplineData->Initialize(NewControlPoints, InputSplineData->IsClosed(), InputSplineData->GetTransform());
+		NewSplineData->Initialize(NewControlPoints, InputSplineData->IsClosed(), InputSplineData->GetTransform(), std::move(ControlPointKeys));
 
 		return NewSplineData;
 	}

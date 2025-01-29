@@ -88,6 +88,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bClampResult = false;
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, InlineEditConditionToggle))
+	bool bHasCustomSeedSource = false;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "bHasCustomSeedSource"))
+	FPCGAttributePropertyInputSelector CustomSeedSource;
+
 	// Previous names
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -116,10 +122,13 @@ struct FPCGAttributeNoiseContext : public FPCGContext
 	int32 CurrentInput = 0;
 	bool bDataPreparedForCurrentInput = false;
 	FPCGAttributePropertyInputSelector InputSource;
+	FPCGAttributePropertyInputSelector CustomSeedSource;
 	FPCGAttributePropertyOutputSelector OutputTarget;
 	TUniquePtr<const IPCGAttributeAccessor> InputAccessor;
+	TUniquePtr<const IPCGAttributeAccessor> CustomSeedAccessor;
 	TUniquePtr<IPCGAttributeAccessor> OutputAccessor;
 	TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
+	TUniquePtr<const IPCGAttributeAccessorKeys> CustomSeedKeys;
 	TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys;
 };
 

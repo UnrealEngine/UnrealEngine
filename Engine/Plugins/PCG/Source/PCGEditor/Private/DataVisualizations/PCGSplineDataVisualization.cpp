@@ -27,8 +27,8 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfo(cons
 			}
 			else
 			{
-				const TArray<FInterpCurvePointVector>& Positions = SplineData->SplineStruct.SplineCurves.Position.Points;
-				const TArray<FInterpCurvePointVector>& Scales = SplineData->SplineStruct.SplineCurves.Scale.Points;
+				const TArray<FInterpCurvePointVector>& Positions = SplineData->SplineStruct.GetSplinePointsPosition().Points;
+				const TArray<FInterpCurvePointVector>& Scales = SplineData->SplineStruct.GetSplinePointsScale().Points;
 
 				for (const int& Index : Indices)
 				{
@@ -60,13 +60,15 @@ const UPCGPointData* IPCGSplineDataVisualization::CollapseToDebugPointData(FPCGC
 		PointData->InitializeFromData(SplineData);
 		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
 
-		const int32 NumControlPoints = SplineData->SplineStruct.SplineCurves.Position.Points.Num();
+		const int32 NumControlPoints = SplineData->SplineStruct.GetSplinePointsPosition().Points.Num();
+		TConstArrayView<PCGMetadataEntryKey> EntryKeys = SplineData->SplineStruct.GetConstControlPointsEntryKeys();
 
 		for (int ControlPointIndex = 0; ControlPointIndex < NumControlPoints; ++ControlPointIndex)
 		{
 			FPCGPoint& Point = Points.Emplace_GetRef();
 			Point.Transform = SplineData->SplineStruct.GetTransformAtSplineInputKey(ControlPointIndex, ESplineCoordinateSpace::World);
 			Point.SetExtents(PCGSplineDataVisualizationConstants::HalfExtents);
+			Point.MetadataEntry = EntryKeys.IsValidIndex(ControlPointIndex) ? EntryKeys[ControlPointIndex] : PCGInvalidEntryKey;
 		}
 
 		return PointData;

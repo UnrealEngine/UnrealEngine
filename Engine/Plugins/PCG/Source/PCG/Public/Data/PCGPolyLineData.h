@@ -68,10 +68,9 @@ public:
 
 	/** True if the line is a closed loop. */
 	virtual bool IsClosed() const { return false; }
-
-	/** If a PolyLine subtype has custom metadata, it can use this virtual call to write that into the PCG Metadata per-point. */
+	
+	/** This function should be called in the Sample/Project point function, but can also be called if the sampling is done manually.
+	 * This is meant for each child class to write its metadata given the InputKey, so interpolation can also be done.
+	 */
 	virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const {}
-
-	/** True if the line holds custom metadata. */
-	virtual bool HasCustomMetadata() const { return false; }
 };

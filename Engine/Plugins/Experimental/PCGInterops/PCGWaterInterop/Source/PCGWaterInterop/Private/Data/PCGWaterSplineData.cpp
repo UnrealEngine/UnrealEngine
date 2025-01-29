@@ -93,6 +93,10 @@ FTransform UPCGWaterSplineData::GetTransformAtDistance(int SegmentIndex, FVector
 
 void UPCGWaterSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
+	// TODO: Might be interesting for those 4 custom attributes to follow the normal flow for attribute interpolation
+	// instead of having a custom interpolation here.
+	Super::WriteMetadataToPoint(InputKey, OutPoint, OutMetadata);
+
 	if (!OutMetadata)
 	{
 		return;

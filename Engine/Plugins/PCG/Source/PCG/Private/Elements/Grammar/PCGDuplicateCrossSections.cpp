@@ -79,7 +79,7 @@ bool FPCGDuplicateCrossSectionsElement::ExecuteInternal(FPCGContext* InContext) 
 			continue;
 		}
 
-		const TArray<FInterpCurvePointVector>& ControlPoints = InputSplineData->SplineStruct.SplineCurves.Position.Points;
+		const TArray<FInterpCurvePointVector>& ControlPoints = InputSplineData->SplineStruct.GetSplinePointsPosition().Points;
 		if (ControlPoints.Num() < 2)
 		{
 			continue;
