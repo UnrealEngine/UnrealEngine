@@ -586,6 +586,7 @@ void FWorldPartitionClassDescRegistry::OnAssetRemoved(const FAssetData& InAssetD
 			{
 				ClassByPath.Remove(ClassPath);
 			}
+			ParentClassMap.Remove(ClassPath);
 			ValidateInternalState();
 		}
 	}
