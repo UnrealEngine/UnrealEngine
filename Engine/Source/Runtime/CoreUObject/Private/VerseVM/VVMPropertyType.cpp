@@ -25,7 +25,7 @@ TGlobalTrivialEmergentTypePtr<&VEnumerationPropertyType::StaticCppClassInfo> VEn
 template <typename TVisitor>
 void VEnumerationPropertyType::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(Type, TEXT("Type"));
+	Visitor.Visit(EnumerationValue, TEXT("EnumerationValue"));
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VTypePropertyType)

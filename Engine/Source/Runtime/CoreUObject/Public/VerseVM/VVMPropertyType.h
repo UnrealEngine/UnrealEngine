@@ -122,21 +122,19 @@ struct VEnumerationPropertyType final : VPropertyType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	VEnumeration* GetType() const { return Type.Get(); }
-
-	static VEnumerationPropertyType& New(FAllocationContext Context, VEnumeration* Type)
+	static VEnumerationPropertyType& New(FAllocationContext Context, VValue EnumerationValue)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VEnumerationPropertyType))) VEnumerationPropertyType(Context, Type);
+		return *new (Context.AllocateFastCell(sizeof(VEnumerationPropertyType))) VEnumerationPropertyType(Context, EnumerationValue);
 	}
+
+	TWriteBarrier<VValue> EnumerationValue;
 
 protected:
-	VEnumerationPropertyType(FAllocationContext Context, VEnumeration* InType)
+	VEnumerationPropertyType(FAllocationContext Context, VValue InEnumerationValue)
 		: VPropertyType(Context, EPropertyType::Enumeration, &GlobalTrivialEmergentType.Get(Context))
-		, Type(Context, InType)
+		, EnumerationValue(Context, InEnumerationValue)
 	{
 	}
-
-	TWriteBarrier<VEnumeration> Type;
 };
 
 struct VTypePropertyType final : VPropertyType
