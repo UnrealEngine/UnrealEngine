@@ -10,24 +10,38 @@
 #include "MoviePipeline.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphBurnInNode.h"
+#include "UObject/ICookInfo.h"
 
 FName IMoviePipelineBurnInExtension::ModularFeatureName = "ModularFeature_MoviePipelineBurnInExt";
 
 void FMovieRenderPipelineCoreModule::StartupModule()
 {
 #if WITH_EDITOR
-	// Hack to ensure these assets (which are referenced only by code) get packaged
+	if (IsRunningCookCommandlet())
 	{
-		TArray<FString> Assets;
-		Assets.Add(UMoviePipeline::DefaultDebugWidgetAsset);
-		Assets.Add(UMovieGraphPipeline::DefaultPreviewWidgetAsset);
-		Assets.Add(UMovieGraphBurnInNode::DefaultBurnInWidgetAsset);
+		UE::Cook::FDelegates::ModifyCook.AddLambda(
+			[](UE::Cook::ICookInfo& CookInfo, TArray<UE::Cook::FPackageCookRule>& InOutPackageCookRules)
+			{
+				// Ensure these assets (which are referenced only by code) get packaged
+				const FString* Assets[] =
+				{
+					&UMoviePipeline::DefaultDebugWidgetAsset,
+					&UMovieGraphPipeline::DefaultPreviewWidgetAsset,
+					&UMovieGraphBurnInNode::DefaultBurnInWidgetAsset
+				};
 
-		for (const FString& Asset : Assets)
-		{
-			TSoftObjectPtr<UObject> AssetRef = TSoftObjectPtr<UObject>(FSoftObjectPath(Asset));
-			AssetRef.LoadSynchronous();
-		}
+				for (const FString* Asset : Assets)
+				{
+					InOutPackageCookRules.Add(
+						UE::Cook::FPackageCookRule{
+							.PackageName = FName(FSoftObjectPath(*Asset).GetLongPackageName()),
+							.InstigatorName = FName("FMovieRenderPipelineCoreModule"),
+							.CookRule = UE::Cook::EPackageCookRule::AddToCook
+						}
+					);
+				}
+			}
+		);
 	}
 #endif
 
