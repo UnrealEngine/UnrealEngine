@@ -465,7 +465,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual void RemoveAllWeightPatches();
 
-	/** Sets the soure mode of all weight patches to "None". */
+	/** Sets the source mode of all weight patches to "None". */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual void DisableAllWeightPatches();
 
@@ -474,6 +474,9 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual ELandscapeTexturePatchSourceMode GetWeightPatchSourceMode(const FName& InWeightmapLayerName);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	virtual UTexture* GetWeightPatchTextureAsset(const FName& InWeightmapLayerName);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual void SetWeightPatchSourceMode(const FName& InWeightmapLayerName, ELandscapeTexturePatchSourceMode NewMode);
@@ -550,7 +553,7 @@ protected:
 	/**
 	 * Texture used when source mode is set to a texture asset.
 	 */
-	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (EditConditionHides,
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = HeightPatch, meta = (EditConditionHides,
 		EditCondition = "HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset", 
 		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
 	TObjectPtr<UTexture> HeightTextureAsset = nullptr;
@@ -569,7 +572,7 @@ protected:
 	ELandscapeTextureHeightPatchEncoding HeightEncoding = ELandscapeTextureHeightPatchEncoding::WorldUnits;
 
 	/** Encoding settings. Not relevant when using native packed height as the encoding. */
-	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (UIMin = "0", UIMax = "1",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = HeightPatch, meta = (UIMin = "0", UIMax = "1",
 		EditCondition = "HeightSourceMode != ELandscapeTexturePatchSourceMode::InternalTexture && HeightEncoding != ELandscapeTextureHeightPatchEncoding::NativePackedHeight"))
 	FLandscapeTexturePatchEncodingSettings HeightEncodingSettings;
 
