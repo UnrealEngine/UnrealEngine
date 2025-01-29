@@ -472,7 +472,7 @@ void FTransaction::ValidateWriteHash() const
 		}
 		else
 		{
-			if (ForTheRuntime::IsAutoRTFMAssertOnError())
+			if (!ForTheRuntime::GetEnsureOnInternalAbort())
 			{
 				UE_LOG(LogAutoRTFM, Fatal, Message);
 			}

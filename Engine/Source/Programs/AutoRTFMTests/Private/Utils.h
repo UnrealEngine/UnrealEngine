@@ -106,31 +106,46 @@ static constexpr const TCHAR* kMemoryModifiedWarning =
     TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
     TEXT("This may lead to memory corruption if the transaction is aborted.");
 
-// A helper class that temporarily changes the 'EnsureOnAbortByLanguage' setting
-// for the lifetime of the object, restoring the original setting on destruction.
-class ScopedEnsureOnAbortByLanguage
+class FScopedEnsureOnInternalAbort final
 {
 public:
-	ScopedEnsureOnAbortByLanguage(bool NewValue)
-		: PrevValue(AutoRTFM::ForTheRuntime::IsEnsureOnAbortByLanguageEnabled())
+	FScopedEnsureOnInternalAbort(const bool bState)
+		: bOriginal(AutoRTFM::ForTheRuntime::GetEnsureOnInternalAbort())
 	{
-		AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(NewValue);
+		AutoRTFM::ForTheRuntime::SetEnsureOnInternalAbort(bState);
 	}
 
-	~ScopedEnsureOnAbortByLanguage()
+	~FScopedEnsureOnInternalAbort()
 	{
-		AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(PrevValue);
+		AutoRTFM::ForTheRuntime::SetEnsureOnInternalAbort(bOriginal);
 	}
+
 private:
-	ScopedEnsureOnAbortByLanguage(const ScopedEnsureOnAbortByLanguage&) = delete;
-	ScopedEnsureOnAbortByLanguage& operator = (const ScopedEnsureOnAbortByLanguage&) = delete;
+	FScopedEnsureOnInternalAbort(const FScopedEnsureOnInternalAbort&) = delete;
+	FScopedEnsureOnInternalAbort& operator = (const FScopedEnsureOnInternalAbort&) = delete;
 
-	const bool PrevValue;
+	const bool bOriginal;
 };
 
-#define AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(VALUE) \
-	AutoRTFMTestUtils::ScopedEnsureOnAbortByLanguage ScopedSetEnsureOnAbortByLanguage \
-		{VALUE}; \
-	static_assert(true) /* require semicolon */
+class FScopedInternalAbortAction final
+{
+public:
+	FScopedInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState State)
+		: Original(AutoRTFM::ForTheRuntime::GetInternalAbortAction())
+	{
+		AutoRTFM::ForTheRuntime::SetInternalAbortAction(State);
+	}
+
+	~FScopedInternalAbortAction()
+	{
+		AutoRTFM::ForTheRuntime::SetInternalAbortAction(Original);
+	}
+
+private:
+	FScopedInternalAbortAction(const FScopedInternalAbortAction&) = delete;
+	FScopedInternalAbortAction& operator = (const FScopedInternalAbortAction&) = delete;
+
+	const AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState Original;
+};
 
 }

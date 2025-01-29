@@ -10,6 +10,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
 
+extern "C" UE_AUTORTFM_API void autortfm_report_error(const UE_AUTORTFM_TCHAR* const Message);
+
 namespace AutoRTFM
 {
 

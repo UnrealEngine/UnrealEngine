@@ -97,9 +97,8 @@ int RunTests(int ArgC, const char* ArgV[])
 	// Enable AutoRTFM.
 	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
 
-	// By default, abort by language. Tests can override this with 
-	// AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(false)
-	AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(true);
+	// By default, crash on an internal abort to keep testing honest.
+	AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash);
 
 	// Unexpected memory validation errors should be full assertions, without validation throttling.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);

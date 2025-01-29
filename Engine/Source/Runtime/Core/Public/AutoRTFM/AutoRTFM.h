@@ -1088,6 +1088,18 @@ namespace ForTheRuntime
 		RetryNestedToo,
 	};
 
+	enum EAutoRTFMInternalAbortActionState
+	{
+		// Crash the process if we hit an internal AutoRTFM abort.
+		Crash = 0,
+
+		// Retry without AutoRTFM enabled if we hit an internal AutoRTFM abort.
+		Retry,
+
+		// Just do a normal transaction abort and let the runtime recover (used to test aborting codepaths).
+		Abort,
+	};
+
 	// Set whether the AutoRTFM runtime is enabled or disabled. Returns true when the state was changed
 	// successfully.
 	UE_AUTORTFM_API bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State);
@@ -1095,14 +1107,33 @@ namespace ForTheRuntime
 	// Query whether the AutoRTFM runtime is enabled.
 	UE_AUTORTFM_API bool IsAutoRTFMRuntimeEnabled();
 
+	UE_AUTORTFM_API void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State);
+
+	UE_AUTORTFM_API EAutoRTFMInternalAbortActionState GetInternalAbortAction();
+	
+	UE_AUTORTFM_API bool GetEnsureOnInternalAbort();
+	UE_AUTORTFM_API void SetEnsureOnInternalAbort(bool bEnabled);
+
 	// Set whether we should trigger an ensure on an abort-by-language.
-	UE_AUTORTFM_API void SetEnsureOnAbortByLanguage(bool bEnabled);
+	[[deprecated("Use `SetEnsureOnInternalAbort` instead!")]]
+	inline void SetEnsureOnAbortByLanguage(bool bEnabled)
+	{
+		SetEnsureOnInternalAbort(bEnabled);
+	}
 
 	// Returns whether the runtime will trigger an ensure on an abort-by-language, or not.
-	UE_AUTORTFM_API bool IsEnsureOnAbortByLanguageEnabled();
+	[[deprecated("Use `GetEnsureOnInternalAbort` instead!")]]
+	inline bool IsEnsureOnAbortByLanguageEnabled()
+	{
+		return GetEnsureOnInternalAbort();
+	}
 
 	// Returns whether we want to assert or ensure on a Language Error
-	UE_AUTORTFM_API bool IsAutoRTFMAssertOnError();
+	[[deprecated("Use `GetInternalAbortAction` instead!")]]
+	inline bool IsAutoRTFMAssertOnError()
+	{
+		return EAutoRTFMInternalAbortActionState::Crash == GetInternalAbortAction();
+	}
 
 	// Set whether we should retry transactions.
 	UE_AUTORTFM_API void SetRetryTransaction(EAutoRTFMRetryTransactionState State);

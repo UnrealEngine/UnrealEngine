@@ -22,7 +22,7 @@ public:
     static FContext* Get();
     
     // This is public API
-    ETransactionResult Transact(void (*InstrumentedFunction)(void*), void* Arg);
+    ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
     
 	EContextStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 

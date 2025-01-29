@@ -140,30 +140,40 @@ extern "C" UE_AUTORTFM_API FORCENOINLINE void autortfm_report_error(const UE_AUT
 
 	UE_CLOG(!Context->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_report_error` was called from outside a transact."));
 
+	const ForTheRuntime::EAutoRTFMInternalAbortActionState InternalAbortAction = ForTheRuntime::GetInternalAbortAction();
+
     if (Message)
     {
-		if (ForTheRuntime::IsAutoRTFMAssertOnError())
+		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 		{
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of language issue '%s'."), Message);
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of internal issue '%s'."), Message);
 		}
 		else
 		{
-			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue '%s'."), Message);
+			ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Transaction failing because of internal issue '%s'."), Message);
 		}
     }
     else
     {
-		if (ForTheRuntime::IsAutoRTFMAssertOnError())
+		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 		{
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of language issue."));
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of internal issue."));
 		}
 		else
 		{
-			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue."));
+			ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Transaction failing because of internal issue."));
 		}
 	}
 
-    Context->AbortByLanguageAndThrow();
+	if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
+	{
+		Context->AbortByLanguageAndThrow();
+	}
+	else
+	{
+		TTask<void()> Task = [] { ensure(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
+		Context->AbortTransactionWithPostAbortCallback(/* bIsClosed */ true, EContextStatus::AbortedByCascadingRetry, MoveTemp(Task));
+	}
 }
 
 extern "C" UE_AUTORTFM_API void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message)
@@ -185,13 +195,13 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* const Message)
 
 extern "C" UE_AUTORTFM_API void autortfm_llvm_missing_function()
 {
-	if (ForTheRuntime::IsAutoRTFMAssertOnError())
+	if (ForTheRuntime::GetInternalAbortAction() == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 	{
 		UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of missing function."));
 	}
 	else
 	{
-		ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of missing function."));
+		ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Transaction failing because of missing function."));
 	}
 
 	FContext* Context = FContext::Get();

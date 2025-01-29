@@ -379,7 +379,7 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransacti
 	}
 }
 
-ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void* Arg)
+ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
     constexpr bool bVerbose = false;
 
@@ -543,6 +543,17 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 
 				// Then get rolling!
 				CurrentTransaction->SetClosedActive();
+
+				// Lastly check whether the AutoRTFM runtime was disabled during
+				// the call to `PostAbortCallback`, and if so just execute the
+				// function without AutoRTFM as a fallback.
+				if (!ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+				{
+					UninstrumentedFunction(Arg);
+					Result = ETransactionResult::Committed;
+					break;
+				}
+
 				continue;
 
 			case EContextStatus::AbortedByFailedLockAcquisition:

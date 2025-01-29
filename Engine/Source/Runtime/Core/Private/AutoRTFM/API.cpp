@@ -21,7 +21,7 @@ namespace
 	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
 #endif // UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
 
-	bool GAutoRTFMEnsureOnAbortByLanguage = true;
+	int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry;
 
 	int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
 
@@ -35,7 +35,7 @@ namespace
 	bool GMemoryValidationThrottlingEnabled = true;
 	bool GMemoryValidationStatisticsEnabled = true;
 
-	bool GAutoRTFMAssertOnError = true;
+	bool GAutoRTFMEnsureOnInternalAbort = true;
 
 	void OnIsAutoRTFMEnabledChanged()
 	{
@@ -185,11 +185,33 @@ static FAutoConsoleVariableRef CVarAutoRTFMMemoryValidationStatisticsEnabled(
 	ECVF_Default
 );
 
-static FAutoConsoleVariableRef CVarAutoRTFMAssertOnError(
-	TEXT("AutoRTFMAssertOnError"),
-	GAutoRTFMAssertOnError,
+FString GAutoRTFMInternalAbortActionStr;
+
+void OnAutoRTFMInternalAbortActionCVarChanged()
+{
+	if (GAutoRTFMInternalAbortActionStr.ToLower() == "crash")
+	{
+		AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash);
+	}
+	else if (GAutoRTFMInternalAbortActionStr.ToLower() == "retry")
+	{
+		AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry);
+	}
+	else if (GAutoRTFMInternalAbortActionStr.ToLower() == "abort")
+	{
+		AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
+	}
+	else
+	{
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMInternalAbortAction' CVar was set to '%s' which is not one of 'Crash', 'Retry', or 'Abort'!"), *GAutoRTFMInternalAbortActionStr);
+	}
+}
+
+static FAutoConsoleVariableRef CVarAutoRTFMInternalAbortAction(
+	TEXT("AutoRTFMInternalAbortAction"),
+	GAutoRTFMInternalAbortActionStr,
 	TEXT("If true when we hit an AutoRTFM issue assert over ensuring"),
-	ECVF_Default
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { OnAutoRTFMInternalAbortActionCVarChanged(); })
 );
 
 static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
@@ -297,35 +319,25 @@ namespace AutoRTFM
 #endif
 		}
 
-		void SetEnsureOnAbortByLanguage(bool bEnabled)
+		void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)
 		{
-#if UE_AUTORTFM
-			GAutoRTFMEnsureOnAbortByLanguage = bEnabled;
-
-			// if we have disabled ensures on aborts lets make sure we have disabled asserts too
-			if (bEnabled == false)
-			{
-				GAutoRTFMAssertOnError = false;
-			}
-#endif
+			GAutoRTFMInternalAbortAction = State;
 		}
 
-		bool IsEnsureOnAbortByLanguageEnabled()
+		EAutoRTFMInternalAbortActionState GetInternalAbortAction()
 		{
-#if UE_AUTORTFM
-			return GAutoRTFMEnsureOnAbortByLanguage;
-#else
-			return false;
-#endif
+			return static_cast<EAutoRTFMInternalAbortActionState>(GAutoRTFMInternalAbortAction);
 		}
 
-		bool IsAutoRTFMAssertOnError()
+		
+		bool GetEnsureOnInternalAbort()
 		{
-#if UE_AUTORTFM
-			return GAutoRTFMAssertOnError;
-#else
-			return false;
-#endif
+			return GAutoRTFMEnsureOnInternalAbort;
+		}
+
+		void SetEnsureOnInternalAbort(bool bEnabled)
+		{
+			GAutoRTFMEnsureOnInternalAbort = bEnabled;
 		}
 
 		void SetRetryTransaction(EAutoRTFMRetryTransactionState State)
@@ -474,7 +486,7 @@ AUTORTFM_CORE_API bool RTFM_autortfm_is_transactional()
 AUTORTFM_CORE_API autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	FContext* Context = FContext::Get();
-	return static_cast<autortfm_result>(Context->Transact(InstrumentedWork, Arg));
+	return static_cast<autortfm_result>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));
 }
 
 UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
@@ -529,21 +541,14 @@ AUTORTFM_CORE_API autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 {
 	FContext* const Context = FContext::Get();
 
-	if (InstrumentedWork)
+	if (LIKELY(InstrumentedWork))
 	{
 		InstrumentedWork(Arg);
 	}
 	else
 	{
-		if (ForTheRuntime::IsAutoRTFMAssertOnError())
-		{
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
-		}
-		else
-		{
-			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
-		}
-		Context->AbortByLanguageAndThrow();
+		FString Message = FString::Printf(TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+		autortfm_report_error(*Message);
 	}
 
 	return static_cast<autortfm_status>(Context->GetStatus());
@@ -756,7 +761,7 @@ extern "C" autortfm_result autortfm_transact(void (*UninstrumentedWork)(void*), 
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-	    return static_cast<autortfm_result>(FContext::Get()->Transact(InstrumentedWork, Arg));
+	    return static_cast<autortfm_result>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
 	}
 
 	(*UninstrumentedWork)(Arg);
@@ -906,13 +911,13 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 		}
 		else
 		{
-			if (ForTheRuntime::IsAutoRTFMAssertOnError())
+			if (ForTheRuntime::GetInternalAbortAction() == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 			{
 				UE_LOG(LogAutoRTFM, Fatal, TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
 			}
 			else
 			{
-				ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+				ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
 			}
 	        Context->AbortByLanguageAndThrow();
 		}
@@ -1180,7 +1185,6 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const
 
 	UE_CLOG(RuntimeConstants != *CompilerConstants, LogAutoRTFM, Fatal, TEXT("ABI error between AutoRTFM compiler and runtime."));
 }
-
 } // namespace AutoRTFM
 
 #endif // defined(__AUTORTFM) && __AUTORTFM
