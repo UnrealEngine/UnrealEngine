@@ -314,8 +314,15 @@ namespace AutomationTool
 			var CommonArgs = (Params.Cook ? "" : DeployContext.ProjectArgForCommandLines + " ");
 			if (LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer)
 			{
-				CommonArgs += Params.MapToRun + " -server -log -newconsole ";
+				CommonArgs += Params.MapToRun + " -server -log ";
+
+				if (!ParseParam("nonewconsole"))
+				{
+					CommonArgs += " -newconsole ";
+				}
 			}
+
+			CommonArgs += " -messaging ";
 
 			PushDir(Path.GetDirectoryName(App));
 
@@ -333,12 +340,13 @@ namespace AutomationTool
 						if (LaunchType == ProcessLaunchType.Server)
 						{
 							Args += String.Format("-MultiServerLocalId={0} -MultiServerListenPort={1} -port={2} ", ServerInfo.Definition.LocalId, ServerInfo.Definition.ListenPort, ServerInfo.GameListenPort);
-							Args += String.Format("-ConsoleTitle=\"{0} Server ID {1}\" ", Params.ShortProjectName, ServerInfo.Definition.LocalId);
+							Args += String.Format("-ConsoleTitle=\"{0} Server ID {1}\" -SessionName=\"{0} Server ID {1}\" ", Params.ShortProjectName, ServerInfo.Definition.LocalId);
 							Args += Params.ServerCommandline + " ";
 						}
 						else if (LaunchType == ProcessLaunchType.DirectClient)
 						{
 							Args += String.Format("127.0.0.1:{0} ", ServerInfo.GameListenPort) + (Params.Cook ? "" : "-game ");
+							Args += String.Format(" -SessionName=\"{0} Direct Client | Server ID {1}\" ", Params.ShortProjectName, ServerInfo.Definition.LocalId);
 							Args += Params.ClientCommandline + " ";
 
 							// Save a separate window position for each client
@@ -385,7 +393,7 @@ namespace AutomationTool
 
 					if (ServerInfos.Count() > 0)
 					{
-						Args += String.Format("-ConsoleTitle=\"{0} Proxy Server\" ", Params.ShortProjectName);
+						Args += String.Format("-ConsoleTitle=\"{0} Proxy Server\" -SessionName=\"{0} Proxy Server\" ", Params.ShortProjectName);
 						
 						if (ParseParam("notimeouts"))
 						{
@@ -423,6 +431,8 @@ namespace AutomationTool
 					Args += (Params.Cook ? "" : "-game ");
 					Args += Params.ClientCommandline + " ";
 					Args += "-windowed ";
+					
+					Args += String.Format(" -SessionName=\"{0} Proxy Client \" ", Params.ShortProjectName);
 					
 					if (ParseParam("notimeouts"))
 					{
