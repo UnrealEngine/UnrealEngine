@@ -256,6 +256,11 @@ bool FPCGIndirectionElement::PrepareDataInternal(FPCGContext* InContext) const
 
 		Context->InnerElement = InnerSettings->GetElement();
 		check(Context->InnerElement);
+				
+		if (!Context->InnerElement->ConvertInputsIfNeeded(Context))
+		{
+			return false;
+		}
 
 		// Note: we need to pass a null node here + add the inner settings as part of the input so that they are retrieved properly
 		FPCGDataCollection InnerInput = Context->InputData;
