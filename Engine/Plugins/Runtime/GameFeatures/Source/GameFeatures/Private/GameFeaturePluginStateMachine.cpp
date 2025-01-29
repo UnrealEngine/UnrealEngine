@@ -1692,6 +1692,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
 			InstallArgs.TagSets.Emplace(TEXTVIEW("mount")); // May not be a real tagset, but this will install all the mandatory untagged chunks
+			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
 			
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(
@@ -2887,7 +2888,8 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			if (InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
 			{
 				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));
-			}			
+			}
+			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
 
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(

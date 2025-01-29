@@ -3144,6 +3144,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 			InstallArgs.ContentHandle = AssetRef.ContentHandle;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
+			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 
 			// TODO: convert Priority to IOStore priority here
 

@@ -192,9 +192,17 @@ struct FContainerInstallData
 
 using FInstallData = TMap<FSharedOnDemandContainer, FContainerInstallData>;
 
+enum class EBuildInstallDataOptions
+{
+	None = 0,
+	IncludeSoftReferences = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EBuildInstallDataOptions);
+
 static FIoStatus BuildInstallData(
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
+	const EBuildInstallDataOptions Options,
 	FInstallData& OutInstallData,
 	TSet<FPackageId>& OutMissing)
 {
@@ -312,16 +320,19 @@ static FIoStatus BuildInstallData(
 					}
 				}
 
-				// Add soft references 
-				const FIoContainerHeader& Header = *Kv.Key->Header;
-				if (const FFilePackageStoreEntrySoftReferences* SoftRefs = Data.SoftPackageReferences.FindRef(PackageId))
+				if (EnumHasAnyFlags(Options, EBuildInstallDataOptions::IncludeSoftReferences))
 				{
-					for (uint32 Index : SoftRefs->Indices)
+					// Add soft references
+					if (const FFilePackageStoreEntrySoftReferences* SoftRefs = Data.SoftPackageReferences.FindRef(PackageId))
 					{
-						const FPackageId SoftPackageReference = Header.SoftPackageReferences.PackageIds[int32(Index)];
-						if (!Visitied.Contains(SoftPackageReference))
+						const FIoContainerHeader& Header = *Kv.Key->Header;
+						for (uint32 Index : SoftRefs->Indices)
 						{
-							Queue.Add(SoftPackageReference);
+							const FPackageId SoftPackageReference = Header.SoftPackageReferences.PackageIds[int32(Index)];
+							if (!Visitied.Contains(SoftPackageReference))
+							{
+								Queue.Add(SoftPackageReference);
+							}
 						}
 					}
 				}
@@ -759,10 +770,16 @@ TIoStatusOr<uint64> FOnDemandIoStore::GetInstallSize(const FOnDemandGetInstallSi
 		return Status;
 	}
 
+	Private::EBuildInstallDataOptions BuildInstallDataOptions = Private::EBuildInstallDataOptions::None;
+	if (EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences))
+	{
+		BuildInstallDataOptions |= Private::EBuildInstallDataOptions::IncludeSoftReferences;
+	}
+
 	Private::FInstallData InstallData;
 	TSet<FPackageId> Missing;
 
-	FIoStatus Status = BuildInstallData(ContainersForInstallation, PackageIdsToInstall, InstallData, Missing);
+	FIoStatus Status = Private::BuildInstallData(ContainersForInstallation, PackageIdsToInstall, BuildInstallDataOptions, InstallData, Missing);
 	if (Status.IsOk() == false)
 	{
 		return Status;
@@ -792,10 +809,16 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		return Status;
 	}
 
+	Private::EBuildInstallDataOptions BuildInstallDataOptions = Private::EBuildInstallDataOptions::None;
+	if (EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences))
+	{
+		BuildInstallDataOptions |= Private::EBuildInstallDataOptions::IncludeSoftReferences;
+	}
+
 	Private::FInstallData InstallData;
 	TSet<FPackageId> Missing;
 
-	FIoStatus Status = BuildInstallData(ContainersForInstallation, PackageIdsToInstall, InstallData, Missing);
+	FIoStatus Status = Private::BuildInstallData(ContainersForInstallation, PackageIdsToInstall, BuildInstallDataOptions, InstallData, Missing);
 	if (Status.IsOk() == false)
 	{
 		return Status;
@@ -1349,10 +1372,16 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	// Its OK for PackageIdsToInstall to be empty at this point. Any chunks not referenced by a package must still be installed.
 
 	// Find all I/O chunks fo the specified list of packages
+	Private::EBuildInstallDataOptions BuildInstallDataOptions = Private::EBuildInstallDataOptions::None;
+	if (EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallSoftReferences))
+	{
+		BuildInstallDataOptions |= Private::EBuildInstallDataOptions::IncludeSoftReferences;
+	}
+
 	Private::FInstallData InstallData;
 	TSet<FPackageId> Missing;
 
-	Status = BuildInstallData(ContainersForInstallation, PackageIdsToInstall, InstallData, Missing);
+	Status = Private::BuildInstallData(ContainersForInstallation, PackageIdsToInstall, BuildInstallDataOptions, InstallData, Missing);
 	if (Status.IsOk() == false)
 	{
 		return OutResult;

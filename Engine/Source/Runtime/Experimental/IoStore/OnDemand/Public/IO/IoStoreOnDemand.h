@@ -177,6 +177,8 @@ enum class EOnDemandInstallOptions
 	None				 = 0,
 	/** Trigger callback on game thread. */
 	CallbackOnGameThread = 1 << 0,
+	/** Follow soft references when gathering packages to install */
+	InstallSoftReferences = 1 << 1,
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 
@@ -325,6 +327,16 @@ struct FOnDemandPurgeResult
 /** Purge completion callback */
 using FOnDemandPurgeCompleted = TUniqueFunction<void(FOnDemandPurgeResult)>;
 
+/** Options for controlling the behavior of the install size request. */
+enum class EOnDemandGetInstallSizeOptions
+{
+	/** No additional options. */
+	None = 0,
+	/** Follow soft references when gathering packages to install */
+	IncludeSoftReferences = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandGetInstallSizeOptions);
+
 /** Arguments for getting the size of on-demand content. */
 struct FOnDemandGetInstallSizeArgs 
 {
@@ -334,6 +346,8 @@ struct FOnDemandGetInstallSizeArgs
 	TArray<FString> TagSets;
 	/** Get total intall size for the specified package IDs. */
 	TArray<FPackageId> PackageIds;
+	/** Options */
+	EOnDemandGetInstallSizeOptions Options = EOnDemandGetInstallSizeOptions::None;
 };
 
 /** Holds information about the install cache usage */
