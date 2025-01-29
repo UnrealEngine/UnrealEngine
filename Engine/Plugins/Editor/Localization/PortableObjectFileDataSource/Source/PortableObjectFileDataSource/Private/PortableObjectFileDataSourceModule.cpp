@@ -132,10 +132,9 @@ private:
 		if (PoFileDataSource)
 		{
 			const FString LocalizationTargetFolder = InFilesystemPath / TEXT("Localization");
-			const FString VirtualMountPath = InAssetPath / TEXT("Localization");
-			if (FPaths::DirectoryExists(LocalizationTargetFolder) && !PoFileDataSource->HasFileMount(*VirtualMountPath))
+			if (FPaths::DirectoryExists(LocalizationTargetFolder))
 			{
-				PoFileDataSource->AddFileMount(*VirtualMountPath, LocalizationTargetFolder);
+				PoFileDataSource->AddFileMount(*(InAssetPath / TEXT("Localization")), InFilesystemPath / TEXT("Localization"));
 			}
 		}
 	}
