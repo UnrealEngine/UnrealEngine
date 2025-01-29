@@ -42,6 +42,7 @@ public:
 
 	/** Sets the node buffer to a given node. */
 	void SetTexture(const BlobPtr& InBlob, FLinearColor InClearColor = FLinearColor(0.1, 0.1, 0.1, 1));
+	void UpdateTexture();
 
 	/** Sets the label text. */
 	void SetLabelText(FText InText);
