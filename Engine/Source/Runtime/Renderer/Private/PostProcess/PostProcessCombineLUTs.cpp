@@ -212,13 +212,11 @@ struct FCachedLUTSettings
 		check(Textures);
 		check(Weights);
 
-		static const FPostProcessSettings DefaultSettings;
-
 		const FSceneViewFamily& ViewFamily = *(View.Family);
 		const FPostProcessSettings& Settings = (
 			ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
 			? View.FinalPostProcessSettings
-			: DefaultSettings;
+			: FPostProcessSettings::GetDefault();
 
 		for (uint32 BlendIndex = 0; BlendIndex < BlendCount; ++BlendIndex)
 		{

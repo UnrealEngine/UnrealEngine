@@ -920,6 +920,13 @@ void FPostProcessSettings::PostSerialize(const FArchive& Ar)
 }
 #endif
 
+const FPostProcessSettings& FPostProcessSettings::GetDefault()
+{
+	static const FPostProcessSettings DefaultSettings;
+
+	return DefaultSettings;
+}
+
 UScene::UScene(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

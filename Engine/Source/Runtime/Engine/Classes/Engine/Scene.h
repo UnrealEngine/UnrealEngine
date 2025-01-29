@@ -2458,6 +2458,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Default number of blade of the diaphragm to simulate in depth of field.
 	static constexpr int32 kDefaultDepthOfFieldBladeCount = 5;
+
+	// Get the default post-process settings
+	static ENGINE_API const FPostProcessSettings& GetDefault();
 	
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
