@@ -239,6 +239,7 @@ namespace UE::AnimNext
 	//				, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread()
 	//#endif // ENABLE_ANIM_DEBUG
 				);
+				WantedPlayRate = MotionMatchingState.WantedPlayRate;
 			}
 
 			const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
@@ -250,7 +251,6 @@ namespace UE::AnimNext
 					{
 						AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
 						AssetTime = MotionMatchingState.CurrentSearchResult.AssetTime;
-						WantedPlayRate = MotionMatchingState.WantedPlayRate;
 						bLoop = SearchIndexAsset->IsLooping();
 						BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
 					}
