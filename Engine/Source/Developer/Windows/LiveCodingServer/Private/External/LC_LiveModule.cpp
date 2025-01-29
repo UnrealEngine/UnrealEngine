@@ -1157,6 +1157,9 @@ void LiveModule::Load(symbols::Provider* provider, symbols::DiaCompilandDB* diaC
 			symbols::ObjPath objPath;
 
 			GatherResult(void) = default;
+			// BEGIN EPIC MOD
+			GatherResult(coff::CoffDB* _database, symbols::ObjPath _objPath) : database(_database), objPath(_objPath) {}
+			// END EPIC MOD
 			GatherResult(const GatherResult& other) = default;
 			GatherResult(GatherResult&& other) = default;
 
