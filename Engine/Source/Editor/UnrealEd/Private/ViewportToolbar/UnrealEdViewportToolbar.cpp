@@ -2292,6 +2292,52 @@ TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InVie
 	// clang-format on
 }
 
+TSharedRef<SWidget> CreateNearViewPlaneMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	return
+		// clang-format off
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.ToolTipText(LOCTEXT("NearViewPlaneTooltip", "Distance to use as the near view plane"))
+					.MinValue(0.001f)
+					.MaxValue(100.0f)
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.Value_Lambda([ViewportClientWeak]()
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							return ViewportClient->GetNearClipPlane();
+						}
+
+						return 1.0f;
+					})
+					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->OverrideNearClipPlane(InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
+				]
+			]
+		];
+	// clang-format on
+}
+
 TSharedRef<SWidget> CreateFarViewPlaneMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
 {
 	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
@@ -2820,14 +2866,14 @@ void PopulateCameraMenu(UToolMenu* InMenu)
 	}
 }
 
-void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowFarViewPlaneEntry /* = true */)
+void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowViewPlaneEntries /* = true */)
 {
 	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InCameraOptionsSubmenuName);
 
 	Submenu->AddDynamicSection(
 		"EditorCameraExtensionDynamicSection",
 		FNewToolMenuDelegate::CreateLambda(
-			[bInShowFarViewPlaneEntry](UToolMenu* InDynamicMenu)
+			[bInShowViewPlaneEntries](UToolMenu* InDynamicMenu)
 			{
 				UUnrealEdViewportToolbarContext* const EditorViewportContext =
 					InDynamicMenu->FindContext<UUnrealEdViewportToolbarContext>();
@@ -2855,9 +2901,17 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowFarViewPl
 				CameraFOV.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FieldOfView");
 				PostOrthoSection.AddEntry(CameraFOV);
 
-				if (bInShowFarViewPlaneEntry)
+				if (bInShowViewPlaneEntries)
 				{
-					FToolMenuEntry CameraFarViewPlane =FToolMenuEntry::InitWidget(
+					FToolMenuEntry CameraNearViewPlane = FToolMenuEntry::InitWidget(
+						"CameraNearViewPlane",
+						UE::UnrealEd::CreateNearViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
+						LOCTEXT("CameraSubmenu_NearViewPlaneLabel", "Near View Plane")
+					);
+					CameraNearViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
+					PostOrthoSection.AddEntry(CameraNearViewPlane);
+				
+					FToolMenuEntry CameraFarViewPlane = FToolMenuEntry::InitWidget(
 						"CameraFarViewPlane",
 						UE::UnrealEd::CreateFarViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
 						LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane")

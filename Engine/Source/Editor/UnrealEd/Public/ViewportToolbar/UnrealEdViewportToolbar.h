@@ -163,7 +163,7 @@ UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);
 /**
  * Adds Field of View and Far View Plane entries to the specified Camera Submenu
  */
-UNREALED_API void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowFarViewPlaneEntry = true);
+UNREALED_API void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowViewPlaneEntries = true);
 
 UNREALED_API void GenerateViewportTypeMenu(UToolMenu* InMenu);
 
@@ -208,6 +208,7 @@ UNREALED_API FText GetCameraSpeedTooltip();
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport, bool bInShowExposureSettings = false);
 TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InViewport);
+TSharedRef<SWidget> CreateNearViewPlaneMenuWidget(const TSharedRef<SEditorViewport>& InViewport);
 TSharedRef<SWidget> CreateFarViewPlaneMenuWidget(const TSharedRef<SEditorViewport>& InViewport);
 
 // Screen Percentage Submenu Widgets
