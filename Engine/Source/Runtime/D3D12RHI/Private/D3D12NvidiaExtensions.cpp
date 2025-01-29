@@ -171,7 +171,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 						
 					for (FRHIShader* Shader : Pipeline->Shaders)
 					{
-						auto* ShaderTyped = static_cast<FD3D12RayTracingShader*>(Shader);
+						auto* ShaderTyped = static_cast<FD3D12WorkGraphShader*>(Shader);
 						ConditionallyAddShader(ShaderTyped, Shaders, ShaderSet);
 					}
 					break;
