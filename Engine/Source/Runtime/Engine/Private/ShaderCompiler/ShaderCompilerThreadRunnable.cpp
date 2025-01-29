@@ -478,7 +478,7 @@ void FShaderCompileThreadRunnable::PushCompletedJobsToManager()
 			{
 				auto& Job = CurrentWorkerInfo.QueuedJobs[JobIndex];
 
-				Manager->ProcessFinishedJob(Job.GetReference());
+				Manager->ProcessFinishedJob(Job.GetReference(), EShaderCompileJobStatus::CompleteLocalExecution);
 			}
 
 			const double ElapsedTime = FPlatformTime::Seconds() - CurrentWorkerInfo.StartTime;

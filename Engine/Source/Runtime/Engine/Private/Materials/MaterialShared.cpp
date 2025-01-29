@@ -46,13 +46,14 @@
 #include "MaterialCachedData.h"
 #include "VT/RuntimeVirtualTexture.h"
 #if WITH_EDITOR
-#include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinaryWriter.h"
-#include "Shader/PreshaderEvaluate.h"
+#include "MaterialKeyGeneratorContext.h"
 #include "Misc/AsciiSet.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
-#include "MaterialKeyGeneratorContext.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
+#include "Shader/PreshaderEvaluate.h"
+#include "UObject/ICookInfo.h"
 #endif
 #if WITH_ODSC
 #include "ODSC/ODSCManager.h"
@@ -277,6 +278,20 @@ int32 GetCmdLineMaterialQualityToCache()
 #endif
 
 
+#if WITH_EDITOR
+static FDelayedAutoRegisterHelper GBlockedMaterialDebugDelegateRegister(EDelayedRegisterRunPhase::StartOfEnginePreInit, []
+	{
+		UE::Cook::FDelegates::PackageBlocked.AddLambda([](const UObject* Obj, FStringBuilderBase& OutDebugInfo)
+			{
+				const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Obj);
+				const UMaterial* Material = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+				if (Material)
+				{
+					Material->AppendCompileStateDebugInfo(OutDebugInfo);
+				}
+			});
+	});
+#endif
 
 int32 FMaterialCompiler::Errorf(const TCHAR* Format,...)
 {
@@ -2239,6 +2254,19 @@ bool FMaterialResource::IsUsingNewHLSLGenerator() const
 bool FMaterialResource::CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const
 {
 	return Material && Material->CheckInValidStateForCompilation(Compiler);
+}
+
+void FMaterialResource::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
+{
+	check(IsInGameThread());
+	if (GetGameThreadCompilingShaderMapId() != 0u)
+	{
+		FMaterialShaderMap* CompilingShaderMap = FMaterialShaderMap::FindCompilingShaderMap(GetGameThreadCompilingShaderMapId());
+		if (CompilingShaderMap)
+		{
+			CompilingShaderMap->AppendCompileStateDebugInfo(OutDebugInfo);
+		}
+	}
 }
 
 #endif

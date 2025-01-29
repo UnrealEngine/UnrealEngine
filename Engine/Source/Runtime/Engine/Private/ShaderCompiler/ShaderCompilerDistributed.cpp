@@ -5,6 +5,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "ShaderCompiler.h"
+#include "ShaderCompilerJobTypes.h"
 
 namespace DistributedShaderCompilerVariables
 {
@@ -328,6 +329,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	TArray<FShaderCommonCompileJobPtr> PendingJobs;
 	//if (LIKELY(!bIsHung))	// stop accepting jobs if we're hung - TODO: re-enable this after lockup detection logic is proved reliable and/or we have job resubmission in place
 	{
+		FScopeLock Lock(&Manager->CompileQueueSection);
 		for (int32 PriorityIndex = MaxPriorityIndex; PriorityIndex >= MinPriorityIndex; --PriorityIndex)
 		{
 			// Grab as many jobs from the job queue as we can, unless there is no local shader compiling thread to pick up smaller batches
@@ -523,7 +525,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 				FScopeLock Lock(&Manager->CompileQueueSection);
 				for (const auto& Job : Task->ShaderJobs)
 				{
-					Manager->ProcessFinishedJob(Job);
+					Manager->ProcessFinishedJob(Job, EShaderCompileJobStatus::CompleteDistributedExecution);
 				}
 			}
 		}

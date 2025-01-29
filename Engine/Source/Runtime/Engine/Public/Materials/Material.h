@@ -1875,6 +1875,8 @@ public:
 
 #if WITH_EDITOR
 	ENGINE_API virtual void GetShaderTypes(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, TArray<FDebugShaderTypeInfo>& OutShaderInfo) override;
+
+	void AppendCompileStateDebugInfo(FStringBuilderBase& OutCompileStateStr) const;
 #endif // WITH_EDITOR
 
 	ENGINE_API bool IsPropertyConnected(EMaterialProperty Property) const;

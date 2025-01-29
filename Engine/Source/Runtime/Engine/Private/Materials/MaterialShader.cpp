@@ -2228,6 +2228,7 @@ void FMaterialShaderMap::ReleaseCompilingId()
 		FWriteScopeLock Locker(GCompilingShaderMapLock);
 		check(CompilingMaterialDependencies.Num() == 0);
 		check(CompilingMaterialNumExternalDependencies == 0);
+		check(InFlightJobs.Num() == 0);
 		verify(GetCompilingShaderMapLookup().Remove(CompilingId) == 1);
 		CompilingId = 0;
 	}
@@ -2497,6 +2498,15 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	}
 
 	UE_LOG(LogShaders, Verbose, TEXT("		%u Shaders among %u VertexFactories"), NumShaders, NumVertexFactories);
+
+#if ALLOW_SHADERMAP_DEBUG_DATA
+	for (const FShaderCommonCompileJobPtr& Job : CompileJobs)
+	{
+		TStringBuilder<2048> JobName;
+		Job->AppendDebugName(JobName);
+		InFlightJobs.Add(Job->Hash, { JobName.ToString(), Job->JobStatusPtr });
+	}
+#endif
 
 	GShaderCompilingManager->SubmitJobs(CompileJobs, Material->GetBaseMaterialPathName(), GetDebugDescription());
 
@@ -2768,6 +2778,20 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 	return Shader;
 }
 
+void FMaterialShaderMap::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
+{
+	for (const TPair<uint32, TPair<FString, TSharedPtr<FShaderCompileJobStatus>>>& StatusPair : InFlightJobs)
+	{
+		TSharedPtr<FShaderCompileJobStatus> Status = StatusPair.Value.Value;
+		OutDebugInfo << "Waiting on job [" << StatusPair.Value.Key << "]";
+		if (!Status->GetInputHash().IsZero())
+		{
+			OutDebugInfo << " (input hash " << LexToString(Status->GetInputHash()) << ")";
+		}
+		OutDebugInfo << "; current status is " << LexToString(Status->GetStatus()) << (Status->GetIsDuplicate() ? " (duplicate)" : "") << "\n";
+	}
+}
+
 void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCompileJobPtr>& InCompilationResults, int32& InOutJobIndex, float& TimeBudget)
 {
 	check(!bCompilationFinalized);
@@ -2780,6 +2804,8 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 	do
 	{
 		auto& BaseJob = InCompilationResults[InOutJobIndex++];
+		InFlightJobs.Remove(BaseJob->Hash);
+
 		FShaderCompileJob* SingleJob = BaseJob->GetSingleShaderJob();
 		if (SingleJob)
 		{

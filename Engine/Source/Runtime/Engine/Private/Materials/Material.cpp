@@ -4691,6 +4691,17 @@ void UMaterial::GetShaderTypes(EShaderPlatform ShaderPlatform, const ITargetPlat
 
 	NewResourcesToCache.Empty();
 }
+
+void UMaterial::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
+{
+	for (auto Iter = CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
+	{
+		for (const FMaterialResourceForCooking& Resource : Iter.Value())
+		{
+			Resource.Resource->AppendCompileStateDebugInfo(OutDebugInfo);
+		}
+	}
+}
 #endif // WITH_EDITOR
 
 bool UMaterial::IsPropertyConnected(EMaterialProperty Property) const

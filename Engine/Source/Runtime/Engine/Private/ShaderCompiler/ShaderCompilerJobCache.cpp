@@ -582,7 +582,7 @@ public:
 	void SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJobs);
 
 	/** This is an entry point for all jobs that have finished the compilation (whether real or cached). Can be called from multiple threads. Returns mutex stall time. */
-	double ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, bool bCompilationSkipped);
+	double ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
 
 	/** Adds the job to cache. */
 	void AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob);
@@ -1043,9 +1043,9 @@ void FShaderCompileJobCollection::SubmitJobs(const TArray<FShaderCommonCompileJo
 	JobsCache->SubmitJobs(InJobs);
 }
 
-void FShaderCompileJobCollection::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, bool bCompilationSkipped)
+void FShaderCompileJobCollection::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
-	JobsCache->ProcessFinishedJob(FinishedJob, bCompilationSkipped);
+	JobsCache->ProcessFinishedJob(FinishedJob, Status);
 }
 
 void FShaderCompileJobCollection::AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob)
@@ -1358,7 +1358,7 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 		if (!Job->PrevLink)
 		{
 			UE_LOG(LogShaderCompilers, Display, TEXT("Cancelled job 0x%p with pending SubmitJob call."), Job);
-
+			Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
 			JobLock.WriteUnlock();
 			return;
 		}
@@ -1382,11 +1382,12 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 			Job->SerializeOutput(LoadContext);
 
 			// finish the job instantly
-			Job->TimeTaskSubmitJobsStall += ProcessFinishedJob(Job, true);
+			Job->TimeTaskSubmitJobsStall += ProcessFinishedJob(Job, EShaderCompileJobStatus::CompleteFoundInCache);
 		}
 		else
 		{
 			FShaderJobData& JobData = GetShaderJobData(Job->JobCacheRef);
+			Job->UpdateStatus(EShaderCompileJobStatus::Queued);
 			// see if another job with the same input hash is being worked on
 			if (JobData.JobInFlight)
 			{
@@ -1406,6 +1407,7 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 				}
 				++TotalCacheDuplicates;
 
+				Job->JobStatusPtr->SetIsDuplicate();
 				AddDuplicateJob(Job);
 				JobLock.WriteUnlock();
 				bNewJob = false;
@@ -1444,7 +1446,7 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 			if (!Job->PrevLink)
 			{
 				UE_LOG(LogShaderCompilers, Log, TEXT("Cancelled job 0x%p with pending SubmitJob call."), Job);
-
+				Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
 				JobLock.WriteUnlock();
 				return;
 			}
@@ -1500,6 +1502,7 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 
 					const bool bSubmitJob = PreprocessShader(Job);
 					Job->GetInputHash();
+					Job->UpdateStatus(EShaderCompileJobStatus::Ready);
 
 					if (bSubmitJob)
 					{
@@ -1507,18 +1510,28 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 					}
 					else // if preprocessing ran and failed, finish the job immediately
 					{
-						ProcessFinishedJob(Job, /* bCompilationSkipped = */true);
+						ProcessFinishedJob(Job, EShaderCompileJobStatus::Skipped);
 					}
 
 					Job->TimeTaskSubmitJobs = FPlatformTime::Seconds() - TimeStart;
+
 				}, Prio);
 		}
 	}
 }
 
-double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, bool bCompilationSkipped)
+double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
 	double StallTime;
+
+	FinishedJob->UpdateStatus(Status);
+
+	bool bCompilationSkipped =
+		FinishedJob->JobStatusPtr->GetIsDuplicate() ||
+		(Status == EShaderCompileJobStatus::Skipped) ||
+		(Status == EShaderCompileJobStatus::CompleteFoundInCache) ||
+		(Status == EShaderCompileJobStatus::CompleteFoundInDDC);
+								
 	if (!bCompilationSkipped)
 	{
 		AddToCacheAndProcessPending(FinishedJob);
@@ -1628,7 +1641,7 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 			checkf(DuplicateJob->bSucceeded == FinishedJob->bSucceeded, TEXT("Different success status for the job with the same ihash"));
 
 			// finish the job instantly
-			ProcessFinishedJob(DuplicateJob, true);
+			ProcessFinishedJob(DuplicateJob, FinishedJob->JobStatusPtr->GetStatus());
 		}
 	}
 }
@@ -1703,6 +1716,7 @@ int32 FShaderJobCache::GetPendingJobs(EShaderCompilerWorkerType InWorkerType, ES
 		UnlinkJobWithPriority(Job);
 
 		Job.CurrentWorker = InWorkerType;
+		Job.UpdateStatus(InWorkerType == EShaderCompilerWorkerType::Distributed ? EShaderCompileJobStatus::PendingDistributedExecution : EShaderCompileJobStatus::PendingLocalExecution);
 		OutJobs.Add(&Job);
 
 		// get a random number of jobs to skip (if we can). We're skipping after taking the first job so we can ensure that we always take the latest job into the batch
@@ -1768,6 +1782,8 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 
 			UE::DerivedData::EPriority DerivedDataPriority;
 			UE::DerivedData::FRequestOwner* RequestOwner;
+
+			Job->UpdateStatus(EShaderCompileJobStatus::PendingDDC);
 
 			static const bool PerShaderDDCAsync = CVarShaderCompilerPerShaderDDCAsync.GetValueOnAnyThread();
 			if (PerShaderDDCAsync && FGenericPlatformProcess::SupportsMultithreading())
@@ -1852,6 +1868,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 								UE_LOG(LogShaderCompilers, Display, TEXT("Cancelled job 0x%p (data 0x%p) with pending DDC hit."), JobDataPtr->JobInFlight.GetReference(), JobDataPtr);
 								if (JobDataPtr->JobInFlight)
 								{
+									JobDataPtr->JobInFlight->UpdateStatus(EShaderCompileJobStatus::Cancelled);
 #if WITH_EDITOR
 									if (JobDataPtr->JobInFlight->RequestOwner.IsValid())
 									{
@@ -1934,7 +1951,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							{
 								LoadContext.Reuse();
 								FinishedJob->SerializeOutput(LoadContext);
-								ProcessFinishedJob(FinishedJob, true);
+								ProcessFinishedJob(FinishedJob, EShaderCompileJobStatus::CompleteFoundInDDC);
 							}
 
 							if (FinishedJobs.Num() > 1)
@@ -1961,6 +1978,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							if (!Job->PrevLink)
 							{
 								UE_LOG(LogShaderCompilers, Display, TEXT("Cancelled job 0x%p (data 0x%p) with pending DDC miss."), Job, JobDataPtr);
+								Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
 
 								if (JobDataPtr->JobInFlight)
 								{

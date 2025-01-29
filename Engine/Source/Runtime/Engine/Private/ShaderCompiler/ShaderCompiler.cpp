@@ -1539,7 +1539,7 @@ FShaderPipelineCompileJob* FShaderCompilingManager::PreparePipelineCompileJob(ui
 	return AllJobs.PrepareJob(Id, Key, Priority);
 }
 
-void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob)
+void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
 	bool bIsPipelineJob = FinishedJob->Type == EShaderCompileJobType::Pipeline;
 	FinishedJob->ForEachSingleShaderJob([this](FShaderCompileJob& SingleJob)
@@ -1561,7 +1561,7 @@ void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* Finish
 			}
 		});
 
-	AllJobs.ProcessFinishedJob(FinishedJob);
+	AllJobs.ProcessFinishedJob(FinishedJob, Status);
 }
 
 /** Launches the worker, returns the launched process handle. */

@@ -79,6 +79,7 @@ class FMeshMaterialShaderMapLayout;
 struct FMaterialShaderTypes;
 struct FMaterialShaders;
 struct FMaterialCachedExpressionData;
+class FShaderCompileJobStatus;
 class FShaderMapLayout;
 #if WITH_EDITOR
 class FMaterialKeyGeneratorContext;
@@ -1695,6 +1696,8 @@ public:
 
 #if WITH_EDITOR
 	void InitalizeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput);
+
+	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif
 
 protected:
@@ -1774,6 +1777,10 @@ private:
 
 #if WITH_EDITOR
 	FShader* ProcessCompilationResultsForSingleJob(class FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, const FSHAHash& MaterialShaderMapHash);
+#endif
+
+#if WITH_EDITOR && ALLOW_SHADERMAP_DEBUG_DATA
+	mutable TMap<uint32, TPair<FString, TSharedPtr<FShaderCompileJobStatus>>> InFlightJobs;
 #endif
 
 	/** Iterate over global MaterialShaderMap cache and remove MaterialShaderMap which reference FShaderMapResource argument */
@@ -3055,6 +3062,7 @@ public:
 	ENGINE_API virtual bool ShouldInlineShaderCode() const override { return false; }
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const override;
 	ENGINE_API virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override;
+	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif // WITH_EDITOR
 
 	ENGINE_API virtual FString GetFullPath() const override;

@@ -76,7 +76,7 @@ public:
 	/** Called for all completed jobs, including those that were cache hits, duplicates of other in flight jobs, or skipped due to failed preprocessing.
 	 * Can be called from multiple threads.
 	 */
-	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, bool bCompilationSkipped = false);
+	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
 
 	/** Adds the job to cache. */
 	void AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob);
@@ -1204,8 +1204,12 @@ public:
 	ENGINE_API FShaderCompileJob* PrepareShaderCompileJob(uint32 Id, const FShaderCompileJobKey& Key, EShaderCompileJobPriority Priority);
 	ENGINE_API FShaderPipelineCompileJob* PreparePipelineCompileJob(uint32 Id, const FShaderPipelineCompileJobKey& Key, EShaderCompileJobPriority Priority);
 
+
+	UE_DEPRECATED(5.6, "ProcessFinishedJob must now be passed an EShaderCompileJobStatus")
+	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob) {}
+
 	/** This is an entry point for all jobs that have finished the compilation. Can be called from multiple threads.*/
-	ENGINE_API void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob);
+	ENGINE_API void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
 
 	/** 
 	 * Adds shader jobs to be asynchronously compiled. 

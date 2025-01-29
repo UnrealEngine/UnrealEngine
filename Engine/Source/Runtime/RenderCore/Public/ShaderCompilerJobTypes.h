@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "HAL/PlatformTime.h"
 #include "Hash/Blake3.h"
 #include "Shader.h"
@@ -72,6 +73,71 @@ struct FShaderJobCacheRef
 	}
 };
 
+enum class EShaderCompileJobStatus : uint8
+{
+	Unset,
+	Ready,
+	Skipped,
+	Cancelled,
+	PendingDDC,
+	Queued,
+	PendingDistributedExecution,
+	PendingLocalExecution,
+	CompleteDistributedExecution,
+	CompleteFoundInCache,
+	CompleteFoundInDDC,
+	CompleteLocalExecution,
+};
+RENDERCORE_API const TCHAR* LexToString(EShaderCompileJobStatus Status);
+
+class FShaderCompileJobStatus
+{
+public:
+	void SetStatus(EShaderCompileJobStatus NewStatus)
+	{
+		Status.store(NewStatus);
+	}
+
+	EShaderCompileJobStatus GetStatus()
+	{
+		return Status.load();
+	}
+
+	void SetIsDuplicate()
+	{
+		IsDuplicate.store(true);
+	}
+
+	bool GetIsDuplicate() const
+	{
+		return IsDuplicate.load();
+	}
+
+	void SetInputHash(const FShaderCompilerInputHash* InInputHash)
+	{
+		InputHash = InInputHash;
+	}
+
+	const FShaderCompilerInputHash& GetInputHash()
+	{
+		// input hash is guaranteed to be set once status is set to Submitted (which is the first status that is always set by the system)
+		// if we somehow query the hash prior to this occurring, just return zero (as it's possible the hash could be in an invalid state
+		// if the submit job is in the process of setting it). This prevents the need for any other thread safety since the status is set
+		// atomically.
+		if (GetStatus() == EShaderCompileJobStatus::Unset)
+		{
+			return FShaderCompilerInputHash::Zero;
+		}
+		check(InputHash);
+		return *InputHash;
+	}
+
+private:
+	const FShaderCompilerInputHash* InputHash = nullptr; // set when input hash is computed during submission
+	std::atomic<EShaderCompileJobStatus> Status{ EShaderCompileJobStatus::Unset };
+	std::atomic<bool> IsDuplicate{ false };
+};
+
 /** Stores all of the common information used to compile a shader or pipeline. */
 class FShaderCommonCompileJob
 {
@@ -128,6 +194,19 @@ public:
 
 	FShaderJobCacheRef JobCacheRef;
 
+	TSharedPtr<FShaderCompileJobStatus> JobStatusPtr;
+
+	void UpdateStatus(EShaderCompileJobStatus NewStatus)
+	{
+		if (NewStatus == EShaderCompileJobStatus::Ready)
+		{
+			check(bInputHashSet);
+			JobStatusPtr->SetInputHash(&InputHash);
+		}
+
+		JobStatusPtr->SetStatus(NewStatus);
+	}
+	
 	uint32 AddRef() const
 	{
 		return uint32(NumRefs.Increment());
@@ -168,7 +247,7 @@ public:
 	virtual void OnComplete() = 0;
 
 	virtual void AppendDebugName(FStringBuilderBase& OutName) const = 0;
-	
+
 	bool Equals(const FShaderCommonCompileJob& Rhs) const;
 
 	/** Calls the specified predicate for each single compile job, i.e. FShaderCompileJob and each stage of FShaderPipelineCompileJob. */
@@ -201,6 +280,8 @@ protected:
 
 	{
 		check(InPriority != EShaderCompileJobPriority::None);
+
+		JobStatusPtr = MakeShared<FShaderCompileJobStatus>();
 	}
 
 	virtual ~FShaderCommonCompileJob() {}

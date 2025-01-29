@@ -3973,6 +3973,26 @@ FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 	return Ar;
 }
 
+const TCHAR* LexToString(EShaderCompileJobStatus Status)
+{
+	switch (Status)
+	{
+	case EShaderCompileJobStatus::Unset: return TEXT("Unset");
+	case EShaderCompileJobStatus::Ready: return TEXT("Ready");
+	case EShaderCompileJobStatus::Skipped: return TEXT("Skipped");
+	case EShaderCompileJobStatus::Cancelled: return TEXT("Cancelled");
+	case EShaderCompileJobStatus::PendingDDC: return TEXT("PendingDDC");
+	case EShaderCompileJobStatus::Queued: return TEXT("Queued");
+	case EShaderCompileJobStatus::PendingDistributedExecution: return TEXT("PendingDistributedExecution");
+	case EShaderCompileJobStatus::PendingLocalExecution: return TEXT("PendingLocalExecution");
+	case EShaderCompileJobStatus::CompleteDistributedExecution: return TEXT("CompleteDistributedExecution");
+	case EShaderCompileJobStatus::CompleteFoundInCache: return TEXT("CompleteFoundInCache");
+	case EShaderCompileJobStatus::CompleteFoundInDDC: return TEXT("CompleteFoundInDDC");
+	case EShaderCompileJobStatus::CompleteLocalExecution: return TEXT("CompleteLocalExecution");
+	default: return TEXT("(unknown)");
+	}
+}
+
 FShaderCompilerInputHash FShaderPipelineCompileJob::GetInputHash()
 {
 	if (bInputHashSet)
@@ -4335,8 +4355,10 @@ void FShaderPipelineCompileJob::OnComplete()
 
 void FShaderPipelineCompileJob::AppendDebugName(FStringBuilderBase& OutName) const
 {
+	OutName << "Pipeline Job\n";
 	for (int32 Index = 0, Num = StageJobs.Num(); Index < Num; ++Index)
 	{
+		OutName << "    Stage " << Index << ": ";
 		StageJobs[Index]->AppendDebugName(OutName);
 		OutName << TEXT("\n");
 	}
