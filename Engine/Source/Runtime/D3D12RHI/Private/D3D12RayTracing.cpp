@@ -391,36 +391,6 @@ inline void UnregisterD3D12RayTracingGeometry(FD3D12RayTracingGeometry* Geometry
 }
 #endif // UE_BUILD_SHIPPING
 
-struct FD3D12ShaderIdentifier
-{
-	uint64 Data[4] = {~0ull, ~0ull, ~0ull, ~0ull};
-
-	// No shader is executed if a shader binding table record with null identifier is encountered.
-	static const FD3D12ShaderIdentifier Null;
-
-	bool operator == (const FD3D12ShaderIdentifier& Other) const
-	{
-		return Data[0] == Other.Data[0]
-			&& Data[1] == Other.Data[1]
-			&& Data[2] == Other.Data[2]
-			&& Data[3] == Other.Data[3];
-	}
-
-	bool operator != (const FD3D12ShaderIdentifier& Other) const
-	{
-		return !(*this == Other);
-	}
-
-	bool IsValid() const
-	{
-		return *this != FD3D12ShaderIdentifier();
-	}
-
-	void SetData(const void* InData)
-	{
-		FMemory::Memcpy(Data, InData, sizeof(Data));
-	}
-};
 
 const FD3D12ShaderIdentifier FD3D12ShaderIdentifier::Null = { 0, 0, 0, 0 };
 
@@ -2597,31 +2567,6 @@ private:
 
 std::atomic_uint64_t FD3D12RayTracingShaderBindingTableInternal::NextUniqueId = 0;
 
-struct FD3D12RayTracingShaderLibrary
-{
-	void Reserve(uint32 NumShaders)
-	{
-		Shaders.Reserve(NumShaders);
-		Identifiers.Reserve(NumShaders);
-	}
-
-	int32 Find(FSHAHash Hash) const
-	{
-		for (int32 Index = 0; Index < Shaders.Num(); ++Index)
-		{
-			if (Hash == Shaders[Index]->GetHash())
-			{
-				return Index;
-			}
-		}
-
-		return INDEX_NONE;
-	}
-
-	TArray<TRefCountPtr<FD3D12RayTracingShader>> Shaders;
-	TArray<FD3D12ShaderIdentifier> Identifiers;
-};
-
 static void CreateSpecializedStateObjects(
 	ID3D12Device5* RayTracingDevice,
 	ID3D12RootSignature* GlobalRootSignature,
@@ -2755,422 +2700,380 @@ static void CreateSpecializedStateObjects(
 	}
 }
 
-class FD3D12RayTracingPipelineState : public FRHIRayTracingPipelineState
+FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer) :
+	FRHIRayTracingPipelineState(Initializer),
+	Device(Device)
 {
-public:
+	SCOPE_CYCLE_COUNTER(STAT_RTPSO_CreatePipeline);
+	TRACE_CPUPROFILER_EVENT_SCOPE(RTPSO_CreatePipeline);
 
-	UE_NONCOPYABLE(FD3D12RayTracingPipelineState)
+	checkf(Initializer.GetRayGenTable().Num() > 0 || Initializer.bPartial, TEXT("Ray tracing pipelines must have at leat one ray generation shader."));
+	checkf(Initializer.bPartial || Initializer.GetHitGroupTable().Num() > 0, TEXT("Ray tracing pipelines must have at leat one hit shader."));
 
-	FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer) : FRHIRayTracingPipelineState(Initializer)
+	uint64 TotalCreationTime = 0;
+	uint64 CompileTime = 0;
+	uint64 LinkTime = 0;
+	uint32 NumCacheHits = 0;
+
+	TotalCreationTime -= FPlatformTime::Cycles64();
+
+	ID3D12Device5* RayTracingDevice = Device->GetDevice5();
+
+	TArrayView<FRHIRayTracingShader*> InitializerHitGroups = Initializer.GetHitGroupTable();
+	TArrayView<FRHIRayTracingShader*> InitializerMissShaders = Initializer.GetMissTable();
+	TArrayView<FRHIRayTracingShader*> InitializerRayGenShaders = Initializer.GetRayGenTable();
+	TArrayView<FRHIRayTracingShader*> InitializerCallableShaders = Initializer.GetCallableTable();
+			
+	FRHIShaderBindingLayout ShaderBindingLayout = Initializer.ShaderBindingLayout ? *Initializer.ShaderBindingLayout : FRHIShaderBindingLayout();
+
+	const uint32 MaxTotalShaders = InitializerRayGenShaders.Num() + InitializerMissShaders.Num() + InitializerHitGroups.Num() + InitializerCallableShaders.Num();
+	checkf(MaxTotalShaders >= 1, TEXT("Ray tracing pipelines are expected to contain at least one shader"));
+
+	FD3D12RayTracingPipelineCache* PipelineCache = Device->GetRayTracingPipelineCache();
+
+	// All raygen shaders must share the same global root signature (this is validated below)
+
+	GlobalRootSignature = PipelineCache->GetGlobalRootSignature(ShaderBindingLayout);
+
+	const FD3D12RayTracingPipelineState* BasePipeline = GRHISupportsRayTracingPSOAdditions 
+		? FD3D12DynamicRHI::ResourceCast(Initializer.BasePipeline.GetReference())
+		: nullptr;
+
+	if (BasePipeline)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_RTPSO_CreatePipeline);
-		TRACE_CPUPROFILER_EVENT_SCOPE(RTPSO_CreatePipeline);
+		PipelineShaderHashes = BasePipeline->PipelineShaderHashes;
+	}
+	PipelineShaderHashes.Reserve(MaxTotalShaders);
 
-		checkf(Initializer.GetRayGenTable().Num() > 0 || Initializer.bPartial, TEXT("Ray tracing pipelines must have at leat one ray generation shader."));
-		checkf(Initializer.bPartial || Initializer.GetHitGroupTable().Num() > 0, TEXT("Ray tracing pipelines must have at leat one hit shader."));
+	TArray<FD3D12RayTracingPipelineCache::FEntry*> UniqueShaderCollections;
+	UniqueShaderCollections.Reserve(MaxTotalShaders);
 
-		uint64 TotalCreationTime = 0;
-		uint64 CompileTime = 0;
-		uint64 LinkTime = 0;
-		uint32 NumCacheHits = 0;
+	FGraphEventArray CompileCompletionList;
+	CompileCompletionList.Reserve(MaxTotalShaders);
 
-		TotalCreationTime -= FPlatformTime::Cycles64();
+	// Helper function to acquire a D3D12_EXISTING_COLLECTION_DESC for a compiled shader via cache
 
-		ID3D12Device5* RayTracingDevice = Device->GetDevice5();
+	auto AddShaderCollection = [Device, ShaderBindingLayoutHash = ShaderBindingLayout.GetHash(), GlobalRootSignature = this->GlobalRootSignature, PipelineCache,
+									&UniqueShaderHashes = this->PipelineShaderHashes, &UniqueShaderCollections, &Initializer, &NumCacheHits, &CompileTime,
+									&CompileCompletionList]
+		(FD3D12RayTracingShader* Shader, FD3D12RayTracingPipelineCache::ECollectionType CollectionType)
+	{
+		// verify that that the same shader binding layout is used for all shaders in the RTPSO or not sampling any resources
+		uint32 TotalResourceCount = Shader->ResourceCounts.NumCBs + Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs + Shader->ResourceCounts.NumSamplers;
+		checkf(TotalResourceCount == 0 || Shader->ShaderBindingLayoutHash == ShaderBindingLayoutHash, TEXT("Raytracing shader with with entry point %s and name %s doesn't match the RTPSO ShaderBindingLayout"), *Shader->EntryPoint, Shader->GetShaderName());
 
-		TArrayView<FRHIRayTracingShader*> InitializerHitGroups = Initializer.GetHitGroupTable();
-		TArrayView<FRHIRayTracingShader*> InitializerMissShaders = Initializer.GetMissTable();
-		TArrayView<FRHIRayTracingShader*> InitializerRayGenShaders = Initializer.GetRayGenTable();
-		TArrayView<FRHIRayTracingShader*> InitializerCallableShaders = Initializer.GetCallableTable();
-				
-		FRHIShaderBindingLayout ShaderBindingLayout = Initializer.ShaderBindingLayout ? *Initializer.ShaderBindingLayout : FRHIShaderBindingLayout();
+		bool bIsAlreadyInSet = false;
+		const uint64 ShaderHash = GetShaderHash64(Shader);
+		UniqueShaderHashes.Add(ShaderHash, &bIsAlreadyInSet);
 
-		const uint32 MaxTotalShaders = InitializerRayGenShaders.Num() + InitializerMissShaders.Num() + InitializerHitGroups.Num() + InitializerCallableShaders.Num();
-		checkf(MaxTotalShaders >= 1, TEXT("Ray tracing pipelines are expected to contain at least one shader"));
-
-		FD3D12RayTracingPipelineCache* PipelineCache = Device->GetRayTracingPipelineCache();
-
-		// All raygen shaders must share the same global root signature (this is validated below)
-
-		GlobalRootSignature = PipelineCache->GetGlobalRootSignature(ShaderBindingLayout);
-
-		const FD3D12RayTracingPipelineState* BasePipeline = GRHISupportsRayTracingPSOAdditions 
-			? FD3D12DynamicRHI::ResourceCast(Initializer.BasePipeline.GetReference())
-			: nullptr;
-
-		if (BasePipeline)
-		{
-			PipelineShaderHashes = BasePipeline->PipelineShaderHashes;
-		}
-		PipelineShaderHashes.Reserve(MaxTotalShaders);
-
-		TArray<FD3D12RayTracingPipelineCache::FEntry*> UniqueShaderCollections;
-		UniqueShaderCollections.Reserve(MaxTotalShaders);
-
-		FGraphEventArray CompileCompletionList;
-		CompileCompletionList.Reserve(MaxTotalShaders);
-
-		// Helper function to acquire a D3D12_EXISTING_COLLECTION_DESC for a compiled shader via cache
-
-		auto AddShaderCollection = [Device, ShaderBindingLayoutHash = ShaderBindingLayout.GetHash(), GlobalRootSignature = this->GlobalRootSignature, PipelineCache,
-										&UniqueShaderHashes = this->PipelineShaderHashes, &UniqueShaderCollections, &Initializer, &NumCacheHits, &CompileTime,
-										&CompileCompletionList]
-			(FD3D12RayTracingShader* Shader, FD3D12RayTracingPipelineCache::ECollectionType CollectionType)
-		{
-			// verify that that the same shader binding layout is used for all shaders in the RTPSO or not sampling any resources
-			uint32 TotalResourceCount = Shader->ResourceCounts.NumCBs + Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs + Shader->ResourceCounts.NumSamplers;
-			checkf(TotalResourceCount == 0 || Shader->ShaderBindingLayoutHash == ShaderBindingLayoutHash, TEXT("Raytracing shader with with entry point %s and name %s doesn't match the RTPSO ShaderBindingLayout"), *Shader->EntryPoint, Shader->GetShaderName());
-
-			bool bIsAlreadyInSet = false;
-			const uint64 ShaderHash = GetShaderHash64(Shader);
-			UniqueShaderHashes.Add(ShaderHash, &bIsAlreadyInSet);
-
-			bool bCacheHit = false;
-
-			CompileTime -= FPlatformTime::Cycles64();
-
-			FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = PipelineCache->GetOrCompileShader(
-				Device, Shader, GlobalRootSignature,
-				Initializer.MaxAttributeSizeInBytes,
-				Initializer.MaxPayloadSizeInBytes,
-				CollectionType, CompileCompletionList,
-				&bCacheHit);
-
-			CompileTime += FPlatformTime::Cycles64();
-
-			if (!bIsAlreadyInSet)
-			{
-				UniqueShaderCollections.Add(ShaderCacheEntry);
-
-				if (bCacheHit) NumCacheHits++;
-			}
-
-			return ShaderCacheEntry;
-		};
-
-
-		// If no custom hit groups were provided, then disable SBT indexing and force default shader on all primitives
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bAllowHitGroupIndexing = Initializer.GetHitGroupTable().Num() ? Initializer.bAllowHitGroupIndexing : false;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		// Add ray generation shaders
-
-		TArray<FD3D12RayTracingPipelineCache::FEntry*> RayGenShaderEntries;
-
-		RayGenShaders.Reserve(InitializerRayGenShaders.Num());
-		RayGenShaderEntries.Reserve(InitializerRayGenShaders.Num());
-		TMap<FSHAHash, int32> RayGenShaderIndexByHash;
-
-		checkf(UniqueShaderCollections.Num() == 0, TEXT("Ray generation shaders are expected to be first in the UniqueShaderCollections list."));
-
-		for (FRHIRayTracingShader* ShaderRHI : InitializerRayGenShaders)
-		{
-			FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
-			checkf(!Shader->UsesGlobalUniformBuffer(), TEXT("Global uniform buffers are not implemented for ray generation shaders"));
-
-			FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::RayGen);
-
-			RayGenShaderEntries.Add(ShaderCacheEntry);
-			RayGenShaderIndexByHash.Add(Shader->GetHash(), RayGenShaders.Shaders.Num());
-			RayGenShaders.Shaders.Add(Shader);
-		}
-
-		MaxHitGroupViewDescriptors = 0;
-		MaxLocalRootSignatureSize = 0;
-
-
-		// Add miss shaders
-
-		TArray<FD3D12RayTracingPipelineCache::FEntry*> MissShaderEntries;
-		MissShaders.Reserve(InitializerMissShaders.Num());
-		MissShaderEntries.Reserve(InitializerMissShaders.Num());
-
-		for (FRHIRayTracingShader* ShaderRHI : InitializerMissShaders)
-		{
-			FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
-
-			checkf(Shader, TEXT("A valid ray tracing shader must be provided for all elements in the FRayTracingPipelineStateInitializer miss shader table."));
-			checkf(!Shader->UsesGlobalUniformBuffer(), TEXT("Global uniform buffers are not implemented for ray tracing miss shaders"));
-
-			const uint32 ShaderViewDescriptors = Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs;
-			MaxHitGroupViewDescriptors = FMath::Max(MaxHitGroupViewDescriptors, ShaderViewDescriptors);
-			MaxLocalRootSignatureSize = FMath::Max(MaxLocalRootSignatureSize, Shader->LocalRootSignature->GetTotalRootSignatureSizeInBytes());
-
-			FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::Miss);
-
-			MissShaderEntries.Add(ShaderCacheEntry);
-			MissShaders.Shaders.Add(Shader);
-		}
-
-		// Add hit groups
-
-		TArray<FD3D12RayTracingPipelineCache::FEntry*> HitGroupEntries;
-		HitGroupShaders.Reserve(InitializerHitGroups.Num());
-		HitGroupEntries.Reserve(InitializerHitGroups.Num());
-
-		for (FRHIRayTracingShader* ShaderRHI : InitializerHitGroups)
-		{
-			FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
-
-			checkf(Shader, TEXT("A valid ray tracing hit group shader must be provided for all elements in the FRayTracingPipelineStateInitializer hit group table."));
-
-			const uint32 ShaderViewDescriptors = Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs;
-			MaxHitGroupViewDescriptors = FMath::Max(MaxHitGroupViewDescriptors, ShaderViewDescriptors);
-			MaxLocalRootSignatureSize = FMath::Max(MaxLocalRootSignatureSize, Shader->LocalRootSignature->GetTotalRootSignatureSizeInBytes());
-
-			FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::HitGroup);
-
-			HitGroupEntries.Add(ShaderCacheEntry);
-			HitGroupShaders.Shaders.Add(Shader);
-		}
-
-		// Add callable shaders
-
-		TArray<FD3D12RayTracingPipelineCache::FEntry*> CallableShaderEntries;
-		CallableShaders.Reserve(InitializerCallableShaders.Num());
-		CallableShaderEntries.Reserve(InitializerCallableShaders.Num());
-
-		for (FRHIRayTracingShader* ShaderRHI : InitializerCallableShaders)
-		{
-			FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
-
-			checkf(Shader, TEXT("A valid ray tracing shader must be provided for all elements in the FRayTracingPipelineStateInitializer callable shader table."));
-			checkf(!Shader->UsesGlobalUniformBuffer(), TEXT("Global uniform buffers are not implemented for ray tracing callable shaders"));
-
-			const uint32 ShaderViewDescriptors = Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs;
-			MaxHitGroupViewDescriptors = FMath::Max(MaxHitGroupViewDescriptors, ShaderViewDescriptors);
-			MaxLocalRootSignatureSize = FMath::Max(MaxLocalRootSignatureSize, Shader->LocalRootSignature->GetTotalRootSignatureSizeInBytes());
-
-			FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::Callable);
-
-			CallableShaderEntries.Add(ShaderCacheEntry);
-			CallableShaders.Shaders.Add(Shader);
-		}
-
-		check(Initializer.GetMaxLocalBindingDataSize() >= MaxLocalRootSignatureSize);
-
-		// Wait for all compilation tasks to be complete and then gather the compiled collection descriptors
+		bool bCacheHit = false;
 
 		CompileTime -= FPlatformTime::Cycles64();
 
-		FTaskGraphInterface::Get().WaitUntilTasksComplete(CompileCompletionList);
+		FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = PipelineCache->GetOrCompileShader(
+			Device, Shader, GlobalRootSignature,
+			Initializer.MaxAttributeSizeInBytes,
+			Initializer.MaxPayloadSizeInBytes,
+			CollectionType, CompileCompletionList,
+			&bCacheHit);
 
 		CompileTime += FPlatformTime::Cycles64();
 
-		if (Initializer.bPartial)
+		if (!bIsAlreadyInSet)
 		{
-			// Partial pipelines don't have a linking phase, so exit immediately after compilation tasks are complete.
-			return;
+			UniqueShaderCollections.Add(ShaderCacheEntry);
+
+			if (bCacheHit) NumCacheHits++;
 		}
 
-		TArray<D3D12_EXISTING_COLLECTION_DESC> UniqueShaderCollectionDescs;
-		UniqueShaderCollectionDescs.Reserve(MaxTotalShaders);
-		for (FD3D12RayTracingPipelineCache::FEntry* Entry : UniqueShaderCollections)
+		return ShaderCacheEntry;
+	};
+
+
+	// If no custom hit groups were provided, then disable SBT indexing and force default shader on all primitives
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bAllowHitGroupIndexing = Initializer.GetHitGroupTable().Num() ? Initializer.bAllowHitGroupIndexing : false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Add ray generation shaders
+
+	TArray<FD3D12RayTracingPipelineCache::FEntry*> RayGenShaderEntries;
+
+	RayGenShaders.Reserve(InitializerRayGenShaders.Num());
+	RayGenShaderEntries.Reserve(InitializerRayGenShaders.Num());
+	TMap<FSHAHash, int32> RayGenShaderIndexByHash;
+
+	checkf(UniqueShaderCollections.Num() == 0, TEXT("Ray generation shaders are expected to be first in the UniqueShaderCollections list."));
+
+	for (FRHIRayTracingShader* ShaderRHI : InitializerRayGenShaders)
+	{
+		FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
+		checkf(!Shader->UsesGlobalUniformBuffer(), TEXT("Global uniform buffers are not implemented for ray generation shaders"));
+
+		FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::RayGen);
+
+		RayGenShaderEntries.Add(ShaderCacheEntry);
+		RayGenShaderIndexByHash.Add(Shader->GetHash(), RayGenShaders.Shaders.Num());
+		RayGenShaders.Shaders.Add(Shader);
+	}
+
+	MaxHitGroupViewDescriptors = 0;
+	MaxLocalRootSignatureSize = 0;
+
+
+	// Add miss shaders
+
+	TArray<FD3D12RayTracingPipelineCache::FEntry*> MissShaderEntries;
+	MissShaders.Reserve(InitializerMissShaders.Num());
+	MissShaderEntries.Reserve(InitializerMissShaders.Num());
+
+	for (FRHIRayTracingShader* ShaderRHI : InitializerMissShaders)
+	{
+		FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
+
+		checkf(Shader, TEXT("A valid ray tracing shader must be provided for all elements in the FRayTracingPipelineStateInitializer miss shader table."));
+		checkf(!Shader->UsesGlobalUniformBuffer(), TEXT("Global uniform buffers are not implemented for ray tracing miss shaders"));
+
+		const uint32 ShaderViewDescriptors = Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs;
+		MaxHitGroupViewDescriptors = FMath::Max(MaxHitGroupViewDescriptors, ShaderViewDescriptors);
+		MaxLocalRootSignatureSize = FMath::Max(MaxLocalRootSignatureSize, Shader->LocalRootSignature->GetTotalRootSignatureSizeInBytes());
+
+		FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::Miss);
+
+		MissShaderEntries.Add(ShaderCacheEntry);
+		MissShaders.Shaders.Add(Shader);
+	}
+
+	// Add hit groups
+
+	TArray<FD3D12RayTracingPipelineCache::FEntry*> HitGroupEntries;
+	HitGroupShaders.Reserve(InitializerHitGroups.Num());
+	HitGroupEntries.Reserve(InitializerHitGroups.Num());
+
+	for (FRHIRayTracingShader* ShaderRHI : InitializerHitGroups)
+	{
+		FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
+
+		checkf(Shader, TEXT("A valid ray tracing hit group shader must be provided for all elements in the FRayTracingPipelineStateInitializer hit group table."));
+
+		const uint32 ShaderViewDescriptors = Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs;
+		MaxHitGroupViewDescriptors = FMath::Max(MaxHitGroupViewDescriptors, ShaderViewDescriptors);
+		MaxLocalRootSignatureSize = FMath::Max(MaxLocalRootSignatureSize, Shader->LocalRootSignature->GetTotalRootSignatureSizeInBytes());
+
+		FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::HitGroup);
+
+		HitGroupEntries.Add(ShaderCacheEntry);
+		HitGroupShaders.Shaders.Add(Shader);
+	}
+
+	// Add callable shaders
+
+	TArray<FD3D12RayTracingPipelineCache::FEntry*> CallableShaderEntries;
+	CallableShaders.Reserve(InitializerCallableShaders.Num());
+	CallableShaderEntries.Reserve(InitializerCallableShaders.Num());
+
+	for (FRHIRayTracingShader* ShaderRHI : InitializerCallableShaders)
+	{
+		FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
+
+		checkf(Shader, TEXT("A valid ray tracing shader must be provided for all elements in the FRayTracingPipelineStateInitializer callable shader table."));
+		checkf(!Shader->UsesGlobalUniformBuffer(), TEXT("Global uniform buffers are not implemented for ray tracing callable shaders"));
+
+		const uint32 ShaderViewDescriptors = Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs;
+		MaxHitGroupViewDescriptors = FMath::Max(MaxHitGroupViewDescriptors, ShaderViewDescriptors);
+		MaxLocalRootSignatureSize = FMath::Max(MaxLocalRootSignatureSize, Shader->LocalRootSignature->GetTotalRootSignatureSizeInBytes());
+
+		FD3D12RayTracingPipelineCache::FEntry* ShaderCacheEntry = AddShaderCollection(Shader, FD3D12RayTracingPipelineCache::ECollectionType::Callable);
+
+		CallableShaderEntries.Add(ShaderCacheEntry);
+		CallableShaders.Shaders.Add(Shader);
+	}
+
+	check(Initializer.GetMaxLocalBindingDataSize() >= MaxLocalRootSignatureSize);
+
+	// Wait for all compilation tasks to be complete and then gather the compiled collection descriptors
+
+	CompileTime -= FPlatformTime::Cycles64();
+
+	FTaskGraphInterface::Get().WaitUntilTasksComplete(CompileCompletionList);
+
+	CompileTime += FPlatformTime::Cycles64();
+	
+	if (Initializer.bPartial)
+	{
+		// Partial pipelines don't have a linking phase, so exit immediately after compilation tasks are complete.
+		return;
+	}
+
+	TArray<D3D12_EXISTING_COLLECTION_DESC> UniqueShaderCollectionDescs;
+	UniqueShaderCollectionDescs.Reserve(MaxTotalShaders);
+	for (FD3D12RayTracingPipelineCache::FEntry* Entry : UniqueShaderCollections)
+	{
+		UniqueShaderCollectionDescs.Add(Entry->GetCollectionDesc());
+	}
+
+	// Link final RTPSO from shader collections
+
+	LinkTime -= FPlatformTime::Cycles64();
+
+	// Extending RTPSOs is currently not compatible with PSO specializations
+	if (BasePipeline && GRayTracingSpecializeStateObjects == 0)
+	{
+		if (UniqueShaderCollectionDescs.Num() == 0)
 		{
-			UniqueShaderCollectionDescs.Add(Entry->GetCollectionDesc());
-		}
-
-		// Link final RTPSO from shader collections
-
-		LinkTime -= FPlatformTime::Cycles64();
-
-		// Extending RTPSOs is currently not compatible with PSO specializations
-		if (BasePipeline && GRayTracingSpecializeStateObjects == 0)
-		{
-			if (UniqueShaderCollectionDescs.Num() == 0)
-			{
-				// New PSO does not actually have any new shaders that were not in the base
-				StateObject = BasePipeline->StateObject.GetReference();
-			}
-			else
-			{
-
-				TArray<D3D12_STATE_SUBOBJECT> Subobjects;
-
-				int32 SubobjectIndex = 0;
-				Subobjects.Reserve(UniqueShaderCollectionDescs.Num() + 1);
-
-				D3D12_STATE_OBJECT_CONFIG StateObjectConfig = {};
-				StateObjectConfig.Flags = D3D12_STATE_OBJECT_FLAG_ALLOW_STATE_OBJECT_ADDITIONS;
-				Subobjects.Add(D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_STATE_OBJECT_CONFIG, &StateObjectConfig });
-
-				for (const D3D12_EXISTING_COLLECTION_DESC& Collection : UniqueShaderCollectionDescs)
-				{
-					Subobjects.Add(D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION, &Collection });
-				}
-
-				D3D12_STATE_OBJECT_DESC Desc = {};
-				Desc.Type = D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE;
-				Desc.NumSubobjects = Subobjects.Num();
-				Desc.pSubobjects = Subobjects.GetData();
-
-				ID3D12Device7* Device7 = Device->GetDevice7();
-
-				VERIFYD3D12RESULT(Device7->AddToStateObject(&Desc,
-					BasePipeline->StateObject.GetReference(),
-					IID_PPV_ARGS(StateObject.GetInitReference())));
-			}
+			// New PSO does not actually have any new shaders that were not in the base
+			StateObject = BasePipeline->StateObject.GetReference();
 		}
 		else
 		{
-			StateObject = CreateRayTracingStateObject(
-				RayTracingDevice,
-				{}, // Libraries,
-				{}, // LibraryExports,
-				Initializer.MaxAttributeSizeInBytes,
-				Initializer.MaxPayloadSizeInBytes,
-				{}, // HitGroups
-				GlobalRootSignature,
-				{}, // LocalRootSignatures
-				{}, // LocalRootSignatureAssociations,
-				UniqueShaderCollectionDescs,
-				D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
-		}
 
-		if (GRayTracingSpecializeStateObjects != 0 && Initializer.GetRayGenTable().Num() > 1)
-		{
-			CreateSpecializedStateObjects(
-				RayTracingDevice,
-				GlobalRootSignature,
-				Initializer.MaxAttributeSizeInBytes,
-				Initializer.MaxPayloadSizeInBytes,
-				RayGenShaders,
-				UniqueShaderCollections,
-				RayGenShaderIndexByHash,
-				SpecializedStateObjects, // out param
-				SpecializationIndices // out param
-			);
-		}
+			TArray<D3D12_STATE_SUBOBJECT> Subobjects;
 
-		LinkTime += FPlatformTime::Cycles64();
+			int32 SubobjectIndex = 0;
+			Subobjects.Reserve(UniqueShaderCollectionDescs.Num() + 1);
 
-		HRESULT QueryInterfaceResult = StateObject->QueryInterface(IID_PPV_ARGS(PipelineProperties.GetInitReference()));
-		checkf(SUCCEEDED(QueryInterfaceResult), TEXT("Failed to query pipeline properties from the ray tracing pipeline state object. Result=%08x"), QueryInterfaceResult);
+			D3D12_STATE_OBJECT_CONFIG StateObjectConfig = {};
+			StateObjectConfig.Flags = D3D12_STATE_OBJECT_FLAG_ALLOW_STATE_OBJECT_ADDITIONS;
+			Subobjects.Add(D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_STATE_OBJECT_CONFIG, &StateObjectConfig });
 
-		// Query shader identifiers from the pipeline state object
-
-		check(HitGroupEntries.Num() == InitializerHitGroups.Num());
-
-		auto GetEntryShaderIdentifier = [Properties = PipelineProperties.GetReference()](FD3D12RayTracingPipelineCache::FEntry* Entry) -> FD3D12ShaderIdentifier
-		{
-			if (Entry->Identifier.IsValid())
+			for (const D3D12_EXISTING_COLLECTION_DESC& Collection : UniqueShaderCollectionDescs)
 			{
-				return Entry->Identifier;
+				Subobjects.Add(D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION, &Collection });
 			}
-			else
-			{
-				return GetShaderIdentifier(Properties, Entry->GetPrimaryExportNameChars());
-			}
-		};
 
-		HitGroupShaders.Identifiers.SetNumUninitialized(InitializerHitGroups.Num());
-		for (int32 HitGroupIndex = 0; HitGroupIndex < HitGroupEntries.Num(); ++HitGroupIndex)
-		{
-			HitGroupShaders.Identifiers[HitGroupIndex] = GetEntryShaderIdentifier(HitGroupEntries[HitGroupIndex]);
+			D3D12_STATE_OBJECT_DESC Desc = {};
+			Desc.Type = D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE;
+			Desc.NumSubobjects = Subobjects.Num();
+			Desc.pSubobjects = Subobjects.GetData();
+
+			ID3D12Device7* Device7 = Device->GetDevice7();
+
+			VERIFYD3D12RESULT(Device7->AddToStateObject(&Desc,
+				BasePipeline->StateObject.GetReference(),
+				IID_PPV_ARGS(StateObject.GetInitReference())));
 		}
-
-		RayGenShaders.Identifiers.SetNumUninitialized(RayGenShaderEntries.Num());
-		for (int32 ShaderIndex = 0; ShaderIndex < RayGenShaderEntries.Num(); ++ShaderIndex)
-		{
-			RayGenShaders.Identifiers[ShaderIndex] = GetEntryShaderIdentifier(RayGenShaderEntries[ShaderIndex]);
-		}
-
-		MissShaders.Identifiers.SetNumUninitialized(MissShaderEntries.Num());
-		for (int32 ShaderIndex = 0; ShaderIndex < MissShaderEntries.Num(); ++ShaderIndex)
-		{
-			MissShaders.Identifiers[ShaderIndex] = GetEntryShaderIdentifier(MissShaderEntries[ShaderIndex]);
-		}
-
-		CallableShaders.Identifiers.SetNumUninitialized(CallableShaderEntries.Num());
-		for (int32 ShaderIndex = 0; ShaderIndex < CallableShaderEntries.Num(); ++ShaderIndex)
-		{
-			CallableShaders.Identifiers[ShaderIndex] = GetEntryShaderIdentifier(CallableShaderEntries[ShaderIndex]);
-		}
-
-		PipelineStackSize = PipelineProperties->GetPipelineStackSize();
-
-		TotalCreationTime += FPlatformTime::Cycles64();
-
-		// Report stats for pipelines that take a long time to create
-
-#if !NO_LOGGING
-
-		// Gather PSO stats
-		ShaderStats.Reserve(UniqueShaderCollections.Num());
-		for (FD3D12RayTracingPipelineCache::FEntry* Entry : UniqueShaderCollections)
-		{
-			FShaderStats Stats;
-			Stats.Name = *(Entry->Shader->EntryPoint);
-			Stats.ShaderSize = Entry->Shader->Code.Num();
-			Stats.CompileTimeMS = Entry->CompileTimeMS;
-
-		#if PLATFORM_WINDOWS
-			if (Entry->Shader->GetFrequency() == SF_RayGen)
-			{
-				Stats.StackSize = uint32(PipelineProperties->GetShaderStackSize(*(Entry->ExportNames[0])));
-			}
-		#endif // PLATFORM_WINDOWS
-
-			ShaderStats.Add(Stats);
-		}
-
-		ShaderStats.Sort([](const FShaderStats& A, const FShaderStats& B) { return B.CompileTimeMS < A.CompileTimeMS; });
-
-		const double TotalCreationTimeMS = 1000.0 * FPlatformTime::ToSeconds64(TotalCreationTime);
-		// log a message if the RTPSO creating took a long time (with a higher threshold if this was a background compilation)
-		const double CreationTimeWarningThresholdMS = 10.0;
-		const double BackgroundCreatingTimeWarningThresholdMS = 1000.0;
-		if (TotalCreationTimeMS > (Initializer.bBackgroundCompilation ? CreationTimeWarningThresholdMS : BackgroundCreatingTimeWarningThresholdMS))
-		{
-			const double CompileTimeMS = 1000.0 * FPlatformTime::ToSeconds64(CompileTime);
-			const double LinkTimeMS = 1000.0 * FPlatformTime::ToSeconds64(LinkTime);
-			const uint32 NumUniqueShaders = UniqueShaderCollections.Num();
-			UE_LOG(LogD3D12RHI, Log,
-				TEXT("Creating RTPSO with %d shaders (%d cached, %d new) took %.2f ms. Compile time %.2f ms, link time %.2f ms."),
-				PipelineShaderHashes.Num(), NumCacheHits, NumUniqueShaders - NumCacheHits, (float)TotalCreationTimeMS, (float)CompileTimeMS, (float)LinkTimeMS);
-		}
-
-#endif //!NO_LOGGING
+	}
+	else
+	{
+		StateObject = CreateRayTracingStateObject(
+			RayTracingDevice,
+			{}, // Libraries,
+			{}, // LibraryExports,
+			Initializer.MaxAttributeSizeInBytes,
+			Initializer.MaxPayloadSizeInBytes,
+			{}, // HitGroups
+			GlobalRootSignature,
+			{}, // LocalRootSignatures
+			{}, // LocalRootSignatureAssociations,
+			UniqueShaderCollectionDescs,
+			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
 	}
 
-	FD3D12RayTracingShaderLibrary RayGenShaders;
-	FD3D12RayTracingShaderLibrary MissShaders;
-	FD3D12RayTracingShaderLibrary HitGroupShaders;
-	FD3D12RayTracingShaderLibrary CallableShaders;
+	if (GRayTracingSpecializeStateObjects != 0 && Initializer.GetRayGenTable().Num() > 1)
+	{
+		CreateSpecializedStateObjects(
+			RayTracingDevice,
+			GlobalRootSignature,
+			Initializer.MaxAttributeSizeInBytes,
+			Initializer.MaxPayloadSizeInBytes,
+			RayGenShaders,
+			UniqueShaderCollections,
+			RayGenShaderIndexByHash,
+			SpecializedStateObjects, // out param
+			SpecializationIndices // out param
+		);
+	}
 
-	ID3D12RootSignature* GlobalRootSignature = nullptr;
+	LinkTime += FPlatformTime::Cycles64();
 
-	TRefCountPtr<ID3D12StateObject> StateObject;
-	TRefCountPtr<ID3D12StateObjectProperties> PipelineProperties;
+	HRESULT QueryInterfaceResult = StateObject->QueryInterface(IID_PPV_ARGS(PipelineProperties.GetInitReference()));
+	checkf(SUCCEEDED(QueryInterfaceResult), TEXT("Failed to query pipeline properties from the ray tracing pipeline state object. Result=%08x"), QueryInterfaceResult);
 
-	// Maps raygen shader index to a specialized state object (may be -1 if no specialization is used for a shader)
-	TArray<int32> SpecializationIndices;
+	// Query shader identifiers from the pipeline state object
 
-	// State objects with raygen shaders grouped by occupancy
-	TArray<TRefCountPtr<ID3D12StateObject>> SpecializedStateObjects;
+	check(HitGroupEntries.Num() == InitializerHitGroups.Num());
 
-	UE_DEPRECATED(5.5, "bAllowHitGroupIndexing is now stored in the ShaderBindingTable.")
-	bool bAllowHitGroupIndexing = true;
+	auto GetEntryShaderIdentifier = [Properties = PipelineProperties.GetReference()](FD3D12RayTracingPipelineCache::FEntry* Entry) -> FD3D12ShaderIdentifier
+	{
+		if (Entry->Identifier.IsValid())
+		{
+			return Entry->Identifier;
+		}
+		else
+		{
+			return GetShaderIdentifier(Properties, Entry->GetPrimaryExportNameChars());
+		}
+	};
 
-	uint32 MaxLocalRootSignatureSize = 0;
-	uint32 MaxHitGroupViewDescriptors = 0;
+	HitGroupShaders.Identifiers.SetNumUninitialized(InitializerHitGroups.Num());
+	for (int32 HitGroupIndex = 0; HitGroupIndex < HitGroupEntries.Num(); ++HitGroupIndex)
+	{
+		HitGroupShaders.Identifiers[HitGroupIndex] = GetEntryShaderIdentifier(HitGroupEntries[HitGroupIndex]);
+	}
 
-	TSet<uint64> PipelineShaderHashes;
+	RayGenShaders.Identifiers.SetNumUninitialized(RayGenShaderEntries.Num());
+	for (int32 ShaderIndex = 0; ShaderIndex < RayGenShaderEntries.Num(); ++ShaderIndex)
+	{
+		RayGenShaders.Identifiers[ShaderIndex] = GetEntryShaderIdentifier(RayGenShaderEntries[ShaderIndex]);
+	}
 
-	uint32 PipelineStackSize = 0;
+	MissShaders.Identifiers.SetNumUninitialized(MissShaderEntries.Num());
+	for (int32 ShaderIndex = 0; ShaderIndex < MissShaderEntries.Num(); ++ShaderIndex)
+	{
+		MissShaders.Identifiers[ShaderIndex] = GetEntryShaderIdentifier(MissShaderEntries[ShaderIndex]);
+	}
+
+	CallableShaders.Identifiers.SetNumUninitialized(CallableShaderEntries.Num());
+	for (int32 ShaderIndex = 0; ShaderIndex < CallableShaderEntries.Num(); ++ShaderIndex)
+	{
+		CallableShaders.Identifiers[ShaderIndex] = GetEntryShaderIdentifier(CallableShaderEntries[ShaderIndex]);
+	}
+
+	PipelineStackSize = PipelineProperties->GetPipelineStackSize();
+
+	TotalCreationTime += FPlatformTime::Cycles64();
+
+	// Report stats for pipelines that take a long time to create
 
 #if !NO_LOGGING
-	struct FShaderStats
+
+	// Gather PSO stats
+	ShaderStats.Reserve(UniqueShaderCollections.Num());
+	for (FD3D12RayTracingPipelineCache::FEntry* Entry : UniqueShaderCollections)
 	{
-		const TCHAR* Name = nullptr;
-		float CompileTimeMS = 0;
-		uint32 StackSize = 0;
-		uint32 ShaderSize = 0;
-	};
-	TArray<FShaderStats> ShaderStats;
-#endif // !NO_LOGGING
-};
+		FShaderStats Stats;
+		Stats.Name = *(Entry->Shader->EntryPoint);
+		Stats.ShaderSize = Entry->Shader->Code.Num();
+		Stats.CompileTimeMS = Entry->CompileTimeMS;
+
+	#if PLATFORM_WINDOWS
+		if (Entry->Shader->GetFrequency() == SF_RayGen)
+		{
+			Stats.StackSize = uint32(PipelineProperties->GetShaderStackSize(*(Entry->ExportNames[0])));
+		}
+	#endif // PLATFORM_WINDOWS
+
+		ShaderStats.Add(Stats);
+	}
+
+	ShaderStats.Sort([](const FShaderStats& A, const FShaderStats& B) { return B.CompileTimeMS < A.CompileTimeMS; });
+
+	const double TotalCreationTimeMS = 1000.0 * FPlatformTime::ToSeconds64(TotalCreationTime);
+	// log a message if the RTPSO creating took a long time (with a higher threshold if this was a background compilation)
+	const double CreationTimeWarningThresholdMS = 10.0;
+	const double BackgroundCreatingTimeWarningThresholdMS = 1000.0;
+	if (TotalCreationTimeMS > (Initializer.bBackgroundCompilation ? CreationTimeWarningThresholdMS : BackgroundCreatingTimeWarningThresholdMS))
+	{
+		const double CompileTimeMS = 1000.0 * FPlatformTime::ToSeconds64(CompileTime);
+		const double LinkTimeMS = 1000.0 * FPlatformTime::ToSeconds64(LinkTime);
+		const uint32 NumUniqueShaders = UniqueShaderCollections.Num();
+		UE_LOG(LogD3D12RHI, Log,
+			TEXT("Creating RTPSO with %d shaders (%d cached, %d new) took %.2f ms. Compile time %.2f ms, link time %.2f ms."),
+			PipelineShaderHashes.Num(), NumCacheHits, NumUniqueShaders - NumCacheHits, (float)TotalCreationTimeMS, (float)CompileTimeMS, (float)LinkTimeMS);
+	}
+
+#endif //!NO_LOGGING
+}
 
 class FD3D12RayTracingShaderBindingTable : public FRHIShaderBindingTable, public FD3D12AdapterChild
 {
@@ -5809,7 +5712,9 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		{
 			RayTracingStateObject = Pipeline->StateObject.GetReference();
 		}
-;
+
+		Pipeline->FrameCounter.Set(CommandContext.GetFrameFenceCounter());
+		
 		CommandContext.RayTracingCommandList()->SetPipelineState1(RayTracingStateObject);
 
 		if (DispatchRaysDescBuffer)

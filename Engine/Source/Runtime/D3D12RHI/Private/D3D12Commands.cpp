@@ -992,6 +992,8 @@ void FD3D12CommandContext::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState
 		}
 	}
 
+	GraphicsPipelineState->FrameCounter.Set(GetFrameFenceCounter());
+
 	StateCache.SetGraphicsPipelineState(GraphicsPipelineState);
 	StateCache.SetStencilRef(StencilRef);
 
@@ -1015,6 +1017,8 @@ void FD3D12CommandContext::RHISetComputePipelineState(FRHIComputePipelineState* 
 
 	StageConstantBuffers[SF_Compute].Reset();
 	bDiscardSharedComputeConstants = true;
+
+	ComputePipelineState->FrameCounter.Set(GetFrameFenceCounter());
 
 	StateCache.SetComputePipelineState(ComputePipelineState);
 

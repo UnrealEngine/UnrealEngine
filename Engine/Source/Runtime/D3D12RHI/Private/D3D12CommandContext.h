@@ -780,6 +780,8 @@ public:
 		return RetrieveTexture(Texture, GetGPUIndex());
 	}
 
+	uint32 GetFrameFenceCounter() const;
+
 	uint32 GetGPUIndex() const { return GPUMask.ToIndex(); }
 
 	virtual void RHISetGPUMask(FRHIGPUMask InGPUMask) final override

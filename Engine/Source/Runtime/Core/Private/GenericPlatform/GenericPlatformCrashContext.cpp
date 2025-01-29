@@ -306,12 +306,15 @@ FAdditionalCrashContextDelegate FGenericCrashContext::AdditionalCrashContextDele
 
 namespace NCached
 {
+	static FCriticalSection CriticalSection;
+	
 	static FSessionContext Session;
 	static FUserSettingsContext UserSettings;
 	static TArray<FString> EnabledPluginsList;
 	static TMap<FString, FString> EngineData;
 	static TMap<FString, FString> GameData;
 	static TOptional<FGPUBreadcrumbCrashData> GPUBreadcrumbs;
+	static TArray<FString> FilePaths;
 
 	template <size_t CharCount, typename CharType>
 	void Set(CharType(&Dest)[CharCount], const CharType* pSrc)
@@ -531,7 +534,7 @@ void FGenericCrashContext::Initialize()
 const TCHAR* CR_PAIR_DELIM = TEXT("\x01");
 const TCHAR* CR_PAIR_EQ = TEXT("\x02");
 
-void FGenericCrashContext::InitializeFromContext(const FSessionContext& Session, const TCHAR* EnabledPluginsStr, const TCHAR* EngineDataStr, const TCHAR* GameDataStr, const FGPUBreadcrumbsSharedContext* GPUBreadcrumbs)
+void FGenericCrashContext::InitializeFromContext(const FSessionContext& Session, const TCHAR* EnabledPluginsStr, const TCHAR* EngineDataStr, const TCHAR* GameDataStr, const TCHAR* FilePathData, const FGPUBreadcrumbsSharedContext* GPUBreadcrumbs)
 {
 	static const TCHAR* TokenDelim[] = { CR_PAIR_DELIM, CR_PAIR_EQ };
 
@@ -578,6 +581,17 @@ void FGenericCrashContext::InitializeFromContext(const FSessionContext& Session,
 			const FString& Key = Tokens[i++];
 			const FString& Value = Tokens[i++];
 			NCached::GameData.Add(Key, Value);
+		}
+	}
+
+	if (FilePathData)
+	{
+		TArray<FString> Tokens;
+		FString(FilePathData).ParseIntoArray(Tokens, TokenDelim, 2, true);
+
+		for (FString& Token : Tokens)
+		{
+			NCached::FilePaths.Add(Token);
 		}
 	}
 
@@ -650,6 +664,14 @@ void FGenericCrashContext::CopySharedCrashContext(FSharedCrashContext& Dst)
 		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_DELIM);
 	}
 	DynamicDataPtr += FCString::Strlen(DynamicDataPtr) + 1;
+
+	Dst.FilePathsOffset = (uint32)(DynamicDataPtr - DynamicDataStart);
+	Dst.FilePathsNum = NCached::FilePaths.Num();
+	for (const FString& FilePath : NCached::FilePaths)
+	{
+		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *FilePath);
+		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_DELIM);
+	}
 
 	#undef CR_DYNAMIC_BUFFER_REMAIN
 
@@ -1541,6 +1563,12 @@ void FGenericCrashContext::AddPlugin(const FString& PluginDesc)
 	NCached::EnabledPluginsList.Add(PluginDesc);
 }
 
+void FGenericCrashContext::AddFile(const FString& AbsoluteSourcePath)
+{
+	FScopeLock Lock(&NCached::CriticalSection);
+	NCached::FilePaths.Add(AbsoluteSourcePath);
+}
+
 FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 {
 	// Copy log
@@ -1718,7 +1746,19 @@ void FGenericCrashContext::CopyPlatformSpecificFiles(const TCHAR* OutputDirector
 		IFileManager::Get().Copy(*CrashConfigDstAbsolute, CrashConfigSrcPath);	// best effort, so don't care about result: couldn't copy -> tough, no config
 	}
 
-	
+	for (const FString& AbsoluteSource : NCached::FilePaths)
+	{
+		if (IFileManager::Get().FileExists(*AbsoluteSource))
+		{
+			const FString AbsoluteDest = FPaths::Combine(OutputDirectory, FPaths::GetCleanFilename(AbsoluteSource));
+
+			// Try to move file, may fail due to any number of reasons
+			if (!IFileManager::Get().Move(*AbsoluteDest, *AbsoluteSource))
+			{
+				UE_LOG(LogCrashContext, Error, TEXT("Error moving crash context file '%s' to '%s'"), *AbsoluteSource, *AbsoluteDest);
+			}
+		}
+	}
 }
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS

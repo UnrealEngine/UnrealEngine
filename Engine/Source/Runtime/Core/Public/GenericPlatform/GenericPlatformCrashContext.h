@@ -273,6 +273,9 @@ struct FSharedCrashContext
 	// Count and offset into dynamic buffer to comma separated key=value data for  game information
 	uint32					GameDataNum;
 	uint32					GameDataOffset;
+	// Count and offset into dynamic buffer to comma separated file list
+	uint32					FilePathsNum;
+	uint32					FilePathsOffset;
 	// Fixed size dynamic buffer
 	TCHAR					DynamicData[CR_MAX_DYNAMIC_BUFFER_CHARS];
 
@@ -457,7 +460,7 @@ public:
 	CORE_API static void Initialize();
 
 	/** Initialized crash context, using a crash context (e.g. shared from another process). */
-	CORE_API static void InitializeFromContext(const FSessionContext& Context, const TCHAR* EnabledPlugins, const TCHAR* EngineData, const TCHAR* GameData, const FGPUBreadcrumbsSharedContext* GPUBreadcrumbs);
+	CORE_API static void InitializeFromContext(const FSessionContext& Context, const TCHAR* EnabledPlugins, const TCHAR* EngineData, const TCHAR* GameData, const TCHAR* FilePathData, const FGPUBreadcrumbsSharedContext* GPUBreadcrumbs);
 
 	/** Get the current cached session context */
 	CORE_API static const FSessionContext& GetCachedSessionContext();
@@ -631,6 +634,9 @@ public:
 
 	/** Adds a plugin descriptor string to the enabled plugins list in the crash context */
 	CORE_API static void AddPlugin(const FString& PluginDesc);
+
+	/** Adds a file to bundle with the crash report */
+	CORE_API static void AddFile(const FString& AbsoluteSourcePath);
 
 	/** Flushes the logs. In the case of in memory logs is used on this configuration, dumps them to file. Returns the name of the file */
 	CORE_API static FString DumpLog(const FString& CrashFolderAbsolute);

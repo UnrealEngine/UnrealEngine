@@ -22,6 +22,111 @@ struct ID3D12RayTracingGeometryUpdateListener
 	virtual void HitGroupParametersUpdated(FD3D12RayTracingGeometry* InGeometry) = 0;
 };
 
+struct FD3D12ShaderIdentifier
+{
+	uint64 Data[4] = {~0ull, ~0ull, ~0ull, ~0ull};
+
+	// No shader is executed if a shader binding table record with null identifier is encountered.
+	static const FD3D12ShaderIdentifier Null;
+
+	bool operator == (const FD3D12ShaderIdentifier& Other) const
+	{
+		return Data[0] == Other.Data[0]
+			&& Data[1] == Other.Data[1]
+			&& Data[2] == Other.Data[2]
+			&& Data[3] == Other.Data[3];
+	}
+
+	bool operator != (const FD3D12ShaderIdentifier& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	bool IsValid() const
+	{
+		return *this != FD3D12ShaderIdentifier();
+	}
+
+	void SetData(const void* InData)
+	{
+		FMemory::Memcpy(Data, InData, sizeof(Data));
+	}
+};
+
+struct FD3D12RayTracingShaderLibrary
+{
+	void Reserve(uint32 NumShaders)
+	{
+		Shaders.Reserve(NumShaders);
+		Identifiers.Reserve(NumShaders);
+	}
+
+	int32 Find(FSHAHash Hash) const
+	{
+		for (int32 Index = 0; Index < Shaders.Num(); ++Index)
+		{
+			if (Hash == Shaders[Index]->GetHash())
+			{
+				return Index;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
+	TArray<TRefCountPtr<FD3D12RayTracingShader>> Shaders;
+	TArray<FD3D12ShaderIdentifier> Identifiers;
+};
+
+class FD3D12RayTracingPipelineState : public FRHIRayTracingPipelineState
+{
+public:
+	UE_NONCOPYABLE(FD3D12RayTracingPipelineState)
+
+	FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer);
+
+	FD3D12Device* Device;
+	
+	FD3D12RayTracingShaderLibrary RayGenShaders;
+	FD3D12RayTracingShaderLibrary MissShaders;
+	FD3D12RayTracingShaderLibrary HitGroupShaders;
+	FD3D12RayTracingShaderLibrary CallableShaders;
+
+	ID3D12RootSignature* GlobalRootSignature = nullptr;
+
+	TRefCountPtr<ID3D12StateObject> StateObject;
+	TRefCountPtr<ID3D12StateObjectProperties> PipelineProperties;
+
+	// Maps raygen shader index to a specialized state object (may be -1 if no specialization is used for a shader)
+	TArray<int32> SpecializationIndices;
+
+	// State objects with raygen shaders grouped by occupancy
+	TArray<TRefCountPtr<ID3D12StateObject>> SpecializedStateObjects;
+
+	UE_DEPRECATED(5.5, "bAllowHitGroupIndexing is now stored in the ShaderBindingTable.")
+	bool bAllowHitGroupIndexing = true;
+
+	uint32 MaxLocalRootSignatureSize = 0;
+	uint32 MaxHitGroupViewDescriptors = 0;
+
+	TSet<uint64> PipelineShaderHashes;
+
+	uint32 PipelineStackSize = 0;
+
+#if !NO_LOGGING
+	struct FShaderStats
+	{
+		const TCHAR* Name = nullptr;
+		float CompileTimeMS = 0;
+		uint32 StackSize = 0;
+		uint32 ShaderSize = 0;
+	};
+	TArray<FShaderStats> ShaderStats;
+#endif // !NO_LOGGING
+
+	D3D12ResourceFrameCounter FrameCounter;
+};
+
 class FD3D12RayTracingGeometry : public FRHIRayTracingGeometry, public FD3D12AdapterChild, public FD3D12ShaderResourceRenameListener, public FNoncopyable
 {
 public:

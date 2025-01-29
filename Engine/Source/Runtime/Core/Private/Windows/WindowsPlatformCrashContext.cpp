@@ -201,8 +201,6 @@ struct FAssertInfo
 	}
 };
 
-static constexpr TCHAR const NvAftermathDumpExtension[] = TEXT(".nv-gpudmp");
-
 namespace UE::Core::Private
 {
 	static TAutoConsoleVariable<bool> CVarForceCrashReportDialogOff(
@@ -379,37 +377,6 @@ void FWindowsPlatformCrashContext::CopyPlatformSpecificFiles(const TCHAR* Output
 		FString CrashVideoFilename = FPaths::GetCleanFilename(CrashVideoPath);
 		const FString CrashVideoDstAbsolute = FPaths::Combine(OutputDirectory, *CrashVideoFilename);
 		static_cast<void>(IFileManager::Get().Copy(*CrashVideoDstAbsolute, *CrashVideoPath));	// best effort, so don't care about result: couldn't copy -> tough, no video
-	}
-
-	// Find the newest GPU crash dump file
-	// Best effort, so don't care about result: couldn't copy -> tough, no GPU crash dump
-	TArray<FString> GPUDumpFiles;
-	IFileManager::Get().FindFiles(GPUDumpFiles, *FPaths::ProjectLogDir(), NvAftermathDumpExtension);
-	for (FString& GPUDumpFilename : GPUDumpFiles)
-	{
-		GPUDumpFilename = FPaths::Combine(*FPaths::ProjectLogDir(), *GPUDumpFilename);
-	}
-
-	if (GPUDumpFiles.Num())
-	{
-		GPUDumpFiles.Sort([](FString LHS, FString RHS)
-		{
-			double LHSAge = IFileManager::Get().GetFileAgeSeconds(*LHS);
-			double RHSAge = IFileManager::Get().GetFileAgeSeconds(*RHS);
-
-			return LHSAge < RHSAge;
-		});
-		FString SelectedGPUCrashDump = GPUDumpFiles[0];
-
-		if (IFileManager::Get().FileExists(*SelectedGPUCrashDump))
-		{
-			FString GPUMiniDumpFilename = FPaths::GetCleanFilename(SelectedGPUCrashDump);
-			const FString GPUMiniDumpDstAbsolute = FPaths::Combine(OutputDirectory, *GPUMiniDumpFilename);
-			if (!IFileManager::Get().Move(*GPUMiniDumpDstAbsolute, *SelectedGPUCrashDump))
-			{
-				UE_LOG(LogWindows, Error, TEXT("Error moving GPU crash dump file %s to output crash directory"), *GPUMiniDumpFilename);
-			}
-		}
 	}
 
 	CopyOptionalAttachments(OutputDirectory);

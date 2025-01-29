@@ -22,6 +22,7 @@ static FAutoConsoleVariableRef CVarShaderBundleSkipDispatch(
 );
 
 FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device, const FWorkGraphPipelineStateInitializer& Initializer)
+	: Device(Device)
 {
 #if D3D12_RHI_WORKGRAPHS
 	
@@ -292,6 +293,16 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 	BackingMemoryAddressRange.StartAddress = BackingMemoryBufferResource->GetGPUVirtualAddress();
 	BackingMemoryAddressRange.SizeInBytes = MemoryRequirements.MaxSizeInBytes;
 
+#if NV_AFTERMATH
+	if (UE::RHICore::Nvidia::Aftermath::IsShaderRegistrationEnabled())
+	{
+		// Copy shader table for late association
+		for (FRHIWorkGraphShader* Shader : Initializer.GetShaderTable())
+		{
+			Shaders.Add(TRefCountPtr<FRHIShader>(Shader));
+		}
+	}
+#endif // NV_AFTERMATH
 #endif // D3D12_RHI_WORKGRAPHS
 }
 
@@ -1388,6 +1399,8 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	SetProgramDesc.WorkGraph.BackingMemory = Pipeline->BackingMemoryAddressRange;
 	SetProgramDesc.WorkGraph.NodeLocalRootArgumentsTable = NodeLocalRootArgumentsTable;
 	GraphicsCommandList10()->SetProgram(&SetProgramDesc);
+
+	Pipeline->FrameCounter.Set(GetFrameFenceCounter());
 
 	const uint32 RecordCount = Dispatches.Num();
 	FDispatchShaderBundleWorkGraph::FEntryNodeRecord InputRecord = FDispatchShaderBundleWorkGraph::MakeInputRecord(RecordCount, ShaderBundle->ArgOffset, ShaderBundle->ArgStride, RecordArgBufferBindlessHandle);

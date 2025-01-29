@@ -495,6 +495,11 @@ void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 	OutPayloads.Append(MoveTemp(Payloads));
 }
 
+uint32 FD3D12CommandContext::GetFrameFenceCounter() const
+{
+	return GetParentDevice()->GetParentAdapter()->GetFrameFence().GetNextFenceToSignal();
+}
+
 void FD3D12CommandContext::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING

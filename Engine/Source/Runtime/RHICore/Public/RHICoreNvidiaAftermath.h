@@ -19,8 +19,10 @@
 	namespace UE::RHICore::Nvidia::Aftermath
 	{
 		typedef TUniqueFunction<void(const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize)> FResolveMarkerFunc;
-
+		typedef TUniqueFunction<void()> FAssociateShadersFunc;
+		
 		RHICORE_API bool IsEnabled();
+		RHICORE_API bool IsShaderRegistrationEnabled();
 		RHICORE_API bool AreMarkersEnabled();
 
 		//
@@ -30,10 +32,31 @@
 		RHICORE_API void InitializeBeforeDeviceCreation(FResolveMarkerFunc ResolveMarkerFunc = {});
 
 		//
+		// Called by the crash handler to associate shaders after a GPU fault
+		//
+		RHICORE_API void SetLateShaderAssociateCallback(FAssociateShadersFunc ShaderAssociateFunc = {});
+
+		//
 		// Called by platform RHIs after device creation.
 		// InitCallback should return an Aftermath result value.
 		//
 		RHICORE_API bool InitializeDevice(TFunctionRef<uint32(uint32 AftermathFeatureFlags)> InitCallback);
+
+		using FShaderHash = uint64;
+		
+		static constexpr FShaderHash InvalidShaderHash = UINT64_MAX;
+
+		//
+		// Register a new shader binary with Aftermath, must be valid.
+		// Returns the internal shader hash, must be deregistered with DeregisterShaderBinary
+		//
+		RHICORE_API FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize);
+
+		//
+		// Deregister a shader binary from its hash. Will not release it immediately,
+		// but instead enqueue it for later eviction once the GPU work is done.
+		//
+		RHICORE_API void DeregisterShaderBinary(FShaderHash Hash);
 
 		struct FCrashResult
 		{

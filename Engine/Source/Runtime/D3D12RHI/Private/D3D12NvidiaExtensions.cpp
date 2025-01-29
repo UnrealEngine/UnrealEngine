@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "D3D12NvidiaExtensions.h"
+#include "D3D12PipelineState.h"
+#include "D3D12RayTracing.h"
+#include "D3D12WorkGraph.h"
 #include "D3D12RHICommon.h"
+#include "PipelineStateCache.h"
+#include "Async/ParallelFor.h"
 
 #if NV_AFTERMATH
 
@@ -19,6 +24,20 @@ THIRD_PARTY_INCLUDES_END
 	#include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
+static TAutoConsoleVariable<float> CVarAftermathLateShaderAssociationsTimeLimit(
+	TEXT("r.GPUCrashDebugging.Aftermath.D3D12.LateShaderAssociations.TimeLimit"),
+	7.5f,
+	TEXT("Time limit (s) before the late associations are stopped\n"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<int32> CVarAftermathLateShaderAssociationFrameLimit(
+	TEXT("r.GPUCrashDebugging.Aftermath.D3D12.LateShaderAssociations.FrameLimit"),
+	10,
+	TEXT("Max last since used number of frames to consider when collecting pipelines\n"),
+	ECVF_Default
+);
+
 namespace UE::RHICore::Nvidia::Aftermath::D3D12
 {
 	void InitializeDevice(ID3D12Device* RootDevice)
@@ -27,6 +46,191 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		{
 			return GFSDK_Aftermath_DX12_Initialize(GFSDK_Aftermath_Version_API, Flags, RootDevice);
 		});
+	}
+
+	template<typename T>
+	void RegisterShader(T* Value)
+	{
+		RegisterShaderBinary(Value->Code.GetData(), Value->Code.Num());
+	}
+	
+	template<typename T>
+	void ConditionallyAddShader(T* Value, TArray<FRHIShader*>& Shaders, TSet<FRHIShader*>& ShaderSet)
+	{
+		if (Value && !ShaderSet.Contains(Value))
+		{
+			Shaders.Add(Value);
+			ShaderSet.Add(Value);
+		}
+	}
+
+	bool IsPipelineUnused(FD3D12Adapter* Adapter, const D3D12ResourceFrameCounter& Counter, uint32_t Threshold)
+	{
+		const uint32 AdapterFrameIndex = Adapter->GetFrameFence().GetNextFenceToSignal();
+		const uint32 PipelineFrameIndex = Counter.Get();
+
+		// Check in case that it's ahead of the adapter, just in case it entered a strange state
+		return (PipelineFrameIndex <= AdapterFrameIndex) && (AdapterFrameIndex - PipelineFrameIndex) > Threshold;
+	}
+
+	void CreateShaderAssociations()
+	{
+		float TimeLimit = CVarAftermathLateShaderAssociationsTimeLimit->GetFloat();
+		
+		uint64 CycleStart = FPlatformTime::Cycles64();
+
+		uint32 FrameThreshold = CVarAftermathLateShaderAssociationFrameLimit->GetInt();
+
+		UE_LOG(LogD3D12RHI, Log, TEXT("Starting late shader associations..."));
+
+		TArray<FRHIShader*> Shaders;
+		TSet<FRHIShader*>   ShaderSet;
+
+		uint32_t IgnoredPipelines = 0;
+
+		TArray<TRefCountPtr<FRHIResource>> PipelineResources;
+		PipelineStateCache::GetPipelineStates(PipelineResources);
+
+		// Deduplicate shaders, Aftermath hashes are not local to the parent pipeline
+		for (FRHIResource* Resource : PipelineResources)
+		{
+			switch (Resource->GetType())
+			{
+				default:
+					checkNoEntry();
+				case RRT_GraphicsPipelineState:
+				{
+					auto* Pipeline = static_cast<FD3D12GraphicsPipelineState*>(Resource);
+						
+					if (IsPipelineUnused(Pipeline->PipelineState->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					{
+						IgnoredPipelines++;
+						continue;
+					}
+						
+					ConditionallyAddShader(static_cast<FD3D12VertexShader*>(Pipeline->PipelineStateInitializer.BoundShaderState.GetVertexShader()), Shaders, ShaderSet);
+					ConditionallyAddShader(static_cast<FD3D12GeometryShader*>(Pipeline->PipelineStateInitializer.BoundShaderState.GetGeometryShader()), Shaders, ShaderSet);
+					ConditionallyAddShader(static_cast<FD3D12AmplificationShader*>(Pipeline->PipelineStateInitializer.BoundShaderState.GetAmplificationShader()), Shaders, ShaderSet);
+					ConditionallyAddShader(static_cast<FD3D12MeshShader*>(Pipeline->PipelineStateInitializer.BoundShaderState.GetMeshShader()), Shaders, ShaderSet);
+					ConditionallyAddShader(static_cast<FD3D12PixelShader*>(Pipeline->PipelineStateInitializer.BoundShaderState.GetPixelShader()), Shaders, ShaderSet);
+					break;
+				}
+				case RRT_ComputePipelineState:
+				{
+					auto* Pipeline = static_cast<FD3D12ComputePipelineState*>(Resource);
+					
+					if (IsPipelineUnused(Pipeline->PipelineState->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					{
+						IgnoredPipelines++;
+						continue;
+					}
+						
+					ConditionallyAddShader(static_cast<FD3D12ComputeShader*>(Pipeline->GetComputeShader()), Shaders, ShaderSet);
+					break;
+				}
+				case RRT_RayTracingPipelineState:
+				{
+					auto* Pipeline = static_cast<FD3D12RayTracingPipelineState*>(Resource);
+						
+					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					{
+						IgnoredPipelines++;
+						continue;
+					}
+						
+					for (const TRefCountPtr<FD3D12RayTracingShader>& Shader : Pipeline->RayGenShaders.Shaders)
+					{
+						ConditionallyAddShader(Shader.GetReference(), Shaders, ShaderSet);
+					}
+					for (const TRefCountPtr<FD3D12RayTracingShader>& Shader : Pipeline->CallableShaders.Shaders)
+					{
+						ConditionallyAddShader(Shader.GetReference(), Shaders, ShaderSet);
+					}
+					for (const TRefCountPtr<FD3D12RayTracingShader>& Shader : Pipeline->HitGroupShaders.Shaders)
+					{
+						ConditionallyAddShader(Shader.GetReference(), Shaders, ShaderSet);
+					}
+					for (const TRefCountPtr<FD3D12RayTracingShader>& Shader : Pipeline->MissShaders.Shaders)
+					{
+						ConditionallyAddShader(Shader.GetReference(), Shaders, ShaderSet);
+					}
+					break;
+				}
+				case RRT_WorkGraphPipelineState:
+				{
+					auto* Pipeline = static_cast<FD3D12WorkGraphPipelineState*>(Resource);
+						
+					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					{
+						IgnoredPipelines++;
+						continue;
+					}
+						
+					for (FRHIShader* Shader : Pipeline->Shaders)
+					{
+						auto* ShaderTyped = static_cast<FD3D12RayTracingShader*>(Shader);
+						ConditionallyAddShader(ShaderTyped, Shaders, ShaderSet);
+					}
+					break;
+				}
+			}
+		}
+
+		UE_LOG(LogD3D12RHI, Log, TEXT("Late shader associations ignored %u pipelines based on frame fences"), IgnoredPipelines);
+
+		// Parallelize as much as possible to avoid timeouts
+		ParallelFor(Shaders.Num(), [CycleStart, TimeLimit, &Shaders](int32 Index)
+		{
+			// Aftermath handling is time constrained, if we hit the limit just stop
+			float Elapsed = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CycleStart);
+			if (Elapsed >= TimeLimit)
+			{
+				UE_CALL_ONCE([Elapsed]
+				{
+					UE_LOG(LogD3D12RHI, Warning, TEXT("Late shader associations timed out at %f.5ms"), Elapsed);
+				});
+				return;
+			}
+
+			FRHIShader* Shader = Shaders[Index];
+			switch (Shader->GetFrequency())
+			{
+				default:
+					checkNoEntry();
+					break;
+				case SF_Vertex:
+					RegisterShader(static_cast<FD3D12VertexShader*>(Shader));
+					break;
+				case SF_Amplification:
+					RegisterShader(static_cast<FD3D12AmplificationShader*>(Shader));
+					break;
+				case SF_Mesh:
+					RegisterShader(static_cast<FD3D12MeshShader*>(Shader));
+					break;
+				case SF_Geometry:
+					RegisterShader(static_cast<FD3D12GeometryShader*>(Shader));
+					break;
+				case SF_Pixel:
+					RegisterShader(static_cast<FD3D12PixelShader*>(Shader));
+					break;
+				case SF_Compute:
+					RegisterShader(static_cast<FD3D12ComputeShader*>(Shader));
+					break;
+				case SF_RayGen:
+				case SF_RayCallable:
+				case SF_RayHitGroup:
+				case SF_RayMiss:
+					RegisterShader(static_cast<FD3D12RayTracingShader*>(Shader));
+					break;
+				case SF_WorkGraphRoot:
+				case SF_WorkGraphComputeNode:
+					RegisterShader(static_cast<FD3D12WorkGraphShader*>(Shader));
+					break;
+			}
+		});
+		
+		double TimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CycleStart);
+		UE_LOG(LogD3D12RHI, Log, TEXT("Created late shader associations, took %f.5ms"), TimeMS);
 	}
 
 	FCommandList RegisterCommandList(ID3D12CommandList* D3DCommandList)

@@ -1374,6 +1374,8 @@ public:
 		FScopeVerifyIncrement S(VerifyMutex);
 #endif
 
+		FRWScopeLock InterruptGuard(InterruptLock, SLT_ReadOnly);
+
 		// Select the maps to use.
 		FPipelineStateCacheType* LocalCurrentMap = CurrentMap;
 		FPipelineStateCacheType* LocalBackfillMap = BackfillMap;
@@ -1423,6 +1425,9 @@ public:
 #if PIPELINESTATECACHE_VERIFYTHREADSAFE
 		FScopeVerifyIncrement S(VerifyMutex);
 #endif
+
+		FRWScopeLock InterruptGuard(InterruptLock, SLT_ReadOnly);
+		
 		// everything is added to the local cache then at end of frame we consolidate them all
 		TMap<TMyKey, TMyValue>& LocalCache = GetLocalCache();
 
@@ -1432,10 +1437,47 @@ public:
 		return true;
 	}
 
+	void GetResources(TArray<TRefCountPtr<FRHIResource>>& OutResources, bool bConsolidateWithInterrupt = true)
+	{
+		FRWScopeLock InterruptGuard(InterruptLock, SLT_Write);
+		
+		if (bConsolidateWithInterrupt)
+		{
+			// Wait for any in-flight consolidation
+			WaitAndFinishAsyncCacheConsolidation();
+
+			bIsInterrupt = true;
+			
+			// Kick off a new one
+			FlushResources(false);
+			WaitAndFinishAsyncCacheConsolidation();
+
+			bIsInterrupt = false;
+		}
+		
+		for (auto&& [Desc, State] : *CurrentMap)
+		{
+			OutResources.Add(TRefCountPtr<FRHIResource>(State->RHIPipeline));
+		} 
+	}
+
 	// Call from the Render Thread
 	void FlushResources(bool bInDiscardAndSwap)
 	{
 		SCOPED_NAMED_EVENT(ConsolidateThreadedCaches, FColor::Turquoise);
+
+		if (!bIsInterrupt)
+		{
+			InterruptLock.ReadLock();
+		}
+		
+		ON_SCOPE_EXIT
+		{
+			if (!bIsInterrupt)
+			{
+				InterruptLock.ReadUnlock();
+			}
+		};
 
 		bPendingDiscardAndSwap |= bInDiscardAndSwap;
 
@@ -1545,6 +1587,18 @@ public:
 	}
 
 private:
+	void WaitAndFinishAsyncCacheConsolidation()
+	{
+		if (!RHICompletionEvent)
+		{
+			return;
+		}
+		
+		RHICompletionEvent->Wait();
+		RHICompletionEvent = nullptr;
+		
+		FinishAsyncCacheConsolidation();
+	}
 
 	void WaitTasksComplete(FPipelineStateCacheType* PipelineStateCache)
 	{
@@ -1640,8 +1694,13 @@ private:
 		RHICompletionEvent = FGraphEvent::CreateGraphEvent();
 		RHICompletionEvent->SetDebugName(TEXT("AsyncCacheConsolidation"));
 
-		// Add the completion of the RHI cache consolidation as a prerequisite for the next RHI dispatch.
-		GRHICommandList.AddNextDispatchPrerequisite(RHICompletionEvent);
+		FGraphEventArray Prerequisites;
+		if (!bIsInterrupt)
+		{
+			// Add the completion of the RHI cache consolidation as a prerequisite for the next RHI dispatch.
+			GRHICommandList.AddNextDispatchPrerequisite(RHICompletionEvent);
+			Prerequisites.Add(GRHICommandList.GetCompletionEvent());
+		}
 
 		// Flush Render Thread local caches and consolidate them into a single map.
 		ConsolidatePipelineStates(NewRenderThreadPipelineStates, RenderThreadsPipelineStateCache);
@@ -1658,7 +1717,7 @@ private:
 				RHIAsyncCacheConsolidation();
 			},
 			TStatId(),
-			GRHICommandList.GetCompletionEvent(),
+			&Prerequisites,
 			ENamedThreads::AnyHiPriThreadHiPriTask);
 	}
 
@@ -1927,6 +1986,13 @@ private:
 	TArray<FPipelineStateCacheType*> AllThreadsPipelineStateCache;
 	TArray<FPipelineStateCacheType*> RenderThreadsPipelineStateCache;
 	TArray<FPipelineStateCacheType*> RHIThreadsPipelineStateCache;
+
+	/** Is an interrupt in progress? */
+	volatile bool bIsInterrupt = false;
+
+	/** While the pipeline cache activities are thread safe and mostly lock-free,
+	 *  we may need to interrupt/lock the work to properly consolidate the pending caches. */
+	FRWLock InterruptLock;
 
 	FGraphEventRef RHICompletionEvent;
 
@@ -2657,6 +2723,27 @@ public:
 		Result->AddHit();
 
 		return Result;
+	}
+
+	void GetResources(TArray<TRefCountPtr<FRHIResource>>& OutResources)
+	{
+		FScopeLock ScopeLock(&CriticalSection);
+
+		for (auto&& [Desc, State] : FullPipelines)
+		{
+			if (State)
+			{
+				OutResources.Add(TRefCountPtr<FRHIResource>(State->RHIPipeline));
+			}
+		}
+		
+		for (auto&& [Desc, State] : PartialPipelines)
+		{
+			if (State)
+			{
+				OutResources.Add(TRefCountPtr<FRHIResource>(State->RHIPipeline));
+			}
+		}
 	}
 
 	void Shutdown()
@@ -4347,4 +4434,14 @@ FRHIVertexDeclaration*	PipelineStateCache::GetOrCreateVertexDeclaration(const FV
 	NewDeclaration->AddRef();
 	GVertexDeclarationCache.Add(Key, NewDeclaration);
 	return NewDeclaration;
+}
+
+void PipelineStateCache::GetPipelineStates(TArray<TRefCountPtr<FRHIResource>>& Out, bool bConsolidateCaches)
+{
+	GComputePipelineCache.GetResources(Out, bConsolidateCaches);
+	GGraphicsPipelineCache.GetResources(Out, bConsolidateCaches);
+	GWorkGraphPipelineCache.GetResources(Out, bConsolidateCaches);
+#if RHI_RAYTRACING
+	GRayTracingPipelineCache.GetResources(Out);
+#endif // RHI_RAYTRACING
 }

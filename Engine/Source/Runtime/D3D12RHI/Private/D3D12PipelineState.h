@@ -363,6 +363,22 @@ protected:
 	uint64 ContextSortKey = 0;
 };
 
+struct D3D12ResourceFrameCounter
+{
+	void Set(uint32_t Frame) const
+	{
+		LastUsedFrame.store(Frame, std::memory_order::relaxed);
+	}
+	
+	uint32 Get() const
+	{
+		return LastUsedFrame.load(std::memory_order::relaxed);
+	}
+
+	// Note that the frame counter may be updated from any number of threads, and is not entirely synchronized
+	mutable std::atomic<uint32> LastUsedFrame{0};
+};
+
 struct FD3D12PipelineStateCommonData
 {
 	FD3D12PipelineStateCommonData(const FD3D12RootSignature* InRootSignature, FD3D12PipelineState* InPipelineState);
@@ -370,6 +386,8 @@ struct FD3D12PipelineStateCommonData
 	const FD3D12RootSignature* const RootSignature;
 
 	FD3D12PipelineState* PipelineState;
+
+	D3D12ResourceFrameCounter FrameCounter;
 };
 
 struct FD3D12GraphicsPipelineState : public FRHIGraphicsPipelineState, FD3D12PipelineStateCommonData

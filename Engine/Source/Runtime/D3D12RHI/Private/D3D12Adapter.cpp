@@ -396,8 +396,9 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 	if (IsRHIDeviceNVIDIA())
 	{
 		UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation();
+		UE::RHICore::Nvidia::Aftermath::SetLateShaderAssociateCallback(UE::RHICore::Nvidia::Aftermath::D3D12::CreateShaderAssociations);
 	}
-#endif
+#endif // NV_AFTERMATH
 
 	// Setup DRED if requested
 	bool bDRED = false;
