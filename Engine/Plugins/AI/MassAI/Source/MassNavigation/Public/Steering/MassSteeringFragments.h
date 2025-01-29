@@ -69,11 +69,14 @@ struct FMassStandingSteeringParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA 	
 	/** Steering reaction time in seconds. */
-	UPROPERTY(EditAnywhere, Category = "Standing", meta = (ClampMin = "0.05", ForceUnits="s"))
+	UE_DEPRECATED(5.6, "Unused")
+	UPROPERTY()
 	float ReactionTime = 0.3f;
+#endif	
 
-	/** How much the target should deviate from the ghost location before update */
+	/** How much the ghost should deviate from the target before updating the target. */
 	UPROPERTY(EditAnywhere, Category = "Standing", meta = (ClampMin = "0.05", ForceUnits="cm"))
 	float TargetMoveThreshold = 15.0f;
 	
@@ -95,6 +98,7 @@ struct FMassStandingSteeringParameters : public FMassConstSharedFragment
 	UPROPERTY(EditAnywhere, Category = "Standing")
 	float TargetSelectionCooldownVariance = 0.5f;
 
+	/** How much the target should deviate from the current location before updating the force on the agent. */
 	UPROPERTY(EditAnywhere, Category = "Standing", meta = (ForceUnits="cm"))
 	float DeadZoneRadius = 15.0f;
 };

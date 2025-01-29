@@ -176,6 +176,10 @@ namespace UE::MassAvoidance
 	static const FColor ObstacleAvoidForceColor = FColor::Magenta;
 	static const FColor ObstacleAvoidFuturHitPosColor = FColor::Magenta;
 	static constexpr FColor ObstacleSeparationForceColor = FColor(255, 66, 66);	// Bright red
+
+	// Ghost colors
+	static const FColor GhostColor = FColor::Silver;
+	static const FColor GhostSteeringForceColor = FColor::Silver;
 	
 	static const FVector DebugAgentHeightOffset = FVector(0., 0., 185.);
 	static const FVector DebugLowCylinderOffset = FVector(0., 0., 20.);
@@ -1123,6 +1127,18 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 			ClosestObstacles.Sort([](const FSortedObstacle& A, const FSortedObstacle& B) { return A.DistSq < B.DistSq; });
 
 			const FVector::FReal GhostRadius = AgentRadius * StandingParams.GhostSeparationRadiusScale;
+
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT			
+			const UE::MassAvoidance::FDebugContext AgentDebugContext(this, LogAvoidanceAgents, World, Entity);
+
+			// Draw entity
+			UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, AgentLocation, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset,
+				AgentRadius, UE::MassAvoidance::CurrentAgentColor);
+
+			// Draw ghost
+			UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, Ghost.Location, Ghost.Location + UE::MassAvoidance::DebugAgentHeightOffset,
+				AgentRadius, UE::MassAvoidance::GhostColor);
+#endif // WITH_MASSGAMEPLAY_DEBUG
 			
 			// Compute forces
 			constexpr int32 MaxCloseObstacleTreated = 6;
@@ -1135,6 +1151,12 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 				const FVector::FReal OtherRadius = OtherEntityView.GetFragmentData<FAgentRadiusFragment>().Radius;
 				const FVector::FReal TotalRadius = GhostRadius + OtherRadius;
 
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+				// Draw other agent
+				UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, OtherAgent.Location, OtherAgent.Location + UE::MassAvoidance::DebugAgentHeightOffset,
+					OtherRadius, UE::MassAvoidance::AgentsColor);
+#endif // WITH_MASSGAMEPLAY_DEBUG
+				
 				// @todo: this is heavy fragment to access, see if we could handle this differently.
 				const FMassMoveTargetFragment* OtherMoveTarget = OtherEntityView.GetFragmentDataPtr<FMassMoveTargetFragment>();
 				const FMassGhostLocationFragment* OtherGhost = OtherEntityView.GetFragmentDataPtr<FMassGhostLocationFragment>();
@@ -1163,6 +1185,14 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 					const FVector SeparationForce = ConNorm * SeparationStiffness * SeparationMag;
 
 					GhostSteeringForce += SeparationForce;
+
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT					
+					// Draw agent avoid force
+					UE::MassAvoidance::DebugDrawForce(AgentDebugContext,
+						Ghost.Location + UE::MassAvoidance::DebugAgentHeightOffset,
+						Ghost.Location + UE::MassAvoidance::DebugAgentHeightOffset + SeparationForce,
+						UE::MassAvoidance::AgentAvoidForceColor);
+#endif // WITH_MASSGAMEPLAY_DEBUG
 				}
 				else
 				{
@@ -1187,11 +1217,28 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 					const FVector SeparationForce = ConNorm * MovingSeparationStiffness * SeparationMag;
 
 					GhostSteeringForce += SeparationForce;
+
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+					// Draw agent avoid force
+					UE::MassAvoidance::DebugDrawForce(AgentDebugContext,
+						OtherBasePosition + UE::MassAvoidance::DebugAgentHeightOffset,
+						OtherBasePosition + UE::MassAvoidance::DebugAgentHeightOffset + SeparationForce,
+						UE::MassAvoidance::AgentAvoidForceColor);
+#endif // WITH_MASSGAMEPLAY_DEBUG
 				}
 			}
 
 			GhostSteeringForce.Z = 0.;
 			GhostSteeringForce = UE::MassNavigation::ClampVector(GhostSteeringForce, StandingParams.GhostMaxAcceleration); // Assume unit mass
+
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+			// Draw total steering force
+			UE::MassAvoidance::DebugDrawSummedForce(AgentDebugContext,
+				AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset,
+				AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + GhostSteeringForce,
+				UE::MassAvoidance::GhostSteeringForceColor);
+#endif // WITH_MASSGAMEPLAY_DEBUG
+			
 			Ghost.Velocity += GhostSteeringForce * DeltaTime;
 			Ghost.Velocity.Z = 0.;
 			

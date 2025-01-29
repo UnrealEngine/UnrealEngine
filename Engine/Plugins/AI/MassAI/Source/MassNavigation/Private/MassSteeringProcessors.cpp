@@ -4,12 +4,14 @@
 #include "MassCommonUtils.h"
 #include "MassCommandBuffer.h"
 #include "MassCommonFragments.h"
+#include "MassDebugger.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
 #include "Steering/MassSteeringFragments.h"
 #include "Math/UnrealMathUtility.h"
 #include "MassSimulationLOD.h"
+#include "MassNavigationDebug.h"
 
 #define UNSAFE_FOR_MT 0
 #define MOVEMENT_DEBUGDRAW 0	// Set to 1 to see heading debugdraw
@@ -255,6 +257,15 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				const FVector::FReal Distance = Delta.Size();
 				if (Distance > StandingSteeringParams.DeadZoneRadius)
 				{
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+					FColor EntityColor = FColor::White;
+					const bool bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
+					if (bDisplayDebug)
+					{
+						UE_VLOG_UELOG(this, LogMassNavigation, Verbose, TEXT("Standing steering: out of deadzone (Distance: %.2f)"), Distance);
+					}
+#endif
+					
 					SteerDirection = Delta / Distance;
 					if (StandingSteering.bEnteredFromMoveAction)
 					{
@@ -312,12 +323,15 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				UE_VLOG_CIRCLE_THICK(this, LogMassNavigation, Log, MoveTargetCenter, FVector::UpVector, 5.f, EntityColor, /*Thickness*/2,
 					TEXT("MoveTarget\ngoal: %s"), *UEnum::GetDisplayValueAsText(MoveTarget.IntentAtGoal).ToString());
 
+				// Display ghost location
+				UE_VLOG_CIRCLE_THICK(this, LogMassNavigation, Log, Ghost.Location, FVector::UpVector, 5.f, FColor::Silver, /*Thickness*/2, TEXT("Ghost"));
+
 				// Display MoveTarget orientation
 				UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Log, MoveTargetCenter, MoveTargetCenter + MoveTarget.Forward * 100, EntityColor, /*Thickness*/1,
 					TEXT("MoveTarget\nforward"));
 
 				// Display MoveTarget - current location relation
-				if (FVector::Dist2D(CurrentLocation, MoveTarget.Center) > LookAheadDistance * 1.5f)
+				if (MoveTarget.DesiredSpeed.Get() > 0.f && FVector::Dist2D(CurrentLocation, MoveTarget.Center) > LookAheadDistance * 1.5f)
 				{
 					UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Log, MoveTargetCenter, CurrentLocation + ZOffset, FColor::Red, /*Thickness*/1, TEXT("LOST"));
 				}
