@@ -6,7 +6,7 @@ namespace UE::Sequencer
 {
 	TAutoConsoleVariable<bool> CVarEnableRelevantThumbnails(
 		TEXT("Sequencer.EnableRelevantThumbnails"),
-		false,
+		true,
 		TEXT("If enabled, upon saving a sequence, tries to find a suitable frame, scrubs to it, renders a thumbnail, and saves it as thumbnail.")
 	);
 }
