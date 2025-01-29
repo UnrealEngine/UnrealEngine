@@ -631,9 +631,9 @@ bool WebRemoteControlInternalUtils::IsRequestContentType(const FHttpServerReques
 {
 	if (const TArray<FString>* ContentTypeHeaders = InRequest.Headers.Find(TEXT("Content-Type")))
 	{
-		if (ContentTypeHeaders->Num() > 0 && (*ContentTypeHeaders)[0] == InContentType)
+		if (ContentTypeHeaders->Num() > 0)
 		{
-			return true;
+			return (*ContentTypeHeaders)[0].StartsWith(InContentType);
 		}
 	}
 
