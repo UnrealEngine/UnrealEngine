@@ -12,8 +12,9 @@ TDelegate<void()> TickNetworkDelegate;
 TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
 TDelegate<void()> WaitForServersToSyncDelegate;
 
-TMulticastDelegate<void()> OnTransactionCompletedDelegate;
-TMulticastDelegate<void()> OnTransactionAbortedDelegate;
+TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionStartingDelegate;
+TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
+TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
 }
 
 FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
@@ -178,21 +179,22 @@ public:
 				// all of the subsystems are ready, try to perform the work
 				DebugLastAbortReason = TEXT("");
 
+				FRemoteTransactionId RequestId = ExecutingWork.RequestId;
+				UE::RemoteExecutor::OnTransactionStartingDelegate.Broadcast(RequestId);
 				AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&ExecutingWork]() { ExecutingWork.Work(); });
 
 				if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
 					// the work aborted, it should have inserted a new requested object, retry
 					UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED (%s)"), *DebugLastAbortReason);
-					UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast();
+					UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast(RequestId);
 
 					PendingWorkIndex++;
 				}
 				else
 				{
 					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\twork COMPLETED!"));
-
-					UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast();
+					UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast(RequestId);
 
 					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 					{

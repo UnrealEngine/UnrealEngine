@@ -189,11 +189,14 @@ namespace UE::RemoteExecutor
 	/** Delegate that syncs all servers */
 	extern COREUOBJECT_API TDelegate<void()> WaitForServersToSyncDelegate;
 
+	/** Delegate executed when a ExecuteTransactional starts an AutoRTFM transaction */
+	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionStartingDelegate;
+
 	/** Delegate executed when a ExecuteTransactional observes a completed AutoRTFM transaction */
-	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionCompletedDelegate;
+	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
 
 	/** Delegate executed when a ExecuteTransactional observes an aborted AutoRTFM transaction */
-	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionAbortedDelegate;
+	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
 
 	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem);
 
