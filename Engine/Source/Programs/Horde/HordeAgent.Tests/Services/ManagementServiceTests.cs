@@ -31,7 +31,6 @@ public sealed class ManagementServiceTests
 	private readonly WorkerServiceStub _workerServiceStub = new();
 	
 	[TestMethod]
-	[Ignore]
 	public async Task HttpRequest_NotFound_Async()
 	{
 		(ErrorResponse? res, IHttpListenerResponse? httpRes) = await RequestAdminAsync<ErrorResponse>("http://localhost/not-found");
@@ -41,7 +40,6 @@ public sealed class ManagementServiceTests
 	}
 	
 	[TestMethod]
-	[Ignore]
 	public async Task HttpRequest_HealthCheck_Async()
 	{
 		{
@@ -75,13 +73,14 @@ public sealed class ManagementServiceTests
 		HttpListenerResponseStub res = new();
 		await cb(ms, req, res);
 		res.OutputStream.Position = 0;
-		T? deserialized = await JsonSerializer.DeserializeAsync<T>(res.OutputStream, JsonSerializerOptions.Default, CancellationToken.None);
+		
+		T? deserialized = await JsonSerializer.DeserializeAsync<T>(res.OutputStream, ManagementService.JsonSerializerOptions, CancellationToken.None);
 		return (deserialized, res);
 	}
 	
 	private ManagementService GetMs()
 	{
-		AgentSettings settings = new () { AdminEndpoints = ["http://localhost:3232/"], HealthCheckEndpoints = ["http://localhost:3233/"] };
+		AgentSettings settings = new ();
 		TestOptionsMonitor<AgentSettings> settingsOpt = new(settings);
 		return new ManagementService(settingsOpt, _workerServiceStub, NullLogger<ManagementService>.Instance);
 	}

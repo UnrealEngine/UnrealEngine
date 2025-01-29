@@ -64,7 +64,7 @@ internal class ManagementService : IHostedService, IAsyncDisposable
 	private readonly BackgroundTask? _adminTask;
 	private readonly BackgroundTask? _healthTask;
 	private readonly ILogger<ManagementService> _logger;
-	private static readonly JsonSerializerOptions s_jsonSerializerOptions = new () { WriteIndented = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase};
+	public static readonly JsonSerializerOptions JsonSerializerOptions = new () { WriteIndented = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase};
 	
 	private readonly RoutesDict _adminRoutes = new()
 	{
@@ -79,7 +79,7 @@ internal class ManagementService : IHostedService, IAsyncDisposable
 		{
 			res.ContentType = "application/json";
 			T result = callback(req, res);
-			JsonSerializer.Serialize(res.OutputStream, result, s_jsonSerializerOptions);
+			JsonSerializer.Serialize(res.OutputStream, result, JsonSerializerOptions);
 		};
 	}
 	
