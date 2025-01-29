@@ -8,7 +8,6 @@
 
 #include "MeshPaintingToolsetTypes.generated.h"
 
-class UMaterialInterface;
 class UMeshComponent;
 class UTexture2D;
 class UTexture;
@@ -48,17 +47,6 @@ enum class EMeshPaintModeAction : uint8
 
 	/** Erase (remove color or decrease blending weight) */
 	Erase
-};
-
-/** Vertex paint target */
-UENUM()
-enum class EMeshVertexPaintModeTarget : uint8
-{
-	/** Paint the static mesh component instance in the level */
-	ComponentInstance,
-
-	/** Paint the actual static mesh asset */
-	Mesh
 };
 
 /** Mesh paint parameters */
@@ -130,7 +118,14 @@ struct FPaintableTexture
 USTRUCT()
 struct FPaintTexture2DData
 {
-	GENERATED_BODY()
+	GENERATED_USTRUCT_BODY()
+
+	FPaintTexture2DData() = default;
+
+	FPaintTexture2DData(UTexture2D* InPaintingTexture2D)
+		: PaintingTexture2D(InPaintingTexture2D)
+	{
+	}
 
 	/** The original texture that we're painting */
 	UPROPERTY(Transient)
@@ -144,10 +139,6 @@ struct FPaintTexture2DData
 	UPROPERTY(Transient)
 	TObjectPtr<class UVirtualTextureAdapter> PaintRenderTargetTextureAdapter;
 
-	/** Array of components that have the PaintRenderTargetTexture set as a texture override */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMeshComponent>> TextureOverrideComponents;
-
 	/** Optional render target texture used as an input while painting that contains a clone of the texture painting brush */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> PaintBrushRenderTargetTexture;
@@ -160,34 +151,23 @@ struct FPaintTexture2DData
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> BrushMaskRenderTargetTexture;
 
-	/** True if we need to generate a texture seam mask used for texture dilation */
-	UPROPERTY(Transient)
-	bool bGenerateSeamMask = false;
-
 	/** Optional render target used to store generated mask for texture seams. We create this by projecting object triangles into texture space using the selected UV channel. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> SeamMaskRenderTargetTexture;
 
-	/** True if we have some painting applied to the PaintRenderTargetTexture. */
+	/** Array of components that have the PaintRenderTargetTexture set as a texture override */
 	UPROPERTY(Transient)
-	bool bIsPaintingTexture2DModified = false;
+	TArray<TObjectPtr<UMeshComponent>> TextureOverrideComponents;
 
-	FPaintTexture2DData() = default;
-
-	FPaintTexture2DData(UTexture2D* InPaintingTexture2D)
-		: PaintingTexture2D(InPaintingTexture2D)
-	{
-	}
-};
-
-USTRUCT()
-struct FPaintComponentOverride
-{
-	GENERATED_BODY()
-
-	/** List of components overridden */
+	/** Array of components that have been painted */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMeshComponent>> PaintedComponents;
+
+	/** Current component that was used to generate the texture seam mask used for texture dilation */
+	TObjectPtr<UMeshComponent> SeamMaskComponent;
+
+	/** True if we have some painting applied to the PaintRenderTargetTexture. */
+	bool bIsPaintingTexture2DModified = false;
 };
 
 namespace MeshPaintDefs
@@ -198,34 +178,3 @@ namespace MeshPaintDefs
 	static const int32 MaxSupportedPhysicalWeights = 4;
 	static const int32 MaxSupportedWeights = MaxSupportedPhysicalWeights + 1;
 }
-
-/**
-*  Wrapper to expose texture targets to WPF code.
-*/
-struct FTextureTargetListInfo
-{
-	UTexture2D* TextureData;
-	bool bIsSelected;
-	uint32 UndoCount;
-	uint32 UVChannelIndex;
-	FTextureTargetListInfo(UTexture2D* InTextureData, int32 InUVChannelIndex, bool InbIsSelected = false)
-		: TextureData(InTextureData)
-		, bIsSelected(InbIsSelected)
-		, UndoCount(0)
-		, UVChannelIndex(InUVChannelIndex)
-	{}
-};
-
-/**
-*  Wrapper to store which of a meshes materials is selected as well as the total number of materials.
-*/
-struct FMeshSelectedMaterialInfo
-{
-	int32 NumMaterials;
-	int32 SelectedMaterialIndex;
-
-	FMeshSelectedMaterialInfo(int32 InNumMaterials)
-		: NumMaterials(InNumMaterials)
-		, SelectedMaterialIndex(0)
-	{}
-};

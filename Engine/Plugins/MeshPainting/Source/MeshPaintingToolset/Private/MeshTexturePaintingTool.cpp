@@ -247,7 +247,7 @@ void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 				}
 
 				FMeshPaintParameters* LastParams = nullptr;
-				PaintTexture(BucketFillParams, UVChannel, TrianglePaintInfoArray, *MeshAdapter, LastParams);
+				PaintTexture(BucketFillParams, UVChannel, TrianglePaintInfoArray, SelectedComponent, *MeshAdapter, LastParams);
 			}
 		}
 
@@ -541,7 +541,7 @@ bool UMeshTexturePaintingTool::PaintInternal(const TArrayView<TPair<FVector, FVe
 				StartPaintingTexture(HoveredComponent, *MeshAdapter);
 			}
 
-			if (TexturePaintingCurrentMeshComponent != nullptr)
+			if (PaintingTexture2D != nullptr)
 			{
 				for (int32 PaintRayResultId : PaintRayResultIds)
 				{
@@ -552,7 +552,7 @@ bool UMeshTexturePaintingTool::PaintInternal(const TArrayView<TPair<FVector, FVe
 						LastParams = &LastPaintRayResults[PaintRayResultId].Params;
 					}
 
-					PaintTexture(Params, UVChannel, TrianglePaintInfoArray, *MeshAdapter, LastParams);
+					PaintTexture(Params, UVChannel, TrianglePaintInfoArray, HoveredComponent, *MeshAdapter, LastParams);
 					break;
 				}
 			}
@@ -733,7 +733,6 @@ void UMeshTexturePaintingTool::GatherTextureTriangles(IMeshPaintComponentAdapter
 void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshComponent, const IMeshPaintComponentAdapter& GeometryInfo)
 {
 	check(InMeshComponent != nullptr);
-	check(TexturePaintingCurrentMeshComponent == nullptr);
 	check(PaintingTexture2D == nullptr);
 
 	// Only start new transaction if not in one currently
@@ -813,8 +812,6 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 					TextureData->BrushMaskRenderTargetTexture->UpdateResourceImmediate();
 					TextureData->BrushMaskRenderTargetTexture->AddressX = TextureData->PaintRenderTargetTexture->AddressX;
 					TextureData->BrushMaskRenderTargetTexture->AddressY = TextureData->PaintRenderTargetTexture->AddressY;
-
-					TextureData->bGenerateSeamMask = true;
 				}
 
 				// Create the rendertarget used to store a texture seam mask
@@ -831,6 +828,7 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 					TextureData->SeamMaskRenderTargetTexture->UpdateResourceImmediate();
 					TextureData->SeamMaskRenderTargetTexture->AddressX = TextureData->PaintRenderTargetTexture->AddressX;
 					TextureData->SeamMaskRenderTargetTexture->AddressY = TextureData->PaintRenderTargetTexture->AddressY;
+					TextureData->SeamMaskComponent = nullptr;
 				}
 			}
 
@@ -860,8 +858,6 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 				TextureData->PaintBrushRenderTargetTexture = nullptr;
 			}
 
-			TexturePaintingCurrentMeshComponent = InMeshComponent;
-
 			check(Texture2D != nullptr);
 			PaintingTexture2D = Texture2D;
 		}
@@ -872,8 +868,6 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 
 	if (bIsSourceTextureStreamedIn && bStartedPainting)
 	{
-		TexturePaintingCurrentMeshComponent = InMeshComponent;
-
 		check(Texture2D != nullptr);
 		PaintingTexture2D = Texture2D;
 
@@ -884,7 +878,7 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 	}
 }
 
-void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int32 UVChannel, TArray<FTexturePaintTriangleInfo>& InInfluencedTriangles, const IMeshPaintComponentAdapter& GeometryInfo, FMeshPaintParameters* LastParams)
+void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int32 UVChannel, TArray<FTexturePaintTriangleInfo>& InInfluencedTriangles, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter& GeometryInfo, FMeshPaintParameters* LastParams)
 {
 	// We bail early if there are no influenced triangles
 	if (InInfluencedTriangles.Num() <= 0)
@@ -1109,6 +1103,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 		BrushPaintCanvas.Flush_GameThread(true);
 
 		TextureData->bIsPaintingTexture2DModified = true;
+		TextureData->PaintedComponents.AddUnique(MeshComponent);
 	}
 
 	ENQUEUE_RENDER_COMMAND(UpdateMeshPaintRTCommand1)(
@@ -1145,11 +1140,13 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 		const float MaxX = TextureData->PaintRenderTargetTexture->GetSurfaceWidth();
 		const float MaxY = TextureData->PaintRenderTargetTexture->GetSurfaceHeight();
 
-		if (TextureData->bGenerateSeamMask == true)
+		if (TextureData->SeamMaskComponent != MeshComponent)
 		{
-			// Generate the texture seam mask.  This is a slow operation when the object has many triangles so we only do it once when painting is started.
-			UTexturePaintToolset::GenerateSeamMask(TexturePaintingCurrentMeshComponent, UVChannel, TextureData->SeamMaskRenderTargetTexture, TextureData->PaintingTexture2D, TextureData->PaintRenderTargetTexture);
-			TextureData->bGenerateSeamMask = false;
+			// Generate the texture seam mask.  This is a slow operation when the object has many triangles so we try to only do it once when painting is started.
+			// @todo MeshPaint: We only store one seam mask, so when we are painting to a texture asset with multi-select we will end up re-rendering the mask each time the brush crosses component boundaries.
+			// Better could be to store a mask per component instead, but still lazily generate them on demand.
+			UTexturePaintToolset::GenerateSeamMask(MeshComponent, UVChannel, TextureData->SeamMaskRenderTargetTexture, TextureData->PaintingTexture2D, TextureData->PaintRenderTargetTexture);
+			TextureData->SeamMaskComponent = MeshComponent;
 		}
 
 		FTextureRenderTargetResource* RenderTargetResource = TextureData->PaintRenderTargetTexture->GameThread_GetRenderTargetResource();
@@ -1261,12 +1258,15 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 
 			TextureData->bIsPaintingTexture2DModified = false;
 
-			OnPaintingFinishedDelegate.ExecuteIfBound(TexturePaintingCurrentMeshComponent);
+			for (UMeshComponent* PaintedComponent : TextureData->PaintedComponents)
+			{
+				OnPaintingFinishedDelegate.ExecuteIfBound(PaintedComponent);
+			}
+			TextureData->PaintedComponents.Reset();
 		}
 	}
 
 	PaintingTexture2D = nullptr;
-	TexturePaintingCurrentMeshComponent = nullptr;
 }
 
 void UMeshTexturePaintingTool::ClearAllTextureOverrides()
