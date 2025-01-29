@@ -16,9 +16,9 @@ public:
 
 	FD3D12WorkGraphPipelineState(FD3D12Device* Device, const FWorkGraphPipelineStateInitializer& Initializer);
 
-#if D3D12_RHI_WORKGRAPHS
 	FD3D12Device* Device;
-	
+
+#if D3D12_RHI_WORKGRAPHS
 	TRefCountPtr<ID3D12RootSignature> RootSignature;
 	TRefCountPtr<ID3D12StateObject>	StateObject;
 	
