@@ -142,6 +142,7 @@ namespace SlateIM
 
 		/** Gets the widget which should be at the current spot in the hierarchy or null if it doesn't exist */
 		FSlateIMChild GetCurrentChild() const;
+		TSharedPtr<SWidget> GetCurrentChildAsWidget() const;
 		const FRootNode& GetCurrentRoot() const { return *CurrentRoot; } 
 		FRootNode& GetMutableCurrentRoot() { return *CurrentRoot; }
 

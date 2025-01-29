@@ -258,6 +258,22 @@ namespace SlateIM
 		return ensure(CurrentContainer.Widget) ? CurrentContainer.Widget->GetChild(CurrentContainer.LastUsedChildIndex) : nullptr;
 	}
 
+	TSharedPtr<SWidget> FSlateIMManager::GetCurrentChildAsWidget() const
+	{
+		FSlateIMChild CurrentChild = GetCurrentChild();
+		TSharedPtr<SWidget> ChildWidget = CurrentChild.GetWidget();
+
+		if (!ChildWidget)
+		{
+			if (TSharedPtr<ISlateIMChild> Child = CurrentChild.GetChild())
+			{
+				ChildWidget = Child->GetAsWidget();
+			}
+		}
+
+		return ChildWidget;
+	}
+
 	void FSlateIMManager::UpdateCurrentChild(FSlateIMChild Child, const FSlateIMSlotData& AlignmentData)
 	{
 		FContainerNode& CurrentContainer = CurrentRoot->CurrentContainerStack.Top();

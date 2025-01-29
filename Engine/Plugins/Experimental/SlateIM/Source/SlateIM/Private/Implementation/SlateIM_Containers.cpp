@@ -204,7 +204,11 @@ namespace SlateIM
 				Scope.UpdateWidget(ContainerWidget);
 			}
 
-			ContainerWidget->SetIsOpen(true);
+			// Setting focus by default will cause the pop-up to auto-close when it loses focus which would mean we couldn't have multiple pop-ups at once
+			// nor could we open a pop-up in response to something else getting focus, so we don't focus the pop-up
+			constexpr bool bIsOpen = true;
+			constexpr bool bSetFocus = false;
+			ContainerWidget->SetIsOpen(bIsOpen, bSetFocus);
 		}
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));

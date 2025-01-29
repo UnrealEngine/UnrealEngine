@@ -26,7 +26,6 @@ private:
 	int32 SelectedItem = INDEX_NONE;
 	int32 IntValue = 50;
 	int32 IntMax = 100;
-	bool bShowPopUp = false;
 	bool bShouldBeDisabled = false;
 	bool MenuCheckState = true;
 	bool MenuToggleState = true;

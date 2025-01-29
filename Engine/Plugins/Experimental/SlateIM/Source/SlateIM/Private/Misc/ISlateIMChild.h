@@ -13,6 +13,8 @@ class SWidget;
 // Interface for non-widget children in the SlateIM hierarchy (eg. for virtualized listview entries)
 class ISlateIMChild : public ISlateIMTypeChecking
 {
+public:
+	virtual TSharedPtr<SWidget> GetAsWidget() = 0;
 };
 
 struct FSlateIMChild : private TUnion<TYPE_OF_NULLPTR, TSharedRef<SWidget>, TSharedRef<ISlateIMChild>>

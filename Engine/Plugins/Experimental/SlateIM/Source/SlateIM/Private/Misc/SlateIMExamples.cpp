@@ -122,10 +122,21 @@ void FSlateIMTestWidget::Draw()
 				UE_LOG(LogSlateIM, Log, TEXT("Button was clicked"));
 			}
 
-			// EditableText Example
-			if (SlateIM::EditableText(TypedText, TEXT("Type In Here")))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Editable Text Changed: %s"), *TypedText);
+				SlateIM::BeginVerticalStack();
+				// EditableText Example
+				if (SlateIM::EditableText(TypedText, TEXT("Type In Here")))
+				{
+					UE_LOG(LogSlateIM, Log, TEXT("Editable Text Changed: %s"), *TypedText);
+				}
+				if (SlateIM::IsFocused(SlateIM::EFocusDepth::IncludingDescendants))
+				{
+					SlateIM::BeginPopUp();
+					SlateIM::Text(TEXT("Pop Up Test:"));
+					SlateIM::Image("AppIcon");
+					SlateIM::EndPopUp();
+				}
+				SlateIM::EndVerticalStack();
 			}
 
 			// CheckBox examples
@@ -252,8 +263,8 @@ void FSlateIMTestWidget::Draw()
 			// PopUp example
 			SlateIM::Padding(0);
 			SlateIM::BeginHorizontalStack();
-			SlateIM::CheckBox(TEXT("Show a floating popup"), bShowPopUp);
-			if (bShowPopUp)
+			SlateIM::Text(TEXT("Hover here to Show a floating popup"));
+			if (SlateIM::IsHovered())
 			{
 				SlateIM::BeginPopUp();
 				SlateIM::Text(TEXT("Pop Up Test:"));

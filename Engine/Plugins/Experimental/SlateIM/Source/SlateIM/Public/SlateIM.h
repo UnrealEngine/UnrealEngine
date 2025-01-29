@@ -605,4 +605,31 @@ namespace SlateIM
 	 */
 	SLATEIM_API EAppReturnType::Type ModalDialog(EAppMsgType::Type MessageType, const FStringView& DialogText, EAppMsgCategory Category = EAppMsgCategory::Warning, const FStringView& DialogTitle = FStringView());
 #pragma endregion Util
+
+#pragma region Queries
+	/**
+	 * Query whether the last widget is hovered or not
+	 * 
+	 * @return true if the cursor is hovering the last rendered widget, false otherwise
+	 */
+	SLATEIM_API bool IsHovered();
+
+	enum class EFocusDepth : uint8
+	{
+		// Only check if the previous widget is focused
+		SelfOnly,
+
+		// Check if the previous widget or any of its childs widgets are focused (recursively)
+		IncludingDescendants
+	};
+
+	/**
+	 * Query whether the previous widget is focused
+	 * 
+	 * @param Depth (optional) How far to check for focus. Includes child widgets by default.
+	 * @return true if the previous widget has focus (for the specified depth), false otherwise
+	 */
+	SLATEIM_API bool IsFocused(EFocusDepth Depth = EFocusDepth::IncludingDescendants);
+#pragma endregion Queries
 }
+

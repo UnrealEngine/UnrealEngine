@@ -44,6 +44,16 @@ void FSlateIMTableRow::UpdateChild(FSlateIMChild Child, int32 Index, const FSlat
 	}
 }
 
+TSharedPtr<SWidget> FSlateIMTableRow::GetAsWidget()
+{
+	if (OwningTable)
+	{
+		return StaticCastSharedPtr<SImTableRow>(OwningTable->WidgetFromItem(AsShared()));
+	}
+
+	return nullptr;
+}
+
 void FSlateIMTableRow::GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRows) const
 {
 	for (const FSlateIMChild& Child : Children)

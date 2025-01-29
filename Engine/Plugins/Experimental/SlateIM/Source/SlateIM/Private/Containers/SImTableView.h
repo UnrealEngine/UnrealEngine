@@ -22,6 +22,7 @@ public:
 	virtual FSlateIMChild GetContainer() override { return TSharedRef<ISlateIMChild>(AsShared()); }
 	virtual void RemoveUnusedChildren(int32 LastUsedChildIndex) override;
 	virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
+	virtual TSharedPtr<SWidget> GetAsWidget() override;
 
 	void GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRows) const;
 
