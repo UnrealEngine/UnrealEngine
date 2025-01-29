@@ -23,8 +23,8 @@ struct FRemoteTransactionId
 		return FRemoteTransactionId();
 	}
 
-	bool operator==(const FRemoteTransactionId& Rhs) const = default;
-	bool operator!=(const FRemoteTransactionId& Rhs) const = default;
+	bool operator==(const FRemoteTransactionId& Rhs) const { return Id == Rhs.Id; }
+	bool operator!=(const FRemoteTransactionId& Rhs) const { return Id != Rhs.Id; }
 
 	bool IsValid() const
 	{

@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "Chaos/ChaosEngineInterface.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 /** Macro to convert ECollisionChannels to bit flag **/
 #define ECC_TO_BITFIELD(x)	(1<<(x))
@@ -82,6 +83,11 @@ struct FCollisionQueryParams
 	/** TArray typedef of actors to ignore. */
 	typedef TArray<uint32, TInlineAllocator<4>> IgnoreSourceObjectsArrayType;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	typedef TArray<FRemoteObjectReference, TInlineAllocator<4>> IgnoreSourceObjectReferencesArrayType;
+	typedef TArray<FRemoteObjectReference, TInlineAllocator<8>> IgnoreComponentReferencesArrayType;
+#endif
+
 	typedef IgnoreSourceObjectsArrayType IgnoreActorsArrayType;
 
 	/** Extra filtering done on the query. See declaration for filtering logic */
@@ -110,12 +116,31 @@ private:
 	/** Set of source objects to ignore during the trace. In actor workflows, these are actors. */
 	IgnoreSourceObjectsArrayType IgnoreSourceObjects;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** 
+	 * When running with auto-rtfm transactions, these reference arrays are the source of truth for all ignore sources.
+	 * The pre-existing ignore lists will only contain the local objects. 
+	 * It should always be possible to reconstruct the ignore object lists from the ignore references lists.
+	 */
+	mutable IgnoreComponentReferencesArrayType IgnoreComponentReferences;
+	IgnoreSourceObjectReferencesArrayType IgnoreSourceObjectReferences;
+#endif
+
+	void Internal_AddIgnoredSourceObject(const FWeakObjectPtr& WeakPtr);
+
 	ENGINE_API void Internal_AddIgnoredComponent(const UPrimitiveComponent* InIgnoreComponent);
 
 public:
 
 	/** Returns set of unique components to ignore during the trace. Elements are guaranteed to be unique (they are made so internally if they are not already). */
 	ENGINE_API const IgnoreComponentsArrayType& GetIgnoredComponents() const;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API const IgnoreComponentReferencesArrayType& GetIgnoredComponentReferences() const
+	{
+		return IgnoreComponentReferences;
+	}
+#endif
 
 	UE_DEPRECATED(5.5, "Use GetIgnoredSourceObjects instead.")
 	/** Returns set of source objects (including actors) to ignore during the trace. Note that elements are NOT guaranteed to be unique. This is less important for actors since it's less likely that duplicates are added.*/
@@ -134,11 +159,22 @@ public:
 		return IgnoreSourceObjects;
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const IgnoreSourceObjectReferencesArrayType& GetIgnoredSourceObjectReferences() const
+	{
+		return IgnoreSourceObjectReferences;
+	}
+#endif
+
 	/** Clears the set of components to ignore during the trace. */
 	void ClearIgnoredComponents()
 	{
 		IgnoreComponents.Reset();
 		bComponentListUnique = true;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreComponentReferences.Reset();
+#endif
 	}
 
 	UE_DEPRECATED(5.5, "Use ClearIgnoredSourceObjects instead.")
@@ -146,12 +182,20 @@ public:
 	void ClearIgnoredActors()
 	{
 		IgnoreSourceObjects.Reset();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreSourceObjectReferences.Reset();
+#endif
 	}
 
 	/** Clears the set of source objects (such as actors) to ignore during the trace. */
 	void ClearIgnoredSourceObjects()
 	{
 		IgnoreSourceObjects.Reset();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreSourceObjectReferences.Reset();
+#endif
 	}
 
 	/**
@@ -203,6 +247,8 @@ public:
 
 	/** Add a source object for this trace to ignore */
 	ENGINE_API void AddIgnoredSourceObject(const UObject* InIgnoreActor);
+	ENGINE_API void AddIgnoredSourceObject(const TWeakObjectPtr<const UObject>& InIgnoreObject);
+	ENGINE_API void AddIgnoredSourceObject(const FRemoteObjectReference& ObjectRef);
 
 	/** Add a source object for this trace to ignore */
 	ENGINE_API void AddIgnoredSourceObject(const uint32 InIgnoreActorID);
@@ -219,6 +265,8 @@ public:
 
 	/** Add a component for this trace to ignore */
 	ENGINE_API void AddIgnoredComponent(const UPrimitiveComponent* InIgnoreComponent);
+	ENGINE_API void AddIgnoredComponent(const TWeakObjectPtr<UPrimitiveComponent>& InIgnoreComponent);
+	ENGINE_API void AddIgnoredComponent(const FRemoteObjectReference& InComponentRef);
 
 	/** Add a collection of components for this trace to ignore */
 	ENGINE_API void AddIgnoredComponents(const TArray<UPrimitiveComponent*>& InIgnoreComponents);

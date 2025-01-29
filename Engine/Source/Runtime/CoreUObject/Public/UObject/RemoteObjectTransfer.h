@@ -193,6 +193,11 @@ public:
 	{
 	}
 
+	FORCEINLINE bool operator==(const FRemoteObjectReference& Other) const
+	{
+		return ObjectId == Other.ObjectId;
+	}
+
 	COREUOBJECT_API FObjectPtr ToObjectPtr() const;
 	COREUOBJECT_API FWeakObjectPtr ToWeakPtr() const;
 	COREUOBJECT_API UObject* Resolve() const;

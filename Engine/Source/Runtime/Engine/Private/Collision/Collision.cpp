@@ -104,6 +104,25 @@ static FORCEINLINE_DEBUGGABLE bool CheckForCollision(const UPrimitiveComponent* 
 	return bCheckForCollision;
 }
 
+void FCollisionQueryParams::Internal_AddIgnoredSourceObject(const FWeakObjectPtr& WeakPtr)
+{
+	if (WeakPtr.IsValid())
+	{
+		if (!WeakPtr.IsRemote())
+		{
+			UObject* Obj = WeakPtr.Get();
+			// On rare occasions, this is null even with the above `IsValid` check
+			if (Obj != nullptr)
+			{
+				AddIgnoredSourceObject(WeakPtr.Get()->GetUniqueID());
+			}
+		}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreSourceObjectReferences.Add(FRemoteObjectReference(WeakPtr));
+#endif
+	}
+}
 
 void FCollisionQueryParams::AddIgnoredActor(const AActor* InIgnoreActor)
 {
@@ -135,21 +154,39 @@ void FCollisionQueryParams::AddIgnoredActors(const TArray<TWeakObjectPtr<const A
 {
 	for (int32 Idx = 0; Idx < InIgnoreActors.Num(); ++Idx)
 	{
-		AddIgnoredActor(InIgnoreActors[Idx].Get());
-	}
-}
-
-void FCollisionQueryParams::AddIgnoredSourceObject(const UObject* InIgnoreObject)
-{
-	if (InIgnoreObject)
-	{
-		IgnoreSourceObjects.Add(InIgnoreObject->GetUniqueID());
+		Internal_AddIgnoredSourceObject(static_cast<FWeakObjectPtr>(InIgnoreActors[Idx]));
 	}
 }
 
 void FCollisionQueryParams::AddIgnoredSourceObject(const uint32 InIgnoreActorID)
 {
 	IgnoreSourceObjects.Add(InIgnoreActorID);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UObject* Obj = (UObject*)GUObjectArray.IndexToObject(InIgnoreActorID)->Object;
+	IgnoreSourceObjectReferences.Add(FRemoteObjectReference(Obj));
+#endif
+}
+
+void FCollisionQueryParams::AddIgnoredSourceObject(const UObject* InIgnoreObject)
+{
+	if (InIgnoreObject)
+	{
+		AddIgnoredSourceObject(InIgnoreObject->GetUniqueID());
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreSourceObjectReferences.Add(FRemoteObjectReference(InIgnoreObject));
+#endif
+	}
+}
+
+void FCollisionQueryParams::AddIgnoredSourceObject(const TWeakObjectPtr<const UObject>& InIgnoreObject)
+{
+	Internal_AddIgnoredSourceObject(static_cast<FWeakObjectPtr>(InIgnoreObject));
+}
+
+void FCollisionQueryParams::AddIgnoredSourceObject(const FRemoteObjectReference& ObjectRef)
+{
+	Internal_AddIgnoredSourceObject(ObjectRef.ToWeakPtr());
 }
 
 void FCollisionQueryParams::AddIgnoredSourceObjects(const TArray<UObject*>& InIgnoreObjects)
@@ -172,7 +209,7 @@ void FCollisionQueryParams::AddIgnoredSourceObjects(const TArray<TWeakObjectPtr<
 {
 	for (int32 Idx = 0; Idx < InIgnoreObjects.Num(); ++Idx)
 	{
-		AddIgnoredSourceObject(InIgnoreObjects[Idx].Get());
+		AddIgnoredSourceObject(InIgnoreObjects[Idx]);
 	}
 }
 
@@ -187,13 +224,60 @@ FORCEINLINE_DEBUGGABLE void FCollisionQueryParams::Internal_AddIgnoredComponent(
 void FCollisionQueryParams::AddIgnoredComponent(const UPrimitiveComponent* InIgnoreComponent)
 {
 	Internal_AddIgnoredComponent(InIgnoreComponent);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (InIgnoreComponent != nullptr)
+	{
+		IgnoreComponentReferences.Add(FRemoteObjectReference(InIgnoreComponent));
+	}
+#endif
+}
+
+void FCollisionQueryParams::AddIgnoredComponent(const TWeakObjectPtr<UPrimitiveComponent>& InIgnoreComponent)
+{
+	if (InIgnoreComponent.IsValid())
+	{
+		// Only add valid local objects, otherwise migration could happen
+		if (!InIgnoreComponent.IsRemote())
+		{
+			Internal_AddIgnoredComponent(InIgnoreComponent.Get());
+		}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreComponentReferences.Add(FRemoteObjectReference(InIgnoreComponent));
+#endif
+	}
+}
+
+void FCollisionQueryParams::AddIgnoredComponent(const FRemoteObjectReference& InComponentRef)
+{
+	FWeakObjectPtr WeakPtr = InComponentRef.ToWeakPtr();
+	if (WeakPtr.IsValid())
+	{
+		if (!WeakPtr.IsRemote())
+		{
+			UObject* Obj = WeakPtr.Get();
+			// On rare occasions, this is null even with the above `IsValid` check
+			if (Obj != nullptr)
+			{
+				UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Obj);
+				check(PrimitiveComponent);
+				Internal_AddIgnoredComponent(PrimitiveComponent);
+			}
+			
+		}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		IgnoreComponentReferences.Add(InComponentRef);
+#endif
+	}
 }
 
 void FCollisionQueryParams::AddIgnoredComponents(const TArray<UPrimitiveComponent*>& InIgnoreComponents)
 {
 	for (const UPrimitiveComponent* IgnoreComponent : InIgnoreComponents)
 	{
-		Internal_AddIgnoredComponent(IgnoreComponent);
+		AddIgnoredComponent(IgnoreComponent);
 	}
 }
 
@@ -201,7 +285,7 @@ void FCollisionQueryParams::AddIgnoredComponents(const TArray<TWeakObjectPtr<UPr
 {
 	for (TWeakObjectPtr<UPrimitiveComponent> IgnoreComponent : InIgnoreComponents)
 	{
-		Internal_AddIgnoredComponent(IgnoreComponent.Get());
+		AddIgnoredComponent(IgnoreComponent);
 	}
 }
 
@@ -216,6 +300,9 @@ void FCollisionQueryParams::AddIgnoredComponent_LikelyDuplicatedRoot(const UPrim
 		{
 			IgnoreComponents.Add(ComponentID);
 			bComponentListUnique = false;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			IgnoreComponentReferences.Add(FRemoteObjectReference(InIgnoreComponent));
+#endif
 		}
 	}
 }
