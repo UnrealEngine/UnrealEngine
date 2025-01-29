@@ -74,8 +74,8 @@ FEdGraphSchemaAction_DataflowVariable::FEdGraphSchemaAction_DataflowVariable()
 FEdGraphSchemaAction_DataflowVariable::FEdGraphSchemaAction_DataflowVariable(UDataflow* InDataflowAsset, const FPropertyBagPropertyDesc& PropertyDesc)
 	: FEdGraphSchemaAction(
 		FText::FromString(CategoryFromFullName(PropertyDesc.Name)),
-		LOCTEXT("Description", "Description"),
-		LOCTEXT("Tooltip", "Tooltip"),
+		FText::Format(LOCTEXT("DataflowVariableActionDescription", "Variable {0}"), FText::FromName(PropertyDesc.Name)),
+		FText::Format(LOCTEXT("DataflowVariableActionTooltip", "Variable {0}"), FText::FromName(PropertyDesc.Name)),
 		/*InGrouping*/0,
 		/*Keywords*/FText::GetEmpty(),
 		(int32)UE::Dataflow::ESchemaActionSectionID::VARIABLES)
@@ -229,15 +229,24 @@ FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph()
 
 FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid)
 	: FEdGraphSchemaAction(
-		FText::GetEmpty(),
-		LOCTEXT("Description", "Description"),
-		LOCTEXT("Tooltip", "Tooltip"),
+		FText::GetEmpty(), // menu Category : defined in the ctor body
+		FText::GetEmpty(), // menu description : defined in the ctor body
+		FText::GetEmpty(), // menu tooltip : defined in the ctor body
 		/*InGrouping*/0,
 		/*Keywords*/FText::GetEmpty(),
 		(int32)UE::Dataflow::ESchemaActionSectionID::SUBGRAPHS)
 	, SubGraphGuid(InSubGraphGuid)
 	, DataflowAssetWeakPtr(InDataflowAsset)
 {
+	if (TStrongObjectPtr<const UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (const UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+		{
+			const FText NewMenuDescription = FText::Format(LOCTEXT("DataflowSubGraphActionDescription", "Function {0}"), FText::FromName(SubGraph->GetFName()));
+			const FText NewToolTipDescription = FText::Format(LOCTEXT("DataflowSubGraphActionTooltip", "Function {0}"), FText::FromName(SubGraph->GetFName()));
+			UpdateSearchData(NewMenuDescription, NewToolTipDescription, /*NewCategory*/FText::GetEmpty(), /*NewKeywords*/FText::GetEmpty());
+		}
+	}
 }
 
 const FName FEdGraphSchemaAction_DataflowSubGraph::GetSubGraphName() const

@@ -16,6 +16,8 @@
 #include "ToolMenu.h"
 #include "GraphEditorActions.h"
 #include "Dataflow/DataflowSettings.h"
+#include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowSubGraph.h"
 #include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSchema)
@@ -147,6 +149,42 @@ bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::
 
 void UDataflowSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
 {
+	if (UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(const_cast<UEdGraph*>(ContextMenuBuilder.CurrentGraph)))
+	{
+		const bool bDisplayVariable = (ContextMenuBuilder.FromPin == nullptr || ContextMenuBuilder.FromPin->Direction == EEdGraphPinDirection::EGPD_Input);
+		if (bDisplayVariable)
+		{
+			// Variables
+			const FText VariablesCategory = LOCTEXT("DataflowContextActionVariablesCategory", "Variables");
+			if (const UPropertyBag* PropertyBag = DataflowAsset->Variables.GetPropertyBagStruct())
+			{
+				for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyBag->GetPropertyDescs())
+				{
+					// Todo : check if the type of the variable is compatible with the FromPin types
+					TSharedPtr<FEdGraphSchemaAction_DataflowVariable> VariableAction =
+						MakeShareable(new FEdGraphSchemaAction_DataflowVariable(DataflowAsset, PropertyDesc));
+					if (VariableAction)
+					{
+						VariableAction->CosmeticUpdateRootCategory(VariablesCategory);
+						ContextMenuBuilder.AddAction(VariableAction);
+					}
+				}
+			}
+		}
+		// SubGraph/functions
+		const FText SubGraphsCategory = LOCTEXT("DataflowContextActionSubGraphsCategory", "SubGraphs");
+		for (UDataflowSubGraph* SubGraph : DataflowAsset->GetSubGraphs())
+		{
+			// Todo : check if the input / output node of the subgraph are compatible with the FromPin types
+			TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> SubGraphAction =
+				MakeShareable(new FEdGraphSchemaAction_DataflowSubGraph(DataflowAsset, SubGraph->GetSubGraphGuid()));
+			if (SubGraphAction)
+			{
+				SubGraphAction->CosmeticUpdateRootCategory(SubGraphsCategory);
+				ContextMenuBuilder.AddAction(SubGraphAction);
+			}
+		}
+	}
 	if (UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance())
 	{
 		for (UE::Dataflow::FFactoryParameters NodeParameters : Factory->RegisteredParameters())
