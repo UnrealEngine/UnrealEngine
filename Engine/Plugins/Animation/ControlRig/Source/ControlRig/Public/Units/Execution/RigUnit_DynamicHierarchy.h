@@ -974,6 +974,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_Settings : public FRig
 	FRigUnit_HierarchyAddControlRotator_Settings()
 		: FRigUnit_HierarchyAddControl_Settings()
 		, InitialSpace(ERigVMTransformSpace::LocalSpace)
+		, bUsePreferredRotationOrder(false)
+		, PreferredRotationOrder(EEulerRotationOrder::YZX)
 	{
 		FilteredChannels.Reset();
 	}
@@ -996,6 +998,12 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_Settings : public FRig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<ERigControlTransformChannel> FilteredChannels;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	bool bUsePreferredRotationOrder;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	EEulerRotationOrder PreferredRotationOrder;
 };
 
 /**

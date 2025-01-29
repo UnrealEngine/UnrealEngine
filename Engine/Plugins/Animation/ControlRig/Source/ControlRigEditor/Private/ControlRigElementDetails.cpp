@@ -3663,15 +3663,17 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 
 	if(CVarControlRigHierarchyEnableRotationOrder.GetValueOnAnyThread())
 	{
-		if(IsAnyControlOfValueType(ERigControlType::EulerTransform))
+		if (IsAnyControlOfValueType(ERigControlType::EulerTransform) || IsAnyControlOfValueType(ERigControlType::Rotator))
 		{
 			const TSharedPtr<IPropertyHandle> UsePreferredRotationOrderHandle = SettingsHandle->GetChildHandle(TEXT("bUsePreferredRotationOrder"));
-			ControlCategory.AddProperty(UsePreferredRotationOrderHandle.ToSharedRef()).DisplayName(FText::FromString(TEXT("Use Preferred Rotation Order")))
+			ControlCategory.AddProperty(UsePreferredRotationOrderHandle.ToSharedRef())
+				.DisplayName(FText::FromString(TEXT("Use Preferred Rotation Order")))
 				.IsEnabled(bIsEnabled);
 
 			const TSharedPtr<IPropertyHandle> PreferredRotationOrderHandle = SettingsHandle->GetChildHandle(TEXT("PreferredRotationOrder"));
-			ControlCategory.AddProperty(PreferredRotationOrderHandle.ToSharedRef()).DisplayName(FText::FromString(TEXT("Preferred Rotation Order")))
-			.IsEnabled(bIsEnabled);
+			ControlCategory.AddProperty(PreferredRotationOrderHandle.ToSharedRef())
+				.DisplayName(FText::FromString(TEXT("Preferred Rotation Order")))
+				.IsEnabled(bIsEnabled);
 		}
 	}
 

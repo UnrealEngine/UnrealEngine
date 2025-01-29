@@ -780,6 +780,9 @@ void FRigUnit_HierarchyAddControlRotator_Settings::ConfigureFrom(const FRigContr
 	Proxy.ConfigureFrom(InControlElement, InSettings);
 	Limits.ConfigureFrom(InControlElement, InSettings);
 	Shape.ConfigureFrom(InControlElement, InSettings);
+
+	bUsePreferredRotationOrder = InSettings.bUsePreferredRotationOrder;
+	PreferredRotationOrder = InSettings.PreferredRotationOrder;
 }
 
 void FRigUnit_HierarchyAddControlRotator_Settings::Configure(FRigControlSettings& OutSettings) const
@@ -792,6 +795,9 @@ void FRigUnit_HierarchyAddControlRotator_Settings::Configure(FRigControlSettings
 	Proxy.Configure(OutSettings);
 	Limits.Configure(OutSettings);
 	Shape.Configure(OutSettings);
+
+	OutSettings.bUsePreferredRotationOrder = bUsePreferredRotationOrder;
+	OutSettings.PreferredRotationOrder = PreferredRotationOrder;
 }
 
 FRigUnit_HierarchyAddControlRotator_Execute()
