@@ -33,8 +33,14 @@
 namespace UE::Net
 {
 
-FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL)
+FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const EReplicationSystem ReplicationSystem)
 {
+	const bool bPrevShouldUseIrisReplication = ShouldUseIrisReplication();
+	if (ReplicationSystem == EReplicationSystem::Iris)
+	{
+		SetUseIrisReplication(true);
+	}
+
 	FGameInstancePIEParameters ServerParams;
 	ServerParams.bSimulateInEditor = false;
 	ServerParams.bAnyBlueprintErrors = false;
@@ -51,6 +57,8 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL)
 	FURL LocalURL(nullptr, InURL, TRAVEL_Absolute);
 	FString BrowseError;
 	GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+
+	SetUseIrisReplication(bPrevShouldUseIrisReplication);
 
 	return NewInstance;
 }
@@ -264,30 +272,30 @@ void FTestWorldInstance::UnloadStreamingLevel(FName LevelName)
 // FTestWorlds
 //============================================================================
 
-FTestWorlds::FTestWorlds()
+FTestWorlds::FTestWorlds(const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
 	InitDelegates();
 
-	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"));
+	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"), ReplicationSystem);
 }
 
-FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName)
+FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
 	InitDelegates();
 
 	FString URL = FString::Printf(TEXT("%s?listen?Game=%s"), *MapName, *GameModeName);
 
-	Server = FTestWorldInstance::CreateServer(*URL);
+	Server = FTestWorldInstance::CreateServer(*URL, ReplicationSystem);
 }
 
-FTestWorlds::FTestWorlds(const TCHAR* ServerURL)
+FTestWorlds::FTestWorlds(const TCHAR* ServerURL, const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
 	InitDelegates();
 
-	Server = FTestWorldInstance::CreateServer(ServerURL);
+	Server = FTestWorldInstance::CreateServer(ServerURL, ReplicationSystem);
 }
 
 FTestWorlds::~FTestWorlds()
