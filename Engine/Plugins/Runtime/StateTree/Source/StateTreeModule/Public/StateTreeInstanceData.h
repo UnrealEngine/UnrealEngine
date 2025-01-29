@@ -617,6 +617,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			check(Struct.GetScriptStruct() == TBaseStructure<T>::Get());
 		}
+		else
+		{
+			// When selecting a state, the frame is not in the active list.
+			FStateTreeTemporaryInstanceData* ExistingInstance = StoragePtr->GetMutableTemporaryInstances().FindByPredicate([FrameID = FrameID, DataHandle = DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
+				{
+					return TempInstance.FrameID == FrameID
+						&& TempInstance.DataHandle == DataHandle;
+				});
+			if (ExistingInstance)
+			{
+				Struct = FStructView(ExistingInstance->Instance);
+			}
+		}
 		return reinterpret_cast<T*>(Struct.GetMemory());
 	}
 
