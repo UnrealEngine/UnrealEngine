@@ -32,11 +32,11 @@ public:
 	FDNAPinData& operator=(FDNAPinData&& Source);
 
 	/**
-	 * Makes a copy of the given asset and assigns the DNAAsset member variable to the copy.
+	 * Assign the DNAAsset member variable to the PinData.
 	 *
 	 * If SourceAsset is nullptr, DNAAsset will be set to nullptr.
 	 */
-	void CopyFromDNAAsset(const UDNAAsset* SourceAsset, UObject* OuterForOwnedObjects);
+	void SetDNAAsset(UDNAAsset* SourceAsset);
 
 	const UDNAAsset* GetDNAAsset() const { return DNAAsset; }
 
@@ -74,6 +74,10 @@ public:
 		const TArray<FInputPinDataContainer>& InputPinData,
 		FName ComponentName,
 		USkeletalMesh* SkeletalMesh) const override;
+
+#if WITH_EDITOR
+	virtual void MovePrivateReferencesToContainer(FInstancedStruct& Struct, UObject* Container) const;
+#endif
 
 	/**
 	 * Makes a copy of the Source asset and returns it.

@@ -351,11 +351,8 @@ bool FCustomizableObjectCompiler::IsRequestQueued(const TSharedRef<FCompilationR
 void FCustomizableObjectCompiler::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(ArrayGCProtect);
-	
-	if (CurrentObject)
-	{
-		Collector.AddReferencedObject(CurrentObject);
-	}
+	Collector.AddReferencedObject(CurrentObject);
+	Collector.AddReferencedObject(ModelResources);
 }
 
 
@@ -612,7 +609,10 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 
 	if (!GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.IsEmpty())
 	{
-		GenerationContext.TableToParamNames = Object->GetPrivate()->GetModelResources().TableToParamNames;
+		if (const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources())
+		{
+			GenerationContext.TableToParamNames = ModelResources->TableToParamNames;
+		}
 	}
 
 	GenerationContext.bPartialCompilation = LocalRootNodeObject->ParentObject != nullptr;
@@ -626,11 +626,6 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 
 	// Generate ReferenceSkeletalMeshes data;
 	PopulateReferenceSkeletalMeshesData(GenerationContext);
-	
-	//for (const USkeletalMesh* RefSkeletalMesh : Object->ReferenceSkeletalMeshes)
-	//{
-	//	GenerationContext.CheckPhysicsAssetInSkeletalMesh(RefSkeletalMesh);
-	//}
 
 	// Display warnings for unnamed node objects
 	FText Message = LOCTEXT("Unnamed Node Object", "Unnamed Node Object");
@@ -752,70 +747,74 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	}
 	else
 	{
-		FModelResources& ModelResources = CurrentObject->GetPrivate()->GetModelResources(CurrentOptions.bIsCooking);
-		ModelResources = FModelResources();
+		const FString ModelResourcesName = GetModelResourcesNameForPlatform(*CurrentObject, *CurrentOptions.TargetPlatform);
+		UObject* Outer = CurrentOptions.bIsCooking ? CurrentObject : StaticCast<UObject*>(GetTransientPackage());
+		ModelResources = NewObject<UModelResources>(Outer, FName(*ModelResourcesName), RF_Public);
+
 		ModelStreamableBulkData = MakeShared<FModelStreamableBulkData>();
 		
-		ModelResources.ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
+		ModelResources->CodeVersion = UCustomizableObjectPrivate::CurrentSupportedVersion;
 
-		ModelResources.Skeletons.Reserve(GenerationContext.CompilationContext.ReferencedSkeletons.Num());
+		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
+
+		ModelResources->Skeletons.Reserve(GenerationContext.CompilationContext.ReferencedSkeletons.Num());
 		for (const USkeleton* Skeleton : GenerationContext.CompilationContext.ReferencedSkeletons)
 		{
-			ModelResources.Skeletons.Emplace(const_cast<USkeleton*>(Skeleton));
+			ModelResources->Skeletons.Emplace(const_cast<USkeleton*>(Skeleton));
 		}
 		
-		ModelResources.Materials.Reserve(GenerationContext.ReferencedMaterials.Num());
+		ModelResources->Materials.Reserve(GenerationContext.ReferencedMaterials.Num());
 		for (const UMaterialInterface* Material : GenerationContext.ReferencedMaterials)
 		{
-			ModelResources.Materials.Emplace(const_cast<UMaterialInterface*>(Material));
+			ModelResources->Materials.Emplace(const_cast<UMaterialInterface*>(Material));
 		}
 
 		for (const TPair<TSoftObjectPtr<UStreamableRenderAsset>, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.PassthroughMeshMap)
 		{
-			check(Pair.Value.ID == ModelResources.PassThroughMeshes.Num());
-			ModelResources.PassThroughMeshes.Add(Pair.Key);
+			check(Pair.Value.ID == ModelResources->PassThroughMeshes.Num());
+			ModelResources->PassThroughMeshes.Add(Pair.Key);
 		}
 
 		for (const TPair<TSoftObjectPtr<const UStreamableRenderAsset>, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.RuntimeReferencedMeshMap)
 		{
-			check(Pair.Value.ID == ModelResources.RuntimeReferencedMeshes.Num());
-			ModelResources.RuntimeReferencedMeshes.Add(Pair.Key);
+			check(Pair.Value.ID == ModelResources->RuntimeReferencedMeshes.Num());
+			ModelResources->RuntimeReferencedMeshes.Add(Pair.Key);
 		}
 
 		for (const TPair<TSoftObjectPtr<UTexture>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.PassthroughTextureMap)
 		{
-			check(Pair.Value.ID == ModelResources.PassThroughTextures.Num());
-			ModelResources.PassThroughTextures.Add(Pair.Key);
+			check(Pair.Value.ID == ModelResources->PassThroughTextures.Num());
+			ModelResources->PassThroughTextures.Add(Pair.Key);
 		}
 
 		for (const TPair<TSoftObjectPtr<const UTexture>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.RuntimeReferencedTextureMap)
 		{
-			check(Pair.Value.ID == ModelResources.RuntimeReferencedTextures.Num());
-			ModelResources.RuntimeReferencedTextures.Add(Pair.Key);
+			check(Pair.Value.ID == ModelResources->RuntimeReferencedTextures.Num());
+			ModelResources->RuntimeReferencedTextures.Add(Pair.Key);
 		}
 		
-		ModelResources.PhysicsAssets = MoveTemp(GenerationContext.CompilationContext.PhysicsAssets);
+		ModelResources->PhysicsAssets = MoveTemp(GenerationContext.CompilationContext.PhysicsAssets);
 
-		ModelResources.AnimBPs = MoveTemp(GenerationContext.AnimBPAssets);
-		ModelResources.AnimBpOverridePhysiscAssetsInfo = MoveTemp(GenerationContext.CompilationContext.AnimBpOverridePhysicsAssetsInfo);
+		ModelResources->AnimBPs = MoveTemp(GenerationContext.AnimBPAssets);
+		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(GenerationContext.CompilationContext.AnimBpOverridePhysicsAssetsInfo);
 
-		ModelResources.MaterialSlotNames = MoveTemp(GenerationContext.ReferencedMaterialSlotNames);
-		ModelResources.SocketArray = MoveTemp(GenerationContext.SocketArray);
+		ModelResources->MaterialSlotNames = MoveTemp(GenerationContext.ReferencedMaterialSlotNames);
+		ModelResources->SocketArray = MoveTemp(GenerationContext.SocketArray);
 
 		const int32 NumBones = GenerationContext.CompilationContext.UniqueBoneNames.Num() + GenerationContext.CompilationContext.RemappedBoneNames.Num();
-		ModelResources.BoneNamesMap.Reserve(NumBones);
+		ModelResources->BoneNamesMap.Reserve(NumBones);
 
 		for (auto& It : GenerationContext.CompilationContext.UniqueBoneNames)
 		{
-			ModelResources.BoneNamesMap.Add(It.Value, It.Key.Id);
+			ModelResources->BoneNamesMap.Add(It.Value, It.Key.Id);
 		}
 
 		for (auto& It : GenerationContext.CompilationContext.RemappedBoneNames)
 		{
-			ModelResources.BoneNamesMap.Add(It.Key, It.Value.Id);
+			ModelResources->BoneNamesMap.Add(It.Key, It.Value.Id);
 		}
 
-		ModelResources.SkinWeightProfilesInfo = MoveTemp(GenerationContext.CompilationContext.SkinWeightProfilesInfo);
+		ModelResources->SkinWeightProfilesInfo = MoveTemp(GenerationContext.CompilationContext.SkinWeightProfilesInfo);
 
 		TArray<FGeneratedImageProperties> ImageProperties;
 		GenerationContext.ImageProperties.GenerateValueArray(ImageProperties);
@@ -824,11 +823,11 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ImageProperties.Sort([](const FGeneratedImageProperties& PropsA, const FGeneratedImageProperties& PropsB)
 			{ return PropsA.ImagePropertiesIndex < PropsB.ImagePropertiesIndex;	});
 
-		ModelResources.ImageProperties.Empty(ImageProperties.Num());
+		ModelResources->ImageProperties.Empty(ImageProperties.Num());
 
 		for (const FGeneratedImageProperties& ImageProp : ImageProperties)
 		{
-			ModelResources.ImageProperties.Add({ ImageProp.TextureParameterName,
+			ModelResources->ImageProperties.Add({ ImageProp.TextureParameterName,
 										ImageProp.Filter,
 										ImageProp.SRGB,
 										ImageProp.bFlipGreenChannel,
@@ -839,9 +838,9 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		ModelResources.ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
-		ModelResources.StateUIDataMap = MoveTemp(GenerationContext.StateUIDataMap);
-		ModelResources.IntParameterOptionDataTable = MoveTemp(GenerationContext.IntParameterOptionDataTable);
+		ModelResources->ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
+		ModelResources->StateUIDataMap = MoveTemp(GenerationContext.StateUIDataMap);
+		ModelResources->IntParameterOptionDataTable = MoveTemp(GenerationContext.IntParameterOptionDataTable);
 
 		// Create the RealTimeMorphsTargets Blocks from the per mesh Morph data.
 		uint64 RealTimeMorphDataSize = 0;
@@ -851,7 +850,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		}
 		
 		ModelStreamableBulkData->RealTimeMorphStreamables.Empty(32);
-		ModelResources.EditorOnlyMorphTargetReconstructionData.Empty(RealTimeMorphDataSize);
+		ModelResources->EditorOnlyMorphTargetReconstructionData.Empty(RealTimeMorphDataSize);
 
 		uint64 RealTimeMorphDataOffsetInBytes = 0;
 		for (const TPair<uint32, FRealTimeMorphMeshData>& MeshData : GenerationContext.CompilationContext.RealTimeMorphTargetPerMeshData)
@@ -869,7 +868,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ResourceMeshData.SourceId = MeshData.Value.SourceId;
 
 			RealTimeMorphDataOffsetInBytes += DataSizeInBytes;
-			ModelResources.EditorOnlyMorphTargetReconstructionData.Append(MeshData.Value.Data);
+			ModelResources->EditorOnlyMorphTargetReconstructionData.Append(MeshData.Value.Data);
 		}
 	
 		// Create the Clothing Blocks from the per mesh Morph data.
@@ -880,7 +879,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		}
 		
 		ModelStreamableBulkData->ClothingStreamables.Empty(32);
-		ModelResources.EditorOnlyClothingMeshToMeshVertData.Empty(ClothingDataNum);
+		ModelResources->EditorOnlyClothingMeshToMeshVertData.Empty(ClothingDataNum);
 
 		uint64 ClothingDataOffsetInBytes = 0;
 		for (const TPair<uint32, FClothingMeshData>& MeshData : GenerationContext.CompilationContext.ClothingPerMeshData)
@@ -901,10 +900,10 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ResourceMeshData.SourceId = MeshData.Value.SourceId;
 
 			ClothingDataOffsetInBytes += DataSizeInBytes;
-			ModelResources.EditorOnlyClothingMeshToMeshVertData.Append(MeshData.Value.Data);
+			ModelResources->EditorOnlyClothingMeshToMeshVertData.Append(MeshData.Value.Data);
 		}
 
-		ModelResources.ClothingAssetsData = MoveTemp(GenerationContext.CompilationContext.ClothingAssetsData);
+		ModelResources->ClothingAssetsData = MoveTemp(GenerationContext.CompilationContext.ClothingAssetsData);
 
 		// A clothing backend, e.g. Chaos cloth, can use 2 config files, one owned by the asset, and another that is shared 
 		// among all assets in a SkeletalMesh. When merging different assets in a skeletalmesh we need to make sure only one of 
@@ -918,13 +917,13 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		};
 		
 		// Find shared configs to be used (One of each type) 
-		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources.ClothingAssetsData)
+		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources->ClothingAssetsData)
 		{
 			 for (FCustomizableObjectClothConfigData& ClothConfigData : ClothingAssetData.ConfigsData)
 			 {
 				  if (IsSharedConfigData(ClothConfigData))
 				  {
-					  FCustomizableObjectClothConfigData* FoundConfig = ModelResources.ClothSharedConfigsData.FindByPredicate(
+					  FCustomizableObjectClothConfigData* FoundConfig = ModelResources->ClothSharedConfigsData.FindByPredicate(
 						   [Name = ClothConfigData.ConfigName](const FCustomizableObjectClothConfigData& Other)
 						   {
 							   return Name == Other.ConfigName;
@@ -932,110 +931,73 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 					  if (!FoundConfig)
 					  {
-						   ModelResources.ClothSharedConfigsData.AddDefaulted_GetRef() = ClothConfigData;
+						  ModelResources->ClothSharedConfigsData.AddDefaulted_GetRef() = ClothConfigData;
 					  }
 				  }
 			 }
 		}
 		
 		// Remove shared configs
-		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources.ClothingAssetsData)
+		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources->ClothingAssetsData)
 		{
 			 ClothingAssetData.ConfigsData.RemoveAllSwap(IsSharedConfigData);
 		}
 
-		ModelResources.MeshMetadata = MoveTemp(GenerationContext.CompilationContext.MeshMetadata);
-		ModelResources.SurfaceMetadata = MoveTemp(GenerationContext.SurfaceMetadata);
+		ModelResources->MeshMetadata = MoveTemp(GenerationContext.CompilationContext.MeshMetadata);
+		ModelResources->SurfaceMetadata = MoveTemp(GenerationContext.SurfaceMetadata);
 
-		ModelResources.GroupNodeMap = GenerationContext.GroupNodeMap;
+		ModelResources->GroupNodeMap = GenerationContext.GroupNodeMap;
 
 		// If the optimization level is "none" disable texture streaming, because textures are all referenced
 		// unreal assets and progressive generation is not supported.
-		ModelResources.bIsTextureStreamingDisabled = GenerationContext.CompilationContext.Options.OptimizationLevel == 0;
+		ModelResources->bIsTextureStreamingDisabled = GenerationContext.CompilationContext.Options.OptimizationLevel == 0;
 		
-		ModelResources.bIsCompiledWithOptimization = GenerationContext.CompilationContext.Options.OptimizationLevel == UE_MUTABLE_MAX_OPTIMIZATION;
+		ModelResources->bIsCompiledWithOptimization = GenerationContext.CompilationContext.Options.OptimizationLevel == UE_MUTABLE_MAX_OPTIMIZATION;
 
-		ModelResources.bCompiledWithHDTextureCompression = GenerationContext.CompilationContext.Options.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
+		ModelResources->bCompiledWithHDTextureCompression = GenerationContext.CompilationContext.Options.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
 
-		ModelResources.AlwaysLoadedExtensionData = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
-
-		ModelResources.StreamedExtensionData.Empty(GenerationContext.StreamedExtensionData.Num());
-		for (const TPair<FName, UCustomizableObjectResourceDataContainer*>& Pair : GenerationContext.StreamedExtensionData)
-		{
-			const FName& ContainerName = Pair.Key;
-			UCustomizableObjectResourceDataContainer* Container = Pair.Value;
-
-			UCustomizableObjectResourceDataContainer* NewContainer = FindObject<UCustomizableObjectResourceDataContainer>(CurrentObject, *ContainerName.ToString());
-			if (!NewContainer)
-			{
-				NewContainer = NewObject<UCustomizableObjectResourceDataContainer>(
-					CurrentObject,
-					FName(*ContainerName.ToString()),
-					RF_Public);
-			}
-			
-			NewContainer->Data = Container->Data;
-			
-			ModelResources.StreamedExtensionData.Emplace(NewContainer);
-		}
+		ModelResources->AlwaysLoadedExtensionData = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
+		ModelResources->StreamedExtensionDataEditor = MoveTemp(GenerationContext.StreamedExtensionData);
 
 #if WITH_EDITORONLY_DATA
 		// Cache the tables that are used by more than one param so that CompileOnlySelected can work properly
-		ModelResources.TableToParamNames = MoveTemp(GenerationContext.TableToParamNames);
-		ModelResources.CustomizableObjectPathMap = MoveTemp(GenerationContext.CustomizableObjectPathMap);
+		ModelResources->TableToParamNames = MoveTemp(GenerationContext.TableToParamNames);
+		ModelResources->CustomizableObjectPathMap = MoveTemp(GenerationContext.CustomizableObjectPathMap);
 #endif
 
-		ModelResources.ComponentNamesPerObjectComponent = MoveTemp(GenerationContext.ComponentNames);
+		ModelResources->ComponentNamesPerObjectComponent = MoveTemp(GenerationContext.ComponentNames);
 
 		if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(GraphTraversal::GetRootObject(CurrentObject)->VersionBridge))
 		{
-			ModelResources.ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
+			ModelResources->ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
 		}
 
-		ModelResources.ComponentLODs = GenerationContext.NumLODs;
+		ModelResources->ComponentLODs = GenerationContext.NumLODs;
 
 		if (GenerationContext.bEnableLODStreaming)
 		{
-			ModelResources.ComponentNumLODsToStream = GenerationContext.NumMaxLODsToStream;
+			ModelResources->ComponentNumLODsToStream = GenerationContext.NumMaxLODsToStream;
 		}
 		else
 		{
-			for (TTuple<FName, uint8>& Pair : ModelResources.ComponentNumLODsToStream)
+			for (TTuple<FName, uint8>& Pair : ModelResources->ComponentNumLODsToStream)
 			{
 				Pair.Value = 0;
 			}
 		}
 
-		ModelResources.ComponentFirstLODAvailable = GenerationContext.FirstLODAvailable;
+		ModelResources->ComponentFirstLODAvailable = GenerationContext.FirstLODAvailable;
 		
-		ModelResources.ParticipatingObjects = MoveTemp(GenerationContext.ParticipatingObjects);
+		ModelResources->ParticipatingObjects = MoveTemp(GenerationContext.ParticipatingObjects);
 		
 		if (CurrentOptions.bGatherReferences)
 		{
-			CurrentObject->GetPrivate()->References = ModelResources;
-			CurrentObject->GetPrivate()->References.RuntimeReferencedTextures.Empty(); // Empty in case the of none optimization. In maximum optimization, they are Mutable textures. 
+			CurrentObject->GetPrivate()->ReferencedObjects = Cast<UModelResources>(StaticDuplicateObject(ModelResources, CurrentObject));
+			CurrentObject->GetPrivate()->ReferencedObjects->RuntimeReferencedTextures.Empty(); // Empty in case the of none optimization. In maximum optimization, they are Mutable textures. 
 			CurrentObject->Modify();
 		}
 
-		ModelResources.StreamedResourceData.Empty(GenerationContext.StreamedResourceData.Num());
-		for (TPair<FName, UCustomizableObjectResourceDataContainer*>& Pair : GenerationContext.StreamedResourceData)
-		{
-			const FName& ContainerName = Pair.Key;
-			UCustomizableObjectResourceDataContainer* Container = Pair.Value;
-
-			UCustomizableObjectResourceDataContainer* NewContainer = FindObject<UCustomizableObjectResourceDataContainer>(CurrentObject, *ContainerName.ToString());
-			if (!NewContainer)
-			{
-				NewContainer = NewObject<UCustomizableObjectResourceDataContainer>(
-					CurrentObject,
-					FName(*ContainerName.ToString()),
-					RF_Public);
-			}
-			
-			NewContainer->Data = Container->Data;
-			
-			ModelResources.StreamedResourceData.Emplace(NewContainer);
-		}
+		ModelResources->StreamedResourceDataEditor = MoveTemp(GenerationContext.StreamedResourceData);
 		
 		// Pass-through textures
 		TArray<FMutableSourceTextureData> NewCompileTimeReferencedTextures;
@@ -1128,16 +1090,23 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 			Model->GetPrivate()->UnloadRoms();
 		}
 
-		if (Result == ECompilationResultPrivate::Success || Result == ECompilationResultPrivate::Warnings)
+		if (!CurrentOptions.bIsCooking)
 		{
-			CurrentObject->GetPrivate()->SetModel(Model, GenerateIdentifier(*CurrentObject));
-		}
-		else
-		{
-			CurrentObject->GetPrivate()->SetModel(nullptr, {});
-		}
+			if (Result == ECompilationResultPrivate::Success || Result == ECompilationResultPrivate::Warnings)
+			{
+				CurrentObject->GetPrivate()->SetModel(Model, GenerateIdentifier(*CurrentObject));
+				CurrentObject->GetPrivate()->SetModelResources(ModelResources, CurrentOptions.bIsCooking);
+				CurrentObject->GetPrivate()->SetModelStreamableBulkData(ModelStreamableBulkData, CurrentOptions.bIsCooking);
+			}
+			else
+			{
+				CurrentObject->GetPrivate()->SetModel(nullptr, {});
+				CurrentObject->GetPrivate()->SetModelResources(nullptr, CurrentOptions.bIsCooking);
+				CurrentObject->GetPrivate()->SetModelStreamableBulkData(nullptr, CurrentOptions.bIsCooking);
+			}
 
-		CurrentObject->GetPrivate()->PostCompile();
+			CurrentObject->GetPrivate()->PostCompile();
+		}
 
 		UE_LOG(LogMutable, Display, TEXT("Finished compiling Customizable Object %s. Compilation took %5.3f seconds to complete."),
 			*CurrentObject->GetName(), FPlatformTime::Seconds() - CompilationStartTime);
@@ -1181,6 +1150,8 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	CurrentObject = nullptr;
 	CurrentRequest.Reset();
 	Model.Reset();
+	ModelResources = nullptr;
+	ModelStreamableBulkData.Reset();
 
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Completed compile request."), FPlatformTime::Seconds());
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: -----------------------------------------------------------"));
@@ -1251,6 +1222,8 @@ bool FCustomizableObjectCompiler::TryLoadCompiledDataFromDDC(UCustomizableObject
 	CustomizableObject.GetPrivate()->LoadCompiledDataFromDDC(CurrentOptions, DefaultPolicy, &CacheKey);
 	
 	Model = CustomizableObject.GetPrivate()->GetModel();
+	ModelResources = CustomizableObject.GetPrivate()->GetModelResources(CurrentOptions.bIsCooking);
+	ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData(CurrentOptions.bIsCooking);
 	return CustomizableObject.IsCompiled();
 }
 
@@ -1361,9 +1334,6 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ 0, uint32(Flags), Offset });
 			Offset += ResourceSize;
 		}
-
-		// Always work with the ModelStreamableData (Editor) when compiling. They'll be copied to the cooked version during PreSave.
-		CurrentObject->GetPrivate()->SetModelStreamableBulkData(ModelStreamableBulkData, false);
 	}
 
 	// Order matters
@@ -1375,7 +1345,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 	// Create SaveDD task
 	TRACE_BEGIN_REGION(UE_MUTABLE_SAVEDD_REGION);
-	SaveDDTask = MakeShareable(new FCustomizableObjectSaveDDRunnable(CurrentRequest, Model, CurrentObject->GetPrivate()->GetModelResources(CurrentOptions.bIsCooking), ModelStreamableBulkData));
+	SaveDDTask = MakeShareable(new FCustomizableObjectSaveDDRunnable(CurrentRequest, Model, *ModelResources, ModelStreamableBulkData));
 }
 
 
@@ -1396,6 +1366,8 @@ void FCustomizableObjectCompiler::FinishSavingDerivedDataTask()
 
 		MutablePrivate::FMutableCachedPlatformData& Data = CurrentObject->GetPrivate()->CachedPlatformsData.Add(PlatformName);
 		Data = MoveTemp(SaveDDTask->PlatformData);
+
+		Data.ModelResources->InitCookData();
 	}
 
 	// Order matters

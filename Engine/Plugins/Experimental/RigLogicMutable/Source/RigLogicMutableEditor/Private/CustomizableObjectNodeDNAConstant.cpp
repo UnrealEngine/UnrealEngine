@@ -65,6 +65,16 @@ mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeDNAConstant::GenerateMutab
 	FDNAPinData PinData;
 	PinData.ComponentName = ComponentName;
 	
+	if (SkeletalMesh)
+	{
+		// Note that this may be nullptr if the mesh doesn't have a DNA asset
+		PinData.SetDNAAsset(Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())));
+	}
+
+	// Populate instanced struct
+	FInstancedStruct Struct;
+	Struct.InitializeAs<FDNAPinData>(MoveTemp(PinData));
+
 	// DNA is usually quite large, so ideally it would be made a streaming constant to allow it to 
 	// be loaded on demand.
 	//
@@ -74,34 +84,10 @@ mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeDNAConstant::GenerateMutab
 
 	if (bShouldStreamDNA)
 	{
-		UCustomizableObjectResourceDataContainer* Container = nullptr;
-		Result->SetValue(CompilerInterface.MakeStreamedExtensionData(Container));
-
-		// Populate instanced struct
-		if (Container)
-		{
-			if (SkeletalMesh)
-			{
-				// Note that this may be nullptr if the mesh doesn't have a DNA asset
-				PinData.CopyFromDNAAsset(Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())), Container);
-			}
-
-			Container->Data.Data.InitializeAs<FDNAPinData>(MoveTemp(PinData));
-		}
+		Result->SetValue(CompilerInterface.MakeStreamedExtensionData(MoveTemp(Struct)));
 	}
 	else
 	{
-		if (SkeletalMesh)
-		{
-			UObject* OuterForOwnedObjects = const_cast<UObject*>(CompilerInterface.GetOuterForAlwaysLoadedObjects());
-
-			// Note that this may be nullptr if the mesh doesn't have a DNA asset
-			PinData.CopyFromDNAAsset(Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())), OuterForOwnedObjects);
-		}
-
-		FInstancedStruct Struct;
-		Struct.InitializeAs<FDNAPinData>(MoveTemp(PinData));
-
 		Result->SetValue(CompilerInterface.MakeAlwaysLoadedExtensionData(MoveTemp(Struct)));
 	}
 

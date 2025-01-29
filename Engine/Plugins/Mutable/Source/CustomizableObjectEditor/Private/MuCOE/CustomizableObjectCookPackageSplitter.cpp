@@ -12,6 +12,21 @@ REGISTER_COOKPACKAGE_SPLITTER(FCustomizableObjectCookPackageSplitter, UCustomiza
 
 namespace
 {
+UModelResources* FindModelResources(UCustomizableObject& Object)
+{
+	// All platforms should have the same resources
+	const TMap<FString, MutablePrivate::FMutableCachedPlatformData>& CachePlatforms = Object.GetPrivate()->CachedPlatformsData;
+	for (const TPair<FString, MutablePrivate::FMutableCachedPlatformData>& PlatformData : CachePlatforms)
+	{
+		if (PlatformData.Value.ModelResources)
+		{
+			return PlatformData.Value.ModelResources.Get();
+		}
+	}
+
+	return nullptr;
+}
+
 // Look up a streamed Resource Data constant by name on a Customizable Object.
 //
 // Returns nullptr if not found.
@@ -22,20 +37,20 @@ FCustomizableObjectStreamedResourceData* FindStreamedResourceData(
 {
 	return Algo::FindByPredicate(
 		StreamedResources,
-			[&ContainerName](const FCustomizableObjectStreamedResourceData& StreamedData)
+		[&ContainerName](const FCustomizableObjectStreamedResourceData& StreamedData)
+		{
+			const FSoftObjectPath& Path = StreamedData.GetPath().ToSoftObjectPath();
+
+			// ContainerName should match the last element of the path, which could be the
+			// sub-path string or the asset name.
+
+			if (Path.GetSubPathString().Len() > 0)
 			{
-				const FSoftObjectPath& Path = StreamedData.GetPath().ToSoftObjectPath();
-				
-				// ContainerName should match the last element of the path, which could be the
-				// sub-path string or the asset name.
+				return Path.GetSubPathString() == ContainerName;
+			}
 
-				if (Path.GetSubPathString().Len() > 0)
-				{
-					return Path.GetSubPathString() == ContainerName;
-				}
-
-				return Path.GetAssetName() == ContainerName;
-			});
+			return Path.GetAssetName() == ContainerName;
+		});
 }
 
 enum class EMoveContainerError
@@ -50,11 +65,11 @@ const TCHAR* LexToString(EMoveContainerError Error)
 {
 	switch (Error)
 	{
-		case EMoveContainerError::None: return TEXT("None");
-		case EMoveContainerError::FailedToLoadContainer: return TEXT("FailedToLoadContainer");
-		case EMoveContainerError::NameCollision: return TEXT("NameCollision");
-		case EMoveContainerError::RenameFailed: return TEXT("RenameFailed");
-		default: return TEXT("Unknown");
+	case EMoveContainerError::None: return TEXT("None");
+	case EMoveContainerError::FailedToLoadContainer: return TEXT("FailedToLoadContainer");
+	case EMoveContainerError::NameCollision: return TEXT("NameCollision");
+	case EMoveContainerError::RenameFailed: return TEXT("RenameFailed");
+	default: return TEXT("Unknown");
 	}
 }
 
@@ -78,7 +93,7 @@ EMoveContainerError MoveContainerToNewOuter(
 	if (Container->GetOuter() != NewOuter)
 	{
 		// Ensure the target object doesn't exist
-		if(FindObject<UObject>(NewOuter, *Container->GetName()))
+		if (FindObject<UObject>(NewOuter, *Container->GetName()))
 		{
 			return EMoveContainerError::NameCollision;
 		}
@@ -152,9 +167,16 @@ void GenerateNewPackage(const FCustomizableObjectStreamedResourceData& StreamedD
 bool FCustomizableObjectCookPackageSplitter::ShouldSplit(UObject* SplitData)
 {
 	UCustomizableObject* Object = CastChecked<UCustomizableObject>(SplitData);
-	const FModelResources& ModelResources = Object->GetPrivate()->GetModelResources(true);
+	
+	if (!Object->IsChildObject())
+	{
+		if(const UModelResources* ModelResources = FindModelResources(*Object))
+		{
+			return ModelResources->StreamedResourceData.Num() || ModelResources->StreamedExtensionData.Num();
+		}
+	}
 
-	return !Object->IsChildObject() && (ModelResources.StreamedResourceData.Num() > 0 || ModelResources.StreamedExtensionData.Num() > 0);
+	return false;
 }
 
 TArray<ICookPackageSplitter::FGeneratedPackage> FCustomizableObjectCookPackageSplitter::GetGenerateList(
@@ -164,19 +186,22 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FCustomizableObjectCookPackageSp
 	// Keep a strong reference to the CO.
 	StrongObject.Reset(OwnerObject);
 	
-	const UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
-	const FModelResources& ModelResources = Object->GetPrivate()->GetModelResources(true);
+	UCustomizableObject* Object = const_cast<UCustomizableObject*>(CastChecked<UCustomizableObject>(OwnerObject));
+
+	// All platforms should have the same resources
+	const UModelResources* ModelResources = FindModelResources(*Object);
+	check(ModelResources);
 
 	TArray<ICookPackageSplitter::FGeneratedPackage> Result;
 
 	// Generate a new package for each streamed Resource Data
-	for (const FCustomizableObjectStreamedResourceData& StreamedData : ModelResources.StreamedResourceData)
+	for (const FCustomizableObjectStreamedResourceData& StreamedData : ModelResources->StreamedResourceData)
 	{
 		GenerateNewPackage(StreamedData, OwnerPackage, OwnerObject, Result);
 	}
 
 	// Generate a new package for each streamed Extension Data
-	for (const FCustomizableObjectStreamedResourceData& StreamedData : ModelResources.StreamedExtensionData)
+	for (const FCustomizableObjectStreamedResourceData& StreamedData : ModelResources->StreamedExtensionData)
 	{
 		GenerateNewPackage(StreamedData, OwnerPackage, OwnerObject, Result);
 	}
@@ -229,11 +254,17 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 	};
 
 	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
-	FModelResources& ModelResources = Object->GetPrivate()->GetModelResources(true);
+
+	UModelResources* ModelResources = FindModelResources(*Object);
+	if (!ModelResources)
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Couldn't find ModelResources. CO %s"), *GetNameSafe(Object));
+		return false;
+	}
 
 	// There should be one generated package per streamed Resource Data
-	const int32 NumStreamedData = ModelResources.StreamedResourceData.Num();
-	const int32 NumStreamedExtensionData = ModelResources.StreamedExtensionData.Num();
+	const int32 NumStreamedData = ModelResources->StreamedResourceData.Num();
+	const int32 NumStreamedExtensionData = ModelResources->StreamedExtensionData.Num();
 	
 	check(NumStreamedData + NumStreamedExtensionData == PlaceholderPackages.Num());
 
@@ -247,7 +278,7 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 	for (int32 Index = 0; Index < NumStreamedData; ++Index)
 	{
 		const ICookPackageSplitter::FGeneratedPackageForPreSave& GeneratedPackage = PlaceholderPackages[Index];
-		if (!PreSavePackage(GeneratedPackage, ModelResources.StreamedResourceData))
+		if (!PreSavePackage(GeneratedPackage, ModelResources->StreamedResourceData))
 		{
 			return false;
 		}
@@ -258,7 +289,7 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 	for (int32 Index = 0; Index < NumStreamedExtensionData; ++Index)
 	{
 		const ICookPackageSplitter::FGeneratedPackageForPreSave& GeneratedPackage = PlaceholderPackages[NumStreamedData + Index];
-		if (!PreSavePackage(GeneratedPackage, ModelResources.StreamedExtensionData))
+		if (!PreSavePackage(GeneratedPackage, ModelResources->StreamedExtensionData))
 		{
 			return false;
 		}
@@ -275,18 +306,23 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* 
 	// array on the CO to how it was before PreSaveGeneratorPackage.
 
 	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
-	FModelResources& ModelResources = Object->GetPrivate()->GetModelResources(true);
+	UModelResources* ModelResources = FindModelResources(*Object);
+	if (!ModelResources)
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Couldn't find ModelResources. CO %s"), *GetNameSafe(Object));
+		return;
+	}
 
 	TArray<FCustomizableObjectStreamedResourceData> NewArray;
 	NewArray.Reset(SavedContainerNames.Num());
 
 	for (const FString& ContainerName : SavedContainerNames)
 	{
-		FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources.StreamedResourceData, ContainerName);
+		FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources->StreamedResourceData, ContainerName);
 		if (!ResourceData)
 		{
 			UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed Resource Data container with name %s in array of %d entries"),
-				*ContainerName, ModelResources.StreamedResourceData.Num());
+				*ContainerName, ModelResources->StreamedResourceData.Num());
 
 			continue;
 		}
@@ -298,17 +334,17 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* 
 		NewArray.Emplace(Container);
 	}
 
-	ModelResources.StreamedResourceData = NewArray;
+	ModelResources->StreamedResourceData = NewArray;
 
 	NewArray.Reset(SavedExtensionContainerNames.Num());
 
 	for (const FString& ContainerName : SavedExtensionContainerNames)
 	{
-		FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources.StreamedExtensionData, ContainerName);
+		FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources->StreamedExtensionData, ContainerName);
 		if (!ResourceData)
 		{
 			UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed Extension Data container with name %s in array of %d entries"),
-				*ContainerName, ModelResources.StreamedExtensionData.Num());
+				*ContainerName, ModelResources->StreamedExtensionData.Num());
 
 			continue;
 		}
@@ -320,7 +356,7 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* 
 		NewArray.Emplace(Container);
 	}
 
-	ModelResources.StreamedExtensionData = NewArray;
+	ModelResources->StreamedExtensionData = NewArray;
 }
 
 bool FCustomizableObjectCookPackageSplitter::PopulateGeneratedPackage(
@@ -333,18 +369,18 @@ bool FCustomizableObjectCookPackageSplitter::PopulateGeneratedPackage(
 	// Move the container into its newly generated package
 
 	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
-	FModelResources& ModelResources = Object->GetPrivate()->GetModelResources(true);
+	UModelResources* ModelResources = FindModelResources(*Object);
 
-	FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources.StreamedResourceData, GeneratedPackage.RelativePath);
+	FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources->StreamedResourceData, GeneratedPackage.RelativePath);
 	if (!ResourceData)
 	{
-		ResourceData = FindStreamedResourceData(ModelResources.StreamedExtensionData, GeneratedPackage.RelativePath);
+		ResourceData = FindStreamedResourceData(ModelResources->StreamedExtensionData, GeneratedPackage.RelativePath);
 	}
 
 	if (!ResourceData)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed resource Data container with name %s in arrays of %d and %d entries"),
-			*GeneratedPackage.RelativePath, ModelResources.StreamedResourceData.Num(), ModelResources.StreamedExtensionData.Num());
+			*GeneratedPackage.RelativePath, ModelResources->StreamedResourceData.Num(), ModelResources->StreamedExtensionData.Num());
 
 		return false;
 	}
@@ -381,18 +417,18 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratedPackage(
 	// that everything is the same as it was before cooking.
 
 	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
-	FModelResources& ModelResources = Object->GetPrivate()->GetModelResources(true);
+	UModelResources* ModelResources = FindModelResources(*Object);
 
-	FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources.StreamedResourceData, GeneratedPackage.RelativePath);
+	FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources->StreamedResourceData, GeneratedPackage.RelativePath);
 	if (!ResourceData)
 	{
-		ResourceData = FindStreamedResourceData(ModelResources.StreamedExtensionData, GeneratedPackage.RelativePath);
+		ResourceData = FindStreamedResourceData(ModelResources->StreamedExtensionData, GeneratedPackage.RelativePath);
 	}
 
 	if (!ResourceData)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed resource Data container with name %s in arrays of %d and %d entries"),
-			*GeneratedPackage.RelativePath, ModelResources.StreamedResourceData.Num(), ModelResources.StreamedExtensionData.Num());
+			*GeneratedPackage.RelativePath, ModelResources->StreamedResourceData.Num(), ModelResources->StreamedExtensionData.Num());
 
 		return;
 	}

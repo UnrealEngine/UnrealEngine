@@ -191,17 +191,19 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 
 	Object = InObject;
 
-	const FModelResources& ModelResources = InObject->GetPrivate()->GetModelResources();
-
 	CapturedDescriptor = Descriptor;
 	InObject->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
 
 	CapturedDescriptorHash = FDescriptorHash(Descriptor);
 	NumObjectComponents = InObject->GetComponentCount();
-	FirstLODAvailable = ModelResources.ComponentFirstLODAvailable;
-	FirstResidentLOD = ModelResources.ComponentNumLODsToStream;
-	ComponentNames = ModelResources.ComponentNamesPerObjectComponent;
 	
+	if (const UModelResources* ModelResources = InObject->GetPrivate()->GetModelResources())
+	{
+		FirstLODAvailable = ModelResources->ComponentFirstLODAvailable;
+		FirstResidentLOD = ModelResources->ComponentNumLODsToStream;
+		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
+	}
+
 	MutableSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;	
 	check(MutableSystem);
 
@@ -837,6 +839,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
 
 	UCustomizableObject* Object = Instance ? Instance->GetCustomizableObject() : nullptr;
+	UModelResources* ModelResources = Object ? Object->GetPrivate()->GetModelResources() : nullptr;
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	UCustomizableObjectSystemPrivate* SystemPrivate = System ? System->GetPrivate() : nullptr;
@@ -923,16 +926,16 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	Context->UpdateCallback.ExecuteIfBound(ContextPublic);
 	Context->UpdateNativeCallback.Broadcast(ContextPublic);
 
-	if (Object)
+	if (ModelResources)
 	{
 		for (const int32 ResourceIndex : Context->StreamedResourceIndex)
 		{
-			Object->GetPrivate()->GetModelResources().StreamedResourceData[ResourceIndex].Release();
+			ModelResources->StreamedResourceData[ResourceIndex].Release();
 		}
 
 		for (const int32 ResourceIndex : Context->ExtensionStreamedResourceIndex)
 		{
-			Object->GetPrivate()->GetModelResources().StreamedExtensionData[ResourceIndex].Release();
+			ModelResources->StreamedExtensionData[ResourceIndex].Release();
 		}
 	}
 	
@@ -956,7 +959,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		Context->UpdateTime = FPlatformTime::Seconds() - Context->StartUpdateTime;		
 	}
 	
-	const FName ObjectName = Object ? Object->GetFName() : NAME_None;
+	const FName ObjectName = GetFNameSafe(Object);
 	const FName InstanceName = GetFNameSafe(Instance);
 	UE_LOG(LogMutable, Verbose, TEXT("Finished Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d  QueueTime=%f, UpdateTime=%f"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber, Context->QueueTime, Context->UpdateTime);
 	
@@ -1144,18 +1147,22 @@ void UCustomizableObjectSystemPrivate::GetMipStreamingConfig(const UCustomizable
 
 	// From user-controlled per-state flag?
 	const FString CurrentState = Instance.GetCurrentState();
-	if (const FMutableStateData* State = Instance.GetCustomizableObject()->GetPrivate()->GetModelResources().StateUIDataMap.Find(CurrentState))
+
+	if (const UModelResources* ModelResources = Instance.GetCustomizableObject()->GetPrivate()->GetModelResources())
 	{
-		bOutNeverStream = State->bDisableTextureStreaming;
-	}
+		if (const FMutableStateData* State = ModelResources->StateUIDataMap.Find(CurrentState))
+		{
+			bOutNeverStream = State->bDisableTextureStreaming;
+		}
 
 #if WITH_EDITORONLY_DATA
-	// Was streaming disabled at object-compilation time? 
-	if (Instance.GetCustomizableObject()->GetPrivate()->GetModelResources().bIsTextureStreamingDisabled)
-	{
-		bOutNeverStream = true;
-	}
+		// Was streaming disabled at object-compilation time? 
+		if (ModelResources->bIsTextureStreamingDisabled)
+		{
+			bOutNeverStream = true;
+		}
 #endif
+	}
 
 	OutMipsToSkip = 0; // 0 means generate all mips
 
@@ -2274,7 +2281,7 @@ namespace impl
 
 		const UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
 		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
-		const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+		const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 		const int32 ImageIndex = (*GetImagesData)[GetImageIndex].ImageIndex;
 
@@ -2337,7 +2344,7 @@ namespace impl
 		
 		const UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
 		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
-		const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+		const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 		const mu::FInstance* MutableInstance = OperationData->MutableInstance.Get();
 
@@ -2545,7 +2552,7 @@ namespace impl
 		{
 			const UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
 			const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
-			const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+			const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 			uint32 ReferenceID = LOD.Mesh->GetReferencedMesh();
 
@@ -3522,9 +3529,11 @@ if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
 		UCustomizableObjectSystemPrivate* SystemPrivateData = System->GetPrivate();
 
 		SystemPrivateData->CurrentInstanceBeingUpdated = CandidateInstance;
-		
+
+		const UModelResources& ModelResources = CandidateInstance->GetCustomizableObject()->GetPrivate()->GetModelResourcesChecked();
+
 		FString StateName = CandidateInstance->GetCustomizableObject()->GetPrivate()->GetStateName(CandidateInstance->GetPrivate()->GetState());
-		const FMutableStateData* StateData = CandidateInstance->GetCustomizableObject()->GetPrivate()->GetModelResources().StateUIDataMap.Find(StateName);
+		const FMutableStateData* StateData = ModelResources.StateUIDataMap.Find(StateName);
 
 		Operation->bLiveUpdateMode = false;
 
@@ -3573,7 +3582,7 @@ if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
 
 #if WITH_EDITOR
 		// Async load all Runtime Referenced Textures.
-		const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures = CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures;
+		const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures = ModelResources.RuntimeReferencedTextures;
 		if (!RuntimeReferencedTextures.IsEmpty())
 		{
 			UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Texture"));
@@ -3602,7 +3611,8 @@ if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
 					return;
 				}
 			
-				System->GetPrivate()->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures);
+				const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
+				System->GetPrivate()->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), ModelResources.RuntimeReferencedTextures);
 				Event.Trigger();
 			}));
 		}
@@ -3665,7 +3675,7 @@ if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
 		if (bRequestAllLODs)
 		{
 			TMap<FName, uint8> RequestedLODs = Operation->GetRequestedLODs();
-			for (const FName& ComponentName : Operation->Object->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
+			for (const FName& ComponentName : ModelResources.ComponentNamesPerObjectComponent)
 			{
 				RequestedLODs.Add(ComponentName, 0);
 			}
@@ -4096,7 +4106,7 @@ void UCustomizableObjectSystem::DiscardInstances()
 	{
 
 		UCustomizableObjectInstance* COI = Iterator->CustomizableObjectInstance.Get();
-		
+
 		const bool bUpdating = Private->CurrentMutableOperation && Private->CurrentMutableOperation->Instance == Iterator->CustomizableObjectInstance;
 		if (COI && COI->GetPrivate() && !bUpdating)
 		{
@@ -4110,54 +4120,51 @@ void UCustomizableObjectSystem::DiscardInstances()
 
 				if (UCustomizableObject* CustomizableObject = COI->GetCustomizableObject())
 				{
-					const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
-				
-					for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
+					if (const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources())
 					{
-						UCustomizableObjectInstanceUsage* InstanceUsage = *It;
 
-						if (InstanceUsage->GetCustomizableObjectInstance() != COI)
+						for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
 						{
-							continue;
-						}
+							UCustomizableObjectInstanceUsage* InstanceUsage = *It;
+							if (InstanceUsage->GetCustomizableObjectInstance() != COI)
+							{
+								continue;
+							}
 
 #if WITH_EDITOR
-						if (InstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-						{
-							continue;
-						}
-#endif
-						
-						if (USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent()))
-						{
-							const FName& ComponentName = InstanceUsage->GetComponentName();
-							const int32 ObjectComponentIndex = ModelResources.ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-							if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+							if (InstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
 							{
-								USkeletalMesh* SkeletalMesh = nullptr;
-					
-								if (IsReplaceDiscardedWithReferenceMeshEnabled())
-								{
-									// Force load the reference mesh if necessary. 
-									SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
-								}
-
-								Parent->EmptyOverrideMaterials();
-								Parent->SetSkeletalMesh(SkeletalMesh);
+								continue;
 							}
-						}
-					
-						for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-						{
-							Extension->OnCustomizableObjectInstanceUsageDiscarded(*InstanceUsage);
+#endif
+
+							if (USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent()))
+							{
+								const FName& ComponentName = InstanceUsage->GetComponentName();
+								const int32 ObjectComponentIndex = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+								if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+								{
+									USkeletalMesh* SkeletalMesh = nullptr;
+
+									if (IsReplaceDiscardedWithReferenceMeshEnabled())
+									{
+										// Force load the reference mesh if necessary. 
+										SkeletalMesh = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+									}
+
+									Parent->EmptyOverrideMaterials();
+									Parent->SetSkeletalMesh(SkeletalMesh);
+								}
+							}
+
 						}
 					}
 				}
+
+				Iterator.RemoveCurrent();
+				NumInstancesDiscarded++;
 			}
 		}
-
-		Iterator.RemoveCurrent();
-		NumInstancesDiscarded++;
 	}
 }
 

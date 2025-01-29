@@ -52,7 +52,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 		MeshIDs[LODIndex] = LOD.MeshID;
 	}
 
-	const FModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
 
 	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
 	{

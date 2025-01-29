@@ -95,7 +95,7 @@ class FCustomizableObjectSaveDDRunnable : public FRunnable
 {
 public:
 
-	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<mu::FModel> InModel, FModelResources& ModelResources, TSharedPtr<FModelStreamableBulkData> ModelStreamables);
+	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<mu::FModel> InModel, UModelResources& ModelResources, TSharedPtr<FModelStreamableBulkData> ModelStreamables);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -135,6 +135,7 @@ public:
 
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<FModelStreamableBulkData> ModelStreamables;
+	TArray64<uint8> ModelResourcesData;
 
 	// Cached platform data
 	MutablePrivate::FMutableCachedPlatformData PlatformData;

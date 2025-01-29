@@ -11,6 +11,12 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(TO
 	{
 		return false;
 	}
+
+	const UModelResources* ModelResources = TargetCustomizableObject->GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		return false;
+	}
 	
 	// Test this parameter configuration in all the states of the CO
 	const uint32 StateCount = TargetCustomizableObject->GetStateCount();
@@ -33,7 +39,7 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(TO
 		{
 			// Force generation of all LODS
 			TMap<FName, uint8> RequestedLodLevels;
-			for (const FName ComponentName : TargetCustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
+			for (const FName ComponentName : ModelResources->ComponentNamesPerObjectComponent)
 			{
 				RequestedLodLevels.Add(ComponentName, 0);
 			}

@@ -745,14 +745,9 @@ public:
 	/** Find a mesh if already generated for a given source and flags. */
 	TSharedPtr<mu::FMesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
 
-	/** Add a resource to the streamed resources array.
-	  * OutStreamedResourceContainer - Container to store the streamed resource.
-	  * Returns resource index in the array of streamed resources. */
-	int32 AddStreamedResource(const uint32 InResourceHash, UCustomizableObjectResourceDataContainer*& OutStreamedResourceContainer);
-
 	/** Adds a streamed resource of type AssetUserData.
 	  * Returns resource index in the array of streamed resources. */
-	int32 AddAssetUserDataToStreamedResources(UAssetUserData* AssetUserData);
+	int32 AddStreamedResource(UAssetUserData& AssetUserData);
 
 	// Check if the Id of the node Node already exists, if it's new adds it to NodeIds array, otherwise, returns new Id
 	const FGuid GetNodeIdUnique(const UCustomizableObjectNode* Node);
@@ -760,10 +755,6 @@ public:
 	/** Generates shared surface IDs for all surface nodes. If one or more nodes are equal, they will use the same SharedSurfaceId */
 	void GenerateSharedSurfacesUniqueIds();
 
-
-	/** Check if the PhysicsAsset of a given SkeletalMesh has any SkeletalBodySetup with BoneNames not present in the
-	* InSkeletalMesh's RefSkeleton, if so, adds the PhysicsAsset to the DiscartedPhysicsAssetMap to display a warning later on */
-	//void CheckPhysicsAssetInSkeletalMesh(const USkeletalMesh* InSkeletalMesh);
 
 	/** Get the reference skeletal mesh associated to the current mesh component being generated */
 	FMutableComponentInfo* GetCurrentComponentInfo();
@@ -803,8 +794,7 @@ public:
 	TMap<FString, FString> CustomizableObjectPathMap;
 	TMap<FString, FMutableParameterData> ParameterUIDataMap;
 	TMap<FString, FMutableStateData> StateUIDataMap;
-	TMap<TTuple<FString, FString>, TSet<TSoftObjectPtr<UDataTable>>> IntParameterOptionDataTable;
-	//TMap<UPhysicsAsset*, uint32> DiscartedPhysicsAssetMap;
+	TMap<FIntegerParameterOptionKey, FIntegerParameterOptionDataTable> IntParameterOptionDataTable;
 
 
 	// Used to aviod Nodes with duplicated ids
@@ -902,12 +892,12 @@ public:
 
 	/** Resource Data constants */
 	TMap<uint32, int32> StreamedResourceIndices;
-	TArray<TPair<FName, UCustomizableObjectResourceDataContainer*>> StreamedResourceData;
+	TArray<FCustomizableObjectResourceData> StreamedResourceData;
 
 	/** Extension Data constants are collected here */
 	FExtensionDataCompilerInterface ExtensionDataCompilerInterface;
 	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
-	TArray<TPair<FName, UCustomizableObjectResourceDataContainer*>> StreamedExtensionData;
+	TArray<FCustomizableObjectResourceData> StreamedExtensionData;
 
 	/** Map to relate a Composite Data Table Row and its original DataTable */
 	TMap<UDataTable*,TMap<FName, TArray<UDataTable*>>> CompositeDataTableRowToOriginalDataTableMap;

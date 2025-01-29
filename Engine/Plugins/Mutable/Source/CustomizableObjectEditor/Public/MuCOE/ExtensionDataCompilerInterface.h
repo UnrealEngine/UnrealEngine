@@ -5,7 +5,6 @@
 #include "MuR/ExtensionData.h"
 
 struct FInstancedStruct;
-class UCustomizableObjectResourceDataContainer;
 struct FMutableGraphGenerationContext;
 
 /**
@@ -22,16 +21,6 @@ public:
 	 * 
 	 * This constant will be cooked out to its own package and will be loaded as needed.
 	 * 
-	 * Importantly, any UObjects that are referenced by the Extension Data that aren't in an asset
-	 * package should have the container returned from this function as their Outer. This ensures
-	 * that they get cooked into the correct package for streaming.
-	 *
-	 * For example, if the Extension Data has a dynamically generated USkeletalMesh that it
-	 * references, which doesn't belong to another asset, the USkeletalMesh should have the given
-	 * container as its Outer.
-	 * 
-	 * Assign the constant data to the FInstancedStruct within the container's Data member.
-	 * 
 	 * The provided FInstancedStruct will be visible to the garbage collector, so any object
 	 * references from UPROPERTYs in the instanced struct will be treated as hard references from
 	 * the Customizable Object.
@@ -40,7 +29,7 @@ public:
 	 * TSoftObjectPtr, because the container will be moved to a different package during cooking
 	 * and your paths won't be automatically updated.
 	 */
-	TSharedPtr<const mu::FExtensionData> MakeStreamedExtensionData(UCustomizableObjectResourceDataContainer*& OutContainer);
+	TSharedPtr<const mu::FExtensionData> MakeStreamedExtensionData(FInstancedStruct&& Data);
 
 	/**
 	 * Register a new Extension Data compile-time constant that will always be loaded.

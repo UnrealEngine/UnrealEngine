@@ -21,10 +21,4 @@ public:
 	// Valid in Cooked builds
 	UPROPERTY()
 	TObjectPtr<UAssetUserData> AssetUserData;
-
-#if WITH_EDITORONLY_DATA
-	// Valid in the Editor
-	UPROPERTY(Transient)
-	TObjectPtr<UAssetUserData> AssetUserDataEditor;
-#endif
 };

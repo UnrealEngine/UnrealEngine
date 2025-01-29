@@ -256,12 +256,12 @@ void UCustomizableInstancePrivate::InitCustomizableObjectData(const UCustomizabl
 FCustomizableInstanceComponentData* UCustomizableInstancePrivate::GetComponentData(const FName& ComponentName)
 {
 	UCustomizableObject* Object = GetPublic()->GetCustomizableObject();
-	if (!Object)
+	if (!Object || !Object->IsCompiled())
 	{
 		return nullptr;
 	}
 
-	const int32 ObjectComponentIndex = Object->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+	const int32 ObjectComponentIndex = Object->GetPrivate()->GetModelResourcesChecked().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 	if (ObjectComponentIndex == INDEX_NONE)
 	{
 		return nullptr;
@@ -1920,6 +1920,8 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 		return false;
 	}
 
+	const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
+
 	const int32 NumInstanceComponents = OperationData->InstanceUpdateData.Components.Num();
 
 	// To be indexed with instance component index
@@ -1976,7 +1978,7 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 			continue;
 		}
 
-		const FName ComponentName = CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+		const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 		if (OperationData->bUseMeshCache)
 		{
@@ -2067,7 +2069,7 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 			{
 				const FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
 				const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
-				const FName ComponentName = OperationData->Instance->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+				const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 				if (ComponentName == OldMesh.Key)
 				{
@@ -2123,7 +2125,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 	TMap<FName, TObjectPtr<USkeletalMesh>> OldSkeletalMeshes = SkeletalMeshes;
 
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
 	// Collate the Extension Data on the instance into groups based on the extension that produced
 	// it, so that we only need to call extension functions such as OnSkeletalMeshCreated once for
@@ -2197,8 +2199,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 				case mu::FExtensionData::EOrigin::ConstantStreamed:
 				{
+#if WITH_EDITOR
+					check(ModelResources.StreamedExtensionDataEditor.IsValidIndex(ExtensionOutput.Data->Index));
+					ReferencedExtensionData = &ModelResources.StreamedExtensionDataEditor[ExtensionOutput.Data->Index];
+#else
 					check(ModelResources.StreamedExtensionData.IsValidIndex(ExtensionOutput.Data->Index));
-
 					const FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[ExtensionOutput.Data->Index];
 					if (!StreamedData.IsLoaded())
 					{
@@ -2212,6 +2217,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 					}
 
 					ReferencedExtensionData = &StreamedData.GetLoadedData();
+#endif
 				}
 				break;
 
@@ -2255,11 +2261,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			continue;
 		}
 		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
-		if (!CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
+		if (!ModelResources.ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
 			continue;
 		}
-		const FName ComponentName = CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+		const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 		FCustomizableInstanceComponentData* ComponentData = GetComponentData(ComponentName);
 		if (!ComponentData)
@@ -3094,7 +3100,11 @@ void UCustomizableInstancePrivate::SetReferenceSkeletalMesh() const
 		return;
 	}
 	
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		return;
+	}
 	
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
 	{
@@ -3112,8 +3122,8 @@ void UCustomizableInstancePrivate::SetReferenceSkeletalMesh() const
 #endif
 
 		const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-		const int32 ObjectComponentIndex = Instance->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-		if (!ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+		const int32 ObjectComponentIndex = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+		if (!ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
 		{
 			continue;
 		}
@@ -3122,7 +3132,7 @@ void UCustomizableInstancePrivate::SetReferenceSkeletalMesh() const
 		{
 			Parent->EmptyOverrideMaterials();
 			
-			USkeletalMesh* SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+			USkeletalMesh* SkeletalMesh = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
 			Parent->SetSkeletalMesh(SkeletalMesh);
 		}
 	}
@@ -3611,18 +3621,6 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 
 	// Asset User Data
 	{
-		for (const FMutableRefAssetUserData& MutAssetUserData : RefSkeletalMeshData.AssetUserData)
-		{
-			if (const FCustomizableObjectAssetUserData* DataPtr = MutAssetUserData.AssetUserData->Data.Data.GetPtr<FCustomizableObjectAssetUserData>())
-			{
-#if WITH_EDITORONLY_DATA
-				SkeletalMesh->AddAssetUserData(DataPtr->AssetUserDataEditor);
-#else
-				SkeletalMesh->AddAssetUserData(DataPtr->AssetUserData);
-#endif
-			}
-		}
-
 		const FCustomizableInstanceComponentData* ComponentData = GetComponentData(ObjectComponentIndex);
 		check(ComponentData);
 		for (TObjectPtr<UAssetUserData> AssetUserData : ComponentData->AssetUserDataArray)
@@ -3778,7 +3776,7 @@ bool UCustomizableInstancePrivate::BuildSkeletonData(const TSharedRef<FUpdateCon
 
 		BoneInfoMap.Reserve(RawRefBoneCount);
 
-		const FModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResources();
+		const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
 		for (int32 Index = 0; Index < RawRefBoneCount; ++Index)
 		{
 			const FName BoneName = RawRefBoneInfo[Index].Name;
@@ -3899,7 +3897,7 @@ bool UCustomizableInstancePrivate::BuildSkeletonData(const TSharedRef<FUpdateCon
 }
 
 
-void UCustomizableInstancePrivate::BuildMeshSockets(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const FModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, TSharedPtr<const mu::FMesh> MutableMesh)
+void UCustomizableInstancePrivate::BuildMeshSockets(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, TSharedPtr<const mu::FMesh> MutableMesh)
 {
 	// Build mesh sockets.
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildMeshSockets);
@@ -4113,7 +4111,7 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 	// It must be not null as it's checked in the calling function
 	check(CustomizableObject);
 
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	const TArray<FCustomizableObjectClothingAssetData>& ClothingAssetsData = ModelResources.ClothingAssetsData;
 	const TArray<FCustomizableObjectClothConfigData>& ClothSharedConfigsData = ModelResources.ClothSharedConfigsData;
 
@@ -5109,7 +5107,7 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 		return false;
 	}
 
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[Component->Id.GetValue()];
 
 	const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
@@ -5344,7 +5342,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 	UCustomizableObject* CustomizableObject = GetPublic()->GetCustomizableObject();
 
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 
 	TArray<FSoftObjectPath> AssetsToStream;
@@ -5443,9 +5441,21 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < OperationData->InstanceUpdateData.Components.Num(); ++InstanceComponentIndex)
 		{
 			const FInstanceUpdateData::FComponent& Component = Components[InstanceComponentIndex];
+			FCustomizableInstanceComponentData* ComponentData = GetComponentData(Component.Id);
+
+
+			const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
+			const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
+
+			for (int32 AssetUserDataIndex : RefSkeletalMeshData.AssetUserDataIndices)
+			{
+#if !WITH_EDITOR
+				OperationData->StreamedResourceIndex.AddUnique(AssetUserDataIndex); // Used to hold/release streamed resources in non-editor builds.
+#endif
+				ComponentData->StreamedResourceIndex.AddUnique(AssetUserDataIndex);
+			}
 
 			const FName ComponentName = OperationData->ComponentNames[Component.Id.GetValue()];
-
 			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
 			{
 				const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
@@ -5456,31 +5466,19 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 					continue;
 				}
 
-				FCustomizableInstanceComponentData* ComponentData = GetComponentData(Component.Id);
-
 				const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
 
 				for (uint64 ResourceId : StreamedResources)
 				{
-					FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);	
-		
+					FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
+
 					if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::AssetUserData)
 					{
 						const uint32 ResourceIndex = TypedResourceId.Id;
-						if (!ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
-						{
-							UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceData.Num(), ResourceIndex);
-							continue; 
-						}
-
-						const FCustomizableObjectStreamedResourceData& StreamedResource = ModelResources.StreamedResourceData[ResourceIndex];
-						if (!StreamedResource.IsLoaded())
-						{
-							OperationData->StreamedResourceIndex.Add(ResourceIndex);
-							AssetsToStream.AddUnique(StreamedResource.GetPath().ToSoftObjectPath());
-						}
-
-						ComponentData->StreamedResourceIndex.Add(ResourceIndex);
+#if !WITH_EDITOR
+						OperationData->StreamedResourceIndex.AddUnique(ResourceIndex); // Used to hold/release streamed resources in non-editor builds.
+#endif
+						ComponentData->StreamedResourceIndex.AddUnique(ResourceIndex);
 					}
 					else if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::RealTimeMorphTarget)
 					{
@@ -5613,10 +5611,10 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 									FString WarningMessage = FString::Printf(TEXT("Two submeshes have the same anim slot index [%s] in a Mutable Instance."), *SlotIndex.ToString());
 									UE_LOG(LogMutable, Warning, TEXT("%s"), *WarningMessage);
-	#if WITH_EDITOR
+#if WITH_EDITOR
 									FMessageLog MessageLog("Mutable");
 									MessageLog.Notify(FText::FromString(WarningMessage), EMessageSeverity::Warning, true);
-	#endif
+#endif
 								}
 							}
 						}
@@ -5625,12 +5623,12 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 					{
 						AnimBPGameplayTags.AddTag(FGameplayTag::RequestGameplayTag(*Tag));
 					}
-	#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
 					else if (Tag.RemoveFromStart("__MeshPath:"))
 					{
 						ComponentData->MeshPartPaths.Add(Tag);
 					}
-	#endif
+#endif
 				}
 
 				const int32 AdditionalPhysicsNum = MutableMesh->AdditionalPhysicsBodies.Num();
@@ -5641,6 +5639,29 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 					ComponentData->PhysicsAssets.AdditionalPhysicsAssetsToLoad.Add(ExternalId);
 					AssetsToStream.Add(ModelResources.AnimBpOverridePhysiscAssetsInfo[ExternalId].SourceAsset.ToSoftObjectPath());
 				}
+			}
+
+
+			for (int32 ResourceIndex : ComponentData->StreamedResourceIndex)
+			{
+#if WITH_EDITOR
+				if (!ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
+				{
+					UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceDataEditor.Num(), ResourceIndex);
+				}
+#else
+				if (!ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
+				{
+					UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceData.Num(), ResourceIndex);
+					continue;
+				}
+
+				const FCustomizableObjectStreamedResourceData& StreamedResource = ModelResources.StreamedResourceData[ResourceIndex];
+				if (!StreamedResource.IsLoaded())
+				{
+					AssetsToStream.AddUnique(StreamedResource.GetPath().ToSoftObjectPath());
+				}
+#endif
 			}
 		}
 	}
@@ -5669,6 +5690,15 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		NewEntry.Name = Name;
 		check(NewEntry.Name != NAME_None);
 
+#if WITH_EDITOR
+		if (!ModelResources.StreamedExtensionDataEditor.IsValidIndex(ExtensionData->Index))
+		{
+			// The compiled data appears to be out of sync with the CO's properties
+
+			UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed Extension Data with index %d in %s. Compiled data may be stale."),
+				ExtensionData->Index, *CustomizableObject->GetFullName());
+		}
+#else
 		if (!ModelResources.StreamedExtensionData.IsValidIndex(ExtensionData->Index))
 		{
 			// The compiled data appears to be out of sync with the CO's properties
@@ -5690,6 +5720,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 		OperationData->ExtensionStreamedResourceIndex.Add(ExtensionData->Index);
 		AssetsToStream.Add(StreamedData.GetPath().ToSoftObjectPath());
+#endif
 	}
 	
 	TArray<UE::Tasks::FTaskEvent> StreamingCompletionEvents;
@@ -6039,7 +6070,13 @@ const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOv
 		return nullptr;
 	}
 
-	FName ComponentName = Object->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ComponentIndex.GetValue()];
+	const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		return nullptr;
+	}
+
+	FName ComponentName = ModelResources->ComponentNamesPerObjectComponent[ComponentIndex.GetValue()];
 	FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
 	return ComponentData ? &ComponentData->OverrideMaterials : nullptr;
 }
@@ -6055,7 +6092,7 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(const TSharedRef<
 
 	UCustomizableObjectPrivate* CustomizableObjectPrivate = GetPublic()->GetCustomizableObject()->GetPrivate();
 
-	FModelResources& ModelResources = CustomizableObjectPrivate->GetModelResources();
+	UModelResources& ModelResources = *CustomizableObjectPrivate->GetModelResources();
 
 	for (int32 ResourceIndex : OperationData->StreamedResourceIndex)
 	{
@@ -6098,16 +6135,25 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(const TSharedRef<
 	{
 		for (int32 ResourceIndex : ComponentData.StreamedResourceIndex)
 		{
-			const FCustomizableObjectResourceData& ResourceData = ModelResources.StreamedResourceData[ResourceIndex].GetLoadedData();
-
-			if (const FCustomizableObjectAssetUserData* AUDResource = ResourceData.Data.GetPtr<FCustomizableObjectAssetUserData>())
+#if WITH_EDITOR
+			if (ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
 			{
-#if WITH_EDITORONLY_DATA
-				ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserDataEditor);
-#else
-				ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
-#endif
+				if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
+				{
+					ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
+				}
 			}
+#else
+			if (ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
+			{
+				const FCustomizableObjectResourceData& ResourceData = ModelResources.StreamedResourceData[ResourceIndex].GetLoadedData();
+
+				if (const FCustomizableObjectAssetUserData* AUDResource = ResourceData.Data.GetPtr<FCustomizableObjectAssetUserData>())
+				{
+					ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
+				}
+			}
+#endif
 		}
 
 		// Loaded Skeletons
@@ -6318,7 +6364,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 	UCustomizableObject* CustomizableObject = Public->GetCustomizableObject();
 
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 	TArray<FGeneratedTexture> NewGeneratedTextures;
 
@@ -6361,11 +6407,11 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
 
-		if (!CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
+		if (!ModelResources.ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
 			continue;
 		}
-		const FName& ComponentName = CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+		const FName& ComponentName = ModelResources.ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 		TObjectPtr<USkeletalMesh>* Result = SkeletalMeshes.Find(ComponentName);
 		TObjectPtr<USkeletalMesh> SkeletalMesh = Result ? *Result : nullptr;
@@ -7050,7 +7096,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 #endif
 
 			const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-			const int32 ObjectComponentIndex = OperationData->Instance->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+			const int32 ObjectComponentIndex = ModelResources.ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 			
 			int32 InstanceComponentIndex = -1;
 			for (int32 CurrentInstanceIndex=0; CurrentInstanceIndex<OperationData->InstanceUpdateData.Components.Num(); ++CurrentInstanceIndex)
@@ -7220,8 +7266,12 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 	FMutableUpdateCandidate MutableUpdateCandidate(this);
 
 	// Clamp Min LOD
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
-	
+	const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		return;
+	}
+
 	bool bMinLODChanged = false;
 	
 	// Save the new LODs
@@ -7232,7 +7282,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 	
 	const TMap<FName, uint8>& GeneratedLODsPerComponent = GetPrivate()->CommittedDescriptorHash.RequestedLODsPerComponent;
 	
-	for (const FName& ComponentName : CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
+	for (const FName& ComponentName : ModelResources->ComponentNamesPerObjectComponent)
 	{
 		uint8& InMinLOD = MutableUpdateCandidate.MinLOD.FindOrAdd(ComponentName);
 		if (const uint8* Result = InMinLODs.Find(ComponentName))
@@ -7242,8 +7292,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 
 		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentName);
 		MutableUpdateCandidate.FirstLODAvailable.Add(ComponentName, MinLODIdx);
-
-		const int32 MaxLODIdx = ModelResources.ComponentLODs[ComponentName] - 1;
+		const int32 MaxLODIdx = ModelResources->ComponentLODs[ComponentName] - 1;
 		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
 
 		uint8 DescriptorMinLOD = 0;
@@ -7251,9 +7300,9 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		{
 			DescriptorMinLOD = *Result;
 		}
-		
+
 		bMinLODChanged |= DescriptorMinLOD != InMinLOD;
-		
+
 		if (UCustomizableObjectSystem::GetInstance()->IsOnlyGenerateRequestedLODsEnabled())
 		{
 			uint8 CurrentMinLOD = 0;
@@ -7261,10 +7310,10 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 			{
 				CurrentMinLOD = *Result;
 			}
-			
+
 			PrivateData->SetCOInstanceFlags(InMinLOD > CurrentMinLOD ? PendingLODsDowngrade : ECONone);
 
-			const uint8 FirstNonStreamedLODIndex = FMath::Clamp(CustomizableObject->GetPrivate()->GetModelResources().ComponentNumLODsToStream[ComponentName], 0, MaxLODIdx);
+			const uint8 FirstNonStreamedLODIndex = FMath::Clamp(ModelResources->ComponentNumLODsToStream[ComponentName], 0, MaxLODIdx);
 
 			MutableUpdateCandidate.RequestedLODLevels.Add(ComponentName, FirstNonStreamedLODIndex);
 
@@ -7278,12 +7327,12 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 			{
 				PredictedLOD = FMath::Min(*Result, PredictedLOD);
 			}
-				
+
 			// Save new RequestedLODs
 			MutableUpdateCandidate.RequestedLODLevels[ComponentName] = PredictedLOD;
 		}
 	}
-
+	
 	if (bMinLODChanged || GeneratedLODsPerComponent != MutableUpdateCandidate.RequestedLODLevels)
 	{
 		// TODO: Remove this flag as it will become redundant with the new InOutRequestedUpdates system

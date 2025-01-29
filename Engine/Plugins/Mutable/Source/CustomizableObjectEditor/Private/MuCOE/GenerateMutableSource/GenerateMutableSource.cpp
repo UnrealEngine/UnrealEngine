@@ -353,52 +353,31 @@ TSharedPtr<mu::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const F
 }
 
 
-int32 FMutableGraphGenerationContext::AddStreamedResource(uint32 InResourceHash, UCustomizableObjectResourceDataContainer*& OutNewResource)
+int32 FMutableGraphGenerationContext::AddStreamedResource(UAssetUserData& AssetUserData)
 {
 	if (bParticipatingObjectsPass)
 	{
-		return INDEX_NONE;	
+		return INDEX_NONE;
 	}
-	
-	OutNewResource = nullptr;
+
+	const uint32 AssetIdentifier = AssetUserData.GetUniqueID();
 
 	// Return resource index if found.
-	if (int32* ResourceIndex = StreamedResourceIndices.Find(InResourceHash))
+	if (int32* ResourceIndex = StreamedResourceIndices.Find(AssetIdentifier))
 	{
 		return *ResourceIndex;
 	}
-	
-	int32 NewResourceIndex = StreamedResourceData.Num();
-	const FString ContainerName = GetObjectName() + FString::Printf(TEXT("_SR_%d"), NewResourceIndex);
 
-	OutNewResource = NewObject<UCustomizableObjectResourceDataContainer>(
-		GetTransientPackage(),
-		FName(*ContainerName),
-		RF_Public);
+	FCustomizableObjectAssetUserData ResourceData;
+	ResourceData.AssetUserData = &AssetUserData;
 
-	StreamedResourceData.Emplace(ContainerName, OutNewResource);
-	StreamedResourceIndices.Add({ InResourceHash, NewResourceIndex });
+	const int32 ResourceIndex = StreamedResourceData.Num();
 
-	return NewResourceIndex;
-}
+	FCustomizableObjectResourceData& Resource = StreamedResourceData.AddDefaulted_GetRef();
+	Resource.Type = ECOResourceDataType::AssetUserData;
+	Resource.Data.InitializeAs<FCustomizableObjectAssetUserData>(MoveTemp(ResourceData));
 
-
-int32 FMutableGraphGenerationContext::AddAssetUserDataToStreamedResources(UAssetUserData* AssetUserData)
-{
-	check(AssetUserData);
-	const uint32 AssetIdentifier = AssetUserData->GetUniqueID();
-
-	UCustomizableObjectResourceDataContainer* NewResource = nullptr;
-	const int32 ResourceIndex = AddStreamedResource(AssetIdentifier, NewResource);
-
-	if (NewResource) // Nullptr if not new
-	{
-		FCustomizableObjectAssetUserData ResourceData;
-		ResourceData.AssetUserDataEditor = AssetUserData;
-
-		NewResource->Data.Type = ECOResourceDataType::AssetUserData;
-		NewResource->Data.Data = FInstancedStruct::Make(ResourceData);
-	}
+	StreamedResourceIndices.Add({ AssetIdentifier, ResourceIndex });
 
 	return ResourceIndex;
 }
@@ -466,22 +445,6 @@ void FMutableGraphGenerationContext::GenerateSharedSurfacesUniqueIds()
 		}
 	}
 }
-
-
-//void FMutableGraphGenerationContext::CheckPhysicsAssetInSkeletalMesh(const USkeletalMesh* SkeletalMesh)
-//{
-//	if (SkeletalMesh && SkeletalMesh->GetPhysicsAsset() && !DiscartedPhysicsAssetMap.Find(SkeletalMesh->GetPhysicsAsset()))
-//	{
-//		for (const TObjectPtr<USkeletalBodySetup>& Bodies : SkeletalMesh->GetPhysicsAsset()->SkeletalBodySetups)
-//		{
-//			if (Bodies->BoneName != NAME_None && SkeletalMesh->GetRefSkeleton().FindBoneIndex(Bodies->BoneName) == INDEX_NONE)
-//			{
-//				DiscartedPhysicsAssetMap.Add(SkeletalMesh->GetPhysicsAsset(), DiscartedPhysicsAssetMap.Num());
-//				break;
-//			}
-//		}
-//	}
-//}
 
 
 FMutableComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
@@ -1346,7 +1309,12 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
 
 		// Set the RefSkeletalMesh
-		Data.SkeletalMesh = TObjectPtr<USkeletalMesh>(RefSkeletalMesh);
+		if (!GenerationContext.CompilationContext.Options.TargetPlatform->IsClientOnly()
+			|| GenerationContext.CompilationContext.Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+		{
+			Data.SkeletalMesh = RefSkeletalMesh;
+		}
+
 		Data.SoftSkeletalMesh = RefSkeletalMesh;
 
 		// Set the optional USkeletalMeshLODSettings that will be applied to the generated transient meshes or the baked meshes
@@ -1454,13 +1422,7 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 			{
 				if (AssetUserData)
 				{
-					FMutableRefAssetUserData& MutAssetUserData = Data.AssetUserData.AddDefaulted_GetRef();
-					MutAssetUserData.AssetUserDataIndex = GenerationContext.AddAssetUserDataToStreamedResources(AssetUserData);
-					if (MutAssetUserData.AssetUserDataIndex != INDEX_NONE)
-					{
-						MutAssetUserData.AssetUserData = GenerationContext.StreamedResourceData[MutAssetUserData.AssetUserDataIndex].Value;
-						check(MutAssetUserData.AssetUserData->Data.Type == ECOResourceDataType::AssetUserData);
-					}
+					Data.AssetUserDataIndices.AddUnique(GenerationContext.AddStreamedResource(*AssetUserData));
 				}
 			}
 		}

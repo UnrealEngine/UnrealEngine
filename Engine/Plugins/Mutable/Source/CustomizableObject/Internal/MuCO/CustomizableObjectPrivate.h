@@ -50,7 +50,7 @@ class UTexture;
 class UAnimInstance;
 class UAssetUserData;
 class USkeletalMeshLODSettings;
-struct FModelResources;
+class UModelResources;
 struct FModelStreamableBulkData;
 struct FObjectAndNameAsStringProxyArchive;
 struct FCustomizableObjectInstanceDescriptor;
@@ -58,6 +58,7 @@ struct FCustomizableObjectInstanceDescriptor;
 
 FGuid CUSTOMIZABLEOBJECT_API GenerateIdentifier(const UCustomizableObject& CustomizableObject);
 
+FString CUSTOMIZABLEOBJECT_API GetModelResourcesNameForPlatform(const UCustomizableObject& CustomizableObject, const ITargetPlatform& Platform);
 
 // A USTRUCT version of FMeshToMeshVertData in SkeletalMeshTypes.h
 // We are taking advantage of the padding data to store from which asset this data comes from
@@ -216,10 +217,6 @@ struct FMutableRemappedBone
 	{
 		return Name == InName;
 	}
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRemappedBone& RemappedBone);
-#endif
 };
 
 
@@ -369,10 +366,6 @@ struct CUSTOMIZABLEOBJECT_API FMutableModelImageProperties
 	TEnumAsByte<enum TextureAddress> AddressY;
 
 	bool operator!=(const FMutableModelImageProperties& rhs) const;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableModelImageProperties& ImageProps);
-#endif
 };
 
 
@@ -483,22 +476,6 @@ struct FMutableRefSkeletalMeshSettings
 
 
 USTRUCT()
-struct FMutableRefAssetUserData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TObjectPtr<UCustomizableObjectResourceDataContainer> AssetUserData;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	int32 AssetUserDataIndex = INDEX_NONE;
-#endif
-
-};
-
-
-USTRUCT()
 struct CUSTOMIZABLEOBJECT_API FMutableRefSkeletalMeshData
 {
 	GENERATED_BODY()
@@ -549,14 +526,11 @@ struct CUSTOMIZABLEOBJECT_API FMutableRefSkeletalMeshData
 
 	// Asset user data
 	UPROPERTY()
-	TArray<FMutableRefAssetUserData> AssetUserData;
-	
+	TArray<int32> AssetUserDataIndices;
+
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data);
-
-	void InitResources(UCustomizableObject* InOuter, FModelResources& InModelResources, const ITargetPlatform* InTargetPlatform);
 #endif
-
 };
 
 
@@ -787,6 +761,35 @@ struct FMutableParameterIndex
 	int32 Index = INDEX_NONE;
 	int32 TypedIndex = INDEX_NONE;
 };
+
+
+USTRUCT()
+struct CUSTOMIZABLEOBJECT_API FIntegerParameterOptionKey
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString ParameterName;
+
+	UPROPERTY()
+	FString ParameterOption;
+
+#if WITH_EDITOR
+	friend CUSTOMIZABLEOBJECT_API uint32 GetTypeHash(const FIntegerParameterOptionKey& Key);
+	bool operator==(const FIntegerParameterOptionKey& Other) const = default;
+#endif
+};
+
+
+USTRUCT()
+struct CUSTOMIZABLEOBJECT_API FIntegerParameterOptionDataTable
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSet<TSoftObjectPtr<UDataTable>> DataTables;
+};
+
 
 USTRUCT()
 struct CUSTOMIZABLEOBJECT_API FIntegerParameterUIData
@@ -1020,8 +1023,8 @@ namespace MutablePrivate
 		/** Serialized mu::FModel */
 		TArray64<uint8> ModelData;
 
-		/** Serialized FModelResources */
-		TArray64<uint8> ModelResourcesData;
+		/** Serialized UModelResources */
+		TStrongObjectPtr<UModelResources> ModelResources;
 
 		/** Streamable resources info such as files and offsets. */
 		TSharedPtr<FModelStreamableBulkData> ModelStreamables;
@@ -1129,39 +1132,18 @@ struct FMutableParamNameSet
 	GENERATED_BODY()
 
 	TSet<FString> ParamNames;
-
-	friend FArchive& operator<<(FArchive& Ar, FMutableParamNameSet& MutableParamNameSet);
 };
 
 
-/** Wrapper to Mutable Extensions data.
-  * Only used when serializing extensions data. Required to use Unreal's serialization system, which allows serializing optional data. */
+/** Class containing all UE resources derived from a CO compilation. These resources will be embedded in the CO at cook time but not in the editor.
+  * Editor compilations will serialize this class to disk using the Serialize methods. Ensure new fields are serialized, too.
+  * Variables and settings that should not change until the CO is re-compiled should be stored here. */
 UCLASS()
-class UExtensionData : public UObject
+class CUSTOMIZABLEOBJECT_API UModelResources : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	void CopyFrom(const FModelResources& ModelResources);
-	
-	void MoveTo(FModelResources& ModelResources);
-	
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
-};
-
-
-/** Struct containing all UE resources derived from a CO compilation. These resources will be embedded in the CO at cook time but not in the editor.
-  * Editor compilations will serialize this struct to disk using the Serialize methods. Ensure new fields are serialized, too.
-  * Variables and settings that should not change until the CO is re-compiled should be stored here. */
-USTRUCT()
-struct FModelResources
-{
-	GENERATED_BODY()
-
 	/** 
 	 * All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
 	 * properties for everything that Mutable doesn't create or modify. This struct stores the information used from
@@ -1244,7 +1226,8 @@ struct FModelResources
 
 #if WITH_EDITORONLY_DATA
 	/** DataTable used by an int parameter and its value. */
-	TMap<TTuple<FString, FString>, TSet<TSoftObjectPtr<UDataTable>>> IntParameterOptionDataTable;
+	UPROPERTY()
+	TMap<FIntegerParameterOptionKey, FIntegerParameterOptionDataTable> IntParameterOptionDataTable;
 #endif
 	
 	UPROPERTY()
@@ -1271,26 +1254,37 @@ struct FModelResources
 
 	/** Map to identify what CustomizableObject owns a parameter. Used to display a tooltip when hovering a parameter
 	 * in the Prev. instance panel */
+	UPROPERTY()
 	TMap<FString, FString> CustomizableObjectPathMap;
 
+	UPROPERTY()
 	TMap<FString, FCustomizableObjectIdPair> GroupNodeMap;
 
 	/** If the object is compiled with maximum optimizations. */
+	UPROPERTY()
 	bool bIsCompiledWithOptimization = true;
 
 	/** This is a non-user-controlled flag to disable streaming (set at object compilation time, depending on optimization). */
+	UPROPERTY()
 	bool bIsTextureStreamingDisabled = false;
 
 	/** List of external packages that if changed, a compilation is required.
 	  * Key is the package name. Value is the the UPackage::Guid, which is regenerated each time the packages is saved.
 	  *
 	  * Updated each time the CO is compiled and saved in the Derived Data. */
+	UPROPERTY()
 	TMap<FName, FGuid> ParticipatingObjects;
 
 	// Used to know if roms and other resources must be streamed from the DDC.
 	bool bIsStoredInDDC = false;
 	UE::DerivedData::FCacheKey DDCKey = UE::DerivedData::FCacheKey::Empty;
 	UE::DerivedData::ECachePolicy DDCDefaultPolicy = UE::DerivedData::ECachePolicy::Default;
+
+	UPROPERTY()
+	TArray<FCustomizableObjectResourceData> StreamedResourceDataEditor;
+
+	UPROPERTY()
+	TArray<FCustomizableObjectResourceData> StreamedExtensionDataEditor;
 #endif
 
 	// Constant Resources streamed in on demand when generating meshes
@@ -1324,17 +1318,17 @@ struct FModelResources
 	UPROPERTY()
 	FString ReleaseVersion;
 
+	UPROPERTY()
+	int32 CodeVersion = 0;
+
 #if WITH_EDITORONLY_DATA
 	/** Value of the variable TextureCompression in the last compilation of this CO.
 		* this is needed since we can compile a CO through blueprints with a different 
 		* compilation setting than the stored in the COE.*/
 	UPROPERTY()
 	bool bCompiledWithHDTextureCompression = false;
-#endif
-
-#if WITH_EDITORONLY_DATA
-	void CUSTOMIZABLEOBJECT_API Serialize(FObjectAndNameAsStringProxyArchive& Ar, bool bIsCooking);
-	bool CUSTOMIZABLEOBJECT_API Unserialize(FObjectAndNameAsStringProxyArchive& Ar, UCustomizableObject& Outer, const ITargetPlatform* InTargetPlatform, bool bIsCooking);
+	
+	void InitCookData();
 #endif
 };
 
@@ -1442,7 +1436,7 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 
 	/** Stores resources to be used by MutableModel In-Game. Cooked resources. */
 	UPROPERTY()
-	FModelResources ModelResources;
+	TObjectPtr<UModelResources> ModelResources;
 
 #if WITH_EDITORONLY_DATA
 	/** 
@@ -1450,7 +1444,7 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 	 * Editor-Only to avoid packaging assets referenced by editor compilations. 
 	 */
 	UPROPERTY(Transient)
-	FModelResources ModelResourcesEditor;
+	TObjectPtr<UModelResources> ModelResourcesEditor;
 
 	/**
 	 * Stores streamable data info to be used by MutableModel in the Editor. Editor streaming.
@@ -1464,13 +1458,16 @@ public:
 	const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& GetModel();
 	const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> GetModel() const;
 
-	FModelResources& GetModelResources();
-	const FModelResources& GetModelResources() const;
+	UModelResources* GetModelResources();
+	const UModelResources* GetModelResources() const;
+	const UModelResources& GetModelResourcesChecked() const;
+
 
 #if WITH_EDITORONLY_DATA
-	FModelResources& GetModelResources(bool bIsCooking);
-	const FModelResources& GetModelResources(bool bIsCooking) const;
+	UModelResources* GetModelResources(bool bIsCooking);
+	const UModelResources* GetModelResources(bool bIsCooking) const;
 
+	void SetModelResources(UModelResources* InModelResources, bool bIsCooking);
 	void SetModelStreamableBulkData(const TSharedPtr<FModelStreamableBulkData>& StreamableData, bool bIsCooking);
 #endif
 	
@@ -1662,7 +1659,7 @@ public:
 
 	/** Reference to all UObject used in game. Only updated during the compilation if the user explicitly wants to save all references. */
 	UPROPERTY()
-	FModelResources References;
+	TObjectPtr<UModelResources> ReferencedObjects;
 	
 	// Map of name to index of ParameterProperties.
 	// use this to lookup fast by Name
@@ -1821,6 +1818,7 @@ public:
 		RemoveObsoletMeshInterpolateAndGeometryOp,
 
 		RemoveObsoleteDataTypesFromEnum,
+		ConvertModelResourcesToUObject,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion
@@ -1828,6 +1826,6 @@ public:
 	
 	static constexpr int32 CurrentSupportedVersion = ECustomizableObjectVersions::LastCustomizableObjectVersion;
 	
-	static constexpr int32 DerivedDataVersion = 2;
+	static constexpr int32 DerivedDataVersion = 3;
 };
 

@@ -341,13 +341,14 @@ void FCustomizableObjectCompileRunnable::Tick()
 
 FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest,
 	TSharedPtr<mu::FModel> InModel,
-	FModelResources& InModelResources,
+	UModelResources& InModelResources,
 	TSharedPtr<FModelStreamableBulkData> InModelStreamables)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable)
 
 	Model = InModel;
 	ModelStreamables = InModelStreamables;
+	PlatformData.ModelResources = TStrongObjectPtr<UModelResources>(&InModelResources);
 
 	Options = InRequest->GetCompileOptions();
 
@@ -362,9 +363,9 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 
 	// Cache ModelResources
 	{
-		FMemoryWriter64 MemoryWriter(PlatformData.ModelResourcesData);
+		FMemoryWriter64 MemoryWriter(ModelResourcesData);
 		FObjectAndNameAsStringProxyArchive ObjectWriter(MemoryWriter, true);
-		InModelResources.Serialize(ObjectWriter, Options.bIsCooking);
+		InModelResources.Serialize(ObjectWriter);
 	}
 
 	// Cache Morphs and Clothing. 
@@ -568,7 +569,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SerializeModelResourcesForDDC);
 
-		const FValue ModelResourcesValue = FValue::Compress(FSharedBuffer::MakeView(PlatformData.ModelResourcesData.GetData(), PlatformData.ModelResourcesData.Num()));
+		const FValue ModelResourcesValue = FValue::Compress(FSharedBuffer::MakeView(ModelResourcesData.GetData(), ModelResourcesData.Num()));
 		RecordBuilder.AddValue(MutablePrivate::GetDerivedDataModelResourcesId(), ModelResourcesValue);
 	}
 
@@ -691,7 +692,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk(bool& bSto
 		// Serailize headers to validate data
 		*ModelMemoryWriter << CustomizableObjectHeader;
 
-		ModelMemoryWriter->Serialize(PlatformData.ModelResourcesData.GetData(), PlatformData.ModelResourcesData.Num() * sizeof(uint8));
+		ModelMemoryWriter->Serialize(ModelResourcesData.GetData(), ModelResourcesData.Num() * sizeof(uint8));
 
 		{
 			// ModelMemoryWriter (Writer to disk) doesn't handle FNames properly. Serialize them ModelStreamables in two steps.

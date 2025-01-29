@@ -262,12 +262,12 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 							continue;
 						}
 
-						const int32 ResourceIndex = GenerationContext.AddAssetUserDataToStreamedResources(AssetUserData);
+						const int32 ResourceIndex = GenerationContext.AddStreamedResource(*AssetUserData);
 						
 						if (ResourceIndex >= 0)
 						{
 							FCustomizableObjectStreameableResourceId ResourceId;
-							ResourceId.Id = GenerationContext.AddAssetUserDataToStreamedResources(AssetUserData);
+							ResourceId.Id = (uint32)ResourceIndex;
 							ResourceId.Type = (uint8)FCustomizableObjectStreameableResourceId::EType::AssetUserData;
 
 							StreamedResources.Add(ResourceId);
@@ -1008,8 +1008,8 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 
 	for (const FName& Name : RowNames)
 	{
-		TSet<TSoftObjectPtr<UDataTable>>& DataTables = GenerationContext.IntParameterOptionDataTable.FindOrAdd(MakeTuple(TableNode->ParameterName, Name.ToString()));
-		DataTables.Add(TSoftObjectPtr<UDataTable>(const_cast<UDataTable*>(DataTable)));
+		FIntegerParameterOptionDataTable& Data = GenerationContext.IntParameterOptionDataTable.FindOrAdd({ TableNode->ParameterName, Name.ToString() });
+		Data.DataTables.Add(TSoftObjectPtr<UDataTable>(const_cast<UDataTable*>(DataTable)));
 	}
 	
 	// Generating Parameter UI MetaData if not exists

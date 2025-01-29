@@ -411,10 +411,18 @@ bool BakeCustomizableObjectInstance(
 		return false;
 	}
 
+	// Early out if the Instance ModelResources is not valid.
+	const UModelResources* ModelResources = InstanceCO->GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		UE_LOG(LogMutable, Error, TEXT("The ModelResources from the Customizable Object is not valid."));
+		return false;
+	}
+
 	// COI Validation completed : Proceed with the baking operation ----------------------------------------------------------------------------------
 	
 	// Notify of better configuration -> Continue operation normally
-	if (InstanceCO->GetPrivate()->GetModelResources().bCompiledWithHDTextureCompression == false)
+	if (ModelResources->bCompiledWithHDTextureCompression == false)
 	{
 		FCustomizableObjectEditorLogger::CreateLog(
 		LOCTEXT("CustomizableObjecInstanceBakingUtils_LowQualityTextures", "The Customizable Object wasn't compiled with high quality textures. For the best baking results, change the Texture Compression setting and recompile it."))
@@ -842,9 +850,9 @@ bool BakeCustomizableObjectInstance(
 
 			// Copy LODSettings from the Reference Skeletal Mesh
 			{
-				if (InstanceCO && InstanceCO->GetPrivate()->GetModelResources().ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
 				{
-					USkeletalMeshLODSettings* LODSettings = InstanceCO->GetPrivate()->GetModelResources().ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMeshLODSettings;
+					USkeletalMeshLODSettings* LODSettings = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMeshLODSettings;
 					SkeletalMesh->SetLODSettings(LODSettings);
 				}
 			}

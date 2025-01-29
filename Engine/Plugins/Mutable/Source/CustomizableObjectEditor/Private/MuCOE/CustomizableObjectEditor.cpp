@@ -1487,7 +1487,7 @@ void FCustomizableObjectEditor::DebugObject() const
 
 void FCustomizableObjectEditor::ClearGatheredReferences()
 {
-	CustomizableObject->GetPrivate()->References = {};
+	CustomizableObject->GetPrivate()->ReferencedObjects = {};
 	CustomizableObject->Modify();
 }
 

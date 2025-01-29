@@ -89,7 +89,7 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		!=
 		nullptr;
 
-	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
 	if (!bAlreadyStreaming)
 	{

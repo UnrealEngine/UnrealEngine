@@ -54,20 +54,16 @@ mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeGroomConstant::GenerateMut
 
 	// Create node and extension data container
 	mu::Ptr<mu::NodeExtensionDataConstant> Result = new mu::NodeExtensionDataConstant();
-	
+
+	FInstancedStruct Struct;
+	Struct.InitializeAs<FGroomPinData>(GroomData);
+
 	// Grooms are usually quite large, so set it up as a streaming constant to allow it to be
 	// loaded on demand.
 	//
 	// If needed we could expose an editable UPROPERTY to give the user the option of making this
 	// an always-loaded constant.
-	UCustomizableObjectResourceDataContainer* Container = nullptr;
-	Result->SetValue(CompilerInterface.MakeStreamedExtensionData(Container));
-
-	if (Container)
-	{
-		// Populate instanced struct
-		Container->Data.Data.InitializeAs<FGroomPinData>(GroomData);
-	}
+	Result->SetValue(CompilerInterface.MakeStreamedExtensionData(MoveTemp(Struct)));
 
 	return Result;
 }

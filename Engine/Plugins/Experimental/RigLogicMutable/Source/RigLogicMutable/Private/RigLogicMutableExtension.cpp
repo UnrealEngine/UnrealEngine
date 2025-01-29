@@ -29,17 +29,10 @@ FDNAPinData& FDNAPinData::operator=(FDNAPinData&& Source)
 	return *this;
 }
 
-void FDNAPinData::CopyFromDNAAsset(const UDNAAsset* SourceAsset, UObject* OuterForOwnedObjects)
+void FDNAPinData::SetDNAAsset(UDNAAsset* SourceAsset)
 {
-	if (SourceAsset)
-	{
-		DNAAsset = URigLogicMutableExtension::CopyDNAAsset(SourceAsset, OuterForOwnedObjects);
-		DNAAsset->bKeepDNAAfterInitialization = true;
-	}
-	else
-	{
-		DNAAsset = nullptr;
-	}
+	DNAAsset = SourceAsset;
+	DNAAsset->bKeepDNAAfterInitialization = SourceAsset != nullptr;
 }
 
 TArray<FCustomizableObjectPinType> URigLogicMutableExtension::GetPinTypes() const
@@ -93,6 +86,18 @@ void URigLogicMutableExtension::OnSkeletalMeshCreated(
 		}
 	}
 }
+
+#if WITH_EDITOR
+void URigLogicMutableExtension::MovePrivateReferencesToContainer(FInstancedStruct& Struct, UObject* Container) const
+{
+	FDNAPinData* Data = Struct.GetMutablePtr<FDNAPinData>();
+	if (Data
+		&& Data->GetDNAAsset() != nullptr)
+	{
+		Data->SetDNAAsset(CopyDNAAsset(Data->GetDNAAsset(), Container));
+	}
+}
+#endif
 
 UDNAAsset* URigLogicMutableExtension::CopyDNAAsset(const UDNAAsset* Source, UObject* OuterForCopy)
 {

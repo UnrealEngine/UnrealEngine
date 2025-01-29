@@ -22,6 +22,7 @@ class FRunnableThread;
 class FText;
 class UCustomizableObject;
 class UCustomizableObjectNode;
+class UModelResources;
 struct FMutableGraphGenerationContext;
 
 namespace mu
@@ -129,6 +130,9 @@ private:
 
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+
+	// Protected from GC with FCustomizableObjectCompiler::AddReferencedObjects
+	TObjectPtr<UModelResources> ModelResources;
 
 	// Protected from GC with FCustomizableObjectCompiler::AddReferencedObjects
 	TObjectPtr<UCustomizableObject> CurrentObject = nullptr;

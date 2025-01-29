@@ -83,7 +83,7 @@ TAutoConsoleVariable<bool> CVarMutableUseBulkData(
 
 TAutoConsoleVariable<int32> CVarMutableDerivedDataCacheUsage(
 	TEXT("mutable.DerivedDataCacheUsage"),
-	2,
+	0, // TODO Pere: Set back to 2 before submit
 	TEXT("Derived data cache access for cooked data.")
 	TEXT("0 - None. Disables access to the cache.")
 	TEXT("1 - Local. Allow cache requests to query and store records and values in local caches.")
@@ -93,7 +93,7 @@ TAutoConsoleVariable<int32> CVarMutableDerivedDataCacheUsage(
 
 TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 	TEXT("Mutable.CookAsync"),
-	false,
+	true,
 	TEXT("True - Customizable Objects will be compiled asynchronously during cook.\n")
 	TEXT("False - Sync compilation.\n"));
 
@@ -248,24 +248,9 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			
 			// Clear model resources
 			GetPrivate()->SetModel(nullptr, FGuid());
-			GetPrivate()->GetModelResources(true /* bIsCooking */) = FModelResources();
+			GetPrivate()->SetModelResources(nullptr, true /* bIsCooking */);
 			GetPrivate()->GetModelStreamableBulkData(true).Reset();
 		}
-	}
-}
-
-
-void UCustomizableObject::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
-{
-	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObject::PostSaveRoot);
-
-	Super::PostSaveRoot(ObjectSaveContext);
-
-	if (ObjectSaveContext.IsCooking())
-	{
-		// Free cached data after saving;
-		const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
-		GetPrivate()->CachedPlatformsData.Remove(TargetPlatform->PlatformName());
 	}
 }
 
@@ -304,17 +289,13 @@ bool UCustomizableObjectPrivate::TryLoadCompiledCookDataForPlatform(const ITarge
 		return false;
 	}
 
-	FMemoryReaderView ModelResourcesReader(PlatformData->ModelResourcesData);
-	if (LoadModelResources(ModelResourcesReader, TargetPlatform, true))
-	{
-		SetModelStreamableBulkData(PlatformData->ModelStreamables, true);
+	SetModelResources(PlatformData->ModelResources.Get(), true);
+	SetModelStreamableBulkData(PlatformData->ModelStreamables, true);
 
-		FMemoryReaderView ModelReader(PlatformData->ModelData);
-		LoadModel(ModelReader);
-		return GetModel() != nullptr;
-	}
+	FMemoryReaderView ModelReader(PlatformData->ModelData);
+	LoadModel(ModelReader);
 
-	return false;
+	return GetModel() != nullptr;
 }
 
 #endif // End WITH_EDITOR
@@ -528,17 +509,26 @@ FGuid GenerateIdentifier(const UCustomizableObject& CustomizableObject)
 }
 
 
+FString GetModelResourcesNameForPlatform(const UCustomizableObject& CustomizableObject, const ITargetPlatform& InTargetPlatform)
+{
+	return GenerateIdentifier(CustomizableObject).ToString() + InTargetPlatform.PlatformName();
+}
+
+
 bool UCustomizableObjectPrivate::LoadModelResources(FArchive& MemoryReader, const ITargetPlatform* InTargetPlatform, bool bIsCooking)
 {
 	// Make sure mutable has been initialised.
 	UCustomizableObjectSystem::GetInstance();
-
-	FModelResources LocalModelResources;
+	
+	const FString ModelResourcesName = GetModelResourcesNameForPlatform(*GetPublic(), *InTargetPlatform);
+	UObject* Outer = bIsCooking ? GetPublic() : (UObject*)GetTransientPackage();
+	TObjectPtr<UModelResources> LocalModelResources = NewObject<UModelResources>(Outer, FName(*ModelResourcesName), RF_Public);
 	
 	FObjectAndNameAsStringProxyArchive ObjectReader(MemoryReader, true);
-	const bool bLoadedSuccessfully = LocalModelResources.Unserialize(ObjectReader, *GetPublic(), InTargetPlatform, bIsCooking);
+	LocalModelResources->Serialize(ObjectReader);
 
-	GetModelResources(bIsCooking) = MoveTemp(LocalModelResources);
+	const bool bLoadedSuccessfully = LocalModelResources->CodeVersion == UCustomizableObjectPrivate::CurrentSupportedVersion;
+	SetModelResources(bLoadedSuccessfully ? LocalModelResources : nullptr, bIsCooking);
 
 	return bLoadedSuccessfully;
 }
@@ -566,415 +556,75 @@ void UCustomizableObjectPrivate::LoadModel(FArchive& MemoryReader)
 }
 
 
-void SerializeStreamedResources(FArchive& Ar, TArray<FCustomizableObjectStreamedResourceData>& StreamedResources)
+void UModelResources::InitCookData()
 {
-	check(Ar.IsSaving());
+	UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetOuter());
+	check(CustomizableObject);
 
-	int32 NumStreamedResources = StreamedResources.Num();
-	Ar << NumStreamedResources;
-
-	for (const FCustomizableObjectStreamedResourceData& ResourceData : StreamedResources)
+	const FString ObjectName = GetNameSafe(CustomizableObject);
+	
+	const int32 NumStreamedResources = StreamedResourceDataEditor.Num();
+	for (int32 Index = 0; Index < NumStreamedResources; ++Index)
 	{
-		const FCustomizableObjectResourceData& Data = ResourceData.GetPath().LoadSynchronous()->Data;
-		uint32 ResourceDataType = (uint32)Data.Type;
-		Ar << ResourceDataType;
+		FCustomizableObjectResourceData& ResourceData = StreamedResourceDataEditor[Index];
 
-		switch (Data.Type)
-		{
-		case ECOResourceDataType::AssetUserData:
-		{
-			const FCustomizableObjectAssetUserData* AssetUserData = Data.Data.GetPtr<FCustomizableObjectAssetUserData>();
-			
-			FString AssetUserDataPath;
-			
-			if (AssetUserData && AssetUserData->AssetUserDataEditor)
-			{
-				AssetUserDataPath = TSoftObjectPtr<UAssetUserData>(AssetUserData->AssetUserDataEditor).ToString();
-			}
-			else
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to serialize streamed resource of type AssetUserData."));
-			}
+		const FString& ContainerName = ObjectName + FString::Printf(TEXT("_SR_%d"), Index);
 
-			Ar << AssetUserDataPath;
-			break;
-		}
-		default:
-			check(false);
-			break;
-		}
-	}
-}
-
-
-void UnserializeStreamedResources(FArchive& Ar, UObject* Object, TArray<FCustomizableObjectStreamedResourceData>& StreamedResources, bool bIsCooking)
-{
-	check(Ar.IsLoading());
-
-	const FString CustomizableObjectName = GetNameSafe(Object) + TEXT("_");
-
-	int32 NumStreamedResources = 0;
-	Ar << NumStreamedResources;
-
-	StreamedResources.SetNum(NumStreamedResources);
-
-	for (int32 ResourceIndex = 0; ResourceIndex < NumStreamedResources; ++ResourceIndex)
-	{
-		// Override existing containers
-		UCustomizableObjectResourceDataContainer* Container = StreamedResources[ResourceIndex].GetPath().Get();
-
-		// Create a new container if none.
+		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(CustomizableObject, *ContainerName);
 		if (!Container)
 		{
-			// Generate a deterministic name to help with deterministic cooking
-			const FString ContainerName = CustomizableObjectName + FString::Printf(TEXT("SR_%d"), ResourceIndex);
-
-			UCustomizableObjectResourceDataContainer* ExistingContainer = FindObject<UCustomizableObjectResourceDataContainer>(Object, *ContainerName);
-			Container = ExistingContainer ? ExistingContainer : NewObject<UCustomizableObjectResourceDataContainer>(
-				Object,
+			Container = NewObject<UCustomizableObjectResourceDataContainer>(
+				CustomizableObject,
 				FName(*ContainerName),
 				RF_Public);
-
-			StreamedResources[ResourceIndex] = { Container };
 		}
 
-		check(Container);
-		uint32 Type = 0;
-		Ar << Type;
+		Container->Data = ResourceData;
 
-		Container->Data.Type = (ECOResourceDataType)Type;
-		switch (Container->Data.Type)
+		if (FCustomizableObjectAssetUserData* AUDResource = Container->Data.Data.GetMutablePtr<FCustomizableObjectAssetUserData>())
 		{
-		case ECOResourceDataType::AssetUserData:
+			// Find or duplicate the AUD replacing the outer
+			const FString AssetName = GetNameSafe(AUDResource->AssetUserData);
+			check(AUDResource->AssetUserData != nullptr);
+
+			UAssetUserData* AssetUserData = FindObject<UAssetUserData>(Container, *AssetName);
+			if (!AssetUserData)
+			{
+				// AUD may be private objects within meshes. Duplicate changing the outer to avoid including meshes into the builds.
+				AssetUserData = DuplicateObject<UAssetUserData>(AUDResource->AssetUserData, Container, FName(*AssetName));
+			}
+			
+			AUDResource->AssetUserData = AssetUserData;
+		}
+
+		StreamedResourceData.Emplace(Container);
+	}
+
+	const TArrayView<const UCustomizableObjectExtension* const> AllExtensions = ICustomizableObjectModule::Get().GetRegisteredExtensions();
+
+	const int32 NumStreamedExtensionResources = StreamedExtensionDataEditor.Num();
+	for (int32 Index = 0; Index < NumStreamedExtensionResources; ++Index)
+	{
+		const FString& ContainerName = ObjectName + FString::Printf(TEXT("_SE_%d"), Index);
+		FCustomizableObjectResourceData& ResourceData = StreamedExtensionDataEditor[Index];
+
+		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(CustomizableObject, *ContainerName);
+		if (!Container)
 		{
-			FString AssetUserDataPath;
-			Ar << AssetUserDataPath;
-
-			FCustomizableObjectAssetUserData ResourceData;
-
-			TSoftObjectPtr<UAssetUserData> SoftAssetUserData = TSoftObjectPtr<UAssetUserData>(FSoftObjectPath(AssetUserDataPath));
-			ResourceData.AssetUserDataEditor = !SoftAssetUserData.IsNull() ? SoftAssetUserData.LoadSynchronous() : nullptr;
-
-			if (!ResourceData.AssetUserDataEditor)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to load streamed resource of type AssetUserData. Resource name: [%s]"), *AssetUserDataPath);
-			}
-
-			if (bIsCooking)
-			{
-				// Rename the asset user data for duplicate
-				const FString AssetName = CustomizableObjectName + GetNameSafe(ResourceData.AssetUserDataEditor);
-
-				// Find or duplicate the AUD replacing the outer
-				ResourceData.AssetUserData = FindObject<UAssetUserData>(Container, *AssetName);
-				if (!ResourceData.AssetUserData)
-				{
-					// AUD may be private objects within meshes. Duplicate changing the outer to avoid including meshes into the builds.
-					ResourceData.AssetUserData = DuplicateObject<UAssetUserData>(ResourceData.AssetUserDataEditor, Container, FName(*AssetName));
-				}
-			}
-
-			Container->Data.Data = FInstancedStruct::Make(ResourceData);
-			break;
+			Container = NewObject<UCustomizableObjectResourceDataContainer>(
+				CustomizableObject,
+				FName(*ContainerName),
+				RF_Public);
 		}
-		default:
-			check(false);
-			break;
+
+		for (const UCustomizableObjectExtension* Extension : AllExtensions)
+		{
+			Extension->MovePrivateReferencesToContainer(ResourceData.Data, Container);
 		}
+
+		Container->Data = MoveTemp(ResourceData);
+		StreamedExtensionData.Emplace(Container);
 	}
-}
-
-
-void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter, bool bIsCooking)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FModelResources::Serialize);
-	check(IsInGameThread());
-
-	int32 SupportedVersion = UCustomizableObjectPrivate::CurrentSupportedVersion;
-	MemoryWriter << SupportedVersion;
-
-	MemoryWriter << ReferenceSkeletalMeshesData;
-
-	SerializeStreamedResources(MemoryWriter, StreamedResourceData);
-
-	UExtensionData* ExtensionData = NewObject<UExtensionData>();
-	ExtensionData->CopyFrom(*this);
-	ExtensionData->Serialize(MemoryWriter);
-	
-	int32 NumReferencedMaterials = Materials.Num();
-	MemoryWriter << NumReferencedMaterials;
-
-	for (const TSoftObjectPtr<UMaterialInterface>& Material : Materials)
-	{
-		FString StringRef = Material.ToString();
-		MemoryWriter << StringRef;
-	}
-
-	int32 NumReferencedSkeletons = Skeletons.Num();
-	MemoryWriter << NumReferencedSkeletons;
-
-	for (const TSoftObjectPtr<USkeleton>& Skeleton : Skeletons)
-	{
-		FString StringRef = Skeleton.ToString();
-		MemoryWriter << StringRef;
-	}
-
-	int32 NumPassthroughTextures = PassThroughTextures.Num();
-	MemoryWriter << NumPassthroughTextures;
-
-	for (const TSoftObjectPtr<UTexture>& PassthroughTexture : PassThroughTextures)
-	{
-		FString StringRef = PassthroughTexture.ToString();
-		MemoryWriter << StringRef;
-	}
-
-	int32 NumPassthroughMeshes = PassThroughMeshes.Num();
-	MemoryWriter << NumPassthroughMeshes;
-
-	for (const TSoftObjectPtr<UStreamableRenderAsset>& PassthroughMesh : PassThroughMeshes)
-	{
-		FString StringRef = PassthroughMesh.ToString();
-		MemoryWriter << StringRef;
-	}
-
-#if WITH_EDITORONLY_DATA
-	int32 NumRuntimeReferencedTextures = RuntimeReferencedTextures.Num();
-	MemoryWriter << NumRuntimeReferencedTextures;
-
-	for (const TSoftObjectPtr<const UTexture>& RuntimeReferencedTexture : RuntimeReferencedTextures)
-	{
-		FString StringRef = RuntimeReferencedTexture.ToString();
-		MemoryWriter << StringRef;
-	}
-#endif
-
-	int32 NumPhysicsAssets = PhysicsAssets.Num();
-	MemoryWriter << NumPhysicsAssets;
-
-	for (const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset : PhysicsAssets)
-	{
-		FString StringRef = PhysicsAsset.ToString();
-		MemoryWriter << StringRef;
-	}
-
-	int32 NumAnimBps = AnimBPs.Num();
-	MemoryWriter << NumAnimBps;
-
-	for (const TSoftClassPtr<UAnimInstance>& AnimBp : AnimBPs)
-	{
-		FString StringRef = AnimBp.ToString();
-		MemoryWriter << StringRef;
-	}
-
-	MemoryWriter << AnimBpOverridePhysiscAssetsInfo;
-
-	MemoryWriter << MaterialSlotNames;
-	MemoryWriter << BoneNamesMap;
-	MemoryWriter << SocketArray;
-
-	MemoryWriter << SkinWeightProfilesInfo;
-
-	MemoryWriter << ImageProperties;
-	MemoryWriter << MeshMetadata;
-	MemoryWriter << SurfaceMetadata;
-	MemoryWriter << ParameterUIDataMap;
-	MemoryWriter << StateUIDataMap;
-
-#if WITH_EDITORONLY_DATA
-	MemoryWriter << IntParameterOptionDataTable;
-#endif
-
-	MemoryWriter << ClothingAssetsData;
-	MemoryWriter << ClothSharedConfigsData;
-
-	MemoryWriter << ComponentLODs;
-	MemoryWriter << ComponentNumLODsToStream;
-	MemoryWriter << ComponentFirstLODAvailable;
-
-	MemoryWriter << ComponentNamesPerObjectComponent;
-	MemoryWriter << ReleaseVersion;
-
-	// Editor Only data
-	if (!bIsCooking)
-	{
-		MemoryWriter << bIsTextureStreamingDisabled;
-		MemoryWriter << bIsCompiledWithOptimization;
-		MemoryWriter << CustomizableObjectPathMap;
-		MemoryWriter << GroupNodeMap;
-		MemoryWriter << ParticipatingObjects;
-		MemoryWriter << TableToParamNames;
-
-		MemoryWriter << EditorOnlyMorphTargetReconstructionData;
-		MemoryWriter << EditorOnlyClothingMeshToMeshVertData;
-	}
-
-#if WITH_EDITORONLY_DATA
-	MemoryWriter << bCompiledWithHDTextureCompression;
-#endif
-}
-
-
-bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryReader, UCustomizableObject& Outer, const ITargetPlatform* InTargetPlatform, bool bIsCooking)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FModelResources::Unserialize);
-	check(IsInGameThread());
-
-	int32 SupportedVersion = 0;
-	MemoryReader << SupportedVersion;
-
-	if (SupportedVersion != UCustomizableObjectPrivate::CurrentSupportedVersion)
-	{
-		return false;
-	}
-
-	MemoryReader << ReferenceSkeletalMeshesData;
-
-	UnserializeStreamedResources(MemoryReader, &Outer, StreamedResourceData, bIsCooking);
-
-	UExtensionData* ExtensionData = NewObject<UExtensionData>();
-	ExtensionData->Serialize(MemoryReader);
-	ExtensionData->MoveTo(*this);
-
-	// Initialize resources. 
-	for (FMutableRefSkeletalMeshData& ReferenceSkeletalMeshData : ReferenceSkeletalMeshesData)
-	{
-		ReferenceSkeletalMeshData.InitResources(&Outer, *this, InTargetPlatform);
-	}
-
-	int32 NumReferencedMaterials = 0;
-	MemoryReader << NumReferencedMaterials;
-	Materials.Reset(NumReferencedMaterials);
-
-	for (int32 i = 0; i < NumReferencedMaterials; ++i)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		Materials.Add(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(StringRef)));
-	}
-
-	int32 NumReferencedSkeletons = 0;
-	MemoryReader << NumReferencedSkeletons;
-	Skeletons.Reset(NumReferencedMaterials);
-
-	for (int32 SkeletonIndex = 0; SkeletonIndex < NumReferencedSkeletons; ++SkeletonIndex)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		Skeletons.Add(TSoftObjectPtr<USkeleton>(FSoftObjectPath(StringRef)));
-	}
-
-	int32 NumPassthroughTextures = 0;
-	MemoryReader << NumPassthroughTextures;
-	PassThroughTextures.Reset(NumPassthroughTextures);
-
-	for (int32 Index = 0; Index < NumPassthroughTextures; ++Index)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		PassThroughTextures.Add(TSoftObjectPtr<UTexture>(FSoftObjectPath(StringRef)));
-	}
-
-	int32 NumPassthroughMeshes = 0;
-	MemoryReader << NumPassthroughMeshes;
-	PassThroughMeshes.Reset(NumPassthroughMeshes);
-
-	for (int32 Index = 0; Index < NumPassthroughMeshes; ++Index)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		PassThroughMeshes.Add(TSoftObjectPtr<UStreamableRenderAsset>(FSoftObjectPath(StringRef)));
-	}
-
-#if WITH_EDITORONLY_DATA
-	int32 NumRuntimeReferencedTextures = 0;
-	MemoryReader << NumRuntimeReferencedTextures;
-	RuntimeReferencedTextures.Reset(NumRuntimeReferencedTextures);
-
-	for (int32 Index = 0; Index < NumRuntimeReferencedTextures; ++Index)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		RuntimeReferencedTextures.Add(TSoftObjectPtr<const UTexture>(FSoftObjectPath(StringRef)));
-	}
-#endif
-
-	int32 NumPhysicsAssets = 0;
-	MemoryReader << NumPhysicsAssets;
-	PhysicsAssets.Reset(NumPhysicsAssets);
-
-	for (int32 i = 0; i < NumPhysicsAssets; ++i)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		PhysicsAssets.Add(TSoftObjectPtr<UPhysicsAsset>(FSoftObjectPath(StringRef)));
-	}
-
-
-	int32 NumAnimBps = 0;
-	MemoryReader << NumAnimBps;
-	AnimBPs.Reset(NumAnimBps);
-
-	for (int32 Index = 0; Index < NumAnimBps; ++Index)
-	{
-		FString StringRef;
-		MemoryReader << StringRef;
-
-		AnimBPs.Add(TSoftClassPtr<UAnimInstance>(StringRef));
-	}
-
-	MemoryReader << AnimBpOverridePhysiscAssetsInfo;
-
-	MemoryReader << MaterialSlotNames;
-	MemoryReader << BoneNamesMap;
-	MemoryReader << SocketArray;
-
-	MemoryReader << SkinWeightProfilesInfo;
-
-	MemoryReader << ImageProperties;
-	MemoryReader << MeshMetadata;
-	MemoryReader << SurfaceMetadata;
-	MemoryReader << ParameterUIDataMap;
-	MemoryReader << StateUIDataMap;
-
-#if WITH_EDITORONLY_DATA
-	MemoryReader << IntParameterOptionDataTable;
-#endif
-
-	MemoryReader << ClothingAssetsData;
-	MemoryReader << ClothSharedConfigsData;
-
-	MemoryReader << ComponentLODs;
-	MemoryReader << ComponentNumLODsToStream;
-	MemoryReader << ComponentFirstLODAvailable;
-
-	MemoryReader << ComponentNamesPerObjectComponent;
-	MemoryReader << ReleaseVersion;
-
-	// Editor Only data
-	if (!bIsCooking)
-	{
-		MemoryReader << bIsTextureStreamingDisabled;
-		MemoryReader << bIsCompiledWithOptimization;
-		MemoryReader << CustomizableObjectPathMap;
-		MemoryReader << GroupNodeMap;
-		MemoryReader << ParticipatingObjects;
-		MemoryReader << TableToParamNames;
-
-		MemoryReader << EditorOnlyMorphTargetReconstructionData;
-		MemoryReader << EditorOnlyClothingMeshToMeshVertData;
-	}
-
-#if WITH_EDITORONLY_DATA
-	MemoryReader << bCompiledWithHDTextureCompression;
-#endif
-
-	return true;
 }
 
 
@@ -1320,12 +970,14 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 	}
 #endif
 
-	const FModelResources& ModelResources = Private->GetModelResources();
-	int32 ObjectComponentIndex = ModelResources.ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-	if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+	if (const UModelResources* ModelResources = Private->GetModelResources())
 	{
-		// Can be nullptr if RefSkeletalMeshes are not loaded yet.
-		return ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMesh;
+		int32 ObjectComponentIndex = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+		if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+		{
+			// Can be nullptr if RefSkeletalMeshes are not loaded yet.
+			return ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMesh;
+		}
 	}
 	
 	return nullptr;
@@ -1468,9 +1120,9 @@ UCustomizableObjectInstance* UCustomizableObject::CreateInstance()
 
 int32 UCustomizableObject::GetComponentCount() const
 {
-	if (IsCompiled())
+	if (const UModelResources* ModelResources = GetPrivate()->GetModelResources())
 	{
-		return GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.Num();
+		return ModelResources->ComponentNamesPerObjectComponent.Num();
 	}
 
 	return 0;
@@ -1479,9 +1131,9 @@ int32 UCustomizableObject::GetComponentCount() const
 
 FName UCustomizableObjectPrivate::GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const
 {
-	if (GetPublic()->IsCompiled())
+	if (const UModelResources* LocalModelResources = GetModelResources())
 	{
-		const TArray<FName>& ComponentNames = GetModelResources().ComponentNamesPerObjectComponent;
+		const TArray<FName>& ComponentNames = LocalModelResources->ComponentNamesPerObjectComponent;
 		if (ComponentNames.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
 			return ComponentNames[ObjectComponentIndex.GetValue()];
@@ -1958,27 +1610,39 @@ USkeletalMesh* UCustomizableObject::GetRefSkeletalMesh(int32 ObjectComponentInde
 
 FMutableParamUIMetadata UCustomizableObject::GetParameterUIMetadata(const FString& ParamName) const
 {
-	const FMutableParameterData* ParameterData = Private->GetModelResources().ParameterUIDataMap.Find(ParamName);
-	return ParameterData ? ParameterData->ParamUIMetadata : FMutableParamUIMetadata();
+	if (const UModelResources* ModelResources = Private->GetModelResources())
+	{
+		const FMutableParameterData* ParameterData = ModelResources->ParameterUIDataMap.Find(ParamName);
+		return ParameterData ? ParameterData->ParamUIMetadata : FMutableParamUIMetadata();
+	}
+
+	return FMutableParamUIMetadata();
 }
 
 
 FMutableParamUIMetadata UCustomizableObject::GetEnumParameterValueUIMetadata(const FString& ParamName, const FString& OptionName) const
 {
+	const UModelResources* ModelResources = Private->GetModelResources();
+	if (!ModelResources)
+	{
+		return FMutableParamUIMetadata();
+	}
+
 	const int32 ParameterIndex = GetPrivate()->FindParameter(ParamName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		return {};
-	}
-	
-	const FMutableParameterData* ParameterData = Private->GetModelResources().ParameterUIDataMap.Find(ParamName);
-	if (!ParameterData)
-	{
-		return {};
+		return FMutableParamUIMetadata();
 	}
 
-	const FIntegerParameterUIData* IntegerParameterUIData = ParameterData->ArrayIntegerParameterOption.Find(OptionName);
-	return IntegerParameterUIData ? IntegerParameterUIData->ParamUIMetadata : FMutableParamUIMetadata();
+	if (const FMutableParameterData* ParameterData = ModelResources->ParameterUIDataMap.Find(ParamName))
+	{
+		if (const FIntegerParameterUIData* IntegerParameterUIData = ParameterData->ArrayIntegerParameterOption.Find(OptionName))
+		{
+			return IntegerParameterUIData->ParamUIMetadata;
+		}
+	}
+
+	return FMutableParamUIMetadata();
 }
 
 
@@ -1990,19 +1654,24 @@ FMutableParamUIMetadata UCustomizableObject::GetIntParameterOptionUIMetadata(con
 
 ECustomizableObjectGroupType UCustomizableObject::GetEnumParameterGroupType(const FString& ParamName) const
 {
+	const UModelResources* ModelResources = Private->GetModelResources();
+	if (!ModelResources)
+	{
+		return  ECustomizableObjectGroupType::COGT_TOGGLE;
+	}
+
 	const int32 ParameterIndex = GetPrivate()->FindParameter(ParamName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		return ECustomizableObjectGroupType::COGT_TOGGLE;
-	}		
-	
-	const FMutableParameterData* ParameterData = Private->GetModelResources().ParameterUIDataMap.Find(ParamName);
-	if (!ParameterData)
-	{
-		return ECustomizableObjectGroupType::COGT_TOGGLE;
 	}
 
-	return ParameterData->IntegerParameterGroupType;
+	if (const FMutableParameterData* ParameterData = ModelResources->ParameterUIDataMap.Find(ParamName))
+	{
+		return ParameterData->IntegerParameterGroupType;
+	}
+
+	return ECustomizableObjectGroupType::COGT_TOGGLE;
 }
 
 
@@ -2014,18 +1683,35 @@ ECustomizableObjectGroupType UCustomizableObject::GetIntParameterGroupType(const
 
 FMutableStateUIMetadata UCustomizableObject::GetStateUIMetadata(const FString& StateName) const
 {
-	const FMutableStateData* StateData = Private->GetModelResources().StateUIDataMap.Find(StateName);
-	return StateData ? StateData->StateUIMetadata : FMutableStateUIMetadata();
+	if (const UModelResources* ModelResources = Private->GetModelResources())
+	{
+		if (const FMutableStateData* StateData = ModelResources->StateUIDataMap.Find(StateName))
+		{
+			return StateData->StateUIMetadata;
+		}
+	}
+
+	return FMutableStateUIMetadata();
 }
 
 
 #if WITH_EDITOR
+
+uint32 GetTypeHash(const FIntegerParameterOptionKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.ParameterName);
+	Hash = HashCombine(Hash, GetTypeHash(Key.ParameterOption));
+	return Hash;
+}
+
 TArray<TSoftObjectPtr<UDataTable>> UCustomizableObject::GetEnumParameterValueDataTable(const FString& ParamName, const FString& ValueName)
 {
-	const FModelResources& ModelResources = GetPrivate()->GetModelResources();
-	if (const TSet<TSoftObjectPtr<UDataTable>>* Result = ModelResources.IntParameterOptionDataTable.Find(MakeTuple(ParamName, ValueName)))
+	if(const UModelResources* LocalModelResources = GetPrivate()->GetModelResources())
 	{
-		return Result->Array();
+		if (const FIntegerParameterOptionDataTable* Result = LocalModelResources->IntParameterOptionDataTable.Find({ ParamName, ValueName }))
+		{
+			return Result->DataTables.Array();
+		}
 	}
 	
 	return {};
@@ -2244,8 +1930,14 @@ bool UCustomizableObjectPrivate::IsParameterMultidimensional(const int32& InPara
 
 void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor)
 {
+	const UModelResources* LocalModelResources = GetModelResources();
+	if (!LocalModelResources)
+	{
+		return;
+	}
+
 	const FString& StateName = Descriptor.GetCurrentState();
-	const FMutableStateData* StateData = GetModelResources().StateUIDataMap.Find(StateName);
+	const FMutableStateData* StateData = LocalModelResources->StateUIDataMap.Find(StateName);
 	if (!StateData)
 	{
 		return;
@@ -2278,13 +1970,13 @@ void UCustomizableObjectPrivate::GetLowPriorityTextureNames(TArray<FString>& Out
 {
 	OutTextureNames.Reset(GetPublic()->LowPriorityTextures.Num());
 
-	if (!GetPublic()->LowPriorityTextures.IsEmpty())
+	const UModelResources* LocalModelResources = GetModelResources();
+	if (LocalModelResources && !GetPublic()->LowPriorityTextures.IsEmpty())
 	{
-		const FModelResources& LocalModelResources = GetModelResources();
-		const int32 ImageCount = LocalModelResources.ImageProperties.Num();
+		const int32 ImageCount = LocalModelResources->ImageProperties.Num();
 		for (int32 ImageIndex = 0; ImageIndex < ImageCount; ++ImageIndex)
 		{
-			if (GetPublic()->LowPriorityTextures.Find(FName(LocalModelResources.ImageProperties[ImageIndex].TextureParameterName)) != INDEX_NONE)
+			if (GetPublic()->LowPriorityTextures.Find(FName(LocalModelResources->ImageProperties[ImageIndex].TextureParameterName)) != INDEX_NONE)
 			{
 				OutTextureNames.Add(FString::FromInt(ImageIndex));
 			}
@@ -2317,9 +2009,14 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 
 	// Get the first lod the current platform can get generated. It represents the Min LOD mutable can generate for the current platform.
 	uint8 FirstLODAvailable = 0;
-	if (const uint8* Result = GetModelResources().ComponentFirstLODAvailable.Find(ComponentName))
+
+	const UModelResources* LocalModelResources = GetModelResources();
+	if (LocalModelResources)
 	{
-		FirstLODAvailable = *Result;
+		if (const uint8* Result = LocalModelResources->ComponentFirstLODAvailable.Find(ComponentName))
+		{
+			FirstLODAvailable = *Result;
+		}
 	}
 
 	return FMath::Max(MinLODIdx, FirstLODAvailable);
@@ -2459,20 +2156,6 @@ void UModelStreamableData::Serialize(FArchive& Ar)
 }
 
 
-void UExtensionData::CopyFrom(const FModelResources& ModelResources)
-{
-	AlwaysLoadedExtensionData = ModelResources.AlwaysLoadedExtensionData;
-	StreamedExtensionData = ModelResources.StreamedExtensionData;
-}
-
-
-void UExtensionData::MoveTo(FModelResources& ModelResources)
-{
-	ModelResources.AlwaysLoadedExtensionData = MoveTemp(AlwaysLoadedExtensionData);
-	ModelResources.StreamedExtensionData = MoveTemp(StreamedExtensionData);
-}
-
-
 void UCustomizableObjectPrivate::SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Id)
 {
 	if (MutableModel == Model
@@ -2548,14 +2231,14 @@ TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::GetModelStreama
 }
 
 
-FModelResources& UCustomizableObjectPrivate::GetModelResources()
+UModelResources* UCustomizableObjectPrivate::GetModelResources()
 {
 	const UCustomizableObjectPrivate* ConstThis = this;
-	return *const_cast<FModelResources*>(&ConstThis->GetModelResources());
+	return const_cast<UModelResources*>(ConstThis->GetModelResources());
 }
 
 
-const FModelResources& UCustomizableObjectPrivate::GetModelResources() const
+const UModelResources* UCustomizableObjectPrivate::GetModelResources() const
 {
 #if WITH_EDITORONLY_DATA
 	return ModelResourcesEditor;
@@ -2564,18 +2247,39 @@ const FModelResources& UCustomizableObjectPrivate::GetModelResources() const
 #endif
 }
 
-
-#if WITH_EDITORONLY_DATA
-FModelResources& UCustomizableObjectPrivate::GetModelResources(bool bIsCooking)
+const UModelResources& UCustomizableObjectPrivate::GetModelResourcesChecked() const
 {
-	const UCustomizableObjectPrivate* ConstThis = this;
-	return *const_cast<FModelResources*>(&ConstThis->GetModelResources(bIsCooking));
+	const UModelResources* LocalModelResources = GetModelResources();
+	check(LocalModelResources);
+
+	return *LocalModelResources;
 }
 
 
-const FModelResources& UCustomizableObjectPrivate::GetModelResources(bool bIsCooking) const
+#if WITH_EDITORONLY_DATA
+UModelResources* UCustomizableObjectPrivate::GetModelResources(bool bIsCooking)
+{
+	const UCustomizableObjectPrivate* ConstThis = this;
+	return const_cast<UModelResources*>(ConstThis->GetModelResources(bIsCooking));
+}
+
+
+const UModelResources* UCustomizableObjectPrivate::GetModelResources(bool bIsCooking) const
 {
 	return bIsCooking ? ModelResources : ModelResourcesEditor;
+}
+
+
+void UCustomizableObjectPrivate::SetModelResources(UModelResources* InModelResources, bool bIsCooking)
+{
+	if (bIsCooking)
+	{
+		ModelResources = InModelResources;
+	}
+	else
+	{
+		ModelResourcesEditor = InModelResources;
+	}
 }
 #endif
 
@@ -3425,7 +3129,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 		FMemoryReaderView ModelResourcesReader(ModelResourcesBytesDDC.GetView());
 		if (LoadModelResources(ModelResourcesReader, Options.TargetPlatform, Options.bIsCooking))
 		{
-			FModelResources& LocalModelResources = GetModelResources(Options.bIsCooking);
+			UModelResources& LocalModelResources = *GetModelResources(Options.bIsCooking);
 			LocalModelResources.bIsStoredInDDC = true;
 			LocalModelResources.DDCKey = CacheKey;
 			LocalModelResources.DDCDefaultPolicy = ECachePolicy::Default;
@@ -3439,9 +3143,10 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 
 		TSharedPtr<mu::FModel> Model = GetModel();
 		TSharedPtr<FModelStreamableBulkData> ModelStreamables = GetModelStreamableBulkData(Options.bIsCooking);
+		UModelResources* LocalModelResources = GetModelResources(Options.bIsCooking);
 
 		// Cache CookedPlatfomData. 
-		if (Options.bIsCooking && Model && ModelStreamables)
+		if (Options.bIsCooking && Model && LocalModelResources && ModelStreamables)
 		{
 			// Sync cache cooked platform data
 			// TODO UE-220138: Sync -> Async
@@ -3451,7 +3156,10 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 			
 			// Cache Model, ModelResources and ModelStreamables
 			CachedData.ModelData.Append(reinterpret_cast<const uint8*>(ModelBytesDDC.GetData()), ModelBytesDDC.GetSize());
-			CachedData.ModelResourcesData.Append(reinterpret_cast<const uint8*>(ModelResourcesBytesDDC.GetData()), ModelResourcesBytesDDC.GetSize());
+			
+			CachedData.ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
+			CachedData.ModelResources->InitCookData();
+
 			CachedData.ModelStreamables = ModelStreamables;
 
 			// Value Id to file mapping to reconstruct the cached data
@@ -3680,36 +3388,38 @@ void UCustomizableObjectPrivate::LogMemory()
 
 		int32 ModeleResData = 0;
 		{
-			ModeleResData += sizeof(FModelResources);
+			ModeleResData += sizeof(UModelResources);
 			
 			FMutableMemoryCounterArchive Arch;
-			Arch << ModelResources.ReferenceSkeletalMeshesData;
-			Arch << ModelResources.Skeletons;
-			Arch << ModelResources.Materials;
-			Arch << ModelResources.PassThroughTextures;
-			Arch << ModelResources.PassThroughMeshes;
-			Arch << ModelResources.PhysicsAssets;
-			Arch << ModelResources.AnimBPs;
-			Arch << ModelResources.AnimBpOverridePhysiscAssetsInfo;
-			Arch << ModelResources.MaterialSlotNames;
-			Arch << ModelResources.BoneNamesMap;
-			Arch << ModelResources.SocketArray;
-			Arch << ModelResources.SkinWeightProfilesInfo;
-			Arch << ModelResources.MeshMetadata;
-			Arch << ModelResources.SurfaceMetadata;
-			Arch << ModelResources.ParameterUIDataMap;
-			Arch << ModelResources.StateUIDataMap;
-			Arch << ModelResources.ClothSharedConfigsData;
-			Arch << ModelResources.ClothingAssetsData;
-			Arch << ModelResources.ComponentNamesPerObjectComponent;
-
-			ModeleResData += ModelResources.StreamedResourceData.GetAllocatedSize();
-			for (FCustomizableObjectStreamedResourceData& Data : ModelResources.StreamedResourceData)
+			if (ModelResources)
 			{
-				TSoftObjectPtr<UCustomizableObjectResourceDataContainer> PathCopy = Data.GetPath();
-				Arch << PathCopy;
-			}
+				Arch << ModelResources->ReferenceSkeletalMeshesData;
+				Arch << ModelResources->Skeletons;
+				Arch << ModelResources->Materials;
+				Arch << ModelResources->PassThroughTextures;
+				Arch << ModelResources->PassThroughMeshes;
+				Arch << ModelResources->PhysicsAssets;
+				Arch << ModelResources->AnimBPs;
+				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
+				Arch << ModelResources->MaterialSlotNames;
+				Arch << ModelResources->BoneNamesMap;
+				Arch << ModelResources->SocketArray;
+				Arch << ModelResources->SkinWeightProfilesInfo;
+				Arch << ModelResources->MeshMetadata;
+				Arch << ModelResources->SurfaceMetadata;
+				Arch << ModelResources->ParameterUIDataMap;
+				Arch << ModelResources->StateUIDataMap;
+				Arch << ModelResources->ClothSharedConfigsData;
+				Arch << ModelResources->ClothingAssetsData;
+				Arch << ModelResources->ComponentNamesPerObjectComponent;
 
+				ModeleResData += ModelResources->StreamedResourceData.GetAllocatedSize();
+				for (FCustomizableObjectStreamedResourceData& Data : ModelResources->StreamedResourceData)
+				{
+					TSoftObjectPtr<UCustomizableObjectResourceDataContainer> PathCopy = Data.GetPath();
+					Arch << PathCopy;
+				}
+			}
 			ModeleResData += Arch.TotalSize();
 		}
 
@@ -3867,6 +3577,15 @@ bool FMutableSkinWeightProfileInfo::operator==(const FMutableSkinWeightProfileIn
 	return Name == Other.Name;
 }
 
+FArchive& operator<<(FArchive& Ar, FMutableSkinWeightProfileInfo& Info)
+{
+	Ar << Info.Name;
+	Ar << Info.NameId;
+	Ar << Info.DefaultProfile;
+	Ar << Info.DefaultProfileFromLODIndex;
+
+	return Ar;
+}
 
 FIntegerParameterUIData::FIntegerParameterUIData(const FMutableParamUIMetadata& InParamUIMetadata)
 {
@@ -3880,58 +3599,7 @@ FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InPa
 	Type = InType;
 }
 
-
 #if WITH_EDITORONLY_DATA
-FArchive& operator<<(FArchive& Ar, FMutableRemappedBone& RemappedBone)
-{
-	Ar << RemappedBone.Name;
-	Ar << RemappedBone.Hash;
-	return Ar;
-}
-
-FArchive& operator<<(FArchive& Ar, FMutableModelImageProperties& ImageProps)
-{
-	Ar << ImageProps.TextureParameterName;
-	Ar << ImageProps.Filter;
-
-	// Bitfields don't serialize automatically with FArchive
-	if (Ar.IsLoading())
-	{
-		int32 Aux = 0;
-		Ar << Aux;
-		ImageProps.SRGB = Aux;
-
-		Aux = 0;
-		Ar << Aux;
-		ImageProps.FlipGreenChannel = Aux;
-
-		Aux = 0;
-		Ar << Aux;
-		ImageProps.IsPassThrough = Aux;
-	}
-	else
-	{
-		int32 Aux = ImageProps.SRGB;
-		Ar << Aux;
-
-		Aux = ImageProps.FlipGreenChannel;
-		Ar << Aux;
-
-		Aux = ImageProps.IsPassThrough;
-		Ar << Aux;
-	}
-
-	Ar << ImageProps.LODBias;
-	Ar << ImageProps.MipGenSettings;
-	Ar << ImageProps.LODGroup;
-
-	Ar << ImageProps.AddressX;
-	Ar << ImageProps.AddressY;
-
-	return Ar;
-}
-
-
 FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info)
 {
 	FString AnimInstanceClassPathString;
@@ -4013,114 +3681,21 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshSettings& Data)
 }
 
 
-FArchive& operator<<(FArchive& Ar, FMutableRefAssetUserData& Data)
-{
-	Ar << Data.AssetUserDataIndex;
-
-	return Ar;
-}
-
-
-FArchive& operator<<(FArchive& Ar, FMutableSkinWeightProfileInfo& Info)
-{
-	Ar << Info.Name;
-	Ar << Info.NameId;
-	Ar << Info.DefaultProfile;
-	Ar << Info.DefaultProfileFromLODIndex;
-
-	return Ar;
-}
-
-
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-void FMutableRefSkeletalMeshData::InitResources(UCustomizableObject* InOuter, FModelResources& InModelResources, const ITargetPlatform* InTargetPlatform)
-{
-	check(InOuter);
-
-	const bool bHasServer = InTargetPlatform ? !InTargetPlatform->IsClientOnly() : false;
-	if (InOuter->bEnableUseRefSkeletalMeshAsPlaceholder || bHasServer)
-	{
-		SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(SoftSkeletalMesh).LoadSynchronous();
-	}
-
-	// Initialize AssetUserData
-	for (FMutableRefAssetUserData& Data : AssetUserData)
-	{
-		if (!InModelResources.StreamedResourceData.IsValidIndex(Data.AssetUserDataIndex))
-		{
-			check(false);
-			continue;
-		}
-
-		Data.AssetUserData = InModelResources.StreamedResourceData[Data.AssetUserDataIndex].GetPath().LoadSynchronous();
-		check(Data.AssetUserData);
-	}
-}
-
-
 FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
 {
 	Ar << Data.LODData;
 	Ar << Data.Sockets;
 	Ar << Data.Bounds;
 	Ar << Data.Settings;
-
-	if (Ar.IsSaving())
-	{
-		FString AssetPath = Data.SoftSkeletalMesh.ToString();
-		Ar << AssetPath;
-
-		AssetPath = TSoftObjectPtr<USkeletalMeshLODSettings>(Data.SkeletalMeshLODSettings).ToString();
-		Ar << AssetPath;
-
-		AssetPath = TSoftObjectPtr<USkeleton>(Data.Skeleton).ToString();
-		Ar << AssetPath;
-
-		AssetPath = TSoftObjectPtr<UPhysicsAsset>(Data.PhysicsAsset).ToString();
-		Ar << AssetPath;
-
-		AssetPath = Data.PostProcessAnimInst.ToString();
-		Ar << AssetPath;
-
-		AssetPath = TSoftObjectPtr<UPhysicsAsset>(Data.ShadowPhysicsAsset).ToString();
-		Ar << AssetPath;
-
-	}
-	else
-	{
-		FString SkeletalMeshAssetPath;
-		Ar << SkeletalMeshAssetPath;
-		Data.SoftSkeletalMesh = SkeletalMeshAssetPath;
-
-		FString SkeletalMeshLODSettingsAssetPath;
-		Ar << SkeletalMeshLODSettingsAssetPath;
-		Data.SkeletalMeshLODSettings = TSoftObjectPtr<USkeletalMeshLODSettings>(FSoftObjectPath(SkeletalMeshLODSettingsAssetPath)).LoadSynchronous();
-
-		FString SkeletonAssetPath;
-		Ar << SkeletonAssetPath;
-		Data.Skeleton = TSoftObjectPtr<USkeleton>(FSoftObjectPath(SkeletonAssetPath)).LoadSynchronous();
-
-		FString PhysicsAssetPath;
-		Ar << PhysicsAssetPath;
-		Data.PhysicsAsset = TSoftObjectPtr<UPhysicsAsset>(FSoftObjectPath(PhysicsAssetPath)).LoadSynchronous();
-
-		FString PostProcessAnimInstAssetPath;
-		Ar << PostProcessAnimInstAssetPath;
-		Data.PostProcessAnimInst = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(PostProcessAnimInstAssetPath)).LoadSynchronous();
-
-		FString ShadowPhysicsAssetPath;
-		Ar << ShadowPhysicsAssetPath;
-		Data.ShadowPhysicsAsset = TSoftObjectPtr<UPhysicsAsset>(FSoftObjectPath(ShadowPhysicsAssetPath)).LoadSynchronous();
-	}
-
-	Ar << Data.AssetUserData;
+	Ar << Data.SkeletalMesh;
+	Ar << Data.SkeletalMeshLODSettings;
+	Ar << Data.Skeleton;
+	Ar << Data.ShadowPhysicsAsset;
+	Ar << Data.AssetUserDataIndices;
 
 	return Ar;
 }
-#endif // WITH_EDITORONLY_DATA
-
+#endif 
 
 #if WITH_EDITOR
 FCompilationRequest::FCompilationRequest(UCustomizableObject& InCustomizableObject, bool bAsyncCompile)
@@ -4214,14 +3789,5 @@ bool FCompilationRequest::operator==(const FCompilationRequest& Other) const
 	return CustomizableObject == Other.CustomizableObject && Options.TargetPlatform == Other.Options.TargetPlatform;
 }
 #endif
-
-
-FArchive& operator<<(FArchive& Ar, FMutableParamNameSet& MutableParamNameSet)
-{
-	Ar << MutableParamNameSet.ParamNames;
-
-	return Ar;
-}
-
 
 #undef LOCTEXT_NAMESPACE

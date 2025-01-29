@@ -406,7 +406,6 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 					COI->SetIsBeingUsedByComponentInPlay(true);
 
 					const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-					const int32 ObjectComponentIndex = COI->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 
 #if WITH_EDITOR
 					// If the instance is generated but the component doesn't have a mesh, set it.

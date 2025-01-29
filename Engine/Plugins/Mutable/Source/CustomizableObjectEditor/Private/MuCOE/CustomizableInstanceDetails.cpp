@@ -1009,11 +1009,14 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateIntWidget(const UCusto
 
 	// Tooltip for the selected option
 	FString ToolTipText = FString("None");
-	if (const FString* Identifier = CustomizableObject.GetPrivate()->GetModelResources().GroupNodeMap.FindKey(FCustomizableObjectIdPair(ParamName, SelectedOption)))
+	if (const UModelResources* ModelResources = CustomizableObject.GetPrivate()->GetModelResources())
 	{
-		if (const FString* CustomizableObjectPath = CustomizableObject.GetPrivate()->GetModelResources().CustomizableObjectPathMap.Find(*Identifier))
+		if (const FString* Identifier = ModelResources->GroupNodeMap.FindKey(FCustomizableObjectIdPair(ParamName, SelectedOption)))
 		{
-			ToolTipText = *CustomizableObjectPath;
+			if (const FString* CustomizableObjectPath = ModelResources->CustomizableObjectPathMap.Find(*Identifier))
+			{
+				ToolTipText = *CustomizableObjectPath;
+			}
 		}
 	}
 

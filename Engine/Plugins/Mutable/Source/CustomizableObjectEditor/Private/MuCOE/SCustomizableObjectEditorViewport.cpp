@@ -221,9 +221,12 @@ FText SCustomizableObjectEditorViewport::GetWarningText() const
 	{
 		if (const UCustomizableObject* Object = Instance->GetCustomizableObject())
 		{
-			if (!Object->GetPrivate()->GetModelResources().bIsCompiledWithOptimization)
+			if (const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources())
 			{
-				return LOCTEXT("CompiledWithoutOptimization", "Compiled without maximum optimization. Updates will be slower!");
+				if (!ModelResources->bIsCompiledWithOptimization)
+				{
+					return LOCTEXT("CompiledWithoutOptimization", "Compiled without maximum optimization. Updates will be slower!");
+				}
 			}
 		}
 	}

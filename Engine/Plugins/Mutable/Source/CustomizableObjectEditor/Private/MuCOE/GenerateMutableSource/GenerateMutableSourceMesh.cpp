@@ -3494,7 +3494,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 							continue;
 						}
 
-						const int32 ResourceIndex = GenerationContext.AddAssetUserDataToStreamedResources(AssetUserData);
+						const int32 ResourceIndex = GenerationContext.AddStreamedResource(*AssetUserData);
 						if (ResourceIndex >= 0)
 						{	
 							FCustomizableObjectStreameableResourceId ResourceId;

@@ -157,9 +157,16 @@ void ShowOnScreenCompileWarnings()
 			continue;
 		}
 	
+		const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
+		if (!ModelResources)
+		{
+			continue;
+		}
+
 		// Show a warning if the compilation was not done with optimizations.
 		const uint64 KeyCompiledWithOptimization = reinterpret_cast<uint64>(Object);
-		if (!Object->GetPrivate()->GetModelResources().bIsCompiledWithOptimization)
+
+		if (!ModelResources->bIsCompiledWithOptimization)
 		{
 			FString Msg = FString::Printf(TEXT("Customizable Object [%s] was compiled without optimization."), *Object->GetName());
 			GEngine->AddOnScreenDebugMessage(KeyCompiledWithOptimization, ShowOnScreenCompileWarningsTickerTime * 2.0f, FColor::Yellow, Msg);
@@ -582,7 +589,13 @@ bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizable
 	
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
-	const TMap<FName, FGuid>& OldParticipatingObjects = Object.GetPrivate()->GetModelResources().ParticipatingObjects;
+	const UModelResources* ModelResources = Object.GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		return true;
+	}
+
+	const TMap<FName, FGuid>& OldParticipatingObjects = ModelResources->ParticipatingObjects;
 	
 	for (const TTuple<FName, FGuid>& ParticipatingObject : OldParticipatingObjects)
 	{
@@ -653,7 +666,7 @@ bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizable
 	bReleaseVersion = false;
 	if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(Object.VersionBridge))
 	{
-		bReleaseVersion = Object.GetPrivate()->GetModelResources().ReleaseVersion != VersionBridge->GetCurrentVersionAsString();
+		bReleaseVersion = ModelResources->ReleaseVersion != VersionBridge->GetCurrentVersionAsString();
 	}
 
 	return bReleaseVersion || !OutOfDatePackages.IsEmpty() || !AddedPackages.IsEmpty() || !RemovedPackages.IsEmpty();

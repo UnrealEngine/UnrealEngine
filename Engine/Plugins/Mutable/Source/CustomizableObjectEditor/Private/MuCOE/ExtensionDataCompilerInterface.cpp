@@ -13,25 +13,15 @@ FExtensionDataCompilerInterface::FExtensionDataCompilerInterface(FMutableGraphGe
 {
 }
 
-TSharedPtr<const mu::FExtensionData> FExtensionDataCompilerInterface::MakeStreamedExtensionData(UCustomizableObjectResourceDataContainer*& OutContainer)
+TSharedPtr<const mu::FExtensionData> FExtensionDataCompilerInterface::MakeStreamedExtensionData(FInstancedStruct&& Data)
 {
 	TSharedPtr<mu::FExtensionData> Result = MakeShared<mu::FExtensionData>();
 	Result->Origin = mu::FExtensionData::EOrigin::ConstantStreamed;
 	Result->Index = GenerationContext.StreamedExtensionData.Num();
 	
-	if (!GenerationContext.bParticipatingObjectsPass)
-	{
-		// Generate a deterministic name to help with deterministic cooking
-		const FString ContainerName = FString::Printf(TEXT("Streamed_%d"), Result->Index);
+	FCustomizableObjectResourceData* CompileTimeExtensionData = &GenerationContext.StreamedExtensionData.AddDefaulted_GetRef();
+	CompileTimeExtensionData->Data = MoveTemp(Data);
 
-		OutContainer = NewObject<UCustomizableObjectResourceDataContainer>(
-			GetTransientPackage(),
-			FName(*ContainerName),
-			RF_Public);
-
-		GenerationContext.StreamedExtensionData.Emplace(ContainerName, OutContainer);
-	}
-	
 	return Result;
 }
 
