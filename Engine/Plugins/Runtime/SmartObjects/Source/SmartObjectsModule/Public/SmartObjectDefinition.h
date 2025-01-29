@@ -229,25 +229,25 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotDefinition
 /**
  * Data used for previewing in the Smart Object editor. 
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionPreviewData
 {
 	GENERATED_BODY()
 	
 	/** Actor class used as the object for previewing the definition in the asset editor. */
-	UPROPERTY(EditDefaultsOnly, Category = "Object Preview")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Object Preview")
 	TSoftClassPtr<AActor> ObjectActorClass;
 
 	/** Path of the static mesh used as the object for previewing the definition in the asset editor. */
-	UPROPERTY(EditDefaultsOnly, Category = "Object Preview", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Object Preview", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
 	FSoftObjectPath ObjectMeshPath;
 
 	/** Actor class used for previewing the smart object user actor in the asset editor. */
-	UPROPERTY(EditDefaultsOnly, Category = "User Preview")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "User Preview")
 	TSoftClassPtr<AActor> UserActorClass;
 
 	/** Validation filter used for previewing the smart object user in the asset editor. */
-	UPROPERTY(EditDefaultsOnly, Category = "User Preview")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "User Preview")
 	TSoftClassPtr<USmartObjectSlotValidationFilter> UserValidationFilterClass;
 };
 
@@ -435,7 +435,7 @@ public:
 	FSoftObjectPath PreviewMeshPath_DEPRECATED;
 
 	/** Actor class used for previewing the user in the asset editor. */
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "SmartObject")
 	FSmartObjectDefinitionPreviewData PreviewData;
 #endif // WITH_EDITORONLY_DATA
 
