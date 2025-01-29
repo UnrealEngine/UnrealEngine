@@ -74,8 +74,8 @@ namespace EpicGames.UHT.Parsers
 					topScope.AddFormattedCommentsAsTooltipMetaData();
 
 					// Consume the class specifier
+					topScope.TokenReader.OptionalAttributes(false);
 					topScope.TokenReader.Require("class");
-
 					topScope.TokenReader.OptionalAttributes(true);
 
 					// Read the class name and possible API macro name

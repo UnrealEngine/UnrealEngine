@@ -79,8 +79,8 @@ namespace EpicGames.UHT.Parsers
 					specifiers.ParseSpecifiers();
 
 					// Consume the struct specifier
+					topScope.TokenReader.OptionalAttributes(false);
 					topScope.TokenReader.Require("struct");
-
 					topScope.TokenReader.OptionalAttributes(true);
 
 					// Read the struct name and possible API macro name

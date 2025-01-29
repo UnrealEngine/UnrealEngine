@@ -45,13 +45,17 @@ namespace EpicGames.UHT.Parsers
 					{
 						enumObject.CppForm = UhtEnumCppForm.Namespaced;
 					}
-					else if (topScope.TokenReader.TryOptional("enum"))
-					{
-						enumObject.CppForm = topScope.TokenReader.TryOptional("class") || topScope.TokenReader.TryOptional("struct") ? UhtEnumCppForm.EnumClass : UhtEnumCppForm.Regular;
-					}
 					else
 					{
-						throw new UhtTokenException(topScope.TokenReader, topScope.TokenReader.PeekToken(), null);
+						topScope.TokenReader.OptionalAttributes(false);
+						if (topScope.TokenReader.TryOptional("enum"))
+						{
+							enumObject.CppForm = topScope.TokenReader.TryOptional("class") || topScope.TokenReader.TryOptional("struct") ? UhtEnumCppForm.EnumClass : UhtEnumCppForm.Regular;
+						}
+						else
+						{
+							throw new UhtTokenException(topScope.TokenReader, topScope.TokenReader.PeekToken(), null);
+						}
 					}
 
 					topScope.TokenReader.OptionalAttributes(false);
@@ -101,6 +105,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						case UhtEnumCppForm.Namespaced:
 							// Now handle the inner true enum portion
+							topScope.TokenReader.OptionalAttributes(false);
 							topScope.TokenReader.Require("enum");
 							topScope.TokenReader.OptionalAttributes(true);
 
