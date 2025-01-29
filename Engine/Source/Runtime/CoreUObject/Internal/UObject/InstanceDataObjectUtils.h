@@ -31,6 +31,8 @@ UE_API bool IsInstanceDataObjectSupportEnabled(const UObject* Object);
 UE_API bool IsInstanceDataObjectSupportEnabledForClass(const UClass* Class);
 /** Query if uninitialized alert UI is enabled **/
 UE_API bool IsUninitializedAlertUIEnabled();
+/** Query if InstanceDataObjects should be saved instead of instances. */
+UE_API bool IsInstanceDataObjectImpersonationEnabledOnSave();
 
 bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);

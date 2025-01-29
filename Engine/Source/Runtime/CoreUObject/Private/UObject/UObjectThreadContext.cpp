@@ -158,6 +158,9 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject* InObject, 
 	// Disable if cooking because any extra data in the IDO will not be understood outside of the editor.
 	const bool bSupportsIDO = !Archive.IsCooking() && IsInstanceDataObjectSupportEnabled(Object);
 
+	// determine whether impersonation should be enabled when saving
+	const bool bImpersonateOnSave = bSupportsIDO && UE::IsInstanceDataObjectImpersonationEnabledOnSave();
+
 	// Disable if a newer version of the class exists because there is no point in creating an IDO of an obsolete type.
 	bCreateInstanceDataObject = bIsLoading && !bIsIDO && bSupportsIDO && !Object->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);
 
@@ -171,7 +174,7 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject* InObject, 
 	SerializeContext->bTrackSerializedProperties = bIsLoading && FSerializedPropertyValueState(Object).IsTracking();
 
 	// Enable impersonation when loading to an IDO or saving an object that may have an IDO.
-	SerializeContext->bImpersonateProperties = bIsLoading ? bIsIDO : bSupportsIDO;
+	SerializeContext->bImpersonateProperties = bIsLoading ? bIsIDO : bImpersonateOnSave;
 #endif // WITH_EDITORONLY_DATA
 }
 

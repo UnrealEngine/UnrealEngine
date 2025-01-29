@@ -288,6 +288,14 @@ namespace UE
 		TEXT("Enables alert information for uninitalized properties. Requires IDO.Enable=true")
 	);
 
+	// TODO: re-enable this ASAP. This disables most IDO features but disabling was necessary to unblock those experiencing IDO bugs
+	bool bEnableIDOImpersonationOnSave = false;
+	FAutoConsoleVariableRef EnableIDOImpersonationOnSave(
+		TEXT("IDO.Impersonation.EnableOnSave"),
+		bEnableIDOImpersonationOnSave,
+		TEXT("When enabled, IDOs will be saved instead of instances. Disabling this will stop data retention on save.")
+	);
+
 	static TSet<FString> GetExcludedLoosePropertyTypes()
 	{
 		TArray<FString> Result;
@@ -303,6 +311,11 @@ namespace UE
 	bool IsUninitializedAlertUIEnabled()
 	{
 		return bEnableUninitializedUI;
+	}
+
+	bool IsInstanceDataObjectImpersonationEnabledOnSave()
+	{
+		return bEnableIDOImpersonationOnSave;
 	}
 
 	bool IsInstanceDataObjectSupportEnabled(const UObject* InObject)
