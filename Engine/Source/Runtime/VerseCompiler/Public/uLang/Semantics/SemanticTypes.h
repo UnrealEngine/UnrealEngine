@@ -599,6 +599,7 @@ public:
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return GetValueType()->GetNormalType().CanBeCustomAccessorDataType(); }
+    virtual bool CanBePredictsVarDataType() const override { return GetValueType()->GetNormalType().CanBePredictsVarDataType(); }
 
     // CNormalType interface.
     virtual EComparability GetComparability() const override { return _ValueType->GetNormalType().GetComparability(); }
