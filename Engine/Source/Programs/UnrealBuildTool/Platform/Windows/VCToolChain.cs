@@ -3289,6 +3289,16 @@ namespace UnrealBuildTool
 
 		protected virtual void ModifyFinalLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments, bool bBuildImportLibraryOnly)
 		{
+			// do not strip the PDB path from the executable if we want to remotely debug it (otherwise VS can't find the symbols)
+			if (LinkEnvironment.bCreateDebugInfo &&
+				Target.WindowsPlatform.bEnableExperimentalRemoteDebugging &&
+				Target.Type != TargetType.Editor &&
+				Target.Configuration != UnrealTargetConfiguration.Shipping &&
+				Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+			{
+				Arguments.Remove("/PDBALTPATH:%_PDB%");
+			}
+
 			// IMPLEMENT_MODULE_ is not required - it only exists to ensure developers add an IMPLEMENT_MODULE() declaration in code. These are always removed for PGO so that adding/removing a module won't invalidate PGC data.
 			Arguments.RemoveAll(Argument => Argument.StartsWith("/INCLUDE:IMPLEMENT_MODULE_"));
 
