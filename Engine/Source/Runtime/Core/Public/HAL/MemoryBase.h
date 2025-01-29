@@ -39,11 +39,12 @@ namespace UE::Private
 }
 
 /** 
- * GMalloc remains exposed for backwards compatibility.
+ * Un-namespaced GMalloc remains exposed for backwards compatibility.
  * Most callers should use FMemory::Malloc instead of accessing GMalloc directly.
  * FMemory wraps GMalloc but also provides low-level memory tracking and AutoRTFM support.
  */
-using UE::Private::GMalloc;
+UE_DEPRECATED(5.6, "Consider using FMemory::Malloc instead of accessing GMalloc directly.")
+CORE_API extern class FMalloc* const& GMalloc;
 
 /** Memory allocator pointer location when PLATFORM_USES_FIXED_GMalloc_CLASS is true. */
 CORE_API extern class FMalloc** GFixedMallocLocationPtr;
