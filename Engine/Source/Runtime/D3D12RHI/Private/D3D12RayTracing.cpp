@@ -644,10 +644,10 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 
 #if WITH_NVAPI
 	bool bReorderingDisabled = false;
-	if (GRHIGlobals.SupportsShaderExecutionReordering && IsRHIDeviceNVIDIA())
+	if (IsRHIDeviceNVIDIA())
 	{
 		// Enable the NVAPI extension to allow shader extensions in ray tracing for shader execution reordering
-		NvAPI_Status NvapiStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(RayTracingDevice, NV_SER_EXTENSION_SLOT, NV_SER_EXTENSION_SPACE);
+		NvAPI_Status NvapiStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(RayTracingDevice, UE_HLSL_SLOT_NV_SHADER_EXTN, UE_HLSL_SPACE_NV_SHADER_EXTN);
 		bReorderingDisabled = ensureMsgf(NvapiStatus == NVAPI_OK, TEXT("NVAPI ERROR %d on setup extensions\n"), NvapiStatus);
 	}
 #endif

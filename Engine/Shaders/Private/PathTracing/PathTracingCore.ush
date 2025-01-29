@@ -41,9 +41,6 @@
 
 #if PATH_TRACER_USE_SER
 
-#define NV_SHADER_EXTN_SLOT u0
-#define NV_SHADER_EXTN_REGISTER_SPACE space1001
-
 #define NV_HITOBJECT_USE_MACRO_API
 #include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
 

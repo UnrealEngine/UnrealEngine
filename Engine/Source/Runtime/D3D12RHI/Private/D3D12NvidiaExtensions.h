@@ -14,12 +14,6 @@
 	#include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif // WITH_NVAPI
 
-#if WITH_NVAPI
-	// NVidia Shader Execution Reordering extension
-	#define NV_SER_EXTENSION_SLOT  0
-	#define NV_SER_EXTENSION_SPACE 1001
-#endif
-
 #if NV_AFTERMATH
 
 	struct GFSDK_Aftermath_ContextHandle__;
