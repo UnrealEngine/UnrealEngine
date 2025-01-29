@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Net;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,10 @@ internal class HttpListenerRequestStub(Uri? url) : IHttpListenerRequest
 internal class HttpListenerResponseStub : IHttpListenerResponse
 {
 	public string? ContentType { get; set; }
+	public int StatusCode { get; set; }
+	public long ContentLength64 { get; set; }
+	public WebHeaderCollection Headers { get; set; } = [];
+	public CookieCollection Cookies { get; set; } = new();
 	public Stream OutputStream { get; } = new MemoryStream();
 	public void Close()
 	{
@@ -34,6 +39,7 @@ public sealed class ManagementServiceTests
 	public async Task HttpRequest_NotFound_Async()
 	{
 		(ErrorResponse? res, IHttpListenerResponse? httpRes) = await RequestAdminAsync<ErrorResponse>("http://localhost/not-found");
+		Assert.AreEqual(404, httpRes.StatusCode);
 		Assert.IsFalse(res!.Success);
 		Assert.AreEqual("application/json", httpRes.ContentType);
 		Assert.AreEqual("Not Found", res.Message);
@@ -44,13 +50,15 @@ public sealed class ManagementServiceTests
 	{
 		{
 			_workerServiceStub.IsConnected = true;
-			(HealthCheckResponse? res, _) = await RequestHealthAsync<HealthCheckResponse>("http://localhost/");
+			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = await RequestHealthAsync<HealthCheckResponse>("http://localhost/");
+			Assert.AreEqual(200, httpRes.StatusCode);
 			Assert.IsTrue(res!.IsHealthy);
 			Assert.IsTrue(res.IsConnected);
 		}
 		{
 			_workerServiceStub.IsConnected = false;
-			(HealthCheckResponse? res, _) = await RequestHealthAsync<HealthCheckResponse>("http://localhost/");
+			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = await RequestHealthAsync<HealthCheckResponse>("http://localhost/");
+			Assert.AreEqual(503, httpRes.StatusCode);
 			Assert.IsFalse(res!.IsHealthy);
 			Assert.IsFalse(res.IsConnected);
 		}
