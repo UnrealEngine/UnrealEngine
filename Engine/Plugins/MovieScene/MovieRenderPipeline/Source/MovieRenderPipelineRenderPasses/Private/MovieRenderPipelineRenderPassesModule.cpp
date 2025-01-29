@@ -4,7 +4,6 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelineDeferredPasses.h"
-#include "UObject/ICookInfo.h"
 
 class FMovieRenderPipelineRenderPassesModule : public IModuleInterface
 {
@@ -12,31 +11,19 @@ public:
 	virtual void StartupModule() override
 	{
 #if WITH_EDITOR
-		if (IsRunningCookCommandlet())
+		// Hack to ensure these assets (which are referenced only by code) get packaged
 		{
-			UE::Cook::FDelegates::ModifyCook.AddLambda(
-				[](UE::Cook::ICookInfo& CookInfo, TArray<UE::Cook::FPackageCookRule>& InOutPackageCookRules)
-				{
-					// Ensure these assets (which are referenced only by code) get packaged
-					const FString* Assets[] =
-					{
-						&UMoviePipelineDeferredPassBase::StencilLayerMaterialAsset,
-						&UMoviePipelineDeferredPassBase::DefaultDepthAsset,
-						&UMoviePipelineDeferredPassBase::DefaultMotionVectorsAsset
-					};
+			TArray<FString> Assets;
+			Assets.Add(UMoviePipelineDeferredPassBase::StencilLayerMaterialAsset);
+			Assets.Add(UMoviePipelineDeferredPassBase::DefaultDepthAsset);
+			Assets.Add(UMoviePipelineDeferredPassBase::DefaultMotionVectorsAsset);
 
-					for (const FString* Asset : Assets)
-					{
-						InOutPackageCookRules.Add(
-							UE::Cook::FPackageCookRule{
-								.PackageName = FName(FSoftObjectPath(*Asset).GetLongPackageName()),
-								.InstigatorName = FName("FMovieRenderPipelineRenderPassesModule"),
-								.CookRule = UE::Cook::EPackageCookRule::AddToCook
-							}
-						);
-					}
-				}
-			);
+			for (const FString& Asset : Assets)
+			{
+				TSoftObjectPtr<UObject> AssetRef = TSoftObjectPtr<UObject>(FSoftObjectPath(Asset));
+				AssetRef.LoadSynchronous();
+			}
+
 		}
 #endif
 	}
