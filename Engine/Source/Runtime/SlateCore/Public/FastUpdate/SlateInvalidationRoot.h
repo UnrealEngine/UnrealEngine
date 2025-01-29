@@ -39,9 +39,6 @@ struct FSlateInvalidationContext
 	{
 	} 
 
-	// Prevent construction with a temporary FWidgetStyle.
-	FSlateInvalidationContext(FSlateWindowElementList&, FWidgetStyle&&) = delete;
-
 	FSlateRect CullingRect;
 	UE::Slate::FDeprecateVector2DResult ViewOffset;
 	const FPaintArgs* PaintArgs;
