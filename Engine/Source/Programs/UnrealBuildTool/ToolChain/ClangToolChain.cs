@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 				{
 					return ClangVersion;
 				}
-				throw new BuildException("Failed to query the Clang version number!");
+				throw new BuildException($"Failed to query the Clang version number! Got: {ClangVersionString}");
 			}
 
 			/// <summary>
