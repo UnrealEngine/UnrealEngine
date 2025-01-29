@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "GameFramework/Actor.h"
+#include "Math/NumericLimits.h"
 
 UPropertyVisibilityOverrideSubsystem* UPropertyVisibilityOverrideSubsystem::Get()
 {
@@ -15,9 +16,26 @@ UPropertyVisibilityOverrideSubsystem* UPropertyVisibilityOverrideSubsystem::Get(
 	return nullptr;
 }
 
-bool UPropertyVisibilityOverrideSubsystem::ShouldHideProperty(const FProperty* Property) const
+void UPropertyVisibilityOverrideSubsystem::RegisterShouldHidePropertyDelegate(const FName& DelegateName, const FShouldHidePropertyDelegate& Delegate)
 {
-	return false;
+	ShouldHidePropertyDelegates.Add(DelegateName, Delegate);
 }
 
+void UPropertyVisibilityOverrideSubsystem::UnregisterShouldHidePropertyDelegate(const FName& DelegateName)
+{
+	ShouldHidePropertyDelegates.Remove(DelegateName);
+}
 
+bool UPropertyVisibilityOverrideSubsystem::ShouldHideProperty(const FProperty* Property) const
+{
+	for (auto&& DelegatePair : ShouldHidePropertyDelegates)
+	{
+		const FShouldHidePropertyDelegate& Delegate = DelegatePair.Value;
+		if (Delegate.IsBound() && Delegate.Execute(Property))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
