@@ -28,6 +28,7 @@ FToolBarStyle::FToolBarStyle()
 	, CheckBoxPadding(0)
 	, BlockPadding(0)
 	, IndentedBlockPadding(0)
+	, BlockHovered(FSlateNoResource())
 	, BackgroundPadding(0)
 	, WrapButtonPadding(0)
 	, WrapButtonIndex(-1)
@@ -53,6 +54,7 @@ void FToolBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 	OutBrushes.Add(&BackgroundBrush);
 	OutBrushes.Add(&ExpandBrush);
 	OutBrushes.Add(&SeparatorBrush);
+	OutBrushes.Add(&BlockHovered);
 
 	LabelStyle.GetResources(OutBrushes);
 	EditableTextStyle.GetResources(OutBrushes);

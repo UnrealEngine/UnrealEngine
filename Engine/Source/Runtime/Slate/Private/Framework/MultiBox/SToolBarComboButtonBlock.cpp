@@ -8,6 +8,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SLayeredImage.h"
@@ -227,6 +228,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	}
 
 	OpenForegroundColor = ButtonStyle->HoveredForeground;
+	BlockHovered = &ToolBarStyle.BlockHovered;
 
 	TAttribute<FText> ActualToolTip;
 	if (ToolBarComboButtonBlock->ToolTip.IsSet())
@@ -295,7 +297,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		}
 
 		// clang-format off
-		const TSharedRef<SCheckBox> CheckBox = SNew(SCheckBox)
+		SAssignNew(CheckBoxWidget, SCheckBox)
 			// Use the tool bar style for this check box
 			.Style(CheckStyle)
 			.CheckBoxContentUsesAutoWidth(false)
@@ -309,7 +311,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		// clang-format on
 
 		// clang-format off
-		const TSharedRef<SComboButton> ComboButton = SAssignNew(ComboButtonWidget, SComboButton)
+		SAssignNew(ComboButtonWidget, SComboButton)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TagName))
 			.ContentPadding(0.f)
 			.ComboButtonStyle(ComboStyle)
@@ -332,21 +334,26 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		// clang-format off
 		ChildSlot
 		[
-			SNew(SHorizontalBox)
-			.ToolTip(FMultiBoxSettings::ToolTipConstructor.Execute(
-				ActualToolTip, nullptr, UICommand, /*ShowActionShortcut=*/true
-			))
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
+			SNew(SBorder)
+			.BorderImage( this, &SToolBarComboButtonBlock::GetBorderImage )
+			.Padding(0.f)
 			[
-				CheckBox
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				ComboButton
+				SNew(SHorizontalBox)
+				.ToolTip(FMultiBoxSettings::ToolTipConstructor.Execute(
+					ActualToolTip, nullptr, UICommand, /*ShowActionShortcut=*/true
+				))
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					CheckBoxWidget.ToSharedRef()
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					ComboButtonWidget.ToSharedRef()
+				]
 			]
 		];
 		// clang-format on
@@ -520,5 +527,17 @@ FSlateColor SToolBarComboButtonBlock::OnGetForegroundColor() const
 	else
 	{
 		return FSlateColor::UseStyle();
+	}
+}
+
+const FSlateBrush* SToolBarComboButtonBlock::GetBorderImage() const
+{
+	if ((ComboButtonWidget && ComboButtonWidget->IsHovered()) || (CheckBoxWidget && CheckBoxWidget->IsHovered()))
+	{
+		return BlockHovered;
+	}
+	else
+	{
+		return FAppStyle::GetBrush("NoBorder");
 	}
 }

@@ -121,6 +121,11 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	FMargin IndentedBlockPadding;
 	FToolBarStyle& SetIndentedBlockPadding(const FMargin& InIndentedBlockPadding) { IndentedBlockPadding = InIndentedBlockPadding; return *this; }
 
+	/** Hovered brush for an entire block */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush BlockHovered;
+	FToolBarStyle& SetBlockHovered(const FSlateBrush& InBlockHovered) { BlockHovered = InBlockHovered; return *this; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FMargin BackgroundPadding;
 	FToolBarStyle& SetBackgroundPadding(const FMargin& InMargin) { BackgroundPadding = InMargin; return *this; }

@@ -2559,10 +2559,23 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				BackgroundColorRaised.A = .0f;
 				const FSlateRoundedBoxBrush BackgroundBrushRaised(BackgroundColorRaised, 5.f, BackgroundColorRaised, 1.0);
 
-				ButtonStyleRaised.SetNormal(BackgroundBrushRaised).SetNormalForeground(FStyleColors::Foreground);
+				ButtonStyleRaised.SetNormal(BackgroundBrushRaised)
+					.SetNormalForeground(FStyleColors::Foreground)
+					.SetPressed(BackgroundBrush);
 			}
 
-			ViewportToolbarRaisedStyle.SetButtonStyle(ButtonStyleRaised).SetComboButtonPadding(0);
+			FCheckBoxStyle ToggleButtonStyleRaised = ToggleButtonStyle;
+			{
+				ToggleButtonStyleRaised.SetUncheckedHoveredImage(HoveredButtonBrush)
+					.SetCheckedPressedImage(BackgroundBrush)
+					.SetUncheckedPressedImage(BackgroundBrush);
+			}
+
+			ViewportToolbarRaisedStyle.SetButtonStyle(ButtonStyleRaised)
+				.SetToggleButtonStyle(ToggleButtonStyleRaised)
+				.SetComboButtonPadding(0)
+				.SetBlockHovered(BackgroundBrush);
+
 			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
 		}
 

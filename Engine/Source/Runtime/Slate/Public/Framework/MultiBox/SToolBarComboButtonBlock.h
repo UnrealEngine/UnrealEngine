@@ -10,6 +10,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Framework/MultiBox/MultiBox.h"
 
+class SCheckBox;
 class SComboButton;
 
 /**
@@ -210,6 +211,8 @@ private:
 
 	FSlateColor OnGetForegroundColor() const;
 
+	const FSlateBrush* GetBorderImage() const;
+
 private:
 	/** Overrides the visibility of the of label. This is used to set up the LabelVisibility attribute */
 	TOptional<EVisibility> LabelVisibilityOverride;
@@ -220,10 +223,14 @@ private:
 	/** Optional overridden icon for this tool bar button.  IF not set, then the action's icon will be used instead. */
 	TAttribute<FSlateIcon> Icon;
 
+	TSharedPtr<SCheckBox> CheckBoxWidget;
 	TSharedPtr<SComboButton> ComboButtonWidget;
 
 	/** The foreground color for button when the combo button is open */
 	FSlateColor OpenForegroundColor;
+
+	/** The hovered style for the entire block used when the block has multiple widgets */
+	const FSlateBrush* BlockHovered = nullptr;
 
 	/** Whether this toolbar should always use small icons, regardless of the current settings */
 	bool bForceSmallIcons;
