@@ -6,6 +6,7 @@
 #include "Templates/Requires.h"
 #include "Templates/Identity.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
+#include "Traits/IsTEnumAsByte.h"
 #include "Containers/ContainersFwd.h"
 
 #define UE_CHECK_FORMAT_STRING(Fmt, ...) \
@@ -82,15 +83,8 @@ namespace UE::Core::Private
 		template <typename T>
 		inline constexpr bool TIsFloatOrDouble_V = std::is_same_v<float, T> || std::is_same_v<double, T>;
 
-		// Returns true only when the type is TEnumAsByte
 		template <typename T>
-		struct TIsEnumAsByte { static constexpr bool IsEnumAsByte = false; };
-		template <typename T>
-		struct TIsEnumAsByte<TEnumAsByte<T>> { static constexpr bool IsEnumAsByte = true; };
-
-
-		template <typename T>
-		inline constexpr bool bIsIntegralEnum = std::is_enum_v<T> || TIsEnumAsByte<T>::IsEnumAsByte;
+		inline constexpr bool bIsIntegralEnum = std::is_enum_v<T> || TIsTEnumAsByte_V<T>;
 
 		template <typename... Ts>
 		struct TFmtArgTypes {};

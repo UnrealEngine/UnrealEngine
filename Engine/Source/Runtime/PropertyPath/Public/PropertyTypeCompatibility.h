@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Traits/IsTEnumAsByte.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/UnrealType.h"
@@ -388,7 +389,7 @@ struct FConcreteTypeCompatibleWithReflectedTypeHelper<TLazyObjectPtr<T>>
 template<typename T>
 static inline bool IsConcreteTypeCompatibleWithReflectedType(FProperty* Property)
 {
-	if constexpr (TIsEnum<T>::Value || TIsTEnumAsByte<T>::Value)
+	if constexpr (TIsEnum<T>::Value || TIsTEnumAsByte_V<T>)
 	{
 		return FConcreteTypeCompatibleWithReflectedTypeHelper<uint8>::IsConcreteTypeCompatibleWithReflectedType(Property);
 	}
