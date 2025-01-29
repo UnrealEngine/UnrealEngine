@@ -220,16 +220,20 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 				case SF_Compute:
 					RegisterShader(static_cast<FD3D12ComputeShader*>(Shader));
 					break;
+#if D3D12_RHI_RAYTRACING
 				case SF_RayGen:
 				case SF_RayCallable:
 				case SF_RayHitGroup:
 				case SF_RayMiss:
 					RegisterShader(static_cast<FD3D12RayTracingShader*>(Shader));
 					break;
+#endif // D3D12_RHI_RAYTRACING
+#if D3D12_RHI_WORKGRAPHS
 				case SF_WorkGraphRoot:
 				case SF_WorkGraphComputeNode:
 					RegisterShader(static_cast<FD3D12WorkGraphShader*>(Shader));
 					break;
+#endif // D3D12_RHI_WORKGRAPHS
 			}
 		});
 		
