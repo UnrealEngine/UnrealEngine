@@ -118,7 +118,7 @@ public:
 	static bool SupportsNullPixelShader() { return true; }
 
 	// Does the platform require depth to be written on stencil clear
-	static bool RequiresDepthWriteOnStencilClear() { return false; }
+	static bool RequiresDepthStencilFullWrite() { return false; }
 
 	// Checks if the PSO cache matches the expected vulkan device properties
 	static bool PSOBinaryCacheMatches(FVulkanDevice* Device, const TArray<uint8>& DeviceCache);

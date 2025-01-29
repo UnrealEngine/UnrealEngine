@@ -995,13 +995,13 @@ FVulkanRenderTargetLayout::FVulkanRenderTargetLayout(FVulkanDevice& InDevice, co
 			ensure(CurrDesc.stencilStoreOp == VK_ATTACHMENT_STORE_OP_DONT_CARE);
 		}
 
-		FExclusiveDepthStencil ExclusiveDepthStencil = RPInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
-		if (FVulkanPlatform::RequiresDepthWriteOnStencilClear() &&
-			RPInfo.DepthStencilRenderTarget.Action == EDepthStencilTargetActions::LoadDepthClearStencil_StoreDepthStencil)
+		if (FVulkanPlatform::RequiresDepthStencilFullWrite() &&
+			Texture->GetFullAspectMask() == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) &&
+			(CurrDesc.storeOp == VK_ATTACHMENT_STORE_OP_STORE || CurrDesc.stencilStoreOp == VK_ATTACHMENT_STORE_OP_STORE))
 		{
-			ExclusiveDepthStencil = FExclusiveDepthStencil::DepthWrite_StencilWrite;
-			CurrentDepthLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-			CurrentStencilLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+			// Workaround for old mali drivers: writing not all of the image aspects to compressed render-target could cause gpu-hang
+			CurrDesc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+			CurrDesc.stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
 		}
 
 		// If the initial != final we need to change the FullHashInfo and use FinalLayout

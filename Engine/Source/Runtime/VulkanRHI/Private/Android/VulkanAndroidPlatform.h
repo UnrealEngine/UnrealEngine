@@ -135,8 +135,9 @@ public:
 	// Does the platform allow a nullptr Pixelshader on the pipeline
 	static bool SupportsNullPixelShader() { return false; }
 
-	//#todo-rco: Detect Mali? Does the platform require depth to be written on stencil clear
-	static bool RequiresDepthWriteOnStencilClear() { return true; }
+	// Does the platform require depth to be written on stencil clear
+	static bool RequiresDepthStencilFullWrite() { return bRequiresDepthStencilFullWrite; }
+	static void SetupRequiresDepthStencilFullWriteWorkaround(const FVulkanDevice& Device);
 
 	static bool FramePace(FVulkanDevice& Device, void* WindowHandle, VkSwapchainKHR Swapchain, uint32 PresentID, VkPresentInfoKHR& Info);
 
@@ -203,6 +204,8 @@ protected:
 
 	static int32 AFBCWorkaroundOption;
 	static int32 ASTCWorkaroundOption;
+
+	static bool bRequiresDepthStencilFullWrite;
 };
 
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
