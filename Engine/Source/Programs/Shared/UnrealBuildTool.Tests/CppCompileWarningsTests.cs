@@ -251,7 +251,7 @@ namespace UnrealBuildTool.Tests
 			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
 			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null);
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 
 				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
 
@@ -260,7 +260,7 @@ namespace UnrealBuildTool.Tests
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
 
-				IEnumerable<string> args = null;
+				IEnumerable<string> args = null!;
 
 				// No args, base check
 				{

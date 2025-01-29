@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace UnrealBuildTool.Tests.TestUtilities
 {
 	[TestClass]
-	public class StaticTargetRulesInitializer
+	public static class StaticTargetRulesInitializer
 	{
 		internal const string UBTTestFolderPrefix = "UBT-Test-";
 		internal static readonly string UBTTestFolderRoot = Path.GetTempPath();
