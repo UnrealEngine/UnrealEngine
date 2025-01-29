@@ -53,7 +53,7 @@ struct FMutablePathedMovementProperties
 	EPathedPhysicsPlaybackBehavior PlaybackBehavior = EPathedPhysicsPlaybackBehavior::OneShot;
 
 	UPROPERTY()
-	FTransform PathOrigin = FTransform(FVector(HUGE_VAL));
+	FTransform PathOrigin = FTransform(NoInit);
 
 	bool IsMoving() const;
 	bool IsLooping() const;
