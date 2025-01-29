@@ -1492,13 +1492,20 @@ UObject* UBlueprintGeneratedClass::FindArchetype(const UClass* ArchetypeClass, c
 			}
 			else if (UInheritableComponentHandler* ICH = Class->GetInheritableComponentHandler())
 			{
-				if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
+				if (ICH->HasAnyFlags(RF_NeedLoad))
 				{
-					if (ICH->HasAnyFlags(RF_NeedLoad))
+					if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
 					{
 						UE_LOG(LogClass, Fatal, TEXT("%s had RF_NeedLoad when searching for an archetype of %s named %s"), *GetFullNameSafe(ICH), *GetFullNameSafe(ArchetypeClass), *ArchetypeName.ToString());
 					}
+					else
+					{
+						// EDL will ensure we have preloaded all subobjects for our class before loading other exports use this archetype however that isn't guaranteed with
+						// the other loader paths so we must preload here to avoid creating exports with an uninitialized archetype.
+						ICH->PreloadAll();
+					}
 				}
+
 				// This would find either an SCS component template override (for which the archetype
 				// name will match the SCS variable name), or an old AddComponent node template override
 				// (for which the archetype name will match the override record's component template name).
