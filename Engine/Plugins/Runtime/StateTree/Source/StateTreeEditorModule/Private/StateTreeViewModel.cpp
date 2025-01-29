@@ -1325,7 +1325,11 @@ void FStateTreeViewModel::BindToDebuggerDelegates()
 #if WITH_STATETREE_TRACE_DEBUGGER
 	Debugger->OnActiveStatesChanged.BindSPLambda(this, [this](const FStateTreeTraceActiveStates& NewActiveStates)
 	{
-		if (const UStateTree* OuterStateTree = GetStateTree())
+		if (NewActiveStates.PerAssetStates.Num() == 0)
+		{
+			ActiveStates.Empty();
+		}
+		else if (const UStateTree* OuterStateTree = GetStateTree())
 		{
 			for (const FStateTreeTraceActiveStates::FAssetActiveStates& AssetActiveStates : NewActiveStates.PerAssetStates)
 			{

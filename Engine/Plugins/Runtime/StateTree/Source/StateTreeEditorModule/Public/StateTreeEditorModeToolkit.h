@@ -52,7 +52,6 @@ protected:
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	void UpdateDebuggerView();
-	TSharedPtr<SWidget> DebuggerView = nullptr;	
 	TWeakPtr<SDockTab> WeakDebuggerTab = nullptr;
 public:
 	static const FLazyName DebuggerTabId;

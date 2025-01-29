@@ -214,6 +214,8 @@ SStateTreeDebuggerView::~SStateTreeDebuggerView()
 	Debugger->OnNewInstance.Unbind();
 	Debugger->OnSelectedInstanceCleared.Unbind();
 
+	Debugger->ClearSelection();
+
 	FEditorDelegates::BeginPIE.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FEditorDelegates::PausePIE.RemoveAll(this);

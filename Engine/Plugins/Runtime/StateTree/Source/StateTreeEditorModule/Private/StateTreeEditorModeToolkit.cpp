@@ -131,7 +131,12 @@ void FStateTreeEditorModeToolkit::RequestModeUITabs()
 				ensure(Args.GetTabId() == UAssetEditorUISubsystem::TopRightTabID);
 				TSharedRef<SDockTab> Tab = SNew(SDockTab)
 				.Label(LOCTEXT("DebuggerTitle", "Debugger"))
-				.TabColorScale(GetTabColorScale());
+				.TabColorScale(GetTabColorScale())
+				.OnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([](TSharedRef<SDockTab> Tab)
+					{
+						// Destroy the SStateTreeDebuggerView
+						Tab->SetContent(SNullWidget::NullWidget);
+					}));
 
 				WeakDebuggerTab = Tab;
 				UpdateDebuggerView();
@@ -600,7 +605,7 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 #if WITH_STATETREE_TRACE_DEBUGGER
 void FStateTreeEditorModeToolkit::UpdateDebuggerView()
 {
-	DebuggerView = SNullWidget::NullWidget;
+	TSharedRef<SWidget> DebuggerView = SNullWidget::NullWidget;
 	TSharedPtr<SDockTab> SharedDebuggerTab = WeakDebuggerTab.Pin();
 
 	if (SharedDebuggerTab)
@@ -608,7 +613,7 @@ void FStateTreeEditorModeToolkit::UpdateDebuggerView()
 		// Clear any references the previous tab might have to a previous debugger view.
 		// The view will clear the shared debugger's bindings on dtor.
 		// We don't want it to clear newly created bindings from our new view.
-		SharedDebuggerTab->SetContent(SNullWidget::NullWidget);
+		SharedDebuggerTab->SetContent(DebuggerView);
 	}
 	
 	if (UStateTree* StateTree = WeakEditorMode->GetStateTree())
@@ -621,7 +626,7 @@ void FStateTreeEditorModeToolkit::UpdateDebuggerView()
 
 	if (SharedDebuggerTab)
 	{
-		SharedDebuggerTab->SetContent(DebuggerView.ToSharedRef());
+		SharedDebuggerTab->SetContent(DebuggerView);
 	}
 }
 #endif // WITH_STATETREE_TRACE_DEBUGGER
