@@ -783,7 +783,7 @@ public:
 
 	/** Get FCompositeSection with InSectionName */
 	ENGINE_API FCompositeSection& GetAnimCompositeSection(int32 SectionIndex);
-	const FCompositeSection& GetAnimCompositeSection(int32 SectionIndex) const;
+	ENGINE_API const FCompositeSection& GetAnimCompositeSection(int32 SectionIndex) const;
 
 	// @todo document
 	ENGINE_API void GetSectionStartAndEndTime(int32 SectionIndex, float& OutStartTime, float& OutEndTime) const;
