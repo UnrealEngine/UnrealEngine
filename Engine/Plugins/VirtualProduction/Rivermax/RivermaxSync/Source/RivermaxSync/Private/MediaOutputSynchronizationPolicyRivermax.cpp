@@ -142,7 +142,7 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 
 		// Fill the memory to be exchanged by nodes in the barrier.
 		BarrierDataStruct.InsertFrameInfo(FrameInfo);
-		UE_LOG(LogRivermaxSync, VeryVerbose, TEXT("'%s' Entering with %u"), *GetMediaDeviceId(), BarrierDataStruct.LastRenderedFrameNumber);
+		UE_LOG(LogRivermaxSync, VeryVerbose, TEXT("'%s' Entering with %u"), *GetMediaDeviceId(), BarrierDataStruct.LastRenderedFrameNumber[0]);
 		FMemory::Memcpy(BarrierData.GetData(), &BarrierDataStruct, sizeof(FMediaSyncBarrierData));
 
 		// We don't use response data for now
