@@ -384,6 +384,8 @@ FVulkanShaderResourceView::FVulkanShaderResourceView(FRHICommandListBase& RHICmd
 		LinkHead(GetBaseResource()->LinkedViews);
 		UpdateView();
 	});
+
+	RHICmdList.RHIThreadFence(true);
 }
 
 FVulkanViewableResource* FVulkanShaderResourceView::GetBaseResource() const
@@ -474,6 +476,8 @@ FVulkanUnorderedAccessView::FVulkanUnorderedAccessView(FRHICommandListBase& RHIC
 		LinkHead(GetBaseResource()->LinkedViews);
 		UpdateView();
 	});
+
+	RHICmdList.RHIThreadFence(true);
 }
 
 FVulkanViewableResource* FVulkanUnorderedAccessView::GetBaseResource() const

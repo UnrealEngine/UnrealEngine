@@ -307,6 +307,11 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 				Buffer->UpdateLinkedViews();
 			});
 
+			if (RHICmdList.IsTopOfPipe())
+			{
+				RHICmdList.RHIThreadFence(true);
+			}
+
 			Data = NewAlloc.HostPtr;
 			DataOffset = Offset;
 			LockStatus = ELockStatus::PersistentMapping;
