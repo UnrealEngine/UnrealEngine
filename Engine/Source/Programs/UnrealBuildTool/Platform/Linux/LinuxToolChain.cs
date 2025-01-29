@@ -128,7 +128,8 @@ namespace UnrealBuildTool
 					// set up the path to our toolchain
 					if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 					{
-						ClangPath = FileReference.Combine(AutoRTFMDir, $"verse-clang++{BuildHostPlatform.Current.BinarySuffix}");
+						// FIXME This compiler is broken to actually run on HostLinux, disable setting this and fail to compile later
+						// ClangPath = FileReference.Combine(AutoRTFMDir, $"verse-clang++{BuildHostPlatform.Current.BinarySuffix}");
 					}
 					else
 					{
