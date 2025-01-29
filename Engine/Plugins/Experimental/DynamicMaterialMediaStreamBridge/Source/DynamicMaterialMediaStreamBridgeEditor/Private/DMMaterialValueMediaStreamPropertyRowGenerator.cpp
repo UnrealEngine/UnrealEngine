@@ -70,20 +70,20 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddPlayerProperty(const TS
 	FDMPropertyHandle& ControlHandle = InOutPropertyRows.Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("Control"))
 	);
-	ControlHandle.CategoryOverrideName = TEXT("Media Stream Player");
+	ControlHandle.CategoryOverrideName = TEXT("Video Player");
 
 	FDMPropertyHandle& TextureHandle = InOutPropertyRows.Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("MediaTexture"))
 	);
-	TextureHandle.CategoryOverrideName = TEXT("Media Stream Player");
+	TextureHandle.CategoryOverrideName = TEXT("Video Player");
 
 	FDMPropertyHandle& TextureConfigHandle = InOutPropertyRows.Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("TextureConfig"))
 	);
-	TextureConfigHandle.CategoryOverrideName = TEXT("Media Stream Player");
+	TextureConfigHandle.CategoryOverrideName = TEXT("Video Player");
 
 	FDMPropertyHandle& PlayerConfigHandle = InOutPropertyRows.Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("PlayerConfig"))
 	);
-	PlayerConfigHandle.CategoryOverrideName = TEXT("Media Stream Player");
+	PlayerConfigHandle.CategoryOverrideName = TEXT("Video Player");
 }

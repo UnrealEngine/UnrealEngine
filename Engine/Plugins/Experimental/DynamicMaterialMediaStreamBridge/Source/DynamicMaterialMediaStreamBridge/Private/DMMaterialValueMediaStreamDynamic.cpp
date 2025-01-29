@@ -112,7 +112,7 @@ FString UDMMaterialValueMediaStreamDynamic::GetComponentPathComponent() const
 
 FText UDMMaterialValueMediaStreamDynamic::GetComponentDescription() const
 {
-	return LOCTEXT("MediaStream", "Media Stream");
+	return LOCTEXT("MediaStream", "Video");
 }
 
 void UDMMaterialValueMediaStreamDynamic::PostEditorDuplicate(UDynamicMaterialModel* InMaterialModel, UDMMaterialComponent* InParent)

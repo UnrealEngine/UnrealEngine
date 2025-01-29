@@ -15,6 +15,8 @@
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Components/DMMaterialValueDynamic.h"
+#include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "UI/Menus/DMMenuContext.h"
 
 #define LOCTEXT_NAMESPACE "DMMEdiaStreamStageSourceMenuExtender"
@@ -73,8 +75,8 @@ void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_ChangeSource(UToolMenu* I
 	AdvancedSection.Context.AddObject(MenuContext);
 
 	AdvancedSection.AddMenuEntry("MediaStream",
-		LOCTEXT("ChangeSourceMediaStream", "Media Stream"),
-		LOCTEXT("ChangeSourceMediaStreamTooltip", "Change the source of this stage to a Media Stream."),
+		LOCTEXT("ChangeSourceMediaStream", "Video"),
+		LOCTEXT("ChangeSourceMediaStreamTooltip", "Change the source of this stage to a Video."),
 		GetDefault<UDMMaterialValueMediaStream>()->GetComponentIcon(),
 		FUIAction(
 			FExecuteAction::CreateRaw(this,
@@ -98,8 +100,8 @@ void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_AddLayer(UToolMenu* InMen
 	AdvancedSection.Context.AddObject(MenuContext);
 
 	AdvancedSection.AddMenuEntry("MediaStream",
-		LOCTEXT("AddLayerMediaStream", "Media Stream"),
-		LOCTEXT("AddLayerMediaStreamTooltip", "Add a new layer based on a Media Stream."),
+		LOCTEXT("AddLayerMediaStream", "Video"),
+		LOCTEXT("AddLayerMediaStreamTooltip", "Add a new layer based on a Video."),
 		GetDefault<UDMMaterialValueMediaStream>()->GetComponentIcon(),
 		FUIAction(
 			FExecuteAction::CreateRaw(this,
@@ -196,11 +198,22 @@ void FDMMediaStreamStageSourceMenuExtender::AddMediaStreamLayerFromContext(UDMMe
 		return;
 	}
 
-	UDMMaterialLayerObject* OldLayer = InMenuContext->GetLayer();
+	EDMMaterialPropertyType PropertyType = EDMMaterialPropertyType::None;
 
-	if (!OldLayer)
+	if (UDMMaterialLayerObject* Layer = InMenuContext->GetLayer())
 	{
-		return;
+		PropertyType = Layer->GetMaterialProperty();
+	}
+	else
+	{
+		const TArray<TObjectPtr<UDMMaterialLayerObject>>& Layers = Slot->GetLayers();
+
+		if (Layers.IsEmpty())
+		{
+			return;
+		}
+
+		PropertyType = Layers.Last()->GetMaterialProperty();
 	}
 
 	if (GUndo)
@@ -212,7 +225,7 @@ void FDMMediaStreamStageSourceMenuExtender::AddMediaStreamLayerFromContext(UDMMe
 
 	const FDMUpdateGuard Guard;
 
-	NewLayer = Slot->AddDefaultLayer(OldLayer->GetMaterialProperty());
+	NewLayer = Slot->AddDefaultLayer(PropertyType);
 
 	if (!ensure(NewLayer))
 	{
