@@ -93,6 +93,42 @@ namespace NiagaraStatelessInternal
 	}
 }
 
+void UNiagaraStatelessEmitter::Serialize(FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	// When cooking we will remove any modules that are not enabled as we can replace with the CDO at runtime saving memory
+	TOptional<TGuardValue<TArray<TObjectPtr<UNiagaraStatelessModule>>>> ModulesGuard;
+	if (Ar.IsCooking() && Ar.CookingTarget()->RequiresCookedData())
+	{
+		TArray<TObjectPtr<UNiagaraStatelessModule>> TrimmedModules;
+		TrimmedModules.Reserve(Modules.Num());
+		for (UNiagaraStatelessModule* Module : Modules)
+		{
+			TrimmedModules.Add(Module->IsModuleEnabled() ? Module : nullptr);
+		}
+		ModulesGuard.Emplace(Modules, TrimmedModules);
+	}
+#endif
+
+	Super::Serialize(Ar);
+
+	// On cooked make sure any null modules are replaced with the CDO
+	if (Ar.IsLoading() && FPlatformProperties::RequiresCookedData())
+	{
+		if (const UNiagaraStatelessEmitterTemplate* EmitterTemplate = GetEmitterTemplate())
+		{
+			TConstArrayView<TObjectPtr<UClass>> ModuleClass = EmitterTemplate->GetModules();
+			for (int32 i = 0; i < Modules.Num(); ++i)
+			{
+				if (Modules[i] == nullptr)
+				{
+					Modules[i] = CastChecked<UNiagaraStatelessModule>(ModuleClass[i]->GetDefaultObject());
+				}
+			}
+		}
+	}
+}
+
 void UNiagaraStatelessEmitter::PostLoad()
 {
 	Super::PostLoad();

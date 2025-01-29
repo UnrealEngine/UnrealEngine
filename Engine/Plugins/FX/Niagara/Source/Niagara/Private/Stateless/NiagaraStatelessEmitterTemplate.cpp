@@ -45,13 +45,17 @@ void UNiagaraStatelessEmitterTemplate::PostInitProperties()
 	Super::PostInitProperties();
 
 	// We can end up hitting PostInitProperties before the Niagara Module has initialized bindings this needs, mark this object for deferred init and early out.
-	if (FModuleManager::Get().IsModuleLoaded("Niagara") == false)
+	if (GetClass()->HasAnyClassFlags(CLASS_Abstract) == false)
 	{
-		NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit.Add(this);
-	}
-	else
-	{
-		InitModulesAndAttributes();
+		if (FModuleManager::Get().IsModuleLoaded("Niagara") == false)
+		{
+			NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit.Add(this);
+		}
+		else
+		{
+			InitModulesAndAttributes();
+			checkf(Modules.Num() != 0, TEXT("StatelessTemplate(%s) has no modules, this is likely a code error"), *GetNameSafe(this));
+		}
 	}
 }
 
@@ -62,15 +66,16 @@ void UNiagaraStatelessEmitterTemplate::InitCDOPropertiesAfterModuleStartup()
 		if (UNiagaraStatelessEmitterTemplate* EmitterObject = WeakObject.Get())
 		{
 			EmitterObject->InitModulesAndAttributes();
+			checkf(EmitterObject->Modules.Num() != 0, TEXT("StatelessTemplate(%s) has no modules, this is likely a code error"), *GetNameSafe(EmitterObject));
 		}
 	}
+	NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit.Empty();
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void UNiagaraStatelessEmitterDefault::InitModulesAndAttributes()
 {
-#if WITH_EDITORONLY_DATA
 	Modules =
 	{
 		// Initializer Modules
@@ -100,6 +105,7 @@ void UNiagaraStatelessEmitterDefault::InitModulesAndAttributes()
 		UNiagaraStatelessModule_SubUVAnimation::StaticClass(),
 	};
 
+#if WITH_EDITORONLY_DATA
 	const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
 	OutputComponents =
 	{

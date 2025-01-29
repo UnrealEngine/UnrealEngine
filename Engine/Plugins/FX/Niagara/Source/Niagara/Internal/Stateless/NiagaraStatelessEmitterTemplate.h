@@ -23,8 +23,8 @@ public:
 	static void InitCDOPropertiesAfterModuleStartup();
 	virtual void InitModulesAndAttributes() {}
 
-#if WITH_EDITORONLY_DATA
 	TConstArrayView<TObjectPtr<UClass>> GetModules() const { return Modules; }
+#if WITH_EDITORONLY_DATA
 	TConstArrayView<FNiagaraVariableBase> GetOututputComponents() const { return OutputComponents; }
 #endif
 
@@ -36,8 +36,8 @@ public:
 	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
 
 protected:
-#if WITH_EDITORONLY_DATA
 	TArray<TObjectPtr<UClass>>		Modules;
+#if WITH_EDITORONLY_DATA
 	TArray<FNiagaraVariableBase>	OutputComponents;
 #endif
 };

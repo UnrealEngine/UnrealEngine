@@ -30,7 +30,7 @@ protected:
 #endif
 
 public:
-	bool IsModuleEnabled() const { return bModuleEnabled; }
+	NIAGARA_API bool IsModuleEnabled() const;
 #if WITH_EDITOR
 	bool IsDebugDrawEnabled() const { return bModuleEnabled && bDebugDrawEnabled; }
 

@@ -7,6 +7,11 @@ const FName UNiagaraStatelessModule::PrivateMemberNames::bModuleEnabled = GET_ME
 const FName UNiagaraStatelessModule::PrivateMemberNames::bDebugDrawEnabled = GET_MEMBER_NAME_CHECKED(UNiagaraStatelessModule, bDebugDrawEnabled);
 #endif
 
+bool UNiagaraStatelessModule::IsModuleEnabled() const
+{
+	return bModuleEnabled && !HasAnyFlags(RF_ClassDefaultObject);
+}
+
 #if WITH_EDITOR
 bool UNiagaraStatelessModule::CanEditChange(const FProperty* InProperty) const
 {
