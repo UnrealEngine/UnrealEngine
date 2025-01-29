@@ -440,7 +440,7 @@ namespace SlateIM
 				}
 			}
 
-			if (Scope.IsDataHashDirty())
+			if (SpinBoxStyle && Scope.IsDataHashDirty())
 			{
 				SpinBoxWidget->SetWidgetStyle(SpinBoxStyle);
 				SpinBoxWidget->InvalidateStyle();
