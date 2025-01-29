@@ -168,15 +168,16 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 
 	if(IsValidHandle(InOutHandle))
 	{
+		FWriteScopeLock InstancesLockScope(InstancesLock);
+		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
+		FModuleWriteGuard Guard(&Instance);
 #if UE_ENABLE_DEBUG_DRAWING
 		// Release debug drawing immediately as the renderer will need to know about this before EOF
-		{
-			FWriteScopeLock InstancesLockScope(InstancesLock);
-			FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
-			FModuleWriteGuard Guard(&Instance);
-			Instance.DebugDraw.Reset();
-		}
+		Instance.DebugDraw.Reset();
 #endif
+
+		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
+		Instance.RemoveAllTickDependencies();
 
 		PendingActions.Emplace(InOutHandle, FModulePendingAction::EType::ReleaseHandle);
 		InOutHandle.Reset();
@@ -352,4 +353,54 @@ void UAnimNextWorldSubsystem::RemoveModuleDependencyHandle(UE::AnimNext::FModule
 	}
 
 	SubsequentInstance->RemovePrerequisite(*PrerequisiteInstance);
+}
+
+void UAnimNextWorldSubsystem::AddDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (IsValidHandle(InHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		if(TickFunction == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
+			return;
+		}
+
+		if(InDependency == EDependency::Prerequisite)
+		{
+			TickFunction->AddPrerequisite(InObject, InTickFunction);
+		}
+		else
+		{
+			TickFunction->AddSubsequent(InObject, InTickFunction);
+		}
+	}
+}
+
+void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (IsValidHandle(InHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		if(TickFunction == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
+			return;
+		}
+
+		if(InDependency == EDependency::Prerequisite)
+		{
+			TickFunction->RemovePrerequisite(InObject, InTickFunction);
+		}
+		else
+		{
+			TickFunction->RemoveSubsequent(InObject, InTickFunction);
+		}
+	}
 }

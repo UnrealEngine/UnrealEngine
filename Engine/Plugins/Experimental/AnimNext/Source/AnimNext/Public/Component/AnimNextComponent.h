@@ -205,6 +205,30 @@ public:
 	// Get the handle to the registered module
 	ANIMNEXT_API UE::AnimNext::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
 
+	// Add a prerequisite tick function dependency to the specified event
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function to depend on
+	// @param	InEventName			The event to add the dependency to
+	ANIMNEXT_API void AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
+
+	// Add a subsequent tick function dependency to the specified event
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function to depend on
+	// @param	InEventName			The event to add the dependency to
+	ANIMNEXT_API void AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
+
+	// Remove a prerequisite tick function dependency from the specified event
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function that was depended on
+	// @param	InEventName			The event to remove the dependency from
+	ANIMNEXT_API void RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
+
+	// Remove a prerequisite tick function dependency from the specified event
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function that was depended on
+	// @param	InEventName			The event to remove the dependency from
+	ANIMNEXT_API void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
+
 private:
 	DECLARE_FUNCTION(execSetVariable);
 

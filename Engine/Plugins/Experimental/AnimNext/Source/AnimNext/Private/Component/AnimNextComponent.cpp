@@ -904,3 +904,35 @@ void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 		Subsystem->QueueInputTraitEvent(this, Event);
 	}
 }
+
+void UAnimNextComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+{
+	if(Subsystem)
+	{
+		Subsystem->AddDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
+	}
+}
+
+void UAnimNextComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+{
+	if(Subsystem)
+	{
+		Subsystem->AddDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
+	}
+}
+
+void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+{
+	if(Subsystem)
+	{
+		Subsystem->RemoveDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
+	}
+}
+
+void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+{
+	if(Subsystem)
+	{
+		Subsystem->RemoveDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
+	}
+}

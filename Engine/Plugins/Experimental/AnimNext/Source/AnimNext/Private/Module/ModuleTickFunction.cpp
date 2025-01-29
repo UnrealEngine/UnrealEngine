@@ -186,6 +186,44 @@ void FModuleEventTickFunction::InitializeAndRunModule(FAnimNextModuleInstance& I
 
 #endif
 
+void FModuleEventTickFunction::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction)
+{
+	auto FindExistingSubsequent = [InObject, &InTickFunction](const FTickPrerequisite& InSubsequent)
+	{
+		return InSubsequent.PrerequisiteObject == InObject && InSubsequent.PrerequisiteTickFunction == &InTickFunction;
+	};
+
+	InTickFunction.AddPrerequisite(ModuleInstance->GetObject(), *this);
+	if(!ExternalSubsequents.ContainsByPredicate(FindExistingSubsequent))
+	{
+		ExternalSubsequents.Emplace(InObject, InTickFunction);
+	}
+}
+
+void FModuleEventTickFunction::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction)
+{
+	auto FindExistingSubsequent = [InObject, &InTickFunction](const FTickPrerequisite& InSubsequent)
+	{
+		return InSubsequent.PrerequisiteObject == InObject && InSubsequent.PrerequisiteTickFunction == &InTickFunction;
+	};
+
+	InTickFunction.RemovePrerequisite(ModuleInstance->GetObject(), *this);
+	ExternalSubsequents.RemoveAllSwap(FindExistingSubsequent, EAllowShrinking::No);
+}
+
+void FModuleEventTickFunction::RemoveAllExternalSubsequents()
+{
+	for(FTickPrerequisite& Subsequent : ExternalSubsequents)
+	{
+		if(FTickFunction* TickFunction = Subsequent.Get())
+		{
+			TickFunction->RemovePrerequisite(ModuleInstance->GetObject(), *this);
+		}
+	}
+
+	ExternalSubsequents.Reset();
+}
+
 FString FModuleEventTickFunction::DiagnosticMessage()
 {
 	TStringBuilder<256> Builder;

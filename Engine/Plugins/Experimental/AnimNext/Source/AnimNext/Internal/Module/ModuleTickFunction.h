@@ -43,6 +43,10 @@ struct FModuleEventTickFunction : public FTickFunction
 	static void InitializeAndRunModule(FAnimNextModuleInstance& InModuleInstance);
 #endif
 
+	void AddSubsequent(UObject* InObject, FTickFunction& InTickFunction);
+	void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction);
+	void RemoveAllExternalSubsequents();
+
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 
 	// Tasks queued to execute once per event
@@ -55,6 +59,9 @@ struct FModuleEventTickFunction : public FTickFunction
 	FName EventName;
 
 	bool bUserEvent = false;
+
+	// External dependencies that this tick function needs to unregister when it is destroyed
+	TArray<FTickPrerequisite> ExternalSubsequents;
 };
 
 struct FModuleEndTickFunction : public FTickFunction

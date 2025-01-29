@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
+#include "Features/IModularFeatures.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/MultiAnimAsset.h"
@@ -461,6 +462,77 @@ UActorComponent* FInteractionIsland::FindPostTickComponent(const AActor* Actor)
 	return nullptr;
 }
 
+IInteractionIslandDependency* FInteractionIsland::FindCustomDependency(UActorComponent* InTickComponent) const
+{
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	int32 NumFeatures = ModularFeatures.GetModularFeatureImplementationCount(IInteractionIslandDependency::FeatureName);
+
+	// Add pre-tick function dependencies
+	for(int32 FeatureIndex = 0; FeatureIndex < NumFeatures; ++FeatureIndex)
+	{
+		IInteractionIslandDependency* IslandDependency = static_cast<IInteractionIslandDependency*>(ModularFeatures.GetModularFeatureImplementation(IInteractionIslandDependency::FeatureName, FeatureIndex));
+		if(IslandDependency == nullptr)
+		{
+			continue;
+		}
+
+		if(IslandDependency->CanMakeDependency(InteractionSubsystem, InTickComponent))
+		{
+			return IslandDependency;
+		}
+	}
+	return nullptr;
+}
+
+void FInteractionIsland::AddTickDependencies(UActorComponent* InPreTickComponent, UActorComponent* InPostTickComponent, bool bInIsMainActor)
+{
+	// Add pre-tick function dependencies
+	if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(InPreTickComponent))
+	{
+		IslandDependency->AddPrerequisite(InteractionSubsystem, PreTickFunction, InPreTickComponent);
+	}
+	else
+	{
+		PreTickFunction.AddPrerequisite(InPreTickComponent, InPreTickComponent->PrimaryComponentTick);
+	}
+
+	// Add post-tick function dependencies
+	if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(InPostTickComponent))
+	{
+		if(bInIsMainActor)
+		{
+			IslandDependency->AddSubsequent(InteractionSubsystem, PreTickFunction, InPostTickComponent);
+			IslandDependency->AddPrerequisite(InteractionSubsystem, PostTickFunction, InPostTickComponent);
+
+			check(!bHasTickDependencies);
+			bHasTickDependencies = true;
+		}
+		else
+		{
+			IslandDependency->AddSubsequent(InteractionSubsystem, PostTickFunction, InPostTickComponent);
+			check(bHasTickDependencies);
+		}
+	}
+	else
+	{
+		if(bInIsMainActor)
+		{
+			// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+			InPostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
+			PostTickFunction.AddPrerequisite(InPostTickComponent, InPostTickComponent->PrimaryComponentTick);
+
+			check(!bHasTickDependencies);
+			bHasTickDependencies = true;
+		}
+		else
+		{
+			// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
+			InPostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
+			check(bHasTickDependencies);
+		}
+	}
+}
+
 void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTickDependencies)
 {
 	check(IsInGameThread());
@@ -506,23 +578,7 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTick
 
 				if (bAddTickDependencies)
 				{
-					PreTickFunction.AddPrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
-
-					if (bIsMainActor)
-					{
-						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
-						PostTickFunction.AddPrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
-
-						check(!bHasTickDependencies);
-						bHasTickDependencies = bAddTickDependencies;
-					}
-					else
-					{
-						// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-						PostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
-						check(bHasTickDependencies);
-					}
+					AddTickDependencies(PreTickComponent, PostTickComponent, bIsMainActor);
 				}
 				else
 				{
@@ -589,7 +645,14 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		{
 			if (UActorComponent* PreTickComponent = PreTickComponentPtr.Get())
 			{
-				PreTickFunction.RemovePrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
+				if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(PreTickComponent))
+				{
+					IslandDependency->RemovePrerequisite(InteractionSubsystem, PreTickFunction, PreTickComponent);
+				}
+				else
+				{
+					PreTickFunction.RemovePrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
+				}
 			}
 		}
 
@@ -598,14 +661,29 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		{
 			if (UActorComponent* PostTickComponent = PostTickComponentPtr.Get())
 			{
-				if (bMainActor)
+				if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(PostTickComponent))
 				{
-					PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
-					PostTickFunction.RemovePrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
+					if (bMainActor)
+					{
+						IslandDependency->RemoveSubsequent(InteractionSubsystem, PreTickFunction, PostTickComponent);
+						IslandDependency->RemovePrerequisite(InteractionSubsystem, PostTickFunction, PostTickComponent);
+					}
+					else
+					{
+						IslandDependency->RemoveSubsequent(InteractionSubsystem, PostTickFunction, PostTickComponent);
+					}
 				}
 				else
 				{
-					PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PostTickFunction);
+					if (bMainActor)
+					{
+						PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
+						PostTickFunction.RemovePrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
+					}
+					else
+					{
+						PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PostTickFunction);
+					}
 				}
 			}
 			bMainActor = false;

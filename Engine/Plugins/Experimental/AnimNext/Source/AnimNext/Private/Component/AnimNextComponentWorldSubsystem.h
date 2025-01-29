@@ -49,6 +49,20 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// Queue an input trait event
 	void QueueInputTraitEvent(UAnimNextComponent* InComponent, FAnimNextTraitEventPtr Event);
 
+	// Add a dependency on a tick function to the specified event
+	// @param	InComponent			The component whose dependencies are being modified
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function to depend on
+	// @param	InEventName			The event to add the dependency to
+	void AddDependency(UAnimNextComponent* InComponent, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
+
+	// Remove a dependency on a tick function from the specified event
+	// @param	InComponent			The component whose dependencies are being modified
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function that was depended on
+	// @param	InEventName			The event to remove the dependency from
+	void RemoveDependency(UAnimNextComponent* InComponent, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
+
 #if WITH_EDITOR
 	// UAnimNextWorldSubsystem interface
 	virtual void OnModuleCompiled(UAnimNextModule* InModule) override;

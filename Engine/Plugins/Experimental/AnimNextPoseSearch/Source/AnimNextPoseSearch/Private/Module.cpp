@@ -7,6 +7,8 @@
 #include "RigVMCore/RigVMRegistry.h"
 
 #include "AlphaBlend.h"
+#include "AnimNextInteractionIslandDependency.h"
+#include "Features/IModularFeatures.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
@@ -37,10 +39,13 @@ public:
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
 		RigVMRegistry.RegisterObjectTypes(AllowedObjectTypes);
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
+
+		IModularFeatures::Get().RegisterModularFeature(UE::PoseSearch::IInteractionIslandDependency::FeatureName, &UE::PoseSearch::FAnimNextInteractionIslandDependency::ModularFeature);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		IModularFeatures::Get().UnregisterModularFeature(UE::PoseSearch::IInteractionIslandDependency::FeatureName, &UE::PoseSearch::FAnimNextInteractionIslandDependency::ModularFeature);
 	}
 };
 

@@ -67,6 +67,22 @@ void UAnimNextComponentWorldSubsystem::QueueInputTraitEvent(UAnimNextComponent* 
 	QueueInputTraitEventHandle(InComponent->ModuleHandle, Event);
 }
 
+void UAnimNextComponentWorldSubsystem::AddDependency(UAnimNextComponent* InComponent, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent);
+	AddDependencyHandle(InComponent->ModuleHandle, InObject, InTickFunction, InEventName, InDependency);
+}
+
+void UAnimNextComponentWorldSubsystem::RemoveDependency(UAnimNextComponent* InComponent, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent);
+	RemoveDependencyHandle(InComponent->ModuleHandle, InObject, InTickFunction, InEventName, InDependency);
+}
+
 #if WITH_EDITOR
 
 void UAnimNextComponentWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)

@@ -82,6 +82,15 @@ public:
 	
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	// Dependency type passed to AddDependencyHandle etc.
+	enum class EDependency : uint8
+	{
+		// Dependency runs before the specified event
+		Prerequisite,
+		// Dependency runs after the specified event
+		Subsequent
+	};
+
 private:
 	// UWorldSubsystem interface
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -138,6 +147,22 @@ protected:
 
 	// Disables the initialize event for a module once it has run once
 	void DisableInitializeEvent(UE::AnimNext::FModuleHandle InHandle);
+
+	// Add a dependency on a tick function to the specified event
+	// @param	InHandle			The handle of the module whose dependencies are being modified
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function to depend on
+	// @param	InEventName			The event to add the dependency to
+	// @param	InDependency			The kind of dependency to add
+	void AddDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
+	
+	// Remove a dependency on a tick function from the specified event
+	// @param	InHandle			The handle of the module whose dependencies are being modified
+	// @param	InObject			The object that owns the tick function
+	// @param	InTickFunction		The tick function that was depended on
+	// @param	InEventName			The event to remove the dependency from
+	// @param	InDependency			The kind of dependency to remove
+	void RemoveDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
 
 protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;

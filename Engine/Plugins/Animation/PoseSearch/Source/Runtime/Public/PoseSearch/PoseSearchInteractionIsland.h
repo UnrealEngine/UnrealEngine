@@ -14,6 +14,7 @@ class UPoseSearchInteractionSubsystem;
 namespace UE::PoseSearch
 {
 struct FInteractionIsland;
+struct IInteractionIslandDependency;
 
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchContextBase
@@ -107,7 +108,9 @@ struct FInteractionIsland
 	void InjectToActor(const UObject* AnimContext, bool bAddTickDependencies);
 
 private:
+	void AddTickDependencies(UActorComponent* InPreTickComponent, UActorComponent* InPostTickComponent, bool bInIsMainActor);
 	void RemoveTickDependencies(bool bValidateTickDependencies);
+	IInteractionIslandDependency* FindCustomDependency(UActorComponent* InTickComponent) const;
 
 	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
 	const AActor* GetMainActor() const;
@@ -116,7 +119,7 @@ private:
 #if ENABLE_ANIM_DEBUG
 	void LogTickDependencies() const;
 #endif // ENABLE_ANIM_DEBUG
-
+	
 	struct FPreTickFunction : public FTickFunction
 	{
 		virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
@@ -162,6 +165,20 @@ private:
 	bool bPreTickFunctionExecuted = false;
 	bool bPostTickFunctionExecuted = false;
 #endif // ENABLE_ANIM_DEBUG
+};
+
+// Allows systems other than regular actor components to hook into interaction island dependencies 
+struct IInteractionIslandDependency : public IModularFeature
+{
+	POSESEARCH_API static inline FName FeatureName = "IInteractionIslandDependency";
+
+	virtual ~IInteractionIslandDependency() = default;
+
+	virtual bool CanMakeDependency(const UObject* InIslandObject, const UObject* InObject) const = 0;
+	virtual void AddPrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
+	virtual void AddSubsequent(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
+	virtual void RemovePrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
+	virtual void RemoveSubsequent(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
 };
 
 } // namespace UE::PoseSearch

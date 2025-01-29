@@ -273,6 +273,18 @@ void FAnimNextModuleInstance::Uninitialize()
 	}
 }
 
+void FAnimNextModuleInstance::RemoveAllTickDependencies()
+{
+	using namespace UE::AnimNext;
+
+	check(IsInGameThread());
+
+	for (FModuleEventTickFunction& TickFunction : TickFunctions)
+	{
+		TickFunction.RemoveAllExternalSubsequents();
+	}
+}
+
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 {
 	using namespace UE::AnimNext;
@@ -285,6 +297,8 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 
 	for (FModuleEventTickFunction& TickFunction : TickFunctions)
 	{
+		// We should have released all external dependencies by now via RemoveAllTickDependencies
+		check(TickFunction.ExternalSubsequents.Num() == 0);
 		TickFunction.UnRegisterTickFunction();
 	}
 

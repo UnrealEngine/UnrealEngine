@@ -157,6 +157,9 @@ private:
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();
 
+	// Remove all of our tick function's dependencies
+	void RemoveAllTickDependencies();
+
 	// Flip proxy variable buffers then copy any dirty values
 	void CopyProxyVariables();
 
