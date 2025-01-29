@@ -10,39 +10,32 @@ namespace MemoryUsageQueries::Internal
 
 class FMemoryUsageReferenceProcessor : public FSimpleReferenceProcessorBase
 {
-private:
-	struct FAssetSet
+public:
+	enum EMode
 	{
-		TBitArray<> Excluded;
-		TBitArray<> ReachableExcluded;
+		Full,
+		Excluding
 	};
-	TArray<FAssetSet> AssetSets;
+
+private:
+	TBitArray<> Excluded;
 
 	TBitArray<> ReachableFull;
+	TBitArray<> ReachableExcluded;
 
 	TArray<UObject*> RootSetPackages;
 
-	int PassesLeft = 1;
-	bool bFirstPass = true;
+	EMode Mode;
 
-	bool NeedsAnotherPass() const { return PassesLeft > 0; }
-	void ProgressToNextPass() { bFirstPass = false; --PassesLeft; }
 public:
-	struct FRemovablePackagesInfo
-	{
-		TConstArrayView<FName> Assets;
-		TSet<FName> RemovablePackages;
-	};
-
 	FMemoryUsageReferenceProcessor();
 
-	void AddAssetSet(TConstArrayView<FName> PackageNames);
-	void PerformReachabilityAnalysis();
-	void GetUnreachablePackages(int AssetSetIdx, TSet<FName>& OutUnreachablePackages) const;
-	void GetUnreachablePackages(TArrayView<FRemovablePackagesInfo> OutUnreachablePackages) const;
-
-	// FSimpleReferenceProcessorBase interface
+	void Init(const TArray<FName>& PackageNames);
+	TArray<UObject*>& GetRootSet();
 	void HandleTokenStreamObjectReference(UE::GC::FWorkerContext& Context, const UObject* ReferencingObject, UObject*& Object, UE::GC::FTokenId TokenIndex, const EGCTokenType TokenType, bool bAllowReferenceElimination);
+	void GetUnreachablePackages(TSet<FName>& OutUnreachablePackages);
+
+	void SetMode(EMode InMode) { Mode = InMode; }
 };
 
 using FMemoryUsageReferenceCollector = UE::GC::TDefaultCollector<FMemoryUsageReferenceProcessor>;
@@ -58,8 +51,6 @@ void GetRemovablePackages(const TArray<FName>& PackagesToUnload, TSet<FName>& Ou
 
 // Get Packages that would not be GC'd if PackagesToUnload were unloaded
 void GetUnremovablePackages(const TArray<FName>& PackagesToUnload, TSet<FName>& OutUnremovablePackages);
-
-void GetRemovablePackagesBulk(TArrayView<FMemoryUsageReferenceProcessor::FRemovablePackagesInfo> Infos);
 
 void GetTransitiveDependencies(FName PackageName, TSet<FName>& OutDependencies);
 
