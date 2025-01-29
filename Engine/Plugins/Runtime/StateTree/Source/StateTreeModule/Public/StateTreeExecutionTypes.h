@@ -642,6 +642,10 @@ struct STATETREEMODULE_API FStateTreeTransitionDelayedState
 {
 	GENERATED_BODY()
 
+	/** The state ID that triggers the transition. */
+	UE::StateTree::FActiveStateID StateID;
+
+	UE_DEPRECATED(5.6, "StateTree is unused. Use StateID instead.")
 	UPROPERTY()
 	TObjectPtr<const UStateTree> StateTree = nullptr;
 
@@ -654,6 +658,7 @@ struct STATETREEMODULE_API FStateTreeTransitionDelayedState
 	UPROPERTY()
 	uint32 CapturedEventHash = 0u;
 
+	UE_DEPRECATED(5.6, "StateHandle is unused. Use StateID instead.")
 	UPROPERTY()
 	FStateTreeStateHandle StateHandle;
 	
@@ -900,6 +905,7 @@ public:
 	/** Finds all delayed transition states for a specific transition and removes them. Returns their copies. */
 	TArray<FStateTreeTransitionDelayedState, TInlineAllocator<8>> FindAndRemoveExpiredDelayedTransitions(const UStateTree* OwnerStateTree, const FStateTreeIndex16 TransitionIndex)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TArray<FStateTreeTransitionDelayedState, TInlineAllocator<8>> Result;
 		for (TArray<FStateTreeTransitionDelayedState>::TIterator It = DelayedTransitions.CreateIterator(); It; ++It)
 		{
@@ -911,6 +917,7 @@ public:
 		}
 
 		return Result;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** @return the active frame that matches the unique frame ID. */
