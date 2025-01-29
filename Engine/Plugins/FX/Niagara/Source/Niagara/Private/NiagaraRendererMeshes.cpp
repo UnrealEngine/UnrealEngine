@@ -265,7 +265,7 @@ void FNiagaraRendererMeshes::Initialize(const UNiagaraRendererProperties* InProp
 					{
 						RenderableMesh->SetMinLODBias(MeshProperties.LODBias);
 					}
-					else if (MeshProperties.LODMode == ENiagaraMeshLODMode::ByComponentBounds || MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
+					else if (MeshProperties.LODMode == ENiagaraMeshLODMode::ByComponentBounds || MeshProperties.LODMode == ENiagaraMeshLODMode::ComponentOrigin || MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
 					{
 						MeshData.LODDistanceFactor = MeshProperties.LODDistanceFactor;
 						if (MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
@@ -1491,6 +1491,13 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 				{
 					const FBoxSphereBounds ProxyBounds = SceneProxy->GetBounds();
 					const int32 LODLevel = MeshData.RenderableMesh->ComputeLOD(ProxyBounds.Origin, ProxyBounds.SphereRadius, *View, MeshData.LODDistanceFactor);
+					MeshData.RenderableMesh->GetLODModelData(LODModel, LODLevel);
+				}
+				else if (MeshData.LODMode == ENiagaraMeshLODMode::ComponentOrigin)
+				{
+					const FBox MeshLocalBounds = ScaleFBox(MeshData.RenderableMesh->GetLocalBounds(), MeshData.Scale, MeshBoundsScale);
+					const FBox MeshWorldBounds = MeshLocalBounds.TransformBy(SceneProxy->GetLocalToWorld());
+					const int32 LODLevel = MeshData.RenderableMesh->ComputeLOD(MeshWorldBounds.GetCenter(), float(MeshWorldBounds.GetExtent().Size()), *View, MeshData.LODDistanceFactor);
 					MeshData.RenderableMesh->GetLODModelData(LODModel, LODLevel);
 				}
 				else
