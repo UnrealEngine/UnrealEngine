@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFMEngineTests.h"
+#include "AutoRTFM/AutoRTFMUE.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "Styling/UMGCoreStyle.h"
 #include "AutomationTestRunner.h"
@@ -196,6 +197,9 @@ static void PreventLoadingOfEditorOnlyData()
 static void PreInit()
 {
 	PreventLoadingOfEditorOnlyData();
+
+	// Register the Unreal Engine memory allocator.
+	AutoRTFM::InitializeForUE();
 
 	// We enable the AutoRTFM runtime as the tests depend on it.
 	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_Enabled);

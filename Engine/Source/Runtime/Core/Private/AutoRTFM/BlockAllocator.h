@@ -3,14 +3,14 @@
 #pragma once
 
 #include "AutoRTFM/Utils.h"
-#include "HAL/UnrealMemory.h"
+#include "ExternAPI.h"
 #include <cstddef>
 
 namespace AutoRTFM
 {
 
 // A single-threaded, bump memory allocator that sub-allocates out of blocks of
-// inline memory and once that's exhausted, FMemory allocated memory.
+// inline memory and once that's exhausted, from heap allocated memory.
 // All allocated memory is freed when the TBlockAllocator is destructed.
 // There is no way to free individual allocations.
 //
@@ -37,7 +37,7 @@ public:
 		while (Tail != &InlineBlock)
 		{
 			FBlockHeader* Prev = Tail->Prev;
-			FMemory::Free(Tail);
+			AutoRTFM::Free(Tail);
 			Tail = Prev;
 		}
 		InlineBlock.Remaining = InlineBlockDataSize;
@@ -92,10 +92,10 @@ private:
 		size_t Remaining = BlockDataSize;
 		// <data>
 
-		// Allocates, constructs and returns a new block from FMemory::Malloc.
+		// Allocates, constructs and returns a new block from the heap-allocated memory.
 		static FBlockHeader* New(FBlockHeader* Prev, size_t BlockDataSize)
 		{
-			void* Memory = FMemory::Malloc(sizeof(FBlockHeader) + BlockDataSize);
+			void* Memory = AutoRTFM::Allocate(sizeof(FBlockHeader) + BlockDataSize, BlockAlignment);
 			return new (Memory) FBlockHeader{Prev, BlockDataSize};
 		}
 

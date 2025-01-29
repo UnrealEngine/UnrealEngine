@@ -137,6 +137,35 @@ typedef enum
 	autortfm_status_in_post_abort
 } autortfm_status;
 
+// Function pointers used by AutoRTFM for heap allocations, etc.
+typedef struct
+{
+	// The function used to allocate memory from the heap.
+	// If null, then a default implementation will be used.
+	void* (*Allocate)(size_t Size, size_t Alignment);
+	// The function used to reallocate memory from the heap.
+	// If null, then a default implementation will be used.
+	void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment);
+	// The function used to allocate zeroed memory from the heap.
+	// If null, then a default implementation will be used.
+	void* (*AllocateZeroed)(size_t Size, size_t Alignment);
+	// The function used to free memory allocated by Allocate() and AllocateZeroed().
+	// If null, then a default implementation will be used.
+	void (*Free)(void* Pointer);
+} autortfm_extern_api;
+
+#if UE_AUTORTFM_ENABLED
+// Initialize the AutoRTFM library.
+// Parameters:
+//   ExternAPI - if not null, then AutoRTFM will use the provided function
+//               pointers for heap allocations, etc.
+UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI);
+#else
+static UE_AUTORTFM_FORCEINLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI)
+{
+}
+#endif
+
 #if UE_AUTORTFM_ENABLED
 // Note: There is no implementation of this function.
 // The AutoRTFM compiler will replace all calls to this function with a constant boolean value.
@@ -471,6 +500,8 @@ enum class EMemoryValidationLevel : uint8_t
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
+	using FExternAPI = autortfm_extern_api;
+	UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
 	UE_AUTORTFM_API ETransactionResult CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort);
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);

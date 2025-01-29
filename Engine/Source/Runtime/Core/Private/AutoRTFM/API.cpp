@@ -3,6 +3,7 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/Context.h"
 #include "CoreGlobals.h"
+#include "ExternAPI.h"
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/Platform.h"
@@ -725,6 +726,26 @@ AUTORTFM_CORE_API void RTFM_autortfm_did_free(void* Ptr)
 }  // anonymous namespace
 
 // The AutoRTFM public API.
+
+extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI)
+{
+	if (ExternAPI)
+	{
+		AutoRTFM::Allocate = ExternAPI->Allocate
+			? ExternAPI->Allocate
+			: &AutoRTFM::ExternAPIDefaults::Allocate;
+		AutoRTFM::AllocateZeroed = ExternAPI->AllocateZeroed
+			? ExternAPI->AllocateZeroed
+			: &AutoRTFM::ExternAPIDefaults::AllocateZeroed;
+		AutoRTFM::Reallocate = ExternAPI->Reallocate
+			? ExternAPI->Reallocate
+			: &AutoRTFM::ExternAPIDefaults::Reallocate;
+		AutoRTFM::Free = ExternAPI->Free
+			? ExternAPI->Free
+			: &AutoRTFM::ExternAPIDefaults::Free;
+	}
+}
+
 // Each function will be forked by the compiler into an open and closed variant.
 // autortfm_is_closed() is used to branch to the closed variants declared above.
 extern "C" bool autortfm_is_transactional()
@@ -980,6 +1001,11 @@ extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 	{
 		return false;
 	}
+}
+
+void ForTheRuntime::Initialize(const ForTheRuntime::FExternAPI& ExternAPI)
+{
+	autortfm_initialize(&ExternAPI);
 }
 
 ETransactionResult ForTheRuntime::CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)

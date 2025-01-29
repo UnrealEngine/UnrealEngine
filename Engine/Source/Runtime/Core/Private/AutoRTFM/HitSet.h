@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ExternAPI.h"
 #include "Utils.h"
 #include <cstdint>
 
@@ -107,7 +108,7 @@ namespace AutoRTFM
 			{
 				if (Payload != SmallPayload)
 				{
-					FMemory::Free(Payload);
+					AutoRTFM::Free(Payload);
 					Payload = SmallPayload;
 				}
 				memset(SmallPayload, 0, sizeof(SmallPayload));
@@ -167,7 +168,7 @@ namespace AutoRTFM
 
 				IncreaseCapacity();
 
-				Payload = static_cast<uintptr_t*>(FMemory::MallocZeroed(Capacity() * sizeof(uintptr_t)));
+				Payload = static_cast<uintptr_t*>(AutoRTFM::AllocateZeroed(Capacity() * sizeof(uintptr_t), alignof(uintptr_t)));
 				ASSERT(nullptr != Payload);
 
 				// Now we need to rehash and reinsert all the items.
@@ -196,7 +197,7 @@ namespace AutoRTFM
 				{
 					if (Payload != SmallPayload)
 					{
-						FMemory::Free(Payload);
+						AutoRTFM::Free(Payload);
 					}
 					continue;
 				}
@@ -208,7 +209,7 @@ namespace AutoRTFM
 
 			if (OldPayload != SmallPayload)
 			{
-				FMemory::Free(OldPayload);
+				AutoRTFM::Free(OldPayload);
 			}
 
 			return true;
