@@ -176,13 +176,19 @@ public:
 	{
 		FRWBuffer	Buffer;
 		ERHIAccess	AccessState = ERHIAccess::Unknown;	// Keep track of current access state
-		// See note in FGPUSkinCache::GetBufferUAVs()
-		mutable uint32	UniqueOpToken = 0;
+		mutable uint32	LastTransitionFence = 0;
 
 		void Release()
 		{
 			Buffer.Release();
 			AccessState = ERHIAccess::Unknown;
+		}
+
+		bool UpdateFence(uint32 NextTransitionFence)
+		{
+			const bool bUpdateRequired = LastTransitionFence != NextTransitionFence;
+			LastTransitionFence = NextTransitionFence;
+			return bUpdateRequired;
 		}
 
 		// Update the access state and return transition info
@@ -333,25 +339,44 @@ public:
 	static FRWBuffer* GetPositionBuffer(FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetPreviousPositionBuffer(FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetTangentBuffer(FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
-	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 
-	// Deprecated function. Can remove include of CachedGeometry.h when this is removed.
-	UE_DEPRECATED(5.1, "Use GetPositionBuffer() or similar instead.")
-	FCachedGeometry::Section GetCachedGeometry(FGPUSkinCacheEntry* InOutEntry, uint32 SectionId);
+	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
+	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
 
 #if RHI_RAYTRACING
 	void ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry);
 #endif // RHI_RAYTRACING
 
-	void ENGINE_API DoDispatch(FRHICommandList& RHICmdList);
+	ENGINE_API UE::Tasks::FTask DoDispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask = {});
+	ENGINE_API void DoDispatch(FRHICommandList& RHICmdList);
 
 	inline ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
 	inline bool HasWork() const { return !BatchDispatches.IsEmpty(); }
 
 protected:
-	void MakeBufferTransitions(FRHICommandList& RHICmdList, TArray<FSkinCacheRWBuffer*>& Buffers, ERHIAccess ToState);
-	void GetBufferUAVs(const TArray<FSkinCacheRWBuffer*>& InBuffers, TArray<FRHIUnorderedAccessView*>& OutUAVs);
+	struct FDispatchSetupContext
+	{
+		TArray<FSkinCacheRWBuffer*> BuffersToTransition;
+	};
+
+	void SetupDispatch(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
+	void DoDispatch(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
+
+	void WaitForDispatchSetupTask()
+	{
+		check(IsInRenderingThread());
+		if (DispatchSetupTask.IsValid())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(WaitForGPUSkinCache);
+			DispatchSetupTask.Wait();
+			DispatchSetupTask = {};
+		}
+	}
+
+	void TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinCacheRWBuffer*>& Buffers, ERHIAccess ToState);
+	void TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& InBuffers, TArray<FRHIUnorderedAccessView*>& OutUAVs);
+	void TransitionAllToReadable(FRHICommandList& RHICmdList, TConstArrayView<FSkinCacheRWBuffer*> BuffersToTransitionToRead);
 
 	TArray<FRWBuffersAllocation*> Allocations;
 	TArray<FGPUSkinCacheEntry*> Entries;
@@ -371,13 +396,11 @@ protected:
 	void DispatchUpdateSkinning(
 		FRHICommandList& RHICmdList, 
 		FGPUSkinCacheEntry* Entry, 
-		int32 Section, 
-		uint32 RevisionNumber,
+		int32 Section,
 		TArray<FSkinCacheRWBuffer*>& BuffersToTransitionToRead
 		);
 
 	void Cleanup();
-	static void TransitionAllToReadable(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& BuffersToTransitionToRead);
 	static void ReleaseSkinCacheEntry(FGPUSkinCacheEntry* SkinCacheEntry);
 	void InvalidateAllEntries();
 	uint64 UsedMemoryInBytes;
@@ -392,11 +415,16 @@ protected:
 	ERHIFeatureLevel::Type FeatureLevel;
 	UWorld* World;
 
+	UE::Tasks::FTask DispatchSetupTask;
+
 	static void CVarSinkFunction();
 	static FAutoConsoleVariableSink CVarSink;
 
 	bool IncrementDispatchCounter(FRHICommandList& RHICmdList);
 	int32 DispatchCounter = 0;
+
+	uint32 GetNextTransitionFence() { return ++TransitionFence; }
+	uint32 TransitionFence = 0;
 
 	void PrintMemorySummary() const;
 	FString GetSkeletalMeshObjectName(const FSkeletalMeshObject* GPUSkin) const;

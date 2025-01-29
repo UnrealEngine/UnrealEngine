@@ -4747,7 +4747,6 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 				{
 					// 1.Update binding surfaces
 					// Prepare surface data (MeshLODData)
-					Scene->WaitForGPUSkinCacheTask();
 					RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessBindingSurfaceUpdate, Parameters);
 
 					// 2. Prepare surface data for guides

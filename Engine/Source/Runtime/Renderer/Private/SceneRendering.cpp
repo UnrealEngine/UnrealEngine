@@ -3920,8 +3920,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, Parameters, false/*bComputeVisibleInstances*/);
 				if (Parameters.HasInstances())
 				{
-					Scene->WaitForGPUSkinCacheTask();
-	
 					// 1. Select appropriate LOD & geometry type
 					RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessLODSelection, Parameters);
 				}

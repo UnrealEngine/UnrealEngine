@@ -5558,10 +5558,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	if (GPUSkinCache && GPUSkinCache->HasWork())
 	{
-		GPUSkinCacheTask = GraphBuilder.AddCommandListSetupTask([this] (FRHICommandList& RHICmdList)
-		{
-			GPUSkinCache->DoDispatch(RHICmdList);
-		});
+		GPUSkinCacheTask = GPUSkinCache->DoDispatch(GraphBuilder);
 	}
 
 	// Add interface to blackboard to receive scene updates from compute.

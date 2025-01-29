@@ -3767,12 +3767,6 @@ public:
 		return CreateLightPrimitiveInteractionsTask;
 	}
 
-	void WaitForGPUSkinCacheTask()
-	{
-		CSV_SCOPED_SET_WAIT_STAT(GPUSkinCache);
-		GPUSkinCacheTask.Wait();
-	}
-
 	UE::Tasks::FTask GetGPUSkinCacheTask() const
 	{
 		return GPUSkinCacheTask;
