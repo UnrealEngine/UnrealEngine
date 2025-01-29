@@ -231,15 +231,24 @@ void UMoverPathedPhysicsLiaisonComponent::PerformProcessInputs_Internal(int32 Ph
 	{
 		Chaos::FPBDRigidParticleHandle& ParticleHandle = *GetControlledParticle_Internal();
 		Chaos::FJointConstraint& JointConstraint = *GetJointConstraint();
-		
-		FPathedPhysicsMovementState& InputMoveState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FPathedPhysicsMovementState>();
-		FMutablePathedMovementProperties& CurProps = InputMoveState.MutableProps;
+
+		bool bIsFirstProcess = false;
+		FPathedPhysicsMovementState* InputMoveState = Input.SyncState.SyncStateCollection.FindMutableDataByType<FPathedPhysicsMovementState>();
+		if (!InputMoveState)
+		{
+			// If there isn't an existing FPathedPhysicsMovementState, this is the first time we're processing input and establishing the MoveState on the SyncState
+			bIsFirstProcess = true;
+			InputMoveState = &Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FPathedPhysicsMovementState>();
+			InputMoveState->MutableProps = PathedMovementInputs->Props;
+		}
+
+		FMutablePathedMovementProperties& CurProps = InputMoveState->MutableProps;
 		const FMutablePathedMovementProperties& InputProps = PathedMovementInputs->Props;
 
 		Chaos::FPBDRigidsEvolution& Evolution = *GetPhysicsSolver()->GetEvolution();
 
 		// Toggle whether the joint is enabled and update the controlled particle to be kinematic/dynamic accordingly
-		if (InputProps.bIsJointEnabled != CurProps.bIsJointEnabled)
+		if (bIsFirstProcess || InputProps.bIsJointEnabled != CurProps.bIsJointEnabled)
 		{
 			if (InputProps.bIsJointEnabled)
 			{
@@ -252,7 +261,7 @@ void UMoverPathedPhysicsLiaisonComponent::PerformProcessInputs_Internal(int32 Ph
 				{
 					if (PathedMode)
 					{
-						TargetLastFrame = PathedMode->CalcTargetRelativeTransform(InputMoveState.CurrentProgress);
+						TargetLastFrame = PathedMode->CalcTargetRelativeTransform(InputMoveState->CurrentProgress);
 					}
 					else
 					{
@@ -271,11 +280,11 @@ void UMoverPathedPhysicsLiaisonComponent::PerformProcessInputs_Internal(int32 Ph
 			}
 		}
 		
-
-		if (InputMoveState.MutableProps.PathOrigin.IsValid())
+		// Has the path origin shifted?
+		if (!bIsFirstProcess)
 		{
-			const FVector OriginLocationDelta = InputMoveState.MutableProps.PathOrigin.GetLocation() - InputProps.PathOrigin.GetLocation();
-			const FQuat OriginRotationDelta = InputMoveState.MutableProps.PathOrigin.GetRotation() - InputProps.PathOrigin.GetRotation();
+			const FVector OriginLocationDelta = CurProps.PathOrigin.GetLocation() - InputProps.PathOrigin.GetLocation();
+			const FQuat OriginRotationDelta = CurProps.PathOrigin.GetRotation() - InputProps.PathOrigin.GetRotation();
 			if (!OriginLocationDelta.IsNearlyZero() || !FRotator(OriginRotationDelta).IsNearlyZero())
 			{
 				// Teleport both the controlled particle and the joint endpoint by the change in origin
