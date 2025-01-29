@@ -91,6 +91,7 @@ public:
 	void CloseSubGraphTab(const UDataflowSubGraph* SubGraph);
 	void ReOpenSubGraphTab(const UDataflowSubGraph* SubGraph);
 	void SetSubGraphTabActiveState(TSharedPtr<SDataflowGraphEditor> SubGraphEditor, bool bActive);
+	UDataflowSubGraph* GetSubGraph(const FGuid& SubGraphGuid) const;
 	UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
 
 protected:
@@ -101,6 +102,7 @@ protected:
 	void OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	bool OnNodeVerifyTitleCommit(const FText& NewText, UEdGraphNode* GraphNode, FText& OutErrorMessage);
 	void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode);
+	void OnNodeDoubleClicked(UEdGraphNode* ClickedNode);
 	void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
 	void OnNodeDeleted(const TSet<UObject*>& NewSelection);
 	void OnNodeSingleClicked(UObject* ClickedNode) const;
