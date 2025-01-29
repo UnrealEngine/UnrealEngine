@@ -44,3 +44,20 @@ void UFabSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		}
 	}
 }
+
+FString UFabSettings::GetUrlFromEnvironment() const
+{
+	switch (Environment)
+	{
+	default:
+		// fall through
+	case EFabEnvironment::Prod:
+		return TEXT("https://www.fab.com");
+	case EFabEnvironment::Gamedev:
+		return TEXT("https://fab.cceb.dev.use1a.on.epicgames.com");
+	case EFabEnvironment::Test:
+		return TEXT("https://fab.daec.live.use1a.on.epicgames.com");
+	case EFabEnvironment::CustomUrl:
+		return FString();
+	}
+}

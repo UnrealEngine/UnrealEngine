@@ -235,33 +235,25 @@ void FFabBrowser::RegisterNomadTab()
 
 FString FFabBrowser::GetUrl()
 {
-	const FString ProdUrl = TEXT("https://www.fab.com/plugins/ue5");
 	if (FabPluginSettings == nullptr)
 	{
-		return ProdUrl;
+		return TEXT("https://www.fab.com/plugins/ue5");
 	}
 
 	switch (FabPluginSettings->Environment)
 	{
-		case EFabEnvironment::Prod:
+		default: // fall through
+		case EFabEnvironment::Prod:  // fall through
+		case EFabEnvironment::Gamedev: // fall through
+		case EFabEnvironment::Test:  // fall through
 		{
-			return ProdUrl;
-		}
-		case EFabEnvironment::Gamedev:
-		{
-			return TEXT("https://fab.cceb.dev.use1a.on.epicgames.com/plugins/ue5");
-		}
-		case EFabEnvironment::Test:
-		{
-			return TEXT("https://fab.daec.live.use1a.on.epicgames.com/plugins/ue5");
+			FString Url = FabPluginSettings->GetUrlFromEnvironment();
+			Url += TEXT("/plugins/ue5");
+			return Url;
 		}
 		case EFabEnvironment::CustomUrl:
 		{
 			return FabPluginSettings->CustomUrl;
-		}
-		default:
-		{
-			return ProdUrl;
 		}
 	}
 }

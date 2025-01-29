@@ -67,6 +67,7 @@ public class Fab : ModuleRules
 				"SlateCore",
 				"ToolMenus",
 				"ToolWidgets",
+				"TypedElementFramework",
 				"UMG",
 				"UnrealEd",
 				"WebBrowser",

@@ -4,6 +4,7 @@
 #include "FabBrowser.h"
 #include "FabLog.h"
 #include "FabSettings.h"
+#include "Teds/FabMyFolderIntegration.h"
 
 #include "HAL/IConsoleManager.h"
 #include "Utilities/FabAssetsCache.h"
@@ -67,4 +68,22 @@ static FAutoConsoleCommand ConsoleCmd_FabSetEnvironment(
 		FabAuthentication::DeletePersistentAuth();
 		FabSettings->SaveConfig();
 	})
+);
+
+static FAutoConsoleCommand ConsoleCmd_FabTedsMyFolderIntegration(
+	TEXT("Fab.TEDS.MyFolderIntegration"),
+	TEXT("Loads the content of My Folder into TEDS for use in the editor, e.g. by the Content Browser."),
+	FConsoleCommandWithArgsDelegate::CreateLambda(
+		[](const TArray<FString>& Args)
+		{
+			if (!Args.IsEmpty())
+			{
+				if (int32 BatchSize = FCString::Atoi(*(Args[0])); BatchSize > 0)
+				{
+					FFabTedsMyFolderIntegration::QueueSyncRequest(static_cast<uint32>(BatchSize));
+					return;
+				}
+			}
+			FFabTedsMyFolderIntegration::QueueSyncRequest();
+		})
 );

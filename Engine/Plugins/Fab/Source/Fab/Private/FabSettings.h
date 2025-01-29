@@ -74,4 +74,6 @@ public:
 	EFabPreferredQualityTier PreferredQualityTier = EFabPreferredQualityTier::Medium;
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	FString GetUrlFromEnvironment() const;
 };
