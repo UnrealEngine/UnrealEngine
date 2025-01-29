@@ -47,6 +47,12 @@ namespace HordeServer.Issues
 		/// <inheritdoc/>
 		public string? TriageAlias { get; set; }
 
+		/// <inheritdoc/>
+		public bool TriageErrors { get; set; } = true;
+
+		/// <inheritdoc/>
+		public bool TriageWarnings { get; set; } = true;
+
 		/// <inheritdoc cref="IWorkflow.TriageTypeAliases"/>
 		public Dictionary<string, string>? TriageTypeAliases { get; set; }
 		IReadOnlyDictionary<string, string>? IWorkflow.TriageTypeAliases => TriageTypeAliases;

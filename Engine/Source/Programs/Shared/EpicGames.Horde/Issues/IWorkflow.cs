@@ -67,6 +67,16 @@ namespace EpicGames.Horde.Issues
 		string? TriageAlias { get; }
 
 		/// <summary>
+		/// Whether to include issues with an error status in the triage
+		/// </summary>
+		bool TriageErrors { get; }
+
+		/// <summary>
+		/// Whether to include issues with a warning status in the triage
+		/// </summary>
+		bool TriageWarnings { get; }
+
+		/// <summary>
 		/// Slack user/alias to ping for specific issue types (such as Systemic), if there is nobody assigned to an issue by default.
 		/// </summary>
 		IReadOnlyDictionary<string, string>? TriageTypeAliases { get; }

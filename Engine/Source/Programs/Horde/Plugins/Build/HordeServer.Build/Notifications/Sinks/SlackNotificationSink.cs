@@ -865,8 +865,12 @@ namespace HordeServer.Notifications.Sinks
 					StreamConfig? streamConfig;
 					if (buildConfig.TryGetStream(span.StreamId, out streamConfig) && streamConfig.TryGetWorkflow(workflowId.Value, out workflow) && !String.IsNullOrEmpty(workflow.TriageChannel))
 					{
-						await CreateOrUpdateWorkflowThreadAsync(workflow.TriageChannel, issue, span, details.Spans, workflow, cancellationToken);
-						notifyOwner = notifySuspects = false;
+						bool skip = (issue.Severity == IssueSeverity.Warning && !workflow.TriageWarnings) || (issue.Severity == IssueSeverity.Error && !workflow.TriageErrors);
+						if (!skip)
+						{
+							await CreateOrUpdateWorkflowThreadAsync(workflow.TriageChannel, issue, span, details.Spans, workflow, cancellationToken);
+							notifyOwner = notifySuspects = false;
+						}
 					}
 				}
 			}
@@ -1554,10 +1558,14 @@ namespace HordeServer.Notifications.Sinks
 				StreamConfig? streamConfig;
 				if (buildConfig.TryGetStream(span.StreamId, out streamConfig) && streamConfig.TryGetWorkflow(workflowId.Value, out WorkflowConfig? workflow) && !String.IsNullOrEmpty(workflow.TriageChannel) && workflow.AllowMentions)
 				{
-					MessageStateDocument? state = await GetMessageStateAsync(workflow.TriageChannel, GetTriageThreadEventId(issue.Id), cancellationToken);
-					if (state != null)
-					{
-						summaryBuilder.Append($" See *<{state.Permalink}|discussion thread>*.");
+					bool skip = (issue.Severity == IssueSeverity.Warning && !workflow.TriageWarnings) || (issue.Severity == IssueSeverity.Error && !workflow.TriageErrors);
+					if (!skip)
+					{ 
+						MessageStateDocument? state = await GetMessageStateAsync(workflow.TriageChannel, GetTriageThreadEventId(issue.Id), cancellationToken);
+						if (state != null)
+						{
+							summaryBuilder.Append($" See *<{state.Permalink}|discussion thread>*.");
+						}
 					}
 				}
 			}
@@ -2853,7 +2861,7 @@ namespace HordeServer.Notifications.Sinks
 			{
 				return null;
 			}
-			if (String.IsNullOrEmpty(workflow.TriageChannel) || workflow.EscalateAlias == null || workflow.EscalateTimes.Count == 0)
+			if (String.IsNullOrEmpty(workflow.TriageChannel) || workflow.EscalateAlias == null || workflow.EscalateTimes.Count == 0 || (!workflow.TriageWarnings && issue.Severity == IssueSeverity.Warning) || (!workflow.TriageErrors && issue.Severity == IssueSeverity.Error))
 			{
 				return null;
 			}

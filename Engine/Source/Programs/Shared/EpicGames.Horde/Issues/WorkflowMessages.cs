@@ -48,6 +48,12 @@ namespace EpicGames.Horde.Issues
 		/// <inheritdoc/>
 		public string? TriageAlias { get; set; }
 
+		/// <inheritdoc/>
+		public bool TriageErrors { get; set; } = true;
+
+		/// <inheritdoc/>
+		public bool TriageWarnings { get; set; } = true;
+
 		/// <inheritdoc cref="IWorkflow.TriageTypeAliases"/>
 		public Dictionary<string, string>? TriageTypeAliases { get; set; }
 		IReadOnlyDictionary<string, string>? IWorkflow.TriageTypeAliases => TriageTypeAliases;
@@ -112,6 +118,8 @@ namespace EpicGames.Horde.Issues
 			TriageInstructions = workflow.TriageInstructions;
 			TriageAlias = workflow.TriageAlias;
 			TriageTypeAliases = workflow.TriageTypeAliases?.ToDictionary();
+			TriageWarnings = workflow.TriageWarnings;
+			TriageErrors = workflow.TriageErrors;
 			EscalateAlias = workflow.EscalateAlias;
 			EscalateTimes = workflow.EscalateTimes.ToList();
 			MaxMentions = workflow.MaxMentions;
