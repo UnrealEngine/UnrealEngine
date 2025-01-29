@@ -782,7 +782,6 @@ void FAsyncAudioDecompressWorker::DoWork()
 			else
 			{
 				LLM_SCOPE(ELLMTag::AudioFullDecompress);
-				check(Wave->DecompressionType == DTYPE_Procedural);
 
 				Wave->RawPCMDataSize = QualityInfo.SampleDataSize;
 				check(Wave->RawPCMData == nullptr);
