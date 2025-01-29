@@ -119,8 +119,8 @@ BEGIN_DEFINE_SPEC(FDisplayClusterSpec, "DisplayCluster", EAutomationTestFlags_Ap
 	UDisplayClusterConfigurationViewport* InstancedViewport;
 	UDisplayClusterXformComponent* InstancedComponent;
 
-	UOpenColorIOConfiguration* OCIOConfig;
-	UOpenColorIOConfiguration* AltOCIOConfig;
+	TWeakObjectPtr<UOpenColorIOConfiguration> OCIOConfig;
+	TWeakObjectPtr<UOpenColorIOConfiguration> AltOCIOConfig;
 
 	AActor* AltActor;
 
@@ -1000,17 +1000,17 @@ void FDisplayClusterSpec::DoOCIOConfigurationPropagationTests(TFunction<OwnerTyp
 	{
 		OCIOConfig = NewObject<UOpenColorIOConfiguration>(ClusterAsset->GetPackage(), FName("TestOCIOConfig"), RF_Transient | RF_Public);
 		OCIOConfig->AddToRoot();
-		FAssetRegistryModule::AssetCreated(OCIOConfig);
+		FAssetRegistryModule::AssetCreated(OCIOConfig.Get());
 		
 		AltOCIOConfig = NewObject<UOpenColorIOConfiguration>(ClusterAsset->GetPackage(), FName("TestOCIOConfig"), RF_Transient | RF_Public);
 		AltOCIOConfig->AddToRoot();
-		FAssetRegistryModule::AssetCreated(AltOCIOConfig);
+		FAssetRegistryModule::AssetCreated(AltOCIOConfig.Get());
 	});
 	
 	const FString GroupName = FString::Printf(TEXT("Color grading settings (%s)"), *FieldNames.Last().ToString()); 
 	Describe(*GroupName, [this, FieldNames, BeforeTestAction, AssetOwnerAccessor, InstancedOwnerAccessor, OwnerName, bDoInstanceOverrideTest]
 	{
-		OCIO_CONFIG_TEST_INTERNAL(static_cast<UObject*>(OCIOConfig), static_cast<UObject*>(AltOCIOConfig),
+		OCIO_CONFIG_TEST_INTERNAL(static_cast<UObject*>(OCIOConfig.Get()), static_cast<UObject*>(AltOCIOConfig.Get()),
 			TArray({ GET_MEMBER_NAME_CHECKED(FOpenColorIODisplayConfiguration, ColorConfiguration), GET_MEMBER_NAME_CHECKED(FOpenColorIOColorConversionSettings, ConfigurationSource) }));
 		
 		OCIO_CONFIG_TEST_INTERNAL(FString("TestName"), FString("OverrideName"),
@@ -1024,11 +1024,11 @@ void FDisplayClusterSpec::DoOCIOConfigurationPropagationTests(TFunction<OwnerTyp
 
 	AfterEach([this]()
 	{
-		DisplayClusterTestUtils::CleanUpAsset(OCIOConfig);
-		OCIOConfig = nullptr;
+		DisplayClusterTestUtils::CleanUpAsset(OCIOConfig.Get());
+		OCIOConfig.Reset();
 		
-		DisplayClusterTestUtils::CleanUpAsset(AltOCIOConfig);
-		AltOCIOConfig = nullptr;
+		DisplayClusterTestUtils::CleanUpAsset(AltOCIOConfig.Get());
+		AltOCIOConfig.Reset();
 	});
 }
 

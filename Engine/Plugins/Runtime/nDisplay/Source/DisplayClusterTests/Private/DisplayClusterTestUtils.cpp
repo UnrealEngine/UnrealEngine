@@ -7,11 +7,14 @@
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
 #include "DisplayClusterConfiguratorFactory.h"
 #include "DisplayClusterTestsModule.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "ISinglePropertyView.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "UnrealEdGlobals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -135,9 +138,15 @@ namespace DisplayClusterTestUtils
 
 		Package->RemoveFromRoot();
 	
-		TArray<UPackage*> PackagesToUnload;
-		PackagesToUnload.Add(Package);
-		UPackageTools::UnloadPackages(PackagesToUnload);
+		TArray<UPackage*> PackagesToDelete;
+		PackagesToDelete.Add(Package);
+		// Let the package auto-saver know that it needs to ignore the deleted packages
+		GUnrealEd->GetPackageAutoSaver().OnPackagesDeleted(PackagesToDelete);
+
+		Package->SetDirtyFlag(false);
+
+		// Unload the packages and collect garbage.
+		UPackageTools::UnloadPackages(PackagesToDelete);
 	}
 
 	void CleanUpAsset(UObject* Asset)
@@ -150,6 +159,8 @@ namespace DisplayClusterTestUtils
 		// Rather than calling ObjectTools::ForceDeleteObjects, we just mark the asset and any of its Blueprint instances
 		// as garbage and trigger collection. This runs much faster (important since we need to do it after each test), but
 		// assumes that we haven't created any other references to the asset in the process of running the test.
+		
+		FAutomationEditorCommonUtils::NullReferencesToObject(Asset);
 		Asset->RemoveFromRoot();
 
 		UBlueprint* BlueprintObject = Cast<UBlueprint>(Asset);
@@ -161,6 +172,7 @@ namespace DisplayClusterTestUtils
 			for (TArray<UObject*>::TConstIterator InstanceItr( InstancesToDelete ); InstanceItr; ++InstanceItr)
 			{
 				UObject* CurrentInstance = *InstanceItr;
+				FAutomationEditorCommonUtils::NullReferencesToObject(CurrentInstance);
 				CurrentInstance->MarkAsGarbage();
 			}
 		}
