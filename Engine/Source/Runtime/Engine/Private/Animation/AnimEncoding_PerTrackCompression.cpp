@@ -10,6 +10,7 @@
 #include "Animation/AnimSequenceDecompressionContext.h"
 #if INTEL_ISPC
 #include "AnimEncoding_PerTrackCompression.ispc.generated.h"
+#include "AutoRTFM/AutoRTFM.h"
 
 static_assert(sizeof(ispc::FTransform) == sizeof(FTransform), "sizeof(ispc::FTransform) != sizeof(FTransform)");
 static_assert(sizeof(ispc::BoneTrackPair) == sizeof(BoneTrackPair), "sizeof(ispc::BoneTrackPair) != sizeof(BoneTrackPair)");
@@ -750,18 +751,24 @@ void AEFPerTrackCompressionCodec::GetPoseRotations(
 	if (bAnim_PerTrackCompression_ISPC_Enabled)
 	{
 #if INTEL_ISPC
-		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
+		{
+			const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
 
-		ispc::GetPerTrackCompressionPoseRotations(
-			(ispc::FTransform*)&Atoms[0],
-			(ispc::BoneTrackPair*)&DesiredPairs[0],
-			AnimData.CompressedTrackOffsets.GetData(),
-			AnimData.CompressedByteStream.GetData(),
-			AnimData.CompressedNumberOfKeys,
-			DecompContext.GetPlayableLength(),
-			DecompContext.GetRelativePosition(),
-			(uint8)DecompContext.Interpolation,
-			PairCount);
+			AutoRTFM::RecordOpenWrite(
+				Atoms.GetData(),
+				Atoms.NumBytes());
+			ispc::GetPerTrackCompressionPoseRotations(
+				reinterpret_cast<ispc::FTransform*>(Atoms.GetData()),
+				reinterpret_cast<const ispc::BoneTrackPair*>(DesiredPairs.GetData()),
+				AnimData.CompressedTrackOffsets.GetData(),
+				AnimData.CompressedByteStream.GetData(),
+				AnimData.CompressedNumberOfKeys,
+				DecompContext.GetPlayableLength(),
+				DecompContext.GetRelativePosition(),
+				(uint8)DecompContext.Interpolation,
+				PairCount);
+		};
 #endif
 	}
 	else
@@ -798,18 +805,24 @@ void AEFPerTrackCompressionCodec::GetPoseTranslations(
 	if (bAnim_PerTrackCompression_ISPC_Enabled)
 	{
 #if INTEL_ISPC
-		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
+		{
+			const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
 
-		ispc::GetPerTrackCompressionPoseTranslations(
-			(ispc::FTransform*)&Atoms[0],
-			(ispc::BoneTrackPair*)&DesiredPairs[0],
-			AnimData.CompressedTrackOffsets.GetData(),
-			AnimData.CompressedByteStream.GetData(),
-			AnimData.CompressedNumberOfKeys,
-			DecompContext.GetPlayableLength(),
-			DecompContext.GetRelativePosition(),
-			(uint8)DecompContext.Interpolation,
-			PairCount);
+			AutoRTFM::RecordOpenWrite(
+				Atoms.GetData(),
+				Atoms.NumBytes());
+			ispc::GetPerTrackCompressionPoseTranslations(
+				reinterpret_cast<ispc::FTransform*>(Atoms.GetData()),
+				reinterpret_cast<const ispc::BoneTrackPair*>(DesiredPairs.GetData()),
+				AnimData.CompressedTrackOffsets.GetData(),
+				AnimData.CompressedByteStream.GetData(),
+				AnimData.CompressedNumberOfKeys,
+				DecompContext.GetPlayableLength(),
+				DecompContext.GetRelativePosition(),
+				(uint8)DecompContext.Interpolation,
+				PairCount);
+		};
 #endif
 	}
 	else
@@ -848,22 +861,28 @@ void AEFPerTrackCompressionCodec::GetPoseScales(
 	if (bAnim_PerTrackCompression_ISPC_Enabled)
 	{
 #if INTEL_ISPC
-		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
+		{
+			const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
 
-		const TArrayView<int32> ScaleOffsets = AnimData.CompressedScaleOffsets.OffsetData;
-		const int32 StripSize = AnimData.CompressedScaleOffsets.StripSize;
+			const TArrayView<int32> ScaleOffsets = AnimData.CompressedScaleOffsets.OffsetData;
+			const int32 StripSize = AnimData.CompressedScaleOffsets.StripSize;
 
-		ispc::GetPerTrackCompressionPoseScales(
-			(ispc::FTransform*)&Atoms[0],
-			(ispc::BoneTrackPair*)&DesiredPairs[0],
-			ScaleOffsets.GetData(),
-			StripSize,
-			AnimData.CompressedByteStream.GetData(),
-			AnimData.CompressedNumberOfKeys,
-			DecompContext.GetPlayableLength(),
-			DecompContext.GetRelativePosition(),
-			(uint8)DecompContext.Interpolation,
-			PairCount);
+			AutoRTFM::RecordOpenWrite(
+				Atoms.GetData(),
+				Atoms.NumBytes());
+			ispc::GetPerTrackCompressionPoseScales(
+				reinterpret_cast<ispc::FTransform*>(Atoms.GetData()),
+				reinterpret_cast<const ispc::BoneTrackPair*>(DesiredPairs.GetData()),
+				ScaleOffsets.GetData(),
+				StripSize,
+				AnimData.CompressedByteStream.GetData(),
+				AnimData.CompressedNumberOfKeys,
+				DecompContext.GetPlayableLength(),
+				DecompContext.GetRelativePosition(),
+				(uint8)DecompContext.Interpolation,
+				PairCount);
+		};
 #endif
 	}
 	else

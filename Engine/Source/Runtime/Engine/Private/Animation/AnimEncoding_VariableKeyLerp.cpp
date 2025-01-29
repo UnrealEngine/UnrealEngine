@@ -7,6 +7,7 @@
 #include "AnimEncoding_VariableKeyLerp.h"
 #if INTEL_ISPC
 #include "AnimEncoding_VariableKeyLerp.ispc.generated.h"
+#include "AutoRTFM/AutoRTFM.h"
 
 static_assert(sizeof(ispc::FTransform) == sizeof(FTransform), "sizeof(ispc::FTransform) != sizeof(FTransform)");
 static_assert(sizeof(ispc::BoneTrackPair) == sizeof(BoneTrackPair), "sizeof(ispc::BoneTrackPair) != sizeof(BoneTrackPair)");
@@ -242,18 +243,24 @@ void AEFVariableKeyLerp<FORMAT>::GetPoseRotations(
 	if (bAnim_VariableKeyLerp_ISPC_Enabled)
 	{
 #if INTEL_ISPC
-		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
+		{
+			const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
 
-		ispc::GetVariableKeyLerpPoseRotations(
-			(ispc::FTransform*)&Atoms[0],
-			(ispc::BoneTrackPair*)&DesiredPairs[0],
-			AnimData.CompressedTrackOffsets.GetData(),
-			AnimData.CompressedByteStream.GetData(),
-			AnimData.CompressedNumberOfKeys,
-			DecompContext.GetRelativePosition(),
-			(uint8)DecompContext.Interpolation,
-			FORMAT,
-			PairCount);
+			AutoRTFM::RecordOpenWrite(
+				Atoms.GetData(),
+				Atoms.NumBytes());
+			ispc::GetVariableKeyLerpPoseRotations(
+				reinterpret_cast<ispc::FTransform*>(Atoms.GetData()),
+				reinterpret_cast<const ispc::BoneTrackPair*>(DesiredPairs.GetData()),
+				AnimData.CompressedTrackOffsets.GetData(),
+				AnimData.CompressedByteStream.GetData(),
+				AnimData.CompressedNumberOfKeys,
+				DecompContext.GetRelativePosition(),
+				(uint8)DecompContext.Interpolation,
+				FORMAT,
+				PairCount);
+		};
 #endif
 	}
 	else
@@ -294,18 +301,24 @@ void AEFVariableKeyLerp<FORMAT>::GetPoseTranslations(
 	if (bAnim_VariableKeyLerp_ISPC_Enabled)
 	{
 #if INTEL_ISPC
-		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
+		{
+			const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
 
-		ispc::GetVariableKeyLerpPoseTranslations(
-			(ispc::FTransform*)&Atoms[0],
-			(ispc::BoneTrackPair*)&DesiredPairs[0],
-			AnimData.CompressedTrackOffsets.GetData(),
-			AnimData.CompressedByteStream.GetData(),
-			AnimData.CompressedNumberOfKeys,
-			DecompContext.GetRelativePosition(),
-			(uint8)DecompContext.Interpolation,
-			FORMAT,
-			PairCount);
+			AutoRTFM::RecordOpenWrite(
+				Atoms.GetData(),
+				Atoms.NumBytes());
+			ispc::GetVariableKeyLerpPoseTranslations(
+				reinterpret_cast<ispc::FTransform*>(Atoms.GetData()),
+				reinterpret_cast<const ispc::BoneTrackPair*>(DesiredPairs.GetData()),
+				AnimData.CompressedTrackOffsets.GetData(),
+				AnimData.CompressedByteStream.GetData(),
+				AnimData.CompressedNumberOfKeys,
+				DecompContext.GetRelativePosition(),
+				(uint8)DecompContext.Interpolation,
+				FORMAT,
+				PairCount);
+		};
 #endif
 	}
 	else
@@ -346,22 +359,28 @@ void AEFVariableKeyLerp<FORMAT>::GetPoseScales(
 	if (bAnim_VariableKeyLerp_ISPC_Enabled)
 	{
 #if INTEL_ISPC
-		const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
+		{
+			const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
 
-		const TArrayView<int32> ScaleOffsets = AnimData.CompressedScaleOffsets.OffsetData;
-		const int32 StripSize = AnimData.CompressedScaleOffsets.StripSize;
+			const TArrayView<int32> ScaleOffsets = AnimData.CompressedScaleOffsets.OffsetData;
+			const int32 StripSize = AnimData.CompressedScaleOffsets.StripSize;
 
-		ispc::GetVariableKeyLerpPoseScales(
-			(ispc::FTransform*)&Atoms[0],
-			(ispc::BoneTrackPair*)&DesiredPairs[0],
-			ScaleOffsets.GetData(),
-			StripSize,
-			AnimData.CompressedByteStream.GetData(),
-			AnimData.CompressedNumberOfKeys,
-			DecompContext.GetRelativePosition(),
-			(uint8)DecompContext.Interpolation,
-			FORMAT,
-			PairCount);
+			AutoRTFM::RecordOpenWrite(
+				Atoms.GetData(),
+				Atoms.NumBytes());
+			ispc::GetVariableKeyLerpPoseScales(
+				reinterpret_cast<ispc::FTransform*>(Atoms.GetData()),
+				reinterpret_cast<const ispc::BoneTrackPair*>(DesiredPairs.GetData()),
+				ScaleOffsets.GetData(),
+				StripSize,
+				AnimData.CompressedByteStream.GetData(),
+				AnimData.CompressedNumberOfKeys,
+				DecompContext.GetRelativePosition(),
+				(uint8)DecompContext.Interpolation,
+				FORMAT,
+				PairCount);
+		};
 #endif
 	}
 	else
