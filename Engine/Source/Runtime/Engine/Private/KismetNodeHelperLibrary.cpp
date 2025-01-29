@@ -153,7 +153,7 @@ FString UKismetNodeHelperLibrary::GetEnumeratorUserFriendlyName(const UEnum* Enu
 {
 	if (nullptr != Enum)
 	{
-		return Enum->GetDisplayNameTextByValue(EnumeratorValue).ToString();
+		return Enum->GetValueOrBitfieldAsDisplayNameText(EnumeratorValue).ToString();
 	}
 
 	return FName().ToString();
@@ -163,7 +163,7 @@ uint8 UKismetNodeHelperLibrary::GetValidValue(const UEnum* Enum, uint8 Enumerato
 {
 	if (ensureAsRuntimeWarning(Enum != nullptr))
 	{
-		if (Enum->IsValidEnumValue(EnumeratorValue))
+		if (Enum->IsValidEnumValueOrBitfield(EnumeratorValue))
 		{
 			return EnumeratorValue;
 		}
