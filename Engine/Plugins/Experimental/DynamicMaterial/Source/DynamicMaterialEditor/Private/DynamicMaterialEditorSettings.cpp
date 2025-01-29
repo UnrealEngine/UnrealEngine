@@ -133,6 +133,7 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	SectionName = TEXT("Material Designer");
 
 	bFollowSelection = true;
+	bAddDetailsPanelButton = false;
 	bUseLinearColorForVectors = true;
 
 	ResetAllLayoutSettings();

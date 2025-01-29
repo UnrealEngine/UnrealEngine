@@ -4,6 +4,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "DMObjectMaterialProperty.h"
+#include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialEditorStyle.h"
 #include "IDynamicMaterialEditorModule.h"
 #include "Material/DynamicMaterialInstance.h"
@@ -38,10 +39,7 @@ void SDMDetailsPanelMaterialInterfaceWidget::Construct(const FArguments& InArgs,
 		? ToRawPtr(ObjectProperty->PropertyClass)
 		: ToRawPtr(UMaterialInterface::StaticClass());
 
-	// @formatter:off
-	ChildSlot
-	[
-		SNew(SVerticalBox)
+	TSharedRef<SVerticalBox> Container = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(EHorizontalAlignment::HAlign_Left)
@@ -58,25 +56,34 @@ void SDMDetailsPanelMaterialInterfaceWidget::Construct(const FArguments& InArgs,
 			.EnableContentPicker(true)
 			.PropertyHandle(PropertyHandle)
 			.ThumbnailPool(InArgs._ThumbnailPool)
-		]
-		+ SVerticalBox::Slot()
-		.HAlign(EHorizontalAlignment::HAlign_Left)
-		.VAlign(EVerticalAlignment::VAlign_Center)
-		.Padding(10.f, 5.f, 10.f, 5.f)
-		.AutoHeight()
-		[
-			SNew(SButton)
-			.OnClicked(this, &SDMDetailsPanelMaterialInterfaceWidget::OnButtonClicked)
-			.IsEnabled(InPropertyHandle, &IPropertyHandle::IsEditable)
-			.Content()
+		];
+
+	const UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get();
+
+	if (Settings && Settings->bAddDetailsPanelButton)
+	{
+		Container->AddSlot()
+			.HAlign(EHorizontalAlignment::HAlign_Left)
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.Padding(10.f, 5.f, 10.f, 5.f)
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.TextStyle(FDynamicMaterialEditorStyle::Get(), "RegularFont")
-				.Text(this, &SDMDetailsPanelMaterialInterfaceWidget::GetButtonText)
-			]
-		]
+				SNew(SButton)
+				.OnClicked(this, &SDMDetailsPanelMaterialInterfaceWidget::OnButtonClicked)
+				.IsEnabled(InPropertyHandle, &IPropertyHandle::IsEditable)
+				.Content()
+				[
+					SNew(STextBlock)
+					.TextStyle(FDynamicMaterialEditorStyle::Get(), "RegularFont")
+					.Text(this, &SDMDetailsPanelMaterialInterfaceWidget::GetButtonText)
+				]
+			];
+	}
+
+	ChildSlot
+	[
+		Container
 	];
-	// @formatter:on
 }
 
 UObject* SDMDetailsPanelMaterialInterfaceWidget::GetAsset() const

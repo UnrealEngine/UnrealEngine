@@ -60,6 +60,13 @@ namespace UE::DynamicMaterialEditor::Private
 		IDetailLayoutBuilder& InDetailBuilder,
 		TArray<TSharedPtr<SWidget>>& OutExtensions)
 	{
+		const UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get();
+
+		if (!Settings || !Settings->bAddDetailsPanelButton)
+		{
+			return;
+		}
+
 		if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InCurrentComponent))
 		{
 			OutExtensions.Add(SNew(SDMMaterialListExtensionWidget,

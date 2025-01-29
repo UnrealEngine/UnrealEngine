@@ -4,6 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "DMObjectMaterialProperty.h"
+#include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialEditorStyle.h"
 #include "IAssetTools.h"
 #include "IDynamicMaterialEditorModule.h"
@@ -30,10 +31,7 @@ void SDMDetailsPanelTabSpawner::Construct(const FArguments& InArgs, const TShare
 	UObject* Value = nullptr;
 	InPropertyHandle->GetValue(Value);
 
-	// @formatter:off
-	ChildSlot
-	[
-		SNew(SVerticalBox)
+	TSharedRef<SVerticalBox> Container = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(EHorizontalAlignment::HAlign_Left)
@@ -50,24 +48,33 @@ void SDMDetailsPanelTabSpawner::Construct(const FArguments& InArgs, const TShare
 			.EnableContentPicker(true)
 			.ObjectPath(this, &SDMDetailsPanelTabSpawner::GetEditorPath)
 			.OnObjectChanged(this, &SDMDetailsPanelTabSpawner::OnEditorChanged)
-		]
-		+ SVerticalBox::Slot()
-		.HAlign(EHorizontalAlignment::HAlign_Left)
-		.VAlign(EVerticalAlignment::VAlign_Center)
-		.Padding(10.f, 5.f, 10.f, 5.f)
-		.AutoHeight()
-		[
-			SNew(SButton)
-			.OnClicked(this, &SDMDetailsPanelTabSpawner::OnButtonClicked)
-			.Content()
+		];
+
+	const UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get();
+
+	if (Settings && Settings->bAddDetailsPanelButton)
+	{
+		Container->AddSlot()
+			.HAlign(EHorizontalAlignment::HAlign_Left)
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.Padding(10.f, 5.f, 10.f, 5.f)
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.TextStyle(FDynamicMaterialEditorStyle::Get(), "RegularFont")
-				.Text(this, &SDMDetailsPanelTabSpawner::GetButtonText)
-			]
-		]
+				SNew(SButton)
+				.OnClicked(this, &SDMDetailsPanelTabSpawner::OnButtonClicked)
+				.Content()
+				[
+					SNew(STextBlock)
+					.TextStyle(FDynamicMaterialEditorStyle::Get(), "RegularFont")
+					.Text(this, &SDMDetailsPanelTabSpawner::GetButtonText)
+				]
+			];
+	}
+
+	ChildSlot
+	[
+		Container
 	];
-	// @formatter:on
 }
 
 UDynamicMaterialModelBase* SDMDetailsPanelTabSpawner::GetMaterialModelBase() const
