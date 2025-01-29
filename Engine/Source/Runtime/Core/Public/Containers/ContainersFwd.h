@@ -16,6 +16,14 @@ class FString;
 class FAnsiString;
 class FUtf8String;
 
+// FWideString is an alias for FString.
+//
+// This is so ANSICHAR/UTF8CHAR/WIDECHAR can be matched with FAnsiString/FUtf8String/FWideString when overloaded or specialized.
+// 
+// FWideString should be the 'real' string class and FString should be the alias, but can't be for legacy reasons.
+// Forward declarations of FString expect it to be a class and changing it would affect ABIs and bloat PDBs.
+using FWideString = FString;
+
 template<> struct TIsContiguousContainer<FString>     { static constexpr bool Value = true; };
 template<> struct TIsContiguousContainer<FAnsiString> { static constexpr bool Value = true; };
 template<> struct TIsContiguousContainer<FUtf8String> { static constexpr bool Value = true; };
@@ -26,9 +34,11 @@ namespace UE::Core::Private
 	struct TCharTypeToStringType;
 
 	template <>
-	struct TCharTypeToStringType<TCHAR>
+	struct TCharTypeToStringType<WIDECHAR>
 	{
-		using Type = FString;
+		// TCHAR has been wide for too long to fix
+		static_assert(sizeof(TCHAR) == sizeof(WIDECHAR), "TCHAR is expected to be wide");
+		using Type = FWideString;
 	};
 
 	template <>
