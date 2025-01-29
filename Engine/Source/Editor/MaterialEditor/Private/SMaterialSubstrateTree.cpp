@@ -121,17 +121,16 @@ FSlateColor SMaterialSubstrateTreeItem::GetOuterBackgroundColor(TSharedPtr<FSort
 	return FAppStyle::Get().GetSlateColor("Colors.Panel");
 }
 
-void SMaterialSubstrateTreeItem::RefreshOnRowChange(const FAssetData& AssetData, SMaterialSubstrateTree* InTree)
+void SMaterialSubstrateTreeItem::RefreshMaterialViews()
 {
-	if (SMaterialLayersFunctionsInstanceWrapper* Wrapper = InTree->GetWrapper())
+	if (SMaterialLayersFunctionsInstanceWrapper* Wrapper = Tree->GetWrapper())
 	{
+		Tree->CreateGroupsWidget();
+		Tree->RequestTreeRefresh();
+		
 		if (Wrapper->OnLayerPropertyChanged.IsBound())
 		{
 			Wrapper->OnLayerPropertyChanged.Execute();
-		}
-		else
-		{
-			InTree->CreateGroupsWidget();
 		}
 	}
 }
@@ -372,8 +371,7 @@ FReply SMaterialSubstrateTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEve
 					
 					Tree->FunctionInstance->MoveLayerNode(SourceNodeId, DestParent, DestSiblingIdx, bShouldDuplicate);
 					Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-					Tree->CreateGroupsWidget();
-					Tree->RequestTreeRefresh();
+					RefreshMaterialViews();
 				}
 			}
 			return FReply::Handled();
@@ -471,6 +469,7 @@ FReply SMaterialSubstrateTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEve
 
 			if (DidModifyTree)
 			{
+				RefreshMaterialViews();
 				return FReply::Handled();
 			}
 		}
@@ -644,8 +643,7 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 							AssetChild->ParameterHandle->SetValue(ObjPath.TryLoad());
 
 							Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-							Tree->CreateGroupsWidget();
-							Tree->RequestTreeRefresh();
+                			RefreshMaterialViews();
                 		})
 						.OnShouldFilterAsset_Static(&FilterAssetDataAMaterialLayerBlendFunction)
                 		.AllowClear(true)
@@ -1106,9 +1104,7 @@ void SMaterialSubstrateTree::RefreshOnAssetChange(const struct FAssetData& InAss
 	
 	//set their overrides back to 0
 	MaterialEditorInstance->CleanParameterStack(Index, MaterialType);
-	CreateGroupsWidget();
 	MaterialEditorInstance->ResetOverrides(Index, MaterialType);
-	RequestTreeRefresh();
 }
 
 void SMaterialSubstrateTree::ResetAssetToDefault(TSharedPtr<FSortedParamData> InData)
@@ -1323,6 +1319,16 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 				{
 					MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(EditedMaterial);
 				}
+				UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
+				const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6);
+				const FMaterialLayersFunctions* LayersFunctions = MaterialResource->GetMaterialLayers();
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+				TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
+				if (LayerTreeCache)
+				{
+					LayerTreeCache->NodePreviewMaterials[InNodeId] = (UMaterial*)EditedMaterial;
+				}
+#endif
 			}
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 			else 

@@ -51,6 +51,7 @@
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 #include "MaterialEditorTabs.h"
 #include "PreviewProfileController.h"
+#include "SMaterialEditorTopologyWidget.h"
 #include "UnrealWidget.h"
 
 /** Viewport Client for the preview viewport */
@@ -343,6 +344,11 @@ void SMaterialEditor3DPreviewViewport::RefreshViewport()
 			}
 		}
 	}
+
+	// Also request to update the Substrate slab.
+	if (SubstrateWidget)
+		SubstrateWidget->UpdateFromMaterial();
+
 }
 
 bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
@@ -1086,6 +1092,22 @@ void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class
 		];
 		// clang-format on
 
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+	// only show topology widget for material instances
+	if (Cast<UMaterialInstance>(MaterialEditorPtr.Pin()->GetMaterialInterface()))
+	{
+		Overlay->AddSlot()
+			// clang-format off
+			.VAlign(VAlign_Top)
+			.HAlign(HAlign_Right)
+			.Padding(FMargin(5.0f, 5.0f, 50.0f, 5.0f))
+			[
+				SAssignNew(SubstrateWidget, SMaterialEditorTopologyWidget, MaterialEditorPtr)
+			];
+		// clang-format on
+	}
+#endif
+	// clang-format on
 	// add the feature level display widget
 	Overlay->AddSlot()
 		// clang-format off

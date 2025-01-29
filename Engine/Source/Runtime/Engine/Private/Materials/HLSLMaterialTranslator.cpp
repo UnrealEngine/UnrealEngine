@@ -16269,7 +16269,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 						{
 							if (!It.IsDiscarded() && It.MaxDistanceFromLeaves == DistanceToLeaves)
 							{
-								SubstrateMaterialContextDescription += FString::Printf(TEXT("\tIdx=%d Op=%s ParentIdx=%d LeftIndex=%d RightIndex=%d BSDFIdx=%d LayerDepth=%d IsTop=%d IsBot=%d BSDFType=%s SSS=%d MFP=%d F90=%d Rough2=%d Fuzz=%d Aniso=%d Glint=%d SpecularProfile=%d Eye=%d Hair=%d\n"),
+								SubstrateMaterialContextDescription += FString::Printf(TEXT("\tIdx=%d Op=%s ParentIdx=%d LeftIndex=%d RightIndex=%d BSDFIdx=%d LayerDepth=%d IsTop=%d IsBot=%d BSDFType=%s SSS=%d MFP=%d F90=%d Rough2=%d Fuzz=%d Aniso=%d Glint=%d SpecularProfile=%d Eye=%d Hair=%d\n GUID=%s\n"),
 									It.Index, GetSubstrateOperatorStr(It.OperatorType), It.ParentIndex, It.LeftIndex, It.RightIndex, It.BSDFIndex, It.LayerDepth, It.bIsTop, It.bIsBottom,
 									*GetSubstrateBSDFName(It.BSDFType), 
 									It.Has(ESubstrateBsdfFeature_SSS), 
@@ -16281,7 +16281,8 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 									It.Has(ESubstrateBsdfFeature_Glint), 
 									It.Has(ESubstrateBsdfFeature_SpecularProfile), 
 									It.Has(ESubstrateBsdfFeature_Eye), 
-									It.Has(ESubstrateBsdfFeature_Hair));
+									It.Has(ESubstrateBsdfFeature_Hair),
+									*It.MaterialExpressionGuid.ToString());
 							}
 						}
 					}

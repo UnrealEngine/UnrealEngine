@@ -108,6 +108,9 @@ private:
 	/** The parent tab where this viewport resides */
 	TWeakPtr<SDockTab> ParentTab;
 
+	/** The Substrate control tab */
+	TSharedPtr<class SMaterialEditorTopologyWidget> SubstrateWidget;
+
 	bool IsVisible() const override;
 
 	/** Pointer back to the material editor tool that owns us */

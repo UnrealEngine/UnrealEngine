@@ -65,6 +65,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Widgets/Input/SButton.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "SMaterialEditorSubstrateWidget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
@@ -270,6 +271,11 @@ void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabMan
 		.SetDisplayName(LOCTEXT("AssetBrowserTab", "Asset Browser"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+
+	InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::SubstrateTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_Substrate))
+		.SetDisplayName(LOCTEXT("SubstrateTab", "Substrate"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));	// SUBSTRATE_TODO a Substrate icon
 #endif
 	MaterialStatsManager->RegisterTabs();
 
@@ -289,6 +295,8 @@ void FMaterialInstanceEditor::UnregisterTabSpawners(const TSharedRef<class FTabM
 	InTabManager->UnregisterTabSpawner( FMaterialInstanceEditorTabs::PreviewSettingsTabId );
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	InTabManager->UnregisterTabSpawner( FMaterialInstanceEditorTabs::AssetBrowserTabId );
+
+	InTabManager->UnregisterTabSpawner(FMaterialInstanceEditorTabs::SubstrateTabId);
 #endif
 	MaterialStatsManager->UnregisterTabs();
 
@@ -910,7 +918,9 @@ void FMaterialInstanceEditor::CreateInternalWidgets()
 		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
 			.InMaterialEditorInstance(MaterialEditorInstance)
 			.InShowHiddenDelegate(FGetShowHiddenParameters::CreateSP(this, &FMaterialInstanceEditor::GetShowHiddenParameters));
+		MaterialLayersFunctionsInstance->OnLayerPropertyChanged.BindSP(this, &FMaterialInstanceEditor::Refresh);
 	}
+	
 	FOnGetDetailCustomizationInstance LayoutMICDetails = FOnGetDetailCustomizationInstance::CreateStatic( 
 		&FMaterialInstanceParameterDetails::MakeInstance, MaterialEditorInstance.Get(), MaterialLayersFunctionsInstance.Get(), FGetShowHiddenParameters::CreateSP(this, &FMaterialInstanceEditor::GetShowHiddenParameters) );
 	MaterialInstanceDetails->RegisterInstancedCustomPropertyLayout( UMaterialEditorInstanceConstant::StaticClass(), LayoutMICDetails );
@@ -918,7 +928,7 @@ void FMaterialInstanceEditor::CreateInternalWidgets()
 	MaterialInstanceDetails->SetCustomFilterDelegate(FSimpleDelegate::CreateSP(this, &FMaterialInstanceEditor::FilterOverriddenProperties));
 	MaterialEditorInstance->DetailsView = MaterialInstanceDetails;
 
-	
+	SubstrateWidget = SNew(SMaterialEditorSubstrateWidget, SharedThis(this));
 }
 
 void FMaterialInstanceEditor::FilterOverriddenProperties()
@@ -1173,7 +1183,21 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_AssetBrowser(const FSpawn
 
 	return SpawnedTab;
 }
+TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Substrate(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == FMaterialInstanceEditorTabs::SubstrateTabId);
 
+	TSharedRef<SDockTab> SubstrateTab = SNew(SDockTab)
+		.Label(LOCTEXT("MaterialSubstrateTabTitle", "Substrate"))
+		[
+			SNew(SBox)
+			[
+				SubstrateWidget.ToSharedRef()
+			]
+		];
+
+	return SubstrateTab;
+}
 TSharedPtr<SWidget> FMaterialInstanceEditor::OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const
 {
 	if (SelectedAssets.Num() <= 0)
@@ -1782,6 +1806,11 @@ void FMaterialInstanceEditor::Refresh()
 	UpdatePropertyWindow();
 
 	RefreshOnScreenMessages();
+
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+	if (SubstrateWidget)
+		SubstrateWidget->UpdateFromMaterial();
+#endif
 }
 
 void FMaterialInstanceEditor::PostUndo( bool bSuccess )

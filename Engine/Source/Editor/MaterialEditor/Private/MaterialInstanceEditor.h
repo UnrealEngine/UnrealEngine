@@ -197,6 +197,10 @@ private:
 	
 	/** Spawns the asset browser tab */
 	TSharedRef<SDockTab> SpawnTab_AssetBrowser(const FSpawnTabArgs& Args);
+
+	/** Spawns the substrate details tab */
+	TSharedRef<SDockTab> SpawnTab_Substrate(const FSpawnTabArgs& Args);
+	
 	void OnAssetDoubleClicked(const FAssetData& AssetData);
 	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const;
 	
@@ -271,6 +275,9 @@ private:
 	/** Set to true when editor is being destructed */
 	bool bDestructing = false;
 
+	/** The Substrate control tab */
+	TSharedPtr<class SMaterialEditorSubstrateWidget> SubstrateWidget;
+	
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 

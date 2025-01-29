@@ -22,7 +22,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialEditorSubstrateWidget, Log, All);
 
-void SMaterialEditorSubstrateWidget::Construct(const FArguments& InArgs, TWeakPtr<FMaterialEditor> InMaterialEditorPtr)
+void SMaterialEditorSubstrateWidget::Construct(const FArguments& InArgs, TWeakPtr<IMaterialEditor> InMaterialEditorPtr)
 {
 	MaterialEditorPtr = InMaterialEditorPtr;
 
@@ -446,13 +446,18 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 	FText SubstrateMaterialDescription;
 	if (MaterialEditorPtr.IsValid())
 	{
-		auto MaterialEditor = MaterialEditorPtr.Pin();
+		TSharedPtr<IMaterialEditor> MaterialEditorPinned = MaterialEditorPtr.Pin();
+		FMaterialResource* MaterialResource = MaterialEditorPinned->GetMaterialInterface()->GetMaterialResource(GMaxRHIFeatureLevel);
 
-		UMaterial* MaterialForStats = MaterialEditor->bStatsFromPreviewMaterial ? MaterialEditor->Material : MaterialEditor->OriginalMaterial;
+		if (Cast<UMaterial>(MaterialEditorPinned->GetMaterialInterface()))
+		{
+			TSharedPtr<FMaterialEditor> MaterialEditor = StaticCastSharedPtr<FMaterialEditor>(MaterialEditorPinned);
+			UMaterial* MaterialForStats = MaterialEditor->bStatsFromPreviewMaterial ? MaterialEditor->Material : MaterialEditor->OriginalMaterial;
+			MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIFeatureLevel);
+		}
 
 		SubstrateMaterialDescription = FText::FromString(FString(TEXT("SubstrateMaterialDescription")));
 
-		const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIFeatureLevel);
 		if (MaterialResource)
 		{
 			FString MaterialDescription;

@@ -7256,9 +7256,10 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 
 		LayersTreeCache->NodeMaterialGraphExpressions.Empty(LayersTree->Tree.Nodes.Num());
 		LayersTreeCache->NodeMaterialGraphExpressions.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
+		LayersTreeCache->NodeMaterialGraphExpressionsBlends.Empty(LayersTree->Tree.Nodes.Num());
+		LayersTreeCache->NodeMaterialGraphExpressionsBlends.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
 		LayersTreeCache->NodePreviewMaterials.Empty(LayersTree->Tree.Nodes.Num());
 		LayersTreeCache->NodePreviewMaterials.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
-
 		struct TreeGraphBuilder
 		{
 			UMaterialExpressionMaterialAttributeLayers* This = nullptr;
@@ -7292,6 +7293,8 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 					UMaterialExpressionMaterialFunctionCall* CurrentBlendCaller = (TreeCache->BlendCallers.IsValidIndex(BlendFuncIdx) ? TreeCache->BlendCallers[BlendFuncIdx] : nullptr);
 					CurrentBlendCaller = (CurrentBlendCaller && CurrentBlendCaller->MaterialFunction ? CurrentBlendCaller : nullptr);
 
+					TreeCache->NodeMaterialGraphExpressionsBlends[NodeId] = CurrentBlendCaller;
+					
 					if (CurrentBlendCaller) // Blend is the new current layer if valid and connect the previous layer and current layer is valid
 					{
 						if (PreviousLayerInput)
@@ -15814,7 +15817,70 @@ int FMaterialLayersFunctionsTree::RemoveNodeBranch(FNode* BranchParentNode, TArr
 
 	return NumRemoved;
 }
+#if WITH_EDITOR
+int32 FMaterialLayersFunctionsRuntimeGraphCache::FMaterialLayersFunctionsRuntimeGraphCache::FindExpressionIndex(FGuid InExpressionGuid, const FMaterialLayersFunctions* Layersfunctions) const
+{
+	TArray<int32> NodeIndicesLayer; 
+	TArray<int32> NodeIndicesBlends;
 
+	GetNodeIndices(InExpressionGuid, NodeMaterialGraphExpressions, NodeIndicesLayer);
+	GetNodeIndices(InExpressionGuid, NodeMaterialGraphExpressionsBlends, NodeIndicesBlends);
+
+	int32 NodeIndex = INDEX_NONE;
+
+	const int32 NumLayers = NodeIndicesLayer.Num();
+	for(int32 LayerIndex = NumLayers - 1; LayerIndex >= 0; LayerIndex--)
+	{
+		int32 CurrentNodeIndex = NodeIndicesLayer[LayerIndex];
+		if (Layersfunctions->GetNodeChildren(CurrentNodeIndex).IsEmpty())
+		{
+			NodeIndex = CurrentNodeIndex;
+			break;
+		}
+	}
+	if (NodeIndex == INDEX_NONE)
+	{
+		const int32 NumBlends = NodeIndicesBlends.Num();
+		for(int32 BlendIndex = NumBlends - 1; BlendIndex >= 0; BlendIndex--)
+		{
+			int32 CurrentNodeIndex = NodeIndicesBlends[BlendIndex];
+			if (Layersfunctions->GetNodeChildren(CurrentNodeIndex).IsEmpty())
+			{
+				NodeIndex = CurrentNodeIndex;
+				break;
+			}
+		}
+	}
+	return NodeIndex;
+}
+
+void FMaterialLayersFunctionsRuntimeGraphCache::FMaterialLayersFunctionsRuntimeGraphCache::GetNodeIndices(FGuid InExpressionGuid,
+	const TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& ExpressionArrayToUse, TArray<int32>& OutIndices) const
+{
+	const int32 NumGraphExpressions = ExpressionArrayToUse.Num();
+	for(int32 MaterialExpressionIndex = NumGraphExpressions - 1; MaterialExpressionIndex >= 0; MaterialExpressionIndex--)
+	{
+		TObjectPtr<UMaterialExpressionMaterialFunctionCall> FunctionCall = ExpressionArrayToUse[MaterialExpressionIndex];
+		if (FunctionCall)
+		{
+			const uint32 OutputCount = FunctionCall->FunctionOutputs.Num();
+			for (uint32 OutputIndex = 0; OutputIndex < OutputCount; ++OutputIndex)
+			{
+				if (FunctionCall->IsResultSubstrateMaterial(OutputIndex))
+				{
+					FSubstrateMaterialInfo SubstrateMaterialInfo(true/*bGatherGuids*/);
+					FunctionCall->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, OutputIndex);
+					TArray<FGuid> Guids = SubstrateMaterialInfo.GetGuids();
+    
+					if (Guids.Contains(InExpressionGuid))
+						OutIndices.Add(MaterialExpressionIndex);
+				}
+			}
+		}
+	}
+}
+#endif
+	
 std::pair<TArray<FMaterialLayersFunctionsTree::FNodeId>, TArray<FMaterialLayersFunctionsTree::FPayload>> FMaterialLayersFunctionsTree::RemoveNode(FNodeId RemovedNodeId)
 {
 	TArray<FNodeId> RemovedIds;

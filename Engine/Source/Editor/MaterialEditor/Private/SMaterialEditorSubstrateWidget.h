@@ -14,7 +14,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 
-class FMaterialEditor;
+class IMaterialEditor;
 
 class SMaterialEditorSubstrateWidget : public SCompoundWidget
 {
@@ -24,7 +24,7 @@ public:
 	}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FMaterialEditor> InMaterialEditorPtr);
+	void Construct(const FArguments& InArgs, TWeakPtr<IMaterialEditor> InMaterialEditorPtr);
 
 	void UpdateFromMaterial() { bUpdateRequested = true; }
 
@@ -55,7 +55,7 @@ private:
 	FReply OnButtonApplyToPreview();
 
 	/** Pointer back to the material editor that owns this */
-	TWeakPtr<FMaterialEditor> MaterialEditorPtr;
+	TWeakPtr<IMaterialEditor> MaterialEditorPtr;
 
 	bool bUpdateRequested = true;
 

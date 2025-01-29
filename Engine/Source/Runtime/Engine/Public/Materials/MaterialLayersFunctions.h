@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "MaterialTypes.h"
 #include "MaterialExpression.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
 #include "MaterialLayersFunctions.generated.h"
 
@@ -390,7 +391,11 @@ struct FMaterialLayersFunctionsRuntimeGraphCache
 	FMaterialExpressionCollection								ExpressionCollection;
 
 	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressions;
+	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressionsBlends;
 	TArray<TObjectPtr<UMaterial>>								NodePreviewMaterials;
+
+	ENGINE_API void GetNodeIndices(FGuid InExpressionGuid, const TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& ExpressionArrayToUse, TArray<int32>& OutIndices) const;
+	ENGINE_API int32 FindExpressionIndex(FGuid InExpressionGuid, const FMaterialLayersFunctions* Layersfunctions) const;
 #endif
 };
 
