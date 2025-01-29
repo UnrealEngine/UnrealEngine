@@ -24,45 +24,53 @@ void FLyraPerformanceStatCache::StartCharting()
 
 void FLyraPerformanceStatCache::ProcessFrame(const FFrameData& FrameData)
 {
-	CachedData = FrameData;
-	CachedServerFPS = 0.0f;
-	CachedPingMS = 0.0f;
-	CachedPacketLossIncomingPercent = 0.0f;
-	CachedPacketLossOutgoingPercent = 0.0f;
-	CachedPacketRateIncoming = 0.0f;
-	CachedPacketRateOutgoing = 0.0f;
-	CachedPacketSizeIncoming = 0.0f;
-	CachedPacketSizeOutgoing = 0.0f;
+	// Record stats about the frame data
+	{
+		RecordStat(
+			ELyraDisplayablePerformanceStat::ClientFPS,
+			(FrameData.TrueDeltaSeconds != 0.0) ?
+			1.0 / FrameData.TrueDeltaSeconds :
+			0.0);
+
+		RecordStat(ELyraDisplayablePerformanceStat::IdleTime, FrameData.IdleSeconds);
+		RecordStat(ELyraDisplayablePerformanceStat::FrameTime, FrameData.TrueDeltaSeconds);
+		RecordStat(ELyraDisplayablePerformanceStat::FrameTime_GameThread, FrameData.GameThreadTimeSeconds);
+		RecordStat(ELyraDisplayablePerformanceStat::FrameTime_RenderThread, FrameData.RenderThreadTimeSeconds);
+		RecordStat(ELyraDisplayablePerformanceStat::FrameTime_RHIThread, FrameData.RHIThreadTimeSeconds);
+		RecordStat(ELyraDisplayablePerformanceStat::FrameTime_GPU, FrameData.GPUTimeSeconds);	
+	}
 
 	if (UWorld* World = MySubsystem->GetGameInstance()->GetWorld())
 	{
+		// Record some networking related stats
 		if (const ALyraGameState* GameState = World->GetGameState<ALyraGameState>())
 		{
-			CachedServerFPS = GameState->GetServerFPS();
+			RecordStat(ELyraDisplayablePerformanceStat::ServerFPS, GameState->GetServerFPS());
 		}
 
 		if (APlayerController* LocalPC = GEngine->GetFirstLocalPlayerController(World))
 		{
 			if (APlayerState* PS = LocalPC->GetPlayerState<APlayerState>())
 			{
-				CachedPingMS = PS->GetPingInMilliseconds();
+				RecordStat(ELyraDisplayablePerformanceStat::Ping, PS->GetPingInMilliseconds());
 			}
 
 			if (UNetConnection* NetConnection = LocalPC->GetNetConnection())
 			{
 				const UNetConnection::FNetConnectionPacketLoss& InLoss = NetConnection->GetInLossPercentage();
-				CachedPacketLossIncomingPercent = InLoss.GetAvgLossPercentage();
+				RecordStat(ELyraDisplayablePerformanceStat::PacketLoss_Incoming, InLoss.GetAvgLossPercentage());
+				
 				const UNetConnection::FNetConnectionPacketLoss& OutLoss = NetConnection->GetOutLossPercentage();
-				CachedPacketLossOutgoingPercent = OutLoss.GetAvgLossPercentage();
+				RecordStat(ELyraDisplayablePerformanceStat::PacketLoss_Outgoing, OutLoss.GetAvgLossPercentage());
+				
+				RecordStat(ELyraDisplayablePerformanceStat::PacketRate_Incoming, NetConnection->InPacketsPerSecond);
+				RecordStat(ELyraDisplayablePerformanceStat::PacketRate_Outgoing, NetConnection->OutPacketsPerSecond);
 
-				CachedPacketRateIncoming = NetConnection->InPacketsPerSecond;
-				CachedPacketRateOutgoing = NetConnection->OutPacketsPerSecond;
-
-				CachedPacketSizeIncoming = (NetConnection->InPacketsPerSecond != 0) ? (NetConnection->InBytesPerSecond / (float)NetConnection->InPacketsPerSecond) : 0.0f;
-				CachedPacketSizeOutgoing = (NetConnection->OutPacketsPerSecond != 0) ? (NetConnection->OutBytesPerSecond / (float)NetConnection->OutPacketsPerSecond) : 0.0f;
+				RecordStat(ELyraDisplayablePerformanceStat::PacketSize_Incoming, (NetConnection->InPacketsPerSecond != 0) ? (NetConnection->InBytesPerSecond / (float)NetConnection->InPacketsPerSecond) : 0.0f);
+				RecordStat(ELyraDisplayablePerformanceStat::PacketSize_Outgoing, (NetConnection->OutPacketsPerSecond != 0) ? (NetConnection->OutBytesPerSecond / (float)NetConnection->OutPacketsPerSecond) : 0.0f);
 			}
-
-			// Cache the latency data if any are enabled
+			
+			// Finally, record some input latency related stats if they are enabled
 			TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
 			for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
 			{
@@ -71,9 +79,10 @@ void FLyraPerformanceStatCache::ProcessFrame(const FFrameData& FrameData)
 					const float TotalLatencyMs = LatencyMarkerModule->GetTotalLatencyInMs();
 					if (TotalLatencyMs > 0.0f)
 					{
-						CachedTotalLatencyMS = TotalLatencyMs;
-						CachedGameLatencyInMs = LatencyMarkerModule->GetGameLatencyInMs();
-						CachedRenderLatencyInMs = LatencyMarkerModule->GetRenderLatencyInMs();
+						// Record some stats about the latency of the game
+						RecordStat(ELyraDisplayablePerformanceStat::Latency_Total, TotalLatencyMs);
+						RecordStat(ELyraDisplayablePerformanceStat::Latency_Game, LatencyMarkerModule->GetGameLatencyInMs());
+						RecordStat(ELyraDisplayablePerformanceStat::Latency_Render, LatencyMarkerModule->GetRenderLatencyInMs());
 
 						// Some more fine grain latency numbers can be found on the marker module if desired
 						//LatencyMarkerModule->GetRenderLatencyInMs()));
@@ -92,50 +101,28 @@ void FLyraPerformanceStatCache::StopCharting()
 {
 }
 
+void FLyraPerformanceStatCache::RecordStat(const ELyraDisplayablePerformanceStat Stat, const double Value)
+{
+	PerfStateCache.FindOrAdd(Stat).RecordSample(Value);
+}
+
 double FLyraPerformanceStatCache::GetCachedStat(ELyraDisplayablePerformanceStat Stat) const
 {
 	static_assert((int32)ELyraDisplayablePerformanceStat::Count == 18, "Need to update this function to deal with new performance stats");
-	switch (Stat)
+
+	if (const FSampledStatCache* Cache = GetCachedStatData(Stat))
 	{
-	case ELyraDisplayablePerformanceStat::ClientFPS:
-		return (CachedData.TrueDeltaSeconds != 0.0) ? (1.0 / CachedData.TrueDeltaSeconds) : 0.0;
-	case ELyraDisplayablePerformanceStat::ServerFPS:
-		return CachedServerFPS;
-	case ELyraDisplayablePerformanceStat::IdleTime:
-		return CachedData.IdleSeconds;
-	case ELyraDisplayablePerformanceStat::FrameTime:
-		return CachedData.TrueDeltaSeconds;
-	case ELyraDisplayablePerformanceStat::FrameTime_GameThread:
-		return CachedData.GameThreadTimeSeconds;
-	case ELyraDisplayablePerformanceStat::FrameTime_RenderThread:
-		return CachedData.RenderThreadTimeSeconds;
-	case ELyraDisplayablePerformanceStat::FrameTime_RHIThread:
-		return CachedData.RHIThreadTimeSeconds;
-	case ELyraDisplayablePerformanceStat::FrameTime_GPU:
-		return CachedData.GPUTimeSeconds;
-	case ELyraDisplayablePerformanceStat::Ping:
-		return CachedPingMS;
-	case ELyraDisplayablePerformanceStat::PacketLoss_Incoming:
-		return CachedPacketLossIncomingPercent;
-	case ELyraDisplayablePerformanceStat::PacketLoss_Outgoing:
-		return CachedPacketLossOutgoingPercent;
-	case ELyraDisplayablePerformanceStat::PacketRate_Incoming:
-		return CachedPacketRateIncoming;
-	case ELyraDisplayablePerformanceStat::PacketRate_Outgoing:
-		return CachedPacketRateOutgoing;
-	case ELyraDisplayablePerformanceStat::PacketSize_Incoming:
-		return CachedPacketSizeIncoming;
-	case ELyraDisplayablePerformanceStat::PacketSize_Outgoing:
-		return CachedPacketSizeOutgoing;
-	case ELyraDisplayablePerformanceStat::Latency_Total:
-		return CachedTotalLatencyMS;
-	case ELyraDisplayablePerformanceStat::Latency_Game:
-		return CachedGameLatencyInMs;
-	case ELyraDisplayablePerformanceStat::Latency_Render:
-		return CachedRenderLatencyInMs;
+		return Cache->GetLastCachedStat();
 	}
 
-	return 0.0f;
+	return 0.0;
+}
+
+const FSampledStatCache* FLyraPerformanceStatCache::GetCachedStatData(const ELyraDisplayablePerformanceStat Stat) const
+{
+	static_assert((int32)ELyraDisplayablePerformanceStat::Count == 18, "Need to update this function to deal with new performance stats");
+	
+	return PerfStateCache.Find(Stat);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -156,5 +143,10 @@ void ULyraPerformanceStatSubsystem::Deinitialize()
 double ULyraPerformanceStatSubsystem::GetCachedStat(ELyraDisplayablePerformanceStat Stat) const
 {
 	return Tracker->GetCachedStat(Stat);
+}
+
+const FSampledStatCache* ULyraPerformanceStatSubsystem::GetCachedStatData(const ELyraDisplayablePerformanceStat Stat) const
+{
+	return Tracker->GetCachedStatData(Stat);
 }
 
