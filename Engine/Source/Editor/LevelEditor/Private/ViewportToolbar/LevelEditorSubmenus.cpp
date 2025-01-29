@@ -520,6 +520,135 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 	return ActorSnapping;
 }
 
+void AddPilotSubmenu(UToolMenu* InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	ULevelViewportContext* LevelViewportContext = InMenu->FindContext<ULevelViewportContext>();
+	if (!LevelViewportContext)
+	{
+		return;
+	}
+
+	TWeakPtr<::SLevelViewport> LevelViewportWeak = LevelViewportContext->LevelViewport;
+
+	FToolMenuInsert InsertPosition("LevelViewportCameraType_Ortho", EToolMenuInsertType::After);
+
+	FToolMenuSection& PostOrthoSection = InMenu->FindOrAddSection("CameraSubmenuPostOrtho", FText(), InsertPosition);
+	PostOrthoSection.AddSeparator("CameraSubmenuSeparator");
+
+	PostOrthoSection.AddSubMenu(
+		"PilotingSubmenu",
+		LOCTEXT("PilotingSubmenu", "Pilot"),
+		LOCTEXT("PilotingSubmenu_ToolTip", "Piloting cameras and actors"),
+		FNewToolMenuDelegate::CreateLambda(
+			[LevelViewportWeak](UToolMenu* InMenu)
+			{
+				FToolMenuSection& PilotSection = InMenu->FindOrAddSection("Pilot");
+
+				PilotSection.AddMenuEntry(FLevelViewportCommands::Get().SelectPilotedActor);
+
+				bool bShowPilotSelectedActorEntry = false;
+
+				AActor* SelectedActor = nullptr;
+				if (TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportWeak.Pin())
+				{
+					TArray<AActor*> SelectedActors;
+					GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+
+					if (!SelectedActors.IsEmpty() && !LevelViewport->IsSelectedActorLocked())
+					{
+						SelectedActor = SelectedActors[0];
+						const FLevelEditorViewportClient& ViewportClient = LevelViewport->GetLevelViewportClient();
+
+						bShowPilotSelectedActorEntry = SelectedActor && ViewportClient.IsPerspective()
+													&& !ViewportClient.IsLockedToCinematic();
+					}
+				}
+
+				if (bShowPilotSelectedActorEntry)
+				{
+					// Pilot Selected Actor Entry
+					PilotSection.AddMenuEntry(
+						FLevelViewportCommands::Get().PilotSelectedActor,
+						FText::Format(LOCTEXT("PilotActor", "Pilot '{0}'"), FText::FromString(SelectedActor->GetActorLabel()))
+					);
+				}
+
+				// Stop Piloting Entry
+				PilotSection.AddEntry(UE::LevelEditor::Private::CreateEjectActorPilotEntry());
+
+				// Exact Camera View Entry
+				{
+					FToolMenuEntry& ToggleCameraView =
+						PilotSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleActorPilotCameraView);
+					ToggleCameraView.Label = LOCTEXT("ToggleCameraViewLabel", "Exact Camera View");
+					ToggleCameraView.SetShowInToolbarTopLevel(
+						TAttribute<bool>::CreateLambda(
+							[LevelViewportWeak]()
+							{
+								if (TSharedPtr<::SLevelViewport> EditorViewport = LevelViewportWeak.Pin())
+								{
+									return EditorViewport->IsAnyActorLocked();
+								}
+								return false;
+							}
+						)
+					);
+				}
+			}
+		),
+		false,
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelViewport.PilotSelectedActor")
+	);
+}
+
+void AddCameraMovementSubmenu(UToolMenu* InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	FToolMenuInsert InsertPosition("PilotingSubmenu", EToolMenuInsertType::After);
+
+	FToolMenuSection& PostOrthoSection = InMenu->FindOrAddSection("CameraSubmenuPostOrtho", FText(), InsertPosition);
+	PostOrthoSection.AddSeparator("CameraSubmenuSeparator");
+	PostOrthoSection.AddSubMenu(
+		"CameraMovementSubmenu",
+		LOCTEXT("CameraMovementSubmenu", "Camera Movement"),
+		LOCTEXT("CameraMovementSubmenu_ToolTip", "Camera movement options"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InMenu)
+			{
+				FToolMenuSection& CameraMovementSection =
+					InMenu->FindOrAddSection("CameraMovement", LOCTEXT("CameraMovementLabel", "Camera Movement"));
+
+				CameraMovementSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
+
+				// Frame Selection
+				{
+					FToolMenuEntry FocusViewportToSelection =
+						FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
+					FocusViewportToSelection.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+					FocusViewportToSelection.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
+					CameraMovementSection.AddEntry(FocusViewportToSelection);
+				}
+
+				// Move Camera/Object
+				{
+					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
+					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
+				}
+			}
+		),
+		false,
+		FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CameraComponent"))
+	);
+}
 
 } // namespace UE::LevelEditor::Private
 
@@ -2447,67 +2576,14 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					AddCameraActorSelectSection(InDynamicMenu);
 				}
 
-				// Pilot Section
+				// Post Ortho Viewport
+				// A section of entries shown right after orthographic view selection
 				{
-					FToolMenuSection& PilotSection = InDynamicMenu->FindOrAddSection("Pilot");
-
-					PilotSection.InsertPosition =
-						FToolMenuInsert("LevelViewportCameraType_Ortho", EToolMenuInsertType::After);
-					PilotSection.AddSeparator("PilotSectionSeparator");
-
-					PilotSection.AddMenuEntry(FLevelViewportCommands::Get().SelectPilotedActor);
-
-					bool bShowPilotSelectedActorEntry = false;
-
-					AActor* SelectedActor = nullptr;
-					if (TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportWeak.Pin())
-					{
-						TArray<AActor*> SelectedActors;
-						GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
-
-						if (!SelectedActors.IsEmpty() && !LevelViewport->IsSelectedActorLocked())
-						{
-							SelectedActor = SelectedActors[0];
-							const FLevelEditorViewportClient& ViewportClient = LevelViewport->GetLevelViewportClient();
-
-							bShowPilotSelectedActorEntry = SelectedActor && ViewportClient.IsPerspective()
-														&& !ViewportClient.IsLockedToCinematic();
-						}
-					}
-
-					if (bShowPilotSelectedActorEntry)
-					{
-						// Pilot Selected Actor Entry
-						PilotSection.AddMenuEntry(
-							FLevelViewportCommands::Get().PilotSelectedActor,
-							FText::Format(
-								LOCTEXT("PilotActor", "Pilot '{0}'"), FText::FromString(SelectedActor->GetActorLabel())
-							)
-						);
-					}
-
-					// Stop Piloting Entry
-					PilotSection.AddEntry(UE::LevelEditor::Private::CreateEjectActorPilotEntry());
-
-					// Exact Camera View Entry
-					{
-						FToolMenuEntry& ToggleCameraView =
-							PilotSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleActorPilotCameraView);
-						ToggleCameraView.Label = LOCTEXT("ToggleCameraViewLabel", "Exact Camera View");
-						ToggleCameraView.SetShowInToolbarTopLevel(TAttribute<bool>::CreateLambda(
-							[LevelViewportWeak]()
-							{
-								if (TSharedPtr<::SLevelViewport> EditorViewport = LevelViewportWeak.Pin())
-								{
-									return EditorViewport->IsAnyActorLocked();
-								}
-								return false;
-							}
-						));
-					}
-
-					UE::UnrealEd::GenerateViewportTypeMenu(InDynamicMenu);
+					UE::LevelEditor::Private::AddPilotSubmenu(InDynamicMenu);
+					UE::LevelEditor::Private::AddCameraMovementSubmenu(InDynamicMenu);
 				}
+
+				UE::UnrealEd::GenerateViewportTypeMenu(InDynamicMenu);
 
 				// Create Section
 				{
@@ -2541,33 +2617,6 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 						false,
 						FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.SubMenu.Bookmarks")
 					);
-				}
-
-				// Positioning Section
-				{
-					FToolMenuSection& PositioningSection =
-						InDynamicMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
-
-					PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
-
-					PositioningSection.AddSeparator("PositioningSeparator_1");
-
-					// Frame Selection
-					{
-						FToolMenuEntry FocusViewportToSelection =
-							FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
-						FocusViewportToSelection.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-						FocusViewportToSelection.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
-						PositioningSection.AddEntry(FocusViewportToSelection);
-					}
-
-					PositioningSection.AddSeparator("PositioningSeparator_2");
-
-					// Move Camera/Object
-					{
-						PositioningSection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
-						PositioningSection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
-					}
 				}
 
 				// Options Section
