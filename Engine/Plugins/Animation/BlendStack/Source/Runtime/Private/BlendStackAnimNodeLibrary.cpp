@@ -34,6 +34,18 @@ float UBlendStackAnimNodeLibrary::GetCurrentBlendStackAnimAssetTime(const FAnimN
 	return 0.f;
 }
 
+bool UBlendStackAnimNodeLibrary::GetCurrentBlendStackAnimIsActive(const FAnimNodeReference& Node)
+{
+	if (FAnimNode_BlendStackInput* BlendStackInput = Node.GetAnimNodePtr<FAnimNode_BlendStackInput>())
+	{
+		if (BlendStackInput->Player && *BlendStackInput->Player)
+		{
+			return (*BlendStackInput->Player)->IsActive();
+		}
+	}
+	return false;
+}
+
 bool UBlendStackAnimNodeLibrary::GetCurrentBlendStackAnimAssetMirrored(const FAnimNodeReference& Node)
 {
 	if (FAnimNode_BlendStackInput* BlendStackInput = Node.GetAnimNodePtr<FAnimNode_BlendStackInput>())

@@ -38,6 +38,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
     static float GetCurrentBlendStackAnimAssetTime(const FAnimNodeReference& Node);
 
+	/** Get if current anim is active */
+	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
+	static bool GetCurrentBlendStackAnimIsActive(const FAnimNodeReference& Node);
+
 	/** Get if we are currently mirrored from a Blend Stack Input node */
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
 	static bool GetCurrentBlendStackAnimAssetMirrored(const FAnimNodeReference& Node);
