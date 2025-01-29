@@ -105,8 +105,7 @@
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
-#include "RayTracingDynamicGeometryCollection.h"
-#include "RayTracingSkinnedGeometry.h"
+#include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #endif
@@ -1622,8 +1621,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	GlobalDistanceFieldViewDistance(InWorld->GetWorldSettings()->GlobalDistanceFieldViewDistance)
 ,	DynamicIndirectShadowsSelfShadowingIntensity(FMath::Clamp(InWorld->GetWorldSettings()->DynamicIndirectShadowsSelfShadowingIntensity, 0.0f, 1.0f))
 #if RHI_RAYTRACING
-,	RayTracingDynamicGeometryCollection(nullptr)
-,	RayTracingSkinnedGeometryUpdateQueue(nullptr)
+,	RayTracingDynamicGeometryUpdateManager(nullptr)
 #endif
 ,	NumVisibleLights_GameThread(0)
 ,	NumEnabledSkylights_GameThread(0)
@@ -1678,8 +1676,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed())
 	{
-		RayTracingDynamicGeometryCollection = new FRayTracingDynamicGeometryCollection();
-		RayTracingSkinnedGeometryUpdateQueue = new FRayTracingSkinnedGeometryUpdateQueue();
+		RayTracingDynamicGeometryUpdateManager = new FRayTracingDynamicGeometryUpdateManager();
 	}
 #endif
 
@@ -1750,10 +1747,8 @@ FScene::~FScene()
 	ComputeSystemInterface::DestroyWorkers(this, ComputeTaskWorkers);
 
 #if RHI_RAYTRACING
-	delete RayTracingDynamicGeometryCollection;
-	RayTracingDynamicGeometryCollection = nullptr;
-	delete RayTracingSkinnedGeometryUpdateQueue;
-	RayTracingSkinnedGeometryUpdateQueue = nullptr;
+	delete RayTracingDynamicGeometryUpdateManager;
+	RayTracingDynamicGeometryUpdateManager = nullptr;
 #endif // RHI_RAYTRACING
 
 	delete SceneLightInfoUpdates;

@@ -24,7 +24,7 @@
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
-class FRayTracingSkinnedGeometryUpdateQueue;
+class IRayTracingDynamicGeometryUpdateManager;
 class FSkeletalMeshObjectGPUSkin;
 class FVertexOffsetBuffers;
 
@@ -388,7 +388,7 @@ public:
 	/** Geometry for ray tracing. */
 	FRayTracingGeometry RayTracingGeometry;	
 	FRWBuffer RayTracingDynamicVertexBuffer;
-	FRayTracingSkinnedGeometryUpdateQueue* RayTracingUpdateQueue;
+	IRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
 
 	virtual FRayTracingGeometry* GetRayTracingGeometry() { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
 	virtual const FRayTracingGeometry* GetRayTracingGeometry() const { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
@@ -513,7 +513,7 @@ protected:
 
 	static void UpdateRayTracingGeometry_Internal(
 		FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers,
-		FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject, FRayTracingSkinnedGeometryUpdateQueue* RayTracingUpdateQueue);
+		FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject, IRayTracingDynamicGeometryUpdateManager* RayTracingUpdateQueue);
 
 	/**
 	 * Vertex factories and their matrix arrays

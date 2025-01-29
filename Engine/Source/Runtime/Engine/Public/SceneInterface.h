@@ -695,7 +695,11 @@ public:
 	virtual void IncrementFrameNumber() {}
 
 	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) {}
+	virtual class IRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager() { return nullptr; }
+
+	UE_DEPRECATED(5.6, "FRayTracingDynamicGeometryCollection has been renamed IRayTracingDynamicGeometryUpdateManager, please use GetRayTracingDynamicGeometryUpdateManager instead.")
 	virtual class FRayTracingDynamicGeometryCollection* GetRayTracingDynamicGeometryCollection() { return nullptr; }
+	UE_DEPRECATED(5.6, "FRayTracingSkinnedGeometryUpdateQueue has been renamed IRayTracingDynamicGeometryUpdateManager, please use GetRayTracingDynamicGeometryUpdateManager instead.")
 	virtual class FRayTracingSkinnedGeometryUpdateQueue* GetRayTracingSkinnedGeometryUpdateQueue() { return nullptr; }
 
 	virtual bool RequestGPUSceneUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo, EPrimitiveDirtyState PrimitiveDirtyState) { return false; }

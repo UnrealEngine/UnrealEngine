@@ -45,8 +45,7 @@
 #include "RayTracing/RayTracingDecals.h"
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingInstanceMask.h"
-#include "RayTracingDynamicGeometryCollection.h"
-#include "RayTracingSkinnedGeometry.h"
+#include "RayTracingDynamicGeometryUpdateManager.h"
 #include "SceneTextureParameters.h"
 #include "ScreenSpaceDenoise.h"
 #include "ScreenSpaceRayTracing.h"
@@ -857,16 +856,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	const bool bRayTracingAsyncBuild = CVarRayTracingAsyncBuild.GetValueOnRenderThread() != 0 && GRHISupportsRayTracingAsyncBuildAccelerationStructure;
 	const ERDGPassFlags ComputePassFlags = bRayTracingAsyncBuild ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
-	// Make sure there are no pending skin cache builds and updates anymore:
-	// FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread could have enqueued build operations which might not have
-	// been processed by CommitRayTracingGeometryUpdates. 
-	// All pending builds should be done before adding them to the top level BVH.
-	if (FRayTracingSkinnedGeometryUpdateQueue* RayTracingSkinnedGeometryUpdateQueue = Scene->GetRayTracingSkinnedGeometryUpdateQueue())
-	{
-		RayTracingSkinnedGeometryUpdateQueue->Commit(GraphBuilder, ComputePassFlags);
-	}
 	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-
 	if (RayTracingScene.GeometriesToBuild.Num() > 0)
 	{
 		// Force update all the collected geometries (use stack allocator?)
@@ -892,8 +882,8 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	// Keep mask the same as what's already set (which will be the view mask) if TLAS updates should be masked to the view
 	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
 
-	Scene->GetRayTracingDynamicGeometryCollection()->AddDynamicGeometryUpdatePass(ReferenceView, GraphBuilder, ComputePassFlags, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
-
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = (FRayTracingDynamicGeometryUpdateManager*)Scene->GetRayTracingDynamicGeometryUpdateManager();
+	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(ReferenceView, GraphBuilder, ComputePassFlags, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");

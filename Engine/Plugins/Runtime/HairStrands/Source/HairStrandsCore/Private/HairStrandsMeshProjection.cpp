@@ -8,7 +8,6 @@
 #include "RHIStaticStates.h"
 #include "SceneView.h"
 #include "SkeletalRenderPublic.h"
-#include "RayTracingDynamicGeometryCollection.h"
 #include "RenderGraphUtils.h"
 #include "GroomResources.h"
 #include "SystemTextures.h"

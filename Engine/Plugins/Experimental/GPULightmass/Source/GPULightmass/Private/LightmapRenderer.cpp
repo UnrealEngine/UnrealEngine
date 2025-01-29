@@ -26,7 +26,7 @@
 #include "RayTracingGeometryManagerInterface.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "ScreenPass.h"
-#include "RayTracingDynamicGeometryCollection.h"
+#include "RayTracingDynamicGeometryUpdateManager.h"
 #include "ShaderCompiler.h"
 #include "RectLightTextureManager.h"
 #include "Engine/SubsurfaceProfile.h"
@@ -1039,7 +1039,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							Landscape.SectionRayTracingStates[SubSectionIdx]->Geometry.SetInitializer(GeometryInitializer);
 							Landscape.SectionRayTracingStates[SubSectionIdx]->Geometry.InitResource(GraphBuilder.RHICmdList);
 
-							FRayTracingDynamicGeometryCollection DynamicGeometryCollection;
+							FRayTracingDynamicGeometryUpdateManager DynamicGeometryUpdateManager;
 
 							TArray<FMeshBatch> MeshBatches = Landscape.GetMeshBatchesForGBufferRendering(0);
 
@@ -1078,7 +1078,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 								false
 							};
 
-							DynamicGeometryCollection.AddDynamicMeshBatchForGeometryUpdate(
+							DynamicGeometryUpdateManager.AddDynamicGeometryToUpdate(
 								RHICmdList,
 								Landscape.ComponentUObject->GetWorld()->Scene->GetRenderScene(),
 								ReferenceView.Get(),
@@ -1088,7 +1088,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							);
 
 							PRAGMA_DISABLE_DEPRECATION_WARNINGS
-							const uint32 BLASScratchSize = DynamicGeometryCollection.ComputeScratchBufferSize();
+							const uint32 BLASScratchSize = DynamicGeometryUpdateManager.ComputeScratchBufferSize();
 
 							const FRHIBufferCreateDesc CreateDesc =
 								FRHIBufferCreateDesc::CreateStructured(TEXT("RHILandscapeScratchBuffer"), BLASScratchSize, 0)
@@ -1098,7 +1098,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(CreateDesc);
 
 							RHICmdList.SetStaticUniformBuffers({ReferenceView->ViewUniformBuffer, SceneUniforms.GetBufferRHI(GraphBuilder)});
-							DynamicGeometryCollection.DispatchUpdates(RHICmdList, ScratchBuffer);
+							DynamicGeometryUpdateManager.DispatchUpdates(RHICmdList, ScratchBuffer);
 							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							// Landscape VF doesn't really use the vertex buffer in HitGroupSystemParameters

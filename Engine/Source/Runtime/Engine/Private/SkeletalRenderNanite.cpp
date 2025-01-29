@@ -6,7 +6,7 @@
 #include "RenderUtils.h"
 #include "SkeletalRender.h"
 #include "GPUSkinCache.h"
-#include "RayTracingSkinnedGeometry.h"
+#include "RayTracingDynamicGeometryUpdateManagerInterface.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "ShaderParameterUtils.h"
 #include "SceneInterface.h"
@@ -263,7 +263,7 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 	}
 
 
-	RayTracingUpdateQueue = InMeshDesc.GetScene()->GetRayTracingSkinnedGeometryUpdateQueue();
+	RayTracingDynamicGeometryUpdateManager = InMeshDesc.GetScene()->GetRayTracingDynamicGeometryUpdateManager();
 #endif
 
 	for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
@@ -330,14 +330,14 @@ void FSkeletalMeshObjectNanite::ReleaseResources()
 		}
 	);
 
-	if (RayTracingUpdateQueue != nullptr)
+	if (RayTracingDynamicGeometryUpdateManager != nullptr)
 	{
 		ENQUEUE_RENDER_COMMAND(ReleaseRayTracingDynamicVertexBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-			[RayTracingUpdateQueue = RayTracingUpdateQueue, RayTracingGeometryPtr = &RayTracingGeometry](FRHICommandList& RHICmdList) mutable
+			[RayTracingDynamicGeometryUpdateManager = RayTracingDynamicGeometryUpdateManager, RayTracingGeometryPtr = &RayTracingGeometry](FRHICommandList& RHICmdList) mutable
 			{
-				if (RayTracingUpdateQueue != nullptr)
+				if (RayTracingDynamicGeometryUpdateManager != nullptr)
 				{
-					RayTracingUpdateQueue->Remove(RayTracingGeometryPtr);
+					RayTracingDynamicGeometryUpdateManager->RemoveGeometryToUpdate(RayTracingGeometryPtr);
 				}
 			});
 	}
@@ -662,7 +662,7 @@ void FSkeletalMeshObjectNanite::UpdateRayTracingGeometry(FRHICommandListBase& RH
 	// TODO: Support WPO
 	const bool bAnySegmentUsesWorldPositionOffset = false;
 
-	FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(LODModel, LODIndex, VertexBuffers, RayTracingGeometry, bAnySegmentUsesWorldPositionOffset, this, RayTracingUpdateQueue);
+	FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(LODModel, LODIndex, VertexBuffers, RayTracingGeometry, bAnySegmentUsesWorldPositionOffset, this, RayTracingDynamicGeometryUpdateManager);
 }
 
 void FSkeletalMeshObjectNanite::QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList)
@@ -682,7 +682,7 @@ void FSkeletalMeshObjectNanite::QueuePendingRayTracingGeometryUpdate(FRHICommand
 
 		if (bRayTracingGeometryRequiresUpdate)
 		{
-			RayTracingUpdateQueue->Add(&RayTracingGeometry, RHICalcRayTracingGeometrySize(RayTracingGeometry.Initializer));
+			RayTracingDynamicGeometryUpdateManager->AddGeometryToUpdate(&RayTracingGeometry);
 			bRayTracingGeometryRequiresUpdate = false;
 		}
 	}

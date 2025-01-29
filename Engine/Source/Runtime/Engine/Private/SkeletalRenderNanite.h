@@ -19,7 +19,7 @@
 
 class FPrimitiveDrawInterface;
 class UMorphTarget;
-class FRayTracingSkinnedGeometryUpdateQueue;
+class IRayTracingDynamicGeometryUpdateManager;
 class FSkeletalMeshObjectNanite;
 
 /** 
@@ -140,7 +140,7 @@ public:
 
 #if RHI_RAYTRACING	
 	FRayTracingGeometry RayTracingGeometry;
-	FRayTracingSkinnedGeometryUpdateQueue* RayTracingUpdateQueue = nullptr;
+	IRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager = nullptr;
 
 	virtual void UpdateRayTracingGeometry(FRHICommandListBase& RHICmdList, FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers) override;
 

@@ -10,7 +10,7 @@
 #include "RenderUtils.h"
 #include "SkeletalRender.h"
 #include "GPUSkinCache.h"
-#include "RayTracingSkinnedGeometry.h"
+#include "RayTracingDynamicGeometryUpdateManagerInterface.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "ShaderParameterUtils.h"
 #include "SceneInterface.h"
@@ -342,7 +342,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 	InitResources(InMeshDesc);
 
 #if RHI_RAYTRACING
-	RayTracingUpdateQueue = InMeshDesc.GetScene()->GetRayTracingSkinnedGeometryUpdateQueue();
+	RayTracingDynamicGeometryUpdateManager = InMeshDesc.GetScene()->GetRayTracingDynamicGeometryUpdateManager();
 #endif
 }
 
@@ -436,14 +436,14 @@ void FSkeletalMeshObjectGPUSkin::ReleaseResources()
 	}
 
 	// Only enqueue when initialized
-	if (RayTracingUpdateQueue != nullptr || RayTracingDynamicVertexBuffer.NumBytes > 0)
+	if (RayTracingDynamicGeometryUpdateManager != nullptr || RayTracingDynamicVertexBuffer.NumBytes > 0)
 	{
 		ENQUEUE_RENDER_COMMAND(ReleaseRayTracingDynamicVertexBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-			[RayTracingUpdateQueue = RayTracingUpdateQueue, RayTracingGeometryPtr = &RayTracingGeometry, &RayTracingDynamicVertexBuffer = RayTracingDynamicVertexBuffer](FRHICommandList& RHICmdList) mutable
+			[RayTracingDynamicGeometryUpdateManager = RayTracingDynamicGeometryUpdateManager, RayTracingGeometryPtr = &RayTracingGeometry, &RayTracingDynamicVertexBuffer = RayTracingDynamicVertexBuffer](FRHICommandList& RHICmdList) mutable
 			{
-				if (RayTracingUpdateQueue != nullptr)
+				if (RayTracingDynamicGeometryUpdateManager != nullptr)
 				{
-					RayTracingUpdateQueue->Remove(RayTracingGeometryPtr);
+					RayTracingDynamicGeometryUpdateManager->RemoveGeometryToUpdate(RayTracingGeometryPtr);
 				}
 				if (RayTracingDynamicVertexBuffer.NumBytes > 0)
 				{
@@ -862,7 +862,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(
 
 void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 	FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers,
-	FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject, FRayTracingSkinnedGeometryUpdateQueue* RayTracingUpdateQueue)
+	FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject, IRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager)
 {
 	if (IsRayTracingEnabled() && MeshObject->bSupportRayTracing)
 	{
@@ -886,13 +886,10 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 
 		if (bRequireRecreatingRayTracingGeometry)
 		{
-			uint32 MemoryEstimation = 0;
 
 			FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
-			MemoryEstimation += IndexBufferRHI->GetSize();
 			uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
-			MemoryEstimation += LODModel.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI->GetSize();
-
+			
 			//#dxr_todo: do we need support for separate sections in FRayTracingGeometryData?
 			uint32 TotalNumTriangles = 0;
 			uint32 TotalNumVertices = 0;
@@ -949,10 +946,9 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 			{
 				// RayTracingGeometry.ReleaseRHI() releases the old RT geometry, however due to the deferred deletion nature of RHI resources
 				// they will not be released until the end of the frame. We may get OOM in the middle of batched updates if not flushing.
-				// We pass MemoryEstimation, based on vertex & index buffer size, to the update queue so that it can schedule flushes if necessary.
 
 				// Release the old data (make sure it's not pending build anymore either)
-				RayTracingUpdateQueue->Remove(&RayTracingGeometry, MemoryEstimation);
+				RayTracingDynamicGeometryUpdateManager->RemoveGeometryToUpdate(&RayTracingGeometry);
 				RayTracingGeometry.GetRHI()->DisableLifetimeExtension();
 				RayTracingGeometry.ReleaseRHI();
 			}
@@ -993,7 +989,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry(FRHICommandListBase& R
 {
 	const bool bAnySegmentUsesWorldPositionOffset = DynamicData != nullptr ? DynamicData->bAnySegmentUsesWorldPositionOffset : false;
 
-	UpdateRayTracingGeometry_Internal(LODModel, LODIndex, VertexBuffers, RayTracingGeometry, bAnySegmentUsesWorldPositionOffset, this, RayTracingUpdateQueue);
+	UpdateRayTracingGeometry_Internal(LODModel, LODIndex, VertexBuffers, RayTracingGeometry, bAnySegmentUsesWorldPositionOffset, this, RayTracingDynamicGeometryUpdateManager);
 }
 
 void FSkeletalMeshObjectGPUSkin::QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList)
@@ -1012,7 +1008,7 @@ void FSkeletalMeshObjectGPUSkin::QueuePendingRayTracingGeometryUpdate(FRHIComman
 
 		if (bRayTracingGeometryRequiresUpdate)
 		{
-			RayTracingUpdateQueue->Add(&RayTracingGeometry, RHICalcRayTracingGeometrySize(RayTracingGeometry.Initializer));
+			RayTracingDynamicGeometryUpdateManager->AddGeometryToUpdate(&RayTracingGeometry);
 			bRayTracingGeometryRequiresUpdate = false;
 		}
 	}

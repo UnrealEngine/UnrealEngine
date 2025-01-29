@@ -2770,14 +2770,6 @@ public:
 };
 
 #if RHI_RAYTRACING
-struct FMeshComputeDispatchCommand
-{
-	FMeshDrawShaderBindings ShaderBindings;
-	TShaderRef<class FRayTracingDynamicGeometryConverterCS> MaterialShader;
-
-	uint32 NumMaxVertices;
-	FRWBuffer* TargetBuffer;
-};
 
 enum class ERayTracingType : uint8;
 
@@ -3315,8 +3307,7 @@ public:
 #endif //WITH_EDITOR
 
 #if RHI_RAYTRACING
-	class FRayTracingDynamicGeometryCollection* RayTracingDynamicGeometryCollection;
-	class FRayTracingSkinnedGeometryUpdateQueue* RayTracingSkinnedGeometryUpdateQueue;
+	class IRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
 #endif
 
 	/** Collection of scene render extensions. */
@@ -3611,13 +3602,9 @@ public:
 
 #if RHI_RAYTRACING
 	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) override;
-	virtual FRayTracingDynamicGeometryCollection* GetRayTracingDynamicGeometryCollection() override
+	virtual IRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager() override
 	{
-		return RayTracingDynamicGeometryCollection;
-	}
-	virtual FRayTracingSkinnedGeometryUpdateQueue* GetRayTracingSkinnedGeometryUpdateQueue() override
-	{
-		return RayTracingSkinnedGeometryUpdateQueue;
+		return RayTracingDynamicGeometryUpdateManager;
 	}
 #endif
 

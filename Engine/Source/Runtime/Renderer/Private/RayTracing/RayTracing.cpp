@@ -4,7 +4,7 @@
 
 #if RHI_RAYTRACING
 
-#include "RayTracingDynamicGeometryCollection.h"
+#include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RayTracingInstanceMask.h"
 #include "RayTracingInstanceCulling.h"
 #include "RayTracingMaterialHitShaders.h"
@@ -623,6 +623,8 @@ namespace RayTracing
 
 		// TODO: Could process RayTracingGeometriesToUpdate in parallel thread after merging multiple tasks
 
+		FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = (FRayTracingDynamicGeometryUpdateManager*)Scene.GetRayTracingDynamicGeometryUpdateManager();
+
 		// Can't use RayTracingGeometriesToUpdate directly because need SceneProxy and PersistentPrimitiveIndex
 		// TODO: Move those parameters into FRayTracingDynamicGeometryUpdateParams
 		for (const FDynamicRayTracingPrimitive& DynamicRayTracingPrimitive : DynamicRayTracingPrimitives)
@@ -632,8 +634,8 @@ namespace RayTracing
 			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = SceneInfo->GetPersistentIndex();
 
 			for (int32 Index = DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetLowerBoundValue(); Index < DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetUpperBoundValue(); ++Index)
-			{
-				Scene.GetRayTracingDynamicGeometryCollection()->AddDynamicMeshBatchForGeometryUpdate(
+			{				
+				DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
 					*RHICmdList,
 					&Scene,
 					&View,
@@ -1774,7 +1776,8 @@ namespace RayTracing
 
 		INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, TaskData.StaticPrimitives.Num() + TaskData.CachedStaticPrimitives.Num() + TaskData.DynamicPrimitivesIndices.Num());
 
-		const int64 SharedBufferGenerationID = Scene.GetRayTracingDynamicGeometryCollection()->BeginUpdate();
+		FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = (FRayTracingDynamicGeometryUpdateManager*)Scene.GetRayTracingDynamicGeometryUpdateManager();
+		const int64 SharedBufferGenerationID = DynamicGeometryUpdateManager->BeginUpdate();
 
 		TaskData.GatherDynamicRayTracingInstancesTask.Wait();
 		TaskData.DynamicRayTracingInstancesContext.GatherDynamicRayTracingInstances_RenderThread();
