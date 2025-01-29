@@ -65,6 +65,9 @@ public:
 			~FScopedLogScope();
 	void	SetActive();
 	bool	bActive = false;
+
+private:
+	void    Deinit();
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -74,6 +77,9 @@ public:
 			~FScopedStampedLogScope();
 	void	SetActive();
 	bool	bActive = false;
+
+private:
+	void    Deinit();
 };
 
 } // namespace Private

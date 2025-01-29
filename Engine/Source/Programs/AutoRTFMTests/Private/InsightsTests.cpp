@@ -28,7 +28,15 @@ private:
 	const bool bWasEnabled;
 };
 
-UE_TRACE_EVENT_BEGIN(Cpu, SomeTraceEvent, NoSync)
+UE_TRACE_EVENT_BEGIN(Cpu, SomeTraceEvent)
+	UE_TRACE_EVENT_FIELD(int32, Foo)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, SomeNoSyncTraceEvent, NoSync)
+	UE_TRACE_EVENT_FIELD(int32, Foo)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, SomeImportantTraceEvent, NoSync | Important)
 	UE_TRACE_EVENT_FIELD(int32, Foo)
 UE_TRACE_EVENT_END()
 
@@ -479,11 +487,53 @@ TEST_CASE("Insights")
 	}
 	
 #if CPUPROFILERTRACE_ENABLED
+	// Some number over 10000 to force allocations.
+	constexpr unsigned Iterations = 16384;
 	SECTION("UE_TRACE_LOG_SCOPED_T")
 	{
-		AutoRTFM::Testing::Commit([&]
+		AutoRTFM::Testing::Abort([&]
 		{
 			UE_TRACE_LOG_SCOPED_T(Cpu, SomeTraceEvent, CpuChannel) << SomeTraceEvent.Foo(42);
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (int Index = 0; Index < Iterations; Index++)
+			{
+				UE_TRACE_LOG_SCOPED_T(Cpu, SomeTraceEvent, CpuChannel) << SomeTraceEvent.Foo(42);
+			}
+		});
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			UE_TRACE_LOG_SCOPED_T(Cpu, SomeNoSyncTraceEvent, CpuChannel) << SomeNoSyncTraceEvent.Foo(42);
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (int Index = 0; Index < Iterations; Index++)
+			{
+				UE_TRACE_LOG_SCOPED_T(Cpu, SomeNoSyncTraceEvent, CpuChannel) << SomeNoSyncTraceEvent.Foo(42);
+			}
+		});
+	}
+
+	SECTION("UE_TRACE_LOG")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			UE_TRACE_LOG(Cpu, SomeImportantTraceEvent, CpuChannel) << SomeImportantTraceEvent.Foo(42);
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (int Index = 0; Index < Iterations; Index++)
+			{
+				UE_TRACE_LOG(Cpu, SomeImportantTraceEvent, CpuChannel) << SomeImportantTraceEvent.Foo(42);
+			}
 		});
 	}
 #endif
