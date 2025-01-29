@@ -536,6 +536,7 @@ private:
 	// Used by the world-space to simulation-space motion transfer system in Component- or Bone-Space sims
 	FTransform PreviousSimulationSpaceTransform;
 	FTransform PreviousPreviousSimulationSpaceTransform;
+	float PreviousDt;
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FName OwningAssetPackageName;

@@ -241,6 +241,7 @@ FAnimNode_RigidBody::FAnimNode_RigidBody()
 	, PreviousComponentLinearVelocity(0.0f)
 	, PreviousSimulationSpaceTransform()
 	, PreviousPreviousSimulationSpaceTransform()
+	, PreviousDt(1.0f/30.0f)
 {
 }
 
@@ -384,6 +385,7 @@ void FAnimNode_RigidBody::InitSimulationSpace(
 	FTransform SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, ComponentToWorld, BoneToComponent);
 	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
 	PreviousPreviousSimulationSpaceTransform = SimulationSpaceTransform;
+	PreviousDt = 1.0f / 30.0f;
 }
 
 void FAnimNode_RigidBody::CalculateSimulationSpaceMotion(
@@ -417,12 +419,12 @@ void FAnimNode_RigidBody::CalculateSimulationSpaceMotion(
 	}
 
 	// World-space component linear velocity and acceleration
-	FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousPreviousSimulationSpaceTransform.GetTranslation(), PreviousSimulationSpaceTransform.GetTranslation(), Dt);
+	FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousPreviousSimulationSpaceTransform.GetTranslation(), PreviousSimulationSpaceTransform.GetTranslation(), PreviousDt);
 	SpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousSimulationSpaceTransform.GetTranslation(), SimulationSpaceTransform.GetTranslation(), Dt);
 	SpaceLinearAcc = (SpaceLinearVel - PrevSpaceLinearVel) / Dt;
 
 	// World-space component angular velocity and acceleration
-	FVector PrevSpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousPreviousSimulationSpaceTransform.GetRotation(), PreviousSimulationSpaceTransform.GetRotation(), Dt);
+	FVector PrevSpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousPreviousSimulationSpaceTransform.GetRotation(), PreviousSimulationSpaceTransform.GetRotation(), PreviousDt);
 	SpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousSimulationSpaceTransform.GetRotation(), SimulationSpaceTransform.GetRotation(), Dt);
 	SpaceAngularAcc = (SpaceAngularVel - PrevSpaceAngularVel) / Dt;
 
@@ -450,6 +452,7 @@ void FAnimNode_RigidBody::CalculateSimulationSpaceMotion(
 
 	PreviousPreviousSimulationSpaceTransform = PreviousSimulationSpaceTransform;
 	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
+	PreviousDt = Dt;
 }
 
 
