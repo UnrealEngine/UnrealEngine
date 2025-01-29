@@ -7,6 +7,7 @@
 #include "Elements/Common/TypedElementHandles.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementUITypes.h"
+#include "TedsQueryStackInterfaces.h"
 #include "UObject/NameTypes.h"
 
 class IEditorDataStorageCompatibilityProvider;
@@ -16,8 +17,7 @@ class IEditorDataStorageProvider;
 namespace UE::Editor::DataStorage
 {
 	class FTedsTableViewerColumn;
-	class IQueryStackNode_Row;
-
+	
 	// Typedef for an item in the table viewer
 	using TableViewerItemPtr = FTedsRowHandle;
 
@@ -30,7 +30,7 @@ namespace UE::Editor::DataStorage
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsItemVisible, TableViewerItemPtr);
 		DECLARE_MULTICAST_DELEGATE(FOnModelChanged);
 
-		TEDSTABLEVIEWER_API FTedsTableViewerModel(const TSharedPtr<IQueryStackNode_Row>& RowQueryStack, const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
+		TEDSTABLEVIEWER_API FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& RowQueryStack, const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
 			const TArray<FName>& CellWidgetPurposes, const FIsItemVisible& InIsItemVisibleDelegate);
 
 		~FTedsTableViewerModel();
@@ -79,7 +79,7 @@ namespace UE::Editor::DataStorage
 	private:
 
 		// The row query stack used to supply the rows to display
-		TSharedPtr<IQueryStackNode_Row> RowQueryStack;
+		TSharedPtr<QueryStack::IRowNode> RowQueryStack;
 
 		// The cached list of rows we are currently displaying
 		TArray<TableViewerItemPtr> Items;

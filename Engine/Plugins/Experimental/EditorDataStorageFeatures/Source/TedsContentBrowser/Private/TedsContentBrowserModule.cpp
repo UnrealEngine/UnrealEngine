@@ -11,9 +11,9 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "Modules/ModuleManager.h"
-#include "QueryStack/FQueryStackNode_RowView.h"
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsRowViewNode.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Widgets/STedsTableViewer.h"
@@ -95,7 +95,8 @@ namespace UE::Editor::ContentBrowser
 			AddRow(Item);
 		}
 		
-		RowQueryStack->MarkDirty();
+		RowQueryStack->ResetView(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 	}
 
 	void FTedsContentBrowserViewExtender::AddRow(const TSharedPtr<FAssetViewItem>& Item)
@@ -238,7 +239,8 @@ namespace UE::Editor::ContentBrowser
 	{
 		DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
 		
-		RowQueryStack = MakeShared<FQueryStackNode_RowView>(&Rows);
+		RowQueryStack = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 	}
 
 	TSharedRef<SWidget> FTedsContentBrowserViewExtender::CreateView(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource)

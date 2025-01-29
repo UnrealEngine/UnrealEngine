@@ -13,6 +13,12 @@ namespace UE::Editor::DataStorage::QueryStack
 		Revision++;
 	}
 
+	void FRowViewNode::ResetView(FRowHandleArrayView InRows)
+	{
+		Rows = InRows;
+		MarkDirty();
+	}
+
 	INode::RevisionId FRowViewNode::GetRevision() const
 	{
 		return Revision;

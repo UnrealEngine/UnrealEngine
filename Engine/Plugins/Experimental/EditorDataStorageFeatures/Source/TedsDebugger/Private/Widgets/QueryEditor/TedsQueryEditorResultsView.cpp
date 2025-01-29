@@ -11,7 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Modules/ModuleManager.h"
 #include "QueryEditor/TedsQueryEditorModel.h"
-#include "QueryStack/FQueryStackNode_RowView.h"
+#include "TedsRowViewNode.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/SRowDetails.h"
 #include "Widgets/Text/STextBlock.h"
@@ -34,7 +34,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		// Create a custom column for the table viewer to display row handles
 		CreateRowHandleColumn();
 	
-		RowQueryStack = MakeShared<FQueryStackNode_RowView>(&TableViewerRows);
+		RowQueryStack = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(TableViewerRows.GetData(), TableViewerRows.Num(),
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
 		ChildSlot
 		[
@@ -167,7 +168,9 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		{
 			Swap(TableViewerRows_Set, NewTableViewerRows_Set);
 			TableViewerRows = TableViewerRows_Set.Array();
-			RowQueryStack->MarkDirty();
+
+			RowQueryStack->ResetView(FRowHandleArrayView(TableViewerRows.GetData(), TableViewerRows.Num(),
+				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		}
 	}
 

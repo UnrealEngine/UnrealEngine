@@ -15,7 +15,8 @@ public class TedsTableViewer : ModuleRules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"TypedElementFramework"
+					"TypedElementFramework",
+					"TedsQueryStack"
 				});
 
 			PrivateDependencyModuleNames.AddRange(

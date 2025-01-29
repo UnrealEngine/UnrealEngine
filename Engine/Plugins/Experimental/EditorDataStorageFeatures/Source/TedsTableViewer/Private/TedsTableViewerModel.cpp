@@ -8,13 +8,12 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "QueryStack/IQueryStackNode_Row.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
 
 namespace UE::Editor::DataStorage
 {
-	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<IQueryStackNode_Row>& InRowQueryStack,
+	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack,
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const TArray<FName>& InCellWidgetPurposes,
 		const FIsItemVisible& InIsItemVisibleDelegate)
 		: RowQueryStack(InRowQueryStack)
@@ -40,8 +39,10 @@ namespace UE::Editor::DataStorage
 	void FTedsTableViewerModel::Refresh()
 	{
 		Items.Empty();
+
+		FRowHandleArrayView Rows = RowQueryStack->GetRows();
 		
-		for(const RowHandle RowHandle : RowQueryStack->GetOrderedRowList())
+		for(const RowHandle RowHandle : Rows)
 		{
 			if(IsRowDisplayable(RowHandle))
 			{
@@ -50,7 +51,7 @@ namespace UE::Editor::DataStorage
 			}
 		}
 
-		CachedRowQueryStackRevision = RowQueryStack->GetRevisionId();
+		CachedRowQueryStackRevision = RowQueryStack->GetRevision();
 
 		OnModelChanged.Broadcast();
 	}
@@ -63,7 +64,7 @@ namespace UE::Editor::DataStorage
 	bool FTedsTableViewerModel::Tick(float DeltaTime)
 	{
 		// If the revision ID has changed, refresh to update our rows
-		if(RowQueryStack->GetRevisionId() != CachedRowQueryStackRevision)
+		if(RowQueryStack->GetRevision() != CachedRowQueryStackRevision)
 		{
 			Refresh();
 		}

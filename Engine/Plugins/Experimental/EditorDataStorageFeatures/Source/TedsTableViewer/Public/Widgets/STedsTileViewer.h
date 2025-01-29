@@ -3,7 +3,7 @@
 
 #include "ITedsTableViewer.h"
 #include "Elements/Common/TypedElementHandles.h"
-#include "QueryStack/IQueryStackNode_Row.h"
+#include "TedsQueryStackInterfaces.h"
 #include "TedsTableViewerModel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
@@ -35,7 +35,7 @@ namespace UE::Editor::DataStorage
 		}
 
 		// Query Stack that will supply the rows to be displayed
-		SLATE_ARGUMENT(TSharedPtr<IQueryStackNode_Row>, QueryStack)
+		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack)
 
 		// The widget purpose to use to create the widgets
 		SLATE_ARGUMENT(FName, WidgetPurpose)

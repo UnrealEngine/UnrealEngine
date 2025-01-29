@@ -33,7 +33,8 @@ public class TedsDebugger : ModuleRules
 		            "EditorWidgets",
 		            "ToolWidgets",
 		            "EditorWidgets",
-		            "TedsTableViewer"
+		            "TedsTableViewer",
+		            "TedsQueryStack"
             	});
 			
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});

@@ -19,6 +19,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		virtual ~FRowViewNode() override = default;
 
 		TEDSQUERYSTACK_API void MarkDirty();
+		TEDSQUERYSTACK_API void ResetView(FRowHandleArrayView InRows);
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;

@@ -13,6 +13,10 @@ namespace UE::Editor::DataStorage
 {
 	class FQueryStackNode_RowView;
 	class ITableViewer;
+	namespace QueryStack
+	{
+		class FRowViewNode;
+	}
 }
 
 class FAssetViewItem;
@@ -75,7 +79,7 @@ namespace UE::Editor::ContentBrowser
 		TSharedPtr<DataStorage::ITableViewer> TableViewer;
 		
 		// Query stack used by the table viewer
-		TSharedPtr<DataStorage::FQueryStackNode_RowView> RowQueryStack;
+		TSharedPtr<DataStorage::QueryStack::FRowViewNode> RowQueryStack;
 
 		// The row handles of the items currently in the list
 		TArray<DataStorage::RowHandle> Rows;

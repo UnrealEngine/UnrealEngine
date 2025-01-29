@@ -32,7 +32,8 @@ public class TedsContentBrowser : ModuleRules
 		            "InputCore",
 					"TedsAlerts",
 		            "TedsAssetData",
-		            "ToolWidgets"
+		            "ToolWidgets",
+		            "TedsQueryStack"
             	});
 			
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});
