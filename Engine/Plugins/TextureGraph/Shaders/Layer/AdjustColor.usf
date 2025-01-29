@@ -30,7 +30,7 @@ float4 FSH_AdjustColor(in float2 uvSource : TEXCOORD0) : SV_Target0
 			sourceColor.a = 1 - sourceColor.a;
 		#endif
 		float shiftedAlpha = saturate(ColorOffset.r + sourceColor.a);
-		float finalAlpha = lerp(AverageColor, shiftedAlpha, Contrast);
+		float finalAlpha = lerp(AverageColor.a, shiftedAlpha, Contrast);
 		return float4(sourceColor.rgb, finalAlpha);	
 	#else
 		#if INVERT

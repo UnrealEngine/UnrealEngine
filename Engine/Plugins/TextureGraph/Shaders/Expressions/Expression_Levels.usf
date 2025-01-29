@@ -91,7 +91,7 @@ float4 FSH_Levels(float2 uv : TEXCOORD0) : SV_Target0
 #if CONVERT_TO_GRAYSCALE
 	// The new  Grayscale level is used to scale the color darker or brighter
 	float Ratio = (SourceValue == 0 ? 0.0 : LeveledValue / SourceValue); 	
-	float3 LeveledColor = Color * Ratio;
+	float3 LeveledColor = Color.rgb * Ratio;
 #else
 	float3 LeveledColor = LeveledValue;
 #endif

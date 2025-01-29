@@ -13,7 +13,7 @@ float Samples;
 
 float4 FSH_RadialBlur(float2 UV : TEXCOORD0) : SV_Target0
 {
-	const float Center = float2(CenterX, CenterY);
+	const float2 Center = float2(CenterX, CenterY);
 	
 	float2 FullUV = TileInfo_fromCurrentTileToLayer(UV);
 	float4 Col = float4(0,0,0,0);

@@ -112,7 +112,7 @@ float4 FSH_LayerMask(in float2 uv : TEXCOORD0) : SV_Target0
 #if PAINTMASK//apply paint mask
 		float4 pSample = PaintMask.Sample(SamplerStates_Wrap, uv);
 		float removePremul = saturate(pSample.r / pSample.a);
-		output = lerp(output, float4(removePremul, removePremul, removePremul, 1), pSample.a);
+		output = lerp(output, removePremul, pSample.a);
 #endif
 
 #if UVMASK //apply uv mask

@@ -36,7 +36,7 @@ float4 FSH_NormalMask(float2 uv : TEXCOORD0) : SV_Target0
 	float4 tangent = MeshTangents.Sample(SamplerStates_Linear_Clamp, uv);
     float4 tangentOS = float4(tangent.y, tangent.z, tangent.x, tangent.w) * 2.0 - 1.0;	
 
-    float3x3 tangentToWorld = GetTransform_TS_to_WS(LocalToWorldMatrix, normalOS, tangentOS);
+    float3x3 tangentToWorld = GetTransform_TS_to_WS((float3x3)LocalToWorldMatrix, normalOS, tangentOS);
 
     normalsForMask = (ObjectSpace * mul(tangentToWorld, normalTS)) + ((1 - ObjectSpace) * normalOS);
     

@@ -37,7 +37,7 @@ void CSH_HistogramPerTile(
 	float4 Fetched = SourceTiles.Load(uint3(ThreadId.xy, 0));
 	
 	// Evaluate Luma for 4th component and find the bin index for each channel
-	float Luma = Grayscale(Fetched);
+	float Luma = Grayscale(Fetched.rgb);
 	// The considered value is in the range [0, 1];
 	float4 Value = saturate(float4(Fetched.rgb, Luma));
 	// From the float value to the matching histogram bin [0,255]
