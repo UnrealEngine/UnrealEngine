@@ -836,6 +836,7 @@ void FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh(const FPreSet
 				DebugComponent->bCastInsetShadow = true; // For better quality shadows in the editor previews, more similar to the in-game ones
 				DebugComponent->bCanHighlightSelectedSections = false;
 				DebugComponent->bComponentUseFixedSkelBounds = true; // First bounds computed would be using physics asset
+				DebugComponent->bSyncAttachParentLOD = false; // Needed for the "LOD Auto" display mode to work in the preview
 				DebugComponent->MarkRenderStateDirty();
 				DebugComponent->AttachToComponent(Actor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
 				DebugComponent->RegisterComponent();

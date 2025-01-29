@@ -308,9 +308,8 @@ void SCustomizableObjectEditorViewportTabBody::Tick(const FGeometry& AllottedGeo
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	// Needed?
+	// Needed for the forced "LOD 0, 1, 2..." display mode to work in the preview
 	PreviewScenePtr->GetWorld()->Tick(LEVELTICK_All, InDeltaTime);
-
 
 	const TMap<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& PreviewSkeletalMeshComponents = LevelViewportClient->GetPreviewMeshComponents();
 
