@@ -507,7 +507,9 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 
 			if (ResultPin)
 			{
-				ResultPin->PinType.PinCategory = bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
+				ResultPin->PinType.PinCategory = bReturnSoftObjectReference ? UEdGraphSchema_K2::PC_SoftObject
+												: bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
+
 				ResultPin->PinType.PinSubCategoryObject = ResultType;
 				ResultPin->PinType.ContainerType = (Mode == EEvaluateChooserMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
 			}
@@ -515,7 +517,8 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 			{
 				UEdGraphNode::FCreatePinParams PinParams;
 				PinParams.ContainerType = (Mode == EEvaluateChooserMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
-				PinParams.ValueTerminalType.TerminalCategory =  bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
+				PinParams.ValueTerminalType.TerminalCategory = bReturnSoftObjectReference ? UEdGraphSchema_K2::PC_SoftObject
+												: bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
 				
 				CreatePin(EGPD_Output, PinParams.ValueTerminalType.TerminalCategory, ResultType, TEXT("Result"), PinParams);
 			}
@@ -550,7 +553,7 @@ void UK2Node_EvaluateChooser2::PostEditChangeProperty(struct FPropertyChangedEve
 	{
 		ChooserChanged();
 	}
-	if (PropertyChangedEvent.Property->GetName() == "Mode")
+	if (PropertyChangedEvent.Property->GetName() == "Mode" || PropertyChangedEvent.Property->GetName() == "bReturnSoftObjectReference")
 	{
 		ReconstructNode();
 	}
@@ -613,13 +616,27 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 		UK2Node_CallFunction* CallFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 		CompilerContext.MessageLog.NotifyIntermediateObjectCreation(CallFunction, this);
 
-		if (Mode == EEvaluateChooserMode::AllResults)
+		if (bReturnSoftObjectReference)
 		{
-			CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseMulti)));
+			if (Mode == EEvaluateChooserMode::AllResults)
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseMultiSoft)));
+			}
+			else
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseSoft)));
+			}
 		}
 		else
 		{
-			CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBase)));
+			if (Mode == EEvaluateChooserMode::AllResults)
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseMulti)));
+			}
+			else
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBase)));
+			}
 		}
 		CallFunction->AllocateDefaultPins();
 		

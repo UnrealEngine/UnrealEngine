@@ -12,9 +12,14 @@ FObjectChooserBase::EIteratorStatus FAssetChooser::IterateObjects(FObjectChooser
 	return Callback.Execute(Asset);
 }
 
+void FSoftAssetChooser::ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const
+{
+	Result = Asset.ToSoftObjectPath();
+}
+
 UObject* FSoftAssetChooser::ChooseObject(FChooserEvaluationContext& Context) const
 {
-	return Asset.LoadSynchronous();
+	return Asset.Get();
 }
 
 FObjectChooserBase::EIteratorStatus FSoftAssetChooser::IterateObjects(FObjectChooserIteratorCallback Callback) const

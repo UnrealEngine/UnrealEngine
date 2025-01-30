@@ -29,6 +29,7 @@ struct CHOOSER_API FSoftAssetChooser : public FObjectChooserBase
 	GENERATED_BODY()
 
 	// FObjectChooserBase interface
+	virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
 	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
 	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
 	

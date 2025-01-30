@@ -101,10 +101,17 @@ public:
 	enum class EIteratorStatus { Continue, ContinueWithOutputs, Stop };
 
 	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserIteratorCallback, UObject*);
+	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserSoftObjectIteratorCallback, const TSoftObjectPtr<UObject>&);
 
 	virtual void Compile(class IHasContextClass* HasContext, bool bForce) {};
 	virtual bool HasCompileErrors(FText& Message) { return false; }
 
+	virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const
+	{
+		// fallback implementation
+		Result = TSoftObjectPtr<UObject>(ChooseObject(Context));
+	}
+	
 	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const { return nullptr; };
 	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext& ContextData, FObjectChooserIteratorCallback Callback) const
 	{
@@ -115,6 +122,20 @@ public:
 		}
 		return EIteratorStatus::Continue;
 	}
+	
+	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext& ContextData, FObjectChooserSoftObjectIteratorCallback Callback) const
+	{
+		// fallback implementation just calls the single version
+		TSoftObjectPtr<UObject> Result;
+		ChooseObject(ContextData, Result);
+		if (!Result.IsNull())
+		{
+			return Callback.Execute(Result);
+		}
+	
+		return EIteratorStatus::Continue;
+	}
+
 
 	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const { return EIteratorStatus::Continue; }
 	virtual void GetDebugName(FString& OutDebugName) const {};

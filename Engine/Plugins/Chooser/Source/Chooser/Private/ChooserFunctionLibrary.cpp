@@ -114,7 +114,7 @@ DEFINE_FUNCTION(UChooserFunctionLibrary::execGetChooserStructOutput)
 }
 
 UObject* UChooserFunctionLibrary::EvaluateObjectChooserBase(FChooserEvaluationContext& Context, const FInstancedStruct& ObjectChooser, TSubclassOf<UObject> ObjectClass, bool bResultIsClass)
- {
+{
  	UObject* Result = nullptr;
 
 	if (const FObjectChooserBase* ObjectChooserPtr = ObjectChooser.GetPtr<FObjectChooserBase>())
@@ -151,6 +151,19 @@ UObject* UChooserFunctionLibrary::EvaluateObjectChooserBase(FChooserEvaluationCo
  	return Result;
  }
 
+TSoftObjectPtr<UObject> UChooserFunctionLibrary::EvaluateObjectChooserBaseSoft(FChooserEvaluationContext& Context, const FInstancedStruct& ObjectChooser, TSubclassOf<UObject> ObjectClass, bool bResultIsClass)
+{
+	TSoftObjectPtr<UObject> Result;
+
+	if (const FObjectChooserBase* ObjectChooserPtr = ObjectChooser.GetPtr<FObjectChooserBase>())
+	{
+		ObjectChooserPtr->ChooseObject(Context, Result);
+	}
+	
+ 	return Result;
+}
+
+
 
 TArray<UObject*> UChooserFunctionLibrary::EvaluateObjectChooserBaseMulti(FChooserEvaluationContext& Context, const FInstancedStruct& ObjectChooser, TSubclassOf<UObject> ObjectClass, bool bResultIsClass)
 {
@@ -185,7 +198,25 @@ TArray<UObject*> UChooserFunctionLibrary::EvaluateObjectChooserBaseMulti(FChoose
 	}
 	
  	return Result;
- }
+}
+
+TArray<TSoftObjectPtr<UObject>> UChooserFunctionLibrary::EvaluateObjectChooserBaseMultiSoft(FChooserEvaluationContext& Context, const FInstancedStruct& ObjectChooser, TSubclassOf<UObject> ObjectClass, bool bResultIsClass)
+{
+ 	TArray<TSoftObjectPtr<UObject>> Result;
+
+	if (const FObjectChooserBase* ObjectChooserPtr = ObjectChooser.GetPtr<FObjectChooserBase>())
+	{
+		ObjectChooserPtr->ChooseMulti(Context, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback::CreateLambda([&Result, bResultIsClass, ObjectClass](const TSoftObjectPtr<UObject>& InResult)
+		{
+			Result.Add(InResult);
+			
+			// trigger output columns only on the first result
+			return Result.Num() == 1 ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
+		}));
+	}
+	
+ 	return Result;
+}
 
 FInstancedStruct UChooserFunctionLibrary::MakeEvaluateChooser(UChooserTable* Chooser)
 {
