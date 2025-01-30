@@ -4,6 +4,8 @@
 #include "Algo/AllOf.h"
 
 #include "Common/UdpSocketSender.h"
+#include "CoreGlobals.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Serialization/ArrayReader.h"
 #include "Serialization/ArrayWriter.h"
 
@@ -118,6 +120,8 @@ FUdpMessageProcessor::FUdpMessageProcessor(FSocket& InSocket, const FGuid& InNod
 	, MessageFormat(GetDefault<UUdpMessagingSettings>()->MessageFormat) // NOTE: When the message format changes (in the Udp Messaging settings panel), the service is restarted and the processor recreated.
 {
 	Init();
+
+	MemoryLoggingThresholdMB = GConfig->GetFloatOrDefault(TEXT("/Script/UdpMessaging.UdpMessagingSettings"), TEXT("NodeMemoryLoggingThresholdMB"), -1, GEngineIni);
 
 	WorkEvent = MakeShareable(FPlatformProcess::GetSynchEventFromPool(), [](FEvent* EventToDelete)
 	{
@@ -1098,6 +1102,11 @@ void FUdpMessageProcessor::UpdateKnownNodes()
 		SendKnownNodesToKnownNodes();
 	}
 
+	float OutboundMessagesMemory = 0.0f;
+	float ReassemblersMemory = 0.0f;
+	constexpr uint32 LogFrequencySeconds = 5 * 60;
+	bool bCanLogDebugInfo = FPlatformTime::Seconds() > LastReassemblersLogTime + LogFrequencySeconds;
+
 	bool bSuccess = true;
 	for (auto& KnownNodePair : KnownNodes)
 	{
@@ -1120,6 +1129,28 @@ void FUdpMessageProcessor::UpdateKnownNodes()
 		}
 
 		KnownNodePair.Value.RemoveOldUnreliables(CurrentTime);
+
+		if (MemoryLoggingThresholdMB >= 0 && bCanLogDebugInfo)
+		{
+			uint32 ReassembledTotalBytes = 0;
+			for (const TPair<int32, TSharedPtr<FUdpReassembledMessage>>& Pair : KnownNodePair.Value.ReassembledMessages)
+			{
+				if (Pair.Value)
+				{
+					ReassembledTotalBytes += sizeof(FUdpReassembledMessage) + Pair.Value->GetReceivedBytes();
+				}
+			}
+
+			OutboundMessagesMemory += ReassembledTotalBytes / 1'000'000.f;
+			ReassemblersMemory += KnownNodePair.Value.Statistics.BytesInflight / 1'000'000.f;
+		}
+	}
+
+	// Only start logging once we accumulate more memory than what was specified in the UDP Messaging config.
+	if (MemoryLoggingThresholdMB >= 0 && OutboundMessagesMemory + ReassemblersMemory > MemoryLoggingThresholdMB && bCanLogDebugInfo)
+	{
+		UE_LOG(LogUdpMessaging, Log, TEXT("(Debug) MessageBus Memory Usage: Reassemblers: %.2f MB, Outbound messages: %.2f MB"), ReassemblersMemory, OutboundMessagesMemory);
+		LastReassemblersLogTime = FPlatformTime::Seconds();
 	}
 
 	// if we had socket error, fire up the error delegate

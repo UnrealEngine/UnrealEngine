@@ -962,6 +962,12 @@ private:
 	/** Stores a cache of discovered UScriptStruct types found during message processing. */
 	TMap<FString, TWeakObjectPtr<UScriptStruct>> CachedTypeInfoMap;
 
+	/** How much memory (MB) should be used before periodically logging information about nodes' memory usage. */
+	float MemoryLoggingThresholdMB = -1;
+
+	/** Timestamp used to keep track of the last time we logged the active reassemblers. (A negative value will disable logging) */
+	double LastReassemblersLogTime = 0.0;
+
 	/** Defines the maximum number of Hello segments that can be dropped before a remote endpoint is considered dead. */
 	static const int32 DeadHelloIntervals;
 
