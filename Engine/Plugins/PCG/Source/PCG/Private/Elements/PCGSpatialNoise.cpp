@@ -10,7 +10,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGPin.h"
 
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
@@ -361,8 +361,8 @@ namespace PCGSpatialNoise
 
 	struct FBufferParams
 	{
-		const UPCGPointData* InputPointData = nullptr;
-		UPCGPointData* OutputPointData = nullptr;
+		const UPCGBasePointData* InputPointData = nullptr;
+		UPCGBasePointData* OutputPointData = nullptr;
 	};
 
 	template<typename T>
@@ -398,74 +398,74 @@ namespace PCGSpatialNoise
 	template<typename FractalNoiseFunc>
 	void DoFractal2D(const FSharedParams& SharedParams, const FBufferParams& BufferParams, const UPCGSpatialNoiseSettings& Settings, FractalNoiseFunc&& FractalNoise)
 	{
-		const TArray<FPCGPoint>& SrcPoints = BufferParams.InputPointData->GetPoints();
+		const int32 NumPoints = BufferParams.InputPointData->GetNumPoints();
 
 		struct FProcessResults
 		{
-			TArray<FPCGPoint> Points;
 			TArray<double> Values;
 		};
 
 		FProcessResults Results;
 
-		FPCGAsync::AsyncProcessingOneToOneEx(
+		FPCGAsync::AsyncProcessingOneToOneRangeEx(
 			SharedParams.Context ? &SharedParams.Context->AsyncState : nullptr,
-			SrcPoints.Num(),
-			[&Results, Count = SrcPoints.Num()]()
+			NumPoints,
+			[&Results, NumPoints]()
 			{
 				// initialize
-				Results.Points.SetNumUninitialized(Count);
-				Results.Values.SetNumUninitialized(Count);
+				Results.Values.SetNumUninitialized(NumPoints);
 			},
-			[
-				&SharedParams,
-				&BufferParams,
-				&Results,
-				&SrcPoints,
-				&FractalNoise
-			](const int32 ReadIndex, const int32 WriteIndex)
+			[&SharedParams, &BufferParams, &Results, &FractalNoise](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 			{
-				const FPCGPoint& InPoint = SrcPoints[ReadIndex];
-				FPCGPoint& OutPoint = Results.Points[WriteIndex];
+				int32 NumWritten = 0;
 
-				OutPoint = InPoint;
-
-				const FVector PointPos = InPoint.Transform.GetTranslation();
-
-				double Value = 0.0;
-
-				if (SharedParams.bTiling)
+				if (!BufferParams.OutputPointData->HasSpatialDataParent())
 				{
-					const FLocalCoordinates2D LocalCoords = CalcLocalCoordinates2D(
-						SharedParams.ActorLocalBox,
-						SharedParams.ActorTransformInverse,
-						FVector2D(SharedParams.Transform.GetScale3D()),
-						PointPos
-					);
-
-					Value = FMath::BiLerp(
-						FractalNoise(FVector2D(LocalCoords.X0, LocalCoords.Y0), SharedParams.Iterations),
-						FractalNoise(FVector2D(LocalCoords.X1, LocalCoords.Y0), SharedParams.Iterations),
-						FractalNoise(FVector2D(LocalCoords.X0, LocalCoords.Y1), SharedParams.Iterations),
-						FractalNoise(FVector2D(LocalCoords.X1, LocalCoords.Y1), SharedParams.Iterations),
-						LocalCoords.FracX,
-						LocalCoords.FracY
-					);
-				}
-				else
-				{
-					Value = FractalNoise(FVector2D(SharedParams.Transform.TransformPosition(PointPos)), SharedParams.Iterations);
+					BufferParams.InputPointData->CopyPointsTo(BufferParams.OutputPointData, StartReadIndex, StartWriteIndex, Count);
 				}
 
-				Value = ApplyContrast(SharedParams.Brightness + Value, SharedParams.Contrast);
+				const TConstPCGValueRange<FTransform> InTransformRange = BufferParams.InputPointData->GetConstTransformValueRange();
 
-				Results.Values[WriteIndex] = Value;
+				for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+				{	
+					const FVector PointPos = InTransformRange[ReadIndex].GetTranslation();
+
+					double Value = 0.0;
+
+					if (SharedParams.bTiling)
+					{
+						const FLocalCoordinates2D LocalCoords = CalcLocalCoordinates2D(
+							SharedParams.ActorLocalBox,
+							SharedParams.ActorTransformInverse,
+							FVector2D(SharedParams.Transform.GetScale3D()),
+							PointPos
+						);
+
+						Value = FMath::BiLerp(
+							FractalNoise(FVector2D(LocalCoords.X0, LocalCoords.Y0), SharedParams.Iterations),
+							FractalNoise(FVector2D(LocalCoords.X1, LocalCoords.Y0), SharedParams.Iterations),
+							FractalNoise(FVector2D(LocalCoords.X0, LocalCoords.Y1), SharedParams.Iterations),
+							FractalNoise(FVector2D(LocalCoords.X1, LocalCoords.Y1), SharedParams.Iterations),
+							LocalCoords.FracX,
+							LocalCoords.FracY
+						);
+					}
+					else
+					{
+						Value = FractalNoise(FVector2D(SharedParams.Transform.TransformPosition(PointPos)), SharedParams.Iterations);
+					}
+
+					Value = ApplyContrast(SharedParams.Brightness + Value, SharedParams.Contrast);
+
+					const int32 WriteIndex = StartWriteIndex + NumWritten;
+					Results.Values[WriteIndex] = Value;
+					++NumWritten;
+				}
+
+				check(NumWritten == Count);
+				return NumWritten;
 			},
-			/* bEnableTimeSlicing */ false
-		);
-
-		// now apply these results
-		BufferParams.OutputPointData->GetMutablePoints() = MoveTemp(Results.Points);
+			/*bTimeSliceEnabled=*/false);
 
 		SetAttributeHelper<double>(BufferParams.OutputPointData, Settings.ValueTarget, Results.Values);
 	}
@@ -473,76 +473,73 @@ namespace PCGSpatialNoise
 	template<typename FractalNoiseFunc>
 	void DoEdgeMask2D(const FSharedParams& SharedParams, const FBufferParams& BufferParams, const UPCGSpatialNoiseSettings& Settings, FractalNoiseFunc&& FractalNoise)
 	{
-		const TArray<FPCGPoint>& SrcPoints = BufferParams.InputPointData->GetPoints();
+		const int32 NumPoints = BufferParams.InputPointData->GetNumPoints();
 
 		struct FProcessResults
 		{
-			TArray<FPCGPoint> Points;
 			TArray<double> Values;
 		};
 
 		FProcessResults Results;
 
-		FPCGAsync::AsyncProcessingOneToOneEx(
+		FPCGAsync::AsyncProcessingOneToOneRangeEx(
 			SharedParams.Context ? &SharedParams.Context->AsyncState : nullptr,
-			SrcPoints.Num(),
-			[&Results, Count = SrcPoints.Num()]()
+			NumPoints,
+			[&Results, NumPoints]()
 			{
 				// initialize
-				Results.Points.SetNumUninitialized(Count);
-				Results.Values.SetNumUninitialized(Count);
+				Results.Values.SetNumUninitialized(NumPoints);
 			},
-			[
-				&SharedParams,
-				&BufferParams,
-				&SrcPoints,
-				&Results,
-				FractalNoise,
-				EdgeBlendDistance = Settings.EdgeBlendDistance,
-				EdgeBlendCurveIntensity = Settings.EdgeBlendCurveIntensity,
-				EdgeBlendCurveOffset = Settings.EdgeBlendCurveOffset
-			] (const int32 ReadIndex, const int32 WriteIndex) {
+			[&SharedParams, &BufferParams, &Results, &FractalNoise, &Settings](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+			{
+				int32 NumWritten = 0;
 
-				const FPCGPoint& InPoint = SrcPoints[ReadIndex];
-				FPCGPoint& OutPoint = Results.Points[WriteIndex];
-
-				OutPoint = InPoint;
-
-				const FVector InPosition = InPoint.Transform.GetTranslation();
-
-				const FLocalCoordinates2D LocalCoords = CalcLocalCoordinates2D(
-					SharedParams.ActorLocalBox,
-					SharedParams.ActorTransformInverse,
-					FVector2D(SharedParams.Transform.GetScale3D()),
-					InPosition
-				);
-
-				const double EdgeBlendAmount = CalcEdgeBlendAmount2D(LocalCoords, EdgeBlendDistance);
-
-				double Value = 1.0;
-
-				if (EdgeBlendAmount > 0.0001)
+				if (!BufferParams.OutputPointData->HasSpatialDataParent())
 				{
-					const double NoiseValue = FractalNoise(FVector2D(SharedParams.Transform.TransformPosition(InPosition)), SharedParams.Iterations);
-					const double RemappedNoiseValue = ApplyContrast(NoiseValue, EdgeBlendCurveIntensity);
-					const double OffsetAmount = FMath::Pow(EdgeBlendAmount, EdgeBlendCurveOffset);
-
-					const double NoisedAmount = FMath::Lerp(
-						FMath::Min(OffsetAmount, RemappedNoiseValue*OffsetAmount),
-						1.0 - FMath::Min(1.0-OffsetAmount, (1.0-RemappedNoiseValue) * (1.0-OffsetAmount)),
-						OffsetAmount
-					);
-
-					Value = 1.0 - FMath::Clamp(ApplyContrast(NoisedAmount + SharedParams.Brightness, SharedParams.Contrast), 0.0, 1.0);
+					BufferParams.InputPointData->CopyPointsTo(BufferParams.OutputPointData, StartReadIndex, StartWriteIndex, Count);
 				}
 
-				Results.Values[WriteIndex] = Value;
-			},
-			/* bEnableTimslicing */ false			
-		);
+				const TConstPCGValueRange<FTransform> InTransformRange = BufferParams.InputPointData->GetConstTransformValueRange();
 
-		// now apply these results
-		BufferParams.OutputPointData->GetMutablePoints() = MoveTemp(Results.Points);
+				for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+				{
+					const FVector InPosition = InTransformRange[ReadIndex].GetTranslation();
+
+					const FLocalCoordinates2D LocalCoords = CalcLocalCoordinates2D(
+						SharedParams.ActorLocalBox,
+						SharedParams.ActorTransformInverse,
+						FVector2D(SharedParams.Transform.GetScale3D()),
+						InPosition
+					);
+
+					const double EdgeBlendAmount = CalcEdgeBlendAmount2D(LocalCoords, Settings.EdgeBlendDistance);
+
+					double Value = 1.0;
+
+					if (EdgeBlendAmount > 0.0001)
+					{
+						const double NoiseValue = FractalNoise(FVector2D(SharedParams.Transform.TransformPosition(InPosition)), SharedParams.Iterations);
+						const double RemappedNoiseValue = ApplyContrast(NoiseValue, Settings.EdgeBlendCurveIntensity);
+						const double OffsetAmount = FMath::Pow(EdgeBlendAmount, Settings.EdgeBlendCurveOffset);
+
+						const double NoisedAmount = FMath::Lerp(
+							FMath::Min(OffsetAmount, RemappedNoiseValue * OffsetAmount),
+							1.0 - FMath::Min(1.0 - OffsetAmount, (1.0 - RemappedNoiseValue) * (1.0 - OffsetAmount)),
+							OffsetAmount
+						);
+
+						Value = 1.0 - FMath::Clamp(ApplyContrast(NoisedAmount + SharedParams.Brightness, SharedParams.Contrast), 0.0, 1.0);
+					}
+
+					const int32 WriteIndex = StartWriteIndex + NumWritten;
+					Results.Values[WriteIndex] = Value;
+					++NumWritten;
+				}
+
+				check(NumWritten == Count);
+				return NumWritten;
+			},
+			/*bTimeSliceEnabled=*/false);
 
 		SetAttributeHelper<double>(BufferParams.OutputPointData, Settings.ValueTarget, Results.Values);
 	}
@@ -550,65 +547,71 @@ namespace PCGSpatialNoise
 	template<typename VoronoiHashFunc>
 	void DoVoronoi2DInternal(const FSharedParams& SharedParams, const FBufferParams& BufferParams, const UPCGSpatialNoiseSettings& Settings, VoronoiHashFunc&& HashFunc)
 	{
-		const TArray<FPCGPoint>& SrcPoints = BufferParams.InputPointData->GetPoints();
+		const int32 NumPoints = BufferParams.InputPointData->GetNumPoints();
 
 		struct FProcessResults
 		{
-			TArray<FPCGPoint> Points;
 			TArray<double> DistanceToEdge;
 			TArray<double> CellID;
 		};
 
 		FProcessResults Results;
 
-		FPCGAsync::AsyncProcessingOneToOneEx(
+		FPCGAsync::AsyncProcessingOneToOneRangeEx(
 			SharedParams.Context ? &SharedParams.Context->AsyncState : nullptr,
-			SrcPoints.Num(),
-			// initialize
-			[&Results, Count = SrcPoints.Num()]()
+			NumPoints,
+			[&BufferParams, &Results, NumPoints, &Settings]()
 			{
 				// initialize
-				Results.Points.SetNumUninitialized(Count);
-				Results.DistanceToEdge.SetNumUninitialized(Count);
-				Results.CellID.SetNumUninitialized(Count);
-			},
-			// process
-			[
-				&SharedParams,
-				&BufferParams,
-				&HashFunc,
-				&SrcPoints,
-				&Results,
-				bVoronoiOrientSamplesToCellEdge = Settings.bVoronoiOrientSamplesToCellEdge
-			](const int32 ReadIndex, const int32 WriteIndex)
-			{
-				const FPCGPoint& InPoint = SrcPoints[ReadIndex];
-				FPCGPoint& OutPoint = Results.Points[WriteIndex];
+				Results.DistanceToEdge.SetNumUninitialized(NumPoints);
+				Results.CellID.SetNumUninitialized(NumPoints);
 
-				OutPoint = InPoint;
-				const FVector2D Position = FVector2D(SharedParams.Transform.TransformPosition(InPoint.Transform.GetTranslation()));
-
-				FVoronoi2DResult Result = CalcVoronoi2D(Position, HashFunc);
-
-				const double Value = ApplyContrast(SharedParams.Brightness + Result.DistanceToEdge / MAGIC_SCALE_FACTOR, SharedParams.Contrast);
-
-				Results.DistanceToEdge[WriteIndex] = Value;
-				Results.CellID[WriteIndex] = Result.ID;
-
-				if (bVoronoiOrientSamplesToCellEdge)
+				if (Settings.bVoronoiOrientSamplesToCellEdge)
 				{
-					OutPoint.Transform.SetRotation(
-						FQuat(UKismetMathLibrary::FindLookAtRotation(
-							FVector::ZeroVector, 
-							FVector(Result.CellEdgeDirection.X, Result.CellEdgeDirection.Y, 0.0)
-						))
-					);
+					BufferParams.OutputPointData->AllocateProperties(EPCGPointNativeProperties::Transform);
 				}
 			},
-			/* bEnableTimslicing */ false
-		);
+			[&SharedParams, &BufferParams, &HashFunc, &Results, &Settings](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+			{
+				int32 NumWritten = 0;
 
-		BufferParams.OutputPointData->GetMutablePoints() = MoveTemp(Results.Points);
+				if (!BufferParams.OutputPointData->HasSpatialDataParent())
+				{
+					BufferParams.InputPointData->CopyPointsTo(BufferParams.OutputPointData, StartReadIndex, StartWriteIndex, Count);
+				}
+
+				const TConstPCGValueRange<FTransform> InTransformRange = BufferParams.InputPointData->GetConstTransformValueRange();
+				TPCGValueRange<FTransform> OutTransformRange = Settings.bVoronoiOrientSamplesToCellEdge ? BufferParams.OutputPointData->GetTransformValueRange(/*bAllocate=*/false) : TPCGValueRange<FTransform>();
+
+				for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+				{
+					const FVector2D Position = FVector2D(SharedParams.Transform.TransformPosition(InTransformRange[ReadIndex].GetTranslation()));
+
+					FVoronoi2DResult Result = CalcVoronoi2D(Position, HashFunc);
+
+					const double Value = ApplyContrast(SharedParams.Brightness + Result.DistanceToEdge / MAGIC_SCALE_FACTOR, SharedParams.Contrast);
+
+					const int32 WriteIndex = StartWriteIndex + NumWritten;
+					Results.DistanceToEdge[WriteIndex] = Value;
+					Results.CellID[WriteIndex] = Result.ID;
+				
+					if (Settings.bVoronoiOrientSamplesToCellEdge)
+					{
+						OutTransformRange[WriteIndex].SetRotation(
+							FQuat(UKismetMathLibrary::FindLookAtRotation(
+								FVector::ZeroVector,
+								FVector(Result.CellEdgeDirection.X, Result.CellEdgeDirection.Y, 0.0)
+							))
+						);
+					}
+
+					++NumWritten;
+				}
+
+				check(NumWritten == Count);
+				return NumWritten;
+			},
+			/*bTimeSliceEnabled=*/false);
 
 		SetAttributeHelper<double>(BufferParams.OutputPointData, Settings.ValueTarget, Results.DistanceToEdge);
 		SetAttributeHelper<double>(BufferParams.OutputPointData, Settings.VoronoiCellIDTarget, Results.CellID);
@@ -719,7 +722,7 @@ bool FPCGSpatialNoise::ExecuteInternal(FPCGContext* Context) const
 	{
 		PCGSpatialNoise::FBufferParams BufferParams;
 
-		BufferParams.InputPointData = Cast<UPCGPointData>(Input.Data);
+		BufferParams.InputPointData = Cast<UPCGBasePointData>(Input.Data);
 
 		if (!BufferParams.InputPointData)
 		{
@@ -727,8 +730,15 @@ bool FPCGSpatialNoise::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		BufferParams.OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		BufferParams.OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
 		BufferParams.OutputPointData->InitializeFromData(BufferParams.InputPointData);
+		BufferParams.OutputPointData->SetNumPoints(BufferParams.InputPointData->GetNumPoints());
+
+		if (!BufferParams.OutputPointData->HasSpatialDataParent())
+		{
+			BufferParams.OutputPointData->AllocateProperties(BufferParams.InputPointData->GetAllocatedProperties());
+		}
+
 		Context->OutputData.TaggedData.Add_GetRef(Input).Data = BufferParams.OutputPointData;
 
 		switch (Settings->Mode)

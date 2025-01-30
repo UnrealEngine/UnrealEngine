@@ -104,7 +104,7 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 	for (int32 InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
 	{
 		const FPCGTaggedData& Input = Inputs[InputIndex];
-		const UPCGPointData* PointData = Cast<UPCGPointData>(Input.Data);
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Input.Data);
 
 		if (!PointData)
 		{
@@ -114,14 +114,13 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 
 		const int32 Index = Settings->Index;
 
-		if (Index < 0 || Index >= PointData->GetPoints().Num())
+		if (Index < 0 || Index >= PointData->GetNumPoints())
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("IndexOutOfBounds", "Index for input {0} is out of bounds. Index: {1}; Number of Points: {2}"), InputIndex, Index, PointData->GetPoints().Num()));
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("IndexOutOfBounds", "Index for input {0} is out of bounds. Index: {1}; Number of Points: {2}"), InputIndex, Index, PointData->GetNumPoints()));
 			continue;
 		}
 
 		TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
-		const FPCGPoint& Point = PointData->GetPoints()[Index];
 
 		const FPCGAttributePropertyInputSelector InputSource = Settings->InputSource.CopyAndFixLast(PointData);
 		const FPCGAttributePropertyOutputSelector OutputTarget = Settings->OutputAttributeName.CopyAndFixSource(&InputSource);
@@ -129,7 +128,7 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 		const FName OutputAttributeName = OutputTarget.GetName();
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(PointData, InputSource);
-		FPCGAttributeAccessorKeysPoints PointKey(Point);
+		FPCGAttributeAccessorKeysPointsSubset PointKey(PointData, { Index });
 
 		if (Accessor.IsValid())
 		{
@@ -169,9 +168,15 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 				if (Context->Node && Context->Node->IsOutputPinConnected(PCGAttributeGetFromPointIndexConstants::OutputPointLabel))
 #endif
 				{
-					UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-					OutputPointData->InitializeFromData(PointData);
-					OutputPointData->GetMutablePoints().Add(Point);
+					UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+
+					FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+					InitializeFromDataParams.bInheritSpatialData = false;
+					
+					OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+					OutputPointData->SetNumPoints(1);
+
+					PointData->CopyPointsTo(OutputPointData, Index, 0, 1);
 
 					FPCGTaggedData& OutputPoint = Outputs.Add_GetRef(Input);
 					OutputPoint.Data = OutputPointData;

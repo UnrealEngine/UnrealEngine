@@ -9,6 +9,7 @@ class FPCGMetadataDomain;
 struct FPCGPoint;
 class UPCGMetadata;
 class UPCGSplineData;
+class UPCGBasePointData;
 
 ///////////////////////////////////////////////////////////////////////
 
@@ -246,11 +247,16 @@ public:
 	FPCGAttributeAccessorKeysPointsSubset(TArray<FPCGPoint*> InPointPtrs);
 	FPCGAttributeAccessorKeysPointsSubset(TArray<const FPCGPoint*> InPointPtrs);
 
-	virtual int32 GetNum() const override { return Points.Num(); }
+	FPCGAttributeAccessorKeysPointsSubset(const UPCGBasePointData* InPointData, const TArrayView<const int32>& InPointIndices);
+	FPCGAttributeAccessorKeysPointsSubset(UPCGBasePointData* InPointData, const TArrayView<const int32>& InPointIndices);
+
+	virtual int32 GetNum() const override { return Points.Num() > 0 ? Points.Num() : PointIndices.Num(); }
 
 	virtual bool IsClassSupported(const UStruct* InClass) const override;
 
 protected:
+	virtual bool GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const override;
+
 	virtual bool GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints) override;
 	virtual bool GetPointKeys(int32 InStart, TArrayView<const FPCGPoint*> OutPoints) const override;
 
@@ -261,6 +267,9 @@ protected:
 	virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<const PCGMetadataEntryKey*> OutEntryKeys) const override;
 
 	TArray<FPCGPoint*> Points;
+
+	UPCGBasePointData* PointData = nullptr;
+	TArray<int32> PointIndices;
 };
 
 /////////////////////////////////////////////////////////////////

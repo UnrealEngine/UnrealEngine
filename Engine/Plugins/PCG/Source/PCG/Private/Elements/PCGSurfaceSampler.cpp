@@ -286,7 +286,7 @@ namespace PCGSurfaceSampler
 				TransformRange[WriteIndex] = OutPoint.Transform;
 				MetadataEntryRange[WriteIndex] = OutPoint.MetadataEntry;
 				ColorRange[WriteIndex] = OutPoint.Color;
-				NumWritten++;
+				++NumWritten;
 			}
 
 			return NumWritten;

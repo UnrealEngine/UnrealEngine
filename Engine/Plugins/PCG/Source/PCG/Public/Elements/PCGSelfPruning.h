@@ -12,6 +12,9 @@
 
 #include "PCGSelfPruning.generated.h"
 
+class UPCGBasePointData;
+class UPCGPointData;
+
 UENUM()
 enum class EPCGSelfPruningType : uint8
 {
@@ -84,8 +87,9 @@ namespace PCGSelfPruningElement
 
 	struct FIterationState
 	{
-		const UPCGPointData* InputPointData = nullptr;
-		UPCGPointData* OutputPointData = nullptr;
+		const UPCGBasePointData* InputData = nullptr;
+		UPCGBasePointData* OutputData = nullptr;
+
 		TArray<PCGPointOctree::FPointRef> SortedPointRefs;
 		FPointBitSet ExcludedPoints;
 		FPointBitSet ExclusionPoints;
@@ -100,6 +104,12 @@ namespace PCGSelfPruningElement
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE_DEPRECATED(5.6, "Use SortedPointRefs instead")
 		TArray<FPCGPointRef> SortedPoints;
+
+		UE_DEPRECATED(5.6, "Use InputData instead")
+		const UPCGPointData* InputPointData = nullptr;
+
+		UE_DEPRECATED(5.6, "Use OutputData instead")
+		UPCGPointData* OutputPointData = nullptr;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
@@ -162,4 +172,5 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };

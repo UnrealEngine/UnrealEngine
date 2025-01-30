@@ -43,42 +43,12 @@ void UPCGBlueprintHelpers::SetSeedFromPosition(FPCGPoint& InPoint)
 
 FRandomStream UPCGBlueprintHelpers::GetRandomStreamFromPoint(const FPCGPoint& InPoint, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
 {
-	int Seed = InPoint.Seed;
-
-	if (OptionalSettings && OptionalComponent)
-	{
-		Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalComponent->Seed);
-	}
-	else if (OptionalSettings)
-	{
-		Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed);
-	}
-	else if (OptionalComponent)
-	{
-		Seed = PCGHelpers::ComputeSeed(Seed, OptionalComponent->Seed);
-	}
-
-	return FRandomStream(Seed);
+	return PCGHelpers::GetRandomStreamFromSeed(InPoint.Seed);
 }
 
 FRandomStream UPCGBlueprintHelpers::GetRandomStreamFromTwoPoints(const FPCGPoint& InPointA, const FPCGPoint& InPointB, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
 {
-	int Seed = PCGHelpers::ComputeSeed(InPointA.Seed, InPointB.Seed);
-
-	if (OptionalSettings && OptionalComponent)
-	{
-		Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalComponent->Seed);
-	}
-	else if (OptionalSettings)
-	{
-		Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed);
-	}
-	else if (OptionalComponent)
-	{
-		Seed = PCGHelpers::ComputeSeed(Seed, OptionalComponent->Seed);
-	}
-
-	return FRandomStream(Seed);
+	return PCGHelpers::GetRandomStreamFromTwoSeeds(InPointA.Seed, InPointB.Seed, OptionalSettings, OptionalComponent);
 }
 
 const UPCGSettings* UPCGBlueprintHelpers::GetSettings(FPCGContext& Context)

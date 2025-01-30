@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 #include "Data/PCGSpatialData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -61,7 +61,7 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		const UPCGPointData* PointData = SpatialData->ToPointData(Context);
+		const UPCGBasePointData* PointData = SpatialData->ToBasePointData(Context);
 
 		if (!PointData)
 		{
@@ -93,12 +93,23 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 
 			SourceAttribute = static_cast<const FPCGMetadataAttribute<FTransform>*>(FoundAttribute);
 		}
-
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
-
-		UPCGPointData* OutputData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+				
+		UPCGBasePointData* OutputData = FPCGContext::NewPointData_AnyThread(Context);
+		
 		OutputData->InitializeFromData(PointData);
-		TArray<FPCGPoint>& OutputPoints = OutputData->GetMutablePoints();
+		OutputData->SetNumPoints(PointData->GetNumPoints());
+
+		const EPCGPointNativeProperties PropertiesToAllocate = bApplyToAttribute ? EPCGPointNativeProperties::MetadataEntry : (bRecomputeSeed ? (EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed) : EPCGPointNativeProperties::Transform);
+
+		if (OutputData->HasSpatialDataParent())
+		{
+			OutputData->AllocateProperties(PropertiesToAllocate);
+		}
+		else
+		{
+			OutputData->AllocateProperties(PointData->GetAllocatedProperties() | PropertiesToAllocate);
+		}
+
 		Output.Data = OutputData;
 
 		FPCGMetadataAttribute<FTransform>* TargetAttribute = nullptr;
@@ -108,99 +119,129 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			check(SourceAttribute && OutputData && OutputData->Metadata);
 			TargetAttribute = OutputData->Metadata->GetMutableTypedAttribute<FTransform>(LocalAttributeName);
-			AllMetadataEntries.SetNum(Points.Num());
+			AllMetadataEntries.SetNum(PointData->GetNumPoints());
 		}
 
-		FPCGAsync::AsyncPointProcessing(Context, Points.Num(), OutputPoints, [&](int32 Index, FPCGPoint& OutPoint)
+		auto ProcessRangeFunc = [&](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 		{
-			const FPCGPoint& InPoint = Points[Index];
-			OutPoint = InPoint;
-
-			FRandomStream RandomSource(PCGHelpers::ComputeSeed(Seed, InPoint.Seed));
-
-			const float OffsetX = RandomSource.FRandRange(OffsetMin.X, OffsetMax.X);
-			const float OffsetY = RandomSource.FRandRange(OffsetMin.Y, OffsetMax.Y);
-			const float OffsetZ = RandomSource.FRandRange(OffsetMin.Z, OffsetMax.Z);
-			const FVector RandomOffset(OffsetX, OffsetY, OffsetZ);
-
-			const float RotationX = RandomSource.FRandRange(RotationMin.Pitch, RotationMax.Pitch);
-			const float RotationY = RandomSource.FRandRange(RotationMin.Yaw, RotationMax.Yaw);
-			const float RotationZ = RandomSource.FRandRange(RotationMin.Roll, RotationMax.Roll);
-			const FQuat RandomRotation(FRotator(RotationX, RotationY, RotationZ).Quaternion());
-
-			FVector RandomScale;
-			if (bUniformScale)
+			int32 NumWritten = 0;
+			
+			// Copy all properties except the ones we are going to modify (if we are not inheriting)
+			if (!OutputData->HasSpatialDataParent())
 			{
-				RandomScale = FVector(RandomSource.FRandRange(ScaleMin.X, ScaleMax.X));
-			}
-			else
-			{
-				RandomScale.X = RandomSource.FRandRange(ScaleMin.X, ScaleMax.X);
-				RandomScale.Y = RandomSource.FRandRange(ScaleMin.Y, ScaleMax.Y);
-				RandomScale.Z = RandomSource.FRandRange(ScaleMin.Z, ScaleMax.Z);
-			}
-		
-			FTransform SourceTransform;
-
-			if (!bApplyToAttribute)
-			{
-				SourceTransform = InPoint.Transform;
-			}
-			else
-			{
-				SourceTransform = SourceAttribute->GetValueFromItemKey(InPoint.MetadataEntry);
+				PointData->CopyPropertiesTo(OutputData, StartReadIndex, StartWriteIndex, Count, EPCGPointNativeProperties::All & ~PropertiesToAllocate);
 			}
 
-			FTransform FinalTransform = SourceTransform;
+			const TConstPCGValueRange<FTransform> ReadTransformRange = PointData->GetConstTransformValueRange();
+			const TConstPCGValueRange<int32> ReadSeedRange = PointData->GetConstSeedValueRange();
+			const TConstPCGValueRange<int64> ReadMetadataEntryRange = PointData->GetConstMetadataEntryValueRange();
 
-			if (bAbsoluteOffset)
-			{
-				FinalTransform.SetLocation(SourceTransform.GetLocation() + RandomOffset); 
-			}
-			else
-			{
-				const FTransform RotatedTransform(SourceTransform.GetRotation());
-				FinalTransform.SetLocation(SourceTransform.GetLocation() + RotatedTransform.TransformPosition(RandomOffset)); 
-			}
+			TPCGValueRange<FTransform> WriteTransformRange = bApplyToAttribute ? TPCGValueRange<FTransform>() : OutputData->GetTransformValueRange(/*bAllocate=*/false);
+			TPCGValueRange<int32> WriteSeedRange = bApplyToAttribute || !bRecomputeSeed ? TPCGValueRange<int32>() : OutputData->GetSeedValueRange(/*bAllocate=*/false);
+			TPCGValueRange<int64> WriteMetadataEntryRange = bApplyToAttribute ? OutputData->GetMetadataEntryValueRange(/*bAllocate=*/false) : TPCGValueRange<int64>();
 
-			if (bAbsoluteRotation)
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 			{
-				FinalTransform.SetRotation(RandomRotation);
-			}
-			else
-			{
-				FinalTransform.SetRotation(SourceTransform.GetRotation() * RandomRotation);
-			}
+				const int32 WriteIndex = StartWriteIndex + NumWritten;
+				
+				FRandomStream RandomSource(PCGHelpers::ComputeSeed(Seed, ReadSeedRange[ReadIndex]));
 
-			if (bAbsoluteScale)
-			{
-				FinalTransform.SetScale3D(RandomScale);
-			}
-			else
-			{
-				FinalTransform.SetScale3D(SourceTransform.GetScale3D() * RandomScale);
-			}
+				const float OffsetX = RandomSource.FRandRange(OffsetMin.X, OffsetMax.X);
+				const float OffsetY = RandomSource.FRandRange(OffsetMin.Y, OffsetMax.Y);
+				const float OffsetZ = RandomSource.FRandRange(OffsetMin.Z, OffsetMax.Z);
+				const FVector RandomOffset(OffsetX, OffsetY, OffsetZ);
 
-			if (!bApplyToAttribute)
-			{
-				OutPoint.Transform = FinalTransform;
+				const float RotationX = RandomSource.FRandRange(RotationMin.Pitch, RotationMax.Pitch);
+				const float RotationY = RandomSource.FRandRange(RotationMin.Yaw, RotationMax.Yaw);
+				const float RotationZ = RandomSource.FRandRange(RotationMin.Roll, RotationMax.Roll);
+				const FQuat RandomRotation(FRotator(RotationX, RotationY, RotationZ).Quaternion());
 
-				if (bRecomputeSeed)
+				FVector RandomScale;
+				if (bUniformScale)
 				{
-					const FVector& Position = FinalTransform.GetLocation();
-					OutPoint.Seed = PCGHelpers::ComputeSeed((int)Position.X, (int)Position.Y, (int)Position.Z);
+					RandomScale = FVector(RandomSource.FRandRange(ScaleMin.X, ScaleMax.X));
 				}
-			}
-			else
-			{
-				OutPoint.MetadataEntry = OutputData->Metadata->AddEntryPlaceholder();
-				AllMetadataEntries[Index] = MakeTuple(OutPoint.MetadataEntry, InPoint.MetadataEntry);
-				TargetAttribute->SetValue(OutPoint.MetadataEntry, FinalTransform);
+				else
+				{
+					RandomScale.X = RandomSource.FRandRange(ScaleMin.X, ScaleMax.X);
+					RandomScale.Y = RandomSource.FRandRange(ScaleMin.Y, ScaleMax.Y);
+					RandomScale.Z = RandomSource.FRandRange(ScaleMin.Z, ScaleMax.Z);
+				}
+
+				FTransform SourceTransform;
+
+				if (!bApplyToAttribute)
+				{
+					SourceTransform = ReadTransformRange[ReadIndex];
+				}
+				else
+				{
+					SourceTransform = SourceAttribute->GetValueFromItemKey(ReadMetadataEntryRange[ReadIndex]);
+				}
+
+				FTransform FinalTransform = SourceTransform;
+
+				if (bAbsoluteOffset)
+				{
+					FinalTransform.SetLocation(SourceTransform.GetLocation() + RandomOffset);
+				}
+				else
+				{
+					const FTransform RotatedTransform(SourceTransform.GetRotation());
+					FinalTransform.SetLocation(SourceTransform.GetLocation() + RotatedTransform.TransformPosition(RandomOffset));
+				}
+
+				if (bAbsoluteRotation)
+				{
+					FinalTransform.SetRotation(RandomRotation);
+				}
+				else
+				{
+					FinalTransform.SetRotation(SourceTransform.GetRotation() * RandomRotation);
+				}
+
+				if (bAbsoluteScale)
+				{
+					FinalTransform.SetScale3D(RandomScale);
+				}
+				else
+				{
+					FinalTransform.SetScale3D(SourceTransform.GetScale3D() * RandomScale);
+				}
+
+				if (!bApplyToAttribute)
+				{
+					WriteTransformRange[WriteIndex] = FinalTransform;
+
+					if (bRecomputeSeed)
+					{
+						const FVector& Position = FinalTransform.GetLocation();
+						WriteSeedRange[WriteIndex] = PCGHelpers::ComputeSeed((int)Position.X, (int)Position.Y, (int)Position.Z);
+					}
+				}
+				else
+				{
+					WriteMetadataEntryRange[WriteIndex] = OutputData->Metadata->AddEntryPlaceholder();
+					AllMetadataEntries[ReadIndex] = MakeTuple(WriteMetadataEntryRange[WriteIndex], ReadMetadataEntryRange[ReadIndex]);
+					TargetAttribute->SetValue(WriteMetadataEntryRange[WriteIndex], FinalTransform);
+				}
+
+				++NumWritten;
 			}
 
-			return true;
-		});
-
+			check(NumWritten == Count);
+			return NumWritten;
+		};
+				
+		FPCGAsync::AsyncProcessingRangeEx(
+			&Context->AsyncState,
+			PointData->GetNumPoints(),
+			/*InitializeFunc=*/[](){},
+			ProcessRangeFunc,
+			/*MoveRangeFunc=*/[](int32 ReadIndex, int32 WriteIndex, int32 Count) {}, // This is a one to one element so no point get discarded, so empty lambda
+			/*FinalizeFunc=*/[](int32) {}, // Not useful here, so empty lambda
+			/*bTimeSliceEnabled=*/false);
+				
 		if (TargetAttribute)
 		{
 			OutputData->Metadata->AddDelayedEntries(AllMetadataEntries);

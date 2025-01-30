@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -82,7 +82,7 @@ bool FPCGFilterByAttributeElement::ExecuteInternal(FPCGContext* Context) const
 
 			if (!Settings->bIgnoreProperties)
 			{
-				if (Cast<UPCGPointData>(Input.Data))
+				if (Cast<UPCGBasePointData>(Input.Data))
 				{
 					if (const UEnum* PointProperties = StaticEnum<EPCGPointProperties>())
 					{

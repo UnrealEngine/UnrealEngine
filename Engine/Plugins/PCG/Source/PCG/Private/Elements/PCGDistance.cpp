@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 #include "Data/PCGSpatialData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/PCGGather.h"
 #include "Helpers/PCGAsync.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -17,27 +17,27 @@ namespace PCGDistance
 	const FName SourceLabel = TEXT("Source");
 	const FName TargetLabel = TEXT("Target");
 
-	FVector CalcPosition(PCGDistanceShape Shape, const FPCGPoint& SourcePoint, const FPCGPoint& TargetPoint, const FVector SourceCenter, const FVector TargetCenter)
+	FVector CalcPosition(PCGDistanceShape Shape, const FTransform& SourceTransform, const FVector& SourceBoundsMin, const FVector& SourceBoundsMax, const FVector SourceCenter, const FVector TargetCenter)
 	{
 		if (Shape == PCGDistanceShape::SphereBounds)
 		{
 			FVector Dir = TargetCenter - SourceCenter;
 			Dir.Normalize();
 
-			return SourceCenter + Dir * SourcePoint.GetScaledExtents().Length();
+			return SourceCenter + Dir * PCGPointHelpers::GetScaledExtents(SourceTransform, SourceBoundsMin, SourceBoundsMax).Length();
 		}
 		else if (Shape == PCGDistanceShape::BoxBounds)
 		{
-			const FVector LocalTargetCenter = SourcePoint.Transform.InverseTransformPosition(TargetCenter);
+			const FVector LocalTargetCenter = SourceTransform.InverseTransformPosition(TargetCenter);
 
-			const double DistanceSquared = ComputeSquaredDistanceFromBoxToPoint(SourcePoint.BoundsMin, SourcePoint.BoundsMax, LocalTargetCenter);
+			const double DistanceSquared = ComputeSquaredDistanceFromBoxToPoint(SourceBoundsMin, SourceBoundsMax, LocalTargetCenter);
 
 			FVector Dir = -LocalTargetCenter;
 			Dir.Normalize();
 
 			const FVector LocalClosestPoint = LocalTargetCenter + Dir * FMath::Sqrt(DistanceSquared);
 
-			return SourcePoint.Transform.TransformPosition(LocalClosestPoint);
+			return SourceTransform.TransformPosition(LocalClosestPoint);
 		}
 
 		// PCGDistanceShape::Center
@@ -135,7 +135,7 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> Targets = Context->InputData.GetInputsByPin(PCGDistance::TargetLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	TArray<const UPCGPointData*> TargetPointDatas;
+	TArray<const UPCGBasePointData*> TargetPointDatas;
 	TargetPointDatas.Reserve(Targets.Num());
 
 	for (const FPCGTaggedData& Target : Targets)
@@ -148,7 +148,7 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		const UPCGPointData* TargetPointData = TargetData->ToPointData(Context);
+		const UPCGBasePointData* TargetPointData = TargetData->ToBasePointData(Context);
 		if (!TargetPointData)
 		{
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("CannotConvertToPoint", "Cannot convert target '{0}' into Point data"), FText::FromString(Target.Data->GetClass()->GetName())));
@@ -185,15 +185,27 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		const UPCGPointData* SourcePointData = SourceData->ToPointData(Context);
+		const UPCGBasePointData* SourcePointData = SourceData->ToBasePointData(Context);
 		if (!SourcePointData)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("CannotConvertToPointData", "Cannot convert input Spatial data to Point data"));
 			continue;			
 		}
 
-		UPCGPointData* OutputData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutputData = FPCGContext::NewPointData_AnyThread(Context);
 		OutputData->InitializeFromData(SourcePointData);
+		OutputData->SetNumPoints(SourcePointData->GetNumPoints());
+
+		if (!OutputData->HasSpatialDataParent())
+		{
+			OutputData->AllocateProperties(SourcePointData->GetAllocatedProperties());
+		}
+
+		if (bSetDensity)
+		{
+			OutputData->AllocateProperties(EPCGPointNativeProperties::Density);
+		}
+
 		Outputs.Add_GetRef(Source).Data = OutputData;
 
 		if (Settings->bOutputToAttribute && Settings->OutputAttribute.IsBasicAttribute())
@@ -229,10 +241,6 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		}
 
-		TArray<FPCGPoint>& OutPoints = OutputData->GetMutablePoints();
-		const TArray<FPCGPoint>& SourcePoints = SourcePointData->GetPoints();
-		OutPoints.SetNumUninitialized(SourcePoints.Num());
-
 		if (Accessor.IsValid())
 		{
 			Keys = PCGAttributeAccessorHelpers::CreateKeys(OutputData, Settings->OutputAttribute);
@@ -255,104 +263,123 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			if (bOutputDistanceVector)
 			{
-				ResultCache.DistanceVectors.SetNumUninitialized(SourcePoints.Num());
+				ResultCache.DistanceVectors.SetNumUninitialized(SourcePointData->GetNumPoints());
 			}
 			else
 			{
-				ResultCache.Distances.SetNumUninitialized(SourcePoints.Num());
+				ResultCache.Distances.SetNumUninitialized(SourcePointData->GetNumPoints());
 			}
 		}
-
-		auto ProcessDistance = [SourceShape, TargetShape, &TargetPointDatas, MaximumDistance, MaximumDistanceRecip, bSetDensity, bOutputDistanceVector, &OutPoints, &SourcePoints, &ResultCache, bWriteToAttribute = Accessor.IsValid(), Settings, SourceIndex](int32 ReadIndex, int32 WriteIndex)
-		{
-			FPCGPoint& OutPoint = OutPoints[WriteIndex];
-			const FPCGPoint& SourcePoint = SourcePoints[ReadIndex];
-
-			OutPoint = SourcePoint;
-
-			const FBoxSphereBounds SourceQueryBounds = FBoxSphereBounds(FBox(SourcePoint.BoundsMin - FVector(MaximumDistance), SourcePoint.BoundsMax + FVector(MaximumDistance))).TransformBy(SourcePoint.Transform);
-
-			const FVector SourceCenter = SourcePoint.Transform.TransformPosition(SourcePoint.GetLocalCenter());
-
-			double MinDistanceSquared = MaximumDistance * MaximumDistance;
-			FVector MinDistanceVector = FVector::ZeroVector;
-
-			// Signed distance field for calculating the closest point of source and target
-			auto CalculateSDF = [&MinDistanceSquared, &MinDistanceVector, &SourcePoint, SourceCenter, SourceShape, TargetShape](const FPCGPoint& TargetPoint, const FBoxSphereBounds& Bounds)
-			{
-				// If the source pointer and target pointer are the same, ignore distance to the exact same point
-				if (&SourcePoint == &TargetPoint)
-				{
-					return;
-				}
-
-				const FVector& TargetCenter = Bounds.Origin;
-
-				const FVector SourceShapePos = PCGDistance::CalcPosition(SourceShape, SourcePoint, TargetPoint, SourceCenter, TargetCenter);
-				const FVector TargetShapePos = PCGDistance::CalcPosition(TargetShape, TargetPoint, SourcePoint, TargetCenter, SourceCenter);
-
-				const FVector ToTargetShapeDir = TargetShapePos - SourceShapePos;
-				const FVector ToTargetCenterDir = TargetCenter - SourceCenter;
-
-				const double Sign = FMath::Sign(ToTargetShapeDir.Dot(ToTargetCenterDir));
-				const double ThisDistanceSquared = ToTargetShapeDir.SquaredLength() * Sign;
-
-				if (ThisDistanceSquared < MinDistanceSquared)
-				{
-					MinDistanceSquared = ThisDistanceSquared;
-					MinDistanceVector = ToTargetShapeDir;
-				}
-			};
-
-			auto CheckAgainstTargetPointData = [&SourceQueryBounds, &CalculateSDF](const UPCGPointData* TargetPointData)
-			{
-				check(TargetPointData);
 				
-				const PCGPointOctree::FPointOctree& Octree = TargetPointData->GetPointOctree();
-				const TArray<FPCGPoint>& TargetPoints = TargetPointData->GetPoints();
+		auto ProcessDistanceFunc = [SourceShape, TargetShape, &TargetPointDatas, MaximumDistance, MaximumDistanceRecip, bSetDensity, bOutputDistanceVector, OutputData, SourcePointData, &ResultCache, bWriteToAttribute = Accessor.IsValid(), Settings, SourceIndex](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+		{
+			check(StartReadIndex == StartWriteIndex);
 
-				Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(SourceQueryBounds.Origin, SourceQueryBounds.BoxExtent),
-					[&TargetPoints, &CalculateSDF](const PCGPointOctree::FPointRef& InPointRef)
+			if (!OutputData->HasSpatialDataParent())
+			{
+				SourcePointData->CopyPointsTo(OutputData, StartReadIndex, StartWriteIndex, Count);
+			}
+
+			const TConstPCGValueRange<FTransform> SourceTransformRange = SourcePointData->GetConstTransformValueRange();
+			const TConstPCGValueRange<FVector> SourceBoundsMinRange = SourcePointData->GetConstBoundsMinValueRange();
+			const TConstPCGValueRange<FVector> SourceBoundsMaxRange = SourcePointData->GetConstBoundsMaxValueRange();
+
+			TPCGValueRange<float> OutputDensityRange = bSetDensity ? OutputData->GetDensityValueRange(/*bAllocate=*/false) : TPCGValueRange<float>();
+
+			for (int32 Index = StartReadIndex; Index < (StartReadIndex + Count); ++Index)
+			{
+				const FTransform& SourceTransform = SourceTransformRange[Index];
+				const FVector& SourceBoundsMin = SourceBoundsMinRange[Index];
+				const FVector& SourceBoundsMax = SourceBoundsMaxRange[Index];
+
+				const FBoxSphereBounds SourceQueryBounds = FBoxSphereBounds(FBox(SourceBoundsMin - FVector(MaximumDistance), SourceBoundsMax + FVector(MaximumDistance))).TransformBy(SourceTransform);
+
+				const FVector SourceCenter = SourceTransform.TransformPosition(PCGPointHelpers::GetLocalCenter(SourceBoundsMin, SourceBoundsMax));
+
+				double MinDistanceSquared = MaximumDistance * MaximumDistance;
+				FVector MinDistanceVector = FVector::ZeroVector;
+
+				// Signed distance field for calculating the closest point of source and target
+				auto CalculateSDF = [Index, &MinDistanceSquared, &MinDistanceVector, SourcePointData, &SourceTransform, &SourceBoundsMin, &SourceBoundsMax, SourceCenter, SourceShape, TargetShape](const UPCGBasePointData* TargetPointData, const int32 TargetPointIndex, const FBoxSphereBounds& Bounds)
+				{
+					// If the source pointer and target pointer are the same, ignore distance to the exact same point
+					if (Index == TargetPointIndex && SourcePointData == TargetPointData)
 					{
-						CalculateSDF(TargetPoints[InPointRef.Index], InPointRef.Bounds);
-					});
-			};
+						return;
+					}
 
-			if (Settings->bCheckSourceAgainstRespectiveTarget)
-			{
-				CheckAgainstTargetPointData(TargetPointDatas[SourceIndex % TargetPointDatas.Num()]);
-			}
-			else
-			{
-				for (const UPCGPointData* TargetPointData : TargetPointDatas)
+					const FVector& TargetCenter = Bounds.Origin;
+
+					const FVector SourceShapePos = PCGDistance::CalcPosition(SourceShape, SourceTransform, SourceBoundsMin, SourceBoundsMax, SourceCenter, TargetCenter);
+					const FVector TargetShapePos = PCGDistance::CalcPosition(TargetShape, TargetPointData->GetTransform(TargetPointIndex), TargetPointData->GetBoundsMin(TargetPointIndex), TargetPointData->GetBoundsMax(TargetPointIndex), TargetCenter, SourceCenter);
+
+					const FVector ToTargetShapeDir = TargetShapePos - SourceShapePos;
+					const FVector ToTargetCenterDir = TargetCenter - SourceCenter;
+
+					const double Sign = FMath::Sign(ToTargetShapeDir.Dot(ToTargetCenterDir));
+					const double ThisDistanceSquared = ToTargetShapeDir.SquaredLength() * Sign;
+
+					if (ThisDistanceSquared < MinDistanceSquared)
+					{
+						MinDistanceSquared = ThisDistanceSquared;
+						MinDistanceVector = ToTargetShapeDir;
+					}
+				};
+
+				auto CheckAgainstTargetPointData = [&SourceQueryBounds, &CalculateSDF](const UPCGBasePointData* TargetPointData)
 				{
-					CheckAgainstTargetPointData(TargetPointData);
-				}
-			}
+					check(TargetPointData);
 
-			const double Distance = FMath::Sign(MinDistanceSquared) * FMath::Sqrt(FMath::Abs(MinDistanceSquared));
+					const PCGPointOctree::FPointOctree& Octree = TargetPointData->GetPointOctree();
+					
+					Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(SourceQueryBounds.Origin, SourceQueryBounds.BoxExtent),
+						[TargetPointData, &CalculateSDF](const PCGPointOctree::FPointRef& InPointRef)
+						{
+							CalculateSDF(TargetPointData, InPointRef.Index, InPointRef.Bounds);
+						});
+				};
 
-			if (bWriteToAttribute)
-			{
-				if (bOutputDistanceVector)
+				if (Settings->bCheckSourceAgainstRespectiveTarget)
 				{
-					ResultCache.DistanceVectors[WriteIndex] = MinDistanceVector;
+					CheckAgainstTargetPointData(TargetPointDatas[SourceIndex % TargetPointDatas.Num()]);
 				}
 				else
 				{
-					ResultCache.Distances[WriteIndex] = Distance;
+					for (const UPCGBasePointData* TargetPointData : TargetPointDatas)
+					{
+						CheckAgainstTargetPointData(TargetPointData);
+					}
+				}
+
+				const double Distance = FMath::Sign(MinDistanceSquared) * FMath::Sqrt(FMath::Abs(MinDistanceSquared));
+
+				if (bWriteToAttribute)
+				{
+					if (bOutputDistanceVector)
+					{
+						ResultCache.DistanceVectors[Index] = MinDistanceVector;
+					}
+					else
+					{
+						ResultCache.Distances[Index] = Distance;
+					}
+				}
+
+				if (bSetDensity)
+				{
+					OutputDensityRange[Index] = MaximumDistance > UE_DOUBLE_SMALL_NUMBER ? (FMath::Clamp(Distance, -MaximumDistance, MaximumDistance) * MaximumDistanceRecip) : 1.0f;
 				}
 			}
 
-			if (bSetDensity)
-			{
-				OutPoint.Density = MaximumDistance > UE_DOUBLE_SMALL_NUMBER ? (FMath::Clamp(Distance, -MaximumDistance, MaximumDistance) * MaximumDistanceRecip) : 1.0f;
-			}
-
-			return true;
+			return Count;
 		};
 
-		if (FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, SourcePoints.Num(), /*InitializeFunc=*/[]{}, ProcessDistance, /*bEnableTimeSlicing=*/false))
+		if (FPCGAsync::AsyncProcessingOneToOneRangeEx(
+			&Context->AsyncState,
+			SourcePointData->GetNumPoints(),
+			/*InitializeFunc=*/[]{},
+			ProcessDistanceFunc,
+			/*bTimeSliceEnabled=*/false))
 		{
 			if (Accessor.IsValid())
 			{

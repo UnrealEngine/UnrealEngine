@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
@@ -47,18 +47,17 @@ bool FPCGConvertToAttributeSetElement::ExecuteInternal(FPCGContext* Context) con
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{
-		if (Cast<UPCGPointData>(Input.Data) == nullptr)
+		if (Cast<UPCGBasePointData>(Input.Data) == nullptr)
 		{
 			continue;
 		}
 
-		const UPCGPointData* PointData = Cast<UPCGPointData>(Input.Data);
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Input.Data);
 		const UPCGMetadata* SourceMetadata = PointData->Metadata;
 		check(SourceMetadata);
 
 		// Note: this is very similar in idea to UPCGPointData::Flatten
-		if (SourceMetadata->GetAttributeCount() == 0 || Points.Num() == 0)
+		if (SourceMetadata->GetAttributeCount() == 0 || PointData->GetNumPoints() == 0)
 		{
 			continue;
 		}
@@ -69,10 +68,13 @@ bool FPCGConvertToAttributeSetElement::ExecuteInternal(FPCGContext* Context) con
 
 		// Create new entry that will map (or not) to the original parent
 		TArray<PCGMetadataEntryKey> EntryKeys;
-		EntryKeys.Reserve(Points.Num());
-		for (const FPCGPoint& Point : Points)
+
+		const TConstPCGValueRange<int64> MetadataEntryRange = PointData->GetConstMetadataEntryValueRange();
+		check(PointData->GetNumPoints() == MetadataEntryRange.Num());
+		EntryKeys.Reserve(MetadataEntryRange.Num());
+		for (int32 Index = 0; Index < MetadataEntryRange.Num(); ++Index)
 		{
-			EntryKeys.Add(ParamData->Metadata->AddEntry(Point.MetadataEntry));
+			EntryKeys.Add(ParamData->Metadata->AddEntry(MetadataEntryRange[Index]));
 		}
 
 		ParamData->Metadata->FlattenAndCompress(EntryKeys);

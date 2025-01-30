@@ -3,9 +3,9 @@
 #include "Elements/PCGFilterByIndex.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
 #include "Helpers/Parsing/PCGIndexing.h"
 #include "Helpers/Parsing/PCGParsing.h"
+#include "Utils/PCGLogErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGFilterByIndex)
 

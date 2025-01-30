@@ -33,24 +33,28 @@
 * 
 * Range with 5 Elements & StridedView of 5 Elements(s) or more
 * Range Indices [0, 1, 2, 3, 4] StridedView Indices [0, 1, 2, 3, 4]
+* 
+* Note: For multithreaded usage it is preferred to declare the ranges in each thread so that the 'StubValue' is thread local
+* 
 */
 template<typename ElementType, typename ViewType = TStridedView<ElementType>>
 class TPCGValueRange
 {
 public:
 	using SizeType = typename ViewType::SizeType;
+	using NonConstElementType = std::remove_const_t<ElementType>;
 
 	TPCGValueRange()
-		: ElementView(ViewType()), NumElements(0)
+		: TPCGValueRange(ViewType(), 0)
 	{
 	}
 
-	TPCGValueRange(ViewType InElementView)
-		: ElementView(InElementView), NumElements(InElementView.Num())
+	explicit TPCGValueRange(ViewType InElementView)
+		: TPCGValueRange(InElementView, InElementView.Num())
 	{
 	}
 
-	TPCGValueRange(ViewType InElementView, SizeType InNumElements)
+	explicit TPCGValueRange(ViewType InElementView, SizeType InNumElements)
 		: ElementView(InElementView), NumElements(InNumElements)
 	{
 	}
@@ -133,18 +137,41 @@ private:
 	
 	[[nodiscard]] FORCEINLINE ElementType& GetElementUnsafe(SizeType Index) const
 	{
-		return ElementView.GetUnsafe(Index % ElementView.Num());
+		const SizeType ViewIndex = Index % ElementView.Num();
+		ElementType& Value = ElementView.GetUnsafe(ViewIndex);
+
+		// Accessing the value for read in a multithreaded context is safe so no need for the StubValue here.
+		if constexpr (std::is_const_v<ElementType>)
+		{
+			return Value;
+		}
+		else
+		{			
+			// It is possible that our ElementView is a single value for non-allocated properties in which case 
+			// we want to prevent multithreaded writes to this single value.
+			// Only allowing to return the actual value reference if Index == ViewIndex.
+			// If not we return a StubValue reference which is local to the ValueRange object.
+			if (Index == ViewIndex)
+			{
+				return Value;
+			}
+			else
+			{
+				return StubValue;
+			}
+		}
 	}
 
 	[[nodiscard]] FORCEINLINE ElementType& GetElement(SizeType Index) const
 	{
 		RangeCheck(Index);
-		return ElementView.GetUnsafe(Index % ElementView.Num());
+		return GetElementUnsafe(Index);
 	}
 
 private:
 	ViewType ElementView;
 	SizeType NumElements;
+	mutable NonConstElementType StubValue;
 };
 
 template<typename ElementType> using TConstPCGValueRange = TPCGValueRange<const ElementType, TConstStridedView<ElementType>>;

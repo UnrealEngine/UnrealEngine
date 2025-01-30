@@ -95,21 +95,25 @@ bool FPCGPointFilterDensity::RunTest(const FString& Parameters)
 	UTEST_EQUAL(TEXT("OutFilter pin has 1 output"), OutFilterOutput.Num(), 1);
 
 	// Making sure the output is a PointData
-	const UPCGPointData* InFilterPointData = Cast<UPCGPointData>(InFilterOutput[0].Data);
-	const UPCGPointData* OutFilterPointData = Cast<UPCGPointData>(OutFilterOutput[0].Data);
+	const UPCGBasePointData* InFilterPointData = Cast<UPCGBasePointData>(InFilterOutput[0].Data);
+	const UPCGBasePointData* OutFilterPointData = Cast<UPCGBasePointData>(OutFilterOutput[0].Data);
 
 	UTEST_NOT_NULL(TEXT("InFilter data is a point data"), InFilterPointData);
 	UTEST_NOT_NULL(TEXT("OutFilter data is a point data"), OutFilterPointData);
 
+	const TConstPCGValueRange<float> InFilterDensityRange = InFilterPointData->GetConstDensityValueRange();
+
 	// Verifying that all points have the right density
-	for (const FPCGPoint& Point : InFilterPointData->GetPoints())
+	for (float InFilterDensity : InFilterDensityRange)
 	{
-		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) lower than the threshold (%f)"), Point.Density, DensityThreshold), Point.Density < DensityThreshold);
+		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) lower than the threshold (%f)"), InFilterDensity, DensityThreshold), InFilterDensity < DensityThreshold);
 	}
 
-	for (const FPCGPoint& Point : OutFilterPointData->GetPoints())
+	const TConstPCGValueRange<float> OutFilterDensityRange = OutFilterPointData->GetConstDensityValueRange();
+
+	for (float OutFilterDensity : OutFilterDensityRange)
 	{
-		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) higher or equal than the threshold (%f)"), Point.Density, DensityThreshold), Point.Density >= DensityThreshold);
+		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) higher or equal than the threshold (%f)"), OutFilterDensity, DensityThreshold), OutFilterDensity >= DensityThreshold);
 	}
 
 	return true;
@@ -153,21 +157,25 @@ bool FPCGPointFilterDensityRange::RunTest(const FString& Parameters)
 	UTEST_EQUAL(TEXT("OutFilter pin has 1 output"), OutFilterOutput.Num(), 1);
 
 	// Making sure the output is a PointData
-	const UPCGPointData* InFilterPointData = Cast<UPCGPointData>(InFilterOutput[0].Data);
-	const UPCGPointData* OutFilterPointData = Cast<UPCGPointData>(OutFilterOutput[0].Data);
+	const UPCGBasePointData* InFilterPointData = Cast<UPCGBasePointData>(InFilterOutput[0].Data);
+	const UPCGBasePointData* OutFilterPointData = Cast<UPCGBasePointData>(OutFilterOutput[0].Data);
 
 	UTEST_NOT_NULL(TEXT("InFilter data is a point data"), InFilterPointData);
 	UTEST_NOT_NULL(TEXT("OutFilter data is a point data"), OutFilterPointData);
 
+	const TConstPCGValueRange<float> InFilterDensityRange = InFilterPointData->GetConstDensityValueRange();
+
 	// Verifying that all points have the right density
-	for (const FPCGPoint& Point : InFilterPointData->GetPoints())
+	for (float InFilterDensity : InFilterDensityRange)
 	{
-		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) within the range ([%f, %f])"), Point.Density, DensityMinThreshold, DensityMaxThreshold), (Point.Density >= DensityMinThreshold) && (Point.Density <= DensityMaxThreshold));
+		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) within the range ([%f, %f])"), InFilterDensity, DensityMinThreshold, DensityMaxThreshold), (InFilterDensity >= DensityMinThreshold) && (InFilterDensity <= DensityMaxThreshold));
 	}
 
-	for (const FPCGPoint& Point : OutFilterPointData->GetPoints())
+	const TConstPCGValueRange<float> OutFilterDensityRange = OutFilterPointData->GetConstDensityValueRange();
+
+	for (float OutFilterDensity : OutFilterDensityRange)
 	{
-		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) outside the range ([%f, %f])"), Point.Density, DensityMinThreshold, DensityMaxThreshold), (Point.Density < DensityMinThreshold) || (Point.Density > DensityMaxThreshold));
+		UTEST_TRUE(*FString::Printf(TEXT("Point has a density (%f) outside the range ([%f, %f])"), OutFilterDensity, DensityMinThreshold, DensityMaxThreshold), (OutFilterDensity < DensityMinThreshold) || (OutFilterDensity > DensityMaxThreshold));
 	}
 
 	return true;
@@ -365,15 +373,15 @@ bool FPCGAttributeFilterSkipTestBug::RunTest(const FString& Parameters)
 	UTEST_EQUAL(TEXT("OutFilter pin has 1 output"), OutFilterOutput.Num(), 1);
 
 	// Making sure the output is a PointData
-	const UPCGPointData* InFilterPointData = Cast<UPCGPointData>(InFilterOutput[0].Data);
-	const UPCGPointData* OutFilterPointData = Cast<UPCGPointData>(OutFilterOutput[0].Data);
+	const UPCGBasePointData* InFilterPointData = Cast<UPCGBasePointData>(InFilterOutput[0].Data);
+	const UPCGBasePointData* OutFilterPointData = Cast<UPCGBasePointData>(OutFilterOutput[0].Data);
 
 	UTEST_NOT_NULL(TEXT("InFilter data is a point data"), InFilterPointData);
 	UTEST_NOT_NULL(TEXT("OutFilter data is a point data"), OutFilterPointData);
 
 	// We should have the inside filter with half the points and the outside filter to the rest
-	UTEST_EQUAL(TEXT("InFilter data has the right number of points"), InFilterPointData->GetPoints().Num(), HalfNumPoints);
-	UTEST_EQUAL(TEXT("OutFilter data has the right number of points"), OutFilterPointData->GetPoints().Num(), HalfNumPoints);
+	UTEST_EQUAL(TEXT("InFilter data has the right number of points"), InFilterPointData->GetNumPoints(), HalfNumPoints);
+	UTEST_EQUAL(TEXT("OutFilter data has the right number of points"), OutFilterPointData->GetNumPoints(), HalfNumPoints);
 
 	return true;
 }

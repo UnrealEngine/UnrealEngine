@@ -6,7 +6,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGEdge.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGProjectionData.h"
 #include "Data/PCGSpatialData.h"
 
@@ -103,9 +103,9 @@ bool FPCGProjectionElement::ExecuteInternal(FPCGContext* Context) const
 
 		const UPCGSpatialData* OutputData = ProjectionData;
 
-		if (Settings->bForceCollapseToPoint || ProjectionSource->IsA<UPCGPointData>())
+		if (Settings->bForceCollapseToPoint || ProjectionSource->IsA<UPCGBasePointData>())
 		{
-			OutputData = OutputData->ToPointData(Context);
+			OutputData = OutputData->ToBasePointData(Context);
 		}
 		else if (OutputData->RequiresCollapseToSample())
 		{

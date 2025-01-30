@@ -6,6 +6,7 @@
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGSettings.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
 #include "Grid/PCGPartitionActor.h"
@@ -43,6 +44,46 @@ namespace PCGHelpers
 	int ComputeSeedFromPosition(const FVector& InPosition)
 	{
 		return ComputeSeed(static_cast<int>(InPosition.X), static_cast<int>(InPosition.Y), static_cast<int>(InPosition.Z));
+	}
+
+	FRandomStream GetRandomStreamFromSeed(int32 InSeed, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
+	{
+		int Seed = InSeed;
+
+		if (OptionalSettings && OptionalComponent)
+		{
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalComponent->Seed);
+		}
+		else if (OptionalSettings)
+		{
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed);
+		}
+		else if (OptionalComponent)
+		{
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalComponent->Seed);
+		}
+
+		return FRandomStream(Seed);
+	}
+
+	FRandomStream GetRandomStreamFromTwoSeeds(int32 SeedA, int32 SeedB, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
+	{
+		int Seed = PCGHelpers::ComputeSeed(SeedA, SeedB);
+
+		if (OptionalSettings && OptionalComponent)
+		{
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalComponent->Seed);
+		}
+		else if (OptionalSettings)
+		{
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed);
+		}
+		else if (OptionalComponent)
+		{
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalComponent->Seed);
+		}
+
+		return FRandomStream(Seed);
 	}
 
 	bool IsInsideBounds(const FBox& InBox, const FVector& InPosition)

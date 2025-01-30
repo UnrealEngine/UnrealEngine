@@ -279,7 +279,7 @@ bool FPCGCreatePointsGridElement::ExecuteInternal(FPCGContext* Context) const
 				const int32 WriteIndex = StartWriteIndex + NumWritten;
 				TransformRange[WriteIndex] = PointTransform;
 				SeedRange[WriteIndex] = PCGHelpers::ComputeSeedFromPosition(PointTransform.GetLocation());
-				NumWritten++;
+				++NumWritten;
 			}
 		}
 

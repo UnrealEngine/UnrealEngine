@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Math/Box.h"
+#include "Math/RandomStream.h"
 
 #include "PCGHelpers.generated.h"
 
@@ -18,6 +19,7 @@ class ALandscapeProxy;
 class UPCGComponent;
 class UPCGGraph;
 class UPCGMetadata;
+class UPCGSettings;
 class UWorld;
 struct FPCGContext;
 struct FPCGPoint;
@@ -34,6 +36,8 @@ namespace PCGHelpers
 	PCG_API int ComputeSeed(int A, int B);
 	PCG_API int ComputeSeed(int A, int B, int C);
 	PCG_API int ComputeSeedFromPosition(const FVector& InPosition);
+	PCG_API FRandomStream GetRandomStreamFromSeed(int32 Seed, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
+	PCG_API FRandomStream GetRandomStreamFromTwoSeeds(int32 SeedA, int32 SeedB, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
 
 	PCG_API bool IsInsideBounds(const FBox& InBox, const FVector& InPosition);
 	PCG_API bool IsInsideBoundsXY(const FBox& InBox, const FVector& InPosition);

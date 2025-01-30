@@ -5,7 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAttribute.h"
@@ -258,7 +258,7 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				if (Settings->bHasSpatialToPointDeprecation)
 				{
-					InputData = InputSpatialData->ToPointData();
+					InputData = InputSpatialData->ToBasePointData(Context);
 				}
 			}
 
@@ -282,7 +282,7 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 
 			// Same verification for the seed. If we have no custom seed but points, use the $Seed accessor.
 			// Otherwise, it will just use the index of the element as the seed (combined with component + settings seed of course)
-			const UPCGPointData* InputPointData = Cast<UPCGPointData>(Input.Data);
+			const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Input.Data);
 			if (Settings->bHasCustomSeedSource || InputPointData)
 			{
 				if (Settings->bHasCustomSeedSource)

@@ -2,7 +2,7 @@
 
 #include "Elements/PCGMergeElement.h"
 
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "PCGContext.h"
 #include "PCGPin.h"
 
@@ -70,7 +70,7 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	UPCGPointData* TargetPointData = nullptr;
+	UPCGBasePointData* TargetPointData = nullptr;
 	FPCGTaggedData* TargetTaggedData = nullptr;
 
 	int32 TotalPointCount = 0;
@@ -79,7 +79,7 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	// Done in two passes for futureproofing - expecting changes in the metadata attribute creation vs. usage in points
 	for (const FPCGTaggedData& Source : Sources)
 	{
-		const UPCGPointData* SourcePointData = Cast<const UPCGPointData>(Source.Data);
+		const UPCGBasePointData* SourcePointData = Cast<const UPCGBasePointData>(Source.Data);
 
 		if (!SourcePointData)
 		{
@@ -87,12 +87,12 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		if (SourcePointData->GetPoints().IsEmpty())
+		if (SourcePointData->GetNumPoints() == 0)
 		{
 			continue;
 		}
 
-		TotalPointCount += SourcePointData->GetPoints().Num();
+		TotalPointCount += SourcePointData->GetNumPoints();
 
 		// First data that's valid - will be the original output so we don't do a copy unless we actually need it
 		if (!TargetTaggedData)
@@ -104,8 +104,12 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 			// Second valid data - we'll create the actual merged data at this point
 			check(TargetTaggedData);
 
-			TargetPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-			TargetPointData->InitializeFromData(CastChecked<const UPCGPointData>(TargetTaggedData->Data), nullptr, bMergeMetadata);
+			TargetPointData = FPCGContext::NewPointData_AnyThread(Context);
+			FPCGInitializeFromDataParams InitializeFromDataParams(CastChecked<const UPCGBasePointData>(TargetTaggedData->Data));
+			InitializeFromDataParams.bInheritSpatialData = false;
+			InitializeFromDataParams.bInheritMetadata = bMergeMetadata;
+			
+			TargetPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 			TargetTaggedData->Data = TargetPointData;
 		}
 
@@ -127,34 +131,60 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	TArray<FPCGPoint>& TargetPoints = TargetPointData->GetMutablePoints();
-	TargetPoints.Reserve(TotalPointCount);
+	TargetPointData->SetNumPoints(TotalPointCount);
+	int32 PointOffset = 0;
 
-	for(int32 SourceIndex = 0; SourceIndex < Sources.Num(); ++SourceIndex)
+	for(int32 SourceDataIndex = 0; SourceDataIndex < Sources.Num(); ++SourceDataIndex)
 	{
-		const UPCGPointData* SourcePointData = Cast<const UPCGPointData>(Sources[SourceIndex].Data);
+		const UPCGBasePointData* SourcePointData = Cast<const UPCGBasePointData>(Sources[SourceDataIndex].Data);
+		const int32 NumSourcePoints = SourcePointData ? SourcePointData->GetNumPoints() : 0;
 
-		if (!SourcePointData)
+		if (NumSourcePoints == 0)
 		{
 			continue;
 		}
 
-		int32 PointOffset = TargetPoints.Num();
-		TargetPoints.Append(SourcePointData->GetPoints());
+		SourcePointData->CopyPointsTo(TargetPointData, 0, PointOffset, NumSourcePoints);
 
-		if ((!bMergeMetadata || SourceIndex != 0) && !SourcePointData->GetPoints().IsEmpty())
+		if ((!bMergeMetadata || SourceDataIndex != 0))
 		{
-			TArrayView<FPCGPoint> TargetPointsSubset = MakeArrayView(&TargetPoints[PointOffset], SourcePointData->GetPoints().Num());
-			for (FPCGPoint& Point : TargetPointsSubset)
+			TPCGValueRange<int64> TargetMetadataEntryRange = TargetPointData->GetMetadataEntryValueRange();
+			for (int32 TargetIndex = PointOffset; TargetIndex < PointOffset + NumSourcePoints; ++TargetIndex)
 			{
-				Point.MetadataEntry = PCGInvalidEntryKey;
+				TargetMetadataEntryRange[TargetIndex] = PCGInvalidEntryKey;
 			}
 
 			if (bMergeMetadata && TargetPointData->Metadata && SourcePointData->Metadata && SourcePointData->Metadata->GetAttributeCount() > 0)
 			{
-				TargetPointData->Metadata->SetPointAttributes(MakeArrayView(SourcePointData->GetPoints()), SourcePointData->Metadata, TargetPointsSubset, Context);
+				// Extract the metadata entry keys from the in & out points
+				TArray<PCGMetadataEntryKey, TInlineAllocator<256>> SourceKeys;
+				SourceKeys.SetNumUninitialized(NumSourcePoints);
+
+				const TConstPCGValueRange<int64> SourceMetadataEntryRange = SourcePointData->GetConstMetadataEntryValueRange();
+				for (int32 SourceIndex = 0; SourceIndex < SourceKeys.Num(); ++SourceIndex)
+				{
+					SourceKeys[SourceIndex] = SourceMetadataEntryRange[SourceIndex];
+				}
+				
+				TArray<PCGMetadataEntryKey, TInlineAllocator<256>> TargetKeys;
+				TargetKeys.SetNumUninitialized(NumSourcePoints);
+								
+				for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+				{
+					TargetKeys[TargetIndex] = PCGInvalidEntryKey;
+				}
+
+				TargetPointData->Metadata->SetAttributes(SourceKeys, SourcePointData->Metadata, TargetKeys, Context);
+
+				// Write back
+				for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+				{
+					TargetMetadataEntryRange[PointOffset + TargetIndex] = TargetKeys[TargetIndex];
+				}
 			}
 		}
+
+		PointOffset += NumSourcePoints;
 	}
 	
 	return true;

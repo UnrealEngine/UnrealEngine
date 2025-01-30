@@ -6,7 +6,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
@@ -100,7 +100,7 @@ namespace PCGAttributeFilterHelpers
 		bool bUseInputDataForThreshold = false;
 		bool bUseSpatialQuery = false;
 
-		UPCGPointData* ThresholdPointData = nullptr;
+		UPCGBasePointData* ThresholdPointData = nullptr;
 		const UPCGSpatialData* ThresholdSpatialData = nullptr;
 	};
 
@@ -130,7 +130,7 @@ namespace PCGAttributeFilterHelpers
 					// If the threshold is spatial or points (and spatial query is enabled), we'll use spatial query (meaning we'll have to sample points).
 					// Don't create an accessor yet (ThresholdData = nullptr), it will be created further down.
 					OutThresholdInfo.ThresholdSpatialData = ThresholdSpatialData;
-					if (!ThresholdSpatialData->IsA<UPCGPointData>() || ThresholdSettings.bUseSpatialQuery)
+					if (!ThresholdSpatialData->IsA<UPCGBasePointData>() || ThresholdSettings.bUseSpatialQuery)
 					{
 						OutThresholdInfo.bUseSpatialQuery = true;
 						ThresholdData = nullptr;
@@ -176,9 +176,14 @@ namespace PCGAttributeFilterHelpers
 				// Reset the point data and reserving some points
 				// No need to reserve the full number of points, since we'll go by chunk
 				// Only allocate the chunk size
-				InOutThresholdInfo.ThresholdPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-				InOutThresholdInfo.ThresholdPointData->InitializeFromData(InOutThresholdInfo.ThresholdSpatialData);
-				InOutThresholdInfo.ThresholdPointData->GetMutablePoints().SetNum(PCGAttributeFilterConstants::ChunkSize);
+				InOutThresholdInfo.ThresholdPointData = FPCGContext::NewPointData_AnyThread(InContext);
+
+				FPCGInitializeFromDataParams InitializeFromDataParams(InOutThresholdInfo.ThresholdSpatialData);
+				InitializeFromDataParams.bInheritSpatialData = false;
+
+				InOutThresholdInfo.ThresholdPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+				InOutThresholdInfo.ThresholdPointData->SetNumPoints(PCGAttributeFilterConstants::ChunkSize);
+				InOutThresholdInfo.ThresholdPointData->AllocateProperties(EPCGPointNativeProperties::All);
 			}
 
 			// Accessor will be valid, but keys will point to default points. But since it is a view, it will be updated when we sample the points.
@@ -533,9 +538,9 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 
 	struct FOperationData
 	{
-		const TArray<FPCGPoint>* OriginalPoints = nullptr;
-		TArray<FPCGPoint>* InFilterPoints = nullptr;
-		TArray<FPCGPoint>* OutFilterPoints = nullptr;
+		const UPCGBasePointData* OriginalPointData = nullptr;
+		UPCGBasePointData* InFilterPointData = nullptr;
+		UPCGBasePointData* OutFilterPointData = nullptr;
 		TBitArray<TInlineAllocator<2048>> FilterBitArray;
 
 		const UPCGMetadata* OriginalMetadata = nullptr;
@@ -588,13 +593,13 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 
 		if (const UPCGSpatialData* SpatialInput = Cast<const UPCGSpatialData>(OriginalData))
 		{
-			if (!SpatialInput->IsA<UPCGPointData>())
+			if (!SpatialInput->IsA<UPCGBasePointData>())
 			{
-				const UPCGPointData* OriginalPointData = nullptr;
+				const UPCGBasePointData* OriginalPointData = nullptr;
 
 				if (bHasSpatialToPointDeprecation)
 				{
-					OriginalPointData = SpatialInput->ToPointData(Context);
+					OriginalPointData = SpatialInput->ToBasePointData(Context);
 				}
 
 				if (!OriginalPointData)
@@ -686,19 +691,23 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 
 		if (OperationData.bIsInputPointData)
 		{
-			const UPCGPointData* OriginalPointData = CastChecked<UPCGPointData>(OriginalData);
-			UPCGPointData* InFilterPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-			UPCGPointData* OutFilterPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+			const UPCGBasePointData* OriginalPointData = CastChecked<UPCGBasePointData>(OriginalData);
+			UPCGBasePointData* InFilterPointData = FPCGContext::NewPointData_AnyThread(Context);
+			UPCGBasePointData* OutFilterPointData = FPCGContext::NewPointData_AnyThread(Context);
 
-			OperationData.OriginalPoints = &OriginalPointData->GetPoints();
+			OperationData.OriginalPointData = OriginalPointData;
 
-			InFilterPointData->InitializeFromData(OriginalPointData);
-			OutFilterPointData->InitializeFromData(OriginalPointData);
-			OperationData.InFilterPoints = &InFilterPointData->GetMutablePoints();
-			OperationData.OutFilterPoints = &OutFilterPointData->GetMutablePoints();
+			FPCGInitializeFromDataParams InitializeFromDataParams(OriginalPointData);
+			InitializeFromDataParams.bInheritSpatialData = false;
+
+			InFilterPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+			OutFilterPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+			OperationData.InFilterPointData = InFilterPointData;
+			OperationData.OutFilterPointData = OutFilterPointData;
 
 			// Will be set individually in batches
-			OperationData.FilterBitArray.SetNumUninitialized(OriginalPointData->GetPoints().Num());
+			OperationData.FilterBitArray.SetNumUninitialized(OriginalPointData->GetNumPoints());
 
 			InFilterData = InFilterPointData;
 			OutFilterData = OutFilterPointData;
@@ -767,22 +776,24 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 				}
 
 				// Sampling the points if needed
-				auto SamplePointData = [Range, StartIndex, &OperationData, &SkipTests](UPCGPointData* InPointData, const UPCGSpatialData* InSpatialData)
+				auto SamplePointData = [Range, StartIndex, &OperationData, &SkipTests](UPCGBasePointData* InPointData, const UPCGSpatialData* InSpatialData)
 				{
 					if (InPointData != nullptr)
 					{
+						const FConstPCGPointValueRanges OriginalRanges(OperationData.OriginalPointData);
+						FPCGPointValueRanges ThresholdRanges(InPointData, /*bAllocate=*/false);
+
 						// Threshold points only have "ChunkSize" points.
-						TArray<FPCGPoint>& ThresholdPoints = InPointData->GetMutablePoints();
-						check(OperationData.OriginalPoints);
 						for (int32 j = 0; j < Range; ++j)
 						{
 							FPCGPoint ThresholdPoint;
-							const FPCGPoint& SourcePoint = (*OperationData.OriginalPoints)[StartIndex + j];
+							const FPCGPoint SourcePoint = OriginalRanges.GetPoint(StartIndex + j);
+
 							// If we already mark this point to skip test, don't even try to sample.
 							// If the sample fails, mark the point to skip test.
 							if (!SkipTests[j] && InSpatialData->SamplePoint(SourcePoint.Transform, SourcePoint.GetLocalBounds(), ThresholdPoint, InPointData->Metadata))
 							{
-								ThresholdPoints[j] = ThresholdPoint;
+								ThresholdRanges.SetFromPoint(j, ThresholdPoint);
 							}
 							else
 							{
@@ -835,23 +846,32 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 		{
 			if (OperationData.bIsInputPointData)
 			{
-				check(OperationData.OriginalPoints);
-
 				const int32 NumInFilterPoints = OperationData.FilterBitArray.CountSetBits();
-				const int32 NumOutFilterPoints = OperationData.OriginalPoints->Num() - NumInFilterPoints;
+				const int32 NumOutFilterPoints = OperationData.OriginalPointData->GetNumPoints() - NumInFilterPoints;
 
-				OperationData.InFilterPoints->Reserve(NumInFilterPoints);
-				OperationData.OutFilterPoints->Reserve(NumOutFilterPoints);
+				int32 InFilterWriteIndex = 0;
+				OperationData.InFilterPointData->SetNumPoints(NumInFilterPoints);
+				OperationData.InFilterPointData->AllocateProperties(OperationData.OriginalPointData->GetAllocatedProperties());
 
+				int32 OutFilterWriteIndex = 0;
+				OperationData.OutFilterPointData->SetNumPoints(NumOutFilterPoints);
+				OperationData.OutFilterPointData->AllocateProperties(OperationData.OriginalPointData->GetAllocatedProperties());
+
+				const FConstPCGPointValueRanges OriginalRanges(OperationData.OriginalPointData);
+				FPCGPointValueRanges InFilterRanges(OperationData.InFilterPointData, /*bAllocate=*/false);
+				FPCGPointValueRanges OutFilterRanges(OperationData.OutFilterPointData, /*bAllocate=*/false);
+								
 				for (int32 Index = 0; Index < OperationData.FilterBitArray.Num(); ++Index)
 				{
 					if (OperationData.FilterBitArray[Index])
 					{
-						OperationData.InFilterPoints->Add((*OperationData.OriginalPoints)[Index]);
+						InFilterRanges.SetFromValueRanges(InFilterWriteIndex, OriginalRanges, Index);						
+						++InFilterWriteIndex;
 					}
 					else
 					{
-						OperationData.OutFilterPoints->Add((*OperationData.OriginalPoints)[Index]);
+						OutFilterRanges.SetFromValueRanges(OutFilterWriteIndex, OriginalRanges, Index);
+						++OutFilterWriteIndex;
 					}
 				}
 			}

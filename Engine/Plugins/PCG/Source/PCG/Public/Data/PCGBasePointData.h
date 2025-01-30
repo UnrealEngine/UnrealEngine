@@ -297,3 +297,91 @@ inline TConstPCGValueRange<T> UPCGBasePointData::GetConstValueRange(EPCGPointNat
 	
 	return TConstPCGValueRange<T>();
 }
+
+struct FConstPCGPointValueRanges
+{
+	FConstPCGPointValueRanges() = default;
+
+	FConstPCGPointValueRanges(const UPCGBasePointData* InBasePointData)
+	{
+		TransformRange = InBasePointData->GetConstTransformValueRange();
+		DensityRange = InBasePointData->GetConstDensityValueRange();
+		SteepnessRange = InBasePointData->GetConstSteepnessValueRange();
+		BoundsMinRange = InBasePointData->GetConstBoundsMinValueRange();
+		BoundsMaxRange = InBasePointData->GetConstBoundsMaxValueRange();
+		ColorRange = InBasePointData->GetConstColorValueRange();
+		SeedRange = InBasePointData->GetConstSeedValueRange();
+		MetadataEntryRange = InBasePointData->GetConstMetadataEntryValueRange();
+	}
+
+	FPCGPoint GetPoint(int32 Index) const
+	{
+		FPCGPoint Point(TransformRange[Index], DensityRange[Index], SeedRange[Index]);
+		Point.BoundsMin = BoundsMinRange[Index];
+		Point.BoundsMax = BoundsMaxRange[Index];
+		Point.Steepness = SteepnessRange[Index];
+		Point.Color = ColorRange[Index];
+		Point.MetadataEntry = MetadataEntryRange[Index];
+
+		return Point;
+	}
+
+	TConstPCGValueRange<FTransform> TransformRange;
+	TConstPCGValueRange<float> DensityRange;
+	TConstPCGValueRange<float> SteepnessRange;
+	TConstPCGValueRange<FVector> BoundsMinRange;
+	TConstPCGValueRange<FVector> BoundsMaxRange;
+	TConstPCGValueRange<FVector4> ColorRange;
+	TConstPCGValueRange<int32> SeedRange;
+	TConstPCGValueRange<int64> MetadataEntryRange;
+};
+
+struct FPCGPointValueRanges
+{
+	FPCGPointValueRanges() = default;
+
+	FPCGPointValueRanges(UPCGBasePointData* InBasePointData, bool bAllocate = true)
+	{
+		TransformRange = InBasePointData->GetTransformValueRange(bAllocate);
+		DensityRange = InBasePointData->GetDensityValueRange(bAllocate);
+		SteepnessRange = InBasePointData->GetSteepnessValueRange(bAllocate);
+		BoundsMinRange = InBasePointData->GetBoundsMinValueRange(bAllocate);
+		BoundsMaxRange = InBasePointData->GetBoundsMaxValueRange(bAllocate);
+		ColorRange = InBasePointData->GetColorValueRange(bAllocate);
+		SeedRange = InBasePointData->GetSeedValueRange(bAllocate);
+		MetadataEntryRange = InBasePointData->GetMetadataEntryValueRange(bAllocate);
+	}
+
+	TPCGValueRange<FTransform> TransformRange;
+	TPCGValueRange<float> DensityRange;
+	TPCGValueRange<float> SteepnessRange;
+	TPCGValueRange<FVector> BoundsMinRange;
+	TPCGValueRange<FVector> BoundsMaxRange;
+	TPCGValueRange<FVector4> ColorRange;
+	TPCGValueRange<int32> SeedRange;
+	TPCGValueRange<int64> MetadataEntryRange;
+
+	void SetFromPoint(int32 Index, const FPCGPoint& Point)
+	{
+		TransformRange[Index] = Point.Transform;
+		DensityRange[Index] = Point.Density;
+		SteepnessRange[Index] = Point.Steepness;
+		BoundsMinRange[Index] = Point.BoundsMin;
+		BoundsMaxRange[Index] = Point.BoundsMax;
+		ColorRange[Index] = Point.Color;
+		SeedRange[Index] = Point.Seed;
+		MetadataEntryRange[Index] = Point.MetadataEntry;
+	}
+		
+	void SetFromValueRanges(int32 WriteIndex, const FConstPCGPointValueRanges& ReadRange, int32 ReadIndex)
+	{
+		TransformRange[WriteIndex] = ReadRange.TransformRange[ReadIndex];
+		DensityRange[WriteIndex] = ReadRange.DensityRange[ReadIndex];
+		SteepnessRange[WriteIndex] = ReadRange.SteepnessRange[ReadIndex];
+		BoundsMinRange[WriteIndex] = ReadRange.BoundsMinRange[ReadIndex];
+		BoundsMaxRange[WriteIndex] = ReadRange.BoundsMaxRange[ReadIndex];
+		ColorRange[WriteIndex] = ReadRange.ColorRange[ReadIndex];
+		SeedRange[WriteIndex] = ReadRange.SeedRange[ReadIndex];
+		MetadataEntryRange[WriteIndex] = ReadRange.MetadataEntryRange[ReadIndex];
+	}
+};

@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/PCGSortAttributes.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
@@ -65,18 +65,17 @@ bool FPCGSortPointsTest_Ascending::RunTest(const FString& Parameters)
 
 	// compare point data
 	const FPCGTaggedData& Output = Outputs[0];
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Output.Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Output.Data);
 	UTEST_NOT_NULL("Output is a point data", OutPointData);
 	check(OutPointData);
+	
+	const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	for (int i = 0; i < OutPoints.Num() - 1; ++i)
+	for (int32 i = 0; i < DensityRange.Num() - 1; ++i)
 	{
-		UTEST_TRUE(FString::Format(TEXT("{0} is less than/equal to {1}"), { OutPoints[i].Density, OutPoints[i + 1].Density }), OutPoints[i].Density <= OutPoints[i + 1].Density);
+		UTEST_TRUE(FString::Format(TEXT("{0} is less than/equal to {1}"), { DensityRange[i], DensityRange[i + 1] }), DensityRange[i] <= DensityRange[i + 1]);
 	}
 
-	
 	return true;
 }
 
@@ -125,16 +124,16 @@ bool FPCGSortPointsTest_Descending::RunTest(const FString& Parameters)
 
 	// compare point data
 	const FPCGTaggedData& Output = Outputs[0];
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Output.Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Output.Data);
 
 	UTEST_NOT_NULL("Output is a point data", OutPointData);
 	check(OutPointData);
+	
+	const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	for (int i = 0; i < OutPoints.Num() - 1; ++i)
+	for (int i = 0; i < DensityRange.Num() - 1; ++i)
 	{
-		UTEST_TRUE(FString::Format(TEXT("{0} is greater than/equal to {1}"), { OutPoints[i].Density, OutPoints[i + 1].Density }), OutPoints[i].Density >= OutPoints[i + 1].Density);
+		UTEST_TRUE(FString::Format(TEXT("{0} is greater than/equal to {1}"), { DensityRange[i], DensityRange[i + 1] }), DensityRange[i] >= DensityRange[i + 1]);
 	}
 	
 	return true;
@@ -188,23 +187,28 @@ bool FPCGSortPointsTest_SameValues::RunTest(const FString& Parameters)
 	const FPCGTaggedData& Input = Inputs[0];
 	const FPCGTaggedData& Output = Outputs[0];
 
-	const UPCGPointData* InPointData = Cast<UPCGPointData>(Input.Data);
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Output.Data);
+	const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(Input.Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Output.Data);
 
 	UTEST_NOT_NULL("Output is a point data", OutPointData);
 	check(InPointData && OutPointData);
+		
+	UTEST_EQUAL("Arrays have the same number of points:", InPointData->GetNumPoints(), OutPointData->GetNumPoints());
 
-	const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<int32> InSeedRange = InPointData->GetConstSeedValueRange();
+	const TConstPCGValueRange<float> InDensityRange = InPointData->GetConstDensityValueRange();
+	const TConstPCGValueRange<FTransform> InTransformRange = InPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Arrays have the same number of points:", InPoints.Num(), OutPoints.Num());
+	const TConstPCGValueRange<int32> OutSeedRange = OutPointData->GetConstSeedValueRange();
+	const TConstPCGValueRange<float> OutDensityRange = OutPointData->GetConstDensityValueRange();
+	const TConstPCGValueRange<FTransform> OutTransformRange = OutPointData->GetConstTransformValueRange();
 
-	for (int i = 0; i < InPoints.Num(); ++i)
+	for (int i = 0; i < InPointData->GetNumPoints(); ++i)
 	{
 		//if they're in the same spots after sorting, they should have exactly the same properties across the board
-		UTEST_EQUAL(FString::Format(TEXT("UnsortedArray[{0}].Seed is equal to SortedArray[{0}].Seed"), {i}), OutPoints[i].Seed, InPoints[i].Seed);
-		UTEST_EQUAL(FString::Format(TEXT("UnsortedArray[{0}].Density is equal to SortedArray[{0}].Density"), {i}), OutPoints[i].Density, InPoints[i].Density);
-		UTEST_EQUAL(FString::Format(TEXT("UnsortedArray[{0}].Transform is equal to SortedArray[{0}].Transform"), {i}), OutPoints[i].Transform, InPoints[i].Transform);
+		UTEST_EQUAL(FString::Format(TEXT("UnsortedArray[{0}].Seed is equal to SortedArray[{0}].Seed"), {i}), OutSeedRange[i], InSeedRange[i]);
+		UTEST_EQUAL(FString::Format(TEXT("UnsortedArray[{0}].Density is equal to SortedArray[{0}].Density"), {i}), OutDensityRange[i], InDensityRange[i]);
+		UTEST_EQUAL(FString::Format(TEXT("UnsortedArray[{0}].Transform is equal to SortedArray[{0}].Transform"), {i}), OutTransformRange[i], InTransformRange[i]);
 	}
 
 	return true;

@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
@@ -42,8 +42,6 @@ namespace PCGMetadataPartitionCommon
 		{
 			return {};
 		}
-
-		TMap<PCGMetadataValueKey, UPCGPointData*> ValueToData;
 
 		// Get all value keys (-1 + 0 - N)
 		const int64 MetadataValueKeyCount = InAttribute->GetValueKeyOffsetForChild();
@@ -422,7 +420,7 @@ namespace PCGMetadataPartitionCommon
 	/**
 	* Do a partition on the given point data for the selector
 	*/
-	TArray<UPCGData*> AttributePointPartition(const UPCGPointData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
+	TArray<UPCGData*> AttributePointPartition(const UPCGBasePointData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
 		TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
 		if (Partition.IsEmpty())
@@ -432,7 +430,6 @@ namespace PCGMetadataPartitionCommon
 
 		TArray<UPCGData*> PartitionedData;
 		PartitionedData.Reserve(Partition.Num());
-		const TArray<FPCGPoint>& Points = InData->GetPoints();
 
 		for (TArray<int32>& Indices : Partition)
 		{
@@ -441,22 +438,21 @@ namespace PCGMetadataPartitionCommon
 				continue;
 			}
 
-			UPCGPointData* CurrentPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InOptionalContext);
+			UPCGBasePointData* CurrentPointData = FPCGContext::NewPointData_AnyThread(InOptionalContext);
 			PartitionedData.Add(CurrentPointData);
-			CurrentPointData->InitializeFromData(InData);
 
-			TArray<FPCGPoint>& OutPoints = CurrentPointData->GetMutablePoints();
-			OutPoints.Reserve(Indices.Num());
-			for (int32 Index : Indices)
-			{
-				OutPoints.Add(Points[Index]);
-			}
+			FPCGInitializeFromDataParams InitializeFromDataParams(InData);
+			InitializeFromDataParams.bInheritSpatialData = false;
+
+			CurrentPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+			UPCGBasePointData::CopyPoints(InData, CurrentPointData, Indices, /*bCopyAll=*/false);
 		}
 
 		return PartitionedData;
 	}
 
-	UPCGData* RemoveDuplicatesPoint(const UPCGPointData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
+	UPCGData* RemoveDuplicatesPoint(const UPCGBasePointData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
 		TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
 		if (Partition.IsEmpty())
@@ -464,28 +460,29 @@ namespace PCGMetadataPartitionCommon
 			return nullptr;
 		}
 
-		const TArray<FPCGPoint>& Points = InData->GetPoints();
-
-		UPCGPointData* OutputPointData = nullptr;
+		UPCGBasePointData* OutputPointData = nullptr;
+		TArray<int32> IndicesToCopy;
+		IndicesToCopy.Reserve(Partition.Num());
 
 		for (TArray<int32>& Indices : Partition)
 		{
-			if (Indices.IsEmpty())
-			{
-				continue;
-			}
-
-			if (!OutputPointData)
-			{
-				OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InOptionalContext);
-				OutputPointData->InitializeFromData(InData);
-
-				OutputPointData->GetMutablePoints().Reserve(Partition.Num());
-			}
-
-			check(OutputPointData);
-			OutputPointData->GetMutablePoints().Add(Points[Indices[0]]);
+			IndicesToCopy.Add(Indices[0]);
 		}
+
+		if (IndicesToCopy.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		OutputPointData = FPCGContext::NewPointData_AnyThread(InOptionalContext);
+
+		FPCGInitializeFromDataParams InitializeFromDataParams(InData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+
+		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+		OutputPointData->SetNumPoints(IndicesToCopy.Num());
+		
+		UPCGBasePointData::CopyPoints(InData, OutputPointData, IndicesToCopy, /*bCopyAll=*/false);
 
 		return OutputPointData;
 	}
@@ -646,7 +643,7 @@ namespace PCGMetadataPartitionCommon
 
 	TArray<UPCGData*> AttributePartition(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		if (const UPCGPointData* InPointData = Cast<UPCGPointData>(InData))
+		if (const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(InData))
 		{
 			return AttributePointPartition(InPointData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
 		}
@@ -663,7 +660,7 @@ namespace PCGMetadataPartitionCommon
 
 	UPCGData* RemoveDuplicates(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		if (const UPCGPointData* InPointData = Cast<UPCGPointData>(InData))
+		if (const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(InData))
 		{
 			return RemoveDuplicatesPoint(InPointData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
 		}

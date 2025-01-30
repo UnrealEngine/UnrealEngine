@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -703,15 +703,15 @@ public:
 			return false;
 		}
 
-		const UPCGPointData* InPointData = Cast<const UPCGPointData>(InData);
-		SetupWeights(NumElements, InPointData ? &InPointData->GetPoints() : nullptr);
+		const UPCGBasePointData* InPointData = Cast<const UPCGBasePointData>(InData);
+		SetupWeights(NumElements, InPointData);
 
 		return Weights.Num() == NumElements;
 	}
 
-	void SetupWeights(const int32 NumElements, const TArray<FPCGPoint>* Points) 
+	void SetupWeights(const int32 NumElements, const UPCGBasePointData* PointData)
 	{
-		check(!Points || NumElements == Points->Num());
+		check(!PointData || NumElements == PointData->GetNumPoints());
 
 		Weights.Reset(NumElements);
 
@@ -720,17 +720,18 @@ public:
 			Weights.SetNumUninitialized(NumElements);
 			InputWeightAccessor->GetRange<double>(Weights, 0, *InputAttributeKeys, EPCGAttributeAccessorFlags::AllowConstructible);
 		}
-		else if (Points)
+		else if (PointData)
 		{
+			const TConstPCGValueRange<int32> SeedRange = PointData->GetConstSeedValueRange();
 			// Generate a random value from the seed
-			for (const FPCGPoint& Point : *Points)
+			for (int32 Index = 0; Index < SeedRange.Num(); ++Index)
 			{
-				Weights.Add(UPCGBlueprintHelpers::GetRandomStreamFromPoint(Point, Settings, SourceComponent).FRand());
+				Weights.Add(PCGHelpers::GetRandomStreamFromSeed(SeedRange[Index], Settings, SourceComponent).FRand());
 			}
 		}
 		else
 		{
-			FRandomStream RandomStream = UPCGBlueprintHelpers::GetRandomStreamFromPoint(FPCGPoint(), Settings, SourceComponent);
+			FRandomStream RandomStream = PCGHelpers::GetRandomStreamFromSeed(0, Settings, SourceComponent);
 			for (int32 i = 0; i < NumElements; ++i)
 			{
 				Weights.Add(RandomStream.FRand());
@@ -747,9 +748,9 @@ public:
 	{
 		check(InData);
 
-		if (const UPCGPointData* InPointData = Cast<const UPCGPointData>(InData))
+		if (const UPCGBasePointData* InPointData = Cast<const UPCGBasePointData>(InData))
 		{
-			return InPointData->GetPoints().Num();
+			return InPointData->GetNumPoints();
 		}
 		else if (const UPCGMetadata* Metadata = InData->ConstMetadata())
 		{
@@ -764,9 +765,9 @@ public:
 	void Finalize(const UPCGData* InData, UPCGData* OutData)
 	{
 		check(InData && OutData);
-		if (const UPCGPointData* InPointData = Cast<const UPCGPointData>(InData))
+		if (const UPCGBasePointData* InPointData = Cast<const UPCGBasePointData>(InData))
 		{
-			FinalizeInternal(InPointData, static_cast<UPCGPointData*>(OutData), InPointData->GetPoints().Num());
+			FinalizeInternal(InPointData, static_cast<UPCGBasePointData*>(OutData), InPointData->GetNumPoints());
 		}
 		else if (const UPCGMetadata* Metadata = InData->ConstMetadata())
 		{
@@ -785,6 +786,20 @@ public:
 		UPCGMetadata* OutMetadata = OutData->MutableMetadata();
 		check(InMetadata && OutMetadata);
 
+		int32 NumWritten = 0;
+
+		FConstPCGPointValueRanges InRanges;
+		FPCGPointValueRanges OutRanges;
+				
+		if constexpr (std::is_same_v<T, UPCGBasePointData>)
+		{
+			const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(InData);
+			InRanges = FConstPCGPointValueRanges(InPointData);
+
+			UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(OutData);
+			OutRanges = FPCGPointValueRanges(OutPointData, /*bAllocate=*/false);
+		}
+
 		for (int32 Index = 0; Index < NumElements; ++Index)
 		{
 			int32 PartitionDataIndex = PartitionDataIndices[Index];
@@ -800,17 +815,20 @@ public:
 				PCGMetadataEntryKey PreviousKey = PCGMetadataEntryKey(Index);
 				PCGMetadataEntryKey NewEntry;
 
-				if constexpr (std::is_same_v<T, UPCGPointData>)
+				if constexpr (std::is_same_v<T, UPCGBasePointData>)
 				{
-					FPCGPoint& OutPoint = static_cast<UPCGPointData*>(OutData)->GetMutablePoints().Add_GetRef(static_cast<const UPCGPointData*>(InData)->GetPoints()[Index]);
-					PreviousKey = OutPoint.MetadataEntry;
+					OutRanges.SetFromValueRanges(NumWritten, InRanges, Index);
+
+					PreviousKey = OutRanges.MetadataEntryRange[NumWritten];
 
 					if (AttributeSetKey != PCGInvalidEntryKey)
 					{
-						OutPoint.MetadataEntry = OutMetadata->AddEntry(OutPoint.MetadataEntry);
+						OutRanges.MetadataEntryRange[NumWritten] = OutMetadata->AddEntry(OutRanges.MetadataEntryRange[NumWritten]);
 					}
 
-					NewEntry = OutPoint.MetadataEntry;
+					NewEntry = OutRanges.MetadataEntryRange[NumWritten];
+
+					++NumWritten;
 				}
 				else
 				{
@@ -830,6 +848,12 @@ public:
 					}
 				}
 			}
+		}
+
+		if constexpr (std::is_same_v<T, UPCGBasePointData>)
+		{
+			UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(OutData);
+			OutPointData->SetNumPoints(NumWritten);
 		}
 	}
 
@@ -1034,11 +1058,16 @@ bool FPCGMatchAndSetAttributesElement::PrepareDataInternal(FPCGContext* InContex
 			}
 		}
 
-		if (const UPCGPointData* InPointData = Cast<const UPCGPointData>(OutState.InData))
+		if (const UPCGBasePointData* InPointData = Cast<const UPCGBasePointData>(OutState.InData))
 		{
-			UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-			OutPointData->InitializeFromData(InPointData);
-			OutPointData->GetMutablePoints().Reserve(InPointData->GetPoints().Num());
+			UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(InContext);
+
+			FPCGInitializeFromDataParams InitializeFromDataParams(InPointData);
+			InitializeFromDataParams.bInheritSpatialData = false;
+			OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+			OutPointData->SetNumPoints(InPointData->GetNumPoints());
+			OutPointData->AllocateProperties(InPointData->GetAllocatedProperties());
+
 			OutState.OutData = OutPointData;
 		}
 		else if (const UPCGParamData* InParamData = Cast<const UPCGParamData>(OutState.InData))

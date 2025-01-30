@@ -3,6 +3,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include "PCGPoint.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGPointData.h"
 #include "Data/PCGSplineData.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttribute.h"
@@ -183,39 +185,152 @@ FPCGAttributeAccessorKeysPointsSubset::FPCGAttributeAccessorKeysPointsSubset(TAr
 	, Points(std::move(*reinterpret_cast<TArray<FPCGPoint*>*>(&InPointPtrs)))
 {}
 
+FPCGAttributeAccessorKeysPointsSubset::FPCGAttributeAccessorKeysPointsSubset(const UPCGBasePointData* InPointData, const TArrayView<const int32>& InPointIndices)
+	: IPCGAttributeAccessorKeys(/*bInReadOnly=*/ true)
+	, PointData(const_cast<UPCGBasePointData*>(InPointData))
+	, PointIndices(InPointIndices)
+{}
+
+FPCGAttributeAccessorKeysPointsSubset::FPCGAttributeAccessorKeysPointsSubset(UPCGBasePointData* InPointData, const TArrayView<const int32>& InPointIndices)
+	: IPCGAttributeAccessorKeys(/*bInReadOnly=*/ false)
+	, PointData(InPointData)
+	, PointIndices(InPointIndices)
+{}
+
 bool FPCGAttributeAccessorKeysPointsSubset::IsClassSupported(const UStruct* InClass) const
 {
 	return PCGAttributeAccessorKeys::IsClassSupported<FPCGPoint>(InClass);
 }
+bool FPCGAttributeAccessorKeysPointsSubset::GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const
+{
+	bOutContiguous = false;
+
+	if (PointIndices.Num())
+	{
+		OutKeyIndices.SetNumUninitialized(InCount);
+		// @todo_pcg: could implement a memcpy version if InStart+Count <= PointIndices.Num()
+		for (int32 Index = 0; Index < InCount; ++Index)
+		{
+			const int32 KeyIndex = (InStart + Index) % PointIndices.Num();
+			OutKeyIndices[Index] = PointIndices[KeyIndex];
+		}
+
+		return true;
+	}
+
+	return false;
+}
 
 bool FPCGAttributeAccessorKeysPointsSubset::GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints)
 {
-	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](FPCGPoint* Point) -> FPCGPoint* { return Point; });
+	if (Points.Num() > 0)
+	{
+		return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](FPCGPoint* Point) -> FPCGPoint* { return Point; });
+	}
+	else if (UPCGPointData* LocalPointData = Cast<UPCGPointData>(PointData))
+	{
+		TArray<FPCGPoint>& LocalPoints = LocalPointData->GetMutablePoints();
+		return PCGAttributeAccessorKeys::GetKeys(PointIndices, InStart, OutPoints, [&LocalPoints](int32 Index) -> FPCGPoint* { return &LocalPoints[Index]; });
+	}
+	else
+	{
+		return false;
+	}
 }
 
 bool FPCGAttributeAccessorKeysPointsSubset::GetPointKeys(int32 InStart, TArrayView<const FPCGPoint*> OutPoints) const
 {
-	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](const FPCGPoint* Point) -> const FPCGPoint* { return Point; });
+	if (Points.Num() > 0)
+	{
+		return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](const FPCGPoint* Point) -> const FPCGPoint* { return Point; });
+	}
+	else if (UPCGPointData* LocalPointData = Cast<UPCGPointData>(PointData))
+	{
+		const TArray<FPCGPoint>& LocalPoints = LocalPointData->GetPoints();
+		return PCGAttributeAccessorKeys::GetKeys(PointIndices, InStart, OutPoints, [&LocalPoints](int32 Index) -> const FPCGPoint* { return &LocalPoints[Index]; });
+	}
+	else
+	{
+		return false;
+	}
 }
 
 bool FPCGAttributeAccessorKeysPointsSubset::GetGenericObjectKeys(int32 InStart, TArrayView<void*> OutObjects)
 {
-	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutObjects, [](FPCGPoint* Point) -> void* { return Point; });
+	if (Points.Num() > 0)
+	{
+		return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutObjects, [](FPCGPoint* Point) -> void* { return Point; });
+	}
+	else if (UPCGPointData* LocalPointData = Cast<UPCGPointData>(PointData))
+	{
+		TArray<FPCGPoint>& LocalPoints = LocalPointData->GetMutablePoints();
+		return PCGAttributeAccessorKeys::GetKeys(PointIndices, InStart, OutObjects, [&LocalPoints](int32 Index) -> void* { return &LocalPoints[Index]; });
+	}
+	else
+	{
+		return false;
+	}
 }
 
 bool FPCGAttributeAccessorKeysPointsSubset::GetGenericObjectKeys(int32 InStart, TArrayView<const void*> OutObjects) const
 {
-	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutObjects, [](const FPCGPoint* Point) -> const void* { return Point; });
+	if (Points.Num() > 0)
+	{
+		return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutObjects, [](const FPCGPoint* Point) -> const void* { return Point; });
+	}
+	else if (UPCGPointData* LocalPointData = Cast<UPCGPointData>(PointData))
+	{
+		const TArray<FPCGPoint>& LocalPoints = LocalPointData->GetPoints();
+		return PCGAttributeAccessorKeys::GetKeys(PointIndices, InStart, OutObjects, [&LocalPoints](int32 Index) -> const void* { return &LocalPoints[Index]; });
+	}
+	else
+	{
+		return false;
+	}
 }
 
 bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, TArrayView<PCGMetadataEntryKey*> OutEntryKeys)
 {
-	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutEntryKeys, [](FPCGPoint* Point) -> PCGMetadataEntryKey* { return &(Point->MetadataEntry); });
+	if (Points.Num() > 0)
+	{
+		return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutEntryKeys, [](FPCGPoint* Point) -> PCGMetadataEntryKey* { return &(Point->MetadataEntry); });
+	}
+	else if (PointIndices.Num() && PointData)
+	{
+		TPCGValueRange<int64> MetadataEntryKeys = PointData->GetMetadataEntryValueRange();
+
+		for (int32 Index = 0; Index < OutEntryKeys.Num(); ++Index)
+		{
+			const int32 PointIndex = (InStart + Index) % PointIndices.Num();
+			OutEntryKeys[Index] = &MetadataEntryKeys[PointIndices[PointIndex]];
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, TArrayView<const PCGMetadataEntryKey*> OutEntryKeys) const
 {
-	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutEntryKeys, [](const FPCGPoint* Point) -> const PCGMetadataEntryKey* { return &(Point->MetadataEntry); });
+	if (Points.Num() > 0)
+	{
+		return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutEntryKeys, [](const FPCGPoint* Point) -> const PCGMetadataEntryKey* { return &(Point->MetadataEntry); });
+	}
+	else if (PointIndices.Num() > 0 && PointData)
+	{
+		const TConstPCGValueRange<int64> MetadataEntryKeys = PointData->GetConstMetadataEntryValueRange();
+
+		for (int32 Index = 0; Index < OutEntryKeys.Num(); ++Index)
+		{
+			const int32 PointIndex = (InStart + Index) % PointIndices.Num();
+			OutEntryKeys[Index] = &MetadataEntryKeys[PointIndices[PointIndex]];
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 /////////////////////////////////////////////////////////

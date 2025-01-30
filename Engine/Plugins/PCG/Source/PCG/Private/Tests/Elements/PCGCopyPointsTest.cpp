@@ -102,14 +102,12 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 	UTEST_TRUE("Valid number of inputs", Sources.Num() == 1 && Targets.Num() == 1);
 	UTEST_EQUAL("Valid number of outputs", Sources.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<const UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<const UPCGBasePointData>(Outputs[0].Data);
 	UTEST_NOT_NULL("Valid output point data", OutPointData);
 	check(OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Valid number of output points", SourcePoints.Num() * TargetPoints.Num(), OutPoints.Num());
-	check(Parameters.ExpectedPoints.IsEmpty() || Parameters.ExpectedPoints.Num() == OutPoints.Num());
+	UTEST_EQUAL("Valid number of output points", SourcePoints.Num() * TargetPoints.Num(), OutPointData->GetNumPoints());
+	check(Parameters.ExpectedPoints.IsEmpty() || Parameters.ExpectedPoints.Num() == OutPointData->GetNumPoints());
 
 	const UPCGMetadata* RootMetadata = nullptr;
 	const UPCGMetadata* NonRootMetadata = nullptr;
@@ -186,26 +184,27 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 
 	check(InheritedAttributeModes.Num() == InheritedAttributeModes.Num() && InheritedAttributeModes.Num() == OutAttributes.Num())
 
-	for (int PointIndex = 0; PointIndex < OutPoints.Num(); ++PointIndex)
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+
+	for (int PointIndex = 0; PointIndex < OutPointData->GetNumPoints(); ++PointIndex)
 	{
 		const FPCGPoint& SourcePoint = SourcePoints[PointIndex / TargetPoints.Num()];
 		const FPCGPoint& TargetPoint = TargetPoints[PointIndex % TargetPoints.Num()];
-		const FPCGPoint& OutPoint = OutPoints[PointIndex];
 
 		auto FormatMessage = [PointIndex](const FString& Message)
 		{
 			return FString::Printf(TEXT("Index %d: %s"), PointIndex, *Message);
 		};
 
-		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same Density")), SourcePoint.Density, OutPoint.Density);
-		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same BoundsMin")), SourcePoint.BoundsMin, OutPoint.BoundsMin);
-		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same BoundsMax")), SourcePoint.BoundsMax, OutPoint.BoundsMax);
-		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same Steepness")), SourcePoint.Steepness, OutPoint.Steepness);
+		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same Density")), SourcePoint.Density, OutRanges.DensityRange[PointIndex]);
+		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same BoundsMin")), SourcePoint.BoundsMin, OutRanges.BoundsMinRange[PointIndex]);
+		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same BoundsMax")), SourcePoint.BoundsMax, OutRanges.BoundsMaxRange[PointIndex]);
+		UTEST_EQUAL(*FormatMessage(TEXT("SourcePoint and OutPoint index %d have same Steepness")), SourcePoint.Steepness, OutRanges.SteepnessRange[PointIndex]);
 
 		// Validate transform inheritance
 		const FTransform& SourceTransform = SourcePoint.Transform;
 		const FTransform& TargetTransform = TargetPoint.Transform;
-		const FTransform& OutTransform = OutPoint.Transform;
+		const FTransform& OutTransform = OutRanges.TransformRange[PointIndex];
 
 		const FVector Location = TargetPoint.Transform.TransformPosition(SourcePoint.Transform.GetLocation());
 		FQuat Rotation;
@@ -267,9 +266,9 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 
 		UTEST_TRUE(*FormatMessage(TEXT("Valid rotation")), Rotation.Equals(OutTransform.GetRotation()));
 		UTEST_EQUAL(*FormatMessage(TEXT("Valid scale")), Scale, OutTransform.GetScale3D());
-		UTEST_TRUE(*FormatMessage(TEXT("Valid color")), Color.Equals(OutPoint.Color));
+		UTEST_TRUE(*FormatMessage(TEXT("Valid color")), Color.Equals(OutRanges.ColorRange[PointIndex]));
 		UTEST_EQUAL(*FormatMessage(TEXT("Valid location")), Location, OutTransform.GetLocation());
-		UTEST_EQUAL(*FormatMessage(TEXT("Valid seed")), Seed, OutPoint.Seed);
+		UTEST_EQUAL(*FormatMessage(TEXT("Valid seed")), Seed, OutRanges.SeedRange[PointIndex]);
 
 		// Validate point value keys
 		for (int AttributeIndex = 0; AttributeIndex < InheritedAttributes.Num(); ++AttributeIndex)
@@ -279,7 +278,7 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 			check(InheritedAttribute && OutAttribute);
 
 			const PCGMetadataEntryKey EntryKey = (InheritedAttributeModes[AttributeIndex] == EPCGCopyPointsMetadataInheritanceMode::SourceFirst) ? SourcePoint.MetadataEntry : TargetPoint.MetadataEntry;
-			UTEST_EQUAL(*FormatMessage(TEXT("Valid metadata value")), InheritedAttribute->GetValueKey(EntryKey), OutAttribute->GetValueKey(OutPoint.MetadataEntry));
+			UTEST_EQUAL(*FormatMessage(TEXT("Valid metadata value")), InheritedAttribute->GetValueKey(EntryKey), OutAttribute->GetValueKey(OutRanges.MetadataEntryRange[PointIndex]));
 		}
 	}
 

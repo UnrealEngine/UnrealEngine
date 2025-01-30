@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCollapseElement)
@@ -67,7 +67,7 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* InContext) const
 		if (const UPCGSpatialData* SpatialData = Cast<UPCGSpatialData>(Input.Data))
 		{
 			// Currently we support collapsing to point data only, but at some point in the future that might be different
-			Output.Data = Cast<const UPCGSpatialData>(Input.Data)->ToPointData(Context);
+			Output.Data = Cast<const UPCGSpatialData>(Input.Data)->ToBasePointData(Context);
 
 			if (Output.Data != Input.Data)
 			{
@@ -84,16 +84,16 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* InContext) const
 				continue;
 			}
 
-			UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+			UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 			check(PointData->Metadata);
 			PointData->Metadata->Initialize(ParamMetadata);
-
-			TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-			Points.SetNum(ParamItemCount);
+			PointData->SetNumPoints(ParamItemCount);
+			PointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
+			TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 			for (int PointIndex = 0; PointIndex < ParamItemCount; ++PointIndex)
 			{
-				Points[PointIndex].MetadataEntry = PointIndex;
+				MetadataEntryRange[PointIndex] = PointIndex;
 			}
 
 			Output.Data = PointData;

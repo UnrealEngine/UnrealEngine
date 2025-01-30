@@ -215,36 +215,36 @@ namespace PCGAttributeAccessorHelpers
 	}
 
 	/**
-	* Sorts array given the accessors and keys of the array. Sort is stable by default.
+	* Returns a sorted key indices array.
 	* A custom function can be used to extract the index of the elements of the array,
 	* and sort ascending or descending by the values associated with that index.
 	* CompareLess method can also be provided, method signature needs to follow DefaultStableCompareLess.
 	* We need the decltypes on both function types to allow to provide default values for both callbacks.
 	* Check DefaultIndexGetter and DefaultStableCompareLess for their signatures.
 	*/
-	template <typename T, typename GetIndexFunc = decltype(Private::DefaultIndexGetter), typename CompareLessFunc = decltype(Private::DefaultStableCompareLessLambda)>
-	void SortByAttribute(const IPCGAttributeAccessor& InAccessor, const IPCGAttributeAccessorKeys& InKeys, TArray<T>& InArray, bool bAscending, GetIndexFunc CustomGetIndex = Private::DefaultIndexGetter, CompareLessFunc CompareLess = Private::DefaultStableCompareLessLambda)
+	template <typename GetIndexFunc = decltype(Private::DefaultIndexGetter), typename CompareLessFunc = decltype(Private::DefaultStableCompareLessLambda)>
+	TArray<int32> SortKeyIndicesByAttribute(const IPCGAttributeAccessor& InAccessor, const IPCGAttributeAccessorKeys& InKeys, int32 KeyCount, bool bAscending, GetIndexFunc CustomGetIndex = Private::DefaultIndexGetter, CompareLessFunc CompareLess = Private::DefaultStableCompareLessLambda)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PCGAttributeAccessorHelpers::SortByAttribute);
-		check(InArray.Num() <= InKeys.GetNum())
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGAttributeAccessorHelpers::SortKeyIndicesByAttribute);
+		check(KeyCount <= InKeys.GetNum())
 
-		if (InArray.IsEmpty())
+		if (KeyCount == 0)
 		{
-			return;
+			return {};
 		}
 
 		// Prepare integer sequence
 		TArray<int32> ElementsIndexes;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PCGAttributeAccessorHelpers::SortByAttribute::PrepareIndexes);
-			ElementsIndexes.Reserve(InArray.Num());
-			for (int i = 0; i < InArray.Num(); ++i)
+			ElementsIndexes.Reserve(KeyCount);
+			for (int i = 0; i < KeyCount; ++i)
 			{
 				ElementsIndexes.Add(i);
 			}
 		}
 
-		auto SortIndexes = [&InAccessor, &InKeys, &InArray, bAscending, &CustomGetIndex, &CompareLess, &ElementsIndexes](auto Dummy)
+		auto SortIndexes = [&InAccessor, &InKeys, bAscending, &CustomGetIndex, &CompareLess, &ElementsIndexes](auto Dummy)
 		{
 			using ValueType = decltype(Dummy);
 
@@ -297,6 +297,22 @@ namespace PCGAttributeAccessorHelpers
 		// Perform the sorting on the indexes using the attribute values provided by the accessor.
 		PCGMetadataAttribute::CallbackWithRightType(InAccessor.GetUnderlyingType(), SortIndexes);
 
+		return ElementsIndexes;
+	}
+
+	/**
+	* Sorts array given the accessors and keys of the array. Sort is stable by default.
+	* A custom function can be used to extract the index of the elements of the array,
+	* and sort ascending or descending by the values associated with that index.
+	* CompareLess method can also be provided, method signature needs to follow DefaultStableCompareLess.
+	* We need the decltypes on both function types to allow to provide default values for both callbacks.
+	* Check DefaultIndexGetter and DefaultStableCompareLess for their signatures.
+	*/
+	template <typename T, typename GetIndexFunc = decltype(Private::DefaultIndexGetter), typename CompareLessFunc = decltype(Private::DefaultStableCompareLessLambda)>
+	void SortByAttribute(const IPCGAttributeAccessor& InAccessor, const IPCGAttributeAccessorKeys& InKeys, TArray<T>& InArray, bool bAscending, GetIndexFunc CustomGetIndex = Private::DefaultIndexGetter, CompareLessFunc CompareLess = Private::DefaultStableCompareLessLambda)
+	{
+		TArray<int32> SortedKeyIndices = SortKeyIndicesByAttribute(InAccessor, InKeys, InArray.Num(), bAscending, CustomGetIndex, CompareLess);
+
 		// Write back the values according to the sorted indexes.
 		TArray<T> SortedArray;
 		{
@@ -305,7 +321,7 @@ namespace PCGAttributeAccessorHelpers
 
 			for (int i = 0; i < InArray.Num(); ++i)
 			{
-				SortedArray.Add(MoveTemp(InArray[ElementsIndexes[i]]));
+				SortedArray.Add(MoveTemp(InArray[SortedKeyIndices[i]]));
 			}
 		}
 
