@@ -1048,7 +1048,7 @@ void FReload::Reinstance()
 		} 
 		else if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(static_cast<UObject*>(It->Object)))
 		{
-			if (!ScriptStruct->HasAnyFlags(RF_ClassDefaultObject) && ScriptStruct->GetCppStructOps() && 
+			if (!ScriptStruct->HasAnyFlags(RF_ClassDefaultObject) && 
 				Packages.ContainsByPredicate([ScriptStruct](UPackage* Package) { return ScriptStruct->IsIn(Package); }))
 			{
 				ScriptStructs.Add(ScriptStruct);
