@@ -164,6 +164,10 @@ struct Catch::StringMaker<TTuple<KeyType, ValueType>>
 	INFO(What);\
 	CHECK((Value)==false)
 
+#define TEST_IF_EQUAL(What, Actual, Expected)\
+	INFO(What);\
+	CHECKED_IF(Actual == Expected)
+
 #define TEST_EQUAL(What, Actual, Expected)\
 	INFO(What);\
 	CHECK((Actual) == (Expected))
