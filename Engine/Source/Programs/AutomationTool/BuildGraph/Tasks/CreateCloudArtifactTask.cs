@@ -172,7 +172,7 @@ namespace AutomationTool.Tasks
 				string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
 				if (!String.IsNullOrEmpty(stepId))
 				{
-					metadata.Add($"job:{jobId}/step:{stepId}");
+					metadata.Add($"step:{stepId}");
 				}
 			}
 
