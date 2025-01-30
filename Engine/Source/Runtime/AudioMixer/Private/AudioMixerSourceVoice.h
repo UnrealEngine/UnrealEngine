@@ -117,6 +117,9 @@ namespace Audio
 		// Retrieves the envelope value of the source.
 		float GetEnvelopeValue() const;
 
+		// Retrieves final mixed Modulation value of the source.
+		float GetVolumeModulationValue() const;
+
 #if ENABLE_AUDIO_DEBUG
 		double GetCPUCoreUtilization() const;
 #endif // ENABLE_AUDIO_DEBUG

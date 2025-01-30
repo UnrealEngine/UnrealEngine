@@ -398,10 +398,12 @@ namespace Audio
 
 		GameThreadInfo.RelativeRenderCost.Reset(NumTotalSources);
 		GameThreadInfo.FreeSourceIndices.Reset(NumTotalSources);
+		GameThreadInfo.ModulationVolume.Reset(NumTotalSources);
 		for (int32 i = NumTotalSources - 1; i >= 0; --i)
 		{
 			GameThreadInfo.RelativeRenderCost.Add(1.0f);
 			GameThreadInfo.FreeSourceIndices.Add(i);
+			GameThreadInfo.ModulationVolume.Add(1.0f);
 		}
 
 		// Initialize the source buffer memory usage to max source scratch buffers (num frames times max source channels)
@@ -1959,6 +1961,12 @@ namespace Audio
 		return SourceInfos[SourceId].SourceEnvelopeValue;
 	}
 
+	float FMixerSourceManager::GetVolumeModulationValue(const int32 SourceId) const
+	{
+		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+		return GameThreadInfo.ModulationVolume[SourceId];
+	}
+
 #if ENABLE_AUDIO_DEBUG
 	double FMixerSourceManager::GetCPUCoreUtilization(const int32 SourceId) const
 	{
@@ -2732,6 +2740,7 @@ namespace Audio
 							VolumeStart *= ModVolumeEnd;
 						}
 						VolumeDestination *= ModVolumeEnd;
+						GameThreadInfo.ModulationVolume[SourceId] = ModVolumeEnd;
 					}
 
 					TArrayView<float> PreDistanceAttenBufferFadeSamplesView(PreDistanceAttenBufferPtr, NumFadeSamples);
@@ -2768,6 +2777,7 @@ namespace Audio
 							VolumeStart *= ModVolumeEnd;
 						}
 						VolumeDestination *= ModVolumeEnd;
+						GameThreadInfo.ModulationVolume[SourceId] = ModVolumeEnd;
 					}
 
 					Audio::ArrayFade(PreDistanceAttenBufferView, VolumeStart, VolumeDestination);

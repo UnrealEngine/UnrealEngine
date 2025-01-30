@@ -2,7 +2,7 @@
 #pragma once
 
 #include "ActiveSound.h"
-
+#include "Sound/SoundModulationDestination.h"
 
 /**
  * Class that tracks virtualized looping active sounds that are eligible to revive re-trigger
@@ -16,6 +16,9 @@ private:
 	float UpdateInterval;
 
 	FActiveSound* ActiveSound;
+
+	/** Modulation Destination for virtualized ActiveSounds to use when evaluating volume for concurrency */
+	Audio::FModulationDestination VolumeConcurrencyDestination;
 
 	/**
 	  * Check if provided active sound is in audible range.

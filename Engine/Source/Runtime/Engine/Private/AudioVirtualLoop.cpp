@@ -4,6 +4,7 @@
 #include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
 #include "AudioMixerTrace.h"
+#include "Audio/AudioModulationInheritance.h"
 
 
 static int32 bVirtualLoopsEnabledCVar = 1;
@@ -74,6 +75,10 @@ UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopUpdate)
 UE_TRACE_EVENT_END()
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
+namespace AudioVirtualLoopPrivate
+{
+	static const FLazyName VolumeModulationParameterName("Volume");
+}
 
 FAudioVirtualLoop::FAudioVirtualLoop()
 	: TimeSinceLastUpdate(0.0f)
@@ -124,6 +129,11 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 	FActiveSound* ActiveSound = FActiveSound::CreateVirtualCopy(InActiveSound, InAudioDevice);
 	OutVirtualLoop.ActiveSound = ActiveSound;
 	OutVirtualLoop.CalculateUpdateInterval();
+
+	// Once virtualized, Modulation stops getting updated at the Mixer Source level. Because of this, we need to grab
+	// Modulation data now so that Volume modulation can be used to determine if a sound is loud enough to realize.
+	OutVirtualLoop.VolumeConcurrencyDestination.Init(InAudioDevice.DeviceID, AudioVirtualLoopPrivate::VolumeModulationParameterName, false /* bInIsBuffered */, true /* bInValueNormalized */);
+	OutVirtualLoop.VolumeConcurrencyDestination.UpdateModulators(AudioModulationInheritance::GetEffectiveVolumeModulators(InActiveSound));
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
@@ -266,6 +276,10 @@ bool FAudioVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 		}
 		TimeSinceLastUpdate = 0.0f;
 	}
+
+	// ProcessControl only takes values in the Parameter's unit space, so we pass in 0dB as the default value.
+	VolumeConcurrencyDestination.ProcessControl(0.0f);
+	ActiveSound->SourceModulationVolume = VolumeConcurrencyDestination.GetValue();
 
 #if ENABLE_AUDIO_DEBUG
 	Audio::FAudioDebugger::DrawDebugInfo(*this);

@@ -596,6 +596,9 @@ public:
 	// If negative, tracking is disabled for lifetime of ActiveSound */
 	float VolumeConcurrency;
 
+	/** The source's final mixed Modulation value, used to evaluate VolumeConcurrency */
+	float SourceModulationVolume;
+
 	/** The time in seconds with which to check for occlusion from its closest listener */
 	float OcclusionCheckInterval;
 

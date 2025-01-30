@@ -61,6 +61,13 @@ FAutoConsoleVariableRef CVarFocusDependsOnSpatialization(
 	TEXT("0: Focus and Spatialization are orthogonal, 1: Focus will be disabled if spatialization is not also enabled"),
 	ECVF_Default);
 
+static bool bIncludeModulationInConcurrencyEvaluationCVar = false;
+FAutoConsoleVariableRef CVarIncludeModulationInConcurrencyEvaluation(
+	TEXT("au.Concurrency.IncludeVolumeModulation"),
+	bIncludeModulationInConcurrencyEvaluationCVar,
+	TEXT("0: Ignore Audio Modulation Volume when evaluating concurrency (Default), 1: Include a sound's Volume Modulation Destination when determining whether to virtualize a sound based on volume."),
+	ECVF_Default);
+
 FTraceDelegate FActiveSound::ActiveSoundTraceDelegate;
 TMap<FTraceHandle, FActiveSound::FAsyncTraceDetails> FActiveSound::TraceToActiveSoundMap;
 
@@ -135,6 +142,7 @@ FActiveSound::FActiveSound()
 	, SubtitlePriority(DEFAULT_SUBTITLE_PRIORITY)
 	, Priority(1.0f)
 	, VolumeConcurrency(0.0f)
+	, SourceModulationVolume(0.0f)
 	, OcclusionCheckInterval(0.0f)
 	, LastOcclusionCheckTime(TNumericLimits<float>::Lowest())
 	, MaxDistance(FAudioDevice::GetMaxWorldDistance())
@@ -1054,6 +1062,11 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 				{
 					VolumeConcurrency = WaveInstanceVolume;
 				}
+			}
+
+			if (bIncludeModulationInConcurrencyEvaluationCVar)
+			{
+				VolumeConcurrency *= SourceModulationVolume;
 			}
 
 			// Remove concurrency volume scalars as this can cause ping-ponging to occur with virtualization and loops

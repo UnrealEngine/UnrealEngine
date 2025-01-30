@@ -333,6 +333,13 @@ namespace Audio
 		return SourceManager->GetEnvelopeValue(SourceId);
 	}
 
+	float FMixerSourceVoice::GetVolumeModulationValue() const
+	{
+		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+
+		return SourceManager->GetVolumeModulationValue(SourceId);
+	}
+
 #if ENABLE_AUDIO_DEBUG
 	double FMixerSourceVoice::GetCPUCoreUtilization() const
 	{

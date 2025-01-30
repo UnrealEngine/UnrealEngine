@@ -1995,6 +1995,9 @@ namespace Audio
 		}
 
 		ActiveSound->bModulationRoutingUpdated = false;
+
+		// Query a modulation value for the active sound to use during concurrency evaluation
+		ActiveSound->SourceModulationVolume = MixerSourceVoice->GetVolumeModulationValue();
 	}
 
 	void FMixerSource::UpdateSourceBusSends()

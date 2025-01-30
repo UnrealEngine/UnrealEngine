@@ -259,6 +259,9 @@ namespace Audio
 
 		int64 GetNumFramesPlayed(const int32 SourceId) const;
 		float GetEnvelopeValue(const int32 SourceId) const;
+
+		float GetVolumeModulationValue(const int32 SourceId) const;
+
 #if ENABLE_AUDIO_DEBUG
 		double GetCPUCoreUtilization(const int32 SourceId) const;
 #endif // ENABLE_AUDIO_DEBUG
@@ -646,6 +649,7 @@ namespace Audio
 			TArray<double> CPUCoreUtilization;
 #endif // #if ENABLE_AUDIO_DEBUG
 			TArray<float> RelativeRenderCost;
+			TArray<float> ModulationVolume;
 		} GameThreadInfo;
 
 		int32 NumActiveSources;
