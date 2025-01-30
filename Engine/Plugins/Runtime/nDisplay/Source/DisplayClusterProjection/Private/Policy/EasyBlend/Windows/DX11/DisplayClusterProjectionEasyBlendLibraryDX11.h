@@ -42,7 +42,7 @@ public:
 	DeclareEasyBlendFunc(SetOutputTexture2D);
 
 private:
-	/** Imprort all functionf from VIOSO DLL. Return true on success. */
+	/** Imprort all functionf from EasyBlend DLL. Return true on success. */
 	bool InitializeDLL();
 	void ReleaseDLL();
 
@@ -51,7 +51,7 @@ private:
 	// Initializetion state
 	bool bInitialized = false;
 
-	// Saved handle to VIOSO DLL
+	// Saved handle to EasyBlend DLL
 	void* EasyBlend_DLL_Handler = nullptr;
 };
 
