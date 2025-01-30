@@ -151,7 +151,12 @@ public:
 
 	const FOnlineError* GetInner() const
 	{
-		return Inner.IsValid() ? Inner.Get() : nullptr;
+		return Inner.Get();
+	}
+
+	const IOnlineErrorDetails* GetErrorDetails() const
+	{
+		return Details.Get();
 	}
 
 	ErrorCodeType GetSystem() const
