@@ -89,6 +89,12 @@ bool IsComputationLimitExceeded(const double StartTime)
 	}
 
 #if !WITH_VERSE_VM
+	// If we are not allowed to retry without AutoRTFM, then just bail now.
+	if (AutoRTFM::ForTheRuntime::GetInternalAbortAction() != AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry)
+	{
+		return true;
+	}
+
 	if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
 		ensureMsgf(false, TEXT("Verse computation limit would have been exceeded with AutoRTFM enabled, so disabling AutoRTFM from now on to see if that helps."));
