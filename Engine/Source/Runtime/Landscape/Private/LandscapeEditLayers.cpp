@@ -11535,11 +11535,14 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	// Poll and complete any outstanding resolve work
 	// If bIntermediateRender then we want to flush all work here before we do the intermediate render later on
 	// if bFlushRender then we skip this because we will flush later anyway
-	if (bProcessReadbacks && (bIntermediateRender || !bFlushRender))
+	if (bProcessReadbacks)
 	{
 		// These flags might look like they're being mixed up but they're not!
 		const bool bDoIntermediateRender = false; // bIntermediateRender flag is for the work queued up this frame not the delayed resolves
-		const bool bDoFlushRender = bIntermediateRender; // Flush before we do an intermediate render later in this frame
+		// bIntermediateRender needs to flush before the intermediate render happens.  If flush is requested without intermediate render, this function could
+		// quit early because LayerContentUpdateModes==0, so this is still the place to flush.  Flushing twice would only happen in the rare case when flush
+		// is requested, pre-existing readbacks are pending (bProcessReadbacks), and new work is also being initiated via LayerContentUpdateModes.
+		const bool bDoFlushRender = bIntermediateRender || bFlushRender;
 
 		// Flushing once all readback tasks is much faster than asking each to do it so start by doing just this :
 		if (bDoFlushRender)
@@ -11776,7 +11779,20 @@ void ALandscape::InitializeLayers(bool bUseNormalCapture)
 
 void ALandscape::OnPreSave()
 {
-	ForceUpdateLayersContent();
+	// Note:: This is only called if the outer level is saved.
+	FlushLayerContentThisFrame();
+}
+
+// If any work is pending in the layer update system, wait for it to complete.  Won't flush more than once per frame.
+void ALandscape::FlushLayerContentThisFrame()
+{
+	// Only call ForceUpdateLayersContent once per frame. Each proxy might trigger this, so only do it for the first one.
+	uint32 CurrentFrame = GFrameNumber;
+	if (LastFlushedLayerUpdateFrame != CurrentFrame)
+	{
+		LastFlushedLayerUpdateFrame = CurrentFrame;
+		ForceUpdateLayersContent(/*bIntermediateRender = */ false);
+	}
 }
 
 void ALandscape::ForceUpdateLayersContent(bool bIntermediateRender)

@@ -3746,6 +3746,13 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #if WITH_EDITOR
 	if (!ObjectSaveContext.IsProceduralSave()) // only finalize grass in a true editor save (when a GPU is available).
 	{
+		ALandscape* Landscape = GetLandscapeActor();
+		if (Landscape)
+		{
+			check(ObjectSaveContext.IsFirstConcurrentSave());  //if PreSave ever actually becomes concurrent, this will need some change to make it safe.
+			Landscape->FlushLayerContentThisFrame();
+		}
+
 		// It would be nice to strip grass data at editor save time to reduce asset size on disk.
 		// Unfortunately we can't easily know if there is a platform out there that may need to use the serialized grass map path.
 		// And future cook processes may not have a GPU available to build the grass data themselves.
@@ -3794,11 +3801,16 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 	for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
 	{
-		// Warn if there are any active Physical Material Renders on this Proxy
-		// don.boogert todo: We should block or wait for this to complete within some timeout period.
-		if (LandscapeComponent->PhysicalMaterialTask.IsInProgress())
+		if (LandscapeComponent->CanUpdatePhysicalMaterial() && LandscapeComponent->PhysicalMaterialTask.IsValid())
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Physical material render on component: '%s' in progress."), *LandscapeComponent->GetFullName());
+			UE_LOG(LogLandscape, Display, TEXT("Completing landscape physical material before saving.  %s"), *LandscapeComponent->GetFullName());
+			if (LandscapeComponent->PhysicalMaterialTask.IsInProgress())
+			{
+				LandscapeComponent->PhysicalMaterialTask.Flush();
+			}
+			check(LandscapeComponent->PhysicalMaterialTask.IsComplete());
+			// IsInProgress tests the render thread status.  Now finish the last steps on the game thread.
+			LandscapeComponent->UpdatePhysicalMaterialTasks();
 		}
 
 		// Ensure the component's cached bounds are correct
@@ -3846,8 +3858,8 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
 		const bool bUseEdgeFixups = bIsStreamingProxy;
 		const bool bUpdateSnapshotNow = true;
-			for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
-			{
+		for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
+		{
 			LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow);
 		}
 	}
