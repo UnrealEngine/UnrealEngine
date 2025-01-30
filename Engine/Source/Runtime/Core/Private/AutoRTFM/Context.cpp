@@ -157,7 +157,7 @@ ETransactionResult FContext::CommitTransaction()
 	return Result;
 }
 
-ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus NewStatus)
+ETransactionResult FContext::RollbackTransaction(EContextStatus NewStatus)
 {
 	GAutoRTFMMetrics.NumTransactionsAborted++;
 
@@ -190,11 +190,6 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus New
 		}
 	}
 
-	if (bIsClosed)
-	{
-		Throw();
-	}
-
 	// If this is a cascading abort, we should reflect that in the returned result.
 	if (Result == ETransactionResult::AbortedByRequest &&
 		(Status == EContextStatus::AbortedByCascadingAbort ||
@@ -206,7 +201,13 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus New
 	return Result;
 }
 
-ETransactionResult FContext::AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TTask<void()>&& InCallback)
+void FContext::AbortTransaction(EContextStatus NewStatus)
+{
+	RollbackTransaction(NewStatus);
+	Throw();
+}
+
+void FContext::AbortTransactionWithPostAbortCallback(EContextStatus NewStatus, TTask<void()>&& InCallback)
 {
 	// The callback parameter is only honored by the cascading aborts.
 	ASSERT(NewStatus == EContextStatus::AbortedByCascadingAbort ||
@@ -224,7 +225,7 @@ ETransactionResult FContext::AbortTransactionWithPostAbortCallback(bool bIsClose
 		UE_LOG(LogAutoRTFM, Fatal, TEXT("Only one post-abort callback at a time is supported."));
 	}
 
-	return AbortTransaction(bIsClosed, NewStatus);
+	AbortTransaction(NewStatus);
 }
 
 bool FContext::IsAborting() const

@@ -639,7 +639,7 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 
-	SECTION("Transact(Open(UObjectCtor(Abort)), UObjectCtor(Abort))")
+	SECTION("Transact(Open(UObjectCtor(Rollback)), UObjectCtor(Abort))")
 	{
 		AutoRTFM::Testing::Abort([&]
 		{
@@ -648,7 +648,7 @@ TEST_CASE("UObject.FUObjectThreadContext")
 				
 			AutoRTFM::Open([&]
 			{
-				AutoRTFM::AbortTransaction();
+				AutoRTFM::RollbackTransaction();
 			});
 
 			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);

@@ -172,7 +172,7 @@ extern "C" UE_AUTORTFM_API FORCENOINLINE void autortfm_report_error(const UE_AUT
 	else
 	{
 		TTask<void()> Task = [] { ensure(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
-		Context->AbortTransactionWithPostAbortCallback(/* bIsClosed */ true, EContextStatus::AbortedByCascadingRetry, MoveTemp(Task));
+		Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, MoveTemp(Task));
 	}
 }
 

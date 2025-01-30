@@ -35,9 +35,12 @@ public:
 	// Open API - no throw
 	void StartTransaction(EMemoryValidationLevel MemoryValidationLevel);
 
+	// No throw
+	ETransactionResult RollbackTransaction(EContextStatus NewStatus);
+
 	ETransactionResult CommitTransaction();
-	ETransactionResult AbortTransaction(bool bIsClosed, EContextStatus NewStatus);
-	ETransactionResult AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TTask<void()>&& InCallback);
+	void AbortTransaction(EContextStatus NewStatus);
+	void AbortTransactionWithPostAbortCallback(EContextStatus NewStatus, TTask<void()>&& InCallback);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
 	bool IsTransactional() const;

@@ -228,9 +228,15 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_commit(void (*UninstrumentedWork)(v
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API autortfm_result autortfm_abort_transaction();
+UE_AUTORTFM_API void autortfm_abort_transaction();
 #else
-static UE_AUTORTFM_FORCEINLINE autortfm_result autortfm_abort_transaction() { return autortfm_aborted_by_request; }
+static UE_AUTORTFM_FORCEINLINE void autortfm_abort_transaction() {}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API autortfm_result autortfm_rollback_transaction();
+#else
+static UE_AUTORTFM_FORCEINLINE autortfm_result autortfm_rollback_transaction() { return autortfm_aborted_by_request; }
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -417,7 +423,7 @@ namespace AutoRTFM
 // or one of the various AbortedBy* variants to show why an abort occurred.
 enum class ETransactionResult
 {
-	// The transaction aborted because of an explicit call to AbortTransaction.
+	// The transaction aborted because of an explicit call to AbortTransaction or RollbackTransaction.
     AbortedByRequest = autortfm_aborted_by_request,
 
 	// The transaction aborted because of unhandled constructs in the code (atomics, unhandled function calls, etc).
@@ -453,15 +459,15 @@ enum class EContextStatus : uint8_t
 	// (atomics, unhandled function calls, etc) and are currently aborting because of it.
 	AbortedByLanguage = autortfm_status_aborted_by_language,
 
-	// An AbortedByRequest status means that a call to AbortTransaction occurred and we are
-	// currently aborting because of it.
+	// An AbortedByRequest status means that a call to AbortTransaction or RollbackTransaction occurred,
+	// and we are currently aborting because of it.
 	AbortedByRequest = autortfm_status_aborted_by_request,
 
 	// A Committing status means we are currently attempting to commit a transaction.
 	Committing = autortfm_status_committing,
 
-	// An AbortedByCascadingAbort status means that a call to CascadingAbortTransaction occurred,
-	// and we are currently aborting because of it.
+	// An AbortedByCascadingAbort status means that a call to CascadingAbortTransaction or
+	// CascadingRollbackTransaction occurred, and we are currently aborting because of it.
 	AbortedByCascadingAbort = autortfm_status_aborted_by_cascading_abort,
 
 	// An AbortedByCascadingRetry status means that a call to CascadingRetryTransaction occurred,
@@ -502,7 +508,8 @@ namespace ForTheRuntime
 {
 	using FExternAPI = autortfm_extern_api;
 	UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
-	UE_AUTORTFM_API ETransactionResult CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort);
+	UE_AUTORTFM_API void CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort);
+	UE_AUTORTFM_API ETransactionResult CascadingRollbackTransactionInternal();
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
@@ -612,36 +619,56 @@ static UE_AUTORTFM_FORCEINLINE void Commit(const FunctorType& Functor)
 		const_cast<void*>(static_cast<const void*>(&Functor)));
 }
 
-// End a transaction and discard all effects.
-static UE_AUTORTFM_FORCEINLINE ETransactionResult AbortTransaction()
+// Ends a transaction while in the closed, discarding all effects. 
+// Sends control to the end of the transaction immediately.
+static UE_AUTORTFM_FORCEINLINE void AbortTransaction()
 {
-	return static_cast<ETransactionResult>(autortfm_abort_transaction());
+	autortfm_abort_transaction();
 }
 
-// End a transaction nest and discard all effects. This cascades, meaning
-// an abort of a nested transaction will cause all transactions in the
+// Ends a transaction while in the open, discarding all effects.
+// Control flow is unaffected while in the open. 
+// Sends control to the end of the transaction after leaving the open.
+static UE_AUTORTFM_FORCEINLINE ETransactionResult RollbackTransaction()
+{
+	return static_cast<ETransactionResult>(autortfm_rollback_transaction());
+}
+
+// End a transaction nest in the closed, discarding all effects. This cascades, 
+// meaning an abort of a nested transaction will cause all transactions in the
 // nest to abort. Once the transaction has aborted, `RunAfterAbort` will
 // be called. Finally, control will be returned to the end of the outermost 
 // Transact.
 #if UE_AUTORTFM
 template <typename FunctorType>
-static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction(FunctorType&& RunAfterAbort)
+static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction(FunctorType&& RunAfterAbort)
 {
-	return ForTheRuntime::CascadingAbortTransactionInternal(std::forward<FunctorType>(RunAfterAbort));
+	ForTheRuntime::CascadingAbortTransactionInternal(std::forward<FunctorType>(RunAfterAbort));
 }
 
-static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction()
+static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction()
 {
-	return ForTheRuntime::CascadingAbortTransactionInternal({});
+	ForTheRuntime::CascadingAbortTransactionInternal({});
 }
 #else
 template <typename FunctorType>
-static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction(FunctorType&&)
-{
-	return ETransactionResult::AbortedByCascade;
-}
+static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction(FunctorType&&) {}
+static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction()              {}
+#endif
 
-static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction()
+
+// End a transaction nest in the open, discarding all effects. This cascades, 
+// meaning an abort of a nested transaction will cause all transactions in the
+// nest to abort. Once the transaction has aborted, `RunAfterAbort` will
+// be called. Control flow is unaffected while in the open.
+// Sends control to the end of the transaction after leaving the open.
+#if UE_AUTORTFM
+static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingRollbackTransaction()
+{
+	return ForTheRuntime::CascadingRollbackTransactionInternal();
+}
+#else
+static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingRollbackTransaction()
 {
 	return ETransactionResult::AbortedByCascade;
 }
