@@ -4,9 +4,11 @@
 
 #include "ChaosVDModule.h"
 #include "Editor.h"
+#include "SEnumCombo.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "Trace/StoreClient.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
 #include "Widgets/SChaosVDNameListPicker.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -90,13 +92,15 @@ SChaosVDBrowseSessionsModal::~SChaosVDBrowseSessionsModal()
 void SChaosVDBrowseSessionsModal::Construct(const FArguments& InArgs)
 {
 	CurrentTraceStoreAddress = TEXT("127.0.0.1");
+
+	ConnectionMode = EChaosVDLoadRecordedDataMode::SingleSource;
 	
 	SWindow::Construct(SWindow::FArguments()
 	.Title(LOCTEXT("SChaosVDBrowseSessionsModal_Title", "Live Session Browser"))
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.UserResizeBorder(0)
-	.ClientSize(FVector2D(450, 120))
+	.ClientSize(FVector2D(450, 145))
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
@@ -130,6 +134,7 @@ void SChaosVDBrowseSessionsModal::Construct(const FArguments& InArgs)
 					]
 				]
 				+SVerticalBox::Slot()
+				.Padding(0.0f, 0.0f, 0.0f, 5.0f)
 				.AutoHeight()
 				[
 					SNew(SHorizontalBox)
@@ -147,6 +152,25 @@ void SChaosVDBrowseSessionsModal::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(NamePickerWidget, SChaosVDNameListPicker)
 						.OnNameSleceted_Raw(this, &SChaosVDBrowseSessionsModal::HandleSessionNameSelected)
+					]	
+				]
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("LiveConnectionMode", "Connection Mode"))
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					]
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						GenerateConnectionModeWidget().ToSharedRef()
 					]	
 				]
 			]
@@ -186,6 +210,25 @@ void SChaosVDBrowseSessionsModal::Construct(const FArguments& InArgs)
 	{
 		ModalTickHandle = FSlateApplication::Get().GetOnModalLoopTickEvent().AddRaw(this, &SChaosVDBrowseSessionsModal::ModalTick);
 	}
+}
+
+TSharedPtr<SWidget> SChaosVDBrowseSessionsModal::GenerateConnectionModeWidget()
+{
+	TAttribute<int32> GetCurrentMode;
+	GetCurrentMode.BindSPLambda(this, [this]()
+	{
+		return static_cast<int32>(ConnectionMode);
+	});
+
+	SEnumComboBox::FOnEnumSelectionChanged ValueChangedDelegate;
+	ValueChangedDelegate.BindSPLambda(this, [this](int32 NewValue, ESelectInfo::Type)
+	{
+		ConnectionMode = static_cast<EChaosVDLoadRecordedDataMode>(NewValue);
+	});
+
+	return SNew(SEnumComboBox, StaticEnum<EChaosVDLoadRecordedDataMode>())
+					.CurrentValue(GetCurrentMode)
+					.OnEnumSelectionChanged(ValueChangedDelegate);
 }
 
 EAppReturnType::Type SChaosVDBrowseSessionsModal::ShowModal()
@@ -254,8 +297,8 @@ void SChaosVDBrowseSessionsModal::UpdateCurrentSessionInfoMap()
 			//TODO: We need a way to know if it is an IPV6
 			FCVDIPv4Address IP(SessionInfo->GetIpAddress());
 			
-			FStringFormatOrderedArguments Args {IP.ToString(), FString::FromInt(SessionInfo->GetId()) };
-			FString SessionDisplayNameString = FString::Format(TEXT("IP: {0} + {1}"), Args);
+			FStringFormatOrderedArguments Args {IP.ToString(), FString::FromInt(SessionInfo->GetTraceId()), FString::FromInt(SessionIndex)};
+			FString SessionDisplayNameString = FString::Format(TEXT("IP: {0} + {1} + {2}"), Args);
 
 			FChaosVDTraceSessionInfo CVDSessionInfo { SessionInfo->GetTraceId(), SessionInfo->GetIpAddress(), SessionInfo->GetControlPort(), true };
 

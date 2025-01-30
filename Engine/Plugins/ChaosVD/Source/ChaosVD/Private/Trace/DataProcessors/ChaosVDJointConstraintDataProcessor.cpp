@@ -26,7 +26,10 @@ bool FChaosVDJointConstraintDataProcessor::ProcessRawData(const TArray<uint8>& I
 
 	if (bSuccess)
 	{
+		JointConstraint->SolverID = ProviderSharedPtr->GetRemappedSolverID(JointConstraint->SolverID);
+
 		FChaosVDFrameStageData* CurrentSolverStage = ProviderSharedPtr->GetCurrentSolverStageDataForCurrentFrame(JointConstraint->SolverID, EChaosVDSolverStageAccessorFlags::None);
+
 		if (ensureMsgf(CurrentSolverStage, TEXT("A Joint Constraint was traced without a valid step scope")))
 		{
 			CurrentSolverStage->RecordedJointConstraints.Add(JointConstraint);

@@ -51,8 +51,6 @@ private:
 		RouteId_BeginFrame,
 		RouteId_EndFrame,
 		RouteId_ChaosVDParticleDestroyed,
-		RouteId_ChaosVDNonSolverLocation,
-		RouteId_ChaosVDNonSolverTransform,
 		RouteId_ChaosVDNetworkTickOffset,
 		RouteId_ChaosVDRolledBackDataID,
 		RouteId_ChaosVDUsesAutoRTFM,

@@ -300,8 +300,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bIsDirty = true;
 	}
 
+	UE_DEPRECATED(5.6, "RecordedNonSolverLocationsByID is deprecated and will be removed in a future release.")
 	TMap<FName, FChaosVDTrackedLocation> RecordedNonSolverLocationsByID;
+	UE_DEPRECATED(5.6, "RecordedNonSolverTransformsByID is deprecated and will be removed in a future release.")
 	TMap<FName, FChaosVDTrackedTransform> RecordedNonSolverTransformsByID;
+
 	TMap<int32, TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>> RecordedSceneQueriesBySolverID;
 
 	UE_DEPRECATED(5.5, "RecordedSceneQueries is deprecated and will be removed in a future release, use RecordedSceneQueriesByQueryID instead.")
@@ -309,7 +312,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>> RecordedSceneQueriesByQueryID;
 
-	UE_DEPRECATED(5.6, "RecordedDebugDrawBoxesBySolverID is deprecated and will be removed in a future release, use GetCustomDataContainer instead.")
+	UE_DEPRECATED(5.6, "RecordedAABBTreesBySolverID is deprecated and will be removed in a future release, use GetCustomDataContainer instead.")
 	TMap<int32, TArray<TSharedPtr<FChaosVDAABBTreeDataWrapper>>> RecordedAABBTreesBySolverID;
 
 	UE_DEPRECATED(5.6, "RecordedDebugDrawBoxesBySolverID is deprecated and will be removed in a future release, use GetCustomDataContainer instead.")
@@ -335,6 +338,22 @@ private:
 	FChaosVDCustomFrameData CustomData;
 	bool bIsDirty = false;
 };
+
+struct FChaosVDSolverDataOffset
+{
+	double StartTimeOffset;
+	uint64 CycleNumberOffset;
+};
+
+enum class EChaosVDRecordingAttributes : uint8
+{
+	None = 0,
+	/** Set if this recording is being populated from a live session */
+	Live = 1 << 0,
+	/** Set if this recording contains data from multiple recordings */
+	Merged = 1 << 1,
+};
+ENUM_CLASS_FLAGS(EChaosVDRecordingAttributes)
 
 /**
  * Struct that represents a recorded Physics simulation.
@@ -550,13 +569,35 @@ struct CHAOSVDDATA_API FChaosVDRecording
 	/** Returns true if this recording is being populated from a live session */
 	bool IsLive() const
 	{
-		return bIsLive;
+		return EnumHasAnyFlags(RecordingAttributes, EChaosVDRecordingAttributes::Live);
 	}
 
 	/** Sets if this recording is being populated from a live session */
 	void SetIsLive(bool bNewIsLive)
 	{
-		bIsLive = bNewIsLive;
+		if (bNewIsLive)
+		{
+			EnumAddFlags(RecordingAttributes, EChaosVDRecordingAttributes::Live);
+		}
+		else
+		{
+			EnumRemoveFlags(RecordingAttributes, EChaosVDRecordingAttributes::Live);
+		}	
+	}
+
+	void AddAttributes(EChaosVDRecordingAttributes Attributes)
+	{
+		EnumAddFlags(RecordingAttributes, Attributes);
+	}
+
+	void RemoveAttributes(EChaosVDRecordingAttributes Attributes)
+	{
+		EnumAddFlags(RecordingAttributes, Attributes);
+	}
+
+	EChaosVDRecordingAttributes GetAttributes() const
+	{
+		return RecordingAttributes;
 	}
 
 	/** Returns the name table instances used to de-duplicate strings serialization */
@@ -593,6 +634,8 @@ struct CHAOSVDDATA_API FChaosVDRecording
 	
 	void SetCollisionChannelsInfoContainer(const TSharedPtr<FChaosVDCollisionChannelsInfoContainer>& InCollisionChannelsInfo);
 
+	bool HasSolverID(int32 SolverID);
+
 protected:
 
 	/** Adds an Implicit Object to the recording and takes ownership of it */
@@ -621,8 +664,7 @@ protected:
 
 	mutable FRWLock RecordingDataLock;
 
-	/** True if this recording is being populated from a live session */
-	bool bIsLive = false;
+	EChaosVDRecordingAttributes RecordingAttributes = EChaosVDRecordingAttributes::None; 
 
 	/** Last Platform Cycle on which this recording was updated */
 	std::atomic<uint64> LastUpdatedTimeAsCycle;
@@ -714,6 +756,6 @@ void FChaosVDRecording::GetAvailableSolverIDsAtGameFrame_AssumesLocked(const FCh
 			{
 				OutSolversID.Add(SolverFramesWithIDPair.Key);
 			}
-		}	
+		}
 	}
 }

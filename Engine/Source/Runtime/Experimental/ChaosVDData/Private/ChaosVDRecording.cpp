@@ -466,6 +466,11 @@ void FChaosVDRecording::SetCollisionChannelsInfoContainer(const TSharedPtr<FChao
 	CollisionChannelsInfoContainer = InCollisionChannelsInfo;
 }
 
+bool FChaosVDRecording::HasSolverID(int32 SolverID)
+{
+	return RecordedFramesDataPerSolver.Contains(SolverID);
+}
+
 void FChaosVDRecording::AddImplicitObject(const uint32 ID, const Chaos::FImplicitObject* InImplicitObject)
 {
 	FWriteScopeLock WriteLock(RecordingDataLock);

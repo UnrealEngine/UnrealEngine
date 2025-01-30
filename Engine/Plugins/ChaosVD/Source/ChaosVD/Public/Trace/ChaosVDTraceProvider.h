@@ -35,7 +35,7 @@ ENUM_CLASS_FLAGS(EChaosVDSolverStageAccessorFlags);
  * It stores and handles rebuilt recorded frame data from Trace events
  * dispatched by the Chaos VD Trace analyzer
  */
-class FChaosVDTraceProvider : public TraceServices::IProvider, public TSharedFromThis<FChaosVDTraceProvider>
+class FChaosVDTraceProvider : public TraceServices::IProvider, public TraceServices::IEditableProvider, public TSharedFromThis<FChaosVDTraceProvider>
 {
 public:
 	
@@ -47,6 +47,8 @@ public:
 	 * @param InSessionName Trace session name
 	 */
 	void CreateRecordingInstanceForSession(const FString& InSessionName);
+
+	void SetExternalRecordingInstanceForSession(const TSharedRef<FChaosVDRecording>& InExternalCVDRecording);
 
 	/** Opens a solver frame entry into the active CVD recording structure
 	 * @param InSolverGUID ID of the solver
@@ -123,7 +125,17 @@ private:
 	void GetAvailablePendingSolverIDsAtGameFrame(const TSharedRef<FChaosVDGameFrameData>& InProcessedGameFrameData, TArray<int32, TInlineAllocator<16>>& OutSolverIDs);
 
 	FString GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet);
+
+	int32 RemapSolverID(int32 SolverID);
+
+public:
+	virtual void BeginEdit() const override{};
+	virtual void EndEdit() const override{};
+	virtual void EditAccessCheck() const override{};
 	
+	int32 CHAOSVD_API GetRemappedSolverID(int32 SolverID);
+
+private:
 	TraceServices::IAnalysisSession& Session;
 
 	TSharedPtr<FChaosVDRecording> InternalRecording;
@@ -146,10 +158,14 @@ private:
 
 	double StartLastCommitedFrameTimeSeconds = 0.0;
 
+	bool bHasRecordingOverride = false;
+
 	TMap<int32, int32> CurrentNetworkTickOffsets;
+	TSortedMap<int32, int32> RemappedSolversID;
 
 	TSet<FString> MissingDataProcessors;
 	TSet<FString> TypesFailedToSerialize;
 
 	friend class FChaosVDTraceAnalyzer;
 };
+

@@ -42,10 +42,27 @@ FChaosVDTraceProvider::FChaosVDTraceProvider(TraceServices::IAnalysisSession& In
 
 void FChaosVDTraceProvider::CreateRecordingInstanceForSession(const FString& InSessionName)
 {
+	if (bHasRecordingOverride)
+	{
+		return;
+	}
+
 	DeleteRecordingInstanceForSession();
 
 	InternalRecording = MakeShared<FChaosVDRecording>();
 	InternalRecording->SessionName = InSessionName;
+}
+
+void FChaosVDTraceProvider::SetExternalRecordingInstanceForSession(const TSharedRef<FChaosVDRecording>& InExternalCVDRecording)
+{
+	bHasRecordingOverride = true;
+	if (InternalRecording)
+	{
+		ensure(InternalRecording->IsEmpty());
+	}
+	InExternalCVDRecording->AddAttributes(EChaosVDRecordingAttributes::Merged);
+
+	InternalRecording = InExternalCVDRecording;
 }
 
 void FChaosVDTraceProvider::DeleteRecordingInstanceForSession()
@@ -56,6 +73,13 @@ void FChaosVDTraceProvider::DeleteRecordingInstanceForSession()
 void FChaosVDTraceProvider::StartSolverFrame(const int32 InSolverID, FChaosVDSolverFrameData&& FrameData)
 {
 	if (!InternalRecording.IsValid())
+	{
+		return;
+	}
+
+	bool bIsInvalidSolverID = InSolverID == INDEX_NONE && !CurrentSolverFramesByID.IsEmpty();
+
+	if (!ensure(!bIsInvalidSolverID))
 	{
 		return;
 	}
@@ -93,6 +117,45 @@ FString FChaosVDTraceProvider::GenerateFormattedStringListFromSet(const TSet<FSt
 	}
 
 	return MoveTemp(FormattedString);
+}
+
+int32 FChaosVDTraceProvider::RemapSolverID(int32 SolverID)
+{
+	int32 RemappedSolverID = SolverID;
+	if (InternalRecording->HasSolverID(SolverID))
+	{
+		while (InternalRecording->HasSolverID(RemappedSolverID))
+		{
+			RemappedSolverID = FMath::RandRange(RemappedSolverID, std::numeric_limits<int32>::max());
+		}
+
+		RemappedSolversID.Emplace(SolverID, RemappedSolverID);
+	}
+	else
+	{
+		RemappedSolversID.Emplace(SolverID, SolverID);
+	}
+
+	return RemappedSolverID;
+}
+
+int32 FChaosVDTraceProvider::GetRemappedSolverID(int32 SolverID)
+{
+	int32 RemappedSolverID = SolverID;
+
+	if (InternalRecording && EnumHasAnyFlags(InternalRecording->GetAttributes(), EChaosVDRecordingAttributes::Merged))
+	{
+		if (int32* SolverIDPtr = RemappedSolversID.Find(SolverID))
+        {
+        	RemappedSolverID = *SolverIDPtr;
+        }
+		else
+        {
+			RemappedSolverID = INDEX_NONE; 
+        }
+	}
+
+	return RemappedSolverID;
 }
 
 void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
@@ -134,7 +197,7 @@ void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
 			{
 				InternalRecording->AddGameFrameData(*ProcessedGameFrameData);	
 			}
-		}	
+		}
 	}
 
 	SolverIDs.Reset();
@@ -142,7 +205,8 @@ void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
 
 void FChaosVDTraceProvider::StartGameFrame(const TSharedPtr<FChaosVDGameFrameData>& InFrameData)
 {
-	if (!InternalRecording.IsValid())
+	//TODO: Add support for game frame data when we are in multi recording mode (that is the only case where bHasRecordingOverride will be true)
+	if (!InternalRecording.IsValid() || bHasRecordingOverride)
 	{
 		return;
 	}
@@ -154,6 +218,13 @@ void FChaosVDTraceProvider::StartGameFrame(const TSharedPtr<FChaosVDGameFrameDat
 
 FChaosVDSolverFrameData* FChaosVDTraceProvider::GetCurrentSolverFrame(const int32 InSolverID)
 {
+	bool bIsInvalidSolverID = InSolverID == INDEX_NONE && !CurrentSolverFramesByID.IsEmpty();
+
+	if (!ensure(!bIsInvalidSolverID))
+	{
+		return nullptr;
+	}
+
 	if (FChaosVDSolverFrameData* SolveFrameData = CurrentSolverFramesByID.Find(InSolverID))
 	{
 		return SolveFrameData;

@@ -249,7 +249,7 @@ void SChaosVDRecordingControls::HandleRecordingStop()
 		return;
 	}
 
-	const bool bIsLiveSession = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptor().bIsLiveSession;
+	const bool bIsLiveSession = MainTabSharedPtr->GetChaosVDEngineInstance()->HasAnyLiveSessionActive();
 
 	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 	{
@@ -333,7 +333,7 @@ void SChaosVDRecordingControls::AttemptToConnectToLiveSession()
 				// CVD needs the trace session name to be able to load a live session. Although the session exist, the session name might not be written right away
 				// Trace files don't really have metadata, it is all part of the same stream, so we need to wait until it is written which might take a few ticks.
 				// Therefore if it is not ready, try again a few times.
-				if (!MainTabSharedPtr->ConnectToLiveSession(SessionID, SessionAddress))
+				if (!MainTabSharedPtr->ConnectToLiveSession(SessionID, SessionAddress, EChaosVDLoadRecordedDataMode::SingleSource))
 				{
 					if (RecordingControlsPtr->CurrentConnectionAttempts <= RecordingControlsPtr->MaxAutoplayConnectionAttempts)
 					{
@@ -408,7 +408,8 @@ bool SChaosVDRecordingControls::IsRecordingToggleButtonEnabled(EChaosVDRecording
 		return false;
 
 	}
-	const bool bIsLiveSession = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptor().bIsLiveSession;
+
+	const bool bIsLiveSession = MainTabSharedPtr->GetChaosVDEngineInstance()->HasAnyLiveSessionActive();
 
 	const bool bIsRecording = IsRecording();
 

@@ -26,6 +26,8 @@ bool FChaosVDCharacterGroundConstraintDataProcessor::ProcessRawData(const TArray
 
 	if (bSuccess)
 	{
+		Constraint->SolverID = ProviderSharedPtr->GetRemappedSolverID(Constraint->SolverID);
+
 		if (FChaosVDSolverFrameData* CurrentFrameData = ProviderSharedPtr->GetCurrentSolverFrame(Constraint->SolverID))
 		{
 			CurrentFrameData->RecordedCharacterGroundConstraints.Add(Constraint);

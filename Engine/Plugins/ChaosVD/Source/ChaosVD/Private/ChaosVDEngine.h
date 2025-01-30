@@ -7,10 +7,22 @@
 #include "Misc/Guid.h"
 #include "Trace/ChaosVDTraceManager.h"
 
+#include "ChaosVDEngine.generated.h"
+
 class FChaosVDTraceManager;
 class FChaosVDPlaybackController;
 class FChaosVDScene;
 class FChaosVisualDebuggerMainUI;
+
+/** Enumeration of the available modes controlling how data is loaded into CVD */
+UENUM()
+enum class EChaosVDLoadRecordedDataMode : uint8
+{
+	/** This mode will unload any CVD recording currently loaded before loading the selected file */
+	SingleSource,
+	/** CVD will load and merge the data of the selected recording into the currently loaded recording */
+	MultiSource
+};
 
 /** Core Implementation of the visual debugger - Owns the systems that are not UI */
 class FChaosVDEngine : public FTSTickerObjectBase, public TSharedFromThis<FChaosVDEngine>
@@ -22,20 +34,38 @@ public:
 	}
 
 	void Initialize();
-	
+	void CloseActiveSessions();
+
 	void DeInitialize();
 
 	virtual bool Tick(float DeltaTime) override;
 
-	const FGuid& GetInstanceGuid() const { return InstanceGUID; };
-	TSharedPtr<FChaosVDScene>& GetCurrentScene() { return CurrentScene; };
-	TSharedPtr<FChaosVDPlaybackController>& GetPlaybackController() { return PlaybackController; };
+	const FGuid& GetInstanceGuid() const
+	{
+		return InstanceGUID;
+	}
 
-	const FChaosVDTraceSessionDescriptor& GetCurrentSessionDescriptor() { return CurrentSessionDescriptor; };
+	TSharedPtr<FChaosVDScene>& GetCurrentScene()
+	{
+		return CurrentScene;
+	}
 
-	void LoadRecording(const FString& FilePath);
+	TSharedPtr<FChaosVDPlaybackController>& GetPlaybackController()
+	{
+		return PlaybackController;
+	}
 
-	void SetCurrentSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor);
+	TArrayView<FChaosVDTraceSessionDescriptor> GetCurrentSessionDescriptors()
+	{
+		return CurrentSessionDescriptors;
+	}
+
+	bool HasAnyLiveSessionActive() const;
+
+	void LoadRecording(const FString& FilePath, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+	bool ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+
+	void OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 	
 private:
 
@@ -43,7 +73,7 @@ private:
 
 	FGuid InstanceGUID;
 
-	FChaosVDTraceSessionDescriptor CurrentSessionDescriptor;
+	TArray<FChaosVDTraceSessionDescriptor> CurrentSessionDescriptors;
 
 	TSharedPtr<FChaosVDScene> CurrentScene;
 	TSharedPtr<FChaosVDPlaybackController> PlaybackController;

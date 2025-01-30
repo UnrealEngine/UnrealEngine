@@ -414,7 +414,7 @@ void SChaosVDMainTab::GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder)
 		{
 			const FText DisplayName = FText::FromString(FPaths::GetBaseFilename(*RecentFile.FileName));
 			const FText Tooltip = FText::FromString(IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*RecentFile.FileName) );
-			MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FChaosVDStyle::Get().GetStyleSetName(), "OpenFileIcon"), FUIAction(FExecuteAction::CreateSPLambda(this, [this, FileNameCopy = RecentFile.FileName](){ LoadCVDFile(FileNameCopy); })),
+			MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FChaosVDStyle::Get().GetStyleSetName(), "OpenFileIcon"), FUIAction(FExecuteAction::CreateSPLambda(this, [this, FileNameCopy = RecentFile.FileName](){ LoadCVDFile(FileNameCopy, EChaosVDLoadRecordedDataMode::SingleSource); })),
 					NAME_None, EUserInterfaceActionType::Button);
 		}
 	}
@@ -425,19 +425,20 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 	const TSharedRef<SChaosBrowseTraceFileSourceModal> SessionBrowserModal = SNew(SChaosBrowseTraceFileSourceModal);
 
 	EChaosVDBrowseFileModalResponse Response = SessionBrowserModal->ShowModal();
+	EChaosVDLoadRecordedDataMode LoadingMode = SessionBrowserModal->GetSelectedLoadingMode();
 	switch(Response)
 	{
-		case EChaosVDBrowseFileModalResponse::OpenLastFolder:
+		case EChaosVDBrowseFileModalResponse::LastOpened:
 			{
-				BrowseChaosVDRecordingFromFolder();
+				BrowseChaosVDRecordingFromFolder(TEXT(""), LoadingMode);
 				break;
 			}
-		case EChaosVDBrowseFileModalResponse::OpenProfilingFolder:
+		case EChaosVDBrowseFileModalResponse::Profiling:
 			{
-				BrowseChaosVDRecordingFromFolder(*FPaths::ProfilingDir());
+				BrowseChaosVDRecordingFromFolder(*FPaths::ProfilingDir(), LoadingMode);
 				break;
 			}
-		case EChaosVDBrowseFileModalResponse::OpenTraceStore:
+		case EChaosVDBrowseFileModalResponse::TraceStore:
 			{
 				//TODO: Support remote Trace Stores
 				const FString TraceStorePath = FChaosVDModule::Get().GetTraceManager()->GetLocalTraceStoreDirPath();
@@ -447,7 +448,7 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("OpenTraceStoreFailedMessage", "Failed to access the Trace Store, The default profiling folder will be open. \n Please see the logs for mor details... "));
 				}
 
-				BrowseChaosVDRecordingFromFolder(TraceStorePath);
+				BrowseChaosVDRecordingFromFolder(TraceStorePath, LoadingMode);
 				break;
 			}
 		case EChaosVDBrowseFileModalResponse::Cancel:
@@ -523,11 +524,11 @@ TSharedRef<SWidget> SChaosVDMainTab::GenerateSettingsMenuWidget()
 	return UToolMenus::Get()->GenerateWidget(SettingsMenuName, MenuContext);
 }
 
-void SChaosVDMainTab::LoadCVDFile(const FString& InFilename)
+void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecordedDataMode LoadingMode)
 {
 	if (ensure(InFilename.EndsWith(TEXT("utrace"))))
 	{
-		GetChaosVDEngineInstance()->LoadRecording(InFilename);
+		GetChaosVDEngineInstance()->LoadRecording(InFilename, LoadingMode);
 	}
 	else
 	{
@@ -651,7 +652,7 @@ void SChaosVDMainTab::SetCustomPropertyLayouts(IDetailsView* DetailsView)
 	});
 }
 
-void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath)
+void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath, EChaosVDLoadRecordedDataMode LoadingMode)
 {
 	TArray<FString> OutOpenFilenames;
 	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
@@ -674,30 +675,13 @@ void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath)
 
 	if (OutOpenFilenames.Num() > 0)
 	{
-		LoadCVDFile(OutOpenFilenames[0]);
+		LoadCVDFile(OutOpenFilenames[0], LoadingMode);
 	}
 }
 
-bool SChaosVDMainTab::ConnectToLiveSession(int32 SessionID, const FString SessionAddress) const
+bool SChaosVDMainTab::ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode) const
 {
-	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
-	NewSessionFromFileDescriptor.SessionName = FChaosVDModule::Get().GetTraceManager()->ConnectToLiveSession(SessionAddress, SessionID);
-	NewSessionFromFileDescriptor.bIsLiveSession = true;
-
-	bool bSuccess = false;
-
-	if (!NewSessionFromFileDescriptor.IsValid())
-	{
-		// If it failed we want to clean the current session name, so it is ok calling it either way
-		GetChaosVDEngineInstance()->SetCurrentSession(FChaosVDTraceSessionDescriptor());
-	}
-	else
-	{
-		GetChaosVDEngineInstance()->SetCurrentSession(NewSessionFromFileDescriptor);
-		bSuccess = true;
-	}
-
-	return bSuccess;
+	return GetChaosVDEngineInstance()->ConnectToLiveSession(SessionID, InSessionAddress, LoadingMode);
 }
 
 void SChaosVDMainTab::SetUpDisableCPUThrottlingDelegate()
@@ -775,22 +759,12 @@ void SChaosVDMainTab::RegisterMainTabMenu()
 
 		TFunction<FText()> GetTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
 		{
-			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
-			{
-				return TabPtr->GetConnectButtonText();
-			}
-
-			return FText();
+			return LOCTEXT("ConnectToSession", "Connect to Session");
 		};
 
 		TFunction<FText()> GetTooltipTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
 		{
-			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
-			{
-				return TabPtr->GetConnectButtonTooltipText();
-			}
-
-			return FText();
+			return LOCTEXT("ConnectToSessionTooltip", "Opens a panel where you can browse active live sessions and connect to one");
 		};
 		
 		FOnClicked OnClickedDelegate = FOnClicked::CreateLambda([WeakTab = StaticCastWeakPtr<SChaosVDMainTab>(MainTabPtr->AsWeak())]()
@@ -809,6 +783,64 @@ void SChaosVDMainTab::RegisterMainTabMenu()
 			FToolMenuEntry::InitWidget(
 				"ConnectToSession",
 				ConnectToSessionButton,
+				FText::GetEmpty(),
+				true,
+				false
+			));
+	}));
+
+	Section.AddDynamicEntry("DisconnectFromSession", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		const UChaosVDMainToolbarMenuContext* Context = InSection.FindContext<UChaosVDMainToolbarMenuContext>();
+		TSharedPtr<SChaosVDMainTab> MainTabPtr = Context->MainTab.Pin();
+		if (!MainTabPtr)
+		{
+			return;
+		}
+
+		TFunction<FText()> GetTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
+		{
+			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
+			{
+				return TabPtr->GetDisconnectButtonText();
+			}
+
+			return FText();
+		};
+
+		TFunction<FText()> GetTooltipTextDelegate = [WeakTab = MainTabPtr.ToWeakPtr()]()
+		{
+			return LOCTEXT("DisconnectFromSessionTooltip", "Disconnects from the current live session but it does not stop it");
+		};
+			
+		FOnClicked OnClickedDelegate = FOnClicked::CreateLambda([WeakTab = StaticCastWeakPtr<SChaosVDMainTab>(MainTabPtr->AsWeak())]()
+		{
+			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
+			{
+				return TabPtr->HandleDisconnectSessionClicked();
+			}
+
+			return FReply::Handled();
+		});
+
+		TAttribute<EVisibility> ButtonVisibilityAttribute;
+		ButtonVisibilityAttribute.BindLambda([WeakTab = MainTabPtr.ToWeakPtr()]
+		{
+			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
+			{
+				return TabPtr->GetChaosVDEngineInstance()->HasAnyLiveSessionActive() ? EVisibility::Visible : EVisibility::Collapsed;
+			}
+			return EVisibility::Collapsed;
+		});
+
+		TSharedRef<SButton> DisconnectFromSessionButton = MainTabPtr->CreateSimpleButton(MoveTemp(GetTextDelegate), MoveTemp(GetTooltipTextDelegate), FChaosVDStyle::Get().GetBrush("OpenSessionIcon"), Context, MoveTemp(OnClickedDelegate));
+
+		DisconnectFromSessionButton->SetVisibility(ButtonVisibilityAttribute);
+
+		InSection.AddEntry(
+			FToolMenuEntry::InitWidget(
+				"DisconnectFromSessionButton",
+				DisconnectFromSessionButton,
 				FText::GetEmpty(),
 				true,
 				false
@@ -893,7 +925,9 @@ void SChaosVDMainTab::BrowseLiveSessionsFromTraceStore() const
 		if (SessionInfo.bIsValid)
 		{
 			const FString SessionAddress = SessionBrowserModal->GetSelectedTraceStoreAddress();
-			bSuccess = ConnectToLiveSession(SessionInfo.TraceID, SessionAddress);
+			const EChaosVDLoadRecordedDataMode ConnectionMode = SessionBrowserModal->GetSelectedConnectionMode();
+
+			bSuccess = ConnectToLiveSession(SessionInfo.TraceID, SessionAddress, ConnectionMode);
 		}
 
 		if (!bSuccess)
@@ -906,10 +940,16 @@ void SChaosVDMainTab::BrowseLiveSessionsFromTraceStore() const
 bool SChaosVDMainTab::ShouldDisableCPUThrottling() const
 {
 	// If we are playing a live session, it is likely the editor will be in the background, so we need to disable CPU Throttling
-	return ChaosVDEngine && ChaosVDEngine->GetCurrentSessionDescriptor().bIsLiveSession;
+	return ChaosVDEngine && ChaosVDEngine->HasAnyLiveSessionActive();
 }
 
 FReply SChaosVDMainTab::HandleSessionConnectionClicked()
+{
+	BrowseLiveSessionsFromTraceStore();
+	return FReply::Handled();
+}
+
+FReply SChaosVDMainTab::HandleDisconnectSessionClicked()
 {
 	if (TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr =  GetChaosVDEngineInstance()->GetPlaybackController())
 	{
@@ -917,38 +957,31 @@ FReply SChaosVDMainTab::HandleSessionConnectionClicked()
 	
 		if (bIsAlreadyInLiveSession)
 		{
-			FChaosVDModule::Get().GetTraceManager()->CloseSession(GetChaosVDEngineInstance()->GetCurrentSessionDescriptor().SessionName);
+			TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = GetChaosVDEngineInstance()->GetCurrentSessionDescriptors();
+			for (FChaosVDTraceSessionDescriptor& ActiveSession : ActiveSessions)
+			{
+				FChaosVDModule::Get().GetTraceManager()->CloseSession(ActiveSession.SessionName);
+				ActiveSession.bIsLiveSession = false;
+			}
+
 			PlaybackControllerPtr->HandleDisconnectedFromSession();
-		}
-		else
-		{
-			BrowseLiveSessionsFromTraceStore();
 		}
 	}
 
 	return FReply::Handled();
 }
 
-FText SChaosVDMainTab::GetConnectButtonText() const
+FText SChaosVDMainTab::GetDisconnectButtonText() const
 {
-	TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = GetChaosVDEngineInstance()->GetPlaybackController();
-	if (PlaybackControllerPtr.IsValid())
+	if (GetChaosVDEngineInstance()->HasAnyLiveSessionActive())
 	{
-		const bool bIsAlreadyInLiveSession = PlaybackControllerPtr->IsPlayingLiveSession();
-		return bIsAlreadyInLiveSession ? LOCTEXT("DisconnectFromSession", "Disconnect from Session") : LOCTEXT("ConnectToSession", "Connect to Session");
+		if (GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Num() > 1)
+		{
+			return LOCTEXT("DisconnectFromMultipleSessions", "Disconnect from all Sessions");
+		}
 	}
-	return FText();
-}
 
-FText SChaosVDMainTab::GetConnectButtonTooltipText() const
-{
-	TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = GetChaosVDEngineInstance()->GetPlaybackController();
-	if (PlaybackControllerPtr.IsValid())
-	{
-		const bool bIsAlreadyInLiveSession = PlaybackControllerPtr->IsPlayingLiveSession();
-		return bIsAlreadyInLiveSession ? LOCTEXT("DisconnectFromSessionTooltip", "Disconnects from the current live session but it does not stop it") : LOCTEXT("ConnectToSessionTooltip", "Opens a panel where you can browse active live sessions and connect to one");
-	}
-	return FText();
+	return LOCTEXT("DisconnectFromSession", "Disconnect from Session");
 }
 
 #undef LOCTEXT_NAMESPACE

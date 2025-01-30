@@ -82,12 +82,19 @@ enum class EChaosVDUnloadRecordingFlags : uint8
 };
 ENUM_CLASS_FLAGS(EChaosVDUnloadRecordingFlags)
 
+/** Available sync modes that determine how tracks will sync between each other during playback */
 UENUM()
 enum class EChaosVDSyncTimelinesMode : uint8
 {
 	None UMETA(Hidden),
+	/** Syncs all tracks using the recorded timestamp */
 	RecordedTimestamp,
-	NetworkTick
+	/** Syncs all tracks using the recorded network ticks offset of the Predictive networked physics system*/
+	NetworkTick,
+	/** No-Auto sync is performed and all available solver tracks inside the recording are visible at once and can be scrubbed
+	 * independently
+	 */
+	Manual
 };
 
 typedef TMap<int32, TSharedPtr<FChaosVDTrackInfo>> TrackInfoByIDMap;
@@ -215,7 +222,8 @@ public:
 	 * @param OutTrackInfo Array where any found track info data will be added
 	 */
 
-	void GetAvailableTracks(EChaosVDTrackType TrackType, TArray<TSharedPtr<FChaosVDTrackInfo>>& OutTrackInfo);
+	void GetAvailableTracks(EChaosVDTrackType TrackType, TArray<TSharedPtr<const FChaosVDTrackInfo>>& OutTrackInfo);
+	void GetMutableAvailableTracks(EChaosVDTrackType TrackType, TArray<TSharedPtr<FChaosVDTrackInfo>>& OutTrackInfo);
 	
 	/**
 	 * Gets all the ids of the tracks, of the specified type, that are available available on the loaded recording, at a specified frame

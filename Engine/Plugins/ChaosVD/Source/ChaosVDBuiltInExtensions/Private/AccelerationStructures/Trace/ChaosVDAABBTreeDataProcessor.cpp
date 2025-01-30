@@ -53,6 +53,8 @@ bool FChaosVDAABBTreeDataProcessor::ProcessRawData(const TArray<uint8>& InData)
 	{
 		if (TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ProviderSharedPtr->GetCurrentGameFrame().Pin())
 		{
+			AABBTreeData->SolverId = ProviderSharedPtr->GetRemappedSolverID(AABBTreeData->SolverId);
+
 			AABBTreeData->TreeDepth = Chaos::VisualDebugger::Utils::CalculateAABBTreeDepth(AABBTreeData.ToSharedRef(), AABBTreeData->GetCorrectedRootNodeIndex());
 
 			if (TSharedPtr<FChaosVDAccelerationStructureContainer> AABBTreeDataContainer = CurrentFrameData->GetCustomDataHandler().GetOrAddDefaultData<FChaosVDAccelerationStructureContainer>())

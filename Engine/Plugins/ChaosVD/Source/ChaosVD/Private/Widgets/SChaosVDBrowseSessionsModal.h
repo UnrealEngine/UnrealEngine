@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChaosVDEngine.h"
 #include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SWindow.h"
@@ -43,17 +44,31 @@ public:
 	EAppReturnType::Type ShowModal();
 
 	/** Response that triggered the closing of this modal */
-	EAppReturnType::Type GetResponse() const { return UserResponse; }
+	EAppReturnType::Type GetResponse() const
+	{
+		return UserResponse;
+	}
 
 	/** Returns information about the active trace session selected */
 	FChaosVDTraceSessionInfo GetSelectedTraceInfo();
 
 	/** Returns the address of the trace store selected while looking for active Trace Sessions */
-	FString GetSelectedTraceStoreAddress() const { return CurrentTraceStoreAddress; };
+	FString GetSelectedTraceStoreAddress() const
+	{
+		return CurrentTraceStoreAddress;
+	}
+
+	/** Returns the default connection mode to be used when loading the data for the selected session */
+	EChaosVDLoadRecordedDataMode GetSelectedConnectionMode() const
+	{
+		return ConnectionMode;
+	}
 
 	void ModalTick(float InDeltaTime);
 
 protected:
+
+	TSharedPtr<SWidget> GenerateConnectionModeWidget();
 
 	bool CanOpenSession() const;
 	
@@ -76,6 +91,8 @@ protected:
 	FString CurrentTraceStoreAddress;
 
 	FName CurrentTraceSessionSelected;
+
+	EChaosVDLoadRecordedDataMode ConnectionMode = EChaosVDLoadRecordedDataMode::SingleSource;
 
 	FDelegateHandle ModalTickHandle;
 	float AccumulatedTimeBetweenTicks = 0.0f;

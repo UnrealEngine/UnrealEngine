@@ -15,6 +15,7 @@
 #include "Misc/ScopedSlowTask.h"
 #endif
 
+#include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 
@@ -134,7 +135,9 @@ void FChaosVDRuntimeModule::StopTrace()
 
 void FChaosVDRuntimeModule::GenerateRecordingFileName(FString& OutFileName)
 {
-	OutFileName = TEXT("ChaosVD-") + FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S.utrace"));
+	FStringFormatOrderedArguments NameArgs { FString(FApp::GetProjectName()), LexToString(FApp::GetBuildTargetType()), FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")) };
+	
+	OutFileName = FString::Format(TEXT("ChaosVD-{0}-{1}-{2}.utrace"), NameArgs);
 }
 
 bool FChaosVDRuntimeModule::RequestFullCapture(float DeltaTime)

@@ -33,6 +33,8 @@ class SDockTab;
 struct FDetailsViewArgs;
 struct FStructureDetailsViewArgs;
 
+enum class EChaosVDLoadRecordedDataMode : uint8;
+
 UCLASS()
 class CHAOSVD_API UChaosVDMainToolbarMenuContext : public UObject
 {
@@ -99,9 +101,9 @@ public:
 		return ComponentVisualizers;
 	}
 	
-	bool ConnectToLiveSession(int32 SessionID, FString SessionAddress) const;
+	bool ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode) const;
 
-	void LoadCVDFile(const FString& InFilename);
+	void LoadCVDFile(const FString& InFilename, EChaosVDLoadRecordedDataMode LoadingMode);
 
 	TSharedRef<IDetailsView> CreateDetailsView(const FDetailsViewArgs& InDetailsViewArgs);
 
@@ -157,7 +159,7 @@ private:
 	TSharedRef<SWidget> GenerateMainToolbarWidget();
 	TSharedRef<SWidget> GenerateSettingsMenuWidget();
 
-	void BrowseChaosVDRecordingFromFolder(FStringView FolderPath = TEXT(""));
+	void BrowseChaosVDRecordingFromFolder(FStringView FolderPath, EChaosVDLoadRecordedDataMode LoadingMode);
 
 	void BrowseLiveSessionsFromTraceStore() const;
 
@@ -185,8 +187,8 @@ private:
 	FDelegateHandle DisableCPUThrottleHandle;
 
 	FReply HandleSessionConnectionClicked();
-	FText GetConnectButtonText() const;
-	FText GetConnectButtonTooltipText() const;
+	FReply HandleDisconnectSessionClicked();
+	FText GetDisconnectButtonText() const;
 
 	bool bShowTrackSelectorKeyShortcut = false;
 

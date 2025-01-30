@@ -7,6 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "Trace/StoreClient.h"
 
+enum class EChaosVDLoadRecordedDataMode : uint8;
 class FChaosVDEngine;
 class FChaosVDTraceModule;
 
@@ -33,7 +34,7 @@ public:
 	/** Load a trace file and starts analyzing it
 	 * @param InTraceFilename File Name including (Path Included) of the Trace file to load
 	 */
-	FString LoadTraceFile(const FString& InTraceFilename);
+	FString LoadTraceFile(const FString& InTraceFilename, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
 	
 	/**
 	 * Connects to a live Trace Session and starts analyzing it.
@@ -41,7 +42,7 @@ public:
 	 * @param SessionID Trace ID in the Trace Store provided as host
 	 * @return Session Name
 	 */
-	FString ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID);
+	FString ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
 
 	/** Returns the path to the local trace store */
 	FString GetLocalTraceStoreDirPath();
@@ -56,6 +57,8 @@ public:
 	static void EnumerateActiveSessions(FStringView InSessionHost, TVisitor Callback);
 
 private:
+	
+	void HandleTraceSessionStarted(const FString& InTraceName, const TSharedRef<const TraceServices::IAnalysisSession>& InNewSession, const TSharedPtr<FChaosVDRecording>& InExistingRecordingPtr);
 
 	/** The trace analysis session. */
 	TMap<FString, TSharedPtr<const TraceServices::IAnalysisSession>> AnalysisSessionByName;

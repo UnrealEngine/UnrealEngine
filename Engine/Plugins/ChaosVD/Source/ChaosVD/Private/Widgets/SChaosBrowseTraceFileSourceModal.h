@@ -2,22 +2,32 @@
 
 #pragma once
 
+#include "ChaosVDEngine.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWindow.h"
+
+#include "SChaosBrowseTraceFileSourceModal.generated.h"
 
 class SChaosVDNameListPicker;
 class FReply;
 
+/**
+ * Available default folder locations where CVD files might be located
+ */
+UENUM()
 enum class EChaosVDBrowseFileModalResponse
 {
-	OpenLastFolder,
-	OpenProfilingFolder,
-	OpenTraceStore,
-	Cancel
+	/** Opens the file picker at the last opened folder */
+	LastOpened,
+	/** Opens the file picker at this project profiling folder (Saved/Profiling) */
+	Profiling,
+	/** Opens the file picker at local trace store folder (This is where live recordings are located) */
+	TraceStore,
+	Cancel UMETA(Hidden)
 };
 
 /**
- * 
+ * Simple modal window that allows user pick a file to load and the mode to be used.
  */
 class SChaosBrowseTraceFileSourceModal : public SWindow
 {
@@ -33,16 +43,20 @@ public:
 
 	/** Displays the dialog in a blocking fashion */
 	EChaosVDBrowseFileModalResponse ShowModal();
+	
+	/** Returns the default connection mode to be used when loading the data for the selected session */
+	EChaosVDLoadRecordedDataMode GetSelectedLoadingMode() const
+	{
+		return LoadingMode;
+	}
 
 protected:
 
-	void PopulateLocationNamesList();
-
-	void RegisterAvailableLocationOptions();
-
-	void HandleSessionNameSelected(TSharedPtr<FName> SelectedName);
+	TSharedPtr<SWidget> GenerateConnectionModeWidget();
+	TSharedPtr<SWidget> GenerateSourceFolderWidget();
 	
-	FReply OnButtonClick();
+	FReply OnOpenButtonClick();
+	FReply OnCancelButtonClick();
 
 	TSharedPtr<SChaosVDNameListPicker> NamePickerWidget;
 	
@@ -50,7 +64,9 @@ protected:
 
 	FName CurrentSelectedLocationName;
 
-	EChaosVDBrowseFileModalResponse UserResponse = EChaosVDBrowseFileModalResponse::Cancel;
+	EChaosVDBrowseFileModalResponse UserSelectedResponse = EChaosVDBrowseFileModalResponse::LastOpened;
 
-	FText CVDFilesLocationNames[3];
+	EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::SingleSource;
+
+	bool bUserClickedOpen = false;
 };

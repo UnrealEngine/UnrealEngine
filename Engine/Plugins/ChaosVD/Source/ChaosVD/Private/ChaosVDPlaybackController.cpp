@@ -370,10 +370,13 @@ void FChaosVDPlaybackController::GoToTrackFrameAndSync(FGuid InstigatorID, EChao
 void FChaosVDPlaybackController::GoToTrackFrame_AssumesLockedAndSync(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber)
 {
 	GoToTrackFrame_AssumesLocked(InstigatorID, TrackType, InTrackID, FrameNumber, StageNumber);
-	
-	if (TSharedPtr<const FChaosVDTrackInfo> TrackToSyncWith = GetTrackInfo(TrackType, InTrackID))
+
+	if (CurrentSyncMode != EChaosVDSyncTimelinesMode::Manual)
 	{
-		SyncTracks_AssumesLocked(TrackToSyncWith.ToSharedRef(), CurrentSyncMode);
+		if (TSharedPtr<const FChaosVDTrackInfo> TrackToSyncWith = GetTrackInfo(TrackType, InTrackID))
+		{
+			SyncTracks_AssumesLocked(TrackToSyncWith.ToSharedRef(), CurrentSyncMode);
+		}
 	}
 }
 
@@ -629,7 +632,19 @@ void FChaosVDPlaybackController::UnlockTrackStage(EChaosVDTrackType TrackType, i
 	}
 }
 
-void FChaosVDPlaybackController::GetAvailableTracks(EChaosVDTrackType TrackType, TArray<TSharedPtr<FChaosVDTrackInfo>>& OutTrackInfo)
+void FChaosVDPlaybackController::GetAvailableTracks(EChaosVDTrackType TrackType, TArray<TSharedPtr<const FChaosVDTrackInfo>>& OutTrackInfo)
+{
+	OutTrackInfo.Reset();
+	
+	TMap<int32, TSharedPtr<FChaosVDTrackInfo>>& AvailableTracksByType = TrackInfoPerType.FindOrAdd(TrackType);
+	
+	for (const TPair<int32, TSharedPtr<FChaosVDTrackInfo>>& Track : AvailableTracksByType)
+	{
+		OutTrackInfo.Emplace(Track.Value);
+	}
+}
+
+void FChaosVDPlaybackController::GetMutableAvailableTracks(EChaosVDTrackType TrackType, TArray<TSharedPtr<FChaosVDTrackInfo>>& OutTrackInfo)
 {
 	OutTrackInfo.Reset();
 	TrackInfoPerType.FindOrAdd(TrackType).GenerateValueArray(OutTrackInfo);
@@ -1189,7 +1204,13 @@ void FChaosVDPlaybackController::SetTimelineSyncMode(EChaosVDSyncTimelinesMode S
 			const TSharedRef<const FChaosVDTrackInfo> TrackToReSyncFromRef = TrackToReSyncFrom.ToSharedRef();
 
 			TrySetActiveTrack(TrackToReSyncFromRef);
-			SyncTracks(TrackToReSyncFromRef, CurrentSyncMode);
+
+			if (CurrentSyncMode != EChaosVDSyncTimelinesMode::Manual)
+			{
+				SyncTracks(TrackToReSyncFromRef, CurrentSyncMode);
+			}
+
+			OnDataUpdated().Broadcast(AsWeak());
 		}
 		else
 		{

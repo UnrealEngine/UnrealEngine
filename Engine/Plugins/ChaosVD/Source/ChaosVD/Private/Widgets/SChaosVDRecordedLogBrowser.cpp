@@ -145,7 +145,17 @@ void SChaosVDRecordedLogBrowser::UpdateBrowserContents()
 		return;	
 	}
 
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FChaosVDModule::Get().GetTraceManager()->GetSession(CVDEngineInstance->GetCurrentSessionDescriptor().SessionName);
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = nullptr;
+
+	// TODO: Add support for multiple sessions instead of picking the first one.
+	// The easiest way to do it is have a log window per trace session open, and have the log browser receive the session name when it is opened
+
+	TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = CVDEngineInstance->GetCurrentSessionDescriptors();
+	if (!ActiveSessions.IsEmpty())
+	{
+		Session = FChaosVDModule::Get().GetTraceManager()->GetSession(ActiveSessions[0].SessionName);
+	}
+	
 	if (!Session)
 	{
 		return;
@@ -435,8 +445,8 @@ void SChaosVDRecordedLogBrowser::HandleItemFocused(const TSharedPtr<FChaosVDLogV
 	}
 
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = CVDEngineInstance ?
-																FChaosVDModule::Get().GetTraceManager()->GetSession(CVDEngineInstance->GetCurrentSessionDescriptor().SessionName) :
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = /*CVDEngineInstance ?
+																FChaosVDModule::Get().GetTraceManager()->GetSession(CVDEngineInstance->GetCurrentSessionDescriptor().SessionName) :*/
 																nullptr;
 
 	if (!Session)
@@ -588,8 +598,8 @@ void SChaosVDRecordedLogBrowser::ProcessPendingTrackUpdates()
 
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
 	TSharedPtr<FChaosVDTraceManager> TraceManager = FChaosVDModule::Get().GetTraceManager();
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = CVDEngineInstance && TraceManager ?
-																TraceManager->GetSession(CVDEngineInstance->GetCurrentSessionDescriptor().SessionName) :
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = /*CVDEngineInstance && TraceManager ?
+																TraceManager->GetSession(CVDEngineInstance->GetCurrentSessionDescriptor().SessionName) :*/
 																nullptr;
 	if (!Session)
 	{

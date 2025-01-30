@@ -2,6 +2,7 @@
 
 #include "Trace/ChaosVDTraceManager.h"
 
+#include "ChaosVDEngine.h"
 #include "ChaosVDModule.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
@@ -26,7 +27,7 @@ FChaosVDTraceManager::~FChaosVDTraceManager()
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, ChaosVDTraceModule.Get());
 }
 
-FString FChaosVDTraceManager::LoadTraceFile(const FString& InTraceFilename)
+FString FChaosVDTraceManager::LoadTraceFile(const FString& InTraceFilename, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
 {
 	CloseSession(InTraceFilename);
 
@@ -35,7 +36,8 @@ FString FChaosVDTraceManager::LoadTraceFile(const FString& InTraceFilename)
 	{
 		if (const TSharedPtr<const TraceServices::IAnalysisSession> NewSession = TraceAnalysisService->StartAnalysis(*InTraceFilename))
 		{
-			AnalysisSessionByName.Add(InTraceFilename, NewSession);
+			HandleTraceSessionStarted(InTraceFilename, NewSession.ToSharedRef(), ExistingRecordingPtr);
+
 			return NewSession->GetName();
 		}
 	}
@@ -43,7 +45,20 @@ FString FChaosVDTraceManager::LoadTraceFile(const FString& InTraceFilename)
 	return FString();
 }
 
-FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID)
+void FChaosVDTraceManager::HandleTraceSessionStarted(const FString& InTraceName, const TSharedRef<const TraceServices::IAnalysisSession>& InNewSession, const TSharedPtr<FChaosVDRecording>& InExistingRecordingPtr)
+{
+	if (InExistingRecordingPtr)
+	{
+		if (FChaosVDTraceProvider* ChaosVDProvider = ConstCastSharedRef<TraceServices::IAnalysisSession>(InNewSession)->EditProvider<FChaosVDTraceProvider>(FChaosVDTraceProvider::ProviderName))
+		{
+			ChaosVDProvider->SetExternalRecordingInstanceForSession(InExistingRecordingPtr.ToSharedRef());
+		}
+	}
+			
+	AnalysisSessionByName.Add(InTraceName, InNewSession);
+}
+
+FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
 {	
 	using namespace UE::Trace;
 	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
@@ -81,9 +96,11 @@ FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, ui
 		// Close this session in case we were already analysing it
 		CloseSession(TraceName);
 	
-		const TSharedPtr<const TraceServices::IAnalysisSession> NewSession = TraceAnalysisService->StartAnalysis(SessionID, *TraceName, MoveTemp(TraceData));
-		AnalysisSessionByName.Add(TraceName, NewSession);
-		SessionName = NewSession->GetName();
+		if (const TSharedPtr<const TraceServices::IAnalysisSession> NewSession = TraceAnalysisService->StartAnalysis(SessionID, *TraceName, MoveTemp(TraceData)))
+		{
+			HandleTraceSessionStarted(TraceName, NewSession.ToSharedRef(), ExistingRecordingPtr);
+			SessionName = NewSession->GetName();
+		}
 	}
 
 	return SessionName;

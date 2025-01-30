@@ -24,9 +24,7 @@ void FChaosVDTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ChaosVDBinaryDataContent, "ChaosVDLogger", "ChaosVDBinaryDataContent");
 	Builder.RouteEvent(RouteId_ChaosVDBinaryDataEnd, "ChaosVDLogger", "ChaosVDBinaryDataEnd");
 	Builder.RouteEvent(RouteId_ChaosVDSolverSimulationSpace, "ChaosVDLogger", "ChaosVDSolverSimulationSpace");
-	
-	Builder.RouteEvent(RouteId_ChaosVDNonSolverLocation, "ChaosVDLogger", "ChaosVDNonSolverLocation");
-	Builder.RouteEvent(RouteId_ChaosVDNonSolverTransform, "ChaosVDLogger", "ChaosVDNonSolverTransform");
+
 	Builder.RouteEvent(RouteId_ChaosVDNetworkTickOffset, "ChaosVDLogger", "ChaosVDNetworkTickOffset");
 	Builder.RouteEvent(RouteId_ChaosVDRolledBackDataID, "ChaosVDLogger", "ChaosVDRolledBackDataID");
 	Builder.RouteEvent(RouteId_ChaosVDUsesAutoRTFM, "ChaosVDLogger", "ChaosVDUsesAutoRTFM");
@@ -94,7 +92,9 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			NewFrameData.bIsResimulated = EventData.GetValue<bool>("IsReSimulated");
 			NewFrameData.StartTime = Context.EventTime.AsSeconds(NewFrameData.FrameCycle);
 
-			if (int32* TickOffsetPtr = ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().Find(NewFrameData.SolverID))
+			int32 RemappedExistingSolverID = ChaosVDTraceProvider->GetRemappedSolverID(NewFrameData.SolverID);
+
+			if (int32* TickOffsetPtr = ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().Find(RemappedExistingSolverID))
 			{
 				NewFrameData.NetworkTickOffset = *TickOffsetPtr;
 			}
@@ -104,12 +104,20 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			NewFrameData.DebugFName = FName(DebugNameView);
 
 			// Currently not all solvers have an end frame event, so lets just set the end frame time of the previous frame, with the start of this new one.
+			if (RemappedExistingSolverID != INDEX_NONE)
 			{
-				if (FChaosVDSolverFrameData* PrevFrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(NewFrameData.SolverID))
+				if (FChaosVDSolverFrameData* PrevFrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(RemappedExistingSolverID))
 				{
 					PrevFrameData->EndTime = NewFrameData.StartTime;
 				}
 			}
+
+			if (RemappedExistingSolverID == INDEX_NONE)
+			{
+				RemappedExistingSolverID = ChaosVDTraceProvider->RemapSolverID(NewFrameData.SolverID);	
+			}
+
+			NewFrameData.SolverID = RemappedExistingSolverID;
 
 			// Add an empty frame. It will be filled out by the solver trace events
 			ChaosVDTraceProvider->StartSolverFrame(NewFrameData.SolverID, MoveTemp(NewFrameData));
@@ -121,7 +129,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		}
 	case RouteId_ChaosVDSolverStepStart:
 		{
-			const int32 SolverID = EventData.GetValue<int32>("SolverID");
+			const int32 SolverID = ChaosVDTraceProvider->GetRemappedSolverID(EventData.GetValue<int32>("SolverID"));
 
 			// This can be null if the recording started Mid-Frame. In this case we just discard the data for now
 			if (FChaosVDSolverFrameData* FrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(SolverID))
@@ -151,7 +159,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		}
 	case RouteId_ChaosVDSolverStepEnd:
 		{
-			const int32 SolverID = EventData.GetValue<int32>("SolverID");
+			const int32 SolverID = ChaosVDTraceProvider->GetRemappedSolverID(EventData.GetValue<int32>("SolverID"));
 			if (FChaosVDSolverFrameData* FrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(SolverID))
 			{
 				if (FrameData->SolverSteps.Num() > 0)
@@ -163,7 +171,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		}
 	case RouteId_ChaosVDParticleDestroyed:
 		{
-			const int32 SolverID = EventData.GetValue<int32>("SolverID");
+			const int32 SolverID = ChaosVDTraceProvider->GetRemappedSolverID(EventData.GetValue<int32>("SolverID"));
 
 			if (FChaosVDSolverFrameData* FrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(SolverID))
 			{
@@ -224,7 +232,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		}
 	case RouteId_ChaosVDSolverSimulationSpace:
 		{
-			const int32 SolverID = EventData.GetValue<int32>("SolverID");
+			const int32 SolverID = ChaosVDTraceProvider->GetRemappedSolverID(EventData.GetValue<int32>("SolverID"));
 
 			FVector Position;
 			CVD_READ_TRACE_VECTOR(Position, Position, float, EventData);
@@ -240,41 +248,17 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			}
 			break;
 		}
-	case RouteId_ChaosVDNonSolverLocation:
-		{
-			FChaosVDTrackedLocation TrackedLocation;
-			CVD_READ_TRACE_VECTOR(TrackedLocation.Location, Position, float, EventData);
-
-			EventData.GetString("DebugName", TrackedLocation.DebugName);
-			
-			if (TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ChaosVDTraceProvider->GetCurrentGameFrame().Pin())
-			{
-				CurrentFrameData->RecordedNonSolverLocationsByID.Add(FName(TrackedLocation.DebugName), MoveTemp(TrackedLocation));
-			}
-
-			break;
-		}
-	case RouteId_ChaosVDNonSolverTransform:
-		{
-			FChaosVDTrackedTransform TrackedTransform;
-			CVD_READ_TRACE_TRANSFORM(TrackedTransform.Transform, float, EventData);
-
-			EventData.GetString("DebugName", TrackedTransform.DebugName);
-			if (TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ChaosVDTraceProvider->GetCurrentGameFrame().Pin())
-			{
-				CurrentFrameData->RecordedNonSolverTransformsByID.Add(FName(TrackedTransform.DebugName), MoveTemp(TrackedTransform));
-			}
-
-			break;
-		}
 	case RouteId_ChaosVDNetworkTickOffset:
 		{
 			FChaosVDTrackedTransform TrackedTransform;
 
 			const int32 TickOffset = EventData.GetValue<int32>("Offset");
-			const int32 SolverID = EventData.GetValue<int32>("SolverID");
+			const int32 SolverID = ChaosVDTraceProvider->GetRemappedSolverID(EventData.GetValue<int32>("SolverID"));
 
-			ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().FindOrAdd(SolverID, TickOffset);
+			if (SolverID != INDEX_NONE)
+			{
+				ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().FindOrAdd(SolverID, TickOffset);
+			}
 
 			break;
 		}

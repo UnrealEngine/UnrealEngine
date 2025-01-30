@@ -2,6 +2,8 @@
 
 #include "Trace/ChaosVDTraceModule.h"
 
+#include "ChaosVDModule.h"
+#include "ChaosVDTraceManager.h"
 #include "Trace/ChaosVDTraceAnalyzer.h"
 #include "Trace/ChaosVDTraceProvider.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -18,7 +20,7 @@ void FChaosVDTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSes
 {
 	const TSharedRef<FChaosVDTraceProvider> Provider = MakeShared<FChaosVDTraceProvider>(InSession);
 
-	InSession.AddProvider(FChaosVDTraceProvider::ProviderName, Provider);
+	InSession.AddProvider(FChaosVDTraceProvider::ProviderName, Provider, Provider);
 	InSession.AddAnalyzer(new FChaosVDTraceAnalyzer(InSession, Provider));
 }
 

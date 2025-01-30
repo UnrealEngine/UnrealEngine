@@ -108,7 +108,15 @@ void SChaosVDSolverTracks::UpdatedCachedTrackInfoData(TWeakPtr<FChaosVDPlaybackC
 	if (const TSharedPtr<FChaosVDPlaybackController> CurrentPlaybackControllerPtr = InPlaybackController.Pin())
 	{
 		TArray<TSharedPtr<const FChaosVDTrackInfo>> TrackInfoArray;
-		CurrentPlaybackControllerPtr->GetAvailableTrackInfosAtTrackFrame(EChaosVDTrackType::Solver, UpdatedTrackInfo, TrackInfoArray);
+
+		if (CurrentPlaybackControllerPtr->GetTimelineSyncMode() == EChaosVDSyncTimelinesMode::Manual)
+		{
+			CurrentPlaybackControllerPtr->GetAvailableTracks(EChaosVDTrackType::Solver,TrackInfoArray);
+		}
+		else
+		{
+			CurrentPlaybackControllerPtr->GetAvailableTrackInfosAtTrackFrame(EChaosVDTrackType::Solver, UpdatedTrackInfo, TrackInfoArray);
+		}
 
 		if (TrackInfoArray != CachedTrackInfoArray)
 		{

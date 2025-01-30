@@ -4,6 +4,7 @@
 
 #include "ChaosVDModule.h"
 #include "Editor.h"
+#include "SEnumCombo.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SChaosVDNameListPicker.h"
@@ -12,113 +13,151 @@
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
-
-void SChaosBrowseTraceFileSourceModal::PopulateLocationNamesList()
-{
-	TArray<TSharedPtr<FName>> NewNameList;
-	NewNameList.Reserve(LocationNameToResponseID.Num());
-	Algo::Transform(LocationNameToResponseID, NewNameList, [](const TPair<FName, EChaosVDBrowseFileModalResponse>& TransformData){ return MakeShared<FName>(TransformData.Key);});
-	NamePickerWidget->UpdateNameList(MoveTemp(NewNameList));
-}
-
-void SChaosBrowseTraceFileSourceModal::RegisterAvailableLocationOptions()
-{
-	// TODO: This FText to FName conversion can be avoided if we make SChaosVDNameListPicker accept FText as well
-	// But doing so it is a larger change than the one we can do now. SChaosVDNameListPicker will need to take the type as a template and there are several places currently using it.
-	// FText.ToString should return the already localized name so we should be good in that area
-
-	CVDFilesLocationNames[0] = LOCTEXT("BrowseLastFolder", "Last Opened Folder");
-	LocationNameToResponseID.Add(FName(CVDFilesLocationNames[0].ToString()), EChaosVDBrowseFileModalResponse::OpenLastFolder);
-	
-	CVDFilesLocationNames[1] = LOCTEXT("BrowseProfilingFolder", "Profiling Folder");
-	LocationNameToResponseID.Add(FName(CVDFilesLocationNames[1].ToString()), EChaosVDBrowseFileModalResponse::OpenProfilingFolder);
-
-	CVDFilesLocationNames[2] = LOCTEXT("BrowseTraceStore", "Trace Store Folder");
-	LocationNameToResponseID.Add(FName(CVDFilesLocationNames[2].ToString()), EChaosVDBrowseFileModalResponse::OpenTraceStore);
-
-	CurrentSelectedLocationName = FName(CVDFilesLocationNames[0].ToString());
-}
-
 void SChaosBrowseTraceFileSourceModal::Construct(const FArguments& InArgs)
 {
 	SWindow::Construct(SWindow::FArguments()
-	.Title(LOCTEXT("SChaosVDBrowseFileModal_Title", "CVD Recording Source Selector"))
+	.Title(LOCTEXT("SChaosVDBrowseFileModal_Title", "Open CVD file"))
 	.SupportsMinimize(false)
 	.SupportsMaximize(false)
 	.UserResizeBorder(0)
-	.ClientSize(FVector2D(350, 80))
+	.ClientSize(FVector2D(350, 140))
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
-		.Padding(15)
+		.Padding(0.0f, 0.0f, 0.0f, 5.0f)
+		.AutoHeight()
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			.HAlign(HAlign_Center)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("SelectSourceMessage", "Where is the recording file located?"))
-				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+				.Padding(5.0f, 10.0f, 5.0f, 5.0f)
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OpenFileModalInnerTitle", "Select a folder and mode"))
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					]
+				]
+				+SVerticalBox::Slot()
+				.Padding(5.0f, 0.0f, 5.0f, 5.0f)
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OpenFromFileMode", "Loading Mode"))
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+					]
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						GenerateConnectionModeWidget().ToSharedRef()
+					]	
+				]
+				+SVerticalBox::Slot()
+				.Padding(5.0f, 0.0f, 5.0f, 5.0f)
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OpenFromFileMode", "Folder"))
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+					]
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						GenerateSourceFolderWidget().ToSharedRef()
+					]
+				]
 			]
 		]
 		+SVerticalBox::Slot()
-			.AutoHeight()
+		.AutoHeight()
+		.HAlign(HAlign_Center)
+		.Padding(5)
+		[
+			SNew(SButton)
 			.HAlign(HAlign_Center)
-			.Padding(5)
-			[
-				SNew(SUniformGridPanel)
-				.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
-				.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
-				.MinDesiredSlotHeight(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotHeight"))
-				+SUniformGridPanel::Slot(0, 0)
-				[
-					SAssignNew(NamePickerWidget, SChaosVDNameListPicker)
-					.OnNameSleceted_Raw(this, &SChaosBrowseTraceFileSourceModal::HandleSessionNameSelected)
-				]
-				+SUniformGridPanel::Slot(1, 0)
-				[
-					SNew(SButton)
-					.HAlign(HAlign_Center)
-					.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
-					.Text(LOCTEXT("OpenSelectedLocation", "Open"))
-					.OnClicked(this, &SChaosBrowseTraceFileSourceModal::OnButtonClick)
-				]
-			]
+			.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+			.Text(LOCTEXT("OpenSelectedLocation", "Open Folder"))
+			.OnClicked(this, &SChaosBrowseTraceFileSourceModal::OnOpenButtonClick)
+		]
 	]);
-	
-	RegisterAvailableLocationOptions();
+}
 
-	PopulateLocationNamesList();
+TSharedPtr<SWidget> SChaosBrowseTraceFileSourceModal::GenerateConnectionModeWidget()
+{
+	TAttribute<int32> GetCurrentMode;
+	GetCurrentMode.BindSPLambda(this, [this]()
+	{
+		return static_cast<int32>(LoadingMode);
+	});
+
+	SEnumComboBox::FOnEnumSelectionChanged ValueChangedDelegate;
+	ValueChangedDelegate.BindSPLambda(this, [this](int32 NewValue, ESelectInfo::Type)
+	{
+		LoadingMode = static_cast<EChaosVDLoadRecordedDataMode>(NewValue);
+	});
+
+	return SNew(SEnumComboBox, StaticEnum<EChaosVDLoadRecordedDataMode>())
+					.CurrentValue(GetCurrentMode)
+					.OnEnumSelectionChanged(ValueChangedDelegate);
+}
+
+TSharedPtr<SWidget> SChaosBrowseTraceFileSourceModal::GenerateSourceFolderWidget()
+{
+	TAttribute<int32> GetCurrentMode;
+	GetCurrentMode.BindSPLambda(this, [this]()
+	{
+		return static_cast<int32>(UserSelectedResponse);
+	});
+
+	SEnumComboBox::FOnEnumSelectionChanged ValueChangedDelegate;
+	ValueChangedDelegate.BindSPLambda(this, [this](int32 NewValue, ESelectInfo::Type)
+	{
+		UserSelectedResponse = static_cast<EChaosVDBrowseFileModalResponse>(NewValue);
+	});
+
+	return SNew(SEnumComboBox, StaticEnum<EChaosVDBrowseFileModalResponse>())
+					.CurrentValue(GetCurrentMode)
+					.OnEnumSelectionChanged(ValueChangedDelegate);
 }
 
 EChaosVDBrowseFileModalResponse SChaosBrowseTraceFileSourceModal::ShowModal()
 {
 	GEditor->EditorAddModalWindow(SharedThis(this));
-	return UserResponse;
-}
-
-void SChaosBrowseTraceFileSourceModal::HandleSessionNameSelected(TSharedPtr<FName> SelectedName)
-{
-	if (SelectedName)
-	{
-		CurrentSelectedLocationName = *SelectedName;
-	}
-}
-
-FReply SChaosBrowseTraceFileSourceModal::OnButtonClick()
-{
-	if (const EChaosVDBrowseFileModalResponse* SelectedLocationResponse = LocationNameToResponseID.Find(CurrentSelectedLocationName))
-	{
-		UserResponse = *SelectedLocationResponse;
-	}
-	else
-	{
-		UserResponse = EChaosVDBrowseFileModalResponse::OpenLastFolder;
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to get selected response [%s] | Defaulting to opening the last opened folder..."), ANSI_TO_TCHAR(__FUNCTION__), *CurrentSelectedLocationName.ToString());
-	}
 	
+	return bUserClickedOpen ? UserSelectedResponse : EChaosVDBrowseFileModalResponse::Cancel;
+}
+
+FReply SChaosBrowseTraceFileSourceModal::OnOpenButtonClick()
+{
+	bUserClickedOpen = true;
 	RequestDestroyWindow();
+	return FReply::Handled();
+}
+
+FReply SChaosBrowseTraceFileSourceModal::OnCancelButtonClick()
+{
+	UserSelectedResponse = EChaosVDBrowseFileModalResponse::Cancel;
+	RequestDestroyWindow();
+
 	return FReply::Handled();
 }
 
