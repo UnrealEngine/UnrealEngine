@@ -3,10 +3,8 @@
 #pragma once
 
 #include "AutoRTFM/Utils.h"
-#include "BlockAllocator.h"
+#include "Pool.h"
 #include "Containers/Map.h"
-#include "HAL/Platform.h"
-#include "Misc/CoreMiscDefines.h"
 #include "Templates/UnrealTemplate.h"
 #include <cstddef>
 
@@ -22,24 +20,17 @@ namespace AutoRTFM
 // Task            - the task data type
 // Key             - the data type used as a key for push / pop.
 // InlineTaskCount - the number of tasks that can be allocated before a performing heap allocations.
-template<typename TaskType, typename KeyType = const void*, size_t InlineTaskCount = 256>
+template<typename TaskType, typename KeyType = const void*>
 class TTaskArray
 {
-	// A task entry used by the array and pool.
-	// Holds an intrusive linked list as well as the task.
-	class FEntry
+	struct FEntry
 	{
-	public:
-		// The next task in the sequential list.
+		// The task function.
+		TaskType Task;
+		// The next sequential task.
 		FEntry* Next = nullptr;
-		// The previous task in the sequential list.
+		// The previous sequential task.
 		FEntry* Prev = nullptr;
-
-		// Returns a reference to the task.
-		TaskType& Task()
-		{
-			return *reinterpret_cast<TaskType*>(TaskData);
-		}
 
 		// Unlinks this entry from the doubly-linked list, updating the provided
 		// head and tail pointers as necessary.
@@ -69,124 +60,15 @@ class TTaskArray
 			}
 			ListTail = this;
 		}
-	private:
-		alignas(alignof(TaskType)) std::byte TaskData[sizeof(TaskType)];
 	};
-
 public:
-	// A pool of reusable tasks that can be shared between transactions.
-	class FPool
-	{
-	public:
-		// Constructor
-		FPool() = default;
+	// The shared pool type for task arrays.
+	using FEntryPool = TPool<FEntry, 256>;
 
-		// Acquires a new FEntry from the task pool, forward-constructing the task with Task.
-		template<typename TaskParam>
-		FEntry* TakeTask(TaskParam&& Task)
-		{
-			FEntry* Entry = nullptr;
-			if (FreeEntries)
-			{
-				// Take from the free list.
-				Entry = FreeEntries;
-				FreeEntries = Entry->Next;
-				Entry->Prev = nullptr;
-				Entry->Next = nullptr;
-			}
-			else
-			{
-				// Free list is empty. Allocate another entry.
-				Entry = Allocator.template New<FEntry>();
-				NumAllocated++;
-			}
-
-			// Move the task into the entry.
-			new (&Entry->Task()) TaskType(Forward<TaskParam>(Task));
-
-			ASSERT(NumInUse < NumAllocated);
-			NumInUse++;
-
-			return Entry;
-		}
-
-		// Destructs the entry's Task and returns the entry back to the pool so
-		// it can be reused.
-		// Entry must be unlinked before calling.
-		void ReturnTask(FEntry* Entry)
-		{
-			// Destruct the task
-			Entry->Task().~TaskType();
-
-			// Place the entry onto the free list
-			Entry->Prev = nullptr;
-			Entry->Next = FreeEntries;
-			FreeEntries = Entry;
-
-			ASSERT(NumInUse > 0);
-			NumInUse--;
-		}
-
-		// Destructs each entry's Task and returns the linked list of entries
-		// back to the pool so they can be reused.
-		void ReleaseTasks(FEntry* List)
-		{
-			if (UNLIKELY(!List))
-			{
-				return;
-			}
-
-			// Walk the list to destruct each of the tasks.
-			size_t ListCount = 0;
-			for (FEntry* Entry = List; Entry; Entry = Entry->Next)
-			{
-				// Destruct the task
-				Entry->Task().~TaskType();
-				ListCount++;
-			}
-
-			// Link the entries onto the free list.
-			List->Prev = nullptr;
-			List->Next = FreeEntries;
-			FreeEntries = List;
-
-			ASSERT(NumInUse >= ListCount);
-			NumInUse -= ListCount;
-		}
-
-		// Frees the memory allocated for the task list.
-		// No tasks can be in use when calling.
-		void Reset()
-		{
-			ASSERT(NumInUse == 0);
-			Allocator.FreeAll();
-			NumAllocated = 0;
-			FreeEntries = nullptr;
-		}
-
-		// Returns the number of tasks allocated.
-		size_t GetNumAllocated() const { return NumAllocated; }
-
-		// Returns the number of tasks currently in use (not returned).
-		size_t GetNumInUse() const { return NumInUse; }
-
-	private:
-		UE_NONCOPYABLE(FPool);
-
-		static constexpr size_t AllocatorInlineSize = InlineTaskCount * sizeof(TaskType);
-		static constexpr size_t AllocatorAlignment = std::max<size_t>(alignof(TaskType), alignof(void*));
-
-		TBlockAllocator<AllocatorInlineSize, AllocatorAlignment> Allocator;
-		FEntry* FreeEntries = nullptr;
-
-		// Number of entries allocated
-		size_t NumAllocated = 0;
-		// Number of entries currently in use
-		size_t NumInUse = 0;
-	};
-
-	// Constructor. TaskPool is used to allocate new tasks.
-	TTaskArray(FPool& TaskPool) : Pool{TaskPool}
+	// Constructor.
+	// TaskEntryPool is used to allocate new task entries and can be shared
+	// between task arrays.
+	TTaskArray(FEntryPool& TaskEntryPool) : EntryPool{TaskEntryPool}
 	{}
 
 	// Destructor. Returns all allocated tasks to the pool.
@@ -195,11 +77,14 @@ public:
 		Reset();
 	}
 
-	// Returns all allocated tasks to the pool.
+	// Clears the array and returns all allocated tasks to the pool.
 	void Reset()
 	{
-		Pool.ReleaseTasks(Head);
-		Head = nullptr;
+		while (FEntry* Entry = Head)
+		{
+			Head = Head->Next;
+			EntryPool.Return(Entry);
+		}
 		Tail = nullptr;
 		Keyed.Empty();
 		Count = 0;
@@ -209,7 +94,7 @@ public:
 	template<typename TaskParamType>
 	void Add(TaskParamType&& Task)
 	{
-		FEntry* Entry = Pool.TakeTask(Forward<TaskParamType>(Task));
+		FEntry* Entry = EntryPool.Take(std::forward<TaskParamType>(Task));
 		Entry->Link(Head, Tail);
 		Count++;
 	}
@@ -218,8 +103,8 @@ public:
 	template<typename TaskParamType>
 	void AddKeyed(KeyType Key, TaskParamType&& Task)
 	{
-		Add(Forward<TaskParamType>(Task));
-		Keyed.FindOrAdd(Key).Add(Tail);
+		Add(std::forward<TaskParamType>(Task));
+		Keyed.FindOrAdd(Key).Push(Tail);
 	}
 
 	// Moves all the tasks from OtherArray to the end of this array, clearing
@@ -248,8 +133,8 @@ public:
 		for (auto& Iterator : OtherArray.Keyed)
 		{
 			KeyType Key = Iterator.template Get<0>();
-			EntryStack& Stack = Iterator.template Get<1>();
-			Keyed.FindOrAdd(Key).Append(MoveTemp(Stack));
+			TEntryStack& EntryStack = Iterator.template Get<1>();
+			Keyed.FindOrAdd(Key).Append(MoveTemp(EntryStack));
 		}
 
 		// Add in OtherArray's count.
@@ -267,11 +152,10 @@ public:
 	// there are no remaining tasks with the given key.
 	bool DeleteKey(KeyType Key)
 	{
-		if (EntryStack* Stack = Keyed.Find(Key); Stack && !Stack->IsEmpty())
+		if (TEntryStack* EntryStack = Keyed.Find(Key); EntryStack)
 		{
-			Release(Stack->Pop(EAllowShrinking::No));
-
-			if (Stack->IsEmpty())
+			Release(EntryStack->Pop());
+			if (EntryStack->IsEmpty())
 			{
 				Keyed.Remove(Key);
 			}
@@ -286,13 +170,12 @@ public:
 	// there are no remaining tasks with the given key.
 	bool DeleteAllMatchingKeys(KeyType Key)
 	{
-		if (EntryStack* Stack = Keyed.Find(Key))
+		if (TEntryStack* EntryStack = Keyed.Find(Key); EntryStack)
 		{
-			while (!Stack->IsEmpty())
+			while (!EntryStack->IsEmpty())
 			{
-				Release(Stack->Pop(EAllowShrinking::No));
+				Release(EntryStack->Pop());
 			}
-
 			Keyed.Remove(Key);
 			return true;
 		}
@@ -308,9 +191,9 @@ public:
 	{
 		while (FEntry* Entry = Head)
 		{
-			Callback(Entry->Task());
+			Callback(Entry->Task);
 			Head = Entry->Next;
-			Pool.ReturnTask(Entry);
+			EntryPool.Return(Entry);
 		}
 		Head = nullptr;
 		Tail = nullptr;
@@ -326,12 +209,11 @@ public:
 	{
 		while (FEntry* Entry = Tail)
 		{
-			Callback(Entry->Task());
+			Callback(Entry->Task);
 			Tail = Entry->Prev;
-			Pool.ReturnTask(Entry);
+			EntryPool.Return(Entry);
 		}
 		Head = nullptr;
-		Tail = nullptr;
 		Keyed.Empty();
 		Count = 0;
 	}
@@ -349,27 +231,27 @@ public:
 	}
 
 private:
-	// An ordered vector of pointers to entries in the linked list.
-	using EntryStack = TArray<FEntry*, TInlineAllocator<8>>;
+	// An stack of pointers to entries in the linked list.
+	using TEntryStack = TArray<FEntry*, TInlineAllocator<8>>;
 
 	// Unlinks Entry and releases it back to the pool.
 	// Also decrements the count.
 	void Release(FEntry* Entry)
 	{
 		Entry->Unlink(Head, Tail);
-		Pool.ReturnTask(Entry);
+		EntryPool.Return(Entry);
 		Count--;
 	}
 
-	// The task pool. Holds the underlying allocator.
-	FPool& Pool;
+	// The entry pool. Holds the underlying allocator.
+	FEntryPool& EntryPool;
 
 	// The doubly-linked list of tasks held by this array.
 	FEntry* Head = nullptr;
 	FEntry* Tail = nullptr;
 
 	// A map of keyed tasks keys to their ordered task entries in the linked list.
-	TMap<KeyType, EntryStack> Keyed;
+	TMap<KeyType, TEntryStack> Keyed;
 
 	// Total number of tasks held by this array.
 	size_t Count = 0;

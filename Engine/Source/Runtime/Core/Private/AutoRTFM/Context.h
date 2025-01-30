@@ -8,6 +8,7 @@
 #include "StackRange.h"
 #include "OpenHashThrottler.h"
 #include "TaskArray.h"
+#include "Pool.h"
 
 namespace AutoRTFM
 {
@@ -18,6 +19,8 @@ class FCallNest;
 
 class FContext
 {
+	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
+
 public:
     static FContext* Get();
     
@@ -131,8 +134,8 @@ public:
 			}
 		}
 	}
-	
-	inline TTaskArray<TTask<void()>>::FPool& GetTaskPool() { return TaskPool; }
+
+	inline FTaskPool& GetTaskPool() { return TaskPool; }
 
 private:
 	static FContext ContextSingleton;
@@ -167,7 +170,7 @@ private:
 	uint32 CurrentThreadId{ FPlatformTLS::InvalidTlsSlot };
 	uint32 StackLocalInitializerDepth = 0;
 	TTask<void()> PostAbortCallback;
-	TTaskArray<TTask<void()>>::FPool TaskPool;
+	FTaskPool TaskPool;
 	FOpenHashThrottler OpenHashThrottler{
 		/* LogInterval            */ 10,   // Log every 10 seconds.
 		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.

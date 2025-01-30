@@ -10,13 +10,14 @@
 TEST_CASE("TTaskArray")
 {
 	std::mt19937 Rand(0x1234);
+	using TaskType = int;
 	using TaskArrayType = AutoRTFM::TTaskArray
 		<
 			/* TaskType */ int,
-			/* KeyType */ const void*,
-			/* AllocatorBlockSize */ 256
+			/* KeyType */ const void*
 		>;
-	TaskArrayType::FPool Pool;
+	using TaskPoolType = typename TaskArrayType::FEntryPool;
+	TaskPoolType Pool;
 	auto TaskArray = std::make_unique<TaskArrayType>(Pool);
 
 	struct FEntry
