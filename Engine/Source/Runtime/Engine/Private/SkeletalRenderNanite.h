@@ -10,6 +10,7 @@
 #include "Components/ExternalMorphSet.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "GlobalShader.h"
+#include "SkeletalMeshUpdater.h"
 #include "SkeletalRenderPublic.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -26,7 +27,7 @@ class FSkeletalMeshObjectNanite;
 * Stores the updated matrices needed to skin the verts.
 * Created by the game thread and sent to the rendering thread as an update 
 */
-class FDynamicSkelMeshObjectDataNanite
+class FDynamicSkelMeshObjectDataNanite : public FSkeletalMeshDynamicData
 {
 public:
 	ENGINE_API FDynamicSkelMeshObjectDataNanite(
@@ -56,6 +57,16 @@ public:
 	TArray<FMatrix44f> PrevReferenceToLocal;
 	TArray<FMatrix44f> PrevReferenceToLocalForRayTracing;
 
+	TConstArrayView<FMatrix44f> GetPrevReferenceToLocal() const
+	{
+		return RayTracingLODIndex != LODIndex ? PrevReferenceToLocalForRayTracing : PrevReferenceToLocal;
+	}
+
+	TConstArrayView<FMatrix44f> GetReferenceToLocal() const
+	{
+		return RayTracingLODIndex != LODIndex ? ReferenceToLocalForRayTracing : ReferenceToLocal;
+	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
 	// Component space bone transforms
 	TArray<FTransform> ComponentSpaceTransforms;
@@ -63,6 +74,11 @@ public:
 
 	TArray<FMatrix3x4> CurrentBoneTransforms;
 	TArray<FMatrix3x4> PreviousBoneTransforms;
+
+	uint32 BoneTransformFrameNumber;
+	uint32 RevisionNumber;
+	uint32 PreviousRevisionNumber;
+	uint8 bRecreating : 1;
 
 	// Current LOD for bones being updated
 	int32 LODIndex;
@@ -86,7 +102,7 @@ private:
 		ETransformsToUpdate TransformsToUpdate) const;
 };
 
-class FSkeletalMeshObjectNanite : public FSkeletalMeshObject
+class FSkeletalMeshObjectNanite final : public FSkeletalMeshObject
 {
 public:
 	ENGINE_API FSkeletalMeshObjectNanite(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
@@ -106,16 +122,7 @@ public:
 	
 	ENGINE_API virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData);
 
-	ENGINE_API void UpdateDynamicData_RenderThread(
-		FRHICommandList& RHICmdList,
-		FDynamicSkelMeshObjectDataNanite* InDynamicData,
-		uint64 FrameNumberToPrepare,
-		uint32 RevisionNumber,
-		uint32 PreviousRevisionNumber,
-		FGPUSkinCache* GPUSkinCache,
-		int32 LODIndex,
-		bool bRecreating
-	);
+	ENGINE_API void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataNanite* InDynamicData);
 
 	ENGINE_API virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	ENGINE_API virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
@@ -175,6 +182,9 @@ public:
 private:
 	FDynamicSkelMeshObjectDataNanite* DynamicData = nullptr;
 
+	void ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache);
+	void UpdateBoneData(FRHICommandList& RHICmdList);
+
 	struct FSkeletalMeshObjectLOD
 	{
 		FSkeletalMeshRenderData* RenderData;
@@ -202,8 +212,12 @@ private:
 
 	TArray<FSkeletalMeshObjectLOD> LODs;
 
+	FSkeletalMeshUpdateHandle UpdateHandle;
+
 	Nanite::FMaterialAudit NaniteMaterials;
 	bool bHasValidMaterials = false;
 
 	mutable int32 CachedLOD;
+
+	friend class FSkeletalMeshUpdatePacketNanite;
 };

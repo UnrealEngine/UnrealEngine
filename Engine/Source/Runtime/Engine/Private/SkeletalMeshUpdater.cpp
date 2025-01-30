@@ -1,0 +1,382 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SkeletalMeshUpdater.h"
+#include "GPUSkinCache.h"
+#include "SceneInterface.h"
+#include "Rendering/RenderCommandPipes.h"
+#include "RenderGraphBuilder.h"
+
+///////////////////////////////////////////////////////////////////////////////
+
+void FSkeletalMeshUpdatePacket::Init(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache, const FInitializer& Initializer)
+{
+	GPUSkinCache = InGPUSkinCache;
+	Scene = InScene;
+
+#if RHI_RAYTRACING
+	bSkinCacheForRayTracingSupported = GPUSkinCache && GEnableGPUSkinCache && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported();
+#endif
+
+	Init(Initializer);
+}
+
+void FSkeletalMeshUpdatePacket::Finalize()
+{
+#if RHI_RAYTRACING
+	if (bInvalidatePathTracedOutput)
+	{
+		Scene->InvalidatePathTracedOutput();
+	}
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+FSkeletalMeshUpdateChannel::FBackend::FGlobalList FSkeletalMeshUpdateChannel::FBackend::GlobalList;
+
+FSkeletalMeshUpdateChannel::FBackend::FBackend()
+{
+	checkf(!GlobalList.NumPipeRefs, TEXT("A backend is being registered while a SkeletalMeshUpdateChannel is active. Only use DEFINE_SKELETAL_MESH_UPDATE_BACKEND to create backends statically."));
+	GlobalList.List.AddTail(this);
+	GlobalListIndex = GlobalList.Num++;
+}
+
+FSkeletalMeshUpdateChannel::FBackend::~FBackend()
+{
+	checkf(!GlobalList.NumPipeRefs, TEXT("A backend is being unregistered while a SkeletalMeshUpdateChannel is still alive."));
+	Reset();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+int32 FSkeletalMeshUpdateChannel::FIndexAllocator::Allocate()
+{
+	UE::TScopeLock Lock(Mutex);
+	if (!FreeList.IsEmpty())
+	{
+		return FreeList.Pop(EAllowShrinking::No);
+	}
+	return Max++;
+}
+
+void FSkeletalMeshUpdateChannel::FIndexAllocator::Free(int32 Index)
+{
+	UE::TScopeLock Lock(Mutex);
+	FreeList.Push(Index);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+TArray<FSkeletalMeshUpdateChannel> FSkeletalMeshUpdateChannel::GetChannels()
+{
+	TArray<FSkeletalMeshUpdateChannel> Channels;
+	Channels.Reserve(FBackend::GlobalList.Num);
+
+	int32 ChannelIndex = 0;
+	for (FBackend& Backend : FBackend::GlobalList.List)
+	{
+		// Hitting this means something went wrong with static initialization.
+		check(ChannelIndex++ == Backend.GlobalListIndex);
+
+		Channels.Emplace(&Backend);
+	}
+
+	return Channels;
+}
+
+FSkeletalMeshUpdateChannel::FSkeletalMeshUpdateChannel(const FBackend* InBackend)
+	: OpQueue(new FOpQueue)
+	, Backend(InBackend)
+{
+	++Backend->GlobalList.NumPipeRefs;
+}
+
+FSkeletalMeshUpdateChannel::~FSkeletalMeshUpdateChannel()
+{
+	--Backend->GlobalList.NumPipeRefs;
+	check(!OpQueue);
+	check(OpStream.Ops.IsEmpty());
+
+	const int32 NumAllocatedHandles = IndexAllocator.NumAllocated();
+	checkf(NumAllocatedHandles == 0, TEXT("FSkeletalMeshUpdateChannel is destructing but still has %d valid handles!"), NumAllocatedHandles);
+}
+
+FSkeletalMeshUpdateHandle FSkeletalMeshUpdateChannel::Create(FSkeletalMeshObject* MeshObject)
+{
+	check(IsInGameThread() || IsInParallelGameThread());
+
+	FSkeletalMeshUpdateHandle Handle;
+	Handle.Index = IndexAllocator.Allocate();
+	Handle.Channel = this;
+
+	FOp Op;
+	Op.HandleIndex = Handle.Index;
+	Op.Type = FOp::EType::Add;
+	Op.Data_Add.MeshObject = MeshObject;
+
+	check(OpQueue);
+	OpQueue->Queue.Enqueue(Op);
+	OpQueue->NumAdds.fetch_add(1, std::memory_order_relaxed);
+	OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+
+	return Handle;
+}
+
+void FSkeletalMeshUpdateChannel::Release(FSkeletalMeshUpdateHandle&& Handle)
+{
+	check(IsInGameThread() || IsInParallelGameThread());
+	check(Handle.Channel == this);
+
+	FOp Op;
+	Op.HandleIndex = Handle.Index;
+	Op.Type = FOp::EType::Remove;
+
+	check(OpQueue);
+	OpQueue->Queue.Enqueue(Op);
+	OpQueue->NumRemoves.fetch_add(1, std::memory_order_relaxed);
+	OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+
+	IndexAllocator.Free(Handle.Index);
+
+	// Clear the channel so that the handle can destruct cleanly.
+	Handle.Channel = nullptr;
+}
+
+void FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData)
+{
+	check(IsInGameThread() || IsInParallelGameThread());
+	check(MeshDynamicData);
+	check(Handle.Channel == this);
+
+	FOp Op;
+	Op.HandleIndex = Handle.Index;
+	Op.Type = FOp::EType::Update;
+	Op.Data_Update.MeshDynamicData = MeshDynamicData;
+
+	check(OpQueue);
+	OpQueue->Queue.Enqueue(Op);
+	OpQueue->NumUpdates.fetch_add(1, std::memory_order_relaxed);
+	OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+}
+
+void FSkeletalMeshUpdateChannel::Shutdown()
+{
+	OpQueue = nullptr;
+}
+
+TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue> FSkeletalMeshUpdateChannel::PopFromQueue()
+{
+	check(IsInGameThread());
+
+	if (OpQueue->Num.load(std::memory_order_relaxed) == 0)
+	{
+		return {};
+	}
+
+	TUniquePtr<FOpQueue> Data(MoveTemp(OpQueue));
+	OpQueue = MakeUnique<FOpQueue>();
+	return Data;
+}
+
+void FSkeletalMeshUpdateChannel::PushToStream(TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue>&& InOps)
+{
+	check(IsInRenderingThread());
+
+	OpStream.NumAdds    += InOps->NumAdds.load(std::memory_order_relaxed);
+	OpStream.NumRemoves += InOps->NumRemoves.load(std::memory_order_relaxed);
+	OpStream.NumUpdates += InOps->NumUpdates.load(std::memory_order_relaxed);
+	OpStream.Num        += InOps->Num.load(std::memory_order_relaxed);
+	OpStream.Ops.Reserve(OpStream.Num);
+
+	InOps->Queue.Close([&] (const FOp& Op)
+	{
+		OpStream.Ops.Emplace(Op);
+	});
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+FSkeletalMeshUpdater::FSkeletalMeshUpdater(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache)
+	: Scene(InScene)
+	, GPUSkinCache(InGPUSkinCache)
+	, Channels(FSkeletalMeshUpdateChannel::GetChannels())
+{
+	DelegateHandle = UE::RenderCommandPipe::GetStopRecordingDelegate().AddLambda([this] (const FRenderCommandPipeBitArray&)
+	{
+		TArray<TPair<FSkeletalMeshUpdateChannel*, TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue>>, FConcurrentLinearArrayAllocator> ChannelsToPush;
+		ChannelsToPush.Reserve(Channels.Num());
+
+		for (FSkeletalMeshUpdateChannel& Channel : Channels)
+		{
+			if (TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue> Ops{ Channel.PopFromQueue() }; Ops.IsValid())
+			{
+				ChannelsToPush.Emplace(&Channel, MoveTemp(Ops));
+			}
+		}
+
+		if (!Channels.IsEmpty())
+		{
+			ENQUEUE_RENDER_COMMAND(FSkeletalMeshUpdater_PopFromQueues)([this, ChannelsToPush = MoveTemp(ChannelsToPush)](FRHICommandList& RHICmdList) mutable
+			{
+				for (auto& KeyValue : ChannelsToPush)
+				{
+					KeyValue.Key->PushToStream(MoveTemp(KeyValue.Value));
+				}
+			});
+		}
+	});
+}
+
+void FSkeletalMeshUpdater::Shutdown()
+{
+	UE::RenderCommandPipe::GetStopRecordingDelegate().Remove(DelegateHandle);
+
+	for (FSkeletalMeshUpdateChannel& Channel : Channels)
+	{
+		Channel.Shutdown();
+	}
+}
+
+struct FSkeletalMeshUpdater::FTaskData
+{
+	FTaskData(FRDGBuilder& GraphBuilder)
+		: bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled())
+	{
+		if (bAsyncCommandList)
+		{
+			RHICmdList = new FRHICommandList;
+			GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(RHICmdList);
+		}
+		else
+		{
+			RHICmdList = &GraphBuilder.RHICmdList;
+		}
+	}
+
+	void Begin(int32 NumChannels)
+	{
+		Packets.Reserve(NumChannels);
+
+		if (bAsyncCommandList)
+		{
+			RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
+		}
+	}
+
+	void End()
+	{
+		if (bAsyncCommandList)
+		{
+			RHICmdList->FinishRecording();
+		}
+	}
+
+	void ProcessForeground()
+	{
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MeshDeformer);
+			for (auto& UpdatePacket : Packets)
+			{
+				UpdatePacket->ProcessStage_MeshDeformer(*RHICmdList);
+			}
+			Tasks.MeshDeformer.Trigger();
+		}
+	
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Inline);
+			for (auto& UpdatePacket : Packets)
+			{
+				UpdatePacket->ProcessStage_Inline(*RHICmdList);
+			}
+			Tasks.Inline.Trigger();
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache);
+			for (auto& UpdatePacket : Packets)
+			{
+				UpdatePacket->ProcessStage_SkinCache(*RHICmdList);
+			}
+		}
+	}
+
+	void ProcessBackground()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshUpdater::ProcessBackground);
+
+		for (auto& UpdatePacket : Packets)
+		{
+			UpdatePacket->ProcessStage_Background(*RHICmdList);
+		}
+	}
+
+	TArray<TUniquePtr<FSkeletalMeshUpdatePacket>, FConcurrentLinearArrayAllocator> Packets;
+	FRHICommandList* RHICmdList;
+	const bool bAsyncCommandList;
+
+	struct
+	{
+		UE::Tasks::FTaskEvent MeshDeformer{ UE_SOURCE_LOCATION };
+		UE::Tasks::FTaskEvent Inline{ UE_SOURCE_LOCATION };
+
+	} Tasks;
+};
+
+FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& GraphBuilder)
+{
+	bool bAllOpsEmpty = true;
+
+	for (FSkeletalMeshUpdateChannel& Channel : Channels)
+	{
+		if (Channel.OpStream.Num > 0)
+		{
+			bAllOpsEmpty = false;
+			break;
+		}
+	}
+
+	if (bAllOpsEmpty)
+	{
+		return {};
+	}
+
+	checkf(!bSubmitting, TEXT("Submit was called twice on the same RDG builder. This is not allowed."));
+	bSubmitting = true;
+
+	FTaskData& TaskData = *GraphBuilder.AllocObject<FTaskData>(GraphBuilder);
+
+	UE::Tasks::FTask ForegroundTask = GraphBuilder.AddSetupTask([this, &TaskData]
+	{
+		TaskData.Begin(Channels.Num());
+
+		for (FSkeletalMeshUpdateChannel& Channel : Channels)
+		{
+			TUniquePtr<FSkeletalMeshUpdatePacket> Packet = Channel.CreatePacket();
+
+			Packet->Init(Scene, GPUSkinCache, Channel.GetPacketInitializer());
+			Channel.Replay(*TaskData.RHICmdList, *Packet);
+			Packet->Finalize();
+
+			TaskData.Packets.Emplace(MoveTemp(Packet));
+		}
+
+		TaskData.ProcessForeground();
+
+	}, UE::Tasks::ETaskPriority::High);
+
+	GraphBuilder.AddSetupTask([this, &TaskData]
+	{
+		TaskData.ProcessBackground();
+		TaskData.End();
+
+		bSubmitting = false;
+
+	}, ForegroundTask, UE::Tasks::ETaskPriority::BackgroundHigh);
+
+	return FSubmitTasks
+	{
+		  .MeshDeformer = TaskData.Tasks.MeshDeformer
+		, .Inline       = TaskData.Tasks.Inline
+		, .SkinCache    = ForegroundTask
+	};
+}

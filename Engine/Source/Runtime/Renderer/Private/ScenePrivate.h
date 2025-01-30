@@ -3271,6 +3271,7 @@ public:
 
 	/** GPU Skinning cache, if enabled */
 	class FGPUSkinCache* GPUSkinCache;
+	class FSkeletalMeshUpdater* SkeletalMeshUpdater;
 
 	/* Array of registered compute work schedulers*/
 	TArray<class IComputeTaskWorker*> ComputeTaskWorkers;
@@ -3593,6 +3594,11 @@ public:
 	virtual class FGPUSkinCache* GetGPUSkinCache() override
 	{
 		return GPUSkinCache;
+	}
+
+	virtual class FSkeletalMeshUpdater* GetSkeletalMeshUpdater() override
+	{
+		return SkeletalMeshUpdater;
 	}
 
 	virtual void GetComputeTaskWorkers(TArray<class IComputeTaskWorker*>& OutWorkers) const override

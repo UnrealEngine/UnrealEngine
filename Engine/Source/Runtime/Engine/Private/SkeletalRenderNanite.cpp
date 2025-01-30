@@ -119,6 +119,11 @@ FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 		break;
 	}
 
+	BoneTransformFrameNumber = GFrameCounter;
+	RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
+	PreviousRevisionNumber = InDynamicData.GetPreviousBoneTransformRevisionNumber();
+	bRecreating = InDynamicData.IsRenderStateRecreating();
+
 	if (bUpdatePrevious)
 	{
 		PreviousBoneTransforms.SetNumUninitialized(PrevReferenceToLocal.Num());
@@ -224,6 +229,82 @@ void FDynamicSkelMeshObjectDataNanite::UpdateBonesRemovedByLOD(
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////
+
+class FSkeletalMeshUpdatePacketNanite : public TSkeletalMeshUpdatePacket<FSkeletalMeshObjectNanite, FDynamicSkelMeshObjectDataNanite>
+{
+public:
+	void Init(const FInitializer& Initializer) override;
+	void UpdateImmediate(FRHICommandList& RHICmdList, FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
+	void Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
+	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) const override;
+	void ProcessStage_Background(FRHICommandList& RHICmdList) const override;
+	void Free(FDynamicSkelMeshObjectDataNanite* DynamicData);
+
+private:
+#if RHI_RAYTRACING
+	TArray<FSkeletalMeshObjectNanite*, FConcurrentLinearArrayAllocator> SkinCacheRayTracing;
+#endif
+};
+
+void FSkeletalMeshUpdatePacketNanite::Init(const FInitializer& Initializer)
+{
+#if RHI_RAYTRACING
+	SkinCacheRayTracing.Reserve(Initializer.NumUpdates);
+#endif
+}
+
+void FSkeletalMeshUpdatePacketNanite::UpdateImmediate(FRHICommandList& RHICmdList, FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData)
+{
+	MeshObject->UpdateDynamicData_RenderThread(RHICmdList, GPUSkinCache, DynamicData);
+}
+
+void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData)
+{
+	delete MeshObject->DynamicData;
+	MeshObject->DynamicData = DynamicData;
+
+#if RHI_RAYTRACING
+	if (IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
+	{
+		SkinCacheRayTracing.Emplace(MeshObject);
+	}
+#endif
+}
+
+void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RHICmdList) const
+{
+#if RHI_RAYTRACING
+	if (!SkinCacheRayTracing.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinCacheRayTracing);
+		for (FSkeletalMeshObjectNanite* MeshObject : SkinCacheRayTracing)
+		{
+			MeshObject->ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache);
+		}
+	}
+#endif
+}
+
+void FSkeletalMeshUpdatePacketNanite::ProcessStage_Background(FRHICommandList& RHICmdList) const
+{
+#if RHI_RAYTRACING
+	for (FSkeletalMeshObjectNanite* MeshObject : SkinCacheRayTracing)
+	{
+		MeshObject->UpdateBoneData(RHICmdList);
+	}
+#endif
+}
+
+void FSkeletalMeshUpdatePacketNanite::Free(FDynamicSkelMeshObjectDataNanite* DynamicData)
+{
+	delete DynamicData;
+}
+
+REGISTER_SKELETAL_MESH_UPDATE_BACKEND(FSkeletalMeshUpdatePacketNanite);
+
+//////////////////////////////////////////////////////////////////////////
+
 FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 	: FSkeletalMeshObjectNanite(FSkinnedMeshSceneProxyDesc(InComponent), InRenderData, InFeatureLevel)
 { }
@@ -278,6 +359,11 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 	const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(InMeshDesc.GetWorld(), false /* force Nanite for masked */);
 
 	bHasValidMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed);
+
+	if (FSkeletalMeshUpdater* Updater = InMeshDesc.Scene ? InMeshDesc.Scene->GetSkeletalMeshUpdater() : nullptr)
+	{
+		UpdateHandle = Updater->Create(this);
+	}
 }
 
 FSkeletalMeshObjectNanite::~FSkeletalMeshObjectNanite()
@@ -309,6 +395,8 @@ void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& 
 
 void FSkeletalMeshObjectNanite::ReleaseResources()
 {
+	UpdateHandle.Release();
+
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 	{
 		FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
@@ -372,110 +460,137 @@ void FSkeletalMeshObjectNanite::Update(int32 InLODIndex, const FSkinnedMeshScene
 	// this data is only deleted when another update is sent
 	FDynamicSkelMeshObjectDataNanite* NewDynamicData = new FDynamicSkelMeshObjectDataNanite(InDynamicData, InSkinnedAsset, SkeletalMeshRenderData, InLODIndex, InPreviousBoneTransformUpdateMode, this);
 
-	uint64 FrameNumberToPrepare = GFrameCounter;
-	uint32 RevisionNumber = 0;
-	uint32 PreviousRevisionNumber = 0;
+	extern bool GUseSkeletalMeshUpdater;
 
-	if (InSceneProxy)
+	if (UpdateHandle.IsValid() && GUseSkeletalMeshUpdater)
 	{
-		RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
-		PreviousRevisionNumber = InDynamicData.GetPreviousBoneTransformRevisionNumber();
+		UpdateHandle.Update(NewDynamicData);
 	}
-
-	// Queue a call to update this data
+	else
 	{
-
-		FGPUSkinCache* GPUSkinCache = nullptr;
-		if(InSceneProxy)
-		{
-			FSceneInterface& Scene = InSceneProxy->GetScene();
-			GPUSkinCache = Scene.GetGPUSkinCache();
-		}
-
-		const bool bRecreating = InDynamicData.IsRenderStateRecreating();
-		FSkeletalMeshObjectNanite* MeshObject = this;
 		ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
-			[MeshObject, FrameNumberToPrepare, RevisionNumber, PreviousRevisionNumber, NewDynamicData, GPUSkinCache, InLODIndex, bRecreating](FRHICommandList& RHICmdList)
-			{
-				FScopeCycleCounter Context(MeshObject->GetStatId());
-				MeshObject->UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData, FrameNumberToPrepare, RevisionNumber, PreviousRevisionNumber, GPUSkinCache, InLODIndex, bRecreating);
-			}
-		);
+			[this, GPUSkinCache = InSceneProxy ? InSceneProxy->GetScene().GetGPUSkinCache() : nullptr, NewDynamicData](FRHICommandList& RHICmdList)
+		{
+			FScopeCycleCounter Context(GetStatId());
+			UpdateDynamicData_RenderThread(RHICmdList, GPUSkinCache, NewDynamicData);
+		});
 	}
 }
 
-void FSkeletalMeshObjectNanite::UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FDynamicSkelMeshObjectDataNanite* InDynamicData, uint64 FrameNumberToPrepare, uint32 RevisionNumber, uint32 PreviousRevisionNumber, FGPUSkinCache* GPUSkinCache, int32 LODIndex, bool bRecreating)
+void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache)
 {
-	// We should be done with the old data at this point
-	delete DynamicData;
+	const int32 RayTracingLODIndex = DynamicData->RayTracingLODIndex;
+	const TArray<FSkelMeshRenderSection>& Sections = GetRenderSections(RayTracingLODIndex);
+	const FName OwnerName = GetAssetPathName(RayTracingLODIndex);
+	FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
 
-	// Update with new data
+	TConstArrayView<FMatrix44f> PreviousReferenceToLocalMatrices = DynamicData->GetPrevReferenceToLocal();
+	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices = DynamicData->GetReferenceToLocal();
+
+	const uint32 RevisionNumber = DynamicData->RevisionNumber;
+	const uint32 PreviousRevisionNumber = !PreviousReferenceToLocalMatrices.IsEmpty() ? DynamicData->PreviousRevisionNumber : INDEX_NONE;
+
+	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
+	{
+		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
+
+		if (Section.MaxBoneInfluences == 0)
+		{
+			continue;
+		}
+
+		FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
+		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
+
+		ShaderData.SetRevisionNumbers(RevisionNumber, PreviousRevisionNumber);
+		ShaderData.UpdatedFrameNumber = DynamicData->BoneTransformFrameNumber;
+
+		if (!PreviousReferenceToLocalMatrices.IsEmpty())
+		{
+			const bool bPrevious = true;
+			FVertexBufferAndSRV& PreviousBoneBuffer = ShaderData.GetBoneBufferForWriting(bPrevious);
+			ShaderData.AllocateBoneBuffer(RHICmdList, Section.BoneMap.Num(), OwnerName, PreviousBoneBuffer);
+		}
+
+		{
+			const bool bPrevious = false;
+			FVertexBufferAndSRV& BoneBuffer = ShaderData.GetBoneBufferForWriting(bPrevious);
+			ShaderData.AllocateBoneBuffer(RHICmdList, Section.BoneMap.Num(), OwnerName, BoneBuffer);
+		}
+
+		GPUSkinCache->ProcessEntry(
+			EGPUSkinCacheEntryMode::RayTracing,
+			RHICmdList,
+			VertexFactory,
+			LOD.PassthroughVertexFactories[SectionIdx].Get(),
+			Section,
+			this,
+			nullptr,
+			nullptr,
+			nullptr,
+			FMatrix44f::Identity,
+			0.0f,
+			(FVector3f)FVector::OneVector,
+			RevisionNumber,
+			SectionIdx,
+			RayTracingLODIndex,
+			DynamicData->bRecreating,
+			SkinCacheEntryForRayTracing);
+	}
+}
+
+void FSkeletalMeshObjectNanite::UpdateBoneData(FRHICommandList& RHICmdList)
+{
+	const int32 RayTracingLODIndex = DynamicData->RayTracingLODIndex;
+	const TArray<FSkelMeshRenderSection>& Sections = GetRenderSections(RayTracingLODIndex);
+	FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
+
+	TConstArrayView<FMatrix44f> PreviousReferenceToLocalMatrices = DynamicData->GetPrevReferenceToLocal();
+	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices = DynamicData->GetReferenceToLocal();
+
+	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
+	{
+		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
+		FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
+		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
+
+		if (!PreviousReferenceToLocalMatrices.IsEmpty())
+		{
+			const bool bPrevious = true;
+			if (FRHIBuffer* VertexBufferRHI = ShaderData.GetBoneBufferForWriting(bPrevious).VertexBufferRHI)
+			{
+				ShaderData.UpdateBoneData(RHICmdList, PreviousReferenceToLocalMatrices, Section.BoneMap, VertexBufferRHI);
+			}
+		}
+
+		{
+			const bool bPrevious = false;
+			if (FRHIBuffer* VertexBufferRHI = ShaderData.GetBoneBufferForWriting(bPrevious).VertexBufferRHI)
+			{
+				ShaderData.UpdateBoneData(RHICmdList, ReferenceToLocalMatrices, Section.BoneMap, VertexBufferRHI);
+			}
+		}
+	}
+}
+
+void FSkeletalMeshObjectNanite::UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataNanite* InDynamicData)
+{
+	delete DynamicData;
 	DynamicData = InDynamicData;
 	check(DynamicData);
 
-	check(IsInParallelRenderingThread());
-
-#if RHI_RAYTRACING	
+#if RHI_RAYTRACING
 	const bool bGPUSkinCacheEnabled = FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && GPUSkinCache && GEnableGPUSkinCache && IsRayTracingEnabled();
 
 	if (bGPUSkinCacheEnabled && SkeletalMeshRenderData->bSupportRayTracing)
 	{
-		const bool bShouldUseSeparateMatricesForRayTracing = DynamicData->RayTracingLODIndex != DynamicData->LODIndex;
-
-		const int32 RayTracingLODIndex = DynamicData->RayTracingLODIndex;
-		FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
-
-		const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[RayTracingLODIndex];
-		const TArray<FSkelMeshRenderSection>& Sections = GetRenderSections(RayTracingLODIndex);
-		const FName OwnerName = GetAssetPathName(RayTracingLODIndex);
-
-		for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
-		{
-			FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
-			FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
-
-			const FSkelMeshRenderSection& Section = Sections[SectionIdx];			
-
-			if (DynamicData->PrevReferenceToLocal.Num() > 0)
-			{
-				TArray<FMatrix44f>& PreviousReferenceToLocalMatrices = bShouldUseSeparateMatricesForRayTracing ? DynamicData->PrevReferenceToLocalForRayTracing : DynamicData->PrevReferenceToLocal;
-				ShaderData.UpdateBoneData(RHICmdList, PreviousReferenceToLocalMatrices, Section.BoneMap, PreviousRevisionNumber, FeatureLevel, OwnerName);
-			}
-
-			// Create a uniform buffer from the bone transforms.
-			{
-				TArray<FMatrix44f>& ReferenceToLocalMatrices = bShouldUseSeparateMatricesForRayTracing ? DynamicData->ReferenceToLocalForRayTracing : DynamicData->ReferenceToLocal;
-				ShaderData.UpdateBoneData(RHICmdList, ReferenceToLocalMatrices, Section.BoneMap, RevisionNumber, FeatureLevel, OwnerName);
-				ShaderData.UpdatedFrameNumber = FrameNumberToPrepare;
-			}
-
-			bool bSectionUsingSkinCache = Section.MaxBoneInfluences != 0;
-
-			if (bSectionUsingSkinCache)
-			{
-				bSectionUsingSkinCache = GPUSkinCache->ProcessEntry(
-					EGPUSkinCacheEntryMode::RayTracing,
-					RHICmdList,
-					LOD.VertexFactories[SectionIdx].Get(),
-					LOD.PassthroughVertexFactories[SectionIdx].Get(),
-					Section,
-					this,
-					nullptr, // MorphVertexBuffer,
-					nullptr, // ClothSimulationData != nullptr ? &LODData.ClothVertexBuffer : 0,
-					nullptr, // ClothSimulationData,
-					FMatrix44f::Identity, // ClothToLocal,
-					0.0f, // DynamicData->ClothBlendWeight,
-					(FVector3f)FVector::OneVector, // (FVector3f)WorldScale,
-					RevisionNumber,
-					SectionIdx,
-					RayTracingLODIndex,
-					bRecreating,
-					SkinCacheEntryForRayTracing);
-			}			
-		}
+		ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache);
+		UpdateBoneData(RHICmdList);
 	}
 #endif
 }
+
+//////////////////////////////////////////////////////////////////////////
 
 const FVertexFactory* FSkeletalMeshObjectNanite::GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const
 {

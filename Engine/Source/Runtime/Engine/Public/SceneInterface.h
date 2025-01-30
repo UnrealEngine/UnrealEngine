@@ -598,6 +598,11 @@ public:
 		return nullptr;
 	}
 
+	virtual class FSkeletalMeshUpdater* GetSkeletalMeshUpdater()
+	{
+		return nullptr;
+	}
+
 	/**
 	 * Gets the compute work scheduler objects associated with the scene.
 	 */

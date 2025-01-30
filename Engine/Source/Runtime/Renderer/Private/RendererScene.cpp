@@ -68,6 +68,7 @@
 #include "PlanarReflectionSceneProxy.h"
 #include "Engine/StaticMesh.h"
 #include "GPUSkinCache.h"
+#include "SkeletalMeshUpdater.h"
 #include "ComputeSystemInterface.h"
 #include "DynamicShadowMapChannelBindingHelper.h"
 #include "GPUScene.h"
@@ -1671,6 +1672,8 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 		GPUSkinCache = new FGPUSkinCache(InFeatureLevel, bRequiresMemoryLimit, World);
 	}
 
+	SkeletalMeshUpdater = new FSkeletalMeshUpdater(this, GPUSkinCache);
+
 	ComputeSystemInterface::CreateWorkers(this, ComputeTaskWorkers);
 
 #if RHI_RAYTRACING
@@ -1743,6 +1746,9 @@ FScene::~FScene()
 
 	delete GPUSkinCache;
 	GPUSkinCache = nullptr;
+
+	delete SkeletalMeshUpdater;
+	SkeletalMeshUpdater = nullptr;
 
 	ComputeSystemInterface::DestroyWorkers(this, ComputeTaskWorkers);
 
@@ -4562,6 +4568,11 @@ void FScene::Release()
 	FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager());
 #endif
 
+	if (SkeletalMeshUpdater)
+	{
+		SkeletalMeshUpdater->Shutdown();
+	}
+
 	// Send a command to the rendering thread to release the scene.
 	FScene* Scene = this;
 	ENQUEUE_RENDER_COMMAND(FReleaseCommand)(
@@ -5556,9 +5567,16 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	// Wait for all outstanding RHI command lists so we can safely modify proxies.
 	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
 
-	if (GPUSkinCache && GPUSkinCache->HasWork())
+	FSkeletalMeshUpdater::FSubmitTasks GPUSkinTasks;
+
+	if (SkeletalMeshUpdater)
 	{
-		GPUSkinCacheTask = GPUSkinCache->DoDispatch(GraphBuilder);
+		GPUSkinTasks = SkeletalMeshUpdater->Submit(GraphBuilder);
+	}
+
+	if (GPUSkinCache && (GPUSkinTasks.SkinCache.IsValid() || GPUSkinCache->HasWork()))
+	{
+		GPUSkinCacheTask = GPUSkinCache->DoDispatch(GraphBuilder, GPUSkinTasks.SkinCache);
 	}
 
 	// Add interface to blackboard to receive scene updates from compute.
@@ -5577,6 +5595,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
 		{
+			GPUSkinTasks.MeshDeformer.Wait();
+			GPUSkinTasks.MeshDeformer = {};
+
 			ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate, FeatureLevel);
 		}
 	}
@@ -6522,7 +6543,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveSceneInfo->bPendingFlushVirtualTexture = false;
 		}
 
-	}, UpdateUniformExpressionsTask, UE::Tasks::ETaskPriority::High, bAsyncCacheMeshDrawCommands);
+	}, MakeArrayView({ UpdateUniformExpressionsTask, GPUSkinTasks.Inline }), UE::Tasks::ETaskPriority::High, bAsyncCacheMeshDrawCommands);
 
 	UpdateReflectionSceneData(this);
 
