@@ -25,6 +25,52 @@ template TSharedPtr<ILiveLinkProvider> ILiveLinkProvider::CreateLiveLinkProvider
 FName FLiveLinkMessageAnnotation::SubjectAnnotation = TEXT("SubjectName");
 FName FLiveLinkMessageAnnotation::RoleAnnotation = TEXT("Role");
 FName FLiveLinkMessageAnnotation::OriginalSourceAnnotation = TEXT("OriginalSource");
+FName FLiveLinkMessageAnnotation::TopologyModeAnnotation = TEXT("TopologyMode");
+
+
+namespace UE::LiveLink::Messaging
+{
+	using enum ELiveLinkTopologyMode;
+
+	/**
+	 * Map of possible connections.
+	 * Left side can receive a connection from right side.
+	 */
+	static const TMultiMap<ELiveLinkTopologyMode, ELiveLinkTopologyMode> CanReceiveFrom_Map =
+	{
+		{ UnrealClient, Hub },
+		{ UnrealClient, UnrealClient },
+		{ UnrealClient, External },
+		{ Spoke, External },
+		{ Hub, External },
+		{ Hub, Spoke },
+	};
+
+	/**
+	 * Map of possible connections.
+	 * Left side can transmit data to a client from right side.
+	 */
+	static const TMultiMap<ELiveLinkTopologyMode, ELiveLinkTopologyMode> CanTransmitTo_Map =
+	{
+		{ Hub, UnrealClient },
+		{ UnrealClient, UnrealClient },
+		{ Spoke, Hub }
+	};
+
+	bool CanReceiveFrom(ELiveLinkTopologyMode LHSMode, ELiveLinkTopologyMode RHSMode)
+	{
+		TArray<ELiveLinkTopologyMode> AllowedConnections;
+		CanReceiveFrom_Map.MultiFind(LHSMode, AllowedConnections);
+		return AllowedConnections.Contains(RHSMode);
+	}
+
+	bool CanTransmitTo(ELiveLinkTopologyMode LHSMode, ELiveLinkTopologyMode RHSMode)
+	{
+		TArray<ELiveLinkTopologyMode> AllowedConnections;
+		CanTransmitTo_Map.MultiFind(LHSMode, AllowedConnections);
+		return AllowedConnections.Contains(RHSMode);
+	}
+}
 
 
 // Address that we have had a connection request from
@@ -124,7 +170,7 @@ void FLiveLinkProvider::ValidateConnections()
 
 void FLiveLinkProvider::CloseConnection(FMessageAddress Address)
 {
-	TArray<FMessageAddress> RemovedConnections;
+	TSet<FMessageAddress> RemovedConnections;
 
 	{
 		FScopeLock Lock(&CriticalSection);
@@ -141,7 +187,7 @@ void FLiveLinkProvider::CloseConnection(FMessageAddress Address)
 
 	if (RemovedConnections.Num() > 0)
 	{
-		OnConnectionsClosed(RemovedConnections);
+		OnConnectionsClosed(RemovedConnections.Array());
 		OnConnectionStatusChanged.Broadcast();
 	}
 }

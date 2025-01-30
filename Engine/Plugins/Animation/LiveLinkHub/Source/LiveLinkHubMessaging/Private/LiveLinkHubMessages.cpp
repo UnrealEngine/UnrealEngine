@@ -12,10 +12,12 @@
 
 const FName UE::LiveLinkHub::Private::LiveLinkHubProviderType = TEXT("LiveLinkHub");
 FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType");
-FName FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation = TEXT("AutoDiscover");
+FName FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation = TEXT("AutoConnect");
+FName FLiveLinkHubMessageAnnotation::IdAnnotation = TEXT("Id");
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkHubMessages, Log, All);
+
 
 namespace UE::LiveLinkHubMessages::Private
 {
@@ -72,6 +74,10 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 	if (TOptional<FLiveLinkSubjectKey> Target = UE::LiveLinkHubMessages::Private::FindSubjectKey(LiveLinkClient, SubjectName))
 	{
 		NewCustomTimeStep->SubjectKey = *Target;
+	}
+	else
+	{
+		NewCustomTimeStep->SubjectKey = FLiveLinkSubjectKey{};
 	}
 
 	// Override the custom timestep for the engine.

@@ -11,7 +11,28 @@ struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkMessageAnnotation
 	static FName SubjectAnnotation;
 	static FName RoleAnnotation;
 	static FName OriginalSourceAnnotation;
+	/** Annotation to indicate what mode this instance is running in. */
+	static FName TopologyModeAnnotation;
 };
+
+UENUM()
+enum class ELiveLinkTopologyMode : uint8
+{
+	Hub   			UMETA(ToolTip = "LiveLinkHub instance can receive data from other hub instances in Spoke mode and transmit it to Unreal Editor instances."),
+	Spoke 			UMETA(ToolTip = "LiveLinkHub instance can only transmit data it to a LiveLinkHub instance in Hub mode."),
+	UnrealClient 	UMETA(ToolTip = "Unreal Editor client that can only transmit data it to a LiveLinkHub instance in Hub mode."),
+	External 		UMETA(ToolTip = "Client that can transmit to Hubs, Spokes and UnrealClients. (Default mode for message bus providers)")
+};
+
+
+namespace UE::LiveLink::Messaging
+{
+	/** Whether the left hand side mode can receive from the right hand side mode LiveLink Source. */
+	LIVELINKMESSAGEBUSFRAMEWORK_API bool CanReceiveFrom(ELiveLinkTopologyMode LHSMode, ELiveLinkTopologyMode RHSMode);
+
+	/** Whether the left hand side mode can transmit to the right hand side mode Client. */
+	LIVELINKMESSAGEBUSFRAMEWORK_API bool CanTransmitTo(ELiveLinkTopologyMode LHSMode, ELiveLinkTopologyMode RHSMode);
+}
 
 USTRUCT()
 struct FLiveLinkPingMessage

@@ -461,8 +461,12 @@ TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 
 	// Make a local copy of the annotations map and add the autoconnect annotation since this value might change over time.
 	const FString AutoConnectValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetNameStringByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
-	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation, AutoConnectValue);
-	return AnnotationsCopy;
+	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation, AutoConnectValue);
+
+	TMap<FName, FString> BaseAnnotations = FLiveLinkProvider::GetAnnotations();
+	BaseAnnotations.Append(AnnotationsCopy);
+
+	return BaseAnnotations;
 }
 
 TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetDiscoveredClients() const

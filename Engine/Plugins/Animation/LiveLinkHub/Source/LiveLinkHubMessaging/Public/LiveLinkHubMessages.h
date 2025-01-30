@@ -3,6 +3,8 @@
 #pragma once
 
 #include "GenlockedCustomTimeStep.h"
+#include "ILiveLinkHubMessagingModule.h"
+#include "ILiveLinkClient.h"
 #include "LiveLinkMessages.h"
 #include "LiveLinkTypes.h"
 #include "Misc/FrameRate.h"
@@ -32,8 +34,10 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubMessageAnnotation
 	static FName ProviderTypeAnnotation;
 
 	/** Annotation to indicate if this source should be automatically added to the list of LiveLink sources. */
-	static FName AutoDiscoverAnnotation;
+	static FName AutoConnectModeAnnotation;
 
+	/** Instance ID annotation used to identify the running LLH instance. */
+	static FName IdAnnotation;
 };
 
 namespace UE::LiveLinkHub::Private
@@ -147,9 +151,17 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkClientInfoMessage
 	UPROPERTY()
 	FString CurrentLevel;
 
+	/** If this is representing a LiveLinkHub instance in Hub mode, this holds the LiveLink provider name, otherwise it's empty. */
+	UPROPERTY()
+	FString LiveLinkInstanceName;
+
+	/** Whether the client is a hub or an unreal instance. */
+	UPROPERTY()
+	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient;
+
 	/** LiveLink Version in use by this client. */
 	UPROPERTY()
-	int32 LiveLinkVersion = 1;
+	int32 LiveLinkVersion = ILiveLinkClient::LIVELINK_VERSION;
 };
 
 /** Special connection message used when connecting to a livelink hub that contains information about this client. */
@@ -162,3 +174,61 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubConnectMessage
 	UPROPERTY()
 	FLiveLinkClientInfoMessage ClientInfo;
 };
+
+/** Special connection message used to tell a UE client or Hub that they should disconnect themselves. */
+USTRUCT()
+struct LIVELINKHUBMESSAGING_API FLiveLinkHubDisconnectMessage
+{
+	GENERATED_BODY()
+
+	/** Name of the provider to disconnect. */
+	UPROPERTY()	
+	FString ProviderName;
+
+	/** Name of the machine that hosts the provider. */
+	UPROPERTY()
+	FString MachineName;
+};
+
+/** Discovery message used by LiveLinkHubConnectionManager to find providers to connect to. */
+USTRUCT()
+struct LIVELINKHUBMESSAGING_API FLiveLinkHubDiscoveryMessage
+{
+	GENERATED_BODY()
+
+	FLiveLinkHubDiscoveryMessage() = default;
+
+	FLiveLinkHubDiscoveryMessage(FString InProviderName, ELiveLinkTopologyMode InMode, const FLiveLinkHubInstanceId& InInstanceId)
+		: ProviderName(MoveTemp(InProviderName))
+		, Mode(InMode)
+		, InstanceId(InInstanceId.ToString())
+	{
+	}
+
+	/** Name of the provider to connect. */
+	UPROPERTY()
+	FString ProviderName;
+
+	/** Name of the provider to connect. */
+	UPROPERTY()
+	ELiveLinkTopologyMode Mode = ELiveLinkTopologyMode::Hub;
+
+	/** Name of the machine that hosts the provider. */
+	UPROPERTY()
+	FString MachineName = FPlatformProcess::ComputerName();
+
+	/** Unique ID for this provider. */
+	UPROPERTY()
+	FString InstanceId;
+
+	/** Creation time used to calculate the machine time offset. */
+	UPROPERTY()
+	double CreationTime = FPlatformTime::Seconds();
+
+	/** LiveLink Version in use by this client. */
+	UPROPERTY()
+	int32 LiveLinkVersion = ILiveLinkClient::LIVELINK_VERSION;
+};
+
+
+

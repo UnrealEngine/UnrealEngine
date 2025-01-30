@@ -1,108 +1,150 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ILiveLinkHubMessagingModule.h"
+#include "LiveLinkHubMessagingModule.h"
 
 #include "CoreMinimal.h"
 #include "LiveLinkHubConnectionManager.h"
 #include "LiveLinkHubMessageBusSourceFactory.h"
 #include "LiveLinkMessageBusSourceFactory.h"
+#include "MessageEndpoint.h"
+#include "MessageEndpointBuilder.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 
-#ifndef WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
-#define WITH_LIVELINK_DISCOVERY_MANAGER_THREAD 1
-#endif
+DEFINE_LOG_CATEGORY(LogLiveLinkHubMessaging);
 
-
-class FLiveLinkHubMessagingModule : public ILiveLinkHubMessagingModule
+namespace Internal
 {
-public:
-	//~ Begin IModuleInterface
-	virtual void StartupModule() override
+	// Source: https://en.cppreference.com/w/cpp/utility/variant/visit
+	template<class... Ts>
+	struct TOverloaded : Ts...
 	{
-		// The connection manager is used to communicate with the hub,
-		// so we don't need it when we're running the hub itself.
-		bUseConnectionManager = GConfig->GetBoolOrDefault(
-			TEXT("LiveLinkHub"), TEXT("bUseMessagingConnectionManager"), true, GEngineIni);
+		using Ts::operator()...;
+	};
+
+	template<class... Ts> TOverloaded(Ts...) -> TOverloaded<Ts...>;
+}
+
+void FLiveLinkHubMessagingModule::StartupModule()
+{
+	const bool bIsLiveLinkHubHost = GConfig->GetBoolOrDefault(
+		TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
+
+	InstanceInfo.TopologyMode = bIsLiveLinkHubHost ? ELiveLinkTopologyMode::Hub : ELiveLinkTopologyMode::UnrealClient;
 
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
-		if (bUseConnectionManager)
-		{
-			ConnectionManager = MakeUnique<FLiveLinkHubConnectionManager>();
-		}
+	
+	ConnectionManager = MakePimpl<FLiveLinkHubConnectionManager>(InstanceInfo.TopologyMode,
+		FLiveLinkHubConnectionManager::FOnGetTopologyMode::CreateRaw(this, &FLiveLinkHubMessagingModule::GetHostTopologyMode),
+		FLiveLinkHubConnectionManager::FOnGetInstanceId::CreateRaw(this, &FLiveLinkHubMessagingModule::GetInstanceId)
+	);
+
+	GameThreadEndpoint = FMessageEndpoint::Builder(TEXT("LiveLinkHubDiscoveryEndpoint"))
+		.Handling<FLiveLinkHubDiscoveryMessage>(this, &FLiveLinkHubMessagingModule::HandleDiscoveryMessage);
+
+
+	GameThreadEndpoint->Subscribe<FLiveLinkHubDisconnectMessage>();
+	GameThreadEndpoint->Subscribe<FLiveLinkHubDiscoveryMessage>();
 #endif
 
-		SourceFilterDelegate = ILiveLinkModule::Get().RegisterMessageBusSourceFilter(FOnLiveLinkShouldDisplaySource::CreateRaw(this, &FLiveLinkHubMessagingModule::OnFilterMessageBusSource));
-	}
+	SourceFilterDelegate = ILiveLinkModule::Get().RegisterMessageBusSourceFilter(FOnLiveLinkShouldDisplaySource::CreateRaw(this, &FLiveLinkHubMessagingModule::OnFilterMessageBusSource));
+}
 
-	virtual void ShutdownModule() override
+void FLiveLinkHubMessagingModule::ShutdownModule()
+{ 
+	if (ILiveLinkModule* LiveLinkModule = FModuleManager::Get().GetModulePtr<ILiveLinkModule>("LiveLink"))
 	{
-		if (ILiveLinkModule* LiveLinkModule = FModuleManager::Get().GetModulePtr<ILiveLinkModule>("LiveLink"))
-		{
-			LiveLinkModule->UnregisterMessageBusSourceFilter(SourceFilterDelegate);
-		}
+		LiveLinkModule->UnregisterMessageBusSourceFilter(SourceFilterDelegate);
+	}
 
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
-		ConnectionManager.Reset();
+	ConnectionManager.Reset();
 #endif
-	}
-	//~ End IModuleInterface
+}
 
-	//~ ILiveLinkHubMessagingModule interface
-	virtual FOnHubConnectionEstablished& OnConnectionEstablished() override
+void FLiveLinkHubMessagingModule::SetHostTopologyMode(ELiveLinkTopologyMode InMode)
+{
+	FScopeLock Lock(&InstanceInfoLock);
+	InstanceInfo.TopologyMode = InMode;
+}
+
+FLiveLinkHubInstanceId FLiveLinkHubMessagingModule::GetInstanceId() const
+{
+	FScopeLock Lock(&InstanceInfoLock);
+	return InstanceInfo.Id;
+}
+
+void FLiveLinkHubMessagingModule::SetInstanceId(const FLiveLinkHubInstanceId& Id)
+{
+	FScopeLock Lock(&InstanceInfoLock);
+	InstanceInfo.Id = Id;
+}
+
+ELiveLinkTopologyMode FLiveLinkHubMessagingModule::GetHostTopologyMode() const
+{
+	FScopeLock Lock(&InstanceInfoLock);
+	return InstanceInfo.TopologyMode;
+}
+
+bool FLiveLinkHubMessagingModule::OnFilterMessageBusSource(UClass* FactoryClass, TSharedPtr<struct FProviderPollResult, ESPMode::ThreadSafe> PollResult)
+{
+	return LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(InstanceInfo.TopologyMode, PollResult, InstanceInfo.Id);
+}
+
+void FLiveLinkHubMessagingModule::HandleDiscoveryMessage(const FLiveLinkHubDiscoveryMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+{
+	// Before this annotation was added, LiveLinkHub would automatically be added, so we need to keep the previous behavior if we discovered an older LiveLinkHub instance.
+	ELiveLinkHubAutoConnectMode AutoConnectMode = ELiveLinkHubAutoConnectMode::Disabled;
+
+	if (const FString* AutoConnectModeAnnotation = Context->GetAnnotations().Find(FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation))
 	{
-		return ConnectionEstablishedDelegate;
+		int64 AutoConnectModeValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetValueByName(**AutoConnectModeAnnotation);
+		if (AutoConnectModeValue != INDEX_NONE)
+		{
+			AutoConnectMode = (ELiveLinkHubAutoConnectMode)AutoConnectModeValue;
+		}
 	}
 
-private:
-	/** Filter invoked by the messagebus source factory to filter out sources in the creation panel. */
-	bool OnFilterMessageBusSource(UClass* FactoryClass, FProviderPollResultPtr PollResult) const
+	bool bShouldConnect = UE::LiveLink::Messaging::CanReceiveFrom(InstanceInfo.TopologyMode, Message.Mode)
+		&& LiveLinkHubConnectionManager::CanConnectTo(Message.MachineName, *Context, InstanceInfo.Id);
+	if (bShouldConnect)
 	{
-		if (!PollResult)
-		{
-			return false;
-		}
+		const double MachineTimeOffset = LiveLinkMessageBusHelper::CalculateProviderMachineOffset(Message.CreationTime, Context);
 
-		const bool bIsLiveLinkHubProvider = PollResult->Annotations.FindRef(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation) == UE::LiveLinkHub::Private::LiveLinkHubProviderType;
+		TSharedPtr<FLiveLinkHubMessageBusSource> LiveLinkSource = MakeShared<FLiveLinkHubMessageBusSource>(FText::FromString(Message.ProviderName), FText::FromString(Message.MachineName), Context->GetSender(), MachineTimeOffset, InstanceInfo.Id);
 
-		if (!bUseConnectionManager)
-		{
-			// When running the hub
-			if (FactoryClass == ULiveLinkMessageBusSourceFactory::StaticClass())
-			{
-				// Don't show the livelink hub in the message bus source discovery. (Should be changed in the future if we want to allow hubs to speak to each others).
-				return !bIsLiveLinkHubProvider;
-			}
-		}
-		else
-		{
-			// When running in UE
-			if (FactoryClass == ULiveLinkHubMessageBusSourceFactory::StaticClass())
-			{
-				return bIsLiveLinkHubProvider;
-			}
-			else if (FactoryClass == ULiveLinkMessageBusSourceFactory::StaticClass())
-			{
-				return !bIsLiveLinkHubProvider;
-			}
-		}
-
-		return true;
+		ILiveLinkClient* Client = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+		Client->AddSource(LiveLinkSource);
 	}
+}
 
-	bool bUseConnectionManager;
+FLiveLinkHubInstanceId::FLiveLinkHubInstanceId(FGuid Guid)
+{
+	Id.Set<FGuid>(Guid);
+}
 
-#if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
-	/** Manages the connection to the live link hub. */
-	TUniquePtr<FLiveLinkHubConnectionManager> ConnectionManager;
-#endif
+FLiveLinkHubInstanceId::FLiveLinkHubInstanceId(FStringView NamedId)
+{
+	Id.Emplace<FString>(NamedId);
+}
 
-	/** Handle to the delegate used to filter message bus sources. */
-	FDelegateHandle SourceFilterDelegate;
-
-	/** Delegate called when the connection between a livelink hub and the editor is established. */
-	FOnHubConnectionEstablished ConnectionEstablishedDelegate;
-};
+FString FLiveLinkHubInstanceId::ToString() const
+{
+	auto Overload = Internal::TOverloaded{
+		[](FGuid Id) -> FString 
+		{
+			TStringBuilder<20> LiveLinkHubName;
+			LiveLinkHubName << TEXT("Live Link Hub") << TEXT(" (") << *Id.ToString().Right(4).ToLower() << TEXT(")");
+			return LiveLinkHubName.ToString();
+		},
+		[](const FString& Id) -> FString 
+		{
+			return Id;
+		}
+	};
+	return Visit(Overload, Id);
+}
 
 
 IMPLEMENT_MODULE(FLiveLinkHubMessagingModule, LiveLinkHubMessaging);

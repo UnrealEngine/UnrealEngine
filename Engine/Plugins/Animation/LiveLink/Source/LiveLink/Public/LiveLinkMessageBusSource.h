@@ -102,6 +102,9 @@ protected:
 
 	ILiveLinkClient* Client;
 
+	// Our identifier in LiveLink
+	FGuid SourceGuid;
+
 private:
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> CreateAndInitializeMessageEndpoint();
 
@@ -113,9 +116,6 @@ private:
 
 	// Threadsafe update of the last active time
 	FORCEINLINE void UpdateConnectionLastActive();
-
-	// Our identifier in LiveLink
-	FGuid SourceGuid;
 
 	// List of the roles available when the bus was opened
 	TArray<TWeakObjectPtr<ULiveLinkRole>> RoleInstances;

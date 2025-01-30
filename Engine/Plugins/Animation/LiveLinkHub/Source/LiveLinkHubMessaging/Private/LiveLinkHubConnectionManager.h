@@ -10,8 +10,8 @@
 #include "ILiveLinkModule.h"
 #include "ILiveLinkSource.h"
 #include "LiveLinkHubMessages.h"
-#include "ILiveLinkHubMessagingModule.h"
 #include "LiveLinkHubMessageBusSource.h"
+#include "LiveLinkHubMessagingModule.h"
 #include "LiveLinkMessageBusDiscoveryManager.h"
 #include "LiveLinkMessageBusFinder.h"
 #include "LiveLinkSettings.h"
@@ -27,10 +27,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkHubConnectionManager, Log, All);
 
-#if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
-
 namespace LiveLinkHubConnectionManager
 {
+	template <typename T>
+	concept CHasAnnotations = requires(const T& t) { t.GetAnnotations(); };
+
 	static void SendAnalyticsConnectionEstablished()
 	{
 		if (!FEngineAnalytics::IsAvailable())
@@ -40,14 +41,106 @@ namespace LiveLinkHubConnectionManager
 
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Usage.LiveLinkHub.ConnectionEstablished"), {});
 	}
+
+	static ELiveLinkTopologyMode GetPollResultTopologyMode(const FProviderPollResultPtr& PollResult)
+	{
+		// Default to Hub since all LiveLinkHub instances were hubs before spokes were introduced.
+		ELiveLinkTopologyMode PollResultMode = ELiveLinkTopologyMode::Hub;
+
+		if (PollResult)
+		{
+			if (const FString* TopologyModeAnnotation = PollResult->Annotations.Find(FLiveLinkMessageAnnotation::TopologyModeAnnotation))
+			{
+				int64 TopologyModeValue = StaticEnum<ELiveLinkTopologyMode>()->GetValueByName(**TopologyModeAnnotation);
+				if (TopologyModeValue != INDEX_NONE)
+				{
+					PollResultMode = (ELiveLinkTopologyMode)TopologyModeValue;
+				}
+			}
+			else if (PollResult->Annotations.FindRef(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation) != UE::LiveLinkHub::Private::LiveLinkHubProviderType)
+			{
+				// Non-Hub livelink providers are usually external if they don't have annotations.
+				PollResultMode = ELiveLinkTopologyMode::External;
+			}
+		}
+
+		return PollResultMode;
+	}
+
+	template<CHasAnnotations T>
+	static bool CanConnectTo(const FString& MachineName, const T& ObjectWithAnnotations, const FLiveLinkHubInstanceId& InstanceId)
+	{
+		const TMap<FName, FString>& Annotations = ObjectWithAnnotations.GetAnnotations();
+		ELiveLinkHubAutoConnectMode AutoConnectMode = ELiveLinkHubAutoConnectMode::All;
+		if (const FString* AutoConnectModeAnnotation = Annotations.Find(FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation))
+		{
+			int64 AutoConnectModeValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetValueByName(**AutoConnectModeAnnotation);
+			if (AutoConnectModeValue != INDEX_NONE)
+			{
+				AutoConnectMode = (ELiveLinkHubAutoConnectMode)AutoConnectModeValue;
+			}
+		}
+
+		// Prevent connecting to itself.
+		bool bSameInstance = false;
+		if (const FString* InstanceIdAnnotation = Annotations.Find(FLiveLinkHubMessageAnnotation::IdAnnotation))
+		{
+			bSameInstance = *InstanceIdAnnotation == InstanceId.ToString();
+		}
+
+		const bool bSameHost = MachineName == FPlatformProcess::ComputerName();
+
+		bool bAutoConnectMatchResult = !bSameInstance &&
+			(AutoConnectMode == ELiveLinkHubAutoConnectMode::All || (AutoConnectMode == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost));
+		if (!bAutoConnectMatchResult)
+		{
+			const FText AutoConnectModeName = UEnum::GetDisplayValueAsText(AutoConnectMode);
+			UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Refusing connection from incoming instance since it was in mode: %s"), *AutoConnectModeName.ToString());
+		}
+
+		return bAutoConnectMatchResult;
+	}
+
+	/** Returns whether this connection manager should accept connection requests from this poll result. */
+	static bool ShouldAcceptConnectionFrom(ELiveLinkTopologyMode InHostMode, const FProviderPollResultPtr& InPollResult, const FLiveLinkHubInstanceId& InstanceId)
+	{
+		if (!InPollResult)
+		{
+			return false;
+		}
+
+		// Topology Mode
+		ELiveLinkTopologyMode IncomingMode = LiveLinkHubConnectionManager::GetPollResultTopologyMode(InPollResult);
+
+		const bool bCompatibleModeResult = UE::LiveLink::Messaging::CanReceiveFrom(InHostMode, IncomingMode);
+
+		const FText ModeName = UEnum::GetDisplayValueAsText(InHostMode);
+		const FText IncomingModeName = UEnum::GetDisplayValueAsText(IncomingMode);
+		
+		if (!bCompatibleModeResult)
+		{
+			UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Refusing connection from incoming instance in %s mode. This app is in %s mode."), *IncomingModeName.ToString(), *ModeName.ToString());
+		}
+
+		return bCompatibleModeResult && LiveLinkHubConnectionManager::CanConnectTo(InPollResult->MachineName, *InPollResult, InstanceId);
+	}
 }
 
+#if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
+
+DECLARE_DELEGATE_RetVal(ELiveLinkTopologyMode, FGetTopologyMode);
+DECLARE_DELEGATE_RetVal(FLiveLinkHubInstanceId, FGetInstanceId);
 
 /** This utitlity is meant to be run on an unreal engine instance to look for livelink hub connections and to automatically create the message bus source for it. */
 class FLiveLinkHubConnectionManager
 {
 public:
-	FLiveLinkHubConnectionManager()
+	DECLARE_DELEGATE_RetVal(ELiveLinkTopologyMode, FOnGetTopologyMode);
+	DECLARE_DELEGATE_RetVal(FLiveLinkHubInstanceId, FOnGetInstanceId);
+
+	FLiveLinkHubConnectionManager(ELiveLinkTopologyMode InMode, FOnGetTopologyMode OnGetTopologyMode, FOnGetInstanceId OnGetInstanceId)
+		: GetTopologyModeDelegate(OnGetTopologyMode)
+		, GetInstanceIdDelegate(OnGetInstanceId)
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FLiveLinkHubConnectionManager::PostLoadMap);
 		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubConnectionManager::StartDiscovery);
@@ -103,35 +196,20 @@ private:
 	void LookForLiveLinkHubConnection()
 	{
 		// Only look for a source if we don't have a valid connection.
-		if (!LastAddedSource.Value.IsValid() || !LastAddedSource.Value.Pin()->IsSourceStillValid())
+		UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Polling discovery results."));
+
+		TArray<FProviderPollResultPtr> PollResults = ILiveLinkModule::Get().GetMessageBusDiscoveryManager().GetDiscoveryResults();
+		for (const FProviderPollResultPtr& PollResult : PollResults)
 		{
-			UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Polling discovery results."));
+			const FString* ProviderType = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
 
-			TArray<FProviderPollResultPtr> PollResults = ILiveLinkModule::Get().GetMessageBusDiscoveryManager().GetDiscoveryResults();
-			for (const FProviderPollResultPtr& PollResult : PollResults)
+			if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType)
 			{
-				const FString* ProviderType = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
-		
-				// Before this annotation was added, LiveLinkHub would automatically be added, so we need to keep the previous behavior if we discovered an older LiveLinkHub instance.
-				ELiveLinkHubAutoConnectMode AutoDiscover = ELiveLinkHubAutoConnectMode::Disabled;
-
-				if (const FString* AutoDiscoverAnnotation = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation))
+				const ELiveLinkTopologyMode HostMode = GetTopologyModeDelegate.Execute();
+				const FLiveLinkHubInstanceId InstanceId = GetInstanceIdDelegate.Execute();
+				if (LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(HostMode, PollResult, InstanceId))
 				{
-					int64 AutoDiscoverValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetValueByName(**AutoDiscoverAnnotation);
-					if (AutoDiscoverValue != INDEX_NONE)
-					{
-						AutoDiscover = (ELiveLinkHubAutoConnectMode)AutoDiscoverValue;
-					}
-				}
-
-				const bool bSameHost = PollResult->MachineName == FPlatformProcess::ComputerName();
-
-				if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType)
-				{
-					if (AutoDiscover == ELiveLinkHubAutoConnectMode::All || (AutoDiscover == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost))
-					{
-						AddLiveLinkSource(PollResult);
-					}
+					AddLiveLinkSource(PollResult);
 				}
 			}
 		}
@@ -150,28 +228,18 @@ private:
 
 			for (const FGuid& SourceId : LiveLinkClient->GetSources())
 			{
-				if (LiveLinkClient->GetSourceMachineName(SourceId).ToString() == PollResult->MachineName)
+				if (LiveLinkClient->GetSourceType(SourceId).ToString() == PollResult->Name && LiveLinkClient->GetSourceMachineName(SourceId).ToString() == PollResult->MachineName)
 				{
-					LiveLinkClient->RemoveSource(SourceId);
+					// Todo: Should we re-enable stale connections? 
+					UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Rejecting poll result since source %s already exists."), *PollResult->Name);
+					return;
 				}
 			}
 
-			TSharedPtr<ILiveLinkSource> LiveLinkSource = MakeShared<FLiveLinkHubMessageBusSource>(FText::FromString(PollResult->Name), FText::FromString(PollResult->MachineName), PollResult->Address, PollResult->MachineTimeOffset);
+			ILiveLinkHubMessagingModule& HubMessagingModule = FModuleManager::GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
+			TSharedPtr<ILiveLinkSource> LiveLinkSource = MakeShared<FLiveLinkHubMessageBusSource>(FText::FromString(PollResult->Name), FText::FromString(PollResult->MachineName), PollResult->Address, PollResult->MachineTimeOffset, HubMessagingModule.GetInstanceId());
 			FGuid SourceId = LiveLinkClient->AddSource(LiveLinkSource);
 
-			// Remove the old source if we're re-establising a connection.
-			if (TSharedPtr<ILiveLinkSource> OldSource = LastAddedSource.Value.Pin())
-			{
-				// Todo: Handle one computer running multiple livelink hubs
-				if (OldSource->IsSourceStillValid() && OldSource->GetSourceMachineName().ToString() == PollResult->MachineName)
-				{
-					UE_LOG(LogLiveLinkHubConnectionManager, Verbose, TEXT("Removing disconnected livelink hub source."));
-					LiveLinkClient->RemoveSource(OldSource);
-				}
-			}
-
-			LastAddedSource = TPair<FMessageAddress, TWeakPtr<ILiveLinkSource>>{ PollResult->Address, LiveLinkSource };
-			ILiveLinkHubMessagingModule& HubMessagingModule = FModuleManager::GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
 			HubMessagingModule.OnConnectionEstablished().Broadcast(SourceId);
 			LiveLinkHubConnectionManager::SendAnalyticsConnectionEstablished();
 		}
@@ -190,8 +258,10 @@ private:
 private:
 	/** Handle to the timer used to check for livelink hub providers. */
 	FTimerHandle ConnectionUpdateTimer;
-	/** Pointer to the message bus source used to know if we have a valid connection. */
-	TPair<FMessageAddress, TWeakPtr<ILiveLinkSource>> LastAddedSource;
+	/** Get the mode for this connection manager. */
+	FOnGetTopologyMode GetTopologyModeDelegate;
+	/** Get the instance id (Only relevant if this is running inside of livelinkhub. */
+	FOnGetInstanceId GetInstanceIdDelegate;
 };
 #else
 class FLiveLinkHubConnectionManager

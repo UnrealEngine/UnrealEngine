@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LiveLinkHubMessageBusSourceFactory.h"
+
 #include "LiveLinkHubMessageBusSource.h"
+#include "ILiveLinkHubMessagingModule.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
 #include "SLiveLinkMessageBusSourceFactory.h"
 
 
@@ -31,12 +34,14 @@ TSharedPtr<FLiveLinkMessageBusSource> ULiveLinkHubMessageBusSourceFactory::MakeS
 																				   const FMessageAddress& Address,
 																				   double TimeOffset) const
 {
-	return MakeShared<FLiveLinkHubMessageBusSource>(Name, MachineName, Address, TimeOffset);
+	ILiveLinkHubMessagingModule& Module = FModuleManager::Get().GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
+	return MakeShared<FLiveLinkHubMessageBusSource>(Name, MachineName, Address, TimeOffset, Module.GetInstanceId());
 }
 
 bool ULiveLinkHubMessageBusSourceFactory::IsEnabled() const
 {
-	return GConfig->GetBoolOrDefault(TEXT("LiveLinkHub"), TEXT("bEnableLLHMessageBusSourceFactory"), true, GEngineIni);
+	ILiveLinkHubMessagingModule& Module = FModuleManager::Get().GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
+	return Module.GetHostTopologyMode() == ELiveLinkTopologyMode::Hub || Module.GetHostTopologyMode() == ELiveLinkTopologyMode::UnrealClient;
 }
 
 

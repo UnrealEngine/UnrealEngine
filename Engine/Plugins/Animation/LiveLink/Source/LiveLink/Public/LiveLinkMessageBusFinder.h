@@ -15,7 +15,7 @@ struct FLiveLinkPongMessage;
 
 namespace LiveLinkMessageBusHelper
 {
-	double CalculateProviderMachineOffset(double SourceMachinePlatformSeconds, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	LIVELINK_API double CalculateProviderMachineOffset(double SourceMachinePlatformSeconds, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 }
 
 USTRUCT(BlueprintType)
@@ -51,6 +51,9 @@ public:
 		, bIsValidProvider(bInIsValidProvider)
 		, Annotations(MoveTemp(InAnnotations))
 	{}
+
+	// Get  the annotations that were present on the message.
+	const TMap<FName, FString>& GetAnnotations() const { return Annotations; }
 
 	// Messagebus address of the provider
 	FMessageAddress Address;

@@ -100,7 +100,7 @@ protected:
 	TPair<UClass*, FLiveLinkStaticDataStruct*> GetLastSubjectStaticDataStruct(FName SubjectName);
 
 	template<typename MessageType>
-	void SendMessage(MessageType* Message)
+	void SendMessage(MessageType* Message, EMessageFlags Flags = EMessageFlags::None)
 	{
 		if (!Message)
 		{
@@ -111,30 +111,41 @@ protected:
 		GetConnectedAddresses(Addresses);
 		if (Addresses.Num() != 0)
 		{
-			MessageEndpoint->Send(Message, Addresses);
+			MessageEndpoint->Send(Message, Flags, {}, nullptr, Addresses, FTimespan::Zero(), FDateTime::MaxValue());
 		}
 	}
 
 	template<typename MessageType>
-	void SendMessage(MessageType* Message, const FMessageAddress& Address)
+	void SendMessage(MessageType* Message, const FMessageAddress& Address, EMessageFlags Flags = EMessageFlags::None)
 	{
 		if (!Message || !Address.IsValid())
 		{
 			return;
 		}
 
-		MessageEndpoint->Send(Message, Address);
+		MessageEndpoint->Send(Message, Flags, {}, nullptr, { Address }, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
 	template<typename MessageType>
-	void SendMessage(MessageType* Message, const TArray<FMessageAddress>& Addresses)
+	void SendMessage(MessageType* Message, const TArray<FMessageAddress>& Addresses, EMessageFlags Flags = EMessageFlags::None)
 	{
 		if (!Message || !Addresses.Num())
 		{
 			return;
 		}
 
-		MessageEndpoint->Send(Message, Addresses);
+		MessageEndpoint->Send(Message, Flags, {}, nullptr, Addresses, FTimespan::Zero(), FDateTime::MaxValue());
+	}
+
+	template<typename MessageType>
+	void Publish(MessageType* Message)
+	{
+		if (!Message)
+		{
+			return;
+		}
+
+		MessageEndpoint->Publish(Message);
 	}
 
 	template<typename MessageType>
@@ -162,6 +173,11 @@ protected:
 	// Get annotations to include on every message sent by this provider
 	virtual TMap<FName, FString> GetAnnotations() const
 	{
+#if WITH_ENGINE
+		// When running a game/editor, mark this provider as an unreal client.
+		FString TopologyModeValue = StaticEnum<ELiveLinkTopologyMode>()->GetNameStringByValue(static_cast<int64>(ELiveLinkTopologyMode::UnrealClient));
+		return { {FLiveLinkMessageAnnotation::TopologyModeAnnotation, MoveTemp(TopologyModeValue)} };
+#endif
 		return {};
 	}
 
