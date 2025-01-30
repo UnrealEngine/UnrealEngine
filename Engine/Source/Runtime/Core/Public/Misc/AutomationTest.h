@@ -1786,10 +1786,21 @@ public:
 	/**
 	* Populate the provided expected log messages object with the expected messages contained within the test. Not particularly efficient,
 	* but providing direct access to the test's private execution messages list could result in errors.
-	* @param Verbosity - Optionally filter the returned messages by verbosity. This is inclusive, so Warning will return Warnings, Errors, etc.
 	* @param OutInfo - Array of Expected Messages to be populated with the same data contained within this test's expected messages list
+	* @param Verbosity - Optionally filter the returned messages by verbosity. This is inclusive, so Warning will return Warnings, Errors, etc.
+	* 
+	* @note This will not include any messages that are supposed to be suppressed
 	*/
 	CORE_API void GetExpectedMessages(TArray<FAutomationExpectedMessage>& OutInfo, ELogVerbosity::Type Verbosity = ELogVerbosity::All) const;
+
+	/**
+	* Populate the provided expected log messages object with the expected messages contained within the test. Not particularly efficient,
+	* but providing direct access to the test's private execution messages list could result in errors.
+	* @param OutInfo - Array of Expected Messages to be populated with the same data contained within this test's expected messages list
+	* @param IncludeSuppressed - Include the expected errors that have been marked as being suppressed.
+	* @param Verbosity - Optionally filter the returned messages by verbosity. This is inclusive, so Warning will return Warnings, Errors, etc.
+	*/
+	CORE_API void GetExpectedMessages(TArray<FAutomationExpectedMessage>& OutInfo, bool IncludeSuppressed, ELogVerbosity::Type Verbosity = ELogVerbosity::All) const;
 
 	/**
 	* Adds a regex pattern to an internal list that this test will expect to encounter in error or warning logs during its execution. If an expected pattern

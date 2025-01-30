@@ -1667,18 +1667,21 @@ void FAutomationTestBase::GetExpectedMessages(
 	TArray<FAutomationExpectedMessage>& OutInfo,
 	ELogVerbosity::Type Verbosity) const
 {
-	if (Verbosity == ELogVerbosity::All)
-	{
-		OutInfo = ExpectedMessages.Array();
-	}
-	else
-	{
-		OutInfo.Reserve(ExpectedMessages.Num());
-		Algo::CopyIf(ExpectedMessages, OutInfo, [Verbosity](const FAutomationExpectedMessage& Message)
+	// Do not include any suppressed messages
+	GetExpectedMessages(OutInfo, false, Verbosity);
+}
+
+void FAutomationTestBase::GetExpectedMessages(
+	TArray<FAutomationExpectedMessage>& OutInfo,
+	bool IncludeSuppressed,
+	ELogVerbosity::Type Verbosity) const
+{
+	OutInfo.Reserve(ExpectedMessages.Num());
+	Algo::CopyIf(ExpectedMessages, OutInfo, [IncludeSuppressed, Verbosity](const FAutomationExpectedMessage& Message)
 		{
-			return FAutomationTestBase::LogCategoryMatchesSeverityInclusive(Message.Verbosity, Verbosity);
+			const bool bIsIncluded = (Message.ExpectedNumberOfOccurrences < 0) ? IncludeSuppressed : true;
+			return bIsIncluded && FAutomationTestBase::LogCategoryMatchesSeverityInclusive(Message.Verbosity, Verbosity);
 		});
-	}
 	OutInfo.Sort();
 }
 

@@ -14,13 +14,35 @@ void FAutomationExpectedErrorTest::Define()
 			// Suppress error logged when adding entry with invalid occurrence count
 			AddExpectedError(TEXT("number of expected occurrences must be >= 0"), EAutomationExpectedErrorFlags::Contains, 1);
 
-			AddExpectedError(TEXT("The two values are not equal"), EAutomationExpectedErrorFlags::Contains,  -1);
+			AddExpectedError(TEXT("The two values are not equal"), EAutomationExpectedErrorFlags::Contains, -1);
 
 			TArray<FAutomationExpectedMessage> Errors;
 			GetExpectedMessages(Errors, ELogVerbosity::Warning);
 
 			// Only the first expected error should exist in the list.
 			TestEqual("Expected Errors Count", Errors.Num(), 1);
+
+			// Add the expected errors to ensure all test conditions pass
+			AddError(TEXT("number of expected occurrences must be >= 0"));
+			AddError(TEXT("The two values are not equal"));
+		});
+
+		It("can fetch an error with a number of occurrences less than zero", [this]()
+		{
+			AddExpectedError(TEXT("number of expected occurrences must be >= 0"), EAutomationExpectedErrorFlags::Contains, 1);
+
+			AddExpectedError(TEXT("The two values are not equal"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			const bool bIncludeSuppressed = true;
+			TArray<FAutomationExpectedMessage> Errors;
+			GetExpectedMessages(Errors, bIncludeSuppressed, ELogVerbosity::Warning);
+
+			// The suppressed error should show up in the list.
+			TestEqual("Expected Errors Count", Errors.Num(), 2);
+
+			// Add the expected errors to ensure all test conditions pass
+			AddError(TEXT("number of expected occurrences must be >= 0"));
+			AddError(TEXT("The two values are not equal"));
 		});
 
 		It("will add an error with a number of occurrences equal to zero", [this]()
