@@ -492,6 +492,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::UO_Ceil: OpString = TEXT("ceil"); break;
 				case MIR::UO_Cos: OpString = TEXT("cos"); break;
 				case MIR::UO_Floor: OpString = TEXT("floor"); break;
+				case MIR::UO_Length: OpString = TEXT("length"); break;
 				case MIR::UO_Sin: OpString = TEXT("sin"); break;
 				case MIR::UO_Tan: OpString = TEXT("tan"); break;
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;

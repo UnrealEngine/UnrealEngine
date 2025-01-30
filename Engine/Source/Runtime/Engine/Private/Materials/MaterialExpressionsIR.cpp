@@ -482,6 +482,21 @@ void UMaterialExpressionFloor::Build(UE::MIR::FEmitter& Emitter)
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Floor, &Input);
 }
 
+void UMaterialExpressionLength::Build(UE::MIR::FEmitter& Emitter)
+{
+	MIR::FValue* Value = Emitter.Input(&Input);
+	UE_MIR_CHECKPOINT();
+
+	if (Value->Type->AsPrimitive()->IsScalar())
+	{
+		BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Abs, Value);
+	}
+	else
+	{
+		BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Length, Value);
+	}
+}
+
 void UMaterialExpressionRound::Build(UE::MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Round, &Input);

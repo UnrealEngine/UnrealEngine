@@ -417,6 +417,7 @@ const TCHAR* OperatorToString(EOperator Op)
 		case UO_Exponential: return TEXT("Exponential");
 		case UO_Exponential2: return TEXT("Exponential2");
 		case UO_Floor: return TEXT("Floor");
+		case UO_Length: return TEXT("Length");
 		case UO_Logarithm: return TEXT("Logarithm");
 		case UO_Logarithm2: return TEXT("Logarithm2");
 		case UO_Logarithm10: return TEXT("Logarithm10");
@@ -441,6 +442,10 @@ const TCHAR* OperatorToString(EOperator Op)
 		case BO_Divide: return TEXT("Divide");
 		case BO_Min: return TEXT("Min");
 		case BO_Max: return TEXT("Max");
+
+		/* Binary Intrinsic Operators */
+		case BO_Dot: return TEXT("DotProduct");
+		case BO_Cross: return TEXT("CrossProduct");
 		
 		/* Ternary Arithmetic */
 		case TO_Lerp: return TEXT("Lerp");

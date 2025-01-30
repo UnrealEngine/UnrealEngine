@@ -1078,6 +1078,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Exponential] 			= UnaryArithmetic;
 		S[UO_Exponential2] 			= UnaryArithmetic;
 		S[UO_Floor] 				= UnaryArithmetic;
+		S[UO_Length]				= { { OT_Arithmetic | OT_NotMatrix }, ORT_FirstArgumentTypeToScalar };
 		S[UO_Logarithm] 			= UnaryArithmetic;
 		S[UO_Logarithm2] 			= UnaryArithmetic;
 		S[UO_Logarithm10] 			= UnaryArithmetic;
@@ -1231,7 +1232,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 /// 	op(v, w) == [op(v_x, w_x), ..., op(v_n, w_n)]
 static bool IsComponentwiseOperator(EOperator Op)
 {
-	return Op != BO_Dot && Op != BO_Cross;
+	return Op != BO_Dot && Op != BO_Cross && Op != UO_Length;
 }
 
 /// Tries to fold the operator by applying the operator componentwise on arguments components.
@@ -1406,6 +1407,33 @@ static FValue* TryFoldOperator(FEmitter* Emitter, EOperator Op, FValue* A, FValu
 			else
 			{
 				UE_MIR_UNREACHABLE();
+			}
+		}
+	}
+	else if (Op == UO_Length)
+	{
+		if (A->Type->AsPrimitive()->IsVector())
+		{
+			FDimensional* Dimensional = A->As<FDimensional>();
+			if (Dimensional && Dimensional->AreComponentsConstant())
+			{
+				check(Dimensional->GetComponents().Num() <= 4);
+
+				FVector4f Input(0.0f, 0.0f, 0.0f, 0.0f);
+				int i = 0;
+				for (FValue const* Component : Dimensional->GetComponents())
+				{
+					Input[i++] = Component->As<FConstant>()->Float;
+				}
+
+				if (ResultType->ScalarKind == ScalarKind_Float)
+				{
+					return Emitter->EmitConstantFloatScalar(Input.Size());
+				}
+				else
+				{
+					UE_MIR_UNREACHABLE();
+				}
 			}
 		}
 	}
