@@ -1377,7 +1377,7 @@ namespace UnrealBuildTool
 			}
 
 			// Don't create a side-by-side manifest file for the executable.
-			if (Target.WindowsPlatform.ManifestFile == null)
+			if (Target.WindowsPlatform.ManifestFile == null || LinkEnvironment.bIsBuildingDLL)
 			{
 				Arguments.Add("/MANIFEST:NO");
 			}
@@ -2843,7 +2843,7 @@ namespace UnrealBuildTool
 						NormalizeCommandLinePath(NatvisFile, RootPaths)));
 				}
 
-				if (Target.WindowsPlatform.ManifestFile != null)
+				if (Target.WindowsPlatform.ManifestFile != null && !LinkEnvironment.bIsBuildingDLL)
 				{
 					PrerequisiteItems.Add(FileItem.GetItemByPath(Target.WindowsPlatform.ManifestFile));
 				}
