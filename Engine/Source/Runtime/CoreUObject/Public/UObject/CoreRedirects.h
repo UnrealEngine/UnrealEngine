@@ -182,6 +182,11 @@ struct FCoreRedirectObjectName
 		return ObjectName != NAME_None || PackageName != NAME_None;
 	}
 
+	friend uint32 GetTypeHash(const FCoreRedirectObjectName& RedirectName)
+	{
+		return HashCombine(GetTypeHash(RedirectName.ObjectName), HashCombine(GetTypeHash(RedirectName.OuterName), GetTypeHash(RedirectName.PackageName)));
+	}
+
 	/** Returns true if all names have valid characters */
 	COREUOBJECT_API bool HasValidCharacters(ECoreRedirectFlags Type) const;
 
