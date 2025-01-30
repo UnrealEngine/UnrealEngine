@@ -308,6 +308,13 @@ namespace UnrealBuildBase
 				{
 					Queue.Enqueue(() => FindAllRulesFilesRecursively(SourceDir, Cache, Queue));
 				}
+
+				// search Build directory as well as it can contain automation projects
+				DirectoryItem? BuildDir;
+				if (Directory.TryGetDirectory("Build", out BuildDir))
+				{
+					Queue.Enqueue(() => FindAllRulesFilesRecursively(BuildDir, Cache, Queue));
+				}
 			}
 
 			// If we didn't find anything to stop the search, search all the subdirectories too

@@ -56,11 +56,6 @@ class AddAutomatedPerfTestToProject : BuildCommand
 	const string AptLocalTestShellFile = "RunLocalTests.sh";
 	
 	/// <summary>
-	/// Name of the dummy C# project file to ensure APT classes are included in builds
-	/// </summary>
-	const string AptCSProj = "PROJECT.AutoPerfTest.csproj";
-	
-	/// <summary>
 	/// Path to the engine's build/batchfiles directory relative to the engine root
 	/// </summary>
 	const string EngineBatchFilesFromRoot = "Engine/Build/BatchFiles";
@@ -229,37 +224,6 @@ class AddAutomatedPerfTestToProject : BuildCommand
 		return true;
 	}
 
-	protected bool ModifyCSProj(string ProjectFilePath, bool Overwrite=false)
-	{
-		// work out the target directory
-		string ProjectDir = Path.GetDirectoryName(ProjectFilePath);
-
-		string TemplatesFolder = Path.Combine(AptPathFromRoot, AptTemplatesFromPluginRoot);
-
-		string CSProjDest = Path.Combine(ProjectDir, "Build", "Scripts");
-
-		string CSProjFileName = GetProjectName(ProjectFilePath) + ".AutoPerfTest.csproj";
-		
-		// copy example per-project csproj  file
-		Directory.CreateDirectory(CSProjDest);
-		{
-			string DestFile = Path.Combine(CSProjDest,CSProjFileName);
-			if(File.Exists(DestFile) && !Overwrite)
-			{
-				Logger.LogInformation("Project already has file {0}.",DestFile);
-			}
-			else
-			{
-				string SrcFile = Path.Combine(TemplatesFolder,AptCSProj);
-				string Template = File.ReadAllText(SrcFile);
-				Template = Template.Replace("**REPLACE_PROJECTNAME**", GetProjectName(ProjectFilePath));
-				Template = Template.Replace("**REPLACE_PROJECTPATH**",GetProjectRelativePath(ProjectFilePath));
-				File.WriteAllText(DestFile, Template);
-			}
-		}
-		return true;
-	}
-	
 	protected bool ModifyLocalTestsBatchFile(string ProjectFilePath, bool Overwrite=false)
 	{
 		// work out the target directory
@@ -269,7 +233,7 @@ class AddAutomatedPerfTestToProject : BuildCommand
 
 		string BatchFileDest = Path.Combine(ProjectDir, "Build", "BatchFiles");
 		
-		// copy example per-project csproj  file
+		// copy example batch files
 		Directory.CreateDirectory(BatchFileDest);
 		{
 			List<string> BatchFiles = [AptLocalTestBatchFile, AptLocalTestShellFile];
@@ -313,7 +277,6 @@ class AddAutomatedPerfTestToProject : BuildCommand
 		EnablePlugin(Project);
 		ModifyProjectConfigFiles(Project);
 		ModifyBuildGraphFiles(Project, Overwrite);
-		ModifyCSProj(Project, Overwrite);
 		ModifyLocalTestsBatchFile(Project, Overwrite);
 
 		Logger.LogInformation("Successfully added.");
