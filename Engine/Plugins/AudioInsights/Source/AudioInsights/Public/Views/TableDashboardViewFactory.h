@@ -61,7 +61,7 @@ namespace UE::Audio::Insights
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column);
 		virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
-		virtual void RebuildFilteredEntriesListView();
+		virtual void RefreshFilteredEntriesListView();
 
 		enum class EProcessReason : uint8
 		{
