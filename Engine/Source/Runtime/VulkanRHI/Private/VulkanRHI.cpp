@@ -854,6 +854,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GSupportsMobileMultiView = Device->GetOptionalExtensions().HasKHRMultiview ? true : false;
 		GRHISupportsMSAAShaderResolve = Device->GetOptionalExtensions().HasQcomRenderPassShaderResolve ? true : false;
 		GRHISupportsRayTracing = RHI_RAYTRACING && RHISupportsRayTracing(GMaxRHIShaderPlatform) && Device->GetOptionalExtensions().HasRaytracingExtensions();
+		GRHIGlobals.SupportsMapWriteNoOverwrite = true;
 
 		GRHIGlobals.EnableHighLevelTransitionPatching = true;
 		GRHIGlobals.NeedExtraTransitions = true;

@@ -267,11 +267,11 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 	}
 	else
 	{
-		check(LockMode == RLM_WriteOnly);
+		check((LockMode == RLM_WriteOnly) || (LockMode == RLM_WriteOnly_NoOverwrite));
 
 		// If this is the first lock on host visible memory, then the memory is still untouched so use it directly
 		const bool bIsHostVisible = (bUnifiedMem || bDynamic);
-		if (bIsHostVisible && bIsFirstLock)
+		if (bIsHostVisible && (bIsFirstLock || (LockMode == RLM_WriteOnly_NoOverwrite)))
 		{
 			check(CurrentBufferAlloc.HostPtr);
 			Data = CurrentBufferAlloc.HostPtr;
