@@ -30,6 +30,10 @@ private:
 	/** True to allow scrolling using touch input. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter="GetIsTouchScrollingEnabled", Setter="SetIsTouchScrollingEnabled", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "WheelScrollMultiplier"))
 	bool bEnableTouchScrolling = true;
+	
+	/** Option to pass touch input events to widgets behind the ScrollBox. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetConsumePointerInput", Setter = "SetConsumePointerInput", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "bEnableTouchScrolling"))
+	bool bConsumePointerInput = true;
 
 public:
 
@@ -188,6 +192,12 @@ public:
 	UMG_API void SetIsTouchScrollingEnabled(bool bInEnableTouchScrolling);
 
 	UMG_API bool GetIsTouchScrollingEnabled() const;
+	
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API bool GetConsumePointerInput() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API void SetConsumePointerInput(bool bInConsumePointerInput);
 
 	UFUNCTION(BlueprintCallable, Category = "Scroll")
 	UMG_API void SetScrollWhenFocusChanges(EScrollWhenFocusChanges NewScrollWhenFocusChanges);
@@ -239,6 +249,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Widget")
 	UMG_API float GetScrollOffset() const;
+
+	/**
+	 * Gets the overscroll offset of the scrollbox in Slate Units.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Widget")
+	UMG_API float GetOverscrollOffset() const;
+	/**
+	 * Gets the overscroll offset of the scrollbox in percentage from its view size.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Widget")
+	UMG_API float GetOverscrollPercentage() const;
 
 	/** Gets the scroll offset of the bottom of the ScrollBox in Slate Units. */
 	UFUNCTION(BlueprintCallable, Category = "Widget")

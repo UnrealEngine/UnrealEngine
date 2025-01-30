@@ -158,6 +158,7 @@ public:
 		, _ScrollAnimationInterpSpeed(15.f)
 		, _WheelScrollMultiplier(1.f)
 		, _EnableTouchScrolling(true)
+		, _ConsumePointerInput (true)
 		, _NavigationDestination(EDescendantScrollDestination::IntoView)
 		, _NavigationScrollPadding(0.0f)
 		, _ScrollWhenFocusChanges(EScrollWhenFocusChanges::NoScroll)
@@ -206,6 +207,8 @@ public:
 		SLATE_ARGUMENT(float, WheelScrollMultiplier);
 
 		SLATE_ARGUMENT(bool, EnableTouchScrolling);
+		
+		SLATE_ARGUMENT(bool, ConsumePointerInput );
 
 		SLATE_ARGUMENT(EDescendantScrollDestination, NavigationDestination);
 
@@ -272,10 +275,16 @@ public:
 	/** Enables/disables being able to scroll using touch input. */
 	SLATE_API void SetIsTouchScrollingEnabled(const bool bInEnableTouchScrolling);
 	
+	SLATE_API void SetConsumePointerInput(bool bInConsumePointerInput) { bConsumePointerInput = bInConsumePointerInput; }
+	
 	SLATE_API void SetScrollWhenFocusChanges(EScrollWhenFocusChanges NewScrollWhenFocusChanges);
 
 	SLATE_API float GetScrollOffset() const;
-
+	
+	SLATE_API float GetOverscrollOffset() const;
+	
+	SLATE_API float GetOverscrollPercentage() const;
+	
 	SLATE_API float GetViewFraction() const;
 
 	SLATE_API float GetViewOffsetFraction() const;
@@ -513,6 +522,9 @@ protected:
 
 	/** True to allow scrolling by using touch input. */
 	bool bEnableTouchScrolling = true;
+
+	/** If true, touch input events will pass through to widgets under the ScrollBox, while still being handled by the ScrollBox. */
+	bool bConsumePointerInput = true;
 
 	/** The speed of interpolation for the scrolling animation */
 	float ScrollingAnimationInterpolationSpeed = 15.f;

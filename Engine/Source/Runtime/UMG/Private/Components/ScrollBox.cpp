@@ -105,6 +105,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.ScrollAnimationInterpSpeed(ScrollAnimationInterpolationSpeed)
 		.WheelScrollMultiplier(WheelScrollMultiplier)
 		.EnableTouchScrolling(bEnableTouchScrolling)
+		.ConsumePointerInput(bConsumePointerInput)
 		.OnUserScrolled(BIND_UOBJECT_DELEGATE(FOnUserScrolled, SlateHandleUserScrolled))
 		.OnScrollBarVisibilityChanged(BIND_UOBJECT_DELEGATE(FOnScrollBarVisibilityChanged, SlateHandleScrollBarVisibilityChanged));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -144,6 +145,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MyScrollBox->SetScrollingAnimationInterpolationSpeed(ScrollAnimationInterpolationSpeed);
 	MyScrollBox->SetWheelScrollMultiplier(WheelScrollMultiplier);
 	MyScrollBox->SetIsTouchScrollingEnabled(bEnableTouchScrolling);
+	MyScrollBox->SetConsumePointerInput(bConsumePointerInput);
 	MyScrollBox->SetStyle(&WidgetStyle);
 	MyScrollBox->InvalidateStyle();
 	MyScrollBox->SetScrollBarStyle(&WidgetBarStyle);
@@ -156,6 +158,26 @@ float UScrollBox::GetScrollOffset() const
 	if ( MyScrollBox.IsValid() )
 	{
 		return MyScrollBox->GetScrollOffset();
+	}
+
+	return 0;
+}
+
+float UScrollBox::GetOverscrollOffset() const
+{
+	if ( MyScrollBox.IsValid() )
+	{
+		return MyScrollBox->GetOverscrollOffset();
+	}
+
+	return 0;
+}
+
+float UScrollBox::GetOverscrollPercentage() const
+{
+	if ( MyScrollBox.IsValid() )
+	{
+		return MyScrollBox->GetOverscrollPercentage();
 	}
 
 	return 0;
@@ -473,6 +495,21 @@ void UScrollBox::SetIsTouchScrollingEnabled(bool bInEnableTouchScrolling)
 bool UScrollBox::GetIsTouchScrollingEnabled() const
 {
 	return bEnableTouchScrolling;
+}
+
+void UScrollBox::SetConsumePointerInput(bool bInConsumePointerInput)
+{
+	bConsumePointerInput = bInConsumePointerInput;
+
+	if (MyScrollBox.IsValid())
+	{
+		MyScrollBox->SetConsumePointerInput(bInConsumePointerInput);
+	}
+}
+
+bool UScrollBox::GetConsumePointerInput() const
+{
+	return bConsumePointerInput;
 }
 
 void UScrollBox::SetScrollWhenFocusChanges(EScrollWhenFocusChanges NewScrollWhenFocusChanges)
