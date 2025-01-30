@@ -14,8 +14,12 @@ namespace AudioWidgets
 	 */
 	struct FAudioBusInfo
 	{
-		Audio::FDeviceId AudioDeviceId = static_cast<Audio::FDeviceId>(INDEX_NONE);
+		static constexpr Audio::FDeviceId InvalidAudioDeviceId = static_cast<Audio::FDeviceId>(INDEX_NONE);
+
+		Audio::FDeviceId AudioDeviceId = InvalidAudioDeviceId;
 		TObjectPtr<UAudioBus> AudioBus = nullptr;
+
+		int32 GetNumChannels() const { return (AudioBus) ? AudioBus->GetNumChannels() : 0; }
 	};
 
 	/**

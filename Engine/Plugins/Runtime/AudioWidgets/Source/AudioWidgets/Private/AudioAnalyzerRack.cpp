@@ -313,9 +313,6 @@ namespace AudioWidgets
 
 	TSharedRef<IAudioAnalyzerRackUnit> FAudioAnalyzerRack::MakeRackUnit(FName RackUnitTypeName)
 	{
-		// FAudioAnalyzerRack::Init(...) is required to have been called first:
-		ensure(AudioBus.IsValid());
-
 		TSharedRef<IAudioAnalyzerRackUnit> RackUnit = FAudioAnalyzerRackUnitRegistry::Get().MakeRackUnit(RackUnitTypeName, RackUnitConstructParams);
 
 		if (bIsProcessingStarted)

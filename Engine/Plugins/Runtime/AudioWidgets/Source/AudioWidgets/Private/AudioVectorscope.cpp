@@ -33,7 +33,7 @@ namespace AudioWidgets
 			ensure(InExternalAudioBus->GetNumChannels() == InNumChannels);
 			AudioBus = TStrongObjectPtr(InExternalAudioBus.Get());
 		}
-		else
+		else if (InNumChannels > 0)
 		{
 			CreateAudioBus(InNumChannels);
 		}
@@ -50,6 +50,13 @@ namespace AudioWidgets
 
 	void FAudioVectorscope::CreateDataProvider(Audio::FDeviceId InAudioDeviceId, const float InTimeWindowMs,	const float InMaxTimeWindowMs, const float InAnalysisPeriodMs)
 	{
+		if (InAudioDeviceId == FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			// Can't have a data provider without a valid audio device.
+			AudioSamplesDataProvider.Reset();
+			return;
+		}
+
 		check(AudioBus);
 
 		AudioSamplesDataProvider = MakeShared<FWaveformAudioSamplesDataProvider>(InAudioDeviceId, AudioBus.Get(), AudioBus->GetNumChannels(), InTimeWindowMs, InMaxTimeWindowMs, InAnalysisPeriodMs);
@@ -57,9 +64,13 @@ namespace AudioWidgets
 
 	void FAudioVectorscope::CreateVectorscopeWidget(const EAudioPanelLayoutType InPanelLayoutType, const FAudioVectorscopePanelStyle* PanelStyle)
 	{
-		check(AudioSamplesDataProvider);
+		FFixedSampledSequenceView SequenceView{ .NumDimensions = 2, .SampleRate = 48000 }; // Initialize with usable fallback values (but no sample data in the view).
 
-		const FFixedSampledSequenceView SequenceView = AudioSamplesDataProvider->GetDataView();
+		if (AudioSamplesDataProvider.IsValid())
+		{
+			// Get the actual sequence view from the data provider:
+			SequenceView = AudioSamplesDataProvider->GetDataView();
+		}
 
 		if (PanelStyle)
 		{
@@ -77,23 +88,32 @@ namespace AudioWidgets
 			VectorscopePanelWidget->BuildWidget(SequenceView, InPanelLayoutType);
 		}
 
-		// Interconnect data provider and widget
-		AudioSamplesDataProvider->OnDataViewGenerated.AddSP(VectorscopePanelWidget.Get(), &SAudioVectorscopePanelWidget::ReceiveSequenceView);
-
-		if (InPanelLayoutType == EAudioPanelLayoutType::Advanced)
+		if (AudioSamplesDataProvider.IsValid())
 		{
-			VectorscopePanelWidget->OnDisplayPersistenceValueChanged.AddSP(AudioSamplesDataProvider.Get(), &FWaveformAudioSamplesDataProvider::SetTimeWindow);
+			// Interconnect data provider and widget
+			AudioSamplesDataProvider->OnDataViewGenerated.AddSP(VectorscopePanelWidget.Get(), &SAudioVectorscopePanelWidget::ReceiveSequenceView);
+
+			if (InPanelLayoutType == EAudioPanelLayoutType::Advanced)
+			{
+				VectorscopePanelWidget->OnDisplayPersistenceValueChanged.AddSP(AudioSamplesDataProvider.Get(), &FWaveformAudioSamplesDataProvider::SetTimeWindow);
+			}
 		}
 	}
 
 	void FAudioVectorscope::StartProcessing()
 	{
-		AudioSamplesDataProvider->StartProcessing();
+		if (AudioSamplesDataProvider.IsValid())
+		{
+			AudioSamplesDataProvider->StartProcessing();
+		}
 	}
 
 	void FAudioVectorscope::StopProcessing()
 	{
-		AudioSamplesDataProvider->StopProcessing();
+		if (AudioSamplesDataProvider.IsValid())
+		{
+			AudioSamplesDataProvider->StopProcessing();
+		}
 	}
 
 	UAudioBus* FAudioVectorscope::GetAudioBus() const
@@ -127,7 +147,7 @@ namespace AudioWidgets
 	{
 		return MakeShared<FAudioVectorscope>(
 			Params.AudioBusInfo.AudioDeviceId,
-			Params.AudioBusInfo.AudioBus->GetNumChannels(),
+			Params.AudioBusInfo.GetNumChannels(),
 			RackUnitTimeWindowMs,
 			RackUnitMaxTimeWindowMs,
 			RackUnitAnalysisPeriodMs,

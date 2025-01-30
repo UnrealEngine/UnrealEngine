@@ -236,24 +236,28 @@ namespace AudioWidgets
 
 	void FAudioMeter::Init(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, const TObjectPtr<UAudioBus> InExternalAudioBus)
 	{
-		check(InNumChannels > 0);
-
 		Teardown();
 
 		Settings = TStrongObjectPtr(NewObject<UMeterSettings>());
 		Settings->PeakHoldTime = 4000.0f;
 
-		Analyzer = TStrongObjectPtr(NewObject<UMeterAnalyzer>());
-		Analyzer->Settings = Settings.Get();
+		// Only create analyzers etc if we have an audio device:
+		if (InAudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			check(InNumChannels > 0);
 
-		bUseExternalAudioBus = InExternalAudioBus != nullptr;
+			Analyzer = TStrongObjectPtr(NewObject<UMeterAnalyzer>());
+			Analyzer->Settings = Settings.Get();
 
-		AudioBus = bUseExternalAudioBus ? TStrongObjectPtr(InExternalAudioBus.Get()) : TStrongObjectPtr(NewObject<UAudioBus>());
-		AudioBus->AudioBusChannels = EAudioBusChannels(InNumChannels - 1);
+			bUseExternalAudioBus = InExternalAudioBus != nullptr;
 
-		ResultsDelegateHandle = Analyzer->OnLatestPerChannelMeterResultsNative.AddRaw(this, &FAudioMeter::OnMeterOutput);
+			AudioBus = bUseExternalAudioBus ? TStrongObjectPtr(InExternalAudioBus.Get()) : TStrongObjectPtr(NewObject<UAudioBus>());
+			AudioBus->AudioBusChannels = EAudioBusChannels(InNumChannels - 1);
 
-		Analyzer->StartAnalyzing(InAudioDeviceId, AudioBus.Get());
+			ResultsDelegateHandle = Analyzer->OnLatestPerChannelMeterResultsNative.AddRaw(this, &FAudioMeter::OnMeterOutput);
+
+			Analyzer->StartAnalyzing(InAudioDeviceId, AudioBus.Get());
+		}
 
 		constexpr float DefaultMeterValue = -60.0f;
 		constexpr float DefaultPeakValue = -60.0f;
@@ -333,12 +337,12 @@ namespace AudioWidgets
 		if (Params.StyleSet->HasWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName))
 		{
 			const FAudioMaterialMeterStyle& AudioMaterialMeterStyle = Params.StyleSet->GetWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName);
-			return MakeShared<FAudioMeter>(Params.AudioBusInfo.AudioBus->GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, AudioMaterialMeterStyle, Params.AudioBusInfo.AudioBus);
+			return MakeShared<FAudioMeter>(Params.AudioBusInfo.GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, AudioMaterialMeterStyle, Params.AudioBusInfo.AudioBus);
 		}
 		else
 		{
 			const FAudioMeterDefaultColorStyle& MeterDefaultColorStyle = Params.StyleSet->GetWidgetStyle<FAudioMeterDefaultColorStyle>("AudioMeter.DefaultColorStyle");
-			return MakeShared<FAudioMeter>(Params.AudioBusInfo.AudioBus->GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, Params.AudioBusInfo.AudioBus, &MeterDefaultColorStyle);
+			return MakeShared<FAudioMeter>(Params.AudioBusInfo.GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, Params.AudioBusInfo.AudioBus, &MeterDefaultColorStyle);
 		}
 	}
 } // namespace AudioWidgets

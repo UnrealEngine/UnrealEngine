@@ -124,19 +124,24 @@ namespace AudioWidgets
 
 	void FAudioSpectrogram::Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus)
 	{
-		check(InNumChannels > 0);
-
 		Teardown();
 
 		AudioDeviceId = InAudioDeviceId;
-		bUseExternalAudioBus = InExternalAudioBus != nullptr;
-		AudioBus = bUseExternalAudioBus ? TStrongObjectPtr(InExternalAudioBus.Get()) : TStrongObjectPtr(NewObject<UAudioBus>());
-		AudioBus->AudioBusChannels = EAudioBusChannels(InNumChannels - 1);
 
-		CreateSynesthesiaSpectrumAnalyzer();
-		CreateConstantQAnalyzer();
+		// Only create analyzers etc if we have an audio device:
+		if (AudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			check(InNumChannels > 0);
 
-		StartAnalyzing(AnalyzerType.Get());
+			bUseExternalAudioBus = InExternalAudioBus != nullptr;
+			AudioBus = bUseExternalAudioBus ? TStrongObjectPtr(InExternalAudioBus.Get()) : TStrongObjectPtr(NewObject<UAudioBus>());
+			AudioBus->AudioBusChannels = EAudioBusChannels(InNumChannels - 1);
+
+			CreateSynesthesiaSpectrumAnalyzer();
+			CreateConstantQAnalyzer();
+
+			StartAnalyzing(AnalyzerType.Get());
+		}
 	}
 
 	void FAudioSpectrogram::StartAnalyzing(const EAudioSpectrumAnalyzerType InAnalyzerType)
@@ -364,6 +369,13 @@ namespace AudioWidgets
 
 	EActiveTimerReturnType FAudioSpectrogram::Update(double InCurrentTime, float InDeltaTime)
 	{
+		if (AudioDeviceId == FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			// No analyzers available if no valid audio device.
+			ensure(!ActiveAnalyzerType.IsSet());
+			return EActiveTimerReturnType::Continue;
+		}
+
 		const EAudioSpectrumAnalyzerType RequiredAnalyzerType = AnalyzerType.Get();
 		const EFFTSize FFTAnalyzerRequiredFFTSize = FFTAnalyzerFFTSize.Get();
 		const EConstantQFFTSizeEnum CQTAnalyzerRequiredFFTSize = CQTAnalyzerFFTSize.Get();
@@ -449,7 +461,7 @@ namespace AudioWidgets
 		using namespace AudioSpectrogramPrivate;
 
 		FAudioSpectrogramParams AnalyzerParams;
-		AnalyzerParams.NumChannels = Params.AudioBusInfo.AudioBus->GetNumChannels();
+		AnalyzerParams.NumChannels = Params.AudioBusInfo.GetNumChannels();
 		AnalyzerParams.AudioDeviceId = Params.AudioBusInfo.AudioDeviceId;
 		AnalyzerParams.ExternalAudioBus = Params.AudioBusInfo.AudioBus;
 
