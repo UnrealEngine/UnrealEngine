@@ -252,7 +252,7 @@ bool FPCGAttributeNoiseNotExistingAttributeTest::RunTest(const FString& Paramete
 	FPCGElementPtr NoiseElement = TestData.Settings->GetElement();
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
 
-	AddExpectedError(TEXT("Could not find Attribute/Property 'Hi'"));
+	AddExpectedError(TEXT("Could not create accessor. Attribute 'Hi' was not found."));
 
 	while (!NoiseElement->Execute(Context.Get())) {}
 
