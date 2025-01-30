@@ -112,9 +112,11 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 	// In such case we update with the latest.
 	if (const TSharedPtr<const FNavigationElement> ElementPtr = GetNavigationElementForUObject(&NavRelevantObject))
 	{
-		UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
 		const TSharedRef<const FNavigationElement> NewElement = FNavigationElement::CreateFromNavRelevantInterface(NavRelevantInterface);
-		NavRelevantElements[ElementPtr->GetHandle()] = NewElement;
+		{
+			UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
+			NavRelevantElements[ElementPtr->GetHandle()] = NewElement;
+		}
 
 		if (NotifyOnSuccess == ENotifyOnSuccess::Yes)
 		{
