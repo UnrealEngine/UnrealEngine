@@ -38,6 +38,11 @@ void UPCGStaticMeshSpawnerKernel::Initialize(const UPCGStaticMeshSpawnerSettings
 	Settings = InSettings;
 }
 
+const UPCGSettings* UPCGStaticMeshSpawnerKernel::GetSettings() const
+{
+	return Settings;
+}
+
 bool UPCGStaticMeshSpawnerKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerKernel::IsKernelValid);

@@ -96,17 +96,19 @@ UComputeDataProvider* UPCGCustomKernelDataInterface::CreateDataProvider(TObjectP
 	check(Kernel);
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	check(Binding->SourceComponent.IsValid() && Binding->SourceComponent.Get());
+
+	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
+	check(SourceComponent);
 
 	UPCGCustomComputeKernelDataProvider* Provider = NewObject<UPCGCustomComputeKernelDataProvider>();
 	Provider->ThreadCount = Kernel->ComputeThreadCount(Binding);
 	Provider->ThreadCountMultiplier = Kernel->GetThreadCountMultiplier();
 
-	Provider->Seed = static_cast<uint32>(Settings->GetSeed(Binding->SourceComponent.Get()));
+	Provider->Seed = static_cast<uint32>(Settings->GetSeed(SourceComponent));
 	Provider->SeedSettings = static_cast<uint32>(Settings->Seed);
-	Provider->SeedComponent = static_cast<uint32>(Binding->SourceComponent->Seed);
+	Provider->SeedComponent = static_cast<uint32>(SourceComponent->Seed);
 
-	Provider->SourceComponentBounds = Binding->SourceComponent.Get()->GetGridBounds();
+	Provider->SourceComponentBounds = SourceComponent->GetGridBounds();
 
 	return Provider;
 }

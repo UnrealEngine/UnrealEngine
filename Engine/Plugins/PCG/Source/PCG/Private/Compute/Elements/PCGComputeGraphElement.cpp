@@ -158,7 +158,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		UPCGDataBinding* DataBinding = FPCGContext::NewObject_AnyThread<UPCGDataBinding>(Context);
 		Context->DataBinding.Reset(DataBinding);
 
-		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context->SourceComponent, Context->InputData);
+		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context);
 
 		// Perform validation after input data is initialized.
 		if (!Context->ComputeGraph->IsGraphValid(InContext, /*bQuiet=*/false))

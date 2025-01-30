@@ -244,9 +244,9 @@ UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataInterface::CreateDataProvider);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	check(Binding->SourceComponent.IsValid() && Binding->SourceComponent.Get());
+	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
+	check(SourceComponent);
 
-	const UPCGComponent* SourceComponent = Binding->SourceComponent.Get();
 	const UWorld* World = SourceComponent->GetWorld();
 	const FBox ComponentBounds = SourceComponent->GetGridBounds();
 

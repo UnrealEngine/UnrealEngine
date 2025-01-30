@@ -18,6 +18,7 @@ class UPCGCustomHLSLKernel : public UPCGComputeKernel
 public:
 	void Initialize(const UPCGCustomHLSLSettings* InSettings, bool bLogDescriptions);
 
+	virtual const UPCGSettings* GetSettings() const override;
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 #if WITH_EDITOR

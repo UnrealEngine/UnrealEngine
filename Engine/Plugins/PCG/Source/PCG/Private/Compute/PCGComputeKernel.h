@@ -31,6 +31,9 @@ public:
 	int32 GetKernelIndex() const { return KernelIndex; }
 	void SetKernelIndex(int32 InKernelIndex) { KernelIndex = InKernelIndex; }
 
+	/** Gets settings for node associated with this kernel, if any. */
+	virtual const UPCGSettings* GetSettings() const { return nullptr; }
+
 	/** Performs validation and returns true if this node is suitable for deployment to the GPU. */
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const { return true; }
 

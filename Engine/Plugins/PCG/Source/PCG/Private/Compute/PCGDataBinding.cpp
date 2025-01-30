@@ -2,6 +2,7 @@
 
 #include "Compute/PCGDataBinding.h"
 
+#include "PCGContext.h"
 #include "PCGNode.h"
 #include "PCGParamData.h"
 #include "PCGSettings.h"
@@ -12,16 +13,15 @@
 #include "Data/PCGPointData.h"
 #include "Metadata/PCGMetadata.h"
 
-void UPCGDataBinding::Initialize(
-	const UPCGComputeGraph* InComputeGraph,
-	TWeakObjectPtr<UPCGComponent> InSourceComponent,
-	const FPCGDataCollection& InComputeGraphElementInputData)
+void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::Initialize);
 	check(InComputeGraph);
+	check(InContext);
+
+	ContextHandle = InContext->GetOrCreateHandle();
 
 	Graph = InComputeGraph;
-	SourceComponent = InSourceComponent;
 
 	AttributeTable = InComputeGraph->GetStaticAttributeTable();
 
@@ -29,7 +29,7 @@ void UPCGDataBinding::Initialize(
 	StringTable = { FString() };
 	StringTable.Append(Graph->GetStaticStringTable());
 
-	InitializeInputData(InComputeGraphElementInputData);
+	InitializeInputData(InContext->InputData);
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	if (Graph->bLogDataDescriptions)
@@ -134,6 +134,19 @@ void UPCGDataBinding::ApplyElementCounts_GameThread()
 
 	UpdateCountsOnDebugData(DataToInspect);
 	UpdateCountsOnDebugData(DataToDebug);
+}
+
+TWeakObjectPtr<UPCGComponent> UPCGDataBinding::GetSourceComponent() const
+{
+	if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+	{
+		if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+		{
+			return ContextPtr->SourceComponent;
+		}
+	}
+
+	return nullptr;
 }
 
 void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData)

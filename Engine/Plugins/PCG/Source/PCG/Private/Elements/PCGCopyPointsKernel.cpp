@@ -25,6 +25,11 @@ void UPCGCopyPointsKernel::Initialize(const UPCGCopyPointsSettings* InSettings, 
 	Settings = InSettings;
 }
 
+const UPCGSettings* UPCGCopyPointsKernel::GetSettings() const
+{
+	return Settings;
+}
+
 bool UPCGCopyPointsKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsKernel::IsKernelValid);

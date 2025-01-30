@@ -2,6 +2,7 @@
 
 #include "Compute/DataInterfaces/PCGDataLabelResolverDataInterface.h"
 
+#include "PCGContext.h"
 #include "PCGModule.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeGraph.h"
@@ -112,7 +113,12 @@ UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TOb
 
 			if (DataIdToDataIndexMap[LabelIndex] == INDEX_NONE)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("DataLabelResolver found data label '%s', but did not match any incoming data."), *Label);
+				if (TSharedPtr<FPCGContextHandle> Context = Binding->ContextHandle.Pin())
+				{
+					PCG_KERNEL_VALIDATION_ERR(Context->GetContext(), Kernel->GetSettings(), /*bQuiet=*/false, FText::Format(
+						NSLOCTEXT("PCGDataLabelResolver", "LabelDoesNotExist", "Data label '{0}' was not present in the tags on the incoming data."),
+						FText::FromString(Label)));
+				}
 			}
 		}
 

@@ -25,6 +25,11 @@ void UPCGMetadataPartitionKernel::Initialize(const UPCGMetadataPartitionSettings
 	Settings = InSettings;
 }
 
+const UPCGSettings* UPCGMetadataPartitionKernel::GetSettings() const
+{
+	return Settings;
+}
+
 bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionKernel::IsKernelValid);

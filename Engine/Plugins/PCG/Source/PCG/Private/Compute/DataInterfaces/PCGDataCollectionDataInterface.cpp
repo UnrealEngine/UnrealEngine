@@ -468,7 +468,8 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 	Provider->bExposeElementCounters = bExposeElementCounters;
 
 #if WITH_EDITOR
-	if (ProducerSettings->bIsInspecting && Binding->SourceComponent->IsInspecting())
+	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
+	if (ProducerSettings->bIsInspecting && SourceComponent && SourceComponent->IsInspecting())
 	{
 		Provider->ExportMode |= EPCGExportMode::Inspection;
 	}

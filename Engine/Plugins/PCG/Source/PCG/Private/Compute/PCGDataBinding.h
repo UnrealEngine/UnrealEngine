@@ -12,6 +12,8 @@ class UPCGComputeGraph;
 class UPCGComputeKernel;
 class UPCGProxyForGPUData;
 class UPCGStaticMeshSpawnerKernel;
+struct FPCGComputeGraphContext;
+struct FPCGContextHandle;
 
 USTRUCT()
 struct FPCGSpawnerPrimitives
@@ -60,7 +62,7 @@ class UPCGDataBinding : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(const UPCGComputeGraph* InComputeGraph, TWeakObjectPtr<UPCGComponent> InSourceComponent, const FPCGDataCollection& InComputeGraphElementInputData);
+	void Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext);
 
 	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const { return AttributeTable.GetAttributeId(InAttribute); }
 	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const { return AttributeTable.GetAttributeId(InName, InType); }
@@ -82,6 +84,8 @@ public:
 
 	const TMap<FSourceBufferAndAttributeIndex, /*Attribute Index*/int32>& GetAttributeIdRemap() const { return AttributeIdRemap; }
 
+	TWeakObjectPtr<UPCGComponent> GetSourceComponent() const;
+
 private:
 	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
 
@@ -95,9 +99,6 @@ private:
 	void DebugLogDataDescriptions() const;
 
 public:
-	UPROPERTY()
-	TWeakObjectPtr<UPCGComponent> SourceComponent;
-
 	/** Compute graph element output data. Data items are labelled with unique virtual output pin labels so that the can be routed correctly by the graph
 	 * executor to downstream nodes. */
 	UPROPERTY()
@@ -115,6 +116,8 @@ public:
 
 	TArray<FPCGDataToDebug> DataToDebug;
 	TArray<FPCGDataToDebug> DataToInspect;
+
+	TWeakPtr<FPCGContextHandle> ContextHandle;
 
 protected:
 	/** Final element counts read back from GPU. */

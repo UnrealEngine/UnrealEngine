@@ -51,6 +51,11 @@ void UPCGCustomHLSLKernel::Initialize(const UPCGCustomHLSLSettings* InSettings, 
 	Settings = InSettings;
 }
 
+const UPCGSettings* UPCGCustomHLSLKernel::GetSettings() const
+{
+	return Settings;
+}
+
 bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::IsKernelValid);
