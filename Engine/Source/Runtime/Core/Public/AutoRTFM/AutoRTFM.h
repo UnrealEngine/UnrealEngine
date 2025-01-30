@@ -240,6 +240,12 @@ static UE_AUTORTFM_FORCEINLINE autortfm_result autortfm_rollback_transaction() {
 #endif
 
 #if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API autortfm_result autortfm_cascading_rollback_transaction();
+#else
+static UE_AUTORTFM_FORCEINLINE autortfm_result autortfm_cascading_rollback_transaction() { return autortfm_aborted_by_cascade; }
+#endif
+
+#if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API bool autortfm_start_transaction();
 #else
 static UE_AUTORTFM_FORCEINLINE bool autortfm_start_transaction() { return false; }
@@ -509,7 +515,6 @@ namespace ForTheRuntime
 	using FExternAPI = autortfm_extern_api;
 	UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
 	UE_AUTORTFM_API void CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort);
-	UE_AUTORTFM_API ETransactionResult CascadingRollbackTransactionInternal();
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
@@ -626,14 +631,6 @@ static UE_AUTORTFM_FORCEINLINE void AbortTransaction()
 	autortfm_abort_transaction();
 }
 
-// Ends a transaction while in the open, discarding all effects.
-// Control flow is unaffected while in the open. 
-// Sends control to the end of the transaction after leaving the open.
-static UE_AUTORTFM_FORCEINLINE ETransactionResult RollbackTransaction()
-{
-	return static_cast<ETransactionResult>(autortfm_rollback_transaction());
-}
-
 // End a transaction nest in the closed, discarding all effects. This cascades, 
 // meaning an abort of a nested transaction will cause all transactions in the
 // nest to abort. Once the transaction has aborted, `RunAfterAbort` will
@@ -654,24 +651,6 @@ static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction()
 template <typename FunctorType>
 static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction(FunctorType&&) {}
 static UE_AUTORTFM_FORCEINLINE void CascadingAbortTransaction()              {}
-#endif
-
-
-// End a transaction nest in the open, discarding all effects. This cascades, 
-// meaning an abort of a nested transaction will cause all transactions in the
-// nest to abort. Once the transaction has aborted, `RunAfterAbort` will
-// be called. Control flow is unaffected while in the open.
-// Sends control to the end of the transaction after leaving the open.
-#if UE_AUTORTFM
-static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingRollbackTransaction()
-{
-	return ForTheRuntime::CascadingRollbackTransactionInternal();
-}
-#else
-static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingRollbackTransaction()
-{
-	return ETransactionResult::AbortedByCascade;
-}
 #endif
 
 namespace Detail
@@ -1261,8 +1240,25 @@ namespace ForTheRuntime
 		return static_cast<EContextStatus>(autortfm_get_context_status());
 	}
 
+	// Ends a transaction while in the open, discarding all effects.
+	// Control flow is unaffected while in the open. 
+	// Sends control to the end of the transaction after leaving the open.
+	static UE_AUTORTFM_FORCEINLINE ETransactionResult RollbackTransaction()
+	{
+		return static_cast<ETransactionResult>(autortfm_rollback_transaction());
+	}
+
+	// Ends a transaction nest in the open, discarding all effects. This cascades, 
+	// meaning an abort of a nested transaction will cause all transactions in the
+	// nest to abort. Control flow is unaffected while in the open.
+	// Sends control to the end of the transaction after leaving the open.
+	static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingRollbackTransaction()
+	{
+		return static_cast<ETransactionResult>(autortfm_cascading_rollback_transaction());
+	}
+
 	// Register a transactional version of a function that wasn't compiled by the
-	// autortfm compiler. Normally, code is transactionalized by the compiler by
+	// AutoRTFM compiler. Normally, code is transactionalized by the compiler by
 	// emitting a clone that has transactional operation, with some magic to
 	// redirect all function calls within a transaction to the transactional clone.
 	// This allows you to hook in your own transactionalized implementations of

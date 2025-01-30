@@ -648,7 +648,7 @@ TEST_CASE("UObject.FUObjectThreadContext")
 				
 			AutoRTFM::Open([&]
 			{
-				AutoRTFM::RollbackTransaction();
+				AutoRTFM::ForTheRuntime::RollbackTransaction();
 			});
 
 			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);

@@ -26,14 +26,14 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 			AutoRTFM::ForTheRuntime::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&ValueB);
 			ValueB = 10;
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 			AutoRTFM::ForTheRuntime::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&ValueC);
 			ValueC = 30;
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 		});
 	});
 
@@ -95,7 +95,7 @@ TEST_CASE("OpenAPI.RollbackTransaction")
 	{
 		AutoRTFM::Open([&]()
 		{
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 		});
 		FAIL("AutoRTFM::Open failed to throw after an abort");
 	});
@@ -128,7 +128,7 @@ TEST_CASE("OpenAPI.RollbackTransactionDoubleScopedFromOpen")
 			Value = 42424242;
 			AutoRTFM::Open([&]()
 			{
-				AutoRTFM::RollbackTransaction();
+				AutoRTFM::ForTheRuntime::RollbackTransaction();
 				bContinuedExecutionAfterRollback = true;
 			});
 			FAIL("AutoRTFM::Open failed to throw after a rollback");
@@ -393,7 +393,7 @@ TEST_CASE("OpenAPI.Commit_TransactOpenCloseRollback")
 				Value = Local;
 			}));
 
-			AutoRTFM::RollbackTransaction(); // undoes Value = 42 in the open
+			AutoRTFM::ForTheRuntime::RollbackTransaction(); // undoes Value = 42 in the open
 		});
 
 		FAIL("Should not reach here!");
@@ -523,7 +523,7 @@ TEST_CASE("OpenAPI.StackWriteAbortInTheOpen1")
 			AutoRTFM::ForTheRuntime::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&Value);
 			Value = 10;
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 			REQUIRE(Value == 0);
 		});
 	});
@@ -581,7 +581,7 @@ TEST_CASE("OpenAPI.StackWriteAbortInTheOpen2")
 			AutoRTFM::RecordOpenWrite(&Value);
 			Value = 10;
 
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 		});
 
 		// Never gets here
@@ -625,7 +625,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure")
 			REQUIRE(Data.E[3] == 666);
 			REQUIRE(Data.E[4] == 555);
 			
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 			REQUIRE(Data.A == 1);
 			REQUIRE(Data.B == 2.0);
 			REQUIRE(Data.C == 3.0f);
@@ -684,7 +684,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 			REQUIRE(Data.E[3] == 7666);
 			REQUIRE(Data.E[4] == 8555);
 
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 			REQUIRE(Data.A == 1);
 			REQUIRE(Data.B == 2.0);
 			REQUIRE(Data.C == 3.0f);
@@ -841,7 +841,7 @@ TEST_CASE("OpenAPI.TransOpenStartCloseAbortAbort")
 
 			bGetsToB = true;
 			REQUIRE(Value == 42);
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 			bGetsToC = true;
 			REQUIRE(Value == 42);
 		});
@@ -922,7 +922,7 @@ TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 			}
 			else
 			{
-				AutoRTFM::RollbackTransaction();
+				AutoRTFM::ForTheRuntime::RollbackTransaction();
 				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 			}
 		}

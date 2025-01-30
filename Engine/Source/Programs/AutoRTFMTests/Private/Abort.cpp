@@ -251,7 +251,7 @@ TEST_CASE("Abort.CascadingRollbackInOpen")
 
 		AutoRTFM::Open([&]
 		{
-			const AutoRTFM::ETransactionResult InnerResult = AutoRTFM::CascadingRollbackTransaction();
+			const AutoRTFM::ETransactionResult InnerResult = AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
 
 			REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == InnerResult);
 			bExecutedCodeAfterCascadingRollback = true;
@@ -349,7 +349,7 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 			// Before manually starting the cascade again.
-			AutoRTFM::CascadingRollbackTransaction();
+			AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
 		});
 	});
 

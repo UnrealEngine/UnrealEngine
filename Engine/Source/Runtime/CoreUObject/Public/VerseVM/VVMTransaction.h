@@ -335,7 +335,7 @@ struct FTransaction
 		if (bHasStarted)
 		{
 			V_DIE_UNLESS(Context.CurrentTransaction() == this);
-			AutoRTFM::RollbackTransaction();
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 			Log.Abort(Context);
 			Context.SetCurrentTransaction(Parent);

@@ -861,6 +861,15 @@ extern "C" autortfm_result autortfm_rollback_transaction()
 	return static_cast<autortfm_result>(Context->RollbackTransaction(EContextStatus::AbortedByRequest));
 }
 
+extern "C" autortfm_result autortfm_cascading_rollback_transaction()
+{
+	ASSERT(!autortfm_is_closed());
+
+	FContext* const Context = FContext::Get();
+	UE_CLOG(!Context->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_cascading_rollback_transaction` was called from outside a transact."));
+	return static_cast<autortfm_result>(Context->RollbackTransaction(EContextStatus::AbortedByCascadingAbort));
+}
+
 extern "C" void autortfm_clear_transaction_status()
 {
 	if (autortfm_is_closed())
@@ -1014,15 +1023,6 @@ void ForTheRuntime::CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAb
 {
 	ASSERT(autortfm_is_closed());
 	RTFM_CascadingAbortTransactionInternal(MoveTemp(RunAfterAbort));
-}
-
-ETransactionResult ForTheRuntime::CascadingRollbackTransactionInternal()
-{
-	ASSERT(!autortfm_is_closed());
-
-	FContext* const Context = FContext::Get();
-	UE_CLOG(!Context->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `CascadingRollbackTransactionInternal` was called from outside a transact."));
-	return Context->RollbackTransaction(EContextStatus::AbortedByCascadingAbort);
 }
 
 void ForTheRuntime::CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork)

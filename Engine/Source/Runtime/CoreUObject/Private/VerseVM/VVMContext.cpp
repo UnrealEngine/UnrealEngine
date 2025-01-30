@@ -61,7 +61,7 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		Failure = Failure->Parent.Get();
 	}
 	Failure->Fail(RunningContext);
-	AutoRTFM::CascadingRollbackTransaction();
+	AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
 }
 
 } // namespace Verse
