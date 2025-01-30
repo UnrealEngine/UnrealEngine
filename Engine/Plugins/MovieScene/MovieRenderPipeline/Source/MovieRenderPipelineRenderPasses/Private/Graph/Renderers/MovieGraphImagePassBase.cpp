@@ -168,8 +168,15 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 			
 			if (ViewportLookNode->GetViewportInfo(ViewportShowFlags, ViewportViewModeIndex))
 			{
-				ViewModeIndex = ViewportViewModeIndex;
-				ShowFlags = ViewportShowFlags;
+				if (ViewportLookNode->bOverride_bViewMode && ViewportLookNode->bViewMode)
+				{
+					ViewModeIndex = ViewportViewModeIndex;
+				}
+
+				if (ViewportLookNode->bOverride_bShowFlags && ViewportLookNode->bShowFlags)
+				{
+					ShowFlags = ViewportShowFlags;
+				}
 			}
 		}
 	}

@@ -10,8 +10,11 @@
 class FEditorViewportClient;
 class FSceneView;
 
+// Note: This node is marked as HideDropdown so it does not appear in the node creation menu within the graph. It is meant to
+// be created by Quick Render only. This node will not properly provide all of its functionality outside of Quick Render.
+
 /** A node which applies the look of the viewport to the render (show flags, view mode, OCIO, etc). */
-UCLASS()
+UCLASS(HideDropDown, NotBlueprintType)
 class MOVIERENDERPIPELINECORE_API UMovieGraphApplyViewportLookNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
@@ -22,8 +25,6 @@ public:
 	//~ Begin UMovieGraphNode interface (not editor-only)
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 	//~ End UMovieGraphNode interface
-
-	// TODO: Expose a property which allows a selection of the following to be applied: OCIO, Show Flags, View Mode
 
 #if WITH_EDITOR
 	/** Gets the viewport client for the currently active viewport. */
@@ -42,4 +43,26 @@ public:
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	//~ End UMovieGraphNode interface
 #endif
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bOcio : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bShowFlags : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bViewMode : 1;
+	
+	/** Set to true to apply the viewport's OCIO settings to the render. Only render nodes that have "Allow OCIO" turned on will be impacted. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Viewport Look", DisplayName="OCIO", meta=(EditCondition="bOverride_bOcio"))
+	bool bOcio;
+
+	/** Set to true to apply the viewport's show flags to the render. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Viewport Look", meta=(EditCondition="bOverride_bShowFlags"))
+	bool bShowFlags;
+
+	/** Set to true to apply the viewport's view mode to the render. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Viewport Look", meta=(EditCondition="bOverride_bViewMode"))
+	bool bViewMode;
 };
