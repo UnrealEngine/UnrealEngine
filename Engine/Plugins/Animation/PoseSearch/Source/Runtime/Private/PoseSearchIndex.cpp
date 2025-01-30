@@ -301,6 +301,92 @@ FArchive& operator<<(FArchive& Ar, FSearchStats& Stats)
 }
 
 //////////////////////////////////////////////////////////////////////////
+// FEventDataCollector
+#if WITH_EDITOR
+void FEventDataCollector::Emplace(const FGameplayTag& EventTag, int32 PoseIdx)
+{
+	Data.FindOrAdd(EventTag).Add(PoseIdx);
+}
+
+void FEventDataCollector::MergeWith(const FEventDataCollector& Other)
+{
+	for (const FTagToPoseIndexes& OtherTagToPoseIndexes : Other.Data)
+	{
+		FPoseIndexes& PoseIndexes = Data.FindOrAdd(OtherTagToPoseIndexes.Key);
+
+		// adding all the missing poses of OtherTagToPoseIndexes to PoseIndexes
+		for (int32 OtherPoseIdx : OtherTagToPoseIndexes.Value)
+		{
+			PoseIndexes.Add(OtherPoseIdx);
+		}
+	}
+}
+#endif // WITH_EDITOR
+
+//////////////////////////////////////////////////////////////////////////
+// FEventData
+FArchive& operator<<(FArchive& Ar, FEventData& EventData)
+{
+	Ar << EventData.Data;
+	return Ar;
+}
+
+bool FEventData::operator==(const FEventData& Other) const
+{
+	return Data == Other.Data;
+}
+
+const TConstArrayView<int32> FEventData::GetPosesWithEvent(const FGameplayTag& GameplayTag) const
+{
+	// @todo: optmize me: Data is sorted! (or can be sorted differently to accomodate fast searches - maybe a serialized perfect hash map)
+	for (const FEventData::FTagToPoseIndexes& TagToPoseIndexes : Data)
+	{
+		if (TagToPoseIndexes.Key == GameplayTag)
+		{
+			return TagToPoseIndexes.Value;
+		}
+	}
+
+	return TConstArrayView<int32>();
+}
+
+void FEventData::Reset()
+{
+	Data.Reset();
+}
+
+#if WITH_EDITOR
+void FEventData::Initialize(const FEventDataCollector& EventDataCollector)
+{
+	Data.Reset();
+	for (const FEventDataCollector::FTagToPoseIndexes& OtherTagToPoseIndexes : EventDataCollector.GetData())
+	{
+		FTagToPoseIndexes& TagToPoseIndexes = Data.AddDefaulted_GetRef();
+		TagToPoseIndexes.Key = OtherTagToPoseIndexes.Key;
+
+		TagToPoseIndexes.Value.Reserve(OtherTagToPoseIndexes.Value.Num());
+		for (int32 PoseIdx : OtherTagToPoseIndexes.Value)
+		{
+			TagToPoseIndexes.Value.Add(PoseIdx);
+		}
+		TagToPoseIndexes.Value.Sort();
+	}
+
+	Data.Sort([](const FTagToPoseIndexes& A, const FTagToPoseIndexes& B)
+		{
+			// converting FGameplayTag::TagName to string to be deterministic across multiple editor restarts
+			return A.Key.ToString() < B.Key.ToString();
+		});
+}
+
+SIZE_T FEventData::GetAllocatedSize(void) const
+{
+	return Data.GetAllocatedSize();
+}
+
+#endif // WITH_EDITOR
+
+//////////////////////////////////////////////////////////////////////////
 // FPoseSearchBaseIndex
 const FSearchIndexAsset& FSearchIndexBase::GetAssetForPose(int32 PoseIdx) const
 {
@@ -399,6 +485,8 @@ void FSearchIndexBase::AllocateData(int32 DataCardinality, int32 NumPoses)
 
 	Values.SetNumZeroed(DataCardinality * NumPoses);
 	PoseMetadata.SetNumZeroed(NumPoses);
+
+	EventData.Reset();
 }
 
 bool FSearchIndexBase::operator==(const FSearchIndexBase& Other) const
@@ -409,6 +497,7 @@ bool FSearchIndexBase::operator==(const FSearchIndexBase& Other) const
 		PoseMetadata == Other.PoseMetadata &&
 		bAnyBlockTransition == Other.bAnyBlockTransition &&
 		Assets == Other.Assets &&
+		EventData == Other.EventData &&
 		MinCostAddend == Other.MinCostAddend &&
 		Stats == Other.Stats;
 }
@@ -420,6 +509,7 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index)
 	Ar << Index.PoseMetadata;
 	Ar << Index.bAnyBlockTransition;
 	Ar << Index.Assets;
+	Ar << Index.EventData;
 	Ar << Index.MinCostAddend;
 	Ar << Index.Stats;
 	return Ar;

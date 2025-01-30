@@ -625,8 +625,25 @@ void FAnimationAssetSampler::Process()
 
 void FAnimationAssetSampler::ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const
 {
+	FAnimNotifyContext PreAllocatedNotifyContext;
+	ExtractAnimNotifyStates(Time, PreAllocatedNotifyContext, [&ProcessPoseSearchBase](UAnimNotifyState* AnimNotifyState)
+		{
+			if (UAnimNotifyState_PoseSearchBase* PoseSearchAnimNotify = Cast<UAnimNotifyState_PoseSearchBase>(AnimNotifyState))
+			{
+				return ProcessPoseSearchBase(PoseSearchAnimNotify);
+			}
+			return true;
+		});
+}
+
+void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const
+{
 	float SampleTime = Time;
-	FAnimNotifyContext NotifyContext;
+
+	// resetting PreAllocatedNotifyContext without losing ActiveNotifies allocation 
+	PreAllocatedNotifyContext.TickRecord = nullptr;
+	PreAllocatedNotifyContext.ActiveNotifies.Reset();
+
 	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAssetPtr.Get()))
 	{
 		if (BlendSpace->NotifyTriggerMode == ENotifyTriggerMode::HighestWeightedAnimation)
@@ -649,7 +666,7 @@ void FAnimationAssetSampler::ExtractPoseSearchNotifyStates(float Time, const TFu
 
 					// Get notifies for highest weighted
 					const float ExtractionStartTime = FMath::Min(SampleTime, BlendSample.Animation->GetPlayLength()) - (ExtractionInterval * 0.5f);
-					BlendSample.Animation->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, NotifyContext);
+					BlendSample.Animation->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, PreAllocatedNotifyContext);
 				}
 			}
 		}
@@ -662,7 +679,7 @@ void FAnimationAssetSampler::ExtractPoseSearchNotifyStates(float Time, const TFu
 	{
 		// getting pose search notifies in an interval of size ExtractionInterval, centered on Time
 		const float ExtractionStartTime = FMath::Min(Time, SequenceBase->GetPlayLength()) - (ExtractionInterval * 0.5f);
-		SequenceBase->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, NotifyContext);
+		SequenceBase->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, PreAllocatedNotifyContext);
 	}
 	else
 	{
@@ -670,16 +687,13 @@ void FAnimationAssetSampler::ExtractPoseSearchNotifyStates(float Time, const TFu
 	}
 
 	// check which notifies actually overlap Time and are of the right base type
-	for (const FAnimNotifyEventReference& EventReference : NotifyContext.ActiveNotifies)
+	for (const FAnimNotifyEventReference& EventReference : PreAllocatedNotifyContext.ActiveNotifies)
 	{
 		if (const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify())
 		{
-			if (UAnimNotifyState_PoseSearchBase* PoseSearchAnimNotify = Cast<UAnimNotifyState_PoseSearchBase>(NotifyEvent->NotifyStateClass))
+			if (!ProcessAnimNotifyState(NotifyEvent->NotifyStateClass))
 			{
-				if (!ProcessPoseSearchBase(PoseSearchAnimNotify))
-				{
-					break;
-				}
+				break;
 			}
 		}
 	}

@@ -260,9 +260,10 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 	TSet<FName, DefaultKeyFuncs<FName>, TInlineSetAllocator<16, TMemStackSetAllocator<>>> GoalNames;
 	if (bUsePoseSearchIKWindowNotifyStates)
 	{
-		Sampler.ExtractPoseSearchNotifyStates(AccumulatedTime, [&GoalNames](const UAnimNotifyState_PoseSearchBase* PoseSearchBase)
+		FAnimNotifyContext PreAllocatedNotifyContext;
+		Sampler.ExtractAnimNotifyStates(AccumulatedTime, PreAllocatedNotifyContext, [&GoalNames](const UAnimNotifyState* AnimNotifyState)
 			{
-				if (const UAnimNotifyState_PoseSearchIKWindow* PoseSearchIKWindow = Cast<const UAnimNotifyState_PoseSearchIKWindow>(PoseSearchBase))
+				if (const UAnimNotifyState_PoseSearchIKWindow* PoseSearchIKWindow = Cast<const UAnimNotifyState_PoseSearchIKWindow>(AnimNotifyState))
 				{
 					for (FName GoalName : PoseSearchIKWindow->GoalNames)
 					{

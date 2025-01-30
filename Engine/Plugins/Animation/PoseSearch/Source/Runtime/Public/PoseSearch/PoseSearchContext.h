@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "DrawDebugHelpers.h"
 #include "Animation/AnimInstance.h"
+#include "DrawDebugHelpers.h"
 #include "PoseSearch/PoseSearchDefines.h"
+#include "PoseSearch/PoseSearchEvent.h"
 #include "PoseSearch/PoseSearchFeatureChannel.h"
 #include "PoseSearch/PoseSearchIndex.h"
 #include "PoseSearch/PoseSearchResult.h"
@@ -135,8 +136,12 @@ struct FCachedChannel
 
 struct POSESEARCH_API FSearchContext
 {
+	UE_DEPRECATED(5.6, "Use other signaure instead")
 	FSearchContext(float InDesiredPermutationTimeOffset = 0.f, const FPoseIndicesHistory* InPoseIndicesHistory = nullptr,
 		const FSearchResult& InCurrentResult = FSearchResult(), const FFloatInterval& InPoseJumpThresholdTime = FFloatInterval(0.f, 0.f), bool bInUseCachedChannelData = false);
+
+	FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
+		const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
 
 	// deleting copies and moves since members could reference other members (e.g.: CurrentResultPoseVector could point to CurrentResultPoseVectorData, so it'll require proper copies and movers implementations)
 	FSearchContext(const FSearchContext& Other) = delete;
@@ -209,6 +214,8 @@ struct POSESEARCH_API FSearchContext
 
 	void SetAssetsToConsider(TConstArrayView<const UObject*> InAssetsToConsider) { AssetsToConsider = InAssetsToConsider; }
 	TConstArrayView<const UObject*> GetAssetsToConsider() const { return AssetsToConsider; }
+	// Experimental, this feature might be removed without warning, not for production use
+	const FPoseSearchEvent& GetEventToSearch() const { return EventToSearch; }
 	
 	// returns the world space transform of the bone SchemaBoneIdx at time SampleTime
 	FTransform GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx);
@@ -239,6 +246,7 @@ private:
 	
 	// if AssetsToConsider is not empty, we'll search only for poses from UObject(s) that are in the AssetsToConsider
 	TConstArrayView<const UObject*> AssetsToConsider;
+	const FPoseSearchEvent& EventToSearch;
 
 	const float DesiredPermutationTimeOffset = 0.f;
 	const FPoseIndicesHistory* PoseIndicesHistory = nullptr;

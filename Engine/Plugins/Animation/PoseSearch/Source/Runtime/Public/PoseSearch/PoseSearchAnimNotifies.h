@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "BoneContainer.h"
+#include "GameplayTagContainer.h"
 #include "PoseSearchAnimNotifies.generated.h"
 
 class UPoseSearchDatabase;
@@ -134,4 +136,15 @@ public:
 	// list of IK goals to update with transforms from the fully aligned pose
 	UPROPERTY(EditAnywhere, Category = Config)
 	TArray<FName> GoalNames;
+};
+
+UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Event"))
+class POSESEARCH_API UAnimNotify_PoseSearchEvent : public UAnimNotify
+{
+	GENERATED_BODY()
+
+public:
+	// Tag identifying this event
+	UPROPERTY(EditAnywhere, Category = Config)
+	FGameplayTag EventTag;
 };

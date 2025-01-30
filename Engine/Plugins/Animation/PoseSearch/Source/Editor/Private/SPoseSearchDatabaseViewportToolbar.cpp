@@ -35,6 +35,7 @@ namespace UE::PoseSearch
 			ShowMenuBuilder.AddMenuEntry(Commands.ShowQuantizeAnimationToPoseData);
 			ShowMenuBuilder.AddMenuEntry(Commands.ShowBones);
 			ShowMenuBuilder.AddMenuEntry(Commands.ShowDisplayBlockTransition);
+			ShowMenuBuilder.AddMenuEntry(Commands.ShowDisplayEventData);
 			ShowMenuBuilder.EndSection();
 		}
 

@@ -5,9 +5,8 @@
 #if WITH_EDITOR
 
 #include "BonePose.h"
+#include "PoseSearch/PoseSearchIndex.h"
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
-#include "PoseSearch/PoseSearchDefines.h"
-#include "PoseSearch/PoseSearchFeatureChannel.h"
 #include "PoseSearch/PoseSearchSchema.h"
 
 class UAnimNotifyState_PoseSearchBase;
@@ -35,7 +34,7 @@ struct FAnimationAssetSamplers
 
 	float GetPlayLength() const;
 	bool IsLoopable() const;
-	void ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const;
+	void ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const;
 	bool ProcessAllAnimNotifyEvents(const TFunction<bool(TConstArrayView<FAnimNotifyEvent>)>& ProcessAnimNotifyEvents) const;
 	const FString GetAssetName() const;
 
@@ -67,6 +66,8 @@ public:
 	void AssignWorkingData(int32 InStartPoseIdx, TArrayView<float> InOutFeatureVectorTable, TArrayView<FPoseMetadata> InOutPoseMetadata);
 	void Process(int32 AssetIdx);
 	const FStats& GetStats() const { return Stats; }
+	// Experimental, this feature might be removed without warning, not for production use
+	const FEventDataCollector& GetEventDataCollector() const { return EventDataCollector; }
 
 	// Returns the value of float curve CurveName at time CalculateSampleTime(SampleIdx) + SampleTimeOffset.
 	bool GetSampleCurveValue(float& OutCurveValue, float SampleTimeOffset, int32 SampleIdx, const FName& CurveName, const FRole& SampleRole);
@@ -175,6 +176,7 @@ private:
 	TArrayView<float> FeatureVectorTable;
 	TArrayView<FPoseMetadata> PoseMetadata;
 
+	FEventDataCollector EventDataCollector;
 	FStats Stats;
 
 	bool bProcessFailed = false;

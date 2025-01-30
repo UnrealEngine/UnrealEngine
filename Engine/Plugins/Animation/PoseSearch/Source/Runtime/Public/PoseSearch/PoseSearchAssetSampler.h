@@ -7,57 +7,59 @@
 #include "IO/IoHash.h"
 #endif // WITH_EDITOR
 
-struct FAnimationPoseData;
+struct FAnimNotifyContext;
 struct FAnimExtractContext;
-class UAnimationAsset;
+struct FAnimationPoseData;
 class UAnimNotifyState_PoseSearchBase;
+class UAnimationAsset;
 
 namespace UE::PoseSearch
 {
-
 /**
  * Helper for sampling data from animation assets
  */
-struct POSESEARCH_API FAnimationAssetSampler
+struct FAnimationAssetSampler
 {
 	enum { DefaultRootTransformSamplingRate = 30 };
-	FAnimationAssetSampler(const UAnimationAsset* InAnimationAsset = nullptr, const FTransform& InRootTransformOrigin = FTransform::Identity, const FVector& InBlendParameters = FVector::ZeroVector, int32 InRootTransformSamplingRate = DefaultRootTransformSamplingRate, bool bPreProcessRootTransform = true);
-	void Init(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin = FTransform::Identity, const FVector& InBlendParameters = FVector::ZeroVector, int32 InRootTransformSamplingRate = DefaultRootTransformSamplingRate, bool bPreProcessRootTransform = true);
+	POSESEARCH_API FAnimationAssetSampler(const UAnimationAsset* InAnimationAsset = nullptr, const FTransform& InRootTransformOrigin = FTransform::Identity, const FVector& InBlendParameters = FVector::ZeroVector, int32 InRootTransformSamplingRate = DefaultRootTransformSamplingRate, bool bPreProcessRootTransform = true);
+	POSESEARCH_API void Init(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin = FTransform::Identity, const FVector& InBlendParameters = FVector::ZeroVector, int32 InRootTransformSamplingRate = DefaultRootTransformSamplingRate, bool bPreProcessRootTransform = true);
 
-	bool IsInitialized() const;
-	float GetPlayLength() const;
-	float ToRealTime(float NormalizedTime) const;
-	float ToNormalizedTime(float RealTime) const;
-	bool IsLoopable() const;
+	POSESEARCH_API bool IsInitialized() const;
+	POSESEARCH_API float GetPlayLength() const;
+	POSESEARCH_API float ToRealTime(float NormalizedTime) const;
+	POSESEARCH_API float ToNormalizedTime(float RealTime) const;
+	POSESEARCH_API bool IsLoopable() const;
 
 	// Gets the final root transformation at the end of the asset's playback time
-	FTransform GetTotalRootTransform() const;
+	POSESEARCH_API FTransform GetTotalRootTransform() const;
 
 	// Extracts pose for this asset for a given context
-	void ExtractPose(const FAnimExtractContext& ExtractionCtx, FAnimationPoseData& OutAnimPoseData) const;
+	POSESEARCH_API void ExtractPose(const FAnimExtractContext& ExtractionCtx, FAnimationPoseData& OutAnimPoseData) const;
 
 	// Extracts pose for this asset at a given Time
-	void ExtractPose(float Time, FCompactPose& OutPose) const;
-	void ExtractPose(float Time, FCompactPose& OutPose, FBlendedCurve& OutCurve) const;
+	POSESEARCH_API void ExtractPose(float Time, FCompactPose& OutPose) const;
+	POSESEARCH_API void ExtractPose(float Time, FCompactPose& OutPose, FBlendedCurve& OutCurve) const;
 
 	// Extracts root transform at the given time, using the extremities of the sequence to extrapolate beyond the 
 	// sequence limits when Time is less than zero or greater than the sequence length.
-	FTransform ExtractRootTransform(float Time) const;
-
-	// Extracts notify states inheriting from UAnimNotifyState_PoseSearchBase present in the sequence at Time.
-	// The function does not empty NotifyStates before adding new notifies!
-	void ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const;
+	POSESEARCH_API FTransform ExtractRootTransform(float Time) const;
 	
-	TConstArrayView<FAnimNotifyEvent> GetAllAnimNotifyEvents() const;
+	UE_DEPRECATED(5.6, "Use ExtractAnimNotifyStates instead")
+	POSESEARCH_API void ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const;
 
-	const UAnimationAsset* GetAsset() const;
+	// Extracts notify states present in the sequence at Time
+	POSESEARCH_API void ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const;
+	
+	POSESEARCH_API TConstArrayView<FAnimNotifyEvent> GetAllAnimNotifyEvents() const;
 
-	void Process();
+	POSESEARCH_API const UAnimationAsset* GetAsset() const;
 
-	static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
+	POSESEARCH_API void Process();
 
-	void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
-	const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
+	POSESEARCH_API static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
+
+	POSESEARCH_API void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
+	POSESEARCH_API const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
 
 protected:
 	TWeakObjectPtr<const UAnimationAsset> AnimationAssetPtr;

@@ -36,9 +36,13 @@ enum class EPoseSearchMode : int32
 	// Optimized search mode: the database projects the poses into a PCA space using only the most significant "NumberOfPrincipalComponents" dimensions, and construct a kdtree to facilitate the search.
 	PCAKDTree,
 
-	// Optimized search mode using a vantage point tree
 	// Experimental, this feature might be removed without warning, not for production use
-	VPTree UMETA(DisplayName = "VPTree (Experimental)")
+	// Optimized search mode using a vantage point tree
+	VPTree UMETA(DisplayName = "VPTree (Experimental)"),
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// search will only be performed on events.
+	EventOnly UMETA(DisplayName = "EventOnly (Experimental)")
 };
 
 UENUM()
@@ -581,6 +585,7 @@ private:
 	UE::PoseSearch::FSearchResult SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext) const;
 	UE::PoseSearch::FSearchResult SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext) const;
 	UE::PoseSearch::FSearchResult SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE::PoseSearch::FSearchResult SearchEvent(UE::PoseSearch::FSearchContext& SearchContext) const;
 
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FSelectableAssetIdx;
 	void PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, TConstArrayView<const UObject*> AssetsToConsider) const;

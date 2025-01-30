@@ -281,6 +281,12 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Memory Information")
 	FText AssetsSize;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	// partial memory size used for events.
+	UPROPERTY(VisibleAnywhere, Category = "Memory Information")
+	FText EventDataSize;
+
+	// Experimental, this feature might be removed without warning, not for production use
 	// partial memory size used by the cooked animation assets.
 	UPROPERTY(VisibleAnywhere, Category = "Memory Information")
  	FText SourceAnimAssetsSizeCookedEstimate;

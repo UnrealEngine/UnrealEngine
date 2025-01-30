@@ -34,7 +34,7 @@ namespace UE::PoseSearch
 	public:
 		bool SpawnPreviewActor(UWorld* World, const UPoseSearchDatabase* PoseSearchDatabase, int32 IndexAssetIdx, const FRole& Role, const FTransform& SamplerRootTransformOrigin, int32 PoseIdxForTimeOffset = INDEX_NONE);
 		void UpdatePreviewActor(const UPoseSearchDatabase* PoseSearchDatabase, float PlayTime, bool bQuantizeAnimationToPoseData);
-		static bool DrawPreviewActors(TConstArrayView<FDatabasePreviewActor> PreviewActors, const UPoseSearchDatabase* PoseSearchDatabase, bool bDisplayRootMotionSpeed, bool bDisplayBlockTransition, TConstArrayView<float> QueryVector);
+		static bool DrawPreviewActors(TConstArrayView<FDatabasePreviewActor> PreviewActors, const UPoseSearchDatabase* PoseSearchDatabase, bool bDisplayRootMotionSpeed, bool bDisplayBlockTransition, bool bDisplayEventData, TConstArrayView<float> QueryVector);
 
 		void Destroy();
 
@@ -106,6 +106,9 @@ namespace UE::PoseSearch
 		void ToggleDisplayBlockTransition() { bDisplayBlockTransition = !bDisplayBlockTransition; }
 		bool IsDisplayBlockTransitionChecked() const { return bDisplayBlockTransition; }
 
+		void ToggleDisplayEventData() { bDisplayEventData = !bDisplayEventData; }
+		bool IsDisplayEventDataChecked() const { return bDisplayEventData; }
+
 		void AddSequenceToDatabase(UAnimSequence* AnimSequence);
 		void AddBlendSpaceToDatabase(UBlendSpace* BlendSpace);
 		void AddAnimCompositeToDatabase(UAnimComposite* AnimComposite);
@@ -174,6 +177,7 @@ namespace UE::PoseSearch
 		bool bQuantizeAnimationToPoseData = false;
 		bool bShowBones = false;
 		bool bDisplayBlockTransition = false;
+		bool bDisplayEventData = false;
 
 		int32 SelectedActorIndexAssetIndex = INDEX_NONE;
 	};

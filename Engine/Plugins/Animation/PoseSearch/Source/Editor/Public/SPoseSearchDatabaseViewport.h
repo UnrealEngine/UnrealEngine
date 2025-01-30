@@ -60,6 +60,10 @@ namespace UE::PoseSearch
 		bool IsShowBonesChecked() const;
 		void OnToggleDisplayBlockTransition();
 		bool IsDisplayBlockTransitionChecked() const;
+		// Experimental, this feature might be removed without warning, not for production use
+		void OnToggleDisplayEventData();
+		// Experimental, this feature might be removed without warning, not for production use
+		bool IsDisplayEventDataChecked() const;
 
 		/** The viewport toolbar */
 		TSharedPtr<SPoseSearchDatabaseViewportToolBar> ViewportToolbar;

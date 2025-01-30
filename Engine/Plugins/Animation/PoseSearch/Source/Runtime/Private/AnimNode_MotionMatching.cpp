@@ -207,7 +207,11 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 #if ENABLE_ANIM_DEBUG
 			, GVarAnimNodeMotionMatchingDrawQuery
 			, GVarAnimNodeMotionMatchingDrawCurResult
+#else // ENABLE_ANIM_DEBUG
+			, false
+			, false
 #endif // ENABLE_ANIM_DEBUG
+			, EventToSearch
 		);
 	}
 	else

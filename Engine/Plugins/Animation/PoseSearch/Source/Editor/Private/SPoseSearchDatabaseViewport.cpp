@@ -73,6 +73,17 @@ namespace UE::PoseSearch
 		return AssetEditorPtr.Pin()->GetViewModelSharedPtr().ToSharedRef()->IsDisplayBlockTransitionChecked();
 	}
 
+	void SDatabaseViewport::OnToggleDisplayEventData()
+	{
+		AssetEditorPtr.Pin()->GetViewModelSharedPtr().ToSharedRef()->ToggleDisplayEventData();
+		Invalidate();
+	}
+
+	bool SDatabaseViewport::IsDisplayEventDataChecked() const
+	{
+		return AssetEditorPtr.Pin()->GetViewModelSharedPtr().ToSharedRef()->IsDisplayEventDataChecked();
+	}
+
 	void SDatabaseViewport::BindCommands()
 	{
 		SEditorViewport::BindCommands();
@@ -102,6 +113,12 @@ namespace UE::PoseSearch
 			FExecuteAction::CreateSP(this, &SDatabaseViewport::OnToggleDisplayBlockTransition),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateSP(this, &SDatabaseViewport::IsDisplayBlockTransitionChecked));
+
+		CommandList->MapAction(
+			Commands.ShowDisplayEventData,
+			FExecuteAction::CreateSP(this, &SDatabaseViewport::OnToggleDisplayEventData),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SDatabaseViewport::IsDisplayEventDataChecked));
 	}
 
 	TSharedRef<FEditorViewportClient> SDatabaseViewport::MakeEditorViewportClient()

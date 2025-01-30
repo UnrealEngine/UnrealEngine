@@ -9,6 +9,7 @@
 #include "AnimNode_MotionMatching.generated.h"
 
 class UPoseSearchDatabase;
+struct FPoseSearchEvent;
 
 USTRUCT(BlueprintInternalUseOnly)
 struct POSESEARCH_API FAnimNode_MotionMatching : public FAnimNode_BlendStack_Standalone
@@ -155,6 +156,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
 	bool bShouldUseCachedChannelData = false;
 	
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(EditAnywhere, Category = "Settings|Experimental", meta = (PinHiddenByDefault))
+	FPoseSearchEvent EventToSearch;
+
 	// Encapsulated motion matching algorithm and internal state
 	FMotionMatchingState MotionMatchingState;
 

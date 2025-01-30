@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "PoseSearch/KDTree.h"
 #include "PoseSearch/PoseSearchCost.h"
 #include "PoseSearch/PoseSearchDefines.h"
@@ -347,6 +348,45 @@ struct FSparsePoseMultiMap
 	TArray<Type> DataValues;
 };
 
+#if WITH_EDITOR
+// Experimental, this feature might be removed without warning, not for production use
+struct FEventDataCollector
+{
+	typedef TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<256>> FPoseIndexes;
+	typedef TPair<FGameplayTag, FPoseIndexes> FTagToPoseIndexes;
+	typedef TMap<FGameplayTag, FPoseIndexes, TInlineSetAllocator<16>> FData;
+
+	void Emplace(const FGameplayTag& EventTag, int32 PoseIdx);
+	void MergeWith(const FEventDataCollector& Other);
+	const FData& GetData() const { return Data; }
+
+private:
+	TMap<FGameplayTag, FPoseIndexes, TInlineSetAllocator<16>> Data;
+};
+#endif // WITH_EDITOR
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FEventData
+{
+	typedef TArray<int32> FPoseIndexes;
+	typedef TPair<FGameplayTag, FPoseIndexes> FTagToPoseIndexes;
+	typedef TArray<FTagToPoseIndexes> FData;
+
+	friend FArchive& operator<<(FArchive& Ar, FEventData& EventData);
+	bool operator==(const FEventData& Other) const;
+	const TConstArrayView<int32> GetPosesWithEvent(const FGameplayTag& GameplayTag) const;
+	const FData& GetData() const { return Data; }
+	void Reset();
+
+#if WITH_EDITOR
+	void Initialize(const FEventDataCollector& EventDataCollector);
+	POSESEARCH_API SIZE_T GetAllocatedSize(void) const;
+#endif // WITH_EDITOR
+
+private:
+	FData Data;
+};
+
 /**
 * case class for FSearchIndex. building block used to gather data for data mining and calculate weights, pca, kdtree stuff
 */
@@ -357,6 +397,8 @@ struct FSearchIndexBase
 	TAlignedArray<FPoseMetadata> PoseMetadata;
 	bool bAnyBlockTransition = false;
 	TAlignedArray<FSearchIndexAsset> Assets;
+	// Experimental, this feature might be removed without warning, not for production use
+	FEventData EventData;
 
 	// minimum of the database metadata CostAddend: it represents the minimum cost of any search for the associated database (we'll skip the search in case the search result total cost is already less than MinCostAddend)
 	float MinCostAddend = -MAX_FLT;
@@ -402,6 +444,9 @@ struct FSearchIndexBase
 	}
 
 	bool operator==(const FSearchIndexBase& Other) const;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	TArray<int32> GetPosesWithEvent(const FGameplayTag& GameplayTag) const;
 
 	friend FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index);
 };

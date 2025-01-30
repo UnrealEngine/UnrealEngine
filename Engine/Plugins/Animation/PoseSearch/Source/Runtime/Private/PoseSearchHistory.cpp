@@ -335,6 +335,7 @@ void FPoseHistoryEntry::Update(float Time, IComponentSpacePoseProvider& Componen
 	AccumulatedSeconds = Time;
 
 	const USkeleton* Skeleton = ComponentSpacePoseProvider.GetSkeletonAsset();
+	check(Skeleton);
 	const int32 NumSkeletonBones = Skeleton->GetReferenceSkeleton().GetNum();
 	if (BoneToTransformMap.IsEmpty())
 	{

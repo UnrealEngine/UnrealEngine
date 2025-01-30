@@ -29,6 +29,7 @@ public class PoseSearch : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 		new string[]{
+			"GameplayTags",
 			"RewindDebuggerRuntimeInterface",
 		}
 		);

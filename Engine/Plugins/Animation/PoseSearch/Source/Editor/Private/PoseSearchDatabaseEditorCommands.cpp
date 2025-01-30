@@ -12,6 +12,7 @@ namespace UE::PoseSearch
 		UI_COMMAND(ShowQuantizeAnimationToPoseData, "Quantize Animation To Pose Data", "Animations will not playing continuously, only using the associated pose quantized time", EUserInterfaceActionType::ToggleButton, FInputChord());
 		UI_COMMAND(ShowBones, "Show All Bones", "Debug Draw All Bones", EUserInterfaceActionType::ToggleButton, FInputChord());
 		UI_COMMAND(ShowDisplayBlockTransition, "Display Block Transition", "Show root motion samples (green) with block transition (red)", EUserInterfaceActionType::ToggleButton, FInputChord());
+		UI_COMMAND(ShowDisplayEventData, "Display Events", "Show Events (blue)", EUserInterfaceActionType::ToggleButton, FInputChord());
 	}
 }
 

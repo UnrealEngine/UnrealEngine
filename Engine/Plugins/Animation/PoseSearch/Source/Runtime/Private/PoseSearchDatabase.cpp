@@ -31,9 +31,12 @@ DECLARE_STATS_GROUP(TEXT("PoseSearch"), STATGROUP_PoseSearch, STATCAT_Advanced);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Search Brute Force"), STAT_PoseSearch_BruteForce, STATGROUP_PoseSearch, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Search PCA/KNN"), STAT_PoseSearch_PCAKNN, STATGROUP_PoseSearch, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Search VPTree"), STAT_PoseSearch_VPTree, STATGROUP_PoseSearch, );
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Search Event"), STAT_PoseSearch_Event, STATGROUP_PoseSearch, );
 DEFINE_STAT(STAT_PoseSearch_BruteForce);
 DEFINE_STAT(STAT_PoseSearch_PCAKNN);
 DEFINE_STAT(STAT_PoseSearch_VPTree);
+DEFINE_STAT(STAT_PoseSearch_Event);
+
 
 namespace UE::PoseSearch
 {
@@ -1174,45 +1177,41 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 		SearchContext.SetAssetsToConsider(ChooserAssetToConsider);
 	}
 
-	switch (PoseSearchMode)
+	if (SearchContext.GetEventToSearch().IsValid())
 	{
-	case EPoseSearchMode::BruteForce:
+		Result = SearchEvent(SearchContext);
+	}
+	else
+	{
+		switch (PoseSearchMode)
 		{
+		case EPoseSearchMode::BruteForce:
 			Result = SearchBruteForce(SearchContext);
-
-#if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
-			if (GVarMotionMatchCompareAgainstBruteForce)
-			{
-				Result.BruteForcePoseCost = Result.PoseCost;
-			}
-#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 			break;
-		}
-	case EPoseSearchMode::VPTree:
-		{
+		case EPoseSearchMode::VPTree:
 			Result = SearchVPTree(SearchContext);
-
-#if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
-			if (GVarMotionMatchCompareAgainstBruteForce)
-			{
-				Result.BruteForcePoseCost = SearchBruteForce(SearchContext).PoseCost;
-			}
-#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 			break;
-		}
-	case EPoseSearchMode::PCAKDTree:
-		{
+		case EPoseSearchMode::PCAKDTree:
 			Result = SearchPCAKDTree(SearchContext);
-
-#if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
-			if (GVarMotionMatchCompareAgainstBruteForce)
-			{
-				Result.BruteForcePoseCost = SearchBruteForce(SearchContext).PoseCost;
-			}
-#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
+			break;
+		case EPoseSearchMode::EventOnly:
 			break;
 		}
 	}
+
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
+	if (GVarMotionMatchCompareAgainstBruteForce)
+	{
+		if (PoseSearchMode == EPoseSearchMode::PCAKDTree || PoseSearchMode == EPoseSearchMode::VPTree)
+		{
+			Result.BruteForcePoseCost = SearchBruteForce(SearchContext).PoseCost;
+		}
+		else
+		{
+			Result.BruteForcePoseCost = Result.PoseCost;
+		}
+	}
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
 	// in case we skipped the search, or we didn't find any candidates we still have to track we requested to evaluate this database, so we keep track of this
@@ -1394,6 +1393,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 
 	float UpdatedContinuingPoseCostBias = ContinuingPoseCostBias;
 	const float SampleTime = GetRealAssetTime(PoseIdx);
+	FAnimNotifyContext PreAllocatedNotifyContext;
 	for (int32 RoleIndex = 0; RoleIndex < DatabaseAnimationAssetBase->GetNumRoles(); ++RoleIndex)
 	{
 		if (const UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(DatabaseAnimationAssetBase->GetRole(RoleIndex)))
@@ -1402,9 +1402,9 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 			const FAnimationAssetSampler SequenceBaseSampler(AnimationAsset, FTransform::Identity, SearchIndexAsset.GetBlendParameters(), FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
 
 			bool bDone = false;
-			SequenceBaseSampler.ExtractPoseSearchNotifyStates(SampleTime, [&UpdatedContinuingPoseCostBias, &bDone](const UAnimNotifyState_PoseSearchBase* PoseSearchBase)
+			SequenceBaseSampler.ExtractAnimNotifyStates(SampleTime, PreAllocatedNotifyContext, [&UpdatedContinuingPoseCostBias, &bDone](const UAnimNotifyState* AnimNotifyState)
 				{
-					if (const UAnimNotifyState_PoseSearchOverrideContinuingPoseCostBias* NotifyStateContinuingPoseCostBias = Cast<const UAnimNotifyState_PoseSearchOverrideContinuingPoseCostBias>(PoseSearchBase))
+					if (const UAnimNotifyState_PoseSearchOverrideContinuingPoseCostBias* NotifyStateContinuingPoseCostBias = Cast<const UAnimNotifyState_PoseSearchOverrideContinuingPoseCostBias>(AnimNotifyState))
 					{
 						UpdatedContinuingPoseCostBias = NotifyStateContinuingPoseCostBias->CostAddend;
 						bDone = true;
@@ -1994,6 +1994,85 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 		FNonSelectableIdx NonSelectableIdx;
 		PopulateNonSelectableIdx(NonSelectableIdx, SearchContext, QueryValues, DynamicWeightsSqrt);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
+	}
+
+	// finalizing Result properties
+	if (Result.PoseIdx != INDEX_NONE)
+	{
+		Result.AssetTime = GetNormalizedAssetTime(Result.PoseIdx);
+		Result.Database = this;
+	}
+
+	return Result;
+}
+
+UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchContext) const
+{
+	SCOPE_CYCLE_COUNTER(STAT_PoseSearch_Event);
+
+	using namespace UE::PoseSearch;
+
+	FSearchResult Result;
+
+	const FSearchIndex& SearchIndex = GetSearchIndex();
+	if (SearchIndex.IsValuesEmpty())
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchDatabase::SearchEvent unimplemented for reconstructed poses"));
+	}
+	else
+	{
+		const FPoseSearchEvent& EventToSearch = SearchContext.GetEventToSearch();
+		const TConstArrayView<int32> PosesWithEvent = SearchIndex.EventData.GetPosesWithEvent(EventToSearch.EventTag);
+		if (!PosesWithEvent.IsEmpty())
+		{
+			TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
+
+			const int32 NumDimensions = Schema->SchemaCardinality;
+			TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+			const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+
+			FSelectableAssetIdx SelectableAssetIdx;
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsider());
+
+			FNonSelectableIdx NonSelectableIdx;
+			PopulateNonSelectableIdx(NonSelectableIdx, SearchContext
+#if UE_POSE_SEARCH_TRACE_ENABLED
+				, QueryValues, DynamicWeightsSqrt
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
+			);
+
+			FSearchFilters SearchFilters(Schema, NonSelectableIdx, SelectableAssetIdx, SearchIndex.bAnyBlockTransition);
+
+			if (FMath::IsNearlyZero(EventToSearch.TimeToEvent))
+			{
+				for (int32 PoseIdx : PosesWithEvent)
+				{
+					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+						, PoseIdx
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+					);
+				}
+			}
+			else
+			{
+				for (int32 PoseIdx : PosesWithEvent)
+				{
+					// Calculating the pose which is TimeToEvent seconds before the event
+					const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
+					const float EventTime = SearchIndexAsset.GetTimeFromPoseIndex(PoseIdx, Schema->SampleRate);
+					const int32 SearchPoseIndex = SearchIndexAsset.GetPoseIndexFromTime(EventTime - EventToSearch.TimeToEvent, Schema->SampleRate);
+					if (SearchPoseIndex != INDEX_NONE)
+					{
+						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), SearchPoseIndex, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+							, SearchPoseIndex
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
+					}
+				}
+			}
+		}
 	}
 
 	// finalizing Result properties

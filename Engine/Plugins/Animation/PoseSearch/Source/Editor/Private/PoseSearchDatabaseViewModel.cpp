@@ -238,7 +238,7 @@ void FDatabasePreviewActor::Destroy()
 	}
 }
 
-bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewActor> PreviewActors, const UPoseSearchDatabase* PoseSearchDatabase, bool bDisplayRootMotionSpeed, bool bDisplayBlockTransition, TConstArrayView<float> QueryVector)
+bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewActor> PreviewActors, const UPoseSearchDatabase* PoseSearchDatabase, bool bDisplayRootMotionSpeed, bool bDisplayBlockTransition, bool bDisplayEventData, TConstArrayView<float> QueryVector)
 {
 	using namespace UE::PoseSearch;
 
@@ -398,6 +398,31 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 					else
 					{
 						DrawParams.DrawPoint(PreviewActor.Trajectory.Samples[Index].Position, FColor::Green);
+					}
+				}
+			}
+		}
+
+		if (bDisplayEventData && !SearchIndex.EventData.GetData().IsEmpty())
+		{
+			const int NumPoses = IndexAsset.GetNumPoses();
+			if (NumPoses == SamplesNum)
+			{
+				TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<256>> AllEventEventDataPoseIndexes;
+				for (const FEventData::FTagToPoseIndexes& TagToPoseIndexes : SearchIndex.EventData.GetData())
+				{
+					for (int32 PoseIdx : TagToPoseIndexes.Value)
+					{
+						AllEventEventDataPoseIndexes.Add(PoseIdx);
+					}
+				}
+				
+				for (int32 Index = 0; Index < SamplesNum; ++Index)
+				{
+					const int32 IndexAssetPoseIdx = Index + IndexAsset.GetFirstPoseIdx();
+					if (AllEventEventDataPoseIndexes.Find(IndexAssetPoseIdx))
+					{
+						DrawParams.DrawPoint(PreviewActor.Trajectory.Samples[Index].Position, FColor::Blue, 8.f);
 					}
 				}
 			}
@@ -581,7 +606,7 @@ void FDatabaseViewModel::Tick(float DeltaSeconds)
 			bool bShouldDrawQueryVector = ShouldDrawQueryVector();
 			for (TArray<FDatabasePreviewActor>& PreviewActorGroup : PreviewActors)
 			{
-				bShouldDrawQueryVector &= !FDatabasePreviewActor::DrawPreviewActors(PreviewActorGroup, Database, bDisplayRootMotionSpeed, bDisplayBlockTransition, bShouldDrawQueryVector ? GetQueryVector() : TConstArrayView<float>());
+				bShouldDrawQueryVector &= !FDatabasePreviewActor::DrawPreviewActors(PreviewActorGroup, Database, bDisplayRootMotionSpeed, bDisplayBlockTransition, bDisplayEventData, bShouldDrawQueryVector ? GetQueryVector() : TConstArrayView<float>());
 			}
 		}
 	}

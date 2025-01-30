@@ -28,6 +28,8 @@ namespace UE::PoseSearch
 		TSharedPtr<FUICommandInfo> ShowQuantizeAnimationToPoseData;
 		TSharedPtr<FUICommandInfo> ShowBones;
 		TSharedPtr<FUICommandInfo> ShowDisplayBlockTransition;
+		// Experimental, this feature might be removed without warning, not for production use
+		TSharedPtr<FUICommandInfo> ShowDisplayEventData;
 	};
 }
 

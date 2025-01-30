@@ -136,11 +136,11 @@ bool FAnimationAssetSamplers::IsLoopable() const
 	return true;
 }
 
-void FAnimationAssetSamplers::ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const
+void FAnimationAssetSamplers::ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const
 {
 	for (const FAnimationAssetSampler* Sampler : AnimationAssetSamplers)
 	{
-		Sampler->ExtractPoseSearchNotifyStates(Time, ProcessPoseSearchBase);
+		Sampler->ExtractAnimNotifyStates(Time, PreAllocatedNotifyContext, ProcessAnimNotifyState);
 	}
 }
 
@@ -241,23 +241,26 @@ void FAssetIndexer::Process(int32 AssetIdx)
 
 	// Generate pose metadata
 	const float PlayLength = GetPlayLength();
+	FAnimNotifyContext PreAllocatedNotifyContext;
+
+	// @todo: optimize this code, by extracting ALL the notify states, and then perform time overlap with the poses
 	for (int32 SampleIdx = GetBeginSampleIdx(); SampleIdx != GetEndSampleIdx(); ++SampleIdx)
 	{
 		const float SampleTime = FMath::Min(CalculateSampleTime(SampleIdx), PlayLength);
 		float CostAddend = SamplingContext.BaseCostBias;
 		bool bBlockTransition = false;
 
-		AssetSamplers.ExtractPoseSearchNotifyStates(SampleTime, [&bBlockTransition, &CostAddend](const UAnimNotifyState_PoseSearchBase* PoseSearchBase)
+		AssetSamplers.ExtractAnimNotifyStates(SampleTime, PreAllocatedNotifyContext, [&bBlockTransition, &CostAddend](const UAnimNotifyState* AnimNotifyState)
 			{
-				if (PoseSearchBase->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchBlockTransition>())
+				if (AnimNotifyState->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchBlockTransition>())
 				{
 					bBlockTransition = true;
 				}
-				else if (PoseSearchBase->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchModifyCost>())
+				else if (AnimNotifyState->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchModifyCost>())
 				{
-					const UAnimNotifyState_PoseSearchModifyCost* ModifyCostNotify = Cast<const UAnimNotifyState_PoseSearchModifyCost>(PoseSearchBase);
-					check(ModifyCostNotify);
-					CostAddend = ModifyCostNotify->CostAddend;
+					const UAnimNotifyState_PoseSearchModifyCost* ModifyCostNotifyState = Cast<const UAnimNotifyState_PoseSearchModifyCost>(AnimNotifyState);
+					check(ModifyCostNotifyState);
+					CostAddend = ModifyCostNotifyState->CostAddend;
 				}
 				return true;
 			});
@@ -273,6 +276,25 @@ void FAssetIndexer::Process(int32 AssetIdx)
 		check(ValueOffset >= 0 && AssetIdx >= 0);
 		PoseMetadata[VectorIdx] = FPoseMetadata(ValueOffset, AssetIdx, bBlockTransition, CostAddend);
 	}
+
+	
+	AssetSamplers.ProcessAllAnimNotifyEvents([this](const TConstArrayView<FAnimNotifyEvent> AnimNotifyEvents)
+		{
+			for (const FAnimNotifyEvent& AnimNotifyEvent : AnimNotifyEvents)
+			{
+				if (AnimNotifyEvent.Notify && AnimNotifyEvent.Notify->GetClass()->IsChildOf<UAnimNotify_PoseSearchEvent>())
+				{
+					const UAnimNotify_PoseSearchEvent* EventNotify = Cast<const UAnimNotify_PoseSearchEvent>(AnimNotifyEvent.Notify);
+					check(EventNotify);
+					if (EventNotify->EventTag.IsValid())
+					{
+						const int32 PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(AnimNotifyEvent.GetTime(), Schema.SampleRate);
+						EventDataCollector.Emplace(EventNotify->EventTag, PoseIdx);
+					}
+				}
+			}
+			return true;
+		});
 
 	// Generate pose features data
 	if (Schema.SchemaCardinality > 0)

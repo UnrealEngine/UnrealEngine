@@ -314,6 +314,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
 	WantedPlayRate = 1.f;
 	PoseIndicesHistory.Reset();
+	CurrentEventToSearch.Reset();
 }
 
 void FMotionMatchingState::AdjustAssetTime(float AssetTime)
@@ -631,7 +632,8 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	EPoseSearchInterruptMode InterruptMode,
 	bool bShouldUseCachedChannelData,
 	bool bDebugDrawQuery,
-	bool bDebugDrawCurResult)
+	bool bDebugDrawCurResult,
+	const FPoseSearchEvent& EventToSearch)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_Update);
 
@@ -660,7 +662,20 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		InOutMotionMatchingState.CurrentSearchResult.Reset();
 	}
 
-	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, InOutMotionMatchingState.CurrentSearchResult, PoseJumpThresholdTime);
+	if (EventToSearch.IsValid())
+	{
+		InOutMotionMatchingState.CurrentEventToSearch = EventToSearch;
+	}
+	else
+	{
+		InOutMotionMatchingState.CurrentEventToSearch.TimeToEvent -= DeltaTime;
+	}
+	if (InOutMotionMatchingState.CurrentEventToSearch.TimeToEvent < 0.f)
+	{
+		InOutMotionMatchingState.CurrentEventToSearch.Reset();
+	}
+
+	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, InOutMotionMatchingState.CurrentSearchResult, PoseJumpThresholdTime, InOutMotionMatchingState.CurrentEventToSearch);
 	SearchContext.AddRole(GetCommonDefaultRole(Databases), AnimContext, PoseHistory);
 
 	const bool bCanAdvance = InOutMotionMatchingState.CurrentSearchResult.CanAdvance(DeltaTime);
@@ -1065,7 +1080,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 
 	FReconstructedPreviousSearchBestResultMap ReconstructedPreviousSearchBestResultMap;
 	FSearchResult ReconstructedPreviousSearchResult;
-	FSearchContext SearchContext(FutureIntervalTime, nullptr, ReconstructedPreviousSearchResult);
+	FSearchContext SearchContext(FutureIntervalTime, nullptr, ReconstructedPreviousSearchResult, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
 
 	for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
 	{

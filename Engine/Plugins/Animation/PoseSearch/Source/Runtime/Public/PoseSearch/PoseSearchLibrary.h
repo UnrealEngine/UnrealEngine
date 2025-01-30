@@ -6,6 +6,7 @@
 #include "Animation/AnimNodeReference.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "PoseSearch/PoseSearchDefines.h"
+#include "PoseSearch/PoseSearchEvent.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchResult.h"
 #include "PoseSearch/PoseSearchRole.h"
@@ -75,6 +76,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bJumpedToPose = false;
 
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	FPoseSearchEvent CurrentEventToSearch;
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
@@ -82,7 +86,6 @@ struct POSESEARCH_API FPoseSearchFutureProperties
 {
 	GENERATED_BODY()
 
-public:
 	// Animation to play (it'll start at AnimationTime seconds)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	TObjectPtr<const UObject> Animation;
@@ -101,7 +104,6 @@ struct POSESEARCH_API FPoseSearchContinuingProperties
 {
 	GENERATED_BODY()
 
-public:
 	// Currently playing animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	TObjectPtr<const UObject> PlayingAsset = nullptr;
@@ -186,7 +188,8 @@ public:
 		EPoseSearchInterruptMode InterruptMode,
 		bool bShouldUseCachedChannelData,
 		bool bDebugDrawQuery = false,
-		bool bDebugDrawCurResult = false);
+		bool bDebugDrawCurResult = false,
+		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
 
 	UE_DEPRECATED(5.6, "Use other UpdateMotionMatchingState signatures instead")
 	static void UpdateMotionMatchingState(

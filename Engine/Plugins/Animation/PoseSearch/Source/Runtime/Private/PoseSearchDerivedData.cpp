@@ -1124,6 +1124,15 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 		return false;
 	}
 
+	// Joining EventData
+	FEventDataCollector EventDataCollector;
+	for (int32 AssetIdx = 0; AssetIdx != SearchIndexBase.Assets.Num(); ++AssetIdx)
+	{
+		EventDataCollector.MergeWith(Indexers[AssetIdx].GetEventDataCollector());
+	}
+	// sorting EventData to make it deterministic across multiple indexing
+	SearchIndexBase.EventData.Initialize(EventDataCollector);
+
 	// Joining Metadata.Flags into OverallFlags
 	SearchIndexBase.bAnyBlockTransition = false;
 	for (const FPoseMetadata& Metadata : SearchIndexBase.PoseMetadata)
