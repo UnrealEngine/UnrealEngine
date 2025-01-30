@@ -184,4 +184,14 @@ SAccessibilityScope GetAccessibilityScope(const CDefinition& Definition)
     return GetAccessibilityScope(Definition, SAccessLevel::EKind::Public);
 }
 
+SAccessibilityScope GetConstructorAccessibilityScope(const CClassDefinition& Class)
+{
+    return GetAccessibilityScope(Class, Class.DerivedConstructorAccessLevel());
+}
+
+SAccessibilityScope GetConstructorAccessibilityScope(const CInterface& Interface)
+{
+    return GetAccessibilityScope(Interface, Interface.DerivedConstructorAccessLevel());
+}
+
 } // namespace uLang

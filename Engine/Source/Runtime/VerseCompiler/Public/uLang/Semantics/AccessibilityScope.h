@@ -8,7 +8,9 @@
 
 namespace uLang
 {
+class CClassDefinition;
 class CDefinition;
+class CInterface;
 class CScope;
 class CTypeBase;
 struct SAccessLevel;
@@ -58,5 +60,8 @@ private:
 
 VERSECOMPILER_API SAccessibilityScope GetAccessibilityScope(const CDefinition& Definition, const SAccessLevel& InitialAccessLevel);
 VERSECOMPILER_API SAccessibilityScope GetAccessibilityScope(const CDefinition& Definition);
+
+VERSECOMPILER_API SAccessibilityScope GetConstructorAccessibilityScope(const CClassDefinition& Class);
+VERSECOMPILER_API SAccessibilityScope GetConstructorAccessibilityScope(const CInterface& Interface);
 
 } // namespace uLang

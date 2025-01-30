@@ -2034,9 +2034,9 @@ public:
         {
             // The class's constructor must be at least as accessible as the compatibility constraint
             // class's constructor.
-            const SAccessibilityScope AccessibilityScope = GetAccessibilityScope(Class, Class.DerivedConstructorAccessLevel());
+            const SAccessibilityScope AccessibilityScope = GetConstructorAccessibilityScope(Class);
             const SAccessibilityScope CompatConstraintAccessibilityScope = RemapAccessibilityFromCompatConstraintRoot(
-                GetAccessibilityScope(CompatConstraintClass, CompatConstraintClass.DerivedConstructorAccessLevel()));
+                GetConstructorAccessibilityScope(CompatConstraintClass));
             if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope))
             {
                 AppendGlitch(
@@ -2344,7 +2344,7 @@ public:
         */
 
         // The interface's constructor must be at least as accessible as the compatibility constraint interface's constructor.
-        const SAccessibilityScope AccessibilityScope = GetAccessibilityScope(Interface, Interface.DerivedConstructorAccessLevel());
+        const SAccessibilityScope AccessibilityScope = GetConstructorAccessibilityScope(Interface);
         const SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(
             CompatConstraintInterface,
             CompatConstraintInterface.DerivedConstructorAccessLevel());
@@ -10069,9 +10069,7 @@ private:
                     StringBuilder.Append(Conjunction);
                 }
             }
-            StringBuilder.AppendFormat("%s.%s",
-                ResolvedDefn._Definition->_EnclosingScope.GetScopePath().AsCString(),
-                ResolvedDefn._Definition->AsNameCString());
+            StringBuilder.Append(GetQualifiedNameString(*ResolvedDefn._Definition));
         }
         return StringBuilder.MoveToString();
     }
@@ -16893,7 +16891,7 @@ private:
                     // validate that the data member isn't less accessible than the constructor,
                     // otherwise there can exist code that has access to the constructor but
                     // can't see all of the necessary data members to provide them a value
-                    SAccessibilityScope ClassAccessibilityScope = GetAccessibilityScope(*ClassDefinition, ClassDefinition->DerivedConstructorAccessLevel());
+                    SAccessibilityScope ClassAccessibilityScope = GetConstructorAccessibilityScope(*ClassDefinition);
                     SAccessibilityScope DataMemberAccessibilityScope = GetAccessibilityScope(DataDefinition);
 
                     if (ClassAccessibilityScope.IsMoreAccessibleThan(DataMemberAccessibilityScope)
