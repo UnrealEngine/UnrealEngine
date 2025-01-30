@@ -14,7 +14,7 @@
 
 namespace UE::Mass::StateTree
 {
-	bool bDynamicSTProcessorsEnabled = false;
+	bool bDynamicSTProcessorsEnabled = true;
 	FAutoConsoleVariableRef CVarDynamicSTEnabled(TEXT("ai.mass.DynamicSTProcessorsEnabled"), bDynamicSTProcessorsEnabled
 		, TEXT("Whether Dynamic ST processors will be created per distinct ST requirements. Can only be set via code or ini.")
 		, ECVF_ReadOnly);
