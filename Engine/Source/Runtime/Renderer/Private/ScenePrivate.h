@@ -1412,17 +1412,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		HZBOcclusionTests.InitRHI(RHICmdList);
 	}
 
-	virtual void ReleaseRHI() override
-	{
-		HZBOcclusionTests.ReleaseRHI();
-		EyeAdaptationManager.SafeRelease(); 
-		SubstrateViewDebugData.SafeRelease();
-		OcclusionFeedback.ReleaseResource();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bValidEyeAdaptationTexture = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		bValidEyeAdaptationBuffer = false;
-	}
+	virtual void ReleaseRHI() override;
 
 	// FSceneViewStateInterface
 	RENDERER_API virtual void Destroy() override;

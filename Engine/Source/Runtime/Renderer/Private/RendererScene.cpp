@@ -382,6 +382,23 @@ FSceneViewState::~FSceneViewState()
 	}
 }
 
+void FSceneViewState::ReleaseRHI()
+{
+	// FSceneViewState contains multiple sub-components that have GPU readback buffers which can have in-flight async copy
+	// passes registered with RDG (e.g. AddEnqueueCopyPass), so we need to sync the execution tasks prior to releasing those buffers.
+	FRDGBuilder::WaitForAsyncExecuteTask();
+
+	HZBOcclusionTests.ReleaseRHI();
+	EyeAdaptationManager.SafeRelease(); 
+	SubstrateViewDebugData.SafeRelease();
+	OcclusionFeedback.ReleaseResource();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bValidEyeAdaptationTexture = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bValidEyeAdaptationBuffer = false;
+}
+
+
 inline FScene::FPrimitiveSceneProxyType::FPrimitiveSceneProxyType(const FPrimitiveSceneProxy *PrimitiveSceneProxy) 
 	: ProxyTypeHash(PrimitiveSceneProxy->GetTypeHash())
 	, bIsAlwaysVisible(PrimitiveSceneProxy->IsAlwaysVisible())
