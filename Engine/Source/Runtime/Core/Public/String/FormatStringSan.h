@@ -279,7 +279,7 @@ namespace UE::Core::Private
 				case (CharType)'%':
 					return TCheckFormatString<Arg, Args...>::Check(false, CurArgPos, Fmt + 1);
 				case (CharType)'c':
-					if constexpr (!(std::is_integral_v<Arg> && sizeof(Arg) <= sizeof(void*)))
+					if constexpr (!(std::is_integral_v<Arg> && sizeof(Arg) <= sizeof(int)))
 					{
 						return {EFormatStringSanStatus::CNeedsTCHARArg, CurArgPos};
 					}
