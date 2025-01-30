@@ -1943,9 +1943,9 @@ class FInterpreter
 		for (uint32 Index = 0; Index < NumArchetypeEntries; ++Index)
 		{
 			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
-			if (VPropertyType* FieldType = Entry.Type.Get())
+			if (VValue FieldType = Entry.Type.Follow(); !FieldType.IsUninitialized())
 			{
-				FOpResult Result = RequireTypeConcrete(*FieldType, ClassesVisited);
+				FOpResult Result = RequireTypeConcrete(FieldType, ClassesVisited);
 				if (!Result.IsReturn())
 				{
 					return Result;
@@ -1956,49 +1956,60 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
-	static FOpResult RequireTypeConcrete(VPropertyType& Type, TArray<VClass*>& ClassesVisited)
+	static FOpResult RequireTypeConcrete(VValue Type, TArray<VClass*>& ClassesVisited)
 	{
-		if (VClassPropertyType* ClassType = Type.DynamicCast<VClassPropertyType>())
+		REQUIRE_CONCRETE(Type);
+		if (VTypeType* TypeType = Type.DynamicCast<VTypeType>())
 		{
-			VValue ClassValue = ClassType->ClassValue.Get().Follow();
-			REQUIRE_CONCRETE(ClassValue);
-
-			VClass& Class = ClassValue.StaticCast<VClass>();
-			if (!ClassesVisited.Contains(&Class))
+			return RequireTypeConcrete(TypeType->PositiveType.Follow(), ClassesVisited);
+		}
+		else if (VClass* ClassType = Type.DynamicCast<VClass>())
+		{
+			if (!ClassesVisited.Contains(ClassType))
 			{
-				return RequireClassConcrete(ClassValue.StaticCast<VClass>(), ClassesVisited);
+				return RequireClassConcrete(*ClassType, ClassesVisited);
 			}
 		}
-		else if (VEnumerationPropertyType* EnumType = Type.DynamicCast<VEnumerationPropertyType>())
+		else if (VArrayType* ArrayType = Type.DynamicCast<VArrayType>())
 		{
-			REQUIRE_CONCRETE(EnumType->EnumerationValue.Get().Follow());
+			return RequireTypeConcrete(ArrayType->ElementType.Follow(), ClassesVisited);
 		}
-		else if (VTuplePropertyType* TupleType = Type.DynamicCast<VTuplePropertyType>())
+		else if (VGeneratorType* GeneratorType = Type.DynamicCast<VGeneratorType>())
 		{
-			VTupleType* Tuple = TupleType->GetType();
+			return RequireTypeConcrete(GeneratorType->ElementType.Follow(), ClassesVisited);
+		}
+		else if (VMapType* MapType = Type.DynamicCast<VMapType>())
+		{
+			FOpResult KeyResult = RequireTypeConcrete(MapType->KeyType.Follow(), ClassesVisited);
+			if (!KeyResult.IsReturn())
+			{
+				return KeyResult;
+			}
+			FOpResult ValueResult = RequireTypeConcrete(MapType->ValueType.Follow(), ClassesVisited);
+			if (!ValueResult.IsReturn())
+			{
+				return ValueResult;
+			}
+		}
+		else if (VPointerType* PointerType = Type.DynamicCast<VPointerType>())
+		{
+			return RequireTypeConcrete(PointerType->ValueType.Follow(), ClassesVisited);
+		}
+		else if (VOptionType* OptionType = Type.DynamicCast<VOptionType>())
+		{
+			return RequireTypeConcrete(OptionType->ValueType.Follow(), ClassesVisited);
+		}
+		else if (VTupleType* Tuple = Type.DynamicCast<VTupleType>())
+		{
 			for (uint32 Index = 0; Index < Tuple->NumElements; Index++)
 			{
-				FOpResult Result = RequireTypeConcrete(*Tuple->GetElementTypes()[Index], ClassesVisited);
+				FOpResult Result = RequireTypeConcrete(Tuple->GetElementTypes()[Index].Follow(), ClassesVisited);
 				if (!Result.IsReturn())
 				{
 					return Result;
 				}
 			}
 		}
-		else if (VMapPropertyType* MapType = Type.DynamicCast<VMapPropertyType>())
-		{
-			FOpResult KeyResult = RequireTypeConcrete(*MapType->Key, ClassesVisited);
-			if (!KeyResult.IsReturn())
-			{
-				return KeyResult;
-			}
-			return RequireTypeConcrete(*MapType->Inner, ClassesVisited);
-		}
-		else if (VWrappedPropertyType* WrappedType = Type.DynamicCast<VWrappedPropertyType>())
-		{
-			return RequireTypeConcrete(*WrappedType->Inner, ClassesVisited);
-		}
-
 		return {FOpResult::Return};
 	}
 

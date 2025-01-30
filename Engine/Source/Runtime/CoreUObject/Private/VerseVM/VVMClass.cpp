@@ -26,7 +26,6 @@
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMProcedure.h"
-#include "VerseVM/VVMTypeCreator.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerse.h"
@@ -277,14 +276,14 @@ VClass::VClass(
 
 		if (bIsUHTVerseClass)
 		{
-			auto CreateProperty = [this, InImportStruct](const VArchetype::VEntry& Entry, int32) {
+			auto CreateProperty = [this, InImportStruct](VArchetype::VEntry& Entry, int32) {
 				FString PropName = Entry.Name.Get()->AsString();
 				FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
 				FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
 				check(FieldProperty); // should have been verified at script compile time
 				return FieldProperty;
 			};
-			auto CreateFunction = [](const VArchetype::VEntry&) {
+			auto CreateFunction = [](VArchetype::VEntry&) {
 				return nullptr;
 			};
 			CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
@@ -347,7 +346,7 @@ void VClass::WalkArchetypeFields(
 	VArchetype& InArchetype,
 	int32 BaseIndex,
 	bool bConstructBases,
-	TFunction<void(const VArchetype::VEntry&, int32)> FieldCallbackProc)
+	TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc)
 {
 	/*
 	  This function walks the entries of the given archetype recursively and helps to figure out the final shape for the
@@ -422,7 +421,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(InArchetype.NumEntries);
 	WalkArchetypeFields(Context, InArchetype, 0, /*bConstructBases*/ true,
-		[&ShapeFields, &ObjectFields, &Context](const VArchetype::VEntry& Entry, int32) {
+		[&ShapeFields, &ObjectFields, &Context](VArchetype::VEntry& Entry, int32) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
 			{
@@ -492,8 +491,8 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 
 void VClass::CreateShapeForUStruct(
 	Verse::FAllocationContext Context,
-	TFunction<FProperty*(const VArchetype::VEntry&, int32)>&& CreateProperty,
-	TFunction<UFunction*(const VArchetype::VEntry&)>&& CreateFunction)
+	TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
+	TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction)
 {
 	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
 
@@ -510,7 +509,7 @@ void VClass::CreateShapeForUStruct(
 	ShapeFields.Reserve(Archetype->NumEntries);
 
 	WalkArchetypeFields(Context, *Archetype.Get(), 0, /*bConstructBases*/ true,
-		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](const VArchetype::VEntry& Entry, int32 Index) {
+		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
 			// UObjects store data fields as properties in the object, and methods in the function map.
 			if (!Entry.IsConstant() || !Entry.IsMethod())
 			{
@@ -526,9 +525,11 @@ void VClass::CreateShapeForUStruct(
 				}
 				else
 				{
+					VValue FieldType = Entry.Type.Follow();
+					V_DIE_UNLESS(!FieldType.IsUninitialized() && !FieldType.IsPlaceholder());
 					FProperty* FieldProperty = CreateProperty(Entry, Index);
-					ensure(FieldProperty != nullptr);
-					if (Entry.Type->PropertyType == Verse::EPropertyType::Pointer)
+					V_DIE_UNLESS(FieldProperty != nullptr);
+					if (FieldType.IsCellOfType<VPointerType>())
 					{
 						ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::PropertyVar(FieldProperty));
 					}
@@ -783,7 +784,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
 		auto ChildrenScope = MutableView(UeClassOrStruct->Children);
 		UField::FLinkedListBuilder ChildrenBuilder(ToRawPtr(ChildrenScope));
-		auto CreateProperty = [this, Context, Environment, UeClassOrStruct, &AttributeElements, &PropertyListBuilder](const VArchetype::VEntry& Entry, int32 Index) {
+		auto CreateProperty = [this, Context, Environment, UeClassOrStruct, &AttributeElements, &PropertyListBuilder](VArchetype::VEntry& Entry, int32 Index) {
 			// Create the property
 			bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
 			FProperty* FieldProperty = Environment->CreateProperty(
@@ -791,8 +792,9 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				Package.Get(),
 				UeClassOrStruct,
 				Entry.Name.Get()->AsStringView(),
-				Entry.Type.Get(),
-				Entry.IsNative() || bHasAttributes);
+				&Entry.Type.Follow().StaticCast<VType>(),
+				Entry.IsNative() || bHasAttributes,
+				Entry.IsInstanced());
 
 			// If needed update the property flags prior to finalizing the UClass
 			if (!Entry.HasDefaultValueExpression())
@@ -808,7 +810,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 			return FieldProperty;
 		};
-		auto CreateFunction = [this, Context, UeClass, &ChildrenBuilder](const VArchetype::VEntry& Entry) {
+		auto CreateFunction = [this, Context, UeClass, &ChildrenBuilder](VArchetype::VEntry& Entry) {
 			UFunction* Function = MaybeCreateUFunctionForCallee(Context, Entry.Value.Get());
 			if (Function != nullptr)
 			{

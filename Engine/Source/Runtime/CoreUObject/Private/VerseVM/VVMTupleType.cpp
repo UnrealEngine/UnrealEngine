@@ -26,7 +26,7 @@ void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
 }
 
-UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope)
+UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
@@ -52,7 +52,11 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 	FField::FLinkedListBuilder PropertyListBuilder(&UeStruct->ChildProperties);
 	for (uint32 Index = 0; Index < NumElements; ++Index)
 	{
-		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), GetElementTypes()[Index].Get(), true);
+		VValue TypeValue = GetElementTypes()[Index].Follow();
+		V_DIE_IF(TypeValue.IsPlaceholder());
+
+		VType& ElementType = TypeValue.StaticCast<VType>();
+		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), &ElementType, true, bIsInstanced);
 		PropertyListBuilder.AppendNoTerminate(*FieldProperty);
 	}
 

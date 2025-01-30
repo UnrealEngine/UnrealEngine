@@ -5,9 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/StringFwd.h"
-#include "VVMGlobalTrivialEmergentTypePtr.h"
-#include "VerseVM/Inline/VVMIntInline.h"
-#include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMType.h"
 #include "VerseVM/VVMWriteBarrier.h"
@@ -17,14 +15,14 @@ namespace Verse
 enum class EValueStringFormat;
 
 // An int type with constraints. A uninitialized min/max means no constraint.
-struct VConstrainedInt : VType
+struct VIntType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VConstrainedInt* New(FAllocationContext Context, VInt InMin, VInt InMax)
+	static VIntType& New(FAllocationContext Context, VInt InMin, VInt InMax)
 	{
-		return new (Context.AllocateFastCell(sizeof(VConstrainedInt))) VConstrainedInt(Context, InMin, InMax);
+		return *new (Context.AllocateFastCell(sizeof(VIntType))) VIntType(Context, InMin, InMax);
 	}
 
 	const VInt GetMin() const
@@ -39,10 +37,10 @@ struct VConstrainedInt : VType
 
 	bool SubsumesImpl(FAllocationContext Context, VValue);
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
-	explicit VConstrainedInt(FAllocationContext& Context, VInt InMin, VInt InMax)
+	explicit VIntType(FAllocationContext& Context, VInt InMin, VInt InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Min(Context, InMin)
 		, Max(Context, InMax)

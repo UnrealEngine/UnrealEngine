@@ -23,31 +23,30 @@ struct VTupleType : VType
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	VUniqueString& GetUEMangledName() const { return *UEMangledName.Get(); }
-	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope);
+	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced);
 
-	static VTupleType& New(FAllocationContext Context, VUniqueString& UEMangledName, TArrayView<VPropertyType*> ElementTypes)
+	static VTupleType& New(FAllocationContext Context, VUniqueString& UEMangledName, TArrayView<VValue> ElementTypes)
 	{
-		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VTupleType) + ElementTypes.Num() * sizeof(TWriteBarrier<VPropertyType>))) VTupleType(Context, UEMangledName, ElementTypes);
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VTupleType) + ElementTypes.Num() * sizeof(TWriteBarrier<VValue>))) VTupleType(Context, UEMangledName, ElementTypes);
 	}
 
 	uint32 NumElements;
-	TWriteBarrier<VPropertyType>* GetElementTypes() { return (TWriteBarrier<VPropertyType>*)((char*)this + sizeof(*this)); }
-	const TWriteBarrier<VPropertyType>* GetElementTypes() const { return (TWriteBarrier<VPropertyType>*)((const char*)this + sizeof(*this)); }
+	TWriteBarrier<VValue>* GetElementTypes() { return (TWriteBarrier<VValue>*)((char*)this + sizeof(*this)); }
 
 private:
-	VTupleType(FAllocationContext Context, VUniqueString& InUEMangledName, TArrayView<VPropertyType*> ElementTypes)
+	VTupleType(FAllocationContext Context, VUniqueString& InUEMangledName, TArrayView<VValue> ElementTypes)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumElements(ElementTypes.Num())
 		, UEMangledName(Context, InUEMangledName)
 	{
-		TWriteBarrier<VPropertyType>* ElementStorage = GetElementTypes();
+		TWriteBarrier<VValue>* ElementStorage = GetElementTypes();
 		for (uint32 Index = 0; Index < NumElements; ++Index)
 		{
-			new (&ElementStorage[Index]) TWriteBarrier<VPropertyType>(Context, ElementTypes[Index]);
+			new (&ElementStorage[Index]) TWriteBarrier<VValue>(Context, ElementTypes[Index]);
 		}
 	}
 
-	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, VPackage* Scope);
+	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced);
 
 	TWriteBarrier<VUniqueString> UEMangledName;
 
@@ -61,14 +60,14 @@ private:
 	TMap<TWriteBarrier<VPackage>, TWriteBarrier<VValue>, FDefaultSetAllocator, FUStructMapKeyFuncs> AssociatedUStructs;
 };
 
-inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope)
+inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced)
 {
 	if (TWriteBarrier<VValue>* Entry = AssociatedUStructs.Find({Context, Scope}))
 	{
 		return CastChecked<UVerseStruct>(Entry->Get().AsUObject());
 	}
 
-	return CreateUStruct(Context, Scope);
+	return CreateUStruct(Context, Scope, bIsInstanced);
 }
 
 } // namespace Verse

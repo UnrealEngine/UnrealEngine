@@ -37,7 +37,7 @@ public:
 	COREUOBJECT_API static VEmergentType* GetOrCreate(FAllocationContext Context, VShape* InShape, VType* Type, VCppClassInfo* CppClassInfo);
 
 	COREUOBJECT_API static TGlobalHeapPtr<VEmergentType> EmergentTypeForEmergentType;
-	COREUOBJECT_API static TGlobalHeapPtr<VEmergentType> EmergentTypeForType;
+	COREUOBJECT_API static TGlobalHeapPtr<VEmergentType> EmergentTypeForTrivialType;
 };
 }; // namespace Verse
 

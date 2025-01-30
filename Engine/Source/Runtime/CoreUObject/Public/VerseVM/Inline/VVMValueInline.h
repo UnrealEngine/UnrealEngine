@@ -71,7 +71,7 @@ inline uint32 VValue::AsUint32() const
 
 inline VValue VValue::FromBool(bool Bool)
 {
-	return Bool ? VValue(*GlobalTruePtr.Get()) : VValue(*GlobalFalsePtr.Get());
+	return Bool ? VValue(GlobalTrue()) : VValue(GlobalFalse());
 }
 
 FORCEINLINE VValue VValue::Follow() const

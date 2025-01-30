@@ -7,26 +7,25 @@
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMType.h"
-#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
 
 // An float type with constraints.
-struct VConstrainedFloat : VType
+struct VFloatType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VConstrainedFloat* New(FAllocationContext Context, VFloat InMin, VFloat InMax)
+	static VFloatType& New(FAllocationContext Context, VFloat InMin, VFloat InMax)
 	{
-		return new (Context.AllocateFastCell(sizeof(VConstrainedFloat))) VConstrainedFloat(Context, InMin, InMax);
+		return *new (Context.AllocateFastCell(sizeof(VFloatType))) VFloatType(Context, InMin, InMax);
 	}
 	static bool Equals(const VType& Type, VFloat Min, VFloat Max)
 	{
-		if (Type.IsA<VConstrainedFloat>())
+		if (Type.IsA<VFloatType>())
 		{
-			const VConstrainedFloat& Other = Type.StaticCast<VConstrainedFloat>();
+			const VFloatType& Other = Type.StaticCast<VFloatType>();
 			return Min == Other.GetMin() && Max == Other.GetMax();
 		}
 		return false;
@@ -44,10 +43,10 @@ struct VConstrainedFloat : VType
 
 	bool SubsumesImpl(FAllocationContext Context, VValue);
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
-	explicit VConstrainedFloat(FAllocationContext& Context, VFloat InMin, VFloat InMax)
+	explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Min(InMin)
 		, Max(InMax)

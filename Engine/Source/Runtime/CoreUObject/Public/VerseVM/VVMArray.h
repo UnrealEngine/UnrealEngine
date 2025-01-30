@@ -8,49 +8,12 @@
 #include "VVMEmergentTypeCreator.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMType.h"
-#include "VVMTypeCreator.h"
 #include "VVMUniqueCreator.h"
 
 namespace Verse
 {
 
 struct VInt;
-
-// Array, fix number of elements, each with its own type
-// No type information for the parts here.
-struct VTypeArray : VType
-{
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
-	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
-
-	uint32 Size;
-
-	static VTypeArray* New(FAllocationContext Context, uint32 S)
-	{
-		return new (Context.AllocateFastCell(sizeof(VTypeArray))) VTypeArray(Context, S);
-	}
-	static bool Equals(const VType& Type, uint32 S)
-	{
-		if (Type.IsA<VTypeArray>())
-		{
-			const VTypeArray& Other = Type.StaticCast<VTypeArray>();
-			return Other.Size == S;
-		}
-		return false;
-	}
-
-	uint32 Num() const
-	{
-		return Size;
-	}
-
-private:
-	explicit VTypeArray(FAllocationContext& Context, uint32 S)
-		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Size(S)
-	{
-	}
-};
 
 struct VArray : VArrayBase
 {
@@ -77,8 +40,7 @@ struct VArray : VArrayBase
 
 	static VArray& New(FAllocationContext Context, FUtf8StringView String)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VArray))) VArray(Context, String,
-			VEmergentTypeCreator::GetOrCreate(Context, VTypeCreator::GetOrCreate<VTypeArray>(Context, String.Len()), &StaticCppClassInfo));
+		return *new (Context.AllocateFastCell(sizeof(VArray))) VArray(Context, String, &GlobalTrivialEmergentType.Get(Context));
 	}
 
 	static void SerializeLayout(FAllocationContext Context, VArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VArray>(Context, This, Visitor); }

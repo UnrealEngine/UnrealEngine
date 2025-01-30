@@ -7,12 +7,12 @@
 #include "VVMCell.h"
 #include "VVMEmergentTypeCreator.h"
 #include "VVMGlobalHeapPtr.h"
-#include "VVMType.h"
 #include <new>
 
 namespace Verse
 {
 struct VShape;
+struct VType;
 
 struct VEmergentType final : VCell
 {

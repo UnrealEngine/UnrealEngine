@@ -1,23 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-#include "VerseVM/VVMConstrainedInt.h"
+#include "VerseVM/VVMIntType.h"
+#include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMIntInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMAbstractVisitor.h"
+#include "VerseVM/VVMMarkStackVisitor.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
-DEFINE_DERIVED_VCPPCLASSINFO(VConstrainedInt);
-TGlobalTrivialEmergentTypePtr<&VConstrainedInt::StaticCppClassInfo> VConstrainedInt::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VIntType);
+TGlobalTrivialEmergentTypePtr<&VIntType::StaticCppClassInfo> VIntType::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
-void VConstrainedInt::VisitReferencesImpl(TVisitor& Visitor)
+void VIntType::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Min, TEXT("Min"));
 	Visitor.Visit(Max, TEXT("Max"));
 }
 
-bool VConstrainedInt::SubsumesImpl(FAllocationContext Context, VValue Value)
+bool VIntType::SubsumesImpl(FAllocationContext Context, VValue Value)
 {
 	auto SubsumesInt = [&](VInt Int) -> bool {
 		return (GetMin().IsUninitialized() || VInt::Lte(Context, GetMin(), Int))
@@ -40,7 +46,7 @@ bool VConstrainedInt::SubsumesImpl(FAllocationContext Context, VValue Value)
 	return false;
 }
 
-void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VIntType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	if (GetMin().IsUninitialized() && GetMax().IsUninitialized())

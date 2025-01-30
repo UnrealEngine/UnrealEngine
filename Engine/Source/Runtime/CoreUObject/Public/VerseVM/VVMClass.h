@@ -11,7 +11,6 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMProcedure.h"
-#include "VerseVM/VVMPropertyType.h"
 #include "VerseVM/VVMShape.h"
 
 class UObject;
@@ -47,7 +46,9 @@ enum class EArchetypeEntryFlags : uint8
 	/// If the entry in the archetype represents a native field.
 	Native = 1 << 0,
 	/// If the entry in the archetype will be default-initialized by an expression.
-	HasDefaultValueExpression = 1 << 1
+	HasDefaultValueExpression = 1 << 1,
+	/// If the field's FProperty should have the CPF_InstancedReference flag.
+	IsInstanced = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
@@ -59,14 +60,14 @@ struct VArchetype : VCell
 
 	struct VEntry
 	{
-		static VEntry Constant(FAllocationContext Context, const FUtf8StringView InField, const bool bInNative, VPropertyType* InPropertyType, VValue InValue);
-		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InPropertyType, VValue InValue);
-		static VEntry Field(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InType = nullptr);
-		static VEntry FieldWithDefaultValueExpression(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InType = nullptr);
+		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue);
+		static VEntry Field(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType);
+		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType);
 
-		COREUOBJECT_API bool IsConstant() const;
-		COREUOBJECT_API bool IsNative() const;
-		COREUOBJECT_API bool HasDefaultValueExpression() const;
+		bool IsConstant() const;
+		bool IsNative() const;
+		bool HasDefaultValueExpression() const;
+		bool IsInstanced() const;
 
 		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`).
 		COREUOBJECT_API bool IsMethod() const;
@@ -74,8 +75,7 @@ struct VArchetype : VCell
 		TWriteBarrier<VUniqueString> Name;
 
 		/// For data members, the declared type.
-		/// TODO: Can we just use VType for this?
-		TWriteBarrier<VPropertyType> Type;
+		TWriteBarrier<VValue> Type;
 
 		/*
 		  `Value` should be one of the following:
@@ -86,6 +86,7 @@ struct VArchetype : VCell
 			for methods, since they will bind `Self` lazily).
 		 */
 		TWriteBarrier<VValue> Value;
+
 		EArchetypeEntryFlags Flags;
 	};
 
@@ -115,7 +116,7 @@ struct VArchetype : VCell
 
 	static VArchetype& New(FAllocationContext Context, const TArray<VEntry>& InEntries);
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
@@ -240,7 +241,7 @@ private:
 		VArchetype& InArchetype,
 		int32 BaseIndex,
 		bool bConstructBases,
-		TFunction<void(const VArchetype::VEntry&, int32)> FieldCallbackProc);
+		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
@@ -250,12 +251,12 @@ private:
 	/// Initialize an instance using the constructor
 	FOpResult InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const;
 
-	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
+	bool SubsumesImpl(FAllocationContext, VValue);
 
 	void CreateShapeForUStruct(
 		Verse::FAllocationContext Context,
-		TFunction<FProperty*(const VArchetype::VEntry&, int32)>&& CreateProperty,
-		TFunction<UFunction*(const VArchetype::VEntry&)>&& CreateFunction);
+		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
+		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	void ValidateShape();
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 

@@ -57,43 +57,64 @@ inline VArchetype::VArchetype(FAllocationContext Context, const uint32 InNumEntr
 {
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, const FUtf8StringView InField, const bool bInNative, VPropertyType* InPropertyType, VValue InValue)
-{
-	checkSlow(InField.Len() > 0);
-	return Constant(Context, VUniqueString::New(Context, InField), bInNative, InPropertyType, InValue);
-}
-
-inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InPropertyType, VValue InValue)
+inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue)
 {
 	checkSlow(InField.AsStringView().Len() > 0);
+	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::HasDefaultValueExpression;
+	if (bInNative)
+	{
+		Flags |= EArchetypeEntryFlags::Native;
+	}
+	if (bIsInstanced)
+	{
+		Flags |= EArchetypeEntryFlags::IsInstanced;
+	}
 	return VEntry{
-		.Name = {Context,        InField},
-		.Type = {Context, InPropertyType},
-		.Value = {Context,        InValue},
-		.Flags = bInNative ? EArchetypeEntryFlags::Native | EArchetypeEntryFlags::HasDefaultValueExpression : EArchetypeEntryFlags::HasDefaultValueExpression
-    };
+		.Name = {Context, InField},
+		.Type = {Context,  InType},
+		.Value = {Context, InValue},
+		.Flags = Flags,
+	};
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InType)
+inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType)
 {
 	checkSlow(InField.AsStringView().Len() > 0);
+	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::None;
+	if (bInNative)
+	{
+		Flags |= EArchetypeEntryFlags::Native;
+	}
+	if (bIsInstanced)
+	{
+		Flags |= EArchetypeEntryFlags::IsInstanced;
+	}
 	return {
 		.Name = {Context, InField},
 		.Type = {Context, InType},
 		.Value = {},
-		.Flags = bInNative ? EArchetypeEntryFlags::Native | EArchetypeEntryFlags::None : EArchetypeEntryFlags::None
-    };
+		.Flags = Flags,
+	};
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::FieldWithDefaultValueExpression(FAllocationContext Context, VUniqueString& InField, const bool bInNative, VPropertyType* InType)
+inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType)
 {
 	checkSlow(InField.AsStringView().Len() > 0);
+	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::HasDefaultValueExpression;
+	if (bInNative)
+	{
+		Flags |= EArchetypeEntryFlags::Native;
+	}
+	if (bIsInstanced)
+	{
+		Flags |= EArchetypeEntryFlags::IsInstanced;
+	}
 	return {
 		.Name = {Context, InField},
 		.Type = {Context, InType},
 		.Value = {}, // Uninitialized `VValue` here since the field data is just set by `UnifyField` when the class body procedure runs.
-		.Flags = bInNative ? EArchetypeEntryFlags::Native | EArchetypeEntryFlags::HasDefaultValueExpression : EArchetypeEntryFlags::HasDefaultValueExpression
-    };
+		.Flags = Flags,
+	};
 }
 
 inline bool VArchetype::VEntry::IsConstant() const
@@ -111,6 +132,11 @@ inline bool VArchetype::VEntry::HasDefaultValueExpression() const
 	// It's not enough to check that the value is uninitialized, since there could be bytecode run later on in the body function
 	// that initializes the field.
 	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::HasDefaultValueExpression);
+}
+
+inline bool VArchetype::VEntry::IsInstanced() const
+{
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::IsInstanced);
 }
 
 template <class CppStructType>

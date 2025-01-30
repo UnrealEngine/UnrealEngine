@@ -21,7 +21,7 @@ namespace Verse
 struct VInt : VValue
 {
 	// Be careful using this! Only classes expecting a uninitialized int should use this such as:
-	//	TWriteBarrier, VConstrainedInt, etc.
+	//	TWriteBarrier, VIntType, etc.
 	explicit VInt()
 		: VValue()
 	{

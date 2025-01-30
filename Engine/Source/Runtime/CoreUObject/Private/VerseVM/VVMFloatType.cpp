@@ -2,19 +2,20 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/VVMConstrainedFloat.h"
+#include "VerseVM/VVMFloatType.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMFloatPrinting.h"
-#include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
-DEFINE_DERIVED_VCPPCLASSINFO(VConstrainedFloat);
-DEFINE_TRIVIAL_VISIT_REFERENCES(VConstrainedFloat);
-TGlobalTrivialEmergentTypePtr<&VConstrainedFloat::StaticCppClassInfo> VConstrainedFloat::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VFloatType);
+DEFINE_TRIVIAL_VISIT_REFERENCES(VFloatType);
+TGlobalTrivialEmergentTypePtr<&VFloatType::StaticCppClassInfo> VFloatType::GlobalTrivialEmergentType;
 
-bool VConstrainedFloat::SubsumesImpl(FAllocationContext Context, VValue Value)
+bool VFloatType::SubsumesImpl(FAllocationContext Context, VValue Value)
 {
 	if (!Value.IsFloat())
 	{
@@ -25,7 +26,7 @@ bool VConstrainedFloat::SubsumesImpl(FAllocationContext Context, VValue Value)
 	return GetMin() <= Float && (GetMax().IsNaN() || GetMax() >= Float);
 }
 
-void VConstrainedFloat::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VFloatType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.

@@ -25,14 +25,27 @@ IEngineEnvironment* GEngineEnvironment = nullptr;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void VerseVM::Startup()
 {
-	Verse::FHeap::Initialize();
-	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	FHeap::Initialize();
+	FRunningContext Context = FRunningContextPromise{};
 
-	Verse::VEmergentTypeCreator::Initialize(Context);
-	Verse::VFalse::InitializeGlobals(Context);
-	Verse::VFrame::InitializeGlobals(Context);
-	Verse::VTask::InitializeGlobals(Context);
-	Verse::VTask::BindStructTrivial(Context);
+	VEmergentTypeCreator::Initialize(Context);
+	VFalse::InitializeGlobals(Context);
+
+	VVoidType::Initialize(Context);
+	VAnyType::Initialize(Context);
+	VComparableType::Initialize(Context);
+	VLogicType::Initialize(Context);
+	VRationalType::Initialize(Context);
+	VChar8Type::Initialize(Context);
+	VChar32Type::Initialize(Context);
+	VRangeType::Initialize(Context);
+	VReferenceType::Initialize(Context);
+	VFunctionType::Initialize(Context);
+	VPersistableType::Initialize(Context);
+
+	VFrame::InitializeGlobals(Context);
+	VTask::InitializeGlobals(Context);
+	VTask::BindStructTrivial(Context);
 
 	// VerseVM requires RTFM enabled
 #if UE_AUTORTFM || defined(__INTELLISENSE__)
@@ -44,7 +57,7 @@ void VerseVM::Startup()
 	FVValueProperty::StaticClass();
 	FVRestValueProperty::StaticClass();
 
-	if (!Verse::GlobalProgram)
+	if (!GlobalProgram)
 	{
 		GlobalProgram.Set(Context, &VProgram::New(Context, 32));
 		VIntrinsics::Initialize(Context);
