@@ -126,6 +126,14 @@ public:
 	 */
 	virtual FString GetContentAsString() const = 0;
 
+	/**
+	 * Returns the payload as a utf8 string view. This does not validate that the response is valid 
+	 * utf8. It is the caller's responsibility, for example, by checking the Content-Type header
+	 *
+	 * @return the payload as a utf8 string view.
+	 */
+	virtual FUtf8StringView GetContentAsUtf8StringView() const = 0;
+
 	/** 
 	 * Destructor for overrides 
 	 */

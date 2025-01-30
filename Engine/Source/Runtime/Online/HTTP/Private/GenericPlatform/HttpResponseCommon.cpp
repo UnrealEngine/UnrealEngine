@@ -67,3 +67,8 @@ void FHttpResponseCommon::SetResponseCode(int32 InResponseCode)
 	ResponseCode = InResponseCode;
 }
 
+FUtf8StringView FHttpResponseCommon::GetContentAsUtf8StringView() const
+{
+	const TArray<uint8>& Payload = GetContent();
+	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(Payload.GetData()), Payload.Num());
+}

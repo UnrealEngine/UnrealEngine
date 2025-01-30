@@ -1642,6 +1642,17 @@ TEST_CASE_METHOD(FValidateResponseDependencyFixture, "Http query with parameters
 
 		CHECK(HttpRequest->GetURL() == UrlQueryWithParams);
 
+		// Validate GetContentAsUtf8StringView works well
+		FQueryWithParamsResponse QueryWithParamsResponseThroughStringView;
+		REQUIRE(QueryWithParamsResponseThroughStringView.FromJsonStringView(HttpResponse->GetContentAsUtf8StringView()));
+
+		CHECK(FString::FromInt(QueryWithParamsResponseThroughStringView.VarInt) == HttpRequest->GetURLParameter(TEXT("var_int")));
+		CHECK(QueryWithParamsResponseThroughStringView.VarStr == HttpRequest->GetURLParameter(TEXT("var_str")));
+
+		CHECK(FString::FromInt(QueryWithParamsResponseThroughStringView.VarInt) == HttpResponse->GetURLParameter(TEXT("var_int")));
+		CHECK(QueryWithParamsResponseThroughStringView.VarStr == HttpResponse->GetURLParameter(TEXT("var_str")));
+
+		// Validate GetContentAsString works well
 		FQueryWithParamsResponse QueryWithParamsResponse;
 		REQUIRE(QueryWithParamsResponse.FromJson(HttpResponse->GetContentAsString()));
 

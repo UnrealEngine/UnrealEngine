@@ -90,6 +90,7 @@ class FNullHttpResponse : public IHttpResponse
 	//~ Begin IHttpResponse Interface
 	virtual int32 GetResponseCode() const override;
 	virtual FString GetContentAsString() const override;
+	virtual FUtf8StringView GetContentAsUtf8StringView() const override;
 
 	FNullHttpResponse() {}
 	virtual ~FNullHttpResponse() {}

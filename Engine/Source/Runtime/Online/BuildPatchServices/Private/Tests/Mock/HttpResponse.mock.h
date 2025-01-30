@@ -28,6 +28,12 @@ namespace BuildPatchServices
 			return FString();
 		}
 
+		virtual FUtf8StringView GetContentAsUtf8StringView() const override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::GetContentAsUtf8StringView");
+			return FUtf8StringView();
+		}
+
 		virtual const FString& GetURL() const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::GetURL");

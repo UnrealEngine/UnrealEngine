@@ -14,21 +14,22 @@ class FHttpResponseCommon : public IHttpResponse
 	friend FHttpRequestCommon;
 
 public:
-	HTTP_API FHttpResponseCommon(const FHttpRequestCommon& HttpRequest);
+	FHttpResponseCommon(const FHttpRequestCommon& HttpRequest);
 
 	// IHttpBase
-	HTTP_API virtual FString GetURLParameter(const FString& ParameterName) const override;
-	HTTP_API virtual const FString& GetURL() const override;
-	HTTP_API virtual const FString& GetEffectiveURL() const override;
-	HTTP_API virtual EHttpRequestStatus::Type GetStatus() const override;
-	HTTP_API virtual EHttpFailureReason GetFailureReason() const override;
-	HTTP_API virtual int32 GetResponseCode() const override;
+	virtual FString GetURLParameter(const FString& ParameterName) const override;
+	virtual const FString& GetURL() const override;
+	virtual const FString& GetEffectiveURL() const override;
+	virtual EHttpRequestStatus::Type GetStatus() const override;
+	virtual EHttpFailureReason GetFailureReason() const override;
+	virtual int32 GetResponseCode() const override;
+	virtual FUtf8StringView GetContentAsUtf8StringView() const override;
 
 protected:
-	HTTP_API void SetRequestStatus(EHttpRequestStatus::Type InCompletionStatus);
-	HTTP_API void SetRequestFailureReason(EHttpFailureReason InFailureReason);
-	HTTP_API void SetEffectiveURL(const FString& InEffectiveURL);
-	HTTP_API void SetResponseCode(int32 InResponseCode);
+	void SetRequestStatus(EHttpRequestStatus::Type InCompletionStatus);
+	void SetRequestFailureReason(EHttpFailureReason InFailureReason);
+	void SetEffectiveURL(const FString& InEffectiveURL);
+	void SetResponseCode(int32 InResponseCode);
 
 	FString URL;
 	FString EffectiveURL;

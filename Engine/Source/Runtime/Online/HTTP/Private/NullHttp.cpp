@@ -297,3 +297,8 @@ FString FNullHttpResponse::GetContentAsString() const
 {
 	return FString();
 }
+
+FUtf8StringView FNullHttpResponse::GetContentAsUtf8StringView() const
+{
+	return FUtf8StringView();
+}
