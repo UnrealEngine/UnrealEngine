@@ -452,6 +452,14 @@ struct FScreenPassViewInfo
 		, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
 	{
 	}
+
+	FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount)
+		: FeatureLevel(View.FeatureLevel)
+		, StereoViewIndex(View.StereoViewIndex)
+		, InstanceCount(OverrideInstanceCount)
+		, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
+	{
+	}
 };
 
 RENDERER_API void DrawScreenPass_PostSetup(

@@ -892,7 +892,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			Viewport.Rect = View.ViewRect;
 
 			ClearUnusedGraphResources(ApplyPixelShader, PassParameters);
-			AddDrawScreenPass(GraphBuilder, {}, View, Viewport, Viewport, PipelineState, PassParameters,
+			AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 				[ApplyPixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, ApplyPixelShader, ApplyPixelShader.GetPixelShader(), *PassParameters);
@@ -945,7 +945,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			Viewport.Rect = View.ViewRect;
 
 			ClearUnusedGraphResources(MergePixelShader, PassParameters);
-			AddDrawScreenPass(GraphBuilder, {}, View, Viewport, Viewport, PipelineState, PassParameters,
+			AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 				[MergePixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, MergePixelShader, MergePixelShader.GetPixelShader(), *PassParameters);
