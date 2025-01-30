@@ -685,7 +685,7 @@ namespace UnrealBuildTool
 				// Print out all the performance info
 				Timeline.Stop();
 				LogLevel TimelineLogLevel = ModeOptions.HasFlag(ToolModeOptions.ShowExecutionTime) ? LogLevel.Information : LogLevel.Debug;
-				Timeline.Print(TimeSpan.FromMilliseconds(200.0), TimelineLogLevel, Logger);
+				Timeline.Print(TimeSpan.FromMilliseconds(100.0), TimeSpan.FromMilliseconds(200.0), TimelineLogLevel, Logger);
 				Logger.Log(TimelineLogLevel, (""));
 				Logger.Log(TimelineLogLevel, "Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
 

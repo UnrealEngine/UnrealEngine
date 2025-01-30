@@ -183,12 +183,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Prints this information to the log
 		/// </summary>
-		public static void Print(TimeSpan MaxUnknownTime, LogLevel Verbosity, ILogger Logger)
+		/// <param name="MaxUnknownTime">Non-instrumented time limit for inserting an "unknown" event</param>
+		/// <param name="MinKnownTime">Instrumented time limit for printing the labelled event at given verbosity. May be null.</param>
+		/// <param name="Verbosity">LogLevel of the event.</param>
+		/// <param name="Logger">Logger.</param>
+		public static void Print(TimeSpan? MinKnownTime, TimeSpan MaxUnknownTime, LogLevel Verbosity, ILogger Logger)
 		{
 			// Print the start time
 			Logger.Log(Verbosity, "");
 			Logger.Log(Verbosity, "Timeline:");
-			Logger.Log(Verbosity, "[{Time,7}]", FormatTime(TimeSpan.Zero));
 
 			// Create the root event
 			TimeSpan FinishTime = Stopwatch.Elapsed;
@@ -221,7 +224,7 @@ namespace UnrealBuildTool
 					UpdateLastEventTime(ref LastTime, Event.StartTime, MaxUnknownTime, OuterEvents, Verbosity, Logger);
 
 					// Print this event
-					Print(Event.StartTime, Event.FinishTime, Event.Name, OuterEvents, Verbosity, Logger);
+					Print(Event.StartTime, Event.FinishTime, MinKnownTime, Event.Name, OuterEvents, Verbosity, Logger);
 
 					// Push it onto the stack
 					if (Event.FinishTime.HasValue)
@@ -262,7 +265,7 @@ namespace UnrealBuildTool
 			const string UnknownEvent = "<unknown>";
 			if (NewTime - LastTime > MaxUnknownTime)
 			{
-				Print(LastTime, NewTime, UnknownEvent, OuterEvents, Verbosity, Logger);
+				Print(LastTime, NewTime, null, UnknownEvent, OuterEvents, Verbosity, Logger);
 			}
 			LastTime = NewTime;
 		}
@@ -272,11 +275,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="StartTime">Start time for the event</param>
 		/// <param name="FinishTime">Finish time for the event. May be null.</param>
+		/// <param name="MinKnownTime">MinKnownTime for printing at the provided verbosity. May be null.</param>
 		/// <param name="Label">Event name</param>
 		/// <param name="OuterEvents">List of all the start times for parent events</param>
 		/// <param name="Verbosity">Verbosity for the output</param>
 		/// <param name="Logger">Logger for output</param>
-		static void Print(TimeSpan StartTime, TimeSpan? FinishTime, string Label, List<Event> OuterEvents, LogLevel Verbosity, ILogger Logger)
+		static void Print(TimeSpan StartTime, TimeSpan? FinishTime, TimeSpan? MinKnownTime, string Label, List<Event> OuterEvents, LogLevel Verbosity, ILogger Logger)
 		{
 			StringBuilder Prefix = new StringBuilder();
 
@@ -287,6 +291,7 @@ namespace UnrealBuildTool
 
 			Prefix.AppendFormat("[{0,7}]", FormatTime(StartTime - OuterEvents[^1].StartTime));
 
+			bool UseDebugVerbosity = MinKnownTime != null;
 			if (!FinishTime.HasValue)
 			{
 				Prefix.AppendFormat("{0,8}", "???");
@@ -298,9 +303,11 @@ namespace UnrealBuildTool
 			else
 			{
 				Prefix.AppendFormat("{0,8}", "+" + FormatTime(FinishTime.Value - StartTime));
+				UseDebugVerbosity &= (FinishTime.Value - StartTime) < MinKnownTime;
 			}
 
-			Logger.Log(Verbosity, "{Prefix} {Label}", Prefix.ToString(), Label);
+			LogLevel PrintVerbosity = UseDebugVerbosity && Verbosity > LogLevel.Debug ? LogLevel.Debug : Verbosity;
+			Logger.Log(PrintVerbosity, "{Prefix} {Label}", Prefix.ToString(), Label);
 		}
 
 		/// <summary>
