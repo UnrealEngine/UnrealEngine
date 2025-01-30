@@ -781,18 +781,24 @@ bool FSoftObjectPath::FixupForPIE(TFunctionRef<void(int32, FSoftObjectPath&)> In
 
 bool FSoftObjectPath::FixupCoreRedirects()
 {
-	FString OldString = ToString();
-	FCoreRedirectObjectName OldName = FCoreRedirectObjectName(OldString);
+	// Construct from FSoftObjectPath to avoid unnecessary string copying and possible FName creation
+	FCoreRedirectObjectName OldName(*this);
+	FCoreRedirectObjectName NewName;
 
-	// Always try the object redirect, this will pick up any package redirects as well
-	// For things that look like native objects, try all types as we don't know which it would be
-	const bool bIsNative = OldString.StartsWith(TEXT("/Script/"));
-	FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(bIsNative ? ECoreRedirectFlags::Type_AllMask : ECoreRedirectFlags::Type_Object, OldName);
+	{
+		TStringBuilder<NAME_SIZE> OldPackageNameString;
+		OldName.PackageName.ToString(OldPackageNameString);
+
+		// Always try the object redirect, this will pick up any package redirects as well
+		// For things that look like native objects, try all types as we don't know which it would be
+		const bool bIsNative = FPackageName::IsScriptPackage(OldPackageNameString);
+		NewName = FCoreRedirects::GetRedirectedName(bIsNative ? ECoreRedirectFlags::Type_AllMask : ECoreRedirectFlags::Type_Object, OldName);
+	}
 
 	if (OldName != NewName)
 	{
 		// Only do the fixup if the old object isn't in memory (or was redirected to new name), this avoids false positives
-		UObject* FoundOldObject = FindObjectSafe<UObject>(nullptr, *OldString);
+		UObject* FoundOldObject = FindObjectSafe<UObject>(nullptr, *OldName.ToString());
 		FString NewString = NewName.ToString();
 
 		if (!FoundOldObject || FoundOldObject->GetPathName() == NewString)
