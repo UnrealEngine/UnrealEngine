@@ -222,7 +222,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(const FString& InStaticMeshDeriv
 		FMemoryReader Ar(DerivedData, /*bIsPersistent=*/ true);
 		Serialize(Ar, Mesh);
 
-		BeginCacheMeshCardRepresentation(TargetPlatform, Mesh, RenderData, DistanceFieldKey, /*OptionalSourceMeshData*/ nullptr);
+		BeginCacheMeshCardRepresentation(TargetPlatform, Mesh, RenderData, DistanceFieldKey);
 	}
 	else if (GDistanceFieldAsyncQueue)
 	{
@@ -864,7 +864,7 @@ void FDistanceFieldAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 				Task->StaticMesh,
 				Task->StaticMesh->GetPlatformStaticMeshRenderData(Task->StaticMesh, Task->TargetPlatform),
 				Task->DDCKey,
-				&Task->SourceMeshData);
+				MoveTemp(Task->SourceMeshData));
 		}
 
 		delete Task;

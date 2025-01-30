@@ -167,7 +167,27 @@ public:
 
 #if WITH_EDITORONLY_DATA
 
-	void CacheDerivedData(const FString& InDDCKey, const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, UStaticMesh* GenerateSource, int32 MaxLumenMeshCards, bool bGenerateDistanceFieldAsIfTwoSided, FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData);
+	void CacheDerivedData(
+		const FString& InDDCKey,
+		const ITargetPlatform* TargetPlatform,
+		UStaticMesh* Mesh,
+		UStaticMesh* GenerateSource,
+		int32 MaxLumenMeshCards,
+		bool bGenerateDistanceFieldAsIfTwoSided,
+		FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData = FSourceMeshDataForDerivedDataTask());
+
+	UE_DEPRECATED(5.6, "Provide OptionalSourceMeshData by value (ideally using MoveTemp(...) to avoid copying the data)")
+	void CacheDerivedData(
+		const FString& InDDCKey,
+		const ITargetPlatform* TargetPlatform,
+		UStaticMesh* Mesh,
+		UStaticMesh* GenerateSource,
+		int32 MaxLumenMeshCards,
+		bool bGenerateDistanceFieldAsIfTwoSided,
+		FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
+	{
+		CacheDerivedData(InDDCKey, TargetPlatform, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
+	}
 
 #endif
 
@@ -328,7 +348,24 @@ extern ENGINE_API FCardRepresentationAsyncQueue* GCardRepresentationAsyncQueue;
 extern ENGINE_API void AppendMeshCardConstantsToClassSchema(FAppendToClassSchemaContext& Context);
 
 extern ENGINE_API FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey);
-extern ENGINE_API void BeginCacheMeshCardRepresentation(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMeshAsset, class FStaticMeshRenderData& RenderData, const FString& DistanceFieldKey, FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData);
+
+extern ENGINE_API void BeginCacheMeshCardRepresentation(
+	const ITargetPlatform* TargetPlatform,
+	UStaticMesh* StaticMeshAsset,
+	class FStaticMeshRenderData& RenderData,
+	const FString& DistanceFieldKey,
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData = FSourceMeshDataForDerivedDataTask());
+
+UE_DEPRECATED(5.6, "Provide OptionalSourceMeshData by value (ideally using MoveTemp(...) to avoid copying the data)")
+inline void BeginCacheMeshCardRepresentation(
+	const ITargetPlatform* TargetPlatform,
+	UStaticMesh* StaticMeshAsset,
+	class FStaticMeshRenderData& RenderData,
+	const FString& DistanceFieldKey,
+	FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
+{
+	BeginCacheMeshCardRepresentation(TargetPlatform, StaticMeshAsset, RenderData, DistanceFieldKey, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
+}
 #endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4

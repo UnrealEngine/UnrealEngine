@@ -132,7 +132,12 @@ FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey, int32 Ma
 
 extern void BuildSignedDistanceFieldBuildSectionData(UStaticMesh* Mesh, uint32 LODIndex, TArray<FSignedDistanceFieldBuildSectionData>& OutData);
 
-void BeginCacheMeshCardRepresentation(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMeshAsset, FStaticMeshRenderData& RenderData, const FString& DistanceFieldKey, FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
+void BeginCacheMeshCardRepresentation(
+	const ITargetPlatform* TargetPlatform,
+	UStaticMesh* StaticMeshAsset,
+	FStaticMeshRenderData& RenderData,
+	const FString& DistanceFieldKey,
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData)
 {
 	static const auto CVarCards = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MeshCardRepresentation"));
 
@@ -156,12 +161,19 @@ void BeginCacheMeshCardRepresentation(const ITargetPlatform* TargetPlatform, USt
 				MeshToGenerateFrom,
 				BuildSettings.MaxLumenMeshCards,
 				BuildSettings.bGenerateDistanceFieldAsIfTwoSided,
-				OptionalSourceMeshData);
+				MoveTemp(OptionalSourceMeshData));
 		}
 	}
 }
 
-void FCardRepresentationData::CacheDerivedData(const FString& InDDCKey, const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, UStaticMesh* GenerateSource, int32 MaxLumenMeshCards, bool bGenerateDistanceFieldAsIfTwoSided, FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
+void FCardRepresentationData::CacheDerivedData(
+	const FString& InDDCKey,
+	const ITargetPlatform* TargetPlatform,
+	UStaticMesh* Mesh,
+	UStaticMesh* GenerateSource,
+	int32 MaxLumenMeshCards,
+	bool bGenerateDistanceFieldAsIfTwoSided,
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationData::CacheDerivedData);
 
@@ -198,9 +210,9 @@ void FCardRepresentationData::CacheDerivedData(const FString& InDDCKey, const IT
 		BuildSignedDistanceFieldBuildSectionData(Mesh, LODIndex, NewTask->SectionData);
 
 		// Nanite overrides source static mesh with a coarse representation. Need to load original data before we build the mesh SDF.
-		if (OptionalSourceMeshData)
+		if (OptionalSourceMeshData.IsValid())
 		{
-			NewTask->SourceMeshData = *OptionalSourceMeshData;
+			NewTask->SourceMeshData = MoveTemp(OptionalSourceMeshData);
 		}
 		else if (Mesh->IsNaniteEnabled())
 		{

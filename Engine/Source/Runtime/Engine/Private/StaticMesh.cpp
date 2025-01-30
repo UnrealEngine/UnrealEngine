@@ -4024,7 +4024,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 	}
 	else
 	{
-		BeginCacheMeshCardRepresentation(TargetPlatform, Owner, *this, DerivedDataKey, /* OptionalSourceMeshData */ nullptr);
+		BeginCacheMeshCardRepresentation(TargetPlatform, Owner, *this, DerivedDataKey);
 	}
 }
 #endif // #if WITH_EDITOR
