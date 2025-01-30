@@ -12,6 +12,8 @@
 #error  IS_BXDF_ENERGY_TYPE_ACHROMATIC needs to be defined
 #endif
 
+#include "ShadingCommon.ush"
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Energy terms
 
@@ -79,7 +81,7 @@ BXDF_ENERGY_SUFFIX(FBxDFEnergyTerms) BXDF_ENERGY_SUFFIX(ComputeGGXSpecEnergyTerm
 
 BXDF_ENERGY_SUFFIX(FBxDFEnergyTerms) BXDF_ENERGY_SUFFIX(ComputeGGXSpecEnergyTerms)(float Roughness, float NoV, float3 F0)
 {
-	const float F90 = saturate(50.0 * F0.g); // See F_Schlick implementation
+	const float F90 = F0RGBToMicroOcclusion(F0);
 	return BXDF_ENERGY_SUFFIX(ComputeGGXSpecEnergyTerms)(Roughness, NoV, F0, F90);
 }
 
