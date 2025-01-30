@@ -2023,8 +2023,10 @@ FBoxSphereBounds UHierarchicalInstancedStaticMeshComponent::CalcBounds(const FTr
 
 	if (BuiltInstanceBounds.IsValid || UnbuiltInstanceBounds.IsValid)
 	{
-		FBoxSphereBounds Result = BuiltInstanceBounds + UnbuiltInstanceBounds;
-		return Result.TransformBy(BoundTransform);
+		FBoxSphereBounds Result = (BuiltInstanceBounds + UnbuiltInstanceBounds).TransformBy(BoundTransform);
+		Result.BoxExtent *= BoundsScale;
+		Result.SphereRadius *= BoundsScale;
+		return Result;
 	}
 	else
 	{

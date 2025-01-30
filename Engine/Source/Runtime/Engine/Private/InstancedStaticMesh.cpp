@@ -2841,7 +2841,10 @@ void UInstancedStaticMeshComponent::InvalidateCachedBounds()
 FBoxSphereBounds UInstancedStaticMeshComponent::CalcBounds(const FTransform& InBoundTransform) const
 {
 	EBoundsCacheType Type = bIsUpdatingBounds ? EBoundsCacheType::Component : InBoundTransform.Equals(FTransform::Identity) ? EBoundsCacheType::Local : EBoundsCacheType::Other;
-	return GetOrCalcBounds(InBoundTransform, Type);
+	FBoxSphereBounds NewBounds = GetOrCalcBounds(InBoundTransform, Type);
+	NewBounds.BoxExtent *= BoundsScale;
+	NewBounds.SphereRadius *= BoundsScale;
+	return NewBounds;
 }
 
 void UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds()
