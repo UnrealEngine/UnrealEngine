@@ -341,6 +341,7 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
         {
             PackageRef._Desc = SPackageDesc{ Package._Package->GetName(), Package._Package->GetDirPath(), {}, Package._Package->GetSettings() };
         }
+        PackageRef._ReadOnly = Package._bReadonly;
         ProjectDesc._Packages.Add(PackageRef);
     }
 
