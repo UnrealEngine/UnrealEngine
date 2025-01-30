@@ -371,7 +371,7 @@ private:
 	float InternalBlendWeight;
 
 	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
-	float InternalBlendWeightUpdatedTime;
+	float TimedBlendingLastUpdated;
 	
 	/**
 	 * Creates and adds or marks for preserve all subsections that the modifier is responsible for.
