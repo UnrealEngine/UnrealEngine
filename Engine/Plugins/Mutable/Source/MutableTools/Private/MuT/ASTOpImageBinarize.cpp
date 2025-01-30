@@ -125,12 +125,6 @@ namespace mu
 			Result = Base->GetImageDesc(bReturnBestOption, Context);
 		}
 
-		if (Threshold)
-		{
-			FImageDesc SizeResult = Threshold->GetImageDesc(bReturnBestOption, Context);
-			Result.m_size = SizeResult.m_size;
-		}
-
 		// Cache the result
 		if (Context)
 		{

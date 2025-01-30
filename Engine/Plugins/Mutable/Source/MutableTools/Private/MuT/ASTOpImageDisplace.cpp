@@ -125,12 +125,6 @@ namespace mu
 			Result = Source->GetImageDesc(bReturnBestOption, Context);
 		}
 
-		if (DisplacementMap)
-		{
-			FImageDesc SizeResult = DisplacementMap->GetImageDesc(bReturnBestOption, Context);
-			Result.m_size = SizeResult.m_size;
-		}
-
 		// Cache the result
 		if (Context)
 		{
