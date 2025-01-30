@@ -54,6 +54,9 @@ public:
 
 	int32 GetHLODMaxTextureSize() const { return HLODMaxTextureSize; }
 
+	float GetSplineIconWorldZOffset() const { return SplineIconWorldZOffset; }
+	float GetSplineIconScale() const { return SplineIconScale;  }
+
 	/** Returns the default landscape material that should be used when creating a new landscape. */
 	TSoftObjectPtr<UMaterialInterface> GetDefaultLandscapeMaterial() const { return DefaultLandscapeMaterial; }
 
@@ -110,5 +113,12 @@ protected:
 
 	UPROPERTY(transient)
 	bool bRestrictiveMode = false;
+
+	/** Offset in Z for the landscape spline icon in world-space. */
+	UPROPERTY(EditAnywhere, config, Category = "Spline", meta = (ClampMin = "0", UIMax = "4096"))
+	float SplineIconWorldZOffset = 75.0f;
+
+	UPROPERTY(EditAnywhere, config, Category = "Spline", meta = (ClampMin = "32", UIMax = "2048"))
+	float SplineIconScale = 50.0f;
 };
 
