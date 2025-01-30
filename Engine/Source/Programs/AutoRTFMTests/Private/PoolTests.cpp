@@ -15,7 +15,7 @@ TEMPLATE_TEST_CASE("Pool", "",  TrivialPool4, TrivialPool64, NonTrivialPool4, No
 {
 	std::mt19937 Rand(0x1234);
 	TestType Pool;
-	using TItem = typename TestType::Item;
+	using TItem = typename TestType::FItem;
 
 
 	REQUIRE(AutoRTFMTestUtils::FObjectLifetimeHelper::ConstructorCalls == 0);
