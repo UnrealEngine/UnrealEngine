@@ -13,7 +13,11 @@ namespace UE::Chaos::ClothAsset
 	class FClothSimulationMesh : public ::Chaos::FClothingSimulationMesh
 	{
 	public:
-		FClothSimulationMesh(const FChaosClothSimulationModel& InClothSimulationModel, const FClothSimulationContext& InClothSimulationContext, const TArray<TSharedRef<const FManagedArrayCollection>>& InManagedArrayCollections, const FString& DebugName);
+		FClothSimulationMesh(
+			const FChaosClothSimulationModel& InClothSimulationModel,
+			const FClothSimulationContext& InClothSimulationContext,
+			const TArray<TSharedRef<FManagedArrayCollection>>& InManagedArrayCollections,
+			const FString& DebugName);
 
 		virtual ~FClothSimulationMesh() override = default;
 
@@ -58,6 +62,6 @@ namespace UE::Chaos::ClothAsset
 	private:
 		const FChaosClothSimulationModel& ClothSimulationModel;
 		const FClothSimulationContext& ClothSimulationContext;
-		const TArray<TSharedRef<const FManagedArrayCollection>>& ManagedArrayCollections;
+		const TArray<TSharedRef<FManagedArrayCollection>>& ManagedArrayCollections;
 	};
 }

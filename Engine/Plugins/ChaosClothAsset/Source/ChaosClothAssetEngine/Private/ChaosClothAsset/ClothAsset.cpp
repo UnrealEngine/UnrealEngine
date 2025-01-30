@@ -4,7 +4,6 @@
 #include "ChaosClothAsset/ClothAssetBuilder.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
-#include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
@@ -17,14 +16,12 @@
 #include "Engine/RendererSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
-#include "Features/IModularFeatures.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/Package.h"
 #include "EngineUtils.h"
-#include "Engine/Engine.h"
 #if WITH_EDITOR
 #include "IMeshBuilderModule.h"
 #include "DerivedDataCacheInterface.h"
@@ -45,17 +42,6 @@ FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
 	bClothCollectionOnlyCookRequiredFacades,
 	TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
 
-
-const TCHAR* MinLodQualityLevelCVarName = TEXT("p.ClothAsset.MinLodQualityLevel");
-const TCHAR* MinLodQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
-int32 MinLodQualityLevel = -1;
-FAutoConsoleVariableRef CVarClothAssetMinLodQualityLevel(
-	MinLodQualityLevelCVarName,
-	MinLodQualityLevel,
-	TEXT("The quality level for the Min stripping LOD. \n"),
-	FConsoleVariableDelegate::CreateStatic(&UChaosClothAsset::OnLodStrippingQualityLevelChanged),
-	ECVF_Scalability);
-	
 ::Chaos::FChaosArchive& Serialize(::Chaos::FChaosArchive& Ar, TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections)
 {
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
@@ -164,28 +150,16 @@ TArray<TSharedRef<FManagedArrayCollection>> TrimOnCook(const FString InAssetName
 
 UChaosClothAsset::UChaosClothAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, DataflowInstance(this, nullptr, FName(TEXT("ClothAssetTerminal")))
-	, MinQualityLevelLOD(0)
-	, DisableBelowMinLodStripping(FPerPlatformBool(false))
-	, MinLod(0)
 #if WITH_EDITORONLY_DATA
 	, MeshModel(MakeShareable(new FSkeletalMeshModel()))
 #endif
 {
+	DataflowInstance.SetDataflowTerminal(TEXT("ClothAssetTerminal"));
+
 	// Setup a single LOD's Cloth Collection
 	TSharedRef<FManagedArrayCollection>& ClothCollection = GetClothCollections().Emplace_GetRef(MakeShared<FManagedArrayCollection>());
 	UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
 	ClothFacade.DefineSchema();
-
-	// Add the LODInfo for the default LOD 0
-	LODInfo.SetNum(1);
-
-	// Set default skeleton (must be done after having added the LOD)
-	constexpr bool bRebuildModels = false;
-	constexpr bool bRebindMeshes = false;
-	SetReferenceSkeleton(nullptr, bRebuildModels, bRebindMeshes);
-
-	MinQualityLevelLOD.SetQualityLevelCVarForCooking(UE::Chaos::ClothAsset::Private::MinLodQualityLevelCVarName, UE::Chaos::ClothAsset::Private::MinLodQualityLevelScalabilitySection);
 }
 
 UChaosClothAsset::UChaosClothAsset(FVTableHelper& Helper)
@@ -196,16 +170,6 @@ UChaosClothAsset::UChaosClothAsset(FVTableHelper& Helper)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UChaosClothAsset::~UChaosClothAsset() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-FSkeletalMeshLODInfo* UChaosClothAsset::GetLODInfo(int32 Index)
-{
-	return LODInfo.IsValidIndex(Index) ? &LODInfo[Index] : nullptr;
-}
-
-const FSkeletalMeshLODInfo* UChaosClothAsset::GetLODInfo(int32 Index) const
-{
-	return LODInfo.IsValidIndex(Index) ? &LODInfo[Index] : nullptr;
-}
 
 FMatrix UChaosClothAsset::GetComposedRefPoseMatrix(FName InBoneName) const
 {
@@ -487,60 +451,6 @@ void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Cont
 #endif
 }
 
-void UChaosClothAsset::BeginDestroy()
-{
-	check(IsInGameThread());
-
-	Super::BeginDestroy();
-
-	// Release the mesh's render resources now
-	ReleaseResources();
-}
-
-bool UChaosClothAsset::IsReadyForFinishDestroy()
-{
-	if (!Super::IsReadyForFinishDestroy())
-	{
-		return false;
-	}
-
-	ReleaseResources();
-
-	// see if we have hit the resource flush fence
-	return ReleaseResourcesFence.IsFenceComplete();
-}
-
-void UChaosClothAsset::InitResources()
-{
-	LLM_SCOPE_BYNAME(TEXT("ClothAsset/InitResources"));
-
-	// Build the material channel data used by the texture streamer
-	UpdateUVChannelData(false);
-
-	if (SkeletalMeshRenderData.IsValid())
-	{
-		TArray<UMorphTarget*> DummyMorphTargets;  // Not even used by InitResources() at the moment
-		SkeletalMeshRenderData->InitResources(GetHasVertexColors(), DummyMorphTargets, this);
-	}
-}
-
-void UChaosClothAsset::ReleaseResources()
-{
-	if (SkeletalMeshRenderData && SkeletalMeshRenderData->IsInitialized())
-	{
-		if (GIsEditor && !GIsPlayInEditorWorld)
-		{
-			// Flush the rendering command to be sure there is no command left that can create/modify a rendering resource
-			FlushRenderingCommands();
-		}
-
-		SkeletalMeshRenderData->ReleaseResources();
-
-		// Insert a fence to signal when these commands completed
-		ReleaseResourcesFence.BeginFence();
-	}
-}
-
 void UChaosClothAsset::CalculateInvRefMatrices()
 {
 	auto GetRefPoseMatrix = [this](int32 BoneIndex)->FMatrix
@@ -667,51 +577,6 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 }
 
 #if WITH_EDITOR
-void UChaosClothAsset::ExecuteBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecuteBuildInternal);
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
-
-	// rebuild render data from imported model
-	CacheDerivedData(&Context);
-
-	// Build the material channel data used by the texture streamer
-	UpdateUVChannelData(true);
-}
-
-void UChaosClothAsset::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginBuildInternal);
-
-	SetInternalFlags(EInternalObjectFlags::Async);
-	
-	// Unregister all instances of this component
-	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
-
-	// Release the render data resources.
-	ReleaseResources();
-
-	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
-	// allocated, and potentially accessing the UChaosClothAsset.
-	ReleaseResourcesFence.Wait();
-
-	// Lock all properties that should not be modified/accessed during async post-load
-	AcquireAsyncProperty();
-}
-
-void UChaosClothAsset::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::FinishBuildInternal);
-
-	ClearInternalFlags(EInternalObjectFlags::Async);
-
-	ReleaseAsyncProperty();
-}
-#endif // #if WITH_EDITOR
-
-#if WITH_EDITOR
 void UChaosClothAsset::BuildMeshModel()
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -753,84 +618,17 @@ const FMeshUVChannelInfo* UChaosClothAsset::GetUVChannelData(int32 MaterialIndex
 	return nullptr;
 }
 
-FSkeletalMeshRenderData* UChaosClothAsset::GetResourceForRendering() const
-{
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::RenderData);
-	return SkeletalMeshRenderData.Get();
-}
-
-void UChaosClothAsset::SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData)
-{
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::RenderData);
-	SkeletalMeshRenderData = MoveTemp(InSkeletalMeshRenderData);
-}
-
-void UChaosClothAsset::WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType) const
-{
-	// Cast strongly typed enum to uint64
-	WaitUntilAsyncPropertyReleasedInternal((uint64)AsyncProperties, LockType);
-}
-
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 {
 	return StaticEnum<EClothAssetAsyncProperties>()->GetNameByValue(Property).ToString();
 }
 
-bool UChaosClothAsset::IsMinLodQualityLevelEnable() const
+const TArray<TSharedRef<FManagedArrayCollection>>& UChaosClothAsset::GetCollections(int32) const
 {
-	return (GEngine && GEngine->UseClothAssetMinLODPerQualityLevels);
-}
-
-void UChaosClothAsset::OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable) 
-{
-#if WITH_EDITOR || PLATFORM_DESKTOP
-	if (GEngine && GEngine->UseClothAssetMinLODPerQualityLevels)
-	{
-		for (TObjectIterator<UChaosClothAsset> It; It; ++It)
-		{
-			UChaosClothAsset* ClothAsset = *It;
-			if (ClothAsset && ClothAsset->GetQualityLevelMinLod().PerQuality.Num() > 0)
-			{
-				FSkinnedMeshComponentRecreateRenderStateContext Context(ClothAsset, false);
-			}
-		}
-	}
-#endif
-}
-
-int32 UChaosClothAsset::GetMinLodIdx(bool bForceLowestLODIndex) const
-{
-	if (IsMinLodQualityLevelEnable())
-	{
-		return bForceLowestLODIndex ? GetQualityLevelMinLod().GetLowestValue() : GetQualityLevelMinLod().GetValue(UE::Chaos::ClothAsset::Private::MinLodQualityLevel);
-	}
-	else
-	{
-		return GetMinLod().GetValue();
-	}
-}
-
-int32 UChaosClothAsset::GetPlatformMinLODIdx(const ITargetPlatform* InTargetPlatform) const
-{
-#if WITH_EDITOR
-	check(InTargetPlatform);
-	if (IsMinLodQualityLevelEnable())
-	{
-		// get all supported quality level from scalability + engine ini files
-		return GetQualityLevelMinLod().GetValueForPlatform(InTargetPlatform);
-	}
-	else
-	{
-		return GetMinLod().GetValueForPlatform(*InTargetPlatform->IniPlatformName());
-	}
-#else
-	return 0;
-#endif
-}
-
-const FPerPlatformInt& UChaosClothAsset::GetMinLod() const
-{
-	return MinLod;
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return ClothCollections;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
@@ -932,6 +730,11 @@ bool UChaosClothAsset::IsInitialBuildDone() const
 }
 #endif // WITH_EDITOR
 
+bool UChaosClothAsset::HasValidClothSimulationModels() const
+{
+	return ClothSimulationModel && ClothSimulationModel->GetNumLods();
+}
+
 void UChaosClothAsset::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset)
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -948,28 +751,13 @@ void UChaosClothAsset::SetReferenceSkeleton(const FReferenceSkeleton* ReferenceS
 {
 	using namespace UE::Chaos::ClothAsset;
 
+	if (!ReferenceSkeleton)
+	{
+		bRebindMeshes = true;  // Force the binding when a default reference skeleton is being created 
+	}
+
 	// Update the reference skeleton
-	if (ReferenceSkeleton)
-	{
-		GetRefSkeleton() = *ReferenceSkeleton;
-	}
-	else
-	{
-		// Create a default reference skeleton
-		GetRefSkeleton().Empty(1);
-		FReferenceSkeletonModifier ReferenceSkeletonModifier(GetRefSkeleton(), nullptr);
-
-		FMeshBoneInfo MeshBoneInfo;
-		constexpr const TCHAR* RootName = TEXT("Root");
-		MeshBoneInfo.ParentIndex = INDEX_NONE;
-#if WITH_EDITORONLY_DATA
-		MeshBoneInfo.ExportName = RootName;
-#endif
-		MeshBoneInfo.Name = FName(RootName);
-		ReferenceSkeletonModifier.Add(MeshBoneInfo, FTransform::Identity);
-
-		bRebindMeshes = true; // Force the binding when a default reference skeleton is being created 
-	}
+	Super::SetReferenceSkeleton(ReferenceSkeleton);
 
 	// Rebind the meshes
 	if (bRebindMeshes)
@@ -1033,83 +821,3 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 		}
 	}
 }
-
-void UChaosClothAsset::ReregisterComponents()
-{
-	// Recreate the simulation proxies with the updated physics asset
-	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (UChaosClothComponent* const Component = *ObjectIterator)
-		{
-			if (Component->GetClothAsset() == this)
-			{
-				const FComponentReregisterContext Context(Component);  // Context goes out of scope, causing the Component to be re-registered
-			}
-		}
-	}
-}
-
-#if WITH_EDITORONLY_DATA
-
-void UChaosClothAsset::SetPreviewSceneSkeletalMesh(USkeletalMesh* Mesh)
-{
-	PreviewSceneSkeletalMesh = Mesh;
-}
-
-USkeletalMesh* UChaosClothAsset::GetPreviewSceneSkeletalMesh() const
-{
-	// Load the SkeletalMesh asset if it's not already loaded
-	return PreviewSceneSkeletalMesh.LoadSynchronous();
-}
-
-void UChaosClothAsset::SetPreviewSceneAnimation(UAnimationAsset* Animation)
-{
-	PreviewSceneAnimation = Animation;
-}
-
-UAnimationAsset* UChaosClothAsset::GetPreviewSceneAnimation() const
-{
-	// Load the animation asset if it's not already loaded
-	return PreviewSceneAnimation.LoadSynchronous();
-}
-
-#endif
-
-TObjectPtr<UDataflowBaseContent> UChaosClothAsset::CreateDataflowContent()
-{
-	TObjectPtr<UDataflowSkeletalContent> SkeletalContent = UE::DataflowContextHelpers::CreateNewDataflowContent<UDataflowSkeletalContent>(this);
-
-	SkeletalContent->SetDataflowOwner(this);
-	SkeletalContent->SetTerminalAsset(this);
-
-	WriteDataflowContent(SkeletalContent);
-	
-	return SkeletalContent;
-}
-
-void UChaosClothAsset::WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const
-{
-	if(const TObjectPtr<UDataflowSkeletalContent> SkeletalContent = Cast<UDataflowSkeletalContent>(DataflowContent))
-	{
-		SkeletalContent->SetDataflowAsset(DataflowInstance.GetDataflowAsset());
-		SkeletalContent->SetDataflowTerminal(DataflowInstance.GetDataflowTerminal().ToString());
-
-#if WITH_EDITORONLY_DATA
-		SkeletalContent->SetAnimationAsset(GetPreviewSceneAnimation());
-		SkeletalContent->SetSkeletalMesh(GetPreviewSceneSkeletalMesh());
-#endif
-	}
-}
-
-void UChaosClothAsset::ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent)
-{
-	if(const TObjectPtr<UDataflowSkeletalContent> SkeletalContent = Cast<UDataflowSkeletalContent>(DataflowContent))
-	{
-#if WITH_EDITORONLY_DATA
-		PreviewSceneAnimation = SkeletalContent->GetAnimationAsset();
-		PreviewSceneSkeletalMesh = SkeletalContent->GetSkeletalMesh();
-#endif
-	}
-}
-
-

@@ -919,13 +919,13 @@ void FChaosClothAssetEditorToolkit::EvaluateNode(const FDataflowNode* Node, cons
 			Dataflow,
 			Node,
 			Output,
-			ClothAsset->GetDataflowTerminal(),
+			ClothAsset->GetDataflowInstance().GetDataflowTerminal().ToString(),
 			ClothAsset);
 
 		// Refresh editor
 		if (Node && OldTimestamp < LastDataflowNodeTimestamp)
 		{
-			if (Node->GetName() == ClothAsset->GetDataflowTerminal())
+			if (Node->GetName() == ClothAsset->GetDataflowInstance().GetDataflowTerminal())
 			{
 				OnClothAssetChanged();
 			}
@@ -1377,7 +1377,7 @@ void FChaosClothAssetEditorToolkit::OnClothAssetChanged()
 
 	if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(ObjectsToEdit[0]))
 	{
-		const bool bHadClothAsset = (ClothPreviewScene->GetClothComponent()->GetClothAsset() != nullptr);
+		const bool bHadClothAsset = (ClothPreviewScene->GetClothComponent()->GetAsset() != nullptr);
 
 		ClothPreviewScene->SetClothAsset(ClothAsset);
 

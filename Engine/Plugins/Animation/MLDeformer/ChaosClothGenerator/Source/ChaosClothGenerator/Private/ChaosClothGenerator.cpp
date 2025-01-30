@@ -740,7 +740,7 @@ namespace UE::Chaos::ClothGenerator
 		for(int32 Index = 0; Index < Num; ++Index)
 		{
 			UClothGeneratorComponent* const CopyComponent = NewObject<UClothGeneratorComponent>();
-			CopyComponent->SetClothAsset(&Asset);
+			CopyComponent->SetAsset(&Asset);
 			CopyComponent->RegisterComponentWithWorld(World);
 	
 			USkinnedMeshComponent* const PoseComponent = CopyComponent->LeaderPoseComponent.Get() ? CopyComponent->LeaderPoseComponent.Get() : CopyComponent;
@@ -933,7 +933,7 @@ namespace UE::Chaos::ClothGenerator
 		const double Time = FMath::Clamp(AnimationSequence->GetSamplingFrameRate().AsSeconds(Frame), 0., (double)AnimationSequence->GetPlayLength());
 		FAnimExtractContext ExtractionContext(Time);
 	
-		UChaosClothAsset* const ClothAsset = InClothComponent.GetClothAsset();
+		UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(InClothComponent.GetAsset());
 		const FReferenceSkeleton* const ReferenceSkeleton = ClothAsset ? &ClothAsset->GetRefSkeleton() : nullptr;
 		USkeleton* const Skeleton = ClothAsset ? ClothAsset->GetSkeleton() : nullptr;
 		const int32 NumBones = ReferenceSkeleton ? ReferenceSkeleton->GetNum() : 0;

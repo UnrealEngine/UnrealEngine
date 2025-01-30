@@ -7,7 +7,7 @@
 UChaosOutfitAsset::UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	SetDataflowTerminal(TEXT("OutfitAssetTerminal"));
+	DataflowInstance.SetDataflowTerminal(TEXT("OutfitAssetTerminal"));
 }
 
 UChaosOutfitAsset::UChaosOutfitAsset(FVTableHelper& Helper)

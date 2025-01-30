@@ -42,20 +42,30 @@ UChaosClothComponent::UChaosClothComponent(FVTableHelper& Helper)
 
 UChaosClothComponent::~UChaosClothComponent() = default;
 
+void UChaosClothComponent::SetAsset(UChaosClothAssetBase* InAsset)
+{
+	SetSkinnedAssetAndUpdate(InAsset);
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Asset = InAsset;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
+UChaosClothAssetBase* UChaosClothComponent::GetAsset() const
+{
+	return Cast<UChaosClothAssetBase>(GetSkinnedAsset());
+}
+
 void UChaosClothComponent::SetClothAsset(UChaosClothAsset* InClothAsset)
 {
-	SetSkinnedAssetAndUpdate(InClothAsset);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
-		ClothAsset = InClothAsset;
-#endif
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	SetAsset(InClothAsset);
 }
 
 UChaosClothAsset* UChaosClothComponent::GetClothAsset() const
 {
-	return Cast<UChaosClothAsset>(GetSkinnedAsset());
+	return Cast<UChaosClothAsset>(GetAsset());
 }
 
 bool UChaosClothComponent::IsSimulationSuspended() const
@@ -74,9 +84,9 @@ void UChaosClothComponent::ResetConfigProperties()
 {
 	if (IsRegistered())
 	{
-		if (GetClothAsset())
+		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(GetAsset()))
 		{
-			const TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = GetClothAsset()->GetClothCollections();
+			const TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
 			PropertyCollections.Reset();
 			PropertyCollections.Reserve(ClothCollections.Num());
 			CollectionPropertyFacades.Reset();
@@ -112,9 +122,9 @@ void UChaosClothComponent::UpdateConfigProperties()
 {
 	if (IsRegistered())
 	{
-		if (GetClothAsset())
+		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(GetAsset()))
 		{
-			const TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = GetClothAsset()->GetClothCollections();
+			const TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
 			if (ClothCollections.Num() == PropertyCollections.Num())
 			{
 				check(CollectionPropertyFacades.Num() == ClothCollections.Num());
@@ -141,9 +151,9 @@ void UChaosClothComponent::RecreateClothSimulationProxy()
 	{
 		ClothSimulationProxy.Reset();
 
-		if (GetClothAsset())
+		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(GetAsset()))
 		{
-			const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = GetClothAsset()->GetClothSimulationModel();
+			const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = ClothAsset->GetClothSimulationModel();
 			if (ClothSimulationModel && ClothSimulationModel->GetNumLods())
 			{
 				// Create the simulation proxy (note CreateClothSimulationProxy() can be overloaded)
@@ -162,9 +172,9 @@ void UChaosClothComponent::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ClothAsset = GetClothAsset();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Asset = GetAsset();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
@@ -175,9 +185,9 @@ void UChaosClothComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	if (const FProperty* const Property = PropertyChangedEvent.Property)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, ClothAsset))
+		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, Asset))
 		{
-			SetClothAsset(ClothAsset);
+			SetAsset(Asset);
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bSimulateInEditor))
@@ -509,7 +519,7 @@ void UChaosClothComponent::GetAdditionalRequiredBonesForLeader(int32 LeaderLODIn
 	}
 
 	// Merge the physics asset bones (the leader's physics asset can be different to this component's cloth asset)
-	if (const UPhysicsAsset* const PhysicsAsset = GetClothAsset() ? GetClothAsset()->GetPhysicsAsset() : nullptr)
+	if (const UPhysicsAsset* const PhysicsAsset = GetAsset() ? GetAsset()->GetPhysicsAsset() : nullptr)
 	{
 		if (const USkinnedAsset* const LeaderSkinnedAsset = ensure(LeaderPoseComponent.IsValid()) ? LeaderPoseComponent->GetSkinnedAsset() : nullptr)  // Needs the leader SkinnedAsset for the correct RefSkeleton
 		{
@@ -629,10 +639,10 @@ void UChaosClothComponent::UpdateComponentSpaceTransforms()
 {
 	check(IsRegistered());
 
-	if (!LeaderPoseComponent.IsValid() && GetClothAsset() && GetClothAsset()->GetResourceForRendering())
+	if (!LeaderPoseComponent.IsValid() && GetAsset() && GetAsset()->GetResourceForRendering())
 	{
-		FSkeletalMeshLODRenderData& LODData = GetClothAsset()->GetResourceForRendering()->LODRenderData[GetPredictedLODLevel()];
-		GetClothAsset()->FillComponentSpaceTransforms(GetClothAsset()->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
+		FSkeletalMeshLODRenderData& LODData = GetAsset()->GetResourceForRendering()->LODRenderData[GetPredictedLODLevel()];
+		GetAsset()->FillComponentSpaceTransforms(GetAsset()->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
 
 		bNeedToFlipSpaceBaseBuffers = true; // Have updated space bases so need to flip
 		FlipEditableSpaceBases();
@@ -642,9 +652,9 @@ void UChaosClothComponent::UpdateComponentSpaceTransforms()
 
 void UChaosClothComponent::UpdateVisibility()
 {
-	if (GetClothAsset() && GetClothAsset()->GetResourceForRendering())
+	if (GetAsset() && GetAsset()->GetResourceForRendering())
 	{
-		const FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetClothAsset()->GetResourceForRendering();
+		const FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetAsset()->GetResourceForRendering();
 		const int32 FirstValidLODIdx = SkeletalMeshRenderData ? SkeletalMeshRenderData->GetFirstValidLODIdx(0) : INDEX_NONE;
 		SetVisibility(FirstValidLODIdx != INDEX_NONE);
 	}

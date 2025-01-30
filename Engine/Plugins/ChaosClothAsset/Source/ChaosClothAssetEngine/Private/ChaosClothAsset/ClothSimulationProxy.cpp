@@ -157,7 +157,7 @@ namespace UE::Chaos::ClothAsset
 		check(IsInGameThread());
 
 		// Create solver config simulation thread object first. Need to know which solver type we're creating.
-		const int32 SolverConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections()));  // TODO: Use a separate solver config for outfits
+		const int32 SolverConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections(0)));  // TODO: Use a separate solver config for outfits
 
 		// Use new SoftsEvolution, not PBDEvolution.
 		constexpr bool bUseLegacySolver = false;
@@ -179,7 +179,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Solver->SetLocalSpaceRotation((FQuat)ClothSimulationContext->ComponentTransform.GetRotation());
 
 		// Create mesh simulation thread object
-		const UChaosClothAsset* const ClothAsset = ClothComponent.GetClothAsset();
+		UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(ClothComponent.GetAsset());
 		if (!ClothAsset)
 		{
 			return;
@@ -201,7 +201,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Colliders[ColliderIndex]->SetCollisionData(&CollisionSourcesProxy->GetCollisionData());
 
 		// Create cloth config simulation thread object
-		const int32 ClothConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections()));
+		const int32 ClothConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections(0)));
 
 		// Create cloth simulation thread object
 		constexpr uint32 GroupId = 0;
@@ -332,7 +332,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Check that the render mesh current LOD isn't just fully skinned
 		const int32 LodIndex = ClothSimulationContext->LodIndex;
-		const UChaosClothAsset* const ClothAsset = ClothComponent.GetClothAsset();
+		const UChaosClothAsset* const ClothAsset = Cast<const UChaosClothAsset>(ClothComponent.GetAsset());
 		if (!ClothAsset ||
 			!ClothAsset->GetResourceForRendering() ||
 			!ClothAsset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) ||
@@ -801,7 +801,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Replace physics thread's configs with the game thread's configs
 		for (const TUniquePtr<::Chaos::FClothingSimulationConfig>& Config : Configs)
 		{
-			Config->Initialize(ClothComponent.GetPropertyCollections());  // TODO: Outfit and multi-cloths/solver config update
+			Config->Initialize(ClothComponent.GetPropertyCollections(0));  // TODO: Outfit and multi-cloths/solver config update
 		}
 		// TODO: separate solver config lod from cloth component
 		Solver->SetSolverLOD(ClothSimulationContext->LodIndex);

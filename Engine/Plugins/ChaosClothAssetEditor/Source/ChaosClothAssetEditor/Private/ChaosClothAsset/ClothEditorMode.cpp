@@ -1316,7 +1316,7 @@ FBox UChaosClothAssetEditorMode::PreviewBoundingBox() const
 
 	if (const UChaosClothComponent* const Cloth = PreviewScene->GetClothComponent())
 	{
-		if (Cloth->GetClothAsset())
+		if (Cast<UChaosClothAsset>(Cloth->GetAsset()))
 		{
 			Bounds += Cloth->Bounds.GetBox();
 		}

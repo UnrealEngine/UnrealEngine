@@ -12,6 +12,7 @@ namespace Dataflow = UE::Dataflow;
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 #endif
 
+class UChaosClothAssetBase;
 class UChaosClothAsset;
 class UChaosClothComponent;
 class UChaosClothAssetInteractor;
@@ -39,18 +40,28 @@ UCLASS(
 	HideCategories = (Object, "Mesh|SkeletalAsset", Constraints, Advanced, Cooking, Collision, Navigation))
 class CHAOSCLOTHASSETENGINE_API UChaosClothComponent : public USkinnedMeshComponent, public IDataflowPhysicsSolverInterface
 {
-	GENERATED_BODY()	
+	GENERATED_BODY()
 public:
 	UChaosClothComponent(const FObjectInitializer& ObjectInitializer);
 	UChaosClothComponent(FVTableHelper& Helper);
 	~UChaosClothComponent();
 
+	/** Set the cloth object used by this component, could be a cloth asset, an outfit asset, or any other type of asset inheriting from UChaosClothAssetBase. */
+	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Outfit Asset"))
+	void SetAsset(UChaosClothAssetBase* InAsset);
+
+	/** Get the cloth object used by this component, could be a cloth asset, an outfit asset, or any other type of asset inheriting from UChaosClothAssetBase. */
+	UFUNCTION(BlueprintPure, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Outfit Asset"))
+	UChaosClothAssetBase* GetAsset() const;
+
 	/** Set the cloth asset used by this component. */
-	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Asset"))
+	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (DeprecatedFunction, Keywords = "Chaos Cloth Asset"))
+	UE_DEPRECATED(5.6, "Use SetAsset instead.")
 	void SetClothAsset(UChaosClothAsset* InClothAsset);
 
 	/** Get the cloth asset used by this component. */
-	UFUNCTION(BlueprintPure, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Asset"))
+	UFUNCTION(BlueprintPure, Category = "ClothComponent", Meta = (DeprecatedFunction, Keywords = "Chaos Cloth Asset"))
+	UE_DEPRECATED(5.6, "Use GetAsset instead.")
 	UChaosClothAsset* GetClothAsset() const;
 
 	/** Reset the teleport mode. */
@@ -145,11 +156,16 @@ public:
 	void SetSimulateInEditor(const bool bNewSimulateState);
 
 	/**
-	 * Return the property collections holding the runtime properties for this cloth component (one per LOD).
+	 * Return the property collections holding the runtime properties for this cloth component model (one per LOD).
 	 * This might be different from the cloth asset's since the component's properties can be modified in code or in blueprints.
 	 * This could also be different from the cloth simulation object until the cloth simulation thread synchronise the properties.
 	 */
-	const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections() const 
+	const TArray<TSharedPtr<FManagedArrayCollection>>& GetPropertyCollections(int32 /*ModelIndex*/) const
+	{
+		return PropertyCollections;
+	}
+	UE_DEPRECATED(5.6, "Use GetPropertyCollections(int32 ModelIndex) instead.")
+	const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections() const
 	{
 		return reinterpret_cast<const TArray<TSharedPtr<const FManagedArrayCollection>>&>(PropertyCollections);
 	}
@@ -286,10 +302,10 @@ private:
 	UPROPERTY(EditInstanceOnly, Transient, Category = ClothComponent)
 	uint8 bSimulateInEditor : 1;
 
-	/** Cloth asset used by this component. */
-	UE_DEPRECATED(5.1, "This property isn't deprecated, but getter and setter must be used at all times to preserve correct operations.")
-	UPROPERTY(EditAnywhere, Transient, Setter = SetClothAsset, BlueprintSetter = SetClothAsset, Getter = GetClothAsset, BlueprintGetter = GetClothAsset, Category = ClothComponent)
-	TObjectPtr<UChaosClothAsset> ClothAsset;
+	/** Asset used by this component. Can be either a cloth asset or an outfit asset. */
+	UE_DEPRECATED(5.6, "This property isn't deprecated, but getter and setter must be used at all times to preserve correct operations.")
+	UPROPERTY(EditAnywhere, Transient, Setter = SetAsset, BlueprintSetter = SetAsset, Getter = GetAsset, BlueprintGetter = GetAsset, Category = ClothComponent)
+	TObjectPtr<UChaosClothAssetBase> Asset;
 #endif
 
 	UPROPERTY(Transient)

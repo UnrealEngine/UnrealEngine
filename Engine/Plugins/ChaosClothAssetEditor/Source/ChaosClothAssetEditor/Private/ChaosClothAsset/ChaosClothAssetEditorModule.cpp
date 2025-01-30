@@ -38,7 +38,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (UChaosClothAsset* ClothAsset = Cast<UChaosClothAsset>(InAsset))
 				{
-					ClothComponent->SetClothAsset(ClothAsset);
+					ClothComponent->SetAsset(ClothAsset);
 					return true;
 				}
 			}
@@ -49,7 +49,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			if (UChaosClothComponent* ClothComponent = Cast<UChaosClothComponent>(InComponent))
 			{
-				return ClothComponent->GetClothAsset();
+				return Cast<UChaosClothAsset>(ClothComponent->GetAsset());
 			}
 			return nullptr;
 		}

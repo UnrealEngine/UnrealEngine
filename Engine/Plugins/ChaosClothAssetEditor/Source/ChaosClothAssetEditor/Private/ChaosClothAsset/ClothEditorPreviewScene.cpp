@@ -27,7 +27,7 @@ namespace UE::Chaos::ClothAsset::Private
 {
 	void ValidateClothComponentAttachmentBones(const UChaosClothComponent& ClothComponent)
 	{
-		const UChaosClothAsset* const ClothAsset = ClothComponent.GetClothAsset();
+		const UChaosClothAsset* const ClothAsset = Cast<const UChaosClothAsset>(ClothComponent.GetAsset());
 		const FSkeletalMeshRenderData* const ClothRenderData = ClothComponent.GetSkeletalMeshRenderData();
 		const USkeletalMeshComponent* const SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ClothComponent.LeaderPoseComponent.Get());
 		if (ClothAsset && ClothRenderData && SkeletalMeshComponent)
@@ -258,7 +258,7 @@ void FChaosClothPreviewScene::SceneDescriptionPropertyChanged(const FName& Prope
 
 		UE::Chaos::ClothAsset::Private::ValidateClothComponentAttachmentBones(*ClothComponent);
 
-		if (UChaosClothAsset* const ClothAsset = ClothComponent->GetClothAsset())
+		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(ClothComponent->GetAsset()))
 		{
 			ClothAsset->SetPreviewSceneSkeletalMesh(PreviewSceneDescription->SkeletalMeshAsset);
 		}
@@ -278,7 +278,7 @@ void FChaosClothPreviewScene::SceneDescriptionPropertyChanged(const FName& Prope
 	{
 		UpdateSkeletalMeshAnimation();
 
-		if (UChaosClothAsset* const ClothAsset = ClothComponent->GetClothAsset())
+		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(ClothComponent->GetAsset()))
 		{
 			ClothAsset->SetPreviewSceneAnimation(PreviewSceneDescription->AnimationAsset);
 		}
@@ -341,14 +341,14 @@ void FChaosClothPreviewScene::SetClothAsset(UChaosClothAsset* Asset)
 	check(SceneActor);
 	check(ClothComponent);
 
-	if (ClothComponent->GetClothAsset() == Asset)
+	if (Cast<UChaosClothAsset>(ClothComponent->GetAsset()) == Asset)
 	{
 		// Update the config properties on the component from the asset.
 		ClothComponent->UpdateConfigProperties();
 	}
 	else
 	{
-		ClothComponent->SetClothAsset(Asset);
+		ClothComponent->SetAsset(Asset);
 	}
 
 	UpdateClothComponentAttachment();

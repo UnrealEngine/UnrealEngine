@@ -2,12 +2,10 @@
 
 #pragma once
 
-#include "Engine/SkinnedAsset.h"
+#include "ChaosClothAsset/ClothAssetBase.h"
 #include "ReferenceSkeleton.h"
 #include "RenderCommandFence.h"
 #include "PerQualityLevelProperties.h"
-#include "Dataflow/DataflowContent.h"
-#include "Dataflow/DataflowInstance.h"
 #include "ClothAsset.generated.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
@@ -16,14 +14,8 @@ namespace Dataflow = UE::Dataflow;
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 #endif
 
-class FSkeletalMeshRenderData;
 class FSkeletalMeshModel;
-class FSkinnedAssetCompilationContext;
-class USkeletalMesh;
-class UDataflow;
-struct FChaosClothSimulationModel;
 struct FSkeletalMeshLODInfo;
-struct FManagedArrayCollection;
 struct FChaosClothAssetLodTransitionDataCache;
 class UAnimationAsset;
 
@@ -31,15 +23,12 @@ UENUM()
 enum class EClothAssetAsyncProperties : uint64
 {
 	None = 0,
-	RenderData = 1 << 0,
+	RenderData UE_DEPRECATED(5.6, "Use EChaosClothAssetBaseAsyncProperties::RenderData instead.") = 1 << 0,
 	ThumbnailInfo = 1 << 1,
 	ImportedModel = 1 << 2,
 	ClothCollection = 1 << 3,
-	RefSkeleton = 1 << 4,
-	HasVertexColors = 1 << 5,
-	OverlayMaterial = 1 << 6,
-	OverlayMaterialMaxDrawDistance = 1 << 7,
-	All = MAX_uint64
+	RefSkeleton UE_DEPRECATED(5.6, "Use EChaosClothAssetBaseAsyncProperties::RefSkeleton instead.") = 1 << 4,
+	All = MAX_uint32  // Max is uint32 as we need some space for the UChaosClothAssetBase ones
 };
 ENUM_CLASS_FLAGS(EClothAssetAsyncProperties);
 
@@ -47,10 +36,7 @@ ENUM_CLASS_FLAGS(EClothAssetAsyncProperties);
  * Cloth asset for pattern based simulation.
  */
 UCLASS(hidecategories = Object, BlueprintType)
-class CHAOSCLOTHASSETENGINE_API UChaosClothAsset :
-	public USkinnedAsset, 
-	public IDataflowContentOwner,
-	public IDataflowInstanceInterface
+class CHAOSCLOTHASSETENGINE_API UChaosClothAsset : public UChaosClothAssetBase
 {
 	GENERATED_BODY()
 public:
@@ -60,8 +46,6 @@ public:
 
 	//~ Begin UObject interface
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -69,29 +53,7 @@ public:
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
-	//~ Begin IDataflowContentOwner interface 
-	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
-	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
-	virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
-	//~ End IDataflowContentOwner interface 
-
 	//~ Begin USkinnedAsset interface
-	virtual FReferenceSkeleton& GetRefSkeleton()								
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::RefSkeleton);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RefSkeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	virtual const FReferenceSkeleton& GetRefSkeleton() const					
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::RefSkeleton, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RefSkeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index);
-	virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const;
 	UFUNCTION(BlueprintGetter)
 	virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override			{ return ShadowPhysicsAsset; }
 	virtual FMatrix GetComposedRefPoseMatrix(FName InBoneName) const override;
@@ -101,58 +63,14 @@ public:
 	virtual int32 GetRayTracingMinLOD() const override							{ return RayTracingMinLOD; }
 	virtual TArray<FMatrix44f>& GetRefBasesInvMatrix() override					{ return RefBasesInvMatrix; }
 	virtual const TArray<FMatrix44f>& GetRefBasesInvMatrix() const override		{ return RefBasesInvMatrix; }
-	virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() override			{ return LODInfo; }
-	virtual const TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() const override { return LODInfo; }
-	virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
-	virtual int32 GetDefaultMinLod() const										{ return 0; }
 	virtual UPhysicsAsset* GetPhysicsAsset() const								{ return PhysicsAsset; }
 	virtual TArray<FSkeletalMaterial>& GetMaterials() override					{ return Materials; }
 	virtual const TArray<FSkeletalMaterial>& GetMaterials() const override		{ return Materials; }
-	virtual int32 GetLODNum() const override									{ return LODInfo.Num(); }
 	virtual bool IsMaterialUsed(int32 MaterialIndex) const override				{ return true; }
-	virtual FBoxSphereBounds GetBounds() const override							{ return Bounds; }
-	virtual TArray<class USkeletalMeshSocket*> GetActiveSocketList() const override { static TArray<class USkeletalMeshSocket*> Dummy; return Dummy; }
-	virtual USkeletalMeshSocket* FindSocket(FName InSocketName) const override	{ return nullptr; }
-	virtual USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const override { return nullptr; }
 	virtual USkeleton* GetSkeleton() override									{ return Skeleton; }  // Note: The USkeleton isn't a reliable source of reference skeleton
 	virtual const USkeleton* GetSkeleton() const override						{ return Skeleton; }
 	virtual void SetSkeleton(USkeleton* InSkeleton) override					{ Skeleton = InSkeleton; }
-	virtual UMeshDeformer* GetDefaultMeshDeformer() const override				{ return nullptr; }
 
-	/** Get the default overlay material used by this mesh */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	virtual class UMaterialInterface* GetOverlayMaterial() const override		
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::OverlayMaterial, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OverlayMaterial;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/** Get the default overlay material max draw distance used by this mesh */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	virtual float GetOverlayMaterialMaxDrawDistance() const override
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::OverlayMaterialMaxDrawDistance, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OverlayMaterialMaxDrawDistance;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	virtual bool IsValidLODIndex(int32 Index) const override					{ return LODInfo.IsValidIndex(Index); }
-	virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const override;
-	virtual bool NeedCPUData(int32 LODIndex) const override						{ return false; }
-	virtual bool GetHasVertexColors() const override
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::HasVertexColors, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bHasVertexColors != 0;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const override;
-	virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const override { return DisableBelowMinLodStripping; }
-	virtual const FPerPlatformInt& GetMinLod() const override;
-	virtual bool IsMinLodQualityLevelEnable() const override;
 #if WITH_EDITOR
 	/* Build a LOD model for the targeted platform. */
 	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
@@ -173,26 +91,6 @@ public:
 #endif
 	//~ End USkinnedAsset interface
 
-	/** Change the default overlay material used by this mesh */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial)
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::OverlayMaterial);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OverlayMaterial = NewOverlayMaterial;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/** Change the default overlay material max draw distance used by this mesh */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance)
-	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::OverlayMaterialMaxDrawDistance);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OverlayMaterialMaxDrawDistance = InMaxDrawDistance;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	/** Return the enclosed Cloth Collection object. */
 	TArray<TSharedRef<FManagedArrayCollection>>& GetClothCollections() 
 	{
@@ -210,9 +108,6 @@ public:
 		return reinterpret_cast<const TArray<TSharedRef<const FManagedArrayCollection>>&>(ClothCollections);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
-	/** Return the cloth simulation ready LOD model data. */
-	TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel() const { return ClothSimulationModel; }
 
 	/** Build this asset static render and simulation data. This needs to be done every time the asset has changed. */
 	void Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
@@ -239,60 +134,59 @@ public:
 	 * @param bRebuildModels Whether to rebuild the mesh static models. This is always required, but could be skipped if done soon after.
 	 * @param bRebindMeshes Bindings could be invalid after a change of reference skeleton, use this option to clear the existing binding and bind the sim and render meshes to the root bone.
 	 */
-	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels = true, bool bRebindMeshes = true);
+	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes = true);
 
-	const FPerQualityLevelInt& GetQualityLevelMinLod() const { return MinQualityLevelLOD; }
-	void SetQualityLevelMinLod(FPerQualityLevelInt InMinLod) { MinQualityLevelLOD = MoveTemp(InMinLod); }
-	static void OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable);
-
-	/**
-	 * Set the Dataflow graph asset for this cloth asset.
-	 * @param InDataflow The new dataflow asset.
-	 */
-	void SetDataflow(UDataflow* InDataflow) { DataflowInstance.SetDataflowAsset(InDataflow); }
-
-	/** Return the Dataflow graph asset associated to this cloth asset if any. */
-	UDataflow* GetDataflow() { return DataflowInstance.GetDataflowAsset(); }
-
-	/** Return the Dataflow graph asset associated to this cloth asset if any, const version. */
-	const UDataflow* GetDataflow() const { return DataflowInstance.GetDataflowAsset(); }
+	UE_DEPRECATED(5.6, "No longer used.")
+	static void OnLodStrippingQualityLevelChanged(IConsoleVariable* /*Variable*/) {}
 
 	/**
 	 * Set the name of the Dataflow terminal node for this cloth asset.
 	 * @param InDataflowTerminal The new name of the Dataflow terminal node.
 	 */
+	UE_DEPRECATED(5.6, "Function will be removed as the DataflowTerminal shouldn't be set by name/string.")
 	void SetDataflowTerminal(const FString& InDataflowTerminal) 
 	{ 
 		DataflowInstance.SetDataflowTerminal(FName(*InDataflowTerminal));
 	}
 
 	/** Return the Dataflow graph asset associated to this cloth asset if any. */
+	UE_DEPRECATED(5.6, "Use GetDataflowInstance() instead")
 	FString GetDataflowTerminal() const 
 	{
 		return DataflowInstance.GetDataflowTerminal().ToString();
 	}
 
-	//~ Begin IDataflowGeneratedAssetInterface
-	virtual const FDataflowInstance& GetDataflowInstance() const { return DataflowInstance; };
-	//~ End IDataflowGeneratedAssetInterface
-
-#if WITH_EDITORONLY_DATA
-
-	void SetPreviewSceneSkeletalMesh(USkeletalMesh* Mesh);
-	USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
-
-	void SetPreviewSceneAnimation(UAnimationAsset* Animation);
-	UAnimationAsset* GetPreviewSceneAnimation() const;
-
+	//~ Begin UChaosClothAssetBase interface
+	/** Return the cloth simulation ready LOD model data. */
+	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 /*ModelIndex*/ = 0) const override
+	{
+		return ClothSimulationModel;
+	}
+	virtual bool HasValidClothSimulationModels() const override;
+	virtual int32 GetNumClothSimulationModels() const override
+	{
+		return 1;
+	}
+	virtual FName GetClothSimulationModelName(int32 /*ModelIndex*/) const override
+	{
+		return GetFName();
+	}
+	virtual const TArray<TSharedRef<FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override;
+	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 /*ModelIndex*/) const override
+	{
+		return PhysicsAsset;
+	}
+#if WITH_EDITOR
+	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
+	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
 #endif
 
-	void SetHasVertexColors(bool InbHasVertexColors)
+	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
 	{
-		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::HasVertexColors);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bHasVertexColors = InbHasVertexColors;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		SetReferenceSkeleton(ReferenceSkeleton, true, true);
 	}
+
+	//~ End UChaosClothAssetBase interface
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -305,9 +199,6 @@ private:
 	FString DataflowTerminal_DEPRECATED = "ClothAssetTerminal";
 #endif  // WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
-	FDataflowInstance DataflowInstance;
-
 	//~ Begin USkinnedAsset interface
 	/** Initial step for the Post Load process - Can't be done in parallel. */
 	virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
@@ -318,12 +209,6 @@ private:
 	/** Convert async property from enum value to string. */
 	virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
-
-	/**
-	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
-	 * This should be called before accessing all async accessible properties.
-	 */
-	void WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite) const;
 
 	/** Pre-calculate refpose-to-local transforms. */
 	void CalculateInvRefMatrices();
@@ -338,32 +223,6 @@ private:
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
 	void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
-
-	/** Initialize all render resources. */
-	void InitResources();
-
-	/** Safely release the render data. */
-	void ReleaseResources();
-
-	/** Set render data. */
-	void SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData);
-
-#if WITH_EDITOR
-	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
-	void CacheDerivedData(FSkinnedAssetCompilationContext* Context);
-
-	/** Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
-
-	/** Thread-safe part. USkinnedAsset Interface. */
-	virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
-
-	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
-#endif
-
-	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
-	void ReregisterComponents();
 
 	/** List of materials for this cloth asset. Set by the Dataflow evaluation. */
 	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "DataflowAsset == nullptr"))
@@ -380,33 +239,6 @@ private:
 	/** Physics asset used for collision. Set by the Dataflow evaluation. */
 	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "DataflowAsset == nullptr"))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
-
-	/** Struct containing information for each LOD level, such as materials to use, and when use the LOD. Not currently editable or customizable through the Dataflow. */
-	UPROPERTY(VisibleAnywhere, EditFixedSize, Category = LevelOfDetails)
-	TArray<FSkeletalMeshLODInfo> LODInfo;
-	
-	/** Set the Minimum LOD by Quality Level. This property is used when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level. Otherwise, the (per platform) Minimum LOD value is used.*/
-	UPROPERTY(EditAnywhere, Category = LODSettings, meta = (DisplayName = "Quality Level Minimum LOD"))
-	FPerQualityLevelInt MinQualityLevelLOD;
-
-	UPROPERTY(EditAnywhere, Category = LODSettings)
-	FPerPlatformBool DisableBelowMinLodStripping;
-
-	/** Set the Minimum LOD by platform. This property is overriden by "Quality Level Minimum LOD" when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level.*/
-	UPROPERTY(EditAnywhere, Category = LODSettings, Meta = (DisplayName = "Minimum LOD"))
-	FPerPlatformInt MinLod;
-
-	/** Enable raytracing for this asset. */
-	UPROPERTY(EditAnywhere, Category = RayTracing)
-	uint8 bSupportRayTracing : 1;
-
-	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY()
-	uint8 bHasVertexColors : 1 = false;
-
-	/** Minimum raytracing LOD for this asset. */
-	UPROPERTY(EditAnywhere, Category = RayTracing)
-	int32 RayTracingMinLOD;
 
 	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overriden in Dataflow by the ProxyDefomer node. */
 	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
@@ -434,19 +266,6 @@ private:
 	UPROPERTY()
 	FGuid AssetGuid;
 
-	/** Default translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material */
-	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY(EditAnywhere, Category = Rendering)
-	TObjectPtr<class UMaterialInterface> OverlayMaterial;
-
-	/** Default max draw distance for overlay material. A distance of 0 indicates that overlay will be culled using primitive max distance. */
-	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY(EditAnywhere, Category = Rendering)
-	float OverlayMaterialMaxDrawDistance;
-
-	/** Bounds for this asset. */
-	FBoxSphereBounds Bounds;
-
 	/** Mesh-space ref pose, where parent matrices are applied to ref pose matrices. */
 	TArray<FMatrix> CachedComposedRefPoseMatrices;
 
@@ -454,18 +273,8 @@ private:
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
 	TArray<TSharedRef<FManagedArrayCollection>> ClothCollections;
 
-	/** Reference skeleton created from the provided skeleton asset. */
-	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
-	FReferenceSkeleton RefSkeleton;
-
 	/** Reference skeleton precomputed bases. */
 	TArray<FMatrix44f> RefBasesInvMatrix;
-
-	/** Rendering data. */
-	TUniquePtr<FSkeletalMeshRenderData> SkeletalMeshRenderData;
-
-	/** A fence which is used to keep track of the rendering thread releasing the static mesh resources. */
-	FRenderCommandFence ReleaseResourcesFence;
 
 #if WITH_EDITORONLY_DATA
 	/** Source mesh geometry information (not used at runtime). */
@@ -475,27 +284,6 @@ private:
 
 	/** Simulation mesh Lods as fed to the solver for constraints creation. Ownership gets transferred to the proxy when it is changed during a simulation. */
 	TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel;
-
-
-#if WITH_EDITORONLY_DATA
-
-	/*
-	* The following PreviewScene properties are modeled after PreviewSkeletalMesh in USkeleton
-	*	- they are inside WITH_EDITORONLY_DATA because they are not used at game runtime
-	*	- TSoftObjectPtrs since that will make it possible to avoid loading these assets until the PreviewScene asks for them
-	*	- DuplicateTransient so that if you copy a ClothAsset it won't copy these preview properties
-	*	- AssetRegistrySearchable makes it so that if the user searches the name of a PreviewScene asset in the Asset Browser, it will return any ClothAssets that use it
-	*/
-
-	/** Optional Skeletal Mesh that the cloth asset is attached to in the Preview Scene in the Cloth Editor */
-	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSoftObjectPtr<USkeletalMesh> PreviewSceneSkeletalMesh;
-
-	/** Optional animation attached to PreviewSceneSkeletalMesh in the Preview Scene in the Cloth Editor */
-	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSoftObjectPtr<UAnimationAsset> PreviewSceneAnimation;
-
-#endif
 
 #if WITH_EDITOR
 	struct FBuilder;

@@ -515,7 +515,9 @@ void FClothingSimulationSolver::SetConfig(FClothingSimulationConfig* InConfig)
 	{
 		// Create a default empty config object for coherence
 		PropertyCollection = MakeShared<FManagedArrayCollection>();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // TODO Remove these pragmas when the method is removed and the TArray can be correctly deducted again
 		Config = new FClothingSimulationConfig({ PropertyCollection });
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

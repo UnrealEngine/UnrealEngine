@@ -12,9 +12,23 @@ namespace Chaos
 	{
 	}
 
-	FClothingSimulationConfig::FClothingSimulationConfig(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)
+	FClothingSimulationConfig::FClothingSimulationConfig(const TArray<TSharedPtr<FManagedArrayCollection>>& InPropertyCollections)
 	{
 		Initialize(InPropertyCollections);
+	}
+
+	FClothingSimulationConfig::FClothingSimulationConfig(std::initializer_list<TSharedPtr<FManagedArrayCollection>> InitList)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Initialize(InitList);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	FClothingSimulationConfig::FClothingSimulationConfig(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Initialize(InPropertyCollections);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FClothingSimulationConfig::~FClothingSimulationConfig() = default;
@@ -240,6 +254,34 @@ namespace Chaos
 		Property->AddValue(TEXT("UseLegacyConfig"), bUseLegacyConfig, NonAnimatablePropertyFlags);
 	}
 
+	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<FManagedArrayCollection>>& InPropertyCollections)
+	{
+		PropertyCollections.Reset(InPropertyCollections.Num());
+		Properties.Reset(InPropertyCollections.Num());
+
+		for (const TSharedPtr<FManagedArrayCollection>& InPropertyCollection : InPropertyCollections)
+		{
+			TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Add_GetRef(MakeShared<FManagedArrayCollection>());
+			TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties.Add_GetRef(MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection));
+			Property->Copy(*InPropertyCollection);
+		}
+	}
+
+	// UE_DEPRECATED(5.6, "Use Initialize(const TArray<TSharedPtr<FManagedArrayCollection>>&).")
+	CHAOSCLOTH_API void FClothingSimulationConfig::Initialize(std::initializer_list<TSharedPtr<FManagedArrayCollection>> InitList)
+	{
+		PropertyCollections.Reset((int32)InitList.size());
+		Properties.Reset((int32)InitList.size());
+
+		for (const TSharedPtr<FManagedArrayCollection>* It = InitList.begin(); It != InitList.end(); ++It)
+		{
+			TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Add_GetRef(MakeShared<FManagedArrayCollection>());
+			TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties.Add_GetRef(MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection));
+			Property->Copy(**It);
+		}
+	}
+
+	// UE_DEPRECATED(5.6, "Use Initialize(const TArray<TSharedPtr<FManagedArrayCollection>>&).")
 	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)
 	{
 		PropertyCollections.Reset(InPropertyCollections.Num());
