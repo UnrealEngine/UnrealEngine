@@ -282,7 +282,7 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 
 		UImgMediaSource* ImageSequence = ImageSequences[Index];
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
+		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
 		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
 
 		ImageFrameRate = ImageSequence->FrameRateOverride;
@@ -300,7 +300,7 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 			int32 NumDepthFrames = 0;
 			FIntVector2 DepthDimensions;
 
-			CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(DepthSequence, DepthDimensions, NumDepthFrames), TEXT("Depth Sequence asset is invalid"));
+			CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfoFromAsset(DepthSequence, DepthDimensions, NumDepthFrames), TEXT("Depth Sequence asset is invalid"));
 			CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
 
 			DepthFrameRate = DepthSequence->FrameRateOverride;
@@ -348,7 +348,7 @@ static TRange<FFrameNumber> GetFrameRange(const FFrameRate& InTargetRate, UImgMe
 {
 	int32 Duration = 0;
 	FIntVector2 ImageDimensions;
-	const bool bImageOK = FImageSequenceUtils::GetImageSequenceInfo(InMedia, ImageDimensions, Duration);
+	const bool bImageOK = FImageSequenceUtils::GetImageSequenceInfoFromAsset(InMedia, ImageDimensions, Duration);
 	ensure(bImageOK);
 
 	return GetFrameRange(InTargetRate, InMediaTimecode, InMediaTimecodeRate, bInMediaStartFrameIsZero, InMedia->FrameRateOverride, Duration);

@@ -11,7 +11,7 @@
 #include "Modules/ModuleManager.h"
 
 
-bool FImageSequenceUtils::GetImageSequencePathAndFiles(const UImgMediaSource* InImgSequence, FString& OutFullSequencePath, TArray<FString>& OutImageFiles)
+bool FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(const UImgMediaSource* InImgSequence, FString& OutFullSequencePath, TArray<FString>& OutImageFiles)
 {
 	if (InImgSequence == nullptr)
 	{
@@ -20,10 +20,10 @@ bool FImageSequenceUtils::GetImageSequencePathAndFiles(const UImgMediaSource* In
 
 	OutFullSequencePath = InImgSequence->GetFullPath();
 
-	return GetImageSequencePathAndFiles(OutFullSequencePath, OutImageFiles);
+	return GetImageSequenceFilesFromPath(OutFullSequencePath, OutImageFiles);
 }
 
-bool FImageSequenceUtils::GetImageSequencePathAndFiles(const FString& InFullSequencePath, TArray<FString>& OutImageFiles)
+bool FImageSequenceUtils::GetImageSequenceFilesFromPath(const FString& InFullSequencePath, TArray<FString>& OutImageFiles)
 {
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
 	IFileManager& FileManager = IFileManager::Get();
@@ -45,20 +45,20 @@ bool FImageSequenceUtils::GetImageSequencePathAndFiles(const FString& InFullSequ
 	return !OutImageFiles.IsEmpty() && bIterateResult;
 }
 
-bool FImageSequenceUtils::GetImageSequenceInfo(const class UImgMediaSource* InImgSequence, FIntVector2& OutDimensions, int32& OutNumImages)
+bool FImageSequenceUtils::GetImageSequenceInfoFromAsset(const class UImgMediaSource* InImgSequence, FIntVector2& OutDimensions, int32& OutNumImages)
 {
 	if (InImgSequence == nullptr)
 	{
 		return false;
 	}
 
-	return GetImageSequenceInfo(InImgSequence->GetFullPath(), OutDimensions, OutNumImages);
+	return GetImageSequenceInfoFromPath(InImgSequence->GetFullPath(), OutDimensions, OutNumImages);
 }
 
-bool FImageSequenceUtils::GetImageSequenceInfo(const FString& InFullSequencePath, FIntVector2& OutDimensions, int32& OutNumImages)
+bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequencePath, FIntVector2& OutDimensions, int32& OutNumImages)
 {
 	TArray<FString> ImageFiles;
-	bool bFoundImages = GetImageSequencePathAndFiles(InFullSequencePath, ImageFiles);
+	bool bFoundImages = GetImageSequenceFilesFromPath(InFullSequencePath, ImageFiles);
 
 	if (!bFoundImages)
 	{
