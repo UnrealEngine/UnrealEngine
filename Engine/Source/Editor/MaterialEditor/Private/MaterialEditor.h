@@ -1017,11 +1017,8 @@ private:
 	TSharedPtr<class SMaterialCustomPrimitiveDataPanel> MaterialCustomPrimitiveDataWidget;
 
 	/** Layer Properties View */
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	TSharedPtr<class SMaterialLayersFunctionsInstanceWrapper> MaterialLayersFunctionsInstance;
-#else
-	TSharedPtr<class SMaterialLayersFunctionsMaterialWrapper> MaterialLayersFunctionsInstance;
-#endif
+	TSharedPtr<class SMaterialLayersFunctionsWrapper> MaterialLayersFunctionsInstance;
+	
 	/** The current transaction. */
 	FScopedTransaction* ScopedTransaction;
 

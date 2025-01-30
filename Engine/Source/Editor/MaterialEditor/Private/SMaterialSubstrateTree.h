@@ -17,6 +17,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
+#include "SMaterialLayersFunctionsTree.h"
 
 class IPropertyHandle;
 class SMaterialSubstrateTree;
@@ -26,7 +27,7 @@ class UMaterialEditorInstanceConstant;
 struct FRecursiveCreateWidgetsContext;
 
 typedef TSharedPtr<FSortedParamData> FSortedParamDataPtr;
-class SMaterialSubstrateTree : public STreeView<FSortedParamDataPtr>
+class SMaterialSubstrateTree : public SMaterialLayersTree
 {
 	friend class SMaterialSubstrateTreeItem;
 public:
@@ -61,15 +62,17 @@ public:
 	TSharedPtr<IPropertyHandle> FunctionInstanceHandle;
 	void RefreshOnAssetChange(const struct FAssetData& InAssetData, int32 InNodeId, EMaterialParameterAssociation MaterialType);
 	void ResetAssetToDefault(TSharedPtr<FSortedParamData> InData);
-	
-	void AddRootNodeLayer() { AddNodeLayer(); }
+
+	virtual void AddRootNodeLayer() override { AddNodeLayer(); }
 	void AddNodeLayer(int32 InParent = -1);
 	void RemoveNodeLayer(int32 InNodeId);
 
 	void UnlinkLayer(int32 Index);
-	void RelinkLayersToParent();
+	virtual FReply RelinkLayersToParent() override;
 	EVisibility GetUnlinkLayerVisibility(int32 Index) const;
-	EVisibility GetRelinkLayersToParentVisibility() const;
+	virtual EVisibility GetRelinkLayersToParentVisibility() const override;
+	virtual void SetMaterialEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) override { MaterialEditorInstance = InMaterialEditorInstance; } 
+	
 	FReply ToggleLayerVisibility(int32 Index);
 	bool IsLayerVisible(int32 Index) const;
 
@@ -79,15 +82,15 @@ public:
 	UMaterialEditorParameters* MaterialEditorInstance;
 
 	/** Builds the custom parameter groups category */
-	void CreateGroupsWidget();
-
+	virtual void CreateGroupsWidget() override;
+	virtual TWeakObjectPtr<class UDEditorParameterValue> GetFunctionParameter() override{ return FunctionParameter; }
 
 	SMaterialLayersFunctionsInstanceWrapper* GetWrapper() { return Wrapper; }
 
 	TSharedPtr<IDetailTreeNode> FindParameterGroupsNode(TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator);
 
 	TSharedRef<SWidget> CreateThumbnailWidget(EMaterialParameterAssociation InAssociation, int32 InIndex, float InThumbnailSize);
-	void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false);
+	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) override;
 	FReply OnThumbnailDoubleClick(const FGeometry& Geometry, const FPointerEvent& MouseEvent, EMaterialParameterAssociation InAssociation, int32 InIndex);
 	bool IsOverriddenExpression(class UDEditorParameterValue* Parameter, int32 InIndex);
 	bool IsOverriddenExpression(TObjectPtr<UDEditorParameterValue> Parameter, int32 InIndex);
@@ -97,7 +100,7 @@ public:
 
 	void CollectStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer);
 
-	void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer);
+	virtual void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer) override;
 
 	void CollectStackItemsForMaterialFunctionAsset(EMaterialParameterAssociation InAssociation, int32 InAssetIndex, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer);
 

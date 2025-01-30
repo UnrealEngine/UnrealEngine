@@ -1796,15 +1796,20 @@ void FMaterialEditor::CreateInternalWidgets()
 		.InGenerator(Generator)
 		.InMaterialDetailsView(MaterialDetailsView);
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
-		.InMaterialEditorInstance(MaterialEditorInstance)
-		.InGenerator(Generator);
-#else
-	MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsMaterialWrapper)
+	
+	if (GBEnableMaterialLayerPrototype)
+	{
+		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
 			.InMaterialEditorInstance(MaterialEditorInstance)
 			.InGenerator(Generator);
-#endif
+	}
+	else
+	{
+		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsMaterialWrapper)
+			.InMaterialEditorInstance(MaterialEditorInstance)
+			.InGenerator(Generator);
+	}
+
 	Palette = SNew(SMaterialPalette, SharedThis(this));
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");

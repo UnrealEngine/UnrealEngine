@@ -1171,7 +1171,7 @@ void SMaterialSubstrateTree::UnlinkLayer(int32 Index)
 	Wrapper->Refresh();
 }
 
-void SMaterialSubstrateTree::RelinkLayersToParent()
+FReply SMaterialSubstrateTree::RelinkLayersToParent()
 {
 	const FScopedTransaction Transaction(LOCTEXT("RelinkLayersToParent", "Relink layers to parent"));
 	FunctionInstanceHandle->NotifyPreChange();
@@ -1180,6 +1180,7 @@ void SMaterialSubstrateTree::RelinkLayersToParent()
 	MaterialEditorInstance->RegenerateArrays();
 	CreateGroupsWidget();
 	Wrapper->Refresh();
+	return FReply::Handled();
 }
 
 EVisibility SMaterialSubstrateTree::GetUnlinkLayerVisibility(int32 Index) const

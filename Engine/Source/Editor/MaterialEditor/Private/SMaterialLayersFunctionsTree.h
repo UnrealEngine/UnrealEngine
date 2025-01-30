@@ -19,6 +19,12 @@
 #include "Widgets/Views/STreeView.h"
 #include "Materials/MaterialExpressionMaterialSample.h"
 
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+static constexpr bool GBEnableMaterialLayerPrototype = true;
+#else
+static constexpr bool GBEnableMaterialLayerPrototype = false;
+#endif
+
 class IPropertyHandle;
 class SMaterialLayersFunctionsInstanceTree;
 class UDEditorParameterValue;
@@ -97,7 +103,15 @@ public:
 	FString GetInstancePath(SMaterialLayersFunctionsInstanceTree* InTree) const;
 };
 
-class SMaterialLayersFunctionsInstanceWrapper : public SCompoundWidget
+class SMaterialLayersFunctionsWrapper: public SCompoundWidget
+{
+public:
+	virtual void SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) = 0;
+	virtual void Refresh() = 0;
+	
+};
+
+class SMaterialLayersFunctionsInstanceWrapper : public SMaterialLayersFunctionsWrapper
 {
 public:
 	SLATE_BEGIN_ARGS(SMaterialLayersFunctionsInstanceWrapper)
@@ -109,21 +123,18 @@ public:
 	SLATE_ARGUMENT(UMaterialEditorParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<class IPropertyRowGenerator>, InGenerator)
 	SLATE_ARGUMENT(FGetShowHiddenParameters, InShowHiddenDelegate)
-
 	SLATE_END_ARGS()
-	void Refresh();
+	
 	void Construct(const FArguments& InArgs);
-	void SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance);
+	virtual void SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) override;
+	virtual void Refresh() override;
 	
 	TSharedPtr<class IPropertyRowGenerator> GetGenerator();
 	TAttribute<ECheckBoxState> IsParamChecked;
 	TWeakObjectPtr<class UDEditorParameterValue> LayerParameter;
 	class UMaterialEditorParameters* MaterialEditorInstance;
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	TSharedPtr<class SMaterialSubstrateTree> NestedTree;
-#else
-	TSharedPtr<class SMaterialLayersFunctionsInstanceTree> NestedTree;
-#endif
+
+	TSharedPtr<class SMaterialLayersTree> NestedTree;
 	FSimpleDelegate OnLayerPropertyChanged;
 	
 	
@@ -131,7 +142,20 @@ private:
 	TWeakPtr<class IPropertyRowGenerator> Generator;
 };
 
-class SMaterialLayersFunctionsInstanceTree : public STreeView<TSharedPtr<FSortedParamData>>
+class SMaterialLayersTree: public STreeView<TSharedPtr<FSortedParamData>>
+{
+public:
+	virtual void CreateGroupsWidget() = 0;
+	virtual TWeakObjectPtr<class UDEditorParameterValue> GetFunctionParameter() = 0;
+	virtual TSharedPtr<class FAssetThumbnailPool> GetTreeThumbnailPool() = 0;
+	virtual EVisibility GetRelinkLayersToParentVisibility() const = 0;
+	virtual FReply RelinkLayersToParent() = 0;
+	virtual void SetMaterialEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) = 0;
+	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) = 0;
+	virtual void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer) {}
+	virtual void AddRootNodeLayer() {}
+};
+class SMaterialLayersFunctionsInstanceTree : public SMaterialLayersTree
 {
 	friend class SMaterialLayersFunctionsInstanceTreeItem;
 public:
@@ -158,23 +182,23 @@ public:
 	void RefreshOnAssetChange(const struct FAssetData& InAssetData, int32 Index, EMaterialParameterAssociation MaterialType);
 	void ResetAssetToDefault(TSharedPtr<FSortedParamData> InData);
 	void AddLayer();
+	virtual void AddRootNodeLayer() override { AddLayer(); }
 	void RemoveLayer(int32 Index);
 	FReply UnlinkLayer(int32 Index);
-	FReply RelinkLayersToParent();
+	virtual FReply RelinkLayersToParent() override;
 	EVisibility GetUnlinkLayerVisibility(int32 Index) const;
-	EVisibility GetRelinkLayersToParentVisibility() const;
+	virtual EVisibility GetRelinkLayersToParentVisibility() const override;
+	virtual void SetMaterialEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) override { MaterialEditorInstance = Cast<UMaterialEditorInstanceConstant>(InMaterialEditorInstance); } 
 	FReply ToggleLayerVisibility(int32 Index);
-	TSharedPtr<class FAssetThumbnailPool> GetTreeThumbnailPool();
+	virtual TSharedPtr<class FAssetThumbnailPool> GetTreeThumbnailPool() override;
 
 	/** Object that stores all of the possible parameters we can edit */
 	UMaterialEditorInstanceConstant* MaterialEditorInstance;
 
 	/** Builds the custom parameter groups category */
-	void CreateGroupsWidget();
-
-	// Adding this noop method for compatibility with the Substrate enabled Material Layer. 
-	void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer) {}
-
+	virtual void CreateGroupsWidget() override;
+	virtual TWeakObjectPtr<class UDEditorParameterValue> GetFunctionParameter() override{ return FunctionParameter; }
+	
 	bool IsLayerVisible(int32 Index) const;
 
 	SMaterialLayersFunctionsInstanceWrapper* GetWrapper() { return Wrapper; }
@@ -182,7 +206,7 @@ public:
 
 
 	TSharedRef<SWidget> CreateThumbnailWidget(EMaterialParameterAssociation InAssociation, int32 InIndex, float InThumbnailSize);
-	void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false);
+	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) override;
 	FReply OnThumbnailDoubleClick(const FGeometry& Geometry, const FPointerEvent& MouseEvent, EMaterialParameterAssociation InAssociation, int32 InIndex);
 	bool IsOverriddenExpression(class UDEditorParameterValue* Parameter, int32 InIndex);
 	bool IsOverriddenExpression(TObjectPtr<UDEditorParameterValue> Parameter, int32 InIndex);
@@ -260,7 +284,7 @@ public:
 	FString GetInstancePath(SMaterialLayersFunctionsMaterialTree* InTree) const;
 };
 
-class SMaterialLayersFunctionsMaterialWrapper : public SCompoundWidget
+class SMaterialLayersFunctionsMaterialWrapper : public SMaterialLayersFunctionsWrapper
 {
 public:
 	SLATE_BEGIN_ARGS(SMaterialLayersFunctionsMaterialWrapper)
@@ -271,9 +295,10 @@ public:
 	SLATE_ARGUMENT(UMaterialEditorPreviewParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<class IPropertyRowGenerator>, InGenerator)
 	SLATE_END_ARGS()
-	void Refresh();
+
+	virtual void Refresh() override;
 	void Construct(const FArguments& InArgs);
-	void SetEditorInstance(UMaterialEditorPreviewParameters* InMaterialEditorInstance);
+	virtual void SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) override;
 	TSharedPtr<class IPropertyRowGenerator> GetGenerator();
 	TWeakObjectPtr<class UDEditorParameterValue> LayerParameter;
 	class UMaterialEditorPreviewParameters* MaterialEditorInstance;
