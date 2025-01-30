@@ -233,6 +233,7 @@ void FAnimTimelineClipboardUtilities::OverwriteSelectedCurveDataFromClipboard(co
 				const UFloatCurveCopyObject* FloatCurve = Cast<UFloatCurveCopyObject>(ClipboardContent->Curves[0]);
 				Controller.SetCurveKeys(SelectedCurveTrackIdentifier, FloatCurve->Curve.FloatCurve.GetConstRefOfKeys());
 				Controller.SetCurveFlags(SelectedCurveTrackIdentifier, FloatCurve->Curve.GetCurveTypeFlags());
+				Controller.SetCurveComment(SelectedCurveTrackIdentifier, FloatCurve->Curve.Comment);
 			}
 			else if (SelectedCurveTrackType == ERawCurveTrackTypes::RCT_Transform)
 			{
@@ -244,6 +245,7 @@ void FAnimTimelineClipboardUtilities::OverwriteSelectedCurveDataFromClipboard(co
 				
 				Controller.SetTransformCurveKeys(SelectedCurveTrackIdentifier, TransformValues, TimeKeys);
 				Controller.SetCurveFlags(SelectedCurveTrackIdentifier, TransformCurve->Curve.GetCurveTypeFlags());
+				Controller.SetCurveComment(SelectedCurveTrackIdentifier, TransformCurve->Curve.Comment);
 			}
 		}
 	}
@@ -293,6 +295,7 @@ void FAnimTimelineClipboardUtilities::OverwriteOrAddCurvesFromClipboardContent(c
 				    
 				    Controller.SetCurveKeys(CurveIdentifier, FloatCopyObject->Curve.FloatCurve.GetConstRefOfKeys());
 				    Controller.SetCurveFlags(CurveIdentifier, FloatCopyObject->Curve.GetCurveTypeFlags());
+			    	Controller.SetCurveComment(CurveIdentifier, FloatCopyObject->Curve.Comment);
 			    }
 			    else if (InCurveCopyObj->CurveType == ERawCurveTrackTypes::RCT_Transform)
 			    {
@@ -304,6 +307,7 @@ void FAnimTimelineClipboardUtilities::OverwriteOrAddCurvesFromClipboardContent(c
 	    
 				    Controller.SetTransformCurveKeys(CurveIdentifier, TransformValues, TimeKeys);
 				    Controller.SetCurveFlags(CurveIdentifier, TransformCopyObject->Curve.GetCurveTypeFlags());
+			    	Controller.SetCurveComment(CurveIdentifier, TransformCopyObject->Curve.Comment);
 			    }
 		    }
 	    }

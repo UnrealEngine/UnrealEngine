@@ -301,13 +301,14 @@ void FAnimTimelineTrack_FloatCurve::Copy(UAnimTimelineClipboardContent* InOutCli
 	CopyableCurve->Curve.SetName(FloatCurve->GetName());
 	CopyableCurve->Curve.SetCurveTypeFlags(FloatCurve->GetCurveTypeFlags());
 	CopyableCurve->Curve.CopyCurve(*FloatCurve);
-
+	CopyableCurve->Curve.Comment = FloatCurve->Comment;
+	
 	// Copy curve identifier data
 	CopyableCurve->CurveName = CurveName;
 	CopyableCurve->CurveType = ERawCurveTrackTypes::RCT_Float;
 	CopyableCurve->Channel = CurveId.Channel;
 	CopyableCurve->Axis = CurveId.Axis;
-
+	
 	// Origin data
 	CopyableCurve->OriginName = GetModel()->GetAnimSequenceBase()->GetFName();
 	

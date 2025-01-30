@@ -77,6 +77,7 @@ void FAnimTimelineTrack_TransformCurve::Copy(UAnimTimelineClipboardContent* InOu
 	CopyableCurve->Curve.SetName(TransformCurve->GetName());
 	CopyableCurve->Curve.SetCurveTypeFlags(TransformCurve->GetCurveTypeFlags());
 	CopyableCurve->Curve.CopyCurve(*TransformCurve);
+	CopyableCurve->Curve.Comment = TransformCurve->Comment;
 
 	// Copy curve identifier data
 	CopyableCurve->CurveName = CurveName;
