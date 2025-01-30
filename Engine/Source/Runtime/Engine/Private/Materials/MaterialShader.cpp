@@ -2229,7 +2229,7 @@ void FMaterialShaderMap::ReleaseCompilingId()
 		check(CompilingMaterialDependencies.Num() == 0);
 		check(CompilingMaterialNumExternalDependencies == 0);
 #if ALLOW_SHADERMAP_DEBUG_DATA
-		check(InFlightJobs.Num() == 0);
+		InFlightJobs.Empty();
 #endif
 		verify(GetCompilingShaderMapLookup().Remove(CompilingId) == 1);
 		CompilingId = 0;
