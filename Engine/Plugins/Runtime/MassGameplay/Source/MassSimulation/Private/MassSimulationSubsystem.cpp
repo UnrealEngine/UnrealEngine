@@ -294,4 +294,6 @@ void UMassSimulationSubsystem::ReleaseEventHandles()
 		MassEntitySettingsChangeHandle.Reset();
 	}
 #endif // WITH_EDITOR
+
+	OnReleasingEventHandles();
 }
