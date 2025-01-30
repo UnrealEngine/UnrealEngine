@@ -239,11 +239,12 @@ private:
 	*/
 	std::atomic<bool> bLoadedByEditorPropertiesOnly{ false };
 
-	/** Set to true after serialization and postload and before returning from LoadPackage or calling load completion delegate, for loaded packages.			
-	*   Note: This flag is manipulated on different threads, do not mix with other bitfields above as they might get corrupted.
-	*/
+	/** This flag is manipulated on different threads, do not mix with other bitfields above as they might get corrupted. */
 	std::atomic<bool> bHasBeenEndLoaded{ false };
 public:
+	/** This flag becomes true for loaded packages after serialization and postload and before returning from LoadPackage or calling load completion delegate.
+	  *  For newly created packages in editor, it becomes true once the package is saved. 
+	*/
 	bool GetHasBeenEndLoaded() const
 	{
 		return bHasBeenEndLoaded.load(std::memory_order_acquire) != 0;

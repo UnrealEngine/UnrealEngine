@@ -3148,6 +3148,9 @@ ESavePackageResult InnerSave(FSaveContext& SaveContext)
 	// Mark the Package RF_Loaded after its been serialized. 
 	// This was already done for each object in the package in SaveHarvestedRealms
 	SaveContext.GetPackage()->SetFlags(RF_WasLoaded | RF_LoadCompleted);
+#if WITH_EDITORONLY_DATA
+	SaveContext.GetPackage()->SetHasBeenEndLoaded(true);
+#endif // WITH_EDITORONLY_DATA
 
 	return SaveContext.Result;
 }
