@@ -2098,8 +2098,9 @@ namespace RHIValidation
 #endif
 			)
 		{
-			BeginTrace = Log(Resource, SubresourceIndex, CreateTrace, TEXT("Begin"), TEXT("BeginTransition"), *FString::Printf(TEXT("Current: (%s) New: (%s), Flags: %s, Executing Pipeline: %s"),
+			BeginTrace = Log(Resource, SubresourceIndex, CreateTrace, TEXT("Begin"), TEXT("BeginTransition"), *FString::Printf(TEXT("Current: (%s) -> Before(%s) New: (%s), Flags: %s, Executing Pipeline: %s"),
 				*State.Current.ToString(),
+				*CurrentStateFromRHI.ToString(),
 				*TargetState.ToString(),
 				*GetResourceTransitionFlagsName(NewFlags),
 				*GetRHIPipelineName(ExecutingPipeline)
