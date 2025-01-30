@@ -189,7 +189,7 @@ void FMassEntityQuery::CacheArchetypes()
 				}
 			}
 
-			if (GroupSortingSteps.Num())
+			if (IsGrouping())
 			{
 				SortArchetypes(FirstNewArchetype);
 			}
@@ -331,6 +331,12 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 {
 	if (UE::Mass::Tweakables::bAllowParallelExecution == false && !EnumHasAnyFlags(Flags, EParallelExecutionFlags::Force))
 	{
+		ForEachEntityChunk(ExecutionContext, ExecuteFunction);
+		return;
+	}
+	else if (IsGrouping())
+	{
+		UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Warning, TEXT("Calling %hs is not supported for grouping queries yet. Calling regular ForEachEntityChunk instead."), __FUNCTION__);
 		ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 		return;
 	}

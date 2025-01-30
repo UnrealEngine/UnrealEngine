@@ -186,6 +186,12 @@ public:
 	void GroupBy(UE::Mass::FArchetypeGroupType GroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& Predicate);
 	void ResetGrouping();
 
+	/** 
+	 * @return whether the query is configured to use archetype group information to group and sort
+	 *		archetypes to be processed.
+	 */
+	 bool IsGrouping() const;
+
 #if WITH_ARCHETYPE_MATCH_OVERRIDE
 	template<typename T> requires TArchetypeMatchOverrideConcept<T>
 	void SetArchetypeMatchOverride(const T& Override);
@@ -344,6 +350,11 @@ inline void FMassEntityQuery::SetChunkFilter(const FMassChunkConditionFunction& 
 {
 	checkf(!HasChunkFilter(), TEXT("Chunk filter needs to be cleared before setting a new one."));
 	ChunkCondition = InFunction;
+}
+
+inline bool FMassEntityQuery::IsGrouping() const
+{
+	return !GroupSortingSteps.IsEmpty();
 }
 
 #undef MASS_ACHETYPE_OVERRIDE_MAX_SIZE
