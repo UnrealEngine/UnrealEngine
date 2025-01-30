@@ -756,6 +756,7 @@ void Main(
 			0.0f,					// Dither
 			Export.ShadingModelID
 		);
+		GBuffer.CustomData = Export.CustomData;
 
 		GBuffer.StoredBaseColor = GBuffer.BaseColor;
 		GBuffer.StoredMetallic = GBuffer.Metallic;
