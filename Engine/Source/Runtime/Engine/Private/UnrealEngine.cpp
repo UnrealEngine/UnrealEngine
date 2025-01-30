@@ -36,6 +36,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
 #include "UObject/UObjectIterator.h"
 #include "ParticleEmitterInstances.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/MetaData.h"
 #include "Particles/ParticleEmitter.h"
 #include "UObject/ObjectMemoryAnalyzer.h"
@@ -14368,8 +14369,9 @@ namespace UE::Private
 
 		if (Definition != nullptr)
 		{
-			UClass* NetDriverClass = StaticLoadClass(UNetDriver::StaticClass(), nullptr, *Definition->DriverClassName.ToString(), nullptr,
-				LOAD_Quiet);
+			const FString RedirectedDriverClassName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(Definition->DriverClassName.ToString())).ToString();
+
+			UClass* NetDriverClass = StaticLoadClass(UNetDriver::StaticClass(), nullptr, *RedirectedDriverClassName, nullptr, LOAD_Quiet);
 
 			// if it fails, then fall back to standard fallback
 			if (NetDriverClass == nullptr || !NetDriverClass->GetDefaultObject<UNetDriver>()->IsAvailable())

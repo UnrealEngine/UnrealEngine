@@ -462,14 +462,6 @@ void FOnlineSessionEOS::Init()
 	// Lobbies
 	LobbyHandle = EOS_Platform_GetLobbyInterface(*EOSSubsystem->EOSPlatformHandle);
 	RegisterLobbyNotifications();
-
-	bIsUsingP2PSockets = false;
-
- 	if (!GConfig->GetBool(TEXT("/Script/OnlineSubsystemEOS.NetDriverEOS"), TEXT("bIsUsingP2PSockets"), bIsUsingP2PSockets, GEngineIni))
-	{
-		// Fallback to base location
-		GConfig->GetBool(TEXT("/Script/SocketSubsystemEOS.NetDriverEOSBase"), TEXT("bIsUsingP2PSockets"), bIsUsingP2PSockets, GEngineIni);
-	}
 }
 
 /**
@@ -1564,6 +1556,16 @@ TSharedPtr<class FInternetAddr> GetHostAddress(const FString& EosHostAddress, co
 	return Result;
 }
 
+bool IsNetDriverEOS(const FName NetDriverName)
+{
+	const FNetDriverDefinition* Found = GEngine->NetDriverDefinitions.FindByPredicate([NetDriverName](const FNetDriverDefinition& Elem)
+		{
+			return Elem.DefName == NetDriverName;
+		});
+
+	return Found && Found->DriverClassName.ToString().Contains(TEXT("NetDriverEOS"));
+}
+
 uint32 FOnlineSessionEOS::CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineSession* Session)
 {
 	check(Session != nullptr);
@@ -1600,11 +1602,11 @@ uint32 FOnlineSessionEOS::CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineS
 
 	FString HostAddr;
 
-	if (!IsRunningDedicatedServer() && bIsUsingP2PSockets)
+	if (!IsRunningDedicatedServer() && IsNetDriverEOS(NAME_GameNetDriver))
 	{
 		// Because some platforms remap ports, we will use the ID of the name of the net driver to be our port instead
-		FName NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName;
-		FInternetAddrEOS TempAddr(Options.LocalUserId, NetDriverName.ToString(), GetTypeHash(NetDriverName.ToString()));
+		const FString NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName.ToString();
+		FInternetAddrEOS TempAddr(Options.LocalUserId, NetDriverName, GetTypeHash(NetDriverName));
 		HostAddr = TempAddr.ToString(true);
 	}
 	else

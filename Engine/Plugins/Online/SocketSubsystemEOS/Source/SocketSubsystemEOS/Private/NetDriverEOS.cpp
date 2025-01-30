@@ -1,15 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NetDriverEOSBase.h"
+#include "NetDriverEOS.h"
+#include "Misc/ConfigCacheIni.h"
 #include "NetConnectionEOS.h"
 #include "SocketEOS.h"
 #include "SocketSubsystemEOS.h"
 #include "Engine/Engine.h"
 #include "OnlineSubsystemUtils.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NetDriverEOSBase)
+UNetDriverEOS::UNetDriverEOS(const FObjectInitializer& ObjectInitializer)
+	:UIpNetDriver(ObjectInitializer)
+{
+	bool bUnused;
 
-bool UNetDriverEOSBase::IsAvailable() const
+	// We check if there is config for bIsUsingP2PSockets for any of the old locations of the plugin
+	if (GConfig->GetBool(TEXT("/Script/OnlineSubsystemEOS.NetDriverEOS"), TEXT("bIsUsingP2PSockets"), bUnused, GEngineIni))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("bIsUsingP2PSockets is deprecated, please remove any related config values"));
+	}
+
+	if (GConfig->GetBool(TEXT("/Script/SocketSubsystemEOS.NetDriverEOSBase"), TEXT("bIsUsingP2PSockets"), bUnused, GEngineIni))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("bIsUsingP2PSockets is deprecated, please remove any related config values"));
+	}
+}
+
+bool UNetDriverEOS::IsAvailable() const
 {
 	// Use passthrough sockets if we are a dedicated server
 	if (IsRunningDedicatedServer())
@@ -25,7 +41,7 @@ bool UNetDriverEOSBase::IsAvailable() const
 	return false;
 }
 
-bool UNetDriverEOSBase::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
+bool UNetDriverEOS::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
 {
 	if (bIsPassthrough)
 	{
@@ -74,7 +90,7 @@ bool UNetDriverEOSBase::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, c
 	TSharedRef<FInternetAddrEOS> EOSLocalAddress = StaticCastSharedRef<FInternetAddrEOS>(LocalAddress);
 	EOSLocalAddress->SetChannel((uint8)URL.Port);
 	// Set our net driver name so we don't accept connections across net driver types
-	EOSLocalAddress->SetSocketName(GetNetDriverDefinition().ToString());
+	EOSLocalAddress->SetSocketName(NetDriverName.ToString());
 
 	static_cast<FSocketEOS*>(GetSocket())->SetLocalAddress(*EOSLocalAddress);
 
@@ -83,9 +99,9 @@ bool UNetDriverEOSBase::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, c
 	return true;
 }
 
-bool UNetDriverEOSBase::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error)
+bool UNetDriverEOS::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error)
 {
-	if (!bIsUsingP2PSockets || !IsAvailable() || !ConnectURL.Host.StartsWith(EOS_CONNECTION_URL_PREFIX, ESearchCase::IgnoreCase))
+	if (!IsAvailable() || !ConnectURL.Host.StartsWith(EOS_CONNECTION_URL_PREFIX, ESearchCase::IgnoreCase))
 	{
 		UE_LOG(LogTemp, Verbose, TEXT("Connecting using IPNetDriver passthrough. ConnectUrl = (%s)"), *ConnectURL.ToString());
 
@@ -141,9 +157,9 @@ bool UNetDriverEOSBase::InitConnect(FNetworkNotify* InNotify, const FURL& Connec
 	return true;
 }
 
-bool UNetDriverEOSBase::InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error)
+bool UNetDriverEOS::InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error)
 {
-	if (!bIsUsingP2PSockets || !IsAvailable() || LocalURL.HasOption(TEXT("bIsLanMatch")) || LocalURL.HasOption(TEXT("bUseIPSockets")))
+	if (!IsAvailable() || LocalURL.HasOption(TEXT("bIsLanMatch")) || LocalURL.HasOption(TEXT("bUseIPSockets")))
 	{
 		UE_LOG(LogTemp, Verbose, TEXT("Init as IPNetDriver listen server. LocalURL = (%s)"), *LocalURL.ToString());
 
@@ -173,7 +189,7 @@ bool UNetDriverEOSBase::InitListen(FNetworkNotify* InNotify, FURL& LocalURL, boo
 	return true;
 }
 
-ISocketSubsystem* UNetDriverEOSBase::GetSocketSubsystem()
+ISocketSubsystem* UNetDriverEOS::GetSocketSubsystem()
 {
 	if (bIsPassthrough)
 	{
@@ -187,7 +203,7 @@ ISocketSubsystem* UNetDriverEOSBase::GetSocketSubsystem()
 	}
 }
 
-void UNetDriverEOSBase::Shutdown()
+void UNetDriverEOS::Shutdown()
 {
 	UE_LOG(LogTemp, Verbose, TEXT("Shutting down NetDriver"));
 
@@ -210,7 +226,7 @@ void UNetDriverEOSBase::Shutdown()
 	}
 }
 
-int UNetDriverEOSBase::GetClientPort()
+int UNetDriverEOS::GetClientPort()
 {
 	if (bIsPassthrough)
 	{
@@ -221,7 +237,7 @@ int UNetDriverEOSBase::GetClientPort()
 	return 49152;
 }
 
-UWorld* UNetDriverEOSBase::FindWorld() const
+UWorld* UNetDriverEOS::FindWorld() const
 {
 	UWorld* MyWorld = GetWorld();
 

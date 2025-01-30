@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NetConnectionEOS.h"
-#include "NetDriverEOSBase.h"
+#include "NetDriverEOS.h"
 #include "SocketEOS.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetConnectionEOS)
@@ -15,7 +15,7 @@ UNetConnectionEOS::UNetConnectionEOS(const FObjectInitializer& ObjectInitializer
 
 void UNetConnectionEOS::InitLocalConnection(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket, int32 InPacketOverhead)
 {
-	bIsPassthrough = !static_cast<UNetDriverEOSBase*>(InDriver)->bIsUsingP2PSockets || !InURL.Host.StartsWith(EOS_CONNECTION_URL_PREFIX, ESearchCase::IgnoreCase);
+	bIsPassthrough = !InURL.Host.StartsWith(EOS_CONNECTION_URL_PREFIX, ESearchCase::IgnoreCase);
 	bHasP2PSession = !bIsPassthrough;
 	  
 	if (bHasP2PSession)
@@ -34,7 +34,7 @@ void UNetConnectionEOS::InitLocalConnection(UNetDriver* InDriver, FSocket* InSoc
 
 void UNetConnectionEOS::InitRemoteConnection(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, const FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket, int32 InPacketOverhead)
 {
-	bIsPassthrough = static_cast<UNetDriverEOSBase*>(InDriver)->bIsPassthrough;
+	bIsPassthrough = static_cast<UNetDriverEOS*>(InDriver)->bIsPassthrough;
 	bHasP2PSession = !bIsPassthrough;
 
 	if (bHasP2PSession)

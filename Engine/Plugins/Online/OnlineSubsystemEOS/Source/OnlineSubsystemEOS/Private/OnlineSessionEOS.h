@@ -353,8 +353,6 @@ private:
 	FCallbackBase* JoinSessionAcceptedCallback;
 	EOS_NotificationId LeaveSessionRequestedId;
 	FCallbackBase* LeaveSessionRequestedCallback;
-
-	bool bIsUsingP2PSockets;
 };
 
 typedef TSharedPtr<FOnlineSessionEOS, ESPMode::ThreadSafe> FOnlineSessionEOSPtr;
