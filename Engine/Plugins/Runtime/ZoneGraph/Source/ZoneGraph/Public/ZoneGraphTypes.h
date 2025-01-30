@@ -503,14 +503,6 @@ struct ZONEGRAPH_API FZoneGraphDataHandle
 		Generation = InvalidGeneration;
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, FZoneGraphDataHandle& Handle)
-	{
-		Ar << Handle.Index;
-		Ar << Handle.Generation;
-
-		return Ar;
-	}
-
 	bool IsValid() const { return Generation != InvalidGeneration; }	// Any index is valid, but Generation = 0 means invalid.
 };
 
@@ -547,14 +539,6 @@ struct ZONEGRAPH_API FZoneGraphLaneHandle
 	{
 		Index = INDEX_NONE;
 		DataHandle.Reset();
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FZoneGraphLaneHandle& Handle)
-	{
-		Ar << Handle.Index;
-		Ar << Handle.DataHandle;
-
-		return Ar;
 	}
 
 	FString ToString() const { return FString::Printf(TEXT("[%d/%d]"), DataHandle.Index, Index); }
