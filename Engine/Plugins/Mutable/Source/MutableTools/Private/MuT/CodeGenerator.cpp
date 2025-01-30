@@ -27,6 +27,8 @@
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImageCrop.h"
+#include "MuT/ASTOpImageBlankLayout.h"
+#include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshClipDeform.h"
@@ -738,12 +740,11 @@ namespace mu
 			return Source;
 		}
 
-		Ptr<ASTOpFixed> BaseImage = new ASTOpFixed;
-		BaseImage->op.type = EOpType::IM_PLAINCOLOUR;
-		BaseImage->op.args.ImagePlainColour.size[0] = Size[0];
-		BaseImage->op.args.ImagePlainColour.size[1] = Size[1];
-		BaseImage->op.args.ImagePlainColour.format = Format;
-		BaseImage->op.args.ImagePlainColour.LODs = 1;
+		Ptr<ASTOpImagePlainColor> BaseImage = new ASTOpImagePlainColor;
+		BaseImage->Size[0] = Size[0];
+		BaseImage->Size[1] = Size[1];
+		BaseImage->Format = Format;
+		BaseImage->LODs = 1;
 
 		Ptr<ASTOp> CurrentImage = BaseImage;
 
@@ -1297,14 +1298,13 @@ namespace mu
 							bool bImageSizeWarning = false;
 
 							// Start with a blank image. It will be completed later with the blockSize, format and mips information
-							Ptr<ASTOpFixed> BlankImageOp;
+							Ptr<ASTOpImageBlankLayout> BlankImageOp;
 							Ptr<ASTOp> imageAd;
 							{
-								BlankImageOp = new ASTOpFixed();
-								BlankImageOp->op.type = EOpType::IM_BLANKLAYOUT;
-								BlankImageOp->SetChild(BlankImageOp->op.args.ImageBlankLayout.layout, MeshResults.LayoutOps[LayoutIndex]);
+								BlankImageOp = new ASTOpImageBlankLayout();
+								BlankImageOp->Layout = MeshResults.LayoutOps[LayoutIndex];
 								// The rest ok the op will be completed below
-								BlankImageOp->op.args.ImageBlankLayout.mipmapCount = 0;
+								BlankImageOp->MipmapCount = 0;
 								imageAd = BlankImageOp;
 							}
 
@@ -1382,11 +1382,11 @@ namespace mu
 								SurfaceNode->GetMessageContext());
 
 							// Complete the base op
-							BlankImageOp->op.args.ImageBlankLayout.blockSize[0] = uint16(LayoutBlockDesc.BlockPixelsX);
-							BlankImageOp->op.args.ImageBlankLayout.blockSize[1] = uint16(LayoutBlockDesc.BlockPixelsY);
-							BlankImageOp->op.args.ImageBlankLayout.format = GetUncompressedFormat(LayoutBlockDesc.FinalFormat);
-							BlankImageOp->op.args.ImageBlankLayout.generateMipmaps = LayoutBlockDesc.bBlocksHaveMips;
-							BlankImageOp->op.args.ImageBlankLayout.mipmapCount = 0;
+							BlankImageOp->BlockSize[0] = uint16(LayoutBlockDesc.BlockPixelsX);
+							BlankImageOp->BlockSize[1] = uint16(LayoutBlockDesc.BlockPixelsY);
+							BlankImageOp->Format = GetUncompressedFormat(LayoutBlockDesc.FinalFormat);
+							BlankImageOp->GenerateMipmaps = LayoutBlockDesc.bBlocksHaveMips;
+							BlankImageOp->MipmapCount = 0;
 
 							if (swizzleNode)
 							{

@@ -5,6 +5,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageRasterMesh.h"
+#include "MuT/ASTOpImageDisplace.h"
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/ModelPrivate.h"
@@ -399,12 +400,12 @@ namespace mu
 				break;
 			}
 
-			Ptr<ASTOpFixed> NewDisplace = mu::Clone<ASTOpFixed>(baseAt);
+			Ptr<ASTOpImageDisplace> NewDisplace = mu::Clone<ASTOpImageDisplace>(baseAt);
 
-			Ptr<ASTOp> sourceOp = NewDisplace->children[NewDisplace->op.args.ImageDisplace.source].child();
+			Ptr<ASTOp> SourceOp = NewDisplace->Source.child();
 			Ptr<ASTOpImageLayerColor> NewSource = mu::Clone<ASTOpImageLayerColor>(this);
-			NewSource->base = sourceOp;
-			NewDisplace->SetChild(NewDisplace->op.args.ImageDisplace.source, NewSource);
+			NewSource->base = SourceOp;
+			NewDisplace->Source = NewSource;
 
 			at = NewDisplace;
 			break;

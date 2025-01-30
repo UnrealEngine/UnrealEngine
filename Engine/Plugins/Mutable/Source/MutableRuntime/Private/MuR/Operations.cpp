@@ -88,7 +88,6 @@ namespace mu
 		{ EDataType::Image,			},	// IM_LUMINANCE
 		{ EDataType::Image,			},	// IM_SWIZZLE
 		{ EDataType::Image,			},	// IM_COLOURMAP
-		{ EDataType::Image,			},	// IM_GRADIENT
 		{ EDataType::Image,			},	// IM_BINARISE
 		{ EDataType::Image,			},	// IM_PLAINCOLOUR
 		{ EDataType::Image,			},	// IM_CROP
@@ -235,71 +234,6 @@ namespace mu
             f(&op.args.ColourArithmetic.a);
             f(&op.args.ColourArithmetic.b);
             break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::IM_RESIZE:
-            f(&op.args.ImageResize.source );
-            break;
-
-        case EOpType::IM_RESIZELIKE:
-            f(&op.args.ImageResizeLike.source );
-            f(&op.args.ImageResizeLike.sizeSource );
-            break;
-
-        case EOpType::IM_RESIZEREL:
-            f(&op.args.ImageResizeRel.source );
-            break;
-
-        case EOpType::IM_BLANKLAYOUT:
-            f(&op.args.ImageBlankLayout.layout );
-            break;
-
-        case EOpType::IM_INTERPOLATE:
-            f(&op.args.ImageInterpolate.factor );
-
-            for (int t=0;t<MUTABLE_OP_MAX_INTERPOLATE_COUNT;++t)
-            {
-                f(&op.args.ImageInterpolate.targets[t] );
-            }
-            break;
-
-        case EOpType::IM_SATURATE:
-            f(&op.args.ImageSaturate.base );
-            f(&op.args.ImageSaturate.factor );
-            break;
-
-        case EOpType::IM_LUMINANCE:
-            f(&op.args.ImageLuminance.base );
-            break;
-
-        case EOpType::IM_COLOURMAP:
-            f(&op.args.ImageColourMap.base );
-            f(&op.args.ImageColourMap.mask );
-            f(&op.args.ImageColourMap.map );
-            break;
-
-        case EOpType::IM_GRADIENT:
-            f(&op.args.ImageGradient.colour0 );
-            f(&op.args.ImageGradient.colour1 );
-            break;
-
-        case EOpType::IM_BINARISE:
-            f(&op.args.ImageBinarise.base );
-            f(&op.args.ImageBinarise.threshold );
-            break;
-
-        case EOpType::IM_PLAINCOLOUR:
-            f(&op.args.ImagePlainColour.colour );
-            break;
-
-        case EOpType::IM_DISPLACE:
-            f(&op.args.ImageDisplace.source );
-            f(&op.args.ImageDisplace.displacementMap );
-            break;
-
-		case EOpType::IM_INVERT:
-			f(&op.args.ImageInvert.base);
-			break;
 
         default:
 			check( false );
@@ -562,30 +496,30 @@ namespace mu
 
         case EOpType::IM_RESIZE:
         {
-			OP::ImageResizeArgs args = program.GetOpArgs<OP::ImageResizeArgs>(at);
-            f(args.source );
+			OP::ImageResizeArgs Args = program.GetOpArgs<OP::ImageResizeArgs>(at);
+            f(Args.Source );
             break;
         }
 
         case EOpType::IM_RESIZELIKE:
         {
-			OP::ImageResizeLikeArgs args = program.GetOpArgs<OP::ImageResizeLikeArgs>(at);
-            f(args.source );
-            f(args.sizeSource );
+			OP::ImageResizeLikeArgs Args = program.GetOpArgs<OP::ImageResizeLikeArgs>(at);
+            f(Args.Source );
+            f(Args.SizeSource );
             break;
         }
 
         case EOpType::IM_RESIZEREL:
         {
-			OP::ImageResizeRelArgs args = program.GetOpArgs<OP::ImageResizeRelArgs>(at);
-            f(args.source );
+			OP::ImageResizeRelArgs Args = program.GetOpArgs<OP::ImageResizeRelArgs>(at);
+            f(Args.Source );
             break;
         }
 
         case EOpType::IM_BLANKLAYOUT:
         {
-			OP::ImageBlankLayoutArgs args = program.GetOpArgs<OP::ImageBlankLayoutArgs>(at);
-            f(args.layout );
+			OP::ImageBlankLayoutArgs Args = program.GetOpArgs<OP::ImageBlankLayoutArgs>(at);
+            f(Args.Layout );
             break;
         }
 
@@ -601,12 +535,12 @@ namespace mu
 
         case EOpType::IM_INTERPOLATE:
         {
-			OP::ImageInterpolateArgs args = program.GetOpArgs<OP::ImageInterpolateArgs>(at);
-            f(args.factor );
+			OP::ImageInterpolateArgs Args = program.GetOpArgs<OP::ImageInterpolateArgs>(at);
+            f(Args.Factor );
 
-            for (int t=0;t<MUTABLE_OP_MAX_INTERPOLATE_COUNT;++t)
+            for (int32 TargetIndex=0; TargetIndex <MUTABLE_OP_MAX_INTERPOLATE_COUNT;++TargetIndex)
             {
-                f(args.targets[t] );
+                f(Args.Targets[TargetIndex]);
             }
             break;
         }
@@ -623,48 +557,40 @@ namespace mu
 
         case EOpType::IM_SATURATE:
         {
-			OP::ImageSaturateArgs args = program.GetOpArgs<OP::ImageSaturateArgs>(at);
-            f(args.base );
-            f(args.factor );
+			OP::ImageSaturateArgs Args = program.GetOpArgs<OP::ImageSaturateArgs>(at);
+            f(Args.Base );
+            f(Args.Factor );
             break;
         }
 
         case EOpType::IM_LUMINANCE:
         {
-			OP::ImageLuminanceArgs args = program.GetOpArgs<OP::ImageLuminanceArgs>(at);
-            f(args.base );
+			OP::ImageLuminanceArgs Args = program.GetOpArgs<OP::ImageLuminanceArgs>(at);
+            f(Args.Base );
             break;
         }
 
         case EOpType::IM_COLOURMAP:
         {
-			OP::ImageColourMapArgs args = program.GetOpArgs<OP::ImageColourMapArgs>(at);
-            f(args.base );
-            f(args.mask );
-            f(args.map );
-            break;
-        }
-
-        case EOpType::IM_GRADIENT:
-        {
-			OP::ImageGradientArgs args = program.GetOpArgs<OP::ImageGradientArgs>(at);
-            f(args.colour0 );
-            f(args.colour1 );
+			OP::ImageColourMapArgs Args = program.GetOpArgs<OP::ImageColourMapArgs>(at);
+            f(Args.Base );
+            f(Args.Mask );
+            f(Args.Map );
             break;
         }
 
         case EOpType::IM_BINARISE:
         {
-			OP::ImageBinariseArgs args = program.GetOpArgs<OP::ImageBinariseArgs>(at);
-            f(args.base );
-            f(args.threshold );
+			OP::ImageBinariseArgs Args = program.GetOpArgs<OP::ImageBinariseArgs>(at);
+            f(Args.Base );
+            f(Args.Threshold );
             break;
         }
 
         case EOpType::IM_PLAINCOLOUR:
         {
-			OP::ImagePlainColourArgs args = program.GetOpArgs<OP::ImagePlainColourArgs>(at);
-            f(args.colour );
+			OP::ImagePlainColorArgs args = program.GetOpArgs<OP::ImagePlainColorArgs>(at);
+            f(args.Color );
             break;
         }
 
@@ -703,16 +629,16 @@ namespace mu
 
         case EOpType::IM_DISPLACE:
         {
-			OP::ImageDisplaceArgs args = program.GetOpArgs<OP::ImageDisplaceArgs>(at);
-            f(args.source );
-            f(args.displacementMap );
+			OP::ImageDisplaceArgs Args = program.GetOpArgs<OP::ImageDisplaceArgs>(at);
+            f(Args.Source );
+            f(Args.DisplacementMap );
             break;
         }
 
 		case EOpType::IM_INVERT:
 		{
 			OP::ImageInvertArgs args = program.GetOpArgs<OP::ImageInvertArgs>(at);
-			f(args.base);
+			f(args.Base);
 			break;
 		}
 

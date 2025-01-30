@@ -7,6 +7,9 @@
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpImageCrop.h"
+#include "MuT/ASTOpImageResize.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
@@ -196,7 +199,7 @@ namespace mu
 			// TODO: May some flags be supported?
 			if (Flags == 0)
 			{
-				const ASTOpFixed* BlendPlainColor = static_cast<const ASTOpFixed*>(blendAt.get());
+				const ASTOpImagePlainColor* BlendPlainColor = static_cast<const ASTOpImagePlainColor*>(blendAt.get());
 
 				Ptr<ASTOpImageLayerColor> NewLayerColor = new ASTOpImageLayerColor;
 				NewLayerColor->base = baseAt;
@@ -204,7 +207,7 @@ namespace mu
 				NewLayerColor->blendType = blendType;
 				NewLayerColor->blendTypeAlpha = blendTypeAlpha;
 				NewLayerColor->BlendAlphaSourceChannel = BlendAlphaSourceChannel;
-				NewLayerColor->color = BlendPlainColor->children[BlendPlainColor->op.args.ImagePlainColour.colour].child();
+				NewLayerColor->color = BlendPlainColor->Color.child();
 				at = NewLayerColor;
 			}
 		}
@@ -298,16 +301,16 @@ namespace mu
 
 				case EOpType::IM_DISPLACE:
 				{
-					const ASTOpFixed* MaskDisplace = static_cast<const ASTOpFixed*>(CurrentMask.get());
-					const ASTOpFixed* BlendDisplace = static_cast<const ASTOpFixed*>(CurrentBlend.get());
+					const ASTOpImageDisplace* MaskDisplace = static_cast<const ASTOpImageDisplace*>(CurrentMask.get());
+					const ASTOpImageDisplace* BlendDisplace = static_cast<const ASTOpImageDisplace*>(CurrentBlend.get());
 					if (MaskDisplace && BlendDisplace 
 						&&
-						MaskDisplace->children[MaskDisplace->op.args.ImageDisplace.displacementMap].child()
+						MaskDisplace->DisplacementMap.child()
 						==
-						BlendDisplace->children[BlendDisplace->op.args.ImageDisplace.displacementMap].child())
+						BlendDisplace->DisplacementMap.child())
 					{
-						CurrentMask = MaskDisplace->children[MaskDisplace->op.args.ImageDisplace.source].child();
-						CurrentBlend = BlendDisplace->children[BlendDisplace->op.args.ImageDisplace.source].child();
+						CurrentMask = MaskDisplace->Source.child();
+						CurrentBlend = BlendDisplace->Source.child();
 						bMatchingAlphaExpression = true;
 					}
 					break;
@@ -341,16 +344,16 @@ namespace mu
 
 				case EOpType::IM_RESIZE:
 				{
-					const ASTOpFixed* MaskResize = static_cast<const ASTOpFixed*>(CurrentMask.get());
-					const ASTOpFixed* BlendResize = static_cast<const ASTOpFixed*>(CurrentBlend.get());
+					const ASTOpImageResize* MaskResize = static_cast<const ASTOpImageResize*>(CurrentMask.get());
+					const ASTOpImageResize* BlendResize = static_cast<const ASTOpImageResize*>(CurrentBlend.get());
 					if (MaskResize && BlendResize 
 						&&
-						MaskResize->op.args.ImageResize.size[0] == BlendResize->op.args.ImageResize.size[0]
+						MaskResize->Size[0] == BlendResize->Size[0]
 						&&
-						MaskResize->op.args.ImageResize.size[1] == BlendResize->op.args.ImageResize.size[1])
+						MaskResize->Size[1] == BlendResize->Size[1])
 					{
-						CurrentMask = MaskResize->children[MaskResize->op.args.ImageResize.source].child();
-						CurrentBlend = BlendResize->children[BlendResize->op.args.ImageResize.source].child();
+						CurrentMask = MaskResize->Source.child();
+						CurrentBlend = BlendResize->Source.child();
 						bMatchingAlphaExpression = true;
 					}
 					break;

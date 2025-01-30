@@ -28,6 +28,16 @@
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpImageCrop.h"
+#include "MuT/ASTOpImageResize.h"
+#include "MuT/ASTOpImageResizeRel.h"
+#include "MuT/ASTOpImageInterpolate.h"
+#include "MuT/ASTOpImageSaturate.h"
+#include "MuT/ASTOpImageLuminance.h"
+#include "MuT/ASTOpImageColorMap.h"
+#include "MuT/ASTOpImageBinarize.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
+#include "MuT/ASTOpImageInvert.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
 #include "MuT/ASTOpMeshProject.h"
@@ -53,8 +63,6 @@
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageFormatPrivate.h"
-#include "MuT/NodeImageGradient.h"
-#include "MuT/NodeImageGradientPrivate.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInterpolatePrivate.h"
 #include "MuT/NodeImageInvert.h"
@@ -129,7 +137,6 @@ namespace mu
 			case Node::EType::ImageTable: GenerateImage_Table(Options, Result, static_cast<const NodeImageTable*>(Node)); break;
 			case Node::EType::ImageSwizzle: GenerateImage_Swizzle(Options, Result, static_cast<const NodeImageSwizzle*>(Node)); break;
 			case Node::EType::ImageColorMap: GenerateImage_ColourMap(Options, Result, static_cast<const NodeImageColourMap*>(Node)); break;
-			case Node::EType::ImageGradient: GenerateImage_Gradient(Options, Result, static_cast<const NodeImageGradient*>(Node)); break;
 			case Node::EType::ImageBinarise: GenerateImage_Binarise(Options, Result, static_cast<const NodeImageBinarise*>(Node)); break;
 			case Node::EType::ImageLuminance: GenerateImage_Luminance(Options, Result, static_cast<const NodeImageLuminance*>(Node)); break;
 			case Node::EType::ImageLayer: GenerateImage_Layer(Options, Result, static_cast<const NodeImageLayer*>(Node)); break;
@@ -688,19 +695,17 @@ namespace mu
 
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageInterpolate);
 
-        Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_INTERPOLATE;
+        Ptr<ASTOpImageInterpolate> op = new ASTOpImageInterpolate();
 
         // Factor
-        if ( Node* pFactor = node.m_pFactor.get() )
+        if ( Node* Factor = node.m_pFactor.get() )
         {
-            op->SetChild( op->op.args.ImageInterpolate.factor, Generate_Generic( pFactor, Options));
+            op->Factor = Generate_Generic(Factor, Options);
         }
         else
         {
             // This argument is required
-            op->SetChild( op->op.args.ImageInterpolate.factor,
-                          GenerateMissingScalarCode(TEXT("Interpolation factor"), 0.5f, InNode->GetMessageContext() ));
+            op->Factor = GenerateMissingScalarCode(TEXT("Interpolation factor"), 0.5f, InNode->GetMessageContext() );
         }
 
         // Target images
@@ -708,16 +713,16 @@ namespace mu
 
 		UE::Math::TIntVector2<int32> FinalRectSize = Options.RectSize;
 
-        for ( std::size_t t=0
-            ; t< node.m_targets.Num() && numTargets<MUTABLE_OP_MAX_INTERPOLATE_COUNT
-            ; ++t )
+        for ( int32 TargetIndex=0
+            ; TargetIndex < node.m_targets.Num() && numTargets<MUTABLE_OP_MAX_INTERPOLATE_COUNT
+            ; ++TargetIndex)
         {
-            if ( node.m_targets[t] )
+            if ( node.m_targets[TargetIndex] )
             {
 				FImageGenerationOptions ChildOptions = Options;
 				ChildOptions.RectSize = FinalRectSize;
 				FImageGenerationResult BaseResult;
-				GenerateImage(ChildOptions, BaseResult, node.m_targets[t]);
+				GenerateImage(ChildOptions, BaseResult, node.m_targets[TargetIndex]);
 				Ptr<ASTOp> target = BaseResult.op;
 
 				if (FinalRectSize[0] == 0)
@@ -730,17 +735,17 @@ namespace mu
                 target = GenerateImageFormat( target, EImageFormat::RGB_UByte );
                 target = GenerateImageSize( target, FinalRectSize);
 
-                op->SetChild( op->op.args.ImageInterpolate.targets[numTargets], target);
+                op->Targets[numTargets] = target;
                 numTargets++;
             }
         }
 
         // At least one target is required
-        if (!op->op.args.ImageInterpolate.targets[0])
+        if (!op->Targets[0])
         {
             Ptr<ASTOp> target = GenerateMissingImageCode(TEXT("First interpolation image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
             target = GenerateImageSize( target, Options.RectSize);
-            op->SetChild( op->op.args.ImageInterpolate.targets[0], target);
+            op->Targets[0] = target;
         }
 
         Result.op = op;
@@ -902,38 +907,36 @@ namespace mu
 	{
 		const NodeImageSaturate::Private& node = *InNode->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_SATURATE;
-
+		Ptr<ASTOpImageSaturate> op = new ASTOpImageSaturate();
 
         // Source image
-        Ptr<ASTOp> base = 0;
+        Ptr<ASTOp> Base;
         if ( node.m_pSource )
         {
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, node.m_pSource);
-			base = BaseResult.op;
+			Base = BaseResult.op;
 		}
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Saturate image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
+			Base = GenerateMissingImageCode(TEXT("Saturate image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 		
-        base = GenerateImageFormat(base, GetRGBOrRGBAFormat(base->GetImageDesc().m_format));
-        base = GenerateImageSize( base, Options.RectSize);
-        op->SetChild( op->op.args.ImageSaturate.base, base);
+		Base = GenerateImageFormat(Base, GetRGBOrRGBAFormat(Base->GetImageDesc().m_format));
+		Base = GenerateImageSize(Base, Options.RectSize);
+        op->Base = Base;
 
 
         // Factor
-        if ( Node* pFactor = node.m_pFactor.get() )
+        if ( Node* Factor = node.m_pFactor.get() )
         {
-            op->SetChild( op->op.args.ImageSaturate.factor, Generate_Generic( pFactor, Options));
+            op->Factor = Generate_Generic(Factor, Options);
         }
         else
         {
             // This argument is required
-            op->SetChild( op->op.args.ImageSaturate.factor, GenerateMissingScalarCode(TEXT("Saturation factor"), 0.5f, InNode->GetMessageContext() ) );
+            op->Factor = GenerateMissingScalarCode(TEXT("Saturation factor"), 0.5f, InNode->GetMessageContext() );
         }
 
         Result.op = op;
@@ -945,8 +948,7 @@ namespace mu
 	{
 		const NodeImageLuminance::Private& node = *InNode->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_LUMINANCE;
+		Ptr<ASTOpImageLuminance> op = new ASTOpImageLuminance();
 
         // Source image
         Ptr<ASTOp> base;
@@ -962,7 +964,7 @@ namespace mu
             base = GenerateMissingImageCode(TEXT("Image luminance"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
         base = GenerateImageFormat( base, EImageFormat::RGB_UByte );
-        op->SetChild( op->op.args.ImageLuminance.base, base);
+        op->Base = base;
 
         Result.op = op;
     }
@@ -973,8 +975,7 @@ namespace mu
 	{
 		const NodeImageColourMap::Private& node = *InNode->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_COLOURMAP;
+		Ptr<ASTOpImageColorMap> op = new ASTOpImageColorMap();
 
         // Base image
         Ptr<ASTOp> base ;
@@ -990,7 +991,7 @@ namespace mu
             base = GenerateMissingImageCode(TEXT("Colourmap base image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
         base = GenerateImageSize( base, Options.RectSize);
-        op->SetChild( op->op.args.ImageColourMap.base, base);
+        op->Base = base;
 
         // Mask of the effect
         Ptr<ASTOp> mask;
@@ -1008,7 +1009,7 @@ namespace mu
         }
         mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
         mask = GenerateImageSize( mask, Options.RectSize);
-        op->SetChild( op->op.args.ImageColourMap.mask, mask);
+        op->Mask = mask;
 
         // Map image
         Ptr<ASTOp> MapImageOp;
@@ -1030,48 +1031,7 @@ namespace mu
             // This argument is required
 			MapImageOp = GenerateMissingImageCode(TEXT("Map image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
-        op->SetChild( op->op.args.ImageColourMap.map, MapImageOp);
-
-        Result.op = op;
-    }
-
-
-    //---------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateImage_Gradient(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageGradient* InNode)
-	{
-		const NodeImageGradient::Private& node = *InNode->GetPrivate();
-
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_GRADIENT;
-
-        // First colour
-        Ptr<ASTOp> colour0 = 0;
-        if ( Node* pColour0 = node.m_pColour0.get() )
-        {
-            colour0 = Generate_Generic( pColour0, Options);
-        }
-        else
-        {
-            // This argument is required
-            colour0 = GenerateMissingColourCode(TEXT("Gradient colour 0"), InNode->GetMessageContext() );
-        }
-        op->SetChild( op->op.args.ImageGradient.colour0, colour0);
-
-        // Second colour
-        Ptr<ASTOp> colour1 = 0;
-        if ( Node* pColour1 = node.m_pColour1.get() )
-        {
-            colour1 = Generate_Generic( pColour1, Options);
-        }
-        else
-        {
-            // This argument is required
-            colour1 = GenerateMissingColourCode(TEXT("Gradient colour 1"), InNode->GetMessageContext() );
-        }
-        op->SetChild( op->op.args.ImageGradient.colour1, colour1);
-
-        op->op.args.ImageGradient.size[0] = (uint16)FMath::Max( 2, FMath::Min( 1024, node.m_size[0] ) );
-        op->op.args.ImageGradient.size[1] = (uint16)FMath::Max( 1, FMath::Min( 1024, node.m_size[1] ) );
+        op->Map = MapImageOp;
 
         Result.op = op;
     }
@@ -1082,38 +1042,37 @@ namespace mu
 	{
 		const NodeImageBinarise::Private& node = *InNode->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_BINARISE;
+		Ptr<ASTOpImageBinarize> op = new ASTOpImageBinarize();
 
         // A image
-        Ptr<ASTOp> a;
+        Ptr<ASTOp> BaseOp;
         if ( node.m_pBase )
         {
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, node.m_pBase);
-			a = BaseResult.op;
+			BaseOp = BaseResult.op;
 		}
         else
         {
             // This argument is required
-            a = GenerateMissingImageCode(TEXT("Image Binarise Base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
+			BaseOp = GenerateMissingImageCode(TEXT("Image Binarise Base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
-        a = GenerateImageFormat( a, EImageFormat::RGB_UByte );
-        a = GenerateImageSize( a, Options.RectSize);
-        op->SetChild( op->op.args.ImageBinarise.base, a );
+		BaseOp = GenerateImageFormat(BaseOp, EImageFormat::RGB_UByte );
+		BaseOp = GenerateImageSize(BaseOp, Options.RectSize);
+        op->Base = BaseOp;
 
         // Threshold
-        Ptr<ASTOp> b = 0;
+        Ptr<ASTOp> ThresholdOp = 0;
         if ( Node* pScalar = node.m_pThreshold.get() )
         {
-            b = Generate_Generic( pScalar, Options);
+			ThresholdOp = Generate_Generic( pScalar, Options);
         }
         else
         {
             // This argument is required
-            b = GenerateMissingScalarCode(TEXT("Image Binarise Threshold"), 0.5f, InNode->GetMessageContext() );
+			ThresholdOp = GenerateMissingScalarCode(TEXT("Image Binarise Threshold"), 0.5f, InNode->GetMessageContext() );
         }
-        op->SetChild( op->op.args.ImageBinarise.threshold, b );
+        op->Threshold = ThresholdOp;
 
         Result.op = op;
     }
@@ -1153,12 +1112,11 @@ namespace mu
         // Size
         if ( node.m_relative )
         {
-            Ptr<ASTOpFixed> op = new ASTOpFixed();
-            op->op.type = EOpType::IM_RESIZEREL;
-            op->op.args.ImageResizeRel.factor[0] = node.m_sizeX;
-            op->op.args.ImageResizeRel.factor[1] = node.m_sizeY;
-            op->SetChild( op->op.args.ImageResizeRel.source, base);
-            at = op;
+            Ptr<ASTOpImageResizeRel> NewOp = new ASTOpImageResizeRel();
+			NewOp->Factor[0] = node.m_sizeX;
+			NewOp->Factor[1] = node.m_sizeY;
+			NewOp->Source = base;
+            at = NewOp;
         }
         else
         {
@@ -1183,12 +1141,11 @@ namespace mu
 				FinalImageSize[1] = (RectInCells.size[1] * FinalImageSize[1]) / grid[1];
 			}
 
-            Ptr<ASTOpFixed> op = new ASTOpFixed();
-            op->op.type = EOpType::IM_RESIZE;
-            op->op.args.ImageResize.size[0] = (uint16)FinalImageSize[0];
-            op->op.args.ImageResize.size[1] = (uint16)FinalImageSize[1];
-            op->SetChild( op->op.args.ImageResize.source, base);
-            at = op;
+            Ptr<ASTOpImageResize> ResizeOp = new ASTOpImageResize();
+			ResizeOp->Size[0] = (uint16)FinalImageSize[0];
+			ResizeOp->Size[1] = (uint16)FinalImageSize[1];
+			ResizeOp->Source = base;
+            at = ResizeOp;
         }
 
         Result.op = at;
@@ -1244,13 +1201,12 @@ namespace mu
 		}
 
 
-        Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::IM_PLAINCOLOUR;
-        op->SetChild( op->op.args.ImagePlainColour.colour, base);
-		op->op.args.ImagePlainColour.format = node.Format;
-		op->op.args.ImagePlainColour.size[0] = FinalImageSize[0];
-		op->op.args.ImagePlainColour.size[1] = FinalImageSize[1];
-		op->op.args.ImagePlainColour.LODs = 1;
+        Ptr<ASTOpImagePlainColor> op = new ASTOpImagePlainColor();
+        op->Color = base;
+		op->Format = node.Format;
+		op->Size[0] = FinalImageSize[0];
+		op->Size[1] = FinalImageSize[1];
+		op->LODs = 1;
 
         Result.op = op;
     }
@@ -1671,10 +1627,9 @@ namespace mu
 				MakeGrowMapOp->Mask = MipMask;
 			}
 
-			Ptr<ASTOpFixed> DisplaceOp = new ASTOpFixed();
-			DisplaceOp->op.type = EOpType::IM_DISPLACE;
-			DisplaceOp->SetChild(DisplaceOp->op.args.ImageDisplace.displacementMap, MakeGrowMapOp);
-			DisplaceOp->SetChild(DisplaceOp->op.args.ImageDisplace.source, ImageRasterOp);
+			Ptr<ASTOpImageDisplace> DisplaceOp = new ASTOpImageDisplace;
+			DisplaceOp->DisplacementMap = MakeGrowMapOp;
+			DisplaceOp->Source = ImageRasterOp;
 
 			Result.op = DisplaceOp;
 		}
@@ -1754,10 +1709,8 @@ namespace mu
 	{
 		const NodeImageInvert::Private& node = *InNode->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::IM_INVERT;
+		Ptr<ASTOpImageInvert> op = new ASTOpImageInvert();
 
-		// A image
 		Ptr<ASTOp> a;
 		if (node.m_pBase)
 		{
@@ -1772,7 +1725,7 @@ namespace mu
 		}
 		a = GenerateImageFormat(a, EImageFormat::RGB_UByte);
 		a = GenerateImageSize(a, Options.RectSize);
-		op->SetChild(op->op.args.ImageInvert.base, a);
+		op->Base = a;
 
 		Result.op = op;
 	}
@@ -1853,11 +1806,10 @@ namespace mu
 
         if ( desc.m_size[0] != 0 && desc.m_size[1] != 0 )
         {
-            Ptr<ASTOpFixed> sop = new ASTOpFixed();
-            sop->op.type = EOpType::IM_RESIZE;
-            sop->op.args.ImageResize.size[0] = desc.m_size[0];
-            sop->op.args.ImageResize.size[1] = desc.m_size[1];
-            sop->SetChild( sop->op.args.ImageResize.source, currentOp );
+            Ptr<ASTOpImageResize> sop = new ASTOpImageResize();
+            sop->Size[0] = desc.m_size[0];
+            sop->Size[1] = desc.m_size[1];
+            sop->Source = currentOp;
             currentOp = sop;
         }
 
@@ -1923,12 +1875,11 @@ namespace mu
 					{
 						// Use a relative resize, because at this point we may be generating a layout block and not the full image
 						float Factor = FMath::Min(MaxTextureSize / (float)(pImage->GetSizeX()), MaxTextureSize / (float)(pImage->GetSizeY()));
-						Ptr<ASTOpFixed> op = new ASTOpFixed();
-						op->op.type = EOpType::IM_RESIZEREL;
-						op->op.args.ImageResizeRel.factor[0] = Factor;
-						op->op.args.ImageResizeRel.factor[1] = Factor;
-						op->SetChild(op->op.args.ImageResizeRel.source, ImageOp);
-						ImageOp = op;
+						Ptr<ASTOpImageResizeRel> ResizeOp = new ASTOpImageResizeRel();
+						ResizeOp->Factor[0] = Factor;
+						ResizeOp->Factor[1] = Factor;
+						ResizeOp->Source = ImageOp;
+						ImageOp = ResizeOp;
 					}
 				}
 
@@ -2115,11 +2066,10 @@ namespace mu
 		{
 			if (UE::Math::TIntVector2<int32>(at->GetImageDesc().m_size) != size)
 			{
-				Ptr<ASTOpFixed> op = new ASTOpFixed();
-				op->op.type = EOpType::IM_RESIZE;
-				op->SetChild(op->op.args.ImageResize.source, at);
-				op->op.args.ImageResize.size[0] = size[0];
-				op->op.args.ImageResize.size[1] = size[1];
+				Ptr<ASTOpImageResize> op = new ASTOpImageResize();
+				op->Source = at;
+				op->Size[0] = size[0];
+				op->Size[1] = size[1];
 				Result = op;
 			}
 		}

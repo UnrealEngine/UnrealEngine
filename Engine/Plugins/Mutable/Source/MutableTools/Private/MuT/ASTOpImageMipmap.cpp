@@ -15,6 +15,8 @@
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImagePixelFormat.h"
+#include "MuT/ASTOpImageBlankLayout.h"
+#include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpSwitch.h"
 
 
@@ -136,18 +138,18 @@ namespace mu
 		case EOpType::IM_BLANKLAYOUT:
 		{
 			// Set the mipmap generation on the blank layout operation
-			Ptr<ASTOpFixed> mop = mu::Clone<ASTOpFixed>(sourceAt);
-			mop->op.args.ImageBlankLayout.generateMipmaps = 1;    // true
-			mop->op.args.ImageBlankLayout.mipmapCount = Levels;
-			at = mop;
+			Ptr<ASTOpImageBlankLayout> NewOp = mu::Clone<ASTOpImageBlankLayout>(sourceAt);
+			NewOp->GenerateMipmaps = 1;    // true
+			NewOp->MipmapCount = Levels;
+			at = NewOp;
 			break;
 		}
 
 		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Set the mipmap generation on the plaincolour operation
-			Ptr<ASTOpFixed> mop = mu::Clone<ASTOpFixed>(sourceAt);
-			mop->op.args.ImagePlainColour.LODs = Levels;
+			Ptr<ASTOpImagePlainColor> mop = mu::Clone<ASTOpImagePlainColor>(sourceAt);
+			mop->LODs = Levels;
 			at = mop;
 			break;
 		}

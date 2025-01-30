@@ -272,7 +272,6 @@ namespace mu
 		TEXT("IM_LUMINANCE     "),
 		TEXT("IM_SWIZZLE       "),
 		TEXT("IM_COLOURMAP     "),
-		TEXT("IM_GRADIENT      "),
 		TEXT("IM_BINARISE      "),
 		TEXT("IM_PLAINCOLOUR   "),
 		TEXT("IM_CROP          "),

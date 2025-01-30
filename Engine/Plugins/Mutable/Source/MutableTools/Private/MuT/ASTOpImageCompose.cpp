@@ -14,6 +14,7 @@
 #include "MuR/Types.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpImagePixelFormat.h"
+#include "MuT/ASTOpImageResize.h"
 
 
 namespace mu
@@ -256,35 +257,34 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 		{
 			// We could only take the block, but we must make sure it will have the format
 			// and size of the base.
-			mu::FImageDesc baseDesc = baseAt->GetImageDesc(true);
-			mu::FImageDesc blockDesc = blockAt->GetImageDesc(true);
+			mu::FImageDesc BaseDesc = baseAt->GetImageDesc(true);
+			mu::FImageDesc BlockDesc = blockAt->GetImageDesc(true);
 
 			at = blockAt;
 
 			// \todo isn't this a common operation?
-			if (baseDesc.m_format != blockDesc.m_format
+			if (BaseDesc.m_format != BlockDesc.m_format
 				&&
-				baseDesc.m_format != EImageFormat::None)
+				BaseDesc.m_format != EImageFormat::None)
 			{
-				mu::Ptr<ASTOpImagePixelFormat> reformat = new ASTOpImagePixelFormat;
-				reformat->Format = baseDesc.m_format;
-				reformat->FormatIfAlpha = EImageFormat::None;
-				reformat->Source = at;
-				at = reformat;
+				mu::Ptr<ASTOpImagePixelFormat> Reformat = new ASTOpImagePixelFormat;
+				Reformat->Format = BaseDesc.m_format;
+				Reformat->FormatIfAlpha = EImageFormat::None;
+				Reformat->Source = at;
+				at = Reformat;
 			}
 
-			if (baseDesc.m_size != blockDesc.m_size
+			if (BaseDesc.m_size != BlockDesc.m_size
 				&&
-				baseDesc.m_size[0] != 0
+				BaseDesc.m_size[0] != 0
 				&&
-				baseDesc.m_size[1] != 0)
+				BaseDesc.m_size[1] != 0)
 			{
-				mu::Ptr<ASTOpFixed> resize = new ASTOpFixed;
-				resize->op.type = EOpType::IM_RESIZE;
-				resize->op.args.ImageResize.size[0] = baseDesc.m_size[0];
-				resize->op.args.ImageResize.size[1] = baseDesc.m_size[1];
-				resize->SetChild(resize->op.args.ImageResize.source, at);
-				at = resize;
+				mu::Ptr<ASTOpImageResize> Resize = new ASTOpImageResize;
+				Resize->Size[0] = BaseDesc.m_size[0];
+				Resize->Size[1] = BaseDesc.m_size[1];
+				Resize->Source = at;
+				at = Resize;
 			}
 		}
 	}

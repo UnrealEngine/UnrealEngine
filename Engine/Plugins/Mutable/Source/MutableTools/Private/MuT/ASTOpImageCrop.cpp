@@ -13,6 +13,9 @@
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageRasterMesh.h"
+#include "MuT/ASTOpImageInterpolate.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
 
 
 namespace mu
@@ -46,7 +49,7 @@ namespace mu
 
 	uint64 ASTOpImageCrop::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(EOpType::IM_CROP);
+		uint64 res = std::hash<EOpType>()(GetOpType());
 		hash_combine(res, Source.child().get());
 		hash_combine(res, Min[0]);
 		hash_combine(res, Min[1]);
@@ -56,59 +59,62 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageCrop::Clone(MapChildFuncRef mapChild) const
+	Ptr<ASTOp> ASTOpImageCrop::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpImageCrop> n = new ASTOpImageCrop();
-		n->Source = mapChild(Source.child());
+		n->Source = MapChild(Source.child());
 		n->Min = Min;
 		n->Size = Size;
 		return n;
 	}
 
 
-	void ASTOpImageCrop::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	void ASTOpImageCrop::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
-		f(Source);
+		Func(Source);
 	}
 
 
-	void ASTOpImageCrop::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageCrop::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageCropArgs args;
-			memset(&args, 0, sizeof(args));
+			OP::ImageCropArgs Args={};
 
-			if (Source) args.source = Source->linkedAddress;
-			args.minX = Min[0];
-			args.minY = Min[1];
-			args.sizeX = Size[0];
-			args.sizeY = Size[1];
+			if (Source)
+			{
+				Args.source = Source->linkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IM_CROP);
-			AppendCode(program.ByteCode, args);
+			Args.minX = Min[0];
+			Args.minY = Min[1];
+			Args.sizeX = Size[0];
+			Args.sizeY = Size[1];
+
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+			Program.OpAddress.Add(Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}
 
 
-	FImageDesc ASTOpImageCrop::GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const
+	FImageDesc ASTOpImageCrop::GetImageDesc(bool bReturnBestOption, FGetImageDescContext* Context) const
 	{
 		FImageDesc Result;
 
 		// Local context in case it is necessary
-		FGetImageDescContext localContext;
-		if (!context)
+		FGetImageDescContext LocalContext;
+		if (!Context)
 		{
-			context = &localContext;
+			Context = &LocalContext;
 		}
 		else
 		{
 			// Cached result?
-			FImageDesc* PtrValue = context->m_results.Find(this);
+			FImageDesc* PtrValue = Context->m_results.Find(this);
 			if (PtrValue)
 			{
 				return *PtrValue;
@@ -118,43 +124,42 @@ namespace mu
 		// Actual work
 		if (Source)
 		{
-			Result = Source->GetImageDesc(returnBestOption, context);
+			Result = Source->GetImageDesc(bReturnBestOption, Context);
 			//Result.m_lods = 1;
 			Result.m_size[0] = Size[0];
 			Result.m_size[1] = Size[1];
 		}
 
-
 		// Cache the result
-		if (context)
+		if (Context)
 		{
-			context->m_results.Add(this, Result);
+			Context->m_results.Add(this, Result);
 		}
 
 		return Result;
 	}
 
 
-	mu::Ptr<ImageSizeExpression> ASTOpImageCrop::GetImageSizeExpression() const
+	Ptr<ImageSizeExpression> ASTOpImageCrop::GetImageSizeExpression() const
 	{
-		Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
-		pRes->type = ImageSizeExpression::ISET_CONSTANT;
-		pRes->size[0] = Size[0];
-		pRes->size[1] = Size[1];
-		return pRes;
+		Ptr<ImageSizeExpression> Res = new ImageSizeExpression;
+		Res->type = ImageSizeExpression::ISET_CONSTANT;
+		Res->size[0] = Size[0];
+		Res->size[1] = Size[1];
+		return Res;
 	}
 
 
-	void ASTOpImageCrop::GetLayoutBlockSize(int* pBlockX, int* pBlockY)
+	void ASTOpImageCrop::GetLayoutBlockSize(int32* OutBlockX, int32* OutBlockY)
 	{
 		// We didn't find any layout yet.
-		*pBlockX = 0;
-		*pBlockY = 0;
+		*OutBlockX = 0;
+		*OutBlockY = 0;
 
 		// Try the source
 		if (Source)
 		{
-			Source->GetLayoutBlockSize( pBlockX, pBlockY );
+			Source->GetLayoutBlockSize( OutBlockX, OutBlockY );
 		}
 	}
 
@@ -172,21 +177,21 @@ namespace mu
 
 	Ptr<ASTOp> ASTOpImageCrop::OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const
 	{
-		Ptr<ASTOp> at;
+		Ptr<ASTOp> Result;
 
-		Ptr<ASTOp> sourceAt = Source.child();
+		Ptr<ASTOp> SourceAt = Source.child();
 
 		// The instruction can be sunk
-		EOpType sourceType = sourceAt->GetOpType();
+		EOpType sourceType = SourceAt->GetOpType();
 		switch (sourceType)
 		{
 		case EOpType::IM_PLAINCOLOUR:
 		{
-			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(sourceAt.get());
-			NewOp->op.args.ImagePlainColour.size[0] = Size[0];
-			NewOp->op.args.ImagePlainColour.size[1] = Size[1];
-			NewOp->op.args.ImagePlainColour.LODs = 1; // TODO
-			at = NewOp;
+			Ptr<ASTOpImagePlainColor> NewOp = mu::Clone<ASTOpImagePlainColor>(SourceAt.get());
+			NewOp->Size[0] = Size[0];
+			NewOp->Size[1] = Size[1];
+			NewOp->LODs = 1; // TODO
+			Result = NewOp;
 			break;
 		}
 
@@ -195,33 +200,32 @@ namespace mu
 
 		}
 
-		return at;
+		return Result;
 	}
 
 
-	Ptr<ASTOp> ASTOpImageCrop::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
+	Ptr<ASTOp> ASTOpImageCrop::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& context) const
 	{
-		Ptr<ASTOp> at;
+		Ptr<ASTOp> Result;
 
-		Ptr<ASTOp> sourceAt = Source.child();
+		Ptr<ASTOp> SourceAt = Source.child();
 
-		switch (sourceAt->GetOpType())
+		switch (SourceAt->GetOpType())
 		{
-			// In case we have other operations with special optimisation rules.
+		// In case we have other operations with special optimisation rules.
 		case EOpType::NONE:
 			break;
 
 		default:
 		{
-			at = context.ImageCropSinker.Apply(this);
+			Result = context.ImageCropSinker.Apply(this);
 
 			break;
 		} // default
 
 		}
 
-
-		return at;
+		return Result;
 	}
 
 
@@ -431,13 +435,13 @@ namespace mu
 		case EOpType::IM_DISPLACE:
 		{
 			// We move the op down the arguments
-			Ptr<ASTOpFixed> nop = mu::Clone<ASTOpFixed>(at);
+			Ptr<ASTOpImageDisplace> nop = mu::Clone<ASTOpImageDisplace>(at);
 
-			Ptr<ASTOp> aOp = nop->children[nop->op.args.ImageDisplace.source].child();
-			nop->SetChild(nop->op.args.ImageDisplace.source, Visit(aOp, currentCropOp));
+			Ptr<ASTOp> aOp = nop->Source.child();
+			nop->Source = Visit(aOp, currentCropOp);
 
-			Ptr<ASTOp> bOp = nop->children[nop->op.args.ImageDisplace.displacementMap].child();
-			nop->SetChild(nop->op.args.ImageDisplace.displacementMap, Visit(bOp, currentCropOp));
+			Ptr<ASTOp> bOp = nop->DisplacementMap.child();
+			nop->DisplacementMap = Visit(bOp, currentCropOp);
 
 			newAt = nop;
 			break;
@@ -473,16 +477,16 @@ namespace mu
 		case EOpType::IM_INTERPOLATE:
 		{
 			// Move the op  down all the paths
-			auto newOp = mu::Clone<ASTOpFixed>(at);
+			Ptr<ASTOpImageInterpolate> NewOp = mu::Clone<ASTOpImageInterpolate>(at);
 
-			for (int v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
+			for (int32 v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 			{
-				Ptr<ASTOp> child = newOp->children[newOp->op.args.ImageInterpolate.targets[v]].child();
+				Ptr<ASTOp> child = NewOp->Targets[v].child();
 				Ptr<ASTOp> bOp = Visit(child, currentCropOp);
-				newOp->SetChild(newOp->op.args.ImageInterpolate.targets[v], bOp);
+				NewOp->Targets[v] = bOp;
 			}
 
-			newAt = newOp;
+			newAt = NewOp;
 			break;
 		}
 

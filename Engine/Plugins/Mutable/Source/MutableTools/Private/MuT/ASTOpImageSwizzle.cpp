@@ -21,6 +21,11 @@
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpImageTransform.h"
 #include "MuT/ASTOpImageMipmap.h"
+#include "MuT/ASTOpImageInterpolate.h"
+#include "MuT/ASTOpImageSaturate.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
+#include "MuT/ASTOpImageInvert.h"
 #include "MuT/ASTOpSwitch.h"
 
 namespace mu
@@ -449,7 +454,7 @@ namespace mu
 			// Swizzle down compatible displaces.
 			if (!at && sourceType == EOpType::IM_DISPLACE)
 			{
-				const ASTOpFixed* FirstDisplace = static_cast<const ASTOpFixed*>(Sources[0].child().get());
+				const ASTOpImageDisplace* FirstDisplace = static_cast<const ASTOpImageDisplace*>(Sources[0].child().get());
 				check(FirstDisplace);
 
 				bool bAreAllDisplacesCompatible = true;
@@ -457,9 +462,9 @@ namespace mu
 				{
 					if (Sources[c])
 					{
-						const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(Sources[c].child().get());
+						const ASTOpImageDisplace* Typed = static_cast<const ASTOpImageDisplace*>(Sources[c].child().get());
 						check(Typed);
-						if (FirstDisplace->op.args.ImageDisplace.displacementMap != Typed->op.args.ImageDisplace.displacementMap)
+						if (FirstDisplace->DisplacementMap != Typed->DisplacementMap)
 						{
 							bAreAllDisplacesCompatible = false;
 							break;
@@ -470,19 +475,19 @@ namespace mu
 				if (bAreAllDisplacesCompatible)
 				{
 					// Move the swizzle down all the paths
-					Ptr<ASTOpFixed> NewDisplace = mu::Clone<ASTOpFixed>(FirstDisplace);
+					Ptr<ASTOpImageDisplace> NewDisplace = mu::Clone<ASTOpImageDisplace>(FirstDisplace);
 
 					Ptr<ASTOpImageSwizzle> SourceOp = mu::Clone<ASTOpImageSwizzle>(this);
 					for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 					{
-						const ASTOpFixed* ChannelDisplace = static_cast<const ASTOpFixed*>(Sources[c].child().get());
+						const ASTOpImageDisplace* ChannelDisplace = static_cast<const ASTOpImageDisplace*>(Sources[c].child().get());
 						if (ChannelDisplace)
 						{
-							SourceOp->Sources[c] = ChannelDisplace->children[ChannelDisplace->op.args.ImageDisplace.source].child();
+							SourceOp->Sources[c] = ChannelDisplace->Source.child();
 						}
 					}
 
-					NewDisplace->SetChild(NewDisplace->op.args.ImageDisplace.source, SourceOp);
+					NewDisplace->Source = SourceOp;
 
 					at = NewDisplace;
 				}
@@ -699,21 +704,20 @@ namespace mu
 			// Swizzle down plaincolours.
 			if (!at && sourceType == EOpType::IM_PLAINCOLOUR)
 			{
-				Ptr<ASTOpFixed> NewPlain = mu::Clone<ASTOpFixed>(channelSourceAt);
+				Ptr<ASTOpImagePlainColor> NewPlain = mu::Clone<ASTOpImagePlainColor>(channelSourceAt);
 				Ptr<ASTOpFixed> NewSwizzle = new ASTOpFixed;
 				NewSwizzle->op.type = EOpType::CO_SWIZZLE;
 				for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 				{
 					if (Sources[c])
 					{
-						const ASTOpFixed* TypedPlain = static_cast<const ASTOpFixed*>(Sources[c].child().get());
-
-						NewSwizzle->SetChild(NewSwizzle->op.args.ColourSwizzle.sources[c], TypedPlain->children[TypedPlain->op.args.ImagePlainColour.colour]);
+						const ASTOpImagePlainColor* TypedPlain = static_cast<const ASTOpImagePlainColor*>(Sources[c].child().get());
+						NewSwizzle->SetChild(NewSwizzle->op.args.ColourSwizzle.sources[c], TypedPlain->Color);
 					}
 					NewSwizzle->op.args.ColourSwizzle.sourceChannels[c] = SourceChannels[c];
 				}
-				NewPlain->SetChild(NewPlain->op.args.ImagePlainColour.colour, NewSwizzle);
-				NewPlain->op.args.ImagePlainColour.format = Format;
+				NewPlain->Color = NewSwizzle;
+				NewPlain->Format = Format;
 				at = NewPlain;
 			}
 
@@ -813,8 +817,8 @@ namespace mu
 						NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
 					}
 
-					const ASTOpFixed* OldSaturate = static_cast<const ASTOpFixed*>(Sources[Channel].child().get());
-					Ptr<ASTOp> OldSaturateBase = OldSaturate->children[OldSaturate->op.args.ImageSaturate.base].child();
+					const ASTOpImageSaturate* OldSaturate = static_cast<const ASTOpImageSaturate*>(Sources[Channel].child().get());
+					Ptr<ASTOp> OldSaturateBase = OldSaturate->Base.child();
 
 					NewSwizzle->Sources[Channel] = OldSaturateBase;
 					at = NewSwizzle;
@@ -837,11 +841,11 @@ namespace mu
 			)
 		{
 			// Move the swizzle down 
-			Ptr<ASTOpFixed> NewSaturate = mu::Clone<ASTOpFixed>(Sources[0].child());
+			Ptr<ASTOpImageSaturate> NewSaturate = mu::Clone<ASTOpImageSaturate>(Sources[0].child());
 			check(NewSaturate);
 
 			Ptr<ASTOpImageSwizzle> NewSwizzle = mu::Clone<ASTOpImageSwizzle>(this);
-			Ptr<ASTOp> OldSaturateBase = NewSaturate->children[NewSaturate->op.args.ImageSaturate.base].child();
+			Ptr<ASTOp> OldSaturateBase = NewSaturate->Base.child();
 			NewSwizzle->Sources[0] = OldSaturateBase;
 			NewSwizzle->Sources[1] = OldSaturateBase;
 			NewSwizzle->Sources[2] = OldSaturateBase;
@@ -852,7 +856,7 @@ namespace mu
 				NewSwizzle->Sources[3] = OldSaturateBase;
 			}
 
-			NewSaturate->SetChild(NewSaturate->op.args.ImageSaturate.base, NewSwizzle);
+			NewSaturate->Base = NewSwizzle;
 
 			at = NewSaturate;
 		}
@@ -1240,16 +1244,14 @@ namespace mu
 
 		case EOpType::IM_INTERPOLATE:
 		{
-			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
+			Ptr<ASTOpImageInterpolate> NewOp = mu::Clone<ASTOpImageInterpolate>(at);
 
 			for (int32 v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 			{
-				Ptr<ASTOp> child = newOp->children[newOp->op.args.ImageInterpolate.targets[v]].child();
-				Ptr<ASTOp> bOp = Visit(child, CurrentSwizzleOp);
-				newOp->SetChild(newOp->op.args.ImageInterpolate.targets[v], bOp);
+				NewOp->Targets[v] = Visit(NewOp->Targets[v].child(), CurrentSwizzleOp);;
 			}
 
-			newAt = newOp;
+			newAt = NewOp;
 			break;
 		}
 
@@ -1283,11 +1285,11 @@ namespace mu
 
 		case EOpType::IM_DISPLACE:
 		{
-			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
+			Ptr<ASTOpImageDisplace> NewOp = mu::Clone<ASTOpImageDisplace>(at);
 
-			Ptr<ASTOp> Child = NewOp->children[NewOp->op.args.ImageDisplace.source].child();
+			Ptr<ASTOp> Child = NewOp->Source.child();
 			Ptr<ASTOp> NewSource = Visit(Child, CurrentSwizzleOp);
-			NewOp->SetChild(NewOp->op.args.ImageDisplace.source, NewSource);
+			NewOp->Source = NewSource;
 
 			newAt = NewOp;
 			break;
@@ -1295,11 +1297,11 @@ namespace mu
 
 		case EOpType::IM_INVERT:
 		{
-			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
+			Ptr<ASTOpImageInvert> NewOp = mu::Clone<ASTOpImageInvert>(at);
 
-			Ptr<ASTOp> Child = NewOp->children[NewOp->op.args.ImageInvert.base].child();
+			Ptr<ASTOp> Child = NewOp->Base.child();
 			Ptr<ASTOp> NewSource = Visit(Child, CurrentSwizzleOp);
-			NewOp->SetChild(NewOp->op.args.ImageInvert.base, NewSource);
+			NewOp->Base = NewSource;
 
 			newAt = NewOp;
 			break;

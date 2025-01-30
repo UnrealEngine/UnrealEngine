@@ -20,6 +20,8 @@
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageMultiLayer.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
@@ -440,15 +442,15 @@ namespace mu
             case EOpType::IM_DISPLACE:
             {
                 recurse = false;
-				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
+				const ASTOpImageDisplace* op = static_cast<const ASTOpImageDisplace*>(node.get());
 				TArray<bool> newState;
 				newState.Init(false, int32(EImageFormat::Count));
-				RecurseWithState( op->children[op->op.args.ImageDisplace.source].child(), newState );
+				RecurseWithState( op->Source.child(), newState );
 
                 newState[(int32)EImageFormat::L_UByte ] = true;
                 newState[(int32)EImageFormat::L_UByteRLE ] = true;
 
-                RecurseWithState( op->children[op->op.args.ImageDisplace.displacementMap].child(), newState );
+                RecurseWithState( op->DisplacementMap.child(), newState );
                 break;
             }
 
@@ -774,13 +776,12 @@ namespace mu
 					NewColor->op.args.ColourConstant.value[2] = PlainColor[2];
 					NewColor->op.args.ColourConstant.value[3] = PlainColor[3];
 
-					Ptr<ASTOpFixed> NewPlain = new ASTOpFixed;
-					NewPlain->op.type = EOpType::IM_PLAINCOLOUR;
-					NewPlain->SetChild( NewPlain->op.args.ImagePlainColour.colour, NewColor );
-					NewPlain->op.args.ImagePlainColour.format = pOld->GetFormat();
-					NewPlain->op.args.ImagePlainColour.size[0] = pOld->GetSizeX();
-					NewPlain->op.args.ImagePlainColour.size[1] = pOld->GetSizeY();
-					NewPlain->op.args.ImagePlainColour.LODs = 1;
+					Ptr<ASTOpImagePlainColor> NewPlain = new ASTOpImagePlainColor;
+					NewPlain->Color = NewColor;
+					NewPlain->Format = pOld->GetFormat();
+					NewPlain->Size[0] = pOld->GetSizeX();
+					NewPlain->Size[1] = pOld->GetSizeY();
+					NewPlain->LODs = 1;
 
 					ASTOp::Replace(n, NewPlain);
 

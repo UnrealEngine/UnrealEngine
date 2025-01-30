@@ -179,9 +179,6 @@ namespace mu
         //! grey-level.
         IM_COLOURMAP,
 
-        //! Build a horizontal gradient image from two colours
-        IM_GRADIENT,
-
         //! Generate a black and white image from an image and a threshold.
         IM_BINARISE,
 
@@ -618,19 +615,17 @@ namespace mu
 
         struct ImageResizeArgs
         {
-            ADDRESS source;
-            uint16 size[2];
-
-            inline uint16 GetSize(int i) const { return size[i]; }
+            ADDRESS Source;
+            uint16 Size[2];
         };
 
         struct ImageResizeLikeArgs
         {
             //! Image that will be resized
-            ADDRESS source;
+            ADDRESS Source;
 
             //! Image whose size will be used to resize the source.
-            ADDRESS sizeSource;
+            ADDRESS SizeSource;
         };
 
         struct ImageResizeVarArgs
@@ -645,25 +640,25 @@ namespace mu
         struct ImageResizeRelArgs
         {
             //! Image that will be resized
-            ADDRESS source;
+            ADDRESS Source;
 
             //! Factor for each axis.
-            float factor[2];
+            float Factor[2];
         };
 
         struct ImageBlankLayoutArgs
         {
-            ADDRESS layout;
+            ADDRESS Layout;
 
-            //! Size of a layout block in pixels.
-            uint16 blockSize[2];
-			EImageFormat format;
+            /** Size of a layout block in pixels. */
+            uint16 BlockSize[2];
+			EImageFormat Format;
 
-            //! If true, generate mipmaps
-            uint8 generateMipmaps;
+            /** If true, generate mipmaps. */
+            uint8 GenerateMipmaps;
 
-            //! Mipmaps to generate if mipmaps are to be generated. 0 means all.
-            uint8 mipmapCount;
+            /** Mipmaps to generate if mipmaps are to be generated. 0 means all. */
+            uint8 MipmapCount;
         };
 
         struct ImageComposeArgs
@@ -675,30 +670,23 @@ namespace mu
 
         struct ImageInterpolateArgs
         {
-            ADDRESS factor;
-            ADDRESS targets[ MUTABLE_OP_MAX_INTERPOLATE_COUNT ];
-        };
-
-        struct ImageInterpolate3Args
-        {
-            ADDRESS factor1, factor2;
-            ADDRESS target0, target1, target2;
+            ADDRESS Factor;
+            ADDRESS Targets[ MUTABLE_OP_MAX_INTERPOLATE_COUNT ];
         };
 
         struct ImageSaturateArgs
         {
-            //! Image to modify.
-            ADDRESS base;
+            /** Image to modify. */
+            ADDRESS Base;
 
-            //! Saturation factor: 0 desaturates, 1 leaves the same, >1 saturates
-            ADDRESS factor;
-
+            /** Saturation factor : 0 desaturates, 1 leaves the same, >1 saturates */
+            ADDRESS Factor;
         };
 
         struct ImageLuminanceArgs
         {
             //! Image to modify.
-            ADDRESS base;
+            ADDRESS Base;
         };
 
         struct ImageSwizzleArgs
@@ -710,37 +698,25 @@ namespace mu
 
         struct ImageColourMapArgs
         {
-            ADDRESS base;
-            ADDRESS mask;
-            ADDRESS map;
-        };
-
-        struct ImageGradientArgs
-        {
-            ADDRESS colour0;
-            ADDRESS colour1;
-            uint16 size[2];
+            ADDRESS Base;
+            ADDRESS Mask;
+            ADDRESS Map;
         };
 
         struct ImageBinariseArgs
         {
-            ADDRESS base;
-            ADDRESS threshold;
+            ADDRESS Base;
+            ADDRESS Threshold;
         };
 
-        struct ImagePlainColourArgs
+        struct ImagePlainColorArgs
         {
-            ADDRESS colour;
-			EImageFormat format;
-            uint16 size[2];
+            ADDRESS Color;
+			EImageFormat Format;
+            uint16 Size[2];
 
 			/** Number of mipmaps to generate. 0 means all the chain. */
 			uint8 LODs;
-        };
-
-        struct ImageGPUArgs
-        {
-            ADDRESS program;
         };
 
         struct ImageCropArgs
@@ -796,13 +772,13 @@ namespace mu
 
         struct ImageDisplaceArgs
         {
-            ADDRESS source;
-            ADDRESS displacementMap;
+            ADDRESS Source;
+            ADDRESS DisplacementMap;
         };
 
 		struct ImageInvertArgs
 		{
-			ADDRESS base;
+			ADDRESS Base;
 		};
 
         struct ImageNormalCompositeArgs
@@ -1119,24 +1095,6 @@ namespace mu
             ColourFromScalarsArgs ColourFromScalars;
             ArithmeticArgs ColourArithmetic;
 
-            //-------------------------------------------------------------------------------------
-            ImageResizeArgs ImageResize;
-            ImageResizeLikeArgs ImageResizeLike;
-            ImageResizeVarArgs ImageResizeVar;
-            ImageResizeRelArgs ImageResizeRel;
-            ImageBlankLayoutArgs ImageBlankLayout;
-            ImageInterpolateArgs ImageInterpolate;
-            ImageInterpolate3Args ImageInterpolate3;
-            ImageSaturateArgs ImageSaturate;
-            ImageLuminanceArgs ImageLuminance;
-            ImageColourMapArgs ImageColourMap;
-            ImageGradientArgs ImageGradient;
-            ImageBinariseArgs ImageBinarise;
-            ImagePlainColourArgs ImagePlainColour;
-            ImageGPUArgs ImageGPU;
-            ImageDisplaceArgs ImageDisplace;
-			ImageInvertArgs ImageInvert;
-
         } FArgs;
 
         FArgs args;
@@ -1148,10 +1106,6 @@ namespace mu
     MUTABLE_DEFINE_POD_SERIALISABLE(OP);
     MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(OP);
     
-    // Check that we didn't go out of control with the operation size
-    static_assert( sizeof(OP::FArgs)==28, "Argument union has an unexpected size." );
-    static_assert( sizeof(OP)==32, "Operation struct has an unexpected size." );
-
 
 	//! Types of data handled by the Mutable runtime.
 	enum class EDataType : uint8

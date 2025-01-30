@@ -3369,7 +3369,7 @@ namespace mu
             switch (Item.Stage)
             {
             case 0:
-                AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.source, Item) );
+                AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.Source, Item) );
                 break;
 
             case 1:
@@ -3392,16 +3392,16 @@ namespace mu
             {
             case 0:
                 AddOp(FScheduledOp(Item.At, Item, 1),
-                      	FScheduledOp(Args.source, Item),
-                        FScheduledOp(Args.sizeSource, Item));
+                      	FScheduledOp(Args.Source, Item),
+                        FScheduledOp(Args.SizeSource, Item));
                 break;
 
             case 1:
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_RESIZELIKE_1)
             	
-                TSharedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.source,Item) );
-                TSharedPtr<const FImage> SizeBase = LoadImage( FCacheAddress(Args.sizeSource,Item) );
+                TSharedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.Source,Item) );
+                TSharedPtr<const FImage> SizeBase = LoadImage( FCacheAddress(Args.SizeSource,Item) );
 				FImageSize DestSize = SizeBase->GetSize();
 				Release(SizeBase);
 
@@ -3450,7 +3450,7 @@ namespace mu
             switch (Item.Stage)
             {
             case 0:
-                AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.source, Item) );
+                AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.Source, Item) );
                 break;
 
             case 1:
@@ -3472,18 +3472,18 @@ namespace mu
             switch (Item.Stage)
             {
             case 0:
-                AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.layout, Item, 0));
+                AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
                 break;
 
             case 1:
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_BLANKLAYOUT_1)
             		
-                TSharedPtr<const FLayout> pLayout = LoadLayout(FScheduledOp::FromOpAndOptions(Args.layout, Item, 0));
+                TSharedPtr<const FLayout> pLayout = LoadLayout(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
 
                 FIntPoint SizeInBlocks = pLayout->GetGridSize();
 
-				FIntPoint BlockSizeInPixels(Args.blockSize[0], Args.blockSize[1]);
+				FIntPoint BlockSizeInPixels(Args.BlockSize[0], Args.BlockSize[1]);
 
 				// Image size if we don't skip any mipmap
 				FIntPoint FullImageSizeInPixels = SizeInBlocks * BlockSizeInPixels;
@@ -3516,20 +3516,20 @@ namespace mu
 				}
 
                 int32 MipsToGenerate = 1;
-                if (Args.generateMipmaps)
+                if (Args.GenerateMipmaps)
                 {
-                    if (Args.mipmapCount == 0)
+                    if (Args.MipmapCount == 0)
                     {
 						MipsToGenerate = FImage::GetMipmapCount(ImageSizeInPixels.X, ImageSizeInPixels.Y);
                     }
                     else
                     {
-						MipsToGenerate = FMath::Max(Args.mipmapCount - MipsToSkip, 1);
+						MipsToGenerate = FMath::Max(Args.MipmapCount - MipsToSkip, 1);
                     }
                 }
 
 				// It needs to be initialized in case it has gaps.
-                TSharedPtr<FImage> New = CreateImage(ImageSizeInPixels.X, ImageSizeInPixels.Y, MipsToGenerate, EImageFormat(Args.format), EInitializationType::Black );
+                TSharedPtr<FImage> New = CreateImage(ImageSizeInPixels.X, ImageSizeInPixels.Y, MipsToGenerate, EImageFormat(Args.Format), EInitializationType::Black );
                 StoreImage(Item, New);
                 break;
             }
@@ -3645,7 +3645,7 @@ namespace mu
             {
             case 0:
                 AddOp( FScheduledOp( Item.At, Item, 1),
-                       FScheduledOp( Args.factor, Item) );
+                       FScheduledOp( Args.Factor, Item) );
                 break;
 
             case 1:
@@ -3655,13 +3655,13 @@ namespace mu
                 // Targets must be consecutive
                 int32 count = 0;
                 for ( int32 i=0
-                    ; i<MUTABLE_OP_MAX_INTERPOLATE_COUNT && Args.targets[i]
+                    ; i<MUTABLE_OP_MAX_INTERPOLATE_COUNT && Args.Targets[i]
                     ; ++i )
                 {
                     count++;
                 }
 
-                float factor = LoadScalar( FCacheAddress(Args.factor,Item) );
+                float factor = LoadScalar( FCacheAddress(Args.Factor,Item) );
 
                 float delta = 1.0f/(count-1);
                 int32 min = (int32)floorf( factor/delta );
@@ -3678,18 +3678,18 @@ namespace mu
                 if ( bifactor < UE_SMALL_NUMBER )
                 {
                     AddOp( FScheduledOp( Item.At, Item, 2, dataPos),
-                            FScheduledOp( Args.targets[min], Item) );
+                            FScheduledOp( Args.Targets[min], Item) );
                 }
                 else if ( bifactor > 1.0f-UE_SMALL_NUMBER )
                 {
                     AddOp( FScheduledOp( Item.At, Item, 2, dataPos),
-                            FScheduledOp( Args.targets[max], Item) );
+                            FScheduledOp( Args.Targets[max], Item) );
                 }
                 else
                 {
                     AddOp( FScheduledOp( Item.At, Item, 2, dataPos),
-                            FScheduledOp( Args.targets[min], Item),
-                            FScheduledOp( Args.targets[max], Item) );
+                            FScheduledOp( Args.Targets[min], Item),
+                            FScheduledOp( Args.Targets[max], Item) );
                 }
                 break;
             }
@@ -3701,7 +3701,7 @@ namespace mu
                 // Targets must be consecutive
                 int32 count = 0;
                 for ( int32 i=0
-                    ; i<MUTABLE_OP_MAX_INTERPOLATE_COUNT && Args.targets[i]
+                    ; i<MUTABLE_OP_MAX_INTERPOLATE_COUNT && Args.Targets[i]
                     ; ++i )
                 {
                     count++;
@@ -3715,18 +3715,18 @@ namespace mu
 
                 if (Bifactor < UE_SMALL_NUMBER)
                 {
-                    TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.targets[Min], Item));
+                    TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Targets[Min], Item));
 					StoreImage(Item, Source);
 				}
                 else if (Bifactor > 1.0f - UE_SMALL_NUMBER)
                 {
-                    TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.targets[Max], Item));
+                    TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Targets[Max], Item));
 					StoreImage(Item, Source);
 				}
                 else
                 {
-					TSharedPtr<const FImage> pMin = LoadImage(FCacheAddress(Args.targets[Min], Item));
-                    TSharedPtr<const FImage> pMax = LoadImage(FCacheAddress(Args.targets[Max], Item));
+					TSharedPtr<const FImage> pMin = LoadImage(FCacheAddress(Args.Targets[Min], Item));
+                    TSharedPtr<const FImage> pMax = LoadImage(FCacheAddress(Args.Targets[Max], Item));
 
                     if (pMin && pMax)
                     {						
@@ -3819,8 +3819,8 @@ namespace mu
             {
             case 0:
                 AddOp( FScheduledOp( Item.At, Item, 1),
-                        FScheduledOp( Args.base, Item ),
-                        FScheduledOp::FromOpAndOptions( Args.factor, Item, 0 ));
+                        FScheduledOp( Args.Base, Item ),
+                        FScheduledOp::FromOpAndOptions( Args.Factor, Item, 0 ));
                 break;
 
             case 1:
@@ -3843,14 +3843,14 @@ namespace mu
             {
             case 0:
                 AddOp( FScheduledOp( Item.At, Item, 1),
-                        FScheduledOp( Args.base, Item ) );
+                        FScheduledOp( Args.Base, Item ) );
                 break;
 
             case 1:
             {
            		MUTABLE_CPUPROFILER_SCOPE(IM_LUMINANCE_1)
             		
-                TSharedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.base,Item) );
+                TSharedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.Base,Item) );
 
 				TSharedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
                 ImageLuminance( Result.Get(),Base.Get() );
@@ -3899,18 +3899,18 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.base, Item ),
-                           FScheduledOp( Args.mask, Item ),
-                           FScheduledOp( Args.map, Item ) );
+                           FScheduledOp( Args.Base, Item ),
+                           FScheduledOp( Args.Mask, Item ),
+                           FScheduledOp( Args.Map, Item ) );
                 break;
 
             case 1:
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_COLOURMAP_1)
             		
-                TSharedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.base,Item) );
-                TSharedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.mask,Item) );
-                TSharedPtr<const FImage> Map = LoadImage( FCacheAddress(Args.map,Item) );
+                TSharedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Base,Item) );
+                TSharedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.Mask,Item) );
+                TSharedPtr<const FImage> Map = LoadImage( FCacheAddress(Args.Map,Item) );
 
 				bool bOnlyOneMip = (Mask->GetLODCount() < Source->GetLODCount());
 
@@ -3948,38 +3948,6 @@ namespace mu
             break;
         }
 
-        case EOpType::IM_GRADIENT:
-        {
-			OP::ImageGradientArgs Args = Program.GetOpArgs<OP::ImageGradientArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                AddOp( FScheduledOp( Item.At, Item, 1),
-                        FScheduledOp::FromOpAndOptions( Args.colour0, Item, 0 ),
-                        FScheduledOp::FromOpAndOptions( Args.colour1, Item, 0 ) );
-                break;
-
-            case 1:
-            {
-				MUTABLE_CPUPROFILER_SCOPE(IM_GRADIENT_1)
-            		
-				FVector4f colour0 = LoadColor(FScheduledOp::FromOpAndOptions(Args.colour0, Item, 0));
-				FVector4f colour1 = LoadColor(FScheduledOp::FromOpAndOptions(Args.colour1, Item, 0));
-
-				TSharedPtr<FImage> Result = CreateImage(Args.size[0], Args.size[1], 1, EImageFormat::RGB_UByte, EInitializationType::NotInitialized);
-                ImageGradient( Result.Get(), colour0, colour1 );
-
-				StoreImage( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
         case EOpType::IM_BINARISE:
         {
 			OP::ImageBinariseArgs Args = Program.GetOpArgs<OP::ImageBinariseArgs>(Item.At);
@@ -3987,17 +3955,17 @@ namespace mu
             {
             case 0:
                 AddOp( FScheduledOp( Item.At, Item, 1),
-                        FScheduledOp( Args.base, Item ),
-                        FScheduledOp::FromOpAndOptions( Args.threshold, Item, 0 ) );
+                        FScheduledOp( Args.Base, Item ),
+                        FScheduledOp::FromOpAndOptions( Args.Threshold, Item, 0 ) );
                 break;
 
             case 1:
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_BINARISE_1)
             		
-                TSharedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.base,Item) );
+                TSharedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.Base,Item) );
 
-                float c = LoadScalar(FScheduledOp::FromOpAndOptions(Args.threshold, Item, 0));
+                float c = LoadScalar(FScheduledOp::FromOpAndOptions(Args.Threshold, Item, 0));
 
                 TSharedPtr<FImage> Result = CreateImage(pA->GetSizeX(), pA->GetSizeY(), pA->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
 				ImageBinarise( Result.Get(), pA.Get(), c );
@@ -4020,7 +3988,7 @@ namespace mu
 			switch (Item.Stage)
 			{
 			case 0:
-				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.base, Item));
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Base, Item));
 				break;
 
 			case 1:
@@ -4038,21 +4006,21 @@ namespace mu
 
         case EOpType::IM_PLAINCOLOUR:
         {
-			OP::ImagePlainColourArgs Args = Program.GetOpArgs<OP::ImagePlainColourArgs>(Item.At);
+			OP::ImagePlainColorArgs Args = Program.GetOpArgs<OP::ImagePlainColorArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
-				AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp::FromOpAndOptions( Args.colour, Item, 0 ) );
+				AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp::FromOpAndOptions( Args.Color, Item, 0 ) );
                 break;
 
             case 1:
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_PLAINCOLOUR_1)
             		
-				FVector4f c = LoadColor(FScheduledOp::FromOpAndOptions(Args.colour, Item, 0));
+				FVector4f c = LoadColor(FScheduledOp::FromOpAndOptions(Args.Color, Item, 0));
 
-				uint16 SizeX = Args.size[0];
-				uint16 SizeY = Args.size[1];
+				uint16 SizeX = Args.Size[0];
+				uint16 SizeY = Args.Size[1];
 				int32 LODs = Args.LODs;
 				
 				// This means all the mip chain
@@ -4068,7 +4036,7 @@ namespace mu
 					--LODs;
 				}
 
-                TSharedPtr<FImage> pA = CreateImage( SizeX, SizeY, FMath::Max(LODs,1), EImageFormat(Args.format), EInitializationType::NotInitialized );
+                TSharedPtr<FImage> pA = CreateImage( SizeX, SizeY, FMath::Max(LODs,1), EImageFormat(Args.Format), EInitializationType::NotInitialized );
 
 				ImOp.FillColor(pA.Get(), c);
 
@@ -4651,16 +4619,16 @@ namespace mu
             {
             case 0:
                 AddOp( FScheduledOp( Item.At, Item, 1),
-                        FScheduledOp( Args.source, Item ),
-                        FScheduledOp( Args.displacementMap, Item ) );
+                        FScheduledOp( Args.Source, Item ),
+                        FScheduledOp( Args.DisplacementMap, Item ) );
 				break;
 
             case 1:
             {
                 MUTABLE_CPUPROFILER_SCOPE(IM_DISPLACE_1)
 
-                TSharedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.source,Item) );
-                TSharedPtr<const FImage> pMap = LoadImage( FCacheAddress(Args.displacementMap,Item) );
+                TSharedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Source,Item) );
+                TSharedPtr<const FImage> pMap = LoadImage( FCacheAddress(Args.DisplacementMap,Item) );
 
 				if (!Source)
 				{
@@ -6406,12 +6374,12 @@ namespace mu
 			{
 			case 0:
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.source, Item, 0, Item.CustomState));
+						FScheduledOp(Args.Source, Item, 0, Item.CustomState));
 				break;
 
 			case 1:
-				HeapImageDesc[Item.CustomState].m_size[0] = Args.size[0];
-				HeapImageDesc[Item.CustomState].m_size[1] = Args.size[1];
+				HeapImageDesc[Item.CustomState].m_size[0] = Args.Size[0];
+				HeapImageDesc[Item.CustomState].m_size[1] = Args.Size[1];
 				StoreValidDesc(Item);
 				break;
 
@@ -6438,8 +6406,8 @@ namespace mu
 				int32 ResultArrayAddress = HeapData.Add(ResultArrayData);
 
 				AddOp(FScheduledOp(Item.At, Item, 1, ResultArrayAddress), 
-						FScheduledOp(Args.source, Item, 0, ResultArrayData.ReturnArray.Begin + 0),
-						FScheduledOp(Args.sizeSource, Item, 0, ResultArrayData.ReturnArray.Begin + 1));
+						FScheduledOp(Args.Source, Item, 0, ResultArrayData.ReturnArray.Begin + 0),
+						FScheduledOp(Args.SizeSource, Item, 0, ResultArrayData.ReturnArray.Begin + 1));
 
 				break;
 			}
@@ -6478,15 +6446,15 @@ namespace mu
 			{
 			case 0:
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.source, Item, 0, Item.CustomState));
+						FScheduledOp(Args.Source, Item, 0, Item.CustomState));
 				break;
 
 			case 1:
 			{
 				FExtendedImageDesc& ResultAndBaseDesc = HeapImageDesc[Item.CustomState];
 				FImageSize DestSize(
-					uint16(ResultAndBaseDesc.m_size[0] * Args.factor[0] + 0.5f),
-					uint16(ResultAndBaseDesc.m_size[1] * Args.factor[1] + 0.5f));
+					uint16(ResultAndBaseDesc.m_size[0] * Args.Factor[0] + 0.5f),
+					uint16(ResultAndBaseDesc.m_size[1] * Args.Factor[1] + 0.5f));
 				ResultAndBaseDesc.m_size = DestSize;
 				StoreValidDesc(Item);
 				break;
@@ -6507,7 +6475,7 @@ namespace mu
 			case 0:
 			{
 				// We need to run the full layout
-				FScheduledOp FullLayoutOp(Args.layout, Item);
+				FScheduledOp FullLayoutOp(Args.Layout, Item);
 				FullLayoutOp.Type = FScheduledOp::EType::Full;
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), FullLayoutOp);
 				break;
@@ -6515,26 +6483,26 @@ namespace mu
 
 			case 1:
 			{
-				TSharedPtr<const FLayout> pLayout = LoadLayout(FCacheAddress(Args.layout, Item));
+				TSharedPtr<const FLayout> pLayout = LoadLayout(FCacheAddress(Args.Layout, Item));
 
 				FIntPoint SizeInBlocks = pLayout->GetGridSize();
-				FIntPoint BlockSizeInPixels(Args.blockSize[0], Args.blockSize[1]);
+				FIntPoint BlockSizeInPixels(Args.BlockSize[0], Args.BlockSize[1]);
 				FIntPoint ImageSizeInPixels = SizeInBlocks * BlockSizeInPixels;
 
 				FExtendedImageDesc& ResultAndBaseDesc = HeapImageDesc[Item.CustomState];
 				FImageSize DestSize(uint16(ImageSizeInPixels.X), uint16(ImageSizeInPixels.Y));
 				ResultAndBaseDesc.m_size = DestSize;
-				ResultAndBaseDesc.m_format = Args.format;
+				ResultAndBaseDesc.m_format = Args.Format;
 				
-				if (Args.generateMipmaps)
+				if (Args.GenerateMipmaps)
 				{
-					if (Args.mipmapCount == 0)
+					if (Args.MipmapCount == 0)
 					{
 						ResultAndBaseDesc.m_lods = FImage::GetMipmapCount(ImageSizeInPixels.X, ImageSizeInPixels.Y);
 					}
 					else
 					{
-						ResultAndBaseDesc.m_lods = Args.mipmapCount;
+						ResultAndBaseDesc.m_lods = Args.MipmapCount;
 					}
 				}
 				StoreValidDesc(Item);
@@ -6602,7 +6570,7 @@ namespace mu
 			int32 NumImages = 0;
 			for (; NumImages < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++NumImages)
 			{
-				if (!Args.targets[NumImages])
+				if (!Args.Targets[NumImages])
 				{
 					break;
 				}
@@ -6624,7 +6592,7 @@ namespace mu
 
 				for (int32 Index = 0; Index < NumImages; ++Index)
 				{
-					Deps.Add(FScheduledOp(Args.targets[Index], Item, 0, ResultArrayData.ReturnArray.Begin + Index));
+					Deps.Add(FScheduledOp(Args.Targets[Index], Item, 0, ResultArrayData.ReturnArray.Begin + Index));
 				}
 
 				AddOp(FScheduledOp(Item.At, Item, 1, ResultArrayAddress), Deps); 
@@ -6662,7 +6630,7 @@ namespace mu
 			case 0: 
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.base, Item, 0, Item.CustomState)); 
+						FScheduledOp(Args.Base, Item, 0, Item.CustomState)); 
 				break;
 			}
 			case 1: StoreValidDesc(Item); break;
@@ -6679,7 +6647,7 @@ namespace mu
 			case 0:
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.base, Item, 0, Item.CustomState));
+						FScheduledOp(Args.Base, Item, 0, Item.CustomState));
 				break;
 			}
 			case 1:
@@ -6766,23 +6734,12 @@ namespace mu
 			case 0: 
 			{	
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.base, Item, 0, Item.CustomState));
+						FScheduledOp(Args.Base, Item, 0, Item.CustomState));
 				break;
 			}
 			case 1: StoreValidDesc(Item); break;
 			default: check(false);
 			}
-			break;
-		}
-
-		case EOpType::IM_GRADIENT:
-		{
-			OP::ImageGradientArgs Args = Program.GetOpArgs<OP::ImageGradientArgs>(Item.At);
-			HeapImageDesc[Item.CustomState].m_size[0] = Args.size[0];
-			HeapImageDesc[Item.CustomState].m_size[1] = Args.size[1];
-			HeapImageDesc[Item.CustomState].m_lods = 1;
-			HeapImageDesc[Item.CustomState].m_format = EImageFormat::RGB_UByte;
-			StoreValidDesc(Item);
 			break;
 		}
 
@@ -6794,7 +6751,7 @@ namespace mu
 			case 0:
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.base, Item, 0, Item.CustomState));
+						FScheduledOp(Args.Base, Item, 0, Item.CustomState));
 				break;
 			}
 			case 1:
@@ -6817,7 +6774,7 @@ namespace mu
 			case 0: 
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState), 
-						FScheduledOp(Args.base, Item, 0, Item.CustomState)); 
+						FScheduledOp(Args.Base, Item, 0, Item.CustomState)); 
 				break;
 			}
 			case 1: StoreValidDesc(Item); break;
@@ -6828,11 +6785,11 @@ namespace mu
 
 		case EOpType::IM_PLAINCOLOUR:
 		{
-			OP::ImagePlainColourArgs Args = Program.GetOpArgs<OP::ImagePlainColourArgs>(Item.At);
-			HeapImageDesc[Item.CustomState].m_size[0] = Args.size[0];
-			HeapImageDesc[Item.CustomState].m_size[1] = Args.size[1];
+			OP::ImagePlainColorArgs Args = Program.GetOpArgs<OP::ImagePlainColorArgs>(Item.At);
+			HeapImageDesc[Item.CustomState].m_size[0] = Args.Size[0];
+			HeapImageDesc[Item.CustomState].m_size[1] = Args.Size[1];
 			HeapImageDesc[Item.CustomState].m_lods = Args.LODs;
-			HeapImageDesc[Item.CustomState].m_format = Args.format;
+			HeapImageDesc[Item.CustomState].m_format = Args.Format;
 			StoreValidDesc(Item);
 			break;
 		}
@@ -6950,7 +6907,7 @@ namespace mu
 			case 0: 
 			{
 				AddOp(FScheduledOp(Item.At, Item, 1, Item.CustomState),
-						FScheduledOp(Args.source, Item, 0, Item.CustomState));
+						FScheduledOp(Args.Source, Item, 0, Item.CustomState));
 				break;
 			}
 			case 1: StoreValidDesc(Item); break;

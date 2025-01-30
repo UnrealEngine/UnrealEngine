@@ -3012,14 +3012,14 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case mu::EOpType::IM_RESIZE:
 	{
 		mu::OP::ImageResizeArgs Args = Program.GetOpArgs<mu::OP::ImageResizeArgs>(MutableOperation);
-		OpName += FString::Printf(TEXT(" %d x %d"), int32(Args.size[0]), int32(Args.size[1]));
+		OpName += FString::Printf(TEXT(" %d x %d"), int32(Args.Size[0]), int32(Args.Size[1]));
 		break;
 	}
 
 	case mu::EOpType::IM_RESIZEREL:
 	{
 		mu::OP::ImageResizeRelArgs Args = Program.GetOpArgs<mu::OP::ImageResizeRelArgs>(MutableOperation);
-		OpName += FString::Printf(TEXT(" %.3f x %.3f"), Args.factor[0], Args.factor[1]);
+		OpName += FString::Printf(TEXT(" %.3f x %.3f"), Args.Factor[0], Args.Factor[1]);
 		break;
 	}
 
@@ -3063,10 +3063,10 @@ void FMutableCodeTreeElement::GenerateLabelText()
 
 	case mu::EOpType::IM_PLAINCOLOUR:
 	{
-		mu::OP::ImagePlainColourArgs Args = Program.GetOpArgs<mu::OP::ImagePlainColourArgs>(MutableOperation);
+		mu::OP::ImagePlainColorArgs Args = Program.GetOpArgs<mu::OP::ImagePlainColorArgs>(MutableOperation);
 		OpName += TEXT(" format: ");
-		OpName += StringCast<TCHAR>(mu::TypeInfo::s_imageFormatName[int32(Args.format)]).Get();
-		OpName += FString::Printf(TEXT(" size %d x %d"), Args.size[0], Args.size[1]);
+		OpName += StringCast<TCHAR>(mu::TypeInfo::s_imageFormatName[int32(Args.Format)]).Get();
+		OpName += FString::Printf(TEXT(" size %d x %d"), Args.Size[0], Args.Size[1]);
 		OpName += FString::Printf(TEXT(" mips %d"), Args.LODs);
 		break;
 	}

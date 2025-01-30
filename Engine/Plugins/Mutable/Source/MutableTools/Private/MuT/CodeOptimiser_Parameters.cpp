@@ -8,6 +8,9 @@
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
+#include "MuT/ASTOpImageResizeLike.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
@@ -222,9 +225,9 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
-    Ptr<ASTOp> EnsureValidMask( Ptr<ASTOp> mask, Ptr<ASTOp> base )
+    Ptr<ASTOp> EnsureValidMask( Ptr<ASTOp> Mask, Ptr<ASTOp> Base )
     {
-        if ( !mask )
+        if ( !Mask)
         {
             Ptr<ASTOpFixed> whiteOp = new ASTOpFixed;
             whiteOp->op.type = EOpType::CO_CONSTANT;
@@ -233,23 +236,21 @@ namespace mu
 			whiteOp->op.args.ColourConstant.value[2] = 1;
 			whiteOp->op.args.ColourConstant.value[3] = 1;
 
-            Ptr<ASTOpFixed> wplainOp = new ASTOpFixed;
-            wplainOp->op.type = EOpType::IM_PLAINCOLOUR;
-            wplainOp->SetChild( wplainOp->op.args.ImagePlainColour.colour, whiteOp );
-            wplainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
-            wplainOp->op.args.ImagePlainColour.size[0] = 4;
-			wplainOp->op.args.ImagePlainColour.size[1] = 4;
-			wplainOp->op.args.ImagePlainColour.LODs = 1;
+            Ptr<ASTOpImagePlainColor> wplainOp = new ASTOpImagePlainColor;
+            wplainOp->Color = whiteOp;
+            wplainOp->Format = EImageFormat::L_UByte;
+            wplainOp->Size[0] = 4;
+			wplainOp->Size[1] = 4;
+			wplainOp->LODs = 1;
 
-            Ptr<ASTOpFixed> wresizeOp = new ASTOpFixed;
-            wresizeOp->op.type = EOpType::IM_RESIZELIKE;
-            wresizeOp->SetChild( wresizeOp->op.args.ImageResizeLike.source, wplainOp );
-            wresizeOp->SetChild( wresizeOp->op.args.ImageResizeLike.sizeSource, base );
+            Ptr<ASTOpImageResizeLike> ResizeOp = new ASTOpImageResizeLike;
+			ResizeOp->Source = wplainOp;
+			ResizeOp->SizeSource = Base;
 
-            mask = wresizeOp;
+			Mask = ResizeOp;
         }
 
-        return mask;
+        return Mask;
     }
 
 
@@ -457,21 +458,19 @@ namespace mu
 							blackOp->op.args.ColourConstant.value[2] = 0;
 							blackOp->op.args.ColourConstant.value[3] = 1;
 
-                            Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                            plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                            plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                            plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
-                            plainOp->op.args.ImagePlainColour.size[0] = 4;
-							plainOp->op.args.ImagePlainColour.size[1] = 4;
-							plainOp->op.args.ImagePlainColour.LODs = 1;
+                            Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+                            plainOp->Color = blackOp;
+                            plainOp->Format = EImageFormat::L_UByte;
+                            plainOp->Size[0] = 4;
+							plainOp->Size[1] = 4;
+							plainOp->LODs = 1;
 
-                            Ptr<ASTOpFixed> resizeOp = new ASTOpFixed;
-                            resizeOp->op.type = EOpType::IM_RESIZELIKE;
-                            resizeOp->SetChild( resizeOp->op.args.ImageResizeLike.source, plainOp );
-                            resizeOp->SetChild( resizeOp->op.args.ImageResizeLike.sizeSource, typedYes->base );
+                            Ptr<ASTOpImageResizeLike> ResizeOp = new ASTOpImageResizeLike;
+							ResizeOp->Source = plainOp;
+							ResizeOp->SizeSource = typedYes->base.child();
 
                             Ptr<ASTOpConditional> maskOp = mu::Clone<ASTOpConditional>(TypedOp);
-                            maskOp->no = resizeOp;
+                            maskOp->no = ResizeOp;
 
                             // If there is no mask (because it is optional), we need to make a
                             // white plain image
@@ -564,21 +563,19 @@ namespace mu
 							blackOp->op.args.ColourConstant.value[2] = 0;
 							blackOp->op.args.ColourConstant.value[3] = 1;
 
-                            Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                            plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                            plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                            plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
-                            plainOp->op.args.ImagePlainColour.size[0] = 4;
-							plainOp->op.args.ImagePlainColour.size[1] = 4;
-							plainOp->op.args.ImagePlainColour.LODs = 1;
+                            Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+                            plainOp->Color = blackOp;
+                            plainOp->Format = EImageFormat::L_UByte;
+                            plainOp->Size[0] = 4;
+							plainOp->Size[1] = 4;
+							plainOp->LODs = 1;
 
-                            Ptr<ASTOpFixed> resizeOp = new ASTOpFixed;
-                            resizeOp->op.type = EOpType::IM_RESIZELIKE;
-                            resizeOp->SetChild( resizeOp->op.args.ImageResizeLike.source, plainOp );
-                            resizeOp->SetChild( resizeOp->op.args.ImageResizeLike.sizeSource, typedNo->base );
+                            Ptr<ASTOpImageResizeLike> ResizeOp = new ASTOpImageResizeLike;
+							ResizeOp->Source = plainOp;
+							ResizeOp->SizeSource = typedNo->base.child();
 
                             Ptr<ASTOpConditional> maskOp = mu::Clone<ASTOpConditional>(TypedOp);
-                            maskOp->no = resizeOp;
+                            maskOp->no = ResizeOp;
 
                             // If there is no mask (because it is optional), we need to make a
                             // white plain image
@@ -1028,20 +1025,18 @@ namespace mu
                         blackOp->op.args.ColourConstant.value[2] = 0;
 						blackOp->op.args.ColourConstant.value[3] = 1;
 
-                        Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                        plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                        plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
-                        plainOp->op.args.ImagePlainColour.size[0] = 4;
-						plainOp->op.args.ImagePlainColour.size[1] = 4;
-						plainOp->op.args.ImagePlainColour.LODs = 1;
+                        Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+                        plainOp->Color = blackOp;
+                        plainOp->Format = EImageFormat::L_UByte;
+                        plainOp->Size[0] = 4;
+						plainOp->Size[1] = 4;
+						plainOp->LODs = 1;
 
-                        Ptr<ASTOpFixed> baseResizeOp = new ASTOpFixed;
-                        baseResizeOp->op.type = EOpType::IM_RESIZELIKE;
-                        baseResizeOp->SetChild( baseResizeOp->op.args.ImageResizeLike.sizeSource, baseAt );
-                        baseResizeOp->SetChild( baseResizeOp->op.args.ImageResizeLike.source, plainOp );
+                        Ptr<ASTOpImageResizeLike> BaseResizeOp = new ASTOpImageResizeLike;
+						BaseResizeOp->SizeSource = baseAt;
+						BaseResizeOp->Source = plainOp;
 
-                        maskOp->Base = baseResizeOp;
+                        maskOp->Base = BaseResizeOp;
                     }
 
                     // The base is composition of the layer base on the compose base
@@ -1085,20 +1080,18 @@ namespace mu
                         blackOp->op.args.ColourConstant.value[2] = 0;
 						blackOp->op.args.ColourConstant.value[3] = 1;
 
-                        Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                        plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                        plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
-                        plainOp->op.args.ImagePlainColour.size[0] = 4;
-						plainOp->op.args.ImagePlainColour.size[1] = 4;
-						plainOp->op.args.ImagePlainColour.LODs = 1;
+                        Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+                        plainOp->Color = blackOp;
+                        plainOp->Format = EImageFormat::L_UByte;
+                        plainOp->Size[0] = 4;
+						plainOp->Size[1] = 4;
+						plainOp->LODs = 1;
 
-                        Ptr<ASTOpFixed> baseResizeOp = new ASTOpFixed;
-                        baseResizeOp->op.type = EOpType::IM_RESIZELIKE;
-                        baseResizeOp->SetChild( baseResizeOp->op.args.ImageResizeLike.sizeSource, baseAt );
-                        baseResizeOp->SetChild( baseResizeOp->op.args.ImageResizeLike.source, plainOp );
+                        Ptr<ASTOpImageResizeLike> BaseResizeOp = new ASTOpImageResizeLike;
+						BaseResizeOp->SizeSource = baseAt;
+						BaseResizeOp->Source = plainOp;
 
-                        maskOp->Base = baseResizeOp;
+                        maskOp->Base = BaseResizeOp;
                     }
 
                     // The blended is a compose of the blended image on a blank image
@@ -1113,21 +1106,19 @@ namespace mu
                         blackOp->op.args.ColourConstant.value[2] = 0;
 						blackOp->op.args.ColourConstant.value[3] = 1;
 
-                        Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                        plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                        plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
+                        Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+                        plainOp->Color = blackOp;
                         FImageDesc blendedDesc = baseAt->GetImageDesc();
-                        plainOp->op.args.ImagePlainColour.format = blendedDesc.m_format;
-                        plainOp->op.args.ImagePlainColour.size[0] = 4;
-						plainOp->op.args.ImagePlainColour.size[1] = 4;
-						plainOp->op.args.ImagePlainColour.LODs = 1;
+                        plainOp->Format = blendedDesc.m_format;
+                        plainOp->Size[0] = 4;
+						plainOp->Size[1] = 4;
+						plainOp->LODs = 1;
 
-                        Ptr<ASTOpFixed> resizeOp = new ASTOpFixed;
-                        resizeOp->op.type = EOpType::IM_RESIZELIKE;
-                        resizeOp->SetChild( resizeOp->op.args.ImageResizeLike.sizeSource, baseAt );
-                        resizeOp->SetChild( resizeOp->op.args.ImageResizeLike.source, plainOp );
+                        Ptr<ASTOpImageResizeLike> ResizeOp = new ASTOpImageResizeLike;
+						ResizeOp->SizeSource = baseAt;
+						ResizeOp->Source = plainOp;
 
-                        blendedOp->Base = resizeOp;
+                        blendedOp->Base = ResizeOp;
                     }
 
                     // The base is composition of the softlight base on the compose base
@@ -1198,23 +1189,21 @@ namespace mu
                         blackOp->op.args.ColourConstant.value[2] = 0;
 						blackOp->op.args.ColourConstant.value[3] = 1;
 
-                        Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                        plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                        plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte; //TODO: FORMAT_LIKE
-                        plainOp->op.args.ImagePlainColour.size[0] = 4;
-						plainOp->op.args.ImagePlainColour.size[1] = 4;
-						plainOp->op.args.ImagePlainColour.LODs = 1;
+                        Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+						plainOp->Color = blackOp;
+                        plainOp->Format = EImageFormat::L_UByte; //TODO: FORMAT_LIKE
+                        plainOp->Size[0] = 4;
+						plainOp->Size[1] = 4;
+						plainOp->LODs = 1;
 
-                        Ptr<ASTOpFixed> blockResizeOp = new ASTOpFixed;
-                        blockResizeOp->op.type = EOpType::IM_RESIZELIKE;
-                        blockResizeOp->SetChild( blockResizeOp->op.args.ImageResizeLike.sizeSource, blockAt );
-                        blockResizeOp->SetChild( blockResizeOp->op.args.ImageResizeLike.source, plainOp );
+                        Ptr<ASTOpImageResizeLike> BlockResizeOp = new ASTOpImageResizeLike;
+						BlockResizeOp->SizeSource = blockAt;
+						BlockResizeOp->Source = plainOp;
 
                         // Blank out the block from the mask
 						Ptr<ASTOp> newMaskBase = EnsureValidMask( typedBaseAt->mask.child(), baseAt );
                         maskOp->Base = newMaskBase;
-                        maskOp->BlockImage = blockResizeOp;
+                        maskOp->BlockImage = BlockResizeOp;
                     }
 
                     // The base is composition of the softlight base on the compose base
@@ -1245,23 +1234,21 @@ namespace mu
                         blackOp->op.args.ColourConstant.value[2] = 0;
 						blackOp->op.args.ColourConstant.value[3] = 1;
 
-                        Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
-                        plainOp->op.type = EOpType::IM_PLAINCOLOUR;
-                        plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte; //TODO: FORMAT_LIKE
-                        plainOp->op.args.ImagePlainColour.size[0] = 4;
-						plainOp->op.args.ImagePlainColour.size[1] = 4;
-						plainOp->op.args.ImagePlainColour.LODs = 1;
+                        Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
+                        plainOp->Color = blackOp;
+                        plainOp->Format = EImageFormat::L_UByte; //TODO: FORMAT_LIKE
+                        plainOp->Size[0] = 4;
+						plainOp->Size[1] = 4;
+						plainOp->LODs = 1;
 
-                        Ptr<ASTOpFixed> blockResizeOp = new ASTOpFixed;
-                        blockResizeOp->op.type = EOpType::IM_RESIZELIKE;
-                        blockResizeOp->SetChild( blockResizeOp->op.args.ImageResizeLike.sizeSource, blockAt );
-                        blockResizeOp->SetChild( blockResizeOp->op.args.ImageResizeLike.source, plainOp );
+                        Ptr<ASTOpImageResizeLike> BlockResizeOp = new ASTOpImageResizeLike;
+						BlockResizeOp->SizeSource = blockAt;
+						BlockResizeOp->Source = plainOp;
 
                         // Blank out the block from the mask
                         Ptr<ASTOp> newMaskBase = EnsureValidMask( typedBaseAt->mask.child(), baseAt );
                         maskOp->Base = newMaskBase;
-                        maskOp->BlockImage = blockResizeOp;
+                        maskOp->BlockImage = BlockResizeOp;
                     }
 
                     // The base is composition of the effect base on the compose base
@@ -1548,15 +1535,15 @@ namespace mu
 
             case EOpType::IM_DISPLACE:
             {
-				const ASTOpFixed* TypedOp = static_cast<const ASTOpFixed*>(At.get());
+				const ASTOpImageDisplace* TypedOp = static_cast<const ASTOpImageDisplace*>(At.get());
 
-                RecurseWithCurrentState( TypedOp->children[TypedOp->op.args.ImageDisplace.source].child() );
+                RecurseWithCurrentState( TypedOp->Source.child() );
 
                 std::array<uint8, SIZE_T(EImageFormat::Count)> NewState;
                 NewState.fill(0);
                 NewState[SIZE_T(EImageFormat::L_UByte) ] = 1;
                 NewState[SIZE_T(EImageFormat::L_UByteRLE) ] = 1;
-                RecurseWithState( TypedOp->children[TypedOp->op.args.ImageDisplace.displacementMap].child(), NewState );
+                RecurseWithState( TypedOp->DisplacementMap.child(), NewState );
                 break;
             }
 

@@ -17,6 +17,11 @@
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageRasterMesh.h"
+#include "MuT/ASTOpImageBlankLayout.h"
+#include "MuT/ASTOpImageInterpolate.h"
+#include "MuT/ASTOpImagePlainColor.h"
+#include "MuT/ASTOpImageDisplace.h"
+#include "MuT/ASTOpImageInvert.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CompilerPrivate.h"
 
@@ -145,11 +150,11 @@ namespace mu
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
 			{
-				mu::Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(sourceAt);
+				mu::Ptr<ASTOpImageDisplace> newOp = mu::Clone<ASTOpImageDisplace>(sourceAt);
 
 				mu::Ptr<ASTOpImagePixelFormat> fop = mu::Clone<ASTOpImagePixelFormat>(this);
-				fop->Source = newOp->children[newOp->op.args.ImageDisplace.source].child();
-				newOp->SetChild(newOp->op.args.ImageDisplace.source, fop);
+				fop->Source = newOp->Source.child();
+				newOp->Source = fop;
 
 				at = newOp;
 			}
@@ -161,11 +166,11 @@ namespace mu
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
 			{
-				mu::Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(sourceAt);
+				mu::Ptr<ASTOpImageInvert> newOp = mu::Clone<ASTOpImageInvert>(sourceAt);
 
 				mu::Ptr<ASTOpImagePixelFormat> fop = mu::Clone<ASTOpImagePixelFormat>(this);
-				fop->Source = newOp->children[newOp->op.args.ImageInvert.base].child();
-				newOp->SetChild(newOp->op.args.ImageInvert.base, fop);
+				fop->Source = newOp->Base.child();
+				newOp->Base = fop;
 
 				at = newOp;
 			}
@@ -193,9 +198,9 @@ namespace mu
 		case EOpType::IM_BLANKLAYOUT:
 		{
 			// Just make sure the layout format is the right one and forget the op
-			auto nop = mu::Clone<ASTOpFixed>(sourceAt);
+			Ptr<ASTOpImageBlankLayout> NewOp = mu::Clone<ASTOpImageBlankLayout>(sourceAt);
 
-			EImageFormat layoutFormat = (EImageFormat)nop->op.args.ImageBlankLayout.format;
+			EImageFormat layoutFormat = NewOp->Format;
 			if (FormatIfAlpha != EImageFormat::None
 				&&
 				GetImageFormatData(layoutFormat).Channels > 3)
@@ -203,26 +208,26 @@ namespace mu
 				format = FormatIfAlpha;
 			}
 
-			nop->op.args.ImageBlankLayout.format = format;
-			at = nop;
+			NewOp->Format = format;
+			at = NewOp;
 			break;
 		}
 
 		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Just make sure the format is the right one and forget the op
-			auto nop = mu::Clone<ASTOpFixed>(sourceAt);
+			Ptr<ASTOpImagePlainColor> NewOp = mu::Clone<ASTOpImagePlainColor>(sourceAt);
 
-			EImageFormat layoutFormat = (EImageFormat)nop->op.args.ImagePlainColour.format;
+			EImageFormat LayoutFormat = NewOp->Format;
 			if (FormatIfAlpha != EImageFormat::None
 				&&
-				GetImageFormatData(layoutFormat).Channels > 3)
+				GetImageFormatData(LayoutFormat).Channels > 3)
 			{
 				format = FormatIfAlpha;
 			}
 
-			nop->op.args.ImagePlainColour.format = format;
-			at = nop;
+			NewOp->Format = format;
+			at = NewOp;
 			break;
 		}
 
@@ -469,13 +474,13 @@ namespace mu
 			if (!bIsCompressedFormat)
 			{
 				// Move the format down all the paths
-				Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
+				Ptr<ASTOpImageInterpolate> newOp = mu::Clone<ASTOpImageInterpolate>(at);
 
 				for (int v = 0; v < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++v)
 				{
-					Ptr<ASTOp> child = newOp->children[newOp->op.args.ImageInterpolate.targets[v]].child();
-					Ptr<ASTOp> bOp = Visit(child, currentFormatOp);
-					newOp->SetChild(newOp->op.args.ImageInterpolate.targets[v], bOp);
+					Ptr<ASTOp> Child = newOp->Targets[v].child();
+					Ptr<ASTOp> FormattedChild = Visit(Child, currentFormatOp);
+					newOp->Targets[v] = FormattedChild;
 				}
 
 				newAt = newOp;

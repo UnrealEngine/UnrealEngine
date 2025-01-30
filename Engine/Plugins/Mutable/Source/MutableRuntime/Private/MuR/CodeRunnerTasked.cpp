@@ -1453,8 +1453,8 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(FImageSaturateTask_Prepare);
 		bOutFailed = false;
 
-		TSharedPtr<const FImage> Source = Runner->LoadImage(FCacheAddress(Args.base, Op));
-		Factor = Runner->LoadScalar(FScheduledOp::FromOpAndOptions(Args.factor, Op, 0));
+		TSharedPtr<const FImage> Source = Runner->LoadImage(FCacheAddress(Args.Base, Op));
+		Factor = Runner->LoadScalar(FScheduledOp::FromOpAndOptions(Args.Factor, Op, 0));
 
 		if (!Source)
 		{
@@ -1531,14 +1531,14 @@ namespace mu
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		FImageSize destSize = FImageSize(Args.size[0], Args.size[1]);
+		FImageSize destSize = FImageSize(Args.Size[0], Args.Size[1]);
 
 		// Apply the mips-to-skip to the dest size
 		int32 MipsToSkip = Op.ExecutionOptions;
 		destSize[0] = FMath::Max(destSize[0] >> MipsToSkip, 1);
 		destSize[1] = FMath::Max(destSize[1] >> MipsToSkip, 1);
 
-		Base = Runner->LoadImage(FCacheAddress(Args.source, Op));
+		Base = Runner->LoadImage(FCacheAddress(Args.Source, Op));
 		if (!Base 
 			|| 
 			( Base->GetSizeX()==destSize[0] && Base->GetSizeY()==destSize[1] )
@@ -1581,7 +1581,7 @@ namespace mu
 		// This runs on a random worker thread
 		MUTABLE_CPUPROFILER_SCOPE(FImageResizeTask);
 
-		FImageSize destSize = FImageSize( Args.size[0], Args.size[1]);
+		FImageSize destSize = FImageSize( Args.Size[0], Args.Size[1]);
 
 		// Apply the mips-to-skip to the dest size
 		int32 MipsToSkip = Op.ExecutionOptions;
@@ -1652,7 +1652,7 @@ namespace mu
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		Base = Runner->LoadImage(FCacheAddress(Args.source, Op));
+		Base = Runner->LoadImage(FCacheAddress(Args.Source, Op));
 		if (!Base)
 		{
 			Runner->StoreImage(Op, Base);
@@ -1660,8 +1660,8 @@ namespace mu
 		}
 
 		DestSize = FImageSize(
-			uint16(FMath::Max(1.0, Base->GetSizeX() * Args.factor[0] + 0.5f)),
-			uint16(FMath::Max(1.0, Base->GetSizeY() * Args.factor[1] + 0.5f)));
+			uint16(FMath::Max(1.0, Base->GetSizeX() * Args.Factor[0] + 0.5f)),
+			uint16(FMath::Max(1.0, Base->GetSizeY() * Args.Factor[1] + 0.5f)));
 
 		if (Base->GetSizeX() == DestSize[0] && Base->GetSizeY() == DestSize[1])
 		{
@@ -1757,7 +1757,7 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(FImageInvertTask_Prepare);
 		bOutFailed = false;
 
-		TSharedPtr<const FImage> Source = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TSharedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionIndex, Op.ExecutionOptions });
 
 		// Create destination data
 		Result = Runner->CloneOrTakeOver(Source);
