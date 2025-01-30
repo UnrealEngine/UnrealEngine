@@ -57,10 +57,10 @@ public:
 	int NumSteps = 10;
 
 	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Source River Water Bodies"))
-	TArray<TObjectPtr<AWaterBody>> SourceRiverWaterBodies;
+	TArray<TSoftObjectPtr<AWaterBody>> SourceRiverWaterBodies;
 
 	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Sink River Water Bodies"))
-	TArray<TObjectPtr<AWaterBody>> SinkRiverWaterBodies;
+	TArray<TSoftObjectPtr<AWaterBody>> SinkRiverWaterBodies;
 
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Render State"))
 	TEnumAsByte<EShallowWaterRenderState> RenderState = EShallowWaterRenderState::WaterComponent;
@@ -90,7 +90,7 @@ public:
 	bool bUseCapture = true;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
-	TArray<TObjectPtr<AActor>> BottomContourActors;
+	TArray<TSoftObjectPtr<AActor>> BottomContourActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<FName> BottomContourTags;
@@ -99,7 +99,7 @@ public:
 	float BottomContourCaptureOffset = 5000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
-	TArray<TObjectPtr<AActor>> DilatedBottomContourActors;
+	TArray<TSoftObjectPtr<AActor>> DilatedBottomContourActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<FName> DilatedBottomContourTags;		
@@ -121,7 +121,7 @@ public:
 #if WITH_EDITOR
 	void Rebuild();
 
-	void AddActorsToRawArray(const TArray<TObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
+	void AddActorsToRawArray(const TArray<TSoftObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
 
 	void AddTaggedActorsToArray(TArray<FName>& TagsToUse, TArray<AActor*>& BottomContourActorsRawPtr);
 
@@ -156,14 +156,14 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr <UMaterialInterface> OriginalWaterBodyRiverToOceanTransitionMaterial;
 
-	bool QueryWaterAtSplinePoint(TObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
+	bool QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
 	
 private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
-	
+
 	UPROPERTY()
-	TSet <TObjectPtr<AWaterBody>> AllWaterBodies;
+	TSet <TSoftObjectPtr<AWaterBody>> AllWaterBodies;
 
 	UPROPERTY()
 	FVector2D WorldGridSize;
