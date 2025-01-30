@@ -1750,11 +1750,23 @@ void UConsole::BeginState_Open(FName PreviousStateName)
 	{
 		FlushPlayerInput();
 	}
-}
 
+	// Ensure we receive IE_Pressed with LeftMouseButton
+	PreviousMouseCaptureMode = GetOuterUGameViewportClient()->GetMouseCaptureMode();
+	GetOuterUGameViewportClient()->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
+	Selection.bActive = false;
+	Selection.bCapture = false;
+	Selection.bMade = false;
+	Selection.Offset = 0.0f;
+}
 
 void UConsole::EndState_Open(FName NextStateName)
 {
+	// Restore mouse capture for non-open states (only if nothing else modified it while the console was open otherwise, let's keep the new mode)
+	if (GetOuterUGameViewportClient()->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
+	{
+		GetOuterUGameViewportClient()->SetMouseCaptureMode(PreviousMouseCaptureMode);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2074,9 +2086,6 @@ void UConsole::FakeGotoState(FName NextStateName)
 	else if (ConsoleState == NAME_Open)
 	{
 		EndState_Open(NextStateName);
-
-		// Restore mouse capture for non-open states
-		GetOuterUGameViewportClient()->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently);
 	}
 	if (NextStateName == NAME_Typing)
 	{
@@ -2098,13 +2107,6 @@ void UConsole::FakeGotoState(FName NextStateName)
 
 		// Console has opened
 		OnConsoleActivationStateChanged.Broadcast(true);
-
-		// Ensure we receive IE_Pressed with LeftMouseButton
-		GetOuterUGameViewportClient()->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
-		Selection.bActive = false;
-		Selection.bCapture = false;
-		Selection.bMade = false;
-		Selection.Offset = 0.0f;
 	}
 	else if (NextStateName == NAME_None)
 	{
