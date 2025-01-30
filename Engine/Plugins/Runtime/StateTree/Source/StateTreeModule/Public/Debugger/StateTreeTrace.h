@@ -27,6 +27,7 @@ namespace UE::StateTreeTrace
 {
 	void RegisterGlobalDelegates();
 	void UnregisterGlobalDelegates();
+	UE_DEPRECATED(5.6, "This method will no longer be exposed publicly.")
 	FStateTreeIndex16 FindOrAddDebugIdForAsset(const UStateTree* StateTree);
 	void OutputPhaseScopeEvent(FStateTreeInstanceDebugId InstanceId, EStateTreeUpdatePhase Phase, EStateTreeTraceEventType EventType, FStateTreeStateHandle StateHandle);
 	void OutputAssetDebugIdEvent(const UStateTree* StateTree, FStateTreeIndex16 AssetDebugId);

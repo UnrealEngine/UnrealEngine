@@ -832,10 +832,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
-	// Set scoped phase only for properly initialized context with valid Instance data
-	// since we need it to output the InstanceId 
-	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StopTree);
-
 	// Make sure that we return a valid completion status (i.e. Succeeded, Failed or Stopped)
 	if (CompletionStatus == EStateTreeRunStatus::Unset
 		|| CompletionStatus == EStateTreeRunStatus::Running)
@@ -854,6 +850,10 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 		Exec.RequestedStop = CompletionStatus;
 		return EStateTreeRunStatus::Running;
 	}
+
+	// Set phase only after validating that we are in a valid context since we need an InstancedId for the debug
+	// We intentionally use ENTER_PHASE instead of SCOPED_PHASE here to make sure we exit the phase before the Instance
+	UE_STATETREE_DEBUG_ENTER_PHASE(this, EStateTreeUpdatePhase::StopTree);
 
 	// No need to clear on exit since we reset all the instance data before leaving the function.
 	Exec.CurrentPhase = EStateTreeUpdatePhase::StopTree;
@@ -877,6 +877,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 
 	// Trace before resetting the instance data since it is required to provide all the event information
 	UE_STATETREE_DEBUG_ACTIVE_STATES_EVENT(this, {});
+	UE_STATETREE_DEBUG_EXIT_PHASE(this, EStateTreeUpdatePhase::StopTree);
 	UE_STATETREE_DEBUG_INSTANCE_EVENT(this, EStateTreeTraceEventType::Pop);
 
 	// Destruct all allocated instance data (does not shrink the buffer). This will invalidate Exec too.
