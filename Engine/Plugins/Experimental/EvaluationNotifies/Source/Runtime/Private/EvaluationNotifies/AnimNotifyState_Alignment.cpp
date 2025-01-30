@@ -25,6 +25,16 @@ namespace
 			return AnimationAsset->ExtractRootMotion(Context);
 		}
 	}
+	
+	void GetTransformForFrame(float Frame, const TArray<FTransform>& Trajectory, FTransform& OutTransform)
+	{
+		int32 LowerFrame = FMath::Clamp(floor(Frame), 0, Trajectory.Num() -1);
+		int32 UpperFrame = FMath::Min(Trajectory.Num() -1 , LowerFrame + 1);
+		float Alpha = Frame - LowerFrame;
+
+		OutTransform = Trajectory[LowerFrame];
+		OutTransform.BlendWith(Trajectory[UpperFrame], Alpha);
+	}
 }
 
 void FAlignmentNotifyInstance::Start(const UAnimSequenceBase* AnimationAsset)
@@ -304,7 +314,17 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 		FTransform WorldTransform = WarpedTrajectory[LowerFrame];
 		WorldTransform.BlendWith(WarpedTrajectory[UpperFrame], Alpha);
 
-		RootMotionProvider->OverrideRootMotion(WorldTransform.GetRelativeTransform(RootBoneTransform), Output.CustomAttributes);
+		if(AlignmentNotify->UpdateMode == EAlignmentUpdateMode::World)
+		{
+			RootMotionProvider->OverrideRootMotion(WorldTransform.GetRelativeTransform(RootBoneTransform), Output.CustomAttributes);
+		}
+		else // relative mode
+		{
+			FTransform PrevTransform;
+			GetTransformForFrame(PreviousFrame, WarpedTrajectory, PrevTransform);
+			RootMotionProvider->OverrideRootMotion(WorldTransform.GetRelativeTransform(PrevTransform), Output.CustomAttributes);
+			PreviousFrame = Frame;
+		}
 		
 		// unwarped trajectory relative to starting transform
 		FTransform PreviousTransform = AnimTrajectoryData.Trajectory[0] * StartingRootTransform;

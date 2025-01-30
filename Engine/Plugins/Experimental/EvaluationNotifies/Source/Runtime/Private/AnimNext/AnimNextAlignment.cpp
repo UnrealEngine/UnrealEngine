@@ -43,6 +43,17 @@ namespace AnimNextAlignment
 
 		return (CurveData[SampleFrame] - CurveData[StartFrame])/(CurveData[EndFrame] - CurveData[StartFrame]);
 	}
+	
+	void GetTransformForFrame(float Frame, const TArray<FTransform>& Trajectory, FTransform& OutTransform)
+	{
+		int32 LowerFrame = FMath::Clamp(floor(Frame), 0, Trajectory.Num() -1);
+		int32 UpperFrame = FMath::Min(Trajectory.Num() -1 , LowerFrame + 1);
+		float Alpha = Frame - LowerFrame;
+
+		OutTransform = Trajectory[LowerFrame];
+		OutTransform.BlendWith(Trajectory[UpperFrame], Alpha);
+	}
+
 }
 
 float FEvaluationNotify_AlignmentInstance::GetWeight(float Time, const FAlignmentWarpCurve& WarpCurve) const 
@@ -224,6 +235,9 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifi
 				{
 					FilteredSteeringTarget = FQuat::Identity;
 					TargetSmoothingState.Reset();
+
+					FilteredSteeringTarget = UKismetMathLibrary::QuaternionSpringInterp(FilteredSteeringTarget, FQuat::Identity, TargetSmoothingState,
+													AlignmentNotify->SteeringSettings.SmoothStiffness, AlignmentNotify->SteeringSettings.SmoothDamping, TraitInstanceData.DeltaTime, 1, 0, true);
 				}
 
 				WarpedTrajectory.SetNum(AnimTrajectoryData.Trajectory.Num());
@@ -297,16 +311,20 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifi
 		if (RootMotionProvider && !WarpedTrajectory.IsEmpty())
 		{
 			float Frame = (CurrentTime - ActualStartTime) / AnimNextAlignment::FrameTime;
+			FTransform WorldTransform;
+			AnimNextAlignment::GetTransformForFrame(Frame, WarpedTrajectory, WorldTransform);
 
-			int32 LowerFrame = FMath::Clamp(floor(Frame), 0, WarpedTrajectory.Num() -1);
-			int32 UpperFrame = FMath::Min(WarpedTrajectory.Num() -1 , LowerFrame + 1);
-			float Alpha = Frame - LowerFrame;
-		
-
-			FTransform WorldTransform = WarpedTrajectory[LowerFrame];
-			WorldTransform.BlendWith(WarpedTrajectory[UpperFrame], Alpha);
-
-			RootMotionProvider->OverrideRootMotion(WorldTransform.GetRelativeTransform(TraitInstanceData.RootBoneTransform), Keyframe->Get()->Attributes);
+			if(AlignmentNotify->UpdateMode == EAlignmentUpdateMode::World)
+			{
+				RootMotionProvider->OverrideRootMotion(WorldTransform.GetRelativeTransform(TraitInstanceData.RootBoneTransform), Keyframe->Get()->Attributes);
+			}
+			else // relative mode
+			{
+				FTransform PrevTransform;
+				AnimNextAlignment::GetTransformForFrame(PreviousFrame, WarpedTrajectory, PrevTransform);
+				RootMotionProvider->OverrideRootMotion(WorldTransform.GetRelativeTransform(PrevTransform), Keyframe->Get()->Attributes);
+				PreviousFrame = Frame;
+			}
 		
 			// unwarped trajectory relative to starting transform
 			FTransform PreviousTransform = AnimTrajectoryData.Trajectory[0] * StartingRootTransform;

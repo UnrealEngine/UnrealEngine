@@ -66,6 +66,15 @@ struct AnimTrajectoryData
 	TArray<float> RotationCurve;
 };
 
+UENUM()
+enum class EAlignmentUpdateMode
+{
+	// each frame, apply root motion to get to the expected part of the alignment path in wold space
+	World,
+	// each frame, apply the root motion from the alignment path relative to the previous frame
+	Relative,
+};
+
 UCLASS(BlueprintType, DisplayName="Alignment")
 class UNotifyState_Alignment : public UAnimNotifyState
 {
@@ -94,6 +103,9 @@ class UNotifyState_Alignment : public UAnimNotifyState
 	// // a Dynamic Target might move and so warping needs to be updated every frame
 	// UPROPERTY(EditAnywhere, Category = TargetTransform)
 	// bool bDynamicTarget;
+	
+	UPROPERTY(EditAnywhere, Category = TargetTransform)
+	EAlignmentUpdateMode UpdateMode;
 
 	// Steering will rotate the character based on the difference between the animated movement direction and the warped movement direction, to keep the character facing their direction of movement
 	UPROPERTY(EditAnywhere, Category = Steering)
@@ -117,6 +129,7 @@ struct FAlignmentNotifyInstance : public FEvaluationNotifyInstance
 	FBoneReference AlignBone;
 	bool bFirstFrame = true;
 	float ActualStartTime = 0;
+	float PreviousFrame = 0;
 
 	FTransform StartingRootTransform;
 	FTransform TargetTransform;

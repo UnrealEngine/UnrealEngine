@@ -36,6 +36,7 @@ struct FEvaluationNotify_AlignmentInstance : public FEvaluationNotify_BaseInstan
 	FBoneReference AlignBone;
 	bool bFirstFrame = true;
 	float ActualStartTime = 0;
+	float PreviousFrame = 0;
 
 	FTransform StartingRootTransform;
 	FTransform TargetTransform;
