@@ -75,7 +75,8 @@ bool FLiveLinkHubMessageBusSource::RequestSourceShutdown()
 	if (!bDisconnecting)
 	{
 		// Otherwise, inform our connected provider that it should remove this source.
-		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(GetSourceType().ToString(), GetSourceMachineName().ToString()));
+		FLiveLinkHubDisconnectMessage Message{ GetSourceType().ToString(), GetSourceMachineName().ToString() };
+		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(Message)));
 	}
 
 	return FLiveLinkMessageBusSource::RequestSourceShutdown();

@@ -132,17 +132,18 @@ FLiveLinkHubInstanceId::FLiveLinkHubInstanceId(FStringView NamedId)
 FString FLiveLinkHubInstanceId::ToString() const
 {
 	auto Overload = Internal::TOverloaded{
-		[](FGuid Id) -> FString 
+		[](FGuid InGuid) -> FString 
 		{
 			TStringBuilder<20> LiveLinkHubName;
-			LiveLinkHubName << TEXT("Live Link Hub") << TEXT(" (") << *Id.ToString().Right(4).ToLower() << TEXT(")");
+			LiveLinkHubName << TEXT("Live Link Hub") << TEXT(" (") << *InGuid.ToString().Right(4).ToLower() << TEXT(")");
 			return LiveLinkHubName.ToString();
 		},
-		[](const FString& Id) -> FString 
+		[](const FString& InId) -> FString
 		{
-			return Id;
+			return InId;
 		}
 	};
+
 	return Visit(Overload, Id);
 }
 
