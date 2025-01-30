@@ -10572,7 +10572,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 					{
 						FInstigator Instigator = GetInstigator(ValidationContext.Package->GetFName(), EReachability::Runtime);
 						bool bIsError = true;
-						if (Instigator.Category == EInstigator::StartupPackage)
+						if (Instigator.Category == EInstigator::StartupPackage || Instigator.Category == EInstigator::ModifyCookDelegate)
 						{
 							// StartupPackages might be around just because of the editor;
 							// if they're not available on client, ignore them without error
