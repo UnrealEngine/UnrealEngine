@@ -20,6 +20,8 @@ namespace uba
 		CharType currentChar = 0;
 		CharType lastChar = 0;
 		bool isBackslashOwned = false;
+		CharType* argWriteBuffer = static_cast<CharType*>( alloca(sizeof(CharType) * (argumentsLen + 1)) );
+
 		for (const CharType* it = arguments; !isEnd; lastChar = currentChar, ++it)
 		{
 			bool pastEnd = u64(it - arguments) == argumentsLen;
@@ -37,8 +39,7 @@ namespace uba
 				if ((pastEnd || *argEnd == '\n') && argStart != argEnd && *(argEnd-1) == '\r')
 					--argEnd;
 
-				CharType arg[16*1024];
-				CharType* argWrite = arg;
+				CharType* argWriteIt = argWriteBuffer;
 				CharType lastChar2 = 0;
 				isBackslashOwned = false;
 				while (argIt != argEnd)
@@ -46,7 +47,7 @@ namespace uba
 					if (*argIt == '\"')
 					{
 						if (lastChar2 == '\\' && !isBackslashOwned)
-							argWrite[-1] = '\"';
+							argWriteIt[-1] = '\"';
 						lastChar2 = 0;
 						++argIt;
 						continue;
@@ -57,15 +58,15 @@ namespace uba
 					else
 						isBackslashOwned = false;
 
-					*argWrite++ = *argIt;
+					*argWriteIt++ = *argIt;
 					lastChar2 = *argIt;
 					++argIt;
 				}
 
-				if (arg != argWrite)
+				if (argWriteBuffer != argWriteIt)
 				{
-					*argWrite = 0;
-					argumentFunc(arg, u32(argWrite - arg));
+					*argWriteIt = 0;
+					argumentFunc(argWriteBuffer, u32(argWriteIt - argWriteBuffer));
 				}
 				isInArg = false;
 				isBackslashOwned = false;
