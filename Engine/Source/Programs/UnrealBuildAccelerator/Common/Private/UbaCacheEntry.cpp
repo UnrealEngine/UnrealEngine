@@ -309,23 +309,34 @@ namespace uba
 
 			if (!sharedReader.GetLeft())
 			{
+				bool extraWritten = false;
+
+				// Handle all the extra offsets that are lower than shared offset
 				if (previousWasExtra)
 				{
+					extraWritten = true;
 					while (inputsIt != inputsEnd)
 					{
 						offset = *inputsIt++;
 						if (offset >= sharedOffset)
+						{
+							extraWritten = false;
 							break;
+						}
 						extraWriter.Write7BitEncoded(offset);
 					}
 				}
 
 				// Add current range if there is one going
 				if (inRange)
+				{
 					writeRange(rangeBegin, offset == sharedOffset ? sharedPos : lastSharedPos);
+					if (previousWasExtra && offset > sharedOffset)
+						extraWriter.Write7BitEncoded(offset);
+				}
 				else if (offset == sharedOffset) // We want to use a range just to make it easier to debug
 					writeRange(lastSharedPos, sharedPos);
-				else
+				else if (!extraWritten)
 					extraWriter.Write7BitEncoded(offset);
 
 				// Populate rest in extraInputCasKeyOffsets
