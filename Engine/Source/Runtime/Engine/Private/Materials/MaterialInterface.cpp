@@ -1487,6 +1487,11 @@ USpecularProfile* UMaterialInterface::GetSpecularProfile_Internal(uint32 Index) 
 	return nullptr;
 }
 
+USpecularProfile* UMaterialInterface::GetSpecularProfileOverride_Internal() const
+{
+	return nullptr;
+}
+
 UNeuralProfile* UMaterialInterface::GetNeuralProfile_Internal() const
 {
 	return nullptr;
@@ -1647,10 +1652,11 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 				}
 			}
 
-			if (Entries.Num() > 0)
+			USpecularProfile* SpecularProfileOverride = GetSpecularProfileOverride_Internal();
+			if (Entries.Num() > 0 || SpecularProfileOverride)
 			{
 				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySpecular)(
-				[InProxy, Entries](FRHICommandListImmediate& RHICmdList)
+				[InProxy, Entries, SpecularProfileOverride](FRHICommandListImmediate& RHICmdList)
 				{
 					for (const FEntry& Entry : Entries)
 					{
@@ -1661,6 +1667,20 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 						}
 						InProxy->AddSpecularProfileRT(Entry.Profile);
 					}
+
+					if (SpecularProfileOverride)
+					{
+						const FTextureReference* SPOverrideTexture = nullptr;
+						if (!SpecularProfileOverride->Settings.IsProcedural() && SpecularProfileOverride->Settings.Texture)
+						{
+							SPOverrideTexture = &SpecularProfileOverride->Settings.Texture->TextureReference;
+						}
+
+						SpecularProfile::AddOrUpdateProfile(SpecularProfileOverride, SpecularProfileOverride->Guid, SpecularProfileOverride->Settings, SPOverrideTexture);
+					}
+
+					// Set the specular profile override using the default SpecularProfile pointer.
+					InProxy->SetSpecularProfileOverrideRT(SpecularProfileOverride);
 				});
 			}
 		}

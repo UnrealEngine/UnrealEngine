@@ -165,6 +165,8 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		DetailLayout.HideProperty("RefractionDepthBias");
 		DetailLayout.HideProperty("bOverrideSubsurfaceProfile");
 		DetailLayout.HideProperty("SubsurfaceProfile");
+		DetailLayout.HideProperty("bOverrideSpecularProfile");
+		DetailLayout.HideProperty("SpecularProfile");
 		DetailLayout.HideProperty("BasePropertyOverrides");
 		DetailLayout.HideProperty("MaterialLayersParameterValues");
 	}
@@ -237,6 +239,8 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			DetailLayout.HideProperty("RefractionDepthBias");
 			DetailLayout.HideProperty("bOverrideSubsurfaceProfile");
 			DetailLayout.HideProperty("SubsurfaceProfile");
+			DetailLayout.HideProperty("bOverrideSpecularProfile");
+			DetailLayout.HideProperty("SpecularProfile");
 			DetailLayout.HideProperty("BasePropertyOverrides");
 		}
 		else
@@ -315,20 +319,40 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 				// Hide the originals, these will be recreated manually
 				DetailLayout.HideProperty("bOverrideSubsurfaceProfile");
 				DetailLayout.HideProperty("SubsurfaceProfile");
+				DetailLayout.HideProperty("bOverrideSpecularProfile");
+				DetailLayout.HideProperty("SpecularProfile");
 				DetailLayout.HideProperty("BasePropertyOverrides");
 
 				// Set up the override logic for the subsurface profile
-				TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSubsurfaceProfile; }));
+				{
+					TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSubsurfaceProfile; }));
 
-				IDetailPropertyRow& PropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SubsurfaceProfile"));
-				PropertyRow
+					IDetailPropertyRow& PropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SubsurfaceProfile"));
+					PropertyRow
+						.EditCondition(IsParamEnabled, 
+							FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
+								MaterialEditorInstance->bOverrideSubsurfaceProfile = (uint32)NewValue;
+								MaterialEditorInstance->PostEditChange();
+								FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+						}))
+						.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile)));
+				}
+
+				// Set up the override logic for the specular profile
+				if (Substrate::IsSubstrateEnabled())
+				{
+					TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSpecularProfile; }));
+
+					IDetailPropertyRow& PropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SpecularProfile"));
+					PropertyRow
 					.EditCondition(IsParamEnabled, 
-						FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
-							MaterialEditorInstance->bOverrideSubsurfaceProfile = (uint32)NewValue;
-							MaterialEditorInstance->PostEditChange();
-							FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+								   FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
+									   MaterialEditorInstance->bOverrideSpecularProfile = (uint32)NewValue;
+									   MaterialEditorInstance->PostEditChange();
+									   FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 					}))
-					.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile)));
+					.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSpecularProfile)));
+				}
 			
 				// Append the base property overrides to the Material Property Override Group
 				CreateBasePropertyOverrideWidgets(DetailLayout, MaterialPropertyOverrideGroup);
@@ -1100,6 +1124,12 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile() con
 	FMaterialShadingModelField ShadingModels = MaterialEditorInstance->SourceInstance->GetShadingModels();
 
 	return UseSubsurfaceProfile(ShadingModels) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility FMaterialInstanceParameterDetails::ShouldShowSpecularProfile() const
+{
+	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && MaterialEditorInstance->Parent && MaterialEditorInstance->Parent->SpecularProfiles.Num() > 0;
+	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void FMaterialInstanceParameterDetails::OnCopyParameterValues(int32 ParameterGroupIndex)

@@ -37,6 +37,8 @@ void FMaterialInstanceDynamicDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 	PhysMatHandle->MarkHiddenByCustomization();
 	TSharedRef<IPropertyHandle> OverrideSubSurfaceHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bOverrideSubsurfaceProfile), UMaterialInstance::StaticClass());
 	OverrideSubSurfaceHandle->MarkHiddenByCustomization();
+	TSharedRef<IPropertyHandle> OverrideSpecularProfileHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bOverrideSpecularProfile), UMaterialInstance::StaticClass());
+	OverrideSpecularProfileHandle->MarkHiddenByCustomization();
 	TSharedRef<IPropertyHandle> BasePropertiesHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, BasePropertyOverrides), UMaterialInstance::StaticClass());
 	BasePropertiesHandle->MarkHiddenByCustomization();
 

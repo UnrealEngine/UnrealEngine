@@ -37,6 +37,7 @@
 #include "MaterialPropertyHelpers.h"
 #include "MaterialStatsCommon.h"
 #include "MaterialDomain.h"
+#include "RenderUtils.h"
 
 /**
  * Class for rendering the material on the preview mesh in the Material Editor
@@ -983,6 +984,9 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->bOverrideSubsurfaceProfile = bOverrideSubsurfaceProfile;
 		SourceInstance->SubsurfaceProfile = SubsurfaceProfile;
 
+		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
+		SourceInstance->SpecularProfileOverride = SpecularProfile;
+
 		// Update object references and parameter names.
 		SourceInstance->UpdateParameterNames();
 		VisibleExpressions.Empty();
@@ -1168,6 +1172,15 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 	bOverrideSubsurfaceProfile = SourceInstance->bOverrideSubsurfaceProfile;
 	// Copy the subsurface profile. GetSubsurfaceProfile_Internal() will return either the overridden profile or one from a parent
 	SubsurfaceProfile = SourceInstance->GetSubsurfaceProfile_Internal();
+
+	if (Substrate::IsSubstrateEnabled())
+	{
+		bOverrideSpecularProfile = SourceInstance->bOverrideSpecularProfile;
+		if (SourceInstance->NumSpecularProfile_Internal() > 0)
+		{
+			SpecularProfile = SourceInstance->GetSpecularProfileOverride_Internal();
+		}
+	}
 
 	// Post process blendable location and priority overrides
 	PostProcessOverrides.bOverrideBlendableLocation = SourceInstance->bOverrideBlendableLocation;

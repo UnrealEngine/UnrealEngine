@@ -468,7 +468,9 @@ public:
 				{
 					if (ParameterInfo.Name == SpecularProfile::GetSpecularProfileParameterName(GetSpecularProfileRT(It)))
 					{
-						OutValue = SpecularProfile::GetSpecularProfileId(GetSpecularProfileRT(It));
+						const USpecularProfile* SpecularProfile = GetSpecularProfileRT(It);
+						const USpecularProfile* SpecularProfileOverride = GetSpecularProfileOverrideRT();
+						OutValue = SpecularProfile::GetSpecularProfileId(SpecularProfileOverride ? SpecularProfileOverride : SpecularProfile);
 						return true;
 					}
 				}

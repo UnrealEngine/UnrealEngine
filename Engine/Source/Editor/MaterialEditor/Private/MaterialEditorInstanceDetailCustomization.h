@@ -78,6 +78,9 @@ private:
 	/** Returns true if the Subsurface Profile options should be displayed */
 	EVisibility ShouldShowSubsurfaceProfile() const;
 
+	/** Returns true if the Specular Profile options should be displayed */
+	EVisibility ShouldShowSpecularProfile() const;
+
 	//Functions supporting copy/paste of entire parameter groups.
 
 	/**

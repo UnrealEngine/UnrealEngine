@@ -322,6 +322,7 @@ bool FMaterialInstanceResource::GetParameterValue(EMaterialParameterType Type, c
 	}
 	else if (Type == EMaterialParameterType::Scalar && NumSpecularProfileRT() > 0)
 	{
+		const USpecularProfile* SPOverrideRT = GetSpecularProfileOverrideRT();
 		for (uint32 It=0,Count=NumSpecularProfileRT();It<Count;++It)
 		{
 			if (ParameterInfo.Name == SpecularProfile::GetSpecularProfileParameterName(GetSpecularProfileRT(It)))
@@ -329,7 +330,7 @@ bool FMaterialInstanceResource::GetParameterValue(EMaterialParameterType Type, c
 #if !ENABLE_MATERIAL_LAYER_PROTOTYPE
 				check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
 #endif
-				OutValue = SpecularProfile::GetSpecularProfileId(GetSpecularProfileRT(It));
+				OutValue = SpecularProfile::GetSpecularProfileId(SPOverrideRT ? SPOverrideRT : GetSpecularProfileRT(It));
 				bResult = true;
 				break;
 			}
@@ -4952,6 +4953,26 @@ USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfileOverride_Internal() c
 	return Parent ? Parent->GetSubsurfaceProfileOverride_Internal() : 0;
 }
 
+uint32 UMaterialInstance::NumSpecularProfile_Internal() const
+{
+	// Return the subsurface profile count form the root material.
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->NumSpecularProfile_Internal() : 0;
+}
+
+USpecularProfile* UMaterialInstance::GetSpecularProfile_Internal(uint32 Index) const
+{
+	// Return the Specular profile from the root material.
+	checkSlow(IsInGameThread());
+
+	return Parent ? Parent->GetSpecularProfile_Internal(Index) : 0;
+}
+
+USpecularProfile* UMaterialInstance::GetSpecularProfileOverride_Internal() const
+{
+	return bOverrideSpecularProfile ? SpecularProfileOverride : nullptr;
+}
+
 bool UMaterialInstance::CastsRayTracedShadows() const
 {
 	//#dxr_todo: do per material instance override?
@@ -5163,6 +5184,10 @@ bool UMaterialInstance::IsRedundant() const
 		}
 	}
 	if (GetSubsurfaceProfile_Internal() != Parent->GetSubsurfaceProfile_Internal())
+	{
+		return false;
+	}
+	if (Substrate::IsSubstrateEnabled() && NumSpecularProfile_Internal() > 0 && GetSpecularProfile_Internal(0) != Parent->GetSpecularProfile_Internal(0))
 	{
 		return false;
 	}

@@ -324,9 +324,17 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Subsurface Profile"))
 	TObjectPtr<class USubsurfaceProfile> SubsurfaceProfile;
 
-	/** Defines if SubsurfaceProfile from tis instance is used or it uses the parent one. */
+	/** Defines if SubsurfaceProfile from this instance is used or it uses the parent one. */
 	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
 	uint32 bOverrideSubsurfaceProfile : 1;
+
+	/** Specular profile */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Specular Profile"))
+	TObjectPtr<class USpecularProfile> SpecularProfile;
+
+	/** Defines if SpecularProfile from this instance is used or it uses the parent one. */
+	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
+	uint32 bOverrideSpecularProfile : 1;
 
 	UPROPERTY()
 	uint32 bOverrideBaseProperties_DEPRECATED : 1;
