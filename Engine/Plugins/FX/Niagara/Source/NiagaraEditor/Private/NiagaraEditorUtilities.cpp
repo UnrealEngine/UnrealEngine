@@ -5128,7 +5128,7 @@ FText FNiagaraEditorUtilities::AssetBrowser::GetAssetTagSectionNameFromSource(EA
 
 void FNiagaraParameterUtilities::FilterToRelevantStaticVariables(TConstArrayView<FNiagaraVariable> InVars, TArray<FNiagaraVariable>& OutVars, FName InOldEmitterAlias, FName InNewEmitterAlias, bool bFilterByEmitterAliasAndConvertToUnaliased)
 {
-	FNiagaraAliasContext RenameContext(ENiagaraScriptUsage::ParticleSpawnScript);
+	FNiagaraAliasContext RenameContext(FNiagaraAliasContext::ERapidIterationParameterMode::StaticVariables);
 	RenameContext.ChangeEmitterName(InOldEmitterAlias.ToString(), InNewEmitterAlias.ToString());
 
 	for (const FNiagaraVariable& InVar : InVars)

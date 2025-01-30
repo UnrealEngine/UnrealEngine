@@ -1446,7 +1446,9 @@ struct FNiagaraAliasContext
 		/** Rapid iteration parameters will be from an emitter or particle script. */
 		EmitterOrParticleScript,
 		/** Rapid iteration parameters will not be handled. NOTE: Using this mode will cause an assert if the context is used with a rapid iteration parameter constant name. */
-		None
+		None,
+		/** Special case of evaluating static variables which can include variables from both system scripts and particle/emitter scripts */
+		StaticVariables,
 	};
 
 	FNiagaraAliasContext(ERapidIterationParameterMode InRapidIterationParameterMode = ERapidIterationParameterMode::None)
@@ -1482,6 +1484,7 @@ struct FNiagaraAliasContext
 	NIAGARA_API FNiagaraAliasContext& ChangeStackContext(const FString& InStackContextName);
 
 	ERapidIterationParameterMode GetRapidIterationParameterMode() const { return RapidIterationParameterMode; }
+	NIAGARA_API FNiagaraAliasContext& ChangeRapidIterationParameterMode(ERapidIterationParameterMode InMode);
 
 	const TOptional<FString>& GetEmitterName() const { return EmitterName; }
 	const TOptional<TPair<FString, FString>>& GetEmitterMapping() const { return EmitterMapping; }

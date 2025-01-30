@@ -1669,17 +1669,15 @@ void FNiagaraStackGraphUtilities::GetStackFunctionStaticSwitchPinsLegacy(const U
 	TArray<FNiagaraVariable> StaticVars;
 	TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> CachedTraversalData;
 	FString EmitterName;
-	FNiagaraAliasContext::ERapidIterationParameterMode Mode = FNiagaraAliasContext::ERapidIterationParameterMode::None;
+	FNiagaraAliasContext::ERapidIterationParameterMode Mode = FNiagaraAliasContext::ERapidIterationParameterMode::StaticVariables;
 	if (OuterEmitter.GetEmitterData())
 	{
 		CachedTraversalData = OuterEmitter.Emitter->GetCachedTraversalData(OuterEmitter.Version);
 		EmitterName = OuterEmitter.Emitter->GetUniqueEmitterName();
-		Mode = FNiagaraAliasContext::ERapidIterationParameterMode::EmitterOrParticleScript;
 	}
 	else if (System)
 	{
 		CachedTraversalData = System->GetCachedTraversalData();
-		Mode = FNiagaraAliasContext::ERapidIterationParameterMode::SystemScript;
 	}
 	if (CachedTraversalData.IsValid())
 	{

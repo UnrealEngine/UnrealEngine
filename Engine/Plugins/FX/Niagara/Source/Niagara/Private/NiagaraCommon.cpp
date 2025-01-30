@@ -1362,6 +1362,12 @@ FNiagaraAliasContext& FNiagaraAliasContext::ChangeStackContext(const FString& In
 	return *this;
 }
 
+FNiagaraAliasContext& FNiagaraAliasContext::ChangeRapidIterationParameterMode(ERapidIterationParameterMode InMode)
+{
+	RapidIterationParameterMode = InMode;
+	return *this;
+}
+
 void AliasRapidIterationConstant(const FNiagaraAliasContext& InContext, TArray<FStringView, TInlineAllocator<16>>& InOutSplitName, int32& OutAssignmentNamespaceIndex)
 {
 	if(ensureMsgf(InContext.GetRapidIterationParameterMode() != FNiagaraAliasContext::ERapidIterationParameterMode::None, TEXT("Can not resolve a rapid iteration variable without specifying the mode in the context.")))
@@ -1371,7 +1377,16 @@ void AliasRapidIterationConstant(const FNiagaraAliasContext& InContext, TArray<F
 		int32 MinParts;
 		int32 EmitterNameIndex;
 		int32 ModuleNameIndex;
-		if (InContext.GetRapidIterationParameterMode() == FNiagaraAliasContext::ERapidIterationParameterMode::SystemScript)
+
+		const FNiagaraAliasContext::ERapidIterationParameterMode Mode = InContext.GetRapidIterationParameterMode();
+
+		// static variables break the regular conventions here because they can include both system scoped variables as well as particle/emitter scoped
+		// variables, so we try to account for this here.  This really needs to be sorted when we can clean up how we manage our static variables and
+		// have them no longer being considered rapid iteration parameters.
+		const bool bTreatAsSystemVariable = (Mode == FNiagaraAliasContext::ERapidIterationParameterMode::SystemScript)
+			|| (Mode == FNiagaraAliasContext::ERapidIterationParameterMode::StaticVariables && InOutSplitName.Num() == 3);
+
+		if (bTreatAsSystemVariable)
 		{
 			MinParts = 3;
 			EmitterNameIndex = INDEX_NONE;
