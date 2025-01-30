@@ -394,16 +394,7 @@ void FReplicationReader::ReadStreamDebugFeatures(FNetSerializationContext& Conte
 
 uint32 FReplicationReader::ReadObjectsPendingDestroy(FNetSerializationContext& Context)
 {
-	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
-	const bool bReadbjectsAndSubObjectsIndividually = Reader.ReadBool();
-	if (bReadbjectsAndSubObjectsIndividually)
-	{
-		return ReadObjectsAndSubObjectsPendingDestroy(Context);
-	}
-	else
-	{
-		return ReadRootObjectsPendingDestroy(Context);
-	}
+	return ReadRootObjectsPendingDestroy(Context);
 }
 
 uint32 FReplicationReader::ReadObjectsAndSubObjectsPendingDestroy(FNetSerializationContext& Context)
