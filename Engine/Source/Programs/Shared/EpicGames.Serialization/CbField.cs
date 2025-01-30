@@ -2684,7 +2684,6 @@ namespace EpicGames.Serialization
 					writer.WriteStartArray();
 				}
 
-
 				CbArray array = field.AsArray();
 				foreach (CbField objectField in array)
 				{
