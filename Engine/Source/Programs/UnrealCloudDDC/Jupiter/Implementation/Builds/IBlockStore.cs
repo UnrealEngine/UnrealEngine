@@ -78,7 +78,7 @@ namespace Jupiter.Implementation
 	public interface IBlockStore
 	{
 		IAsyncEnumerable<BlockMetadata> ListBlockIndexAsync(NamespaceId ns, BlockContext blockContext);
-		Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId blockIdentifier);
+		Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId metadataBlockId);
 		Task PutBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier, BlobId metadataObjectId);
 		Task<BlobId?> GetBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier);
 		Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier);

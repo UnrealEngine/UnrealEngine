@@ -27,6 +27,7 @@ using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -562,7 +563,7 @@ namespace Jupiter.Controllers
 				{
 					using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
 
-					List<Task<BlobId?>> addBlockToContextTasks = new List<Task<BlobId?>>();
+					ConcurrentBag<Task<BlobId?>> addBlockToContextTasks = new ConcurrentBag<Task<BlobId?>>();
 					void OnBlobFound(BlobId blobId)
 					{
 						addBlockToContextTasks.Add(Task.Run(async () =>
@@ -643,7 +644,7 @@ namespace Jupiter.Controllers
 
 				Tracer.CurrentSpan.SetAttribute("blockContext", blockContext.ToString());
 
-				List<Task<BlobId?>> addBlockToContextTasks = new List<Task<BlobId?>>();
+				ConcurrentBag<Task<BlobId?>> addBlockToContextTasks = new ConcurrentBag<Task<BlobId?>>();
 				void OnBlobFound(BlobId blobId)
 				{
 					addBlockToContextTasks.Add(Task.Run(async () =>
@@ -1018,6 +1019,7 @@ namespace Jupiter.Controllers
 					return NotFound($"Unable to find block with id {blockId} as it does not exist, unable to upload metadata for it");
 				}
 
+				Tracer.CurrentSpan.SetAttribute("blockId", blockId.ToString());
 				await _blockStore.PutBlockMetadataAsync(ns, blockId, metadataBlockId);
 				await _blobIndex.AddBlobReferencesAsync(ns, blockId, metadataBlockId);
 
@@ -1071,7 +1073,6 @@ namespace Jupiter.Controllers
 			}
 
 			BlockContext context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: false);
-			Tracer.CurrentSpan.SetAttribute("blockContext", context.ToString());
 
 			IAsyncEnumerable<BlockMetadata> enumerable = _blockStore.ListBlockIndexAsync(ns, context);
 
@@ -1079,32 +1080,11 @@ namespace Jupiter.Controllers
 			responseObject.BeginObject();
 			responseObject.BeginArray("blocks");
 
+			int countOfBlocksFound = 0;
 			bool blocksFound = false;
-			await Parallel.ForEachAsync(enumerable.Skip(skip).Take(count), async (blockMetadata, token) =>
 			{
-				blocksFound = true;
-				try
-				{
-					await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId, cancellationToken: token);
-					byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
-					CbObject o = new CbObject(b);
-					lock (responseObject)
-					{
-						responseObject.WriteObject(o);
-					}
-				}
-				catch (BlobNotFoundException)
-				{
-					// ignore any blobs whose metadata we fail to retrieve
-				}
-			});
-
-			if (!blocksFound)
-			{
-				context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: true);
-				enumerable = _blockStore.ListBlockIndexAsync(ns, context);
-				Tracer.CurrentSpan.SetAttribute("fallbackBlockContext", context.ToString());
-
+				using TelemetrySpan scope = _tracer.StartActiveSpan("list.blocks").SetAttribute("operation.name", "list.blocks");
+				scope.SetAttribute("blockContext", context.ToString());
 				await Parallel.ForEachAsync(enumerable.Skip(skip).Take(count), async (blockMetadata, token) =>
 				{
 					blocksFound = true;
@@ -1117,12 +1097,45 @@ namespace Jupiter.Controllers
 						{
 							responseObject.WriteObject(o);
 						}
+						Interlocked.Increment(ref countOfBlocksFound);
+					}
+					catch (BlobNotFoundException)
+					{
+						// we are unable to return any block that doesn't exist, we do clean this up here so that it's not found next time
+						await _blockStore.DeleteBlockAsync(ns, blockMetadata.MetadataBlobId);
+					}
+				});
+				scope.SetAttribute("countOfBlocksFound", countOfBlocksFound);
+			}
+
+			if (!blocksFound)
+			{
+				using TelemetrySpan scope = _tracer.StartActiveSpan("list.blocksFallback").SetAttribute("operation.name", "list.blocksFallback");
+				scope.SetAttribute("blockContext", context.ToString());
+
+				context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: true);
+				enumerable = _blockStore.ListBlockIndexAsync(ns, context);
+				
+				await Parallel.ForEachAsync(enumerable.Skip(skip).Take(count), async (blockMetadata, token) =>
+				{
+					blocksFound = true;
+					try
+					{
+						await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId, cancellationToken: token);
+						byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
+						CbObject o = new CbObject(b);
+						lock (responseObject)
+						{
+							responseObject.WriteObject(o);
+						}
+						Interlocked.Increment(ref countOfBlocksFound);
 					}
 					catch (BlobNotFoundException)
 					{
 						// ignore any blobs whose metadata we fail to retrieve
 					}
 				});
+				scope.SetAttribute("countOfBlocksFound", countOfBlocksFound);
 			}
 
 			responseObject.EndArray();

@@ -56,14 +56,14 @@ public class ScyllaBlockStore : IBlockStore
 			         "SELECT * FROM block_context WHERE namespace = ? AND block_context = ?", 
 			         ns.ToString(), blockContext.ToString()))
 		{
-			yield return new BlockMetadata { LastUpdate = blockEntry.LastUpdate, MetadataBlobId = new BlobId(blockEntry.BlockId) };
+			yield return new BlockMetadata { LastUpdate = blockEntry.LastUpdate, MetadataBlobId = new BlobId(blockEntry.MetadataBlobId) };
 		}
 	}
 
-	public async Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId blockIdentifier)
+	public async Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId metadataBlockId)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.update_block_index");
-		await _mapper.InsertAsync<ScyllaBlockContextEntry>(new ScyllaBlockContextEntry(ns, blockContext, DateTime.Now, blockIdentifier));
+		await _mapper.InsertAsync<ScyllaBlockContextEntry>(new ScyllaBlockContextEntry(ns, blockContext, DateTime.Now, metadataBlockId));
 	}
 
 	public async Task PutBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier, BlobId metadataObjectId)
@@ -90,17 +90,18 @@ public class ScyllaBlockStore : IBlockStore
 	public async Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_block_metadata");
-		Task deleteBlockIndexTask = _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
-
-		foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context_by_blocks_index WHERE block_id = ? ", blockIdentifier.HashData))
+		int countOfContextsUsed = 0;
+		foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context WHERE block_id = ? ", blockIdentifier.HashData))
 		{
 			if (string.Equals(blockEntry.Namespace, ns.ToString(), StringComparison.OrdinalIgnoreCase))
 			{
 				await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockEntry.BlockContext, blockIdentifier.HashData);
+				countOfContextsUsed++;
 			}
 		}
 
-		await deleteBlockIndexTask;
+		scope.SetAttribute("UsedInCountOfScopes", countOfContextsUsed);
+		await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
 	}
 }
 
@@ -140,7 +141,7 @@ public class ScyllaBlockContextEntry
 		Namespace = null!;
 		BlockContext = null!;
 		LastUpdate = DateTime.Now;
-		BlockId = null!;
+		MetadataBlobId = null!;
 	}
 
 	public ScyllaBlockContextEntry(NamespaceId @namespace, BlockContext context, DateTime lastUpdate, BlobId blockId)
@@ -148,7 +149,7 @@ public class ScyllaBlockContextEntry
 		Namespace = @namespace.ToString();
 		BlockContext = context.ToString();
 		LastUpdate = lastUpdate;
-		BlockId = blockId.HashData;
+		MetadataBlobId = blockId.HashData;
 	}
 
 	[Cassandra.Mapping.Attributes.PartitionKey]
@@ -163,5 +164,5 @@ public class ScyllaBlockContextEntry
 	public DateTime LastUpdate { get; set; }
 
 	[Cassandra.Mapping.Attributes.Column("block_id")]
-	public byte[] BlockId { get; set; }
+	public byte[] MetadataBlobId { get; set; }
 }

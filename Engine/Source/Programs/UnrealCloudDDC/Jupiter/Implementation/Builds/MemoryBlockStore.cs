@@ -27,17 +27,17 @@ public class MemoryBlockStore : IBlockStore
 		}
 	}
 
-	public Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId blockIdentifier)
+	public Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId metadataBlockId)
 	{
 		string key = BuildKey(ns, blockContext);
 
 		_blockContext.AddOrUpdate(key, _ =>
 		{
-			MemoryBlockContext o = new() { Blocks = { [blockIdentifier] = new BlockMetadata{LastUpdate = DateTime.Now, MetadataBlobId = blockIdentifier} } };
+			MemoryBlockContext o = new() { Blocks = { [metadataBlockId] = new BlockMetadata{LastUpdate = DateTime.Now, MetadataBlobId = metadataBlockId} } };
 			return o;
 		}, (s, o) =>
 		{
-			o.Blocks[blockIdentifier] = new BlockMetadata{LastUpdate = DateTime.Now, MetadataBlobId = blockIdentifier};
+			o.Blocks[metadataBlockId] = new BlockMetadata{LastUpdate = DateTime.Now, MetadataBlobId = metadataBlockId};
 			return o;
 		});
 

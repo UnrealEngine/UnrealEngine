@@ -179,6 +179,8 @@ namespace Jupiter.Implementation
 					}
 					else if (baseBlobReference is BlobToBlobReference blobReference)
 					{
+						removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
+
 						BlobId referringBlob = blobReference.Blob;
 						bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
 						if (blobFound)
