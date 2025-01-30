@@ -27,10 +27,10 @@ class FSkeletalMeshObjectNanite;
 * Stores the updated matrices needed to skin the verts.
 * Created by the game thread and sent to the rendering thread as an update 
 */
-class FDynamicSkelMeshObjectDataNanite : public FSkeletalMeshDynamicData
+class FDynamicSkelMeshObjectDataNanite final : public FSkeletalMeshDynamicData
 {
 public:
-	ENGINE_API FDynamicSkelMeshObjectDataNanite(
+	FDynamicSkelMeshObjectDataNanite(
 		USkinnedMeshComponent* InComponent,
 		FSkeletalMeshRenderData* InRenderData,
 		int32 InLODIndex,
@@ -38,7 +38,7 @@ public:
 		FSkeletalMeshObjectNanite* InMeshObject
 	);
 
-	ENGINE_API FDynamicSkelMeshObjectDataNanite(
+	FDynamicSkelMeshObjectDataNanite(
 		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
 		const USkinnedAsset* InSkinnedAsset,
 		FSkeletalMeshRenderData* InRenderData,
@@ -47,7 +47,7 @@ public:
 		FSkeletalMeshObjectNanite* InMeshObject
 	);
 
-	ENGINE_API virtual ~FDynamicSkelMeshObjectDataNanite();
+	virtual ~FDynamicSkelMeshObjectDataNanite();
 
 	// Current reference pose to local space transforms
 	TArray<FMatrix44f> ReferenceToLocal;
@@ -85,7 +85,7 @@ public:
 	int32 RayTracingLODIndex;
 
 	// Returns the size of memory allocated by render data
-	ENGINE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
+	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 private:
 
@@ -105,12 +105,12 @@ private:
 class FSkeletalMeshObjectNanite final : public FSkeletalMeshObject
 {
 public:
-	ENGINE_API FSkeletalMeshObjectNanite(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
-	ENGINE_API FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProxyDesc& InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
-	ENGINE_API virtual ~FSkeletalMeshObjectNanite();
+	FSkeletalMeshObjectNanite(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProxyDesc& InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	virtual ~FSkeletalMeshObjectNanite();
 
-	ENGINE_API virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
-	ENGINE_API virtual void ReleaseResources() override;
+	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
+	virtual void ReleaseResources() override;
 	
 	void Update(
 		int32 LODIndex,
@@ -120,17 +120,17 @@ public:
 		EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
 		const FExternalMorphWeightData& InExternalMorphWeightData);
 	
-	ENGINE_API virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData);
+	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData);
 
-	ENGINE_API void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataNanite* InDynamicData);
+	void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataNanite* InDynamicData);
 
-	ENGINE_API virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
-	ENGINE_API virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
-	ENGINE_API virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
-	ENGINE_API virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
-	ENGINE_API virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override;
-	ENGINE_API virtual const TArray<FMatrix3x4>* GetCurrentBoneTransforms() const override;
-	ENGINE_API virtual const TArray<FMatrix3x4>* GetPreviousBoneTransforms() const override;
+	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
+	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
+	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
+	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
+	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override;
+	virtual const TArray<FMatrix3x4>* GetCurrentBoneTransforms() const override;
+	virtual const TArray<FMatrix3x4>* GetPreviousBoneTransforms() const override;
 
 	virtual int32 GetLOD() const override;
 
@@ -153,8 +153,8 @@ public:
 
 	virtual void QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList) override;
 
-	virtual FRayTracingGeometry* GetRayTracingGeometry() { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
-	virtual const FRayTracingGeometry* GetRayTracingGeometry() const { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
+	FRayTracingGeometry* GetRayTracingGeometry() { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
+	const FRayTracingGeometry* GetRayTracingGeometry() const { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
 
 	virtual int32 GetRayTracingLOD() const override
 	{
