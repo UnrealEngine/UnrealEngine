@@ -119,6 +119,9 @@ void FComputeKernelShaderMapId::AppendKeyString(FString& OutKeyString) const
 		OutKeyString.AppendChar('_');
 	}
 
+	// Include the LayoutParams to differentiate between the frozen memory layout differences between platforms
+	LayoutParams.AppendKeyString(OutKeyString);
+
 	// Add the inputs for any shaders that are stored inline in the shader map
 	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, OutKeyString);
 }
