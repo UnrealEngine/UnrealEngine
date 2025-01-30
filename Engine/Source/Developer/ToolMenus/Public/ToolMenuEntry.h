@@ -60,6 +60,9 @@ public:
 	/** Optional override label to use when the entry appears in a toolbar. */
 	TAttribute<FText> LabelOverride;
 
+	/** Optional style override used when this entry appears in a toolbar. */
+	FName StyleNameOverride = NAME_None;
+
 	/** Delegate that generates a widget for this combo button's menu content. Called when the menu is summoned. */
 	FNewToolMenuChoice ComboButtonContextMenuGenerator;
 

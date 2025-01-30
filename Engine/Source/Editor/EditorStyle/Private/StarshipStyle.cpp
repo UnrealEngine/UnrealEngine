@@ -2496,8 +2496,8 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetHoveredForeground(FStyleColors::ForegroundHover)
 				.SetPressedForeground(FStyleColors::ForegroundHover)
 				.SetDisabledForeground(FStyleColors::Foreground)
-				.SetNormalPadding(FMargin(4.0f))
-				.SetPressedPadding(FMargin(4.0f));
+				.SetNormalPadding(FMargin(6.0f, 4.0f))
+				.SetPressedPadding(FMargin(6.0f, 4.0f));
 		}
 
 		const FToolBarStyle SlimToolBarStyle =
@@ -2521,9 +2521,10 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		{
 			FButtonStyle InnerButtonStyle = FButtonStyle(ButtonStyle).SetNormalPadding(0).SetPressedPadding(0);
 
-			ComboButtonStyle.SetContentPadding(FMargin(2.0f, 0, 0, 0))
-				.SetDownArrowPadding(FMargin(1.0f, 0, 0, 0))
-				.SetButtonStyle(InnerButtonStyle);
+			ComboButtonStyle
+				.SetButtonStyle(InnerButtonStyle)
+				.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/EditorViewport/small-chevron-down", FVector2f(6.f, 6.f)))
+				.SetDownArrowPadding(FMargin(4.0f, 0, 0, 0));
 		}
 
 		FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
@@ -2535,14 +2536,13 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			ViewportToolbarStyle.SetIconSize(Icon16x16)
 				.SetButtonStyle(ButtonStyle)
 				.SetToggleButtonStyle(ToggleButtonStyle)
-				.SetButtonPadding(FMargin(2.0f, 0))
+				.SetButtonPadding(0)
 				.SetComboButtonStyle(ComboButtonStyle)
 				.SetComboButtonPadding(FMargin(4.0f, 0))
-				.SetButtonPadding(0)
 				.SetSeparatorBrush(SeparatorBrush)
 				.SetSeparatorThickness(1.0f)
 				.SetSeparatorPadding(FMargin(4.0f, 0))
-				.SetBackgroundPadding(FMargin(0, 4.0f, 4.0f, 4.0f))
+				.SetBackgroundPadding(FMargin(2.0f))
 				.SetWrapButtonPadding(FMargin(4.0f, 0))
 				.SetWrapButtonIndex(-1)
 				.SetRaisedChildrenRightPadding(16.0f);
@@ -2559,11 +2559,13 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				BackgroundColorRaised.A = .0f;
 				const FSlateRoundedBoxBrush BackgroundBrushRaised(BackgroundColorRaised, 5.f, BackgroundColorRaised, 1.0);
 
-				ButtonStyleRaised.SetNormal(BackgroundBrushRaised)
+				ButtonStyleRaised
+					.SetNormal(BackgroundBrushRaised)
 					.SetNormalForeground(FStyleColors::Foreground)
-					.SetPressed(BackgroundBrush);
+					.SetNormalPadding(4.0f)
+					.SetPressedPadding(4.0f);
 			}
-
+			
 			FCheckBoxStyle ToggleButtonStyleRaised = ToggleButtonStyle;
 			{
 				ToggleButtonStyleRaised.SetUncheckedHoveredImage(HoveredButtonBrush)
@@ -2571,11 +2573,19 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 					.SetUncheckedPressedImage(BackgroundBrush);
 			}
 
-			ViewportToolbarRaisedStyle.SetButtonStyle(ButtonStyleRaised)
-				.SetToggleButtonStyle(ToggleButtonStyleRaised)
-				.SetComboButtonPadding(0)
-				.SetBlockHovered(BackgroundBrush);
+			FComboButtonStyle ComboStyleRaised = ViewportToolbarStyle.ComboButtonStyle;
+			{
+				ComboButtonStyle.SetDownArrowPadding(FMargin(2.0f, 0, 0, 0));
+			}
 
+			ViewportToolbarRaisedStyle
+				.SetButtonStyle(ButtonStyleRaised)
+				.SetToggleButtonStyle(ToggleButtonStyleRaised)
+				.SetComboButtonStyle(ComboStyleRaised)
+				.SetBlockHovered(BackgroundBrush)
+				.SetButtonPadding(FMargin(3.0f, 0))
+				.SetComboButtonPadding(FMargin(3.0f, 0));
+			
 			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
 		}
 
@@ -2587,6 +2597,13 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 
 			Set("LevelEditorViewportToolbar", LevelEditorViewportToolbarStyle);
 			Set("LevelEditorViewportToolbar.Raised", ViewportToolbarRaisedStyle);
+		}
+		
+		// Special style for raised transform buttons
+		{
+			FToolBarStyle RaisedTransformTools = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised"));
+			RaisedTransformTools.SetButtonPadding(0);
+			Set("ViewportToolbar.TransformTools.Raised", RaisedTransformTools);
 		}
 
 		// Special styling for warnings.

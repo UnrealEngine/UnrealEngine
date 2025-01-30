@@ -344,13 +344,13 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				))
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.VAlign(VAlign_Center)
+				.VAlign(VAlign_Fill)
 				[
 					CheckBoxWidget.ToSharedRef()
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.VAlign(VAlign_Center)
+				.VAlign(VAlign_Fill)
 				[
 					ComboButtonWidget.ToSharedRef()
 				]

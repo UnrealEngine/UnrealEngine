@@ -1716,14 +1716,18 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 
 	// Override the style name.
 	{
-		FName OverrideStyleName = Block.StyleNameOverride;
+		FName OverrideStyleName = Block.ToolBarData.StyleNameOverride;
+		if (OverrideStyleName == NAME_None)
+		{
+			OverrideStyleName = Block.StyleNameOverride;
+		}
 
 		// Add the .Raised suffix for menu entries raised to the top level.
 		if (bIsRaisingToTopLevel)
 		{
-			if (Block.StyleNameOverride != NAME_None)
+			if (OverrideStyleName != NAME_None)
 			{
-				OverrideStyleName = ISlateStyle::Join(Block.StyleNameOverride, ".Raised");
+				OverrideStyleName = ISlateStyle::Join(OverrideStyleName, ".Raised");
 			}
 			else
 			{
