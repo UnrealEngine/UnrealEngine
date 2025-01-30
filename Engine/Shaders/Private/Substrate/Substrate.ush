@@ -3414,7 +3414,6 @@ float3 SubstrateGetBSDFSpecularF0(in FSubstrateBSDF BSDF)
 	}
 	return 0.f;
 }
-float3 SubstrateGetBSDFSpecularColor(in FSubstrateBSDF BSDF) { return SubstrateGetBSDFSpecularF0(BSDF);  }
 
 float3 SubstrateGetBSDFSpecularF90(in FSubstrateBSDF BSDF)
 {

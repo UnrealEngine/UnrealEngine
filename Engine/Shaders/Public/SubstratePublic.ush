@@ -61,7 +61,7 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 	
 		SGBuffer.bIsValid			= true;
 		SGBuffer.DiffuseColor		= SubstrateGetBSDFDiffuseColor(BSDF);
-		SGBuffer.SpecularColor		= SubstrateGetBSDFSpecularColor(BSDF);
+		SGBuffer.SpecularColor		= SubstrateGetBSDFSpecularF0(BSDF);
 		SGBuffer.SubsurfaceColor	= SubstrateGetBSDFSubSurfaceColor(BSDF);
 		SGBuffer.BaseColor			= SubstrateGetBSDFBaseColor(BSDF);
 		SGBuffer.Specular			= SubstrateGetBSDFSpecular(BSDF);

@@ -194,7 +194,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 
 				PayloadRoughness = SLAB_ROUGHNESS(BSDF);
 				PayloadDiffuseColor = SubstrateGetBSDFDiffuseColor(BSDF);
-				PayloadSpecularColor = SubstrateGetBSDFSpecularColor(BSDF);
+				PayloadSpecularColor = SubstrateGetBSDFSpecularF0(BSDF);
 				PayloadWorldTangent = SubstrateBSDFContext.X;
 				PayloadAnisotropy = SLAB_ANISOTROPY(BSDF);
 
