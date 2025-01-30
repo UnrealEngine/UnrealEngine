@@ -454,7 +454,7 @@ namespace mu
 			UE::Tasks::FTask CompletionEvent = Runner->StartRun(bForceInlineExecution);
 			check(CompletionEvent.IsCompleted());
 
-			Runner->GetImageDescResult(OutDesc);
+			OutDesc = Runner->GetImageDescResult(RootAddress);
 
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 		}
@@ -504,10 +504,9 @@ namespace mu
 		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-				[SystemPrivate = m_pD, Runner]() -> FExtendedImageDesc
+				[SystemPrivate = m_pD, Runner, RootAddress]() -> FExtendedImageDesc
 				{
-					FExtendedImageDesc Result;
-					Runner->GetImageDescResult(Result);
+					FExtendedImageDesc Result = Runner->GetImageDescResult(RootAddress);
 
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
 					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;

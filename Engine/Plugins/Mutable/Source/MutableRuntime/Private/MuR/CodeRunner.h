@@ -71,14 +71,7 @@ namespace  mu
         struct FScheduledOpData
         {
 			union
-			{
-				struct
-				{
-					int32 Begin;
-					int32 Num;
-					int32 ReturnAddress;
-				} ReturnArray;
-			
+			{	
 				struct
 				{
 					float Bifactor;
@@ -167,7 +160,9 @@ namespace  mu
          * It is not released until no operations are pending.
 		 */
 		TArray<FScheduledOpData> HeapData;
-		TArray<FExtendedImageDesc> HeapImageDesc;
+		
+		/** Image descriptor intermediate results. */
+		TMap<OP::ADDRESS, FExtendedImageDesc> ImageDescResults;
 
 		/** Only used for correct mip skipping with external images. It is the LOD for which the image is build. */
 		int32 ImageLOD;
@@ -180,8 +175,8 @@ namespace  mu
 
 		UE::Tasks::FTask StartRun(bool bForceInlineExecution);
 
-		//!
-		void GetImageDescResult(FExtendedImageDesc& OutDesc);
+		/** */
+		const FExtendedImageDesc& GetImageDescResult(OP::ADDRESS ResultAddres);
 
 		//!
 		FProgramCache& GetMemory();
@@ -395,7 +390,7 @@ namespace  mu
 		int32 GetInternalMemoryBytes() const
 		{
 			return sizeof(CodeRunner) 
-				+ HeapData.GetAllocatedSize() + HeapImageDesc.GetAllocatedSize()
+				+ HeapData.GetAllocatedSize() + ImageDescResults.GetAllocatedSize()
 				+ ClosedTasks.GetAllocatedSize() + OpenTasks.GetAllocatedSize() + ScheduledStagePerOp.GetAllocatedSize()
 				// this contains smart pointers, approximate size like this:
 				+ IssuedTasks.Max() * ( sizeof(FIssuedTask) + 16);

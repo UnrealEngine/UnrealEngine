@@ -234,6 +234,8 @@ FORCEINLINE FString MakeBlockFilePath(const FString& Prefix, const FMutableStrea
 
 bool FUnrealMutableModelBulkReader::DoesBlockExist(const mu::FModel* Model, uint32 Key)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist)
+
 	FObjectData* ObjectData = Objects.FindByPredicate(
 			[Model](const FObjectData& ObjectData) { return ObjectData.Model.Pin().Get() == Model; });
 
@@ -251,6 +253,8 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const mu::FModel* Model, uint
 
 	if (ObjectData->ModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId))
 	{	
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk)
+
 		FByteBulkData& BulkData = ObjectData->ModelStreamableBulkData->StreamableBulkData[Block->FileId];
 		return BulkData.DoesExist();
 	}
@@ -259,11 +263,14 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const mu::FModel* Model, uint
 #if WITH_EDITOR
 		if (ObjectData->bIsStoredInDDC)
 		{
+			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
 			return true;
 		}
 		else
 #endif
 		{
+			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
+
 			const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
 			return FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath);
 		}

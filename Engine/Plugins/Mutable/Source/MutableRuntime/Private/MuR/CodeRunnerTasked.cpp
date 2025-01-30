@@ -153,7 +153,7 @@ namespace mu
 		bUnrecoverableError = false;
 
 		HeapData.SetNum(0, EAllowShrinking::No);
-		HeapImageDesc.SetNum(0, EAllowShrinking::No);
+		ImageDescResults.Reset();
 		
 		RunnerCompletionEvent = UE::Tasks::FTaskEvent(TEXT("CodeRunnerCompletionEvent"));
 		
@@ -486,11 +486,10 @@ namespace mu
     }
 
 	
-	//---------------------------------------------------------------------------------------------
-	void CodeRunner::GetImageDescResult(FExtendedImageDesc& OutDesc)
+	/** */
+	const FExtendedImageDesc& CodeRunner::GetImageDescResult(OP::ADDRESS ResultAddress)
 	{
-		check(HeapImageDesc.Num() > 0);
-		OutDesc = HeapImageDesc[0];
+		return ImageDescResults.FindChecked(ResultAddress);
 	}
 
 	//---------------------------------------------------------------------------------------------
