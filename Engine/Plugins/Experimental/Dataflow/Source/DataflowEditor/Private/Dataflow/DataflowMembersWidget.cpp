@@ -31,7 +31,7 @@
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 namespace UE::Dataflow::DataflowMembersWidget::Private
 {
-	bool bEnableSubGraphs = false;
+	bool bEnableSubGraphs = true;
 	FAutoConsoleVariableRef CVarEnableSubGraphs(
 		TEXT("p.Dataflow.Editor.EnableSubgraphs"),
 		bEnableSubGraphs,
