@@ -477,6 +477,10 @@ namespace Chaos
 			Constraint->SetCullDistance(CullDistance);
 			Constraint->SetRelativeMovement(RelativeMovement);
 
+			// Constraint may have been previously used with CCD enabled (e.g., a midphase modifier)
+			// so we need to make sure that the CCD flag is disabled
+			Constraint->SetCCDEnabled(false);
+
 			// If the constraint was not used last frame, it needs to be reset, otherwise we will try to reuse
 			if (!bWasUpdatedLastTick || (Constraint->GetManifoldPoints().Num() == 0))
 			{
