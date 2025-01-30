@@ -4,6 +4,7 @@
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
 
 namespace UE
 {
@@ -255,6 +256,36 @@ public:
 	 * Projected U/V coordinates are divided by Dimensions.X/Y
 	 */
 	void SetTriangleUVsFromCylinderProjection(const TArray<int32>& Triangles, TFunctionRef<FVector3d(const FVector3d&)> PointTransform, const FFrame3d& CylFrame, const FVector3d& CylDimensions, float CylinderSplitAngle, FUVEditResult* Result = nullptr);
+
+
+	struct FTransferFromMeshViaProjectionSettings
+	{
+		// Range to search for source triangles
+		float MinDistance = -FMathf::MaxReal, MaxDistance = FMathf::MaxReal;
+
+		// For triangles without matching source triangles, whether reset the UVs -- if false, they will be left as-is
+		bool bResetUVsForUnmatched = false;
+
+		// If a filter is provided, will only transfer UVs from triangles where the filter returns 'true'
+		TFunction<bool(int32)> SourceMeshTriFilter = nullptr;
+	};
+
+	/**
+	 * Transfer UVs from a source mesh by projecting along the specified direction
+	 * @param Triangles Triangles to update with new UVs
+	 * @param TransformTargetToSourceSpacePosition Transform to take target mesh vertices to the space of the source mesh
+	 * @param ProjectionDirection Direction to project, in local space of TargetMesh
+	 * @param ProjectionOffset Distance to offset from TargetMesh vertices before projecting
+	 * @param TransformProjectionToSourceSpaceVector Transform to take the ProjectionDirection to the source mesh space
+	 * @param SourceMeshSpatial AABB Tree of source mesh
+	 * @param SourceMeshUVChannel UV Channel to read from on source mesh
+	 * @param Settings Projection settings
+	 * @param Result If non-null, contains new UV elements IDs created on target mesh
+	 */
+	void TransferTriangleUVsFromMeshViaDirectionProjection(TArrayView<const int32> Triangles, TFunctionRef<FVector3d(const FVector3d&)> TransformTargetToSourceSpacePosition, 
+		const FVector3d& ProjectionDirection, double ProjectionOffset, TFunctionRef<FVector3d(const FVector3d&)> TransformProjectionToSourceSpaceVector,
+		const FDynamicMeshAABBTree3& SourceMeshSpatial, int32 SourceMeshUVChannel,
+		const FTransferFromMeshViaProjectionSettings& Settings, FUVEditResult* Result = nullptr);
 
 
 	/**

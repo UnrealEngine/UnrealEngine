@@ -227,6 +227,30 @@ public:
 	TMap<int32, int32> UDIMResolutions;
 };
 
+USTRUCT(BlueprintType)
+struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshProjectionSettings
+{
+	GENERATED_BODY()
+public:
+
+	// If selection contains no triangles, project all triangles (for both source and target)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bProcessAllIfEmptySelection = true;
+
+	// Maximum projection distance
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ProjectionRangeMax = UE_LARGE_WORLD_MAX;
+
+	// Minimum projection distance. If negative, will also consider projection backwards, and take the closest result.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ProjectionRangeMin = -UE_LARGE_WORLD_MAX;
+	
+	// Whether to reset UVs for triangles where projection failed. Otherwise UVs are left as-is where projection failed.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bResetUVsForUnmatched = false;
+
+};
+
 
 UCLASS(meta = (ScriptName = "GeometryScript_UVs"))
 class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshUVFunctions : public UBlueprintFunctionLibrary
@@ -449,6 +473,42 @@ public:
 		FGeometryScriptMeshSelection Selection,
 		float SplitAngle = 45.0,
 		UGeometryScriptDebug* Debug = nullptr );
+
+	/**
+	 * Copy UVs from one mesh to another, by projecting along the requested direction.
+	 * Note: This does not transfer UV seams; it assigns a single UV coordinate per vertex in the target mesh selection.
+	 * By default, also searches in -ProjectionDirection and picks the closest source mesh position to copy from --
+	 * set ProjectionRangeMin in Settings to a value >= 0 to only search in +ProjectionDirection.
+	 *
+	 * @param TargetMesh Mesh to assign new UVs
+	 * @param TargetUVChannel UV channel to update on target mesh
+	 * @param TargetSelection Triangles to update on the target mesh
+	 * @param TargetTransform Transform of target mesh
+	 * @param SourceMesh Mesh to transfer UVs from
+	 * @param SourceMeshOptionalBVH Optional BVH for the source mesh
+	 * @param SourceUVChannel UV channel to read from on the source mesh
+	 * @param SourceSelection Triangles to read from on the source mesh
+	 * @param SourceTransform Transform of the source mesh
+	 * @param Settings Additional settings
+	 * @param ProjectionDirection Direction to project (in the space where TargetMesh is transformed by TargetTransform, and SourceMesh is transformed by SourceTransform)
+	 * @param ProjectionOffset Projection will start offset by this amount from the TargetMesh vertices
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, Keywords = "Set From Mesh"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	TransferMeshUVsByProjection(
+		UDynamicMesh* TargetMesh,
+		UPARAM(DisplayName = "Target UV Channel") int TargetUVChannel,
+		FGeometryScriptMeshSelection TargetSelection,
+		FTransform TargetTransform,
+		const UDynamicMesh* SourceMesh,
+		FGeometryScriptDynamicMeshBVH SourceMeshOptionalBVH,
+		UPARAM(DisplayName = "Source UV Channel") int SourceUVChannel,
+		FGeometryScriptMeshSelection SourceSelection,
+		FTransform SourceTransform,
+		FGeometryScriptMeshProjectionSettings Settings,
+		FVector ProjectionDirection = FVector(0,0,-1),
+		double ProjectionOffset = 0,
+		UGeometryScriptDebug* Debug = nullptr);
 
 
 	/**

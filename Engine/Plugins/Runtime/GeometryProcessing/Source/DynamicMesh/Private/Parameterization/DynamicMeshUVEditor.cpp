@@ -329,6 +329,159 @@ void FDynamicMeshUVEditor::SetTriangleUVsFromPlanarProjection(
 	}
 }
 
+void FDynamicMeshUVEditor::TransferTriangleUVsFromMeshViaDirectionProjection(TArrayView<const int32> Triangles, TFunctionRef<FVector3d(const FVector3d&)> TransformTargetToSourceSpacePosition,
+	const FVector3d& ProjectionDirection, double ProjectionOffset, TFunctionRef<FVector3d(const FVector3d&)> TransformProjectionToSourceSpaceVector,
+	const FDynamicMeshAABBTree3& SourceMeshSpatial, int32 SourceMeshUVChannel,
+	const FTransferFromMeshViaProjectionSettings& Settings, FUVEditResult* Result)
+{
+	if (!ensure(UVOverlay) || Triangles.IsEmpty())
+	{
+		return;
+	}
+
+	const FDynamicMesh3* SourceMesh = SourceMeshSpatial.GetMesh();
+	check(SourceMesh);
+	const FDynamicMeshUVOverlay* SourceUVs = SourceMesh->HasAttributes() ? SourceMesh->Attributes()->GetUVLayer(SourceMeshUVChannel) : nullptr;
+	if (!SourceUVs)
+	{
+		return;
+	}
+
+	// test for empty range
+	if (Settings.MinDistance >= Settings.MaxDistance)
+	{
+		return;
+	}
+
+	FVector3d SourceProjDirection = TransformProjectionToSourceSpaceVector(ProjectionDirection.GetSafeNormal());
+	double ToSourceDistanceScale = SourceProjDirection.Length();
+	if (ToSourceDistanceScale < UE_DOUBLE_SMALL_NUMBER)
+	{
+		return;
+	}
+	SourceProjDirection /= ToSourceDistanceScale;
+	const FVector3d ConstantProjOffset = SourceProjDirection * ToSourceDistanceScale * ProjectionOffset;
+
+	// Depending on the projection range, we may need to project backwards and forwards, and may need to offset the projections
+	struct FProjectionInfo
+	{
+		double Sign, Offset, Max;
+	};
+	FProjectionInfo ProjInfo[2];
+	int32 NumDirs = 0;
+	if (Settings.MinDistance < 0 && Settings.MaxDistance > 0)
+	{
+		NumDirs = 2;
+		ProjInfo[0].Sign = -1;
+		ProjInfo[1].Sign = 1;
+		ProjInfo[0].Offset = 0;
+		ProjInfo[1].Offset = 0;
+		ProjInfo[0].Max = -Settings.MinDistance * ToSourceDistanceScale;
+		ProjInfo[1].Max = Settings.MaxDistance * ToSourceDistanceScale;
+	}
+	else
+	{
+		NumDirs = 1;
+		if (Settings.MinDistance < 0)
+		{
+			ProjInfo[0].Sign = -1;
+			ProjInfo[0].Offset = -Settings.MaxDistance * ToSourceDistanceScale;
+			ProjInfo[0].Max = -Settings.MinDistance * ToSourceDistanceScale;
+		}
+		else
+		{
+			ProjInfo[0].Sign = 1;
+			ProjInfo[0].Offset = Settings.MinDistance * ToSourceDistanceScale;
+			ProjInfo[0].Max = Settings.MaxDistance * ToSourceDistanceScale;
+		}
+	}
+
+	if (Settings.bResetUVsForUnmatched)
+	{
+		// Reset up-front if we are resetting for un-matched triangles (otherwise we rely on the below UVOverlay->SetTriangle calls to clear unused elements as needed)
+		UVOverlay->ClearElements(Triangles);
+	}
+
+	TMap<int32, int32> BaseToOverlayVIDMap;
+	TArray<int32> NewUVIndices;
+
+	IMeshSpatial::FQueryOptions QueryOptions;
+	QueryOptions.TriangleFilterF = Settings.SourceMeshTriFilter;
+
+
+	for (int32 TID : Triangles)
+	{
+		FIndex3i BaseTri = Mesh->GetTriangle(TID);
+		FIndex3i ElemTri = FIndex3i::Invalid();
+		FVector2f FoundUVs[3];
+		int32 NumFound = 0;
+
+		for (int32 j = 0; j < 3; ++j)
+		{
+			const int32* FoundElementID = BaseToOverlayVIDMap.Find(BaseTri[j]);
+			bool bFound = FoundElementID != nullptr;
+			if (!bFound)
+			{
+				int32 BestTID = INDEX_NONE;
+				double BestT = FMathd::MaxReal;
+				FVector3f BestBary;
+				for (int32 ProjectionIdx = 0; ProjectionIdx < NumDirs; ++ProjectionIdx)
+				{
+					FVector3d Pos = Mesh->GetVertex(BaseTri[j]);
+					FProjectionInfo& Proj = ProjInfo[ProjectionIdx];
+					FVector3d TransformPosStart = TransformTargetToSourceSpacePosition(Pos) + ConstantProjOffset + SourceProjDirection * Proj.Offset * Proj.Sign;
+					FRay3d Ray(TransformPosStart, SourceProjDirection * Proj.Sign);
+					double SearchDist = Proj.Max;
+					
+					double NearestT;
+					int32 NearestTID = INDEX_NONE;
+					FVector3d BaryCoords;
+					QueryOptions.MaxDistance = SearchDist;
+					if (SourceMeshSpatial.FindNearestHitTriangle(Ray, NearestT, NearestTID, BaryCoords, QueryOptions))
+					{
+						if (BestTID == INDEX_NONE || NearestT < BestT)
+						{
+							BestT = NearestT;
+							BestTID = NearestTID;
+							BestBary = (FVector3f)BaryCoords;
+						}
+					}
+				}
+				if (BestTID != INDEX_NONE && SourceUVs->IsSetTriangle(BestTID))
+				{
+					SourceUVs->GetTriBaryInterpolate<float>(BestTID, &BestBary.X, &FoundUVs[j].X);
+					NumFound++;
+				}
+			}
+			else
+			{
+				ElemTri[j] = *FoundElementID;
+				NumFound += bool(ElemTri[j] >= 0);
+			}
+		}
+		// If we have mapped a UV coordinate for every vertex, then append any new UV elements and set the UV overlay triangle
+		if (NumFound == 3)
+		{
+			for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
+			{
+				if (ElemTri[SubIdx] == INDEX_NONE)
+				{
+					ElemTri[SubIdx] = UVOverlay->AppendElement(FoundUVs[SubIdx]);
+					NewUVIndices.Add(ElemTri[SubIdx]);
+					BaseToOverlayVIDMap.Add(BaseTri[SubIdx], ElemTri[SubIdx]);
+				}
+			}
+			UVOverlay->SetTriangle(TID, ElemTri);
+		}
+	}
+
+	if (Result != nullptr)
+	{
+		Result->NewUVElements = MoveTemp(NewUVIndices);
+	}
+
+}
+
 
 bool FDynamicMeshUVEditor::EstimateGeodesicCenterFrameVertex(const FDynamicMesh3& Mesh, FFrame3d& FrameOut, int32& VertexIDOut, bool bAlignToUnitAxes)
 {

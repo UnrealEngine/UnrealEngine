@@ -631,6 +631,105 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::SetMeshUVsFromCylinderProj
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::TransferMeshUVsByProjection(
+	UDynamicMesh* TargetMesh,
+	int TargetUVChannel,
+	FGeometryScriptMeshSelection TargetSelection,
+	FTransform TargetTransform,
+	const UDynamicMesh* SourceMesh,
+	FGeometryScriptDynamicMeshBVH SourceMeshOptionalBVH,
+	int SourceUVChannel,
+	FGeometryScriptMeshSelection SourceSelection,
+	FTransform SourceTransform,
+	FGeometryScriptMeshProjectionSettings Settings,
+	FVector ProjectionDirection,
+	double ProjectionOffset,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SetMeshUVsFromMeshProjection_InvalidInput_Target", "SetMeshUVsFromMeshProjection: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	if (SourceMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SetMeshUVsFromMeshProjection_InvalidInput_Source", "SetMeshUVsFromMeshProjection: SourceMesh is Null"));
+		return TargetMesh;
+	}
+
+	const FDynamicMeshUVOverlay* SourceUVLayer = nullptr;
+	SourceMesh->ProcessMesh([&SourceUVLayer, SourceUVChannel](const FDynamicMesh3& SourceMesh)
+	{
+		if (const FDynamicMeshAttributeSet* AttribSet = SourceMesh.Attributes())
+		{
+			SourceUVLayer = AttribSet->GetUVLayer(SourceUVChannel);
+		}
+	});
+	if (!SourceUVLayer)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SetMeshUVsFromMeshProjection_InvalidSourceUVSet", "SetMeshUVsFromMeshProjection: Source UV Channel does not exist on SourceMesh"));
+		return TargetMesh;
+	}
+
+	if (TargetSelection.IsEmpty() && !Settings.bProcessAllIfEmptySelection)
+	{
+		return TargetMesh;
+	}
+	if (SourceSelection.IsEmpty() && !Settings.bProcessAllIfEmptySelection)
+	{
+		return TargetMesh;
+	}
+
+	bool bHasUVSet = false;
+	ApplyMeshUVEditorOperation(TargetMesh, TargetUVChannel, bHasUVSet, Debug,
+		[SourceUVChannel, &SourceMesh, &SourceMeshOptionalBVH, &TargetSelection, &SourceSelection,
+		ProjectionDirection, ProjectionOffset, &Settings, TargetTransform, SourceTransform]
+		(FDynamicMesh3& EditMesh, FDynamicMeshUVOverlay* UVOverlay, FDynamicMeshUVEditor& UVEditor)
+	{
+		TArray<int32> TriangleROI;
+		TargetSelection.ProcessByTriangleID(EditMesh, [&TriangleROI](int32 TriangleID) { TriangleROI.Add(TriangleID); }, true);
+		FDynamicMeshUVEditor::FTransferFromMeshViaProjectionSettings ProjSettings;
+		ProjSettings.bResetUVsForUnmatched = Settings.bResetUVsForUnmatched;
+		ProjSettings.MaxDistance = Settings.ProjectionRangeMax;
+		ProjSettings.MinDistance = Settings.ProjectionRangeMin;
+		TSet<int32> SourceTriROI;
+		if (!SourceSelection.IsEmpty())
+		{
+			SourceSelection.ProcessByTriangleID(SourceMesh->GetMeshRef(), [&SourceTriROI](int32 TID) { SourceTriROI.Add(TID); });
+			ProjSettings.SourceMeshTriFilter = [&SourceTriROI](int32 TID)
+				{
+					return SourceTriROI.Contains(TID);
+				};
+		}
+		FDynamicMeshAABBTree3 SourceMeshSpatial(SourceMesh->GetMeshPtr(), false);
+		FDynamicMeshAABBTree3* UseSpatial = &SourceMeshSpatial;
+		if (SourceMeshOptionalBVH.Spatial.IsValid() && SourceMeshOptionalBVH.Spatial->GetMesh() == SourceMesh->GetMeshPtr())
+		{
+			UseSpatial = SourceMeshOptionalBVH.Spatial.Get();
+		}
+		else
+		{
+			SourceMeshSpatial.Build();
+		}
+		UVEditor.TransferTriangleUVsFromMeshViaDirectionProjection(TriangleROI, [TargetTransform, SourceTransform](const FVector3d& Pos) -> FVector3d
+			{
+				return SourceTransform.InverseTransformPosition(TargetTransform.TransformPosition(Pos));
+			},
+			ProjectionDirection, ProjectionOffset, [SourceTransform](const FVector3d& Vec) -> FVector3d
+			{
+				return SourceTransform.InverseTransformVector(Vec);
+			}, *UseSpatial, SourceUVChannel,
+			ProjSettings);
+	});
+	if (bHasUVSet == false)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SetMeshUVsFromMeshProjection_InvalidUVSet", "SetMeshUVsFromMeshProjection: Target UV Channel does not exist on TargetMesh"));
+	}
+
+	return TargetMesh;
+}
+
 UDynamicMesh*
 UGeometryScriptLibrary_MeshUVFunctions::ApplyTexelDensityUVScaling(
 	UDynamicMesh* TargetMesh,
