@@ -55,6 +55,9 @@ public:
 		TArray<UE::Interchange::FMeshNodeContext> MeshNodeContexts;
 		bool bUseTimeZeroAsBindPose = false;
 		bool bDiffPose = false;
+
+		//Store Morphtarget name, we want to add skeleton curve meta data ingame thread (FinalizeObject_GameThread)
+		TArray<FString> SkeletonMorphCurveMetadataNames;
 	};
 
 	struct FImportAssetObjectData

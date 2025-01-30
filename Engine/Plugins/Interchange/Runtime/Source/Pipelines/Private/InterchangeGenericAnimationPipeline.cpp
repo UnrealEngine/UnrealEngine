@@ -14,6 +14,7 @@
 #include "InterchangeHelper.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
+#include "InterchangePipelineObjectVersion.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
@@ -137,6 +138,22 @@ namespace UE::Interchange::Private
 		}
 		constexpr bool bIsJointFalse = false;
 		UE::Interchange::SanitizeName(DisplayString, bIsJointFalse);
+	}
+}
+
+void UInterchangeGenericAnimationPipeline::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainInterchangePipelineObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+	//If we load an old pipeline, we must transfer the value of the bAddCurveMetadataToSkeleton hold by 
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainInterchangePipelineObjectVersion::GUID) < FFortniteMainInterchangePipelineObjectVersion::InterchangeAddCurveMetadataToSkeletonPropertyMove)
+	{
+		if (ensure(CommonSkeletalMeshesAndAnimationsProperties.IsValid()))
+		{
+			CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton = bAddCurveMetadataToSkeleton_DEPRECATED;
+		}
 	}
 }
 
@@ -575,6 +592,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		return;
 	}
 	const bool bImportOnlyAnimation = CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations;
+	const bool bAddCurveMetadataToSkeleton = CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton;
 
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = nullptr;
 	const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = nullptr;

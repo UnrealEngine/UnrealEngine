@@ -163,7 +163,10 @@ namespace UE
 				}
 			}
 
-			void CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData(const TMap<FString, TOptional<UE::Interchange::FMeshPayloadData>>& LodMorphTargetMeshDescriptions, FSkeletalMeshImportData& DestinationSkeletalMeshImportData, const bool bMergeMorphTargetWithSameName)
+			void CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData(TArray<FString>& SkeletonMorphCurveMetadataNames
+																		, const TMap<FString, TOptional<UE::Interchange::FMeshPayloadData>>& LodMorphTargetMeshDescriptions
+																		, FSkeletalMeshImportData& DestinationSkeletalMeshImportData
+																		, const bool bMergeMorphTargetWithSameName)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData)
 				const int32 OriginalMorphTargetCount = LodMorphTargetMeshDescriptions.Num();
@@ -313,6 +316,8 @@ namespace UE
 					}
 				}
 				, EParallelForFlags::BackgroundPriority);
+
+				SkeletonMorphCurveMetadataNames = DestinationSkeletalMeshImportData.MorphTargetNames;
 				return;
 			}
 
@@ -495,16 +500,18 @@ namespace UE
 			}
 
 			void RetrieveAllSkeletalMeshPayloadsAndFillImportData(const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode
+																  , UInterchangeSkeletalMeshFactory::FImportAssetObjectLODData& ImportAssetObjectLODData
 																  , FSkeletalMeshImportData& DestinationImportData
-																  , TArray<FMeshNodeContext>& MeshReferences
 																  , UInterchangeSkeletalMeshFactory::FLodPayloads& LodPayloads
-																  , TArray<SkeletalMeshImportData::FBone>& RefBonesBinary
 																  , const UInterchangeSkeletalMeshFactory::FImportAssetObjectParams& Arguments
-																  , const bool bSkinControlPointToTimeZero
 																  , const UInterchangeBaseNodeContainer* NodeContainer
 																  , const FString& RootJointNodeId)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RetrieveAllSkeletalMeshPayloadsAndFillImportData)
+				TArray<FMeshNodeContext>& MeshReferences = ImportAssetObjectLODData.MeshNodeContexts;
+				TArray<SkeletalMeshImportData::FBone>& RefBonesBinary = ImportAssetObjectLODData.RefBonesBinary;
+				const bool bSkinControlPointToTimeZero = ImportAssetObjectLODData.bUseTimeZeroAsBindPose && ImportAssetObjectLODData.bDiffPose;
+
 				FMeshDescription LodMeshDescription;
 				FSkeletalMeshAttributes SkeletalMeshAttributes(LodMeshDescription);
 				SkeletalMeshAttributes.Register();
@@ -719,7 +726,7 @@ namespace UE
 				bool bMergeMorphTargetWithSameName = false;
 				SkeletalMeshFactoryNode->GetCustomMergeMorphTargetShapeWithSameName(bMergeMorphTargetWithSameName);
 				//Copy all the lod morph targets data to the DestinationImportData.
-				CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData(MorphTargetMeshDescriptionsPerMorphTargetName, DestinationImportData, bMergeMorphTargetWithSameName);
+				CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData(ImportAssetObjectLODData.SkeletonMorphCurveMetadataNames, MorphTargetMeshDescriptionsPerMorphTargetName, DestinationImportData, bMergeMorphTargetWithSameName);
 			}
 
 			void ProcessImportMeshInfluences(const int32 WedgeCount, TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences)
@@ -1781,15 +1788,12 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 
 		//Add the lod mesh data to the skeletalmesh
 		FSkeletalMeshImportData SkeletalMeshImportData;
-		const bool bSkinControlPointToTimeZero = ImportAssetObjectLODData.bUseTimeZeroAsBindPose && ImportAssetObjectLODData.bDiffPose;
 		//Get all meshes and morph targets payload and fill the SkeletalMeshImportData structure
 		UE::Interchange::Private::RetrieveAllSkeletalMeshPayloadsAndFillImportData(SkeletalMeshFactoryNode
+																					, ImportAssetObjectLODData
 																					, SkeletalMeshImportData
-																					, ImportAssetObjectLODData.MeshNodeContexts
 																					, LodPayloads
-																					, ImportAssetObjectLODData.RefBonesBinary
 																					, Arguments
-																					, bSkinControlPointToTimeZero
 																					, Arguments.NodeContainer
 																					, RootJointNodeId);
 		//////////////////////////////////////////////////////////////////////////
@@ -2255,6 +2259,8 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 	check(IsInGameThread());
 	Super::SetupObject_GameThread(Arguments);
 
+	const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<const UInterchangeSkeletalMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(Arguments.NodeUniqueID));
+
 	//TODO make sure this work at runtime
 #if WITH_EDITORONLY_DATA
 	if (ensure(Arguments.ImportedObject && Arguments.SourceData))
@@ -2271,7 +2277,7 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 																										  , Arguments.OriginalPipelines
 																										  , Arguments.Translator);
 
-		ImportDataPtr = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters, [&Arguments, SkeletalMesh](UInterchangeAssetImportData* AssetImportData)
+		ImportDataPtr = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters, [&Arguments, SkeletalMeshFactoryNode, SkeletalMesh](UInterchangeAssetImportData* AssetImportData)
 			{
 				auto GetSourceIndexFromContentType = [](const EInterchangeSkeletalMeshContentType& ImportContentType)->int32
 				{
@@ -2291,7 +2297,7 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 						: NSSkeletalMeshSourceFileLabels::GeoAndSkinningText().ToString();
 				};
 
-				if (const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<const UInterchangeSkeletalMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(Arguments.NodeUniqueID)))
+				if (SkeletalMeshFactoryNode)
 				{
 					EInterchangeSkeletalMeshContentType ImportContentType = EInterchangeSkeletalMeshContentType::All;
 					SkeletalMeshFactoryNode->GetCustomImportContentType(ImportContentType);
@@ -2333,13 +2339,61 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 
 		
 		SkeletalMesh->SetAssetImportData(ImportDataPtr);
+
+		//Ensure we have curve meta data for every morph target
+		if (SkeletalMeshFactoryNode)
+		{
+			USkeleton* SkeletonReference = ImportAssetObjectData.SkeletonReference;
+			bool bAddMorphTargetToSkeletonCurveMetadata = false;
+			if (SkeletonReference)
+			{
+				bAddMorphTargetToSkeletonCurveMetadata = true;
+				SkeletalMeshFactoryNode->GetCustomAddCurveMetadataToSkeleton(bAddMorphTargetToSkeletonCurveMetadata);
+			}
+			constexpr bool bInTransactFalse = false;
+			for (int32 LodIndex = 0; LodIndex < ImportAssetObjectData.LodDatas.Num(); ++LodIndex)
+			{
+				// Ensure that we have curve metadata for morph target (either skeleton or mesh)
+				for (const FString& MorphTargetName : ImportAssetObjectData.LodDatas[LodIndex].SkeletonMorphCurveMetadataNames)
+				{
+					FName CurveName = *MorphTargetName;
+					if (bAddMorphTargetToSkeletonCurveMetadata)
+					{
+						//bAddMorphTargetToSkeletonCurveMetadata is true only if the skeleton is not null and the node setting is undefined or true
+						if (ensure(SkeletonReference))
+						{
+							SkeletonReference->AddCurveMetaData(CurveName, bInTransactFalse);
+							// Ensure we have a morph flag set
+							FCurveMetaData* CurveMetaData = SkeletonReference->GetCurveMetaData(CurveName);
+							check(CurveMetaData);
+							CurveMetaData->Type.bMorphtarget = true;
+						}
+					}
+					else
+					{
+						UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+						if (AnimCurveMetaData == nullptr)
+						{
+							AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
+							SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
+						}
+						AnimCurveMetaData->AddCurveMetaData(CurveName, bInTransactFalse);
+						// Ensure we have a morph flag set
+						FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(CurveName);
+						check(CurveMetaData);
+						CurveMetaData->Type.bMorphtarget = true;
+					}
+				}
+			}
+		}
+
 #if WITH_EDITOR
 		//Re-apply the alternate skinning data
 		if (ImportAssetObjectData.ExistingSkinWeightProfileInfos.Num() > 0)
 		{
 			//Reimport alternate skin of the reimport lod only by looking at the factory node lod data count.
 			int32 LodCount = SkeletalMesh->GetLODNum();
-			if (const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<const UInterchangeSkeletalMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(Arguments.NodeUniqueID)))
+			if (SkeletalMeshFactoryNode)
 			{
 				int32 ImportedLodCount = SkeletalMeshFactoryNode->GetLodDataCount();
 				if (ImportedLodCount >  0 && ImportedLodCount <= SkeletalMesh->GetLODNum())

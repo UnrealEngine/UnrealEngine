@@ -41,6 +41,8 @@ public:
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 
+	virtual void Serialize(FArchive& Ar) override;
+
 	static FString GetPipelineCategory(UClass* AssetClass);
 
 	//Common SkeletalMeshes And Animations Properties Settings Pointer
@@ -85,8 +87,8 @@ public:
 	bool bImportCustomAttribute = true;
 
 	/** Determines whether to automatically add curve metadata to an animation's skeleton. If this setting is disabled, curve metadata will be added to skeletal meshes for morph targets, but no metadata entry will be created for general curves. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Curves", EditCondition = "bImportAnimations && bImportCustomAttribute"))
-	bool bAddCurveMetadataToSkeleton = true;
+	UPROPERTY()
+	bool bAddCurveMetadataToSkeleton_DEPRECATED = true;
 
 	/** Set the material curve type for all custom attributes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Curves", EditCondition = "bImportAnimations && bImportCustomAttribute", DisplayName = "Set Material Curve Type"))
