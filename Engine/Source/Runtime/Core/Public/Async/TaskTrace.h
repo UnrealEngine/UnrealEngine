@@ -26,7 +26,7 @@ namespace ENamedThreads
 
 namespace TaskTrace
 {
-	UE_TRACE_CHANNEL_EXTERN(TaskChannel);
+	CORE_API UE_TRACE_CHANNEL_EXTERN(TaskChannel);
 
 	using FId = uint64;
 

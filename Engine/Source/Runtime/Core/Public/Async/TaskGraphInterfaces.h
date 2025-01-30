@@ -371,10 +371,20 @@ public:
 
 	/** 
 	 *	Requests that a named thread, which must be this thread, run until a list of tasks is complete.
+	 *	This function assumes that most of the tasks will be processed on a different thread, but will process if needed.
 	 *	@param	Tasks - tasks to wait for
 	 *	@param	CurrentThread - This thread, must be a named thread
 	**/
 	virtual void WaitUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)=0;
+	
+	/**
+	 *	Requests that a named thread actively attempt to process a list of tasks, and calls a function when idle.
+	 *	This function assumes that many of the tasks can be completed on this thread.
+	 *	@param	Tasks - tasks to wait for
+	 *	@param	CurrentThread - This thread, must be a named thread
+	 *	@param	ExecuteOnIdle - If set, call this function the first time this thread has run out of work to do, before continuing to wait
+	**/
+	virtual void ProcessUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown, const TFunction<void()>& ExecuteOnIdle = {}) = 0;
 
 	/** 
 	 *	When a set of tasks complete, fire a scoped event

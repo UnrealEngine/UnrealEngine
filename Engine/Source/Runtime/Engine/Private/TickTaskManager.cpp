@@ -236,7 +236,7 @@ struct FTickGroupCondition
 		: StartGroup(TickFunction->GetActualTickGroup())
 		, EndGroup(TickFunction->GetActualEndTickGroup())
 		, bHighPriority(TickFunction->bHighPriority)
-		, bIsBatch(TickFunction->bAllowTickBatching)
+		, bIsBatch(TickFunction->bAllowTickBatching && !TickFunction->bRunOnAnyThread)
 	{
 	}
 
@@ -741,18 +741,24 @@ public:
 					BatchInfo = TickBatches[TickBatchesNum].Value.Get();
 					TickBatchesNum++;
 
-					BatchInfo->TickPrerequisites = Prerequisites;
 					check(BatchInfo->TickTask == nullptr);
-
-					// Create the batched task now
-					FGraphEventArray PrerequisiteEvents;
-					for (FTickFunction* Prereq : Prerequisites)
-					{
-						PrerequisiteEvents.Add(Prereq->GetCompletionHandle());
-					}
-
+					
 					FTickContext UseContext = SetupTickContext(TickFunction, TickContext);
-					BatchInfo->TickTask = TGraphTask<FBatchTickFunctionTask>::CreateTask(&PrerequisiteEvents, ENamedThreads::GameThread).ConstructAndHold(BatchInfo, &UseContext);
+					if (Prerequisites.Num() > 0)
+					{
+						BatchInfo->TickPrerequisites = Prerequisites;
+						FGraphEventArray PrerequisiteEvents;
+						for (FTickFunction* Prereq : Prerequisites)
+						{
+							PrerequisiteEvents.Add(Prereq->GetCompletionHandle());
+						}
+						BatchInfo->TickTask = TGraphTask<FBatchTickFunctionTask>::CreateTask(&PrerequisiteEvents, ENamedThreads::GameThread).ConstructAndHold(BatchInfo, &UseContext);
+					}
+					else
+					{
+						BatchInfo->TickTask = TGraphTask<FBatchTickFunctionTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndHold(BatchInfo, &UseContext);
+					}
+					
 
 					AddTickTaskCompletion(Condition.StartGroup, Condition.EndGroup, BatchInfo->TickTask, Condition.bHighPriority);
 				}
@@ -766,14 +772,20 @@ public:
 		}
 
 		// No batching, create a single task
-		// FGraphEventArray array has some inline members so it is faster to not explicitly reserve space
-		FGraphEventArray PrerequisiteEvents;
-		for (FTickFunction* Prereq : Prerequisites)
+		if (Prerequisites.Num() > 0)
 		{
-			PrerequisiteEvents.Add(Prereq->GetCompletionHandle());
-		}
+			FGraphEventArray PrerequisiteEvents;
+			for (FTickFunction* Prereq : Prerequisites)
+			{
+				PrerequisiteEvents.Add(Prereq->GetCompletionHandle());
+			}
 
-		QueueTickTask(&PrerequisiteEvents, TickFunction, TickContext);
+			QueueTickTask(&PrerequisiteEvents, TickFunction, TickContext);
+		}
+		else
+		{
+			QueueTickTask(nullptr, TickFunction, TickContext);
+		}
 
 		return nullptr;
 	}
@@ -846,7 +858,7 @@ public:
 				if (TickCompletionEvents[Block].Num())
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(TickCompletionEvents);
-					FTaskGraphInterface::Get().WaitUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread);
+					FTaskGraphInterface::Get().ProcessUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread);
 					if (bSingleThreadMode || Block == TG_NewlySpawned || CVarAllowAsyncTickCleanup.GetValueOnGameThread() == 0 || TickCompletionEvents[Block].Num() < 50)
 					{
 						ResetTickGroup(Block);

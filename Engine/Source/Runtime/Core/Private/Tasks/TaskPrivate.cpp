@@ -17,6 +17,10 @@ namespace UE::Tasks
 {
 	namespace Private
 	{
+		// Specific translate functions, defined below
+		ENamedThreads::Type TranslatePriority(EExtendedTaskPriority Priority);
+		ENamedThreads::Type TranslatePriority(ETaskPriority Priority);
+		
 		FExecutableTaskAllocator SmallTaskAllocator;
 		FTaskEventBaseAllocator TaskEventBaseAllocator;
 
@@ -26,25 +30,7 @@ namespace UE::Tasks
 
 			if (IsNamedThreadTask())
 			{
-				ENamedThreads::Type ConversionMap[] =
-				{
-					ENamedThreads::GameThread,
-					(ENamedThreads::Type)(ENamedThreads::GameThread | ENamedThreads::HighTaskPriority),
-					(ENamedThreads::Type)(ENamedThreads::GameThread | ENamedThreads::LocalQueue),
-					(ENamedThreads::Type)(ENamedThreads::GameThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue),
-
-					ENamedThreads::GetRenderThread(),
-					(ENamedThreads::Type)(ENamedThreads::GetRenderThread() | ENamedThreads::HighTaskPriority),
-					(ENamedThreads::Type)(ENamedThreads::GetRenderThread() | ENamedThreads::LocalQueue),
-					(ENamedThreads::Type)(ENamedThreads::GetRenderThread() | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue),
-
-					ENamedThreads::RHIThread,
-					(ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority),
-					(ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::LocalQueue),
-					(ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue)
-				};
-
-				FTaskGraphInterface::Get().QueueTask(static_cast<FBaseGraphTask*>(this), true, ConversionMap[(int32)ExtendedPriority - (int32)EExtendedTaskPriority::GameThreadNormalPri]);
+				FTaskGraphInterface::Get().QueueTask(static_cast<FBaseGraphTask*>(this), true, TranslatePriority(ExtendedPriority));
 				return;
 			}
 			
@@ -460,7 +446,7 @@ namespace UE::Tasks
 			ENamedThreads::Type ThreadIndex = ENamedThreads::GetThreadIndex(ThreadType);
 			if (ThreadIndex != ENamedThreads::AnyThread)
 			{
-				check(ThreadIndex == ENamedThreads::GameThread || ThreadIndex == ENamedThreads::GetRenderThread() || ThreadIndex == ENamedThreads::RHIThread);
+				check(ThreadIndex == ENamedThreads::GameThread || ThreadIndex == ENamedThreads::ActualRenderingThread || ThreadIndex == ENamedThreads::RHIThread);
 				EExtendedTaskPriority ConversionMap[] =
 				{
 					EExtendedTaskPriority::RHIThreadNormalPri,
@@ -506,27 +492,40 @@ namespace UE::Tasks
 		// task priority translation from the new API to the old API
 		ENamedThreads::Type TranslatePriority(EExtendedTaskPriority Priority)
 		{
-			checkf(Priority >= EExtendedTaskPriority::GameThreadNormalPri && Priority < EExtendedTaskPriority::Count, TEXT("only named threads can call this method: %d"), Priority);
-
-			int32 ConversionMap[] =
+			// Switch is faster than table because of render thread
+			switch (Priority)
 			{
-					ENamedThreads::GameThread, // GameThreadNormalPri
-					ENamedThreads::GameThread | ENamedThreads::HighTaskPriority, // GameThreadHiPri
-					ENamedThreads::GameThread | ENamedThreads::LocalQueue, // GameThreadNormalPriLocalQueue
-					ENamedThreads::GameThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue, // GameThreadHiPriLocalQueue
+			case EExtendedTaskPriority::GameThreadNormalPri:
+				return ENamedThreads::GameThread;
+			case EExtendedTaskPriority::GameThreadHiPri:
+				return (ENamedThreads::Type)(ENamedThreads::GameThread | ENamedThreads::HighTaskPriority);
+			case EExtendedTaskPriority::GameThreadNormalPriLocalQueue:
+				return (ENamedThreads::Type)(ENamedThreads::GameThread | ENamedThreads::LocalQueue);
+			case EExtendedTaskPriority::GameThreadHiPriLocalQueue:
+				return (ENamedThreads::Type)(ENamedThreads::GameThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue);
 
-					ENamedThreads::GetRenderThread(), // RenderThreadNormalPri
-					ENamedThreads::GetRenderThread() | ENamedThreads::HighTaskPriority, // RenderThreadHiPri
-					ENamedThreads::GetRenderThread() | ENamedThreads::LocalQueue, // RenderThreadNormalPriLocalQueue
-					ENamedThreads::GetRenderThread() | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue, // RenderThreadHiPriLocalQueue
+			case EExtendedTaskPriority::RenderThreadNormalPri:
+				return ENamedThreads::GetRenderThread();
+			case EExtendedTaskPriority::RenderThreadHiPri:
+				return (ENamedThreads::Type)(ENamedThreads::GetRenderThread() | ENamedThreads::HighTaskPriority);
+			case EExtendedTaskPriority::RenderThreadNormalPriLocalQueue:
+				return (ENamedThreads::Type)(ENamedThreads::GetRenderThread() | ENamedThreads::LocalQueue);
+			case EExtendedTaskPriority::RenderThreadHiPriLocalQueue:
+				return (ENamedThreads::Type)(ENamedThreads::GetRenderThread() | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue);
 
-					ENamedThreads::RHIThread, // RHIThreadNormalPri
-					ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority, // RHIThreadHiPri
-					ENamedThreads::RHIThread | ENamedThreads::LocalQueue, // RHIThreadNormalPriLocalQueue
-					ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue // RHIThreadHiPriLocalQueue
-			};
+			case EExtendedTaskPriority::RHIThreadNormalPri:
+				return ENamedThreads::RHIThread;
+			case EExtendedTaskPriority::RHIThreadHiPri:
+				return (ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority);
+			case EExtendedTaskPriority::RHIThreadNormalPriLocalQueue:
+				return (ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::LocalQueue);
+			case EExtendedTaskPriority::RHIThreadHiPriLocalQueue:
+				return (ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue);
 
-			return (ENamedThreads::Type)ConversionMap[(int32)Priority - (int32)EExtendedTaskPriority::GameThreadNormalPri];
+			default:
+				checkf(Priority >= EExtendedTaskPriority::GameThreadNormalPri && Priority < EExtendedTaskPriority::Count, TEXT("only named threads can call this method: %d"), Priority);
+				return ENamedThreads::AnyThread;
+			}
 		}
 
 		ENamedThreads::Type TranslatePriority(ETaskPriority Priority, EExtendedTaskPriority ExtendedPriority)

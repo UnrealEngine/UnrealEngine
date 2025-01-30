@@ -389,7 +389,13 @@ public:
 			// In this case the task will be automatically scheduled when all dependencies are completed.
 			bool TryLaunch(uint64 TaskSize)
 			{
-				TaskTrace::Launched(GetTraceId(), LowLevelTask.GetDebugName(), true, TranslatePriority(LowLevelTask.GetPriority(), ExtendedPriority), TaskSize);
+#if UE_TASK_TRACE_ENABLED
+				if (UE_TRACE_CHANNELEXPR_IS_ENABLED(TaskTrace::TaskChannel))
+				{
+					// The params to this are slow to compute
+					TaskTrace::Launched(GetTraceId(), LowLevelTask.GetDebugName(), true, TranslatePriority(LowLevelTask.GetPriority(), ExtendedPriority), TaskSize);
+				}
+#endif
 
 				bool bWakeUpWorker = true;
 				return TryUnlock(bWakeUpWorker);
