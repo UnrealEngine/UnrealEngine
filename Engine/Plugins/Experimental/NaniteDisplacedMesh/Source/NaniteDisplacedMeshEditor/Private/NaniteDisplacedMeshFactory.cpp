@@ -15,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "FileHelpers.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
@@ -26,10 +27,17 @@
 #define LOCTEXT_NAMESPACE "NaniteDisplacedMeshEditor"
 
 
-#define NANITE_DISPLACED_MESH_ID_VERSION 1
+#define NANITE_DISPLACED_MESH_ID_VERSION 2
 
 namespace UE::NaniteDisplacedMesh::Private::Factory
 {
+	bool bUseNewAggregateID = true;
+	FAutoConsoleVariableRef CVarUseNewAggregateID(
+		TEXT("NaniteDisplacedMesh.UseNewAggregateID"),
+		bUseNewAggregateID,
+		TEXT("Change how the nanite displaced mesh linking chose the name of a asset.")
+	);
+
 	bool CanLinkAgainstTransientAsset(ELinkDisplacedMeshAssetSetting LinkSetting)
 	{
 		return LinkSetting == ELinkDisplacedMeshAssetSetting::LinkAgainstTransientAsset
@@ -172,7 +180,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 				);
 
 				// If this check assert we will need to update how we generate the id because we have a hash collision.
-				check(LoadedDisplacedMeshId != GetAggregatedIdString(InParameters));
+				ensure(LoadedDisplacedMeshId != GetAggregatedIdString(InParameters));
 
 				if (UPackage* LoadedDisplacedMeshPackage = LoadedDisplacedMesh->GetPackage())
 				{
@@ -348,28 +356,53 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 {
 	UE::DerivedData::FBuildVersionBuilder IdBuilder;
 
-	IdBuilder << NANITE_DISPLACED_MESH_ID_VERSION;
-
-	IdBuilder << DisplacedMeshParams.RelativeError;
-
-	if (IsValid(DisplacedMeshParams.BaseMesh))
+	if (UE::NaniteDisplacedMesh::Private::Factory::CVarUseNewAggregateID->GetBool())
 	{
-		IdBuilder << DisplacedMeshParams.BaseMesh->GetPackage()->GetPersistentGuid();
-	}
+		IdBuilder << NANITE_DISPLACED_MESH_ID_VERSION;
 
-	for( auto& DisplacementMap : DisplacedMeshParams.DisplacementMaps )
-	{
-		if (IsValid(DisplacementMap.Texture))
+		IdBuilder << DisplacedMeshParams.RelativeError;
+
+		if (IsValid(DisplacedMeshParams.BaseMesh))
 		{
-			IdBuilder << DisplacementMap.Texture->GetPackage()->GetPersistentGuid();
-			IdBuilder << DisplacementMap.Texture->AddressX;
-			IdBuilder << DisplacementMap.Texture->AddressY;
+			IdBuilder << DisplacedMeshParams.BaseMesh->GetPathName();
 		}
 
-		IdBuilder << DisplacementMap.Magnitude;
-		IdBuilder << DisplacementMap.Center;
-	}
+		for (auto& DisplacementMap : DisplacedMeshParams.DisplacementMaps)
+		{
+			if (IsValid(DisplacementMap.Texture))
+			{
+				IdBuilder << DisplacementMap.Texture->GetPathName();
+			}
 
+			IdBuilder << DisplacementMap.Magnitude;
+			IdBuilder << DisplacementMap.Center;
+		}
+	}
+	else
+	{
+		constexpr int32 OldNaniteDisplacedMeshIdVersion = 1;
+		IdBuilder << OldNaniteDisplacedMeshIdVersion;
+		IdBuilder << DisplacedMeshParams.RelativeError;
+
+		if (IsValid(DisplacedMeshParams.BaseMesh))
+		{
+			IdBuilder << DisplacedMeshParams.BaseMesh->GetPackage()->GetPersistentGuid();
+		}
+
+		for (auto& DisplacementMap : DisplacedMeshParams.DisplacementMaps)
+		{
+			if (IsValid(DisplacementMap.Texture))
+			{
+				IdBuilder << DisplacementMap.Texture->GetPackage()->GetPersistentGuid();
+				IdBuilder << DisplacementMap.Texture->AddressX;
+				IdBuilder << DisplacementMap.Texture->AddressY;
+			}
+
+			IdBuilder << DisplacementMap.Magnitude;
+			IdBuilder << DisplacementMap.Center;
+		}
+	}
+	
 	return IdBuilder.Build();
 }
 
