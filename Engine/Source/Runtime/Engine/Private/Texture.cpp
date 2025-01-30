@@ -997,6 +997,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+void UTexture::SetVirtualTextureStreaming(bool bVirtualTextureStreaming)
+{
+	if (VirtualTextureStreaming != bVirtualTextureStreaming)
+	{
+		VirtualTextureStreaming = bVirtualTextureStreaming;
+
+		FPropertyChangedEvent PropertyChangedEvent(UTexture::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTexture, VirtualTextureStreaming)));
+		PostEditChangeProperty(PropertyChangedEvent);
+	}
+}
+
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA

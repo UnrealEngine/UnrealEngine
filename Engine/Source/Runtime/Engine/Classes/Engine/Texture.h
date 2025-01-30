@@ -1558,6 +1558,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Texture, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 VirtualTextureStreaming : 1;
 
+#if WITH_EDITOR
+	UFUNCTION(BlueprintCallable, Category = Texture)
+	void SetVirtualTextureStreaming(bool bVirtualTextureStreaming);
+#endif
+
 	/** If true the texture stores YCoCg. Blue channel will be filled with a precision scale during compression. */
 	UPROPERTY()
 	uint8 CompressionYCoCg : 1;
