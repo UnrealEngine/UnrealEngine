@@ -449,5 +449,11 @@ void FLevelInstanceActorDesc::Serialize(FArchive& Ar)
 			PropertyOverrideDescPtr->PackageName = ActorPackage;
 		}
 	}
+
+	// As this property was previously ignored for Level Instances, make sure not to break existing content that may have modified that flag.
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ResetLevelInstanceHLODRelevancy)
+	{
+		bActorIsHLODRelevant = true;
+	}
 }
 #endif

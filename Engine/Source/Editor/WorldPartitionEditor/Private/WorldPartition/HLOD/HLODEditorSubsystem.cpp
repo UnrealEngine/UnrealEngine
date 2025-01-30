@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "GameFramework/WorldSettings.h"
+#include "LevelInstance/LevelInstanceInterface.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/FileHelper.h"
 #include "StaticMeshResources.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
@@ -43,7 +45,11 @@ UWorldPartitionHLODEditorSubsystem::UWorldPartitionHLODEditorSubsystem()
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
 	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UWorldPartitionHLODEditorSubsystem>(this))
 	{
-		FActorPrimitiveColorHandler::Get().RegisterPrimitiveColorHandler(NAME_HLODRelevantColorHandler, LOCTEXT("HLODRelevantColor", "HLOD Relevant Color"), [](const UPrimitiveComponent* InPrimitiveComponent) -> FLinearColor
+		FActorPrimitiveColorHandler::FPrimitiveColorHandler HLODRelevantColorHandler;
+		HLODRelevantColorHandler.HandlerName = NAME_HLODRelevantColorHandler;
+		HLODRelevantColorHandler.HandlerText = LOCTEXT("HLODRelevantColor", "HLOD Relevant Color");
+		HLODRelevantColorHandler.HandlerToolTipText = LOCTEXT("HLODRelevantColor_ToolTip", "Colorize actor if relevant to the HLOD system. Green means relevant, otherwise the color is Red.");
+		HLODRelevantColorHandler.GetColorFunc = [](const UPrimitiveComponent* InPrimitiveComponent) -> FLinearColor
 		{
 			if (AActor* Actor = InPrimitiveComponent->GetOwner())
 			{
@@ -53,9 +59,19 @@ UWorldPartitionHLODEditorSubsystem::UWorldPartitionHLODEditorSubsystem()
 				}
 			}
 			return FLinearColor::Red;
-		},
-		[]() {},
-		LOCTEXT("HLODRelevantColor_ToolTip", "Colorize actor if relevant to the HLOD system. Green means relevant, otherwise the color is Red."));
+		};
+		
+		HLODRelevantColorHandler.ActivateFunc = [this]()
+		{
+			FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnColorHandlerPropertyChangedEvent);
+		};
+
+		HLODRelevantColorHandler.DeactivateFunc = [this]()
+		{
+			FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+		};
+
+		FActorPrimitiveColorHandler::Get().RegisterPrimitiveColorHandler(HLODRelevantColorHandler);
 	}
 #endif
 
@@ -73,6 +89,36 @@ UWorldPartitionHLODEditorSubsystem::~UWorldPartitionHLODEditorSubsystem()
 		FActorPrimitiveColorHandler::Get().UnregisterPrimitiveColorHandler(NAME_HLODRelevantColorHandler);
 	}
 #endif
+}
+
+void UWorldPartitionHLODEditorSubsystem::OnColorHandlerPropertyChangedEvent(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	// When dealing with an LI, make sure to refresh the primitive color of all sub actors
+	if (ILevelInstanceInterface* LevelInstanceInterface = Cast<ILevelInstanceInterface>(InObject))
+	{
+		if (UWorld* World = InObject->GetWorld())
+		{
+			ULevelInstanceSubsystem* const LevelInstanceSubsystem = World->GetSubsystem<ULevelInstanceSubsystem>();
+			auto RefreshForLI = [LevelInstanceSubsystem](const ILevelInstanceInterface* LI)
+			{
+				ULevel* Level = LevelInstanceSubsystem->GetLevelInstanceLevel(LI);
+				if (Level)
+				{
+					FActorPrimitiveColorHandler::Get().RefreshPrimitiveColorHandler(NAME_HLODRelevantColorHandler, Level->Actors);
+				}
+			};
+
+			// Refresh LI actors
+			RefreshForLI(LevelInstanceInterface);
+
+			// Refresh child LIs actors
+			LevelInstanceSubsystem->ForEachLevelInstanceChild(LevelInstanceInterface, /*bRecursive=*/true, [&RefreshForLI](ILevelInstanceInterface* ChildLevelInstance)
+			{
+				RefreshForLI(ChildLevelInstance);
+				return true;
+			});
+		}
+	}
 }
 
 bool UWorldPartitionHLODEditorSubsystem::IsHLODInEditorEnabled()

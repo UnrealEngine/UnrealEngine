@@ -18,32 +18,26 @@ class ENGINE_API FActorPrimitiveColorHandler
 {
 	using FGetColorFunc = TFunction<FLinearColor(const UPrimitiveComponent*)>;
 	using FActivateFunc = TFunction<void(void)>;
+	using FDeactivateFunc = TFunction<void(void)>;
 
 public:
 	struct FPrimitiveColorHandler
 	{
-		FPrimitiveColorHandler(FName InHandlerName, FText InHandlerText, bool bInAvailalbleInEditor, const FGetColorFunc& InGetColorFunc, const FActivateFunc& InActivateFunc, FText InHandlerToolTipText = FText())
-			: HandlerName(InHandlerName)
-			, HandlerText(InHandlerText)
-			, HandlerToolTipText(InHandlerToolTipText)
-			, bAvailalbleInEditor(bInAvailalbleInEditor)
-			, GetColorFunc(InGetColorFunc)
-			, ActivateFunc(InActivateFunc)
-		{}
-
 		FName HandlerName;
 		FText HandlerText;
 		FText HandlerToolTipText;
 		bool bAvailalbleInEditor;
 		FGetColorFunc GetColorFunc;
 		FActivateFunc ActivateFunc;
+		FDeactivateFunc DeactivateFunc;
 	};	
 
 	FActorPrimitiveColorHandler();
 	static FActorPrimitiveColorHandler& Get();
 
-	void RegisterPrimitiveColorHandler(FName InHandlerName, FText InHandlerText, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = []() {}, FText InHandlerToolTipText = FText());
-	void RegisterPrimitiveColorHandler(FName InHandlerName, FText InHandlerText, bool bInAvailalbleInEditor, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = []() {}, FText InHandlerToolTipText = FText());
+	void RegisterPrimitiveColorHandler(FPrimitiveColorHandler& PrimitiveColorHandler);
+	void RegisterPrimitiveColorHandler(FName InHandlerName, const FText& InHandlerText, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = []() {}, const FText& InHandlerToolTipText = FText());
+	void RegisterPrimitiveColorHandler(FName InHandlerName, const FText& InHandlerText, bool bInAvailalbleInEditor, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = []() {}, const FText& InHandlerToolTipText = FText());
 	void UnregisterPrimitiveColorHandler(FName InHandlerName);
 	void GetRegisteredPrimitiveColorHandlers(TArray<FPrimitiveColorHandler>& OutPrimitiveColorHandlers) const;
 

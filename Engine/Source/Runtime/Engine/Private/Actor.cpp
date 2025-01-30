@@ -6528,13 +6528,27 @@ bool AActor::IsHLODRelevant() const
 		return false;
 	}
 
-	if (HasAnyFlags(RF_Transient)
-#if WITH_EDITOR 
-		&& !IsInLevelInstance()			// Treat actors in LI as HLOD relevant for the sake of visualisation modes
-#endif
-	   )
+	if (HasAnyFlags(RF_Transient))
 	{
+#if WITH_EDITOR
+		// Treat actors in LI as HLOD relevant for the sake of visualisation modes
+		if (!IsInLevelInstance())
+		{
+			return false;
+		}
+		else if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(GetWorld()))
+		{
+			if (const ILevelInstanceInterface* LevelInstance = LevelInstanceSubsystem->GetOwningLevelInstance(GetLevel()))
+			{
+				if (!LevelInstance->IsLevelInstanceHLODRelevant())
+				{
+					return false;
+				}
+			}
+		}
+#else
 		return false;
+#endif
 	}
 
 	if (IsHidden())

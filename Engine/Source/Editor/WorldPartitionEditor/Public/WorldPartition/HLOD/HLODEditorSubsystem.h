@@ -76,6 +76,8 @@ private:
 	void OnWorldPartitionEditorSettingsChanged(const FName& PropertyName, const UWorldPartitionEditorSettings& WorldPartitionEditorSettings);
 	void ApplyHLODSettingsFiltering();
 
+	void OnColorHandlerPropertyChangedEvent(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+
 private:
 	FVector CachedCameraLocation;
 	double CachedHLODMinDrawDistance;

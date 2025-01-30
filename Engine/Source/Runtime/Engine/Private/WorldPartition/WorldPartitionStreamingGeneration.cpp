@@ -219,6 +219,16 @@ FSoftObjectPath FStreamingGenerationActorDescView::GetHLODLayer() const
 	return Super::GetHLODLayer();
 }
 
+bool FStreamingGenerationActorDescView::GetActorIsHLODRelevant() const
+{
+	if (bIsForcedHLODIrrelevant)
+	{
+		return false;
+	}
+
+	return Super::GetActorIsHLODRelevant();
+}
+
 const FDataLayerInstanceNames& FStreamingGenerationActorDescView::GetDataLayerInstanceNames() const
 {
 	if (!bIsForcedNoDataLayers && ParentView)
@@ -259,12 +269,13 @@ FString FStreamingGenerationActorDescView::ToString(FWorldPartitionActorDesc::ET
 	FString Result = Super::ToString(Mode);
 	if (Mode >= FWorldPartitionActorDesc::EToStringMode::Compact)
 	{
-		Result += FString::Printf(TEXT(" View=(RuntimeHLODLayer=%s bIsForcedNonSpatiallyLoaded=%s bIsForcedNoRuntimeGrid=%s bIsForcedNoDataLayers=%s bIsForceNoHLODLayer=%s)"), 
+		Result += FString::Printf(TEXT(" View=(RuntimeHLODLayer=%s bIsForcedNonSpatiallyLoaded=%s bIsForcedNoRuntimeGrid=%s bIsForcedNoDataLayers=%s bIsForceNoHLODLayer=%s bIsForcedHLODIrrelevant=%s)"), 
 			RuntimeHLODLayer.IsSet() ? *RuntimeHLODLayer->ToString() : TEXT("none"),
 			*LexToString(bIsForcedNonSpatiallyLoaded),
 			*LexToString(bIsForcedNoRuntimeGrid),
 			*LexToString(bIsForcedNoDataLayers),
-			*LexToString(bIsForceNoHLODLayer));
+			*LexToString(bIsForceNoHLODLayer),
+			*LexToString(bIsForcedHLODIrrelevant));
 	}
 	return Result;
 }
@@ -390,6 +401,11 @@ void FStreamingGenerationActorDescView::SetForcedNoHLODLayer()
 void FStreamingGenerationActorDescView::SetRuntimeHLODLayer(const FSoftObjectPath& InHLODLayer)
 {
 	RuntimeHLODLayer = InHLODLayer;
+}
+
+void FStreamingGenerationActorDescView::SetForcedHLODIrrelevant()
+{
+	bIsForcedHLODIrrelevant = true;
 }
 
 const FDataLayerInstanceNames& FStreamingGenerationActorDescView::GetRuntimeDataLayerInstanceNames() const
@@ -589,6 +605,7 @@ class FWorldPartitionStreamingGenerator
 	{
 		FContainerCollectionInstanceDescriptor()
 			: Bounds(ForceInit)
+			, bIsHLODRelevant(true)
 		{}
 
 		FBox Bounds;
@@ -600,6 +617,7 @@ class FWorldPartitionStreamingGenerator
 		FActorContainerID ParentID;
 		FGuid ContentBundleID;
 		FSoftObjectPath HLODLayer;
+		bool bIsHLODRelevant;
 
 		FContainerCollectionInstanceDescriptor(const FContainerCollectionInstanceDescriptor& Other) = delete;
 		FContainerCollectionInstanceDescriptor(FContainerCollectionInstanceDescriptor&& Other) = default;
@@ -742,6 +760,14 @@ class FWorldPartitionStreamingGenerator
 		}
 	}
 
+	void ResolveHLODRelevant(FStreamingGenerationActorDescView& ActorDescView, bool bIsHLODRelevant)
+	{
+		if (!bIsHLODRelevant)
+		{
+			ActorDescView.SetForcedHLODIrrelevant();
+		}
+	}
+	
 	void ResolveParentView(FStreamingGenerationActorDescView& ActorDescView, const FStreamingGenerationActorDescViewMap& ActorDescViewMap, const TSet<FGuid>& EditorOnlyActorDescSet, const TMap<FGuid, FTransform>& EditorOnlyParentActorTransforms)
 	{
 		if (FGuid ParentGuid = ActorDescView.GetParentActor(); ParentGuid.IsValid())
@@ -1021,6 +1047,7 @@ class FWorldPartitionStreamingGenerator
 				SubContainerInstanceDescriptor.ContentBundleID = ContainerCollectionInstanceDescriptor.ContentBundleID;
 				SubContainerInstanceDescriptor.InstanceData = InheritParentContainerPerInstanceData(ContainerCollectionInstanceDescriptor, ContainerCollectionInstanceView);
 				SubContainerInstanceDescriptor.HLODLayer = ContainerCollectionInstanceView.GetHLODLayer().IsValid() ? ContainerCollectionInstanceView.GetHLODLayer() : ContainerCollectionInstanceDescriptor.HLODLayer;
+				SubContainerInstanceDescriptor.bIsHLODRelevant = ContainerCollectionInstanceView.GetActorIsHLODRelevant() && ContainerCollectionInstanceDescriptor.bIsHLODRelevant;
 
 				if (WorldPartitionSubsystem && ContainerID.IsMainContainer() && ContainerCollectionInstanceView.GetChildContainerFilterType() == EWorldPartitionActorFilterType::Loading)
 				{
@@ -1066,6 +1093,7 @@ class FWorldPartitionStreamingGenerator
 		MainContainerCollectionInstance.ContentBundleID = InContainerInstanceCollection.GetContentBundleGuid();
 		MainContainerCollectionInstance.InstanceData.bIsSpatiallyLoaded = true; // Since we apply AND logic on spatially loaded flag recursively, startup value must be true
 		MainContainerCollectionInstance.HLODLayer = WorldPartitionContext ? FSoftObjectPath(WorldPartitionContext->GetDefaultHLODLayer()) : FSoftObjectPath();
+		MainContainerCollectionInstance.bIsHLODRelevant = true;
 
 		// Create Child Containers
 		CreateActorDescriptorViewsRecursive(MoveTemp(MainContainerCollectionInstance));
@@ -1106,6 +1134,7 @@ class FWorldPartitionStreamingGenerator
 			ResolveRuntimeGrid(ActorDescView);
 			ResolveRuntimeDataLayers(ActorDescView, ContainerCollectionInstanceDescriptor.DataLayerResolvers);
 			ResolveHLODLayer(ActorDescView, ContainerCollectionInstanceDescriptor.HLODLayer);
+			ResolveHLODRelevant(ActorDescView, ContainerCollectionInstanceDescriptor.bIsHLODRelevant);
 			ResolveParentView(ActorDescView, ContainerCollectionInstanceDescriptor.ActorDescViewMap.Get(), ContainerCollectionInstanceDescriptor.EditorOnlyActorDescSet, ContainerCollectionInstanceDescriptor.EditorOnlyParentActorTransforms);
 		};
 
@@ -1853,11 +1882,12 @@ public:
 				{
 					UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("%s:"), *ContainerInstanceDescriptor.OwnerName));
 
-					Ar.Printf(TEXT("       ID: %s"), *ContainerInstanceDescriptor.ID.ToString());
-					Ar.Printf(TEXT(" ParentID: %s"), *ContainerInstanceDescriptor.ParentID.ToString());
-					Ar.Printf(TEXT("   Bounds: %s"), *ContainerInstanceDescriptor.Bounds.ToString());
-					Ar.Printf(TEXT("Transform: %s"), *ContainerInstanceDescriptor.Transform.ToString());
-					Ar.Printf(TEXT("Container: %s"), *ContainerInstanceDescriptor.ContainerInstanceCollection->GetBaseContainerInstancePackageName().ToString());
+					Ar.Printf(TEXT("          ID: %s"), *ContainerInstanceDescriptor.ID.ToString());
+					Ar.Printf(TEXT("    ParentID: %s"), *ContainerInstanceDescriptor.ParentID.ToString());
+					Ar.Printf(TEXT("      Bounds: %s"), *ContainerInstanceDescriptor.Bounds.ToString());
+					Ar.Printf(TEXT("   Transform: %s"), *ContainerInstanceDescriptor.Transform.ToString());
+					Ar.Printf(TEXT("   Container: %s"), *ContainerInstanceDescriptor.ContainerInstanceCollection->GetBaseContainerInstancePackageName().ToString());
+					Ar.Printf(TEXT("HLODRelevant: %s"), ContainerInstanceDescriptor.bIsHLODRelevant ? TEXT("true") : TEXT("false"));
 				}
 
 				TArray<FActorContainerID> ChildContainersIDs;

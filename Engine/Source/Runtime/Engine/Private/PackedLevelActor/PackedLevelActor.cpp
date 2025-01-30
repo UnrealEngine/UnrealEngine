@@ -281,12 +281,6 @@ bool APackedLevelActor::IsHiddenEd() const
 	return Super::IsHiddenEd() || IsEditing() || HasChildEdit() || ShouldLoadForPacking();
 }
 
-bool APackedLevelActor::IsHLODRelevant() const
-{
-	// Bypass base class ALevelInstance (because it always returns true). We want the same implementation as AActor.
-	return AActor::IsHLODRelevant();
-}
-
 bool APackedLevelActor::CanEditChange(const FProperty* InProperty) const
 {
 	if (!Super::CanEditChange(InProperty))

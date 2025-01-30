@@ -562,5 +562,8 @@ FORTNITE_MAIN_VERSION(SpatialHashRuntimeGridInfoSpriteFixup, 182)
 // Removed UAnimSequence::bUseRawDataOnly flag alongside compression refactor
 FORTNITE_MAIN_VERSION(AnimSequenceRawDataOnlyFlagRemoval, 183)
 
+// HLOD relevancy of Level Instances was previously ignored, now taken into account. Reset to the default behavior.
+FORTNITE_MAIN_VERSION(ResetLevelInstanceHLODRelevancy, 184)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

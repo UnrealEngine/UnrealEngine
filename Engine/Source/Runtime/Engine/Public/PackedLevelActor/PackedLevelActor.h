@@ -68,7 +68,6 @@ public:
 	void SetPackedHash(uint32 InHash) { PackedHash = InHash; }
 
 	ENGINE_API virtual bool IsHiddenEd() const override;
-	ENGINE_API virtual bool IsHLODRelevant() const override;
 
 	ENGINE_API void DestroyPackedComponents();
 	ENGINE_API void GetPackedComponents(TArray<UActorComponent*>& OutPackedComponents) const;

@@ -181,6 +181,18 @@ ULevel* ILevelInstanceInterface::GetLoadedLevel() const
 
 #if WITH_EDITOR
 
+bool ILevelInstanceInterface::IsLevelInstanceHLODRelevant() const
+{
+	if (const ULevelInstanceComponent* LevelInstanceComponent = GetLevelInstanceComponent())
+	{
+		if (const AActor* Owner = LevelInstanceComponent->GetOwner())
+		{
+			return Owner->IsHLODRelevant();
+		}
+	}
+	return false;
+}
+
 bool ILevelInstanceInterface::IsEditing() const
 {
 	// No need to check LevelInstanceID here since Editing Level Instance is referenced directly:

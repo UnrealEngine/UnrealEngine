@@ -149,6 +149,9 @@ class ILevelInstanceInterface
 
 	// Return supported filter types when setting filter through details panel
 	ENGINE_API virtual EWorldPartitionActorFilterType GetDetailsFilterTypes() const;
+
+	// Whether the level instance is HLOD relevant. If not, all it's actors will be excluded from HLOD.
+	ENGINE_API virtual bool IsLevelInstanceHLODRelevant() const;
 #endif
 
 	/** Sets the UWorld asset reference when loading a LevelInstance */

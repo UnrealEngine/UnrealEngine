@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "LevelInstancePrivate.h"
 #include "Net/UnrealNetwork.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstanceActor)
 
@@ -34,6 +35,8 @@ ALevelInstance::ALevelInstance()
 
 void ALevelInstance::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 	Super::Serialize(Ar);
 	Ar << LevelInstanceActorGuid;
 
@@ -45,6 +48,12 @@ void ALevelInstance::Serialize(FArchive& Ar)
 		// ULevelStreaming::RenameForPIE will call FSoftObjectPath::AddPIEPackageName which will
 		// force this softobjectpath to be processed by FSoftObjectPath::FixupForPIE (even one that comes from a level instance).
 		WorldAsset = FSoftObjectPath(UWorld::RemovePIEPrefix(WorldAsset.ToString()));
+	}
+
+	// Level instances were previously always considered HLOD relevant.
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ResetLevelInstanceHLODRelevancy)
+	{
+		bEnableAutoLODGeneration = true;
 	}
 #endif
 }
@@ -402,6 +411,22 @@ void ALevelInstance::PushLevelInstanceEditingStateToProxies(bool bInEditingState
 	Super::PushLevelInstanceEditingStateToProxies(bInEditingState);
 
 	LevelInstanceActorImpl.PushLevelInstanceEditingStateToProxies(bInEditingState);
+}
+
+bool ALevelInstance::IsHLODRelevant() const
+{
+	if (!IsWorldAssetValid())
+	{
+		return false;
+	}
+
+	return Super::IsHLODRelevant();
+}
+
+bool ALevelInstance::HasHLODRelevantComponents() const
+{
+	// Assume LIs can provide HLOD relevant components
+	return true;
 }
 
 #endif // WITH_EDITOR
