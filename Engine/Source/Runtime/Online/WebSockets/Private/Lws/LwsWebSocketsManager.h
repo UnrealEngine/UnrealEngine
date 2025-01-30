@@ -104,6 +104,9 @@ private:
 	/** Delegate for callbacks to GameThreadTick */
 	FTSTicker::FDelegateHandle TickHandle;
 
+	/** Delegate handle for FCoreDelegates::OnChildEndFramePostFork */
+	FDelegateHandle OnChildEndFramePostForkHandle;
+
 	// Thread variables
 	/** Pointer to Runnable Thread */
 	FRunnableThread* Thread;
