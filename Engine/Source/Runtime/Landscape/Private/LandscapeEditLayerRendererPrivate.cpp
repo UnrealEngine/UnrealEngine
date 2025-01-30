@@ -105,7 +105,7 @@ void ULandscapeWeightmapWeightBlendedLayersRenderer::GetRendererStateInfo(const 
 	TBitArray<> WeightBlendedWeightmapLayerBitIndices = GatherWeightBlendedWeightmapLayerBitIndices(InMergeContext);
 	// Only relevant for weightmaps :
 	FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Weightmap, WeightBlendedWeightmapLayerBitIndices);
-	OutEnabledTargetTypeState = OutSupportedTargetTypeState;
+	OutEnabledTargetTypeState = OutSupportedTargetTypeState = OutputTargetTypeState;
 
 	// Now fill in the render groups : one group for all weight-blended layers : 
 	if (WeightBlendedWeightmapLayerBitIndices.Contains(true))
