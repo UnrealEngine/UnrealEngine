@@ -215,11 +215,11 @@ namespace HordeServer
 
 		public IConfiguration Configuration { get; }
 
-		public static void BindServerSettings(IConfiguration configuration, ServerSettings settings)
+		public static void BindServerSettings(IConfiguration configuration, ServerSettings settings, ILogger? logger = null)
 		{
 			IConfigurationSection hordeSection = configuration.GetSection("Horde");
 			hordeSection.Bind(settings);
-			settings.Validate();
+			settings.Validate(logger);
 			settings.AddDefaultOidcScopesAndMappings();
 		}
 
@@ -998,7 +998,8 @@ namespace HordeServer
 			{
 				app.UseMiddleware<RequestTrackerMiddleware>();
 			}
-
+			
+			app.UseReverseProxyDetection();
 			app.UseExceptionHandler("/api/v1/exception");
 
 			DirectoryReference dashboardDir = DirectoryReference.Combine(ServerApp.AppDir, "DashboardApp");

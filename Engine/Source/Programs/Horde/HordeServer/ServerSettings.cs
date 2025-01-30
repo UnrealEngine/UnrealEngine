@@ -7,6 +7,7 @@ using System.Net;
 using EpicGames.Horde.Server;
 using EpicGames.Horde.Utilities;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging;
 
 namespace HordeServer
 {
@@ -154,6 +155,7 @@ namespace HordeServer
 		/// Type of authentication (e.g anonymous, OIDC, built-in Horde accounts)
 		/// If "Horde" auth mode is used, be sure to configure "ServerUrl" as well.
 		/// </summary>
+		/// <see cref="ServerUrl"/>
 		public AuthMethod AuthMethod { get; set; } = AuthMethod.Anonymous;
 		
 		/// <summary>
@@ -267,9 +269,9 @@ namespace HordeServer
 
 		/// <summary>
 		/// Base URL this Horde server is accessible from
-		/// For example https://horde.mystudio.com
-		/// If not set, a default is used based on current hostname.
-		/// In more advanced setups where a reverse proxy is present in front of Horde, this must manually be set.
+		/// For example https://horde.mystudio.com. If not set, a default is used based on current hostname.
+		/// It's important this URL matches where users and agents access the server as it's used for signing auth tokens etc.
+		/// Must be configured manually when running behind a reverse proxy or load balancer
 		/// </summary>
 		public Uri ServerUrl
 		{
@@ -285,6 +287,8 @@ namespace HordeServer
 			get => _jwtIssuer ?? ServerUrl.ToString();
 			set => _jwtIssuer = value;
 		}
+		
+		internal bool IsDefaultServerUrlUsed() =>_serverUrl == GetDefaultServerUrl();
 
 		Uri? _serverUrl;
 		string? _jwtIssuer;
@@ -476,11 +480,16 @@ namespace HordeServer
 		/// Validate the settings object does not contain any invalid fields
 		/// </summary>
 		/// <exception cref="ArgumentException"></exception>
-		public void Validate()
+		public void Validate(ILogger? logger = null)
 		{
 			if (RunModes != null && IsRunModeActive(RunMode.None))
 			{
 				throw new ArgumentException($"Settings key '{nameof(RunModes)}' contains one or more invalid entries");
+			}
+			
+			if (AuthMethod != AuthMethod.Anonymous && IsDefaultServerUrlUsed() && logger != null)
+			{
+				logger.LogError("Configure {Setting} in server settings when non-anonymous auth method is used", nameof(ServerUrl));
 			}
 		}
 	}

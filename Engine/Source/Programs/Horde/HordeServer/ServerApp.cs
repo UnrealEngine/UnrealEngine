@@ -195,6 +195,8 @@ namespace HordeServer
 #pragma warning disable CA2000 // Dispose objects before losing scope
 			ILogger startupLogger = new SerilogLoggerFactory().CreateLogger(typeof(ServerApp).FullName ?? "ServerApp");
 #pragma warning restore CA2000 // Dispose objects before losing scope
+			
+			serverSettings.Validate(startupLogger);
 
 			try
 			{
