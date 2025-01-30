@@ -2268,6 +2268,9 @@ void ULandscapeComponent::UpdatePhysicalMaterialTasks()
 		// Rendering the physical material in this state will silently produce the wrong result.
 		bool bWeightMapsReady = Algo::AllOf(WeightmapTextures, [](UTexture2D* Weightmap)
 			{
+				// We expect FLandscapeTextureStreamingManager to have already started managing the data lifetime of the weightmaps, via UpdateLayersContent.
+				check(!Weightmap || Weightmap->bForceMiplevelsToBeResident);
+
 				return Weightmap && !Weightmap->IsDefaultTexture() && !Weightmap->HasPendingInitOrStreaming() && Weightmap->IsFullyStreamedIn();
 			});
 

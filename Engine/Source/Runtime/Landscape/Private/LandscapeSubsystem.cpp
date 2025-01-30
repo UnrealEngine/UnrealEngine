@@ -826,18 +826,14 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	for (ALandscapeProxy* Proxy : ActiveProxies)
 	{
 #if WITH_EDITOR
-		if (GIsEditor)
+		if (GIsEditor && !World->IsPlayInEditor() && GEditor->PlayWorld == nullptr)
 		{
 			if (ALandscape* Landscape = Cast<ALandscape>(Proxy))
 			{
 				Landscape->TickLayers(DeltaTime);
 			}
 
-			// editor-only
-			if (!World->IsPlayInEditor())
-			{
-				Proxy->UpdatePhysicalMaterialTasks();
-			}
+			Proxy->UpdatePhysicalMaterialTasks();
 		}
 
 		Proxy->GetAsyncWorkMonitor().Tick(DeltaTime);
