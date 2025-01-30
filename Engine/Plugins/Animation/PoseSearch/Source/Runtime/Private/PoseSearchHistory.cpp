@@ -275,20 +275,57 @@ const USkeleton* FComponentSpacePoseProvider::GetSkeletonAsset() const
 //////////////////////////////////////////////////////////////////////////
 // FAIPComponentSpacePoseProvider
 FAIPComponentSpacePoseProvider::FAIPComponentSpacePoseProvider(const FAnimInstanceProxy* InAnimInstanceProxy)
-	: AnimInstanceProxy(InAnimInstanceProxy)
 {
-	check(AnimInstanceProxy && GetSkeletonAsset());
+	check(InAnimInstanceProxy);
+	// initializing PoseHistory with a ref pose at FAnimInstanceProxy location/facing
+	const FBoneContainer& BoneContainer = InAnimInstanceProxy->GetRequiredBones();
+
+	// BoneContainer can be invalid when recompiling ABP while PIE is running
+	if (BoneContainer.IsValid())
+	{
+		ComponentSpacePose.InitPose(&BoneContainer);
+	}
 }
 
 FTransform FAIPComponentSpacePoseProvider::CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx)
 {
-	const FMeshPoseBoneIndex MeshPoseBoneIndex = AnimInstanceProxy->GetRequiredBones().GetMeshPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
-	return AnimInstanceProxy->GetSkelMeshComponent()->GetBoneTransform(MeshPoseBoneIndex.GetInt(), FTransform::Identity);
+	// NoTe: calling GetBoneTransform on the mesh returns Identity on the first frame of simulation, so we use a different approach
+	// const FMeshPoseBoneIndex MeshPoseBoneIndex = AnimInstanceProxy->GetRequiredBones().GetMeshPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
+	// return AnimInstanceProxy->GetSkelMeshComponent()->GetBoneTransform(MeshPoseBoneIndex.GetInt(), FTransform::Identity);
+
+	if (!ComponentSpacePose.GetPose().IsValid())
+	{
+		return FTransform::Identity;
+	}
+
+	const FBoneContainer& BoneContainer = ComponentSpacePose.GetPose().GetBoneContainer();
+	const FCompactPoseBoneIndex CompactBoneIdx = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
+	if (CompactBoneIdx.IsValid())
+	{
+		return ComponentSpacePose.GetComponentSpaceTransform(CompactBoneIdx);
+	}
+	
+	// NoTe: this chunk of code is very unlikely to be called, but in case:
+	// @todo: cache any transform outside the domain of ComponentSpacePose if needed
+	// @todo: use the skeletal mesh reference pose instead of the one from the skeleton if needed
+	const USkeleton* Skeleton = BoneContainer.GetSkeletonAsset();
+	const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+	const int32 ParentIndex = ReferenceSkeleton.GetParentIndex(SkeletonBoneIdx.GetInt());
+	check(ParentIndex >= 0);
+
+	const TArray<FTransform>& RefBonePose = Skeleton->GetReferenceSkeleton().GetRefBonePose();
+	return RefBonePose[SkeletonBoneIdx.GetInt()] * CalculateComponentSpaceTransform(FSkeletonPoseBoneIndex(ParentIndex));
+
 }
 
 const USkeleton* FAIPComponentSpacePoseProvider::GetSkeletonAsset() const
 {
-	return AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton();
+	// return AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton();
+	if (ComponentSpacePose.GetPose().IsValid())
+	{
+		return ComponentSpacePose.GetPose().GetBoneContainer().GetSkeletonAsset();
+	}
+	return nullptr;
 }
 
 //////////////////////////////////////////////////////////////////////////

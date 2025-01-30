@@ -49,7 +49,7 @@ struct FAIPComponentSpacePoseProvider : public IComponentSpacePoseProvider
 	virtual const USkeleton* GetSkeletonAsset() const override;
 
 private:
-	const FAnimInstanceProxy* AnimInstanceProxy = nullptr;
+	FCSPose<FCompactPose> ComponentSpacePose;
 };
 
 struct FPoseHistoryEntry
