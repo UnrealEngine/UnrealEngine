@@ -337,7 +337,7 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 		{
 			Section.AddMenuEntry(
 				"CaptureThumbnail",
-				LOCTEXT("CaptureThumbnail", "Capture Thumbnail"),
+				LOCTEXT("CaptureThumbnail", "Capture Thumbnail From Viewport"),
 				LOCTEXT("CaptureThumbnailTooltip", "Captures a thumbnail from the active viewport."),
 				FSlateIcon(),
 				FUIAction(

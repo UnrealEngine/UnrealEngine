@@ -965,7 +965,7 @@ void AssetViewUtils::CaptureThumbnailFromViewport(FViewport* InViewport, const T
 			const FString ObjectFullName = CurrentAsset.GetFullName();
 			const FString PackageName    = CurrentAsset.PackageName.ToString();
 
-			UPackage* AssetPackage = FindObject<UPackage>( NULL, *PackageName );
+			UPackage* AssetPackage = CurrentAsset.GetPackage();
 			if ( ensure(AssetPackage) )
 			{
 				FObjectThumbnail* NewThumbnail = ThumbnailTools::CacheThumbnail(ObjectFullName, &TempThumbnail, AssetPackage);
