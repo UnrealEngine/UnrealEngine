@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
+#include "EngineDefines.h"
 
 /** for FShowFlagData, order is not important, adding new elements requires updating some editor code */
 enum EShowFlagGroup
@@ -408,7 +409,11 @@ private:
 		SetVisualizeVirtualShadowMap(false);
 		SetVectorFields(false);
 		SetGBufferHints(false);
-		SetCompositeEditorPrimitives(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
+#if UE_ENABLE_DEBUG_DRAWING
+		SetCompositeDebugPrimitives(true);
+#else
+		SetCompositeDebugPrimitives(false);
+#endif
 		SetOpaqueCompositeEditorPrimitives(false);
 		SetTestImage(false);
 		SetVisualizeDOF(false);

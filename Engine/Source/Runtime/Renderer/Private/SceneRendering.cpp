@@ -4677,7 +4677,7 @@ bool FSceneRenderer::ShouldCompositeDebugPrimitivesInPostProcess(const FViewInfo
 	{
 		//If we have primitives to draw, check we aren't forcing debug view modes off.
 		static bool bIsForceDisabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ForceDebugViewModes"))->GetValueOnAnyThread() == 2;
-		return !bIsForceDisabled;
+		return !bIsForceDisabled && View.Family->EngineShowFlags.CompositeDebugPrimitives;
 	}
 	return false;
 }

@@ -301,6 +301,7 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetDecals(false);
 		WireframeShowFlags.SetAtmosphere(false);
 		WireframeShowFlags.SetPostProcessing(false);
+		WireframeShowFlags.SetCompositeDebugPrimitives(false);
 		WireframeShowFlags.SetCompositeEditorPrimitives(false);
 		WireframeShowFlags.SetGrid(false);
 		WireframeShowFlags.SetShaderPrint(false);
