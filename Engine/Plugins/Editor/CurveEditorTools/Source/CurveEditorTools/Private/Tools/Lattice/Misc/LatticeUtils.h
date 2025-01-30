@@ -68,13 +68,6 @@ struct FCellVertexIndices
  */
 FCellVertexIndices GetCellIndices(int32 InCellIndex, int32 InNumPointsInWidth);
 
-/**
- * Call this in response to the positions of the key selection having been moved.
- * Assuming that all points have been translated uniformly, this moves the the lattice grid by the delta movement.
- * @return The new control points that InDeformer should have, or empty, if the lattice grid needs to be regenerated.
- */
-TArray<FVector2D> PlaceLatticeGridOverNewKeyPositions(const FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor);
-
 /** Adds InCurveEditor's selection to InDeformer. */
 void AddSelectionToDeformer(FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor);
 

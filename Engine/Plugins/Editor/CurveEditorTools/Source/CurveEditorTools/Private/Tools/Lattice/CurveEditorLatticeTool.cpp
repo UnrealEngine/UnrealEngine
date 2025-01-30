@@ -69,7 +69,7 @@ void FCurveEditorLatticeTool::Tick(const FGeometry& InViewContainerGeometry, con
 	if (LatticeDeformerState && LatticeDeformerState->bHasRequestedRefresh)
 	{
 		LatticeDeformerState->bHasRequestedRefresh = false;
-		AdjustLatticeGridOrRecompute(CurveEditor.ToSharedRef());
+		RecomputeLatticeGrid(CurveEditor.ToSharedRef());
 	}
 	else
 	{
@@ -306,36 +306,15 @@ void FCurveEditorLatticeTool::OnCurvesModified()
 	LatticeDeformerState->bHasRequestedRefresh = !LatticeDeformerState->bIsModifyingCurves;
 }
 
-void FCurveEditorLatticeTool::AdjustLatticeGridOrRecompute(const TSharedRef<FCurveEditor>& InCurveEditor)
+void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor)
 {
 	checkSlow(LatticeDeformerState);
 	
-	// If the selection has changed completely, then refitting the pre-existing lattice makes no sense.
-	const bool bHasSelectionChanged = SelectionSerialNumber != InCurveEditor->Selection.GetSerialNumber();
-	if (bHasSelectionChanged)
-	{
-		// This will calculate a new rectangular grid around the points.
-		// Instead, we could try to preserve the existing shape by just moving it over the moved keys, provided it still fits.
-		LatticeDeformerState.Reset();
-		UpdateDeformerBounds(InCurveEditor);
-	}
-	else
-	{
-		if (GUndo)
-		{
-			UndoObject->Modify();
-			UndoObject->SaveState(*InCurveEditor, GetDeformer());
-		}
-		
-		const TArray<FVector2D> TranslatedControlPoints = PlaceLatticeGridOverNewKeyPositions(GetDeformer(), *InCurveEditor);
-		checkSlow(TranslatedControlPoints.Num() == GetDeformer().GetControlPoints().Num());
-		for (int32 Index = 0; Index < TranslatedControlPoints.Num(); ++Index)
-		{
-			const FVector2D& UpdatedControlPoint = TranslatedControlPoints[Index];
-			const TConstArrayView<FVector2D> DummyView(&UpdatedControlPoint, 1);
-			GetDeformer().SetControlsPointNoRecompute({ Index }, DummyView);
-		}
-	}
+	// This will calculate a new rectangular grid around the points.
+	// In the past, we tried to preserve the existing shape by just moving it over the moved keys but there were too many different tools interacting
+	// which made this difficult to get right in every case. Hence, we decided just to recompute the grid on move.
+	LatticeDeformerState.Reset();
+	UpdateDeformerBounds(InCurveEditor);
 }
 
 void FCurveEditorLatticeTool::CancelDrag()

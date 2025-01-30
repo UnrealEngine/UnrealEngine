@@ -86,60 +86,6 @@ FCellVertexIndices GetCellIndices(int32 InCellIndex, int32 InNumPointsInWidth)
 	return CellIndices;
 }
 
-template<typename TCallback> requires std::is_invocable_v<TCallback, const FKeyPosition&>
-static void ForEachKey(const FCurveEditor& InCurveEditor, TCallback&& Callback)
-{
-	const TMap<FCurveModelID, FKeyHandleSet>& Selection = InCurveEditor.Selection.GetAll();
-	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : Selection)
-	{
-		FCurveModel* CurveModel = InCurveEditor.FindCurve(Pair.Key);
-		if (!CurveModel)
-		{
-			return;
-		}
-
-		const TConstArrayView<FKeyHandle> KeyHandles = Pair.Value.AsArray();
-		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(KeyHandles.Num());
-		CurveModel->GetKeyPositions(KeyHandles, KeyPositions);
-		
-		for (const FKeyPosition& Position : KeyPositions)
-		{
-			Callback(Position);
-		}
-	}
-}
-
-TArray<FVector2D> PlaceLatticeGridOverNewKeyPositions(const FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor)
-{
-	checkfSlow(!InCurveEditor.Selection.GetAll().IsEmpty(), TEXT("The key selection is supposed to be the same as when the deformer was created!")); 
-	FVector2D NewMinValues { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };;
-	ForEachKey(InCurveEditor, [&NewMinValues](const FKeyPosition& Position)
-	{
-		NewMinValues.X = FMath::Min(Position.InputValue, NewMinValues.X);
-		NewMinValues.Y = FMath::Min(Position.OutputValue, NewMinValues.Y);
-	});
-	
-	FVector2D OldMinValues { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
-	for (const FVector2D& ControlPoint : InDeformer.GetControlPoints())
-	{
-		OldMinValues.X = FMath::Min(ControlPoint.X, OldMinValues.X);
-		OldMinValues.Y = FMath::Min(ControlPoint.Y, OldMinValues.Y);
-	}
-
-	// The algorithm assumes that all points have been translated uniformly, like you would if you move the key selection with middle mouse button.
-	const FVector2D OldMinToNewMin = NewMinValues - OldMinValues;
-	
-	TArray<FVector2D> TransformedControlPoints;
-	TransformedControlPoints.SetNumUninitialized(InDeformer.NumControlPoints());
-	for (int32 ControlPointIndex = 0; ControlPointIndex < InDeformer.NumControlPoints(); ++ControlPointIndex)
-	{
-		TransformedControlPoints[ControlPointIndex] = InDeformer.GetControlPoints()[ControlPointIndex] + OldMinToNewMin;
-	}
-	
-	return TransformedControlPoints;
-}
-
 void AddSelectionToDeformer(FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor)
 {
 	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : InCurveEditor.Selection.GetAll())

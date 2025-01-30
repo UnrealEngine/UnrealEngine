@@ -137,7 +137,7 @@ private:
 	/** Updates the bounds after the user has externally moved the keys, e.g. MMB move keys, etc. */
 	void OnCurvesModified();
 	/** Call this if the keys have externally moved. Tries to fit the lattice grid over the keys or reconstructs a new rectangular one if not possible. */
-	void AdjustLatticeGridOrRecompute(const TSharedRef<FCurveEditor>& InCurveEditor);
+	void RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor);
 	
 	/** Stops the active drag operation. */
 	void CancelDrag();
