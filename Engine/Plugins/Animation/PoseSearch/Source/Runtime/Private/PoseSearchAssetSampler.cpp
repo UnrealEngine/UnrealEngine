@@ -691,7 +691,7 @@ void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyCont
 	{
 		if (const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify())
 		{
-			if (!ProcessAnimNotifyState(NotifyEvent->NotifyStateClass))
+			if (NotifyEvent->NotifyStateClass && !ProcessAnimNotifyState(NotifyEvent->NotifyStateClass))
 			{
 				break;
 			}
