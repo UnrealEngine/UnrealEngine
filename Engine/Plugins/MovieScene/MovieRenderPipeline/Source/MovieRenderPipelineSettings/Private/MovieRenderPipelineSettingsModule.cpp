@@ -2,22 +2,36 @@
 
 #include "Modules/ModuleManager.h"
 #include "MoviePipelineBurnInSetting.h"
+#include "UObject/ICookInfo.h"
 
 class FMovieRenderPipelineSettingsModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
 #if WITH_EDITOR
-		// Hack to ensure these assets (which are referenced only by code) get packaged
+		if (IsRunningCookCommandlet())
 		{
-			TArray<FString> Assets;
-			Assets.Add(UMoviePipelineBurnInSetting::DefaultBurnInWidgetAsset);
+			UE::Cook::FDelegates::ModifyCook.AddLambda(
+				[](UE::Cook::ICookInfo& CookInfo, TArray<UE::Cook::FPackageCookRule>& InOutPackageCookRules)
+				{
+					// Ensure these assets (which are referenced only by code) get packaged
+					const FString* Assets[] =
+					{
+						&UMoviePipelineBurnInSetting::DefaultBurnInWidgetAsset
+					};
 
-			for (const FString& Asset : Assets)
-			{
-				TSoftObjectPtr<UObject> AssetRef = TSoftObjectPtr<UObject>(FSoftObjectPath(Asset));
-				AssetRef.LoadSynchronous();
-			}
+					for (FString const* Asset : Assets)
+					{
+						InOutPackageCookRules.Add(
+							UE::Cook::FPackageCookRule{
+								.PackageName = FName(FSoftObjectPath(*Asset).GetLongPackageName()),
+								.InstigatorName = FName("FMovieRenderPipelineSettingsModule"),
+								.CookRule = UE::Cook::EPackageCookRule::AddToCook
+							}
+						);
+					}
+				}
+			);
 		}
 #endif
 	}
