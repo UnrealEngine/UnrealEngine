@@ -15,8 +15,13 @@
 	"Installed": false,
 	"Plugins": [                       
 		{                              
-		"Name": "BlueprintMaterialTextureNodes",    
-		"Enabled": true                
-		}                              
-	]                    
+			"Name": "BlueprintMaterialTextureNodes",    
+			"Enabled": true     		
+		},
+				{                              
+			"Name": "GeometryScripting",    
+			"Enabled": true     		
+		}
+	]         
+      
 }
