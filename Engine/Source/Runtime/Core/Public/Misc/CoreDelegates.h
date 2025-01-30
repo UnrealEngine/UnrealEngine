@@ -125,6 +125,9 @@ public:
 	// Callback to prompt the pak system to unmount a pak file.
 	static CORE_API TDelegate<bool(const FString&)> OnUnmountPak;
 
+	// Used by asset manager to translate from a pakchunk name to the chunkId it should have.
+	static CORE_API TDelegate<int32(const FString& /*InPakchunkName*/)> PakChunkIdOverrideDelegate;
+
 	// Callback to optimize memeory for currently mounted paks
 	static CORE_API TDelegate<void()> OnOptimizeMemoryUsageForMountedPaks;
 

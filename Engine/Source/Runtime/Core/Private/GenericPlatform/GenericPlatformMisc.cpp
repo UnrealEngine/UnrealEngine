@@ -1987,13 +1987,35 @@ void FGenericPlatformMisc::ParseChunkIdPakchunkIndexMapping(TArray<FString> Chun
 	}
 }
 
+FStringView FGenericPlatformMisc::GetPakFilenamePrefix()
+{
+	return TEXTVIEW("pakchunk");
+}
+
 int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename)
 {
-	FStringView ChunkIdentifier(TEXTVIEW("pakchunk"));
+	FStringView ChunkIdentifier(GetPakFilenamePrefix());
+	const FString NamedChunkIdentifier(FString(GetPakFilenamePrefix()) + NAMED_PAK_CHUNK_DELIMITER_CHAR);
 	FStringView BaseFilename = FPathViews::GetBaseFilename(InFilename);
 	int32 ChunkNumber = INDEX_NONE;
 
-	if (BaseFilename.StartsWith(ChunkIdentifier))
+	if (FCoreDelegates::PakChunkIdOverrideDelegate.IsBound() && BaseFilename.StartsWith(*NamedChunkIdentifier))
+	{
+		const int32 StartOfChunkName = NamedChunkIdentifier.Len();
+		int32 CharCount = 0;
+		while ((CharCount + StartOfChunkName) < BaseFilename.Len() && BaseFilename[StartOfChunkName + CharCount] != NAMED_PAK_CHUNK_DELIMITER_CHAR)
+		{
+			CharCount++;
+		}
+
+		FString ChunkName = FString(BaseFilename.Mid(StartOfChunkName, CharCount));
+		int32 ChunkId = FCoreDelegates::PakChunkIdOverrideDelegate.Execute(ChunkName);
+		if (ChunkId != INDEX_NONE)
+		{
+			return ChunkId;
+		}
+	}
+	else if (BaseFilename.StartsWith(ChunkIdentifier))
 	{
 		const int32 StartOfNumber = ChunkIdentifier.Len();
 		int32 DigitCount = 0;

@@ -5180,6 +5180,20 @@ bool FPakPlatformFile::IterateDirectoryRecursively(const TCHAR* Directory, IPlat
 	return IterateDirectoryInternal(Directory, Visitor, true /* bRecursive */);
 }
 
+void FPakPlatformFile::RefreshPakChunkIndicies()
+{
+	UE::TScopeLock ScopedLock(PakListCritical);
+	for (FPakListEntry& PakEntry : PakFiles)
+	{
+		PakEntry.PakFile->PakchunkIndex = GetPakchunkIndexFromPakFile(PakEntry.PakFile->PakFilename);
+	}
+
+	for (FPakListDeferredEntry& Entry : PendingEncryptedPakFiles)
+	{
+		Entry.PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
+	}
+}
+
 FFilenameSecurityDelegate& FPakPlatformFile::GetFilenameSecurityDelegate()
 {
 	static FFilenameSecurityDelegate Delegate;

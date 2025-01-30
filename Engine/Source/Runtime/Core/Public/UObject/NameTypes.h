@@ -176,6 +176,9 @@ typedef FNameEntryId NAME_INDEX;
 /** These characters can be used in relative directory names (lowercase versions as well) */
 #define VALID_SAVEDDIRSUFFIX_CHARACTERS	TEXT("_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
 
+/** Delimiter used to distinguish when a named pak chunk starts and ends. When using named pak chunk this will be the character wrapping the name. */
+#define NAMED_PAK_CHUNK_DELIMITER_CHAR	TEXT('-')
+
 enum class ENameCase : uint8
 {
 	CaseSensitive,

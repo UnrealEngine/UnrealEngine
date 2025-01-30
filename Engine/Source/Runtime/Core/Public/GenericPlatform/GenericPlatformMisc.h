@@ -1826,6 +1826,8 @@ public:
 		return PakchunkIndex;
 	}
 
+	static CORE_API FStringView GetPakFilenamePrefix();
+
 	static CORE_API int32 GetPakchunkIndexFromPakFile(FStringView InFilename);
 
 	FORCEINLINE static bool Expand16BitIndicesTo32BitOnLoad()

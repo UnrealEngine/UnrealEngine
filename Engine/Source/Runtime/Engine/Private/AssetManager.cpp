@@ -450,6 +450,29 @@ void UAssetManager::PostInitProperties()
 		AllAssetSearchRoots.Add(TEXT("/Game"));
 
 		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddUObject(this, &UAssetManager::CallPreGarbageCollect);
+		
+		TMap<FString, int32> PakChunkNameToChunkId;
+		{
+			TMap<int32, FString> ChunkIdStringOverride;
+			GetPakChunkIdToStringMapping(ChunkIdStringOverride);
+			PakChunkNameToChunkId.Reserve(ChunkIdStringOverride.Num());
+			for (const TPair<int32, FString>& ChunkToString : ChunkIdStringOverride)
+			{
+				PakChunkNameToChunkId.Add(ChunkToString.Value, ChunkToString.Key);
+			}
+		}
+		if (PakChunkNameToChunkId.Num())
+		{
+			UE_LOG(LogAssetManager, Display, TEXT("Detected PakchunkId override config. Binding PakChunkId override delegate."));
+			FCoreDelegates::PakChunkIdOverrideDelegate.BindLambda([LocalPakChunkNameToChunkId = MoveTemp(PakChunkNameToChunkId)](const FString& InPakchunkName)
+				{
+					return LocalPakChunkNameToChunkId.Contains(InPakchunkName) ? LocalPakChunkNameToChunkId[InPakchunkName] : INDEX_NONE;
+				});
+			if (FPakPlatformFile* Pak = (FPakPlatformFile*)FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")))
+			{
+				Pak->RefreshPakChunkIndicies();
+			}
+		}
 	}
 }
 

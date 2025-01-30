@@ -264,6 +264,12 @@ public:
 	 */
 	static void UpdateAssetManagerDatabase();
 
+	/** Sets the generated pak chunk to be named the given OverrideName rather than the chunkId. This does not update the internal asset registry number only the generated pak chunk file name. */
+	static UNREALED_API void AddChunkIdStringOverride(const int32 ChunkId, const FString& OverrideName);
+
+	/** Removes the String Override for the given ChunkId. Returns true if an override was removed. */
+	static UNREALED_API bool ClearChunkIdOverride(const int32 ChunkId);
+
 private:
 	class FGetShortestReferenceChain;
 
@@ -355,6 +361,22 @@ private:
 
 	/** Mapping from chunk id to pakchunk file index. If not defined, Pakchunk index will be the same as chunk id by default */
 	TMap<int32, int32> ChunkIdPakchunkIndexMapping;
+
+	/**
+	 * Gets the chunkId -> String map from the asset manager
+	 * Wrapper function to confirm and error when there's an invalid characters used.
+	 */
+	TMap<int32, FString> GetPakChunkIdToStringOverrideMap();
+
+	/**
+	 * Returns the PakChunkName for the given chunk id.
+	 * When a PakChunkId is overridden name will be wrapped by the Delimiter - so that there is an agreed format for regexing on later when loading these.
+	 * Paks will fall into the format of:
+	 * PakChunk0.pak
+	 * PakChunk-MyName-.pak
+	 */
+	FString GetPakChunkNameForId(const TMap<int32, FString>& ChunkIdToStringOveride, const int32 PakChunkId);
+	FString GetPakChunkNameForId(const int32 PakChunkId);
 
 	/**
 	 * Updates AssetData with TagsAndValues corresponding to any collections 

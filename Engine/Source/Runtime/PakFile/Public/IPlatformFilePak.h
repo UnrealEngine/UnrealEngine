@@ -2557,6 +2557,12 @@ public:
 	}
 	//~ End IPlatformFile Interface
 
+	/**
+	 * Requests that all the known paks re-evaluate and set their PakchunkIndex value.
+	 * Used to allow the AssetManager inform the pak file system about potential name pak chunk overrides.
+	 */
+	PAKFILE_API void RefreshPakChunkIndicies();
+
 	// Access static delegate for loose file security
 	PAKFILE_API static FFilenameSecurityDelegate& GetFilenameSecurityDelegate();
 

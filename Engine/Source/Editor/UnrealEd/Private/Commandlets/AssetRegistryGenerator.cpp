@@ -30,6 +30,7 @@
 #include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/FileHelper.h"
@@ -201,7 +202,8 @@ public:
 	bool IsChunkReferenced(int32 PakchunkIndex)
 	{
 		TStringBuilder<64> ChunkFileName;
-		ChunkFileName.Appendf(TEXT("pakchunk%d"), PakchunkIndex);
+		ChunkFileName.Append(FGenericPlatformMisc::GetPakFilenamePrefix());
+		ChunkFileName.Appendf(TEXT("%d"), PakchunkIndex);
 		FStringView ChunkFileNameView(ChunkFileName);
 		return ReferencedPaks.ContainsByHash(GetTypeHash(ChunkFileNameView), ChunkFileNameView);
 	}
@@ -575,6 +577,8 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 	TArray<FString> AllowPerChunkCompressionWildcards;
 	PlatformIniFile.GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("AllowPerChunkCompressionWildcard"), AllowPerChunkCompressionWildcards);
 
+	const TMap<int32, FString> PakChunkIdToStringOverride = GetPakChunkIdToStringOverrideMap();
+
 	// generate per-chunk pak list files
 	FDefaultPakFileRules DefaultPakFileRules;
 	bool bSucceeded = true;
@@ -628,12 +632,13 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			}
 		}
 
+		const FString PakChunkName = GetPakChunkNameForId(PakChunkIdToStringOverride, PakchunkIndex);
 		bool bFinishedAllFiles = false;
 		for (int32 SubChunkIndex = 0; !bFinishedAllFiles; ++SubChunkIndex)
 		{
 			const FString PakChunkFilename = (SubChunkIndex > 0)
-				? FString::Printf(TEXT("pakchunk%d_s%d.txt"), PakchunkIndex, SubChunkIndex)
-				: FString::Printf(TEXT("pakchunk%d.txt"), PakchunkIndex);
+				? FString(FGenericPlatformMisc::GetPakFilenamePrefix()) + FString::Printf(TEXT("%s_s%d.txt"), *PakChunkName, SubChunkIndex)
+				: FString(FGenericPlatformMisc::GetPakFilenamePrefix()) + FString::Printf(TEXT("%s.txt"), *PakChunkName);
 
 			const FString PakListFilename = FString::Printf(TEXT("%s/%s"), *ChunkManifestDir, *PakChunkFilename);
 			TUniquePtr<FArchive> PakListFile(IFileManager::Get().CreateFileWriter(*PakListFilename));
@@ -1096,6 +1101,46 @@ void FAssetRegistryGenerator::UpdateKeptPackages()
 		}
 	}
 	PreviousPackagesToUpdate.Empty();
+}
+
+TMap<int32, FString> FAssetRegistryGenerator::GetPakChunkIdToStringOverrideMap()
+{
+	TMap<int32, FString> ChunkIdStringOverride;
+	UAssetManager::Get().GetPakChunkIdToStringMapping(ChunkIdStringOverride);
+	constexpr FAsciiSet ValidCharacters(VALID_SAVEDDIRSUFFIX_CHARACTERS);
+
+	TArray<int32> InvalidOverrides;
+	for (const TPair<int32, FString>& PakChunkToName : ChunkIdStringOverride)
+	{
+		const FString& PakChunkName = PakChunkToName.Value;
+		for (TCHAR Char : PakChunkName.GetCharArray())
+		{
+			if (!ValidCharacters.Contains(Char))
+			{
+				UE_LOG(LogCook, Error, TEXT("GetPakChunkIdToStringMapping contains invalid string for chunk mapping. Character '%c' within %s. Only the following character are allowed:\n%s"), Char, *PakChunkName, VALID_SAVEDDIRSUFFIX_CHARACTERS);
+				InvalidOverrides.Add(PakChunkToName.Key);
+				break;
+			}
+		}
+	}
+	for (const int32 InvalidOverride : InvalidOverrides)
+	{
+		ChunkIdStringOverride.Remove(InvalidOverride);
+		UE_LOG(LogCook, Log, TEXT("Removing PakChunk name override for chunk - %d due to invalid character."), InvalidOverride);
+	}
+	return ChunkIdStringOverride;
+}
+
+FString FAssetRegistryGenerator::GetPakChunkNameForId(const int32 PakChunkId)
+{
+	return GetPakChunkNameForId(GetPakChunkIdToStringOverrideMap(), PakChunkId);
+}
+
+FString FAssetRegistryGenerator::GetPakChunkNameForId(const TMap<int32, FString>& ChunkIdToStringOveride, const int32 PakChunkId)
+{
+	return ChunkIdToStringOveride.Contains(PakChunkId) ?
+		FString::Printf(TEXT("%c%s%c"), NAMED_PAK_CHUNK_DELIMITER_CHAR, *ChunkIdToStringOveride[PakChunkId], NAMED_PAK_CHUNK_DELIMITER_CHAR) :
+		FString::Printf(TEXT("%d"), PakChunkId);
 }
 
 void FAssetRegistryGenerator::UpdateCollectionAssetData()
@@ -2263,13 +2308,15 @@ bool FAssetRegistryGenerator::GenerateAssetChunkInformationCSV(const FString& Ou
 
 	AllChunksFile->Serialize(HeaderText, sizeof(HeaderText)-1);
 
+	const TMap<int32, FString> PakChunkIdToStringOverride = GetPakChunkIdToStringOverrideMap();
 	// Create file for each chunk if needed
 	TArray<TUniquePtr<FArchive>> ChunkFiles;
 	if (bWriteIndividualFiles)
 	{
 		for (int32 PakchunkIndex = 0; PakchunkIndex < FinalChunkManifests.Num(); ++PakchunkIndex)
 		{
-			FArchive* ChunkFile = IFileManager::Get().CreateFileWriter(*FPaths::Combine(*OutputPath, *FString::Printf(TEXT("Chunks%dInfo.csv"), PakchunkIndex)));
+			const FString PakChunkName = GetPakChunkNameForId(PakChunkIdToStringOverride, PakchunkIndex);
+			FArchive* ChunkFile = IFileManager::Get().CreateFileWriter(*FPaths::Combine(*OutputPath, *FString::Printf(TEXT("Chunks%sInfo.csv"), *PakChunkName)));
 			if (ChunkFile == nullptr)
 			{
 				return false;
@@ -2313,13 +2360,15 @@ bool FAssetRegistryGenerator::GenerateAssetChunkInformationCSV(const FString& Ou
 				{
 					if (OtherChunk != PakchunkIndex)
 					{
-						TmpString = FString::Printf(TEXT("%d "), OtherChunk);
+						const FString OtherPakChunkName = GetPakChunkNameForId(PakChunkIdToStringOverride, OtherChunk);
+						TmpString = FString::Printf(TEXT("%s "), *OtherPakChunkName);
 					}
 				}
 
 				// Build csv line
-				TmpString = FString::Printf(TEXT("%d,%s,%s,%s,%lld,%s\n"),
-					PakchunkIndex,
+				const FString PakChunkName = GetPakChunkNameForId(PakChunkIdToStringOverride, PakchunkIndex);
+				TmpString = FString::Printf(TEXT("%s,%s,%s,%s,%lld,%s\n"),
+					*PakChunkName,
 					*AssetData.PackageName.ToString(),
 					*AssetData.AssetClassPath.ToString(),
 					bHardChunk ? TEXT("Hard") : *SoftChain,

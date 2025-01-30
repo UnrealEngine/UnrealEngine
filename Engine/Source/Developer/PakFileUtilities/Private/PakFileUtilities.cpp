@@ -3471,7 +3471,7 @@ int32 GetPakPriorityFromFilename( const FString& PakFilename )
 
 int32 GetPakChunkIndexFromFilename( const FString& PakFilePath )
 {
-	const TCHAR* PakChunkPrefix = TEXT("pakchunk");
+	FStringView PakChunkPrefix(FGenericPlatformMisc::GetPakFilenamePrefix());
 	const int32 PakChunkPrefixLength = 8;//FCString::Strlen(PakChunkPrefix);
 
 	int32 PakChunkIndex = -1;
