@@ -479,6 +479,8 @@ Name | Description
 `triageSuffix` | `string`<br>Suffix for all triage messages
 `triageInstructions` | `string`<br>Instructions posted to triage threads
 `triageAlias` | `string`<br>User id of a Slack user/alias to ping if there is nobody assigned to an issue by default.
+`triageErrors` | `boolean`<br>Whether to include issues with an error status in the triage
+`triageWarnings` | `boolean`<br>Whether to include issues with a warning status in the triage
 `triageTypeAliases` | `string` `->` `string`<br>Slack user/alias to ping for specific issue types (such as Systemic), if there is nobody assigned to an issue by default.
 `escalateAlias` | `string`<br>Alias to ping if an issue has not been resolved for a certain amount of time
 `escalateTimes` | `integer[]`<br>Times after an issue has been opened to escalate to the alias above, in minutes. Continues to notify on the last interval once reaching the end of the list.
