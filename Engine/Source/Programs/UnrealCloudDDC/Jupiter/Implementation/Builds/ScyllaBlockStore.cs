@@ -90,17 +90,21 @@ public class ScyllaBlockStore : IBlockStore
 	public async Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_block_metadata");
-		int countOfContextsUsed = 0;
+		List<string> foundContexts = new ();
 		foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context WHERE block_id = ? ", blockIdentifier.HashData))
 		{
 			if (string.Equals(blockEntry.Namespace, ns.ToString(), StringComparison.OrdinalIgnoreCase))
 			{
-				await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockEntry.BlockContext, blockIdentifier.HashData);
-				countOfContextsUsed++;
+				foundContexts.Add(blockEntry.BlockContext);
 			}
 		}
 
-		scope.SetAttribute("UsedInCountOfScopes", countOfContextsUsed);
+		foreach (string blockContext in foundContexts)
+		{
+			await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockContext, blockIdentifier);
+		}
+
+		scope.SetAttribute("UsedInCountOfContexts", foundContexts.Count);
 		await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
 	}
 }

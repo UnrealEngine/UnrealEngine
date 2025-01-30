@@ -211,18 +211,6 @@ namespace Jupiter.Implementation
 				return false;
 			}
 
-			foreach (NamespaceId namespaceId in namespacesThatSharePool)
-			{
-				BlobId? metadata = await _blockStore.GetBlockMetadataAsync(namespaceId, blob);
-				if (metadata != null)
-				{
-					removeBlobScope.SetAttribute("wasBlock", true.ToString());
-
-					// this blob is a block, GC the block unique tracking
-					await _blockStore.DeleteBlockAsync(namespaceId, metadata);
-				}
-			}
-
 			removeBlobScope.SetAttribute("removed", (!found).ToString());
 
 			_consideredBlobCounter.Add(1);
@@ -236,6 +224,20 @@ namespace Jupiter.Implementation
 			_deletedBlobCounter.Add(1);
 			_logger.LogInformation("GC Orphan blob {Blob} from {StoragePool} which was last modified at {LastModifiedTime}", blob, storagePoolName, lastModifiedTime);
 
+			// delete block information if this blob is a block
+			foreach (NamespaceId namespaceId in namespacesThatSharePool)
+			{
+				BlobId? metadata = await _blockStore.GetBlockMetadataAsync(namespaceId, blob);
+				if (metadata != null)
+				{
+					removeBlobScope.SetAttribute("wasBlock", true.ToString());
+
+					// this blob is a block, GC the block unique tracking
+					await _blockStore.DeleteBlockAsync(namespaceId, metadata);
+				}
+			}
+
+			// delete the blob itself
 			try
 			{
 				await _blobService.DeleteObjectAsync(namespacesThatSharePool, blob, cancellationToken);
