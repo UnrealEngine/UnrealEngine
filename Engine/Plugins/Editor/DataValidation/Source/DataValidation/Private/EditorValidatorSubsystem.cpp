@@ -52,6 +52,23 @@ UDataValidationSettings::UDataValidationSettings()
 
 }
 
+FScopedDisableValidateOnSave::FScopedDisableValidateOnSave()
+	: EditorValidationSubsystem(GEditor ? GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>() : nullptr)
+{
+	if (EditorValidationSubsystem)
+	{
+		EditorValidationSubsystem->PushDisableValidateOnSave();
+	}
+}
+
+FScopedDisableValidateOnSave::~FScopedDisableValidateOnSave()
+{
+	if (EditorValidationSubsystem)
+	{
+		EditorValidationSubsystem->PopDisableValidateOnSave();
+	}
+}
+
 UEditorValidatorSubsystem::UEditorValidatorSubsystem()
 	: UEditorSubsystem()
 {
@@ -190,6 +207,36 @@ void UEditorValidatorSubsystem::Deinitialize()
 	ISourceControlModule::Get().UnregisterPreSubmitDataValidation();
 
 	Super::Deinitialize();
+}
+
+void UEditorValidatorSubsystem::PushDisableValidateOnSave()
+{
+	checkf(DisableValidateOnSaveCount < std::numeric_limits<decltype(DisableValidateOnSaveCount)>::max(), TEXT("PushDisableValidateOnSave overflow!"));
+	++DisableValidateOnSaveCount;
+}
+
+void UEditorValidatorSubsystem::PopDisableValidateOnSave()
+{
+	checkf(DisableValidateOnSaveCount > 0, TEXT("PopDisableValidateOnSave underflow!"));
+	--DisableValidateOnSaveCount;
+}
+
+bool UEditorValidatorSubsystem::ShouldValidateOnSave(bool bProceduralSave) const
+{
+	// Skip if not enabled
+	if (DisableValidateOnSaveCount > 0 || !GetDefault<UDataValidationSettings>()->bValidateOnSave)
+	{
+		return false;
+	}
+
+	// Skip auto and procedural saves
+	// For performance reasons, don't validate when making a procedural save by default. Assumption is we validated when saving previously. 
+	if (bProceduralSave || GEditor->IsAutosaving(EPackageAutoSaveType::Any))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 void UEditorValidatorSubsystem::AddValidator(UEditorValidatorBase* InValidator)
@@ -704,13 +751,7 @@ void UEditorValidatorSubsystem::LogAssetValidationSummary(FMessageLog& DataValid
 
 void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList, bool bProceduralSave) const
 {
-	// Only validate if enabled and not auto saving
-	if (!GetDefault<UDataValidationSettings>()->bValidateOnSave || GEditor->IsAutosaving(EPackageAutoSaveType::Any))
-	{
-		return;
-	}
-
-	if (bProceduralSave)
+	if (!ShouldValidateOnSave(bProceduralSave))
 	{
 		return;
 	}
@@ -721,6 +762,11 @@ void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList,
 		AssetDataList.SetNum(Algo::RemoveIf(AssetDataList, [this, &Settings, &Context](const FAssetData& Asset) { 
 			return !ShouldValidateAsset(Asset, Settings, Context); 
 		}));
+	}
+
+	if (AssetDataList.IsEmpty())
+	{
+		return;
 	}
 
 	FText SavedAsset = AssetDataList.Num() == 1 ? FText::FromName(AssetDataList[0].AssetName) : LOCTEXT("MultipleAssets", "multiple assets");
@@ -744,14 +790,7 @@ void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList,
 
 void UEditorValidatorSubsystem::ValidateSavedPackage(FName PackageName, bool bProceduralSave)
 {
-	// Only validate if enabled and not auto saving
-	if (!GetDefault<UDataValidationSettings>()->bValidateOnSave || GEditor->IsAutosaving(EPackageAutoSaveType::Any))
-	{
-		return;
-	}
-
-	// For performance reasons, don't validate when making a procedural save by default. Assumption is we validated when saving previously. 
-	if (bProceduralSave)
+	if (!ShouldValidateOnSave(bProceduralSave))
 	{
 		return;
 	}

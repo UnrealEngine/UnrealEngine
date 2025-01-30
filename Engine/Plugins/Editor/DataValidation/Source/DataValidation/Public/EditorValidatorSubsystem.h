@@ -11,8 +11,9 @@
 #include "UObject/Package.h"
 #include "EditorValidatorSubsystem.generated.h"
 
-class UEditorValidatorBase;
 class UDataValidationChangelist;
+class UEditorValidatorBase;
+class UEditorValidatorSubsystem;
 struct FDirectoryPath;
 class FMessageLog;
 struct FARFilter;
@@ -184,6 +185,22 @@ struct DATAVALIDATION_API FValidateAssetsSettings
 };
 
 /**
+ * Utility to disable "validate on save" in UEditorValidatorSubsystem for the lifetime of this object.
+ * Calls UEditorValidatorSubsystem::PushDisableValidateOnSave on construction and UEditorValidatorSubsystem::PopDisableValidateOnSave on destruction.
+ */
+struct DATAVALIDATION_API FScopedDisableValidateOnSave
+{
+public:
+	FScopedDisableValidateOnSave();
+	~FScopedDisableValidateOnSave();
+
+	UE_NONCOPYABLE(FScopedDisableValidateOnSave);
+
+private:
+	UEditorValidatorSubsystem* EditorValidationSubsystem;
+};
+
+/**
  * UEditorValidatorSubsystem manages all the asset validation in the engine. 
  * 
  * The first validation handled is UObject::IsDataValid and its overridden functions.
@@ -210,6 +227,18 @@ public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection);
 	virtual void Deinitialize();
+
+	/**
+	 * Push a new request to temporarily disable "validate on save".
+	 * Should be paired with a call to PopDisableValidateOnSave.
+	 */
+	void PushDisableValidateOnSave();
+
+	/**
+	 * Pop a previous request to temporarily disable "validate on save".
+	 * Should be paired with a call to PushDisableValidateOnSave.
+	 */
+	void PopDisableValidateOnSave();
 
 	/**
 	 * Called to validate assets from either the UI or a commandlet.
@@ -354,6 +383,8 @@ public:
 
 
 protected:
+	bool ShouldValidateOnSave(bool bProceduralSave) const;
+
 	void CleanupValidators();
 	
 	void WaitForAssetCompilationIfNecessary(EDataValidationUsecase InUsecase, bool bShowProgress = true) const;
@@ -428,4 +459,9 @@ protected:
 	bool bAllowBlueprintValidators;
 
 	bool bNeedLoadingOfValidators = false;
+
+	/**
+	 * Counter used by PushDisableValidateOnSave and PopDisableValidateOnSave to know whether "validate on save" is temporarily disabled.
+	 */
+	uint8 DisableValidateOnSaveCount = 0;
 };
