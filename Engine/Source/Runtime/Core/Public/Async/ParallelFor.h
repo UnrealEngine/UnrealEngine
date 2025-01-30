@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/Fundamental/Task.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -124,6 +125,12 @@ namespace ParallelForImpl
 		SCOPE_CYCLE_COUNTER(STAT_ParallelFor);
 		TRACE_CPUPROFILER_EVENT_SCOPE(ParallelFor);
 		check(Num >= 0);
+
+		// If we are executing the parallel for from within a transaction, run it single-threaded.
+		if (AutoRTFM::IsClosed())
+		{
+			Flags = EParallelForFlags::ForceSingleThread;
+		}
 
 		int32 NumWorkers = GetNumberOfThreadTasks(Num, MinBatchSize, Flags);
 

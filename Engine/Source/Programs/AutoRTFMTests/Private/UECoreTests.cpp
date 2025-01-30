@@ -3,6 +3,7 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "Catch2Includes.h"
 #include "Async/TransactionallySafeMutex.h"
+#include "Async/ParallelFor.h"
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "Delegates/IDelegateInstance.h"
@@ -3564,4 +3565,22 @@ TEST_CASE("UECore.GetCurrentProcessId")
 	{
 		REQUIRE(Outer == FPlatformProcess::GetCurrentProcessId());
 	});
+}
+
+TEST_CASE("UECore.ParallelFor")
+{
+	const int32 Parallelism = 2;
+	FTransactionallySafeMutex Mutex;
+	int32 Count = 0;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		ParallelFor(Parallelism, [&](int32 ThreadId)
+		{
+			UE::TScopeLock _(Mutex);
+			Count += 1;
+		});
+	});
+
+	REQUIRE(Count == Parallelism);
 }
