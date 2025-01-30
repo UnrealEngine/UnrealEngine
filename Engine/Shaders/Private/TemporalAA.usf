@@ -536,6 +536,8 @@ SamplerState HistoryBufferSampler_1;
 float4 HistoryBufferSize;
 float4 HistoryBufferUVMinMax;
 
+float CoCBilateralFilterStrength;
+
 float4 OutputViewportSize;
 float4 OutputViewportRect;
 float3 OutputQuantizationError;
@@ -2259,7 +2261,7 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 		{
 			float BilateralWeight = ComputeBilateralWeight(IntermediaryResult.Filtered.CocRadius, History.CocRadius);
 
-			BlendFinal = lerp(1, BlendFinal, BilateralWeight);
+			BlendFinal = lerp(BlendFinal, 1, (1-BilateralWeight)*CoCBilateralFilterStrength);
 		}
 		#endif
 		

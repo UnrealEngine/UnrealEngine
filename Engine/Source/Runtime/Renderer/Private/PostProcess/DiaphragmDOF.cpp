@@ -157,6 +157,18 @@ TAutoConsoleVariable<float> CVarScatterNeighborCompareMaxColor(
 	TEXT(" (Default: 10)."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<float> CVarCoCBilateralFilterStrength(
+	TEXT("r.DOF.TAA.CoCBilateralFilterStrength"),
+	0.0,
+	TEXT("If 1, a bilateral filter based on the circle-of-confusion is used to reject history in the pre-DoF TAA pass.\n")
+	TEXT("If 0, this is disabled.\n")
+	TEXT("When enabled, you may get stronger noise on edges of objects that separate foreground and background.\n")
+	TEXT("When disabled, you may get stronger ghosting along those same edges.\n")
+	TEXT(" (Default: 0)."),
+	ECVF_RenderThreadSafe);
+
+
+
 } // namespace
 
 
@@ -1741,6 +1753,7 @@ bool DiaphragmDOF::AddPasses(
 		TAAParameters.SceneVelocityTexture = SceneTextures.GBufferVelocityTexture;
 		TAAParameters.SceneColorInput = HalfResGatherInputTextures.SceneColor;
 		TAAParameters.SceneMetadataInput = HalfResGatherInputTextures.SeparateCoc;
+		TAAParameters.CoCBilateralFilterStrength = FMath::Clamp(CVarCoCBilateralFilterStrength.GetValueOnRenderThread(), 0.0f, 1.0f);
 
 		FTAAOutputs TAAOutputs = AddTemporalAAPass(
 			GraphBuilder,

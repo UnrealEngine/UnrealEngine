@@ -125,6 +125,10 @@ struct FTAAPassParameters
 	// Optional information that get anti aliased, such as separate CoC for DOF.
 	FRDGTexture* SceneMetadataInput = nullptr;
 
+	// If 1, a bilateral filter based on the circle-of-confusion for depth-of-field is used to reject history.
+	// If 0, this is disabled.
+	float CoCBilateralFilterStrength = 1.0;
+
 
 	FTAAPassParameters(const FViewInfo& View)
 		: InputViewRect(View.ViewRect)

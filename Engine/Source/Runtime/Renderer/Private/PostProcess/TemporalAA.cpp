@@ -127,6 +127,8 @@ public:
 		SHADER_PARAMETER(FVector4f, HistoryBufferUVMinMax)
 		SHADER_PARAMETER(FVector4f, ScreenPosToHistoryBufferUV)
 
+		SHADER_PARAMETER(float, CoCBilateralFilterStrength)
+
 		// Temporal upsample specific parameters.
 		SHADER_PARAMETER(FVector4f, InputViewSize)
 		SHADER_PARAMETER(FVector2f, InputViewMin)
@@ -772,6 +774,8 @@ FTAAOutputs AddTemporalAAPass(
 				InputViewSizeScale * InputViewRect.Width(), InputViewSizeScale * InputViewRect.Height(),
 				InputViewSizeInvScale / InputViewRect.Width(), InputViewSizeInvScale / InputViewRect.Height());
 		}
+
+		PassParameters->CoCBilateralFilterStrength = Inputs.CoCBilateralFilterStrength;
 
 		PassParameters->OutputViewportSize = FVector4f(
 			PracticableDestRect.Width(), PracticableDestRect.Height(), 1.0f / float(PracticableDestRect.Width()), 1.0f / float(PracticableDestRect.Height()));
