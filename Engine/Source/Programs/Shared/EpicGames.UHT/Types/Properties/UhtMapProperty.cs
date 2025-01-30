@@ -150,19 +150,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				default:
-					builder.Append("TMap<").AppendPropertyText(KeyProperty, textType, true);
-					if (builder[^1] == '>')
-					{
-						// if our internal property type is a template class, add a space between the closing brackets b/c VS.NET cannot parse this correctly
-						builder.Append(' ');
-					}
-					builder.Append(',').AppendPropertyText(ValueProperty, textType, true);
-					if (builder[^1] == '>')
-					{
-						// if our internal property type is a template class, add a space between the closing brackets b/c VS.NET cannot parse this correctly
-						builder.Append(' ');
-					}
-					builder.Append('>');
+					builder.Append("TMap<").AppendPropertyText(KeyProperty, textType, true).Append(',').AppendPropertyText(ValueProperty, textType, true).Append('>');
 					break;
 			}
 			return builder;
