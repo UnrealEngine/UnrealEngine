@@ -49,11 +49,6 @@ namespace UE
 	class FUsdPrim;
 }
 
-namespace MeshAttribute::VertexInstance
-{
-	extern USDUTILITIES_API const FName Velocity;
-}
-
 #if USE_USD_SDK
 namespace UsdToUnreal
 {
@@ -502,6 +497,8 @@ namespace UsdUtils
 	/** Returns true if Prim is a GeomMesh with animated attributes */
 	USDUTILITIES_API bool IsAnimatedMesh(const pxr::UsdPrim& Prim);
 
+	USDUTILITIES_API void GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FString& PrimPath, int32& OutStartFrame, int32& OutEndFrame);
+
 	/** Mesh topology variance as defined by Alembic's MeshTopologyVariance */
 	enum class EMeshTopologyVariance : uint8
 	{
@@ -512,6 +509,7 @@ namespace UsdUtils
 
 	/** Returns the type of topology variance UsdMesh has */
 	USDUTILITIES_API EMeshTopologyVariance GetMeshTopologyVariance(const pxr::UsdGeomMesh& UsdMesh);
+	USDUTILITIES_API EMeshTopologyVariance GetMeshTopologyVariance(const UE::FUsdPrim& UsdPrim);
 
 	USDUTILITIES_API uint64 GetGprimVertexCount(const pxr::UsdGeomGprim& Gprim, double TimeCode);
 

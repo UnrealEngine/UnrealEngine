@@ -29,6 +29,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryCache.h"
+#include "GeometryCacheHelpers.h"
 #include "GeometryCacheMeshData.h"
 #include "GeometryCacheTrack.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -130,8 +131,6 @@ static FAutoConsoleVariableRef CVarSkipMeshTangentComputation(
 	GSkipMeshTangentComputation,
 	TEXT("Skip computing tangents for meshes. With meshes with a huge numer of vertices, it can take a very long time to compute them.")
 );
-
-const FName MeshAttribute::VertexInstance::Velocity("Velocity");
 
 namespace UE::UsdGeomMeshConversion::Private
 {
@@ -6448,6 +6447,16 @@ UsdUtils::EMeshTopologyVariance UsdUtils::GetMeshTopologyVariance(const pxr::Usd
 	return EMeshTopologyVariance::Constant;
 }
 
+UsdUtils::EMeshTopologyVariance UsdUtils::GetMeshTopologyVariance(const UE::FUsdPrim& UsdPrim)
+{
+	pxr::UsdGeomMesh MeshPrim(UsdPrim);
+	if (!MeshPrim)
+	{
+		return EMeshTopologyVariance::Constant;
+	}
+	return GetMeshTopologyVariance(MeshPrim);
+}
+
 uint64 UsdUtils::GetGprimVertexCount(const pxr::UsdGeomGprim& Gprim, double TimeCode)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::GetGprimVertexCount);
@@ -6567,6 +6576,51 @@ void UsdUtils::AuthorIdentityTransformGprimAttributes(const pxr::UsdPrim& UsdPri
 	{
 		SetAttrValue(Plane.CreateWidthAttr(), 1.0);
 		SetAttrValue(Plane.CreateLengthAttr(), 1.0);
+	}
+}
+
+void UsdUtils::GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FString& PrimPath, int32& OutStartFrame, int32& OutEndFrame)
+{
+	if (!Stage || PrimPath.IsEmpty())
+	{
+		return;
+	}
+
+	FScopedUsdAllocs Allocs;
+
+	pxr::UsdPrim UsdPrim = pxr::UsdPrim(Stage.GetPrimAtPath(UE::FSdfPath(*PrimPath)));
+	if (!UsdPrim)
+	{
+		return;
+	}
+
+	constexpr bool bIncludeInherited = false;
+	pxr::TfTokenVector GeomMeshAttributeNames = pxr::UsdGeomMesh::GetSchemaAttributeNames(bIncludeInherited);
+	pxr::TfTokenVector GeomPointBasedAttributeNames = pxr::UsdGeomPointBased::GetSchemaAttributeNames(bIncludeInherited);
+
+	GeomMeshAttributeNames.reserve(GeomMeshAttributeNames.size() + GeomPointBasedAttributeNames.size());
+	GeomMeshAttributeNames.insert(GeomMeshAttributeNames.end(), GeomPointBasedAttributeNames.begin(), GeomPointBasedAttributeNames.end());
+
+	TOptional<double> MinStartTimeCode;
+	TOptional<double> MaxEndTimeCode;
+
+	for (const pxr::TfToken& AttributeName : GeomMeshAttributeNames)
+	{
+		if (const pxr::UsdAttribute& Attribute = UsdPrim.GetAttribute(AttributeName))
+		{
+			std::vector<double> TimeSamples;
+			if (Attribute.GetTimeSamples(&TimeSamples) && TimeSamples.size() > 0)
+			{
+				MinStartTimeCode = FMath::Min(MinStartTimeCode.Get(TNumericLimits<double>::Max()), TimeSamples[0]);
+				MaxEndTimeCode = FMath::Max(MaxEndTimeCode.Get(TNumericLimits<double>::Lowest()), TimeSamples[TimeSamples.size() - 1]);
+			}
+		}
+	}
+
+	if (MinStartTimeCode.IsSet() && MaxEndTimeCode.IsSet())
+	{
+		OutStartFrame = FMath::FloorToInt(MinStartTimeCode.GetValue());
+		OutEndFrame = FMath::CeilToInt(MaxEndTimeCode.GetValue());
 	}
 }
 

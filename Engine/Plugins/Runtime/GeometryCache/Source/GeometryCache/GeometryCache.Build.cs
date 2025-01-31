@@ -20,9 +20,11 @@ public class GeometryCache : ModuleRules
                 "NiagaraCore"
 			}
 		);
+		PrivateDependencyModuleNames.Add("MeshDescription");
+		PrivateDependencyModuleNames.Add("StaticMeshDescription");
 		PrivateDependencyModuleNames.Add("TraceLog");
 
-        PublicIncludePathModuleNames.Add("TargetPlatform");
+		PublicIncludePathModuleNames.Add("TargetPlatform");
 		PrivateIncludePathModuleNames.Add("Shaders");
 
 		if (Target.bBuildEditor)

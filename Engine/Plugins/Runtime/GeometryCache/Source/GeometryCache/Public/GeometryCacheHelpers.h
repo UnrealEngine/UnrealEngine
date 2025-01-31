@@ -14,3 +14,16 @@ struct GeometyCacheHelpers
 		return Time - Duration * FMath::FloorToFloat(Time / Duration);
 	}
 };
+
+namespace MeshAttribute::VertexInstance
+{
+	extern GEOMETRYCACHE_API const FName Velocity;
+}
+
+struct FGeometryCacheMeshData;
+struct FMeshDescription;
+
+namespace UE::GeometryCache::Utils
+{
+	GEOMETRYCACHE_API void GetGeometryCacheMeshDataFromMeshDescription(FGeometryCacheMeshData& OutMeshData, FMeshDescription& MeshDescription, int32 MaterialIndex, float FramesPerSecond);
+}
