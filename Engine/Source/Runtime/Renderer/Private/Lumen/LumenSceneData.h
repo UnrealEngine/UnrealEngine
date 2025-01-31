@@ -337,6 +337,25 @@ public:
 
 private:
 
+	// Data structure overview
+	// -----------------------
+	// * The atlas is divided in to pages
+	// * Each page is 128x128
+	// * Each page can be divided into sub-allocation to hold smaller element size (e..g 8x8, 8x16, 8x32, ...)
+	// 
+	// * Card elements are allocated into these pages.
+	// * Card elements are allocated into page with the correct sub-allocation size
+	//
+	// Data structures:
+	// * FPageBin -           Holds reference to all the page allocations for a given element size. Due to this, there is at max. 64 FPageBin E.g.:
+	//                           * 1 FPageBin for 8x8 allocation, 
+	//                           * 1 FPageBin for 8x16 allocation, 
+	//                           * 1 FPageBin for 8x32 allocation,
+	//                           * ... 	
+	//                        A PageBin holds reference to several PageBinAllocation, one per physical page. There can be a large quantity of FPageBinAllocation
+	// * FPageBinAllocation - Tracks the sub-allocation within a single physical page. A physical page (128x128) will be broken into 32x32 sub-allocation for
+	//                        an element size of 8x8. The sub-allocation is tracked with a bitfield to indicate which slot is available or not
+	// * FPageBinLookup -     Lookup table to fast retrivable of FPageBin based on the desired element size. The lookup is a 8x8 table, so there is at max 64 FPageBin
 	struct FPageBinAllocation
 	{
 	public:
@@ -377,6 +396,11 @@ private:
 			return SubPageFreeCount > 0;
 		}
 
+		bool IsEmpty() const
+		{
+			return SubPageFreeCount == PageSizeInElements.X * PageSizeInElements.Y;
+		}
+
 		FIntPoint PageCoord;
 		FIntPoint PageSizeInElements;
 	private:
@@ -388,7 +412,9 @@ private:
 		TBitArray<TInlineAllocator<8>> SubPageList;
 		int32 SubPageFreeCount = 0;
 	};
-
+	
+	// There is only a single FPageBin per element size (8x8, 8x16, 8x32, 8x64, 128x64)
+	// At max there should be 64 FPageBin elements
 	struct FPageBin
 	{
 		FPageBin(const FIntPoint& InElementSize);
@@ -457,7 +483,7 @@ private:
 				{
 					const FIntPoint ElementCoord = (Page.PhysicalAtlasRect.Min - BinAllocation.PageCoord * Lumen::PhysicalPageSize) / ElementSize;
 					BinAllocation.Remove(ElementCoord);
-					const bool bIsEmpty = !BinAllocation.HasFreeElements();
+					const bool bIsEmpty = BinAllocation.IsEmpty();
 					if (bIsEmpty)
 					{
 						BinAllocations.RemoveAtSwap(BinAllocIt);
@@ -503,6 +529,7 @@ private:
 	static const uint8 InvalidPageBinIndex = 0xFF;
 	typedef TStaticArray<uint8, 64u> FPageBinLookup;
 	FPageBinLookup PageBinLookup;
+	bool bInitPageBinLookup = true;
 
 	uint8 GetLookupIndex(const FIntPoint& InRes) const
 	{
@@ -543,6 +570,10 @@ private:
 		{
 			PageBinLookup[LookupIndex] = PageBins.Num();
 			PageBins.Add(FPageBin(InRes));
+
+			// There can't be more than 64 PageBins, as the sub-allocation resolution within 
+			// a 128x128 physical page is bound to 64 (8x8, 8x16, 8x32, ..., 128x64, 128x128).
+			check(PageBins.Num() <= 64);
 			return &PageBins.Last();
 		}
 		else

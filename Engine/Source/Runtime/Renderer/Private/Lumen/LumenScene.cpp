@@ -265,7 +265,15 @@ void FLumenSurfaceCacheAllocator::Init(const FIntPoint& InPageAtlasSizeInPages)
 	PageAtlasSizeInPages = InPageAtlasSizeInPages;
 	PhysicalPageFreeCount = InPageAtlasSizeInPages.X * InPageAtlasSizeInPages.Y;
 	PhysicalPageList.Init(false, PhysicalPageFreeCount);
-	PageBinLookup = FPageBinLookup(InPlace, 0xFF /*InvalidPageBinIndex*/);
+	
+	// Init() can be calls several time if Lumen is enabled/disabled several time during a session
+	// PageBinLookup needs to be initialized only once. After that, its data needs to be kept as the PageBins 
+	// are never deallocated, and PageBinLookup holds the lookup towards these PageBins.
+	if (bInitPageBinLookup)
+	{
+		PageBinLookup = FPageBinLookup(InPlace, 0xFF /*InvalidPageBinIndex*/);
+		bInitPageBinLookup = false;
+	}
 }
 
 FIntPoint FLumenSurfaceCacheAllocator::AllocatePhysicalAtlasPage()
@@ -324,6 +332,7 @@ void FLumenSurfaceCacheAllocator::Free(const FLumenPageTableEntry& Page)
 	{
 		FPageBin* MatchingBin = GetBin(Page.SubAllocationSize);
 		check(MatchingBin);
+		checkSlow(Page.SubAllocationSize == MatchingBin->ElementSize);
 
 		if (MatchingBin->RemoveBinAllocation(Page))
 		{
