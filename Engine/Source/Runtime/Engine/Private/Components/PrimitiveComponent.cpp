@@ -1215,6 +1215,28 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 		}
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// For remote objects we need non-UProperties to be transferred
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		{
+	    	int32 NumOverlappingComponents = OverlappingComponents.Num();
+    		Ar << NumOverlappingComponents;
+    		if (Ar.IsLoading())
+		    {
+        		OverlappingComponents.SetNum(NumOverlappingComponents);
+    		}
+
+    		for (FOverlapInfo& OverlapInfo : OverlappingComponents)
+    		{
+				FOverlapInfo::StaticStruct()->SerializeTaggedProperties(Ar, (uint8*)&OverlapInfo, FOverlapInfo::StaticStruct(), nullptr);
+    		}
+		}
+		
+		Ar << MoveIgnoreMask;
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	if (Ar.CustomVer(FUE5PrivateFrostyStreamObjectVersion::GUID) < FUE5PrivateFrostyStreamObjectVersion::HLODBatchingPolicy)
 	{
