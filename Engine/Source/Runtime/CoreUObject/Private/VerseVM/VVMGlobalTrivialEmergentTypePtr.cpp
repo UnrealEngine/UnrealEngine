@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/VVMType.h"
 
 namespace Verse
 {
