@@ -93,6 +93,13 @@ RENDERCORE_API const TCHAR* LexToString(EShaderCompileJobStatus Status);
 class FShaderCompileJobStatus
 {
 public:
+	void Reset()
+	{
+		InputHash = nullptr;
+		IsDuplicate.store(false);
+		Status.store(EShaderCompileJobStatus::Unset);
+	}
+
 	void SetStatus(EShaderCompileJobStatus NewStatus)
 	{
 		Status.store(NewStatus);

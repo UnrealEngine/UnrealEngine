@@ -826,6 +826,8 @@ FShaderCompilingManager::FShaderCompilingManager() :
 	FPaths::NormalizeDirectoryName(AbsoluteBaseDirectory);
 	AbsoluteShaderBaseWorkingDirectory = AbsoluteBaseDirectory + TEXT("/");
 
+	// Initialize the shader debug info path; this internally uses a local static var so we create it as early as possible in the init loop to avoid thread safety issues 
+	GetShaderDebugInfoPath();
 
 	CalculateNumberOfCompilingThreads(FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
 
@@ -2512,6 +2514,7 @@ bool FShaderCompilingManager::HandlePotentialRetryOnError(TMap<int32, FShaderMap
 						}
 						SingleJob->Output = FShaderCompilerOutput();
 						SingleJob->PreprocessOutput = FShaderPreprocessOutput();
+						SingleJob->JobStatusPtr->Reset();
 					}
 					else
 					{
@@ -2520,6 +2523,7 @@ bool FShaderCompilingManager::HandlePotentialRetryOnError(TMap<int32, FShaderMap
 						{
 							CommonJob->Output = FShaderCompilerOutput();
 							CommonJob->PreprocessOutput = FShaderPreprocessOutput();
+							CommonJob->JobStatusPtr->Reset();
 							CommonJob->bFinalized = false;
 						}
 					}
