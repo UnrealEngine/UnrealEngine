@@ -681,6 +681,21 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const U
 
 bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
+	if (bExactMatch)
+	{
+		if (ExternalGameplayTags.HasTagExact(TagToFind))
+		{
+			return true;
+		}	
+	}
+	else
+	{
+		if (ExternalGameplayTags.HasTag(TagToFind))
+		{
+			return true;
+		}
+	}
+	
 	if (bHasValidCachedState)
 	{
 		// Search Movement Modes
@@ -713,6 +728,26 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 	}
 	
 	return false;
+}
+
+void UMoverComponent::AddGameplayTag(FGameplayTag TagToAdd)
+{
+	ExternalGameplayTags.AddTag(TagToAdd);
+}
+
+void UMoverComponent::AddGameplayTags(const FGameplayTagContainer& TagsToAdd)
+{
+	ExternalGameplayTags.AppendTags(TagsToAdd);
+}
+
+void UMoverComponent::RemoveGameplayTag(FGameplayTag TagToRemove)
+{
+	ExternalGameplayTags.RemoveTag(TagToRemove);
+}
+
+void UMoverComponent::RemoveGameplayTags(const FGameplayTagContainer& TagsToRemove)
+{
+	ExternalGameplayTags.RemoveTags(TagsToRemove);
 }
 
 void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState)
