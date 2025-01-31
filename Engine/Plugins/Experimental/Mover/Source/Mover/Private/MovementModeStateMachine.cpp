@@ -181,6 +181,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 	AdvanceToNextMode();
 
+	int SubStepCount = 0;
 	const int32 MaxConsecutiveFullRefundedSubsteps = GetDefault<UMoverDeveloperSettings>()->MaxTimesToRefundSubstep;
 	int32 NumConsecutiveFullRefundedSubsteps = 0;
 	while (SubTimeStep.BaseSimTimeMs < EndingSimTimeMs)
@@ -324,7 +325,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 				for (UBaseMovementModeTransition* Transition : CurrentMode->Transitions)
 				{
-					if (IsValid(Transition))
+					if (IsValid(Transition) && ((SubStepCount == 0) || !Transition->bFirstSubStepOnly))
 					{
 						EvalResult = Transition->Evaluate(SimTickParams);
 
@@ -409,6 +410,8 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 		SubstepStartData.SyncState = OutputState.SyncState;
 		SubstepStartData.AuxState  = OutputState.AuxState;
+
+		++SubStepCount;
 	}
 
 	FApplyMovementEffectParams EffectParams;

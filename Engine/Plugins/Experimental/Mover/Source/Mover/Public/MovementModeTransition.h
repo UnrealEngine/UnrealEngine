@@ -76,6 +76,12 @@ public:
 	/** Whether this transition should reenter a mode if it evaluates true and wants to transition into a mode the actor is already in */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
 	bool bAllowModeReentry = false;
+
+	/** Whether this transition should only apply to the first step of the update. If true, modes reached after transitions or mode changes
+	* in the current update will not consider this transition
+	*/
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
+	bool bFirstSubStepOnly = false;
 	
 protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
