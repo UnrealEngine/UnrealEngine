@@ -4,6 +4,10 @@
 
 #include "UbaPlatform.h"
 
+#if PLATFORM_WINDOWS
+#include <malloc.h>
+#endif
+
 namespace uba
 {
 	// func is void(const CharType* arg, u32 strArg)

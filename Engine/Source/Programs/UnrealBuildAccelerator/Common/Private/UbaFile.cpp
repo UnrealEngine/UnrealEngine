@@ -698,15 +698,6 @@ namespace uba
 #endif
 	}
 
-	bool IsDirectory(u32 attributes)
-	{
-#if PLATFORM_WINDOWS
-		return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-#else
-		return S_ISDIR(attributes);
-#endif
-	}
-
 	bool IsReadOnly(u32 attributes)
 	{
 #if PLATFORM_WINDOWS

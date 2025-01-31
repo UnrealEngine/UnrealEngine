@@ -320,11 +320,14 @@ namespace uba
 						id = ++m_fileIndexCounter;
 
 					res.first->second = u32(memoryWriter.GetPosition()); // Temporary offset that will be used further down to calculate the real offset
-					memoryWriter.WriteU64(e.lastWritten);
-					memoryWriter.WriteU32(e.attributes);
-					memoryWriter.WriteU32(e.volumeSerial);
-					memoryWriter.WriteU64(id);
-					memoryWriter.WriteU64(e.size);
+					memoryWriter.WriteFileAttributes(e.attributes);
+					memoryWriter.WriteVolumeSerial(e.volumeSerial);
+					memoryWriter.WriteFileIndex(id);
+					if (!IsDirectory(e.attributes))
+					{
+						memoryWriter.WriteFileTime(e.lastWritten);
+						memoryWriter.WriteFileSize(e.size);
+					}
 
 					FileEntryAdded(res.first->first, e.lastWritten, e.size);
 
@@ -383,15 +386,15 @@ namespace uba
 		}
 		else
 		{
-			storageSize += sizeof(u32)*2 + sizeof(u64);
+			storageSize += Get7BitEncodedCount(dirAttributes) + sizeof(volumeSerial) + sizeof(fileIndex);
 			tableWriter.Write7BitEncoded(storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
 			tableWriter.Write7BitEncoded(dir.tableOffset);
 			UBA_ASSERT(dirAttributes != 0);
-			tableWriter.WriteU32(dirAttributes);
-			tableWriter.WriteU32(volumeSerial);
-			tableWriter.WriteU64(fileIndex);
+			tableWriter.WriteFileAttributes(dirAttributes);
+			tableWriter.WriteVolumeSerial(volumeSerial);
+			tableWriter.WriteFileIndex(fileIndex);
 		}
 
 		tableWriter.Write7BitEncoded(itemCount);
@@ -853,18 +856,23 @@ namespace uba
 		if (!insres.second && insres.first->second != ~u32(0))
 		{
 			BinaryReader reader(m_directoryTableMem + insres.first->second);
-			u64 oldLastWriteTime = reader.ReadU64();
+			u32 oldAttr = reader.ReadFileAttributes();(void)oldAttr;
 
-			if (lastWriteTime == oldLastWriteTime || isDirectory) // Ignore updating directories.. they should always be the same regardless
+			if (isDirectory) // Ignore updating directories.. they should always be the same regardless
 			{
-				reader.Skip(sizeof(u32) * 2);
+				UBA_ASSERT(IsDirectory(oldAttr));
+				return true;
+			}
+			reader.ReadVolumeSerial();
+			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
+
+			u64 oldLastWriteTime = reader.ReadFileTime();
+			if (lastWriteTime == oldLastWriteTime)
+			{
 				#if !PLATFORM_WINDOWS
-				u64 oldFileIndex = reader.ReadU64();
 				UBA_ASSERT(oldFileIndex == fileIndex); // Checking so it is really the same file
-				#else
-				reader.Skip(sizeof(u64));
 				#endif
-				u64 oldSize = reader.ReadU64();
+				u64 oldSize = reader.ReadFileSize();
 				if (oldSize == fileSize)
 					return true;
 				// TODO: Somehow this can happen and I have no idea how. last written time should be set on close file so it shouldnt be possible.
@@ -890,11 +898,14 @@ namespace uba
 			writer.Write7BitEncoded(1); // Count
 			writer.WriteString(lastSlash + 1);
 			entryPos = writer.GetPosition();
-			writer.WriteU64(lastWriteTime);
-			writer.WriteU32(attributes);
-			writer.WriteU32(volumeSerial);
-			writer.WriteU64(fileIndex);
-			writer.WriteU64(fileSize);
+			writer.WriteFileAttributes(attributes);
+			writer.WriteVolumeSerial(volumeSerial);
+			writer.WriteFileIndex(fileIndex);
+			if (!isDirectory)
+			{
+				writer.WriteFileTime(lastWriteTime);
+				writer.WriteFileSize(fileSize);
+			}
 			written = writer.GetPosition();
 		}
 
@@ -967,11 +978,14 @@ namespace uba
 			writer.Write7BitEncoded(dir.tableOffset); // Previous entry for same directory
 			writer.Write7BitEncoded(1); // Count
 			writer.WriteString(lastSlash + 1);
-			writer.WriteU32(0);
-			writer.WriteU32(0);
-			writer.WriteU64(0);
-			writer.WriteU64(0);
-			writer.WriteU64(0);
+			writer.WriteFileAttributes(0);
+			writer.WriteVolumeSerial(0);
+			writer.WriteFileIndex(0);
+			if (true) // !IsDirectory()
+			{
+				writer.WriteFileTime(0);
+				writer.WriteFileSize(0);
+			}
 			written = writer.GetPosition();
 		}
 

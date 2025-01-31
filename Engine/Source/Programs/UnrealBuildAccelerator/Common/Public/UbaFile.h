@@ -67,7 +67,6 @@ namespace uba
 	bool GetFileSizeEx(u64& outFileSize, FileHandle hFile);
 
 	u32 GetFileAttributesW(const tchar* fileName);
-	bool IsDirectory(u32 attributes);
 	bool IsReadOnly(u32 attributes);
 	u32 DefaultAttributes(bool execute = false);
 	bool CreateHardLinkW(const tchar* newFileName, const tchar* existingFileName);

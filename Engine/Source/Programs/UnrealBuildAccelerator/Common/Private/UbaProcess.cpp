@@ -814,7 +814,7 @@ namespace uba
 		CloseFileMessage msg { *this };
 		reader.ReadString(msg.fileName);
 		msg.closeId = reader.ReadU32();
-		msg.attributes = DefaultAttributes(); // reader.ReadU32(); TODO
+		msg.attributes = DefaultAttributes(); // reader.ReadFileAttributes(); TODO
 		msg.deleteOnClose = reader.ReadBool();
 		msg.success = reader.ReadBool();
 		msg.mappingHandle = reader.ReadU64();

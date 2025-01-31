@@ -31,6 +31,12 @@ namespace uba
 
 		void WriteLongString(const StringView& str, u32 threshold = 10000);
 
+		inline void WriteFileTime(u64 fileTime) { WriteU64(fileTime); }
+		inline void WriteFileAttributes(u32 attributes) { Write7BitEncoded(attributes); }
+		inline void WriteVolumeSerial(u32 volumeSerial) { WriteU32(volumeSerial); }
+		inline void WriteFileIndex(u64 fileIndex) { WriteU64(fileIndex); }
+		inline void WriteFileSize(u64 fileSize) { Write7BitEncoded(fileSize); }
+
 		inline u8* AllocWrite(u64 bytes);
 		inline u64 GetPosition() const { return u64(m_pos - m_begin); }
 		inline u64 GetCapacityLeft() const { return u64(m_end - m_pos); }
@@ -72,6 +78,13 @@ namespace uba
 		inline u64 Read7BitEncoded();
 		template<typename CharType> inline CharType ReadUtf8Char();
 		TString ReadLongString();
+
+		inline u64 ReadFileTime() { return ReadU64(); }
+		inline u32 ReadFileAttributes() { return u32(Read7BitEncoded()); }
+		inline u32 ReadVolumeSerial() { return ReadU32(); }
+		inline u64 ReadFileIndex() { return ReadU64(); }
+		inline u64 ReadFileSize() { return Read7BitEncoded(); }
+
 		inline bool TryRead7BitEncoded(u64& outValue);
 		inline u32 PeekU32();
 		inline u64 PeekU64();
@@ -283,7 +296,7 @@ namespace uba
 		} while (value > 0);
 	}
 
-	inline u8* BinaryWriter::AllocWrite(u64 bytes)
+	u8* BinaryWriter::AllocWrite(u64 bytes)
 	{
 		UBA_ASSERT_WRITE(bytes);
 		u8* data = m_pos;

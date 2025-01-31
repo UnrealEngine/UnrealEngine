@@ -96,10 +96,11 @@ namespace uba
 				if (firstIsRoot)
 				{
 					firstIsRoot = false;
-					u32 attr = reader.ReadU32();
+					u32 attr = reader.ReadFileAttributes();
 					if (!attr)
 						continue;
-					reader.Skip(sizeof(u32) + sizeof(u64));
+					reader.ReadVolumeSerial(); // Directory volume serial
+					reader.ReadFileIndex(); // Directory file index
 				}
 
 				PopulateDirectoryWithFiles(reader, hasher, files);
@@ -125,7 +126,14 @@ namespace uba
 				reader.ReadString(filename);
 				if (CaseInsensitiveFs)
 					filename.MakeLower();
-				reader.Skip(sizeof(u32)*2 + sizeof(u64)*3);
+				u32 attr = reader.ReadFileAttributes();
+				reader.ReadVolumeSerial();
+				reader.ReadFileIndex();
+				if (!IsDirectory(attr))
+				{
+					reader.ReadFileTime();
+					reader.ReadFileSize();
+				}
 
 				StringKey filenameKey = ToStringKey(hasher, filename.data, filename.count);
 				files[filenameKey] = offset; // Always write, since same file might have been added with new info
@@ -235,11 +243,11 @@ namespace uba
 					reader.SetPosition(prevTableOffset);
 					prevTableOffset = reader.Read7BitEncoded();
 				}
-				outInfo.attributes = reader.ReadU32();
+				outInfo.attributes = reader.ReadFileAttributes();
 				if (outInfo.attributes)
 				{
-					outInfo.volumeSerial = reader.ReadU32();
-					outInfo.fileIndex = reader.ReadU64();
+					outInfo.volumeSerial = reader.ReadVolumeSerial();
+					outInfo.fileIndex = reader.ReadFileIndex();
 				}
 				outInfo.size = 0;
 				outInfo.lastWrite = 0;
@@ -252,11 +260,19 @@ namespace uba
 				reader.ReadString(outFileName, fileNameCapacity);
 			else
 				reader.SkipString();
-			outInfo.lastWrite = reader.ReadU64();
-			outInfo.attributes = reader.ReadU32();
-			outInfo.volumeSerial = reader.ReadU32();
-			outInfo.fileIndex = reader.ReadU64();
-			outInfo.size = reader.ReadU64();
+			outInfo.attributes = reader.ReadFileAttributes();
+			outInfo.volumeSerial = reader.ReadVolumeSerial();
+			outInfo.fileIndex = reader.ReadFileIndex();
+			if (IsDirectory(outInfo.attributes))
+			{
+				outInfo.size = 0;
+				outInfo.lastWrite = 0;
+			}
+			else
+			{
+				outInfo.lastWrite = reader.ReadFileTime();
+				outInfo.size = reader.ReadFileSize();
+			}
 			return u32(reader.GetPosition());
 		}
 
