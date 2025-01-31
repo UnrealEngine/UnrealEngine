@@ -627,7 +627,7 @@ bool FPCGGraphExecutor::IsAnyGraphCurrentlyExecuting() const
 
 int32 FPCGGraphExecutor::GetNonScheduledRemainingTaskCount() const
 {
-	return Tasks.Num() + ReadyTasks.Num() + ActiveTasks.Num() + ActiveTasksGameThreadOnly.Num() + SleepingTasks.Num();
+	return NewReadyTaskCount + Tasks.Num() + ReadyTasks.Num() + ActiveTasks.Num() + ActiveTasksGameThreadOnly.Num() + SleepingTasks.Num();
 }
 
 UPCGData* FPCGGraphExecutor::GetExecutionCacheData(FPCGTaskId InGraphExecutionTaskId, EExecutionCacheDataType InExecutionCacheDataType)
@@ -833,6 +833,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks()
 						if (bPushToReady)
 						{
 							NewReadyTasks.Add(MoveTemp(Task));
+							++NewReadyTaskCount;
 						}
 						else
 						{
@@ -846,7 +847,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks()
 				{
 					PCGGraphExecutionLogging::LogGraphPostSchedule(Tasks, TaskSuccessors);
 				}
-				
+
 				ScheduledTasks.Reset();
 			}
 
@@ -854,6 +855,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks()
 			for (FPCGGraphTask& ReadyTask : NewReadyTasks)
 			{
 				OnTaskInputsReady(ReadyTask, CachedResults, bIsInGameThread);
+				--NewReadyTaskCount;
 			}
 		}
 	}
@@ -1678,6 +1680,7 @@ TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInter
 					if (bAllPrerequisitesMet)
 					{
 						NewReadyTasks.Add(MoveTemp(SuccessorTask));
+						++NewReadyTaskCount;
 						Tasks.Remove(Successor);
 					}
 				}
@@ -1688,6 +1691,7 @@ TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInter
 	for (FPCGGraphTask& NewReadyTask : NewReadyTasks)
 	{
 		OnTaskInputsReady(NewReadyTask, CachedResults, bIsInGameThread);
+		--NewReadyTaskCount;
 	}
 	
 	return CachedResults;

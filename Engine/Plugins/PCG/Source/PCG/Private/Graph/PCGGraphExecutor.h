@@ -350,6 +350,7 @@ private:
 	TMap<FPCGTaskId, FGraphExecutionCache> GraphExecutionCaches;
 
 	std::atomic<bool> bNeedToExecuteTasksEnded = false;
+	std::atomic<int32> NewReadyTaskCount = 0;
 
 #if WITH_EDITOR
 	TWeakPtr<IPCGEditorProgressNotification> GenerationProgressNotification;
