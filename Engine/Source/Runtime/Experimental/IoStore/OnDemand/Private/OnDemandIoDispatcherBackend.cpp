@@ -88,7 +88,7 @@ static FAutoConsoleVariableRef CVar_GIasHttpRecvBufKiB(
 	TEXT("Recv buffer size")
 );
 
-static int32 GIasHttpConcurrentRequests = 1;
+static int32 GIasHttpConcurrentRequests = 8;
 static FAutoConsoleVariableRef CVar_IasHttpConcurrentRequests(
 	TEXT("ias.HttpConcurrentRequests"),
 	GIasHttpConcurrentRequests,
