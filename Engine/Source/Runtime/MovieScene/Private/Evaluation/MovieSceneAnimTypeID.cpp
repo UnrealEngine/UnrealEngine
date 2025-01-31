@@ -27,7 +27,7 @@ namespace
 	static uint64 RunningCount = 0;
 	struct FUniqueTypeID : FMovieSceneAnimTypeID
 	{
-		FUniqueTypeID()
+		UE_AUTORTFM_ALWAYS_OPEN FUniqueTypeID()
 		{
 			ID = GenerateHash(&RunningCount, ++RunningCount);
 		}
