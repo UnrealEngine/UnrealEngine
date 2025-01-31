@@ -819,6 +819,7 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1009,6 +1010,7 @@ class FVisibleLightHashCS : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_PIXEL_2D_Y"), NumSamplesPerPixel2d.Y);
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 };
 
@@ -1258,6 +1260,8 @@ class FFilterVisibleLightHashCS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 };
 

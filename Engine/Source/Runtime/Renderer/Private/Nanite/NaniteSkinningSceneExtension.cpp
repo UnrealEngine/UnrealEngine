@@ -1021,6 +1021,8 @@ public:
 		// Don't access the global Scene uniform buffer but map to indivdual UBs for each used module.
 		OutEnvironment.SetDefine(TEXT("USE_EXPLICIT_SCENE_UB_MODULES"), 1);
 
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+
 		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
 	}
 };
