@@ -10,7 +10,9 @@
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalRead.h"
 #include "PlainPropsInternalText.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/StringBuilder.h"
+#include <charconv>
 
 namespace PlainProps
 {
@@ -36,6 +38,16 @@ FAnsiStringView ToString(ELeafWidth Width)
 	return GLiterals.Widths[(uint8)Width];
 }
 
+FAnsiStringView ToString(ESchemaFormat Format)
+{
+	switch (Format)
+	{
+		case ESchemaFormat::InMemoryNames:	return "InMemoryNames";
+		case ESchemaFormat::StableNames:	return "StableNames";
+	}
+	return "Unknown";
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 void FIdIndexerBase::InitParameterNames()
@@ -51,6 +63,102 @@ void FIdIndexerBase::InitParameterNames()
 	for (uint32 S = 0; S < 9; ++S)
 	{
 		Ranges[S] = InitParameterName(GLiterals.Ranges[S].GetData());
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Escape the quotation mark (U+0022), backslash (U+005C),
+// and control characters U+0000 to U+001F (JSON Standard ECMA-404)
+constexpr FAsciiSet EscapeSet("\\\""
+	"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
+	"\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f");
+
+static inline void EscapeChar(FUtf8Builder& Out, UTF8CHAR Char)
+{
+	switch (Char)
+	{
+	case '\"': Out.Append("\\\"");	break;
+	case '\\': Out.Append("\\\\");	break;
+	case '\b': Out.Append("\\b");	break;
+	case '\f': Out.Append("\\f");	break;
+	case '\n': Out.Append("\\n");	break;
+	case '\r': Out.Append("\\r");	break;
+	case '\t': Out.Append("\\t");	break;
+	default:
+		Out.Appendf(UTF8TEXT("\\u%04x"), uint32(Char));
+		break;
+	}
+}
+
+template<Enumeration T>
+void Print(FUtf8Builder& Out, T Value)
+{
+	Out.Append(ToString(Value));
+}
+
+template<Arithmetic T> requires (std::is_integral_v<T>)
+void Print(FUtf8Builder& Out, T Value)
+{
+	constexpr size_t BufSize = std::numeric_limits<T>::digits10 + 3;
+	char Buf[BufSize]{};
+	std::to_chars_result result = std::to_chars(Buf, Buf + BufSize, Value);
+	check(result.ec == std::errc());
+	Out.Append(Buf);
+}
+
+template<Arithmetic T> requires (std::is_floating_point_v<T>)
+void Print(FUtf8Builder& Out, T Value)
+{
+	constexpr size_t BufSize = 32;
+	char Buf[BufSize]{};
+	std::to_chars_result result = std::to_chars(Buf, Buf + BufSize, Value, std::chars_format::general);
+	check(result.ec == std::errc());
+	Out.Append(Buf);
+}
+
+template<>
+void Print(FUtf8Builder& Out, bool Value)
+{
+	Out.Append(Value ? GLiterals.True : GLiterals.False);
+}
+
+template<>
+void Print(FUtf8Builder& Out, char8_t Value)
+{
+	UTF8CHAR Char = static_cast<UTF8CHAR>(Value);
+	if (EscapeSet.Contains(Char))
+	{
+		EscapeChar(Out, Char);
+	}
+	else
+	{
+		Out.AppendChar(Char);
+	}
+}
+
+template<>
+void Print(FUtf8Builder& Out, char16_t Value)
+{
+	if (Value <= 127)
+	{
+		Print(Out, static_cast<char8_t>(Value));
+	}
+	else
+	{
+		Out.Append(FUtf8StringView(StringCast<UTF8CHAR>(reinterpret_cast<UTF16CHAR*>(&Value), 1)));
+	}
+}
+
+template<>
+void Print(FUtf8Builder& Out, char32_t Value)
+{
+	if (Value <= 127)
+	{
+		Print(Out, static_cast<char8_t>(Value));
+	}
+	else
+	{
+		Out.Append(FUtf8StringView(StringCast<UTF8CHAR>(reinterpret_cast<UTF32CHAR*>(&Value), 1)));
 	}
 }
 
@@ -246,6 +354,10 @@ private:
 	void AppendNewLine();
 	void AppendIndentation();
 	void AppendIdentifier(FUtf8StringView Id);
+	template<typename T>
+	void AppendValue(T Value);
+	template<>
+	void AppendValue(FUtf8StringView Value);
 
 	struct FStackInfo
 	{
@@ -545,7 +657,8 @@ void FYamlBuilder::AddLeafId(FUtf8StringView Id)
 template<typename T>
 void FYamlBuilder::AddLeafValue(T Value)
 {
-	Text << " '" << Value << '\'';
+	Text.AppendChar(' ');
+	AppendValue(Value);
 	IsNewLine = false;
 	Stack.Last().IsEmpty = false;
 }
@@ -555,7 +668,7 @@ void FYamlBuilder::AddLeaf(T Value)
 {
 	AppendNewLine();
 	AppendIndentation();
-	Text << '\'' << Value << '\'';
+	AppendValue(Value);
 	IsNewLine = false;
 	Stack.Last().IsEmpty = false;
 }
@@ -577,9 +690,9 @@ void FYamlBuilder::AppendNewLine()
 
 void FYamlBuilder::AppendIndentation()
 {
-	for (uint32 I = 0; I < IndentLevel; ++I)
+	for (uint32 I = 0; I < 2*IndentLevel; ++I)
 	{
-		Text << "  ";
+		Text.AppendChar(' ');
 	}
 	if (!Stack.Last().IsInStruct)
 	{
@@ -588,10 +701,50 @@ void FYamlBuilder::AppendIndentation()
 	IsNewLine = false;
 }
 
+static void PrintQuotedString(FUtf8Builder& Out, FUtf8StringView Value)
+{
+	FUtf8StringView Verbatim = FAsciiSet::FindPrefixWithout(Value, EscapeSet | "'");
+	if (Verbatim.Len() == Value.Len())
+	{
+		Out << '\'' << Value << '\'';
+		return;
+	}
+
+	Out << '\"';
+	while (!Value.IsEmpty())
+	{
+		Out << Verbatim;
+		Value.RightChopInline(Verbatim.Len());
+		FUtf8StringView Escape = FAsciiSet::FindPrefixWith(Value, EscapeSet);
+		for (UTF8CHAR Char : Escape)
+		{
+			EscapeChar(Out, Char);
+		}
+		Value.RightChopInline(Escape.Len());
+		Verbatim = FAsciiSet::FindPrefixWithout(Value, EscapeSet);
+	}
+	Out << '\"';
+}
+
 void FYamlBuilder::AppendIdentifier(FUtf8StringView Id)
 {
-	Text << '\'' << Id << "':";
+	PrintQuotedString(Text, Id);
+	Text.AppendChar(':');
 	IsNewLine = false;
+}
+
+template<typename T>
+void FYamlBuilder::AppendValue(T Value)
+{
+	Text.AppendChar('\'');
+	Print(Text, Value);
+	Text.AppendChar('\'');
+}
+
+template<>
+void FYamlBuilder::AppendValue(FUtf8StringView Value)
+{
+	PrintQuotedString(Text, Value);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -684,7 +837,7 @@ void FBatchPrinter::PrintEnumSchema(const FEnumSchema& Enum)
 {
 	TextBuilder.BeginStruct(*FPrintId<128>(Ids, Enum.Type));
 	TextBuilder.AddLeaf(GLiterals.FlagMode, !!Enum.FlagMode);
-	TextBuilder.AddLeaf(GLiterals.Width, ToString(Enum.Width));
+	TextBuilder.AddLeaf(GLiterals.Width, Enum.Width);
 
 	TextBuilder.BeginRange(GLiterals.Constants);
 	TConstArrayView<FNameId> EnumNames = MakeConstArrayView(Enum.Footer, Enum.Num);
@@ -801,8 +954,13 @@ void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)
 		}
 		break;
 	case ELeafType::Unicode:
-		PrintUnicodeLeafValue(LeafView);
-		break;
+		switch (LeafView.Leaf.Width)
+		{
+			case ELeafWidth::B8:	TextBuilder.AddLeafValue(LeafView.AsChar8());	break;
+			case ELeafWidth::B16:	TextBuilder.AddLeafValue(LeafView.AsChar16());	break;
+			case ELeafWidth::B32:	TextBuilder.AddLeafValue(LeafView.AsChar32());	break;
+			case ELeafWidth::B64:	check(false);									break;
+		};
 	}
 
 	PrintSchemaComment(LeafView.Leaf, LeafView.Enum);
@@ -979,49 +1137,26 @@ bool FMemberPrinter::IsUnicodeString(const FRangeView& RangeView)
 	return RangeView.Num() > 0 && Type.IsLeaf() && Type.AsLeaf().Type == ELeafType::Unicode;
 }
 
-template <typename CharType, typename LeafCharType>
-static void AddUnicodeLeaf(FYamlBuilder& TextBuilder, LeafCharType Char)
-{
-	if (Char == 0)
-	{
-		TextBuilder.AddLeafValue(FUtf8StringView{});
-	}
-	else if (Char <= 127)
-	{
-		TextBuilder.AddLeafValue(static_cast<UTF8CHAR>(Char));
-	}
-	else
-	{
-		CharType Temp = static_cast<CharType>(Char);
-		TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(&Temp, 1)));
-	}
-}
-
-void FMemberPrinter::PrintUnicodeLeafValue(FLeafView LeafView)
-{
-	switch (LeafView.Leaf.Width)
-	{
-		case ELeafWidth::B8:	AddUnicodeLeaf<UTF8CHAR >(TextBuilder, LeafView.AsChar8());		break;
-		case ELeafWidth::B16:	AddUnicodeLeaf<UTF16CHAR>(TextBuilder, LeafView.AsChar16());	break;
-		case ELeafWidth::B32:	AddUnicodeLeaf<UTF32CHAR>(TextBuilder, LeafView.AsChar32());	break;
-		case ELeafWidth::B64:	check(false);													break;
-	};
-}
-
 template <typename CharType, typename RangeCharType>
-static void AddUnicodeRangeLeaf(FYamlBuilder& TextBuilder, FOptionalMemberId Id, TRangeView<RangeCharType> Utf)
+static void AddUnicodeRangeLeaf(FYamlBuilder& TextBuilder, FOptionalMemberId Id, TRangeView<RangeCharType> Range)
 {
-	check(Utf.Num() > 0);
-	const CharType* Src = reinterpret_cast<const CharType*>(Utf.begin());
-	int32 Len = IntCastChecked<int32>(Utf.Num());
-	Len -= (Utf[Len-1] == CharType(0)); // strip null terminator (for utf8->utf8 where StringCast is pass through)
+	check(Range.Num() > 0);
+	const CharType* Src = reinterpret_cast<const CharType*>(Range.begin());
+	const int32 SrcLen = IntCastChecked<int32>(Range.Num());
+	const int32 DstLen = FPlatformString::ConvertedLength<UTF8CHAR>(Src, SrcLen);
+	TArray<UTF8CHAR, TInlineAllocator<1024>> Buf;
+	Buf.Reserve(DstLen);
+	UTF8CHAR* Dst = Buf.GetData();
+	const UTF8CHAR* DstEnd = FPlatformString::Convert(Dst, DstLen, Src, SrcLen);
+	check(DstEnd);
+	check(DstEnd - Dst == DstLen);
 	if (Id)
 	{
-		TextBuilder.AddLeafValue(FUtf8StringView(StringCast<UTF8CHAR>(Src, Len)));
+		TextBuilder.AddLeafValue(FUtf8StringView(Dst, DstLen));
 	}
 	else
 	{
-		TextBuilder.AddLeaf(FUtf8StringView(StringCast<UTF8CHAR>(Src, Len)));
+		TextBuilder.AddLeaf(FUtf8StringView(Dst, DstLen));
 	}
 }
 
@@ -1297,6 +1432,44 @@ void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 	}
 	Out.RemoveSuffix(1);
 	Out << ')';
+}
+
+void PrintDiff(FUtf8Builder& Out, const FBatchIds& Ids, const FReadDiffPath& Diff)
+{
+	check(Diff.Num());
+
+	bool bWasName = false;
+	// print type name for the outermost struct
+	if (Diff.Last().Struct)
+	{
+		Ids.AppendString(Out, Ids.Resolve(Diff.Last().Struct.Get()).Name);
+		bWasName = true;
+	}
+	// print struct members path with range indices
+	for (FReadDiffNode Node : ReverseIterate(Diff))
+	{
+		if (Node.Name || Node.RangeIdx == ~0u)
+		{
+			if (bWasName)
+			{
+				Out << '.';
+			}
+			if (!Node.Name)
+			{
+				Out << GLiterals.Super;
+			}
+			else
+			{
+				Ids.AppendString(Out, Node.Name);
+			}
+			bWasName = true;
+		}
+		else if (Node.Type.IsRange())
+		{
+			Out << "[" << Node.RangeIdx << "]";
+			bWasName = false;
+		}
+	}
 }
 
 } // namespace PlainProps

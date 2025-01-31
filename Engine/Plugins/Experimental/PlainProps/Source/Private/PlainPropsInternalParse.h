@@ -97,6 +97,16 @@ struct FParsedSchemas
 class FTextIndexer : public TIdIndexer<FUtf8StringView>
 {
 public:
+	FOptionalMemberId GetMemberId(FUtf8StringView Name)
+	{
+		FSetElementId Id = Names.FindId(Name);
+		if (Id.IsValidId())
+		{
+			return FMemberId{ IntCastChecked<uint32>(Id.AsInteger()) };
+		}
+		return NoId;
+	}
+
 	FOptionalStructId GetStructId(FType Type) const
 	{
 		FSetElementId Id = Structs.FindId(Type);
@@ -145,6 +155,7 @@ public:
 	void Parse(TArray64<uint8>& Out);
 
 private:
+	void Tokenize();
 	void ParseAll();
 	void ParseStructSchemas(TConstArrayView64<FToken> TokensView);
 	void ParseEnumSchemas(TConstArrayView64<FToken> TokensView);
@@ -157,6 +168,11 @@ private:
 	FDeclarations									Types;
 	TArray<TTuple<FStructId, FBuiltStruct*>>		Objects;
 	FParsedSchemas									Schemas;
+	TArray64<FToken>								Tokens;
+	int64											EnumsIdx   = -1;
+	int64											StructsIdx = -1;
+	int64											ObjectsIdx = -1;
+
 };
 
 } // namespace PlainProps

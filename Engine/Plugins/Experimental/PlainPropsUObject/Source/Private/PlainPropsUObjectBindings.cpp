@@ -4,11 +4,14 @@
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsDiff.h"
+#include "PlainPropsParse.h"
 #include "PlainPropsPrint.h"
+#include "PlainPropsRead.h"
 #include "PlainPropsWrite.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/PagedArray.h"
+#include "HAL/FileManager.h"
 #include "Hash/xxhash.h"
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
@@ -16,9 +19,12 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DefinePrivateMemberPtr.h"
+#include "Misc/Paths.h"
+#include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
@@ -1011,6 +1017,17 @@ static bool DenyMaxValue(FName Enum)
 		"ECameraFocusMethod" };
 	return !Algo::Find(AllowsMax, Enum);
 }
+
+enum class ERoundtrip : uint8
+{
+	None 		= 0,
+	PP 			= 1 << 0,
+	TPS 		= 1 << 1,
+	UPS 		= 1 << 2,
+	TextMemory	= 1 << 3,
+	TextStable	= 1 << 4,
+};
+ENUM_CLASS_FLAGS(ERoundtrip);
 
 static FEnumId DeclareEnum(UEnum* Enum)
 {
@@ -3591,11 +3608,13 @@ public:
 		SavedObjects.Emplace(Id, Built, Object);
 	}
 
-	TArray64<uint8>	Write(TArray<FStructId>& OutRuntimeIds) const
+	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const
 	{
+		ESchemaFormat Format = OutRuntimeIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
+
 		// Build partial schemas
 		const FStructBindIds BindIds(GUE.Customs, GUE.Schemas);
-		FSchemasBuilder SchemaBuilders(GUE.Types, GUE.Names, BindIds, Scratch, ESchemaFormat::InMemoryNames);
+		FSchemasBuilder SchemaBuilders(GUE.Types, GUE.Names, BindIds, Scratch, Format);
 		for (const FSavedObject& Object : SavedObjects)
 		{
 			GDebugNoteObject = Object.Input;
@@ -3604,12 +3623,30 @@ public:
 		GDebugNoteObject = nullptr;
 		FBuiltSchemas Schemas = SchemaBuilders.Build();
 
-		// Save schema ids on the side
-		OutRuntimeIds = ExtractRuntimeIds(Schemas);
+		// Save schema ids on the side when using InMemoryNames
+		if (OutRuntimeIds)
+		{
+			*OutRuntimeIds = ExtractRuntimeIds(Schemas);
+		}
+
+		FWriter Writer(GUE.Names, BindIds, Schemas, Format);
+		TArray64<uint8> Out;
+
+		// Write out FNames when using StableNames
+		if (!OutRuntimeIds)
+		{
+			TArray<FName> UsedNames;
+			UsedNames.Reserve(Writer.GetUsedNames().Num());
+			for (FNameId Name : Writer.GetUsedNames())
+			{
+				UsedNames.Add(GUE.Names.ResolveName(Name));
+			}
+
+			WriteInt(Out, Magics[0]);
+			WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
+		}
 
 		// Write schemas
-		FWriter Writer(GUE.Names, BindIds, Schemas, ESchemaFormat::InMemoryNames);
-		TArray64<uint8> Out;
 		WriteInt(Out, Magics[1]);
 		WriteAlignmentPadding<uint32>(Out);
 		TArray64<uint8> Tmp;
@@ -3674,15 +3711,12 @@ public:
 		FReadBatchId Batch = MountReadSchemas(SavedSchemas);
 
 		// Read objects
-		TSet<FStructSchemaId> SchemaIds;
-		SchemaIds.Reserve(NumStructSchemas(Batch));
  		while (uint64 NumBytes = It.GrabVarIntU())
 		{	
 			FByteReader ObjIt(It.GrabSlice(NumBytes));
 			check(ObjIt.Grab<uint32>() == Magics[3]);
 			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
 			Objects.Add({ { Id, Batch }, ObjIt });
-			SchemaIds.Add(Id);
 		}
 		
 		check(It.Grab<uint32>() == Magics[4]);
@@ -3826,6 +3860,7 @@ public:
 
 struct FInstance
 {
+	FString PathName;
 	UObject* Orig;
 	UObject* Arch;
 	UObject* Base;
@@ -3924,6 +3959,184 @@ FORCENOINLINE void LoadArchive(FPropertyReader& Archive, TConstArrayView<FInstan
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FStableNameBatchIds final : public FStableBatchIds
+{
+	TConstArrayView<FName> Names;
+public:
+	FStableNameBatchIds(FReadBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
+	using FStableBatchIds::AppendString;
+
+	virtual uint32				NumNames() const override							{ return static_cast<uint32>(Names.Num()); }
+	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { Names[Name.Idx].AppendString(Out); }
+};
+
+[[nodiscard]] static FReadBatchId ParseBatch(
+	TArray64<uint8>& OutData,
+	TArray<FStructView>& OutObjects,
+	FUtf8StringView YamlView)
+{
+	// Parse yaml
+	ParseYamlBatch(OutData, YamlView);
+
+	// Grab and mount parsed schemas
+	FByteReader It(MakeMemoryView(OutData));
+	const uint32 SchemasSize = It.Grab<uint32>();
+	FMemoryView SchemasView = It.GrabSlice(SchemasSize);
+	const FSchemaBatch* Schemas = ValidateSchemas(SchemasView);
+	FReadBatchId Batch = MountReadSchemas(Schemas);
+
+	// Grab parsed objects
+	while (uint64 NumBytes = It.GrabVarIntU())
+	{	
+		FByteReader ObjIt(It.GrabSlice(NumBytes));
+		FStructSchemaId Schema = { ObjIt.Grab<uint32>() };
+		OutObjects.Add({ { Schema, Batch }, ObjIt });
+	}
+	
+	return Batch;
+}
+
+static void RoundtripText(
+	TConstArrayView<FName> Names,
+	FMemoryView SchemasView,
+	FReadBatchId Batch,
+	TConstArrayView<FStructView> Objects,
+	TConstArrayView<FInstance> Instances)
+{
+	check(Objects.Num() == Instances.Num());
+	ESchemaFormat Format = Names.IsEmpty() ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
+
+	// Print yaml
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Printing to PlainProps text using {Format}...", ToString(Format));
+	TUtf8StringBuilder<256> Yaml;
+	Yaml.Reserve((2 << 30) - 1);
+	if (Format == ESchemaFormat::InMemoryNames)
+	{
+		FMemoryBatchIds Ids(Batch, GUE.Names);
+		PrintYamlBatch(Yaml, Ids, Objects);
+	}
+	else
+	{
+		FStableNameBatchIds Ids(Batch, Names);
+		PrintYamlBatch(Yaml, Ids, Objects);
+	}
+	FUtf8StringView YamlView = Yaml.ToView();
+
+	// Write to file
+	const FString Filename = FPaths::ProjectSavedDir() / TEXT("PlainProps") /
+		(Format == ESchemaFormat::InMemoryNames ? TEXT("InMemoryNames.yaml") : TEXT("StableNames.yaml"));
+	if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*Filename)); FileWriter)
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Writing {KB}KB yaml as {Filename}...", Yaml.Len() >> 10, *Filename);
+		FileWriter->Serialize((void*)YamlView.GetData(), YamlView.Len());
+	}
+
+	// Parse yaml
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Parsing PlainProps text using {Format}...", ToString(Format));
+	TArray64<uint8> Data;
+	TArray<FStructView> ParsedObjects;
+	FReadBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+
+	if (Format == ESchemaFormat::StableNames)
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing PlainProps parsed objects using {Format}...", ToString(Format));
+		FStableNameBatchIds Ids(Batch, Names);
+
+		// Diff schemas
+		check(!DiffSchemas(Batch, ParsedBatch));
+
+		// Diff objects
+		check(Objects.Num() == ParsedObjects.Num());
+		const int32 NumObjects = FMath::Min(Objects.Num(), ParsedObjects.Num());
+		uint32 NumDiffs = 0;
+		TUtf8StringBuilder<256> Diffs;
+		for (int32 I = 0; I < NumObjects; ++I)
+		{
+			FStructView In = Objects[I];
+			FStructView Parsed = ParsedObjects[I];
+			FReadDiffPath DiffPath;
+			if (DiffStruct(In, Parsed, DiffPath))
+			{
+				PrintDiff(Diffs, Ids, DiffPath);
+				Diffs.Append(" in ");
+				Diffs.Append(Instances[I].PathName);
+				Diffs.Append("\n");
+				++NumDiffs;
+			}
+		}
+		UE_LOGFMT(LogPlainPropsUObject, Display,
+			"Detected {Diffs} diffs in {Objs} PlainProps parsed objects from {KB}KB yaml text using StableNames\n{Diffs}",
+			NumDiffs, NumObjects, Yaml.Len() >> 10, Diffs.ToString());
+	}
+
+	// Unmount parsed schemas
+	UnmountReadSchemas(ParsedBatch);
+}
+
+class FBatchTextRoundtripper
+{
+public:
+	FBatchTextRoundtripper(FMemoryView Data, ESchemaFormat Format)
+	{
+		FByteReader It(Data);
+
+		// Read FNames when using Stable Names
+		if (Format == ESchemaFormat::StableNames)
+		{
+			verify(It.Grab<uint32>() == Magics[0]);
+			Ids = GrabNumAndArray<FName>(It);
+		}
+		
+		// Read and mount schemas
+		check(It.Grab<uint32>() == Magics[1]);
+		It.SkipAlignmentPadding<uint32>();
+		const uint32 SchemasSize = It.Grab<uint32>();
+		SavedSchemasView = It.GrabSlice(SchemasSize);
+		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
+		check(It.Grab<uint32>() == Magics[2]);
+		Batch = MountReadSchemas(SavedSchemas);
+		
+		// Read objects
+		while (uint64 NumBytes = It.GrabVarIntU())
+		{	
+			FByteReader ObjIt(It.GrabSlice(NumBytes));
+			check(ObjIt.Grab<uint32>() == Magics[3]);
+			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
+			Objects.Add({ { Id, Batch }, ObjIt });
+		}
+		
+		check(It.Grab<uint32>() == Magics[4]);
+		check(!Objects.IsEmpty());
+	}
+
+	~FBatchTextRoundtripper()
+	{
+		UnmountReadSchemas(Batch);
+	}
+
+	void RoundtripText(TConstArrayView<FInstance> Instances) const
+	{
+		PlainProps::UE::RoundtripText(Ids, SavedSchemasView, Batch, Objects, Instances);
+	}
+
+private:
+	FMemoryView					SavedSchemasView;
+	FReadBatchId				Batch;
+	TConstArrayView<FName>		Ids;
+	TArray<FStructView>			Objects;
+	
+	template<typename T>
+	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
+	{
+		uint32 Num = It.Grab<uint32>();
+		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////
+
 struct FDiffDebug
 {
 	volatile FInstance* Last;
@@ -3931,7 +4144,7 @@ struct FDiffDebug
 };
 static FDiffDebug GPpDiff, GTpsDiff, GUpsDiff;
 
-static int32 Roundtrip()
+static int32 Roundtrip(ERoundtrip Options)
 {
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering all non-empty UObjects...");
 	static constexpr EObjectFlags SkipFlags = RF_ClassDefaultObject | RF_MirroredGarbage | RF_InheritableComponentTemplate;
@@ -3941,12 +4154,17 @@ static int32 Roundtrip()
 		UObject* Object = *It;
 		if (IncludeClass(Object->GetClass()))
 		{
-			Instances.Add({*It});
+			Instances.Emplace(Object->GetPathName(), Object);
 		}
 	}
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Sorting {Num} UObjects ...", Instances.Num());
+	Algo::Sort(Instances, [](const FInstance& A, const FInstance& B)
+	{
+		return FPlatformString::Strcmp(*A.PathName, *B.PathName) < 0;
+	});
 
 	// Create CDOs if needed and then clones for PP and TPS tests
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Cloning {Num} UObjects 4 times...", Instances.Num());
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Cloning {Num} UObjects up to 4 times...", Instances.Num());
 	for (FInstance& Instance : Instances)
 	{
 		Instance.Init();
@@ -3957,146 +4175,183 @@ static int32 Roundtrip()
 	{
 		uint32 N = 1 + &Instance - Instances.GetData();
 		Instance.Base = Instance.Arch ? MakeEmptyInstance(Instance.Orig, FName("Base", N)) : nullptr;
-		Instance.PP = MakeEmptyInstance(Instance.Orig, FName("PP", N));
-		Instance.TPS = MakeEmptyInstance(Instance.Orig, FName("TPS", N));
-		Instance.UPS = MakeEmptyInstance(Instance.Orig, FName("UPS", N));
+		if (EnumHasAnyFlags(Options, ERoundtrip::PP))
+		{
+			Instance.PP = MakeEmptyInstance(Instance.Orig, FName("PP", N));
+		}
+		if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+		{
+			Instance.TPS = MakeEmptyInstance(Instance.Orig, FName("TPS", N));
+		}
+		if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
+		{
+			Instance.UPS = MakeEmptyInstance(Instance.Orig, FName("UPS", N));
+		}
 	}
 
 	// Save
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps...");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with InMemoryNames...");
 	FMemoryBatch Plain;
 	TCustomPropertyBindings<FMemoryPropertyBatch> Customs(Plain.Properties, GUE.Customs);
 	{
 		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
 		SavePlainProps(Batch, Instances);
-		Plain.Data = Batch.Write(/* out */ Plain.RuntimeIds);
+		Plain.Data = Batch.Write(/* out */ &Plain.RuntimeIds);
+
+		if (EnumHasAnyFlags(Options, ERoundtrip::TextMemory))
+		{
+			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames);
+			MemoryBatch.RoundtripText(Instances);
+		}
+		if (EnumHasAnyFlags(Options, ERoundtrip::TextStable))
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with StableNames...");
+			TArray64<uint8> StableData = Batch.Write();
+
+			FBatchTextRoundtripper StableBatch(MakeMemoryView(StableData), ESchemaFormat::StableNames);
+			StableBatch.RoundtripText(Instances);
+		}
 	}
 
 	// Load
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from PlainProps...");
-	FMemoryBatchLoader Batch(Customs.Overlay, MakeMemoryView(Plain.Data), Plain.RuntimeIds);
-	LoadPlainProps(Batch, Instances);
-
-	// Diff original vs PlainProps
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via PlainProps...");
-	FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
-	TUtf8StringBuilder<256> PpDiffs;
 	uint32 NumPpDiffs = 0;
-	for (FInstance& Instance : Instances)
+	if (EnumHasAnyFlags(Options, ERoundtrip::PP))
 	{
-		if (DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ DiffCtx))
-		{
-			GPpDiff.Last = &Instance;
-			PrintDiff(/* out */ PpDiffs, GUE.Names, DiffCtx.Out);
-			Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
-			DiffCtx.Out.Reset();
-			PpDiffs.Append(" in ");
-			PpDiffs.Append(Instance.Orig->GetFullName());
-			PpDiffs.Append("\n");
-			++NumPpDiffs;
-		}
-	}
-	GPpDiff.Str = PpDiffs.GetData();
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using PlainProps", NumPpDiffs, Instances.Num(), Plain.Data.NumBytes() / 1024);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from PlainProps...");
+		FMemoryBatchLoader Batch(Customs.Overlay, MakeMemoryView(Plain.Data), Plain.RuntimeIds);
+		LoadPlainProps(Batch, Instances);
 
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to TPS archive...");
+		// Diff original vs PlainProps
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via PlainProps...");
+		FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
+		TUtf8StringBuilder<256> PpDiffs;
+		for (FInstance& Instance : Instances)
+		{
+			if (DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ DiffCtx))
+			{
+				GPpDiff.Last = &Instance;
+				PrintDiff(/* out */ PpDiffs, GUE.Names, DiffCtx.Out);
+				Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
+				DiffCtx.Out.Reset();
+				PpDiffs.Append(" in ");
+				PpDiffs.Append(Instance.Orig->GetFullName());
+				PpDiffs.Append("\n");
+				++NumPpDiffs;
+			}
+		}
+		GPpDiff.Str = PpDiffs.GetData();
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using PlainProps\n{DiffText}", NumPpDiffs, Instances.Num(), Plain.Data.NumBytes() / 1024, PpDiffs.ToString());
+	}
+
 	FArchivedProperties Tps;
+	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
 	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to TPS archive...");
 		FPropertyWriter Archive(/* out */ Tps);
 		SaveArchive<false>(Archive, Instances);
 	}
 
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from TPS archive...");
+	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
 	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from TPS archive...");
 		FPropertyReader Archive(Tps);
 		LoadArchive<false>(Archive, Instances);
 	}
 
-	// Diff original vs TPS
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via TPS...");
 	static const FName SkipClasses[] = {
 		"BodySetup", // Skips some structs due to native FCollisionResponse::operator==
 		"NiagaraScript", "NiagaraNodeFunctionCall", "NiagaraMeshRendererProperties", // FNiagaraTypeDefinition::Serialize resets ClassStructOrEnum
 	};
 
-	TUtf8StringBuilder<256> TpsDiffs;
-	TArray<int32> TpsDiffIdxs;
-	for (FInstance& Instance : Instances)
+	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
 	{
-		if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
+		// Diff original vs TPS
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via TPS...");
+		FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
+		TUtf8StringBuilder<256> TpsDiffs;
+		TArray<int32> TpsDiffIdxs;
+		for (FInstance& Instance : Instances)
 		{
-			continue;
+			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
+			{
+				continue;
+			}
+
+			if (DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ DiffCtx))
+			{
+				GTpsDiff.Last = &Instance;
+				PrintDiff(/* out */ TpsDiffs, GUE.Names, DiffCtx.Out);
+				
+				DiffCtx.Out.Reset();
+				TpsDiffs.Append(" in ");
+				TpsDiffs.Append(Instance.Orig->GetFullName());
+				TpsDiffs.Append("\n");	
+				TpsDiffIdxs.Add(&Instance - &Instances[0]);
+				
+				//FArchivedProperties Tmp;
+				//FPropertyWriter(/* out */ Tmp).WriteProperties(Instance.Orig, Instance.Base);
+				//FPropertyReader(Tmp).ReadProperties(Instance.UPS, Instance.Base);
+
+				//FDiffContext TmpCtx = DiffCtx;
+				//bool bOU = DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ TmpCtx);
+				//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
+				//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ TmpCtx);
+				//TUtf8StringBuilder<256> TmpDiff;
+				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUE.Names);
+			}
 		}
-
-		if (DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ DiffCtx))
-		{
-			GTpsDiff.Last = &Instance;
-			PrintDiff(/* out */ TpsDiffs, GUE.Names, DiffCtx.Out);
-			
-			DiffCtx.Out.Reset();
-			TpsDiffs.Append(" in ");
-			TpsDiffs.Append(Instance.Orig->GetFullName());
-			TpsDiffs.Append("\n");	
-			TpsDiffIdxs.Add(&Instance - &Instances[0]);
-			
-			//FArchivedProperties Tmp;
-			//FPropertyWriter(/* out */ Tmp).WriteProperties(Instance.Orig, Instance.Base);
-			//FPropertyReader(Tmp).ReadProperties(Instance.UPS, Instance.Base);
-
-			//FDiffContext TmpCtx = DiffCtx;
-			//bool bOU = DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ TmpCtx);
-			//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
-			//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ TmpCtx);
-			//TUtf8StringBuilder<256> TmpDiff;
-			//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUE.Names);
-		}
-	}
-	GTpsDiff.Str = TpsDiffs.GetData();
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using TPS", TpsDiffIdxs.Num(), Instances.Num(), Tps.Data.NumBytes() / 1024);
-
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to UPS archive...");
-	FArchivedProperties Ups;
-	{
-		FPropertyWriter Archive(/* out */ Ups);
-		SaveArchive<true>(Archive, Instances);
-	}
-
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from UPS archive...");
-	{
-		FPropertyReader Archive(Ups);
-		LoadArchive<true>(Archive, Instances);
+		GTpsDiff.Str = TpsDiffs.GetData();
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using TPS", TpsDiffIdxs.Num(), Instances.Num(), Tps.Data.NumBytes() / 1024);
 	}
 
-	// Diff original vs UPS
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via UPS...");
-	TUtf8StringBuilder<256> UpsDiffs;
-	TArray<int32> UpsDiffIdxs;
-	for (FInstance& Instance : Instances)
+
+	if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
 	{
-		if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
+		FArchivedProperties Ups;
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to UPS archive...");
 		{
-			continue;
+			FPropertyWriter Archive(/* out */ Ups);
+			SaveArchive<true>(Archive, Instances);
 		}
 
-		if (DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ DiffCtx))
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from UPS archive...");
 		{
-			GUpsDiff.Last = &Instance;
-			PrintDiff(/* out */ UpsDiffs, GUE.Names, DiffCtx.Out);
-			
-			DiffCtx.Out.Reset();
-			UpsDiffs.Append(" in ");
-			UpsDiffs.Append(Instance.Orig->GetFullName());
-			UpsDiffs.Append("\n");	
-			UpsDiffIdxs.Add(&Instance - &Instances[0]);
+			FPropertyReader Archive(Ups);
+			LoadArchive<true>(Archive, Instances);
 		}
+
+		// Diff original vs UPS
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via UPS...");
+		FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
+		TUtf8StringBuilder<256> UpsDiffs;
+		TArray<int32> UpsDiffIdxs;
+		for (FInstance& Instance : Instances)
+		{
+			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
+			{
+				continue;
+			}
+
+			if (DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ DiffCtx))
+			{
+				GUpsDiff.Last = &Instance;
+				PrintDiff(/* out */ UpsDiffs, GUE.Names, DiffCtx.Out);
+				
+				DiffCtx.Out.Reset();
+				UpsDiffs.Append(" in ");
+				UpsDiffs.Append(Instance.Orig->GetFullName());
+				UpsDiffs.Append("\n");	
+				UpsDiffIdxs.Add(&Instance - &Instances[0]);
+			}
+		}
+		GUpsDiff.Str = UpsDiffs.GetData();
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using UPS", UpsDiffIdxs.Num(), Instances.Num(), Ups.Data.NumBytes() / 1024);
 	}
-	GUpsDiff.Str = UpsDiffs.GetData();
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using UPS", UpsDiffIdxs.Num(), Instances.Num(), Ups.Data.NumBytes() / 1024);
 
 	return NumPpDiffs;
 }
 
-static int32 TestBindings()
+static int32 TestBindings(ERoundtrip Options)
 {
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
 	TScopedStructBinding<FGuid, FDefaultRuntime> Guid;
@@ -4115,7 +4370,7 @@ static int32 TestBindings()
 
 	InitBatchedProperties();
 	BindInitialTypes();
-	return Roundtrip();
+	return Roundtrip(Options);
 }
 
 } // namespace PlainProps::UE
@@ -4169,7 +4424,22 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	FlushAsyncLoading();
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Starting test...");
-	return PlainProps::UE::TestBindings();
+
+	using namespace PlainProps::UE;
+	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS | ERoundtrip::TextMemory;
+	if (Params.Find("-pp") != INDEX_NONE)
+	{
+		Options = ERoundtrip::PP | ERoundtrip::TextMemory;
+	}
+	else if (Params.Find("-text") != INDEX_NONE)
+	{
+		Options = ERoundtrip::TextMemory | ERoundtrip::TextStable;
+	}
+	else if (Params.Find("-notext") != INDEX_NONE)
+	{
+		EnumRemoveFlags(Options, ERoundtrip::TextMemory | ERoundtrip::TextStable);
+	}
+	return TestBindings(Options);
 }
 
 // Stopgap debugger callable functions til natvis is added 

@@ -298,6 +298,7 @@ class FRangeView
 public:
 	uint64							Num() const				{ return NumItems;}
 	bool							IsEmpty() const			{ return NumItems == 0; }
+	FMemberType						GetItemType() const		{ return Schema.ItemType; }
 	bool							IsLeafRange() const		{ return Schema.ItemType.GetKind() == EMemberKind::Leaf; }
 	bool							IsStructRange() const	{ return Schema.ItemType.GetKind() == EMemberKind::Struct; }
 	bool							IsNestedRange() const	{ return Schema.ItemType.GetKind() == EMemberKind::Range; }
@@ -341,6 +342,13 @@ public:
 			Mask = 1;
 		}
 		return *this;
+	}
+
+	FBoolRangeIterator operator++(int)
+	{
+		FBoolRangeIterator Tmp(*this);
+		operator++();
+		return Tmp;
 	}
 
 	bool operator!=(FBoolRangeIterator Rhs)

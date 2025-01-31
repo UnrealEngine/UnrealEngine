@@ -3,11 +3,15 @@
 #pragma once
 
 #include "PlainPropsTypes.h"
+#include "Containers/ContainersFwd.h"
 #include "Memory/MemoryFwd.h"
 
 namespace PlainProps
 {
 
-bool DiffSchemas(FMemoryView A, FMemoryView B);
+class FReadBatchId;
+struct FStructView;
+
+[[nodiscard]] FReadBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView);
 
 } // namespace PlainProps

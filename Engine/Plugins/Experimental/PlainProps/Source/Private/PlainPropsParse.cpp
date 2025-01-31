@@ -10,8 +10,8 @@
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalParse.h"
+#include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalText.h"
-#include "PlainPropsPrint.h"
 #include "PlainPropsWrite.h"
 #include <charconv>
 
@@ -25,14 +25,9 @@ void AppendString(FUtf8StringBuilderBase& Out, const FUtf8StringView& Str)
 	Out.Append(Str);
 }
 
-auto Print(FUtf8StringView View)
+TStringBuilderWithBuffer<TCHAR, 128> Print(FToken Token)
 {
-	return WriteToString<64>(FStringView(StringCast<TCHAR>(View.GetData(), View.Len())));
-}
-
-auto Print(FToken Token)
-{
-	return WriteToString<64>(FStringView(StringCast<TCHAR>(Token.Str, Token.Len)));
+	return WriteToString<128>(FStringView(StringCast<TCHAR>(Token.Str, Token.Len)));
 }
 
 inline const FParsedStructSchema& ResolveStructSchema(const FParsedSchemas& Schemas, FStructId Id)
@@ -172,16 +167,94 @@ TOptional<bool> Parse(FUtf8StringView String)
 	return NullOpt;
 }
 
+static inline TOptional<uint32> ParseCodepoint4(FUtf8StringView HexString)
+{
+	check(HexString.Len() == 4);
+	uint32 Codepoint = 0;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		Codepoint <<= 4;
+		UTF8CHAR C = HexString[I];
+		if (C >= '0' && C <= '9')
+		{
+			Codepoint += C - '0';
+		}
+		else if (C >= 'a' && C <= 'f')
+		{
+			Codepoint += C + 10 - 'a';
+		}
+		else if (C >= 'A' && C <= 'F')
+		{
+			Codepoint += C + 10 - 'A';
+		}
+		else
+		{
+			return NullOpt;
+		}
+	}
+	return Codepoint;
+}
+
+// Matches PlainPropsPrint EscapeChar()
+// The quotation mark (U+0022), backslash (U+005C),
+// and control characters U+0000 to U+001F are escaped (JSON Standard ECMA-404).
+// PP-TEXT: Missing support for Json two-character escape sequences \uxxxx\uxxxx
+// PP-TEXT: Missing support for Yaml escaping
+static inline TOptional<uint32> GrabEscapedCodepoint(FUtf8StringView& String)
+{
+	if (String.Len() < 2)
+	{
+		return NullOpt;
+	}
+	const UTF8CHAR* C = String.GetData();
+	if (*C++ != '\\')
+	{
+		return NullOpt;
+	}
+	int32 Len = 2;
+	TOptional<uint32> Codepoint;
+	switch (*C)
+	{
+		case '"':	Codepoint = *C;		break;
+		case '\\':	Codepoint = *C;		break;
+		case 'b':	Codepoint = '\b';	break;
+		case 'f':	Codepoint = '\f';	break;
+		case 'n':	Codepoint = '\n';	break;
+		case 'r':	Codepoint = '\r';	break;
+		case 't':	Codepoint = '\t';	break;
+		case 'u':
+			if (String.Len() >= 6)
+			{
+				if ((Codepoint = ParseCodepoint4(String.Mid(2, 4))))
+				{
+					Len = 6;
+					break;
+				}
+			}
+		default:
+			checkf(false, TEXT("Invalid escape sequence '%s'"), *Print(String));
+			break;
+	}
+	if (Codepoint)
+	{
+		String.RightChopInline(Len);
+	}
+	return Codepoint;
+}
+
 template<>
 TOptional<char8_t> Parse(FUtf8StringView String)
 {
-	if (String.Len() == 0)
-	{
-		return 0;
-	}
 	if (String.Len() == 1 && String[0] <= 127)
 	{
 		return static_cast<char8_t>(String[0]);
+	}
+	if (TOptional<uint32> Codepoint = GrabEscapedCodepoint(String))
+	{
+		if (Codepoint.GetValue() <= 127)
+		{
+			return static_cast<char8_t>(Codepoint.GetValue());
+		}
 	}
 	return NullOpt;
 }
@@ -189,13 +262,16 @@ TOptional<char8_t> Parse(FUtf8StringView String)
 template<>
 TOptional<char16_t> Parse(FUtf8StringView String)
 {
-	if (String.Len() == 0)
-	{
-		return 0;
-	}
 	if (String.Len() == 1 && String[0] <= 127)
 	{
 		return static_cast<char16_t>(String[0]);
+	}
+	if (TOptional<uint32> Codepoint = GrabEscapedCodepoint(String))
+	{
+		if (Codepoint.GetValue() <= 0xFFFF)
+		{
+			return static_cast<char16_t>(Codepoint.GetValue());
+		}
 	}
 	UTF16CHAR Dest;
 	if (UTF16CHAR* DestEnd = FPlatformString::Convert(&Dest, 1, String.GetData(), String.Len()))
@@ -209,13 +285,16 @@ TOptional<char16_t> Parse(FUtf8StringView String)
 template<>
 TOptional<char32_t> Parse(FUtf8StringView String)
 {
-	if (String.Len() == 0)
-	{
-		return 0;
-	}
 	if (String.Len() == 1 && String[0] <= 127)
 	{
 		return static_cast<char32_t>(String[0]);
+	}
+	if (TOptional<uint32> Codepoint = GrabEscapedCodepoint(String))
+	{
+		if (Codepoint.GetValue() <= 0xFFFF)
+		{
+			return static_cast<char32_t>(Codepoint.GetValue());
+		}
 	}
 	// PP-TEXT: FPlatformString::Convert missing for UTF32CHAR in Parse()
 	checkf(false, TEXT("Missing conversion from UTF8CHAR to UTF32CHAR"));
@@ -226,7 +305,9 @@ TOptional<char32_t> Parse(FUtf8StringView String)
 
 constexpr FAsciiSet LinebreakSet("\r\n");
 constexpr FAsciiSet WhitespaceSet(" ");
-constexpr FAsciiSet TokenSet("'");
+constexpr FAsciiSet SingleQuoteSet("\'");
+constexpr FAsciiSet DoubleQuoteSet("\"");
+constexpr FAsciiSet BackslashSet("\\");
 constexpr FAsciiSet ScopeSet(".");
 constexpr FAsciiSet OpenRangeSet("(");
 constexpr FAsciiSet CloseRangeSet(")");
@@ -237,7 +318,6 @@ constexpr FAsciiSet NextParameterSet(",");
 constexpr FAsciiSet ParameterSet(OpenParameterSet | CloseParameterSet | NextParameterSet);
 
 constexpr bool PeekIsColon(FUtf8StringView View)			{ return *View.GetData() == ':'; }
-constexpr bool PeekIsToken(FUtf8StringView View)			{ return *View.GetData() == '\''; }
 constexpr bool IsRangeTokenLine(FUtf8StringView View)		{ return *View.GetData() == '-'; }
 constexpr bool IsEmptyOrCommentLine(FUtf8StringView View)	{ return View.IsEmpty() || *View.GetData() == '#'; }
 
@@ -652,26 +732,59 @@ TOptional<FToken> FYamlTokenizer::GrabBeginDocument()
 	}
 	check(ScopeStack.IsEmpty());
 	ScopeStack.Emplace(EScope::Document);
-	return FToken{ EToken::BeginDocument, /*Depth*/ 0, View};
+	return FToken{ EToken::BeginDocument, /*Depth*/ 0, View };
 }
 
 static FUtf8StringView GrabTokenFromLine(FLineInfo& Line)
 {
-	if (PeekIsToken(Line.View))
+	if (SingleQuoteSet.Contains(*Line.View.GetData()))
 	{
-		check(TokenSet.Contains(*Line.View.GetData()));
 		Line.View.RightChopInline(1);
 
-		const FUtf8StringView Token = FAsciiSet::FindPrefixWithout(Line.View, TokenSet);
+		const FUtf8StringView Token = FAsciiSet::FindPrefixWithout(Line.View, SingleQuoteSet);
 		Line.View.RightChopInline(Token.Len());
 
-		check(TokenSet.Contains(*Line.View.GetData()));
+		check(SingleQuoteSet.Contains(*Line.View.GetData()));
 		Line.View.RightChopInline(1);
 
 		const FUtf8StringView Skip = FAsciiSet::FindPrefixWith(Line.View, WhitespaceSet);
 		Line.View.RightChopInline(Skip.Len());
 
 		return Token;
+	}
+	else if (DoubleQuoteSet.Contains(*Line.View.GetData()))
+	{
+		Line.View.RightChopInline(1);
+		int32 Len = 0;
+		const UTF8CHAR* Start = Line.View.GetData();
+
+		FUtf8StringView Part = FAsciiSet::FindPrefixWithout(Line.View, DoubleQuoteSet);
+		Line.View.RightChopInline(Part.Len());
+		Len += Part.Len();
+
+		// if the double quote " was preceeded by an uneven number of back slashes,
+		// then it was escaped and should be consumed as being part of the string
+		FUtf8StringView PartEscapeSuffix = FAsciiSet::FindSuffixWith(Part, BackslashSet);
+		while ((PartEscapeSuffix.Len() % 2))
+		{
+			check(DoubleQuoteSet.Contains(*Line.View.GetData()));
+			Line.View.RightChopInline(1);
+			Len += 1;
+
+			Part = FAsciiSet::FindPrefixWithout(Line.View, DoubleQuoteSet);
+			Line.View.RightChopInline(Part.Len());
+			Len += Part.Len();
+
+			PartEscapeSuffix = FAsciiSet::FindSuffixWith(Part, BackslashSet);
+		}
+
+		check(DoubleQuoteSet.Contains(*Line.View.GetData()));
+		Line.View.RightChopInline(1);
+
+		const FUtf8StringView Skip = FAsciiSet::FindPrefixWith(Line.View, WhitespaceSet);
+		Line.View.RightChopInline(Skip.Len());
+
+		return FUtf8StringView(Start, Len);
 	}
 	return {};
 }
@@ -831,7 +944,10 @@ void FYamlTokenizer::AdvanceReadLines()
 void FYamlTokenizer::SetLastError(FUtf8StringView Message)
 {
 	LastError.Reset();
-	LastError.Appendf("'%s' in line %u: '%s'", *Print(Message), ReadLine.LineNumber, *Print(ReadLine.FullView));
+	if (Message.Len())
+	{
+		LastError.Appendf("'%s' in line %u: '%s'", *Print(Message), ReadLine.LineNumber, *Print(ReadLine.FullView));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1411,7 +1527,13 @@ bool FMemberParser::ParseRange()
 bool FMemberParser::AdvanceToNextMember()
 {
 	const FUtf8StringView MemberName = MemberTokens.Peek()->Value();
-	const FMemberId MemberId = Names.NameMember(MemberName);
+	const FOptionalMemberId MemberId = Names.GetMemberId(MemberName);
+
+	if (!MemberId)
+	{
+		checkf(false, TEXT("Member name '%s' not found in any schema"), *Print(MemberName));
+		return false;
+	}
 
 	for (uint16 Idx = MemberIdx, N = MemberNames.Num(); Idx < N; ++Idx)
 	{
@@ -1432,7 +1554,7 @@ bool FMemberParser::AdvanceToNextMember()
 	}
 #endif
 
-	checkf(false, TEXT("Member '%s' not found"), *Print(MemberName));
+	checkf(false, TEXT("Member '%s' not found in struct schema"), *Print(MemberName));
 	return false;
 }
 
@@ -1606,6 +1728,7 @@ FTypedRange FMemberParser::ParseStructs(const FMemberSchema& RangeSchema, FScope
 	FTypedRange TypedRange { BuildRangeSchema };
 	if (int64 Num = Structs.Num())
 	{
+		check(Schema);
 		TypedRange.Values = FBuiltRange::Create(Scratch, Structs.Num(), sizeof(FBuiltStruct*));
 		FMemory::Memcpy(TypedRange.Values->Data, Structs.GetData(), Structs.NumBytes());
 	}		
@@ -1619,6 +1742,7 @@ FTypedRange FMemberParser::ParseRanges(const FMemberSchema& RangeSchema, FScoped
 	check(RangeSchema.NestedRangeTypes);
 
 	const ERangeSizeType NumType = RangeSchema.Type.AsRange().MaxSize;
+	const bool IsDynamic = RangeSchema.GetInnermostType() == DynamicStructType;
 	const FMemberSchema InnerRangeSchema
 	{
 		.Type = RangeSchema.NestedRangeTypes[0],
@@ -1628,11 +1752,20 @@ FTypedRange FMemberParser::ParseRanges(const FMemberSchema& RangeSchema, FScoped
 		.NestedRangeTypes = RangeSchema.NumInnerRanges > 2 ? RangeSchema.NestedRangeTypes + 1 : nullptr,
 	};
 
+	FMemberSchema BuiltInnerRangeSchema = InnerRangeSchema;
+
 	TArray64<FBuiltRange*> Ranges;
 	while (RangeTokens.HasMore())
 	{
 		FTypedRange TypedRange = ParseRangeInternal(InnerRangeSchema);
 		Ranges.Add(TypedRange.Values);
+		if (IsDynamic)
+		{
+			checkf(!BuiltInnerRangeSchema.InnerSchema ||
+				BuiltInnerRangeSchema.InnerSchema.Get() == TypedRange.Schema.InnerSchema,
+				TEXT("Heterogeneous struct ranges have not been implemented yet"));
+			BuiltInnerRangeSchema = TypedRange.Schema;
+		}
 	}
 
 	FBuiltRange* Out = nullptr;
@@ -1642,7 +1775,7 @@ FTypedRange FMemberParser::ParseRanges(const FMemberSchema& RangeSchema, FScoped
 		FMemory::Memcpy(Out->Data, Ranges.GetData(), Ranges.NumBytes());
 	}
 
-	return { MakeNestedRangeSchema(Scratch, NumType, InnerRangeSchema), Out };
+	return { MakeNestedRangeSchema(Scratch, NumType, BuiltInnerRangeSchema), Out };
 }
 
 static bool IsUnicodeString(const FMemberSchema& MemberSchema)
@@ -1693,27 +1826,57 @@ FBuiltStruct* FMemberParser::ParseMembersInternal(
 	return MemberParser.ParseMembers(Schema);
 }
 
+static FUtf8StringView ParseString(TArray<UTF8CHAR>& Out, FUtf8StringView String)
+{
+	FUtf8StringView Verbatim = FAsciiSet::FindPrefixWithout(String, BackslashSet);
+	if (Verbatim.Len() == String.Len())
+	{
+		return String;
+	}
+
+	Out.Reserve(String.Len());
+	while (!String.IsEmpty())
+	{
+		Out.Append(MakeArrayView(Verbatim.GetData(), Verbatim.Len()));
+		String.RightChopInline(Verbatim.Len());
+		while (TOptional<uint32> Codepoint = GrabEscapedCodepoint(String))
+		{
+			checkf(Codepoint.GetValue() <= 127, TEXT("Unexpected codepoint: %u"), Codepoint.GetValue());
+			Out.Add(static_cast<UTF8CHAR>(Codepoint.GetValue()));
+		}
+		Verbatim = FAsciiSet::FindPrefixWithout(String, BackslashSet);
+	}
+	return { Out.GetData(), Out.Num() };
+}
+
 FTypedRange FMemberParser::ParseUnicodeLeafValueAsRange(
 	ERangeSizeType NumType,
 	FUnpackedLeafType Leaf,
 	FUtf8StringView String)
 {
+	TArray<UTF8CHAR> Buffer;
+	FUtf8StringView Parsed = ParseString(Buffer, String);
 	if (Leaf.Width == ELeafWidth::B8)
 	{
-		const char8_t* Src = reinterpret_cast<const char8_t*>(String.GetData());
-		return BuildLeafRange(Scratch, NumType, MakeArrayView(Src, String.Len()));
+		const char8_t* Src = reinterpret_cast<const char8_t*>(Parsed.GetData());
+		return BuildLeafRange(Scratch, NumType, MakeArrayView(Src, Parsed.Len()));
 	}
 	else if (Leaf.Width == ELeafWidth::B16)
 	{
-		auto Utf16 = StringCast<UTF16CHAR>(String.GetData(), String.Len());
-		const char16_t* Src = reinterpret_cast<const char16_t*>(Utf16.Get());
-		return BuildLeafRange(Scratch, NumType, MakeArrayView(Src, Utf16.Length()));
+		const int32 DstLen = FPlatformString::ConvertedLength<UTF16CHAR>(Parsed.GetData(), Parsed.Len());
+		TArray<UTF16CHAR, TInlineAllocator<1024>> Buf;
+		Buf.Reserve(DstLen);
+		UTF16CHAR* Dst = Buf.GetData();
+		const UTF16CHAR* DstEnd = FPlatformString::Convert(Dst, DstLen, Parsed.GetData(), Parsed.Len());
+		check(DstEnd);
+		check(DstEnd - Dst == DstLen);
+		return BuildLeafRange(Scratch, NumType, MakeArrayView(reinterpret_cast<const char16_t*>(Dst), DstLen));
 	}
 	else // ELeafWidth::B32
 	{
 		check(Leaf.Width == ELeafWidth::B32);
 		// PP-TEXT: StringCast<UTF32CHAR>/ToUtf32() missing in ParseUnicodeLeafValueAsRange()
-		// auto Utf32 = StringCast<UTF32CHAR>(String.GetData(), String.Len());
+		// auto Utf32 = StringCast<UTF32CHAR>(Parsed.GetData(), Parsed.Len());
 		// const char32_t* Src = reinterpret_cast<const char32_t*>(Utf32.Get());
 		// return BuildLeafRange(Scratch, NumType, MakeArrayView(Src, Utf32.Length()));
 		checkf(false, TEXT("StringCast<UTF32CHAR>/ToUtf32() not implemented"));
@@ -1725,17 +1888,13 @@ FTypedRange FMemberParser::ParseUnicodeLeafValueAsRange(
 
 void FBatchParser::Parse(TArray64<uint8>& Out)
 {
+	Tokenize();
 	ParseAll();
 	Write(Out);
 }
 
-void FBatchParser::ParseAll()
+void FBatchParser::Tokenize()
 {
-	int64 EnumsIdx = -1;
-	int64 StructsIdx = -1;
-	int64 ObjectsIdx = -1;
-
-	TArray64<FToken> Tokens;
 	while (Tokenizer.HasMore())
 	{
 		TOptional<FToken> Token = Tokenizer.GrabToken();
@@ -1767,7 +1926,10 @@ void FBatchParser::ParseAll()
 	checkf(EnumsIdx >= 0, TEXT("No '%.*hs' section found"), GLiterals.Structs.Len(), GLiterals.Structs.GetData());
 	checkf(StructsIdx >= 0, TEXT("No '%.*hs' section found"), GLiterals.Enums.Len(), GLiterals.Enums.GetData());
 	checkf(ObjectsIdx >= 0, TEXT("No '%.*hs' section found"), GLiterals.Objects.Len(), GLiterals.Objects.GetData());
+}
 
+void FBatchParser::ParseAll()
+{
 	TConstArrayView64<FToken> TokensView(Tokens);
 	ParseEnumSchemas(TokensView.RightChop(EnumsIdx));
 	ParseStructSchemas(TokensView.RightChop(StructsIdx));
@@ -1776,10 +1938,10 @@ void FBatchParser::ParseAll()
 
 void FBatchParser::ParseStructSchemas(TConstArrayView64<FToken> TokensView)
 {
-	FTokenReader Tokens(TokensView);
-	verify(Tokens.GrabToken().Value() == GLiterals.Structs);
+	FTokenReader TokenIt(TokensView);
+	verify(TokenIt.GrabToken().Value() == GLiterals.Structs);
 
-	FStructSchemaParser Parser(Tokens, Names, Types, Schemas);
+	FStructSchemaParser Parser(TokenIt, Names, Types, Schemas);
 	while (Parser.HasMore())
 	{
 		FParsedStructSchema ParsedStructSchema;
@@ -1793,10 +1955,10 @@ void FBatchParser::ParseStructSchemas(TConstArrayView64<FToken> TokensView)
 
 void FBatchParser::ParseEnumSchemas(TConstArrayView64<FToken> TokensView)
 {
-	FTokenReader Tokens(TokensView);
-	verify(Tokens.GrabToken().Value() == GLiterals.Enums);
+	FTokenReader TokenIt(TokensView);
+	verify(TokenIt.GrabToken().Value() == GLiterals.Enums);
 
-	FEnumSchemaParser Parser(Tokens, Names, Types);
+	FEnumSchemaParser Parser(TokenIt, Names, Types);
 	while (Parser.HasMore())
 	{
 		FParsedEnumSchema ParsedEnumSchema;
@@ -1810,10 +1972,10 @@ void FBatchParser::ParseEnumSchemas(TConstArrayView64<FToken> TokensView)
 
 void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 {
-	FTokenReader Tokens(TokensView);
-	verify(Tokens.GrabToken().Value() == GLiterals.Objects);
+	FTokenReader TokenIt(TokensView);
+	verify(TokenIt.GrabToken().Value() == GLiterals.Objects);
 
-	FScopedTokenReader ScopedReader(Tokens);
+	FScopedTokenReader ScopedReader(TokenIt);
 	while (ScopedReader.HasMore())
 	{
 		FToken Token;
@@ -1836,14 +1998,14 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 		const FParsedStructSchema& ParsedSchema = ResolveStructSchema(Schemas, StructId.Get());
 
 		{
-			FScopedTokenReader MemberTokens(Tokens, Token);
+			FScopedTokenReader MemberTokens(TokenIt, Token);
 			FMemberParser MemberParser(Scratch, ParsedSchema, MemberTokens, Names, Types, Schemas);
 			FBuiltStruct* BuiltStruct = MemberParser.ParseMembers(StructId.Get());
 			check(!MemberTokens.HasMore());
 			Objects.Emplace(StructId.Get(), BuiltStruct);
 		}
 
-		Token = Tokens.GrabToken(EToken::EndStruct);
+		Token = TokenIt.GrabToken(EToken::EndStruct);
 	}
 }
 
@@ -1868,7 +2030,25 @@ void FBatchParser::Write(TArray64<uint8>& Out)
 	FBuiltSchemas BuiltSchemas = SchemaBuilders.Build(); 
 
 	FWriter Writer(Names, Bindings, BuiltSchemas, ESchemaFormat::StableNames);
-	Writer.WriteSchemas(Out);
+	TArray64<uint8> Tmp;
+
+	// Write schemas
+	Writer.WriteSchemas(Tmp);
+	WriteInt(Out, IntCastChecked<uint32>(Tmp.Num()));
+	WriteArray(Out, Tmp);
+	Tmp.Reset();
+
+	// Write objects
+	for (const TPair<FStructId, FBuiltStruct*>& Object : Objects)
+	{
+		WriteInt(Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
+		Writer.WriteMembers(Tmp, Object.Key, *Object.Value);
+		WriteSkippableSlice(Out, Tmp);
+		Tmp.Reset();
+	}
+
+	// Write object terminator
+	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 }
 
 ///////////////////////////////////////////////////////////////////////////////

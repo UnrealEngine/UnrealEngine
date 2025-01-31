@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Containers/StringConv.h"
 #include "Misc/StringBuilder.h"
 #include "PlainPropsPrint.h"
 #include "Templates/UniquePtr.h"
@@ -14,6 +15,11 @@ class FYamlBuilder;
 struct FSchemaBatch;
 struct FEnumSchema;
 struct FStructSchema;
+
+inline TStringBuilderWithBuffer<TCHAR, 128> Print(FUtf8StringView View)
+{
+	return WriteToString<128>(FStringView(StringCast<TCHAR>(View.GetData(), View.Len())));
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 

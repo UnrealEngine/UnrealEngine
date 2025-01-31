@@ -14,6 +14,29 @@ inline const uint8* At(const void* Ptr, SIZE_T Offset)
 	return static_cast<const uint8*>(Ptr) + Offset;
 }
 
+//  Works with FBoolRangeView, which lack GetData(), TRangeView, TArrayView, std::initializer_list and T[]
+template<class RangeTypeA, class RangeTypeB>
+bool DiffItems(RangeTypeA&& A, RangeTypeB&& B, uint64& OutIdx)
+{
+	uint64 NumA = IntCastChecked<uint64>(GetNum(A));
+	uint64 NumB = IntCastChecked<uint64>(GetNum(B));
+	OutIdx = 0;
+	auto BIt = std::begin(B);
+	for (auto bA : A)
+	{
+		if (OutIdx >= NumB)
+		{
+			break;
+		}
+		if (bA != *BIt++)
+		{
+			return true;
+		}
+		++OutIdx;
+	}
+	return NumA != NumB;
+}
+
 inline int64 DiffLeaf(const uint8* A, const uint8* B, FUnpackedLeafBindType Leaf)
 {
 	bool bBitfield = Leaf.Type == ELeafBindType::BitfieldBool;
