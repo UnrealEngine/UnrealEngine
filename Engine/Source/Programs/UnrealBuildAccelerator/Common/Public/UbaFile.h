@@ -137,4 +137,13 @@ namespace uba
 				return false;
 		return true;
 	}
+
+	struct VolumeCache
+	{
+		bool Init(Logger& logger);
+		u32 GetSerialIndex(u32 volumeSerial);
+		void Write(BinaryWriter& writer);
+		void Read(BinaryReader& reader);
+		Vector<u32> volumeSerials;
+	};
 }

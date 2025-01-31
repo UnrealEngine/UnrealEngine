@@ -68,6 +68,7 @@ namespace uba
 		UBA_TEST(TestCustomService) \
 		UBA_TEST(TestStdOutLocal) \
 		UBA_TEST(TestStdOutViaCmd) \
+		UBA_TEST(TestVolumeCache) \
 
 
 #define UBA_LINUX_TESTS \

@@ -921,4 +921,57 @@ namespace uba
 			out.Append(isWindowsArm ? TC("arm64") : TC("x64")).Append(PathSeparator);
 		return true;
 	};
+
+	bool VolumeCache::Init(Logger& logger)
+	{
+		#if PLATFORM_WINDOWS
+		tchar rootPathName[MAX_PATH] = {0};
+		HANDLE hFind = FindFirstVolumeW(rootPathName, ARRAYSIZE(rootPathName));
+
+		if (hFind == INVALID_HANDLE_VALUE)
+			return logger.Error(TC("FindFirstVolume failed (%s)"), LastErrorToText().data);
+
+		do
+		{
+			DWORD serialNumber = 0;
+			if (GetVolumeInformationW(rootPathName, nullptr, 0, &serialNumber, nullptr, nullptr, nullptr, 0))
+				volumeSerials.push_back(serialNumber);
+		}
+		while (FindNextVolumeW(hFind, rootPathName, ARRAYSIZE(rootPathName)));
+
+		FindVolumeClose(hFind);
+
+		volumeSerials.push_back(0);
+		#endif
+		return true;
+	}
+
+	u32 VolumeCache::GetSerialIndex(u32 volumeSerial)
+	{
+		#if PLATFORM_WINDOWS
+		u32 index = 1;
+		for (auto s : volumeSerials)
+		{
+			if (s == volumeSerial)
+				return index;
+			++index;
+		}
+		#endif
+		return volumeSerial;
+	}
+
+	void VolumeCache::Write(BinaryWriter& writer)
+	{
+		writer.WriteU16(u16(volumeSerials.size()));
+		for (u32 serial : volumeSerials)
+			writer.WriteU32(serial);
+	}
+
+	void VolumeCache::Read(BinaryReader& reader)
+	{
+		u32 count = reader.ReadU16();
+		volumeSerials.resize(count);
+		for (u32 i=0; i!=count;++i)
+			volumeSerials[i] = reader.ReadU32();
+	}
 }

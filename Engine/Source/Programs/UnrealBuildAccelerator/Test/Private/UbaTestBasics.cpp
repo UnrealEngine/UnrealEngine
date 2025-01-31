@@ -510,4 +510,14 @@ namespace uba
 #endif
 		return true;
 	}
+
+	bool TestVolumeCache(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		VolumeCache cache;
+		if (!cache.Init(logger))
+			return false;
+		return true;
+	}
+
+
 }
