@@ -616,8 +616,19 @@ struct FStateTreeTest_PropertyStructB
 {
 	GENERATED_BODY()
 
+	FStateTreeTest_PropertyStructB()
+	{
+		NumConstructed++;
+	}
+	~FStateTreeTest_PropertyStructB()
+	{
+		NumConstructed--;
+	}
+
 	UPROPERTY(EditAnywhere, Category = "")
 	int32 B = 0;
+
+	static inline int32 NumConstructed = 0;
 };
 
 USTRUCT()
@@ -706,6 +717,12 @@ struct FStateTreeTest_PropertyCopy
 
 	UPROPERTY(EditAnywhere, Category = "")
 	TArray<FStateTreeTest_PropertyStruct> Array;
+
+	UPROPERTY(EditAnywhere, Category = "", EditFixedSize)
+	TArray<FStateTreeTest_PropertyStruct> FixedArray;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	FStateTreeTest_PropertyStruct CArray[3];
 };
 
 USTRUCT()

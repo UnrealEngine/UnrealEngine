@@ -914,7 +914,7 @@ bool FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyIn
 		static_cast<const FBoolProperty*>(Copy.TargetLeafProperty)->SetPropertyValue(TargetAddress, static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress));
 		break;
 	case EPropertyCopyType::CopyStruct:
-		// If SourceProperty == nullptr (pointing to the struct source directly), the GetAddress() did the right thing and is pointing the the beginning of the struct. 
+		// If SourceProperty == nullptr (pointing to the struct source directly), the GetAddress() did the right thing and is pointing to the beginning of the struct. 
 		static_cast<const FStructProperty*>(Copy.TargetLeafProperty)->Struct->CopyScriptStruct(TargetAddress, SourceAddress);
 		break;
 	case EPropertyCopyType::CopyObject:
@@ -1089,7 +1089,7 @@ void FPropertyBindingBindingCollection::PerformResetObjects(const FPropertyBindi
 	switch (Copy.Type)
 	{
 	case EPropertyCopyType::CopyComplex:
-		Copy.TargetLeafProperty->InitializeValue(TargetAddress);
+		Copy.TargetLeafProperty->ClearValue(TargetAddress);
 		break;
 	case EPropertyCopyType::CopyStruct:
 		static_cast<const FStructProperty*>(Copy.TargetLeafProperty)->Struct->ClearScriptStruct(TargetAddress);
@@ -1110,7 +1110,7 @@ void FPropertyBindingBindingCollection::PerformResetObjects(const FPropertyBindi
 		FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
 		for (int32 ElementIndex = 0; ElementIndex < TargetArrayHelper.Num(); ++ElementIndex)
 		{
-			TargetArrayProperty->Inner->InitializeValue(TargetArrayHelper.GetRawPtr(ElementIndex));
+			TargetArrayProperty->Inner->ClearValue(TargetArrayHelper.GetRawPtr(ElementIndex));
 		}
 		break;
 	}
@@ -1137,7 +1137,7 @@ bool FPropertyBindingBindingCollection::ResetObjects(const FPropertyBindingIndex
 
 	check(TargetStructView.IsValid());
 	check(TargetStructView.GetStruct() == Batch.TargetStruct.Get().Struct);
-	
+
 	for (int32 i = Batch.BindingsBegin.Get(); i != Batch.BindingsEnd.Get(); i++)
 	{
 		const FPropertyBindingCopyInfo& Copy = PropertyCopies[i];
@@ -1146,10 +1146,13 @@ bool FPropertyBindingBindingCollection::ResetObjects(const FPropertyBindingIndex
 		{
 			continue;
 		}
-		
-		uint8* TargetAddress = GetAddress(TargetStructView, Copy.TargetIndirection, Copy.TargetLeafProperty);
-		check(TargetAddress != nullptr);
-		PerformResetObjects(Copy, TargetAddress);
+
+		// Validate target address since resetting a previous bindings might invalidate some subsequent bindings
+		// targeting inner values (e.g., array got reset and bindings to item no longer need to be reset)
+		if (uint8* TargetAddress = GetAddress(TargetStructView, Copy.TargetIndirection, Copy.TargetLeafProperty))
+		{
+			PerformResetObjects(Copy, TargetAddress);
+		}
 	}
 
 	return true;
