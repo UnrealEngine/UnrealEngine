@@ -94,7 +94,7 @@ void FRigVMExtendedExecuteContext::Reset()
 	WorkMemoryStorage = FRigVMMemoryStorageStruct();
 	DebugMemoryStorage = FRigVMMemoryStorageStruct();
 
-	CurrentVMMemory = TArrayView<FRigVMMemoryStorageStruct*>();
+	CurrentVMMemory.Reset();
 	ExecutionReachedExit().Clear();
 
 	CachedMemoryHandles.Reset();

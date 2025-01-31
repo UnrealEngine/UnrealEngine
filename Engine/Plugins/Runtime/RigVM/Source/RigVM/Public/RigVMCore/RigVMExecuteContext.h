@@ -823,7 +823,7 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 	FName CurrentEntryName = NAME_None;
 	bool bCurrentlyRunningRootEntry = false;
 
-	TArrayView<FRigVMMemoryStorageStruct*> CurrentVMMemory;
+	TArray<FRigVMMemoryStorageStruct*> CurrentVMMemory;
 
 #if WITH_EDITORONLY_DATA
 	// changes to the layout of cached memory array should be reflected in GetContainerIndex()

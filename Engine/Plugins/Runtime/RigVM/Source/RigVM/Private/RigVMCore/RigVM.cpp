@@ -1696,7 +1696,7 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 #if WITH_EDITOR
 	if(bIsRootEntry)
 	{
-		Context.CurrentVMMemory = TArrayView<FRigVMMemoryStorageStruct*>();
+		Context.CurrentVMMemory.Reset();
 		
 		if (FRigVMDebugInfo* RigVMDebugInfo = Context.GetRigVMDebugInfo())
 		{
