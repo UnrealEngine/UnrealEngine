@@ -1207,10 +1207,10 @@ namespace mu
 		FMeshTask MeshProcessingTask = GenerateMeshConstantPipe.Launch( TEXT("MutableGenerateMeshConstant"),
 			[ReferenceMesh=Mesh,ResolveMesh,Result,ConstantOp, StaticOptions, InOptions, NodeCopy,
 			// This is read-only
-			CompilerOptions=this->CompilerOptions,
-			this,
+			//CompilerOptions=this->CompilerOptions,
+			this
 			// This is read-write so it is protected with a mutex.
-			&GenerateMeshConstantState = this->GenerateMeshConstantState
+			//&GenerateMeshConstantState = this->GenerateMeshConstantState
 			]() mutable
 			{
 				TSharedPtr<FMesh> Mesh = *ResolveMesh;
