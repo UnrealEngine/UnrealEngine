@@ -117,7 +117,7 @@ void SCompactStateTreeView::SetSelection(TConstArrayView<FGuid> Selection)
 	StateItemTree->ClearSelection();
 	StateItemTree->SetItemSelection(SelectedStates, true);
 
-	if (bShowLinkedStates)
+	if (bShowLinkedStates && StateTreeViewModel)
 	{
 		ResetLinkedStates();
 

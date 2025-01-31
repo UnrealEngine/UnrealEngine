@@ -29,6 +29,7 @@ public:
 		, _SelectionMode(ESelectionMode::Single)
 		, _SelectableStatesOnly(false)
 		, _SubtreesOnly(false)
+		, _ShowLinkedStates(false)
 	{}
 		/** Currently selected struct, initially highlighted. */
 		SLATE_ARGUMENT(const UStateTreeEditorData*, StateTreeEditorData)
