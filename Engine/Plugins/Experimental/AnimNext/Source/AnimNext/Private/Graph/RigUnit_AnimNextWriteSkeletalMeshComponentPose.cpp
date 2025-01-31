@@ -18,6 +18,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Write_Pose);
 
 	using namespace UE::AnimNext;
+	FTaskTagScope TaskTag(ETaskTag::EParallelGameThread);
 
 	USkeletalMeshComponent* OutputComponent = SkeletalMeshComponent;
 
