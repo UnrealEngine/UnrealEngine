@@ -12,7 +12,7 @@ class UTexture;
 class UTakeRecorderActorSource;
 
 /** A recording source that detects actors spawned close to the current camera, and captures them as spawnables */
-UCLASS(Category="Actors", meta = (TakeRecorderDisplayName = "Nearby Spawned Actors"))
+UCLASS(Category="Actors")
 class UTakeRecorderNearbySpawnedActorSource : public UTakeRecorderSource
 {
 public:
@@ -39,7 +39,7 @@ private:
 	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual FText GetDisplayTextImpl() const override;
 	virtual FText GetDescriptionTextImpl() const override;
-
+	virtual FText GetAddSourceDisplayTextImpl() const override;
 	// This source does not support subscenes (ie. "NearbySpawnedActors subscene"), but each of the spawned actors would be placed in subscenes if the option is enabled
 	virtual bool SupportsSubscenes() const override { return false; }
 

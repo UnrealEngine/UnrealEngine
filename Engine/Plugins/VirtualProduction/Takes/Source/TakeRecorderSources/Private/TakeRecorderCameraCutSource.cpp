@@ -171,4 +171,9 @@ FText UTakeRecorderCameraCutSource::GetDisplayTextImpl() const
 	return LOCTEXT("Label", "Camera Cuts");
 }
 
+FText UTakeRecorderCameraCutSource::GetAddSourceDisplayTextImpl() const
+{
+    return GetDisplayTextImpl();
+}
+
 #undef LOCTEXT_NAMESPACE // "UTakeRecorderCameraCutSource"

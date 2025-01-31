@@ -14,7 +14,7 @@ class UWorld;
 class UTakeRecorderActorSource;
 
 /** A recording source that detects camera switching and creates a camera cut track */
-UCLASS(Category="Other", meta = (TakeRecorderDisplayName = "Camera Cuts"))
+UCLASS(Category="Other")
 class UTakeRecorderCameraCutSource : public UTakeRecorderSource
 {
 public:
@@ -29,7 +29,7 @@ private:
 	virtual void TickRecording(const FQualifiedFrameTime& CurrentTime) override;
 	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual FText GetDisplayTextImpl() const override;
-
+	virtual FText GetAddSourceDisplayTextImpl() const override;		
 	// This source does not support subscenes
 	virtual bool SupportsSubscenes() const override { return false; }
 

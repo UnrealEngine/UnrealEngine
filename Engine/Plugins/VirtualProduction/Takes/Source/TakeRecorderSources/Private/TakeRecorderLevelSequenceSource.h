@@ -11,7 +11,7 @@ class ALevelSequenceActor;
 class ULevelSequence;
 
 /** Plays level sequence actors when recording starts */
-UCLASS(Category="Other", meta = (TakeRecorderDisplayName = "Level Sequence"))
+UCLASS(Category="Other")
 class UTakeRecorderLevelSequenceSource : public UTakeRecorderSource
 {
 public:
@@ -30,6 +30,7 @@ private:
 	virtual void StopRecording(class ULevelSequence* InSequence) override;
 	virtual FText GetDisplayTextImpl() const override;
 	virtual FText GetDescriptionTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;	
 
 	// This source does not support subscenes since it's a playback source instead of a recording
 	virtual bool SupportsSubscenes() const override { return false; }

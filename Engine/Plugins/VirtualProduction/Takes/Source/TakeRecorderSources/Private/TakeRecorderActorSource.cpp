@@ -1291,6 +1291,11 @@ FText UTakeRecorderActorSource::GetDisplayTextImpl() const
 	return LOCTEXT("ActorLabel", "Actor (None)");
 }
 
+FText UTakeRecorderActorSource::GetAddSourceDisplayTextImpl() const
+{
+    return LOCTEXT("TakeRecorderDisplayName", "Actor Any");
+}
+
 FText UTakeRecorderActorSource::GetCategoryTextImpl() const
 {
 	AActor* TargetActor = Target.Get();

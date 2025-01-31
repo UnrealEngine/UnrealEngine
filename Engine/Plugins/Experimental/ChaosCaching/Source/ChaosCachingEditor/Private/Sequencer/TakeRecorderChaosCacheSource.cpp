@@ -93,6 +93,11 @@ FText UTakeRecorderChaosCacheSource::GetDisplayTextImpl() const
 	return LOCTEXT("Display Text", "Chaos Cache");
 }
 
+FText UTakeRecorderChaosCacheSource::GetAddSourceDisplayTextImpl() const
+{
+    return LOCTEXT("TakeRecorderDisplayName", "Chaos Recorder");
+}
+
 void UTakeRecorderChaosCacheSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

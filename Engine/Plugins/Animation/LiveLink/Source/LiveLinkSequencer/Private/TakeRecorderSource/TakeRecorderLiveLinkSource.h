@@ -44,7 +44,7 @@ public:
 };
 
 /** A recording source that records LiveLink */
-UCLASS(Category="Live Link", config=EditorSettings, meta = (TakeRecorderDisplayName = "Live Link"))
+UCLASS(Category="Live Link", config=EditorSettings)
 class UTakeRecorderLiveLinkSource : public UTakeRecorderSource
 {
 
@@ -97,6 +97,7 @@ private:
 	virtual bool SupportsSubscenes() const override { return true; }
 	virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
 	virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;
 	// ~UTakeRecorderSource
 
 };

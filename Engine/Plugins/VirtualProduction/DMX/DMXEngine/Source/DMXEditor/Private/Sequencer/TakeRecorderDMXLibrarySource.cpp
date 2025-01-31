@@ -129,6 +129,11 @@ FText UTakeRecorderDMXLibrarySource::GetDisplayTextImpl() const
 	return LOCTEXT("Display Text", "Null DMX Library");
 }
 
+FText UTakeRecorderDMXLibrarySource::GetAddSourceDisplayTextImpl() const
+{
+    return LOCTEXT("TakeRecorderDisplayName", "DMX Library");
+}
+
 void UTakeRecorderDMXLibrarySource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

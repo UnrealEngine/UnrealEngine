@@ -186,6 +186,20 @@ public:
 	}
 
 	/**
+	 * Get the text to display on the add source menu for this source
+	 */
+	FText GetAddSourceDisplayText() const
+	{
+		FText Result = GetAddSourceDisplayTextImpl();
+		if (Result.IsEmpty())
+		{
+			ensureMsgf(false, TEXT("You must provide localized source name."));
+			return GetDisplayText();
+		}
+		return Result;
+	}
+	
+	/**
 	 * Get the icon to display on the Take Recorder source list for this source
 	 */
 	const FSlateBrush* GetDisplayIcon() const
@@ -213,4 +227,5 @@ private:
 	virtual FText GetCategoryTextImpl() const { return FText(); }
 	virtual FText GetDisplayTextImpl() const { return FText(); }
 	virtual FText GetDescriptionTextImpl() const { return FText(); }
+	virtual FText GetAddSourceDisplayTextImpl() const { return FText(); };
 };

@@ -16,7 +16,7 @@ class AChaosCacheManager;
 
 /** A recording source selector for the chaos integration into take recorder */
 
-UCLASS(Category = "Chaos", meta = (TakeRecorderDisplayName = "Chaos Recorder"))
+UCLASS(Category = "Chaos")
 class UTakeRecorderChaosCacheSource
 	: public UTakeRecorderSource
 {
@@ -48,6 +48,7 @@ private:
 	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual void AddContentsToFolder(UMovieSceneFolder* InFolder) override;
 	virtual FText GetDisplayTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;	
 	// ~End UTakeRecorderSource
 	
 	/** Chaos cache track recorder used by this source */

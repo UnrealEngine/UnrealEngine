@@ -124,6 +124,11 @@ FText UTakeRecorderLevelSequenceSource::GetDisplayTextImpl() const
 	return NSLOCTEXT("UTakeRecorderLevelSequenceSource", "LevelSequenceLabel", "Level Sequence (None)");
 }
 
+FText UTakeRecorderLevelSequenceSource::GetAddSourceDisplayTextImpl() const
+{
+    return NSLOCTEXT("UTakeRecorderLevelSequenceSource", "TakeRecorderDisplayName", "Level Sequence");
+}
+
 FText UTakeRecorderLevelSequenceSource::GetDescriptionTextImpl() const
 {
 	uint32 NumQueued = 0;

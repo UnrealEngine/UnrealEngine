@@ -117,6 +117,11 @@ FText UTakeRecorderWorldSource::GetDisplayTextImpl() const
 	return NSLOCTEXT("UTakeRecorderWorldSource", "Label", "World");
 }
 
+FText UTakeRecorderWorldSource::GetAddSourceDisplayTextImpl() const
+{
+    return NSLOCTEXT("UTakeRecorderWorldSource", "TakeRecorderDisplayName", "World Recorder");
+}
+
 bool UTakeRecorderWorldSource::CanAddSource(UTakeRecorderSources* InSources) const
 {
 	for (UTakeRecorderSource* Source : InSources->GetSources())

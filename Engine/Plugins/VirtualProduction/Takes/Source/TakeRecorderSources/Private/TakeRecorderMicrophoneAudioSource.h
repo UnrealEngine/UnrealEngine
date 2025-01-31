@@ -71,7 +71,7 @@ public:
 };
 
 /** A recording source that records microphone audio */
-UCLASS(Category="Audio", config=EditorSettings, meta = (TakeRecorderDisplayName = "Microphone Audio"))
+UCLASS(Category="Audio", config=EditorSettings)
 class TAKERECORDERSOURCES_API UTakeRecorderMicrophoneAudioSource : public UTakeRecorderMicrophoneAudioSourceSettings
 {
 public:
@@ -112,6 +112,8 @@ public:
 	virtual TArray<UTakeRecorderSource*> PostRecording(ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual void FinalizeRecording() override;
 	virtual FText GetDisplayTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;
+
 	virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 	// ~UTakeRecorderSource

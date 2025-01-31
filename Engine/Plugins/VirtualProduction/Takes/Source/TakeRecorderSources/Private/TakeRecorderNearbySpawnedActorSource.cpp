@@ -100,6 +100,11 @@ FText UTakeRecorderNearbySpawnedActorSource::GetDisplayTextImpl() const
 	}
 }
 
+FText UTakeRecorderNearbySpawnedActorSource::GetAddSourceDisplayTextImpl() const
+{
+    return LOCTEXT("TakeRecorderDisplayName", "Nearby Spawned Actors");
+}
+
 FText UTakeRecorderNearbySpawnedActorSource::GetDescriptionTextImpl() const
 {
 	FNumericUnit<float> Unit(Proximity, EUnit::Centimeters);

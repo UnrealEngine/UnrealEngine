@@ -90,6 +90,11 @@ FText UTakeRecorderPlayerSource::GetDisplayTextImpl() const
 	return NSLOCTEXT("UTakeRecorderPlayerSource", "Label", "Player");
 }
 
+FText UTakeRecorderPlayerSource::GetAddSourceDisplayTextImpl() const
+{
+	return GetDisplayTextImpl();
+}
+
 bool UTakeRecorderPlayerSource::CanAddSource(UTakeRecorderSources* InSources) const
 {
 	for (UTakeRecorderSource* Source : InSources->GetSources())

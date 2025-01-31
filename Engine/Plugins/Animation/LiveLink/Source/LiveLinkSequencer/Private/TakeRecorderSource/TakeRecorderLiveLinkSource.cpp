@@ -73,6 +73,11 @@ FText UTakeRecorderLiveLinkSource::GetDisplayTextImpl() const
 	return FText::FromName(SubjectName);
 }
 
+FText UTakeRecorderLiveLinkSource::GetAddSourceDisplayTextImpl() const
+{
+    return NSLOCTEXT("UTakeRecorderLiveLinkSource", "TakeRecorderDisplayName", "Live Link");
+}
+
 void UTakeRecorderLiveLinkSource::AddContentsToFolder(UMovieSceneFolder* InFolder)
 {
 	TrackRecorder->AddContentsToFolder(InFolder);

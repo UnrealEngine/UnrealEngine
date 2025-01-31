@@ -29,7 +29,7 @@ public:
 };
 
 /** A recording source that records level visibility state */
-UCLASS(Category="Other", config = EditorSettings, meta = (TakeRecorderDisplayName = "Level Visibility"))
+UCLASS(Category="Other", config = EditorSettings)
 class UTakeRecorderLevelVisibilitySource : public UTakeRecorderLevelVisibilitySourceSettings
 {
 public:
@@ -44,6 +44,7 @@ private:
 	virtual void TickRecording(const FQualifiedFrameTime& CurrentTime) override;
 	virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
 	virtual FText GetDisplayTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 
 private:

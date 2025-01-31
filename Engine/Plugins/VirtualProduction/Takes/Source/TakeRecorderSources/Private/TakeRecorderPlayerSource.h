@@ -10,7 +10,7 @@
 class UTakeRecorderActorSource;
 
 /** A recording source that records the current player */
-UCLASS(Category="Actors", meta = (TakeRecorderDisplayName = "Player"))
+UCLASS(Category="Actors")
 class UTakeRecorderPlayerSource : public UTakeRecorderSource
 {
 public:
@@ -24,6 +24,7 @@ private:
 	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
 	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual FText GetDisplayTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;				
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 
 	// This source does not support subscenes (ie. "Player subscene"), but the player would be placed in subscenes if the option is enabled

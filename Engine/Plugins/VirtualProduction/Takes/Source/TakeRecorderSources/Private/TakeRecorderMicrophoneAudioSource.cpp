@@ -500,6 +500,11 @@ FText UTakeRecorderMicrophoneAudioSource::GetDisplayTextImpl() const
 	return FText::FromString(ReplaceStringTokens(AudioSourceName.ToString()));
 }
 
+FText UTakeRecorderMicrophoneAudioSource::GetAddSourceDisplayTextImpl() const
+{
+    return NSLOCTEXT("UTakeRecorderMicrophoneAudioSource", "TakeRecorderDisplayName", "Microphone Audio");
+}
+
 bool UTakeRecorderMicrophoneAudioSource::CanAddSource(UTakeRecorderSources* InSources) const
 {
 	int32 MicrophoneSourceCount = 0;

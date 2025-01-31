@@ -34,7 +34,7 @@ public:
 
 
 /** A recording source that records world state */
-UCLASS(Category="Actors", meta = (TakeRecorderDisplayName = "World"))
+UCLASS(Category="Actors")
 class UTakeRecorderWorldSource : public UTakeRecorderWorldSourceSettings
 {
 public:
@@ -49,6 +49,7 @@ private:
 	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual bool SupportsTakeNumber() const override { return false; }
 	virtual FText GetDisplayTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;		
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 
 	// This source does not support subscenes (ie. "World Settings subscene"), but the world settings actor would be placed in subscenes if the option is enabled

@@ -146,10 +146,14 @@ void UTakeRecorderLevelVisibilitySource::AddContentsToFolder(UMovieSceneFolder* 
 	}
 }
 
-
 FText UTakeRecorderLevelVisibilitySource::GetDisplayTextImpl() const
 {
 	return NSLOCTEXT("UTakeRecorderLevelVisibilitySource", "Label", "Level Visibility");
+}
+
+FText UTakeRecorderLevelVisibilitySource::GetAddSourceDisplayTextImpl() const
+{
+	return NSLOCTEXT("UTakeRecorderLevelVisibilitySource", "TakeRecorderDisplayName", "Level Visibility");
 }
 
 bool UTakeRecorderLevelVisibilitySource::CanAddSource(UTakeRecorderSources* InSources) const

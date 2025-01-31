@@ -28,7 +28,7 @@ struct FAddAllPatchesButton
 };
 
 /** A recording source for DMX data related to a DMX Library */
-UCLASS(Category = "DMX", meta = (TakeRecorderDisplayName = "DMX Library"))
+UCLASS(Category = "DMX")
 class UTakeRecorderDMXLibrarySource
 	: public UTakeRecorderSource
 {
@@ -80,6 +80,7 @@ private:
 	virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, ULevelSequence* InRootSequence, const bool bCancelled) override;
 	virtual void AddContentsToFolder(UMovieSceneFolder* InFolder) override;
 	virtual FText GetDisplayTextImpl() const override;
+	virtual FText GetAddSourceDisplayTextImpl() const override;	
 	// ~End UTakeRecorderSource
 
 	// ~Begin UObject Interface
