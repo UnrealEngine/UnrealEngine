@@ -863,6 +863,9 @@ protected:
 		return InstanceDataStorage->GetExecutionState();
 	}
 
+	/** Updates the update phase of the statetree execution state. */
+	void SetUpdatePhaseInExecutionState(FStateTreeExecutionState& ExecutionState, EStateTreeUpdatePhase UpdatePhase) const;
+
 	/** @return String describing state status for logging and debug. */
 	FString GetStateStatusString(const FStateTreeExecutionState& ExecState) const;
 
