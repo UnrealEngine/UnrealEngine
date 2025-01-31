@@ -319,42 +319,14 @@ public:
 	}
 };
 
-static void FindValidBlendSpaceIntervals(const FPoseSearchDatabaseBlendSpace* DatabaseBlendSpace, const TArray<FBlendSampleData>& BlendSamples, const FFloatInterval& ExcludeFromDatabaseParameters, TArray<FFloatRange>& ValidRanges)
-{
-	check(DatabaseBlendSpace);
-
-	const float PlayLength = DatabaseBlendSpace->BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
-
-	const bool bIsLooping = DatabaseBlendSpace->IsLooping();
-
-	// scaling blend space SamplingRange from the space [0, 1] to [0, PlayLength] with PlayLength calculated from the BlendSamples
-	FFloatInterval ScaledSamplingRange = DatabaseBlendSpace->GetSamplingRange();
-	ScaledSamplingRange.Min *= PlayLength;
-	ScaledSamplingRange.Max *= PlayLength;
-
-	const FFloatInterval EffectiveSamplingInterval = FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange);
-	FFloatRange EffectiveSamplingRange = FFloatRange::Inclusive(EffectiveSamplingInterval.Min, EffectiveSamplingInterval.Max);
-	if (!bIsLooping)
-	{
-		const FFloatRange ExcludeFromDatabaseRange(ExcludeFromDatabaseParameters.Min, PlayLength + ExcludeFromDatabaseParameters.Max);
-		EffectiveSamplingRange = FFloatRange::Intersection(EffectiveSamplingRange, ExcludeFromDatabaseRange);
-	}
-
-	// start from a single interval defined by the database sequence sampling range
-	ValidRanges.Reset();
-	ValidRanges.Add(EffectiveSamplingRange);
-
-	// @todo: evaluate eventual UAnimNotifyState_PoseSearchExcludeFromDatabase(s) like in FindValidSequenceIntervals if necessary
-}
-
-static void FindValidSequenceIntervals(const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const FFloatInterval& ExcludeFromDatabaseParameters, TArray<FFloatRange>& ValidRanges)
+static void FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const FVector& BlendParameters, const FFloatInterval& ExcludeFromDatabaseParameters, TArray<FFloatRange>& ValidRanges)
 {
 	check(DatabaseAsset);
 
 	const bool bIsLooping = DatabaseAsset->IsLooping();
-	const float PlayLength = DatabaseAsset->GetPlayLength();
+	const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
 
-	const FFloatInterval EffectiveSamplingInterval = DatabaseAsset->GetEffectiveSamplingRange();
+	const FFloatInterval EffectiveSamplingInterval = DatabaseAsset->GetEffectiveSamplingRange(BlendParameters);
 	FFloatRange EffectiveSamplingRange = FFloatRange::Inclusive(EffectiveSamplingInterval.Min, EffectiveSamplingInterval.Max);
 	if (!bIsLooping)
 	{
@@ -408,7 +380,6 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 
 	SearchIndex.Assets.Reset();
 	TArray<FFloatRange> ValidRanges;
-	TArray<FBlendSampleData> BlendSamples;
 
 	bool bAnyErrors = false;
 
@@ -458,91 +429,42 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 			const bool bIsLooping = DatabaseAsset->IsLooping();
 			const bool bDisableReselection = DatabaseAsset->IsDisableReselection();
 
-			if (const FPoseSearchDatabaseBlendSpace* DatabaseBlendSpace = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseBlendSpace>(AnimationAssetIndex))
-			{
-				int32 HorizontalBlendNum, VerticalBlendNum;
-				DatabaseBlendSpace->GetBlendSpaceParameterSampleRanges(HorizontalBlendNum, VerticalBlendNum);
-
-				const bool bWrapInputOnHorizontalAxis = DatabaseBlendSpace->BlendSpace->GetBlendParameter(0).bWrapInput;
-				const bool bWrapInputOnVerticalAxis = DatabaseBlendSpace->BlendSpace->GetBlendParameter(1).bWrapInput;
-				for (int32 HorizontalIndex = 0; HorizontalIndex < HorizontalBlendNum; HorizontalIndex++)
+			DatabaseAsset->IterateOverSamplingParameter(
+				[DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, bIsLooping, bDisableReselection, AnimationAssetIndex, &TotalPoses, &SearchIndex]
+				(const FVector& BlendParameters)
 				{
-					for (int32 VerticalIndex = 0; VerticalIndex < VerticalBlendNum; VerticalIndex++)
+					FindValidRanges(DatabaseAsset, BlendParameters, ExcludeFromDatabaseParameters, ValidRanges);
+
+					for (const FFloatRange& Range : ValidRanges)
 					{
-						const FVector BlendParameters = DatabaseBlendSpace->BlendParameterForSampleRanges(HorizontalIndex, VerticalIndex);
-
-						int32 TriangulationIndex = 0;
-						DatabaseBlendSpace->BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
-
-						FindValidBlendSpaceIntervals(DatabaseBlendSpace, BlendSamples, ExcludeFromDatabaseParameters, ValidRanges);
-
-						for (const FFloatRange& Range : ValidRanges)
+						for (int32 PermutationIdx = 0; PermutationIdx < Schema->NumberOfPermutations; ++PermutationIdx)
 						{
-							for (int32 PermutationIdx = 0; PermutationIdx < Schema->NumberOfPermutations; ++PermutationIdx)
+							const FFloatInterval RangeInterval(Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
+
+							if (bAddUnmirrored)
 							{
-								const FFloatInterval RangeInterval(Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
-
-								if (bAddUnmirrored)
+								const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, false, bIsLooping,
+									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters);
+								if (PoseSearchIndexAsset.GetNumPoses() > 0)
 								{
-									const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, false, bIsLooping,
-										bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters);
-									if (PoseSearchIndexAsset.GetNumPoses() > 0)
-									{
-										SearchIndex.Assets.Add(PoseSearchIndexAsset);
-										TotalPoses += PoseSearchIndexAsset.GetNumPoses();
-									}
+									SearchIndex.Assets.Add(PoseSearchIndexAsset);
+									TotalPoses += PoseSearchIndexAsset.GetNumPoses();
 								}
+							}
 
-								if (bAddMirrored)
+							if (bAddMirrored)
+							{
+								const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, true, bIsLooping,
+									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters);
+								if (PoseSearchIndexAsset.GetNumPoses() > 0)
 								{
-									const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, true, bIsLooping,
-										bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters);
-									if (PoseSearchIndexAsset.GetNumPoses() > 0)
-									{
-										SearchIndex.Assets.Add(PoseSearchIndexAsset);
-										TotalPoses += PoseSearchIndexAsset.GetNumPoses();
-									}
+									SearchIndex.Assets.Add(PoseSearchIndexAsset);
+									TotalPoses += PoseSearchIndexAsset.GetNumPoses();
 								}
 							}
 						}
 					}
-				}
-			}
-			// support for FPoseSearchDatabaseSequence, FPoseSearchDatabaseAnimComposite, FPoseSearchDatabaseAnimMontage, FPoseSearchDatabaseMultiAnimAsset
-			else
-			{
-				FindValidSequenceIntervals(DatabaseAsset, ExcludeFromDatabaseParameters, ValidRanges);
-
-				for (const FFloatRange& Range : ValidRanges)
-				{
-					for (int32 PermutationIdx = 0; PermutationIdx < Schema->NumberOfPermutations; ++PermutationIdx)
-					{
-						const FFloatInterval RangeInterval(Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
-
-						if (bAddUnmirrored)
-						{
-							const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, false, bIsLooping,
-								bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx);
-							if (PoseSearchIndexAsset.GetNumPoses() > 0)
-							{
-								SearchIndex.Assets.Add(PoseSearchIndexAsset);
-								TotalPoses += PoseSearchIndexAsset.GetNumPoses();
-							}
-						}
-
-						if (bAddMirrored)
-						{
-							const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, true, bIsLooping,
-								bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx);
-							if (PoseSearchIndexAsset.GetNumPoses() > 0)
-							{
-								SearchIndex.Assets.Add(PoseSearchIndexAsset);
-								TotalPoses += PoseSearchIndexAsset.GetNumPoses();
-							}
-						}
-					}
-				}
-			}
+				});
 		}
 	}
 
@@ -986,49 +908,24 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 
 	for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < DatabaseToLookForAssets->GetNumAnimationAssets(); ++AnimationAssetIndex)
 	{
-		if (const FPoseSearchDatabaseBlendSpace* DatabaseBlendSpace = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseBlendSpace>(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
 		{
-			if (DatabaseBlendSpace->BlendSpace)
-			{
-				int32 HorizontalBlendNum, VerticalBlendNum;
-				DatabaseBlendSpace->GetBlendSpaceParameterSampleRanges(HorizontalBlendNum, VerticalBlendNum);
-
-				for (int32 HorizontalIndex = 0; HorizontalIndex < HorizontalBlendNum; HorizontalIndex++)
+			DatabaseAnimationAssetBase->IterateOverSamplingParameter([DatabaseAnimationAssetBase, &SamplerMap, &Samplers](const FVector& BlendParameters)
 				{
-					for (int32 VerticalIndex = 0; VerticalIndex < VerticalBlendNum; VerticalIndex++)
+					const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
+					for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 					{
-						const FVector BlendParameters = DatabaseBlendSpace->BlendParameterForSampleRanges(HorizontalIndex, VerticalIndex);
-
-						check(DatabaseBlendSpace->GetNumRoles() == 1);
-						const FTransform RootTransformOrigin = DatabaseBlendSpace->GetRootTransformOriginForRole(DatabaseBlendSpace->GetRole(0));
-						const FSamplerMapKey SamplerMapKey(DatabaseBlendSpace->BlendSpace, RootTransformOrigin, BlendParameters);
+						const FRole& Role = DatabaseAnimationAssetBase->GetRole(RoleIndex);
+						const UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
+						const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
+						const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin, BlendParameters);
 						if (!SamplerMap.Contains(SamplerMapKey))
 						{
 							SamplerMap.Add(SamplerMapKey, Samplers.Num());
-							Samplers.Emplace(DatabaseBlendSpace->BlendSpace, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+							Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
 						}
 					}
-				}
-			}
-		}
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
-		{
-			if (const UObject* AnimationAssetObject = DatabaseAnimationAssetBase->GetAnimationAsset())
-			{
-				const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
-				for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
-				{
-					const FRole& Role = DatabaseAnimationAssetBase->GetRole(RoleIndex);
-					const UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
-					const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
-					const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin);
-					if (!SamplerMap.Contains(SamplerMapKey))
-					{
-						SamplerMap.Add(SamplerMapKey, Samplers.Num());
-						Samplers.Emplace(AnimationAsset, RootTransformOrigin, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
-					}
-				}
-			}
+				});
 		}
 	}
 

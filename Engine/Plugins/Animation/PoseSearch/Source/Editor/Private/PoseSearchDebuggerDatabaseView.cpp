@@ -220,13 +220,14 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 
 		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 		{
-			const float PlayLength = DatabaseAsset->GetPlayLength();
+			const FVector BlendParameters = SearchIndexAsset->GetBlendParameters();
+			const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
 			UObject* AnimationAsset = DatabaseAsset->GetAnimationAsset();
 
 			Row->AssetName = DatabaseAsset->GetName();
 			Row->AssetPath = AnimationAsset ? AnimationAsset->GetPathName() : "";
 			Row->bLooping = DatabaseAsset->IsLooping();
-			Row->BlendParameters = SearchIndexAsset->GetBlendParameters();
+			Row->BlendParameters = BlendParameters;
 			Row->AnimFrame = DatabaseAsset->GetFrameAtTime(Time);
 			Row->AnimPercentage = FMath::IsNearlyZero(PlayLength) ? 0.f : Time / PlayLength;
 		}

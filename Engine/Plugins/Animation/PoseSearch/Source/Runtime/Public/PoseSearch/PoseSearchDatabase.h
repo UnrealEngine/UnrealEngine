@@ -59,7 +59,11 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseAnimationAssetBase() = default;
 	virtual UObject* GetAnimationAsset() const { return nullptr; }
-	virtual float GetPlayLength() const;
+	
+	UE_DEPRECATED(5.6, "Use other signatures")
+	virtual float GetPlayLength() const { return GetPlayLength(FVector::ZeroVector); }
+	virtual float GetPlayLength(const FVector& BlendParameters) const;
+
 	virtual int32 GetNumRoles() const { return 1; }
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const { return UE::PoseSearch::DefaultRole; }
 	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
@@ -70,6 +74,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -85,6 +90,9 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 
 	// [0, 0] represents the entire frame range of the original animation.
 	virtual FFloatInterval GetSamplingRange() const { return FFloatInterval(0.f, 0.f); }
+	virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
+	
+	UE_DEPRECATED(5.6, "Use other signatures")
 	FFloatInterval GetEffectiveSamplingRange() const;
 	static FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange);
 
@@ -219,8 +227,12 @@ struct POSESEARCH_API FPoseSearchDatabaseBlendSpace : public FPoseSearchDatabase
 	virtual bool IsLooping() const override;
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
+	virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
+	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 
+	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling paramters for the blend space")
 	void GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const;
+	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling paramters for the blend space")
 	FVector BlendParameterForSampleRanges(int32 HorizontalBlendIndex, int32 VerticalBlendIndex) const;
 #endif // WITH_EDITORONLY_DATA
 
@@ -348,6 +360,14 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 	TObjectPtr<UMultiAnimAsset> MultiAnimAsset;
 
 #if WITH_EDITORONLY_DATA
+	// Sets the number of horizontal samples in the blend spaces referenced by the UMultiAnimAsset to pull the animation data coverage from. The larger the samples the more the data, but also the more memory and performance it takes.
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", UIMin = "1", UIMax = "25", DisplayPriority = 6))
+	int32 NumberOfHorizontalSamples = 1;
+	
+	// Sets the number of vertical samples for the blend spaces referenced by the UMultiAnimAsset to pull the animation data coverage from. The larger the samples the more the data, but also the more memory and performance it takes.
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", UIMin = "1", UIMax = "25", DisplayPriority = 7))
+	int32 NumberOfVerticalSamples = 1;
+
 	// It allows users to set a time range to an individual UMultiAnimAsset in the database. 
 	// This is effectively trimming the beginning and end of the animation in the database (not in the original UMultiAnimAsset).
 	// If set to [0, 0] it will be the entire frame range of the original UMultiAnimAsset.
@@ -358,6 +378,7 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 	virtual bool IsLooping() const override;
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
+	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -365,8 +386,7 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 #endif // WITH_EDITOR
 
 	virtual UObject* GetAnimationAsset() const override;
-	virtual float GetPlayLength() const override;
-
+	virtual float GetPlayLength(const FVector& BlendParameters) const override;
 	virtual int32 GetNumRoles() const override;
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override;
 	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const override;
@@ -381,6 +401,8 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 		return static_cast<const FPoseSearchDatabaseAnimationAssetBase&>(A) == static_cast<const FPoseSearchDatabaseAnimationAssetBase&>(B)
 			&& A.MultiAnimAsset == B.MultiAnimAsset
 #if WITH_EDITORONLY_DATA
+			&& A.NumberOfHorizontalSamples == B.NumberOfHorizontalSamples
+			&& A.NumberOfVerticalSamples == B.NumberOfVerticalSamples
 			&& A.SamplingRange == B.SamplingRange
 #endif // WITH_EDITORONLY_DATA
 			;

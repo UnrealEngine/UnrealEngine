@@ -33,12 +33,24 @@ void UPoseSearchDatabaseReflectionBase::PostEditChangeProperty(FPropertyChangedE
 	{
 		const bool bShouldRefreshView = (PropertyChangedEvent.Property == nullptr) || !PropertyChangedEvent.Property->IsA(FFloatProperty::StaticClass());
 		AssetTreeWidget->FinalizeTreeChanges(true, bShouldRefreshView);
+
+		if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+		{
+			if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
+			{
+				UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
+				if (IsValid(Database))
+				{
+					Database->Modify();
+				}
+			}
+		}
 	}
 }
 
 bool UPoseSearchDatabaseSequenceReflection::ApplyChanges() 
 {
-	const float PlayLength = Sequence.GetPlayLength();
+	const float PlayLength = Sequence.GetPlayLength(FVector::ZeroVector);
 	const FFloatInterval ClampedSamplingRange(FMath::Clamp(Sequence.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(Sequence.SamplingRange.Max, 0.0f, PlayLength));
 	if (ClampedSamplingRange != Sequence.SamplingRange)
 	{
@@ -57,7 +69,6 @@ bool UPoseSearchDatabaseSequenceReflection::ApplyChanges()
 					if (*DatabaseSequence != Sequence)
 					{
 						*DatabaseSequence = Sequence;
-						Database->MarkPackageDirty();
 						return true;
 					}
 				}
@@ -82,7 +93,6 @@ bool UPoseSearchDatabaseBlendSpaceReflection::ApplyChanges()
 					if (*DatabaseBlendSpace != BlendSpace)
 					{
 						*DatabaseBlendSpace = BlendSpace;
-						Database->MarkPackageDirty();
 						return true;
 					}
 				}
@@ -95,7 +105,7 @@ bool UPoseSearchDatabaseBlendSpaceReflection::ApplyChanges()
 
 bool UPoseSearchDatabaseAnimCompositeReflection::ApplyChanges()
 {
-	const float PlayLength = AnimComposite.GetPlayLength();
+	const float PlayLength = AnimComposite.GetPlayLength(FVector::ZeroVector);
 	const FFloatInterval ClampedSamplingRange(FMath::Clamp(AnimComposite.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(AnimComposite.SamplingRange.Max, 0.0f, PlayLength));
 	if (ClampedSamplingRange != AnimComposite.SamplingRange)
 	{
@@ -114,7 +124,6 @@ bool UPoseSearchDatabaseAnimCompositeReflection::ApplyChanges()
 					if (*DatabaseAnimComposite != AnimComposite)
 					{
 						*DatabaseAnimComposite = AnimComposite;
-						Database->MarkPackageDirty();
 						return true;
 					}
 				}
@@ -127,7 +136,7 @@ bool UPoseSearchDatabaseAnimCompositeReflection::ApplyChanges()
 
 bool UPoseSearchDatabaseAnimMontageReflection::ApplyChanges()
 {
-	const float PlayLength = AnimMontage.GetPlayLength();
+	const float PlayLength = AnimMontage.GetPlayLength(FVector::ZeroVector);
 	const FFloatInterval ClampedSamplingRange(FMath::Clamp(AnimMontage.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(AnimMontage.SamplingRange.Max, 0.0f, PlayLength));
 	if (ClampedSamplingRange != AnimMontage.SamplingRange)
 	{
@@ -146,7 +155,6 @@ bool UPoseSearchDatabaseAnimMontageReflection::ApplyChanges()
 					if (*DatabaseAnimMontage != AnimMontage)
 					{
 						*DatabaseAnimMontage = AnimMontage;
-						Database->MarkPackageDirty();
 						return true;
 					}
 				}
@@ -159,7 +167,9 @@ bool UPoseSearchDatabaseAnimMontageReflection::ApplyChanges()
 
 bool UPoseSearchDatabaseMultiAnimAssetReflection::ApplyChanges()
 {
-	const float PlayLength = MultiAnimAsset.GetPlayLength();
+	// @todo: add support for InteractionAsset contatining blend spaces
+	FVector BlendParameters = FVector::ZeroVector;
+	const float PlayLength = MultiAnimAsset.GetPlayLength(BlendParameters);
 	const FFloatInterval ClampedSamplingRange(FMath::Clamp(MultiAnimAsset.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(MultiAnimAsset.SamplingRange.Max, 0.0f, PlayLength));
 	if (ClampedSamplingRange != MultiAnimAsset.SamplingRange)
 	{
@@ -178,7 +188,6 @@ bool UPoseSearchDatabaseMultiAnimAssetReflection::ApplyChanges()
 					if (*DatabaseMultiAnimAsset != MultiAnimAsset)
 					{
 						*DatabaseMultiAnimAsset = MultiAnimAsset;
-						Database->MarkPackageDirty();
 						return true;
 					}
 				}

@@ -2,18 +2,19 @@
 
 #include "MotionMatchingTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
+#include "AnimNextAnimGraphSettings.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
-#include "IPoseHistory.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
+#include "IPoseHistory.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
+#include "PoseSearch/PoseSearchSchema.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
@@ -247,9 +248,10 @@ namespace UE::AnimNext
 			{
 				if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
 				{
-					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+					const UPoseSearchDatabase* Database = MotionMatchingState.CurrentSearchResult.Database.Get();
+					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 					{
-						AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
+						AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
 						AssetTime = MotionMatchingState.CurrentSearchResult.AssetTime;
 						bLoop = SearchIndexAsset->IsLooping();
 						BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
@@ -279,7 +281,6 @@ namespace UE::AnimNext
 					NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
 					FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_BlendSpacePlayer>();
 					NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
-
 					
 					NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
 					NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;

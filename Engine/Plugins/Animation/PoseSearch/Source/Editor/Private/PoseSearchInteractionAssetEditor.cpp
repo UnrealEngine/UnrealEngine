@@ -226,7 +226,9 @@ void FInteractionAssetViewModel::PreviewBackwardStep()
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		const float NewPlayTime = FMath::Clamp(PlayTime - StepDeltaTime, 0.f, InteractionAsset->GetPlayLength());
+		// @todo: add support for InteractionAsset contatining blend spaces
+		FVector BlendParameters = FVector::ZeroVector;
+		const float NewPlayTime = FMath::Clamp(PlayTime - StepDeltaTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
 		SetPlayTime(NewPlayTime, false);
 	}
 }
@@ -250,7 +252,9 @@ void FInteractionAssetViewModel::PreviewForwardStep()
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		const float NewPlayTime = FMath::Clamp(PlayTime + StepDeltaTime, 0.f, InteractionAsset->GetPlayLength());
+		// @todo: add support for InteractionAsset contatining blend spaces
+		FVector BlendParameters = FVector::ZeroVector;
+		const float NewPlayTime = FMath::Clamp(PlayTime + StepDeltaTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
 		SetPlayTime(NewPlayTime, false);
 	}
 }
@@ -259,7 +263,9 @@ void FInteractionAssetViewModel::PreviewForwardEnd()
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		SetPlayTime(InteractionAsset->GetPlayLength(), false);
+		// @todo: add support for InteractionAsset contatining blend spaces
+		FVector BlendParameters = FVector::ZeroVector;
+		SetPlayTime(InteractionAsset->GetPlayLength(BlendParameters), false);
 	}
 }
 
@@ -279,7 +285,9 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 	}
 
 	PlayTime += DeltaSeconds * DeltaTimeMultiplier;
-	PlayTime = FMath::Clamp(PlayTime, 0.f, InteractionAsset->GetPlayLength());
+	// @todo: add support for InteractionAsset contatining blend spaces
+	FVector BlendParameters = FVector::ZeroVector;
+	PlayTime = FMath::Clamp(PlayTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
 
 	FRoleToIndex InteractionAssetRoleToIndex;
 	for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
@@ -384,7 +392,9 @@ TRange<double> FInteractionAssetViewModel::GetPreviewPlayRange() const
 	constexpr double ViewRangeSlack = 0.2;
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		return TRange<double>(-ViewRangeSlack, InteractionAsset->GetPlayLength() + ViewRangeSlack);
+		// @todo: add support for InteractionAsset contatining blend spaces
+		FVector BlendParameters = FVector::ZeroVector;
+		return TRange<double>(-ViewRangeSlack, InteractionAsset->GetPlayLength(BlendParameters) + ViewRangeSlack);
 	}
 	
 	return TRange<double>(-ViewRangeSlack, ViewRangeSlack);
@@ -394,7 +404,9 @@ void FInteractionAssetViewModel::SetPlayTime(float NewPlayTime, bool bInTickPlay
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		NewPlayTime = FMath::Clamp(NewPlayTime, 0.f, InteractionAsset->GetPlayLength());
+		// @todo: add support for InteractionAsset contatining blend spaces
+		FVector BlendParameters = FVector::ZeroVector;
+		NewPlayTime = FMath::Clamp(NewPlayTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
 		DeltaTimeMultiplier = bInTickPlayTime ? DeltaTimeMultiplier : 0.f;
 
 		if (!FMath::IsNearlyEqual(PlayTime, NewPlayTime))

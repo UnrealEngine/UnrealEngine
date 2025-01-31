@@ -79,20 +79,32 @@ bool UPoseSearchInteractionAsset::HasRootMotion() const
 	return bHasAtLeastOneValidItem && bHasRootMotion;
 }
 
-float UPoseSearchInteractionAsset::GetPlayLength() const
+float UPoseSearchInteractionAsset::GetPlayLength(const FVector& BlendParameters) const
 {
 	float MaxPlayLength = 0.f;
 	for (const FPoseSearchInteractionAssetItem& Item : Items)
 	{
 		if (const UAnimationAsset* AnimationAsset = Item.Animation.Get())
 		{
-			MaxPlayLength = FMath::Max(MaxPlayLength, AnimationAsset->GetPlayLength());
+			if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAsset))
+			{
+				int32 TriangulationIndex = 0;
+				TArray<FBlendSampleData> BlendSamples;
+				BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
+				const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
+				MaxPlayLength = FMath::Max(MaxPlayLength, PlayLength);
+			}
+			else
+			{
+				MaxPlayLength = FMath::Max(MaxPlayLength, AnimationAsset->GetPlayLength());
+			}
 		}
 	}
 	return MaxPlayLength;
 }
 
 #if WITH_EDITOR
+// @todo: pass const FVector& BlendParameters as input and use a similar logic to GetPlayLength to calculate BS PlayLength
 int32 UPoseSearchInteractionAsset::GetFrameAtTime(float Time) const
 {
 	const UAnimationAsset* MaxPlayLengthAnim = nullptr;

@@ -227,12 +227,80 @@ static inline void EvaluatePoseKernel(UE::PoseSearch::FSearchResult& Result, con
 	}
 }
 
+static void IterateOverBlendSpaceSamplingParameter(const UBlendSpace* BlendSpace, bool bUseSingleSample, const FVector& SingleSampleBlendParameters,
+	bool bUseGridForSampling, int32 NumberOfHorizontalSamples, int32 NumberOfVerticalSamples,
+	const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter)
+{
+	check(BlendSpace);
+	
+	if (bUseSingleSample)
+	{
+		ProcessSamplingParameter(SingleSampleBlendParameters);
+	}
+	else
+	{
+		int32 HorizontalBlendNum, VerticalBlendNum;
+
+		if (bUseGridForSampling)
+		{
+			HorizontalBlendNum = BlendSpace->GetBlendParameter(0).GridNum + 1;
+			VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : BlendSpace->GetBlendParameter(1).GridNum + 1;
+		}
+		else
+		{
+			HorizontalBlendNum = FMath::Max(NumberOfHorizontalSamples, 1);
+			VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : FMath::Max(NumberOfVerticalSamples, 1);
+		}
+
+		check(HorizontalBlendNum >= 1 && VerticalBlendNum >= 1);
+
+		const FBlendParameter& HorizontalBlendParameter = BlendSpace->GetBlendParameter(0);
+		const FBlendParameter& VerticalBlendParameter = BlendSpace->GetBlendParameter(1);
+
+		const int32 WrapInputHorizontalBlendNum = HorizontalBlendParameter.bWrapInput ? HorizontalBlendNum + 1 : HorizontalBlendNum;
+		const int32 WrapInputVerticalBlendNum = VerticalBlendParameter.bWrapInput ? VerticalBlendNum + 1 : VerticalBlendNum;
+
+		for (int32 HorizontalBlendIndex = 0; HorizontalBlendIndex < HorizontalBlendNum; HorizontalBlendIndex++)
+		{
+			for (int32 VerticalBlendIndex = 0; VerticalBlendIndex < VerticalBlendNum; VerticalBlendIndex++)
+			{
+				const FVector BlendParameters = FVector(
+						WrapInputHorizontalBlendNum > 1 ? 
+							HorizontalBlendParameter.Min + (HorizontalBlendParameter.Max - HorizontalBlendParameter.Min) * ((float)HorizontalBlendIndex) / (WrapInputHorizontalBlendNum - 1) :
+							HorizontalBlendParameter.Min,
+						WrapInputVerticalBlendNum > 1 ?
+							VerticalBlendParameter.Min + (VerticalBlendParameter.Max - VerticalBlendParameter.Min) * ((float)VerticalBlendIndex) / (WrapInputVerticalBlendNum - 1) :
+							VerticalBlendParameter.Min,
+						0.f);
+
+				ProcessSamplingParameter(BlendParameters);
+			}
+		}
+	}
+}
+
+static bool IsBlendSpaceRootMotionEnabled(const UBlendSpace* BlendSpace)
+{
+	check(BlendSpace);
+
+	bool bIsRootMotionUsedInBlendSpace = false;
+	BlendSpace->ForEachImmutableSample([&bIsRootMotionUsedInBlendSpace](const FBlendSample& Sample)
+		{
+			const UAnimSequence* Sequence = Sample.Animation.Get();
+			if (IsValid(Sequence) && Sequence->HasRootMotion())
+			{
+				bIsRootMotionUsedInBlendSpace = true;
+			}
+		});
+
+	return bIsRootMotionUsedInBlendSpace;
+}
+
 } // namespace UE::PoseSearch
 
 //////////////////////////////////////////////////////////////////////////
 // FPoseSearchDatabaseAnimationAssetBase
-
-float FPoseSearchDatabaseAnimationAssetBase::GetPlayLength() const
+float FPoseSearchDatabaseAnimationAssetBase::GetPlayLength(const FVector& BlendParameters) const
 {
 	if (const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(GetAnimationAsset()))
 	{
@@ -288,6 +356,14 @@ USkeletalMesh* FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(cons
 	return nullptr;
 }
 
+void FPoseSearchDatabaseAnimationAssetBase::IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const
+{
+	if (GetAnimationAsset())
+	{
+		ProcessSamplingParameter(FVector::ZeroVector);
+	}
+}
+
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -316,9 +392,14 @@ int64 FPoseSearchDatabaseAnimationAssetBase::GetEditorMemSize() const
 	return EditorMemCount.GetNum();
 }
 
+FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(const FVector& BlendParameters) const
+{
+	return GetEffectiveSamplingRange(GetPlayLength(BlendParameters), GetSamplingRange());
+}
+
 FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange() const
 {
-	return GetEffectiveSamplingRange(GetPlayLength(), GetSamplingRange());
+	return GetEffectiveSamplingRange(GetPlayLength(FVector::ZeroVector), GetSamplingRange());
 }
 
 FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange)
@@ -394,21 +475,40 @@ bool FPoseSearchDatabaseBlendSpace::IsLooping() const
 
 bool FPoseSearchDatabaseBlendSpace::IsRootMotionEnabled() const
 {
-	bool bIsRootMotionUsedInBlendSpace = false;
-
 	if (BlendSpace)
 	{
-		BlendSpace->ForEachImmutableSample([&bIsRootMotionUsedInBlendSpace](const FBlendSample& Sample)
-			{
-				const UAnimSequence* Sequence = Sample.Animation.Get();
-				if (IsValid(Sequence) && Sequence->HasRootMotion())
-				{
-					bIsRootMotionUsedInBlendSpace = true;
-				}
-			});
+		return UE::PoseSearch::IsBlendSpaceRootMotionEnabled(BlendSpace);
+	}
+	return false;
+}
+
+FFloatInterval FPoseSearchDatabaseBlendSpace::GetEffectiveSamplingRange(const FVector& BlendParameters) const
+{
+	if (BlendSpace)
+	{
+		int32 TriangulationIndex = 0;
+		TArray<FBlendSampleData> BlendSamples;
+		BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
+		const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
+
+		// scaling blend space SamplingRange from the space [0, 1] to [0, PlayLength] with PlayLength calculated from the BlendSamples
+		FFloatInterval ScaledSamplingRange = SamplingRange;
+		ScaledSamplingRange.Min *= PlayLength;
+		ScaledSamplingRange.Max *= PlayLength;
+
+		return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange);
 	}
 
-	return bIsRootMotionUsedInBlendSpace;
+	return FFloatInterval(0.f, 0.f);
+}
+
+void FPoseSearchDatabaseBlendSpace::IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const
+{
+	if (BlendSpace)
+	{
+		UE::PoseSearch::IterateOverBlendSpaceSamplingParameter(BlendSpace, bUseSingleSample, FVector(BlendParamX, BlendParamY, 0.f),
+			bUseGridForSampling, NumberOfHorizontalSamples, NumberOfVerticalSamples, ProcessSamplingParameter);
+	}
 }
 
 void FPoseSearchDatabaseBlendSpace::GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const
@@ -448,7 +548,9 @@ FVector FPoseSearchDatabaseBlendSpace::BlendParameterForSampleRanges(int32 Horiz
 	const bool bWrapInputOnVerticalAxis = BlendSpace->GetBlendParameter(1).bWrapInput;
 
 	int32 HorizontalBlendNum, VerticalBlendNum;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	GetBlendSpaceParameterSampleRanges(HorizontalBlendNum, VerticalBlendNum);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (bWrapInputOnHorizontalAxis)
 	{
@@ -548,9 +650,9 @@ UObject* FPoseSearchDatabaseMultiAnimAsset::GetAnimationAsset() const
 	return MultiAnimAsset.Get();
 }
 
-float FPoseSearchDatabaseMultiAnimAsset::GetPlayLength() const
+float FPoseSearchDatabaseMultiAnimAsset::GetPlayLength(const FVector& BlendParameters) const
 {
-	return MultiAnimAsset ? MultiAnimAsset->GetPlayLength() : 0.f;
+	return MultiAnimAsset ? MultiAnimAsset->GetPlayLength(BlendParameters) : 0.f;
 }
 
 #if WITH_EDITOR
@@ -598,6 +700,38 @@ bool FPoseSearchDatabaseMultiAnimAsset::IsRootMotionEnabled() const
 {
 	return MultiAnimAsset ? MultiAnimAsset->HasRootMotion() : false;
 }
+
+void FPoseSearchDatabaseMultiAnimAsset::IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const
+{
+	if (MultiAnimAsset)
+	{
+		const UBlendSpace* BlendSpace = nullptr;
+		for (int32 RoleIndex = 0; RoleIndex < MultiAnimAsset->GetNumRoles(); ++RoleIndex)
+		{
+			if (const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(MultiAnimAsset->GetRole(RoleIndex)))
+			{
+				if (AnimationAsset->GetClass()->IsChildOf(UBlendSpace::StaticClass()))
+				{
+					// @todo: right now we just sample using the first blend space, but we should probably make sure if there're multiple blendspaces they are consistent with each other
+					BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+					check(BlendSpace);
+					break;
+				}
+			}
+		}
+
+		if (BlendSpace)
+		{
+			UE::PoseSearch::IterateOverBlendSpaceSamplingParameter(BlendSpace, false, FVector::ZeroVector,
+				false, NumberOfHorizontalSamples, NumberOfVerticalSamples, ProcessSamplingParameter);
+		}
+		else
+		{
+			ProcessSamplingParameter(FVector::ZeroVector);
+		}
+	}
+}
+
 #endif // WITH_EDITORONLY_DATA
 
 //////////////////////////////////////////////////////////////////////////

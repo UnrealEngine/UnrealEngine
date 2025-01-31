@@ -74,7 +74,7 @@ public:
 
 	virtual bool IsLooping() const override;
 	virtual bool HasRootMotion() const override;
-	virtual float GetPlayLength() const override;
+	virtual float GetPlayLength(const FVector& BlendParameters) const override;
 
 #if WITH_EDITOR
 	virtual int32 GetFrameAtTime(float Time) const override;
