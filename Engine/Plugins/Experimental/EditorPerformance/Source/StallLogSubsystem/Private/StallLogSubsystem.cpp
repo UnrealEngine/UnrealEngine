@@ -32,6 +32,12 @@
 
 #define LOCTEXT_NAMESPACE "StallLogSubsystem"
 
+class FStallLogSubsystemModule : public IModuleInterface {
+
+};
+
+IMPLEMENT_MODULE(FStallLogSubsystemModule, StallLogSubsystem);
+
 namespace 
 {
 	bool EnableStallLogSubsystem = true;
