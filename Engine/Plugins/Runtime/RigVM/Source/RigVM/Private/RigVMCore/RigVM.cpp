@@ -10,6 +10,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "RigVMObjectVersion.h"
 #include "HAL/PlatformTLS.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeLock.h"
 #include "Async/ParallelFor.h"
 #include "Engine/UserDefinedEnum.h"
 #include "GenericPlatform/GenericPlatformSurvey.h"
@@ -284,7 +286,7 @@ void URigVM::Load(FArchive& Ar)
 void URigVM::CopyDataForSerialization(URigVM* InVM)
 {
 	check(InVM);
-	check(ActiveExecutions.load() == 0);
+	UE::TScopeLock Lock(ActiveExecutionLock);
 
 	Reset_Internal();
 
@@ -1535,24 +1537,18 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 {
 	// if this the first entry being executed - get ready for execution
 	const bool bIsRootEntry = Context.EntriesBeingExecuted.IsEmpty();
-	ON_SCOPE_EXIT
-	{
-		if (bIsRootEntry)
-		{
-			ActiveExecutions--;
-		}
-	};
 
+	TOptional<UE::TScopeLock<FTransactionallySafeCriticalSection>> Lock;
 	TGuardValue<FName> EntryNameGuard(Context.CurrentEntryName, InEntryName);
 	TGuardValue<bool> RootEntryGuard(Context.bCurrentlyRunningRootEntry, bIsRootEntry);
 
 	FRigVMByteCode& ByteCode = GetByteCode();
 
-	if(bIsRootEntry)
+	if (bIsRootEntry)
 	{
 		Context.CurrentExecuteResult = ERigVMExecuteResult::Succeeded;
-		
-		ActiveExecutions++;
+
+		Lock.Emplace(ActiveExecutionLock);  // The lock will be held for the duration of ExecuteVM.
 
 		if (Instructions.Num() == 0)
 		{
