@@ -24,7 +24,7 @@ namespace uba
 
 		TString newName;
 	};
-	extern BlockAllocator<FileObject> g_fileObjectAllocator;
+	extern BlockAllocator<FileObject>& g_fileObjectAllocator;
 	inline void* FileObject::operator new(size_t size) { return g_fileObjectAllocator.Allocate(); }
 	inline void FileObject::operator delete(void* p) { g_fileObjectAllocator.Free(p); }
 
