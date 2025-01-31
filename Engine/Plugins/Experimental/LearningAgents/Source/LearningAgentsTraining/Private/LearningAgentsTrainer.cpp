@@ -172,6 +172,14 @@ FLearningAgentsTrainerProcessSettings::FLearningAgentsTrainerProcessSettings()
 
 FString FLearningAgentsTrainerProcessSettings::GetEditorEnginePath() const
 {
+	FString CmdLineEnginePath;
+	bool bEnginePathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsEnginePath="), CmdLineEnginePath);
+	if (bEnginePathOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Engine Path with value from the cmdline: %s"), *CmdLineEnginePath);
+		return CmdLineEnginePath;
+	}
+
 #if WITH_EDITOR
 	return EditorEngineRelativePath.Path;
 #else
@@ -186,6 +194,14 @@ FString FLearningAgentsTrainerProcessSettings::GetEditorEnginePath() const
 
 FString FLearningAgentsTrainerProcessSettings::GetIntermediatePath() const
 {
+	FString CmdLineIntermediatePath;
+	bool bIntermediatePathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsIntermediatePath="), CmdLineIntermediatePath);
+	if (bIntermediatePathOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Intermediate Path with value from the cmdline: %s"), *CmdLineIntermediatePath);
+		return CmdLineIntermediatePath;
+	}
+
 #if WITH_EDITOR
 	return EditorIntermediateRelativePath.Path;
 #else
@@ -200,6 +216,14 @@ FString FLearningAgentsTrainerProcessSettings::GetIntermediatePath() const
 
 FString FLearningAgentsTrainerProcessSettings::GetCustomTrainerModulePath() const
 {
+	FString CmdLineCustomTrainerPath;
+	bool bCustomTrainerPathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsCustomTrainerPath="), CmdLineCustomTrainerPath);
+	if (bCustomTrainerPathOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Custom Trainer Module Path with value from the cmdline: %s"), *CmdLineCustomTrainerPath);
+		return CmdLineCustomTrainerPath;
+	}
+
 #if WITH_EDITOR
 	return CustomTrainerModulePath.Path;
 #else

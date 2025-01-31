@@ -46,14 +46,16 @@ namespace UE::Learning
 		virtual bool HasNetworkOrCompleted() = 0;
 
 		/**
-		* Sends the given json config to the trainer process.
+		* Sends the given json configs to the trainer process.
 		*
-		* @param ConfigObject	The config to send
-		* @param LogSettings	The log verbosity level
-		* @returns				Trainer response
+		* @param DataConfigObject		The config to send with meta-data
+		* @param TrainerConfigObject	The config to send with trainer-specific settings
+		* @param LogSettings			The log verbosity level
+		* @returns						Trainer response
 		*/
-		virtual ETrainerResponse SendConfig(
-			const TSharedRef<FJsonObject>& ConfigObject,
+		virtual ETrainerResponse SendConfigs(
+			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) = 0;
 
 		/**
@@ -252,8 +254,9 @@ namespace UE::Learning
 
 		virtual bool HasNetworkOrCompleted() override final;
 
-		virtual ETrainerResponse SendConfig(
-			const TSharedRef<FJsonObject>& ConfigObject,
+		virtual ETrainerResponse SendConfigs(
+			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
 		virtual int32 AddNetwork(const ULearningNeuralNetworkData& Network) override final;
@@ -289,6 +292,8 @@ namespace UE::Learning
 		TSharedPtr<FSharedMemoryTrainerServerProcess> TrainingProcess = nullptr;
 
 		float Timeout = Trainer::DefaultTimeout;
+
+		bool bUseExternalTrainer = false;
 
 		TSharedMemoryArrayView<1, volatile int32> Controls;
 		TArray<TSharedMemoryArrayView<1, uint8>> NeuralNetworkSharedMemoryArrayViews;
@@ -373,6 +378,7 @@ namespace UE::Learning
 		FSocketTrainer(
 			ETrainerResponse& OutResponse,
 			const TSharedPtr<FSocketTrainerServerProcess>& ExternalTrainerProcess,
+			const bool bUseExternalTrainerProcess,
 			const TCHAR* IpAddress = Trainer::DefaultIp,
 			const uint32 Port = Trainer::DefaultPort,
 			const float InTimeout = Trainer::DefaultTimeout);
@@ -389,8 +395,9 @@ namespace UE::Learning
 
 		virtual bool HasNetworkOrCompleted() override final;
 
-		virtual ETrainerResponse SendConfig(
-			const TSharedRef<FJsonObject>& ConfigObject,
+		virtual ETrainerResponse SendConfigs(
+			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
 		virtual int32 AddNetwork(const ULearningNeuralNetworkData& Network) override final;
@@ -420,6 +427,8 @@ namespace UE::Learning
 		int32 LastReplayBufferId = -1;
 
 		float Timeout = Trainer::DefaultTimeout;
+
+		bool bUseExternalTrainer = false;
 
 		TSharedPtr<FSocketTrainerServerProcess> TrainingProcess = nullptr;
 

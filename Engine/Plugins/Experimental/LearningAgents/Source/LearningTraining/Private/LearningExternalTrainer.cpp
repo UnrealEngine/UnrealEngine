@@ -7,6 +7,9 @@
 #include "LearningSharedMemoryTraining.h"
 #include "LearningSocketTraining.h"
 
+#include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/PlatformFileManager.h"
+
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -51,15 +54,31 @@ namespace UE::Learning
 
 		const FString TimeStamp = FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S"));
 		const FString TrainerType = TEXT("SharedMemory");
-		ConfigPath = InIntermediatePath / TEXT("Configs") / FString::Printf(TEXT("%s.json"), *Controls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+		
+		// Make a config directory for the task
+		int32 TaskId = 0;
+		while (true)
+		{
+			FString CandidatePath = InIntermediatePath / TaskName + FString::FromInt(TaskId) / TEXT("Configs");
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (!PlatformFile.DirectoryExists(*CandidatePath))
+			{
+				PlatformFile.CreateDirectory(*CandidatePath);
+				ConfigPath = CandidatePath;
+				break;
+			}
+
+			TaskId++;
+		}
 
 		IFileManager& FileManager = IFileManager::Get();
-		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" -p \"%s\" -m \"%s\" \"%s\" SharedMemory \"%s\" -g \"%s\""),
+		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\" -p \"%s\" -m \"%s\" \"%s\" SharedMemory \"%s\" -g \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(PythonContentPath / TEXT("train.py"))),
+			*TaskName,
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*CustomTrainerPath),
 			*TrainerFileName,
 			LogSettings == ELogSetting::Normal ? TEXT("-l") : TEXT(""),
-			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*ConfigPath),
+			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(InIntermediatePath / TaskName + FString::FromInt(TaskId))),
 			*Controls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
 
 		bool bLaunched = TrainingProcess.Launch(
@@ -183,6 +202,7 @@ namespace UE::Learning
 	{
 		TaskName = InTaskName;
 		Timeout = InTimeout;
+		bUseExternalTrainer = bUseExternalTrainingProcess;
 
 		if (ExternalTrainerProcess)
 		{
@@ -208,7 +228,7 @@ namespace UE::Learning
 			Controls.View[(uint8)SharedMemoryTraining::EControls::NetworkId] = -1;
 			Controls.View[(uint8)SharedMemoryTraining::EControls::ReplayBufferId] = -1;
 
-			ConfigPath = InConfigPath / FString::Printf(TEXT("%s.json"), *ControlsGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+			ConfigPath = InConfigPath;
 			IntermediatePath = InIntermediatePath;
 		}
 	}
@@ -220,7 +240,7 @@ namespace UE::Learning
 
 	bool FSharedMemoryTrainer::IsValid()
 	{
-		return TrainingProcess != nullptr;
+		return bUseExternalTrainer || TrainingProcess != nullptr;
 	}
 
 	ETrainerResponse FSharedMemoryTrainer::Wait()
@@ -244,12 +264,17 @@ namespace UE::Learning
 		return SharedMemoryTraining::SendStop(Controls.View);
 	}
 
-	ETrainerResponse FSharedMemoryTrainer::SendConfig(const TSharedRef<FJsonObject>& ConfigObject, const ELogSetting LogSettings)
+	ETrainerResponse FSharedMemoryTrainer::SendConfigs(
+		const TSharedRef<FJsonObject>& DataConfigObject,
+		const TSharedRef<FJsonObject>& TrainerConfigObject,
+		const ELogSetting LogSettings)
 	{
 		IFileManager& FileManager = IFileManager::Get();
-		ConfigObject->SetStringField(TEXT("IntermediatePath"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
 
-		TSharedPtr<FJsonObject> SharedMemoryObject = MakeShared<FJsonObject>();
+		// Add intermediate path as a temp directory for the tensorboard logging on python side
+		TrainerConfigObject->SetStringField(TEXT("TempDirectory"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
+
+		TSharedRef<FJsonObject> SharedMemoryConfigObject = MakeShared<FJsonObject>();
 
 		TArray<TSharedPtr<FJsonValue>> NetworkGuidsArray;
 		for(int32 Index = 0; Index < NeuralNetworkSharedMemoryArrayViews.Num(); Index++)
@@ -261,7 +286,7 @@ namespace UE::Learning
 			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(JsonObject);
 			NetworkGuidsArray.Add(JsonValue);
 		}
-		SharedMemoryObject->SetArrayField(TEXT("NetworkGuids"), NetworkGuidsArray);
+		SharedMemoryConfigObject->SetArrayField(TEXT("NetworkGuids"), NetworkGuidsArray);
 
 		TArray<TSharedPtr<FJsonValue>> ExperienceContainerObjectsArray;
 		for (const FSharedMemoryExperienceContainer& SharedMemoryExperienceContainer : SharedMemoryExperienceContainers)
@@ -331,16 +356,25 @@ namespace UE::Learning
 			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(JsonObject);
 			ExperienceContainerObjectsArray.Add(JsonValue);
 		}
-		SharedMemoryObject->SetArrayField(TEXT("ReplayBuffers"), ExperienceContainerObjectsArray);
-
-		ConfigObject->SetObjectField(TEXT("SharedMemory"), SharedMemoryObject);
+		SharedMemoryConfigObject->SetArrayField(TEXT("ReplayBuffers"), ExperienceContainerObjectsArray);
 		
-		FString ConfigString;
-		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ConfigString, 0);
-		FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
-		FFileHelper::SaveStringToFile(ConfigString, *ConfigPath);
+		// Write all the configs
+		FString SharedMemoryConfigString;
+		TSharedRef<TJsonWriter<>> SharedMemoryJsonWriter = TJsonWriterFactory<>::Create(&SharedMemoryConfigString, 0);
+		FJsonSerializer::Serialize(SharedMemoryConfigObject, SharedMemoryJsonWriter, true);
+		FFileHelper::SaveStringToFile(SharedMemoryConfigString, *(ConfigPath / FString::Printf(TEXT("shared-memory-%s.json"), *Controls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces))));
 
-		UE_LOG(LogLearning, Display, TEXT("Wrote Config File to %s. Sending Config Signal..."), *ConfigPath);
+		FString DataConfigString;
+		TSharedRef<TJsonWriter<>> DataJsonWriter = TJsonWriterFactory<>::Create(&DataConfigString, 0);
+		FJsonSerializer::Serialize(DataConfigObject, DataJsonWriter, true);
+		FFileHelper::SaveStringToFile(DataConfigString, *(ConfigPath / "data-config.json"));
+
+		FString TrainerConfigString;
+		TSharedRef<TJsonWriter<>> TrainerJsonWriter = TJsonWriterFactory<>::Create(&TrainerConfigString, 0);
+		FJsonSerializer::Serialize(TrainerConfigObject, TrainerJsonWriter, true);
+		FFileHelper::SaveStringToFile(TrainerConfigString, *(ConfigPath / "trainer-config.json"));
+
+		UE_LOG(LogLearning, Display, TEXT("Wrote Config Files to %s. Sending Config Signal..."), *ConfigPath);
 
 		return SharedMemoryTraining::SendConfigSignal(Controls.View, LogSettings);
 	}
@@ -569,7 +603,7 @@ namespace UE::Learning
 		UE_LEARNING_CHECK(FPaths::DirectoryExists(PythonContentPath));
 
 		IFileManager& FileManager = IFileManager::Get();
-		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" -p \"%s\" -m \"%s\" \"%s\" Socket \"%s:%i\" \"%s\""),
+		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" Training -p \"%s\" -m \"%s\" \"%s\" Socket \"%s:%i\" \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(PythonContentPath / TEXT("train.py"))),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*CustomTrainerPath),
 			*TrainerFileName,
@@ -629,11 +663,13 @@ namespace UE::Learning
 	FSocketTrainer::FSocketTrainer(
 		ETrainerResponse& OutResponse,
 		const TSharedPtr<FSocketTrainerServerProcess>& ExternalTrainerProcess,
+		const bool bUseExternalTrainerProcess,
 		const TCHAR* IpAddress,
 		const uint32 Port,
 		const float InTimeout)
 	{
 		Timeout = InTimeout;
+		bUseExternalTrainer = bUseExternalTrainerProcess;
 
 		if (ExternalTrainerProcess)
 		{
@@ -671,7 +707,7 @@ namespace UE::Learning
 
 	bool FSocketTrainer::IsValid()
 	{
-		return TrainingProcess != nullptr;
+		return bUseExternalTrainer || TrainingProcess != nullptr;
 	}
 
 	ETrainerResponse FSocketTrainer::Wait()
@@ -704,19 +740,23 @@ namespace UE::Learning
 		return SocketTraining::SendStop(*Socket, TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr, Timeout);
 	}
 
-	ETrainerResponse FSocketTrainer::SendConfig(
-		const TSharedRef<FJsonObject>& ConfigObject,
+	ETrainerResponse FSocketTrainer::SendConfigs(
+		const TSharedRef<FJsonObject>& DataConfigObject,
+		const TSharedRef<FJsonObject>& TrainerConfigObject,
 		const ELogSetting LogSettings)
 	{
+
 		if (!Socket)
 		{
 			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
 			return ETrainerResponse::Unexpected;
 		}
 
+		DataConfigObject->SetObjectField(TEXT("TrainerSettings"), TrainerConfigObject);
+
 		FString ConfigString;
 		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ConfigString, 0);
-		FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
+		FJsonSerializer::Serialize(DataConfigObject, JsonWriter, true);
 
 		return SocketTraining::SendConfig(
 			*Socket,

@@ -275,10 +275,11 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	DecoderNetworkId = Trainer->AddNetwork(*Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
 	ReplayBufferId = Trainer->AddReplayBuffer(*ReplayBuffer);
 
-	TSharedRef<FJsonObject> ConfigObject = CreateConfig(ImitationTrainerTrainingSettings);
+	TSharedRef<FJsonObject> DataConfigObject = CreateDataConfig();
+	TSharedRef<FJsonObject> TrainerConfigObject = CreateTrainerConfig(ImitationTrainerTrainingSettings);
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending config..."), *GetName());
-	SendConfig(ConfigObject);
+	UE_LOG(LogLearning, Display, TEXT("%s: Sending configs..."), *GetName());
+	SendConfigs(DataConfigObject, TrainerConfigObject);
 
 	UE_LOG(LogLearning, Display, TEXT("%s: Imitation Training Started"), *GetName());
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
@@ -324,15 +325,10 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	bIsTraining = true;
 }
 
-TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const
+TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateDataConfig() const
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 	
-	// Add Training Config Entries
-	ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
-	ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("BehaviorCloning"));
-	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
-
 	const int32 ObservationSchemaId = 0;
 	const int32 ActionSchemaId = 0;
 
@@ -419,6 +415,18 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateConfig(const FLea
 
 	ConfigObject->SetObjectField(TEXT("Schemas"), SchemasObject);
 
+	return ConfigObject;
+}
+
+TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const
+{
+	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
+
+	// Add Training Config Entries
+	ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
+	ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("BehaviorCloning"));
+	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
+
 	// Add Imitation Specific Config Entries
 	ConfigObject->SetObjectField(TEXT("BehaviorCloningSettings"), TrainingSettings.AsJsonConfig());
 	ConfigObject->SetNumberField(TEXT("MemoryStateNum"), Policy->GetMemoryStateSize());
@@ -426,10 +434,10 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateConfig(const FLea
 	return ConfigObject;
 }
 
-void ULearningAgentsImitationTrainer::SendConfig(const TSharedRef<FJsonObject>& ConfigObject)
+void ULearningAgentsImitationTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
-	Response = Trainer->SendConfig(ConfigObject, UE::Learning::ELogSetting::Normal); // todo pipe the log settings up to the blueprint graph
+	Response = Trainer->SendConfigs(DataConfigObject, TrainerConfigObject);
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

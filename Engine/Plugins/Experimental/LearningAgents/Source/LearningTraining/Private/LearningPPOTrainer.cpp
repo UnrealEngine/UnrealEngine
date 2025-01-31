@@ -152,8 +152,6 @@ namespace UE::Learning::PPOTrainer
 
 		ETrainerResponse Response = ETrainerResponse::Success;
 
-		// Send initial Policy
-
 		if (LogSettings != ELogSetting::Silent)
 		{
 			UE_LOG(LogLearning, Display, TEXT("Sending initial Policy..."));
@@ -169,11 +167,8 @@ namespace UE::Learning::PPOTrainer
 		const int32 ActionVectorDimensionNum = ReplayBuffer.GetActions(0).Num<1>();
 		const int32 MemoryStateVectorDimensionNum = ReplayBuffer.GetMemoryStates(0).Num<1>();
 
-		// Write PPO Config
-		TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
-		ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
-		ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("PPO"));
-		ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
+		// Write Data Config
+		TSharedRef<FJsonObject> DataConfigObject = MakeShared<FJsonObject>();
 
 		const int32 ObservationSchemaId = 0;
 		const int32 ActionSchemaId = 0;
@@ -228,13 +223,13 @@ namespace UE::Learning::PPOTrainer
 			NetworkObjects.Add(JsonValue);
 		}
 
-		ConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
+		DataConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
 
 		// Add Replay Buffers Config Entries
 		TArray<TSharedPtr<FJsonValue>> ReplayBufferObjects;
 		TSharedRef<FJsonValueObject> ReplayBufferJsonValue = MakeShared<FJsonValueObject>(ReplayBuffer.AsJsonConfig(ReplayBufferId));
 		ReplayBufferObjects.Add(ReplayBufferJsonValue);
-		ConfigObject->SetArrayField(TEXT("ReplayBuffers"), ReplayBufferObjects);
+		DataConfigObject->SetArrayField(TEXT("ReplayBuffers"), ReplayBufferObjects);
 
 		// Schemas
 		TSharedPtr<FJsonObject> SchemasObject = MakeShared<FJsonObject>();
@@ -269,43 +264,45 @@ namespace UE::Learning::PPOTrainer
 		}
 		SchemasObject->SetArrayField(TEXT("Actions"), ActionSchemaObjects);
 
-		ConfigObject->SetObjectField(TEXT("Schemas"), SchemasObject);
+		DataConfigObject->SetObjectField(TEXT("Schemas"), SchemasObject);
 
 		// Add PPO Specific Config Entries
-		TSharedRef<FJsonObject> PPOConfigObject = MakeShared<FJsonObject>();
+		TSharedRef<FJsonObject> TrainingConfigObject = MakeShared<FJsonObject>();
 
-		PPOConfigObject->SetNumberField(TEXT("IterationNum"), TrainerSettings.IterationNum);
-		PPOConfigObject->SetNumberField(TEXT("LearningRatePolicy"), TrainerSettings.LearningRatePolicy);
-		PPOConfigObject->SetNumberField(TEXT("LearningRateCritic"), TrainerSettings.LearningRateCritic);
-		PPOConfigObject->SetNumberField(TEXT("LearningRateDecay"), TrainerSettings.LearningRateDecay);
-		PPOConfigObject->SetNumberField(TEXT("WeightDecay"), TrainerSettings.WeightDecay);
-		PPOConfigObject->SetNumberField(TEXT("PolicyBatchSize"), TrainerSettings.PolicyBatchSize);
-		PPOConfigObject->SetNumberField(TEXT("CriticBatchSize"), TrainerSettings.CriticBatchSize);
-		PPOConfigObject->SetNumberField(TEXT("PolicyWindow"), TrainerSettings.PolicyWindow);
-		PPOConfigObject->SetNumberField(TEXT("IterationsPerGather"), TrainerSettings.IterationsPerGather);
-		PPOConfigObject->SetNumberField(TEXT("CriticWarmupIterations"), TrainerSettings.CriticWarmupIterations);
-		PPOConfigObject->SetNumberField(TEXT("EpsilonClip"), TrainerSettings.EpsilonClip);
-		PPOConfigObject->SetNumberField(TEXT("ActionSurrogateWeight"), TrainerSettings.ActionSurrogateWeight);
-		PPOConfigObject->SetNumberField(TEXT("ActionRegularizationWeight"), TrainerSettings.ActionRegularizationWeight);
-		PPOConfigObject->SetNumberField(TEXT("ActionEntropyWeight"), TrainerSettings.ActionEntropyWeight);
-		PPOConfigObject->SetNumberField(TEXT("ReturnRegularizationWeight"), TrainerSettings.ReturnRegularizationWeight);
-		PPOConfigObject->SetNumberField(TEXT("GaeLambda"), TrainerSettings.GaeLambda);
-		PPOConfigObject->SetBoolField(TEXT("AdvantageNormalization"), TrainerSettings.bAdvantageNormalization);
-		PPOConfigObject->SetNumberField(TEXT("AdvantageMin"), TrainerSettings.AdvantageMin);
-		PPOConfigObject->SetNumberField(TEXT("AdvantageMax"), TrainerSettings.AdvantageMax);
-		PPOConfigObject->SetBoolField(TEXT("UseGradNormMaxClipping"), TrainerSettings.bUseGradNormMaxClipping);
-		PPOConfigObject->SetNumberField(TEXT("GradNormMax"), TrainerSettings.GradNormMax);
-		PPOConfigObject->SetNumberField(TEXT("TrimEpisodeStartStepNum"), TrainerSettings.TrimEpisodeStartStepNum);
-		PPOConfigObject->SetNumberField(TEXT("TrimEpisodeEndStepNum"), TrainerSettings.TrimEpisodeEndStepNum);
-		PPOConfigObject->SetNumberField(TEXT("Seed"), TrainerSettings.Seed);
-		PPOConfigObject->SetNumberField(TEXT("DiscountFactor"), TrainerSettings.DiscountFactor);
-		PPOConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(TrainerSettings.Device));
-		PPOConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainerSettings.bUseTensorboard);
-		PPOConfigObject->SetBoolField(TEXT("SaveSnapshots"), TrainerSettings.bSaveSnapshots);
+		TrainingConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
+		TrainingConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("PPO"));
+		TrainingConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
 
-		ConfigObject->SetObjectField(TEXT("PPOSettings"), PPOConfigObject);
+		TrainingConfigObject->SetNumberField(TEXT("IterationNum"), TrainerSettings.IterationNum);
+		TrainingConfigObject->SetNumberField(TEXT("LearningRatePolicy"), TrainerSettings.LearningRatePolicy);
+		TrainingConfigObject->SetNumberField(TEXT("LearningRateCritic"), TrainerSettings.LearningRateCritic);
+		TrainingConfigObject->SetNumberField(TEXT("LearningRateDecay"), TrainerSettings.LearningRateDecay);
+		TrainingConfigObject->SetNumberField(TEXT("WeightDecay"), TrainerSettings.WeightDecay);
+		TrainingConfigObject->SetNumberField(TEXT("PolicyBatchSize"), TrainerSettings.PolicyBatchSize);
+		TrainingConfigObject->SetNumberField(TEXT("CriticBatchSize"), TrainerSettings.CriticBatchSize);
+		TrainingConfigObject->SetNumberField(TEXT("PolicyWindow"), TrainerSettings.PolicyWindow);
+		TrainingConfigObject->SetNumberField(TEXT("IterationsPerGather"), TrainerSettings.IterationsPerGather);
+		TrainingConfigObject->SetNumberField(TEXT("CriticWarmupIterations"), TrainerSettings.CriticWarmupIterations);
+		TrainingConfigObject->SetNumberField(TEXT("EpsilonClip"), TrainerSettings.EpsilonClip);
+		TrainingConfigObject->SetNumberField(TEXT("ActionSurrogateWeight"), TrainerSettings.ActionSurrogateWeight);
+		TrainingConfigObject->SetNumberField(TEXT("ActionRegularizationWeight"), TrainerSettings.ActionRegularizationWeight);
+		TrainingConfigObject->SetNumberField(TEXT("ActionEntropyWeight"), TrainerSettings.ActionEntropyWeight);
+		TrainingConfigObject->SetNumberField(TEXT("ReturnRegularizationWeight"), TrainerSettings.ReturnRegularizationWeight);
+		TrainingConfigObject->SetNumberField(TEXT("GaeLambda"), TrainerSettings.GaeLambda);
+		TrainingConfigObject->SetBoolField(TEXT("AdvantageNormalization"), TrainerSettings.bAdvantageNormalization);
+		TrainingConfigObject->SetNumberField(TEXT("AdvantageMin"), TrainerSettings.AdvantageMin);
+		TrainingConfigObject->SetNumberField(TEXT("AdvantageMax"), TrainerSettings.AdvantageMax);
+		TrainingConfigObject->SetBoolField(TEXT("UseGradNormMaxClipping"), TrainerSettings.bUseGradNormMaxClipping);
+		TrainingConfigObject->SetNumberField(TEXT("GradNormMax"), TrainerSettings.GradNormMax);
+		TrainingConfigObject->SetNumberField(TEXT("TrimEpisodeStartStepNum"), TrainerSettings.TrimEpisodeStartStepNum);
+		TrainingConfigObject->SetNumberField(TEXT("TrimEpisodeEndStepNum"), TrainerSettings.TrimEpisodeEndStepNum);
+		TrainingConfigObject->SetNumberField(TEXT("Seed"), TrainerSettings.Seed);
+		TrainingConfigObject->SetNumberField(TEXT("DiscountFactor"), TrainerSettings.DiscountFactor);
+		TrainingConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(TrainerSettings.Device));
+		TrainingConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainerSettings.bUseTensorboard);
+		TrainingConfigObject->SetBoolField(TEXT("SaveSnapshots"), TrainerSettings.bSaveSnapshots);
 
-		ExternalTrainer->SendConfig(ConfigObject, LogSettings);
+		ExternalTrainer->SendConfigs(DataConfigObject, TrainingConfigObject, LogSettings);
 
 		Response = ExternalTrainer->SendNetwork(PolicyNetworkId, PolicyNetwork, PolicyNetworkLock);
 

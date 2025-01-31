@@ -283,10 +283,11 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 	DecoderNetworkId = Trainer->AddNetwork(*Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
 	ReplayBufferId = Trainer->AddReplayBuffer(*ReplayBuffer);
 	
-	TSharedRef<FJsonObject> ConfigObject = CreateConfig(TrainingSettings);
+	TSharedRef<FJsonObject> DataConfigObject = CreateDataConfig();
+	TSharedRef<FJsonObject> TrainerConfigObject = CreateTrainerConfig(TrainingSettings);
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending config..."), *GetName());
-	SendConfig(ConfigObject);
+	UE_LOG(LogLearning, Display, TEXT("%s: Sending configs..."), *GetName());
+	SendConfigs(DataConfigObject, TrainerConfigObject);
 
 	UE_LOG(LogLearning, Display, TEXT("%s: Sending initial policy..."), *GetName());
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
@@ -337,14 +338,9 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 	bIsTraining = true;
 }
 
-TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateConfig(const FLearningAgentsPPOTrainingSettings& TrainingSettings) const
+TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateDataConfig() const
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
-
-	// Add Training Config Entries
-	ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
-	ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("PPO"));
-	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
 
 	const int32 ObservationSchemaId = 0;
 	const int32 ActionSchemaId = 0;
@@ -444,16 +440,28 @@ TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateConfig(const FLearningA
 
 	ConfigObject->SetObjectField(TEXT("Schemas"), SchemasObject);
 
-	// Add PPO Specific Config Entries
+	return ConfigObject;
+}
+
+TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateTrainerConfig(const FLearningAgentsPPOTrainingSettings& TrainingSettings) const
+{
+	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
+
+	// Add Training Task-specific Config Entries
+	ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
+	ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("PPO"));
+	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
+
+	// Add PPO-specific Config Entries
 	ConfigObject->SetObjectField(TEXT("PPOSettings"), TrainingSettings.AsJsonConfig());
 
 	return ConfigObject;
 }
 
-void ULearningAgentsPPOTrainer::SendConfig(const TSharedRef<FJsonObject>& ConfigObject)
+void ULearningAgentsPPOTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
-	Response = Trainer->SendConfig(ConfigObject, UE::Learning::ELogSetting::Normal);
+	Response = Trainer->SendConfigs(DataConfigObject, TrainerConfigObject);
 	
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

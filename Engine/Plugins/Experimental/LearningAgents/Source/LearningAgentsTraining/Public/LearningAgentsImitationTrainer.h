@@ -244,8 +244,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
 	bool bHasTrainingFailed = false;
 
-	TSharedRef<FJsonObject> CreateConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const;
-	void SendConfig(const TSharedRef<FJsonObject>& ConfigObject);
+	TSharedRef<FJsonObject> CreateDataConfig() const;
+	TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const;
+	void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
 
 	void DoneTraining();
 

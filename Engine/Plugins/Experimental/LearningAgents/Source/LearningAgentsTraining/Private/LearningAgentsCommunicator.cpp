@@ -83,23 +83,47 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 		return Communicator;
 	}
 
-	const FString IntermediatePath = UE::Learning::Trainer::GetIntermediatePath(TrainerProcessSettings.GetIntermediatePath());
+	// Task Name
+	FString CmdLineTaskName;
+	bool bTaskNameOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsTaskName="), CmdLineTaskName);
+	if (bTaskNameOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Task Name from the cmdline: %s"), *CmdLineTaskName);
+	}
 
+	// Timeout
+	float CmdLineTimeout;
+	bool bTimeoutOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsTimeout="), CmdLineTimeout);
+	if (bTimeoutOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Timeout with value from the cmdline: %f"), CmdLineTimeout);
+	}
+
+	// Controls Guid
+	// We have to use FGuid::Parse to accept more guid formats
 	FString CmdLineControlsGuidString;
 	FGuid CmdLineControlsGuid;
 	if (FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsControlsGuid="), CmdLineControlsGuidString) && FGuid::Parse(CmdLineControlsGuidString, CmdLineControlsGuid))
 	{
-		UE_LOG(LogLearning, Display, TEXT("Mapping Controls Guid override from the cmdline: %s"), *CmdLineControlsGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+		UE_LOG(LogLearning, Display, TEXT("Overriding Controls Guid with value from the cmdline: %s"), *CmdLineControlsGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+	}
+
+	// Config Path
+	FString CmdLineConfigPath;
+	bool bConfigPathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsConfigPath="), CmdLineConfigPath);
+	if (bConfigPathOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Config Path with value from the cmdline: %s"), *CmdLineConfigPath);
 	}
 
 	Communicator.Trainer = MakeShared<UE::Learning::FSharedMemoryTrainer>(
-		SharedMemorySettings.TaskName,
+		bTaskNameOverridden ? CmdLineTaskName : SharedMemorySettings.TaskName,
 		TrainerProcess.TrainerProcess,
 		FParse::Param(FCommandLine::Get(), TEXT("LearningAgentsUseExternalTrainingProcess")) || SharedMemorySettings.bUseExternalTrainingProcess,
 		CmdLineControlsGuid.IsValid() ? CmdLineControlsGuid : SharedMemorySettings.ControlsGuid,
-		SharedMemorySettings.ConfigPath.Path,
-		IntermediatePath,
-		SharedMemorySettings.Timeout);
+		bConfigPathOverridden ? CmdLineConfigPath : SharedMemorySettings.ConfigPath.Path,
+		UE::Learning::Trainer::GetIntermediatePath(TrainerProcessSettings.GetIntermediatePath()),
+		bTimeoutOverridden ? CmdLineTimeout : SharedMemorySettings.Timeout);
 
 	return Communicator;
 }
@@ -166,6 +190,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
 
+	// Ip Address
 	FString CmdLineIpAddress;
 	bool bIpAddressOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsIpAddress="), CmdLineIpAddress);
 	if (bIpAddressOverridden)
@@ -173,6 +198,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 		UE_LOG(LogLearning, Display, TEXT("Using Ip Address override from the cmdline: %s"), *CmdLineIpAddress);
 	}
 
+	// Port
 	uint32 CmdLinePort;
 	bool bPortOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsPort="), CmdLinePort);
 	if (bPortOverridden)
@@ -180,13 +206,22 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 		UE_LOG(LogLearning, Display, TEXT("Using Port override from the cmdline: %u"), CmdLinePort);
 	}
 
+	// Timeout
+	float CmdLineTimeout;
+	bool bTimeoutOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsTimeout="), CmdLineTimeout);
+	if (bTimeoutOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Overriding Timeout with value from the cmdline: %f"), CmdLineTimeout);
+	}
+
 	FLearningAgentsCommunicator Communicator;
 	Communicator.Trainer = MakeShared<UE::Learning::FSocketTrainer>(
 		Response,
 		TrainerProcess.TrainerProcess,
+		FParse::Param(FCommandLine::Get(), TEXT("LearningAgentsUseExternalTrainingProcess")) || SocketSettings.bUseExternalTrainingProcess,
 		bIpAddressOverridden ? *CmdLineIpAddress : *SocketSettings.IpAddress,
 		bPortOverridden ? CmdLinePort : SocketSettings.Port,
-		SocketSettings.Timeout);
+		bTimeoutOverridden ? CmdLineTimeout : SocketSettings.Timeout);
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

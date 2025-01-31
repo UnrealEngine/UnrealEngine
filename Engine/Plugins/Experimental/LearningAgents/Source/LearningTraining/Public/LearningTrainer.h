@@ -130,7 +130,7 @@ namespace UE::Learning
 		/**
 		* Default Log Settings to use during communication.
 		*/
-		static constexpr ELogSetting DefaultLogSettings = ELogSetting::Silent;
+		static constexpr ELogSetting DefaultLogSettings = ELogSetting::Normal;
 
 		/**
 		* Default IP to use for networked training

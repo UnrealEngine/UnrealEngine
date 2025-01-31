@@ -419,8 +419,19 @@ private:
 	TUniquePtr<UE::Learning::FReplayBuffer> ReplayBuffer;
 	TSharedPtr<UE::Learning::IExternalTrainer> Trainer;
 
-	TSharedRef<FJsonObject> CreateConfig(const FLearningAgentsPPOTrainingSettings& TrainingSettings) const;
-	void SendConfig(const TSharedRef<FJsonObject>& ConfigObject);
+	/**
+	 * The data config contains the info needed to create the neural network models and the supporting data buffers.
+	 * These need to stay synchronized between UE and the trainer process, otherwise we will run into memory errors.
+	 */
+	TSharedRef<FJsonObject> CreateDataConfig() const;
+
+	/**
+	 * The trainer config contains the info needed run our specific training algorithm.
+	 * In theory, most of these values can be easily overridden on the trainer process side without causing any errors.
+	 */
+	TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsPPOTrainingSettings& TrainingSettings) const;
+
+	void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
 
 	void DoneTraining();
 
