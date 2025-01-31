@@ -635,7 +635,7 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 
 			const FRigModuleReference* ConnectorModule = Model->FindModule(ConnectorModulePath);
 			const FRigModuleReference* TargetModule = Model->FindModule(TargetModulePath);
-			if(ConnectorModule == nullptr || TargetModule == nullptr)
+			if(ConnectorModule == nullptr || TargetModule == nullptr || ConnectorModule == TargetModule)
 			{
 				continue;
 			}
