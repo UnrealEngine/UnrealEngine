@@ -6,7 +6,8 @@
 #include "HAL/PlatformTime.h"
 #include "VerseVM/VVMLog.h"
 
-static float GVerseHangDetectionThresholdSeconds = 3.0f;
+// TODO: Once the new VM lands, we should attempt to reduce GVerseHangDetectionThresholdSeconds back to 3.0. #jira SOL-7622
+static float GVerseHangDetectionThresholdSeconds = 9.0f;
 static float GVerseHangDetectionThresholdSecondsDuringCook = 120.0f;
 static bool GVerseHangDetectionDuringDebugging = false;
 
