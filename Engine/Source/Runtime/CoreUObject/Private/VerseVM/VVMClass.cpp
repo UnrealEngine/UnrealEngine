@@ -151,6 +151,32 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(EmergentTypesCache, TEXT("EmergentTypesCache"));
 }
 
+void VClass::SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor)
+{
+	uint32 NumInherited = 0;
+	if (!Visitor.IsLoading())
+	{
+		NumInherited = This->NumInherited;
+	}
+
+	Visitor.Visit(NumInherited, TEXT("NumInherited"));
+	if (Visitor.IsLoading())
+	{
+		size_t NumBytes = offsetof(VClass, Inherited) + NumInherited * sizeof(Inherited[0]);
+		This = new (Context.Allocate(FHeap::DestructorSpace, NumBytes)) VClass(Context, NumInherited);
+	}
+}
+
+void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	VNamedType::SerializeImpl(Context, Visitor);
+	Visitor.Visit(bNativeRepresentation, TEXT("bNativeRepresentation"));
+	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EKind>&>(Kind), TEXT("Kind"));
+	Visitor.Visit(Archetype, TEXT("Archetype"));
+	Visitor.Visit(Constructor, TEXT("Constructor"));
+	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
+}
+
 VClass::VClass(
 	FAllocationContext Context,
 	VPackage* InPackageScope,
@@ -213,30 +239,23 @@ VClass::VClass(
 		new (&Inherited[Index]) TWriteBarrier<VClass>(Context, InInherited[Index]);
 	}
 
-	VScope* ClassScope = nullptr;
 	Archetype.Set(Context, VArchetype::NewUninitialized(Context, InArchetype.NumEntries));
 
 	// NOTE: (yiliang.siew) We're not interested in structs/interfaces, since they can't have methods anyway.
+	VClass* BaseClass = nullptr;
 	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 	{
 		// `(super:)` only refers to the first superclass in the inheritance hierarchy - `(super:)` can't be chained.
 		// There are no captures here because anything that the class can capture right now (e.g. module-level variables)
 		// are going to be available in the frame.
-		ClassScope = &VScope::New(Context, Inherited[0].Get());
+		BaseClass = Inherited[0].Get();
 
 		// Also point the current class's delegating archetype to point to the superclass's archetype,
 		// since after we finish construction of this class, we should be continuing with the immediate superclass.
-		Archetype->NextArchetype.Set(Context, *Inherited[0].Get()->Archetype.Get());
+		Archetype->NextArchetype.Set(Context, *BaseClass->Archetype.Get());
 	}
 
-	// Even for a base class, we still want to set the scope accordingly for lambda captures, which may capture other
-	// variables but not necessitate having a superclass. We'll still just create the scope for now for consistency.
-	// A proper scope with the actual capture slots will be made in `NewObject` when it actually runs.
-	if (!ClassScope)
-	{
-		ClassScope = &VScope::New(Context);
-	}
-	V_DIE_UNLESS(ClassScope);
+	VScope& ClassScope = VScope::New(Context, BaseClass);
 
 	// NOTE: (yiliang.siew) We mark the constructor with a backpointer to the current class it was used to construct with
 	// since we need this information in constructor functions.
@@ -250,14 +269,14 @@ VClass::VClass(
 		// Unless it's a native function, in which case the full `VNativeFunction` is put in the constructor entry.
 		if (VProcedure* CurrentProcedure = CurrentEntry.Value.Get().DynamicCast<VProcedure>())
 		{
-			VFunction& NewFunctionWithSuper = VFunction::NewUnbound(Context, *CurrentProcedure, *ClassScope);
+			VFunction& NewFunctionWithSuper = VFunction::NewUnbound(Context, *CurrentProcedure, ClassScope);
 			CurrentEntry.Value.Set(Context, NewFunctionWithSuper);
 		}
 	}
 
 	// For the class body procedure itself, we also need to wrap it with a scope that contains `(super:)` since class fields
 	// can also reference the superclass.
-	VFunction& NewConstructorFunctionWithSuper = VFunction::NewUnbound(Context, InConstructor, *ClassScope);
+	VFunction& NewConstructorFunctionWithSuper = VFunction::NewUnbound(Context, InConstructor, ClassScope);
 	Constructor.Set(Context, NewConstructorFunctionWithSuper);
 
 	// If we have an `@import_as` class we need to give the class a shape at this point since `CreateUEType` will not be called
@@ -276,20 +295,16 @@ VClass::VClass(
 
 		if (bIsUHTVerseClass)
 		{
-			auto CreateProperty = [this, InImportStruct](VArchetype::VEntry& Entry, int32) {
-				FString PropName = Entry.Name.Get()->AsString();
-				FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
-				FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
-				check(FieldProperty); // should have been verified at script compile time
-				return FieldProperty;
-			};
-			auto CreateFunction = [](VArchetype::VEntry&) {
-				return nullptr;
-			};
-			CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
+			CreateShapeForExistingUStruct(Context);
 			ValidateShape();
 		}
 	}
+}
+
+VClass::VClass(FAllocationContext Context, uint32 InNumInherited)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
+	, NumInherited(InNumInherited)
+{
 }
 
 VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArchetype)
@@ -584,6 +599,22 @@ void VClass::ValidateShape()
 			}
 		}
 	}
+}
+
+void VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
+{
+	UStruct* UeType = GetUEType<UStruct>();
+	auto CreateProperty = [this, UeType](VArchetype::VEntry& Entry, int32) {
+		FString PropName = Entry.Name.Get()->AsString();
+		FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
+		FProperty* FieldProperty = UeType->FindPropertyByName(UePropName);
+		check(FieldProperty); // should have been verified at script compile time
+		return FieldProperty;
+	};
+	auto CreateFunction = [](VArchetype::VEntry&) {
+		return nullptr;
+	};
+	CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
 }
 
 namespace

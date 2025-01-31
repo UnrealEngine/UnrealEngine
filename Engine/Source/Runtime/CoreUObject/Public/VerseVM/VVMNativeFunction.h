@@ -29,11 +29,11 @@ struct VNativeFunction : VHeapValue
 
 	static constexpr char DecoratorString[] = "Native";
 
-	const uint32 NumPositionalParameters;
-
 	// Interface between VerseVM and C++
 	using Args = TArrayView<VValue>;
 	using FThunkFn = FNativeCallResult (*)(FRunningContext, VValue Scope, Args Arguments);
+
+	uint32 NumPositionalParameters;
 
 	// The C++ function to call
 	FThunkFn Thunk;
@@ -41,15 +41,15 @@ struct VNativeFunction : VHeapValue
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VValue> Self;
 
-	static VNativeFunction& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VValue InSelf = VValue())
+	static VNativeFunction& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VValue InSelf)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, NumPositionalParameters, Thunk, InName, InSelf);
+		return *new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, NumPositionalParameters, Thunk, &InName, InSelf);
 	}
 
 	VNativeFunction& Bind(FAllocationContext Context, VValue InSelf)
 	{
 		checkf(!HasSelf(), TEXT("Attempting to bind `Self` to a `VNativeFunction` that already has it set; this is probably a mistake in the code generation."));
-		return *new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, NumPositionalParameters, Thunk, *Name, InSelf);
+		return VNativeFunction::New(Context, NumPositionalParameters, Thunk, *Name, InSelf);
 	}
 
 	// Lookup a native function and set it's thunk to a C++ function
@@ -57,14 +57,16 @@ struct VNativeFunction : VHeapValue
 
 	COREUOBJECT_API bool HasSelf() const;
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	static void SerializeLayout(FAllocationContext Context, VNativeFunction*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	VNativeFunction(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString& InName, VValue InSelf)
+	VNativeFunction(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName, VValue InSelf)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumPositionalParameters(InNumPositionalParameters)
 		, Thunk(InThunk)
-		, Name(Context, &InName)
+		, Name(Context, InName)
 		, Self(Context, InSelf)
 	{
 	}

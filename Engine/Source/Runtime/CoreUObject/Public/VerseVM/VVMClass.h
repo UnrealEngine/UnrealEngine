@@ -215,6 +215,9 @@ struct VClass : VNamedType
 		VArchetype& InArchetype,
 		VProcedure& InConstructor);
 
+	static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
 private:
 	COREUOBJECT_API VClass(
 		FAllocationContext Context,
@@ -230,6 +233,8 @@ private:
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
 		VProcedure& InConstructor);
+
+	COREUOBJECT_API VClass(FAllocationContext Context, uint32 NumInherited);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VArchetype::VEntry>& Entries, const VArchetype& Base);
@@ -254,10 +259,11 @@ private:
 	bool SubsumesImpl(FAllocationContext, VValue);
 
 	void CreateShapeForUStruct(
-		Verse::FAllocationContext Context,
+		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	void ValidateShape();
+	void CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	EKind Kind;
@@ -284,6 +290,7 @@ private:
 	TWriteBarrier<VClass> Inherited[];
 
 	friend class FInterpreter;
+	friend class UVerseClass;
 };
 
 template <class SubTypeOfUStruct>

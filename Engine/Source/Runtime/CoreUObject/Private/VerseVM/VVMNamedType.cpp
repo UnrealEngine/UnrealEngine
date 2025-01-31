@@ -25,6 +25,17 @@ void VNamedType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(AssociatedUEType, TEXT("AssociatedUEType"));
 }
 
+void VNamedType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Package, TEXT("Package"));
+	Visitor.Visit(RelativePath, TEXT("RelativePath"));
+	Visitor.Visit(BaseName, TEXT("BaseName"));
+	Visitor.Visit(AttributeIndices, TEXT("AttributeIndices"));
+	Visitor.Visit(Attributes, TEXT("Attributes"));
+	Visitor.Visit(bNativeBound, TEXT("bNativeBound"));
+	Visitor.Visit(AssociatedUEType, TEXT("AssociatedUEType"));
+}
+
 VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound)
 	: VType(Context, EmergentType)
 	, Package(Context, InPackage)
@@ -39,6 +50,11 @@ VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, 
 		AssociatedUEType.Set(Context, InImportType);
 		Package->NotifyUsedImport(Context, this);
 	}
+}
+
+VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType)
+	: VType(Context, EmergentType)
+{
 }
 
 void VNamedType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)

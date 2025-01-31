@@ -45,6 +45,21 @@ void VNativeFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 	}
 }
 
+void VNativeFunction::SerializeLayout(FAllocationContext Context, VNativeFunction*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, 0, nullptr, nullptr, VValue());
+	}
+}
+
+void VNativeFunction::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
+	Visitor.Visit(Name, TEXT("Name"));
+	Visitor.Visit(Self, TEXT("Self"));
+}
+
 void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)
 {
 	// Function names are decorated twice: Once with the scope path they are defined in,

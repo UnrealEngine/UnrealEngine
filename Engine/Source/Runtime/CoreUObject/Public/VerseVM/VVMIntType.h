@@ -39,6 +39,10 @@ struct VIntType : VType
 
 	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
+	static constexpr bool SerializeIdentity = false;
+	static void SerializeLayout(FAllocationContext Context, VIntType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
+
 private:
 	explicit VIntType(FAllocationContext& Context, VInt InMin, VInt InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))

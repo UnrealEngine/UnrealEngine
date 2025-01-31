@@ -45,6 +45,7 @@ struct FStructuredArchiveVisitor
 	void Visit(uint8& Value, const TCHAR* ElementName);
 	void Visit(int32& Value, const TCHAR* ElementName);
 	void Visit(uint32& Value, const TCHAR* ElementName);
+	void Visit(double& Value, const TCHAR* ElementName);
 	void Visit(FUtf8String& Value, const TCHAR* ElementName);
 	void VisitBulkData(void* Data, uint64 DataSize, const TCHAR* ElementName);
 

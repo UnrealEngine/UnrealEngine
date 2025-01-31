@@ -257,8 +257,10 @@ public:
 	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName);
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-	Verse::TWriteBarrier<Verse::VShape> Shape;
+	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VClass> Class;
+
+	Verse::TWriteBarrier<Verse::VShape> Shape;
 #endif
 
 	/**

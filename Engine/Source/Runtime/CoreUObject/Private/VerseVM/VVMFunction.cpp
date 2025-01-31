@@ -51,6 +51,21 @@ void VFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationC
 	}
 }
 
+void VFunction::SerializeLayout(FAllocationContext Context, VFunction*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, nullptr, VValue(), nullptr);
+	}
+}
+
+void VFunction::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Procedure, TEXT("Procedure"));
+	Visitor.Visit(Self, TEXT("Self"));
+	Visitor.Visit(ParentScope, TEXT("ParentScope"));
+}
+
 bool VFunction::HasSelf() const
 {
 	return !Self.Get().IsUninitialized();

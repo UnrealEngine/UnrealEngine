@@ -85,5 +85,19 @@ void VIntType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCo
 	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
+void VIntType::SerializeLayout(FAllocationContext Context, VIntType*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VIntType::New(Context, VInt(), VInt());
+	}
+}
+
+void VIntType::SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Min, TEXT("Min"));
+	Visitor.Visit(Max, TEXT("Max"));
+}
+
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

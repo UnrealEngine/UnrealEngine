@@ -46,34 +46,37 @@ struct VFunction : VHeapValue
 
 	static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, Self, nullptr);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, Self, nullptr);
 	}
 
 	/// Use this when you're constructing a function where you passing captures to it for its lexical scope - i.e. a
 	/// method that binds `Self` lazily at runtime, but captures `(super:)` in its current scope.
 	static VFunction& NewUnbound(FAllocationContext Context, VProcedure& Procedure, VScope& InScope)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, VValue(), &InScope);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, VValue(), &InScope);
 	}
 
 	VFunction& Bind(FAllocationContext Context, VValue InSelf)
 	{
 		checkf(!HasSelf(), TEXT("Attempting to bind `Self` to a `VFunction` that already has it set; this is probably a mistake in the code generation."));
 		checkf(ParentScope, TEXT("The function should already have had its scope set; this is probably a mistake in the code generation."));
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, *Procedure.Get(), InSelf, ParentScope.Get());
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure.Get(), InSelf, ParentScope.Get());
 	}
 
 	VProcedure& GetProcedure() { return *Procedure.Get(); }
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
-
 	/// Checks if the function is already bound.
 	COREUOBJECT_API bool HasSelf() const;
 
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
+	static void SerializeLayout(FAllocationContext Context, VFunction*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
 private:
-	VFunction(FAllocationContext Context, VProcedure& InFunction, VValue InSelf, VScope* InParentScope)
+	VFunction(FAllocationContext Context, VProcedure* InFunction, VValue InSelf, VScope* InParentScope)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Procedure(Context, &InFunction)
+		, Procedure(Context, InFunction)
 		, Self(Context, InSelf)
 		, ParentScope(Context, InParentScope)
 	{

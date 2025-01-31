@@ -125,8 +125,8 @@ struct FMarkStackVisitor
 
 	// Mimic FStructuredArchiveVisitor so Visit overloads can call these unconditionally.
 
-	void Visit(uint8 Value, const TCHAR*) {}
-	void Visit(uint32 Value, const TCHAR*) {}
+	void Visit(uint8 Value, const TCHAR* ElementName) {}
+	void Visit(uint32 Value, const TCHAR* ElementName) {}
 
 private:
 	FMarkStack& MarkStack;

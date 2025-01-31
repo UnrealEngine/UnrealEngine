@@ -36,10 +36,14 @@ struct VNamedType : VType
 	UFieldType* GetUETypeChecked() const { return CastChecked<UFieldType>(AssociatedUEType.Get().AsUObject()); }
 	void AddRedirect(ECoreRedirectFlags Kind);
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 protected:
 	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound);
+
+	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType);
 
 	// The Verse path identifying this type, split into package, path, and name.
 

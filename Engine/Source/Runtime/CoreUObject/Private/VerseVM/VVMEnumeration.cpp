@@ -18,6 +18,27 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VEnumeration)
 TGlobalTrivialEmergentTypePtr<&VEnumeration::StaticCppClassInfo> VEnumeration::GlobalTrivialEmergentType;
 
+void VEnumeration::SerializeLayout(FAllocationContext Context, VEnumeration*& This, FStructuredArchiveVisitor& Visitor)
+{
+	int32 NumEnumerators = 0;
+	if (!Visitor.IsLoading())
+	{
+		NumEnumerators = This->NumEnumerators;
+	}
+
+	Visitor.Visit(NumEnumerators, TEXT("NumEnumerators"));
+	if (Visitor.IsLoading())
+	{
+		This = new (Context.AllocateFastCell(sizeof(VEnumeration) + NumEnumerators * sizeof(TWriteBarrier<VEnumerator>))) VEnumeration(Context, NumEnumerators);
+	}
+}
+
+void VEnumeration::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	VNamedType::SerializeImpl(Context, Visitor);
+	Visitor.Visit(Enumerators, NumEnumerators, TEXT("Enumerators"));
+}
+
 template <typename TVisitor>
 void VEnumeration::VisitReferencesImpl(TVisitor& Visitor)
 {
@@ -44,6 +65,12 @@ VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArr
 			}
 		}
 	}
+}
+
+VEnumeration::VEnumeration(FAllocationContext Context, int32 InNumEnumerators)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
+	, NumEnumerators(InNumEnumerators)
+{
 }
 
 UEnum* VEnumeration::CreateUEType(FAllocationContext Context)

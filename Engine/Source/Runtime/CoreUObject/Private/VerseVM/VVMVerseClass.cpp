@@ -28,6 +28,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/VerseValueProperty.h"
+#include <VerseVM/VVMGlobalHeapRoot.h>
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -91,6 +92,26 @@ UE::Core::FVersePath UVerseClass::GetVersePath() const
 	return Result;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+struct FVerseDisregardForGC : Verse::FGlobalHeapRoot
+{
+	virtual void Visit(Verse::FMarkStackVisitor& Visitor) override
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Visitor.Visit(Items, TEXT("Items"));
+	}
+
+	void Add(Verse::FAllocationContext Context, Verse::VCell* Cell)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Items.Add({Context, Cell});
+	}
+
+	UE::FMutex Mutex;
+	TArray<Verse::TWriteBarrier<Verse::VCell>> Items;
+};
+#endif
+
 void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
@@ -130,6 +151,18 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 					Ar.Preload(TaskClass);
 				}
 			}
+		}
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+		Class->CreateShapeForExistingUStruct(Context);
+		Class->ValidateShape();
+
+		if (GUObjectArray.IsDisregardForGC(this))
+		{
+			static FVerseDisregardForGC GVerseDisregardForGC;
+			GVerseDisregardForGC.Add(Context, Shape.Get());
 		}
 #endif
 
@@ -883,7 +916,6 @@ void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Col
 	Super::AddReferencedObjects(InThis, Collector);
 	UVerseClass* This = static_cast<UVerseClass*>(InThis);
 	Collector.AddReferencedVerseValue(This->Shape);
-	Collector.AddReferencedVerseValue(This->Class);
 }
 #endif
 

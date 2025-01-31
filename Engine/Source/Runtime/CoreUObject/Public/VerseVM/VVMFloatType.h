@@ -45,6 +45,10 @@ struct VFloatType : VType
 
 	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
+	static constexpr bool SerializeIdentity = false;
+	static void SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
+
 private:
 	explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))

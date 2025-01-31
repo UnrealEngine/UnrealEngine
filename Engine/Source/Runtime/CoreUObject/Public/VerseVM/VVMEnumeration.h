@@ -21,7 +21,7 @@ struct VEnumeration : VNamedType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VNamedType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	const int32 NumEnumerators;
+	int32 NumEnumerators;
 
 	// Find enumerator for a given int value
 	VEnumerator& GetEnumeratorChecked(int32 IntValue) const;
@@ -41,8 +41,12 @@ struct VEnumeration : VNamedType
 	 */
 	static VEnumeration& New(FAllocationContext Context, VPackage* Package, VArray* RelativePath, VArray* EnumName, VArray* AttributeIndices, VArray* Attributes, UEnum* ImportEnum, bool bNative, const TArray<VEnumerator*>& Enumerators);
 
+	static void SerializeLayout(FAllocationContext Context, VEnumeration*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
 private:
 	COREUOBJECT_API VEnumeration(FAllocationContext Context, VPackage* InPackage, VArray* InRelativePath, VArray* InEnumName, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, bool bInNative, const TArray<VEnumerator*>& InEnumerators);
+	COREUOBJECT_API VEnumeration(FAllocationContext Context, int32 InNumEnumerators);
 
 	/// Creates an associated UEnum for this VEnumeration
 	COREUOBJECT_API UEnum* CreateUEType(FAllocationContext Context);

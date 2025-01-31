@@ -894,7 +894,7 @@ VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
 		return CurrentPackage;
 	}
 
-	if (CellToPackage == nullptr && CurrentPackage != nullptr)
+	if (CellToPackage == nullptr && Package != nullptr)
 	{
 		FAllocationContext Context(this, EIsInHandshake::No);
 		CellToPackage = &VWeakCellMap::New(Context);

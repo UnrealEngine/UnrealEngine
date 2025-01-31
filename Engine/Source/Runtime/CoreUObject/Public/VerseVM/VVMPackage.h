@@ -67,15 +67,18 @@ struct VPackage : VCell
 
 	static VPackage& New(FAllocationContext Context, VArray& Name, VArray& RootPath, uint32 Capacity)
 	{
-		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, Name, RootPath, Capacity);
+		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, &Name, &RootPath, Capacity);
 	}
 
 	COREUOBJECT_API void RecordCells(FAllocationContext Context);
 
+	static void SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
 private:
 	friend struct VIntrinsics;
 
-	COREUOBJECT_API VPackage(FAllocationContext Context, VArray& InName, VArray& InRootPath, uint32 Capacity);
+	COREUOBJECT_API VPackage(FAllocationContext Context, VArray* InName, VArray* InRootPath, uint32 Capacity);
 	~VPackage();
 
 	TWriteBarrier<VArray> Name;

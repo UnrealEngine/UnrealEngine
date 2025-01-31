@@ -67,6 +67,27 @@ void VFloatType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
+void VFloatType::SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VFloatType::New(Context, VFloat(), VFloat());
+	}
+}
+
+void VFloatType::SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor)
+{
+	double ScratchMin = Min.AsDouble();
+	double ScratchMax = Max.AsDouble();
+	Visitor.Visit(ScratchMin, TEXT("Min"));
+	Visitor.Visit(ScratchMax, TEXT("Max"));
+	if (Visitor.IsLoading())
+	{
+		Min = VFloat(ScratchMin);
+		Max = VFloat(ScratchMax);
+	}
+}
+
 } // namespace Verse
 
 #endif

@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEnumeration.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -35,6 +36,21 @@ void VEnumerator::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocatio
 	Builder << UTF8TEXT('.');
 	Builder << GetName()->AsStringView();
 	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
+}
+
+void VEnumerator::SerializeLayout(FAllocationContext Context, VEnumerator*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VEnumerator::New(Context, nullptr, 0);
+	}
+}
+
+void VEnumerator::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Enumeration, TEXT("Enumeration"));
+	Visitor.Visit(Name, TEXT("Name"));
+	Visitor.Visit(IntValue, TEXT("IntValue"));
 }
 
 } // namespace Verse

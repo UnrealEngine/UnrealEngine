@@ -646,6 +646,11 @@ protected:
 	}
 };
 
+struct FAllocationContextPromise
+{
+	FAllocationContextPromise() = default;
+};
+
 // Having an allocation context means:
 //
 // - You can access the heap.
@@ -665,6 +670,12 @@ struct FAllocationContext : FAccessContext
 	}
 	FAllocationContext(const FRunningContext& Other)
 		: FAccessContext(Other)
+	{
+		CheckAllocationInvariants();
+	}
+
+	FAllocationContext(const FAllocationContextPromise& Promise)
+		: FAllocationContext(FContextImpl::GetCurrentImpl(), EIsInHandshake::No)
 	{
 		CheckAllocationInvariants();
 	}
