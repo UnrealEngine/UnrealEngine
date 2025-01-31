@@ -187,6 +187,7 @@ public:
 	FOnSourcesViewChanged& GetOnSourcesViewChanged() { return OnSourcesViewChanged; }
 	FOnAssetPathChanged& GetOnAssetPathChanged() { return OnAssetPathChanged; }
 	FOnContentBrowserSettingChanged& GetOnContentBrowserSettingChanged() { return OnContentBrowserSettingChanged; }
+	FOnDeleteFolders& GetOnDeleteFolders() { return OnDeleteFolders; }
 
 	/** Override list of paths to select by default */
 	FDefaultSelectedPathsDelegate& GetDefaultSelectedPathsDelegate() { return DefaultSelectedPathsDelegate; }
@@ -259,6 +260,7 @@ private:
 	FOnSourcesViewChanged OnSourcesViewChanged;
 	FOnAssetPathChanged OnAssetPathChanged;
 	FOnContentBrowserSettingChanged OnContentBrowserSettingChanged;
+	FOnDeleteFolders OnDeleteFolders;
 
 	FDefaultSelectedPathsDelegate DefaultSelectedPathsDelegate;
 	FDefaultPathsToExpandDelegate DefaultPathsToExpandDelegate;

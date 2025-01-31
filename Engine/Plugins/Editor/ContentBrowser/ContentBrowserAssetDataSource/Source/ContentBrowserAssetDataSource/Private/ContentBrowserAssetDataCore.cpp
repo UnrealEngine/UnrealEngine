@@ -13,7 +13,9 @@
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDataUtils.h"
+#include "ContentBrowserItemPath.h"
 #include "ContentBrowserMenuContexts.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/Level.h"
@@ -918,12 +920,19 @@ bool PrivatizeItems(IAssetTools* InAssetTools, IAssetRegistry* InAssetRegistry, 
 
 bool DeleteAssetFolderItems(TArrayView<const TSharedRef<const FContentBrowserAssetFolderItemDataPayload>> InFolderPayloads)
 {
-	TArray<FString> FoldersToDelete;
+	TArray<FContentBrowserItemPath> ItemPathsToDelete;
+	ItemPathsToDelete.Reserve(InFolderPayloads.Num());
 
 	for (const TSharedRef<const FContentBrowserAssetFolderItemDataPayload>& FolderPayload : InFolderPayloads)
 	{
-		FoldersToDelete.Add(FolderPayload->GetInternalPath().ToString());
+		ItemPathsToDelete.Add(FContentBrowserItemPath(FolderPayload->GetInternalPath(), EContentBrowserPathType::Internal));
 	}
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	ContentBrowserModule.GetOnDeleteFolders().Broadcast(ItemPathsToDelete);
+
+	TArray<FString> FoldersToDelete;
+	Algo::Transform(ItemPathsToDelete, FoldersToDelete, [](FContentBrowserItemPath ItemPath) { return ItemPath.GetInternalPathString(); });
 
 	return FoldersToDelete.Num() > 0
 		&& AssetViewUtils::DeleteFolders(FoldersToDelete);
