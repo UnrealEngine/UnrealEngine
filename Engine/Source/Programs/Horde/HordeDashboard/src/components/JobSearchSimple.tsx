@@ -169,7 +169,12 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
          });
       }
 
-      templateOptions.push({ key: `${cat}_category`, text: cat, subMenuProps: { items: subItems } });
+      templateOptions.push({ 
+         key: `${cat}_category`,
+         text: cat,
+         iconProps: { iconName: allCatTemplatesSelected ? 'Tick' : someCatTemplatesSelected ? 'Form' : '', style: { fontSize: '14px' } },
+         subMenuProps: { items: subItems }
+      });
 
    })
 
@@ -196,7 +201,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
             return false;
          }} >
          <Checkbox indeterminate={someTemplatesSelected} checked={allTemplatesSelected} />
-         <Text style={{ padding: "6px 0px"}}>Select All</Text></Stack>
+         <Text style={{ padding: "6px 2px"}}>Select All</Text></Stack>
       }
    });
 

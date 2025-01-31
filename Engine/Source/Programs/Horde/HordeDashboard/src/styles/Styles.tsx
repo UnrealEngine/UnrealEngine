@@ -108,7 +108,8 @@ registerIcons({
       "Maximize" : IconContents.MAXIMIZE,
       "Star": IconContents.STAR,
       "Clean": IconContents.CLEAN,
-      "Info" : IconContents.INFO_SIGN
+      "Info" : IconContents.INFO_SIGN,
+      "Form": IconContents.FORM
    }
 });
 
