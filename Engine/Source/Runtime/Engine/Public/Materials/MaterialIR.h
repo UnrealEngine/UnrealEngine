@@ -322,6 +322,7 @@ enum EOperator
 	UO_Exponential,
 	UO_Exponential2,
 	UO_Floor,
+	UO_Frac,
 	UO_Length,
 	UO_Logarithm,
 	UO_Logarithm2,

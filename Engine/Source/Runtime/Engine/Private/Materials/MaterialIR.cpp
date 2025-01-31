@@ -417,6 +417,7 @@ const TCHAR* OperatorToString(EOperator Op)
 		case UO_Exponential: return TEXT("Exponential");
 		case UO_Exponential2: return TEXT("Exponential2");
 		case UO_Floor: return TEXT("Floor");
+		case UO_Frac: return TEXT("Frac");
 		case UO_Length: return TEXT("Length");
 		case UO_Logarithm: return TEXT("Logarithm");
 		case UO_Logarithm2: return TEXT("Logarithm2");

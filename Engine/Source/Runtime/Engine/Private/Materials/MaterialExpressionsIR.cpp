@@ -482,6 +482,11 @@ void UMaterialExpressionFloor::Build(UE::MIR::FEmitter& Emitter)
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Floor, &Input);
 }
 
+void UMaterialExpressionFrac::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Frac, &Input);
+}
+
 void UMaterialExpressionLength::Build(UE::MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = Emitter.Input(&Input);

@@ -794,6 +794,10 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter* Emitter, EOperator Op
 				{
 					return FMath::FloorToDouble(A);
 				}
+			case UO_Frac:
+			{
+				return FGenericPlatformMath::Fractional(A);
+			}
 			case UO_Logarithm:
 			case UO_Logarithm2:
 			case UO_Logarithm10:
@@ -936,6 +940,7 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		case UO_Exponential:
 		case UO_Exponential2:
 		case UO_Floor:
+		case UO_Frac:
 		case UO_Logarithm:
 		case UO_Logarithm10:
 		case UO_Logarithm2:
@@ -1078,6 +1083,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Exponential] 			= UnaryArithmetic;
 		S[UO_Exponential2] 			= UnaryArithmetic;
 		S[UO_Floor] 				= UnaryArithmetic;
+		S[UO_Frac]					= UnaryArithmetic;
 		S[UO_Length]				= { { OT_Arithmetic | OT_NotMatrix }, ORT_FirstArgumentTypeToScalar };
 		S[UO_Logarithm] 			= UnaryArithmetic;
 		S[UO_Logarithm2] 			= UnaryArithmetic;
