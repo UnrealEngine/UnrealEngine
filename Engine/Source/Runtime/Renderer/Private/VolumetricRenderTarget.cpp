@@ -322,12 +322,15 @@ void FVolumetricRenderTargetViewStateData::Reset()
 	bFirstTimeUsed = false;
 	bHistoryValid = false;
 	bHoldoutValid = false;
+	bValid = false;
 	PreViewExposure = 1.0f;
 	FrameId = 0;
 	NoiseFrameIndex = 0;
 	NoiseFrameIndexModPattern = 0;
 	CurrentPixelOffset = FIntPoint::ZeroValue;
 	CurrentRT = 0;
+	Mode = 0;
+	UpsamplingMode = 0;
 
 	// Release GPU resources
 	VolumetricTracingRT.SafeRelease();
