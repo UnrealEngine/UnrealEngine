@@ -2766,6 +2766,11 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 			}
 		}
 	}
+	else
+	{
+		LevelInstance = GetLevelInstance(LevelInstanceID);
+		LevelInstanceEditCancelled.Broadcast(LevelInstance);
+	}
 
 	GEngine->BroadcastLevelActorListChanged();
 

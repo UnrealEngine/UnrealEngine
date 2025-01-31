@@ -1254,6 +1254,7 @@ void FPCGActorAndComponentMapping::RegisterDelegates()
 		if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(World))
 		{
 			LevelInstanceSubsystem->OnLevelInstancesUpdated().AddRaw(this, &FPCGActorAndComponentMapping::OnLevelInstancesUpdated);
+			LevelInstanceSubsystem->OnLevelInstanceEditCancelled().AddRaw(this, &FPCGActorAndComponentMapping::OnLevelInstanceEditCancelled);
 		}
 	}
 
@@ -1297,6 +1298,7 @@ void FPCGActorAndComponentMapping::UnregisterDelegates()
 		if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(World))
 		{
 			LevelInstanceSubsystem->OnLevelInstancesUpdated().RemoveAll(this);
+			LevelInstanceSubsystem->OnLevelInstanceEditCancelled().RemoveAll(this);
 		}
 	}
 }
@@ -1363,6 +1365,11 @@ void FPCGActorAndComponentMapping::OnLevelInstancesUpdated(const TArray<ILevelIn
 	{
 		OnActorAdded(Cast<AActor>(LevelInstance));
 	}
+}
+
+void FPCGActorAndComponentMapping::OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance)
+{
+	OnActorAdded(Cast<AActor>(InLevelInstance));
 }
 
 void FPCGActorAndComponentMapping::OnActorLoaded(AActor& InActor)
@@ -2088,8 +2095,8 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 					{
 						continue;
 					}
-				}
-				else if (Actor->IsInEditLevelInstanceHierarchy())
+				} // Allow update of Component from a Editing Level instance contained actor if the Component being refreshed is in preview mode and not itself in a Level Instance
+				else if (Actor->IsInEditLevelInstanceHierarchy() && (Component->GetEditingMode() != EPCGEditorDirtyMode::Preview || ComponentLevelInstance != nullptr))
 				{
 					continue;
 				}

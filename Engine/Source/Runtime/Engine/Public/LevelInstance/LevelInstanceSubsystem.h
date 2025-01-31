@@ -169,6 +169,9 @@ public:
 	DECLARE_EVENT_OneParam(ULevelInstanceSubsystem, FLevelInstancesUpdated, const TArray<ILevelInstanceInterface*>&);
 	FLevelInstancesUpdated& OnLevelInstancesUpdated() { return LevelInstancesUpdatedEvent; }
 
+	DECLARE_EVENT_OneParam(ULevelInstanceSubsystem, FLevelInstanceEditCancelled, ILevelInstanceInterface*);
+	FLevelInstanceEditCancelled& OnLevelInstanceEditCancelled() { return LevelInstanceEditCancelled; }
+
 	static ENGINE_API void ResetLoadersForWorldAsset(const FString& WorldAsset);
 
 	ENGINE_API bool PassLevelInstanceFilter(UWorld* World, const FWorldPartitionHandle& Actor) const;
@@ -324,6 +327,7 @@ private:
 
 	FLevelInstanceChanged LevelInstanceChangedEvent;
 	FLevelInstancesUpdated LevelInstancesUpdatedEvent;
+	FLevelInstanceEditCancelled LevelInstanceEditCancelled;
 
 	static bool bPrimitiveColorHandlerRegistered;
 #endif
