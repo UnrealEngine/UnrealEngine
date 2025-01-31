@@ -171,6 +171,8 @@ static FOutcome MaybeConnectSocks(FSocket& Socket, uint32 IpAddress, uint32 Port
 		return FOutcome::Ok();
 	}
 
+	Socket.SetBlocking(true);
+
 	switch (GSocksVersion)
 	{
 	case 4: return ConnectSocks4(Socket, IpAddress, Port);

@@ -1004,20 +1004,34 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host)
 	bool bWillBlock = false;
 	if (!Peer.IsValid())
 	{
-		IsKeepAlive = 1;
-		bNegotiating = true;
-		FOutcome Outcome = Host.Connect(Peer);
+		FOutcome Outcome = FOutcome::None();
 
-		// We failed to connect, let's bail.
+		FSocket Socket;
+		if (Socket.Create())
+		{
+			Outcome = Host.Connect(Socket);
+		}
+		else
+		{
+			Outcome = FOutcome::Error("Failed to create socket");
+		}
+
 		if (Outcome.IsError())
 		{
+			// We failed to connect, let's bail.
 			Pending->Next = Recv;
 			Recv = Pending;
 			Fail(State, Outcome.GetMessage().GetData());
 			return;
 		}
 
+		IsKeepAlive = 1;
+		bNegotiating = true;
 		bWillBlock = Outcome.IsWaiting();
+
+		FCertRootsRef VerifyCert = Host.GetVerifyCert();
+		const char* HostName = Host.GetHostName().GetData();
+		Peer = FPeerType(MoveTemp(Socket), VerifyCert, HostName);
 	}
 
 	Send = Pending;
