@@ -11944,8 +11944,10 @@ int32 FHLSLMaterialTranslator::ScalarBlueNoise()
 	{
 		Errorf(TEXT("ScalarBlueNoise node can only be used within Surface domain materials %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
 	}
-	
-	return AddCodeChunk(MCT_Float1, TEXT("ViewScalarBlueNoise(Parameters.SvPosition.xy, View.StateFrameIndex)"));
+
+	AddEstimatedTextureSample(1);
+
+	return AddCodeChunk(MCT_Float1, TEXT("ViewScalarBlueNoise(GetPixelPosition(Parameters), View.StateFrameIndex)"));
 }
 
 int32 FHLSLMaterialTranslator::BlackBody( int32 Temp )
