@@ -48,9 +48,10 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 		{
 			GenerationContext.AddParticipatingObject(SoftObject);
 
+			// TODO: This is still forcing the load of the skeletal mesh asset. 
 			UObject* Object = GenerationContext.LoadObject(SoftObject, true);
-
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object);
+
 			if(!SkeletalMesh)
 			{
 				// Generating an Empty cell
@@ -278,22 +279,17 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			}
 
 			//TODO: Add AnimBp physics to Tables.
-			constexpr bool bIsReference = false;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableMesh(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected, 
-																LODIndex, SectionIndex, MeshUniqueTags, SectionMetadataId, GenerationContext, TableNode, ReferenceSkeletalMesh, bIsReference);
+			constexpr bool bIsPassthrough = false;
+			TSoftObjectPtr<UStreamableRenderAsset> SkeletalMeshSoftObjectPtr(SoftObject.ToSoftObjectPath());
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(SkeletalMeshSoftObjectPtr, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected,
+																LODIndex, SectionIndex, MeshUniqueTags, SectionMetadataId, GenerationContext, TableNode, ReferenceSkeletalMesh, bIsPassthrough);
 
 			if (MutableMesh)
 			{
- 				if (SkeletalMesh->GetPhysicsAsset() && MutableMesh->GetPhysicsBody() && MutableMesh->GetPhysicsBody()->GetBodyCount())
+				if (SkeletalMesh->GetPhysicsAsset())
 				{
- 					TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
-
+					TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
 					GenerationContext.AddParticipatingObject(*PhysicsAsset);
-
-					const int32 AssetIndex = GenerationContext.CompilationContext.PhysicsAssets.AddUnique(PhysicsAsset);
-					FString PhysicsAssetTag = FString("__PA:") + FString::FromInt(AssetIndex);
-
-					AddTagToMutableMeshUnique(*MutableMesh, PhysicsAssetTag);
 				}
 
 				if (!AnimBPAssetTag.IsEmpty())
@@ -389,9 +385,9 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 				CurrentColumn = MutableTable->AddColumn(MutableColumnName, mu::ETableColumnType::Mesh);
 			}
 
-			constexpr bool bIsReference = false;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableMesh(StaticMesh, TSoftClassPtr<UAnimInstance>(), CurrentLOD, SectionIndex, CurrentLOD, SectionIndex, 
-														  FString(), 0, GenerationContext, TableNode, nullptr, bIsReference);
+			constexpr bool bIsPassthrough = false;
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableStaticMesh(StaticMesh, TSoftClassPtr<UAnimInstance>(), CurrentLOD, SectionIndex,
+														  FString(), 0, GenerationContext, TableNode, nullptr, bIsPassthrough);
 
 			if (MutableMesh)
 			{
@@ -935,7 +931,23 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 	TArray<FName> RowNames = GetRowsToCompile(*DataTable, *TableNode, GenerationContext, RowIds);
 
 	// Pre-pass to request async loading of all data. This seems to be slightly faster because it avoids the sync after every separate load.
-	if (!GenerationContext.bParticipatingObjectsPass)
+	bool bPreload = !GenerationContext.bParticipatingObjectsPass;
+	//if (bPreload)
+	//{
+	//	if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
+	//	{
+	//		if (SoftObjectProperty->PropertyClass->IsChildOf(USkeletalMesh::StaticClass()))
+	//		{
+	//			bPreload = false;
+	//		}
+	//		else if (SoftObjectProperty->PropertyClass->IsChildOf(UStaticMesh::StaticClass()))
+	//		{
+	//			bPreload = false;
+	//		}
+	//	}
+	//}
+
+	if (bPreload)
 	{
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 

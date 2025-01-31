@@ -85,7 +85,7 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 		// Convert the UE mesh in the layout into a Mutable mesh.
 		TSharedPtr<mu::FMesh> MutableMesh;
 
-		// TODO: Don't force load the mesh
+		// TODO: Don't force load the mesh by moving the creation of automatic blocks to the core compilation stage.
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(UnrealLayout->GetMesh())))
 		{
 			// We don't need all the data to generate the blocks
@@ -96,7 +96,8 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 
 			bool bMeshMustExist = true;
-			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), bMeshMustExist, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), 0, GenerationContext, nullptr, nullptr);
+			bool bForceImmediateConversion = true;
+			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), bMeshMustExist, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), 0, GenerationContext, nullptr, nullptr, bForceImmediateConversion);
 
 			GenerationContext.MeshGenerationFlags.Pop();
 		}

@@ -50,20 +50,20 @@ void GetLODAndSectionForAutomaticLODs(const FMutableGraphGenerationContext& Cont
  * @param CurrentNode The node being compiled, can be a skeletal mesh or a table node.
  * @param TableReferenceSkeletalMesh Only set if compiling a table node. It refers to the reference mesh of the skeletal mesh column being compiled.
  * @return Mutable Mesh. Nullptr if there has been an error. Empty mesh if the Skeletal Mesh does not contain the requested LOD + Section. */
-TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(TSoftObjectPtr<const USkeletalMesh> InSkeletalMesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
+TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(TSoftObjectPtr<UStreamableRenderAsset> InSkeletalMesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
                                          bool bMeshMustExist,
                                          int32 LODIndex, int32 SectionIndex, uint32 SurfaceMetadataId,
                                          FMutableGraphGenerationContext& GenerationContext,
                                          const UCustomizableObjectNode* CurrentNode, 
-										 USkeletalMesh* TableReferenceSkeletalMesh);
+										 USkeletalMesh* TableReferenceSkeletalMesh,
+										 bool bForceImmediateConversion = false );
 
 
 TSharedPtr<mu::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex,
 	FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNode* CurrentNode);
 
 
-/** Compiler recursive function. Mutable Mesh.
- *
+/** 
  * @param Mesh Unreal Mesh.
  * @param AnimBp 
  * @param LODIndexConnected LOD which the pin is connected to.
@@ -75,12 +75,19 @@ TSharedPtr<mu::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, 
  * @param CurrentNode The node being compiled, can be a skeletal mesh or a table node.
  * @param TableReferenceSkeletalMesh Only set if compiling a table node. It refers to the reference mesh of the skeletal mesh column being compiled.
  * @return Mutable Mesh. Nullptr if there has been an error. Empty mesh if the Skeletal Mesh does not contain the requested LOD + Section. */
-TSharedPtr<mu::FMesh> GenerateMutableMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
+TSharedPtr<mu::FMesh> GenerateMutableSkeletalMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
                                 int32 LODIndexConnected, int32 SectionIndexConnected,
                                 int32 LODIndex, int32 SectionIndex, const FString& MeshUniqueTags, uint32 SurfaceMetadataId, 
                                 FMutableGraphGenerationContext& GenerationContext, 
 								const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh,
-								bool bIsReference);
+								bool bIsPassthrough);
+
+/** */
+TSharedPtr<mu::FMesh> GenerateMutableStaticMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
+	int32 LODIndex, int32 SectionIndex, const FString& MeshUniqueTags, uint32 SurfaceMetadataId,
+	FMutableGraphGenerationContext& GenerationContext,
+	const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh,
+	bool bIsPassthrough);
 
 
 TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, const FString& MorphTargetName,

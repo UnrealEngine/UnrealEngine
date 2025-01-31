@@ -300,7 +300,8 @@ namespace mu
 
 		// Source image
 		int32 ComponentId = -1; // TODO.
-		FImageGenerationOptions ImageOptions(ComponentId);
+		int32 LODIndex = 0; // TODO.
+		FImageGenerationOptions ImageOptions(ComponentId, LODIndex);
 		ImageOptions.State = Options.State;
 		ImageOptions.ActiveTags = Options.ActiveTags;
 

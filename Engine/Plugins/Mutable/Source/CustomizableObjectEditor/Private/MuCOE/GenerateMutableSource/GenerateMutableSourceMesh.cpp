@@ -49,7 +49,6 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-
 #include "Hash/CityHash.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -630,71 +629,76 @@ namespace MutablePrivate
 {
 
 	/** Copy mesh data from a single source buffer into a set of destination buffers assuming the format and components is the same. */
-	void CopyBufferClearingPadding(mu::FMeshBufferSet& BufferSet, const mu::FMeshBufferSet& SourceBufferFormat, const void* InSourceData)
+	void CopyBufferClearingPadding(UE::Tasks::FTaskEvent CompletionEvent, mu::FMeshBufferSet& BufferSet, const mu::FMeshBufferSet& SourceBufferFormat, const void* InSourceData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyBufferClearingPadding);
 
-		int32 ElementCount = BufferSet.ElementCount;
-
 		for (int32 BufferIndex = 0; BufferIndex < BufferSet.GetBufferCount(); ++BufferIndex)
 		{
-			int32 ChannelCount = BufferSet.Buffers[BufferIndex].Channels.Num();
-			int32 ElementSize = BufferSet.Buffers[BufferIndex].ElementSize;
-
-			check(SourceBufferFormat.Buffers.Num()==1);
-			const mu::FMeshBuffer& SourceBuffer = SourceBufferFormat.Buffers[0];
-
-			uint8* TargetData = BufferSet.GetBufferData(BufferIndex);
-			TArray<const uint8*, TInlineAllocator<8>> SourceDataPerChannel;
-			SourceDataPerChannel.SetNumUninitialized(ChannelCount);
-			for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
-			{
-				const mu::FMeshBufferChannel& DestinationChannel = BufferSet.Buffers[BufferIndex].Channels[ChannelIndex];
-
-				int32 SourceBufferIndex = -1;
-				int32 SourceChannelIndex = -1;
-				SourceBufferFormat.FindChannel(DestinationChannel.Semantic, DestinationChannel.SemanticIndex, &SourceBufferIndex, &SourceChannelIndex);
-				check(SourceBufferIndex==0 && SourceChannelIndex >=0);
-
-				const mu::FMeshBufferChannel& SourceChannel = SourceBuffer.Channels[SourceChannelIndex];
-				check(SourceChannel.Format == DestinationChannel.Format);
-				check(SourceChannel.ComponentCount == DestinationChannel.ComponentCount);
-
-				SourceDataPerChannel[ChannelIndex] = reinterpret_cast<const uint8*>(InSourceData) + SourceChannel.Offset;
-			}
-
-			for (int32 Element = 0; Element < ElementCount; ++Element)
-			{
-				int32 CurrentOffset = 0;
-				for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
+			CompletionEvent.AddPrerequisites(
+				UE::Tasks::Launch(TEXT("BufferConversion"),
+				[BufferIndex, &BufferSet, &SourceBufferFormat, InSourceData]()
 				{
-					const mu::FMeshBufferChannel& Channel = BufferSet.Buffers[BufferIndex].Channels[ChannelIndex];
+						int32 ElementCount = BufferSet.ElementCount;
+						int32 ChannelCount = BufferSet.Buffers[BufferIndex].Channels.Num();
+						int32 ElementSize = BufferSet.Buffers[BufferIndex].ElementSize;
 
-					int32 ChannelOffset = Channel.Offset;
+						check(SourceBufferFormat.Buffers.Num() == 1);
+						const mu::FMeshBuffer& SourceBuffer = SourceBufferFormat.Buffers[0];
 
-					int32 PreviousPadding = ChannelOffset - CurrentOffset;
-					if (PreviousPadding > 0)
-					{
-						FMemory::Memzero(TargetData, PreviousPadding);
-						TargetData += PreviousPadding;
-						CurrentOffset += PreviousPadding;
-					}
+						uint8* TargetData = BufferSet.GetBufferData(BufferIndex);
+						TArray<const uint8*, TInlineAllocator<8>> SourceDataPerChannel;
+						SourceDataPerChannel.SetNumUninitialized(ChannelCount);
+						for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
+						{
+							const mu::FMeshBufferChannel& DestinationChannel = BufferSet.Buffers[BufferIndex].Channels[ChannelIndex];
 
-					int32 ChannelSize = Channel.ComponentCount * GetMeshFormatData(Channel.Format).SizeInBytes;
-					FMemory::Memcpy(TargetData, SourceDataPerChannel[ChannelIndex], ChannelSize);
-					TargetData += ChannelSize;
-					SourceDataPerChannel[ChannelIndex] += SourceBuffer.ElementSize;
-					CurrentOffset += ChannelSize;
-				}
+							int32 SourceBufferIndex = -1;
+							int32 SourceChannelIndex = -1;
+							SourceBufferFormat.FindChannel(DestinationChannel.Semantic, DestinationChannel.SemanticIndex, &SourceBufferIndex, &SourceChannelIndex);
+							check(SourceBufferIndex == 0 && SourceChannelIndex >= 0);
 
-				// Padding at the end?
-				int32 FinalPadding = ElementSize - CurrentOffset;
-				if (FinalPadding > 0)
-				{
-					FMemory::Memzero(TargetData, FinalPadding);
-					TargetData += FinalPadding;
-				}
-			}
+							const mu::FMeshBufferChannel& SourceChannel = SourceBuffer.Channels[SourceChannelIndex];
+							check(SourceChannel.Format == DestinationChannel.Format);
+							check(SourceChannel.ComponentCount == DestinationChannel.ComponentCount);
+
+							SourceDataPerChannel[ChannelIndex] = reinterpret_cast<const uint8*>(InSourceData) + SourceChannel.Offset;
+						}
+
+						for (int32 Element = 0; Element < ElementCount; ++Element)
+						{
+							int32 CurrentOffset = 0;
+							for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
+							{
+								const mu::FMeshBufferChannel& Channel = BufferSet.Buffers[BufferIndex].Channels[ChannelIndex];
+
+								int32 ChannelOffset = Channel.Offset;
+
+								int32 PreviousPadding = ChannelOffset - CurrentOffset;
+								if (PreviousPadding > 0)
+								{
+									FMemory::Memzero(TargetData, PreviousPadding);
+									TargetData += PreviousPadding;
+									CurrentOffset += PreviousPadding;
+								}
+
+								int32 ChannelSize = Channel.ComponentCount * GetMeshFormatData(Channel.Format).SizeInBytes;
+								FMemory::Memcpy(TargetData, SourceDataPerChannel[ChannelIndex], ChannelSize);
+								TargetData += ChannelSize;
+								SourceDataPerChannel[ChannelIndex] += SourceBuffer.ElementSize;
+								CurrentOffset += ChannelSize;
+							}
+
+							// Padding at the end?
+							int32 FinalPadding = ElementSize - CurrentOffset;
+							if (FinalPadding > 0)
+							{
+								FMemory::Memzero(TargetData, FinalPadding);
+								TargetData += FinalPadding;
+							}
+						}
+					})
+			);
 		}
 	}
 
@@ -1166,8 +1170,66 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 	}
 
-	MutablePrivate::CopyBufferClearingPadding(MutableMesh->GetVertexBuffers(), UnrealSourceVertexFormat, Vertices.GetData() + VertexStart);
+	UE::Tasks::FTaskEvent CompletionEvent(TEXT("MeshConversionCompletion"));
 
+	MutablePrivate::CopyBufferClearingPadding(CompletionEvent, MutableMesh->GetVertexBuffers(), UnrealSourceVertexFormat, Vertices.GetData() + VertexStart);
+
+	// Indices
+	CompletionEvent.AddPrerequisites(
+		UE::Tasks::Launch(TEXT("BufferConversion"),
+			[&MeshSection, MutableMesh, &LODModel, VertexStart, VertexCount]()
+			{
+				const uint32 IndexStart = MeshSection.BaseIndex;
+				const uint32 IndexCount = MeshSection.NumTriangles * 3;
+				MutableMesh->GetIndexBuffers().SetBufferCount(1);
+				MutableMesh->GetIndexBuffers().SetElementCount(IndexCount);
+
+				using namespace mu;
+
+				check(LODModel.IndexBuffer.IsValidIndex(IndexStart) && LODModel.IndexBuffer.IsValidIndex(IndexStart + IndexCount - 1));
+				const uint32* IndexDataPtr = &LODModel.IndexBuffer[IndexStart];
+
+				const int32 FinalElementSize = sizeof(uint32);
+				const int32 ChannelCount = 1;
+				const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::VertexIndex };
+				const int32 SemanticIndices[ChannelCount] = { 0 };
+				// We force 32 bit indices, since merging meshes may create vertex buffers bigger than the initial mesh
+				// and for now the mutable runtime doesn't handle it.
+				// \TODO: go back to 16-bit indices when possible.
+				EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
+				const int32 Components[ChannelCount] = { 1 };
+				const int32 Offsets[ChannelCount] = { 0 };
+
+				MutableMesh->GetIndexBuffers().SetBuffer(0, FinalElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+				uint32* pDest = reinterpret_cast<uint32*>(MutableMesh->GetIndexBuffers().GetBufferData(0));
+
+				// 32-bit to 32-bit
+				uint32 VertexIndex = 0;
+				for (uint32 Index = 0; Index < IndexCount; ++Index)
+				{
+					VertexIndex = *IndexDataPtr - VertexStart;
+					if (VertexIndex < (uint32)VertexCount)
+					{
+						*pDest = VertexIndex;
+					}
+					else
+					{
+						// Malformed mesh?
+						ensure(false);
+						*pDest = 0;
+					}
+					++pDest;
+					++IndexDataPtr;
+				}
+			}
+		)
+	);
+
+	// TODO: For now we have to wait here because code belows touches the vertex buffers.
+	// Restructure so that this doesn't happen.
+	CompletionEvent.Trigger();
+	CompletionEvent.Wait();
 
 	// TODO: Add Mesh generation flags to not include RT Morph and clothing if not needed.
 	int32 NextBufferIndex = MutableMesh->VertexBuffers.Buffers.Num();
@@ -1903,53 +1965,6 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 	}
 
 
-	// Indices
-	{
-		const uint32 IndexStart = MeshSection.BaseIndex;
-		const uint32 IndexCount = MeshSection.NumTriangles * 3;
-		MutableMesh->GetIndexBuffers().SetBufferCount(1);
-		MutableMesh->GetIndexBuffers().SetElementCount(IndexCount);
-
-		using namespace mu;
-
-		check(LODModel.IndexBuffer.IsValidIndex(IndexStart) && LODModel.IndexBuffer.IsValidIndex(IndexStart + IndexCount - 1));
-		const uint32* IndexDataPtr = &LODModel.IndexBuffer[IndexStart];
-
-		const int32 FinalElementSize = sizeof(uint32);
-		const int32 ChannelCount = 1;
-		const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::VertexIndex };
-		const int32 SemanticIndices[ChannelCount] = { 0 };
-		// We force 32 bit indices, since merging meshes may create vertex buffers bigger than the initial mesh
-		// and for now the mutable runtime doesn't handle it.
-		// \TODO: go back to 16-bit indices when possible.
-		EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-		const int32 Components[ChannelCount] = { 1 };
-		const int32 Offsets[ChannelCount] = { 0 };
-
-		MutableMesh->GetIndexBuffers().SetBuffer(0, FinalElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-
-		uint32* pDest = reinterpret_cast<uint32*>(MutableMesh->GetIndexBuffers().GetBufferData(0));
-
-		// 32-bit to 32-bit
-		uint32 VertexIndex = 0;
-		for (uint32 Index = 0; Index < IndexCount; ++Index)
-		{
-			VertexIndex = *IndexDataPtr - VertexStart;
-			if (ensureMsgf(VertexIndex < (uint32)VertexCount, TEXT("Mutable: VertexIndex >= VertexCount. VI [%d], VC [%d], VS [%d]. SKM [%s] LOD [%d] Section [%d]."),
-				VertexIndex, VertexCount, VertexStart,
-				*GetNameSafe(SkeletalMesh), Source.LODIndex, Source.SectionIndex))
-			{
-				*pDest = VertexIndex;
-			}
-			else
-			{
-				*pDest = 0;
-			}
-			++pDest;
-			++IndexDataPtr;
-		}
-	}
-
 	if (!bIgnorePhysics && SkeletalMesh->GetPhysicsAsset() && MutableMesh->GetSkeleton() && Context.Options.bPhysicsAssetMergeEnabled)
 	{
 		// Find BodySetups with relevant bones.
@@ -2123,6 +2138,18 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		}
 
 		MutableMesh->SetPhysicsBody(PhysicsBody);
+
+		// Add tags
+		if (SkeletalMesh->GetPhysicsAsset() && PhysicsBody && PhysicsBody->GetBodyCount())
+		{
+			TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
+
+			const int32 AssetIndex = Context.PhysicsAssets.AddUnique(PhysicsAsset);
+			FString PhysicsAssetTag = FString("__PA:") + FString::FromInt(AssetIndex);
+
+			AddTagToMutableMeshUnique(*MutableMesh, PhysicsAssetTag);
+		}
+
 	}
 
 	// Set Bone Parenting usages. This has to be done after all primary usages are set.
@@ -2242,12 +2269,13 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 
 TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
-	TSoftObjectPtr<const USkeletalMesh> InSkeletalMesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
+	TSoftObjectPtr<UStreamableRenderAsset> InSkeletalMesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
 	bool bMeshMustExist, int32 LODIndex, int32 SectionIndex, 
 	uint32 SurfaceMetadataId,
 	FMutableGraphGenerationContext& GenerationContext, 
 	const UCustomizableObjectNode* CurrentNode, 
-	USkeletalMesh* TableReferenceSkeletalMesh)
+	USkeletalMesh* TableReferenceSkeletalMesh,
+	bool bForceImmediateConversion)
 {
 	MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshToMutable);
 
@@ -2363,8 +2391,17 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		}
 	}
 
-	// Do it. In the future this will happen in a callback from the mutable core compilation process.
-	TSharedPtr<mu::FMesh> MutableMesh = ConvertSkeletalMeshToMutable(Source, GenerationContext.CompilationContext );
+	bool bIsPassthrough = false;
+	TSharedPtr<mu::FMesh> MutableMesh;
+	if (!bForceImmediateConversion)
+	{
+		MutableMesh = GenerateMeshConstant(Source, GenerationContext, bIsPassthrough);
+	}
+	else
+	{
+		// At some point this shouldn't happen anymore because all mesh conversion could be moved to the core compilation stage.
+		MutableMesh = ConvertSkeletalMeshToMutable(Source, GenerationContext.CompilationContext);
+	}
 
 	return MutableMesh;
 }
@@ -2559,9 +2596,9 @@ TSharedPtr<mu::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, 
 
 // Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
 // with the exact same Mesh with other tags
-TSharedPtr<mu::FMesh> GenerateMutableMesh( TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimInstance, int32 LODIndexConnected, int32 SectionIndexConnected,
+TSharedPtr<mu::FMesh> GenerateMutableSkeletalMesh( TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimInstance, int32 LODIndexConnected, int32 SectionIndexConnected,
 									  int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, uint32 SurfaceMetadataId, FMutableGraphGenerationContext & GenerationContext, 
-									  const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh, bool bIsReference)
+									  const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh, bool bIsPassthrough)
 {
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
@@ -2581,25 +2618,47 @@ TSharedPtr<mu::FMesh> GenerateMutableMesh( TSoftObjectPtr<UStreamableRenderAsset
 		// Are we generating the base LOD?
 		((LODIndex == LODIndexConnected) && (SectionIndex == SectionIndexConnected));
 
-	// When we want to defer the mesh conversion to the core compilation stage, we will do this:
-	//MutableMesh = GenerateMeshConstant(Mesh, AnimInstance, bMeshMustExist, LODIndex, SectionIndex, SurfaceMetadataId, GenerationContext, bIsReference);
+	// At some point we will want all meshes to be references at compile-time. For now, just create the actual pass-through meshes.
+	if (bIsPassthrough)
+	{
+		FMutableSourceMeshData Source;
+		Source.Mesh = Mesh;
+		MutableMesh = GenerateMeshConstant(Source, GenerationContext, bIsPassthrough);
+	}
+	else
+	{
+		MutableMesh = ConvertSkeletalMeshToMutable(Mesh, AnimInstance, bMeshMustExist, LODIndex, SectionIndex, SurfaceMetadataId, GenerationContext, CurrentNode, TableReferenceSkeletalMesh);
+	}
 
+	if (MutableMesh)
+	{
+		GenerationContext.GeneratedMeshes.Push({ Key, MutableMesh });
+	}
+	
+	return MutableMesh;
+}
+
+
+// Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
+// with the exact same Mesh with other tags
+TSharedPtr<mu::FMesh> GenerateMutableStaticMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimInstance,
+	int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, uint32 SurfaceMetadataId, FMutableGraphGenerationContext& GenerationContext,
+	const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh, bool bIsPassthrough)
+{
+	// Get the mesh generation flags to use
+	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
+
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Mesh, LODIndex, GenerationContext.CurrentLOD, SectionIndex, CurrentFlags, UniqueTags, CurrentNode };
+	TSharedPtr<mu::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
+	if (MutableMesh)
+	{
+		return MutableMesh;
+	}
+
+	// When we want to defer the mesh conversion to the core compilation stage, but it is not supported for static meshes yet.
 	// Meanwhile:
 	UObject* LoadedMesh = MutablePrivate::LoadObject(Mesh);
-	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(LoadedMesh))
-	{
-
-		// At some point we will want all meshes to be references at compile-time. For now, just create the actual pass-through meshes.
-		if (bIsReference)
-		{
-			MutableMesh = GenerateMeshConstant(SkeletalMesh, GenerationContext, bIsReference);
-		}
-		else
-		{
-			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, AnimInstance, bMeshMustExist, LODIndex, SectionIndex, SurfaceMetadataId, GenerationContext, CurrentNode, TableReferenceSkeletalMesh);
-		}
-	}
-	else if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(LoadedMesh))
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(LoadedMesh))
 	{
 		MutableMesh = ConvertStaticMeshToMutable(StaticMesh, LODIndex, SectionIndex, GenerationContext, CurrentNode);
 	}
@@ -2612,13 +2671,15 @@ TSharedPtr<mu::FMesh> GenerateMutableMesh( TSoftObjectPtr<UStreamableRenderAsset
 	{
 		GenerationContext.GeneratedMeshes.Push({ Key, MutableMesh });
 	}
-	
+
 	return MutableMesh;
 }
 
 
-TSharedPtr<mu::FMesh> BuildMorphedMutableMeshFromMesh(TSharedPtr<mu::FMesh> BaseSourceMesh, USkeletalMesh* SkeletalMesh, const FString& MorphTargetName, int32 LODIndex, int32 SectionIndex)
+TSharedPtr<mu::FMesh> BuildMorphedMutableMeshFromMesh(TSharedPtr<mu::FMesh> BaseSourceMesh, const USkeletalMesh* SkeletalMesh, const FString& MorphTargetName, int32 LODIndex, int32 SectionIndex)
 {
+	MUTABLE_CPUPROFILER_SCOPE(BuildMorphedMutableMeshFromMesh);
+
 	// Clone it (it will probably be shared)
 	TSharedPtr<mu::FMesh> MorphedSourceMesh = BaseSourceMesh->Clone();
 
@@ -2722,13 +2783,13 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 	{
 		GetLODAndSectionForAutomaticLODs(GenerationContext, *Node, *SkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
 		// Get the base mesh
-		constexpr bool bIsReference = false;
-		TSharedPtr<mu::FMesh> BaseSourceMesh = GenerateMutableMesh(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected,
-			LODIndex, SectionIndex, FString(), 0, GenerationContext, Node, nullptr, bIsReference);
-		if (BaseSourceMesh)
-		{
-			MorphedSourceMesh = BuildMorphedMutableMeshFromMesh(BaseSourceMesh, SkeletalMesh, MorphTargetName, LODIndex, SectionIndex);
-		}
+		constexpr bool bIsPassthrough = false;
+		TSharedPtr<mu::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected,
+			LODIndex, SectionIndex, FString(), 0, GenerationContext, Node, nullptr, bIsPassthrough);
+		check(BaseSourceMesh->IsReference());
+		// The mesh will be modified and it may come from a cache, so we need to clone it.
+		MorphedSourceMesh = BaseSourceMesh->Clone(); 
+		MorphedSourceMesh->SetReferencedMorph(MorphTargetName);
 	}
 
 	return MorphedSourceMesh;
@@ -3511,41 +3572,19 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			FSkeletalMeshModel* ImportedModel = TypedNodeSkel->SkeletalMesh->GetImportedModel();
 			
-			constexpr bool bIsReference = false;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableMesh(TypedNodeSkel->SkeletalMesh, TypedNodeSkel->AnimInstance, LODIndexConnected, SectionIndexConnected, 
-																LODIndex, SectionIndex, MeshUniqueTags, SurfaceMetadataId, GenerationContext, TypedNodeSkel, nullptr, bIsReference);
+			constexpr bool bIsPassthrough = false;
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(TypedNodeSkel->SkeletalMesh, TypedNodeSkel->AnimInstance, LODIndexConnected, SectionIndexConnected,
+																LODIndex, SectionIndex, MeshUniqueTags, SurfaceMetadataId, GenerationContext, TypedNodeSkel, nullptr, bIsPassthrough);
 			if (MutableMesh)
 			{
 				MeshNode->SetValue(MutableMesh);
-
-				// TODO
-				// Add the potentially required morphs. For now always add all morphs. A better implementation can narrow down with:
-				// - detecting morph names in all "ModifierMorphMeshSection" nodes
-				// - detecting morph names in "ModifierMorphMeshSection" nodes relevant for this current context.
-				{
-					MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceMesh_AddAllMorphs);
-
-					const TArray<TObjectPtr<UMorphTarget>>& Morphs = TypedNodeSkel->SkeletalMesh->GetMorphTargets();
-					for (TObjectPtr<UMorphTarget> Morph : Morphs)
-					{
-						FString MorphTargetName = Morph->GetName();
-						TSharedPtr<mu::FMesh> MorphedMesh = BuildMorphedMutableMeshFromMesh(MutableMesh, TypedNodeSkel->SkeletalMesh.Get(), MorphTargetName, LODIndex, SectionIndex);
-						MeshNode->AddMorph(MorphTargetName,MorphedMesh);
-					}
-				}
 
 				if (TypedNodeSkel->SkeletalMesh->GetPhysicsAsset() && 
 					MutableMesh->GetPhysicsBody() && 
 					MutableMesh->GetPhysicsBody()->GetBodyCount())
 				{
 					TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = TypedNodeSkel->SkeletalMesh->GetPhysicsAsset();
-
 					GenerationContext.AddParticipatingObject(*PhysicsAsset);
-
-					const int32 AssetIndex = GenerationContext.CompilationContext.PhysicsAssets.AddUnique(PhysicsAsset);
-					FString PhysicsAssetTag = FString("__PA:") + FString::FromInt(AssetIndex);
-
-					AddTagToMutableMeshUnique(*MutableMesh, PhysicsAssetTag);
 				}
 
 				if (GenerationContext.CompilationContext.Options.bSkinWeightProfilesEnabled && LODIndex>=0)
@@ -3732,9 +3771,9 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			
 			check(TypedNodeStatic->LODs.IsValidIndex(LODIndex) && SectionIndex < TypedNodeStatic->LODs[LODIndex].Materials.Num());
 
-			constexpr bool bIsReference = false;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableMesh(TypedNodeStatic->StaticMesh, TSoftClassPtr<UAnimInstance>(), LODIndex, SectionIndex, LODIndex, SectionIndex, 
-														  FString(), 0, GenerationContext, TypedNodeStatic, nullptr, bIsReference);
+			constexpr bool bIsPassthrough = false;
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableStaticMesh(TypedNodeStatic->StaticMesh, TSoftClassPtr<UAnimInstance>(), LODIndex, SectionIndex,
+														  FString(), 0, GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
 			if (MutableMesh)
 			{
 				MeshNode->SetValue(MutableMesh);

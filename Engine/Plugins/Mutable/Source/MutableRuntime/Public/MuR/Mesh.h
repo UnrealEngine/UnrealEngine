@@ -210,6 +210,10 @@ namespace mu
 		/** Return the id of the engine referenced mesh. Only valid if IsReference. */
 		uint32 GetReferencedMesh() const;
 
+		/** Mesh references can actually reference a morphed mesh. In that case you can set and get the morph with these functions. */
+		void SetReferencedMorph(const FString& MorphName);
+		const FString& GetReferencedMorph() const;
+
         //! \name Buffers
         //! \{
 
@@ -378,6 +382,9 @@ namespace mu
 
 		/** Only valid if the right flags are set, this identifies a referenced mesh. */
 		uint32 ReferenceID = 0;
+
+		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
+		FString ReferencedMorph;
 
 		/** 
 		 * Prefix for the unique IDs related to this mesh (vertices and layout blocks). Useful if the mesh stores them in an implicit, or relative way. 

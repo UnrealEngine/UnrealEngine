@@ -55,8 +55,10 @@ public:
 	
 	/** Generate the Mutable Graph from the Unreal Graph. */
 	mu::Ptr<mu::Node> Export(UCustomizableObject* Object, const FCompilationOptions& Options, 
-		TArray<TSoftObjectPtr<const UTexture>>& OutRuntimeReferencedTextures, TArray<FMutableSourceTextureData>& OutCompilerReferencedTextures,
-		TArray<TSoftObjectPtr<const UObject>>& OutRuntimeReferencedMeshes, TArray<FMutableSourceMeshData>& OutCompilerReferencedMeshes);
+		TArray<TSoftObjectPtr<const UTexture>>& OutRuntimeReferencedTextures, 
+		TArray<FMutableSourceTextureData>& OutCompilerReferencedTextures,
+		TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& OutRuntimeReferencedMeshes,
+		TArray<FMutableSourceMeshData>& OutCompilerReferencedMeshes);
 
 	void CompilerLog(const FText& Message, const TArray<const UObject*>& UObject, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll);
 	void CompilerLog(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll);
@@ -85,6 +87,9 @@ public:
 	{
 		return TEXT("FCustomizableObjectCompiler");
 	}
+	
+	/** */
+	TSharedPtr<FMutableCompilationContext> CompilationContext;
 
 private:
 

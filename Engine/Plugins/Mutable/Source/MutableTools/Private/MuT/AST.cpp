@@ -825,14 +825,18 @@ int32 ASTOp::GetParentCount() const
 }
 
 
-void ASTOp::Replace( const Ptr<ASTOp>& node, const Ptr<ASTOp>& other )
+void ASTOp::Replace( const Ptr<ASTOp>& Node, const Ptr<ASTOp>& Other)
 {
-    if(other==node)
+    if(Other == Node)
     {
         return;
     }
 
-	TArray<ASTOp*, TInlineAllocator<4> > ParentsCopy = node->Parents;
+	TArray<ASTOp*, TInlineAllocator<4> > ParentsCopy;
+	{
+		UE::TScopeLock Lock(Node->ParentsMutex);
+		ParentsCopy = Node->Parents;
+	}
 
     for(ASTOp* Parent: ParentsCopy)
     {
@@ -840,9 +844,9 @@ void ASTOp::Replace( const Ptr<ASTOp>& node, const Ptr<ASTOp>& other )
         {
 			Parent->ForEachChild( [=](ASTChild& c)
             {
-                if(c.Child==node)
+                if(c.Child==Node)
                 {
-                    c = other;
+                    c = Other;
                 }
             });
         }

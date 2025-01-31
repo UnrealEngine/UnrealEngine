@@ -11,6 +11,7 @@
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCachePolicy.h"
@@ -48,21 +49,11 @@ private:
 	mu::Ptr<mu::Node> MutableRoot;
 	TArray<FError> ArrayErrors;
 
-	/** */
-	struct FReferenceResourceRequest
-	{
-		int32 ID = -1;
-		TSharedPtr<TSharedPtr<mu::FImage>> ResolvedImage;
-		TSharedPtr<UE::Tasks::FTaskEvent> CompletionEvent;
-	};
-	TQueue<FReferenceResourceRequest, EQueueMode::Mpsc> PendingResourceReferenceRequests;
-
 	TSharedPtr<mu::FImage> LoadImageResourceReferenced(int32 ID);
-	TSharedPtr<mu::FMesh> LoadMeshResourceReferenced(int32 ID);
 
 public:
 
-	FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root);
+	FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, TSharedPtr<FMutableCompilationContext> CompilationContext);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -75,12 +66,11 @@ public:
 	//
 	const TArray<FError>& GetArrayErrors() const;
 
-	void Tick();
-
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 
 	FCompilationOptions Options;
-	
+	TSharedPtr<FMutableCompilationContext> CompilationContext;
+
 	TArray<FMutableSourceTextureData> ReferencedTextures;
 	TArray<FMutableSourceMeshData> ReferencedMeshes;
 

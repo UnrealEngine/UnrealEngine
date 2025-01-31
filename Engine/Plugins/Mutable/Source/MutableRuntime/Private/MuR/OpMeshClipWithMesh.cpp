@@ -851,7 +851,12 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(MakeMeshMaskFromLayout);
 
 		check(Result && Base && Mask && BaseForUVs);
-		check(Base->VertexBuffers.GetElementCount()== BaseForUVs->VertexBuffers.GetElementCount());
+		//check(Base->VertexBuffers.GetElementCount()== BaseForUVs->VertexBuffers.GetElementCount());
+		if (Base->VertexBuffers.GetElementCount() != BaseForUVs->VertexBuffers.GetElementCount())
+		{
+			ensure(false);
+			return;
+		}
 
 		bOutSuccess = true;
 

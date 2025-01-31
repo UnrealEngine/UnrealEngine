@@ -2,10 +2,13 @@
 
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
 
+#include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "HAL/FileManager.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectSystem.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Model.h"
 #include "MuT/Compiler.h"
 #include "MuT/ErrorLog.h"
@@ -16,6 +19,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Trace/Trace.inl"
 #include "UObject/SoftObjectPtr.h"
+#include "UObject/ICookInfo.h"
 #include "Engine/AssetUserData.h"
 
 #include "DerivedDataCacheInterface.h"
@@ -48,8 +52,9 @@ TAutoConsoleVariable<bool> CVarMutableCompilerFastCompression(
 	ECVF_Default);
 
 
-FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root)
+FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, TSharedPtr<FMutableCompilationContext> InCompilationContext)
 	: MutableRoot(Root)
+	, CompilationContext(InCompilationContext)
 	, bThreadCompleted(false)
 {
 	PrepareUnrealCompression();
@@ -84,44 +89,6 @@ TSharedPtr<mu::FImage> FCustomizableObjectCompileRunnable::LoadImageResourceRefe
 	}
 
 	return Image;
-}
-
-
-TSharedPtr<mu::FMesh> FCustomizableObjectCompileRunnable::LoadMeshResourceReferenced(int32 ID)
-{
-	MUTABLE_CPUPROFILER_SCOPE(LoadResourceReferenced);
-
-	TSharedPtr<mu::FMesh> Mesh;
-
-	// TODO
-	check(false);
-
-	//if (!ReferencedTextures.IsValidIndex(ID))
-	//{
-	//	// The id is not valid for this CO
-	//	check(false);
-	//	return Mesh;
-	//}
-
-	//// Find the texture id
-	//FMutableSourceMeshData& MeshData = ReferencedMeshes[ID];
-	//check(IsInGameThread());
-
-	//// In the editor the src data can be directly accessed
-	////Mesh = MakeShared<mu::FMesh>();
-	////EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Mesh.Get(), MeshData);
-
-	//Mesh = ConvertSkeletalMeshToMutable(MeshData, Context);
-
-
-	//if (Error != EUnrealToMutableConversionError::Success)
-	//{
-	//	// This could happen in the editor, because some source textures may have changed while there was a background compilation.
-	//	// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-	//	UE_LOG(LogMutable, Warning, TEXT("Failed to load some source mesh data for mesh ID [%d]. Some meshes may be corrupted."), ID);
-	//}
-
-	return Mesh;
 }
 
 
@@ -201,7 +168,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	CompilerOptions->SetReferencedResourceCallback(
 		[this](int32 ID, TSharedPtr<TSharedPtr<mu::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
 		{
-			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
+			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("LoadImageReferenceTasks"),
 				[ID,ResolvedImage,this]()
 				{
 					TSharedPtr<mu::FImage> Result = LoadImageResourceReferenced(ID);
@@ -213,18 +180,64 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			return LaunchTask;
 		},
 
-		[this](int32 ID, TSharedPtr<TSharedPtr<mu::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible)
+		[this](int32 ID, const FString& MorphNameRef, TSharedPtr<TSharedPtr<mu::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible) -> UE::Tasks::FTask
 		{
-			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
-			[ID, ResolvedMesh, this]()
-				{
-					TSharedPtr<mu::FMesh> Result = LoadMeshResourceReferenced(ID);
-					*ResolvedMesh = Result;
-				},
-				LowLevelTasks::ETaskPriority::BackgroundLow
-			);
+			MUTABLE_CPUPROFILER_SCOPE(LoadMeshReferenceTasks);
 
-			return LaunchTask;
+			ResolvedMesh->Reset();
+
+			if (!ReferencedMeshes.IsValidIndex(ID))
+			{
+				// The id is not valid for this CO
+				check(false);
+				return UE::Tasks::MakeCompletedTask<void>();
+			}
+
+			UE::Tasks::FTaskEvent CompletionEvent(UE_SOURCE_LOCATION);
+
+			// Find the mesh conversion data
+			FMutableSourceMeshData& MeshData = ReferencedMeshes[ID];
+			FString MorphName = MorphNameRef;
+
+			// It would be great to be able to do this conversion in a worker thread, but the engine doesn't support it yet.
+			auto LoadMeshFunc = [MeshData, MorphName, ResolvedMesh, CompletionEvent, CompilationContext=CompilationContext]() mutable
+				{
+					MUTABLE_CPUPROFILER_SCOPE(LoadMeshFunc);
+					check(IsInGameThread());
+
+					// Ensure we don't pull unwanted data into the package when cooking.
+					FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+
+					if (MorphName.IsEmpty())
+					{
+						*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshData, *CompilationContext);
+					}
+					else
+					{
+						const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshData.Mesh.LoadSynchronous());
+						if (SkeletalMesh->FindMorphTarget(*MorphName))
+						{
+							TSharedPtr<mu::FMesh> Mesh;
+							Mesh = ConvertSkeletalMeshToMutable(MeshData, *CompilationContext);
+							Mesh = BuildMorphedMutableMeshFromMesh(Mesh, SkeletalMesh, *MorphName, MeshData.LODIndex, MeshData.SectionIndex);
+							*ResolvedMesh = Mesh;
+						}
+					}
+
+					CompletionEvent.Trigger();
+				};
+
+			if (IsInGameThread())
+			{
+				LoadMeshFunc();
+			}
+			else
+			{
+				check(!bRunImmediatlyIfPossible);
+				UCustomizableObjectSystem::GetInstance()->GetPrivate()->AddGameThreadCompileTask(MoveTemp(LoadMeshFunc));
+			}
+
+			return CompletionEvent;
 		}
 
 	);
@@ -310,32 +323,6 @@ bool FCustomizableObjectCompileRunnable::IsCompleted() const
 const TArray<FCustomizableObjectCompileRunnable::FError>& FCustomizableObjectCompileRunnable::GetArrayErrors() const
 {
 	return ArrayErrors;
-}
-
-
-void FCustomizableObjectCompileRunnable::Tick()
-{
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompileRunnable::Tick);
-
-	check(IsInGameThread());
-
-	constexpr double MaxSecondsPerFrame = 0.4;
-
-	double MaxTime = FPlatformTime::Seconds() + MaxSecondsPerFrame;
-
-	FReferenceResourceRequest Request;
-	while (PendingResourceReferenceRequests.Dequeue(Request))
-	{
-		*Request.ResolvedImage = LoadImageResourceReferenced(Request.ID);
-		Request.CompletionEvent->Trigger();
-
-		// Simple time limit enforcement to avoid blocking the game thread if there are many requests.
-		double CurrentTime = FPlatformTime::Seconds();
-		if (CurrentTime >= MaxTime)
-		{
-			break;
-		}
-	}
 }
 
 

@@ -49,12 +49,6 @@ namespace mu
 		//! Set the constant mesh that will be returned.
 		void SetValue(TSharedPtr<FMesh>);
 
-		/** */
-		void AddMorph(const FString& Name, TSharedPtr<FMesh>);
-
-		/** */
-		TSharedPtr<FMesh> FindMorph(const FString& Name) const;
-
 		//! Get the number of layouts defined in this mesh.
 		int32 GetLayoutCount() const;
 		void SetLayoutCount( int32 );

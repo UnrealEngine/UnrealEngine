@@ -20,15 +20,6 @@ namespace mu
 		TSharedPtr<FMesh> Value;
 
 		TArray<Ptr<NodeLayout>> Layouts;
-
-		struct FMorph
-		{
-			FString Name;
-			TSharedPtr<FMesh> MorphedMesh;
-		};
-
-		TArray<FMorph> Morphs;
-
 	};
 
 }

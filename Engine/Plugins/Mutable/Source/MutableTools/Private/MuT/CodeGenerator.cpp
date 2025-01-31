@@ -48,6 +48,7 @@
 #include "MuT/ASTOpLayoutFromMesh.h"
 #include "MuT/ASTOpLayoutMerge.h"
 #include "MuT/ASTOpLayoutPack.h"
+#include "MuT/ASTOpReferenceResource.h"
 #include "MuT/CodeGenerator_SecondPass.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/CompilerPrivate.h"
@@ -88,6 +89,7 @@
 #include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarConstant.h"
+#include "MuT/NodeScalarEnumParameter.h"
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
@@ -103,6 +105,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	CodeGenerator::CodeGenerator(CompilerOptions::Private* options)
+		: GenerateMeshConstantPipe(TEXT("GenerateMeshConstantPipe"))
 	{
 		CompilerOptions = options;
 
@@ -311,72 +314,87 @@ namespace mu
 	}
 
 
-	Ptr<ASTOp> CodeGenerator::GenerateTableVariable( Ptr<const Node> InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)
+	Ptr<NodeScalar> CodeGenerator::GenerateTableVariableNode(Ptr<const Node> InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)
 	{
-        FParameterDesc Param;
-		Param.Name = CacheKey.ParameterName;
+		Ptr<NodeScalarEnumParameter> Result = new NodeScalarEnumParameter;
 
-        if (Param.Name.Len() == 0)
-        {
-			Param.Name = CacheKey.Table->GetName();
-        }
-        
-		Param.Type = EParameterType::Int;
-		Param.DefaultValue.Set<FParamIntType>(0);
+		FString ParamName = CacheKey.ParameterName;
+		if (ParamName.Len() == 0)
+		{
+			ParamName = CacheKey.Table->GetName();
+		}
+		Result->SetName(ParamName);
+
+		Result->SetDefaultValueIndex(0);
+
+		int32 CurrentRow = 0;
+		int32 RowCount = CacheKey.Table->GetPrivate()->Rows.Num();
+		check(RowCount < MAX_int16) // max FIntValueDesc allows
+
+		if (bAddNoneOption)
+		{
+			Result->SetValueCount(RowCount);
+			Result->SetValue(CurrentRow, -1, "None");
+		}
+		else
+		{
+			Result->SetValueCount(RowCount-1);
+		}
 
 		// Add the possible values
 		{
 			// See if there is a string column. If there is one, we will use it as names for the
 			// options. Only the first string column will be used.
-			int32 NameColumn = -1;
-			int32 Columns = CacheKey.Table->GetPrivate()->Columns.Num();
-			for (int32 ColumnIndex = 0; ColumnIndex < Columns && NameColumn < 0; ++ColumnIndex)
+			int32 NameCol = -1;
+			int32 NumCols = CacheKey.Table->GetPrivate()->Columns.Num();
+			for (int32 ColumnIndex=0; ColumnIndex<NumCols && NameCol<0; ++ColumnIndex)
 			{
 				if (CacheKey.Table->GetPrivate()->Columns[ColumnIndex].Type == ETableColumnType::String)
 				{
-					NameColumn = ColumnIndex;
+					NameCol = ColumnIndex;
 				}
 			}
-
-			int32 RowCount = CacheKey.Table->GetPrivate()->Rows.Num();
-			check(RowCount < MAX_int16) // max FIntValueDesc allows
 
 			// Skip "None" option (first row) if it's not required
 			int32 StarCount = bAddNoneOption ? 0 : 1;
 
 			for (int32 RowIndex = StarCount; RowIndex < RowCount; ++RowIndex)
 			{
-				FParameterDesc::FIntValueDesc Value;
-				Value.Value = RowIndex;
-
-				if (NameColumn > -1)
+				FString ValueName;
+				if (NameCol > -1)
 				{
-					Value.Name = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[NameColumn].String;
+					ValueName = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[NameCol].String;
 				}
 
-				Param.PossibleValues.Add(Value);
+				Result->SetValue(CurrentRow, RowIndex, ValueName);
+
 
 				// Set the first row or the selected row as the default one.
-				if(RowIndex == StarCount || Value.Name == DefaultRowName)
+				if(RowIndex == StarCount || ValueName == DefaultRowName)
 				{
-					Param.DefaultValue.Set<FParamIntType>(Value.Value);
+					Result->SetDefaultValueIndex(RowIndex);
 				}
-            }
-        }
 
-		Ptr<ASTOpParameter> op = new ASTOpParameter();
-		op->Type = EOpType::NU_PARAMETER;
-		op->Parameter = Param;
+				// Set the selected row as default (if exists)
+				if (ValueName == DefaultRowName)
+				{
+					Result->SetDefaultValueIndex(RowIndex);
+				}
 
-		FirstPass.ParameterNodes.Add(InNode, op);
+				++CurrentRow;
+			}
+		}
 
-		return op;
+		return Result;
 	}
 
 
 	TSharedPtr<const FLayout> CodeGenerator::GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix)
 	{
-		TSharedPtr<const FLayout>* it = GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
+		// This can run in any thread.
+		UE::TUniqueLock Lock(GenerateLayoutConstantState.Mutex);
+		
+		TSharedPtr<const FLayout>* it = GenerateLayoutConstantState.GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
 
 		if (it)
 		{
@@ -407,7 +425,7 @@ namespace mu
 		}
 
 		check(GeneratedLayout->Blocks.IsEmpty() || GeneratedLayout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
-		GeneratedLayouts.Add({ SourceLayout,MeshIDPrefix }, GeneratedLayout);
+		GenerateLayoutConstantState.GeneratedLayouts.Add({ SourceLayout,MeshIDPrefix }, GeneratedLayout);
 
 		return GeneratedLayout;
 	}
@@ -454,7 +472,7 @@ namespace mu
 				Ptr<NodeImageConstant> pNode = new NodeImageConstant();
 				pNode->SetValue(PatchMask);
 
-				FImageGenerationOptions ConstantOptions(-1);
+				FImageGenerationOptions ConstantOptions(-1,-1);
 				FImageGenerationResult ConstantResult;
 				GenerateImage(ConstantOptions, ConstantResult, pNode);
 				RectConstantOp = ConstantResult.op;
@@ -899,20 +917,19 @@ namespace mu
 		GetModifiersFor(ComponentId, SurfaceNode->Tags, bModifiersForBeforeOperations, Modifiers);
 
 		// This pass on the modifiers is only to detect errors that cannot be detected at the point they are applied.
-		CheckModifiersForSurface(*SurfaceNode, Modifiers);
+		CheckModifiersForSurface(*SurfaceNode, Modifiers, Options.LODIndex);
 		
 		TBitArray<> LayoutFromExtension;
         //if (SurfaceNode->Mesh)
         {
             MUTABLE_CPUPROFILER_SCOPE(SurfaceMesh);
 
-            Ptr<ASTOp> LastMeshOp;
-
             // Generate the mesh
-			FMeshGenerationOptions MeshOptions(ComponentId);
-			MeshOptions.bLayouts = true;
-			MeshOptions.State = Options.State;
-			MeshOptions.ActiveTags = SurfaceNode->Tags;
+			FMeshGenerationStaticOptions MeshStaticOptions(ComponentId, Options.LODIndex);
+			MeshStaticOptions.ActiveTags = SurfaceNode->Tags;
+			MeshStaticOptions.State = Options.State;
+			FMeshGenerationDynamicOptions MeshDynamicOptions;
+			MeshDynamicOptions.bLayouts = true;
 
 			const FMeshGenerationResult* SharedMeshResults = nullptr;
 			if (bShareSurface)
@@ -922,23 +939,28 @@ namespace mu
 				check(SharedMeshResults);
 
 				// Override the layouts with the ones from the surface we share
-				MeshOptions.OverrideLayouts = SharedMeshResults->GeneratedLayouts;
+				MeshDynamicOptions.OverrideLayouts = SharedMeshResults->GeneratedLayouts;
 			}
 
 			// Normalize UVs if we're going to work with images and layouts.
 			// TODO: This should come from per-layout settings!
 			const bool bNormalizeUVs = false; // !SurfaceNode->Images.IsEmpty();
-			MeshOptions.bNormalizeUVs = bNormalizeUVs;
+			MeshDynamicOptions.bNormalizeUVs = bNormalizeUVs;
 
 			// Ensure UV islands remain within their main layout block on lower LODs to avoid unexpected reordering 
 			// of the layout blocks when reusing a surface between LODs. Used to fix small displacements on vertices
 			// that may cause them to fall on a different block.
-			MeshOptions.bClampUVIslands = bShareSurface;
+			MeshDynamicOptions.bClampUVIslands = bShareSurface;
 
-            GenerateMesh(MeshOptions, MeshResults, SurfaceNode->Mesh);
+            FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshDynamicOptions), SurfaceNode->Mesh);
 
 			// Apply the modifier for the post-normal operations stage.
-			LastMeshOp = ApplyMeshModifiers(Modifiers, MeshOptions, MeshResults, SharedMeshResults, SurfaceNode->GetMessageContext(), nullptr);
+			MeshTask = ApplyMeshModifiers(Modifiers,
+				MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshDynamicOptions),
+				MeshTask, SharedMeshResults, SurfaceNode->GetMessageContext(), nullptr);
+
+			// TODO
+			MeshResults = MeshTask.GetResult();
 
 			// Base mesh is allowed to be missing, aggregate all layouts and operations per layout indices in the
 			// generated mesh, base and extends.
@@ -1056,6 +1078,8 @@ namespace mu
 					}
 				}
 			}
+
+			Ptr<ASTOp> LastMeshOp = MeshResults.MeshOp;
 
 			check(SurfaceReferenceLayouts.Num() == SurfaceLayoutOps.Num());
             for (int32 LayoutIndex = 0; LayoutIndex < SurfaceReferenceLayouts.Num(); ++LayoutIndex)
@@ -1192,7 +1216,7 @@ namespace mu
 					if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::None)
 					{
 						// Generate the image
-						FImageGenerationOptions ImageOptions(ComponentId);
+						FImageGenerationOptions ImageOptions(ComponentId, Options.LODIndex);
 						ImageOptions.State = Options.State;
 						ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
 						ImageOptions.ActiveTags = SurfaceNode->Tags;
@@ -1314,7 +1338,7 @@ namespace mu
 								for (int32 BlockIndex = 0; BlockIndex < pLayout->GetBlockCount(); ++BlockIndex)
 								{
 									// Generate the image
-									FImageGenerationOptions ImageOptions(ComponentId);
+									FImageGenerationOptions ImageOptions(ComponentId, Options.LODIndex);
 									ImageOptions.State = Options.State;
 									ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
 									ImageOptions.RectSize = { 0,0 };
@@ -1374,10 +1398,10 @@ namespace mu
 							}
 							check(imageAd);
 
-							FMeshGenerationOptions ModifierOptions(ComponentId);
+							FMeshGenerationStaticOptions ModifierOptions(ComponentId, Options.LODIndex);
 							ModifierOptions.State = Options.State;
 							ModifierOptions.ActiveTags = SurfaceNode->Tags;
-							imageAd = ApplyImageExtendModifiers( Modifiers, ModifierOptions, ComponentId, MeshResults, imageAd, ImageLayoutStrategy, 
+							imageAd = ApplyImageExtendModifiers( Modifiers, ModifierOptions, MeshResults, imageAd, ImageLayoutStrategy, 
 								LayoutIndex, ImageData, GridSize, LayoutBlockDesc, 
 								SurfaceNode->GetMessageContext());
 
@@ -1925,7 +1949,7 @@ namespace mu
 		int32 ComponentId,
 		const TArray<FString>& SurfaceTags,
 		bool bModifiersForBeforeOperations,
-		TArray<FirstPassGenerator::FModifier>& OutModifiers)
+		TArray<FirstPassGenerator::FModifier>& OutModifiers) const
 	{
         MUTABLE_CPUPROFILER_SCOPE(GetModifiersFor);
 
@@ -1934,28 +1958,28 @@ namespace mu
 			return;
 		}
 
-		for (const FirstPassGenerator::FModifier& m: FirstPass.Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier: FirstPass.Modifiers)
 		{
-			if (!m.Node)
+			if (!Modifier.Node)
 			{
 				continue;
 			}
 
 			// Correct stage?
-			if (m.Node->bApplyBeforeNormalOperations != bModifiersForBeforeOperations)
+			if (Modifier.Node->bApplyBeforeNormalOperations != bModifiersForBeforeOperations)
 			{
 				continue;
 			}
 
 			// Correct component?
-			if (m.Node->RequiredComponentId>=0 && m.Node->RequiredComponentId!=ComponentId)
+			if (Modifier.Node->RequiredComponentId>=0 && Modifier.Node->RequiredComponentId!=ComponentId)
 			{
 				continue;
 			}
 
 			// Already there?
 			bool bAlreadyAdded = 
-				OutModifiers.FindByPredicate( [&m](const FirstPassGenerator::FModifier& c) {return c.Node == m.Node; })
+				OutModifiers.FindByPredicate( [&Modifier](const FirstPassGenerator::FModifier& c) {return c.Node == Modifier.Node; })
 				!= 
 				nullptr;
 
@@ -1967,11 +1991,11 @@ namespace mu
 			// Matching tags?
 			bool bApply = false;
 
-			switch (m.Node->MultipleTagsPolicy)
+			switch (Modifier.Node->MultipleTagsPolicy)
 			{
 			case EMutableMultipleTagPolicy::OnlyOneRequired:
 			{
-				for (const FString& Tag: m.Node->RequiredTags)
+				for (const FString& Tag: Modifier.Node->RequiredTags)
 				{
 					if (SurfaceTags.Contains(Tag))
 					{
@@ -1985,7 +2009,7 @@ namespace mu
 			case EMutableMultipleTagPolicy::AllRequired:
 			{
 				bApply = true;
-				for (const FString& Tag : m.Node->RequiredTags)
+				for (const FString& Tag : Modifier.Node->RequiredTags)
 				{
 					if (!SurfaceTags.Contains(Tag))
 					{
@@ -1998,41 +2022,40 @@ namespace mu
 
 			if (bApply)
 			{
-				OutModifiers.Add(m);
+				OutModifiers.Add(Modifier);
 			}
 		}
 	}
 
 	//---------------------------------------------------------------------------------------------
-	Ptr<ASTOp> CodeGenerator::ApplyMeshModifiers(
+	CodeGenerator::FMeshTask CodeGenerator::ApplyMeshModifiers(
 		const TArray<FirstPassGenerator::FModifier>& Modifiers,
-		const FMeshGenerationOptions& Options, 
-		FMeshGenerationResult& BaseMeshResult,
+		const FMeshGenerationStaticOptions& StaticOptions, 
+		FMeshOptionsTask Options,
+		FMeshTask BaseTask,
 		const FMeshGenerationResult* SharedMeshResults,
 		const void* ErrorContext,
-		const NodeMeshConstant* OriginalMeshNode )
+		const NodeMeshConstant* OriginalMeshNode)
 	{
-		Ptr<ASTOp> LastMeshOp = BaseMeshResult.MeshOp;
+		FMeshTask LastMeshTask = BaseTask;
+		FMeshTask PreModifiersTask = BaseTask;
 
-		Ptr<ASTOp> PreModifiersMesh = LastMeshOp;
-
-		int32 CurrentLOD = CurrentParents.Last().Lod;
+		int32 CurrentLOD = StaticOptions.LODIndex;
+		check(CurrentLOD>=0);
 
 		// Process mesh extend modifiers (from edit modifiers)
 		int32 EditIndex = 0;
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (ModifiersToIgnore.Contains(m))
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
 				// Prevent recursion.
 				continue;
 			}
 
-			if (m.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(m.Node);
-
-				BaseMeshResult.ExtraMeshLayouts.Emplace();
+				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
 				if (bAffectsCurrentLOD && Edit->LODs[CurrentLOD].MeshAdd)
@@ -2040,102 +2063,137 @@ namespace mu
 					Ptr<NodeMesh> pAdd = Edit->LODs[CurrentLOD].MeshAdd;
 
 					// Store the data necessary to apply modifiers for the pre-normal operations stage.
-					FMeshGenerationOptions MergedMeshOptions(Options);
-					MergedMeshOptions.ActiveTags = Edit->EnableTags; // TODO: Append to current?
-					MergedMeshOptions.bEnsureAllVerticesHaveLayoutBlock = false;
+					FMeshGenerationStaticOptions MergedMeshStaticOptions(StaticOptions);
+					MergedMeshStaticOptions.ActiveTags = Edit->EnableTags; // TODO: Append to current?
+					MergedMeshStaticOptions.ModifiersToIgnore.Add(Modifier);
 
-					if (SharedMeshResults)
-					{
-						check(SharedMeshResults->ExtraMeshLayouts.IsValidIndex(EditIndex));
-						MergedMeshOptions.OverrideLayouts = SharedMeshResults->ExtraMeshLayouts[EditIndex].GeneratedLayouts;
-					}
-
-					FMeshGenerationResult AddResults;
-					GenerateMesh(MergedMeshOptions, AddResults, pAdd);
-
-					// Warn about discrepancies on layout strategy between the added and the base
-					int32 LayoutIndexThatHasBlocks = -1;
-					{
-						if (BaseMeshResult.GeneratedLayouts.Num() != AddResults.GeneratedLayouts.Num())
+					FMeshOptionsTask MergedMeshOptionsTask = UE::Tasks::Launch(TEXT("MutableMergedMeshOptions"),
+						[Options, SharedMeshResults, EditIndex]() mutable
 						{
-							// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
-							FString Msg = FString::Printf(TEXT("Extended mesh section layout count is differenta than the mesh being extended."));
-							ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
-						}
+							FMeshGenerationDynamicOptions Result = Options.GetResult();
+							Result.bEnsureAllVerticesHaveLayoutBlock = false;
 
-						for (int32 LayoutIndex = 0; LayoutIndex < BaseMeshResult.GeneratedLayouts.Num(); ++LayoutIndex)
-						{
-							if (BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout
-								&&
-								BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != EPackStrategy::Overlay)
+							if (SharedMeshResults)
 							{
-								LayoutIndexThatHasBlocks = LayoutIndex;
+								check(SharedMeshResults->ExtraMeshLayouts.IsValidIndex(EditIndex));
+								Result.OverrideLayouts = SharedMeshResults->ExtraMeshLayouts[EditIndex].GeneratedLayouts;
 							}
 
-							if (BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout
-								&&
-								AddResults.GeneratedLayouts.IsValidIndex(LayoutIndex)
-								&&
-								AddResults.GeneratedLayouts[LayoutIndex].Layout
-								&&
-								BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != AddResults.GeneratedLayouts[LayoutIndex].Layout->Strategy)
+							return Result;
+						},
+						Options);
+
+					FMeshTask AddBaseTask = GenerateMesh(MergedMeshStaticOptions, MergedMeshOptionsTask, pAdd);
+
+					FMeshTask AddTask = UE::Tasks::Launch(TEXT("MutableMergedMeshAdd"),
+						[AddBaseTask, LastMeshTask, ErrorLog=ErrorLog,Edit,ErrorContext]() mutable
+						{
+							FMeshGenerationResult AddResults = AddBaseTask.GetResult();
+							FMeshGenerationResult BaseMeshResult = LastMeshTask.GetResult();
+
+							// Warn about discrepancies on layout strategy between the added and the base
+							int32 LayoutIndexThatHasBlocks = -1;
 							{
-								// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
-								FString Msg = FString::Printf(TEXT("Extended mesh section layout [%d] is using a different strategy than the section being extended. The base strategy will be used."), LayoutIndex);
-								ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
+								if (BaseMeshResult.GeneratedLayouts.Num() != AddResults.GeneratedLayouts.Num())
+								{
+									// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
+									FString Msg = FString::Printf(TEXT("Extended mesh section layout count is differenta than the mesh being extended."));
+									ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
+								}
+
+								for (int32 LayoutIndex = 0; LayoutIndex < BaseMeshResult.GeneratedLayouts.Num(); ++LayoutIndex)
+								{
+									if (BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout
+										&&
+										BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != EPackStrategy::Overlay)
+									{
+										LayoutIndexThatHasBlocks = LayoutIndex;
+									}
+
+									if (BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout
+										&&
+										AddResults.GeneratedLayouts.IsValidIndex(LayoutIndex)
+										&&
+										AddResults.GeneratedLayouts[LayoutIndex].Layout
+										&&
+										BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != AddResults.GeneratedLayouts[LayoutIndex].Layout->Strategy)
+									{
+										// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
+										FString Msg = FString::Printf(TEXT("Extended mesh section layout [%d] is using a different strategy than the section being extended. The base strategy will be used."), LayoutIndex);
+										ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
+									}
+								}
 							}
-						}
-					}
 
-					// Add the operation to extract the relevant layout blocks if necessary
-					// TODO: Handle multiple layouts defining blocks: what to extract?
-					if (LayoutIndexThatHasBlocks>=0)
-					{
-						Ptr<ASTOpMeshExtractLayoutBlocks> ExtractOp = new ASTOpMeshExtractLayoutBlocks();
-						ExtractOp->Source = AddResults.MeshOp;
-						ExtractOp->LayoutIndex = LayoutIndexThatHasBlocks;
+							// Add the operation to extract the relevant layout blocks if necessary
+							// TODO: Handle multiple layouts defining blocks: what to extract?
+							if (LayoutIndexThatHasBlocks >= 0)
+							{
+								Ptr<ASTOpMeshExtractLayoutBlocks> ExtractOp = new ASTOpMeshExtractLayoutBlocks();
+								ExtractOp->Source = AddResults.MeshOp;
+								ExtractOp->LayoutIndex = LayoutIndexThatHasBlocks;
 
-						AddResults.MeshOp = ExtractOp;
-					}
+								AddResults.MeshOp = ExtractOp;
+							}
 
-					// Apply the modifier for the post-normal operations stage to the added mesh
-					FMeshGenerationOptions ModifierOptions(Options);
+							return AddResults;
+						},
+						UE::Tasks::Prerequisites(AddBaseTask, LastMeshTask)
+						);
+
+					// Apply the modifiers for the post-normal operations stage to the added mesh
+					FMeshGenerationStaticOptions ModifierOptions(StaticOptions);
 					ModifierOptions.ActiveTags = Edit->EnableTags;
+					ModifierOptions.ModifiersToIgnore.AddUnique(Modifier);
 
 					TArray<FirstPassGenerator::FModifier> ChildModifiers;
 					constexpr bool bModifiersForBeforeOperations = false;
-					GetModifiersFor(Options.ComponentId, ModifierOptions.ActiveTags, bModifiersForBeforeOperations, ChildModifiers);
+					GetModifiersFor(StaticOptions.ComponentId, ModifierOptions.ActiveTags, bModifiersForBeforeOperations, ChildModifiers);
 
-					ModifiersToIgnore.Push(m);
-					Ptr<ASTOp> AddedMeshOp = ApplyMeshModifiers(ChildModifiers, ModifierOptions, AddResults, SharedMeshResults, ErrorContext, nullptr);
-					ModifiersToIgnore.Pop();
+					FMeshTask AddWithModifiersTask = ApplyMeshModifiers(ChildModifiers, ModifierOptions, Options, AddTask, SharedMeshResults, ErrorContext, nullptr);
 
-					FMeshGenerationResult::FExtraLayouts data;
-					data.GeneratedLayouts = AddResults.GeneratedLayouts;
-					data.Condition = m.FinalCondition;
-					data.MeshFragment = AddedMeshOp;
-					BaseMeshResult.ExtraMeshLayouts[EditIndex] = data;
+					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+						[AddBaseTask, AddWithModifiersTask, LastMeshTask, Modifier, EditIndex]() mutable
+						{
+							FMeshGenerationResult AddResults = AddBaseTask.GetResult();
+							FMeshGenerationResult AddFinalResults = AddWithModifiersTask.GetResult();
+							FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
 
-					Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
-					MergeOp->Base = LastMeshOp;
-					MergeOp->Added = AddedMeshOp;
-					// will merge the meshes under the same surface
-					MergeOp->NewSurfaceID = 0;
+							FMeshGenerationResult::FExtraLayouts Data;
+							Data.GeneratedLayouts = AddResults.GeneratedLayouts;
+							Data.Condition = Modifier.FinalCondition;
+							Data.MeshFragment = AddFinalResults.MeshOp;
+							if (LastMeshResults.ExtraMeshLayouts.Num() <= EditIndex)
+							{
+								LastMeshResults.ExtraMeshLayouts.SetNum(EditIndex+1);
+							}
+							LastMeshResults.ExtraMeshLayouts[EditIndex] = Data;
 
-					// Condition to apply
-					if (m.FinalCondition)
-					{
-						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
-						conditionalAd->type = EOpType::ME_CONDITIONAL;
-						conditionalAd->no = LastMeshOp;
-						conditionalAd->yes = MergeOp;
-						conditionalAd->condition = m.FinalCondition;
-						LastMeshOp = conditionalAd;
-					}
-					else
-					{
-						LastMeshOp = MergeOp;
-					}
+							Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge;
+							MergeOp->Base = LastMeshResults.MeshOp;
+							MergeOp->Added = AddFinalResults.MeshOp;
+							// will merge the meshes under the same surface
+							MergeOp->NewSurfaceID = 0;
+
+							// Condition to apply
+							if (Modifier.FinalCondition)
+							{
+								Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+								ConditionalOp->type = EOpType::ME_CONDITIONAL;
+								ConditionalOp->no = LastMeshResults.MeshOp;
+								ConditionalOp->yes = MergeOp;
+								ConditionalOp->condition = Modifier.FinalCondition;
+								LastMeshResults.MeshOp = ConditionalOp;
+							}
+							else
+							{
+								LastMeshResults.MeshOp = MergeOp;
+							}
+
+							return LastMeshResults;
+						},						
+						UE::Tasks::Prerequisites(AddWithModifiersTask, LastMeshTask)
+					);
 				}
 
 				++EditIndex;
@@ -2143,15 +2201,19 @@ namespace mu
 
 		}
 
-		// "remove" operation to group all the removes
-		Ptr<ASTOpMeshRemoveMask> RemoveOp;
 
 		// Process mesh remove modifiers (from edit modifiers)
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(m.Node);
+				// Prevent recursion.
+				continue;
+			}
+
+			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			{
+				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
 
@@ -2161,44 +2223,59 @@ namespace mu
 				// \TODO: Apply base removes first, and then "added meshes" removes here. It may have lower memory footprint during generation.
 				if (bAffectsCurrentLOD && Edit->LODs[CurrentLOD].MeshRemove)
 				{
-					Ptr<NodeMesh> pRemove = Edit->LODs[CurrentLOD].MeshRemove;
+					Ptr<NodeMesh> MeshRemove = Edit->LODs[CurrentLOD].MeshRemove;
 
-					FMeshGenerationResult removeResults;
-					FMeshGenerationOptions RemoveMeshOptions(Options.ComponentId);
-					RemoveMeshOptions.bLayouts = false;
-					RemoveMeshOptions.State = Options.State;
-					RemoveMeshOptions.ActiveTags = Edit->EnableTags;
+					FMeshGenerationStaticOptions RemoveMeshStaticOptions(StaticOptions);
+					RemoveMeshStaticOptions.ActiveTags = Edit->EnableTags;
+					RemoveMeshStaticOptions.ModifiersToIgnore.Add(Modifier);
 
-					GenerateMesh(RemoveMeshOptions, removeResults, pRemove);
+					FMeshGenerationDynamicOptions RemoveMeshDynamicOptions;
+					RemoveMeshDynamicOptions.bLayouts = false;
 
-					Ptr<ASTOpMeshMaskDiff> MaskOp = new ASTOpMeshMaskDiff();
+					FMeshTask RemoveMeshTask = GenerateMesh(RemoveMeshStaticOptions,UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(RemoveMeshDynamicOptions), MeshRemove);
 
-					// By default, remove from the base
-					Ptr<ASTOp> RemoveFrom = BaseMeshResult.BaseMeshOp;
-					MaskOp->Source = RemoveFrom;
-					MaskOp->Fragment = removeResults.MeshOp;
+					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+						[RemoveMeshTask, LastMeshTask, PreModifiersTask, Edit, Modifier]() mutable
+						{
+							FMeshGenerationResult RemoveResults = RemoveMeshTask.GetResult();
+							FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+							FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 
-					if (!RemoveOp)
-					{
-						RemoveOp = new ASTOpMeshRemoveMask();
-						RemoveOp->source = LastMeshOp;
-						RemoveOp->FaceCullStrategy = Edit->FaceCullStrategy;
-						LastMeshOp = RemoveOp;
-					}
+							Ptr<ASTOpMeshMaskDiff> MaskOp = new ASTOpMeshMaskDiff;
 
-					RemoveOp->AddRemove(m.FinalCondition, MaskOp);
+							// By default, remove from the base
+							Ptr<ASTOp> RemoveFrom = BaseResults.BaseMeshOp;
+							MaskOp->Source = RemoveFrom;
+							MaskOp->Fragment = RemoveResults.MeshOp;
+
+							Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
+							RemoveOp->source = LastMeshResults.MeshOp;
+							RemoveOp->FaceCullStrategy = Edit->FaceCullStrategy;
+							RemoveOp->AddRemove(Modifier.FinalCondition, MaskOp);
+
+							LastMeshResults.MeshOp = RemoveOp;
+
+							return LastMeshResults;
+						},
+						UE::Tasks::Prerequisites(RemoveMeshTask, LastMeshTask)
+					);
 				}
 			}
 		}
 
 
 		// Process mesh morph modifiers (from edit modifiers)
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(m.Node);
+				// Prevent recursion.
+				continue;
+			}
 
+			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			{
+				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
 				if (Edit->MeshMorph.IsEmpty())
 				{
 					continue;
@@ -2206,389 +2283,489 @@ namespace mu
 
 				check(OriginalMeshNode);
 
-				TSharedPtr<FMesh> TargetMesh = OriginalMeshNode->FindMorph(Edit->MeshMorph);
-				if (!TargetMesh)
+				// Request morphed skeletal mesh
+				TSharedPtr< TSharedPtr<FMesh> > ResolveMorphedMesh = MakeShared<TSharedPtr<FMesh>>();
+				UE::Tasks::FTask TargetMeshTask;
 				{
-					continue;
+					FMesh* OriginalMesh = OriginalMeshNode->GetValue().Get();
+					check(OriginalMesh->IsReference());
+					uint32 OriginalMeshID = OriginalMesh->GetReferencedMesh();
+
+					bool bRunImmediatlyIfPossible = IsInGameThread();
+					TargetMeshTask = CompilerOptions->OptimisationOptions.ReferencedMeshResourceProvider(
+						OriginalMeshID,
+						Edit->MeshMorph,
+						ResolveMorphedMesh, 
+						bRunImmediatlyIfPossible );
 				}
-				
+
+				// Factor
+				Ptr<ASTOp> FactorOp;
+				if (Edit->MorphFactor)
 				{
-					// Target mesh
-					Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
-					TargetMeshOp->Type = EOpType::ME_CONSTANT;
-					TargetMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
-					TargetMeshOp->SourceDataDescriptor = OriginalMeshNode->SourceDataDescriptor;
+					FScalarGenerationResult ChildResult;
+					GenerateScalar(ChildResult, StaticOptions, Edit->MorphFactor);
+					FactorOp = ChildResult.op;
+				}
+				else
+				{
+					Ptr<NodeScalarConstant> auxNode = new NodeScalarConstant();
+					auxNode->SetValue(1.0f);
 
-					// Morph generation through mesh diff
-					Ptr<ASTOpMeshDifference> diffAd;
+					FScalarGenerationResult ChildResult;
+					GenerateScalar(ChildResult, StaticOptions, auxNode);
+					FactorOp = ChildResult.op;
+				}
+
+				Ptr<const NodeMeshConstant> OriginalMeshCopy = OriginalMeshNode;
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+					[TargetMeshTask, LastMeshTask, PreModifiersTask, Edit, Modifier, ResolveMorphedMesh, FactorOp, CompilerOptions=CompilerOptions, OriginalMeshCopy]() mutable
 					{
-						Ptr<ASTOpMeshDifference> op = new ASTOpMeshDifference();
-						op->Base = BaseMeshResult.BaseMeshOp;
-						op->Target = TargetMeshOp;
+						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 
-						// Morphing tex coords here is not supported:
-						// Generating the homogoneous UVs is difficult since we don't have the base
-						// layout yet.                       
-						op->bIgnoreTextureCoords = true;
-						diffAd = op;
-					}
-
-					// Morph operation
-					Ptr<ASTOp> morphAd;
-					{
-						Ptr<ASTOpMeshMorph> op = new ASTOpMeshMorph();
-
-						// Factor
-						if (Edit->MorphFactor)
+						TSharedPtr<FMesh> TargetMesh = *ResolveMorphedMesh;
+						if (!TargetMesh)
 						{
-							FScalarGenerationResult ChildResult;
-							GenerateScalar(ChildResult, Options, Edit->MorphFactor);
-							op->Factor = ChildResult.op;
+							return LastMeshResults;
+						}
+
+						// Target mesh
+						Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
+						TargetMeshOp->Type = EOpType::ME_CONSTANT;
+						TargetMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
+						TargetMeshOp->SourceDataDescriptor = OriginalMeshCopy->SourceDataDescriptor;
+
+						// Morph generation through mesh diff
+						Ptr<ASTOpMeshDifference> DiffOp;
+						{
+							DiffOp = new ASTOpMeshDifference();
+							DiffOp->Base = BaseResults.BaseMeshOp;
+							DiffOp->Target = TargetMeshOp;
+
+							// Morphing tex coords here is not supported:
+							// Generating the homogoneous UVs is difficult since we don't have the base
+							// layout yet.                       
+							DiffOp->bIgnoreTextureCoords = true;
+						}
+
+						// Morph operation
+						Ptr<ASTOpMeshMorph> MorphOp = new ASTOpMeshMorph();
+						{
+							MorphOp->Base = LastMeshResults.MeshOp;
+							MorphOp->Target = DiffOp;
+						}
+
+						// Condition to apply the morph
+						if (Modifier.FinalCondition)
+						{
+							Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+							ConditionalOp->type = EOpType::ME_CONDITIONAL;
+							ConditionalOp->no = LastMeshResults.MeshOp;
+							ConditionalOp->yes = MorphOp;
+							ConditionalOp->condition = Modifier.FinalCondition;
+							LastMeshResults.MeshOp = ConditionalOp;
 						}
 						else
 						{
-							Ptr<NodeScalarConstant> auxNode = new NodeScalarConstant();
-							auxNode->SetValue(1.0f);
-
-							FScalarGenerationResult ChildResult;
-							GenerateScalar(ChildResult, Options, auxNode);
-							op->Factor = ChildResult.op;
+							LastMeshResults.MeshOp = MorphOp;
 						}
 
-						// Base		
-						op->Base = LastMeshOp;
-
-						// Targets
-						op->Target = diffAd;
-						morphAd = op;
-					}
-
-					// Condition to apply the morph
-					if (m.FinalCondition)
-					{
-						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
-						conditionalAd->type = EOpType::ME_CONDITIONAL;
-						conditionalAd->no = LastMeshOp;
-						conditionalAd->yes = morphAd;
-						conditionalAd->condition = m.FinalCondition;
-						LastMeshOp = conditionalAd;
-					}
-					else
-					{
-						LastMeshOp = morphAd;
-					}
-				}
+						return LastMeshResults;
+					},
+					UE::Tasks::Prerequisites(TargetMeshTask, LastMeshTask)
+				);
 			}
 		}
 
 
-
 		// Process clip-with-mesh modifiers
-		RemoveOp = nullptr;
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType()== NodeModifierMeshClipWithMesh::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
-				const NodeModifierMeshClipWithMesh* TypedClipNode = static_cast<const NodeModifierMeshClipWithMesh*>(m.Node);
-				Ptr<ASTOpMeshMaskClipMesh> op = new ASTOpMeshMaskClipMesh();
-				op->source = PreModifiersMesh;
+				// Prevent recursion.
+				continue;
+			}
 
-				// FParameters
-				FMeshGenerationOptions ClipOptions( Options.ComponentId );
-				ClipOptions.bLayouts = false;
-				ClipOptions.State = Options.State;
+			if (Modifier.Node->GetType()== NodeModifierMeshClipWithMesh::GetStaticType())
+			{
+				const NodeModifierMeshClipWithMesh* TypedClipNode = static_cast<const NodeModifierMeshClipWithMesh*>(Modifier.Node);
 
-				FMeshGenerationResult clipResult;
-				GenerateMesh(ClipOptions, clipResult, TypedClipNode->ClipMesh);
-				op->clip = clipResult.MeshOp;
+				FMeshGenerationDynamicOptions RemoveMeshDynamicOptions;
+				RemoveMeshDynamicOptions.bLayouts = false;
 
-				if (!op->clip)
-				{
-					ErrorLog->Add("Clip mesh has not been generated", ELMT_ERROR, ErrorContext);
-					continue;
-				}
+				FMeshGenerationStaticOptions ClipStaticOptions(StaticOptions);
+				ClipStaticOptions.ModifiersToIgnore.AddUnique(Modifier);
+				ClipStaticOptions.ActiveTags.Empty();
+				FMeshTask ClipMeshTask = GenerateMesh(ClipStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(RemoveMeshDynamicOptions), TypedClipNode->ClipMesh);
 
-				Ptr<ASTOp> maskAt = op;
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+					[ClipMeshTask, LastMeshTask, PreModifiersTask, Modifier, TypedClipNode, ErrorLog=ErrorLog, ErrorContext]() mutable
+					{
+						FMeshGenerationResult ClipResults = ClipMeshTask.GetResult();
+						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 
-				if (!RemoveOp)
-				{
-					RemoveOp = new ASTOpMeshRemoveMask();
-					RemoveOp->source = LastMeshOp;
-					RemoveOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
-					LastMeshOp = RemoveOp;
-				}
+						if (!ClipResults.MeshOp)
+						{
+							ErrorLog->Add("Clip mesh has not been generated", ELMT_ERROR, ErrorContext);
+							return LastMeshResults;
+						}
 
-				Ptr<ASTOp> fullCondition = m.FinalCondition;
+						Ptr<ASTOpMeshMaskClipMesh> MaskOp = new ASTOpMeshMaskClipMesh();
+						MaskOp->source = BaseResults.MeshOp;
+						MaskOp->clip = ClipResults.MeshOp;
 
-				RemoveOp->AddRemove(fullCondition, maskAt);
+						Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
+						RemoveOp->source = LastMeshResults.MeshOp;
+						RemoveOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
+						RemoveOp->AddRemove(Modifier.FinalCondition, MaskOp);
+
+						LastMeshResults.MeshOp = RemoveOp;
+
+						return LastMeshResults;
+					},
+					UE::Tasks::Prerequisites(ClipMeshTask, LastMeshTask)
+				);
 			}
 		}
 
 		// Process clip-with-mask modifiers
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType() == NodeModifierMeshClipWithUVMask::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
+			{
+				// Prevent recursion.
+				continue;
+			}
+
+			if (Modifier.Node->GetType() == NodeModifierMeshClipWithUVMask::GetStaticType())
 			{
 				// Create a constant mesh with the original UVs required by this modifier.
 				// TODO: Optimize, by caching.
 				// TODO: Optimize by formatting and keeping only UVs
 				check(OriginalMeshNode);
-				const FMesh* OriginalMesh = OriginalMeshNode->GetPrivate()->Value.Get();
-				Ptr<ASTOpConstantResource> UVMeshOp = new ASTOpConstantResource();
-				UVMeshOp->Type = EOpType::ME_CONSTANT;
-				UVMeshOp->SetValue(OriginalMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
-				UVMeshOp->SourceDataDescriptor = OriginalMeshNode->SourceDataDescriptor;
 
-				const NodeModifierMeshClipWithUVMask* TypedClipNode = static_cast<const NodeModifierMeshClipWithUVMask*>(m.Node);
+				TSharedPtr< TSharedPtr<FMesh> > ResolveOriginalMesh = MakeShared<TSharedPtr<FMesh>>();
+				UE::Tasks::FTask TargetMeshTask;
+				{
+					FMesh* OriginalMesh = OriginalMeshNode->GetValue().Get();
+					check(OriginalMesh->IsReference());
+					uint32 OriginalMeshID = OriginalMesh->GetReferencedMesh();
 
-				Ptr<ASTOp> MeshMaskAt;
+					bool bRunImmediatlyIfPossible = IsInGameThread();
+					FString NoMorph;
+					TargetMeshTask = CompilerOptions->OptimisationOptions.ReferencedMeshResourceProvider(
+						OriginalMeshID,
+						NoMorph,
+						ResolveOriginalMesh,
+						bRunImmediatlyIfPossible);
+				}
 
-				Ptr<ASTOpMeshMaskClipUVMask> op = new ASTOpMeshMaskClipUVMask();
-				MeshMaskAt = op;
-				op->Source = BaseMeshResult.BaseMeshOp; 
-				op->UVSource = UVMeshOp; 
-				op->LayoutIndex = TypedClipNode->LayoutIndex;
+				const NodeModifierMeshClipWithUVMask* TypedClipNode = static_cast<const NodeModifierMeshClipWithUVMask*>(Modifier.Node);
 
+				Ptr<ASTOp> MaskImage;
+				TSharedPtr<const FLayout> Layout;
 				if (TypedClipNode->ClipMask)
 				{
-					// FParameters to generate the mask image
-					FImageGenerationOptions ClipOptions(Options.ComponentId);
+					FImageGenerationOptions ClipOptions(StaticOptions.ComponentId, StaticOptions.LODIndex);
 					ClipOptions.ImageLayoutStrategy = CompilerOptions::TextureLayoutStrategy::None;
 					ClipOptions.LayoutBlockId = FLayoutBlock::InvalidBlockId;
-					ClipOptions.State = Options.State;
+					ClipOptions.State = StaticOptions.State;
 
 					FImageGenerationResult ClipMaskResult;
 					GenerateImage(ClipOptions, ClipMaskResult, TypedClipNode->ClipMask);
 
 					// It could be IF_L_UBIT, but since this should be optimized out at compile time, leave the most cpu efficient.
-					op->MaskImage = GenerateImageFormat(ClipMaskResult.op, mu::EImageFormat::L_UByte);
-
-					if (!op->MaskImage)
-					{
-						ErrorLog->Add("Clip UV mask has not been generated", ELMT_ERROR, ErrorContext);
-						continue;
-					}
+					MaskImage = GenerateImageFormat(ClipMaskResult.op, mu::EImageFormat::L_UByte);
 				}
-
 				else if (TypedClipNode->ClipLayout)
 				{
 					// Generate the layout with blocks to extract
-					TSharedPtr<const FLayout> Layout = GenerateLayout(TypedClipNode->ClipLayout, 0);
-
-					Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource();
-					LayoutOp->Type = EOpType::LA_CONSTANT;
-					LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
-					op->MaskLayout = LayoutOp;
+					Layout = GenerateLayout(TypedClipNode->ClipLayout, 0);
 				}
 
-				else
-				{
-					// No mask or layout specified to clip. Don't clip anything.
-				}
-
-				if (MeshMaskAt)
-				{
-					if (!RemoveOp)
+				Ptr<const NodeMeshConstant> OriginalMeshCopy = OriginalMeshNode;
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableModifier"),
+					[Layout, MaskImage, ResolveOriginalMesh, LastMeshTask, PreModifiersTask, Modifier, TypedClipNode, CompilerOptions = CompilerOptions, ErrorLog = ErrorLog, ErrorContext, OriginalMeshCopy]() mutable
 					{
-						RemoveOp = new ASTOpMeshRemoveMask();
-						RemoveOp->source = LastMeshOp;
-						RemoveOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
-						LastMeshOp = RemoveOp;
-					}
+						TSharedPtr<FMesh> TargetMesh = *ResolveOriginalMesh;
+						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 
-					Ptr<ASTOp> fullCondition = m.FinalCondition;
-					RemoveOp->AddRemove(fullCondition, MeshMaskAt);
-				}
+						Ptr<ASTOpConstantResource> UVMeshOp = new ASTOpConstantResource;
+						UVMeshOp->Type = EOpType::ME_CONSTANT;
+						UVMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
+						UVMeshOp->SourceDataDescriptor = OriginalMeshCopy->SourceDataDescriptor;
+
+						Ptr<ASTOpMeshMaskClipUVMask> MeshMaskAt = new ASTOpMeshMaskClipUVMask();
+						MeshMaskAt->Source = BaseResults.BaseMeshOp;
+						MeshMaskAt->UVSource = UVMeshOp;
+						MeshMaskAt->LayoutIndex = TypedClipNode->LayoutIndex;
+
+						if (TypedClipNode->ClipMask)
+						{
+							MeshMaskAt->MaskImage = MaskImage;
+							if (!MeshMaskAt->MaskImage)
+							{
+								ErrorLog->Add("Clip UV mask has not been generated", ELMT_ERROR, ErrorContext);
+								return LastMeshResults;
+							}
+						}
+
+						else if (TypedClipNode->ClipLayout)
+						{
+							Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource();
+							LayoutOp->Type = EOpType::LA_CONSTANT;
+							LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
+							MeshMaskAt->MaskLayout = LayoutOp;
+						}
+
+						else
+						{
+							// No mask or layout specified to clip. Don't clip anything.
+							return LastMeshResults;
+						}
+
+						if (MeshMaskAt)
+						{
+							Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
+							RemoveOp->source = LastMeshResults.MeshOp;
+							RemoveOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
+							RemoveOp->AddRemove(Modifier.FinalCondition, MeshMaskAt);
+
+							LastMeshResults.MeshOp = RemoveOp;
+						}
+
+						return LastMeshResults;
+					},
+					UE::Tasks::Prerequisites(TargetMeshTask, LastMeshTask)
+				);
 			}
 		}
 
 		// Process clip-morph-plane modifiers
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			Ptr<ASTOp> modifiedMeshOp;
-
-			if (m.Node->GetType() == NodeModifierMeshClipMorphPlane::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
-				const NodeModifierMeshClipMorphPlane* TypedNode = static_cast<const NodeModifierMeshClipMorphPlane*>(m.Node);
-				Ptr<ASTOpMeshClipMorphPlane> op = new ASTOpMeshClipMorphPlane();
-				op->Source = LastMeshOp;
-				op->FaceCullStrategy = TypedNode->Parameters.FaceCullStrategy;
+				// Prevent recursion.
+				continue;
+			}
 
-				// Morph to an ellipse
-				{
-					FShape morphShape;
-					morphShape.type = (uint8_t)FShape::Type::Ellipse;
-					morphShape.position = TypedNode->Parameters.Origin;
-					morphShape.up = TypedNode->Parameters.Normal;
-					// TODO: Move rotation to ellipse rotation reference base instead of passing it directly
-					morphShape.size = FVector3f(TypedNode->Parameters.Radius1, TypedNode->Parameters.Radius2, TypedNode->Parameters.Rotation);
+			if (Modifier.Node->GetType() == NodeModifierMeshClipMorphPlane::GetStaticType())
+			{
+				const NodeModifierMeshClipMorphPlane* TypedNode = static_cast<const NodeModifierMeshClipMorphPlane*>(Modifier.Node);
 
-					// Generate a "side" vector.
-					// \todo: make generic and move to the vector class
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableModifier"),
+					[LastMeshTask, PreModifiersTask, Modifier, TypedNode]() mutable
 					{
-						// Generate vector perpendicular to normal for ellipse rotation reference base
-						FVector3f aux_base(0.f, 1.f, 0.f);
+						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 
-						if (FMath::Abs(FVector3f::DotProduct(TypedNode->Parameters.Normal, aux_base)) > 0.95f)
+						Ptr<ASTOpMeshClipMorphPlane> ClipOp = new ASTOpMeshClipMorphPlane();
+						ClipOp->Source = LastMeshResults.MeshOp;
+						ClipOp->FaceCullStrategy = TypedNode->Parameters.FaceCullStrategy;
+
+						// Morph to an ellipse
 						{
-							aux_base = FVector3f(0.f, 0.f, 1.f);
+							FShape MorphShape;
+							MorphShape.type = (uint8_t)FShape::Type::Ellipse;
+							MorphShape.position = TypedNode->Parameters.Origin;
+							MorphShape.up = TypedNode->Parameters.Normal;
+							// TODO: Move rotation to ellipse rotation reference base instead of passing it directly
+							MorphShape.size = FVector3f(TypedNode->Parameters.Radius1, TypedNode->Parameters.Radius2, TypedNode->Parameters.Rotation);
+
+							// Generate a "side" vector.
+							// \todo: make generic and move to the vector class
+							{
+								// Generate vector perpendicular to normal for ellipse rotation reference base
+								FVector3f AuxBase(0.f, 1.f, 0.f);
+
+								if (FMath::Abs(FVector3f::DotProduct(TypedNode->Parameters.Normal, AuxBase)) > 0.95f)
+								{
+									AuxBase = FVector3f(0.f, 0.f, 1.f);
+								}
+
+								MorphShape.side = FVector3f::CrossProduct(TypedNode->Parameters.Normal, AuxBase);
+							}
+							ClipOp->MorphShape = MorphShape;
 						}
 
-						morphShape.side = FVector3f::CrossProduct(TypedNode->Parameters.Normal, aux_base);
-					}
-					op->MorphShape = morphShape;
-				}
+						// Selection box
+						ClipOp->VertexSelectionType = TypedNode->Parameters.VertexSelectionType;
+						if (ClipOp->VertexSelectionType == EClipVertexSelectionType::Shape)
+						{
+							FShape SelectionShape;
+							SelectionShape.type = (uint8)FShape::Type::AABox;
+							SelectionShape.position = TypedNode->Parameters.SelectionBoxOrigin;
+							SelectionShape.size = TypedNode->Parameters.SelectionBoxRadius;
+							ClipOp->SelectionShape = SelectionShape;
+						}
+						else if (ClipOp->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
+						{
+							ClipOp->VertexSelectionBone = TypedNode->Parameters.VertexSelectionBone;
+							ClipOp->VertexSelectionBoneMaxRadius = TypedNode->Parameters.MaxEffectRadius;
+						}
 
-				// Selection box
-				op->VertexSelectionType = TypedNode->Parameters.VertexSelectionType;
-				if (op->VertexSelectionType == EClipVertexSelectionType::Shape)
-				{
-					FShape selectionShape;
-					selectionShape.type = (uint8)FShape::Type::AABox;
-					selectionShape.position = TypedNode->Parameters.SelectionBoxOrigin;
-					selectionShape.size = TypedNode->Parameters.SelectionBoxRadius;
-					op->SelectionShape = selectionShape;
-				}
-				else if (op->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
-				{
-					op->VertexSelectionBone = TypedNode->Parameters.VertexSelectionBone;
-					op->VertexSelectionBoneMaxRadius = TypedNode->Parameters.MaxEffectRadius;
-				}
+						ClipOp->Dist = TypedNode->Parameters.DistanceToPlane;
+						ClipOp->Factor = TypedNode->Parameters.LinearityFactor;
 
-				// FParameters
-				op->Dist = TypedNode->Parameters.DistanceToPlane;
-				op->Factor = TypedNode->Parameters.LinearityFactor;
+						Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+						ConditionalOp->type = EOpType::ME_CONDITIONAL;
+						ConditionalOp->no = LastMeshResults.MeshOp;
+						ConditionalOp->yes = ClipOp;
+						ConditionalOp->condition = Modifier.FinalCondition;
 
-				modifiedMeshOp = op;
+						LastMeshResults.MeshOp = ConditionalOp;
 
-				Ptr<ASTOp> fullCondition = m.FinalCondition;
+						return LastMeshResults;
+					},
+					UE::Tasks::Prerequisites(LastMeshTask)
+				);
 
-				Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-				ConditionalOp->type = EOpType::ME_CONDITIONAL;
-				ConditionalOp->no = LastMeshOp;
-				ConditionalOp->yes = modifiedMeshOp;
-				ConditionalOp->condition = fullCondition;
-				LastMeshOp = ConditionalOp;
 			}
 		}
 
     	// Process clip deform modifiers.
-		for (const FirstPassGenerator::FModifier& M : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			Ptr<ASTOp> ModifiedMeshOp;
-
-			if (M.Node->GetType()==NodeModifierMeshClipDeform::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
-				const NodeModifierMeshClipDeform* TypedClipNode = static_cast<const NodeModifierMeshClipDeform*>(M.Node);
-				Ptr<ASTOpMeshBindShape>  BindOp = new ASTOpMeshBindShape();
-				Ptr<ASTOpMeshClipDeform> ClipOp = new ASTOpMeshClipDeform();
-
-				ClipOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
-
-				FMeshGenerationOptions ClipOptions(Options.ComponentId);
-				ClipOptions.bLayouts = false;
-				ClipOptions.State = Options.State;				
-
-				FMeshGenerationResult ClipShapeResult;
-				GenerateMesh(ClipOptions, ClipShapeResult, TypedClipNode->ClipMesh);
-				ClipOp->ClipShape = ClipShapeResult.MeshOp;
-				
-				BindOp->Mesh = LastMeshOp;
-				BindOp->Shape = ClipShapeResult.MeshOp; 
-				BindOp->BindingMethod = static_cast<uint32>(TypedClipNode->BindingMethod);
-	
-				ClipOp->Mesh = BindOp;
-
-				if (!ClipOp->ClipShape)
-				{
-					ErrorLog->Add("Clip shape mesh has not been generated", ELMT_ERROR, ErrorContext);
-				}
-				else
-				{
-					ModifiedMeshOp = ClipOp;
-				}
+				// Prevent recursion.
+				continue;
 			}
-			
-			if (ModifiedMeshOp)
-			{
-				Ptr<ASTOp> FullCondition = M.FinalCondition;
 
-				Ptr<ASTOpConditional> Op = new ASTOpConditional();
-				Op->type = EOpType::ME_CONDITIONAL;
-				Op->no = LastMeshOp;
-				Op->yes = ModifiedMeshOp;
-				Op->condition = FullCondition;
-				LastMeshOp = Op;
+			if (Modifier.Node->GetType() == NodeModifierMeshClipDeform::GetStaticType())
+			{
+				const NodeModifierMeshClipDeform* TypedClipNode = static_cast<const NodeModifierMeshClipDeform*>(Modifier.Node);
+
+				FMeshGenerationStaticOptions ClipStaticOptions(StaticOptions);
+				ClipStaticOptions.ActiveTags.Empty();
+				ClipStaticOptions.ModifiersToIgnore.AddUnique(Modifier);
+				FMeshGenerationDynamicOptions ClipMeshDynamicOptions;
+				ClipMeshDynamicOptions.bLayouts = false;
+				FMeshTask ClipMeshTask = GenerateMesh(ClipStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(ClipMeshDynamicOptions), TypedClipNode->ClipMesh);
+
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+					[ClipMeshTask, LastMeshTask, Modifier, TypedClipNode, ErrorLog = ErrorLog, ErrorContext]() mutable
+					{
+						FMeshGenerationResult ClipResults = ClipMeshTask.GetResult();
+						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+
+						Ptr<ASTOpMeshBindShape>  BindOp = new ASTOpMeshBindShape();
+						BindOp->Mesh = LastMeshResults.MeshOp;
+						BindOp->Shape = ClipResults.MeshOp;
+						BindOp->BindingMethod = static_cast<uint32>(TypedClipNode->BindingMethod);
+
+						Ptr<ASTOpMeshClipDeform> ClipOp = new ASTOpMeshClipDeform();
+						ClipOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
+						ClipOp->ClipShape = ClipResults.MeshOp;
+						ClipOp->Mesh = BindOp;
+
+						if (!ClipOp->ClipShape)
+						{
+							ErrorLog->Add("Clip shape mesh has not been generated", ELMT_ERROR, ErrorContext);
+							return LastMeshResults;
+						}
+
+						Ptr<ASTOpConditional> Op = new ASTOpConditional();
+						Op->type = EOpType::ME_CONDITIONAL;
+						Op->no = LastMeshResults.MeshOp;
+						Op->yes = ClipOp;
+						Op->condition = Modifier.FinalCondition;
+
+						LastMeshResults.MeshOp = Op;
+
+						return LastMeshResults;
+					},
+					UE::Tasks::Prerequisites(ClipMeshTask, LastMeshTask)
+				);
 			}
 		}
 		
 		// Process transform mesh within mesh modifiers.
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType()== NodeModifierMeshTransformInMesh::GetStaticType())
+			if (StaticOptions.ModifiersToIgnore.Contains(Modifier))
 			{
-				const NodeModifierMeshTransformInMesh* TypedTransformNode = static_cast<const NodeModifierMeshTransformInMesh*>(m.Node);
+				// Prevent recursion.
+				continue;
+			}
+
+			if (Modifier.Node->GetType()== NodeModifierMeshTransformInMesh::GetStaticType())
+			{
+				const NodeModifierMeshTransformInMesh* TypedTransformNode = static_cast<const NodeModifierMeshTransformInMesh*>(Modifier.Node);
 
 				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
 				if (TypedTransformNode->MatrixNode)
 				{
-					Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
-					TransformOp->source = LastMeshOp;
+					if (!TypedTransformNode->MatrixNode || !TypedTransformNode->BoundingMesh)
+					{
+						ErrorLog->Add("Bounding mesh or matrix have not been generated", ELMT_ERROR, ErrorContext);
+						continue;
+					}
 
 					// Transform matrix.
-					if (TypedTransformNode->MatrixNode)
-					{
-						FMatrixGenerationResult ChildResult;
-						GenerateMatrix(ChildResult, Options, TypedTransformNode->MatrixNode);
-						TransformOp->matrix = ChildResult.op;
-					}
-					
-					if (TypedTransformNode->BoundingMesh)
-					{
-						// FParameters
-						FMeshGenerationOptions MeshOptions(Options.ComponentId);
-						MeshOptions.bLayouts = false;
-						MeshOptions.State = Options.State;
+					Ptr<ASTOp> MatrixOp;
+					FMatrixGenerationResult ChildResult;
+					GenerateMatrix(ChildResult, StaticOptions, TypedTransformNode->MatrixNode);
+					MatrixOp = ChildResult.op;
 
-						FMeshGenerationResult BoundingMeshResult;
-						GenerateMesh(MeshOptions, BoundingMeshResult, TypedTransformNode->BoundingMesh);
-						TransformOp->boundingMesh = BoundingMeshResult.MeshOp;
+					// Bounding mesh
+					FMeshGenerationStaticOptions ClipStaticOptions(StaticOptions);
+					ClipStaticOptions.ActiveTags.Empty();
+					ClipStaticOptions.ModifiersToIgnore.AddUnique(Modifier);
+					FMeshGenerationDynamicOptions BoundingMeshDynamicOptions;
+					BoundingMeshDynamicOptions.bLayouts = false;
+					FMeshTask BoundingMeshTask = GenerateMesh(ClipStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(BoundingMeshDynamicOptions), TypedTransformNode->BoundingMesh);
 
-						if (!TransformOp->boundingMesh)
+					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+						[BoundingMeshTask, LastMeshTask, Modifier, MatrixOp, ErrorLog = ErrorLog, ErrorContext]() mutable
 						{
-							ErrorLog->Add("Bounding mesh has not been generated", ELMT_ERROR, ErrorContext);
-							continue;
-						}
-						else
-						{
-							ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
-							if (IsClosed==ASTOp::EClosedMeshTest::No)
+							FMeshGenerationResult BoundingResults = BoundingMeshTask.GetResult();
+							FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+
+							Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
+							TransformOp->source = LastMeshResults.MeshOp;
+							TransformOp->matrix = MatrixOp;
+							TransformOp->boundingMesh = BoundingResults.MeshOp;
+
+							if (TransformOp->boundingMesh)
 							{
-								ErrorLog->Add("Mesh used for clipping is not closed.", ELMT_WARNING, ErrorContext);
+								ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
+								if (IsClosed == ASTOp::EClosedMeshTest::No)
+								{
+									ErrorLog->Add("Mesh used for clipping is not closed.", ELMT_WARNING, ErrorContext);
+								}
 							}
-						}
-					}
 
-					// Condition to apply the transform op
-					if (m.FinalCondition)
-					{
-						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
-						conditionalAd->type = EOpType::ME_CONDITIONAL;
-						conditionalAd->no = LastMeshOp;
-						conditionalAd->yes = TransformOp;
-						conditionalAd->condition = m.FinalCondition;
-						LastMeshOp = conditionalAd;
-					}
-					else
-					{
-						LastMeshOp = TransformOp;
-					}
+							// Condition to apply the transform op
+							if (Modifier.FinalCondition)
+							{
+								Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+								ConditionalOp->type = EOpType::ME_CONDITIONAL;
+								ConditionalOp->no = LastMeshResults.MeshOp;
+								ConditionalOp->yes = TransformOp;
+								ConditionalOp->condition = Modifier.FinalCondition;
+								LastMeshResults.MeshOp = ConditionalOp;
+							}
+							else
+							{
+								LastMeshResults.MeshOp = TransformOp;
+							}
+
+							return LastMeshResults;
+						},
+						UE::Tasks::Prerequisites(BoundingMeshTask, LastMeshTask)
+					);
 				}
 			}
 		}
 		
 
-		return LastMeshOp;
+		return LastMeshTask;
 	}
 
 
@@ -2603,14 +2780,15 @@ namespace mu
 	{
 		Ptr<ASTOp> LastImageOp = BaseImageOp;
 
-		int32 CurrentLOD = CurrentParents.Last().Lod;
+		int32 CurrentLOD = Options.LODIndex;
+		check(CurrentLOD >= 0);
 
 		// Process patch image modifiers (from edit modifiers)
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(m.Node);
+				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
 
@@ -2637,7 +2815,7 @@ namespace mu
 
 					if (PatchMask)
 					{
-						LastImageOp = GenerateImageBlockPatch(LastImageOp, *MatchingEdit, PatchMask, m.FinalCondition, Options);
+						LastImageOp = GenerateImageBlockPatch(LastImageOp, *MatchingEdit, PatchMask, Modifier.FinalCondition, Options);
 					}
 				}
 			}
@@ -2671,8 +2849,7 @@ namespace mu
 
 	Ptr<ASTOp> CodeGenerator::ApplyImageExtendModifiers(
 		const TArray<FirstPassGenerator::FModifier>& Modifiers,
-		const FGenericGenerationOptions& Options,
-		int32 ComponentId,
+		const FMeshGenerationStaticOptions& Options,
 		const FMeshGenerationResult& BaseMeshResults,
 		Ptr<ASTOp> BaseImageOp, 
 		CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy,
@@ -2684,16 +2861,16 @@ namespace mu
 	{
 		Ptr<ASTOp> LastImageOp = BaseImageOp;
 
-		int32 CurrentLOD = CurrentParents.Last().Lod;
-
+		int32 CurrentLOD = Options.LODIndex;
+		check(CurrentLOD >= 0);
 
 		// Process mesh extend modifiers (from edit modifiers)
 		int32 EditIndex = 0;
-		for (const FirstPassGenerator::FModifier& m : Modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (m.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(m.Node);
+				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
 
 				int32 ThisEditIndex = EditIndex;
 				++EditIndex;
@@ -2722,84 +2899,86 @@ namespace mu
 					continue;
 				}
 
+				if (!BaseMeshResults.ExtraMeshLayouts.IsValidIndex(ThisEditIndex))
+				{
+					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_WARNING, Edit->GetMessageContext(), ModifiedNodeErrorContext);
+					continue;
+				}
+
 				const TArray<FGeneratedLayout>& ExtraLayouts = BaseMeshResults.ExtraMeshLayouts[ThisEditIndex].GeneratedLayouts;
 
 				if (LayoutIndex >= ExtraLayouts.Num() || !ExtraLayouts[LayoutIndex].Layout)
 				{
 					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_WARNING, Edit->GetMessageContext(), ModifiedNodeErrorContext);
+					continue;
+				}
+
+				TSharedPtr<const FLayout> ExtendLayout = ExtraLayouts[LayoutIndex].Layout;
+
+				Ptr<ASTOp> LastBase = LastImageOp;
+
+				for (int32 BlockIndex = 0; BlockIndex < ExtendLayout->GetBlockCount(); ++BlockIndex)
+				{
+					// Generate the image block
+					FImageGenerationOptions ImageOptions(Options.ComponentId,Options.LODIndex);
+					ImageOptions.State = Options.State;
+					ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
+					ImageOptions.ActiveTags = Edit->EnableTags; // TODO: Merge with current tags?
+					ImageOptions.RectSize = { 0,0 };
+					ImageOptions.LayoutToApply = ExtendLayout;
+					ImageOptions.LayoutBlockId = ExtendLayout->Blocks[BlockIndex].Id;
+					FImageGenerationResult ExtendResult;
+					GenerateImage(ImageOptions, ExtendResult, MatchingEdit->Extend);
+					Ptr<ASTOp> FragmentOp = ExtendResult.op;
+
+					// Block in layout grid units
+					box< FIntVector2 > RectInCells;
+					RectInCells.min = ExtendLayout->Blocks[BlockIndex].Min;
+					RectInCells.size = ExtendLayout->Blocks[BlockIndex].Size;
+
+					FImageDesc ExtendDesc = FragmentOp->GetImageDesc();
+
+					// If we don't know the size of a layout block in pixels, calculate it
+					UpdateLayoutBlockDesc(InOutLayoutBlockDesc, ExtendDesc, RectInCells.size);
+
+					// Adjust the format and size of the block to be added
+					// Actually don't do it, it will be propagated from the top format operation.
+					//FragmentOp = GenerateImageFormat(FragmentOp, FinalImageFormat);
+
+					UE::Math::TIntVector2<int32> ExpectedSize;
+					ExpectedSize[0] = InOutLayoutBlockDesc.BlockPixelsX * RectInCells.size[0];
+					ExpectedSize[1] = InOutLayoutBlockDesc.BlockPixelsY * RectInCells.size[1];
+					FragmentOp = GenerateImageSize(FragmentOp, ExpectedSize);
+
+					// Apply tiling to avoid generating chunks of image that are too big.
+					FragmentOp = ApplyTiling(FragmentOp, ExpectedSize, InOutLayoutBlockDesc.FinalFormat);
+
+					// Compose operation
+					Ptr<ASTOpImageCompose> ComposeOp = new ASTOpImageCompose();
+					ComposeOp->Layout = BaseMeshResults.LayoutOps[LayoutIndex];
+					ComposeOp->Base = LastBase;
+					ComposeOp->BlockImage = FragmentOp;
+
+					// Set the absolute block index.
+					check(ExtendLayout->Blocks[BlockIndex].Id != FLayoutBlock::InvalidBlockId);
+					ComposeOp->BlockId = ExtendLayout->Blocks[BlockIndex].Id;
+
+					LastBase = ComposeOp;
+				}
+
+				// Condition to enable this image extension
+				if (Modifier.FinalCondition)
+				{
+					Ptr<ASTOpConditional> Op = new ASTOpConditional();
+					Op->type = EOpType::IM_CONDITIONAL;
+					Op->no = LastImageOp;
+					Op->yes = LastBase;
+					Op->condition = Modifier.FinalCondition;
+					LastImageOp = Op;
 				}
 				else
 				{
-					TSharedPtr<const FLayout> pExtendLayout = ExtraLayouts[LayoutIndex].Layout;
-
-					Ptr<ASTOp> lastBase = LastImageOp;
-
-					for (int32 b = 0; b < pExtendLayout->GetBlockCount(); ++b)
-					{
-						// Generate the image block
-						FImageGenerationOptions ImageOptions(ComponentId);
-						ImageOptions.State = Options.State;
-						ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
-						ImageOptions.ActiveTags = Edit->EnableTags; // TODO: Merge with current tags?
-						ImageOptions.RectSize = { 0,0 };
-						ImageOptions.LayoutToApply = pExtendLayout;
-						ImageOptions.LayoutBlockId = pExtendLayout->Blocks[b].Id;
-						FImageGenerationResult ExtendResult;
-						GenerateImage(ImageOptions, ExtendResult, MatchingEdit->Extend);
-						Ptr<ASTOp> fragmentAd = ExtendResult.op;
-
-						// Block in layout grid units
-						box< FIntVector2 > rectInCells;
-						rectInCells.min = pExtendLayout->Blocks[b].Min;
-						rectInCells.size = pExtendLayout->Blocks[b].Size;
-
-						FImageDesc ExtendDesc = fragmentAd->GetImageDesc();
-
-						// If we don't know the size of a layout block in pixels, calculate it
-						UpdateLayoutBlockDesc(InOutLayoutBlockDesc, ExtendDesc, rectInCells.size);
-
-						// Adjust the format and size of the block to be added
-						// Actually don't do it, it will be propagated from the top format operation.
-						//fragmentAd = GenerateImageFormat(fragmentAd, FinalImageFormat);
-
-						UE::Math::TIntVector2<int32> expectedSize;
-						expectedSize[0] = InOutLayoutBlockDesc.BlockPixelsX * rectInCells.size[0];
-						expectedSize[1] = InOutLayoutBlockDesc.BlockPixelsY * rectInCells.size[1];
-						fragmentAd = GenerateImageSize(fragmentAd, expectedSize);
-
-						// Apply tiling to avoid generating chunks of image that are too big.
-						fragmentAd = ApplyTiling(fragmentAd, expectedSize, InOutLayoutBlockDesc.FinalFormat);
-
-						// Compose operation
-						Ptr<ASTOpImageCompose> composeOp = new ASTOpImageCompose();
-						composeOp->Layout = BaseMeshResults.LayoutOps[LayoutIndex];
-						composeOp->Base = lastBase;
-						composeOp->BlockImage = fragmentAd;
-
-						// Set the absolute block index.
-						check(pExtendLayout->Blocks[b].Id != FLayoutBlock::InvalidBlockId);
-						composeOp->BlockId = pExtendLayout->Blocks[b].Id;
-
-						lastBase = composeOp;
-					}
-
-					// Condition to enable this image extension
-					if (m.FinalCondition)
-					{
-						Ptr<ASTOp> conditionalAd;
-						Ptr<ASTOpConditional> cop = new ASTOpConditional();
-						cop->type = EOpType::IM_CONDITIONAL;
-						cop->no = LastImageOp;
-						cop->yes = lastBase;
-						cop->condition = m.FinalCondition;
-						conditionalAd = cop;
-						LastImageOp = conditionalAd;
-					}
-					else
-					{
-						LastImageOp = lastBase;
-					}
-
+					LastImageOp = LastBase;
 				}
 			}
 		}
@@ -2808,9 +2987,10 @@ namespace mu
 	}
 
 
-	void CodeGenerator::CheckModifiersForSurface(const NodeSurfaceNew& Node, const TArray<FirstPassGenerator::FModifier>& Modifiers )
+	void CodeGenerator::CheckModifiersForSurface(const NodeSurfaceNew& Node, const TArray<FirstPassGenerator::FModifier>& Modifiers, int32 LODIndex )
 	{
-		int32 CurrentLOD = CurrentParents.Last().Lod;
+		int32 CurrentLOD = LODIndex;
+		check(CurrentLOD >= 0);
 
 		for (const FirstPassGenerator::FModifier& Mod : Modifiers)
 		{

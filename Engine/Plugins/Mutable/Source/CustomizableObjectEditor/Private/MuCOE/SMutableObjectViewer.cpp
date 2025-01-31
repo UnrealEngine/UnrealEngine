@@ -110,7 +110,7 @@ void SMutableObjectViewer::GenerateMutableGraphPressed()
 	FCustomizableObjectCompiler Compiler;
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
 	TArray<FMutableSourceTextureData> CompilerTextures;
-	TArray<TSoftObjectPtr<const UObject>> RuntimeMeshes;
+	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
 	TArray<FMutableSourceMeshData> CompilerMeshes;
 	mu::Ptr<mu::Node> RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	if (!RootNode)
@@ -137,7 +137,7 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 {
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
 	TArray<FMutableSourceTextureData> CompilerTextures;
-	TArray<TSoftObjectPtr<const UObject>> RuntimeMeshes;
+	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
 	TArray<FMutableSourceMeshData> CompilerMeshes;
 	if (CompileOptions.bForceLargeLODBias)
 	{
@@ -161,7 +161,7 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 			}
 
 			// Do the compilation to Mutable Code synchronously.
-			TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode));
+			TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode, Compiler.CompilationContext));
 			CompileTask->Options = CompileOptions;
 			CompileTask->ReferencedTextures = CompilerTextures;
 			CompileTask->ReferencedMeshes = CompilerMeshes;
@@ -185,7 +185,7 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 	}
 
 	// Do the compilation to Mutable Code synchronously.
-	TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode));
+	TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode, Compiler.CompilationContext));
 	CompileTask->Options = CompileOptions;
 	CompileTask->ReferencedTextures = CompilerTextures;
 	CompileTask->ReferencedMeshes = CompilerMeshes;

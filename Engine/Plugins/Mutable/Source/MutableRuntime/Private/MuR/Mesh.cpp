@@ -75,6 +75,18 @@ uint32 FMesh::GetReferencedMesh() const
 }
 
 
+void FMesh::SetReferencedMorph(const FString& MorphName)
+{
+	ReferencedMorph = MorphName;
+}
+
+
+const FString& FMesh::GetReferencedMorph() const
+{
+	return ReferencedMorph;
+}
+
+
 TSharedPtr<FMesh> FMesh::Clone() const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
@@ -1031,7 +1043,12 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << AdditionalPhysicsBodies;
 
 	Arch << MeshIDPrefix;
-	Arch << ReferenceID;
+
+	if ( IsReference() )
+	{
+		Arch << ReferenceID;
+		Arch << ReferencedMorph;
+	}
 }
 
 
@@ -1062,7 +1079,12 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> AdditionalPhysicsBodies;
 
 	Arch >> MeshIDPrefix;
-	Arch >> ReferenceID;
+
+	if (IsReference())
+	{
+		Arch >> ReferenceID;
+		Arch >> ReferencedMorph;
+	}
 }
 
 

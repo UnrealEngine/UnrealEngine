@@ -540,6 +540,8 @@ namespace mu
         //! from this TArray.
 		TArray<ASTOp*, TInlineAllocator<4> > Parents;
 
+		UE::FMutex ParentsMutex;
+
     public:
 
         inline ASTOp()
@@ -1210,6 +1212,7 @@ namespace mu
 
     inline void ASTChild::AddParent()
     {
+		UE::TScopeLock Lock(Child->ParentsMutex);
         ParentIndexInChild = Child->Parents.Num();
         Child->Parents.Add(Parent);
     }
@@ -1217,7 +1220,9 @@ namespace mu
 
 	inline void ASTChild::ClearParent()
     {
-        check( ParentIndexInChild<Child->Parents.Num() );
+		UE::TScopeLock Lock(Child->ParentsMutex);
+		
+		check( ParentIndexInChild<Child->Parents.Num() );
 		// Can't do this, because the indices are stored in children.
 		//Child->m_parents.RemoveAtSwap(ParentIndexInChild);
 		Child->Parents[ParentIndexInChild] = nullptr;

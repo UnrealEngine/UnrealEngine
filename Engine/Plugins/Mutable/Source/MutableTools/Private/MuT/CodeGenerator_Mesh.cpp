@@ -106,10 +106,13 @@ namespace mu
 		TSharedPtr<FMesh> Mesh,
 		int32 LayoutChannel,
 		const void* ErrorContext,
-		const FMeshGenerationOptions& MeshOptions,
+		const FMeshGenerationStaticOptions& StaticMeshOptions,
+		const FMeshGenerationDynamicOptions& DynamicMeshOptions,
 		bool bUseAbsoluteBlockIds
-		)
+		) const
 	{
+		// This can run in any thread.
+
 		MUTABLE_CPUPROFILER_SCOPE(PrepareMeshForLayout);
 
 		if (Mesh->GetVertexCount() == 0)
@@ -185,9 +188,7 @@ namespace mu
 		// Notify Overlapping layout blocks
 		if (!OverlappingBlocks.IsEmpty())
 		{
-			FString Msg = FString::Printf(TEXT("Source mesh has %d layout block overlapping in LOD %d"),
-				OverlappingBlocks.Num() + 1, CurrentParents.Last().Lod
-			);
+			FString Msg = FString::Printf(TEXT("Source mesh has %d layout block overlapping in LOD %d"), OverlappingBlocks.Num() + 1, StaticMeshOptions.LODIndex );
 			ErrorLog->Add(Msg, ELMT_WARNING, ErrorContext);
 		}
 
@@ -229,7 +230,7 @@ namespace mu
 				}
 
 				// Check that UVs are normalized. If not, clamp the values and throw a warning.
-				if (MeshOptions.bNormalizeUVs && !bIsOverlayLayout
+				if (DynamicMeshOptions.bNormalizeUVs && !bIsOverlayLayout
 					&& (UV[0] < 0.f || UV[0] > 1.f || UV[1] < 0.f || UV[1] > 1.f))
 				{
 					UV[0] = FMath::Clamp(UV[0], 0.f, 1.f);
@@ -243,7 +244,7 @@ namespace mu
 			// Mutable does not support non-normalized UVs
 			if (bNonNormalizedUVs && !bIsOverlayLayout)
 			{
-				FString Msg = FString::Printf(TEXT("Source mesh has non-normalized UVs in LOD %d"), CurrentParents.Last().Lod );
+				FString Msg = FString::Printf(TEXT("Source mesh has non-normalized UVs in LOD %d"), StaticMeshOptions.LODIndex);
 				ErrorLog->Add(Msg, ELMT_WARNING, ErrorContext);
 			}
 		}
@@ -259,7 +260,7 @@ namespace mu
 		TMultiMap<int32, uint32> VertexToFaceMap;
 
 		// Find Unique Vertices
-		if (MeshOptions.bClampUVIslands)
+		if (DynamicMeshOptions.bClampUVIslands)
 		{
 			VertexToFaceMap.Reserve(NumVertices);
 			Triangles.SetNumUninitialized(NumTriangles);
@@ -269,8 +270,8 @@ namespace mu
 
 		TArray<int32> ConflictiveTriangles;
 
-		const uint32 MaxGridX = MeshOptions.bNormalizeUVs ? MAX_uint32 : WorkingGrid.X - 1;
-		const uint32 MaxGridY = MeshOptions.bNormalizeUVs ? MAX_uint32 : WorkingGrid.Y - 1;
+		const uint32 MaxGridX = DynamicMeshOptions.bNormalizeUVs ? MAX_uint32 : WorkingGrid.X - 1;
+		const uint32 MaxGridY = DynamicMeshOptions.bNormalizeUVs ? MAX_uint32 : WorkingGrid.Y - 1;
 
 		// Allocate the per-vertex layout block data
 		TArray<uint16> LayoutData;
@@ -350,7 +351,7 @@ namespace mu
 			const uint16 BlockIndexV1 = AssignOneVertex(Index1);
 			const uint16 BlockIndexV2 = AssignOneVertex(Index2);
 
-			if (MeshOptions.bClampUVIslands)
+			if (DynamicMeshOptions.bClampUVIslands)
 			{
 				if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
 				{
@@ -456,8 +457,9 @@ namespace mu
 		}
 
 		// Warn about vertices without a block id
+		check(StaticMeshOptions.LODIndex>=0);
 		int32 FirstLODToIgnoreWarnings = GeneratedLayout.Source->FirstLODToIgnoreWarnings;
-		if (FirstLODToIgnoreWarnings == -1 || CurrentParents.Last().Lod < FirstLODToIgnoreWarnings)
+		if (FirstLODToIgnoreWarnings == -1 || StaticMeshOptions.LODIndex < FirstLODToIgnoreWarnings)
 		{
 			TArray<float> UnassignedUVs;
 			UnassignedUVs.Reserve(NumVertices / 100);
@@ -474,7 +476,7 @@ namespace mu
 
 			if (!UnassignedUVs.IsEmpty())
 			{
-				FString Msg = FString::Printf(TEXT("Source mesh has %d vertices not assigned to any layout block in LOD %d"), UnassignedUVs.Num(), CurrentParents.Last().Lod);
+				FString Msg = FString::Printf(TEXT("Source mesh has %d vertices not assigned to any layout block in LOD %d"), UnassignedUVs.Num(), StaticMeshOptions.LODIndex);
 
 				ErrorLogMessageAttachedDataView AttachedDataView;
 				AttachedDataView.UnassignedUVs = UnassignedUVs.GetData();
@@ -544,12 +546,12 @@ namespace mu
 					if (bUseAbsoluteBlockIds)
 					{
 						uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = MeshOptions.bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint64>::max();
+						*Ptr = DynamicMeshOptions.bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint64>::max();
 					}
 					else
 					{
 						uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = MeshOptions.bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint16>::max();
+						*Ptr = DynamicMeshOptions.bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint16>::max();
 					}
 				}
 
@@ -573,246 +575,310 @@ namespace mu
 	
 
     //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh( const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshPtrConst& InUntypedNode)
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const Ptr<const NodeMesh>& InUntypedNode)
     {
         if (!InUntypedNode)
         {
-            OutResult = FMeshGenerationResult();
-            return;
-        }
-
-        // See if it was already generated
-		FGeneratedMeshCacheKey Key(FGeneratedMeshCacheKey{ InUntypedNode, InOptions});
-        GeneratedMeshMap::ValueType* it = GeneratedMeshes.Find(Key);
-        if ( it )
-        {
-			OutResult = *it;
-            return;
+            return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(FMeshGenerationResult());
         }
 
 		const NodeMesh* Node = InUntypedNode.get();
 
         // Generate for each different type of node
+		FMeshTask Result;
 		switch (Node->GetType()->Type)
 		{
-		case Node::EType::MeshConstant: GenerateMesh_Constant(InOptions, OutResult, static_cast<const NodeMeshConstant*>(Node)); break;
-		case Node::EType::MeshFormat: GenerateMesh_Format(InOptions, OutResult, static_cast<const NodeMeshFormat*>(Node)); break;
-		case Node::EType::MeshMorph: GenerateMesh_Morph(InOptions, OutResult, static_cast<const NodeMeshMorph*>(Node)); break;
-		case Node::EType::MeshMakeMorph: GenerateMesh_MakeMorph(InOptions, OutResult, static_cast<const NodeMeshMakeMorph*>(Node)); break;
-		case Node::EType::MeshFragment: GenerateMesh_Fragment(InOptions, OutResult, static_cast<const NodeMeshFragment*>(Node)); break;
-		case Node::EType::MeshSwitch: GenerateMesh_Switch(InOptions, OutResult, static_cast<const NodeMeshSwitch*>(Node)); break;
-		case Node::EType::MeshTransform: GenerateMesh_Transform(InOptions, OutResult, static_cast<const NodeMeshTransform*>(Node)); break;
-		case Node::EType::MeshClipMorphPlane: GenerateMesh_ClipMorphPlane(InOptions, OutResult, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
-		case Node::EType::MeshClipWithMesh: GenerateMesh_ClipWithMesh(InOptions, OutResult, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
-		case Node::EType::MeshApplyPose: GenerateMesh_ApplyPose(InOptions, OutResult, static_cast<const NodeMeshApplyPose*>(Node)); break;
-		case Node::EType::MeshVariation: GenerateMesh_Variation(InOptions, OutResult, static_cast<const NodeMeshVariation*>(Node)); break;
-		case Node::EType::MeshTable: GenerateMesh_Table(InOptions, OutResult, static_cast<const NodeMeshTable*>(Node)); break;
-		case Node::EType::MeshReshape: GenerateMesh_Reshape(InOptions, OutResult, static_cast<const NodeMeshReshape*>(Node)); break;
-		case Node::EType::MeshClipDeform: GenerateMesh_ClipDeform(InOptions, OutResult, static_cast<const NodeMeshClipDeform*>(Node)); break;
+		case Node::EType::MeshConstant: Result = GenerateMesh_Constant(StaticOptions, InOptions, static_cast<const NodeMeshConstant*>(Node)); break;
+		case Node::EType::MeshFormat: Result = GenerateMesh_Format(StaticOptions, InOptions, static_cast<const NodeMeshFormat*>(Node)); break;
+		case Node::EType::MeshMorph: Result = GenerateMesh_Morph(StaticOptions, InOptions, static_cast<const NodeMeshMorph*>(Node)); break;
+		case Node::EType::MeshMakeMorph: Result = GenerateMesh_MakeMorph(StaticOptions, InOptions, static_cast<const NodeMeshMakeMorph*>(Node)); break;
+		case Node::EType::MeshFragment: Result = GenerateMesh_Fragment(StaticOptions, InOptions, static_cast<const NodeMeshFragment*>(Node)); break;
+		case Node::EType::MeshSwitch: Result = GenerateMesh_Switch(StaticOptions, InOptions, static_cast<const NodeMeshSwitch*>(Node)); break;
+		case Node::EType::MeshTransform: Result = GenerateMesh_Transform(StaticOptions, InOptions, static_cast<const NodeMeshTransform*>(Node)); break;
+		case Node::EType::MeshClipMorphPlane: Result = GenerateMesh_ClipMorphPlane(StaticOptions, InOptions, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
+		case Node::EType::MeshClipWithMesh: Result = GenerateMesh_ClipWithMesh(StaticOptions, InOptions, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
+		case Node::EType::MeshApplyPose: Result = GenerateMesh_ApplyPose(StaticOptions, InOptions, static_cast<const NodeMeshApplyPose*>(Node)); break;
+		case Node::EType::MeshVariation: Result = GenerateMesh_Variation(StaticOptions, InOptions, static_cast<const NodeMeshVariation*>(Node)); break;
+		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
+		case Node::EType::MeshReshape: Result = GenerateMesh_Reshape(StaticOptions, InOptions, static_cast<const NodeMeshReshape*>(Node)); break;
+		case Node::EType::MeshClipDeform: Result = GenerateMesh_ClipDeform(StaticOptions, InOptions, static_cast<const NodeMeshClipDeform*>(Node)); break;
 		default: check(false);
 		}
 
-        // Cache the result
-        GeneratedMeshes.Add( Key, OutResult);
+		return Result;
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Morph(
-		const FMeshGenerationOptions& InOptions, 
-		FMeshGenerationResult& OutResult, 
-		const NodeMeshMorph* InMorphNode 
-	)
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Morph( const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMorph* InMorphNode )
     {
         NodeMeshMorph::Private& node = *InMorphNode->GetPrivate();
 
-        Ptr<ASTOpMeshMorph> OpMorph = new ASTOpMeshMorph();
+		Ptr<ASTOp> FactorOp;
 
         // Factor
         if ( node.Factor )
         {
-            OpMorph->Factor = Generate_Generic( node.Factor.get(), InOptions );
+			FactorOp = Generate_Generic( node.Factor.get(), StaticOptions );
         }
         else
         {
             // This argument is required
-            OpMorph->Factor = GenerateMissingScalarCode(TEXT("Morph factor"), 0.5f, InMorphNode->GetMessageContext());
+			FactorOp = GenerateMissingScalarCode(TEXT("Morph factor"), 0.5f, InMorphNode->GetMessageContext());
         }
 
+		TArray<UE::Tasks::FTask, TInlineAllocator<4>> Requisites;
+
         // Base
-        FMeshGenerationResult BaseResult;
+		FMeshTask BaseTask;
         if ( node.Base )
         {
-            GenerateMesh(InOptions,BaseResult, node.Base );
-            OpMorph->Base = BaseResult.MeshOp;
+			BaseTask = GenerateMesh(StaticOptions, InOptions, node.Base );
+			Requisites.Add(BaseTask);
         }
         else
         {
             // This argument is required
             ErrorLog->Add( "Mesh morph base node is not set.", ELMT_ERROR, InMorphNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
         }        
 
-		if (node.Morph)
-        {
-            FMeshGenerationResult TargetResult;
-			FMeshGenerationOptions TargetOptions = InOptions;
-			TargetOptions.bLayouts = false;
-			// We need to override the layouts with the layouts that were generated for the base to make
-			// sure that we get the correct mesh when generating the target
-			TargetOptions.OverrideLayouts = BaseResult.GeneratedLayouts;
-			TargetOptions.ActiveTags.Empty();
-            GenerateMesh(TargetOptions, TargetResult, node.Morph);
-
-            // TODO: Make sure that the target is a mesh with the morph format
-            Ptr<ASTOp> target = TargetResult.MeshOp;
-
-            OpMorph->Target = target;
-        }
- 
-        const bool bReshapeEnabled = node.bReshapeSkeleton || node.bReshapePhysicsVolumes;
-        
-        Ptr<ASTOpMeshMorphReshape> OpMorphReshape;
-        if ( bReshapeEnabled )
-        {
-		    Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
-		    Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
-
-			// Setting bReshapeVertices to false the bind op will remove all mesh members except 
-			// PhysicsBodies and the Skeleton.
-            OpBind->bReshapeVertices = false;
-            OpBind->bApplyLaplacian = false;
-            OpBind->bRecomputeNormals = false;
-		    OpBind->bReshapeSkeleton = node.bReshapeSkeleton;
-		    OpBind->BonesToDeform = node.BonesToDeform;
-    	    OpBind->bReshapePhysicsVolumes = node.bReshapePhysicsVolumes; 
-			OpBind->PhysicsToDeform = node.PhysicsToDeform;
-			OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
-            
-			OpBind->Mesh = BaseResult.MeshOp;
-            OpBind->Shape = BaseResult.MeshOp;
-           
-			OpApply->bReshapeVertices = OpBind->bReshapeVertices;
-			OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
-		    OpApply->bReshapeSkeleton = OpBind->bReshapeSkeleton;
-		    OpApply->bReshapePhysicsVolumes = OpBind->bReshapePhysicsVolumes;
-
-			OpApply->Mesh = OpBind;
-            OpApply->Shape = OpMorph;
-
-            OpMorphReshape = new ASTOpMeshMorphReshape();
-            OpMorphReshape->Morph = OpMorph;
-            OpMorphReshape->Reshape = OpApply;
-        }
-
- 		if (OpMorphReshape)
+		if (!node.Morph)
 		{
-			OutResult.MeshOp = OpMorphReshape;
-		}
-		else
-		{
-			OutResult.MeshOp = OpMorph;
+			return BaseTask;
 		}
 
-        OutResult.BaseMeshOp = BaseResult.BaseMeshOp;
-		OutResult.GeneratedLayouts = BaseResult.GeneratedLayouts;
-}
+		FMeshTask TargetTask;
+        {
+			FMeshGenerationStaticOptions TargetStaticOptions = StaticOptions;
+			TargetStaticOptions.ActiveTags.Empty();
+			FMeshOptionsTask TargetOptionsTask = UE::Tasks::Launch( TEXT("MutableMorphOptions"),
+				[BaseTask, InOptions]() mutable
+				{
+					FMeshGenerationDynamicOptions TargetOptions = InOptions.GetResult();
+					TargetOptions.bLayouts = false;
+
+					// We need to override the layouts with the layouts that were generated for the base to make
+					// sure that we get the correct mesh when generating the target
+					FMeshGenerationResult BaseResult = BaseTask.GetResult();
+					TargetOptions.OverrideLayouts = BaseResult.GeneratedLayouts;
+
+					return TargetOptions;
+				},
+				UE::Tasks::Prerequisites( BaseTask, InOptions )
+				);
+
+			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, node.Morph);
+        }
+
+		return UE::Tasks::Launch(TEXT("MutableMorph"),
+			[BaseTask, TargetTask, node, FactorOp]() mutable
+			{
+				FMeshGenerationResult BaseResult = BaseTask.GetResult();
+				FMeshGenerationResult TargetResult = TargetTask.GetResult();
+
+				Ptr<ASTOpMeshMorph> OpMorph = new ASTOpMeshMorph();
+				OpMorph->Factor = FactorOp;
+				OpMorph->Base = BaseTask.GetResult().MeshOp;
+				OpMorph->Target = TargetTask.GetResult().MeshOp;
+
+				const bool bReshapeEnabled = node.bReshapeSkeleton || node.bReshapePhysicsVolumes;
+
+				Ptr<ASTOpMeshMorphReshape> OpMorphReshape;
+				if (bReshapeEnabled)
+				{
+					Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
+					Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
+
+					// Setting bReshapeVertices to false the bind op will remove all mesh members except 
+					// PhysicsBodies and the Skeleton.
+					OpBind->bReshapeVertices = false;
+					OpBind->bApplyLaplacian = false;
+					OpBind->bRecomputeNormals = false;
+					OpBind->bReshapeSkeleton = node.bReshapeSkeleton;
+					OpBind->BonesToDeform = node.BonesToDeform;
+					OpBind->bReshapePhysicsVolumes = node.bReshapePhysicsVolumes;
+					OpBind->PhysicsToDeform = node.PhysicsToDeform;
+					OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
+
+					OpBind->Mesh = BaseResult.MeshOp;
+					OpBind->Shape = BaseResult.MeshOp;
+
+					OpApply->bReshapeVertices = OpBind->bReshapeVertices;
+					OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
+					OpApply->bReshapeSkeleton = OpBind->bReshapeSkeleton;
+					OpApply->bReshapePhysicsVolumes = OpBind->bReshapePhysicsVolumes;
+
+					OpApply->Mesh = OpBind;
+					OpApply->Shape = OpMorph;
+
+					OpMorphReshape = new ASTOpMeshMorphReshape();
+					OpMorphReshape->Morph = OpMorph;
+					OpMorphReshape->Reshape = OpApply;
+				}
+
+				FMeshGenerationResult Result;
+				if (OpMorphReshape)
+				{
+					Result.MeshOp = OpMorphReshape;
+				}
+				else
+				{
+					Result.MeshOp = OpMorph;
+				}
+
+				Result.BaseMeshOp = BaseResult.BaseMeshOp;
+				Result.GeneratedLayouts = BaseResult.GeneratedLayouts;
+
+				return Result;
+			},
+			UE::Tasks::Prerequisites(BaseTask, TargetTask)
+		);
+	}
 
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_MakeMorph(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshMakeMorph* InMakeMorphNode )
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMakeMorph* InMakeMorphNode )
     {
         NodeMeshMakeMorph::Private& node = *InMakeMorphNode->GetPrivate();
 
-        Ptr<ASTOpMeshDifference> op = new ASTOpMeshDifference();
-
-        // \todo Texcoords are broken?
-        op->bIgnoreTextureCoords = true;
-	
-		// UE only has position and normal morph data, optimize for this case if indicated. 
-		if (node.bOnlyPositionAndNormal)
+		if (!node.m_pBase)
 		{
-			op->Channels = { {static_cast<uint8>(EMeshBufferSemantic::Position), 0}, {static_cast<uint8>(EMeshBufferSemantic::Normal), 0} };
+			// This argument is required
+			ErrorLog->Add("Mesh make morph base node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+
+		if (!node.m_pTarget)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh make morph target node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
         // Base
-        FMeshGenerationResult BaseResult;
-        if ( node.m_pBase )
+		FMeshTask BaseTask;
         {
-			FMeshGenerationOptions BaseOptions = InOptions;
-			BaseOptions.bLayouts = false;
-			GenerateMesh(BaseOptions, BaseResult, node.m_pBase );
+			FMeshOptionsTask BaseOptionsTask = UE::Tasks::Launch(TEXT("MutableMorphBaseOptions"),
+				[InOptions]() mutable
+				{
+					FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+					Result.bLayouts = false;
+					return Result;
+				},
+				InOptions
+			);
 
-            op->Base = BaseResult.MeshOp;
-        }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add( "Mesh make morph base node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+			BaseTask = GenerateMesh(StaticOptions, BaseOptionsTask, node.m_pBase );
         }
 
         // Target
-		if ( node.m_pTarget )
-        {
-			FMeshGenerationOptions TargetOptions = InOptions;
-			TargetOptions.bLayouts = false;
-			TargetOptions.OverrideLayouts.Empty();
-			TargetOptions.ActiveTags.Empty();
-			FMeshGenerationResult TargetResult;
-            GenerateMesh( TargetOptions, TargetResult, node.m_pTarget );
+		FMeshTask TargetTask;
+		{
+			FMeshGenerationStaticOptions TargetStaticOptions = StaticOptions;
+			TargetStaticOptions.ActiveTags.Empty();
 
-            op->Target = TargetResult.MeshOp;
+			FMeshOptionsTask TargetOptionsTask = UE::Tasks::Launch(TEXT("MutableMorphTargetOptions"),
+				[InOptions]() mutable
+				{
+					FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+					Result.bLayouts = false;
+					Result.OverrideLayouts.Empty();
+					return Result;
+				},
+				InOptions
+			);
+
+			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, node.m_pTarget );
         }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add( "Mesh make morph target node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
-        }
 
-        OutResult.MeshOp = op;
-        OutResult.BaseMeshOp = BaseResult.BaseMeshOp;
-		OutResult.GeneratedLayouts = BaseResult.GeneratedLayouts;
-	}
-
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Fragment(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshFragment* Node )
-    {
-        FMeshGenerationResult BaseResult;
-        if ( Node->SourceMesh )
-        {
-			Ptr<ASTOpMeshExtractLayoutBlocks> op = new ASTOpMeshExtractLayoutBlocks();
-			OutResult.MeshOp = op;
-
-			op->LayoutIndex = (uint16)Node->LayoutIndex;
-
-			// Generate the source mesh
-			FMeshGenerationOptions BaseOptions = InOptions;
-			BaseOptions.bLayouts = true;
-			BaseOptions.bEnsureAllVerticesHaveLayoutBlock = false;
-
-			if (Node->Layout)
+		return UE::Tasks::Launch(TEXT("MutableMakeMorph"),
+			[BaseTask, TargetTask, node]() mutable
 			{
-				// Generate the layout with blocks to extract
-				TSharedPtr<const FLayout> Layout = GenerateLayout(Node->Layout, 0);
-				BaseOptions.OverrideLayouts.Empty();
-				BaseOptions.OverrideLayouts.Add({ Layout, Node->Layout });
-			}
+				Ptr<ASTOpMeshDifference> op = new ASTOpMeshDifference();
 
-            GenerateMesh( BaseOptions, BaseResult, Node->SourceMesh);
-            op->Source = BaseResult.MeshOp;
-        }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add( "Mesh fragment source is not set.", ELMT_ERROR, Node->GetMessageContext());
-        }
+				// \todo Texcoords are broken?
+				op->bIgnoreTextureCoords = true;
 
-        OutResult.BaseMeshOp = BaseResult.BaseMeshOp;
-		OutResult.GeneratedLayouts = BaseResult.GeneratedLayouts;
+				// UE only has position and normal morph data, optimize for this case if indicated. 
+				if (node.bOnlyPositionAndNormal)
+				{
+					op->Channels = { {static_cast<uint8>(EMeshBufferSemantic::Position), 0}, {static_cast<uint8>(EMeshBufferSemantic::Normal), 0} };
+				}
+
+				FMeshGenerationResult BaseResult = BaseTask.GetResult();
+				op->Base = BaseResult.MeshOp;
+
+				FMeshGenerationResult TargetResult = TargetTask.GetResult();
+				op->Target = TargetResult.MeshOp;
+
+				FMeshGenerationResult Result;
+				Result.MeshOp = op;
+				Result.BaseMeshOp = BaseResult.BaseMeshOp;
+				Result.GeneratedLayouts = BaseResult.GeneratedLayouts;
+				return Result;
+			},
+			UE::Tasks::Prerequisites(BaseTask, TargetTask)
+			);
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Switch(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshSwitch* SwitchNode )
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Fragment(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFragment* Node )
+    {
+		if (!Node->SourceMesh)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh fragment source is not set.", ELMT_ERROR, Node->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+
+		TSharedPtr<const FLayout> Layout;
+		if (Node->Layout)
+		{
+			// Generate the layout with blocks to extract
+			Layout = GenerateLayout(Node->Layout, 0);
+		}
+
+		FMeshTask SourceTask;
+		{
+			FMeshOptionsTask SourceOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshFragmentOptions"),
+				[InOptions, Layout, Node]() mutable
+				{
+					FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+					Result.bLayouts = true;
+					Result.bEnsureAllVerticesHaveLayoutBlock = false;
+					if (Layout)
+					{
+						Result.OverrideLayouts.Empty();
+						Result.OverrideLayouts.Add({ Layout, Node->Layout });
+					}
+					return Result;
+				},
+				InOptions
+			);
+
+			SourceTask = GenerateMesh(StaticOptions, SourceOptionsTask, Node->SourceMesh);
+		}
+
+		return UE::Tasks::Launch(TEXT("MutableMeshFragment"),
+			[SourceTask, Node]() mutable
+			{
+				FMeshGenerationResult SourceResult = SourceTask.GetResult();
+
+				Ptr<ASTOpMeshExtractLayoutBlocks> op = new ASTOpMeshExtractLayoutBlocks();
+				op->LayoutIndex = (uint16)Node->LayoutIndex;
+				op->Source = SourceResult.MeshOp;
+
+				FMeshGenerationResult Result;
+				Result.MeshOp = op;
+				Result.BaseMeshOp = SourceResult.BaseMeshOp;
+				Result.GeneratedLayouts = SourceResult.GeneratedLayouts;
+				return Result;
+			},
+			UE::Tasks::Prerequisites(SourceTask)
+		);
+	}
+
+
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Switch(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSwitch* SwitchNode )
     {
         NodeMeshSwitch::Private& node = *SwitchNode->GetPrivate();
 
@@ -820,146 +886,161 @@ namespace mu
         {
             // No options in the switch!
             // TODO
-            OutResult = FMeshGenerationResult();
-			return;
-        }
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
 
-        Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-        op->type = EOpType::ME_SWITCH;
-
-        // Factor
+		Ptr<ASTOp> Variable;
         if ( node.m_pParameter )
         {
-            op->variable = Generate_Generic( node.m_pParameter.get(), InOptions);
+			Variable = Generate_Generic( node.m_pParameter.get(), StaticOptions);
         }
         else
         {
             // This argument is required
-            op->variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, SwitchNode->GetMessageContext());
+			Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, SwitchNode->GetMessageContext());
         }
+
+		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+		SwitchOp->type = EOpType::ME_SWITCH;
+		SwitchOp->variable = Variable;
 
         // Options
 		bool bFirstValidConnectionFound = false;
-        for ( int32 t=0; t< node.Options.Num(); ++t )
+		FMeshOptionsTask CurrentTargetOptions = InOptions;
+		TArray<FMeshTask> OptionTasks;
+		TArray<int16> OptionIndices;
+		OptionTasks.Reserve(node.Options.Num());
+		OptionIndices.Reserve(node.Options.Num());
+		for ( int32 OptionIndex=0; OptionIndex<node.Options.Num(); ++OptionIndex)
         {
-			FMeshGenerationOptions TargetOptions = InOptions;
+            if ( node.Options[OptionIndex] )
+            {								
+				FMeshTask BranchTask = GenerateMesh(StaticOptions, CurrentTargetOptions, node.Options[OptionIndex] );
+				OptionTasks.Emplace(BranchTask);
+				OptionIndices.Emplace(int16(OptionIndex));
 
-            if ( node.Options[t] )
-            {
 				// Take the layouts from the first non-null connection.
-				// \TODO: Take them from the first connection that actually returns layouts?
-				if (bFirstValidConnectionFound)
-				{
-					TargetOptions.OverrideLayouts = OutResult.GeneratedLayouts;
-				}
-				
-				FMeshGenerationResult BranchResults;
-                GenerateMesh(TargetOptions, BranchResults, node.Options[t] );
-
-                Ptr<ASTOp> branch = BranchResults.MeshOp;
-                op->cases.Emplace((int16)t,op,branch);
-
 				if (!bFirstValidConnectionFound)
 				{
 					bFirstValidConnectionFound = true;
-                    OutResult = BranchResults;
-                }
-            }
+
+					CurrentTargetOptions = UE::Tasks::Launch(TEXT("MutableMeshSwitchOptions"),
+						[InOptions, BranchTask]() mutable
+						{
+							FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+							Result.OverrideLayouts = BranchTask.GetResult().GeneratedLayouts;
+							return Result;
+						},
+						UE::Tasks::Prerequisites(InOptions, BranchTask)
+					);
+
+				}
+			}
         }
 
-        OutResult.MeshOp = op;
+		return UE::Tasks::Launch(TEXT("MutableMeshSwitch"),
+			[SwitchOp, OptionTasks, OptionIndices]() mutable
+			{
+				FMeshGenerationResult Result;
+
+				bool bFirstValidConnectionFound = false;
+				for (int32 ValidOptionIndex = 0; ValidOptionIndex < OptionIndices.Num(); ++ValidOptionIndex)
+				{
+					FMeshGenerationResult BranchResult = OptionTasks[ValidOptionIndex].GetResult();
+					if (!bFirstValidConnectionFound)
+					{
+						bFirstValidConnectionFound = true;
+						Result = BranchResult;
+					}
+
+					Ptr<ASTOp> Branch = BranchResult.MeshOp;
+					SwitchOp->cases.Emplace(OptionIndices[ValidOptionIndex], SwitchOp, Branch);
+				}
+
+				Result.MeshOp = SwitchOp;
+				return Result;
+			},
+			OptionTasks
+		);
     }
 
 
-	//---------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateMesh_Table(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshTable* TableNode)
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Table(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTable* TableNode)
 	{
-		//
-		FMeshGenerationResult NewResult = OutResult;
-		int32 t = 0;
-		bool bFirstRowGenerated = false;
-
-		Ptr<ASTOp> Op = GenerateTableSwitch<NodeMeshTable, ETableColumnType::Mesh, EOpType::ME_SWITCH>(*TableNode,
-			[this, &NewResult, &bFirstRowGenerated, &InOptions] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog*)
+		Ptr<NodeMeshSwitch> SwitchNode;
+		GenerateTableSwitchNode<NodeMeshTable, ETableColumnType::Mesh, NodeMesh, NodeMeshSwitch>(*TableNode, SwitchNode,
+			[this] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
 			{
-				TSharedPtr<mu::FMesh> pMesh = node.Table->GetPrivate()->Rows[row].Values[colIndex].Mesh;
-				FMeshGenerationResult BranchResults;
-
-				if (pMesh)
+				const FTableValue& Cell = node.Table->GetPrivate()->Rows[row].Values[colIndex];
+				TSharedPtr<mu::FMesh> pMesh = Cell.Mesh;
+				
+				if (!pMesh)
 				{
-					NodeMeshConstantPtr pCell = new NodeMeshConstant();
-					pCell->SetValue(pMesh);
-
-					// TODO Take into account layout strategy
-					int32 numLayouts = node.Layouts.Num();
-					pCell->SetLayoutCount(numLayouts);
-					for (int32 i = 0; i < numLayouts; ++i)
-					{
-						pCell->SetLayout(i, node.Layouts[i]);
-					}
-
-					FMeshGenerationOptions TargetOptions = InOptions;
-
-					if (bFirstRowGenerated)
-					{
-						TargetOptions.OverrideLayouts = NewResult.GeneratedLayouts;
-					}
-
-					TargetOptions.OverrideContext = node.Table->GetPrivate()->Rows[row].Values[colIndex].ErrorContext;
-
-					pCell->SourceDataDescriptor = node.SourceDataDescriptor;
-
-					// Combine the SourceId of the node with the RowId to generate one shared between all resources from this row.
-					// Hash collisions are allowed, since it is used to group resources, not to differentiate them.
-					const uint32 RowId = node.Table->GetPrivate()->Rows[row].Id;
-					pCell->SourceDataDescriptor.SourceId = HashCombine(node.SourceDataDescriptor.SourceId, RowId);
-
-					GenerateMesh(TargetOptions, BranchResults, pCell);
-
-					if (!bFirstRowGenerated)
-					{
-						NewResult = BranchResults;
-						bFirstRowGenerated = true;
-					}
+					return nullptr;
 				}
 
-				return BranchResults.MeshOp;
+				Ptr<NodeMeshConstant> CellNode = new NodeMeshConstant();
+				CellNode->SetValue(pMesh);
+
+				// TODO Take into account layout strategy
+				int32 numLayouts = node.Layouts.Num();
+				CellNode->SetLayoutCount(numLayouts);
+				for (int32 i = 0; i < numLayouts; ++i)
+				{
+					CellNode->SetLayout(i, node.Layouts[i]);
+				}
+
+				CellNode->SetMessageContext(Cell.ErrorContext);
+				CellNode->SourceDataDescriptor = node.SourceDataDescriptor;
+
+				// Combine the SourceId of the node with the RowId to generate one shared between all resources from this row.
+				// Hash collisions are allowed, since it is used to group resources, not to differentiate them.
+				const uint32 RowId = node.Table->GetPrivate()->Rows[row].Id;
+				CellNode->SourceDataDescriptor.SourceId = HashCombine(node.SourceDataDescriptor.SourceId, RowId);
+
+				return CellNode;
 			});
 
-		NewResult.MeshOp = Op;
-
-		OutResult = NewResult;
+		return GenerateMesh(StaticOptions, InOptions, SwitchNode);
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Variation(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-		const NodeMeshVariation* VariationNode )
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Variation(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshVariation* VariationNode )
     {
         NodeMeshVariation::Private& node = *VariationNode->GetPrivate();
 
-        FMeshGenerationResult currentResult;
-        Ptr<ASTOp> currentMeshOp;
+		bool bFirstValidConnectionFound = false;
+		FMeshOptionsTask VariationOptionsTask = InOptions;
 
-        bool firstOptionProcessed = false;
+		FMeshTask DefaultTask = UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 
         // Default case
         if ( node.m_defaultMesh )
         {
-            FMeshGenerationResult BranchResults;
-			FMeshGenerationOptions DefaultOptions = InOptions;
+			DefaultTask = GenerateMesh(StaticOptions, InOptions, node.m_defaultMesh );
+			bFirstValidConnectionFound = true;
 
-			GenerateMesh(DefaultOptions, BranchResults, node.m_defaultMesh );
-            currentMeshOp = BranchResults.MeshOp;
-            currentResult = BranchResults;
-            firstOptionProcessed = true;
+			VariationOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshVariationDefaultOptions"),
+				[InOptions, DefaultTask]() mutable
+				{
+					FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+					Result.OverrideLayouts = DefaultTask.GetResult().GeneratedLayouts;
+					return Result;
+				},
+				UE::Tasks::Prerequisites(InOptions, DefaultTask)
+			);
         }
 
         // Process variations in reverse order, since conditionals are built bottom-up.
-        for ( int32 t = node.m_variations.Num()-1; t >= 0; --t )
+		TArray<FMeshTask> ReverseVariations;
+		TArray<int32> ReverseVariationsIndices;
+		ReverseVariations.Reserve(node.m_variations.Num());
+		ReverseVariationsIndices.Reserve(node.m_variations.Num());
+
+        for ( int32 VariationIndex = node.m_variations.Num()-1; VariationIndex >= 0; --VariationIndex)
         {
             int32 tagIndex = -1;
-            const FString& tag = node.m_variations[t].m_tag;
+            const FString& tag = node.m_variations[VariationIndex].m_tag;
             for ( int32 i = 0; i < FirstPass.Tags.Num(); ++i )
             {
                 if ( FirstPass.Tags[i].Tag==tag)
@@ -980,59 +1061,115 @@ namespace mu
             }
 
             Ptr<ASTOp> variationMeshOp;
-            if ( node.m_variations[t].m_mesh )
-            {
-				FMeshGenerationOptions VariationOptions = InOptions;
+            if ( node.m_variations[VariationIndex].m_mesh )
+            {         
+				FMeshTask BranchTask = GenerateMesh(StaticOptions, VariationOptionsTask, node.m_variations[VariationIndex].m_mesh );
 
-                if (firstOptionProcessed)
+				ReverseVariations.Add(BranchTask);
+
+                if ( !bFirstValidConnectionFound)
                 {
-					VariationOptions.OverrideLayouts = currentResult.GeneratedLayouts;
-                }
-         
-                FMeshGenerationResult BranchResults;
-				GenerateMesh(VariationOptions, BranchResults, node.m_variations[t].m_mesh );
+					bFirstValidConnectionFound = true;
 
-                variationMeshOp = BranchResults.MeshOp;
-
-                if ( !firstOptionProcessed )
-                {
-                    firstOptionProcessed = true;                   
-                    currentResult = BranchResults;
-                }
+					VariationOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshVariationOptions"),
+						[InOptions, BranchTask]() mutable
+						{
+							FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+							Result.OverrideLayouts = BranchTask.GetResult().GeneratedLayouts;
+							return Result;
+						},
+						UE::Tasks::Prerequisites(VariationOptionsTask, BranchTask)
+					);
+				}
             }
+			else
+			{
 
-            Ptr<ASTOpConditional> conditional = new ASTOpConditional;
-            conditional->type = EOpType::ME_CONDITIONAL;
-            conditional->no = currentMeshOp;
-            conditional->yes = variationMeshOp;            
-            conditional->condition = FirstPass.Tags[tagIndex].GenericCondition;
+				ReverseVariations.Add(UE::Tasks::MakeCompletedTask<FMeshGenerationResult>());
+			}
+		
+			ReverseVariationsIndices.Add(tagIndex);
+		}
+		
+		TArray<UE::Tasks::FTask> Requisites;
+		Requisites.Reserve(ReverseVariations.Num()+2);
+		Requisites.Add(DefaultTask);
+		Requisites.Append(ReverseVariations);
 
-            currentMeshOp = conditional;
-        }
+		return UE::Tasks::Launch(TEXT("MutableMeshVariation"),
+			[this, node, DefaultTask, ReverseVariations, ReverseVariationsIndices]() mutable
+			{
+				FMeshGenerationResult Result;
+				Ptr<ASTOp> CurrentMeshOp;
 
-        OutResult = currentResult;
-        OutResult.MeshOp = currentMeshOp;
+				bool bFirstValidConnectionFound = false;
+
+				// Default case
+				if (node.m_defaultMesh)
+				{
+					Result = DefaultTask.GetResult();
+					CurrentMeshOp = Result.MeshOp;
+					bFirstValidConnectionFound = true;
+				}
+
+				for (int32 ReverseVariationIndex = 0; ReverseVariationIndex<ReverseVariations.Num(); ++ReverseVariationIndex)
+				{
+					int32 tagIndex = ReverseVariationsIndices[ReverseVariationIndex];
+
+					FMeshGenerationResult VariationResult = ReverseVariations[ReverseVariationIndex].GetResult();
+
+					Ptr<ASTOpConditional> Conditional = new ASTOpConditional;
+					Conditional->type = EOpType::ME_CONDITIONAL;
+					Conditional->no = CurrentMeshOp;
+					Conditional->yes = VariationResult.MeshOp;
+					Conditional->condition = FirstPass.Tags[tagIndex].GenericCondition;
+
+					CurrentMeshOp = Conditional;
+				}
+
+				Result.MeshOp = CurrentMeshOp;
+				return Result;
+			},
+			Requisites
+		);
+
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Constant(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshConstant* InNode )
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConstant* InNode )
     {
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMesh_Constant);
 
         NodeMeshConstant::Private& Node = *InNode->GetPrivate();
 
+		TSharedPtr<FMesh> Mesh = Node.Value;
+
+		// True passthrough?
+		if (Mesh && Mesh->IsReference() && !Mesh->IsForceLoad())
+		{
+			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
+			ReferenceOp->Type = EOpType::ME_REFERENCE;
+			ReferenceOp->ID = Mesh->GetReferencedMesh();
+			ReferenceOp->bForceLoad = false;
+
+			FMeshGenerationResult Result;
+			Result.BaseMeshOp = ReferenceOp;
+			Result.MeshOp = ReferenceOp;
+
+			// We won't be able to do anything with the passthrough mesh at compile time.
+			//check(InOptions.OverrideLayouts.IsEmpty());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
+		}
+
         Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 		ConstantOp->Type = EOpType::ME_CONSTANT;
 		ConstantOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
-		OutResult.BaseMeshOp = ConstantOp;
-		OutResult.MeshOp = ConstantOp;
-		OutResult.GeneratedLayouts.Empty();
 
-		bool bIsOverridingLayouts = !InOptions.OverrideLayouts.IsEmpty();
+		FMeshGenerationResult Result;
+		Result.BaseMeshOp = ConstantOp;
+		Result.MeshOp = ConstantOp;
 
-        TSharedPtr<FMesh> pMesh = Node.Value;
-		if (!pMesh)
+		if (!Mesh)
 		{
 			// This data is required
 			TSharedPtr<FMesh> EmptyMesh = MakeShared<FMesh>();
@@ -1042,525 +1179,644 @@ namespace mu
 			// Log an error message
 			ErrorLog->Add("Constant mesh not set.", ELMT_WARNING, InNode->GetMessageContext());
 
-			return;
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
 		}
 
-		if (pMesh->IsReference())
+		TArray<UE::Tasks::FTask, TInlineAllocator<4>> Requisites;
+		Requisites.Emplace(InOptions);
+
+		TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
+
+		// Compile-time reference? Add task to resolve as requisite.
+		if (Mesh->IsReference() && Mesh->IsForceLoad())
 		{
-			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->Type = EOpType::ME_REFERENCE;
-			ReferenceOp->ID = pMesh->GetReferencedMesh();
-			ReferenceOp->bForceLoad = pMesh->IsForceLoad();
+			uint32 MeshID = Mesh->GetReferencedMesh();
 
-			OutResult.BaseMeshOp = ReferenceOp;
-			OutResult.MeshOp = ReferenceOp;
-
-			return;
+			bool bRunImmediatlyIfPossible = IsInGameThread();
+			FString Morph = Mesh->GetReferencedMorph();
+			UE::Tasks::FTask ReferenceCompletion = CompilerOptions->OptimisationOptions.ReferencedMeshResourceProvider(MeshID, Morph, ResolveMesh, bRunImmediatlyIfPossible);
+			Requisites.Emplace(ReferenceCompletion);
+		}
+		else
+		{
+			*ResolveMesh = Mesh;
 		}
 
-		// Separate the tags from the mesh
-		TArray<FString> Tags = pMesh->Tags;
-		if (Tags.Num())
-		{
-			TSharedPtr<FMesh> TaglessMesh = CloneOrTakeOver(pMesh);
-			TaglessMesh->Tags.SetNum(0, EAllowShrinking::No);
-			pMesh = TaglessMesh;
-		}
-
-		// Find out if we can (or have to) reuse a mesh that we have already generated.
-		FGeneratedConstantMesh DuplicateOf;
-		uint32 ThisMeshHash = HashCombineFast( GetTypeHash(pMesh->GetVertexCount()), GetTypeHash(pMesh->GetIndexCount()) );
-		TArray<FGeneratedConstantMesh>& CachedCandidates = GeneratedConstantMeshes.FindOrAdd(ThisMeshHash,{});
-		for (const FGeneratedConstantMesh& Candidate : CachedCandidates)
-		{
-			bool bCompareLayouts = InOptions.bLayouts && !bIsOverridingLayouts;
-
-			if (Candidate.Mesh->IsSimilar(*pMesh, bCompareLayouts))
+		// This task does the necessary processing of the mesh when it is available
+		Ptr<const NodeMeshConstant> NodeCopy = InNode;
+		FMeshTask MeshProcessingTask = GenerateMeshConstantPipe.Launch( TEXT("MutableGenerateMeshConstant"),
+			[ReferenceMesh=Mesh,ResolveMesh,Result,ConstantOp, StaticOptions, InOptions, NodeCopy,
+			// This is read-only
+			CompilerOptions=this->CompilerOptions,
+			this,
+			// This is read-write so it is protected with a mutex.
+			&GenerateMeshConstantState = this->GenerateMeshConstantState
+			]() mutable
 			{
-				// If it is similar and we are overriding the layouts, we must compare the layouts of the candidate with the ones
-				// we are using to override.
-				if (bIsOverridingLayouts)
-				{
-					if (Candidate.Mesh->GetLayoutCount() != InOptions.OverrideLayouts.Num())
-					{
-						continue;
-					}
+				TSharedPtr<FMesh> Mesh = *ResolveMesh;
 
-					bool bLayoutsAreEqual = true;
-					for (int32 l = 0; l < Candidate.Mesh->GetLayoutCount(); ++l)
+				if (!Mesh)
+				{
+					return FMeshGenerationResult();
+				}
+
+				// Separate the tags from the mesh
+				TArray<FString> Tags = ReferenceMesh->Tags;
+				if (!Mesh->Tags.IsEmpty())
+				{
+					Tags.Append(Mesh->Tags);
+					TSharedPtr<FMesh> TaglessMesh = CloneOrTakeOver(Mesh);
+					TaglessMesh->Tags.SetNum(0, EAllowShrinking::No);
+					Mesh = TaglessMesh;
+				}
+
+				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
+				bool bIsOverridingLayouts = !Options.OverrideLayouts.IsEmpty();
+
+				// Find out if we can (or have to) reuse a mesh that we have already generated.
+				FGenerateMeshConstantState::FGeneratedConstantMesh DuplicateOf;
+				uint32 ThisMeshHash = HashCombineFast(GetTypeHash(Mesh->GetVertexCount()), GetTypeHash(Mesh->GetIndexCount()));
+				TSharedPtr<FMesh> ClonedMesh;
+				{
+					TArray<FGenerateMeshConstantState::FGeneratedConstantMesh>& CachedCandidates = GenerateMeshConstantState.GeneratedConstantMeshes.FindOrAdd(ThisMeshHash, {});
+					for (const FGenerateMeshConstantState::FGeneratedConstantMesh& Candidate : CachedCandidates)
 					{
-						bLayoutsAreEqual = (*Candidate.Mesh->GetLayout(l) == *InOptions.OverrideLayouts[l].Layout);
-						if ( !bLayoutsAreEqual )
+						bool bCompareLayouts = Options.bLayouts && !bIsOverridingLayouts;
+
+						if (Candidate.Mesh->IsSimilar(*Mesh, bCompareLayouts))
 						{
+							// If it is similar and we are overriding the layouts, we must compare the layouts of the candidate with the ones
+							// we are using to override.
+							if (bIsOverridingLayouts)
+							{
+								if (Candidate.Mesh->GetLayoutCount() != Options.OverrideLayouts.Num())
+								{
+									continue;
+								}
+
+								bool bLayoutsAreEqual = true;
+								for (int32 l = 0; l < Candidate.Mesh->GetLayoutCount(); ++l)
+								{
+									bLayoutsAreEqual = (*Candidate.Mesh->GetLayout(l) == *Options.OverrideLayouts[l].Layout);
+									if (!bLayoutsAreEqual)
+									{
+										break;
+									}
+								}
+
+								if (!bLayoutsAreEqual)
+								{
+									continue;
+								}
+							}
+
+							DuplicateOf = Candidate;
 							break;
 						}
 					}
 
-					if (!bLayoutsAreEqual)
+					if (!DuplicateOf.Mesh)
 					{
-						continue;
-					}
-				}
+						// We need to clone the mesh in the node because we will modify it.
+						ClonedMesh = Mesh->Clone();
+						ClonedMesh->EnsureSurfaceData();
 
-				DuplicateOf = Candidate;
-				break;
-			}
-		}
+						ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
 
-		Ptr<ASTOp> LastMeshOp = ConstantOp;
-
-		if (DuplicateOf.Mesh)
-		{
-			// Make sure the source layouts of the mesh are mapped to the layouts of the duplicated mesh.
-			if (InOptions.bLayouts)
-			{
-				if (bIsOverridingLayouts)
-				{
-					OutResult.GeneratedLayouts = InOptions.OverrideLayouts;
-				}
-				else
-				{
-					for (int32 l = 0; l < DuplicateOf.Mesh->GetLayoutCount(); ++l)
-					{
-						TSharedPtr<const FLayout> DuplicatedLayout = DuplicateOf.Mesh->GetLayout(l);
-						OutResult.GeneratedLayouts.Add({ DuplicatedLayout,0 });
-					}
-				}
-			}
-
-			LastMeshOp = DuplicateOf.LastMeshOp;
-			ConstantOp = nullptr;
-		}
-		else
-		{
-			// We need to clone the mesh in the node because we will modify it.
-			TSharedPtr<FMesh> ClonedMesh = pMesh->Clone();
-			ClonedMesh->EnsureSurfaceData();
-
-			ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
-
-			// Add the unique vertex ID prefix in all cases, since it is free memory-wise
-			uint32 MeshIDPrefix = uint32(ConstantOp->GetValueHash());
-			{
-				// Ensure the ID group is unique
-				bool bValid = false;
-				do
-				{
-					bool bAlreadyPresent = false;
-					UniqueVertexIDGroups.FindOrAdd(MeshIDPrefix, &bAlreadyPresent);
-					bValid = !bAlreadyPresent && MeshIDPrefix != 0;
-					if (!bValid)
-					{
-						++MeshIDPrefix;
-					}
-				} while (bValid);
-
-				ClonedMesh->MeshIDPrefix = MeshIDPrefix;
-			}
-
-			// Add the constant data
-			FGeneratedConstantMesh MeshEntry;
-			MeshEntry.Mesh = ClonedMesh;
-			MeshEntry.LastMeshOp = LastMeshOp;
-			CachedCandidates.Add(MeshEntry);
-
-			if (InOptions.bLayouts)
-			{
-				if (!bIsOverridingLayouts)
-				{
-					// Apply whatever transform is necessary for every layout
-					for (int32 LayoutIndex = 0; LayoutIndex < Node.Layouts.Num(); ++LayoutIndex)
-					{
-						Ptr<NodeLayout> LayoutNode = Node.Layouts[LayoutIndex];
-						if (!LayoutNode)
+						// Add the unique vertex ID prefix in all cases, since it is free memory-wise
+						uint32 MeshIDPrefix = uint32(ConstantOp->GetValueHash());
 						{
-							continue;
+							// Ensure the ID group is unique
+							bool bValid = false;
+							do
+							{
+								bool bAlreadyPresent = false;
+								GenerateMeshConstantState.UniqueVertexIDGroups.FindOrAdd(MeshIDPrefix, &bAlreadyPresent);
+								bValid = !bAlreadyPresent && MeshIDPrefix != 0;
+								if (!bValid)
+								{
+									++MeshIDPrefix;
+								}
+							} while (bValid);
+
+							ClonedMesh->MeshIDPrefix = MeshIDPrefix;
 						}
 
-						FGeneratedLayout GeneratedData;
-						GeneratedData.Source = LayoutNode;
-						GeneratedData.Layout = GenerateLayout(LayoutNode, MeshIDPrefix);
-						const void* Context = InOptions.OverrideContext.Get(InNode->GetMessageContext());
-
-						bool bUseAbsoluteBlockIds = false;
-						PrepareMeshForLayout(GeneratedData, ClonedMesh, LayoutIndex, Context, InOptions, bUseAbsoluteBlockIds);
-
-						OutResult.GeneratedLayouts.Add(GeneratedData);
+						// Add the constant data
+						FGenerateMeshConstantState::FGeneratedConstantMesh MeshEntry;
+						MeshEntry.Mesh = ClonedMesh;
+						MeshEntry.LastMeshOp = ConstantOp;
+						CachedCandidates.Add(MeshEntry);
 					}
+				}
+
+				Ptr<ASTOp> LastMeshOp = ConstantOp;
+
+				if (DuplicateOf.Mesh)
+				{
+					// Make sure the source layouts of the mesh are mapped to the layouts of the duplicated mesh.
+					if (Options.bLayouts)
+					{
+						if (bIsOverridingLayouts)
+						{
+							Result.GeneratedLayouts = Options.OverrideLayouts;
+						}
+						else
+						{
+							for (int32 l = 0; l < DuplicateOf.Mesh->GetLayoutCount(); ++l)
+							{
+								TSharedPtr<const FLayout> DuplicatedLayout = DuplicateOf.Mesh->GetLayout(l);
+								Result.GeneratedLayouts.Add({ DuplicatedLayout,0 });
+							}
+						}
+					}
+
+					LastMeshOp = DuplicateOf.LastMeshOp;
+					ConstantOp = nullptr;
 				}
 				else
 				{
-					// We need to apply the transform of the layouts used to override
-					for (int32 LayoutIndex = 0; LayoutIndex < InOptions.OverrideLayouts.Num(); ++LayoutIndex)
+					if (Options.bLayouts)
 					{
-						const FGeneratedLayout& OverrideData = InOptions.OverrideLayouts[LayoutIndex];
-						TSharedPtr<const FLayout> GeneratedLayout = OverrideData.Layout;
-						const void* Context = InOptions.OverrideContext.Get(InNode->GetMessageContext());
+						if (!bIsOverridingLayouts)
+						{
+							NodeMeshConstant::Private& Node = *NodeCopy->GetPrivate();
 
-						// In this case we need the layout block ids to use the ids in the parent layout, and not be prefixed with
-						// the current mesh id prefix. For this reason we need them to be absolute.
-						bool bUseAbsoluteBlockIds = true;
-						PrepareMeshForLayout(OverrideData, ClonedMesh, LayoutIndex, Context, InOptions, bUseAbsoluteBlockIds);
+							// Apply whatever transform is necessary for every layout
+							for (int32 LayoutIndex = 0; LayoutIndex < Node.Layouts.Num(); ++LayoutIndex)
+							{
+								Ptr<NodeLayout> LayoutNode = Node.Layouts[LayoutIndex];
+								if (!LayoutNode)
+								{
+									continue;
+								}
 
-						OutResult.GeneratedLayouts.Add(OverrideData);
+								FGeneratedLayout GeneratedData;
+								GeneratedData.Source = LayoutNode;
+								GeneratedData.Layout = this->GenerateLayout(LayoutNode, ClonedMesh->MeshIDPrefix);
+								const void* Context = Options.OverrideContext.Get(NodeCopy->GetMessageContext());
+
+								bool bUseAbsoluteBlockIds = false;
+								this->PrepareMeshForLayout(GeneratedData, ClonedMesh, LayoutIndex, Context, StaticOptions, Options, bUseAbsoluteBlockIds);
+
+								Result.GeneratedLayouts.Add(GeneratedData);
+							}
+						}
+						else
+						{
+							// We need to apply the transform of the layouts used to override
+							for (int32 LayoutIndex = 0; LayoutIndex < Options.OverrideLayouts.Num(); ++LayoutIndex)
+							{
+								const FGeneratedLayout& OverrideData = Options.OverrideLayouts[LayoutIndex];
+								TSharedPtr<const FLayout> GeneratedLayout = OverrideData.Layout;
+								const void* Context = Options.OverrideContext.Get(NodeCopy->GetMessageContext());
+
+								// In this case we need the layout block ids to use the ids in the parent layout, and not be prefixed with
+								// the current mesh id prefix. For this reason we need them to be absolute.
+								bool bUseAbsoluteBlockIds = true;
+								this->PrepareMeshForLayout(OverrideData, ClonedMesh, LayoutIndex, Context, StaticOptions, Options, bUseAbsoluteBlockIds);
+
+								Result.GeneratedLayouts.Add(OverrideData);
+							}
+						}
 					}
 				}
-			}
-		}
 
-		OutResult.BaseMeshOp = LastMeshOp;
+				Result.BaseMeshOp = LastMeshOp;
 
-		// Add the tags operation
-		if (Tags.Num())
-		{
-			Ptr<ASTOpMeshAddTags> AddTagsOp = new ASTOpMeshAddTags;
-			AddTagsOp->Source = LastMeshOp;
-			AddTagsOp->Tags = Tags;
-			LastMeshOp = AddTagsOp;
-		}
+				// Add the tags operation
+				if (Tags.Num())
+				{
+					Ptr<ASTOpMeshAddTags> AddTagsOp = new ASTOpMeshAddTags;
+					AddTagsOp->Source = LastMeshOp;
+					AddTagsOp->Tags = Tags;
+					LastMeshOp = AddTagsOp;
+				}
 
-		OutResult.MeshOp = LastMeshOp;
+				Result.MeshOp = LastMeshOp;
+
+				return Result;
+			},
+			Requisites);
+
 
 		// Apply the modifier for the pre-normal operations stage.
 		TArray<FirstPassGenerator::FModifier> Modifiers;
 		constexpr bool bModifiersForBeforeOperations = true;
-		GetModifiersFor(InOptions.ComponentId, InOptions.ActiveTags, bModifiersForBeforeOperations, Modifiers);
+		this->GetModifiersFor(StaticOptions.ComponentId, StaticOptions.ActiveTags, bModifiersForBeforeOperations, Modifiers);
 
-		OutResult.MeshOp = ApplyMeshModifiers(Modifiers, InOptions, OutResult, nullptr, InNode->GetMessageContext(), InNode);
+		// This task does the necessary processing of the mesh when it is available
+		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, nullptr, InNode->GetMessageContext(), InNode);
+
+		return ApplyModifiersTask;
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Format(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-		const NodeMeshFormat* format )
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Format(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFormat* format )
     {
         NodeMeshFormat::Private& node = *format->GetPrivate();
 
-        if ( node.Source )
-        {
-			FMeshGenerationOptions Options = InOptions;
-
-			FMeshGenerationResult baseResult;
-			GenerateMesh(Options,baseResult, node.Source);
-            Ptr<ASTOpMeshFormat> op = new ASTOpMeshFormat();
-            op->Source = baseResult.MeshOp;
-            op->Flags = 0;
-
-            TSharedPtr<FMesh> FormatMesh = MakeShared<FMesh>();
-
-            if (node.VertexBuffers.GetBufferCount())
-            {
-                op->Flags |= OP::MeshFormatArgs::Vertex;
-                FormatMesh->VertexBuffers = node.VertexBuffers;
-            }
-
-            if (node.IndexBuffers.GetBufferCount())
-            {
-				op->Flags |= OP::MeshFormatArgs::Index;
-                FormatMesh->IndexBuffers = node.IndexBuffers;
-            }
-
-			if (node.bOptimizeBuffers)
-			{
-				op->Flags |= OP::MeshFormatArgs::OptimizeBuffers;
-			}
-
-            Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-            cop->Type = EOpType::ME_CONSTANT;
-            cop->SetValue( FormatMesh, CompilerOptions->OptimisationOptions.DiskCacheContext );
-			if (baseResult.BaseMeshOp)
-			{
-				cop->SourceDataDescriptor = baseResult.BaseMeshOp->GetSourceDataDescriptor();
-			}
-            op->Format = cop;
-
-            OutResult.MeshOp = op;
-            OutResult.BaseMeshOp = baseResult.BaseMeshOp;
-			OutResult.GeneratedLayouts = baseResult.GeneratedLayouts;
-		}
-        else
-        {
-            // Put something there
-            GenerateMesh(InOptions, OutResult, new NodeMeshConstant() );
-        }
-    }
-
-
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Transform(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-                                                const NodeMeshTransform* TransformNode )
-    {
-        const auto& node = *TransformNode->GetPrivate();
-
-        Ptr<ASTOpMeshTransform> op = new ASTOpMeshTransform();
-
-        // Base
-        if (node.Source)
-        {
-            GenerateMesh(InOptions, OutResult, node.Source);
-            op->source = OutResult.MeshOp;
-        }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, TransformNode->GetMessageContext() );
-        }
-
-        op->matrix = node.Transform;
-
-        OutResult.MeshOp = op;
-    }
-
-
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_ClipMorphPlane(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-                                                     const NodeMeshClipMorphPlane* ClipNode )
-    {
-        Ptr<ASTOpMeshClipMorphPlane> op = new ASTOpMeshClipMorphPlane();
-
-		op->FaceCullStrategy = ClipNode->Parameters.FaceCullStrategy;
-
-        // Base
-        if (ClipNode->Source)
-        {
-			FMeshGenerationOptions BaseOptions = InOptions;
-            GenerateMesh(BaseOptions, OutResult, ClipNode->Source);
-            op->Source = OutResult.MeshOp;
-        }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add("Mesh clip-morph-plane source node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
-        }
-
-        // Morph to an ellipse
-        {
-            op->MorphShape.type = (uint8_t)FShape::Type::Ellipse;
-            op->MorphShape.position = ClipNode->Parameters.Origin;
-            op->MorphShape.up = ClipNode->Parameters.Normal;
-            op->MorphShape.size = FVector3f(ClipNode->Parameters.Radius1, ClipNode->Parameters.Radius2, ClipNode->Parameters.Rotation); // TODO: Move rotation to ellipse rotation reference base instead of passing it directly
-
-            // Generate a "side" vector.
-            // \todo: make generic and move to the vector class
-            {
-                // Generate vector perpendicular to normal for ellipse rotation reference base
-				FVector3f aux_base(0.f, 1.f, 0.f);
-
-                if (fabs(FVector3f::DotProduct(ClipNode->Parameters.Normal, aux_base)) > 0.95f)
-                {
-                    aux_base = FVector3f(0.f, 0.f, 1.f);
-                }
-
-                op->MorphShape.side = FVector3f::CrossProduct(ClipNode->Parameters.Normal, aux_base);
-            }
-        }
-
-        // Selection by shape
-		op->VertexSelectionType = ClipNode->Parameters.VertexSelectionType;
-        if (op->VertexSelectionType == EClipVertexSelectionType::Shape)
-        {
-            op->SelectionShape.type = (uint8_t)FShape::Type::AABox;
-            op->SelectionShape.position = ClipNode->Parameters.SelectionBoxOrigin;
-            op->SelectionShape.size = ClipNode->Parameters.SelectionBoxRadius;
-        }
-        else if (op->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
-        {
-            // Selection by bone hierarchy?
-            op->VertexSelectionBone = ClipNode->Parameters.VertexSelectionBone;
-			op->VertexSelectionBoneMaxRadius = ClipNode->Parameters.MaxEffectRadius;
-        }
- 
-        // FParameters
-        op->Dist = ClipNode->Parameters.DistanceToPlane;
-        op->Factor = ClipNode->Parameters.LinearityFactor;
-
-        OutResult.MeshOp = op;
-    }
-
-
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_ClipWithMesh(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-                                                   const NodeMeshClipWithMesh* ClipNode)
-    {
-        Ptr<ASTOpMeshClipWithMesh> Op = new ASTOpMeshClipWithMesh();
-
-        // Base
-        if (ClipNode->Source)
-        {
-            GenerateMesh(InOptions, OutResult, ClipNode->Source );
-			Op->Source = OutResult.MeshOp;
-        }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add("Mesh clip-with-mesh source node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
-        }
-
-        // Clipping mesh
-        if (ClipNode->ClipMesh)
-        {
-			FMeshGenerationOptions ClipOptions = InOptions;
-			ClipOptions.bLayouts = false;
-			ClipOptions.OverrideLayouts.Empty();
-			ClipOptions.ActiveTags.Empty();
-
-            FMeshGenerationResult clipResult;
-            GenerateMesh(ClipOptions, clipResult, ClipNode->ClipMesh);
-            Op->ClipMesh = clipResult.MeshOp;
-		}
-        else
-        {
-            // This argument is required
-            ErrorLog->Add("Mesh clip-with-mesh clipping mesh node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
-        }
-
-        OutResult.MeshOp = Op;
-    }
-
-	//---------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateMesh_ClipDeform(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& Result, const NodeMeshClipDeform* ClipDeform)
-	{
-		const Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
-		const Ptr<ASTOpMeshClipDeform> OpClipDeform = new ASTOpMeshClipDeform();
-
-		// Base Mesh
-		if (ClipDeform->BaseMesh)
+		if (!node.Source)
 		{
-			GenerateMesh(InOptions, Result, ClipDeform->BaseMesh);
-			OpBind->Mesh = Result.MeshOp;
+			// Put something there
+			return GenerateMesh(StaticOptions, InOptions, new NodeMeshConstant());
 		}
-		else
+
+ 		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, node.Source);
+
+		return UE::Tasks::Launch(TEXT("MutableMeshFormat"),
+			[node, BaseTask, CompilerOptions=CompilerOptions]() mutable
+			{
+				Ptr<ASTOpMeshFormat> op = new ASTOpMeshFormat();
+
+				FMeshGenerationResult baseResult = BaseTask.GetResult();
+				op->Source = baseResult.MeshOp;
+				op->Flags = 0;
+
+				TSharedPtr<FMesh> FormatMesh = MakeShared<FMesh>();
+
+				if (node.VertexBuffers.GetBufferCount())
+				{
+					op->Flags |= OP::MeshFormatArgs::Vertex;
+					FormatMesh->VertexBuffers = node.VertexBuffers;
+				}
+
+				if (node.IndexBuffers.GetBufferCount())
+				{
+					op->Flags |= OP::MeshFormatArgs::Index;
+					FormatMesh->IndexBuffers = node.IndexBuffers;
+				}
+
+				if (node.bOptimizeBuffers)
+				{
+					op->Flags |= OP::MeshFormatArgs::OptimizeBuffers;
+				}
+
+				Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
+				cop->Type = EOpType::ME_CONSTANT;
+				cop->SetValue(FormatMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+				if (baseResult.BaseMeshOp)
+				{
+					cop->SourceDataDescriptor = baseResult.BaseMeshOp->GetSourceDataDescriptor();
+				}
+				op->Format = cop;
+
+				FMeshGenerationResult Result;
+				Result.MeshOp = op;
+				Result.BaseMeshOp = baseResult.BaseMeshOp;
+				Result.GeneratedLayouts = baseResult.GeneratedLayouts;
+
+				return Result;
+			},
+			BaseTask
+		);
+    }
+
+
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Transform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransform* TransformNode )
+    {
+        const NodeMeshTransform::Private& node = *TransformNode->GetPrivate();
+
+		if (!node.Source)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, TransformNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+
+		FMeshTask SourceTask = GenerateMesh(StaticOptions, InOptions, node.Source);
+
+		Ptr<const NodeMeshTransform> NodeCopy = TransformNode;
+		return UE::Tasks::Launch(TEXT("MutableMeshTransform"),
+			[NodeCopy, SourceTask, CompilerOptions = CompilerOptions]() mutable
+			{
+				FMeshGenerationResult SourceResult = SourceTask.GetResult();
+
+				Ptr<ASTOpMeshTransform> TransformOp = new ASTOpMeshTransform();
+				TransformOp->source = SourceResult.MeshOp;
+				TransformOp->matrix = NodeCopy->GetPrivate()->Transform;
+
+				FMeshGenerationResult Result = SourceResult;
+				Result.MeshOp = TransformOp;
+				return Result;
+			},
+			SourceTask
+		);
+     }
+
+
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipMorphPlane* ClipNode )
+    {
+		if (!ClipNode->Source)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+
+		FMeshTask SourceTask = GenerateMesh(StaticOptions, InOptions, ClipNode->Source);
+
+		return UE::Tasks::Launch(TEXT("MutableMeshClipMorphPlane"),
+			[ClipNode, SourceTask, CompilerOptions = CompilerOptions]() mutable
+			{
+				FMeshGenerationResult SourceResult = SourceTask.GetResult();
+
+				Ptr<ASTOpMeshClipMorphPlane> op = new ASTOpMeshClipMorphPlane();
+
+				op->FaceCullStrategy = ClipNode->Parameters.FaceCullStrategy;
+				op->Source = SourceResult.MeshOp;
+
+				// Morph to an ellipse
+				{
+					op->MorphShape.type = uint8(FShape::Type::Ellipse);
+					op->MorphShape.position = ClipNode->Parameters.Origin;
+					op->MorphShape.up = ClipNode->Parameters.Normal;
+					op->MorphShape.size = FVector3f(ClipNode->Parameters.Radius1, ClipNode->Parameters.Radius2, ClipNode->Parameters.Rotation); // TODO: Move rotation to ellipse rotation reference base instead of passing it directly
+
+					// Generate a "side" vector.
+					// \todo: make generic and move to the vector class
+					{
+						// Generate vector perpendicular to normal for ellipse rotation reference base
+						FVector3f aux_base(0.f, 1.f, 0.f);
+
+						if (fabs(FVector3f::DotProduct(ClipNode->Parameters.Normal, aux_base)) > 0.95f)
+						{
+							aux_base = FVector3f(0.f, 0.f, 1.f);
+						}
+
+						op->MorphShape.side = FVector3f::CrossProduct(ClipNode->Parameters.Normal, aux_base);
+					}
+				}
+
+				// Selection by shape
+				op->VertexSelectionType = ClipNode->Parameters.VertexSelectionType;
+				if (op->VertexSelectionType == EClipVertexSelectionType::Shape)
+				{
+					op->SelectionShape.type = uint8(FShape::Type::AABox);
+					op->SelectionShape.position = ClipNode->Parameters.SelectionBoxOrigin;
+					op->SelectionShape.size = ClipNode->Parameters.SelectionBoxRadius;
+				}
+				else if (op->VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
+				{
+					// Selection by bone hierarchy?
+					op->VertexSelectionBone = ClipNode->Parameters.VertexSelectionBone;
+					op->VertexSelectionBoneMaxRadius = ClipNode->Parameters.MaxEffectRadius;
+				}
+
+				// FParameters
+				op->Dist = ClipNode->Parameters.DistanceToPlane;
+				op->Factor = ClipNode->Parameters.LinearityFactor;
+
+				FMeshGenerationResult Result = SourceResult;
+				Result.MeshOp = op;
+
+				return Result;
+			},
+			SourceTask
+		);
+    }
+
+
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipWithMesh* ClipNode)
+    {
+		if (!ClipNode->Source)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh clip-with-mesh source node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+
+		FMeshTask SourceTask = GenerateMesh(StaticOptions, InOptions, ClipNode->Source);
+
+		if (!ClipNode->ClipMesh)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh clip-with-mesh clipping mesh node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
+			return SourceTask;
+		}
+
+		FMeshGenerationStaticOptions StaticClipOptions = StaticOptions;
+		StaticClipOptions.ActiveTags.Empty();
+		FMeshOptionsTask ClipOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshClipWithMeshClipOptions"),
+			[InOptions]() mutable
+			{
+				FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+				Result.bLayouts = false;
+				Result.OverrideLayouts.Empty();
+				return Result;
+			},
+			InOptions
+		);
+		FMeshTask ClipTask = GenerateMesh(StaticClipOptions, ClipOptionsTask, ClipNode->ClipMesh);
+
+		return UE::Tasks::Launch(TEXT("MutableMeshClipWithMesh"),
+			[ClipNode, SourceTask, ClipTask]() mutable
+			{
+				FMeshGenerationResult SourceResult = SourceTask.GetResult();
+				FMeshGenerationResult ClipResult = ClipTask.GetResult();
+
+				Ptr<ASTOpMeshClipWithMesh> op = new ASTOpMeshClipWithMesh;
+
+				// Base
+				op->Source = SourceResult.MeshOp;
+				op->ClipMesh = ClipResult.MeshOp;
+
+				FMeshGenerationResult Result = SourceResult;
+				Result.MeshOp = op;
+
+				return Result;
+			},
+			UE::Tasks::Prerequisites( SourceTask, ClipTask )
+		);
+    }
+
+
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipDeform* ClipDeform)
+	{
+		if (!ClipDeform->BaseMesh)
 		{
 			// This argument is required
 			ErrorLog->Add("Mesh Clip Deform base mesh node is not set.", ELMT_ERROR, ClipDeform->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
-		// Base Shape
-		if (ClipDeform->ClipShape)
+		// Base Mesh
+		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, ClipDeform->BaseMesh);
+
+		if (!ClipDeform->ClipShape)
 		{
-			FMeshGenerationOptions ClipOptions = InOptions;
-			ClipOptions.bLayouts = false;
-			ClipOptions.OverrideLayouts.Empty();
-			ClipOptions.ActiveTags.Empty();
-
-			FMeshGenerationResult baseResult;
-			GenerateMesh(ClipOptions, baseResult, ClipDeform->ClipShape);
-			OpBind->Shape = baseResult.MeshOp;
-			OpClipDeform->ClipShape = baseResult.MeshOp;
+			return BaseTask;
 		}
 
-		OpClipDeform->Mesh = OpBind;
+		FMeshGenerationStaticOptions StaticClipOptions = StaticOptions;
+		StaticClipOptions.ActiveTags.Empty();
+		FMeshOptionsTask ClipOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshClipDeformOptions"),
+			[InOptions]() mutable
+			{
+				FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+				Result.bLayouts = false;
+				Result.OverrideLayouts.Empty();
+				return Result;
+			},
+			InOptions
+		);
+		FMeshTask ShapeTask = GenerateMesh(StaticClipOptions, ClipOptionsTask, ClipDeform->ClipShape);
 
-		Result.MeshOp = OpClipDeform;
+		return UE::Tasks::Launch(TEXT("MutableMeshClipDeform"),
+			[BaseTask, ShapeTask]() mutable
+			{
+				FMeshGenerationResult BaseResult = BaseTask.GetResult();
+				FMeshGenerationResult ShapeResult = ShapeTask.GetResult();
+
+				const Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
+				const Ptr<ASTOpMeshClipDeform> OpClipDeform = new ASTOpMeshClipDeform();
+				OpBind->Mesh = BaseResult.MeshOp;
+				OpBind->Shape = ShapeResult.MeshOp;
+				OpClipDeform->ClipShape = ShapeResult.MeshOp;
+				OpClipDeform->Mesh = OpBind;
+
+				FMeshGenerationResult Result = BaseResult;
+				Result.MeshOp = OpClipDeform;
+
+				return Result;
+			},
+			UE::Tasks::Prerequisites(BaseTask, ShapeTask)
+		);
 	}
 
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_ApplyPose(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-                                                const NodeMeshApplyPose* PoseNode )
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshApplyPose* PoseNode )
     {
-        const auto& node = *PoseNode->GetPrivate();
+        const NodeMeshApplyPose::Private& node = *PoseNode->GetPrivate();
 
-        Ptr<ASTOpMeshApplyPose> op = new ASTOpMeshApplyPose();
-
-        // Base
-        if (node.m_pBase)
-        {
-            GenerateMesh(InOptions, OutResult, node.m_pBase );
-            op->Base = OutResult.MeshOp;
-        }
-        else
-        {
-            // This argument is required
-            ErrorLog->Add("Mesh apply-pose base node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
-        }
-
-        // Pose mesh
-        if (node.m_pPose)
-        {
-			FMeshGenerationOptions PoseOptions = InOptions;
-			PoseOptions.bLayouts = false;
-			PoseOptions.OverrideLayouts.Empty();
-			PoseOptions.ActiveTags.Empty();
-
-            FMeshGenerationResult PoseResult;
-            GenerateMesh(PoseOptions, PoseResult, node.m_pPose );
-            op->Pose = PoseResult.MeshOp;
+		if (!node.m_pBase)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh apply-pose base node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
-        else
-        {
-            // This argument is required
-            ErrorLog->Add("Mesh apply-pose pose node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
-        }
 
-        OutResult.MeshOp = op;
+		// Base Mesh
+		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, node.m_pBase);
+
+		if (!node.m_pPose)
+		{
+			ErrorLog->Add("Mesh apply-pose pose node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
+			return BaseTask;
+		}
+
+		FMeshGenerationStaticOptions StaticPoseOptions = StaticOptions;
+		StaticPoseOptions.ActiveTags.Empty();
+		FMeshOptionsTask PoseOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshApplyPoseOptions"),
+			[InOptions]() mutable
+			{
+				FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+				Result.bLayouts = false;
+				Result.OverrideLayouts.Empty();
+				return Result;
+			},
+			InOptions
+		);
+		FMeshTask PoseTask = GenerateMesh(StaticPoseOptions, PoseOptionsTask, node.m_pPose);
+
+		return UE::Tasks::Launch(TEXT("MutableMeshApplyPose"),
+			[BaseTask, PoseTask]() mutable
+			{
+				FMeshGenerationResult BaseResult = BaseTask.GetResult();
+				FMeshGenerationResult PoseResult = PoseTask.GetResult();
+
+				Ptr<ASTOpMeshApplyPose> op = new ASTOpMeshApplyPose();
+				op->Base = BaseResult.MeshOp;
+				op->Pose = PoseResult.MeshOp;
+
+				FMeshGenerationResult Result = BaseResult;
+				Result.MeshOp = op;
+
+				return Result;
+			},
+			UE::Tasks::Prerequisites(BaseTask, PoseTask)
+		);
     }
 
 
-	//---------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateMesh_Reshape(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshReshape* Reshape)
+	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshReshape* Reshape)
 	{
 		const NodeMeshReshape::Private& Node = *Reshape->GetPrivate();
 
-		Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
-		Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
-
-		OpBind->bReshapeSkeleton = Node.bReshapeSkeleton;	
-		OpBind->BonesToDeform = Node.BonesToDeform;
-    	OpBind->bReshapePhysicsVolumes = Node.bReshapePhysicsVolumes;
-		OpBind->PhysicsToDeform = Node.PhysicsToDeform;
-		OpBind->bReshapeVertices = Node.bReshapeVertices;
-		OpBind->bRecomputeNormals = Node.bRecomputeNormals;	
-		OpBind->bApplyLaplacian = Node.bApplyLaplacian;
-		OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
-
-		OpBind->RChannelUsage = Node.ColorRChannelUsage;
-		OpBind->GChannelUsage = Node.ColorGChannelUsage;
-		OpBind->BChannelUsage = Node.ColorBChannelUsage;
-		OpBind->AChannelUsage = Node.ColorAChannelUsage;
-
-		OpApply->bReshapeVertices = OpBind->bReshapeVertices;
-		OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
-		OpApply->bReshapeSkeleton = OpBind->bReshapeSkeleton;
-		OpApply->bApplyLaplacian = OpBind->bApplyLaplacian;
-		OpApply->bReshapePhysicsVolumes = OpBind->bReshapePhysicsVolumes;
-
-		// Base Mesh
-		if (Node.BaseMesh)
-		{
-			GenerateMesh(InOptions, OutResult, Node.BaseMesh);
-			OpBind->Mesh = OutResult.MeshOp;
-		}
-		else
+		if (!Node.BaseMesh)
 		{
 			// This argument is required
 			ErrorLog->Add("Mesh reshape base node is not set.", ELMT_ERROR, Reshape->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
-		// Base and target shapes shouldn't have layouts or modifiers.
-		FMeshGenerationOptions ShapeOptions = InOptions;
-		ShapeOptions.bLayouts = false;
-		ShapeOptions.OverrideLayouts.Empty();
-		ShapeOptions.ActiveTags.Empty();
+		// Base Mesh
+		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, Node.BaseMesh);
 
-		// Base Shape
-		if (Node.BaseShape)
+		if (!Node.BaseShape || !Node.TargetShape)
 		{
-			FMeshGenerationResult baseResult;
-			GenerateMesh(ShapeOptions, baseResult, Node.BaseShape);
-			OpBind->Shape = baseResult.MeshOp;
+			return BaseTask;
 		}
 
-		OpApply->Mesh = OpBind;
 
-		// Target Shape
-		if (Node.TargetShape)
-		{
-			FMeshGenerationResult targetResult;
-			GenerateMesh(ShapeOptions, targetResult, Node.TargetShape);
-			OpApply->Shape = targetResult.MeshOp;
-		}
+		FMeshGenerationStaticOptions StaticShapeOptions = StaticOptions;
+		StaticShapeOptions.ActiveTags.Empty();
+		FMeshOptionsTask ShapeOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshApplyPoseOptions"),
+			[InOptions]() mutable
+			{
+				FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+				Result.bLayouts = false;
+				Result.OverrideLayouts.Empty();
+				return Result;
+			},
+			InOptions
+		);
+		FMeshTask BaseShapeTask = GenerateMesh(StaticShapeOptions, ShapeOptionsTask, Node.BaseShape);
+		FMeshTask TargetShapeTask = GenerateMesh(StaticShapeOptions, ShapeOptionsTask, Node.TargetShape);
 
-		OutResult.MeshOp = OpApply;
+		return UE::Tasks::Launch(TEXT("MutableMeshApplyPose"),
+			[BaseTask, BaseShapeTask, TargetShapeTask, &Node]() mutable
+			{
+				FMeshGenerationResult BaseResult = BaseTask.GetResult();
+				FMeshGenerationResult BaseShapeResult = BaseShapeTask.GetResult();
+				FMeshGenerationResult TargetShapeResult = TargetShapeTask.GetResult();
+
+				Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
+				Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
+
+				OpBind->bReshapeSkeleton = Node.bReshapeSkeleton;
+				OpBind->BonesToDeform = Node.BonesToDeform;
+				OpBind->bReshapePhysicsVolumes = Node.bReshapePhysicsVolumes;
+				OpBind->PhysicsToDeform = Node.PhysicsToDeform;
+				OpBind->bReshapeVertices = Node.bReshapeVertices;
+				OpBind->bRecomputeNormals = Node.bRecomputeNormals;
+				OpBind->bApplyLaplacian = Node.bApplyLaplacian;
+				OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
+
+				OpBind->RChannelUsage = Node.ColorRChannelUsage;
+				OpBind->GChannelUsage = Node.ColorGChannelUsage;
+				OpBind->BChannelUsage = Node.ColorBChannelUsage;
+				OpBind->AChannelUsage = Node.ColorAChannelUsage;
+
+				OpApply->bReshapeVertices = OpBind->bReshapeVertices;
+				OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
+				OpApply->bReshapeSkeleton = OpBind->bReshapeSkeleton;
+				OpApply->bApplyLaplacian = OpBind->bApplyLaplacian;
+				OpApply->bReshapePhysicsVolumes = OpBind->bReshapePhysicsVolumes;
+
+				// Base Mesh
+				OpBind->Mesh = BaseResult.MeshOp;
+				OpBind->Shape = BaseShapeResult.MeshOp;
+
+				OpApply->Mesh = OpBind;
+				OpApply->Shape = TargetShapeResult.MeshOp;
+
+				FMeshGenerationResult Result = BaseResult;
+				Result.MeshOp = OpApply;
+
+				return Result;
+			},
+			UE::Tasks::Prerequisites(BaseTask, BaseShapeTask, TargetShapeTask)
+		);
 	}
 
 }

@@ -426,7 +426,7 @@ namespace mu
 				if (cases[o].branch &&
 					typedCondition->op.args.IntConstant.value
 					==
-					(int)cases[o].condition)
+					cases[o].condition)
 				{
 					Branch = cases[o].branch.child();
 					break;
@@ -441,7 +441,10 @@ namespace mu
 			// If all the branches for the possible values are the same op remove the instruction
 			const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(variable.child().get());
 			check(ParamOp);
-			check(!ParamOp->Parameter.PossibleValues.IsEmpty());
+			if(ParamOp->Parameter.PossibleValues.IsEmpty())
+			{
+				return nullptr;
+			}
 
 			bool bFirstValue = true;
 			bool bAllSame = true;

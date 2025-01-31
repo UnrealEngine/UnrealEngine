@@ -296,7 +296,7 @@ void SMutableCodeViewer::ClearSelectedTreeRow() const
 
 void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel, 
 	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
-	const TArray<TSoftObjectPtr<const UObject>>& InReferencedMeshes )
+	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes )
 {
 	MutableModel = InMutableModel;
 	ReferencedTextures = InReferencedTextures;
@@ -347,7 +347,7 @@ void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::T
 
 void SMutableCodeViewer::Construct(const FArguments& InArgs, const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel,
 	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
-	const TArray<TSoftObjectPtr<const UObject>>& InReferencedMeshes )
+	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes )
 {
 	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
 	// and then getting too tall on the y axis crashing the UI drawer.
@@ -2482,7 +2482,7 @@ namespace
 
 		/** */
 		TArray<TSoftObjectPtr<const UTexture>> ReferencedTextures;
-		TArray<TSoftObjectPtr<const UObject>> ReferencedMeshes;
+		TArray<TSoftObjectPtr<const UStreamableRenderAsset>> ReferencedMeshes;
 
 	public:
 

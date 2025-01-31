@@ -1368,14 +1368,16 @@ namespace mu
         {
 			// TODO: This will probably Result in a duplicated mesh subgraph, with the original mesh but new layout block ids.
 			// See if it can be optimized and try to reuse the existing layout block ids instead of generating new ones.
-			FMeshGenerationOptions MeshOptions(Options.ComponentId);
-			MeshOptions.State = Options.State;
-			MeshOptions.ActiveTags = Options.ActiveTags;
+			FMeshGenerationStaticOptions MeshStaticOptions(Options.ComponentId, Options.LODIndex);
+			MeshStaticOptions.State = Options.State;
+			MeshStaticOptions.ActiveTags = Options.ActiveTags;
+			FMeshGenerationDynamicOptions MeshOptions;
 			MeshOptions.bLayouts = true;			// We need the layout that we will use to render
 			MeshOptions.bNormalizeUVs = true;		// We need normalized UVs for the projection
-			
-			FMeshGenerationResult MeshResult;
-			GenerateMesh( MeshOptions, MeshResult, node.m_pMesh );
+
+			FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshOptions), node.m_pMesh );
+			// This forces a wait to sync here. When images are also generated in tasks, it can be turned into a prerequisite instead.
+			FMeshGenerationResult MeshResult = MeshTask.GetResult();
 
 			// Match the block id of the block we are generating with the id that resulted in the generated mesh			
 			TSharedPtr<const FLayout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(node.m_layout) ? MeshResult.GeneratedLayouts[node.m_layout].Layout : nullptr;

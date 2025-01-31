@@ -713,10 +713,11 @@ namespace mu
 
 		case EOpType::ME_MASKCLIPUVMASK:
 		{
-			OP::MeshMaskClipUVMaskArgs args = program.GetOpArgs<OP::MeshMaskClipUVMaskArgs>(at);
-			f(args.Source);
-			f(args.MaskImage);
-			f(args.MaskLayout);
+			OP::MeshMaskClipUVMaskArgs Args = program.GetOpArgs<OP::MeshMaskClipUVMaskArgs>(at);
+			f(Args.Source);
+			f(Args.UVSource);
+			f(Args.MaskImage);
+			f(Args.MaskLayout);
 			break;
 		}
 

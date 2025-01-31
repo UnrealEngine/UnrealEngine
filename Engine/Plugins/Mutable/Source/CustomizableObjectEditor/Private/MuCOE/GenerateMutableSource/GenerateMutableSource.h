@@ -472,7 +472,8 @@ struct FMutableCompilationContext
 	TStrongObjectPtr<const UCustomizableObject> Object;
 		
 	/** Compilation options, including target platform. */
-	const FCompilationOptions& Options;
+	FCompilationOptions Options;
+
 	/** */
 	TArray<const USkeleton*> ReferencedSkeletons;
 
@@ -635,11 +636,11 @@ struct FMutableGraphGenerationContext
 
 	// Cache of runtime meshes and their IDs used in the core to identify them.
 	// These meshes will remain as external references even in optimized models.
-	TMap<TSoftObjectPtr<const UStreamableRenderAsset>, FGeneratedReferencedMesh> RuntimeReferencedMeshMap;
+	TMap<FMutableSourceMeshData, FGeneratedReferencedMesh> RuntimeReferencedMeshMap;
 
 	// Cache of runtime pass-through meshes and their IDs used in the core to identify them
 	// These meshes will become mutable images in the compiled model.
-	TMap<TSoftObjectPtr<const UStreamableRenderAsset>, FGeneratedReferencedMesh> CompileTimeMeshMap;
+	TMap<FMutableSourceMeshData, FGeneratedReferencedMesh> CompileTimeMeshMap;
 
 	// Cache of runtime pass-through images and their IDs used in the core to identify them.
 	// These textures will remain as external references even in optimized models.
@@ -1007,7 +1008,7 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings);
 
 TSharedPtr<mu::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
-TSharedPtr<mu::FMesh> GenerateMeshConstant(TSoftObjectPtr<UStreamableRenderAsset> Mesh, FMutableGraphGenerationContext&, bool bIsReference);
+TSharedPtr<mu::FMesh> GenerateMeshConstant(const FMutableSourceMeshData& Source, FMutableGraphGenerationContext&, bool bIsReference);
 
 /** Generates a mutable image descriptor from an unreal engine texture */
 mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);
@@ -1018,3 +1019,8 @@ mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);
  * return the unique id for the SurfaceMetadata in HashSurfaceMetadataSet.
  **/
 uint32 AddUniqueSurfaceMetadata(const FSkeletalMaterial* Material, const FSkelMeshSection* MeshSection, TMap<uint32, FMutableSurfaceMetadata>& InOutHashSurfaceMetadataSet);
+
+/** Convert a mesh to Mutable format.
+*/
+TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(const FMutableSourceMeshData& Source, FMutableCompilationContext& Context);
+TSharedPtr<mu::FMesh> BuildMorphedMutableMeshFromMesh(TSharedPtr<mu::FMesh> BaseSourceMesh, const USkeletalMesh* SkeletalMesh, const FString& MorphTargetName, int32 LODIndex, int32 SectionIndex);

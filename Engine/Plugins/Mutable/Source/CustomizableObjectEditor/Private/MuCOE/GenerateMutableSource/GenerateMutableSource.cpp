@@ -1638,25 +1638,30 @@ TSharedPtr<mu::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGen
 }
 
 
-TSharedPtr<mu::FMesh> GenerateMeshConstant(TSoftObjectPtr<UStreamableRenderAsset> Mesh, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
+TSharedPtr<mu::FMesh> GenerateMeshConstant(
+	const FMutableSourceMeshData& Source,
+	FMutableGraphGenerationContext& GenerationContext, 
+	bool bIsPassthrough)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMeshConstant)
 
-	if (!Mesh)
+	if (!Source.Mesh)
 	{
 		return nullptr;
 	}
 
 	bool bForceLoad = false;
 	bool bIsCompileTime = false;
-	if (!bIsReference)
+	if (!bIsPassthrough)
 	{
 		bForceLoad = true;
-		if (GenerationContext.CompilationContext.Options.OptimizationLevel == 0)
-		{
-			bIsCompileTime = false;
-		}
-		else
+		// TODO: For now, even in none, we turn them into compile-time references, since runtime meshes are not
+		// supported yet.
+		//if (GenerationContext.CompilationContext.Options.OptimizationLevel == 0)
+		//{
+		//	bIsCompileTime = false;
+		//}
+		//else
 		{
 			bIsCompileTime = true;
 		}
@@ -1669,19 +1674,19 @@ TSharedPtr<mu::FMesh> GenerateMeshConstant(TSoftObjectPtr<UStreamableRenderAsset
 	FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = nullptr;
 	int32 Num = 0;
 
-	if (bIsReference)
+	if (bIsPassthrough)
 	{
-		Entry = &GenerationContext.PassthroughMeshMap.FindOrAdd(Mesh, InvalidEntry);
+		Entry = &GenerationContext.PassthroughMeshMap.FindOrAdd(Source.Mesh, InvalidEntry);
 		Num = GenerationContext.PassthroughMeshMap.Num();
 	}
 	else if (bIsCompileTime)
 	{
-		Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Mesh, InvalidEntry);
+		Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
 		Num = GenerationContext.CompileTimeMeshMap.Num();
 	}
 	else
 	{
-		Entry = &GenerationContext.RuntimeReferencedMeshMap.FindOrAdd(Mesh, InvalidEntry);
+		Entry = &GenerationContext.RuntimeReferencedMeshMap.FindOrAdd(Source, InvalidEntry);
 		Num = GenerationContext.RuntimeReferencedMeshMap.Num();
 	}
 

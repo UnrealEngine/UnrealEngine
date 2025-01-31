@@ -37,7 +37,7 @@ public:
 
 	SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UTexture>>, ReferencedRuntimeTextures)
 	SLATE_ARGUMENT(TArray<FMutableSourceTextureData>, ReferencedCompileTextures)
-	SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UObject>>, ReferencedRuntimeMeshes)
+	SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UStreamableRenderAsset>>, ReferencedRuntimeMeshes)
 	SLATE_ARGUMENT(TArray<FMutableSourceMeshData>, ReferencedCompileMeshes)
 
 	SLATE_END_ARGS()

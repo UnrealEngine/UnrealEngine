@@ -1176,7 +1176,9 @@ public:
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeReferencedTextures;
 	
-	/** Runtime referenced meshes used by the mu::FModel. */
+	/** Runtime referenced meshes used by the mu::FModel.
+	* TODO: Move to FMutableSourceMeshData when runtime is really implemented.
+	*/
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeReferencedMeshes;
 #endif
@@ -1821,6 +1823,8 @@ public:
 		ConvertModelResourcesToUObject,
 
 		RemoveObsoletImageGradientOp,
+
+		MeshReferencesExtendedForCompilation,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

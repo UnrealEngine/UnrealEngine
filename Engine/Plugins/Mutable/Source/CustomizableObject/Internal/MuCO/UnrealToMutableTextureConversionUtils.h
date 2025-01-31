@@ -63,7 +63,7 @@ ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 struct CUSTOMIZABLEOBJECT_API FMutableSourceMeshData
 {
 	/** Assets involved in the conversion. */
-	TSoftObjectPtr<const UStreamableRenderAsset> Mesh;
+	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 	TSoftObjectPtr<const USkeletalMesh> TableReferenceSkeletalMesh;
 	FName Component = NAME_None;
@@ -83,8 +83,20 @@ struct CUSTOMIZABLEOBJECT_API FMutableSourceMeshData
 
 	/** Context for log messages. */
 	const UObject* MessageContext = nullptr;
+
+	bool operator==(const FMutableSourceMeshData&) const = default;
 };
 
+
+inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
+{
+	uint32 GuidHash = GetTypeHash(Key.Mesh);
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.LODIndex));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SectionIndex));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Component));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));
+	return GuidHash;
+}
 
 enum class EUnrealToMutableConversionError 
 {

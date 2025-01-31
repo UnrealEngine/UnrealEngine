@@ -823,6 +823,9 @@ public:
 	 * to do things like check-if-up-to-date or compile.
 	 */
 	void AddPendingLoad(UCustomizableObject*);
+
+	CUSTOMIZABLEOBJECT_API void AddGameThreadCompileTask(TFunction<void()>&& Task);
+
 #endif
 	
 	/** Mutable TaskGraph system (Mutable Thread). */
@@ -833,9 +836,12 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UEditorImageProvider> EditorImageProvider = nullptr;
 
-	/** List of objects pending to complete loading. */
+	/** List of CustomizableObjects pending to complete loading. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UCustomizableObject>> ObjectsPendingLoad;
+
+	/** */
+	TQueue< TFunction<void()>, EQueueMode::Mpsc > PendingGameThreadCompileTasks;
 
 #endif
 

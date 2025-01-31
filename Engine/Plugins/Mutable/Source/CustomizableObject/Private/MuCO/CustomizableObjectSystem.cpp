@@ -1535,6 +1535,12 @@ void UCustomizableObjectSystemPrivate::AddPendingLoad(UCustomizableObject* CO)
 }
 
 
+void UCustomizableObjectSystemPrivate::AddGameThreadCompileTask(TFunction<void()>&& Task)
+{
+	PendingGameThreadCompileTasks.Enqueue(Task);
+}
+
+
 bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 {
 	check(InObject != nullptr);
@@ -3783,6 +3789,23 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 	if (IsRunningCookCommandlet())
 	{
 		return 0;
+	}
+
+	// See if there are compile-time tasks to run
+	constexpr double MaxSecondsPerFrame = 0.4;
+	double MaxTime = FPlatformTime::Seconds() + MaxSecondsPerFrame;
+
+	TFunction<void()> Task;
+	while (GetPrivate()->PendingGameThreadCompileTasks.Dequeue(Task))
+	{
+		Task();
+
+		// Simple time limit enforcement to avoid blocking the game thread if there are many requests.
+		double CurrentTime = FPlatformTime::Seconds();
+		if (CurrentTime >= MaxTime)
+		{
+			break;
+		}
 	}
 
 	// See if any COs pending to load can be completed.
