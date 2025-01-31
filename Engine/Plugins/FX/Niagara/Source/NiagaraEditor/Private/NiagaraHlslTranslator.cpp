@@ -8873,12 +8873,35 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 
 	// Determine the important outputs
 	OutScriptUsage = GraphBridge::GetCustomHlslUsage(CustomFunctionHlsl);
-	OutName = BuildSanitizedSymbolString(CustomFunctionHlsl->Signature.Name.ToString() + CustomFunctionHlsl->NodeGuid.ToString());
+
+	FString CustomHlslSourceString = GraphBridge::GetCustomHlslString(CustomFunctionHlsl);
+
+	// because the NodeGuid isn't necessarily sufficiently unique we're going to use a hash of the NodeGuid, the source and the inputs & outputs of the node to
+	// be used as a unique identifier for the name
+	FString UniqueIdentifier;
+
+	{
+		FSHA1 HashState;
+		HashState.Update((const uint8*)&CustomFunctionHlsl->NodeGuid, sizeof(CustomFunctionHlsl->NodeGuid));
+		HashState.UpdateWithString(*CustomHlslSourceString, CustomHlslSourceString.Len());
+
+		TArray<const FPin*> Pins = GraphBridge::GetPins(CustomFunctionHlsl);
+		for (const GraphBridge::FPin* Pin : Pins)
+		{
+			FNiagaraVariable PinVariable = GraphBridge::GetPinVariable(Pin, false /*bNeedsValue*/, ENiagaraStructConversion::UserFacing);
+			const uint32 PinVariableTypeHash = GetTypeHash(PinVariable);
+			HashState.Update((const uint8*)&PinVariableTypeHash, sizeof(PinVariableTypeHash));
+		}
+
+		UniqueIdentifier = HashState.Finalize().ToString();
+	}
+
+	OutName = BuildSanitizedSymbolString(CustomFunctionHlsl->Signature.Name.ToString() + UniqueIdentifier);
 	OutSignature = CustomFunctionHlsl->Signature;
 	OutFullName = GraphBridge::GetFunctionFullName(CustomFunctionHlsl);
 	OutSignature.Name = *OutName; // Force the name to be set to include the node guid for safety...
 	bOutCustomHlsl = true;
-	OutCustomHlsl = GraphBridge::GetCustomHlslString(CustomFunctionHlsl);
+	OutCustomHlsl = CustomHlslSourceString;
 	OutCustomHlsl.ReplaceInline(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive);
 	GraphBridge::GetCustomHlslIncludePaths(CustomFunctionHlsl, OutCustomHlslIncludeFilePaths);
 
