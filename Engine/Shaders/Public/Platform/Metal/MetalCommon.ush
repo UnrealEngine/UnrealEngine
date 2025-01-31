@@ -26,6 +26,13 @@
 	#define USE_FORCE_TEXTURE_MIP 1
 #endif
 
+// Apple needs a bias because of a precision issue that can't guarantee SV_DepthLessEqual
+// This is causing base pass to partially fail depth test when depth prepass use OUTPUT_PIXEL_DEPTH_OFFSET
+#if METAL_SM5_PROFILE || METAL_SM6_PROFILE
+	#define APPLE_DEPTH_BIAS_HACK 1
+	#define APPLE_DEPTH_BIAS_VALUE 0.000001
+#endif
+
 /* Too many bugs to enable wave-intrinsics just yet, but we are getting there.
 #if COMPUTESHADER || PIXELSHADER
 #define COMPILER_SUPPORTS_WAVE_ONCE 1

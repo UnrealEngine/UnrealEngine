@@ -55,6 +55,10 @@ void Main(
 		{
 			ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, OutDepth);
 		}
+
+		#if APPLE_DEPTH_BIAS_HACK
+		OutDepth -= APPLE_DEPTH_BIAS_VALUE;
+		#endif
 	#endif
 
 
