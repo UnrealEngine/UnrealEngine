@@ -131,7 +131,7 @@ namespace IPC
 
 			// we have exclusive ownership now!
 			TCHAR* RawMemory = reinterpret_cast< TCHAR* >(Memory->GetAddress() );
-			FCString::Strcpy(RawMemory, Memory->GetSize(), *String);
+			FCString::Strncpy(RawMemory, *String, Memory->GetSize());
 
 			// relinquish
 			Mutex->Unlock();
