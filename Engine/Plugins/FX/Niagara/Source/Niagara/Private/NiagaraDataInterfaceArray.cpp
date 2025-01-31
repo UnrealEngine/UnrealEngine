@@ -172,6 +172,8 @@ FString UNiagaraDataInterfaceArray::SimCacheVisualizerRead(const UNDIArraySimCac
 
 int32 UNDIArraySimCacheData::FindOrAddData(TConstArrayView<uint8> ArrayData)
 {
+	UE::TScopeLock ScopeLock(FindOrAddGuard);
+
 	const int32 Last = BufferData.Num() - ArrayData.Num();
 	for (int32 i = 0; i <= Last; ++i)
 	{

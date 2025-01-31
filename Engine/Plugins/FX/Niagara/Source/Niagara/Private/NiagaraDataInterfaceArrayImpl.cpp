@@ -367,7 +367,7 @@ void FNDIArrayInstanceData_RenderThreadBase::SimCacheWriteFrame(FRHICommandListI
 				FrameData.DataOffset = CacheData->FindOrAddData(
 					MakeArrayView(
 						ArrayData.GetData(),
-						ArrayData.Num() * ArrayTypeSize
+						ArrayData.Num()
 					)
 				);
 			}

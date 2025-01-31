@@ -176,4 +176,7 @@ public:
 
 	// Internal use only
 	NIAGARA_API int32 FindOrAddData(TConstArrayView<uint8> ArrayData);
+
+protected:
+	UE::FMutex FindOrAddGuard;
 };
