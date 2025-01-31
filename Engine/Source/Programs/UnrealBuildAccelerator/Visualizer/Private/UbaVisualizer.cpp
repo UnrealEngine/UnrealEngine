@@ -1355,6 +1355,9 @@ namespace uba
 							if (rect.right <= progressRect.left)
 								continue;
 
+							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()))
+								continue;
+
 							rect.right = Max(int(rect.right), left + 1);
 
 							bool selected = m_processSelected && m_processSelectedLocation == processLocation;
@@ -1668,6 +1671,25 @@ namespace uba
 
 		if (m_config.showTimeline && !m_traceView.sessions.empty())
 			PaintTimeline(hdc, clientRect);
+
+		if (!m_filterString.empty())
+		{
+			StringBuffer<> str;
+			str.Append(TC("Process Filter: ")).Append(m_filterString);
+			RECT rect = { 0, 0, 0, 0 };
+
+			SetActiveFont(m_popupFont);
+			DrawTextW(hdc, str.data, str.count, &rect, DT_SINGLELINE|DT_NOCLIP|DT_CALCRECT);
+			rect.left = (progressRect.right - rect.right)/2;
+			rect.right = (progressRect.right + rect.right)/2;
+			rect.top = (progressRect.bottom - rect.bottom)/2;
+			rect.bottom = (progressRect.bottom + rect.bottom)/2;
+
+			RECT fillRect = rect;
+			InflateRect(&fillRect, 4, 2);
+			FillRect(hdc, &fillRect, m_tooltipBackgroundBrush);
+			DrawTextW(hdc, str.data, str.count, &rect, DT_SINGLELINE|DT_NOCLIP);
+		}
 
 		if (m_config.showCursorLine && m_mouseOverWindow)
 		{
@@ -2742,6 +2764,9 @@ namespace uba
 							if (rect.right <= progressRect.left)
 								continue;
 
+							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()))
+								continue;
+
 							rect.right = Max(int(rect.right), left + 1);
 							rect.top = posY;
 							rect.bottom = posY + int(float(18) * m_zoomValue);
@@ -3687,7 +3712,20 @@ namespace uba
 				++m_replay;
 			if (wParam == VK_SUBTRACT)
 				--m_replay;
+			if (wParam == VK_BACK)
+				if (!m_filterString.empty())
+				{
+					m_filterString.resize(m_filterString.size() -1);
+					Redraw(true);
+				}
 			break;
+		}
+		case WM_CHAR:
+		{
+			tchar c = static_cast<tchar>(wParam);
+			if (c > 32 && c != '\t' && c != '\n')
+				m_filterString += static_cast<tchar>(wParam);
+			Redraw(true);
 		}
 		case WM_VSCROLL:
 			{

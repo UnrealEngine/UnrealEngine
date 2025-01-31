@@ -35,6 +35,8 @@ namespace uba
 		version = 0;
 		sessions.clear();
 		workTracks.clear();
+		for (auto s : strings)
+			free((void*)s);
 		strings.clear();
 		statusMap.clear();
 		cacheWrites.clear();
@@ -766,7 +768,7 @@ namespace uba
 				hint = temp.data;
 			}
 			else
-				hint = out.strings[reader.Read7BitEncoded()].data();
+				hint = out.strings[reader.Read7BitEncoded()];
 				
 			if (out.version < 15)
 			{
@@ -896,7 +898,7 @@ namespace uba
 				hint = temp.data;
 			}
 			else
-				hint = out.strings[reader.Read7BitEncoded()].data();
+				hint = out.strings[reader.Read7BitEncoded()];
 			if (out.version < 15)
 			{
 				time = reader.Read7BitEncoded();
@@ -996,7 +998,7 @@ namespace uba
 			else
 				stringIndex = reader.Read7BitEncoded();
 				
-			record.description = out.strings[stringIndex].data();
+			record.description = out.strings[stringIndex];
 			if (out.version < 15)
 				record.start = reader.Read7BitEncoded();
 			else
@@ -1086,7 +1088,7 @@ namespace uba
 		}
 		case TraceType_String:
 		{
-			out.strings.push_back(reader.ReadString());
+			out.strings.push_back(TStrdup(reader.ReadString().data()));
 			break;
 		}
 		case TraceType_CacheBeginFetch:
@@ -1147,7 +1149,7 @@ namespace uba
 				return false;
 			WorkRecordLocation active = findIt->second;
 			TraceView::WorkRecord& record = out.workTracks[active.track].records[active.index];
-			record.entries.emplace_back(time, out.strings[stringIndex].data()); 
+			record.entries.emplace_back(time, out.strings[stringIndex]); 
 			break;
 		}
 		default:

@@ -270,6 +270,8 @@ namespace uba
 		float m_scrollAtAnchorY = 0;
 		int m_dragToScrollCounter = 0;
 
+		TString m_filterString;
+
 		Thread m_thread;
 
 		void PostNewTrace(u32 replay, bool paused);

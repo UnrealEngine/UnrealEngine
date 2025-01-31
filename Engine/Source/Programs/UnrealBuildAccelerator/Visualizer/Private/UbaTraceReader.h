@@ -142,7 +142,7 @@ namespace uba
 
 		Vector<Session> sessions;
 		Vector<WorkTrack> workTracks;
-		Vector<TString> strings;
+		Vector<tchar*> strings;
 		Map<u64, StatusUpdate> statusMap;
 		Map<u32, CacheWrite> cacheWrites;
 		u64 realStartTime = 0;
