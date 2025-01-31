@@ -3000,7 +3000,7 @@ bool FBlueprintDebugData::IsValid() const
 	return DebugNodeLineNumbers.Num() > 0;
 }
 
-UEdGraphNode* FBlueprintDebugData::FindSourceNodeFromCodeLocation(UFunction* Function, int32 CodeOffset, bool bAllowImpreciseHit) const
+UEdGraphNode* FBlueprintDebugData::FindSourceNodeFromCodeLocation(const UFunction* Function, int32 CodeOffset, bool bAllowImpreciseHit) const
 {
 	if (const FDebuggingInfoForSingleFunction* pFuncInfo = PerFunctionLineNumbers.Find(Function))
 	{

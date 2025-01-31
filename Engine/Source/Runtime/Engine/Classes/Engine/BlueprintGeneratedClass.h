@@ -241,7 +241,7 @@ public:
 	ENGINE_API bool IsValid() const;
 
 	// Finds the UEdGraphNode associated with the code location Function+CodeOffset, or nullptr if there isn't one
-	ENGINE_API UEdGraphNode* FindSourceNodeFromCodeLocation(UFunction* Function, int32 CodeOffset, bool bAllowImpreciseHit) const;
+	ENGINE_API UEdGraphNode* FindSourceNodeFromCodeLocation(const UFunction* Function, int32 CodeOffset, bool bAllowImpreciseHit) const;
 
 	// Finds the source pin associated with the code location Function+CodeOffset, or nullptr if there isn't one
 	ENGINE_API UEdGraphPin* FindSourcePinFromCodeLocation(UFunction* Function, int32 CodeOffset) const;
@@ -689,6 +689,11 @@ public:
 
 
 	FBlueprintDebugData& GetDebugData()
+	{
+		return DebugData;
+	}
+
+	const FBlueprintDebugData& GetDebugData() const
 	{
 		return DebugData;
 	}

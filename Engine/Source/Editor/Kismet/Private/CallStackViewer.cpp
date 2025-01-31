@@ -87,6 +87,7 @@ struct FCallStackRow
 {
 	FCallStackRow(
 		UObject* InContextObject,
+		const UFunction* InFunction,
 		const FName& InScopeName, 
 		const FName& InFunctionName, 
 		int32 InScriptOffset, 
@@ -95,6 +96,7 @@ struct FCallStackRow
 		const FText& InFunctionDisplayName
 	)
 		: ContextObject(InContextObject)
+		, Function(InFunction)
 		, ScopeName(InScopeName)
 		, FunctionName(InFunctionName)
 		, ScriptOffset(InScriptOffset)
@@ -104,7 +106,8 @@ struct FCallStackRow
 	{
 	}
 
-	UObject* ContextObject;
+	TWeakObjectPtr<UObject> ContextObject;
+	TWeakObjectPtr<const UFunction> Function;
 
 	FName ScopeName;
 	FName FunctionName;
@@ -497,27 +500,17 @@ void SCallStackViewer::JumpToEntry(TSharedRef< FCallStackRow > Entry)
 {
 	LastFrameNavigatedTo = Entry;
 
-	// Try to find a UClass* source:
-	UBlueprintGeneratedClass* BPGC = FindFirstObject<UBlueprintGeneratedClass>(*Entry->ScopeName.ToString(), EFindFirstObjectOptions::EnsureIfAmbiguous);
-
-	if(BPGC)
+	const UFunction* Function = Entry->Function.Get();
+	if (Function)
 	{
-		UFunction* Function = BPGC->FindFunctionByName(Entry->FunctionName);
-		if(Function)
+		UEdGraphNode* Node = FKismetDebugUtilities::FindSourceNodeForCodeLocation(Entry->ContextObject.Get(), Function, Entry->ScriptOffset, true);
+		if (Node)
 		{
-			UEdGraphNode* Node = FKismetDebugUtilities::FindSourceNodeForCodeLocation(Entry->ContextObject, Function, Entry->ScriptOffset, true);
-			if(Node)
-			{
-				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Node);
-			}
-			else
-			{
-				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Function);
-			}
+			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Node);
 		}
 		else
 		{
-			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(BPGC);
+			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Function);
 		}
 	}
 }
@@ -592,6 +585,7 @@ void CallStackViewer::UpdateDisplayedCallstack(TArrayView<const FFrame* const> S
 			Private_CallStackSource.Add(
 				MakeShared<FCallStackRow>(
 					StackNode->Object,
+					StackNode->Node,
 					StackNode->Node->GetOuter()->GetFName(),
 					StackNode->Node->GetFName(),
 					ScriptOffset,
@@ -607,6 +601,7 @@ void CallStackViewer::UpdateDisplayedCallstack(TArrayView<const FFrame* const> S
 			{
 				Private_CallStackSource.Add(
 					MakeShared<FCallStackRow>(
+						nullptr,
 						nullptr,
 						FName(),
 						FName(),

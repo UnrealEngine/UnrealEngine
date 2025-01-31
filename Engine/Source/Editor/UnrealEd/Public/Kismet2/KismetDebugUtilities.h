@@ -234,10 +234,10 @@ public:
 	static UNREALED_API const TSimpleRingBuffer<FKismetTraceSample>& GetTraceStack();
 
 	// Find the node that resulted in code at the specified location in the Object, or NULL if there was a problem (e.g., no debugging information was generated)
-	static UNREALED_API class UEdGraphNode* FindSourceNodeForCodeLocation(const UObject* Object, UFunction* Function, int32 DebugOpcodeOffset, bool bAllowImpreciseHit = false);
+	static UNREALED_API class UEdGraphNode* FindSourceNodeForCodeLocation(const UObject* Object, const UFunction* Function, int32 DebugOpcodeOffset, bool bAllowImpreciseHit = false);
 
 	// Return proper class for breakpoint
-	static UNREALED_API UClass* FindClassForNode(const UObject* Object, UFunction* Function);
+	static UNREALED_API const UClass* FindClassForNode(const UObject* Object, const UFunction* Function);
 
 	// Notify the debugger of the start of the game frame
 	static UNREALED_API void NotifyDebuggerOfStartOfGameFrame(UWorld* CurrentWorld);
