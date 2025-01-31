@@ -92,6 +92,8 @@
 	<Option Name="TestPlatformAndroid" DefaultValue="false" Description="Test Platform Android"/>
 	<Option Name="TestPlatformIOS" DefaultValue="false" Description="Test Platform IOS"/>
 	
+	<Option Name="ArchitectureWin64" DefaultValue="x64" Description="Architecture to use for Win64. x64 or arm64"/>
+	
 	<!-- If we set one of the TestPlatform* option we don't want to run on all the platforms, just the selected ones. -->
 	<Property Name="TestsAllSupportedPlatforms" Value="$(TestAllSupportedPlatforms)"/>
 	<ForEach Name="Platform" Values="$(AllTestablePlatforms)">
@@ -286,7 +288,7 @@
 						<Do If="'$(Catch2LibVariation)' == 'VS2022'">
 							<Property Name="Generator" Value="VS2022"/>
 						</Do>
-						<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=x64"/>
+						<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=$(ArchitectureWin64)"/>
 					</Do>
 					<Expand Name="Catch2BuildAppendExtraCMakeArgsPlatform" Platform="$(Platform)"/>
 					<Do If="'$(BuildPlatform)' == 'Mac'">

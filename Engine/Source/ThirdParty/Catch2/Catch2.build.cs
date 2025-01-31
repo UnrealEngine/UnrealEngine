@@ -78,7 +78,14 @@ public class Catch2 : ModuleRules
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
 				RelativeLibPath = "Win64";
-				Arch = "x64";
+				if (Target.Architecture == UnrealArch.Arm64)
+				{
+					Arch = "arm64";
+				}
+				else
+				{
+					Arch = "x64";
+				}
 				if (Target.WindowsPlatform.ToolChain == WindowsCompiler.VisualStudio2022)
 				{
 					Variation = "VS2022";
