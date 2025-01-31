@@ -63,7 +63,7 @@ namespace uba
 
 		struct WaitEntry
 		{
-			WaitEntry() : done(false) {}
+			WaitEntry() : done(true) {}
 			Event done;
 			bool Success = false;
 			u32 refCount = 0;
