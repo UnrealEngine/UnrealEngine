@@ -247,15 +247,19 @@ FShaderValueTypeHandle FShaderValueType::GetOrCreate(FShaderValueType&& InValueT
 	{
 		FReadScopeLock Lock(GloballyKnownValueTypesLock);
 	
-		FShaderValueTypeHandle* FoundHandle = GloballyKnownValueTypes.Find(Handle);
-
-		if (FoundHandle)
+		if (FShaderValueTypeHandle* FoundHandle = GloballyKnownValueTypes.Find(Handle))
 		{
 			return *FoundHandle;
 		}
 	}
 
 	FWriteScopeLock Lock(GloballyKnownValueTypesLock);
+
+	if (FShaderValueTypeHandle* FoundHandle = GloballyKnownValueTypes.Find(Handle))
+	{
+		return *FoundHandle;
+	}
+
 	Handle.ValueTypePtr = new FShaderValueType(MoveTemp(InValueType));
 	GloballyKnownValueTypes.Add(Handle);
 	return Handle;
