@@ -82,6 +82,24 @@ FToolUIAction DisabledAction()
 	return Action;
 }
 
+void ToggleSurfaceSnapping()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->SnapToSurface.bEnabled = !ViewportSettings->SnapToSurface.bEnabled;
+	}
+}
+
+bool IsSurfaceSnappingEnabled()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->SnapToSurface.bEnabled;
+	}
+
+	return false;
+}
+
 // TODO: Maybe export CreateSurfaceSnapOffsetEntry function, so that it can be used elsewhere, e.g. STransformViewportToolbar.cpp
 FToolMenuEntry CreateSurfaceSnapOffsetEntry()
 {
@@ -92,15 +110,7 @@ FToolMenuEntry CreateSurfaceSnapOffsetEntry()
 
 	FToolMenuEntry SurfaceOffset = FToolMenuEntry::InitMenuEntry(
 		"SurfaceOffset",
-		FUIAction(
-			FExecuteAction(),
-			FCanExecuteAction::CreateLambda(
-				[]()
-				{
-					return GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled;
-				}
-			)
-		),
+		FUIAction(),
 		// clang-format off
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -135,6 +145,12 @@ FToolMenuEntry CreateSurfaceSnapOffsetEntry()
 					ULevelEditorViewportSettings* Settings =
 						GetMutableDefault<ULevelEditorViewportSettings>();
 					Settings->SnapToSurface.SnapOffsetExtent = InNewValue;
+
+					// If user is editing surface snapping values, we assume they also want surface snapping turned on
+					if (!UE::UnrealEd::Private::IsSurfaceSnappingEnabled())
+					{
+						UE::UnrealEd::Private::ToggleSurfaceSnapping();
+					}
 				})
 				.Value_Lambda([]()
 				{
@@ -177,16 +193,15 @@ FToolMenuEntry CreateSurfaceSnapCheckboxMenu()
 		FToolMenuExecuteAction::CreateLambda(
 			[](const FToolMenuContext& InContext)
 			{
-				ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>();
-				Settings->SnapToSurface.bEnabled = !Settings->SnapToSurface.bEnabled;
+				ToggleSurfaceSnapping();
 			}
 		),
 		FToolMenuCanExecuteAction(),
 		FToolMenuGetActionCheckState::CreateLambda(
 			[](const FToolMenuContext& InContext)
 			{
-				return GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled ? ECheckBoxState::Checked
-																						  : ECheckBoxState::Unchecked;
+				return UE::UnrealEd::Private::IsSurfaceSnappingEnabled() ? ECheckBoxState::Checked
+																		 : ECheckBoxState::Unchecked;
 			}
 		),
 		MakeMenuDelegate
@@ -316,13 +331,7 @@ FToolMenuEntry CreateLocationSnapCheckboxMenu()
 						UnrealEd::CreateLocationGridSnapMenu(
 							ExecuteDelegate,
 							IsCheckedDelegate,
-							GridSizes,
-							TAttribute<bool>::CreateLambda(
-								[]()
-								{
-									return FLevelEditorActionCallbacks::LocationGridSnap_IsChecked();
-								}
-							)
+							GridSizes
 						),
 						FText()
 					)
@@ -388,14 +397,10 @@ FToolMenuEntry CreateRotationSnapCheckboxMenu()
 					}
 				);
 
-			const TAttribute<bool> IsEnabledDelegate =
-				TAttribute<bool>::Create(&FLevelEditorActionCallbacks::RotationGridSnap_IsChecked);
-
 			InToolMenu->AddMenuEntry(
 				RotationSnapName,
 				FToolMenuEntry::InitWidget(
-					RotationSnapName,
-					UnrealEd::CreateRotationGridSnapMenu(ExecuteDelegate, IsCheckedDelegate, IsEnabledDelegate),
+					RotationSnapName, UnrealEd::CreateRotationGridSnapMenu(ExecuteDelegate, IsCheckedDelegate),
 					FText()
 				)
 			);
@@ -474,12 +479,7 @@ FToolMenuEntry CreateScaleSnapCheckboxMenu()
 						ExecuteDelegate,
 						IsCheckedDelegate,
 						GridSizes,
-						TAttribute<bool>::CreateLambda(
-							[]()
-							{
-								return FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked();
-							}
-						),
+						TAttribute<bool>(true),
 						{},
 						true,
 						FUIAction(
@@ -637,6 +637,7 @@ void AddShowGridToggle(UToolMenu* InMenu)
 		}
 	}
 }
+
 } // namespace UE::UnrealEd::Private
 
 static FAutoConsoleVariableRef CVarToolMenusViewportToolbars(

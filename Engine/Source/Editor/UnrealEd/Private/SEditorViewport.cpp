@@ -467,7 +467,7 @@ void SEditorViewport::BindCommands()
 	CommandListRef.MapAction(
 		Commands.RotateToSurfaceNormal,
 		FExecuteAction::CreateStatic( &SEditorViewport::OnToggleRotateToSurfaceNormal ),
-		FCanExecuteAction::CreateStatic( &SEditorViewport::OnIsSurfaceSnapEnabled ),
+		FCanExecuteAction(),
 		FIsActionChecked::CreateStatic( &SEditorViewport::IsRotateToSurfaceNormalEnabled ) 
 		);
 
@@ -963,6 +963,12 @@ void SEditorViewport::OnToggleRotateToSurfaceNormal()
 {
 	auto& Settings = GetMutableDefault<ULevelEditorViewportSettings>()->SnapToSurface;
 	Settings.bSnapRotation = !Settings.bSnapRotation;
+
+	// If user is editing snapping settings, we assume they also want snapping turned on
+	if (!Settings.bEnabled)
+	{
+		Settings.bEnabled = true;
+	}
 }
 
 bool SEditorViewport::IsRotateToSurfaceNormalEnabled()
