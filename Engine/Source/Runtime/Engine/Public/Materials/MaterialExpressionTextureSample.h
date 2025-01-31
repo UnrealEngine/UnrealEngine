@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionIO.h"
+#include "MaterialTypes.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "MaterialExpressionTextureSample.generated.h"
 
@@ -79,6 +80,9 @@ class UMaterialExpressionTextureSample : public UMaterialExpressionTextureBase
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionTextureSample)
 	uint8 AutomaticViewMipBias : 1;
 
+	UPROPERTY(EditAnywhere, Category = ParameterCustomization)
+	FParameterChannelNames ChannelNames;
+
 protected:
 	// Inherited parameter expressions can hide unused input pin
 	uint8 bShowTextureInputPin : 1;
@@ -101,6 +105,12 @@ public:
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void PostLoad() override;
+
+	ENGINE_API void ApplyChannelNames();
+	FParameterChannelNames GetTextureChannelNames() const
+	{
+		return ChannelNames;
+	}
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 

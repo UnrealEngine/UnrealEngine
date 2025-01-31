@@ -2481,6 +2481,8 @@ UMaterialExpressionTextureSample::UMaterialExpressionTextureSample(const FObject
 	ConstCoordinate = 0;
 	ConstMipValue = INDEX_NONE;
 	AutomaticViewMipBias = true;
+
+	ApplyChannelNames();
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -2532,6 +2534,16 @@ void UMaterialExpressionTextureSample::PostEditChangeProperty(FPropertyChangedEv
 			GraphNode->ReconstructNode();
 		}
 	}
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, ChannelNames))
+	{
+		ApplyChannelNames();
+
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
 	
 	// Need to update expression properties before super call (which triggers recompile)
 	Super::PostEditChangeProperty( PropertyChangedEvent );	
@@ -2545,6 +2557,21 @@ void UMaterialExpressionTextureSample::PostLoad()
 	if (!bShowTextureInputPin && TextureObject.Expression)
 	{
 		TextureObject.Expression = nullptr;
+	}
+}
+
+void UMaterialExpressionTextureSample::ApplyChannelNames()
+{
+	static const FName Red("R");
+	static const FName Green("G");
+	static const FName Blue("B");
+	static const FName Alpha("A");
+	if (GetOutputType(0) != MCT_Texture)
+	{
+		Outputs[1].OutputName = !ChannelNames.R.IsEmpty() ? FName(*ChannelNames.R.ToString()) : Red;
+		Outputs[2].OutputName = !ChannelNames.G.IsEmpty() ? FName(*ChannelNames.G.ToString()) : Green;
+		Outputs[3].OutputName = !ChannelNames.B.IsEmpty() ? FName(*ChannelNames.B.ToString()) : Blue;
+		Outputs[4].OutputName = !ChannelNames.A.IsEmpty() ? FName(*ChannelNames.A.ToString()) : Alpha;
 	}
 }
 
@@ -3854,8 +3881,6 @@ UMaterialExpressionTextureSampleParameter::UMaterialExpressionTextureSampleParam
 #if WITH_EDITORONLY_DATA
 	bIsParameterExpression = true;
 	bShowTextureInputPin = false;
-
-	ApplyChannelNames();
 #endif
 }
 
@@ -3915,36 +3940,6 @@ bool UMaterialExpressionTextureSampleParameter::SetParameterValue(FName InParame
 		return true;
 	}
 	return false;
-}
-
-void UMaterialExpressionTextureSampleParameter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, ChannelNames))
-	{
-		ApplyChannelNames();
-
-		if (GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UMaterialExpressionTextureSampleParameter::ApplyChannelNames()
-{
-	static const FName Red("R");
-	static const FName Green("G");
-	static const FName Blue("B");
-	static const FName Alpha("A");
-	if (GetOutputType(0) != MCT_Texture)
-	{
-		Outputs[1].OutputName = !ChannelNames.R.IsEmpty() ? FName(*ChannelNames.R.ToString()) : Red;
-		Outputs[2].OutputName = !ChannelNames.G.IsEmpty() ? FName(*ChannelNames.G.ToString()) : Green;
-		Outputs[3].OutputName = !ChannelNames.B.IsEmpty() ? FName(*ChannelNames.B.ToString()) : Blue;
-		Outputs[4].OutputName = !ChannelNames.A.IsEmpty() ? FName(*ChannelNames.A.ToString()) : Alpha;
-	}
 }
 
 bool UMaterialExpressionTextureSampleParameter::TextureIsValid(UTexture* /*InTexture*/, FString& OutMessage)
