@@ -21,5 +21,6 @@ public class UnrealPackageTool : ModuleRules
 		PrivateDependencyModuleNames.Add("CLI11");
 		
 		bEnableExceptions = true;
+		bTreatAsEngineModule = true; // So we can use internal headers
 	}
 }
