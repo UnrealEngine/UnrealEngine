@@ -78,6 +78,7 @@ protected:
 class FPCGGenerateGrassMapsElement : public IPCGElement
 {
 public:
+	virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const override;
 	/** FLandscapeGrassWeightExporter expects to exist in scope only on the game thread. */
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const { return true; }
 

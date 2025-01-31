@@ -95,6 +95,20 @@ void FPCGGenerateGrassMapsContext::AddExtraStructReferencedObjects(FReferenceCol
 	}
 }
 
+void FPCGGenerateGrassMapsElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+{
+	FPCGCrc Crc;
+	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+
+	// todo_pcg: Technically this could be fancier and hash the set of landscape components that overlap with the generation volume.
+	if (const UPCGData* Data = InComponent->GetActorPCGData())
+	{
+		Crc.Combine(Data->GetOrComputeCrc(/*bFullDataCrc=*/false));
+	}
+
+	OutCrc = Crc;
+}
+
 FPCGContext* FPCGGenerateGrassMapsElement::CreateContext()
 {
 	return new FPCGGenerateGrassMapsContext();
