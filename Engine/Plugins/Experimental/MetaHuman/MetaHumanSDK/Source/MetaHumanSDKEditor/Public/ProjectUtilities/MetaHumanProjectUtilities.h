@@ -2,57 +2,16 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 
 namespace UE::MetaHuman
 {
-struct FQuixelAccountMetaHumanEntry
-{
-	FString Name; // Character name
-	FString Id; // Quixel ID
-	bool bIsLegacy; // Does this MetaHuman require an Upgrade before it can be used
-	FString Version; // The version of MHC used to create this character
-};
+struct FMetaHumanImportDescription;
+class IMetaHumanBulkImportHandler;
+class IMetaHumanImportAutomationHandler;
 
-struct FMetaHumanAssetImportDescription
-{
-	inline static const FString DefaultDestinationPath = TEXT("/Game/MetaHumans");
-
-	FString CharacterPath; // The file path to the source unique assets for this import operation
-	FString CommonPath; // The file path to the source common assets for this import operation
-	FString CharacterName; // The name of the MetaHuman to import (expected to match the final part of CharacterPath)
-	FString QuixelId; // The ID of the character being imported
-	bool bIsBatchImport; // If this is part of a batch import
-	FString SourcePath = DefaultDestinationPath; // The asset path that the exporter has written the assets out to
-	FString DestinationPath = DefaultDestinationPath; // The asset path to install the MetaHuman to in the project
-	TArray<FQuixelAccountMetaHumanEntry> AccountMetaHumans; // All the MetaHumans that are included in the user's account. Used to show which MetaHumans can be upgraded
-	bool bForceUpdate = false; // Ignore asset version metadata and update all assets
-	bool bWarnOnQualityChange = false; // Warn if the user is importing a MetaHuman at a different quality level to the existing MetaHuman in the scene.
-};
-
-class IMetaHumanProjectUtilitiesAutomationHandler
-{
-public:
-	virtual ~IMetaHumanProjectUtilitiesAutomationHandler()
-	{
-	};
-	virtual bool ShouldContinueWithBreakingMetaHumans(const TArray<FString>&, const TArray<FString>& UpdatedFiles) = 0;
-};
-
-class IMetaHumanBulkImportHandler
-{
-public:
-	virtual ~IMetaHumanBulkImportHandler()
-	{
-	};
-
-	// MetaHumanIds is a list of the Quixel IDs of the MetaHumans to
-	// be imported. This is an asynchronous operation. This function returns
-	// immediately and the import operation that called it will immediately terminate.
-	virtual void DoBulkImport(const TArray<FString>& MetaHumanIds) = 0;
-};
-
-enum class EMetaHumanQualityLevel : uint8
+enum class EMetaHumanQualityLevel
 {
 	Low,
 	Medium,
@@ -151,11 +110,11 @@ class FMetaHumanProjectUtilities
 {
 public:
 	// Disable UI and enable automation of user input for headless testing
-	static void METAHUMANSDKEDITOR_API EnableAutomation(IMetaHumanProjectUtilitiesAutomationHandler* Handler);
+	static void METAHUMANSDKEDITOR_API EnableAutomation(IMetaHumanImportAutomationHandler* Handler);
 	// Disable UI and enable automation of user input for headless testing
 	static void METAHUMANSDKEDITOR_API SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler);
 	// Main entry-point used by Quixel Bridge
-	static void METAHUMANSDKEDITOR_API ImportAsset(const FMetaHumanAssetImportDescription& AssetImportDescription);
+	static void METAHUMANSDKEDITOR_API ImportMetaHuman(const FMetaHumanImportDescription& AssetImportDescription);
 	// Provide the Url for the versioning service to use
 	static void METAHUMANSDKEDITOR_API OverrideVersionServiceUrl(const FString& BaseUrl);
 	// Returns a list of all MetaHumans in the project

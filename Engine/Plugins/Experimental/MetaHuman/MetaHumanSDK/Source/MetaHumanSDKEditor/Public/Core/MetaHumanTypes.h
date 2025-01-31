@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "MetaHumanProjectUtilities.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
@@ -10,7 +10,6 @@
 
 namespace UE::MetaHuman
 {
-struct FMetaHumanAssetImportDescription;
 
 struct FMetaHumanAssetVersion
 {

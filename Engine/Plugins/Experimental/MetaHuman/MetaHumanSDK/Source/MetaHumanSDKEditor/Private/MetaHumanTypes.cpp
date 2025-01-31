@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanTypes.h"
+#include "Core/MetaHumanTypes.h"
 
 #include "EditorAssetLibrary.h"
-#include "MetaHumanProjectUtilities.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Serialization/JsonSerializer.h"

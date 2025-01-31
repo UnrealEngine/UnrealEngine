@@ -55,8 +55,9 @@
 // PhysicsCore
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
-// MetaHumanProjectUtilites
-#include "MetaHumanProjectUtilities.h"
+// MetaHumanSDKEditor
+#include "Import/MetaHumanImport.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 // MetaHumanSDKRuntime
 #include "MetaHumanComponentUE.h"
@@ -913,7 +914,7 @@ namespace TestUtils
 	}
 }
 
-DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FValidateMetaHumanCommand, FString, Params, FMetaHumanAssetImportDescription, ImportDescription);
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FValidateMetaHumanCommand, FString, Params, FMetaHumanImportDescription, ImportDescription);
 bool FValidateMetaHumanCommand::Update()
 {
 	FAutomationTestFramework& TestFramework = FAutomationTestFramework::Get();
@@ -2305,7 +2306,7 @@ bool FValidateMetaHumanCommand::Update()
 
 namespace TestUtils
 {
-	void AddValidateMetaHumanLatentCommands(const FMetaHumanAssetImportDescription& InImportDescription)
+	void AddValidateMetaHumanLatentCommands(const FMetaHumanImportDescription& InImportDescription)
 	{
 		for (const FString& TestName : GenerateTestNames(InImportDescription.CharacterName))
 		{
@@ -2329,7 +2330,7 @@ void FMetaHumanProjectUtilsExporterTest::GetTests(TArray<FString>& OutBeautified
 bool FMetaHumanProjectUtilsExporterTest::RunTest(const FString& InParams)
 {
 	// All testing is done in FValidateMetaHumanCommand
-	ADD_LATENT_AUTOMATION_COMMAND(FValidateMetaHumanCommand(InParams, FMetaHumanAssetImportDescription{}));
+	ADD_LATENT_AUTOMATION_COMMAND(FValidateMetaHumanCommand(InParams, FMetaHumanImportDescription{}));
 	return true;
 }
 }

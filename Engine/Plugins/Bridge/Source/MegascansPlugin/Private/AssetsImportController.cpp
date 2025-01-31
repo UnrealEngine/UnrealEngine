@@ -4,11 +4,12 @@
 #include "AssetImporters/UAssetNormalImport.h"
 #include "AssetImporters/ProgressiveImport3D.h"
 #include "AssetImporters/ProgressiveImportSurfaces.h"
-#include "MetaHumanProjectUtilities.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Misc/Paths.h"
 
 
 #include "Dom/JsonObject.h"
+#include "Import/MetaHumanImport.h"
 
 
 TSharedPtr<FAssetsImportController> FAssetsImportController::AssetsImportController;
@@ -93,7 +94,7 @@ void FAssetsImportController::DataReceived(const FString DataFromBridge)
 			}
 
 			const FString CharacterName = AssetJsonObject->GetStringField(TEXT("folderName"));
-			FMetaHumanAssetImportDescription AssetImportDescription = {
+			FMetaHumanImportDescription AssetImportDescription = {
 				FPaths::Combine(AssetJsonObject->GetStringField(TEXT("characterPath")), CharacterName),
 				AssetJsonObject->GetStringField(TEXT("commonPath")),
 				CharacterName,
@@ -115,7 +116,7 @@ void FAssetsImportController::DataReceived(const FString DataFromBridge)
 				}
 			}
 
-			FMetaHumanProjectUtilities::ImportAsset(AssetImportDescription);
+			FMetaHumanProjectUtilities::ImportMetaHuman(AssetImportDescription);
 		}
 	}
 }

@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanImport.h"
-#include "MetaHumanImportUI.h"
-#include "MetaHumanProjectUtilities.h"
+#include "Import/MetaHumanImport.h"
+
+#include "Import/MetaHumanImportUI.h"
+#include "Core/MetaHumanTypes.h"
 #include "MetaHumanSDKSettings.h"
-#include "MetaHumanTypes.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
@@ -239,7 +240,7 @@ TSharedPtr<FMetaHumanImport> FMetaHumanImport::Get()
 	return MetaHumanImportInst;
 }
 
-void FMetaHumanImport::SetAutomationHandler(IMetaHumanProjectUtilitiesAutomationHandler* Handler)
+void FMetaHumanImport::SetAutomationHandler(IMetaHumanImportAutomationHandler* Handler)
 {
 	AutomationHandler = Handler;
 }
@@ -249,7 +250,7 @@ void FMetaHumanImport::SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler
 	BulkImportHandler = Handler;
 }
 
-void FMetaHumanImport::ImportAsset(const FMetaHumanAssetImportDescription& ImportDescription)
+void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription)
 {
 	using namespace UE::MetaHuman::Private;
 
@@ -262,7 +263,7 @@ void FMetaHumanImport::ImportAsset(const FMetaHumanAssetImportDescription& Impor
 
 	// If the ImportDescription does not target a specific location (i.e. not UEFN) then look for a project-based override
 	const FSourceMetaHuman SourceMetaHuman{ImportDescription.CharacterPath, ImportDescription.CommonPath, ImportDescription.CharacterName};
-	if (ImportDescription.DestinationPath == FMetaHumanAssetImportDescription::DefaultDestinationPath)
+	if (ImportDescription.DestinationPath == FMetaHumanImportDescription::DefaultDestinationPath)
 	{
 		// Get overrides from settings
 		const UMetaHumanSDKSettings* ProjectSettings = GetDefault<UMetaHumanSDKSettings>();

@@ -1,10 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanProjectUtilities.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "MetaHumanVersionService.h"
-#include "MetaHumanImport.h"
-#include "MetaHumanTypes.h"
+#include "Import/MetaHumanImport.h"
+#include "Core/MetaHumanTypes.h"
 #include "MetaHumanSDKSettings.h"
 
 #include "ISettingsModule.h"
@@ -64,7 +64,7 @@ FMetaHumanVersion FInstalledMetaHuman::GetVersion() const
 }
 
 // External APIs
-void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::EnableAutomation(IMetaHumanProjectUtilitiesAutomationHandler* Handler)
+void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::EnableAutomation(IMetaHumanImportAutomationHandler* Handler)
 {
 	FMetaHumanImport::Get()->SetAutomationHandler(Handler);
 }
@@ -74,9 +74,9 @@ void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::SetBulkImportHandler(IMe
 	FMetaHumanImport::Get()->SetBulkImportHandler(Handler);
 }
 
-void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::ImportAsset(const FMetaHumanAssetImportDescription& AssetImportDescription)
+void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription)
 {
-	FMetaHumanImport::Get()->ImportAsset(AssetImportDescription);
+	FMetaHumanImport::Get()->ImportMetaHuman(ImportDescription);
 }
 
 void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::OverrideVersionServiceUrl(const FString& BaseUrl)
@@ -94,7 +94,7 @@ TArray<FInstalledMetaHuman> METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::G
 	// TODO: Read this reference to "Common" from the settings or FMetaHumanAssetImportDescription so we don't have hard-coded values here
 	// TODO: Add error logs in case the conversion fails, which indicates the values set by the user are not valid paths in the project
 	FString CommonInstallPath;
-	if (FPackageName::TryConvertLongPackageNameToFilename(FMetaHumanAssetImportDescription::DefaultDestinationPath / TEXT("Common"), CommonInstallPath))
+	if (FPackageName::TryConvertLongPackageNameToFilename(FMetaHumanImportDescription::DefaultDestinationPath / TEXT("Common"), CommonInstallPath))
 	{
 		// Convert to absolute paths here to make GetInstalledMetaHumans return absolute paths for everything
 		CommonInstallPath = FPaths::ConvertRelativePathToFull(CommonInstallPath);

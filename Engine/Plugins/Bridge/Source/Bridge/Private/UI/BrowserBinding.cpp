@@ -23,7 +23,8 @@
 #include "SWebBrowser.h"
 #include "WebJSFunction.h"
 #include "Dom/JsonObject.h"
-#include "MetaHumanProjectUtilities.h"
+#include "Import/MetaHumanImport.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWindow.h"
 
