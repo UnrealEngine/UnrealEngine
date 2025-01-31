@@ -3,7 +3,7 @@
 
 #include "Delegates/Delegate.h"
 #include "UObject/NameTypes.h"
-#include "Views/SoundSubmixAssetDashboardEntry.h"
+#include "Messages/SoundSubmixMessages.h"
 
 namespace UE::Audio::Insights
 {
@@ -11,36 +11,18 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FSoundSubmixProvider();
-		virtual ~FSoundSubmixProvider();
+		virtual ~FSoundSubmixProvider() = default;
 
 		static FName GetName_Static();
 
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
-		
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetAdded, const TWeakObjectPtr<UObject> /*Asset*/);
-		inline static FOnSubmixAssetAdded OnSubmixAssetAdded;
 
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetRemoved, const TWeakObjectPtr<UObject> /*Asset*/);
-		inline static FOnSubmixAssetRemoved OnSubmixAssetRemoved;
-
-		DECLARE_MULTICAST_DELEGATE(FOnSubmixAssetListUpdated);
-		inline static FOnSubmixAssetListUpdated OnSubmixAssetListUpdated;
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixDeactivated, const TWeakObjectPtr<UObject> /*Asset*/);
+		inline static FOnSubmixDeactivated OnSubmixDeactivated;
 
 	private:
-		void OnAssetAdded(const FAssetData& InAssetData);
-		void OnAssetRemoved(const FAssetData& InAssetData);
-		void OnFilesLoaded();
-		void OnActiveAudioDeviceChanged();
-
-		void AddSubmixAsset(const FAssetData& InAssetData);
-		void RemoveSubmixAsset(const FAssetData& InAssetData);
-
-		void UpdateSubmixAssetNames();
-
 		virtual bool ProcessMessages() override;
 
-		bool bAreFilesLoaded = false;
-
-		TArray<TSharedPtr<FSoundSubmixAssetDashboardEntry>> SubmixDataViewEntries;
+		FSoundSubmixMessages TraceMessages;
 	};
 } // namespace UE::Audio::Insights
