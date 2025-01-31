@@ -102,4 +102,12 @@ class UGeneralProjectSettings
 	/*Determines the Field Of View of the virtual stereo device created when " -emulatestereo" command line arg is detected*/
 	UPROPERTY(config, EditAnywhere, Category = Settings)
 	float FOVForFakeStereoRenderingDevice;
+
+	/* Determines the how much of -emulatestereo FOV is above the horizontal plane (0-1) - usually helmets have a larger FOV down than up, so this value is less than 0.5 */
+	UPROPERTY(config, EditAnywhere, Category = Settings)
+	float TopFOVRatioForFakeStereoRenderingDevice;
+
+	/* Determines difference between left and eyes -emulatestereo FOVs. If 0, they are the same (their FOVs are symmetric), the closer to 1, the more each eye is looking towards its side. Usable values are in 0 - 0.4 range. */
+	UPROPERTY(config, EditAnywhere, Category = Settings)
+	float DifferenceBetweenEyesForFakeStereoRenderingDevice;
 };

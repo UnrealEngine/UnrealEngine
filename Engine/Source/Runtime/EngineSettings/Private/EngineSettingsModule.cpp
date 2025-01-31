@@ -75,6 +75,8 @@ UGeneralProjectSettings::UGeneralProjectSettings( const FObjectInitializer& Obje
 	, bAllowMinimize(true)
 	, EyeOffsetForFakeStereoRenderingDevice(0.0320000005f)
 	, FOVForFakeStereoRenderingDevice(90)
+	, TopFOVRatioForFakeStereoRenderingDevice(0.47f)
+	, DifferenceBetweenEyesForFakeStereoRenderingDevice(0.2f)
 { }
 
 
