@@ -15,6 +15,7 @@ using UnrealBuildBase;	// for Unreal.RootDirectory
 using UnrealBuildTool;	// for UnrealTargetPlatform
 
 using static AutomationTool.CommandUtils;
+using System.Runtime.CompilerServices;
 
 namespace AutomatedPerfTest
 {
@@ -209,6 +210,7 @@ namespace AutomatedPerfTest
 		{
 			// Check for login failure
 			UnrealLogParser Parser = new UnrealLogParser(InArtifacts.AppInstance.GetLogReader());
+			TConfigClass Config = GetCachedConfiguration();
 
 			ExitReason = "";
 			ExitCode = -1;
@@ -222,6 +224,45 @@ namespace AutomatedPerfTest
 					ExitCode = -1;
 					return UnrealProcessResult.TestFailure;
 				}
+			}
+
+			// If this is a Test Target Configuration and we have configured to ignore logging,
+			// we can check the process exit code and return from here. This is especially useful
+			// when logging is disabled in Test builds, but we still want to exit the test
+			// successfully. 
+			UnrealTargetConfiguration TargetConfig = InArtifacts.SessionRole.Configuration;
+			bool bIgnoreLoggingInTest = Config.IgnoreTestBuildLogging && TargetConfig == UnrealTargetConfiguration.Test;
+			bool bTestHasErrorLog = InLogSummary.FatalError != null || InLogSummary.HasTestExitCode;
+
+			// This is a major assumption that Gauntlet captures the process exit code on all
+			// platforms and is the only thing indicating if the test has actually passed or
+			// failed in the absence of logging. 
+			int ProcessExitCode = InArtifacts.AppInstance.ExitCode;
+			if (InReason == StopReason.Completed && bIgnoreLoggingInTest && ProcessExitCode == 0)
+			{
+				ExitCode = 0;
+				ExitReason = "Test build exited successfully without logs.";
+				return UnrealProcessResult.ExitOk;
+			}
+			else if (InReason == StopReason.Completed && bIgnoreLoggingInTest && ProcessExitCode != 0 && !bTestHasErrorLog)
+			{
+				// Process has not exited cleanly and we do not have any error log messages. 
+				// Fail the test here and provide context to user.
+				ExitCode = ProcessExitCode;
+				ExitReason = "Test build exited with error. Please enable logging in build for more information.";
+				return UnrealProcessResult.TestFailure;
+			}
+
+			// Let the user know that if their tests are failing but process exit code is 0
+			// and they have logging disabled in Test builds that they can ignore logging
+			// failures if they wish to do so. 
+			if(!InLogSummary.EngineInitialized && TargetConfig == UnrealTargetConfiguration.Test && ProcessExitCode == 0)
+			{
+				Logger.LogWarning("*** Engine Initialization log not detected in Test build with Exit Code 0. " +
+					"This test will fail. " +
+					"Try passing `-AutomatedPerfTest.IgnoreTestBuildLogging` while running this test " +
+					"or pass `-set:APTIgnoreTestBuildLogging=true` if running via BuildGraph if you " +
+					"wish to ignore log parsing checks in this test or recompile with logging enabled. ***");
 			}
 
 			return base.GetExitCodeAndReason(InReason, InLogSummary, InArtifacts, out ExitReason, out ExitCode);

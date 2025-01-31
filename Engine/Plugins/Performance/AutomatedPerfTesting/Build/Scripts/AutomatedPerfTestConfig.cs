@@ -116,6 +116,15 @@ namespace AutomatedPerfTest
 		[AutoParamWithNames(false, "AutomatedPerfTest.UsePlatformExtraDebugMemory")]
 		public bool UsePlatformExtraDebugMemory;
 		
+		/// <summary>
+		/// If true, logs will not be considered when passing or failing
+		/// a test in Test builds. Useful if logging is disabled in Test
+		/// builds and we do not want to fail the test if no logs are 
+		/// found. 
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.IgnoreTestBuildLogging")]
+		public bool IgnoreTestBuildLogging;
+
 		public string DataSourceName;
 
 		/// <summary>
