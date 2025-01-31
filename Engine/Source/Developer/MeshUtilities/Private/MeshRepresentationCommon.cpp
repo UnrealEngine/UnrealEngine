@@ -183,19 +183,36 @@ void MeshRepresentation::DeleteEmbreeScene(FEmbreeScene& EmbreeScene)
 	EmbreeScene = FEmbreeScene();
 }
 
+bool MeshRepresentation::AddMeshDataToEmbreeScene(FEmbreeScene& EmbreeScene, const FMeshDataForDerivedDataTask& MeshData, bool bIncludeTranslucentTriangles)
+{
+	if ((MeshData.SourceMeshData == nullptr || !MeshData.SourceMeshData->IsValid()) && MeshData.LODModel == nullptr)
+	{
+		UE_LOG(LogMeshUtilities, Warning, TEXT("Provided MeshData for %s doesn't contain any data."), *EmbreeScene.MeshName);
+		return false;
+	}
+
+	const FEmbreeGeometryAsset* GeometryAsset = EmbreeScene.AddGeometryAsset(MeshData.SourceMeshData, MeshData.LODModel, MeshData.SectionData, bIncludeTranslucentTriangles, false);
+
+	const FEmbreeGeometry* Geometry = EmbreeScene.AddGeometry(GeometryAsset);
+
+	return true;
+}
+
 const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
-	const FSourceMeshDataForDerivedDataTask& SourceMeshData,
+	const FSourceMeshDataForDerivedDataTask* SourceMeshData,
 	const FStaticMeshLODResources* LODModel,
-	const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
+	TConstArrayView<FSignedDistanceFieldBuildSectionData> SectionData,
 	bool bIncludeTranslucentTriangles,
 	bool bInstantiable)
 {
+	check((SourceMeshData != nullptr && SourceMeshData->IsValid()) || (LODModel != nullptr));
+
 #if USE_EMBREE
-	const uint32 NumVertices = SourceMeshData.IsValid() ? SourceMeshData.GetNumVertices() : LODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
-	const uint32 NumIndices = SourceMeshData.IsValid() ? SourceMeshData.GetNumIndices() : LODModel->IndexBuffer.GetNumIndices();
+	const uint32 NumVertices = (SourceMeshData && SourceMeshData->IsValid()) ? SourceMeshData->GetNumVertices() : LODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
+	const uint32 NumIndices = (SourceMeshData && SourceMeshData->IsValid()) ? SourceMeshData->GetNumIndices() : LODModel->IndexBuffer.GetNumIndices();
 	const int32 NumTriangles = NumIndices / 3;
 
-	const FStaticMeshSectionArray& Sections = SourceMeshData.IsValid() ? SourceMeshData.Sections : LODModel->Sections;
+	const FStaticMeshSectionArray& Sections = (SourceMeshData && SourceMeshData->IsValid()) ? SourceMeshData->Sections : LODModel->Sections;
 
 	TArray<int32> FilteredTriangles;
 	FilteredTriangles.Empty(NumTriangles);
@@ -207,15 +224,15 @@ const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
 	{
 		FVector3f V0, V1, V2;
 
-		if (SourceMeshData.IsValid())
+		if (SourceMeshData && SourceMeshData->IsValid())
 		{
-			const uint32 I0 = SourceMeshData.TriangleIndices[TriangleIndex * 3 + 0];
-			const uint32 I1 = SourceMeshData.TriangleIndices[TriangleIndex * 3 + 1];
-			const uint32 I2 = SourceMeshData.TriangleIndices[TriangleIndex * 3 + 2];
+			const uint32 I0 = SourceMeshData->TriangleIndices[TriangleIndex * 3 + 0];
+			const uint32 I1 = SourceMeshData->TriangleIndices[TriangleIndex * 3 + 1];
+			const uint32 I2 = SourceMeshData->TriangleIndices[TriangleIndex * 3 + 2];
 
-			V0 = SourceMeshData.VertexPositions[I0];
-			V1 = SourceMeshData.VertexPositions[I1];
-			V2 = SourceMeshData.VertexPositions[I2];
+			V0 = SourceMeshData->VertexPositions[I0];
+			V1 = SourceMeshData->VertexPositions[I1];
+			V2 = SourceMeshData->VertexPositions[I2];
 		}
 		else
 		{
@@ -286,15 +303,15 @@ const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
 		FVector3f V0, V1, V2;
 
 		const int32 TriangleIndex = FilteredTriangles[FilteredTriangleIndex];
-		if (SourceMeshData.IsValid())
+		if (SourceMeshData && SourceMeshData->IsValid())
 		{
-			I0 = SourceMeshData.TriangleIndices[TriangleIndex * 3 + 0];
-			I1 = SourceMeshData.TriangleIndices[TriangleIndex * 3 + 1];
-			I2 = SourceMeshData.TriangleIndices[TriangleIndex * 3 + 2];
+			I0 = SourceMeshData->TriangleIndices[TriangleIndex * 3 + 0];
+			I1 = SourceMeshData->TriangleIndices[TriangleIndex * 3 + 1];
+			I2 = SourceMeshData->TriangleIndices[TriangleIndex * 3 + 2];
 
-			V0 = SourceMeshData.VertexPositions[I0];
-			V1 = SourceMeshData.VertexPositions[I1];
-			V2 = SourceMeshData.VertexPositions[I2];
+			V0 = SourceMeshData->VertexPositions[I0];
+			V1 = SourceMeshData->VertexPositions[I1];
+			V2 = SourceMeshData->VertexPositions[I2];
 		}
 		else
 		{

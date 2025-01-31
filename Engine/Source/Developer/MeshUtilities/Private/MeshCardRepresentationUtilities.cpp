@@ -1047,11 +1047,7 @@ void BuildMeshCards(const FBox& MeshBounds, const FGenerateCardMeshContext& Cont
 
 bool FMeshUtilities::GenerateCardRepresentationData(
 	FString MeshName,
-	const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-	const FStaticMeshLODResources& LODModel,
-	class FQueuedThreadPool& ThreadPool,
-	const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-	const FBoxSphereBounds& Bounds,
+	const FMeshDataForDerivedDataTask& MeshData,
 	const FDistanceFieldVolumeData* DistanceFieldVolumeData,
 	int32 MaxLumenMeshCards,
 	bool bGenerateAsIfTwoSided,
@@ -1076,17 +1072,18 @@ bool FMeshUtilities::GenerateCardRepresentationData(
 			return false;
 		}
 
-		const FEmbreeGeometryAsset* GeometryAsset = EmbreeScene.AddGeometryAsset(SourceMeshData, &LODModel, SectionData, bIncludeTranslucentTriangles, false);
-
-		const FEmbreeGeometry* Geometry = EmbreeScene.AddGeometry(GeometryAsset);
+		if (!MeshRepresentation::AddMeshDataToEmbreeScene(EmbreeScene, MeshData, bIncludeTranslucentTriangles))
+		{
+			return false;
+		}
 
 		EmbreeScene.Commit();
 
 		FGenerateCardMeshContext Context(MeshName, EmbreeScene, OutData);
 
 		// Note: must operate on the SDF bounds when available, because SDF generation can expand the mesh's bounds
-		const FBox BuildCardsBounds = DistanceFieldVolumeData && DistanceFieldVolumeData->LocalSpaceMeshBounds.IsValid ? FBox(DistanceFieldVolumeData->LocalSpaceMeshBounds) : Bounds.GetBox();
-		BuildMeshCards(BuildCardsBounds, Context, MaxLumenMeshCards, OutData);
+		const FBox3f BuildCardsBounds = DistanceFieldVolumeData && DistanceFieldVolumeData->LocalSpaceMeshBounds.IsValid ? DistanceFieldVolumeData->LocalSpaceMeshBounds : MeshData.Bounds.GetBox();
+		BuildMeshCards(FBox(BuildCardsBounds), Context, MaxLumenMeshCards, OutData);
 
 		MeshRepresentation::DeleteEmbreeScene(EmbreeScene);
 

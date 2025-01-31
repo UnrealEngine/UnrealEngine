@@ -55,24 +55,17 @@ private:
 
 	virtual bool GenerateStaticMeshLODs(UStaticMesh* StaticMesh, const FStaticMeshLODGroup& LODGroup) override;
 
+	/** Builds a signed distance field volume for the given mesh. */
 	virtual void GenerateSignedDistanceFieldVolumeData(
 		FString MeshName,
-		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-		const FStaticMeshLODResources& LODModel,
-		class FQueuedThreadPool& ThreadPool,
-		const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-		const FBoxSphereBounds3f& Bounds,
+		const FMeshDataForDerivedDataTask& MeshData,
 		float DistanceFieldResolutionScale,
 		bool bGenerateAsIfTwoSided,
-		FDistanceFieldVolumeData& OutData) override;
+		class FDistanceFieldVolumeData& OutData) override;
 	
 	virtual bool GenerateCardRepresentationData(
 		FString MeshName,
-		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-		const FStaticMeshLODResources& LODModel,
-		class FQueuedThreadPool& ThreadPool,
-		const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-		const FBoxSphereBounds& Bounds,
+		const FMeshDataForDerivedDataTask& MeshData,
 		const FDistanceFieldVolumeData* DistanceFieldVolumeData,
 		int32 MaxLumenMeshCards,
 		bool bGenerateAsIfTwoSided,

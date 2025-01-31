@@ -52,9 +52,9 @@ class FEmbreeScene
 public:
 
 	const FEmbreeGeometryAsset* AddGeometryAsset(
-		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
+		const FSourceMeshDataForDerivedDataTask* SourceMeshData,
 		const FStaticMeshLODResources* LODModel,
-		const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
+		TConstArrayView<FSignedDistanceFieldBuildSectionData> SectionData,
 		bool bIncludeTranslucentTriangles,
 		bool bInstantiable);
 
@@ -142,5 +142,7 @@ namespace MeshRepresentation
 	void SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTwoSided, FEmbreeScene& OutEmbreeScene);
 
 	void DeleteEmbreeScene(FEmbreeScene& EmbreeScene);
+
+	bool AddMeshDataToEmbreeScene(FEmbreeScene& EmbreeScene, const FMeshDataForDerivedDataTask& MeshData, bool bIncludeTranslucentTriangles);
 
 };

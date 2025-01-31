@@ -515,14 +515,10 @@ static void BuildSignedDistanceField(
 
 void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 	FString MeshName,
-	const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-	const FStaticMeshLODResources& LODModel,
-	class FQueuedThreadPool& ThreadPool,
-	const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-	const FBoxSphereBounds3f& Bounds,
+	const FMeshDataForDerivedDataTask& MeshData,
 	float DistanceFieldResolutionScale,
 	bool bGenerateAsIfTwoSided,
-	FDistanceFieldVolumeData& OutData)
+	class FDistanceFieldVolumeData& OutData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateSignedDistanceFieldVolumeData);
 	COOK_STAT(auto Timer = DistanceFieldUtilityCookStats::UsageStats.TimeSyncWork());
@@ -542,13 +538,14 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 			return;
 		}
 
-		const FEmbreeGeometryAsset* GeometryAsset = EmbreeScene.AddGeometryAsset(SourceMeshData, &LODModel, SectionData, bIncludeTranslucentTriangles, false);
-
-		const FEmbreeGeometry* Geometry = EmbreeScene.AddGeometry(GeometryAsset);
+		if (!MeshRepresentation::AddMeshDataToEmbreeScene(EmbreeScene, MeshData, bIncludeTranslucentTriangles))
+		{
+			return;
+		}
 
 		EmbreeScene.Commit();
 
-		BuildSignedDistanceField(MeshName, EmbreeScene, Bounds, DistanceFieldResolutionScale, OutData);
+		BuildSignedDistanceField(MeshName, EmbreeScene, MeshData.Bounds, DistanceFieldResolutionScale, OutData);
 
 		MeshRepresentation::DeleteEmbreeScene(EmbreeScene);
 
@@ -576,14 +573,10 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 
 void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 	FString MeshName,
-	const FSourceMeshDataForDerivedDataTask& SourceMeshData,
-	const FStaticMeshLODResources& LODModel,
-	class FQueuedThreadPool& ThreadPool,
-	const TArray<FSignedDistanceFieldBuildSectionData>& SectionData,
-	const FBoxSphereBounds& Bounds,
+	const FMeshDataForDerivedDataTask& MeshData,
 	float DistanceFieldResolutionScale,
 	bool bGenerateAsIfTwoSided,
-	FDistanceFieldVolumeData& OutData)
+	class FDistanceFieldVolumeData& OutData)
 {
 	if (DistanceFieldResolutionScale > 0)
 	{

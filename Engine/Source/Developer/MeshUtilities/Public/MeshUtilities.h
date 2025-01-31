@@ -54,6 +54,14 @@ struct FSignedDistanceFieldBuildSectionData
 	bool bAffectDistanceFieldLighting = true;
 };
 
+struct FMeshDataForDerivedDataTask
+{
+	const FSourceMeshDataForDerivedDataTask* SourceMeshData;
+	const FStaticMeshLODResources* LODModel;
+	TConstArrayView<FSignedDistanceFieldBuildSectionData> SectionData;
+	FBoxSphereBounds3f Bounds;
+};
+
 struct FOverlappingCorners;
 
 class IMeshUtilities : public IModuleInterface
@@ -122,7 +130,15 @@ public:
 		const class FStaticMeshLODGroup& LODGroup
 		) = 0;
 
-	/** Builds a signed distance field volume for the given LODModel. */
+	/** Builds a signed distance field volume for the given mesh. */
+	virtual void GenerateSignedDistanceFieldVolumeData(
+		FString MeshName,
+		const FMeshDataForDerivedDataTask& MeshData,
+		float DistanceFieldResolutionScale,
+		bool bGenerateAsIfTwoSided,
+		class FDistanceFieldVolumeData& OutData) = 0;
+
+	UE_DEPRECATED(5.6, "Provide FMeshDataForDerivedDataTask instead.")
 	virtual void GenerateSignedDistanceFieldVolumeData(
 		FString MeshName,
 		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
@@ -132,8 +148,26 @@ public:
 		const FBoxSphereBounds3f& Bounds,
 		float DistanceFieldResolutionScale,
 		bool bGenerateAsIfTwoSided,
-		class FDistanceFieldVolumeData& OutData) = 0;
+		class FDistanceFieldVolumeData& OutData)
+	{
+		FMeshDataForDerivedDataTask MeshData;
+		MeshData.SourceMeshData = &SourceMeshData;
+		MeshData.LODModel = &LODModel;
+		MeshData.SectionData = SectionData;
+		MeshData.Bounds = Bounds;
 
+		GenerateSignedDistanceFieldVolumeData(MeshName, MeshData, DistanceFieldResolutionScale, bGenerateAsIfTwoSided, OutData);
+	}
+
+	virtual bool GenerateCardRepresentationData(
+		FString MeshName,
+		const FMeshDataForDerivedDataTask& MeshData,
+		const class FDistanceFieldVolumeData* DistanceFieldVolumeData,
+		int32 MaxLumenMeshCards,
+		bool bGenerateAsIfTwoSided,
+		class FCardRepresentationData& OutData) = 0;
+
+	UE_DEPRECATED(5.6, "Provide FMeshDataForDerivedDataTask instead.")
 	virtual bool GenerateCardRepresentationData(
 		FString MeshName,
 		const FSourceMeshDataForDerivedDataTask& SourceMeshData,
@@ -144,7 +178,16 @@ public:
 		const class FDistanceFieldVolumeData* DistanceFieldVolumeData,
 		int32 MaxLumenMeshCards,
 		bool bGenerateAsIfTwoSided,
-		class FCardRepresentationData& OutData) = 0;
+		class FCardRepresentationData& OutData)
+	{
+		FMeshDataForDerivedDataTask MeshData;
+		MeshData.SourceMeshData = &SourceMeshData;
+		MeshData.LODModel = &LODModel;
+		MeshData.SectionData = SectionData;
+		MeshData.Bounds = (FBoxSphereBounds3f)Bounds;
+
+		return GenerateCardRepresentationData(MeshName, MeshData, DistanceFieldVolumeData, MaxLumenMeshCards, bGenerateAsIfTwoSided, OutData);
+	}
 
 	/** Helper structure for skeletal mesh import options */
 	struct MeshBuildOptions
