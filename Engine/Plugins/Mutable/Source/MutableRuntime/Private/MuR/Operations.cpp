@@ -277,6 +277,7 @@ namespace mu
         {
 			OP::ScalarCurveArgs args = program.GetOpArgs<OP::ScalarCurveArgs>(at);
             f(args.time );
+        	f(args.curve);
             break;
         }
 
@@ -332,10 +333,7 @@ namespace mu
 				FMemory::Memcpy( &At, data, sizeof(OP::ADDRESS) );
 				data += sizeof(OP::ADDRESS);
 
-				if (At)
-				{
-					f(At);
-				}
+				f(At);
 			}
 
             break;
@@ -438,10 +436,7 @@ namespace mu
         {
 			OP::ImageLayerArgs args = program.GetOpArgs<OP::ImageLayerArgs>(at);
             f(args.base );
-            if ( args.mask )
-            {
-                f(args.mask );
-            }
+        	f(args.mask );
             f(args.blended );
             break;
         }
@@ -450,10 +445,7 @@ namespace mu
         {
 			OP::ImageLayerColourArgs args = program.GetOpArgs<OP::ImageLayerColourArgs>(at);
             f(args.base );
-            if ( args.mask )
-            {
-                f(args.mask );
-            }
+        	f(args.mask );
             f(args.colour );
             break;
         }
@@ -463,10 +455,7 @@ namespace mu
 			OP::ImageMultiLayerArgs args = program.GetOpArgs<OP::ImageMultiLayerArgs>(at);
             f(args.rangeSize );
             f(args.base );
-            if ( args.mask )
-            {
-                f(args.mask );
-            }
+            f(args.mask );
             f(args.blended );
             break;
         }

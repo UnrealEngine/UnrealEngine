@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MuR/ModelPrivate.h"
-#include "MuT/ErrorLog.h"
 #include "MuT/TypeInfo.h"
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"
@@ -250,8 +249,8 @@ private:
 	 */
 	const TArray<FSlateColor> ColorPerComputationalCost
 	{
-		FSlateColor(FLinearColor(1,1,1,1)),		// Standard cost color
-		FSlateColor(FLinearColor(1,0.4,0.2,1)),	// Expensive cost color
+		FSlateColor(FLinearColor(1,1,1,1)),			// Standard cost color
+		FSlateColor(FLinearColor(1,0.4,0.2,1)),		// Expensive cost color
 		FSlateColor(FLinearColor(1,0.1,0.1,1))		// Very Expensive cost color
 	};
 	
@@ -487,7 +486,8 @@ private:
 				uint32 ChildIndex = 0;
 				mu::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( mu::OP::ADDRESS ChildAddress)
 				{
-					// If the parent does have a child then process it 
+					// If the parent does have a child then process it
+					// Ignoring child address 0 since those can not have children
 					if (ChildAddress) 
 					{
 						FItemCacheKey Key;
