@@ -27,6 +27,8 @@ struct FTestDynamicColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
+	struct EditorDataStorage_DynamicColumnTemplate{};
+
 	// Note: Not trivial type to check that non-default move/copying works
 	// Should work regardless of UPROPERTY
 	TArray<int32> IntArray;
@@ -36,4 +38,6 @@ USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FTestDynamicTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
+	
+	struct EditorDataStorage_DynamicColumnTemplate{};
 };
