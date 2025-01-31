@@ -454,11 +454,6 @@ namespace StructSerializerTest
 				FStructSerializer::SerializeElement(&TestStruct, Property, INDEX_NONE, SerializerBackend, Policies);
 
 				FStructSerializerTestStruct TestStruct2(NoInit);
-				TestStruct2.Arrays.Int32Array.SetNumUninitialized(TestStruct.Arrays.Int32Array.Num());
-				TestStruct2.Arrays.ByteArray.SetNumUninitialized(TestStruct.Arrays.ByteArray.Num());
-				TestStruct2.Arrays.VectorArray.SetNumUninitialized(TestStruct.Arrays.VectorArray.Num());
-				TestStruct2.Arrays.StructArray.SetNumZeroed(TestStruct.Arrays.StructArray.Num()); 
-
 				CHECK_MESSAGE(TEXT("Deserialization must succeed"), FStructDeserializer::DeserializeElement(&TestStruct2, *FStructSerializerTestStruct::StaticStruct(), INDEX_NONE, DeserializerBackend, DeserializerPolicies));
 
 				ValidateArrays(TestStruct.Arrays, TestStruct2.Arrays);
@@ -479,6 +474,8 @@ namespace StructSerializerTest
 				FStructSerializer::SerializeElement(&TestStruct, Property, INDEX_NONE, SerializerBackend, Policies);
 
 				FStructSerializerTestStruct TestStruct2(NoInit);
+
+				// Target Maps start off with keys copied as the map serialization policy is array and only deals with values. Leaves keys empty.
 				CopyKeys(TestStruct2.Maps.IntToStr, TestStruct.Maps.IntToStr);
 				CopyKeys(TestStruct2.Maps.StrToStr, TestStruct.Maps.StrToStr);
 				CopyKeys(TestStruct2.Maps.StrToStruct, TestStruct.Maps.StrToStruct);
@@ -504,12 +501,6 @@ namespace StructSerializerTest
 				FStructSerializer::SerializeElement(&TestStruct, Property, INDEX_NONE, SerializerBackend, Policies);
 
 				FStructSerializerTestStruct TestStruct2(NoInit);
-				TestStruct2.Sets.IntSet = { -1, -2, -3, -4, -5 };
-				TestStruct2.Sets.IntSet.Remove(-1);
-				TestStruct2.Sets.IntSet.Remove(-2);
-				TestStruct2.Sets.NameSet = { TEXT("Pre1"), TEXT("Pre2") , TEXT("Pre3") };
-				TestStruct2.Sets.StrSet = { TEXT("Pre4"), TEXT("Pre5") , TEXT("Pre6"), TEXT("Pre7") };
-				TestStruct2.Sets.StructSet = { FStructSerializerBuiltinTestStruct(NoInit) };
 				CHECK_MESSAGE(TEXT("Deserialization must succeed"), FStructDeserializer::DeserializeElement(&TestStruct2, *FStructSerializerTestStruct::StaticStruct(), INDEX_NONE, DeserializerBackend, DeserializerPolicies));
 
 				ValidateSets(TestStruct.Sets, TestStruct2.Sets);
