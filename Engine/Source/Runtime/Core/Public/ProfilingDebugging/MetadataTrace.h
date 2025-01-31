@@ -98,7 +98,7 @@ private:
 #define UE_TRACE_METADATA_EVENT_BEGIN(ScopeName, ...)
 #define UE_TRACE_METADATA_EVENT_FIELD(Type, Name)
 #define UE_TRACE_METADATA_EVENT_END()
-#define UE_TRACE_METADATA_SCOPE(ScopeName)
+#define UE_TRACE_METADATA_SCOPE(ScopeName, ChannelExpr)
 
 #define UE_TRACE_METADATA_CLEAR_SCOPE()
 #define UE_TRACE_METADATA_SAVE_STACK() 0
