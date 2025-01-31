@@ -111,17 +111,28 @@ void UPhysicsMovementUtils::FloorSweep_Internal(
 	}
 }
 
-const Chaos::FPBDRigidParticleHandle* UPhysicsMovementUtils::GetRigidParticleHandleFromHitResult(const FHitResult& HitResult)
+Chaos::FPBDRigidParticleHandle* UPhysicsMovementUtils::GetRigidParticleHandleFromHitResult(const FHitResult& HitResult)
 {
 	if (IPhysicsComponent* PhysicsComp = Cast<IPhysicsComponent>(HitResult.Component))
 	{
 		if (Chaos::FPhysicsObjectHandle PhysicsObject = PhysicsComp->GetPhysicsObjectById(HitResult.Item))
 		{
 			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			if (const Chaos::FGeometryParticleHandle* Particle = Interface.GetParticle(PhysicsObject))
-			{
-				return Particle->CastToRigidParticle();
-			}
+			return Interface.GetRigidParticle(PhysicsObject);
+		}
+	}
+
+	return nullptr;
+}
+
+Chaos::FPBDRigidParticleHandle* UPhysicsMovementUtils::GetRigidParticleHandleFromComponent(UPrimitiveComponent* PrimComp)
+{
+	if (IPhysicsComponent* PhysComp = Cast<IPhysicsComponent>(PrimComp))
+	{
+		if (Chaos::FPhysicsObject* PhysicsObject = PhysComp->GetPhysicsObjectByName(NAME_None))
+		{
+			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			return Interface.GetRigidParticle(PhysicsObject);
 		}
 	}
 

@@ -7,6 +7,8 @@
 #include "DefaultMovementSet/InstantMovementEffects/BasicInstantMovementEffects.h"
 #include "MoverComponent.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "PhysicsMover/InstantMovementEffects/ApplyVelocityPhysicsMovementEffect.h"
+#include "PhysicsMover/PhysicsMovementUtils.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -14,18 +16,6 @@
 
 namespace Private
 {
-	static Chaos::FPBDRigidParticleHandle* GetParticleHandleFromComponent(UPrimitiveComponent* PrimComp)
-	{
-		if (IPhysicsComponent* PhysComp = Cast<IPhysicsComponent>(PrimComp))
-		{
-			Chaos::FPhysicsObject* PhysicsObject = PhysComp->GetPhysicsObjectByName(NAME_None);
-			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			return Interface.GetRigidParticle(PhysicsObject);
-		}
-
-		return nullptr;
-	}
-
 	static void ApplyImpulse(Chaos::FPBDRigidParticleHandle* Particle, const Chaos::FVec3& Impulse, const Chaos::FVec3& Location)
 	{
 		const Chaos::FVec3 Offset = Location - Particle->GetX();
@@ -37,6 +27,7 @@ namespace Private
 UPhysicsJumpCheck::UPhysicsJumpCheck(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	bFirstSubStepOnly = true;
 	TransitionToMode = DefaultModeNames::Falling;
 }
 
@@ -58,21 +49,22 @@ FTransitionEvalResult UPhysicsJumpCheck::Evaluate_Implementation(const FSimulati
 
 void UPhysicsJumpCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
-	TSharedPtr<FJumpImpulseEffect> JumpMove = MakeShared<FJumpImpulseEffect>();
+	TSharedPtr<FApplyVelocityPhysicsEffect> JumpMove = MakeShared<FApplyVelocityPhysicsEffect>();
 
 	if (UMoverComponent* MoverComp = Params.MovingComps.MoverComponent.Get())
 	{
-		JumpMove->UpwardsSpeed = JumpUpwardsSpeed;
+		JumpMove->VelocityToApply = FVector(JumpUpwardsSpeed * MoverComp->GetUpDirection());
+		JumpMove->bAdditiveVelocity = true;
 		Params.MovingComps.MoverComponent->QueueInstantMovementEffect(JumpMove);
 
 		if (FractionalGroundReactionImpulse > 0.0f)
 		{
-			Chaos::FPBDRigidParticleHandle* CharacterParticle = Private::GetParticleHandleFromComponent(Params.MovingComps.UpdatedPrimitive.Get());
+			Chaos::FPBDRigidParticleHandle* CharacterParticle = UPhysicsMovementUtils::GetRigidParticleHandleFromComponent(Params.MovingComps.UpdatedPrimitive.Get());
 			Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
 			FHitResult HitResult;
 			if (MoverComp->TryGetFloorCheckHitResult(HitResult))
 			{
-				GroundParticle = Private::GetParticleHandleFromComponent(HitResult.GetComponent());
+				GroundParticle = UPhysicsMovementUtils::GetRigidParticleHandleFromHitResult(HitResult);
 			}
 
 			if (CharacterParticle && GroundParticle)

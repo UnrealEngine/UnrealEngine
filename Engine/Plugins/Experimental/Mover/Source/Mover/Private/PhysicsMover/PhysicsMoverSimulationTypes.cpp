@@ -138,3 +138,31 @@ void FMoverAIInputs::Interpolate(const FMoverDataStructBase& From, const FMoverD
 void FMoverAIInputs::Merge(const FMoverDataStructBase& From)
 {
 }
+
+//////////////////////////////////////////////////////////////////////////
+// FMoverLaunchInputs
+
+FMoverDataStructBase* FMoverLaunchInputs::Clone() const
+{
+	FMoverLaunchInputs* CopyPtr = new FMoverLaunchInputs(*this);
+	return CopyPtr;
+}
+
+bool FMoverLaunchInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	Super::NetSerialize(Ar, Map, bOutSuccess);
+
+	Ar << LaunchVelocity;
+	Ar << Mode;
+
+	bOutSuccess = true;
+	return true;
+}
+
+void FMoverLaunchInputs::ToString(FAnsiStringBuilderBase& Out) const
+{
+	Super::ToString(Out);
+
+	Out.Appendf("LaunchVelocity: X=%.2f Y=%.2f Z=%.2f\n", LaunchVelocity.X, LaunchVelocity.Y, LaunchVelocity.Z);
+	Out.Appendf("Mode: %u\n", Mode);
+}

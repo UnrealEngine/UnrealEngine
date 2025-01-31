@@ -193,3 +193,53 @@ struct TStructOpsTypeTraits< FMoverAIInputs > : public TStructOpsTypeTraitsBase2
 		WithCopy = true
 	};
 };
+
+UENUM(BlueprintType)
+enum class EMoverLaunchVelocityMode : uint8
+{
+	Additive,
+	Override
+};
+
+USTRUCT(BlueprintType)
+struct MOVER_API FMoverLaunchInputs : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+public:
+	// Launch velocity in cm/s
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	FVector LaunchVelocity;
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	EMoverLaunchVelocityMode Mode;
+
+	FMoverLaunchInputs()
+		: LaunchVelocity(FVector::ZeroVector)
+		, Mode(EMoverLaunchVelocityMode::Additive)
+	{
+	}
+
+	virtual ~FMoverLaunchInputs() {}
+
+	// @return newly allocated copy of this FMovementSettingsInputs. Must be overridden by child classes
+	virtual FMoverDataStructBase* Clone() const override;
+
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
+};
+
+template<>
+struct TStructOpsTypeTraits< FMoverLaunchInputs > : public TStructOpsTypeTraitsBase2< FMoverLaunchInputs >
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithCopy = true
+	};
+};
