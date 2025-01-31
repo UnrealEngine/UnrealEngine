@@ -38,7 +38,7 @@ namespace UE::Audio::Insights
 
 				Entry->Timestamp = Msg.Timestamp;
 
-				*ToReturn = Entry;
+				ToReturn = &Entry;
 			});
 
 			return ToReturn;
