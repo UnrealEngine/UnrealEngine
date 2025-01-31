@@ -239,6 +239,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			.IsEnabled(true)
 		];
 
+		TWeakPtr<FRigModuleInstanceDetails> WeakThisPtr = SharedThis(this);
+
 		GeneralCategory.AddCustomRow(FText::FromString(TEXT("Variant Tags")))
 		.NameContent()
 		[
@@ -253,39 +255,43 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			.Orientation(EOrientation::Orient_Horizontal)
 			.CanAddTags(false)
 			.EnableContextMenu(false)
-			.OnGetTags_Lambda([this]() -> TArray<FRigVMTag>
+			.OnGetTags_Lambda([WeakThisPtr]() -> TArray<FRigVMTag>
 			{
 				TArray<FRigVMTag> Tags;
-				for (int32 InfoIndex=0; InfoIndex<PerModuleInfos.Num(); ++InfoIndex)
+				if (TSharedPtr<FRigModuleInstanceDetails> StrongThis = WeakThisPtr.Pin())
 				{
-					const FPerModuleInfo& ModuleInfo = PerModuleInfos[InfoIndex]; 
-					if(ModuleInfo.Module.IsValid())
+					const TArray<FPerModuleInfo>& PerModuleInfos = StrongThis->PerModuleInfos;
+					for (int32 InfoIndex=0; InfoIndex<PerModuleInfos.Num(); ++InfoIndex)
 					{
-						if (const FRigModuleInstance* Module = ModuleInfo.GetModule())
+						const FPerModuleInfo& ModuleInfo = PerModuleInfos[InfoIndex]; 
+						if(ModuleInfo.Module.IsValid())
 						{
-							if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(Module->GetRig()->GetClass()->ClassGeneratedBy))
+							if (const FRigModuleInstance* Module = ModuleInfo.GetModule())
 							{
-								if (InfoIndex == 0)
+								if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(Module->GetRig()->GetClass()->ClassGeneratedBy))
 								{
-									Tags = ModuleBlueprint->GetAssetVariant().Tags;
-								}
-								else
-								{
-									const TArray<FRigVMTag>& OtherTags = ModuleBlueprint->GetAssetVariant().Tags;
-									bool bSameArray = Tags.Num() == OtherTags.Num();
-									if (bSameArray)
+									if (InfoIndex == 0)
 									{
-										for (const FRigVMTag& OtherTag : OtherTags)
-										{
-											if (!Tags.ContainsByPredicate([OtherTag](const FRigVMTag& Tag) { return OtherTag.Name == Tag.Name; }))
-											{
-												return {};
-											}
-										}
+										Tags = ModuleBlueprint->GetAssetVariant().Tags;
 									}
 									else
 									{
-										return {};
+										const TArray<FRigVMTag>& OtherTags = ModuleBlueprint->GetAssetVariant().Tags;
+										bool bSameArray = Tags.Num() == OtherTags.Num();
+										if (bSameArray)
+										{
+											for (const FRigVMTag& OtherTag : OtherTags)
+											{
+												if (!Tags.ContainsByPredicate([OtherTag](const FRigVMTag& Tag) { return OtherTag.Name == Tag.Name; }))
+												{
+													return {};
+												}
+											}
+										}
+										else
+										{
+											return {};
+										}
 									}
 								}
 							}
