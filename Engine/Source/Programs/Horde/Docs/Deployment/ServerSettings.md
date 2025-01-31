@@ -40,7 +40,7 @@ Name | Description
 `oidcClaimHordePerforceUserMapping` | `string[]`<br>List of fields in /userinfo endpoint to try map to the Horde Perforce user claim (see HordeClaimTypes.PerforceUser)
 `oidcApiRequestedScopes` | `string[]`<br>API scopes to request when acquiring OIDC access tokens
 `oidcAddDefaultScopesAndMappings` | `boolean`<br>Add common scopes and mappings to above OIDC config fields Provided as a workaround since .NET config will only *merge* array entries when combining multiple config sources. Due to this unwanted behavior, having hard-coded defaults makes such fields unchangeable. See https://github.com/dotnet/runtime/issues/36569
-`serverUrl` | `string`<br>Base URL this Horde server is accessible from For example https://horde.mystudio.com If not set, a default is used based on current hostname. In more advanced setups where a reverse proxy is present in front of Horde, this must manually be set.
+`serverUrl` | `string`<br>Base URL this Horde server is accessible from For example https://horde.mystudio.com. If not set, a default is used based on current hostname. It's important this URL matches where users and agents access the server as it's used for signing auth tokens etc. Must be configured manually when running behind a reverse proxy or load balancer
 `jwtIssuer` | `string`<br>Name of the issuer in bearer tokens from the server
 `jwtExpiryTimeHours` | `integer`<br>Length of time before JWT tokens expire, in hours
 `adminClaimType` | `string`<br>The claim type for administrators
