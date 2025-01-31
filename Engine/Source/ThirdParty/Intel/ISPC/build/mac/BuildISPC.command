@@ -10,7 +10,11 @@
 
 set -e
 
-ISPC_VERSION=1.24.0
+ISPC_VERSION=${1:-1.24.0}
+
+SCRIPT_DIR=$(cd "$(dirname "$BASH_SOURCE")" ; pwd)
+
+pushd ${SCRIPT_DIR}/../..
 
 BUILD_UNIVERSAL=true
 
@@ -21,6 +25,8 @@ UE_MODULE_LOCATION=`pwd`
 ISPC_INSTALL_LOCATION="$UE_MODULE_LOCATION/ispc/"
 ISPC_BUILD_LOCATION="$ISPC_INSTALL_LOCATION/build/"
 LLVM_INSTALL_LOCATION="$UE_MODULE_LOCATION/llvm/"
+
+CORES=$(getconf _NPROCESSORS_ONLN)
 
 export PATH=$PATH:"$LLVM_INSTALL_LOCATION/bin":"$ISPC_INSTALL_LOCATION/bin"
 
@@ -77,10 +83,12 @@ echo Configuring build for ISPC version $ISPC_VERSION...
 cmake -G "Xcode" $ISPC_SOURCE_LOCATION "${CMAKE_ARGS[@]}"
 
 echo Building ISPC for Release...
-cmake --build . --config Release --parallel 8
+cmake --build . --config Release --parallel ${CORES}
 
 echo Installing ISPC for Release...
 cmake --install . --config Release
+
+popd
 
 echo Copying ISPC into the bin directory...
 p4 edit "$UE_MODULE_LOCATION/bin/Mac/ispc"

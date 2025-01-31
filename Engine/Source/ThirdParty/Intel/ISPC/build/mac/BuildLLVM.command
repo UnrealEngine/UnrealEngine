@@ -2,7 +2,11 @@
 
 set -e
 
-LLVM_VERSION=18.1.6
+LLVM_VERSION=${1:-18.1.6}
+
+SCRIPT_DIR=$(cd "$(dirname "$BASH_SOURCE")" ; pwd)
+
+pushd ${SCRIPT_DIR}/../..
 
 BUILD_UNIVERSAL=true
 
@@ -13,6 +17,8 @@ UE_MODULE_LOCATION=`pwd`
 LLVM_SOURCE_LOCATION="$UE_MODULE_LOCATION/llvm-$LLVM_VERSION/llvm/"
 LLVM_BUILD_LOCATION="$LLVM_SOURCE_LOCATION/build/"
 LLVM_INSTALL_LOCATION="$UE_MODULE_LOCATION/llvm/"
+
+CORES=$(getconf _NPROCESSORS_ONLN)
 
 rm -rf $LLVM_SOURCE_LOCATION
 rm -rf $LLVM_BUILD_LOCATION
@@ -50,10 +56,12 @@ echo Configuring build for llvm version $LLVM_VERSION...
 cmake -G "Xcode" $LLVM_SOURCE_LOCATION "${CMAKE_ARGS[@]}"
 
 echo Building llvm for Release...
-cmake --build . --config Release --parallel 8
+cmake --build . --config Release --parallel ${CORES}
 
 echo Installing llvm for Release...
 cmake --install . --config Release
+
+popd
 
 popd
 
