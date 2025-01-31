@@ -69,6 +69,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	virtual bool CanRename() const override { return true; }
+	virtual FText GetDisplayName() const override;
 #endif
 
 	// IMovieSceneBlenderSystemSupport

@@ -38,6 +38,13 @@ UMovieSceneSection* UMovieScene3DTransformTrack::CreateNewSection()
 	return NewObject<UMovieScene3DTransformSection>(this, NAME_None, RF_Transactional);
 }
 
+#if WITH_EDITORONLY_DATA
+FText UMovieScene3DTransformTrack::GetDisplayName() const
+{
+	return NSLOCTEXT("MovieScene3DTransformTrack", "DefaultLabel", "Transform");
+}
+#endif
+
 TSubclassOf<UMovieSceneBlenderSystem> UMovieScene3DTransformTrack::GetBlenderSystem() const
 {
 	if (BlenderSystemClass == nullptr)
