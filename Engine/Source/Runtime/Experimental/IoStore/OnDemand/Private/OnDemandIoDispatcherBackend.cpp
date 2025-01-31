@@ -1569,15 +1569,6 @@ void FOnDemandIoBackend::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAn
 
 	if (DefaultHostGroup.PrimaryHostIndex() != INDEX_NONE)
 	{
-		FString CdnUrl = FString(DefaultHostGroup.PrimaryHost());
-
-		if (!CdnUrl.RemoveFromStart(TEXT("http://")))
-		{
-			CdnUrl.RemoveFromStart(TEXT("https://"));
-		}
-
-		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IasCdnUrl"), MoveTemp(CdnUrl));
-
 		Stats.ReportEndPointAnalytics(OutAnalyticsArray);
 	}
 }
