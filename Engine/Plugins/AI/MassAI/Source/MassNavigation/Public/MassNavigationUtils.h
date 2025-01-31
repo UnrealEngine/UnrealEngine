@@ -96,7 +96,7 @@ namespace UE::MassNavigation
 	// Returns left direction from forward and up directions.
 	inline FVector GetLeftDirection(const FVector Forward, const FVector Up)
 	{
-		return FVector::CrossProduct(Forward, Up);
+		return FVector::CrossProduct(Forward, Up).GetSafeNormal();
 	}
 
 	// Computes miter normal in XY plane from two neighbour edge normals.
