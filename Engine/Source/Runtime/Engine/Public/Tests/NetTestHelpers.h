@@ -170,6 +170,7 @@ struct FTestWorlds
 	ENGINE_API ~FTestWorlds();
 
 	ENGINE_API void SetTickInSeconds(float TickInSeconds);
+	float GetTickDeltaSeconds() const { return TickDeltaSeconds; }
 	
 	/** Create a client and fully connect it to the server before returning */
 	ENGINE_API bool CreateAndConnectClient();
@@ -201,12 +202,19 @@ struct FTestWorlds
 	ENGINE_API APlayerController* GetServerPlayerControllerOfClient(uint32 ClientIndex);
 
 	/**
-	 * Find the remote instance of a replicated object.
+	 * Find the remote instance of a replicated object and ensures if it can't find it
 	 * @param ServerObject The server object that you want the remote version of.
 	 * @param ClientIndex The client you want a remote instance of
 	 * @return Return the remote (client) instance of the same object if it exists.
 	 */
 	ENGINE_API UObject* FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const;
+
+	/**
+	 * Returns if the the remote instance of a replicated object exists on the client or not.
+	 * @param ServerObject The server object you want to see if it is replicated
+	 * @param ClientIndex The client you want to test on
+	 */
+	ENGINE_API bool DoesReplicatedObjectExistOnClient(UObject* ServerObject, uint32 ClientIndex) const;
 
 public:
 

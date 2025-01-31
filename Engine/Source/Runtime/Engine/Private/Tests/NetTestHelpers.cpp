@@ -487,9 +487,9 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 	const FTestWorldInstance::FContext ServerContext = Server.GetTestContext();
 	const FTestWorldInstance::FContext ClientContext = Clients[ClientIndex].GetTestContext();
 
-#if UE_WITH_IRIS
 	if (ServerContext.NetDriver->IsUsingIrisReplication())
 	{
+#if UE_WITH_IRIS
 		const FNetRefHandle NetHandle = ServerContext.IrisRepBridge->GetReplicatedRefHandle(ServerObject);
 
 		if (!NetHandle.IsValid())
@@ -499,19 +499,28 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 		}
 
 		return ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle);
+
+#else
+		return nullptr;
+#endif
 	}
 	else
-#endif // UE_WITH_IRIS
 	{
 		const FNetworkGUID NetGUID = ServerContext.NetDriver->GetNetGuidCache()->GetNetGUID(ServerObject);
 
 		if (!NetGUID.IsValid())
 		{
 			ensureMsgf(false, TEXT("FTestWorlds::FindReplicatedObjectOnClient ServerObject: %s is not replicated."), *GetFullNameSafe(ServerObject));
+			return nullptr;
 		}
 
 		return ClientContext.NetDriver->GetNetGuidCache()->GetObjectFromNetGUID(NetGUID, false);
 	}
+}
+
+bool FTestWorlds::DoesReplicatedObjectExistOnClient(UObject* ServerObject, uint32 ClientIndex) const
+{
+	return IsValid(FindReplicatedObjectOnClient(ServerObject, ClientIndex));
 }
 
 //------------------------------------------------------------------------
