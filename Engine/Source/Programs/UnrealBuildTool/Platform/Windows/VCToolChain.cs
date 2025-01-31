@@ -1924,7 +1924,7 @@ namespace UnrealBuildTool
 					// Experimental: support for JSON output of timing data
 					if (Target.WindowsPlatform.Compiler.IsClang() && (Target.bPrintToolChainTimingInfo || Target.WindowsPlatform.bClangTimeTrace))
 					{
-						CompileAction.Arguments.Add("-Xclang -ftime-trace");
+						CompileAction.Arguments.Add("-ftime-trace");
 						CompileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(ObjectFile.Location.ChangeExtension(".json")));
 					}
 				}
