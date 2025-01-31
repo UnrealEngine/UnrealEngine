@@ -11,9 +11,9 @@
 #include "Features/IModularFeatures.h"
 #include "Templates/UniquePtr.h"
 
-void SuperLuminalStartScopedEventWide(const wchar_t* Text, uint32_t Color) {}
-void SuperLuminalStartScopedEvent(const char* Text, uint32_t Color) {}
-void SuperLuminalEndScopedEvent() {}
+void SuperLuminalStartScopedEventWide(const wchar_t* Text, uint32_t Color);
+void SuperLuminalStartScopedEvent(const char* Text, uint32_t Color);
+void SuperLuminalEndScopedEvent();
 
 // Use a custom color pack function here because our colors are full intensity
 //  and are painful/difficult to read behind text in the app's flame graph
