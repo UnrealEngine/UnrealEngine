@@ -2669,6 +2669,15 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 						switch(ControlElement->Settings.ControlType)
 						{
 							case ERigControlType::Rotator:
+							{
+								const FVector EulerAngle(InTransform.Rotator().Roll, InTransform.Rotator().Pitch, InTransform.Rotator().Yaw);
+								HierarchyToUpdate->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle, bInitial);
+
+								const ERigControlValueType ValueType = bInitial ? ERigControlValueType::Initial : ERigControlValueType::Current;
+								const FRotator Rotator(Hierarchy->GetControlQuaternion(ControlElement, EulerAngle));
+								HierarchyToUpdate->SetControlValue(ControlElement, FRigControlValue::Make<FRotator>(Rotator), ValueType, bSetupUndoRedo);
+								break;
+							}
 							case ERigControlType::EulerTransform:
 							case ERigControlType::Transform:
 							case ERigControlType::TransformNoScale:

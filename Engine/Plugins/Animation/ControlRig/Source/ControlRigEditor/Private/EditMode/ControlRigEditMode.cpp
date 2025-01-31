@@ -5080,11 +5080,10 @@ void FControlRigEditMode::SetControlShapeTransform(
 		const ERigControlType ControlType = ControlElement->Settings.ControlType;
 		if (ControlType == ERigControlType::Rotator)
 		{
-			const FVector3f NewValue(NewEulerAngle.Y, NewEulerAngle.Z, NewEulerAngle.X);
+			const FRotator Rotator(Hierarchy->GetControlQuaternion(ControlElement, NewEulerAngle));
 			
 			Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, NewEulerAngle);
-			ControlRig->SetControlValue<FVector3f>(ControlName, NewValue, /*bNotify*/true, InContext, /*bUndo*/true);
-			Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, NewEulerAngle);
+			ControlRig->SetControlValue<FRotator>(ControlName, Rotator, /*bNotify*/true, InContext, /*bUndo*/true, bPrintPython);
 		}
 		else if (ControlType == ERigControlType::EulerTransform)
 		{

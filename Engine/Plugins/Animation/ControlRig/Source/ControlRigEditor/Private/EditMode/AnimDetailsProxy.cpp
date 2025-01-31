@@ -1716,12 +1716,17 @@ void UAnimDetailControlsProxyRotation::SetControlRigElementValueFromCurrent(UCon
 {
 	if (ControlElement && ControlRig && ControlElement->Settings.ControlType == ERigControlType::Rotator)
 	{
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		
 		FVector3f Val = Rotation.ToVector3f();
 		SetRotationValuesFromContext(ControlRig, ControlElement, Context, Val);
-		FVector EulerAngle(Rotation.ToRotator().Roll, Rotation.ToRotator().Pitch, Rotation.ToRotator().Yaw);
-		ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-		ControlRig->SetControlValue<FVector3f>(ControlElement->GetKey().Name, Val, true, Context, false);
-		ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+
+		const FVector EulerAngle(Rotation.ToRotator().Roll, Rotation.ToRotator().Pitch, Rotation.ToRotator().Yaw);
+		const FRotator Rotator(Hierarchy->GetControlQuaternion(ControlElement, EulerAngle));
+		
+		Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+		ControlRig->SetControlValue<FRotator>(ControlElement->GetKey().Name, Rotator, true, Context, false);
+		
 		ControlRig->Evaluate_AnyThread();
 	}
 }

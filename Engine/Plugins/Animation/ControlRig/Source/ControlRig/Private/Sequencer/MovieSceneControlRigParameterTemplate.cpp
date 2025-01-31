@@ -1755,9 +1755,16 @@ struct TControlRigParameterActuatorVector : TMovieSceneBlendingActuator<FControl
 				{
 					if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Rotator)
 					{
-						ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(ControlElement, InFinalValue.Value);
+						URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+						const FRotator Rotator(Hierarchy->GetControlQuaternion(ControlElement, InFinalValue.Value));
+						
+						Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, InFinalValue.Value);
+						ControlRig->SetControlValue<FRotator>(ParameterName, Rotator, true, EControlRigSetKey::Never, bSetupUndo);
 					}
-					ControlRig->SetControlValue<FVector3f>(ParameterName, (FVector3f)InFinalValue.Value, true, EControlRigSetKey::Never, bSetupUndo);
+					else
+					{
+						ControlRig->SetControlValue<FVector3f>(ParameterName, (FVector3f)InFinalValue.Value, true, EControlRigSetKey::Never, bSetupUndo);
+					}
 				}
 			}
 
