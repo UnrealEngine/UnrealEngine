@@ -4,7 +4,6 @@
 #include "Misc/CommandLine.h"
 #include "Online/OnlineBase.h"
 #include "UObject/CoreNet.h"
-#include "Engine/EngineBaseTypes.h"
 #include "Online/OnlineSessionNames.h"
 #include "SocketSubsystem.h"
 #include "OnlineSessionAsyncLobbySteam.h"
@@ -15,6 +14,10 @@
 #include "NboSerializerSteam.h"
 #include "Interfaces/VoiceInterface.h"
 #include <steam/steamuniverse.h>
+
+#if WITH_ENGINE
+#include "Engine/EngineBaseTypes.h"
+#endif
 
 
 /** Constructor for non-lobby sessions */
@@ -43,6 +46,7 @@ void FOnlineSessionInfoSteam::Init()
 
 void FOnlineSessionInfoSteam::InitLAN()
 {
+#if WITH_ENGINE
 	SessionType = ESteamSession::LANSession;
 	ConnectionMethod = FSteamConnectionMethod::Direct;
 
@@ -57,6 +61,9 @@ void FOnlineSessionInfoSteam::InitLAN()
 	HostAddr->SetPort(FURL::UrlConfig.DefaultPort);
 
 	Init();
+#else //WITH_ENGINE
+	ensure(false); //Not supported on non-engine
+#endif //WITH_ENGINE
 }
 
 /**
@@ -1061,10 +1068,14 @@ bool FOnlineSessionSteam::FindFriendSession(int32 LocalUserNum, const FUniqueNet
 				else
 				{
 					// Search for the session via host ip
+#if WITH_ENGINE
 					TSharedRef<FInternetAddr> IpAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
 					IpAddr->SetIp(FriendGameInfo.m_unGameIP);
 					IpAddr->SetPort(FriendGameInfo.m_usGamePort);
 					CurrentSessionSearch->QuerySettings.Set(FName(SEARCH_STEAM_HOSTIP), IpAddr->ToString(true), EOnlineComparisonOp::Equals);
+#else //WITH_ENGINE
+					ensure(false); //Not currently supported
+#endif //WITH_ENGINE
 
 					FOnlineAsyncTaskSteamFindServerForFriendSession* NewTask = new FOnlineAsyncTaskSteamFindServerForFriendSession(SteamSubsystem, CurrentSessionSearch, LocalUserNum, OnFindFriendSessionCompleteDelegates[LocalUserNum]);
 					SteamSubsystem->QueueAsyncTask(NewTask);

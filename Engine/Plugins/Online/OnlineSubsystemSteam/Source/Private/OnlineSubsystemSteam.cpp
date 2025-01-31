@@ -6,8 +6,6 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/StringBuilder.h"
 
-#include "SocketSubsystemSteam.h"
-
 #include "OnlineSessionInterfaceSteam.h"
 #include "OnlineIdentityInterfaceSteam.h"
 #include "OnlinePresenceInterfaceSteam.h"
@@ -188,6 +186,7 @@ IOnlineLeaderboardsPtr FOnlineSubsystemSteam::GetLeaderboardsInterface() const
 
 IOnlineVoicePtr FOnlineSubsystemSteam::GetVoiceInterface() const
 {
+#if WITH_ENGINE
 	if (VoiceInterface.IsValid() && !bVoiceInterfaceInitialized)
 	{
 		if (!VoiceInterface->Init())
@@ -197,6 +196,7 @@ IOnlineVoicePtr FOnlineSubsystemSteam::GetVoiceInterface() const
 
 		bVoiceInterfaceInitialized = true;
 	}
+#endif //WITH_ENGINE
 
 	return VoiceInterface;
 }
@@ -317,10 +317,12 @@ bool FOnlineSubsystemSteam::Tick(float DeltaTime)
 		SessionInterface->Tick(DeltaTime);
 	}
 
+#if WITH_ENGINE
 	if (VoiceInterface.IsValid() && bVoiceInterfaceInitialized)
 	{
 		VoiceInterface->Tick(DeltaTime);
 	}
+#endif //WITH_ENGINE
 
 	if (AuthInterface.IsValid())
 	{
@@ -356,14 +358,6 @@ bool FOnlineSubsystemSteam::Init()
 
 	if (bClientInitSuccess && bServerInitSuccess)
 	{
-		TSharedPtr<IPlugin> SocketsPlugin = IPluginManager::Get().FindPlugin(TEXT("SteamSockets"));
-		if (!SocketsPlugin.IsValid() || (SocketsPlugin.IsValid() && !SocketsPlugin->IsEnabled()))
-		{
-			UE_LOG_ONLINE(Log, TEXT("Initializing SteamNetworking Layer"));
-			CreateSteamSocketSubsystem();
-			bUsingSteamNetworking = true;
-		}
-
 		// Create the online async task thread
 		OnlineAsyncTaskThreadRunnable = new FOnlineAsyncTaskManagerSteam(this);
 		check(OnlineAsyncTaskThreadRunnable);		
@@ -387,7 +381,9 @@ bool FOnlineSubsystemSteam::Init()
 			UserCloudInterface = MakeShareable(new FOnlineUserCloudSteam(this));
 			SharedCloudInterface = MakeShareable(new FOnlineSharedCloudSteam(this));
 			LeaderboardsInterface = MakeShareable(new FOnlineLeaderboardsSteam(this));
+#if WITH_ENGINE
 			VoiceInterface = MakeShareable(new FOnlineVoiceSteam(this));
+#endif //WITH_ENGINE
 			ExternalUIInterface = MakeShareable(new FOnlineExternalUISteam(this));
 			AchievementsInterface = MakeShareable(new FOnlineAchievementsSteam(this));
 			EncryptedAppTicketInterface = MakeShareable(new FOnlineEncryptedAppTicketSteam(this));
@@ -399,8 +395,10 @@ bool FOnlineSubsystemSteam::Init()
 		}
 		else
 		{
+#if WITH_ENGINE
 			// Need a voice interface here to serialize packets but NOT add to VoiceData.RemotePackets
 			VoiceInterface = MakeShareable(new FOnlineVoiceSteam(this));
+#endif //WITH_ENGINE
 		}
 	}
 	else
@@ -435,9 +433,11 @@ bool FOnlineSubsystemSteam::Shutdown()
 		OnlineAsyncTaskThreadRunnable = nullptr;
 	}
 
+#if WITH_ENGINE
 	if (VoiceInterface.IsValid() && bVoiceInterfaceInitialized) {
 		VoiceInterface->Shutdown();
 	}
+#endif //WITH_ENGINE
 
 #define DESTRUCT_INTERFACE(Interface) \
 	if (Interface.IsValid()) \
@@ -467,11 +467,6 @@ bool FOnlineSubsystemSteam::Shutdown()
 #undef DESTRUCT_INTERFACE
 
 	ClearUserCloudFiles();
-
-	if (bUsingSteamNetworking)
-	{
-		DestroySteamSocketSubsystem();
-	}
 
 	ShutdownSteamworks();
 

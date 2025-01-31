@@ -230,6 +230,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SocketSubsystemSteamIP",
+			"Enabled": true
+		},
+		{
 			"Name": "GameplayMessageRouter",
 			"Enabled": true
 		},

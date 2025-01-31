@@ -2,9 +2,10 @@
 
 #include "SteamNetDriver.h"
 #include "EngineLogs.h"
-#include "OnlineSubsystemSteam.h"
 #include "SocketsSteam.h"
 #include "Misc/CommandLine.h"
+#include "SocketSubsystemSteam.h"
+#include "OnlineSubsystemNames.h"
 
 USteamNetDriver::USteamNetDriver(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer),
@@ -19,15 +20,10 @@ void USteamNetDriver::PostInitProperties()
 
 bool USteamNetDriver::IsAvailable() const
 {
-	// Net driver won't work if the online and socket subsystems don't exist
-	IOnlineSubsystem* SteamSubsystem = IOnlineSubsystem::Get(STEAM_SUBSYSTEM);
-	if (SteamSubsystem)
+	ISocketSubsystem* SteamSockets = ISocketSubsystem::Get(STEAMIP_SUBSYSTEMNAME);
+	if (SteamSockets)
 	{
-		ISocketSubsystem* SteamSockets = ISocketSubsystem::Get(STEAM_SUBSYSTEM);
-		if (SteamSockets)
-		{
-			return true;
-		}
+		return true;
 	}
 
 	return false;
@@ -35,7 +31,7 @@ bool USteamNetDriver::IsAvailable() const
 
 ISocketSubsystem* USteamNetDriver::GetSocketSubsystem()
 {
-	return ISocketSubsystem::Get(bIsPassthrough ? PLATFORM_SOCKETSUBSYSTEM : STEAM_SUBSYSTEM);
+	return ISocketSubsystem::Get(bIsPassthrough ? PLATFORM_SOCKETSUBSYSTEM : STEAMIP_SUBSYSTEMNAME);
 }
 
 bool USteamNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
@@ -80,14 +76,14 @@ bool USteamNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 
 bool USteamNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error)
 {
-	ISocketSubsystem* SteamSockets = ISocketSubsystem::Get(STEAM_SUBSYSTEM);
+	ISocketSubsystem* SteamSockets = ISocketSubsystem::Get(STEAMIP_SUBSYSTEMNAME);
 	if (SteamSockets)
 	{
 		// If we are opening a Steam URL, create a Steam client socket
 		if (ConnectURL.Host.StartsWith(STEAM_URL_PREFIX))
 		{
 			FUniqueSocket NewSocket = SteamSockets->CreateUniqueSocket(FName(TEXT("SteamClientSocket")), TEXT("Unreal client (Steam)"),
-																		FNetworkProtocolTypes::Steam);
+																		FNetworkProtocolTypes::SteamSocketsIP);
 
 			TSharedPtr<FSocket> SharedSocket(NewSocket.Release(), FSocketDeleter(NewSocket.GetDeleter()));
 
@@ -104,11 +100,11 @@ bool USteamNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectU
 
 bool USteamNetDriver::InitListen(FNetworkNotify* InNotify, FURL& ListenURL, bool bReuseAddressAndPort, FString& Error)
 {
-	ISocketSubsystem* SteamSockets = ISocketSubsystem::Get(STEAM_SUBSYSTEM);
+	ISocketSubsystem* SteamSockets = ISocketSubsystem::Get(STEAMIP_SUBSYSTEMNAME);
 	if (SteamSockets && !ListenURL.HasOption(TEXT("bIsLanMatch")) && !FParse::Param(FCommandLine::Get(), TEXT("forcepassthrough")))
 	{
 		FName SocketTypeName = IsRunningDedicatedServer() ? FName(TEXT("SteamServerSocket")) : FName(TEXT("SteamClientSocket"));
-		FUniqueSocket NewSocket = SteamSockets->CreateUniqueSocket(SocketTypeName, TEXT("Unreal server (Steam)"), FNetworkProtocolTypes::Steam);
+		FUniqueSocket NewSocket = SteamSockets->CreateUniqueSocket(SocketTypeName, TEXT("Unreal server (Steam)"), FNetworkProtocolTypes::SteamSocketsIP);
 		TSharedPtr<FSocket> SharedSocket(NewSocket.Release(), FSocketDeleter(NewSocket.GetDeleter()));
 
 		SetSocketAndLocalAddress(SharedSocket);
@@ -138,7 +134,7 @@ void USteamNetDriver::Shutdown()
 
 bool USteamNetDriver::IsNetResourceValid()
 {
-	bool bIsValidSteamSocket = !bIsPassthrough && (GetSocket() != nullptr) && ((FSocketSteam*)GetSocket())->LocalSteamId->IsValid();
+	bool bIsValidSteamSocket = !bIsPassthrough && (GetSocket() != nullptr) && ((FSocketSteam*)GetSocket())->LocalSteamId != CSteamID();
 	bool bIsValidPassthroughSocket = bIsPassthrough && UIpNetDriver::IsNetResourceValid();
 	return bIsValidSteamSocket || bIsValidPassthroughSocket;
 }

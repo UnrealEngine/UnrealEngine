@@ -9,12 +9,6 @@
 
 IMPLEMENT_MODULE(FSteamSocketsModule, SteamSockets);
 
-namespace FNetworkProtocolTypes
-{
-	const FLazyName SteamSocketsP2P(TEXT("SteamSocketsP2P"));
-	const FLazyName SteamSocketsIP(TEXT("SteamSocketsIP"));
-}
-
 void FSteamSocketsModule::StartupModule()
 {
 	FOnlineSubsystemSteam* OnlineSteamSubsystem = static_cast<FOnlineSubsystemSteam*>(IOnlineSubsystem::Get(STEAM_SUBSYSTEM));

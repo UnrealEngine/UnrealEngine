@@ -2,7 +2,6 @@
 
 #include "SocketsSteam.h"
 #include "SocketSubsystemSteam.h"
-#include "OnlineSubsystemSteamPackage.h"
 
 bool FSocketSteam::Shutdown(ESocketShutdownMode Mode)
 {
@@ -115,9 +114,9 @@ bool FSocketSteam::SendTo(const uint8* Data, int32 Count, int32& BytesSent, cons
 	if (SteamNetworkingPtr)
 	{
 		const FInternetAddrSteam& SteamDest = (const FInternetAddrSteam&)Destination;
-		if (*SteamDest.SteamId != *LocalSteamId)
+		if (SteamDest.GetSteamID() != LocalSteamId)
 		{
-			if (SteamNetworkingPtr->SendP2PPacket(*SteamDest.SteamId, Data, Count, SteamSendMode, SteamDest.SteamChannel))
+			if (SteamNetworkingPtr->SendP2PPacket(SteamDest.GetSteamID(), Data, Count, SteamSendMode, SteamDest.GetPort()))
 			{
 				BytesSent = Count;
 				bSuccess = true;
@@ -174,8 +173,8 @@ bool FSocketSteam::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FIn
 	}
 	else
 	{
-		SteamAddr.SteamId = FUniqueNetIdSteam::Create(SteamId);
-		if (SocketSubsystem->P2PTouch(SteamNetworkingPtr, *SteamAddr.SteamId, SteamChannel))
+		SteamAddr.SetSteamID(SteamId);
+		if (SocketSubsystem->P2PTouch(SteamNetworkingPtr, SteamAddr.GetSteamID(), SteamChannel))
 		{
 			SocketSubsystem->LastSocketError = SE_NO_ERROR;
 		}
@@ -188,7 +187,7 @@ bool FSocketSteam::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FIn
 	}
 
 	// Steam always sends/receives on the same channel both sides
-	SteamAddr.SteamChannel = SteamChannel;
+	SteamAddr.SetPort(SteamChannel);
 	BytesRead = (int32)MessageSize;
 
 	if (BytesRead > BufferSize)
@@ -238,8 +237,8 @@ ESocketConnectionState FSocketSteam::GetConnectionState()
 void FSocketSteam::GetAddress(FInternetAddr& OutAddr) 
 {
 	FInternetAddrSteam& SteamAddr = (FInternetAddrSteam&)OutAddr;
-	SteamAddr.SteamId = LocalSteamId;
-	SteamAddr.SteamChannel = SteamChannel;
+	SteamAddr.SetSteamID(SteamAddr.GetSteamID());
+	SteamAddr.SetPort(SteamAddr.GetPort());
 }
 
 bool FSocketSteam::GetPeerAddress(FInternetAddr& OutAddr)

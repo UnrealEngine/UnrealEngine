@@ -21,7 +21,7 @@ void USteamNetConnection::InitLocalConnection(UNetDriver* InDriver, class FSocke
 	Super::InitLocalConnection(InDriver, InSocket, InURL, InState, InMaxPacket, InPacketOverhead);
 	if (!bIsPassthrough && RemoteAddr.IsValid())
 	{
-		FSocketSubsystemSteam* SocketSubsystem = (FSocketSubsystemSteam*)ISocketSubsystem::Get(STEAM_SUBSYSTEM);
+		FSocketSubsystemSteam* SocketSubsystem = (FSocketSubsystemSteam*)ISocketSubsystem::Get(STEAMIP_SUBSYSTEMNAME);
 		if (SocketSubsystem)
 		{
 			SocketSubsystem->RegisterConnection(this);
@@ -40,7 +40,7 @@ void USteamNetConnection::InitRemoteConnection(UNetDriver* InDriver, class FSock
 	Super::InitRemoteConnection(InDriver, InSocket, InURL, InRemoteAddr, InState, InMaxPacket, InPacketOverhead);
 	if (!bIsPassthrough && RemoteAddr.IsValid())
 	{
-		FSocketSubsystemSteam* SocketSubsystem = (FSocketSubsystemSteam*)ISocketSubsystem::Get(STEAM_SUBSYSTEM);
+		FSocketSubsystemSteam* SocketSubsystem = (FSocketSubsystemSteam*)ISocketSubsystem::Get(STEAMIP_SUBSYSTEMNAME);
 		if (SocketSubsystem)
 		{
 			SocketSubsystem->RegisterConnection(this);
@@ -54,7 +54,7 @@ void USteamNetConnection::CleanUp()
 
 	if (!bIsPassthrough)
 	{
-		FSocketSubsystemSteam* SocketSubsystem = (FSocketSubsystemSteam*)ISocketSubsystem::Get(STEAM_SUBSYSTEM);
+		FSocketSubsystemSteam* SocketSubsystem = (FSocketSubsystemSteam*)ISocketSubsystem::Get(STEAMIP_SUBSYSTEMNAME);
 		if (SocketSubsystem)
 		{
 			// Unregister the connection AFTER the parent class has had a chance to close/flush connections

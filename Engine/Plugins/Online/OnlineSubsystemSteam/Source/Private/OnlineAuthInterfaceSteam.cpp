@@ -3,22 +3,26 @@
 #include "OnlineAuthInterfaceSteam.h"
 #include "OnlineAuthInterfaceUtilsSteam.h"
 #include "OnlineSubsystemSteamTypes.h"
+
+
+// Determining if we need to be disabled or not
+#include "Misc/ConfigCacheIni.h"
+#include <steam/isteamgameserver.h>
+#include <steam/isteamuser.h>
+
+// Steam tells us this number in documentation, however there's no define within the SDK
+#define STEAM_AUTH_MAX_TICKET_LENGTH_IN_BYTES 1024
+
+#if WITH_ENGINE
 #include "OnlineSubsystemUtils.h"
+#include "PacketHandler.h"
 
 // Headers needed to kick users.
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameSession.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
-
-// Determining if we need to be disabled or not
-#include "Misc/ConfigCacheIni.h"
-#include "PacketHandler.h"
-#include <steam/isteamgameserver.h>
-#include <steam/isteamuser.h>
-
-// Steam tells us this number in documentation, however there's no define within the SDK
-#define STEAM_AUTH_MAX_TICKET_LENGTH_IN_BYTES 1024
+#endif //WITH_ENGINE
 
 FOnlineAuthSteam::FOnlineAuthSteam(FOnlineSubsystemSteam* InSubsystem, FOnlineAuthSteamUtilsPtr InAuthUtils) :
 	SteamUserPtr(SteamUser()),
@@ -34,6 +38,8 @@ FOnlineAuthSteam::FOnlineAuthSteam(FOnlineSubsystemSteam* InSubsystem, FOnlineAu
 	bNeverSendKey(false),
 	bSendBadId(false)
 {
+
+#if WITH_ENGINE
 	const FString SteamModuleName(TEXT("SteamAuthComponentModuleInterface"));
 	if (!PacketHandler::DoesAnyProfileHaveComponent(SteamModuleName))
 	{
@@ -52,6 +58,7 @@ FOnlineAuthSteam::FOnlineAuthSteam(FOnlineSubsystemSteam* InSubsystem, FOnlineAu
 		}
 	}
 	else
+#endif //WITH_ENGINE
 	{
 		bEnabled = true;
 	}
@@ -320,6 +327,7 @@ void FOnlineAuthSteam::MarkPlayerForKick(const FUniqueNetId& InUserId)
 
 bool FOnlineAuthSteam::KickPlayer(const FUniqueNetId& InUserId, bool bSuppressFailure)
 {
+#if WITH_ENGINE
 	bool bKickSuccess = false;
 	const FUniqueNetIdSteam& SteamId = FUniqueNetIdSteam::Cast(InUserId);
 	UWorld* World = (SteamSubsystem != nullptr) ? GetWorldForOnline(SteamSubsystem->GetInstanceName()) : nullptr;
@@ -379,6 +387,9 @@ bool FOnlineAuthSteam::KickPlayer(const FUniqueNetId& InUserId, bool bSuppressFa
 	}
 
 	return bKickSuccess;
+#else
+	return false;
+#endif //WITH_ENGINE
 }
 
 void FOnlineAuthSteam::RemoveUser(const FUniqueNetId& TargetUser)

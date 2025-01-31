@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#if WITH_ENGINE
 
 #include "VoicePacketSteam.h"
 #include "OnlineSubsystemSteamTypes.h"
@@ -62,3 +63,4 @@ void FVoicePacketSteam::Serialize(class FArchive& Ar)
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif //WITH_ENGINE

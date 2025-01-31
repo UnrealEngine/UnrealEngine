@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
+#if WITH_ENGINE
 #include "VoiceInterfaceImpl.h"
 #include "VoiceEngineSteam.h"
 
@@ -34,3 +34,4 @@ public:
 };
 
 typedef TSharedPtr<FOnlineVoiceSteam, ESPMode::ThreadSafe> FOnlineVoiceSteamPtr;
+#endif //WITH_ENGINE

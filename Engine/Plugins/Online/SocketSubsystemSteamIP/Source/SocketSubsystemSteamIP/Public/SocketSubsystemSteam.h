@@ -3,20 +3,34 @@
 #pragma once
 
 #include "UObject/WeakObjectPtr.h"
+#include "Containers/Ticker.h"
 #include "SocketSubsystem.h"
+#include "SocketSubsystemSteamTypes.h"
 #include "IPAddressSteam.h"
+#include "SocketSubsystemSteamIPPackage.h"
 
 class FSocketSteam;
-class FUniqueNetIdSteam;
 class ISteamNetworking;
 struct P2PSessionState_t;
 
 class Error;
 
+extern const FName STEAMIP_SUBSYSTEMNAME;
+
+/**
+ * Create the socket subsystem for the given platform service
+ */
+extern FName CreateSteamSocketSubsystem();
+
+/**
+ * Tear down the socket subsystem for the given platform service
+ */
+extern void DestroySteamSocketSubsystem();
+
 /**
  * Windows specific socket subsystem implementation
  */
-class FSocketSubsystemSteam : public ISocketSubsystem, public FTSTickerObjectBase, public FSelfRegisteringExec
+class SOCKETSUBSYSTEMSTEAMIP_API FSocketSubsystemSteam : public ISocketSubsystem, public FTSTickerObjectBase, public FSelfRegisteringExec
 {
 protected:
 
@@ -28,6 +42,9 @@ protected:
 
 	/** Tracks existing Steamworks connections, for connection failure/timeout resolution */
 	TArray<struct FWeakObjectPtr> SteamConnections;
+
+	/** Tracks the game server's steam ID given to us by the session interface */
+	CSteamID GameServerCSID = CSteamID();
 
 	/** Holds Steam connection information for each user */
 	struct FSteamP2PConnectionInfo
@@ -65,7 +82,7 @@ protected:
 	 * List of Steam P2P connections we have
 	 * As connections at start do not have a channel id, the key is just the accounts connected to us.
 	 */
-	TUniqueNetIdMap<FSteamP2PConnectionInfo> AcceptedConnections;
+	TMap<uint64, FSteamP2PConnectionInfo> AcceptedConnections;
 
 	/** 
 	 * List of Steam P2P connections to shutdown.
@@ -120,9 +137,6 @@ protected:
 
 PACKAGE_SCOPE:
 
-	/** Last error set by the socket subsystem or one of its sockets */
-	int32 LastSocketError;
-
 	/** 
 	 * Singleton interface for this subsystem 
 	 * @return the only instance of this subsystem
@@ -147,7 +161,7 @@ PACKAGE_SCOPE:
 	 *
 	 * @param GameServerId id assigned to this game server
 	 */
-	void FixupSockets(const FUniqueNetIdSteam& GameServerId);
+	void FixupSockets(const CSteamID& GameServerId);
 
 	/**
 	 * Adds a steam connection for tracking
@@ -168,7 +182,7 @@ PACKAGE_SCOPE:
 	 * 
 	 * @param RemoteId failure address
 	 */
-	void ConnectFailure(const FUniqueNetIdSteam& RemoteId);
+	void ConnectFailure(const CSteamID& RemoteId);
 
 	/**
 	 * Potentially accept an incoming connection from a Steam P2P request
@@ -178,7 +192,7 @@ PACKAGE_SCOPE:
 	 * 
 	 * @return true if accepted, false otherwise
 	 */
-	bool AcceptP2PConnection(ISteamNetworking* SteamNetworkingPtr, const FUniqueNetIdSteam& RemoteId);
+	bool AcceptP2PConnection(ISteamNetworking* SteamNetworkingPtr, const CSteamID& RemoteId);
 
 	/**
 	 * Add/update a Steam P2P connection as being recently accessed
@@ -189,7 +203,7 @@ PACKAGE_SCOPE:
      *
      * @return true if the connection is active, false if this is in the dead connections list
 	 */
-	bool P2PTouch(ISteamNetworking* SteamNetworkingPtr, const FUniqueNetIdSteam& SessionId, int32 ChannelId = -1);
+	bool P2PTouch(ISteamNetworking* SteamNetworkingPtr, const CSteamID& SessionId, int32 ChannelId = -1);
 
 	/**
 	 * Remove a Steam P2P session from tracking and close the connection
@@ -197,7 +211,7 @@ PACKAGE_SCOPE:
 	 * @param SessionId P2P session to remove
 	 * @param Channel channel to close, -1 to close all communication
 	 */
-	void P2PRemove(const FUniqueNetIdSteam& SessionId, int32 Channel = -1);
+	void P2PRemove(const CSteamID& SessionId, int32 Channel = -1);
 
 	/**
 	 * Checks to see if a Steam P2P Connection is pending close on the given channel.
@@ -208,7 +222,7 @@ PACKAGE_SCOPE:
 	 * @param SessionId the user id tied to the session disconnection
 	 * @param Channel the communications channel id for the user if it exists
 	 */
-	bool IsConnectionPendingRemoval(const FUniqueNetIdSteam& SteamId, int32 Channel);
+	bool IsConnectionPendingRemoval(const CSteamID& SteamId, int32 Channel);
 
 	/**
 	 * Determines if the SocketSubsystemSteam should override the platform
@@ -236,6 +250,36 @@ PACKAGE_SCOPE:
 	 */
 	void DumpAllOpenSteamSessions();
 
+
+
+	/** 
+	* Delegate registered with Steam to trigger when a server (gameserver API) is connected to the Steam servers.  Initiated with a LogOnAnonymous() call 
+	*/
+	STEAM_GAMESERVER_CALLBACK(FSocketSubsystemSteam, OnSteamServersConnectedGS, SteamServersConnected_t, OnSteamServersConnectedGSCallback);
+
+
+	/** Delegate registered with Steam to trigger when another Steam client makes a P2P call to this instance */
+	STEAM_CALLBACK(FSocketSubsystemSteam, OnP2PSessionRequest, P2PSessionRequest_t, OnP2PSessionRequestCallback);
+	/** Delegate registered with Steam to trigger when a connection between two steam P2P endpoints fails */
+	STEAM_CALLBACK(FSocketSubsystemSteam, OnP2PSessionConnectFail, P2PSessionConnectFail_t, OnP2PSessionConnectFailCallback);
+	/** Delegate registered with Steam to trigger when another Steam client makes a P2P call to this instance (gameserver API) */
+	STEAM_GAMESERVER_CALLBACK(FSocketSubsystemSteam, OnP2PSessionRequestGS, P2PSessionRequest_t, OnP2PSessionRequestGSCallback);
+	/** Delegate registered with Steam to trigger when a connection between two steam P2P endpoints fails (gameserver API) */
+	STEAM_GAMESERVER_CALLBACK(FSocketSubsystemSteam, OnP2PSessionConnectFailGS, P2PSessionConnectFail_t, OnP2PSessionConnectFailGSCallback);
+
+public:
+
+	/**
+	 * If the session interface wishes to bring up a game server socket, it must call this first when the policy response has been received to update us with the corresponding SteamId to use in the socket layer
+	 */
+	void UpdateGameServerId(const CSteamID& InGameServerCSID)
+	{
+		GameServerCSID = InGameServerCSID;
+	}
+
+	/** Last error set by the socket subsystem or one of its sockets */
+	int32 LastSocketError;
+
 public:
 
 	FSocketSubsystemSteam() :
@@ -244,6 +288,11 @@ public:
 		P2PDumpCounter(0.0),
 		P2PDumpInterval(10.0),
 		P2PCleanupTimeout(1.5),
+		OnSteamServersConnectedGSCallback(this, &FSocketSubsystemSteam::OnSteamServersConnectedGS),
+		OnP2PSessionRequestCallback(this, &FSocketSubsystemSteam::OnP2PSessionRequest),
+		OnP2PSessionConnectFailCallback(this, &FSocketSubsystemSteam::OnP2PSessionConnectFail),
+		OnP2PSessionRequestGSCallback(this, &FSocketSubsystemSteam::OnP2PSessionRequestGS),
+		OnP2PSessionConnectFailGSCallback(this, &FSocketSubsystemSteam::OnP2PSessionConnectFailGS),
 		LastSocketError(0)
 	{
 	}
@@ -271,6 +320,7 @@ public:
 	 *
 	 * @return the new socket or NULL if failed
 	 */
+
 	virtual class FSocket* CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType) override;
 
 	/**
@@ -402,12 +452,3 @@ protected:
 	virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 };
 
-/**
- * Create the socket subsystem for the given platform service
- */
-FName CreateSteamSocketSubsystem();
-
-/**
- * Tear down the socket subsystem for the given platform service
- */
-void DestroySteamSocketSubsystem();

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
+#if WITH_ENGINE
 #include "VoiceEngineSteam.h"
 #include "OnlineSubsystemSteamPrivate.h" // IWYU pragma: keep
 
@@ -42,4 +42,4 @@ void FVoiceEngineSteam::StoppedRecording() const
 		SteamFriendsPtr->SetInGameVoiceSpeaking(SteamUserPtr->GetSteamID(), false);
 	}
 }
-
+#endif //WITH_ENGINE

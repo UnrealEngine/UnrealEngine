@@ -43,21 +43,10 @@ class FOnlineAsyncTaskManagerSteam : public FOnlineAsyncTaskManager
 {
 private:
 
-    /** Delegate registered with Steam to trigger when another Steam client makes a P2P call to this instance */
-	STEAM_CALLBACK(FOnlineAsyncTaskManagerSteam, OnP2PSessionRequest, P2PSessionRequest_t, OnP2PSessionRequestCallback);
-	/** Delegate registered with Steam to trigger when a connection between two steam P2P endpoints fails */
-	STEAM_CALLBACK(FOnlineAsyncTaskManagerSteam, OnP2PSessionConnectFail, P2PSessionConnectFail_t, OnP2PSessionConnectFailCallback);
-	/** Delegate registered with Steam to trigger when another Steam client makes a P2P call to this instance (gameserver API) */
-	STEAM_GAMESERVER_CALLBACK(FOnlineAsyncTaskManagerSteam, OnP2PSessionRequestGS, P2PSessionRequest_t, OnP2PSessionRequestGSCallback);
-	/** Delegate registered with Steam to trigger when a connection between two steam P2P endpoints fails (gameserver API) */
-	STEAM_GAMESERVER_CALLBACK(FOnlineAsyncTaskManagerSteam, OnP2PSessionConnectFailGS, P2PSessionConnectFail_t, OnP2PSessionConnectFailGSCallback);
-	
 	/** Delegate registered with Steam to trigger when a user (client API) is connected to the Steam servers  (usually don't get this because we're already connected externally) */
 	STEAM_CALLBACK(FOnlineAsyncTaskManagerSteam, OnSteamServersConnected, SteamServersConnected_t, OnSteamServersConnectedCallback);
 	/** Delegate registered with Steam to trigger when a user (client API) is disconnected from the Steam servers.  All realtime services are disabled until a connect event above */
 	STEAM_CALLBACK(FOnlineAsyncTaskManagerSteam, OnSteamServersDisconnected, SteamServersDisconnected_t, OnSteamServersDisconnectedCallback);
-	/** Delegate registered with Steam to trigger when a server (gameserver API) is connected to the Steam servers.  Initiated with a LogOnAnonymous() call */
-	STEAM_GAMESERVER_CALLBACK(FOnlineAsyncTaskManagerSteam, OnSteamServersConnectedGS, SteamServersConnected_t, OnSteamServersConnectedGSCallback);
 	/** Delegate registered with Steam to trigger when a server (gameserver API) is disconnected from Steam.  Will occur on DestroySession() */
 	STEAM_GAMESERVER_CALLBACK(FOnlineAsyncTaskManagerSteam, OnSteamServersDisconnectedGS, SteamServersDisconnected_t, OnSteamServersDisconnectedGSCallback);
 	/** Delegate registered with Steam to trigger when a server (gameserver API) connection fails. */
@@ -111,13 +100,8 @@ protected:
 public:
 
 	FOnlineAsyncTaskManagerSteam(class FOnlineSubsystemSteam* InOnlineSubsystem) :
-	    OnP2PSessionRequestCallback(this, &FOnlineAsyncTaskManagerSteam::OnP2PSessionRequest),
-		OnP2PSessionConnectFailCallback(this, &FOnlineAsyncTaskManagerSteam::OnP2PSessionConnectFail),
-		OnP2PSessionRequestGSCallback(this, &FOnlineAsyncTaskManagerSteam::OnP2PSessionRequestGS),
-		OnP2PSessionConnectFailGSCallback(this, &FOnlineAsyncTaskManagerSteam::OnP2PSessionConnectFailGS),
 		OnSteamServersConnectedCallback(this, &FOnlineAsyncTaskManagerSteam::OnSteamServersConnected),
 		OnSteamServersDisconnectedCallback(this, &FOnlineAsyncTaskManagerSteam::OnSteamServersDisconnected),
-		OnSteamServersConnectedGSCallback(this, &FOnlineAsyncTaskManagerSteam::OnSteamServersConnectedGS),
 		OnSteamServersDisconnectedGSCallback(this, &FOnlineAsyncTaskManagerSteam::OnSteamServersDisconnectedGS),
 		OnSteamServersConnectFailureGSCallback(this, &FOnlineAsyncTaskManagerSteam::OnSteamServersConnectFailureGS),
 		OnPolicyResponseGSCallback(this, &FOnlineAsyncTaskManagerSteam::OnPolicyResponseGS),

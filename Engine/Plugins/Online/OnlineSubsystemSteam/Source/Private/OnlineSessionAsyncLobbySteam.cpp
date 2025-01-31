@@ -9,6 +9,7 @@
 #include "SteamSessionKeys.h"
 #include "SteamUtilities.h"
 #include "Misc/ConfigCacheIni.h"
+#include "OnlineSubsystemSteam.h"
 
 /** 
  * Helper function to convert enums 
@@ -362,7 +363,7 @@ bool FillSessionFromLobbyData(FOnlineSubsystemSteam* SteamSubsystem, const FUniq
 			uint64 SteamAddr = FCString::Atoi64(*KeyValue);
 			if (SteamAddr != 0)
 			{
-				SteamP2PAddr->SteamId = FUniqueNetIdSteam::Create(SteamAddr);
+				SteamP2PAddr->SetSteamID(CSteamID(SteamAddr));
 				SteamAddrKeysFound++;
 			}
 		}
@@ -519,17 +520,18 @@ void FOnlineAsyncTaskSteamCreateLobby::Finalize()
 		FNamedOnlineSession* Session = SessionInt->GetNamedSession(SessionName);
 		if (Session)
 		{
+			Session->LocalOwnerId = FUniqueNetIdSteam::Create(SteamUser()->GetSteamID());
+
 			ISteamMatchmaking* SteamMatchMakingPtr = SteamMatchmaking();
 			check(SteamMatchMakingPtr);
 			const FUniqueNetIdSteamRef LobbyId = FUniqueNetIdSteam::Create(CallbackResults.m_ulSteamIDLobby);
 
 			// Setup the host session info now that we have a lobby id
 			TSharedRef<FOnlineSessionInfoSteam> NewSessionInfo = MakeShared<FOnlineSessionInfoSteam>(ESteamSession::LobbySession, *LobbyId);
-			NewSessionInfo->Init();
 			// Lobby sessions don't have a valid IP
 			NewSessionInfo->HostAddr = NULL;
 			// Copy the P2P addr
-			TSharedRef<FInternetAddrSteam> SteamAddr = MakeShared<FInternetAddrSteam>(FUniqueNetIdSteam::Create(SteamUser()->GetSteamID()));
+			TSharedRef<FInternetAddrSteam> SteamAddr = MakeShared<FInternetAddrSteam>(SteamUser()->GetSteamID());
 			SteamAddr->SetPort(Subsystem->GetGameServerGamePort());
 			NewSessionInfo->SteamP2PAddr = SteamAddr;
 

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
+#if WITH_ENGINE
 #pragma once
 
 #include "Net/VoiceDataCommon.h"
@@ -66,3 +66,4 @@ struct UE_DEPRECATED(4.25, "Voice functionality on Steam no longer requires plat
 	FVoiceDataSteam() {}
 	~FVoiceDataSteam() {}
 };
+#endif //WITH_ENGINE

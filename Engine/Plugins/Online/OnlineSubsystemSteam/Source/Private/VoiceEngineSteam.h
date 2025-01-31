@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
+#if WITH_ENGINE
 #include "VoiceEngineImpl.h"
 
 class IOnlineSubsystem;
@@ -39,3 +39,4 @@ public:
 	FVoiceEngineSteam(IOnlineSubsystem* InSubsystem);
 	virtual ~FVoiceEngineSteam();
 };
+#endif //WITH_ENGINE

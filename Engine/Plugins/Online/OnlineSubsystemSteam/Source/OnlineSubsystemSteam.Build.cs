@@ -12,29 +12,38 @@ public class OnlineSubsystemSteam : ModuleRules
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(
-			new string[] { 
-				"OnlineSubsystemUtils"
-			}
-		);
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"Core", 
+				"Core",
 				"CoreUObject",
 				"NetCore",
-				"Engine", 
-				"Sockets", 
-				"Voice",
-                "AudioMixer",
 				"OnlineBase",
 				"OnlineSubsystem",
 				"Json",
-				"PacketHandler",
 				"Projects",
-                "SteamShared"
-            }
+				"SteamShared",
+				"PacketHandler",
+				"Sockets",
+			}
 		);
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+				"Engine",
+				"Voice",
+				"AudioMixer"
+				}
+			);
+
+			PublicDependencyModuleNames.AddRange(
+				new string[] {
+				"OnlineSubsystemUtils"
+				}
+			);
+
+		}
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Steamworks");
 	}

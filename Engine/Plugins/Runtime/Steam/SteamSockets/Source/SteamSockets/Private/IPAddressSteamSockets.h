@@ -5,6 +5,7 @@
 #include "IPAddress.h"
 #include "SteamSocketsPackage.h"
 #include "SteamSocketsTypes.h"
+#include "SteamOnlineDefines.h"
 
 THIRD_PARTY_INCLUDES_START
 // IWYU pragma: begin_exports

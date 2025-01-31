@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineSessionAsyncServerSteam.h"
-#include "GameFramework/GameStateBase.h"
-#include "GameFramework/PlayerState.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Online/OnlineSessionNames.h"
-#include "OnlineSubsystemUtils.h"
-#include "SocketSubsystem.h"
 #include "IPAddressSteam.h"
 #include "SteamSessionKeys.h"
 #include "SteamUtilities.h"
 #include "OnlineAuthInterfaceSteam.h"
 #include <steam/steamuniverse.h>
+
+#if WITH_ENGINE
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
+#include "OnlineSubsystemUtils.h"
+#include "SocketSubsystem.h"
+#endif //WITH_ENGINE
 
 
 /** Turn on Steam filter generation output */
@@ -233,6 +236,7 @@ void UpdatePublishedSettings(UWorld* World, FNamedOnlineSession* Session)
 	TempSessionSettings.Remove(SETTING_NUMBOTS);
 
 	// Update all the players names/scores
+#if WITH_ENGINE
 	if (World)
 	{
 		AGameStateBase const* const GameState = World->GetGameState();
@@ -249,6 +253,7 @@ void UpdatePublishedSettings(UWorld* World, FNamedOnlineSession* Session)
 			}
 		}
 	}
+#endif //WITH_ENGINE
 
 	// Get the advertised session settings out as Steam key/value pairs
 	FSteamSessionKeyValuePairs ViaOnlineServicePairs;
@@ -425,6 +430,7 @@ void FOnlineAsyncTaskSteamCreateServer::Finalize()
 			ISteamGameServer* SteamGameServerPtr = SteamGameServer();
 			check(SteamGameServerPtr);
 
+#if WITH_ENGINE
 			// Create the proper Steam P2P address for this machine
 			NewSessionInfo->SteamP2PAddr = ISocketSubsystem::Get()->GetLocalBindAddr(*GLog);
 			NewSessionInfo->SteamP2PAddr->SetPort(Subsystem->GetGameServerGamePort());
@@ -435,6 +441,7 @@ void FOnlineAsyncTaskSteamCreateServer::Finalize()
 			NewSessionInfo->HostAddr->SetIp(SteamGameServerPtr->GetPublicIP().m_unIPv4);
 			NewSessionInfo->HostAddr->SetPort(Subsystem->GetGameServerGamePort());
 			UE_LOG_ONLINE_SESSION(Verbose, TEXT("Server IP: %s"), *NewSessionInfo->HostAddr->ToString(true));
+#endif //WITH_ENGINE
 
 			if (!Session->OwningUserId.IsValid())
 			{
@@ -460,8 +467,10 @@ void FOnlineAsyncTaskSteamCreateServer::Finalize()
 
 			Session->SessionState = EOnlineSessionState::Pending;
 
+#if WITH_ENGINE
 			UWorld* World = GetWorldForOnline(Subsystem->GetInstanceName());
 			UpdatePublishedSettings(World, Session);
+#endif //WITH_ENGINE
 
 			SessionInt->RegisterLocalPlayers(Session);
 			
@@ -523,6 +532,7 @@ void FOnlineAsyncTaskSteamUpdateServer::Tick()
 		Session->SessionSettings = NewSessionSettings;
 		Session->SessionSettings.bUsesPresence = bUsesPresence;
 
+#if WITH_ENGINE
 		if (bUpdateOnlineData)
 		{
 			UWorld* World = GetWorldForOnline(Subsystem->GetInstanceName());
@@ -530,6 +540,7 @@ void FOnlineAsyncTaskSteamUpdateServer::Tick()
 			// Server list update
 			UpdatePublishedSettings(World, Session);
 		}
+#endif //WITH_ENGINE
 
 		bWasSuccessful = true;
 	}
@@ -687,7 +698,7 @@ bool FPendingSearchResultSteam::FillSessionFromServerRules()
 			uint64 SteamAddr = FCString::Atoi64(*KeyValue);
 			if (SteamAddr != 0)
 			{
-				SteamP2PAddr->SteamId = FUniqueNetIdSteam::Create(SteamAddr);
+				SteamP2PAddr->SetSteamID(CSteamID(SteamAddr));
 				SteamAddrKeysFound++;
 			}
 		}
@@ -992,6 +1003,7 @@ void FOnlineAsyncTaskSteamFindServerBase::CreateQuery(MatchMakingKeyValuePair_t*
  */
 void FOnlineAsyncTaskSteamFindServerBase::ParseSearchResult(class gameserveritem_t* ServerDetails)
 {
+#if WITH_ENGINE
 	TSharedRef<FInternetAddr> ServerAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
 
 	ServerAddr->SetIp(ServerDetails->m_NetAdr.GetIP());
@@ -1055,6 +1067,7 @@ void FOnlineAsyncTaskSteamFindServerBase::ParseSearchResult(class gameserveritem
 				ServerBuildId, BuildUniqueId);
 		}
 	}
+#endif //WITH_ENGINE
 }
 
 /**
@@ -1169,6 +1182,7 @@ void FOnlineAsyncTaskSteamFindServerBase::ServerResponded(HServerListRequest Req
  */
 void FOnlineAsyncTaskSteamFindServerBase::ServerFailedToRespond(HServerListRequest Request, int iServer)
 {
+#if WITH_ENGINE
 	ElapsedTime = 0.0f;
 
 	gameserveritem_t* Server = SteamMatchmakingServersPtr->GetServerDetails(Request, iServer);
@@ -1188,6 +1202,7 @@ void FOnlineAsyncTaskSteamFindServerBase::ServerFailedToRespond(HServerListReque
 		{
 		}
 	}
+#endif //WITH_ENGINE
 }
 
 /**
@@ -1331,6 +1346,7 @@ void FOnlineAsyncEventSteamInviteAccepted::Finalize()
 		Port = (Port > 0) ? Port : Subsystem->GetGameServerGamePort();
 
 		// Parse the address
+#if WITH_ENGINE
 		TSharedPtr<FInternetAddr> IpAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressFromString(ParsedURL);
 		if (IpAddr.IsValid())
 		{
@@ -1338,6 +1354,9 @@ void FOnlineAsyncEventSteamInviteAccepted::Finalize()
 			FOnlineAsyncTaskSteamFindServerForInviteSession* NewTask = new FOnlineAsyncTaskSteamFindServerForInviteSession(Subsystem, SearchSettings, LocalUserNum, SessionInt->OnSessionUserInviteAcceptedDelegates);
 			Subsystem->QueueAsyncTask(NewTask);
 		}
+#else //WITH_ENGINE
+		ensure(false); //Launch invites are not expected to work without engine
+#endif //WITH_ENGINE
 	}
 	else
 	{
