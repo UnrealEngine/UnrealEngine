@@ -126,6 +126,14 @@ bool UStaticMeshReadOnlyToolTarget::IsValid(const UStaticMesh* StaticMeshIn, EMe
 		return false;
 	}
 
+	// Early out if the static mesh is still compiling. A significant number of functions checking the state of the static mesh are
+	// blocking on static mesh builds such as `GetNumSourceModels` used below. It is best to avoid long blocking calls in IsValid to
+	// ensure editor interactions are smooth. A tool target can't be properly initialized until the static mesh is finished building anyways.
+	if (StaticMeshIn->IsCompiling())
+	{
+		return false;
+	}
+
 	if (EditingLODIn == EMeshLODIdentifier::HiResSource)
 	{
 		if (StaticMeshIn->IsHiResMeshDescriptionValid() == false)
@@ -144,6 +152,14 @@ bool UStaticMeshReadOnlyToolTarget::IsValid(const UStaticMesh* StaticMeshIn, EMe
 bool UStaticMeshReadOnlyToolTarget::HasNonGeneratedLOD(const UStaticMesh* StaticMeshIn, EMeshLODIdentifier MeshLOD)
 {
 	if (!StaticMeshIn)
+	{
+		return false;
+	}
+
+	// Early out if the static mesh is still compiling. A significant number of functions checking the state of the static mesh are
+	// blocking on static mesh builds such as `GetNumSourceModels` used below. It is best to avoid long blocking calls in IsValid to
+	// ensure editor interactions are smooth. A tool target can't be properly initialized until the static mesh is finished building anyways.
+	if (StaticMeshIn->IsCompiling())
 	{
 		return false;
 	}
