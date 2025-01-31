@@ -10,5 +10,6 @@ public class UbaDetoursTarget : TargetRules
 		LaunchModuleName = "UbaDetours";
 		bShouldCompileAsDLL = true;
 		UbaAgentTarget.CommonUbaSettings(this, Target);
+		GlobalDefinitions.Add("_CRT_SECURE_CPP_OVERLOAD_SECURE_NAMES=0");
 	}
 }
