@@ -58,9 +58,16 @@ private:
 	float GetInverseOverscan(ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionModel InDistortionModel) const;
 	
 private:
+
+	struct FCameraDistortionProxy
+	{
+		FDisplacementMapBlendingParams Params = {};
+		float CameraOverscan = 1.0f;
+		FCameraFilmbackSettings FilmbackSettings = {};
+		TWeakObjectPtr<ULensDistortionModelHandlerBase> LensDistortionHandler = nullptr;
+	};
 	/** Map of cameras to their associated distortion state and blending parameters, used to determine if and how displacement maps should be rendered for a specific view */
-	struct Rec { FDisplacementMapBlendingParams Params; UCameraComponent* Component; ULensDistortionModelHandlerBase* LensDistortionHandler; };
-	TMap<uint32, Rec> DistortionStateMap;
+	TMap<uint32, FCameraDistortionProxy> DistortionStateMap;
 
 	/** Critical section to lock access to the distortion state map when potentially being accessed from multiple threads */
 	mutable FCriticalSection DistortionStateMapCriticalSection;
