@@ -1685,10 +1685,11 @@ public:
 		{
 			checkf(Data.Num(), TEXT("Shader table is expected to be initialized before copying to GPU."));
 			#if DO_CHECK
-			checkf(bWasDefaultMissShaderSet, TEXT("At least the first miss shader must have been set before copying to GPU."));
+			// Need to split out hit binding data from miss and callable because it's possible that hit binding data wasn't set or needed (no valid binding),
+			// but miss data is still needed, and we also don't need to copy the complete allocated hit binding data but only upto MaxUsedHitRecordIndex
+			// which is not easily possible with the 1 big allocation.
+			//checkf(bWasDefaultMissShaderSet, TEXT("At least the first miss shader must have been set before copying to GPU."));
 			#endif
-						
-			// TODO: only allocate for MaxUsedHitRecordIndex
 
 			const uint32 BufferSize = Data.GetResourceDataSize();
 
@@ -1696,8 +1697,8 @@ public:
 
 			const FRHIBufferCreateDesc CreateDesc =
 				FRHIBufferCreateDesc::Create(TEXT("ShaderBindingTable"), BufferSize, 0, BUF_Static)
-			.SetInitialState(ERHIAccess::CopyDest)
-			.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
+				.SetInitialState(ERHIAccess::CopyDest)
+				.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
 
 			ID3D12ResourceAllocator* ResourceAllocator = nullptr;
 			Buffer = Adapter->CreateRHIBuffer(
@@ -5845,7 +5846,7 @@ static void SetRayTracingHitGroup(
 	FD3D12HitGroupSystemParameters SystemParameters = Geometry->HitGroupSystemParameters[GPUIndex][GeometrySegmentIndex];
 	SystemParameters.RootConstants.UserData = UserData;
 
-	if (EnumHasAnyFlags(ShaderTable->ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
+	if (EnumHasAnyFlags(ShaderTable->ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO) && Pipeline)
 	{
 		ShaderTable->SetHitGroupSystemParameters(WorkerIndex, BindingType, RecordIndex, Geometry, UserData, GeometrySegmentIndex);
 
@@ -5884,14 +5885,14 @@ static void SetRayTracingHitGroup(
 
 		FD3D12RayTracingLocalResourceBinder ResourceBinder(*Device, *ShaderTable, *(Shader->LocalRootSignature), RTPSOBindingType, RecordIndex, WorkerIndex, ERayTracingBindingType::HitGroup);
 		const bool bResourcesBound = SetRayTracingShaderResources(Shader, Shader->LocalRootSignature,
-		                                                          0, nullptr,	// BindlessParameters
-		                                                          0, nullptr, // Textures
-		                                                          0, nullptr, // SRVs
-		                                                          NumUniformBuffers, UniformBuffers,
-		                                                          0, nullptr, // Samplers
-		                                                          0, nullptr, // UAVs
-		                                                          LooseParameterDataSize, LooseParameterData,
-		                                                          ResourceBinder);
+			0, nullptr,	// BindlessParameters
+			0, nullptr, // Textures
+			0, nullptr, // SRVs
+			NumUniformBuffers, UniformBuffers,
+			0, nullptr, // Samplers
+			0, nullptr, // UAVs
+			LooseParameterDataSize, LooseParameterData,
+			ResourceBinder);
 
 		if (bCanUseRecordCache && bResourcesBound)
 		{

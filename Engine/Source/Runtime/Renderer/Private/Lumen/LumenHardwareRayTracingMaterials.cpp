@@ -307,9 +307,11 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRaytracingHitGroupBindings
 	FBinding* ShaderBindingsNaniteRT = (FBinding*)View.LumenRayTracingMaterialBindingsMemory.Alloc(sizeof(FBinding) * LumenHardwareRayTracing::NumHitGroups, alignof(FBinding));
 
 	// Only setup the actual bindings if there is a RTPSO (inline SBT doesn't need that)
-	bool bRequiresShaderBindings = EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
+	bool bRequiresShaderBindings = View.LumenHardwareRayTracingMaterialPipeline != nullptr;
 	if (bRequiresShaderBindings)
 	{
+		check(EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO));
+
 		FLumenHardwareRayTracingMaterialHitGroup::FPermutationDomain PermutationVector;
 
 		{
