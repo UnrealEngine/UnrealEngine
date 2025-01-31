@@ -229,6 +229,7 @@ namespace uba
 		table.GetValueAsBool(storeObjFilesCompressed, TC("StoreObjFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
+		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
 		table.GetValueAsU32(traceReserveSizeMb, TC("TraceReserveSizeMb"));
 	}
 
@@ -250,6 +251,7 @@ namespace uba
 		auto& dirTable = m_directoryTable;
 
 		u32 volumeSerial = 0;
+		u32 volumeSerialIndex = 0;
 		u32 dirAttributes = 0;
 		u64 fileIndex = 0;
 
@@ -321,7 +323,7 @@ namespace uba
 
 					res.first->second = u32(memoryWriter.GetPosition()); // Temporary offset that will be used further down to calculate the real offset
 					memoryWriter.WriteFileAttributes(e.attributes);
-					memoryWriter.WriteVolumeSerial(e.volumeSerial);
+					memoryWriter.WriteVolumeSerial(e.volumeSerial == volumeSerial ? volumeSerialIndex : m_volumeCache.GetSerialIndex(e.volumeSerial));
 					memoryWriter.WriteFileIndex(id);
 					if (!IsDirectory(e.attributes))
 					{
@@ -342,6 +344,7 @@ namespace uba
 				[&](const DirectoryInfo& e)
 				{
 					volumeSerial = e.volumeSerial;
+					volumeSerialIndex = m_volumeCache.GetSerialIndex(volumeSerial);
 					dirAttributes = e.attributes;
 					fileIndex = e.id;
 				});
@@ -386,14 +389,14 @@ namespace uba
 		}
 		else
 		{
-			storageSize += Get7BitEncodedCount(dirAttributes) + sizeof(volumeSerial) + sizeof(fileIndex);
+			storageSize += Get7BitEncodedCount(dirAttributes) + Get7BitEncodedCount(volumeSerialIndex) + sizeof(fileIndex);
 			tableWriter.Write7BitEncoded(storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
 			tableWriter.Write7BitEncoded(dir.tableOffset);
 			UBA_ASSERT(dirAttributes != 0);
 			tableWriter.WriteFileAttributes(dirAttributes);
-			tableWriter.WriteVolumeSerial(volumeSerial);
+			tableWriter.WriteVolumeSerial(volumeSerialIndex);
 			tableWriter.WriteFileIndex(fileIndex);
 		}
 
@@ -899,7 +902,7 @@ namespace uba
 			writer.WriteString(lastSlash + 1);
 			entryPos = writer.GetPosition();
 			writer.WriteFileAttributes(attributes);
-			writer.WriteVolumeSerial(volumeSerial);
+			writer.WriteVolumeSerial(m_volumeCache.GetSerialIndex(volumeSerial));
 			writer.WriteFileIndex(fileIndex);
 			if (!isDirectory)
 			{
@@ -1304,6 +1307,10 @@ namespace uba
 				out.lastWriteTime = entry.lastWriteTime;
 				return true;
 			});
+
+		if (info.useFakeVolumeSerial && !m_runningRemote)
+			if (!m_volumeCache.Init(m_logger))
+				return false;
 
 		return true;
 	}

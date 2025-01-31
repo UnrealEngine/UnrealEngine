@@ -304,6 +304,8 @@ namespace uba
 		UnorderedMap<TString, bool> m_isX64Application;
 		#endif
 
+		VolumeCache m_volumeCache;
+
 		friend class ProcessImpl;
 	};
 

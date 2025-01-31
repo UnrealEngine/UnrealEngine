@@ -33,7 +33,7 @@ namespace uba
 
 		inline void WriteFileTime(u64 fileTime) { WriteU64(fileTime); }
 		inline void WriteFileAttributes(u32 attributes) { Write7BitEncoded(attributes); }
-		inline void WriteVolumeSerial(u32 volumeSerial) { WriteU32(volumeSerial); }
+		inline void WriteVolumeSerial(u32 volumeSerial) { Write7BitEncoded(volumeSerial); }
 		inline void WriteFileIndex(u64 fileIndex) { WriteU64(fileIndex); }
 		inline void WriteFileSize(u64 fileSize) { Write7BitEncoded(fileSize); }
 
@@ -81,7 +81,7 @@ namespace uba
 
 		inline u64 ReadFileTime() { return ReadU64(); }
 		inline u32 ReadFileAttributes() { return u32(Read7BitEncoded()); }
-		inline u32 ReadVolumeSerial() { return ReadU32(); }
+		inline u32 ReadVolumeSerial() { return u32(Read7BitEncoded()); }
 		inline u64 ReadFileIndex() { return ReadU64(); }
 		inline u64 ReadFileSize() { return Read7BitEncoded(); }
 
