@@ -81,13 +81,13 @@ FOutcome FHost::ResolveHostName()
 	IpAddresses[0] = 1;
 
 	addrinfo* Info = nullptr;
-	ON_SCOPE_EXIT { if (Info != nullptr) freeaddrinfo(Info); };
+	ON_SCOPE_EXIT { if (Info != nullptr) Socket_FreeAddrInfo(Info); };
 
 	addrinfo Hints = {};
 	Hints.ai_family = AF_INET;
 	Hints.ai_socktype = SOCK_STREAM;
 	Hints.ai_protocol = IPPROTO_TCP;
-	auto Result = getaddrinfo(HostName, nullptr, &Hints, &Info);
+	auto Result = Socket_GetAddrInfo(HostName, nullptr, &Hints, &Info);
 	if (uint32(Result) || Info == nullptr)
 	{
 		return FOutcome::Error("Error encountered resolving");
@@ -115,7 +115,7 @@ FOutcome FHost::ResolveHostName()
 			break;
 		}
 
-		IpAddresses[AddressCount] = htonl(IpAddress);
+		IpAddresses[AddressCount] = Socket_HtoNl(IpAddress);
 		if (++AddressCount >= UE_ARRAY_COUNT(IpAddresses))
 		{
 			break;
