@@ -1342,6 +1342,12 @@ FIOSPlatformMisc::EIOSAuthNotificationStatus FIOSPlatformMisc::GetNotificationAu
 	return CurrentAuthStatus;
 }
 
+FString FIOSPlatformMisc::GetPendingActivationProtocol()
+{
+	NSString* ActivationProtocol = [[IOSAppDelegate GetDelegate] GetPendingActivationProtocol];
+	return FString(ActivationProtocol);
+}
+
 // See for more information about the Blobs
 // https://opensource.apple.com/source/xnu/xnu-4570.61.1/osfmk/kern/cs_blobs.h.auto.html
 

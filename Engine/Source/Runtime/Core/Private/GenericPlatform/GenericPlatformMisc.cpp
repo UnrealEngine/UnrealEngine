@@ -1926,6 +1926,12 @@ void FGenericPlatformMisc::UnregisterForRemoteNotifications()
 	// not implemented by default
 }
 
+FString FGenericPlatformMisc::GetPendingActivationProtocol()
+{
+	// not implemented by default
+	return FString();
+}
+
 bool FGenericPlatformMisc::RequestDeviceCheckToken(TFunction<void(const TArray<uint8>&)> QuerySucceededFunc, TFunction<void(const FString&, const FString&)> QueryFailedFunc)
 {
 	// not implemented by default

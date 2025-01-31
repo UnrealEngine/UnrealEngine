@@ -85,6 +85,8 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	};
 	static EIOSAuthNotificationStatus GetNotificationAuthorizationStatus();
     
+	static FString GetPendingActivationProtocol();
+	
     static bool IsEntitlementEnabled(const char *EntitlementToCheck);
 	
 	static class IPlatformChunkInstall* GetPlatformChunkInstall();

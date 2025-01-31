@@ -161,6 +161,7 @@ public:
 	static CORE_API bool IsAllowedRemoteNotifications();
 
 	static CORE_API void HandleNewIntentUri(const FString& IntentUri);
+	static CORE_API FString GetPendingActivationProtocol();
 
 	/** @return Memory representing a true type or open type font provided by the platform as a default font for unreal to consume; empty array if the default font failed to load. */
 	static CORE_API TArray<uint8> GetSystemFontBytes();

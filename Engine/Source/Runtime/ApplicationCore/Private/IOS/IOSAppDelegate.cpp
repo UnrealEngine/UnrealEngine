@@ -937,6 +937,10 @@ static IOSAppDelegate* CachedDelegate = nil;
 	GOverrideThreadWaitTime = BlockTime;
 }
 
+-(NSString*)GetPendingActivationProtocol
+{
+	return self.PendingActivationProtocol;
+}
 
 
 - (NSProcessInfoThermalState)GetThermalState
@@ -1143,47 +1147,41 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 }
 
 #if WITH_IOS_UNIVERSAL_LINKS
-static void HandleUniversalLink(const FString& UniversalLink)
-{
-	static FString ProtocolActivationUri;
-	static FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
-	
-	ProtocolActivationUri = UniversalLink;
-
-	if (!ProtocolActivationUri.IsEmpty())
-	{
-		if (!ProtocolActivationTickerHandle.IsValid())
-		{
-			ProtocolActivationTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-				[](float)
-				{
-					if (FCoreDelegates::OnActivatedByProtocol.IsBound())
-					{
-						FCoreDelegates::OnActivatedByProtocol.Broadcast(ProtocolActivationUri, PLATFORMUSERID_NONE);
-
-						ProtocolActivationUri.Reset();
-						ProtocolActivationTickerHandle.Reset();
-						return false; // remove from ticker
-					}
-
-					return true; // try again next tick
-				}
-			));
-		}
-	}
-	else if (ProtocolActivationTickerHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ProtocolActivationTickerHandle);
-		ProtocolActivationTickerHandle.Reset();
-	}
-}
-
 -(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler 
 {
+	static FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
+	
 	if ([userActivity.activityType isEqualToString:NSUserActivityTypeBrowsingWeb])
 	{
-		NSString* UniversalLink = userActivity.webpageURL.absoluteString;
-		HandleUniversalLink(FString(UniversalLink));
+		self.PendingActivationProtocol = userActivity.webpageURL.absoluteString;
+
+		if ([self.PendingActivationProtocol length] != 0)
+		{
+			if (!ProtocolActivationTickerHandle.IsValid())
+			{
+				ProtocolActivationTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+					[self](float)
+					{
+						if (FCoreDelegates::OnActivatedByProtocol.IsBound())
+						{
+							FCoreDelegates::OnActivatedByProtocol.Broadcast(FString([[IOSAppDelegate GetDelegate] PendingActivationProtocol]), PLATFORMUSERID_NONE);
+
+							self.PendingActivationProtocol = @"";
+							ProtocolActivationTickerHandle.Reset();
+							return false; // remove from ticker
+						}
+
+						return true; // try again next tick
+					}
+				));
+			}
+		}
+		else if (ProtocolActivationTickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(ProtocolActivationTickerHandle);
+			ProtocolActivationTickerHandle.Reset();
+		}
+		
 		return YES;
 	}
 	return NO;

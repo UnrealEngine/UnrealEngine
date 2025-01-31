@@ -216,7 +216,7 @@ APPLICATIONCORE_API
 @property (assign) int RequestedResX;
 @property (assign) int RequestedResY;
 @property (assign) bool bUpdateAvailable;
-
+@property (retain) NSString* PendingActivationProtocol;
 /**
  * @return the single app delegate object
  */
@@ -241,6 +241,7 @@ APPLICATIONCORE_API
 -(void)CheckForZoomAccessibility;
 -(float)GetBackgroundingMainThreadBlockTime;
 -(void)OverrideBackgroundingMainThreadBlockTime:(float)BlockTime;
+-(NSString*)GetPendingActivationProtocol;
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS && !defined(SWIFT_IMPORT)
   +(EDeviceScreenOrientation) ConvertFromUIInterfaceOrientation:(UIInterfaceOrientation)Orientation;

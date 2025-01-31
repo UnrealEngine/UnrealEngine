@@ -1731,6 +1731,11 @@ public:
 	static CORE_API void UnregisterForRemoteNotifications();
 
 	/**
+	* Returns activation protocol that's waiting to be broadcast
+	*/
+	static CORE_API FString GetPendingActivationProtocol();
+
+	/**
 	 * Allows platform at runtime to disable unsupported plugins
 	 *  @param	PluginName	Name of enabled plugin to consider
 	 *	@return	bool		true if plugin should be disabled

@@ -164,6 +164,7 @@ extern void AndroidThunkCpp_SetSharedPreferenceString(const FString& Group, cons
 extern bool AndroidThunkCpp_GetSharedPreferenceStringTypeSafe(const FString& Group, const FString& Key, FString& OutValue);
 extern void AndroidThunkCpp_DeleteSharedPreference(const FString& Group, const FString& Key);
 extern void AndroidThunkCpp_DeleteSharedPreferenceGroup(const FString& Group);
+extern FString AndroidThunkCpp_GetIntentDataAsString();
 #endif
 
 // From AndroidFile.cpp
@@ -353,6 +354,10 @@ void FAndroidMisc::PlatformPreInit()
 	FGenericPlatformMisc::PlatformPreInit();
 	EstablishVulkanDeviceSupport();
 	FAndroidAppEntry::PlatformInit();
+#if USE_ANDROID_JNI
+	// Handle launch with intent
+	HandleNewIntentUri(AndroidThunkCpp_GetIntentDataAsString());
+#endif
 }
 
 static volatile bool HeadPhonesArePluggedIn = false;
@@ -1664,14 +1669,12 @@ bool FAndroidMisc::IsAllowedRemoteNotifications()
 #endif
 }
 
-static void HandleNewIntentUri_GameThread(const FString& IntentUri)
+static FString PendingProtocolActivationUri;
+static void HandleNewIntentUri_GameThread()
 {
-	static FString ProtocolActivationUri;
 	static FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
 
-	ProtocolActivationUri = IntentUri;
-
-	if (GAndroidBroadcastIntentData && !ProtocolActivationUri.IsEmpty())
+	if (GAndroidBroadcastIntentData && !PendingProtocolActivationUri.IsEmpty())
 	{
 		if (!ProtocolActivationTickerHandle.IsValid())
 		{
@@ -1680,9 +1683,9 @@ static void HandleNewIntentUri_GameThread(const FString& IntentUri)
 				{
 					if (FCoreDelegates::OnActivatedByProtocol.IsBound())
 					{
-						FCoreDelegates::OnActivatedByProtocol.Broadcast(ProtocolActivationUri, PLATFORMUSERID_NONE);
+						FCoreDelegates::OnActivatedByProtocol.Broadcast(PendingProtocolActivationUri, PLATFORMUSERID_NONE);
 
-						ProtocolActivationUri.Reset();
+						PendingProtocolActivationUri.Reset();
 						ProtocolActivationTickerHandle.Reset();
 						return false; // remove from ticker
 					}
@@ -1699,14 +1702,21 @@ static void HandleNewIntentUri_GameThread(const FString& IntentUri)
 	}
 }
 
+FString FAndroidMisc::GetPendingActivationProtocol()
+{
+	return PendingProtocolActivationUri;
+}
+
 void FAndroidMisc::HandleNewIntentUri(const FString& IntentUri)
 {
+	PendingProtocolActivationUri = IntentUri;
+	
 	// TaskGraph may be null if app was resumed before it's fully initialized, in such cases regular start will pick up the intent and send it again
-	if (!IntentUri.IsEmpty() && FTaskGraphInterface::IsRunning())
+	if (!PendingProtocolActivationUri.IsEmpty() && FTaskGraphInterface::IsRunning())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([IntentUri]()
+		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
 			{
-				HandleNewIntentUri_GameThread(IntentUri);
+				HandleNewIntentUri_GameThread();
 			}, TStatId(), NULL, ENamedThreads::GameThread);
 	}
 }
