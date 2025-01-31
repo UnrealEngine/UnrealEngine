@@ -290,7 +290,7 @@ private:
 	TWriteBarrier<VClass> Inherited[];
 
 	friend class FInterpreter;
-	friend class UVerseClass;
+	friend ::UVerseClass;
 };
 
 template <class SubTypeOfUStruct>
