@@ -906,13 +906,18 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 	}
 
 #if NV_AFTERMATH
-	UE::RHICore::Nvidia::Aftermath::FCrashResult AftermathResult = UE::RHICore::Nvidia::Aftermath::OnGPUCrash();
-	if (AftermathResult.GPUFaultAddress.IsSet())
+	TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;
+	UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
+
+	for (const UE::RHICore::Nvidia::Aftermath::FCrashResult& AftermathResult : AftermathResults)
 	{
-		ForEachDevice(nullptr, [&](FD3D12Device* Device)
+		if (AftermathResult.GPUFaultAddress.IsSet())
 		{
-			D3D12RHI::LogPageFaultData(Device->GetParentAdapter(), Device, D3D12_GPU_VIRTUAL_ADDRESS(*AftermathResult.GPUFaultAddress));
-		});
+			ForEachDevice(nullptr, [&](FD3D12Device* Device)
+			{
+				D3D12RHI::LogPageFaultData(Device->GetParentAdapter(), Device, D3D12_GPU_VIRTUAL_ADDRESS(*AftermathResult.GPUFaultAddress));
+			});
+		}
 	}
 #endif
 #if INTEL_GPU_CRASH_DUMPS
@@ -945,11 +950,14 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 	ErrorMessage.AppendLine(LOCTEXT("GPU Crashed", "GPU Crashed or D3D Device Removed.\n"));
 	ErrorMessage.AppendLine(LOCTEXT("GPU Crash Debugging enabled", "Check log for GPU state information."));
 #if NV_AFTERMATH
-	if (AftermathResult.DumpPath.IsSet())
+	for (const UE::RHICore::Nvidia::Aftermath::FCrashResult& AftermathResult : AftermathResults)
 	{
-		FFormatOrderedArguments Args;
-		Args.Add(FText::FromString(*AftermathResult.DumpPath));
-		ErrorMessage.AppendLineFormat(LOCTEXT("GPU CrashDump", "\nA GPU mini dump has been written to \"{0}\"."), Args);
+		if (AftermathResult.DumpPath.IsSet())
+		{
+			FFormatOrderedArguments Args;
+			Args.Add(FText::FromString(*AftermathResult.DumpPath));
+			ErrorMessage.AppendLineFormat(LOCTEXT("GPU CrashDump", "\nA GPU mini dump has been written to \"{0}\"."), Args);
+		}
 	}
 #endif
 }

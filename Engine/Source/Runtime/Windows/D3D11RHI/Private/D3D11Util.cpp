@@ -96,7 +96,8 @@ static void TerminateOnDeviceRemoved(HRESULT D3DResult, ID3D11Device* Direct3DDe
 	if (D3DResult == DXGI_ERROR_DEVICE_REMOVED)
 	{
 	#if NV_AFTERMATH
-		UE::RHICore::Nvidia::Aftermath::OnGPUCrash();
+		TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;
+		UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
 	#endif
 
 		UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);

@@ -930,7 +930,8 @@ namespace VulkanRHI
 
 			// Make sure we wait on the Aftermath crash dump before we crash.
 #if NV_AFTERMATH
-			UE::RHICore::Nvidia::Aftermath::OnGPUCrash();
+			TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;
+			UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
 #endif
 
 			UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);

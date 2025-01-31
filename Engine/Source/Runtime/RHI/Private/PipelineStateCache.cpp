@@ -1437,20 +1437,19 @@ public:
 		return true;
 	}
 
-	void GetResources(TArray<TRefCountPtr<FRHIResource>>& OutResources, bool bConsolidateWithInterrupt = true)
+	void GetResources(TArray<TRefCountPtr<FRHIResource>>& OutResources, bool bConsolidateWithInterrupt, UE::FTimeout ConsolidationTimeout)
 	{
 		FRWScopeLock InterruptGuard(InterruptLock, SLT_Write);
-		
-		if (bConsolidateWithInterrupt)
-		{
-			// Wait for any in-flight consolidation
-			WaitAndFinishAsyncCacheConsolidation();
 
+		// Wait for any in-flight consolidation.
+		// Consolidation is predicated on command context completion, allow for a timeout in case it's blocked
+		if (bConsolidateWithInterrupt && WaitAndFinishAsyncCacheConsolidation(ConsolidationTimeout))
+		{
 			bIsInterrupt = true;
 			
 			// Kick off a new one
 			FlushResources(false);
-			WaitAndFinishAsyncCacheConsolidation();
+			WaitAndFinishAsyncCacheConsolidation(ConsolidationTimeout);
 
 			bIsInterrupt = false;
 		}
@@ -1587,17 +1586,21 @@ public:
 	}
 
 private:
-	void WaitAndFinishAsyncCacheConsolidation()
+	bool WaitAndFinishAsyncCacheConsolidation(UE::FTimeout Timeout)
 	{
 		if (!RHICompletionEvent)
 		{
-			return;
+			return true;
 		}
-		
-		RHICompletionEvent->Wait();
+
+		if (!RHICompletionEvent->FTaskBase::Wait(Timeout))
+		{
+			return false;
+		}
+
 		RHICompletionEvent = nullptr;
-		
 		FinishAsyncCacheConsolidation();
+		return true;
 	}
 
 	void WaitTasksComplete(FPipelineStateCacheType* PipelineStateCache)
@@ -4436,11 +4439,11 @@ FRHIVertexDeclaration*	PipelineStateCache::GetOrCreateVertexDeclaration(const FV
 	return NewDeclaration;
 }
 
-void PipelineStateCache::GetPipelineStates(TArray<TRefCountPtr<FRHIResource>>& Out, bool bConsolidateCaches)
+void PipelineStateCache::GetPipelineStates(TArray<TRefCountPtr<FRHIResource>>& Out, bool bConsolidateCaches, UE::FTimeout ConsolidationTimeout)
 {
-	GComputePipelineCache.GetResources(Out, bConsolidateCaches);
-	GGraphicsPipelineCache.GetResources(Out, bConsolidateCaches);
-	GWorkGraphPipelineCache.GetResources(Out, bConsolidateCaches);
+	GComputePipelineCache.GetResources(Out, bConsolidateCaches, ConsolidationTimeout);
+	GGraphicsPipelineCache.GetResources(Out, bConsolidateCaches, ConsolidationTimeout);
+	GWorkGraphPipelineCache.GetResources(Out, bConsolidateCaches, ConsolidationTimeout);
 #if RHI_RAYTRACING
 	GRayTracingPipelineCache.GetResources(Out);
 #endif // RHI_RAYTRACING

@@ -88,8 +88,9 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 
 		uint32_t IgnoredPipelines = 0;
 
+		// Get active pipelines, allow one second for consolidation to finish
 		TArray<TRefCountPtr<FRHIResource>> PipelineResources;
-		PipelineStateCache::GetPipelineStates(PipelineResources);
+		PipelineStateCache::GetPipelineStates(PipelineResources, true, FTimeout(FTimespan::FromSeconds(1)));
 
 		// Deduplicate shaders, Aftermath hashes are not local to the parent pipeline
 		for (FRHIResource* Resource : PipelineResources)

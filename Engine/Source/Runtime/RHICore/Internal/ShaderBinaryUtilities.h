@@ -89,7 +89,7 @@ namespace UE::ShaderBinaryUtilities
 		uint64 Offset = 0;
 	};
 	
-	static bool GetShaderBinaryDebugHashDXBC(const void* ShaderBinary, uint32 ByteSize, FUInt128& OutDebugHash)
+	static bool GetShaderBinaryDebugHashDXBC(const void* ShaderBinary, uint32 ByteSize, FString& OutDebugHash)
 	{
 		if (ByteSize < sizeof(DXBC::FHeader))
 		{
@@ -118,9 +118,10 @@ namespace UE::ShaderBinaryUtilities
 				{
 					auto DXILDebugInfo = ChunkCtx.Consume<DXIL::FShaderDebugNameInfo>();
 
-					constexpr uint32 HashLength = 32;
+					constexpr uint32 HashLength   = 32;
+					const     uint32 PdbExtLength = FCString::Strlen(TEXT(".pdb"));
 
-					if (DXILDebugInfo.NameLength != HashLength + FCString::Strlen(TEXT(".pdb")))
+					if (DXILDebugInfo.NameLength != HashLength + PdbExtLength)
 					{
 						UE_LOG(LogRHICore, Display, TEXT("DXIL name length not the expected hash"));
 						return false;
@@ -132,15 +133,18 @@ namespace UE::ShaderBinaryUtilities
 						return false;
 					}
 
-					String::HexToBytes(FUtf8StringView(static_cast<const UTF8CHAR*>(ChunkCtx.Data()), HashLength), reinterpret_cast<uint8*>(&OutDebugHash));
+					OutDebugHash = FString::ConstructFromPtrSize(static_cast<const ANSICHAR*>(ChunkCtx.Data()), HashLength);
 					break;
 				}
 				case 'HSAH':
 				{
 					auto DXILDebugInfo = ChunkCtx.Consume<DXIL::FShaderHashInfo>();
+					static_assert(sizeof(FUInt128) == sizeof(DXILDebugInfo.Digest), "Unexpected digest size");
+					
+					FUInt128 HashBytes;
+					FMemory::Memcpy(&HashBytes, DXILDebugInfo.Digest, sizeof(HashBytes));
 
-					static_assert(sizeof(OutDebugHash) == sizeof(DXILDebugInfo.Digest), "Unexpected digest size");
-					FMemory::Memcpy(&OutDebugHash, DXILDebugInfo.Digest, sizeof(OutDebugHash));
+					OutDebugHash = BytesToHex(reinterpret_cast<const uint8*>(&HashBytes), sizeof(FUInt128));
 					break;
 				}
 			}
