@@ -31,11 +31,11 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct(const FArguments& InArgs, const TArrayView<TWeakObjectPtr<UMediaPlayer>> InMediaPlayers);
 
-	//~Begin IMediaPlayerScrubber
+	//~Begin IMediaPlayerSlider
 	virtual void SetSliderHandleColor(const FSlateColor& InSliderColor) override;
 	virtual void SetSliderBarColor(const FSlateColor& InSliderColor) override;
 	virtual void SetVisibleWhenInactive(EVisibility InVisibility) override;
-	//~End IMediaPlayerScrubber
+	//~End IMediaPlayerSlider
 
 private:
 	bool DoesMediaPlayerSupportSeeking() const;
