@@ -40,6 +40,10 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 	{
 		SetUseIrisReplication(true);
 	}
+	else if (ReplicationSystem == EReplicationSystem::Generic)
+	{
+		SetUseIrisReplication(false);
+	}
 
 	FGameInstancePIEParameters ServerParams;
 	ServerParams.bSimulateInEditor = false;
@@ -58,7 +62,10 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 	FString BrowseError;
 	GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
 
-	SetUseIrisReplication(bPrevShouldUseIrisReplication);
+	if (ReplicationSystem != EReplicationSystem::Default)
+	{
+		SetUseIrisReplication(bPrevShouldUseIrisReplication);
+	}
 
 	return NewInstance;
 }
