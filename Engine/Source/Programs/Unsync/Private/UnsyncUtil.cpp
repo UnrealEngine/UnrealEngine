@@ -495,15 +495,52 @@ GetUniversalPath(const FPath& Path)
 	return Result;
 }
 
-FPath
-NormalizeFilenameUtf8(const std::string& InFilename)
+static FPath
+GetNormalWeaklyCanonicalAbsolutePath(const FPath& InPath)
 {
-	if (InFilename.empty())
+	FPath NormalPath		 = InPath.lexically_normal();
+	FPath CanonicalPath		 = std::filesystem::weakly_canonical(NormalPath);
+	FPath AbsoluteNormalPath = std::filesystem::absolute(CanonicalPath);
+	return AbsoluteNormalPath;
+}
+
+FPath
+NormalizeFilenameWide(std::wstring_view Filename)
+{
+	if (Filename.empty())
 	{
 		return FPath();
 	}
 
-	std::string_view Filename	   = InFilename;
+	std::wstring_view FileUrlPrefix = L"file://";
+	if (Filename.starts_with(FileUrlPrefix))
+	{
+		Filename = Filename.substr(FileUrlPrefix.length());
+	}
+
+	FPath FilenameAsPath = FPath(Filename);
+
+	FPath AbsoluteNormalPath;
+	if (Filename.starts_with(L"\\\\") || Filename.starts_with(L"//"))
+	{
+		AbsoluteNormalPath = FilenameAsPath;  // Assume network paths are absolute
+	}
+	else
+	{
+		AbsoluteNormalPath = GetNormalWeaklyCanonicalAbsolutePath(FilenameAsPath);
+	}
+
+	return AbsoluteNormalPath;
+}
+
+FPath
+NormalizeFilenameUtf8(std::string_view Filename)
+{
+	if (Filename.empty())
+	{
+		return FPath();
+	}
+
 	std::string_view FileUrlPrefix = "file://";
 	if (Filename.starts_with(FileUrlPrefix))
 	{
@@ -519,9 +556,7 @@ NormalizeFilenameUtf8(const std::string& InFilename)
 	}
 	else
 	{
-		FPath NormalPath	= FilenameAsPath.lexically_normal();
-		FPath CanonicalPath = std::filesystem::weakly_canonical(NormalPath);
-		AbsoluteNormalPath	= std::filesystem::absolute(CanonicalPath);
+		AbsoluteNormalPath = GetNormalWeaklyCanonicalAbsolutePath(FilenameAsPath);
 	}
 
 	return AbsoluteNormalPath;
@@ -655,9 +690,9 @@ OpenUrlInDefaultBrowser(const char* Address)
 #if UNSYNC_PLATFORM_WINDOWS
 FPath GetUserHomeDirectory()
 {
-	if (const char* EnvUserProfile = getenv("USERPROFILE"))
+	if (const wchar_t* EnvUserProfile = _wgetenv(L"USERPROFILE"))
 	{
-		return NormalizeFilenameUtf8(EnvUserProfile);
+		return NormalizeFilenameWide(EnvUserProfile);
 	}
 	else
 	{

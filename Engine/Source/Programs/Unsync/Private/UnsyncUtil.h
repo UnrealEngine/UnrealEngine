@@ -367,7 +367,8 @@ BitArraySet(StorageT* Storage, uint64 BitIndex, bool bValue)
 	}
 }
 
-FPath NormalizeFilenameUtf8(const std::string& InFilename);
+FPath NormalizeFilenameWide(std::wstring_view InFilename);
+FPath NormalizeFilenameUtf8(std::string_view InFilename);
 FPath GetAbsoluteNormalPath(const FPath& InPath);
 
 const FBuffer& GetSystemRootCerts();
