@@ -565,5 +565,8 @@ FORTNITE_MAIN_VERSION(AnimSequenceRawDataOnlyFlagRemoval, 183)
 // HLOD relevancy of Level Instances was previously ignored, now taken into account. Reset to the default behavior.
 FORTNITE_MAIN_VERSION(ResetLevelInstanceHLODRelevancy, 184)
 
+// Updated default scene capture post-processing settings to reflect the underlying implementation overrides
+FORTNITE_MAIN_VERSION(SceneCaptureDefaultSettings, 185)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

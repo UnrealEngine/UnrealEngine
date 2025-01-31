@@ -428,6 +428,7 @@ extern TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 	bool bCaptureSceneColor,
 	bool bIsPlanarReflection,
 	FPostProcessSettings* PostProcessSettings,
+	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings,
 	float PostProcessBlendWeight,
 	const AActor* ViewActor,
 	int32 CubemapFaceIndex);
@@ -547,7 +548,9 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		SceneCaptureViewInfo, CaptureComponent->MaxViewDistanceOverride,
 		/* bCaptureSceneColor = */ true,
 		/* bIsPlanarReflection = */ true,
-		&PostProcessSettings, 1.0f,
+		&PostProcessSettings,
+		/* InheritedMainViewPostProcessSettings = */ nullptr,
+		1.0f,
 		/*ViewActor =*/ nullptr,
 		/*CubemapFaceIndex =*/ INDEX_NONE);
 

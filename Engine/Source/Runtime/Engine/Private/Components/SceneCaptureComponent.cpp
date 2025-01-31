@@ -655,9 +655,15 @@ USceneCaptureComponent2D::USceneCaptureComponent2D(const FObjectInitializer& Obj
 	bMainViewFamily = false;
 	bMainViewResolution = false;
 	bMainViewCamera = false;
+	bInheritMainViewCameraPostProcessSettings = false;
 	bIgnoreScreenPercentage = false;
 	
 	TileID = 0;
+
+	// Update default post-processing values to reflect default values (previously and still) applied in code.
+	PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+	PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
+	PostProcessSettings.LumenSurfaceCacheResolution = 0.5f;
 
 	// Legacy initialization.
 	{
@@ -933,15 +939,22 @@ void USceneCaptureComponent2D::PostEditChangeProperty(FPropertyChangedEvent& Pro
 void USceneCaptureComponent2D::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::OrthographicCameraDefaultSettings)
 	{
 		OrthoWidth = 512.0f;
 	}
 
-	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::OrthographicAutoNearFarPlane)
 	{
 		bAutoCalculateOrthoPlanes = false;
+	}
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SceneCaptureDefaultSettings)
+	{
+		// For backwards compatibility, we must preserve the old defaults that do not reflect code overrides in SetupViewFamilyForSceneCapture.
+		PostProcessSettings = FPostProcessSettings::GetDefault();
 	}
 
 	Super::Serialize(Ar);
@@ -1285,6 +1298,14 @@ USceneCaptureComponentCube::USceneCaptureComponentCube(const FObjectInitializer&
 	bTickInEditor = true;
 	bCaptureRotation = false;
 
+	// Update default post-processing values to reflect default values (previously and still) applied in code.
+	PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+	PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
+	PostProcessSettings.LumenSurfaceCacheResolution = 0.5f;
+	PostProcessSettings.VignetteIntensity = 0.0f;
+	PostProcessSettings.LumenReflectionsScreenTraces = 0;
+	PostProcessSettings.LumenFinalGatherScreenTraces = 0;
+
 #if WITH_EDITORONLY_DATA
 	if (!IsRunningCommandlet() && !IsTemplate())
 	{
@@ -1428,6 +1449,19 @@ void USceneCaptureComponentCube::CaptureScene()
 void USceneCaptureComponentCube::UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	Scene->UpdateSceneCaptureContents(this, SceneRenderBuilder);
+}
+
+void USceneCaptureComponentCube::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SceneCaptureDefaultSettings)
+	{
+		// For backwards compatibility, we must preserve the old defaults that do not reflect code overrides in SetupViewFamilyForSceneCapture.
+		PostProcessSettings = FPostProcessSettings::GetDefault();
+	}
+
+	Super::Serialize(Ar);
 }
 
 #if WITH_EDITOR

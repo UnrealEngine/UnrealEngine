@@ -50,6 +50,7 @@
 #include "SceneRenderBuilder.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Engine/PostProcessUtils.h"
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(
@@ -668,6 +669,7 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 	bool bCaptureSceneColor,
 	bool bIsPlanarReflection,
 	FPostProcessSettings* PostProcessSettings,
+	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings,
 	float PostProcessBlendWeight,
 	const AActor* ViewActor,
 	int32 CubemapFaceIndex)
@@ -739,22 +741,31 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 
 		View->StartFinalPostprocessSettings(SceneCaptureViewInfo.ViewOrigin);
 
-		// By default, Lumen is disabled in scene captures, but can be re-enabled with the post process settings in the component.
-		View->FinalPostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
-		View->FinalPostProcessSettings.ReflectionMethod = EReflectionMethod::None;
-
-		// Default surface cache to lower resolution for Scene Capture.  Can be overridden via post process settings.
-		View->FinalPostProcessSettings.LumenSurfaceCacheResolution = 0.5f;
-
-		if (SceneCaptureComponent && SceneCaptureComponent->IsCube())
+		if (InheritedMainViewPostProcessSettings)
 		{
-			// Disable vignette by default for cube maps -- darkened borders don't make sense for an omnidirectional projection.
-			View->FinalPostProcessSettings.VignetteIntensity = 0.0f;
+			View->FinalPostProcessSettings = *InheritedMainViewPostProcessSettings;
+		}
+		else
+		{
+			// Note: Future update to defaults should be reflected in the component constructors with backward-compatible serialization logic.
 
-			// Disable screen traces by default for cube maps -- these don't blend well across face boundaries, creating major lighting seams.
-			// Lumen lighting still has some seams with these disabled, but it's an order of magnitude better.
-			View->FinalPostProcessSettings.LumenReflectionsScreenTraces = 0;
-			View->FinalPostProcessSettings.LumenFinalGatherScreenTraces = 0;
+			// By default, Lumen is disabled in scene captures, but can be re-enabled with the post process settings in the component.
+			View->FinalPostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+			View->FinalPostProcessSettings.ReflectionMethod = EReflectionMethod::None;
+
+			// Default surface cache to lower resolution for Scene Capture.  Can be overridden via post process settings.
+			View->FinalPostProcessSettings.LumenSurfaceCacheResolution = 0.5f;
+
+			if (SceneCaptureComponent && SceneCaptureComponent->IsCube())
+			{
+				// Disable vignette by default for cube maps -- darkened borders don't make sense for an omnidirectional projection.
+				View->FinalPostProcessSettings.VignetteIntensity = 0.0f;
+
+				// Disable screen traces by default for cube maps -- these don't blend well across face boundaries, creating major lighting seams.
+				// Lumen lighting still has some seams with these disabled, but it's an order of magnitude better.
+				View->FinalPostProcessSettings.LumenReflectionsScreenTraces = 0;
+				View->FinalPostProcessSettings.LumenFinalGatherScreenTraces = 0;
+			}
 		}
 
 		if (PostProcessSettings)
@@ -819,19 +830,27 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 	SceneCaptureViewInfo.FOV = InFOV;
 
 	bool bInheritMainViewScreenPercentage = false;
+	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings = nullptr;
 	USceneCaptureComponent2D* SceneCaptureComponent2D = Cast<USceneCaptureComponent2D>(SceneCaptureComponent);
 
 	// Use camera position correction for ortho scene captures
 	if(IsValid(SceneCaptureComponent2D))
 	{
+		const FSceneViewFamily* MainViewFamily = SceneCaptureComponent2D->MainViewFamily;
+
 		if (!SceneCaptureViewInfo.IsPerspectiveProjection() && SceneCaptureComponent2D->bUpdateOrthoPlanes)
 		{
 			SceneCaptureViewInfo.UpdateOrthoPlanes(SceneCaptureComponent2D->bUseCameraHeightAsViewTarget);
 		}
 
-		if (SceneCaptureComponent2D->ShouldRenderWithMainViewResolution() && SceneCaptureComponent2D->MainViewFamily && !SceneCaptureComponent2D->ShouldIgnoreScreenPercentage())
+		if (SceneCaptureComponent2D->ShouldRenderWithMainViewResolution() && MainViewFamily && !SceneCaptureComponent2D->ShouldIgnoreScreenPercentage())
 		{
 			bInheritMainViewScreenPercentage = true;
+		}
+
+		if (SceneCaptureComponent2D->bInheritMainViewCameraPostProcessSettings && MainViewFamily)
+		{
+			InheritedMainViewPostProcessSettings = &MainViewFamily->Views[0]->FinalPostProcessSettings;
 		}
 	}
 
@@ -844,7 +863,7 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 
 	FSceneViewExtensionContext ViewExtensionContext(Scene);
 	ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
-	
+
 	TArray<FSceneView*> Views = SetupViewFamilyForSceneCapture(
 		ViewFamily,
 		SceneCaptureComponent,
@@ -852,7 +871,8 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 		MaxViewDistance, 
 		bCaptureSceneColor,
 		/* bIsPlanarReflection = */ false,
-		PostProcessSettings, 
+		PostProcessSettings,
+		InheritedMainViewPostProcessSettings,
 		PostProcessBlendWeight,
 		ViewActor,
 		CubemapFaceIndex);
@@ -1790,6 +1810,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				bCaptureSceneColor,
 				/* bIsPlanarReflection = */ false,
 				&CaptureComponent->PostProcessSettings,
+				nullptr,
 				CaptureComponent->PostProcessBlendWeight,
 				CaptureComponent->GetViewOwner(),
 				(int32)ECubeFace::CubeFace_MAX);			// Passing max cube face count indicates a view family with all faces

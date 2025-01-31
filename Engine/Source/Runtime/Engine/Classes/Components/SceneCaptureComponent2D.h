@@ -155,7 +155,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture, meta = (DisplayName = "Fog only on rendered pixels"))
 	uint32 bConsiderUnrenderedOpaquePixelAsFullyTranslucent : 1;
 
-	/** Render with main view family (where bIsMainViewFamily == true) */
+	/** Render with main view family, for example with the main editor or game viewport which mark their view families as "main". */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=PassInfo)
 	uint32 bMainViewFamily : 1;
 
@@ -166,6 +166,10 @@ public:
 	/** Render with main view camera.  Enables Main View Family and Resolution.  Temporal AA jitter is matched with main view. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=PassInfo)
 	uint32 bMainViewCamera : 1;
+
+	/** Inherit the main view camera post-process settings and ignore local default values. Local active overrides will function as usual. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PassInfo, meta = (EditCondition = "bMainViewCamera"))
+	uint32 bInheritMainViewCameraPostProcessSettings : 1;
 
 	/** When rendering with main view resolution, ignore screen percentage scale and render at full resolution.  Temporal AA jitter is also disabled. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PassInfo)
