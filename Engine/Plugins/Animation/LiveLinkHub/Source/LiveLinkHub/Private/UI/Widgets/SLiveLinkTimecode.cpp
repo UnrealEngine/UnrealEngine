@@ -375,10 +375,12 @@ void SLiveLinkTimecode::SetCustomTimeStepSubject(const FName SubjectName)
 {
 	if (SubjectName == ActiveSubjectCustomTimeStep)
 	{
-		return;
+		ActiveSubjectCustomTimeStep = NAME_None;
 	}
-
-	ActiveSubjectCustomTimeStep = SubjectName;
+	else
+	{
+		ActiveSubjectCustomTimeStep = SubjectName;
+	}
 
 	const FLiveLinkHubCustomTimeStepSettings Settings = MakeCustomTimeStepSettings();
 
