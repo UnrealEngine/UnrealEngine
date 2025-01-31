@@ -780,8 +780,17 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2D Widg
 
 void SPCGEditorGraphNode::OnNodeChanged()
 {
-	UpdateGraphNode();
-}
+	// Avoid crashing inside slate if we got triggered from a non-game-thread via any
+	//  experimental worker-thread executor
+	// @todo_pcg: revisit
+	if (IsInGameThread()) 
+	{
+		UpdateGraphNode(); 
+	}
+	else
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]() { UpdateGraphNode(); });
+	}}
 
 void SPCGEditorGraphNode::OnNodeRenameInitiated()
 {
