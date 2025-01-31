@@ -414,7 +414,7 @@ private:
 	TObjectPtr<UAnimationBlueprintEditorOptions> EditorOptions;
 
 	/** Cached mesh component held during compilation, used to reconnect debugger */
-	USkeletalMeshComponent* DebuggedMeshComponent;
+	TWeakObjectPtr<USkeletalMeshComponent> DebuggedMeshComponent;
 
 	/** Used to track wither the editor option has changed */
 	bool bPreviousPoseWatchSelectedNodes = false;
