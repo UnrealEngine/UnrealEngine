@@ -11,16 +11,19 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformProcess.h"
 #include "ISettingsModule.h"
+#include "ILiveLinkHubMessagingModule.h"
 #include "LiveLinkEditorSettings.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubCommands.h"
 #include "LiveLinkHubCreatorAppMode.h"
 #include "LiveLinkHubModule.h"
+#include "LiveLinkHubMessageBusSourceSettings.h"
 #include "LiveLinkHubSubjectSettings.h"
 #include "LiveLinkHubTicker.h"
 #include "LiveLinkProviderImpl.h"
 #include "LiveLinkSettings.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
@@ -63,18 +66,15 @@ namespace LiveLinkHubInternalUtils
 	}
 
 	/** Generate the name of the livelinkhub provider. */
-	FString GetProviderName()
+	FString GetProviderName(const FLiveLinkHubInstanceId& Id)
 	{
-		FString ProviderName = TEXT("Live Link Hub");
-
 		uint32 InstanceCount = GetInstanceCount();
 		if (InstanceCount > 1)
 		{
-			// Append a unique ID if more than one instance is running.
-			ProviderName += FString::Printf(TEXT(" (%s)"), *FGuid::NewGuid().ToString().Right(4).ToLower());
+			return Id.ToString();
 		}
 
-		return ProviderName;
+		return TEXT("Live Link Hub");;
 	}
 }
 
@@ -109,7 +109,7 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 
 	SessionManager = MakeShared<FLiveLinkHubSessionManager>();
 
-	LiveLinkProvider = MakeShared<FLiveLinkHubProvider>(SessionManager.ToSharedRef(), LiveLinkHubInternalUtils::GetProviderName());
+	LiveLinkProvider = MakeShared<FLiveLinkHubProvider>(SessionManager.ToSharedRef(), LiveLinkHubInternalUtils::GetProviderName(InstanceId));
 
 	FModuleManager::Get().LoadModule("Settings");
 	FModuleManager::Get().LoadModule("StatusBar");
@@ -132,6 +132,19 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 		ClientsController = MakeShared<FLiveLinkHubClientsController>(LiveLinkProvider.ToSharedRef());
 		SubjectController = MakeShared<FLiveLinkHubSubjectController>();
 	}
+	
+	if (FParse::Param(FCommandLine::Get(), TEXT("Hub")))
+	{
+		OverrideTopologyMode = ELiveLinkTopologyMode::Hub;
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("Spoke")))
+	{
+		OverrideTopologyMode = ELiveLinkTopologyMode::Spoke;
+	}
+
+	// We load it now to ensure we set the connection mode as early as possible to avoid it discovering instances by mistake.
+	ILiveLinkHubMessagingModule* MessagingModule = static_cast<ILiveLinkHubMessagingModule*>(FModuleManager::Get().LoadModule("LiveLinkHubMessaging"));
+	MessagingModule->SetHostTopologyMode(GetTopologyMode());
 
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
 }
@@ -141,6 +154,11 @@ void FLiveLinkHub::InitializePostEngineInit()
 	FLiveLinkHubCommands::Register();
 
 	TabManager = FGlobalTabmanager::Get();
+
+	ILiveLinkHubMessagingModule& MessagingModule = FModuleManager::Get().GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
+
+	// Update the mode in our connection manager as well.
+	MessagingModule.SetInstanceId(InstanceId);
 
 	AddLiveLinkHubApplicationMode("CreatorMode", MakeShared<FLiveLinkHubCreatorAppMode>(SharedThis<FWorkflowCentricApplication>(this)));
 
@@ -170,8 +188,6 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 FLiveLinkHub::~FLiveLinkHub()
 {
-	RemoveAllApplicationModes();
-
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
 	CommandExecutor.Reset();
 
@@ -236,6 +252,82 @@ TSharedPtr<FLiveLinkHubPlaybackController> FLiveLinkHub::GetPlaybackController()
 	return PlaybackController;
 }
 
+ELiveLinkTopologyMode FLiveLinkHub::GetTopologyMode() const
+{
+	if (OverrideTopologyMode)
+	{
+		return *OverrideTopologyMode;
+	}
+
+	if (SessionManager)
+	{
+		if (TSharedPtr<ILiveLinkHubSession> CurrentSession = SessionManager->GetCurrentSession())
+		{
+			return CurrentSession->GetTopologyMode();
+		}
+	}
+
+	return ELiveLinkTopologyMode::Hub;
+}
+
+void FLiveLinkHub::SetTopologyMode(ELiveLinkTopologyMode Mode)
+{
+	checkf(!OverrideTopologyMode, TEXT("Can't set topology mode at runtime if it was set through the command line."));
+
+	if (Mode != GetTopologyMode())
+	{
+		ILiveLinkHubMessagingModule& MessagingModule = FModuleManager::Get().GetModuleChecked<ILiveLinkHubMessagingModule>("LiveLinkHubMessaging");
+
+		// Update the mode in our connection manager as well.
+		MessagingModule.SetHostTopologyMode(Mode);
+
+		if (SessionManager)
+		{
+			if (TSharedPtr<ILiveLinkHubSession> CurrentSession = SessionManager->GetCurrentSession())
+			{
+				CurrentSession->SetTopologyMode(Mode);
+			}
+		}
+
+		if (Mode == ELiveLinkTopologyMode::Spoke)
+		{
+			// Clear out the list of LLH sources if we're switching from a hub to a spoke.
+			constexpr bool bEvenIfPendingKill = true;
+			for (const FGuid& Source : LiveLinkHubClient->GetSources(bEvenIfPendingKill))
+			{
+				if (ULiveLinkSourceSettings* Settings = LiveLinkHubClient->GetSourceSettings(Source))
+				{
+					if (Settings->IsA<ULiveLinkHubMessageBusSourceSettings>())
+					{
+						LiveLinkHubClient->RemoveSource(Source);
+					}
+				}
+			}
+		}
+
+		TopologyModeChangedDelegate.Broadcast(Mode);
+	}
+}
+
+void FLiveLinkHub::ToggleTopologyMode()
+{
+	ELiveLinkTopologyMode CurrentMode = GetTopologyMode();
+	if (CurrentMode == ELiveLinkTopologyMode::Hub)
+	{
+		SetTopologyMode(ELiveLinkTopologyMode::Spoke);
+	}
+	else
+	{
+		SetTopologyMode(ELiveLinkTopologyMode::Hub);
+	}
+}
+
+bool FLiveLinkHub::CanSetTopologyMode() const
+{
+	// Can't modify topology if it was overridden through the command line.
+	return !OverrideTopologyMode.IsSet();
+}
+
 void FLiveLinkHub::MapToolkitCommands()
 {
 	const FLiveLinkHubCommands& Commands = FLiveLinkHubCommands::Get();
@@ -248,6 +340,18 @@ void FLiveLinkHub::MapToolkitCommands()
 		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanSaveConfig));
 
 	FLiveLinkHubApplication::MapToolkitCommands();
+}
+
+void FLiveLinkHub::OnClose()
+{
+	// Make sure to send a disconnect message to every UE Client to ensure that they remove their LiveLinkHub source.
+	if (TSharedPtr<ILiveLinkHubSession> CurrentSession = SessionManager->GetCurrentSession())
+	{
+		// Note: This has to be done before the LiveLink Provider is destroyed.
+		CurrentSession->RemoveAllClients();
+	}
+
+	FWorkflowCentricApplication::OnClose();
 }
 
 void FLiveLinkHub::OnStaticDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, TSubclassOf<ULiveLinkRole> InRole, const FLiveLinkStaticDataStruct& InStaticDataStruct) const

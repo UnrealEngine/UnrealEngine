@@ -36,13 +36,17 @@ FLiveLinkPanelController::FLiveLinkPanelController(TAttribute<bool> bInReadOnly)
 
 FLiveLinkPanelController::~FLiveLinkPanelController()
 {
-	if (Client)
+	if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 	{
-		Client->OnLiveLinkSourcesChanged().Remove(OnSourcesChangedHandle);
-		OnSourcesChangedHandle.Reset();
+		ILiveLinkClient* LiveLinkClient = (FLiveLinkClient*)&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+		if (LiveLinkClient)
+		{
+			LiveLinkClient->OnLiveLinkSourcesChanged().Remove(OnSourcesChangedHandle);
+			OnSourcesChangedHandle.Reset();
 
-		Client->OnLiveLinkSubjectsChanged().Remove(OnSubjectsChangedHandle);
-		OnSubjectsChangedHandle.Reset();
+			LiveLinkClient->OnLiveLinkSubjectsChanged().Remove(OnSubjectsChangedHandle);
+			OnSubjectsChangedHandle.Reset();
+		}
 	}
 }
 

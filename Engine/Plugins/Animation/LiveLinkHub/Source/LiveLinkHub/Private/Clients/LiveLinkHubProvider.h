@@ -76,12 +76,28 @@ public:
 	 */
 	void ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
 
+	/**
+	 * Send a disconnect message to all connected clients.
+	 */
+	void DisconnectAll();
+
+	/**
+	 * Send a disconnect message to a single client.
+	 */
+	void DisconnectClient(const FLiveLinkHubClientId& ClientId);
+
+	/** Called when the topology mode changed for this app. */
+	void PostUpdateTopologyMode(ELiveLinkTopologyMode TopologyMode);
+
 private:
 	/** Handle a connection message resulting from a livelink hub message bus source connecting to this provider. */
 	void HandleHubConnectMessage(const FLiveLinkHubConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	
 	/** Handle a client info message being received. Happens when new information about a client is received (ie. Client has changed map) */
 	void HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	/** Handle a client (UE or Hub) sending a disconnect request. */
+	void HandleHubDisconnectMessage(const FLiveLinkHubDisconnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
 	/** Send timecode settings to connected UE Clients. */
 	void SendTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId);
@@ -91,7 +107,7 @@ private:
 
 	/** Send a message to clients that are connected and enabled through the hub clients list. */
 	template<typename MessageType>
-	void SendMessageToEnabledClients(MessageType* Message)
+	void SendMessageToEnabledClients(MessageType* Message, EMessageFlags Flags = EMessageFlags::None)
 	{
 		TArray<FMessageAddress> AllAddresses;
 		GetConnectedAddresses(AllAddresses);
@@ -101,7 +117,7 @@ private:
 			return ShouldTransmitToClient_AnyThread(Address);
 		});
 
-		SendMessage(Message, EnabledAddresses);
+		SendMessage(Message, EnabledAddresses, Flags);
 	}
 
 	/**
@@ -109,6 +125,14 @@ private:
 	 * You can specify an additional filter method if you want to filter based on the client info.
 	 **/
 	bool ShouldTransmitToClient_AnyThread(FMessageAddress Address, TFunctionRef<bool(const FLiveLinkHubUEClientInfo* ClientInfoPtr)> AdditionalFilter = [](const FLiveLinkHubUEClientInfo* ClientInfoPtr){ return true; }) const;
+
+	/** Broadcast a message telling all UE clients to connect to this instance. */
+	void ConnectToAllHubClients();
+
+	/** Broadcast a message telling all Hub clients to connect to this instance. */
+	void ConnectToAllUEClients();
+
+	void CloseConnections(const TArray<FMessageAddress>& ClosedAddresses);
 
 protected:
 	//~ Begin ILiveLinkHubClientsModel interface

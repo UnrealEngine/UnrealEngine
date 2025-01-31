@@ -12,6 +12,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UI/Widgets/LiveLinkHubMainTabController.h"
+#include "UI/Widgets/SLiveLinkHubTopologyModeSwitcher.h"
 #include "UI/Window/ModalWindowManager.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -25,8 +26,6 @@ FLiveLinkHubWindowController::FLiveLinkHubWindowController()
 
 FLiveLinkHubWindowController::~FLiveLinkHubWindowController()
 {
-	FGlobalTabmanager::Get()->SaveAllVisualState();
-
 	if (RootWindow)
 	{
 		RootWindow->SetOnWindowClosed(nullptr);
@@ -111,7 +110,21 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 				.Text(FText::FromString(FLiveLinkHub::Get()->GetLiveLinkProvider()->GetProviderName()))
 		];
 
-	FGlobalTabmanager::Get()->FindExistingLiveTab(StandaloneTabId)->SetTitleBarRightContent(ProviderNameWidget);
+	TSharedRef<SWidget> RightMenuWidget = 
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			ProviderNameWidget
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(4.0f)
+		[
+			SNew(SLiveLinkHubTopologyModeSwitcher)
+		];
+
+		FGlobalTabmanager::Get()->FindExistingLiveTab(StandaloneTabId)->SetTitleBarRightContent(RightMenuWidget);
 }
 
 TSharedPtr<FModalWindowManager> FLiveLinkHubWindowController::InitializeSlateApplication()
@@ -140,7 +153,8 @@ void FLiveLinkHubWindowController::OnWindowClosed(const TSharedRef<SWindow>& Win
 {
 	if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
 	{
-		LiveLinkHub->OnClose();
+		FGlobalTabmanager::Get()->SaveAllVisualState();
+		LiveLinkHub->CloseWindow(EAssetEditorCloseReason::CloseAllAssetEditors);
 	}
 
 	RootWindow.Reset();

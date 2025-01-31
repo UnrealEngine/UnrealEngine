@@ -36,7 +36,7 @@ protected:
 	
 public:
 	/** If enabled, discovered clients will be automatically added to the current session. */
-	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", DisplayName = "Automatically add discovered clients")
+	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", DisplayName = "Auto Connect Mode")
 	ELiveLinkHubAutoConnectMode AutoConnectClients = ELiveLinkHubAutoConnectMode::All;
 
 	/** The size in megabytes to buffer when streaming a recording. */

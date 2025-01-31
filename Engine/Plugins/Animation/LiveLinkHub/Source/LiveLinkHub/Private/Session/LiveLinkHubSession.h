@@ -38,6 +38,9 @@ public:
 	/** Remove a client from this session. Note: Must be called from game thread. */
 	virtual void RemoveClient(const FLiveLinkHubClientId& Client) = 0;
 
+	/** Remove all clients from this session. Note: Must be called from game thread. */
+	virtual void RemoveAllClients() = 0;
+
 	/** Returns whether a client is in this session. */
 	virtual bool IsClientInSession(const FLiveLinkHubClientId& Client) = 0;
 
@@ -67,6 +70,12 @@ public:
 
 	/** Set the CustomTimeStep settings for the current session. */
 	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const = 0;
+
+	/** Get the topology mode for this instance. */
+	virtual ELiveLinkTopologyMode GetTopologyMode() const = 0;
+
+	/** Set the topology mode for this instance. */
+	virtual void SetTopologyMode(ELiveLinkTopologyMode Mode) = 0;
 };
 
 class FLiveLinkHubSession : public ILiveLinkHubSession, public TSharedFromThis<FLiveLinkHubSession>
@@ -124,6 +133,7 @@ public:
 		{
 			LiveLinkProvider->ResetTimecodeSettings(Client);
 			LiveLinkProvider->ResetCustomTimeStepSettings(Client);
+			LiveLinkProvider->DisconnectClient(Client);
 		}
 
 		{
@@ -132,6 +142,39 @@ public:
 		}
 
 		OnClientRemovedFromSessionDelegate.Broadcast(Client);
+	}
+
+	virtual void RemoveAllClients() override
+	{
+		check(IsInGameThread());
+
+		TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider();
+
+		TSet<FLiveLinkHubClientId> Clients;
+		{
+			FReadScopeLock Locker(SessionDataLock);
+			Clients = CachedSessionClients;
+		}
+
+		if (LiveLinkProvider)
+		{
+			for (const FLiveLinkHubClientId& ClientId : Clients)
+			{
+				LiveLinkProvider->ResetTimecodeSettings(ClientId);
+				LiveLinkProvider->ResetCustomTimeStepSettings(ClientId);
+				LiveLinkProvider->DisconnectClient(ClientId);
+			}
+		}
+
+		{
+			FWriteScopeLock Locker(SessionDataLock);
+			CachedSessionClients.Reset();
+		}
+
+		for (const FLiveLinkHubClientId& ClientId : Clients)
+		{
+			OnClientRemovedFromSessionDelegate.Broadcast(ClientId);
+		}
 	}
 
 	virtual bool IsClientInSession(const FLiveLinkHubClientId& Client) override
@@ -188,9 +231,30 @@ public:
 		SessionData->CustomTimeStepSettings = CustomTimeStepSettings;
 	}
 
+	virtual ELiveLinkTopologyMode GetTopologyMode() const override
+	{
+		FReadScopeLock Locker(SessionDataLock);
+		return SessionData->TopologyMode;
+	}
+
+	virtual void SetTopologyMode(ELiveLinkTopologyMode Mode) override
+	{
+		{
+			FWriteScopeLock Locker(SessionDataLock);
+			SessionData->TopologyMode = Mode;
+		}
+
+		RemoveAllClients();
+
+		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider())
+		{
+			LiveLinkProvider->PostUpdateTopologyMode(Mode);
+		}
+	}
+
 	void AddRestoredClient(FLiveLinkHubUEClientInfo& InOutRestoredClientInfo)
 	{
-		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkProvider())
+		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider())
 		{
 			LiveLinkProvider->AddRestoredClient(InOutRestoredClientInfo);
 

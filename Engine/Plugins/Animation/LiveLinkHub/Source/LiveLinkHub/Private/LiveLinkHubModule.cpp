@@ -82,7 +82,8 @@ void FLiveLinkHubModule::ShutdownModule()
 	{
 		Ticker.Stop();
 		Ticker.Exit();
-
+		// Application modes keep a shared reference to LiveLinkHub so we have to clear them before resetting the livelinkhub shared ptr.
+		LiveLinkHub->RemoveAllApplicationModes();
 		LiveLinkHub.Reset();
 	}
 }

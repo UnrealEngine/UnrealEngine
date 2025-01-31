@@ -49,7 +49,6 @@ namespace LiveLinkHubProviderUtils
 			}
 		}
 
-
 		ensureMsgf(false, TEXT("Feature %s is unavailable"), *INetworkMessagingExtension::ModularFeatureName.ToString());
 		return nullptr;
 	}
@@ -85,6 +84,7 @@ FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionM
 	FMessageEndpointBuilder EndpointBuilder = FMessageEndpoint::Builder(*GetProviderName());
 	EndpointBuilder.WithHandler(MakeHandler<FLiveLinkClientInfoMessage>(&FLiveLinkHubProvider::HandleClientInfoMessage));
 	EndpointBuilder.WithHandler(MakeHandler<FLiveLinkHubConnectMessage>(&FLiveLinkHubProvider::HandleHubConnectMessage));
+	EndpointBuilder.WithHandler(MakeHandler<FLiveLinkHubDisconnectMessage>(&FLiveLinkHubProvider::HandleHubDisconnectMessage));
 
 	CreateMessageEndpoint(EndpointBuilder);
 
@@ -138,6 +138,66 @@ void FLiveLinkHubProvider::ResetCustomTimeStepSettings(const FLiveLinkHubClientI
 	SendCustomTimeStepSettings(ResetCustomTimeStepSettings, ClientId);
 }
 
+void FLiveLinkHubProvider::DisconnectAll()
+{
+	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Sending DisconnectAll message (%s)"), *GetEndpointAddress().ToString());
+
+	FLiveLinkHubDisconnectMessage DisconnectMessage;
+	DisconnectMessage.ProviderName = GetProviderName();
+	DisconnectMessage.MachineName = GetMachineName();
+
+	// todo: Clear address cache to prevent getting connection closed notifications
+	//AddressToIdCache.Reset()
+
+	SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(DisconnectMessage)), EMessageFlags::Reliable);
+	
+	TArray<FMessageAddress> AllAddresses;
+	GetConnectedAddresses(AllAddresses);
+	for (const FMessageAddress& Address : AllAddresses)
+	{
+		CloseConnection(Address);
+	}
+}
+
+void FLiveLinkHubProvider::DisconnectClient(const FLiveLinkHubClientId& Client)
+{
+	FLiveLinkHubDisconnectMessage DisconnectMessage;
+	DisconnectMessage.ProviderName = GetProviderName();
+	DisconnectMessage.MachineName = GetMachineName();
+
+	TArray<FMessageAddress> AllAddresses;
+	GetConnectedAddresses(AllAddresses);
+
+	FMessageAddress* TargetAddress = AllAddresses.FindByPredicate(
+		[this, Client](const FMessageAddress& Address)
+		{
+			return AddressToIdCache.FindChecked(Address) == Client;
+		});
+
+	// Todo: We may want to remove the client info and tracked address.
+	if (TargetAddress)
+	{
+		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Sending Disconnect message from %s to %s"), *GetEndpointAddress().ToString(), *TargetAddress->ToString());
+		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(DisconnectMessage)), *TargetAddress, EMessageFlags::Reliable);
+		CloseConnection(*TargetAddress);
+	}
+}
+
+void FLiveLinkHubProvider::PostUpdateTopologyMode(ELiveLinkTopologyMode TopologyMode)
+{
+	// Hub -> Spoke: Disconnect from all clients, then connect to discovered hubs
+	// Spokes -> Hub: Disconnect from everything all clients, then connect to discovered UE clients
+
+	if (TopologyMode == ELiveLinkTopologyMode::Hub)
+	{
+		ConnectToAllUEClients();
+	}
+	else if (TopologyMode == ELiveLinkTopologyMode::Spoke)
+	{
+		ConnectToAllHubClients();
+	}
+}
+
 void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId)
 {
 	if (ClientId.IsValid())
@@ -147,12 +207,19 @@ void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettin
 
 		FMessageAddress* TargetAddress = AllAddresses.FindByPredicate([this, ClientId](const FMessageAddress& Address)
 		{
-			return AddressToIdCache.FindChecked(Address) == ClientId;
+			if (FLiveLinkHubClientId* FoundId = AddressToIdCache.Find(Address))
+			{
+				return *FoundId == ClientId;
+			}
+
+			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find client id for address %s."), *Address.ToString());
+			return false;
+
 		});
 
 		if (TargetAddress)
 		{
-			SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubTimecodeSettings>(InSettings));
+			SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubTimecodeSettings>(InSettings), *TargetAddress, EMessageFlags::Reliable);
 		}
 	}
 	else
@@ -176,13 +243,13 @@ void FLiveLinkHubProvider::SendCustomTimeStepSettings(const FLiveLinkHubCustomTi
 
 		if (TargetAddress)
 		{
-			SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings));
+			SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings), *TargetAddress, EMessageFlags::Reliable);
 		}
 	}
 	else
 	{
 		// Invalid ID means we're broadcasting to all clients.
-		SendMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings));
+		SendMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings), EMessageFlags::Reliable);
 	}
 }
 
@@ -233,6 +300,17 @@ TOptional<FLiveLinkHubUEClientInfo> FLiveLinkHubProvider::GetClientInfo(FLiveLin
 
 void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received connect message from %s"), *Context->GetSender().ToString());
+
+	const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
+	if (!UE::LiveLink::Messaging::CanTransmitTo(Mode, Message.ClientInfo.TopologyMode))
+	{
+		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Denying connection from %s since its mode is incompatible with this provider's."), *Context->GetSender().ToString());
+		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(GetProviderName(), GetMachineName()), Context->GetSender(), EMessageFlags::Reliable);
+		CloseConnection(Context->GetSender());
+		return;
+	}
+
 	FLiveLinkConnectMessage ConnectMessage;
 	ConnectMessage.LiveLinkVersion = Message.ClientInfo.LiveLinkVersion;
 	FLiveLinkProvider::HandleConnectMessage(ConnectMessage, Context);
@@ -343,6 +421,8 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	
 void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received ClientInfo message from %s"), *Context->GetSender().ToString());
+
 	FMessageAddress Address = Context->GetSender();
 
 	FLiveLinkHubClientId ClientId = AddressToIdCache.FindRef(Address);
@@ -368,6 +448,22 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 	if (ClientId.IsValid())
 	{
 		OnClientEventDelegate.Broadcast(ClientId, EClientEventType::Modified);
+	}
+}
+
+void FLiveLinkHubProvider::HandleHubDisconnectMessage(const FLiveLinkHubDisconnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+{
+	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received disconnect message from %s"), *Context->GetSender().ToString());
+
+	// Received a disconnect message from the livelinkhub source (it was probably deleted), so let's remove this client from the session
+	const FMessageAddress Address = Context->GetSender();
+
+	// Disabling it, so reset its timecode and custom time step.
+	FLiveLinkHubClientId ClientId = AddressToIdCache.FindRef(Address);
+	if (TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
+	{
+		// The session will handle resetting the timecode settings and removing it from the cache.
+		Manager->GetCurrentSession()->RemoveClient(ClientId);
 	}
 }
 
@@ -409,7 +505,35 @@ bool FLiveLinkHubProvider::ShouldTransmitToClient_AnyThread(FMessageAddress Addr
 	return true;
 }
 
+void FLiveLinkHubProvider::ConnectToAllHubClients()
+{
+	Publish(FMessageEndpoint::MakeMessage<FLiveLinkHubDiscoveryMessage>(GetProviderName(), ELiveLinkTopologyMode::Spoke, FLiveLinkHub::Get()->GetId()));
+}
+
+void FLiveLinkHubProvider::ConnectToAllUEClients()
+{
+	Publish(FMessageEndpoint::MakeMessage<FLiveLinkHubDiscoveryMessage>(GetProviderName(), ELiveLinkTopologyMode::Hub, FLiveLinkHub::Get()->GetId()));
+}
+
 void FLiveLinkHubProvider::OnConnectionsClosed(const TArray<FMessageAddress>& ClosedAddresses)
+{
+	CloseConnections(ClosedAddresses);
+
+	for (FMessageAddress TrackedAddress : ClosedAddresses)
+	{
+		FWriteScopeLock Locker(ClientsMapLock);
+		if (FLiveLinkHubClientId* ClientId = AddressToIdCache.Find(TrackedAddress))
+		{
+			// Removing this might have implications for restoring sessions.
+			// We could instead remove this when the connection is forcibly closed.
+			ClientsMap.Remove(*ClientId);
+		}
+
+		AddressToIdCache.Remove(TrackedAddress);
+	}
+}
+
+void FLiveLinkHubProvider::CloseConnections(const TArray<FMessageAddress>& ClosedAddresses)
 {
 	// List of OldId -> NewId
 	TArray<FLiveLinkHubClientId> Notifications;
@@ -431,12 +555,6 @@ void FLiveLinkHubProvider::OnConnectionsClosed(const TArray<FMessageAddress>& Cl
 	for (const FLiveLinkHubClientId& Client : Notifications)
 	{
 		OnClientEventDelegate.Broadcast(Client, EClientEventType::Disconnected);
-	}
-
-	for (FMessageAddress TrackedAddress : ClosedAddresses)
-	{
-		FWriteScopeLock Locker(ClientsMapLock);
-		AddressToIdCache.Remove(TrackedAddress);
 	}
 }
 
@@ -463,8 +581,13 @@ TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 	const FString AutoConnectValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetNameStringByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
 	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation, AutoConnectValue);
 
+	// In case this is handled by the discovery manager (which doesn't directly handle LiveLinkHub messages)
+	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::IdAnnotation, FLiveLinkHub::Get()->GetId().ToString());
+
 	TMap<FName, FString> BaseAnnotations = FLiveLinkProvider::GetAnnotations();
 	BaseAnnotations.Append(AnnotationsCopy);
+	// In case this is handled by the discovery manager (which doesn't directly handle LiveLinkHub messages)
+	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::IdAnnotation, FLiveLinkHub::Get()->GetId().ToString());
 
 	return BaseAnnotations;
 }
@@ -499,7 +622,14 @@ FText FLiveLinkHubProvider::GetClientDisplayName(FLiveLinkHubClientId InAddress)
 
 	if (const FLiveLinkHubUEClientInfo* ClientInfoPtr = ClientsMap.Find(InAddress))
 	{
-		DisplayName = FText::FromString(FString::Format(TEXT("{0} ({1})"), {*ClientInfoPtr->Hostname, *ClientInfoPtr->CurrentLevel}));
+		if (ClientInfoPtr->TopologyMode == ELiveLinkTopologyMode::Hub)
+		{
+			DisplayName = FText::FromString(ClientInfoPtr->LiveLinkInstanceName);
+		}
+		else
+		{
+			DisplayName = FText::FromString(FString::Format(TEXT("{0} ({1})"), {*ClientInfoPtr->Hostname, *ClientInfoPtr->CurrentLevel }));
+		}
 	}
 	else
 	{

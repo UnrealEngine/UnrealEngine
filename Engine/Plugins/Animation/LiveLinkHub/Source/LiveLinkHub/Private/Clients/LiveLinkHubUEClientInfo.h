@@ -63,6 +63,8 @@ struct FLiveLinkHubUEClientInfo
 		, Hostname(InClientInfo.Hostname)
 		, ProjectName(InClientInfo.ProjectName)
 		, CurrentLevel(InClientInfo.CurrentLevel)
+		, LiveLinkInstanceName(InClientInfo.LiveLinkInstanceName)
+		, TopologyMode(InClientInfo.TopologyMode)
 	{
 	}
 
@@ -102,6 +104,14 @@ struct FLiveLinkHubUEClientInfo
 	/** Name of the current level opened. */
 	UPROPERTY(VisibleAnywhere, Category = "Client Details")
 	FString CurrentLevel;
+
+	/** If this is representing a LiveLinkHub instance in Hub mode, this holds the LiveLink provider name, otherwise it's empty. */
+	UPROPERTY()
+	FString LiveLinkInstanceName;
+
+	/** Whether the client is a hub or an unreal instance. */
+	UPROPERTY()
+	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient;
 	
 	/** Subjects that should not be transmitted to this client. */
 	UPROPERTY()

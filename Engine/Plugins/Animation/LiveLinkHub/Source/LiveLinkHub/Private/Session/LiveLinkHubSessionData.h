@@ -65,6 +65,10 @@ public:
 	UPROPERTY()
 	bool bUseLiveLinkHubAsCustomTimeStepSource = false;
 
+	/** If the hub should be a hub or a spoke. Hubs can only connect to UE instances, while spokes can connect to other hubs. */
+	UPROPERTY()
+	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::Hub;
+
 	/** Generic / extensible storage for additional fields to be serialized with the session. */
 	UPROPERTY(Instanced) // Instanced so that the contained types are serialized inline.
 	TMap<TSubclassOf<ULiveLinkHubSessionExtraData>, TObjectPtr<ULiveLinkHubSessionExtraData>> ExtraDatas;
