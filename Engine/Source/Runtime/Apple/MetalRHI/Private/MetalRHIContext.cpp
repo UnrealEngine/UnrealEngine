@@ -182,7 +182,14 @@ void FMetalRHICommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInf
 	
 	StateCache.SetStateDirty();
 	StateCache.SetRenderTargetsActive(true);
-	StateCache.StartRenderPass(InInfo, QueryBuffer->GetCurrentQueryBuffer());
+	
+	FMetalQueryBuffer* VisBuffer = nullptr;
+	if(InInfo.NumOcclusionQueries > 0)
+	{
+		VisBuffer = QueryBuffer->AcquireQueryBuffer(InInfo.NumOcclusionQueries);
+	}
+		
+	StateCache.StartRenderPass(InInfo, VisBuffer);
 	
 	RenderPassDesc = StateCache.GetRenderPassDescriptor();
 	
@@ -416,8 +423,6 @@ void FMetalRHICommandContext::CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffe
 
 void FMetalRHICommandContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 {
-	GetQueryBufferPool()->ReleaseCurrentQueryBuffer();
-	
 	if(CurrentEncoder.IsAnyCommandEncoderActive())
 	{
 		CurrentEncoderFence = CurrentEncoder.EndEncoding();

@@ -52,8 +52,7 @@ public:
 	enum
 	{
 		EQueryBufferAlignment = 8,
-		EQueryResultMaxSize   = 8,
-		EQueryBufferMaxSize   = (1 << 18)
+		EQueryResultMaxSize   = 8
 	};
 
 	// Disallow a default constructor
@@ -63,10 +62,14 @@ public:
 	~FMetalQueryBufferPool();
 
 	void Allocate(FMetalQueryResult& NewQuery);
+	
+	FMetalQueryBuffer* AcquireQueryBuffer(uint32_t NumOcclusionQueries);
 	FMetalQueryBuffer* GetCurrentQueryBuffer();
 	void ReleaseCurrentQueryBuffer();
 	void ReleaseQueryBuffer(FMetalBufferPtr Buffer);
 
+	uint32_t BufferSize = 0;
+	
 	TRefCountPtr<FMetalQueryBuffer> CurrentBuffer;
 	TArray<FMetalBufferPtr> Buffers;
 	FMetalDevice& Device;
