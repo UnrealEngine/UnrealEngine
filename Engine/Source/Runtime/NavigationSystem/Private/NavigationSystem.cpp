@@ -5054,10 +5054,15 @@ void UNavigationSystemV1::RemoveLevelCollisionFromOctree(ULevel* Level)
 
 void UNavigationSystemV1::OnPostLoadMap(UWorld* LoadedWorld)
 {
+	if (LoadedWorld != GetWorld())
+	{
+		return;
+	}
+
 	UE_LOG(LogNavigation, Verbose, TEXT("%hs (Package: %s)"), __FUNCTION__, *GetNameSafe(LoadedWorld->GetOuter()));
 
 	// If map has been loaded and there are some navigation bounds volumes 
-	// then create appropriate navigation structured
+	// then create appropriate navigation structure.
 	ANavigationData* NavData = GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
 
 	// Do this if there's currently no navigation
