@@ -428,9 +428,18 @@ void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTar
 
 	if (BakerSettings->bRenderComponentOnly)
 	{
+		const TArray<TObjectPtr<USceneComponent>>& AttachChildren = BakedDataComponent->GetAttachChildren();
+
 		SceneCaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-		SceneCaptureComponent->ShowOnlyComponents.Empty(1);
+		SceneCaptureComponent->ShowOnlyComponents.Empty(1 + AttachChildren.Num());
 		SceneCaptureComponent->ShowOnlyComponents.Add(BakedDataComponent);
+		for (TWeakObjectPtr<USceneComponent> WeakChildComponent : AttachChildren)
+		{
+			if (UPrimitiveComponent* ChildComponent = Cast<UPrimitiveComponent>(WeakChildComponent.Get()))
+			{
+				SceneCaptureComponent->ShowOnlyComponents.Add(ChildComponent);
+			}
+		}
 	}
 	else
 	{
