@@ -1197,7 +1197,14 @@ void FEQSDebugger::StoreQuery(const TSharedPtr<FEnvQueryInstance>& QueryInstance
 {
 	SCOPE_CYCLE_COUNTER(STAT_AI_EQS_Debug_StoreQuery);
 
-	StoredQueries.Remove(nullptr);
+	for (TMap<FObjectKey, TArray<FEnvQueryInfo>>::TIterator It(StoredQueries); It; ++It)
+	{
+		if (It.Key().ResolveObjectPtr() == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	if (!QueryInstance.IsValid() || QueryInstance->World == nullptr)
 	{
 		return;

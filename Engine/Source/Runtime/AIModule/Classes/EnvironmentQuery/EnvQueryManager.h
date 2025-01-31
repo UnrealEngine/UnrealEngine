@@ -191,7 +191,7 @@ struct FEQSDebugger
 
 protected:
 	// maps owner to performed queries
-	TMap<const UObject*, TArray<FEnvQueryInfo> > StoredQueries;
+	TMap<FObjectKey, TArray<FEnvQueryInfo>> StoredQueries;
 };
 
 FArchive& operator<<(FArchive& Ar, FEQSDebugger::FStatsInfo& Data);
