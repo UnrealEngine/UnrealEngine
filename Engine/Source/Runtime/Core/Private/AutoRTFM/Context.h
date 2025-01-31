@@ -5,21 +5,23 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "ContextStatus.h"
 #include "HAL/PlatformTLS.h"
+#include "IntrusivePool.h"
 #include "StackRange.h"
 #include "OpenHashThrottler.h"
 #include "TaskArray.h"
+#include "Transaction.h"
 #include "Pool.h"
 
 namespace AutoRTFM
 {
 
 class FLineLock;
-class FTransaction;
 class FCallNest;
 
-class FContext
+class FContext final
 {
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
+	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
 
 public:
     static FContext* Get();
@@ -139,6 +141,7 @@ public:
 	}
 
 	inline FTaskPool& GetTaskPool() { return TaskPool; }
+	inline FTransactionPool& GetTransactionPool() { return TransactionPool; }
 
 private:
 	static FContext ContextSingleton;
@@ -174,6 +177,7 @@ private:
 	uint32 StackLocalInitializerDepth = 0;
 	TTask<void()> PostAbortCallback;
 	FTaskPool TaskPool;
+	FTransactionPool TransactionPool;
 	FOpenHashThrottler OpenHashThrottler{
 		/* LogInterval            */ 10,   // Log every 10 seconds.
 		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.

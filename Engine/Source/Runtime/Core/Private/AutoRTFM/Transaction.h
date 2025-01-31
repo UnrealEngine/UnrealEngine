@@ -8,6 +8,7 @@
 #include "CoreTypes.h"
 #include "HitSet.h"
 #include "IntervalTree.h"
+#include "IntrusivePool.h"
 #include "StackRange.h"
 #include "Stats.h"
 #include "TaskArray.h"
@@ -19,6 +20,20 @@ class FContext;
 
 class FTransaction final
 {
+	friend class TIntrusivePool<FTransaction, 16>;
+
+	void Ressurect(FContext* const InContext);
+	void Suppress();
+	FTransaction** GetIntrusiveAddress();
+
+	// Constructor.
+	// The transaction is constructed in an initial Closed state.
+	FTransaction(FContext* const Context);
+
+	// Destructor.
+	// The transaction must we in a Done state.
+	~FTransaction();
+
 public:
 	// State flow diagram for a transaction:
 	//                       ┌──────────────────────────────────────┐
@@ -55,14 +70,6 @@ public:
 		// Once in this state the transaction must be reset with Reset() or destructed.
 		Done,
 	};
-
-	// Constructor.
-	// The transaction is constructed in an initial Closed state.
-	FTransaction(FContext* Context);
-
-	// Destructor.
-	// The transaction must we in a Done state.
-	~FTransaction();
 
 	void Initialize(FTransaction* Parent, bool bIsScoped, FStackRange StackRange);
 
@@ -180,10 +187,10 @@ private:
 	template<EState NewState>
 	void SetState();
 
-	FContext* Context{nullptr};
+	FContext* Context;
 
 	// Are we nested? Then this is the parent.
-	FTransaction* Parent{nullptr};
+	FTransaction* Parent;
 
 	// Commit tasks run on commit in forward order.
 	FTaskArray CommitTasks;
@@ -211,14 +218,14 @@ private:
 	FIntervalTree NewMemoryTracker;
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;
-	FWriteHash RecordedWriteHash = 0;
-	size_t NumWriteLogsHashed = 0;
-	EMemoryValidationLevel CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
-	const void* CurrentOpenReturnAddress = nullptr;
-	EState CurrentState{EState::Uninitialized};
+	FWriteHash RecordedWriteHash;
+	size_t NumWriteLogsHashed;
+	EMemoryValidationLevel CurrentMemoryValidationLevel;
+	const void* CurrentOpenReturnAddress;
+	EState CurrentState;
 	FStackRange StackRange;
-	bool bIsStackScoped = false;
-	bool bIsInAllocateFn = false;
+	bool bIsStackScoped;
+	bool bIsInAllocateFn;
 };
 
 } // namespace AutoRTFM

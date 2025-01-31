@@ -20,17 +20,43 @@
 
 namespace AutoRTFM
 {
+	
+void FTransaction::Ressurect(FContext* const InContext)
+{
+	ASSERT(Context == InContext)
+	Parent = nullptr;
+	StatDepth = 1;
+	RecordedWriteHash = 0;
+	NumWriteLogsHashed = 0;
+	CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
+	CurrentOpenReturnAddress = nullptr;
+	CurrentState = EState::Uninitialized;
+	bIsStackScoped = false;
+	bIsInAllocateFn = false;
+}
+
+void FTransaction::Suppress()
+{
+	CurrentState = EState::Done;
+	Reset();
+}
+
+FTransaction** FTransaction::GetIntrusiveAddress()
+{
+	return &Parent;
+}
 
 FTransaction::FTransaction(FContext* Context)
     : Context(Context)
 	, CommitTasks(Context->GetTaskPool())
 	, AbortTasks(Context->GetTaskPool())
 {
+	Ressurect(Context);
 }
 
 FTransaction::~FTransaction()
 {
-	ASSERT(IsDone());
+	Suppress();
 }
 
 void FTransaction::Initialize(FTransaction* Parent_, bool bIsStackScoped_, FStackRange StackRange_)

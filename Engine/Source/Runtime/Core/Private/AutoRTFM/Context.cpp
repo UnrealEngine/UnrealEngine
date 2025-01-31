@@ -298,7 +298,7 @@ FTransaction* FContext::PushTransaction(
 		CurrentTransaction->SetInactive();
 	}
 
-	FTransaction* NewTransaction = new FTransaction(this);
+	FTransaction* NewTransaction = TransactionPool.Take(this);
 	NewTransaction->Initialize(
 		/* Parent */ CurrentTransaction, 
 		/* bIsScoped */ bIsScoped, 
@@ -333,7 +333,7 @@ void FContext::PopTransaction()
 		ASSERT(CurrentTransaction->IsInactive());
 		CurrentTransaction->SetActive();
 	}
-	delete OldTransaction;
+	TransactionPool.Return(OldTransaction);
 }
 
 void FContext::ClearTransactionStatus()
