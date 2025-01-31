@@ -39,6 +39,7 @@ namespace HarmonixMetasound
 		METASOUND_PARAM(EnableMTFusion, "Multithreaded Rendering", "Turn on to allow Fusion rendering to be done across multiple tasks. NOTE: YOU MUST then connect this node's "
 		                                 "Audio Output AND Render Sync Output to a Fusion Synchronizer Node, and reference THAT NODE'S audio outputs elsewhere in the graph!")
 		METASOUND_PARAM(VoicePoolName, "Voice Pool Name", "The name of a specific voice pool for this node to use. Uses the default pool if the named pool does not exist, or if the name is \"None\"")
+		METASOUND_PARAM(UsePitchShifters, "Use Pitch Shifters", "Set whether to use pitch shifters. If Disabled, pitch shifting will be disabled, and voices that are set to \"Maintain Time\" won't play.")
 		METASOUND_PARAM(RenderSync, "Render Sync", "YOU MUST connect this AND this node's audio output to a Fusion Synchronizer Node if you have enabled Multithreaded Rendering for this node!")
 	}
 
@@ -75,6 +76,7 @@ namespace HarmonixMetasound
 			FBoolReadRef             InClockSpeedToPitch;
 			bool		             InMTRenderingEnable;
 			FString					 InVoicePoolName;
+			bool                     InUsePitchShifters;
 			EAudioBufferChannelLayout InOutputChannelLayout;
 
 			FConstructionArgs(const FBuildOperatorParams& InParams, EAudioBufferChannelLayout OutputChannelLayout)
@@ -93,6 +95,7 @@ namespace HarmonixMetasound
 				, InClockSpeedToPitch(InParams.InputData.GetOrCreateDefaultDataReadReference<bool>(METASOUND_GET_PARAM_NAME(CommonPinNames::Inputs::ClockSpeedToPitch), InParams.OperatorSettings))
 				, InMTRenderingEnable(InParams.InputData.GetOrCreateDefaultValue<bool>(METASOUND_GET_PARAM_NAME(FusionSamplerNodePinNames::EnableMTFusion), InParams.OperatorSettings))
 				, InVoicePoolName(InParams.InputData.GetOrCreateDefaultValue<FString>(METASOUND_GET_PARAM_NAME(FusionSamplerNodePinNames::VoicePoolName), InParams.OperatorSettings))
+			    , InUsePitchShifters(InParams.InputData.GetOrCreateDefaultValue<bool>(METASOUND_GET_PARAM_NAME(FusionSamplerNodePinNames::UsePitchShifters), InParams.OperatorSettings))
 				, InOutputChannelLayout(OutputChannelLayout)
 			{
 			}
@@ -115,14 +118,16 @@ namespace HarmonixMetasound
 				TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(FusionSamplerNodePinNames::FineTuneCents), -1200.0f),
 				TInputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::ClockSpeedToPitch), true),
 				TInputConstructorVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(FusionSamplerNodePinNames::EnableMTFusion), false),
-				TInputConstructorVertex<FString>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(FusionSamplerNodePinNames::VoicePoolName), FString(TEXT("")))
+				TInputConstructorVertex<FString>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(FusionSamplerNodePinNames::VoicePoolName), FString(TEXT(""))),
+				TInputConstructorVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(FusionSamplerNodePinNames::UsePitchShifters), false)
 			);
 
 			return InputInterface;
 		}
 
 		FFusionSamplerOperatorBase(const FConstructionArgs& Args)
-			: SyncLinkOutPin(FFusionSyncLinkWriteRef::CreateNew())
+			: FFusionSampler(Args.Params.OperatorSettings.GetSampleRate(), Args.InUsePitchShifters)
+		    , SyncLinkOutPin(FFusionSyncLinkWriteRef::CreateNew())
 			, EnableInPin(Args.InEnabled)
 			, MidiStreamInPin(Args.InMidiStream)
 			, TrackNumberInPin(Args.InTrackNumber)
@@ -136,6 +141,7 @@ namespace HarmonixMetasound
 			, ClockSpeedAffectsPitchInPin(Args.InClockSpeedToPitch)
 			, EnableMTRenderingInPin(Args.InMTRenderingEnable)
 			, VoicePoolName(Args.InVoicePoolName)
+			, UsePitchShifters(Args.InUsePitchShifters)
 			, OutputChannelLayout(Args.InOutputChannelLayout)
 		{
 			Reset(Args.Params);
@@ -170,7 +176,7 @@ namespace HarmonixMetasound
 			InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Inputs::ClockSpeedToPitch), ClockSpeedAffectsPitchInPin);
 			InVertexData.SetValue(METASOUND_GET_PARAM_NAME(FusionSamplerNodePinNames::EnableMTFusion), EnableMTRenderingInPin);
 			InVertexData.SetValue(METASOUND_GET_PARAM_NAME(FusionSamplerNodePinNames::VoicePoolName), VoicePoolName);
-
+			InVertexData.SetValue(METASOUND_GET_PARAM_NAME(FusionSamplerNodePinNames::UsePitchShifters), UsePitchShifters);
 			Init();
 		}
 
@@ -220,6 +226,7 @@ namespace HarmonixMetasound
 		FBoolReadRef ClockSpeedAffectsPitchInPin;
 		bool EnableMTRenderingInPin;
 		FString VoicePoolName;
+		const bool UsePitchShifters;
 
 		//** DATA
 		int32 FramesPerBlock = 0;

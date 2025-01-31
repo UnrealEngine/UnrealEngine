@@ -70,7 +70,7 @@ public:
 
 	virtual ~FFusionVoicePool();
 
-	void HardAllocatateVoicesAndShifters();
+	void HardAllocatateVoices();
 	void ReleaseHardAllocation();
 
 	void SetIsMultithreading(bool InIsMultithreaded);
@@ -147,10 +147,12 @@ public:
 		FMidiVoiceId InVoiceID, 
 		const FKeyzoneSettings* InKeyzone, 
 		TFunction<bool(FFusionVoice*)> Handler,
+		IStretcherAndPitchShifterFactory* PitchShifterFactory,
 		bool AllowAlias = true, 
 		bool IsRendererForAlias = false);
 
 	void ReleaseShifter(TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> InShifter);
+	
 	/**
 	 * Fast releases voices that have exceeded the soft limit for the pool (or the channel).
 	 * If no channel is specified, then voices assigned to any channel are candidates for
@@ -192,10 +194,10 @@ private:
 
 	uint32     PeakVoiceUsage = 0;
 
-	void AllocVoicesAndShifters();
+	void AllocVoices();
 	void CreateVoices(uint16 InMaxPolyphony);
 	void CreateShifters();
-	void FreeVoicesAndShifters();
+	void FreeVoices();
 
 	TArray<FFusionSampler*> ClientSamplers;
 

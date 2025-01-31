@@ -21,11 +21,11 @@ void FFusionVoicePool::SetSampleRate(float InSampleRate)
 
 	FScopeLock Lock(&PoolLock);
 	KillVoices();
-	FreeVoicesAndShifters();
+	FreeVoices();
 	SampleRate = InSampleRate;
 	if (!DynamicAllocAndFree || ClientSamplers.Num() > 0)
 	{
-		AllocVoicesAndShifters();
+		AllocVoices();
 	}
 }
 
@@ -109,14 +109,14 @@ FFusionVoicePool::~FFusionVoicePool()
 	//mPoolLock.Exit();
 }
 
-void FFusionVoicePool::HardAllocatateVoicesAndShifters()
+void FFusionVoicePool::HardAllocatateVoices()
 {
 	if (!DynamicAllocAndFree)
 	{
 		return; // already done!
 	}
 
-	AllocVoicesAndShifters();
+	AllocVoices();
 	DynamicAllocAndFree = false;
 }
 
@@ -133,7 +133,7 @@ void FFusionVoicePool::ReleaseHardAllocation()
 
 	if (ClientSamplers.Num() == 0)
 	{
-		FreeVoicesAndShifters();
+		FreeVoices();
 	}
 }
 
@@ -162,7 +162,7 @@ void FFusionVoicePool::AddClient(FFusionSampler* InSampler)
 	{
 		// got our first client.
 		// better make sure we have the voices.
-		AllocVoicesAndShifters();
+		AllocVoices();
 	}
 }
 
@@ -181,7 +181,7 @@ void FFusionVoicePool::RemoveClient(FFusionSampler* InSampler)
 
 	if (ClientSamplers.IsEmpty() && DynamicAllocAndFree)
 	{
-		FreeVoicesAndShifters();
+		FreeVoices();
 	}
 }
 
@@ -266,13 +266,14 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	FMidiVoiceId InVoiceID, 
 	const FKeyzoneSettings* InKeyzone, 
 	TFunction<bool(FFusionVoice*)> Handler,
+	IStretcherAndPitchShifterFactory* PitchShifterFactory,
 	bool AllowAlias, 
 	bool IsRendererForAlias)
 {
 #if 0
 	if (AllowAlias && InKeyzone->IsSingleton())
 	{
-		return InKeyzone->SingletonFusionVoicePool->AllocateAlias(this, InSampler, InVoiceID, Handler);
+		return InKeyzone->SingletonFusionVoicePool->AllocateAlias(this, InSampler, InVoiceID, Handler, PitchShifterFactory);
 	}
 #endif
 
@@ -291,24 +292,17 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 		return nullptr;
 	}
 
-
-	IStretcherAndPitchShifterFactory* Factory = nullptr;
-
-	if (InKeyzone->TimeStretchConfig.bMaintainTime)
-	{
-
-		Factory = IStretcherAndPitchShifterFactory::FindBestFactory(InKeyzone->TimeStretchConfig);
-		if (!Factory)
-		{
-			FName FactoryName = InKeyzone->TimeStretchConfig.PitchShifter.Name;
-			ensureMsgf(false, TEXT("Attempting to play a fusion InKeyzone that is set to \"maintain time\", but no shifter factory was available for assigned Pitch Shifter: %s. Check project configuration! (%s)"), *FactoryName.ToString(), *InKeyzone->SoundWaveProxy->GetFName().ToString());
-			return nullptr;
-		}
-	}
-
 	if (!InKeyzone->SoundWaveProxy)
 	{
 		UE_LOG(LogFusionVoicePool, Warning, TEXT("Asked to allocate a InSampler voice for a sample resource that failed to load -> %s\n"), *InKeyzone->SoundWaveProxy->GetFName().ToString());
+		return nullptr;
+	}
+
+	// if maintain time is true and we didn't get a pitch shitfer factory, then we can't do anything!
+	if (InKeyzone->TimeStretchConfig.bMaintainTime && !PitchShifterFactory)
+	{
+		FName FactoryName = InKeyzone->TimeStretchConfig.PitchShifter.Name;
+		ensureMsgf(false, TEXT("Attempting to play a fusion InKeyzone that is set to \"maintain time\", but no shifter factory was available for assigned Pitch Shifter: %s. Check project configuration! (%s)"), *FactoryName.ToString(), *InKeyzone->SoundWaveProxy->GetFName().ToString());
 		return nullptr;
 	}
 
@@ -444,7 +438,7 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	}
 
 	// Now we have a best choice. Now... do we need a shifter?
-	if (InKeyzone->TimeStretchConfig.bMaintainTime && !BestVoice->GetPitchShifter() && !Factory->HasFreePitchShifters(InKeyzone->TimeStretchConfig))
+	if (InKeyzone->TimeStretchConfig.bMaintainTime && !BestVoice->GetPitchShifter() && !PitchShifterFactory->HasFreePitchShifters(InKeyzone->TimeStretchConfig))
 	{
 		UE_LOG(LogFusionVoicePool, Warning, TEXT("Can't get free voice! Voice needs a shifter but we don't have one!"));
 		return nullptr;
@@ -455,7 +449,7 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> ShifterToUse = nullptr;
 	if (InKeyzone->TimeStretchConfig.bMaintainTime)
 	{
-		ShifterToUse = Factory->GetFreePitchShifter(InKeyzone->TimeStretchConfig);
+		ShifterToUse = PitchShifterFactory->GetFreePitchShifter(InKeyzone->TimeStretchConfig);
 		check(ShifterToUse);
 		ShifterToUse->ApplyOptions(InKeyzone->TimeStretchConfig.PitchShifterOptions);
 	}
@@ -637,7 +631,7 @@ FFusionVoice* FFusionVoicePool::GetVoice(uint32 VoiceIdx)
 }
 
 
-void FFusionVoicePool::AllocVoicesAndShifters()
+void FFusionVoicePool::AllocVoices()
 {
 	CreateVoices(NumVoicesSetting);
 	CreateShifters();
@@ -676,10 +670,9 @@ void FFusionVoicePool::CreateVoices(uint16 InNumToAllocate)
 void FFusionVoicePool::CreateShifters()
 {
 	KillVoices();
-	IStretcherAndPitchShifterFactory::AddClient(this, SampleRate);
 }
 
-void FFusionVoicePool::FreeVoicesAndShifters()
+void FFusionVoicePool::FreeVoices()
 {
 	bool FoundVoiceInUse = false;
 	for (uint32 VoiceIdx = 0; VoiceIdx < NumAllocatedVoices; ++VoiceIdx)
@@ -695,6 +688,5 @@ void FFusionVoicePool::FreeVoicesAndShifters()
 	//SAFE_ARRAY_DELETE(mVoices);
 	delete[]Voices;
 	Voices = nullptr;
-	IStretcherAndPitchShifterFactory::RemoveClient(this);
 }
 

@@ -18,6 +18,7 @@ class FFusionVoice;
 class FFusionVoicePool;
 class FFusionSampler;
 class IStretcherAndPitchShifter;
+class IStretcherAndPitchShifterFactory;
 
 //================================================================================================
 // SingletonFusionVoicePool - This class allocates a REAL fusion voice when first asked to 
@@ -36,7 +37,8 @@ public:
 		FFusionVoicePool* InPool,
 		FFusionSampler* InSampler,
 		FMidiVoiceId InVoiceID,
-		TFunction<bool(FFusionVoice*)> Handler);
+		TFunction<bool(FFusionVoice*)> Handler,
+		IStretcherAndPitchShifterFactory* PitchShifterFactory);
 	bool IsDriver(FAliasFusionVoice* InVoice) const { return InVoice == DriverVoice; }
 
 	void SamplerDisconnecting(const FFusionSampler* Sampler);

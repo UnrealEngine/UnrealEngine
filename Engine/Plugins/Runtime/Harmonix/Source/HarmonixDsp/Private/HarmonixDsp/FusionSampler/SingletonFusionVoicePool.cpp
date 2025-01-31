@@ -44,7 +44,8 @@ FFusionVoice* FSingletonFusionVoicePool::AllocateAlias(
 	FFusionVoicePool* InPool, 
 	FFusionSampler* InSampler, 
 	FMidiVoiceId InVoiceID, 
-	TFunction<bool(FFusionVoice*)> Handler)
+	TFunction<bool(FFusionVoice*)> Handler,
+	IStretcherAndPitchShifterFactory* PitchShifterFactory)
 {
 	FScopeLock Lock(&PoolLock);
 
@@ -91,13 +92,16 @@ FFusionVoice* FSingletonFusionVoicePool::AllocateAlias(
 		}
 
 		PrimaryVoice = PrimaryTracker.Voice = InPool->GetFreeVoice(
-			InSampler, InVoiceID, &KeyzoneRef,
+			InSampler,
+			InVoiceID,
+			&KeyzoneRef,
 			[this](FFusionVoice* HandleVoice)
 			{
 				return Relinquish(HandleVoice);
 			},
-			false, true
-		);
+			PitchShifterFactory,
+			false,
+			true);
 
 		if (!ensure(PrimaryVoice))
 		{

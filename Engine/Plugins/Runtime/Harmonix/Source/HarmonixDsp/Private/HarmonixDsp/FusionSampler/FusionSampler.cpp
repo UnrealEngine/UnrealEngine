@@ -28,7 +28,7 @@ static FInterpEaseIn gFilterQInterp(0.1f, 10.0f, 4.03f);
 static FInterpEaseIn gLfoFreqInterp(0.1f, 30.0f, 2.74f);
 static FInterpEaseIn gDelayTimeInterp(0.0001f, 4.0f, 2.0f);
 
-FFusionSampler::FFusionSampler()
+FFusionSampler::FFusionSampler(float InSampleRateHz, bool InUsePitchShifters)
 	: RampCallRateHz(1)
 	, Speed(1.0f)
 	, MidiChannelVolume(Defaults::kVolumeDb)
@@ -47,6 +47,7 @@ FFusionSampler::FFusionSampler()
 	, MinPitchBendCents(Defaults::kMinPitchBend)
 	, MaxPitchBendCents(Defaults::kMaxPitchBend)
 	, VoicePool(nullptr)
+	, bUsePitchShifters(InUsePitchShifters)
 	, CurrentTempoBPM(120.0f)
 	, RawPitchMultiplier(1.0f)
 	, Transposition(0)
@@ -71,9 +72,14 @@ FFusionSampler::FFusionSampler()
 	ResetNoteActions(true);
 	ResetNoteStatus();
 
-	SetSampleRate(0.0f);
+	SetSampleRate(InSampleRateHz);
 	ResetInstrumentState();
 	ResetPatchRelatedState();
+
+	if (bUsePitchShifters)
+	{
+		IStretcherAndPitchShifterFactory::AddClient(this, InSampleRateHz);
+	}
 }
 
 FFusionSampler::~FFusionSampler()
@@ -83,6 +89,7 @@ FFusionSampler::~FFusionSampler()
 		FusionPatchData->DisconnectSampler(this);
 	}
 	SetVoicePool(nullptr, true);
+	IStretcherAndPitchShifterFactory::RemoveClient(this);
 }
 
 void FFusionSampler::SetVoicePool(FSharedFusionVoicePoolPtr InPool, bool NoCallbacks)
@@ -513,10 +520,19 @@ bool FFusionSampler::TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote,
 
 	static float sVelocityNormalizer = 1.0f / 127.0f;
 
+	IStretcherAndPitchShifterFactory* PitchShifterFactory = nullptr;
+	if (bUsePitchShifters)
+	{
+		if (InKeyzone->TimeStretchConfig.bMaintainTime)
+		{
+			PitchShifterFactory = IStretcherAndPitchShifterFactory::FindBestFactory(InKeyzone->TimeStretchConfig);
+		}
+	}
+	
 	// We send in the original, triggered note so that the allocator
 	// properly stops other sounding voices that started as a result of
 	// a trigger on the same note...
-	FFusionVoice* Voice = VoicePool->GetFreeVoice(this, InVoiceId, InKeyzone, [this](FFusionVoice* Voice) { return RelinquishVoice(Voice); });
+	FFusionVoice* Voice = VoicePool->GetFreeVoice(this, InVoiceId, InKeyzone, [this](FFusionVoice* Voice) { return RelinquishVoice(Voice); }, PitchShifterFactory);
 	if (Voice == nullptr)
 	{
 		UE_LOG(LogFusionSampler, Warning, TEXT("Voice pool failed to create voice, can't play note!"), InTriggeredNote);

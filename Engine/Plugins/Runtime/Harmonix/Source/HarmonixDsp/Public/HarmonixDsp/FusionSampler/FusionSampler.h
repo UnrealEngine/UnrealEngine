@@ -30,7 +30,7 @@ using FSharedFusionVoicePoolPtr = TSharedPtr<FFusionVoicePool, ESPMode::ThreadSa
 class HARMONIXDSP_API FFusionSampler : public FVirtualInstrument
 {
 public:
-	FFusionSampler();
+	FFusionSampler(float InSampleRate, bool InUsePitchShifters = false);
 	virtual ~FFusionSampler();
 
 	void ResetPatchRelatedState();
@@ -304,6 +304,7 @@ private:
 	float MaxPitchBendCents = 200.0f;
 
 	FSharedFusionVoicePoolPtr VoicePool;
+	const bool bUsePitchShifters;
 
 	// if we get note-ons or note-offs on the main
 	// thread, or if we get multiple requests for
