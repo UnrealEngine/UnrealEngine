@@ -7350,13 +7350,78 @@ TSharedRef<FSlateApplication> FSlateApplication::InitializeAsStandaloneApplicati
 	return Slate;
 }
 
+namespace SlatePrivate
+{
+	FDelegateHandle UObjectsRegisteredDelegateHandle;
+	FSlateApplication::FOnThemeSystemReady ThemeSystemReadyDelegate;
+
+#if ALLOW_THEMES
+	void BroadcastAndClearThemeSystemReadyDelegate()
+	{
+		FSlateApplication::FOnThemeSystemReady LocalCopy = ThemeSystemReadyDelegate;
+		ThemeSystemReadyDelegate.Clear();
+		LocalCopy.Broadcast();
+	}
+
+	void FinishInitializingStarshipStyleAfterConfigsAreReadable(FName Name, ECompiledInUObjectsRegisteredStatus Status)
+	{
+		if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)
+		{
+			// Ensure that *our* CDO is ready since PostCDO is broadcast many times
+			if (USlateThemeManager::StaticClass()->GetDefaultObject(false) != nullptr)
+			{
+				USlateThemeManager::Get().LoadThemes();
+
+				FStarshipCoreStyle::ResetToDefault();
+				FAppStyle::SetAppStyleSet(FStarshipCoreStyle::GetCoreStyle());
+				FUMGCoreStyle::ResetToDefault();
+
+				FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(UObjectsRegisteredDelegateHandle);
+				UObjectsRegisteredDelegateHandle.Reset();
+
+				BroadcastAndClearThemeSystemReadyDelegate();
+			}
+		}
+	}
+#endif // ALOW_THEMES
+}
+
+FSlateApplication::FOnThemeSystemReady& FSlateApplication::OnThemeSystemReady()
+{
+	return SlatePrivate::ThemeSystemReadyDelegate;
+}
+
+bool FSlateApplication::IsThemeSystemReady()
+{
+#if ALLOW_THEMES
+	if (USlateThemeManager::StaticClass()->GetDefaultObject(false) != nullptr)
+	{
+		return USlateThemeManager::Get().AreThemesLoaded();
+	}
+#endif
+
+	return false;
+}
+
 void FSlateApplication::InitializeCoreStyle()
 {
+	bool bDeferredThemeLoading = false;
 	if (FCoreStyle::IsStarshipStyle() && !FStarshipCoreStyle::IsInitialized())
 	{
 #if ALLOW_THEMES
-		USlateThemeManager::Get().LoadThemes();
+		// This code may run too early to safely load themes (because we may not have fully loaded this module yet). If the CDO doesn't exist yet
+		// don't create it and instead defer loading the themes until we finish processing module
+		if (USlateThemeManager::StaticClass()->GetDefaultObject(false) != nullptr)
+		{
+			USlateThemeManager::Get().LoadThemes();
+		}
+		else
+		{
+			SlatePrivate::UObjectsRegisteredDelegateHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(&SlatePrivate::FinishInitializingStarshipStyleAfterConfigsAreReadable);
+			bDeferredThemeLoading = true;
+		}
 #endif
+		// If we deferred theme loading, we'll repeat these operations in FinishInitializingStarshipStyleAfterConfigsAreReadable.
 		FStarshipCoreStyle::ResetToDefault();
 		FAppStyle::SetAppStyleSet(FStarshipCoreStyle::GetCoreStyle());
 	}
@@ -7367,6 +7432,14 @@ void FSlateApplication::InitializeCoreStyle()
 	}
 
 	FUMGCoreStyle::ResetToDefault();
+
+#if ALLOW_THEMES
+	if (!bDeferredThemeLoading)
+	{
+		// Must call this *after* resetting the themes/styles
+		SlatePrivate::BroadcastAndClearThemeSystemReadyDelegate();
+	}
+#endif // ALLOW_THEMES
 }
 
 void FSlateApplication::SetWidgetReflector(const TSharedRef<IWidgetReflector>& WidgetReflector)

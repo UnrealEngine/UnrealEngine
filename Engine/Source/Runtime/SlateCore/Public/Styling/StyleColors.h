@@ -200,6 +200,11 @@ public:
 	SLATECORE_API void LoadThemes();
 
 	/**
+	 * Returns true if themes have been loaded at least once.
+	 */
+	SLATECORE_API bool AreThemesLoaded();
+
+	/**
 	 * Saves the current theme
 	 * 
 	 * @param The filename to save the current theme as
@@ -304,6 +309,7 @@ private:
 	FStyleTheme DefaultDarkTheme;
 	TArray<FStyleTheme> Themes;
 	FLinearColor DefaultColors[(int32)EStyleColor::MAX];
+	bool bThemesLoaded;
 
 	/** Broadcasts whenever the theme changes **/
 	FThemeChangedEvent ThemeChangedEvent;
