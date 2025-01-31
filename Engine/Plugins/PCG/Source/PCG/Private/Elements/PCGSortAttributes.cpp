@@ -93,7 +93,7 @@ bool FPCGSortAttributesElement::ExecuteInternal(FPCGContext* Context) const
 				InitalizeFromDataParams.bInheritSpatialData = false;
 				OutputPointData->InitializeFromDataWithParams(InitalizeFromDataParams);
 
-				UPCGBasePointData::CopyPoints(InputPointData, OutputPointData, SortedKeyIndices, /*bCopyAll=*/false);
+				UPCGBasePointData::SetPoints(InputPointData, OutputPointData, SortedKeyIndices, /*bCopyAll=*/false);
 
 				OutputData = OutputPointData;
 			}

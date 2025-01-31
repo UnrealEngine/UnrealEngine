@@ -691,7 +691,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (Indices.Num() > 0)
 			{
-				UPCGBasePointData::CopyPoints(InState.InputData, PrunedData, Indices, /*bCopyAll=*/false);
+				UPCGBasePointData::SetPoints(InState.InputData, PrunedData, Indices, /*bCopyAll=*/false);
 			}
 
 			if (InOptionalContext)

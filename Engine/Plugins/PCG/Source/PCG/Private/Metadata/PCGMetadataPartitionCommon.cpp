@@ -446,7 +446,7 @@ namespace PCGMetadataPartitionCommon
 
 			CurrentPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
-			UPCGBasePointData::CopyPoints(InData, CurrentPointData, Indices, /*bCopyAll=*/false);
+			UPCGBasePointData::SetPoints(InData, CurrentPointData, Indices, /*bCopyAll=*/false);
 		}
 
 		return PartitionedData;
@@ -482,7 +482,7 @@ namespace PCGMetadataPartitionCommon
 		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 		OutputPointData->SetNumPoints(IndicesToCopy.Num());
 		
-		UPCGBasePointData::CopyPoints(InData, OutputPointData, IndicesToCopy, /*bCopyAll=*/false);
+		UPCGBasePointData::SetPoints(InData, OutputPointData, IndicesToCopy, /*bCopyAll=*/false);
 
 		return OutputPointData;
 	}

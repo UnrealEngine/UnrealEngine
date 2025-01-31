@@ -160,7 +160,7 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 				KeptPointIndices.Sort();
 			}
 
-			CulledPointsData->CopyPointsFrom(InputPointData, KeptPointIndices);
+			CulledPointsData->SetPointsFrom(InputPointData, KeptPointIndices);
 			OutputData = CulledPointsData;
 		}
 		

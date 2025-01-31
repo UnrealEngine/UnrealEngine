@@ -32,7 +32,7 @@ const UPCGPointData* UPCGPointArrayData::ToPointData(FPCGContext* Context, const
 	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
 	PointData->InitializeFromData(this);
 
-	CopyPoints(this, PointData, {}, /*bCopyAll=*/true);
+	SetPoints(this, PointData, {}, /*bCopyAll=*/true);
 
 	return PointData;
 }
@@ -52,6 +52,11 @@ UPCGSpatialData* UPCGPointArrayData::CopyInternal(FPCGContext* Context) const
 
 void UPCGPointArrayData::CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const
 {
+	if (Count <= 0)
+	{
+		return;
+	}
+
 	if (UPCGPointArrayData* PointArrayData = Cast<UPCGPointArrayData>(To))
 	{
 		PointArrayData->AllocateProperties(GetAllocatedProperties());

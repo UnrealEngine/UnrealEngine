@@ -42,7 +42,7 @@ const UPCGPointArrayData* UPCGSpatialData::ToPointArrayData(FPCGContext* Context
 		UPCGPointArrayData* PointArrayData = FPCGContext::NewObject_AnyThread<UPCGPointArrayData>(Context);
 		PointArrayData->InitializeFromData(PointData);
 
-		UPCGBasePointData::CopyPoints(PointData, PointArrayData, {}, /*bCopyAll=*/true);
+		UPCGBasePointData::SetPoints(PointData, PointArrayData, {}, /*bCopyAll=*/true);
 
 		return PointArrayData;
 	}
