@@ -1264,6 +1264,12 @@ bool FNiagaraDataInterfaceGeneratedFunction::Serialize(FArchive& Ar)
 		Ar << VariadicInputs;
 		Ar << VariadicOutputs;
 	}
+
+	if (NiagaraVer >= FNiagaraCustomVersion::SerializeUsageBitMaskToGPUFunctionInfo)
+	{
+		Ar << MiscUsageBitMask;
+	}
+
 	return true;
 }
 
