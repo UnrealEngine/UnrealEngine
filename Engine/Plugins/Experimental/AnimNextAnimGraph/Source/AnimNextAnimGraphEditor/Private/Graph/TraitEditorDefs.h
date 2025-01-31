@@ -149,6 +149,7 @@ struct FTraitEditorUtils
 	enum class EInterfaceDisplayType : uint8
 	{
 		ListImplemented,
+		ListRequired,
 		StackImplemented,
 		StackRequired
 	};

@@ -665,6 +665,14 @@ TSharedRef<ITableRow> STraitListView::HandleGenerateRow(TSharedRef<FTraitListEnt
 						[
 							SNew(SVerticalBox)
 
+							// --- Trait Required Interfaces ---
+							+ SVerticalBox::Slot()
+							.MinHeight(TraitEditorSharedDataLocal->bShowTraitInterfaces ? 23.0f : 0.0f)
+							.AutoHeight()
+							[
+								FTraitEditorUtils::GetInterfaceListWidget(FTraitEditorUtils::EInterfaceDisplayType::ListRequired, TraitDataShared, TraitEditorSharedDataLocal)
+							]
+
 							// --- Trait Main Button ---
 							+ SVerticalBox::Slot()
 							[
@@ -760,6 +768,7 @@ TSharedRef<ITableRow> STraitListView::HandleGenerateRow(TSharedRef<FTraitListEnt
 
 							// --- Trait Implemented Interfaces ---
 							+ SVerticalBox::Slot()
+							.MinHeight(TraitEditorSharedDataLocal->bShowTraitInterfaces ? 23.0f : 0.0f)
 							.AutoHeight()
 							[
 								FTraitEditorUtils::GetInterfaceListWidget(FTraitEditorUtils::EInterfaceDisplayType::ListImplemented, TraitDataShared, TraitEditorSharedDataLocal)

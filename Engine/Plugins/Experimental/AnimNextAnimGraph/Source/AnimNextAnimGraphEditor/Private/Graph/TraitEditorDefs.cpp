@@ -106,6 +106,23 @@ namespace UE::AnimNext::Editor
 			break;
 		}
 
+		case EInterfaceDisplayType::ListRequired:
+		{
+			for (const FTraitInterfaceUID& InterfaceUID : InTraitDataShared->RequiredInterfaces)
+			{
+				if (!IsInternal(InterfaceUID))
+				{
+					InterfaceWidgetsHorizontalBox->AddSlot()
+						.AutoWidth()
+						.Padding(FMargin(4.f, 1.f))
+						[
+							GetInterfaceWidget(InterfaceDisplayType, InterfaceUID, InTraitDataShared, InTraitEditorSharedDataShared)
+						];
+				}
+			}
+			break;
+		}
+
 		case EInterfaceDisplayType::StackRequired:
 		case EInterfaceDisplayType::StackImplemented:
 		{
@@ -210,6 +227,7 @@ namespace UE::AnimNext::Editor
 							}
 							break;
 						}
+						case EInterfaceDisplayType::ListRequired:
 						case EInterfaceDisplayType::StackRequired:
 						{
 							if (InTraitDataShared->RequiredInterfaces.Find(InterfaceUID) != INDEX_NONE)
