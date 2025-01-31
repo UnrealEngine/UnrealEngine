@@ -192,6 +192,19 @@ public:
 	}
 
 	/**
+	 * Constructs a new item to the end of the chunked array.
+	 *
+	 * @param Args	The arguments to forward to the constructor of the new item.
+	 * @return		Index to the new item
+	 */
+	template <typename... ArgsType>
+	int32 Emplace(ArgsType&&... Args)
+	{
+		new(*this) ElementType(Forward<ArgsType>(Args)...);
+		return this->NumElements - 1;
+	}
+
+	/**
 	 * Appends the specified array to this array.
 	 * Cannot append to self.
 	 *
