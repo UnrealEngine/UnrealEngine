@@ -545,6 +545,8 @@ void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipeline
 	FVulkanPipelineStateCacheManager* PipelineStateCache = Device.GetPipelineStateCache();
 	PipelineStateCache->LRUTouch(Pipeline);
 
+	Pipeline->FrameCounter.Set(GFrameNumberRenderThread);
+
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	bool bForceResetPipeline = !CommandBuffer.bHasPipeline;
 
@@ -586,6 +588,8 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 	FVulkanComputePipeline* ComputePipeline = ResourceCast(ComputePipelineState);
 	PendingComputeState->SetComputePipeline(ComputePipeline);
 
+	ComputePipeline->FrameCounter.Set(GFrameNumberRenderThread);
+	
 	ApplyStaticUniformBuffers(ResourceCast(ComputePipeline->GetComputeShader()));
 }
 

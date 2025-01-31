@@ -5,6 +5,7 @@
 #include "VulkanRHIPrivate.h"
 
 #include "RayTracingBuiltInResources.h"
+#include "VulkanPipeline.h"
 
 class FVulkanCommandListContext;
 class FVulkanBuffer;
@@ -286,6 +287,7 @@ public:
 
 	int32 GetShaderIndex(const FVulkanRayTracingShader* Shader) const;
 	const FVulkanRayTracingShader* GetVulkanShader(EShaderFrequency Frequency, int32 ShaderIndex) const;
+	int32 GetVulkanShaderNum(EShaderFrequency Frequency) const;
 	const TArray<uint8>& GetShaderHandles(EShaderFrequency Frequency) const;
 
 private:
@@ -308,6 +310,8 @@ private:
 public:
 	UE_DEPRECATED(5.5, "bAllowHitGroupIndexing is now stored in the ShaderBindingTable.")
 	bool bAllowHitGroupIndexing = true;
+
+	VulkanResourceFrameCounter FrameCounter;
 
 	friend FVulkanCommandListContext;
 	friend FVulkanRayTracingScene;

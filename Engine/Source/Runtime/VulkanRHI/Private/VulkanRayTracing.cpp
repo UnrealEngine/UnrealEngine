@@ -1760,6 +1760,11 @@ const FVulkanRayTracingShader* FVulkanRayTracingPipelineState::GetVulkanShader(E
 	return GetShaderData(Frequency).Shaders[ShaderIndex].GetReference();
 }
 
+int32 FVulkanRayTracingPipelineState::GetVulkanShaderNum(EShaderFrequency Frequency) const
+{
+	return GetShaderData(Frequency).Shaders.Num();
+}
+
 const TArray<uint8>& FVulkanRayTracingPipelineState::GetShaderHandles(EShaderFrequency Frequency) const
 {
 	return GetShaderData(Frequency).ShaderHandles;
@@ -1988,6 +1993,8 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 	const FVulkanRayTracingPipelineState* Pipeline = ResourceCast(InRayTracingPipelineState);
 	FVulkanRayTracingShader* RayGenShader = ResourceCast(InRayGenShader);
 	FVulkanRayTracingShaderTable* ShaderTable = ResourceCast(InSBT);
+	
+	Pipeline->FrameCounter.Set(GFrameNumberRenderThread);
 
 	FVulkanCommandBuffer* const CmdBuffer = GetActiveCmdBuffer();
 	VulkanRHI::vkCmdBindPipeline(CmdBuffer->GetHandle(), VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline->GetPipeline());

@@ -13,9 +13,12 @@
 #include "Misc/App.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "RHIValidationContext.h"
+#include "PipelineStateCache.h"
+#include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
 #include "RenderCore.h"
 #include "RHICoreNvidiaAftermath.h"
+#include "VulkanRayTracing.h"
 
 FVulkanDynamicRHI*	GVulkanRHI = nullptr;
 
@@ -679,6 +682,146 @@ void AftermathResolveMarkerCallback(const void* Marker, void** ResolvedMarkerDat
 		}
 	}
 #endif // VULKAN_SUPPORTS_NV_DIAGNOSTICS
+}
+
+void ConditionallyAddShader(const FVulkanShader* Value, TArray<const FVulkanShader*>& Shaders, TSet<const FVulkanShader*>& ShaderSet)
+{
+	if (Value && !ShaderSet.Contains(Value))
+	{
+		Shaders.Add(Value);
+		ShaderSet.Add(Value);
+	}
+}
+
+bool IsPipelineUnused(const VulkanResourceFrameCounter& Counter, uint32_t Threshold)
+{
+	// Check in case that it's ahead of the adapter, just in case it entered a strange state
+	const uint32 PipelineFrameIndex = Counter.Get();
+	return (PipelineFrameIndex <= GFrameNumberRenderThread) && (GFrameNumberRenderThread - PipelineFrameIndex) > Threshold;
+}
+
+void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
+{
+	uint64 CycleStart = FPlatformTime::Cycles64();
+
+	UE_LOG(LogVulkanRHI, Log, TEXT("Starting late shader associations..."));
+
+	TArray<const FVulkanShader*> Shaders;
+	TSet<const FVulkanShader*>   ShaderSet;
+
+	uint32_t IgnoredPipelines = 0;
+
+	// Get active pipelines, allow one second for consolidation to finish
+	TArray<TRefCountPtr<FRHIResource>> PipelineResources;
+	PipelineStateCache::GetPipelineStates(PipelineResources, true, UE::FTimeout(FTimespan::FromSeconds(1)));
+
+	// Deduplicate shaders, Aftermath hashes are not local to the parent pipeline
+	for (FRHIResource* Resource : PipelineResources)
+	{
+		if (!Resource)
+		{
+			continue;
+		}
+		
+		switch (Resource->GetType())
+		{
+			default:
+				checkNoEntry();
+			case RRT_GraphicsPipelineState:
+			{
+				auto* Pipeline = static_cast<FVulkanRHIGraphicsPipelineState*>(Resource);
+					
+				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
+				{
+					IgnoredPipelines++;
+					continue;
+				}
+					
+				ConditionallyAddShader(static_cast<FVulkanVertexShader*>(Pipeline->GetShader(SF_Vertex)), Shaders, ShaderSet);
+				ConditionallyAddShader(static_cast<FVulkanGeometryShader*>(Pipeline->GetShader(SF_Geometry)), Shaders, ShaderSet);
+				ConditionallyAddShader(static_cast<FVulkanGeometryShader*>(Pipeline->GetShader(SF_Amplification)), Shaders, ShaderSet);
+				ConditionallyAddShader(static_cast<FVulkanGeometryShader*>(Pipeline->GetShader(SF_Mesh)), Shaders, ShaderSet);
+				ConditionallyAddShader(static_cast<FVulkanPixelShader*>(Pipeline->GetShader(SF_Pixel)), Shaders, ShaderSet);
+				break;
+			}
+			case RRT_ComputePipelineState:
+			{
+				auto* Pipeline = static_cast<FVulkanComputePipeline*>(Resource);
+				
+				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
+				{
+					IgnoredPipelines++;
+					continue;
+				}
+					
+				ConditionallyAddShader(static_cast<FVulkanComputeShader*>(Pipeline->GetComputeShader()), Shaders, ShaderSet);
+				break;
+			}
+			case RRT_RayTracingPipelineState:
+			{
+				auto* Pipeline = static_cast<FVulkanRayTracingPipelineState*>(Resource);
+					
+				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
+				{
+					IgnoredPipelines++;
+					continue;
+				}
+
+				for (int32 i = 0; i < Pipeline->GetVulkanShaderNum(SF_RayGen); i++)
+				{
+					ConditionallyAddShader(Pipeline->GetVulkanShader(SF_RayGen, i), Shaders, ShaderSet);
+				}
+
+				for (int32 i = 0; i < Pipeline->GetVulkanShaderNum(SF_RayCallable); i++)
+				{
+					ConditionallyAddShader(Pipeline->GetVulkanShader(SF_RayCallable, i), Shaders, ShaderSet);
+				}
+
+				for (int32 i = 0; i < Pipeline->GetVulkanShaderNum(SF_RayHitGroup); i++)
+				{
+					ConditionallyAddShader(Pipeline->GetVulkanShader(SF_RayHitGroup, i), Shaders, ShaderSet);
+				}
+
+				for (int32 i = 0; i < Pipeline->GetVulkanShaderNum(SF_RayMiss); i++)
+				{
+					ConditionallyAddShader(Pipeline->GetVulkanShader(SF_RayMiss, i), Shaders, ShaderSet);
+				}
+				break;
+			}
+		}
+	}
+
+	UE_LOG(LogVulkanRHI, Log, TEXT("Late shader associations ignored %u pipelines based on frame fences"), IgnoredPipelines);
+
+	// Parallelize as much as possible to avoid timeouts
+	ParallelFor(Shaders.Num(), [CycleStart, TimeLimitSeconds, &Shaders](int32 Index)
+	{
+		// Aftermath handling is time constrained, if we hit the limit just stop
+		float Elapsed = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CycleStart);
+		if (Elapsed >= TimeLimitSeconds)
+		{
+			UE_CALL_ONCE([Elapsed]
+			{
+				UE_LOG(LogVulkanRHI, Warning, TEXT("Late shader associations timed out at %f.5ms"), Elapsed);
+			});
+			return;
+		}
+
+		const FVulkanShader*      Shader = Shaders[Index];
+		FVulkanShader::FSpirvCode Code   = Shader->GetSpirvCode();
+
+		ANSICHAR EntryPointName[1024];
+		Shader->GetEntryPoint(EntryPointName, 1024);
+
+		UE::RHICore::Nvidia::Aftermath::RegisterShaderBinary(
+			Code.GetCodeView().GetData(),
+			Code.GetCodeView().Num() * sizeof(uint32_t),
+			FString(EntryPointName)
+		);
+	});
+	
+	double TimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CycleStart);
+	UE_LOG(LogVulkanRHI, Log, TEXT("Created late shader associations, took %f.5ms"), TimeMS);
 }
 #endif
 

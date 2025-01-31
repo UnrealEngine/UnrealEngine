@@ -118,10 +118,9 @@ namespace UE::ShaderBinaryUtilities
 				{
 					auto DXILDebugInfo = ChunkCtx.Consume<DXIL::FShaderDebugNameInfo>();
 
-					constexpr uint32 HashLength   = 32;
-					const     uint32 PdbExtLength = FCString::Strlen(TEXT(".pdb"));
+					const uint32 HashLength = 32 + FCString::Strlen(TEXT(".pdb"));
 
-					if (DXILDebugInfo.NameLength != HashLength + PdbExtLength)
+					if (DXILDebugInfo.NameLength != HashLength)
 					{
 						UE_LOG(LogRHICore, Display, TEXT("DXIL name length not the expected hash"));
 						return false;

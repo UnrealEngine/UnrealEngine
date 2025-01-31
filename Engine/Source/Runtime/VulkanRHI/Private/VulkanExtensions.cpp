@@ -1198,6 +1198,9 @@ public:
 			{
 				AftermathResolveMarkerCallback(MarkerData, ResolvedMarkerData, ResolvedMarkerDataSize);
 			});
+
+			extern void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit);
+			UE::RHICore::Nvidia::Aftermath::SetLateShaderAssociateCallback(AftermathLateAssociate);
 #endif
 		}
 	}

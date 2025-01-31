@@ -19,7 +19,7 @@
 	namespace UE::RHICore::Nvidia::Aftermath
 	{
 		typedef TUniqueFunction<void(const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize)> FResolveMarkerFunc;
-		typedef TUniqueFunction<void()> FAssociateShadersFunc;
+		typedef TUniqueFunction<void(float TimeLimitSeconds, uint32 FrameLimit)> FAssociateShadersFunc;
 		
 		RHICORE_API bool IsEnabled();
 		RHICORE_API bool IsShaderRegistrationEnabled();
@@ -50,7 +50,7 @@
 		// Register a new shader binary with Aftermath, must be valid.
 		// Returns the internal shader hash, must be deregistered with DeregisterShaderBinary
 		//
-		RHICORE_API FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize);
+		RHICORE_API FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize, const FStringView& DebugName = nullptr);
 
 		//
 		// Deregister a shader binary from its hash. Will not release it immediately,

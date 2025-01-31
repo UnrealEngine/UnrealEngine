@@ -24,20 +24,6 @@ THIRD_PARTY_INCLUDES_END
 	#include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
-static TAutoConsoleVariable<float> CVarAftermathLateShaderAssociationsTimeLimit(
-	TEXT("r.GPUCrashDebugging.Aftermath.D3D12.LateShaderAssociations.TimeLimit"),
-	7.5f,
-	TEXT("Time limit (s) before the late associations are stopped\n"),
-	ECVF_Default
-);
-
-static TAutoConsoleVariable<int32> CVarAftermathLateShaderAssociationFrameLimit(
-	TEXT("r.GPUCrashDebugging.Aftermath.D3D12.LateShaderAssociations.FrameLimit"),
-	10,
-	TEXT("Max last since used number of frames to consider when collecting pipelines\n"),
-	ECVF_Default
-);
-
 namespace UE::RHICore::Nvidia::Aftermath::D3D12
 {
 	void InitializeDevice(ID3D12Device* RootDevice)
@@ -73,13 +59,9 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		return (PipelineFrameIndex <= AdapterFrameIndex) && (AdapterFrameIndex - PipelineFrameIndex) > Threshold;
 	}
 
-	void CreateShaderAssociations()
+	void CreateShaderAssociations(float TimeLimitSeconds, uint32 FrameLimit)
 	{
-		float TimeLimit = CVarAftermathLateShaderAssociationsTimeLimit->GetFloat();
-		
 		uint64 CycleStart = FPlatformTime::Cycles64();
-
-		uint32 FrameThreshold = CVarAftermathLateShaderAssociationFrameLimit->GetInt();
 
 		UE_LOG(LogD3D12RHI, Log, TEXT("Starting late shader associations..."));
 
@@ -95,6 +77,11 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		// Deduplicate shaders, Aftermath hashes are not local to the parent pipeline
 		for (FRHIResource* Resource : PipelineResources)
 		{
+			if (!Resource)
+			{
+				continue;
+			}
+			
 			switch (Resource->GetType())
 			{
 				default:
@@ -103,7 +90,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 				{
 					auto* Pipeline = static_cast<FD3D12GraphicsPipelineState*>(Resource);
 						
-					if (IsPipelineUnused(Pipeline->PipelineState->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					if (IsPipelineUnused(Pipeline->PipelineState->GetParentAdapter(), Pipeline->FrameCounter, FrameLimit))
 					{
 						IgnoredPipelines++;
 						continue;
@@ -120,7 +107,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 				{
 					auto* Pipeline = static_cast<FD3D12ComputePipelineState*>(Resource);
 					
-					if (IsPipelineUnused(Pipeline->PipelineState->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					if (IsPipelineUnused(Pipeline->PipelineState->GetParentAdapter(), Pipeline->FrameCounter, FrameLimit))
 					{
 						IgnoredPipelines++;
 						continue;
@@ -134,7 +121,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 				{
 					auto* Pipeline = static_cast<FD3D12RayTracingPipelineState*>(Resource);
 						
-					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameLimit))
 					{
 						IgnoredPipelines++;
 						continue;
@@ -164,7 +151,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 				{
 					auto* Pipeline = static_cast<FD3D12WorkGraphPipelineState*>(Resource);
 						
-					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameThreshold))
+					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameLimit))
 					{
 						IgnoredPipelines++;
 						continue;
@@ -184,11 +171,11 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		UE_LOG(LogD3D12RHI, Log, TEXT("Late shader associations ignored %u pipelines based on frame fences"), IgnoredPipelines);
 
 		// Parallelize as much as possible to avoid timeouts
-		ParallelFor(Shaders.Num(), [CycleStart, TimeLimit, &Shaders](int32 Index)
+		ParallelFor(Shaders.Num(), [CycleStart, TimeLimitSeconds, &Shaders](int32 Index)
 		{
 			// Aftermath handling is time constrained, if we hit the limit just stop
 			float Elapsed = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CycleStart);
-			if (Elapsed >= TimeLimit)
+			if (Elapsed >= TimeLimitSeconds)
 			{
 				UE_CALL_ONCE([Elapsed]
 				{

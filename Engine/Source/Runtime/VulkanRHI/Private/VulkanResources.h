@@ -149,7 +149,7 @@ public:
 	}
 
 	// Name should be pointing to "main_"
-	void GetEntryPoint(ANSICHAR* Name, int32 NameLength)
+	void GetEntryPoint(ANSICHAR* Name, int32 NameLength) const
 	{
 		FCStringAnsi::Snprintf(Name, NameLength, "main_%0.8x_%0.8x", SpirvContainer.GetSizeBytes(), CodeHeader.SpirvCRC);
 	}
@@ -180,7 +180,7 @@ public:
 		TArrayView<uint32> GetCodeView() {return CodeView;}
 	};
 
-	inline FSpirvCode GetSpirvCode()
+	inline FSpirvCode GetSpirvCode() const
 	{
 		return GetSpirvCode(SpirvContainer);
 	}

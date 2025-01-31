@@ -19,6 +19,7 @@
 #endif
 
 THIRD_PARTY_INCLUDES_START
+	#define VULKAN_H_
 	#if PLATFORM_WINDOWS
 		#include "d3d12.h"
 	#endif // PLATFORM_WINDOWS
@@ -100,14 +101,28 @@ namespace UE::RHICore::Nvidia::Aftermath
 		ECVF_ReadOnly
 	);
 
-	static TAutoConsoleVariable<float> CVar_DumpProcessWaitTime(
+	static TAutoConsoleVariable<float> CVarAftermath_LateShaderAssociationsTimeLimit(
+		TEXT("r.GPUCrashDebugging.Aftermath.LateShaderAssociations.TimeLimit"),
+		7.5f,
+		TEXT("Time limit (s) before the late associations are stopped\n"),
+		ECVF_Default
+	);
+
+	static TAutoConsoleVariable<int32> CVarAftermath_LateShaderAssociationsFrameLimit(
+		TEXT("r.GPUCrashDebugging.Aftermath.LateShaderAssociations.FrameLimit"),
+		10,
+		TEXT("Max last since used number of frames to consider when collecting pipelines\n"),
+		ECVF_Default
+	);
+
+	static TAutoConsoleVariable<float> CVarAftermath_DumpProcessWaitTime(
 		TEXT("r.GPUCrashDebugging.Aftermath.DumpProcessWaitTime"),
 		10.0f,
 		TEXT("Amount of time (in seconds) to wait for Aftermath to finish processing GPU crash dumps."),
 		ECVF_Default
 	);
 
-	static TAutoConsoleVariable<float> CVar_DumpStartWaitTime(
+	static TAutoConsoleVariable<float> CVarAftermath_DumpStartWaitTime(
 		TEXT("r.GPUCrashDebugging.Aftermath.DumpStartWaitTime"),
 		3.0f,
 		TEXT("Amount of time (in seconds) to wait for Aftermath to start processing GPU crash dumps."),
@@ -119,11 +134,17 @@ namespace UE::RHICore::Nvidia::Aftermath
 	static uint32 Flags = 0;
 	static FResolveMarkerFunc GResolveMarkerFunc;
 	static FAssociateShadersFunc GLateShaderAssociateFunc;
+
+	struct FShaderDebugInfo
+	{
+		FString HashName;
+		FString DebugName;
+	};
 	
 	struct FShaderRegistration
 	{
-		FCriticalSection         Lock;
-		TMap<uint64, FString>    ShaderBinaryToDebugHash;
+		FCriticalSection               Lock;
+		TMap<uint64, FShaderDebugInfo> ShaderBinaryToDebugHash;
 	} static ShaderRegistration;
 
 	struct FCrashIntermediates
@@ -307,15 +328,22 @@ namespace UE::RHICore::Nvidia::Aftermath
 		// Report binary hash separately, may not be the same
 		CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tBinary Hash = %llu"), BinaryHash.hash);
 
-		FString* Candidate = ShaderRegistration.ShaderBinaryToDebugHash.Find(BinaryHash.hash);
+		FShaderDebugInfo* Candidate = ShaderRegistration.ShaderBinaryToDebugHash.Find(BinaryHash.hash);
 		if (!Candidate)
 		{
 			CrashResult.OutputLog += TEXT("\n\t\t\t! Failed to associate Aftermath hash");
 			return;
 		}
 
-		// Report debug association
-		CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tPDB = %s.pdb"), **Candidate);
+		if (!Candidate->HashName.IsEmpty())
+		{
+			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tHash = %s"), *Candidate->HashName);
+		}
+
+		if (!Candidate->DebugName.IsEmpty())
+		{
+			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tDebugName = '%s'"), *Candidate->DebugName);
+		}
 	}
 
 	static void AppendGpuCrashShaderInfo(GFSDK_Aftermath_GpuCrashDump_Decoder Decoder, FCrashResult& CrashResult)
@@ -751,7 +779,10 @@ namespace UE::RHICore::Nvidia::Aftermath
 			// Allow association after a fault
 			if (GLateShaderAssociateFunc)
 			{
-				GLateShaderAssociateFunc();
+				GLateShaderAssociateFunc(
+					CVarAftermath_LateShaderAssociationsTimeLimit->GetFloat(),
+					CVarAftermath_LateShaderAssociationsFrameLimit->GetInt()
+				);
 			}
 			
 			AppendGpuCrashShaderInfo(Decoder, CrashResult);
@@ -874,7 +905,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 		}
 	}
 
-	FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize)
+	FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize, const FStringView& DebugName)
 	{
 		if (ByteSize < sizeof(uint32))
 		{
@@ -882,8 +913,12 @@ namespace UE::RHICore::Nvidia::Aftermath
 			return InvalidShaderHash;
 		}
 
-		// On disk debug hash, typically the [hash].pdb
-		FString DebugHash;
+		FShaderDebugInfo DebugInfo;
+
+		if (!DebugName.IsEmpty())
+		{
+			DebugInfo.DebugName = DebugName;
+		}
 
 		// Internal aftermath hash
 		GFSDK_Aftermath_ShaderBinaryHash AftermathHash{};
@@ -897,7 +932,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			case 'CBXD': // DXBC container header
 			{
-				ShaderBinaryUtilities::GetShaderBinaryDebugHashDXBC(ShaderBinary, ByteSize, DebugHash);
+				ShaderBinaryUtilities::GetShaderBinaryDebugHashDXBC(ShaderBinary, ByteSize, DebugInfo.HashName);
 					
 #ifdef __d3d12_h__
 				D3D12_SHADER_BYTECODE ByteCode;
@@ -911,7 +946,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 					return InvalidShaderHash;
 				}
 #else // __d3d12_h__
-				UE_LOG(LogNvidiaAftermath, Display, TEXT("DXBC container without D3D12 support"), Result);
+				UE_LOG(LogNvidiaAftermath, Display, TEXT("DXBC container without D3D12 support"));
 				return InvalidShaderHash;
 #endif // __d3d12_h__
 					
@@ -919,13 +954,28 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			case 0x07230203: // Vulkan magic header
 			{
-				UE_LOG(LogRHICore, Display, TEXT("SPIRV binary debug hash not supported yet"));
+				// Consider extracting DebugStoragePath from NonSemantic.Shader.DebugInfo.100
+					
+#ifdef VULKAN_H_
+				GFSDK_Aftermath_SpirvCode SPIRV;
+				SPIRV.pData = ShaderBinary;
+				SPIRV.size = ByteSize;
+					
+				GFSDK_Aftermath_Result Result = GFSDK_Aftermath_GetShaderHashSpirv(GFSDK_Aftermath_Version_API, &SPIRV, &AftermathHash);
+				if (Result != GFSDK_Aftermath_Result_Success)
+				{
+					UE_LOG(LogNvidiaAftermath, Display, TEXT("Failed to get aftermath shader hash (%u)"), Result);
+					return InvalidShaderHash;
+				}
+#else // VULKAN_H_
+				UE_LOG(LogNvidiaAftermath, Display, TEXT("SPIRV container without Vulkan support"));
 				return InvalidShaderHash;
+#endif // VULKAN_H_
 			}
 		}
 
 		FScopeLock Lock(&ShaderRegistration.Lock);
-		ShaderRegistration.ShaderBinaryToDebugHash.Add(AftermathHash.hash, DebugHash);
+		ShaderRegistration.ShaderBinaryToDebugHash.Add(AftermathHash.hash, DebugInfo);
 		
 		return AftermathHash.hash;
 	}
@@ -951,8 +1001,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 			return false;
 
 		const double StartTime = FPlatformTime::Seconds();
-		const double ProcessingEndTime = StartTime + CVar_DumpProcessWaitTime->GetFloat();
-		const double NotStartedEndTime = StartTime + CVar_DumpStartWaitTime->GetFloat();
+		const double ProcessingEndTime = StartTime + CVarAftermath_DumpProcessWaitTime->GetFloat();
+		const double NotStartedEndTime = StartTime + CVarAftermath_DumpStartWaitTime->GetFloat();
 
 		// Wait for GPU crash dump processing to complete.
 		while (true)
