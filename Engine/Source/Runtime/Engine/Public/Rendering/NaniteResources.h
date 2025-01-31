@@ -342,7 +342,7 @@ struct FResources
 	TArray< FPageStreamingState >	PageStreamingStates;
 	TArray< uint32 >				PageDependencies;
 	TArray< FMatrix3x4 >			AssemblyTransforms;
-	FBoxSphereBounds3f 				MeshBounds;
+	FBoxSphereBounds3f 				MeshBounds			= FBoxSphereBounds3f(ForceInit);
 	uint32							NumRootPages		= 0;
 	int32							PositionPrecision	= 0;
 	int32							NormalPrecision		= 0;
