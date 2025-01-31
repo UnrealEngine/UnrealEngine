@@ -569,6 +569,7 @@ FText SSessionInfoWindow::GetStatusText() const
 	InsightsManager->UpdateSessionDuration();
 
 	FNumberFormattingOptions FormattingOptions;
+	FormattingOptions.MinimumFractionalDigits = 1;
 	FormattingOptions.MaximumFractionalDigits = 1;
 
 	const int32 NumDigits = InsightsManager->IsAnalysisComplete() ? 2 : 0;
