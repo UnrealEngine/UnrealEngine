@@ -13,6 +13,7 @@
 #include "Widgets/Input/SButton.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "MuCO/LoadUtils.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -153,7 +154,7 @@ void SStandAloneAssetPicker::OnAssetSelectedFromPicker(const struct FAssetData& 
 {
 	AssetPickerAnchor->SetIsOpen(false);
 
-	CurrentAsset = AssetData.GetAsset();
+	CurrentAsset = MutablePrivate::LoadObject(AssetData);
 
 	OnAssetSelected.ExecuteIfBound(CurrentAsset.Get());
 
@@ -167,7 +168,7 @@ void SStandAloneAssetPicker::OnAssetEnterPressedFromPicker(const TArray<struct F
 	CurrentAsset = nullptr;
 	if (AssetData.Num() > 0)
 	{
-		CurrentAsset = AssetData[0].GetAsset();
+		CurrentAsset = MutablePrivate::LoadObject(AssetData[0]);
 	}
 
 	OnAssetSelected.ExecuteIfBound(CurrentAsset.Get());

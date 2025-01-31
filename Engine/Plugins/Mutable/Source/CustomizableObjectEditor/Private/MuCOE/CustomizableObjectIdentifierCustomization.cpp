@@ -7,6 +7,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "PropertyCustomizationHelpers.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 
 #define LOCTEXT_NAMESPACE "FCustomizableObjectIdentifierCustomization"
@@ -50,7 +51,7 @@ void FCustomizableObjectIdentifierCustomization::CustomizeHeader(TSharedRef<clas
 	{
 		for (auto Itr = OutAssetData.CreateIterator(); Itr; ++Itr)
 		{
-			UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(Itr->GetAsset());
+			UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(*Itr));
 
 			if (CustomizableObject)
 			{
@@ -95,7 +96,7 @@ FString FCustomizableObjectIdentifierCustomization::OnGetObjectPath() const
 
 void FCustomizableObjectIdentifierCustomization::OnEventChanged(const FAssetData& InAssetData)
 {
-	SelectedCustomizableObject = Cast<UCustomizableObject>(InAssetData.GetAsset());
+	SelectedCustomizableObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(InAssetData));
 
 	if (SelectedCustomizableObject)
 	{

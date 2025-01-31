@@ -42,6 +42,8 @@
 #include "Engine/Engine.h"
 #endif
 
+#include "MuCO/LoadUtils.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystem)
 
 class AActor;
@@ -4147,7 +4149,8 @@ void UCustomizableObjectSystem::DiscardInstances()
 									if (IsReplaceDiscardedWithReferenceMeshEnabled())
 									{
 										// Force load the reference mesh if necessary. 
-										SkeletalMesh = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+										TSoftObjectPtr<USkeletalMesh> SoftObjectPtr = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh;
+										SkeletalMesh = MutablePrivate::LoadObject(SoftObjectPtr);
 									}
 
 									Parent->EmptyOverrideMaterials();

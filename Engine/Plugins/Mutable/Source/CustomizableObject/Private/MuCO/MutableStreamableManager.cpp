@@ -14,9 +14,10 @@ int32 FMutableStreamableManager::Tick(bool bBlocking)
 				TArray<FSoftObjectPath> RequestedAssets;
 				MutableStreamableHandle->Handle->GetRequestedAssets(RequestedAssets);
 
+				FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 				StreamableManager.RequestSyncLoad(RequestedAssets);
+
 				MutableStreamableHandle->Delegate.ExecuteIfBound();
-			
 				MutableStreamableHandle->Handle->CancelHandle();
 			}			
 		}

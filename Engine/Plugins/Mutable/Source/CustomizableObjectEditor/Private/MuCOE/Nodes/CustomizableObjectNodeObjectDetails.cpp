@@ -308,7 +308,7 @@ void FCustomizableObjectNodeObjectDetails::ParentObjectSelectionChanged(const FA
 {
 	if (BaseObjectNode.IsValid())
 	{
-		UCustomizableObject* Parent = Cast<UCustomizableObject>(AssetData.GetAsset());
+		UCustomizableObject* Parent = Cast<UCustomizableObject>(MutablePrivate::LoadObject(AssetData));
 		BaseObjectNode->SetParentObject(Parent);
 
 		// If set the parent to nullt, invalidate also the reference GUID

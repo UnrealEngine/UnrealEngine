@@ -28,7 +28,6 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 #include "ClothingAsset.h"
-#include "UObject/ICookInfo.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -1258,9 +1257,7 @@ UDataTable* GenerateDataTableFromStruct(const UCustomizableObjectNodeTable* Tabl
 
 		return nullptr;
 	}
-
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
+	
 	TArray<FAssetData> DataTableAssets = TableNode->GetParentTables();
 
 	UCompositeDataTable* CompositeDataTable = NewObject<UCompositeDataTable>();
@@ -1272,7 +1269,7 @@ UDataTable* GenerateDataTableFromStruct(const UCustomizableObjectNodeTable* Tabl
 	{
 		if (DataTableAsset.IsValid())
 		{
-			if (UDataTable* DataTable = Cast<UDataTable>(DataTableAsset.GetAsset()))
+			if (UDataTable* DataTable = Cast<UDataTable>(MutablePrivate::LoadObject(DataTableAsset)))
 			{
 				ParentTables.Add(DataTable);
 			}

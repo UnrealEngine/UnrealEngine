@@ -20,6 +20,7 @@
 #include "IDetailsView.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/Attribute.h"
+#include "MuCO/LoadUtils.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectDetails"
@@ -277,7 +278,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());
 				if (SkeletalNode)
 				{
-					SkeletalMesh = SkeletalNode->SkeletalMesh.LoadSynchronous();
+					SkeletalMesh = MutablePrivate::LoadObject(SkeletalNode->SkeletalMesh);
 				}
 			}
 		}
@@ -293,7 +294,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());
 				if (SkeletalNode)
 				{
-					SkeletalMesh = SkeletalNode->SkeletalMesh.LoadSynchronous();
+					SkeletalMesh = MutablePrivate::LoadObject(SkeletalNode->SkeletalMesh);
 				}
 			}
 		}

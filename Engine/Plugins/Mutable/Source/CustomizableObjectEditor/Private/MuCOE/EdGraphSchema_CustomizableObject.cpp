@@ -1073,7 +1073,7 @@ enum class ESpawnableObjectType : int32
 
 bool IsSpawnableAsset(const FAssetData& InAsset, ESpawnableObjectType& OutObjectType)
 {
-	UObject* Object = InAsset.GetAsset();
+	UObject* Object = MutablePrivate::LoadObject(InAsset);
 
 	// Type used to know what kind of UObject this asset is
 	OutObjectType = ESpawnableObjectType::None;
@@ -1125,7 +1125,7 @@ void UEdGraphSchema_CustomizableObject::DroppedAssetsOnGraph(const TArray<FAsset
 
 		// At this point we know we are working with an asset we can spawn as a mutable node.
 		
-		UObject* Object = Asset.GetAsset();
+		UObject* Object = MutablePrivate::LoadObject(Asset);
 		UEdGraphNode* GraphNode = nullptr;
 
 		// Depending on the UObjectType spawn one or another mutable node

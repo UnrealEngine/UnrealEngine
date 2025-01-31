@@ -27,6 +27,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
+#include "MuCO/LoadUtils.h"
 #include "Widgets/Input/STextComboBox.h"
 
 class UCustomizableObject;
@@ -1028,7 +1029,7 @@ FReply SCustomizableObjectEditorViewportTabBody::OnDrop(const FGeometry& MyGeome
 		if (DragDropOp->GetAssets().Num())
 		{
 			// This cast also includes UPoseAsset assets.
-			UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DragDropOp->GetAssets()[0].GetAsset());
+			UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(MutablePrivate::LoadObject(DragDropOp->GetAssets()[0]));
 			if (AnimationAsset)
 			{
 				FObjectEditorUtils::SetPropertyValue(WeakEditor.Pin()->GetCustomSettings(), GET_MEMBER_NAME_CHECKED(UCustomSettings, Animation), AnimationAsset);

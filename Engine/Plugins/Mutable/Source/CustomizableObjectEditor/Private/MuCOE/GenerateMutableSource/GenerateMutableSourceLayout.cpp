@@ -86,7 +86,7 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 		TSharedPtr<mu::FMesh> MutableMesh;
 
 		// TODO: Don't force load the mesh
-		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(UnrealLayout->GetMesh().LoadSynchronous()))
+		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(UnrealLayout->GetMesh())))
 		{
 			// We don't need all the data to generate the blocks
 			const EMutableMeshConversionFlags ShapeFlags =
@@ -100,7 +100,7 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 
 			GenerationContext.MeshGenerationFlags.Pop();
 		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(UnrealLayout->GetMesh().LoadSynchronous()))
+		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(GenerationContext.LoadObject(UnrealLayout->GetMesh())))
 		{
 			MutableMesh = ConvertStaticMeshToMutable(StaticMesh, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), GenerationContext, nullptr);
 		}

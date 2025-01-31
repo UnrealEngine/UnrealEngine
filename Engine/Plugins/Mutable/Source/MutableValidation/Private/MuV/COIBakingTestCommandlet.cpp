@@ -14,6 +14,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 
 
@@ -55,7 +56,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		}
 	
 		// Load the resource
-		UObject* FoundObject = FSoftObjectPath(CustomizableObjectInstanceAssetPath).TryLoad();
+		UObject* FoundObject = MutablePrivate::LoadObject(FSoftObjectPath(CustomizableObjectInstanceAssetPath));
 		if (!FoundObject)
 		{
 			UE_LOG(LogMutable,Error,TEXT("Failed to retrieve UObject from path %s"),*CustomizableObjectInstanceAssetPath);

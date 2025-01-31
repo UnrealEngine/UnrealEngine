@@ -4,9 +4,9 @@
 
 #include "Engine/DataTable.h"
 #include "Engine/Texture2DArray.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
-#include "UObject/ICookInfo.h"
 
 #include "CustomizableObjectNodeTable.generated.h"
 
@@ -323,8 +323,7 @@ public:
 
 					if (CellData)
 					{
-						FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-						Object = SoftObjectProperty->GetPropertyValue(CellData).LoadSynchronous();
+						Object = MutablePrivate::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
 					}
 
 					if (Object)

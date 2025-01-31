@@ -53,6 +53,7 @@
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/UnrealBakeHelpers.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/LoadUtils.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
@@ -142,7 +143,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("ClipMorphMaterialName"), ClipMorphMaterialName);
 		if (!ClipMorphMaterialName.IsEmpty())
 		{
-			ClipMorphMaterial = LoadObject<UMaterial>(NULL, *ClipMorphMaterialName, NULL, LOAD_None, NULL);
+			ClipMorphMaterial = MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMorphMaterialName);
 			ensure(ClipMorphMaterial);
 		}
 
@@ -151,7 +152,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("ClipMeshMaterialName"), ClipMeshMaterialName);
 		if (!ClipMeshMaterialName.IsEmpty())
 		{
-			ClipMeshMaterial = LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName, nullptr, LOAD_None, nullptr);
+			ClipMeshMaterial = MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName);
 			ensure(ClipMeshMaterial);
 		}
 	}

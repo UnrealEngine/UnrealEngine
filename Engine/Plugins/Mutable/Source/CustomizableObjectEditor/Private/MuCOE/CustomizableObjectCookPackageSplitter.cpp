@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/LoadUtils.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 
@@ -84,7 +85,7 @@ EMoveContainerError MoveContainerToNewOuter(
 	
 	OutContainer = nullptr;
 
-	UCustomizableObjectResourceDataContainer* Container = StreamedResourceData->GetPath().LoadSynchronous();
+	UCustomizableObjectResourceDataContainer* Container = MutablePrivate::LoadObject(StreamedResourceData->GetPath());
 	if (!Container)
 	{
 		return EMoveContainerError::FailedToLoadContainer;
@@ -387,7 +388,7 @@ bool FCustomizableObjectCookPackageSplitter::PopulateGeneratedPackage(
 
 	// [TEMP] Loading a package referencing the CO before PostSaveGeneratedPackage is called causes a name collision.
 	// Duplicate the object with the new outer instead of moving it until it is fixed.
-	UObject* Container = ResourceData->GetPath().LoadSynchronous();
+	UObject* Container = MutablePrivate::LoadObject(ResourceData->GetPath());
 	EMoveContainerError Error = Container ? EMoveContainerError::None : EMoveContainerError::FailedToLoadContainer;
 	if (Container)
 	{

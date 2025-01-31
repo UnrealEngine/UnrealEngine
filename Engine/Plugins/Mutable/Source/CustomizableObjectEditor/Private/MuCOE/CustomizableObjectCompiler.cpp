@@ -117,14 +117,12 @@ void FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback(bool bAsync
 	
 	if (AsynchronousStreamableHandlePtr)
 	{
-		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
 		TArray<FSoftObjectPath> AssetsToStream;
 		AsynchronousStreamableHandlePtr->GetRequestedAssets(AssetsToStream);
 
 		for (FSoftObjectPath AssetToStream : AssetsToStream)
 		{
-			ArrayGCProtect.Add(AssetToStream.TryLoad()); // Already loaded.
+			ArrayGCProtect.Add(MutablePrivate::LoadObject(AssetToStream)); // Already loaded.
 		}
 
 		AsynchronousStreamableHandlePtr = nullptr;
@@ -281,7 +279,6 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	{
 		// Customizations are marked as editoronly on load and are not packaged into the runtime game by default.
 		// The ones that need to be kept will be copied into SoftObjectPath on the object during save.
-		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
 		const TSharedRef<FMutableStreamableManager>& Streamable = System->GetPrivate()->StreamableManager;
 
@@ -368,8 +365,6 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 		return;
 	}
 	
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-	
 	// Required to be deterministic.
 	ReferencedObjectNames.Sort([](const FName& A, const FName& B)
 	{
@@ -389,7 +384,7 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 	{
 		FSoftObjectPath SoftObjectPath = AssetData.GetSoftObjectPath();
 		
-		UCustomizableObject* ChildObject = Cast<UCustomizableObject>(SoftObjectPath.TryLoad());
+		UCustomizableObject* ChildObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(SoftObjectPath));
 		if (!ChildObject || ChildObject->HasAnyFlags(RF_Transient))
 		{
 			continue;
@@ -1004,8 +999,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		for (const TPair<TSoftObjectPtr<const UTexture>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.CompileTimeTextureMap)
 		{
 			check(Pair.Value.ID == NewCompileTimeReferencedTextures.Num());
-			FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-			FMutableSourceTextureData Tex(*Pair.Key.LoadSynchronous());
+			FMutableSourceTextureData Tex(*MutablePrivate::LoadObject(Pair.Key));
 			NewCompileTimeReferencedTextures.Add(Tex);
 		}
 
@@ -1277,7 +1271,7 @@ mu::Ptr<mu::Node> FCustomizableObjectCompiler::Export(UCustomizableObject* Objec
 	{
 		check(Pair.Value.ID == OutCompilerReferencedTextures.Num());
 
-		FMutableSourceTextureData Tex(*Pair.Key.LoadSynchronous());
+		FMutableSourceTextureData Tex(*MutablePrivate::LoadObject(Pair.Key));
 		OutCompilerReferencedTextures.Add(Tex);
 	}
 

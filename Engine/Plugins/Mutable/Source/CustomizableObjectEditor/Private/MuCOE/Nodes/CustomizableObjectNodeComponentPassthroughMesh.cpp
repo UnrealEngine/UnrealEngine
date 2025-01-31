@@ -5,6 +5,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Modules/ModuleManager.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/CustomizableObjectLayout.h"
@@ -14,7 +15,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByNameDefaultPin.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "UObject/ICookInfo.h"
 
 class UCustomizableObjectNodeRemapPinsByName;
 class UObject;
@@ -88,11 +88,9 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 	{
 		return;
 	}
-
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
+	
 	// Support SkeletalMeshes only, for now.
-	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>( Mesh.TryLoad() );
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(Mesh));
 	if (!SkeletalMesh)
 	{
 		return;
@@ -186,9 +184,7 @@ void UCustomizableObjectNodeComponentPassthroughMesh::GetPinSection(const UEdGra
 
 UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterialFor(const UEdGraphPin* Pin) const
 {
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
-	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Mesh.TryLoad());
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(Mesh));
 	if (SkeletalMesh)
 	{
 		if (FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterialFor(*Pin))
@@ -239,9 +235,7 @@ UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterial
 
 FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalMaterialFor(const int32 LODIndex, const int32 SectionIndex, const FSkeletalMeshModel* ImportedModel) const
 {
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
-	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Mesh.TryLoad());
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(Mesh));
 	if (!SkeletalMesh)
 	{
 		return nullptr;

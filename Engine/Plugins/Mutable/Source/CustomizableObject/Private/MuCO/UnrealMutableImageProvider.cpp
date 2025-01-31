@@ -8,6 +8,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "TextureResource.h"
+#include "MuCO/LoadUtils.h"
 #include "MuR/Parameters.h"
 #include "MuR/ImageTypes.h"
 #include "MuR/Model.h"
@@ -749,7 +750,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedR
 		{
 			UE_LOG(LogMutable, Warning, TEXT("Runtime Referenced Texture [%s] was not async loaded. Forcing load sync."), *RuntimeReferencedTexture->GetPathName());
 			
-			Texture = RuntimeReferencedTexture.LoadSynchronous();
+			Texture = MutablePrivate::LoadObject(RuntimeReferencedTexture);
 			if (!Texture)
 			{
 				UE_LOG(LogMutable, Warning, TEXT("Failed to force load sync [%s]."), *RuntimeReferencedTexture->GetPathName());

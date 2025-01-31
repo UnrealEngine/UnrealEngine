@@ -176,7 +176,7 @@ void UCustomizableObjectLayout::ConsolidateAutomaticBlocks()
 
 void UCustomizableObjectLayout::GetUVs(TArray<FVector2f>& UVs) const
 {
-	if(const UObject* Mesh = GetMesh().LoadSynchronous())
+	if (const UObject* Mesh = MutablePrivate::LoadObject(GetMesh()))
 	{
 		if (const USkeletalMesh* SkeletalMesh = Cast<const USkeletalMesh>(Mesh))
 		{

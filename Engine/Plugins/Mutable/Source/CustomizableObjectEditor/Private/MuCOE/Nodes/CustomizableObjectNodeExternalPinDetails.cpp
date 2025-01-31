@@ -11,6 +11,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/LoadUtils.h"
 #include "Widgets/Input/STextComboBox.h"
 
 
@@ -106,7 +107,7 @@ void FCustomizableObjectNodeExternalPinDetails::ParentObjectSelectionChanged(con
 {
 	const FScopedTransaction Transaction(LOCTEXT("ChangedImportPinCustomizableObjectTransaction", "Changed Import Pin Customizable Object"));
 	Node->Modify();
-	Node->ExternalObject = Cast<UCustomizableObject>(AssetData.GetAsset());
+	Node->ExternalObject = Cast<UCustomizableObject>(MutablePrivate::LoadObject(AssetData));
 	Node->SetExternalObjectNodeId(FGuid());
 
 	if (DetailBuilderPtr)

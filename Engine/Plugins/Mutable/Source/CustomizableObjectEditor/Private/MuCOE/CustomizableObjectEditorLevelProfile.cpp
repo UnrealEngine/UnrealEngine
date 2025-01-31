@@ -11,6 +11,7 @@
 #include "Engine/TextureCube.h"
 #include "EngineUtils.h"
 #include "Misc/MessageDialog.h"
+#include "MuCO/LoadUtils.h"
 
 class UClass;
 
@@ -37,7 +38,7 @@ bool LevelProfileManage::LoadProfileUObjectNames(const FString& AssetPath,
 											     TArray<FString>& ArrayPostProcess,
 											     TArray<FString>& ArraySkyLight)
 {
-	UWorld* World = LoadObject<UWorld>(nullptr, *AssetPath, nullptr);
+	UWorld* World = MutablePrivate::LoadObject<UWorld>(nullptr, *AssetPath);
 
 	if (World == nullptr)
 	{
@@ -99,7 +100,7 @@ bool LevelProfileManage::LoadProfileUObjects(const FString& AssetPath,
 								             APostProcessVolume*& PostProcessVolume,
 								             ASkyLight*& SkyLight)
 {
-	UWorld* World = LoadObject<UWorld>(nullptr, *AssetPath, nullptr);
+	UWorld* World = MutablePrivate::LoadObject<UWorld>(nullptr, *AssetPath);
 
 	DirectionalLight = nullptr;
 	PostProcessVolume = nullptr;

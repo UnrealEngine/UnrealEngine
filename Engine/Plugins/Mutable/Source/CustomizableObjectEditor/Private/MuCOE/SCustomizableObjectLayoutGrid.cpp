@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
+#include "MuCO/LoadUtils.h"
 
 class FExtender;
 class FPaintArgs;
@@ -555,7 +556,7 @@ void SCustomizableObjectLayoutGrid::CloseMenu()
 
 void SCustomizableObjectLayoutGrid::OnMaskAssetSelected(const FAssetData& AssetData)
 {
-	UTexture2D* Mask = Cast<UTexture2D>(AssetData.GetAsset());
+	UTexture2D* Mask = Cast<UTexture2D>(MutablePrivate::LoadObject(AssetData));
 	if (SelectedBlocks.Num())
 	{
 		OnSetBlockMask.ExecuteIfBound(Mask);

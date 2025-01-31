@@ -14,6 +14,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/ICustomizableObjectEditor.h"
 #include "MuCOE/ICustomizableObjectInstanceEditor.h"
 #include "Subsystems/ImportSubsystem.h"
@@ -453,7 +454,7 @@ void SCustomizableObjectCustomSettings::SetViewportLightsByAsset(const FAssetDat
 		return;	
 	}
 	
-	UCustomizableObjectEditorViewportLights* InLights = Cast<UCustomizableObjectEditorViewportLights>(InAsset.GetAsset());	
+	UCustomizableObjectEditorViewportLights* InLights = Cast<UCustomizableObjectEditorViewportLights>(MutablePrivate::LoadObject(InAsset));	
 	if (!InLights)
 	{
 		return;

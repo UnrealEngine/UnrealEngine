@@ -10,6 +10,7 @@
 #include "MuCO/CustomizableObjectIdentifier.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/ExtensionDataCompilerInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
@@ -29,7 +30,6 @@
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
 #include "UObject/Package.h"
-#include "UObject/ICookInfo.h"
 
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCustomizableObjectNodeMaterialBase;
@@ -57,6 +57,7 @@ struct FMutableRefSocket;
 struct FMutableSkinWeightProfileInfo;
 struct FMorphTargetVertexData;
 enum class EPinMode;
+
 
 struct FGeneratedImageProperties
 {
@@ -551,8 +552,6 @@ struct FMutableGraphGenerationContext
 
 	/** Full hierarchy root. */
 	UCustomizableObjectNodeObject* Root = nullptr;
-
-public:
 	
 	// Cache of generated pins per LOD
 	TMap<FGeneratedKey, FGeneratedData> Generated;
@@ -760,26 +759,22 @@ public:
 	FMutableComponentInfo* GetCurrentComponentInfo();
 
 	UObject* LoadObject(const FSoftObjectPtr& SoftObject, bool bParticipatingObjectsPassLoad = false);
-
+	
 	template<typename T>
 	T* LoadObject(const TSoftObjectPtr<T>& SoftObject, bool bParticipatingObjectsPassLoad = false)
 	{
-		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-			SoftObject.LoadSynchronous() :
+			MutablePrivate::LoadObject<T>(SoftObject) :
 			nullptr;
 	}
 
 	template<typename T>
 	UClass* LoadClass(const TSoftClassPtr<T>& SoftClass, bool bParticipatingObjectsPassLoad = false)
 	{
-		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-			SoftClass.LoadSynchronous() :
+			MutablePrivate::LoadClass<T>(SoftClass) :
 			nullptr;
 	}
-
-public:
 
 	/** Only compiled components. All components types. Index is the ObjectComponentIndex. */
 	TArray<FName> ComponentNames;
@@ -803,8 +798,7 @@ public:
 
 	// For a given material node (the key is node package path + node uid + image index in node) stores images generated for the same node at a higher quality LOD to reuse that image node
 	TMap<FString, FGroupProjectorImageInfo> GroupProjectorLODCache;
-
-
+	
 	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
 
 	uint8 FromLOD = 0; // LOD to append to the CurrentLOD when using AutomaticLODs. 

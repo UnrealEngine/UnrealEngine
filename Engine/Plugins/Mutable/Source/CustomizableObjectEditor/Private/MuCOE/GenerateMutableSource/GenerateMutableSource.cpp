@@ -455,10 +455,8 @@ FMutableComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
 
 UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject, bool bParticipatingObjectsPassLoad)
 {
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
 	return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-		SoftObject.LoadSynchronous() :
+		MutablePrivate::LoadObject(SoftObject) :
 		nullptr;
 }
 

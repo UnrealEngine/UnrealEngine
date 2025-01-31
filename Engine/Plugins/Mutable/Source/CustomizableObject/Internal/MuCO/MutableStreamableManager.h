@@ -5,6 +5,7 @@
 #include "Engine/StreamableManager.h"
 
 #include "Templates/SharedPointer.h"
+#include "UObject/ICookInfo.h"
 
 struct FStreamableHandle;
 
@@ -23,7 +24,7 @@ public:
 			DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current())
 	{
 		check(IsInGameThread());
-
+		
 		TSharedRef<FMutableStreamableHandle> MutableStreamableHandle = MakeShared<FMutableStreamableHandle>();
 
 		if constexpr (std::is_constructible_v<FStreamableDelegate, FuncType>)
@@ -48,7 +49,7 @@ public:
 			}
 		});
 		
-		
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		TSharedPtr<FStreamableHandle> Handle = StreamableManager.RequestAsyncLoad(TargetsToStream, Delegate, Priority, bManageActiveHandle, bStartStalled, DebugNameOrLocation);
 		if (Handle)
 		{
@@ -65,6 +66,7 @@ public:
 		bool bManageActiveHandle = false,
 		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current())
 	{
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		return StreamableManager.RequestSyncLoad(TargetsToStream, bManageActiveHandle, DebugNameOrLocation);
 	}
 

@@ -434,7 +434,7 @@ TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(const TSo
 		return Result;
 	}
 
-	UClass* AnimInstanceClass = AnimInstance.LoadSynchronous();
+	UClass* AnimInstanceClass = MutablePrivate::LoadClass(AnimInstance);
 	UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstanceClass);
 
 	if (AnimClass)
@@ -709,7 +709,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 	const FString MeshName = Source.Mesh.GetLongPackageName().ToLower();
 	const uint32 MeshId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
 
-	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>( Source.Mesh.LoadSynchronous() );
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>( MutablePrivate::LoadObject(Source.Mesh) );
 	check(SkeletalMesh);
 	const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 	if (!ImportedModel)
@@ -1213,7 +1213,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 					{
 						check(MorphTarget);
 
-						if (Source.TableReferenceSkeletalMesh.LoadSynchronous()->FindMorphTarget(MorphTarget->GetFName()))
+						if (MutablePrivate::LoadObject(Source.TableReferenceSkeletalMesh)->FindMorphTarget(MorphTarget->GetFName()))
 						{
 							MorphTargetsNames.Add(MorphTarget->GetFName());
 						}
@@ -2585,7 +2585,7 @@ TSharedPtr<mu::FMesh> GenerateMutableMesh( TSoftObjectPtr<UStreamableRenderAsset
 	//MutableMesh = GenerateMeshConstant(Mesh, AnimInstance, bMeshMustExist, LODIndex, SectionIndex, SurfaceMetadataId, GenerationContext, bIsReference);
 
 	// Meanwhile:
-	UObject* LoadedMesh = Mesh.LoadSynchronous();
+	UObject* LoadedMesh = MutablePrivate::LoadObject(Mesh);
 	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(LoadedMesh))
 	{
 
@@ -2702,7 +2702,7 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 	{
 		int32 LayoutIndex;
 		TypedNodeSkeletalMesh->GetPinSection(*BaseSourcePin, LODIndexConnected, SectionIndexConnected, LayoutIndex);
-		SkeletalMesh = TypedNodeSkeletalMesh->SkeletalMesh.LoadSynchronous();
+		SkeletalMesh = MutablePrivate::LoadObject(TypedNodeSkeletalMesh->SkeletalMesh);
 	}
 
 	else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(Node))

@@ -13,6 +13,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 
 
@@ -74,7 +75,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	TMap<UCustomizableObject*, TArray<TStrongObjectPtr<UCustomizableObjectInstance>>>  MutableResources;
 	for (FAssetData& Data : FoundAssetData)
 	{
-		UObject* LoadedAsset =  Data.GetAsset();
+		UObject* LoadedAsset =  MutablePrivate::LoadObject(Data);
 		check (LoadedAsset);
 		UCustomizableObjectInstance* LoadedInstance =  Cast<UCustomizableObjectInstance>(LoadedAsset);
 		check (LoadedInstance)

@@ -56,6 +56,7 @@
 #include "MuCO/CustomizableObjectResourceData.h"
 #include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
+#include "MuCO/LoadUtils.h"
 #include "Serialization/BulkData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)
@@ -2336,7 +2337,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
         		UE_LOG(LogMutable, Error, TEXT("Referenced mesh [%s] was not pre-loaded. It will be sync-loaded probably causing a hitch. CO [%s]"), *Ref.ToString(), *GetNameSafe(CustomizableObject));
         	}
 
-			UStreamableRenderAsset* Asset = Ref.LoadSynchronous();
+			UStreamableRenderAsset* Asset = MutablePrivate::LoadObject(Ref);
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset);
 			if (SkeletalMesh)
 			{
@@ -2421,7 +2422,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			const FAnimBpOverridePhysicsAssetsInfo& Info = ModelResources.AnimBpOverridePhysiscAssetsInfo[PhysicsBodyExternalId];
 
 			// Make sure the AnimInstance class is loaded. It is expected to be already loaded at this point though. 
-			UClass* AnimInstanceClassLoaded = Info.AnimInstanceClass.LoadSynchronous();
+			UClass* AnimInstanceClassLoaded = MutablePrivate::LoadClass(Info.AnimInstanceClass);
 			TSubclassOf<UAnimInstance> AnimInstanceClass = TSubclassOf<UAnimInstance>(AnimInstanceClassLoaded);
 			if (!ensureAlways(AnimInstanceClass))
 			{
@@ -3131,8 +3132,9 @@ void UCustomizableInstancePrivate::SetReferenceSkeletalMesh() const
 		if (USkeletalMeshComponent* Parent = CustomizableObjectInstanceUsage->GetAttachParent())
 		{
 			Parent->EmptyOverrideMaterials();
-			
-			USkeletalMesh* SkeletalMesh = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+
+			TSoftObjectPtr<USkeletalMesh> SoftObjectPtr = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh;
+			USkeletalMesh* SkeletalMesh = MutablePrivate::LoadObject(SoftObjectPtr);
 			Parent->SetSkeletalMesh(SkeletalMesh);
 		}
 	}
@@ -6699,7 +6701,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										TEXT("Pass-through texture with name %s hasn't been loaded yet in BuildMaterials(). Forcing sync load."),
 										*Ref.ToSoftObjectPath().ToString());
 									ensure(false);
-									PassThroughTexture = Ref.LoadSynchronous();
+									PassThroughTexture = MutablePrivate::LoadObject(Ref);
 								}
 							}
 
@@ -7492,7 +7494,7 @@ namespace MutablePrivate
 			if (!AnimBP.IsNull())
 			{
 				// force a load right now - we don't know whether we would have loaded already - this could be called in editor
-				const TSubclassOf<UAnimInstance> LiveAnimBP = AnimBP.LoadSynchronous();
+				const TSubclassOf<UAnimInstance> LiveAnimBP = MutablePrivate::LoadClass(AnimBP);
 				if (LiveAnimBP)
 				{
 					Delegate.Execute(Index, LiveAnimBP);

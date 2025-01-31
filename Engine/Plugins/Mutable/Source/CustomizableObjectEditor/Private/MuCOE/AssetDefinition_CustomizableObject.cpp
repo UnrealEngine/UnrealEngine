@@ -17,6 +17,7 @@
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
+#include "MuCO/LoadUtils.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -55,7 +56,7 @@ EAssetCommandResult UAssetDefinition_CustomizableObject::ActivateAssets(const FA
 		if ( ActivateArgs.Assets.Num() == 1 )
 		{
 			const FAssetData* FirstAsset = AssetsToActivate.GetData();
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(FirstAsset->GetAsset());
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(MutablePrivate::LoadObject(*FirstAsset));
 		}
 		else if ( ActivateArgs.Assets.Num() > 1 )
 		{
@@ -64,7 +65,7 @@ EAssetCommandResult UAssetDefinition_CustomizableObject::ActivateAssets(const FA
 			ObjectsToOpen.Reserve(AssetsToActivate.Num());
 			for (const FAssetData& ToOpen : AssetsToActivate)
 			{
-				ObjectsToOpen.Add(ToOpen.GetAsset());
+				ObjectsToOpen.Add(MutablePrivate::LoadObject(ToOpen));
 			}
 			ObjectsToOpen.Shrink();
 			
@@ -241,7 +242,7 @@ namespace MenuExtension_CustomizableObject
 						continue;
 					}
 
-					UCustomizableObject* Object = Cast<UCustomizableObject>(Asset.GetAsset());
+					UCustomizableObject* Object = Cast<UCustomizableObject>(MutablePrivate::LoadObject(Asset));
 					if (Object)
 					{
 						TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object, true);

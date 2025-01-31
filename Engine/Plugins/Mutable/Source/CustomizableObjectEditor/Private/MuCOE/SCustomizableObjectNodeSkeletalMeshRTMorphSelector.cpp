@@ -6,6 +6,7 @@
 #include "Framework/Views/TableViewMetadata.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "ScopedTransaction.h"
+#include "MuCO/LoadUtils.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 
@@ -188,8 +189,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::GenerateMorphsInfoList(
 {
     Items.Reset();
 
-    const USkeletalMesh* SkeletalMesh = Node->SkeletalMesh.LoadSynchronous();
-
+    const USkeletalMesh* SkeletalMesh = MutablePrivate::LoadObject(Node->SkeletalMesh);
     if (!SkeletalMesh)
     {
         return;

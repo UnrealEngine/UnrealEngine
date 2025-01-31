@@ -11,6 +11,7 @@
 #include "Engine/Texture.h"
 #include "Materials/Material.h"
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/LoadUtils.h"
 #include "MuV/AssetValidator_CustomizableObjects.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -123,7 +124,7 @@ TSet< UCustomizableObject*> UAssetValidator_ReferencedCustomizableObjects::FindC
         	// We have found a referenced CustomizableObject
             if (ReferencerAssetData.GetClass() == UCustomizableObject::StaticClass())
             {
-				UObject* ReferencedAsset = ReferencerAssetData.GetAsset();
+				UObject* ReferencedAsset = MutablePrivate::LoadObject(ReferencerAssetData);
             	if (ReferencedAsset)
             	{
             		UCustomizableObject* CastedCustomizableObject = Cast<UCustomizableObject>(ReferencedAsset);

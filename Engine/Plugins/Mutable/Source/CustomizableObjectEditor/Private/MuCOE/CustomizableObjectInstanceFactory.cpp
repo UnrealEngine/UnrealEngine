@@ -13,6 +13,7 @@
 #include "MuCO/CustomizableSkeletalComponent.h"
 #include "MuCO/CustomizableSkeletalMeshActor.h"
 #include "MuCO/CustomizableSkeletalMeshActorPrivate.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 
@@ -83,7 +84,7 @@ bool UCustomizableObjectInstanceFactory::CanCreateActorFrom(const FAssetData& As
 
     if (AssetData.GetClass()->IsChildOf(UCustomizableObjectInstance::StaticClass()))
     {
-        if (UCustomizableObjectInstance* CustomizableObjectInstance = Cast<UCustomizableObjectInstance>(AssetData.GetAsset()))
+        if (UCustomizableObjectInstance* CustomizableObjectInstance = Cast<UCustomizableObjectInstance>(MutablePrivate::LoadObject(AssetData)))
         {
 			TArray<FName> ComponentNames = CustomizableObjectInstance->GetComponentNames();
 

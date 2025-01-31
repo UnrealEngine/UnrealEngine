@@ -4,6 +4,7 @@
 
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
+#include "MuCO/LoadUtils.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectDGGUI)
@@ -25,7 +26,7 @@ void UDGGUI::OpenDGGUI(const int32 SlotID, UCustomizableObjectInstanceUsage* Sel
 		}
 
 		FSoftClassPath DGUIPath(DGGUIAssetPath);
-		if (UClass* DGUI = DGUIPath.TryLoadClass<UDGGUI>())
+		if (UClass* DGUI = MutablePrivate::LoadClass<UDGGUI>(DGUIPath))
 		{
 			UDGGUI* WDGUI = CreateWidget<UDGGUI>(Player, DGUI);
 			if (WDGUI)

@@ -407,7 +407,6 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 	TSet<FString> PinNames;
 	bool bHasRepeatedNames = false;
 	
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 	for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
 	{
 		FProperty* ColumnProperty = *It;
@@ -450,7 +449,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 
 				if (CellData)
 				{
-					Object = SoftObjectProperty->GetPropertyValue(CellData).LoadSynchronous();
+					Object = MutablePrivate::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
 				}
 
 				if (Object)
@@ -713,7 +712,6 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 
 	bool bNeedsUpdate = false;
 
-	FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 	for (TFieldIterator<FProperty> It(TableStruct); It && !bNeedsUpdate; ++It)
 	{
 		FProperty* ColumnProperty = *It;
@@ -732,7 +730,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 
 				if (CellData)
 				{
-					Object = SoftObjectProperty->GetPropertyValue(CellData).LoadSynchronous();
+					Object = MutablePrivate::LoadObject(SoftObjectProperty->GetPropertyValue(CellData));
 				}
 
 				if (!Object)
