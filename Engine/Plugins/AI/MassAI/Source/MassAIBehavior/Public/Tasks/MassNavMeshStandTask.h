@@ -9,6 +9,7 @@ struct FStateTreeExecutionContext;
 struct FMassMoveTargetFragment;
 struct FMassNavMeshShortPathFragment;
 struct FMassMovementParameters;
+struct FTransformFragment;
 class UZoneGraphSubsystem;
 class UMassSignalSubsystem;
 
@@ -50,4 +51,5 @@ protected:
 	TStateTreeExternalDataHandle<FMassNavMeshShortPathFragment> ShortPathHandle;
 	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
+	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 };

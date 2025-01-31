@@ -9,6 +9,7 @@
 #include "MassStateTreeExecutionContext.h"
 #include "MassSignalSubsystem.h"
 #include "StateTreeLinker.h"
+#include "MassCommonFragments.h"
 
 bool FMassNavMeshStandTask::Link(FStateTreeLinker& Linker)
 {
@@ -16,6 +17,7 @@ bool FMassNavMeshStandTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(ShortPathHandle);
 	Linker.LinkExternalData(MovementParamsHandle);
 	Linker.LinkExternalData(MassSignalSubsystemHandle);
+	Linker.LinkExternalData(TransformHandle);
 
 	return true;
 }
@@ -34,6 +36,8 @@ EStateTreeRunStatus FMassNavMeshStandTask::EnterState(FStateTreeExecutionContext
 	const UWorld* World = Context.GetWorld();
 	checkf(World != nullptr, TEXT("A valid world is expected from the execution context."));
 
+	const FVector AgentNavLocation = Context.GetExternalData(TransformHandle).GetTransform().GetLocation();
+	MoveTarget.Center = AgentNavLocation;
 	MoveTarget.CreateNewAction(EMassMovementAction::Stand, *World);
 	
 	const bool bSuccess = UE::MassNavigation::ActivateActionStand(Context.GetOwner(), MassStateTreeContext.GetEntity(), 
