@@ -1087,6 +1087,9 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 					if (LocalComponent)
 					{
 						LocalComponent->CleanupLocalImmediate(/*bRemoveComponents=*/false);
+
+						// We need to make sure that the next time this is generated that it matches the original
+						LocalComponent->SetPropertiesFromOriginal(OriginalComponent);
 					}
 
 					GeneratedComponentsToRemove.Add(Key);
