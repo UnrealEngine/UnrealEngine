@@ -89,6 +89,7 @@ namespace BuildPatchServices
 		TOptional<bool> SpawnAdditionalIOThreads;
 		TOptional<int32> IOBatchSizeMB;
 		TOptional<int32> IOBufferSizeMB;
+		TOptional<bool> StallWhenFileSystemThrottled;
 	};
 
 	/**
@@ -211,6 +212,9 @@ namespace BuildPatchServices
 
 		// If true, the chunkdb source has chunks to provide
 		bool bHasChunkDbSource = false;
+
+		// Our local resolved copy of the cvar with overrides applied.
+		bool bStallWhenFileSystemThrottled = false;
 
 		// A flag marking whether we should be paused.
 		FThreadSafeBool bIsPaused;

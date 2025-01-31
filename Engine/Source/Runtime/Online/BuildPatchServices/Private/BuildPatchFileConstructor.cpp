@@ -33,17 +33,18 @@
 
 using namespace BuildPatchServices;
 
-static int32 SleepTimeWhenFileSystemThrottledSeconds = 15;
+static int32 SleepTimeWhenFileSystemThrottledSeconds = 1;
 static FAutoConsoleVariableRef CVarSleepTimeWhenFileSystemThrottledSeconds(
 	TEXT("BuildPatchFileConstructor.SleepTimeWhenFileSystemThrottledSeconds"),
 	SleepTimeWhenFileSystemThrottledSeconds,
 	TEXT("The amount of time to sleep if the destination filesystem is throttled."),
 	ECVF_Default);
 
-static bool bStallWhenFileSystemThrottled = false;
+// This can be overridden by the installation parameters.
+static bool bCVarStallWhenFileSystemThrottled = true;
 static FAutoConsoleVariableRef CVarStallWhenFileSystemThrottled(
 	TEXT("BuildPatchFileConstructor.bStallWhenFileSystemThrottled"),
-	bStallWhenFileSystemThrottled,
+	bCVarStallWhenFileSystemThrottled,
 	TEXT("Whether to stall if the file system is throttled"),
 	ECVF_Default);
 
@@ -1364,6 +1365,13 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	, AvailableDiskSpace(0)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FileConstructor_ctor);
+
+	bStallWhenFileSystemThrottled = bCVarStallWhenFileSystemThrottled;
+	if (Configuration.StallWhenFileSystemThrottled.IsSet())
+	{
+		bStallWhenFileSystemThrottled = Configuration.StallWhenFileSystemThrottled.GetValue();
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Overridding StallWhenFileSystemThrottled to: %d, was %d"), Configuration.StallWhenFileSystemThrottled.GetValue(), bStallWhenFileSystemThrottled);
+	}
 
 	BackingStore.Reset(new FChunkBackingStore(this, Configuration.InstallDirectory, BackingStoreStats));
 

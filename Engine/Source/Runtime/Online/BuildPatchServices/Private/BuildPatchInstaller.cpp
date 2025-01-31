@@ -1413,6 +1413,7 @@ namespace BuildPatchServices
 			FCC.SpawnAdditionalIOThreads = Configuration.ConstructorSpawnAdditionalIOThreads;
 			FCC.IOBufferSizeMB = Configuration.ConstructorIOBufferSizeMB;
 			FCC.IOBatchSizeMB = Configuration.ConstructorIOBatchSizeMB;
+			FCC.StallWhenFileSystemThrottled = Configuration.ConstructorStallWhenFileSystemThrottled;
 
 			TUniquePtr<FBuildPatchFileConstructor> FileConstructor(
 				new FBuildPatchFileConstructor(

@@ -305,6 +305,13 @@ namespace BuildPatchServices
 		// for cloud/download installs this needs to be fairly large to mitigate the effect of out of order download completion. 
 		// Unset uses Engine.ini value [Portal.BuildPatch]ConstructorIOBufferSizeMB if present, FFileConstructorConfig::DefaultIOBufferSizeMB otherwise.
 		TOptional<int32> ConstructorIOBufferSizeMB;
+
+		// Whether the file construction should adhere to file system write limits. If a write limit is hit, writing will stall until
+		// sufficient quota exists for the write. Inheritance for this property is:
+		// Default = false
+		// if set, CVar BuildPatchFileConstructor.bStallWhenFileSystemThrottled
+		// if set, this member.
+		TOptional<bool> ConstructorStallWhenFileSystemThrottled;
 	};
 
 	/**
