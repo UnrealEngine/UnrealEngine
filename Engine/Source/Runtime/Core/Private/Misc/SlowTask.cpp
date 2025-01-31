@@ -217,7 +217,10 @@ void FSlowTask::TickProgress()
 
 void FSlowTask::ForceRefresh()
 {
-	ForceRefresh(Context);
+	if (bEnabled)
+	{
+		ForceRefresh(Context);
+	}
 }
 
 const FText& FSlowTask::GetCurrentMessage() const
