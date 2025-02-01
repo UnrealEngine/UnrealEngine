@@ -82,10 +82,10 @@ void LoadObjectFromDisk(FRemoteTransactionId RequestId, FRemoteWorkPriority Requ
 	FileReader->Close();
 	IFileManager::Get().Delete(*Filename, false, true, true);
 
-	UE::RemoteObject::Transfer::OnObjectDataReceived(RequestId, ObjectId, CurrentOwnerServerId, ObjectData);
+	UE::RemoteObject::Transfer::OnObjectDataReceived(RequestId, FRemoteServerId(), ObjectId, CurrentOwnerServerId, ObjectData);
 }
 
-void SaveObjectToDisk(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)
+void SaveObjectToDisk(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteServerId OwnerServerId, FRemoteObjectData& ObjectData)
 {
 	TUniquePtr<FArchive> FileWriter{ IFileManager::Get().CreateFileWriter(*GenerateRemoteObjectFilename(ObjectId, DestinationServerId)) };
 	checkf(FileWriter.IsValid(), TEXT("Unable to create file writer for remote object %s"), *ObjectId.ToString());
@@ -612,7 +612,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const TAr
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectConstructionOverrides* ConstructionOverrides)
+UObject* ConstructRemoteObject(const FRemoteServerId OwnerServerId, const FRemoteObjectHeader& Header, FRemoteObjectConstructionOverrides* ConstructionOverrides)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -642,6 +642,8 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 			Name = FName();
 			Object = nullptr;
 		}
+
+		ChangeOwnerServerId(Object, OwnerServerId);
 	}
 	else
 	{
@@ -650,6 +652,8 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 		{
 			// The object already exists on this server but has been renamed
 			Name = Object->GetFName();
+
+			ChangeOwnerServerId(Object, OwnerServerId);
 		}
 	}
 
@@ -663,6 +667,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 		Params.Template = Header.Archetype.Get();
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		Params.RemoteId = Header.RemoteId;
+		Params.RemoteOwnerServerId = OwnerServerId;
 		Params.RemoteSubObjectOverrides = ConstructionOverrides;
 #endif
 
@@ -676,6 +681,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 	}
 
 	checkf(FRemoteObjectId(Object) == Header.RemoteId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *Header.RemoteId.ToString());
+	checkf(GetOwnerServerId(Object) == OwnerServerId, TEXT("Created an object with a different Owner:%s than requested:%s"), *GetOwnerServerId(Object).ToString(), *OwnerServerId.ToString());
 
 	MarkAsLocal(Object);
 
@@ -794,7 +800,7 @@ FRemoteObjectData* SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObj
 	return ObjectData;
 }
 
-int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<UObject*>& OutObjects)
+int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& ObjectData, TArray<UObject*>& OutObjects)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -843,7 +849,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<UObject*>& Out
 		OutObjects.Reserve(ObjectHeaders.Num());
 		for (int32 ObjectIndex = 0; ObjectIndex < ObjectHeaders.Num(); ++ObjectIndex)
 		{
-			OutObjects.Add(ConstructRemoteObject(ObjectHeaders[ObjectIndex], &ConstructionOverrides));
+			OutObjects.Add(ConstructRemoteObject(OwnerServerId, ObjectHeaders[ObjectIndex], &ConstructionOverrides));
 		}
 
 		// Deserialize all objects

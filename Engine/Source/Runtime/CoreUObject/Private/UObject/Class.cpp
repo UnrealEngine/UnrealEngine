@@ -5027,13 +5027,13 @@ FName UClass::GetDefaultObjectName() const
 //
 void UClass::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	, FRemoteObjectId RemoteId
+	, FRemoteObjectId RemoteId, FRemoteServerId RemoteOwnerServerId
 #endif
 )
 {
 	Super::DeferredRegister(UClassStaticClass, PackageName, Name
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, RemoteId
+		, RemoteId, RemoteOwnerServerId
 #endif
 	);
 

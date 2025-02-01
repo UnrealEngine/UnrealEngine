@@ -92,7 +92,8 @@ public:
 			FName InName,
 			int32 InInternalIndex = -1,
 			int32 InSerialNumber = 0,
-			FRemoteObjectId InRemoteId = FRemoteObjectId());
+			FRemoteObjectId InRemoteId = FRemoteObjectId(),
+			FRemoteServerId InRemoteOwnerServerId = FRemoteServerId());
 
 	/**
 	 * Final destructor, removes the object from the object array, and indirectly, from any annotations
@@ -124,6 +125,7 @@ protected:
 	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		, FRemoteObjectId InRemoteId
+		, FRemoteServerId InRemoteOwnerServerId
 #endif
 	);
 
@@ -136,7 +138,7 @@ private:
 	 * @param InInternalIndex already allocated internal index to use, negative value means allocate a new index
 	 * @param InSerialNumber already allocated serial number to re-use
 	 */
-	COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId());
+	COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId(), FRemoteServerId InRemoteOwnerServerId = FRemoteServerId());
 
 	/**
 	 * Checks to see if the object appears to be valid when being destroyed
@@ -146,6 +148,7 @@ private:
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	FRemoteObjectId GetPendingRegistrantRemoteId() const;
+	FRemoteServerId GetPendingRegistrantRemoteOwnerServerId() const;
 #endif
 
 public:

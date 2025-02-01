@@ -226,7 +226,7 @@ void FUObjectArray::DisableDisregardForGC()
 	}
 }
 
-void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex, int32 SerialNumber, FRemoteObjectId RemoteId)
+void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex, int32 SerialNumber, FRemoteObjectId RemoteId, FRemoteServerId RemoteOwnerServerId)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	// Clear asset scopes
@@ -241,6 +241,10 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	if (!RemoteId.IsValid())
 	{
 		RemoteId = FRemoteObjectId::Generate();
+	}
+	if (!RemoteOwnerServerId.IsValid())
+	{
+		RemoteOwnerServerId = UE::RemoteObject::GetGlobalServerId();
 	}
 #endif
 
@@ -298,6 +302,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	ObjectItem->SerialNumber = SerialNumber;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ObjectItem->RemoteId = RemoteId;
+	ObjectItem->RemoteOwnerServerId = RemoteOwnerServerId;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	Object->InternalIndex = Index;
 
@@ -329,6 +334,7 @@ void FUObjectArray::ResetSerialNumber(UObjectBase* Object)
 	ObjectItem->SerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ObjectItem->RemoteId = FRemoteObjectId();
+	ObjectItem->RemoteOwnerServerId = FRemoteServerId();
 #endif
 }
 
@@ -397,6 +403,7 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	ObjectItem->SerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ObjectItem->RemoteId = FRemoteObjectId();
+	ObjectItem->RemoteOwnerServerId = FRemoteServerId();
 #endif
 	Object->InternalIndex = INDEX_NONE;
 

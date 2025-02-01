@@ -93,4 +93,11 @@ namespace UE::RemoteObject::Handle
 	* @return True if the object is remote
 	*/
 	COREUOBJECT_API bool IsRemote(const UObject* Object);
+
+	/**
+	* Checks if a locally resident object is owned by this server
+	*/
+	COREUOBJECT_API bool IsOwned(const UObject* Object);
+	COREUOBJECT_API FRemoteServerId GetOwnerServerId(const UObject* Object);
+	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);
 }

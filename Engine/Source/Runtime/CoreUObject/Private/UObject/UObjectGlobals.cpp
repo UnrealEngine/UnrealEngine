@@ -3554,6 +3554,7 @@ UObject* StaticAllocateObject
 	UPackage* ExternalPackage,
 	int32 SerialNumber,
 	FRemoteObjectId RemoteId,
+	FRemoteServerId RemoteOwnerServerId,
 	FGCReconstructionGuard* GCGuard)
 {
 	LLM_SCOPE(ELLMTag::UObject);
@@ -3830,7 +3831,7 @@ UObject* StaticAllocateObject
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 				OldRemoteId.IsValid() ? OldRemoteId :
 #endif
-				RemoteId);
+				RemoteId, RemoteOwnerServerId);
 		};
 		if (!bWasConstructedOnOldObject)
 		{
@@ -4887,6 +4888,12 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	UObject* InTemplate = Params.Template;
 	int32 SerialNumber = Params.SerialNumber;
 	FRemoteObjectId RemoteId;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FRemoteServerId RemoteOwnerServerId = Params.RemoteOwnerServerId;
+#else
+	FRemoteServerId RemoteOwnerServerId;
+#endif
+
 	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
 
 	LLM_SCOPE(ELLMTag::UObject);
@@ -4925,7 +4932,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 
 	FGCReconstructionGuard GCGuard;
 	bool bRecycledSubobject = false;	
-	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, SerialNumber, RemoteId, &GCGuard);
+	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, SerialNumber, RemoteId, RemoteOwnerServerId, &GCGuard);
 	check(Result != nullptr);
 	// Don't call the constructor on recycled subobjects, they haven't been destroyed.
 	if (!bRecycledSubobject)

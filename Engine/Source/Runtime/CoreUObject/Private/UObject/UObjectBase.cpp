@@ -65,11 +65,13 @@ struct FPendingRegistrantInfo
 	class UClass*  (*StaticClassFn)();
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	const FRemoteObjectId RemoteId;
+	const FRemoteServerId RemoteOwnerServerId;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		, const FRemoteObjectId InRemoteId
+		, const FRemoteServerId InRemoteOwnerServerId
 #endif
 		)
 		: Name(InName)
@@ -77,6 +79,7 @@ struct FPendingRegistrantInfo
 		, StaticClassFn(InStaticClassFn)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		, RemoteId(InRemoteId)
+		, RemoteOwnerServerId(InRemoteOwnerServerId)
 #endif
 	{}
 	static TMap<UObjectBase*, FPendingRegistrantInfo>& GetMap()
@@ -146,7 +149,8 @@ UObjectBase::UObjectBase(UClass* InClass,
 	FName InName,
 	int32 InInternalIndex,
 	int32 InSerialNumber,
-	FRemoteObjectId InRemoteId)
+	FRemoteObjectId InRemoteId,
+	FRemoteServerId InRemoteOwnerServerId)
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
 ,	ClassPrivate		(InClass)
@@ -154,7 +158,7 @@ UObjectBase::UObjectBase(UClass* InClass,
 {
 	check(ClassPrivate);
 	// Add to global table.
-	AddObject(InName, InInternalFlags, InInternalIndex, InSerialNumber, InRemoteId);
+	AddObject(InName, InInternalFlags, InInternalIndex, InSerialNumber, InRemoteId, InRemoteOwnerServerId);
 	
 #if CSV_PROFILER_STATS && CSV_TRACK_UOBJECT_COUNT
 	UObjectStats::IncrementUObjectCount();
@@ -192,6 +196,7 @@ UObjectBase::~UObjectBase()
 void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	, FRemoteObjectId RemoteId
+	, FRemoteServerId RemoteOwnerServerId
 #endif
 )
 {
@@ -209,7 +214,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	// Add to the global object table.
 	AddObject(FName(InName), EInternalObjectFlags::None
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, /*IndernalIndex = */ -1, /*SerialNumber = */ 0, RemoteId
+		, /*IndernalIndex = */ -1, /*SerialNumber = */ 0, RemoteId, RemoteOwnerServerId
 #endif
 	);
 
@@ -235,7 +240,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
  * @param Name name to assign to this uobject
  */
 UE_AUTORTFM_ALWAYS_OPEN
-void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId)
+void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId, FRemoteServerId InRemoteOwnerServerId)
 {
 	NamePrivate = InName;
 	EInternalObjectFlags InternalFlagsToSet = InSetInternalFlags;
@@ -253,7 +258,7 @@ void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlag
 		InternalFlagsToSet |= EInternalObjectFlags::Native;
 		ObjectFlags &= ~RF_MarkAsNative;
 	}
-	GUObjectArray.AllocateUObjectIndex(this, InternalFlagsToSet, InInternalIndex, InSerialNumber, InRemoteId);
+	GUObjectArray.AllocateUObjectIndex(this, InternalFlagsToSet, InInternalIndex, InSerialNumber, InRemoteId, InRemoteOwnerServerId);
 	check(InName != NAME_None && InternalIndex >= 0);
 	HashObject(this);
 	check(IsValidLowLevel());
@@ -537,6 +542,7 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		, FRemoteObjectId::Generate()
+		, FRemoteServerId()
 #endif
 	));
 
@@ -569,6 +575,13 @@ FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
 	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 	FPendingRegistrantInfo& Info = PendingRegistrants.FindChecked(this);
 	return Info.RemoteId;
+}
+
+FRemoteServerId UObjectBase::GetPendingRegistrantRemoteOwnerServerId() const
+{
+	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
+	FPendingRegistrantInfo& Info = PendingRegistrants.FindChecked(this);
+	return Info.RemoteOwnerServerId;
 }
 #endif
 
@@ -636,11 +649,12 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 		UClass* StaticClass = Info->StaticClassFn();
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		FRemoteObjectId RemoteId = Info->RemoteId;
+		FRemoteServerId RemoteOwnerServerId = Info->RemoteOwnerServerId;
 #endif
 		PendingRegistrants.Remove(Object);  // delete this first so that it doesn't try to do it twice
 		Object->DeferredRegister(StaticClass, PackageName, Name
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			, RemoteId
+			, RemoteId, RemoteOwnerServerId
 #endif
 		);
 	}
