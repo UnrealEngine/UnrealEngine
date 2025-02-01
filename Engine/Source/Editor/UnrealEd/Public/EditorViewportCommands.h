@@ -261,6 +261,9 @@ public:
 	/** Enables or disables rotating to surface normal when snapping to surfaces */
 	TSharedPtr< FUICommandInfo > RotateToSurfaceNormal;
 
+	/** Enables or disables scaling the perspective camera speed, based on the distance between the camera and its look-at position */
+	TSharedPtr<FUICommandInfo> ToggleDistanceBasedCameraSpeed;
+
 public:
 	/** Registers our commands with the binding system */
 	virtual void RegisterCommands() override;

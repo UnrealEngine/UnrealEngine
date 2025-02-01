@@ -3812,6 +3812,7 @@ FToolMenuEntry CreateCameraSpeedMenu()
 							{
 								CameraSpeedSection.AddEntry(CreateCameraSpeedSlider(Context->Viewport));
 								CameraSpeedSection.AddEntry(CreateCameraSpeedScalarSlider(Context->Viewport));
+								CameraSpeedSection.AddMenuEntry(FEditorViewportCommands::Get().ToggleDistanceBasedCameraSpeed);
 							}
 						}
 					),

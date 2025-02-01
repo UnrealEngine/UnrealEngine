@@ -497,6 +497,12 @@ void SEditorViewport::BindCommands()
 		Commands.OpenEditorPerformanceEditorPreferences,
 		FExecuteAction::CreateSP(this, &SEditorViewport::OnOpenViewportPerformanceEditorPreferences));
 
+	CommandListRef.MapAction(
+		Commands.ToggleDistanceBasedCameraSpeed,
+		FExecuteAction::CreateStatic(&SEditorViewport::OnToggleDistanceBasedCameraSpeed),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&SEditorViewport::IsDistanceBasedCameraSpeedEnabled));
+
 	// Simple macro for binding many view mode UI commands
 
 #define MAP_VIEWMODEPARAM_ACTION( ViewModeCommand, ViewModeParam ) \
@@ -975,6 +981,24 @@ bool SEditorViewport::IsRotateToSurfaceNormalEnabled()
 {
 	const auto& Settings = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface;
 	return Settings.bSnapRotation;
+}
+
+void SEditorViewport::OnToggleDistanceBasedCameraSpeed()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bUseDistanceScaledCameraSpeed = !ViewportSettings->bUseDistanceScaledCameraSpeed;
+	}
+}
+
+bool SEditorViewport::IsDistanceBasedCameraSpeedEnabled()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bUseDistanceScaledCameraSpeed;
+	}
+
+	return false;
 }
 
 TSharedPtr<SWidget> SEditorViewport::CreateViewportIndicatorWidget(const TAttribute<EVisibility>& InVisibility)

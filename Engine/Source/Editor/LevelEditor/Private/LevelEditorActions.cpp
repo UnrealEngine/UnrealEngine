@@ -3774,6 +3774,83 @@ bool FLevelEditorActionCallbacks::GeometryCollection_IsChecked()
 	return true;
 }
 
+void FLevelEditorActionCallbacks::TogglePreviewSelectedCameras(const TWeakPtr<::SLevelViewport>& InLevelViewportWeak)
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bPreviewSelectedCameras = !ViewportSettings->bPreviewSelectedCameras;
+
+		if (TSharedPtr<::SLevelViewport> LevelViewport = InLevelViewportWeak.Pin())
+		{
+			LevelViewport->OnPreviewSelectedCamerasChange();
+		}
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsPreviewSelectedCamerasChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bPreviewSelectedCameras;
+	}
+
+	return false;
+}
+
+void FLevelEditorActionCallbacks::ToggleOrbitCameraAroundSelection()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bOrbitCameraAroundSelection = !ViewportSettings->bOrbitCameraAroundSelection;
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsOrbitCameraAroundSelectionChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bOrbitCameraAroundSelection;
+	}
+
+	return false;
+}
+
+void FLevelEditorActionCallbacks::ToggleLinkOrthographicViewports()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bUseLinkedOrthographicViewports = !ViewportSettings->bUseLinkedOrthographicViewports;
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsLinkOrthographicViewportsChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bUseLinkedOrthographicViewports;
+	}
+
+	return false;
+}
+
+void FLevelEditorActionCallbacks::ToggleOrthoZoomToCursor()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bCenterZoomAroundCursor = !ViewportSettings->bCenterZoomAroundCursor;
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsOrthoZoomToCursorChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bCenterZoomAroundCursor;
+	}
+
+	return false;
+}
+
 class UWorld* FLevelEditorActionCallbacks::GetWorld()
 {
 	return GEditor->GetEditorWorldContext().World();
@@ -4130,6 +4207,15 @@ void FLevelEditorCommands::RegisterCommands()
 
 	UI_COMMAND(ToggleFeatureLevelPreview, "Preview Mode Toggle", "Toggles the Preview Mode on or off for the currently selected Preview target", EUserInterfaceActionType::ToggleButton, FInputChord());
 
+	// Camera Preferences
+	UI_COMMAND(OrbitCameraAroundSelection, "Orbit Around Selection", "If enabled, the camera will orbit around the current selection in the viewport", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(LinkOrthographicViewports, "Link Ortho Camera Movement", "If checked all orthographic view ports are linked to the same position and move together.", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(OrthoZoomToCursor, "Ortho Zoom to Cursor", "If checked, in orthographic viewports zooming will center on the mouse position.  If unchecked, the zoom is around the center of the viewport.", EUserInterfaceActionType::ToggleButton, FInputChord());
+
+	/*TSharedPtr<FUICommandInfo> LinkOrthographicViewports;
+	TSharedPtr<FUICommandInfo> OrthoZoomToCursor;
+	TSharedPtr<FUICommandInfo> DistanceBasedCameraSpeed;*/
+	
 	// Add preview platforms
 	TSet<FName> PreviewShaderPlatformNames;
 	for (const FPreviewPlatformMenuItem& Item : FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems())

@@ -1819,6 +1819,26 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsFeatureLevelPreviewActive),
 		FIsActionButtonVisible::CreateStatic(FLevelEditorActionCallbacks::IsPreviewModeButtonVisible));
 
+	ActionList.MapAction(
+		Commands.OrbitCameraAroundSelection,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleOrbitCameraAroundSelection),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsOrbitCameraAroundSelectionChecked));
+
+	ActionList.MapAction(
+		Commands.LinkOrthographicViewports,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleLinkOrthographicViewports),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsLinkOrthographicViewportsChecked));
+
+	ActionList.MapAction(
+		Commands.OrthoZoomToCursor,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleOrthoZoomToCursor),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsOrthoZoomToCursorChecked));
+
+	
+
 	const TArray<FPreviewPlatformMenuItem>& MenuItems = FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems();
 	// We need one extra slot for the Disable Preview option
 	check(MenuItems.Num() == Commands.PreviewPlatformOverrides.Num());

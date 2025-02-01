@@ -282,6 +282,16 @@ protected:
 	static UNREALED_API bool IsRotateToSurfaceNormalEnabled();
 
 	/**
+	 * Called to enable/disable distance-based perspective camera speed scaling
+	 */
+	static UNREALED_API void OnToggleDistanceBasedCameraSpeed();
+
+	/**
+	 * Called to test whether distance-based perspective camera speed scaling is enabled
+	 */
+	static UNREALED_API bool IsDistanceBasedCameraSpeedEnabled();
+
+	/**
 	 * Creates a widget showing whether the viewport is active or not
 	 * @param InVisibility visibility attribute, can be used to dynamically hide the widget
 	 */

@@ -624,30 +624,127 @@ void AddCameraMovementSubmenu(UToolMenu* InMenu)
 		FNewToolMenuDelegate::CreateLambda(
 			[](UToolMenu* InMenu)
 			{
-				FToolMenuSection& CameraMovementSection =
-					InMenu->FindOrAddSection("CameraMovement", LOCTEXT("CameraMovementLabel", "Camera Movement"));
-
-				CameraMovementSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
-
-				// Frame Selection
 				{
-					FToolMenuEntry FocusViewportToSelection =
-						FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
-					FocusViewportToSelection.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-					FocusViewportToSelection.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
-					CameraMovementSection.AddEntry(FocusViewportToSelection);
-				}
+					FToolMenuSection& CameraMovementSection =
+						InMenu->FindOrAddSection("CameraMovement", LOCTEXT("CameraMovementLabel", "Camera Movement"));
 
-				// Move Camera/Object
-				{
+					CameraMovementSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
+
+					// Frame Selection
+					{
+						FToolMenuEntry FocusViewportToSelection =
+							FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
+						FocusViewportToSelection.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+						FocusViewportToSelection.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
+						CameraMovementSection.AddEntry(FocusViewportToSelection);
+					}
+
 					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
 					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
+					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().OrbitCameraAroundSelection);
+
+					FToolMenuSection& OrthoSection =
+						InMenu->FindOrAddSection("Orthographic", LOCTEXT("OrthographicSectionLabel", "Orthographic"));
+
+					OrthoSection.AddMenuEntry(FLevelEditorCommands::Get().LinkOrthographicViewports);
+					OrthoSection.AddMenuEntry(FLevelEditorCommands::Get().OrthoZoomToCursor);
 				}
 			}
 		),
 		false,
 		FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CameraComponent"))
 	);
+}
+
+FToolMenuEntry CreatePreviewSelectedCamerasCheckBoxSubmenu()
+{
+	FNewToolMenuDelegate PreviewSelectedCamerasMenuDelegate = FNewToolMenuDelegate::CreateLambda(
+		[](UToolMenu* Submenu)
+		{
+			FToolMenuSection& CameraPreviewSection =
+				Submenu->FindOrAddSection("Camera Preview", LOCTEXT("CameraPreviewLabel", "Camera Preview"));
+
+			constexpr float PreviewSizeMin = 1.0f;
+			constexpr float PreviewSizeMax = 10.0f;
+
+			FToolMenuEntry PreviewSizeEntry = UnrealEd::CreateNumericEntry(
+				"PreviewSize",
+				LOCTEXT("PreviewSizeLabel", "Preview Size"),
+				LOCTEXT("PreviewSizeTooltip", "Affects the size of 'picture in picture' previews if they are enabled"),
+				FCanExecuteAction(),
+				UnrealEd::FNumericEntryExecuteActionDelegate::CreateLambda(
+					[Context = Submenu->Context](float InValue)
+					{
+						if (ULevelEditorViewportSettings* const ViewportSettings =
+								GetMutableDefault<ULevelEditorViewportSettings>())
+						{
+							ViewportSettings->CameraPreviewSize = InValue;
+
+							// If preview is not on, we assume the user wants to turn it on as they are editing preview size, so let's toggle it
+							if (!FLevelEditorActionCallbacks::IsPreviewSelectedCamerasChecked())
+							{
+								TWeakPtr<::SLevelViewport> LevelViewportWeak;
+								if (ULevelViewportContext* const LevelViewportContext =
+										Context.FindContext<ULevelViewportContext>())
+								{
+									LevelViewportWeak = LevelViewportContext->LevelViewport;
+								}
+								FLevelEditorActionCallbacks::TogglePreviewSelectedCameras(LevelViewportWeak);
+							}
+						}
+					}
+				),
+				TAttribute<float>::CreateLambda(
+					[]()
+					{
+						if (const ULevelEditorViewportSettings* const ViewportSettings =
+								GetDefault<ULevelEditorViewportSettings>())
+						{
+							return ViewportSettings->CameraPreviewSize;
+						}
+						return PreviewSizeMin;
+					}
+				),
+				PreviewSizeMin,
+				PreviewSizeMax
+			);
+
+			CameraPreviewSection.AddEntry(PreviewSizeEntry);
+		}
+	);
+
+	FText PreviewSelectedCamerasTooltip = LOCTEXT(
+		"CameraPreviewWindowTooltip", "When enabled, selecting a camera actor will display a live 'picture in picture' preview from the camera's perspective within the current editor view port.  This can be used to easily tweak camera positioning, post-processing and other settings without having to possess the camera itself.  This feature may reduce application performance when enabled."
+	);
+
+	FToolMenuEntry Entry = UnrealEd::CreateCheckboxSubmenu(
+		"PreviewSelectedCameras",
+		LOCTEXT("PreviewSelectedCamerasLabel", "Preview Selected Cameras"),
+		PreviewSelectedCamerasTooltip,
+		FToolMenuExecuteAction::CreateLambda(
+			[](const FToolMenuContext& InContext)
+			{
+				TWeakPtr<::SLevelViewport> LevelViewportWeak;
+				if (ULevelViewportContext* const LevelViewportContext = InContext.FindContext<ULevelViewportContext>())
+				{
+					LevelViewportWeak = LevelViewportContext->LevelViewport;
+				}
+
+				FLevelEditorActionCallbacks::TogglePreviewSelectedCameras(LevelViewportWeak);
+			}
+		),
+		FToolMenuCanExecuteAction(),
+		FToolMenuGetActionCheckState::CreateLambda(
+			[](const FToolMenuContext& InContext)
+			{
+				return FLevelEditorActionCallbacks::IsPreviewSelectedCamerasChecked() ? ECheckBoxState::Checked
+																					  : ECheckBoxState::Unchecked;
+			}
+		),
+		PreviewSelectedCamerasMenuDelegate
+	);
+
+	return Entry;
 }
 
 } // namespace UE::LevelEditor::Private
@@ -2640,6 +2737,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					// This additional options section is used to force certain elements to appear after extensions
 					{
 						FToolMenuSection& AdditionalOptions = InDynamicMenu->FindOrAddSection("AdditionalOptions");
+						AdditionalOptions.AddEntry(UE::LevelEditor::Private::CreatePreviewSelectedCamerasCheckBoxSubmenu());
 						AdditionalOptions.AddSeparator("AdditionalOptionsSeparator");
 
 						FToolMenuEntry HighResolutionScreenshot =

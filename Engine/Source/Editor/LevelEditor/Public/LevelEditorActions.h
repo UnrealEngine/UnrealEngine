@@ -17,6 +17,7 @@
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 
+class SLevelViewport;
 class FLightingBuildOptions;
 class SLevelEditor;
 class UActorFactory;
@@ -629,6 +630,13 @@ public:
 	TMap<FName, TArray<PreviewPlatformCommand>> PlatformToPreviewPlatformOverrides;
 	TMap<FName, TArray<PreviewPlatformCommand>> PlatformToPreviewJsonPlatformOverrides;
 
+	/**
+	 * Camera Preferences
+	 */
+	TSharedPtr<FUICommandInfo> OrbitCameraAroundSelection;
+	TSharedPtr<FUICommandInfo> LinkOrthographicViewports;
+	TSharedPtr<FUICommandInfo> OrthoZoomToCursor;
+
 	///**
 	// * Mode Commands                   
 	// */
@@ -866,6 +874,18 @@ public:
 	static void GeometryCollection_SelectNone();
 	static void GeometryCollection_SelectInverseGeometry();
 	static bool GeometryCollection_IsChecked();
+
+	static void TogglePreviewSelectedCameras(const TWeakPtr<SLevelViewport>& InLevelViewportWeak = {});
+	static bool IsPreviewSelectedCamerasChecked();
+
+	static void ToggleOrbitCameraAroundSelection();
+	static bool IsOrbitCameraAroundSelectionChecked();
+
+	static void ToggleLinkOrthographicViewports();
+	static bool IsLinkOrthographicViewportsChecked();
+
+	static void ToggleOrthoZoomToCursor();
+	static bool IsOrthoZoomToCursorChecked();
 
 	/**
 	 * Called when the Scene Stats button is clicked.  Invokes the Primitive Stats dialog.
