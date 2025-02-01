@@ -5054,6 +5054,11 @@ namespace UnrealBuildTool
 				throw new BuildException("Build plugins has not be populated");
 			}
 
+			if (Rules.bGenerateProjectFiles)
+			{
+				return;
+			}
+
 			// Collect the plugins
 			UbtPlugins = PluginsBase.EnumerateUbtPlugins(ProjectFile);
 
