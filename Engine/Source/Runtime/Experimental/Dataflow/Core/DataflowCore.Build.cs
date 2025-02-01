@@ -15,7 +15,8 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"InputCore",
 					"ImageCore",
-					"ApplicationCore"
+					"ApplicationCore",
+					"MessageLog"
 				}
 			);
 		}

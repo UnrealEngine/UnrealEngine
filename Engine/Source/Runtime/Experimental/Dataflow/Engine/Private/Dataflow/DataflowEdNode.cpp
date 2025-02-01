@@ -970,6 +970,38 @@ TArray<UE::Dataflow::FRenderingParameter> UDataflowEdNode::GetRenderParameters()
 	return 	TArray<UE::Dataflow::FRenderingParameter>();
 }
 
+void UDataflowEdNode::RegisterDelegateHandle()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNode())
+	{
+		OnNodeInvalidatedDelegateHandle = DataflowNode->GetOnNodeInvalidatedDelegate().AddWeakLambda(this, [this](FDataflowNode* InDataflowNode)
+			{
+				GetGraph()->NotifyNodeChanged(this);
+			});
+	}
+#endif
+}
+
+void UDataflowEdNode::UnRegisterDelegateHandle()
+{
+	if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNode())
+	{
+		if (DataflowNode->GetOnNodeInvalidatedDelegate().IsBound() && OnNodeInvalidatedDelegateHandle.IsValid())
+		{
+			DataflowNode->GetOnNodeInvalidatedDelegate().Remove(OnNodeInvalidatedDelegateHandle);
+		}
+	}
+}
+
+void UDataflowEdNode::SetDataflowNodeGuid(FGuid InGuid)
+{
+	UnRegisterDelegateHandle();
+
+	DataflowNodeGuid = InGuid;
+
+	RegisterDelegateHandle();
+}
 
 #undef LOCTEXT_NAMESPACE
 

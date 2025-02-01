@@ -241,6 +241,10 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 	return Widgets;
 }
 
+const FSlateColor CExperimentalColor(FLinearColor(26.f/255.f, 188.f/255.f, 156.f/255.f, 255.f)); // Turquoise
+const FSlateColor CDeprecatedColor(FLinearColor(46.f / 255.f, 204.f / 255.f, 113.f / 255.f, 255.f)); // Emerald
+const FSlateColor CFailedColor(FLinearColor(243.f / 255.f, 156.f / 255.f, 18.f / 255.f, 255.f)); // Orange
+
 void SDataflowEdNode::UpdateErrorInfo()
 {
 	if (DataflowGraphNode)
@@ -250,12 +254,35 @@ void SDataflowEdNode::UpdateErrorInfo()
 			if (UE::Dataflow::FNodeFactory::IsNodeExperimental(DataflowNode->GetType()))
 			{
 				ErrorMsg = FString(TEXT("Experimental"));
-				ErrorColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
-			} 
+				ErrorColor = CExperimentalColor;
+			}
 			if (UE::Dataflow::FNodeFactory::IsNodeDeprecated(DataflowNode->GetType()))
 			{
 				ErrorMsg = FString(TEXT("Deprecated"));
-				ErrorColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
+				ErrorColor = CDeprecatedColor;
+			}
+
+			if (DataflowInterface)
+			{
+				if (const TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+				{
+					if (Context->NodeHasWarning(DataflowNode.Get()))
+					{
+						ErrorMsg = FString(TEXT("WARNING"));
+						ErrorColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
+					}
+					else if (Context->NodeHasError(DataflowNode.Get()))
+					{
+						ErrorMsg = FString(TEXT("ERROR"));
+						const FLinearColor ErrorBackgroundColor = FLinearColor(1.f, 0.02f, 0.003f);
+						ErrorColor = ErrorBackgroundColor;
+					}
+					else if (Context->NodeFailed(DataflowNode.Get()))
+					{
+						ErrorMsg = FString(TEXT("FAILED"));
+						ErrorColor = CFailedColor;
+					}
+				}
 			}
 		}
 	}

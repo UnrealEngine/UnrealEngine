@@ -510,6 +510,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+	void SetError(UE::Dataflow::FContext& Context, const void* Reference, const FString& InError) const
+	{
+		Context.Error(InError, this, FindOutput(Reference));
+	}
+
 	/**
 	*   ForwardInput(...)
 	*

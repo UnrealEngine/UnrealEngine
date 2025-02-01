@@ -66,6 +66,11 @@
 #include "GeometryCache.h"
 #include "ToolMenus.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
+#include "Dataflow/DataflowNodeParameters.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Dataflow/DataflowOutputLog.h"
+#include "Dataflow/DataflowPath.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorToolkit"
 
@@ -91,6 +96,7 @@ const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_4(TEXT("DataflowE
 const FName FDataflowEditorToolkit::SimulationViewportTabId(TEXT("DataflowEditor_SimulationViewport"));
 const FName FDataflowEditorToolkit::SimulationVisualizationTabId(TEXT("DataflowEditor_SimulationVisualizationTab"));
 const FName FDataflowEditorToolkit::MembersWidgetTabId(TEXT("DataflowEditor_MembersWidgetTab"));
+const FName FDataflowEditorToolkit::OutputLogTabId(TEXT("DataflowEditor_OutputLog"));
 
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FBaseCharacterFXEditorToolkit(InOwningAssetEditor, FName("DataflowEditor"))
@@ -279,7 +285,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 
 	if(TObjectPtr<UDataflowBaseContent>& EditorContent = DataflowEditor->GetEditorContent())
 	{
-		if(EditorContent->GetDataflowAsset() && EditorContent->GetDataflowAsset()->Type == EDataflowType::Simulation)
+		if (EditorContent->GetDataflowAsset() && EditorContent->GetDataflowAsset()->Type == EDataflowType::Simulation)
 		{
 			StandaloneDefaultLayout = SimulationDefaultLayout;
 			bForceViewportTab = false;
@@ -341,6 +347,19 @@ FDataflowEditorToolkit::~FDataflowEditorToolkit()
 		GraphEditor->OnNodeDeletedMulticast.Remove(OnNodeDeletedMulticastDelegateHandle);
 	}
 
+	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
+	check(EditorContent);
+	
+	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+	{
+		DataflowContext->OnNodeBeginEvaluateMulticast.Remove(OnNodeBeginEvaluateMulticastDelegateHandle);
+		DataflowContext->OnNodeFinishEvaluateMulticast.Remove(OnNodeFinishEvaluateMulticastDelegateHandle);
+
+		DataflowContext->OnContextHasInfo.Remove(OnContextHasInfoDelegateHandle);
+		DataflowContext->OnContextHasWarning.Remove(OnContextHasWarningDelegateHandle);
+		DataflowContext->OnContextHasError.Remove(OnContextHasErrorDelegateHandle);
+	}
+
 	if (NodeDetailsEditor)
 	{
 		NodeDetailsEditor->GetOnFinishedChangingPropertiesDelegate().Remove(OnFinishedChangingPropertiesDelegateHandle);
@@ -349,6 +368,11 @@ FDataflowEditorToolkit::~FDataflowEditorToolkit()
 	if (AssetDetailsEditor)
 	{
 		AssetDetailsEditor->OnFinishedChangingProperties().Remove(OnFinishedChangingAssetPropertiesDelegateHandle);
+	}
+
+	if (DataflowOutputLog)
+	{
+		DataflowOutputLog->GetOnOutputLogMessageTokenClickedDelegate().Remove(OnOutputLogMessageTokenClickedDelegateHandle);
 	}
 
 	// We need to force the dataflow editor mode deletion now because otherwise the preview and rest-space worlds
@@ -404,6 +428,28 @@ UDataflow* FDataflowEditorToolkit::GetDataflowAsset(UObject* ObjectToEdit)
 const UDataflow* FDataflowEditorToolkit::GetDataflowAsset(const UObject* ObjectToEdit)
 {
 	return UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(ObjectToEdit);
+}
+
+bool FDataflowEditorToolkit::IsSimulationDataflowAsset() const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		return (EditorContent->GetDataflowAsset() && EditorContent->GetDataflowAsset()->Type == EDataflowType::Simulation);
+	}
+	return false;
+}
+
+FName FDataflowEditorToolkit::GetGraphLogName() const
+{
+	static FName CSimulationGraphName = TEXT("Simulation");
+	static FName CConstructionGraphName = TEXT("Construction");
+
+	if (IsSimulationDataflowAsset())
+	{
+		return CSimulationGraphName;
+	}
+
+	return CConstructionGraphName;
 }
 
 //~ Begin FBaseCharacterFXEditorToolkit overrides
@@ -762,6 +808,23 @@ void FDataflowEditorToolkit::CreateSimulationViewportClient()
 
 //~ End FBaseAssetToolkit overrides
 
+namespace UE::Dataflow::Private
+{
+	static void ShowNotificationMessage(const FText& Message, const SNotificationItem::ECompletionState CompletionState)
+	{
+		FNotificationInfo Info(Message);
+		Info.ExpireDuration = 5.0f;
+		Info.bUseLargeFont = false;
+		Info.bUseThrobber = false;
+		Info.bUseSuccessFailIcons = false;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(CompletionState);
+		}
+	}
+}
+
 void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -776,6 +839,9 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 
 			EditorContent->SetDataflowContext(DataflowContext);
 			EditorContent->SetLastModifiedTimestamp(LastNodeTimestamp);
+
+			// Refresh graph display to display nodes with warning/error
+			GraphEditor->NotifyGraphChanged();
 		}
 	}
 }
@@ -1127,10 +1193,152 @@ void FDataflowEditorToolkit::OnConstructionViewSelectionChanged(const TArray<UPr
 	}
 }
 
+void FDataflowEditorToolkit::OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		ensure(EditorContent);
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			DataflowContext->Info(TEXT("Begin Evaluate"), Node, Output);
+		}
+	}
+}
+
+void FDataflowEditorToolkit::OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		ensure(EditorContent);
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			DataflowContext->Info(TEXT("End Evaluate"), Node, Output);
+		}
+	}
+}
+
+void FDataflowEditorToolkit::LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const
+{
+	if (DataflowOutputLog)
+	{
+		const FString NodeName = Node ? Node->GetName().ToString() : FString();
+		const FString OutputName = Output ? Output->GetName().ToString() : FString();
+
+		FDataflowPath Path(GetGraphLogName().ToString(), NodeName, FString(), OutputName);
+		DataflowOutputLog->AddMessage(Severity, Message, Path);
+	}
+}
+
+void FDataflowEditorToolkit::OnContextHasInfo(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info)
+{
+	LogMessage(EMessageSeverity::Info, Node, Output, Info);
+}
+
+void FDataflowEditorToolkit::OnContextHasWarning(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning)
+{
+	LogMessage(EMessageSeverity::Warning, Node, Output, Warning);
+}
+
+void FDataflowEditorToolkit::OnContextHasError(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error)
+{
+	LogMessage(EMessageSeverity::Error, Node, Output, Error);
+}
+
+void FDataflowEditorToolkit::OnBeginEvaluate()
+{
+	GraphEvaluationBegin = FDateTime::Now();
+
+	if (DataflowOutputLog)
+	{
+		DataflowOutputLog->ClearMessageLog();
+	}
+
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		ensure(EditorContent);
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			DataflowContext->ClearNodesData();
+		}
+	}
+
+	// Refresh graph display to display nodes with warning/error
+	GraphEditor->NotifyGraphChanged();
+}
+
+namespace UE::Dataflow::Private
+{
+	static int32 GetMilliseconds(const FTimespan& InTimespan)
+	{
+		const int64 Ticks = InTimespan.GetTicks();
+		return (int32)((Ticks / ETimespan::TicksPerMillisecond) % 1000);
+	}
+
+	static FString GetElapsedTimeString(const FDateTime& InGraphEvaluationFinished, const FDateTime& InGraphEvaluationBegin)
+	{
+		const FTimespan ElapsedTimespan = InGraphEvaluationFinished - InGraphEvaluationBegin;
+		const FString ElapsedTimeString = FString::Printf(TEXT("%02dm%02ds%02dms"), ElapsedTimespan.GetMinutes(), ElapsedTimespan.GetSeconds(), GetMilliseconds(ElapsedTimespan));
+
+		return ElapsedTimeString;
+	}
+}
+
 void FDataflowEditorToolkit::OnFinishEvaluate()
 {
+	// Display message stating that evaluation finished
+	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
+	ensure(EditorContent);
+
+	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+	{
+		const int32 NumWarnings = DataflowContext->GetNumWarnings();
+		const int32 NumErrors = DataflowContext->GetNumErrors();
+
+		if (NumWarnings > 0 || NumErrors > 0)
+		{
+			const FText MessageFormat = LOCTEXT("OnFinishEvaluate", "Finished graph evaluation\nWarning(s): {0} Error(s): {1}");
+			UE::Dataflow::Private::ShowNotificationMessage(FText::Format(MessageFormat, NumWarnings, NumErrors), SNotificationItem::CS_Fail);
+		}
+
+		GraphEvaluationFinished = FDateTime::Now();
+
+		const FString ElapsedTimeString = UE::Dataflow::Private::GetElapsedTimeString(GraphEvaluationFinished, GraphEvaluationBegin);
+		DataflowContext->Info(TEXT("Evaluation time: ") + ElapsedTimeString);
+	}
+
 	// Refresh graph display to update node output pin display (invalid or valid)
 	GraphEditor->NotifyGraphChanged();
+}
+
+void FDataflowEditorToolkit::OnOutputLogMessageTokenClicked(const FString TokenString)
+{
+	FDataflowPath Path;
+	Path.DecodePath(TokenString);
+	const FString NodeName = Path.GetNode();
+
+	FString Output;
+	if (!NodeName.IsEmpty() && Path.PathHasOutput())
+	{
+		Output = Path.GetOutput();
+	}
+
+	// Clear node selection
+	GraphEditor->ClearSelectionSet();
+
+	// Select node from TokenString
+	if (UDataflow* DataflowAsset = GetEditorContent()->GetDataflowAsset())
+	{
+		if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset->GetDataflow())
+		{
+			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(FName(*NodeName)))
+			{
+				if (TObjectPtr<UDataflowEdNode> DataflowUEdNode = DataflowAsset->FindEdNodeByDataflowNodeGuid(DataflowNode->GetGuid()))
+				{
+					GraphEditor->JumpToNode(DataflowUEdNode);
+				}
+			}
+		}
+	}
 }
 
 void FDataflowEditorToolkit::Tick(float DeltaTime)
@@ -1234,6 +1442,11 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	const FDataflowEditorCommands::FGraphEvaluationCallback Evaluate =
 		[this](const FDataflowNode* Node, const FDataflowOutput* Output)
 		{
+			//
+			// Graph evaluation begin
+			//
+			OnBeginEvaluate();
+
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
 				UE::Dataflow::FTimestamp LastNodeTimestamp = EditorContent->GetLastModifiedTimestamp();
@@ -1270,6 +1483,19 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 
 	OnSelectionChangedMulticastDelegateHandle = NewGraphEditor->OnSelectionChangedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeSelectionChanged);
 	OnNodeDeletedMulticastDelegateHandle = NewGraphEditor->OnNodeDeletedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeDeleted);
+	
+	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
+	check(EditorContent);
+
+	TSharedPtr<FEngineContext>& Context = EditorContent->GetDataflowContext();
+	check(Context);
+
+	OnNodeBeginEvaluateMulticastDelegateHandle = Context->OnNodeBeginEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeBeginEvaluate);
+	OnNodeFinishEvaluateMulticastDelegateHandle = Context->OnNodeFinishEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeFinishEvaluate);
+
+	OnContextHasInfoDelegateHandle = Context->OnContextHasInfo.AddSP(this, &FDataflowEditorToolkit::OnContextHasInfo);
+	OnContextHasWarningDelegateHandle = Context->OnContextHasWarning.AddSP(this, &FDataflowEditorToolkit::OnContextHasWarning);
+	OnContextHasErrorDelegateHandle = Context->OnContextHasError.AddSP(this, &FDataflowEditorToolkit::OnContextHasError);
 
 	return NewGraphEditor;
 }
@@ -1455,7 +1681,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SelectionView(const FSpawn
 
 	if (Args.GetTabId() == SelectionViewTabId_1)
 	{
-		DataflowSelectionView_1 = MakeShared<FDataflowSelectionView>(FDataflowSelectionView(DataflowEditor->GetEditorContent()));
+		DataflowSelectionView_1 = MakeShared<FDataflowSelectionView>(DataflowEditor->GetEditorContent());
 		if (DataflowSelectionView_1.IsValid())
 		{
 			ViewListeners.Add(DataflowSelectionView_1.Get());
@@ -1463,7 +1689,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SelectionView(const FSpawn
 	}
 	else if (Args.GetTabId() == SelectionViewTabId_2)
 	{
-		DataflowSelectionView_2 = MakeShared<FDataflowSelectionView>(FDataflowSelectionView(DataflowEditor->GetEditorContent()));
+		DataflowSelectionView_2 = MakeShared<FDataflowSelectionView>(DataflowEditor->GetEditorContent());
 		if (DataflowSelectionView_2.IsValid())
 		{
 			ViewListeners.Add(DataflowSelectionView_2.Get());
@@ -1471,7 +1697,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SelectionView(const FSpawn
 	}
 	else if (Args.GetTabId() == SelectionViewTabId_3)
 	{
-		DataflowSelectionView_3 = MakeShared<FDataflowSelectionView>(FDataflowSelectionView(DataflowEditor->GetEditorContent()));
+		DataflowSelectionView_3 = MakeShared<FDataflowSelectionView>(DataflowEditor->GetEditorContent());
 		if (DataflowSelectionView_3.IsValid())
 		{
 			ViewListeners.Add(DataflowSelectionView_3.Get());
@@ -1479,7 +1705,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SelectionView(const FSpawn
 	}
 	else if (Args.GetTabId() == SelectionViewTabId_4)
 	{
-		DataflowSelectionView_4 = MakeShared<FDataflowSelectionView>(FDataflowSelectionView(DataflowEditor->GetEditorContent()));
+		DataflowSelectionView_4 = MakeShared<FDataflowSelectionView>(DataflowEditor->GetEditorContent());
 		if (DataflowSelectionView_4.IsValid())
 		{
 			ViewListeners.Add(DataflowSelectionView_4.Get());
@@ -1528,7 +1754,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet(cons
 
 	if (Args.GetTabId() == CollectionSpreadSheetTabId_1)
 	{
-		DataflowCollectionSpreadSheet_1 = MakeShared<FDataflowCollectionSpreadSheet>(FDataflowCollectionSpreadSheet(DataflowEditor->GetEditorContent()));
+		DataflowCollectionSpreadSheet_1 = MakeShared<FDataflowCollectionSpreadSheet>(DataflowEditor->GetEditorContent());
 		if (DataflowCollectionSpreadSheet_1.IsValid())
 		{
 			ViewListeners.Add(DataflowCollectionSpreadSheet_1.Get());
@@ -1536,7 +1762,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet(cons
 	}
 	else if (Args.GetTabId() == CollectionSpreadSheetTabId_2)
 	{
-		DataflowCollectionSpreadSheet_2 = MakeShared<FDataflowCollectionSpreadSheet>(FDataflowCollectionSpreadSheet(DataflowEditor->GetEditorContent()));
+		DataflowCollectionSpreadSheet_2 = MakeShared<FDataflowCollectionSpreadSheet>(DataflowEditor->GetEditorContent());
 		if (DataflowCollectionSpreadSheet_2.IsValid())
 		{
 			ViewListeners.Add(DataflowCollectionSpreadSheet_2.Get());
@@ -1544,7 +1770,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet(cons
 	}
 	else if (Args.GetTabId() == CollectionSpreadSheetTabId_3)
 	{
-		DataflowCollectionSpreadSheet_3 = MakeShared<FDataflowCollectionSpreadSheet>(FDataflowCollectionSpreadSheet(DataflowEditor->GetEditorContent()));
+		DataflowCollectionSpreadSheet_3 = MakeShared<FDataflowCollectionSpreadSheet>(DataflowEditor->GetEditorContent());
 		if (DataflowCollectionSpreadSheet_3.IsValid())
 		{
 			ViewListeners.Add(DataflowCollectionSpreadSheet_3.Get());
@@ -1552,7 +1778,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet(cons
 	}
 	else if (Args.GetTabId() == CollectionSpreadSheetTabId_4)
 	{
-		DataflowCollectionSpreadSheet_4 = MakeShared<FDataflowCollectionSpreadSheet>(FDataflowCollectionSpreadSheet(DataflowEditor->GetEditorContent()));
+		DataflowCollectionSpreadSheet_4 = MakeShared<FDataflowCollectionSpreadSheet>(DataflowEditor->GetEditorContent());
 		if (DataflowCollectionSpreadSheet_4.IsValid())
 		{
 			ViewListeners.Add(DataflowCollectionSpreadSheet_4.Get());
@@ -1634,6 +1860,33 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_MembersWidget(const FSpawn
 	DataflowMembersTab->SetContent(MembersWidget.ToSharedRef());
 
 	return DataflowMembersTab;
+}
+
+TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_OutputLog(const FSpawnTabArgs& Args)
+{
+	check(DataflowEditor);
+	check(DataflowEditor->GetEditorContent());
+
+	if (Args.GetTabId() == OutputLogTabId)
+	{
+		DataflowOutputLog = MakeShared<FDataflowOutputLog>(DataflowEditor->GetEditorContent());
+	}
+
+	using namespace UE::Dataflow;
+
+	TSharedRef<SDockTab> DockableTab = SNew(SDockTab)
+	[
+		DataflowOutputLog->GetOutputLogWidget().ToSharedRef()
+	];
+
+	if (DataflowOutputLog->GetOutputLogWidget())
+	{
+		OnOutputLogMessageTokenClickedDelegateHandle = DataflowOutputLog->GetOnOutputLogMessageTokenClickedDelegate().AddRaw(this, &FDataflowEditorToolkit::OnOutputLogMessageTokenClicked);
+	}
+
+	DockableTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FDataflowEditorToolkit::OnTabClosed));
+
+	return DockableTab;
 }
 
 void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -1732,6 +1985,7 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 		.SetDisplayName(LOCTEXT("SimulationVisualizationTabDisplayName", "Simulation Visualization"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
 
+	
 	InTabManager->RegisterTabSpawner(MembersWidgetTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_MembersWidget))
 		.SetDisplayName(LOCTEXT("MembersWidgetTabDisplayName", "Dataflow Members"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
@@ -1748,6 +2002,11 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 			FDataflowEditorSubGraphTabSummoner::FOnCreateGraphEditorWidget::CreateSP(this, &FDataflowEditorToolkit::CreateSubGraphEditorWidget)
 		));
 	DocumentManager->RegisterDocumentFactory(SubGraphTabSummoner);
+	
+	InTabManager->RegisterTabSpawner(OutputLogTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_OutputLog))
+		.SetDisplayName(LOCTEXT("OutputLogTab", "Output Log"))
+		.SetGroup(EditorMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 }
 
 void FDataflowEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -1772,6 +2031,7 @@ void FDataflowEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabMa
 	InTabManager->UnregisterTabSpawner(CollectionSpreadSheetTabId_4);
 	InTabManager->UnregisterTabSpawner(SimulationVisualizationTabId);
 	InTabManager->UnregisterTabSpawner(MembersWidgetTabId);
+	InTabManager->UnregisterTabSpawner(OutputLogTabId);
 }
 
 void FDataflowEditorToolkit::OnTabClosed(TSharedRef<SDockTab> Tab)

@@ -31,6 +31,7 @@ class UDataflowEdNode : public UEdGraphNode
 	TSharedPtr<UE::Dataflow::FGraph> DataflowGraph;
 
 public:
+	virtual ~UDataflowEdNode() { UnRegisterDelegateHandle(); };
 
 	// UEdGraphNode interface
 	DATAFLOWENGINE_API virtual void AllocateDefaultPins();
@@ -67,7 +68,7 @@ public:
 	DATAFLOWENGINE_API void UpdatePinsConnectionsFromDataflowNode();
 
 	FGuid GetDataflowNodeGuid() const { return DataflowNodeGuid; }
-	void SetDataflowNodeGuid(FGuid InGuid) { DataflowNodeGuid = InGuid; }
+	DATAFLOWENGINE_API void SetDataflowNodeGuid(FGuid InGuid);
 
 	DATAFLOWENGINE_API TSharedPtr<FDataflowNode> GetDataflowNode();
 	DATAFLOWENGINE_API TSharedPtr<const FDataflowNode> GetDataflowNode() const;
@@ -102,6 +103,9 @@ public:
 
 	DATAFLOWENGINE_API TArray<UE::Dataflow::FRenderingParameter> GetRenderParameters() const;
 
+	DATAFLOWENGINE_API void RegisterDelegateHandle();
+	DATAFLOWENGINE_API void UnRegisterDelegateHandle();
+
 private:
 
 	UPROPERTY(Transient)
@@ -114,5 +118,7 @@ private:
 	bool bCanEnableRenderWireframe = true;
 
 	void RemoveSpacesInAllPinTypes();
+
+	FDelegateHandle OnNodeInvalidatedDelegateHandle;
 };
 

@@ -32,11 +32,12 @@ class FDataflowSkeletonView;
 class UDataflowEditor;
 class SDataflowMembersWidget;
 class FDataflowSimulationSceneProfileIndexStorage;
+class FDataflowOutputLog;
 namespace UE::Dataflow
 {
 	class FDataflowNodeDetailExtensionHandler;
 }
-
+namespace EMessageSeverity { enum Type : int; }
 
 class DATAFLOWEDITOR_API FDataflowEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook, public FGCObject
 {
@@ -51,7 +52,10 @@ public:
 	static bool HasDataflowAsset(UObject* ObjectToEdit);
 	static UDataflow* GetDataflowAsset(UObject* ObjectToEdit);
 	static const UDataflow* GetDataflowAsset(const UObject* ObjectToEdit);
-	
+	bool IsSimulationDataflowAsset() const;
+	FName GetGraphLogName() const;
+	void LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const;
+
 	/** Editor dataflow content accessors */
 	const TObjectPtr<UDataflowBaseContent>& GetEditorContent() const;
 	TObjectPtr<UDataflowBaseContent>& GetEditorContent();
@@ -113,7 +117,14 @@ protected:
 
 	// Node evaluation
 	void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp);
+	void OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
+	void OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
+	void OnBeginEvaluate();
 	void OnFinishEvaluate();
+	void OnOutputLogMessageTokenClicked(const FString TokenString);
+	void OnContextHasInfo(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+	void OnContextHasWarning(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning);
+	void OnContextHasError(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error);
 
 private:
 	
@@ -129,7 +140,8 @@ private:
 	TSharedRef<SDockTab> SpawnTab_PreviewScene(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_MembersWidget(const FSpawnTabArgs& Args);
-	
+	TSharedRef<SDockTab> SpawnTab_OutputLog(const FSpawnTabArgs& Args);
+
 	// FTickableEditorObject interface
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override { return true; }
@@ -171,6 +183,7 @@ private:
 	static const FName PreviewSceneTabId;
 	static const FName SimulationVisualizationTabId;
 	static const FName MembersWidgetTabId;
+	static const FName OutputLogTabId;
 
 	// List of all the widgets shared ptr that will be built in the editor
 	TSharedPtr<SDataflowConstructionViewport> DataflowConstructionViewport;
@@ -191,6 +204,7 @@ private:
 	TSharedPtr<FDataflowCollectionSpreadSheet> DataflowCollectionSpreadSheet_4;
 	TSharedPtr<SWidget> AdvancedPreviewSettingsWidget;
 	TSharedPtr<SWidget> SimulationVisualizationWidget;
+	TSharedPtr<FDataflowOutputLog> DataflowOutputLog;
 
 	/** Customize preview scene with editor/terminal contents */
 	TSharedRef<class IDetailCustomization> CustomizePreviewSceneDescription() const;
@@ -221,6 +235,15 @@ private:
 	FDelegateHandle OnFinishedChangingAssetPropertiesDelegateHandle;
 	FDelegateHandle OnConstructionSelectionChangedDelegateHandle;
 	FDelegateHandle OnSimulationSceneChangedDelegateHandle;
+
+	// Delegates to communicate with Context
+	FDelegateHandle OnNodeBeginEvaluateMulticastDelegateHandle;
+	FDelegateHandle OnNodeFinishEvaluateMulticastDelegateHandle;
+	FDelegateHandle OnOutputLogMessageTokenClickedDelegateHandle;
+
+	FDelegateHandle OnContextHasInfoDelegateHandle;
+	FDelegateHandle OnContextHasWarningDelegateHandle;
+	FDelegateHandle OnContextHasErrorDelegateHandle;
 
 	// The currently selected set of dataflow nodes. 
 	UPROPERTY()
@@ -266,4 +289,7 @@ private:
 
 	/** Document tracker for dynamic tabs ( like subgraphs ) */
 	TSharedPtr<FDocumentTracker> DocumentManager;
+
+	FDateTime GraphEvaluationBegin;
+	FDateTime GraphEvaluationFinished;
 };

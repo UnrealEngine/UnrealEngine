@@ -8,6 +8,11 @@
 #include "Dataflow/DataflowNode.h"
 #include "Serialization/Archive.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "IMessageLogListing.h"
+#include "MessageLogModule.h"
+#include "Modules/ModuleManager.h"
+#include "Misc/UObjectToken.h"
+#include "Dataflow/DataflowPath.h"
 
 namespace UE::Dataflow
 {
@@ -66,6 +71,81 @@ namespace UE::Dataflow
 		return false;
 	}
 
+	void FContext::Info(const FString& InInfo, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
+	{
+		if (OnContextHasInfo.IsBound())
+		{
+			OnContextHasInfo.Broadcast(InNode, InOutput, InInfo);
+		}
+
+		NodesWithInfo.Add(InNode);
+	}
+
+	int32 FContext::GetNumInfo() const
+	{
+		return NodesWithInfo.Num();
+	}
+
+	void FContext::Warning(const FString& InWarning, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
+	{
+		if (OnContextHasWarning.IsBound())
+		{
+			OnContextHasWarning.Broadcast(InNode, InOutput, InWarning);
+		}
+
+		NodesWithWarning.Add(InNode);
+	}
+
+	int32 FContext::GetNumWarnings() const
+	{
+		return NodesWithWarning.Num();
+	}
+
+	void FContext::Error(const FString& InError, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
+	{
+		if (OnContextHasError.IsBound())
+		{
+			OnContextHasError.Broadcast(InNode, InOutput, InError);
+		}
+	
+		NodesWithError.Add(InNode);
+
+		//
+		// Add all the connected nodes to NodesFailed set
+		//
+#if DATAFLOW_EDITOR_EVALUATION
+		const int32 NumNodesInCallStack = Callstack.Num();
+		if (NumNodesInCallStack > 1)
+		{
+			for (int32 Idx = NumNodesInCallStack - 2; Idx >= 0; --Idx)
+			{
+				const FDataflowNode* OwningNode = Callstack[Idx]->GetOwningNode();
+				const FString WarningStr = FString(TEXT("Evaluation failed"));
+
+				if (OnContextHasError.IsBound())
+				{
+					OnContextHasWarning.Broadcast(OwningNode, InOutput, WarningStr);
+				}
+
+				NodesFailed.Add(OwningNode);
+			}
+		}
+#endif
+	}
+
+	int32 FContext::GetNumErrors() const
+	{
+		return NodesWithError.Num();
+	}
+
+	void FContext::ClearNodesData()
+	{
+		NodesWithInfo.Empty();
+		NodesWithWarning.Empty();
+		NodesWithError.Empty();
+		NodesFailed.Empty();
+	}
+
 	FContextScopedCallstack::FContextScopedCallstack(FContext& InContext, const FDataflowConnection* InConnection)
 		: Context(InContext)
 		, Connection(InConnection)
@@ -102,8 +182,19 @@ namespace UE::Dataflow
 				// TODO: When no outputs are specified, this call to Evaluate should really be removed.
 				//       The purpose of the node evaluation function is to evaluate outputs.
 				//       Therefore if a node has no outputs, then it shouldn't need any evaluation.
+
+				if (this->OnNodeBeginEvaluateMulticast.IsBound())
+				{
+					this->OnNodeBeginEvaluateMulticast.Broadcast(Node, Output);
+				}
+
 				UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [nullptr], NodeTimestamp [%lu]"), *Node->GetName().ToString(), Node->GetTimestamp().Value);
 				Node->Evaluate(*this, nullptr);
+
+				if (this->OnNodeFinishEvaluateMulticast.IsBound())
+				{
+					this->OnNodeFinishEvaluateMulticast.Broadcast(Node, Output);
+				}
 			}
 		}
 		else
@@ -119,11 +210,39 @@ namespace UE::Dataflow
 
 	bool FContextSingle::Evaluate(const FDataflowOutput& Connection)
 	{
+#if WITH_EDITOR
+		//
+		// Check if all DataflowIntrinsic input(s) connected
+		// 
+		const FDataflowNode* Node = Connection.GetOwningNode();
+		TArray<FDataflowInput*> Inputs = Node->GetInputs();
+		for (FDataflowInput* Input : Inputs)
+		{
+			if (Input->IsRequired() && Input->GetConnection() == nullptr)
+			{
+				const FString InputNameStr = Input->GetName().ToString();
+				const FString WarningMsg = FString::Printf(TEXT("Missing connection to required input : %s"), *InputNameStr);
+				this->Warning(WarningMsg, Node);
+			}
+		}
+
 		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContextSingle::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
-		return Connection.EvaluateImpl(*this);
+#endif // EDITOR_ONLY
+
+		if (OnNodeBeginEvaluateMulticast.IsBound())
+		{
+			this->OnNodeBeginEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+		}
+
+		const bool RetValue = Connection.EvaluateImpl(*this);
+
+		if (OnNodeFinishEvaluateMulticast.IsBound())
+		{
+			this->OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+		}
+
+		return !GetNumErrors() && RetValue;
 	}
-
-
 
 	void FContextThreaded::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 	{
@@ -137,10 +256,8 @@ namespace UE::Dataflow
 		return Connection.EvaluateImpl(*this);
 	}
 
-
 	void FContextCache::Serialize(FArchive& Ar)
 	{
-
 		if (Ar.IsSaving())
 		{
 

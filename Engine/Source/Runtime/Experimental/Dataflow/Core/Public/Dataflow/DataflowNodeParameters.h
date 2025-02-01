@@ -40,6 +40,7 @@ namespace UE::Dataflow
 		bool operator<(const FTimestamp& InTimestamp) const { return Value < InTimestamp.Value; }
 		bool operator==(const FTimestamp& InTimestamp) const { return Value == InTimestamp.Value; }
 		bool IsInvalid() { return Value == Invalid; }
+		bool IsInvalid() const { return Value == Invalid; }
 
 		static DATAFLOWCORE_API Type Current();
 		static DATAFLOWCORE_API Type Invalid; // 0
@@ -177,8 +178,12 @@ namespace UE::Dataflow
 	//--------------------------------------------------------------------
 	struct FContextCacheElementNull : public FContextCacheElementBase
 	{
+		//
+		// IMPORTANT: 
+		// Timestamp must be set to (Timestamp.Value - 1) to make sure that this type of entry is always invalid
+		//
 		FContextCacheElementNull(FGuid InNodeGuid, const FProperty* InProperty, FContextCacheKey InDataKey, uint32 InNodeHash, FTimestamp Timestamp)
-			: FContextCacheElementBase(EType::CacheElementNull, InNodeGuid, InProperty, InNodeHash, Timestamp)
+			: FContextCacheElementBase(EType::CacheElementNull, InNodeGuid, InProperty, InNodeHash, FTimestamp(Timestamp.Value - 1))
 		{}
 
 		virtual const void* GetUntypedData(const FContext& Context, const FProperty* PropertyIn) const
@@ -418,6 +423,7 @@ namespace UE::Dataflow
 			if (const TUniquePtr<FContextCacheElementBase>* CacheElement = GetDataImpl(ReferenceKey))
 			{
 				TUniquePtr<FContextCacheElementBase> CacheReferenceElement = (*CacheElement)->CreateReference(ReferenceKey);
+
 				SetDataImpl(Key, MoveTemp(CacheReferenceElement));
 			}
 			else
@@ -489,6 +495,34 @@ namespace UE::Dataflow
 
 		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp) const;
 
+		DATAFLOWCORE_API void Info(const FString& InInfo, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
+		DATAFLOWCORE_API int32 GetNumInfo() const;
+		DATAFLOWCORE_API void Warning(const FString& InWarning, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
+		DATAFLOWCORE_API int32 GetNumWarnings() const;
+		DATAFLOWCORE_API void Error(const FString& InError, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
+		DATAFLOWCORE_API int32 GetNumErrors() const;
+
+		DATAFLOWCORE_API bool NodeHasWarning(const FDataflowNode* InNode) { return NodesWithWarning.Contains(InNode); };
+		DATAFLOWCORE_API bool NodeHasError(const FDataflowNode* InNode) { return NodesWithError.Contains(InNode); };
+		DATAFLOWCORE_API bool NodeFailed(const FDataflowNode* InNode) { return NodesFailed.Contains(InNode); };
+
+		DATAFLOWCORE_API void ClearNodesData();
+
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeBeginEvaluateMulticast, const FDataflowNode* Node, const FDataflowOutput* Output);
+		FOnNodeBeginEvaluateMulticast OnNodeBeginEvaluateMulticast;
+
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeFinishEvaluateMulticast, const FDataflowNode* Node, const FDataflowOutput* Output);
+		FOnNodeFinishEvaluateMulticast OnNodeFinishEvaluateMulticast;
+
+		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasInfoMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+		FOnContextHasInfoMulticast OnContextHasInfo;
+
+		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasWarningMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+		FOnContextHasWarningMulticast OnContextHasWarning;
+
+		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasErrorMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+		FOnContextHasErrorMulticast OnContextHasError;
+
 	protected:
 		DATAFLOWCORE_API void BeginContextEvaluation(const FDataflowNode* Node, const FDataflowOutput* Output);
 
@@ -496,6 +530,10 @@ namespace UE::Dataflow
 #if DATAFLOW_EDITOR_EVALUATION
 		TArray<const FDataflowConnection*> Callstack;
 #endif
+		TSet<const FDataflowNode*> NodesWithInfo;
+		TSet<const FDataflowNode*> NodesWithWarning;
+		TSet<const FDataflowNode*> NodesWithError;
+		TSet<const FDataflowNode*> NodesFailed;
 	};
 
 	struct FContextScopedCallstack
@@ -538,7 +576,7 @@ namespace UE::Dataflow
 
 		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const override
 		{
-			return DataStore.Contains(Key) && DataStore[Key]->GetTimestamp() >= InTimestamp;
+			return DataStore.Contains(Key) && (DataStore[Key]->GetTimestamp() >= InTimestamp);
 		}
 
 		virtual bool IsEmptyImpl() const override

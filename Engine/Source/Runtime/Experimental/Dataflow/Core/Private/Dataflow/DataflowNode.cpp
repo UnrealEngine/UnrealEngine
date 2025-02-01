@@ -903,6 +903,13 @@ FDataflowInput& FDataflowNode::RegisterInputConnectionInternal(const UE::Dataflo
 	AddInput(Input);
 	check(FindInput(Reference) == Input);
 
+#if WITH_EDITORONLY_DATA
+	if (Input->GetProperty()->HasMetaData("DataflowIntrinsic"))
+	{
+		Input->SetIsRequired(true);
+	}
+#endif
+
 	return *Input;
 }
 

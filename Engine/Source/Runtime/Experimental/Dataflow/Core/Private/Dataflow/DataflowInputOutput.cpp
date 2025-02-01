@@ -290,11 +290,19 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 		// if not, evaluate
 		UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [%s], NodeTimestamp [%lu]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
 		OwningNode->Evaluate(Context, this);
+		
 		// Validation
-		if (!Context.HasData(CacheKey()))
+		if (!Context.NodeHasError(OwningNode) && !Context.NodeFailed(OwningNode))
 		{
-			ensureMsgf(false, TEXT("Failed to evaluate output (%s:%s)"), *OwningNode->GetName().ToString(), *GetName().ToString());
-			return false;
+			if (!Context.HasData(CacheKey()))
+			{
+				ensureMsgf(false, TEXT("Failed to evaluate output (%s:%s)"), *OwningNode->GetName().ToString(), *GetName().ToString());
+				return false;
+			}
+		}
+		else
+		{
+			this->SetNullValue(Context);
 		}
 	}
 	return true;
@@ -446,4 +454,9 @@ void* FDataflowArrayOutput::RealAddress() const
 		}
 	}
 	return nullptr;
+}
+
+bool FDataflowOutput::HasNodeFailedOrErrored(UE::Dataflow::FContext& Context) const
+{
+	return Context.NodeHasError(GetOwningNode()) || Context.NodeFailed(GetOwningNode());
 }

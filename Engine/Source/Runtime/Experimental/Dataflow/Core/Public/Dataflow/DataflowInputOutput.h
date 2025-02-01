@@ -51,6 +51,10 @@ protected:
 	friend struct FDataflowOutput;
 	virtual void FixAndPropagateType(FName InType) override;
 
+private:
+	// if the Input has DATAFLOW_INTRINSIC metatag specified
+	bool bIsRequired = false;
+
 public:
 	UE_DEPRECATED(5.5, "Deprecated constructor : Guid is now passed through FInputParameters")
 	DATAFLOWCORE_API FDataflowInput(const UE::Dataflow::FInputParameters& Param, FGuid InGuid);
@@ -90,6 +94,9 @@ public:
 	TFuture<const T&> GetValueParallel(UE::Dataflow::FContext& Context, const T& Default) const;
 
 	virtual void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current()) override;
+
+	bool IsRequired() const { return bIsRequired; }
+	void SetIsRequired(const bool bInIsRequired) { bIsRequired = bInIsRequired; }
 };
 
 USTRUCT()
@@ -221,6 +228,7 @@ public:
 				using FSingleType = typename decltype(SingleTypePolicy)::FType;
 				FSingleType ValueToSet{};
 				FDataflowConverter<typename TAnyType::FStorageType>::To(InVal, ValueToSet);
+
 				Context.SetData(CacheKey(), GetProperty(), Forward<FSingleType>(ValueToSet), GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
 			});
 	}
@@ -278,6 +286,9 @@ public:
 
 	DATAFLOWCORE_API virtual void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current()) override;
 
+	// Check if OwningNode has an error or it has failed, and if it does set the timestamp on the output(s) to FTimestamp::Invalid
+	DATAFLOWCORE_API bool HasNodeFailedOrErrored(UE::Dataflow::FContext& Context) const;
+
 private:
 	DATAFLOWCORE_API const uint8* GetFrozenPropertyValue(const uint8* Default) const;
 };
@@ -329,7 +340,7 @@ const T& FDataflowInput::GetValue(UE::Dataflow::FContext& Context, const T& Defa
 		}
 		if (!ConnectionOut->Evaluate(Context))
 		{
-			Context.SetData(ConnectionOut->CacheKey(), Property, Default, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
+			Context.SetData(ConnectionOut->CacheKey(), Property, Default, GetOwningNodeGuid(), GetOwningNodeValueHash(), ConnectionOut->GetOwningNodeTimestamp());
 		}
 		if (Context.HasData(ConnectionOut->CacheKey()))
 		{
