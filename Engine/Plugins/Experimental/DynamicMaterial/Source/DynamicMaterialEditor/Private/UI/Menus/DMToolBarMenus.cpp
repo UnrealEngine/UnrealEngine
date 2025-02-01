@@ -265,8 +265,8 @@ void FDMToolBarMenus::AddAdvancedSection(UToolMenu* InMenu)
 
 	NewSection.AddMenuEntry(
 		NAME_None,
-		LOCTEXT("ResetAllSettingsToDefaults", "Reset All To Defaults"),
-		LOCTEXT("ResetAllSettingsToDefaultsTooltip", "Resets all the Material Designer settings to their default values."),
+		LOCTEXT("ResetAllSettingsToDefaults", "Reset UI Settings"),
+		LOCTEXT("ResetAllSettingsToDefaultsTooltip", "Resets all the Material Designer UI settings to their default values."),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateUObject(
 			UDynamicMaterialEditorSettings::Get(), 
