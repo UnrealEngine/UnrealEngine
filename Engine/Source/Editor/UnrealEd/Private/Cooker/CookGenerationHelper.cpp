@@ -11,6 +11,7 @@
 #include "Cooker/CookWorkerServer.h"
 #include "Cooker/IWorkerRequests.h"
 #include "Cooker/PackageTracker.h"
+#include "EditorDomain/EditorDomainUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -649,6 +650,22 @@ FCookGenerationInfo* FGenerationHelper::FindInfoNoInitialize(const FPackageData&
 	return nullptr;
 }
 
+FCookGenerationInfo* FGenerationHelper::FindInfoNoInitialize(FName PackageName)
+{
+	if (PackageName == GetOwner().GetPackageName())
+	{
+		return &OwnerInfo;
+	}
+	for (FCookGenerationInfo& Info : PackagesToGenerate)
+	{
+		if (Info.PackageData->GetPackageName() == PackageName)
+		{
+			return &Info;
+		}
+	}
+	return nullptr;
+}
+
 const FCookGenerationInfo* FGenerationHelper::FindInfo(const FPackageData& PackageData) const
 {
 	return const_cast<FGenerationHelper*>(this)->FindInfo(PackageData);
@@ -1280,8 +1297,8 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 	}
 }
 
-void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData,
-	FGeneratedPackageResultStruct& OutGeneratedResult)
+void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, FAssetPackageData& OutAssetPackageData,
+	TArray<FAssetDependency>& OutDependencies)
 {
 	ConditionalInitialize();
 
@@ -1296,7 +1313,7 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData,
 
 	// There should be no package dependencies present for the package from the global assetregistry
 	// because it is newly created. Add on the dependencies declared for it from the CookPackageSplitter.
-	OutGeneratedResult.PackageDependencies = Info->PackageDependencies;
+	OutDependencies = Info->PackageDependencies;
 
 	// Update the AssetPackageData for each requested platform with Guid and ImportedClasses
 	TSet<UClass*> PackageClasses;
@@ -1321,25 +1338,45 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData,
 	}
 	ImportedClasses.Sort(FNameLexicalLess());
 
-	OutGeneratedResult.AssetPackageData.FileVersionUE = GPackageFileUEVersion;
-	OutGeneratedResult.AssetPackageData.FileVersionLicenseeUE = GPackageFileLicenseeUEVersion;
-	OutGeneratedResult.AssetPackageData.SetIsLicenseeVersion(FEngineVersion::Current().IsLicenseeVersion());
+	FAssetPackageData& AssetPackageData = Info->AssetPackageData.Emplace();
+	AssetPackageData.FileVersionUE = GPackageFileUEVersion;
+	AssetPackageData.FileVersionLicenseeUE = GPackageFileLicenseeUEVersion;
+	AssetPackageData.SetIsLicenseeVersion(FEngineVersion::Current().IsLicenseeVersion());
 	// Currently assumes IoDispatcher however should we cook to loose files in the future this would need updating
-	OutGeneratedResult.AssetPackageData.SetPackageLocation(FPackageName::EPackageLocationFilter::IoDispatcher);
-	OutGeneratedResult.AssetPackageData.Extension = FPackagePath::ParseExtension(
+	AssetPackageData.SetPackageLocation(FPackageName::EPackageLocationFilter::IoDispatcher);
+	AssetPackageData.Extension = FPackagePath::ParseExtension(
 		WriteToString<256>(PackageData.GetFileName()));
-	OutGeneratedResult.AssetPackageData.SetPackageSavedHash(Info->PackageHash);
-	OutGeneratedResult.AssetPackageData.ImportedClasses = MoveTemp(ImportedClasses);
+	AssetPackageData.SetPackageSavedHash(Info->PackageHash);
+	AssetPackageData.ImportedClasses = MoveTemp(ImportedClasses);
+
+	OutAssetPackageData = AssetPackageData;
 }
 
-const FAssetPackageData* FGenerationHelper::GetIncrementalCookAssetPackageData(FPackageData& PackageData)
+const FAssetPackageData* FGenerationHelper::GetAssetPackageData(FName PackageName)
 {
-	return PreviousGeneratedPackages.Find(PackageData.GetPackageName());
+	const FAssetPackageData* Result = PreviousGeneratedPackages.Find(PackageName);
+	if (Result)
+	{
+		return Result;
+	}
+
+	FCookGenerationInfo* Info = FindInfoNoInitialize(PackageName);
+	if (!Info || Info->IsGenerator())
+	{
+		return nullptr;
+	}
+
+	return Info->AssetPackageData.GetPtrOrNull();
 }
 
-const FAssetPackageData* FGenerationHelper::GetIncrementalCookAssetPackageData(FName PackageName)
+UE::EditorDomain::FPackageDigest FGenerationHelper::GetPackageDigest(FName PackageName)
 {
-	return PreviousGeneratedPackages.Find(PackageName);
+	const FAssetPackageData* AssetPackageData = GetAssetPackageData(PackageName);
+	if (!AssetPackageData)
+	{
+		return UE::EditorDomain::FPackageDigest();
+	}
+	return UE::EditorDomain::CalculatePackageDigest(*AssetPackageData, PackageName);
 }
 
 void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Package,

@@ -67,11 +67,20 @@ FCookDependency FCookDependency::Function(FName InFunctionName, FCbFieldIterator
 	return Result;
 }
 
+FCookDependency FCookDependency::TransitiveBuild(FName PackageName)
+{
+	FCookDependency Result(ECookDependency::TransitiveBuild);
+	Result.TransitiveBuildData.PackageName = PackageName;
+	return Result;
+}
+
 FCookDependency FCookDependency::TransitiveBuildAndRuntime(FName PackageName)
 {
 	FCookDependency Result(ECookDependency::TransitiveBuild);
 	Result.TransitiveBuildData.PackageName = PackageName;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	Result.TransitiveBuildData.bAlsoAddRuntimeDependency = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	return Result;
 }
 
@@ -189,6 +198,13 @@ FCookDependency FCookDependency::AssetRegistryQuery(FARFilter Filter)
 	return Result;
 }
 
+FCookDependency FCookDependency::RedirectionTarget(FName PackageName)
+{
+	FCookDependency Result(ECookDependency::RedirectionTarget);
+	Result.NameData = PackageName;
+	return Result;
+}
+
 FCookDependency::FCookDependency()
 	: Type(ECookDependency::None)
 {
@@ -251,6 +267,9 @@ FCookDependency& FCookDependency::operator=(const FCookDependency& Other)
 	case ECookDependency::AssetRegistryQuery:
 		ARFilter.Reset(Other.ARFilter.IsValid() ? new FARFilter(*Other.ARFilter) : nullptr);
 		break;
+	case ECookDependency::RedirectionTarget:
+		NameData = Other.NameData;
+		break;
 	default:
 		checkNoEntry();
 		break;
@@ -290,11 +309,20 @@ FCookDependency& FCookDependency::operator=(FCookDependency&& Other)
 	case ECookDependency::AssetRegistryQuery:
 		ARFilter = MoveTemp(Other.ARFilter);
 		break;
+	case ECookDependency::RedirectionTarget:
+		NameData = MoveTemp(Other.NameData);
+		break;
 	default:
 		checkNoEntry();
 		break;
 	}
 	return *this;
+}
+
+UE::ConfigAccessTracking::FConfigAccessData FCookDependency::GetConfigAccessData() const
+{
+	return Type == ECookDependency::Config && ConfigAccessData.IsValid() ?
+		*ConfigAccessData : UE::ConfigAccessTracking::FConfigAccessData();
 }
 
 FString FCookDependency::GetConfigPath() const
@@ -419,6 +447,11 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context) const
 			}
 		}
 		return;
+	case ECookDependency::RedirectionTarget:
+		Context.LogError(FString::Printf(
+			TEXT("FCookDependency::RedirectionTarget('%s') failed to UpdateHash: RedirectionTarget dependencies do not implement UpdateHash and it should not be called on them."),
+			*NameData.ToString()));
+		return;
 	default:
 		checkNoEntry();
 		return;
@@ -455,6 +488,9 @@ void FCookDependency::Construct()
 	case ECookDependency::AssetRegistryQuery:
 		// Set the union's bytes equal to a TUniquePtr with a null internal pointer
 		new(&ARFilter) TUniquePtr<FARFilter>(nullptr);
+		break;
+	case ECookDependency::RedirectionTarget:
+		new(&NameData) FName();
 		break;
 	default:
 		checkNoEntry();
@@ -493,6 +529,9 @@ void FCookDependency::Destruct()
 		// TUniquePtr's destructor will also destruct its internal pointer
 		ARFilter.~TUniquePtr<FARFilter>();
 		break;
+	case ECookDependency::RedirectionTarget:
+		NameData.~FName();
+		break;
 	default:
 		checkNoEntry();
 		break;
@@ -521,7 +560,6 @@ void FCookDependency::Save(FCbWriter& Writer) const
 		break;
 	case ECookDependency::TransitiveBuild:
 		Writer << TransitiveBuildData.PackageName;
-		Writer << TransitiveBuildData.bAlsoAddRuntimeDependency;
 		break;
 	case ECookDependency::Package:
 		Writer << NameData;
@@ -542,6 +580,9 @@ void FCookDependency::Save(FCbWriter& Writer) const
 		}
 		break;
 	}
+	case ECookDependency::RedirectionTarget:
+		Writer << NameData;
+		break;
 	default:
 		checkNoEntry();
 		break;
@@ -597,13 +638,7 @@ bool FCookDependency::Load(FCbFieldView Value)
 		{
 			return false;
 		}
-		bool bLocalAlsoAddRuntimeDependency = Field.AsBool();
-		if ((Field++).HasError())
-		{
-			return false;
-		}
-		*this = FCookDependency::TransitiveBuildAndRuntime(LocalPackageName);
-		TransitiveBuildData.bAlsoAddRuntimeDependency = bLocalAlsoAddRuntimeDependency;
+		*this = FCookDependency::TransitiveBuild(LocalPackageName);
 		return true;
 	}
 	case ECookDependency::Package:
@@ -679,6 +714,16 @@ bool FCookDependency::Load(FCbFieldView Value)
 			}
 			*this = FCookDependency::AssetRegistryQuery(MoveTemp(LocalARFilter));
 		}
+		return true;
+	}
+	case ECookDependency::RedirectionTarget:
+	{
+		FName LocalPackageName;
+		if (!LoadFromCompactBinary(Field++, LocalPackageName))
+		{
+			return false;
+		}
+		*this = FCookDependency::RedirectionTarget(LocalPackageName);
 		return true;
 	}
 	default:

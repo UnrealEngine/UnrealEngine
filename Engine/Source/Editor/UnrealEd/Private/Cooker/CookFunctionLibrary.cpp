@@ -206,15 +206,16 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		CommitInfo.WriteOptions = IPackageWriter::EWriteOptions::Write;
 		LooseWriter->CommitPackage(MoveTemp(CommitInfo)); // please clap
 
-		// FGeneratedPackageResultStruct is used to support the creation of generated 
+		// FGenerationHelper is used to support the creation of generated 
 		// streamingcells from WorldPartition. Supporting streaming cells would require 
 		// several other changes to this function, and is not the priority of this 
 		// routine at this time.
-		FGeneratedPackageResultStruct* Todo = nullptr;
+		UE::Cook::FGenerationHelper* Todo = nullptr;
+		bool bGenerated = false;
 		TArray<FName> RuntimeDepsTodo; // I don't believe we need valid data in here at this time
 
 		TArray<TPair<ELogVerbosity::Type, FString>> Messages;
-		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform, &Result, Todo, MoveTemp(RuntimeDepsTodo), &Messages);
+		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform, &Result, Todo, bGenerated, MoveTemp(RuntimeDepsTodo), &Messages);
 		if (!Deps.IsValid())
 		{
 			TStringBuilder<256> ErrorMessage;

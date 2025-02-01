@@ -5070,7 +5070,7 @@ void UMaterialInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		UMaterialInterface* EffectiveParent = Parent ? Parent : UMaterial::GetDefaultMaterial(MD_Surface);
 		if (EffectiveParent && EffectiveParent->GetPackage() != GetPackage())
 		{
-			ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::TransitiveBuildAndRuntime(
+			ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(
 				EffectiveParent->GetPackage()->GetFName()));
 		}
 	}

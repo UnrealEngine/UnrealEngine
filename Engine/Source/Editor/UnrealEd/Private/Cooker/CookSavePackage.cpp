@@ -415,28 +415,27 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 	// Calculate up-to-date assetregistry data for Generator and Generated packages
 	TOptional<TArray<FAssetDependency>> OverridePackageDependencies;
-	TOptional<FGeneratedPackageResultStruct> GeneratedResult;
 	TOptional<FAssetPackageData> AssetPackageDataBuffer;
 	TOptional<FAssetPackageData> OverrideAssetPackageData;
 	const FAssetPackageData* AssetPackageData = nullptr;
+	TRefCountPtr<FGenerationHelper> GenerationHelper;
+	bool bGenerated = false;
 	if (CommitType == EReachability::Runtime)
 	{
 		CookResult = bSuccessful ? ECookResult::Succeeded : ECookResult::Failed;
 
-		if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
-			GenerationHelper)
+		if (GenerationHelper = PackageData.GetGenerationHelper(); GenerationHelper)
 		{
 			OverridePackageDependencies.Emplace();
 			GenerationHelper->FinishGeneratorPlatformSave(PackageData, PlatformIndex == 0, *OverridePackageDependencies);
 		}
-		else if (TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData.GetParentGenerationHelper();
-			ParentGenerationHelper)
+		else if (GenerationHelper = PackageData.GetParentGenerationHelper(); GenerationHelper)
 		{
-			GeneratedResult.Emplace();
-			ParentGenerationHelper->FinishGeneratedPlatformSave(PackageData, *GeneratedResult);
-			OverridePackageDependencies.Emplace(GeneratedResult->PackageDependencies);
-			OverrideAssetPackageData.Emplace(GeneratedResult->AssetPackageData);
-			AssetPackageData = &GeneratedResult->AssetPackageData;
+			bGenerated = true;
+			OverrideAssetPackageData.Emplace();
+			OverridePackageDependencies.Emplace();
+			GenerationHelper->FinishGeneratedPlatformSave(PackageData, *OverrideAssetPackageData, *OverridePackageDependencies);
+			AssetPackageData = OverrideAssetPackageData.GetPtrOrNull();
 		}
 		if (!AssetPackageData)
 		{
@@ -455,7 +454,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		CalculatePlatformAgnosticRuntimeDependencies();
 		CalculatePlatformRuntimeDependencies();
 		// Note CalculateCookDependencies mutates this->SaveResult; it moves CookDependencies out of it
-		CalculateCookDependencies(GeneratedResult.GetPtrOrNull(), OverridePackageDependencies.GetPtrOrNull());
+		CalculateCookDependencies(GenerationHelper.GetReference(), bGenerated, OverridePackageDependencies.GetPtrOrNull());
 		RecordPlatformBuildDependencies();
 
 		ICookedPackageWriter::FCommitPackageInfo Info;
@@ -736,7 +735,7 @@ TArray<FName> FSaveCookedPackageContext::GetPlatformRuntimeDependencies() const
 	return PlatformDependencyNames;
 }
 
-void FSaveCookedPackageContext::CalculateCookDependencies(FGeneratedPackageResultStruct* GeneratedResult,
+void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 	TArray<FAssetDependency>* OverrideDependencies)
 {
 	if (COTFS.bHybridIterativeEnabled)
@@ -752,7 +751,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGeneratedPackageResul
 			}
 		}
 		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
-			HasSavePackageResult() ? &SavePackageResult : nullptr, GeneratedResult,
+			HasSavePackageResult() ? &SavePackageResult : nullptr, GenerationHelper, bGenerated,
 			MoveTemp(PlatformRuntimeDependencies));
 	}
 }
@@ -762,11 +761,11 @@ void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 	if (COTFS.bHybridIterativeEnabled)
 	{
 		TSet<FPackageData*>& CurrentDependencies = PlatformDependencies[PlatformIndex].BuildDependencies;
-		for (const FCookDependency& BuildDependency :
-			PlatformCookAttachments.Artifacts.GetTransitiveBuildDependencies())
+		TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
+		PlatformCookAttachments.Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
+		for (FName TransitivePackageName : TransitiveBuildDependencies)
 		{
-			FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(
-				BuildDependency.GetPackageName());
+			FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(TransitivePackageName);
 			if (BuildPackageData)
 			{
 				CurrentDependencies.Add(BuildPackageData);

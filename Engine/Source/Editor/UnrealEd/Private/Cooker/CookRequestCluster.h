@@ -174,7 +174,6 @@ private:
 		FPackageData* GetPackageData() const;
 		TArray<FVertexData*>& GetIterativelyModifiedListeners();
 		TSet<FVertexData*> GetUnreadyDependencies();
-		const FAssetPackageData* GetGeneratedAssetPackageData();
 
 		/**
 		 * Whether the package is owned by this cluster and the cluster should decide its next state.

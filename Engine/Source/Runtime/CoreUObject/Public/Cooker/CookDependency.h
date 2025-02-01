@@ -133,6 +133,7 @@ enum class ECookDependency : uint8
 	SettingsObject			= 7,
 	NativeClass				= 8,
 	AssetRegistryQuery		= 9,
+	RedirectionTarget		= 10,
 
 	Count,
 };
@@ -196,11 +197,9 @@ public:
 	 * Create a transitive build dependency on another package. In an incremental cook if the other package was not
 	 * cooked in a previous cook session, or its previous cook result was invalidated, the current package will also
 	 * have its cook result invalidated.
-	 *
-	 * This version of the function also adds a runtime dependency - the requested package will be staged for the
-	 * current platform. Adding a transitive build dependency without adding a runtime dependency is not yet supported
-	 * due to limitations in the cooker.
 	 */
+	COREUOBJECT_API static FCookDependency TransitiveBuild(FName PackageName);
+	UE_DEPRECATED(5.6, "Add a TransitiveBuild and a Runtime dependency separately.")
 	COREUOBJECT_API static FCookDependency TransitiveBuildAndRuntime(FName PackageName);
 
 	/**
@@ -236,6 +235,9 @@ public:
 	COREUOBJECT_API static FCookDependency NativeClass(const UClass* InClass);
 	COREUOBJECT_API static FCookDependency NativeClass(FStringView ClassPath);
 
+	/** Adds a dependency on the ObjectRedirectors and CoreRedirects that affect the given PackageName. */
+	COREUOBJECT_API static FCookDependency RedirectionTarget(FName PackageName);
+
 	/** Adds a dependency on the results reported by an AssetRegistry query. */
 	COREUOBJECT_API static FCookDependency AssetRegistryQuery(FARFilter Filter);
 
@@ -261,9 +263,11 @@ public:
 
 	/** PackageName if GetType() == TransitiveBuild or GetType() == Package, else NAME_None. */
 	FName GetPackageName() const;
-	/** If GetType() == TransitiveBuild, whether AlsoAddRuntimeDependency was selected, otherwise false. */
+	UE_DEPRECATED(5.6, "This function is only needed for TransitiveBuildAndRuntime dependencies, which are deprecated.")
 	bool IsAlsoAddRuntimeDependency() const;
 
+	/** Returns the ConfigAccess in its struct form (File,Section,Key) if GetType() == Config, else empty. */
+	COREUOBJECT_API UE::ConfigAccessTracking::FConfigAccessData GetConfigAccessData() const;
 	/**
 	 * Returns the full path of the config access (e.g. Platform.Filename.Section.ValueName)
 	 * if GetType() == Config, else empty.
@@ -332,7 +336,7 @@ private:
 	struct FTransitiveBuildData
 	{
 		FName PackageName;
-		bool bAlsoAddRuntimeDependency = true;
+		bool bAlsoAddRuntimeDependency = false;
 	};
 	union
 	{
@@ -462,6 +466,8 @@ inline FName FCookDependency::GetPackageName() const
 		return TransitiveBuildData.PackageName;
 	case ECookDependency::Package:
 		return NameData;
+	case ECookDependency::RedirectionTarget:
+		return NameData;
 	default:
 		return NAME_None;
 	};
@@ -470,7 +476,9 @@ inline FName FCookDependency::GetPackageName() const
 
 inline bool FCookDependency::IsAlsoAddRuntimeDependency() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	return Type == ECookDependency::TransitiveBuild ? TransitiveBuildData.bAlsoAddRuntimeDependency : false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 inline const UObject* FCookDependency::GetSettingsObject() const
@@ -528,10 +536,6 @@ inline bool FCookDependency::operator<(const FCookDependency& Other) const
 		{
 			return Compare < 0;
 		}
-		if (TransitiveBuildData.bAlsoAddRuntimeDependency != Other.TransitiveBuildData.bAlsoAddRuntimeDependency)
-		{
-			return TransitiveBuildData.bAlsoAddRuntimeDependency == false;
-		}
 		return false;
 	}
 	case ECookDependency::Package:
@@ -559,6 +563,8 @@ inline bool FCookDependency::operator<(const FCookDependency& Other) const
 			return false; // equal
 		}
 		return ARFilterLessThan(*ARFilter, *Other.ARFilter);
+	case ECookDependency::RedirectionTarget:
+		return NameData.Compare(Other.NameData) < 0;
 	case ECookDependency::Count:
 	default:
 		checkNoEntry();
@@ -605,7 +611,7 @@ inline bool FCookDependency::operator==(const FCookDependency& Other) const
 		{
 			return false;
 		}
-		return TransitiveBuildData.bAlsoAddRuntimeDependency == Other.TransitiveBuildData.bAlsoAddRuntimeDependency;
+		return true;
 	}
 	case ECookDependency::Package:
 		return NameData.Compare(Other.NameData) == 0;
@@ -635,6 +641,8 @@ inline bool FCookDependency::operator==(const FCookDependency& Other) const
 
 		return ARFilterEqual(*ARFilter, *Other.ARFilter);
 	}
+	case ECookDependency::RedirectionTarget:
+		return NameData.Compare(Other.NameData) == 0;
 	case ECookDependency::Count:
 	default:
 		checkNoEntry();

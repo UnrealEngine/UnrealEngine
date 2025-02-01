@@ -50,7 +50,7 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	void CalculatePlatformAgnosticRuntimeDependencies();
 	void CalculatePlatformRuntimeDependencies();
 	TArray<FName> GetPlatformRuntimeDependencies() const;
-	void CalculateCookDependencies(FGeneratedPackageResultStruct* GeneratedResult,
+	void CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 		TArray<FAssetDependency>* OverrideDependencies);
 	void RecordPlatformBuildDependencies();
 	bool HasSavePackageResult() const;

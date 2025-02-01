@@ -26,7 +26,7 @@
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookGCDiagnosticContext; }
-namespace UE::Cook { struct FGeneratedPackageResultStruct; }
+namespace UE::EditorDomain { struct FPackageDigest; }
 
 namespace UE::Cook
 {
@@ -133,6 +133,8 @@ public:
 	TArray<TWeakObjectPtr<UPackage>> KeepReferencedPackages;
 	TMap<UObject*, FCachedObjectInOuterGeneratorInfo> CachedObjectsInOuterInfo;
 	FWorkerId SavedOnWorker = FWorkerId::Invalid();
+	TOptional<FAssetPackageData> AssetPackageData;
+
 private:
 	bool bCreateAsMap : 1;
 	bool bHasCreatedPackage : 1;
@@ -299,15 +301,15 @@ public:
 	 * Called when a generated package is in FSaveCookedPackageContext::FinishPlatformSave.
 	 * Calculates AssetRegistryData.
 	 */
-	void FinishGeneratedPlatformSave(FPackageData& PackageData,
-		FGeneratedPackageResultStruct& GeneratedResult);
+	void FinishGeneratedPlatformSave(FPackageData& PackageData, FAssetPackageData& OutAssetPackageData,
+		TArray< FAssetDependency>& OutDependencies);
 	/**
-	 * Return the AssetPackageData that was loaded for the given PackageData from the previous cook's
-	 * AssetRegistry, or nullptr if not an incremental cook or it was not previously cooked.
+	 * Return the AssetPackageData that was created for the given PackageData, or loaded for it from a previous cook.
+	 * Will return nullptr if not loaded from a previous incremental cook and it has not yet been saved.
 	 * Does not call initialize.
 	 */
-	const FAssetPackageData* GetIncrementalCookAssetPackageData(FPackageData& PackageData);
-	const FAssetPackageData* GetIncrementalCookAssetPackageData(FName PackageName);
+	const FAssetPackageData* GetAssetPackageData(FName PackageName);
+	UE::EditorDomain::FPackageDigest GetPackageDigest(FName PackageName);
 
 	/**
 	 * Clear any data that should only be held when an FPackageData is in the save state, for the given Info. The given
@@ -468,6 +470,7 @@ private:
 private:
 	void ConditionalInitialize() const;
 	FCookGenerationInfo* FindInfoNoInitialize(const FPackageData& PackageData);
+	FCookGenerationInfo* FindInfoNoInitialize(FName PackageName);
 	void NotifyCompletion(ICookPackageSplitter::ETeardown Status);
 	void PreGarbageCollectGCLifetimeData();
 	void PostGarbageCollectGCLifetimeData(FCookGCDiagnosticContext& Context);
