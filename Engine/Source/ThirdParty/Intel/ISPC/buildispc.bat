@@ -4,7 +4,9 @@ setlocal
 set LLVM_VERSION=18.1.6
 set ISPC_VERSION=1.24.0
 
-Set TREE_ROOT=%~dp0
+pushd %~dp0\..\..
+
+Set TREE_ROOT=%cd%
 Set LLVM_ROOT=%TREE_ROOT%\llvm-%LLVM_VERSION%
 set ISPC_ROOT=%TREE_ROOT%\ispc-%ISPC_VERSION%
 
@@ -39,3 +41,5 @@ msbuild INSTALL.vcxproj /V:m /p:Platform=x64 /p:Configuration=Release /t:rebuild
 cd /d %TREE_ROOT%
 p4 edit bin\Windows\ispc.exe
 copy %ISPC_INSTALL%\bin\ispc.exe bin\Windows\ispc.exe
+
+popd
