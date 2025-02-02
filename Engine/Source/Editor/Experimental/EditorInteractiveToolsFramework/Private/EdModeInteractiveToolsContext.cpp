@@ -103,7 +103,7 @@ public:
 				CachedViewState.Orientation = FQuat::Identity;
 			}
 
-			CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * ViewportClient->Viewport->GetSizeXY().X;
+			CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
 		}
 
 		CachedViewState.bIsVR = false;
@@ -569,7 +569,7 @@ public:
 				ViewCameraState.Orientation = FQuat::Identity;
 			}
 
-			ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * ViewportClient->Viewport->GetSizeXY().X;
+			ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
 		}
 
 		ViewCameraState.bIsVR = false;
