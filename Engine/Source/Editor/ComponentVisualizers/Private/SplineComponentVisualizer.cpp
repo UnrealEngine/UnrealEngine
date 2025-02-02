@@ -709,7 +709,7 @@ void FSplineComponentVisualizer::DrawVisualization(const UActorComponent* Compon
 					{
 						float Sin;
 						float Cos;
-						FMath::SinCos(&Sin, &Cos, ArcIndex * PI / ArcPoints);
+						FMath::SinCos(&Sin, &Cos, static_cast<float>(ArcIndex) * PI / static_cast<float>(ArcPoints));
 						const FVector NewArcPos = NewKeyPos + Cos * NewKeyRightVector * NewKeyScale.Y + Sin * NewKeyUpVector * NewKeyScale.Z;
 						PDI->DrawLine(OldArcPos, NewArcPos, KeyColor, SDPG_Foreground);
 						OldArcPos = NewArcPos;
@@ -767,8 +767,8 @@ void FSplineComponentVisualizer::DrawVisualization(const UActorComponent* Compon
 
 					for (int32 StepIdx = 1; StepIdx <= NumSteps; StepIdx++)
 					{
-						const float StepRatio = StepIdx / static_cast<float>(NumSteps);
-						const float Key = EndIdx + StepRatio;
+						const float StepRatio = static_cast<float>(StepIdx) / static_cast<float>(NumSteps);
+						const float Key = static_cast<float>(EndIdx) + StepRatio;
 						const FVector NewPos = SplineComp->GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::World);
 						const FVector NewRightVector = SplineComp->GetRightVectorAtSplineInputKey(Key, ESplineCoordinateSpace::World);
 						const FVector NewScale = SplineComp->GetScaleAtSplineInputKey(Key) * DefaultScale;
@@ -845,8 +845,8 @@ void FSplineComponentVisualizer::DrawVisualizationHUD(const UActorComponent* Com
 					int32 XL;
 					int32 YL;
 					StringSize(GEngine->GetLargeFont(), XL, YL, *SnapHelpText.ToString());
-					const float DrawPositionX = FMath::FloorToFloat(CanvasRect.Min.X + (CanvasRect.Width() - XL) * 0.5f);
-					const float DrawPositionY = CanvasRect.Min.Y + 50.0f;
+					const float DrawPositionX = FMath::FloorToFloat(static_cast<float>(CanvasRect.Min.X) + static_cast<float>(CanvasRect.Width() - XL) * 0.5f);
+					const float DrawPositionY = static_cast<float>(CanvasRect.Min.Y) + 50.0f;
 					Canvas->DrawShadowedString(DrawPositionX, DrawPositionY, *SnapHelpText.ToString(), GEngine->GetLargeFont(), FLinearColor::Yellow);
 				};
 
@@ -1043,7 +1043,7 @@ bool FSplineComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InVi
 
 				for (int32 Step = 1; Step < NumSubdivisions; Step++)
 				{
-					const float SubsegmentEndKey = SelectedSegmentIndex + Step / static_cast<float>(NumSubdivisions);
+					const float SubsegmentEndKey = static_cast<float>(SelectedSegmentIndex) + static_cast<float>(Step) / static_cast<float>(NumSubdivisions);
 					const FVector SubsegmentEnd = SplineComp->GetLocationAtSplineInputKey(SubsegmentEndKey, ESplineCoordinateSpace::World);
 
 					FVector SplineClosest;

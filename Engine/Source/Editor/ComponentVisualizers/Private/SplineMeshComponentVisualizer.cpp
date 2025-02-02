@@ -100,7 +100,7 @@ void FSplineMeshComponentVisualizer::DrawVisualization(const UActorComponent* Co
 		FVector StartPos = SplineMeshComp->GetComponentTransform().TransformPosition(Spline.Points[0].OutVal);
 		for (int32 Step = 1; Step < 32; Step++)
 		{
-			const FVector EndPos = SplineMeshComp->GetComponentTransform().TransformPosition(Spline.Eval(Step / 32.0f, FVector::ZeroVector));
+			const FVector EndPos = SplineMeshComp->GetComponentTransform().TransformPosition(Spline.Eval(static_cast<float>(Step) / 32.0f, FVector::ZeroVector));
 			PDI->DrawLine(StartPos, EndPos, Color, SDPG_Foreground);
 			StartPos = EndPos;
 		}

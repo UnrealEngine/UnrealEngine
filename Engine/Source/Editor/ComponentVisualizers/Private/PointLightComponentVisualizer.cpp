@@ -67,8 +67,8 @@ namespace TextureLightProfileVisualizerImpl
 		const int32 BytesPerPixel = TextureLightProfileData.BytesPerPixel;
 
 		// not 100% like GPU hardware but simple and almost the same
-		float UnNormalizedX = FMath::Clamp(X * SizeX, 0.0f, (float)(SizeX - 1));
-		float UnNormalizedY = FMath::Clamp(Y * SizeY, 0.0f, (float)(SizeY - 1));
+		float UnNormalizedX = FMath::Clamp(X * static_cast<float>(SizeX), 0.0f, static_cast<float>(SizeX - 1));
+		float UnNormalizedY = FMath::Clamp(Y * static_cast<float>(SizeY), 0.0f,static_cast<float>(SizeY - 1));
 
 		int32 X0 = (uint32)UnNormalizedX;
 		int32 X1 = FMath::Min(X0 + 1, SizeX - 1);
@@ -76,8 +76,8 @@ namespace TextureLightProfileVisualizerImpl
 		int32 Y0 = (uint32)UnNormalizedY;
 		int32 Y1 = FMath::Min(Y0 + 1, SizeY - 1);
 
-		float XFraction = UnNormalizedX - X0;
-		float YFraction = UnNormalizedY - Y0;
+		float XFraction = UnNormalizedX - static_cast<float>(X0);
+		float YFraction = UnNormalizedY - static_cast<float>(Y0);
 
 		float V00 = reinterpret_cast<const FFloat16*>(&TextureLightProfileData.Data[ (Y0 * SizeX * BytesPerPixel) + (X0 * BytesPerPixel) ])->GetFloat();
 		float V10 = reinterpret_cast<const FFloat16*>(&TextureLightProfileData.Data[ (Y1 * SizeX * BytesPerPixel) + (X0 * BytesPerPixel) ])->GetFloat();
