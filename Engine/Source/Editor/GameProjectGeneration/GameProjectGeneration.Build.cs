@@ -6,6 +6,9 @@ public class GameProjectGeneration : ModuleRules
 {
 	public GameProjectGeneration(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"HardwareTargeting",

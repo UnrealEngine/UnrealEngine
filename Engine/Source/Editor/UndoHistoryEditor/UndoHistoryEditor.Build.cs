@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public UndoHistoryEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// Enable truncation warnings in this module
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core"
