@@ -1027,7 +1027,7 @@ void USequencerPivotTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 //Pivot Overlay functions
 
-FVector2D USequencerPivotTool::LastPivotOverlayLocation = FVector2D(0.0, 0.0);
+FVector2f USequencerPivotTool::LastPivotOverlayLocation = FVector2f::ZeroVector;
 
 class SPivotOverlayWidget : public SCompoundWidget
 {
@@ -1159,7 +1159,7 @@ private:
 	}
 };
 
-static FVector2D GetActiveViewportSize(TSharedPtr<IAssetViewport>& ActiveViewport)
+static FVector2f GetActiveViewportSize(TSharedPtr<IAssetViewport>& ActiveViewport)
 {
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
 		ActiveViewport->GetActiveViewport(),
@@ -1171,7 +1171,7 @@ static FVector2D GetActiveViewportSize(TSharedPtr<IAssetViewport>& ActiveViewpor
 	const float InvDpiScale = 1.0f / ActiveViewport->GetAssetViewportClient().GetDPIScale();
 	const float MaxX = SceneView->UnscaledViewRect.Width() * InvDpiScale;
 	const float MaxY = SceneView->UnscaledViewRect.Height() * InvDpiScale;
-	return FVector2D(MaxX, MaxY);
+	return FVector2f(MaxX, MaxY);
 }
 
 void USequencerPivotTool::CreateAndShowPivotOverlay()
@@ -1181,16 +1181,16 @@ void USequencerPivotTool::CreateAndShowPivotOverlay()
 		TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule->GetFirstActiveViewport();
 		if (ActiveLevelViewport.IsValid())
 		{
-			FVector2D NewWidgetLocation = LastPivotOverlayLocation;
+			FVector2f NewWidgetLocation = LastPivotOverlayLocation;
 
 			if (NewWidgetLocation.IsZero())
 			{
-				const FVector2D ActiveViewportSize = GetActiveViewportSize(ActiveLevelViewport);
+				const FVector2f ActiveViewportSize = GetActiveViewportSize(ActiveLevelViewport);
 				NewWidgetLocation.X = ActiveViewportSize.X / 2.0f;
 				NewWidgetLocation.Y = 50.0f;			
 
 			}
-			UpdatePivotOverlayLocation(NewWidgetLocation, ActiveLevelViewport);
+			UpdatePivotOverlayLocation(FVector2D(NewWidgetLocation), ActiveLevelViewport);
 
 			TAttribute<FMargin> MarginPadding = TAttribute<FMargin>::Create(TAttribute<FMargin>::FGetter::CreateUObject(this, &USequencerPivotTool::GetPivotOverlayPadding));
 
@@ -1285,8 +1285,8 @@ void USequencerPivotTool::TryShowPivotOverlay()
 
 void USequencerPivotTool::UpdatePivotOverlayLocation(const FVector2D InLocation, TSharedPtr<IAssetViewport> ActiveLevelViewport)
 {
-	const FVector2D ActiveViewportSize = GetActiveViewportSize(ActiveLevelViewport);
-	FVector2D ScreenPos = InLocation;
+	const FVector2f ActiveViewportSize = GetActiveViewportSize(ActiveLevelViewport);
+	FVector2f ScreenPos = UE::Slate::CastToVector2f(InLocation);
 
 	const float EdgeFactor = 0.97f;
 	const float MinX = ActiveViewportSize.X * (1 - EdgeFactor);

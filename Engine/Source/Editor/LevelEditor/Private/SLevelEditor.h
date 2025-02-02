@@ -66,7 +66,7 @@ public:
 	 *
 	 * @return The active viewport.  If multiple are active it returns the first one               
 	 */
-	TSharedPtr<class SLevelViewport> GetActiveViewport();
+	TSharedPtr<class SLevelViewport> GetActiveViewport() const;
 
 	/** ILevelEditor interface */
 	virtual const UTypedElementSelectionSet* GetElementSelectionSet() const override;
@@ -136,7 +136,7 @@ public:
 	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget>, TSharedPtr<IAssetViewport> InViewport = nullptr) override; 
 
 
-	virtual FVector2D GetActiveViewportSize() override;
+	virtual FVector2f GetActiveViewportWidgetSize() const override;
 	/* Tick to check the ActiveViewport */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 

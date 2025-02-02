@@ -230,7 +230,7 @@ protected:
 
 	FMargin GetPivotOverlayPadding() const;
 	
-	static FVector2D LastPivotOverlayLocation;
+	static FVector2f LastPivotOverlayLocation;
 	TSharedPtr<SWidget> PivotWidget;
 public:
 	void TryRemovePivotOverlay();

@@ -532,7 +532,7 @@ void SLevelEditor::Tick(const FGeometry& AllottedGeometry, const double InCurren
 	}
 }
 
-TSharedPtr<SLevelViewport> SLevelEditor::GetActiveViewport()
+TSharedPtr<SLevelViewport> SLevelEditor::GetActiveViewport() const
 {
 	// The first visible viewport
 	TSharedPtr<SLevelViewport> FirstVisibleViewport;
@@ -2251,7 +2251,7 @@ void SLevelEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InWidget, TSh
 	}
 }
 	
-FVector2D SLevelEditor::GetActiveViewportSize()
+FVector2f SLevelEditor::GetActiveViewportWidgetSize() const
 {
 	if (TSharedPtr<SLevelViewport> ActiveViewport = GetActiveViewport())
 	{
@@ -2265,9 +2265,9 @@ FVector2D SLevelEditor::GetActiveViewportSize()
 		const float InvDpiScale = 1.0f / ActiveViewport->GetViewportClient()->GetDPIScale();
 		const float MaxX = SceneView->UnscaledViewRect.Width() * InvDpiScale;
 		const float MaxY = SceneView->UnscaledViewRect.Height() * InvDpiScale;
-		return FVector2D(MaxX, MaxY);
+		return FVector2f(MaxX, MaxY);
 	}
-	return FVector2D(0, 0);
+	return FVector2f::ZeroVector;
 }
 
 #undef LOCTEXT_NAMESPACE

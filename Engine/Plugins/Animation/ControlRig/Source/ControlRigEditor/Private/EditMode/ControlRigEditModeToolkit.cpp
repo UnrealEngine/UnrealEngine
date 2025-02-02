@@ -245,7 +245,7 @@ void FControlRigEditModeToolkit::CreateAndShowTweenOverlay()
 
 	if (NewTweenWidgetLocation.IsZero())
 	{
-		const FVector2D ActiveViewportSize = GetToolkitHost()->GetActiveViewportSize();
+		const FVector2f ActiveViewportSize = GetToolkitHost()->GetActiveViewportWidgetSize();
 		NewTweenWidgetLocation.X = ActiveViewportSize.X / 2.0f;
 		NewTweenWidgetLocation.Y = FMath::Max(ActiveViewportSize.Y - 100.0f, 0);
 	}
@@ -345,7 +345,7 @@ void FControlRigEditModeToolkit::TryRemoveTweenOverlay()
 
 void FControlRigEditModeToolkit::UpdateTweenWidgetLocation(const FVector2D InLocation)
 {
-	const FVector2D ActiveViewportSize = GetToolkitHost()->GetActiveViewportSize();
+	const FVector2f ActiveViewportSize = GetToolkitHost()->GetActiveViewportWidgetSize();
 	FVector2D ScreenPos = InLocation;
 
 	const float EdgeFactor = 0.97f;
@@ -358,7 +358,7 @@ void FControlRigEditModeToolkit::UpdateTweenWidgetLocation(const FVector2D InLoc
 	{
 		// reset the location if it was placed out of bounds
 		ScreenPos.X = ActiveViewportSize.X / 2.0f;
-		ScreenPos.Y = FMath::Max(ActiveViewportSize.Y - 100.0f, 0);
+		ScreenPos.Y = FMath::Max(ActiveViewportSize.Y - 100.0f, 0.f);
 	}
 	InViewportTweenWidgetLocation = ScreenPos;
 	UControlRigEditModeSettings* ControlRigEditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
