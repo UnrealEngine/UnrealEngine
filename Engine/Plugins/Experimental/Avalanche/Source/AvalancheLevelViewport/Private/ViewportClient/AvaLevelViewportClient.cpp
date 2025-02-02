@@ -2,6 +2,7 @@
 
 #include "AvaLevelViewportClient.h"
 #include "AvaActorUtils.h"
+#include "AvaViewportDataSubsystem.h"
 #include "AvaViewportPostProcessManager.h"
 #include "AvaViewportUtils.h"
 #include "AvaVisibleArea.h"
@@ -64,6 +65,8 @@ void FAvaLevelViewportClient::Init()
 	ZoomController = MakeShared<FAvaCameraZoomController>(SharedThis(this), 90.f);
 	PostProcessManager = MakeShared<FAvaViewportPostProcessManager>(SharedThis(this));
 	IsolateActorsOperation = MakeShared<FAvaIsolateActorsOperation>(SharedThis(this));
+
+	LoadActiveCameraComponent();
 }
 
 bool FAvaLevelViewportClient::HasCachedViewportSize() const
@@ -330,6 +333,9 @@ ELevelViewportType FAvaLevelViewportClient::GetViewportType() const
 void FAvaLevelViewportClient::Draw(const FSceneView* InView, FPrimitiveDrawInterface* InPDI)
 {
 	FLevelEditorViewportClient::Draw(InView, InPDI);
+
+	// There is no event triggered for unpiloting a camera, so we need to check.
+	CheckActiveCameraComponent();
 
 	if (InPDI)
 	{
@@ -670,6 +676,39 @@ FSceneView* FAvaLevelViewportClient::CalcNonZoomedSceneView(FSceneViewFamily* Vi
 	return CalcSceneView(ViewFamily, StereoViewIndex);
 }
 
+void FAvaLevelViewportClient::LoadActiveCameraComponent()
+{
+	if (UWorld* ViewportWorld = GetWorld())
+	{
+		if (UAvaViewportDataSubsystem* ViewportDataSubsystem = ViewportWorld->GetSubsystem<UAvaViewportDataSubsystem>())
+		{
+			if (FAvaViewportData* ViewportData = ViewportDataSubsystem->GetData())
+			{
+				if (AActor* Actor = ViewportData->PilotedCamera.Get())
+				{
+					SetViewTarget(Actor);
+				}
+			}
+		}
+	}
+}
+
+void FAvaLevelViewportClient::CheckActiveCameraComponent()
+{
+	if (AActor* ActorViewTarget = GetViewTarget())
+	{
+		UpdateActiveCameraComponent(ActorViewTarget);
+	}
+	else if (AActor* CinematicViewTarget = GetCinematicViewTarget())
+	{
+		UpdateActiveCameraComponent(CinematicViewTarget);
+	}
+	else
+	{
+		UpdateActiveCameraComponent(nullptr);
+	}
+}
+
 UCameraComponent* FAvaLevelViewportClient::UpdateActiveCameraComponent(AActor* InViewTarget)
 {
 	if (!IsValid(InViewTarget))
@@ -718,6 +757,23 @@ void FAvaLevelViewportClient::SetActiveCameraComponent(UCameraComponent* InCamer
 	{
 		bLockedCameraView = false;
 		ActiveCameraComponentWeak.Reset();
+	}
+
+	if (UWorld* ViewportWorld = GetWorld())
+	{
+		if (UAvaViewportDataSubsystem* ViewportDataSubsystem = ViewportWorld->GetSubsystem<UAvaViewportDataSubsystem>())
+		{
+			if (FAvaViewportData* ViewportData = ViewportDataSubsystem->GetData())
+			{
+				AActor* CurrentActor = ViewportData->PilotedCamera.Get();
+
+				if (Actor != CurrentActor)
+				{
+					ViewportDataSubsystem->ModifyDataSource();
+					ViewportData->PilotedCamera = Actor;
+				}
+			}
+		}
 	}
 }
 

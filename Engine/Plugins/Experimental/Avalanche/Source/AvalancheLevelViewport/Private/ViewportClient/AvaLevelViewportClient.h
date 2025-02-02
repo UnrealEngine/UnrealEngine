@@ -137,6 +137,10 @@ protected:
 
 	void SetCinematicViewTarget(AActor* InCinematicViewTarget);
 
+	void LoadActiveCameraComponent();
+
+	void CheckActiveCameraComponent();
+
 	UCameraComponent* UpdateActiveCameraComponent(AActor* InViewTarget);
 
 	void SetActiveCameraComponent(UCameraComponent* InCameraComponent);

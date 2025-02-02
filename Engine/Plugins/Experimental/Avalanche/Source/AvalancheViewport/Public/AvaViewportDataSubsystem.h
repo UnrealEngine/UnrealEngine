@@ -8,6 +8,7 @@
 #include "AvaViewportPostProcessManager.h"
 #include "AvaViewportVirtualSizeEnums.h"
 #include "Math/IntPoint.h"
+#include "UObject/SoftObjectPtr.h"
 #include "AvaViewportDataSubsystem.generated.h"
 
 class AAvaViewportDataActor;
@@ -28,6 +29,9 @@ struct FAvaViewportData
 
 	UPROPERTY()
 	EAvaViewportVirtualSizeAspectRatioState VirtualSizeAspectRatioState = EAvaViewportVirtualSizeAspectRatioState::LockedToCamera;
+
+	UPROPERTY()
+	TSoftObjectPtr<AActor> PilotedCamera;
 };
 
 UCLASS()
