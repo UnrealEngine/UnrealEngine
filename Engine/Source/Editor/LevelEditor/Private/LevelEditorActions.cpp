@@ -1246,7 +1246,7 @@ int32 FLevelEditorActionCallbacks::GetLightingResolutionRatio()
 void FLevelEditorActionCallbacks::SetLightingResolutionRatio( int32 Value )
 {
 	FLightmapResRatioAdjustSettings& Settings = FLightmapResRatioAdjustSettings::Get();
-	const float NewValue = Value / 100.0f;
+	const float NewValue = static_cast<float>(Value) / 100.0f;
 	if ( Settings.Ratio != NewValue )
 	{
 		Settings.Ratio = NewValue;

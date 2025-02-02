@@ -652,7 +652,7 @@ FReply SSurfaceProperties::OnPanTexture(int32 PanAmount, TextureCoordChannel Cha
 	}
 
 	const float Mod = InvertPanDirection? -1.f : 1.f;
-	GUnrealEd->Exec( GetWorld(), *FString::Printf( TEXT("POLY TEXPAN U=%f V=%f"), PanU * Mod, PanV * Mod ) );
+	GUnrealEd->Exec( GetWorld(), *FString::Printf( TEXT("POLY TEXPAN U=%f V=%f"), static_cast<float>(PanU) * Mod, static_cast<float>(PanV) * Mod ) );
 
 	return FReply::Handled();
 }
@@ -661,7 +661,7 @@ FReply SSurfaceProperties::OnRotateTexture(int32 RotationAmount, RotationAction 
 {
 	const float Mod =  bUseNegativeRotation ? -1.f : 1.f;
 
-	const float RotateRadians = RotationAmount / 180.0f * PI;
+	const float RotateRadians = static_cast<float>(RotationAmount) / 180.0f * PI;
 
 	const float UU = cosf(RotateRadians);
 	const float VV = UU;

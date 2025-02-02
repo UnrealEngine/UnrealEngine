@@ -3793,7 +3793,7 @@ FOptionalSize SActorPreview::OnReadHeight() const
 	{
 		ParentHeight = ParentViewport.Pin()->GetActiveViewport()->GetSizeXY().Y;
 	}
-	return FMath::Clamp( GetDefault<ULevelEditorViewportSettings>()->CameraPreviewSize * ParentHeight * PreviewScalingFactor, MinimumHeight, MaximumHeight );
+	return FMath::Clamp( GetDefault<ULevelEditorViewportSettings>()->CameraPreviewSize * static_cast<float>(ParentHeight) * PreviewScalingFactor, MinimumHeight, MaximumHeight );
 }
 
 float SActorPreview::OnReadTextWidth() const
@@ -4852,15 +4852,15 @@ void SLevelViewport::ToggleInViewportContextMenu()
 					SceneView->WorldToPixel(SelectedActor->GetTransform().GetLocation(), ScreenPos);
 					ScreenPos *= InvDpiScale;
 					const float EdgeFactor = 0.85f;
-					const float MinX = SceneView->UnscaledViewRect.Width() * InvDpiScale * (1 - EdgeFactor);
-					const float MinY = SceneView->UnscaledViewRect.Height() * InvDpiScale * (1 - EdgeFactor);
-					const float MaxX = SceneView->UnscaledViewRect.Width() * InvDpiScale * EdgeFactor;
-					const float MaxY = (SceneView->UnscaledViewRect.Height() * InvDpiScale * EdgeFactor);
+					const float MinX = static_cast<float>(SceneView->UnscaledViewRect.Width()) * InvDpiScale * (1.f - EdgeFactor);
+					const float MinY = static_cast<float>(SceneView->UnscaledViewRect.Height()) * InvDpiScale * (1.f - EdgeFactor);
+					const float MaxX = static_cast<float>(SceneView->UnscaledViewRect.Width()) * InvDpiScale * EdgeFactor;
+					const float MaxY = (static_cast<float>(SceneView->UnscaledViewRect.Height()) * InvDpiScale * EdgeFactor);
 					const bool bOutside = ScreenPos.X < MinX || ScreenPos.X > MaxX || ScreenPos.Y < MinY || ScreenPos.Y > MaxY;
 					if (bOutside)
 					{
-						ScreenPos.X = (SceneView->UnscaledViewRect.Width() * InvDpiScale) / 2.0f;
-						ScreenPos.Y = (SceneView->UnscaledViewRect.Height() * InvDpiScale) / 2.0f;
+						ScreenPos.X = (static_cast<float>(SceneView->UnscaledViewRect.Width()) * InvDpiScale) / 2.0f;
+						ScreenPos.Y = (static_cast<float>(SceneView->UnscaledViewRect.Height()) * InvDpiScale) / 2.0f;
 					}
 					UpdateInViewportMenuLocation(ScreenPos);
 				}

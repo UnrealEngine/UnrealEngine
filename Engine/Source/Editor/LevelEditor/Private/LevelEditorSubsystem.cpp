@@ -803,8 +803,8 @@ public:
 					.Padding(1.f, 1.f, 1.f, 1.f)
 					[
 						SNew(SBox)
-						.WidthOverride(16)
-						.HeightOverride(16)
+						.WidthOverride(16.f)
+						.HeightOverride(16.f)
 						[
 							SNew(SImage)
 							.Image_Lambda([this]() { return FClassIconFinder::FindIconForActor(GetEditingLevelInstance()); })

@@ -55,7 +55,7 @@ public:
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(4, 1)
+				.Padding(4.f, 1.f)
 				[
 					SNew(SCheckBox)
 					.OnCheckStateChanged(this, &SPackageItem::OnCheckStateChanged)
@@ -94,7 +94,7 @@ public:
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(5, 0)
+				.Padding(5.f, 0.f)
 				[
 					SNew(STextBlock)
 					.Font(FAppStyle::GetFontStyle("BuildAndSubmit.SmallFont"))
@@ -174,11 +174,11 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(5)
+		.Padding(5.f)
 		[
 			SNew(SExpandableArea)
 			.AreaTitle(LOCTEXT("DescriptionSectionTitle", "Submission Description"))
-			.Padding(2)
+			.Padding(2.f)
 			.BodyContent()
 			[
 				SAssignNew(DescriptionBox, SEditableTextBox)
@@ -191,9 +191,9 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 		[
 			SNew(SExpandableArea )
 			.AreaTitle(LOCTEXT("ExtraPackagesSectionTitle", "Additional Files to Submit"))
-			.Padding(2)
+			.Padding(2.f)
 			.InitiallyCollapsed(true)
-			.MaxHeight(300)
+			.MaxHeight(300.f)
 			.OnAreaExpansionChanged(this, &SLevelEditorBuildAndSubmit::OnShowHideExtraPackagesSection)
 			.BodyContent()
 			[
@@ -206,17 +206,17 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 		]
 		+SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(5)
+		.Padding(5.f)
 		[
 			SNew( SExpandableArea )
 			.AreaTitle(LOCTEXT("BuildOptionsSectionTitle", "Build Options"))
-			.Padding(2)
+			.Padding(2.f)
 			.BodyContent()
 			[
 				SNew(SVerticalBox)
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(2)
+				.Padding(2.f)
 				[
 					SAssignNew(NoSubmitOnMapErrorBox, SCheckBox)
 					[
@@ -226,7 +226,7 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(2)
+				.Padding(2.f)
 				[
 					SAssignNew(NoSubmitOnSaveErrorBox, SCheckBox)
 					[
@@ -236,7 +236,7 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(2)
+				.Padding(2.f)
 				[
 					SAssignNew(ShowPackagesNotInSCBox, SCheckBox)
 					.OnCheckStateChanged(this, &SLevelEditorBuildAndSubmit::OnShowPackagesNotInSCBoxChanged)
@@ -247,7 +247,7 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(2)
+				.Padding(2.f)
 				[
 					SAssignNew(AddFilesToSCBox, SCheckBox)
 					.IsChecked(ECheckBoxState::Checked)
@@ -260,13 +260,13 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 		]
 		+SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(5)
+		.Padding(5.f)
 		.HAlign(HAlign_Right)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(0, 0, 10, 0)
+			.Padding(0.f, 0.f, 10.f, 0.f)
 			[
 				SNew(SButton)
 				.OnClicked(this, &SLevelEditorBuildAndSubmit::OnBuildAndCloseClicked)

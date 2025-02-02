@@ -336,7 +336,7 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 
 	SecondaryModeToolbarWidget =
 		SNew(SBorder)
-		.Padding(0)
+		.Padding(0.f)
 		.BorderImage(FAppStyle::Get().GetBrush( "NoBorder" ));
 	
 	SecondaryModeToolbarWidget->SetContent(FLevelEditorToolBar::MakeLevelEditorSecondaryModeToolbar(LevelEditorCommands.ToSharedRef(), ModeUILayers));
@@ -1003,7 +1003,7 @@ TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Arg
 			.OnExtendContextMenu(this, &SLevelEditor::OnExtendSceneOutlinerTabContextMenu)
 			[
 				SNew(SBorder)
-				.Padding( 0 )
+				.Padding( 0.f )
 				.BorderImage( FAppStyle::GetBrush("ToolPanel.GroupBorder") )
 				.AddMetaData<FTutorialMetaData>(FTutorialMetaData(TEXT("SceneOutliner"), TEXT("LevelEditorSceneOutliner")))
 				[
@@ -1023,7 +1023,7 @@ TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Arg
 			.Label( NSLOCTEXT("LevelEditor", "LayersTabTitle", "Layers") )
 			[
 				SNew(SBorder)
-				.Padding( 0 )
+				.Padding( 0.f )
 				.BorderImage( FAppStyle::GetBrush("ToolPanel.GroupBorder") )
 				.AddMetaData<FTutorialMetaData>(FTutorialMetaData(TEXT("LayerBrowser"), TEXT("LevelEditorLayerBrowser")))
 				[
@@ -1079,7 +1079,7 @@ TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Arg
 			.Label(NSLOCTEXT("LevelEditor", "DataLayersTabTitle", "Data Layers"))
 			[
 				SNew(SBorder)
-				.Padding(0)
+				.Padding(0.f)
 				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 				.AddMetaData<FTutorialMetaData>(FTutorialMetaData(TEXT("DataLayerBrowser"), TEXT("LevelEditorDataLayerBrowser")))
 				[
@@ -1640,7 +1640,7 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(.4)
+					->SetSizeCoefficient(.4f)
 					->SetHideTabWell(false)
 					->AddTab("ContentBrowserTab1", ETabState::ClosedTab)
 					->AddTab(LevelEditorTabIds::Sequencer, ETabState::ClosedTab)
@@ -2263,8 +2263,8 @@ FVector2f SLevelEditor::GetActiveViewportWidgetSize() const
 		// SceneView is deleted with the ViewFamily
 		FSceneView* SceneView = ActiveViewport->GetViewportClient()->CalcSceneView(&ViewFamily);
 		const float InvDpiScale = 1.0f / ActiveViewport->GetViewportClient()->GetDPIScale();
-		const float MaxX = SceneView->UnscaledViewRect.Width() * InvDpiScale;
-		const float MaxY = SceneView->UnscaledViewRect.Height() * InvDpiScale;
+		const float MaxX = static_cast<float>(SceneView->UnscaledViewRect.Width()) * InvDpiScale;
+		const float MaxY = static_cast<float>(SceneView->UnscaledViewRect.Height()) * InvDpiScale;
 		return FVector2f(MaxX, MaxY);
 	}
 	return FVector2f::ZeroVector;

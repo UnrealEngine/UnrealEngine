@@ -154,7 +154,7 @@ class SAssetMenuEntry : public SCompoundWidget
 			ActorTypeDisplayName.IsEmpty()
 			? SNullWidget::NullWidget
 			: SNew(SBox)
-				.Padding(FMargin(0, 8, 0, 0))
+				.Padding(FMargin(0.f, 8.f, 0.f, 0.f))
 				[
 					SNew(STextBlock)
 					.Text(ActorTypeDisplayName)
@@ -163,26 +163,26 @@ class SAssetMenuEntry : public SCompoundWidget
 				];
 
 		ChildSlot
-		.Padding( FMargin(0, 0, 8, 0) )
+		.Padding( FMargin(0.f, 0.f, 8.f, 0.f) )
 		[
 			SNew( SBorder )
-			.Padding( 0 )
+			.Padding( 0.f )
 			.BorderImage( FAppStyle::Get().GetBrush("LevelViewportContextMenu.AssetTileItem.NameAreaBackground") )
 			[
 				SNew( SHorizontalBox )
 				+SHorizontalBox::Slot()
-				.Padding( 0, 0, 0, 0 )
+				.Padding( 0.f, 0.f, 0.f, 0.f)
 				.VAlign( VAlign_Center )
 				.AutoWidth()
 				[
 					SNew( SBorder )
-					//.Padding( FMargin(4, 0, 0, 0) ) // prevent contents from overlapping the rounded corners
-					.Padding(0)
+					//.Padding( FMargin(4.f, 0.f, 0.f, 0.f) ) // prevent contents from overlapping the rounded corners
+					.Padding(0.f)
 					.BorderImage( FAppStyle::Get().GetBrush("LevelViewportContextMenu.AssetTileItem.ThumbnailAreaBackground") )
 					[
 						SNew( SBox )
-						.WidthOverride( 48 )
-						.HeightOverride( 48 )
+						.WidthOverride( FOptionalSize(48.f) )
+						.HeightOverride( FOptionalSize(48.f) )
 						[
 							SNew( SMenuThumbnail, Asset )
 							.Width(48)
@@ -193,7 +193,7 @@ class SAssetMenuEntry : public SCompoundWidget
 
 				+SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
-				.Padding(5, 0, 10, 0)
+				.Padding(5.f, 0.f, 10.f, 0.f)
 				[
 					SNew( SVerticalBox )
 					+SVerticalBox::Slot()

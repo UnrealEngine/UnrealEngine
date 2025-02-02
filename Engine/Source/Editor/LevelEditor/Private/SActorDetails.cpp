@@ -69,7 +69,7 @@ namespace UE::LevelEditor::Private
 					[
 						SAssignNew(PromoteElementButton, SButton)
 						.ButtonStyle(FAppStyle::Get(), "DetailsView.NameAreaButton")
-						.ContentPadding(0)
+						.ContentPadding(0.f)
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
 						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Element.PromoteElement")))
@@ -195,14 +195,14 @@ public:
 				.AutoWidth()
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.Padding(2)
+				.Padding(2.f)
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
 				]
 				+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
-					.Padding(2)
+					.Padding(2.f)
 					[
 						SNew(SRichTextBlock)
 						.DecoratorStyleSet(&FAppStyle::Get())
@@ -350,7 +350,7 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 				SNew( SVerticalBox )
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding( FMargin(0,0,0,1) )
+				.Padding( FMargin(0.f,0.f,0.f,1.f) )
 				[
 					SNew(SActorDetailsUneditableComponentWarning)
 					.Visibility(this, &SActorDetails::GetUCSComponentWarningVisibility)
@@ -359,7 +359,7 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding( FMargin(0,0,0,1) )
+				.Padding( FMargin(0.f,0.f,0.f,1.f) )
 				[
 					SNew(SActorDetailsUneditableComponentWarning)
 					.Visibility(this, &SActorDetails::GetInheritedBlueprintComponentWarningVisibility)
@@ -368,7 +368,7 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding( FMargin(0,0,0,1) )
+				.Padding( FMargin(0.f,0.f,0.f,1.f) )
 				[
 					SNew(SActorDetailsUneditableComponentWarning)
 					.Visibility(this, &SActorDetails::GetNativeComponentWarningVisibility)

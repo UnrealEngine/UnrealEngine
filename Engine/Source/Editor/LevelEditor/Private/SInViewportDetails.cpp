@@ -229,7 +229,7 @@ void SInViewportDetails::GenerateWidget()
 								.AutoWidth()
 								.HAlign(HAlign_Left)
 								.VAlign(VAlign_Center)
-								.Padding(0)
+								.Padding(0.f)
 								[
 									SNew(SImage)
 									.Image(ActorIcon)
