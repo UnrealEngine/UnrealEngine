@@ -244,11 +244,11 @@ bool FDataflowDynamicConnections::IsSupportedType(const FPropertyBagPropertyDesc
 	case EPropertyBagPropertyType::String:
 	case EPropertyBagPropertyType::Text:
 	case EPropertyBagPropertyType::Object:
+	case EPropertyBagPropertyType::Struct:
 		return true;
 
 		// unsupported type for now 
 	case EPropertyBagPropertyType::Enum:
-	case EPropertyBagPropertyType::Struct:
 	case EPropertyBagPropertyType::SoftObject:
 	case EPropertyBagPropertyType::Class:
 	case EPropertyBagPropertyType::SoftClass:
@@ -285,11 +285,11 @@ bool FDataflowDynamicConnections::SetConnectionTypeFromPropertyDesc(FDataflowCon
 		case EPropertyBagPropertyType::String:
 		case EPropertyBagPropertyType::Text:
 		case EPropertyBagPropertyType::Object:
+		case EPropertyBagPropertyType::Struct:
 			return Connection.SetConcreteType(ConcreteType);
 
 		// unsupported type for now 
 		case EPropertyBagPropertyType::Enum:
-		case EPropertyBagPropertyType::Struct:
 		case EPropertyBagPropertyType::SoftObject:
 		case EPropertyBagPropertyType::Class:
 		case EPropertyBagPropertyType::SoftClass:
@@ -387,6 +387,23 @@ void FDataflowSubGraphInputNode::OnPropertyChanged(UE::Dataflow::FContext& Conte
 	DynamicConnections.Refresh();
 }
 
+bool FDataflowSubGraphInputNode::SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const
+{ 
+	return (Direction == UE::Dataflow::FPin::EDirection::INPUT);
+}
+
+const FDataflowConnection* FDataflowSubGraphInputNode::OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection)
+{
+	if (SupportsDropConnectionOnNode(DroppedConnection.GetType(), DroppedConnection.GetDirection()))
+	{
+		const FPropertyBagPropertyDesc Desc(DroppedConnection.GetName(), DroppedConnection.GetProperty());
+		PropertyBag.AddProperties({ Desc });
+		DynamicConnections.Refresh();
+		return FindOutput(Desc.Name);
+	}
+	return nullptr;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowSubGraphOutputNode::FDataflowSubGraphOutputNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -415,6 +432,24 @@ void FDataflowSubGraphOutputNode::OnPropertyChanged(UE::Dataflow::FContext& Cont
 	DynamicConnections.Refresh();
 }
 
+bool FDataflowSubGraphOutputNode::SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const
+{
+	return (Direction == UE::Dataflow::FPin::EDirection::OUTPUT);
+}
+
+
+const FDataflowConnection* FDataflowSubGraphOutputNode::OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection)
+{
+	if (SupportsDropConnectionOnNode(DroppedConnection.GetType(), DroppedConnection.GetDirection()))
+	{
+		const FPropertyBagPropertyDesc Desc(DroppedConnection.GetName(), DroppedConnection.GetProperty());
+		PropertyBag.AddProperties({ Desc });
+		DynamicConnections.Refresh();
+		return FindInput(Desc.Name);
+	}
+	return nullptr;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #define NEW_METHOD 1
@@ -437,13 +472,16 @@ FDataflowCallSubGraphNode::~FDataflowCallSubGraphNode()
 
 void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
 {
-	if (SubGraph)
+	if (IsValid())
 	{
-		OnSubGraphLoadedHandle = SubGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphChanged));
-	}
+		if (SubGraph)
+		{
+			OnSubGraphLoadedHandle = SubGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateRaw(this, &FDataflowCallSubGraphNode::OnSubGraphChanged));
+		}
 
-	FDataflowSubGraphDelegates::OnSubGraphLoaded.AddRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded);
-	FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &FDataflowCallSubGraphNode::OnSomeSubGraphsChanged);
+		FDataflowSubGraphDelegates::OnSubGraphLoaded.AddRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded);
+		FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &FDataflowCallSubGraphNode::OnSomeSubGraphsChanged);
+	}
 }
 
 void FDataflowCallSubGraphNode::UnregisterHandlers(UDataflowSubGraph* SubGraph)
@@ -478,6 +516,11 @@ void FDataflowCallSubGraphNode::SetSubGraphGuid(const FGuid& InSubGraphGuid)
 		SyncInputsPropertyBagWithSubGraph();
 		SyncOutputsPropertyBagWithSubGraph();
 	}
+}
+
+bool FDataflowCallSubGraphNode::IsValid() const
+{
+	return SubGraphGuid.IsValid();
 }
 
 void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditAction& InAction)

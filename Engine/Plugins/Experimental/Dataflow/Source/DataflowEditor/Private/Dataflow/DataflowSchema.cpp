@@ -342,6 +342,84 @@ const FPinConnectionResponse UDataflowSchema::CanCreateConnection(const UEdGraph
 	return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, NoConnectionResponse[FMath::RandRange(0, NoConnectionResponse.Num()-1)]);
 }
 
+TSharedPtr<FDataflowNode> UDataflowSchema::GetDataflowNodeFromEdNode(UEdGraphNode* EdNode)
+{
+	if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+	{
+		return DataflowEdNode->GetDataflowNode();
+	}
+	return {};
+}
+
+FDataflowConnection* UDataflowSchema::GetConnectionFromPin(const UEdGraphPin* Pin)
+{
+	FDataflowConnection* DataflowConnection = nullptr;
+	if (Pin)
+	{
+		if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNodeFromEdNode(Pin->GetOwningNode()))
+		{
+			if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+			{
+				DataflowConnection = DataflowNode->FindInput(Pin->PinName);
+			}
+			else if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+			{
+				DataflowConnection = DataflowNode->FindOutput(Pin->PinName);
+			}
+		}
+	}
+	return DataflowConnection;
+}
+
+UE::Dataflow::FPin::EDirection UDataflowSchema::GetDirectionFromPinDirection(EEdGraphPinDirection InPinDirection)
+{
+	switch (InPinDirection)
+	{
+	case EEdGraphPinDirection::EGPD_Input:
+		return UE::Dataflow::FPin::EDirection::INPUT;
+	case EEdGraphPinDirection::EGPD_Output:
+		return UE::Dataflow::FPin::EDirection::OUTPUT;
+	default:
+		return UE::Dataflow::FPin::EDirection::NONE;
+	}
+}
+
+bool UDataflowSchema::SupportsDropPinOnNode(UEdGraphNode* InTargetNode, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection, FText& OutMessage) const
+{
+	if (TSharedPtr<FDataflowNode> TargetDataflowNode = GetDataflowNodeFromEdNode(InTargetNode))
+	{
+		const UE::Dataflow::FPin::EDirection SourceDirection = GetDirectionFromPinDirection(InSourcePinDirection);
+		if (TargetDataflowNode->SupportsDropConnectionOnNode(InSourcePinType.PinCategory, SourceDirection))
+		{
+			OutMessage = LOCTEXT("DataflowSchema_DropPinOnNodeSupported", "Add pin to this node");
+			return true;
+		}
+	}
+	OutMessage = LOCTEXT("DataflowSchema_NoDropPinOnNodeSupport", "This node does not support this pin type");
+	return false;
+}
+
+UEdGraphPin* UDataflowSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const FName& InSourcePinName, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection) const
+{
+	UEdGraphPin* ResultPin = nullptr;
+
+	if (TSharedPtr<FDataflowNode> TargetDataflowNode = GetDataflowNodeFromEdNode(InTargetNode))
+	{
+		if (const FDataflowConnection* SourceConnection = GetConnectionFromPin(PinBeingDropped))
+		{
+			if (const FDataflowConnection* NewConnection = TargetDataflowNode->OnDropConnectionOnNode(*SourceConnection))
+			{
+				if (UDataflowEdNode* TargetDataflowEdNode = Cast<UDataflowEdNode>(InTargetNode))
+				{
+					TargetDataflowEdNode->UpdatePinsFromDataflowNode();
+					ResultPin = TargetDataflowEdNode->FindPin(NewConnection->GetName());
+				}
+			}
+		}
+	}
+	return ResultPin;
+}
+
 FLinearColor UDataflowSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
 	return GetTypeColor(PinType.PinCategory);

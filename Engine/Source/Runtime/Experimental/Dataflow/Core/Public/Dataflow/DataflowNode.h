@@ -629,6 +629,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Called when UPROPERTY members of the dataflow node have been changed in the editor
 	DATAFLOWCORE_API virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) {}
 
+	// check if the node support dropped connections
+	DATAFLOWCORE_API virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const { return false; }
+
+	// called when a dragged pin is dropped on the node 
+	// if the node creates a connection, returns its pointer
+	DATAFLOWCORE_API virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) { return nullptr; }
+
 	DATAFLOWCORE_API virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const { return true; };
 
 	bool HasValidConnections() const { return bHasValidConnections; }

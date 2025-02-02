@@ -90,6 +90,9 @@ private:
 	virtual void PostSerialize(const FArchive& Ar) override;
 	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) override;
 
+	virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const override;
+	virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) override;
+
 	UPROPERTY()
 	FDataflowDynamicConnections DynamicConnections;
 
@@ -123,6 +126,9 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void PostSerialize(const FArchive& Ar) override;
 	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) override;
+
+	virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const override;
+	virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) override;
 
 	UPROPERTY()
 	FDataflowDynamicConnections DynamicConnections;
@@ -170,6 +176,8 @@ private:
 	
 	void SyncInputsPropertyBagWithSubGraph();
 	void SyncOutputsPropertyBagWithSubGraph();
+
+	bool IsValid() const;
 
 	UPROPERTY()
 	FGuid SubGraphGuid;
