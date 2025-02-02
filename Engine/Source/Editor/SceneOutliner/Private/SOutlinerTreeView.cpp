@@ -295,13 +295,13 @@ TSharedRef<SWidget> SSceneOutlinerTreeRow::GenerateWidgetForColumn( const FName&
 	{
 		// The first column gets the tree expansion arrow for this row
 		return SNew(SBox)
-			.MinDesiredHeight(FSceneOutlinerDefaultTreeItemMetrics::RowHeight())
+			.MinDesiredHeight(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::RowHeight()))
 			[
 				SNew( SHorizontalBox )
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(6, 0, 0, 0)
+				.Padding(6.f, 0.f, 0.f, 0.f)
 				[
 					SNew( SExpanderArrow, SharedThis(this) ).IndentAmount(12)
 				]
@@ -473,12 +473,12 @@ TSharedRef<SWidget> SSceneOutlinerPinnedTreeRow::GenerateWidgetForColumn(const F
 		{
 			// We add space for the expander arrow for the label widget to make sure the spacing/indentation is consistent with non-pinned rows
 			NewItemWidget = SNew(SBox)
-				.MinDesiredHeight(FSceneOutlinerDefaultTreeItemMetrics::RowHeight())
+				.MinDesiredHeight(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::RowHeight()))
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
-					.Padding(6, 0, 0, 0)
+					.Padding(6.f, 0.f, 0.f, 0.f)
 					[
 						SNew(SExpanderArrow, SharedThis(this)).IndentAmount(12)
 						.Visibility(EVisibility::Hidden) // Hidden SExpanderArrow to occupy the same space as non-pinned rows

@@ -36,8 +36,8 @@ struct SLevelTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 			.Padding(FSceneOutlinerDefaultTreeItemMetrics::IconPadding())
 			[
 				SNew(SBox)
-				.WidthOverride(FSceneOutlinerDefaultTreeItemMetrics::IconSize())
-				.HeightOverride(FSceneOutlinerDefaultTreeItemMetrics::IconSize())
+				.WidthOverride(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::IconSize()))
+				.HeightOverride(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::IconSize()))
 				[
 					SNew(SImage)
 					.Image(FSlateIconFinder::FindIconBrushForClass(UWorld::StaticClass()))
