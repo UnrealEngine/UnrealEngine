@@ -7,18 +7,11 @@
 #include "Blueprint/UserWidget.h"
 //#include "UMGPrivate.h"
 
-bool UUIComponent::Initialize(UWidget* Target)
+void UUIComponent::Initialize(UWidget* Target)
 {
 	ensure(Target);
 	Owner = Target;
-	const bool Result = OnInitialize();
-
-	if (!Result)
-	{
-		Owner = nullptr;
-	}
-
-	return Result;
+	OnInitialize();
 }
 
 void UUIComponent::PreConstruct(bool bIsDesignTime)
@@ -42,9 +35,9 @@ TWeakObjectPtr<UWidget> UUIComponent::GetOwner() const
 	return Owner;
 }
 
-bool UUIComponent::OnInitialize()
+void UUIComponent::OnInitialize()
 {
-	return true;
+
 }
 
 void UUIComponent::OnPreConstruct(bool bIsDesignTime)

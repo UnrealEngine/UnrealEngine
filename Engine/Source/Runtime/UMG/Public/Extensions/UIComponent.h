@@ -22,7 +22,7 @@ public:
 	/**
 	 * Called when the owner widget is initialized.
 	 */
-	UMG_API bool Initialize(UWidget* Target);
+	UMG_API void Initialize(UWidget* Target);
 
 	/**
 	 * Called when the owner widget is pre-constructed. Called in both Editor and runtime.
@@ -47,7 +47,7 @@ public:
 	UMG_API TWeakObjectPtr<UWidget> GetOwner() const;
 
 protected:
-	UMG_API virtual bool OnInitialize();
+	UMG_API virtual void OnInitialize();
 	UMG_API virtual void OnPreConstruct(bool bIsDesignTime);
 	UMG_API virtual void OnConstruct();
 	UMG_API virtual void OnDestruct();
