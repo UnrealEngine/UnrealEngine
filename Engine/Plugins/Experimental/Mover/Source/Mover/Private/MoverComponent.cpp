@@ -433,7 +433,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 
 	OnPreSimulationTick.Broadcast(MoverTimeStep, SimInput.InputCmd);
 
-	if (!ModeFSM->IsValidLowLevel())
+	if (!ModeFSM)
 	{
 		SimOutput.SyncState = SimInput.SyncState;
 		SimOutput.AuxState = SimInput.AuxState;
