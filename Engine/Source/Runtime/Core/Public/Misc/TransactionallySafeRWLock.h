@@ -75,23 +75,23 @@ struct FTransactionallySafeRWLockDefinition
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
 			UE_AUTORTFM_OPEN
+			{
+				// The transactional system which can increment TransactionalLockCount
+				// is always single-threaded, thus this is safe to check without atomicity.
+				if (0 == State->TransactionalLockCount)
 				{
-					// The transactional system which can increment TransactionalLockCount
-					// is always single-threaded, thus this is safe to check without atomicity.
-					if (0 == State->TransactionalLockCount)
-					{
-						State->Lock.WriteLock();
-					}
+					State->Lock.WriteLock();
+				}
 
-					State->TransactionalLockCount += 1;
-				};
+				State->TransactionalLockCount += 1;
+			};
 
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-abort is hit.
-			AutoRTFM::OnAbort([State = this->State]
-				{
-					State->WriteUnlock();
-				});
+			UE_AUTORTFM_ONABORT(State = this->State)
+			{
+				State->WriteUnlock();
+			};
 		}
 		else
 		{
@@ -106,10 +106,10 @@ struct FTransactionallySafeRWLockDefinition
 		{
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-commit is hit.
-			AutoRTFM::OnCommit([State = this->State]
-				{
-					State->WriteUnlock();
-				});
+			UE_AUTORTFM_ONCOMMIT(State = this->State)
+			{
+				State->WriteUnlock();
+			};
 		}
 		else
 		{
@@ -125,33 +125,33 @@ struct FTransactionallySafeRWLockDefinition
 			bool Ret = false;
 
 			UE_AUTORTFM_OPEN
+			{
+				// The transactional system which can increment TransactionalLockCount
+				// is always single-threaded, thus this is safe to check without atomicity.
+				// For TryWriteLock we should only lock when we have a 0 count as no one owns this lock
+				if (0 == State->TransactionalLockCount)
 				{
-					// The transactional system which can increment TransactionalLockCount
-					// is always single-threaded, thus this is safe to check without atomicity.
-					// For TryWriteLock we should only lock when we have a 0 count as no one owns this lock
-					if (0 == State->TransactionalLockCount)
-					{
-						Ret = State->Lock.TryWriteLock();
-					}
+					Ret = State->Lock.TryWriteLock();
+				}
 
-					if (Ret)
-					{
-						State->TransactionalLockCount += 1;
-					}
-				};
+				if (Ret)
+				{
+					State->TransactionalLockCount += 1;
+				}
+			};
 
 			// Only setup the OnAbort if we *did* grab a lock, otherwise we will not want to do anything with the count or lock
 			if (Ret)
 			{
 				// We explicitly copy the state here for the case that `this` was stack
 				// allocated and has already died before the on-abort is hit.
-				AutoRTFM::OnAbort([State = this->State]
-					{
-						State->WriteUnlock();
-					});
+				UE_AUTORTFM_ONABORT(State = this->State)
+				{
+					State->WriteUnlock();
+				};
 			}
 
-			return State->TransactionalLockCount != 0;
+			return Ret;
 		}
 
 		return State->Lock.TryWriteLock();

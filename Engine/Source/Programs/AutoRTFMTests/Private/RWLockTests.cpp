@@ -407,18 +407,6 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 		RWLock.WriteUnlock();
 	}
 
-	// Test case does not pass; RWLock trashes its internal state: #jira SOL-7658
-	SECTION("TryWrite, Commit(TryWrite, Unlock)") 
-	{
-//		FTransactionallySafeRWLock RWLock;
-//		REQUIRE(RWLock.TryWriteLock());
-//		AutoRTFM::Testing::Commit([&]
-//		{
-//			REQUIRE(!RWLock.TryWriteLock());
-//			RWLock.WriteUnlock();
-//		}); 
-	}
-
 	SECTION("TryWrite, Abort(TryWrite), Unlock")
 	{
 		FTransactionallySafeRWLock RWLock;
@@ -431,7 +419,34 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 		RWLock.WriteUnlock();
 	}
 
-	// Test case does not pass; RWLock trashes its internal state: #jira SOL-7658
+	// Test case does not pass. RWLock cannot be locked in the open and unlocked in the closed: #jira SOL-7661
+	SECTION("TryWrite, Commit(TryWrite, Unlock)")
+	{
+//		FTransactionallySafeRWLock RWLock;
+//		REQUIRE(RWLock.TryWriteLock());
+//		AutoRTFM::Testing::Commit([&]
+//		{
+//			REQUIRE(!RWLock.TryWriteLock());
+//			RWLock.WriteUnlock();
+//		}); 
+	}
+
+	// Test case does not pass. RWLock cannot be locked in the open and unlocked in the closed: #jira SOL-7661
+	SECTION("TryWrite, Abort(TryWrite, Unlock)")
+	{
+//		FTransactionallySafeRWLock RWLock;
+//		REQUIRE(RWLock.TryWriteLock());
+//		AutoRTFM::Testing::Abort([&]
+//		{
+//			REQUIRE(!RWLock.TryWriteLock());
+//			RWLock.WriteUnlock();
+//			AutoRTFM::AbortTransaction();
+//		}); 
+//		RWLock.WriteUnlock();
+	}
+
+
+	// Test case does not pass. RWLock cannot be locked in the closed and unlocked in the open: #jira SOL-7661
 	SECTION("Commit(TryWrite, TryWrite), Unlock")
 	{
 //		FTransactionallySafeRWLock RWLock;
@@ -443,15 +458,37 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 //		RWLock.WriteUnlock();
 	}
 
-	// Test case does not pass; RWLock trashes its internal state: #jira SOL-7658
+	SECTION("Abort(TryWrite, TryWrite)")
+	{
+		FTransactionallySafeRWLock RWLock;
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(RWLock.TryWriteLock());
+			REQUIRE(!RWLock.TryWriteLock());
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
 	SECTION("Commit(TryWrite, TryWrite, Unlock)")
 	{
-//		AutoRTFM::Testing::Commit([&]
-//		{
-//			FTransactionallySafeRWLock RWLock;
-//			REQUIRE(RWLock.TryWriteLock());
-//			REQUIRE(!RWLock.TryWriteLock());
-//			RWLock.WriteUnlock();
-//		});
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+			REQUIRE(RWLock.TryWriteLock());
+			REQUIRE(!RWLock.TryWriteLock());
+			RWLock.WriteUnlock();
+		});
+	}
+
+	SECTION("Abort(TryWrite, TryWrite, Unlock)")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+			REQUIRE(RWLock.TryWriteLock());
+			REQUIRE(!RWLock.TryWriteLock());
+			RWLock.WriteUnlock();
+			AutoRTFM::AbortTransaction();
+		});
 	}
 }
