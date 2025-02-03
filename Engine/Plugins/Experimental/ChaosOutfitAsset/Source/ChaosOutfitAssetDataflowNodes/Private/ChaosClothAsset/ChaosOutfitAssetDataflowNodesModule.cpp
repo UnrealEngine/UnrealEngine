@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/ClothAssetToOutfitCollectionNode.h"
+#include "ChaosClothAsset/ClothAssetAnyType.h"
 #include "ChaosClothAsset/GetClothAssetNode.h"
+#include "ChaosClothAsset/GetOutfitAssetNode.h"
+#include "ChaosClothAsset/MakeOutfitNode.h"
+#include "ChaosClothAsset/MergeOutfitsNode.h"
 #include "ChaosClothAsset/OutfitAssetTerminalNode.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
+#include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Modules/ModuleInterface.h"
@@ -20,12 +25,26 @@ namespace UE::Chaos::ClothAsset
 		static void RegisterDataflowNodes()
 		{
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Outfit", OutfitAssetNodeHeaderColor, OutfitAssetNodeBodyColor);
-			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetToOutfitCollectionNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosGetClothAssetNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosGetOutfitAssetNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMakeOutfitNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMergeOutfitsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetTerminalNode);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// Move any deprecated node registrations under here
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+		static void RegisterAnyTypes()
+		{
+			constexpr float DefaultWireThickness = 1.5f;
+			// Register Anytype for UChaosClothAssetBase (UChaosClothAsset and UChaosOutfitAsset)
+			UE_DATAFLOW_REGISTER_ANYTYPE(FChaosClothAssetAnyType);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FChaosClothAssetAnyType", OutfitAssetNodeHeaderColor, DefaultWireThickness);
+			UE_DATAFLOW_REGISTER_ANYTYPE(FChaosClothAssetArrayAnyType);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FChaosClothAssetArrayAnyType", OutfitAssetNodeHeaderColor, DefaultWireThickness);
+			UE_DATAFLOW_REGISTER_ANYTYPE(FChaosClothAssetOrArrayAnyType);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FChaosClothAssetOrArrayAnyType", OutfitAssetNodeHeaderColor, DefaultWireThickness);
 		}
 	}  // namespace Private
 
@@ -34,6 +53,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	public:
 		virtual void StartupModule() override
 		{
+			Private::RegisterAnyTypes();
 			Private::RegisterDataflowNodes();
 		}
 

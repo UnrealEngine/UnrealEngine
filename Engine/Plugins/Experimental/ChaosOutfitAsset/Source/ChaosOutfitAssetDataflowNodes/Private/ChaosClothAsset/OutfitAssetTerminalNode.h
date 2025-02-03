@@ -3,8 +3,9 @@
 #pragma once 
 
 #include "Dataflow/DataflowTerminalNode.h"
-#include "GeometryCollection/ManagedArrayCollection.h"
 #include "OutfitAssetTerminalNode.generated.h"
+
+class UChaosOutfit;
 
 /**
  * Outfit terminal node to generate an outfit asset from several cloth assets.
@@ -26,6 +27,6 @@ private:
 
 	/** Input outfit collection. */
 	UPROPERTY(Meta = (DataflowInput))
-	FManagedArrayCollection Collection;
+	TObjectPtr<const UChaosOutfit> Outfit;
 };
 

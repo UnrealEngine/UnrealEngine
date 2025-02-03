@@ -11,18 +11,17 @@
 FChaosOutfitAssetTerminalNode::FChaosOutfitAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowTerminalNode(InParam, InGuid)
 {
-	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Outfit);
 }
 
 void FChaosOutfitAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	if (UChaosOutfitAsset* const OutfitAsset = Cast<UChaosOutfitAsset>(Asset.Get()))
 	{
-		const FManagedArrayCollection& OutfitCollection = GetValue(Context, &Collection);
-		// TODO: Process the Outfit Collection 
+		const TObjectPtr<const UChaosOutfit>& InOutfit = GetValue(Context, &Outfit);
 
-		// Rebuild the asset static data
-		OutfitAsset->Build();
+		// Build the asset
+		OutfitAsset->Build(InOutfit);
 
 		// Asset must be resaved
 		OutfitAsset->MarkPackageDirty();
