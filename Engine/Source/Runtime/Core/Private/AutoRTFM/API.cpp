@@ -3,7 +3,6 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/Context.h"
 #include "CoreGlobals.h"
-#include "ExternAPI.h"
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/Platform.h"
@@ -37,6 +36,12 @@ namespace
 	bool GMemoryValidationStatisticsEnabled = true;
 
 	bool GAutoRTFMEnsureOnInternalAbort = true;
+
+	// A linked-list of open->closed function tables populated by
+	// autortfm_register_open_to_closed_functions(). This is consumed by
+	// ProcessAllPendingOpenToClosedRegistrations() when autortfm_initialize()
+	// is called.
+	autortfm_open_to_closed_table* GPendingOpenToClosedRegistrations = nullptr;
 
 	void OnIsAutoRTFMEnabledChanged()
 	{
@@ -580,12 +585,18 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open()
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local_initializer()
 {
-	FContext::Get()->EnteringStaticLocalInitializer();
+	if (FContext* Context = FContext::Get())
+	{
+		Context->EnteringStaticLocalInitializer();
+	}
 }
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_local_initializer()
 {
-	FContext::Get()->LeavingStaticLocalInitializer();
+	if (FContext* Context = FContext::Get())
+	{
+		Context->LeavingStaticLocalInitializer();
+	}
 }
 
 AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level MemoryValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
@@ -723,27 +734,44 @@ AUTORTFM_CORE_API void RTFM_autortfm_did_free(void* Ptr)
 	AutoRTFM::InternalUnreachable();
 }
 
+AUTORTFM_CORE_API bool IsAutoRTFMInitialized()
+{
+	return FContext::Get() != nullptr;
+}
+
+// Consume the GPendingOpenToClosedRegistrations linked list to register the
+// open -> closed functions. This is done via a linked-list to avoid heap
+// allocations before AutoRTFM is initialized.
+AUTORTFM_CORE_API void ProcessAllPendingOpenToClosedRegistrations()
+{
+	ASSERT(IsAutoRTFMInitialized());
+
+	while (autortfm_open_to_closed_table* Table = GPendingOpenToClosedRegistrations)
+	{
+		for (const autortfm_open_to_closed_mapping* Mapping = Table->Mappings; Mapping->Open; Mapping++)
+		{
+			UE_LOG(LogAutoRTFM, Verbose, TEXT("Registering open %p -> %p"), Mapping->Open, Mapping->Closed);
+			FunctionMapAdd(Mapping->Open, Mapping->Closed);
+		}
+		GPendingOpenToClosedRegistrations = Table->Next;
+	}
+}
+
 }  // anonymous namespace
 
 // The AutoRTFM public API.
 
 extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI)
 {
-	if (ExternAPI)
-	{
-		AutoRTFM::Allocate = ExternAPI->Allocate
-			? ExternAPI->Allocate
-			: &AutoRTFM::ExternAPIDefaults::Allocate;
-		AutoRTFM::AllocateZeroed = ExternAPI->AllocateZeroed
-			? ExternAPI->AllocateZeroed
-			: &AutoRTFM::ExternAPIDefaults::AllocateZeroed;
-		AutoRTFM::Reallocate = ExternAPI->Reallocate
-			? ExternAPI->Reallocate
-			: &AutoRTFM::ExternAPIDefaults::Reallocate;
-		AutoRTFM::Free = ExternAPI->Free
-			? ExternAPI->Free
-			: &AutoRTFM::ExternAPIDefaults::Free;
-	}
+	ensureMsgf(!FContext::Get(), TEXT("AutoRTFM initialized twice"));
+	ASSERT(ExternAPI);
+	ASSERT(ExternAPI->Allocate);
+	ASSERT(ExternAPI->AllocateZeroed);
+	ASSERT(ExternAPI->Reallocate);
+	ASSERT(ExternAPI->Free);
+	GExternAPI = *ExternAPI;
+	FContext::Create();
+	ProcessAllPendingOpenToClosedRegistrations();
 }
 
 // Each function will be forked by the compiler into an open and closed variant.
@@ -757,7 +785,8 @@ extern "C" bool autortfm_is_transactional()
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		return FContext::Get()->IsTransactional();
+		FContext* Context = FContext::Get();
+		return Context && Context->IsTransactional();
 	}
 
 	return false;
@@ -767,7 +796,8 @@ extern "C" bool autortfm_is_committing_or_aborting()
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		return FContext::Get()->IsCommittingOrAborting();
+		FContext* Context = FContext::Get();
+		return Context && Context->IsCommittingOrAborting();
 	}
 
 	return false;
@@ -992,10 +1022,15 @@ extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_
 	}
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_function(void* OriginalFunction, void* NewFunction)
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table)
 {
-	UE_LOG(LogAutoRTFM, Verbose, TEXT("Registering open %p->%p"), OriginalFunction, NewFunction);
-    FunctionMapAdd(OriginalFunction, NewFunction);
+	Table->Next = GPendingOpenToClosedRegistrations;
+	GPendingOpenToClosedRegistrations = Table;
+
+	if (IsAutoRTFMInitialized())
+	{
+		ProcessAllPendingOpenToClosedRegistrations();
+	}
 }
 
 extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
@@ -1161,16 +1196,14 @@ extern "C" void autortfm_did_free(void* Ptr)
 			return;
 		}
 
-		if (FContext::Get()->IsTransactional())
+		if (FContext* Context = FContext::Get(); Context && Context->IsTransactional())
 		{
-			FContext* const Context = FContext::Get();
-
-		    // We only care about frees that are occuring when the transaction
-		    // is in an on-going state (it's not committing or aborting).
-		    if (EContextStatus::OnTrack == Context->GetStatus())
-		    {
-		    	Context->DidFree(Ptr);
-		    }
+			// We only care about frees that are occurring when the transaction
+			// is in an on-going state (it's not committing or aborting).
+			if (EContextStatus::OnTrack == Context->GetStatus())
+			{
+				Context->DidFree(Ptr);
+			}
 		}
 	}
 }

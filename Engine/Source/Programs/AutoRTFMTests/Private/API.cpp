@@ -111,11 +111,21 @@ TEST_CASE("API.autortfm_open")
     REQUIRE(84 == Answer);
 }
 
-TEST_CASE("API.autortfm_register_open_function")
+TEST_CASE("API.autortfm_register_open_to_closed_functions")
 {
-    autortfm_register_open_function(
-        reinterpret_cast<void*>(NoAutoRTFM::DoSomethingC),
-        reinterpret_cast<void*>(NoAutoRTFM::DoSomethingInTransactionC));
+    static autortfm_open_to_closed_mapping Mappings[] = 
+    {
+        {
+            reinterpret_cast<void*>(NoAutoRTFM::DoSomethingC),
+            reinterpret_cast<void*>(NoAutoRTFM::DoSomethingInTransactionC),
+        },
+        { nullptr, nullptr },
+    };
+    
+    static autortfm_open_to_closed_table Table;
+    Table.Mappings = Mappings;
+
+    autortfm_register_open_to_closed_functions(&Table);
 
     int I = -42;
 
@@ -645,22 +655,6 @@ TEST_CASE("API.Close")
     REQUIRE(false == InClosedNest);
     REQUIRE(true == InOpenNest);
     REQUIRE(false == InClosedNestInOpenNest);
-}
-
-TEST_CASE("API.RegisterOpenFunction")
-{
-    AutoRTFM::ForTheRuntime::RegisterOpenFunction(
-        NoAutoRTFM::DoSomethingCpp,
-        NoAutoRTFM::DoSomethingInTransactionCpp);
-
-    int I = -42;
-
-    AutoRTFM::Commit([&]
-    {
-        I = NoAutoRTFM::DoSomethingCpp(I);
-    });
-
-    REQUIRE(0 == I);
 }
 
 TEST_CASE("API.OnCommit")

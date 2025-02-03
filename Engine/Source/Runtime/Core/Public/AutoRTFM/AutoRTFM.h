@@ -157,8 +157,8 @@ typedef struct
 #if UE_AUTORTFM_ENABLED
 // Initialize the AutoRTFM library.
 // Parameters:
-//   ExternAPI - if not null, then AutoRTFM will use the provided function
-//               pointers for heap allocations, etc.
+//   ExternAPI - Function pointers used by AutoRTFM for heap allocations, etc.
+//               Must be non-null.
 UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI);
 #else
 static UE_AUTORTFM_FORCEINLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI)
@@ -316,13 +316,31 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_record_open_write_no_memory_validat
 }
 #endif
 
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_register_open_function(void* original_function, void* new_function);
-#else
-static UE_AUTORTFM_FORCEINLINE void autortfm_register_open_function(void* original_function, void* new_function)
+// autortfm_open_to_closed_mapping maps an open function to its closed variant.
+struct autortfm_open_to_closed_mapping
 {
-	UE_AUTORTFM_UNUSED(original_function);
-	UE_AUTORTFM_UNUSED(new_function);
+	void* Open;
+	void* Closed;
+};
+
+// autortfm_open_to_closed_table holds a pointer to a null-terminated list of
+// autortfm_open_to_closed_mapping, and an intrusive linked-list pointer to the
+// next registered autortfm_open_to_closed_table.
+struct autortfm_open_to_closed_table
+{
+	// Null-terminated open function to closed function mapping table.
+	const autortfm_open_to_closed_mapping* Mappings;
+	// An intrusive linked-list pointer to the next autortfm_open_to_closed_table.
+	// Used by autortfm_register_open_to_closed_functions().
+	autortfm_open_to_closed_table* Next;
+};
+
+#if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table);
+#else
+static UE_AUTORTFM_FORCEINLINE void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table)
+{
+	UE_AUTORTFM_UNUSED(Table);
 }
 #endif
 
@@ -1257,30 +1275,48 @@ namespace ForTheRuntime
 		return static_cast<ETransactionResult>(autortfm_cascading_rollback_transaction());
 	}
 
-	// Register a transactional version of a function that wasn't compiled by the
-	// AutoRTFM compiler. Normally, code is transactionalized by the compiler by
-	// emitting a clone that has transactional operation, with some magic to
-	// redirect all function calls within a transaction to the transactional clone.
-	// This allows you to hook in your own transactionalized implementations of
-	// functions that the compiler did not see.
-	//
-	// Use with great caution!
-	//
-	// This results in calls to ClosedVariant to happen in open mode. We will call
-	// ClosedVariant's non-transactional version within the transaction. This happens
-	// with the additional caveat that the function signatures must match.
-	template<typename FN_TYPE>
-	static UE_AUTORTFM_FORCEINLINE void RegisterOpenFunction(FN_TYPE* OPEN, FN_TYPE* CLOSED)
+	// A template helper that holds the mapping from the open function pointer
+	// OpenFn to the closed function pointer ClosedFn, both of the function type
+	// FnType.
+	template<typename FnType, FnType* OpenFn, FnType* ClosedFn>
+	class TOpenToClosedMapping
 	{
-		autortfm_register_open_function(reinterpret_cast<void*>(OPEN), reinterpret_cast<void*>(CLOSED));
-	}
+	public:
+		// Returns true if the open function pointer is not null.
+		inline constexpr bool IsValid() const { return OpenFn != nullptr; }
 
-	template<typename FN_TYPE, FN_TYPE* OPEN, FN_TYPE* CLOSED>
-	struct FRegisterOpenFunction
-	{
-		FRegisterOpenFunction()
+		// Returns the mapping as a autortfm_open_to_closed_mapping structure.
+		inline constexpr autortfm_open_to_closed_mapping Get() const
 		{
-			RegisterOpenFunction<FN_TYPE>(OPEN, CLOSED);
+			return {reinterpret_cast<void*>(OpenFn), reinterpret_cast<void*>(ClosedFn)};
+		}
+	};
+
+	// A helper that on construction, registers all the open to closed function
+	// mappings expressed as the variadic TOpenToClosedMapping template
+	// arguments.
+	// Used by UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
+	template <typename ... OpenToClosedMappings>
+	class TAutoRegisterOpenToClosedFunctions
+	{
+	public:
+		TAutoRegisterOpenToClosedFunctions()
+		{
+			static autortfm_open_to_closed_mapping Mappings[sizeof...(OpenToClosedMappings) + 1]{};
+			// Some functions may dynamically resolve to nullptr, which we want to filter out
+			// as this will be treated as a null-terminator.
+			size_t Count = 0;
+			auto AddMappingIfValid = [&](const auto& Mapping)
+			{
+				if (Mapping.IsValid())
+				{
+					Mappings[Count++] = Mapping.Get();
+				}
+			};
+			(AddMappingIfValid(OpenToClosedMappings{}), ...);
+			Mappings[Count++] = {nullptr, nullptr};
+			static autortfm_open_to_closed_table Table{Mappings, nullptr};
+			autortfm_register_open_to_closed_functions(&Table);
 		}
 	};
 
@@ -1390,35 +1426,30 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
 
 #if UE_AUTORTFM
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, NewFunction) \
-	static const AutoRTFM::ForTheRuntime::FRegisterOpenFunction<Signature, OriginalFunction, NewFunction> UE_AUTORTFM_CONCAT(AutoRTFMFunctionRegistration, __COUNTER__)
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(Signature, OriginalFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, RTFM_ ## OriginalFunction)
-#define UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(Signature, OriginalFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, OriginalFunction)
+#define UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(...) \
+	static const ::AutoRTFM::ForTheRuntime::TAutoRegisterOpenToClosedFunctions<__VA_ARGS__> UE_AUTORTFM_CONCAT(AutoRTFMFunctionRegistration, __COUNTER__)
 #else
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, NewFunction)
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(Signature, OriginalFunction)
-#define UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(Signature, OriginalFunction)
+#define UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(...)
 #endif
 
-// Register that a specific OpenFunction maps to a closed variant when called in closed code.
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(OpenFunction, ClosedVariant) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(decltype(OpenFunction), OpenFunction, ClosedVariant)
+// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
+// Maps the open function Open to the closed function Closed
+#define UE_AUTORTFM_MAP_OPEN_TO_CLOSED(Open, Closed) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<decltype(Open), Open, Closed>
 
-// Similar to UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT, but takes an
-// additional Signature parameter used to distinguish the overload that is to
-// be registered.
+// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
+// Similar to AUTORTFM_MAP_OPEN_TO_CLOSED(), but takes an additional Signature 
+// parameter used to distinguish the overload that is to be registered.
 // Signature is in the form: ReturnType(ArgType1, ArgType2, ...)
-#define UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(Signature, OpenFunction, ClosedVariant) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OpenFunction, ClosedVariant)
+#define UE_AUTORTFM_MAP_OPEN_TO_CLOSED_OVERLOADED(Signature, Open, Closed) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<Signature, Open, Closed>
 
-// Tells the runtime that OpenFunction maps to an explicit closed variant with the "RTFM_" prefix.
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION(OpenFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(decltype(OpenFunction), OpenFunction)
+// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
+// Maps the open function Open to itself as the closed function
+#define UE_AUTORTFM_MAP_OPEN_TO_SELF(Open) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<decltype(Open), Open, Open>
 
-// Tells the runtime that OpenFunction maps to itself in closed code (EG. it has no transactional semantics).
-#define UE_AUTORTFM_REGISTER_SELF_FUNCTION(OpenFunction) UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(decltype(OpenFunction), OpenFunction)
-
-// Similar to UE_AUTORTFM_REGISTER_SELF_FUNCTION, but takes an additional
-// Signature parameter used to distinguish the overload that is to be
-// registered.
+// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
+// Similar to AUTORTFM_MAP_OPEN_TO_SELF(), but takes an additional Signature 
+// parameter used to distinguish the overload that is to be registered.
 // Signature is in the form: ReturnType(ArgType1, ArgType2, ...)
-#define UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(Signature, OpenFunction) UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(Signature, OpenFunction)
+#define UE_AUTORTFM_MAP_OPEN_TO_SELF_OVERLOADED(Signature, Open) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<Signature, Open, Open>
 
 #endif // __cplusplus

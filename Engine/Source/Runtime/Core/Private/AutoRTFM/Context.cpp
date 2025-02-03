@@ -6,6 +6,7 @@
 #include "AutoRTFM/AutoRTFMMetrics.h"
 #include "CallNestInlines.h"
 #include "ContextInlines.h"
+#include "ExternAPI.h"
 #include "FunctionMap.h"
 #include "GlobalData.h"
 #include "Misc/AssertionMacros.h"
@@ -31,6 +32,16 @@ AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
 namespace AutoRTFM
 {
 
+FContext* FContext::Instance = nullptr;
+
+FContext* FContext::Create()
+{
+	ensure(Instance == nullptr);
+	void* Memory = AutoRTFM::Allocate(sizeof(FContext), alignof(FContext));
+	Instance = new (Memory) FContext();
+	return Instance;
+}
+
 void ResetAutoRTFMMetrics()
 {
 	GAutoRTFMMetrics = FAutoRTFMMetrics{};
@@ -41,12 +52,6 @@ FAutoRTFMMetrics GetAutoRTFMMetrics()
 {
 	return GAutoRTFMMetrics;
 }
-
-void FContext::InitializeGlobalData()
-{
-}
-
-FContext FContext::ContextSingleton;
 
 bool FContext::IsTransactional() const
 {

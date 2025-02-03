@@ -2,27 +2,32 @@
 
 #pragma once
 
-#include <cstddef>
+#include "AutoRTFM/AutoRTFM.h"
 
 namespace AutoRTFM
 {
 
-namespace ExternAPIDefaults
+extern autortfm_extern_api GExternAPI;
+
+inline void* Allocate(size_t Size, size_t Alignment)
 {
-void* Allocate(size_t Size, size_t Alignment);
-void* Reallocate(void* Pointer, size_t Size, size_t Alignment);
-void* AllocateZeroed(size_t Size, size_t Alignment);
-void Free(void* Pointer);
-};
+	return GExternAPI.Allocate(Size, Alignment);
+}
 
-using FAllocateFn = decltype(ExternAPIDefaults::Allocate)*;
-using FReallocateFn = decltype(ExternAPIDefaults::Reallocate)*;
-using FFreeFn = decltype(ExternAPIDefaults::Free)*;
+inline void* Reallocate(void* Pointer, size_t Size, size_t Alignment)
+{
+	return GExternAPI.Reallocate(Pointer, Size, Alignment);
+}
 
-extern FAllocateFn Allocate;
-extern FReallocateFn Reallocate;
-extern FAllocateFn AllocateZeroed;
-extern FFreeFn Free;
+inline void* AllocateZeroed(size_t Size, size_t Alignment)
+{
+	return GExternAPI.AllocateZeroed(Size, Alignment);
+}
+
+inline void Free(void* Pointer)
+{
+	return GExternAPI.Free(Pointer);
+}
 
 } // namespace AutoRTFM
 

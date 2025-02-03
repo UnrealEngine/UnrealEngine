@@ -2,6 +2,7 @@
 
 #include "LaunchEngineLoop.h"
 
+#include "AutoRTFM/AutoRTFMUE.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -3032,6 +3033,11 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		FPlatformApplicationMisc::Init();
 #endif
 		FPlatformMemory::Init();
+	}
+
+	{
+		SCOPED_BOOT_TIMING("AutoRTFM");
+		AutoRTFM::InitializeForUE();
 	}
 
 #if WITH_ENGINE

@@ -75,6 +75,9 @@ int RunTests(int ArgC, const char* ArgV[])
 		}
 	}
 
+	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
+	GEngineLoop.PreInit(CommandLine); // Note: Initializes AutoRTFM
+
 	if (bRetryNestedToo)
 	{
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNestedToo);
@@ -89,11 +92,6 @@ int RunTests(int ArgC, const char* ArgV[])
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested);
 	}
 
-	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
-	GEngineLoop.PreInit(CommandLine);
-
-	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
-
 	// Enable AutoRTFM.
 	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
 
@@ -106,6 +104,8 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	// Don't print memory validation stats.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(false);
+
+	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
 	int Result = Session.run();
 

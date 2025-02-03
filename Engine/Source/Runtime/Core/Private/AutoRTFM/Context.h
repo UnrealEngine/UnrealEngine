@@ -10,7 +10,6 @@
 #include "OpenHashThrottler.h"
 #include "TaskArray.h"
 #include "Transaction.h"
-#include "Pool.h"
 
 namespace AutoRTFM
 {
@@ -24,8 +23,9 @@ class FContext final
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
 
 public:
-    static FContext* Get();
-    
+	static FContext* Create();
+	static FContext* Get();
+
     // This is public API
     ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
     
@@ -99,8 +99,6 @@ public:
 
     void DumpState() const;
 
-    static void InitializeGlobalData();
-
 	inline void EnteringStaticLocalInitializer()
 	{
 		if (LIKELY(GetStatus() == EContextStatus::Idle))
@@ -144,7 +142,7 @@ public:
 	inline FTransactionPool& GetTransactionPool() { return TransactionPool; }
 
 private:
-	static FContext ContextSingleton;
+	static FContext* Instance;
 
 	FContext() { Reset(); }
     FContext(const FContext&) = delete;
@@ -163,7 +161,7 @@ private:
     
     // All of this other stuff ought to be private?
     void Reset();
-    
+
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
 	uint64 NumDeferredTransactions{0};

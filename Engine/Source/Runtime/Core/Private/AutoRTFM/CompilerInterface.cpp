@@ -105,15 +105,16 @@ extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_masked_write(vo
 }
 
 // Mark autortfm_lookup_function() with UE_AUTORTFM_NOAUTORTFM and use
-// UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT to map the closed function to the
-// open. We do this to prevent calls to autortfm_lookup_function() being wrapped
+// UE_AUTORTFM_MAP_OPEN_TO_SELF to map the closed function to the open.
+// We do this to prevent calls to autortfm_lookup_function() being wrapped
 // with calls to autortfm_pre_open() and autortfm_post_open(), which is
 // expensive for hot code like this.
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(autortfm_lookup_function, autortfm_lookup_function);
+UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(autortfm_lookup_function)
+);
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void* autortfm_lookup_function(void* OriginalFunction, const char* Where)
 {
-	FContext* Context = FContext::Get();
-    return FunctionMapLookup(OriginalFunction, Where);
+	return FunctionMapLookup(OriginalFunction, Where);
 }
 
 extern "C" UE_AUTORTFM_API void autortfm_memcpy(void* Dst, const void* Src, size_t Size)

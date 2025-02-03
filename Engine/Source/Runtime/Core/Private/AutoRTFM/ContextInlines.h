@@ -10,7 +10,7 @@ namespace AutoRTFM
 
 UE_AUTORTFM_FORCEINLINE FContext* FContext::Get()
 {
-	return &FContext::ContextSingleton;
+	return FContext::Instance;
 }
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::RecordWrite(void* LogicalAddress, size_t Size)

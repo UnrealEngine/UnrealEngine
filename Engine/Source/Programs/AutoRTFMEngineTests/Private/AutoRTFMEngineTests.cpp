@@ -198,7 +198,6 @@ static void PreInit()
 {
 	PreventLoadingOfEditorOnlyData();
 
-	// Register the Unreal Engine memory allocator.
 	AutoRTFM::InitializeForUE();
 
 	// We enable the AutoRTFM runtime as the tests depend on it.
