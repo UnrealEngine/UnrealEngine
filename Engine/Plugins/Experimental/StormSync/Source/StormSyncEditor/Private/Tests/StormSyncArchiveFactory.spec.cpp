@@ -2,6 +2,7 @@
 
 #include "Factories/StormSyncArchiveFactory.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 
 BEGIN_DEFINE_SPEC(FStormSyncArchiveFactorySpec, "StormSync.StormSyncEditor.StormSyncArchiveFactory", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
@@ -67,8 +68,10 @@ void FStormSyncArchiveFactorySpec::Define()
 			AddExpectedError(TEXT("Failed to read file 'invalid file' error"), EAutomationExpectedErrorFlags::Contains, 1);
 			AddExpectedError(TEXT("Failed to load file 'invalid file' to array"), EAutomationExpectedErrorFlags::Contains, 1);
 
+			UPackage* const Package = GetTransientPackage();
+
 			bool bCanceled = false;
-			const UObject* Result = Factory->FactoryCreateFile(UStormSyncArchiveData::StaticClass(), nullptr, NAME_None, RF_Public | RF_Standalone, Filename, nullptr, GWarn, bCanceled);
+			const UObject* Result = Factory->FactoryCreateFile(UStormSyncArchiveData::StaticClass(), Package, NAME_None, RF_Public | RF_Standalone, Filename, nullptr, GWarn, bCanceled);
 			TestNotNull(TEXT("Result is StormSyncArchiveData object"), Result);
 			TestTrue(TEXT("Result is StormSyncArchiveData object"), Result->IsA(UStormSyncArchiveData::StaticClass()));
 			TestEqual(TEXT("Result.Filename"), Cast<UStormSyncArchiveData>(Result)->Filename, Filename);

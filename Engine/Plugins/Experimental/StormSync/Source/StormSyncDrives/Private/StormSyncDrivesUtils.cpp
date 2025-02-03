@@ -3,18 +3,20 @@
 #include "StormSyncDrivesUtils.h"
 
 #include "HAL/FileManager.h"
+#include "Misc/ScopeExit.h"
+#include "StormSyncDrivesEnums.h"
 #include "StormSyncDrivesSettings.h"
 
 #define LOCTEXT_NAMESPACE "FStormSyncDrivesUtils"
 
-bool FStormSyncDrivesUtils::ValidateMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText)
+bool FStormSyncDrivesUtils::ValidateMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode)
 {
-	if (!ValidateRootPath(InMountPoint.MountPoint, ErrorText))
+	if (!ValidateRootPath(InMountPoint.MountPoint, ErrorText, OutErrorCode))
 	{
 		return false;
 	}
 
-	if (!ValidateDirectory(InMountPoint.MountDirectory, ErrorText))
+	if (!ValidateDirectory(InMountPoint.MountDirectory, ErrorText, OutErrorCode))
 	{
 		return false;
 	}
@@ -22,12 +24,22 @@ bool FStormSyncDrivesUtils::ValidateMountPoint(const FStormSyncMountPointConfig&
 	return true;
 }
 
-bool FStormSyncDrivesUtils::ValidateRootPath(const FString& InRootPath, FText& ErrorText)
+bool FStormSyncDrivesUtils::ValidateRootPath(const FString& InRootPath, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode)
 {
+	EStormSyncDriveErrorCode ErrorCode = EStormSyncDriveErrorCode::None;
+	ON_SCOPE_EXIT
+	{
+		if (OutErrorCode)
+		{
+			*OutErrorCode = ErrorCode;
+		}
+	};
+
 	// Non empty
 	if (InRootPath.IsEmpty())
 	{
 		ErrorText = LOCTEXT("ValidationError_Empty_RootPath", "Root Path is empty");
+		ErrorCode = EStormSyncDriveErrorCode::EmptyRootPath;
 		return false;
 	}
 
@@ -35,6 +47,7 @@ bool FStormSyncDrivesUtils::ValidateRootPath(const FString& InRootPath, FText& E
 	if (InRootPath == TEXT("/"))
 	{
 		ErrorText = LOCTEXT("ValidationError_SingleSlash", "Cannot mount a directory on the \"/\" Root Path");
+		ErrorCode = EStormSyncDriveErrorCode::TopLevelRootDisallowed;
 		return false;
 	}
 
@@ -43,6 +56,7 @@ bool FStormSyncDrivesUtils::ValidateRootPath(const FString& InRootPath, FText& E
 	if (!IsValidTextForLongPackageName(InRootPath, &Reason))
 	{
 		ErrorText = FPackageName::FormatErrorAsText(InRootPath, Reason);
+		ErrorCode = EStormSyncDriveErrorCode::InvalidPackageNameFormat;
 		return false;
 	}
 
@@ -57,23 +71,35 @@ bool FStormSyncDrivesUtils::ValidateRootPath(const FString& InRootPath, FText& E
 			LOCTEXT("ValidationError_RootPath_Level", "\"{0}\" is not a valid root path. It must be one level only (eg. /Example) when not within /Game."),
 			FText::FromString(InRootPath)
 		);
+		ErrorCode = EStormSyncDriveErrorCode::InvalidPathLevel;
 		return false;
 	}
 
 	return true;
 }
 
-bool FStormSyncDrivesUtils::ValidateDirectory(const FDirectoryPath& InDirectory, FText& ErrorText)
+bool FStormSyncDrivesUtils::ValidateDirectory(const FDirectoryPath& InDirectory, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode)
 {
+	EStormSyncDriveErrorCode ErrorCode = EStormSyncDriveErrorCode::None;
+	ON_SCOPE_EXIT
+	{
+		if (OutErrorCode)
+		{
+			*OutErrorCode = ErrorCode;
+		}
+	};
+
 	if (InDirectory.Path.IsEmpty())
 	{
 		ErrorText = LOCTEXT("ValidationError_Empty_Directory", "Directory Path is empty");
+		ErrorCode = EStormSyncDriveErrorCode::EmptyDirectoryPath;
 		return false;
 	}
 
 	if (!IFileManager::Get().DirectoryExists(*InDirectory.Path))
 	{
 		ErrorText = FText::Format(LOCTEXT("ValidationError_Invalid_Directory", "Directory '{0}' does not exist."), FText::FromString(InDirectory.Path));
+		ErrorCode = EStormSyncDriveErrorCode::DirectoryNotFound;
 		return false;
 	}
 

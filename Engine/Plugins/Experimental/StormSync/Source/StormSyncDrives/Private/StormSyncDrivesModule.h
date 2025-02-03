@@ -22,7 +22,7 @@ public:
 	//~ End IModuleInterface interface
 
 	//~ Begin IStormSyncDrivesModule interface
-	virtual bool RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText) override;
+	virtual bool RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode = nullptr) override;
 	virtual bool UnregisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText) override;
 	//~ End IStormSyncDrivesModule interface
 

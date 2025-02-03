@@ -3,8 +3,9 @@
 #include "HAL/FileManager.h"
 #include "IStormSyncDrivesModule.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Paths.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "StormSyncDrivesEnums.h"
 #include "StormSyncDrivesSettings.h"
 
 BEGIN_DEFINE_SPEC(FStormSyncDrivesModuleSpec, "StormSync.StormSyncDrives", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -43,12 +44,14 @@ void FStormSyncDrivesModuleSpec::Define()
 
 				// Two times, once for message log, once for error log
 				const FString ExpectedErrorText = TEXT("Root Path is empty");
-				AddExpectedError(ExpectedErrorText, EAutomationExpectedErrorFlags::Contains, 2);
+				AddExpectedError(ExpectedErrorText, EAutomationExpectedErrorFlags::Contains, 1);
 
 				FText ErrorText;
-				const bool bSuccess = IStormSyncDrivesModule::Get().RegisterMountPoint(MountPoint, ErrorText);
+				EStormSyncDriveErrorCode ErrorCode = EStormSyncDriveErrorCode::None;
+
+				const bool bSuccess = IStormSyncDrivesModule::Get().RegisterMountPoint(MountPoint, ErrorText, &ErrorCode);
 				TestFalse(TEXT("Expected return value is false"), bSuccess);
-				TestEqual(TEXT("ErrorText expected value"), ErrorText.ToString(), ExpectedErrorText);
+				TestTrue(TEXT("ErrorText expected value"), ErrorCode == EStormSyncDriveErrorCode::EmptyRootPath);
 			});
 
 			It(TEXT("should fail on invalid input - empty directory"), [this]()
@@ -58,12 +61,14 @@ void FStormSyncDrivesModuleSpec::Define()
 				MountPoint.MountDirectory.Path = TEXT("");
 
 				const FString ExpectedErrorText = TEXT("Directory Path is empty");
-				AddExpectedError(ExpectedErrorText, EAutomationExpectedErrorFlags::Contains, 2);
+				AddExpectedError(ExpectedErrorText, EAutomationExpectedErrorFlags::Contains, 1);
 
 				FText ErrorText;
-				const bool bSuccess = IStormSyncDrivesModule::Get().RegisterMountPoint(MountPoint, ErrorText);
+				EStormSyncDriveErrorCode ErrorCode = EStormSyncDriveErrorCode::None;
+
+				const bool bSuccess = IStormSyncDrivesModule::Get().RegisterMountPoint(MountPoint, ErrorText, &ErrorCode);
 				TestFalse(TEXT("Expected return value is false"), bSuccess);
-				TestEqual(TEXT("ErrorText expected value"), ErrorText.ToString(), ExpectedErrorText);
+				TestTrue(TEXT("ErrorText expected value"), ErrorCode == EStormSyncDriveErrorCode::EmptyDirectoryPath);
 			});
 
 			It(TEXT("should fail on invalid input - invalid directory"), [this]()
@@ -73,12 +78,14 @@ void FStormSyncDrivesModuleSpec::Define()
 				MountPoint.MountDirectory.Path = InvalidDirectoryPath;
 
 				const FString ExpectedErrorText = FString::Printf(TEXT("Directory '%s' does not exist."), *InvalidDirectoryPath);
-				AddExpectedError(ExpectedErrorText, EAutomationExpectedErrorFlags::Contains, 2);
+				AddExpectedError(ExpectedErrorText, EAutomationExpectedErrorFlags::Contains, 1);
 
 				FText ErrorText;
-				const bool bSuccess = IStormSyncDrivesModule::Get().RegisterMountPoint(MountPoint, ErrorText);
+				EStormSyncDriveErrorCode ErrorCode = EStormSyncDriveErrorCode::None;
+
+				const bool bSuccess = IStormSyncDrivesModule::Get().RegisterMountPoint(MountPoint, ErrorText, &ErrorCode);
 				TestFalse(TEXT("Expected return value is false"), bSuccess);
-				TestEqual(TEXT("ErrorText expected value"), ErrorText.ToString(), ExpectedErrorText);
+				TestTrue(TEXT("ErrorText expected value"), ErrorCode == EStormSyncDriveErrorCode::DirectoryNotFound);
 			});
 
 			It(TEXT("should mount directory with valid configuration"), [this]()

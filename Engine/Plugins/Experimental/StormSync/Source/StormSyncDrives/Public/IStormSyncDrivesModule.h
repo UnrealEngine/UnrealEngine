@@ -5,6 +5,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
+enum class EStormSyncDriveErrorCode : uint8;
 struct FStormSyncMountPointConfig;
 
 /** Public interface for Storm Sync Drives module and API */
@@ -30,10 +31,10 @@ public:
 	 *
 	 * @param InMountPoint The config with root mount path & directory to mount
 	 * @param ErrorText Localized text describing the error in case mounting failed
-	 *
+	 * @param OutError optional enum for further details on the operation's error if any
 	 * @returns true if we were able to register the mount point
 	 */
-	virtual bool RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText) = 0;
+	virtual bool RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutError = nullptr) = 0;
 
 	/**
 	 * Unregisters the provided mount point config, if it was previously mounted.

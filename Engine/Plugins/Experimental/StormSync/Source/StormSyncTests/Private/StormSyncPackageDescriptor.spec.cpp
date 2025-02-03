@@ -84,7 +84,7 @@ void FStormSyncPackageDescriptorSpec::Define()
 					AddError(ErrorText.ToString());
 				}
 
-				TestEqual(FString::Printf(TEXT("Has expected filepath for %s"), *PackageName.ToString()), DestFilepath, ExpectedFilepath);
+				TestTrue(FString::Printf(TEXT("Has expected filepath for %s"), *PackageName.ToString()), FPaths::IsSamePath(DestFilepath, ExpectedFilepath));
 			}
 		});
 

@@ -57,13 +57,13 @@ void FStormSyncDrivesModule::ShutdownModule()
 	MountedDrives.Empty();
 }
 
-bool FStormSyncDrivesModule::RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText)
+bool FStormSyncDrivesModule::RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode)
 {
 	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::RegisterMountPoint ... MountPoint: %s, Path: %s"), *InMountPoint.MountPoint, *InMountPoint.MountDirectory.Path);
 
 	// Validate first configuration of the mount point
 	FText ValidationError;
-	if (!FStormSyncDrivesUtils::ValidateMountPoint(InMountPoint, ValidationError))
+	if (!FStormSyncDrivesUtils::ValidateMountPoint(InMountPoint, ValidationError, OutErrorCode))
 	{
 		ErrorText = FText::Format(
 			LOCTEXT("ValidationError_MountPoint", "Validation failed for MountPoint (MountPoint: {0}, MountDirectory: {1}) - {2}"),

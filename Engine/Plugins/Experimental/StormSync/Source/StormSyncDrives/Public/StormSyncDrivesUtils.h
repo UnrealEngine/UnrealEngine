@@ -5,6 +5,7 @@
 #include "Engine/EngineTypes.h"
 #include "Misc/PackageName.h"
 
+enum class EStormSyncDriveErrorCode : uint8;
 struct FStormSyncMountPointConfig;
 
 /** Provides validation helpers */
@@ -12,13 +13,13 @@ class STORMSYNCDRIVES_API FStormSyncDrivesUtils
 {
 public:
 	/** Checks validity for a mount point */
-	static bool ValidateMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText);
+	static bool ValidateMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode = nullptr);
 
 	/** Checks validity for a mount point */
-	static bool ValidateRootPath(const FString& InRootPath, FText& ErrorText);
+	static bool ValidateRootPath(const FString& InRootPath, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode = nullptr);
 
 	/** Checks validity for a mount directory */
-	static bool ValidateDirectory(const FDirectoryPath& InDirectory, FText& ErrorText);
+	static bool ValidateDirectory(const FDirectoryPath& InDirectory, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode = nullptr);
 
 	/** Checks validity for any duplicates regarding Mount Point (Root Paths) and filesystem directory */
 	static bool ValidateNonDuplicates(const TArray<FStormSyncMountPointConfig> InMountPoints, TArray<FText>& ValidationErrors);
