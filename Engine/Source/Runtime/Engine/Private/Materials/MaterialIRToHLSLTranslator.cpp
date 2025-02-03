@@ -419,15 +419,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			Printer << "asint(";
 		}
 
-		Printer << TEXT("Material.PreshaderBuffer[") << UniformParameter->Analysis_UniformParameterIndex << TEXT("].");
+		Printer << TEXT("Material.PreshaderBuffer[") << UniformParameter->Analysis_UniformParameterIndex << TEXT("]");
 		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
-		
-		static const TCHAR* Suffixes[] = { TEXT("x"), TEXT("xy"), TEXT("xyz"), TEXT("xyzw") };
-		Printer << Suffixes[PrimitiveType->NumRows - 1];
 
 		if (PrimitiveType->ScalarKind != MIR::EScalarKind::ScalarKind_Float)
 		{
-			Printer << ")";
+			Printer << ")"; // close the "asint(" bracket
 		}
 	}
 
