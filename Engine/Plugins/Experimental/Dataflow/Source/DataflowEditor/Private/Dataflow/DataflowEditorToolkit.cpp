@@ -347,18 +347,7 @@ FDataflowEditorToolkit::~FDataflowEditorToolkit()
 		GraphEditor->OnNodeDeletedMulticast.Remove(OnNodeDeletedMulticastDelegateHandle);
 	}
 
-	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
-	check(EditorContent);
-	
-	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
-	{
-		DataflowContext->OnNodeBeginEvaluateMulticast.Remove(OnNodeBeginEvaluateMulticastDelegateHandle);
-		DataflowContext->OnNodeFinishEvaluateMulticast.Remove(OnNodeFinishEvaluateMulticastDelegateHandle);
-
-		DataflowContext->OnContextHasInfo.Remove(OnContextHasInfoDelegateHandle);
-		DataflowContext->OnContextHasWarning.Remove(OnContextHasWarningDelegateHandle);
-		DataflowContext->OnContextHasError.Remove(OnContextHasErrorDelegateHandle);
-	}
+	UnregisterContextHandlers();
 
 	if (NodeDetailsEditor)
 	{
@@ -380,6 +369,38 @@ FDataflowEditorToolkit::~FDataflowEditorToolkit()
 	// warnings when we destroy any mode actors.
 	EditorModeManager->DestroyMode(UDataflowEditorMode::EM_DataflowEditorModeId);
 	SimulationModeManager->DestroyMode(UDataflowEditorMode::EM_DataflowEditorModeId);
+}
+
+void FDataflowEditorToolkit::RegisterContextHandlers()
+{
+	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
+	check(EditorContent);
+
+	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+	{
+		OnNodeBeginEvaluateMulticastDelegateHandle = DataflowContext->OnNodeBeginEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeBeginEvaluate);
+		OnNodeFinishEvaluateMulticastDelegateHandle = DataflowContext->OnNodeFinishEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeFinishEvaluate);
+
+		OnContextHasInfoDelegateHandle = DataflowContext->OnContextHasInfo.AddSP(this, &FDataflowEditorToolkit::OnContextHasInfo);
+		OnContextHasWarningDelegateHandle = DataflowContext->OnContextHasWarning.AddSP(this, &FDataflowEditorToolkit::OnContextHasWarning);
+		OnContextHasErrorDelegateHandle = DataflowContext->OnContextHasError.AddSP(this, &FDataflowEditorToolkit::OnContextHasError);
+	}
+}
+
+void FDataflowEditorToolkit::UnregisterContextHandlers()
+{
+	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
+	check(EditorContent);
+
+	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+	{
+		DataflowContext->OnNodeBeginEvaluateMulticast.Remove(OnNodeBeginEvaluateMulticastDelegateHandle);
+		DataflowContext->OnNodeFinishEvaluateMulticast.Remove(OnNodeFinishEvaluateMulticastDelegateHandle);
+
+		DataflowContext->OnContextHasInfo.Remove(OnContextHasInfoDelegateHandle);
+		DataflowContext->OnContextHasWarning.Remove(OnContextHasWarningDelegateHandle);
+		DataflowContext->OnContextHasError.Remove(OnContextHasErrorDelegateHandle);
+	}
 }
 
 void FDataflowEditorToolkit::CreateEditorModeManager()
@@ -1222,14 +1243,36 @@ void FDataflowEditorToolkit::OnNodeFinishEvaluate(const FDataflowNode* Node, con
 	}
 }
 
+void FDataflowEditorToolkit::SetDataflowPathFromNodeAndOutput(const FDataflowNode* Node, const FDataflowOutput* Output, FDataflowPath& OutPath) const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (const TObjectPtr<UDataflow> DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			FName GraphName = GetGraphLogName();
+			if (Node)
+			{
+				if (const UDataflowEdNode* EdNode = DataflowAsset->FindEdNodeByDataflowNodeGuid(Node->GetGuid()))
+				{
+					if (const UDataflowSubGraph* SubGraph = Cast<UDataflowSubGraph>(EdNode->GetGraph()))
+					{
+						GraphName = SubGraph->GetFName();
+					}
+				}
+			}
+			OutPath.SetGraph(GraphName.ToString());
+			OutPath.SetNode(Node ? Node->GetName().ToString() : FString());
+			OutPath.SetOutput(Output ? Output->GetName().ToString() : FString());
+		}
+	}
+}
+
 void FDataflowEditorToolkit::LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const
 {
 	if (DataflowOutputLog)
 	{
-		const FString NodeName = Node ? Node->GetName().ToString() : FString();
-		const FString OutputName = Output ? Output->GetName().ToString() : FString();
-
-		FDataflowPath Path(GetGraphLogName().ToString(), NodeName, FString(), OutputName);
+		FDataflowPath Path;
+		SetDataflowPathFromNodeAndOutput(Node, Output, Path);
 		DataflowOutputLog->AddMessage(Severity, Message, Path);
 	}
 }
@@ -1327,19 +1370,41 @@ void FDataflowEditorToolkit::OnOutputLogMessageTokenClicked(const FString TokenS
 		Output = Path.GetOutput();
 	}
 
-	// Clear node selection
-	GraphEditor->ClearSelectionSet();
+	TSharedPtr<SDataflowGraphEditor> ActiveGraphEditor = GraphEditor;
+
 
 	// Select node from TokenString
 	if (UDataflow* DataflowAsset = GetEditorContent()->GetDataflowAsset())
 	{
+		const FName GraphName(Path.GetGraph());
+		if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByName(GraphName))
+		{
+			OpenSubGraphTab(GraphName);
+			ActiveGraphEditor = ActiveSubGraphEditorWeakPtr.Pin();
+		}
+		else
+		{
+			// TODO : try to find a way to focus back on the main graph
+			//			current issue seem to be related to the tabspawner beeing unknown when calling thos method
+			//			maybe a better way would be to leverage the subgraph spawner and show the main graph in the subgraph list 
+			//			so that all graphs are spawned and treated the same way ( but this may be an issue to keep the pointer of the main graph )
+			//if (TSharedPtr<SDockTab> MainGraphTab = FGlobalTabmanager::Get()->TryInvokeTab(GraphCanvasTabId))
+			//{
+			//	MainGraphTab->ActivateInParent(SetDirectly);
+			//}
+		}
+
+		// Clear node selection
+		ActiveGraphEditor->ClearSelectionSet();
+
+		// now jump to the relevant node 
 		if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset->GetDataflow())
 		{
 			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(FName(*NodeName)))
 			{
 				if (TObjectPtr<UDataflowEdNode> DataflowUEdNode = DataflowAsset->FindEdNodeByDataflowNodeGuid(DataflowNode->GetGuid()))
 				{
-					GraphEditor->JumpToNode(DataflowUEdNode);
+					ActiveGraphEditor->JumpToNode(DataflowUEdNode);
 				}
 			}
 		}
@@ -1489,18 +1554,8 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	OnSelectionChangedMulticastDelegateHandle = NewGraphEditor->OnSelectionChangedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeSelectionChanged);
 	OnNodeDeletedMulticastDelegateHandle = NewGraphEditor->OnNodeDeletedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeDeleted);
 	
-	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
-	check(EditorContent);
-
-	TSharedPtr<FEngineContext>& Context = EditorContent->GetDataflowContext();
-	check(Context);
-
-	OnNodeBeginEvaluateMulticastDelegateHandle = Context->OnNodeBeginEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeBeginEvaluate);
-	OnNodeFinishEvaluateMulticastDelegateHandle = Context->OnNodeFinishEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeFinishEvaluate);
-
-	OnContextHasInfoDelegateHandle = Context->OnContextHasInfo.AddSP(this, &FDataflowEditorToolkit::OnContextHasInfo);
-	OnContextHasWarningDelegateHandle = Context->OnContextHasWarning.AddSP(this, &FDataflowEditorToolkit::OnContextHasWarning);
-	OnContextHasErrorDelegateHandle = Context->OnContextHasError.AddSP(this, &FDataflowEditorToolkit::OnContextHasError);
+	UnregisterContextHandlers();
+	RegisterContextHandlers();
 
 	return NewGraphEditor;
 }

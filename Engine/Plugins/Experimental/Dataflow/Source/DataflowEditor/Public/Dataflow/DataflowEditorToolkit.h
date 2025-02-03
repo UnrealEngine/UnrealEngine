@@ -33,6 +33,8 @@ class UDataflowEditor;
 class SDataflowMembersWidget;
 class FDataflowSimulationSceneProfileIndexStorage;
 class FDataflowOutputLog;
+struct FDataflowPath;
+
 namespace UE::Dataflow
 {
 	class FDataflowNodeDetailExtensionHandler;
@@ -221,6 +223,11 @@ private:
 
 	/** Create the simulation viewport client */
 	void CreateSimulationViewportClient();
+
+	void SetDataflowPathFromNodeAndOutput(const FDataflowNode* Node, const FDataflowOutput* Output, FDataflowPath& OutPath) const;
+
+	void RegisterContextHandlers();
+	void UnregisterContextHandlers();
 
 	// List of editor commands used  for the dataflow asset
 	TSharedPtr<FUICommandList> GraphEditorCommands;

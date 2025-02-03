@@ -51,8 +51,28 @@ namespace UE::Dataflow::SubGraphNodes::Private
 			return Connection.EvaluateImpl(*this);
 		}
 
-		bool EvaluateSubGraph(const FDataflowSubGraphOutputNode& SubGraphOutputNode, const FDataflowOutput& CallerOutput)
+		bool EvaluateSubGraph(const FDataflowSubGraphOutputNode& SubGraphOutputNode, const FDataflowNode& CallerNode, const FDataflowOutput& CallerOutput)
 		{
+			auto OnInfo = [this](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info)
+				{
+					ParentContext.Info(Info, Node, Output);
+				};
+
+			bool bHasWarning = false;
+			auto OnWarning = [this, &bHasWarning](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning)
+				{
+					ParentContext.Warning(Warning, Node, Output);
+					bHasWarning = true;
+				};
+
+			bool bHasError = false;
+			auto OnError = [this, &bHasError](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error)
+				{
+					ParentContext.Error(Error, Node, Output);
+					bHasError = true;
+				};
+
+			bool bEvaluationSuccess = false;
 			if (const FDataflowInput* InputToPull = SubGraphOutputNode.FindInput(CallerOutput.GetName()))
 			{
 				if (const FDataflowOutput* OutputToEvaluate = InputToPull->GetConnection())
@@ -60,6 +80,10 @@ namespace UE::Dataflow::SubGraphNodes::Private
 					// we need to make sure the graph output and caller output are of compatible type
 					if (UE::Dataflow::AreTypesCompatible(OutputToEvaluate->GetType(), CallerOutput.GetType()))
 					{
+						const FDelegateHandle OnInfoHandle = OnContextHasInfo.AddLambda(OnInfo);
+						const FDelegateHandle OnWarningHandle = OnContextHasWarning.AddLambda(OnWarning);
+						const FDelegateHandle OnErrorHandle = OnContextHasError.AddLambda(OnError);
+
 						if (Evaluate(*OutputToEvaluate))
 						{
 							// copy the cache value from this cachestore to the parent one 
@@ -68,13 +92,28 @@ namespace UE::Dataflow::SubGraphNodes::Private
 							{
 								TUniquePtr<FContextCacheElementBase> ClonedCacheEntry = (*CacheEntryToClone)->Clone(*this);
 								ParentContext.SetDataImpl(CallerOutput.CacheKey(), MoveTemp(ClonedCacheEntry));
-								return true;
+								bEvaluationSuccess = true;
 							}
 						}
+
+						if (bHasError)
+						{
+							const FString ErrorMessage = TEXT("Subgraph call evaluation returned errors : see the details above");
+							ParentContext.Error(ErrorMessage, &CallerNode, &CallerOutput);
+						}
+						if (bHasWarning)
+						{
+							const FString ErrorMessage = TEXT("Subgraph call evaluation returned warning errors : see the details above");
+							ParentContext.Warning(ErrorMessage, &CallerNode, &CallerOutput);
+						}
+
+						OnContextHasInfo.Remove(OnInfoHandle);
+						OnContextHasWarning.Remove(OnWarningHandle);
+						OnContextHasError.Remove(OnErrorHandle);
 					}
 				}
 			}
-			return false;
+			return bEvaluationSuccess;
 		}
 
 		void EvaluateParentContext(const FDataflowOutput& SubGraphOutput)
@@ -668,7 +707,7 @@ void FDataflowCallSubGraphNode::Evaluate(UE::Dataflow::FContext& Context, const 
 			{
 				// pulling the outputs and when the graph evaluate the remote left end of its graph OnInputValueRequested will be called
 				UE::Dataflow::SubGraphNodes::Private::FContextSubGraph SubGraphContext(Context, *this);
-				SubGraphContext.EvaluateSubGraph(*SubGraphOutputNode, *Out);
+				SubGraphContext.EvaluateSubGraph(*SubGraphOutputNode, *this, *Out);
 			}
 		}
 	}
