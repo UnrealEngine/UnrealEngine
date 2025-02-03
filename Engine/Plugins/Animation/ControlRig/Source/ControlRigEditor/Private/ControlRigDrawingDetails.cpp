@@ -14,7 +14,12 @@
 #include "FbxImporter.h"
 #include "ScopedTransaction.h"
 #include "Dialogs/Dialogs.h"
+
+#if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
+#else
+#include "Editor/SRigVMDetailsInspector.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigDrawingDetails)
 
@@ -107,8 +112,11 @@ FReply FControlRigDrawContainerDetails::OnImportCurvesFromFBXClicked()
 
 		FControlRigDrawContainerImportFbxSettings Settings;
 		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FControlRigDrawContainerImportFbxSettings::StaticStruct(), (uint8*)&Settings));
-
+#if WITH_RIGVMLEGACYEDITOR
 		TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
+#else
+		TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
+#endif
 		KismetInspector->ShowSingleStruct(StructToDisplay);
 
 		SGenericDialogWidget::FArguments DialogArguments;

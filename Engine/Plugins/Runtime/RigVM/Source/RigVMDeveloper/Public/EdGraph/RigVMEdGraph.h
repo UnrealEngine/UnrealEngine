@@ -208,7 +208,7 @@ private:
 #endif
 	friend class URigVMEdGraphNode;
 	friend class URigVMBlueprint;
-	friend class FRigVMEditor;
+	friend class FRigVMEditorBase;
 	friend class SRigVMGraphNode;
 	friend class URigVMBlueprint;
 

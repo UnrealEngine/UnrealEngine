@@ -54,7 +54,6 @@
 #include "ControlRigThumbnailRenderer.h"
 #include "RigVMModel/RigVMController.h"
 #include "ControlRigBlueprint.h"
-#include "SKismetInspector.h"
 #include "Dialogs/Dialogs.h"
 #include "Settings/ControlRigSettings.h"
 #include "EditMode/ControlRigControlsProxy.h"
@@ -99,6 +98,12 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "SequencerUtilities.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
+
+#if WITH_RIGVMLEGACYEDITOR
+#include "SKismetInspector.h"
+#else
+#include "Editor/SRigVMDetailsInspector.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "ControlRigEditorModule"
 
@@ -666,8 +671,11 @@ void FControlRigEditorModule::GetNodeContextMenuActions(IRigVMClientHost* RigVMC
 
 				FRigVMMirrorSettings Settings;
 				TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings));
-
+#if WITH_RIGVMLEGACYEDITOR
 				TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
+#else
+				TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
+#endif
 				KismetInspector->ShowSingleStruct(StructToDisplay);
 
 				TSharedRef<SCustomDialog> MirrorDialog = SNew(SCustomDialog)

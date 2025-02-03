@@ -3,7 +3,9 @@
 #include "Widgets/SRigVMEditorGraphExplorerTreeView.h"
 
 #include "SPinTypeSelector.h"
-#include "Editor/RigVMEditor.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
+#include "Editor/RigVMNewEditor.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "Widgets/SRigVMEditorGraphExplorer.h"
 
 #include "Widgets/Text/SInlineEditableTextBlock.h"

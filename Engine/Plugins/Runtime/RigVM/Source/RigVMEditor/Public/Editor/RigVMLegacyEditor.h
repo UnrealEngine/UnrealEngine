@@ -1,0 +1,128 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_RIGVMLEGACYEDITOR
+
+#include "CoreMinimal.h"
+#include "BlueprintEditor.h"
+#include "BlueprintEditorTabs.h"
+#include "RigVMHost.h"
+#include "RigVMBlueprint.h"
+#include "RigVMLegacyEditorMode.h"
+#include "Editor/RigVMDetailsViewWrapperObject.h"
+#include "AssetRegistry/AssetData.h"
+#include "Editor/RigVMNewEditor.h"
+
+class FRigVMGraphExplorerDragDropOp;
+class SRigVMEditorGraphExplorer;
+class FRigVMLegacyEditor;
+
+class RIGVMEDITOR_API FRigVMLegacyEditor : public FBlueprintEditor, public FRigVMEditorBase
+{
+public:
+
+	FRigVMLegacyEditor();
+
+	virtual TSharedRef<IRigVMEditor> SharedRef() override { return StaticCastSharedRef<IRigVMEditor>(SharedThis(this)); }
+
+protected:
+
+	// IRigVMEditor overrides
+	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() override { return AsShared(); }
+	virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
+	virtual void CreateEditorToolbar() override;
+	virtual void CommonInitialization(const TArray<UBlueprint*>& InitBlueprints, bool bShouldOpenInDefaultsMode) override { FBlueprintEditor::CommonInitialization(InitBlueprints, bShouldOpenInDefaultsMode); }
+	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const override { return DocumentManager; }
+	virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode) override { FBlueprintEditor::AddApplicationMode(ModeName, Mode); }
+	virtual void RegenerateMenusAndToolbars() override { FBlueprintEditor::RegenerateMenusAndToolbars(); }
+	virtual void SetCurrentMode(FName NewMode) override { FBlueprintEditor::SetCurrentMode(NewMode); }
+	virtual FEditorModeTools& GetToolkitEditorModeManager() const override { return FBlueprintEditor::GetEditorModeManager(); }
+	virtual void PostLayoutBlueprintEditorInitialization() override { FBlueprintEditor::PostLayoutBlueprintEditorInitialization(); }
+	virtual TSharedPtr<SGraphEditor> OpenGraphAndBringToFront(UEdGraph* Graph, bool bSetFocus) override { return FBlueprintEditor::OpenGraphAndBringToFront(Graph, bSetFocus); }
+	virtual bool FindOpenTabsContainingDocument(const UObject* DocumentID, TArray<TSharedPtr<SDockTab>>& Results) override { return FBlueprintEditor::FindOpenTabsContainingDocument(DocumentID, Results); }
+	virtual TSharedPtr<SDockTab> OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause) override { return FBlueprintEditor::OpenDocument(DocumentID, Cause); }
+	virtual void CloseDocumentTab(const UObject* DocumentID) override { FBlueprintEditor::CloseDocumentTab(DocumentID); }
+	virtual TSharedPtr<FTabManager> GetTabManager() override { return FBlueprintEditor::GetTabManager(); }
+#if WITH_RIGVMLEGACYEDITOR
+	virtual TSharedPtr<SKismetInspector> GetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
+#else
+	virtual TSharedPtr<SRigVMDetailsInspector> GetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
+#endif
+	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
+	virtual const FName GetEditorAppName() const override;
+	virtual const TArray< UObject* >& GetEditingObjects() const override { return FBlueprintEditor::GetEditingObjects(); }
+	virtual void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor) override;
+	virtual const TSharedRef<IToolkitHost> GetToolkitHost() const override { return FBlueprintEditor::GetToolkitHost(); }
+	virtual bool IsHosted() const override { return FBlueprintEditor::IsHosted(); }
+	virtual void BringToolkitToFrontImpl() override { FBlueprintEditor::BringToolkitToFront(); }
+	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	virtual TWeakPtr<SGraphEditor> GetFocusedGraphEditor() override { return FocusedGraphEdPtr; }
+	virtual TWeakPtr<FDocumentTabFactory> GetGraphEditorTabFactory() const override { return GraphEditorTabFactoryPtr; }
+	virtual bool TransactionObjectAffectsBlueprint(UObject* InTransactedObject) override;
+	virtual FEdGraphPinType GetLastPinTypeUsed() override;
+	virtual void LogSimpleMessage(const FText& MessageText) override { FBlueprintEditor::LogSimpleMessage(MessageText); }
+	virtual void RenameNewlyAddedAction(FName InActionName) override { FBlueprintEditor::RenameNewlyAddedAction(InActionName); }
+	virtual FGraphPanelSelectionSet GetSelectedNodes() const override { return FBlueprintEditor::GetSelectedNodes(); }
+	virtual void SetUISelectionState(FName SelectionOwner) override { FBlueprintEditor::SetUISelectionState(SelectionOwner); }
+	virtual void AnalyticsTrackNodeEvent(UBlueprint* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const override { FBlueprintEditor::AnalyticsTrackNodeEvent(Blueprint, GraphNode, bNodeDelete); }
+	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override;
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	virtual UEdGraphPin* GetCurrentlySelectedPin() const override { return FBlueprintEditor::GetCurrentlySelectedPin();}
+	virtual void CreateDefaultCommands() override;
+	virtual TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph) override;
+	virtual void CompileImpl() override { FBlueprintEditor::Compile(); }
+	virtual void SaveAsset_Execute_Impl() override { FBlueprintEditor::SaveAsset_Execute(); }
+	virtual void SaveAssetAs_Execute_Impl() override { FBlueprintEditor::SaveAssetAs_Execute(); }
+	virtual bool IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const override { return FBlueprintEditor::IsGraphInCurrentBlueprint(InGraph); }
+	virtual bool IsEditableImpl(UEdGraph* InGraph) const override { return FBlueprintEditor::IsEditable(InGraph); }
+	virtual UEdGraph* GetFocusedGraph() const override { return FBlueprintEditor::GetFocusedGraph(); };
+	virtual void JumpToNode(const UEdGraphNode* Node, bool bRequestRename) override { FBlueprintEditor::JumpToNode(Node, bRequestRename); }
+	virtual void JumpToPin(const UEdGraphPin* Pin) override { FBlueprintEditor::JumpToPin(Pin); }
+	virtual void AddToolbarExtender(TSharedPtr<FExtender> Extender) override { FBlueprintEditor::AddToolbarExtender(Extender); }
+	virtual void RemoveToolbarExtender(TSharedPtr<FExtender> Extender) override { FBlueprintEditor::RemoveToolbarExtender(Extender); }
+	virtual void AddMenuExtender(TSharedPtr<FExtender> Extender) override { FBlueprintEditor::AddMenuExtender(Extender); }
+	virtual void RemoveMenuExtender(TSharedPtr<FExtender> Extender) override { FBlueprintEditor::RemoveMenuExtender(Extender); }
+	virtual TSharedPtr<IMessageLogListing> GetCompilerResultsListing() override { return CompilerResultsListing; }
+	virtual void OnBlueprintChangedInnerImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled) override { FBlueprintEditor::OnBlueprintChangedImpl(InBlueprint, bIsJustBeingCompiled); }
+	virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
+	virtual void SetupGraphEditorEvents(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override { FRigVMEditorBase::SetupGraphEditorEvents(InGraph, InEvents); }
+	virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override { FBlueprintEditor::SetupGraphEditorEvents(InGraph, InEvents); }
+	virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override { return FBlueprintEditor::OnCreateGraphActionMenu(InGraph, InNodePosition, InDraggedPins, bAutoExpand, InOnMenuClosed); }
+	virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override { FBlueprintEditor::AddReferencedObjects(Collector); }
+	virtual bool NewDocument_IsVisibleForType(FBlueprintEditor::ECreatedDocumentType GraphType) const override;
+	virtual bool IsSectionVisible(NodeSectionID::Type InSectionID) const override;
+	virtual FGraphAppearanceInfo GetGraphAppearanceImpl(UEdGraph* InGraph) const override { return FBlueprintEditor::GetGraphAppearance(InGraph); }
+	virtual void NotifyPreChangeImpl(FProperty* PropertyAboutToChange) override { FBlueprintEditor::NotifyPreChange(PropertyAboutToChange); }
+	virtual void NotifyPostChangeImpl(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override { FBlueprintEditor::NotifyPostChange(PropertyChangedEvent, PropertyThatChanged); }
+	virtual FName GetSelectedVariableName() override;
+	virtual bool IsNodeTitleVisible(const UEdGraphNode* Node, bool bRequestRename) override { return FBlueprintEditor::IsNodeTitleVisible(Node, bRequestRename); }
+	virtual void EditClassDefaults_Clicked() override { FBlueprintEditor::EditClassDefaults_Clicked(); }
+	virtual void EditGlobalOptions_Clicked() override { FBlueprintEditor::EditGlobalOptions_Clicked(); }
+	virtual void TryInvokingDetailsTab(bool bFlash) override { FBlueprintEditor::TryInvokingDetailsTab(bFlash); }
+	virtual FName GetGraphExplorerWidgetID() override { return FBlueprintEditorTabs::MyBlueprintID; }
+	virtual void RefreshInspector() override { FBlueprintEditor::RefreshInspector(); }
+	virtual void RefreshStandAloneDefaultsEditor() override { FBlueprintEditor::RefreshStandAloneDefaultsEditor(); }
+	virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<IPinTypeSelectorFilter>>& OutFilters) const override { FBlueprintEditor::GetPinTypeSelectorFilters(OutFilters); }
+	virtual void OnAddNewVariable() override { FBlueprintEditor::OnAddNewVariable(); }
+	virtual void ZoomToSelection_Clicked() override { FBlueprintEditor::ZoomToSelection_Clicked(); }
+	virtual void RestoreEditedObjectState() override { FBlueprintEditor::RestoreEditedObjectState(); }
+	virtual void SetupViewForBlueprintEditingMode() override { FBlueprintEditor::SetupViewForBlueprintEditingMode(); }
+	virtual bool GetIsContextSensitive() override { return FBlueprintEditor::GetIsContextSensitive(); }
+	virtual void SetIsContextSensitive(const bool bIsContextSensitive) override { FBlueprintEditor::GetIsContextSensitive() = bIsContextSensitive; }
+	virtual void RegisterToolbarTab(const TSharedRef<FTabManager>& InTabManager) override { FBlueprintEditor::RegisterToolbarTab(InTabManager); }
+	virtual const TArray<UObject*>* GetObjectsCurrentlyBeingEdited() const override { return FBlueprintEditor::GetObjectsCurrentlyBeingEdited(); }
+	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override;
+	virtual FString GetCustomDebugObjectLabel(UObject* ObjectBeingDebugged) const override { return FRigVMEditorBase::GetCustomDebugObjectLabel(ObjectBeingDebugged); }
+public:
+	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult) override { FBlueprintEditor::SummonSearchUI(bSetFindWithinBlueprint, NewSearchTerms, bSelectFirstResult); }
+	virtual TSharedRef<FUICommandList> GetToolkitCommands() override { return ToolkitCommands; }
+	virtual void OnClose() override;
+protected:
+	virtual void Tick(float DeltaTime) override;
+	// IRigVMEditor overrides
+
+};
+
+#endif

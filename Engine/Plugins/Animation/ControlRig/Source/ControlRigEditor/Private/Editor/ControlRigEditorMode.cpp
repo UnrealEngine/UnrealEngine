@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/ControlRigEditorMode.h" 
+#include "Editor/ControlRigEditorMode.h"
+#if WITH_RIGVMLEGACYEDITOR
 #include "BlueprintEditorTabs.h"
 #include "SBlueprintEditorToolbar.h"
+#endif 
 #include "PersonaModule.h"
 #include "IPersonaToolkit.h"
 #include "PersonaTabs.h"
@@ -17,9 +19,13 @@
 #include "ToolMenus.h"
 
 FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>& InControlRigEditor, bool bCreateDefaultLayout)
+#if WITH_RIGVMLEGACYEDITOR
 	: FBlueprintEditorApplicationMode(InControlRigEditor, FControlRigEditorModes::ControlRigEditorMode, FControlRigEditorModes::GetLocalizedMode, false, false)
+#else
+	: FRigVMNewEditorMode(InControlRigEditor)
+#endif
 {
-	ControlRigBlueprintPtr = CastChecked<UControlRigBlueprint>(InControlRigEditor->GetBlueprintObj());
+	ControlRigBlueprintPtr = CastChecked<UControlRigBlueprint>(InControlRigEditor->FRigVMEditorBase::GetBlueprintObj());
 
 	TabFactories.RegisterFactory(MakeShared<FRigHierarchyTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMExecutionStackTabSummoner>(InControlRigEditor));
@@ -31,7 +37,9 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 
  	FPersonaViewportArgs ViewportArgs(InControlRigEditor->GetPersonaToolkit()->GetPreviewScene());
+#if WITH_RIGVMLEGACYEDITOR
  	ViewportArgs.BlueprintEditor = InControlRigEditor;
+#endif
  	ViewportArgs.bShowStats = false;
 	ViewportArgs.bShowPlaySpeedMenu = false;
 	ViewportArgs.bShowTimeline = true;
@@ -78,7 +86,9 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							->AddTab(FRigHierarchyTabSummoner::TabID, ETabState::OpenedTab)
 							->AddTab(FRigVMExecutionStackTabSummoner::TabID, ETabState::OpenedTab)
 							->AddTab(FRigCurveContainerTabSummoner::TabID, ETabState::OpenedTab)
+#if WITH_RIGVMLEGACYEDITOR
 							->AddTab(FBlueprintEditorTabs::MyBlueprintID, ETabState::OpenedTab)
+#endif
 							->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID, ETabState::ClosedTab)
 						)
 					)
@@ -100,8 +110,10 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							// Middle bottom - compiler results & find
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.2f)
+#if WITH_RIGVMLEGACYEDITOR
 							->AddTab(FBlueprintEditorTabs::CompilerResultsID, ETabState::ClosedTab)
 							->AddTab(FBlueprintEditorTabs::FindResultsID, ETabState::ClosedTab)
+#endif
 						)
 					)
 					->Split
@@ -116,33 +128,45 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							FTabManager::NewStack()
 							->SetHideTabWell(false)
 							->SetSizeCoefficient(1.f)
+#if WITH_RIGVMLEGACYEDITOR
 							->AddTab(FBlueprintEditorTabs::DetailsID, ETabState::OpenedTab)
+#endif
 							->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 							->AddTab(FRigAnimAttributeTabSummoner::TabID, ETabState::OpenedTab)
+#if WITH_RIGVMLEGACYEDITOR
 							->SetForegroundTab(FBlueprintEditorTabs::DetailsID)
+#endif
 						)
 					)
 				)
 			);
 	}
-	
+
+#if WITH_RIGVMLEGACYEDITOR
 	if (UToolMenu* Toolbar = InControlRigEditor->RegisterModeToolbarIfUnregistered(GetModeName()))
 	{
 		InControlRigEditor->GetToolbarBuilder()->AddCompileToolbar(Toolbar);
 		InControlRigEditor->GetToolbarBuilder()->AddScriptingToolbar(Toolbar);
 		InControlRigEditor->GetToolbarBuilder()->AddBlueprintGlobalOptionsToolbar(Toolbar);
 	}
+#endif
 }
 
 void FControlRigEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 {
+#if WITH_RIGVMLEGACYEDITOR
 	TSharedPtr<FBlueprintEditor> BP = MyBlueprintEditor.Pin();
+#else
+	TSharedPtr<FRigVMNewEditor> BP = Editor.Pin();
+#endif
 	
 	BP->RegisterToolbarTab(InTabManager.ToSharedRef());
 
 	// Mode-specific setup
+#if WITH_RIGVMLEGACYEDITOR
 	BP->PushTabFactories(CoreTabFactories);
 	BP->PushTabFactories(BlueprintEditorTabFactories);
+#endif
 	BP->PushTabFactories(TabFactories);
 }
 
@@ -175,7 +199,9 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 						->SetHideTabWell(false)
 						->SetSizeCoefficient(0.5f)
 						->AddTab(FRigModuleAssetBrowserTabSummoner::TabID, ETabState::OpenedTab)
+#if WITH_RIGVMLEGACYEDITOR
 						->SetForegroundTab(FBlueprintEditorTabs::DetailsID)
+#endif
 					)
 					->Split
 					(
@@ -185,7 +211,9 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 						->SetSizeCoefficient(0.5f)
 						->SetForegroundTab(FModularRigModelTabSummoner::TabID)
 						->AddTab(FModularRigModelTabSummoner::TabID, ETabState::OpenedTab)
+#if WITH_RIGVMLEGACYEDITOR
 						->AddTab(FBlueprintEditorTabs::MyBlueprintID, ETabState::OpenedTab)
+#endif
 					)
 				)
 				->Split
@@ -202,8 +230,10 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.2f)
 					->SetHideTabWell(false)
+#if WITH_RIGVMLEGACYEDITOR
 					->SetForegroundTab(FBlueprintEditorTabs::DetailsID)
 					->AddTab(FBlueprintEditorTabs::DetailsID, ETabState::OpenedTab)
+#endif
 					->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 					->AddTab(FRigHierarchyTabSummoner::TabID, ETabState::OpenedTab)
 				)
@@ -213,16 +243,22 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 
 void FModularRigEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 {
+#if WITH_RIGVMLEGACYEDITOR
 	TSharedPtr<FBlueprintEditor> BP = MyBlueprintEditor.Pin();
+#else
+	TSharedPtr<FRigVMNewEditor> BP = Editor.Pin();
+#endif
 	
 	BP->RegisterToolbarTab(InTabManager.ToSharedRef());
 
 	static const TArray<FName> DisallowedTabs = {
+#if WITH_RIGVMLEGACYEDITOR
 		FBlueprintEditorTabs::PaletteID,
 		FBlueprintEditorTabs::ReplaceNodeReferencesID,
 		FBlueprintEditorTabs::CompilerResultsID,
 		FBlueprintEditorTabs::FindResultsID,
 		FBlueprintEditorTabs::BookmarksID,
+#endif
 		FRigVMExecutionStackTabSummoner::TabID
 	};
 
@@ -239,7 +275,9 @@ void FModularRigEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMa
 	};
 
 	// Mode-specific setup
+#if WITH_RIGVMLEGACYEDITOR
 	PushTabFactories(CoreTabFactories);
 	PushTabFactories(BlueprintEditorTabFactories);
+#endif
 	PushTabFactories(TabFactories);
 }

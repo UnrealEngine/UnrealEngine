@@ -108,7 +108,7 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 						continue;
 					}
 
-					TWeakPtr<FRigVMEditor> WeakEditor; // passing an empty RigVMEditor to FRigVMCollapseGraphLayout
+					TWeakPtr<FRigVMEditorBase> WeakEditor; // passing an empty RigVMEditor to FRigVMCollapseGraphLayout
 					IRigVMClientHost* RigVMClientHost = EdGraphNode->GetController()->GetClientHost();
 					check(RigVMClientHost);
 
