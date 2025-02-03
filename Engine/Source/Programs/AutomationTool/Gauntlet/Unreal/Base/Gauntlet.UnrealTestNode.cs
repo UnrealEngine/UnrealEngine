@@ -637,7 +637,7 @@ namespace Gauntlet
 					SessionRole.ConfigureDevice = TestRole.ConfigureDevice;
 					SessionRole.MapOverride = TestRole.MapOverride;
 					SessionRole.CompressScreenshots = TestRole.CompressScreenshots;
-
+					SessionRole.CreateGifFromScreenshots = TestRole.CreateGifFromScreenshots;
 					SessionRoles.Add(SessionRole);
 				}
 			}

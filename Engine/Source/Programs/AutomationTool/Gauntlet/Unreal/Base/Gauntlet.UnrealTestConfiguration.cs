@@ -500,6 +500,11 @@ namespace Gauntlet
 		/// Whether this role will compress screenshots produced as an artifact into a jpeg format
 		/// </summary>
 		public bool CompressScreenshots;
+
+		/// <summary>
+		/// Whether this role will create a gif from screenshots produced as an artifact
+		/// </summary>
+		public bool CreateGifFromScreenshots;
 	}
 
 	/// <summary>
