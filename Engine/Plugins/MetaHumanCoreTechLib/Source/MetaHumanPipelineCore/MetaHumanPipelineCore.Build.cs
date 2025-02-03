@@ -30,8 +30,10 @@ public class MetaHumanPipelineCore : ModuleRules
 			"Engine",
 			"EventLoop",
 			"ModelingOperators",
+			"CaptureDataCore",
 			"MetaHumanCoreTech",
 			"MetaHumanCoreTechLib",
+			"MetaHumanCaptureData",
 		});
 
 		if (Target.Type == TargetType.Editor)
