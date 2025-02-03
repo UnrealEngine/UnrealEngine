@@ -45,15 +45,7 @@ namespace HarmonixMetasound
 		FMidiStreamWriteRef MidiStreamOutPin;
 	};
 
-	class FMidiStreamMergeNode : public FNodeFacade
-	{
-	public:
-		FMidiStreamMergeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiStreamMergeOperator>())
-		{}
-		virtual ~FMidiStreamMergeNode() = default;
-	};
-
+	using FMidiStreamMergeNode = Metasound::TNodeFacade<FMidiStreamMergeOperator>;
 	METASOUND_REGISTER_NODE(FMidiStreamMergeNode)
 		
 	const FNodeClassMetadata& FMidiStreamMergeOperator::GetNodeInfo()

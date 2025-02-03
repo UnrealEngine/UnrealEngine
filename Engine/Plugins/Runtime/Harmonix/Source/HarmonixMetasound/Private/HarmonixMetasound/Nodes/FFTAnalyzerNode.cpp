@@ -265,14 +265,7 @@ namespace HarmonixMetasound
 		int32 SampleRate = 0;
 	};
 
-	class FFFTAnalyzerNode final : public FNodeFacade
-	{
-	public:
-		explicit FFFTAnalyzerNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FFFTAnalyzerOperator>())
-		{}
-	};
-
+	using FFFTAnalyzerNode = Metasound::TNodeFacade<FFFTAnalyzerOperator>;
 	METASOUND_REGISTER_NODE(FFFTAnalyzerNode);
 }
 

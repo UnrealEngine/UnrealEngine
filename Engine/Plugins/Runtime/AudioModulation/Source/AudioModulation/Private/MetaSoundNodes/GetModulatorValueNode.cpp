@@ -107,22 +107,6 @@ namespace AudioModulation
 			InOutVertexData.BindReadVertex("Out", OutValue);
 		}
 
-		virtual Metasound::FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual Metasound::FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Execute()
 		{
 			const FSoundModulatorAsset& ModulatorAsset = *Modulator;
@@ -185,16 +169,7 @@ namespace AudioModulation
 		Metasound::TDataWriteReference<float> OutValue;
 	};
 
-	class FGetModulatorValueNode : public Metasound::FNodeFacade
-	{
-	public:
-		FGetModulatorValueNode(const Metasound::FNodeInitData& InInitData)
-			: Metasound::FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FGetModulatorValueNodeOperator>())
-		{
-		}
-
-		virtual ~FGetModulatorValueNode() = default;
-	};
+	using FGetModulatorValueNode = Metasound::TNodeFacade<FGetModulatorValueNodeOperator>;
 
 	METASOUND_REGISTER_NODE(FGetModulatorValueNode)
 } // namespace AudioModulation

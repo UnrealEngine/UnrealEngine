@@ -330,8 +330,6 @@ namespace HarmonixMetasound
 		}
 	};
 
-	template <int32 NUM_CHANNELS> class FFusionSamplerNode;
-
 	/**********************************************************************************************************
 	***********************************************************************************************************
 	* TEMPLATE FFusionSamplerOperator
@@ -378,7 +376,7 @@ namespace HarmonixMetasound
 			}
 			check (OutputChannelLayout != EAudioBufferChannelLayout::Raw);
 
-			const FFusionSamplerNode<NUM_CHANNELS>& PlayerNode = static_cast<const FFusionSamplerNode<NUM_CHANNELS>&>(InParams.Node);
+			const TNodeFacade<FFusionSamplerOperator<NUM_CHANNELS>>& PlayerNode = static_cast<const TNodeFacade<FFusionSamplerOperator<NUM_CHANNELS>>&>(InParams.Node);
 			FFusionSamplerOperatorBase::FConstructionArgs ConstructionArgs(InParams, OutputChannelLayout);
 			return MakeUnique<FFusionSamplerOperator<NUM_CHANNELS>>(ConstructionArgs);
 		}
@@ -522,28 +520,13 @@ namespace HarmonixMetasound
 
 	/**********************************************************************************************************
 	***********************************************************************************************************
-	* TEMPLATE FFusionSamplerNode
-	***********************************************************************************************************
-	*********************************************************************************************************/
-	template <int32 NUM_CHANNELS>
-	class FFusionSamplerNode : public FNodeFacade
-	{
-	public: 
-		FFusionSamplerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FFusionSamplerOperator<NUM_CHANNELS>>())
-		{}
-		virtual ~FFusionSamplerNode() = default;
-	};
-
-	/**********************************************************************************************************
-	***********************************************************************************************************
 	* TEMPLATE FFusionSamplerOperator & FFusionSamplerNode EXPLICIT INSTANTIATIONS
 	***********************************************************************************************************
 	*********************************************************************************************************/
 	template class FFusionSamplerOperator<1>;
 	template class FFusionSamplerOperator<2>;
-	using FFusionSamplerNodeMono   = FFusionSamplerNode<1>;
-	using FFusionSamplerNodeStereo = FFusionSamplerNode<2>;
+	using FFusionSamplerNodeMono   = TNodeFacade<FFusionSamplerOperator<1>>;
+	using FFusionSamplerNodeStereo = TNodeFacade<FFusionSamplerOperator<2>>;
 	METASOUND_REGISTER_NODE(FFusionSamplerNodeMono)
 	METASOUND_REGISTER_NODE(FFusionSamplerNodeStereo)
 

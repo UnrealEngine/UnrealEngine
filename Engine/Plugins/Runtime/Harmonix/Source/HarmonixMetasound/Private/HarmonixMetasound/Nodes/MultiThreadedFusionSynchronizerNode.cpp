@@ -301,22 +301,13 @@ namespace HarmonixMetasound
 	* TEMPLATE FMultiThreadedFusionSynchronizerNode
 	***********************************************************************************************************
 	*********************************************************************************************************/
-	template <int32 NUM_SAMPLERS, int32 NUM_CHANNELS>
-	class TMultiThreadedFusionSynchronizerNode : public FNodeFacade
-	{
-	public:
-		TMultiThreadedFusionSynchronizerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<TMultiThreadedFusionSynchronizerOperator<NUM_SAMPLERS, NUM_CHANNELS>>())
-		{}
-		virtual ~TMultiThreadedFusionSynchronizerNode() = default;
-	};
 
-	using F4MonoInstanceSynchronizerNode = TMultiThreadedFusionSynchronizerNode<4,1>;
-	using F8MonoInstanceSynchronizerNode = TMultiThreadedFusionSynchronizerNode<8,1>;
+	using F4MonoInstanceSynchronizerNode = Metasound::TNodeFacade<TMultiThreadedFusionSynchronizerOperator<4,1>>;
+	using F8MonoInstanceSynchronizerNode = Metasound::TNodeFacade<TMultiThreadedFusionSynchronizerOperator<8,1>>;
 	METASOUND_REGISTER_NODE(F4MonoInstanceSynchronizerNode)
 	METASOUND_REGISTER_NODE(F8MonoInstanceSynchronizerNode)
-	using F4StereoInstanceSynchronizerNode = TMultiThreadedFusionSynchronizerNode<4,2>;
-	using F8StereoInstanceSynchronizerNode = TMultiThreadedFusionSynchronizerNode<8,2>;
+	using F4StereoInstanceSynchronizerNode = Metasound::TNodeFacade<TMultiThreadedFusionSynchronizerOperator<4,2>>;
+	using F8StereoInstanceSynchronizerNode = Metasound::TNodeFacade<TMultiThreadedFusionSynchronizerOperator<8,2>>;
 	METASOUND_REGISTER_NODE(F4StereoInstanceSynchronizerNode)
 	METASOUND_REGISTER_NODE(F8StereoInstanceSynchronizerNode)
 }

@@ -50,15 +50,7 @@ namespace HarmonixMetasound
 		FMusicTimestampWriteRef MusicTimeStampOutPin;
 	};
 
-	class FMusicTimestampBuilderNode : public FNodeFacade
-	{
-	public:
-		FMusicTimestampBuilderNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMusicTimestampBuilderOperator>())
-		{}
-		virtual ~FMusicTimestampBuilderNode() = default;
-	};
-
+	using FMusicTimestampBuilderNode = Metasound::TNodeFacade<FMusicTimestampBuilderOperator>;
 	METASOUND_REGISTER_NODE(FMusicTimestampBuilderNode)
 
 	const FNodeClassMetadata& FMusicTimestampBuilderOperator::GetNodeInfo()

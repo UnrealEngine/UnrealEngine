@@ -60,15 +60,7 @@ namespace HarmonixMetasound
 		void MergeOrCreateNoteOffsForDeselectedStream(int32 SelectedStreamIndex);
 	};
 
-	class FMidiStreamSelectNode : public FNodeFacade
-	{
-	public:
-		FMidiStreamSelectNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiStreamSelectOperator>())
-		{}
-		virtual ~FMidiStreamSelectNode() = default;
-	};
-
+	using FMidiStreamSelectNode = Metasound::TNodeFacade<FMidiStreamSelectOperator>;
 	METASOUND_REGISTER_NODE(FMidiStreamSelectNode)
 
 	const FNodeClassMetadata& FMidiStreamSelectOperator::GetNodeInfo()

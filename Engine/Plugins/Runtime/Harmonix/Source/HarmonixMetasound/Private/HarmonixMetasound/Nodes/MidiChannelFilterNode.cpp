@@ -168,15 +168,7 @@ namespace HarmonixMetasound::Nodes::MidiChannelFilter
 		int32 LastChannelValue = -1;
 	};
 
-	class FMidiChannelFilterNode final : public Metasound::FNodeFacade
-	{
-	public:
-		explicit FMidiChannelFilterNode(const Metasound::FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FMidiChannelFilterOperator>())
-		{}
-		virtual ~FMidiChannelFilterNode() override = default;
-	};
-
+	using FMidiChannelFilterNode = Metasound::TNodeFacade<FMidiChannelFilterOperator>;
 	METASOUND_REGISTER_NODE(FMidiChannelFilterNode)
 }
 

@@ -171,15 +171,7 @@ namespace HarmonixMetasound::Nodes::MidiPlayerNode
 		virtual void InitTransportImpl() override;
 	};
 
-	class FMidiPlayerNode : public FNodeFacade
-	{
-	public:
-		FMidiPlayerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiPlayerOperator>())
-		{}
-		virtual ~FMidiPlayerNode() = default;
-	};
-
+	using FMidiPlayerNode = Metasound::TNodeFacade<FMidiPlayerOperator>;
 	METASOUND_REGISTER_NODE(FMidiPlayerNode)
 
 	const FNodeClassMetadata& FMidiPlayerOperator::GetNodeInfo()

@@ -59,15 +59,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 			const int32 InSeekPrerollBars);
 	};
 
-	class FMetronomeNode : public FNodeFacade
-	{
-	public:
-		FMetronomeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMetronomeOperator>())
-		{}
-		virtual ~FMetronomeNode() = default;
-	};
-
+	using FMetronomeNode = Metasound::TNodeFacade<FMetronomeOperator>;
 	METASOUND_REGISTER_NODE(FMetronomeNode)
 
 	const FNodeClassMetadata& FMetronomeOperator::GetNodeInfo()

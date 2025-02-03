@@ -391,14 +391,7 @@ namespace HarmonixMetasound::Nodes::MultibandAnalyzer
 		bool BypassedOutputValid{ false };
 	};
 
-	class FMultibandAnalyzerNode final : public Metasound::FNodeFacade
-	{
-	public:
-		explicit FMultibandAnalyzerNode(const Metasound::FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FOp>())
-		{}
-	};
-
+	using FMultibandAnalyzerNode = Metasound::TNodeFacade<FOp>;
 	METASOUND_REGISTER_NODE(FMultibandAnalyzerNode);
 }
 

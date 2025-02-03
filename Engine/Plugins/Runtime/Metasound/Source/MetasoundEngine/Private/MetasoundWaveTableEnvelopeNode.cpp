@@ -156,22 +156,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex("Out", OutWriteRef);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		float GetStopValue(WaveTable::FWaveTableSampler::ESingleSampleMode InSampleMode) const
 		{
 			using namespace WaveTable;
@@ -355,17 +339,7 @@ namespace Metasound
 		bool bPaused = false;
 	};
 
-	class FMetasoundWaveTableEnvelopeNode : public FNodeFacade
-	{
-	public:
-		FMetasoundWaveTableEnvelopeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMetasoundWaveTableEnvelopeNodeOperator>())
-		{
-		}
-
-		virtual ~FMetasoundWaveTableEnvelopeNode() = default;
-	};
-
+	using FMetasoundWaveTableEnvelopeNode = TNodeFacade<FMetasoundWaveTableEnvelopeNodeOperator>;
 	METASOUND_REGISTER_NODE(FMetasoundWaveTableEnvelopeNode)
 } // namespace Metasound
 

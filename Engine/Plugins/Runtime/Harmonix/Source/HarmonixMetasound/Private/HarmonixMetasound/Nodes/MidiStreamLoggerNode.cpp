@@ -33,8 +33,6 @@ namespace HarmonixMetasound
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 
 		void Reset(const FResetParams& ResetParams);
 
@@ -49,15 +47,7 @@ namespace HarmonixMetasound
 		void DumpMidiEvent(const FMidiStreamEvent& MidiEvent);
 	};
 
-	class FMidiStreamLoggerNode : public FNodeFacade
-	{
-	public:
-		FMidiStreamLoggerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiStreamLoggerOperator>())
-		{}
-		virtual ~FMidiStreamLoggerNode() = default;
-	};
-
+	using FMidiStreamLoggerNode = Metasound::TNodeFacade<FMidiStreamLoggerOperator>;
 	METASOUND_REGISTER_NODE(FMidiStreamLoggerNode)
 		
 	const FNodeClassMetadata& FMidiStreamLoggerOperator::GetNodeInfo()
@@ -130,22 +120,6 @@ namespace HarmonixMetasound
 
 	void FMidiStreamLoggerOperator::BindOutputs(FOutputVertexInterfaceData& InVertexData)
 	{
-	}
-
-	FDataReferenceCollection FMidiStreamLoggerOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FMidiStreamLoggerOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FMidiStreamLoggerOperator::Reset(const FResetParams& ResetParams)

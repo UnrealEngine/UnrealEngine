@@ -62,15 +62,7 @@ namespace HarmonixMetasound
 		static constexpr float kTinyTempoSpeed = 0.0001f;
 	};
 
-	class FMidiClockStateNode : public FNodeFacade
-	{
-	public:
-		FMidiClockStateNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiClockStateOperator>())
-		{}
-		virtual ~FMidiClockStateNode() = default;
-	};
-
+	using FMidiClockStateNode = Metasound::TNodeFacade<FMidiClockStateOperator>;
 	METASOUND_REGISTER_NODE(FMidiClockStateNode)
 		
 	const FNodeClassMetadata& FMidiClockStateOperator::GetNodeInfo()

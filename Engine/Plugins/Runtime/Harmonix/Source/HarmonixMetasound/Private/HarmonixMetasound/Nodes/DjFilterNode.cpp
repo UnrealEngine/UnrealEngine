@@ -207,14 +207,7 @@ namespace HarmonixMetasound::Nodes::DjFilter
 		Harmonix::Dsp::Effects::FDjFilter Filter;
 	};
 
-	class FDjFilterNode final : public Metasound::FNodeFacade
-	{
-	public:
-		explicit FDjFilterNode(const Metasound::FNodeInitData& InitData)
-		: FNodeFacade(InitData.InstanceName, InitData.InstanceID, Metasound::TFacadeOperatorClass<FOp>())
-		{}
-	};
-	
+	using FDjFilterNode = Metasound::TNodeFacade<FOp>;
 	METASOUND_REGISTER_NODE(FDjFilterNode);
 }
 

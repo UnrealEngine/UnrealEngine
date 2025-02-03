@@ -47,8 +47,6 @@ namespace Metasound
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults);
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Execute();
 		void Reset(const IOperator::FResetParams& InParams);
 
@@ -143,22 +141,6 @@ namespace Metasound
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamAssetPath), PathOutput);
 	}
 
-	FDataReferenceCollection FWaveInfoNodeOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FWaveInfoNodeOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
 	void FWaveInfoNodeOperator::Execute()
 	{
 		FSoundWaveProxyPtr ProxyPtr = (*WaveAsset).GetSoundWaveProxy();
@@ -197,22 +179,7 @@ namespace Metasound
 		Execute();
 	}
 
-	class FWaveInfoNode : public FNodeFacade
-	{
-	public:
-		// public node api needs to define two conversion constructors:
-		// (1: from FString)
-		FWaveInfoNode(const Metasound::FVertexName& InInstanceName, const FGuid& InInstanceID)
-			: FNodeFacade(InInstanceName, InInstanceID, TFacadeOperatorClass < FWaveInfoNodeOperator >())
-		{ }
-
-		// (2: From an NodeInitData struct)
-		FWaveInfoNode(const FNodeInitData& InInitData)
-			: FWaveInfoNode(InInitData.InstanceName, InInitData.InstanceID)
-		{ }
-
-	};
-
+	using FWaveInfoNode = TNodeFacade<FWaveInfoNodeOperator>;
 	METASOUND_REGISTER_NODE(FWaveInfoNode);
 
 } // namespace Metasound

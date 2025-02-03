@@ -150,15 +150,8 @@ namespace HarmonixMetasound
 		FTriggerWriteRef TriggerOutPin;
 	};
 
-	class FMidiTextTriggerNode_V1 final : public FNodeFacade
-	{
-	public:
-		explicit FMidiTextTriggerNode_V1(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiTextTriggerOperator_V1>())
-		{}
-		virtual ~FMidiTextTriggerNode_V1() override = default;
-	};
-
+	
+	using FMidiTextTriggerNode_V1 = Metasound::TNodeFacade<FMidiTextTriggerOperator_V1>;
 	METASOUND_REGISTER_NODE(FMidiTextTriggerNode_V1)
 }
 

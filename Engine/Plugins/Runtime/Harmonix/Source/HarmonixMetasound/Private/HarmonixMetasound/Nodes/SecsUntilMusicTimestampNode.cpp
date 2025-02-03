@@ -206,14 +206,7 @@ namespace HarmonixMetasound::Nodes::SecsUntilMusicTimestampNode
 		float MsOfTimestamp = Never;
 	};
 
-	class FSecsUntilMusicTimestampNode final : public FNodeFacade
-	{
-	public:
-		explicit FSecsUntilMusicTimestampNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FOp>())
-		{}
-	};
-
+	using FSecsUntilMusicTimestampNode = Metasound::TNodeFacade<FOp>;
 	METASOUND_REGISTER_NODE(FSecsUntilMusicTimestampNode);
 }
 

@@ -312,19 +312,10 @@ namespace HarmonixMetasound::Nodes::MorphingLFO
 			LFO.Advance(Output, NumSamples);
 		}
 	}
-	
-	template<typename OutputDataType>
-	class TNode final : public FNodeFacade
-	{
-	public:
-		explicit TNode(const FNodeInitData& InitData)
-		: FNodeFacade(InitData.InstanceName, InitData.InstanceID, Metasound::TFacadeOperatorClass<TOp<OutputDataType>>())
-		{}
-	};
 
-	using FMorphingLFOFloatNode = TNode<float>;
+	using FMorphingLFOFloatNode = Metasound::TNodeFacade<TOp<float>>;
 	METASOUND_REGISTER_NODE(FMorphingLFOFloatNode);
-	using FMorphingLFOAudioNode = TNode<FAudioBuffer>;
+	using FMorphingLFOAudioNode = Metasound::TNodeFacade<TOp<FAudioBuffer>>;
 	METASOUND_REGISTER_NODE(FMorphingLFOAudioNode);
 }
 

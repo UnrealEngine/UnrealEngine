@@ -165,14 +165,7 @@ namespace HarmonixMetasound::Nodes::Peak
 		FOutputs Outputs;
 	};
 
-	class FPeakNode final : public Metasound::FNodeFacade
-	{
-	public:
-		explicit FPeakNode(const Metasound::FNodeInitData& InitData)
-		: FNodeFacade(InitData.InstanceName, InitData.InstanceID, Metasound::TFacadeOperatorClass<FOp>())
-		{}
-	};
-	
+	using FPeakNode = Metasound::TNodeFacade<FOp>;
 	METASOUND_REGISTER_NODE(FPeakNode);
 }
 

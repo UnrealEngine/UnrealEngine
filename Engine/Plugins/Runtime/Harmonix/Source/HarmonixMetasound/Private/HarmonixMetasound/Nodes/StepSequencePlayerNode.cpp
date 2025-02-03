@@ -82,8 +82,6 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 		void Reset(const FResetParams& ResetParams);
 		void Execute();
 
@@ -145,15 +143,7 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 
 	};
 
-	class FStepSequencePlayerNode : public FNodeFacade
-	{
-	public:
-		FStepSequencePlayerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FStepSequencePlayerOperator>())
-		{}
-		virtual ~FStepSequencePlayerNode() = default;
-	};
-
+	using FStepSequencePlayerNode = TNodeFacade<FStepSequencePlayerOperator>;
 	METASOUND_REGISTER_NODE(FStepSequencePlayerNode)
 
 	const FNodeClassMetadata& FStepSequencePlayerOperator::GetNodeInfo()
@@ -310,22 +300,6 @@ namespace HarmonixMetasound::Nodes::StepSequencePlayer
 	{
 		using namespace CommonPinNames;
 		InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::MidiStream), MidiOutPin);
-	}
-
-	FDataReferenceCollection FStepSequencePlayerOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FStepSequencePlayerOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FStepSequencePlayerOperator::Reset(const FResetParams& ResetParams)

@@ -107,22 +107,6 @@ namespace Metasound
 			InOutVertexData.BindReadVertex("Out", OutTable);
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 	private:
 		void ComputeGainIndexData(const TArray<FWaveTableData>& WaveTables, EWaveTableSamplingMode InSampleMode, ::WaveTable::FWaveTable& OutputWaveTable)
 		{
@@ -286,17 +270,7 @@ namespace Metasound
 		FWaveTableWriteRef OutTable;
 	};
 
-	class FMetasoundWaveTableGetNode : public FNodeFacade
-	{
-	public:
-		FMetasoundWaveTableGetNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMetasoundWaveTableGetNodeOperator>())
-		{
-		}
-
-		virtual ~FMetasoundWaveTableGetNode() = default;
-	};
-
+	using FMetasoundWaveTableGetNode = TNodeFacade<FMetasoundWaveTableGetNodeOperator>;
 	METASOUND_REGISTER_NODE(FMetasoundWaveTableGetNode)
 } // namespace Metasound
 

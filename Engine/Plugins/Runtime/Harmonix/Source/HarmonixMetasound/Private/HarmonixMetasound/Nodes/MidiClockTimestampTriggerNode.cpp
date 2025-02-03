@@ -69,15 +69,7 @@ namespace HarmonixMetasound
 		void CalculateTriggerTick();
 	};
 
-	class FMidiClockTimestampTriggerNode : public FNodeFacade
-	{
-	public:
-		FMidiClockTimestampTriggerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiClockTimestampTriggerOperator>())
-		{}
-		virtual ~FMidiClockTimestampTriggerNode() = default;
-	};
-
+	using FMidiClockTimestampTriggerNode = Metasound::TNodeFacade<FMidiClockTimestampTriggerOperator>;
 	METASOUND_REGISTER_NODE(FMidiClockTimestampTriggerNode)
 		
 	const FNodeClassMetadata& FMidiClockTimestampTriggerOperator::GetNodeInfo()

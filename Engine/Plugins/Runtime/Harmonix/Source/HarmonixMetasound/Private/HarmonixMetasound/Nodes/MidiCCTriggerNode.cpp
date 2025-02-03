@@ -200,14 +200,7 @@ namespace HarmonixMetasound::Nodes::MidiCCTriggerNode
 		FOutputs Outputs;
 	};
 
-	class FMidiCCTriggerNode_V1 final : public FNodeFacade
-	{
-	public:
-		explicit FMidiCCTriggerNode_V1(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FMidiCCTriggerOperator_V1>())
-		{}
-	};
-
+	using FMidiCCTriggerNode_V1 = Metasound::TNodeFacade<FMidiCCTriggerOperator_V1>;
 	METASOUND_REGISTER_NODE(FMidiCCTriggerNode_V1);
 
 	class FMidiCCTriggerOperator_V0 final : public Metasound::TExecutableOperator<FMidiCCTriggerOperator_V0>
@@ -382,14 +375,7 @@ namespace HarmonixMetasound::Nodes::MidiCCTriggerNode
 			FOutputs Outputs;
 	};
 
-	class FMidiCCTriggerNode_V0 final : public FNodeFacade
-	{
-	public:
-		explicit FMidiCCTriggerNode_V0(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FMidiCCTriggerOperator_V0>())
-		{}
-	};
-
+	using FMidiCCTriggerNode_V0 = Metasound::TNodeFacade<FMidiCCTriggerOperator_V0>;
 	METASOUND_REGISTER_NODE(FMidiCCTriggerNode_V0);
 }
 

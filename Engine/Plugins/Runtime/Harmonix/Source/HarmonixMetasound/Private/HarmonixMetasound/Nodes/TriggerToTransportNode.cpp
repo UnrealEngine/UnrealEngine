@@ -50,8 +50,6 @@ namespace HarmonixMetasound::Nodes::TriggerToTransportNode
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
 		virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
-		virtual FDataReferenceCollection GetInputs() const override;
-		virtual FDataReferenceCollection GetOutputs() const override;
 
 		void Reset(const FResetParams& ResetParams);
 		
@@ -72,15 +70,7 @@ namespace HarmonixMetasound::Nodes::TriggerToTransportNode
 		FMusicTransportEventStreamWriteRef TransportOutPin;
 	};
 
-	class FTriggerToTransportNode : public FNodeFacade
-	{
-	public:
-		FTriggerToTransportNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FTriggerToTransportOperator>())
-		{}
-		virtual ~FTriggerToTransportNode() override = default;
-	};
-
+	using FTriggerToTransportNode = Metasound::TNodeFacade<FTriggerToTransportOperator>;
 	METASOUND_REGISTER_NODE(FTriggerToTransportNode)
 
 	const FNodeClassMetadata& FTriggerToTransportOperator::GetNodeInfo()
@@ -202,22 +192,6 @@ namespace HarmonixMetasound::Nodes::TriggerToTransportNode
 	void FTriggerToTransportOperator::BindOutputs(FOutputVertexInterfaceData& InVertexData)
 	{
 		InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::Transport), TransportOutPin);
-	}
-
-	FDataReferenceCollection FTriggerToTransportOperator::GetInputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
-	}
-
-	FDataReferenceCollection FTriggerToTransportOperator::GetOutputs() const
-	{
-		// This should never be called. Bind(...) is called instead. This method
-		// exists as a stop-gap until the API can be deprecated and removed.
-		checkNoEntry();
-		return {};
 	}
 
 	void FTriggerToTransportOperator::Reset(const FResetParams& ResetParams)

@@ -211,14 +211,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 		Harmonix::Midi::Ops::FMidiPulseGenerator PulseGenerator;
 	};
 
-	class FMidiPulseGeneratorNode final : public Metasound::FNodeFacade
-	{
-	public:
-		explicit FMidiPulseGeneratorNode(const Metasound::FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FMidiPulseGeneratorOperator>())
-		{}
-	};
-
+	using FMidiPulseGeneratorNode = Metasound::TNodeFacade<FMidiPulseGeneratorOperator>;
 	METASOUND_REGISTER_NODE(FMidiPulseGeneratorNode)
 }
 

@@ -233,22 +233,6 @@ namespace Metasound
 		{
 		}
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Execute()
 		{
 			const FAudioBusProxyPtr& BusProxy = AudioBusAsset->GetAudioBusProxy();
@@ -341,14 +325,7 @@ namespace Metasound
 	};
 
 	template<uint32 NumChannels>
-	class TAudioBusWriterNode : public FNodeFacade
-	{
-	public:
-		TAudioBusWriterNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<TAudioBusWriterOperator<NumChannels>>())
-		{
-		}
-	};
+	using TAudioBusWriterNode = TNodeFacade<TAudioBusWriterOperator<NumChannels>>;
 
 #define REGISTER_AUDIO_BUS_WRITER_NODE(ChannelCount) \
 	using FAudioBusWriterNode_##ChannelCount = TAudioBusWriterNode<ChannelCount>; \

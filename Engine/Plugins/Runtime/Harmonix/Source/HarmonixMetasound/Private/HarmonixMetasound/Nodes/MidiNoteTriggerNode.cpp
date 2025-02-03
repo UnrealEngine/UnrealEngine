@@ -237,15 +237,7 @@ namespace HarmonixMetasound::Nodes::MidiNoteTriggerNode
 		Harmonix::Midi::Ops::FStuckNoteGuard StuckNoteGuard;
 	};
 
-	class FMidiNoteTriggerNode_V1 final : public FNodeFacade
-	{
-	public:
-		explicit FMidiNoteTriggerNode_V1(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiNoteTriggerOperator_V1>())
-		{}
-		virtual ~FMidiNoteTriggerNode_V1() override = default;
-	};
-
+	using FMidiNoteTriggerNode_V1 = Metasound::TNodeFacade<FMidiNoteTriggerOperator_V1>;
 	METASOUND_REGISTER_NODE(FMidiNoteTriggerNode_V1)
 }
 

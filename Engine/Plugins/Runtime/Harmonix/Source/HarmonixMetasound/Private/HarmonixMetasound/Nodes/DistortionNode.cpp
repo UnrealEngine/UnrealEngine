@@ -425,14 +425,7 @@ namespace HarmonixMetasound
 		}
 	};
 
-	class FDistortionNode final : public FNodeFacade
-	{
-	public:
-		explicit FDistortionNode(const FNodeInitData& InitData)
-			: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FDistortionOperator>())
-		{}
-	};
-
+	using FDistortionNode = Metasound::TNodeFacade<FDistortionOperator>;
 	METASOUND_REGISTER_NODE(FDistortionNode);
 }
 

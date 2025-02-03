@@ -272,15 +272,7 @@ namespace HarmonixMetasound::Nodes::MidiClockOffset
 		float PrevOffsetBeats = 0.0f;
 	};
 
-	class FMidiClockOffsetNode : public FNodeFacade
-	{
-	public:
-		FMidiClockOffsetNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiClockOffsetOperator>())
-		{}
-	virtual ~FMidiClockOffsetNode() = default;
-	};
-
+	using FMidiClockOffsetNode = Metasound::TNodeFacade<FMidiClockOffsetOperator>;
 	METASOUND_REGISTER_NODE(FMidiClockOffsetNode)
 }
 

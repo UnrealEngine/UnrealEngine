@@ -310,22 +310,6 @@ namespace HarmonixMetasound::DelayNode
 			InVertexData.BindReadVertex(Outputs::AudioRightName, Outputs.AudioRight);
 		}
 		
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-		
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed.
-			checkNoEntry();
-			return {};
-		}
-
 		void Reset(const FResetParams& Params)
 		{
 			Delay.Unprepare();
@@ -441,14 +425,7 @@ namespace HarmonixMetasound::DelayNode
 		FOutputs Outputs;
 	};
 
-	class FDelayNode final : public FNodeFacade
-	{
-	public:
-		explicit FDelayNode(const FNodeInitData& InitData)
-		: FNodeFacade(InitData.InstanceName, InitData.InstanceID, TFacadeOperatorClass<FDelayOperator>())
-		{}
-	};
-
+	using FDelayNode = Metasound::TNodeFacade<FDelayOperator>;
 	METASOUND_REGISTER_NODE(FDelayNode);
 }
 

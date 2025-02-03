@@ -184,15 +184,7 @@ namespace HarmonixMetasound::Nodes::MidiNoteFilter
 		Harmonix::Midi::Ops::FMidiNoteFilter Filter;
 	};
 
-	class FMidiNoteFilterNode final : public Metasound::FNodeFacade
-	{
-	public:
-		explicit FMidiNoteFilterNode(const Metasound::FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, Metasound::TFacadeOperatorClass<FMidiNoteFilterOperator>())
-		{}
-		virtual ~FMidiNoteFilterNode() override = default;
-	};
-
+	using FMidiNoteFilterNode = Metasound::TNodeFacade<FMidiNoteFilterOperator>;
 	METASOUND_REGISTER_NODE(FMidiNoteFilterNode)
 }
 

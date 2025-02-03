@@ -118,26 +118,6 @@ namespace Metasound
 			using namespace WaveTableEvaluateNode;
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParam), OutWriteRef);
 		}
-		
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed. 
-			checkNoEntry();
-
-			FDataReferenceCollection InputDataReferences;
-			return InputDataReferences;
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			// This should never be called. Bind(...) is called instead. This method
-			// exists as a stop-gap until the API can be deprecated and removed. 
-			checkNoEntry();
-
-			FDataReferenceCollection OutputDataReferences;
-			return OutputDataReferences;
-		}
 
 		void Execute()
 		{
@@ -178,17 +158,7 @@ namespace Metasound
 		FFloatWriteRef OutWriteRef;
 	};
 
-	class FMetasoundWaveTableEvaluateNode : public FNodeFacade
-	{
-	public:
-		FMetasoundWaveTableEvaluateNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMetasoundWaveTableEvaluateNodeOperator>())
-		{
-		}
-
-		virtual ~FMetasoundWaveTableEvaluateNode() = default;
-	};
-
+	using FMetasoundWaveTableEvaluateNode = TNodeFacade<FMetasoundWaveTableEvaluateNodeOperator>;
 	METASOUND_REGISTER_NODE(FMetasoundWaveTableEvaluateNode)
 } // namespace Metasound
 

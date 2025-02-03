@@ -169,15 +169,7 @@ namespace HarmonixMetasound::Nodes::MidiNoteTranspose
 		FOutputs Outputs;
 	};
 
-	class FMidiNoteTransposeNode final : public FNodeFacade
-	{
-	public:
-		explicit FMidiNoteTransposeNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiNoteTransposeOperator>())
-		{}
-		virtual ~FMidiNoteTransposeNode() override = default;
-	};
-
+	using FMidiNoteTransposeNode = TNodeFacade<FMidiNoteTransposeOperator>;
 	METASOUND_REGISTER_NODE(FMidiNoteTransposeNode)
 }
 

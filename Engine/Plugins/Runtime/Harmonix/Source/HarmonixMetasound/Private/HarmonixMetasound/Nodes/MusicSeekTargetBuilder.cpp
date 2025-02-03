@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -131,15 +131,7 @@ namespace HarmonixMetasound::Nodes::BarBeatToSeekTarget
 		FMusicSeekTargetWriteRef SeekTargetOutPin;
 	};
 
-	class FBarBeatToSeekTargetNode : public FNodeFacade
-	{
-	public:
-		FBarBeatToSeekTargetNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FBarBeatToSeekTargetOperator>())
-		{}
-		virtual ~FBarBeatToSeekTargetNode() = default;
-	};
-
+	using FBarBeatToSeekTargetNode = Metasound::TNodeFacade<FBarBeatToSeekTargetOperator>;
 	METASOUND_REGISTER_NODE(FBarBeatToSeekTargetNode);
 }
 
@@ -252,15 +244,7 @@ namespace HarmonixMetasound::Nodes::TimeMsToSeekTarget
 		FMusicSeekTargetWriteRef SeekTargetOutPin;
 	};
 
-	class FTimeMsToSeekTargetNode : public FNodeFacade
-	{
-	public:
-		FTimeMsToSeekTargetNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FTimeMsToSeekTargetOperator>())
-		{}
-		virtual ~FTimeMsToSeekTargetNode() = default;
-	};
-
+	using FTimeMsToSeekTargetNode = Metasound::TNodeFacade<FTimeMsToSeekTargetOperator>;
 	METASOUND_REGISTER_NODE(FTimeMsToSeekTargetNode);
 };
 
@@ -373,15 +357,7 @@ namespace HarmonixMetasound::Nodes::MusicTimestampToSeekTarget
 		FMusicSeekTargetWriteRef SeekTargetOutPin;
 	};
 	
-	class FMusicTimestampToSeekTargetNode : public FNodeFacade
-	{
-	public:
-		FMusicTimestampToSeekTargetNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMusicTimestampToSeekTargetOperator>())
-		{}
-		virtual ~FMusicTimestampToSeekTargetNode() = default;
-	};
-	
+	using FMusicTimestampToSeekTargetNode = Metasound::TNodeFacade<FMusicTimestampToSeekTargetOperator>;
 	METASOUND_REGISTER_NODE(FMusicTimestampToSeekTargetNode);
 	
 };

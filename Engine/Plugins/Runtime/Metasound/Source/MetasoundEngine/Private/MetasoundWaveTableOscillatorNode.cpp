@@ -239,17 +239,7 @@ namespace Metasound
 		TDataWriteReference<FAudioBuffer> OutBufferWriteRef;
 	};
 
-	class FMetasoundWaveTableOscillatorNode : public FNodeFacade
-	{
-	public:
-		FMetasoundWaveTableOscillatorNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMetasoundWaveTableOscillatorNodeOperator>())
-		{
-		}
-
-		virtual ~FMetasoundWaveTableOscillatorNode() = default;
-	};
-
+	using FMetasoundWaveTableOscillatorNode = TNodeFacade<FMetasoundWaveTableOscillatorNodeOperator>;
 	METASOUND_REGISTER_NODE(FMetasoundWaveTableOscillatorNode)
 } // namespace Metasound
 

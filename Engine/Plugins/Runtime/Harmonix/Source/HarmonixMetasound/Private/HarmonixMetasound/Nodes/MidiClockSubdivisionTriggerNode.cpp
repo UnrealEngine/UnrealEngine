@@ -76,15 +76,7 @@ namespace HarmonixMetasound::Nodes::MidiClockSubdivisionTriggerNode
 		Harmonix::Midi::Ops::FPulseGenerator PulseGenerator;
 	};
 
-	class FMidiClockSubdivisionTriggerNode : public FNodeFacade
-	{
-	public:
-		FMidiClockSubdivisionTriggerNode(const FNodeInitData& InInitData)
-			: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, TFacadeOperatorClass<FMidiClockSubdivisionTriggerOperator>())
-		{}
-		virtual ~FMidiClockSubdivisionTriggerNode() override = default;
-	};
-
+	using FMidiClockSubdivisionTriggerNode = Metasound::TNodeFacade<FMidiClockSubdivisionTriggerOperator>;
 	METASOUND_REGISTER_NODE(FMidiClockSubdivisionTriggerNode)
 		
 	const FNodeClassMetadata& FMidiClockSubdivisionTriggerOperator::GetNodeInfo()
