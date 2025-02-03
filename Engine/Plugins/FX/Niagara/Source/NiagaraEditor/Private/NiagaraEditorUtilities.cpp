@@ -1393,13 +1393,19 @@ void FNiagaraEditorUtilities::GetFilteredScriptAssets(FGetFilteredScriptAssetsOp
 	TArray<FAssetData> FilteredScriptAssets;
 	AssetRegistryModule.Get().GetAssets(ScriptFilter, FilteredScriptAssets);
 
+	FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
 	for (int i = 0; i < FilteredScriptAssets.Num(); ++i)
 	{
+		if(AssetToolsModule.Get().IsAssetVisible(FilteredScriptAssets[i], true) == false)
+		{
+			continue;
+		}
+			
 		// Get the custom version the asset was saved with so it can be used below.
 		int32 NiagaraVersion = INDEX_NONE;
 		FilteredScriptAssets[i].GetTagValue(UNiagaraScript::NiagaraCustomVersionTagName, NiagaraVersion);
-
+		
 		// Check if the script is deprecated
 		if (InFilter.bIncludeDeprecatedScripts == false)
 		{
