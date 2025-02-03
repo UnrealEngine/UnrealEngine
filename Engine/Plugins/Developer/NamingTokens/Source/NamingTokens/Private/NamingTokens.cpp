@@ -2,10 +2,11 @@
 
 #include "NamingTokens.h"
 
-#include "NamingTokenContext.h"
+#include "NamingTokensEvaluationData.h"
 #include "NamingTokensLog.h"
 #include "Utils/NamingTokenUtils.h"
 
+#include "Engine/Engine.h"
 #include "Internationalization/Regex.h"
 #include "UObject/Package.h"
 
@@ -13,7 +14,6 @@
 
 UNamingTokens::UNamingTokens()
 {
-	NamingTokenContextClass = UNamingTokenContext::StaticClass();
 }
 
 void UNamingTokens::PostInitProperties()
@@ -40,7 +40,7 @@ void UNamingTokens::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 void UNamingTokens::EvaluateTestToken()
 {
-	const FNamingTokenResultData ResultData = EvaluateTokenString(TestTokenInput.ToString());
+	const FNamingTokenResultData ResultData = EvaluateTokenText(TestTokenInput);
 	TestTokenResult = ResultData.EvaluatedText;
 }
 #endif
@@ -49,30 +49,34 @@ void UNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 {
 }
 
-FNamingTokenResultData UNamingTokens::EvaluateTokenString(const FString& InTokenString)
+FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText)
 {
-	FNamingTokenResultData Result;
-	Result.OriginalString = InTokenString;
+	return EvaluateTokenText(InTokenText, FNamingTokensEvaluationData());
+}
 
-	const FString RawTokenString = PreProcessTokenString(InTokenString);
-	FText FormattedText = FText::FromString(RawTokenString);
-
-	const TObjectPtr<UNamingTokenContext> Context = CreateContext();
+FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText, const FNamingTokensEvaluationData& InEvaluationData)
+{
+	PreEvaluate(InEvaluationData);
 	
-	for (const FNamingTokenData& Token : GetDefaultTokens())
-	{
-		TryProcessToken(Token,Context, FormattedText);
-	}
+	FNamingTokenResultData Result;
+	Result.OriginalText = InTokenText;
 
-	for (const FNamingTokenData& Token : CustomTokens)
+	FText FormattedText = InTokenText;
 	{
-		TryProcessToken(Token,Context, FormattedText);
-	}
+		for (const FNamingTokenData& Token : GetDefaultTokens())
+		{
+			TryProcessToken(Token, FormattedText);
+		}
 
+		for (const FNamingTokenData& Token : CustomTokens)
+		{
+			TryProcessToken(Token, FormattedText);
+		}
+	}
 	Result.EvaluatedText = FormattedText;
-	FString FormattedString = FormattedText.ToString();
-
+	
 	// Split folder path and file name.
+	FString FormattedString = FormattedText.ToString();
 	int32 LastSlashIndex;
 	if (FormattedString.FindLastChar('/', LastSlashIndex))
 	{
@@ -88,13 +92,10 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenString(const FString& InToken
 		Result.FolderPath = TEXT("");
 		Result.FileName = FormattedString;
 	}
+
+	PostEvaluate();
 	
 	return Result;
-}
-
-FString UNamingTokens::CreateFormattedToken(const FNamingTokenData& InToken) const
-{
-	return FString::Printf(TEXT("{%s}"), *InToken.TokenKey);
 }
 
 FString UNamingTokens::GetFormattedTokensStringForDisplay() const
@@ -122,52 +123,31 @@ const TArray<FNamingTokenData>& UNamingTokens::GetDefaultTokens() const
 	return DefaultTokens;
 }
 
-UNamingTokenContext* UNamingTokens::CreateContext_Implementation() const
+FDateTime UNamingTokens::GetCurrentDateTime_Implementation() const
 {
-	const UClass* ContextClass = NamingTokenContextClass.LoadSynchronous();
-	if (!ContextClass)
-	{
-		ContextClass = UNamingTokenContext::StaticClass();
-	}
-	
-	TObjectPtr<UNamingTokenContext> Context = NewObject<UNamingTokenContext>(GetTransientPackage(), ContextClass);
-	Context->CurrentDateTime = FDateTime::Now();
-
-	return Context;
+	return CurrentEvaluationData.CurrentDateTime;
 }
 
-FString UNamingTokens::PreProcessTokenString(const FString& InTokenString) const
+void UNamingTokens::PreEvaluate(const FNamingTokensEvaluationData& InEvaluationData)
 {
-	return InTokenString;
+	CurrentEvaluationData = InEvaluationData;
+	OnPreEvaluate(InEvaluationData);
 }
 
-FString UNamingTokens::RemoveNamespaceFromTokenString(const FString& InTokenString) const
+void UNamingTokens::PostEvaluate()
 {
-	// Build the regex pattern to match {namespace.token}
-	if (Namespace.IsEmpty())
-	{
-		return InTokenString;
-	}
-	const FString PatternString = FString::Printf(TEXT(R"(\{\s*%s\.([a-zA-Z0-9_]+)\s*\})"), *Namespace);
-	const FRegexPattern Pattern(PatternString);
-
-	FRegexMatcher Matcher(Pattern, InTokenString);
-
-	FString ProcessedText = InTokenString;
-	while (Matcher.FindNext())
-	{
-		// Get the token part of {namespace.token}
-		FString Token = Matcher.GetCaptureGroup(1);
-
-		// Replace {namespace.token} with {token}
-		const FString FullMatch = Matcher.GetCaptureGroup(0);
-		ProcessedText = ProcessedText.Replace(*FullMatch, *FString::Printf(TEXT("{%s}"), *Token));
-	}
-
-	return ProcessedText;
+	OnPostEvaluate();
 }
 
-bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, UNamingTokenContext* InContext, FText& InOutFormattedText)
+void UNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
+{
+}
+
+void UNamingTokens::OnPostEvaluate_Implementation()
+{
+}
+
+bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText)
 {
 	const FString FormattedToken = *CreateFormattedToken(InToken);
 
@@ -177,16 +157,14 @@ bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, UNamingToke
 	{
 		struct FFunctionParams
 		{
-			UNamingTokenContext* Input;
 			FText ReturnValue;
 		} Params;
-		Params.Input = InContext;
 		this->ProcessEvent(BlueprintFunction, &Params);
 		ProcessedToken = Params.ReturnValue;
 	}
 	else if (InToken.TokenProcessorNative.IsBound())
 	{
-		ProcessedToken = InToken.TokenProcessorNative.Execute(InContext);
+		ProcessedToken = InToken.TokenProcessorNative.Execute();
 	}
 	else
 	{
@@ -200,6 +178,11 @@ bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, UNamingToke
 
 	InOutFormattedText = FText::Format(InOutFormattedText, Args);
 	return true;
+}
+
+FString UNamingTokens::CreateFormattedToken(const FNamingTokenData& InToken) const
+{
+	return FString::Printf(TEXT("{%s}"), *InToken.TokenKey);
 }
 
 UFunction* UNamingTokens::FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const

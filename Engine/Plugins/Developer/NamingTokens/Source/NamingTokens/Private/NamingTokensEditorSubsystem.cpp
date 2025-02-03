@@ -3,6 +3,7 @@
 #include "NamingTokensEditorSubsystem.h"
 
 #include "NamingTokens.h"
+#include "NamingTokensEvaluationData.h"
 #include "NamingTokensLog.h"
 
 #include "AssetRegistry/AssetData.h"
@@ -154,33 +155,34 @@ TArray<UNamingTokens*> UNamingTokensEditorSubsystem::GetMultipleNamingTokens(con
 	return Result;
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, FNamingTokenFilterArgs InFilter)
+FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FText& InTokenText, FNamingTokenFilterArgs InFilter)
 {
 	FNamingTokenResultData Result;
 
-	FText ProcessedTokenText = FText::FromString(InTokenString);
+	FText ProcessedTokenText = InTokenText;
 	Result.EvaluatedText = ProcessedTokenText; // Set so we always have something in case no tokens were evaluated.
 
-	TSet<FString> Namespaces = GetNamingTokenNamespacesFromString(InTokenString, InFilter);
+	TSet<FString> Namespaces = GetNamingTokenNamespacesFromString(InTokenText.ToString(), InFilter);
 	Namespaces.Append(InFilter.NamespacesToInclude); // Tokens could have been written without the namespace but should still be scoped to the filter.
-	
+
+	const FNamingTokensEvaluationData EvaluationData;
 	for (const FString& Namespace : Namespaces)
 	{
 		if (UNamingTokens* NamingTokens = GetNamingTokens(Namespace))
 		{
-			Result = NamingTokens->EvaluateTokenString(ProcessedTokenText.ToString());
+			Result = NamingTokens->EvaluateTokenText(ProcessedTokenText, EvaluationData);
 			ProcessedTokenText = Result.EvaluatedText;
 		}
 	}
 
-	Result.OriginalString = InTokenString;
+	Result.OriginalText = InTokenText;
 	
 	return Result;
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, const UNamingTokens* InNamingTokens, bool bIncludeGlobal)
+FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, FNamingTokenFilterArgs InFilter)
 {
-	return EvaluateTokenString(InTokenString, { { InNamingTokens->GetNamespace() }, bIncludeGlobal });
+	return EvaluateTokenText(FText::FromString(InTokenString), InFilter);
 }
 
 void UNamingTokensEditorSubsystem::RegisterGlobalNamespace(const FString& InNamespace)
@@ -219,9 +221,7 @@ TSet<FString> UNamingTokensEditorSubsystem::GetNamingTokenNamespacesFromString(c
 	
 	while (Matcher.FindNext())
 	{
-		// Get the first capture group (namespace)
 		const FString Namespace = Matcher.GetCaptureGroup(1);
-
 		if (InFilter.NamespacesToInclude.IsEmpty() || InFilter.NamespacesToInclude.Contains(Namespace))
 		{
 			Namespaces.Add(Namespace);

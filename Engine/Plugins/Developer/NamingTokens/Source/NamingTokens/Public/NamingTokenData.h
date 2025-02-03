@@ -7,18 +7,16 @@
 
 #include "NamingTokenData.generated.h"
 
-class UNamingTokenContext;
-
 /** Evaluated results from a template file string. */
 USTRUCT(BlueprintType)
 struct NAMINGTOKENS_API FNamingTokenResultData
 {
 	GENERATED_BODY()
 	
-	/** Original string without any modifications. */
+	/** Original text without any modifications. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
-	FString OriginalString;
-	/** The full string with evaluated tokens. */
+	FText OriginalText;
+	/** The full text with evaluated tokens. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FText EvaluatedText;
 	/** The evaluated folder(s) without the first forward slash or filename. */
@@ -29,8 +27,6 @@ struct NAMINGTOKENS_API FNamingTokenResultData
 	FString FileName;
 };
 
-DECLARE_DELEGATE_RetVal_OneParam(FText, FTokenProcessorDelegateNative, const TObjectPtr<UNamingTokenContext>&);
-
 USTRUCT(BlueprintType)
 struct NAMINGTOKENS_API FNamingTokenData
 {
@@ -38,12 +34,20 @@ struct NAMINGTOKENS_API FNamingTokenData
 
 public:
 	FNamingTokenData() = default;
-	
-	FNamingTokenData(const FText& InTokenDisplayName, const FString& InTokenKey, const FTokenProcessorDelegateNative& InTokenProcessor)
+
+	DECLARE_DELEGATE_RetVal(FText, FTokenProcessorDelegateNative);
+	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName, const FTokenProcessorDelegateNative& InTokenProcessor)
 	{
 		DisplayName = InTokenDisplayName;
 		TokenKey = InTokenKey;
 		TokenProcessorNative = InTokenProcessor;
+	}
+
+	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName,
+		const FText& InTokenDescription, const FTokenProcessorDelegateNative& InTokenProcessor)
+		: FNamingTokenData(InTokenKey, InTokenDisplayName, InTokenProcessor)
+	{
+		Description = InTokenDescription;
 	}
 
 	/** The key of the token to use. This is what the text must match in order to be evaluated. Brackets are automatically added and do not need to be included. */

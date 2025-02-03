@@ -12,6 +12,7 @@ public class TakesCore : ModuleRules
 				"CoreUObject",
 				"EditorFramework",
 				"UnrealEd",
+				"NamingTokens",
 			}
 		);
 
@@ -28,6 +29,13 @@ public class TakesCore : ModuleRules
 				"Engine",
 				"SerializedRecorderInterface",
 
+			}
+		);
+		
+		PublicIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"TakeRecorderNamingTokens"
 			}
 		);
 	}

@@ -30,8 +30,12 @@ void ULiveLinkHubSettings::CalculateExampleOutput()
 {
 	if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetNamingTokens())
 	{
+		FNamingTokenFilterArgs Filter;
+		Filter.NamespacesToInclude.Add(Tokens->GetNamespace());
+		
+		check(GEditor);
 		const FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(
-			GetDefault<ULiveLinkHubSettings>()->FilenameTemplate,Tokens);
+			GetDefault<ULiveLinkHubSettings>()->FilenameTemplate, Filter);
 		FilenameOutput = TemplateData.EvaluatedText.ToString();
 	}
 	else

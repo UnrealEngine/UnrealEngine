@@ -9,7 +9,6 @@
 ULiveLinkHubNamingTokens::ULiveLinkHubNamingTokens()
 {
 	Namespace = TEXT("llh");
-	NamingTokenContextClass = ULiveLinkHubNamingTokenContext::StaticClass();
 }
 
 void ULiveLinkHubNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
@@ -17,24 +16,27 @@ void ULiveLinkHubNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& T
 	Super::OnCreateDefaultTokens(Tokens);
 
 	Tokens.Add({
-		LOCTEXT("SessionName", "Session Name"),
 		TEXT("session"),
-		FTokenProcessorDelegateNative::CreateLambda([](const TObjectPtr<UNamingTokenContext>& Context)
-		{
-			return FText::FromString(FString::Printf(TEXT("%s"), *CastChecked<ULiveLinkHubNamingTokenContext>(Context)->SessionName));
+		LOCTEXT("SessionName", "Session Name"),
+		FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]() {
+			return FText::FromString(FString::Printf(TEXT("%s"), *SessionName));
 		})
 	});
 }
 
-UNamingTokenContext* ULiveLinkHubNamingTokens::CreateContext_Implementation() const
+void ULiveLinkHubNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
 {
-	ULiveLinkHubNamingTokenContext* Context = CastChecked<ULiveLinkHubNamingTokenContext>(Super::CreateContext_Implementation());
+	Super::OnPreEvaluate_Implementation(InEvaluationData);
 	if (const TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub()->GetSessionManager())
 	{
-		Context->SessionName = FPaths::GetBaseFilename(SessionManager->GetLastConfigPath());
+		SessionName = FPaths::GetBaseFilename(SessionManager->GetLastConfigPath());
 	}
-	
-	return Context;
+}
+
+void ULiveLinkHubNamingTokens::OnPostEvaluate_Implementation()
+{
+	Super::OnPostEvaluate_Implementation();
+	SessionName.Empty();
 }
 
 #undef LOCTEXT_NAMESPACE

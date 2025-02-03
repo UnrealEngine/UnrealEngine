@@ -28,7 +28,10 @@ void FNamingTokensModule::ShutdownModule()
 
 	if (GEditor)
 	{
-		GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->UnregisterGlobalNamespace(UGlobalNamingTokens::GetGlobalNamespace());
+		if (UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>())
+		{
+			NamingTokensSubsystem->UnregisterGlobalNamespace(UGlobalNamingTokens::GetGlobalNamespace());
+		}
 	}
 	
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);

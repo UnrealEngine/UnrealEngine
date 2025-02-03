@@ -58,7 +58,17 @@ public:
 	 * @param Name     The name for the new object. Must not already exist
 	 */
 	static UTakeMetaData* CreateFromDefaults(UObject* Outer, FName Name);
+	
+	/**
+	 * Retrieve the most recent or active take metadata.
+	 */
+	static UTakeMetaData* GetMostRecentMetaData();
 
+	/**
+	 * Update the most recent accessed metadata.
+	 */
+	static void SetMostRecentMetaData(UTakeMetaData* InMetaData);
+	
 public:
 
 	/**

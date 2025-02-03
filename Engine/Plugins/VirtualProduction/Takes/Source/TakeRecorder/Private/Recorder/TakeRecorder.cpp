@@ -455,6 +455,8 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 		return false;
 	}
 
+	UTakeMetaData::SetMostRecentMetaData(MetaData);
+
 	OnRecordingPreInitializeEvent.Broadcast(this);
 
 	UTakeRecorderBlueprintLibrary::OnTakeRecorderPreInitialize();
@@ -1181,6 +1183,8 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 	// reset the current recorder and stop us from being ticked
 	if (GetCurrentRecorder().Get() == this)
 	{
+		UTakeMetaData::SetMostRecentMetaData(nullptr);
+		
 		GetCurrentRecorder().Reset();
 		TickableTakeRecorder.WeakRecorder = nullptr;
 

@@ -3,18 +3,21 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/DateTime.h"
 
-#include "NamingTokenContext.generated.h"
+#include "NamingTokensEvaluationData.generated.h"
 
 /**
- * Context which gets passed to naming tokens during token evaluation.
+ * Shared data across token evaluation.
  */
-UCLASS(Blueprintable)
-class NAMINGTOKENS_API UNamingTokenContext : public UObject
+USTRUCT(BlueprintType)
+struct FNamingTokensEvaluationData
 {
 	GENERATED_BODY()
 
 public:
+	FNamingTokensEvaluationData();
+	
 	/** The current date time. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FDateTime CurrentDateTime;

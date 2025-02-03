@@ -3,12 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
 #include "NamingTokenData.h"
+#include "NamingTokensEvaluationData.h"
 
 #include "NamingTokens.generated.h"
-
-class UNamingTokenContext;
 
 /**
  * Subclass to define naming tokens to use for a specific tool or project.
@@ -37,12 +35,12 @@ protected:
 	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens);
 
 public:
-	/** Evaluate a token string. */
-	virtual FNamingTokenResultData EvaluateTokenString(const FString& InTokenString);
+	/** Evaluate token text. Creates EvaluationData. */
+	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText);
 
-	/** Formats a token key into {key}. */
-	FString CreateFormattedToken(const FNamingTokenData& InToken) const;
-
+	/** Evaluate token text for a given EvaluationData. */
+	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokensEvaluationData& InEvaluationData);
+	
 	/** Creates a friendly display string of all tokens. */
 	FString GetFormattedTokensStringForDisplay() const;
 
@@ -54,33 +52,61 @@ public:
 	/** The name of the namespace property. */
 	static FName GetNamespacePropertyName() { return GET_MEMBER_NAME_CHECKED(UNamingTokens, Namespace); }
 
+protected:
+	/** Retrieve the current datetime. By default, this uses shared data so results are consistent across runs. */
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "NamingTokens")
+	FDateTime GetCurrentDateTime() const;
+	virtual FDateTime GetCurrentDateTime_Implementation() const;
+	
 #if WITH_EDITOR
 public:
 	static FName GetProcessTokenTemplateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, ProcessTokenTemplateFunction); } 
 private:
 	/** Template function for us to dynamically create subclass graphs from matching this signature. */
 	UFUNCTION()
-	FText ProcessTokenTemplateFunction(UNamingTokenContext* InContext) { return FText::GetEmpty(); }
+	FText ProcessTokenTemplateFunction() { return FText::GetEmpty(); }
 #endif
-	
+
 protected:
-	/** Create the context to use for token evaluation. */
-	UFUNCTION(BlueprintNativeEvent, Category = "NamingTokens")
-	UNamingTokenContext* CreateContext() const;
-	virtual UNamingTokenContext* CreateContext_Implementation() const;
-
-	/** Run pre-processing logic on the token string prior to evaluation. */
-	virtual FString PreProcessTokenString(const FString& InTokenString) const;
-
-	/** Remove any uses of our namespace from the string. */
-	FString RemoveNamespaceFromTokenString(const FString& InTokenString) const;
+	/**
+	 * Called prior to token evaluation.
+	 * 
+	 * @param InEvaluationData Shared information across namespaces.
+	 */
+	void PreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
 	
+	/**
+	 * Called after all tokens have evaluated.
+	 */
+	void PostEvaluate();
+	
+	/**
+	 * Called prior to evaluation. Allows consistent data to be setup for each token evaluation.
+	 * 
+	 * This is important if the data is temporally sensitive and could change between evaluating
+	 * multiple tokens in a string, such as a high resolution timer.
+	 * 
+	 * @param InEvaluationData Contains generic shared data for this evaluation.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = "NamingTokens")
+	void OnPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
+	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData);
+	
+	/** Called after evaluation. Used so any cleanup can occur. */
+	UFUNCTION(BlueprintNativeEvent, Category = "NamingTokens")
+	void OnPostEvaluate();
+	virtual void OnPostEvaluate_Implementation();
+
+private:
 	/** Process a token if is defined and return evaluated text. */
-	bool TryProcessToken(const FNamingTokenData& InToken, UNamingTokenContext* InContext, FText& InOutFormattedText);
+	bool TryProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText);
+
+	/** Formats a token key into {key}. */
+	FString CreateFormattedToken(const FNamingTokenData& InToken) const;
 	
 	/** Return a blueprint function for a token processor if it exists. */
 	UFunction* FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const;
-	
+
 private:
 	/** The default tokens defined by this class. */
 	TArray<FNamingTokenData> DefaultTokens;
@@ -89,16 +115,17 @@ protected:
 	/** User defined tokens. */
 	UPROPERTY(EditDefaultsOnly, Category = "NamingTokens", meta = (TitleProperty="TokenKey"))
 	TArray<FNamingTokenData> CustomTokens;
+
+	/** Cached shared data for this evaluation. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	FNamingTokensEvaluationData CurrentEvaluationData;
 	
 	/** The namespace to identify this token. */
 	UPROPERTY(EditDefaultsOnly, AssetRegistrySearchable, Category = "NamingTokens")
 	FString Namespace;
 	
-	/** The class to use for the naming token context. */
-	UPROPERTY(EditDefaultsOnly, Category = "NamingTokens", NoClear)
-	TSoftClassPtr<UNamingTokenContext> NamingTokenContextClass;
-	
 #if WITH_EDITORONLY_DATA
+private:
 	/** Enter a sample string using your tokens to output an evaluated result to TestTokenResult. */
 	UPROPERTY(EditDefaultsOnly, Transient, Category = "NamingTokens")
 	FText TestTokenInput;
@@ -108,5 +135,3 @@ protected:
 	FText TestTokenResult;
 #endif
 };
-
-

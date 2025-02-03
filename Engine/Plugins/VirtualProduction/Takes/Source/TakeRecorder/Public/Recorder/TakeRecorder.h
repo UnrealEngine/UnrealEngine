@@ -287,7 +287,7 @@ private:
 	/** Triggered when the movie scene is adjusted. */
 	FOnStartPlayFrameModified OnFrameModifiedEvent;
 
-	/** Sequencer ptr that controls playback of the desination asset during the recording */
+	/** Sequencer ptr that controls playback of the destination asset during the recording */
 	TWeakPtr<ISequencer> WeakSequencer;
 
 	/** Due a few ticks after the pre so we are set up with asset creation */

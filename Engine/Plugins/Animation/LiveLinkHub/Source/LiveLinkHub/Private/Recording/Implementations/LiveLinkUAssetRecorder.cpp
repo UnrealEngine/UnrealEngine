@@ -158,7 +158,11 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 	FormatArgs.Add(TEXT("date"), Today.ToString());
 
 	const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->GetNamingTokens();
-	FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate, Tokens);
+	FNamingTokenFilterArgs Filter;
+	Filter.NamespacesToInclude.Add(Tokens->GetNamespace());
+	check(GEditor);
+	FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate,
+		Filter);
 
 	const FString DefaultName = TemplateData.FileName;
 	const FString DefaultFolder = TemplateData.FolderPath;

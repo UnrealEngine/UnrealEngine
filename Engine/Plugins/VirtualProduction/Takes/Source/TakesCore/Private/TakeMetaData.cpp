@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeMetaData.h"
+
+#include "Editor.h"
+#include "Engine/Level.h"
+#include "ITakeRecorderNamingTokensModule.h"
+#include "NamingTokenData.h"
+#include "NamingTokensEditorSubsystem.h"
 #include "TakePreset.h"
+#include "TakesCoreBlueprintLibrary.h"
+#include "TakesCoreLog.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
-#include "TakesCoreBlueprintLibrary.h"
-#include "ObjectTools.h"
-#include "Engine/Level.h"
-#include "Editor.h"
-#include "MovieSceneToolsProjectSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeMetaData)
 
@@ -49,6 +52,71 @@ UTakeMetaData* UTakeMetaData::CreateFromDefaults(UObject* Outer, FName Name)
 	return CastChecked<UTakeMetaData>(StaticDuplicateObject(GetConfigInstance(), Outer, Name, RF_NoFlags));
 }
 
+namespace UE::TakeRecorder::MetaDataHelpers::Private
+{
+	/** A copy of the last metadata. */
+	static TStrongObjectPtr<UTakeMetaData>& GetLastMetaData()
+	{
+		static TStrongObjectPtr<UTakeMetaData> CachedMetaData;
+		return CachedMetaData;
+	}
+
+	/** Weak reference to the current metadata. */
+	static TWeakObjectPtr<UTakeMetaData>& GetCurrentWeakMetaData()
+	{
+		static TWeakObjectPtr<UTakeMetaData> CachedWeakMetaData;
+		return CachedWeakMetaData;
+	}
+
+	/** Updates the cached metadata. */
+	static void UpdateCachedMetaData(UTakeMetaData* NewMetaData)
+	{
+		if (NewMetaData)
+		{
+			GetCurrentWeakMetaData() = NewMetaData;
+			GetLastMetaData().Reset();
+		}
+		else
+		{
+			// We want to copy the metadata object so the original can be cleaned up if the level sequence needs to be removed.
+			UTakeMetaData* MetaDataCopy = GetCurrentWeakMetaData().IsValid() ?
+				DuplicateObject(GetCurrentWeakMetaData().Get(), GetTransientPackage()) : nullptr;
+			GetLastMetaData().Reset(MetaDataCopy);
+			GetCurrentWeakMetaData().Reset();
+		}
+	}
+
+	/** Update the active metadata for this scope. */
+	struct FCacheMetaDataOnScope
+	{
+		explicit FCacheMetaDataOnScope(UTakeMetaData* InMetaData)
+		{
+			UpdateCachedMetaData(InMetaData);
+		}
+		~FCacheMetaDataOnScope()
+		{
+			UpdateCachedMetaData(nullptr);
+		}
+	};
+}
+
+UTakeMetaData* UTakeMetaData::GetMostRecentMetaData()
+{
+	using namespace UE::TakeRecorder::MetaDataHelpers::Private;
+	if (UTakeMetaData* CurrentMetaData = GetCurrentWeakMetaData().Get())
+	{
+		return CurrentMetaData;
+	}
+
+	return GetLastMetaData().Get();
+}
+
+void UTakeMetaData::SetMostRecentMetaData(UTakeMetaData* InMetaData)
+{
+	using namespace UE::TakeRecorder::MetaDataHelpers::Private;
+	UpdateCachedMetaData(InMetaData);
+}
+
 bool UTakeMetaData::Recorded() const
 {
 	return bool( GetTimestamp() != FDateTime(0) );
@@ -71,33 +139,20 @@ void UTakeMetaData::Unlock()
 
 FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString) const
 {
-	FDateTime LocaleNow = FDateTime::Now();
-	FDateTime TimestampToUse = Timestamp == FDateTime(0) ? LocaleNow : Timestamp;
-
-	FString MapName;
-
-#if WITH_EDITOR
-	if (GIsEditor)
+	if (!ensure(GIsEditor))
 	{
-		MapName = FPackageName::GetShortFName(GEditor->GetEditorWorldContext().World()->PersistentLevel->GetOutermost()->GetFName()).GetPlainNameString();
+		UE_LOG(LogTakesCore, Warning, TEXT("GIsEditor is false during UTakeMetaData::GenerateAssetPath and the generated path will be incorrect."))
+		return FString();
 	}
-#endif
 
-	const UMovieSceneToolsProjectSettings* ProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-	const int32 TakeNumDigits = ProjectSettings->TakeNumDigits;
+	UE::TakeRecorder::MetaDataHelpers::Private::FCacheMetaDataOnScope ScopedActiveMetaData(const_cast<UTakeMetaData*>(this));
+	
+	FNamingTokenFilterArgs NamingTokenFilters;
+	NamingTokenFilters.NamespacesToInclude = { ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace() };
+	const FNamingTokenResultData Result = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(PathFormatString,
+		NamingTokenFilters);
 
-	TMap<FString, FStringFormatArg> FormatArgs;
-	FormatArgs.Add(TEXT("day"),    FString::Printf(TEXT("%02i"), TimestampToUse.GetDay()));
-	FormatArgs.Add(TEXT("month"),  FString::Printf(TEXT("%02i"), TimestampToUse.GetMonth()));
-	FormatArgs.Add(TEXT("year"),   FString::Printf(TEXT("%04i"), TimestampToUse.GetYear()));
-	FormatArgs.Add(TEXT("hour"),   FString::Printf(TEXT("%02i"), TimestampToUse.GetHour()));
-	FormatArgs.Add(TEXT("minute"), FString::Printf(TEXT("%02i"), TimestampToUse.GetMinute()));
-	FormatArgs.Add(TEXT("second"), FString::Printf(TEXT("%02i"), TimestampToUse.GetSecond()));
-	FormatArgs.Add(TEXT("take"),   FString::Printf(TEXT("%0*d"), TakeNumDigits, TakeNumber));
-	FormatArgs.Add(TEXT("slate"),  *Slate);
-	FormatArgs.Add(TEXT("map"),    *MapName);
-
-	return FString::Format(*PathFormatString, FormatArgs);
+	return Result.EvaluatedText.ToString();
 }
 
 const FString& UTakeMetaData::GetSlate() const

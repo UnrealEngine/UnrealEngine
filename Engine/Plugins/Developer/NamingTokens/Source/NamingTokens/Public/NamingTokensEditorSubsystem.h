@@ -15,7 +15,10 @@ struct FNamingTokenFilterArgs
 {
 	GENERATED_BODY()
 	
-	/** Namespaces to include in the search. */
+	/**
+	 * Namespaces to always be included during evaluation. Namespaces added here won't require the 'namespace.' string prefixed to tokens.
+	 * This does not filter out any namespaces.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	TArray<FString> NamespacesToInclude;
 	/** Include global namespaces. */
@@ -52,12 +55,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	TArray<UNamingTokens*> GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const;
 
+	/** Parse and evaluate token text. */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, FNamingTokenFilterArgs InFilter);
+
 	/** Parse and evaluate a token string. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, FNamingTokenFilterArgs InFilter);
-
-	/** Evaluate a token string for a specific token instance. */
-	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const UNamingTokens* InNamingTokens, bool bIncludeGlobal = true);
 
 	/**
 	 * Register tokens as a global namespace. This prevents the need to include the namespace in a token string.

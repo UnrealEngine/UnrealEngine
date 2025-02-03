@@ -6,8 +6,6 @@
 
 #include "GlobalNamingTokens.generated.h"
 
-class UNamingTokenContext;
-
 /**
  * Default global tokens accessed project wide.
  */
