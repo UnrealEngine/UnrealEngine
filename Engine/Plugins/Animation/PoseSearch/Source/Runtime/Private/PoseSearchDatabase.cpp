@@ -192,7 +192,7 @@ private:
 
 template<bool bReconstructPoseValues, bool bAlignedAndPadded>
 static inline void EvaluatePoseKernel(UE::PoseSearch::FSearchResult& Result, const UE::PoseSearch::FSearchIndex& SearchIndex, TConstArrayView<float> QueryValues, TArrayView<float> ReconstructedPoseValuesBuffer,
-	int32 PoseIdx, const UE::PoseSearch::FSearchFilters& SearchFilters, UE::PoseSearch::FSearchContext& SearchContext, const UPoseSearchDatabase* Database, TConstArrayView<float> DynamicWeightsSqrt, bool bUpdateBestCandidates, int32 ResultIndex = -1)
+	int32 PoseIdx, int32 EventPoseIdx, const UE::PoseSearch::FSearchFilters& SearchFilters, UE::PoseSearch::FSearchContext& SearchContext, const UPoseSearchDatabase* Database, TConstArrayView<float> DynamicWeightsSqrt, bool bUpdateBestCandidates, int32 ResultIndex = -1)
 {
 	using namespace UE::PoseSearch;
 
@@ -209,6 +209,7 @@ static inline void EvaluatePoseKernel(UE::PoseSearch::FSearchResult& Result, con
 		{
 			Result.PoseCost = PoseCost;
 			Result.PoseIdx = PoseIdx;
+			Result.EventPoseIdx = EventPoseIdx;
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 			if (bUpdateBestCandidates)
@@ -221,6 +222,7 @@ static inline void EvaluatePoseKernel(UE::PoseSearch::FSearchResult& Result, con
 #if UE_POSE_SEARCH_TRACE_ENABLED
 		if (bUpdateBestCandidates)
 		{
+			// @todo: add tracking for EventPoseIdx
 			SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::Valid_Pose, PoseCost);
 		}
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -1782,7 +1784,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 					const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 					for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 					{
-						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 							, SortedResultsIndexes[ResultIndex]
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1798,7 +1800,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 					const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 					for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 					{
-						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 							, SortedResultsIndexes[ResultIndex]
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1815,7 +1817,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 			check(IsAligned(ReconstructedPoseValuesBuffer.GetData(), alignof(VectorRegister4Float)));
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+				EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 					, SortedResultsIndexes[ResultIndex]
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1827,7 +1829,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		{
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+				EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 					, SortedResultsIndexes[ResultIndex]
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1839,7 +1841,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		{
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 					, SortedResultsIndexes[ResultIndex]
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1926,7 +1928,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::
 				const TConstArrayView<int32> PoseIndexes = SearchIndex.ValuesVectorToPoseIndexes[IndexDistance.Index];
 				for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 				{
-					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 						, ResultIndex
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1941,7 +1943,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::
 				const FIndexDistance& IndexDistance = UnsortedResults[ResultIndex];
 
 				// @todo: IndexDistance.Distance is the Sqrt(DissimilarityCost), so there's no need to calculate it again in SearchIndex.ComparePoses
-				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), IndexDistance.Index, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), IndexDistance.Index, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 					, ResultIndex
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2019,7 +2021,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 				check(IsAligned(ReconstructedPoseValuesBuffer.GetData(), alignof(VectorRegister4Float)));
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
+					EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 						, PoseIdx
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2031,7 +2033,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 			{
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
+					EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 						, PoseIdx
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2043,7 +2045,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 			{
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
+					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 						, PoseIdx
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2069,7 +2071,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
+						EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 							, ++ResultIndex
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2087,7 +2089,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
+						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 							, ++ResultIndex
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2105,7 +2107,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
+						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, SearchContext, this, DynamicWeightsSqrt, bUpdateBestCandidates
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 							, ++ResultIndex
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -2169,41 +2171,46 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchEvent(UE::PoseSearch::F
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsider());
 
 			FNonSelectableIdx NonSelectableIdx;
-			PopulateNonSelectableIdx(NonSelectableIdx, SearchContext
+			if (EventToSearch.bEnablePoseFilters)
+			{
+				PopulateNonSelectableIdx(NonSelectableIdx, SearchContext
 #if UE_POSE_SEARCH_TRACE_ENABLED
-				, QueryValues, DynamicWeightsSqrt
+					, QueryValues, DynamicWeightsSqrt
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
-			);
+				);
+			}
 
 			FSearchFilters SearchFilters(Schema, NonSelectableIdx, SelectableAssetIdx, SearchIndex.bAnyBlockTransition);
 
 			if (FMath::IsNearlyZero(EventToSearch.TimeToEvent))
 			{
-				for (int32 PoseIdx : PosesWithEvent)
+				for (int32 EventPoseIdx : PosesWithEvent)
 				{
-					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), EventPoseIdx, EventPoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
-						, PoseIdx
+						, EventPoseIdx
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
 					);
 				}
 			}
 			else
 			{
-				for (int32 PoseIdx : PosesWithEvent)
+				const float TimeToEventStart = EventToSearch.TimeToEvent * EventToSearch.PlayRateRangeOverride.Min;
+				const float TimeToEventEnd = EventToSearch.TimeToEvent * EventToSearch.PlayRateRangeOverride.Max;
+				for (int32 EventPoseIdx : PosesWithEvent)
 				{
 					// Calculating the pose which is TimeToEvent seconds before the event
-					const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
-					const float EventTime = SearchIndexAsset.GetTimeFromPoseIndex(PoseIdx, Schema->SampleRate);
-					const int32 SearchPoseIndex = SearchIndexAsset.GetPoseIndexFromTime(EventTime - EventToSearch.TimeToEvent, Schema->SampleRate);
-					if (SearchPoseIndex != INDEX_NONE)
-					{
-						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), SearchPoseIndex, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
+					const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(EventPoseIdx);
+					const float EventTime = SearchIndexAsset.GetTimeFromPoseIndex(EventPoseIdx, Schema->SampleRate);
+					SearchIndexAsset.IteratePoseIndexesOverTime(EventTime - TimeToEventEnd, EventTime - TimeToEventStart, Schema->SampleRate,
+						[this, &Result, &SearchIndex, &QueryValues, EventPoseIdx, &SearchFilters, &SearchContext, &DynamicWeightsSqrt](int32 PoseIdx)
+						{
+							EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, EventPoseIdx, SearchFilters, SearchContext, this, DynamicWeightsSqrt, true
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
-							, SearchPoseIndex
+								, PoseIdx
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
-						);
-					}
+							);
+						});
 				}
 			}
 		}

@@ -658,37 +658,43 @@ FPoseHistory::FPoseHistory(FPoseHistory&& Other)
 
 FPoseHistory& FPoseHistory::operator=(const FPoseHistory& Other)
 {
+	if (this != &Other)
+	{
 #if ENABLE_ANIM_DEBUG
-	UE_MT_SCOPED_WRITE_ACCESS(Other.PoseDataThreadSafeCounter);
-	UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
+		UE_MT_SCOPED_WRITE_ACCESS(Other.PoseDataThreadSafeCounter);
+		UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 
-	MaxNumPoses = Other.MaxNumPoses;
-	SamplingInterval = Other.SamplingInterval;
+		MaxNumPoses = Other.MaxNumPoses;
+		SamplingInterval = Other.SamplingInterval;
 
-	Trajectory = Other.Trajectory;
-	TrajectoryDataState = Other.TrajectoryDataState;
-	TrajectorySpeedMultiplier = Other.TrajectorySpeedMultiplier;
+		Trajectory = Other.Trajectory;
+		TrajectoryDataState = Other.TrajectoryDataState;
+		TrajectorySpeedMultiplier = Other.TrajectorySpeedMultiplier;
 
-	PoseData = Other.PoseData;
+		PoseData = Other.PoseData;
+	}
 	return *this;
 }
 
 FPoseHistory& FPoseHistory::operator=(FPoseHistory&& Other)
 {
+	if (this != &Other)
+	{
 #if ENABLE_ANIM_DEBUG
-	UE_MT_SCOPED_WRITE_ACCESS(Other.PoseDataThreadSafeCounter);
-	UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
+		UE_MT_SCOPED_WRITE_ACCESS(Other.PoseDataThreadSafeCounter);
+		UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 
-	MaxNumPoses = MoveTemp(Other.MaxNumPoses);
-	SamplingInterval = MoveTemp(Other.SamplingInterval);
+		MaxNumPoses = MoveTemp(Other.MaxNumPoses);
+		SamplingInterval = MoveTemp(Other.SamplingInterval);
 
-	Trajectory = MoveTemp(Other.Trajectory);
-	TrajectoryDataState = MoveTemp(Other.TrajectoryDataState);
-	TrajectorySpeedMultiplier = MoveTemp(Other.TrajectorySpeedMultiplier);
+		Trajectory = MoveTemp(Other.Trajectory);
+		TrajectoryDataState = MoveTemp(Other.TrajectoryDataState);
+		TrajectorySpeedMultiplier = MoveTemp(Other.TrajectorySpeedMultiplier);
 
-	PoseData = MoveTemp(Other.PoseData);
+		PoseData = MoveTemp(Other.PoseData);
+	}
 	return *this;
 }
 

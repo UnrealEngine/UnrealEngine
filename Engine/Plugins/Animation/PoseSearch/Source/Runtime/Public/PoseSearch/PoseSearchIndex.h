@@ -171,19 +171,11 @@ struct FSearchIndexAsset
 #if DO_CHECK
 		check(IsInitialized());
 #endif
-
 		const int32 NumPoses = GetNumPoses();
 		int32 PoseOffset = FMath::RoundToInt(SchemaSampleRate * Time) - FirstSampleIdx;
 		if (bLooping)
 		{
-			if (PoseOffset < 0)
-			{
-				PoseOffset = (PoseOffset % NumPoses) + NumPoses;
-			}
-			else if (PoseOffset >= NumPoses)
-			{
-				PoseOffset = PoseOffset % NumPoses;
-			}
+			PoseOffset = FMath::WrapExclusive(PoseOffset, 0, NumPoses);
 			return FirstPoseIdx + PoseOffset;
 		}
 
@@ -195,6 +187,52 @@ struct FSearchIndexAsset
 		return INDEX_NONE;
 	}
 
+	// iteractes over all the valid pose indexes contained in this FSearchIndexAsset from StartTime to EndTime, calling ProcessPoseIndex function on every pose accounting for looping
+	void IteratePoseIndexesOverTime(float StartTime, float EndTime, int32 SchemaSampleRate, const TFunction<void(int32 PoseIdx)>& ProcessPoseIndex) const
+	{
+#if DO_CHECK
+		check(IsInitialized());
+		check(StartTime <= EndTime);
+#endif
+		const int32 NumPoses = GetNumPoses();
+		const int32 StartPoseOffset = FMath::RoundToInt(SchemaSampleRate * StartTime) - FirstSampleIdx;
+		const int32 EndPoseOffset = FMath::RoundToInt(SchemaSampleRate * EndTime) - FirstSampleIdx;
+		if (bLooping)
+		{
+			const int32 EndWrappedPoseOffset = FMath::WrapExclusive(EndPoseOffset, 0, NumPoses);
+			const int32 StartWrappedPoseOffset = FMath::WrapExclusive(StartPoseOffset, 0, NumPoses);
+
+			for (int32 CurrentWrappedPoseOffset = StartWrappedPoseOffset;;)
+			{
+				ProcessPoseIndex(FirstPoseIdx + CurrentWrappedPoseOffset);
+
+				if (CurrentWrappedPoseOffset == EndWrappedPoseOffset)
+				{
+					break;
+				}
+
+				CurrentWrappedPoseOffset = (CurrentWrappedPoseOffset + 1) % NumPoses;
+			}
+		}
+		else
+		{
+			check(StartPoseOffset <= EndPoseOffset);
+			const bool bOutOfStartRange = StartPoseOffset < 0 && EndPoseOffset < 0;
+			const bool bOutOfEndRange = StartPoseOffset >= NumPoses && EndPoseOffset >= NumPoses;
+
+			if (!bOutOfStartRange && !bOutOfEndRange)
+			{
+				const int32 EndClampedPoseOffset = FMath::Clamp(EndPoseOffset, 0, NumPoses - 1);
+				const int32 StartClampedPoseOffset = FMath::Clamp(StartPoseOffset, 0, NumPoses - 1);
+
+				for (int32 CurrentClampedPoseOffset = StartClampedPoseOffset; CurrentClampedPoseOffset <= EndClampedPoseOffset; ++CurrentClampedPoseOffset)
+				{
+					ProcessPoseIndex(FirstPoseIdx + CurrentClampedPoseOffset);
+				}
+			}
+		}
+	}
+
 	float GetTimeFromPoseIndex(int32 PoseIdx, int32 SchemaSampleRate) const
 	{
 		check(SchemaSampleRate > 0);
@@ -204,6 +242,23 @@ struct FSearchIndexAsset
 
 		const float Time = (FirstSampleIdx + PoseOffset) / float(SchemaSampleRate);
 		return Time;
+	}
+
+	// calculates the delta time in seconds ToPoseIdx - FromPoseIdx
+	float GetDeltaTimeBetweenPoseIndexes(int32 FromPoseIdx, int32 ToPoseIdx, int32 SchemaSampleRate) const
+	{
+		check(SchemaSampleRate > 0);
+
+		check(IsPoseInRange(FromPoseIdx) && IsPoseInRange(ToPoseIdx));
+
+		int32 PoseOffset = ToPoseIdx - FromPoseIdx;
+		if (PoseOffset < 0 && bLooping)
+		{
+			PoseOffset += GetNumPoses();
+		}
+		
+		const float DeltaTime = PoseOffset / float(SchemaSampleRate);
+		return DeltaTime;
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FSearchIndexAsset& IndexAsset);
@@ -229,6 +284,7 @@ struct FSearchStats
 	float AverageAcceleration = 0.f;
 	float MaxAcceleration = 0.f;
 
+	void Reset();
 	bool operator==(const FSearchStats& Other) const;
 	friend FArchive& operator<<(FArchive& Ar, FSearchStats& Stats);
 };
@@ -237,7 +293,14 @@ struct FSearchStats
 template <typename Type = int32>
 struct FSparsePoseMultiMap
 {
-	FSparsePoseMultiMap(Type InMaxKey = Type(0), Type InMaxValue = Type(0))
+	FSparsePoseMultiMap() = default;
+	~FSparsePoseMultiMap() = default;
+	FSparsePoseMultiMap(const FSparsePoseMultiMap& Other) = default;
+	FSparsePoseMultiMap(FSparsePoseMultiMap&& Other) = default;
+	FSparsePoseMultiMap& operator=(const FSparsePoseMultiMap& Other) = default;
+	FSparsePoseMultiMap& operator=(FSparsePoseMultiMap&& Other) = default;
+
+	FSparsePoseMultiMap(Type InMaxKey, Type InMaxValue)
 	: MaxKey(InMaxKey)
 	, MaxValue(InMaxValue)
 	, DeltaKeyValue(InMaxValue >= InMaxKey ? InMaxValue - InMaxKey + 1 : 0)
@@ -342,6 +405,14 @@ struct FSparsePoseMultiMap
 		return Ar;
 	}
 
+	void Reset()
+	{
+		MaxKey = Type(0);
+		MaxValue = Type(0);
+		DeltaKeyValue = Type(0);
+		DataValues.Reset();
+	}
+
 	Type MaxKey = Type(0);
 	Type MaxValue = Type(0);
 	Type DeltaKeyValue = Type(0);
@@ -375,12 +446,14 @@ struct FEventData
 	friend FArchive& operator<<(FArchive& Ar, FEventData& EventData);
 	bool operator==(const FEventData& Other) const;
 	const TConstArrayView<int32> GetPosesWithEvent(const FGameplayTag& GameplayTag) const;
+	bool IsPoseFromEventTag(int32 EventPoseIdx, const FGameplayTag& GameplayTag) const;
 	const FData& GetData() const { return Data; }
 	void Reset();
 
 #if WITH_EDITOR
 	void Initialize(const FEventDataCollector& EventDataCollector);
 	POSESEARCH_API SIZE_T GetAllocatedSize(void) const;
+	void ValidateEventData() const;
 #endif // WITH_EDITOR
 
 private:
@@ -404,7 +477,16 @@ struct FSearchIndexBase
 	float MinCostAddend = -MAX_FLT;
 
 	// @todo: this property should be editor only
+	UE_DEPRECATED(5.6, "this property will become editor only. wrap its usage with #if WITH_EDITORONLY_DATA")
 	FSearchStats Stats;
+
+	// overriding ctor, copy, move to allow deprecations.
+	FSearchIndexBase();
+	~FSearchIndexBase();
+	FSearchIndexBase(const FSearchIndexBase& Other);
+	FSearchIndexBase(FSearchIndexBase&& Other);
+	FSearchIndexBase& operator=(const FSearchIndexBase& Other);
+	FSearchIndexBase& operator=(FSearchIndexBase&& Other);
 
 	int32 GetNumPoses() const { return PoseMetadata.Num(); }
 	int32 GetNumValuesVectors(int32 DataCardinality) const
@@ -481,9 +563,9 @@ struct FSearchIndex : public FSearchIndexBase
 	FSearchIndex() = default;
 	~FSearchIndex() = default;
 	FSearchIndex(const FSearchIndex& Other); // custom copy constructor to deal with the KDTree DataSrc
-	FSearchIndex(FSearchIndex&& Other) = delete;
+	FSearchIndex(FSearchIndex&& Other);
 	FSearchIndex& operator=(const FSearchIndex& Other); // custom equal operator to deal with the KDTree DataSrc
-	FSearchIndex& operator=(FSearchIndex&& Other) = delete;
+	FSearchIndex& operator=(FSearchIndex&& Other);
 
 	void Reset();
 	TConstArrayView<float> GetPoseValues(int32 PoseIdx) const;

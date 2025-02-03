@@ -146,8 +146,8 @@ private:
 #endif
 
 FKDTree::FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize)
-: DataSource(Count, Dim, Data)
-, KDTreeImplementation(nullptr)
+	: DataSource(Count, Dim, Data)
+	, KDTreeImplementation(nullptr)
 {
 #if UE_POSE_SEARCH_USE_NANOFLANN
 	if (Count > 0 && Dim > 0 && Data)
@@ -199,6 +199,8 @@ void CopySubTree(FKDTree& KDTree, FKDTreeImplementation::NodePtr& ThisNode, cons
 #endif // UE_POSE_SEARCH_USE_NANOFLANN
 
 FKDTree::FKDTree(const FKDTree& Other)
+	: DataSource()
+	, KDTreeImplementation(nullptr)
 {
 #if UE_POSE_SEARCH_USE_NANOFLANN
 	if (this != &Other && Other.KDTreeImplementation)
@@ -230,14 +232,65 @@ FKDTree::FKDTree(const FKDTree& Other)
 			check(Other.KDTreeImplementation->vAcc.size() <= AccessorTypeMax);
 			const AccessorType VAccSize = Other.KDTreeImplementation->vAcc.size();
 			KDTreeImplementation->vAcc.resize(VAccSize);
-			
+
 			for (AccessorType i = 0; i < VAccSize; ++i)
 			{
 				KDTreeImplementation->vAcc[i] = Other.KDTreeImplementation->vAcc[i];
 			}
-			
+
 			CopySubTree(*this, KDTreeImplementation->root_node, Other.KDTreeImplementation->root_node);
 		}
+	}
+#endif // UE_POSE_SEARCH_USE_NANOFLANN
+}
+
+FKDTree::FKDTree(FKDTree&& Other)
+	: DataSource()
+	, KDTreeImplementation(nullptr)
+{
+#if UE_POSE_SEARCH_USE_NANOFLANN
+	if (this != &Other)
+	{
+		if (Other.KDTreeImplementation)
+		{
+			KDTreeImplementation = new FKDTreeImplementation(0, DataSource, nanoflann::KDTreeSingleIndexAdaptorParams(0));
+
+			DataSource = MoveTemp(Other.DataSource);
+
+			check(Other.KDTreeImplementation->m_size <= AccessorTypeMax);
+			KDTreeImplementation->m_size = Other.KDTreeImplementation->m_size;
+
+			if (KDTreeImplementation->m_size > 0)
+			{
+				KDTreeImplementation->dim = Other.KDTreeImplementation->dim;
+
+				check(Other.KDTreeImplementation->root_bbox.size() <= AccessorTypeMax);
+				const AccessorType root_bbox_size = Other.KDTreeImplementation->root_bbox.size();
+				KDTreeImplementation->root_bbox.resize(root_bbox_size);
+
+				for (AccessorType i = 0; i < root_bbox_size; ++i)
+				{
+					KDTreeImplementation->root_bbox[i] = Other.KDTreeImplementation->root_bbox[i];
+				}
+
+				check(Other.KDTreeImplementation->m_leaf_max_size <= AccessorTypeMax);
+				const AccessorType KDTreeLeafMaxSize = Other.KDTreeImplementation->m_leaf_max_size;
+				KDTreeImplementation->m_leaf_max_size = KDTreeLeafMaxSize;
+
+				check(Other.KDTreeImplementation->vAcc.size() <= AccessorTypeMax);
+				const AccessorType VAccSize = Other.KDTreeImplementation->vAcc.size();
+				KDTreeImplementation->vAcc.resize(VAccSize);
+
+				for (AccessorType i = 0; i < VAccSize; ++i)
+				{
+					KDTreeImplementation->vAcc[i] = Other.KDTreeImplementation->vAcc[i];
+				}
+
+				CopySubTree(*this, KDTreeImplementation->root_node, Other.KDTreeImplementation->root_node);
+			}
+		}
+
+		Other.Reset();
 	}
 #endif // UE_POSE_SEARCH_USE_NANOFLANN
 }
@@ -246,8 +299,18 @@ FKDTree& FKDTree::operator=(const FKDTree& Other)
 {
 	if (this != &Other)
 	{
-		Reset();
-		new(this)FKDTree(Other);
+		this->~FKDTree();
+		new(this) FKDTree(Other);
+	}
+	return *this;
+}
+
+FKDTree& FKDTree::operator=(FKDTree&& Other)
+{
+	if (this != &Other)
+	{
+		this->~FKDTree();
+		new(this) FKDTree(MoveTemp(Other));
 	}
 	return *this;
 }
@@ -290,8 +353,8 @@ void FKDTree::Reset()
 
 void FKDTree::Construct(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize)
 {
-	Reset();
-	new(this)FKDTree(Count, Dim, Data, MaxLeafSize);
+	this->~FKDTree();
+	new(this) FKDTree(Count, Dim, Data, MaxLeafSize);
 }
 
 template <typename RESULTSET>

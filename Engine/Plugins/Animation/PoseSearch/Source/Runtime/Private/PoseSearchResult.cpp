@@ -39,6 +39,34 @@ void FSearchResult::Update(float NewAssetTime)
 	}
 }
 
+bool FSearchResult::IsEventSearchFromTag(const FGameplayTag& EventTag) const
+{
+	check(IsValid());
+	return Database->GetSearchIndex().EventData.IsPoseFromEventTag(EventPoseIdx, EventTag);
+}
+
+float FSearchResult::CalculateTimeToEvent() const
+{
+	check(IsValid() && IsEventSearchResult());
+	const FSearchIndex& SearchIndex = Database->GetSearchIndex();
+
+	check(SearchIndex.PoseMetadata[PoseIdx].GetAssetIndex() == SearchIndex.PoseMetadata[EventPoseIdx].GetAssetIndex());
+	const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
+
+	// @todo: the mathc here can be simplified between GetDeltaTimeBetweenPoseIndexes and GetTimeFromPoseIndex methods
+	// DeltaTimeBetweenPoseAndEvent is the time in seconds between the event pose (EventPoseIdx) and the current pose (PoseIdx) taking into consideration looping.
+	const float DeltaTimeBetweenPoseAndEvent = SearchIndexAsset.GetDeltaTimeBetweenPoseIndexes(PoseIdx, EventPoseIdx, Database->Schema->SampleRate);
+	// PoseQuantizedTime is the quantized time associated to PoseIdx
+	const float PoseQuantizedTime = SearchIndexAsset.GetTimeFromPoseIndex(PoseIdx, Database->Schema->SampleRate);
+	// AssetTime is the current search result time, that differs from PoseQuantizedTime in case this search result is from a continuing pose search
+	// we calculate the QuantizationError as differnece between AssetTime and PoseQuantizedTime, time in seconds that this search result drifted away from the quantized time of the associated PoseIdx
+	const float QuantizationError = AssetTime - PoseQuantizedTime;
+
+	// time to event can be negative if PoseIdx already passed EventPoseIdx and the asset is not looping
+	const float TimeToEvent = DeltaTimeBetweenPoseAndEvent - QuantizationError;
+	return TimeToEvent;
+}
+
 const FSearchIndexAsset* FSearchResult::GetSearchIndexAsset(bool bMandatory) const
 {
 	if (bMandatory)

@@ -299,12 +299,12 @@ struct FKDTree
 	FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize = 16);
 	FKDTree();
 	FKDTree(const FKDTree& Other);
-	FKDTree(FKDTree&& Other) = delete;
+	FKDTree(FKDTree&& Other);
 	
 	~FKDTree();
 
 	FKDTree& operator=(const FKDTree& Other);
-	FKDTree& operator=(FKDTree&& Other) = delete;
+	FKDTree& operator=(FKDTree&& Other);
 	bool operator==(const FKDTree& Other) const;
 	
 	void Reset();

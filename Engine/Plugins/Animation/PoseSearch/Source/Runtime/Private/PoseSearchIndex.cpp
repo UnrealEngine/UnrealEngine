@@ -282,6 +282,14 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexAsset& IndexAsset)
 
 //////////////////////////////////////////////////////////////////////////
 // FSearchStats
+void FSearchStats::Reset()
+{
+	AverageSpeed = 0.f;
+	MaxSpeed = 0.f;
+	AverageAcceleration = 0.f;
+	MaxAcceleration = 0.f;
+}
+
 bool FSearchStats::operator==(const FSearchStats& Other) const
 {
 	return
@@ -327,7 +335,22 @@ void FEventDataCollector::MergeWith(const FEventDataCollector& Other)
 // FEventData
 FArchive& operator<<(FArchive& Ar, FEventData& EventData)
 {
+#if WITH_EDITOR
+	if (Ar.IsSaving())
+	{
+		EventData.ValidateEventData();
+	}
+#endif // WITH_EDITOR
+
 	Ar << EventData.Data;
+
+#if WITH_EDITOR
+	if (Ar.IsLoading())
+	{
+		EventData.ValidateEventData();
+	}
+#endif // WITH_EDITOR
+
 	return Ar;
 }
 
@@ -348,6 +371,13 @@ const TConstArrayView<int32> FEventData::GetPosesWithEvent(const FGameplayTag& G
 	}
 
 	return TConstArrayView<int32>();
+}
+
+bool FEventData::IsPoseFromEventTag(int32 EventPoseIdx, const FGameplayTag& GameplayTag) const
+{
+	const TConstArrayView<int32> PoseIndexes = GetPosesWithEvent(GameplayTag);
+	// since PoseIndexes is sorted we can perform a binary search instead of PoseIndexes.Contains(EventPoseIdx);
+	return Algo::BinarySearch(PoseIndexes, EventPoseIdx) != INDEX_NONE;
 }
 
 void FEventData::Reset()
@@ -384,10 +414,96 @@ SIZE_T FEventData::GetAllocatedSize(void) const
 	return Data.GetAllocatedSize();
 }
 
+void FEventData::ValidateEventData() const
+{
+	if (!Algo::IsSorted(Data, [](const FTagToPoseIndexes& A, const FTagToPoseIndexes& B)
+		{
+			// converting FGameplayTag::TagName to string to be deterministic across multiple editor restarts
+			return A.Key.ToString() < B.Key.ToString();
+		}))
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FEventData::ValidateEventData FGameplayTag are not properly sorted!"));
+	}
+
+	for (const FEventData::FTagToPoseIndexes& TagToPoseIndexes : Data)
+	{
+		if (!Algo::IsSorted(TagToPoseIndexes.Value))
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FEventData::ValidateEventData FPoseIndexes are not properly sorted!"));
+			break;
+		}
+	}
+}
 #endif // WITH_EDITOR
 
 //////////////////////////////////////////////////////////////////////////
 // FPoseSearchBaseIndex
+FSearchIndexBase::FSearchIndexBase()
+	: Values()
+	, ValuesVectorToPoseIndexes()
+	, PoseMetadata()
+	, bAnyBlockTransition(false)
+	, Assets()
+	, EventData()
+	, MinCostAddend(-MAX_FLT)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, Stats()
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+{
+}
+
+FSearchIndexBase::~FSearchIndexBase()
+{
+}
+
+FSearchIndexBase::FSearchIndexBase(const FSearchIndexBase& Other)
+	: Values(Other.Values)
+	, ValuesVectorToPoseIndexes(Other.ValuesVectorToPoseIndexes)
+	, PoseMetadata(Other.PoseMetadata)
+	, bAnyBlockTransition(Other.bAnyBlockTransition)
+	, Assets(Other.Assets)
+	, EventData(Other.EventData)
+	, MinCostAddend(Other.MinCostAddend)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, Stats(Other.Stats)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+{
+}
+
+FSearchIndexBase::FSearchIndexBase(FSearchIndexBase&& Other)
+	: Values(MoveTemp(Other.Values))
+	, ValuesVectorToPoseIndexes(MoveTemp(Other.ValuesVectorToPoseIndexes))
+	, PoseMetadata(MoveTemp(Other.PoseMetadata))
+	, bAnyBlockTransition(MoveTemp(Other.bAnyBlockTransition))
+	, Assets(MoveTemp(Other.Assets))
+	, EventData(MoveTemp(Other.EventData))
+	, MinCostAddend(MoveTemp(Other.MinCostAddend))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, Stats(MoveTemp(Other.Stats))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+{
+}
+
+FSearchIndexBase& FSearchIndexBase::operator=(const FSearchIndexBase& Other)
+{
+	if (this != &Other)
+	{
+		this->~FSearchIndexBase();
+		new(this) FSearchIndexBase(Other);
+	}
+	return *this;
+}
+
+FSearchIndexBase& FSearchIndexBase::operator=(FSearchIndexBase&& Other)
+{
+	if (this != &Other)
+	{
+		this->~FSearchIndexBase();
+		new(this) FSearchIndexBase(MoveTemp(Other));
+	}
+	return *this;
+}
+
 const FSearchIndexAsset& FSearchIndexBase::GetAssetForPose(int32 PoseIdx) const
 {
 	const uint32 AssetIndex = PoseMetadata[PoseIdx].GetAssetIndex();
@@ -415,12 +531,21 @@ bool FSearchIndexBase::IsEmpty() const
 
 void FSearchIndexBase::Reset()
 {
-	*this = FSearchIndexBase();
+	Values.Reset();
+	ValuesVectorToPoseIndexes = FSparsePoseMultiMap<int32>();
+	PoseMetadata.Reset();
+	bAnyBlockTransition = false;
+	Assets.Reset();
+	EventData.Reset();
+	MinCostAddend = -MAX_FLT;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Stats.Reset();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FSearchIndexBase::PruneDuplicateValues(float SimilarityThreshold, int32 DataCardinality, bool bDoNotGenerateValuesVectorToPoseIndexes)
 {
-	ValuesVectorToPoseIndexes = FSparsePoseMultiMap<int32>();
+	ValuesVectorToPoseIndexes.Reset();
 
 	const int32 NumPoses = GetNumPoses();
 	if (SimilarityThreshold > 0.f && NumPoses >= 2)
@@ -499,7 +624,9 @@ bool FSearchIndexBase::operator==(const FSearchIndexBase& Other) const
 		Assets == Other.Assets &&
 		EventData == Other.EventData &&
 		MinCostAddend == Other.MinCostAddend &&
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Stats == Other.Stats;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index)
@@ -511,7 +638,9 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index)
 	Ar << Index.Assets;
 	Ar << Index.EventData;
 	Ar << Index.MinCostAddend;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Ar << Index.Stats;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Ar;
 }
 
@@ -538,12 +667,43 @@ FSearchIndex::FSearchIndex(const FSearchIndex& Other)
 	KDTree.DataSource.Data = PCAValues.IsEmpty() ? nullptr : PCAValues.GetData();
 }
 
+FSearchIndex::FSearchIndex(FSearchIndex&& Other)
+	: FSearchIndexBase(MoveTemp(Other))
+	, WeightsSqrt(MoveTemp(Other.WeightsSqrt))
+	, PCAValues(MoveTemp(Other.PCAValues))
+	, PCAValuesVectorToPoseIndexes(MoveTemp(Other.PCAValuesVectorToPoseIndexes))
+	, PCAProjectionMatrix(MoveTemp(Other.PCAProjectionMatrix))
+	, Mean(MoveTemp(Other.Mean))
+	, KDTree(MoveTemp(Other.KDTree))
+	, VPTree(MoveTemp(Other.VPTree))
+	#if WITH_EDITORONLY_DATA
+	, DeviationEditorOnly(MoveTemp(Other.DeviationEditorOnly))
+	, PCAExplainedVarianceEditorOnly(MoveTemp(Other.PCAExplainedVarianceEditorOnly))
+	#endif
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, PCAExplainedVariance(MoveTemp(Other.PCAExplainedVariance))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+{
+	check(!PCAValues.IsEmpty() || KDTree.DataSource.PointCount == 0);
+	KDTree.DataSource.Data = PCAValues.IsEmpty() ? nullptr : PCAValues.GetData();
+}
+
 FSearchIndex& FSearchIndex::operator=(const FSearchIndex& Other)
 {
 	if (this != &Other)
 	{
 		this->~FSearchIndex();
-		new(this)FSearchIndex(Other);
+		new(this) FSearchIndex(Other);
+	}
+	return *this;
+}
+
+FSearchIndex& FSearchIndex::operator=(FSearchIndex&& Other)
+{
+	if (this != &Other)
+	{
+		this->~FSearchIndex();
+		new(this) FSearchIndex(MoveTemp(Other));
 	}
 	return *this;
 }
@@ -693,7 +853,7 @@ void FSearchIndex::PrunePCAValuesFromBlockTransitionPoses(int32 NumberOfPrincipa
 
 void FSearchIndex::PruneDuplicatePCAValues(float SimilarityThreshold, int32 NumberOfPrincipalComponents)
 {
-	PCAValuesVectorToPoseIndexes = FSparsePoseMultiMap<int32>();
+	PCAValuesVectorToPoseIndexes.Reset();
 
 	const uint32 NumPoses = GetNumPoses();
 	if (SimilarityThreshold > 0.f && NumPoses >= 2 && NumberOfPrincipalComponents > 0 && !PCAValues.IsEmpty())

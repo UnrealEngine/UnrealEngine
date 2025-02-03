@@ -314,7 +314,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
 	WantedPlayRate = 1.f;
 	PoseIndicesHistory.Reset();
-	CurrentEventToSearch.Reset();
 }
 
 void FMotionMatchingState::AdjustAssetTime(float AssetTime)
@@ -341,11 +340,28 @@ FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
 	return FVector::ZeroVector;
 }
 
-void FMotionMatchingState::UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier)
+void FMotionMatchingState::UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch)
 {
 	if (CurrentSearchResult.IsValid())
 	{
-		if (!ensure(PlayRate.Min <= PlayRate.Max && PlayRate.Min > UE_KINDA_SMALL_NUMBER))
+		if (CurrentSearchResult.IsEventSearchResult())
+		{
+			// checking if CurrentSearchResult.EventPoseIdx is part of the EventToSearch.EventTag.
+			// If not, it's an event from a continuing pose search that hasn't been interrupted,
+			// so we keep the previously calculated WantedPlayRate
+			const bool bIsEventSearchFromTag = CurrentSearchResult.IsEventSearchFromTag(EventToSearch.EventTag);
+			if (bIsEventSearchFromTag)
+			{
+				const float TimeToEvent = CurrentSearchResult.CalculateTimeToEvent();
+				if (TimeToEvent > UE_KINDA_SMALL_NUMBER && EventToSearch.TimeToEvent > UE_KINDA_SMALL_NUMBER)
+				{
+					// EventToSearch.TimeToEvent is the desired time to event, and TimeToEvent is the actually current time to event. we calculate WantedPlayRate as ratio between the two
+					WantedPlayRate = TimeToEvent / EventToSearch.TimeToEvent;
+				}
+				// if we passed the event (TimeToEvent <= 0) we leave the WantedPlayRate as previously calculated
+			}
+		}
+		else if (!ensure(PlayRate.Min <= PlayRate.Max && PlayRate.Min > UE_KINDA_SMALL_NUMBER))
 		{
 			UE_LOG(LogPoseSearch, Error, TEXT("Couldn't update the WantedPlayRate in FMotionMatchingState::UpdateWantedPlayRate, because of invalid PlayRate interval (%f, %f)"), PlayRate.Min, PlayRate.Max);
 			WantedPlayRate = 1.f;
@@ -662,20 +678,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		InOutMotionMatchingState.CurrentSearchResult.Reset();
 	}
 
-	if (EventToSearch.IsValid())
-	{
-		InOutMotionMatchingState.CurrentEventToSearch = EventToSearch;
-	}
-	else
-	{
-		InOutMotionMatchingState.CurrentEventToSearch.TimeToEvent -= DeltaTime;
-	}
-	if (InOutMotionMatchingState.CurrentEventToSearch.TimeToEvent < 0.f)
-	{
-		InOutMotionMatchingState.CurrentEventToSearch.Reset();
-	}
-
-	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, InOutMotionMatchingState.CurrentSearchResult, PoseJumpThresholdTime, InOutMotionMatchingState.CurrentEventToSearch);
+	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, InOutMotionMatchingState.CurrentSearchResult, PoseJumpThresholdTime, EventToSearch.GetPlayRateOverriddenEvent(PlayRate));
 	SearchContext.AddRole(GetCommonDefaultRole(Databases), AnimContext, PoseHistory);
 
 	const bool bCanAdvance = InOutMotionMatchingState.CurrentSearchResult.CanAdvance(DeltaTime);
@@ -781,7 +784,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	}
 
 	// @todo: consider moving this into if (bSearch) to avoid calling SearchContext.GetCachedQuery if no search is required
-	InOutMotionMatchingState.UpdateWantedPlayRate(SearchContext, PlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f);
+	InOutMotionMatchingState.UpdateWantedPlayRate(SearchContext, PlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
 
 	InOutMotionMatchingState.PoseIndicesHistory.Update(InOutMotionMatchingState.CurrentSearchResult, DeltaTime, PoseReselectHistory);
 
@@ -932,7 +935,7 @@ void UPoseSearchLibrary::MotionMatch(
 		return;
 	}
 
-	const FSearchResult SearchResult = MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future);
+	const FSearchResult SearchResult = MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, FPoseSearchEvent());
 	if (SearchResult.IsValid())
 	{
 		const UPoseSearchDatabase* Database = SearchResult.Database.Get();
@@ -973,7 +976,8 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
 	const TArrayView<const UObject*> AssetsToSearch,
 	const FPoseSearchContinuingProperties& ContinuingProperties,
-	const FPoseSearchFutureProperties& Future)
+	const FPoseSearchFutureProperties& Future,
+	const FPoseSearchEvent& EventToSearch)
 {
 	check(!AnimContexts.IsEmpty() && AnimContexts.Num() == Roles.Num() && AnimContexts.Num() == PoseHistories.Num());
 
@@ -1080,7 +1084,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 
 	FReconstructedPreviousSearchBestResultMap ReconstructedPreviousSearchBestResultMap;
 	FSearchResult ReconstructedPreviousSearchResult;
-	FSearchContext SearchContext(FutureIntervalTime, nullptr, ReconstructedPreviousSearchResult, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+	FSearchContext SearchContext(FutureIntervalTime, nullptr, ReconstructedPreviousSearchResult, FFloatInterval(0.f, 0.f), EventToSearch);
 
 	for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
 	{
@@ -1342,7 +1346,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 		AnimContexts.Add(AnimInstance);
 	}
 
-	return MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future);
+	return MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, FPoseSearchEvent());
 }
 
 // End deprecated signatures

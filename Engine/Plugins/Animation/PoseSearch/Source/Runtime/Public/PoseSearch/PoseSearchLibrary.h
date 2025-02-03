@@ -59,7 +59,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// state back to the default state.
 	POSESEARCH_API void AdjustAssetTime(float AssetTime);
 
-	POSESEARCH_API void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier);
+	POSESEARCH_API void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch /*= FPoseSearchEvent()*/);
 
 	FVector GetEstimatedFutureRootMotionVelocity() const;
 
@@ -76,9 +76,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bJumpedToPose = false;
 
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
-
-	// Experimental, this feature might be removed without warning, not for production use
-	FPoseSearchEvent CurrentEventToSearch;
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
@@ -243,7 +240,8 @@ public:
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
 		const TArrayView<const UObject*> AssetsToSearch,
 		const FPoseSearchContinuingProperties& ContinuingProperties,
-		const FPoseSearchFutureProperties& Future);
+		const FPoseSearchFutureProperties& Future,
+		const FPoseSearchEvent& EventToSearch);
 		
 	UE_DEPRECATED(5.5, "Use other MotionMatch signatures instead")
 	static UE::PoseSearch::FSearchResult MotionMatch(

@@ -1042,6 +1042,7 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 	}
 
 	// Joining Stats
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	int32 NumAccumulatedSamples = 0;
 	SearchIndexBase.Stats = FSearchStats();
 	for (int32 AssetIdx = 0; AssetIdx != SearchIndexBase.Assets.Num(); ++AssetIdx)
@@ -1061,6 +1062,7 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 		SearchIndexBase.Stats.AverageSpeed *= Denom;
 		SearchIndexBase.Stats.AverageAcceleration *= Denom;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Calculate Min Cost Addend
 	SearchIndexBase.MinCostAddend = 0.f;
@@ -1203,10 +1205,12 @@ static void CompareSearchIndexBase(const FSearchIndexBase& A, const FSearchIndex
 		StringBuilder.Append(TEXT("MinCostAddend mismatch\n"));
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (A.Stats != B.Stats)
 	{
 		StringBuilder.Append(TEXT("Stats mismatch\n"));
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 static void CompareSearchIndex(const FSearchIndex& A, const FSearchIndex& B, const UPoseSearchSchema* Schema, FStringBuilderBase& StringBuilder)

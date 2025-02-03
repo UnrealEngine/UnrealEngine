@@ -900,7 +900,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 
 			// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
 			PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
-				SearchContext.PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties);
+				SearchContext.PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties, FPoseSearchEvent());
 		}
 		
 #if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
