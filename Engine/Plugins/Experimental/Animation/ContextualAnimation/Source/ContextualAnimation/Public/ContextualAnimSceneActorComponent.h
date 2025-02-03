@@ -90,7 +90,7 @@ struct FContextualAnimRepLateJoinData : public FContextualAnimRepData
 
 	/** Actor that is joining the interaction */
 	UPROPERTY()
-	TObjectPtr<AActor> Actor = nullptr;
+	TWeakObjectPtr<AActor> Actor = nullptr;
 
 	/** Role in the interaction the actor is gonna play */
 	UPROPERTY()
