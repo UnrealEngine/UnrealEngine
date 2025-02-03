@@ -2202,16 +2202,39 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 					.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundImage) : TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetNameAreaBackgroundImage))
 					[
 						SNew(SVerticalBox)
-						// Thumbnail
 						+SVerticalBox::Slot()
 						.AutoHeight()
 						[
-							// The remainder of the space is reserved for the name.
-							SNew(SBox)
-							.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
-							.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+							SNew(SOverlay)
+
+							// Thumbnail
+							+ SOverlay::Slot()
 							[
-								ItemContents
+								// The remainder of the space is reserved for the name.
+								SNew(SBox)
+								.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+								.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+								[
+									ItemContents
+								]
+							]
+
+							// Overlay name for tiny folders
+							+ SOverlay::Slot()
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Center)
+							.Padding(10.f, 0.f)
+							[
+								SNew(SBorder)
+								.Padding(4.f, 2.f)
+								.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.TinyFolderTextBorder"))
+								.Visibility(this, &SAssetTileItem::GetTinyFolderNameOverlayVisibility)
+								[
+									SNew(STextBlock)
+									.ColorAndOpacity(FStyleColors::White)
+									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+									.Text(GetNameText())
+								]
 							]
 						]
 
@@ -2483,6 +2506,16 @@ FOptionalSize SAssetTileItem::GetStateIconImageSize() const
 FOptionalSize SAssetTileItem::GetThumbnailBoxSize() const
 {
 	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FOptionalSize(ThumbnailDimension.Get()) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
+}
+
+EVisibility SAssetTileItem::GetTinyFolderNameOverlayVisibility() const
+{
+	if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		return EVisibility::Collapsed;
+	}
+	// Use the name area visibility so that if the logic change we will still show the overlay only when that's not visible
+	return GetNameAreaVisibility() != EVisibility::Visible && IsFolder() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SAssetTileItem::GetAssetClassLabelVisibility() const

@@ -724,6 +724,9 @@ protected:
 	/** Returns the size of the thumbnail widget */
 	FOptionalSize GetThumbnailBoxSize() const;
 
+	/** Gets the visibility of the folder name overlay on the folder icon */
+	EVisibility GetTinyFolderNameOverlayVisibility() const;
+
 	/** Gets the visibility of the asset class label in thumbnails */
 	EVisibility GetAssetClassLabelVisibility() const;
 
