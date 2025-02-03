@@ -6,9 +6,11 @@
 #include "UObject/Interface.h"
 #include "Containers/ArrayView.h"
 #include "Elements/SMInstance/SMInstanceElementId.h"
+#include "Templates/SubclassOf.h"
 #include "SMInstanceManager.generated.h"
 
 enum class ETypedElementWorldType : uint8;
+class USMInstanceProxyEditingObject;
 
 /**
  * An interface for actors that manage static mesh instances.
@@ -138,6 +140,27 @@ public:
 	 * @return True if any instances were duplicated, false otherwise.
 	 */
 	virtual bool DuplicateSMInstances(TArrayView<const FSMInstanceId> InstanceIds, TArray<FSMInstanceId>& OutNewInstanceIds) = 0;
+
+	/**
+	* Optionally specify a different class for a proxy object than the default one.
+	* This can be useful if a full UObject is needed to represent the SM Instance
+	*/
+	virtual TSubclassOf<USMInstanceProxyEditingObject> GetSMInstanceEditingProxyClass() const
+	{
+		return nullptr;
+	}
+};
+
+UCLASS(MinimalAPI, Abstract)
+class USMInstanceProxyEditingObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(const FSMInstanceElementId& InSMInstanceElementId) {}
+	virtual void Shutdown() {}
+private:
+	virtual bool SyncProxyStateFromInstance() { return false; }
 };
 
 /**

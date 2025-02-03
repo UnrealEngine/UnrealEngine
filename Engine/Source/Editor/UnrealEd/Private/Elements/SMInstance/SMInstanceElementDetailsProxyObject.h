@@ -12,13 +12,13 @@
 #include "SMInstanceElementDetailsProxyObject.generated.h"
 
 UCLASS(Transient)
-class USMInstanceElementDetailsProxyObject : public UObject
+class USMInstanceElementDetailsProxyObject : public USMInstanceProxyEditingObject
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(const FSMInstanceElementId& InSMInstanceElementId);
-	void Shutdown();
+	virtual void Initialize(const FSMInstanceElementId& InSMInstanceElementId) override;
+	virtual void Shutdown() override;
 
 	//~ UObject interface
 	virtual void BeginDestroy() override;
