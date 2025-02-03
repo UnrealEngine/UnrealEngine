@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Guid.h"
 #include "Templates/Function.h"
@@ -63,7 +64,13 @@ namespace BuildPatchServices
 	 */
 	struct FChunkUriResponse
 	{
+		// Set this to true if the response can not be fulfilled. This will fail the chunk requests and subsequently
+		// the installation.
+		bool bFailed = false;
 		FString Uri;
+		
+		// These headers <name, value> will be added to the HTTP request.
+		TMap<FString, FString> AdditionalHeaders;
 	};
 
 	struct FGenericMessage
@@ -158,9 +165,13 @@ namespace BuildPatchServices
 			: FMessageHandler(static_cast<EMessageRequests>(0xFFFFFFFF))
 		{}
 
+		// This gets called if all registered handlers return false to HandleRequest. If there are
+		// _no_ handlers then this is entirely sidestepped in the cloud chunk source.
 		virtual bool HandleRequest(const FChunkUriRequest& Request, TFunction<void(FChunkUriResponse)> OnResponse) override
 		{
-			OnResponse({ Request.CloudDirectory / Request.RelativePath });
+			FChunkUriResponse Response;
+			Response.Uri = Request.CloudDirectory / Request.RelativePath;
+			OnResponse(MoveTemp(Response));
 			return true;
 		}
 	};

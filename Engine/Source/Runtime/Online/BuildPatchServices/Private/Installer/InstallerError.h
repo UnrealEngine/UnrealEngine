@@ -48,6 +48,7 @@ namespace BuildPatchServices
 		static const TCHAR* MissingDeltaFile = TEXT("02");
 		static const TCHAR* UnserialisableDeltaFile = TEXT("03");
 		static const TCHAR* RejectedDeltaFile = TEXT("04");
+		static const TCHAR* FailedUriRequest = TEXT("05");
 	}
 
 	/**

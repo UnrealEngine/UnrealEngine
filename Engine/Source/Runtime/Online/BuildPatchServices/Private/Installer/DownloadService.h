@@ -77,6 +77,9 @@ namespace BuildPatchServices
 		 */
 		virtual int32 RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) = 0;
 
+		/** As per RequestFile, except adds the given headers to the request as a <Name, Value> pair. */
+		virtual int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) = 0;
+
 		/**
 		 * Requests the cancellation of a requested file.
 		 * @param RequestId             The id that was returned by the call to RequestFile which should be canceled.

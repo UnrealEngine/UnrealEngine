@@ -37,6 +37,11 @@ namespace BuildPatchServices
 			return ReturnId;
 		}
 
+		virtual int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& Headers, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) override
+		{
+			return RequestFile(FileUri, OnCompleteDelegate, OnProgressDelegate);
+		}
+
 		virtual void RequestCancel(int32 RequestId) override
 		{
 			FScopeLock ScopeLock(&ThreadLock);

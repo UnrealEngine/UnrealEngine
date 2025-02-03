@@ -106,7 +106,7 @@ namespace BuildPatchServices
 		void CancelAllRequests();
 
 		// IDownloadService interface begin.
-		int32 RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate);
+		int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate);
 		void RequestCancel(int32 RequestId);
 		void RequestAbandon(int32 RequestId);
 		// IDownloadService interface end.
@@ -147,7 +147,12 @@ namespace BuildPatchServices
 		// IDownloadService interface begin.
 		virtual int32 RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) override
 		{
-			return Impl->RequestFile(FileUri, OnCompleteDelegate, OnProgressDelegate);
+			TMap<FString, FString> RequestHeaders;
+			return Impl->RequestFileWithHeaders(FileUri, RequestHeaders, OnCompleteDelegate, OnProgressDelegate);
+		}
+		int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate)
+		{
+			return Impl->RequestFileWithHeaders(FileUri, RequestHeaders, OnCompleteDelegate, OnProgressDelegate);
 		}
 		virtual void RequestCancel(int32 RequestId) override { Impl->RequestCancel(RequestId); }
 		virtual void RequestAbandon(int32 RequestId) override { Impl->RequestAbandon(RequestId); }
@@ -186,7 +191,7 @@ namespace BuildPatchServices
 		// callbacks and removal handled by completion delegates
 	}
 
-	int32 FDownloadServiceImpl::RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate)
+	int32 FDownloadServiceImpl::RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate)
 	{
 		const int32 RequestId = ++RequestIdCounter;
 
@@ -209,6 +214,11 @@ namespace BuildPatchServices
 			HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 			HttpRequest->SetURL(FileUri);
 			HttpRequest->SetVerb(TEXT("GET"));
+
+			for (const TPair<FString, FString>& Header : RequestHeaders)
+			{
+				HttpRequest->SetHeader(Header.Key, Header.Value);
+			}
 			
 			HttpRequest->OnRequestProgress64().BindSPLambda(this, [this, RequestId](FHttpRequestPtr Request, uint64 BytesSent, uint64 BytesReceived)
 			{

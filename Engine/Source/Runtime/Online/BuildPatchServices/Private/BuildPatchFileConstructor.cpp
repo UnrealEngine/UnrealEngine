@@ -2152,6 +2152,7 @@ void FBuildPatchFileConstructor::RequestCompletedFn(const FGuid& Guid, bool bAbo
 	{
 		if (bFailedToRead)
 		{
+			Request->Batch->ErrorContextGuid = Guid;
 			Request->Batch->FailedRequestCount.fetch_add(1, std::memory_order_relaxed);
 		}
 		else if (!bAborted)
@@ -3261,7 +3262,9 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 							Batch->bIsReading = false;
 							Batch->bNeedsWrite = true;
 
-							if (File->ConstructionError != EConstructionError::None ||
+							// Only update the file construction error if it's the first one
+							// since errors can cascade and make it not clear what the original problem was.
+							if (File->ConstructionError == EConstructionError::None &&
 								Batch->Error != EConstructionError::None)
 							{
 								File->ErrorContextGuid = Batch->ErrorContextGuid;

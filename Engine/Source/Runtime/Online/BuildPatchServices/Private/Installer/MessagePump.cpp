@@ -47,7 +47,7 @@ namespace BuildPatchServices
 		virtual void SendMessage(FChunkSourceEvent Message) override;
 		virtual void SendMessage(FInstallationFileAction Message) override;
 		virtual void SendMessage(FGenericMessage Message) override;
-		virtual void SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) override;
+		virtual bool SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) override;
 		virtual void PumpMessages() override;
 		virtual void RegisterMessageHandler(FMessageHandler* MessageHandler) override;
 		virtual void UnregisterMessageHandler(FMessageHandler* MessageHandler) override;
@@ -77,16 +77,14 @@ namespace BuildPatchServices
 		MessageQueue.Enqueue(FMessageUnion(MoveTemp(Message)));
 	}
 
-	void FMessagePump::SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse)
+	bool FMessagePump::SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse)
 	{
-		if (!EnumHasAllFlags(static_cast<EMessageRequests>(MessageRequests.load()), EMessageRequests::ChunkUriRequest))
-		{
-			DefaultMessageHandler.HandleRequest(Request, OnResponse);
-		}
-		else
+		if (EnumHasAllFlags(static_cast<EMessageRequests>(MessageRequests.load()), EMessageRequests::ChunkUriRequest))
 		{
 			ChunkUriRequestQueue.Enqueue(FChunkUriRequestResponse(MoveTemp(Request), MoveTemp(OnResponse)));
+			return true;
 		}
+		return false;
 	}
 
 	void FMessagePump::PumpMessages()

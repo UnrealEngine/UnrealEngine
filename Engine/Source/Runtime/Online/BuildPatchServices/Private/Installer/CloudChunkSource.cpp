@@ -525,16 +525,34 @@ namespace BuildPatchServices
 				ChunkUriRequest.RelativePath = ManifestSet->GetDataFilename(ChunkUriToRequest);
 				ChunkUriRequest.RelativePath.RemoveFromStart(TEXT("/"));
 
-				MessagePump->SendRequest(ChunkUriRequest, [ChunkUriResponsesRef, ChunkUriToRequest](FChunkUriResponse Response)
+				bool bMessageSent = MessagePump->SendRequest(ChunkUriRequest, [ChunkUriResponsesRef, ChunkUriToRequest](FChunkUriResponse Response)
 				{
 					ChunkUriResponsesRef->Enqueue(FGuidUriResponse(ChunkUriToRequest, MoveTemp(Response)));
 				});
+
+				if (!bMessageSent)
+				{
+					// If no handler is registered SendRequest does nothing - make our own default response
+					FChunkUriResponse Response;
+					Response.Uri = ChunkUriRequest.CloudDirectory / ChunkUriRequest.RelativePath;
+					ChunkUriResponsesRef->Enqueue(FGuidUriResponse(ChunkUriToRequest, MoveTemp(Response)));
+				}
 			}
 			// Process new chunk uri responses.
 			FGuidUriResponse ChunkUriResponse;
 			for (FGuidUriResponseQueue& ChunkUriResponses = ChunkUriResponsesRef.Get(); ChunkUriResponses.Dequeue(ChunkUriResponse);)
 			{
-				ChunkUris.Add(MoveTemp(ChunkUriResponse.Get<0>()), MoveTemp(ChunkUriResponse.Get<1>()));
+				if (ChunkUriResponse.Get<1>().bFailed)
+				{
+					// We couldn't get a valid url for the chunk and so the chunk should be considered a failed
+					// download. This is considered a hard failure for the chunk (i.e. don't try other CDNs).
+					InstallerError->SetError(EBuildPatchInstallError::DownloadError, DownloadErrorCodes::FailedUriRequest);
+					bShouldAbort = true;
+				}
+				else
+				{
+					ChunkUris.Add(MoveTemp(ChunkUriResponse.Get<0>()), MoveTemp(ChunkUriResponse.Get<1>()));
+				}
 			}
 			// Grab incoming requests as a priority.
 			TArray<FGuid> FrameRequestedDownloads;
@@ -714,7 +732,7 @@ namespace BuildPatchServices
 						TaskInfo.UrlUsed = ChunkUri->Uri;
 						TaskInfo.ExpectedSize = ManifestSet->GetDownloadSize(NextTask);
 						TaskInfo.SecondsAtRequested = FStatsCollector::GetSeconds();
-						int32 RequestId = DownloadService->RequestFile(TaskInfo.UrlUsed, OnDownloadCompleteDelegate, OnDownloadProgressDelegate);
+						int32 RequestId = DownloadService->RequestFileWithHeaders(TaskInfo.UrlUsed, ChunkUri->AdditionalHeaders, OnDownloadCompleteDelegate, OnDownloadProgressDelegate);
 						InFlightDownloads.Add(RequestId, NextTask);
 						PriorityRequests.Remove(NextTask);
 						FailedDownloads.Remove(NextTask);
@@ -951,7 +969,7 @@ namespace BuildPatchServices
 		void OnDownloadComplete(int32 RequestId, const FDownloadRef& Download)
 		{
 			{
-				FScopeLock ScopeLock(&CompletedDownloadsCS);
+				FScopeLock ScopeLock(&CompletedRequestsCS);
 				CompletedDownloads.Add(RequestId, Download);
 			}
 			WakeupMainThreadFn();
@@ -978,8 +996,9 @@ namespace BuildPatchServices
 		std::atomic_int32_t NextReadId = 0;
 
 		// Communication from download thread to processing thread.
-		FCriticalSection CompletedDownloadsCS;
-		TMap<int32, FDownloadRef> CompletedDownloads;
+		FCriticalSection CompletedRequestsCS;
+		TMap<int32, FDownloadRef> CompletedDownloads; // Keyed off the download request id
+		TMap<int32, FChunkUriResponse> CompletedRequests; // Keyed off the read id
 
 		// If we start getting failures on our downloads, we track which ones
 		// fail and avoid them until everything goes bad. Initially we just hit the
@@ -991,7 +1010,8 @@ namespace BuildPatchServices
 		// to the validation task.
 		FCriticalSection ReadQueueCS;
 		TArray<FCloudRead*> ReadQueue;
-		TMap<int32, FCloudRead*> InFlightDownloads;
+		TMap<int32, FCloudRead*> InFlightDownloads; // Keyed off the download request id
+		TMap<int32, FCloudRead*> InFlightURLRequests; // Keyed off the read id
 
 		// \todo does this thing have any recency bias? Surely we only care about the last few
 		// seconds of success...
@@ -1017,6 +1037,46 @@ namespace BuildPatchServices
 				delete Read;
 			}
 			ReadQueue.Empty();
+		}
+
+		// We have to wait until ALL our uri resposes come back since we can't
+		// delete the lambda references out from under them.
+		if (InFlightURLRequests.Num())
+		{
+			double LastReport = FPlatformTime::Seconds();
+			double FirstReport = LastReport;
+			UE_LOG(LogCloudChunkSource, Display, TEXT("Draining outstanding url requests on cancel... (%d)"), InFlightURLRequests.Num());
+			while (InFlightURLRequests.Num())
+			{
+				double CurrentTime = FPlatformTime::Seconds();
+				if (CurrentTime - LastReport > 5)
+				{
+					// We want it to be clear to whoever is looking at the logs that we're waiting on
+					// client code if we are hung here.
+					UE_LOG(LogCloudChunkSource, Display, TEXT("Still waiting on outstanding url requests, %.1f seconds, %d outstanding"), CurrentTime - FirstReport, InFlightURLRequests.Num());
+					LastReport = CurrentTime;
+				}
+
+				TMap<int32, FChunkUriResponse> FrameCompletedRequests;
+				CompletedRequestsCS.Lock();
+				FrameCompletedRequests = MoveTemp(CompletedRequests);
+				CompletedRequestsCS.Unlock();
+
+				for (const TPair<int32, FChunkUriResponse>& Pair : FrameCompletedRequests)
+				{
+					FCloudRead* Read = InFlightURLRequests.FindAndRemoveChecked(Pair.Key);
+					Read->CompleteFn.Execute(Read->DataId, true, false, Read->UserPtr);
+					delete Read;
+				}
+
+				// Ideally we get them all more or less instantly, but otherwise we have to wait. We expect
+				// this to be rare - user initiated cancels should have completed these already, and internal
+				// cancels are not common, so we just use a sleep rather than set up an event.
+				if (InFlightURLRequests.Num())
+				{
+					FPlatformProcess::Sleep(.002f);
+				}
+			}
 		}
 
 		// Abort any downloads.
@@ -1047,18 +1107,54 @@ namespace BuildPatchServices
 				PendingCount = ReadQueue.Num();
 			}
 
+			TRACE_INT_VALUE(TEXT("BPS.Cloud.ActiveURLRequests"), InFlightURLRequests.Num());
 			TRACE_INT_VALUE(TEXT("BPS.Cloud.ActiveReads"), InFlightDownloads.Num());
 			TRACE_INT_VALUE(TEXT("BPS.Cloud.PendingReads"), PendingCount);
 
-			UE_LOG(LogCloudChunkSource, Verbose, TEXT("Cloud: Active: %d, Pending %d"), InFlightDownloads.Num(), PendingCount);
+			UE_LOG(LogCloudChunkSource, Verbose, TEXT("Cloud: Active: %d, Pending %d, URLS: %d"), InFlightDownloads.Num(), PendingCount, InFlightURLRequests.Num());
 		}
 
 		// Process completed downloads.
 		TMap<int32, FDownloadRef> FrameCompletedDownloads;
+		TMap<int32, FChunkUriResponse> FrameCompletedRequests;
 		{
-			CompletedDownloadsCS.Lock();
+			CompletedRequestsCS.Lock();
+			FrameCompletedRequests = MoveTemp(CompletedRequests);
 			FrameCompletedDownloads = MoveTemp(CompletedDownloads);
-			CompletedDownloadsCS.Unlock();
+			CompletedRequestsCS.Unlock();
+		}
+
+		{
+			for (const TPair<int32, FChunkUriResponse>& FrameCompletedRequest : FrameCompletedRequests)
+			{
+				FCloudRead* Read = InFlightURLRequests.FindAndRemoveChecked(FrameCompletedRequest.Key);
+
+				const FChunkUriResponse& Response = FrameCompletedRequest.Value;
+				if (Response.bFailed)
+				{
+					// Failed to get an auth url means failed to read
+					Read->CompleteFn.Execute(Read->DataId, false, true, Read->UserPtr);
+					delete Read;
+				}
+				else if (!bStartNewDownloads)
+				{
+					// if we can't start new downloads it counts as an abort
+					Read->CompleteFn.Execute(Read->DataId, true, false, Read->UserPtr);
+					delete Read;
+				}
+				else
+				{
+					// Only override the URL if set; the default handler does nothing.
+					if (Response.Uri.Len())
+					{
+						Read->UrlUsed = Response.Uri;
+					}
+					Read->RequestId = DownloadService->RequestFileWithHeaders(Read->UrlUsed, Response.AdditionalHeaders, OnDownloadCompleteDelegate, OnDownloadProgressDelegate);
+					InFlightDownloads.Add(Read->RequestId, Read);
+
+					CloudChunkSourceStat->OnDownloadRequested(Read->DataId);
+				}
+			}
 		}
 
 		{
@@ -1263,7 +1359,7 @@ namespace BuildPatchServices
 		while (bStartNewDownloads)
 		{
 			const uint32 MaxDownloads = FMath::Min(InMaxDownloads, FMath::Max(1U, DownloadCount->GetAdjustedCount(InFlightDownloads.Num(), DownloadHealth)));
-			if ((uint32)InFlightDownloads.Num() >= MaxDownloads)
+			if (((uint32)InFlightDownloads.Num() + (uint32)InFlightURLRequests.Num()) >= MaxDownloads)
 			{
 				break;
 			}
@@ -1281,16 +1377,39 @@ namespace BuildPatchServices
 				ReadQueue.RemoveAt(0);
 			}
 
+			// We have to provide clients of the API a way to remap URLs for one reason or another. This is often
+			// due to appending auth keys to the URL itself, or adding auth headers. This can be (very) latent or instantaneous.
+			FChunkUriRequest ChunkUriRequest;
+			ChunkUriRequest.CloudDirectory = Configuration.CloudRoots[CurrentBestCloudDir];
+			ChunkUriRequest.RelativePath = ManifestSet->GetDataFilename(Read->DataId);
+			ChunkUriRequest.RelativePath.RemoveFromStart(TEXT("/"));
+
 			Read->CloudDirUsed = CurrentBestCloudDir;
 			Read->bQueuedForDownload = true;
-			Read->UrlUsed = Configuration.CloudRoots[CurrentBestCloudDir] / ManifestSet->GetDataFilename(Read->DataId);
 			Read->ExpectedSize = ManifestSet->GetDownloadSize(Read->DataId);
 			Read->SecondsAtRequested = FStatsCollector::GetSeconds();
-			Read->RequestId = DownloadService->RequestFile(Read->UrlUsed, OnDownloadCompleteDelegate, OnDownloadProgressDelegate);
+			Read->UrlUsed = ChunkUriRequest.CloudDirectory / ChunkUriRequest.RelativePath;
 
-			InFlightDownloads.Add(Read->RequestId, Read);
+			InFlightURLRequests.Add(Read->ReadId, Read);
+			bool bMessageSent = MessagePump->SendRequest(ChunkUriRequest, [this, ReadId = Read->ReadId](FChunkUriResponse Response)
+				{
+					CompletedRequestsCS.Lock();
+					CompletedRequests.Add(ReadId, MoveTemp(Response));
+					CompletedRequestsCS.Unlock();
 
-			CloudChunkSourceStat->OnDownloadRequested(Read->DataId);
+					WakeupMainThreadFn();
+				});
+
+			if (!bMessageSent)
+			{
+				// If no message handler was registered to do any modification of the URL, start the download immediately.
+				InFlightURLRequests.Remove(Read->ReadId);
+
+				Read->RequestId = DownloadService->RequestFileWithHeaders(Read->UrlUsed, {}, OnDownloadCompleteDelegate, OnDownloadProgressDelegate);
+				InFlightDownloads.Add(Read->RequestId, Read);
+
+				CloudChunkSourceStat->OnDownloadRequested(Read->DataId);
+			}
 
 			if (StartTime == -1)
 			{

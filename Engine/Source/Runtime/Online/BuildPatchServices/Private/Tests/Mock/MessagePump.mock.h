@@ -27,8 +27,9 @@ namespace BuildPatchServices
 		{
 		}
 
-		virtual void SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) override
+		virtual bool SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) override
 		{
+			return false;
 		}
 
 		virtual void RegisterMessageHandler(FMessageHandler* MessageHandler) override

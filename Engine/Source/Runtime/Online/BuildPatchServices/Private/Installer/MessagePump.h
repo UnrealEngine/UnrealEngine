@@ -35,9 +35,23 @@ namespace BuildPatchServices
 		/**
 		 * Sends out a request to resolve the uri to the chunk location
 		 * @param Request   Request for the chunk location
-		 * @param OnResponse   A delegate to call with the response to chunk location
+		 * @param OnResponse   A delegate to call with the chunk location and any potential headers to add to the http request.
+		 *
+		 * Note that while this function supports asynchronous processing, the calling code does not support
+		 * cancelation of the requests under abort scenarios, potentially leading to crashes. As as result,
+		 * incomplete shutdown of the installation requires waiting for all outstanding requests to return before
+		 * shutdown can complete. For user initiated cancellations it is recommended that you abort any async
+		 * uri request handling and call OnResponse with FChunkUriResponse::bFailed to true after calling CancelInstall().
+		 * This will prevent the default URL concatenation from occuring and allow the shutdown logic to complete in a timely
+		 * fashion.
+		 *
+		 * For internally initiated cancellations (due to errors) there's nothing to be done; shutdown just waits for
+		 * the requests to all complete.
+		 *
+		 * As a result, it's highly advisable to make this as immediate as possible, e.g. caching auth tokens up front
+		 * before installation launch.
 		 */
-		virtual void SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) = 0;
+		virtual bool SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) = 0;
 
 		/**
 		 * Dequeues received messages, pushing them to the provided handlers.
