@@ -4231,7 +4231,7 @@ static int32 Roundtrip(ERoundtrip Options)
 			{
 				GPpDiff.Last = &Instance;
 				PrintDiff(/* out */ PpDiffs, GUE.Names, DiffCtx.Out);
-				Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
+				//Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
 				DiffCtx.Out.Reset();
 				PpDiffs.Append(" in ");
 				PpDiffs.Append(Instance.Orig->GetFullName());
