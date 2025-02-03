@@ -133,6 +133,18 @@ UObject* UMovieSceneSpawnableActorBindingBase::SpawnObjectInternal(UWorld* World
 			}
 		}
 	}
+	
+	// The below block duplicates code in UMovieSceneSpawnableBinding, but this ensures that at least for this
+	// type of binding, these tags are added before calling FinishSpawning, as some client code may check for this tag
+	// in component initialization.
+	{
+	#if WITH_EDITOR
+		SpawnedActor->bIsEditorPreviewActor = false;
+	#endif
+
+		// tag this actor so we know it was spawned by sequencer
+		SpawnedActor->Tags.AddUnique(SequencerActorTag);
+	}
 
 	const bool bIsDefaultTransform = true;
 	SpawnedActor->FinishSpawning(SpawnTransformToUse, bIsDefaultTransform);
