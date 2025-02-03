@@ -21,6 +21,10 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"DeveloperSettings",
+					"Engine",
+					"Slate",
+					"SlateCore",
+					"ToolMenus",
 					"UnrealEd",
 				}
 			);

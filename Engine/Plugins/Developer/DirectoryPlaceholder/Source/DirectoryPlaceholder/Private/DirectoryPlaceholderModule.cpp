@@ -5,14 +5,17 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserItemPath.h"
+#include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "DirectoryPlaceholder.h"
 #include "DirectoryPlaceholderFactory.h"
 #include "DirectoryPlaceholderSettings.h"
+#include "DirectoryPlaceholderUtils.h"
 #include "DirectoryWatcherModule.h"
 #include "FileHelpers.h"
 #include "IDirectoryWatcher.h"
 #include "ObjectTools.h"
+#include "ToolMenus.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDirectoryPlaceholder, Log, All)
 
@@ -63,6 +66,30 @@ void FDirectoryPlaceholderModule::StartupModule()
 		// Register a callback to execute when one or more folders are being deleted in the content browser
 		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 		OnDeleteFoldersHandle = ContentBrowserModule.GetOnDeleteFolders().AddRaw(this, &FDirectoryPlaceholderModule::OnDeleteFolders);
+
+		// Extend the content browser folder context menu with the option to cleanup directory placeholders
+		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.FolderContextMenu"))
+		{
+			FToolMenuSection& BulkOpsSection = Menu->FindOrAddSection("PathContextBulkOperations");
+
+			FToolMenuEntry& Entry = BulkOpsSection.AddDynamicEntry("CleanupDirectoryPlaceholders", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+				{
+					if (UContentBrowserFolderContext* Context = InSection.FindContext<UContentBrowserFolderContext>())
+					{
+						const TArray<FString>& Paths = Context->GetSelectedPackagePaths();
+
+						FToolMenuEntry& Entry = InSection.AddMenuEntry(
+							"CleanupDirectoryPlaceholders",
+							LOCTEXT("CleanupDirectoryPlaceholdersLabel", "Cleanup Directory Placeholders"),
+							LOCTEXT("CleanupDirectoryPlaceholdersToolTip", "Delete all unnecessary placeholder assets in this folder (and sub-folders)"),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderClosed"),
+							FUIAction(FExecuteAction::CreateLambda([Paths]() { UDirectoryPlaceholderLibrary::CleanupPlaceholdersInPaths(Paths); }))
+						);
+					}
+				}));
+
+			Entry.InsertPosition = FToolMenuInsert("Delete", EToolMenuInsertType::After);
+		}
 	}
 }
 
@@ -132,7 +159,7 @@ void FDirectoryPlaceholderModule::OnDeleteFolders(const TArray<FContentBrowserIt
 		return;
 	}
 
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Set up a recursive asset registry filter for the paths being deleted
 	FARFilter Filter;
