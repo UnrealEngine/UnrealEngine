@@ -26,7 +26,7 @@ struct FAnimNextBlendStackCoreTraitSharedData : public FAnimNextTraitSharedData
 };
 
 USTRUCT(meta = (DisplayName = "Blend Stack"))
-struct FAnimNextBlendStackTraitSharedData : public FAnimNextTraitSharedData
+struct FAnimNextBlendStackTraitSharedData : public FAnimNextBlendStackCoreTraitSharedData
 {
 	GENERATED_BODY()
 
