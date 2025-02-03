@@ -469,6 +469,9 @@ struct FShaderCompilerInput
 
 		return RootParametersStructure != nullptr;
 	}
+
+	/** Returns the shader debug info path for this shader compiler input and create the directory if it doesn't exist yet. */
+	RENDERCORE_API FString GetOrCreateShaderDebugInfoPath() const;
 };
 
 /** A shader compiler error or warning. */

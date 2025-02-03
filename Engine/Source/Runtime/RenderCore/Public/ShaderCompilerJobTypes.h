@@ -370,6 +370,9 @@ public:
 	// Serializes only the subset of data written by ShaderCompiler and read from SCW when using worker processes.
 	RENDERCORE_API void SerializeWorkerInput(FArchive& Ar);
 
+	// Serializes the compile job for a cook artifact for later analysis in a commandlet.
+	RENDERCORE_API void SerializeArtifact(FArchive& Ar);
+
 	RENDERCORE_API FStringView GetFinalSourceView() const;
 
 	virtual RENDERCORE_API void AppendDiagnostics(FString& OutDiagnostics, int32 InJobIndex, int32 InNumJobs, const TCHAR* Indentation = nullptr) const override final;
@@ -381,6 +384,10 @@ public:
 		FShaderCommonCompileJob(Type, InHash, InId, InPriroity),
 		Key(InKey)
 	{}
+
+private:
+	void SerializeWorkerOutputInner(FArchive& Ar, bool bSerializeForArtifact = false);
+
 };
 
 struct FShaderPipelineCompileJobKey

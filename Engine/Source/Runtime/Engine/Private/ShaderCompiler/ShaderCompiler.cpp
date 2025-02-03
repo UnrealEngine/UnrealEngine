@@ -1354,31 +1354,7 @@ EShaderDebugInfoFlags FShaderCompilingManager::GetDumpShaderDebugInfoFlags() con
 
 FString FShaderCompilingManager::CreateShaderDebugInfoPath(const FShaderCompilerInput& ShaderCompilerInput) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::CreateShaderDebugInfoPath);
-
-	FString DumpDebugInfoPath = ShaderCompilerInput.DumpDebugInfoRootPath / ShaderCompilerInput.DebugGroupName + ShaderCompilerInput.DebugExtension;
-
-	// Sanitize the name to be used as a path
-	// List mostly comes from set of characters not allowed by windows in a path.  Just try to rename a file and type one of these for the list.
-	DumpDebugInfoPath.ReplaceInline(TEXT("<"), TEXT("("));
-	DumpDebugInfoPath.ReplaceInline(TEXT(">"), TEXT(")"));
-	DumpDebugInfoPath.ReplaceInline(TEXT("::"), TEXT("=="));
-	DumpDebugInfoPath.ReplaceInline(TEXT("|"), TEXT("_"));
-	DumpDebugInfoPath.ReplaceInline(TEXT("*"), TEXT("-"));
-	DumpDebugInfoPath.ReplaceInline(TEXT("?"), TEXT("!"));
-	DumpDebugInfoPath.ReplaceInline(TEXT("\""), TEXT("\'"));
-
-	if (!IFileManager::Get().DirectoryExists(*DumpDebugInfoPath))
-	{
-		if (!IFileManager::Get().MakeDirectory(*DumpDebugInfoPath, true))
-		{
-			const uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogShaderCompilers, Warning, TEXT("Last Error %u: Failed to create directory for shader debug info '%s'. Try enabling large file paths or r.DumpShaderDebugShortNames."), ErrorCode, *DumpDebugInfoPath);
-			return FString();
-		}
-	}
-
-	return DumpDebugInfoPath;
+	return ShaderCompilerInput.GetOrCreateShaderDebugInfoPath();
 }
 
 bool FShaderCompilingManager::ShouldRecompileToDumpShaderDebugInfo(const FShaderCompileJob& Job) const

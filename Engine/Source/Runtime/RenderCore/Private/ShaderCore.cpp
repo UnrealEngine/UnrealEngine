@@ -3598,6 +3598,35 @@ FString MakeInjectedShaderCodeBlock(const TCHAR* BlockName, const FString& CodeT
 	return FString::Printf(TEXT("#line 1 \"%s\"\n%s"), BlockName, *CodeToInject);
 }
 
+FString FShaderCompilerInput::GetOrCreateShaderDebugInfoPath() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilerInput::GetOrCreateShaderDebugInfoPath);
+
+	FString OutDumpDebugInfoPath = FPaths::Combine(DumpDebugInfoRootPath, DebugGroupName + DebugExtension);
+
+	// Sanitize the name to be used as a path
+	// List mostly comes from set of characters not allowed by windows in a path.  Just try to rename a file and type one of these for the list.
+	OutDumpDebugInfoPath.ReplaceInline(TEXT("<"), TEXT("("));
+	OutDumpDebugInfoPath.ReplaceInline(TEXT(">"), TEXT(")"));
+	OutDumpDebugInfoPath.ReplaceInline(TEXT("::"), TEXT("=="));
+	OutDumpDebugInfoPath.ReplaceInline(TEXT("|"), TEXT("_"));
+	OutDumpDebugInfoPath.ReplaceInline(TEXT("*"), TEXT("-"));
+	OutDumpDebugInfoPath.ReplaceInline(TEXT("?"), TEXT("!"));
+	OutDumpDebugInfoPath.ReplaceInline(TEXT("\""), TEXT("\'"));
+
+	if (!IFileManager::Get().DirectoryExists(*OutDumpDebugInfoPath))
+	{
+		if (!IFileManager::Get().MakeDirectory(*OutDumpDebugInfoPath, true))
+		{
+			const uint32 ErrorCode = FPlatformMisc::GetLastError();
+			UE_LOG(LogShaders, Warning, TEXT("Last Error %u: Failed to create directory for shader debug info '%s'. Try enabling large file paths or r.DumpShaderDebugShortNames."), ErrorCode, *OutDumpDebugInfoPath);
+			return FString();
+		}
+	}
+
+	return OutDumpDebugInfoPath;
+}
+
 FString FShaderCompilerError::GetErrorStringWithSourceLocation() const
 {
 	if (!ErrorVirtualFilePath.IsEmpty() && !ErrorLineString.IsEmpty())
@@ -4210,14 +4239,37 @@ void FShaderCompileJob::AppendDebugName(FStringBuilderBase& OutName) const
 	OutName << (Input.DumpDebugInfoPath.IsEmpty() ? Input.DebugGroupName : Input.DumpDebugInfoPath);
 }
 
+static void DumpShaderCompileJobArtifact(FShaderCompileJob& Job, const TCHAR* InFilename)
+{
+	// Serialize compile job to binary file. Can be loaded and analyzed in debugger with commandlet FLoadShaderCompileJobCommandlet.
+	const FString DebugInfoPath = Job.Input.GetOrCreateShaderDebugInfoPath();
+	const FString JobDumpFilename = FPaths::Combine(DebugInfoPath, InFilename);
+	if (TUniquePtr<FArchive> JobDumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*JobDumpFilename)))
+	{
+		Job.SerializeArtifact(*JobDumpFile);
+	}
+}
+
 void FShaderCompileJob::SerializeWorkerOutput(FArchive& Ar)
+{
+	SerializeWorkerOutputInner(Ar);
+}
+
+void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerializeForArtifact)
 {
 	Ar << Output;
 
 	bool bSecondaryOutput = SecondaryOutput.IsValid();
 	Ar << bSecondaryOutput;
 
-	checkf(Output.ValidateInputHash == Input.Hash, TEXT("Output.ValidateInputHash does not match Input.Hash; incorrect results associated with job?"));
+	if (!bSerializeForArtifact)
+	{
+		if (!ensureMsgf(Output.ValidateInputHash == Input.Hash, TEXT("Output.ValidateInputHash does not match Input.Hash; incorrect results associated with job?")))
+		{
+			DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-InputHashMismatch"));
+			UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after input hash mismatch in primary output"));
+		}
+	}
 	// empty validation hash after running validation to avoid impacting output deduplication
 	Output.ValidateInputHash = FShaderCompilerInputHash();
 
@@ -4228,7 +4280,14 @@ void FShaderCompileJob::SerializeWorkerOutput(FArchive& Ar)
 			SecondaryOutput = MakeUnique<FShaderCompilerOutput>();
 		}
 		Ar << *SecondaryOutput;
-		checkf(SecondaryOutput->ValidateInputHash == Input.Hash, TEXT("SecondaryOutput.ValidateInputHash does not match Input.Hash; incorrect results associated with job?"));
+		if (!bSerializeForArtifact)
+		{
+			if (!ensureMsgf(SecondaryOutput->ValidateInputHash == Input.Hash, TEXT("SecondaryOutput.ValidateInputHash does not match Input.Hash; incorrect results associated with job?")))
+			{
+				DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-SecondaryOutput-InputHashMismatch"));
+				UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after input hash mismatch in secondary output"));
+			}
+		}
 		// empty validation hash after running validation to avoid impacting output deduplication
 		SecondaryOutput->ValidateInputHash = FShaderCompilerInputHash();
 	}
@@ -4237,10 +4296,21 @@ void FShaderCompileJob::SerializeWorkerOutput(FArchive& Ar)
 	Ar << bSucceededTemp;
 	bSucceeded = bSucceededTemp;
 
-	checkf(Output.Target == Input.Target, TEXT("Output FShaderTarget does not match the input struct; incorrect results associated with job?"));
-	if (bSecondaryOutput)
+	if (!bSerializeForArtifact)
 	{
-		checkf(SecondaryOutput->Target == Input.Target, TEXT("SecondaryOutput FShaderTarget does not match the input struct; incorrect results associated with job?"));
+		if (!ensureMsgf(Output.Target == Input.Target, TEXT("Output FShaderTarget does not match the input struct; incorrect results associated with job?")))
+		{
+			DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-ShaderTargetMismatch"));
+			UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after target mismatch in primary output"));
+		}
+		if (bSecondaryOutput)
+		{
+			if (!ensureMsgf(SecondaryOutput->Target == Input.Target, TEXT("SecondaryOutput FShaderTarget does not match the input struct; incorrect results associated with job?")))
+			{
+				DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-SecondaryOutput-ShaderTargetMismatch"));
+				UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after target mismatch in secondary output"));
+			}
+		}
 	}
 }
 
@@ -4261,6 +4331,14 @@ void FShaderCompileJob::SerializeWorkerInput(FArchive& Ar)
 		}
 		Ar << *SecondaryPreprocessOutput;
 	}
+}
+
+void FShaderCompileJob::SerializeArtifact(FArchive& Ar)
+{
+	SerializeWorkerInput(Ar);
+
+	constexpr bool bSerializeForArtifact = true;
+	SerializeWorkerOutputInner(Ar, bSerializeForArtifact);
 }
 
 FStringView FShaderCompileJob::GetFinalSourceView() const
