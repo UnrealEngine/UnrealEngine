@@ -36,6 +36,7 @@ void FSkeletalMeshComponentInstanceData::ApplyToComponent(UActorComponent* Compo
 #if WITH_EDITOR
 	if (USkeletalMeshComponent * SkeletalMesh = Cast<USkeletalMeshComponent>(Component))
 	{
+		SkeletalMesh->RefreshSkeletalMeshAsset();
 		SkeletalMesh->SetUpdateAnimationInEditor(bUpdateAnimationInEditor);
 		SkeletalMesh->SetUpdateClothInEditor(bUpdateClothInEditor);
 	}
