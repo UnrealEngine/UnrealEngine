@@ -1703,6 +1703,7 @@ TSharedRef<SWidget> SSequencer::MakeActionsMenu()
 	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TranslateRight);
 	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TrimOrExtendSectionLeft);
 	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TrimOrExtendSectionRight);
+	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().AlignSelectionToPlayhead);
 
 	MenuBuilder.EndSection();
 

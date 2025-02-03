@@ -174,6 +174,7 @@
 #include "Misc/Thumbnail/ThumbnailCaptureUtils.h"
 #include "ToolMenus.h"
 #include "SequencerToolMenuContext.h"
+#include "Tools/SequencerSelectionAlignmentUtils.h"
 
 #include "EngineModule.h"
 #include "IViewportSelectableObject.h"
@@ -11967,7 +11968,12 @@ void FSequencer::BindCommands()
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleSidebarDrawerDock,
-		FExecuteAction::CreateSP( this, &FSequencer::ToggleSidebarDrawerDocked));
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleSidebarDrawerDocked));
+
+	SequencerCommandBindings->MapAction(
+		Commands.AlignSelectionToPlayhead,
+		FExecuteAction::CreateSP(this, &FSequencer::AlignSelectionToPlayhead),
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanAlignSelectionToPlayhead));
 
 	// If this sequencer supports a curve editor, let's add bindings for it.
 	FCurveEditorExtension* CurveEditorExtension = ViewModel->CastDynamic<FCurveEditorExtension>();
@@ -12708,6 +12714,16 @@ void FSequencer::SortSelectedOutlinerItems(const bool bInSortBySelectOrder, cons
 	}
 
 	SequencerHelpers::SortOutlinerItems(*this, OutlinerItems, bInSortBySelectOrder, bInDescending);
+}
+
+bool FSequencer::CanAlignSelectionToPlayhead()
+{
+	return FSequencerSelectionAlignmentUtils::CanAlignSelection(*this);
+}
+
+void FSequencer::AlignSelectionToPlayhead()
+{
+	FSequencerSelectionAlignmentUtils::AlignSelectionToPlayhead(*this);
 }
 
 #undef LOCTEXT_NAMESPACE

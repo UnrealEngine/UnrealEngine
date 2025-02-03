@@ -1278,6 +1278,9 @@ private:
 
 	void SortSelectedOutlinerItems(const bool bInSortBySelectOrder, const bool bInDescending);
 
+	bool CanAlignSelectionToPlayhead();
+	void AlignSelectionToPlayhead();
+
 	/** User-supplied settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;
 
