@@ -18230,11 +18230,12 @@ private:
                 AppendGlitch(
                     FindMappedVstNode(*Expression),
                     TypeError,
-                    CUTF8String("%s a value of type %s, but %s is an incompatible value of type %s.",
+                    CUTF8String("%s a value of type %s, but %s is an incompatible value of type %s.%s",
                         TypeOrFunctorDescription,
                         CodePair.Expected.AsCString(),
                         ArgumentDescription,
-                        CodePair.Given.AsCString()));
+                        CodePair.Given.AsCString(),
+                        TypeOrFunctorDomain.GetNormalType().IsA<COptionType>() ? " Did you mean `option`?" : ""));
             }
         }
         else if (!ConstrainCastable(ExpressionType, &TypeOrFunctorDomain))
