@@ -974,6 +974,8 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 
 bool UIpNetDriver::InitConnect( FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error )
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_IpNetDriver_InitConnect);
+
 	using namespace UE::Net::Private;
 
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();

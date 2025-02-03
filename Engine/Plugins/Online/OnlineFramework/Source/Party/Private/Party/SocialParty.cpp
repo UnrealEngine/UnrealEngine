@@ -1490,6 +1490,8 @@ void USocialParty::HandlePartyStateChanged(const FUniqueNetId& LocalUserId, cons
 
 void USocialParty::ConnectToReservationBeacon()
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_SocialParty_ConnectToReservationBeacon);
+
 	APartyBeaconClient* LocalReservationBeaconClient = ReservationBeaconClient.Get();
 	if (IsLocalPlayerPartyLeader() && !LocalReservationBeaconClient)
 	{

@@ -145,6 +145,8 @@ FUniqueNetIdRepl GetFirstPlayerAccountId(UWorld* World)
 
 bool AOnlineBeaconClient::InitClient(FURL& URL)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_OnlineBeaconClient_InitClient);
+
 	bool bSuccess = false;
 
 	if(URL.Valid)

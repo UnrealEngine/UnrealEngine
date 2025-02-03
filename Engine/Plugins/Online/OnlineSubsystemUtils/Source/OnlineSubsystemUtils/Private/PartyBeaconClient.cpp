@@ -141,6 +141,8 @@ void APartyBeaconClient::ClearTimers(bool bCallFailSafeIfNeeded)
 
 bool APartyBeaconClient::RequestReservation(const FString& ConnectInfoStr, const FString& InSessionId, const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PartyMembers)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PartyBeaconClient_RequestReservation_FourParams);
+
 	bool bSuccess = false;
 
 	FURL ConnectURL(NULL, *ConnectInfoStr, TRAVEL_Absolute);
@@ -169,6 +171,8 @@ bool APartyBeaconClient::RequestReservation(const FString& ConnectInfoStr, const
 
 bool APartyBeaconClient::RequestReservation(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PartyMembers)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PartyBeaconClient_RequestReservation_ThreeParams);
+
 	bool bSuccess = false;
 
 	if (DesiredHost.IsValid())
@@ -201,6 +205,8 @@ bool APartyBeaconClient::RequestReservation(const FOnlineSessionSearchResult& De
 
 bool APartyBeaconClient::RequestReservationUpdate(const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PlayersToModify, bool bRemovePlayers)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PartyBeaconClient_RequestReservationUpdate_ThreeParams);
+
 	bool bWasStarted = false;
 
 	EBeaconConnectionState MyConnectionState = GetConnectionState();
@@ -219,6 +225,8 @@ bool APartyBeaconClient::RequestReservationUpdate(const FUniqueNetIdRepl& Reques
 
 bool APartyBeaconClient::RequestReservationUpdate(const FString& ConnectInfoStr, const FString& InSessionId, const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PlayersToModify, bool bRemovePlayers)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PartyBeaconClient_RequestReservationUpdate_FiveParams);
+
 	bool bWasStarted = false;
 
 	if (!ConnectInfoStr.IsEmpty() && !InSessionId.IsEmpty())
@@ -249,6 +257,8 @@ bool APartyBeaconClient::RequestReservationUpdate(const FString& ConnectInfoStr,
 
 bool APartyBeaconClient::RequestReservationUpdate(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PlayersToModify, bool bRemovePlayers)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PartyBeaconClient_RequestReservationUpdate_FourParams);
+
 	bool bWasStarted = false;
 
 	EBeaconConnectionState MyConnectionState = GetConnectionState();
