@@ -150,7 +150,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/FaceDetector.FaceDetector"));
+	UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanLiveLink/GenericTracker/FaceDetector.FaceDetector"));
 	if (!FaceDetectorModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load face detector model"));
