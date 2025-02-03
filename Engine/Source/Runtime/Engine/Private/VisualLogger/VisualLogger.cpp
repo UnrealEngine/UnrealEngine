@@ -16,7 +16,9 @@
 #include "UnrealEngine.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Misc/App.h"
 #else
 #include "Engine/Engine.h"
 #include "Serialization/CustomVersion.h"
@@ -276,35 +278,24 @@ double FVisualLogger::GetTimeStampForObject(const UObject* Object) const
 		return GetTimeStampFunc(Object);
 	}
 
-	const UWorld* WorldForTimeStamp = nullptr;
 #if WITH_EDITOR
 	// When we're in the Editor, use a Global Engine TimeStamp so that we can synchronize between Client and Server instances.
-	UEditorEngine* EditorEngine = GIsEditor ? Cast<UEditorEngine>(GEngine) : nullptr;
-	if (EditorEngine)
+	if (GIsEditor)
 	{
-		// Using the Editor world to ensure a consistent clock since it does not reset when more clients are added or removed
-		// and can exist before a PIE session is started.
+		using namespace UE::VisLog::Private;
 
-		// We should always have the Editor world to use, but in some edge cases it can no longer be valid (e.g., world getting GCed).
-		WorldForTimeStamp = EditorEngine->GetEditorWorldContext().World();
-		if (WorldForTimeStamp)
+		double Expected = 0.0;
+		EditorOnly::EditorBaseTimeStamp.compare_exchange_strong(Expected, FApp::GetCurrentTime());
+
+		if (EditorOnly::EditorBaseTimeStamp > 0.0)
 		{
-			using namespace UE::VisLog::Private;
-
-			double Expected = 0;
-			EditorOnly::EditorBaseTimeStamp.compare_exchange_strong(Expected, WorldForTimeStamp->TimeSeconds);
-
-			return WorldForTimeStamp->TimeSeconds - EditorOnly::EditorBaseTimeStamp;
+			return FApp::GetCurrentTime() - EditorOnly::EditorBaseTimeStamp;
 		}
 	}
-
 #endif
 
 	// This will be the fallback mode in standalone.  We do not have a synchronized clock.
-	if (!WorldForTimeStamp)
-	{
-		WorldForTimeStamp = GetWorldForVisualLogger(Object);
-	}
+	const UWorld* WorldForTimeStamp = GetWorldForVisualLogger(Object);
 
 	return WorldForTimeStamp ? WorldForTimeStamp->TimeSeconds : 0.0;
 }
@@ -835,19 +826,24 @@ FVisualLogger::FVisualLogger()
 	});
 
 #if WITH_EDITOR
-	PIEStartedHandle = FWorldDelegates::OnPIEStarted.AddLambda(
-		[this](UGameInstance*) {
+	PIEStartedHandle = FEditorDelegates::StartPIE.AddLambda([this](bool bSimulating)
+		{
+			// Don't reset if we're not going to PIE in the same process
+			if (TOptional<FRequestPlaySessionParams> PlaySessionRequest = GEditor->GetPlaySessionRequest())
+			{
+				if (PlaySessionRequest->SessionDestination != EPlaySessionDestinationType::InProcess)
+				{
+					return;
+				}
+			}
+
 			// We only want to do this if we are using unique log names, otherwise it makes more sense
 			// to just continue logging at later timestamps on the same timeline as the previous one.
 			if (bForceUniqueLogNames)
 			{
-				if (GEngine->IsSettingUpPlayWorld())
-				{
-					int32 OldUniqueNumber = UE::VisLog::Private::UniqueRunNumber;
-					OnDataReset();
-					UE::VisLog::Private::UniqueRunNumber = OldUniqueNumber + 1;
-				}
-
+				int32 OldUniqueNumber = UE::VisLog::Private::UniqueRunNumber;
+				OnDataReset();
+				UE::VisLog::Private::UniqueRunNumber = OldUniqueNumber + 1;
 			}
 		});
 #endif
@@ -856,7 +852,7 @@ FVisualLogger::FVisualLogger()
 void FVisualLogger::TearDown()
 {
 #if WITH_EDITOR
-	FWorldDelegates::OnPIEStarted.Remove(PIEStartedHandle);
+	FEditorDelegates::StartPIE.Remove(PIEStartedHandle);
 #endif
 
 	SetIsRecording(false);
