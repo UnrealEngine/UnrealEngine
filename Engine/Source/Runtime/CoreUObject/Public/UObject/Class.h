@@ -388,6 +388,7 @@ private:
 /*-----------------------------------------------------------------------------
 	UStruct.
 -----------------------------------------------------------------------------*/
+enum class EStructStateFlags : uint16;
 
 /**
  * Base class for all UObject types that contain fields.
@@ -415,8 +416,14 @@ public:
 	/** Total size of all UProperties, the allocated structure may be larger due to alignment */
 	int32 PropertiesSize;
 	/** Alignment of structure in memory, structure will be at least this large */
-	int32 MinAlignment;
-	
+	int16 MinAlignment;
+
+private:
+	/** State flags -- Access via HasAllStructStateFlags() **/
+	std::atomic<uint16> StructStateFlags;
+
+public:
+
 	/** Script bytecode associated with this object */
 	TArray<uint8> Script;
 
@@ -587,6 +594,11 @@ public:
 	 * @param	Stride		Stride of the array. If this default (0), then we will pull the size from the struct
 	 */
 	COREUOBJECT_API virtual void DestroyStruct(void* Dest, int32 ArrayDim = 1) const;
+
+#if DO_CHECK
+	/** Returns true if this object has been initialized to the point that its property chain data is available. */
+	bool DebugIsPropertyChainReady() const;
+#endif
 
 	/** Look up a property by an alternate name if it was not found in the first search, this is overridden for user structs */
 	virtual FProperty* CustomFindProperty(const FName InName) const { return nullptr; };
@@ -827,6 +839,9 @@ private:
 	friend class FStructBaseChain;
 	friend class FBlueprintCompileReinstancer;
 #endif
+
+	/** This method is private to discourage extension of the StructStateFlags. Returns true if StructStateFlags contains all the TestStructStateFlags specified. */
+	bool HasAllStructStateFlags(EStructStateFlags TestStructStateFlags) const;
 
 	COREUOBJECT_API void SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const;
 };

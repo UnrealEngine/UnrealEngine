@@ -2771,6 +2771,12 @@ void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilenam
 		return;
 	}
 
+
+#if DO_CHECK
+	// When a CDO is created before the Class is linked, it will have an empty set of properties. Among other issues, this can cause loading of config data to fail silently. 
+	checkf(ConfigClass->DebugIsPropertyChainReady(), TEXT("Attempting to load config data for %s before the Class has been constructed/registered/linked (likely during module loading or early startup)."), *GetName());
+#endif
+
 #if !WITH_EDITOR
 	if (OutAccessedValues)
 	{
