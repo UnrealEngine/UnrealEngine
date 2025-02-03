@@ -55,13 +55,35 @@ void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 		return;
 	}
 
+	dispatch_semaphore_t Semaphore = dispatch_semaphore_create(0);
+	__block BOOL Result;
+	FString SchemeName;
+	bool bHasSchemeName = FParse::SchemeNameFromURI(URL, SchemeName);
+		
 	NSString* CFUrl = (NSString*)FPlatformString::TCHARToCFString( URL );
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool Result = [[UIApplication sharedApplication] openURL: [NSURL URLWithString: CFUrl]];
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if(!bHasSchemeName)
+	{
+		CFUrl = [@"http://%@" stringByAppendingString:CFUrl];
+	}
+	[[UIApplication sharedApplication] openURL: [NSURL URLWithString: CFUrl] options:@{} completionHandler:
+		^(BOOL Success)
+		{
+			Result = Success;
+			dispatch_semaphore_signal(Semaphore);
+		}
+	];
+	
+	// wait for a result, but timeout after 1s
+	if (dispatch_semaphore_wait(Semaphore, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)))
+	{
+		// We timed out, error unknown
+		Result = TRUE;
+	}
+	dispatch_release(Semaphore);
+	
 	if (Error != nullptr)
 	{
-		*Error = Result ? TEXT("") : TEXT("unable to open url");
+		*Error = Result ? TEXT("") : TEXT("Unable to open url");
 	}
 #endif
 }
