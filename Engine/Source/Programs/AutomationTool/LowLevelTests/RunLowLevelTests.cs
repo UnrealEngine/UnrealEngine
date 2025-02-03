@@ -385,7 +385,7 @@ namespace LowLevelTests
 			{
 				// Telemetry
 				DateTimeStopwatch Stopwatch = DateTimeStopwatch.Start();
-				Log.Info("Installing {BuildName} of type {BuildType} to {Device}...", BuildSource.BuildName, AppConfig.Build.GetType().Name, Device);
+				Log.Info("Installing {BuildName} of type {BuildType} to {DeviceName}...", BuildSource.BuildName, AppConfig.Build.GetType().Name, Device.Name);
 				IDeviceUsageReporter.RecordStart(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success, BuildSource.BuildName);
 
 				try
@@ -396,10 +396,18 @@ namespace LowLevelTests
 				}
 				catch (Exception Ex)
 				{
-					Log.Info("Failed to install low level tests app onto device {Device}: {Exception}", Device, Ex.ToString());
-
 					IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Failure);
-					UnrealDeviceReservation.MarkProblemDevice(Device);
+
+					if (Ex is DeviceException)
+					{
+						UnrealDeviceReservation.MarkProblemDevice(Device, $"Failed to install low level tests app onto device: {Ex}");
+					}
+					else
+					{
+						Log.Info("Failed to install low level tests app onto device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+					}
+
+
 					UnrealDeviceReservation.ReleaseDevices();
 				}
 			}
@@ -411,8 +419,15 @@ namespace LowLevelTests
 			}
 			catch (Exception Ex)
 			{
-				Log.Info("Failed to create IAppInstall for low level tests on device {Device}: {Exception}", Device, Ex.ToString());
-				UnrealDeviceReservation.MarkProblemDevice(Device);
+				if (Ex is DeviceException)
+				{
+					UnrealDeviceReservation.MarkProblemDevice(Device, $"Failed to create IAppInstall for low level tests on device: {Ex}");
+				}
+				else
+				{
+					Log.Info("Failed to create IAppInstall for low level tests on device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+				}
+
 				UnrealDeviceReservation.ReleaseDevices();
 			}
 
@@ -424,8 +439,14 @@ namespace LowLevelTests
 			}
 			catch (Exception Ex)
 			{
-				Log.Info("Failed to CleanArtifacts or CopyAdditionalFiles for low level tests on device {Device}: {Exception}", Device, Ex.ToString());
-				UnrealDeviceReservation.MarkProblemDevice(Device);
+				if (Ex is DeviceException)
+				{
+					UnrealDeviceReservation.MarkProblemDevice(Device, $"Failed to CleanArtifacts or CopyAdditionalFiles for low level tests on device: {Ex}");
+				}
+				else
+				{
+					Log.Info("Failed to CleanArtifacts or CopyAdditionalFiles for low level tests on device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+				}
 				UnrealDeviceReservation.ReleaseDevices();
 			}
 
@@ -444,15 +465,14 @@ namespace LowLevelTests
 			}
 			catch (DeviceException DeviceEx)
 			{
-				Log.Warning("Device {0} threw an exception during launch. \nException={1}", Install.Device, DeviceEx.Message);
-				Log.Warning("Failed to start low level test on {0}. Marking as problem device. Will not retry.", Device);
+				Log.Warning("Failed to start low level test on {DeviceName}. Marking as problem device. Will not retry.", Device.Name);
 
 				if (Instance != null)
 				{
 					Instance.Kill();
 				}
 
-				UnrealDeviceReservation.MarkProblemDevice(Device);
+				UnrealDeviceReservation.MarkProblemDevice(Device, $"Device threw an exception during launch. \nException={DeviceEx.Message}");
 				UnrealDeviceReservation.ReleaseDevices();
 
 				throw new AutomationException("Unable to start low level tests app, see warnings for details.");
@@ -495,9 +515,14 @@ namespace LowLevelTests
 			{
 				InstallSuccess = false;
 
-				Log.Info("Failed to install low level tests app onto device {0}: {1}", Device, Ex.ToString());
-
-				UnrealDeviceReservation.MarkProblemDevice(Device);
+				if (Ex is DeviceException)
+				{
+					UnrealDeviceReservation.MarkProblemDevice(Device, $"Failed to install low level tests app onto device: {Ex}");
+				}
+				else
+				{
+					Log.Info("Failed to install low level tests app onto device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+				}
 				IDeviceUsageReporter.RecordEnd(Device.Name, (UnrealTargetPlatform)Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Failure);
 			}
 
@@ -525,20 +550,19 @@ namespace LowLevelTests
 				}
 				catch (DeviceException DeviceEx)
 				{
-					Log.Warning("Device {0} threw an exception during launch. \nException={1}", Install.Device, DeviceEx.Message);
+					UnrealDeviceReservation.MarkProblemDevice(Device, $"Device threw an exception during launch. \nException={DeviceEx.Message}");
 					RunSuccess = false;
 				}
 
 				if (RunSuccess == false)
 				{
-					Log.Warning("Failed to start low level test on {0}. Marking as problem device. Will not retry.", Device);
+					Log.Warning("Failed to start low level test on {DeviceName}. Marking as problem device. Will not retry.", Device.Name);
 
 					if (Instance != null)
 					{
 						Instance.Kill();
 					}
 
-					UnrealDeviceReservation.MarkProblemDevice(Device);
 					UnrealDeviceReservation.ReleaseDevices();
 
 					throw new AutomationException("Unable to start low level tests app, see warnings for details.");

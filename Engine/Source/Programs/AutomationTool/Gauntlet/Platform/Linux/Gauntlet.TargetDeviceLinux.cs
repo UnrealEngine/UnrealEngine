@@ -37,12 +37,12 @@ namespace Gauntlet
 
 			if (LinuxApp == null)
 			{
-				throw new DeviceException("AppInstance is of incorrect type!");
+				throw new AutomationException("AppInstance is of incorrect type!");
 			}
 
 			if (File.Exists(LinuxApp.ExecutablePath) == false)
 			{
-				throw new DeviceException("Specified path {0} not found!", LinuxApp.ExecutablePath);
+				throw new AutomationException("Specified path {0} not found!", LinuxApp.ExecutablePath);
 			}
 
 			ILongProcessResult Result = null;

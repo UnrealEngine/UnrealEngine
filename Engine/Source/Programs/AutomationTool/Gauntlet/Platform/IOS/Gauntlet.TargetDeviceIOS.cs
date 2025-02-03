@@ -176,7 +176,7 @@ namespace Gauntlet
 					Log.Info("Attempting to connect to {UUID}", UUID);
 					if (!Connect())
 					{
-						throw new AutomationException("Failed to connect to {DeviceName}. Ensure the device is properly connected to the host.", UUID);
+						throw new DeviceException("Failed to connect to {DeviceName}. Ensure the device is properly connected to the host.", UUID);
 					}
 				}
 				else
@@ -196,10 +196,10 @@ namespace Gauntlet
 				}
 				if (!ConnectedDevices[UUID].bConnected)
 				{
-					Log.Info("Attempting to connect to {DeviceName}");
+					Log.Info("Attempting to connect to {DeviceName}", Name);
 					if(!Connect())
 					{
-						throw new AutomationException("Failed to connect to {DeviceName}", UUID);
+						throw new DeviceException("Failed to connect to {DeviceName}", UUID);
 					}
 				}
 			}
@@ -219,7 +219,7 @@ namespace Gauntlet
 				else
 				{
 					string Message = "As of XCode 15, Apple has removed DeveloperDiskImages for iOS 17 and beyond. " +
-						"Because of this, ios-deploy cannot be used to run and montior apps within Gauntlet. " +
+						"Because of this, ios-deploy cannot be used to run and monitor apps within Gauntlet. " +
 						"Instead, DeviceCtl replaces this functionality which is fully available as of XCode 16. " +
 						"Update to XCode 16 to prevent this error.";
 					throw new AutomationException(Message);
@@ -353,7 +353,7 @@ namespace Gauntlet
 				IProcessResult AppListResult = ExecuteDevicectlCommand("device info apps");
 				if (AppListResult.ExitCode != 0)
 				{
-					throw new AutomationException("App list exited with code {0}: {1}", AppListResult.ExitCode, AppListResult.Output);
+					throw new DeviceException("App list exited with code {0}: {1}", AppListResult.ExitCode, AppListResult.Output);
 				}
 
 				AppOutput = AppListResult.Output;
@@ -363,7 +363,7 @@ namespace Gauntlet
 				IProcessResult AppListResult = ExecuteIOSDeployCommand("-B");
 				if (AppListResult.ExitCode != 0)
 				{
-					throw new AutomationException("App list exited with code {0}: {1}", AppListResult.ExitCode, AppListResult.Output);
+					throw new DeviceException("App list exited with code {0}: {1}", AppListResult.ExitCode, AppListResult.Output);
 				}
 
 				AppOutput = AppListResult.Output;
@@ -392,7 +392,7 @@ namespace Gauntlet
 				UninstallResult.WaitForExit();
 				if (UninstallResult.ExitCode != 0)
 				{
-					throw new AutomationException("Uninstalling {0} exited with code {1}: {2}", App, UninstallResult.ExitCode, UninstallResult.Output);
+					throw new DeviceException("Uninstalling {0} exited with code {1}: {2}", App, UninstallResult.ExitCode, UninstallResult.Output);
 				}
 			}
 		}
@@ -420,14 +420,14 @@ namespace Gauntlet
 			Result.WaitForExit();
 			if (Result.ExitCode != 0)
 			{
-				throw new AutomationException("Cleaning Engine artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output);
+				throw new DeviceException("Cleaning Engine artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output);
 			}
 
 			Result = ExecuteIOSDeployCommand(CleanProject);
 			Result.WaitForExit();
 			if (Result.ExitCode != 0)
 			{
-				throw new AutomationException("Cleaning Project artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output);
+				throw new DeviceException("Cleaning Project artifacts for {0} exited with code {1}:\n{2}", BundleID, Result.ExitCode, Result.Output);
 			}
 		}
 
@@ -483,7 +483,7 @@ namespace Gauntlet
 			Result.WaitForExit();
 			if(Result.ExitCode != 0)
 			{
-				throw new AutomationException("Uninstall exited with code {0}:\n{1}", Result.ExitCode, Result.Output);
+				throw new DeviceException("Uninstall exited with code {0}:\n{1}", Result.ExitCode, Result.Output);
 			}
 
 			// Install the app
@@ -504,7 +504,7 @@ namespace Gauntlet
 
 			if (Result.ExitCode != 0)
 			{
-				throw new AutomationException("Install exited with code {0}:\n{1}", Result.ExitCode, Result.Output);
+				throw new DeviceException("Install exited with code {0}:\n{1}", Result.ExitCode, Result.Output);
 			}
 
 			double RemainingTime = MaxInstallTime - (StartTime - DateTime.Now).TotalSeconds;
@@ -579,11 +579,11 @@ namespace Gauntlet
 					{
 						if(RemainingTimePerFile <= DeltaTime)
 						{
-							throw new AutomationException("Install timed out after {0} seconds", RemainingTimePerFile);
+							throw new DeviceException("Install timed out after {0} seconds", RemainingTimePerFile);
 						}
 						else
 						{
-							throw new AutomationException("Install of content file {0} failed with exit code {1}:\n{2}", FileName, ContentCopyResult.ExitCode, ContentCopyResult.Output);
+							throw new DeviceException("Install of content file {0} failed with exit code {1}:\n{2}", FileName, ContentCopyResult.ExitCode, ContentCopyResult.Output);
 						}
 					}
 
@@ -721,7 +721,7 @@ namespace Gauntlet
 		{
 			if (Install is not IOSAppInstall IOSInstall)
 			{
-				throw new DeviceException("AppInstance is of incorrect type!");
+				throw new AutomationException("AppInstance is of incorrect type!");
 			}
 
 			// Copy the commandline into a uecommandline.txt
@@ -745,7 +745,7 @@ namespace Gauntlet
 
 			if(CommandLineCopyResult.ExitCode != 0)
 			{
-				throw new AutomationException("Failed to copy uecommandline file to device!");
+				throw new DeviceException("Failed to copy uecommandline file to device!");
 			}
 
 			Log.Info("Launching {0} on {1}", Install.Name, this);

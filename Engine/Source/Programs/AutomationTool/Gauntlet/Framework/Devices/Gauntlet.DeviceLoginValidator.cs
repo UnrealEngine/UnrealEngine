@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using EpicGames.Core;
 
 namespace Gauntlet
 {
@@ -22,9 +18,9 @@ namespace Gauntlet
 			AutoParam.ApplyParamsAndDefaults(this, Globals.Params.AllArguments);
 		}
 
-		public bool TryValidateDevice(ITargetDevice Device)
+		public bool TryValidateDevice(ITargetDevice Device, ref string Message)
 		{
-			if(!IDeviceValidator.EnsureConnection(Device))
+			if(!IDeviceValidator.EnsureConnection(Device, ref Message))
 			{
 				return false;
 			}
@@ -39,7 +35,8 @@ namespace Gauntlet
 				}
 				else
 				{
-					Log.Warning("Unable to secure login to an online platform account!");
+					Message = "Unable to secure login to an online platform account on device!";
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, Message);
 					return false;
 				}
 			}

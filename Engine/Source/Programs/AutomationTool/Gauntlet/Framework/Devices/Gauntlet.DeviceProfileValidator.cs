@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using System;
 
 namespace Gauntlet
@@ -19,9 +20,9 @@ namespace Gauntlet
 			bEnabled = !string.IsNullOrEmpty(DeviceProfile);
 		}
 
-		public bool TryValidateDevice(ITargetDevice Device)
+		public bool TryValidateDevice(ITargetDevice Device, ref string Message)
 		{
-			if(!IDeviceValidator.EnsureConnection(Device))
+			if(!IDeviceValidator.EnsureConnection(Device, ref Message))
 			{
 				return false;
 			}
@@ -57,7 +58,8 @@ namespace Gauntlet
 					PlatformConfigurationBase CurrentConfiguration = ConfigurableDevice.GetCurrentConfigurationSnapshot();
 					if (CurrentConfiguration == null)
 					{
-						Log.Warning("Failed to snapshot existing device configuration");
+						Message = "Failed to snapshot existing device configuration on device";
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, Message);
 						return false;
 					}
 
@@ -69,7 +71,17 @@ namespace Gauntlet
 				}
 				catch(Exception Ex)
 				{
-					Log.Warning("Encountered an exception while trying to configure device.\n{ExceptionType}: {Message}\n\t{Stack}", Ex.GetType(), Ex.Message, Ex.StackTrace);
+					string ErrorMessage = $"Encountered an {Ex.GetType()} while while trying to configure device. {Ex}\n\t{Ex.StackTrace}";
+					if (Ex is DeviceException)
+					{
+						Message = ErrorMessage;
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, Message);
+					}
+					else
+					{
+						Log.Warning(ErrorMessage);
+					}
+
 					return false;
 				}
 			}

@@ -360,7 +360,7 @@ namespace Gauntlet
 
 						if (Failures >= 0.33)
 						{
-							FailedProvisions.ForEach(D => Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Device {Name} could not be added", D));
+							FailedProvisions.ForEach(D => Log.Warning("Device {DeviceName} could not be added", D.Name));
 						}
 					}
 
@@ -370,7 +370,7 @@ namespace Gauntlet
 					// warn if anything was left registered
 					ReservedDevices.ForEach(D =>
 					{
-						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Device {Name} was not unregistered prior to DevicePool.Dispose!. Forcibly disposing.", D.Name);
+						Log.Warning("Device {DeviceName} was not unregistered prior to DevicePool.Dispose!. Forcibly disposing.", D.Name);
 						D.Dispose();
 					});
 
@@ -502,7 +502,7 @@ namespace Gauntlet
 				// Did they specify a file?
 				if (PossibleFileName && File.Exists(InputReference))
 				{
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Adding devices from {Reference}", InputReference);
+					Log.Info("Adding devices from {Reference}", InputReference);
 					List<DeviceDefinition> DeviceDefinitions = JsonSerializer.Deserialize<List<DeviceDefinition>>(
 						File.ReadAllText(InputReference),
 						new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
@@ -510,7 +510,7 @@ namespace Gauntlet
 
 					foreach (DeviceDefinition Def in DeviceDefinitions)
 					{
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Adding {Name}", Def);
+						Log.Info("Adding {DeviceDetails}", Def);
 
 						// use Legacy field if it exists
 						if (Def.Platform == null)
@@ -524,7 +524,7 @@ namespace Gauntlet
 							// check whether disabled
 							if (String.Compare(Def.Available, "disabled", true) == 0)
 							{
-								Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Skipping {Name} due to being disabled", Def.Name);
+								Log.Info("Skipping {DeviceName} due to being disabled", Def.Name);
 								continue;
 							}
 
@@ -554,13 +554,13 @@ namespace Gauntlet
 
 									if (DateTime.Now < From || DateTime.Now > To)
 									{
-										Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Skipping {Name} due to availability constraint {Constraint}", Def.Name, Def.Available);
+										Log.Info("Skipping {DeviceName} due to availability constraint {Constraint}", Def.Name, Def.Available);
 										continue;
 									}
 								}
 								else
 								{
-									Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to parse availability {Constraint} for {Name}", Def.Available, Def.Name);
+									Log.Warning("Failed to parse availability {Constraint} for {DeviceName}", Def.Available, Def.Name);
 								}
 							}
 						}
@@ -709,7 +709,7 @@ namespace Gauntlet
 
 					while (NextDevice != null && ContinuePredicate)
 					{
-						Log.Verbose(KnownLogEvents.Gauntlet_DeviceEvent, "Checking {Name} against predicate", NextDevice.Name);
+						Log.Verbose(KnownLogEvents.Gauntlet_DeviceEvent, "Checking {DeviceName} against predicate", NextDevice.Name);
 						MatchingProvisionedDevices.Remove(NextDevice);
 						ContinuePredicate = Predicate(NextDevice);
 
@@ -725,7 +725,7 @@ namespace Gauntlet
 
 						if (NextDeviceDef != null)
 						{
-							Log.Verbose(KnownLogEvents.Gauntlet_DeviceEvent, "Provisioning device {Name} for the pool", NextDeviceDef.Name);
+							Log.Verbose(KnownLogEvents.Gauntlet_DeviceEvent, "Provisioning device {DeviceName} for the pool", NextDeviceDef.Name);
 
 							// try to create a device. This can fail, but if so we'll just end up back here
 							// on the next iteration
@@ -737,11 +737,11 @@ namespace Gauntlet
 							if (NewDevice != null)
 							{
 								MatchingProvisionedDevices.Add(NewDevice);
-								Log.Verbose(KnownLogEvents.Gauntlet_DeviceEvent, "Added device {Name} to pool", NewDevice.Name);
+								Log.Verbose(KnownLogEvents.Gauntlet_DeviceEvent, "Added device {DeviceName} to pool", NewDevice.Name);
 							}
 							else
 							{
-								Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to provision {Name}", NextDeviceDef.Name);
+								Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to provision {DeviceName}", NextDeviceDef.Name);
 								// track this
 								if (FailedProvisions.Contains(NextDeviceDef) == false)
 								{
@@ -877,8 +877,6 @@ namespace Gauntlet
 					// If a device from service can't be added, fail reservation and cleanup devices
 					if (TargetDevice == null)
 					{
-						ReportDeviceError(Device.Name, "CreateDeviceError");
-
 						// If some devices from reservation have been created, release them which will also dispose of reservation
 						if (ScopeReservedDevices.Count > 0)
 						{
@@ -890,7 +888,7 @@ namespace Gauntlet
 							DeviceReservation.Dispose();
 						}
 
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to make device registration: device registration failed for {Platform}:{Name}", Def.Platform, Def.Name);
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to make device registration: device registration failed for {Platform}:{DeviceName}", Def.Platform, Def.Name);
 						return false;
 					}
 					else
@@ -909,6 +907,7 @@ namespace Gauntlet
 			{
 				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to reserve all devices from service.");
 			}
+
 			return ScopeReservedDevices.Count > 0;
 		}
 
@@ -1114,25 +1113,30 @@ namespace Gauntlet
 
 				if (NewDevice == null)
 				{
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to create device {Name}. Device could not be connected.", Def.ToString());
+					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to create device {DeviceName}. Device could not be connected.", Def.Name);
 					return null;
 				}
 
 				if (NewDevice.IsAvailable == false)
 				{
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Assigned device {Name} reports unavailable. Requesting a forced disconnect", NewDevice);
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Assigned device {DeviceName} reports unavailable. Requesting a forced disconnect", NewDevice.Name);
 					NewDevice.Disconnect(true);
 
 					if (NewDevice.IsAvailable == false)
 					{
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Assigned device {Name} still unavailable. Requesting a reboot", NewDevice);
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Assigned device {DeviceName} still unavailable. Requesting a reboot", NewDevice.Name);
 						NewDevice.Reboot();
 					}
 				}
 
 				// Now validate if the kit meets the necessary requirements
-				if (!TryValidateDeviceRequirements(NewDevice))
+				string Message = string.Empty;
+				if (!TryValidateDeviceRequirements(NewDevice, ref Message))
 				{
+					if (!string.IsNullOrEmpty(Message))
+					{
+						ReportDeviceError(Def.Name, Message);
+					}
 					Log.Info("\nSkipping device.");
 					return null;
 				}
@@ -1147,7 +1151,16 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
-				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to create device {Name}. {Message}\n{StackTrace}", Def.ToString(), Ex.Message, Ex.StackTrace);
+				string WarningMessage = $"Failed to create device {Def.Name}. {Ex.Message}\n{Ex.StackTrace}";
+				if (Ex is DeviceException)
+				{
+					ReportDeviceError(Def.Name, WarningMessage);
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, WarningMessage);
+				}
+				else
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, WarningMessage);
+				}
 			}
 
 			return NewDevice;
@@ -1157,8 +1170,9 @@ namespace Gauntlet
 		/// Verifies if the provided TargetDevice meets requirements such as firmware, login status, settings, etc.
 		/// </summary>
 		/// <param name="Device">The device to validate</param>
+		/// <param name="Message">The output message when failing to validate</param>
 		/// <returns>True if the device matches the required specifications</returns>
-		protected bool TryValidateDeviceRequirements(ITargetDevice Device)
+		protected bool TryValidateDeviceRequirements(ITargetDevice Device, ref string Message)
 		{
 			IEnumerable<IDeviceValidator> Validators = InterfaceHelpers.FindImplementations<IDeviceValidator>(true).Where(Validator => Validator.bEnabled);
 			if (!Validators.Any())
@@ -1168,17 +1182,23 @@ namespace Gauntlet
 
 			bool bInitiallyConnected = Device.IsConnected;
 
-			Log.Info("\nValidating requirements for {Device}...", Device);
+			Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "\nValidating requirements for {DeviceName}...", Device.Name);
 			bool bSucceeded = true;
+			List<string> MessageAggregate = new();
 
 			foreach (IDeviceValidator Validator in Validators)
 			{
 				Log.Info("\nStarting validation for {Validator}", Validator);
 
-				if(!Validator.TryValidateDevice(Device))
+				string ValidationMessage = string.Empty;
+				if(!Validator.TryValidateDevice(Device, ref ValidationMessage))
 				{
-					Log.Warning("Failure! See above for details");
+					Log.Info("Failed!");
 					bSucceeded = false;
+					if (!string.IsNullOrEmpty(ValidationMessage))
+					{
+						MessageAggregate.Add(ValidationMessage);
+					}
 				}
 				else
 				{
@@ -1188,11 +1208,12 @@ namespace Gauntlet
 
 			if(!bSucceeded)
 			{
-				Log.Warning("\nFailed to validate requirements.");
+				Message = string.Join("\n", MessageAggregate.Where(M => !string.IsNullOrEmpty(M)));
+				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "\nFailed to validate requirements on device {DeviceName}", Device.Name);
 			}
 			else
 			{
-				Log.Info("\nAll validators passed, selecting device {Device}\n", Device);
+				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "\nAll validators passed, selecting device {DeviceName}\n", Device.Name);
 			}
 
 			// Most validators require establishing a connection to the device.
@@ -1212,7 +1233,7 @@ namespace Gauntlet
 		{
 			if (MaxDeviceErrorReports == 0)
 			{
-				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Maximum device errors reported to backend, {Name} : {Message} ignored", ServiceDeviceName, ErrorMessage);
+				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Maximum device errors reported to backend, {DeviceName} : {Message} ignored", ServiceDeviceName, ErrorMessage);
 				return;
 			}
 

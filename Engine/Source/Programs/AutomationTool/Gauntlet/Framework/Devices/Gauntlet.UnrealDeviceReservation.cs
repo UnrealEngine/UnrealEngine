@@ -81,7 +81,7 @@ namespace Gauntlet
 				// actually acquire them
 				DevicePool.Instance.ReserveDevices(AcquiredDevices);
 
-				Log.Info("Selected devices {0} for client(s). Prepping", string.Join(", ", AcquiredDevices));
+				Log.Info("Selected devices {Devices} for client(s). Prepping", string.Join(", ", AcquiredDevices));
 
 				foreach (ITargetDevice Device in AcquiredDevices)
 				{
@@ -94,6 +94,12 @@ namespace Gauntlet
 					{
 						Log.Info("Rebooting {0}", Device);
 						Device.Reboot();
+						// Force a re-login after a reboot to be sure it is ready.
+						if (Globals.Params.ParseParam("VerifyLogin") && Device is IOnlineServiceLogin DeviceLogin)
+						{
+							Log.Info("Revalidate device login after reboot...");
+							DeviceLogin.VerifyLogin();
+						}
 					}
 
 					if (Device.IsConnected == false)
@@ -112,7 +118,7 @@ namespace Gauntlet
 
 					// mark these as problems. Could be something grabbed them before us, could be that they are
 					// unresponsive in some way
-					LostDevices.ToList().ForEach(D => MarkProblemDevice(D));
+					LostDevices.ToList().ForEach(D => MarkProblemDevice(D, "Agent lost connection to device."));
 					AcquiredDevices.ToList().ForEach(D => D.Disconnect());
 
 					DevicePool.Instance.ReleaseDevices(AcquiredDevices);
@@ -181,7 +187,7 @@ namespace Gauntlet
 			return Devices;
 		}
 
-		public void MarkProblemDevice(ITargetDevice Device, string ErrorMessage = "MarkProblemDevice")
+		public void MarkProblemDevice(ITargetDevice Device, string ErrorMessage)
 		{
 			if (ProblemDevices.Where(D => D.Name == Device.Name && D.Platform == Device.Platform).Count() > 0)
 			{

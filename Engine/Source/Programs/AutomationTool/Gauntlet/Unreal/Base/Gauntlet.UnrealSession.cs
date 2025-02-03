@@ -994,7 +994,7 @@ namespace Gauntlet
 			Log.Info("Released problem devices...");
 			foreach(UnrealSessionRole Role in RolesToClear)
 			{
-				Log.Info("\t {Device}", RolesToDevices[Role].Name);
+				Log.Info("\t {DeviceName}", RolesToDevices[Role].Name);
 				RolesToDevices.Remove(Role);
 				RolesToConfigs.Remove(Role);
 				RolesToInstalls.Remove(Role);
@@ -1376,24 +1376,28 @@ namespace Gauntlet
 						}
 						catch (Exception Ex)
 						{
-							// Warn, ignore the device, and do not continue
+							InstallSuccess = false;
 							string ErrorMessage = string.Format("Encountered error setting up device {0} for role {1}. {2}", Device, Role, Ex);
-							if (ErrorMessage.Contains("not enough space"))
+							if (ErrorMessage.Contains("not enough space") && Device.Platform == BuildHostPlatform.Current.Platform)
 							{
-								Log.Error(KnownLogEvents.Gauntlet_DeviceEvent, ErrorMessage);
-								if (Device.Platform == BuildHostPlatform.Current.Platform)
-								{
-									// If on desktop platform, we are not retrying.
-									// It is unlikely that space is going to be made and InstallBuildParallel has marked the build path as problematic.
-									SessionRetries = 0;
-								}
+								Log.Error(ErrorMessage);
+								// If on desktop platform, we are not retrying.
+								// It is unlikely that space is going to be made and InstallBuildParallel has marked the build path as problematic.
+								SessionRetries = 0;
+								break;
+							}
+
+							// Warn, ignore the device, and do not continue
+							if (Ex is DeviceException)
+							{
+								Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, ErrorMessage);
+								UnrealDeviceReservation.MarkProblemDevice(Device, ErrorMessage);
 							}
 							else
 							{
 								Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, ErrorMessage);
 							}
-							UnrealDeviceReservation.MarkProblemDevice(Device);
-							InstallSuccess = false;
+
 							IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Failure);
 							break;
 						}
@@ -1475,31 +1479,27 @@ namespace Gauntlet
 						}
 						catch (DeviceException Ex)
 						{
-							// shutdown all 
-							Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Device {Name} threw an exception during launch. \nException={Exception}", CurrentInstall.Device, Ex.Message);
+							// mark that device as a problem
+							Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to start build on {DeviceName}. Marking as problem device and retrying with new set", CurrentInstall.Device.Name);
+							UnrealDeviceReservation.MarkProblemDevice(CurrentInstall.Device, $"Device threw an exception during launch.\nException={Ex.Message}");
 							Success = false;
 						}
 
 						if (Success == false)
 						{
-							Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to start build on {Name}. Marking as problem device and retrying with new set", CurrentInstall.Device);
-
 							// terminate anything that's running
 							foreach (UnrealSessionInstance.RoleInstance RunningRole in AllRoles.Where(X => X.AppInstance != null))
 							{
-								Log.Info("Shutting down {0}", RunningRole.AppInstance.Device);
+								Log.Info("Shutting down {DeviceName}", RunningRole.AppInstance.Device.Name);
 								RunningRole.AppInstance.Kill();
 								RunningRole.AppInstance.Device.Disconnect();
 							}
-
-							// mark that device as a problem
-							UnrealDeviceReservation.MarkProblemDevice(CurrentInstall.Device);
 
 							ReleaseSessionDevices();
 
 							if (SessionRetries == 0)
 							{
-								throw new AutomationException("Unable to start application for session, see warnings for details.");
+								throw new AutomationException("Unable to start application for session, see log for details.");
 							}
 
 							Log.Info("\nUnable to start application for session (retries left={0})\n", --SessionRetries);
@@ -1648,7 +1648,7 @@ namespace Gauntlet
 						{
 							// Telemetry
 							DateTimeStopwatch Stopwatch = DateTimeStopwatch.Start();
-							Log.Info("Installing {BuildName} of type {BuildType} to {Device}...", BuildSource.BuildName, AppConfig.Build.GetType().Name, Device);
+							Log.Info("Installing {BuildName} of type {BuildType} to {DeviceName}...", BuildSource.BuildName, AppConfig.Build.GetType().Name, Device.Name);
 							IDeviceUsageReporter.RecordStart(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success, BuildSource.BuildName);
 
 							try
@@ -1683,7 +1683,7 @@ namespace Gauntlet
 				}
 				catch(Exception Ex)
 				{
-					string Message = $"Encountered {Ex.GetType()} when creating installation on device {Device}.\n{Ex.Message}";
+					string Message = $"Encountered {Ex.GetType()} when creating installation.\n{Ex.Message}";
 
 					bool IsHostPlatform = Device.Platform == BuildHostPlatform.Current.Platform;
 					EventId EventType = IsHostPlatform ? KnownLogEvents.Gauntlet : KnownLogEvents.Gauntlet_DeviceEvent;
@@ -1695,18 +1695,22 @@ namespace Gauntlet
 						Log.Error(EventType, Message);
 						throw;
 					}
-					else if(IsOverlayException(Ex))
+					else if (IsOverlayException(Ex))
 					{
 						// Errors with Overlay executables are caused by missing files or improper setup, inform user and exit early
-						Log.Error(EventType, Message);
+						Log.Error(EventType, "Device {DeviceName} {Message}", Device.Name, Message);
 						throw;
 					}
-					else
+					else if (Ex is DeviceException)
 					{
 						if (!IsHostPlatform)
 						{
 							UnrealDeviceReservation.MarkProblemDevice(Device, Message);
 						}
+						Log.Info(EventType, "Device {DeviceName} {Message}", Device.Name, Message);
+					}
+					else
+					{
 						Log.Warning(EventType, Message);
 					}
 					throw; // Can consider not throwing here - this would let every device complete setup before releasing the problem devices
@@ -1750,7 +1754,7 @@ namespace Gauntlet
 
 				try
 				{
-					Log.Info("Launching {Install} on {Device}", Install, RolesToDevices[Role]);
+					Log.Info("Launching {Install} on {DeviceName}", Install, RolesToDevices[Role].Name);
 					IAppInstance AppInstance = Install.Run();
 
 					if (AppInstance == null)
@@ -1772,8 +1776,15 @@ namespace Gauntlet
 					}
 
 					string WarningMessage = $"Encountered {Ex.GetType()} when attempting to run install {Ex.Message}";
-					UnrealDeviceReservation.MarkProblemDevice(Install.Device, WarningMessage);
-					Log.Warning(WarningMessage);
+					if (Ex is DeviceException)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} {Message}", Install.Device.Name, WarningMessage);
+						UnrealDeviceReservation.MarkProblemDevice(Install.Device, WarningMessage);
+					}
+					else
+					{
+						Log.Warning(WarningMessage);
+					}
 					throw;
 				}
 			}

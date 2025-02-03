@@ -167,7 +167,7 @@ namespace Gauntlet
 
 						if (AdbResult.ExitCode != 0)
 						{
-							throw new AutomationException("adb failed to connect to {0}. {1}", DeviceName, AdbResult.Output);
+							throw new DeviceException("adb failed to connect to {0}. {1}", DeviceName, AdbResult.Output);
 						}
 					}
 
@@ -182,21 +182,21 @@ namespace Gauntlet
 				// sanity check that it was now found
 				if (!ConnectedDevices.Keys.Contains(DeviceName))
 				{
-					throw new AutomationException("Failed to find new device {0} in connection list", DeviceName);
+					throw new DeviceException("Failed to find new device {0} in connection list", DeviceName);
 				}
 			}
 
 			if (ConnectedDevices[DeviceName] != "device")
 			{
 				Dispose();
-				throw new AutomationException("Device {0} is '{1}'.", DeviceName, ConnectedDevices[DeviceName]);
+				throw new DeviceException("Device {0} is '{1}'.", DeviceName, ConnectedDevices[DeviceName]);
 			}
 
 			// Get the external storage path from the device (once the device is validated as connected)
 			IProcessResult StorageQueryResult = RunAdbDeviceCommand(AndroidPlatform.GetStorageQueryCommand());
 			if (StorageQueryResult.ExitCode != 0)
 			{
-				throw new AutomationException("Failed to query external storage setup on {0}", DeviceName);
+				throw new DeviceException("Failed to query external storage setup on {0}", DeviceName);
 			}
 			StoragePath = StorageQueryResult.Output.Trim();
 
@@ -584,7 +584,7 @@ namespace Gauntlet
 
 			if (Result.ExitCode != 0)
 			{
-				throw new AutomationException("adb command {0} failed. {1}", Args, Result.Output);
+				throw new DeviceException("adb command {0} failed. {1}", Args, Result.Output);
 			}
 
 			return Result.Output;
@@ -862,7 +862,7 @@ namespace Gauntlet
 
 					if (AdbResult.ExitCode != 0)
 					{
-						throw new AutomationException("Failed to install {0}. Error {1}", SourcePath, AdbResult.Output);
+						throw new DeviceException("Failed to install {0}. Error {1}", SourcePath, AdbResult.Output);
 					}
 
 					// for APK query the package info and get the update time
@@ -909,17 +909,17 @@ namespace Gauntlet
 								}
 								if (AdbResult.ExitCode != 0)
 								{
-									throw new AutomationException("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
+									throw new DeviceException("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
 								}
 							}
 							else
 							{
-								throw new AutomationException("Failed to reconnect {0}", Name);
+								throw new DeviceException("Failed to reconnect {0}", Name);
 							}
 						}
 						else
 						{
-							throw new AutomationException("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
+							throw new DeviceException("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
 						}
 					}
 

@@ -71,12 +71,12 @@ namespace Gauntlet
 
 			if (WinApp == null)
 			{
-				throw new DeviceException("AppInstance is of incorrect type!");
+				throw new AutomationException("AppInstance is of incorrect type!");
 			}
 
 			if (File.Exists(WinApp.ExecutablePath) == false)
 			{
-				throw new DeviceException("Specified path {0} not found!", WinApp.ExecutablePath);
+				throw new AutomationException("Specified path {0} not found!", WinApp.ExecutablePath);
 			}
 
 			ILongProcessResult Result = null;

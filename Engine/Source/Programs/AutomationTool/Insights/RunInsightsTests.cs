@@ -303,9 +303,9 @@ namespace InsightsTests
 			SelectedDevicesPrivate.Add(Device);
 		}
 
-		public void MarkProblemDevice(ITargetDevice Device)
+		public void MarkProblemDevice(ITargetDevice Device, string Message)
 		{
-			UnrealDeviceReservation.MarkProblemDevice(Device);
+			UnrealDeviceReservation.MarkProblemDevice(Device, Message);
 		}
 
 		public void ReleaseDevices()
@@ -429,9 +429,14 @@ namespace InsightsTests
 					}
 					catch (Exception Ex)
 					{
-						Log.Info("Failed to install insights tests app onto device {Device}: {Exception}", Device, Ex.ToString());
-
-						InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device);
+						if (Ex is DeviceException)
+						{
+							InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device, $"Failed to install insights tests app onto device: {Ex}");
+						}
+						else
+						{
+							Log.Warning("Failed to install insights tests app onto device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+						}
 						InsightsDeviceReservation.GetInstance().ReleaseDevices();
 					}
 				}
@@ -446,8 +451,15 @@ namespace InsightsTests
 				}
 				catch (Exception Ex)
 				{
-					Log.Error("Failed to create IAppInstall for insights tests on device {Device}: {Exception}", Device, Ex.ToString());
-					InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device);
+					if (Ex is DeviceException)
+					{
+						InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device, $"Failed to create IAppInstall for insights tests on device: {Ex}");
+					}
+					else
+					{
+						Log.Error("Failed to create IAppInstall for insights tests on device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+					}
+
 					InsightsDeviceReservation.GetInstance().ReleaseDevices();
 				}
 
@@ -459,8 +471,14 @@ namespace InsightsTests
 				}
 				catch (Exception Ex)
 				{
-					Log.Info("Failed to CleanArtifacts or CopyAdditionalFiles for insights tests on device {Device}: {Exception}", Device, Ex.ToString());
-					InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device);
+					if (Ex is DeviceException)
+					{
+						InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device, $"Failed to CleanArtifacts or CopyAdditionalFiles for insights tests on device: {Ex}");
+					}
+					else
+					{
+						Log.Info("Failed to CleanArtifacts or CopyAdditionalFiles for insights tests on device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
+					}
 					InsightsDeviceReservation.GetInstance().ReleaseDevices();
 				}
 
@@ -479,15 +497,14 @@ namespace InsightsTests
 				}
 				catch (DeviceException DeviceEx)
 				{
-					Log.Warning("Device {0} threw an exception during launch. \nException={1}", Install.Device, DeviceEx.Message);
-					Log.Warning("Failed to start insights test on {0}. Marking as problem device. Will not retry.", Device);
+					Log.Warning("Failed to start insights test on {DeviceName}. Marking as problem device. Will not retry.", Device.Name);
 
 					if (Instance != null)
 					{
 						Instance.Kill();
 					}
 
-					InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device);
+					InsightsDeviceReservation.GetInstance().MarkProblemDevice(Device, $"Device threw an exception during launch. \nException={DeviceEx.Message}");
 					InsightsDeviceReservation.GetInstance().ReleaseDevices();
 
 					throw new AutomationException($"Unable to start insights client app for {ClientInfo.TargetName} platform {Platform}, see warnings for details.");

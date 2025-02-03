@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using System;
 using System.Linq;
 using UnrealBuildTool;
@@ -38,17 +39,17 @@ namespace Gauntlet
 			bEnabled = bEnabled && (!string.IsNullOrEmpty(FirmwareVersion) || !string.IsNullOrEmpty(ProjectName));
 		}
 
-		public bool TryValidateDevice(ITargetDevice Device)
+		public bool TryValidateDevice(ITargetDevice Device, ref string Message)
 		{
 			if(!string.IsNullOrEmpty(FirmwareVersion))
 			{
 				// Requesting an explicit firmware version
-				return TryUpdateFirmware(Device, FirmwareVersion);
+				return TryUpdateFirmware(Device, FirmwareVersion, ref Message);
 			}
 			else if(!string.IsNullOrEmpty(ProjectName))
 			{
 				// Requesting the firmware version a project requires
-				return TryUpdateFirmwareForProject(Device, ProjectName);
+				return TryUpdateFirmwareForProject(Device, ProjectName, ref Message);
 			}
 
 			return true;
@@ -59,19 +60,20 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Device">The Device to update</param>
 		/// <param name="DesiredVersion">The firmware version to update to</param>
+		/// <param name="Message">The output message when failing to validate</param>
 		/// <returns></returns>
-		public bool TryUpdateFirmware(ITargetDevice Device, string DesiredVersion)
+		public bool TryUpdateFirmware(ITargetDevice Device, string DesiredVersion, ref string Message)
 		{
 			try
 			{
-				if (!IDeviceValidator.EnsureConnection(Device))
+				if (!IDeviceValidator.EnsureConnection(Device, ref Message))
 				{
 					return false;
 				}
 
 				if (Device.Platform == null)
 				{
-					Log.Warning("Cannot update firmware for device {Device} because the platform value is null. Was the device mocked?");
+					Log.Warning("Cannot update firmware for device because the platform value is null. Was the device mocked?");
 					return false;
 				}
 
@@ -93,7 +95,7 @@ namespace Gauntlet
 				string CurrentVersion;
 				if (!Handler.GetCurrentVersion(Device, out CurrentVersion))
 				{
-					Log.Warning("Failed to retreive current firmware version from {Device}", Device);
+					Log.Warning("Failed to retrieve current firmware version");
 					return false;
 				}
 
@@ -101,12 +103,13 @@ namespace Gauntlet
 				{
 					if (!Handler.UpdateDeviceFirmware(Device, DesiredVersion))
 					{
-						Log.Warning("Failed to update {Device}'s firmware to version {DesiredVersion}", Device, DesiredVersion);
+						Message = $"Failed to update device's firmware to version {DesiredVersion}";
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, Message);
 						return false;
 					}
 					else
 					{
-						Log.Info("Successfully updated {Device} to new firmware version {DesiredVersion}", Device, DesiredVersion);
+						Log.Info("Successfully updated {DeviceName} to new firmware version {DesiredVersion}", Device.Name, DesiredVersion);
 					}
 				}
 				else
@@ -118,7 +121,17 @@ namespace Gauntlet
 			}
 			catch(Exception Ex)
 			{
-				Log.Warning("Encountered an {ExceptionType} while attempting to update firmware. {Exception}", Ex.GetType(), Ex);
+				string ErrorMessage = $"Encountered an {Ex.GetType()} while attempting to update firmware. {Ex}";
+				if (Ex is DeviceException)
+				{
+					Message = ErrorMessage;
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, Message);
+				}
+				else
+				{
+					Log.Warning(ErrorMessage);
+				}
+
 				return false;
 			}
 		}
@@ -128,12 +141,13 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Device">The Device to update</param>
 		/// <param name="ProjectName">Name of the project to get firmware version of</param>
+		/// <param name="Message">The output message when failing to validate</param>
 		/// <returns></returns>
-		public bool TryUpdateFirmwareForProject(ITargetDevice Device, string ProjectName)
+		public bool TryUpdateFirmwareForProject(ITargetDevice Device, string ProjectName, ref string Message)
 		{
 			try
 			{
-				if (!IDeviceValidator.EnsureConnection(Device))
+				if (!IDeviceValidator.EnsureConnection(Device, ref Message))
 				{
 					return false;
 				}
@@ -167,11 +181,21 @@ namespace Gauntlet
 					return false;
 				}
 
-				return TryUpdateFirmware(Device, DesiredVersion);
+				return TryUpdateFirmware(Device, DesiredVersion, ref Message);
 			}
 			catch (Exception Ex)
 			{
-				Log.Warning("Encountered an {ExceptionType} while attempting to update firmware. {Exception}", Ex.GetType(), Ex);
+				string ErrorMessage = $"Encountered an {Ex.GetType()} while attempting to update firmware. {Ex}";
+				if (Ex is DeviceException)
+				{
+					Message = ErrorMessage;
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, Message);
+				}
+				else
+				{
+					Log.Warning(ErrorMessage);
+				}
+
 				return false;
 			}
 		}
