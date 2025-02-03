@@ -103,54 +103,66 @@ bool FShaderMapResource::ArePlatformsCompatible(EShaderPlatform CurrentPlatform,
 class FRayTracingShaderLibrary
 {
 public:
-	uint32 AddShader(FRHIRayTracingShader* Shader)
+	uint32 AddShader(EShaderPlatform ShaderPlatform, FRHIRayTracingShader* Shader)
 	{
 		const int32 PayloadIndex = FMath::CountTrailingZeros(Shader->RayTracingPayloadType);
 		FScopeLock Lock(&CS);
 
-		if (UnusedIndicies[PayloadIndex].Num() != 0)
+		FShaderLibrary& ShaderLibrary = ShadersPerPlatform.FindOrAdd(ShaderPlatform);
+		if (ShaderLibrary.UnusedIndicies[PayloadIndex].Num() != 0)
 		{
-			uint32 Index = UnusedIndicies[PayloadIndex].Pop(EAllowShrinking::No);
-			checkSlow(Shaders[PayloadIndex][Index] == nullptr);
-			Shaders[PayloadIndex][Index] = Shader;
+			uint32 Index = ShaderLibrary.UnusedIndicies[PayloadIndex].Pop(EAllowShrinking::No);
+			checkSlow(ShaderLibrary.Shaders[PayloadIndex][Index] == nullptr);
+			ShaderLibrary.Shaders[PayloadIndex][Index] = Shader;
 			return Index;
 		}
 		else
 		{
-			return Shaders[PayloadIndex].Add(Shader);
+			return ShaderLibrary.Shaders[PayloadIndex].Add(Shader);
 		}
 	}
 
-	void RemoveShader(uint32 Index, FRHIRayTracingShader* Shader)
+	void RemoveShader(EShaderPlatform ShaderPlatform, uint32 Index, FRHIRayTracingShader* Shader)
 	{
 		if (Index != ~0u)
 		{
 			const int32 PayloadIndex = FMath::CountTrailingZeros(Shader->RayTracingPayloadType);
+
 			FScopeLock Lock(&CS);
-			checkSlow(Shaders[PayloadIndex][Index] == Shader);
-			UnusedIndicies[PayloadIndex].Push(Index);
-			Shaders[PayloadIndex][Index] = nullptr;
+			FShaderLibrary* ShaderLibrary = ShadersPerPlatform.Find(ShaderPlatform);
+			check(ShaderLibrary);
+			checkSlow(ShaderLibrary->Shaders[PayloadIndex][Index] == Shader);
+			ShaderLibrary->UnusedIndicies[PayloadIndex].Push(Index);
+			ShaderLibrary->Shaders[PayloadIndex][Index] = nullptr;
 		}
 	}
 
-	void GetShaders(TArray<FRHIRayTracingShader*>& OutShaders, FRHIRayTracingShader* DefaultShader)
+	void GetShaders(EShaderPlatform ShaderPlatform, TArray<FRHIRayTracingShader*>& OutShaders, FRHIRayTracingShader* DefaultShader)
 	{
 		const int32 PayloadIndex = FMath::CountTrailingZeros(DefaultShader->RayTracingPayloadType);
 		const int32 BaseOutIndex = OutShaders.Num();
 
 		FScopeLock Lock(&CS);
 
-		OutShaders.Append(Shaders[PayloadIndex]);
-
-		for (uint32 Index : UnusedIndicies[PayloadIndex])
+		FShaderLibrary* ShaderLibrary = ShadersPerPlatform.Find(ShaderPlatform);
+		if (ShaderLibrary)
 		{
-			OutShaders[BaseOutIndex + Index] = DefaultShader;
+			OutShaders.Append(ShaderLibrary->Shaders[PayloadIndex]);
+
+			for (uint32 Index : ShaderLibrary->UnusedIndicies[PayloadIndex])
+			{
+				OutShaders[BaseOutIndex + Index] = DefaultShader;
+			}
 		}
 	}
 
 private:
-	TArray<uint32> UnusedIndicies[32];
-	TArray<FRHIRayTracingShader*> Shaders[32];
+	struct FShaderLibrary
+	{
+		TArray<uint32> UnusedIndicies[32];
+		TArray<FRHIRayTracingShader*> Shaders[32];
+	};
+	TMap<EShaderPlatform, FShaderLibrary> ShadersPerPlatform;
 	FCriticalSection CS;
 };
 
@@ -158,19 +170,19 @@ static FRayTracingShaderLibrary GlobalRayTracingHitGroupLibrary;
 static FRayTracingShaderLibrary GlobalRayTracingCallableShaderLibrary;
 static FRayTracingShaderLibrary GlobalRayTracingMissShaderLibrary;
 
-void FShaderMapResource::GetRayTracingHitGroupLibrary(TArray<FRHIRayTracingShader*>& RayTracingShaders, FRHIRayTracingShader* DefaultShader)
+void FShaderMapResource::GetRayTracingHitGroupLibrary(EShaderPlatform ShaderPlatform, TArray<FRHIRayTracingShader*>& RayTracingShaders, FRHIRayTracingShader* DefaultShader)
 {
-	GlobalRayTracingHitGroupLibrary.GetShaders(RayTracingShaders, DefaultShader);
+	GlobalRayTracingHitGroupLibrary.GetShaders(ShaderPlatform, RayTracingShaders, DefaultShader);
 }
 
-void FShaderMapResource::GetRayTracingCallableShaderLibrary(TArray<FRHIRayTracingShader*>& RayTracingCallableShaders, FRHIRayTracingShader* DefaultShader)
+void FShaderMapResource::GetRayTracingCallableShaderLibrary(EShaderPlatform ShaderPlatform, TArray<FRHIRayTracingShader*>& RayTracingCallableShaders, FRHIRayTracingShader* DefaultShader)
 {
-	GlobalRayTracingCallableShaderLibrary.GetShaders(RayTracingCallableShaders, DefaultShader);
+	GlobalRayTracingCallableShaderLibrary.GetShaders(ShaderPlatform, RayTracingCallableShaders, DefaultShader);
 }
 
-void FShaderMapResource::GetRayTracingMissShaderLibrary(TArray<FRHIRayTracingShader*>& RayTracingMissShaders, FRHIRayTracingShader* DefaultShader)
+void FShaderMapResource::GetRayTracingMissShaderLibrary(EShaderPlatform ShaderPlatform, TArray<FRHIRayTracingShader*>& RayTracingMissShaders, FRHIRayTracingShader* DefaultShader)
 {
-	GlobalRayTracingMissShaderLibrary.GetShaders(RayTracingMissShaders, DefaultShader);
+	GlobalRayTracingMissShaderLibrary.GetShaders(ShaderPlatform, RayTracingMissShaders, DefaultShader);
 }
 #endif // RHI_RAYTRACING
 
@@ -547,13 +559,13 @@ void FShaderMapResource::ReleaseRHI()
 				switch (Shader->GetFrequency())
 				{
 				case SF_RayHitGroup:
-					GlobalRayTracingHitGroupLibrary.RemoveShader(IndexInLibrary, static_cast<FRHIRayTracingShader*>(Shader));
+					GlobalRayTracingHitGroupLibrary.RemoveShader(Platform, IndexInLibrary, static_cast<FRHIRayTracingShader*>(Shader));
 					break;
 				case SF_RayCallable:
-					GlobalRayTracingCallableShaderLibrary.RemoveShader(IndexInLibrary, static_cast<FRHIRayTracingShader*>(Shader));
+					GlobalRayTracingCallableShaderLibrary.RemoveShader(Platform, IndexInLibrary, static_cast<FRHIRayTracingShader*>(Shader));
 					break;
 				case SF_RayMiss:
-					GlobalRayTracingMissShaderLibrary.RemoveShader(IndexInLibrary, static_cast<FRHIRayTracingShader*>(Shader));
+					GlobalRayTracingMissShaderLibrary.RemoveShader(Platform, IndexInLibrary, static_cast<FRHIRayTracingShader*>(Shader));
 					break;
 				default:
 					break;
@@ -625,13 +637,13 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 				switch (Frequency)
 				{
 					case SF_RayHitGroup:
-						RayTracingLibraryIndices[ShaderIndex] = GlobalRayTracingHitGroupLibrary.AddShader(static_cast<FRHIRayTracingShader*>(Shader));
+						RayTracingLibraryIndices[ShaderIndex] = GlobalRayTracingHitGroupLibrary.AddShader(Platform, static_cast<FRHIRayTracingShader*>(Shader));
 						break;
 					case SF_RayCallable:
-						RayTracingLibraryIndices[ShaderIndex] = GlobalRayTracingCallableShaderLibrary.AddShader(static_cast<FRHIRayTracingShader*>(Shader));
+						RayTracingLibraryIndices[ShaderIndex] = GlobalRayTracingCallableShaderLibrary.AddShader(Platform, static_cast<FRHIRayTracingShader*>(Shader));
 						break;
 					case SF_RayMiss:
-						RayTracingLibraryIndices[ShaderIndex] = GlobalRayTracingMissShaderLibrary.AddShader(static_cast<FRHIRayTracingShader*>(Shader));
+						RayTracingLibraryIndices[ShaderIndex] = GlobalRayTracingMissShaderLibrary.AddShader(Platform, static_cast<FRHIRayTracingShader*>(Shader));
 						break;
 					case SF_RayGen:
 						// NOTE: we do not maintain a library for raygen shaders since the list of rayshaders we care about is usually small and consistent
