@@ -5,9 +5,7 @@
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h" // UE_PUSH_MACRO seems to break without this
 
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
-
-#define OPENVDB_AVAILABLE 1
+#if OPENVDB_AVAILABLE
 
 THIRD_PARTY_INCLUDES_START
 
@@ -70,9 +68,5 @@ using FOpenVDBDouble4Grid = openvdb::Grid<openvdb::tree::Tree4<openvdb::Vec4d, 5
 UE_POP_MACRO("check")
 
 THIRD_PARTY_INCLUDES_END
-
-#else
-
-#define OPENVDB_AVAILABLE 0
 
 #endif

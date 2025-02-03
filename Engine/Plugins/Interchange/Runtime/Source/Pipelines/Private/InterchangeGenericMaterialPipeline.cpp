@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeGenericMaterialPipeline.h"
 
@@ -6,24 +6,26 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreMinimal.h"
 #include "InterchangeGenericTexturePipeline.h"
+#include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMaterialInstanceNode.h"
+#include "InterchangePipelineLog.h"
 #include "InterchangeShaderGraphNode.h"
-#include "InterchangeTexture2DNode.h"
+#include "InterchangeSourceData.h"
+#include "InterchangeSparseVolumeTexturePipeline.h"
 #include "InterchangeTexture2DArrayNode.h"
+#include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureBlurNode.h"
 #include "InterchangeTextureCubeNode.h"
 #include "InterchangeTextureFactoryNode.h"
 #include "InterchangeTextureNode.h"
-#include "InterchangePipelineLog.h"
-#include "InterchangeSourceData.h"
 #include "Materials/Material.h"
-#include "Misc/PackageName.h"
-#include "Nodes/InterchangeBaseNode.h"
-#include "Nodes/InterchangeUserDefinedAttribute.h"
-#include "InterchangeMaterialInstanceNode.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
@@ -34,11 +36,8 @@
 #include "Materials/MaterialExpressionRotateAboutAxis.h"
 #include "Materials/MaterialExpressionRotator.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionStaticBoolParameter.h"
-#include "Materials/MaterialExpressionConstant.h"
-#include "Materials/MaterialExpressionConstant3Vector.h"
-#include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionSine.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionSwitch.h"
 #include "Materials/MaterialExpressionTangent.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -48,8 +47,8 @@
 #include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
 #include "Materials/MaterialExpressionTime.h"
-#include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionTransform.h"
+#include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunction.h"
@@ -58,15 +57,17 @@
 #include "MaterialX/MaterialExpressions/MaterialExpressionSwizzle.h"
 #include "MaterialX/MaterialExpressions/MaterialExpressionTextureSampleParameterBlur.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "InterchangeManager.h"
 
 #if UE_BUILD_DEBUG
 #include "HAL/PlatformFileManager.h"
@@ -593,6 +594,7 @@ HashDebugData->PopNodeAddressesToLastPopIndex();\
 UInterchangeGenericMaterialPipeline::UInterchangeGenericMaterialPipeline()
 {
 	TexturePipeline = CreateDefaultSubobject<UInterchangeGenericTexturePipeline>("TexturePipeline");
+	SparseVolumeTexturePipeline = CreateDefaultSubobject<UInterchangeSparseVolumeTexturePipeline>("SparseVolumeTexturePipeline");
 }
 
 FString UInterchangeGenericMaterialPipeline::GetPipelineCategory(UClass* AssetClass)
@@ -605,6 +607,11 @@ void UInterchangeGenericMaterialPipeline::PreDialogCleanup(const FName PipelineS
 	if (TexturePipeline)
 	{
 		TexturePipeline->PreDialogCleanup(PipelineStackName);
+	}
+
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->PreDialogCleanup(PipelineStackName);
 	}
 
 	//Save only pipeline if we are a stand alone pipeline (not a sub object of another pipeline)
@@ -621,6 +628,11 @@ bool UInterchangeGenericMaterialPipeline::IsSettingsAreValid(TOptional<FText>& O
 		return false;
 	}
 
+	if (SparseVolumeTexturePipeline && !SparseVolumeTexturePipeline->IsSettingsAreValid(OutInvalidReason))
+	{
+		return false;
+	}
+
 	return Super::IsSettingsAreValid(OutInvalidReason);
 }
 
@@ -631,6 +643,10 @@ void UInterchangeGenericMaterialPipeline::AdjustSettingsForContext(const FInterc
 	if (TexturePipeline)
 	{
 		TexturePipeline->AdjustSettingsForContext(ContextParams);
+	}
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->AdjustSettingsForContext(ContextParams);
 	}
 #if WITH_EDITOR
 	TArray<FString> HideCategories;
@@ -703,6 +719,10 @@ void UInterchangeGenericMaterialPipeline::FilterPropertiesFromTranslatedData(UIn
 	{
 		TexturePipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 	}
+	if(SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
+	}
 }
 
 bool UInterchangeGenericMaterialPipeline::IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const
@@ -716,6 +736,10 @@ bool UInterchangeGenericMaterialPipeline::IsPropertyChangeNeedRefresh(const FPro
 	{
 		return true;
 	}
+	if (SparseVolumeTexturePipeline && SparseVolumeTexturePipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent))
+	{
+		return true;
+	}
 	return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 }
 
@@ -724,6 +748,10 @@ void UInterchangeGenericMaterialPipeline::GetSupportAssetClasses(TArray<UClass*>
 	if (TexturePipeline)
 	{
 		TexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+	}
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
 	}
 
 	PipelineSupportAssetClasses.Add(UMaterial::StaticClass());
@@ -755,6 +783,10 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		{
 			TexturePipeline->SetResultsContainer(Results);
 		}
+		if (SparseVolumeTexturePipeline)
+		{
+			SparseVolumeTexturePipeline->SetResultsContainer(Results);
+		}
 	}
 
 	BaseNodeContainer = InBaseNodeContainer;
@@ -767,6 +799,10 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 	if (TexturePipeline)
 	{
 		TexturePipeline->ScriptedExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
+	}
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->ScriptedExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
 	}
 
 	
@@ -1009,6 +1045,10 @@ void UInterchangeGenericMaterialPipeline::ExecutePostFactoryPipeline(const UInte
 	{
 		TexturePipeline->ScriptedExecutePostFactoryPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 	}
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->ScriptedExecutePostFactoryPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	}
 }
 
 void UInterchangeGenericMaterialPipeline::ExecutePostImportPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)
@@ -1017,6 +1057,10 @@ void UInterchangeGenericMaterialPipeline::ExecutePostImportPipeline(const UInter
 	{
 		TexturePipeline->ScriptedExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 	}
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->ScriptedExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	}
 }
 
 void UInterchangeGenericMaterialPipeline::SetReimportSourceIndex(UClass* ReimportObjectClass, const int32 SourceFileIndex)
@@ -1024,6 +1068,10 @@ void UInterchangeGenericMaterialPipeline::SetReimportSourceIndex(UClass* Reimpor
 	if (TexturePipeline)
 	{
 		TexturePipeline->ScriptedSetReimportSourceIndex(ReimportObjectClass, SourceFileIndex);
+	}
+	if (SparseVolumeTexturePipeline)
+	{
+		SparseVolumeTexturePipeline->ScriptedSetReimportSourceIndex(ReimportObjectClass, SourceFileIndex);
 	}
 }
 
@@ -1969,9 +2017,9 @@ void UInterchangeGenericMaterialPipeline::HandleMakeFloat3Node(const UInterchang
 }
 
 void UInterchangeGenericMaterialPipeline::HandleTextureNode(
-	const UInterchangeTextureNode* TextureNode, 
-	UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, 
-	UInterchangeMaterialExpressionFactoryNode* TextureBaseFactoryNode, 
+	const UInterchangeTextureNode* TextureNode,
+	UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode,
+	UInterchangeMaterialExpressionFactoryNode* TextureBaseFactoryNode,
 	const FString & ExpressionClassName,
 	bool bIsAParameter)
 {

@@ -14,15 +14,16 @@
 class UInterchangeBaseMaterialFactoryNode;
 class UInterchangeFunctionCallShaderNode;
 class UInterchangeGenericTexturePipeline;
-class UInterchangeShaderGraphNode;
-class UInterchangeShaderNode;
-class UInterchangeMaterialFactoryNode;
 class UInterchangeMaterialExpressionFactoryNode;
+class UInterchangeMaterialFactoryNode;
 class UInterchangeMaterialFunctionFactoryNode;
 class UInterchangeMaterialInstanceFactoryNode;
 class UInterchangeResult;
-class UMaterialFunction;
+class UInterchangeShaderGraphNode;
+class UInterchangeShaderNode;
+class UInterchangeSparseVolumeTexturePipeline;
 class UInterchangeTextureNode;
+class UMaterialFunction;
 
 namespace UE::Interchange::Materials::HashUtils
 {
@@ -97,6 +98,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
 	TObjectPtr<UInterchangeGenericTexturePipeline> TexturePipeline;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
+	TObjectPtr<UInterchangeSparseVolumeTexturePipeline> SparseVolumeTexturePipeline;
 
 	/** BEGIN UInterchangePipelineBase overrides */
 	virtual void PreDialogCleanup(const FName PipelineStackName) override;

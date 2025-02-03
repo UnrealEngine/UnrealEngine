@@ -20,24 +20,26 @@
 #include "Mesh/InterchangeStaticMeshFactory.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "OpenVDB/InterchangeOpenVDBTranslator.h"
 #include "Scene/InterchangeActorFactory.h"
 #include "Scene/InterchangeCameraActorFactory.h"
-#include "Scene/InterchangeSceneImportAssetFactory.h"
+#include "Scene/InterchangeDecalActorFactory.h"
 #include "Scene/InterchangeLevelFactory.h"
 #include "Scene/InterchangeLevelInstanceActorFactory.h"
 #include "Scene/InterchangeLightActorFactory.h"
+#include "Scene/InterchangeSceneImportAssetFactory.h"
 #include "Scene/InterchangeSceneVariantSetsFactory.h"
-#include "Scene/InterchangeStaticMeshActorFactory.h"
 #include "Scene/InterchangeSkeletalMeshActorFactory.h"
-#include "Scene/InterchangeDecalActorFactory.h"
-#include "Texture/InterchangeImageWrapperTranslator.h"
+#include "Scene/InterchangeStaticMeshActorFactory.h"
 #include "Texture/InterchangeDDSTranslator.h"
 #include "Texture/InterchangeIESTranslator.h"
+#include "Texture/InterchangeImageWrapperTranslator.h"
 #include "Texture/InterchangeJPGTranslator.h"
-#include "Texture/InterchangeUEJPEGTranslator.h"
 #include "Texture/InterchangePSDTranslator.h"
 #include "Texture/InterchangeTextureFactory.h"
+#include "Texture/InterchangeUEJPEGTranslator.h"
 #include "Usd/InterchangeUsdTranslator.h"
+#include "Volume/InterchangeSparseVolumeTextureFactory.h"
 
 DEFINE_LOG_CATEGORY(LogInterchangeImport);
 
@@ -98,6 +100,13 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterTranslator(UInterchangePSDTranslator::StaticClass());
 		InterchangeManager.RegisterTranslator(UInterchangeIESTranslator::StaticClass());
 
+		//Volumes
+#if WITH_EDITOR && OPENVDB_AVAILABLE
+		// Editor and OpenVDB-only because we use GetOpenVDBGridInfo and ConvertOpenVDBToSparseVolumeTexture
+		// which use OpenVDB and are in an Editor-only module
+		InterchangeManager.RegisterTranslator(UInterchangeOpenVDBTranslator::StaticClass());
+#endif
+
 		//Register the factories
 		InterchangeManager.RegisterFactory(UInterchangeTextureFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeMaterialFactory::StaticClass());
@@ -119,6 +128,10 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeSceneVariantSetsFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLightActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSceneImportAssetFactory::StaticClass());
+#if WITH_EDITOR
+		// Editor-only because SVT internals like UStreamableSparseVolumeTexture::AppendFrame are editor-only
+		InterchangeManager.RegisterFactory(UInterchangeSparseVolumeTextureFactory::StaticClass());
+#endif
 	};
 	
 	if (GEngine)

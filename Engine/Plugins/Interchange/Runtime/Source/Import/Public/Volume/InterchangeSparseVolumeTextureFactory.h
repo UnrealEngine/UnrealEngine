@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "InterchangeFactoryBase.h"
+
+#include "CoreMinimal.h"
+#include "EditorFramework/AssetImportData.h"
+#include "Serialization/EditorBulkData.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+
+#include "InterchangeSparseVolumeTextureFactory.generated.h"
+
+class UInterchangeSparseVolumeTextureFactoryNode;
+namespace UE::Interchange
+{
+	struct FVolumePayloadData;
+	struct FVolumePayloadKey;
+}
+
+UCLASS(BlueprintType)
+class INTERCHANGEIMPORT_API UInterchangeSparseVolumeTextureFactory : public UInterchangeFactoryBase
+{
+	GENERATED_BODY()
+
+public:
+	// Begin UInterchangeFactoryBase interface
+	virtual UClass* GetFactoryClass() const override;
+	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override
+	{
+		return EInterchangeFactoryAssetType::Textures;
+	}
+	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
+	virtual FImportAssetResult EndImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
+	virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
+	virtual void BackupSourceData(const UObject* Object) const override;
+	virtual void ReinstateSourceData(const UObject* Object) const override;
+	virtual void ClearBackupSourceData(const UObject* Object) const override;
+	// End UInterchangeFactoryBase interface
+
+private:
+	bool HasValidPayloads() const;
+
+private:
+	TOptional<FString> AlternateTexturePath;
+
+#if WITH_EDITORONLY_DATA
+	// The data for the source files will be collecetd here during the import during an async task,
+	// and later be added to AssetImportData
+	TArray<FAssetImportInfo::FSourceFile> SourceFiles;
+#endif
+
+	// Where we retain the processed payloads between the different factory interface function calls
+	TArray<TOptional<UE::Interchange::FVolumePayloadData>> ProcessedPayloads;
+
+	// We turn this to true when we run into an existing asset that we shouldn't overwrite/modify (e.g. when reimporting
+	// some other asset type, like reimporting a material and finding an existing SVT that it wants to use)
+	bool bSkipImport = false;
+};

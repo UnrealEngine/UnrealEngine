@@ -55,6 +55,7 @@ public class SparseVolumeTexture : ModuleRules
 		{
 			bUseRTTI = true;
 			bEnableExceptions = true;
+			PublicDefinitions.Add("OPENVDB_AVAILABLE=1");
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"IntelTBB",
@@ -68,6 +69,7 @@ public class SparseVolumeTexture : ModuleRules
 		{
 			bUseRTTI = false;
 			bEnableExceptions = false;
+			PublicDefinitions.Add("OPENVDB_AVAILABLE=1");
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"IntelTBB",
@@ -76,6 +78,10 @@ public class SparseVolumeTexture : ModuleRules
 				"Boost",
 				"OpenVDB"
 			);
+		}
+		else
+		{
+			PublicDefinitions.Add("OPENVDB_AVAILABLE=0");
 		}
 	}
 }
