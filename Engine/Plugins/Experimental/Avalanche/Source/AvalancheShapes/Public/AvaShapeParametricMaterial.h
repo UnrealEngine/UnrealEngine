@@ -15,6 +15,17 @@ class UMaterialInterface;
 class UObject;
 struct FAvaShapeParametricMaterial;
 
+UENUM(BlueprintType)
+enum class EAvaShapeParametricMaterialTranslucency : uint8
+{
+	/** Switches when parameters have opacity < 1 */
+	Auto,
+	/** Uses opaque material regardless of opacity parameters */
+	Disabled,
+	/** Uses translucent material regardless of opacity parameters */
+	Enabled
+};
+
 USTRUCT(BlueprintType)
 struct FAvaShapeParametricMaterial
 {
@@ -36,17 +47,16 @@ struct FAvaShapeParametricMaterial
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialChanged, FAvaShapeParametricMaterial&)
 	DECLARE_MULTICAST_DELEGATE(FOnMaterialParameterChanged)
+	
+	/** Called when active material index changed */
+	static FOnMaterialChanged::RegistrationType& OnMaterialChanged();
 
-	AVALANCHESHAPES_API FAvaShapeParametricMaterial();
-
+	AVALANCHESHAPES_API FAvaShapeParametricMaterial() = default;
 	AVALANCHESHAPES_API FAvaShapeParametricMaterial(const FAvaShapeParametricMaterial& Other);
 	AVALANCHESHAPES_API FAvaShapeParametricMaterial& operator=(const FAvaShapeParametricMaterial& Other);
 
 	/** Called when active material parameters are updated */
-	AVALANCHESHAPES_API FOnMaterialParameterChanged& OnMaterialParameterChanged();
-
-	/** Called when active material index changed */
-	static FOnMaterialChanged& OnMaterialChanged();
+	AVALANCHESHAPES_API FOnMaterialParameterChanged::RegistrationType& OnMaterialParameterChanged();
 
 	AVALANCHESHAPES_API bool CopyFromMaterialParameters(UMaterialInstance* InMaterial);
 
@@ -65,19 +75,14 @@ struct FAvaShapeParametricMaterial
 	/** Set instanced material currently active */
 	void SetMaterial(UMaterialInstanceDynamic* InMaterial);
 
-	bool GetUseTranslucentMaterial() const
+	AVALANCHESHAPES_API void SetTranslucency(EAvaShapeParametricMaterialTranslucency InTranslucency);
+	
+	EAvaShapeParametricMaterialTranslucency GetTranslucency() const
 	{
-		return bUseTranslucentMaterial;
+		return Translucency;
 	}
-
-	AVALANCHESHAPES_API void SetUseTranslucentMaterial(bool bInUse);
-
-	bool GetUseAutoTranslucency() const
-	{
-		return bUseAutoTranslucency;
-	}
-
-	AVALANCHESHAPES_API void SetUseAutoTranslucency(bool bInUse);
+	
+	AVALANCHESHAPES_API bool ShouldUseTranslucentMaterial() const;
 
 	EAvaShapeParametricMaterialStyle GetStyle() const
 	{
@@ -125,6 +130,37 @@ struct FAvaShapeParametricMaterial
 	AVALANCHESHAPES_API void SetMaterialParameterValues(UMaterialInstanceDynamic* InMaterialInstance, bool bInNotifyUpdate = false) const;
 
 protected:
+	// Default style for the material
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Simple Style", AllowPrivateAccess = "true"))
+	EAvaShapeParametricMaterialStyle Style = EAvaShapeParametricMaterialStyle::Solid;
+
+	// Primary colour for the material
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Simple Color", AllowPrivateAccess = "true"))
+	FLinearColor ColorA = FLinearColor::White;
+
+	// Secondary colour for the material
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Gradient Color", EditCondition="Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	FLinearColor ColorB = FLinearColor::Black;
+
+	// Offset for gradient style material
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(ClampMin="0", ClampMax="1", DisplayName="Gradient Offset", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	float GradientOffset = 0.5f;
+
+	// whether the material is unlit or default lit
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Use Unlit Material", AllowPrivateAccess = "true"))
+	bool bUseUnlitMaterial = false;
+
+	// whether the material is one sided or two sided
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Material", meta = (DisplayName = "Use Two Sided Material", AllowPrivateAccess = "true"))
+	bool bUseTwoSidedMaterial = true;
+
+	/** How to handle translucency for the underlying material */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material")
+	EAvaShapeParametricMaterialTranslucency Translucency = EAvaShapeParametricMaterialTranslucency::Auto;
+
+private:
+	static FOnMaterialChanged OnMaterialChangedDelegate;
+
 	/** Parent material
 	 * 1. Opaque Lit
 	 * 2. Translucent Lit
@@ -144,40 +180,6 @@ protected:
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> InstanceMaterials;
-
-	// whether we use opaque or translucent material, set automatically when opacity is below 1
-	UPROPERTY()
-	bool bUseTranslucentMaterial;
-
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, AdvancedDisplay, Category="Material")
-	bool bUseAutoTranslucency = true;
-
-	// Default style for the material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Simple Style", AllowPrivateAccess = "true"))
-	EAvaShapeParametricMaterialStyle Style;
-
-	// Primary colour for the material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Simple Color", AllowPrivateAccess = "true"))
-	FLinearColor ColorA;
-
-	// Secondary colour for the material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Gradient Color", EditCondition="Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
-	FLinearColor ColorB;
-
-	// Offset for gradient style material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(ClampMin="0", ClampMax="1", DisplayName="Gradient Offset", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
-	float GradientOffset;
-
-	// whether the material is unlit or default lit
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Use Unlit Material", AllowPrivateAccess = "true"))
-	bool bUseUnlitMaterial;
-
-	// whether the material is one sided or two sided
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Material", meta = (DisplayName = "Use Two Sided Material", AllowPrivateAccess = "true"))
-	bool bUseTwoSidedMaterial;
-
-private:
-	static FOnMaterialChanged OnMaterialChangedDelegate;
 
 	FOnMaterialParameterChanged OnMaterialParameterChangedDelegate;
 

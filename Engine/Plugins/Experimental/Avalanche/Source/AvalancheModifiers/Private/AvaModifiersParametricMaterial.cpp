@@ -39,7 +39,8 @@ void FAvaModifiersParametricMaterial::ApplyParams() const
 		return;
 	}
 
-	InstanceMaterial->SetVectorParameterValue("MaskColor", MaskColor);
+	InstanceMaterial->SetVectorParameterValue(TEXT("MaskColor"), MaskColor);
+	InstanceMaterial->SetScalarParameterValue(TEXT("GlobalOpacity"), MaskColor.A);
 }
 
 void FAvaModifiersParametricMaterial::CreateAndApply(UObject* Outer)

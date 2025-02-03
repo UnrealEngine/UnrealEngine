@@ -5,6 +5,7 @@
 #include "Components/DMMaterialValue.h"
 #include "Components/MaterialValues/DMMaterialValueFloat1.h"
 #include "Material/DynamicMaterialInstance.h"
+#include "Materials/Material.h"
 #include "Model/DynamicMaterialModel.h"
 
 #define LOCTEXT_NAMESPACE "AvaGlobalOpacityModifier"
@@ -14,7 +15,6 @@ UAvaGlobalOpacityModifier::UAvaGlobalOpacityModifier()
 #if WITH_EDITOR
 	bShowMaterialParameters = false;
 #endif
-	MaterialClass = UDynamicMaterialInstance::StaticClass();
 	MaterialParameters.ScalarParameters.Add(UDynamicMaterialModel::GlobalOpacityParameterName, GlobalOpacity);
 }
 
@@ -58,8 +58,19 @@ void UAvaGlobalOpacityModifier::OnActorMaterialAdded(UMaterialInstanceDynamic* I
 {
 	Super::OnActorMaterialAdded(InAdded);
 
+	if (IsValid(InAdded))
+	{
+		if (const UMaterial* Material = InAdded->GetBaseMaterial())
+		{
+			if (Material->BlendMode == BLEND_Masked || Material->BlendMode == BLEND_Translucent)
+			{
+				++SupportedOpacityMaterialCount;
+			}
+		}
+	}
+
 #if WITH_EDITOR
-	if (UDynamicMaterialInstance* MDI = Cast<UDynamicMaterialInstance>(InAdded))
+	if (const UDynamicMaterialInstance* MDI = Cast<UDynamicMaterialInstance>(InAdded))
 	{
 		if (const UDynamicMaterialModel* Model = MDI->GetMaterialModel())
 		{
@@ -76,9 +87,20 @@ void UAvaGlobalOpacityModifier::OnActorMaterialAdded(UMaterialInstanceDynamic* I
 void UAvaGlobalOpacityModifier::OnActorMaterialRemoved(UMaterialInstanceDynamic* InRemoved)
 {
 	Super::OnActorMaterialRemoved(InRemoved);
+	
+	if (IsValid(InRemoved))
+	{
+		if (const UMaterial* Material = InRemoved->GetBaseMaterial())
+		{
+			if (Material->BlendMode == BLEND_Masked || Material->BlendMode == BLEND_Translucent)
+			{
+				--SupportedOpacityMaterialCount;
+			}
+		}
+	}
 
 #if WITH_EDITOR
-	if (UDynamicMaterialInstance* MDI = Cast<UDynamicMaterialInstance>(InRemoved))
+	if (const UDynamicMaterialInstance* MDI = Cast<UDynamicMaterialInstance>(InRemoved))
 	{
 		if (const UDynamicMaterialModel* Model = MDI->GetMaterialModel())
 		{
@@ -116,6 +138,17 @@ void UAvaGlobalOpacityModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& I
 #if WITH_EDITOR
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Sets global opacity parameters on an actor with Material Designer Instances generated with the Material Designer"));
 #endif
+}
+
+void UAvaGlobalOpacityModifier::Apply()
+{
+	if (SupportedOpacityMaterialCount <= 0)
+	{
+		Fail(LOCTEXT("NoOpacityMaterialFound", "No Supported Opacity Material Found"));
+		return;
+	}
+
+	Super::Apply();
 }
 
 #undef LOCTEXT_NAMESPACE

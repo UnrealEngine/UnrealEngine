@@ -155,7 +155,7 @@ public:
 
 		/** make sure the following names match the ones of their respective material parameter */
 		inline static FName SolidColor_MatParam         = TEXT("Color");
-		inline static FName Opacity_MatParam            = TEXT("Opacity");
+		inline static FName Opacity_MatParam            = TEXT("GlobalOpacity");
 
 		inline static FName MainTexture_MatParam        = TEXT("MainTexture");
 		inline static FName TexturedUTiling_MatParam    = TEXT("U_Tiling");

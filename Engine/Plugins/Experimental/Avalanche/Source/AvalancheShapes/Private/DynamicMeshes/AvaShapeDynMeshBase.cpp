@@ -1218,11 +1218,7 @@ void UAvaShapeDynamicMeshBase::OnParametricMaterialChanged(int32 MaterialIndex)
 	}
 
 	FAvaShapeParametricMaterial* ParametricMaterial = GetParametricMaterial(MaterialIndex);
-	if (ParametricMaterial->GetUseAutoTranslucency())
-	{
-		ParametricMaterial->SetUseTranslucentMaterial(ParametricMaterial->GetPrimaryColor().A < 1.f || ParametricMaterial->GetSecondaryColor().A < 1.f);	
-	}
-	
+
 	UMaterialInterface* ParametricMaterialInstance = ParametricMaterial->GetOrCreateMaterial(GetShapeActor());
 
 	UMaterialInterface* CurrentMaterial = GetMaterial(MaterialIndex);

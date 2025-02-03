@@ -99,7 +99,7 @@ const EBlendMode FAvaMaskParametricMaterialHandle::GetBlendMode()
 {
 	if (const FAvaShapeParametricMaterial* ParametricMtl = GetParametricMaterial())
 	{
-		return ParametricMtl->GetUseTranslucentMaterial() ? EBlendMode::BLEND_Translucent : EBlendMode::BLEND_Opaque;
+		return ParametricMtl->ShouldUseTranslucentMaterial() ? EBlendMode::BLEND_Translucent : EBlendMode::BLEND_Opaque;
 	}
 	
 	if (const UMaterialInterface* MaterialInstance = GetMaterialInstance())
@@ -120,8 +120,8 @@ void FAvaMaskParametricMaterialHandle::SetBlendMode(const EBlendMode InBlendMode
 	const EBlendMode TargetBlendMode = UE::AvaMask::Internal::GetTargetBlendMode( GetBlendMode(), InBlendMode);
 	if (FAvaShapeParametricMaterial* ParametricMtl = GetParametricMaterial())
 	{
-		ParametricMtl->SetUseAutoTranslucency(false); // Disable so that user changes won't override the mask
-		ParametricMtl->SetUseTranslucentMaterial(TargetBlendMode != EBlendMode::BLEND_Opaque);
+		// Disable auto-switch so that user changes won't override the mask
+		ParametricMtl->SetTranslucency(TargetBlendMode != EBlendMode::BLEND_Opaque ? EAvaShapeParametricMaterialTranslucency::Enabled : EAvaShapeParametricMaterialTranslucency::Disabled);
 		return;
 	}
 	
@@ -196,8 +196,7 @@ bool FAvaMaskParametricMaterialHandle::ApplyOriginalState(
 				, MaterialHandleData->OriginalMaskMaterialParameters.InnerFeatherRadius);
 
 			ParametricMtl->SetStyle(MaterialHandleData->OriginalMaterialStyle);
-			ParametricMtl->SetUseAutoTranslucency(true);
-			ParametricMtl->SetUseTranslucentMaterial(MaterialHandleData->OriginalBlendMode == EBlendMode::BLEND_Translucent);
+			ParametricMtl->SetTranslucency(MaterialHandleData->OriginalBlendMode == EBlendMode::BLEND_Translucent ? EAvaShapeParametricMaterialTranslucency::Enabled : EAvaShapeParametricMaterialTranslucency::Auto);
 
 			InMaterialSetter(ParametricMtl->GetMaterial());
 

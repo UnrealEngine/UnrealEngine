@@ -34,6 +34,7 @@ protected:
 	//~ End UObject
 
 	//~ Begin UActorModifierCoreBase
+	virtual void Apply() override;
 	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	//~ End UActorModifierCoreBase
 
@@ -46,4 +47,7 @@ protected:
 	/** Global opacity to set on all Material Designer Instances */
 	UPROPERTY(EditInstanceOnly, Setter="SetGlobalOpacity", Getter="GetGlobalOpacity", Category="Material Parameter", meta=(ClampMin="0", ClampMax="1", AllowPrivateAccess="true"))
 	float GlobalOpacity = 1.f;
+
+	UPROPERTY()
+	int32 SupportedOpacityMaterialCount = 0;
 };

@@ -188,19 +188,19 @@ void UAvaMaterialParameterModifier::RestorePreState()
 	RestoreMaterialParameters();
 }
 
-void UAvaMaterialParameterModifier::Apply()
+void UAvaMaterialParameterModifier::SavePreState()
 {
-	const AActor* ActorModified = GetModifiedActor();
-	if (!ActorModified)
-	{
-		return;
-	}
+	Super::SavePreState();
 
 	// Scan for materials in actors
-	ScanActorMaterials();
+    ScanActorMaterials();
 
-	SaveMaterialParameters();
+	// Save original parameters
+    SaveMaterialParameters();
+}
 
+void UAvaMaterialParameterModifier::Apply()
+{
 	// Set new parameter value to them
 	for (TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, FAvaMaterialParameterMap>& MaterialParameterPair : SavedMaterialParameters)
 	{

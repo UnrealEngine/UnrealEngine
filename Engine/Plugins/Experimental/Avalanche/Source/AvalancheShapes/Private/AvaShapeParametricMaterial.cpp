@@ -8,27 +8,10 @@
 
 FAvaShapeParametricMaterial::FOnMaterialChanged FAvaShapeParametricMaterial::OnMaterialChangedDelegate;
 
-FAvaShapeParametricMaterial::FAvaShapeParametricMaterial()
-{
-	bUseTranslucentMaterial = false;
-	bUseUnlitMaterial       = false;
-	bUseTwoSidedMaterial    = true;
-
-	Style    = EAvaShapeParametricMaterialStyle::Solid;
-
-	ColorA   = FLinearColor::White;
-	ColorA.A = 1.f;
-
-	ColorB   = FLinearColor::Black;
-	ColorB.A = 1.f;
-
-	GradientOffset = 0.5f;
-}
-
 FAvaShapeParametricMaterial::FAvaShapeParametricMaterial(const FAvaShapeParametricMaterial& Other)
 {
 	bUseUnlitMaterial        = Other.bUseUnlitMaterial;
-	bUseTranslucentMaterial  = Other.bUseTranslucentMaterial;
+	Translucency             = Other.Translucency;
 	bUseTwoSidedMaterial     = Other.bUseTwoSidedMaterial;
 	ColorA                   = Other.ColorA;
 	ColorB                   = Other.ColorB;
@@ -43,7 +26,7 @@ FAvaShapeParametricMaterial::FAvaShapeParametricMaterial(const FAvaShapeParametr
 FAvaShapeParametricMaterial& FAvaShapeParametricMaterial::operator=(const FAvaShapeParametricMaterial& Other)
 {
 	bUseUnlitMaterial        = Other.bUseUnlitMaterial;
-	bUseTranslucentMaterial  = Other.bUseTranslucentMaterial;
+	Translucency             = Other.Translucency;
 	bUseTwoSidedMaterial     = Other.bUseTwoSidedMaterial;
 	ColorA                   = Other.ColorA;
 	ColorB                   = Other.ColorB;
@@ -162,6 +145,16 @@ void FAvaShapeParametricMaterial::SetMaterialParameterValues(UMaterialInstanceDy
 	}
 }
 
+bool FAvaShapeParametricMaterial::ShouldUseTranslucentMaterial() const
+{
+	if (Translucency == EAvaShapeParametricMaterialTranslucency::Auto)
+	{
+		return ColorA.A < 1.f || ColorB.A < 1.f;
+	}
+
+	return Translucency == EAvaShapeParametricMaterialTranslucency::Enabled;
+}
+
 void FAvaShapeParametricMaterial::OnMaterialParameterUpdated()
 {
 	const int32 PreviousActiveIndex = ActiveInstanceIndex;
@@ -185,7 +178,7 @@ int32 FAvaShapeParametricMaterial::GetActiveInstanceIndex() const
 {
 	FAvaShapeParametricMaterial* MutableThis = const_cast<FAvaShapeParametricMaterial*>(this);
 
-	MutableThis->ActiveInstanceIndex = (bUseTranslucentMaterial ? Translucent : Opaque)
+	MutableThis->ActiveInstanceIndex = (ShouldUseTranslucentMaterial() ? Translucent : Opaque)
 		+ (bUseUnlitMaterial ? Unlit : Lit)
 		+ (bUseTwoSidedMaterial ? TwoSided : OneSided);
 
@@ -332,12 +325,12 @@ UMaterialInstanceDynamic* FAvaShapeParametricMaterial::GetOrCreateMaterial(UObje
 	return Material;
 }
 
-FAvaShapeParametricMaterial::FOnMaterialParameterChanged& FAvaShapeParametricMaterial::OnMaterialParameterChanged()
+FAvaShapeParametricMaterial::FOnMaterialParameterChanged::RegistrationType& FAvaShapeParametricMaterial::OnMaterialParameterChanged()
 {
 	return OnMaterialParameterChangedDelegate;
 }
 
-FAvaShapeParametricMaterial::FOnMaterialChanged& FAvaShapeParametricMaterial::OnMaterialChanged()
+FAvaShapeParametricMaterial::FOnMaterialChanged::RegistrationType& FAvaShapeParametricMaterial::OnMaterialChanged()
 {
 	return OnMaterialChangedDelegate;
 }
@@ -360,25 +353,14 @@ void FAvaShapeParametricMaterial::SetMaterial(UMaterialInstanceDynamic* InMateri
 	OnMaterialParameterUpdated();
 }
 
-void FAvaShapeParametricMaterial::SetUseTranslucentMaterial(bool bInUse)
+void FAvaShapeParametricMaterial::SetTranslucency(EAvaShapeParametricMaterialTranslucency InTranslucency)
 {
-	if (bInUse == bUseTranslucentMaterial)
+	if (InTranslucency == Translucency)
 	{
 		return;
 	}
 
-	bUseTranslucentMaterial = bInUse;
-	OnMaterialParameterUpdated();
-}
-
-void FAvaShapeParametricMaterial::SetUseAutoTranslucency(bool bInUse)
-{
-	if (bInUse == bUseAutoTranslucency)
-	{
-		return;
-	}
-
-	bUseAutoTranslucency = bInUse;
+	Translucency = InTranslucency;
 	OnMaterialParameterUpdated();
 }
 
@@ -401,12 +383,6 @@ void FAvaShapeParametricMaterial::SetPrimaryColor(const FLinearColor& InColor)
 	}
 
 	ColorA = InColor;
-
-	if (bUseAutoTranslucency)
-	{
-		bUseTranslucentMaterial = ColorA.A < 1.f || ColorB.A < 1.f;	
-	}
-	
 	OnMaterialParameterUpdated();
 }
 
@@ -418,12 +394,6 @@ void FAvaShapeParametricMaterial::SetSecondaryColor(const FLinearColor& InColor)
 	}
 
 	ColorB = InColor;
-
-	if (bUseAutoTranslucency)
-	{
-		bUseTranslucentMaterial = ColorA.A < 1.f || ColorB.A < 1.f;
-	}
-	
 	OnMaterialParameterUpdated();
 }
 

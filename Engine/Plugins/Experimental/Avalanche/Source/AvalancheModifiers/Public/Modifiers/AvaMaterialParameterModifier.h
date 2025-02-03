@@ -73,6 +73,7 @@ protected:
 	virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;
 	virtual void OnModifiedActorTransformed() override;
 	virtual void RestorePreState() override;
+	virtual void SavePreState() override;
 	virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 

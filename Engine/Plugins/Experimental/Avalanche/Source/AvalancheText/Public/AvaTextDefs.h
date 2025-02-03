@@ -28,7 +28,7 @@ UENUM()
 enum class EAvaTextTranslucency : uint8 
 {
 	Invalid        UMETA(Hidden),
-	None,
+	None           UMETA(DisplayName="Opaque"),
 	Translucent,
 	GradientMask,
 };
