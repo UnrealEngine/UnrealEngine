@@ -5,6 +5,7 @@
 #include "AsyncMessageId.h"
 #include "InstancedStruct.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "AsyncMessageBindingComponent.h"
 
 #include "AsyncMessageBlueprintLibrary.generated.h"
 
@@ -24,15 +25,17 @@ public:
 	 *
 	 * @param MessageId		The message that you would like to queue for broadcasting
 	 * @param Payload		The payload data of this message. This payload data will be COPIED to the message queue to
-	 *						to make it safe for listeners on other threads. 
+	 *						to make it safe for listeners on other threads.
+	 * @param DesiredEndpoint The endpoint which this listener should bind to. If nothing is provided, the default world endpoint will be used. 
 	 *
 	 * @return True if this message had an listeners bound to it and it was successfully queued
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Async Messages", meta=(WorldContext="WorldContextObject", ReturnDisplayName = "Success"))
+	UFUNCTION(BlueprintCallable, Category = "Async Messages", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm = "Payload" ,ReturnDisplayName = "Success"))
 	static bool QueueAsyncMessageForBroadcast(
 		UObject* WorldContextObject,
 		const FAsyncMessageId& MessageId,
-		const FInstancedStruct& Payload);
+		const FInstancedStruct& Payload,
+		TScriptInterface<IAsyncMessageBindingEndpointInterface> DesiredEndpoint);
 
 	/**
 	 * Get the string representation of the given Async Message Id.

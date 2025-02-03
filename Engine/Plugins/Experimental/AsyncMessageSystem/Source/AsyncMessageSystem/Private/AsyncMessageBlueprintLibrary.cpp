@@ -5,12 +5,13 @@
 #include "AsyncMessageWorldSubsystem.h"
 #include "AsyncMessageSystemBase.h"
 #include "AsyncMessageSystemLogs.h"
-#include "Engine/Engine.h"	// For GEnngine 
+#include "Engine/Engine.h"	// For GEngine 
 
 bool UAsyncMessageSystemBlueprintLibrary::QueueAsyncMessageForBroadcast(
 	UObject* WorldContextObject,
 	const FAsyncMessageId& MessageId,
-	const FInstancedStruct& Payload)
+	const FInstancedStruct& Payload,
+	TScriptInterface<IAsyncMessageBindingEndpointInterface> DesiredEndpoint)
 {
 	check(GEngine);
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
@@ -31,7 +32,9 @@ bool UAsyncMessageSystemBlueprintLibrary::QueueAsyncMessageForBroadcast(
 		return false;
 	}
 
-	return Sys->QueueMessageForBroadcast(MessageId, Payload);
+	TWeakPtr<FAsyncMessageBindingEndpoint> WeakEndpoint = DesiredEndpoint ? DesiredEndpoint->GetEndpoint() : nullptr;
+
+	return Sys->QueueMessageForBroadcast(MessageId, Payload, WeakEndpoint);
 }
 
 FString UAsyncMessageSystemBlueprintLibrary::Conv_AsyncMessageIdToString(const FAsyncMessageId& MessageId)

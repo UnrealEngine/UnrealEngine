@@ -3,6 +3,7 @@
 #include "AsyncAction_ListenForMessage.h"
 
 #include "AsyncGameplayMessageSystem.h"
+#include "AsyncMessageBindingComponent.h"
 #include "AsyncMessageWorldSubsystem.h"
 #include "AsyncMessageSystemLogs.h"
 #include "Engine/Engine.h"
@@ -10,6 +11,7 @@
 UAsyncAction_ListenForAsyncMessage* UAsyncAction_ListenForAsyncMessage::StartListeningForAsyncMessage(
 	UObject* WorldContextObject,
 	const FAsyncMessageId MessageId,
+	TScriptInterface<IAsyncMessageBindingEndpointInterface> DesiredEndpoint,
 	const TEnumAsByte<ETickingGroup> TickGroup)
 {
 	check(GEngine);
@@ -25,6 +27,7 @@ UAsyncAction_ListenForAsyncMessage* UAsyncAction_ListenForAsyncMessage::StartLis
 	// Create a new Async BP action to listen for a message
 	UAsyncAction_ListenForAsyncMessage* Action = NewObject<UAsyncAction_ListenForAsyncMessage>();
 	Action->WeakWorldPtr = World;
+	Action->DesiredEndpoint = DesiredEndpoint ? DesiredEndpoint->GetEndpoint() : nullptr;
 	Action->MessageToListenFor = MessageId;
 	Action->BindingOptions.SetTickGroup(TickGroup);
 	
@@ -75,7 +78,8 @@ void UAsyncAction_ListenForAsyncMessage::StartListeningForMessage()
 		MessageToListenFor,
 		TWeakObjectPtr<UAsyncAction_ListenForAsyncMessage>{ this },
 		&UAsyncAction_ListenForAsyncMessage::HandleMessageReceived,
-		BindingOptions);
+		BindingOptions,
+		DesiredEndpoint);
 
 	// If for some reason we failed to bind the handle, then destroy this async action and log an error
 	if (!BoundListenerHandle.IsValid())

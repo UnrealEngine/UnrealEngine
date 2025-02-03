@@ -5,6 +5,7 @@
 #include "AsyncMessageBindingOptions.h"
 #include "AsyncMessageHandle.h"
 #include "AsyncMessageId.h"
+#include "AsyncMessageBindingComponent.h"
 #include "Kismet/BlueprintAsyncActionBase.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -38,12 +39,14 @@ public:
 	 * Starts listening for an Async Message with the given ID during the given tick group. 
 	 * 
 	 * @param MessageId The ID of the Async Message which you would like to listen to
+	 * @param DesiredEndpoint The endpoint which this listener should bind to. If nothing is provided, the default world endpoint will be used.
 	 * @param TickGroup The tick group which you would like to receive the message in. Default is TG_PostUpdateWork.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Async Messages", meta=(WorldContext="WorldContextObject", BlueprintInternalUseOnly="true", AdvancedDisplay="TickGroup", DisplayName="Start Listening for Async Message"))
 	static UAsyncAction_ListenForAsyncMessage* StartListeningForAsyncMessage(
 		UObject* WorldContextObject,
 		const FAsyncMessageId MessageId,
+		TScriptInterface<IAsyncMessageBindingEndpointInterface> DesiredEndpoint,
 		const TEnumAsByte<ETickingGroup> TickGroup = TG_PostUpdateWork);
 
 	/**
@@ -95,6 +98,11 @@ protected:
 	* Weak pointer to the owning wold context to which this listener belongs 
 	*/
 	TWeakObjectPtr<UWorld> WeakWorldPtr = nullptr;
+
+	/**
+	 * The specific endpoint to start listening for this message on.
+	 */
+	TWeakPtr<FAsyncMessageBindingEndpoint> DesiredEndpoint = nullptr;
 	
 	/**
 	* The async message id that this action should listen 
