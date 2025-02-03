@@ -58,11 +58,11 @@ public:
 	static ENGINE_API TUniquePtr<ISceneRenderBuilder> Create(FSceneInterface* SceneInterface);
 
 	/** Creates a scene renderer based on the current feature level. */
-	virtual FSceneRenderer* CreateSceneRenderer(const FSceneViewFamily* ViewFamily) = 0;
+	virtual FSceneRenderer* CreateSceneRenderer(FSceneViewFamily* ViewFamily) = 0;
 
 	/** Creates a linked set of scene renderers with related view families based on the current feature level. */
 	virtual TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateLinkedSceneRenderers(
-		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer) = 0;
 
 	/** Adds a command that executes on the game thread and is pipelined with scene render commands on the render thread.

@@ -37,9 +37,9 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// ISceneRenderBuilder Overrides
 
-	RENDERER_API FSceneRenderer* CreateSceneRenderer(const FSceneViewFamily* ViewFamily) override;
+	RENDERER_API FSceneRenderer* CreateSceneRenderer(FSceneViewFamily* ViewFamily) override;
 	RENDERER_API TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateLinkedSceneRenderers(
-		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer) override;
 	RENDERER_API void AddCommand(TUniqueFunction<void()>&& Function) override;
 	RENDERER_API void AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function) override;
@@ -66,7 +66,7 @@ private:
 	void EndGroup() override;
 
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateSceneRenderers(
-		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer,
 		bool bAllowSplitScreenDebug);
 

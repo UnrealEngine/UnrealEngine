@@ -78,7 +78,7 @@ static bool IsSplitScreenDebugEnabled(TConstArrayView<const FSceneViewFamily*> V
 	return CVarSplitScreenDebugEnable.GetValueOnGameThread() > 0 && ViewFamilies.Num() == 1 && ViewFamilies[0]->bSplitScreenDebugAllowed && ViewFamilies[0]->Views.Num() == 1;
 }
 
-static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TConstArrayView<const FSceneViewFamily*>& OutFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage)
+static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TConstArrayView<FSceneViewFamily*>& OutFamilies, TArray<FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage)
 {
 	// We either generate a single family with 2 views, or two families with 1 view each for MGPU
 	int32 NumFamilies;
@@ -472,7 +472,7 @@ public:
 	{}
 
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateSceneRenderers(
-		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer,
 		bool bAllowSplitScreenDebug) const
 	{
@@ -483,7 +483,7 @@ public:
 
 	#if !UE_BUILD_SHIPPING
 		bool bSplitScreenDebug = false;
-		TArray<const FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
+		TArray<FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
 		if (bAllowSplitScreenDebug && IsSplitScreenDebugEnabled(ViewFamilies))
 		{
 			CreateSplitScreenDebugViewFamilies(*ViewFamilies[0], ViewFamilies, DebugViewFamilyStorage);
@@ -500,10 +500,15 @@ public:
 		TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> OutRenderers;
 		OutRenderers.Reserve(ViewFamilies.Num());
 
-		for (const FSceneViewFamily* ViewFamily : ViewFamilies)
+		for (FSceneViewFamily* ViewFamily : ViewFamilies)
 		{
 			check(ViewFamily);
 			check(ViewFamily->Scene == SceneInterface);
+
+			for (auto& ViewExtension : ViewFamily->ViewExtensions)
+			{
+				ViewExtension->BeginRenderViewFamily(*ViewFamily);
+			}
 
 			if (ShadingPath == EShadingPath::Deferred)
 			{
@@ -787,15 +792,6 @@ void FSceneRenderProcessor::Execute()
 	TOptional<UE::RenderCore::DumpGPU::FDumpScope> GpuDumpScope;
 	TOptional<RenderCaptureInterface::FScopedCapture> GpuCaptureScope;
 
-	// This has to be called first because it can actually recursively invoke scene renders.
-	for (FSceneRenderer* Renderer : ActiveRenderers)
-	{
-		for (const FSceneViewExtensionRef& Extension : Renderer->ViewFamily.ViewExtensions)
-		{
-			Extension->BeginRenderViewFamily(Renderer->ViewFamily);
-		}
-	}
-
 	for (FOp Op : Ops)
 	{
 		switch (Op.Type)
@@ -964,7 +960,7 @@ struct FSceneRenderBuilder::FPersistentState
 };
 
 TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateSceneRenderers(
-	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+	TConstArrayView<FSceneViewFamily*> ViewFamilies,
 	FHitProxyConsumer* HitProxyConsumer,
 	bool bAllowSplitScreenDebug)
 {
@@ -978,14 +974,14 @@ TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::Cr
 	return Renderers;
 }
 
-FSceneRenderer* FSceneRenderBuilder::CreateSceneRenderer(const FSceneViewFamily* ViewFamily)
+FSceneRenderer* FSceneRenderBuilder::CreateSceneRenderer(FSceneViewFamily* ViewFamily)
 {
 	const bool bAllowSplitScreenDebug = false;
 	return CreateSceneRenderers(MakeArrayView({ ViewFamily }), nullptr, bAllowSplitScreenDebug)[0];
 }
 
 TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateLinkedSceneRenderers(
-	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+	TConstArrayView<FSceneViewFamily*> ViewFamilies,
 	FHitProxyConsumer* HitProxyConsumer)
 {
 	const bool bAllowSplitScreenDebug = true;
