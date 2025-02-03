@@ -7,9 +7,10 @@
 #include "Math/Color.h"
 
 // TraceInsights
+#include "Insights/MemoryProfiler/Tracks/AllocationsGraphSeries.h"
+#include "Insights/MemoryProfiler/Tracks/MemTagGraphSeries.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
-#include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrack.h"
 
 class FSlateFontMeasure;
@@ -34,111 +35,6 @@ enum class EGraphTrackLabelUnit
 	EiB, // 2^60 bytes (exbibyte)
 	AutoCount,
 	Count,
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FMemoryGraphSeries : public FGraphSeries
-{
-	INSIGHTS_DECLARE_RTTI(FMemoryGraphSeries, FGraphSeries)
-
-public:
-	FMemoryGraphSeries()
-	{
-	}
-	virtual ~FMemoryGraphSeries()
-	{
-	}
-
-	virtual FString FormatValue(double Value) const override;
-	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) = 0;
-	virtual void Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) = 0;
-
-	double GetMinValue() const { return MinValue; }
-	double GetMaxValue() const { return MaxValue; }
-	void SetValueRange(double Min, double Max) { MinValue = Min; MaxValue = Max; }
-
-private:
-	double MinValue = 0.0;
-	double MaxValue = 0.0;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FMemTagGraphSeries : public FMemoryGraphSeries
-{
-	INSIGHTS_DECLARE_RTTI(FMemTagGraphSeries, FMemoryGraphSeries)
-
-public:
-	FMemTagGraphSeries(FMemoryTrackerId InTrackerId, FMemoryTagSetId InTagSetId, FMemoryTagId InTagId);
-	virtual ~FMemTagGraphSeries();
-
-	virtual FString FormatValue(double Value) const override;
-	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
-	virtual void Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
-
-	FMemoryTrackerId GetTrackerId() const { return TrackerId; }
-	FMemoryTagSetId GetTagSetId() const { return TagSetId; }
-	FMemoryTagId GetTagId() const { return TagId; }
-
-private:
-	FMemoryTrackerId TrackerId = FMemoryTracker::InvalidTrackerId; // LLM tracker id
-	FMemoryTagSetId TagSetId = FMemoryTagSet::InvalidTagSetId; // LLM tag set id
-	FMemoryTagId TagId = FMemoryTag::InvalidTagId; // LLM tag id
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FAllocationsGraphSeries : public FMemoryGraphSeries
-{
-	INSIGHTS_DECLARE_RTTI(FAllocationsGraphSeries, FMemoryGraphSeries)
-
-public:
-	enum class ETimeline
-	{
-		Unknown = -1,
-
-		MinTotalMem = 0,
-		MaxTotalMem,
-		MinLiveAllocs,
-		MaxLiveAllocs,
-		MinSwapMem,
-		MaxSwapMem,
-		MinCompressedSwapMem,
-		MaxCompressedSwapMem,
-		AllocEvents,
-		FreeEvents,
-		PageInEvents,
-		PageOutEvents,
-		SwapFreeEvents,
-
-		/** Not an actual parameter. Number of known timelines. */
-		Count,
-	};
-
-	enum class EValueType
-	{
-		Unknown,
-		IntegerBytes,
-		IntegerCounter,
-	};
-
-public:
-	FAllocationsGraphSeries(ETimeline InTimeline);
-	virtual ~FAllocationsGraphSeries();
-
-	virtual FString FormatValue(double Value) const override;
-	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
-	virtual void Update(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
-
-	ETimeline GetTimeline() const { return Timeline; }
-
-private:
-	void Initialize();
-
-private:
-	ETimeline Timeline = ETimeline::Unknown;
-	EValueType ValueType = EValueType::Unknown;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

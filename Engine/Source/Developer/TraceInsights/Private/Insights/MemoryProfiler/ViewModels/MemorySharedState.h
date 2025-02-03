@@ -11,7 +11,7 @@
 
 // TraceInsights
 #include "Insights/ITimingViewExtender.h"
-#include "Insights/MemoryProfiler/ViewModels/MemoryGraphTrack.h"
+#include "Insights/MemoryProfiler/Tracks/MemoryGraphTrack.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
 
 class FTimingEventSearchParameters;
