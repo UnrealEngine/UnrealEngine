@@ -32,6 +32,11 @@
 			"Name" : "MovieSceneAnimMixer",
 			"Type" : "Runtime",
 			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "MovieSceneAnimMixerEditor",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
 		}
 	]
 }
