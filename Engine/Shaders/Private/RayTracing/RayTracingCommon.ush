@@ -13,7 +13,7 @@
 #include "/Engine/Public/ShaderVersion.ush"
 
 // Update this GUID to invalidate RayTracing shaders and force a shader recompilation.
-#pragma message("UESHADERMETADATA_VERSION 84C59757-69B5-48FB-A7AA-C168F63C2354")
+#pragma message("UESHADERMETADATA_VERSION A2C2DC79-420D-4512-B864-63BB2951C211")
 
 #include "../ShadingCommon.ush"
 #include "../OctahedralCommon.ush"
