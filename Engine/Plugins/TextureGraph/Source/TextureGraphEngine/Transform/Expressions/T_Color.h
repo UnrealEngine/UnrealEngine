@@ -21,11 +21,8 @@ public:
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
-	{
-		return IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	}
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -41,13 +38,10 @@ public:
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
 		SHADER_PARAMETER_TEXTURE(Texture2D, Input)
 		SHADER_PARAMETER(float, Threshold)
-		END_SHADER_PARAMETER_STRUCT()
+	END_SHADER_PARAMETER_STRUCT()
 
-		static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	}
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -67,11 +61,8 @@ public:
 		SHADER_PARAMETER(float, Value)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
-	{
-		return IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	}
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -88,11 +79,8 @@ public:
 		SHADER_PARAMETER_TEXTURE(Texture2D, Input)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
-	{
-		return IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	}
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -109,11 +97,33 @@ public:
 		SHADER_PARAMETER_TEXTURE(Texture2D, Input)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
-	{
-		return IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	}
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
+};
+
+//////////////////////////////////////////////////////////////////////////
+/// Color correction shader
+//////////////////////////////////////////////////////////////////////////
+class TEXTUREGRAPHENGINE_API FSH_ColorCorrection : public FSH_Base
+{
+public:
+	SHADER_USE_PARAMETER_STRUCT(FSH_ColorCorrection, FSH_Base);
+	DECLARE_GLOBAL_SHADER(FSH_ColorCorrection);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
+		SHADER_PARAMETER_TEXTURE(Texture2D, Input)
+		SHADER_PARAMETER(float, Brightness)
+		SHADER_PARAMETER(float, Contrast)
+		SHADER_PARAMETER(float, Gamma)
+		SHADER_PARAMETER(float, Saturation)
+		SHADER_PARAMETER(FLinearColor, TemperatureRGB)
+		SHADER_PARAMETER(float, TemperatureStrength)
+		SHADER_PARAMETER(float, TemperatureBrightnessNormalization)
+	END_SHADER_PARAMETER_STRUCT()
+
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////

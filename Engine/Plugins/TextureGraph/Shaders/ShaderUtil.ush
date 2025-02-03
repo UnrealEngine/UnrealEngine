@@ -45,11 +45,26 @@ float3x3 GetTransform_TS_to_WS(float3x3 _ObjectToWorld, float3 worldNormal, floa
 	return tangentToWorld;
 }
 
+float4 AdjustBrightnessAndContrast(float4 Color, float Brightness, float Contrast)
+{
+	float MidPoint = 0.5 + Brightness;
+
+	// TODO: Support HDR values
+	return saturate(lerp(MidPoint, Color + float4(Brightness, Brightness, Brightness, Brightness), float4(Contrast, Contrast, Contrast, Contrast)));	
+}
+
+float4 AdjustBrightnessAndContrast_NoAlpha(float4 Color, float Brightness, float Contrast)
+{
+	float4 Result = AdjustBrightnessAndContrast(Color, Brightness, Contrast);
+	return float4(Result.rgb, Color.a);
+}
 
 float LumaFromRGB(float3 Color)
 {
 	// ITU-R BT.709 colour luminance gradients
-	return 0.2126 * Color.r + 0.7152 * Color.g + 0.0722* Color.b;
+	const float3 BrightnessFactor = float3(0.2126, 0.7152, 0.0722);
+	return dot(Color, BrightnessFactor);
+	//0.2126 * Color.r + 0.7152 * Color.g + 0.0722 * Color.b;
 }
 
 
