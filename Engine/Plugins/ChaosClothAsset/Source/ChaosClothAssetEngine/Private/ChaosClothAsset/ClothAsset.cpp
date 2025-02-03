@@ -21,6 +21,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/Package.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "EngineUtils.h"
 #if WITH_EDITOR
 #include "IMeshBuilderModule.h"
@@ -171,26 +172,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UChaosClothAsset::~UChaosClothAsset() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FMatrix UChaosClothAsset::GetComposedRefPoseMatrix(FName InBoneName) const
-{
-	FMatrix LocalPose(FMatrix::Identity);
-
-	if (InBoneName != NAME_None)
-	{
-		const int32 BoneIndex = GetRefSkeleton().FindBoneIndex(InBoneName);
-		if (BoneIndex != INDEX_NONE)
-		{
-			return GetComposedRefPoseMatrix(BoneIndex);
-		}
-		// TODO: Might need to add sockets like on the SkeletalMesh
-	}
-
-	return LocalPose;
-}
-
 void UChaosClothAsset::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
@@ -208,7 +194,10 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 		UE::Chaos::ClothAsset::Private::Serialize(ChaosArchive, GetClothCollections());
 	}
 
-	Ar << GetRefSkeleton();
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddClothAssetBase)
+	{
+		Ar << GetRefSkeleton(); // Moved to Cloth Asset Base serialization
+	}
 
 	if (bCooked && !IsTemplate() && !Ar.IsCountingMemory())  // Counting of these resources are done in GetResourceSizeEx, so skip these when counting memory
 	{
@@ -451,58 +440,6 @@ void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Cont
 #endif
 }
 
-void UChaosClothAsset::CalculateInvRefMatrices()
-{
-	auto GetRefPoseMatrix = [this](int32 BoneIndex)->FMatrix
-	{
-		check(BoneIndex >= 0 && BoneIndex < GetRefSkeleton().GetRawBoneNum());
-		FTransform BoneTransform = GetRefSkeleton().GetRawRefBonePose()[BoneIndex];
-		BoneTransform.NormalizeRotation();  // Make sure quaternion is normalized!
-		return BoneTransform.ToMatrixWithScale();
-	};
-
-	const int32 NumRealBones = GetRefSkeleton().GetRawBoneNum();
-
-	RefBasesInvMatrix.Empty(NumRealBones);
-	RefBasesInvMatrix.AddUninitialized(NumRealBones);
-
-	// Reset cached mesh-space ref pose
-	TArray<FMatrix> ComposedRefPoseMatrices;
-	ComposedRefPoseMatrices.SetNumUninitialized(NumRealBones);
-
-	// Precompute the Mesh.RefBasesInverse
-	for (int32 BoneIndex = 0; BoneIndex < NumRealBones; ++BoneIndex)
-	{
-		// Render the default pose
-		ComposedRefPoseMatrices[BoneIndex] = GetRefPoseMatrix(BoneIndex);
-
-		// Construct mesh-space skeletal hierarchy
-		if (BoneIndex > 0)
-		{
-			int32 Parent = GetRefSkeleton().GetRawParentIndex(BoneIndex);
-			ComposedRefPoseMatrices[BoneIndex] = ComposedRefPoseMatrices[BoneIndex] * ComposedRefPoseMatrices[Parent];
-		}
-
-		FVector XAxis, YAxis, ZAxis;
-		ComposedRefPoseMatrices[BoneIndex].GetScaledAxes(XAxis, YAxis, ZAxis);
-		if (XAxis.IsNearlyZero(UE_SMALL_NUMBER) &&
-			YAxis.IsNearlyZero(UE_SMALL_NUMBER) &&
-			ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
-		{
-			// This is not allowed, warn them
-			UE_LOG(
-				LogChaosClothAsset,
-				Warning,
-				TEXT("Reference Pose for asset %s for joint (%s) includes NIL matrix. Zero scale isn't allowed on ref pose."),
-				*GetPathName(),
-				*GetRefSkeleton().GetBoneName(BoneIndex).ToString());
-		}
-
-		// Precompute inverse so we can use from-refpose-skin vertices
-		RefBasesInvMatrix[BoneIndex] = FMatrix44f(ComposedRefPoseMatrices[BoneIndex].Inverse());
-	}
-}
-
 void UChaosClothAsset::CalculateBounds()
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -604,18 +541,6 @@ void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTrans
 {
 	ClothSimulationModel = MakeShared<FChaosClothSimulationModel>(const_cast<const UChaosClothAsset*>(this)->GetClothCollections(), 
 		GetRefSkeleton(), InOutTransitionCache);
-}
-
-const FMeshUVChannelInfo* UChaosClothAsset::GetUVChannelData(int32 MaterialIndex) const
-{
-	if (GetMaterials().IsValidIndex(MaterialIndex))
-	{
-		// TODO: enable ensure when UVChannelData is setup
-		//ensure(GetMaterials()[MaterialIndex].UVChannelData.bInitialized);
-		return &GetMaterials()[MaterialIndex].UVChannelData;
-	}
-
-	return nullptr;
 }
 
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const

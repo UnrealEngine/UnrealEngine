@@ -9,7 +9,6 @@
 
 class FSkeletalMeshRenderData;
 class FSkinnedAssetCompilationContext;
-class USkeletalMesh;
 class UDataflow;
 struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
@@ -75,14 +74,44 @@ public:
 	//~ Begin UObject interface
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
+	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
-	virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index);
-	virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const;
 	virtual FReferenceSkeleton& GetRefSkeleton() override;
 	virtual const FReferenceSkeleton& GetRefSkeleton() const override;
-	virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
+	virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index);
+	virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const;
+	UFUNCTION(BlueprintGetter)
+	virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override
+	{
+		return ShadowPhysicsAsset;
+	}
+	virtual FMatrix GetComposedRefPoseMatrix(FName BoneName) const override
+	{
+		return FMatrix::Identity;
+	}
+	virtual FMatrix GetComposedRefPoseMatrix(int32 BoneIndex) const override
+	{
+		return FMatrix::Identity;
+	}
+	virtual const FMeshUVChannelInfo* GetUVChannelData(int32 MaterialIndex) const override;
+	virtual bool GetSupportRayTracing() const override
+	{
+		return bSupportRayTracing;
+	}
+	virtual int32 GetRayTracingMinLOD() const override
+	{
+		return RayTracingMinLOD;
+	}
+	virtual TArray<FMatrix44f>& GetRefBasesInvMatrix() override
+	{
+		return RefBasesInvMatrix;
+	}
+	virtual const TArray<FMatrix44f>& GetRefBasesInvMatrix() const override
+	{
+		return RefBasesInvMatrix;
+	}
 	virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() override
 	{
 		return LODInfo;
@@ -91,6 +120,7 @@ public:
 	{
 		return LODInfo;
 	}
+	virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
 	virtual int32 GetDefaultMinLod() const
 	{
 		return 0;
@@ -98,6 +128,18 @@ public:
 	virtual const FPerPlatformInt& GetMinLod() const override
 	{
 		return MinLod;
+	}
+	virtual TArray<FSkeletalMaterial>& GetMaterials() override
+	{
+		return Materials;
+	}
+	virtual const TArray<FSkeletalMaterial>& GetMaterials() const override
+	{
+		return Materials;
+	}
+	virtual bool IsMaterialUsed(int32 MaterialIndex) const override
+	{
+		return Materials.IsValidIndex(MaterialIndex);
 	}
 	virtual int32 GetLODNum() const override
 	{
@@ -140,8 +182,26 @@ public:
 	}
 	virtual bool GetHasVertexColors() const override;
 	virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const override;
-	virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const override { return DisableBelowMinLodStripping; }
+	virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const override
+	{
+		return DisableBelowMinLodStripping;
+	}
 	virtual bool IsMinLodQualityLevelEnable() const override;
+
+#if WITH_EDITOR
+	virtual bool GetEnableLODStreaming(const class ITargetPlatform* TargetPlatform) const override
+	{
+		return false;
+	}
+	virtual int32 GetMaxNumStreamedLODs(const class ITargetPlatform* TargetPlatform) const override
+	{
+		return 0;
+	}
+	virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const override
+	{
+		return 0;
+	}
+#endif
 	//~ End USkinnedAsset interface
 
 	const FPerQualityLevelInt& GetQualityLevelMinLod() const
@@ -182,11 +242,11 @@ public:
 	}
 
 #if WITH_EDITORONLY_DATA
-	void SetPreviewSceneSkeletalMesh(USkeletalMesh* Mesh);
-	USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
+	void SetPreviewSceneSkeletalMesh(class USkeletalMesh* Mesh);
+	class USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
 
-	void SetPreviewSceneAnimation(UAnimationAsset* Animation);
-	UAnimationAsset* GetPreviewSceneAnimation() const;
+	void SetPreviewSceneAnimation(class UAnimationAsset* Animation);
+	class UAnimationAsset* GetPreviewSceneAnimation() const;
 #endif
 
 	void SetHasVertexColors(bool InbHasVertexColors);
@@ -215,6 +275,9 @@ protected:
 	/** Safely release the render data. */
 	void ReleaseResources();
 
+	/** Pre-calculate refpose-to-local transforms. */
+	void CalculateInvRefMatrices();
+
 #if WITH_EDITOR
 	/** Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface. */
 	virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
@@ -226,16 +289,12 @@ protected:
 	virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
 #endif
 
-	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY()
-	uint8 bHasVertexColors : 1 = false;
-
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowInstance DataflowInstance;
 
-	/** Reference skeleton created from the provided skeleton asset. */
-	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
-	FReferenceSkeleton RefSkeleton;
+	/** List of materials for this cloth asset. Set by the Dataflow evaluation. */
+	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "DataflowInstance.DataflowAsset == nullptr"))
+	TArray<FSkeletalMaterial> Materials;
 
 	/** Struct containing information for each LOD level, such as materials to use, and when use the LOD. Not currently editable or customizable through the Dataflow. */
 	UPROPERTY(VisibleAnywhere, EditFixedSize, Category = LevelOfDetails)
@@ -260,6 +319,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = RayTracing)
 	int32 RayTracingMinLOD;
 
+	/**
+	 * Physics asset whose shapes will be used for shadowing when components have bCastCharacterCapsuleDirectShadow or bCastCharacterCapsuleIndirectShadow enabled.
+	 * Only spheres and sphyl shapes in the physics asset can be supported.  The more shapes used, the higher the cost of the capsule shadows will be.
+	 */
+	UPROPERTY(EditAnywhere, AssetRegistrySearchable, BlueprintGetter = GetShadowPhysicsAsset, Category = Lighting)
+	TObjectPtr<class UPhysicsAsset> ShadowPhysicsAsset;
+
 	/** Default translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material */
 	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
 	UPROPERTY(EditAnywhere, Category = Rendering)
@@ -270,6 +336,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Rendering)
 	float OverlayMaterialMaxDrawDistance;
 
+	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
+	UPROPERTY()
+	uint8 bHasVertexColors : 1 = false;
+
+	/** Reference skeleton created from the provided skeleton asset. */
+	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
+	FReferenceSkeleton RefSkeleton;
 
 	/** Bounds for this asset. */
 	FBoxSphereBounds Bounds;
@@ -297,11 +370,11 @@ private:
 
 	/** Optional Skeletal Mesh that the cloth asset is attached to in the Preview Scene in the Cloth Editor */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSoftObjectPtr<USkeletalMesh> PreviewSceneSkeletalMesh;
+	TSoftObjectPtr<class USkeletalMesh> PreviewSceneSkeletalMesh;
 
 	/** Optional animation attached to PreviewSceneSkeletalMesh in the Preview Scene in the Cloth Editor */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSoftObjectPtr<UAnimationAsset> PreviewSceneAnimation;
+	TSoftObjectPtr<class UAnimationAsset> PreviewSceneAnimation;
 #endif
 
 	/** Rendering data. */
@@ -309,4 +382,10 @@ private:
 
 	/** A fence which is used to keep track of the rendering thread releasing the static mesh resources. */
 	FRenderCommandFence ReleaseResourcesFence;
+
+	/** Reference skeleton precomputed bases. */
+	TArray<FMatrix44f> RefBasesInvMatrix;
+
+	/** Mesh-space ref pose, where parent matrices are applied to ref pose matrices. */
+	TArray<FMatrix> CachedComposedRefPoseMatrices;
 };

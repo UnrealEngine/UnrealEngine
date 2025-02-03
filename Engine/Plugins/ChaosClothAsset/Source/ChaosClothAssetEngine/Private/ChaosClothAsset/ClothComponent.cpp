@@ -19,6 +19,22 @@
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
+void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<FManagedArrayCollection>>& AssetCollections)
+{
+	using namespace ::Chaos::Softs;
+	PropertyCollections.Reset(AssetCollections.Num());
+	CollectionPropertyFacades.Reset(AssetCollections.Num());
+	for (const TSharedRef<FManagedArrayCollection>& AssetCollection : AssetCollections)
+	{
+		TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+		TSharedRef<FCollectionPropertyMutableFacade> CollectionPropertyMutableFacade = MakeShared<FCollectionPropertyMutableFacade>(PropertyCollection);
+		CollectionPropertyMutableFacade->Copy(*AssetCollection);  // This only copy properties from the asset's collection (in case it also contains other groups)
+		CollectionPropertyFacades.Emplace(StaticCastSharedRef<FCollectionPropertyFacade>(CollectionPropertyMutableFacade));  // Mutable facades conveniently inherits from non mutable ones
+	}
+	ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
+	ClothOutfitInteractor->SetProperties(CollectionPropertyFacades);
+}
+
 UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bUseAttachedParentAsPoseComponent(1)  // By default use the parent component as leader pose component
@@ -82,33 +98,19 @@ bool UChaosClothComponent::IsSimulationEnabled() const
 
 void UChaosClothComponent::ResetConfigProperties()
 {
+	ClothSimulationProperties.Reset();
+
 	if (IsRegistered())
 	{
-		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(GetAsset()))
+		if (GetAsset())
 		{
-			const TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
-			PropertyCollections.Reset();
-			PropertyCollections.Reserve(ClothCollections.Num());
-			CollectionPropertyFacades.Reset();
-			CollectionPropertyFacades.Reserve(ClothCollections.Num());
-			for (const TSharedRef<FManagedArrayCollection>& ClothCollection : ClothCollections)
+			const int32 NumClothSimulationModels = GetAsset()->GetNumClothSimulationModels();
+			ClothSimulationProperties.SetNum(NumClothSimulationModels);
+
+			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
 			{
-				TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Add_GetRef(MakeShared<FManagedArrayCollection>());
-
-				::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
-				CollectionPropertyMutableFacade.Copy(*ClothCollection);
-
-				CollectionPropertyFacades.Add(MakeShared<::Chaos::Softs::FCollectionPropertyFacade>(PropertyCollection));
+				ClothSimulationProperties[ModelIndex].Initialize(GetAsset()->GetCollections(ModelIndex));
 			}
-			check(ClothOutfitInteractor);
-			ClothOutfitInteractor->SetProperties(CollectionPropertyFacades);
-		}
-		else
-		{
-			check(ClothOutfitInteractor);
-			ClothOutfitInteractor->ResetProperties();
-			PropertyCollections.Reset();
-			CollectionPropertyFacades.Reset();
 		}
 	}
 	else
@@ -120,17 +122,23 @@ void UChaosClothComponent::ResetConfigProperties()
 #if WITH_EDITOR
 void UChaosClothComponent::UpdateConfigProperties()
 {
+	using namespace ::Chaos::Softs;
 	if (IsRegistered())
 	{
-		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(GetAsset()))
+		if (GetAsset() && GetAsset()->GetNumClothSimulationModels() == ClothSimulationProperties.Num())
 		{
-			const TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
-			if (ClothCollections.Num() == PropertyCollections.Num())
+			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
 			{
-				check(CollectionPropertyFacades.Num() == ClothCollections.Num());
-				for (int32 LodIndex = 0; LodIndex < ClothCollections.Num(); ++LodIndex)
+				const TArray<TSharedRef<FManagedArrayCollection>>& AssetCollections = GetAsset()->GetCollections(ModelIndex);
+				TArray<TSharedPtr<FManagedArrayCollection>>& PropertyCollections = ClothSimulationProperties[ModelIndex].PropertyCollections;
+				if (AssetCollections.Num() == PropertyCollections.Num())
 				{
-					CollectionPropertyFacades[LodIndex]->UpdateProperties(ClothCollections[LodIndex].ToSharedPtr());
+					TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
+					check(CollectionPropertyFacades.Num() == AssetCollections.Num());
+					for (int32 LODIndex = 0; LODIndex < AssetCollections.Num(); ++LODIndex)
+					{
+						CollectionPropertyFacades[LODIndex]->UpdateProperties(AssetCollections[LODIndex].ToSharedPtr());
+					}
 				}
 			}
 		}
@@ -151,14 +159,10 @@ void UChaosClothComponent::RecreateClothSimulationProxy()
 	{
 		ClothSimulationProxy.Reset();
 
-		if (UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(GetAsset()))
+		if (GetAsset() && GetAsset()->HasValidClothSimulationModels())
 		{
-			const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = ClothAsset->GetClothSimulationModel();
-			if (ClothSimulationModel && ClothSimulationModel->GetNumLods())
-			{
-				// Create the simulation proxy (note CreateClothSimulationProxy() can be overloaded)
-				CreateClothSimulationProxyImpl();
-			}
+			// Create the simulation proxy (note CreateClothSimulationProxy() can be overloaded)
+			CreateClothSimulationProxyImpl();
 		}
 	}
 	else
@@ -233,7 +237,6 @@ void UChaosClothComponent::OnRegister()
 	UpdateComponentSpaceTransforms();
 
 	// Fill up the property collection with the original cloth asset properties
-	ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
 	ResetConfigProperties();
 
 	// Create the proxy to start the simulation
@@ -256,10 +259,8 @@ void UChaosClothComponent::OnUnregister()
 	// Release cloth simulation
 	ClothSimulationProxy.Reset();
 
-	// Release the runtime simulation collection and facade
-	ClothOutfitInteractor->ResetProperties();
-	CollectionPropertyFacades.Empty();
-	PropertyCollections.Empty();
+	// Release the runtime simulation interactors, collections, and facades
+	ClothSimulationProperties.Reset();
 
 	// Unregister the dataflow simulation interface
 	UE::Dataflow::UnregisterSimulationInterface(this);
@@ -519,11 +520,17 @@ void UChaosClothComponent::GetAdditionalRequiredBonesForLeader(int32 LeaderLODIn
 	}
 
 	// Merge the physics asset bones (the leader's physics asset can be different to this component's cloth asset)
-	if (const UPhysicsAsset* const PhysicsAsset = GetAsset() ? GetAsset()->GetPhysicsAsset() : nullptr)
+	if (GetAsset())
 	{
-		if (const USkinnedAsset* const LeaderSkinnedAsset = ensure(LeaderPoseComponent.IsValid()) ? LeaderPoseComponent->GetSkinnedAsset() : nullptr)  // Needs the leader SkinnedAsset for the correct RefSkeleton
+		for (int32 ModelIndex = 0; ModelIndex < GetAsset()->GetNumClothSimulationModels(); ++ModelIndex)
 		{
-			USkinnedMeshComponent::GetPhysicsRequiredBones(LeaderSkinnedAsset, PhysicsAsset, RequiredBones);
+			if (const UPhysicsAsset* const PhysicsAsset = GetAsset()->GetPhysicsAssetForModel(ModelIndex))
+			{
+				if (const USkinnedAsset* const LeaderSkinnedAsset = ensure(LeaderPoseComponent.IsValid()) ? LeaderPoseComponent->GetSkinnedAsset() : nullptr)  // Needs the leader SkinnedAsset for the correct RefSkeleton
+				{
+					USkinnedMeshComponent::GetPhysicsRequiredBones(LeaderSkinnedAsset, PhysicsAsset, RequiredBones);
+				}
+			}
 		}
 	}
 
@@ -599,15 +606,20 @@ void UChaosClothComponent::SetSimulateInEditor(const bool bNewSimulateState)
 
 void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 {
+	using namespace ::Chaos::Softs;
 	if (ClothSimulationProxy.IsValid())
 	{
 		CSV_SCOPED_TIMING_STAT(Animation, Cloth);
 		const bool bIsSimulating = ClothSimulationProxy->Tick_GameThread(DeltaTime);
 		const int32 CurrentLOD = GetPredictedLODLevel();
 
-		if (bIsSimulating && CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
+		for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
 		{
-			CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
+			TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
+			if (bIsSimulating && CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
+			{
+				CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
+			}
 		}
 	}
 }
@@ -664,10 +676,20 @@ void UChaosClothComponent::UpdateVisibility()
 	}
 }
 
-UChaosClothAssetInteractor* UChaosClothComponent::GetClothOutfitInteractor()
+UChaosClothAssetInteractor* UChaosClothComponent::GetClothOutfitInteractor(int32 ModelIndex, const FName ClothSimulationModelName)
 {
 	check(IsInGameThread());
-	return ClothOutfitInteractor;
+	if (ClothSimulationModelName != NAME_None && GetAsset() && GetAsset()->GetNumClothSimulationModels() == ClothSimulationProperties.Num())
+	{
+		for (int32 Index = 0; Index < ClothSimulationProperties.Num(); ++Index)
+		{
+			if (GetAsset()->GetClothSimulationModelName(Index) == ClothSimulationModelName)
+			{
+				return ClothSimulationProperties[Index].ClothOutfitInteractor;
+			}
+		}
+	}
+	return ClothSimulationProperties.IsValidIndex(ModelIndex) ? ClothSimulationProperties[ModelIndex].ClothOutfitInteractor : nullptr;
 }
 
 void UChaosClothComponent::BuildSimulationProxy()
@@ -691,15 +713,25 @@ void UChaosClothComponent::PreProcessSimulation(const float DeltaTime)
 
 void UChaosClothComponent::WriteToSimulation(const float DeltaTime, const bool bAsyncTask)
 {
+	using namespace ::Chaos::Softs;
 	if (ClothSimulationProxy.IsValid())
 	{
 		const bool bIsSimulating = ClothSimulationProxy->PreSimulate_GameThread(DeltaTime);
 
-		// Clear property dirty flags
-		const int32 CurrentLOD = GetPredictedLODLevel();
-		if (bIsSimulating && CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
+		if (bIsSimulating)
 		{
-			CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
+			// Clear property dirty flags
+			const int32 CurrentLOD = GetPredictedLODLevel();
+
+			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
+			{
+				TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
+
+				if (CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
+				{
+					CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
+				}
+			}
 		}
 	}
 }

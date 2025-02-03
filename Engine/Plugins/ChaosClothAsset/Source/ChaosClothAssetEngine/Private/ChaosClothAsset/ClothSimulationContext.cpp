@@ -38,8 +38,8 @@ namespace UE::Chaos::ClothAsset
 		SolverGeometryScale = ClothComponent.GetClothGeometryScale();;
 
 		// Update bone transforms
-		const UChaosClothAsset* const ClothAsset = Cast<const UChaosClothAsset>(ClothComponent.GetAsset());
-		const FReferenceSkeleton* const ReferenceSkeleton = ClothAsset ? &ClothAsset->GetRefSkeleton() : nullptr;
+		const UChaosClothAssetBase* const Asset = ClothComponent.GetAsset();
+		const FReferenceSkeleton* const ReferenceSkeleton = Asset ? &Asset->GetRefSkeleton() : nullptr;
 		int32 NumBones = ReferenceSkeleton ? ReferenceSkeleton->GetNum() : 0;
 
 		if (USkinnedMeshComponent* const LeaderComponent = ClothComponent.LeaderPoseComponent.Get())
@@ -102,14 +102,15 @@ namespace UE::Chaos::ClothAsset
 		bool bSetRefToLocalMatricesToIdentity = true;
 		if (!bIsInitialization)
 		{
-			if (const FSkeletalMeshRenderData* const RenderData = ClothAsset ? ClothAsset->GetResourceForRendering() : nullptr)
+			if (const FSkeletalMeshRenderData* const RenderData = Asset ? Asset->GetResourceForRendering() : nullptr)
 			{
 				if (RenderData->LODRenderData.IsValidIndex(LodIndex))
 				{
 					const TArray<uint16>* RequiredExtraBones = nullptr;
-					if (TSharedPtr<const FChaosClothSimulationModel > ClothModel = ClothAsset ? ClothAsset->GetClothSimulationModel() : TSharedPtr<const FChaosClothSimulationModel >(nullptr))
+					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
 					{
-						if (ClothModel->IsValidLodIndex(LodIndex))
+						const TSharedPtr<const FChaosClothSimulationModel>& ClothModel = Asset->GetClothSimulationModel(ModelIndex);
+						if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))
 						{
 							RequiredExtraBones = &ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices;
 						}

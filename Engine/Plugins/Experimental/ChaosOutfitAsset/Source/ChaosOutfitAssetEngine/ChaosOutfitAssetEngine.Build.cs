@@ -21,9 +21,18 @@ public class ChaosOutfitAssetEngine : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"Chaos",
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
-				"Engine"
+				"ClothingSystemRuntimeCommon",
+				"Engine",
+			}
+		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"DerivedDataCache",
 			}
 		);
 	}

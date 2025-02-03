@@ -154,7 +154,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TUniquePtr<FCollisionSourcesProxy> CollisionSourcesProxy;
 
 		// The cloth simulation model used to create this simulation, ownership might get transferred to this proxy if it changes during the simulation
-		TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel;
+		TArray<TSharedPtr<const FChaosClothSimulationModel>> ClothSimulationModels;
 
 		// Simulation objects
 		TUniquePtr<::Chaos::FClothingSimulationSolver> Solver;

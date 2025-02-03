@@ -568,5 +568,8 @@ FORTNITE_MAIN_VERSION(ResetLevelInstanceHLODRelevancy, 184)
 // Updated default scene capture post-processing settings to reflect the underlying implementation overrides
 FORTNITE_MAIN_VERSION(SceneCaptureDefaultSettings, 185)
 
+// Add Cloth Asset Base class serialization
+FORTNITE_MAIN_VERSION(AddClothAssetBase, 186)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

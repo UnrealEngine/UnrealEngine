@@ -156,8 +156,14 @@ namespace UE::Chaos::ClothAsset
 
 		check(IsInGameThread());
 
+		// Reset all simulation arrays
+		Configs.Reset();
+		Meshes.Reset();
+		Colliders.Reset();
+		Cloths.Reset();
+
 		// Create solver config simulation thread object first. Need to know which solver type we're creating.
-		const int32 SolverConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections(0)));  // TODO: Use a separate solver config for outfits
+		const int32 SolverConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetSolverPropertyCollections()));
 
 		// Use new SoftsEvolution, not PBDEvolution.
 		constexpr bool bUseLegacySolver = false;
@@ -179,38 +185,39 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Solver->SetLocalSpaceRotation((FQuat)ClothSimulationContext->ComponentTransform.GetRotation());
 
 		// Create mesh simulation thread object
-		UChaosClothAsset* const ClothAsset = Cast<UChaosClothAsset>(ClothComponent.GetAsset());
-		if (!ClothAsset)
+		const UChaosClothAssetBase* const Asset = ClothComponent.GetAsset();
+		if (!Asset)
 		{
 			return;
 		}
-		ClothSimulationModel = ClothAsset->GetClothSimulationModel();
-		check(ClothSimulationModel.IsValid());
+		const FReferenceSkeleton* const ReferenceSkeleton = &Asset->GetRefSkeleton();
+		
+		for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
+		{
+			const TSharedPtr<const FChaosClothSimulationModel>& ClothSimulationModel = Asset->GetClothSimulationModel(ModelIndex);
 
-		FString DebugName;
+			FString DebugName;
 #if !UE_BUILD_SHIPPING
-		DebugName = ClothComponent.GetOwner() ?
-			FString::Format(TEXT("{0}|{1}"), { ClothComponent.GetOwner()->GetActorNameOrLabel(), ClothComponent.GetName() }) :
-			ClothComponent.GetName();
+			DebugName = ClothComponent.GetOwner() ?
+				FString::Format(TEXT("{0}|{1}"), { ClothComponent.GetOwner()->GetActorNameOrLabel(), ClothComponent.GetName() }) :
+				ClothComponent.GetName();
 #endif
-		const int32 MeshIndex = Meshes.Emplace(MakeUnique<FClothSimulationMesh>(*ClothSimulationModel, *ClothSimulationContext, ClothAsset->GetClothCollections(), DebugName));
+			const int32 MeshIndex = Meshes.Emplace(MakeUnique<FClothSimulationMesh>(*ClothSimulationModel, *ClothSimulationContext, Asset->GetCollections(ModelIndex), DebugName));
 
-		// Create collider simulation thread object
-		const FReferenceSkeleton* const ReferenceSkeleton = &ClothAsset->GetRefSkeleton();
-		const int32 ColliderIndex = Colliders.Emplace(MakeUnique<FClothingSimulationCollider>(ClothComponent.GetPhysicsAsset(), ReferenceSkeleton));
-		Colliders[ColliderIndex]->SetCollisionData(&CollisionSourcesProxy->GetCollisionData());
+			// Create collider simulation thread object
+			const int32 ColliderIndex = Colliders.Emplace(MakeUnique<FClothingSimulationCollider>(Asset->GetPhysicsAssetForModel(ModelIndex), ReferenceSkeleton));
+			Colliders[ColliderIndex]->SetCollisionData(&CollisionSourcesProxy->GetCollisionData());
 
-		// Create cloth config simulation thread object
-		const int32 ClothConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections(0)));
+			// Create cloth config simulation thread object
+			const int32 ClothConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponent.GetPropertyCollections(ModelIndex)));
 
-		// Create cloth simulation thread object
-		constexpr uint32 GroupId = 0;
-
-		const int32 ClothIndex = Cloths.Emplace(MakeUnique<FClothingSimulationCloth>(
-			Configs[ClothConfigIndex].Get(),
-			Meshes[MeshIndex].Get(),
-			ColliderIndex != INDEX_NONE ? TArray<FClothingSimulationCollider*>({ Colliders[ColliderIndex].Get() }) : TArray<FClothingSimulationCollider*>(),
-			GroupId));
+			// Create cloth simulation thread object
+			const int32 ClothIndex = Cloths.Emplace(MakeUnique<FClothingSimulationCloth>(
+				Configs[ClothConfigIndex].Get(),
+				Meshes[MeshIndex].Get(),
+				ColliderIndex != INDEX_NONE ? TArray<FClothingSimulationCollider*>({ Colliders[ColliderIndex].Get() }) : TArray<FClothingSimulationCollider*>(),
+				ModelIndex));
+		}
 	}
 
 	void FClothSimulationProxy::ExecuteInitialization()
@@ -332,11 +339,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Check that the render mesh current LOD isn't just fully skinned
 		const int32 LodIndex = ClothSimulationContext->LodIndex;
-		const UChaosClothAsset* const ClothAsset = Cast<const UChaosClothAsset>(ClothComponent.GetAsset());
-		if (!ClothAsset ||
-			!ClothAsset->GetResourceForRendering() ||
-			!ClothAsset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) ||
-			!ClothAsset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
+		const UChaosClothAssetBase* const Asset = ClothComponent.GetAsset();
+		if (!Asset ||
+			!Asset->GetResourceForRendering() ||
+			!Asset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) ||
+			!Asset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
 		{
 			return false;
 		}
@@ -799,11 +806,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FClothSimulationProxy::InitializeConfigs()
 	{
 		// Replace physics thread's configs with the game thread's configs
-		for (const TUniquePtr<::Chaos::FClothingSimulationConfig>& Config : Configs)
+		for (int32 ConfigIndex = 0; ConfigIndex < Configs.Num(); ++ConfigIndex)
 		{
-			Config->Initialize(ClothComponent.GetPropertyCollections(0));  // TODO: Outfit and multi-cloths/solver config update
+			const int32 ModelIndex = ConfigIndex - 1;
+			Configs[ConfigIndex]->Initialize(ModelIndex < 0 ?
+				ClothComponent.GetSolverPropertyCollections() :  // Config 0 is the solver config
+				ClothComponent.GetPropertyCollections(ModelIndex));
 		}
-		// TODO: separate solver config lod from cloth component
 		Solver->SetSolverLOD(ClothSimulationContext->LodIndex);
 	}
 

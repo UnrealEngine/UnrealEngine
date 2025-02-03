@@ -4,6 +4,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
 #endif
+#include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,6 +13,8 @@
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
 #endif
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetBase)
 namespace UE::Chaos::ClothAsset::Private
@@ -156,6 +159,19 @@ bool UChaosClothAssetBase::IsReadyForFinishDestroy()
 	return ReleaseResourcesFence.IsFenceComplete();
 }
 
+void UChaosClothAssetBase::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddClothAssetBase)
+	{
+		return;
+	}
+	Ar << GetRefSkeleton();
+}
+
 FSkeletalMeshLODInfo* UChaosClothAssetBase::GetLODInfo(int32 Index)
 {
 	return LODInfo.IsValidIndex(Index) ? &LODInfo[Index] : nullptr;
@@ -201,6 +217,18 @@ float UChaosClothAssetBase::GetOverlayMaterialMaxDrawDistance() const
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return OverlayMaterialMaxDrawDistance;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const FMeshUVChannelInfo* UChaosClothAssetBase::GetUVChannelData(int32 MaterialIndex) const
+{
+	if (GetMaterials().IsValidIndex(MaterialIndex))
+	{
+		// TODO: enable ensure when UVChannelData is setup
+		//ensure(GetMaterials()[MaterialIndex].UVChannelData.bInitialized);
+		return &GetMaterials()[MaterialIndex].UVChannelData;
+	}
+
+	return nullptr;
 }
 
 int32 UChaosClothAssetBase::GetMinLodIdx(bool bForceLowestLODIdx) const
@@ -290,6 +318,58 @@ void UChaosClothAssetBase::ReleaseResources()
 
 		// Insert a fence to signal when these commands completed
 		ReleaseResourcesFence.BeginFence();
+	}
+}
+
+void UChaosClothAssetBase::CalculateInvRefMatrices()
+{
+	auto GetRefPoseMatrix = [this](int32 BoneIndex)->FMatrix
+		{
+			check(BoneIndex >= 0 && BoneIndex < GetRefSkeleton().GetRawBoneNum());
+			FTransform BoneTransform = GetRefSkeleton().GetRawRefBonePose()[BoneIndex];
+			BoneTransform.NormalizeRotation();  // Make sure quaternion is normalized!
+			return BoneTransform.ToMatrixWithScale();
+		};
+
+	const int32 NumRealBones = GetRefSkeleton().GetRawBoneNum();
+
+	RefBasesInvMatrix.Empty(NumRealBones);
+	RefBasesInvMatrix.AddUninitialized(NumRealBones);
+
+	// Reset cached mesh-space ref pose
+	TArray<FMatrix> ComposedRefPoseMatrices;
+	ComposedRefPoseMatrices.SetNumUninitialized(NumRealBones);
+
+	// Precompute the Mesh.RefBasesInverse
+	for (int32 BoneIndex = 0; BoneIndex < NumRealBones; ++BoneIndex)
+	{
+		// Render the default pose
+		ComposedRefPoseMatrices[BoneIndex] = GetRefPoseMatrix(BoneIndex);
+
+		// Construct mesh-space skeletal hierarchy
+		if (BoneIndex > 0)
+		{
+			int32 Parent = GetRefSkeleton().GetRawParentIndex(BoneIndex);
+			ComposedRefPoseMatrices[BoneIndex] = ComposedRefPoseMatrices[BoneIndex] * ComposedRefPoseMatrices[Parent];
+		}
+
+		FVector XAxis, YAxis, ZAxis;
+		ComposedRefPoseMatrices[BoneIndex].GetScaledAxes(XAxis, YAxis, ZAxis);
+		if (XAxis.IsNearlyZero(UE_SMALL_NUMBER) &&
+			YAxis.IsNearlyZero(UE_SMALL_NUMBER) &&
+			ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
+		{
+			// This is not allowed, warn them
+			UE_LOG(
+				LogChaosClothAsset,
+				Warning,
+				TEXT("Reference Pose for asset %s for joint (%s) includes NIL matrix. Zero scale isn't allowed on ref pose."),
+				*GetPathName(),
+				*GetRefSkeleton().GetBoneName(BoneIndex).ToString());
+		}
+
+		// Precompute inverse so we can use from-refpose-skin vertices
+		RefBasesInvMatrix[BoneIndex] = FMatrix44f(ComposedRefPoseMatrices[BoneIndex].Inverse());
 	}
 }
 

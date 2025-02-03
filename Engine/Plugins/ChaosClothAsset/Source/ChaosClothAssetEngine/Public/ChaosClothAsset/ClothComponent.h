@@ -31,6 +31,24 @@ namespace UE::Chaos::ClothAsset
 }
 
 /**
+ * Private structure that contains all simulation properties runtime elements.
+ * These get created per cloth asset/outfit piece when the component is registered.
+ */
+USTRUCT()
+struct FChaosClothSimulationProperties final
+{
+	GENERATED_BODY()
+private:
+	friend UChaosClothComponent;
+	UPROPERTY(Transient)
+	TObjectPtr<UChaosClothAssetInteractor> ClothOutfitInteractor;
+	TArray<TSharedPtr<FManagedArrayCollection>> PropertyCollections;
+	TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
+
+	void Initialize(const TArray<TSharedRef<FManagedArrayCollection>>& AssetPropertyCollections);
+};
+
+/**
  * Cloth simulation component.
  */
 UCLASS(
@@ -110,10 +128,16 @@ public:
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "ClothComponent", Meta = (DisplayName = "Hard Reset Simulation", Keywords = "Chaos Cloth Recreate Simulation Proxy"))
 	void RecreateClothSimulationProxy();
 
-	/** Get the current interactor for the cloth outfit associated with this cloth component. 
-	 * Interact with solver-level properties as well as all cloth assets within the cloth outfit (once multi-asset outfits exist).*/
+	/**
+	 * Find the current interactor for the cloth outfit associated with this cloth component.
+	 * The default parameter values will always find the interactor when the cloth component is using a cloth asset.
+	 * When using an outfit asset, an interactor from each cloth simulation models can be chosen by specifying either the model index or the model name.
+	 * The solver properties interactor can also be obtained on model index 0 as it is shared across all models, but only set on the first one.
+	 * @param ModelIndex The index of the outfit simulation model to retrieve the interactor for. Can be ignored or used as a fallback when seraching by name. Must be 0 for the solver interactor.
+	 * @param ClothSimulationModelName The name of the outfit model to retrieve the interactor for. Leave it empty to use the ModelIndex instead of when retieving the solver interactor.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent")
-	UChaosClothAssetInteractor* GetClothOutfitInteractor();
+	UChaosClothAssetInteractor* GetClothOutfitInteractor(int32 ModelIndex = 0, const FName ClothSimulationModelName = NAME_None);
 
 	/**
 	 * Add a collision source for the cloth on this component.
@@ -160,14 +184,19 @@ public:
 	 * This might be different from the cloth asset's since the component's properties can be modified in code or in blueprints.
 	 * This could also be different from the cloth simulation object until the cloth simulation thread synchronise the properties.
 	 */
-	const TArray<TSharedPtr<FManagedArrayCollection>>& GetPropertyCollections(int32 /*ModelIndex*/) const
+	const TArray<TSharedPtr<FManagedArrayCollection>>& GetPropertyCollections(int32 ModelIndex) const
 	{
-		return PropertyCollections;
+		return ClothSimulationProperties[ModelIndex].PropertyCollections;
+	}
+	/** Return the solver property collections. */
+	const TArray<TSharedPtr<FManagedArrayCollection>>& GetSolverPropertyCollections() const
+	{
+		return ClothSimulationProperties[0].PropertyCollections;
 	}
 	UE_DEPRECATED(5.6, "Use GetPropertyCollections(int32 ModelIndex) instead.")
 	const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections() const
 	{
-		return reinterpret_cast<const TArray<TSharedPtr<const FManagedArrayCollection>>&>(PropertyCollections);
+		return reinterpret_cast<const TArray<TSharedPtr<const FManagedArrayCollection>>&>(ClothSimulationProperties[0].PropertyCollections);
 	}
 
 	const UE::Chaos::ClothAsset::FClothSimulationProxy* GetClothSimulationProxy() const { return ClothSimulationProxy.Get(); }
@@ -308,11 +337,12 @@ private:
 	TObjectPtr<UChaosClothAssetBase> Asset;
 #endif
 
+	/**
+	 * Simulation properties per cloth model. 
+	 * Transient because it doesn't need to be serialized but contains pointers to UObject that needs not be garbage collected.
+	 */
 	UPROPERTY(Transient)
-	TObjectPtr<UChaosClothAssetInteractor> ClothOutfitInteractor;
-
-	TArray<TSharedPtr<FManagedArrayCollection>> PropertyCollections;
-	TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
+	TArray<FChaosClothSimulationProperties> ClothSimulationProperties;
 
 	TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> ClothSimulationProxy;
 

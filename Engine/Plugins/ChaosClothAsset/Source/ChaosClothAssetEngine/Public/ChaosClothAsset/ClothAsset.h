@@ -13,11 +13,14 @@ namespace Dataflow = UE::Dataflow;
 #else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 #endif
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+class UAnimationAsset;
+class USkeletalMesh;
+#endif
 
 class FSkeletalMeshModel;
 struct FSkeletalMeshLODInfo;
 struct FChaosClothAssetLodTransitionDataCache;
-class UAnimationAsset;
 
 UENUM()
 enum class EClothAssetAsyncProperties : uint64
@@ -54,19 +57,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
-	UFUNCTION(BlueprintGetter)
-	virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override			{ return ShadowPhysicsAsset; }
-	virtual FMatrix GetComposedRefPoseMatrix(FName InBoneName) const override;
-	virtual FMatrix GetComposedRefPoseMatrix(int32 InBoneIndex) const override	{ return CachedComposedRefPoseMatrices[InBoneIndex]; }
-	virtual const FMeshUVChannelInfo* GetUVChannelData(int32 MaterialIndex) const override;
-	virtual bool GetSupportRayTracing() const override							{ return bSupportRayTracing; }
-	virtual int32 GetRayTracingMinLOD() const override							{ return RayTracingMinLOD; }
-	virtual TArray<FMatrix44f>& GetRefBasesInvMatrix() override					{ return RefBasesInvMatrix; }
-	virtual const TArray<FMatrix44f>& GetRefBasesInvMatrix() const override		{ return RefBasesInvMatrix; }
 	virtual UPhysicsAsset* GetPhysicsAsset() const								{ return PhysicsAsset; }
-	virtual TArray<FSkeletalMaterial>& GetMaterials() override					{ return Materials; }
-	virtual const TArray<FSkeletalMaterial>& GetMaterials() const override		{ return Materials; }
-	virtual bool IsMaterialUsed(int32 MaterialIndex) const override				{ return true; }
 	virtual USkeleton* GetSkeleton() override									{ return Skeleton; }  // Note: The USkeleton isn't a reliable source of reference skeleton
 	virtual const USkeleton* GetSkeleton() const override						{ return Skeleton; }
 	virtual void SetSkeleton(USkeleton* InSkeleton) override					{ Skeleton = InSkeleton; }
@@ -76,9 +67,6 @@ public:
 	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsInitialBuildDone() const override;
-	virtual bool GetEnableLODStreaming(const class ITargetPlatform* TargetPlatform) const override	{ return false; }
-	virtual int32 GetMaxNumStreamedLODs(const class ITargetPlatform* TargetPlatform) const override	{ return 0; }
-	virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const override { return 0; }
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual FSkeletalMeshModel* GetImportedModel() const override
@@ -210,9 +198,6 @@ private:
 	virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
 
-	/** Pre-calculate refpose-to-local transforms. */
-	void CalculateInvRefMatrices();
-
 	/** Re-calculate the bounds for this asset. */
 	void CalculateBounds();
 
@@ -224,20 +209,16 @@ private:
 	/** Build the clothing simulation meshes from the Cloth Collection. */
 	void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
-	/** List of materials for this cloth asset. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "DataflowAsset == nullptr"))
-	TArray<FSkeletalMaterial> Materials;
-
 	/**
 	 * Skeleton asset used at creation time.
 	 * This is of limited use since this USkeleton's reference skeleton might not necessarily match the one created for this asset.
 	 * Set by the Dataflow evaluation.
 	 */
-	UPROPERTY(EditAnywhere, Setter = SetSkeleton, Category = Skeleton, Meta = (EditCondition = "DataflowAsset == nullptr"))
+	UPROPERTY(EditAnywhere, Setter = SetSkeleton, Category = Skeleton, Meta = (EditCondition = "DataflowInstance.DataflowAsset == nullptr"))
 	TObjectPtr<USkeleton> Skeleton;
 
 	/** Physics asset used for collision. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "DataflowAsset == nullptr"))
+	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "DataflowInstance.DataflowAsset == nullptr"))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overriden in Dataflow by the ProxyDefomer node. */
@@ -255,26 +236,13 @@ private:
 	UPROPERTY()
 	float SkinningKernelRadius_DEPRECATED = 30.f;
 
-	/**
-	 * Physics asset whose shapes will be used for shadowing when components have bCastCharacterCapsuleDirectShadow or bCastCharacterCapsuleIndirectShadow enabled.
-	 * Only spheres and sphyl shapes in the physics asset can be supported.  The more shapes used, the higher the cost of the capsule shadows will be.
-	 */
-	UPROPERTY(EditAnywhere, AssetRegistrySearchable, BlueprintGetter = GetShadowPhysicsAsset, Category = Lighting)
-	TObjectPtr<class UPhysicsAsset> ShadowPhysicsAsset;
-
 	/** A unique identifier as used by the section rendering code. */
 	UPROPERTY()
 	FGuid AssetGuid;
 
-	/** Mesh-space ref pose, where parent matrices are applied to ref pose matrices. */
-	TArray<FMatrix> CachedComposedRefPoseMatrices;
-
 	/** Cloth Collection containing this asset data. One per LOD. */
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
 	TArray<TSharedRef<FManagedArrayCollection>> ClothCollections;
-
-	/** Reference skeleton precomputed bases. */
-	TArray<FMatrix44f> RefBasesInvMatrix;
 
 #if WITH_EDITORONLY_DATA
 	/** Source mesh geometry information (not used at runtime). */

@@ -2,21 +2,68 @@
 
 #pragma once
 
-#include "ChaosClothAsset/ClothAsset.h"
+#include "ChaosClothAsset/ClothAssetBase.h"
+#include "ChaosClothAsset/Outfit.h"
 #include "OutfitAsset.generated.h"
 
-class USkeletalMesh;
-class UDataflow;
+struct FChaosOutfitPiece;
+struct FSkeletalMaterial;
 
 /**
  * Outfit asset for character clothing and simulation.
  */
 UCLASS(Experimental, HideCategories = Object, BlueprintType)
-class CHAOSOUTFITASSETENGINE_API UChaosOutfitAsset final : public UChaosClothAsset
+class CHAOSOUTFITASSETENGINE_API UChaosOutfitAsset final : public UChaosClothAssetBase
 {
 	GENERATED_BODY()
 public:
 	UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer);
 	UChaosOutfitAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
 	virtual ~UChaosOutfitAsset() override;
+
+	void Build(const TObjectPtr<const UChaosOutfit> Outfit = nullptr);  // TODO: Remove default value once the terminal node code is in
+
+private:
+	//~ Begin UChaosClothAssetBase interface
+	virtual bool HasValidClothSimulationModels() const override;
+	virtual int32 GetNumClothSimulationModels() const override
+	{
+		return Pieces.Num();
+	}
+	virtual FName GetClothSimulationModelName(int32 ModelIndex) const override;
+	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const override;
+	virtual const TArray<TSharedRef<FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
+	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
+	//~ End UChaosClothAssetBase interface
+
+	//~ Begin USkinnedAsset interface
+	virtual UPhysicsAsset* GetPhysicsAsset() const override
+	{
+		return nullptr;  // There isn't a single Physics Asset anymore, this could return the first one but that wouldn't be accurate
+	}
+	virtual USkeleton* GetSkeleton() override
+	{
+		return nullptr;  // Note: The USkeleton isn't a reliable source of reference skeleton
+	}
+	virtual const USkeleton* GetSkeleton() const override
+	{
+		return nullptr;
+	}
+	virtual void SetSkeleton(USkeleton* InSkeleton) override {}
+#if WITH_EDITOR
+	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
+	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
+	virtual bool IsInitialBuildDone() const override;
+#endif
+#if WITH_EDITORONLY_DATA
+	virtual class FSkeletalMeshModel* GetImportedModel() const override
+	{
+		return nullptr;
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	//~ End USkinnedAsset interface
+
+	UPROPERTY()
+	TArray<FChaosOutfitPiece> Pieces;
 };
