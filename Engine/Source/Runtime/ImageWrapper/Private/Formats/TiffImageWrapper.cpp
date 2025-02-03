@@ -458,7 +458,8 @@ namespace UE::ImageWrapper::Private
 		}
 
 		// We just want mip 0
-		const bool bUncompressResult = Uncompress_Internal(InFormat, InBitDepth);
+		TMap<FString, FString> OutTagMetaData;
+		const bool bUncompressResult = Uncompress_Internal(InFormat, InBitDepth, OutTagMetaData);
 		if (bUncompressResult && SubImageBuffer.Num())
 		{
 			// Append the current sub-image to the base byte buffer that reads all the 
@@ -488,7 +489,13 @@ namespace UE::ImageWrapper::Private
 
 		do
 		{
-			const bool bUncompressResult = Uncompress_Internal(InFormat, InBitDepth);
+			TMap<FString, FString> OutTagMetaData;
+			const bool bUncompressResult = Uncompress_Internal(InFormat, InBitDepth, OutTagMetaData);
+			if (OutDecompressedImage.ApplicationName.IsEmpty())
+			{
+				OutDecompressedImage.ApplicationName = OutTagMetaData.FindRef(TEXT("Software"),TEXT(""));
+			}
+
 			if (bUncompressResult && SubImageBuffer.Num())
 			{
 				static bool bExactMatch = false;
@@ -510,11 +517,33 @@ namespace UE::ImageWrapper::Private
 		CurrSubImageHeight = 0;
 	}
 
-	bool FTiffImageWrapper::Uncompress_Internal(const ERGBFormat InFormat, int32 InBitDepth)
+	bool FTiffImageWrapper::Uncompress_Internal(const ERGBFormat InFormat, int32 InBitDepth, TMap<FString, FString>& OutTagMetaData)
 	{
 		// SubImageBuffer gets emptied in the respective calls to UnpackIntoRawBuffer
 		TIFFGetField(Tiff, TIFFTAG_IMAGEWIDTH, &CurrSubImageWidth);
 		TIFFGetField(Tiff, TIFFTAG_IMAGELENGTH, &CurrSubImageHeight);
+
+		const int32 TagCount = TIFFGetTagListCount(Tiff);
+		OutTagMetaData.Reserve(TagCount);
+		for (int32 TagCountIndex = 0; TagCountIndex < TagCount; ++TagCountIndex)
+		{
+			uint32 TagListEntry = TIFFGetTagListEntry(Tiff, TagCountIndex);
+			const TIFFField* TiffField = TIFFFieldWithTag(Tiff, TagListEntry);
+			if (!TiffField)
+			{
+				continue;
+			}
+
+			if (TIFFFieldDataType(TiffField) == TIFF_ASCII)
+			{
+				void* TagValueRawData = nullptr;
+				if (TIFFGetField(Tiff, TagListEntry, &TagValueRawData) != 1)
+				{
+					continue;
+				}
+				OutTagMetaData.Emplace(TIFFFieldName(TiffField), (const char*)TagValueRawData);
+			}
+		}
 
 		if (InFormat == Format && InBitDepth == BitDepth)
 		{

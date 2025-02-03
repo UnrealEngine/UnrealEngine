@@ -37,6 +37,7 @@
 #include "Misc/CoreStats.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/EditorBulkData.h"
 #include "Texture/InterchangeBlockedTexturePayloadInterface.h"
@@ -1867,6 +1868,50 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 		// at this point the texture is mostly set up
 		// NormalMapIdentification is not run yet
 	}
+
+	void ExtractCreatorApplicationMetadata(const FTexturePayloadVariant& TexturePayloadVarient, FTextureCreatorApplicationMetadata& OutTextureCreatorApplicationMetadata)
+	{
+		if (TexturePayloadVarient.IsType<FEmptyVariantState>())
+		{
+			return;
+		}
+
+		if (TexturePayloadVarient.IsType<TOptional<FImportImage>>())
+		{
+			if (const TOptional<FImportImage>* Payload = TexturePayloadVarient.TryGet<TOptional<FImportImage>>(); Payload->IsSet())
+			{
+				const FImportImage& ImagePayload = Payload->GetValue();
+				if (ImagePayload.TextureCreatorApplicationMetadata.IsSet())
+				{
+					OutTextureCreatorApplicationMetadata = ImagePayload.TextureCreatorApplicationMetadata.GetValue();
+				}
+			}
+		}
+
+		if (TexturePayloadVarient.IsType<TOptional<FImportBlockedImage>>())
+		{
+			if (const TOptional<FImportBlockedImage>* Payload = TexturePayloadVarient.TryGet<TOptional<FImportBlockedImage>>(); Payload->IsSet())
+			{
+				const FImportBlockedImage& ImagePayload = Payload->GetValue();
+				if (ImagePayload.TextureCreatorApplicationMetadata.IsSet())
+				{
+					OutTextureCreatorApplicationMetadata = ImagePayload.TextureCreatorApplicationMetadata.GetValue();
+				}
+			}
+		}
+
+		if (TexturePayloadVarient.IsType<TOptional<FImportSlicedImage>>())
+		{
+			if (const TOptional<FImportSlicedImage>* Payload = TexturePayloadVarient.TryGet<TOptional<FImportSlicedImage>>(); Payload->IsSet())
+			{
+				const FImportSlicedImage& ImagePayload = Payload->GetValue();
+				if (ImagePayload.TextureCreatorApplicationMetadata.IsSet())
+				{
+					OutTextureCreatorApplicationMetadata = ImagePayload.TextureCreatorApplicationMetadata.GetValue();
+				}
+			}
+		}
+	}
  }
 
 UClass* UInterchangeTextureFactory::GetFactoryClass() const
@@ -2053,6 +2098,27 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::ImportAs
 	{
 		ImportTextureErrorLog(LOCTEXT("TextureFactory_Async_CannotRetrievePayload", "UInterchangeTextureFactory: Invalid translator couldn't retrieve a payload."));
 		return ImportAssetResult;
+	}
+
+	UE::Interchange::FTextureCreatorApplicationMetadata OutTextureCreatorApplicationMetadata;
+	ExtractCreatorApplicationMetadata(TexturePayload, OutTextureCreatorApplicationMetadata);
+	if (UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(const_cast<UInterchangeBaseNodeContainer*>(Arguments.NodeContainer)))
+	{
+		using namespace UE::Interchange;
+		if (!OutTextureCreatorApplicationMetadata.ApplicationVendor.IsEmpty())
+		{
+			SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey(), OutTextureCreatorApplicationMetadata.ApplicationVendor);
+		}
+
+		if (!OutTextureCreatorApplicationMetadata.ApplicationName.IsEmpty())
+		{
+			SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey(), OutTextureCreatorApplicationMetadata.ApplicationName);
+		}
+
+		if (!OutTextureCreatorApplicationMetadata.ApplicationVersion.IsEmpty())
+		{
+			SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey(), OutTextureCreatorApplicationMetadata.ApplicationVersion);
+		}
 	}
 
 	UTexture* Texture = nullptr;

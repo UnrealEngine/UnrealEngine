@@ -10,4 +10,9 @@
 struct FDecompressedImageOutput
 {
 	FMipMapImage MipMapImage;
+
+	/** Meta data */
+	FString ApplicationVendor;
+	FString ApplicationName;
+	FString ApplicationVersion;
 };

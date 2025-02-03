@@ -224,6 +224,20 @@ TOptional<UE::Interchange::FImportImage> UInterchangeImageWrapperTranslator::Get
 					PayloadData.NumMips = DecompressedImage.MipMapImage.GetMipCount();
 					PayloadData.MipGenSettings = PayloadData.NumMips > 1 ? TextureMipGenSettings::TMGS_LeaveExistingMips : TextureMipGenSettings::TMGS_FromTextureGroup;
 				}
+
+				// Meta Data
+				const bool bHasVendorString = !DecompressedImage.ApplicationVendor.IsEmpty();
+				const bool bHasNameString = !DecompressedImage.ApplicationName.IsEmpty();
+				const bool bHasVersionString = !DecompressedImage.ApplicationVersion.IsEmpty();
+
+				if (bHasVendorString || bHasNameString || bHasVersionString)
+				{
+					UE::Interchange::FTextureCreatorApplicationMetadata Metadata;
+					Metadata.ApplicationVendor = DecompressedImage.ApplicationVendor;
+					Metadata.ApplicationName = DecompressedImage.ApplicationName;
+					Metadata.ApplicationVersion = DecompressedImage.ApplicationVersion;
+					PayloadData.TextureCreatorApplicationMetadata = Metadata;
+				}
 			}
 		}
 		else

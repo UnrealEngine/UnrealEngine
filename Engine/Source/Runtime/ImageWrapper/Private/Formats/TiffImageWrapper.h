@@ -33,7 +33,7 @@ namespace UE::ImageWrapper::Private
 		virtual ERawImageFormat::Type GetSupportedRawFormat(const ERawImageFormat::Type InFormat) const override;
 
 	private:
-		bool Uncompress_Internal(const ERGBFormat InFormat, int32 InBitDepth);
+		bool Uncompress_Internal(const ERGBFormat InFormat, int32 InBitDepth, TMap<FString, FString>& OutTagMetaData);
 		
 		void ReleaseTiffImage();
 

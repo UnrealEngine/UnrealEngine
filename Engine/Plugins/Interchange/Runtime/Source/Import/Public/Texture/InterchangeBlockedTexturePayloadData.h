@@ -22,7 +22,7 @@ namespace UE
 			TextureCompressionSettings CompressionSettings = TC_Default;
 			bool bSRGB = true;
 			TOptional<TextureMipGenSettings> MipGenSettings;
-
+			TOptional<FTextureCreatorApplicationMetadata> TextureCreatorApplicationMetadata;
 
 			int64 ComputeBufferSize() const;
 			bool IsValid() const;

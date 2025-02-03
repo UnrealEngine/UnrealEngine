@@ -11,6 +11,13 @@ namespace UE
 {
 	namespace Interchange
 	{
+		struct INTERCHANGEIMPORT_API FTextureCreatorApplicationMetadata
+		{
+			FString ApplicationVendor;
+			FString ApplicationName;
+			FString ApplicationVersion;
+		};
+
 		struct INTERCHANGEIMPORT_API FImportImage
 		{
 			virtual ~FImportImage() = default;
@@ -33,6 +40,7 @@ namespace UE
 			int32 SizeY = 0;
 			bool bSRGB = true;
 			TOptional<TextureMipGenSettings> MipGenSettings;
+			TOptional<FTextureCreatorApplicationMetadata> TextureCreatorApplicationMetadata;
 
 			void Init2DWithParams(int32 InSizeX, int32 InSizeY, ETextureSourceFormat InFormat, bool bInSRGB, bool bShouldAllocateRawData = true);
 			void Init2DWithParams(int32 InSizeX, int32 InSizeY, int32 InNumMips, ETextureSourceFormat InFormat, bool bInSRGB, bool bShouldAllocateRawData = true);
