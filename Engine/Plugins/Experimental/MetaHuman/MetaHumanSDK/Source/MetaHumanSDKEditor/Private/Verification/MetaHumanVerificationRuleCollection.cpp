@@ -4,7 +4,7 @@
 
 #include "Verification/MetaHumanVerificationReport.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanVerification"
+#define LOCTEXT_NAMESPACE "MetaHumanVerificationRuleCollection"
 
 void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerificationRuleBase* Rule)
 {

@@ -4,7 +4,7 @@
 
 #include "Verification/MetaHumanVerificationReport.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanVerification"
+#define LOCTEXT_NAMESPACE "VerifyObjectValid"
 
 void UVerifyObjectValid::Verify_Implementation(UObject* ToVerify, UMetaHumanVerificationReport* OutReport) const
 {

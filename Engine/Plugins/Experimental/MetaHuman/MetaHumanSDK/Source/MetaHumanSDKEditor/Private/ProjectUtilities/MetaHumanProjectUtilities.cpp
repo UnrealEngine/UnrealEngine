@@ -4,46 +4,14 @@
 
 #include "MetaHumanVersionService.h"
 #include "Import/MetaHumanImport.h"
-#include "Core/MetaHumanTypes.h"
 #include "MetaHumanSDKSettings.h"
 
-#include "ISettingsModule.h"
 #include "Misc/PackageName.h"
-#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanProjectUtilities"
 
 namespace UE::MetaHuman
 {
-class FMetaHumanSDKEditorModule final
-	: public IModuleInterface
-{
-public:
-	virtual void StartupModule() override
-	{
-		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
-		{
-			SettingsModule->RegisterSettings("Project",
-											"Plugins",
-											"MetaHumanSDK",
-											LOCTEXT("SectionName", "MetaHuman SDK"),
-											LOCTEXT("SectionDescription", "Settings for the MetaHuman SDK"),
-											GetMutableDefault<UMetaHumanSDKSettings>()
-			);
-		}
-	}
-
-	virtual void ShutdownModule() override
-	{
-		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
-		{
-			SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHumanSDK");
-		}
-	}
-};
-
-IMPLEMENT_MODULE(FMetaHumanSDKEditorModule, MetaHumanSDKEditor)
-
 FMetaHumanVersion::FMetaHumanVersion(const FString& VersionString)
 {
 	TArray<FString> ParsedVersionString;

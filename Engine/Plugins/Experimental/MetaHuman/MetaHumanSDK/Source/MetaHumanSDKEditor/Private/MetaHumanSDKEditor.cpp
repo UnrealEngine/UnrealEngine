@@ -1,0 +1,49 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanSDKEditor.h"
+
+#include "Import/MetaHumanAssetUpdateHandler.h"
+#include "MetaHumanSDKSettings.h"
+
+#include "ISettingsModule.h"
+#include "Modules/ModuleManager.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanSDKEditor"
+
+DEFINE_LOG_CATEGORY(LogMetaHumanSDK);
+
+namespace UE::MetaHuman
+{
+class FMetaHumanSDKEditorModule final
+	: public IModuleInterface
+{
+public:
+	virtual void StartupModule() override
+	{
+		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+		{
+			SettingsModule->RegisterSettings("Project",
+											"Plugins",
+											"MetaHumanSDK",
+											LOCTEXT("SectionName", "MetaHuman SDK"),
+											LOCTEXT("SectionDescription", "Settings for the MetaHuman SDK"),
+											GetMutableDefault<UMetaHumanSDKSettings>()
+			);
+		}
+	}
+
+	virtual void ShutdownModule() override
+	{
+		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+		{
+			SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHumanSDK");
+		}
+
+		FMetaHumanAssetUpdateHandler::Shutdown();
+	}
+};
+
+IMPLEMENT_MODULE(FMetaHumanSDKEditorModule, MetaHumanSDKEditor);
+}
+
+#undef LOCTEXT_NAMESPACE
