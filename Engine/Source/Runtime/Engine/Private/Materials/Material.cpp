@@ -127,6 +127,13 @@ static TAutoConsoleVariable<bool> CVarMaterialsDuplicateVerbatim(
 	TEXT("Default: false"),
 	ECVF_Default);
 
+TAutoConsoleVariable<bool> CVarMaterialsTentativeNormalFix(
+	TEXT("r.Material.TentativeNormalFix"),
+	false,
+	TEXT("It enables a fix that removes a hack regarding tangent normal space handling when the Normal material attribute is connected.\n")
+	TEXT("Default: false"),
+	ECVF_Default);
+
 namespace MaterialImpl
 {
 	// Filtered list of properties that we follow on mobile platforms.
@@ -6937,7 +6944,6 @@ int32 UMaterial::CompilePropertyEx( FMaterialCompiler* Compiler, const FGuid& At
 		case MP_EmissiveColor:			return EditorOnly->EmissiveColor.CompileWithDefault(Compiler, Property);
 		case MP_BaseColor:				return EditorOnly->BaseColor.CompileWithDefault(Compiler, Property);
 		case MP_SubsurfaceColor:		return EditorOnly->SubsurfaceColor.CompileWithDefault(Compiler, Property);
-		case MP_Normal:					return EditorOnly->Normal.CompileWithDefault(Compiler, Property);
 		case MP_Tangent:				return EditorOnly->Tangent.CompileWithDefault(Compiler, Property);
 		case MP_WorldPositionOffset:	return EditorOnly->WorldPositionOffset.CompileWithDefault(Compiler, Property);
 		case MP_Displacement:			return EditorOnly->Displacement.CompileWithDefault(Compiler, Property);
@@ -6945,6 +6951,15 @@ int32 UMaterial::CompilePropertyEx( FMaterialCompiler* Compiler, const FGuid& At
 		case MP_ShadingModel:			return EditorOnly->ShadingModelFromMaterialExpression.CompileWithDefault(Compiler, Property);
 		case MP_SurfaceThickness:		return EditorOnly->SurfaceThickness.CompileWithDefault(Compiler, Property);
 		case MP_FrontMaterial:			return EditorOnly->FrontMaterial.CompileWithDefault(Compiler, Property);
+
+		case MP_Normal:
+			// If material is not using tangent space normals, and nothing is connected to the normal pin,
+			// instead of setting the normal to the constant use the vertex normal.
+			if (CVarMaterialsTentativeNormalFix.GetValueOnAnyThread() && !this->bTangentSpaceNormal && EditorOnly->Normal.UseConstant)
+			{
+				return Compiler->VertexNormal();
+			}
+			return EditorOnly->Normal.CompileWithDefault(Compiler, Property);
 
 		default:
 			if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
