@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Styling/SlateStyle.h"
+#include "Misc/LazySingleton.h"
 
 namespace UE::Chaos::ClothAsset
 {
