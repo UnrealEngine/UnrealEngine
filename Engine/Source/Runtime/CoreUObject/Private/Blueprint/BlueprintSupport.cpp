@@ -1424,13 +1424,17 @@ bool FLinkerLoad::DeferExportCreation(const int32 Index, UObject* Outer)
 	// the midst of doing so somewhere up the callstack)
 	if (!bIsLoadingExportClass || (LoadFlags & LOAD_ResolvingDeferredExports) != 0)
 	{
-		DEFERRED_DEPENDENCY_CHECK(!IsExportBeingResolved(Index));
+		bool bAlreadyResolvingExport = IsExportBeingResolved(Index);
 		FScopedResolvingExportTracker ReentranceGuard(this, Index);
 
 		// we want to be very careful, since we haven't filled in the export yet,
 		// we could get stuck in a recursive loop here (force-finalizing the 
 		// class here ends us back 
-		ForceRegenerateClass(LoadClass);
+		if (!bAlreadyResolvingExport)
+		{
+			ForceRegenerateClass(LoadClass);
+		}
+
 		return false;
 	}
 	
