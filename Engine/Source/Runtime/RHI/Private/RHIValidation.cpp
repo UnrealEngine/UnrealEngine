@@ -952,6 +952,7 @@ void FValidationRHI::LockBufferValidate(class FRHICommandListBase& RHICmdList, F
 	using namespace RHIValidation;
 
 	check(GRHISupportsMultithreadedResources || RHICmdList.IsImmediate());
+	check(LockMode != RLM_WriteOnly_NoOverwrite || GRHIGlobals.SupportsMapWriteNoOverwrite)
 
 	if (!EnumHasAnyFlags(Buffer->GetUsage(), BUF_Volatile) && LockMode == RLM_WriteOnly)
 	{
