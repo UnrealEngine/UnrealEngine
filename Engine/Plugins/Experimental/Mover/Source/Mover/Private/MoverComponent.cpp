@@ -60,7 +60,7 @@ static constexpr float ROTATOR_TOLERANCE = (1e-3);
 UMoverComponent::UMoverComponent()
 {
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
-	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bCanEverTick = false;
 
 	BasedMovementTickFunction.bCanEverTick = true;
 	BasedMovementTickFunction.bStartWithTickEnabled = false;
@@ -236,11 +236,6 @@ void UMoverComponent::BeginPlay()
 	{
 		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
 	}
-}
-
-void UMoverComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
 void UMoverComponent::BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent)
