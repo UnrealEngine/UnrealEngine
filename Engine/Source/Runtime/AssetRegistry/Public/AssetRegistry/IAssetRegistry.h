@@ -1064,6 +1064,7 @@ namespace UE::AssetRegistry
 		int32 NumImports = -1;
 		int32 NumSoftPackageReferences = -1;
 		FPackageFileVersion PackageVersion;
+		FName PackageName;
 
 		// Outputs
 		TBitArray<> ImportUsedInGame;
