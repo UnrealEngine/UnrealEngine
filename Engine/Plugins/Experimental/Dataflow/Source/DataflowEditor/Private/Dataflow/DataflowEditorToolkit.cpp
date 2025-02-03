@@ -1068,11 +1068,16 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 			if( UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)) )
 			{
 				// Close any running tool. OnNodeSingleClicked() will start a new tool if a new node was clicked.
+
 				UEditorInteractiveToolsContext* const ToolsContext = DataflowMode->GetInteractiveToolsContext();
 				checkf(ToolsContext, TEXT("No valid ToolsContext found for FDataflowEditorToolkit"));
-				if (ToolsContext->HasActiveTool())
+
+				UInteractiveToolManager* const ToolManager = ToolsContext->ToolManager;
+				checkf(ToolManager, TEXT("ToolsContext doesn't have a valid ToolManager"));
+
+				if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
 				{
-					ToolsContext->EndTool(EToolShutdownType::Completed);
+					ToolManager->PostActiveToolShutdownRequest(ActiveTool, EToolShutdownType::Accept);
 				}
 
 				EditorContent->SetSelectedNode(PrimarySelection);
