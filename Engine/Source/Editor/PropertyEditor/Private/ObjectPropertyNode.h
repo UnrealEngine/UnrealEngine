@@ -112,6 +112,8 @@ public:
 			return nullptr;
 		}
 
+		// GetValueAddressFromObject decayed to void so do quick safety check:
+		ensure(Obj->IsA(InProperty->GetOwnerClass()) || InParentNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData));
 		return InProperty->ContainerPtrToValuePtr<uint8>(ParentPtr);
 	}
 	virtual TWeakObjectPtr<UObject> GetInstanceAsUObject(int32 Index) const override

@@ -163,6 +163,14 @@ static const FPropertyNode* GetEditConditionParentNode(const TSharedPtr<FPropert
 		return ParentNode->GetParentNode();
 	}
 
+	if(PropertyNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData))
+	{
+		// by using ourself as the parent node we allow GetValueAddressFromObject and friends to find the right c object,
+		// see GetValuePtrOfInstance, which calls InParentNode->GetValueAddressFromObject(Obj). If we return our 
+		// notional (UI) parent node, we will attempt to index the object with a sparse class data property:
+		return PropertyNode.Get(); 
+	}
+
 	return ParentNode;
 }
 
