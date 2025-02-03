@@ -63,7 +63,7 @@ void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 	NSString* CFUrl = (NSString*)FPlatformString::TCHARToCFString( URL );
 	if(!bHasSchemeName)
 	{
-		CFUrl = [@"http://%@" stringByAppendingString:CFUrl];
+		CFUrl = [@"http://" stringByAppendingString:CFUrl];
 	}
 	[[UIApplication sharedApplication] openURL: [NSURL URLWithString: CFUrl] options:@{} completionHandler:
 		^(BOOL Success)
