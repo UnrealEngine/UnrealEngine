@@ -42,7 +42,7 @@ public:
  * By default, this will create an endpoint on BeginPlay and destroy it on EndPlay.
  */
 UCLASS(MinimalAPI, BlueprintType, HideCategories=(Object,Replication,Navigation), Meta=(BlueprintSpawnableComponent))
-class UAsyncMessageBindingComponent final :
+class UAsyncMessageBindingComponent :
 	public UActorComponent,
 	public IAsyncMessageBindingEndpointInterface
 {
