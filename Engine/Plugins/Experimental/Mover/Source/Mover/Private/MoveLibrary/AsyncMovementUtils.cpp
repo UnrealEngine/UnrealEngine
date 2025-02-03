@@ -19,8 +19,8 @@ static float PenetrationOverlapCheckInflationCVar = 0.1f;
 
 bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FVector& TargetLocation, const FQuat& StartRotation, const FQuat& TargetRotation, bool bShouldSweep, FHitResult& OutHit, FMovementRecord& InOutMoveRecord)
 {
-	const FName TestSafeMoveSubstepName = "TestSafeMove";
-	const FName TestSafeDepenetrationSubstepName = "TestSafeResolvePenetration";
+	static const FName TestSafeMoveSubstepName = "TestSafeMove";
+	static const FName TestSafeDepenetrationSubstepName = "TestSafeResolvePenetration";
 
 	const USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
 
