@@ -2297,17 +2297,36 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 		return;
 	}
 
-	// Early out if our age and desired age are virtually equal as there's nothing to do
-	if (FMath::IsNearlyEqual(Age, DesiredAge) )
+	TOptional<FTransform> OwnerTransform;
+	if (USceneComponent* TransformComponent = AttachComponent.Get())
 	{
-		return;
+		OwnerTransform = AttachComponent->GetComponentToWorld();
+		OwnerTransform->AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
+	}
+
+	// Early out if our age and desired age are virtually equal
+	if (FMath::IsNearlyEqual(Age, DesiredAge))
+	{
+		// If rebasing is enabled and the transform has moved then force an update otherwise local space emitters won't move which differs from uncached.
+		// World space emitters will also move on transform change, which doesn't match uncached but is matches how it would change on next tick
+		// Local space emitter do not need to update since they will automatically move.
+		// Note: We could expose this as an option when using a sim cache if we desire more control
+		if (!SimCache->IsRebaseEnabled() || !OwnerTransform.IsSet() || WorldTransform.Equals(*OwnerTransform))
+		{
+			return;
+		}
 	}
 
 	CachedDeltaSeconds = DeltaSeconds;
 	//FixedBounds_CNC = FixedBounds_GT;
 
-	// We still need to tick the override parameters as these might pass through to material bindings
+	if (OwnerTransform.IsSet())
+	{
+		WorldTransform = OwnerTransform.GetValue();
+	}
 	//TickInstanceParameters_GameThread(DeltaSeconds);
+
+	// We still need to tick the override parameters as these might pass through to material bindings
 	if (OverrideParameters)
 	{
 		OverrideParameters->ResolvePositions(GetLWCConverter());
