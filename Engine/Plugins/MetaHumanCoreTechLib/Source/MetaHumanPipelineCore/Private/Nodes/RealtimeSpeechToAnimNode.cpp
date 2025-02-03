@@ -34,8 +34,6 @@ static TArray<FString> CurveNames = {
 "CTRL_R_eye_squintInner.ty",
 "CTRL_L_eye_cheekRaise.ty",
 "CTRL_R_eye_cheekRaise.ty",
-"CTRL_L_eye.ty",
-"CTRL_R_eye.ty",
 "CTRL_L_nose.ty",
 "CTRL_R_nose.ty",
 "CTRL_L_nose.tx",
@@ -107,7 +105,7 @@ static TArray<FString> CurveNames = {
 
 FRealtimeSpeechToAnimNode::FRealtimeSpeechToAnimNode(const FString& InName) : FNode("RealtimeSpeechToAnimNode", InName)
 {
-	check(CurveNames.Num() == 83);
+	check(CurveNames.Num() == 81);
 
 	Pins.Add(FPin("Audio In", EPinDirection::Input, EPinType::Audio));
 	Pins.Add(FPin("Animation Out", EPinDirection::Output, EPinType::Animation));
@@ -123,7 +121,7 @@ bool FRealtimeSpeechToAnimNode::Start(const TSharedPtr<FPipelineData>& InPipelin
 	}
 
 	AudioBuffer.Reserve(9600); // The first input to the model is 0.6s of audio (=9600 mono samples at 16kHz)
-	AnimBuffer.SetNumZeroed(1 * 2 * 2 * 83); // The second input to the model is state of the 83 curves from a number of previous iterations. Initially zero
+	AnimBuffer.SetNumZeroed(1 * 2 * 2 * 81); // The second input to the model is state of the 81 curves from a number of previous iterations. Initially zero
 	FrameBuffer.SetNumUninitialized(320); // A buffer to hold the 20ms (=320 mono samples at 16kHz) of audio required to advance the model to the next interaction
 
 	AnimOut = FFrameAnimationData();
@@ -165,7 +163,7 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 			// Run the speech solver
 			TArray<float> CurveValues;
-			CurveValues.SetNumUninitialized(83);
+			CurveValues.SetNumUninitialized(81);
 
 			TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
 			Inputs = { {(void*)AudioBuffer.GetData(), AudioBuffer.Num() * sizeof(float)}, {(void*)AnimBuffer.GetData(), AnimBuffer.Num() * sizeof(float)} };
