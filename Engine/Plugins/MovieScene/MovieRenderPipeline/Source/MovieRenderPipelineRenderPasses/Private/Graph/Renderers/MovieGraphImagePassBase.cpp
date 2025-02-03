@@ -19,6 +19,10 @@
 #include "Engine/Engine.h"
 #include "ImageUtils.h"
 
+#if WITH_EDITOR
+#include "EditorViewportClient.h"
+#endif
+
 
 namespace UE::MovieGraph::Rendering
 {
@@ -153,8 +157,9 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 	EViewModeIndex ViewModeIndex = InInitData.ViewModeIndex;
 	FEngineShowFlags ShowFlags = InInitData.ShowFlags;
 
-	// Viewport rendering mode may need to customize the show flags and view mode index
+	// Viewport rendering mode may need to customize the show flags, view mode index, and exposure
 	bool bIsViewportLook = false;
+	TOptional<FExposureSettings> ExposureSettings;
 #if WITH_EDITOR
 	if (InInitData.TimeData.EvaluatedConfig)
 	{
@@ -178,6 +183,11 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 					ShowFlags = ViewportShowFlags;
 				}
 			}
+
+			if (const FEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient())
+			{
+				ExposureSettings = ViewportClient->ExposureSettings;
+			}
 		}
 	}
 #endif	// WITH_EDITOR
@@ -198,6 +208,11 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 		.SetTime(FGameTime::CreateUndilated(InInitData.TimeData.WorldSeconds, InInitData.TimeData.FrameDeltaTime))
 		.SetRealtimeUpdate(true));
 
+	if (ExposureSettings.IsSet())
+	{
+		OutViewFamily->ExposureSettings = ExposureSettings.GetValue();
+	}
+
 	// Need to add the engine-wide view extensions, as rendering code may depend on them (ie: landscapes)
 	OutViewFamily->ViewExtensions.Append(GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(InInitData.World->Scene)));
 
@@ -211,8 +226,6 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 
 	return OutViewFamily;
 }
-
-
 
 void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToViewFamily(TSharedRef<FSceneViewFamilyContext> InOutFamily, const FViewFamilyInitData& InInitData) const
 {

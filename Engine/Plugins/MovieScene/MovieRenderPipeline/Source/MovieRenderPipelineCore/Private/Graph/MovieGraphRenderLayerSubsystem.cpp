@@ -323,7 +323,7 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 
 		if (bOverride_bIsHidden)
 		{
-			VolumetricsComponent->SetRenderInMainPass(NewComponentState.bIsHidden);
+			VolumetricsComponent->SetRenderInMainPass(!NewComponentState.bIsHidden);
 		}
 
 		if (bOverride_bAffectIndirectLightingWhileHidden)

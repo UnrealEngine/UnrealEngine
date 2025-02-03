@@ -7,6 +7,7 @@
 
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphQuickRenderSettings.h"
+#include "LevelSequence.h"
 #include "MoviePipelineQueue.h"
 
 class FEditorViewportClient;
@@ -41,10 +42,28 @@ private:
 	/** Injects a new node in the furthest-downstream position within the specified branch in the duplicated graph. */
 	static UMovieGraphNode* InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName);
 
+	/**
+	 * Populates TemporaryLevelSequence with the current level sequence, or sets up a new level sequence for rendering (depending on the mode that
+	 * Quick Render is using).
+	 */
+	static void SetUpLevelSequenceForRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+
+	/** Gets the first world found of the specified type. */
+	static UWorld* GetWorldOfType(EWorldType::Type WorldType);
+
+	/** Does any setup needed in the PIE world prior to the render starting. */
+	static void PerformPreRenderSetup(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+
 private:
 	/** The temporary queue that is used by quick render. */
 	inline static TStrongObjectPtr<UMoviePipelineQueue> TemporaryQueue = nullptr;
 
 	/** The temporary graph that is used by quick render. Usually a duplicate of a graph created outside of quick render, but will be modified by quick render. */
 	inline static TStrongObjectPtr<UMovieGraphConfig> TemporaryGraph = nullptr;
+
+	/** The level sequence that is being used by Quick Render. In some cases this may be made specifically for a quick render, in other cases it may be a level sequence that existed before. */
+	inline static TStrongObjectPtr<ULevelSequence> TemporaryLevelSequence = nullptr;
+
+	/** Level sequence actors which had their AutoPlay settings turned off prior to render, and need to be turned back on again after the render finishes. */
+	inline static TArray<TWeakObjectPtr<class ALevelSequenceActor>> ModifiedLevelSequenceActors;
 };
