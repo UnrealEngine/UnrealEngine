@@ -136,7 +136,7 @@ public:
 	int32 PrimaryBrushID = 0;
 
 	/** Primary Brush Falloff Type, multiplied by Alpha Mask where applicable */
-	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (DisplayName = "Falloff"))
+	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (DisplayName = "Falloff", ModelingQuickSettings))
 	EMeshSculptFalloffType PrimaryFalloffType = EMeshSculptFalloffType::Smooth;
 
 	/** Filter applied to Stamp Region Triangles, based on first Stroke Stamp */
@@ -167,7 +167,7 @@ class MESHMODELINGTOOLS_API UVertexBrushAlphaProperties : public UInteractiveToo
 
 public:
 	/** Alpha mask applied to brush stamp. Red channel is used. */
-	UPROPERTY(EditAnywhere, Category = Alpha, meta = (DisplayName = "Alpha Mask"))
+	UPROPERTY(EditAnywhere, Category = Alpha, meta = (DisplayName = "Alpha Mask", ModelingQuickSettings))
 	TObjectPtr<UTexture2D> Alpha = nullptr;
 
 	/** Alpha is rotated by this angle, inside the brush stamp frame (vertically aligned) */
@@ -196,7 +196,7 @@ class MESHMODELINGTOOLS_API UMeshSymmetryProperties : public UInteractiveToolPro
 	GENERATED_BODY()
 public:
 	/** Enable/Disable symmetric sculpting. This option will not be available if symmetry cannot be detected, or a non-symmetric edit has been made */
-	UPROPERTY(EditAnywhere, Category = Symmetry, meta = (HideEditConditionToggle, EditCondition = bSymmetryCanBeEnabled))
+	UPROPERTY(EditAnywhere, Category = Symmetry, meta = (HideEditConditionToggle, EditCondition = bSymmetryCanBeEnabled, ModelingQuickSettings))
 	bool bEnableSymmetry = false;
 
 	// this flag is set/updated by the Tool to enable/disable the bEnableSymmetry toggle
