@@ -67,7 +67,7 @@ void FMovieSceneClonerTrackEditor::ExecuteAddTrack(const TSet<UCEClonerComponent
 		}
 
 		const FGuid ComponentBinding = SequencerPtr->GetHandleToObject(Cloner);
-		if (FocusedMovieScene->FindSpawnable(ComponentBinding))
+		if (!ComponentBinding.IsValid() || FocusedMovieScene->FindSpawnable(ComponentBinding))
 		{
 			// we only want to add tracks for possessables
 			return;
