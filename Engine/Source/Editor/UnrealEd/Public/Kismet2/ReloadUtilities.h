@@ -142,7 +142,7 @@ private:
 	const TCHAR* Prefix = nullptr;
 
 	/** List of packages affected by the reload */
-	TArray<UPackage*> Packages;
+	TSet<UPackage*> Packages;
 	
 	/** Output device for any logging */
 	FOutputDevice& Ar;
