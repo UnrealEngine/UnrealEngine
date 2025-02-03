@@ -34,16 +34,15 @@ TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> FAssetSchemaAc
 				if ((bIsSimulationGraph && bIsSimulationNode) || (!bIsSimulationGraph && !bIsSimulationNode))
 				{
 					const FText ToolTip = FText::FromString(Param.ToolTip.IsEmpty() ? FString("Add a Dataflow node.") : Param.ToolTip);
-					FText NodeName = FText::FromString(Param.DisplayName.ToString());
-					if (!InOverrideNodeName.IsNone())
-					{
-						NodeName = FText::FromName(InOverrideNodeName);
-					}
+					const FName NodeName = !InOverrideNodeName.IsNone() ? InOverrideNodeName : Param.DisplayName;
+					const FText MenuDesc = Param.bIsExperimental ?
+						FText::FromString(NodeName.ToString() + TEXT(" (Experimental)")) :
+						FText::FromName(NodeName);
 
 					const FText Category = FText::FromString(Param.Category.ToString().IsEmpty() ? FString("Dataflow") : Param.Category.ToString());
 					const FText Tags = FText::FromString(Param.Tags);
 					TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> NewNodeAction(
-						new FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(InNodeTypeName, Category, NodeName, ToolTip, Tags));
+						new FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(NodeName, InNodeTypeName, Category, MenuDesc, ToolTip, Tags));
 					return NewNodeAction;
 				}
 			}
@@ -55,8 +54,7 @@ TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> FAssetSchemaAc
 UEdGraphNode* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
 {
 	// by default use the type name 
-	const FString NodeBaseName = GetMenuDescription().ToString();
-	UEdGraphNode* NewNode = UE::Dataflow::FEditAssetUtils::AddNewNode(ParentGraph, Location, FName(NodeBaseName), NodeTypeName, FromPin);
+	UEdGraphNode* NewNode = UE::Dataflow::FEditAssetUtils::AddNewNode(ParentGraph, Location, NodeName, NodeTypeName, FromPin);
 
 	if (NewNode && bSelectNewNode)
 	{

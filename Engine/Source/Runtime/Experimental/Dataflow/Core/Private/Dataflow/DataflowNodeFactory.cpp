@@ -340,13 +340,6 @@ namespace UE::Dataflow
 				// Do not display version in DisplayName
 				//
 				ParametersArray[0].DisplayName = GetDisplayNameNoVersion(ParametersArray[0].DisplayName);
-				
-				if (ParametersArray[0].bIsExperimental)
-				{
-					FString NewDisplayName = ParametersArray[0].DisplayName.ToString() + " (Experimental)";
-					ParametersArray[0].DisplayName = FName(*NewDisplayName);
-				}
-
 				RetVal.Add(ParametersArray[0]);
 			}
 			else if (ParametersArray.Num() > 1)
@@ -354,18 +347,13 @@ namespace UE::Dataflow
 				// 
 				// There are multiple versions of the node
 				// DisplayName: DisplayName (v2)
-				//
+				// TODO: Should this be removed? 
+				//       Adding (v2) to the name instead of the menu text could cause mismatched name issues.
+				//       Previous versions should already be deprecated anyway (which seems to be the standard practice).
 				for (FFactoryParameters& FactoryParameters : ParametersArray)
 				{
-					FString NewDisplayName = GetDisplayNameNoVersion(FactoryParameters.DisplayName).ToString() + " (v" + FString::FromInt(GetNumVersionFromVersion(FactoryParameters.NodeVersion)) + ")";
+					const FString NewDisplayName = GetDisplayNameNoVersion(FactoryParameters.DisplayName).ToString() + " (v" + FString::FromInt(GetNumVersionFromVersion(FactoryParameters.NodeVersion)) + ")";
 					FactoryParameters.DisplayName = FName(*NewDisplayName);
-
-					if (FactoryParameters.bIsExperimental)
-					{
-						NewDisplayName = FactoryParameters.DisplayName.ToString() + " (Experimental)";
-						FactoryParameters.DisplayName = FName(*NewDisplayName);
-					}
-
 					RetVal.Add(FactoryParameters);
 				}
 			}
