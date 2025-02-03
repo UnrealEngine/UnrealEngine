@@ -493,7 +493,7 @@ protected:
 	virtual UGizmoElementRectangle* MakeTranslateScreenSpaceHandle();
 
 	/** Construct rotate screen space handle */
-	virtual UGizmoElementCircle* MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor, float bFill);
+	virtual UGizmoElementCircle* MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor, const bool bFill);
 
 	/** Get gizmo transform based on cached current transform. */
 	virtual FTransform GetGizmoTransform() const;

@@ -1308,7 +1308,7 @@ UGizmoElementTorus* UTransformGizmo::MakeRotateAxis(ETransformGizmoPartIdentifie
 	return RotateAxisElement;
 }
 
-UGizmoElementCircle* UTransformGizmo::MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor, float bFill)
+UGizmoElementCircle* UTransformGizmo::MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor, const bool bFill)
 {
 	const float SizeCoeff = GetSizeCoefficient();
 	
@@ -1322,7 +1322,7 @@ UGizmoElementCircle* UTransformGizmo::MakeRotateCircleHandle(ETransformGizmoPart
 	CircleElement->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 	CircleElement->SetViewAlignNormal(-FVector::ForwardVector);
 
-	if (FMath::IsNearlyEqual(bFill, 0.0f))
+	if (bFill)
 	{
 		const FLinearColor LightColor(InColor.R, InColor.G, InColor.B, InColor.A * 0.5f);
 		CircleElement->SetVertexColor(LightColor);
