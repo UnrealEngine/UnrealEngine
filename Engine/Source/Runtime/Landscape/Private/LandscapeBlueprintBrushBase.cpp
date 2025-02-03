@@ -254,7 +254,7 @@ void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const UE::Landscape::Edi
 
 	// Mark which weightmap is supported/enabled : 
 	if (!InMergeContext->IsHeightmapMerge() && CanAffectWeightmap())
-	{
+		{
 		InMergeContext->ForEachValidTargetLayer(
 			[InMergeContext, this, &OutSupportedTargetTypeState, &OutEnabledTargetTypeState](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 			{
@@ -264,8 +264,8 @@ void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const UE::Landscape::Edi
 					if (AffectsWeightmapLayer(InTargetLayerName))
 					{
 						OutEnabledTargetTypeState.AddWeightmap(InTargetLayerIndex);
-					}
-				}
+			}
+		}
 				return true;
 			});
 	}
@@ -291,21 +291,23 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ALandscapeBlueprintBrush
 	return { FEditLayerRenderItem(EnabledTargetTypeState, InputWorldArea, OutputWorldArea, /*bModifyExistingWeightmapsOnly = */false)};
 }
 
-void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& InRenderParams)
+void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
+
+	checkf(!RDGBuilderRecorder.IsRecording(), TEXT("ERenderFlags::RenderMode_Immediate means the command recorder should be recording at this point"));
 
 	// By default, use the old way of rendering BP brushes : 
 
 	// Swap the render targets so that the layer's input RT is the latest combined result :
 	// The write render target will be accessed as ERHIAccess::CopyDest all along : 
-	InRenderParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::CopyDest);
-	ULandscapeScratchRenderTarget* WriteRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
-	ULandscapeScratchRenderTarget* CurrentLayerReadRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetRead();
+	RenderParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::CopyDest, RDGBuilderRecorder);
+	ULandscapeScratchRenderTarget* WriteRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
+	ULandscapeScratchRenderTarget* CurrentLayerReadRT = RenderParams.MergeRenderContext->GetBlendRenderTargetRead();
 
-	const bool bIsHeightmapMerge = InRenderParams.MergeRenderContext->IsHeightmapMerge();
-	const TArray<FName> EnabledWeightmaps = InRenderParams.RendererState.GetActiveTargetWeightmaps();
-	
+	const bool bIsHeightmapMerge = RenderParams.MergeRenderContext->IsHeightmapMerge();
+	const TArray<FName> EnabledWeightmaps = RenderParams.RendererState.GetActiveTargetWeightmaps();
+
 	ULandscapeEditResourcesSubsystem* LandscapeEditResourcesSubsystem = GEngine->GetEngineSubsystem<ULandscapeEditResourcesSubsystem>();
 	check(LandscapeEditResourcesSubsystem != nullptr);
 	ULandscapeScratchRenderTarget* CurrentLayerReadRT2D = CurrentLayerReadRT;
@@ -320,7 +322,7 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	//  render target, so if, from one call to another, this size is changing because there happens to be a scratch render target big enough, we will have to call Initialize again 
 	//  on the brush, which might have performance implications. So using a size that matches what we've already used in the past here allows such brushes not to uselessly go 
 	//  through the initialization process again 
-	const FIntPoint RenderTargetIdealSize = InRenderParams.RenderAreaSectionRect.Size().ComponentMax(CurrentRenderAreaSize);
+	const FIntPoint RenderTargetIdealSize = RenderParams.RenderAreaSectionRect.Size().ComponentMax(CurrentRenderAreaSize);
 	// Use exact dimensions for the scratch texture here for the reason explained above (see RenderTargetIdealSize) :
 	FScratchRenderTargetParams ScratchRenderTargetParams(TEXT("BPBrushScratchRT"), /*bInExactDimensions = */true, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
 		RenderTargetIdealSize, /*InNumSlices = */0, CurrentLayerReadRT->GetFormat(), CurrentLayerReadRT->GetClearColor(), ERHIAccess::CopyDest);
@@ -328,12 +330,12 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	CurrentLayerReadRT2D = ScratchTexture.RenderTarget;
 
 	// The original texture array will be accessed as ERHIAccess::CopySrc all along : 
-	CurrentLayerReadRT->TransitionTo(ERHIAccess::CopySrc);
+	CurrentLayerReadRT->TransitionTo(ERHIAccess::CopySrc, RDGBuilderRecorder);
 
-	const int32 NumTargetLayersInRenderGroup = InRenderParams.RenderGroupTargetLayerNames.Num();
+	const int32 NumTargetLayersInRenderGroup = RenderParams.RenderGroupTargetLayerNames.Num();
 	for (int32 TargetLayerIndexInRenderGroup = 0; TargetLayerIndexInRenderGroup < NumTargetLayersInRenderGroup; ++TargetLayerIndexInRenderGroup)
 	{
-		const FName TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup];
+		const FName TargetLayerName = RenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup];
 		RHI_BREADCRUMB_EVENT_GAMETHREAD("Render %s", TargetLayerName);
 
 		// If necessary, copy from the source render target (slice) to the scratch render target 2D : 
@@ -341,13 +343,13 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 
 		{
 			ULandscapeScratchRenderTarget::FCopyFromScratchRenderTargetParams CopyParams(CurrentLayerReadRT);
-			// It's important to copy only the needed size, because CurrentLayerReadRT2D comes from ScratchTexture, whose size may be larger than InRenderParams.RenderAreaSectionRect)
-			CopyParams.CopySize = InRenderParams.RenderAreaSectionRect.Size();
+			// It's important to copy only the needed size, because CurrentLayerReadRT2D comes from ScratchTexture, whose size may be larger than RenderParams.RenderAreaSectionRect)
+			CopyParams.CopySize = RenderParams.RenderAreaSectionRect.Size();
 			// Copy from the proper slice in the texture array if any : 
 			CopyParams.SourceSliceIndex = TargetLayerIndexInRenderGroup;
-			CurrentLayerReadRT2D->CopyFrom(CopyParams);
+			CurrentLayerReadRT2D->CopyFrom(CopyParams, RDGBuilderRecorder);
 		}
-		CurrentLayerReadRT2D->TransitionTo(ERHIAccess::SRVMask);
+		CurrentLayerReadRT2D->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 		check(CurrentLayerReadRT2D->GetCurrentState() == ERHIAccess::SRVMask);
 		check(WriteRT->GetCurrentState() == ERHIAccess::CopyDest);
@@ -361,7 +363,7 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 		if (bIsHeightmapMerge || EnabledWeightmaps.Contains(TargetLayerName))
 		{
 			// Execute (i.e. (Initialize/)Render the BP brush) : 
-			FLandscapeBrushParameters BrushParameters(bIsHeightmapMerge, InRenderParams.RenderAreaWorldTransform, InRenderParams.RenderAreaSectionRect.Size(), ReadRT2D, TargetLayerName);
+			FLandscapeBrushParameters BrushParameters(bIsHeightmapMerge, RenderParams.RenderAreaWorldTransform, RenderParams.RenderAreaSectionRect.Size(), ReadRT2D, TargetLayerName);
 			if (UTextureRenderTarget2D* BrushOutputRT2D = Execute(BrushParameters))
 			{
 				// Only consider the BP brush's result if it's valid :
@@ -384,10 +386,10 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 
 			ULandscapeScratchRenderTarget::FCopyFromTextureParams CopyParams(OutputRT2D);
 			// It's important to copy only the needed size, because OutputRT2D is currently sized after ReadRT2D, which can be a render target larger than it needs to be (because 
-			//  it can come from ScratchTexture, whose size may be larger than InRenderParams.RenderAreaSectionRect)
-			CopyParams.CopySize = InRenderParams.RenderAreaSectionRect.Size();
+			//  it can come from ScratchTexture, whose size may be larger than RenderParams.RenderAreaSectionRect)
+			CopyParams.CopySize = RenderParams.RenderAreaSectionRect.Size();
 			CopyParams.DestSliceIndex = TargetLayerIndexInRenderGroup;
-			WriteRT->CopyFrom(CopyParams);
+			WriteRT->CopyFrom(CopyParams, RDGBuilderRecorder);
 
 			// It's also expected we leave the RT return by the BP as SRV :
 			ENQUEUE_RENDER_COMMAND(TransitionToSRV)([Resource = OutputRT2D->GetResource()](FRHICommandListImmediate& InRHICmdList) mutable
@@ -398,8 +400,8 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	}
 
 	// Leave the render targets in the state they're expected to be in: 
-	WriteRT->TransitionTo(ERHIAccess::RTV);
-	CurrentLayerReadRT->TransitionTo(ERHIAccess::SRVMask);
+	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
+	CurrentLayerReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 }
 
 FString ALandscapeBlueprintBrushBase::GetEditLayerRendererDebugName() const

@@ -7,6 +7,7 @@
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "RenderGraphUtils.h"
+#include "LandscapeUtils.h"
 
 #if WITH_EDITOR
 #include "LandscapeRender.h"
@@ -45,7 +46,8 @@ FRHITransitionInfo ULandscapeScratchRenderTarget::FTransitionInfo::ToRHITransiti
 
 // ----------------------------------------------------------------------------------
 
-ULandscapeScratchRenderTarget::FTransitionBatcherScope::FTransitionBatcherScope()
+ULandscapeScratchRenderTarget::FTransitionBatcherScope::FTransitionBatcherScope(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+	: RDGBuilderRecorder(RDGBuilderRecorder)
 {
 
 }
@@ -54,13 +56,18 @@ ULandscapeScratchRenderTarget::FTransitionBatcherScope::~FTransitionBatcherScope
 {
 	if (!PendingTransitions.IsEmpty())
 	{
-		ENQUEUE_RENDER_COMMAND(TransitionScratchRTs)(
-			[Transitions = MoveTemp(PendingTransitions)](FRHICommandListImmediate& RHICmdList) mutable
+		// Don't transition when recording : the graph builder will do it automatically. It is simply required that the user specifies to the command recorder the state of each external texture
+		//  ever used in one of the recorded RDG commands, if they want to prevent the auto-transition to SRVMask when the commands are flushed and the FRDGBuilder, executed.
+		if (!RDGBuilderRecorder.IsRecording())
 		{
-			TArray<FRHITransitionInfo, TInlineAllocator<8>> RHITransitions;
-			Algo::Transform(Transitions, RHITransitions, [](const FTransitionInfo& InTransitionInfo) { return InTransitionInfo.ToRHITransitionInfo(); });
-			RHICmdList.Transition(RHITransitions);
-		});
+			auto PerformRHITransitions = [Transitions = MoveTemp(PendingTransitions)](FRHICommandListImmediate& RHICmdList) mutable
+				{
+					TArray<FRHITransitionInfo, TInlineAllocator<8>> RHITransitions;
+					Algo::Transform(Transitions, RHITransitions, [](const FTransitionInfo& InTransitionInfo) { return InTransitionInfo.ToRHITransitionInfo(); });
+					RHICmdList.Transition(RHITransitions);
+				};
+			RDGBuilderRecorder.EnqueueRenderCommand(PerformRHITransitions);
+		}
 	}
 }
 
@@ -162,62 +169,45 @@ ETextureRenderTargetFormat ULandscapeScratchRenderTarget::GetFormat() const
 	return RenderTargetFormat;
 }
 
-void ULandscapeScratchRenderTarget::TransitionTo(ERHIAccess InDesiredState)
+void ULandscapeScratchRenderTarget::TransitionTo(ERHIAccess InDesiredState, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	check(RenderTarget != nullptr);
 
-	FTransitionBatcherScope TransitionScope;
+	FTransitionBatcherScope TransitionScope(RDGBuilderRecorder);
 	TransitionScope.TransitionTo(this, InDesiredState);
 }
 
-void ULandscapeScratchRenderTarget::Clear()
+void ULandscapeScratchRenderTarget::Clear(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
+	using namespace UE::Landscape;
+
 	check(RenderTarget != nullptr);
 
-	TransitionTo(ERHIAccess::RTV);
+	TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
 
-	ENQUEUE_RENDER_COMMAND(ClearScratchRT)(
+	auto RDGCommand = 
 		[ Resource = RenderTarget->GameThread_GetRenderTargetResource()
-		, ResourceName = GetDebugName()
-		, EffectiveResolution = GetEffectiveResolution()]
-		(FRHICommandListImmediate& InRHICmdList) mutable
-	{
-		SCOPED_DRAW_EVENTF(InRHICmdList, LandscapeLayers, TEXT("Clear %s"), ResourceName);
-
-		const FRHITextureDesc& TextureDesc = Resource->TextureRHI->GetDesc();
-		TArray<FRHIRenderPassInfo> RenderPassInfos;
-		// If texture array, we need multiple clear passes : 
-		if (TextureDesc.IsTextureArray())
+		, EffectiveNumSlices = GetEffectiveNumSlices()]
+		(FRDGBuilder& GraphBuilder)
 		{
-			for (int32 SliceIndex = 0; SliceIndex < TextureDesc.ArraySize;)
+			FRDGTextureRef TextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Resource->GetTextureRHI(), TEXT("ClearTexture")));
+			FRDGTextureClearInfo ClearInfo;
+			if (TextureRef->Desc.IsTextureArray())
 			{
-				// We can clear up to MaxSimultaneousRenderTargets slices in a single pass: 
-				FRHIRenderPassInfo& RenderPassInfo = RenderPassInfos.Emplace_GetRef();
-				for (int32 RenderTargetPassIndex = 0; (RenderTargetPassIndex < MaxSimultaneousRenderTargets) && (SliceIndex < TextureDesc.ArraySize); ++SliceIndex, ++RenderTargetPassIndex)
-				{
-					RenderPassInfo.ColorRenderTargets[RenderTargetPassIndex].RenderTarget = Resource->TextureRHI;
-					RenderPassInfo.ColorRenderTargets[RenderTargetPassIndex].ArraySlice = SliceIndex;
-					RenderPassInfo.ColorRenderTargets[RenderTargetPassIndex].Action = ERenderTargetActions::Clear_Store;
-				}
+				check(EffectiveNumSlices <= TextureRef->Desc.ArraySize);
+				ClearInfo.NumSlices = EffectiveNumSlices;
 			}
-		}
-		else
-		{
-			RenderPassInfos.Emplace(Resource->TextureRHI, ERenderTargetActions::Clear_Store);
-		}
+			AddClearRenderTargetPass(GraphBuilder, TextureRef, ClearInfo);
+		};
 
-		for (const FRHIRenderPassInfo& RenderPassInfo : RenderPassInfos)
-		{
-			InRHICmdList.BeginRenderPass(RenderPassInfo, TEXT("Clear"));
-			InRHICmdList.EndRenderPass();
-		}
-	});
+	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { RenderTarget->GetResource(), ERHIAccess::RTV } });
 }
 
 namespace UE::Landscape::Private
 {
 
-void EnqueueCopyToScratchRTRenderCommand(const ULandscapeScratchRenderTarget::FCopyFromParams& InCopyParams, FTextureResource* InSourceTextureResource, FTextureResource* InDestTextureResource)
+void EnqueueCopyToScratchRTRenderCommand(const ULandscapeScratchRenderTarget::FCopyFromParams& InCopyParams, FTextureResource* InSourceTextureResource, FTextureResource* InDestTextureResource, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	FIntPoint SourceSize(InSourceTextureResource->GetSizeX() >> InCopyParams.SourceMip, InSourceTextureResource->GetSizeY() >> InCopyParams.SourceMip);
 	FIntPoint DestSize(InDestTextureResource->GetSizeX() >> InCopyParams.DestMip, InDestTextureResource->GetSizeY() >> InCopyParams.DestMip);
@@ -244,35 +234,48 @@ void EnqueueCopyToScratchRTRenderCommand(const ULandscapeScratchRenderTarget::FC
 	check(Info.DestPosition.X + Info.Size.X <= DestSize.X);
 	check(Info.DestPosition.Y + Info.Size.Y <= DestSize.Y);
 
-	ENQUEUE_RENDER_COMMAND(CopyToScratchRT)(
-		[Info, InSourceTextureResource, InDestTextureResource](FRHICommandListImmediate& InRHICmdList) mutable
+	auto RDGCommand =
+		[ InSourceTextureResource
+		, InDestTextureResource
+		, Info]
+		(FRDGBuilder& GraphBuilder)
+		{
+			FRDGTextureRef SourceTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InSourceTextureResource->GetTextureRHI(), TEXT("CopySourceTexture")));
+			FRDGTextureRef DestTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDestTextureResource->GetTextureRHI(), TEXT("CopyDestTexture")));
+			AddCopyTexturePass(GraphBuilder, SourceTextureRef, DestTextureRef, Info);
+		};
+
+	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask :
+	TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList =
 	{
-		InRHICmdList.CopyTexture(InSourceTextureResource->TextureRHI, InDestTextureResource->TextureRHI, Info);
-	});
+		{ InSourceTextureResource, ERHIAccess::CopySrc },
+		{ InDestTextureResource, ERHIAccess::CopyDest }
+	};
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
 } // end namespace UE::Landscape::Private
 
 
-void ULandscapeScratchRenderTarget::CopyFrom(const FCopyFromTextureParams& InCopyParams)
+void ULandscapeScratchRenderTarget::CopyFrom(const FCopyFromTextureParams& InCopyParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::Private;
 
 	// The source is expected to be in CopySrc state already. We need to transition the scratch RT to the appropriate state, though : 
-	TransitionTo(ERHIAccess::CopyDest);
+	TransitionTo(ERHIAccess::CopyDest, RDGBuilderRecorder);
 
-	EnqueueCopyToScratchRTRenderCommand(InCopyParams, InCopyParams.SourceTexture->GetResource(), RenderTarget->GameThread_GetRenderTargetResource());
+	EnqueueCopyToScratchRTRenderCommand(InCopyParams, InCopyParams.SourceTexture->GetResource(), RenderTarget->GameThread_GetRenderTargetResource(), RDGBuilderRecorder);
 }
 
-void ULandscapeScratchRenderTarget::CopyFrom(const FCopyFromScratchRenderTargetParams& InCopyParams)
+void ULandscapeScratchRenderTarget::CopyFrom(const FCopyFromScratchRenderTargetParams& InCopyParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::Private;
 
 	// We need to transition both the source and destination scratch RT to the appropriate state:
-	InCopyParams.SourceScratchRenderTarget->TransitionTo(ERHIAccess::CopySrc);
-	TransitionTo(ERHIAccess::CopyDest);
+	InCopyParams.SourceScratchRenderTarget->TransitionTo(ERHIAccess::CopySrc, RDGBuilderRecorder);
+	TransitionTo(ERHIAccess::CopyDest, RDGBuilderRecorder);
 
-	EnqueueCopyToScratchRTRenderCommand(InCopyParams, InCopyParams.SourceScratchRenderTarget->GetRenderTarget()->GameThread_GetRenderTargetResource(), RenderTarget->GameThread_GetRenderTargetResource());
+	EnqueueCopyToScratchRTRenderCommand(InCopyParams, InCopyParams.SourceScratchRenderTarget->GetRenderTarget()->GameThread_GetRenderTargetResource(), RenderTarget->GameThread_GetRenderTargetResource(), RDGBuilderRecorder);
 }
 
 bool ULandscapeScratchRenderTarget::IsCompatibleWith(const UE::Landscape::FScratchRenderTargetParams& InParams) const
@@ -335,6 +338,8 @@ bool ULandscapeScratchRenderTarget::IsCompatibleWith(const UE::Landscape::FScrat
 
 void ULandscapeScratchRenderTarget::OnRequested(const UE::Landscape::FScratchRenderTargetParams& InParams)
 {
+	using namespace UE::Landscape;
+
 	check(!IsInUse());
 
 	// If it's not been initialized yet, create the render target now : 
@@ -375,7 +380,9 @@ void ULandscapeScratchRenderTarget::OnRequested(const UE::Landscape::FScratchRen
 
 	if (InParams.InitialState != ERHIAccess::None)
 	{
-		TransitionTo(InParams.InitialState);
+		// Cannot be requested when recording RDGRenderCommandRecorder so we use an immediate recorder : 
+		FRDGBuilderRecorder RDGBuilderRecorderImmediate;
+		TransitionTo(InParams.InitialState, RDGBuilderRecorderImmediate);
 	}
 }
 

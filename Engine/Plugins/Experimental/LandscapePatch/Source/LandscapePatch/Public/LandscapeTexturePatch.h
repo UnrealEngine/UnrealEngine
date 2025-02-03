@@ -5,11 +5,12 @@
 
 #include "LandscapePatchComponent.h"
 #include "LandscapeTextureBackedRenderTarget.h"
+#include "RHIAccess.h"
 
 #include "LandscapeTexturePatch.generated.h"
 
+class FTextureResource;
 class ULandscapeTexturePatch;
-
 class ULandscapeHeightTextureBackedRenderTarget;
 class UTexture;
 class UTexture2D;
@@ -18,6 +19,7 @@ namespace UE::Landscape
 {
 	class FApplyLandscapeTextureHeightPatchPSParameters;
 	class FApplyLandscapeTextureWeightPatchPSParameters;
+	class FRDGBuilderRecorder;
 } // namespace UE::Landscape
 
 /**
@@ -236,7 +238,9 @@ public:
 		TArray<TBitArray<>>& OutRenderGroups) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
 	virtual TArray<FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
-	virtual void RenderLayer(FRenderParams& InRenderParams) override;
+
+	virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
+	virtual void RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override;
 
 	// ULandscapePatchComponent
 	UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters, const FTransform& HeightmapToWorld) override;
@@ -636,18 +640,15 @@ protected:
 	 * resolution than the landscape (perhaps useful for slightly more accurate results while not aligned to landscape), and
 	 * a value less that 1.0 will use lower.
 	 */
-	UPROPERTY(EditAnywhere, Category = Initialization, meta = (
-		EditCondition = "bBaseResolutionOffLandscape"))
+	UPROPERTY(EditAnywhere, Category = Initialization, meta = (EditCondition = "bBaseResolutionOffLandscape"))
 	float ResolutionMultiplier = 1;
 
 	/** Texture width to use when reinitializing using Reinitialize Weights or ReinitializeHeight, if not basing resolution off landscape. */
-	UPROPERTY(EditAnywhere, Category = Initialization, meta = (EditCondition = "!bBaseResolutionOffLandscape", 
-		ClampMin = "1"))
+	UPROPERTY(EditAnywhere, Category = Initialization, meta = (EditCondition = "!bBaseResolutionOffLandscape", ClampMin = "1"))
 	int32 InitTextureSizeX = 33;
 
 	/** Texture height to use when reinitializing using Reinitialize Weights or ReinitializeHeight, if not basing resolution off landscape. */
-	UPROPERTY(EditAnywhere, Category = Initialization, meta = (EditCondition = "!bBaseResolutionOffLandscape", 
-		ClampMin = "1"))
+	UPROPERTY(EditAnywhere, Category = Initialization, meta = (EditCondition = "!bBaseResolutionOffLandscape", ClampMin = "1"))
 	int32 InitTextureSizeY = 33;
 
 private:
@@ -659,10 +660,11 @@ private:
 #if WITH_EDITOR
 	void TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode);
 	FLandscapeHeightPatchConvertToNativeParams GetHeightConvertToNativeParams() const;
-	UTextureRenderTarget2D* ApplyToHeightmap(UTextureRenderTarget2D* InCombinedResult, const FTransform& LandscapeHeightmapToWorld);
-	void ApplyToWeightmap(ULandscapeWeightPatchTextureInfo* PatchInfo,
-		TFunction<FRHITexture* ()> RenderThreadLandscapeTextureGetter, int32 LandscapeTextureSliceIndex,
-		const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld);
+	UTextureRenderTarget2D* ApplyToHeightmap(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, UTextureRenderTarget2D* InCombinedResult, const FTransform& LandscapeHeightmapToWorld, 
+		ERHIAccess OutputAccess = ERHIAccess::None);
+	void ApplyToWeightmap(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, ULandscapeWeightPatchTextureInfo* PatchInfo,
+		FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
+		const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, ERHIAccess OutputAccess = ERHIAccess::None);
 
 	void GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn, 
 		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,

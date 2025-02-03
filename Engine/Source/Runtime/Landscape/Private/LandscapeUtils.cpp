@@ -8,6 +8,8 @@
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
 #include "Algo/Transform.h"
+#include "RenderGraphBuilder.h"
+#include "TextureResource.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -61,7 +63,135 @@ FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags In
 	return *FString::Join(TargetTypeStrings, TEXT(","));
 }
 
+
+// ----------------------------------------------------------------------------------
+
+FRDGBuilderRecorder::~FRDGBuilderRecorder()
+{
+	checkf((State == EState::Immediate) && IsEmpty(), 
+	   TEXT("The command recorder has %d commands pending while being destroyed. These commands will not get executed unless they are appended to a render command : use Flush() (or Clear() to remove all commands if this is intended)."), RDGCommands.Num());
+}
+
+void FRDGBuilderRecorder::StartRecording()
+{
+	if (State == EState::Immediate)
+	{
+		State = EState::Recording;
+	}
+}
+
+void FRDGBuilderRecorder::StopRecording()
+{
+	if (State == EState::Recording)
+	{
+		State = EState::Immediate;
+	}
+}
+
+void FRDGBuilderRecorder::StopRecordingAndFlush(FRDGEventName&& EventName)
+{
+	if (State == EState::Recording)
+	{
+		Flush(MoveTemp(EventName));
+		State = EState::Immediate;
+	}
+}
+
+void FRDGBuilderRecorder::Flush(FRDGEventName&& EventName)
+{
+	if (!IsEmpty())
+	{
+		checkf(State == EState::Immediate, TEXT("StopRecording needs to be called before flushing the recorded commands"));
+
+		ENQUEUE_RENDER_COMMAND(FRDGBuilderRecorder_Flush)(
+			[RDGCommands = MoveTemp(RDGCommands), RDGExternalTextureAccessFinal = MoveTemp(RDGExternalTextureAccessFinal), EventName = MoveTemp(EventName)](FRHICommandListImmediate& InRHICmdList) mutable
+			{
+				SCOPED_DRAW_EVENTF(InRHICmdList, FRDGBuilderRecorder_Flush, TEXT("%s"), FString(EventName.GetTCHAR()));
+
+				FRDGBuilder GraphBuilder(InRHICmdList, EventName);
+
+				for (const FRDGRecorderRDGCommand& Command : RDGCommands)
+				{
+					Command(GraphBuilder);
+				}
+				
+				for (auto ItPair : RDGExternalTextureAccessFinal)
+				{
+					FRDGTextureRef TextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ItPair.Key->GetTextureRHI(), TEXT("ExternalTexture")));
+					check(TextureRef != nullptr);
+					GraphBuilder.SetTextureAccessFinal(TextureRef, ItPair.Value);
+				}
+
+				GraphBuilder.Execute();
+			});
+		check(IsEmpty());
+
+		Clear();
+	}
+}
+
+void FRDGBuilderRecorder::EnqueueRDGCommand(FRDGRecorderRDGCommand InRDGCommand, TConstArrayView<FRDGExternalTextureAccessFinal> InRDGExternalTextureAccessFinalList)
+{
+	if (State == EState::Recording)
+	{
+		RDGCommands.Add(InRDGCommand);
+		for (const FRDGExternalTextureAccessFinal& TextureAccess : InRDGExternalTextureAccessFinalList)
+		{
+			// Replace the existing value if any : this specifies the state of the texture at the moment the FRDGBuilder executes : 
+			RDGExternalTextureAccessFinal.FindOrAdd(TextureAccess.TextureResource) = TextureAccess.Access;
+		}
+	}
+	else
+	{
+		ENQUEUE_RENDER_COMMAND(FRDGBuilderRecorder_RDGCommand)([InRDGCommand, LocalRDGExternalTextureAccessFinal = TArray<FRDGExternalTextureAccessFinal>(InRDGExternalTextureAccessFinalList)](FRHICommandListImmediate& InRHICmdList)
+			{ 
+				FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("RDGImmediateRDGCommand"));
+				
+				InRDGCommand(GraphBuilder);
+
+				for (const FRDGExternalTextureAccessFinal& TextureAccess : LocalRDGExternalTextureAccessFinal)
+				{
+					FRDGTextureRef TextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureAccess.TextureResource->GetTextureRHI(), TEXT("ExternalTexture")));
+					check(TextureRef != nullptr);
+					GraphBuilder.SetTextureAccessFinal(TextureRef, TextureAccess.Access);
+				}
+
+				GraphBuilder.Execute();
+			});
+	}
+}
+
+void FRDGBuilderRecorder::EnqueueRenderCommand(FRDGRecorderRenderCommand InRenderCommand)
+{
+	if (State == EState::Recording)
+	{
+		auto RDGCommand = [InRenderCommand](FRDGBuilder& GraphBuilder)
+			{
+				GraphBuilder.AddPass(RDG_EVENT_NAME("RDGRecordedRenderCommand"), ERDGPassFlags::NeverCull, [InRenderCommand](FRHICommandListImmediate& InRHICmdList) mutable { InRenderCommand(InRHICmdList); });
+			}; 
+		RDGCommands.Add(RDGCommand);
+	}
+	else
+	{
+		ENQUEUE_RENDER_COMMAND(RDGImmediateRenderCommand)(InRenderCommand);
+	}
+}
+
+bool FRDGBuilderRecorder::IsEmpty() const
+{
+	return RDGCommands.IsEmpty();
+}
+
+void FRDGBuilderRecorder::Clear()
+{
+	RDGCommands.Reset();
+	RDGExternalTextureAccessFinal.Reset();
+}
+
+
 #if WITH_EDITOR
+
+// ----------------------------------------------------------------------------------
 
 FString GetSharedAssetsPath(const FString& InPath)
 {

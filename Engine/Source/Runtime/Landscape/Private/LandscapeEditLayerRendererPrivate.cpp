@@ -43,21 +43,23 @@ FString ULandscapeDefaultEditLayerRenderer::GetEditLayerRendererDebugName() cons
 	return TEXT("Default");
 }
 
-void ULandscapeDefaultEditLayerRenderer::RenderLayer(FRenderParams& InRenderParams) 
+void ULandscapeDefaultEditLayerRenderer::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::EditLayers;
 
-	FMergeRenderContext* RenderContext = InRenderParams.MergeRenderContext;
+	checkf(RDGBuilderRecorder.IsRecording(), TEXT("ERenderFlags::RenderMode_Recorded means the command recorder should be recording at this point"));
+
+	FMergeRenderContext* RenderContext = RenderParams.MergeRenderContext;
 	const FMergeRenderBatch* RenderBatch = RenderContext->GetCurrentRenderBatch();
 
-	RenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV);
+	RenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV, RDGBuilderRecorder);
 	ULandscapeScratchRenderTarget* WriteRT = RenderContext->GetBlendRenderTargetWrite();
 
 	// Start from a blank canvas so that the first layer is blended with nothing underneath :
-	WriteRT->Clear();
+	WriteRT->Clear(RDGBuilderRecorder);
 
 	// Render the components of the batch for each target layer into the "pseudo-stencil" buffer, so that it can be sampled by users as a UTextures in UMaterials and such : 
-	RenderContext->RenderValidityRenderTargets(*RenderBatch);
+	RenderContext->RenderValidityRenderTargets(*RenderBatch, RDGBuilderRecorder);
 }
 
 

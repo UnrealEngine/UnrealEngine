@@ -59,7 +59,6 @@ public:
 
 #if WITH_EDITOR
 	// ILandscapeEditLayerRenderer
-	virtual bool CanRender() const override { return CanAffectLandscape(); }
 	// Subclasses are expected to implement GetEditLayerRendererDebugName, GetRendererStateInfo, GetRenderItems, and RenderLayer
 #endif
 

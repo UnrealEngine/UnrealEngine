@@ -280,8 +280,8 @@ int32 LandscapeEditLayersLocalMerge = 0;
 static FAutoConsoleVariableRef CVarLandscapeEditLayersLocalMerge(
 	TEXT("landscape.EditLayersLocalMerge.Enable"),
 	LandscapeEditLayersLocalMerge,
-	TEXT("Setting this to 1 will allow the local merge algorithm (that merges layers at the landscape component level) to be used on landscapes that support it. This is a temporary measure while waiting for non-compatible landscapes to be deprecated.\n\
-		Setting this to 2 will allow the batched merge algorithm (that merges layers in batches). Supports all landscape types. This is also a temporary measure but will be the default once it's stable."),
+	TEXT("Setting this to 1 will allow the local merge algorithm (that merges layers at the landscape component level) to be used on landscapes that support it. This is a temporary measure while waiting for non-compatible landscapes to be deprecated.\n"
+		"Setting this to 2 will allow the batched merge algorithm (that merges layers in batches). Supports all landscape types. This is also a temporary measure but will be the default once it's stable."),
 	FConsoleVariableDelegate::CreateStatic(OnLandscapeEditLayersLocalMergeChanged));
 
 TAutoConsoleVariable<int32> CVarLandscapeEditLayersMaxComponentsPerHeightmapResolveBatch(
@@ -1673,7 +1673,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("MERGE_EDIT_LAYER"), 1);
 	}
 
-	static void MergeEditLayerPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FName& InTargetLayerName, const FIntPoint& InTextureSize)
+	static void MergeEditLayerPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 		TShaderMapRef<FLandscapeEditLayersHeightmapsMergeEditLayerPS> PixelShader(ShaderMap);
@@ -1681,7 +1681,7 @@ public:
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			ShaderMap,
-			RDG_EVENT_NAME("LandscapeLayers_MergeEditLayerPS (%s)", *InTargetLayerName.ToString()),
+			MoveTemp(InRDGEventName),
 			PixelShader,
 			InParameters,
 			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y));
@@ -1718,7 +1718,7 @@ public:
 		OutEnvironment.CompilerFlags.Remove(CFLAG_HLSL2021 | CFLAG_PrecompileWithDXC);
 	}
 
-	static void GenerateNormalsPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
+	static void GenerateNormalsPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 		TShaderMapRef<FLandscapeEditLayersHeightmapsGenerateNormalsPS> PixelShader(ShaderMap);
@@ -1726,7 +1726,7 @@ public:
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			ShaderMap,
-			RDG_EVENT_NAME("LandscapeLayers_GenerateNormalsPS"),
+			MoveTemp(InRDGEventName),
 			PixelShader,
 			InParameters,
 			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y));
@@ -1803,7 +1803,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("MERGE_EDIT_LAYER"), 1);
 	}
 
-	static void MergeEditLayerPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FName& InTargetLayerName, const FIntPoint& InTextureSize)
+	static void MergeEditLayerPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 		TShaderMapRef<FLandscapeEditLayersWeightmapsMergeEditLayerPS> PixelShader(ShaderMap);
@@ -1811,7 +1811,7 @@ public:
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			ShaderMap,
-			RDG_EVENT_NAME("LandscapeLayers_MergeEditLayerPS (%s)", *InTargetLayerName.ToString()),
+			MoveTemp(InRDGEventName),
 			PixelShader,
 			InParameters,
 			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y));
@@ -1844,7 +1844,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("PERFORM_LEGACY_WEIGHT_BLENDING"), 1);
 	}
 
-	static void PerformLegacyWeightBlendingPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FName& InTargetLayerName, const FIntPoint& InTextureSize)
+	static void PerformLegacyWeightBlendingPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 		TShaderMapRef<FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS> PixelShader(ShaderMap);
@@ -1852,7 +1852,7 @@ public:
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			ShaderMap,
-			RDG_EVENT_NAME("LandscapeLayers_PerformLegacyWeightBlendingPS (%s)", *InTargetLayerName.ToString()),
+			MoveTemp(InRDGEventName),
 			PixelShader,
 			InParameters,
 			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y));
@@ -5536,42 +5536,28 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 	return RenderItems;
 }
 
-void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& InRenderParams)
+void ULandscapeEditLayerPersistent::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 	using namespace UE::Landscape::Private;
 	using namespace UE::Landscape::EditLayers;
 
-	check(!InRenderParams.SortedComponentMergeRenderInfos.IsEmpty());
+	checkf(RDGBuilderRecorder.IsRecording(), TEXT("ERenderFlags::RenderMode_Recorded means the command recorder should be recording at this point"));
+	check(!RenderParams.SortedComponentMergeRenderInfos.IsEmpty());
 
-	ULandscapeInfo* Info = InRenderParams.MergeRenderContext->GetLandscape()->GetLandscapeInfo();
+	ULandscapeInfo* Info = RenderParams.MergeRenderContext->GetLandscape()->GetLandscapeInfo();
 	check(Info != nullptr);
-	ALandscape* Landscape = InRenderParams.MergeRenderContext->GetLandscape();
+	ALandscape* Landscape = RenderParams.MergeRenderContext->GetLandscape();
 	FSceneInterface* SceneInterface = Landscape->GetWorld()->Scene;
-	ULandscapeScratchRenderTarget* WriteRT = nullptr;
 
 	const FLandscapeLayer* LayerStruct = GetOwningLayer();
 	check(LayerStruct != nullptr);
 
-	// Don't do anything with the blend render targets just yet : if this layer has nothing to render at all (e.g. no weightmap on the rendered area), that will save some processing :
-	auto LazyInitializeBlendRenderTargets = [MergeRenderContext = InRenderParams.MergeRenderContext, &WriteRT]
-	{
-		if (WriteRT == nullptr)
-		{
-			MergeRenderContext->CycleBlendRenderTargets();
-			WriteRT = MergeRenderContext->GetBlendRenderTargetWrite();
-
-			// We will write to the RT using a (bunch of) PS : 
-			WriteRT->Clear();
-			WriteRT->TransitionTo(ERHIAccess::RTV);
-		}
-	};
-
-	const int32 NumTargetLayersInRenderGroup = InRenderParams.RenderGroupTargetLayerNames.Num();
+	const int32 NumTargetLayersInRenderGroup = RenderParams.RenderGroupTargetLayerNames.Num();
 
 	// The first step is to copy all of the necessary components' textures to WriteRT and remove the duplicate borders when doing so (subsection by subsection). This is done with a 
 	//  "copy from multiple sources" shader instead of several texture copies, in order to reduce the amount of copy texture commands, which can have a big impact on render-thread performance
-	//  for large landscapes. 
+	//  for large landscapes. Let's first build a list of quads to render and we'll render them all as efficiently as possible thereafter : 
 
 	// For each subsection, we'll add a quad to render, using the following struct :
 	bool bUseSwizzleMask = false;
@@ -5589,25 +5575,25 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 		uint8 ChannelSwizzleMask = RGBAToRGBASwizzleMask;
 	};
 	TArray<FCopyQuadParams> CopyQuadsParams;
-	CopyQuadsParams.Reserve(InRenderParams.SortedComponentMergeRenderInfos.Num() * NumTargetLayersInRenderGroup* Landscape->NumSubsections * Landscape->NumSubsections);
+	CopyQuadsParams.Reserve(RenderParams.SortedComponentMergeRenderInfos.Num() * NumTargetLayersInRenderGroup* Landscape->NumSubsections * Landscape->NumSubsections);
 
 	// This is kinda hacky, but we since we reuse AddRasterizeToRectsPass and it passes the source texture's sample coordinates from VS to PS via the UVs, dividing the source rect by a single TextureSize, 
 	//  we correct each quad's source rect by a common scale factor so that it samples at the right location in each source texture: 
-	const FVector2D CommonSourceTextureSize(InRenderParams.MergeRenderContext->GetMaxNeededResolution());
+	const FVector2D CommonSourceTextureSize(RenderParams.MergeRenderContext->GetMaxNeededResolution());
 	const int32 SubsectionSizeVerts = (Landscape->SubsectionSizeQuads + 1);
 
 	// Build the full list of quads to copy :
-	for (const FComponentMergeRenderInfo& ComponentMergeRenderInfo : InRenderParams.SortedComponentMergeRenderInfos)
+	for (const FComponentMergeRenderInfo& ComponentMergeRenderInfo : RenderParams.SortedComponentMergeRenderInfos)
 	{
 		for (int32 TargetLayerIndexInRenderGroup = 0; TargetLayerIndexInRenderGroup < NumTargetLayersInRenderGroup; ++TargetLayerIndexInRenderGroup)
 		{
-			const FName TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup];
+			const FName TargetLayerName = RenderParams.RenderGroupTargetLayerNames[TargetLayerIndexInRenderGroup];
 			UTexture2D* SourceTexture = nullptr;
 			FVector2D SourceTextureBias(ForceInit);
 			// Copy all channels by default :
 			uint8 CopyTextureSwizzleMask = RGBAToRGBASwizzleMask;
 
-			if (InRenderParams.MergeRenderContext->IsHeightmapMerge())
+			if (RenderParams.MergeRenderContext->IsHeightmapMerge())
 			{
 				SourceTexture = ComponentMergeRenderInfo.Component->GetHeightmap(LayerStruct->Guid);
 				SourceTextureBias = FVector2D(ComponentMergeRenderInfo.Component->HeightmapScaleBias.Z, ComponentMergeRenderInfo.Component->HeightmapScaleBias.W);
@@ -5632,10 +5618,6 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 
 			if (SourceTexture != nullptr)
 			{
-				// We know we'll render something now so it's time we initialized our render target : 
-				LazyInitializeBlendRenderTargets();
-				check(WriteRT != nullptr);
-
 				FTextureResource* SourceTextureResource = SourceTexture->GetResource();
 				checkf(!SourceTexture->IsCompiling(), TEXT("All mips must have been loaded prior to using this function (%s)"), *SourceTexture->GetName());
 				// We get the overall texture size via the resource instead of direct GetSizeX/Y calls because the latter is unreliable while the texture is being built.
@@ -5669,221 +5651,234 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 		}
 	}
 
-	// Sort the list of quads by output texture first, then by source texture, because we'll coalesce several texture copies into the same pass (one output, multiple inputs)
-	CopyQuadsParams.Sort([](const FCopyQuadParams& InLHS, const FCopyQuadParams& InRHS)
+	if (CopyQuadsParams.IsEmpty())
 	{
-		if (InLHS.DestinationArrayIndex == InRHS.DestinationArrayIndex)
+		// No need to do anything if there's nothing to be rendered (e.g. no weightmap on the rendered area), this layer will just be ineffective on this batch
+		//  and we don't need to cycle the blend render targets, that will save some processing:
+		return;
+	}
+
+	RenderParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::None, RDGBuilderRecorder);
+	ULandscapeScratchRenderTarget* WriteRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
+	WriteRT->Clear(RDGBuilderRecorder);
+	// We will write to the RT using a (bunch of) PS : 
+	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
+
+	// First step : render the edit layer's component quads
+	{
+		// Sort the list of quads by output texture first, then by source texture, because we'll coalesce several texture copies into the same pass (one output, multiple inputs)
+		CopyQuadsParams.Sort([](const FCopyQuadParams& InLHS, const FCopyQuadParams& InRHS)
 		{
-			if (InLHS.SourceTextureResource == InRHS.SourceTextureResource)
+			if (InLHS.DestinationArrayIndex == InRHS.DestinationArrayIndex)
 			{
-				return (InLHS.SourceRect.Min.Y == InRHS.SourceRect.Min.Y) 
-					? (InLHS.SourceRect.Min.X < InRHS.SourceRect.Min.X)
-					: (InLHS.SourceRect.Min.Y < InRHS.SourceRect.Min.Y);
+				if (InLHS.SourceTextureResource == InRHS.SourceTextureResource)
+				{
+					return (InLHS.SourceRect.Min.Y == InRHS.SourceRect.Min.Y) 
+						? (InLHS.SourceRect.Min.X < InRHS.SourceRect.Min.X)
+						: (InLHS.SourceRect.Min.Y < InRHS.SourceRect.Min.Y);
+				}
+				return (InLHS.SourceTextureResource < InRHS.SourceTextureResource);
 			}
-			return (InLHS.SourceTextureResource < InRHS.SourceTextureResource);
-		}
 
-		return (InLHS.DestinationArrayIndex < InRHS.DestinationArrayIndex);
-	});
+			return (InLHS.DestinationArrayIndex < InRHS.DestinationArrayIndex);
+		});
 
-	// Now process this list of quads and prepare as many passes as necessary for performing all the copies :
-	if (!CopyQuadsParams.IsEmpty())
-	{
-		ENQUEUE_RENDER_COMMAND(LandscapeLayers_Cmd_CopySourcesToTargetLayer)(
-			[ CopyQuadsParams = MoveTemp(CopyQuadsParams)
+		// Now process this list of quads and prepare as many passes as necessary for performing all the copies :
+		auto RDGCommand =
+			[CopyQuadsParams = MoveTemp(CopyQuadsParams)
 			, OutputResource = WriteRT->GetRenderTarget()->GetResource()
 			, OutputResourceName = WriteRT->GetDebugName()
 			, SceneInterface
 			, CommonSourceTextureSize
-			, bUseSwizzleMask] (FRHICommandListImmediate& InRHICmdList)
-		{
-			SCOPED_DRAW_EVENTF(InRHICmdList, LandscapeLayers, TEXT("CopyEditLayer -> %s"), OutputResourceName);
-			FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("CopySourcesToTargetLayer"));
-
-			FRDGTextureSRVRef BlackDummySRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(GSystemTextures.GetBlackDummy(GraphBuilder)));
-
-			FCopyQuadsMultiSourcePS::FPermutationDomain PermutationVector;
-			PermutationVector.Set< FCopyQuadsMultiSourcePS::FUseSwizleMask >(bUseSwizzleMask);
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-			TShaderRef<FCopyQuadsMultiSourcePS> PixelShader = ShaderMap->GetShader<FCopyQuadsMultiSourcePS>(PermutationVector);
-
-			// TODO [jonathan.bard] this is just to avoid a RHI validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
-			// Create a SceneView to please the shader bindings, but it's unused in practice 
-			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game)).SetTime(FGameTime::GetTimeSinceAppStart()));
-			FSceneViewInitOptions ViewInitOptions;
-			ViewInitOptions.ViewFamily = &ViewFamily;
-			ViewInitOptions.SetViewRectangle(FIntRect(0, 0, 1, 1)); // Use a dummy rect to avoid a check(slow)
-			GetRendererModule().CreateAndInitSingleView(InRHICmdList, &ViewFamily, &ViewInitOptions);
-			const FSceneView* View = ViewFamily.Views[0];
-
-			// The following variables allow to accumulate quads for rendering in a single pass. Then, we flush them all out when the pass is full and we start again : 
-			int32 CurrentDestinationArrayIndex = INDEX_NONE;
-			TArray<FTextureResource*> CurrentSourceTextureResources;
-			TArray<FUintVector2> CurrentQuadInfos;
-			TArray<FUintVector4> CurrentSourceRects, CurrentDestinationRects;
-
-			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTextureRHI(), TEXT("OutputTexture")));
-
-			// When we've reached the limit of what we can render in one pass, flush all and add a render pass : 
-			auto FlushCopyQuads = [&GraphBuilder, View, OutputTexture, &CurrentDestinationArrayIndex, &CurrentSourceTextureResources, &CurrentSourceRects, &CurrentDestinationRects,
-				&CurrentQuadInfos, &CommonSourceTextureSize, BlackDummySRVRef, ShaderMap, PixelShader]()
+			, bUseSwizzleMask] (FRDGBuilder& GraphBuilder)
 			{
-				if (CurrentSourceTextureResources.IsEmpty())
-				{
-					// Nothing to flush :
-					check(CurrentSourceRects.IsEmpty() && CurrentDestinationRects.IsEmpty() && CurrentQuadInfos.IsEmpty());
-					return;
-				}
+				RDG_EVENT_SCOPE(GraphBuilder, "CopyEditLayer -> %s", *OutputResourceName);
 
-				check(!CurrentSourceRects.IsEmpty() && (CurrentSourceRects.Num() == CurrentDestinationRects.Num()) && (CurrentSourceRects.Num() == CurrentQuadInfos.Num()));
+				FRDGTextureSRVRef BlackDummySRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(GSystemTextures.GetBlackDummy(GraphBuilder)));
 
-				FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("DestinationRects"), TConstArrayView<FUintVector4>(MakeArrayView(CurrentDestinationRects)));
-				FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
+				FCopyQuadsMultiSourcePS::FPermutationDomain PermutationVector;
+				PermutationVector.Set< FCopyQuadsMultiSourcePS::FUseSwizleMask >(bUseSwizzleMask);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				TShaderRef<FCopyQuadsMultiSourcePS> PixelShader = ShaderMap->GetShader<FCopyQuadsMultiSourcePS>(PermutationVector);
 
-				FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("RectUVs"), TConstArrayView<FUintVector4>(MakeArrayView(CurrentSourceRects)));
-				FRDGBufferSRVRef RectUVBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectUVBuffer, PF_R32G32B32A32_UINT));
+				// TODO [jonathan.bard] this is just to avoid a RHI validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
+				// Create a SceneView to please the shader bindings, but it's unused in practice 
+				FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game)).SetTime(FGameTime::GetTimeSinceAppStart()));
+				FSceneViewInitOptions ViewInitOptions;
+				ViewInitOptions.ViewFamily = &ViewFamily;
+				ViewInitOptions.SetViewRectangle(FIntRect(0, 0, 1, 1)); // Use a dummy rect to avoid a check(slow)
+				GetRendererModule().CreateAndInitSingleView(GraphBuilder.RHICmdList, &ViewFamily, &ViewInitOptions);
+				const FSceneView* View = ViewFamily.Views[0];
 
-				FRDGBufferRef QuadInfosBuffer = CreateUploadBuffer(GraphBuilder, TEXT("QuadInfos"), TConstArrayView<FUintVector2>(MakeArrayView(CurrentQuadInfos)));
-				FRDGBufferSRVRef QuadInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(QuadInfosBuffer, PF_R32G32_UINT));
-				
-				// We may target an array slice directly : 
-				int32 ArrayIndex = -1;
-				if (OutputTexture->Desc.IsTextureArray())
-				{
-					check(CurrentDestinationArrayIndex < OutputTexture->Desc.ArraySize);
-					ArrayIndex = CurrentDestinationArrayIndex;
-				}
+				// The following variables allow to accumulate quads for rendering in a single pass. Then, we flush them all out when the pass is full and we start again : 
+				int32 CurrentDestinationArrayIndex = INDEX_NONE;
+				TArray<FTextureResource*> CurrentSourceTextureResources;
+				TArray<FUintVector2> CurrentQuadInfos;
+				TArray<FUintVector4> CurrentSourceRects, CurrentDestinationRects;
 
-				FCopyQuadsMultiSourcePSParameters* PassParameters = GraphBuilder.AllocParameters<FCopyQuadsMultiSourcePSParameters>();
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad, /*InMipIndex = */0, ArrayIndex);
-				PassParameters->PS.View = View->ViewUniformBuffer;
-				PassParameters->PS.InQuadInfos = QuadInfosBufferSRV;
-				check(CurrentSourceTextureResources.Num() <= FCopyQuadsMultiSourcePS::NumMultiSources);
-				for (int32 TextureIndex = 0; TextureIndex < FCopyQuadsMultiSourcePS::NumMultiSources; ++TextureIndex)
-				{
-					FRDGTextureRef SourceTexture = BlackDummySRVRef->GetParent();
-					if (CurrentSourceTextureResources.IsValidIndex(TextureIndex))
+				FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTextureRHI(), TEXT("OutputTexture")));
+
+				// When we've reached the limit of what we can render in one pass, flush all and add a render pass : 
+				auto FlushCopyQuads = [&GraphBuilder, View, OutputTexture, &CurrentDestinationArrayIndex, &CurrentSourceTextureResources, &CurrentSourceRects, &CurrentDestinationRects,
+					&CurrentQuadInfos, &CommonSourceTextureSize, BlackDummySRVRef, ShaderMap, PixelShader]()
 					{
-						SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentSourceTextureResources[TextureIndex]->GetTexture2DRHI(), TEXT("SourceTexture")));
-					}
-					PassParameters->PS.InSourceTexture[TextureIndex] = SourceTexture;
-				}
+						if (CurrentSourceTextureResources.IsEmpty())
+						{
+							// Nothing to flush :
+							check(CurrentSourceRects.IsEmpty() && CurrentDestinationRects.IsEmpty() && CurrentQuadInfos.IsEmpty());
+							return;
+						}
 
-				FPixelShaderUtils::AddRasterizeToRectsPass<FCopyQuadsMultiSourcePS>(GraphBuilder,
-					ShaderMap,
-					RDG_EVENT_NAME("CopyQuadsMultiSourcePS"),
-					PixelShader,
-					PassParameters,
-					/*ViewportSize = */OutputTexture->Desc.Extent,
-					RectBufferSRV,
-					CurrentDestinationRects.Num(),
-					/*BlendState = */nullptr,
-					/*RasterizerState = */nullptr,
-					/*DepthStencilState = */nullptr,
-					/*StencilRef = */0,
-					/*TextureSize = */FIntPoint(FMath::FloorToInt32(CommonSourceTextureSize.X), FMath::FloorToInt32(CommonSourceTextureSize.Y)),
-					RectUVBufferSRV);
+						check(!CurrentSourceRects.IsEmpty() && (CurrentSourceRects.Num() == CurrentDestinationRects.Num()) && (CurrentSourceRects.Num() == CurrentQuadInfos.Num()));
 
-				// Reset all for the next pass that comes along : 
-				CurrentDestinationArrayIndex = INDEX_NONE;
-				CurrentSourceTextureResources.Empty();
-				CurrentSourceRects.Empty();
-				CurrentDestinationRects.Empty();
-				CurrentQuadInfos.Empty();
-			};
+						FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("DestinationRects"), TConstArrayView<FUintVector4>(MakeArrayView(CurrentDestinationRects)));
+						FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
 
-			for (const FCopyQuadParams& InSingleQuadParams : CopyQuadsParams)
-			{
-				check(InSingleQuadParams.DestinationArrayIndex != INDEX_NONE);
-				// If the output texture/slice has changed since the last iteration, it's time to flush and start a new pass :
-				if (CurrentDestinationArrayIndex != InSingleQuadParams.DestinationArrayIndex)
+						FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("RectUVs"), TConstArrayView<FUintVector4>(MakeArrayView(CurrentSourceRects)));
+						FRDGBufferSRVRef RectUVBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectUVBuffer, PF_R32G32B32A32_UINT));
+
+						FRDGBufferRef QuadInfosBuffer = CreateUploadBuffer(GraphBuilder, TEXT("QuadInfos"), TConstArrayView<FUintVector2>(MakeArrayView(CurrentQuadInfos)));
+						FRDGBufferSRVRef QuadInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(QuadInfosBuffer, PF_R32G32_UINT));
+
+						// We may target an array slice directly : 
+						int32 ArrayIndex = -1;
+						if (OutputTexture->Desc.IsTextureArray())
+						{
+							check(CurrentDestinationArrayIndex < OutputTexture->Desc.ArraySize);
+							ArrayIndex = CurrentDestinationArrayIndex;
+						}
+
+						FCopyQuadsMultiSourcePSParameters* PassParameters = GraphBuilder.AllocParameters<FCopyQuadsMultiSourcePSParameters>();
+						PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad, /*InMipIndex = */0, ArrayIndex);
+						PassParameters->PS.View = View->ViewUniformBuffer;
+						PassParameters->PS.InQuadInfos = QuadInfosBufferSRV;
+						check(CurrentSourceTextureResources.Num() <= FCopyQuadsMultiSourcePS::NumMultiSources);
+						for (int32 TextureIndex = 0; TextureIndex < FCopyQuadsMultiSourcePS::NumMultiSources; ++TextureIndex)
+						{
+							FRDGTextureRef SourceTexture = BlackDummySRVRef->GetParent();
+							if (CurrentSourceTextureResources.IsValidIndex(TextureIndex))
+							{
+								SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentSourceTextureResources[TextureIndex]->GetTexture2DRHI(), TEXT("SourceTexture")));
+							}
+							PassParameters->PS.InSourceTexture[TextureIndex] = SourceTexture;
+						}
+
+						FPixelShaderUtils::AddRasterizeToRectsPass<FCopyQuadsMultiSourcePS>(GraphBuilder,
+							ShaderMap,
+							RDG_EVENT_NAME("CopyQuadsMultiSourcePS"),
+							PixelShader,
+							PassParameters,
+							/*ViewportSize = */OutputTexture->Desc.Extent,
+							RectBufferSRV,
+							CurrentDestinationRects.Num(),
+							/*BlendState = */nullptr,
+							/*RasterizerState = */nullptr,
+							/*DepthStencilState = */nullptr,
+							/*StencilRef = */0,
+							/*TextureSize = */FIntPoint(FMath::FloorToInt32(CommonSourceTextureSize.X), FMath::FloorToInt32(CommonSourceTextureSize.Y)),
+							RectUVBufferSRV);
+
+						// Reset all for the next pass that comes along : 
+						CurrentDestinationArrayIndex = INDEX_NONE;
+						CurrentSourceTextureResources.Empty();
+						CurrentSourceRects.Empty();
+						CurrentDestinationRects.Empty();
+						CurrentQuadInfos.Empty();
+					};
+
+				for (const FCopyQuadParams& InSingleQuadParams : CopyQuadsParams)
 				{
-					if (CurrentDestinationArrayIndex != INDEX_NONE)
+					check(InSingleQuadParams.DestinationArrayIndex != INDEX_NONE);
+					// If the output texture/slice has changed since the last iteration, it's time to flush and start a new pass :
+					if (CurrentDestinationArrayIndex != InSingleQuadParams.DestinationArrayIndex)
 					{
-						FlushCopyQuads();
-					}
-					CurrentDestinationArrayIndex = InSingleQuadParams.DestinationArrayIndex;
-				}
-
-				if (CurrentSourceTextureResources.IsEmpty())
-				{
-					CurrentSourceTextureResources.Add(InSingleQuadParams.SourceTextureResource);
-				}
-				else if (InSingleQuadParams.SourceTextureResource != CurrentSourceTextureResources.Last())
-				{
-					// If we've reached the amount of textures we can render in a single pass, we flush the pass and initiate a new one : 
-					if (CurrentSourceTextureResources.Num() == FCopyQuadsMultiSourcePS::NumMultiSources)
-					{
-						FlushCopyQuads();
-						check(CurrentSourceTextureResources.IsEmpty());
-
+						if (CurrentDestinationArrayIndex != INDEX_NONE)
+						{
+							FlushCopyQuads();
+						}
 						CurrentDestinationArrayIndex = InSingleQuadParams.DestinationArrayIndex;
 					}
-					CurrentSourceTextureResources.Add(InSingleQuadParams.SourceTextureResource);
+
+					if (CurrentSourceTextureResources.IsEmpty())
+					{
+						CurrentSourceTextureResources.Add(InSingleQuadParams.SourceTextureResource);
+					}
+					else if (InSingleQuadParams.SourceTextureResource != CurrentSourceTextureResources.Last())
+					{
+						// If we've reached the amount of textures we can render in a single pass, we flush the pass and initiate a new one : 
+						if (CurrentSourceTextureResources.Num() == FCopyQuadsMultiSourcePS::NumMultiSources)
+						{
+							FlushCopyQuads();
+							check(CurrentSourceTextureResources.IsEmpty());
+
+							CurrentDestinationArrayIndex = InSingleQuadParams.DestinationArrayIndex;
+						}
+						CurrentSourceTextureResources.Add(InSingleQuadParams.SourceTextureResource);
+					}
+
+					// If we are using the same texture as the last one, we can render it in the same pass, just append our quad : 
+					if (InSingleQuadParams.SourceTextureResource == CurrentSourceTextureResources.Last())
+					{
+						const int32 SourceTextureIndex = CurrentSourceTextureResources.Num() - 1;
+						CurrentQuadInfos.Add(FUintVector2(static_cast<uint32>(SourceTextureIndex), InSingleQuadParams.ChannelSwizzleMask));
+						CurrentSourceRects.Add(FUintVector4(InSingleQuadParams.SourceRect.Min.X, InSingleQuadParams.SourceRect.Min.Y, InSingleQuadParams.SourceRect.Max.X, InSingleQuadParams.SourceRect.Max.Y));
+						CurrentDestinationRects.Add(FUintVector4(InSingleQuadParams.DestinationRect.Min.X, InSingleQuadParams.DestinationRect.Min.Y, InSingleQuadParams.DestinationRect.Max.X, InSingleQuadParams.DestinationRect.Max.Y));
+					}
 				}
 
-				// If we are using the same texture as the last one, we can render it in the same pass, just append our quad : 
-				if (InSingleQuadParams.SourceTextureResource == CurrentSourceTextureResources.Last())
-				{
-					const int32 SourceTextureIndex = CurrentSourceTextureResources.Num() - 1;
-					CurrentQuadInfos.Add(FUintVector2(static_cast<uint32>(SourceTextureIndex), InSingleQuadParams.ChannelSwizzleMask));
-					CurrentSourceRects.Add(FUintVector4(InSingleQuadParams.SourceRect.Min.X, InSingleQuadParams.SourceRect.Min.Y, InSingleQuadParams.SourceRect.Max.X, InSingleQuadParams.SourceRect.Max.Y));
-					CurrentDestinationRects.Add(FUintVector4(InSingleQuadParams.DestinationRect.Min.X, InSingleQuadParams.DestinationRect.Min.Y, InSingleQuadParams.DestinationRect.Max.X, InSingleQuadParams.DestinationRect.Max.Y));
-				}
-			}
+				// Flush the remaining quads if any : 
+				FlushCopyQuads();
+			};
 
-			// Flush the remaining quads if any : 
-			FlushCopyQuads();
-
-			// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-			GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::RTV);
-
-			GraphBuilder.Execute();
-		});
+		// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
+		RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV } });
 	}
 
-	// No need to do anything if there's nothing to be rendered, this layer will just be ineffective on this batch :
-	if (WriteRT != nullptr)
+	// The second step is to perform the blend : merge the edit layer with the previous layers in the stack
 	{
-		// The second step is to perform the blend : merge the edit layer with the previous layers in the stack
-		InRenderParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV);
-		WriteRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
-		ULandscapeScratchRenderTarget* CurrentLayerReadRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetRead();
-		ULandscapeScratchRenderTarget* PreviousLayersReadRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetReadPrevious();
+		RenderParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV, RDGBuilderRecorder);
+		WriteRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
+		ULandscapeScratchRenderTarget* CurrentLayerReadRT = RenderParams.MergeRenderContext->GetBlendRenderTargetRead();
+		ULandscapeScratchRenderTarget* PreviousLayersReadRT = RenderParams.MergeRenderContext->GetBlendRenderTargetReadPrevious();
 	 
-		if (InRenderParams.MergeRenderContext->IsHeightmapMerge())
+		if (RenderParams.MergeRenderContext->IsHeightmapMerge())
 		{
-			ENQUEUE_RENDER_COMMAND(LandscapeLayers_Cmd_HeightmapsMergeEditLayer)(
-				[ TargetLayerName = InRenderParams.RenderGroupTargetLayerNames[0]
+			auto RDGCommand =
+				[TargetLayerName = RenderParams.RenderGroupTargetLayerNames[0]
 				, OutputResource = WriteRT->GetRenderTarget2D()->GetResource()
 				, OutputResourceName = WriteRT->GetDebugName()
 				, CurrentEditLayerResource = CurrentLayerReadRT->GetRenderTarget2D()->GetResource()
 				, PreviousEditLayersResource = PreviousLayersReadRT->GetRenderTarget2D()->GetResource()
-				, EffectiveTextureSize = InRenderParams.MergeRenderContext->GetCurrentRenderBatch()->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)
-				, BlendMode = LayerStruct->BlendMode, HeightmapAlpha = LayerStruct->HeightmapAlpha ]
-				(FRHICommandListImmediate& InRHICmdList)
+				, EffectiveTextureSize = RenderParams.MergeRenderContext->GetCurrentRenderBatch()->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)
+				, BlendMode = LayerStruct->BlendMode, HeightmapAlpha = LayerStruct->HeightmapAlpha]
+				(FRDGBuilder& GraphBuilder)
+				{
+					FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
+					FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
+					FRDGTextureRef PreviousEditLayersTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(PreviousEditLayersResource->TextureRHI, TEXT("PreviousEditLayersTexture")));
+
+					FLandscapeEditLayersHeightmapsMergeEditLayerPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersHeightmapsMergeEditLayerPS::FParameters>();
+					PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction);
+					PSParams->InEditLayerBlendMode = static_cast<uint32>(LandscapeBlendModeToEditLayerBlendMode(BlendMode));
+					PSParams->InEditLayerAlpha = HeightmapAlpha;
+					PSParams->InCurrentEditLayerHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
+					PSParams->InPreviousEditLayersHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousEditLayersTextureRef));
+
+					FLandscapeEditLayersHeightmapsMergeEditLayerPS::MergeEditLayerPS(
+						RDG_EVENT_NAME("MergeEditLayer(%s) -> %s", *TargetLayerName.ToString(), *OutputResourceName), GraphBuilder, PSParams, EffectiveTextureSize);
+				};
+
+
+			// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask (even those that end up as SRVMask at the end of this command,
+			//  because they will likely be part of another RDGCommand down the line so we need to maintain an accurate picture of every external texture ever involved in the recorded command so that 
+			//  we can set a proper access when the recorder is flushed (and the FRDGBuilder, executed) :
+			TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList =
 			{
-				SCOPED_DRAW_EVENTF(InRHICmdList, LandscapeLayers, TEXT("MergeEditLayer -> %s"), OutputResourceName);
-				FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("HeightmapsMergeEditLayer"));
-
-				FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
-				FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
-				FRDGTextureRef PreviousEditLayersTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(PreviousEditLayersResource->TextureRHI, TEXT("PreviousEditLayersTexture")));
-
-				FLandscapeEditLayersHeightmapsMergeEditLayerPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersHeightmapsMergeEditLayerPS::FParameters>();
-				PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction);
-				PSParams->InEditLayerBlendMode = static_cast<uint32>(LandscapeBlendModeToEditLayerBlendMode(BlendMode));
-				PSParams->InEditLayerAlpha = HeightmapAlpha;
-				PSParams->InCurrentEditLayerHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
-				PSParams->InPreviousEditLayersHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousEditLayersTextureRef));
-
-				FLandscapeEditLayersHeightmapsMergeEditLayerPS::MergeEditLayerPS(GraphBuilder, PSParams, TargetLayerName, EffectiveTextureSize);
-
-				// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-				GraphBuilder.SetTextureAccessFinal(OutputTextureRef, ERHIAccess::RTV);
-
-				GraphBuilder.Execute();
-			});
+				{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV },
+				{ CurrentLayerReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+				{ PreviousLayersReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+			};
+			RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 		}
 		else
 		{
@@ -5901,7 +5896,7 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 			// Prepare a list of all paint layers to merge and do it all in 1 command :
 			TArray<FMergePaintLayerParams> MergePaintLayersParams;
 			MergePaintLayersParams.Reserve(NumTargetLayersInRenderGroup);
-			for (const FName& TargetLayerName : InRenderParams.RenderGroupTargetLayerNames)
+			for (const FName& TargetLayerName : RenderParams.RenderGroupTargetLayerNames)
 			{
 				FMergePaintLayerParams& MergePaintLayerParams = MergePaintLayersParams.Emplace_GetRef(TargetLayerName);
 
@@ -5921,43 +5916,47 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 				}
 			}
 
-			ENQUEUE_RENDER_COMMAND(LandscapeLayers_Cmd_WeightmapsMergeEditLayer)(
-				[ MergePaintLayersParams
+			auto RDGCommand =
+				[MergePaintLayersParams
 				, OutputResource = WriteRT->GetRenderTarget2DArray()->GetResource()
 				, OutputResourceName = WriteRT->GetDebugName()
 				, CurrentEditLayerResource = CurrentLayerReadRT->GetRenderTarget2DArray()->GetResource()
 				, PreviousEditLayersResource = PreviousLayersReadRT->GetRenderTarget2DArray()->GetResource()
-				, EffectiveTextureSize = InRenderParams.MergeRenderContext->GetCurrentRenderBatch()->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false) ]
-				(FRHICommandListImmediate& InRHICmdList)
-			{
-				SCOPED_DRAW_EVENTF(InRHICmdList, LandscapeLayers, TEXT("MergeEditLayer -> %s"), OutputResourceName);
-				FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("WeightmapsMergeEditLayer"));
-
-				FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
-				FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
-				FRDGTextureSRVRef CurrentEditLayerTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
-				FRDGTextureRef PreviousEditLayersTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(PreviousEditLayersResource->TextureRHI, TEXT("PreviousEditLayersTexture")));
-				FRDGTextureSRVRef PreviousEditLayersTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousEditLayersTextureRef));
-
-				const int32 NumTargetLayers = MergePaintLayersParams.Num();
-				for (int32 TargetLayerIndex = 0; TargetLayerIndex < NumTargetLayers; ++TargetLayerIndex)
+				, EffectiveTextureSize = RenderParams.MergeRenderContext->GetCurrentRenderBatch()->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)]
+				(FRDGBuilder& GraphBuilder)
 				{
-					FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters>();
-					PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndex);
-					PSParams->InPaintLayerIndex = TargetLayerIndex;
-					PSParams->InEditLayerPaintLayerBlendMode = static_cast<uint32>(MergePaintLayersParams[TargetLayerIndex].EditLayerPaintLayerBlendMode);
-					PSParams->InEditLayerAlpha = MergePaintLayersParams[TargetLayerIndex].EditLayerAlpha;
-					PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
-					PSParams->InPreviousEditLayersWeightmaps = PreviousEditLayersTextureSRVRef;
+					FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
+					FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
+					FRDGTextureSRVRef CurrentEditLayerTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
+					FRDGTextureRef PreviousEditLayersTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(PreviousEditLayersResource->TextureRHI, TEXT("PreviousEditLayersTexture")));
+					FRDGTextureSRVRef PreviousEditLayersTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousEditLayersTextureRef));
 
-					FLandscapeEditLayersWeightmapsMergeEditLayerPS::MergeEditLayerPS(GraphBuilder, PSParams, MergePaintLayersParams[TargetLayerIndex].PaintLayerName, EffectiveTextureSize);
-				}
+					const int32 NumTargetLayers = MergePaintLayersParams.Num();
+					for (int32 TargetLayerIndex = 0; TargetLayerIndex < NumTargetLayers; ++TargetLayerIndex)
+					{
+						FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters>();
+						PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndex);
+						PSParams->InPaintLayerIndex = TargetLayerIndex;
+						PSParams->InEditLayerPaintLayerBlendMode = static_cast<uint32>(MergePaintLayersParams[TargetLayerIndex].EditLayerPaintLayerBlendMode);
+						PSParams->InEditLayerAlpha = MergePaintLayersParams[TargetLayerIndex].EditLayerAlpha;
+						PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
+						PSParams->InPreviousEditLayersWeightmaps = PreviousEditLayersTextureSRVRef;
 
-				// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-				GraphBuilder.SetTextureAccessFinal(OutputTextureRef, ERHIAccess::RTV);
-
-				GraphBuilder.Execute();
-			});
+						FLandscapeEditLayersWeightmapsMergeEditLayerPS::MergeEditLayerPS(
+							RDG_EVENT_NAME("MergeEditLayer(%s) -> %s", *MergePaintLayersParams[TargetLayerIndex].PaintLayerName.ToString(), *OutputResourceName), GraphBuilder, PSParams, EffectiveTextureSize);
+					}
+				};
+				
+			// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask (even those that end up as SRVMask at the end of this command,
+			//  because they will likely be part of another RDGCommand down the line so we need to maintain an accurate picture of every external texture ever involved in the recorded command so that 
+			//  we can set a proper access when the recorder is flushed (and the FRDGBuilder, executed) :
+			TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList =
+			{
+				{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV },
+				{ CurrentLayerReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+				{ PreviousLayersReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+			};
+			RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 		}
 	}
 }
@@ -6422,78 +6421,85 @@ namespace UE::Landscape::EditLayers::Private
 #endif // ENABLE_VISUAL_LOG
 } // UE::Landscape::EditLayers::Private
 
-void ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(FRenderParams& InRenderParams)
+void ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
+	using namespace UE::Landscape;
 	using namespace UE::Landscape::EditLayers;
 	using namespace UE::Landscape::EditLayers::Private;
 
-	FMergeRenderContext* RenderContext = InRenderParams.MergeRenderContext;
+	FMergeRenderContext* RenderContext = RenderParams.MergeRenderContext;
 	const FMergeRenderBatch* RenderBatch = RenderContext->GetCurrentRenderBatch();
 	ALandscape* Landscape = RenderContext->GetLandscape();
 
-	checkf(InRenderParams.RenderGroupTargetLayerNames.Num() == 1, TEXT("Normals should only be generated on heightmap merge, which should have 1 and only target layer"));
+	checkf(RDGBuilderRecorder.IsRecording(), TEXT("ERenderFlags::RenderMode_Recorded means the command recorder should be recording at this point"));
+	checkf(RenderParams.RenderGroupTargetLayerNames.Num() == 1, TEXT("Normals should only be generated on heightmap merge, which should have 1 and only target layer"));
 
-	RenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV);
+	RenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV, RDGBuilderRecorder);
 	ULandscapeScratchRenderTarget* WriteRT = RenderContext->GetBlendRenderTargetWrite();
 	ULandscapeScratchRenderTarget* ReadRT = RenderContext->GetBlendRenderTargetRead();
-	ULandscapeScratchRenderTarget* ValidityRT = RenderContext->GetValidityRenderTarget(InRenderParams.RenderGroupTargetLayerNames[0]);
+	ULandscapeScratchRenderTarget* ValidityRT = RenderContext->GetValidityRenderTarget(RenderParams.RenderGroupTargetLayerNames[0]);
 	check((WriteRT != nullptr) && (ReadRT != nullptr) && (ValidityRT != nullptr));
 
-	ValidityRT->TransitionTo(ERHIAccess::SRVMask);
+	ValidityRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 	FIntPoint NumComponentsInRenderArea = RenderBatch->MaxComponentKey - RenderBatch->MinComponentKey + 1;
 	check((NumComponentsInRenderArea.X > 0) && (NumComponentsInRenderArea.Y > 0));
 
-	ENQUEUE_RENDER_COMMAND(LandscapeLayers_Cmd_HeightmapsGenerateNormals)(
-		[OutputResource = WriteRT->GetRenderTarget2D()->GetResource()
+	auto RDGCommand =
+		[ OutputResource = WriteRT->GetRenderTarget2D()->GetResource()
 		, OutputResourceName = WriteRT->GetDebugName()
 		, SourceResource = ReadRT->GetRenderTarget2D()->GetResource()
 		, ValidityResource = ValidityRT->GetRenderTarget2D()->GetResource()
 		, EffectiveTextureSize = RenderBatch->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)
 		, LandscapeGridScale = Landscape->GetRootComponent()->GetRelativeScale3D()
 		, ComponentSizeQuads = Landscape->ComponentSizeQuads
-		, NumComponentsInRenderArea]
-		(FRHICommandListImmediate& InRHICmdList)
+		, NumComponentsInRenderArea](FRDGBuilder& GraphBuilder)
+		{
+			FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
+			FRDGTextureRef SourceTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->TextureRHI, TEXT("SourceTexture")));
+			FRDGTextureRef ValidityTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ValidityResource->TextureRHI, TEXT("ValidityTexture")));
+
+			FLandscapeEditLayersHeightmapsGenerateNormalsPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersHeightmapsGenerateNormalsPS::FParameters>();
+			PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction);
+			PSParams->InTextureSize = FUintVector4(EffectiveTextureSize.X, EffectiveTextureSize.Y, SourceResource->GetSizeX(), SourceResource->GetSizeY());
+			PSParams->InLandscapeGridScale = static_cast<FVector3f>(LandscapeGridScale);
+			PSParams->InComponentSizeQuads = ComponentSizeQuads;
+			PSParams->InNumComponents = FUintVector2(NumComponentsInRenderArea.X, NumComponentsInRenderArea.Y);
+			PSParams->InSourceHeightmapSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp>::GetRHI();
+			PSParams->InSourceHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SourceTextureRef));
+			PSParams->InValidityTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(ValidityTextureRef));
+			FLandscapeEditLayersHeightmapsGenerateNormalsPS::GenerateNormalsPS(
+				RDG_EVENT_NAME("GenerateNormals -> %s", *OutputResourceName), GraphBuilder, PSParams, EffectiveTextureSize);
+		};
+
+	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask (even those that end up as SRVMask at the end of this command,
+	//  because they will likely be part of another RDGCommand down the line so we need to maintain an accurate picture of every external texture ever involved in the recorded command so that 
+	//  we can set a proper access when the recorder is flushed (and the FRDGBuilder, executed) :
+	TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList =
 	{
-		SCOPED_DRAW_EVENTF(InRHICmdList, LandscapeLayers, TEXT("GenerateNormals -> %s"), OutputResourceName);
-		FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("HeightmapsGenerateNormals"));
-
-		FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
-		FRDGTextureRef SourceTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->TextureRHI, TEXT("SourceTexture")));
-		FRDGTextureRef ValidityTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ValidityResource->TextureRHI, TEXT("ValidityTexture")));
-
-		FLandscapeEditLayersHeightmapsGenerateNormalsPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersHeightmapsGenerateNormalsPS::FParameters>();
-		PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction);
-		PSParams->InTextureSize = FUintVector4(EffectiveTextureSize.X, EffectiveTextureSize.Y, SourceResource->GetSizeX(), SourceResource->GetSizeY());
-		PSParams->InLandscapeGridScale = static_cast<FVector3f>(LandscapeGridScale);
-		PSParams->InComponentSizeQuads = ComponentSizeQuads;
-		PSParams->InNumComponents = FUintVector2(NumComponentsInRenderArea.X, NumComponentsInRenderArea.Y);
-		PSParams->InSourceHeightmapSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp>::GetRHI();
-		PSParams->InSourceHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SourceTextureRef));
-		PSParams->InValidityTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(ValidityTextureRef));
-		FLandscapeEditLayersHeightmapsGenerateNormalsPS::GenerateNormalsPS(GraphBuilder, PSParams, EffectiveTextureSize);
-
-		// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-		GraphBuilder.SetTextureAccessFinal(OutputTextureRef, ERHIAccess::RTV);
-
-		GraphBuilder.Execute();
-	});
+		{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV },
+		{ ReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+		{ ValidityRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+	};
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
-void ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(FRenderParams& InRenderParams)
+void ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
+	using namespace UE::Landscape;
 	using namespace UE::Landscape::EditLayers;
 	using namespace UE::Landscape::EditLayers::Private;
 
-	check(!InRenderParams.MergeRenderContext->IsHeightmapMerge());
+	checkf(RDGBuilderRecorder.IsRecording(), TEXT("ERenderFlags::RenderMode_Recorded means the command recorder should be recording at this point"));
+	check(!RenderParams.MergeRenderContext->IsHeightmapMerge());
 
-	InRenderParams.MergeRenderContext->CycleBlendRenderTargets(ERHIAccess::RTV);
-	ULandscapeScratchRenderTarget* WriteRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
-	ULandscapeScratchRenderTarget* ReadRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetRead();
+	RenderParams.MergeRenderContext->CycleBlendRenderTargets(ERHIAccess::RTV, RDGBuilderRecorder);
+	ULandscapeScratchRenderTarget* WriteRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
+	ULandscapeScratchRenderTarget* ReadRT = RenderParams.MergeRenderContext->GetBlendRenderTargetRead();
 
 	TArray<FWeightmapPaintLayerInfo> WeightmapPaintLayerInfos;
-	WeightmapPaintLayerInfos.Reserve(InRenderParams.RenderGroupTargetLayerInfos.Num());
-	Algo::Transform(InRenderParams.RenderGroupTargetLayerInfos, WeightmapPaintLayerInfos, [](ULandscapeLayerInfoObject* InLayerInfo)
+	WeightmapPaintLayerInfos.Reserve(RenderParams.RenderGroupTargetLayerInfos.Num());
+	Algo::Transform(RenderParams.RenderGroupTargetLayerInfos, WeightmapPaintLayerInfos, [](ULandscapeLayerInfoObject* InLayerInfo)
 		{
 			check(InLayerInfo != nullptr); // There should only be valid layer infos at this point
 			FWeightmapPaintLayerInfo WeightmapPaintLayerInfo;
@@ -6508,43 +6514,46 @@ void ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(FRenderParams& 
 			return WeightmapPaintLayerInfo;
 		});
 
-	ENQUEUE_RENDER_COMMAND(LandscapeLayers_Cmd_WeightmapsPerformLegacyWeightBlending)(
-		[TargetLayerNames = InRenderParams.RenderGroupTargetLayerNames
+	auto RDGCommand =
+		[TargetLayerNames = RenderParams.RenderGroupTargetLayerNames
 		, WeightmapPaintLayerInfos
 		, OutputResource = WriteRT->GetRenderTarget2DArray()->GetResource()
 		, OutputResourceName = WriteRT->GetDebugName()
 		, CurrentEditLayerResource = ReadRT->GetRenderTarget2DArray()->GetResource()
-		, EffectiveTextureSize = InRenderParams.MergeRenderContext->GetCurrentRenderBatch()->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)]
-		(FRHICommandListImmediate& InRHICmdList)
-	{
-		SCOPED_DRAW_EVENTF(InRHICmdList, LandscapeLayers, TEXT("LegacyWeightBlending -> %s"), OutputResourceName);
-		FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("WeightmapsPerformLegacyWeightBlending"));
-
-		FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture"))/*, ERDGTextureFlags::SkipTracking*/);
-		FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
-		FRDGTextureSRVRef CurrentEditLayerTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
-
-		FRDGBufferRef PaintLayerInfosBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LandscapePaintLayerInfosBuffer"), WeightmapPaintLayerInfos);
-		FRDGBufferSRVRef PaintLayerInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(PaintLayerInfosBuffer));
-
-		const int32 NumTargetLayers = TargetLayerNames.Num();
-		for (int32 TargetLayerIndex = 0; TargetLayerIndex < NumTargetLayers; ++TargetLayerIndex)
+		, EffectiveTextureSize = RenderParams.MergeRenderContext->GetCurrentRenderBatch()->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)](FRDGBuilder& GraphBuilder)
 		{
-			FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::FParameters>();
-			PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndex);
-			PSParams->InPaintLayerIndex = TargetLayerIndex;
-			PSParams->InNumPaintLayers = NumTargetLayers;
-			PSParams->InPaintLayerInfos = PaintLayerInfosBufferSRV;
-			PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
+			FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
+			FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
+			FRDGTextureSRVRef CurrentEditLayerTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
 
-			FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::PerformLegacyWeightBlendingPS(GraphBuilder, PSParams, TargetLayerNames[TargetLayerIndex], EffectiveTextureSize);
-		}
+			FRDGBufferRef PaintLayerInfosBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LandscapePaintLayerInfosBuffer"), WeightmapPaintLayerInfos);
+			FRDGBufferSRVRef PaintLayerInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(PaintLayerInfosBuffer));
 
-		// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-		GraphBuilder.SetTextureAccessFinal(OutputTextureRef, ERHIAccess::RTV);
+			const int32 NumTargetLayers = TargetLayerNames.Num();
+			for (int32 TargetLayerIndex = 0; TargetLayerIndex < NumTargetLayers; ++TargetLayerIndex)
+			{
+				FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::FParameters>();
+				PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndex);
+				PSParams->InPaintLayerIndex = TargetLayerIndex;
+				PSParams->InNumPaintLayers = NumTargetLayers;
+				PSParams->InPaintLayerInfos = PaintLayerInfosBufferSRV;
+				PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
 
-		GraphBuilder.Execute();
-	});
+				FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::PerformLegacyWeightBlendingPS(
+					RDG_EVENT_NAME("LegacyWeightBlending(%s) -> %s", *TargetLayerNames[TargetLayerIndex].ToString(), *OutputResourceName),
+					GraphBuilder, PSParams, EffectiveTextureSize);
+			}
+		};
+	
+	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask (even those that end up as SRVMask at the end of this command,
+	//  because they will likely be part of another RDGCommand down the line so we need to maintain an accurate picture of every external texture ever involved in the recorded command so that 
+	//  we can set a proper access when the recorder is flushed (and the FRDGBuilder, executed) :
+	TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList =
+	{
+		{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV },
+		{ ReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+	};
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
 UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMergeRenderContext(const UE::Landscape::EditLayers::FMergeContext& InMergeContext, const UE::Landscape::EditLayers::FMergeRenderParams& InMergeRenderParams)
@@ -6571,9 +6580,9 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	if (!InMergeContext.IsHeightmapMerge())
 	{
 		for (FName TargetLayerName : InMergeRenderParams.WeightmapLayerNames)
-		{
+	{
 			if (!InMergeContext.IsValidTargetLayerName(TargetLayerName))
-			{
+		{ 
 				UE_LOG(LogLandscape, Warning, TEXT("Target layer \"%s\" was requested by the merge but is invalid (missing its layer info object asset). It will be ignored"), *TargetLayerName.ToString());
 			}
 		}
@@ -6636,7 +6645,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	}
 	else
 	{
-		// First, let's work out the weightmaps inter-dependencies (i.e. horizontal dependencies) : weight-blending requires some weightmaps to be processed together: 
+	// First, let's work out the weightmaps inter-dependencies (i.e. horizontal dependencies) : weight-blending requires some weightmaps to be processed together: 
 		TRACE_CPUPROFILER_EVENT_SCOPE(PrepareRenderGroups);
 
 		TArray<TArray<TBitArray<>>> RelevantRenderGroupsPerRenderer;
@@ -6763,6 +6772,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	const TArray<ULandscapeComponent*> AllComponents = Component2DIndexer.GetAllValues();
 	const TBitArray<> AllValidComponentBitIndices = Component2DIndexer.GetValidValueBitIndices();
 	const int32 NumAllComponents = AllComponents.Num();
+	const FEditLayerRendererState DummyRendererState(&MergeRenderContext);
 
 	// The list of all components that will end up being rendered across all renderers (one bit per component) :
 	TBitArray<> FinalComponentsToRenderInfoBitIndices(false, NumAllComponents);
@@ -7146,21 +7156,49 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			// Now, we have all the info to build our list of successive render steps : process group by group :
 			for (const TBitArray<>& RenderGroup : FinalRenderGroups)
 			{
+				ERenderFlags LastRenderMode = ERenderFlags::None;
+
 				// Execute the required operations for the whole stack of renderers for this group :
 				for (int32 RendererIndex = 0; RendererIndex < LocalNumRenderers; ++RendererIndex)
 				{
 					const FEditLayerRendererRenderInfo& EditLayerRendererRenderInfo = OrderedEditLayerRendererRenderInfos[RendererIndex];
 					TArrayView<ULandscapeComponent*> ComponentsToRender = MakeArrayView(ComponentsForRenderers[RendererIndex]);
 
-					if (!ComponentsToRender.IsEmpty() && EditLayerRendererRenderInfo.RendererState.GetRenderer()->CanRender())
+					if (!ComponentsToRender.IsEmpty())
 					{
+						const ERenderFlags CurrentRenderFlags = EditLayerRendererRenderInfo.RendererState.GetRenderer()->GetRenderFlags(&MergeRenderContext);
+						const ERenderFlags CurrentRenderMode = CurrentRenderFlags & ERenderFlags::RenderMode_Mask;
+						checkf(FMath::CountBits(static_cast<uint8>(CurrentRenderMode)) == 1, TEXT("Render mode should be either Immediate or Recorded"));
+
+						// Initiate or terminate the "render layer on render thread" sequence if necessary :
+						if (CurrentRenderMode == ERenderFlags::RenderMode_Recorded)
+						{
+							if (LastRenderMode != ERenderFlags::RenderMode_Recorded)
+							{
+								MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::BeginRenderCommandRecorder, DummyRendererState, RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
+							}
+						}
+						else if (LastRenderMode == ERenderFlags::RenderMode_Recorded)
+						{
+							MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::EndRenderCommandRecorder, DummyRendererState, RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
+						}
+						LastRenderMode = CurrentRenderMode;
+
 						// Render the content of this render layer : 
-						MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::RenderLayer, EditLayerRendererRenderInfo.RendererState, RenderGroup, ComponentsToRender);
+						FMergeRenderStep::EType RenderStepType = (CurrentRenderMode == ERenderFlags::RenderMode_Immediate)
+							? FMergeRenderStep::EType::RenderLayer_Immediate : FMergeRenderStep::EType::RenderLayer_Recorded;
+						MergeRenderBatch.RenderSteps.Emplace(RenderStepType, EditLayerRendererRenderInfo.RendererState, RenderGroup, ComponentsToRender);
 					}
 				}
 
+				// Insert a final render sequence end step if we ended on a render on the render thread :
+				if (LastRenderMode == ERenderFlags::RenderMode_Recorded)
+				{
+					MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::EndRenderCommandRecorder, DummyRendererState, RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
+				}
+
 				// Finally, signal the group as done for this batch
-				MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::SignalBatchMergeGroupDone, FEditLayerRendererState(&MergeRenderContext), RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
+				MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::SignalBatchMergeGroupDone, DummyRendererState, RenderGroup, MergeRenderBatch.ComponentsToRender.Array());
 
 				MergeRenderContext.MaxNeededNumSlices = FMath::Max(MergeRenderContext.MaxNeededNumSlices, RenderGroup.CountSetBits());
 			}
@@ -7490,8 +7528,10 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 	TSet<ULandscapeComponent*> ResolvedComponents;
 	ResolvedComponents.Reserve(InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender.Num());
 
+	// TODO [jonathan.bard] : this could also be recorded into RDGBuilderRecorder to avoid using additional FRDGBuilders at this step...
 	// Callback executed each time a render batch is done computing the requested into, just before releasing the render resources : 
-	auto OnRenderBatchGroupDone = [&ResolvedComponents, &InUpdateLayersContentContext, OnEditLayersMergedDelegate = &OnEditLayersMergedDelegate](const FMergeRenderContext::FOnRenderBatchTargetGroupDoneParams& InParams)
+	auto OnRenderBatchGroupDone = [&ResolvedComponents, &InUpdateLayersContentContext, OnEditLayersMergedDelegate = &OnEditLayersMergedDelegate]
+		(const FMergeRenderContext::FOnRenderBatchTargetGroupDoneParams& InParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 	{
 		ALandscape* Landscape = InParams.MergeRenderContext->GetLandscape();
 
@@ -7537,7 +7577,7 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 			RHI_BREADCRUMB_EVENT_GAMETHREAD("CopyMip0AndExpand");
 
 			// Recompose mip0 of the final heightmaps, subsection by subsection, to duplicate borders : 
-			InParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::SRVMask); // TODO [jonathan.bard] : This should be CopyDst but ExecuteCopyLayersTexture doesn't allow for it ATM
+			InParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::SRVMask, RDGBuilderRecorder); // TODO [jonathan.bard] : This should be CopyDst but ExecuteCopyLayersTexture doesn't allow for it ATM
 			ULandscapeScratchRenderTarget* ReadRT = InParams.MergeRenderContext->GetBlendRenderTargetRead();
 
 			OnEditLayersMergedDelegate->Broadcast(FOnLandscapeEditLayersMergedParams(ReadRT->GetRenderTarget(),
@@ -7597,7 +7637,7 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 
 			// "Expand" the scratch render target : 
 			// Copy sub-section by sub-section in order to duplicate borders :
-			InParams.MergeRenderContext->RenderExpandedRenderTarget(*InParams.RenderBatch);
+			InParams.MergeRenderContext->RenderExpandedRenderTarget(*InParams.RenderBatch, RDGBuilderRecorder);
 		}
 
 		// Generate the mips from the expanded RT and copy to the final texture mips
@@ -7610,7 +7650,7 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 			FIntPoint CurrentMipSubsectionSize = Landscape->SubsectionSizeQuads + 1;
 			for (int32 MipIndex = 1; MipIndex < NumMips; ++MipIndex)
 			{
-				InParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV);
+				InParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::RTV, RDGBuilderRecorder);
 				ULandscapeScratchRenderTarget* WriteRT = InParams.MergeRenderContext->GetBlendRenderTargetWrite();
 				ULandscapeScratchRenderTarget* ReadRT = InParams.MergeRenderContext->GetBlendRenderTargetRead();
 				CurrentMipResolution /= 2;
@@ -7652,7 +7692,7 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 				{
 					RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy mip %i", MipIndex);
 
-					WriteRT->TransitionTo(ERHIAccess::SRVMask);
+					WriteRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 					TArray<FLandscapeLayersCopyTextureParams> DeferredCopyTextures;
 					for (ULandscapeComponent* Component : ComponentsToResolveThisBatch)
 					{
@@ -10399,7 +10439,8 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 	}
 
 	// Callback executed each time a render batch is done computing the requested into, just before releasing the render resources : 
-	auto OnRenderBatchGroupDone = [&ResolvedLandscapeComponents, &TexturesNeedingResolve, &InUpdateLayersContentContext, OnEditLayersMergedDelegate = &OnEditLayersMergedDelegate](const FMergeRenderContext::FOnRenderBatchTargetGroupDoneParams& InParams)
+	auto OnRenderBatchGroupDone = [&ResolvedLandscapeComponents, &TexturesNeedingResolve, &InUpdateLayersContentContext, OnEditLayersMergedDelegate = &OnEditLayersMergedDelegate]
+		(const FMergeRenderContext::FOnRenderBatchTargetGroupDoneParams& InParams, FRDGBuilderRecorder& RDGBuilderRecorder)
 	{
 		// We can now finalize the weightmaps : since we don't use SUPPORTS_LANDSCAPE_EDITORONLY_UBER_MATERIAL yet, each component that has been rendered should have a complete set of weightmaps that has been regenerated
 		//  already so we need to repack those into the appropriate weightmap channels
@@ -10407,7 +10448,7 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 		ALandscape* Landscape = InParams.MergeRenderContext->GetLandscape();
 
 		// Cycle render targets one last time so we can read from the last RT we've written to :
-		InParams.MergeRenderContext->CycleBlendRenderTargets();
+			InParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::None, RDGBuilderRecorder);
 		ULandscapeScratchRenderTarget* ReadRT = InParams.MergeRenderContext->GetBlendRenderTargetRead();
 
 		OnEditLayersMergedDelegate->Broadcast(FOnLandscapeEditLayersMergedParams(ReadRT->GetRenderTarget(),

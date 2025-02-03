@@ -425,12 +425,12 @@ void FEditLayerTargetTypeState::SetTargetTypeMask(ELandscapeToolTargetTypeFlags 
 		const int32 VisibilityTargetLayerIndex = MergeContext->GetVisibilityTargetLayerIndex();
 		if (VisibilityTargetLayerIndex != INDEX_NONE)
 		{
-			if (EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility))
-			{
+		if (EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility))
+		{
 				AddWeightmap(VisibilityTargetLayerIndex);
-			}
+		}
 			else if (WeightmapTargetLayerBitIndices[VisibilityTargetLayerIndex])
-			{
+		{
 				RemoveWeightmap(VisibilityTargetLayerIndex);
 			}
 		}
@@ -555,16 +555,16 @@ FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeCon
 	//  can render them without requesting the presence of other target layers (e.g. no weight-blending)
 	InMergeContext->ForEachTargetLayer(SupportedTargetTypeState.GetActiveWeightmapBitIndices(), 
 		[InMergeContext, InRenderer, this](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
-		{
+	{
 			const int32 RenderGroupCount = Algo::CountIf(RenderGroups, [InTargetLayerIndex](const TBitArray<>& InRenderGroup) { return InRenderGroup[InTargetLayerIndex]; });
-			checkf(RenderGroupCount < 2, TEXT("Target layer %s belongs to more than 1 render group in edit layer renderer %s. This is forbidden: in the end, it must belong to 1 and 1 only."),
+		checkf(RenderGroupCount < 2, TEXT("Target layer %s belongs to more than 1 render group in edit layer renderer %s. This is forbidden: in the end, it must belong to 1 and 1 only."),
 				*InTargetLayerName.ToString(), *InRenderer->GetEditLayerRendererDebugName());
-			if (RenderGroupCount == 0)
-			{
+		if (RenderGroupCount == 0)
+		{
 				TBitArray<> RenderGroup = InMergeContext->BuildTargetLayerBitIndices(false);
 				RenderGroup[InTargetLayerIndex] = true;
 				RenderGroups.Add(RenderGroup);
-			}
+}
 			return true;
 		});
 
@@ -608,7 +608,7 @@ void FEditLayerRendererState::EnableWeightmap(ELandscapeToolTargetType InTargetT
 		UpdateActiveTargetTypeState();
 	}
 }
-
+	
 void FEditLayerRendererState::EnableWeightmapChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName)
 {
 	EnableWeightmap(InTargetType, (InWeightmapLayerName != NAME_None) ? MergeContext->GetTargetLayerIndexForNameChecked(InWeightmapLayerName) : INDEX_NONE);
@@ -913,7 +913,7 @@ void FMergeRenderContext::FreeBatchResources(const FMergeRenderBatch& InRenderBa
 	PerTargetLayerValidityRenderTargets.Empty();
 }
 
-void FMergeRenderContext::CycleBlendRenderTargets(ERHIAccess InDesiredWriteAccess)
+void FMergeRenderContext::CycleBlendRenderTargets(ERHIAccess InDesiredWriteAccess, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	const bool bFirstWrite = (CurrentBlendRenderTargetWriteIndex < 0);
 	CurrentBlendRenderTargetWriteIndex = (CurrentBlendRenderTargetWriteIndex + 1) % BlendRenderTargets.Num();
@@ -923,11 +923,11 @@ void FMergeRenderContext::CycleBlendRenderTargets(ERHIAccess InDesiredWriteAcces
 		// Optionally clear the write render target for debug purposes : 
 		if (CVarLandscapeEditLayersClearBeforeEachWriteToScratch.GetValueOnGameThread())
 		{
-			GetBlendRenderTargetWrite()->Clear();
+			GetBlendRenderTargetWrite()->Clear(RDGBuilderRecorder);
 		}
 
 		// Change the state of the new Read and Write (ReadPrevious is already SRV since it was Read before)
-		ULandscapeScratchRenderTarget::FTransitionBatcherScope TransitionsScope;
+		ULandscapeScratchRenderTarget::FTransitionBatcherScope TransitionsScope(RDGBuilderRecorder);
 		TransitionsScope.TransitionTo(GetBlendRenderTargetRead(), ERHIAccess::SRVMask);
 		if (InDesiredWriteAccess != ERHIAccess::None)
 		{
@@ -977,8 +977,10 @@ void FMergeRenderContext::ResetVisualLogOffset()
 	CurrentVisualLogOffset = FVector(ForceInitToZero);
 }
 
-void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& InRenderBatch)
+void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& InRenderBatch, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
+	using namespace UE::Landscape;
+
 	struct FTextureAndRects
 	{
 		FTextureAndRects(const FName& InTargetLayerName, const FString& InTextureDebugName, FTextureResource* InTextureResource)
@@ -996,13 +998,13 @@ void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& I
 	TArray<FTextureAndRects> TexturesAndRects;
 	TexturesAndRects.Reserve(InRenderBatch.TargetLayerBitIndices.CountSetBits());
 	ForEachTargetLayer(InRenderBatch.TargetLayerBitIndices,
-		[this, &TexturesAndRects, &InRenderBatch](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+		[this, &RDGBuilderRecorder, &TexturesAndRects, &InRenderBatch](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 		{
 			ULandscapeScratchRenderTarget* ScratchRenderTarget = PerTargetLayerValidityRenderTargets.FindChecked(InTargetLayerName);
 			check(ScratchRenderTarget != nullptr);
 
 			// Make sure the validity mask is entirely cleared first:
-			ScratchRenderTarget->Clear();
+			ScratchRenderTarget->Clear(RDGBuilderRecorder);
 
 			FTextureAndRects& TextureAndRects = TexturesAndRects.Emplace_GetRef(InTargetLayerName, ScratchRenderTarget->GetDebugName(), ScratchRenderTarget->GetRenderTarget2D()->GetResource());
 
@@ -1015,49 +1017,53 @@ void FMergeRenderContext::RenderValidityRenderTargets(const FMergeRenderBatch& I
 				TextureAndRects.Rects.Add(FUintVector4(ComponentRect.Min.X, ComponentRect.Min.Y, ComponentRect.Max.X + 1, ComponentRect.Max.Y + 1));
 			}
 
-			ScratchRenderTarget->TransitionTo(ERHIAccess::RTV);
+			ScratchRenderTarget->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
 			return true;
 		});
 
-	ENQUEUE_RENDER_COMMAND(MarkTargetLayersValidity)([TexturesAndRects = MoveTemp(TexturesAndRects)](FRHICommandListImmediate& InRHICmdList)
-	{
-		FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("MarkTargetLayersValidity"));
-
-		for (const FTextureAndRects& TextureAndRects : TexturesAndRects)
+	auto RDGCommand =
+		[TexturesAndRects = MoveTemp(TexturesAndRects)](FRDGBuilder& GraphBuilder)
 		{
-			FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("MarkValidityRects"), MakeArrayView(TextureAndRects.Rects));
-			FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
-			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureAndRects.TextureResource->GetTexture2DRHI(), TEXT("ValidityMask")));
+			for (const FTextureAndRects& TextureAndRects : TexturesAndRects)
+			{
+				FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("MarkValidityRects"), MakeArrayView(TextureAndRects.Rects));
+				FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
+				FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureAndRects.TextureResource->GetTexture2DRHI(), TEXT("ValidityMask")));
 
-			FMarkValidityPSParameters* PassParameters = GraphBuilder.AllocParameters<FMarkValidityPSParameters>();
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-			TShaderRef<FMarkValidityPS> PixelShader = ShaderMap->GetShader<FMarkValidityPS>();
+				FMarkValidityPSParameters* PassParameters = GraphBuilder.AllocParameters<FMarkValidityPSParameters>();
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				TShaderRef<FMarkValidityPS> PixelShader = ShaderMap->GetShader<FMarkValidityPS>();
 
-			FPixelShaderUtils::AddRasterizeToRectsPass<FMarkValidityPS>(GraphBuilder,
-				ShaderMap,
-				RDG_EVENT_NAME("MarkValidity(%s) -> %s", *TextureAndRects.TargetLayerName.ToString(), *TextureAndRects.TextureDebugName),
-				PixelShader,
-				PassParameters,
-				/*ViewportSize = */OutputTexture->Desc.Extent,
-				RectBufferSRV,
-				TextureAndRects.Rects.Num(),
-				/*BlendState = */ nullptr,
-				/*RasterizerState = */ nullptr,
-				/*DepthStencilState = */ nullptr,
-				/*StencilRef = */ 0,
-				/*TextureSize = */ OutputTexture->Desc.Extent);
+				FPixelShaderUtils::AddRasterizeToRectsPass<FMarkValidityPS>(GraphBuilder,
+					ShaderMap,
+					RDG_EVENT_NAME("MarkValidity(%s) -> %s", *TextureAndRects.TargetLayerName.ToString(), *TextureAndRects.TextureDebugName),
+					PixelShader,
+					PassParameters,
+					/*ViewportSize = */OutputTexture->Desc.Extent,
+					RectBufferSRV,
+					TextureAndRects.Rects.Num(),
+					/*BlendState = */ nullptr,
+					/*RasterizerState = */ nullptr,
+					/*DepthStencilState = */ nullptr,
+					/*StencilRef = */ 0,
+					/*TextureSize = */ OutputTexture->Desc.Extent);
+			}
+		};
 
-			// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-			GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::RTV);
-		}
-
-		GraphBuilder.Execute();
-	});
+	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask :
+	TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList;
+	Algo::Transform(TexturesAndRects, RDGExternalTextureAccessFinalList, [](const FTextureAndRects& InTextureAndRects) -> FRDGBuilderRecorder::FRDGExternalTextureAccessFinal
+		{ 
+			return { InTextureAndRects.TextureResource, ERHIAccess::RTV };
+		});
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
-void FMergeRenderContext::RenderExpandedRenderTarget(const FMergeRenderBatch& InRenderBatch)
+void FMergeRenderContext::RenderExpandedRenderTarget(const FMergeRenderBatch& InRenderBatch, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
+	using namespace UE::Landscape;
+
 	TArray<FUintVector4> SourceRects, DestinationRects;
 	{
 		TArray<FIntRect> SourceInclusiveRects, DestinationInclusiveRects;
@@ -1069,71 +1075,76 @@ void FMergeRenderContext::RenderExpandedRenderTarget(const FMergeRenderBatch& In
 
 	ULandscapeScratchRenderTarget* WriteRT = GetBlendRenderTargetWrite();
 	ULandscapeScratchRenderTarget* ReadRT = GetBlendRenderTargetRead();
-	WriteRT->TransitionTo(ERHIAccess::RTV);
-	ReadRT->TransitionTo(ERHIAccess::SRVMask);
+	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
+	ReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 	FSceneInterface* SceneInterface = GetLandscape()->GetWorld()->Scene;
 
-	ENQUEUE_RENDER_COMMAND(Expand)(
+	auto RDGCommand =
 		[ SourceRects = MoveTemp(SourceRects)
 		, DestinationRects = MoveTemp(DestinationRects)
 		, OutputResource = WriteRT->GetRenderTarget2D()->GetResource()
 		, SourceResource = ReadRT->GetRenderTarget2D()->GetResource()
-		, SceneInterface] (FRHICommandListImmediate& InRHICmdList)
+		, SceneInterface] (FRDGBuilder& GraphBuilder)
 	{
-		FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("Expand"));
+			FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ExpandRects"), MakeArrayView(DestinationRects));
+			FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
 
-		FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ExpandRects"), MakeArrayView(DestinationRects));
-		FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
+			FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ExpandRectsUVs"), MakeArrayView(SourceRects));
+			FRDGBufferSRVRef RectUVBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectUVBuffer, PF_R32G32B32A32_UINT));
 
-		FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ExpandRectsUVs"), MakeArrayView(SourceRects));
-		FRDGBufferSRVRef RectUVBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectUVBuffer, PF_R32G32B32A32_UINT));
+			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTexture2DRHI(), TEXT("OutputTexture")));
+			FRDGTextureRef SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->GetTexture2DRHI(), TEXT("SourceTexture")));
 
-		FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTexture2DRHI(), TEXT("OutputTexture")));
-		FRDGTextureRef SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->GetTexture2DRHI(), TEXT("SourceTexture")));
+			// TODO [jonathan.bard] this is just a rhi validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
+			// Create a SceneView to please the shader bindings, but it's unused in practice 
+			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game)).SetTime(FGameTime::GetTimeSinceAppStart()));
+			FSceneViewInitOptions ViewInitOptions;
+			ViewInitOptions.ViewFamily = &ViewFamily;
+			ViewInitOptions.SetViewRectangle(FIntRect(0, 0, 1, 1)); // Use a dummy rect to avoid a check(slow)
+			GetRendererModule().CreateAndInitSingleView(GraphBuilder.RHICmdList, &ViewFamily, &ViewInitOptions);
+			const FSceneView* View = ViewFamily.Views[0];
 
-		// TODO [jonathan.bard] this is just a rhi validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
-		// Create a SceneView to please the shader bindings, but it's unused in practice 
-		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game)).SetTime(FGameTime::GetTimeSinceAppStart()));
-		FSceneViewInitOptions ViewInitOptions;
-		ViewInitOptions.ViewFamily = &ViewFamily;
-		ViewInitOptions.SetViewRectangle(FIntRect(0, 0, 1, 1)); // Use a dummy rect to avoid a check(slow)
-		GetRendererModule().CreateAndInitSingleView(InRHICmdList, &ViewFamily, &ViewInitOptions);
-		const FSceneView* View = ViewFamily.Views[0];
+			FCopyQuadsPSParameters* PassParameters = GraphBuilder.AllocParameters<FCopyQuadsPSParameters>();
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
+			PassParameters->PS.View = View->ViewUniformBuffer;
+			PassParameters->PS.InSourceTexture = SourceTexture;
 
-		FCopyQuadsPSParameters* PassParameters = GraphBuilder.AllocParameters<FCopyQuadsPSParameters>();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
-		PassParameters->PS.View = View->ViewUniformBuffer;
-		PassParameters->PS.InSourceTexture = SourceTexture;
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			TShaderRef<FCopyQuadsPS> PixelShader = ShaderMap->GetShader<FCopyQuadsPS>();
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-		TShaderRef<FCopyQuadsPS> PixelShader = ShaderMap->GetShader<FCopyQuadsPS>();
+			FPixelShaderUtils::AddRasterizeToRectsPass<FCopyQuadsPS>(GraphBuilder,
+				ShaderMap,
+				RDG_EVENT_NAME("CopyQuadsPS"),
+				PixelShader,
+				PassParameters,
+				/*ViewportSize = */OutputTexture->Desc.Extent,
+				RectBufferSRV,
+				DestinationRects.Num(),
+				/*BlendState = */nullptr,
+				/*RasterizerState = */nullptr,
+				/*DepthStencilState = */nullptr,
+				/*StencilRef = */0,
+				/*TextureSize = */SourceTexture->Desc.Extent,
+				RectUVBufferSRV);
+		};
 
-		FPixelShaderUtils::AddRasterizeToRectsPass<FCopyQuadsPS>(GraphBuilder,
-			ShaderMap,
-			RDG_EVENT_NAME("CopyQuadsPS"),
-			PixelShader,
-			PassParameters,
-			/*ViewportSize = */OutputTexture->Desc.Extent,
-			RectBufferSRV,
-			DestinationRects.Num(),
-			/*BlendState = */nullptr,
-			/*RasterizerState = */nullptr,
-			/*DepthStencilState = */nullptr,
-			/*StencilRef = */0,
-			/*TextureSize = */SourceTexture->Desc.Extent,
-			RectUVBufferSRV);
-
-		// We need to specify the final state of the external textures to prevent the graph build from transitioning them to SRVMask :
-		GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::RTV);
-		GraphBuilder.SetTextureAccessFinal(SourceTexture, ERHIAccess::SRVMask);
-
-		GraphBuilder.Execute();
-	});
+	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask (even those that end up as SRVMask at the end of this command,
+	//  because they will likely be part of another RDGCommand down the line so we need to maintain an accurate picture of every external texture ever involved in the recorded command so that 
+	//  we can set a proper access when the recorder is flushed (and the FRDGBuilder, executed) :
+	TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList =
+	{
+		{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV },
+		{ ReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask }
+	};
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
-void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams&)> OnBatchTargetGroupDone)
+void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnBatchTargetGroupDone)
 {
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::EditLayers;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMergeRenderContext::Render);
 
 	check(CurrentRenderBatchIndex == INDEX_NONE);
@@ -1147,8 +1158,11 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 
 	AllocateResources();
 
+	// Command recorder when accumulating render commands for several consecutive RenderLayer calls when ERenderFlags::Recorded is used 
+	FRDGBuilderRecorder RDGBuilderRecorder;
+
 	// Kick start the blend render targets : 
-	CycleBlendRenderTargets();
+	CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::None, RDGBuilderRecorder);
 
 	const int32 NumBatches = RenderBatches.Num();
 	for (CurrentRenderBatchIndex = 0; CurrentRenderBatchIndex < NumBatches; ++CurrentRenderBatchIndex)
@@ -1157,8 +1171,8 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 		FString RenderBatchDebugName = FString::Format(TEXT("Render Batch [{0}] : ({1},{2})->({3},{4})"), { CurrentRenderBatchIndex, RenderBatch.SectionRect.Min.X, RenderBatch.SectionRect.Min.Y, RenderBatch.SectionRect.Max.X, RenderBatch.SectionRect.Max.Y });
 		RHI_BREADCRUMB_EVENT_GAMETHREAD("%s", RenderBatchDebugName);
 
-		checkf((RenderBatch.RenderSteps.Num() >= 1) && (RenderBatch.RenderSteps.Last().Type == FMergeRenderStep::EType::SignalBatchMergeGroupDone), TEXT("Any batch should end with a SignalBatchMergeGroupDone step and there \
-			should be at least another step prior to that, otherwise, the batch is just useless."));
+		checkf((RenderBatch.RenderSteps.Num() >= 1) && (RenderBatch.RenderSteps.Last().Type == FMergeRenderStep::EType::SignalBatchMergeGroupDone),
+			TEXT("Any batch should end with a SignalBatchMergeGroupDone step and there should be at least another step prior to that, otherwise, the batch is just useless."));
 
 		AllocateBatchResources(RenderBatch);
 
@@ -1179,89 +1193,149 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 			});
 
 		const int32 NumRenderSteps = RenderBatch.RenderSteps.Num();
+		// Current index of RenderLayer (for debugging purposes)
+		int32 RenderLayerStepIndex = 0;
+		// Index of RenderLayer at which we started recording the current render command sequence
+		int32 RenderCommandStartLayerStepIndex = INDEX_NONE;
 		for (int32 RenderStepIndex = 0; RenderStepIndex < NumRenderSteps; ++RenderStepIndex)
 		{
 			const FMergeRenderStep& RenderStep = RenderBatch.RenderSteps[RenderStepIndex];
-			TArray<FName> RenderGroupTargetLayerNames = ConvertTargetLayerBitIndicesToNames(RenderStep.RenderGroupBitIndices);
-			TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos = bIsHeightmapMerge ? TArray<ULandscapeLayerInfoObject*> { nullptr } : ConvertTargetLayerBitIndicesToLayerInfos(RenderStep.RenderGroupBitIndices);
 
-			// Compute all necessary info about the components affected by this renderer at this step
+			TArray<FName> RenderGroupTargetLayerNames;
+			TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
 			TArray<FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
-			SortedComponentMergeRenderInfos.Reserve(RenderStep.ComponentsToRender.Num());
-			Algo::Transform(RenderStep.ComponentsToRender, SortedComponentMergeRenderInfos, [MinComponentKey = RenderBatch.MinComponentKey](ULandscapeComponent* InComponent)
+
+			// Compute some data for the actual render steps : 
+			if ((RenderStep.Type == FMergeRenderStep::EType::RenderLayer_Immediate)
+				|| (RenderStep.Type == FMergeRenderStep::EType::RenderLayer_Recorded)
+				|| (RenderStep.Type == FMergeRenderStep::EType::SignalBatchMergeGroupDone))
 			{
-				FComponentMergeRenderInfo ComponentMergeRenderInfo;
-				ComponentMergeRenderInfo.Component = InComponent;
+				RenderGroupTargetLayerNames = ConvertTargetLayerBitIndicesToNames(RenderStep.RenderGroupBitIndices);
+				RenderGroupTargetLayerInfos = bIsHeightmapMerge ? TArray<ULandscapeLayerInfoObject*> { nullptr } : ConvertTargetLayerBitIndicesToLayerInfos(RenderStep.RenderGroupBitIndices);
 
-				const FIntPoint ComponentKey = InComponent->GetComponentKey();
-				const FIntPoint LocalComponentKey = ComponentKey - MinComponentKey;
-				check((LocalComponentKey.X >= 0) && (LocalComponentKey.Y >= 0));
-				ComponentMergeRenderInfo.ComponentKeyInRenderArea = LocalComponentKey;
-				// Area in the render target for this component : 
-				ComponentMergeRenderInfo.ComponentRegionInRenderArea = FIntRect(LocalComponentKey * InComponent->ComponentSizeQuads, (LocalComponentKey + 1) * InComponent->ComponentSizeQuads);
-
-				return ComponentMergeRenderInfo;
-			});
-			SortedComponentMergeRenderInfos.Sort();
-
-			// Is it a step involving a renderer ? 
-			if (ILandscapeEditLayerRenderer* Renderer = RenderStep.RendererState.GetRenderer())
-			{
-				if (RenderStep.Type == FMergeRenderStep::EType::RenderLayer)
+				// Compute all necessary info about the components affected by this renderer at this step
+				SortedComponentMergeRenderInfos.Reserve(RenderStep.ComponentsToRender.Num());
+				Algo::Transform(RenderStep.ComponentsToRender, SortedComponentMergeRenderInfos, [MinComponentKey = RenderBatch.MinComponentKey](ULandscapeComponent* InComponent)
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(RenderLayer);
+					FComponentMergeRenderInfo ComponentMergeRenderInfo;
+					ComponentMergeRenderInfo.Component = InComponent;
 
-					check(Renderer->CanRender());
+					const FIntPoint ComponentKey = InComponent->GetComponentKey();
+					const FIntPoint LocalComponentKey = ComponentKey - MinComponentKey;
+					check((LocalComponentKey.X >= 0) && (LocalComponentKey.Y >= 0));
+					ComponentMergeRenderInfo.ComponentKeyInRenderArea = LocalComponentKey;
+					// Area in the render target for this component : 
+					ComponentMergeRenderInfo.ComponentRegionInRenderArea = FIntRect(LocalComponentKey * InComponent->ComponentSizeQuads, (LocalComponentKey + 1) * InComponent->ComponentSizeQuads);
 
-					// TODO[jonathan.bard] offset the world transform to account for the half-pixel offset?
-					//RenderParams.RenderAreaWorldTransform = FTransform(LandscapeTransform.GetRotation(), LandscapeTransform.GetTranslation() + FVector(RenderBatch.SectionRect.Min) /** (double)ComponentSizeQuads - FVector(0.5, 0.5, 0)*/, LandscapeTransform.GetScale3D());
-
-					FString RenderStepProfilingEventName = FString::Format(TEXT("Step [{0}] ({1}): Render {2}"), { RenderStepIndex, *ConvertTargetLayerNamesToString(RenderGroupTargetLayerNames), *Renderer->GetEditLayerRendererDebugName() });
-					RHI_BREADCRUMB_EVENT_GAMETHREAD("%s", RenderStepProfilingEventName);
-
-					// TODO [jonathan.bard] : this is more of a Batch world transform/section rect at the moment. Shall we have a RenderAreaWorldTransform/RenderAreaSectionRect in FRenderParams and a BatchRenderAreaWorldTransform in FMergeRenderBatch?
-					//  because currently the old BP brushes work with FMergeRenderBatch data (i.e. 1 transform for the batch and a section rect for the entire batch) but eventually, renderers might be interested in just their Render step context, 
-					//  that is : 1 matrix corresponding to the bottom left corner of their list of components to render?
-					FTransform RenderAreaWorldTransform = FTransform(FVector(RenderBatch.SectionRect.Min)) * LandscapeTransform;
-					FIntRect RenderAreaSectionRect = RenderBatch.SectionRect;
-				
-					// Drop some visual cues to help understand how each renderer is applied :
-					UE_IFVLOG(
-						if (IsVisualLogEnabled() && bVisualLogMergeProcess)
-						{
-							FTransform RenderAreaWorldTransformForVisLog = FTransform(FVector(RenderBatch.SectionRect.Min)) * LandscapeWorldTransformForVisLog;
-							IncrementVisualLogOffset();
-							UE_VLOG_LOCATION(Landscape, LogLandscape, Log, ComputeVisualLogTransform(RenderAreaWorldTransformForVisLog).GetTranslation(), 10.0f, FColor::Red, TEXT("%s"), *RenderStepProfilingEventName);
-							UE_VLOG_WIREOBOX(Landscape, LogLandscape, Log, FBox(FVector(RenderBatch.SectionRect.Min) - FVector(0.5, 0.5, 0.0), FVector(RenderBatch.SectionRect.Max) - FVector(0.5, 0.5, 0.0)),
-								ComputeVisualLogTransform(LandscapeWorldTransformForVisLog).ToMatrixWithScale(), FColor::White, TEXT(""));
-
-							// Draw each component's bounds rendered by this renderer : 
-							for (const FComponentMergeRenderInfo& ComponentMergeRenderInfo : SortedComponentMergeRenderInfos)
-							{
-								UE_VLOG_WIREOBOX(Landscape, LogLandscape, Log, FBox(FVector(ComponentMergeRenderInfo.ComponentRegionInRenderArea.Min), FVector(ComponentMergeRenderInfo.ComponentRegionInRenderArea.Max)),
-									ComputeVisualLogTransform(RenderAreaWorldTransformForVisLog).ToMatrixWithScale(), FColor::White, TEXT(""));
-							}
-						});
-			
-					ILandscapeEditLayerRenderer::FRenderParams RenderParams(this, RenderGroupTargetLayerNames, RenderGroupTargetLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos, RenderAreaWorldTransform, RenderAreaSectionRect);
-					Renderer->RenderLayer(RenderParams);
-				}
+					return ComponentMergeRenderInfo;
+				});
+				SortedComponentMergeRenderInfos.Sort();
 			}
-			else if ((RenderStep.Type == FMergeRenderStep::EType::SignalBatchMergeGroupDone))
+
+			switch (RenderStep.Type)
+			{
+			case FMergeRenderStep::EType::BeginRenderCommandRecorder:
+			{
+				// Start recording a new sequence of RDG commands in order to let the upcoming FMergeRenderStep::EType::RenderLayer_Recorded steps push their render thread-based "operations" (lambdas)
+				checkf(RDGBuilderRecorder.IsEmpty() && !RDGBuilderRecorder.IsRecording(), TEXT("There shouldn't be any pending command being recorded when starting a new render command"));
+				checkf(RenderCommandStartLayerStepIndex == INDEX_NONE, TEXT("RenderCommandStartLayerStepIndex should be invalid as no render command recording should be active"));
+
+				// Remember the render layer step index at which we started recording the RDG render command : 
+				RenderCommandStartLayerStepIndex = RenderLayerStepIndex;
+				check(RenderCommandStartLayerStepIndex >= 0);
+				RDGBuilderRecorder.StartRecording();
+				break;
+			}
+			case FMergeRenderStep::EType::EndRenderCommandRecorder:
+			{
+				checkf(RDGBuilderRecorder.IsRecording(), TEXT("There should be a pending command being recorded when starting a ending a render command"));
+				checkf(RenderCommandStartLayerStepIndex != INDEX_NONE, TEXT("We should have initiated the render command recording with a begin operation, which should set a valid RenderCommandStartLayerStepIndex"));
+				check(RenderCommandStartLayerStepIndex <= RenderLayerStepIndex);
+
+				// This is where we actually push the current render command with all the render thread operations that have been accumulated on the render command context : 
+				FRDGEventName RDGEventName = (RenderCommandStartLayerStepIndex == RenderLayerStepIndex - 1) 
+					? RDG_EVENT_NAME("Step [%i]", RenderCommandStartLayerStepIndex)
+					: RDG_EVENT_NAME("Steps [%i-%i]", RenderCommandStartLayerStepIndex, RenderLayerStepIndex - 1);
+				RDGBuilderRecorder.StopRecordingAndFlush(MoveTemp(RDGEventName));
+
+				// We've flushed the render command, we can reset the starting render layer step index : 
+				RenderCommandStartLayerStepIndex = INDEX_NONE;
+				break;
+			}
+			case FMergeRenderStep::EType::RenderLayer_Immediate:
+			case FMergeRenderStep::EType::RenderLayer_Recorded:
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(RenderLayer);
+
+				ILandscapeEditLayerRenderer* Renderer = RenderStep.RendererState.GetRenderer();
+				check((Renderer != nullptr) && EnumHasAnyFlags(Renderer->GetRenderFlags(this), ERenderFlags::RenderMode_Mask));
+
+				// TODO[jonathan.bard] offset the world transform to account for the half-pixel offset?
+				//RenderParams.RenderAreaWorldTransform = FTransform(LandscapeTransform.GetRotation(), LandscapeTransform.GetTranslation() + FVector(RenderBatch.SectionRect.Min) /** (double)ComponentSizeQuads - FVector(0.5, 0.5, 0)*/, LandscapeTransform.GetScale3D());
+
+				FString RenderStepProfilingEventName = FString::Format(TEXT("Step [{0}] ({1}): Render {2}"), { RenderLayerStepIndex, *ConvertTargetLayerNamesToString(RenderGroupTargetLayerNames), *Renderer->GetEditLayerRendererDebugName() });
+
+				// TODO [jonathan.bard] : this is more of a Batch world transform/section rect at the moment. Shall we have a RenderAreaWorldTransform/RenderAreaSectionRect in FRenderParams and a BatchRenderAreaWorldTransform in FMergeRenderBatch?
+				//  because currently the old BP brushes work with FMergeRenderBatch data (i.e. 1 transform for the batch and a section rect for the entire batch) but eventually, renderers might be interested in just their Render step context, 
+				//  that is : 1 matrix corresponding to the bottom left corner of their list of components to render?
+				FTransform RenderAreaWorldTransform = FTransform(FVector(RenderBatch.SectionRect.Min)) * LandscapeTransform;
+				FIntRect RenderAreaSectionRect = RenderBatch.SectionRect;
+
+				// Drop some visual cues to help understand how each renderer is applied :
+				UE_IFVLOG(
+					if (IsVisualLogEnabled() && bVisualLogMergeProcess)
+					{
+						FTransform RenderAreaWorldTransformForVisLog = FTransform(FVector(RenderBatch.SectionRect.Min)) * LandscapeWorldTransformForVisLog;
+						IncrementVisualLogOffset();
+						UE_VLOG_LOCATION(Landscape, LogLandscape, Log, ComputeVisualLogTransform(RenderAreaWorldTransformForVisLog).GetTranslation(), 10.0f, FColor::Red, TEXT("%s"), *RenderStepProfilingEventName);
+						UE_VLOG_WIREOBOX(Landscape, LogLandscape, Log, FBox(FVector(RenderBatch.SectionRect.Min) - FVector(0.5, 0.5, 0.0), FVector(RenderBatch.SectionRect.Max) - FVector(0.5, 0.5, 0.0)),
+							ComputeVisualLogTransform(LandscapeWorldTransformForVisLog).ToMatrixWithScale(), FColor::White, TEXT(""));
+
+						// Draw each component's bounds rendered by this renderer : 
+						for (const FComponentMergeRenderInfo& ComponentMergeRenderInfo : SortedComponentMergeRenderInfos)
+						{
+							UE_VLOG_WIREOBOX(Landscape, LogLandscape, Log, FBox(FVector(ComponentMergeRenderInfo.ComponentRegionInRenderArea.Min), FVector(ComponentMergeRenderInfo.ComponentRegionInRenderArea.Max)),
+								ComputeVisualLogTransform(RenderAreaWorldTransformForVisLog).ToMatrixWithScale(), FColor::White, TEXT(""));
+						}
+					});
+
+				ILandscapeEditLayerRenderer::FRenderParams RenderParams(this, RenderGroupTargetLayerNames, RenderGroupTargetLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos, RenderAreaWorldTransform, RenderAreaSectionRect);
+				if (RenderStep.Type == FMergeRenderStep::EType::RenderLayer_Recorded)
+				{
+					checkf(RDGBuilderRecorder.IsRecording(), TEXT("RenderLayer_Recorded must be preceded by a BeginRenderCommandRecorder which should create a command recorder"));
+
+					RDG_RENDER_COMMAND_RECORDER_BREADCRUMB_EVENT(RDGBuilderRecorder, "%s", *RenderStepProfilingEventName);
+					Renderer->RenderLayer(RenderParams, RDGBuilderRecorder);
+				}
+				else
+				{
+					checkf(RDGBuilderRecorder.IsEmpty() && !RDGBuilderRecorder.IsRecording(), TEXT("RenderLayer_Immediate should be preceded by a EndRenderCommandRecorder which should finalize a command recorder and destroy it"));
+
+					RHI_BREADCRUMB_EVENT_GAMETHREAD("%s", RenderStepProfilingEventName);
+					Renderer->RenderLayer(RenderParams, RDGBuilderRecorder);
+				}
+
+				++RenderLayerStepIndex;
+				break;
+			}
+			case FMergeRenderStep::EType::SignalBatchMergeGroupDone:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(MergeGroupDone);
-				RHI_BREADCRUMB_EVENT_GAMETHREAD("Step [%i] (%s) : Render Group Done", RenderStepIndex, ConvertTargetLayerNamesToString(RenderGroupTargetLayerNames));
+				RHI_BREADCRUMB_EVENT_GAMETHREAD("Step [%i] (%s) : Render Group Done", RenderLayerStepIndex, ConvertTargetLayerNamesToString(RenderGroupTargetLayerNames));
 
+				checkf(RDGBuilderRecorder.IsEmpty() && !RDGBuilderRecorder.IsRecording(), TEXT("SignalBatchMergeGroupDone should be preceded by a EndRenderCommandRecorder which should finalize a command recorder and destroy it"));
 				// The last render target we wrote to is the one containing the batch group's merge result : 
 				FOnRenderBatchTargetGroupDoneParams Params(this, RenderBatch, RenderGroupTargetLayerNames, RenderGroupTargetLayerInfos, SortedComponentMergeRenderInfos);
-				OnBatchTargetGroupDone(Params);
+				OnBatchTargetGroupDone(Params, RDGBuilderRecorder);
+				break;
 			}
-			else
-			{
-				check(false); // unknown render step type
+			default:
+				checkf(false, TEXT("Invalid render step type"));
 			}
 		}
 		
+		checkf(RDGBuilderRecorder.IsEmpty() && !RDGBuilderRecorder.IsRecording(), TEXT("We should not have any pending render command recorder at the end of render"));
+
 		FreeBatchResources(RenderBatch);
 	}
 

@@ -5,8 +5,16 @@
 
 #include "LandscapePatchComponent.h"
 #include "LandscapeEditTypes.h"
+#include "RHIAccess.h"
 
 #include "LandscapeCircleHeightPatch.generated.h"
+
+class FTextureResource;
+
+namespace UE::Landscape
+{
+	class FRDGBuilderRecorder;
+} // namespace namespace UE::Landscape
 
 /**
  * The simplest height patch: a circle of flat ground with a falloff past the initial radius across which the
@@ -32,7 +40,8 @@ public:
 		TArray<TBitArray<>>& OutRenderGroups) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
 	virtual TArray<FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
-	virtual void RenderLayer(FRenderParams& InRenderParams) override;
+	virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override { return UE::Landscape::EditLayers::ERenderFlags::RenderMode_Recorded; }
+	virtual void RenderLayer(FRenderParams& InRenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override;
 #endif
 
 	virtual bool CanAffectHeightmap() const override { return !bEditVisibility; }
@@ -60,7 +69,7 @@ protected:
 	bool bExclusiveRadius = false;
 
 private:
-	void ApplyCirclePatch(bool bIsVisibilityLayer,
-		const TFunction<FRHITexture* ()>& RenderThreadLandscapeTextureGetter, int32 LandscapeTextureSliceIndex,
-		const FIntPoint& DestinationResolution, const FTransform& HeightmapCoordsToWorld);
+	void ApplyCirclePatch(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
+		FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
+		const FIntPoint& DestinationResolution, const FTransform& HeightmapCoordsToWorld, ERHIAccess OutputAccess = ERHIAccess::None);
 };

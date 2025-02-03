@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeUtils.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "RHIAccess.h"
 #include "EngineDefines.h"
@@ -17,6 +18,12 @@ class ULandscapeLayerInfoObject;
 class ULandscapeScratchRenderTarget;
 class ULandscapeEditLayerRenderer;
 class ILandscapeEditLayerRenderer;
+class FRDGBuilder;
+class FRHICommandListImmediate;
+namespace UE::Landscape
+{
+	class FRDGBuilderRecorder;
+} // namespace UE::Landscape
 
 namespace UE::Landscape::EditLayers
 {
@@ -642,10 +649,17 @@ struct FMergeRenderParams
  */
 struct FMergeRenderStep
 {
+	/** Describes what kind of operation this render step executes. Despite some of the names in there, those steps all run on the game thread but the _RenderThread ones will defer operations to the render thread. */
 	enum class EType
 	{
-		RenderLayer, // Perform the rendering of a render group on an edit layer on a given world region (i.e. in a batch)
-		SignalBatchMergeGroupDone, // Final step when rendering a render group on a given world region (i.e. in a batch) : allows to retrieve the result of the merge and do something with it (e.g. resolve the final textures)
+		Invalid,
+
+		BeginRenderCommandRecorder, // Initiates a render command recorder that will batch one or several RenderLayer_Recorded operations, runs on the game thread
+		RenderLayer_Recorded, // Performs the rendering of a render group on an edit layer on a given world region (i.e. in a batch), runs on the game thread but this is where render operation (a lambda that will run on the render thread) can be enqueued on the command recorder initiated by BeginRenderCommandRecorder
+		EndRenderCommandRecorder, // Ends the render command recorder initiated by the last BeginRenderCommandRecorder, runs on the game thread but this is where the render command executing the recorded operations from (several) RenderLayer_Recorded step(s) will be pushed (on the render thread, this is where the FRDBuilder is created and executed)
+
+		RenderLayer_Immediate, // Perform the rendering of a render group on an edit layer on a given world region (i.e. in a batch), runs on the game thread
+		SignalBatchMergeGroupDone, // Final step when rendering a render group on a given world region (i.e. in a batch) : runs on the game thread and allows to retrieve the result of the merge and do something with it (e.g. resolve the final textures)
 	};
 
 	FMergeRenderStep(EType InType, const FEditLayerRendererState& InRendererState, const TBitArray<>& InRenderGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
@@ -656,7 +670,7 @@ struct FMergeRenderStep
 	{}
 
 	/** Type of operation for this step */
-	EType Type = EType::RenderLayer;
+	EType Type = EType::Invalid;
 	
 	/** Renderer state to be used this step (only when Type == EType::RenderLayer). This includes the renderer as well as its precise step (e.g. which weightmap are supported? which are enabled?) */
 	FEditLayerRendererState RendererState;
@@ -781,14 +795,15 @@ public:
 	/**
 	 * Cycle between the 3 render targets used for blending:
 	 *  Write becomes Read -> Read becomes ReadPrevious -> ReadPrevious becomes Write
-	 *	The new Write RT will be transitioned to state == InWriteAccess 
+	 *	The new Write RT will be transitioned to state == InDesiredWriteAccess (if != ERHIAccess::None)
 	 *  The new Read RT will be transitioned to state ERHIAccess::SRVMask
 	 *  The new ReadPrevious RT will stay in state ERHIAccess::SRVMask
 	 * 
-	 * @param InDesiredWriteAccess RHI state of the write RT after the operation, if specified
+	 * @param InDesiredWriteAccess RHI state of the write RT after the operation (if InDesiredWriteAccess != ERHIAccess::None)
+	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void CycleBlendRenderTargets(ERHIAccess InDesiredWriteAccess = ERHIAccess::None);
+	LANDSCAPE_API void CycleBlendRenderTargets(ERHIAccess InDesiredWriteAccess, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ULandscapeScratchRenderTarget* GetBlendRenderTargetWrite() const;
@@ -828,7 +843,7 @@ public:
 		/** Additional info about the components that have been processed in this batch render */
 		const TArray<FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
 	};
-	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams&)> OnRenderBatchTargetGroupDone);
+	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnRenderBatchTargetGroupDone);
 
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline FIntPoint GetMaxNeededResolution() const { return MaxNeededResolution; }
@@ -851,11 +866,19 @@ public:
 	LANDSCAPE_API bool IsVisualLogEnabled() const;
 #endif // ENABLE_VISUAL_LOG
 
-	/** Render the stencil render targets for each target layer in this merge for this batch */
-	void RenderValidityRenderTargets(const FMergeRenderBatch& InRenderBatch);
+	/** 
+	 * Render the stencil render targets for each target layer in this merge for this batch 
+	 * @param InRenderBatch current render batch
+	* @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
+	 */
+	void RenderValidityRenderTargets(const FMergeRenderBatch& InRenderBatch, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
-	/** Duplicates the vertex data from the (sub-)sections of the batch, assuming GetBlendRenderTargetRead() is the RT that is read from and GetBlendRenderTargetWrite() the one that is written to */
-	void RenderExpandedRenderTarget(const FMergeRenderBatch& InRenderBatch);
+	/** 
+	 * Duplicates the vertex data from the (sub-)sections of the batch, assuming GetBlendRenderTargetRead() is the RT that is read from and GetBlendRenderTargetWrite() the one that is written to 
+	 * @param InRenderBatch current render batch
+	* @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
+	 */
+	void RenderExpandedRenderTarget(const FMergeRenderBatch& InRenderBatch, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
 	const TBitArray<>& GetFinalTargetLayerBitIndices() const 
 	{ 
@@ -1105,6 +1128,17 @@ public:
 };
 #endif // WITH_EDITOR
 
+enum class ERenderFlags : uint8
+{
+	None = 0,
+
+	// Render mode flags
+	RenderMode_Recorded = (1 << 0), // This renderer can record its render commands into a single FRDGBuilder on the render thread (prefer this if possible), via a FRDGBuilderRecorder in "recording" mode
+	RenderMode_Immediate = (1 << 1), // This renderer enqueues its render commands immediately either via the FRDGBuilderRecorder in "immediate" mode or just enqueuing render commands the usual way
+	RenderMode_Mask = RenderMode_Recorded | RenderMode_Immediate
+};
+ENUM_CLASS_FLAGS(ERenderFlags);
+
 } //namespace UE::Landscape::EditLayers
 
 // ----------------------------------------------------------------------------------
@@ -1217,18 +1251,33 @@ public:
 		PURE_VIRTUAL(ILandscapeEditLayerRenderer::GetRenderItems, return { }; );
 
 	/**
-	 * Indicates whether the renderer actually does anything in the render phase
+	 * @param InMergeContext context containing all sorts of information related to this merge operation
+	 * @return details about how this renderer's render method is implemented 
 	*/
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual bool CanRender() const { return true; }
+	LANDSCAPE_API virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
+		PURE_VIRTUAL(ILandscapeEditLayerRenderer::GetRenderFlags, return UE::Landscape::EditLayers::ERenderFlags::None; );
 
 	/**
 	 * RenderLayer is where the renderer has a chance to render its content and eventually blend it with the merged result of all preceding layers
 	 * It operates on a limited set of components (depending on the size of the render batches) and on a set of target layers (e.g. multiple weightmaps).
-	 * It guarantees access to merged result from preceding layers of each target layer
+	 * It guarantees access to merged result from preceding layers of each target layer. 
+	 * 
+	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
+	 * 
+	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately. 
+	 *  The recorder can be in 2 states, depending on the result from GetRenderFlags
+	 *  - ERenderFlags::RenderMode_Immediate : the recorder is in immediate mode renderer can enqueue render commands just like any other game thread-based renderer
+	 *  - ERenderFlags::RenderMode_Recorded : the function runs on the game thread but is *not* meant to enqueue render commands directly. Instead, it registers
+	 *     consecutive "render commands" via "RDG/render command" accumulated on a FRDGBuilderRecorder. This allows to coalesce several render commands onto the same FRDGBuilder (which is critical 
+	 *     for performance) while still allowing to interleave game thread-based renders (flushing the command recorder, enqueuing the game thread-based render, and starting recording on the same (or a 
+	 *     new) command recorder again...) 
+	 *     TLDR: when using the ERenderFlags::Recorded method, the user should use the command recorder to enqueue lambdas instead if enqueuing render commands directly. 
+	 *     Corollary: Any render command issued by RenderLayer will end up being pushed before the render operations recorded on the RDG command recorder (unless it is flushed), so there's no reason 
+	 *     to actually do it, unless you want those commands to run before the recorded commands
 	*/
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& InRenderParams) {}
+	LANDSCAPE_API virtual void RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) 
+		PURE_VIRTUAL(ILandscapeEditLayerRenderer::RenderLayer, );
 
 #endif // WITH_EDITOR
 };

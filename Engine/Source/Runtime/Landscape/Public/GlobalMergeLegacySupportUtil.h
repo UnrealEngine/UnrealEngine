@@ -58,7 +58,7 @@ protected:
 
 	// Used in RenderAsBlueprintBrush to cache things the same way that blueprint brushes do
 	FTransform CurrentRenderAreaWorldTransform;
-	FIntPoint CurrentRenderAreaSize;
-	FIntPoint CurrentRenderTargetSize;
+	FIntPoint CurrentRenderAreaSize = FIntPoint(ForceInitToZero);
+	FIntPoint CurrentRenderTargetSize = FIntPoint(ForceInitToZero);
 #endif
 };
