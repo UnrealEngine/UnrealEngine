@@ -1637,7 +1637,14 @@ void UAvaShapeDynamicMeshBase::PostEditChangeChainProperty(FPropertyChangedChain
 	if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName() == MeshDatasName)
 	{
 		const int32 MeshDatasIndex = PropertyChangedEvent.GetArrayIndex(MeshDatasName.ToString());
-		const int32 MeshIndex = GetMeshesIndexes().Array()[MeshDatasIndex];
+
+		const TArray<int32> MeshesIndexes = GetMeshesIndexes().Array();
+		if (!MeshesIndexes.IsValidIndex(MeshDatasIndex))
+		{
+			return;
+		}
+
+		const int32 MeshIndex = MeshesIndexes[MeshDatasIndex];
 
 		static const FName MaterialTypeName = GET_MEMBER_NAME_CHECKED(FAvaShapeMeshData, MaterialType);
 		static const FName MaterialName = GET_MEMBER_NAME_CHECKED(FAvaShapeMeshData, Material);

@@ -43,22 +43,37 @@ void FAvaMeshesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 	IDetailCategoryBuilder& MaterialCategoryBuilder = InDetailBuilder.EditCategory(FName("Material"));
 	MaterialCategoryBuilder.SetSortOrder(ShapeCategoryBuilder.GetSortOrder() + 1);
 
-	if (MeshGeneratorsWeak.Num() == 1 && MeshGeneratorsWeak[0].IsValid())
+	// Make sure we have the mesh generator class in multi selection
+	bool bSameMeshGenerator = true;
+	UClass* MeshGeneratorClass = nullptr;
+	for (TArray<TWeakObjectPtr<UAvaShapeDynamicMeshBase>>::TIterator It(MeshGeneratorsWeak); It; ++It)
+	{
+		if (UAvaShapeDynamicMeshBase* MeshGenerator = It->Get())
+		{
+			if (MeshGeneratorClass != nullptr && MeshGeneratorClass != MeshGenerator->GetClass())
+			{
+				bSameMeshGenerator = false;
+				break;
+			}
+			
+			MeshGeneratorClass = MeshGenerator->GetClass();
+		}
+		else
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (!MeshGeneratorsWeak.IsEmpty() && bSameMeshGenerator)
 	{
 		UAvaShapeDynamicMeshBase* DynMesh = MeshGeneratorsWeak[0].Get();
-
-		TSharedPtr<IPropertyHandleMap> MapHandle = MeshDatasHandle->AsMap();
-
-		uint32 Count = 0;
-		MapHandle->GetNumElements(Count);
-
 		const TArray<FName> MeshNames = DynMesh->GetMeshDataNames();
 
-		for (uint32 Index = 0; Index < Count; ++Index)
+		for (int32 Index = 0; Index < MeshNames.Num(); ++Index)
 		{
 			FString MeshName = TEXT("");
 
-			if (Index > 0 || !DynMesh->GetUsePrimaryMaterialEverywhere())
+			if (Index > 0)
 			{
 				MeshName = MeshNames[Index].ToString() + TEXT(" ");
 			}
@@ -153,7 +168,7 @@ void FAvaMeshesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 				return MaterialUVHandle->IsEditable() ? EVisibility::Visible : EVisibility::Hidden;
 			}));
 
-			if (Index < Count - 1)
+			if (Index < MeshNames.Num())
 			{
 				// Separator row
 				FDetailWidgetRow& SeparatorRow = MaterialCategoryBuilder.AddCustomRow(FText::GetEmpty());

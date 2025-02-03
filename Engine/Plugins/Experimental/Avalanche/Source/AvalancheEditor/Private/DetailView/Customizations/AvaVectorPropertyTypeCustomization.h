@@ -113,9 +113,7 @@ private:
 	TWeakPtr<IAvaViewportClient> ViewportClient;
 
 	TSharedPtr<IPropertyHandle> VectorPropertyHandle;
-	TSharedPtr<IPropertyHandle> XPropertyHandle;
-	TSharedPtr<IPropertyHandle> YPropertyHandle;
-	TSharedPtr<IPropertyHandle> ZPropertyHandle;
+	TArray<TSharedPtr<IPropertyHandle>> VectorComponentPropertyHandles;
 
 	/** optional begin values to compute ratios change */
 	TArray<TOptional<FVector>> Begin3DValues;

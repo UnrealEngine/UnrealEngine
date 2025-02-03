@@ -102,9 +102,13 @@ void FAvaVectorPropertyTypeCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 	if (bIsVector3d)
 	{
 		bPixelSizeProperty = VectorPropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UAvaShape3DDynMeshBase, PixelSize3D);
-		XPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector, X));
-		YPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector, Y));
-		ZPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector, Z));
+
+		VectorComponentPropertyHandles =
+		{
+			StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector, X)),
+			StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector, Y)),
+			StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector, Z)),
+		};
 
 		if (StructPropertyHandle->HasMetaData("ClampMin"))
 		{
@@ -168,8 +172,12 @@ void FAvaVectorPropertyTypeCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 	else
 	{
 		bPixelSizeProperty = VectorPropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UAvaShape2DDynMeshBase, PixelSize2D);
-		XPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector2D, X));
-		YPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector2D, Y));
+
+		VectorComponentPropertyHandles =
+		{
+			StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector2D, X)),
+			StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVector2D, Y)),
+		};
 
 		if (StructPropertyHandle->HasMetaData("ClampMin"))
 		{
@@ -358,29 +366,17 @@ TOptional<double> FAvaVectorPropertyTypeCustomization::GetVectorComponent(const 
 	{
 		return TOptional<double>();
 	}
-	double OutValue = 0.f;
-	switch(InComponent)
+
+	if (!VectorComponentPropertyHandles.IsValidIndex(InComponent) || !VectorComponentPropertyHandles[InComponent].IsValid())
 	{
-		case 0:
-			if (XPropertyHandle->GetValue(OutValue) != FPropertyAccess::Success)
-			{
-				return TOptional<double>();
-			}
-		break;
-		case 1:
-			if (YPropertyHandle->GetValue(OutValue) != FPropertyAccess::Success)
-			{
-				return TOptional<double>();
-			}
-		break;
-		case 2:
-			if (ZPropertyHandle->GetValue(OutValue) != FPropertyAccess::Success)
-			{
-				return TOptional<double>();
-			}
-		break;
-		default:
-			return TOptional<double>();
+		return TOptional<double>();
+	}
+
+	double OutValue = 0.f;
+
+	if (VectorComponentPropertyHandles[InComponent]->GetValue(OutValue) != FPropertyAccess::Success)
+	{
+		return TOptional<double>();
 	}
 
 	// handle specific case
@@ -638,14 +634,20 @@ void FAvaVectorPropertyTypeCustomization::SetComponentValue(const double InNewVa
 		default:
 		break;
 	}
+
 	const TArray<bool> PreserveRatios
 	{
 		(RatioMode & ERatioMode::X) != ERatioMode::None && bPreserveRatio,
 		(RatioMode & ERatioMode::Y) != ERatioMode::None && bPreserveRatio,
 		(RatioMode & ERatioMode::Z) != ERatioMode::None && bPreserveRatio
 	};
+
 	// set property per object since we need to handle ratios for each objects
 	const uint8 MaxComponentCount = bIsVector3d ? 3 : 2;
+
+	TArray<TArray<FString>> ComponentValues;
+	ComponentValues.SetNum(MaxComponentCount);
+
 	for (int32 ObjIdx = 0; ObjIdx < SelectedObjectNum; ObjIdx++)
 	{
 		if (!bIsVector3d && !Begin2DValues.IsValidIndex(ObjIdx) && !Begin2DValues[ObjIdx].IsSet())
@@ -656,8 +658,10 @@ void FAvaVectorPropertyTypeCustomization::SetComponentValue(const double InNewVa
 		{
 			continue;
 		}
+
 		// compute clamped ratio for value change
 		const double ClampedRatio = GetClampedRatioValueChange(ObjIdx, InNewValue, InComponent, PreserveRatios);
+
 		// loop for each component (X,Y,Z)
 		for (uint8 ComponentIdx = 0; ComponentIdx < MaxComponentCount; ComponentIdx++)
 		{
@@ -666,30 +670,40 @@ void FAvaVectorPropertyTypeCustomization::SetComponentValue(const double InNewVa
 			{
 				continue;
 			}
+
 			// compute new component value
 			const double NewComponentValue = GetClampedComponentValue(ObjIdx, InNewValue, ClampedRatio, ComponentIdx, InComponent);
+
 			switch(ComponentIdx)
 			{
 				case 0:
 					if (PreserveRatios[0] || ComponentIdx == InComponent)
 					{
-						XPropertyHandle->SetPerObjectValue(ObjIdx, FString::SanitizeFloat(NewComponentValue), InFlags);
+						ComponentValues[ComponentIdx].Emplace(FString::SanitizeFloat(NewComponentValue));
 					}
 					break;
 				case 1:
 					if (PreserveRatios[1] || ComponentIdx == InComponent)
 					{
-						YPropertyHandle->SetPerObjectValue(ObjIdx, FString::SanitizeFloat(NewComponentValue), InFlags);
+						ComponentValues[ComponentIdx].Emplace(FString::SanitizeFloat(NewComponentValue));
 					}
 					break;
 				case 2:
 					if (PreserveRatios[2] || ComponentIdx == InComponent)
 					{
-						ZPropertyHandle->SetPerObjectValue(ObjIdx, FString::SanitizeFloat(NewComponentValue), InFlags);
+						ComponentValues[ComponentIdx].Emplace(FString::SanitizeFloat(NewComponentValue));
 					}
 					break;
 				default:;
 			}
+		}
+	}
+
+	for (int32 Index = 0; Index < VectorComponentPropertyHandles.Num(); Index++)
+	{
+		if (!ComponentValues[Index].IsEmpty() && VectorComponentPropertyHandles[Index].IsValid())
+		{
+			VectorComponentPropertyHandles[Index]->SetPerObjectValues(ComponentValues[Index], InFlags);
 		}
 	}
 }
