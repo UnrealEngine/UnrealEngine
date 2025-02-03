@@ -7,6 +7,8 @@
 #include "MuR/Operations.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConstantBool.h"
+#include "MuT/ASTOpBoolAnd.h"
+#include "MuT/ASTOpBoolNot.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 
@@ -38,13 +40,13 @@ namespace mu
 		// If this tag is already in the list of positive tags, return true as condition
 		if (posTag.Contains(tagIndex))
 		{
-			return m_opPool.Add(new ASTOpConstantBool(true));
+			return OpPool.Add(new ASTOpConstantBool(true));
 		}
 
 		// If this tag is already in the list of negative tags, return false as condition
 		if (negTag.Contains(tagIndex))
 		{
-			return m_opPool.Add(new ASTOpConstantBool(false));
+			return OpPool.Add(new ASTOpConstantBool(false));
 		}
 
 		// Cached?
@@ -103,7 +105,7 @@ namespace mu
 			if (surfCondition && surfCondition->GetOpType()==EOpType::BO_CONSTANT)
 			{
 				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(surfCondition.get());
-				if (constOp->value == false)
+				if (constOp->bValue == false)
 				{
 					continue;
 				}
@@ -112,15 +114,14 @@ namespace mu
 			Ptr<ASTOp> fullCondition;
 			if (surfCondition)
 			{
-				Ptr<ASTOpFixed> f = new ASTOpFixed();
-				f->op.type = EOpType::BO_AND;
-				f->SetChild(f->op.args.BoolBinary.a, surface.ObjectCondition);
-				f->SetChild(f->op.args.BoolBinary.b, surfCondition);
-				fullCondition = m_opPool.Add(f);
+				Ptr<ASTOpBoolAnd> f = new ASTOpBoolAnd;
+				f->A = surface.ObjectCondition;
+				f->B = surfCondition;
+				fullCondition = OpPool.Add(f);
 			}
 			else
 			{
-				fullCondition = m_opPool.Add(surface.ObjectCondition);
+				fullCondition = OpPool.Add(surface.ObjectCondition);
 			}
 
 
@@ -130,11 +131,10 @@ namespace mu
 			}
 			else
 			{
-				Ptr<ASTOpFixed> o = new ASTOpFixed();
-				o->op.type = EOpType::BO_OR;
-				o->SetChild(o->op.args.BoolBinary.a, fullCondition);
-				o->SetChild(o->op.args.BoolBinary.b, c);
-				c = m_opPool.Add(o);
+				Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd();
+				o->A = fullCondition;
+				o->B = c;
+				c = OpPool.Add(o);
 			}
 
 			// Optimise the condition now.
@@ -158,13 +158,13 @@ namespace mu
 		// If this surface is already in the list of positive surfaces, return true as condition
 		if (posSurf.Contains(Index))
 		{
-			return m_opPool.Add(new ASTOpConstantBool(true));
+			return OpPool.Add(new ASTOpConstantBool(true));
 		}
 
 		// If this surface is already in the list of negative surfaces, return false as condition
 		if (negSurf.Contains(Index))
 		{
-			return m_opPool.Add(new ASTOpConstantBool(false));
+			return OpPool.Add(new ASTOpConstantBool(false));
 		}
 
 		Ptr<ASTOp> c;
@@ -176,7 +176,7 @@ namespace mu
 			{
 				// This could happen if a tag is in a variation but noone defines it.
 				// This surface depends on a tag that will never be active, so it will never be used.
-				return m_opPool.Add(new ASTOpConstantBool(false));
+				return OpPool.Add(new ASTOpConstantBool(false));
 			}
 
 			int32 tagIndex = int32(it - &FirstPass->Tags[0]);
@@ -205,7 +205,7 @@ namespace mu
 			{
 				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(tagCondition.get());
 				isConstant = true;
-				constantValue = constOp->value;
+				constantValue = constOp->bValue;
 			}
 
 			if (!isConstant)
@@ -216,11 +216,10 @@ namespace mu
 				}
 				else
 				{
-					Ptr<ASTOpFixed> o = new ASTOpFixed;
-					o->op.type = EOpType::BO_AND;
-					o->SetChild(o->op.args.BoolBinary.a, tagCondition);
-					o->SetChild(o->op.args.BoolBinary.b, c);
-					c = m_opPool.Add(o);
+					Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd;
+					o->A = tagCondition;
+					o->B = c;
+					c = OpPool.Add(o);
 				}
 			}
 			else if (constantValue == true)
@@ -233,7 +232,7 @@ namespace mu
 				Ptr<ASTOpConstantBool> f = new ASTOpConstantBool(false);
 
 				// No need to evaluate anything else.
-				c = m_opPool.Add(f);
+				c = OpPool.Add(f);
 				break;
 			}
 		}
@@ -264,9 +263,7 @@ namespace mu
 			// No condition is equal to a conditional with a true constant
 			if (!tagCondition)
 			{
-				ASTOpConstantBool* ConstOp = new ASTOpConstantBool();
-				ConstOp->value = true;
-				tagCondition = ConstOp;
+				tagCondition = new ASTOpConstantBool(true);
 			}
 
 			// TODO: Optimise the tag condition here
@@ -278,27 +275,25 @@ namespace mu
 			{
 				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(tagCondition.get());
 				isConstant = true;
-				constantValue = constOp->value;
+				constantValue = constOp->bValue;
 			}
 
 
 			if (!isConstant && tagCondition)
 			{
-				Ptr<ASTOpFixed> n = new ASTOpFixed;
-				n->op.type = EOpType::BO_NOT;
-				n->SetChild(n->op.args.BoolNot.source, tagCondition);
+				Ptr<ASTOpBoolNot> n = new ASTOpBoolNot;
+				n->A = tagCondition;
 
 				if (!c)
 				{
-					c = m_opPool.Add(n);
+					c = OpPool.Add(n);
 				}
 				else
 				{
-					Ptr<ASTOpFixed> o = new ASTOpFixed;
-					o->op.type = EOpType::BO_AND;
-					o->SetChild(o->op.args.BoolBinary.a, n);
-					o->SetChild(o->op.args.BoolBinary.b, c);
-					c = m_opPool.Add(o);
+					Ptr<ASTOpBoolAnd> o = new ASTOpBoolAnd;
+					o->A = n;
+					o->B = c;
+					c = OpPool.Add(o);
 				}
 			}
 			else if (isConstant && constantValue == true)
@@ -307,7 +302,7 @@ namespace mu
 				Ptr<ASTOpConstantBool> f = new ASTOpConstantBool(false);
 
 				// No need to evaluate anything else.
-				c = m_opPool.Add(f);
+				c = OpPool.Add(f);
 				break;
 			}
 		}
@@ -414,10 +409,9 @@ namespace mu
 					Surface.NegativeTags,
 					Empty, Empty, Empty, Empty);
 
-				Ptr<ASTOpFixed> ConditionOp = new ASTOpFixed();
-				ConditionOp->op.type = EOpType::BO_AND;
-				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.a, Surface.ObjectCondition);
-				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.b, c);
+				Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
+				ConditionOp->A = Surface.ObjectCondition;
+				ConditionOp->B = c;
 
 				Surface.FinalCondition = ConditionOp;
 			}
@@ -433,11 +427,10 @@ namespace mu
 			//		Surface.Edits[EditIndex].NegativeTags,
 			//		Empty, Empty, Empty, Empty);
 
-			//	Ptr<ASTOpFixed> OpAnd = new ASTOpFixed;
-			//	OpAnd->op.type = EOpType::BO_AND;
-			//	OpAnd->SetChild(OpAnd->op.args.BoolBinary.a, Edit.Condition);
-			//	OpAnd->SetChild(OpAnd->op.args.BoolBinary.b, c);
-			//	c = m_opPool.Add(OpAnd);
+			//	Ptr<ASTOpBoolAnd> OpAnd = new ASTOpBoolAnd;
+			//	OpAnd->a = Edit.Condition;
+			//	OpAnd->b = c;
+			//	c = OpPool.Add(OpAnd);
 			//	
 			//	Edit.Condition = OpAnd;
 			//}
@@ -451,10 +444,9 @@ namespace mu
 				FirstPass->Modifiers[ModifierIndex].NegativeTags,
 				Empty, Empty, Empty, Empty);
 			
-			Ptr<ASTOpFixed> ConditionOp = new ASTOpFixed();
-			ConditionOp->op.type = EOpType::BO_AND;
-			ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.a, FirstPass->Modifiers[ModifierIndex].ObjectCondition);
-			ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.b, c);
+			Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd;
+			ConditionOp->A = FirstPass->Modifiers[ModifierIndex].ObjectCondition;
+			ConditionOp->B = c;
 
 			FirstPass->Modifiers[ModifierIndex].FinalCondition = ConditionOp;
 		}

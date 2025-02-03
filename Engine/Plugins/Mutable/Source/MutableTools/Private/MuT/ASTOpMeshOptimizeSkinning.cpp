@@ -66,7 +66,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshOptimizeSkinningArgs Args = {};
+			OP::MeshOptimizeSkinningArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Source)
 			{

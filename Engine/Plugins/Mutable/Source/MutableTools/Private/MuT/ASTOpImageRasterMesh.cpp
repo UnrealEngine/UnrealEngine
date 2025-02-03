@@ -137,34 +137,34 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageRasterMeshArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageRasterMeshArgs Args;
+			FMemory::Memzero(Args);
 
-			args.BlockId = BlockId;
-			args.LayoutIndex = LayoutIndex;
-			args.sizeX = SizeX;
-			args.sizeY = SizeY;
-			args.SourceSizeX = SourceSizeX;
-			args.SourceSizeY = SourceSizeY;
-			args.CropMinX = CropMinX;
-			args.CropMinY = CropMinY;
-			args.UncroppedSizeX = UncroppedSizeX;
-			args.UncroppedSizeY = UncroppedSizeY;
-			args.bIsRGBFadingEnabled = bIsRGBFadingEnabled;
-			args.bIsAlphaFadingEnabled = bIsAlphaFadingEnabled;
-			args.SamplingMethod = static_cast<uint8>(SamplingMethod);
-			args.MinFilterMethod = static_cast<uint8>(MinFilterMethod);
+			Args.BlockId = BlockId;
+			Args.LayoutIndex = LayoutIndex;
+			Args.sizeX = SizeX;
+			Args.sizeY = SizeY;
+			Args.SourceSizeX = SourceSizeX;
+			Args.SourceSizeY = SourceSizeY;
+			Args.CropMinX = CropMinX;
+			Args.CropMinY = CropMinY;
+			Args.UncroppedSizeX = UncroppedSizeX;
+			Args.UncroppedSizeY = UncroppedSizeY;
+			Args.bIsRGBFadingEnabled = bIsRGBFadingEnabled;
+			Args.bIsAlphaFadingEnabled = bIsAlphaFadingEnabled;
+			Args.SamplingMethod = static_cast<uint8>(SamplingMethod);
+			Args.MinFilterMethod = static_cast<uint8>(MinFilterMethod);
 
-			if (mesh) args.mesh = mesh->linkedAddress;
-			if (image) args.image = image->linkedAddress;
-			if (angleFadeProperties) args.angleFadeProperties = angleFadeProperties->linkedAddress;
-			if (mask) args.mask = mask->linkedAddress;
-			if (projector) args.projector = projector->linkedAddress;
+			if (mesh) Args.mesh = mesh->linkedAddress;
+			if (image) Args.image = image->linkedAddress;
+			if (angleFadeProperties) Args.angleFadeProperties = angleFadeProperties->linkedAddress;
+			if (mask) Args.mask = mask->linkedAddress;
+			if (projector) Args.projector = projector->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 
@@ -344,11 +344,11 @@ namespace mu
 				//	nop->type = EOpType::IM_CONDITIONAL;
 
 				//	Ptr<ASTOpFixed> aOp = mu::Clone<ASTOpFixed>(this);
-				//	aOp->SetChild(aOp->op.args.ImageRasterMesh.mesh, nop->yes);
+				//	aOp->SetChild(aOp->op.Args.ImageRasterMesh.mesh, nop->yes);
 				//	nop->yes = aOp;
 
 				//	Ptr<ASTOpFixed> bOp = mu::Clone<ASTOpFixed>(this);
-				//	bOp->SetChild(bOp->op.args.ImageRasterMesh.mesh, nop->no);
+				//	bOp->SetChild(bOp->op.Args.ImageRasterMesh.mesh, nop->no);
 				//	nop->no = bOp;
 
 				//	at = nop;

@@ -66,7 +66,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshApplyPoseArgs Args = {};
+			OP::MeshApplyPoseArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base) Args.base = Base->linkedAddress;
 			if (Pose) Args.pose = Pose->linkedAddress;

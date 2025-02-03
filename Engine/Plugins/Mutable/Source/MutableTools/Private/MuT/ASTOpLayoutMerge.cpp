@@ -78,16 +78,16 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::LayoutMergeArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::LayoutMergeArgs Args;
+			FMemory::Memzero(Args);
 
-			if (Base) args.Base = Base->linkedAddress;
-			if (Added) args.Added = Added->linkedAddress;
+			if (Base) Args.Base = Base->linkedAddress;
+			if (Added) Args.Added = Added->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

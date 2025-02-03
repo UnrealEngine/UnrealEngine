@@ -67,7 +67,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshMaskDiffArgs Args = {};
+			OP::MeshMaskDiffArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Source) Args.Source = Source->linkedAddress;
 			if (Fragment) Args.Fragment = Fragment->linkedAddress;

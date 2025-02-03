@@ -86,18 +86,18 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImagePixelFormatArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImagePixelFormatArgs Args;
+			FMemory::Memzero(Args);
 
-			args.format = Format;
-			args.formatIfAlpha = FormatIfAlpha;
-			if (Source) args.source = Source->linkedAddress;
+			Args.format = Format;
+			Args.formatIfAlpha = FormatIfAlpha;
+			if (Source) Args.source = Source->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::IM_PIXELFORMAT);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

@@ -16,6 +16,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/ASTOpConstantResource.h"
+#include "MuT/ASTOpConstantColor.h"
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
@@ -769,12 +770,8 @@ namespace mu
 					// It is more efficient to just have an instruction for it instead, to avoid the overhead
 					// of data loading. 
 					// Warning This eliminates the mips. \TODO: Add support for mips in plaincolour instruction?
-					Ptr<ASTOpFixed> NewColor = new ASTOpFixed;
-					NewColor->op.type = EOpType::CO_CONSTANT;
-					NewColor->op.args.ColourConstant.value[0] = PlainColor[0];
-					NewColor->op.args.ColourConstant.value[1] = PlainColor[1];
-					NewColor->op.args.ColourConstant.value[2] = PlainColor[2];
-					NewColor->op.args.ColourConstant.value[3] = PlainColor[3];
+					Ptr<ASTOpConstantColor> NewColor = new ASTOpConstantColor;
+					NewColor->Value = PlainColor;
 
 					Ptr<ASTOpImagePlainColor> NewPlain = new ASTOpImagePlainColor;
 					NewPlain->Color = NewColor;

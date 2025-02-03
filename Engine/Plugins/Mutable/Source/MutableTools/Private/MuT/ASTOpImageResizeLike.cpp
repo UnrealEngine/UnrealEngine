@@ -80,7 +80,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageResizeLikeArgs Args = {};
+			OP::ImageResizeLikeArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Source)
 			{

@@ -11,13 +11,9 @@
 namespace mu
 {
 
-
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	ASTOpConstantBool::ASTOpConstantBool(bool v)
+	ASTOpConstantBool::ASTOpConstantBool(bool InValue)
 	{
-		value = v;
+		bValue = InValue;
 	}
 
 
@@ -26,12 +22,12 @@ namespace mu
 	}
 
 
-	bool ASTOpConstantBool::IsEqual(const ASTOp& otherUntyped) const
+	bool ASTOpConstantBool::IsEqual(const ASTOp& OtherUntyped) const
 	{
-		if (otherUntyped.GetOpType() == GetOpType())
+		if (OtherUntyped.GetOpType() == GetOpType())
 		{
-			const ASTOpConstantBool* other = static_cast<const ASTOpConstantBool*>(&otherUntyped);
-			return value == other->value;
+			const ASTOpConstantBool* other = static_cast<const ASTOpConstantBool*>(&OtherUntyped);
+			return bValue == other->bValue;
 		}
 		return false;
 	}
@@ -39,40 +35,39 @@ namespace mu
 
 	uint64 ASTOpConstantBool::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(EOpType::BO_CONSTANT));
-		hash_combine(res, value);
-		return res;
+		uint64 Result = std::hash<uint64>()(uint64(EOpType::BO_CONSTANT));
+		hash_combine(Result, bValue);
+		return Result;
 	}
 
 
 	mu::Ptr<ASTOp> ASTOpConstantBool::Clone(MapChildFuncRef) const
 	{
-		Ptr<ASTOpConstantBool> n = new ASTOpConstantBool();
-		n->value = value;
-		return n;
+		Ptr<ASTOpConstantBool> New = new ASTOpConstantBool();
+		New->bValue = bValue;
+		return New;
 	}
 
 
-	void ASTOpConstantBool::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpConstantBool::Link(FProgram& Program, FLinkerOptions*)
 	{
 		if (!linkedAddress)
 		{
-			OP::BoolConstantArgs args;
-			memset(&args, 0, sizeof(args));
-			args.value = value;
+			OP::BoolConstantArgs Args;
+			FMemory::Memzero(Args);
+			Args.bValue = bValue;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//        program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::BO_CONSTANT);
-			AppendCode(program.ByteCode, args);
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+			Program.OpAddress.Add(Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
 
 	ASTOp::FBoolEvalResult ASTOpConstantBool::EvaluateBool(ASTOpList&, FEvaluateBoolCache*) const
 	{
-		return value ? BET_TRUE : BET_FALSE;
+		return bValue ? BET_TRUE : BET_FALSE;
 	}
 
 }

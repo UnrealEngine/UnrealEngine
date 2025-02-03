@@ -82,7 +82,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageBlankLayoutArgs Args={};
+			OP::ImageBlankLayoutArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Layout)
 			{

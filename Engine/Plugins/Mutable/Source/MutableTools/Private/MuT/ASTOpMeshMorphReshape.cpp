@@ -69,7 +69,7 @@ namespace mu
 		if (!linkedAddress)
 		{
 			OP::MeshMorphReshapeArgs Args;
-			memset(&Args, 0, sizeof(Args));
+			FMemory::Memzero(Args);
 
 			if (Morph)
 			{

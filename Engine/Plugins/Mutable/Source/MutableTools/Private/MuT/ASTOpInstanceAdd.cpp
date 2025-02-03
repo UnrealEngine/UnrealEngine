@@ -103,15 +103,15 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::InstanceAddArgs args;
-			FMemory::Memzero(&args, sizeof(args));
-			args.id = id;
-			args.ExternalId = ExternalId;
-			args.SharedSurfaceId = SharedSurfaceId;
-			args.name = program.AddConstant(name);
+			OP::InstanceAddArgs Args;
+			FMemory::Memzero(Args);
+			Args.id = id;
+			Args.ExternalId = ExternalId;
+			Args.SharedSurfaceId = SharedSurfaceId;
+			Args.name = program.AddConstant(name);
 
-			if (instance) args.instance = instance->linkedAddress;
-			if (value) args.value = value->linkedAddress;
+			if (instance) Args.instance = instance->linkedAddress;
+			if (value) Args.value = value->linkedAddress;
 
 			if (type == EOpType::IN_ADDIMAGE ||
 				type == EOpType::IN_ADDMESH)
@@ -141,11 +141,11 @@ namespace mu
 
 				if (it != INDEX_NONE)
 				{
-					args.relevantParametersListIndex = it;
+					Args.relevantParametersListIndex = it;
 				}
 				else
 				{
-					args.relevantParametersListIndex = uint32_t(program.ParameterLists.Num());
+					Args.relevantParametersListIndex = uint32_t(program.ParameterLists.Num());
 					program.ParameterLists.Add(params);
 				}
 			}
@@ -153,7 +153,7 @@ namespace mu
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, type);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

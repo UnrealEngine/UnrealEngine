@@ -75,7 +75,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageInvertArgs Args = {};
+			OP::ImageInvertArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base)
 			{

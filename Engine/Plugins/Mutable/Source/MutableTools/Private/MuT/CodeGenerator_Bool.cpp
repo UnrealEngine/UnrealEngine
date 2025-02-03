@@ -11,6 +11,8 @@
 #include "MuT/AST.h"
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpBoolAnd.h"
+#include "MuT/ASTOpBoolNot.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/NodeBool.h"
 #include "MuT/NodeBoolPrivate.h"
@@ -74,10 +76,7 @@ namespace mu
 	{
 		const NodeBoolConstant::Private& node = *Typed->GetPrivate();
 
-		Ptr<ASTOpConstantBool> op = new ASTOpConstantBool();
-		op->value = node.Value;
-
-		result.op = op;
+		result.op = new ASTOpConstantBool(node.Value);
 	}
 
 
@@ -124,12 +123,11 @@ namespace mu
 	{
 		const NodeBoolNot::Private& node = *Typed->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::BO_NOT;
+		Ptr<ASTOpBoolNot> op = new ASTOpBoolNot();
 
 		FBoolGenerationResult ChildResult;
 		GenerateBool(ChildResult, Options, node.m_pSource);
-		op->SetChild(op->op.args.BoolNot.source, ChildResult.op);
+		op->A = ChildResult.op;
 
 		result.op = op;
 	}
@@ -139,15 +137,14 @@ namespace mu
 	{
 		const NodeBoolAnd::Private& node = *Typed->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::BO_AND;
+		Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd;
 
 		FBoolGenerationResult ChildResult;
 		GenerateBool(ChildResult, Options, node.m_pA);
-		op->SetChild(op->op.args.BoolBinary.a, ChildResult.op);
+		op->A = ChildResult.op;
 
 		GenerateBool(ChildResult, Options, node.m_pB);
-		op->SetChild(op->op.args.BoolBinary.b, ChildResult.op);
+		op->B = ChildResult.op;
 
 		result.op = op;
 	}

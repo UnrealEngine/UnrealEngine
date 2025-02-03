@@ -83,36 +83,36 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshClipMorphPlaneArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::MeshClipMorphPlaneArgs Args;
+			FMemory::Memzero(Args);
 
-			if (Source) args.Source = Source->linkedAddress;
+			if (Source) Args.Source = Source->linkedAddress;
 
-			args.MorphShape = (OP::ADDRESS)program.ConstantShapes.Num();
+			Args.MorphShape = (OP::ADDRESS)program.ConstantShapes.Num();
 			program.ConstantShapes.Add(MorphShape);
 
-			args.FaceCullStrategy = FaceCullStrategy;
+			Args.FaceCullStrategy = FaceCullStrategy;
 
-			args.VertexSelectionType = VertexSelectionType;
+			Args.VertexSelectionType = VertexSelectionType;
 			if (VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 			{
 				check(VertexSelectionBone.Id < MAX_uint32);
-				args.VertexSelectionShapeOrBone = VertexSelectionBone.Id;
+				Args.VertexSelectionShapeOrBone = VertexSelectionBone.Id;
 			}
 			else if (VertexSelectionType == EClipVertexSelectionType::Shape)
 			{
-				args.VertexSelectionShapeOrBone = program.AddConstant(SelectionShape);
+				Args.VertexSelectionShapeOrBone = program.AddConstant(SelectionShape);
 			}
 
-			args.Dist = Dist;
-			args.Factor = Factor;
-			args.MaxBoneRadius = VertexSelectionBoneMaxRadius;
+			Args.Dist = Dist;
+			Args.Factor = Factor;
+			Args.MaxBoneRadius = VertexSelectionBoneMaxRadius;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_CLIPMORPHPLANE);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

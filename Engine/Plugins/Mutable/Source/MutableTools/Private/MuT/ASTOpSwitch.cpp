@@ -3,6 +3,7 @@
 #include "MuT/ASTOpSwitch.h"
 
 #include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpConstantInt.h"
 #include "Containers/Map.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
@@ -420,13 +421,11 @@ namespace mu
 		{
 			Ptr<ASTOp> Branch = def.child();
 
-			const ASTOpFixed* typedCondition = static_cast<const ASTOpFixed*>(variable.child().get());
+			const ASTOpConstantInt* typedCondition = static_cast<const ASTOpConstantInt*>(variable.child().get());
 			for (int32 o = 0; o < cases.Num(); ++o)
 			{
 				if (cases[o].branch &&
-					typedCondition->op.args.IntConstant.value
-					==
-					cases[o].condition)
+					typedCondition->Value == (int32)cases[o].condition)
 				{
 					Branch = cases[o].branch.child();
 					break;

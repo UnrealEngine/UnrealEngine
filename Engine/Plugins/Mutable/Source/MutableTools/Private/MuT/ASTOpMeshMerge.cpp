@@ -69,7 +69,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshMergeArgs Args = {};
+			OP::MeshMergeArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base) Args.Base = Base->linkedAddress;
 			if (Added) Args.Added = Added->linkedAddress;

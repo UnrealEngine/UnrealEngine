@@ -2,6 +2,7 @@
 
 #include "MuT/ASTOpParameter.h"
 
+#include "MuT/ASTOpBoolEqualIntConst.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ModelPrivate.h"
@@ -82,8 +83,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ParameterArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ParameterArgs Args;
+			FMemory::Memzero(Args);
 
 			LinkedParameterIndex = Program.Parameters.Find(Parameter);
 
@@ -91,7 +92,7 @@ namespace mu
 			// parameters map in the CodeGenerator_FirstPass.
 			check(LinkedParameterIndex != INDEX_NONE);
 
-			args.variable = (OP::ADDRESS)LinkedParameterIndex;
+			Args.variable = (OP::ADDRESS)LinkedParameterIndex;
 
 			for (const auto& d : Ranges)
 			{
@@ -105,26 +106,26 @@ namespace mu
 
 			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, Type);
-			AppendCode(Program.ByteCode, args);
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
 
-	int ASTOpParameter::EvaluateInt(ASTOpList& facts, bool& unknown) const
+	int32 ASTOpParameter::EvaluateInt(ASTOpList& facts, bool& bOutUnknown) const
 	{
-		unknown = true;
+		bOutUnknown = true;
 
 		// Check the facts, in case we have the value for our parameter.
 		for (const auto& f : facts)
 		{
 			if (f->GetOpType() == EOpType::BO_EQUAL_INT_CONST)
 			{
-				const auto typedFact = static_cast<const ASTOpFixed*>(f.get());
-				auto value = typedFact->children[typedFact->op.args.BoolEqualScalarConst.value].child();
-				if (value.get() == this)
+				const ASTOpBoolEqualIntConst* typedFact = static_cast<const ASTOpBoolEqualIntConst*>(f.get());
+				Ptr<ASTOp> Value = typedFact->Value.child();
+				if (Value.get() == this)
 				{
-					unknown = false;
-					return typedFact->op.args.BoolEqualScalarConst.constant;
+					bOutUnknown = false;
+					return typedFact->Constant;
 				}
 				else
 				{

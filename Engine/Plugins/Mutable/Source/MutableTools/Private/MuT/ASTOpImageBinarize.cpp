@@ -80,7 +80,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageBinariseArgs Args = {};
+			OP::ImageBinariseArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base)
 			{

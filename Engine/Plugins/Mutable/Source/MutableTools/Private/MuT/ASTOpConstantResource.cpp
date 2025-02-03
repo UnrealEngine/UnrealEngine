@@ -409,23 +409,23 @@ namespace mu
 		{
 			if (Type == EOpType::ME_CONSTANT)
 			{
-				OP::MeshConstantArgs args;
-				FMemory::Memset(&args, 0, sizeof(args));
+				OP::MeshConstantArgs Args;
+				FMemory::Memzero(Args);
 
 				TSharedPtr<FMesh> MeshData = static_cast<const FMesh*>(GetValue().Get())->Clone();
 				check(MeshData);
 
-				args.skeleton = -1;
+				Args.skeleton = -1;
 				if (TSharedPtr<const FSkeleton> pSkeleton = MeshData->GetSkeleton())
 				{
-					args.skeleton = Program.AddConstant(pSkeleton);
+					Args.skeleton = Program.AddConstant(pSkeleton);
 					MeshData->SetSkeleton(nullptr);
 				}
 
-				args.physicsBody = -1;
+				Args.physicsBody = -1;
 				if (TSharedPtr<const FPhysicsBody> pPhysicsBody = MeshData->GetPhysicsBody())
 				{
-					args.physicsBody = Program.AddConstant(pPhysicsBody);
+					Args.physicsBody = Program.AddConstant(pPhysicsBody);
 					MeshData->SetPhysicsBody(nullptr);
 				}
 
@@ -434,27 +434,27 @@ namespace mu
 				const int32* IndexPtr = Options->MeshConstantMap.Find(Key);
 				if (!IndexPtr)
 				{
-					args.value = Program.ConstantMeshesPermanent.Add(MeshData);
+					Args.value = Program.ConstantMeshesPermanent.Add(MeshData);
 
 					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
-					check(DataDescIndex == args.value);
+					check(DataDescIndex == Args.value);
 
-					Options->MeshConstantMap.Add(MeshData, int32(args.value));
+					Options->MeshConstantMap.Add(MeshData, int32(Args.value));
 				}
 				else
 				{
-					args.value = *IndexPtr;
+					Args.value = *IndexPtr;
 				}
 
 				linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 				Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 				AppendCode(Program.ByteCode, Type);
-				AppendCode(Program.ByteCode, args);
+				AppendCode(Program.ByteCode, Args);
 			}
 			else
 			{
-				OP::ResourceConstantArgs args;
-				FMemory::Memset(&args, 0, sizeof(args));
+				OP::ResourceConstantArgs Args;
+				FMemory::Memzero(Args);
 
 				bool bValidData = true;
 
@@ -472,10 +472,10 @@ namespace mu
 					}
 					else
 					{
-						args.value = AddConstantImage( Program, pTyped, *Options);
+						Args.value = AddConstantImage( Program, pTyped, *Options);
 
 						int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
-						check(DataDescIndex == args.value);
+						check(DataDescIndex == Args.value);
 					}
 
 					break;
@@ -484,7 +484,7 @@ namespace mu
 				{
 					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(GetValue());
 					check(pTyped);
-					args.value = Program.AddConstant(pTyped);
+					Args.value = Program.AddConstant(pTyped);
 					break;
 				}
 				default:
@@ -496,7 +496,7 @@ namespace mu
 					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 					AppendCode(Program.ByteCode, Type);
-					AppendCode(Program.ByteCode, args);
+					AppendCode(Program.ByteCode, Args);
 				}
 				else
 				{

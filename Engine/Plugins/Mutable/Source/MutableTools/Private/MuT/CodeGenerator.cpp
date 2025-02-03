@@ -19,6 +19,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpConstantResource.h"
+#include "MuT/ASTOpBoolAnd.h"
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpImagePixelFormat.h"
@@ -616,10 +617,9 @@ namespace mu
 			if (Component.ComponentCondition || Component.ObjectCondition)
 			{
 				// TODO: This could be done earlier?
-				Ptr<ASTOpFixed> ConditionOp = new ASTOpFixed();
-				ConditionOp->op.type = EOpType::BO_AND;
-				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.a, Component.ObjectCondition);
-				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.b, Component.ComponentCondition);
+				Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
+				ConditionOp->A = Component.ObjectCondition;
+				ConditionOp->B = Component.ComponentCondition;
 
 				Ptr<ASTOpConditional> IfOp = new ASTOpConditional();
 				IfOp->type = EOpType::IN_CONDITIONAL;
@@ -1731,7 +1731,7 @@ namespace mu
                     // In case there is no group node, we generate a constant true condition
                     // This condition will be overwritten by the group nodes.
                     Ptr<ASTOpConstantBool> op = new ASTOpConstantBool();
-                    op->value = true;
+                    op->bValue = true;
                     paramOp = op;
                 }
 

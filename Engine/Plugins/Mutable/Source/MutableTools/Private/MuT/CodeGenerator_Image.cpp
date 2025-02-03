@@ -1263,35 +1263,6 @@ namespace mu
 
         Ptr<ASTOp> switchAt = op;
 
-        // Make sure all options are the same format and size
-		// Disabled: This is not always desirable. For example if the image is going to be used in a 
-		// projector, the size doesn't need to be constrained.
-        //auto desc = switchAt->GetImageDesc( true );
-        //if ( desc.m_format == EImageFormat::None )
-        //{
-        //    // TODO: Look for the most generic of the options?
-        //    // For now force a decently generic one
-        //    desc.m_format = EImageFormat::RGBA_UByte;
-        //}
-
-        //if (desc.m_size[0]!=0 && desc.m_size[1]!=0)
-        //{
-        //    Ptr<ASTOpFixed> sop = new ASTOpFixed();
-        //    sop->op.type = EOpType::IM_RESIZE;
-        //    sop->op.args.ImageResize.size[0] = desc.m_size[0];
-        //    sop->op.args.ImageResize.size[1] = desc.m_size[1];
-        //    sop->SetChild( sop->op.args.ImageResize.source, switchAt );
-        //    switchAt = sop;
-        //}
-
-        //{
-        //    Ptr<ASTOpFixed> fop = new ASTOpFixed();
-        //    fop->op.type = EOpType::IM_PIXELFORMAT;
-        //    fop->op.args.ImagePixelFormat.format = desc.m_format;
-        //    fop->SetChild( fop->op.args.ImagePixelFormat.source, switchAt );
-        //    switchAt = fop;
-        //}
-
         Result.op = switchAt;
     }
 

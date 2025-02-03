@@ -74,17 +74,17 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageMakeGrowMapArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageMakeGrowMapArgs Args;
+			FMemory::Memzero(Args);
 
-			args.border = Border;
-			if (Mask) args.mask = Mask->linkedAddress;
+			Args.border = Border;
+			if (Mask) Args.mask = Mask->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 

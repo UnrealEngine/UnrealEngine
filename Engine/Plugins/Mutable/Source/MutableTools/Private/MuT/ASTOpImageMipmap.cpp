@@ -87,21 +87,21 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageMipmapArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageMipmapArgs Args;
+			FMemory::Memzero(Args);
 
-			args.levels = Levels;
-			args.blockLevels = BlockLevels;
-			args.onlyTail = bOnlyTail;
-			args.AddressMode = AddressMode;
-			args.FilterType = FilterType;
-			if (Source) args.source = Source->linkedAddress;
+			Args.levels = Levels;
+			Args.blockLevels = BlockLevels;
+			Args.onlyTail = bOnlyTail;
+			Args.AddressMode = AddressMode;
+			Args.FilterType = FilterType;
+			if (Source) Args.source = Source->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 

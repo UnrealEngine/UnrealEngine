@@ -15,6 +15,8 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpScalarCurve.h"
+#include "MuT/ASTOpScalarArithmetic.h"
+#include "MuT/ASTOpConstantScalar.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -120,9 +122,8 @@ namespace mu
 	{
 		const NodeScalarConstant::Private& node = *Typed->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::SC_CONSTANT;
-		op->op.args.ScalarConstant.value = node.Value;
+		Ptr<ASTOpConstantScalar> op = new ASTOpConstantScalar;
+		op->Value = node.Value;
 
 		result.op = op;
 	}
@@ -362,43 +363,38 @@ namespace mu
 	{
 		const NodeScalarArithmeticOperation::Private& node = *Typed->GetPrivate();
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::SC_ARITHMETIC;
+		Ptr<ASTOpScalarArithmetic> op = new ASTOpScalarArithmetic;
 
 		switch (node.m_operation)
 		{
-		case NodeScalarArithmeticOperation::AO_ADD: op->op.args.ScalarArithmetic.operation = OP::ArithmeticArgs::ADD; break;
-		case NodeScalarArithmeticOperation::AO_SUBTRACT: op->op.args.ScalarArithmetic.operation = OP::ArithmeticArgs::SUBTRACT; break;
-		case NodeScalarArithmeticOperation::AO_MULTIPLY: op->op.args.ScalarArithmetic.operation = OP::ArithmeticArgs::MULTIPLY; break;
-		case NodeScalarArithmeticOperation::AO_DIVIDE: op->op.args.ScalarArithmetic.operation = OP::ArithmeticArgs::DIVIDE; break;
+		case NodeScalarArithmeticOperation::AO_ADD: op->Operation = OP::ArithmeticArgs::ADD; break;
+		case NodeScalarArithmeticOperation::AO_SUBTRACT: op->Operation = OP::ArithmeticArgs::SUBTRACT; break;
+		case NodeScalarArithmeticOperation::AO_MULTIPLY: op->Operation = OP::ArithmeticArgs::MULTIPLY; break;
+		case NodeScalarArithmeticOperation::AO_DIVIDE: op->Operation = OP::ArithmeticArgs::DIVIDE; break;
 		default:
 			checkf(false, TEXT("Unknown arithmetic operation."));
-			op->op.args.ScalarArithmetic.operation = OP::ArithmeticArgs::NONE;
+			op->Operation = OP::ArithmeticArgs::NONE;
 			break;
 		}
 
 		// A
 		if (Node* pA = node.m_pA.get())
 		{
-			op->SetChild(op->op.args.ScalarArithmetic.a, Generate_Generic(pA, Options));
+			op->A = Generate_Generic(pA, Options);
 		}
 		else
 		{
-			op->SetChild(op->op.args.ScalarArithmetic.a,
-				CodeGenerator::GenerateMissingScalarCode( TEXT("ScalarArithmetic A"), 1.0f, Typed->GetMessageContext() )
-			);
+			op->A = GenerateMissingScalarCode( TEXT("ScalarArithmetic A"), 1.0f, Typed->GetMessageContext() );
 		}
 
 		// B
 		if (Node* pB = node.m_pB.get())
 		{
-			op->SetChild(op->op.args.ScalarArithmetic.b, Generate_Generic(pB, Options));
+			op->B = Generate_Generic(pB, Options);
 		}
 		else
 		{
-			op->SetChild(op->op.args.ScalarArithmetic.b,
-				CodeGenerator::GenerateMissingScalarCode( TEXT("ScalarArithmetic B"), 1.0f, Typed->GetMessageContext() )
-			);
+			op->B =  GenerateMissingScalarCode( TEXT("ScalarArithmetic B"), 1.0f, Typed->GetMessageContext() );
 		}
 
 		result.op = op;

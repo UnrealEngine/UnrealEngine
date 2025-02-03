@@ -79,7 +79,7 @@ namespace mu
 
         TMap<FConditionGenerationKey,Ptr<ASTOp>> TagConditionGenerationCache;
 
-        UniqueOpPool m_opPool;
+        FUniqueOpPool OpPool;
 
         //!
         Ptr<ASTOp> GenerateTagCondition( int32 tagIndex,

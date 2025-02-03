@@ -59,13 +59,11 @@ namespace mu
 		{ EDataType::Instance,		},	// IN_SWITCH
 		{ EDataType::ExtensionData,	},	// ED_SWITCH
 
-		{ EDataType::Bool,			},	// BO_LESS
 		{ EDataType::Bool,			},	// BO_EQUAL_SC_CONST
 		{ EDataType::Bool,			},	// BO_AND
 		{ EDataType::Bool,			},	// BO_OR
 		{ EDataType::Bool,			},	// BO_NOT
 
-		{ EDataType::Scalar,		},	// SC_MULTIPLYADD
 		{ EDataType::Scalar,		},	// SC_ARITHMETIC
 		{ EDataType::Scalar,		},	// SC_CURVE
 
@@ -148,100 +146,6 @@ namespace mu
 	{
         return SOperationRuntimeDescs[ (int32)type ];
 	}
-
-
-    //---------------------------------------------------------------------------------------------
-    void ForEachReference( OP& op, const TFunctionRef<void(OP::ADDRESS*)> f )
-    {
-		// Only operations that still use ASTOpFixed should be handled here.
-        switch ( op.type )
-        {
-        case EOpType::NONE:
-        case EOpType::BO_CONSTANT:
-        case EOpType::NU_CONSTANT:
-        case EOpType::SC_CONSTANT:
-        case EOpType::CO_CONSTANT:
-        case EOpType::IM_CONSTANT:
-        case EOpType::ME_CONSTANT:
-        case EOpType::LA_CONSTANT:
-        case EOpType::PR_CONSTANT:
-        case EOpType::BO_PARAMETER:
-        case EOpType::NU_PARAMETER:
-        case EOpType::SC_PARAMETER:
-        case EOpType::CO_PARAMETER:
-        case EOpType::PR_PARAMETER:
-        case EOpType::IM_PARAMETER:
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::BO_LESS:
-            f(&op.args.BoolLess.a );
-            f(&op.args.BoolLess.b );
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::BO_EQUAL_INT_CONST:
-            f(&op.args.BoolEqualScalarConst.value );
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::BO_AND:
-        case EOpType::BO_OR:
-            f(&op.args.BoolBinary.a );
-            f(&op.args.BoolBinary.b );
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::BO_NOT:
-            f(&op.args.BoolNot.source );
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::SC_MULTIPLYADD:
-            f(&op.args.ScalarMultiplyAdd.factor0 );
-            f(&op.args.ScalarMultiplyAdd.factor1 );
-            f(&op.args.ScalarMultiplyAdd.add );
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::SC_ARITHMETIC:
-            f(&op.args.ScalarArithmetic.a );
-            f(&op.args.ScalarArithmetic.b );
-            break;
-
-        //-------------------------------------------------------------------------------------
-        case EOpType::CO_SAMPLEIMAGE:
-            f(&op.args.ColourSampleImage.image );
-            f(&op.args.ColourSampleImage.x );
-            f(&op.args.ColourSampleImage.y );
-            break;
-
-        case EOpType::CO_SWIZZLE:
-            for (int32 t=0;t<MUTABLE_OP_MAX_SWIZZLE_CHANNELS;++t)
-            {
-                f(&op.args.ColourSwizzle.sources[t] );
-            }
-            break;
-
-        case EOpType::CO_FROMSCALARS:
-			for (int32 t = 0; t < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++t)
-			{
-				f(&op.args.ColourFromScalars.v[t]);
-			}
-            break;
-
-        case EOpType::CO_ARITHMETIC:
-            f(&op.args.ColourArithmetic.a);
-            f(&op.args.ColourArithmetic.b);
-            break;
-
-        default:
-			check( false );
-            break;
-        }
-
-    }
-
 
 
     //---------------------------------------------------------------------------------------------
@@ -340,66 +244,43 @@ namespace mu
         }
 
         //-------------------------------------------------------------------------------------
-        case EOpType::BO_LESS:
-        {
-			OP::BoolLessArgs args = program.GetOpArgs<OP::BoolLessArgs>(at);
-            f(args.a );
-            f(args.b );
-            break;
-        }
-
-        //-------------------------------------------------------------------------------------
         case EOpType::BO_EQUAL_INT_CONST:
         {
 			OP::BoolEqualScalarConstArgs args = program.GetOpArgs<OP::BoolEqualScalarConstArgs>(at);
-            f(args.value );
+            f(args.Value );
             break;
         }
 
-        //-------------------------------------------------------------------------------------
         case EOpType::BO_AND:
         case EOpType::BO_OR:
         {
 			OP::BoolBinaryArgs args = program.GetOpArgs<OP::BoolBinaryArgs>(at);
-            f(args.a );
-            f(args.b );
+            f(args.A );
+            f(args.B );
             break;
         }
 
-        //-------------------------------------------------------------------------------------
         case EOpType::BO_NOT:
         {
 			OP::BoolNotArgs args = program.GetOpArgs<OP::BoolNotArgs>(at);
-            f(args.source );
+            f(args.A );
             break;
         }
 
-        //-------------------------------------------------------------------------------------
-        case EOpType::SC_MULTIPLYADD:
-        {
-			OP::ScalarMultiplyAddArgs args = program.GetOpArgs<OP::ScalarMultiplyAddArgs>(at);
-            f(args.factor0 );
-            f(args.factor1 );
-            f(args.add );
-            break;
-        }
-
-        //-------------------------------------------------------------------------------------
         case EOpType::SC_ARITHMETIC:
         {
 			OP::ArithmeticArgs args = program.GetOpArgs<OP::ArithmeticArgs>(at);
-            f(args.a );
-            f(args.b );
+            f(args.A );
+            f(args.B );
             break;
         }
 
-        //-------------------------------------------------------------------------------------
         case EOpType::CO_SAMPLEIMAGE:
         {
 			OP::ColourSampleImageArgs args = program.GetOpArgs<OP::ColourSampleImageArgs>(at);
-            f(args.image );
-            f(args.x );
-            f(args.y );
+            f(args.Image );
+            f(args.X );
+            f(args.Y );
             break;
         }
 
@@ -418,7 +299,7 @@ namespace mu
 			OP::ColourFromScalarsArgs args = program.GetOpArgs<OP::ColourFromScalarsArgs>(at);
 			for (int32 t = 0; t < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++t)
 			{
-				f(args.v[t]);
+				f(args.V[t]);
 			}
             break;
         }
@@ -426,8 +307,8 @@ namespace mu
         case EOpType::CO_ARITHMETIC:
         {
 			OP::ArithmeticArgs args = program.GetOpArgs<OP::ArithmeticArgs>(at);
-            f(args.a);
-            f(args.b);
+            f(args.A);
+            f(args.B);
             break;
         }
 

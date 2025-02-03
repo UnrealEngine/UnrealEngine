@@ -68,25 +68,25 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshClipDeformArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::MeshClipDeformArgs Args;
+			FMemory::Memzero(Args);
 
-			args.FaceCullStrategy = FaceCullStrategy;
+			Args.FaceCullStrategy = FaceCullStrategy;
 
 			if (Mesh)
 			{
-				args.mesh = Mesh->linkedAddress;
+				Args.mesh = Mesh->linkedAddress;
 			}
 
 			if (ClipShape)
 			{
-				args.clipShape = ClipShape->linkedAddress;
+				Args.clipShape = ClipShape->linkedAddress;
 			}
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_CLIPDEFORM);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

@@ -69,7 +69,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshApplyLayoutArgs Args = {};
+			OP::MeshApplyLayoutArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Mesh) Args.Mesh = Mesh->linkedAddress;
 			if (Layout) Args.Layout = Layout->linkedAddress;

@@ -20,9 +20,7 @@ namespace mu
     //!
     enum class EOpType : uint16
     {
-        //-----------------------------------------------------------------------------------------
-        // No operation
-        //-----------------------------------------------------------------------------------------
+        /** No operation. */
         NONE,
 
         //-----------------------------------------------------------------------------------------
@@ -80,10 +78,6 @@ namespace mu
         // Boolean operations
         //-----------------------------------------------------------------------------------------
 
-        //! Compare two scalars, return true if the first is less than the second.
-		//! \TODO: Deprecated?
-		BO_LESS,
-
         //! Compare an integerexpression with an integer constant
         BO_EQUAL_INT_CONST,
 
@@ -97,16 +91,8 @@ namespace mu
         BO_NOT,
 
         //-----------------------------------------------------------------------------------------
-        // Integer operations
-        //-----------------------------------------------------------------------------------------
-
-        //-----------------------------------------------------------------------------------------
         // Scalar operations
         //-----------------------------------------------------------------------------------------
-
-        //! Multiply a scalar value by another onw and add a third one to the result
-		//! \TODO: Deprecated?
-		SC_MULTIPLYADD,
 
         //! Apply an arithmetic operation to two scalars
         SC_ARITHMETIC,
@@ -375,35 +361,31 @@ namespace mu
 	static_assert(sizeof(FMeshBindColorChannelUsages) == sizeof(uint32));
 
 
-    //---------------------------------------------------------------------------------------------
-    //!
-    //---------------------------------------------------------------------------------------------
+    /** */
     template<typename ADDRESS_TYPE>
-    struct t_OP
+    struct TOperation
     {
         typedef ADDRESS_TYPE ADDRESS;
 
-        //-----------------------------------------------------------------------------------------
-        // Arguments for every operation type
-        //-----------------------------------------------------------------------------------------
+        /** Arguments for every operation type. */
         struct BoolConstantArgs
         {
-            bool value;
+            bool bValue;
         };
 
         struct IntConstantArgs
         {
-            int32 value;
+            int32 Value;
         };
 
         struct ScalarConstantArgs
         {
-            float value;
+            float Value;
         };
 
-        struct ColourConstantArgs
+        struct ColorConstantArgs
         {
-            float value[4];
+            FVector4f Value;
         };
 
     	struct MatrixConstantArgs
@@ -448,31 +430,20 @@ namespace mu
 		};
 
         //-------------------------------------------------------------------------------------
-        struct BoolLessArgs
-        {
-            ADDRESS a,b;
-        };
-
         struct BoolEqualScalarConstArgs
         {
-            ADDRESS value;
-            int16 constant;
+            ADDRESS Value;
+            int32 Constant;
         };
 
         struct BoolBinaryArgs
         {
-            ADDRESS a,b;
+            ADDRESS A,B;
         };
 
         struct BoolNotArgs
         {
-            ADDRESS source;
-        };
-
-        //-------------------------------------------------------------------------------------
-        struct ScalarMultiplyAddArgs
-        {
-            ADDRESS factor0,factor1,add;
+            ADDRESS A;
         };
 
         struct ScalarCurveArgs
@@ -481,12 +452,11 @@ namespace mu
             ADDRESS curve;  // Constant curve
         };
 
-        //-------------------------------------------------------------------------------------
         struct ColourSampleImageArgs
         {
-            ADDRESS image;
-            ADDRESS x,y;
-            uint8 filter;
+            ADDRESS Image;
+            ADDRESS X,Y;
+            uint8 Filter;
         };
 
         struct ColourSwizzleArgs
@@ -495,14 +465,9 @@ namespace mu
             ADDRESS sources[ MUTABLE_OP_MAX_SWIZZLE_CHANNELS ];
         };
 
-		struct ColourMultiplyArgs
-        {
-            ADDRESS a,b;
-        };
-
 		struct ColourFromScalarsArgs
 		{
-			ADDRESS v[MUTABLE_OP_MAX_SWIZZLE_CHANNELS];
+			ADDRESS V[MUTABLE_OP_MAX_SWIZZLE_CHANNELS];
 		};
 
         struct ArithmeticArgs
@@ -515,9 +480,9 @@ namespace mu
 				MULTIPLY,
 				DIVIDE
 			} OPERATION;
-            uint8 operation;
+            uint8 Operation;
 
-			ADDRESS a, b;
+			ADDRESS A, B;
 		};
 
 
@@ -1026,86 +991,10 @@ namespace mu
 			ADDRESS Mesh;
 			uint8 LayoutIndex;
 		};
-
-
-        //-------------------------------------------------------------------------------------
-        //-------------------------------------------------------------------------------------
-        //-------------------------------------------------------------------------------------
-        t_OP()
-        {
-            type = EOpType::NONE;
-            unused = 0;
-			FMemory::Memzero( &args, sizeof(args) );
-        }
-
-        bool operator==( const t_OP<ADDRESS>& o ) const
-        {
-            if (o.type!=type) return false;
-            //if (o.flags!=flags) return false;
-            if (FMemory::Memcmp(&o.args, &args, sizeof(FArgs))) return false;
-            return true;
-        }
-
-        bool operator<( const t_OP<ADDRESS>& o ) const
-        {
-            if (o.type<type) return true;
-            if (o.type>type) return false;
-//            if (o.flags<flags) return true;
-//            if (o.flags>flags) return false;
-            if (FMemory::Memcmp(&o.args, &args, sizeof(FArgs))<0) return true;
-            return false;
-        }
-
-        EOpType type;
-
-        typedef enum
-        {
-            //! In a particular state, this op is used only once. Knowing this help optimising the
-            //! build process since it allows reusing the resources in the operation result.
-            //F_SINGLE_USE = 1 << 0
-
-        } FLAGS;
-
-        //! Bitmask of FLAGS values
-        uint16 unused;
-
-        //! Constant arguments per operation type
-		//! Everything in this union needs to be converted to their own AST class eventually.
-        typedef union
-        {
-            IntConstantArgs IntConstant;
-            ScalarConstantArgs ScalarConstant;
-            ColourConstantArgs ColourConstant;
-        	MatrixConstantArgs TransformConstant;
-
-            //-------------------------------------------------------------------------------------
-            BoolLessArgs BoolLess;
-            BoolEqualScalarConstArgs BoolEqualScalarConst;
-            BoolBinaryArgs BoolBinary;
-            BoolNotArgs BoolNot;
-
-            //-------------------------------------------------------------------------------------
-            ScalarMultiplyAddArgs ScalarMultiplyAdd;
-            ArithmeticArgs ScalarArithmetic;
-
-            //-------------------------------------------------------------------------------------
-            ColourSampleImageArgs ColourSampleImage;
-            ColourSwizzleArgs ColourSwizzle;
-            ColourMultiplyArgs ColourMultiply;
-            ColourFromScalarsArgs ColourFromScalars;
-            ArithmeticArgs ColourArithmetic;
-
-        } FArgs;
-
-        FArgs args;
     };
 
-    typedef t_OP<uint32> OP;
+    typedef TOperation<uint32> OP;
 
-    // OP is not serialisable anymore, we link code now.
-    MUTABLE_DEFINE_POD_SERIALISABLE(OP);
-    MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(OP);
-    
 
 	//! Types of data handled by the Mutable runtime.
 	enum class EDataType : uint8

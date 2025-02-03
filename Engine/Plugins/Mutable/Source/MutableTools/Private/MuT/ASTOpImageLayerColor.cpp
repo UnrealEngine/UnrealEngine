@@ -6,6 +6,7 @@
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpImageDisplace.h"
+#include "MuT/ASTOpConstantColor.h"
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/ModelPrivate.h"
@@ -91,23 +92,23 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageLayerColourArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageLayerColourArgs Args;
+			FMemory::Memzero(Args);
 
-			args.blendType = (uint8)blendType;
-			args.blendTypeAlpha = (uint8)blendTypeAlpha;
-			args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
-			args.flags = Flags;
+			Args.blendType = (uint8)blendType;
+			Args.blendTypeAlpha = (uint8)blendTypeAlpha;
+			Args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
+			Args.flags = Flags;
 
 			check(base);
-			if (base) args.base = base->linkedAddress;
-			if (color) args.colour = color->linkedAddress;
-			if (mask) args.mask = mask->linkedAddress;
+			if (base) Args.base = base->linkedAddress;
+			if (color) Args.colour = color->linkedAddress;
+			if (mask) Args.mask = mask->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 
@@ -210,9 +211,8 @@ namespace mu
 			{
 				if (color)
 				{
-					const ASTOpFixed* TypedColor = static_cast<const ASTOpFixed*>(color.child().get());
-					const float* Value = TypedColor->op.args.ColourConstant.value;
-					ColorConst.Set(Value[0], Value[1], Value[2], Value[3]);
+					const ASTOpConstantColor* TypedColor = static_cast<const ASTOpConstantColor*>(color.child().get());
+					ColorConst = TypedColor->Value;
 				}
 
 				if (!bAlphaUnchanged)
@@ -341,11 +341,11 @@ namespace mu
 //                OP op = program.m_code[baseAt];
 
 //                OP aOp = program.m_code[at];
-//                aOp.args.ImageLayerColour.base = program.m_code[baseAt].args.Conditional.yes;
+//                aOp.Args.ImageLayerColour.base = program.m_code[baseAt].Args.Conditional.yes;
 //                op.args.Conditional.yes = program.AddOp( aOp );
 
 //                OP bOp = program.m_code[at];
-//                bOp.args.ImageLayerColour.base = program.m_code[baseAt].args.Conditional.no;
+//                bOp.Args.ImageLayerColour.base = program.m_code[baseAt].Args.Conditional.no;
 //                op.args.Conditional.no = program.AddOp( bOp );
 
 //                at = program.AddOp( op );

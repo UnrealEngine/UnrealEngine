@@ -1146,70 +1146,6 @@ namespace mu
     };
 
 
-    /** This class of operation is used to ease the transition from legacy code generation. */
-    class ASTOpFixed : public ASTOp
-    {
-    public:
-
-        //! Fixed size op structure. Any code ADDRESS in it, refers to the children TArray below.
-        OP op;
-
-        //! Operations used by this one. To be indexed with the ADDRESSes in the m_op.
-        //TArray<ASTChild> children;
-        std::array<ASTChild,8> children;
-        uint8 childCount = 1;
-
-    public:
-        ASTOpFixed();
-
-        ~ASTOpFixed() override;
-
-		virtual EOpType GetOpType() const override;
-		virtual Ptr<ASTOp> Clone( MapChildFuncRef mapChild ) const override;
-		virtual void ForEachChild( const TFunctionRef<void(ASTChild&)> f ) override;
-		virtual void Link( FProgram& program, FLinkerOptions* Options) override;
-		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
-		virtual uint64 Hash() const override;
-		virtual Ptr<ASTOp> OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const override;
-		virtual FBoolEvalResult EvaluateBool( ASTOpList& facts, FEvaluateBoolCache* cache ) const override;
-		virtual int32 EvaluateInt( ASTOpList& facts, bool &unknown ) const override;
-		virtual bool IsColourConstant(FVector4f& colour ) const override;
-
-        /** Add child for OP fixed nodes. */
-        inline void SetChild( OP::ADDRESS& at, const Ptr<ASTOp>& child )
-        {
-            // hack check
-            check( ((uint8*)&at)>=((uint8*)&op.args)
-                            &&
-                            ((uint8*)&at)<=((uint8*)&op.args)+sizeof(op.args));
-
-            if (!at)
-            {
-                if (child)
-                {
-                    check(childCount<8);
-                    at = (OP::ADDRESS)childCount++;
-                    children[at] = child;
-                }
-            }
-            else
-            {
-                children[at]=child;
-                if (!child)
-                {
-                    at=0;
-                }
-            }
-        }
-
-        inline void SetChild( OP::ADDRESS& at, const ASTChild& child )
-        {
-            SetChild(at,child.child());
-        }
-
-    };
-
-
     inline void ASTChild::AddParent()
     {
 		UE::TScopeLock Lock(Child->ParentsMutex);
@@ -1229,27 +1165,10 @@ namespace mu
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    class UniqueOpPool
+	/** */
+    class FUniqueOpPool
     {
     private:
-        struct op_pointer_hash
-        {
-			uint64 operator() (const Ptr<ASTOp>& n) const
-            {
-                return n->Hash();
-            }
-        };
-
-        struct op_pointer_equal
-        {
-            bool operator() (const Ptr<ASTOp>& a, const Ptr<ASTOp>& b) const
-            {
-                return *a==*b;
-            }
-        };
 
 		struct FKeyFuncs : BaseKeyFuncs<Ptr<ASTOp>, Ptr<ASTOp>, false>
 		{

@@ -12,6 +12,8 @@
 #include "MuR/Platform.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConstantBool.h"
+#include "MuT/ASTOpBoolEqualIntConst.h"
+#include "MuT/ASTOpBoolAnd.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
@@ -381,23 +383,23 @@ namespace mu
 		for (int32 t = 0; t < InNode->Options.Num(); ++t)
 		{
 			// Create a comparison operation as the boolean parameter for the child
-			Ptr<ASTOpFixed> ParamOp = new ASTOpFixed();
-			ParamOp->op.type = EOpType::BO_EQUAL_INT_CONST;
-			ParamOp->SetChild(ParamOp->op.args.BoolEqualScalarConst.value, ScalarResult.op);
-			ParamOp->op.args.BoolEqualScalarConst.constant = (int16)t;
+			Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst;
+			ParamOp->Value = ScalarResult.op;
+			ParamOp->Constant = t;
+
+			Ptr<ASTOp> CurrentOp = ParamOp;
 
 			// Combine the new condition with previous conditions coming from parent objects
 			if (CurrentCondition.Last().ObjectCondition)
 			{
-				Ptr<ASTOpFixed> op = new ASTOpFixed();
-				op->op.type = EOpType::BO_AND;
-				op->SetChild(op->op.args.BoolBinary.a, CurrentCondition.Last().ObjectCondition);
-				op->SetChild(op->op.args.BoolBinary.b, ParamOp);
-				ParamOp = op;
+				Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd();
+				op->A = CurrentCondition.Last().ObjectCondition;
+				op->B = CurrentOp;
+				CurrentOp = op;
 			}
 
 			FConditionContext data;
-			data.ObjectCondition = ParamOp;
+			data.ObjectCondition = CurrentOp;
 			CurrentCondition.Push(data);
 
 			if (InNode->Options[t])
@@ -513,23 +515,23 @@ namespace mu
 		for (int32 t = 0; t < InNode->Options.Num(); ++t)
 		{
 			// Create a comparison operation as the boolean parameter for the child
-			Ptr<ASTOpFixed> ParamOp = new ASTOpFixed();
-			ParamOp->op.type = EOpType::BO_EQUAL_INT_CONST;
-			ParamOp->SetChild(ParamOp->op.args.BoolEqualScalarConst.value, ScalarResult.op);
-			ParamOp->op.args.BoolEqualScalarConst.constant = (int16)t;
+			Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst();
+			ParamOp->Value = ScalarResult.op;
+			ParamOp->Constant = t;
+
+			Ptr<ASTOp> CurrentOp = ParamOp;
 
 			// Combine the new condition with previous conditions coming from parent objects
 			if (CurrentCondition.Last().ObjectCondition)
 			{
-				Ptr<ASTOpFixed> op = new ASTOpFixed();
-				op->op.type = EOpType::BO_AND;
-				op->SetChild(op->op.args.BoolBinary.a, CurrentCondition.Last().ObjectCondition);
-				op->SetChild(op->op.args.BoolBinary.b, ParamOp);
-				ParamOp = op;
+				Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd();
+				op->A = CurrentCondition.Last().ObjectCondition;
+				op->B = CurrentOp;
+				CurrentOp = op;
 			}
 
 			FConditionContext data;
-			data.ObjectCondition = ParamOp;
+			data.ObjectCondition = CurrentOp;
 			CurrentCondition.Push(data);
 
 			if (InNode->Options[t])
@@ -680,10 +682,7 @@ namespace mu
                     case NodeObjectGroup::CS_ALWAYS_ALL:
                     {
                         // Create a constant true boolean that the optimiser will remove later.
-                        Ptr<ASTOpConstantBool> op = new ASTOpConstantBool();
-                        op->value = true;
-
-                        paramOp = op;
+                        paramOp = new ASTOpConstantBool(true);
                         break;
                     }
 
@@ -699,10 +698,9 @@ namespace mu
                         check(enumOp);
 
                         // Create a comparison operation as the boolean parameter for the child
-                        Ptr<ASTOpFixed> op = new ASTOpFixed();
-                        op->op.type = EOpType::BO_EQUAL_INT_CONST;
-                        op->SetChild( op->op.args.BoolEqualScalarConst.value, enumOp);
-                        op->op.args.BoolEqualScalarConst.constant = (int16_t)t;
+                        Ptr<ASTOpBoolEqualIntConst> op = new ASTOpBoolEqualIntConst();
+                        op->Value = enumOp;
+                        op->Constant = t;
 
                         paramOp = op;
                         break;
@@ -715,10 +713,9 @@ namespace mu
                 // Combine the new condition with previous conditions coming from parent objects
                 if (CurrentCondition.Last().ObjectCondition)
                 {
-                    Ptr<ASTOpFixed> op = new ASTOpFixed();
-                    op->op.type = EOpType::BO_AND;
-                    op->SetChild( op->op.args.BoolBinary.a,CurrentCondition.Last().ObjectCondition);
-                    op->SetChild( op->op.args.BoolBinary.b,paramOp);
+                    Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd();
+                    op->A = CurrentCondition.Last().ObjectCondition;
+                    op->B = paramOp;
                     paramOp = op;
                 }
 

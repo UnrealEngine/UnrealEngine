@@ -1826,6 +1826,8 @@ public:
 
 		MeshReferencesExtendedForCompilation,
 
+		RemoveObsoleteBoolOps,
+
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion
 	};

@@ -87,22 +87,22 @@ void ASTOpMeshFormat::Link( FProgram& program, FLinkerOptions* )
     // Already linked?
     if (!linkedAddress)
     {
-        OP::MeshFormatArgs args;
-        FMemory::Memzero( &args, sizeof(args) );
+        OP::MeshFormatArgs Args;
+		FMemory::Memzero(Args);
 
-		args.Flags = Flags;
+		Args.Flags = Flags;
 		if (bOptimizeBuffers)
 		{
-			args.Flags = args.Flags | OP::MeshFormatArgs::OptimizeBuffers;
+			Args.Flags = Args.Flags | OP::MeshFormatArgs::OptimizeBuffers;
 		}
 
-		if (Source) args.source = Source->linkedAddress;
-		if (Format) args.format = Format->linkedAddress;
+		if (Source) Args.source = Source->linkedAddress;
+		if (Format) Args.format = Format->linkedAddress;
 
         linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
         program.OpAddress.Add((uint32)program.ByteCode.Num());
         AppendCode(program.ByteCode,EOpType::ME_FORMAT);
-        AppendCode(program.ByteCode,args);
+        AppendCode(program.ByteCode,Args);
     }
 
 }

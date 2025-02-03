@@ -98,22 +98,22 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageLayerArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageLayerArgs Args;
+			FMemory::Memzero(Args);
 
-			args.blendType = (uint8)blendType;
-			args.blendTypeAlpha = (uint8)blendTypeAlpha;
-			args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
-			args.flags = Flags;
+			Args.blendType = (uint8)blendType;
+			Args.blendTypeAlpha = (uint8)blendTypeAlpha;
+			Args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
+			Args.flags = Flags;
 
-			if (base) args.base = base->linkedAddress;
-			if (blend) args.blended = blend->linkedAddress;
-			if (mask) args.mask = mask->linkedAddress;
+			if (base) Args.base = base->linkedAddress;
+			if (blend) Args.blended = blend->linkedAddress;
+			if (mask) Args.mask = mask->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 
@@ -561,11 +561,11 @@ namespace mu
 //                OP op = program.m_code[baseAt];
 
 //                OP aOp = program.m_code[at];
-//                aOp.args.ImageLayer.base = program.m_code[baseAt].args.Conditional.yes;
+//                aOp.Args.ImageLayer.base = program.m_code[baseAt].Args.Conditional.yes;
 //                op.args.Conditional.yes = program.AddOp( aOp );
 
 //                OP bOp = program.m_code[at];
-//                bOp.args.ImageLayer.base = program.m_code[baseAt].args.Conditional.no;
+//                bOp.Args.ImageLayer.base = program.m_code[baseAt].Args.Conditional.no;
 //                op.args.Conditional.no = program.AddOp( bOp );
 
 //                at = program.AddOp( op );
@@ -642,12 +642,12 @@ namespace mu
 //                };
 //                auto newRoot = neutral.Apply
 //                         (
-//                            program.m_code[at].args.ImageLayer.base, program,
+//                            program.m_code[at].Args.ImageLayer.base, program,
 //                            Image, supportedOps,
-//                            &templateOp, &templateOp.args.ImageLayer.base);
+//                            &templateOp, &templateOp.Args.ImageLayer.base);
 
 //                // If there is a change
-//                if (newRoot!=program.m_code[at].args.ImageLayer.base)
+//                if (newRoot!=program.m_code[at].Args.ImageLayer.base)
 //                {
 //                    bModified = true;
 //                    at = newRoot;

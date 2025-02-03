@@ -98,7 +98,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageInterpolateArgs Args = {};
+			OP::ImageInterpolateArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Factor)
 			{

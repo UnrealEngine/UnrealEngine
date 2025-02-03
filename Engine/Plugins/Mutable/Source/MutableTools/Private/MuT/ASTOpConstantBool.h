@@ -10,30 +10,25 @@
 
 namespace mu
 {
-struct FProgram;
+	struct FProgram;
 
-
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
 	class ASTOpConstantBool final : public ASTOp
 	{
 	public:
 
-		//!
-		bool value;
+		bool bValue = true;
 
 	public:
 
-		ASTOpConstantBool(bool value = true);
+		ASTOpConstantBool(bool bValue = true);
 
-		EOpType GetOpType() const override { return EOpType::BO_CONSTANT; }
-		uint64 Hash() const override;
-		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
-		bool IsEqual(const ASTOp& otherUntyped) const override;
-		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		void Link(FProgram& program, FLinkerOptions* Options) override;
-		FBoolEvalResult EvaluateBool(ASTOpList& facts, FEvaluateBoolCache* cache) const override;
+		virtual EOpType GetOpType() const override { return EOpType::BO_CONSTANT; }
+		virtual uint64 Hash() const override;
+		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
+		virtual bool IsEqual(const ASTOp&) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
+		virtual void Link(FProgram&, FLinkerOptions*) override;
+		virtual FBoolEvalResult EvaluateBool(ASTOpList& Facts, FEvaluateBoolCache*) const override;
 	};
 
 

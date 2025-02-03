@@ -35,12 +35,13 @@ void mu::ASTOpConstantMatrix::Link(FProgram& program, FLinkerOptions* Options)
 {
 	if (!linkedAddress)
 	{
-		OP::MatrixConstantArgs args;
-		args.value = program.AddConstant(value);
+		OP::MatrixConstantArgs Args;
+		FMemory::Memzero(Args);
+		Args.value = program.AddConstant(value);
 
 		linkedAddress = static_cast<OP::ADDRESS>(program.OpAddress.Num());
 		program.OpAddress.Add(static_cast<uint32_t>(program.ByteCode.Num()));
 		AppendCode(program.ByteCode, EOpType::MA_CONSTANT);
-		AppendCode(program.ByteCode, args);
+		AppendCode(program.ByteCode, Args);
 	}
 }

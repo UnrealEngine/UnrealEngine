@@ -75,18 +75,18 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImagePatchArgs args;
-			memset(&args, 0, sizeof(args));
+			OP::ImagePatchArgs Args;
+			FMemory::Memzero(Args);
 
-			if (base) args.base = base->linkedAddress;
-			if (patch) args.patch = patch->linkedAddress;
-			args.minX = location[0];
-			args.minY = location[1];
+			if (base) Args.base = base->linkedAddress;
+			if (patch) Args.patch = patch->linkedAddress;
+			Args.minX = location[0];
+			Args.minY = location[1];
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::IM_PATCH);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

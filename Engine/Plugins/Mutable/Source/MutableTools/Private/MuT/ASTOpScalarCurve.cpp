@@ -63,16 +63,16 @@ namespace mu
 	{
 		if (!linkedAddress)
 		{
-			OP::ScalarCurveArgs args;
-			memset(&args, 0, sizeof(args));
-			args.time = time ? time->linkedAddress : 0;
-			args.curve = program.AddConstant(Curve);
+			OP::ScalarCurveArgs Args;
+			FMemory::Memzero(Args);
+			Args.time = time ? time->linkedAddress : 0;
+			Args.curve = program.AddConstant(Curve);
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::SC_CURVE);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

@@ -99,19 +99,19 @@ void ASTOpImageCompose::Link( FProgram& program, FLinkerOptions*)
     // Already linked?
     if (!linkedAddress)
     {
-        OP::ImageComposeArgs args;
-        memset( &args,0, sizeof(args) );
+        OP::ImageComposeArgs Args;
+		FMemory::Memzero(Args);
 
-		if (Layout) args.layout = Layout->linkedAddress;
-		if (Base) args.base = Base->linkedAddress;
-		if (BlockImage) args.blockImage = BlockImage->linkedAddress;
-		if (Mask) args.mask = Mask->linkedAddress;
-        args.BlockId = BlockId;
+		if (Layout) Args.layout = Layout->linkedAddress;
+		if (Base) Args.base = Base->linkedAddress;
+		if (BlockImage) Args.blockImage = BlockImage->linkedAddress;
+		if (Mask) Args.mask = Mask->linkedAddress;
+        Args.BlockId = BlockId;
 
         linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
         program.OpAddress.Add((uint32_t)program.ByteCode.Num());
         AppendCode(program.ByteCode,EOpType::IM_COMPOSE);
-        AppendCode(program.ByteCode,args);
+        AppendCode(program.ByteCode,Args);
     }
 
 }

@@ -9,6 +9,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpConstantBool.h"
+#include "MuT/ASTOpConstantColor.h"
 #include "MuT/ASTOpMeshApplyShape.h"
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
@@ -567,12 +568,7 @@ namespace mu
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
 				bool value = System->GetPrivate()->BuildBool( model, LocalParams.Get(), at );
-
-				{
-					mu::Ptr<ASTOpConstantBool> constantOp = new ASTOpConstantBool();
-					constantOp->value = value;
-					Result = constantOp;
-				}
+				Result = new ASTOpConstantBool(value);
 				break;
 			}
 
@@ -584,13 +580,9 @@ namespace mu
 				ResultColor = System->GetPrivate()->BuildColour( model, LocalParams.Get(), at );
 
 				{
-					mu::Ptr<ASTOpFixed> constantOp = new ASTOpFixed();
-					constantOp->op.type = EOpType::CO_CONSTANT;
-					constantOp->op.args.ColourConstant.value[0] = ResultColor[0];
-					constantOp->op.args.ColourConstant.value[1] = ResultColor[1];
-					constantOp->op.args.ColourConstant.value[2] = ResultColor[2];
-					constantOp->op.args.ColourConstant.value[3] = ResultColor[3];
-					Result = constantOp;
+					mu::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
+					ConstantOp->Value = ResultColor;
+					Result = ConstantOp;
 				}
 				break;
 			}

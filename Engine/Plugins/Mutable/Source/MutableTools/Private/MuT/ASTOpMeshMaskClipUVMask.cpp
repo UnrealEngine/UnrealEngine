@@ -92,19 +92,19 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshMaskClipUVMaskArgs args;
-			FMemory::Memzero(args);
+			OP::MeshMaskClipUVMaskArgs Args;
+			FMemory::Memzero(Args);
 
-			if (Source) args.Source = Source->linkedAddress;
-			if (UVSource) args.UVSource = UVSource->linkedAddress;
-			if (MaskImage) args.MaskImage = MaskImage->linkedAddress;
-			if (MaskLayout) args.MaskLayout = MaskLayout->linkedAddress;
-			args.LayoutIndex = LayoutIndex;
+			if (Source) Args.Source = Source->linkedAddress;
+			if (UVSource) Args.UVSource = UVSource->linkedAddress;
+			if (MaskImage) Args.MaskImage = MaskImage->linkedAddress;
+			if (MaskLayout) Args.MaskLayout = MaskLayout->linkedAddress;
+			Args.LayoutIndex = LayoutIndex;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_MASKCLIPUVMASK);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 

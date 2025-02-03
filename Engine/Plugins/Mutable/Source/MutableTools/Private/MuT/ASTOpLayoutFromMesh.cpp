@@ -82,17 +82,17 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::LayoutFromMeshArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::LayoutFromMeshArgs Args;
+			FMemory::Memzero(Args);
 
-			args.LayoutIndex = LayoutIndex;
-			if (Mesh) args.Mesh = Mesh->linkedAddress;
+			Args.LayoutIndex = LayoutIndex;
+			if (Mesh) Args.Mesh = Mesh->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

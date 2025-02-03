@@ -80,7 +80,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageDisplaceArgs Args = {};
+			OP::ImageDisplaceArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Source)
 			{

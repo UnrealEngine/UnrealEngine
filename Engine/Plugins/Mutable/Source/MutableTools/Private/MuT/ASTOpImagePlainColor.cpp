@@ -80,7 +80,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImagePlainColorArgs Args={};
+			OP::ImagePlainColorArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Color)
 			{

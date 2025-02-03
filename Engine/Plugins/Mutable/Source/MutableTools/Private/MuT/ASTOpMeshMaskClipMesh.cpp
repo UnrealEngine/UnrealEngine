@@ -79,17 +79,17 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshMaskClipMeshArgs args;
-			memset(&args, 0, sizeof(args));
+			OP::MeshMaskClipMeshArgs Args;
+			FMemory::Memzero(Args);
 
-			if (source) args.source = source->linkedAddress;
-			if (clip) args.clip = clip->linkedAddress;
+			if (source) Args.source = source->linkedAddress;
+			if (clip) Args.clip = clip->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_MASKCLIPMESH);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 

@@ -80,13 +80,15 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageCropArgs Args={};
+			OP::ImageCropArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Source)
 			{
 				Args.source = Source->linkedAddress;
 			}
 
+			if (Source) Args.source = Source->linkedAddress;
 			Args.minX = Min[0];
 			Args.minY = Min[1];
 			Args.sizeX = Size[0];

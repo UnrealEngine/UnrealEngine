@@ -16,6 +16,7 @@
 #include "MuT/ASTOpLayoutFromMesh.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpConstantColor.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/Compiler.h"
 #include "MuT/CompilerPrivate.h"
@@ -229,12 +230,8 @@ namespace mu
     {
         if ( !Mask)
         {
-            Ptr<ASTOpFixed> whiteOp = new ASTOpFixed;
-            whiteOp->op.type = EOpType::CO_CONSTANT;
-            whiteOp->op.args.ColourConstant.value[0] = 1;
-            whiteOp->op.args.ColourConstant.value[1] = 1;
-			whiteOp->op.args.ColourConstant.value[2] = 1;
-			whiteOp->op.args.ColourConstant.value[3] = 1;
+            Ptr<ASTOpConstantColor> whiteOp = new ASTOpConstantColor;
+            whiteOp->Value = FVector4f(1,1,1,1);
 
             Ptr<ASTOpImagePlainColor> wplainOp = new ASTOpImagePlainColor;
             wplainOp->Color = whiteOp;
@@ -451,12 +448,8 @@ namespace mu
 
 							const ASTOpImageLayerColor* typedYes = static_cast<const ASTOpImageLayerColor*>(TypedOp->yes.child().get());
 
-                            Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                            blackOp->op.type = EOpType::CO_CONSTANT;
-                            blackOp->op.args.ColourConstant.value[0] = 0;
-                            blackOp->op.args.ColourConstant.value[1] = 0;
-							blackOp->op.args.ColourConstant.value[2] = 0;
-							blackOp->op.args.ColourConstant.value[3] = 1;
+                            Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+                            blackOp->Value = FVector4f(0,0,0,1);
 
                             Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
                             plainOp->Color = blackOp;
@@ -556,12 +549,8 @@ namespace mu
 
                             const ASTOpImageLayerColor* typedNo = static_cast<const ASTOpImageLayerColor*>(TypedOp->no.child().get());
 
-                            Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                            blackOp->op.type = EOpType::CO_CONSTANT;
-                            blackOp->op.args.ColourConstant.value[0] = 0;
-                            blackOp->op.args.ColourConstant.value[1] = 0;
-							blackOp->op.args.ColourConstant.value[2] = 0;
-							blackOp->op.args.ColourConstant.value[3] = 1;
+                            Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+                            blackOp->Value = FVector4f(0,0,0,1);
 
                             Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
                             plainOp->Color = blackOp;
@@ -1018,12 +1007,8 @@ namespace mu
 						Ptr<ASTOp> newMaskBlock = EnsureValidMask(blockMask, blockImage);
                         maskOp->BlockImage = newMaskBlock;
 
-                        Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                        blackOp->op.type = EOpType::CO_CONSTANT;
-                        blackOp->op.args.ColourConstant.value[0] = 0;
-                        blackOp->op.args.ColourConstant.value[1] = 0;
-                        blackOp->op.args.ColourConstant.value[2] = 0;
-						blackOp->op.args.ColourConstant.value[3] = 1;
+                        Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+                        blackOp->Value = FVector4f(0,0,0,1);
 
                         Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
                         plainOp->Color = blackOp;
@@ -1073,12 +1058,8 @@ namespace mu
                         maskOp->BlockImage = newMaskBlock;
 
 
-                        Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                        blackOp->op.type = EOpType::CO_CONSTANT;
-                        blackOp->op.args.ColourConstant.value[0] = 0;
-                        blackOp->op.args.ColourConstant.value[1] = 0;
-                        blackOp->op.args.ColourConstant.value[2] = 0;
-						blackOp->op.args.ColourConstant.value[3] = 1;
+                        Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+                        blackOp->Value = FVector4f(0,0,0,1);
 
                         Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
                         plainOp->Color = blackOp;
@@ -1099,12 +1080,8 @@ namespace mu
                     {
                         blendedOp->BlockImage = blockBlended;
 
-                        Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                        blackOp->op.type = EOpType::CO_CONSTANT;
-                        blackOp->op.args.ColourConstant.value[0] = 0;
-                        blackOp->op.args.ColourConstant.value[1] = 0;
-                        blackOp->op.args.ColourConstant.value[2] = 0;
-						blackOp->op.args.ColourConstant.value[3] = 1;
+                        Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+						blackOp->Value = FVector4f(0, 0, 0, 1);
 
                         Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
                         plainOp->Color = blackOp;
@@ -1182,12 +1159,8 @@ namespace mu
 
 					Ptr<ASTOpImageCompose> maskOp = mu::Clone<ASTOpImageCompose>(At);
                     {
-                        Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                        blackOp->op.type = EOpType::CO_CONSTANT;
-                        blackOp->op.args.ColourConstant.value[0] = 0;
-                        blackOp->op.args.ColourConstant.value[1] = 0;
-                        blackOp->op.args.ColourConstant.value[2] = 0;
-						blackOp->op.args.ColourConstant.value[3] = 1;
+                        Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+                        blackOp->Value = FVector4f(0,0,0,1);
 
                         Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
 						plainOp->Color = blackOp;
@@ -1227,12 +1200,8 @@ namespace mu
 
 					Ptr<ASTOpImageCompose> maskOp = mu::Clone<ASTOpImageCompose>(At);
                     {
-                        Ptr<ASTOpFixed> blackOp = new ASTOpFixed;
-                        blackOp->op.type = EOpType::CO_CONSTANT;
-                        blackOp->op.args.ColourConstant.value[0] = 0;
-                        blackOp->op.args.ColourConstant.value[1] = 0;
-                        blackOp->op.args.ColourConstant.value[2] = 0;
-						blackOp->op.args.ColourConstant.value[3] = 1;
+                        Ptr<ASTOpConstantColor> blackOp = new ASTOpConstantColor;
+						blackOp->Value = FVector4f(0, 0, 0, 1);
 
                         Ptr<ASTOpImagePlainColor> plainOp = new ASTOpImagePlainColor;
                         plainOp->Color = blackOp;

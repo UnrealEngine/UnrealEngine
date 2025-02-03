@@ -47,7 +47,7 @@ void ASTOpConstantExtensionData::Link(FProgram& Program, FLinkerOptions* Options
 	if (!linkedAddress)
 	{
 		OP::ResourceConstantArgs Args;
-		FMemory::Memset(Args, 0);
+		FMemory::Memzero(Args);
 
 		Args.value = Program.AddConstant(Value);
 

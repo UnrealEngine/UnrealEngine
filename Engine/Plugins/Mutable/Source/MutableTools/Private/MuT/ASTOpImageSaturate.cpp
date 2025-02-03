@@ -80,7 +80,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageSaturateArgs Args = {};
+			OP::ImageSaturateArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base)
 			{

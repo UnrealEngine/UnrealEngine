@@ -64,18 +64,18 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshTransformArgs args;
-			memset(&args, 0, sizeof(args));
+			OP::MeshTransformArgs Args;
+			FMemory::Memzero(Args);
 
-			if (source) args.source = source->linkedAddress;
+			if (source) Args.source = source->linkedAddress;
 
-			args.matrix = program.AddConstant(matrix);
+			Args.matrix = program.AddConstant(matrix);
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_TRANSFORM);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 
 	}

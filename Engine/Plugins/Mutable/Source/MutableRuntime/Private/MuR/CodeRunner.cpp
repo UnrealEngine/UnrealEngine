@@ -4956,7 +4956,7 @@ namespace mu
         case EOpType::BO_CONSTANT:
         {
 			OP::BoolConstantArgs Args = Program.GetOpArgs<OP::BoolConstantArgs>(Item.At);
-            bool result = Args.value;
+            bool result = Args.bValue;
             StoreBool( Item, result );
             break;
         }
@@ -4971,33 +4971,6 @@ namespace mu
             break;
         }
 
-        case EOpType::BO_LESS:
-        {
-			OP::BoolLessArgs Args = Program.GetOpArgs<OP::BoolLessArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                AddOp( FScheduledOp( Item.At, Item, 1),
-                        FScheduledOp( Args.a, Item),
-                        FScheduledOp( Args.b, Item) );
-                break;
-
-            case 1:
-            {
-                float a = LoadScalar( FCacheAddress(Args.a,Item) );
-                float b = LoadScalar( FCacheAddress(Args.b,Item) );
-                bool result = a<b;
-                StoreBool( Item, result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
         case EOpType::BO_AND:
         {
 			OP::BoolBinaryArgs Args = Program.GetOpArgs<OP::BoolBinaryArgs>(Item.At);
@@ -5007,9 +4980,9 @@ namespace mu
                 {
                     // Try to avoid the op entirely if we have some children cached
                     bool skip = false;
-                    if ( Args.a && GetMemory().IsValid( FCacheAddress(Args.a,Item) ) )
+                    if ( Args.A && GetMemory().IsValid( FCacheAddress(Args.A,Item) ) )
                     {
-                         bool a = LoadBool( FCacheAddress(Args.a,Item) );
+                         bool a = LoadBool( FCacheAddress(Args.A,Item) );
                          if (!a)
                          {
                             StoreBool( Item, false );
@@ -5017,9 +4990,9 @@ namespace mu
                          }
                     }
 
-                    if ( !skip && Args.b && GetMemory().IsValid( FCacheAddress(Args.b,Item) ) )
+                    if ( !skip && Args.B && GetMemory().IsValid( FCacheAddress(Args.B,Item) ) )
                     {
-                         bool b = LoadBool( FCacheAddress(Args.b,Item) );
+                         bool b = LoadBool( FCacheAddress(Args.B,Item) );
                          if (!b)
                          {
                             StoreBool( Item, false );
@@ -5030,14 +5003,14 @@ namespace mu
                     if (!skip)
                     {
                         AddOp( FScheduledOp( Item.At, Item, 1),
-                               FScheduledOp( Args.a, Item));
+                               FScheduledOp( Args.A, Item));
                     }
 				break;
                 }
 
             case 1:
             {
-                bool a = Args.a ? LoadBool( FCacheAddress(Args.a,Item) ) : true;
+                bool a = Args.A ? LoadBool( FCacheAddress(Args.A,Item) ) : true;
                 if (!a)
                 {
                     StoreBool( Item, false );
@@ -5045,7 +5018,7 @@ namespace mu
                 else
                 {
                     AddOp( FScheduledOp( Item.At, Item, 2),
-                           FScheduledOp( Args.b, Item));
+                           FScheduledOp( Args.B, Item));
                 }
                 break;
             }
@@ -5053,7 +5026,7 @@ namespace mu
             case 2:
             {
                 // We arrived here because a is true
-                bool b = Args.b ? LoadBool( FCacheAddress(Args.b,Item) ) : true;
+                bool b = Args.B ? LoadBool( FCacheAddress(Args.B,Item) ) : true;
                 StoreBool( Item, b );
                 break;
             }
@@ -5073,9 +5046,9 @@ namespace mu
                 {
                     // Try to avoid the op entirely if we have some children cached
                     bool skip = false;
-                    if ( Args.a && GetMemory().IsValid( FCacheAddress(Args.a,Item) ) )
+                    if ( Args.A && GetMemory().IsValid( FCacheAddress(Args.A,Item) ) )
                     {
-                         bool a = LoadBool( FCacheAddress(Args.a,Item) );
+                         bool a = LoadBool( FCacheAddress(Args.A,Item) );
                          if (a)
                          {
                             StoreBool( Item, true );
@@ -5083,9 +5056,9 @@ namespace mu
                          }
                     }
 
-                    if ( !skip && Args.b && GetMemory().IsValid( FCacheAddress(Args.b,Item) ) )
+                    if ( !skip && Args.B && GetMemory().IsValid( FCacheAddress(Args.B,Item) ) )
                     {
-                         bool b = LoadBool( FCacheAddress(Args.b,Item) );
+                         bool b = LoadBool( FCacheAddress(Args.B,Item) );
                          if (b)
                          {
                             StoreBool( Item, true );
@@ -5096,14 +5069,14 @@ namespace mu
                     if (!skip)
                     {
                         AddOp( FScheduledOp( Item.At, Item, 1),
-                               FScheduledOp( Args.a, Item));
+                               FScheduledOp( Args.A, Item));
                     }
 				break;
                 }
 
             case 1:
             {
-                bool a = Args.a ? LoadBool( FCacheAddress(Args.a,Item) ) : false;
+                bool a = Args.A ? LoadBool( FCacheAddress(Args.A,Item) ) : false;
                 if (a)
                 {
                     StoreBool( Item, true );
@@ -5111,7 +5084,7 @@ namespace mu
                 else
                 {
                     AddOp( FScheduledOp( Item.At, Item, 2),
-                           FScheduledOp( Args.b, Item));
+                           FScheduledOp( Args.B, Item));
                 }
                 break;
             }
@@ -5119,7 +5092,7 @@ namespace mu
             case 2:
             {
                 // We arrived here because a is false
-                bool b = Args.b ? LoadBool( FCacheAddress(Args.b,Item) ) : false;
+                bool b = Args.B ? LoadBool( FCacheAddress(Args.B,Item) ) : false;
                 StoreBool( Item, b );
                 break;
             }
@@ -5137,12 +5110,12 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.source, Item) );
+                           FScheduledOp( Args.A, Item) );
                 break;
 
             case 1:
             {
-                bool result = !LoadBool( FCacheAddress(Args.source,Item) );
+                bool result = !LoadBool( FCacheAddress(Args.A,Item) );
                 StoreBool( Item, result );
                 break;
             }
@@ -5160,13 +5133,13 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.value, Item) );
+                           FScheduledOp( Args.Value, Item) );
                 break;
 
             case 1:
             {
-                int32 a = LoadInt( FCacheAddress(Args.value,Item) );
-                bool result = a == Args.constant;
+                int32 a = LoadInt( FCacheAddress(Args.Value,Item) );
+                bool result = a == Args.Constant;
                 StoreBool( Item, result );
                 break;
             }
@@ -5197,7 +5170,7 @@ namespace mu
         case EOpType::NU_CONSTANT:
         {
 			OP::IntConstantArgs Args = Program.GetOpArgs<OP::IntConstantArgs>(Item.At);
-            int32 result = Args.value;
+            int32 result = Args.Value;
             StoreInt( Item, result );
             break;
         }
@@ -5252,7 +5225,7 @@ namespace mu
         case EOpType::SC_CONSTANT:
         {
 			OP::ScalarConstantArgs Args = Program.GetOpArgs<OP::ScalarConstantArgs>(Item.At);
-            float result = Args.value;
+            float result = Args.Value;
             StoreScalar( Item, result );
             break;
         }
@@ -5293,11 +5266,6 @@ namespace mu
             break;
         }
 
-        case EOpType::SC_MULTIPLYADD:
-            // \TODO
-            check( false );
-            break;
-
         case EOpType::SC_ARITHMETIC:
         {
 			OP::ArithmeticArgs Args = Program.GetOpArgs<OP::ArithmeticArgs>(Item.At);
@@ -5305,17 +5273,17 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.a, Item),
-                           FScheduledOp( Args.b, Item) );
+                           FScheduledOp( Args.A, Item),
+                           FScheduledOp( Args.B, Item) );
                 break;
 
             case 1:
             {
-                float a = LoadScalar( FCacheAddress(Args.a,Item) );
-                float b = LoadScalar( FCacheAddress(Args.b,Item) );
+                float a = LoadScalar( FCacheAddress(Args.A,Item) );
+                float b = LoadScalar( FCacheAddress(Args.B,Item) );
 
                 float result = 1.0f;
-                switch (Args.operation)
+                switch (Args.Operation)
                 {
                 case OP::ArithmeticArgs::ADD:
                     result = a + b;
@@ -5407,13 +5375,8 @@ namespace mu
 
         case EOpType::CO_CONSTANT:
         {
-			OP::ColourConstantArgs Args = Program.GetOpArgs<OP::ColourConstantArgs>(Item.At);
-			FVector4f result;
-            result[0] = Args.value[0];
-            result[1] = Args.value[1];
-            result[2] = Args.value[2];
-            result[3] = Args.value[3];
-            StoreColor( Item, result );
+			OP::ColorConstantArgs Args = Program.GetOpArgs<OP::ColorConstantArgs>(Item.At);
+            StoreColor( Item, Args.Value );
             break;
         }
 
@@ -5434,23 +5397,23 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.x, Item),
-                           FScheduledOp( Args.y, Item),
+                           FScheduledOp( Args.X, Item),
+                           FScheduledOp( Args.Y, Item),
 						   // Don't skip mips for the texture to sample
-                           FScheduledOp::FromOpAndOptions( Args.image, Item, 0) );
+                           FScheduledOp::FromOpAndOptions( Args.Image, Item, 0) );
                 break;
 
             case 1:
             {
-                float x = Args.x ? LoadScalar( FCacheAddress(Args.x,Item) ) : 0.5f;
-                float y = Args.y ? LoadScalar( FCacheAddress(Args.y,Item) ) : 0.5f;
+                float x = Args.X ? LoadScalar( FCacheAddress(Args.X,Item) ) : 0.5f;
+                float y = Args.Y ? LoadScalar( FCacheAddress(Args.Y,Item) ) : 0.5f;
 
-                TSharedPtr<const FImage> pImage = LoadImage(FScheduledOp::FromOpAndOptions(Args.image, Item, 0));
+                TSharedPtr<const FImage> pImage = LoadImage(FScheduledOp::FromOpAndOptions(Args.Image, Item, 0));
 
 				FVector4f result;
                 if (pImage)
                 {
-                    if (Args.filter)
+                    if (Args.Filter)
                     {
                         // TODO
                         result = pImage->Sample(FVector2f(x, y));
@@ -5521,10 +5484,10 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.v[0], Item),
-                           FScheduledOp( Args.v[1], Item),
-                           FScheduledOp( Args.v[2], Item),
-                           FScheduledOp( Args.v[3], Item));
+                           FScheduledOp( Args.V[0], Item),
+                           FScheduledOp( Args.V[1], Item),
+                           FScheduledOp( Args.V[2], Item),
+                           FScheduledOp( Args.V[3], Item));
                 break;
 
             case 1:
@@ -5533,9 +5496,9 @@ namespace mu
 
 				for (int32 t = 0; t < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++t)
 				{
-					if (Args.v[t])
+					if (Args.V[t])
 					{
-						Result[t] = LoadScalar(FCacheAddress(Args.v[t], Item));
+						Result[t] = LoadScalar(FCacheAddress(Args.V[t], Item));
 					}
 				}
 
@@ -5557,25 +5520,25 @@ namespace mu
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.a, Item),
-                           FScheduledOp( Args.b, Item));
+                           FScheduledOp( Args.A, Item),
+                           FScheduledOp( Args.B, Item));
                 break;
 
             case 1:
             {
-				EOpType otype = Program.GetOpType( Args.a );
+				EOpType otype = Program.GetOpType( Args.A );
                 EDataType dtype = GetOpDataType( otype );
                 check( dtype == EDataType::Color );
-                otype = Program.GetOpType( Args.b );
+                otype = Program.GetOpType( Args.B );
                 dtype = GetOpDataType( otype );
                 check( dtype == EDataType::Color );
-				FVector4f a = Args.a ? LoadColor( FCacheAddress( Args.a, Item ) )
+				FVector4f a = Args.A ? LoadColor( FCacheAddress( Args.A, Item ) )
                                  : FVector4f( 0, 0, 0, 0 );
-				FVector4f b = Args.b ? LoadColor( FCacheAddress( Args.b, Item ) )
+				FVector4f b = Args.B ? LoadColor( FCacheAddress( Args.B, Item ) )
                                  : FVector4f( 0, 0, 0, 0 );
 
 				FVector4f result = FVector4f(0,0,0,0);
-                switch (Args.operation)
+                switch (Args.Operation)
                 {
                 case OP::ArithmeticArgs::ADD:
                     result = a + b;

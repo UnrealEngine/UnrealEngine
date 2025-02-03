@@ -85,7 +85,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageColourMapArgs Args = {};
+			OP::ImageColourMapArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base)
 			{

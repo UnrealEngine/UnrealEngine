@@ -94,26 +94,26 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageMultiLayerArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageMultiLayerArgs Args;
+			FMemory::Memzero(Args);
 
-			args.blendType = (uint8)blendType;
-			args.blendTypeAlpha = (uint8)blendTypeAlpha;
-			args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
-			args.bUseMaskFromBlended = bUseMaskFromBlended;
+			Args.blendType = (uint8)blendType;
+			Args.blendTypeAlpha = (uint8)blendTypeAlpha;
+			Args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
+			Args.bUseMaskFromBlended = bUseMaskFromBlended;
 
-			if (base) args.base = base->linkedAddress;
-			if (blend) args.blended = blend->linkedAddress;
-			if (mask) args.mask = mask->linkedAddress;
+			if (base) Args.base = base->linkedAddress;
+			if (blend) Args.blended = blend->linkedAddress;
+			if (mask) Args.mask = mask->linkedAddress;
 			if (range.rangeSize)
 			{
-				LinkRange(program, range, args.rangeSize, args.rangeId);
+				LinkRange(program, range, Args.rangeSize, Args.rangeId);
 			}
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 

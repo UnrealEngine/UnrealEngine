@@ -26,6 +26,7 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpImageInvert.h"
+#include "MuT/ASTOpColorSwizzle.h"
 #include "MuT/ASTOpSwitch.h"
 
 namespace mu
@@ -104,20 +105,20 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageSwizzleArgs args;
-			FMemory::Memzero(&args, sizeof(args));
+			OP::ImageSwizzleArgs Args;
+			FMemory::Memzero(Args);
 
-			args.format = Format;
+			Args.format = Format;
 			for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{
-				if (Sources[i]) args.sources[i] = Sources[i]->linkedAddress;
-				args.sourceChannels[i] = SourceChannels[i];
+				if (Sources[i]) Args.sources[i] = Sources[i]->linkedAddress;
+				Args.sourceChannels[i] = SourceChannels[i];
 			}			
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			program.OpAddress.Add((uint32)program.ByteCode.Num());
 			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 
@@ -508,7 +509,7 @@ namespace mu
 						const ASTOpImageRasterMesh* Typed = static_cast<const ASTOpImageRasterMesh*>(Sources[c].child().get());
 						check(Typed);
 
-						// Compare all args but the source image
+						// Compare all Args but the source image
 						if (Typed->mesh.child() != FirstRasterMesh->mesh.child()
 							|| Typed->angleFadeProperties.child() != FirstRasterMesh->angleFadeProperties.child()
 							|| Typed->mask.child() != FirstRasterMesh->mask.child()
@@ -582,7 +583,7 @@ namespace mu
 						const ASTOpImageTransform* Typed = static_cast<const ASTOpImageTransform*>(Sources[c].child().get());
 						check(Typed);
 
-						// Compare all args but the source image
+						// Compare all Args but the source image
 						if (Typed->ScaleX.child() != FirstTransform->ScaleX.child()
 							|| Typed->ScaleY.child() != FirstTransform->ScaleY.child()
 							|| Typed->OffsetX.child() != FirstTransform->OffsetX.child()
@@ -636,7 +637,7 @@ namespace mu
 			//		{
 			//			const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(Sources[c].child().get());
 			//			check(Typed);
-			//			// Compare all args but the source image
+			//			// Compare all Args but the source image
 			//			OP::ImageResizeArgs ArgCopy = FirstResize->op.args.ImageResize;
 			//			ArgCopy.source = Typed->op.args.ImageResize.source;
 
@@ -705,16 +706,15 @@ namespace mu
 			if (!at && sourceType == EOpType::IM_PLAINCOLOUR)
 			{
 				Ptr<ASTOpImagePlainColor> NewPlain = mu::Clone<ASTOpImagePlainColor>(channelSourceAt);
-				Ptr<ASTOpFixed> NewSwizzle = new ASTOpFixed;
-				NewSwizzle->op.type = EOpType::CO_SWIZZLE;
+				Ptr<ASTOpColorSwizzle> NewSwizzle = new ASTOpColorSwizzle;
 				for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 				{
 					if (Sources[c])
 					{
 						const ASTOpImagePlainColor* TypedPlain = static_cast<const ASTOpImagePlainColor*>(Sources[c].child().get());
-						NewSwizzle->SetChild(NewSwizzle->op.args.ColourSwizzle.sources[c], TypedPlain->Color);
+						NewSwizzle->Sources[c] = TypedPlain->Color.child();
 					}
-					NewSwizzle->op.args.ColourSwizzle.sourceChannels[c] = SourceChannels[c];
+					NewSwizzle->SourceChannels[c] = SourceChannels[c];
 				}
 				NewPlain->Color = NewSwizzle;
 				NewPlain->Format = Format;
@@ -1270,12 +1270,11 @@ namespace mu
 			nop->base = Visit(nop->base.child(), CurrentSwizzleOp);
 
 			// We need to swizzle the colour too
-			Ptr<ASTOpFixed> NewColorOp = new ASTOpFixed;
-			NewColorOp->op.type = EOpType::CO_SWIZZLE;
+			Ptr<ASTOpColorSwizzle> NewColorOp = new ASTOpColorSwizzle;
 			for (int i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{
-				NewColorOp->SetChild(NewColorOp->op.args.ColourSwizzle.sources[i], nop->color);
-				NewColorOp->op.args.ColourSwizzle.sourceChannels[i] = CurrentSwizzleOp->SourceChannels[i];
+				NewColorOp->Sources[i] = nop->color.child();
+				NewColorOp->SourceChannels[i] = CurrentSwizzleOp->SourceChannels[i];
 			}
 			nop->color = NewColorOp;
 
@@ -1362,13 +1361,10 @@ namespace mu
 
 		case EOpType::IM_BLANKLAYOUT:
 		{
-			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
-
 			// We can remove the swizzle entirely.
 			// It is not 100% equivalent, because blank layouts are initialized with 0,0,0,1 so the result could be
 			// different, but those pixels shouldn't be used anyway.
-
-			newAt = NewOp;
+			newAt = mu::Clone<ASTOp>(at);
 			break;
 		}
 

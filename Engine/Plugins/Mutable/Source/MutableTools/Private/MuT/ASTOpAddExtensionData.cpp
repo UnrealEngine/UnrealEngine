@@ -76,7 +76,7 @@ void ASTOpAddExtensionData::Link(FProgram& Program, FLinkerOptions*)
 	}
 
 	OP::InstanceAddExtensionDataArgs Args;
-	FMemory::Memset(Args, 0);
+	FMemory::Memzero(Args);
 
 	if (!Instance || !Instance->linkedAddress)
 	{

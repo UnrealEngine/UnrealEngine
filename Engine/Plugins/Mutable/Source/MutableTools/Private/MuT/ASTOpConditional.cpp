@@ -109,18 +109,18 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ConditionalArgs args;
-			memset(&args, 0, sizeof(args));
+			OP::ConditionalArgs Args;
+			FMemory::Memzero(Args);
 
-			if (condition) args.condition = condition->linkedAddress;
-			if (yes) args.yes = yes->linkedAddress;
-			if (no) args.no = no->linkedAddress;
+			if (condition) Args.condition = condition->linkedAddress;
+			if (yes) Args.yes = yes->linkedAddress;
+			if (no) Args.no = no->linkedAddress;
 
 			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, type);
-			AppendCode(program.ByteCode, args);
+			AppendCode(program.ByteCode, Args);
 
 		}
 	}
@@ -298,8 +298,8 @@ namespace mu
 		// Constant condition?
 		if (condition->GetOpType() == EOpType::BO_CONSTANT)
 		{
-			const ASTOpConstantBool* typedCondition = static_cast<const ASTOpConstantBool*>(condition.child().get());
-			if (typedCondition->value)
+			const ASTOpConstantBool* TypedCondition = static_cast<const ASTOpConstantBool*>(condition.child().get());
+			if (TypedCondition->bValue)
 			{
 				return yes.child();
 			}

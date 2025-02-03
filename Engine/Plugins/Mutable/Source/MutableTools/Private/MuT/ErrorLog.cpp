@@ -243,13 +243,11 @@ namespace mu
 		TEXT("IN_SWITCH        "),
 		TEXT("ED_SWITCH        "),
 
-		TEXT("BO_LESS          "),
 		TEXT("BO_EQUAL_SC_CONST"),
 		TEXT("BO_AND           "),
 		TEXT("BO_OR            "),
 		TEXT("BO_NOT           "),
 		
-		TEXT("SC_MULTIPLYADD   "),
 		TEXT("SC_ARITHMETIC    "),
 		TEXT("SC_CURVE         "),
 		

@@ -91,7 +91,7 @@ namespace mu
 		if (!linkedAddress)
 		{
 			OP::MeshApplyShapeArgs Args;
-			FMemory::Memzero(&Args, sizeof(Args));
+			FMemory::Memzero(Args);
 
 			constexpr EMeshBindShapeFlags NoFlags = EMeshBindShapeFlags::None;
 			EMeshBindShapeFlags BindFlags = NoFlags;

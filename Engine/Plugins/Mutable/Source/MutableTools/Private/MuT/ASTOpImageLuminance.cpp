@@ -75,7 +75,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ImageLuminanceArgs Args = {};
+			OP::ImageLuminanceArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Base)
 			{

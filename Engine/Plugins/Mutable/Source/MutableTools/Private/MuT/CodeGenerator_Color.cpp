@@ -16,6 +16,10 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpSwitch.h"
+#include "MuT/ASTOpConstantColor.h"
+#include "MuT/ASTOpColorArithmetic.h"
+#include "MuT/ASTOpColorSampleImage.h"
+#include "MuT/ASTOpColorFromScalars.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
@@ -119,14 +123,10 @@ namespace mu
 	{
 		const NodeColourConstant& node = *Typed;
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::CO_CONSTANT;
-		op->op.args.ColourConstant.value[0] = node.Value.X;
-		op->op.args.ColourConstant.value[1] = node.Value.Y;
-		op->op.args.ColourConstant.value[2] = node.Value.Z;
-		op->op.args.ColourConstant.value[3] = node.Value.W;
+		Ptr<ASTOpConstantColor> Op = new ASTOpConstantColor;
+		Op->Value = node.Value;
 
-		result.op = op;
+		result.op = Op;
 	}
 
 
@@ -295,8 +295,7 @@ namespace mu
 		const NodeColourSampleImage& node = *Typed;
 
 		// Generate the code
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::CO_SAMPLEIMAGE;
+		Ptr<ASTOpColorSampleImage> op = new ASTOpColorSampleImage();
 
 		// Source image
 		int32 ComponentId = -1; // TODO.
@@ -319,7 +318,7 @@ namespace mu
 			base = GenerateMissingImageCode(TEXT("Sample image"), EImageFormat::RGB_UByte, Typed->GetMessageContext(), ImageOptions);
 		}
 		base = GenerateImageFormat(base, EImageFormat::RGB_UByte);
-		op->SetChild(op->op.args.ColourSampleImage.image, base);
+		op->Image = base;
 
 		FScalarGenerationResult ChildResult;
 
@@ -327,7 +326,7 @@ namespace mu
 		if (NodeScalar* pX = node.X.get())
 		{
 			GenerateScalar(ChildResult, Options, pX);
-			op->SetChild(op->op.args.ColourSampleImage.x, ChildResult.op);
+			op->X = ChildResult.op;
 		}
 		else
 		{
@@ -335,7 +334,7 @@ namespace mu
 			NodeScalarConstantPtr pNode = new NodeScalarConstant();
 			pNode->SetValue(0.5f);
 			GenerateScalar(ChildResult, Options, pNode);
-			op->SetChild(op->op.args.ColourSampleImage.x, ChildResult.op);
+			op->X = ChildResult.op;
 		}
 
 
@@ -343,7 +342,7 @@ namespace mu
 		if (NodeScalar* pY = node.Y.get())
 		{
 			GenerateScalar(ChildResult, Options, pY);
-			op->SetChild(op->op.args.ColourSampleImage.y, ChildResult.op);
+			op->Y = ChildResult.op;
 		}
 		else
 		{
@@ -351,11 +350,11 @@ namespace mu
 			NodeScalarConstantPtr pNode = new NodeScalarConstant();
 			pNode->SetValue(0.5f);
 			GenerateScalar(ChildResult, Options, pNode);
-			op->SetChild(op->op.args.ColourSampleImage.y, ChildResult.op);
+			op->Y = ChildResult.op;
 		}
 
 		// TODO
-		op->op.args.ColourSampleImage.filter = 0;
+		op->Filter = 0;
 
 		result.op = op;
 	}
@@ -366,8 +365,7 @@ namespace mu
 	{
 		const NodeColourFromScalars& node = *Typed;
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::CO_FROMSCALARS;
+		Ptr<ASTOpColorFromScalars> op = new ASTOpColorFromScalars();
 
 		FScalarGenerationResult ChildResult;
 
@@ -375,56 +373,56 @@ namespace mu
 		if (NodeScalar* pX = node.X.get())
 		{
 			GenerateScalar(ChildResult, Options, pX);
-			op->SetChild(op->op.args.ColourFromScalars.v[0], ChildResult.op );
+			op->V[0] = ChildResult.op;
 		}
 		else
 		{
 			NodeScalarConstantPtr pNode = new NodeScalarConstant();
 			pNode->SetValue(1.0f);
 			GenerateScalar(ChildResult, Options, pNode);
-			op->SetChild(op->op.args.ColourFromScalars.v[0], ChildResult.op);
+			op->V[0] = ChildResult.op;
 		}
 
 		// Y
 		if (NodeScalar* pY = node.Y.get())
 		{
 			GenerateScalar(ChildResult, Options, pY);
-			op->SetChild(op->op.args.ColourFromScalars.v[1], ChildResult.op);
+			op->V[1] = ChildResult.op;
 		}
 		else
 		{
 			NodeScalarConstantPtr pNode = new NodeScalarConstant();
 			pNode->SetValue(1.0f);
 			GenerateScalar(ChildResult, Options, pNode);
-			op->SetChild(op->op.args.ColourFromScalars.v[1], ChildResult.op);
+			op->V[1] = ChildResult.op;
 		}
 
 		// Z
 		if (NodeScalar* pZ = node.Z.get())
 		{
 			GenerateScalar(ChildResult, Options, pZ);
-			op->SetChild(op->op.args.ColourFromScalars.v[2], ChildResult.op);
+			op->V[2] = ChildResult.op;
 		}
 		else
 		{
 			NodeScalarConstantPtr pNode = new NodeScalarConstant();
 			pNode->SetValue(1.0f);
 			GenerateScalar(ChildResult, Options, pNode);
-			op->SetChild(op->op.args.ColourFromScalars.v[2], ChildResult.op);
+			op->V[2] = ChildResult.op;
 		}
 
 		// W
 		if (NodeScalar* pW = node.W.get())
 		{
 			GenerateScalar(ChildResult, Options, pW);
-			op->SetChild(op->op.args.ColourFromScalars.v[3], ChildResult.op);
+			op->V[3] = ChildResult.op;
 		}
 		else
 		{
 			NodeScalarConstantPtr pNode = new NodeScalarConstant();
 			pNode->SetValue(1.0f);
 			GenerateScalar(ChildResult, Options, pNode);
-			op->SetChild(op->op.args.ColourFromScalars.v[3], ChildResult.op);
+			op->V[3] = ChildResult.op;
 		}
 
 		result.op = op;
@@ -436,18 +434,17 @@ namespace mu
 	{
 		const NodeColourArithmeticOperation& node = *Typed;
 
-		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = EOpType::CO_ARITHMETIC;
+		Ptr<ASTOpColorArithmetic> op = new ASTOpColorArithmetic;
 
 		switch (node.Operation)
 		{
-		case NodeColourArithmeticOperation::EOperation::Add: op->op.args.ColourArithmetic.operation = OP::ArithmeticArgs::ADD; break;
-		case NodeColourArithmeticOperation::EOperation::Subtract: op->op.args.ColourArithmetic.operation = OP::ArithmeticArgs::SUBTRACT; break;
-		case NodeColourArithmeticOperation::EOperation::Multiply: op->op.args.ColourArithmetic.operation = OP::ArithmeticArgs::MULTIPLY; break;
-		case NodeColourArithmeticOperation::EOperation::Divide: op->op.args.ColourArithmetic.operation = OP::ArithmeticArgs::DIVIDE; break;
+		case NodeColourArithmeticOperation::EOperation::Add: op->Operation = OP::ArithmeticArgs::ADD; break;
+		case NodeColourArithmeticOperation::EOperation::Subtract: op->Operation = OP::ArithmeticArgs::SUBTRACT; break;
+		case NodeColourArithmeticOperation::EOperation::Multiply: op->Operation = OP::ArithmeticArgs::MULTIPLY; break;
+		case NodeColourArithmeticOperation::EOperation::Divide: op->Operation = OP::ArithmeticArgs::DIVIDE; break;
 		default:
 			checkf(false, TEXT("Unknown arithmetic operation."));
-			op->op.args.ColourArithmetic.operation = OP::ArithmeticArgs::NONE;
+			op->Operation = OP::ArithmeticArgs::NONE;
 			break;
 		}
 
@@ -457,24 +454,22 @@ namespace mu
 		if (NodeColour* pA = node.A.get())
 		{
 			GenerateColor(ChildResult, Options, pA );
-			op->SetChild(op->op.args.ColourArithmetic.a, ChildResult.op);
+			op->A = ChildResult.op;
 		}
 		else
 		{
-			op->SetChild(op->op.args.ColourArithmetic.a,
-				CodeGenerator::GenerateMissingColourCode(TEXT("ColourArithmetic A"), Typed->GetMessageContext()));
+			op->A = GenerateMissingColourCode(TEXT("ColourArithmetic A"), Typed->GetMessageContext());
 		}
 
 		// B
 		if (NodeColour* pB = node.B.get())
 		{
 			GenerateColor(ChildResult, Options, pB);
-			op->SetChild(op->op.args.ColourArithmetic.b, ChildResult.op);
+			op->B = ChildResult.op;
 		}
 		else
 		{
-			op->SetChild(op->op.args.ColourArithmetic.b,
-				CodeGenerator::GenerateMissingColourCode(TEXT("ColourArithmetic B"), Typed->GetMessageContext()));
+			op->B = GenerateMissingColourCode(TEXT("ColourArithmetic B"), Typed->GetMessageContext());
 		}
 
 		result.op = op;

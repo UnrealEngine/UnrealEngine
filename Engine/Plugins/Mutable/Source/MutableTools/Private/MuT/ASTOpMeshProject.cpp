@@ -68,7 +68,8 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshProjectArgs Args = {};
+			OP::MeshProjectArgs Args;
+			FMemory::Memzero(Args);
 
 			if (Mesh) Args.Mesh = Mesh->linkedAddress;
 			if (Projector) Args.Projector = Projector->linkedAddress;
