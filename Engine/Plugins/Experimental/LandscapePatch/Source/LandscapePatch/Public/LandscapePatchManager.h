@@ -46,7 +46,7 @@ public:
 	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState,
 		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState,
-		TArray<TBitArray<>>& OutRenderGroups) const override {}
+		TArray<TBitArray<>>& OutTargetLayerGroups) const override {}
 	virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override { return {}; }
 	virtual void RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& InRenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override { };
 #endif // WITH_EDITOR

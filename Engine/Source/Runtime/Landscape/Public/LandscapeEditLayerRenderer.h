@@ -466,7 +466,7 @@ private:
  *  These states are provided by IEditLayerRendererProvider in order to describe both what the renderer can do and what it currently does by default. e.g. a disabled edit layer supports rendering heightmaps but
  *  its enabled state for the heightmap target type is false. This way, the user can selectively enable it at merge time without altering the entire landscape's state (i.e. just for the purpose of a specific merge render)
  *  A target type must be both supported and enabled on a given edit layer renderer in order for this renderer to render anything. 
- *  It also describes the render groups this renderer needs when rendering its weightmap (i.e. which weightmap needs to be rendered with which weightmaps : e.g. for weight blending)
+ *  It also describes the target layer groups this renderer needs when rendering its weightmap (i.e. which weightmap needs to be rendered with which weightmaps : e.g. for weight blending)
  */
 class FEditLayerRendererState
 {
@@ -588,10 +588,10 @@ public:
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TBitArray<> GetActiveTargetWeightmapBitIndices() const;
 
-	/** Returns the render groups associated with this renderer. A render group is a set of target layers (weightmaps) that depend on one another in order to produce the output target layers.
+	/** Returns the target layer groups associated with this renderer. A target layer group is a set of target layers (weightmaps) that depend on one another in order to produce the output target layers.
 	 This allows to implement "horizontal blending", where weightmaps can be blended with one another at each step of the landscape edit layers merge algorithm */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<TBitArray<>> GetWeightmapRenderGroups() const { return RenderGroups; }
+	LANDSCAPE_API TArray<TBitArray<>> GetTargetLayerGroups() const { return TargetLayerGroups; }
 
 private:
 	void UpdateActiveTargetTypeState();
@@ -615,10 +615,10 @@ private:
 	/** Intersection of SupportedTargetTypeState and EnabledTargetTypeState (defines what is both supported and enabled on this renderer) */
 	FEditLayerTargetTypeState ActiveTargetTypeState;
 
-	/* List of groups of target layers that this renderer requires to be rendered together. All target layers listed in SupportedTargetTypeState must belong to 1 (and 1 only) render group.
-	 *  Each render group is a bit array for which each bit corresponds to an entry in FMergeContext's AllTargetLayerNames
+	/* List of groups of target layers that this renderer requires to be rendered together. All target layers listed in SupportedTargetTypeState must belong to 1 (and 1 only) target layer group.
+	 *  Each target layer group is a bit array for which each bit corresponds to an entry in FMergeContext's AllTargetLayerNames
 	 */
-	TArray<TBitArray<>> RenderGroups;
+	TArray<TBitArray<>> TargetLayerGroups;
 };
 
 
@@ -655,17 +655,17 @@ struct FMergeRenderStep
 		Invalid,
 
 		BeginRenderCommandRecorder, // Initiates a render command recorder that will batch one or several RenderLayer_Recorded operations, runs on the game thread
-		RenderLayer_Recorded, // Performs the rendering of a render group on an edit layer on a given world region (i.e. in a batch), runs on the game thread but this is where render operation (a lambda that will run on the render thread) can be enqueued on the command recorder initiated by BeginRenderCommandRecorder
+		RenderLayer_Recorded, // Performs the rendering of a target layer group on an edit layer on a given world region (i.e. in a batch), runs on the game thread but this is where render operation (a lambda that will run on the render thread) can be enqueued on the command recorder initiated by BeginRenderCommandRecorder
 		EndRenderCommandRecorder, // Ends the render command recorder initiated by the last BeginRenderCommandRecorder, runs on the game thread but this is where the render command executing the recorded operations from (several) RenderLayer_Recorded step(s) will be pushed (on the render thread, this is where the FRDBuilder is created and executed)
 
-		RenderLayer_Immediate, // Perform the rendering of a render group on an edit layer on a given world region (i.e. in a batch), runs on the game thread
-		SignalBatchMergeGroupDone, // Final step when rendering a render group on a given world region (i.e. in a batch) : runs on the game thread and allows to retrieve the result of the merge and do something with it (e.g. resolve the final textures)
+		RenderLayer_Immediate, // Perform the rendering of a target layer group on an edit layer on a given world region (i.e. in a batch), runs on the game thread
+		SignalBatchMergeGroupDone, // Final step when rendering a target layer group on a given world region (i.e. in a batch) : runs on the game thread and allows to retrieve the result of the merge and do something with it (e.g. resolve the final textures)
 	};
 
-	FMergeRenderStep(EType InType, const FEditLayerRendererState& InRendererState, const TBitArray<>& InRenderGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
+	FMergeRenderStep(EType InType, const FEditLayerRendererState& InRendererState, const TBitArray<>& InTargetLayerGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
 		: Type(InType)
 		, RendererState(InRendererState)
-		, RenderGroupBitIndices(InRenderGroupBitIndices)
+		, TargetLayerGroupBitIndices(InTargetLayerGroupBitIndices)
 		, ComponentsToRender(InComponentsToRender)
 	{}
 
@@ -676,17 +676,20 @@ struct FMergeRenderStep
 	FEditLayerRendererState RendererState;
 	
 	/** List of target layers being involved in this step. Each bit in that bit array corresponds to an entry in FMergeContext's AllTargetLayerNames */
-	TBitArray<> RenderGroupBitIndices;
+	TBitArray<> TargetLayerGroupBitIndices;
 
 	/** List of components involved in this step */
 	TArray<ULandscapeComponent*> ComponentsToRender;
+
+	UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupBitIndices")
+	TBitArray<> RenderGroupBitIndices;
 };
 
 
 // ----------------------------------------------------------------------------------
 
 /** 
- * Defines an individual render batch when merging the landscape. A batch corresponds to a render group on a world's region, i.e. a set of weightmaps (or the heightmap) to render on a 
+ * Defines an individual render batch when merging the landscape. A batch corresponds to a target layer group on a world's region, i.e. a set of weightmaps (or the heightmap) to render on a 
  *  portion of the world. Each batch is composed of a series of render steps. 
  */
 struct FMergeRenderBatch
@@ -711,7 +714,7 @@ struct FMergeRenderBatch
 	/** List of all components involved in this batch */
 	TSet<ULandscapeComponent*> ComponentsToRender;
 
-	/** List of all target layers being rendered in this batch (i.e. bitwise OR of all of the render steps' RenderGroupBitIndices). Each bit in that bit array corresponds to an entry in FMergeRenderContext's AllTargetLayerNames  */
+	/** List of all target layers being rendered in this batch (i.e. bitwise OR of all of the render steps' TargetLayerGroupBitIndices). Each bit in that bit array corresponds to an entry in FMergeRenderContext's AllTargetLayerNames  */
 	TBitArray<> TargetLayerBitIndices;
 
 	/** List of components involved in this batch and the target layers they're writing to (redundant with ComponentsToRender but we keep the latter for convenience)
@@ -818,30 +821,35 @@ public:
 	{
 		FOnRenderBatchTargetGroupDoneParams(FMergeRenderContext* InMergeRenderContext, 
 			const FMergeRenderBatch& InRenderBatch, 
-			const TArrayView<FName>& InRenderGroupTargetLayerNames,
-			const TArrayView<ULandscapeLayerInfoObject*>& InRenderGroupTargetLayerInfos, 
+			const TArrayView<FName>& InTargetLayerGroupLayerNames,
+			const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
 			const TArrayView<FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos)
 			: MergeRenderContext(InMergeRenderContext)
 			, RenderBatch(&InRenderBatch)
-			, RenderGroupTargetLayerNames(InRenderGroupTargetLayerNames)
-			, RenderGroupTargetLayerInfos(InRenderGroupTargetLayerInfos)
+			, TargetLayerGroupLayerNames(InTargetLayerGroupLayerNames)
+			, TargetLayerGroupLayerInfos(InTargetLayerGroupLayerInfos)
 			, SortedComponentMergeRenderInfos(InSortedComponentMergeRenderInfos)
 		{}
 
 		/** Render context : this is still active in this step and can be used for doing additional renders in the blend render targets, etc. */
 		FMergeRenderContext* MergeRenderContext = nullptr;
 
-		/** Batch to that was just rendered for this render group */
+		/** Batch to that was just rendered for this target layer group */
 		const FMergeRenderBatch* RenderBatch = nullptr;
 
 		/** List of target layers being involved in this step */
-		TArray<FName> RenderGroupTargetLayerNames;
+		TArray<FName> TargetLayerGroupLayerNames;
 
-		/** List of target layer info objects being involved in this step (same size as RenderGroupTargetLayerNames) */
-		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
+		/** List of target layer info objects being involved in this step (same size as TargetLayerGroupLayerNames) */
+		TArray<ULandscapeLayerInfoObject*> TargetLayerGroupLayerInfos;
 
 		/** Additional info about the components that have been processed in this batch render */
 		const TArray<FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
+
+		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
+		TArray<FName> RenderGroupTargetLayerNames;
+		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
+		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
 	};
 	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnRenderBatchTargetGroupDone);
 
@@ -915,7 +923,7 @@ private:
 	/** Maximum resolution needed by a given batch in this context (means we won't ever need more than this size of a render target during the whole merge */
 	FIntPoint MaxNeededResolution = FIntPoint(ForceInit);
 
-	/** Maximum number of slices needed by a given batch / render group in this context (means we won't ever need more than this number of slices in a given render target texture array during the whole merge */
+	/** Maximum number of slices needed by a given batch / target layer group in this context (means we won't ever need more than this number of slices in a given render target texture array during the whole merge */
 	int32 MaxNeededNumSlices = 0;
 
 	/** Successive batches of components being processed by this context. Each batch should be self-contained so that we won't ever need to keep more than one in memory (VRAM)
@@ -1168,14 +1176,14 @@ public:
 	struct FRenderParams
 	{
 		FRenderParams(UE::Landscape::EditLayers::FMergeRenderContext* InMergeRenderContext, 
-			const TArrayView<FName>& InRenderGroupTargetLayerNames,
-			const TArrayView<ULandscapeLayerInfoObject*>& InRenderGroupTargetLayerInfos,
+			const TArrayView<FName>& InTargetLayerGroupLayerNames,
+			const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
 			const UE::Landscape::EditLayers::FEditLayerRendererState& InRendererState, 
 			const TArrayView<UE::Landscape::EditLayers::FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos, 
 			const FTransform& InRenderAreaWorldTransform, const FIntRect& InRenderAreaSectionRect)
 			: MergeRenderContext(InMergeRenderContext)
-			, RenderGroupTargetLayerNames(InRenderGroupTargetLayerNames)
-			, RenderGroupTargetLayerInfos(InRenderGroupTargetLayerInfos)
+			, TargetLayerGroupLayerNames(InTargetLayerGroupLayerNames)
+			, TargetLayerGroupLayerInfos(InTargetLayerGroupLayerInfos)
 			, RendererState(InRendererState)
 			, SortedComponentMergeRenderInfos(InSortedComponentMergeRenderInfos)
 			, RenderAreaWorldTransform(InRenderAreaWorldTransform)
@@ -1186,14 +1194,14 @@ public:
 		UE::Landscape::EditLayers::FMergeRenderContext* MergeRenderContext = nullptr;
 
 		/** List of target layers being involved in this step */
-		TArray<FName> RenderGroupTargetLayerNames;
+		TArray<FName> TargetLayerGroupLayerNames;
 
-		/** List of target layer info objects being involved in this step (same size as RenderGroupTargetLayerNames) */
-		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
+		/** List of target layer info objects being involved in this step (same size as TargetLayerGroupLayerNames) */
+		TArray<ULandscapeLayerInfoObject*> TargetLayerGroupLayerInfos;
 
-		/** Full state for the renderer involved in this step. This allows to retrieve the exact state of this renderer (e.g. enabled weightmaps, which can be different than the render group, in that 
+		/** Full state for the renderer involved in this step. This allows to retrieve the exact state of this renderer (e.g. enabled weightmaps, which can be different than the target layer group, in that 
 		 target layers A, B and C might belong to the same group but this renderer actually only has A enabled). This is therefore the renderer's responsibility to check that a given target layer from the 
-		 render group is effectively enabled. */
+		 target layer group is effectively enabled. */
 		UE::Landscape::EditLayers::FEditLayerRendererState RendererState;
 
 		/** List of components (with additional info) to render */
@@ -1205,6 +1213,11 @@ public:
 
 		/** SectionRect (i.e. landscape vertex coordinates, in landscape space) that corresponds to this render area */
 		FIntRect RenderAreaSectionRect;
+
+		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
+		TArray<FName> RenderGroupTargetLayerNames;
+		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
+		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
 	};
 
 	/**
@@ -1222,14 +1235,14 @@ public:
 	 *  A target type must be both supported and enabled in order to have this renderer affect it.
 	 *  The "enabled" state can be changed at will by the user (e.g. to temporarily disable a given edit layer) : see FEditLayerRendererState
 	 * 
-	 * @param OutRenderGroups List of groups of target layers that this renderer requires to be rendered together.
+	 * @param OutTargetLayerGroups List of groups of target layers that this renderer requires to be rendered together.
 	 *  This allows it to perform horizontal blending (i.e.adjust the weights of the targeted weightmaps wrt one another).
-	 *  Depending on the other renderer's needs, the final render groups might contain more layers than was requested by a given renderer. This only means that more layers will be processed together
+	 *  Depending on the other renderer's needs, the final target layer groups might contain more layers than was requested by a given renderer. This only means that more layers will be processed together
 	 *  and if this renderer doesn't act on one of these layers, it will simply do nothing with it in its RenderLayer function
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutRenderGroups) const
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutTargetLayerGroups) const
 		PURE_VIRTUAL(ILandscapeEditLayerRenderer::GetRendererStateInfo, );
 
 	/**

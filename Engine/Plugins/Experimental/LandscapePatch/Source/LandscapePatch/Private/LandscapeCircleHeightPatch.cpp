@@ -96,12 +96,12 @@ void ULandscapeCircleHeightPatch::RenderLayer(FRenderParams& InRenderParams, UE:
 	UTextureRenderTarget2DArray* TextureArray = LandscapeRT->TryGetRenderTarget2DArray();
 	check(TextureArray != nullptr);
 
-	int32 NumLayers = InRenderParams.RenderGroupTargetLayerInfos.Num();
+	int32 NumLayers = InRenderParams.TargetLayerGroupLayerInfos.Num();
 	check(TextureArray->Slices == NumLayers);
 
 	for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
-		if (UE::Landscape::IsVisibilityLayer(InRenderParams.RenderGroupTargetLayerInfos[LayerIndex]))
+		if (UE::Landscape::IsVisibilityLayer(InRenderParams.TargetLayerGroupLayerInfos[LayerIndex]))
 		{
 			ApplyCirclePatch(RDGBuilderRecorder, /*bIsVisibilityLayer = */true, TextureArray->GetResource(),
 				LayerIndex, InRenderParams.RenderAreaSectionRect.Size(), HeightmapCoordsToWorld);
@@ -205,7 +205,7 @@ void ULandscapeCircleHeightPatch::ApplyCirclePatch(UE::Landscape::FRDGBuilderRec
 void ULandscapeCircleHeightPatch::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 	FEditLayerTargetTypeState& OutSupported,
 	FEditLayerTargetTypeState& OutEnabled,
-	TArray<TBitArray<>>& OutRenderGroups) const
+	TArray<TBitArray<>>& OutTargetLayerGroups) const
 {
 	OutSupported.AddTargetType(bEditVisibility ? ELandscapeToolTargetType::Visibility
 		: ELandscapeToolTargetType::Heightmap);

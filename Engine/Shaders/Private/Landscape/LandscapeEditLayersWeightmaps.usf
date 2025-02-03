@@ -30,8 +30,8 @@ uint InPaintLayerIndex; // Index of the paint layer being processed
 uint InEditLayerPaintLayerBlendMode; // See EEditLayerWeightmapBlendMode. Paint layer's blend mode, which is per-edit layer and per-paint layer and can therefore differ from one edit layer to another
 float InEditLayerAlpha; // Global alpha value of the edit layer currently being merged
 
-Texture2DArray<float> InCurrentEditLayerWeightmaps; // The paint layers of the current edit layer to merge (1 slice per weightmap in the render group)
-Texture2DArray<float> InPreviousEditLayersWeightmaps; // The result from the merge of all prior edit layers (1 slice per weightmap in the render group)
+Texture2DArray<float> InCurrentEditLayerWeightmaps; // The paint layers of the current edit layer to merge (1 slice per weightmap in the target layer group)
+Texture2DArray<float> InPreviousEditLayersWeightmaps; // The result from the merge of all prior edit layers (1 slice per weightmap in the target layer group)
 // Array that contains per-edit layer / per-paint layer information (e.g. the paint layer's blend mode, which is per-edit layer and can therefore differ from one edit layer to another)
 #endif // MERGE_EDIT_LAYER
 
@@ -48,7 +48,7 @@ uint InPaintLayerIndex; // Index of the paint layer being processed
 uint InNumPaintLayers; // Number of paint layers (i.e. == InPaintLayerInfos.Num())
 // Array that contains per-paint layer information (e.g. paint layer's flags)
 StructuredBuffer<FWeightmapPaintLayerInfo> InPaintLayerInfos;
-Texture2DArray<float> InCurrentEditLayerWeightmaps; // The texture to horizontally blend (1 slice per weightmap in the render group)
+Texture2DArray<float> InCurrentEditLayerWeightmaps; // The texture to horizontally blend (1 slice per weightmap in the target layer group)
 #endif // PERFORM_LEGACY_WEIGHT_BLENDING
 
 #if PACK_WEIGHTMAP
