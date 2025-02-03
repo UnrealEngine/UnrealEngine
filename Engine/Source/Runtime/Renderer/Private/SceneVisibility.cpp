@@ -4745,6 +4745,8 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			{
 				if (Scene && IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()))
 				{
+					Scene->WaitForGPUSkinUpdateTask();
+
 					// 1.Update binding surfaces
 					// Prepare surface data (MeshLODData)
 					RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessBindingSurfaceUpdate, Parameters);

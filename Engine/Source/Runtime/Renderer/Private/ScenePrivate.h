@@ -3768,6 +3768,15 @@ public:
 		return GPUSkinCacheTask;
 	}
 
+	void WaitForGPUSkinUpdateTask()
+	{
+		if (GPUSkinUpdateTask.IsValid())
+		{
+			GPUSkinUpdateTask.Wait();
+			GPUSkinUpdateTask = {};
+		}
+	}
+
 	void WaitForCacheMeshDrawCommandsTask()
 	{
 		CSV_SCOPED_SET_WAIT_STAT(CacheMeshDrawCommands);
@@ -4001,6 +4010,7 @@ private:
 	TArray<FLevelCommand> LevelCommands;
 
 	UE::Tasks::FTask CreateLightPrimitiveInteractionsTask;
+	UE::Tasks::FTask GPUSkinUpdateTask;
 	UE::Tasks::FTask GPUSkinCacheTask;
 	UE::Tasks::FTask CacheMeshDrawCommandsTask;
 	UE::Tasks::FTask CacheNaniteMaterialBinsTask;

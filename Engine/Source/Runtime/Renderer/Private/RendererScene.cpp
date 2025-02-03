@@ -5589,6 +5589,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	if (SkeletalMeshUpdater)
 	{
 		GPUSkinTasks = SkeletalMeshUpdater->Submit(GraphBuilder);
+		GPUSkinUpdateTask = GPUSkinTasks.SkinCache;
 	}
 
 	if (GPUSkinCache && (GPUSkinTasks.SkinCache.IsValid() || GPUSkinCache->HasWork()))
