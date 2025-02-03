@@ -245,16 +245,16 @@ struct FSmartObjectValidationContext
 
  +----------------------------+                                                                                +-------------------------------------+
  | CreateSmartObject()        |------------------------------------------------------------------------------->| CreateRuntimeInstance()             |
- +----------------------------+                                                                              / +-------------------------------------+
- +----------------------------+     +----------------------------+    (no comp)                             /
- | RegisterCollection()       |---->| AddContainerToSimulation() |-------------                            /
- +----------------------------+     +----------------------------+              \         +----------------------------------+
-                                        \                                        ->       | AddCollectionEntryToSimulation() |
-                                  (comp) \   +------------------------------------+ (1) / +----------------------------------+
-                                          -> | AddComponentToSimulationInternal() |---
-    (not registered & not in collection) /   +------------------------------------+ (2) \
-                                        /                                                \
- +----------------------------+     +----------------------------+                        \                    +-------------------------------------+
+ +----------------------------+                                                                             /  +-------------------------------------+
+ +----------------------------+     +----------------------------+    (no comp)                            /
+ | RegisterCollection()       |---->| AddContainerToSimulation() |---------------------                   /
+ +----------------------------+     +----------------------------+                     \  +----------------------------------+
+                                        \                                               ->| AddCollectionEntryToSimulation() |
+                                  (comp) \   +------------------------------------+ (1)/  +----------------------------------+
+                                          -> | AddComponentToSimulationInternal() |----
+    (not registered & not in collection) /   +------------------------------------+ (2)\
+                                        /                                               \
+ +----------------------------+     +----------------------------+                       \                     +-------------------------------------+
  | RegisterSmartObjectActor() |---->| RegisterSmartObject()      |-------------------------------------------->| BindComponentToSimulationInternal() |
  +----------------------------+     +----------------------------+   (registered | already in collection)      +-------------------------------------+
 
@@ -399,6 +399,11 @@ void USmartObjectSubsystem::BindComponentToSimulationInternal(USmartObjectCompon
 {
 	ensureMsgf(SmartObjectComponent.GetRegisteredHandle().IsValid(), TEXT("%hs expects parameter SmartObjectComponent to be already registered."), __FUNCTION__);
 
+	if (!ensureMsgf(!SmartObjectComponent.IsBoundToSimulation(), TEXT("Component and runtime instance should only bound once")))
+	{
+		return;
+	}
+
 	// It is possible that the component is already linked to the runtime instance when the collection entry was initially added.
 	const USmartObjectComponent* CurrentComponent = SmartObjectRuntime.GetOwnerComponent();
 	ensureMsgf(CurrentComponent == nullptr || CurrentComponent == &SmartObjectComponent,
@@ -430,6 +435,11 @@ void USmartObjectSubsystem::BindComponentToSimulationInternal(USmartObjectCompon
 
 void USmartObjectSubsystem::UnbindComponentFromSimulationInternal(USmartObjectComponent& SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
 {
+	if (!ensureMsgf(SmartObjectComponent.IsBoundToSimulation(), TEXT("Component and runtime instance should only bound once")))
+	{
+		return;
+	}
+
 	if (SmartObjectRuntime.OnEvent.IsBound())
 	{
 		FSmartObjectEventData Data;
@@ -732,15 +742,21 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 	{
 		if (SmartObjectComponent.GetRegisteredHandle().IsValid())
 		{
-			const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
-				[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
-				{
-					BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
-				}, __FUNCTION__);
+			// Components associated to persistent collection entries might be already bound
+			// to simulation from the registration of the collection container. In that case, we don't
+			// need to bind again from the component self registration flow.
+			if (!SmartObjectComponent.IsBoundToSimulation())
+			{
+				const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+					[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
+					{
+						BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+					}, __FUNCTION__);
 
-			ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-				*SmartObjectComponent.GetFullName(),
-				*LexToString(SmartObjectComponent.GetRegisteredHandle()));
+				ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
+					*SmartObjectComponent.GetFullName(),
+					*LexToString(SmartObjectComponent.GetRegisteredHandle()));
+			}
 		}
 		else
 		{

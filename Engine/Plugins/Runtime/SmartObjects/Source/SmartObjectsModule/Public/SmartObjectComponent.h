@@ -179,9 +179,9 @@ protected:
 	UPROPERTY(Transient, VisibleAnywhere, Category = SmartObject, BlueprintReadOnly, Replicated)
 	FSmartObjectHandle RegisteredHandle;
 
-	ESmartObjectRegistrationType RegistrationType = ESmartObjectRegistrationType::NotRegistered;
-
 	FDelegateHandle EventDelegateHandle;
+
+	ESmartObjectRegistrationType RegistrationType = ESmartObjectRegistrationType::NotRegistered;
 
 	/** 
 	 * Controls whether a given SmartObject can be aggregated in SmartObjectPersistentCollections. SOs in collections
