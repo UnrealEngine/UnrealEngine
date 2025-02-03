@@ -341,7 +341,7 @@ bool FSocket::Create()
 	}
 
 	int32 Yes = 1;
-	setsockopt(Socket, IPPROTO_TCP, TCP_NODELAY, &(char&)(Yes), sizeof(Yes));
+	Socket_SetSockOpt(Socket, IPPROTO_TCP, TCP_NODELAY, &(char&)(Yes), int32(sizeof(Yes)));
 
 	Trace(Socket, ETrace::SocketCreate);
 	return true;
