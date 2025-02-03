@@ -922,9 +922,17 @@ namespace UnrealBuildTool
 					ConfigFileContents.Append("new-output-format=yes\n");
 				}
 
-				if (Target.bStaticAnalyzerProjectOnly && AnalyzerVersion.CompareTo(new Version("7.34")) >= 0)
+				if (AnalyzerVersion.CompareTo(new Version("7.34")) >= 0)
 				{
-					ConfigFileContents.Append($"analysis-paths=skip={Unreal.EngineSourceDirectory}\n");
+					if (Target.bStaticAnalyzerProjectOnly)
+					{
+						ConfigFileContents.Append($"analysis-paths=skip={Unreal.EngineSourceDirectory}\n");
+					}
+					if (!Target.bStaticAnalyzerIncludeGenerated)
+					{
+						ConfigFileContents.Append($"analysis-paths=skip=*.gen.cpp\n");
+						ConfigFileContents.Append($"analysis-paths=skip=*.generated.h\n");
+					}
 				}
 
 				string BaseFileName = PreprocessedFileItem.Location.GetFileName();
