@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Interfaces/IPluginManager.h"
 #include "IOpenColorIOModule.h"
+#include "ISettingsModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Modules/ModuleManager.h"
@@ -37,12 +38,14 @@ void FOpenColorIOEditorModule::StartupModule()
 	RegisterCustomizations();
 	RegisterStyle();
 	RegisterViewMenuExtension();
+	RegisterSettings();
 }
 
 void FOpenColorIOEditorModule::ShutdownModule()
 {
 	LLM_SCOPE_BYTAG(OpenColorIO_OpenColorIOEditor);
 
+	UnregisterSettings();
 	UnregisterViewMenuExtension();
 	UnregisterStyle();
 	UnregisterCustomizations();
@@ -73,6 +76,25 @@ void FOpenColorIOEditorModule::UnregisterCustomizations()
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FOpenColorIOColorSpace::StaticStruct()->GetFName());
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FOpenColorIODisplayView::StaticStruct()->GetFName());
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FOpenColorIOColorConversionSettings::StaticStruct()->GetFName());
+	}
+}
+
+void FOpenColorIOEditorModule::RegisterSettings()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->RegisterSettings("Editor", "Plugins", "OpenColorIO Editor",
+			LOCTEXT("OpenColorIOSettingsName", "OpenColorIO Editor"),
+			LOCTEXT("OpenColorIOSettingsDescription", "Configure default viewports settings for OpenColorIO."),
+			GetMutableDefault<UOpenColorIODefaultViewportSettings>());
+	}
+}
+
+void FOpenColorIOEditorModule::UnregisterSettings()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->UnregisterSettings("Editor", "Plugins", "OpenColorIO Editor");
 	}
 }
 

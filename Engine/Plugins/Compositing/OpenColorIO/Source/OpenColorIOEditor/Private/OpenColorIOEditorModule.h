@@ -35,6 +35,8 @@ public:
 protected:
 	void RegisterCustomizations();
 	void UnregisterCustomizations();
+	void RegisterSettings();
+	void UnregisterSettings();
 
 	void OnWorldInit(UWorld* InWorld, const UWorld::InitializationValues InInitializationValues);
 	void OnLevelEditorFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);

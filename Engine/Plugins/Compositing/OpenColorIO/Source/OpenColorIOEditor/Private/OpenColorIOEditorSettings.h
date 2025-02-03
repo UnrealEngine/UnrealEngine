@@ -32,7 +32,6 @@ struct FPerViewportDisplaySettingPair
 /**
  * List of settings associated to level viewport instances linked with an identifier
  */
-
 UCLASS(config = OpenColorIO)
 class UOpenColorIOLevelViewportSettings : public UObject
 {
@@ -49,8 +48,22 @@ public:
 	void SetViewportSettings(FName ViewportIdentifier, const FOpenColorIODisplayConfiguration& Configuration);
 
 protected:
-	
+
 	/** Settings associated to each viewport that was configured */
 	UPROPERTY(config)
 	TArray<FPerViewportDisplaySettingPair> ViewportsSettings;
+};
+
+UCLASS(config = OpenColorIO)
+class UOpenColorIODefaultViewportSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual void PostInitProperties() override;
+
+	/** Default settings applied to level viewports when none was previously set, or if settings have been cleared. */
+	UPROPERTY(config, EditAnywhere, Category = OpenColorIO, DisplayName="Default Viewport Configuration")
+	FOpenColorIODisplayConfiguration DefaultDisplayConfiguration;
 };

@@ -240,6 +240,12 @@ public:
 
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
+
+	/** Determines if this DisplayConfiguration is the same as another.*/
+	bool Equals(const FOpenColorIODisplayConfiguration& Other) const
+	{
+		return bIsEnabled == Other.bIsEnabled && ColorConfiguration.Equals(Other.ColorConfiguration);
+	}
 };
 
 template<> struct TStructOpsTypeTraits<FOpenColorIODisplayConfiguration> : public TStructOpsTypeTraitsBase2<FOpenColorIODisplayConfiguration>
