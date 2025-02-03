@@ -139,6 +139,7 @@ private:
 	bool ConvertOldSpawnables();
 	// Used to convert possessables using deprecated 'DynamicBinding' to a custom director blueprint binding
 	void ConvertDynamicBindingPossessable(FMovieScenePossessable& Possessable);
+	void OnEndLoadPackage(const FEndLoadPackageContext& Context);
 #endif
 
 #endif // WITH_EDITOR

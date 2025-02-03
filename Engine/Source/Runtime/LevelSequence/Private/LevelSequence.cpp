@@ -432,7 +432,14 @@ void ULevelSequence::PostLoad()
 		}
 		if (bConvertedDynamicBinding && FixupDynamicBindingsEvent.IsBound())
 		{
-			FixupDynamicBindingsEvent.Broadcast(this);
+			if (!GetPackage()->GetHasBeenEndLoaded())
+			{
+				FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &ULevelSequence::OnEndLoadPackage);
+			}
+			else
+			{
+				FixupDynamicBindingsEvent.Broadcast(this);
+			}
 		}
 	}
 
@@ -440,6 +447,16 @@ void ULevelSequence::PostLoad()
 }
 
 #if WITH_EDITOR
+void ULevelSequence::OnEndLoadPackage(const FEndLoadPackageContext& Context)
+{
+	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
+
+	if (FixupDynamicBindingsEvent.IsBound())
+	{
+		FixupDynamicBindingsEvent.Broadcast(this);
+	}
+}
+
 
 bool ULevelSequence::ConvertOldSpawnables()
 {
