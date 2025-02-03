@@ -304,27 +304,29 @@ public:
 
 	// Virtual Overrides
 	void Init(const FInitializer& Initializer) override;
-	void ProcessStage_MeshDeformer(FRHICommandList& RHICmdList) const override;
-	void ProcessStage_Inline(FRHICommandList& RHICmdList) const override;
-	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) const override;
-	void ProcessStage_Background(FRHICommandList& RHICmdList) const override;
+	void ProcessStage_MeshDeformer(FRHICommandList& RHICmdList) override;
+	void ProcessStage_Inline(FRHICommandList& RHICmdList) override;
+	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) override;
+	void ProcessStage_Background(FRHICommandList& RHICmdList) override;
 
 private:
-	void ClearRayTracingGeometry(FSkeletalMeshObjectGPUSkin* MeshObject) const
+	struct FCommand
 	{
-#if RHI_RAYTRACING
-		MeshObject->RayTracingGeometry.ReleaseRHI();
-		MeshObject->RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
-#endif
-	}
+		FCommand(FSkeletalMeshObjectGPUSkin* InMeshObject)
+			: MeshObject(InMeshObject)
+		{}
+
+		FSkeletalMeshObjectGPUSkin* MeshObject;
+		bool bUpdateRayTracingMode = false;
+	};
+
+	void ProcessUpdatedDynamicData(TArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
+	void UploadBoneData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
 
 	TArray<FDynamicSkelMeshObjectDataGPUSkin*, FConcurrentLinearArrayAllocator> DynamicDatasToFree;
 	TArray<FSkeletalMeshObjectGPUSkin*, FConcurrentLinearArrayAllocator> MeshDeformer;
-	TArray<FSkeletalMeshObjectGPUSkin*, FConcurrentLinearArrayAllocator> Inline;
-	TArray<FSkeletalMeshObjectGPUSkin*, FConcurrentLinearArrayAllocator> SkinCache;
-#if RHI_RAYTRACING
-	TArray<FSkeletalMeshObjectGPUSkin*, FConcurrentLinearArrayAllocator> SkinCacheRayTracing;
-#endif
+	TArray<FCommand, FConcurrentLinearArrayAllocator> Inline;
+	TArray<FCommand, FConcurrentLinearArrayAllocator> SkinCache;
 };
 
 REGISTER_SKELETAL_MESH_UPDATE_BACKEND(FSkeletalMeshUpdatePacketGPUSkin);
@@ -336,6 +338,21 @@ void FSkeletalMeshUpdatePacketGPUSkin::UpdateImmediate(FRHICommandList& RHICmdLi
 
 void FSkeletalMeshUpdatePacketGPUSkin::Add(FSkeletalMeshObjectGPUSkin* MeshObject, FDynamicSkelMeshObjectDataGPUSkin* DynamicData)
 {
+	if (MeshObject->DynamicData)
+	{
+		DynamicDatasToFree.Emplace(MeshObject->DynamicData);
+	}
+
+	MeshObject->bMorphNeedsUpdate = FDynamicSkelMeshObjectDataGPUSkin::IsMorphUpdateNeeded(MeshObject->DynamicData, DynamicData);
+	MeshObject->DynamicData = DynamicData;
+
+#if RHI_RAYTRACING
+	if (MeshObject->bMorphNeedsUpdate)
+	{
+		InvalidatePathTracedOutput();
+	}
+#endif
+
 	switch (DynamicData->GPUSkinTechnique)
 	{
 	case ESkeletalMeshGPUSkinTechnique::Inline:
@@ -350,38 +367,6 @@ void FSkeletalMeshUpdatePacketGPUSkin::Add(FSkeletalMeshObjectGPUSkin* MeshObjec
 		MeshDeformer.Emplace(MeshObject);
 		break;
 	}
-
-	if (MeshObject->DynamicData)
-	{
-		DynamicDatasToFree.Emplace(MeshObject->DynamicData);
-	}
-
-	MeshObject->bMorphNeedsUpdate = FDynamicSkelMeshObjectDataGPUSkin::IsMorphUpdateNeeded(MeshObject->DynamicData, DynamicData);
-	MeshObject->DynamicData = DynamicData;
-
-#if RHI_RAYTRACING
-	if (MeshObject->bMorphNeedsUpdate)
-	{
-		InvalidatePathTracedOutput();
-	}
-
-	if (IsSkinCacheForRayTracingSupported() && MeshObject->IsRayTracingSkinCacheUpdateNeeded())
-	{
-		SkinCacheRayTracing.Emplace(MeshObject);
-	}
-	else
-	{
-		FGPUSkinCache::Release(MeshObject->SkinCacheEntryForRayTracing);
-
-		// Clear the ray tracing geometry to exclude this mesh from the ray tracing dynamic gather.
-		// However, only do this for inline meshes. MeshDeformer manages the memory itself and we
-		// may be sharing the skin cache entry with the raster LOD.
-		if (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline)
-		{
-			ClearRayTracingGeometry(MeshObject);
-		}
-	}
-#endif
 }
 
 void FSkeletalMeshUpdatePacketGPUSkin::Free(FDynamicSkelMeshObjectDataGPUSkin* DynamicData)
@@ -393,14 +378,11 @@ void FSkeletalMeshUpdatePacketGPUSkin::Init(const FInitializer& Initializer)
 {
 	DynamicDatasToFree.Reserve(Initializer.NumRemoves);
 	MeshDeformer.Reserve(Initializer.NumUpdates);
-#if RHI_RAYTRACING
-	SkinCacheRayTracing.Reserve(Initializer.NumUpdates);
-#endif
 	SkinCache.Reserve(Initializer.NumUpdates);
 	Inline.Reserve(Initializer.NumUpdates);
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList& RHICmdList) const
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList& RHICmdList)
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
@@ -408,72 +390,71 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList
 	}
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_SkinCache(FRHICommandList& RHICmdList) const
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_SkinCache(FRHICommandList& RHICmdList)
 {
-#if RHI_RAYTRACING
-	// Process separate ray tracing entries first
-	for (FSkeletalMeshObjectGPUSkin* MeshObject : SkinCacheRayTracing)
-	{
-		MeshObject->ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::RayTracing);
-
-		// Separate ray tracing skin cache entry didn't make it, so clear the ray tracing entry.
-		if (!MeshObject->SkinCacheEntryForRayTracing)
-		{
-			check(MeshObject->ShouldUseSeparateSkinCacheEntryForRayTracing());
-			ClearRayTracingGeometry(MeshObject);
-		}
-	}
-#endif
-
-	for (FSkeletalMeshObjectGPUSkin* MeshObject : SkinCache)
-	{
-		MeshObject->ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::Raster);
-
-#if RHI_RAYTRACING
-		// Clear the geometry if sharing the skin cache entry with ray tracing and we failed to make it in.
-		if (!MeshObject->SkinCacheEntry && !MeshObject->ShouldUseSeparateSkinCacheEntryForRayTracing())
-		{
-			ClearRayTracingGeometry(MeshObject);
-		}
-#endif
-	}
+	ProcessUpdatedDynamicData(SkinCache, RHICmdList);
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Inline(FRHICommandList& RHICmdList) const
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Inline(FRHICommandList& RHICmdList)
 {
-	for (FSkeletalMeshObjectGPUSkin* MeshObject : Inline)
-	{
-		MeshObject->ProcessUpdatedDynamicData(RHICmdList, nullptr, EGPUSkinCacheEntryMode::Raster);
-	}
+	ProcessUpdatedDynamicData(Inline, RHICmdList);
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Background(FRHICommandList& RHICmdList) const
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Background(FRHICommandList& RHICmdList)
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
 		MeshObject->UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 	}
 
-	for (FSkeletalMeshObjectGPUSkin* MeshObject : Inline)
-	{
-		MeshObject->UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
-	}
-
-#if RHI_RAYTRACING
-	for (FSkeletalMeshObjectGPUSkin* MeshObject : SkinCacheRayTracing)
-	{
-		MeshObject->UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
-	}
-#endif
-
-	for (FSkeletalMeshObjectGPUSkin* MeshObject : SkinCache)
-	{
-		MeshObject->UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
-	}
+	UploadBoneData(Inline, RHICmdList);
+	UploadBoneData(SkinCache, RHICmdList);
 
 	for (FDynamicSkelMeshObjectDataGPUSkin* DynamicData : DynamicDatasToFree)
 	{
 		FDynamicSkelMeshObjectDataGPUSkin::FreeDynamicSkelMeshObjectDataGPUSkin(DynamicData);
+	}
+}
+
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessUpdatedDynamicData(TArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
+{
+	for (FCommand& Command : Commands)
+	{
+		FSkeletalMeshObjectGPUSkin& MeshObject = *Command.MeshObject;
+		MeshObject.ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::Raster);
+
+	#if RHI_RAYTRACING
+		if (IsSkinCacheForRayTracingSupported() && MeshObject.IsRayTracingSkinCacheUpdateNeeded())
+		{
+			MeshObject.ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::RayTracing);
+
+			Command.bUpdateRayTracingMode = true;
+		}
+		else
+		{
+			FGPUSkinCache::Release(MeshObject.SkinCacheEntryForRayTracing);
+		}
+
+		if (!MeshObject.GetSkinCacheEntryForRayTracing())
+		{
+			// When SkinCacheEntry is gone, clear geometry
+			MeshObject.RayTracingGeometry.ReleaseRHI();
+			MeshObject.RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
+		}
+	#endif
+	}
+}
+
+void FSkeletalMeshUpdatePacketGPUSkin::UploadBoneData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
+{
+	for (const FCommand& Command : Commands)
+	{
+		FSkeletalMeshObjectGPUSkin& MeshObject = *Command.MeshObject;
+		MeshObject.UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+		if (Command.bUpdateRayTracingMode)
+		{
+			MeshObject.UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+		}
 	}
 }
 

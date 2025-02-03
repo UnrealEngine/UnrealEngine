@@ -121,16 +121,16 @@ public:
 	virtual void Init(const FInitializer& Initializer) {}
 
 	// Process all enqueued commands that must be synced prior to manipulating mesh deformers.
-	virtual void ProcessStage_MeshDeformer(FRHICommandList&) const {}
+	virtual void ProcessStage_MeshDeformer(FRHICommandList&) {}
 
 	// Process all enqueued commands that must be synced prior to manipulating skin cache.
-	virtual void ProcessStage_SkinCache(FRHICommandList&) const {}
+	virtual void ProcessStage_SkinCache(FRHICommandList&) {}
 	
 	// Process all enqueued commands that must be synced prior to processing mesh draw commands.
-	virtual void ProcessStage_Inline(FRHICommandList&) const {}
+	virtual void ProcessStage_Inline(FRHICommandList&) {}
 
 	// Process all enqueued commands that must be synced prior to completing the scene render.
-	virtual void ProcessStage_Background(FRHICommandList&) const {}
+	virtual void ProcessStage_Background(FRHICommandList&) {}
 
 	//////////////////////////////////////////////////////////////////////////////
 

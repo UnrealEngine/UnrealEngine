@@ -237,8 +237,8 @@ public:
 	void Init(const FInitializer& Initializer) override;
 	void UpdateImmediate(FRHICommandList& RHICmdList, FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
 	void Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
-	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) const override;
-	void ProcessStage_Background(FRHICommandList& RHICmdList) const override;
+	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) override;
+	void ProcessStage_Background(FRHICommandList& RHICmdList) override;
 	void Free(FDynamicSkelMeshObjectDataNanite* DynamicData);
 
 private:
@@ -272,7 +272,7 @@ void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject,
 #endif
 }
 
-void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RHICmdList) const
+void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RHICmdList)
 {
 #if RHI_RAYTRACING
 	if (!SkinCacheRayTracing.IsEmpty())
@@ -286,7 +286,7 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RH
 #endif
 }
 
-void FSkeletalMeshUpdatePacketNanite::ProcessStage_Background(FRHICommandList& RHICmdList) const
+void FSkeletalMeshUpdatePacketNanite::ProcessStage_Background(FRHICommandList& RHICmdList)
 {
 #if RHI_RAYTRACING
 	for (FSkeletalMeshObjectNanite* MeshObject : SkinCacheRayTracing)
