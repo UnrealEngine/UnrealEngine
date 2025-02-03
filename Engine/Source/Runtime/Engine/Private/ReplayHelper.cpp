@@ -629,23 +629,24 @@ void FReplayHelper::SaveCheckpoint(UNetConnection* Connection)
 				{
 					if (!bDeltaCheckpoint || NetworkObjectInfo->bDirtyForReplay)
 					{
+						const TWeakObjectPtr<AActor>& WeakActor = NetworkObjectInfo->WeakActor;
 						AActor* Actor = NetworkObjectInfo->Actor;
 
 						// check to see if it should replicate at all
-						bool bCheckpointActor = IsValid(Actor) && ((Actor->GetRemoteRole() != ROLE_None || Actor->GetTearOff()) && (Actor == Connection->PlayerController || Cast<APlayerController>(Actor) == nullptr));
+						bool bCheckpointActor = WeakActor.IsValid() && ((Actor->GetRemoteRole() != ROLE_None || Actor->GetTearOff()) && (Actor == Connection->PlayerController || Cast<APlayerController>(Actor) == nullptr));
 						
 						// now look for an open channel
-						bCheckpointActor = bCheckpointActor && ActorChannelMap.Contains(NetworkObjectInfo->Actor);
+						bCheckpointActor = bCheckpointActor && ActorChannelMap.Contains(WeakActor);
 
 						if (!bCheckpointActor)
 						{
 							// has it gone dormant?
-							bCheckpointActor = (NetworkObjectInfo->Actor->NetDormancy != DORM_Initial) &&  (NetworkObjectInfo->DormantConnections.Contains(Connection) || NetworkObjectInfo->RecentlyDormantConnections.Contains(Connection));
+							bCheckpointActor = (Actor->NetDormancy != DORM_Initial) &&  (NetworkObjectInfo->DormantConnections.Contains(Connection) || NetworkObjectInfo->RecentlyDormantConnections.Contains(Connection));
 						}
 						
 						if (bCheckpointActor)
 						{
-							ActorArray.Add({ NetworkObjectInfo->Actor, NetworkObjectInfo->Actor->GetOuter() });
+							ActorArray.Add({ WeakActor, Actor->GetOuter() });
 
 							NetworkObjectInfo->bDirtyForReplay = false;
 						}
