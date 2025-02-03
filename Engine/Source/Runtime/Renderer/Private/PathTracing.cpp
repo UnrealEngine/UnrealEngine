@@ -566,6 +566,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(FVector2f, CameraLensRadius)
 	SHADER_PARAMETER(float, Petzval)
 	SHADER_PARAMETER(float, PetzvalFalloffPower)
+	SHADER_PARAMETER(FVector2f, PetzvalExclusionBoxExtents)
+	SHADER_PARAMETER(float, PetzvalExclusionBoxRadius)
 END_SHADER_PARAMETER_STRUCT()
 
 
@@ -645,7 +647,9 @@ struct FPathTracingConfig
 		return PathTracingData.CameraFocusDistance != Other.PathTracingData.CameraFocusDistance ||
 			   PathTracingData.CameraLensRadius != Other.PathTracingData.CameraLensRadius ||
 			   PathTracingData.Petzval != Other.PathTracingData.Petzval ||
-			   PathTracingData.PetzvalFalloffPower != Other.PathTracingData.PetzvalFalloffPower;
+			   PathTracingData.PetzvalFalloffPower != Other.PathTracingData.PetzvalFalloffPower ||
+			   PathTracingData.PetzvalExclusionBoxExtents != Other.PathTracingData.PetzvalExclusionBoxExtents ||
+			   PathTracingData.PetzvalExclusionBoxRadius != Other.PathTracingData.PetzvalExclusionBoxRadius;
 	}
 };
 
@@ -839,6 +843,8 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.CameraLensRadius = FVector2f::ZeroVector;
 	PathTracingData.Petzval = 0;
 	PathTracingData.PetzvalFalloffPower = 0;
+	PathTracingData.PetzvalExclusionBoxExtents = FVector2f::ZeroVector;
+	PathTracingData.PetzvalExclusionBoxRadius = 0;
 	if (ShowFlags.DepthOfField &&
 		PathTracing::UsesReferenceDOF(View) &&
 		PPV.DepthOfFieldFocalDistance > 0)
@@ -847,8 +853,10 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 		CocModel.Compile(View);
 		PathTracingData.CameraFocusDistance 			= CocModel.FocusDistance;
 		PathTracingData.CameraLensRadius    			= CocModel.GetLensRadius();
-		PathTracingData.Petzval	 			= CocModel.Petzval;
-		PathTracingData.PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
+		PathTracingData.Petzval	 						= CocModel.Petzval;
+		PathTracingData.PetzvalFalloffPower 			= CocModel.PetzvalFalloffPower;
+		PathTracingData.PetzvalExclusionBoxExtents		= CocModel.PetzvalExclusionBoxExtents;
+		PathTracingData.PetzvalExclusionBoxRadius		= CocModel.PetzvalExclusionBoxRadius;
 	}
 
 	const bool bUseReferenceAtmosphere = ShouldRenderSkyAtmosphere(Scene, ShowFlags) && 

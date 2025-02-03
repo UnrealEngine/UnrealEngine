@@ -84,6 +84,8 @@ float CameraFocusDistance;
 float2 CameraLensRadius;
 float Petzval;
 float PetzvalFalloffPower;
+float2 PetzvalExclusionBoxExtents;
+float PetzvalExclusionBoxRadius;
 
 RWTexture2D<float4> RadianceTexture;
 #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
@@ -1521,33 +1523,39 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 
 // Apply sagittal/tangential Petzval lens effect
 //  BokehCenterUV: Viewport UV of the center of the bokeh
-//  SampleUV: UV of the sample relative to the bokeh center, with 1 = bokeh boundary
-float2 ApplyPetzval(float2 BokehCenterUV, float2 SampleUV)
+//  SamplePos: UV of the sample relative to the bokeh center, with 1 = bokeh boundary
+float2 ApplyPetzval(float2 BokehCenterUV, float2 SamplePos)
 {
 	if (Petzval != 0)
 	{
-		const float2 BokehCenter = (BokehCenterUV * 2.0-1.0);
-		const float BokehCenterLength = length(BokehCenter);
+		float2 BokehCenter = BokehCenterUV * 2.0 - 1.0;
+		
+		BokehCenter.y *= -1.0;
 
-		float2 Normal = BokehCenter / BokehCenterLength;
-		Normal.y *= -1.0;
-		const float2 Tangent = float2(Normal.y, -Normal.x);
+		const float Radius = PetzvalExclusionBoxRadius * min(PetzvalExclusionBoxExtents.x, PetzvalExclusionBoxExtents.y);
+		const float2 BoxToBokeh = sign(BokehCenter) * max(abs(BokehCenter) - PetzvalExclusionBoxExtents + Radius, 0.0);
+		float BokehDistance = max(0.0, length(BoxToBokeh));
+		const float2 Normal = BoxToBokeh / BokehDistance;
+		BokehDistance = max(0.0, BokehDistance - Radius);
 
-		const float Intensity = pow(BokehCenterLength, PetzvalFalloffPower);
-		const float Stretch = rcp(1 + abs(Petzval) * Intensity);
 
-		const float2x2 ToSagittalSpace = {Normal.x, Normal.y, Tangent.x, Tangent.y};
+		if (BokehDistance > 0)
+		{
+			const float2 Tangent = float2(Normal.y, -Normal.x);
+
+			const float Intensity = pow(BokehDistance, PetzvalFalloffPower);
+			const float Stretch = rcp(1 + abs(Petzval) * Intensity);
+
+			float2x2 ToSaggitalSpace = { Normal.x, Normal.y, Tangent.x, Tangent.y };
 			
-		float2 SagittalPos = mul(SampleUV, ToSagittalSpace);
-		bool bMask = Petzval > 0;
-		SagittalPos.x *=  bMask ? Stretch : 1.0; // Sagittal
-		SagittalPos.y *= !bMask ? Stretch : 1.0; // Tangential
-		return mul(SagittalPos, transpose(ToSagittalSpace));
+			float2 SagittalPos = mul(SamplePos, ToSaggitalSpace);
+			bool bMask = Petzval > 0;
+			SagittalPos.x *=  bMask ? Stretch : 1.0; // Sagittal
+			SagittalPos.y *= !bMask ? Stretch : 1.0; // Tangential
+			return mul(SagittalPos, transpose(ToSaggitalSpace));
+		}
 	}
-	else
-	{
-		return SampleUV;
-	}
+	return SamplePos;
 }
 
 FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)

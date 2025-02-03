@@ -70,6 +70,8 @@ struct FPhysicalCocModel
 	// Swirly bokeh Petzval lens effect
 	float Petzval;
 	float PetzvalFalloffPower;
+	FVector2f PetzvalExclusionBoxExtents;
+	float PetzvalExclusionBoxRadius;
 
 	// The maximum radius of depth blur.
 	float MaxDepthBlurRadius;

@@ -22,7 +22,8 @@ Texture2D BokehLUT;
 
 float Petzval;
 float PetzvalFalloffPower;
-
+float2 PetzvalExclusionBoxExtents;
+float PetzvalExclusionBoxRadius;
 
 //------------------------------------------------------- GATHERING KERNEL
 
@@ -305,23 +306,34 @@ void UpdateRuntimeKernelScope(
 	if (Petzval != 0)
 	{
 		const float2 BokehCenter = GatherParameters.ViewportUV * 2.0 - 1.0;
-		const float BokehCenterLength = length(BokehCenter);
-		const float InvBokehCenterLength = rcp(BokehCenterLength);
-		const float2 KernelCenterNormal = BokehCenter * InvBokehCenterLength;
+		
+		const float Radius = PetzvalExclusionBoxRadius * min(PetzvalExclusionBoxExtents.x, PetzvalExclusionBoxExtents.y);
+		const float2 BoxToBokeh = sign(BokehCenter) * max(abs(BokehCenter) - PetzvalExclusionBoxExtents + Radius, 0.0);
+		float BokehDistance = max(0.0, length(BoxToBokeh));
+		const float2 Normal = BoxToBokeh / BokehDistance;
+		BokehDistance = max(0.0, BokehDistance - Radius);
 
-		const float PetzvalIntensity = pow(BokehCenterLength, PetzvalFalloffPower);
-		const float PetzvalStretchFactor = rcp(1 + abs(Petzval) * PetzvalIntensity);
+		if (BokehDistance > 0)
+		{
+			const float PetzvalIntensity = pow(BokehDistance, PetzvalFalloffPower);
 
-		const float2 Normal = KernelCenterNormal;
-		const float2 Tangent = float2(Normal.y, -Normal.x);
-		const float2x2 ToSagittalSpace = {Normal.x, Normal.y, Tangent.x, Tangent.y};
-		bool bMask = Petzval > 0;
-		const float2x2 Scale = { 
-			bMask ? PetzvalStretchFactor : 1.0, // Sagittal
-			0.0, 0.0, 
-			!bMask ? PetzvalStretchFactor : 1.0 // Tangential
-		};
-		KernelScope.PetzvalTransform = mul(mul(ToSagittalSpace, Scale), transpose(ToSagittalSpace));
+			const float PetzvalStretchFactor = rcp(1 + abs(Petzval) * PetzvalIntensity);
+
+			const float2 Tangent = float2(Normal.y, -Normal.x);
+			const float2x2 ToSagittalSpace = {Normal.x, Normal.y, Tangent.x, Tangent.y};
+			bool bMask = Petzval > 0;
+			const float2x2 Scale = { 
+				bMask ? PetzvalStretchFactor : 1.0, // Sagittal
+				0.0, 0.0, 
+				!bMask ? PetzvalStretchFactor : 1.0 // Tangential
+			};
+			KernelScope.PetzvalTransform = mul(mul(ToSagittalSpace, Scale), transpose(ToSagittalSpace));
+		}
+		else
+		{
+			const float2x2 Identity = { 1, 0, 0, 1 };
+			KernelScope.PetzvalTransform = Identity;
+		}
 	}
 
 	KernelScope.SampleCountToSamplePosition = GatherParameters.KernelRadius * UnitSampleRadius;

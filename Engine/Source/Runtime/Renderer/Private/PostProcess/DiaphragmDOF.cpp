@@ -1183,6 +1183,8 @@ class FDiaphragmDOFGatherCS : public FDiaphragmDOFShader
 		
 		SHADER_PARAMETER(float, Petzval)
 		SHADER_PARAMETER(float, PetzvalFalloffPower)
+		SHADER_PARAMETER(FVector2f, PetzvalExclusionBoxExtents)
+		SHADER_PARAMETER(float, PetzvalExclusionBoxRadius)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFTileDecisionParameters, TileDecisionParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
@@ -1257,6 +1259,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDOFHybridScatterParameters, )
 	
 	SHADER_PARAMETER(float, Petzval)
 	SHADER_PARAMETER(float, PetzvalFalloffPower)
+	SHADER_PARAMETER(FVector2f, PetzvalExclusionBoxExtents)
+	SHADER_PARAMETER(float, PetzvalExclusionBoxRadius)
 	
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
 	
@@ -2432,6 +2436,8 @@ bool DiaphragmDOF::AddPasses(
 			
 			PassParameters->Petzval = CocModel.Petzval;
 			PassParameters->PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
+			PassParameters->PetzvalExclusionBoxExtents = CocModel.PetzvalExclusionBoxExtents;
+			PassParameters->PetzvalExclusionBoxRadius = CocModel.PetzvalExclusionBoxRadius;
 
 			PassParameters->TileDecisionParameters.MinGatherRadius = float(kMaxSlightOutOfFocusCocRadius) - 1;
 			PassParameters->TileDecisionParameters.SlightOutOfFocusRadiusBoundary = float(kMaxSlightOutOfFocusCocRadius);
@@ -2592,6 +2598,8 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->CocInvSqueeze = 1.0 / CocModel.Squeeze;
 			PassParameters->Petzval = CocModel.Petzval;
 			PassParameters->PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
+			PassParameters->PetzvalExclusionBoxExtents = CocModel.PetzvalExclusionBoxExtents;
+			PassParameters->PetzvalExclusionBoxRadius = CocModel.PetzvalExclusionBoxRadius;
 			PassParameters->CommonParameters = CommonParameters;
 			PassParameters->BokehLUT = ScatteringBokehLUT;
 			PassParameters->ScatterOcclusionSize = FVector4f(RefBufferSize.X, RefBufferSize.Y, 1.0f / RefBufferSize.X, 1.0f / RefBufferSize.Y);
