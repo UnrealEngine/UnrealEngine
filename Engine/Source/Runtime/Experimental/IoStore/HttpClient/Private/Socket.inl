@@ -87,20 +87,6 @@
 
 namespace UE::IoStore::HTTP {
 
-// hton* can sometimes be implemented as a macro which does not work with the
-// forward approach above. Hence we have our own here. Thanks for reading!
-uint32 Socket_HtoNl(uint32 v) { return ByteSwap(v); }
-uint16 Socket_HtoNs(uint16 v) { return ByteSwap(v); }
-
-} // namespace UE::IoStore::HTTP
-
-// }}}
-
-namespace UE::IoStore::HTTP
-{
-
-// {{{1 wait ...................................................................
-
 ////////////////////////////////////////////////////////////////////////////////
 static const SocketType InvalidSocket = SocketType(~0ull);
 
@@ -115,7 +101,19 @@ static_assert(sizeof(sockaddr_in::sin_addr) == sizeof(uint32));
 	static_assert(EWOULDBLOCK == EAGAIN);
 #endif
 
+// hton* can sometimes be implemented as a macro which does not work with the
+// forward approach above. Hence we have our own here. Thanks for reading!
+uint32 Socket_HtoNl(uint32 v) { return ByteSwap(v); }
+uint16 Socket_HtoNs(uint16 v) { return ByteSwap(v); }
 
+} // namespace UE::IoStore::HTTP
+
+// }}}
+
+namespace UE::IoStore::HTTP
+{
+
+// {{{1 wait ...................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
 class FWaitable
