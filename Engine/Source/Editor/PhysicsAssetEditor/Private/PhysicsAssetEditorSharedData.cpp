@@ -168,6 +168,7 @@ FPhysicsAssetEditorSharedData::FPhysicsAssetEditorSharedData()
 	check(EditorOptions);
 	EditorOptions->LoadConfig();
 
+	// Construct selection manager.
 	SelectedObjects = NewObject<UPhysicsAssetEditorSelection>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UPhysicsAssetEditorSelection::StaticClass(), FName(TEXT("PhysicsAssetEditorSelectedObjects"))), RF_Transactional);
 	check(SelectedObjects);
 }
@@ -3541,6 +3542,7 @@ void FPhysicsAssetEditorSharedData::AddReferencedObjects(FReferenceCollector& Co
 	Collector.AddReferencedObject(PhysicalAnimationComponent);
 	Collector.AddReferencedObject(EditorOptions);
 	Collector.AddReferencedObject(MouseHandle);
+	Collector.AddReferencedObject(SelectedObjects);
 
 	if (PreviewScene != nullptr)
 	{

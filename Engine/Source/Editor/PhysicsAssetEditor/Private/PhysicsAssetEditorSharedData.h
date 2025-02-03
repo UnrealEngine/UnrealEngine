@@ -450,7 +450,7 @@ public:
 	TArray<FBoneVertInfo> DominantWeightBoneInfos;
 	TArray<FBoneVertInfo> AnyWeightBoneInfos;
 
-	UPhysicsAssetEditorSelection* SelectedObjects;
+	TObjectPtr<UPhysicsAssetEditorSelection> SelectedObjects;
 
 	void BeginManipulation();
 	void EndManipulation();
