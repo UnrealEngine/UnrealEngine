@@ -27,20 +27,16 @@ FRigValidationTabSummoner::FRigValidationTabSummoner(const TSharedRef<FControlRi
 TSharedRef<SWidget> FRigValidationTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	ensure(WeakControlRigEditor.IsValid());
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakControlRigEditor.Pin())
-	{
-		UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj());
-		check(RigBlueprint);
+
+	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(WeakControlRigEditor.Pin()->GetBlueprintObj());
+	check(RigBlueprint);
 	
-		UControlRigValidator* Validator = RigBlueprint->Validator;
-		check(Validator);
+	UControlRigValidator* Validator = RigBlueprint->Validator;
+	check(Validator);
 
-		TSharedRef<SControlRigValidationWidget> ValidationWidget = SNew(SControlRigValidationWidget, Validator);
-		Validator->SetControlRig(Cast<UControlRig>(RigBlueprint->GetObjectBeingDebugged()));
-		return ValidationWidget;
-	}
-
-	return SNullWidget::NullWidget;
+	TSharedRef<SControlRigValidationWidget> ValidationWidget = SNew(SControlRigValidationWidget, Validator);
+	Validator->SetControlRig(Cast<UControlRig>(RigBlueprint->GetObjectBeingDebugged()));
+	return ValidationWidget;
 }
 
 #undef LOCTEXT_NAMESPACE 

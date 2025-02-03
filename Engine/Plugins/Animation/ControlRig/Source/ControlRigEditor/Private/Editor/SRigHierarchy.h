@@ -8,7 +8,7 @@
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Units/RigUnitContext.h"
 #include "ControlRigBlueprint.h"
-#include "Editor/RigVMNewEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "ControlRigSchematicModel.h"
 #include "ControlRigDragOps.h"
 #include "SRigHierarchy.generated.h"
@@ -59,7 +59,7 @@ public:
 
 private:
 
-	void OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint);
+	void OnEditorClose(const FRigVMEditor* InEditor, URigVMBlueprint* InBlueprint);
 
 	/** Bind commands that this widget handles */
 	void BindCommands();

@@ -4,9 +4,6 @@
 #include "Graph/ControlRigGraph.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "IControlRigEditorModule.h"
-#if !WITH_RIGVMLEGACYEDITOR
-#include "RigVMDeveloper/Private/Kismet/RigVMFindInBlueprintManager.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigGraphNode)
 
@@ -19,15 +16,9 @@ UControlRigGraphNode::UControlRigGraphNode()
 
 #if WITH_EDITOR
 
-#if WITH_RIGVMLEGACYEDITOR
 void UControlRigGraphNode::AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<FSearchTagDataPair>& OutTaggedMetaData) const
 {
 	Super::AddPinSearchMetaDataInfo(Pin, OutTaggedMetaData);
-#else
-void UControlRigGraphNode::AddRigVMPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
-{
-	Super::AddRigVMPinSearchMetaDataInfo(Pin, OutTaggedMetaData);
-#endif
 
 	if(const URigVMPin* ModelPin = FindModelPinFromGraphPin(Pin))
 	{

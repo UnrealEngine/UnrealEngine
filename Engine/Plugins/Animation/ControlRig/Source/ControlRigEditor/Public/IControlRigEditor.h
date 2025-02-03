@@ -3,23 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
-#if WITH_RIGVMLEGACYEDITOR
-#include "Editor/RigVMLegacyEditor.h"
-#else
-#include "Editor/RigVMNewEditor.h"
-#endif
+#include "Editor/RigVMEditor.h"
 
 class UControlRigBlueprint;
 class FBlueprintActionDatabaseRegistrar;
 
-#if WITH_RIGVMLEGACYEDITOR
-class IControlRigEditor : public FRigVMLegacyEditor
+class IControlRigEditor : public FRigVMEditor
 {
 };
-
-#else
-class IControlRigEditor : public FRigVMNewEditor
-{
-};
-#endif

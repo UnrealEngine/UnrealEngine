@@ -6,19 +6,11 @@
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "Editor/ControlRigEditor.h"
 #include "ControlRigBlueprint.h"
-#if WITH_RIGVMLEGACYEDITOR
 #include "BlueprintEditorModes.h"
-#else
-#include "Editor/RigVMNewEditorMode.h" 
-#endif
 
 class UControlRigBlueprint;
 
-#if WITH_RIGVMLEGACYEDITOR
 class FControlRigEditorMode : public FBlueprintEditorApplicationMode
-#else
-class FControlRigEditorMode : public FRigVMNewEditorMode
-#endif
 {
 public:
 	FControlRigEditorMode(const TSharedRef<FControlRigEditor>& InControlRigEditor, bool bCreateDefaultLayout = true);

@@ -21,6 +21,7 @@ public class RigVMEditor : ModuleRules
                 "SlateCore",
                 "InputCore",
                 "ToolWidgets",
+                "Kismet",
                 "KismetCompiler",
                 "KismetWidgets",
                 "AnimationWidgets",
@@ -34,12 +35,5 @@ public class RigVMEditor : ModuleRules
 				"ContentBrowser",
 			}
 		);
-        
-        bool bAddBlueprintEditorDependency = true;
-        PublicDefinitions.Add("WITH_RIGVMLEGACYEDITOR=" + (bAddBlueprintEditorDependency ? '1' : '0'));
-        if (bAddBlueprintEditorDependency)
-        {
-			PublicDependencyModuleNames.Add("Kismet");
-		}
 	}
 }

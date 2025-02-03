@@ -2,12 +2,12 @@
 
 #include "Editor/RigVMEditorGraphExplorerTabSummoner.h"
 #include "Widgets/SRigVMEditorGraphExplorer.h"
-#include "Editor/RigVMNewEditor.h"
+#include "Editor/RigVMEditor.h"
 
 #define LOCTEXT_NAMESPACE "RigVMEditorGraphExplorerTabSummoner"
 
-FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor)
-	: FWorkflowTabFactory(TabID, InRigVMEditor.Get().GetHostingApp())
+FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<FRigVMEditor>& InRigVMEditor)
+	: FWorkflowTabFactory(TabID, InRigVMEditor)
 	, RigVMEditor(InRigVMEditor)
 {
 	TabLabel = LOCTEXT("RigVMEditorGraphExplorerTabLabel", "Graph Explorer");

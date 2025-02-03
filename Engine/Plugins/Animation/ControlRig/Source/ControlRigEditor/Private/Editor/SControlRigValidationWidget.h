@@ -4,19 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/Views/SListView.h"
+#include "SKismetInspector.h"
 #include "Model/MessageLogListingModel.h"
 #include "Presentation/MessageLogListingViewModel.h"
 #include "ControlRigValidationPass.h"
 
-#if WITH_RIGVMLEGACYEDITOR
-#include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
-#endif
-
-#if !WITH_RIGVMLEGACYEDITOR
-class SRigVMDetailsInspector;
-#endif
 class SControlRigValidationWidget;
 
 class FControlRigValidationPassItem : public TSharedFromThis<FControlRigValidationPassItem>
@@ -45,11 +37,8 @@ class SControlRigValidationPassTableRow : public STableRow<TSharedPtr<FControlRi
 	void RefreshDetails(UControlRigValidator* InValidator, UClass* InClass);
 
 private:
-#if WITH_RIGVMLEGACYEDITOR
+
 	TSharedPtr<SKismetInspector> KismetInspector;
-#else
-	TSharedPtr<SRigVMDetailsInspector> KismetInspector;
-#endif
 };
 
 class SControlRigValidationWidget : public SCompoundWidget

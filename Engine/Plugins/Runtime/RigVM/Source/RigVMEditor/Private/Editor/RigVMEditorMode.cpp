@@ -1,19 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#if WITH_RIGVMLEGACYEDITOR
 
-#include "Editor/RigVMLegacyEditorMode.h" 
+#include "Editor/RigVMEditorMode.h" 
 #include "BlueprintEditorTabs.h"
 #include "SBlueprintEditorToolbar.h"
 #include "Editor/RigVMExecutionStackTabSummoner.h"
 #include "Editor/RigVMEditorGraphExplorerTabSummoner.h"
 #include "ToolMenus.h"
-#include "Editor/RigVMEditor.h"
-#include "Editor/RigVMLegacyEditor.h"
 
-FRigVMLegacyEditorMode::FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEditor>& InRigVMEditor)
+FRigVMEditorMode::FRigVMEditorMode(const TSharedRef<FRigVMEditor>& InRigVMEditor)
 	: FBlueprintEditorApplicationMode(InRigVMEditor, FRigVMEditorModes::RigVMEditorMode, FRigVMEditorModes::GetLocalizedMode, false, false)
 {
-	RigVMBlueprintPtr = CastChecked<URigVMBlueprint>(InRigVMEditor->FRigVMEditorBase::GetBlueprintObj());
+	RigVMBlueprintPtr = CastChecked<URigVMBlueprint>(InRigVMEditor->GetBlueprintObj());
 
 	TabFactories.RegisterFactory(MakeShared<FRigVMExecutionStackTabSummoner>(InRigVMEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMEditorGraphExplorerTabSummoner>(InRigVMEditor));
@@ -86,7 +83,7 @@ FRigVMLegacyEditorMode::FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEdit
 	}
 }
 
-void FRigVMLegacyEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
+void FRigVMEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 {
 	TSharedPtr<FBlueprintEditor> BP = MyBlueprintEditor.Pin();
 	
@@ -97,4 +94,3 @@ void FRigVMLegacyEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabM
 	BP->PushTabFactories(BlueprintEditorTabFactories);
 	BP->PushTabFactories(TabFactories);
 }
-#endif

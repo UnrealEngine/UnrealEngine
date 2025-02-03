@@ -22,7 +22,7 @@
 #include "ControlRigEditMode.generated.h"
 
 class FEditorViewportClient;
-class FRigVMEditorBase;
+class FRigVMEditor;
 class FViewport;
 class UActorFactory;
 struct FViewportClick;

@@ -10,12 +10,6 @@
 #include "KismetCompiler.h"
 #include "BlueprintNodeSpawner.h"
 #include "BlueprintActionDatabaseRegistrar.h"
-#if WITH_RIGVMLEGACYEDITOR
-#include "FindInBlueprintManager.h"
-#else
-#include "Kismet/RigVMBlueprintCompilationManager.h"
-#include "Kismet/RigVMFindInBlueprintManager.h"
-#endif
 #include "RigVMEditorModule.h"
 #include "Textures/SlateIcon.h"
 #include "RigVMBlueprint.h"
@@ -2168,7 +2162,6 @@ void URigVMEdGraphNode::BeginDestroy()
 }
 
 #if WITH_EDITOR
-#if WITH_RIGVMLEGACYEDITOR
 void URigVMEdGraphNode::AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<FSearchTagDataPair>& OutTaggedMetaData) const
 {
 	Super::AddPinSearchMetaDataInfo(Pin, OutTaggedMetaData);
@@ -2182,62 +2175,6 @@ void URigVMEdGraphNode::AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<
 		}
 	}
 }
-#else
-void URigVMEdGraphNode::AddRigVMSearchMetaDataInfo(TArray<struct UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
-{
-	// Copied from EdGraphNode::AddSearchMetaDataInfo
-	if (GetSchema() == nullptr)
-	{
-		ensure(false);
-		return;
-	}
-
-	// Searchable - Primary label for the item in the search results
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_Name, GetNodeTitle(ENodeTitleType::ListView)));
-
-	// Searchable - As well as being searchable, this displays in the tooltip for the node
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_ClassName, FText::FromString(GetClass()->GetName())));
-
-	// Non-searchable - Used to lookup the node when attempting to jump to it
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_NodeGuid, FText::FromString(NodeGuid.ToString(EGuidFormats::Digits))));
-
-	// Non-searchable - Important for matching pin types with icons and colors, stored here so that each pin does not store it
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_SchemaName, FText::FromString(GetSchema()->GetClass()->GetName())));
-
-	// Non-Searchable - Used to display the icon and color for this node for better visual identification.
-	FLinearColor GlyphColor = FLinearColor::White;
-	FSlateIcon Icon = GetIconAndTint(GlyphColor);
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_Glyph, FText::FromName(Icon.GetStyleName())));
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_GlyphStyleSet, FText::FromName(Icon.GetStyleSetName())));
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_GlyphColor, FText::FromString(GlyphColor.ToString())));
-	OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_Comment, FText::FromString(NodeComment)));
-}
-
-void URigVMEdGraphNode::AddRigVMPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
-{
-	// Copied from EdGraphNode::AddPinSearchMetaDataInfo
-	{
-		//Super::AddPinSearchMetaDataInfo(Pin, OutTaggedMetaData);
-		// Searchable - Primary label for the item in the search results
-		OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_Name, Pin->GetSchema()->GetPinDisplayName(Pin)));
-
-		// Searchable - The pin's default value as a text string
-		OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FRigVMFindInBlueprintSearchTags::FiB_DefaultValue, Pin->GetDefaultAsText()));
-	}
-	
-	if(const URigVMPin* ModelPin = FindModelPinFromGraphPin(Pin))
-	{
-		OutTaggedMetaData.Emplace(FText::FromString(TEXT("Data Type")), FText::FromString(ModelPin->GetCPPType()));
-		
-		if (ModelPin->IsBoundToVariable())
-		{
-			OutTaggedMetaData.Add(UBlueprintExtension::FSearchTagDataPair(FText::FromString(TEXT("Binding")), FText::FromString(ModelPin->GetBoundVariablePath())));
-		}
-	}
-}
-
-#endif
-
 #endif
 
 FEdGraphPinType URigVMEdGraphNode::GetPinTypeForModelPin(const URigVMPin* InModelPin)

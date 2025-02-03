@@ -9,7 +9,7 @@
 
 class URigVMHost;
 class URigVMBlueprint;
-class FRigVMEditorBase;
+class FRigVMEditor;
 class URigVMGraph;
 class URigVMNode;
 class URigVMPin;
@@ -57,7 +57,7 @@ public:
 	 * @param InRigVMEditor 	    The RigVM Editor hosting the menus
 	 * @param InGraphMenuContext 	Additional context for specific menus
 	*/
-	void Init(TWeakPtr<FRigVMEditorBase> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext = FRigVMEditorGraphMenuContext());
+	void Init(TWeakPtr<FRigVMEditor> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext = FRigVMEditorGraphMenuContext());
 
 	/** Get the rigvm blueprint that we are editing */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
@@ -75,10 +75,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
 	FRigVMEditorGraphMenuContext GetGraphMenuContext();
 	
-	FRigVMEditorBase* GetRigVMEditor() const;
+	FRigVMEditor* GetRigVMEditor() const;
 
 private:
-	TWeakPtr<FRigVMEditorBase> WeakRigVMEditor;
+	TWeakPtr<FRigVMEditor> WeakRigVMEditor;
 
 	FRigVMEditorGraphMenuContext GraphMenuContext;
 };

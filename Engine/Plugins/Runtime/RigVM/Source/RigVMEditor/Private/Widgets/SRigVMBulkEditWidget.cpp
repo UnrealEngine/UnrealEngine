@@ -15,8 +15,6 @@
 #include "Misc/UObjectToken.h"
 #include "Dialogs/Dialogs.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Editor/RigVMNewEditor.h"
-
 #define LOCTEXT_NAMESPACE "SRigVMBulkEditWidget"
 
 //////////////////////////////////////////////////////////////////////////
@@ -280,7 +278,7 @@ void SRigVMBulkEditWidget::Tick(const FGeometry& AllottedGeometry, const double 
 														
 												if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
 												{
-													if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
+													if(FRigVMEditor* RigVMEditor = static_cast<FRigVMEditor*>(Editor))
 													{
 														RigVMEditor->HandleJumpToHyperlink(WeakSubject.Get());
 													}

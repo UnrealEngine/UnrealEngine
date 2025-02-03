@@ -7,7 +7,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "Editor/RigVMNewEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "Editor/RigVMExecutionStackCommands.h"
 #include "RigVMHost.h"
 #include "RigVMBlueprintGeneratedClass.h"
@@ -247,22 +247,22 @@ FText SRigStackItem::GetDurationText() const
 
 SRigVMExecutionStackView::~SRigVMExecutionStackView()
 {
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (RigVMEditor.IsValid())
 	{
-		if (OnModelModified.IsValid() && Editor->GetRigVMBlueprint())
+		if (OnModelModified.IsValid() && RigVMEditor.Pin()->GetRigVMBlueprint())
 		{
-			Editor->GetRigVMBlueprint()->OnModified().Remove(OnModelModified);
+			RigVMEditor.Pin()->GetRigVMBlueprint()->OnModified().Remove(OnModelModified);
 		}
 		if (OnHostInitializedHandle.IsValid())
 		{
-			if(Editor->GetRigVMHost())
+			if(RigVMEditor.Pin()->GetRigVMHost())
 			{
-				Editor->GetRigVMHost()->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
+				RigVMEditor.Pin()->GetRigVMHost()->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
 			}
 		}
 		if (OnPreviewHostUpdatedHandle.IsValid())
 		{
-			Editor->OnPreviewHostUpdated().Remove(OnPreviewHostUpdatedHandle);
+			RigVMEditor.Pin()->OnPreviewHostUpdated().Remove(OnPreviewHostUpdatedHandle);
 		}
 	}
 	if (RigVMBlueprint.IsValid() && OnVMCompiledHandle.IsValid())
@@ -271,10 +271,10 @@ SRigVMExecutionStackView::~SRigVMExecutionStackView()
 	}
 }
 
-void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<FRigVMEditorBase> InRigVMEditor)
+void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<FRigVMEditor> InRigVMEditor)
 {
-	WeakEditor = InRigVMEditor;
-	RigVMBlueprint = InRigVMEditor->GetRigVMBlueprint();
+	RigVMEditor = InRigVMEditor;
+	RigVMBlueprint = RigVMEditor.Pin()->GetRigVMBlueprint();
 	CommandList = MakeShared<FUICommandList>();
 	bSuspendModelNotifications = false;
 	bSuspendControllerSelection = false;
@@ -348,18 +348,18 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<F
 		OnVMCompiledHandle = RigVMBlueprint->OnVMCompiled().AddSP(this, &SRigVMExecutionStackView::OnVMCompiled);
 		OnModelModified = RigVMBlueprint->OnModified().AddSP(this, &SRigVMExecutionStackView::HandleModifiedEvent);
 
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		if (RigVMEditor.IsValid())
 		{
-			if (URigVMHost* RigVMHost = Editor->GetRigVMHost())
+			if (URigVMHost* RigVMHost = RigVMEditor.Pin()->GetRigVMHost())
 			{
 				OnVMCompiled(RigVMBlueprint.Get(),  RigVMHost->GetVM(),  RigVMHost->GetRigVMExtendedExecuteContext());
 			}
 		}
 	}
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (RigVMEditor.IsValid())
 	{
-		OnPreviewHostUpdatedHandle = Editor->OnPreviewHostUpdated().AddSP(this, &SRigVMExecutionStackView::HandlePreviewHostUpdated);
+		OnPreviewHostUpdatedHandle = RigVMEditor.Pin()->OnPreviewHostUpdated().AddSP(this, &SRigVMExecutionStackView::HandlePreviewHostUpdated);
 	}
 }
 
@@ -385,11 +385,7 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 			return;
 		}
 
-		URigVMHost* Host = nullptr;
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
-		{
-			Host = Editor->GetRigVMHost();
-		}
+		URigVMHost* Host = RigVMEditor.Pin()->GetRigVMHost();
 		if (Host == nullptr || Host->GetVM() == nullptr)
 		{
 			return;
@@ -458,6 +454,8 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 {
 	if (InVM && InVMContext)
 	{
+		URigVMBlueprint* Blueprint = RigVMEditor.Pin()->GetRigVMBlueprint();
+
 		const FRigVMInstructionArray Instructions = InVM->GetInstructions();
 		const FRigVMByteCode& ByteCode = InVM->GetByteCode();
 
@@ -740,9 +738,9 @@ void SRigVMExecutionStackView::RefreshTreeView(URigVM* InVM, FRigVMExtendedExecu
 	if (InVM && InVMContext)
 	{
 		// fill the children from the log
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		if (RigVMEditor.IsValid())
 		{
-			URigVMHost* Host = Editor->GetRigVMHost();
+			URigVMHost* Host = RigVMEditor.Pin()->GetRigVMHost();
 			if(Host && Host->GetLog())
 			{
 				const TArray<FRigVMLog::FLogEntry>& LogEntries = Host->GetLog()->Entries;
@@ -830,33 +828,30 @@ void SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode()
 	TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
 	if (SelectedItems.Num() > 0)
 	{
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		URigVMHost* Host = RigVMEditor.Pin()->GetRigVMHost();
+		if (Host == nullptr || Host->GetVM() == nullptr)
 		{
-			URigVMHost* Host = Editor->GetRigVMHost();
-			if (Host == nullptr || Host->GetVM() == nullptr)
-			{
-				return;
-			}
+			return;
+		}
 
-			const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
-			UObject* Subject = ByteCode.GetSubjectForInstruction(SelectedItems[0]->InstructionIndex);
-			if (URigVMNode* SelectedNode = Cast<URigVMNode>(Subject))
+		const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
+		UObject* Subject = ByteCode.GetSubjectForInstruction(SelectedItems[0]->InstructionIndex);
+		if (URigVMNode* SelectedNode = Cast<URigVMNode>(Subject))
+		{
+			URigVMGraph* GraphToFocus = SelectedNode->GetGraph();
+			if (GraphToFocus && GraphToFocus->GetTypedOuter<URigVMAggregateNode>())
 			{
-				URigVMGraph* GraphToFocus = SelectedNode->GetGraph();
-				if (GraphToFocus && GraphToFocus->GetTypedOuter<URigVMAggregateNode>())
+				if(URigVMGraph* ParentGraph = GraphToFocus->GetParentGraph())
 				{
-					if(URigVMGraph* ParentGraph = GraphToFocus->GetParentGraph())
-					{
-						GraphToFocus = ParentGraph;
-					} 
-				}
-				
-				if (UEdGraph* EdGraph = RigVMBlueprint->GetEdGraph(GraphToFocus))
-				{
-					Editor->OpenGraphAndBringToFront(EdGraph, true);
-					Editor->ZoomToSelection_Clicked();
-					Editor->HandleModifiedEvent(ERigVMGraphNotifType::NodeSelected, GraphToFocus, SelectedNode);
-				}
+					GraphToFocus = ParentGraph;
+				} 
+			}
+			
+			if (UEdGraph* EdGraph = RigVMBlueprint->GetEdGraph(GraphToFocus))
+			{
+				RigVMEditor.Pin()->OpenGraphAndBringToFront(EdGraph, true);
+				RigVMEditor.Pin()->ZoomToSelection_Clicked();
+				RigVMEditor.Pin()->HandleModifiedEvent(ERigVMGraphNotifType::NodeSelected, GraphToFocus, SelectedNode);
 			}
 		}
 	}
@@ -933,12 +928,8 @@ void SRigVMExecutionStackView::HandleSelectTargetInstructions()
 TArray<TSharedPtr<FRigStackEntry>> SRigVMExecutionStackView::GetTargetItems(const TArray<TSharedPtr<FRigStackEntry>>& InItems) const
 {
 	TArray<TSharedPtr<FRigStackEntry>> TargetItems;
-
-	URigVMHost* Host = nullptr;
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
-	{
-		Host = Editor->GetRigVMHost();
-	}
+	
+	URigVMHost* Host = RigVMEditor.Pin()->GetRigVMHost();
 	if (Host == nullptr || Host->GetVM() == nullptr)
 	{
 		return TargetItems;
@@ -1046,14 +1037,11 @@ void SRigVMExecutionStackView::OnVMCompiled(UObject* InCompiledObject, URigVM* I
 {
 	RefreshTreeView(InCompiledVM, &InVMContext);
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (RigVMEditor.IsValid() && !OnHostInitializedHandle.IsValid())
 	{
-		if (!OnHostInitializedHandle.IsValid())
+		if(URigVMHost* Host = RigVMEditor.Pin()->GetRigVMHost())
 		{
-			if(URigVMHost* Host = Editor->GetRigVMHost())
-			{
-				OnHostInitializedHandle = Host->OnInitialized_AnyThread().AddSP(this, &SRigVMExecutionStackView::HandleHostInitializedEvent);
-			}
+			OnHostInitializedHandle = Host->OnInitialized_AnyThread().AddSP(this, &SRigVMExecutionStackView::HandleHostInitializedEvent);
 		}
 	}
 }
@@ -1065,13 +1053,10 @@ void SRigVMExecutionStackView::HandleExecutionHalted(const int32 InHaltedAtInstr
 		return;
 	}
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (InHaltedAtInstruction == INDEX_NONE && InEntryName == RigVMEditor.Pin()->GetRigVMHost()->GetEventQueue().Last())
 	{
-		if (InHaltedAtInstruction == INDEX_NONE && InEntryName == Editor->GetRigVMHost()->GetEventQueue().Last())
-		{
-			HaltedAtInstruction = InHaltedAtInstruction;
-			return;
-		}
+		HaltedAtInstruction = InHaltedAtInstruction;
+		return;
 	}
 	
 	if (InHaltedAtInstruction != INDEX_NONE && Operators.Num() > InHaltedAtInstruction)
@@ -1085,13 +1070,10 @@ void SRigVMExecutionStackView::HandleExecutionHalted(const int32 InHaltedAtInstr
 void SRigVMExecutionStackView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	URigVMHost* RigVMHost = RigVMEditor.Pin()->GetRigVMHost();
+	if (RigVMHost != nullptr)
 	{
-		URigVMHost* RigVMHost = Editor->GetRigVMHost();
-		if (RigVMHost != nullptr)
-		{
-			RefreshTreeView(RigVMHost->GetVM(), &RigVMHost->GetRigVMExtendedExecuteContext());
-		}
+		RefreshTreeView(RigVMHost->GetVM(), &RigVMHost->GetRigVMExtendedExecuteContext());
 	}
 }
 
@@ -1102,11 +1084,7 @@ void SRigVMExecutionStackView::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 		return;
 	}
 
-	URigVMHost* Host = nullptr;
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
-	{
-		Host = Editor->GetRigVMHost();
-	}
+	URigVMHost* Host = RigVMEditor.Pin()->GetRigVMHost();
 	if (Host == nullptr || Host->GetVM() == nullptr)
 	{
 		return;
@@ -1178,12 +1156,12 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 		}
 	}
 	
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (RigVMEditor.IsValid())
 	{
 		InHost->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
 		OnHostInitializedHandle.Reset();
 
-		if (URigVMBlueprint* RigBlueprint = Editor->GetRigVMBlueprint())
+		if (URigVMBlueprint* RigBlueprint = RigVMEditor.Pin()->GetRigVMBlueprint())
 		{
 			TArray<URigVMGraph*> Models = RigBlueprint->GetAllModels();
 			for (URigVMGraph* Model : Models)
@@ -1200,7 +1178,7 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 	}
 }
 
-void SRigVMExecutionStackView::HandlePreviewHostUpdated(FRigVMEditorBase* InEditor)
+void SRigVMExecutionStackView::HandlePreviewHostUpdated(FRigVMEditor* InEditor)
 {
 	if(URigVMHost* RigVMHost = InEditor->GetRigVMHost())
 	{
@@ -1210,37 +1188,34 @@ void SRigVMExecutionStackView::HandlePreviewHostUpdated(FRigVMEditorBase* InEdit
 
 void SRigVMExecutionStackView::HandleItemMouseDoubleClick(TSharedPtr<FRigStackEntry> InItem)
 {
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (!RigVMEditor.IsValid() || !RigVMBlueprint.IsValid())
 	{
-		if (!RigVMBlueprint.IsValid())
-		{
-			return;
-		}
+		return;
+	}
 	
-		URigVMHost* Host = Cast<URigVMHost>(RigVMBlueprint->GetObjectBeingDebugged());
-		if (!Host || !Host->GetVM())
-		{
-			return;
-		}
+	URigVMHost* Host = Cast<URigVMHost>(RigVMBlueprint->GetObjectBeingDebugged());
+	if (!Host || !Host->GetVM())
+	{
+		return;
+	}
 
-		const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
-		if (URigVMNode* Subject = Cast<URigVMNode>(ByteCode.GetSubjectForInstruction(InItem->InstructionIndex)))
+	const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
+	if (URigVMNode* Subject = Cast<URigVMNode>(ByteCode.GetSubjectForInstruction(InItem->InstructionIndex)))
+	{
+		URigVMGraph* GraphToFocus = Subject->GetGraph();
+		if (GraphToFocus && GraphToFocus->GetTypedOuter<URigVMAggregateNode>())
 		{
-			URigVMGraph* GraphToFocus = Subject->GetGraph();
-			if (GraphToFocus && GraphToFocus->GetTypedOuter<URigVMAggregateNode>())
+			if(URigVMGraph* ParentGraph = GraphToFocus->GetParentGraph())
 			{
-				if(URigVMGraph* ParentGraph = GraphToFocus->GetParentGraph())
-				{
-					GraphToFocus = ParentGraph;
-				} 
-			}
+				GraphToFocus = ParentGraph;
+			} 
+		}
 		
-			if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(RigVMBlueprint->GetEdGraph(GraphToFocus)))
+		if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(RigVMBlueprint->GetEdGraph(GraphToFocus)))
+		{
+			if(const UEdGraphNode* Node = EdGraph->FindNodeForModelNodeName(Subject->GetFName()))
 			{
-				if(const UEdGraphNode* Node = EdGraph->FindNodeForModelNodeName(Subject->GetFName()))
-				{
-					Editor->JumpToHyperlink(Node, false);
-				}
+				RigVMEditor.Pin()->JumpToHyperlink(Node, false);
 			}
 		}
 	}

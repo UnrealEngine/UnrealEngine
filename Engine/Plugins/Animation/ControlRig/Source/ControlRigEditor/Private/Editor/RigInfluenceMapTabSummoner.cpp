@@ -4,13 +4,8 @@
 #include "Editor/SRigHierarchy.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigBlueprint.h"
-
-#if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
-#endif
+#include "ControlRigBlueprint.h"
 
 #define LOCTEXT_NAMESPACE "RigInfluenceMapTabSummoner"
 
@@ -31,15 +26,11 @@ FRigInfluenceMapTabSummoner::FRigInfluenceMapTabSummoner(const TSharedRef<FContr
 
 TSharedRef<SWidget> FRigInfluenceMapTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
-#if WITH_RIGVMLEGACYEDITOR
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
-#else
-	TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
-#endif
 
-	if (TSharedPtr<FControlRigEditor> Editor = ControlRigEditor.Pin())
+	if (ControlRigEditor.IsValid())
 	{
-		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj()))
+		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ControlRigEditor.Pin()->GetBlueprintObj()))
 		{
 			TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(
 				FRigInfluenceMapPerEvent::StaticStruct(), (uint8*)&RigBlueprint->Influences));

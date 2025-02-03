@@ -16,15 +16,8 @@
 #include "UserInterface/SMessageLogListing.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ControlRigBlueprint.h"
-#include "Editor/RigVMNewEditor.h"
 #include "UObject/UObjectIterator.h"
 #include "Rigs/RigHierarchyController.h"
-
-#if WITH_RIGVMLEGACYEDITOR
-#include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
-#endif
 
 #define LOCTEXT_NAMESPACE "SControlRigValidationWidget"
 
@@ -71,11 +64,7 @@ void SControlRigValidationPassTableRow::Construct(const FArguments& InArgs, cons
 			.Padding(24.0f, 4.0f, 0.f, 0.f)
 			.AutoHeight()
 			[
-#if WITH_RIGVMLEGACYEDITOR
 				SAssignNew(KismetInspector, SKismetInspector)
-#else
-				SAssignNew(KismetInspector, SRigVMDetailsInspector)
-#endif
 				.Visibility(InValidationWidget, &SControlRigValidationWidget::IsClassVisible, InPassItem->Class)
 				.ShowTitleArea(false)
 			]

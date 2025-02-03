@@ -342,7 +342,6 @@ private:
 
 	/** Grant external permission to the compilation manager for backwards compatibility purposes as PostLoad will not have occurred yet for compile on load. */
 	friend struct FBlueprintCompilationManagerImpl;
-	friend struct FRigVMBlueprintCompilationManagerImpl;
 
 	/** Grant external permission to Blueprint editor utility methods. For example, duplicating a Blueprint for conversion to C++ requires that cached names be updated. */
 	friend class FBlueprintEditorUtils;

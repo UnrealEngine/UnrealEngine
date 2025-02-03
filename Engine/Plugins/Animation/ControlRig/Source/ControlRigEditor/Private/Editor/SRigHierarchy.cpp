@@ -34,6 +34,7 @@
 #include "HAL/PlatformTime.h"
 #include "Dialogs/Dialogs.h"
 #include "IPersonaToolkit.h"
+#include "SKismetInspector.h"
 #include "Types/WidgetActiveTimerDelegate.h"
 #include "Dialog/SCustomDialog.h"
 #include "EditMode/ControlRigEditMode.h"
@@ -53,12 +54,6 @@
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "Preferences/PersonaOptions.h"
 #include "Editor/SModularRigModel.h"
-
-#if WITH_RIGVMLEGACYEDITOR
-#include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SRigHierarchy)
 
@@ -255,7 +250,7 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<FControlRigEd
 	}));
 }
 
-void SRigHierarchy::OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint)
+void SRigHierarchy::OnEditorClose(const FRigVMEditor* InEditor, URigVMBlueprint* InBlueprint)
 {
 	if (InEditor)
 	{
@@ -538,11 +533,8 @@ EVisibility SRigHierarchy::IsSearchbarVisible() const
 FReply SRigHierarchy::OnImportSkeletonClicked()
 {
 	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
-#if WITH_RIGVMLEGACYEDITOR
+
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
-#else
-	TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
-#endif
 	KismetInspector->ShowSingleStruct(StructToDisplay);
 
 	SGenericDialogWidget::FArguments DialogArguments;
@@ -2371,11 +2363,8 @@ void SRigHierarchy::HandleMirrorItem()
 		
 		FRigVMMirrorSettings Settings;
 		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings));
-#if WITH_RIGVMLEGACYEDITOR
+
 		TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
-#else
-		TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
-#endif
 		KismetInspector->ShowSingleStruct(StructToDisplay);
 
 		TSharedRef<SCustomDialog> MirrorDialog = SNew(SCustomDialog)

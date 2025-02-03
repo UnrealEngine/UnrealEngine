@@ -18,7 +18,7 @@ class SInlineEditableTextBlock;
 class FControlRigEditor;
 struct FAssetData;
 class URigVMBlueprint;
-class FRigVMEditorBase;
+class FRigVMEditor;
 
 class FDisplayedRigCurveInfo
 {
@@ -213,7 +213,7 @@ private:
 	/** Handler for context menus */
 	TSharedPtr<SWidget> OnGetContextMenuContent() const;
 
-	void OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint);
+	void OnEditorClose(const FRigVMEditor* InEditor, URigVMBlueprint* InBlueprint);
 
 	/**
 	* Clears and rebuilds the table, according to an optional search string

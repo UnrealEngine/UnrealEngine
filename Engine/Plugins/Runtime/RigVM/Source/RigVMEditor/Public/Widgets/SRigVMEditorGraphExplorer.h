@@ -11,12 +11,11 @@
 #include "RigVMModel/RigVMGraph.h"
 #include "SRigVMEditorGraphExplorerTreeView.h"
 
-class FRigVMEditorBase;
 class SRigVMEditorGraphExplorerTreeView;
 //
 class URigVMGraph;
 class URigVMEdGraph;
-class FRigVMEditorBase;
+class FRigVMEditor;
 class URigVMBlueprint;
 class SGraphActionMenu;
 struct FCreateWidgetForActionData;
@@ -80,7 +79,7 @@ public:
 	SLATE_BEGIN_ARGS(SRigVMEditorGraphExplorer) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FRigVMEditorBase> InRigVMEditor);
+	void Construct(const FArguments& InArgs, TWeakPtr<FRigVMEditor> InRigVMEditor);
 	~SRigVMEditorGraphExplorer();
 
 	// Refresh the graph action menu.
@@ -89,17 +88,8 @@ public:
 	// SWidget overrides
 	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void SetLastPinTypeUsed(const FEdGraphPinType& InType) { LastPinType = InType; }
-	FEdGraphPinType GetLastPinTypeUsed() const { return LastPinType; }
-
-	FName GetSelectedVariableName() const;
-
-	void ClearSelection();
-
 private:
 	bool bNeedsRefresh;
-
-	FEdGraphPinType LastPinType;
 	
 	void RegisterCommands();
 	void CreateWidgets();
@@ -196,7 +186,7 @@ private:
 
 	void HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
-	TWeakPtr<FRigVMEditorBase> RigVMEditor;
+	TWeakPtr<FRigVMEditor> RigVMEditor;
 
 	TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView;
 

@@ -2,20 +2,18 @@
 
 #pragma once
 
-#if WITH_RIGVMLEGACYEDITOR
-
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
+#include "Editor/RigVMEditor.h"
 #include "RigVMBlueprint.h"
 #include "BlueprintEditorModes.h"
 
 class URigVMBlueprint;
-class FRigVMLegacyEditor;
 
-class FRigVMLegacyEditorMode : public FBlueprintEditorApplicationMode
+class FRigVMEditorMode : public FBlueprintEditorApplicationMode
 {
 public:
-	FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEditor>& InRigVMEditor);
+	FRigVMEditorMode(const TSharedRef<FRigVMEditor>& InRigVMEditor);
 
 	// FApplicationMode interface
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
@@ -27,5 +25,3 @@ protected:
 private:
 	TWeakObjectPtr<URigVMBlueprint> RigVMBlueprintPtr;
 };
-
-#endif

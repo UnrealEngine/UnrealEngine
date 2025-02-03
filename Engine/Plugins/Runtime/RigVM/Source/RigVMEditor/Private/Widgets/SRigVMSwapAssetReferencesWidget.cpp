@@ -8,8 +8,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Styling/AppStyle.h"
 #include "Algo/Count.h"
+#include "BlueprintEditor.h"
 #include "RigVMEditorBlueprintLibrary.h"
-#include "Editor/RigVMNewEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "Misc/UObjectToken.h"
 #include "RigVMModel/RigVMControllerActions.h"
 
@@ -441,7 +442,7 @@ FReply SRigVMSwapAssetReferencesWidget::OnNodeDoubleClicked(TSharedRef<FRigVMTre
 						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TopLevelObject);
 						if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(TopLevelObject, true))
 						{
-							if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
+							if(FRigVMEditor* RigVMEditor = static_cast<FRigVMEditor*>(Editor))
 							{
 								RigVMEditor->HandleJumpToHyperlink(ObjectReference);
 								return FReply::Handled();

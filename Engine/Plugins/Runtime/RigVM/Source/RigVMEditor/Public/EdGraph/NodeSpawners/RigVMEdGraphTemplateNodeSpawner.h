@@ -49,5 +49,5 @@ private:
 	static URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
-	friend class FRigVMEditorBase;
+	friend class FRigVMEditor;
 };

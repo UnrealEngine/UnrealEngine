@@ -8,9 +8,6 @@
 
 URigVMEditorSettings::URigVMEditorSettings(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
-#if WITH_EDITORONLY_DATA
-	, bEnableContextMenuTimeSlicing(true)
-#endif
 {
 #if WITH_EDITORONLY_DATA
 	bAutoLinkMutableNodes = false;

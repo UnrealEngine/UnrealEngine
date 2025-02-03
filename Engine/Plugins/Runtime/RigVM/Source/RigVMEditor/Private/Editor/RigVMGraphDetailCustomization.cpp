@@ -35,9 +35,6 @@
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "UObject/GarbageCollectionSchema.h"
-#if WITH_RIGVMLEGACYEDITOR
-#include "Editor/RigVMLegacyEditor.h"
-#endif
 
 #define LOCTEXT_NAMESPACE "RigVMGraphDetailCustomization"
 
@@ -46,7 +43,7 @@ static const FText RigVMGraphDetailCustomizationMultipleValues = LOCTEXT("Multip
 FRigVMFunctionArgumentGroupLayout::FRigVMFunctionArgumentGroupLayout(
 	const TWeakObjectPtr<URigVMGraph>& InGraph,
 	const TWeakInterfacePtr<IRigVMClientHost>& InRigVMClientHost,
-	const TWeakPtr<FRigVMEditorBase>& InEditor,
+	const TWeakPtr<FRigVMEditor>& InEditor,
 	bool bInputs)
 	: GraphPtr(InGraph)
 	, WeakRigVMClientHost(InRigVMClientHost)
@@ -153,7 +150,7 @@ void FRigVMFunctionArgumentGroupLayout::HandleModifiedEvent(ERigVMGraphNotifType
 class FRigVMFunctionArgumentPinTypeSelectorFilter : public IPinTypeSelectorFilter
 {
 public:
-	FRigVMFunctionArgumentPinTypeSelectorFilter(const TWeakPtr<FRigVMEditorBase>& InRigVMEditor, const TWeakObjectPtr<URigVMGraph>& InGraph)
+	FRigVMFunctionArgumentPinTypeSelectorFilter(const TWeakPtr<FRigVMEditor>& InRigVMEditor, const TWeakObjectPtr<URigVMGraph>& InGraph)
 		: RigVMEditorPtr(InRigVMEditor), GraphPtr(InGraph)
 	{
 	}
@@ -208,7 +205,7 @@ public:
 
 private:
 
-	TWeakPtr<FRigVMEditorBase> RigVMEditorPtr;
+	TWeakPtr<FRigVMEditor> RigVMEditorPtr;
 	
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 };
@@ -728,26 +725,16 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 	}
 }
 
-#if WITH_RIGVMLEGACYEDITOR
-TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<IBlueprintEditor> InEditor, const UClass* InExpectedBlueprintClass)
-#else
-TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor, const UClass* InExpectedBlueprintClass)
-#endif
+TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass)
 {
-	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
+	const TArray<UObject*>* Objects = (InBlueprintEditor.IsValid() ? InBlueprintEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
 		if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>((*Objects)[0]))
 		{
 			if(RigVMBlueprint->GetClass() == InExpectedBlueprintClass)
 			{
-#if WITH_RIGVMLEGACYEDITOR
-				// TODO: need to change how the Kismet Inspector calls the customization with a ptr to IBlueprintEditor
-				TSharedPtr<FRigVMLegacyEditor> SharedPtr = StaticCastSharedPtr<FRigVMLegacyEditor>(InEditor);
-				return MakeShareable(new FRigVMGraphDetailCustomization(SharedPtr, RigVMBlueprint));
-#else
-				return MakeShareable(new FRigVMGraphDetailCustomization(InEditor, RigVMBlueprint));
-#endif
+				return MakeShareable(new FRigVMGraphDetailCustomization(StaticCastSharedPtr<FRigVMEditor>(InBlueprintEditor), RigVMBlueprint));
 			}
 		}
 	}
@@ -755,7 +742,7 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 	return nullptr;
 }
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<FRigVMEditorBase> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<FRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
 	: RigVMEditorPtr(RigVMigEditor)
 	, RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
@@ -798,7 +785,7 @@ void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& 
 	URigVMGraph* InModel,
 	URigVMController* InController,
 	IRigVMClientHost* InRigVMClientHost,
-	TWeakPtr<FRigVMEditorBase> InEditor)
+	TWeakPtr<FRigVMEditor> InEditor)
 {
 	WeakModel = InModel;
 	WeakController = InController;
@@ -1499,7 +1486,7 @@ void FRigVMGraphDetailCustomizationImpl::OnBrowseVariantRef(const FRigVMVariantR
 			
 				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
 				{
-					if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
+					if(FRigVMEditor* RigVMEditor = static_cast<FRigVMEditor*>(Editor))
 					{
 						RigVMEditor->HandleJumpToHyperlink(LibraryNode);
 					}
@@ -2019,7 +2006,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			
 								if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
 								{
-									if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
+									if(FRigVMEditor* RigVMEditor = static_cast<FRigVMEditor*>(Editor))
 									{
 										RigVMEditor->HandleJumpToHyperlink(LibraryNode);
 										return FReply::Handled();

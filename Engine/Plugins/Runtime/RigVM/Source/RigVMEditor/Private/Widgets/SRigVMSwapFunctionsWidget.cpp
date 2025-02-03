@@ -8,7 +8,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Styling/AppStyle.h"
 #include "Algo/Count.h"
-#include "Editor/RigVMNewEditor.h"
+#include "BlueprintEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "Misc/UObjectToken.h"
 #include "RigVMModel/RigVMControllerActions.h"
 
@@ -424,7 +425,7 @@ bool FRigVMSwapFunctionTask::Execute(const TSharedRef<FRigVMTreePhase>& InPhase)
 				
 				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
 				{
-					if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
+					if(FRigVMEditor* RigVMEditor = static_cast<FRigVMEditor*>(Editor))
 					{
 						RigVMEditor->HandleJumpToHyperlink(WeakRefNode.Get());
 					}
@@ -832,7 +833,7 @@ FReply SRigVMSwapFunctionsWidget::OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode>
 						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TopLevelObject);
 						if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(TopLevelObject, true))
 						{
-							if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
+							if(FRigVMEditor* RigVMEditor = static_cast<FRigVMEditor*>(Editor))
 							{
 								RigVMEditor->HandleJumpToHyperlink(ObjectReference);
 								return FReply::Handled();

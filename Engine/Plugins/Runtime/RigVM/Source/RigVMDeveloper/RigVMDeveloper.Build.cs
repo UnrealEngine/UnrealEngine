@@ -30,29 +30,9 @@ public class RigVMDeveloper : ModuleRules
 					"MessageLog",
 					"BlueprintGraph",
 					"GraphEditor",
+					"Kismet",
                 }
 			);
-
-            bool bAddBlueprintEditorDependency = true;
-            PublicDefinitions.Add("WITH_RIGVMLEGACYEDITOR=" + (bAddBlueprintEditorDependency ? '1' : '0'));
-            if (bAddBlueprintEditorDependency)
-            {
-	            PrivateDependencyModuleNames.Add("Kismet");
-            }
-            else
-            {
-	            PrivateDependencyModuleNames.AddRange(new string[]
-	            {
-		            "ApplicationCore",
-		            "FieldNotification",
-		            "InputCore",
-		            "Json",
-		            "JsonUtilities",
-		            "ToolWidgets",
-		            "TraceLog",
-		            "WorkspaceMenuStructure"
-	            });
-            }
             
             PrivateIncludePathModuleNames.Add("RigVMEditor");
             DynamicallyLoadedModuleNames.Add("RigVMEditor");

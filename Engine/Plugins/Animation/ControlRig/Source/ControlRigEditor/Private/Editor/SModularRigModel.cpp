@@ -34,6 +34,7 @@
 #include "HAL/PlatformTime.h"
 #include "Dialogs/Dialogs.h"
 #include "IPersonaToolkit.h"
+#include "SKismetInspector.h"
 #include "Types/WidgetActiveTimerDelegate.h"
 #include "Dialog/SCustomDialog.h"
 #include "EditMode/ControlRigEditMode.h"
@@ -56,12 +57,6 @@
 #include "Preferences/PersonaOptions.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
 #include "Widgets/SRigVMSwapAssetReferencesWidget.h"
-
-#if WITH_RIGVMLEGACYEDITOR
-#include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
-#endif
 
 #define LOCTEXT_NAMESPACE "SModularRigModel"
 
@@ -242,7 +237,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<FControlRi
 	}
 }
 
-void SModularRigModel::OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint)
+void SModularRigModel::OnEditorClose(const FRigVMEditor* InEditor, URigVMBlueprint* InBlueprint)
 {
 	if (InEditor)
 	{
@@ -927,19 +922,15 @@ void SModularRigModel::HandleMirrorModules(const TArray<FString>& InPaths)
 	{
 		FRigVMMirrorSettings Settings;
 		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings));
-
-#if WITH_RIGVMLEGACYEDITOR
-		TSharedRef<SKismetInspector> DetailsInspector = SNew(SKismetInspector);
-#else
-		TSharedRef<SRigVMDetailsInspector> DetailsInspector = SNew(SRigVMDetailsInspector);
-#endif
-		DetailsInspector->ShowSingleStruct(StructToDisplay);
+		
+		TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
+		KismetInspector->ShowSingleStruct(StructToDisplay);
 		
 		TSharedRef<SCustomDialog> MirrorDialog = SNew(SCustomDialog)
 			.Title(FText(LOCTEXT("ControlModularModelMirror", "Mirror Selected Modules")))
 			.Content()
 			[
-				DetailsInspector
+				KismetInspector
 			]
 			.Buttons({
 				SCustomDialog::FButton(LOCTEXT("OK", "OK")),

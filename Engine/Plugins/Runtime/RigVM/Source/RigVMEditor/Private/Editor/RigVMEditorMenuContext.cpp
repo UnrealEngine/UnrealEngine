@@ -3,12 +3,12 @@
 #include "Editor/RigVMEditorMenuContext.h"
 
 #include "RigVMBlueprint.h"
-#include "Editor/RigVMNewEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "Framework/Application/SlateApplication.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEditorMenuContext)
 
-void URigVMEditorMenuContext::Init(TWeakPtr<FRigVMEditorBase> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext)
+void URigVMEditorMenuContext::Init(TWeakPtr<FRigVMEditor> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext)
 {
 	WeakRigVMEditor = InRigVMEditor;
 	GraphMenuContext = InGraphMenuContext;
@@ -16,7 +16,7 @@ void URigVMEditorMenuContext::Init(TWeakPtr<FRigVMEditorBase> InRigVMEditor, con
 
 URigVMBlueprint* URigVMEditorMenuContext::GetRigVMBlueprint() const
 {
-	if (const TSharedPtr<FRigVMEditorBase> Editor = WeakRigVMEditor.Pin())
+	if (const TSharedPtr<FRigVMEditor> Editor = WeakRigVMEditor.Pin())
 	{
 		return Editor->GetRigVMBlueprint();
 	}
@@ -46,9 +46,9 @@ FRigVMEditorGraphMenuContext URigVMEditorMenuContext::GetGraphMenuContext()
 	return GraphMenuContext;
 }
 
-FRigVMEditorBase* URigVMEditorMenuContext::GetRigVMEditor() const
+FRigVMEditor* URigVMEditorMenuContext::GetRigVMEditor() const
 {
-	if (const TSharedPtr<FRigVMEditorBase> Editor = WeakRigVMEditor.Pin())
+	if (const TSharedPtr<FRigVMEditor> Editor = WeakRigVMEditor.Pin())
 	{
 		return Editor.Get();
 	}
