@@ -4000,7 +4000,7 @@ void GlobalBeginCompileShader(
 	bool bEnableBindlessMacro = false;
 	if (RHIGetBindlessSupport(ShaderPlatform) != ERHIBindlessSupport::Unsupported && !Input.Environment.CompilerFlags.Contains(CFLAG_ForceBindful))
 	{
-		const bool bIsRaytracingShader = IsRayTracingShaderFrequency(Input.Target.GetFrequency()) || Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing);
+		const bool bIsRaytracingShader = IsRayTracingShaderFrequency(Input.Target.GetFrequency());
 
 		const ERHIBindlessConfiguration ResourcesConfig = UE::ShaderCompiler::GetBindlessResourcesConfiguration(ShaderFormatName);
 		const ERHIBindlessConfiguration SamplersConfig = UE::ShaderCompiler::GetBindlessSamplersConfiguration(ShaderFormatName);

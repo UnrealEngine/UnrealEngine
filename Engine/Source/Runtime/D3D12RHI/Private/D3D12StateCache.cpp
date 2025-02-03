@@ -4,7 +4,6 @@
 //	thread performance by removing redundant device context calls.
 
 #include "D3D12RHIPrivate.h"
-#include "D3D12ExplicitDescriptorCache.h"
 
 // This value defines how many descriptors will be in the device global descriptor heap. This heap contains all shader visible view descriptors.
 // Other shader visible descriptor heaps (e.g. OnlineViewHeap) are allocated from this pool. Non-visible heaps (e.g. LocalViewHeap) are allocated as standalone.
@@ -457,6 +456,11 @@ void FD3D12StateCache::ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType 
 		return;
 	}
 
+	const bool bRootSignatureChanged = InternalSetRootSignature(PipelineType, PSOCommonData->RootSignature);
+
+	// Ensure the correct graphics PSO is set.
+	InternalSetPipelineState(PSOCommonData->PipelineState);
+
 	bool bBindlessResources = PSOCommonData->RootSignature->UsesDynamicResources();
 	bool bBindlessSamplers = PSOCommonData->RootSignature->UsesDynamicSamplers();
 
@@ -473,33 +477,13 @@ void FD3D12StateCache::ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType 
 		bool bHaveResourceHeap = BindlessManager.AreResourcesBindless(ERHIBindlessConfiguration::AllShaders);
 		bool bHaveSamplerHeap = BindlessManager.AreSamplersBindless(ERHIBindlessConfiguration::AllShaders);
 
-		bool bRequireExplicitDescriptorCacheSet = bBindlessResources && !bHaveResourceHeap;
-		if (bRequireExplicitDescriptorCacheSet)
-		{
-			// Samplers should be bindless as well
-			check(bBindlessSamplers);
-			// Should have any SRVs or UAVs
-			check(!bHasTableResources);
-
-			// Everything bindless, don't require any CVS, SRV and UAV view data
-			FD3D12ExplicitDescriptorCache TransientDescriptorCache(GetParentDevice(), 1);
-			TransientDescriptorCache.Init(0, 0, 0, ERHIBindlessConfiguration::RayTracingShaders);
-
-			CmdContext.SetExplicitDescriptorCache(TransientDescriptorCache);
-			
-			PipelineState.Compute.bNeedSetRootSignature = true;
-			PipelineState.Graphics.bNeedSetRootSignature = true;
-		}
+		checkf(!bBindlessResources || bHaveResourceHeap, TEXT("Using dynamic samplers without the bindless sampler heap configured. Please check your configuration."));
+		checkf(!bBindlessSamplers  || bHaveSamplerHeap, TEXT("Using dynamic samplers without the bindless sampler heap configured. Please check your configuration."));
 
 		check(!(bHaveResourceHeap && bHasTableResources));
 		check(!(bHaveSamplerHeap  && bHasSamplers      ));
 	}
 #endif
-
-	const bool bRootSignatureChanged = InternalSetRootSignature(PipelineType, PSOCommonData->RootSignature);
-
-	// Ensure the correct graphics PSO is set.
-	InternalSetPipelineState(PSOCommonData->PipelineState);
 
 	if (bRootSignatureChanged)
 	{
