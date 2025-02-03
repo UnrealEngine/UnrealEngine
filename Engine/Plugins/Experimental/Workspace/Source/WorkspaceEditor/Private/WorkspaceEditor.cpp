@@ -789,7 +789,8 @@ bool FWorkspaceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 	auto RequiresSave = [this]()
 	{
 		const UPackage* Package = Workspace->GetOutermost();
-		return Package->GetPathName().StartsWith(TEXT("/Temp/Untitled"));
+		// Ask the user to save a transient workspace containing more than 1 asset
+		return Package->GetPathName().StartsWith(TEXT("/Temp/Untitled")) && Workspace->AssetEntries.Num() > 1;
 	};
 
 	// Give the user opportunity to save temp workspaces
