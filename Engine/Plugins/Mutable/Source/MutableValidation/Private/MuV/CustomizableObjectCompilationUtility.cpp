@@ -89,8 +89,11 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		mu::FGlobalMemoryCounter::Zero();
 		
 		UE_LOG(LogMutable,Display,TEXT("Compiling Customizable Object..."));
-		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*InCustomizableObject, true);
-		CompileRequest->GetCompileOptions() = CompilationOptions;
+		
+		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*InCustomizableObject);
+		CompileRequest->bSilentCompilation = false;
+		CompileRequest->Options = CompilationOptions;
+		
 		ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
 		
 		// Wait while the compilation takes place

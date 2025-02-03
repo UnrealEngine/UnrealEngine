@@ -345,7 +345,10 @@ public:
 	FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
 	void SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor);
-	
+
+	/** Return true if the instance is not locked and if it's compiled. */
+	bool CanUpdateInstance() const;
+
 	UCustomizableObjectInstance* GetPublic() const;
 
 	// If any components are using this instance, they will store the min of their distances to the player here every frame for LOD purposes

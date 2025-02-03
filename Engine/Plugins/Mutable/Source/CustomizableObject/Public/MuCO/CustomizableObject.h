@@ -129,6 +129,73 @@ struct FMutableLODSettings
 };
 
 
+USTRUCT(BlueprintType)
+struct FCompileCallbackParams
+{
+	GENERATED_BODY()
+
+	/** The compile request has failed. See output log for more details. False if the request has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	bool bRequestFailed = false;
+
+	/** The compile request has finished with warnings. False if the request has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	bool bWarnings = false;
+
+	/** The compile request has finished with errors. False if the request has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	bool bErrors = false;
+	
+	/** The compilation has been skipped due to Compile Parameters. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	bool bSkipped = false;
+
+	/** The Customizable Object is compiled. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	bool bCompiled = false;
+};
+
+
+DECLARE_DYNAMIC_DELEGATE_OneParam(FCompileDelegate, const FCompileCallbackParams&, Params);
+
+
+USTRUCT(BlueprintType)
+struct FCompileParams
+{
+	GENERATED_BODY()
+
+	/** If true, skip the compilation if the Customizable Object is already compiled. */
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	bool bSkipIfCompiled = false;
+
+	/** If true, skip the compilation if the Customizable Object or its contents are out of date (child Customizable Objects, Data Tables, referenced Materials...). */
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	bool bSkipIfOutOfDate = true;
+	
+	/** Gathers all asset references used in this Customizable Object. Marks the object as modified.*/
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	bool bGatherReferneces = false;
+
+	/** If true, compile the Customizable Object asynchronously. If synchronously and the Customizable Object is not ready the compilation will fail. */
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	bool bAsync = true;
+
+	/** If assigned, compile the Customizable Object only the selected parameter of the given Instance. */
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	TObjectPtr<UCustomizableObjectInstance> CompileOnlySelectedInstance = nullptr;
+	
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	ECustomizableObjectOptimizationLevel OptimizationLevel = ECustomizableObjectOptimizationLevel::Maximum;
+
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;
+
+	/** Called once the compilation request has finished (successfully or not). */
+	UPROPERTY(BlueprintReadWrite, Category = Compile)
+	FCompileDelegate Callback;
+};
+
+
 UCLASS( BlueprintType, config=Engine )
 class CUSTOMIZABLEOBJECT_API UCustomizableObject : public UObject
 {
@@ -386,9 +453,15 @@ public:
 	  * @return True if the parameter is multidimensional and false if it is not. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	bool IsParameterMultidimensional(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
-
+	
+	/** Compile the Customizable Object. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	void Compile(const FCompileParams& Params);
+	
 #if WITH_EDITOR
-	/** Compile the object if Automatic Compilation is enabled and has not been already compiled.
+	/** DEPRECATED. Use Compile instead.
+	  * 
+	  *	Compile the object if Automatic Compilation is enabled and has not been already compiled.
 	  * Automatic compilation can be enabled/disabled in the Mutable's Plugin Settings.
 	  * @return true if compiled */
 	bool ConditionalAutoCompile();
@@ -507,10 +580,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	UCustomizableObjectInstance* CreateInstance();
 	
-	/** Check if the CustomizableObject asset has been compiled. This will always be true in a packaged game, but it could be false in the editor. */
+	/** Check if the CustomizableObject asset has been compiled. This will always be true in a packaged game, but it could be false in the editor.
+	 *  It may return false due to the Customizable Object still being loaded. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	bool IsCompiled() const;
 
+	/** Return true if the Customizable Object is still being loaded. It may take a few frames to load the Customizable Object. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	bool IsLoading() const;
+	
 #if WITH_EDITOR
 	/** Return true if this Customizable Object has references to a parent Customizable Object. Only root Customizable Objects will return false. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)

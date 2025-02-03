@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Modules/ModuleManager.h"
+
 #include "Templates/SharedPointer.h"
+#include "MuCO/CustomizableObject.h"
 
 class FCustomizableObjectEditorLogger;
 class ICustomizableObjectEditor;
@@ -88,11 +90,13 @@ public:
 	 */
 	virtual void BakeCustomizableObjectInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig) = 0;
 
+	// TODO GMT Remove from this interface (public header). Should only be a FCustomizableObjectEditorModule function. Also move FCompilationRequest to COE module.
 	/** Request for a given customizable object to be compiled. Async compile requests will be queued and processed sequentially.
 	 * @param InCompilationRequest - Request to compile an object.
 	 * @param bForceRequest - Queue request even if already in the pending list. */
 	virtual void CompileCustomizableObject(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) = 0;
-	virtual void CompileCustomizableObjects(const TArray<TSharedRef<FCompilationRequest>>& InCompilationRequests, bool bForceRequests = false) = 0;
+
+	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams& Params) = 0;
 
 	virtual int32 Tick(bool bBlocking) = 0;
 
@@ -111,5 +115,7 @@ public:
 	virtual void BackwardsCompatibleFixup(UEdGraph& Graph, int32 CustomizableObjectCustomVersion) = 0;
 	
 	virtual void PostBackwardsCompatibleFixup(UEdGraph& Graph) = 0;
+
+	virtual bool IsCompiling(const UCustomizableObject& Object) const = 0;
 };
  

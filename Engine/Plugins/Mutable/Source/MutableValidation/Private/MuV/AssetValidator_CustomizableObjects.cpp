@@ -145,13 +145,14 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 	for	(const FCompilationOptions& Options : CompilationOptionsToTest)
 	{
 		// Run Sync compilation -> Warning : Potentially long operation -------------
-		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*RootObject, false);
+		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*RootObject);
+		CompileRequest->bAsync = false;
 		ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
 		// --------------------------------------------------------------------------
 		
 		// Get compilation errors and warnings
-		const TArray<FText>& CompilationErrors = CompileRequest->GetErrors();
-		const TArray<FText>& CompilationWarnings = CompileRequest->GetWarnings();
+		const TArray<FText>& CompilationErrors = CompileRequest->Errors;
+		const TArray<FText>& CompilationWarnings = CompileRequest->Warnings;
 		
 		// Cache the messages returned by the compiler
 		for (const FText& FoundError : CompilationErrors)

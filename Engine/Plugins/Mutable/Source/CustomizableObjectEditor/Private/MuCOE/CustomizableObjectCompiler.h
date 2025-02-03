@@ -77,10 +77,17 @@ public:
 	 *
 	 * Loads assets which reference Object's package asynchronously before calling ProcessChildObjectsRecursively. */
 	void Compile(const TSharedRef<FCompilationRequest>& InCompileRequest);
-	void Compile(const TArray<TSharedRef<FCompilationRequest>>& InCompileRequests);
-	
+
+	/** Enqueue a new compile request.
+	 * @param bForceRequests enqueue even if the request is already in the queue. See FCompilationRequest::operator==(...). */
+	void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& CompileRequest, bool bForceRequests);
+
+	/** Queued or in progress. */
 	bool IsRequestQueued(const TSharedRef<FCompilationRequest>& InCompileRequest) const;
 
+	/** Queued or in progress. */
+	bool IsRequestQueued(const UCustomizableObject& Object) const;
+	
 	/** FSerializableObject interface */
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -157,5 +164,5 @@ private:
 
 	/** Compilation start time in seconds. */
 	double CompilationStartTime = 0;
-
 };
+

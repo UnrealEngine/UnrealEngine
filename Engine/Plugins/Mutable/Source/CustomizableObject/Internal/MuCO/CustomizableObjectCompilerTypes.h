@@ -79,9 +79,6 @@ struct FCompilationOptions
 
 	// Used to enable AnimBp override physics mainipualtion.  
 	bool bAnimBpPhysicsManipulationEnabled = false;
-
-	// Used to reduce the number of notifications when compiling objects
-	bool bSilentCompilation = true;
 	
 	/** Force a very big number on the mips to skip during compilation. Useful to debug special cooks of the data. */
 	bool bForceLargeLODBias = false;
@@ -135,49 +132,3 @@ enum class ECompilationResultPrivate : uint8
 	Warnings, // Only warnings.
 };
 
-
-#if WITH_EDITOR
-struct CUSTOMIZABLEOBJECT_API FCompilationRequest
-{
-	FCompilationRequest(UCustomizableObject& CustomizableObject, bool bAsync);
-
-	UCustomizableObject* GetCustomizableObject();
-
-	FCompilationOptions& GetCompileOptions();
-
-	bool IsAsyncCompilation() const;
-
-	void SetDerivedDataCachePolicy(UE::DerivedData::ECachePolicy InCachePolicy);
-	UE::DerivedData::ECachePolicy GetDerivedDataCachePolicy() const;
-
-	void BuildDerivedDataCacheKey();
-	UE::DerivedData::FCacheKey GetDerivedDataCacheKey() const;
-
-	void SetCompilationState(ECompilationStatePrivate InState, ECompilationResultPrivate InResult);
-
-	ECompilationStatePrivate GetCompilationState() const;
-	ECompilationResultPrivate GetCompilationResult() const;
-
-	TArray<FText>& GetWarnings();
-	TArray<FText>& GetErrors();
-	
-	bool operator==(const FCompilationRequest& Other) const;
-
-private:
-
-	TWeakObjectPtr<UCustomizableObject> CustomizableObject;
-
-	FCompilationOptions Options;
-
-	ECompilationStatePrivate State = ECompilationStatePrivate::None;
-	ECompilationResultPrivate Result = ECompilationResultPrivate::Unknown;
-
-	bool bAsync = true;
-
-	UE::DerivedData::ECachePolicy DDCPolicy = UE::DerivedData::ECachePolicy::None;
-	UE::DerivedData::FCacheKey DDCKey;
-	
-	TArray<FText> Warnings;
-	TArray<FText> Errors;
-};
-#endif

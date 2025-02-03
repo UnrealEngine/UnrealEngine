@@ -7,14 +7,6 @@
 #include "CustomizableObjectEditorFunctionLibrary.generated.h"
 
 // This mirrors the logic in CustomizableObjectEditor.cpp
-UENUM(BlueprintType)
-enum class ECustomizableObjectOptimizationLevel : uint8
-{
-	None = 0, 
-	Minimal UE_DEPRECATED(5.6, "Converted internally to None. Use None instead.") = 1,
-	Maximum = 2
-};
-
 
 UENUM()
 enum class ECustomizableObjectCompilationState : uint8
@@ -59,7 +51,8 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectEditorFunctionLibrary : pu
 	GENERATED_BODY()
 
 public:
-	/** 
+	/** DEPRECATED. Use UCustomizableObject::Compile instead.
+	 * 
 	 *	Synchronously compiles the provided CustomizableObject, LogMutable will contain intermittent updates on
 	 *	progress.
 	 * 

@@ -791,7 +791,7 @@ public:
 
 	// Handle to the registered TickDelegate.
 	FTSTicker::FDelegateHandle TickDelegateHandle;
-	FTickerDelegate TickDelegate;
+	FTSTicker::FDelegateHandle TickWarningsDelegateHandle;
 
 	/** Change the current status of Mutable. Enabling/Disabling core features.	
 	 * Disabling Mutable will turn off compilation, generation, and streaming and will remove the system ticker. */

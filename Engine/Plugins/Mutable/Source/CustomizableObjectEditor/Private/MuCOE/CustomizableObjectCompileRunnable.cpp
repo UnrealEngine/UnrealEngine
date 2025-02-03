@@ -337,7 +337,7 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 	ModelStreamables = InModelStreamables;
 	PlatformData.ModelResources = TStrongObjectPtr<UModelResources>(&InModelResources);
 
-	Options = InRequest->GetCompileOptions();
+	Options = InRequest->Options;
 
 	DDCKey = InRequest->GetDerivedDataCacheKey();
 	DefaultDDCPolicy = InRequest->GetDerivedDataCachePolicy();

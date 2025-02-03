@@ -65,7 +65,6 @@ FCompilationOptions GetCompilationOptionsForBenchmarking (UCustomizableObject& R
 {
 	// Override some configurations that may have been changed by the user
 	FCompilationOptions CISCompilationOptions = ReferenceCustomizableObject.GetPrivate()->GetCompileOptions();
-	CISCompilationOptions.bSilentCompilation = false;										// totally optional
 	CISCompilationOptions.OptimizationLevel = CustomizableObjectBenchmarkingUtils::GetOptimizationLevelForBenchmarking();
 	CISCompilationOptions.TextureCompression = ECustomizableObjectTextureCompression::Fast;	// Does not affect instance update speed but does compilation
 

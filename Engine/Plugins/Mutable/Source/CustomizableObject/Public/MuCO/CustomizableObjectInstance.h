@@ -324,8 +324,8 @@ public:
 	  * It requires that the CustomizableObject had the bEnableAssetUserDataMerge set to true during compilation. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	TSet<UAssetUserData*> GetMergedAssetUserData(int32 ComponentIndex) const;
-	
-	/** Return true if the instance is not locked and if it's compiled. */
+
+	UE_DEPRECATED(5.6, "Use UCustomizableObject::IsLoading or UCustomizableObject::IsCompiling instead.")
 	bool CanUpdateInstance() const;
 
 	/** Generate the instance with the current parameters and update all the components Skeletal Meshes asynchronously. */

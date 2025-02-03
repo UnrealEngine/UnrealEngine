@@ -4,6 +4,8 @@
 
 #include "AssetViewerSettings.h"
 #include "ContentBrowserModule.h"
+#include "CustomizableObjectCompiler.h"
+#include "CustomizableObjectEditorModule.h"
 #include "CustomizableObjectEditorPerformanceAnalyzer.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "AssetRegistry/ARFilter.h"
@@ -1448,26 +1450,15 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 		return;
 	}
 
-	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject, true);
-
-	FCompilationOptions& CompilationOptions = CompileRequest->GetCompileOptions();
-	CompilationOptions.bSilentCompilation = false;
-	CompilationOptions.bGatherReferences = bGatherReferences;
+	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
+	CompileRequest->bSilentCompilation = false;
+	CompileRequest->Options.bGatherReferences = bGatherReferences;
 
 	if (bOnlySelectedParameters)
 	{
-		UCustomizableObjectInstance* Instance = GetPreviewInstance();
-		check(Instance);
-		
-		const TArray<FCustomizableObjectIntParameterValue>& IntParameters = Instance->GetPrivate()->GetDescriptor().GetIntParameters();
-		CompilationOptions.ParamNamesToSelectedOptions.Reserve(IntParameters.Num());
-
-		for (const FCustomizableObjectIntParameterValue& IntParam : IntParameters)
-		{
-			CompilationOptions.ParamNamesToSelectedOptions.Add(IntParam.ParameterName, IntParam.ParameterValueName);
-		}
+		CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*GetPreviewInstance());
 	}
-
+	
 	ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
 }
 
@@ -2293,7 +2284,11 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 		}
 		else if (CurrentState == FCustomizableObjectStatusTypes::EState::NoModel)
 		{
-			CustomizableObject->ConditionalAutoCompile();
+			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
+			CompileRequest->bSkipIfOutOfDate = true;
+			CompileRequest->bSilentCompilation = false;
+			
+			ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
 		}
 	}
 }

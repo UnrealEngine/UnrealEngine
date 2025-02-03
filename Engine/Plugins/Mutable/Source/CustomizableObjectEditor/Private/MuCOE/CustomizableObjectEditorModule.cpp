@@ -81,6 +81,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 #include "Editor.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "Nodes/CustomizableObjectNodeComponentMeshDetails.h"
@@ -104,101 +105,9 @@ const FName CustomizableObjectDebuggerAppIdentifier = FName(TEXT("CustomizableOb
 /** Max timespan in days before a Saved/MutableStreamedDataEditor file is deleted. */
 constexpr int32 MaxAccessTimespan = 30;
 
-constexpr float ShowOnScreenCompileWarningsTickerTime = 1.0f;
 
+IMPLEMENT_MODULE( FCustomizableObjectEditorModule, CustomizableObjectEditor );
 
-void ShowOnScreenCompileWarnings()
-{
-	TSet<const UCustomizableObject*> Objects;
-	
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
-	{
-		if (!IsValid(*CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->IsTemplate())
-		{
-			continue;
-		}
-		
-		const UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-		if (!Instance)
-		{
-			continue;
-		}
-
-		const UCustomizableObject* Object = Cast<UCustomizableObject>(Instance->GetCustomizableObject());
-		if (!Object)
-		{
-			continue;
-		}
-		
-		const USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-		if (!Parent)
-		{
-			continue;
-		}
-
-		const UWorld* World = Parent->GetWorld();
-		if (!World)
-		{
-			continue;
-		}
-
-		if (World->WorldType != EWorldType::PIE)
-		{
-			continue;
-		}
-
-		Objects.Add(Object);
-	}
-
-	for (const UCustomizableObject* Object : Objects)
-	{
-		if (Object->GetPrivate()->Status.Get() != FCustomizableObjectStatus::EState::ModelLoaded)
-		{
-			continue;
-		}
-	
-		const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
-		if (!ModelResources)
-		{
-			continue;
-		}
-
-		// Show a warning if the compilation was not done with optimizations.
-		const uint64 KeyCompiledWithOptimization = reinterpret_cast<uint64>(Object);
-
-		if (!ModelResources->bIsCompiledWithOptimization)
-		{
-			FString Msg = FString::Printf(TEXT("Customizable Object [%s] was compiled without optimization."), *Object->GetName());
-			GEngine->AddOnScreenDebugMessage(KeyCompiledWithOptimization, ShowOnScreenCompileWarningsTickerTime * 2.0f, FColor::Yellow, Msg);
-		}
-		else
-		{
-			GEngine->RemoveOnScreenDebugMessage(KeyCompiledWithOptimization);
-		}
-		
-		const uint64 KeyCompiledOutOfDate = reinterpret_cast<uint64>(Object) + KEY_OFFSET_COMPILATION_OUT_OF_DATE; // Offset added to avoid collision with bIsCompiledWithOptimization warning
-		TArray<FName> OutOfDatePackages;
-		TArray<FName> AddedPackages;
-		TArray<FName> RemovedPackages;
-		bool bReleaseVersion;
-		if (Object->GetPrivate()->IsCompilationOutOfDate(true, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion))
-		{
-			FString Msg = FString::Printf(TEXT("Customizable Object [%s] compilation out of date. See the Output Log for more information."), *Object->GetName());
-			GEngine->AddOnScreenDebugMessage(KeyCompiledOutOfDate, ShowOnScreenCompileWarningsTickerTime * 2.0f, FColor::Yellow, Msg);
-			
-			if (!GEngine->OnScreenDebugMessageExists(KeyCompiledOutOfDate))
-			{
-				UE_LOG(LogMutable, Display, TEXT("Customizable Object [%s] compilation out of date. Changes since last compilation:"), *Object->GetName());
-
-				PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
-			}
-		}
-		else
-		{
-			GEngine->RemoveOnScreenDebugMessage(KeyCompiledOutOfDate);
-		}
-	}
-}
 
 void DeleteUnusedMutableStreamedDataEditorFiles()
 {
@@ -229,10 +138,6 @@ void DeleteUnusedMutableStreamedDataEditorFiles()
 	}
 }
 
-
-IMPLEMENT_MODULE( FCustomizableObjectEditorModule, CustomizableObjectEditor );
-
-
 static void* CustomMalloc(std::size_t Size_t, uint32_t Alignment)
 {
 	return FMemory::Malloc(Size_t, Alignment);
@@ -242,6 +147,42 @@ static void* CustomMalloc(std::size_t Size_t, uint32_t Alignment)
 static void CustomFree(void* mem)
 {
 	return FMemory::Free(mem);
+}
+
+
+int32 ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel OptimizationLevel)
+{
+	switch (OptimizationLevel)
+	{
+	case ECustomizableObjectOptimizationLevel::None:
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			case ECustomizableObjectOptimizationLevel::Minimal:
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						return 0;
+
+	case ECustomizableObjectOptimizationLevel::Maximum:
+		return UE_MUTABLE_MAX_OPTIMIZATION;
+	
+	default:
+		unimplemented();
+		return 0;
+	}
+}
+
+
+TMap<FString, FString> GetCompileOnlySelectedParameters(const UCustomizableObjectInstance& Instance)
+{
+	TMap<FString, FString> Parameters;
+	
+	const TArray<FCustomizableObjectIntParameterValue>& IntParameters = Instance.GetPrivate()->GetDescriptor().GetIntParameters();
+	Parameters.Reserve(IntParameters.Num());
+
+	for (const FCustomizableObjectIntParameterValue& IntParam : IntParameters)
+	{
+		Parameters.Add(IntParam.ParameterName, IntParam.ParameterValueName);
+	}
+
+	return Parameters;
 }
 
 
@@ -317,13 +258,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 		TEXT("mutable.OpenCOIE"),
 		TEXT("Looks for a Customizable Object Instance within the player pawn and opens its Customizable Object Instance Editor. Specify slot ID to control which component is edited."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FCustomizableObjectEditorModule::OpenCOIE));
-
-	WarningsTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("ShowOnScreenCompileWarnings"), ShowOnScreenCompileWarningsTickerTime, [](float)
-	{
-		ShowOnScreenCompileWarnings();
-		return true;
-	});
-
+	
 	FEditorDelegates::PreBeginPIE.AddRaw(this, &FCustomizableObjectEditorModule::OnPreBeginPIE);
 }
 
@@ -359,8 +294,6 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	FCustomizableObjectEditorStyle::Shutdown();
-
-	FTSTicker::GetCoreTicker().RemoveTicker(WarningsTickerHandle);
 }
 
 
@@ -792,49 +725,39 @@ void FCustomizableObjectEditorModule::PostBackwardsCompatibleFixup(UEdGraph& Gra
 
 void FCustomizableObjectEditorModule::CompileCustomizableObject(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest)
 {
-	if (IsRunningGame())
-	{
-		return;
-	}
-
-	CompileCustomizableObjects({ InCompilationRequest }, bForceRequest);
+	Compiler.EnqueueCompileRequest(InCompilationRequest, bForceRequest);
 }
 
-void FCustomizableObjectEditorModule::CompileCustomizableObjects(const TArray<TSharedRef<FCompilationRequest>>& InCompilationRequests, bool bForceRequests)
-{
-	check(IsInGameThread());
 
-	if (IsRunningGame())
+void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams& Params)
+{
+	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+	if (!System)
 	{
+		FCompileCallbackParams CallbackParams;
+		CallbackParams.bRequestFailed = true;
+		CallbackParams.bCompiled = Object.IsCompiled();
+		
+		Params.Callback.ExecuteIfBound(CallbackParams);
 		return;
 	}
 
-	TArray<TSharedRef<FCompilationRequest>> FilteredAsyncRequests;
-	FilteredAsyncRequests.Reserve(InCompilationRequests.Num());
-
-	for (const TSharedRef<FCompilationRequest>& Request : InCompilationRequests)
+	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(Object);
+	CompileRequest->bAsync = Params.bAsync;
+	CompileRequest->bSkipIfCompiled = Params.bSkipIfCompiled;
+	CompileRequest->bSkipIfOutOfDate = Params.bSkipIfOutOfDate;
+	CompileRequest->bSilentCompilation = true;
+	CompileRequest->Options.TextureCompression = Params.TextureCompression;
+	CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(Params.OptimizationLevel);
+	CompileRequest->Options.bGatherReferences = Params.bGatherReferneces;
+	CompileRequest->Callback = Params.Callback;
+	
+	if (Params.CompileOnlySelectedInstance)
 	{
-		const UCustomizableObject* CustomizableObject = Request->GetCustomizableObject();
-		if (!CustomizableObject)
-		{
-			continue;
-		}
-		
-		if (!Request->IsAsyncCompilation())
-		{
-			FCustomizableObjectCompiler* SyncCompiler = new FCustomizableObjectCompiler();
-			SyncCompiler->Compile(Request);
-			delete SyncCompiler;
-		}
-
-		else if (bForceRequests ||
-			(!CustomizableObject->GetPrivate()->IsLocked() && !Compiler.IsRequestQueued(Request)))
-		{
-			FilteredAsyncRequests.Add(Request);
-		}
+		CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*Params.CompileOnlySelectedInstance);
 	}
-
-	Compiler.Compile(FilteredAsyncRequests);
+	
+	CompileCustomizableObject(CompileRequest);
 }
 
 
@@ -855,6 +778,12 @@ void FCustomizableObjectEditorModule::CancelCompileRequests()
 int32 FCustomizableObjectEditorModule::GetNumCompileRequests()
 {
 	return Compiler.GetNumRemainingWork();
+}
+
+
+bool FCustomizableObjectEditorModule::IsCompiling(const UCustomizableObject& Object) const
+{
+	return Object.GetPrivate()->IsLocked() || Compiler.IsRequestQueued(Object);
 }
 
 
@@ -896,8 +825,9 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 		}
 
 		// Add uncompiled objects to the objects to cook list
-		TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object, true);
-		NewRequest->GetCompileOptions().bSilentCompilation = true;
+		TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);
+		NewRequest->bSilentCompilation = true;
+
 		Requests.Add(NewRequest);
 	}
 
@@ -906,7 +836,10 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 		const FText Msg = FText::FromString(TEXT("Warning: one or more Customizable Objects used in PIE are uncompiled.\n\nDo you want to compile them?"));
 		if (FMessageDialog::Open(EAppMsgType::OkCancel, Msg) == EAppReturnType::Ok)
 		{
-			CompileCustomizableObjects(Requests);
+			for (const TSharedRef<FCompilationRequest>& Request : Requests)
+			{
+				CompileCustomizableObject(Request);
+			}
 		}
 	}
 }

@@ -174,6 +174,44 @@ static void CVarMutableSinkFunction()
 static FAutoConsoleVariableSink CVarMutableSink(FConsoleCommandDelegate::CreateStatic(&CVarMutableSinkFunction));
 
 
+constexpr float OnScreenWarningsTickerTime = 1.0f;
+
+
+int64 GetOnScreenMessageKey(const UCustomizableObject& Object, TMap<TWeakObjectPtr<const UCustomizableObject>, uint64>& KeyMap)
+{
+	uint64 Key;
+	if (uint64* Result = KeyMap.Find(&Object))
+	{
+		Key = *Result;
+	}
+	else
+	{
+		Key = 0;
+		while (GEngine->OnScreenDebugMessageExists(Key))
+		{
+			++Key;
+		}
+		
+		KeyMap.Add(TWeakObjectPtr(&Object), Key);
+	}
+
+	return Key;
+}
+
+
+void RemoveUnusedOnScreenMessages(TMap<TWeakObjectPtr<const UCustomizableObject>, uint64>& KeyMap)
+{
+	for (TMap<TWeakObjectPtr<const UCustomizableObject>, uint64>::TIterator It = KeyMap.CreateIterator(); It; ++It)
+	{
+		if (!It->Key.IsValid())
+		{
+			GEngine->RemoveOnScreenDebugMessage(It->Value);
+			It.RemoveCurrent();
+		}
+	}
+}
+
+
 FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor)
 {
 	check(IsInGameThread());
@@ -213,6 +251,126 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	System->GetPrivate()->CacheTextureParameters(CapturedDescriptor.GetTextureParameters());
 
 	bValid = true;
+}
+
+
+bool TickWarnings(float DeltaTime)
+{
+	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysNotCompiled;
+	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysNotOptimized;
+	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysOutOfDate;
+	
+	TSet<const UCustomizableObject*> Objects;
+	
+	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
+	{
+		if (!IsValid(*CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->IsTemplate())
+		{
+			continue;
+		}
+		
+		const UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
+		if (!Instance)
+		{
+			continue;
+		}
+
+		const UCustomizableObject* Object = Cast<UCustomizableObject>(Instance->GetCustomizableObject());
+		if (!Object)
+		{
+			continue;
+		}
+		
+		const USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
+		if (!Parent)
+		{
+			continue;
+		}
+
+		const UWorld* World = Parent->GetWorld();
+		if (!World)
+		{
+			continue;
+		}
+
+		if (World->WorldType != EWorldType::PIE &&
+			World->WorldType != EWorldType::Game)
+		{
+			continue;
+		}
+
+		Objects.Add(Object);
+	}
+
+	for (const UCustomizableObject* Object : Objects)
+	{
+		constexpr float DisplayTime = OnScreenWarningsTickerTime * 2.0f;
+		
+		if (!Object->IsLoading() && !Object->IsCompiled())
+		{
+			const uint64 Key = GetOnScreenMessageKey(*Object, KeysNotCompiled);
+			FString Msg = FString::Printf(TEXT("Customizable Object [%s] not compiled."), *Object->GetName());
+			GEngine->AddOnScreenDebugMessage(Key, DisplayTime, FColor::Red, Msg);
+		}
+		else if (uint64* Key = KeysNotCompiled.Find(TWeakObjectPtr(Object)))
+		{
+			GEngine->RemoveOnScreenDebugMessage(*Key);
+		}
+
+		const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
+		if (!ModelResources)
+		{
+			continue;
+		}
+
+		if (Object->GetPrivate()->Status.Get() != FCustomizableObjectStatus::EState::ModelLoaded)
+		{
+			continue;
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (!ModelResources->bIsCompiledWithOptimization)
+		{
+			const uint64 Key = GetOnScreenMessageKey(*Object, KeysNotOptimized);
+			FString Msg = FString::Printf(TEXT("Customizable Object [%s] was compiled without optimization."), *Object->GetName());
+			GEngine->AddOnScreenDebugMessage(Key, DisplayTime, FColor::Yellow, Msg);
+		}
+		else if (uint64* Key = KeysNotOptimized.Find(TWeakObjectPtr(Object)))
+		{
+			GEngine->RemoveOnScreenDebugMessage(*Key);
+		}
+#endif
+
+#if WITH_EDITOR
+		TArray<FName> OutOfDatePackages;
+		TArray<FName> AddedPackages;
+		TArray<FName> RemovedPackages;
+		bool bReleaseVersion;
+		if (Object->GetPrivate()->IsCompilationOutOfDate(true, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion))
+		{
+			const uint64 Key = GetOnScreenMessageKey(*Object, KeysOutOfDate);
+			
+			if (!GEngine->OnScreenDebugMessageExists(Key))
+			{
+				UE_LOG(LogMutable, Display, TEXT("Customizable Object [%s] compilation out of date. Changes since last compilation:"), *Object->GetName());
+				PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
+			}
+			
+			FString Msg = FString::Printf(TEXT("Customizable Object [%s] compilation out of date. See the Output Log for more information."), *Object->GetName());
+			GEngine->AddOnScreenDebugMessage(Key, DisplayTime, FColor::Yellow, Msg);
+		}
+		else if (uint64* Key = KeysOutOfDate.Find(TWeakObjectPtr(Object)))
+		{
+			GEngine->RemoveOnScreenDebugMessage(*Key);
+		}
+#endif
+	}
+
+	RemoveUnusedOnScreenMessages(KeysNotCompiled);
+	RemoveUnusedOnScreenMessages(KeysNotOptimized);
+	RemoveUnusedOnScreenMessages(KeysOutOfDate);
+
+	return true;
 }
 
 
@@ -506,8 +664,6 @@ UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 		UCustomizableObjectSystemPrivate::SSystem->AddToRoot();
 		checkf(!GUObjectArray.IsDisregardForGC(UCustomizableObjectSystemPrivate::SSystem), TEXT("Mutable was initialized too early in the UE4 init process, for instance, in the constructor of a default UObject."));
 		UCustomizableObjectSystemPrivate::SSystem->InitSystem();
-
-		//FCoreUObjectDelegates::PurgePendingReleaseSkeletalMesh.AddUObject(UCustomizableObjectSystemPrivate::SSystem, &UCustomizableObjectSystem::PurgePendingReleaseSkeletalMesh);
 	}
 
 	return UCustomizableObjectSystemPrivate::SSystem;
@@ -645,6 +801,8 @@ void UCustomizableObjectSystem::BeginDestroy()
 		{
 			FTSTicker::GetCoreTicker().RemoveTicker(Private->TickDelegateHandle);			
 		}
+
+		FTSTicker::GetCoreTicker().RemoveTicker(Private->TickWarningsDelegateHandle);
 #endif // !UE_SERVER
 		
 		// Complete pending taskgraph tasks
@@ -1254,7 +1412,7 @@ EUpdateRequired UCustomizableObjectSystemPrivate::IsUpdateRequired(const UCustom
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	const UCustomizableInstancePrivate* const Private = Instance.GetPrivate();
 	
-	if (!Instance.CanUpdateInstance())
+	if (!Instance.GetPrivate()->CanUpdateInstance())
 	{
 		return EUpdateRequired::NoUpdate;
 	}
@@ -1375,7 +1533,7 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 		return;
 	}
 	
-	if (!Instance->CanUpdateInstance())
+	if (!Instance->GetPrivate()->CanUpdateInstance())
 	{
 		Context->UpdateResult = EUpdateResult::Error;
 		FinishUpdateGlobal(Context);
@@ -4396,8 +4554,7 @@ void UCustomizableObjectSystem::SetImagePixelFormatOverride(const mu::FImageOper
 void UCustomizableObjectSystem::AddUncompiledCOWarning(const UCustomizableObject& InObject, FString const* OptionalLogInfo)
 {
 	FString Msg;
-	Msg += FString::Printf(TEXT("Warning: Customizable Object [%s] not compiled."), *InObject.GetName());
-	GEngine->AddOnScreenDebugMessage((uint64)((PTRINT)&InObject), 10.0f, FColor::Red, Msg);
+	Msg += FString::Printf(TEXT("Warning: Customizable Object [%s] not loaded or compiled."), *InObject.GetName());
 
 #if WITH_EDITOR
 	// Mutable will spam these warnings constantly due to the tick and LOD manager checking for instances to update with every tick. Send only one message per CO in the editor.
@@ -4414,7 +4571,7 @@ void UCustomizableObjectSystem::AddUncompiledCOWarning(const UCustomizableObject
 
 	if (!GetPrivate()->UncompiledCustomizableObjectsNotificationPtr.IsValid())
 	{
-		FNotificationInfo Info(FText::FromString("Uncompiled Customizable Object/s found. Please, check the Message Log - Mutable for more information."));
+		FNotificationInfo Info(FText::FromString("Customizable Object/s not loaded or compiled. Please, check the Message Log - Mutable for more information."));
 		Info.bFireAndForget = true;
 		Info.bUseThrobber = true;
 		Info.FadeOutDuration = 1.0f;
@@ -4424,12 +4581,12 @@ void UCustomizableObjectSystem::AddUncompiledCOWarning(const UCustomizableObject
 	}
 
 	const FString ErrorString = FString::Printf(
-		TEXT("Customizable Object [%s] not compiled.  Compile via the editor or via code before instancing.  %s"),
+		TEXT("Customizable Object [%s] not loaded or not compiled. Compile via the editor or via code before instancing.  %s"),
 		*InObject.GetName(), OptionalLogInfo ? **OptionalLogInfo : TEXT(""));
 
 #else // !WITH_EDITOR
 	const FString ErrorString = FString::Printf(
-		TEXT("Customizable Object [%s] not compiled.  This is not an Editor build, so this is an unrecoverable bad state; could be due to code or a cook failure.  %s"),
+		TEXT("Customizable Object [%s] not loaded or compiled. This is not an Editor build, so this is an unrecoverable bad state; could be due to code or a cook failure.  %s"),
 		*InObject.GetName(), OptionalLogInfo ? **OptionalLogInfo : TEXT(""));
 #endif
 
@@ -4589,9 +4746,13 @@ void UCustomizableObjectSystemPrivate::OnMutableEnabledChanged(IConsoleVariable*
 		{
 			if (!SystemPrivate->TickDelegateHandle.IsValid())
 			{
-				SystemPrivate->TickDelegate = FTickerDelegate::CreateUObject(System, &UCustomizableObjectSystem::Tick);
-				SystemPrivate->TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(SystemPrivate->TickDelegate, 0.f);
-			}			
+				SystemPrivate->TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(System, &UCustomizableObjectSystem::Tick), 0.f);
+			}
+		}
+
+		if (!SystemPrivate->TickWarningsDelegateHandle.IsValid())
+		{
+			SystemPrivate->TickWarningsDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickWarnings), 0.f);
 		}
 #endif // !UE_SERVER
 	}

@@ -135,30 +135,57 @@ void FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback(bool bAsync
 
 void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>& InCompileRequest)
 {
-	TRACE_BEGIN_REGION(UE_MUTABLE_COMPILE_REGION);
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Compile)
 	
 	check(IsInGameThread());
-	check(!CurrentRequest);
-	
-	CurrentRequest = InCompileRequest.ToSharedPtr();
-	CurrentObject = InCompileRequest->GetCustomizableObject();
-	CurrentOptions = InCompileRequest->GetCompileOptions();
 
-	if (!CurrentObject)
+	UCustomizableObject* Object = InCompileRequest->GetCustomizableObject();
+	if (!Object)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object. Object is missing."));
-		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
+		
+		FCompileCallbackParams Params;
+		Params.bRequestFailed = true;
+    	
+		InCompileRequest->Callback.ExecuteIfBound(Params);
 		return;
 	}
-
-	if (CurrentObject->GetPrivate()->CompilationState == ECompilationStatePrivate::InProgress)
+	
+	if (InCompileRequest->bSkipIfCompiled &&
+		Object->IsCompiled())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object [%s]. Object already being compiled."), *CurrentObject->GetName());
-		CurrentObject = nullptr; // Someone else is compiling the CO. Invalidate the CurrentObject pointer to avoid changing the state of the ongoing compilation.
-		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
+		FCompileCallbackParams Params;
+		Params.bSkipped = true;
+    	
+		InCompileRequest->Callback.ExecuteIfBound(Params);
 		return;
 	}
 
+	if (InCompileRequest->bSkipIfOutOfDate)
+	{
+		TArray<FName> OutOfDatePackages;
+		TArray<FName> AddedPackages;
+		TArray<FName> RemovedPackages;
+		bool bReleaseVersion;
+		if (!Object->GetPrivate()->IsCompilationOutOfDate(false, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion))
+		{
+			FCompileCallbackParams Params;
+			Params.bSkipped = true;
+			Params.bCompiled = Object->IsCompiled();
+
+			InCompileRequest->Callback.ExecuteIfBound(Params);
+			return;
+		}
+	}
+
+	TRACE_BEGIN_REGION(UE_MUTABLE_COMPILE_REGION);
+
+	check(!CurrentRequest);
+
+	CurrentRequest = InCompileRequest.ToSharedPtr();
+	CurrentObject = Object;
+	CurrentOptions = InCompileRequest->Options;
+	
 	if (!UCustomizableObjectSystem::IsActive())
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object [%s]. Mutable is disabled. To enable it set the CVar Mutable.Enabled to true."), *CurrentObject->GetName());
@@ -186,7 +213,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
 
-	if (!CurrentRequest->IsAsyncCompilation())
+	if (!CurrentRequest->bAsync)
 	{
 		// Sync compilation. Force finish all pending updates and async compilations
 		System->GetPrivate()->BlockTillAllRequestsFinished();
@@ -272,7 +299,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	
 	bool bAssetsLoaded = true;
 
-	const bool bAsync = InCompileRequest->IsAsyncCompilation();
+	const bool bAsync = InCompileRequest->bAsync;
 	if (ArrayAssetToStream.Num() > 0)
 	{
 		// Customizations are marked as editoronly on load and are not packaged into the runtime game by default.
@@ -300,10 +327,50 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 }
 
 
-void FCustomizableObjectCompiler::Compile(const TArray<TSharedRef<FCompilationRequest>>& InCompileRequests)
+void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& CompileRequest, bool bForceRequests)
 {
-	NumCompilationRequests += InCompileRequests.Num();
-	CompileRequests.Append(InCompileRequests);
+	check(IsInGameThread());
+
+	const UCustomizableObject* CustomizableObject = CompileRequest->GetCustomizableObject();
+	if (!CustomizableObject)
+	{
+		FCompileCallbackParams Params;
+		Params.bRequestFailed = true;
+
+		CompileRequest->Callback.ExecuteIfBound(Params);
+		return;
+	}
+	
+	if (IsRunningGame())
+	{
+		FCompileCallbackParams Params;
+		Params.bRequestFailed = true;
+		Params.bCompiled = CompileRequest->GetCustomizableObject()->IsCompiled();
+
+		CompileRequest->Callback.ExecuteIfBound(Params);
+		return;
+	}
+		
+	if (!CompileRequest->bAsync)
+	{
+		FCustomizableObjectCompiler SyncCompiler;
+		SyncCompiler.Compile(CompileRequest);
+	}
+	else
+	{
+		if (!bForceRequests && (CustomizableObject->GetPrivate()->IsLocked() || IsRequestQueued(CompileRequest)))
+		{
+			FCompileCallbackParams Params;
+			Params.bRequestFailed = true;
+			Params.bCompiled = CompileRequest->GetCustomizableObject()->IsCompiled();
+
+			CompileRequest->Callback.ExecuteIfBound(Params);
+			return;
+		}
+
+		++NumCompilationRequests;
+		CompileRequests.Add(CompileRequest);
+	}
 }
 
 
@@ -335,11 +402,21 @@ void FCustomizableObjectCompiler::TickCook(float DeltaTime, bool bCookCompete)
 
 bool FCustomizableObjectCompiler::IsRequestQueued(const TSharedRef<FCompilationRequest>& InCompileRequest) const
 {
-	return (CurrentRequest == InCompileRequest) || 
-		(CompileRequests.ContainsByPredicate([&InCompileRequest](const TSharedRef<FCompilationRequest>& Other)
+	return CurrentRequest == InCompileRequest || 
+		CompileRequests.ContainsByPredicate([&InCompileRequest](const TSharedRef<FCompilationRequest>& Other)
 		{
 			return InCompileRequest.Get() == Other.Get(); // Compare the content of the request not the ref
-		}));
+		});
+}
+
+
+bool FCustomizableObjectCompiler::IsRequestQueued(const UCustomizableObject& Object) const
+{
+	return (CurrentRequest && CurrentRequest->GetCustomizableObject() == &Object) || 
+		CompileRequests.ContainsByPredicate([ObjectPtr = &Object](const TSharedRef<FCompilationRequest>& Other)
+		{
+			return ObjectPtr == Other->GetCustomizableObject();
+		});
 }
 
 
@@ -702,7 +779,6 @@ void FCustomizableObjectCompiler::SetCompilationState(ECompilationStatePrivate S
 
 	if (CurrentObject)
 	{
-		CurrentObject->GetPrivate()->CompilationState = State;
 		CurrentObject->GetPrivate()->CompilationResult = Result;
 	}
 }
@@ -1002,7 +1078,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	}
 
 	// Copy warnings and errors to the request
-	CompilationLogsContainer.GetMessages(CurrentRequest->GetWarnings(), CurrentRequest->GetErrors());
+	CompilationLogsContainer.GetMessages(CurrentRequest->Warnings, CurrentRequest->Errors);
 	
 	// Clear Messages
 	CompilationLogsContainer.ClearMessageCounters();
@@ -1013,6 +1089,19 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 		GEngine->ForceGarbageCollection();
 	}
 
+	FCompileCallbackParams Params;
+	Params.bErrors = Result == ECompilationResultPrivate::Errors;
+	Params.bWarnings = Result == ECompilationResultPrivate::Warnings;
+	
+	if (CurrentObject)
+	{
+		Params.bCompiled = CurrentObject->IsCompiled();
+		Params.bErrors |= !CurrentRequest->Errors.IsEmpty();
+		Params.bWarnings |= !CurrentRequest->Warnings.IsEmpty();
+	}
+		
+	CurrentRequest->Callback.ExecuteIfBound(Params);
+	
 	// Request completed, reset pointers and state
 	CurrentObject = nullptr;
 	CurrentRequest.Reset();
@@ -1041,8 +1130,20 @@ bool FCustomizableObjectCompiler::TryPopCompileRequest()
 	for (TArray<TSharedRef<FCompilationRequest>>::TIterator It = CompileRequests.CreateIterator(); It; ++It)
 	{
 		TSharedRef<FCompilationRequest>& CompileRequest = *It;
+
+		UCustomizableObject* Object = CompileRequest->GetCustomizableObject();
+		if (!Object)
+		{
+			It.RemoveCurrent();
+
+			FCompileCallbackParams Params;
+			Params.bRequestFailed = true;
+    	
+			CompileRequest->Callback.ExecuteIfBound(Params);
+			continue;
+		}
 		
-		switch (CompileRequest->GetCustomizableObject()->GetPrivate()->Status.Get())
+		switch (Object->GetPrivate()->Status.Get())
 		{
 		case FCustomizableObjectStatusTypes::EState::Loading:
 			// Wait.
@@ -1433,7 +1534,7 @@ void FCustomizableObjectCompiler::AddCompileNotification(const FText& Compilatio
 	FCustomizableObjectEditorLogger::CreateLog(Text)
 	.SubText(CompilationStep)
 	.Category(ELoggerCategory::Compilation)
-	.Notification(!CurrentOptions.bSilentCompilation)
+	.Notification(!CurrentRequest->bSilentCompilation)
 	.CustomNotification()
 	.FixNotification()
 	.Log();
@@ -1481,7 +1582,7 @@ void FCustomizableObjectCompiler::NotifyCompilationErrors() const
 	FCustomizableObjectEditorLogger::CreateLog(Message)
 	.Category(ELoggerCategory::Compilation)
 	.Severity(Severity)
-	.Notification(!CurrentOptions.bSilentCompilation || !NoWarningsOrErrors)
+	.Notification(!CurrentRequest->bSilentCompilation || !NoWarningsOrErrors)
 	.CustomNotification()
 	.Log();
 }

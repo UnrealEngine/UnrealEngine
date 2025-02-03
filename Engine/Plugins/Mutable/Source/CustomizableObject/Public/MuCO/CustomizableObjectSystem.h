@@ -28,8 +28,6 @@ struct FFrame;
 struct FGuid;
 
 
-constexpr uint64 KEY_OFFSET_COMPILATION_OUT_OF_DATE = 1;
-
 extern TAutoConsoleVariable<bool> CVarClearWorkingMemoryOnUpdateEnd;
 
 extern TAutoConsoleVariable<bool> CVarReuseImagesBetweenInstances;
@@ -47,7 +45,16 @@ extern TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources;
 extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
 
 
-UENUM()
+UENUM(BlueprintType)
+enum class ECustomizableObjectOptimizationLevel : uint8
+{
+	None = 0, 
+	Minimal UE_DEPRECATED(5.6, "Converted internally to None. Use None instead.") = 1,
+	Maximum = 2
+};
+
+
+UENUM(BlueprintType)
 enum class ECustomizableObjectTextureCompression : uint8
 {
 	// Don't use texture compression

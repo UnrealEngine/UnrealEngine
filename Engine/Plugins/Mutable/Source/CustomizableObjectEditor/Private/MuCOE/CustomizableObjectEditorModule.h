@@ -24,6 +24,11 @@ class FName;
   * - UDataTable: Data Tables used by Composite Data Tables are indirectly referenced by the UStruct and filtered by path. */
 void GetReferencingPackages(const UCustomizableObject& Object, TArray<FAssetData>& ObjectNames);
 
+/** Convert the Optimization Level enum to the int32 internal format.  */
+int32 ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel OptimizationLevel);
+
+TMap<FString, FString> GetCompileOnlySelectedParameters(const UCustomizableObjectInstance& Instance);
+
 
 /**
  * StaticMesh editor module
@@ -48,18 +53,13 @@ public:
 	virtual TMap<FName, FGuid> GetParticipatingObjects(const UCustomizableObject* Object, bool bLoadObjects, const FCompilationOptions* Options = nullptr) const override;
 	virtual void BackwardsCompatibleFixup(UEdGraph& Graph, int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup(UEdGraph& Graph) override;
-
-	/** Request for a given customizable object to be compiled. Async compile requests will be queued and processed sequentially. 
-	 * @param InCompilationRequest - Request to compile an object. 
-	 * @param bForceRequest - Queue request even if already in the pending list. */
+	virtual void CancelCompileRequests() override;
+	virtual int32 GetNumCompileRequests() override;
+	virtual bool IsCompiling(const UCustomizableObject& Object) const override;
 	virtual void CompileCustomizableObject(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) override;
-	virtual void CompileCustomizableObjects(const TArray<TSharedRef<FCompilationRequest>>& InCompilationRequests, bool bForceRequests = false) override;
+	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams& Params) override;
 
 	virtual int32 Tick(bool bBlocking) override;
-
-	virtual void CancelCompileRequests() override;
-
-	virtual int32 GetNumCompileRequests() override;
 
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorToolBarExtensibilityManager() override { return CustomizableObjectEditor_ToolBarExtensibilityManager; }
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorMenuExtensibilityManager() override { return CustomizableObjectEditor_MenuExtensibilityManager; }
@@ -80,9 +80,7 @@ private:
 
 	// Command to look for Customizable Object Instance in the player pawn of the current world and open its Customizable Object Instance Editor
 	IConsoleCommand* LaunchCOIECommand = nullptr;
-
-	FTSTicker::FDelegateHandle WarningsTickerHandle;
-
+	
 	static void OpenCOIE(const TArray<FString>& Arguments);
 
 	// Used to ask the user if they want to recompile uncompiled PIE COs

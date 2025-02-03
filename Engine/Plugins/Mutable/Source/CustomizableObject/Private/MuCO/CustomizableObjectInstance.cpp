@@ -990,18 +990,29 @@ void UCustomizableInstancePrivate::PostEditChangePropertyWithoutEditor()
 }
 
 
-bool UCustomizableObjectInstance::CanUpdateInstance() const
+bool UCustomizableInstancePrivate::CanUpdateInstance() const
 {
-	UCustomizableObject* CustomizableObject = GetCustomizableObject();
-	if (!CustomizableObject)
+	UCustomizableObject* Object = GetPublic()->GetCustomizableObject();
+	if (!Object)
 	{
 		return false;
 	}
 
 #if WITH_EDITOR
-	return CustomizableObject->ConditionalAutoCompile();
+	if (Object->GetPrivate()->IsLocked())
+	{
+		return false;
+	}
+
+	if (!Object->IsCompiled())
+	{
+		return false;
+	}
+
+	return true;
+	
 #else
-	return CustomizableObject->IsCompiled();
+	return Object->IsCompiled();
 #endif
 }
 
@@ -1045,7 +1056,26 @@ void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateN
 
 void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates)
 {
-	if (!Public.CanUpdateInstance())
+	UCustomizableObject* Object = Public.GetCustomizableObject();
+	if (!Object)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	if (!Object->IsCompiled() &&
+		Object->GetPrivate()->CompilationResult != ECompilationResultPrivate::Errors) // Avoid constantly retry failed compilations.
+	{
+		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+		{
+			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*Object);
+			CompileRequest->bSilentCompilation = true;
+			EditorModule->CompileCustomizableObject(CompileRequest);
+		}
+	}
+#endif
+		
+	if (!CanUpdateInstance())
 	{
 		return;
 	}
@@ -1102,7 +1132,7 @@ void UCustomizableInstancePrivate::UpdateInstanceIfNotGenerated(UCustomizableObj
 		return;
 	}
 
-	if (!Public.CanUpdateInstance())
+	if (!CanUpdateInstance())
 	{
 		return;
 	}
@@ -7241,7 +7271,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 	// First LOD Available =	First available lod per platform and quality (scalability) settings.	Per Skeletal Mesh.
 	// Requested LODs =			What the renderer wants to render.										Per Skeletal Mesh Component.
 
-	if (!CanUpdateInstance())
+	if (!GetPrivate()->CanUpdateInstance())
 	{
 		return;
 	}
@@ -7664,6 +7694,12 @@ TSet<UAssetUserData*> UCustomizableObjectInstance::GetMergedAssetUserData(int32 
 	{
 		return TSet<UAssetUserData*>();
 	}
+}
+
+
+bool UCustomizableObjectInstance::CanUpdateInstance() const
+{
+	return GetPrivate()->CanUpdateInstance();
 }
 
 

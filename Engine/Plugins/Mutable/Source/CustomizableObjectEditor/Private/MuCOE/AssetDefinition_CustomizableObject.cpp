@@ -202,8 +202,8 @@ namespace MenuExtension_CustomizableObject
 			{
 				if (Object)
 				{
-					TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object, true);
-					NewRequest->GetCompileOptions().bSilentCompilation = true;
+					TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);
+					NewRequest->bSilentCompilation = true;
 					CompilationRequests.Add(NewRequest);
 				}
 			}
@@ -245,15 +245,18 @@ namespace MenuExtension_CustomizableObject
 					UCustomizableObject* Object = Cast<UCustomizableObject>(MutablePrivate::LoadObject(Asset));
 					if (Object)
 					{
-						TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object, true);
-						NewRequest->GetCompileOptions().bSilentCompilation = true;
+						TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);
+						NewRequest->bSilentCompilation = true;
 						CompilationRequests.Add(NewRequest);
 					}
 				}
 			}
 		}
-
-		ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObjects(CompilationRequests);
+		
+		for (const TSharedRef<FCompilationRequest>& CompilationRequest : CompilationRequests)
+		{
+			ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompilationRequest);
+		}
 	}
 
 	

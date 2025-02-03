@@ -28,6 +28,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/LoadUtils.h"
+#include "MuCO/ICustomizableObjectEditorModule.h"
 #include "Widgets/Input/STextComboBox.h"
 
 class UCustomizableObject;
@@ -179,8 +180,9 @@ FText SCustomizableObjectEditorViewport::GetCompileErrorOverlayText() const
 	{
 		return LOCTEXT("Loading", "Loading...");
 	}
-	
-	if (Object->GetPrivate()->CompilationState == ECompilationStatePrivate::InProgress)
+
+	ICustomizableObjectEditorModule& Module = ICustomizableObjectEditorModule::GetChecked();
+	if (Module.IsCompiling(*Object))
 	{
 		return LOCTEXT("Compiling", "Compiling...");
 	}

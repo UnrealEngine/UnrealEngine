@@ -4,10 +4,12 @@
 
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
+#include "CustomizableObjectEditorModule.h"
 #include "IContentBrowserSingleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "UObject/SavePackage.h"
@@ -27,29 +29,13 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject, false);
-	FCompilationOptions& Options = CompileRequest->GetCompileOptions();
-
-	switch (InOptimizationLevel)
-	{
-	case ECustomizableObjectOptimizationLevel::None:
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	case ECustomizableObjectOptimizationLevel::Minimal:
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		Options.OptimizationLevel = 0;
-		break;
-		
-	case ECustomizableObjectOptimizationLevel::Maximum:
-		Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
-		break;
-
-	default:
-		unimplemented();
-	}
+	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
+	CompileRequest->bAsync = false;
+	CompileRequest->bSilentCompilation = false;
+	CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(InOptimizationLevel); 
+	CompileRequest->Options.TextureCompression = InTextureCompression;
+	CompileRequest->Options.bGatherReferences = bGatherReferences;
 	
-	Options.TextureCompression = InTextureCompression;
-	Options.bSilentCompilation = false;
-	Options.bGatherReferences = bGatherReferences;
 	ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
 
 	check(CompileRequest->GetCompilationState() == ECompilationStatePrivate::Completed);
