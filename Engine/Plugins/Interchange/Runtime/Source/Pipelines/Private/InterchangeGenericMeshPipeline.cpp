@@ -415,6 +415,9 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 
 	//Create staticmesh factory nodes
 	ExecutePreImportPipelineStaticMesh();
+
+	//Create geometry cache factory nodes
+	ExecutePreImportPipelineGeometryCache();
 }
 
 void UInterchangeGenericMeshPipeline::ExecutePostImportPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport)

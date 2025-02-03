@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 					"CinematicCamera",
 					"DeveloperSettings",
+					"GeometryCache",
 					"GLTFCore",
 					"InputCore",
 					"InterchangeImport",

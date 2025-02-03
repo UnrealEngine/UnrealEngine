@@ -13,6 +13,7 @@
 #include "InterchangeManager.h"
 #include "Material/InterchangeMaterialFactory.h"
 #include "MaterialX/InterchangeMaterialXTranslator.h"
+#include "Mesh/InterchangeGeometryCacheFactory.h"
 #include "Mesh/InterchangeOBJTranslator.h"
 #include "Mesh/InterchangePhysicsAssetFactory.h"
 #include "Mesh/InterchangeSkeletalMeshFactory.h"
@@ -114,6 +115,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeSkeletonFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSkeletalMeshFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeStaticMeshFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeGeometryCacheFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangePhysicsAssetFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLevelFactory::StaticClass());

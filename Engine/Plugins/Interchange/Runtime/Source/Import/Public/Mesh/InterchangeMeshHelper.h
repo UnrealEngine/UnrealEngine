@@ -6,6 +6,7 @@ struct FSkeletalMaterial;
 struct FStaticMaterial;
 class UInterchangeBaseNodeContainer;
 class UInterchangeSceneNode;
+class UMaterialInterface;
 
 namespace UE::Interchange::Private::MeshHelper
 {
@@ -20,6 +21,12 @@ namespace UE::Interchange::Private::MeshHelper
 		, const bool bIsReimport);
 
 	INTERCHANGEIMPORT_API void StaticMeshFactorySetupAssetMaterialArray(TArray<FStaticMaterial>& ExistMaterials
+		, TMap<FString, FString> ImportedSlotMaterialDependencies
+		, const UInterchangeBaseNodeContainer* NodeContainer
+		, const bool bIsReimport);
+
+	INTERCHANGEIMPORT_API void GeometryCacheFactorySetupAssetMaterialArray(TArray<TObjectPtr<UMaterialInterface>>& ExistMaterials
+		, TArray<FName>& MaterialSlotNames
 		, TMap<FString, FString> ImportedSlotMaterialDependencies
 		, const UInterchangeBaseNodeContainer* NodeContainer
 		, const bool bIsReimport);

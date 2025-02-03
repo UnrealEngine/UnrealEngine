@@ -538,3 +538,46 @@ bool UInterchangeMeshNode::RemoveSlotMaterialDependencyUid(const FString& SlotNa
 	return SlotMaterialDependencies.RemoveKey(SlotName);
 }
 
+UInterchangeGeometryCacheNode::UInterchangeGeometryCacheNode()
+{
+}
+
+bool UInterchangeGeometryCacheNode::GetCustomStartFrame(int32& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(StartFrame, int32);
+}
+
+bool UInterchangeGeometryCacheNode::SetCustomStartFrame(const int32& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(StartFrame, int32);
+}
+
+bool UInterchangeGeometryCacheNode::GetCustomEndFrame(int32& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(EndFrame, int32);
+}
+
+bool UInterchangeGeometryCacheNode::SetCustomEndFrame(const int32& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(EndFrame, int32);
+}
+
+bool UInterchangeGeometryCacheNode::GetCustomFrameRate(double& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(FrameRate, double);
+}
+
+bool UInterchangeGeometryCacheNode::SetCustomFrameRate(const double& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FrameRate, double);
+}
+
+bool UInterchangeGeometryCacheNode::GetCustomHasConstantTopology(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(HasConstantTopology, bool);
+}
+
+bool UInterchangeGeometryCacheNode::SetCustomHasConstantTopology(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(HasConstantTopology, bool);
+}

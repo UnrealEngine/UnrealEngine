@@ -185,7 +185,7 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshInstance(const FInt
 	{
 		return false;
 	}
-	return !IsSkeletalMeshInstance(MeshInstance, BaseNodeContainer);
+	return !MeshInstance.bIsAnimated && !IsSkeletalMeshInstance(MeshInstance, BaseNodeContainer);
 }
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer)
@@ -197,6 +197,10 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FI
 bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer, bool& bOutIsStaticMeshNestedInSkeleton)
 {
 	bOutIsStaticMeshNestedInSkeleton = false;
+	if (MeshInstance.bIsAnimated)
+	{
+		return false;
+	}
 	if (bConvertSkeletalMeshToStaticMesh)
 	{
 		return false;
@@ -223,6 +227,15 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FI
 	return false;
 }
 
+bool FInterchangePipelineMeshesUtilitiesContext::IsGeometryCacheInstance(const FInterchangeMeshInstance& MeshInstance)
+{
+	if (bIgnoreGeometryCaches)
+	{
+		return false;
+	}
+	return MeshInstance.bIsAnimated;
+}
+
 bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry)
 {
 	if (bIgnoreStaticMeshes)
@@ -237,7 +250,7 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshGeometry(const FInt
 	{
 		return false;
 	}
-	return !IsSkeletalMeshGeometry(MeshGeometry);
+	return !MeshGeometry.MeshNode->IsA<UInterchangeGeometryCacheNode>() && !IsSkeletalMeshGeometry(MeshGeometry);
 }
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry)
@@ -257,13 +270,29 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshGeometry(const FI
 		return false;
 	}
 
-	if (bConvertStaticMeshToSkeletalMesh
+	if (!MeshGeometry.MeshNode->IsA<UInterchangeGeometryCacheNode>()
+		&& (bConvertStaticMeshToSkeletalMesh
 		|| MeshGeometry.MeshNode->IsSkinnedMesh()
-		|| (bConvertStaticsWithMorphTargetsToSkeletals && (MeshGeometry.MeshNode->GetMorphTargetDependeciesCount() > 0)))
+		|| (bConvertStaticsWithMorphTargetsToSkeletals && (MeshGeometry.MeshNode->GetMorphTargetDependeciesCount() > 0))))
 	{
 		return true;
 	}
 	return false;
+}
+
+bool FInterchangePipelineMeshesUtilitiesContext::IsGeometryCacheGeometry(const FInterchangeMeshGeometry& MeshGeometry)
+{
+	if (bIgnoreGeometryCaches)
+	{
+		return false;
+	}
+
+	if (bQueryGeometryOnlyIfNoInstance && MeshGeometry.ReferencingMeshInstanceUids.Num() > 0)
+	{
+		return false;
+	}
+
+	return MeshGeometry.MeshNode->IsA<UInterchangeGeometryCacheNode>();
 }
 
 UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities(UInterchangeBaseNodeContainer* BaseNodeContainer)
@@ -372,7 +401,21 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 								}
 							}
 
-							if (LodGroupNode)
+							if (MeshGeometry.MeshNode->IsA<UInterchangeGeometryCacheNode>())
+							{
+								FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->MeshInstancesPerMeshInstanceUid.FindOrAdd(NodeUid);
+								MeshInstance.LodGroupNode = nullptr;
+								MeshInstance.MeshInstanceUid = NodeUid;
+								FInterchangeLodSceneNodeContainer& InstancedSceneNodes = MeshInstance.SceneNodePerLodIndex.FindOrAdd(LodIndex);
+								InstancedSceneNodes.SceneNodes.AddUnique(SceneNode);
+								MeshGeometry.ReferencingMeshInstanceUids.Add(MeshInstance.MeshInstanceUid);
+								MeshInstance.ReferencingMeshGeometryUids.Add(MeshUid);
+								MeshInstance.bReferenceSkinnedMesh = false;
+								MeshInstance.bReferenceMorphTarget = false;
+								MeshInstance.bHasMorphTargets = false;
+								MeshInstance.bIsAnimated = true;
+							}
+							else if (LodGroupNode)
 							{
 								//We have a LOD
 								FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->MeshInstancesPerMeshInstanceUid.FindOrAdd(LodGroupNode->GetUniqueID());
@@ -572,6 +615,31 @@ void UInterchangePipelineMeshesUtilities::IterateAllStaticMeshInstance(TFunction
 	}
 }
 
+void UInterchangePipelineMeshesUtilities::GetAllGeometryCacheInstance(TArray<FString>& MeshInstanceUids) const
+{
+	MeshInstanceUids.Empty(MeshInstancesPerMeshInstanceUid.Num());
+	for (const TPair<FString, FInterchangeMeshInstance>& MeshInstanceUidAndMeshInstance : MeshInstancesPerMeshInstanceUid)
+	{
+		const FInterchangeMeshInstance& MeshInstance = MeshInstanceUidAndMeshInstance.Value;
+		if (CurrentDataContext.IsGeometryCacheInstance(MeshInstance))
+		{
+			MeshInstanceUids.Add(MeshInstance.MeshInstanceUid);
+		}
+	}
+}
+
+void UInterchangePipelineMeshesUtilities::IterateAllGeometryCacheInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const
+{
+	for (const TPair<FString, FInterchangeMeshInstance>& MeshInstanceUidAndMeshInstance : MeshInstancesPerMeshInstanceUid)
+	{
+		const FInterchangeMeshInstance& MeshInstance = MeshInstanceUidAndMeshInstance.Value;
+		if (CurrentDataContext.IsGeometryCacheInstance(MeshInstance))
+		{
+			IterationLambda(MeshInstance);
+		}
+	}
+}
+
 void UInterchangePipelineMeshesUtilities::GetAllMeshGeometry(TArray<FString>& MeshGeometryUids) const
 {
 	MeshGeometriesPerMeshUid.GetKeys(MeshGeometryUids);
@@ -630,6 +698,31 @@ void UInterchangePipelineMeshesUtilities::IterateAllStaticMeshGeometry(TFunction
 	{
 		const FInterchangeMeshGeometry& MeshGeometry = MeshGeometryUidAndMeshGeometry.Value;
 		if (CurrentDataContext.IsStaticMeshGeometry(MeshGeometry))
+		{
+			IterationLambda(MeshGeometry);
+		}
+	}
+}
+
+void UInterchangePipelineMeshesUtilities::GetAllGeometryCacheGeometry(TArray<FString>& MeshGeometryUids) const
+{
+	MeshGeometryUids.Empty(MeshGeometriesPerMeshUid.Num());
+	for (const TPair<FString, FInterchangeMeshGeometry>& MeshGeometryUidAndMeshGeometry : MeshGeometriesPerMeshUid)
+	{
+		const FInterchangeMeshGeometry& MeshGeometry = MeshGeometryUidAndMeshGeometry.Value;
+		if (CurrentDataContext.IsGeometryCacheGeometry(MeshGeometry))
+		{
+			MeshGeometryUids.Add(MeshGeometry.MeshUid);
+		}
+	}
+}
+
+void UInterchangePipelineMeshesUtilities::IterateAllGeometryCacheGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const
+{
+	for (const TPair<FString, FInterchangeMeshGeometry>& MeshGeometryUidAndMeshGeometry : MeshGeometriesPerMeshUid)
+	{
+		const FInterchangeMeshGeometry& MeshGeometry = MeshGeometryUidAndMeshGeometry.Value;
+		if (CurrentDataContext.IsGeometryCacheGeometry(MeshGeometry))
 		{
 			IterationLambda(MeshGeometry);
 		}

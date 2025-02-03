@@ -147,6 +147,64 @@ namespace UE::Interchange::Private::MeshHelper
 		int32 MaterialIndex = INDEX_NONE;
 	};
 
+	template<>
+	class FMeshMaterialViewer<TObjectPtr<UMaterialInterface>>
+	{
+	public:
+		FMeshMaterialViewer(TArray<TObjectPtr<UMaterialInterface>>& InMaterials, TArray<FName>& InMaterialSlotNames, int32 InMaterialIndex)
+			: Materials(InMaterials)
+			, MaterialSlotNames(InMaterialSlotNames)
+			, MaterialIndex(InMaterialIndex)
+		{ }
+
+		FName GetMaterialSlotName() const
+		{
+			if (Materials.IsValidIndex(MaterialIndex))
+			{
+				return MaterialSlotNames[MaterialIndex];
+			}
+			return NAME_None;
+		}
+
+		FName GetImportedMaterialSlotName() const
+		{
+			return GetMaterialSlotName();
+		}
+
+		void SetMaterialSlotName(const FName MaterialSlotName)
+		{
+			if (Materials.IsValidIndex(MaterialIndex))
+			{
+				MaterialSlotNames[MaterialIndex] = MaterialSlotName;
+			}
+		}
+
+		void SetImportedMaterialSlotName(const FName ImportedMaterialSlotName)
+		{
+		}
+
+		UMaterialInterface* GetMaterialInterface() const
+		{
+			if (Materials.IsValidIndex(MaterialIndex))
+			{
+				return Materials[MaterialIndex];
+			}
+			return nullptr;
+		}
+
+		void SetMaterialInterface(UMaterialInterface* MaterialInterface)
+		{
+			if (Materials.IsValidIndex(MaterialIndex))
+			{
+				Materials[MaterialIndex] = MaterialInterface;
+			}
+		}
+	private:
+		TArray<TObjectPtr<UMaterialInterface>>& Materials;
+		TArray<FName>& MaterialSlotNames;
+		int32 MaterialIndex = INDEX_NONE;
+	};
+
 	template<typename MaterialType>
 	class INTERCHANGEIMPORT_API FMeshMaterialArrayViewer
 	{
@@ -208,6 +266,71 @@ namespace UE::Interchange::Private::MeshHelper
 		TArray<MaterialType>& Materials;
 		TFunction<void(MaterialType& Material)>& EmplaceMaterialFunctor;
 		TArray<FMeshMaterialViewer<MaterialType>> MeshMaterialArrayViewer;
+	};
+
+	template<>
+	class FMeshMaterialArrayViewer<TObjectPtr<UMaterialInterface>>
+	{
+	public:
+		FMeshMaterialArrayViewer(TArray<TObjectPtr<UMaterialInterface>>& InMaterials, TArray<FName>& InMaterialSlotNames, TFunction<void(TObjectPtr<UMaterialInterface>& Material)>& InEmplaceMaterialFunctor)
+			: Materials(InMaterials)
+			, MaterialSlotNames(InMaterialSlotNames)
+			, EmplaceMaterialFunctor(InEmplaceMaterialFunctor)
+		{
+			RebuildViewer();
+		}
+
+		void RebuildViewer()
+		{
+			MeshMaterialArrayViewer.Reset(Materials.Num());
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
+			{
+				MeshMaterialArrayViewer.Emplace(Materials, MaterialSlotNames, MaterialIndex);
+			}
+		}
+
+		int32 Num() const
+		{
+			return MeshMaterialArrayViewer.Num();
+		}
+
+		FMeshMaterialViewer<TObjectPtr<UMaterialInterface>>& operator[](int32 MaterialIndex)
+		{
+			check(MeshMaterialArrayViewer.IsValidIndex(MaterialIndex));
+			return MeshMaterialArrayViewer[MaterialIndex];
+		}
+
+		FMeshMaterialViewer<TObjectPtr<UMaterialInterface>>* FindByPredicate(TFunction<bool(const FMeshMaterialViewer<TObjectPtr<UMaterialInterface>>& MaterialViewer)> Predicate)
+		{
+			return MeshMaterialArrayViewer.FindByPredicate(Predicate);
+		}
+
+		void Emplace(UMaterialInterface* NewMaterial, FName InMaterialSlotName, FName ImportedMaterialSlotName)
+		{
+			TObjectPtr<UMaterialInterface>& Material = Materials.AddDefaulted_GetRef();
+			Material = NewMaterial;
+
+			FName& MaterialSlotName = MaterialSlotNames.AddDefaulted_GetRef();
+			MaterialSlotName = InMaterialSlotName;
+
+			EmplaceMaterialFunctor(Material);
+
+			RebuildViewer();
+		}
+
+		void Reserve(int32 Count)
+		{
+			Materials.Reserve(Count);
+			MaterialSlotNames.Reserve(Count);
+
+			RebuildViewer();
+		}
+
+	private:
+		TArray<TObjectPtr<UMaterialInterface>>& Materials;
+		TArray<FName>& MaterialSlotNames;
+		TFunction<void(TObjectPtr<UMaterialInterface>& Material)>& EmplaceMaterialFunctor;
+		TArray<FMeshMaterialViewer<TObjectPtr<UMaterialInterface>>> MeshMaterialArrayViewer;
 	};
 
 	template<typename MaterialType>
@@ -365,6 +488,17 @@ namespace UE::Interchange::Private::MeshHelper
 			};
 		FMeshMaterialArrayViewer<FStaticMaterial> MeshMaterialArrayViewer(ExistMaterials, EmplaceMaterialFunctor);
 		InternalMeshFactorySetupAssetMaterialArray<FStaticMaterial>(MeshMaterialArrayViewer, ImportedSlotMaterialDependencies, NodeContainer, bIsReimport);
+	}
+
+	void GeometryCacheFactorySetupAssetMaterialArray(TArray<TObjectPtr<UMaterialInterface>>& ExistMaterials
+		, TArray<FName>& InMaterialSlotNames
+		, TMap<FString, FString> ImportedSlotMaterialDependencies
+		, const UInterchangeBaseNodeContainer* NodeContainer
+		, const bool bIsReimport)
+	{
+		TFunction<void(TObjectPtr<UMaterialInterface>&)> EmplaceMaterialFunctor = [](TObjectPtr<UMaterialInterface>& Material) {};
+		FMeshMaterialArrayViewer<TObjectPtr<UMaterialInterface>> MeshMaterialArrayViewer(ExistMaterials, InMaterialSlotNames, EmplaceMaterialFunctor);
+		InternalMeshFactorySetupAssetMaterialArray<TObjectPtr<UMaterialInterface>>(MeshMaterialArrayViewer, ImportedSlotMaterialDependencies, NodeContainer, bIsReimport);
 	}
 
 } //ns UE::Interchange::Private::MeshHelper

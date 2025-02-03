@@ -1046,10 +1046,8 @@ namespace UE::InterchangeUsdTranslator::Private
 					*Prim.GetPrimPath().GetString(),
 					*UsdUtils::StringifyMap(PrimvarToUVIndex),
 					Value.Primvar.IsEmpty()
-						? TEXT(
-							  " Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)"
-						  )
-						: TEXT("")
+					? TEXT(" Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)")
+					: TEXT("")
 				);
 			}
 
@@ -1668,7 +1666,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString MeshPrimPath = MeshPrim.GetPrimPath().GetString();
 
 		TFunction<void(const FString&, int32, const FString&)> AddMorphTargetNode =
-			[&MeshNode, &MeshPrimPath, &NodeContainer, &Info](const FString& MorphTargetName, int32 BlendShapeIndex, const FString& InbetweenName)
+		[&MeshNode, &MeshPrimPath, &NodeContainer, &Info](const FString& MorphTargetName, int32 BlendShapeIndex, const FString& InbetweenName)
 		{
 			// Note: We identify a blend shape by its Mesh prim path and the blend shape index, even though
 			// the blend shape itself is a full standalone prim. This is for two reasons:
@@ -1731,7 +1729,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		// Fill in the MeshNode itself
-		UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer);
+		const bool bIsAnimated = UsdUtils::IsAnimatedMesh(Prim);
+		UInterchangeMeshNode* MeshNode = bIsAnimated ? NewObject<UInterchangeGeometryCacheNode>(&NodeContainer) : NewObject<UInterchangeMeshNode>(&NodeContainer);
 		MeshNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		MeshNode->SetAssetName(NodeName);
 		const bool bIsSkinned = static_cast<bool>(Info.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
@@ -1746,7 +1745,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			// We are currently not supporting Skinned Primitive Shapes.
 			// In theory a Skinned Mesh needs Joint influences and weights information provided,
 			// However, there does not seem to be a ruleset against a Primitive Shape having SkelBindingAPI set.
-			// Which means, that on a theoretical level there could be such a scenario.
+			// Which means, that on a theoretical level there could be such a scenario. 
 			ensureMsgf(!bIsSkinned, TEXT("Unexpected scenario: Primitive Shape is skinned."));
 
 			// For Primitive Shapes we add PrimitiveShapePrefix for the PayLoadKey,
@@ -1755,7 +1754,36 @@ namespace UE::InterchangeUsdTranslator::Private
 			PayloadKey = PrimitiveShapePrefix + PayloadKey;
 		}
 
-		if (bIsSkinned && !bPrimitiveShape)
+		double TimeCode = UsdUtils::GetDefaultTimeCode();
+		if (UInterchangeGeometryCacheNode* GeometryCacheNode = Cast<UInterchangeGeometryCacheNode>(MeshNode))
+		{
+			GeometryCacheNode->SetPayLoadKey(PrimPath, EInterchangeMeshPayLoadType::ANIMATED);
+
+			UE::FUsdStage Stage = Prim.GetStage();
+			int32 StartFrame = FMath::FloorToInt(Stage.GetStartTimeCode());
+			int32 EndFrame = FMath::CeilToInt(Stage.GetEndTimeCode());
+			UsdUtils::GetAnimatedMeshTimeCodes(Stage, PrimPath, StartFrame, EndFrame);
+
+			double FramesPerSecond = Stage.GetTimeCodesPerSecond();
+			if (FramesPerSecond == 0)
+			{
+				UE_LOG(LogUsd, Warning, TEXT("Invalid USD GeometryCache FPS detected. Falling back to 1 FPS"));
+				FramesPerSecond = 1;
+			}
+
+			// The GeometryCache module expects the end frame to be one past the last animation frame
+			EndFrame += 1;
+
+			GeometryCacheNode->SetCustomStartFrame(StartFrame);
+			GeometryCacheNode->SetCustomEndFrame(EndFrame);
+			GeometryCacheNode->SetCustomFrameRate(FramesPerSecond);
+
+			const bool bConstantTopology = UsdUtils::GetMeshTopologyVariance(Prim) != UsdUtils::EMeshTopologyVariance::Heterogenous;
+			GeometryCacheNode->SetCustomHasConstantTopology(bConstantTopology);
+
+			TimeCode = StartFrame;
+		}
+		else if (bIsSkinned && !bPrimitiveShape)
 		{
 			MeshNode->SetSkinnedMesh(true);
 			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
@@ -1780,7 +1808,6 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		// Material assignments
 		{
-			const double TimeCode = UsdUtils::GetDefaultTimeCode();
 			const bool bProvideMaterialIndices = false;
 			UsdUtils::FUsdPrimMaterialAssignmentInfo Assignments = UsdUtils::GetPrimMaterialAssignments(
 				Prim,
@@ -2551,8 +2578,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		else if (Prim.IsA(TEXT("Gprim")) && !Prim.IsA(TEXT("PointBased")) && !Prim.IsA(TEXT("Volume")))
 		{
-			// PointBased prims are currently not supported apart from Meshes (which is taken care of in a previous branch).
-			// Volumes are also not currently supported.
+			//PointBased prims are currently not supported apart from Meshes (which is taken care of in a previous branch).
+			//Volumes are also not currently supported.
 
 			Prefix = &PrimitiveShapePrefix;
 			constexpr bool bPrimitiveShape_True = true;
@@ -2845,7 +2872,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			// to resolve all the bindings. The cached assignments come from AddMeshNode step, where
 			// we switch the active variant on the current stage and so get nice material bindings that
 			// resolve normally.
-			//
+		
 			// Note that we can't even use the info cache here, because it wouldn't have cached info
 			// about the inactive LOD variants
 			if (UsdUtils::FUsdPrimMaterialAssignmentInfo* CachedInfo = Impl.CachedMaterialAssignments.Find(PrimPath))
@@ -3588,6 +3615,18 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 				OptionsCopy,
 				MeshPayloadData.MeshDescription,
 				MeshPayloadData.MorphTargetName
+			);
+			break;
+		}
+		case EInterchangeMeshPayLoadType::ANIMATED:
+		{
+			OptionsCopy.TimeCode = PayloadKey.FrameNumber;
+
+			bSuccess = UE::InterchangeUsdTranslator::Private::GetStaticMeshPayloadData(
+				PayloadKey.UniqueId,
+				*ImplPtr,
+				OptionsCopy,
+				MeshPayloadData.MeshDescription
 			);
 			break;
 		}

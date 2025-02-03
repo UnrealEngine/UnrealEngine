@@ -35,7 +35,8 @@ enum class EInterchangeMeshPayLoadType : uint8
 	NONE = 0,
 	STATIC,
 	SKELETAL,
-	MORPHTARGET
+	MORPHTARGET,
+	ANIMATED
 };
 
 
@@ -52,6 +53,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Mesh")
 	EInterchangeMeshPayLoadType Type = EInterchangeMeshPayLoadType::NONE;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | GeometryCache")
+	int32 FrameNumber = 0;
+
 	FInterchangeMeshPayLoadKey() {}
 
 	FInterchangeMeshPayLoadKey(const FString& InUniqueId, const EInterchangeMeshPayLoadType& InType)
@@ -60,9 +64,16 @@ public:
 	{
 	}
 
+	FInterchangeMeshPayLoadKey(const FString& InUniqueId, int32 InFrameNumber)
+		: UniqueId(InUniqueId)
+		, Type(EInterchangeMeshPayLoadType::ANIMATED)
+		, FrameNumber(InFrameNumber)
+	{
+	}
+
 	bool operator==(const FInterchangeMeshPayLoadKey& Other) const
 	{
-		return UniqueId.Equals(Other.UniqueId) && Type == Other.Type;
+		return UniqueId.Equals(Other.UniqueId) && Type == Other.Type && FrameNumber == Other.FrameNumber;
 	}
 
 	//Return the translator key merge with the transform
@@ -76,7 +87,7 @@ public:
 
 	friend uint32 GetTypeHash(const FInterchangeMeshPayLoadKey& InterchangeMeshPayLoadKey)
 	{
-		return GetTypeHash(InterchangeMeshPayLoadKey.UniqueId + FString::FromInt(static_cast<int32>(InterchangeMeshPayLoadKey.Type)));
+		return GetTypeHash(InterchangeMeshPayLoadKey.UniqueId + FString::FromInt(static_cast<int32>(InterchangeMeshPayLoadKey.Type)) + FString::FromInt(InterchangeMeshPayLoadKey.FrameNumber));
 	}
 };
 
@@ -363,4 +374,51 @@ private:
 	UE::Interchange::TArrayAttributeHelper<FString> SceneInstancesUids;
 	
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
+};
+
+UCLASS(BlueprintType)
+class INTERCHANGENODES_API UInterchangeGeometryCacheNode : public UInterchangeMeshNode
+{
+	GENERATED_BODY()
+
+public:
+	UInterchangeGeometryCacheNode();
+
+	/** Query the start frame of the animated mesh. Return false if the attribute was not set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool GetCustomStartFrame(int32& AttributeValue) const;
+
+	/** Set the start frame of the animated mesh. Return false if the attribute could not be set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool SetCustomStartFrame(const int32& AttributeValue);
+
+	/** Query the end frame of the animated mesh. Return false if the attribute was not set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool GetCustomEndFrame(int32& AttributeValue) const;
+
+	/** Set the end frame of the animated mesh. Return false if the attribute could not be set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool SetCustomEndFrame(const int32& AttributeValue);
+
+	/** Query the frame rate of the animated mesh. Return false if the attribute was not set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool GetCustomFrameRate(double& AttributeValue) const;
+
+	/** Set the frame rate of the animated mesh. Return false if the attribute could not be set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool SetCustomFrameRate(const double& AttributeValue);
+
+	/** Query whether this animated mesh has constant topoplogy. Return false if the attribute was not set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool GetCustomHasConstantTopology(bool& AttributeValue) const;
+
+	/** Set the constant topology attribute of this animated mesh. Return false if the attribute could not be set.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
+	bool SetCustomHasConstantTopology(const bool& AttributeValue);
+
+private:
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(StartFrame);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(EndFrame);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(FrameRate);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(HasConstantTopology);
 };

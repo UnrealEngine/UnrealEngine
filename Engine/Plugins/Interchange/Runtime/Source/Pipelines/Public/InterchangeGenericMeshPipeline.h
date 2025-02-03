@@ -14,6 +14,7 @@
 #include "InterchangeGenericMeshPipeline.generated.h"
 
 class UInterchangeGenericAssetsPipeline;
+class UInterchangeGeometryCacheFactoryNode;
 class UInterchangeMeshNode;
 class UInterchangePipelineMeshesUtilities;
 class UInterchangeSceneNode;
@@ -241,6 +242,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
 	int32 BoneInfluenceLimit = 0;
 
+	//////	GEOMETRY_CACHES_CATEGORY Properties //////
+
+	/** If enabled, imports all geometry cache assets found in the sources. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches")
+	bool bImportGeometryCaches = true;
+
 	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 	virtual void PreDialogCleanup(const FName PipelineStackName) override;
@@ -380,6 +387,32 @@ private:
 		, bool& bContainSkeletalMesh
 		, bool& bContainStaticMeshAnimationNode
 		, bool& bIgnoreStaticMeshes) const;
+
+	/************************************************************************/
+	/* Geometry cache API BEGIN                                             */
+	
+	/**
+	 * This function will create any geometry cache we need to create according to the pipeline options
+	 */
+	void ExecutePreImportPipelineGeometryCache();
+
+	/** Geometry cache factory assets nodes */
+	TArray<UInterchangeGeometryCacheFactoryNode*> GeometryCacheFactoryNodes;
+
+	/**
+	 * This function can create a UInterchangeGeometryCacheFactoryNode
+	 * @param MeshUids - The MeshUids can represent a SceneNode pointing on a MeshNode or directly a MeshNode
+	 */
+	UInterchangeGeometryCacheFactoryNode* CreateGeometryCacheFactoryNode(const TArray<FString>& MeshUids);
+
+	/**
+	 * This function add all mesh nodes to the geometry cache.
+	 * @param MeshUids - The MeshUids can be a UInterchangeSceneNode or a UInterchangeMeshNode.
+	 */
+	void AddMeshesToGeometryCache(UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode, const TArray<FString>& NodeUids);
+
+	/* Geometry cache API END                                               */
+	/************************************************************************/
 
 public:
 

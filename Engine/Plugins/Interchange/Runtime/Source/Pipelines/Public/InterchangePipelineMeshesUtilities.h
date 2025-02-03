@@ -47,6 +47,7 @@ struct FInterchangeMeshInstance
 		bReferenceSkinnedMesh = false;
 		bReferenceMorphTarget = false;
 		bHasMorphTargets = false;
+		bIsAnimated = false;
 	}
 	/**
 	 * This ID represents either a LOD group scene node UID or a mesh scene node UID.
@@ -68,6 +69,9 @@ struct FInterchangeMeshInstance
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bHasMorphTargets;
+
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
+	bool bIsAnimated;
 
 	/**
 	 * Each scene node here represents a mesh scene node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
@@ -165,11 +169,19 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
 	bool bIgnoreStaticMeshes = false;
 
+	/**
+	 * If enabled, all geometry caches will be ignored. The mesh utility will not return any geometry caches.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
+	bool bIgnoreGeometryCaches = false;
+
 	bool IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
 	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
 	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer, bool& bOutIsStaticMeshNestedInSkeleton);
+	bool IsGeometryCacheInstance(const FInterchangeMeshInstance& MeshInstance);
 	bool IsStaticMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry);
 	bool IsSkeletalMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry);
+	bool IsGeometryCacheGeometry(const FInterchangeMeshGeometry& MeshGeometry);
 };
 
 /**/
@@ -218,6 +230,17 @@ public:
 	void IterateAllStaticMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
 
 	/**
+	* Get the unique IDs of all geometry cache instances.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
+	void GetAllGeometryCacheInstance(TArray<FString>& MeshInstanceUids) const;
+
+	/**
+	* Iterate over all geometry cache instances.
+	*/
+	void IterateAllGeometryCacheInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
+
+	/**
 	* Get the unique IDs of all mesh geometry.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
@@ -249,6 +272,17 @@ public:
 	* Iterate over all static mesh geometry.
 	*/
 	void IterateAllStaticMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
+
+	/**
+	* Get the unique IDs of all geometry cache geometry.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
+	void GetAllGeometryCacheGeometry(TArray<FString>& MeshGeometryUids) const;
+
+	/**
+	* Iterate over all geometry cache geometry.
+	*/
+	void IterateAllGeometryCacheGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all non-instanced mesh geometry.

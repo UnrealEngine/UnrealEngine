@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"CinematicCamera",
 					"ClothingSystemRuntimeCommon",
+					"GeometryCache",
 					"GLTFCore",
 					"IESFile",
 					"ImageCore",
