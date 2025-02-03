@@ -24,10 +24,7 @@
 #include "EngineAnalytics.h"
 #endif
 
-TAutoConsoleVariable<int32> CVarBlackmagicEnableGPUDirect(
-	TEXT("Blackmagic.EnableGPUDirect"), 0,
-	TEXT("Whether to enable GPU direct for faster video frame copies. (Experimental)"),
-	ECVF_RenderThreadSafe);
+static FAutoConsoleVariableDeprecated CVarBlackmagicEnableGPUDirect_Deprecated(TEXT("Blackmagic.EnableGPUDirect"), TEXT("MediaIO.EnableGPUDirect"), TEXT("5.6"));
 
 bool bBlackmagicWritInputRawDataCmdEnable = false;
 static FAutoConsoleCommand BlackmagicWriteInputRawDataCmd(
@@ -391,10 +388,12 @@ UBlackmagicMediaCapture::UBlackmagicMediaCapture()
 	, WakeUpEvent(nullptr)
 	, LastFrameDropCount_BlackmagicThread(0)
 {
-	bGPUTextureTransferAvailable = FGPUTextureTransferModule::Get().IsAvailable();
-	if (bGPUTextureTransferAvailable)
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+		if (FGPUTextureTransferModule::Get().IsInitialized())
+		{
+			TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+		}
 	}
 }
 
@@ -414,6 +413,13 @@ bool UBlackmagicMediaCapture::InitializeCapture()
 {
 	UBlackmagicMediaOutput* BlackmagicMediaOutput = CastChecked<UBlackmagicMediaOutput>(MediaOutput);
 	BlackmagicMediaOutputPixelFormat = BlackmagicMediaOutput->PixelFormat;
+
+	if (FGPUTextureTransferModule::Get().IsEnabled() && !FGPUTextureTransferModule::Get().IsInitialized())
+	{
+		// This will trigger an initialization of GPUDirect.
+		TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+	}
+
 	bool bInitialized = InitBlackmagic(BlackmagicMediaOutput);
 	if(bInitialized)
 	{
@@ -488,8 +494,7 @@ void UBlackmagicMediaCapture::StopCaptureImpl(bool bAllowPendingFrameToBeProcess
 
 bool UBlackmagicMediaCapture::ShouldCaptureRHIResource() const
 {
-	// Todo: also test if dvp was initialized correctly.
-	return bGPUTextureTransferAvailable && CVarBlackmagicEnableGPUDirect.GetValueOnAnyThread() == 1;
+	return TextureTransfer && FGPUTextureTransferModule::Get().IsEnabled();
 }
 
 void UBlackmagicMediaCapture::ApplyViewportTextureAlpha(TSharedPtr<FSceneViewport> InSceneViewport)
@@ -652,7 +657,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 		if (InBlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard != EMediaIOStandardType::Progressive)
 		{
 			UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("GPU DMA is not supported with interlaced, defaulting to regular path."));
-			bGPUTextureTransferAvailable = false;
+			TextureTransfer.Reset();
 		}
 	}
 

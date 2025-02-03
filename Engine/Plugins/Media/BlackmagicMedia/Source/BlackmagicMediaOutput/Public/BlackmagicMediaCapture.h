@@ -115,9 +115,6 @@ private:
 	/** Textures to release when the capture has stopped. Must be released after GPUTextureTransfer textures have been unregistered. */
 	TArray<FTextureRHIRef> TexturesToRelease;
 
-	/** Whether or not GPUTextureTransfer was initialized successfully. */
-	bool bGPUTextureTransferAvailable = false;
-
 	/** The last time OutputAudio was called. Used to adjust the number of audio samples to grab on each frame depending on the frame time. */
 	double OutputAudioTimestamp;
 

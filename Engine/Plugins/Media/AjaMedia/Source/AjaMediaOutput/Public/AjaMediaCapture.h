@@ -127,9 +127,6 @@ private:
 	/** Textures to release when the capture has stopped. Must be released after GPUTextureTransfer textures have been unregistered. */
 	TArray<FTextureRHIRef> TexturesToRelease;
 
-	/** Whether or not GPUTextureTransfer was initialized successfully. */
-	bool bGPUTextureTransferAvailable = false;
-
 	/** Handle for the delegate used to clean up AJA on editor shutdown. */
 	FDelegateHandle CanCloseEditorDelegateHandle;
 

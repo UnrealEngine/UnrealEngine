@@ -26,10 +26,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #endif
 
-static TAutoConsoleVariable<int32> CVarAjaEnableGPUDirect(
-	TEXT("Aja.EnableGPUDirect"), 0,
-	TEXT("Whether to enable GPU direct for faster video frame copies. (Experimental)"),
-	ECVF_RenderThreadSafe);
+static FAutoConsoleVariableDeprecated CVarAjaEnableGPUDirect_Deprecated(TEXT("Aja.EnableGPUDirect"), TEXT("MediaIO.EnableGPUDirect"), TEXT("5.6"));
 
 /* namespace AjaMediaCaptureDevice
 *****************************************************************************/
@@ -235,20 +232,25 @@ UAjaMediaCapture::UAjaMediaCapture()
 	, FrameRate(30, 1)
 	, WakeUpEvent(nullptr)
 {
-	bGPUTextureTransferAvailable = FGPUTextureTransferModule::Get().IsAvailable();
-	TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		if (FGPUTextureTransferModule::Get().IsInitialized())
+		{
+			TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+		}
 
 #if WITH_EDITOR
-	if (GEditor)
-	{
-		// In editor, an asset re-save dialog can prevent AJA from cleaning up in the regular PreExit callback,
-		// So we have to do our cleanup before the regular callback is called.
-		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		CanCloseEditorDelegateHandle = MainFrame.RegisterCanCloseEditor(IMainFrameModule::FMainFrameCanCloseEditor::CreateUObject(this, &UAjaMediaCapture::CleanupPreEditorExit));
-	}
+		if (GEditor)
+		{
+			// In editor, an asset re-save dialog can prevent AJA from cleaning up in the regular PreExit callback,
+			// So we have to do our cleanup before the regular callback is called.
+			IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+			CanCloseEditorDelegateHandle = MainFrame.RegisterCanCloseEditor(IMainFrameModule::FMainFrameCanCloseEditor::CreateUObject(this, &UAjaMediaCapture::CleanupPreEditorExit));
+		}
 #else
-	FCoreDelegates::OnEnginePreExit.AddUObject(this, &UAjaMediaCapture::OnEnginePreExit);
+		FCoreDelegates::OnEnginePreExit.AddUObject(this, &UAjaMediaCapture::OnEnginePreExit);
 #endif
+	}
 }
 
 UAjaMediaCapture::~UAjaMediaCapture()
@@ -278,6 +280,12 @@ bool UAjaMediaCapture::ValidateMediaOutput() const
 bool UAjaMediaCapture::InitializeCapture()
 {
 	UAjaMediaOutput* AjaMediaSource = CastChecked<UAjaMediaOutput>(MediaOutput);
+
+	if (FGPUTextureTransferModule::Get().IsEnabled() && !FGPUTextureTransferModule::Get().IsInitialized())
+	{
+		// This will trigger an initialization of GPUDirect.
+		TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+	}
 	
 	const bool bResult = InitAJA(AjaMediaSource);
 
@@ -375,7 +383,7 @@ void UAjaMediaCapture::StopCaptureImpl(bool bAllowPendingFrameToBeProcess)
 
 bool UAjaMediaCapture::ShouldCaptureRHIResource() const
 {
-	return bGPUTextureTransferAvailable && CVarAjaEnableGPUDirect.GetValueOnAnyThread() == 1;
+	return TextureTransfer && FGPUTextureTransferModule::Get().IsEnabled();
 }
 
 void UAjaMediaCapture::ApplyViewportTextureAlpha(TSharedPtr<FSceneViewport> InSceneViewport)
@@ -481,7 +489,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 		if (InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard != EMediaIOStandardType::Progressive)
 		{
 			UE_LOG(LogAjaMediaOutput, Warning, TEXT("GPU DMA is not supported with interlaced, defaulting to regular path."));
-			bGPUTextureTransferAvailable = false;
+			TextureTransfer.Reset();
 		}
 	}
 
