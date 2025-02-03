@@ -386,16 +386,19 @@ public:
 
 	// Touchpad Sensitivity
 	/** On Windows 10 22H2 and later where we can set the touchpad sensitivity system wide setting force it to most sensitive so that touch swipes are not ignored while keyboard keys are being depressed.
-	 * IF the setting is actually changed the system call that changes it can block for approximately 1 second.  Because that is a pretty long time, potentially delaying game startup
-	 * an argument exists on the Apply function which will allow the application of the setting to be done asynchronously.  The Remove function has no such option. Both functions will block for 
-	 * an outstanding Apply system call (With a timeout).  The end result here is that one can use the parameter to prevent the Apply function from potentially blocking for a long time, but the Remove function can then 
-	 * potentially block for two system calls.  It is expected and reccomended that the real world usage patterns make the double-block rare.
+	 * In Windows 11 24H2 a new api was added which can change this setting only for this app.
+	 * 
+	 * We reccomend that this feature be exposed as a user setting which is enabled by default and hidden/disabled if SupportsForceMaxTouchpadSensitivity() returns false and that the CVar be used to activate it rather than directly calling 
+	 * ApplyForceMaxTouchpadSensitivity/RemoveForceMaxTouchpadSensitivity due to the complexity of handling the focus/exit/crash cases with the 22H2 api.
+	 * 
+	 * See WindowsApplication.cpp namespace UE::WindowsApplication::TouchpadSensitivity for more information about this system.
 	 */
 	enum class EForceMaxTouchpadSensitivityAsyncBehavior : uint8
 	{
 		AllowAsynchronous, // This function may defer the system call that actually changes the setting in order to avoid blocking for a long time.
 		RequireBlocking // This function will not return until the system call returns.
 	};
+	APPLICATIONCORE_API bool SupportsForceMaxTouchpadSensitivity();
 	APPLICATIONCORE_API void ApplyForceMaxTouchpadSensitivity(EForceMaxTouchpadSensitivityAsyncBehavior AsyncBehavior);
 	APPLICATIONCORE_API void RemoveForceMaxTouchpadSensitivity();
 
