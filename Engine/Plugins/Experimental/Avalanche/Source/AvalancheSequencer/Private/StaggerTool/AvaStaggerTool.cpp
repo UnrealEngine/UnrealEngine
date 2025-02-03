@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaStaggerTool.h"
-#include "AvaSequencer.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Commands/AvaSequencerCommands.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IKeyArea.h"
-#include "ISequencer.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Misc/FrameTime.h"
 #include "MVVM/Selection/Selection.h"
@@ -15,6 +13,7 @@
 #include "MVVM/ViewModels/LayerBarModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "ScopedTransaction.h"
+#include "Tools/SequencerSelectionAlignmentUtils.h"
 #include "Widgets/SAvaStaggerTool.h"
 
 using namespace UE::Sequencer;
@@ -251,8 +250,7 @@ FFrameNumber FAvaStaggerTool::GetInterval(const FFrameNumber InRangeSize, const 
 	default:
 	case EAvaSequencerStaggerDistribution::Increment:
 		{
-			const FFrameNumber Interval = ConvertTime(Settings->ToolOptions.Interval);
-			return Settings->ToolOptions.bUseCurve && InElementSize.Value != 0 ? InElementSize : Interval;
+			return Settings->ToolOptions.bUseCurve && InElementSize.Value != 0 ? InElementSize : CachedInterval;
 		}
 
 	case EAvaSequencerStaggerDistribution::Range:
@@ -310,10 +308,12 @@ void FAvaStaggerTool::CacheOriginalElements()
 	{
 		OriginalKeyFrameElements = GatherSelectionKeyFrameElements();
 	}
+
+	CachedLayerBarCount = OriginalLayerBarElements.Num();
+	CachedKeyframeCount = OriginalKeyFrameElements.Num();
 }
 
-FFrameNumber FAvaStaggerTool::FindFirstStaggerPoint(const TArrayView<FStaggerLayerBarElement>& InStaggerElements
-	, const TRange<FFrameNumber>& InRange) const
+FFrameNumber FAvaStaggerTool::FindFirstLayerBarStaggerPoint() const
 {
 	FFrameNumber OutFrameNumber;
 
@@ -327,12 +327,12 @@ FFrameNumber FAvaStaggerTool::FindFirstStaggerPoint(const TArrayView<FStaggerLay
 		{
 		case EAvaSequencerStaggerRange::Playback:
 			OutFrameNumber = Owner.GetSequencer()->GetPlaybackRange().GetLowerBoundValue();
-			OutFrameNumber += ConvertTime(Settings->ToolOptions.Shift);
+			OutFrameNumber += CachedShiftFrames;
 			return MoveTemp(OutFrameNumber);
 
 		case EAvaSequencerStaggerRange::Selection:
 			OutFrameNumber = Owner.GetSequencer()->GetSelectionRange().GetLowerBoundValue();
-			OutFrameNumber += ConvertTime(Settings->ToolOptions.Shift);
+			OutFrameNumber += CachedShiftFrames;
 			return MoveTemp(OutFrameNumber);
 
 		case EAvaSequencerStaggerRange::Custom:
@@ -341,76 +341,23 @@ FFrameNumber FAvaStaggerTool::FindFirstStaggerPoint(const TArrayView<FStaggerLay
 		break;
 
 	case EAvaSequencerStaggerDistribution::Random:
-		const int32 OriginalElementCount = OriginalLayerBarElements.Num();
-		const TRange<FFrameNumber> Range = GetOperationRange(Settings->ToolOptions.Range);
-		const FFrameNumber RangeSize = Range.Size<FFrameNumber>();
 		const FFrameNumber ElementSize = OriginalLayerBarElements[0].LayerBarModel->ComputeRange().Size<FFrameNumber>();
-		return Range.GetLowerBoundValue() + GetInterval(RangeSize, OriginalElementCount, ElementSize);
+		const FFrameNumber Interval = GetInterval(CachedRangeSize, CachedLayerBarCount, ElementSize);
+		return CachedRange.GetLowerBoundValue() + Interval + CachedShiftFrames;
 	}
 
-	switch (Settings->ToolOptions.StartPosition)
-	{
-	case EAvaSequencerStaggerStartPosition::FirstSelected:
-		if (!InStaggerElements.IsEmpty())
-		{
-			OutFrameNumber = InStaggerElements[0].OriginalFrame;
-		}
-		break;
-
-	case EAvaSequencerStaggerStartPosition::FirstInTimeline:
-		FindFirstFrameInTimeline(InStaggerElements, OutFrameNumber);
-		break;
-
-	case EAvaSequencerStaggerStartPosition::Playhead:
-		OutFrameNumber = Owner.GetSequencer()->GetGlobalTime().Time.FrameNumber;
-		break;
-
-	case EAvaSequencerStaggerStartPosition::PlaybackRange:
-		OutFrameNumber = Owner.GetSequencer()->GetPlaybackRange().GetLowerBoundValue();
-		break;
-
-	case EAvaSequencerStaggerStartPosition::SelectionRange:
-		OutFrameNumber = Owner.GetSequencer()->GetSelectionRange().GetLowerBoundValue();
-		break;
-	}
-
-	OutFrameNumber += ConvertTime(Settings->ToolOptions.Shift);
-
-	return MoveTemp(OutFrameNumber);
+	return GetStartPosition(OriginalLayerBarElements);
 }
 
-FFrameNumber FAvaStaggerTool::FindFirstStaggerPoint(const TArrayView<FStaggerKeyFrameElement>& InStaggerElements
-	, const TRange<FFrameNumber>& InRange) const
+FFrameNumber FAvaStaggerTool::FindFirstKeyframeStaggerPoint() const
 {
-	FFrameNumber OutFrameNumber;
-
-	switch (Settings->ToolOptions.StartPosition)
+	if (Settings->ToolOptions.Distribution == EAvaSequencerStaggerDistribution::Random)
 	{
-	case EAvaSequencerStaggerStartPosition::FirstSelected:
-		if (!InStaggerElements.IsEmpty())
-		{
-			OutFrameNumber = InStaggerElements[0].OriginalFrame;
-		}
-		break;
-
-	case EAvaSequencerStaggerStartPosition::FirstInTimeline:
-		FindFirstFrameInTimeline(InStaggerElements, OutFrameNumber);
-		break;
-
-	case EAvaSequencerStaggerStartPosition::Playhead:
-		OutFrameNumber = Owner.GetSequencer()->GetGlobalTime().Time.FrameNumber;
-		break;
-
-	case EAvaSequencerStaggerStartPosition::PlaybackRange:
-		OutFrameNumber = Owner.GetSequencer()->GetPlaybackRange().GetLowerBoundValue();
-		break;
-
-	case EAvaSequencerStaggerStartPosition::SelectionRange:
-		OutFrameNumber = Owner.GetSequencer()->GetSelectionRange().GetLowerBoundValue();
-		break;
+		const FFrameNumber Interval = GetInterval(CachedRangeSize, CachedKeyframeCount);
+		return CachedRange.GetLowerBoundValue() + Interval + CachedShiftFrames;
 	}
 
-	return OutFrameNumber;
+	return GetStartPosition(OriginalLayerBarElements);
 }
 
 TArray<TViewModelPtr<FLayerBarModel>> FAvaStaggerTool::GatherAllSelectedLayerBars() const
@@ -442,19 +389,13 @@ TArray<TViewModelPtr<FLayerBarModel>> FAvaStaggerTool::GatherAllSelectedLayerBar
 			{
 				if (const TViewModelPtr<FLayerBarModel> LayerBarModel = TrackAreaModel.ImplicitCast())
 				{
-					if (!LayerBarModels.Contains(LayerBarModel))
-					{
-						LayerBarModels.Add(LayerBarModel);
-					}
+					LayerBarModels.AddUnique(LayerBarModel);
 				}
 			}
 
 			for (const TViewModelPtr<FLayerBarModel>& LayerBarModel : Track->GetTrackAreaModelListAs<FLayerBarModel>())
 			{
-				if (!LayerBarModels.Contains(LayerBarModel))
-				{
-					LayerBarModels.Add(LayerBarModel);
-				}
+				LayerBarModels.AddUnique(LayerBarModel);
 			}
 		}
 	}
@@ -466,7 +407,7 @@ TArray<TViewModelPtr<FLayerBarModel>> FAvaStaggerTool::GatherAllSelectedLayerBar
 		{
 			if (const TViewModelPtr<FLayerBarModel> LayerBarModel = ViewModel.ImplicitCast())
 			{
-				LayerBarModels.Add(LayerBarModel);
+				LayerBarModels.AddUnique(LayerBarModel);
 			}
 		}
 	}
@@ -510,13 +451,13 @@ TArray<FAvaStaggerTool::FStaggerLayerBarElement> FAvaStaggerTool::GatherSelectio
 
 TArray<FAvaStaggerTool::FStaggerKeyFrameElement> FAvaStaggerTool::GatherSelectionKeyFrameElements() const
 {
-	TArray<FStaggerKeyFrameElement> OutElements;
-
 	const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection();
 	if (!SequencerSelection.IsValid())
 	{
-		return OutElements;
+		return {};
 	}
+
+	TArray<FStaggerKeyFrameElement> OutElements;
 
 	// Gather all the selected keyframe handles
 	OutElements.Reserve(SequencerSelection->KeySelection.Num());
@@ -527,10 +468,14 @@ TArray<FAvaStaggerTool::FStaggerKeyFrameElement> FAvaStaggerTool::GatherSelectio
 		{
 			if (const TViewModelPtr<FChannelModel> KeyModel = SequencerSelection->KeySelection.GetModelForKey(KeyHandle))
 			{
-				FFrameNumber KeyFrameNumber;
-				KeyModel->GetChannel()->GetKeyTime(KeyHandle, KeyFrameNumber);
+				const UMovieSceneSection* const KeySection = KeyModel->GetSection();
+				if (IsValid(KeySection) && !KeySection->IsReadOnly())
+				{
+					FFrameNumber KeyFrameNumber;
+					KeyModel->GetChannel()->GetKeyTime(KeyHandle, KeyFrameNumber);
 
-				OutElements.Add(FStaggerKeyFrameElement(KeyModel, KeyHandle, KeyFrameNumber));
+					OutElements.Add(FStaggerKeyFrameElement(KeyModel, KeyHandle, KeyFrameNumber));
+				}
 			}
 		}
 	}
@@ -592,10 +537,7 @@ FFrameNumber FAvaStaggerTool::FindNextStaggerLocation(const FStaggerLayerBarElem
 {
 	const FRichCurve* const RichCurve = Settings->ToolOptions.Curve.GetRichCurve();
 	const FFrameNumber ElementSize = InElement.LayerBarModel->ComputeRange().Size<FFrameNumber>();
-	const int32 OriginalElementCount = OriginalLayerBarElements.Num();
-	const TRange<FFrameNumber> Range = GetOperationRange(Settings->ToolOptions.Range);
-	const FFrameNumber RangeSize = Range.Size<FFrameNumber>();
-	const FFrameNumber Interval = GetInterval(RangeSize, OriginalElementCount, ElementSize);
+	const FFrameNumber Interval = GetInterval(CachedRangeSize, CachedLayerBarCount, ElementSize);
 
 	if (Settings->ToolOptions.bUseCurve)
 	{
@@ -614,16 +556,23 @@ FFrameNumber FAvaStaggerTool::FindNextStaggerLocation(const FStaggerLayerBarElem
 			return InFirstFrame + LocalCurveOffset + Interval;
 		}
 
-		const float CurveStepTime = 1.f / OriginalElementCount;
+		const float CurveStepTime = 1.f / CachedLayerBarCount;
 		const float CurveTime = CurveStepTime * InElementIndex;
 
-		const FFrameNumber LocalCurveOffset = CalculateLocalCurveOffset(CurveTime, Range);
+		const FFrameNumber LocalCurveOffset = CalculateLocalCurveOffset(CurveTime, CachedRange);
 		return InFirstFrame + LocalCurveOffset + Interval;
 	}
 
 	if (Settings->ToolOptions.Distribution == EAvaSequencerStaggerDistribution::Random)
 	{
-		return Range.GetLowerBoundValue() + Interval;
+		if (OriginalLayerBarElements.IsValidIndex(InElementIndex + 1))
+		{
+			const FStaggerLayerBarElement& NextElement = OriginalLayerBarElements[InElementIndex + 1];
+			const FFrameNumber NextElementSize = NextElement.LayerBarModel->ComputeRange().Size<FFrameNumber>();
+			const FFrameNumber RandomInterval = GetInterval(CachedRangeSize, CachedLayerBarCount, NextElementSize);
+			return CachedRange.GetLowerBoundValue() + RandomInterval + CachedShiftFrames;
+		}
+		return CachedRange.GetLowerBoundValue() + CachedShiftFrames;
 	}
 
 	const FFrameNumber OperationOffset = GetLayerBarOperationOffset(InElement.LayerBarModel);
@@ -636,10 +585,7 @@ FFrameNumber FAvaStaggerTool::FindNextStaggerLocation(const FStaggerKeyFrameElem
 	, const FFrameNumber InCurrentFrame) const
 {
 	const FRichCurve* const RichCurve = Settings->ToolOptions.Curve.GetRichCurve();
-	const int32 OriginalElementCount = OriginalLayerBarElements.Num();
-	const TRange<FFrameNumber> Range = GetOperationRange(Settings->ToolOptions.Range);
-	const FFrameNumber RangeSize = Range.Size<FFrameNumber>();
-	const FFrameNumber Interval = GetInterval(RangeSize, OriginalElementCount, FFrameNumber());
+	const FFrameNumber Interval = GetInterval(CachedRangeSize, CachedKeyframeCount);
 
 	if (Settings->ToolOptions.bUseCurve)
 	{
@@ -648,15 +594,15 @@ FFrameNumber FAvaStaggerTool::FindNextStaggerLocation(const FStaggerKeyFrameElem
 			return InFirstFrame;
 		}
 
-		const float CurveStepTime = 1.f / OriginalElementCount;
-		const FFrameNumber NextStaggerFrameNumber = CalculateLocalCurveOffset(CurveStepTime * InElementIndex, Range);
+		const float CurveStepTime = 1.f / CachedKeyframeCount;
+		const FFrameNumber NextStaggerFrameNumber = CalculateLocalCurveOffset(CurveStepTime * InElementIndex, CachedRange);
 
 		return InFirstFrame + NextStaggerFrameNumber + Interval;
 	}
 
 	if (Settings->ToolOptions.Distribution == EAvaSequencerStaggerDistribution::Random)
 	{
-		return Range.GetLowerBoundValue() + Interval;
+		return CachedRange.GetLowerBoundValue() + CachedShiftFrames;
 	}
 
 	return InCurrentFrame + Interval;
@@ -664,6 +610,11 @@ FFrameNumber FAvaStaggerTool::FindNextStaggerLocation(const FStaggerKeyFrameElem
 
 void FAvaStaggerTool::Stagger()
 {
+	CachedRange = GetOperationRange(Settings->ToolOptions.Range);
+	CachedRangeSize = CachedRange.Size<FFrameNumber>();
+	CachedInterval = ConvertTime(Settings->ToolOptions.Interval);
+	CachedShiftFrames = ConvertTime(Settings->ToolOptions.Shift);
+
 	if (Settings->ToolOptions.Distribution == EAvaSequencerStaggerDistribution::Random)
 	{
 		RandomStream = FRandomStream(Settings->ToolOptions.RandomSeed);
@@ -678,7 +629,7 @@ void FAvaStaggerTool::Stagger()
 			Element.LastOffset = 0;
 		}
 
-		StaggerLayers(OriginalLayerBarElements);
+		StaggerLayers();
 	}
 	else if (IsKeyFrameSelection())
 	{
@@ -688,7 +639,7 @@ void FAvaStaggerTool::Stagger()
 			SetKeyFrameElementTime(Element, Element.OriginalFrame);
 		}
 
-		StaggerKeyFrames(OriginalKeyFrameElements);
+		StaggerKeyFrames();
 	}
 }
 
@@ -697,24 +648,22 @@ bool FAvaStaggerTool::IsAutoAppying() const
 	return Settings->bAutoApply;
 }
 
-void FAvaStaggerTool::StaggerLayers(const TArrayView<FStaggerLayerBarElement>& InOriginalElements)
+void FAvaStaggerTool::StaggerLayers()
 {
-	const int32 OriginalElementCount = InOriginalElements.Num();
-	if (OriginalElementCount <= 1)
+	if (CachedLayerBarCount <= 1)
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("StaggerLayers", "Stagger Layers"));
 
-	const TRange<FFrameNumber> Range = GetOperationRange(Settings->ToolOptions.Range);
-	const FFrameNumber FirstStaggerPoint = FindFirstStaggerPoint(InOriginalElements, Range);
+	const FFrameNumber FirstStaggerPoint = FindFirstLayerBarStaggerPoint();
 
 	FFrameNumber NextStaggerPoint = FirstStaggerPoint;
 	int32 CurrentElementNum = 0;
 	int32 CurrentGroupNum = 0;
 
-	for (FStaggerLayerBarElement& Element : InOriginalElements)
+	for (FStaggerLayerBarElement& Element : OriginalLayerBarElements)
 	{
 		Element.LastOffset = NextStaggerPoint - Element.OriginalFrame;
 		Element.LayerBarModel->Offset(Element.LastOffset);
@@ -733,10 +682,9 @@ void FAvaStaggerTool::StaggerLayers(const TArrayView<FStaggerLayerBarElement>& I
 	}
 }
 
-void FAvaStaggerTool::StaggerKeyFrames(const TArrayView<FStaggerKeyFrameElement>& InOriginalElements)
+void FAvaStaggerTool::StaggerKeyFrames()
 {
-	const int32 OriginalElementCount = InOriginalElements.Num();
-	if (OriginalElementCount <= 1)
+	if (CachedKeyframeCount <= 1)
 	{
 		return;
 	}
@@ -744,14 +692,13 @@ void FAvaStaggerTool::StaggerKeyFrames(const TArrayView<FStaggerKeyFrameElement>
 	// Stagger all elements
 	FScopedTransaction Transaction(LOCTEXT("StaggerKeyFrames", "Stagger Key Frames"));
 
-	const TRange<FFrameNumber> Range = GetOperationRange(Settings->ToolOptions.Range);
-	const FFrameNumber FirstStaggerPoint = FindFirstStaggerPoint(InOriginalElements, Range);
+	const FFrameNumber FirstStaggerPoint = FindFirstKeyframeStaggerPoint();
 
 	FFrameNumber NextStaggerPoint = FirstStaggerPoint;
 	int32 CurrentElementNum = 0;
 	int32 CurrentGroupNum = 0;
 
-	for (FStaggerKeyFrameElement& Element : InOriginalElements)
+	for (FStaggerKeyFrameElement& Element : OriginalKeyFrameElements)
 	{
 		SetKeyFrameElementTime(Element, NextStaggerPoint);
 
@@ -768,42 +715,14 @@ void FAvaStaggerTool::StaggerKeyFrames(const TArrayView<FStaggerKeyFrameElement>
 	}
 }
 
+bool FAvaStaggerTool::CanAlignToPlayhead() const
+{
+	return FSequencerSelectionAlignmentUtils::CanAlignSelection(*Owner.GetSequencer());
+}
+
 void FAvaStaggerTool::AlignToPlayhead()
 {
-	const TSharedRef<ISequencer> Sequencer = Owner.GetSequencer();
-	const FFrameNumber PlayheadFrameNumber = Sequencer->GetGlobalTime().Time.FrameNumber;
-
-	if (IsLayerBarSelection())
-	{
-		const TArray<TViewModelPtr<FLayerBarModel>> LayerBarModels = GatherAllSelectedLayerBars();
-
-		for (const TViewModelPtr<FLayerBarModel>& LayerBarModel : LayerBarModels)
-		{
-			const TRange<FFrameNumber> Range = LayerBarModel->ComputeRange();
-			const FFrameNumber Offset = PlayheadFrameNumber - Range.GetLowerBoundValue();
-			LayerBarModel->Offset(Offset);
-		}
-	}
-	else if (IsKeyFrameSelection())
-	{
-		const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection();
-		if (!SequencerSelection.IsValid())
-		{
-			return;
-		}
-
-		for (const FKeyHandle KeyHandle : SequencerSelection->KeySelection)
-		{
-			if (KeyHandle != FKeyHandle::Invalid())
-			{
-				if (const TViewModelPtr<FChannelModel> KeyModel = SequencerSelection->KeySelection.GetModelForKey(KeyHandle))
-				{
-					const FStaggerKeyFrameElement Element(KeyModel, KeyHandle);
-					SetKeyFrameElementTime(Element, PlayheadFrameNumber);
-				}
-			}
-		}
-	}
+	FSequencerSelectionAlignmentUtils::AlignSelectionToPlayhead(*Owner.GetSequencer());
 }
 
 void FAvaStaggerTool::SetKeyFrameElementTime(const FStaggerKeyFrameElement& InElement, const FFrameNumber InKeyTime)
@@ -814,7 +733,7 @@ void FAvaStaggerTool::SetKeyFrameElementTime(const FStaggerKeyFrameElement& InEl
 	}
 
 	UMovieSceneSection* const Section = InElement.KeyChannelModel->GetSection();
-	if (!IsValid(Section))
+	if (!IsValid(Section) || !Section->IsReadOnly())
 	{
 		return;
 	}

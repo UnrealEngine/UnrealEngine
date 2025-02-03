@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "AvaSequencer.h"
 #include "AvaStaggerToolSettings.h"
 #include "Commands/AvaSequencerAction.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
+#include "ISequencer.h"
 #include "MVVM/ViewModelPtr.h"
 #include "Math/Range.h"
 #include "Misc/FrameNumber.h"
@@ -42,6 +44,7 @@ public:
 
 	void OnSequencerSelectionChanged();
 
+	bool CanAlignToPlayhead() const;
 	void AlignToPlayhead();
 
 	void CloseToolWindow();
@@ -82,17 +85,55 @@ private:
 	void OnApply();
 
 	FFrameNumber ConvertTime(FFrameTime InSourceTime) const;
+
+	template<typename InElementType>
+	FFrameNumber GetStartPosition(const TArray<InElementType>& InElements) const
+	{
+		FFrameNumber OutFrameNumber;
+
+		switch (Settings->ToolOptions.StartPosition)
+		{
+		case EAvaSequencerStaggerStartPosition::FirstSelected:
+			if (!InElements.IsEmpty())
+			{
+				OutFrameNumber = InElements[0].OriginalFrame;
+			}
+			break;
+
+		case EAvaSequencerStaggerStartPosition::FirstInTimeline:
+			FindFirstFrameInTimeline(InElements, OutFrameNumber);
+			break;
+
+		case EAvaSequencerStaggerStartPosition::Playhead:
+			OutFrameNumber = Owner.GetSequencer()->GetGlobalTime().Time.FrameNumber;
+			break;
+
+		case EAvaSequencerStaggerStartPosition::PlaybackRange:
+			OutFrameNumber = Owner.GetSequencer()->GetPlaybackRange().GetLowerBoundValue();
+			break;
+
+		case EAvaSequencerStaggerStartPosition::SelectionRange:
+			OutFrameNumber = Owner.GetSequencer()->GetSelectionRange().GetLowerBoundValue();
+			break;
+		}
+
+		OutFrameNumber += ConvertTime(Settings->ToolOptions.Shift);
+
+		return OutFrameNumber;
+	}
+
 	TRange<FFrameNumber> GetOperationRange(const EAvaSequencerStaggerRange InRange) const;
-	FFrameNumber GetInterval(const FFrameNumber InRangeSize, const int32 InElementCount, const FFrameNumber InElementSize) const;
+
+	FFrameNumber GetInterval(const FFrameNumber InRangeSize, const int32 InElementCount, const FFrameNumber InElementSize = 0) const;
+
 	FFrameNumber GetLayerBarOperationOffset(const UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel>& InLayerBarModel) const;
+
 	static FFrameNumber CalculateLayerBarFrameSpan(const TArray<FStaggerLayerBarElement>& InStaggerElements, const int32 InStopIndex = INDEX_NONE);
 
 	void CacheOriginalElements();
 
-	FFrameNumber FindFirstStaggerPoint(const TArrayView<FStaggerLayerBarElement>& InStaggerElements
-		, const TRange<FFrameNumber>& InRange) const;
-	FFrameNumber FindFirstStaggerPoint(const TArrayView<FStaggerKeyFrameElement>& InStaggerElements
-		, const TRange<FFrameNumber>& InRange) const;
+	FFrameNumber FindFirstLayerBarStaggerPoint() const;
+	FFrameNumber FindFirstKeyframeStaggerPoint() const;
 
 	TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel>> GatherAllSelectedLayerBars() const;
 
@@ -110,13 +151,13 @@ private:
 		, const FFrameNumber InFirstFrame
 		, const FFrameNumber InCurrentFrame) const;
 
-	void StaggerLayers(const TArrayView<FStaggerLayerBarElement>& InOriginalElements);
-    void StaggerKeyFrames(const TArrayView<FStaggerKeyFrameElement>& InOriginalElements);
+	void StaggerLayers();
+    void StaggerKeyFrames();
 
 	static void SetKeyFrameElementTime(const FStaggerKeyFrameElement& InElement, const FFrameNumber InKeyTime);
 
 	template<typename InElementType>
-	static void FindFirstFrameInTimeline(const TArrayView<InElementType>& InElements, FFrameNumber& OutFrame)
+	static void FindFirstFrameInTimeline(const TArray<InElementType>& InElements, FFrameNumber& OutFrame)
 	{
 		bool bFound = false;
 		for (const InElementType& Element : InElements)
@@ -138,6 +179,14 @@ private:
 	// Cached values at the start of auto-updating
 	TArray<FStaggerLayerBarElement> OriginalLayerBarElements;
 	TArray<FStaggerKeyFrameElement> OriginalKeyFrameElements;
+
+	int32 CachedLayerBarCount = 0;
+	int32 CachedKeyframeCount = 0;
+
+	TRange<FFrameNumber> CachedRange;
+	FFrameNumber CachedRangeSize = 0;
+	FFrameNumber CachedInterval = 0;
+	FFrameNumber CachedShiftFrames = 0;
 
 	FRandomStream RandomStream;
 };

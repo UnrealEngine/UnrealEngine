@@ -86,7 +86,7 @@ struct FAvaSequencerStaggerOptions
 	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (Tooltip = "Time range to perform the operation on"))
 	EAvaSequencerStaggerRange Range = EAvaSequencerStaggerRange::Default;
 
-	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (UIMin = "-500", UIMax = "500", Tooltip = "Custom time range to perform the operation with"))
+	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (UIMin = "-60", UIMax = "60", Tooltip = "Custom time range to perform the operation with"))
 	int32 CustomRange = 30;
 
 	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (Tooltip = "Position to start the first layer or keyframe"))
@@ -95,10 +95,10 @@ struct FAvaSequencerStaggerOptions
 	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (Tooltip = "Point on the current layer bar at which the next layer is positioned"))
 	float OperationPoint = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (UIMin = "-500", UIMax = "500", Tooltip = "Stepping interval between layers or keyframes"))
+	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (UIMin = "-60", UIMax = "60", Tooltip = "Stepping interval between layers or keyframes"))
 	int32 Interval = 0;
 
-	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (UIMin = "-500", UIMax = "500", Tooltip = "Offset of operation"))
+	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (UIMin = "-60", UIMax = "60", Tooltip = "Offset of operation"))
 	int32 Shift = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Stagger Tool Options", meta = (ClampMin = "1", ClampMax = "255", UIMin = "1", UIMax = "10", Tooltip = "Number of layers or keyframes to group together before moving to the next stagger point"))

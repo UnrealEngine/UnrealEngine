@@ -132,18 +132,22 @@ EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetCurveOffsetPropertyV
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetRandomSeedPropertyVisibility() const
 {
 	const EAvaSequencerStaggerDistribution DistributionValue = GetDistributionPropertyValue();
-	return DistributionValue == EAvaSequencerStaggerDistribution::Random ? EVisibility::Visible : EVisibility::Collapsed;
+	return (DistributionValue == EAvaSequencerStaggerDistribution::Random)
+		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetIntervalPropertyVisibility() const
 {
-	return EVisibility::Visible;
+	const EAvaSequencerStaggerDistribution DistributionValue = GetDistributionPropertyValue();
+	return (DistributionValue != EAvaSequencerStaggerDistribution::Range && DistributionValue != EAvaSequencerStaggerDistribution::Random)
+		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetShiftPropertyVisibility() const
 {
 	const EAvaSequencerStaggerDistribution DistributionValue = GetDistributionPropertyValue();
-	return (DistributionValue != EAvaSequencerStaggerDistribution::Range) ? EVisibility::Visible : EVisibility::Collapsed;
+	return (DistributionValue != EAvaSequencerStaggerDistribution::Range)
+		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetRangePropertyVisibility() const
@@ -185,7 +189,7 @@ EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetOperationPointProper
 }
 
 template<typename InValueType>
-TSharedRef<SWidget> CreateSpinBox(const TWeakPtr<FAvaStaggerTool>& InWeakTool, IDetailPropertyRow& PropertyRow, const TSharedRef<IPropertyHandle> InProperty)
+TSharedRef<SWidget> CreateSpinBox(const TWeakPtr<FAvaStaggerTool>& InWeakTool, const TSharedRef<IPropertyHandle> InProperty)
 {
 	const TWeakPtr<IPropertyHandle> WeakProperty = InProperty;
 
@@ -212,6 +216,8 @@ TSharedRef<SWidget> CreateSpinBox(const TWeakPtr<FAvaStaggerTool>& InWeakTool, I
 		.MaxValue(ClampMaxValue)
 		.MinSliderValue(UIMinValue)
 		.MaxSliderValue(UIMaxValue)
+		.ShiftMultiplier(2.0f) // Default is 10.0f
+		.CtrlMultiplier(0.05f) // Default is 0.1f
 		.Value_Lambda([WeakProperty]()
 			{
 				InValueType OutValue = 0;
@@ -239,17 +245,6 @@ TSharedRef<SWidget> CreateSpinBox(const TWeakPtr<FAvaStaggerTool>& InWeakTool, I
 
 void FAvaStaggerToolSettingsDetailsCustomization::AddCustomIntSpinBoxRow(IDetailPropertyRow& PropertyRow, const TSharedRef<IPropertyHandle> InProperty)
 {
-	const TWeakPtr<IPropertyHandle> WeakProperty = InProperty;
-
-	auto GetMetaDataValue = [&InProperty](const FName InKey)
-	{
-		return InProperty->HasMetaData(InKey) ? InProperty->GetIntMetaData(InKey) : TOptional<int32>();	
-	};
-	const TOptional<int32> ClampMinValue = GetMetaDataValue(TEXT("ClampMin"));
-	const TOptional<int32> ClampMaxValue = GetMetaDataValue(TEXT("ClampMax"));
-	const TOptional<int32> UIMinValue = GetMetaDataValue(TEXT("UIMin"));
-	const TOptional<int32> UIMaxValue = GetMetaDataValue(TEXT("UIMax"));
-
 	PropertyRow.CustomWidget()
 		.NameContent()
 		[
@@ -257,23 +252,12 @@ void FAvaStaggerToolSettingsDetailsCustomization::AddCustomIntSpinBoxRow(IDetail
 		]
 		.ValueContent()
 		[
-			CreateSpinBox<int32>(WeakTool, PropertyRow, InProperty)
+			CreateSpinBox<int32>(WeakTool, InProperty)
 		];
 }
 
 void FAvaStaggerToolSettingsDetailsCustomization::AddCustomFloatSpinBoxRow(IDetailPropertyRow& PropertyRow, const TSharedRef<IPropertyHandle> InProperty)
 {
-	const TWeakPtr<IPropertyHandle> WeakProperty = InProperty;
-
-	auto GetMetaDataValue = [&InProperty](const FName InKey)
-	{
-		return InProperty->HasMetaData(InKey) ? InProperty->GetFloatMetaData(InKey) : TOptional<float>();	
-	};
-	const TOptional<float> ClampMinValue = GetMetaDataValue(TEXT("ClampMin"));
-	const TOptional<float> ClampMaxValue = GetMetaDataValue(TEXT("ClampMax"));
-	const TOptional<float> UIMinValue = GetMetaDataValue(TEXT("UIMin"));
-	const TOptional<float> UIMaxValue = GetMetaDataValue(TEXT("UIMax"));
-
 	PropertyRow.CustomWidget()
 		.NameContent()
 		[
@@ -281,7 +265,7 @@ void FAvaStaggerToolSettingsDetailsCustomization::AddCustomFloatSpinBoxRow(IDeta
 		]
 		.ValueContent()
 		[
-			CreateSpinBox<float>(WeakTool, PropertyRow, InProperty)
+			CreateSpinBox<float>(WeakTool, InProperty)
 		];
 }
 
@@ -313,7 +297,7 @@ void FAvaStaggerToolSettingsDetailsCustomization::AddRandomSeedRow(IDetailProper
 			.VAlign(VAlign_Center)
 			.Padding(FMargin(0.f, 0.f, 5.f, 0.f))
 			[
-				CreateSpinBox<int32>(WeakTool, PropertyRow, InProperty)
+				CreateSpinBox<int32>(WeakTool, InProperty)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()

@@ -30,7 +30,6 @@ public:
 protected:
 	TSharedRef<SWidget> ConstructDetails();
 	TSharedRef<SWidget> ConstructApplyRow();
-	TSharedRef<SWidget> ConstructAlignTools();
 
 	FText GetSelectionText() const;
 	FText GetSelectionToolTipText() const;
@@ -40,6 +39,7 @@ protected:
 	FReply OnResetToDefaultsClick();
 	void OnToggleAutoUpdateClick(const ECheckBoxState InNewState);
 
+	bool OnCanAlignToPlayhead() const;
 	FReply OnAlignToPlayhead();
 
 	//~ Begin FNotifyHook

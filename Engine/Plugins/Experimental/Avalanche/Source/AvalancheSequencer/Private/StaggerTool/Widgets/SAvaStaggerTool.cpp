@@ -7,6 +7,7 @@
 #include "Misc/Optional.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "SequencerCommands.h"
 #include "StaggerTool/AvaStaggerTool.h"
 #include "StaggerTool/Customization/AvaStaggerToolSettingsDetailsCustomization.h"
 #include "Styling/StyleColors.h"
@@ -31,19 +32,6 @@ void SAvaStaggerTool::Construct(const FArguments& InArgs, const TWeakPtr<FAvaSta
 	ChildSlot
 	[
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(5.f, 1.f, 5.f, 2.f)
-		[
-			ConstructAlignTools()
-		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SSeparator)
-			.ColorAndOpacity(FStyleColors::Dropdown)
-			.SeparatorImage(FAppStyle::Get().GetBrush(TEXT("WhiteBrush")))
-		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(5.f, 5.f, 5.f, 2.f)
@@ -87,7 +75,7 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructDetails()
 TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 {
 	constexpr float ButtonSize = 22.f;
-	constexpr float ImageSize = 18.f;
+	constexpr float ImageSize = 14.f;
 	constexpr float Spacing = 5.f;
 
 	return 
@@ -101,6 +89,22 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 			.Text(this, &SAvaStaggerTool::GetSelectionText)
 			.ToolTipText(this, &SAvaStaggerTool::GetSelectionToolTipText)
 			.ColorAndOpacity(this, &SAvaStaggerTool::GetSelectionTextColor)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Bottom)
+		.Padding(Spacing, 0.f, 0.f, 0.f)
+		[
+			SNew(SButton)
+			.ContentPadding(2.f)
+			.ToolTipText(FSequencerCommands::Get().AlignSelectionToPlayhead->GetDescription())
+			.IsEnabled(this, &SAvaStaggerTool::OnCanAlignToPlayhead)
+			.OnClicked(this, &SAvaStaggerTool::OnAlignToPlayhead)
+			[
+				SNew(SImage)
+				.DesiredSizeOverride(FVector2D(ImageSize))
+				.Image(FAppStyle::GetBrush(TEXT("HorizontalAlignment_Left")))
+			]
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -179,40 +183,6 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 		];
 }
 
-TSharedRef<SWidget> SAvaStaggerTool::ConstructAlignTools()
-{
-	return SNew(SBox)
-		.Padding(5.f)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(0.f, 0.f, 10.f, 0.f))
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), TEXT("SmallText"))
-				.Text(LOCTEXT("AlignToText", "Align to: "))
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SButton)
-				.TextStyle(FAppStyle::Get(), TEXT("SmallText"))
-				.Text(LOCTEXT("AlignToPlayheadText", "Playhead"))
-				.IsEnabled_Lambda([this]()
-					{
-						const TSharedPtr<FAvaStaggerTool> StaggerTool = WeakTool.Pin();
-						return StaggerTool.IsValid() ? (StaggerTool->IsLayerBarSelection() || StaggerTool->IsKeyFrameSelection()) : false;
-					})
-				.OnClicked(this, &SAvaStaggerTool::OnAlignToPlayhead)
-			]
-		];
-}
-
 FText SAvaStaggerTool::GetSelectionText() const
 {
 	const TSharedPtr<FAvaStaggerTool> StaggerTool = WeakTool.Pin();
@@ -281,13 +251,21 @@ void SAvaStaggerTool::OnToggleAutoUpdateClick(const ECheckBoxState InNewState)
 	}
 }
 
+bool SAvaStaggerTool::OnCanAlignToPlayhead() const
+{
+	if (const TSharedPtr<FAvaStaggerTool> Tool = WeakTool.Pin())
+	{
+		return Tool->CanAlignToPlayhead();
+	}
+	return false;
+}
+
 FReply SAvaStaggerTool::OnAlignToPlayhead()
 {
 	if (const TSharedPtr<FAvaStaggerTool> Tool = WeakTool.Pin())
 	{
 		Tool->AlignToPlayhead();
 	}
-
 	return FReply::Handled();
 }
 
