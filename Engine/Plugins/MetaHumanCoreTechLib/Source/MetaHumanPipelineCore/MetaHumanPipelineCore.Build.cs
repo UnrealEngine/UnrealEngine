@@ -22,6 +22,7 @@ public class MetaHumanPipelineCore : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] {
+			"Eigen",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -30,6 +31,8 @@ public class MetaHumanPipelineCore : ModuleRules
 			"Engine",
 			"EventLoop",
 			"ModelingOperators",
+			"NNE",
+			"AudioPlatformConfiguration",
 			"CaptureDataCore",
 			"MetaHumanCoreTech",
 			"MetaHumanCoreTechLib",
