@@ -40,39 +40,20 @@ namespace Jupiter.FunctionalTests.Builds
 			int lengthParams = parameters.Sum(bytes => bytes.Length);
 			byte[] blockData = new byte[lengthParams];
 
-			indexWriter.BeginUniformArray("chunkOffsets", CbFieldType.IntegerPositive);
-
 			int offset = 0;
 			foreach (byte[] parameter in parameters)
 			{
 				Array.Copy(parameter, 0, blockData, offset, parameter.Length);
 
-				indexWriter.WriteIntegerValue(offset);
 				offset += parameter.Length;
 			}
 
-			indexWriter.EndUniformArray();
-
-			indexWriter.BeginUniformArray("chunkLengths", CbFieldType.IntegerPositive);
-			foreach (byte[] parameter in parameters)
-			{
-				indexWriter.WriteIntegerValue(parameter.Length);
-			}
-			indexWriter.EndUniformArray();
 			indexWriter.BeginUniformArray("rawHashes", CbFieldType.Hash);
 			foreach (byte[] parameter in parameters)
 			{
 				indexWriter.WriteHashValue(IoHash.Compute(parameter));
 			}
 			indexWriter.EndUniformArray();
-
-			// blocks can contain object ids but we want them deterministic if used in the tests so disabling for now
-			/*indexWriter.BeginUniformArray("ids", CbFieldType.ObjectId);
-			foreach (byte[] _ in parameters)
-			{
-				indexWriter.WriteObjectIdValue(CbObjectId.NewObjectId());
-			}
-			indexWriter.EndUniformArray();*/
 
 			indexWriter.BeginObject("metadata");
 			indexWriter.WriteString("createdBy", "jupiter-tests");
@@ -758,6 +739,40 @@ namespace Jupiter.FunctionalTests.Builds
 				CollectionAssert.AreEqual(bytes0.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes0);
 				CollectionAssert.AreEqual(bytes1.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes1);
 			}
+
+			// fetch the blocks metadata and verify its correct
+			{
+				CbWriter blockMetadataRequestWriter = new CbWriter();
+				blockMetadataRequestWriter.BeginObject();
+				blockMetadataRequestWriter.BeginArray("blocks");
+				blockMetadataRequestWriter.WriteHashValue(_existingBlockBlobId.AsIoHash());
+				blockMetadataRequestWriter.WriteHashValue(newBlockHash.AsIoHash());
+				blockMetadataRequestWriter.EndArray();
+				blockMetadataRequestWriter.EndObject();
+				using HttpContent requestContent = new ByteArrayContent(blockMetadataRequestWriter.ToByteArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/getBlockMetadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+
+				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(listBlocksResponse);
+				Assert.AreNotEqual(CbField.Empty, o["blocks"]);
+				CbArray blocks = o["blocks"].AsArray();
+
+				Assert.AreEqual(2, blocks.Count);
+				List<CbField> arrayFields = blocks.ToList();
+				ReadOnlyMemory<byte> view0;
+				Assert.IsTrue(arrayFields[0].TryGetView(out view0));
+				byte[] bytes0 = view0.ToArray();
+
+				ReadOnlyMemory<byte> view1;
+				Assert.IsTrue(arrayFields[1].TryGetView(out view1));
+				byte[] bytes1 = view1.ToArray();
+
+				// verify that we found the two blocks that we requested
+				CollectionAssert.AreEqual(bytes0.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes0);
+				CollectionAssert.AreEqual(bytes1.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes1);
+			}
 		}
 
 		
@@ -873,6 +888,40 @@ namespace Jupiter.FunctionalTests.Builds
 				byte[] bytes1 = view1.ToArray();
 
 				// the blocks were just updated in the finalize, thus the sorting is not strictly defined (as they are both used in the lastest build and thus their use time is now)
+				CollectionAssert.AreEqual(bytes0.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes0);
+				CollectionAssert.AreEqual(bytes1.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes1);
+			}
+
+			// fetch the blocks metadata and verify its correct
+			{
+				CbWriter blockMetadataRequestWriter = new CbWriter();
+				blockMetadataRequestWriter.BeginObject();
+				blockMetadataRequestWriter.BeginArray("blocks");
+				blockMetadataRequestWriter.WriteHashValue(_existingBlockBlobId.AsIoHash());
+				blockMetadataRequestWriter.WriteHashValue(newBlockHash.AsIoHash());
+				blockMetadataRequestWriter.EndArray();
+				blockMetadataRequestWriter.EndObject();
+				using HttpContent requestContent = new ByteArrayContent(blockMetadataRequestWriter.ToByteArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blocks/getBlockMetadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+
+				byte[] listBlocksResponse = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(listBlocksResponse);
+				Assert.AreNotEqual(CbField.Empty, o["blocks"]);
+				CbArray blocks = o["blocks"].AsArray();
+
+				Assert.AreEqual(2, blocks.Count);
+				List<CbField> arrayFields = blocks.ToList();
+				ReadOnlyMemory<byte> view0;
+				Assert.IsTrue(arrayFields[0].TryGetView(out view0));
+				byte[] bytes0 = view0.ToArray();
+
+				ReadOnlyMemory<byte> view1;
+				Assert.IsTrue(arrayFields[1].TryGetView(out view1));
+				byte[] bytes1 = view1.ToArray();
+
+				// verify that we found the two blocks that we requested
 				CollectionAssert.AreEqual(bytes0.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes0);
 				CollectionAssert.AreEqual(bytes1.Length == newBlockIndex.Length ? newBlockIndex : _existingBlockIndex, bytes1);
 			}

@@ -19,7 +19,7 @@ namespace Jupiter.Implementation
 	{
 		public List<string> MissingFields { get; init; }
 
-		public RequiredFieldMissingException(List<string> missingFields) : base($"The following required fields were missing: {string.Join(",", missingFields)}")
+		public RequiredFieldMissingException(List<string> missingFields) : base($"The following required fields were missing or empty: {string.Join(",", missingFields)}")
 		{
 			MissingFields = missingFields;
 		}
@@ -47,6 +47,11 @@ namespace Jupiter.Implementation
 				missingFields.Add("branch");
 			}
 			if (o.Find("baselineBranch").Equals(CbField.Empty))
+			{
+				missingFields.Add("baselineBranch");
+			}
+			// baseline branch must have a non-empty string value
+			if (string.IsNullOrEmpty(o.Find("baselineBranch").AsString()))
 			{
 				missingFields.Add("baselineBranch");
 			}

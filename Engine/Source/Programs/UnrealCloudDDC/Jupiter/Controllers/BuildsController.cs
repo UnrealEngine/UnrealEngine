@@ -29,6 +29,7 @@ using System.Threading.Tasks;
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -704,6 +705,52 @@ namespace Jupiter.Controllers
 			});
 		}
 
+		
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/stats")]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> PutBuildPartStatsAsync(
+			NamespaceId ns, 
+			BucketId bucket, 
+#pragma warning disable IDE0060
+			CbObjectId buildId, 
+			CbObjectId partId, 
+#pragma warning restore IDE0060
+#pragma warning restore IDE0060
+			[Required] [FromBody] BuildPartStatsRequest statsRequest)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			const string StatPrefixMeter = "build.stats.";
+			const string StatPrefixTrace = "stats.";
+			KeyValuePair<string, object?>[] tags = {
+				new("namespace", ns),
+				new("bucket", bucket)
+			};
+
+			// we do not use the singleton meter here as these are not continuous values, they are only reported when this endpoint is run
+			// this way they are reported once and then dropped until the next time the endpoint is run
+			using Meter meter = new Meter("UnrealCloudDDC");
+
+			foreach (KeyValuePair<string, double> stat in statsRequest.FloatStats)
+			{
+				Histogram<double> h = meter.CreateHistogram<double>(StatPrefixMeter + stat.Key);
+
+				h.Record(stat.Value, tags);
+
+				Tracer.CurrentSpan.SetAttribute(StatPrefixTrace + stat.Key, stat.Value);
+			}
+
+			return Ok();
+		}
+
 		#endregion
 
 		#region Blob endpoints
@@ -1037,10 +1084,6 @@ namespace Jupiter.Controllers
 
 		private ActionResult? VerifyBlockMetadata(CbObject metadataObject)
 		{
-			if (metadataObject["chunkLengths"].Equals(CbField.Empty))
-			{
-				return BadRequest("Missing \'chunkLengths\' field in metadata");
-			}
 			if (metadataObject["rawHashes"].Equals(CbField.Empty))
 			{
 				return BadRequest("Missing \'rawHashes\' field in metadata");
@@ -1056,8 +1099,89 @@ namespace Jupiter.Controllers
 			return await GetBlobAsync(ns, bucket, buildId, blockIdentifier);
 		}
 
+		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/getBlockMetadata")]
+		[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		public async Task<IActionResult> GetBlockMetadataAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, GetBlockMetadataRequest request)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
+			if (buildRecord == null)
+			{
+				return NotFound($"Build {buildId} in bucket {bucket} and namespace {ns}");
+			}
+			CbWriter responseObject = new CbWriter();
+			responseObject.BeginObject();
+			responseObject.BeginArray("blocks");
+
+			await Parallel.ForEachAsync(request.Blocks, async (blockHash, token) =>
+			{
+				// in case the block is a raw hash we need to resolve it into the actual hash of the block
+				BlobId id = BlobId.FromIoHash(blockHash);
+				BlobId[]? blobIds = await _referenceResolver.ResolveIdAsync(ns, id, HttpContext.RequestAborted);
+				if (blobIds == null)
+				{
+					// if we are unable to resolve the block into an id we can not fetch it
+					return;
+				}
+
+				BlobId blockId = blobIds.First();
+
+				BlobId? metadataHash = await _blockStore.GetBlockMetadataAsync(ns, blockId);
+				if (metadataHash == null)
+				{
+					// no metadata found for this id, likely not a block
+					return;
+				}
+
+				try
+				{
+					await using BlobContents contents = await _blobStore.GetObjectAsync(ns, metadataHash, cancellationToken: token);
+					byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
+					CbObject o = new CbObject(b);
+					lock (responseObject)
+					{
+						responseObject.WriteObject(o);
+					}
+				}
+				catch (BlobNotFoundException)
+				{
+					// if the metadata doesnt exist we can not display it
+				}
+			});
+			responseObject.EndArray();
+			responseObject.EndObject();
+
+			string responseType = _formatResolver.GetResponseType(Request, null, CustomMediaTypeNames.UnrealCompactBinary);
+			Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+
+			switch (responseType)
+			{
+				case CustomMediaTypeNames.UnrealCompactBinary:
+					{
+						Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
+						Response.StatusCode = 200;
+						await Response.Body.WriteAsync(responseObject.ToByteArray());
+						return new EmptyResult();
+					}
+				case MediaTypeNames.Application.Json:
+					{
+						CbObject o = responseObject.ToObject();
+						string s = o.ToJson();
+						Response.ContentType = MediaTypeNames.Application.Json;
+						return Ok(s);
+					}
+				default:
+					throw new NotImplementedException($"Unknown response type: {responseType}");
+			}
+		}
+
 		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/listBlocks")]
-		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
+		[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		public async Task<IActionResult> ListBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string? format = null, [FromQuery] int count = 5000, [FromQuery] int skip = 0)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.EnumerateBucket });
@@ -1166,6 +1290,22 @@ namespace Jupiter.Controllers
 		}
 		
 		#endregion
+	}
+
+	public class GetBlockMetadataRequest
+	{
+		[CbField("blocks")] 
+#pragma warning disable CA2227
+		public List<IoHash> Blocks { get; set; } = new List<IoHash>();
+#pragma warning restore CA2227
+	}
+
+	public class BuildPartStatsRequest
+	{
+		[CbField("floatStats")] 
+#pragma warning disable CA2227
+		public Dictionary<string, double> FloatStats { get; set; } = new Dictionary<string, double>();
+#pragma warning restore CA2227
 	}
 
 	public class PutBuildResponse
