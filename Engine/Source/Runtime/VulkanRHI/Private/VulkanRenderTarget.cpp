@@ -580,15 +580,17 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 
 void FVulkanCommandListContext::RHIEndRenderPass()
 {
-	const bool bHasOcclusionQueries = (RenderPassInfo.NumOcclusionQueries > 0);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	Device.GetRenderPassManager().EndRenderPass(&CommandBuffer);
 
+	const bool bHasOcclusionQueries = (RenderPassInfo.NumOcclusionQueries > 0);
 	if (bHasOcclusionQueries)
 	{
 		EndOcclusionQueryBatch();
+
+		// Force the syncs points to be signaled right after the render pass containing the queries
+		FlushPendingSyncPoints();
 	}
-	
-	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
-	Device.GetRenderPassManager().EndRenderPass(&CommandBuffer);
 
 	check(CurrentRenderPass);
 	CurrentRenderPass = nullptr;

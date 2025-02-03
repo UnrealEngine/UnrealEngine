@@ -801,7 +801,6 @@ public:
 protected:
 	FVulkanDevice& Device;
 	VkQueryPool QueryPool;
-	VkEvent ResetEvent;
 	const uint32 MaxQueries;
 	const VkQueryType QueryType;
 	TArray<uint64> QueryOutput;
@@ -852,20 +851,7 @@ public:
 
 	bool CanBeReused();
 
-	inline bool TryGetResults(bool bWait)
-	{
-		if (State == RT_PostGetResults)
-		{
-			return true;
-		}
-
-		if (State == RHIT_PostEndBatch)
-		{
-			return InternalTryGetResults(bWait);
-		}
-
-		return false;
-	}
+	bool GetResults();
 
 	void Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 InFrameNumber);
 
@@ -888,7 +874,6 @@ protected:
 	uint32 NumUsedQueries = 0;
 	TArray<FVulkanOcclusionQuery*> AllocatedQueries;
 	TArray<uint64> AcquiredIndices;
-	bool InternalTryGetResults(bool bWait);
 
 	uint32 FrameNumber = UINT32_MAX;
 };
@@ -933,6 +918,8 @@ public:
 	uint64 Result = 0;
 
 	uint32 IndexInPool = UINT32_MAX;
+
+	FVulkanSyncPointRef SyncPoint;
 };
 
 class FVulkanOcclusionQuery : public FVulkanRenderQuery
