@@ -129,9 +129,9 @@ namespace mu
 
         if ( States.IsEmpty() )
         {
-            FObjectState Data;
-            Data.Name = "Default";
-            States.Add( Data );
+            FObjectState data;
+            data.Name = "Default";
+            States.Emplace( data, Root );
         }
 	}
 
@@ -189,7 +189,6 @@ namespace mu
 		}
 		else
 		{
-			// This node type is not supported in this pass.
 			check(false);
 		}
 	}
@@ -278,33 +277,33 @@ namespace mu
 
         case NodeSurfaceVariation::VariationType::State:
         {
-            int32 StateCount = States.Num();
+            int32 stateCount = States.Num();
 
             // Default
             {
                 // Store the states for the default branch here
-                StateCondition DefaultStates;
+                StateCondition defaultStates;
                 {
 					StateCondition AllTrue;
-					AllTrue.Init(true, StateCount);
-					DefaultStates = CurrentStateCondition.Last().IsEmpty()
+					AllTrue.Init(true,stateCount);
+                    defaultStates = CurrentStateCondition.Last().IsEmpty()
                             ? AllTrue
                             : CurrentStateCondition.Last();
 
                     for (const NodeSurfaceVariation::FVariation& v: InNode->Variations)
                     {
-                        for( int32 StateIndex=0; StateIndex < StateCount; ++StateIndex)
+                        for( size_t s=0; s<stateCount; ++s )
                         {
-                            if (States[StateIndex].Name==v.Tag)
+                            if (States[s].Key.Name==v.Tag)
                             {
                                 // Remove this state from the default options, since it has its own variation
-								DefaultStates[StateIndex] = false;
+                                defaultStates[s] = false;
                             }
                         }
                     }
                 }
 
-                CurrentStateCondition.Add(DefaultStates);
+                CurrentStateCondition.Add(defaultStates);
 
                 for (const Ptr<NodeSurface>& n : InNode->DefaultSurfaces)
                 {
@@ -323,11 +322,11 @@ namespace mu
             {
                 // Store the states for this variation here
 				StateCondition variationStates;
-				variationStates.Init(false,StateCount);
+				variationStates.Init(false,stateCount);
 
-                for( int32 StateIndex=0; StateIndex< StateCount; ++StateIndex)
+                for( int32 StateIndex=0; StateIndex<stateCount; ++StateIndex)
                 {
-                    if (States[StateIndex].Name==v.Tag)
+                    if (States[StateIndex].Key.Name==v.Tag)
                     {
                         variationStates[StateIndex] = true;
                     }
@@ -570,7 +569,7 @@ namespace mu
         // Accumulate the model states
         for ( const FObjectState& s: InNode->States )
         {
-            States.Add( s );
+            States.Emplace( s, InNode );
 
             if ( s.RuntimeParams.Num() > MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE )
             {

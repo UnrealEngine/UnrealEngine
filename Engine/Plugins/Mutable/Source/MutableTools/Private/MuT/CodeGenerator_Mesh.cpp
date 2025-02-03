@@ -618,9 +618,7 @@ namespace mu
         // Factor
         if ( node.Factor )
         {
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, StaticOptions, node.Factor.get());
-			FactorOp = ParamResult.op;
+			FactorOp = Generate_Generic( node.Factor.get(), StaticOptions );
         }
         else
         {
@@ -894,10 +892,8 @@ namespace mu
 		Ptr<ASTOp> Variable;
         if ( node.m_pParameter )
         {
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, StaticOptions, node.m_pParameter.get());
-			Variable = ParamResult.op;
-		}
+			Variable = Generate_Generic( node.m_pParameter.get(), StaticOptions);
+        }
         else
         {
             // This argument is required

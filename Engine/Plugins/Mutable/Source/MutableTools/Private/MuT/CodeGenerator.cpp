@@ -105,26 +105,29 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	CodeGenerator::CodeGenerator(CompilerOptions::Private* Options)
+	CodeGenerator::CodeGenerator(CompilerOptions::Private* options)
 		: GenerateMeshConstantPipe(TEXT("GenerateMeshConstantPipe"))
 	{
-		CompilerOptions = Options;
+		CompilerOptions = options;
 
 		// Create the message log
 		ErrorLog = MakeShared<FErrorLog>();
+
+		// Add the parent at the top of the hierarchy
+		CurrentParents.Add(FParentKey());
 	}
 
 	//---------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateRoot(const Ptr<const Node> InNode)
+	void CodeGenerator::GenerateRoot(const Ptr<const Node> pNode)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Generate);
 
 		// First pass
-		FirstPass.Generate(ErrorLog, InNode.get(), CompilerOptions->bIgnoreStates, this);
+		FirstPass.Generate(ErrorLog, pNode.get(), CompilerOptions->bIgnoreStates, this);
 
 		// Second pass
 		SecondPassGenerator SecondPass(&FirstPass, CompilerOptions);
-		bool bSuccess = SecondPass.Generate(ErrorLog, InNode.get());
+		bool bSuccess = SecondPass.Generate(ErrorLog, pNode.get());
 		if (!bSuccess)
 		{
 			return;
@@ -135,18 +138,17 @@ namespace mu
 			MUTABLE_CPUPROFILER_SCOPE(MainPass);
 
             int32 CurrentStateIndex = 0;
-			for (const FObjectState& State : FirstPass.States)
+			for (const TPair<FObjectState, const Node*>& s : FirstPass.States)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MainPassState);
 
 				FGenericGenerationOptions Options;
 				Options.State = CurrentStateIndex;
 
-				FGenericGenerationResult Result;
-				GenerateGeneric(Options, Result, InNode.get());
+				Ptr<ASTOp> stateRoot = Generate_Generic(pNode, Options);
+				States.Emplace(s.Key, stateRoot);
 
-				Ptr<ASTOp> StateRoot = Result.Op;
-				States.Emplace(State, StateRoot);
+				AdditionalComponents.Empty();
 
 				++CurrentStateIndex;
 			}
@@ -154,137 +156,120 @@ namespace mu
 	}
 
 
-void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FGenericGenerationResult& OutResult, const Ptr<const Node> InNode )
+	Ptr<ASTOp> CodeGenerator::Generate_Generic(const Ptr<const Node> pNode, const FGenericGenerationOptions& Options )
 	{
-		if (!InNode)
+		if (!pNode)
 		{
-			return;
+			return nullptr;
 		}
 
         // Type-specific generation
-		if (InNode->GetType()->IsA(NodeObject::GetStaticType()))
+		if (pNode->GetType()->IsA(NodeScalar::GetStaticType()))
 		{
-			const NodeObject* ObjectNode = static_cast<const NodeObject*>(InNode.get());
-			FObjectGenerationOptions ObjectOptions;
-			ObjectOptions.ActiveTags = Options.ActiveTags;
-			ObjectOptions.bIsImage = Options.bIsImage;
-			ObjectOptions.State = Options.State;
-			FObjectGenerationResult ObjectResult;
-			GenerateObject(ObjectOptions, ObjectResult, ObjectNode);
-			OutResult.Op = ObjectResult.Op;
-			return;
-		}
-
-		else if (InNode->GetType()->IsA(NodeScalar::GetStaticType()))
-		{
-			const NodeScalar* ScalarNode = static_cast<const NodeScalar*>(InNode.get());
+			const NodeScalar* ScalarNode = static_cast<const NodeScalar*>(pNode.get());
 			FScalarGenerationResult ScalarResult;
 			GenerateScalar(ScalarResult, Options, ScalarNode);
-			OutResult.Op = ScalarResult.op;
-			return;
+			return ScalarResult.op;
 		}
 
-		else if (InNode->GetType()->IsA(NodeColour::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeColour::GetStaticType()))
 		{
-			const NodeColour* ColorNode = static_cast<const NodeColour*>(InNode.get());
+			const NodeColour* ColorNode = static_cast<const NodeColour*>(pNode.get());
 			FColorGenerationResult Result;
 			GenerateColor(Result, Options, ColorNode);
-			OutResult.Op = Result.op;
-			return;
+			return Result.op;
 		}
 
-		else if (InNode->GetType()->IsA(NodeProjector::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeProjector::GetStaticType()))
 		{
-			const NodeProjector* projNode = static_cast<const NodeProjector*>(InNode.get());
+			const NodeProjector* projNode = static_cast<const NodeProjector*>(pNode.get());
 			FProjectorGenerationResult ProjResult;
 			GenerateProjector(ProjResult, Options, projNode);
-			OutResult.Op = ProjResult.op;
-			return;
+			return ProjResult.op;
 		}
 
-		else if (InNode->GetType()->IsA(NodeSurfaceNew::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeSurfaceNew::GetStaticType()))
 		{
-			const NodeSurfaceNew* surfNode = static_cast<const NodeSurfaceNew*>(InNode.get());
+			const NodeSurfaceNew* surfNode = static_cast<const NodeSurfaceNew*>(pNode.get());
 
 			// This happens only if we generate a node graph that has a NodeSurfaceNew at the root.
-			FSurfaceGenerationResult SurfResult;
+			FSurfaceGenerationResult surfResult;
 			FSurfaceGenerationOptions SurfaceOptions(Options);
-			GenerateSurface(SurfResult, SurfaceOptions, surfNode);
-			OutResult.Op = SurfResult.surfaceOp;
-			return;
+			GenerateSurface(surfResult, SurfaceOptions, surfNode);
+			return surfResult.surfaceOp;
 		}
 
-		else if (InNode->GetType()->IsA(NodeSurfaceVariation::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeSurfaceVariation::GetStaticType()))
 		{
 			// This happens only if we generate a node graph that has a NodeSurfaceVariation at the root.
-			return;
+			return nullptr;
 		}
 
-		else if (InNode->GetType()->IsA(NodeSurfaceSwitch::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeSurfaceSwitch::GetStaticType()))
 		{
 			// This happens only if we generate a node graph that has a NodeSurfaceSwitch at the root.
-			return;
+			return nullptr;
 		}
 
-		else if (InNode->GetType()->IsA(NodeModifier::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeModifier::GetStaticType()))
 		{
 			// This happens only if we generate a node graph that has a modifier at the root.
-			return;
+			return nullptr;
 		}
 
-		else if (InNode->GetType()->IsA(NodeComponent::GetStaticType()))
+		else if (pNode->GetType()->IsA(NodeComponent::GetStaticType()))
 		{
-			const NodeComponent* ComponentNode = static_cast<const NodeComponent*>(InNode.get());
-			FComponentGenerationOptions ComponentOptions(Options, nullptr);
-			GenerateComponent(ComponentOptions, OutResult, ComponentNode);
-			return;
+			const NodeComponent* ComponentNode = static_cast<const NodeComponent*>(pNode.get());
+			FComponentGenerationOptions ComponentOptions( Options, nullptr );
+			FGenericGenerationResult Result;
+			GenerateComponent(ComponentOptions, Result, ComponentNode);
+			return Result.op;
 		}
 
-		else
-		{
-			// Unsupported node.
-			check(false);
-		}
 
-	}
-
-
-	void CodeGenerator::GenerateObject(const FObjectGenerationOptions& InOptions, FObjectGenerationResult& OutResult, const NodeObject* InUntypedNode)
-	{
-		if (!InUntypedNode)
-		{
-			OutResult = {};
-			return;
-		}
+		Ptr<ASTOp> ResultOp;
 
 		// See if it was already generated
-		FGeneratedObjectCacheKey Key;
-		Key.Node = InUntypedNode;
-		Key.Options = InOptions;
-		FGeneratedObjectsMap::ValueType* Found = GeneratedObjects.Find(Key);
-		if (Found)
-		{
-			OutResult = *Found;
-			return;
-		}
 
-		// Generate for each different type of node
-		const FNodeType* Type = InUntypedNode->GetType();
-		if (Type == NodeObjectNew::GetStaticType())
+		FGeneratedCacheKey Key;
+		Key.Node = pNode;
+		Key.Options = Options;
+		FGeneratedGenericNodesMap::ValueType* it = GeneratedGenericNodes.Find(Key);
+		if (it)
 		{
-			GenerateObject_New(InOptions, OutResult, static_cast<const NodeObjectNew*>(InUntypedNode));
-		}
-		else if (Type == NodeObjectGroup::GetStaticType())
-		{
-			GenerateObject_Group(InOptions, OutResult, static_cast<const NodeObjectGroup*>(InUntypedNode));
+			ResultOp = it->op;
 		}
 		else
 		{
-			check(false);
+			FGenericGenerationResult Result;
+
+			// Generate for each different type of node
+			if (pNode->GetType() == NodeObjectNew::GetStaticType())
+			{
+				Generate_ObjectNew(Options, Result, static_cast<const NodeObjectNew*>(pNode.get()));
+			}
+			else if (pNode->GetType()==NodeObjectGroup::GetStaticType())
+			{
+				Generate_ObjectGroup(Options, Result, static_cast<const NodeObjectGroup*>(pNode.get()));
+			}
+			else
+			{
+				check(false);
+			}
+
+			ResultOp = Result.op;
+			GeneratedGenericNodes.Add(Key, Result);
 		}
 
-		// Cache the result
-		GeneratedObjects.Add(Key, OutResult);
+		// debug: expensive check of all code generation
+//        if (ResultOp)
+//        {
+//            ASTOpList roots;
+//            roots.push_back(ResultOp);
+//            ASTOp::FullAssert(roots);
+//        }
+
+		return ResultOp;
 	}
 
 
@@ -541,6 +526,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 	}
 
 
+
 	//---------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateComponent(const FComponentGenerationOptions& InOptions, FGenericGenerationResult& OutResult, const NodeComponent* InUntypedNode)
 	{
@@ -554,7 +540,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		FGeneratedComponentCacheKey Key;
 		Key.Node = InUntypedNode;
 		Key.Options = InOptions;
-		FGeneratedComponentMap::ValueType* it = GeneratedComponents.Find(Key);
+		GeneratedComponentMap::ValueType* it = GeneratedComponents.Find(Key);
 		if (it)
 		{
 			OutResult = *it;
@@ -571,7 +557,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		{
 			// Nothing to do because it is all preprocessed in the first code generator stage
 			//GenerateComponent_Edit(InOptions, OutResult, static_cast<const NodeComponentEdit*>(InUntypedNode));
-			OutResult.Op = InOptions.BaseInstance;
+			OutResult.op = InOptions.BaseInstance;
 		}
 		else if (Type == NodeComponentSwitch::GetStaticType())
 		{
@@ -602,11 +588,13 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		{
 			if (const NodeLOD* LODNode = node.LODs[LODIndex].get())
 			{
+				CurrentParents.Last().Lod = LODIndex;
+
 				FLODGenerationOptions LODOptions(Options, LODIndex, InNode );
 				FGenericGenerationResult LODResult;
 				Generate_LOD(LODOptions, LODResult, LODNode);
 
-				LODsOp->lods.Emplace(LODsOp, LODResult.Op);
+				LODsOp->lods.Emplace(LODsOp, LODResult.op);
 			}
 		}
 
@@ -616,7 +604,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		InstanceOp->value = LODsOp;
 		InstanceOp->ExternalId = node.Id;
 
-		Result.Op = InstanceOp;
+		Result.op = InstanceOp;
 
 		// Add a conditional if this component has conditions
 		for (const FirstPassGenerator::FComponent& Component: FirstPass.Components)
@@ -636,10 +624,10 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 				Ptr<ASTOpConditional> IfOp = new ASTOpConditional();
 				IfOp->type = EOpType::IN_CONDITIONAL;
 				IfOp->no = Options.BaseInstance;
-				IfOp->yes = Result.Op;
+				IfOp->yes = Result.op;
 				IfOp->condition = ConditionOp;
 
-				Result.Op = IfOp;
+				Result.op = IfOp;
 			}
 		}
 	}
@@ -652,7 +640,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		if (Node->Options.Num() == 0)
 		{
 			// No options in the switch!
-			Result.Op = Options.BaseInstance;
+			Result.op = Options.BaseInstance;
 			return;
 		}
 
@@ -662,9 +650,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		// Variable value
 		if (Node->Parameter)
 		{
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Node->Parameter.get());
-			Op->variable = ParamResult.op;
+			Op->variable = Generate_Generic(Node->Parameter.get(), Options);
 		}
 		else
 		{
@@ -681,7 +667,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 			{
 				FGenericGenerationResult BaseResult;
 				GenerateComponent(Options, BaseResult, Node->Options[OptionIndex].get());
-				Branch = BaseResult.Op;
+				Branch = BaseResult.op;
 			}
 			else
 			{
@@ -692,7 +678,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 			Op->cases.Emplace(OptionIndex, Op, Branch);
 		}
 
-		Result.Op = Op;
+		Result.op = Op;
 	}
 
 
@@ -706,7 +692,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 			FGenericGenerationResult BranchResults;
 
 			GenerateComponent(Options, BranchResults, Node->DefaultComponent.get());
-			CurrentMeshOp = BranchResults.Op;
+			CurrentMeshOp = BranchResults.op;
 		}
 
 		// Process variations in reverse order, since conditionals are built bottom-up.
@@ -739,7 +725,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 				FGenericGenerationResult BranchResults;
 				GenerateComponent(Options, BranchResults, Node->Variations[VariationIndex].Component.get());
 
-				VariationMeshOp = BranchResults.Op;
+				VariationMeshOp = BranchResults.op;
 			}
 
 			Ptr<ASTOpConditional> Conditional = new ASTOpConditional;
@@ -751,7 +737,7 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 			CurrentMeshOp = Conditional;
 		}
 
-		Result.Op = CurrentMeshOp;
+		Result.op = CurrentMeshOp;
 	}
 
 
@@ -1710,41 +1696,53 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
             lastCompOp = iop;
         }
 
-        Result.Op = lastCompOp;
+        Result.op = lastCompOp;
     }
 
 
     //---------------------------------------------------------------------------------------------
    // Ptr<ASTOp> CodeGenerator::Visit( const NodeObjectNew::Private& node )
-	void CodeGenerator::GenerateObject_New(const FObjectGenerationOptions& Options, FObjectGenerationResult& OutResult, const NodeObjectNew* InNode)
+	void CodeGenerator::Generate_ObjectNew(const FGenericGenerationOptions& Options, FGenericGenerationResult& Result, const NodeObjectNew* InNode)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeObjectNew);
 
 		// There is always at least a null parent
-		bool bIsChildObject = Options.ParentObjectNode != nullptr;
+		bool bIsChildObject = CurrentParents.Num() > 1;
 
 		// Add this object as current parent
-		FObjectGenerationOptions ChildOptions = Options;
-		ChildOptions.ParentObjectNode = InNode;
+        CurrentParents.Add( FParentKey() );
+        CurrentParents.Last().ObjectNode = InNode;
 
         // Parse the child objects first, which will accumulate operations in the patching lists
-        for ( int32 ChildIndex=0; ChildIndex < InNode->Children.Num(); ++ChildIndex)
+        for ( int32 t=0; t< InNode->Children.Num(); ++t )
         {
-            if ( const NodeObject* pChildNode = InNode->Children[ChildIndex].get() )
+            if ( const NodeObject* pChildNode = InNode->Children[t].get() )
             {
-				// If there are parent objects, the condition of this object depends on the condition of the parent object
-				FObjectGenerationOptions ThisChildOptions = ChildOptions;
-				if (!ThisChildOptions.CurrentObjectCondition)
-				{
-					// In case there is no group node, we generate a constant true condition
-					// This condition will be overwritten by the group nodes.
-					ThisChildOptions.CurrentObjectCondition = new ASTOpConstantBool(true);
-				}
+                Ptr<ASTOp> paramOp;
+
+                // If there are parent objects, the condition of this object depends on the
+                // condition of the parent object
+                if ( CurrentObject.Num() )
+                {
+                    paramOp = CurrentObject.Last().Condition;
+                }
+                else
+                {
+                    // In case there is no group node, we generate a constant true condition
+                    // This condition will be overwritten by the group nodes.
+                    Ptr<ASTOpConstantBool> op = new ASTOpConstantBool();
+                    op->bValue = true;
+                    paramOp = op;
+                }
+
+				FObjectGenerationData data;
+                data.Condition = paramOp;
+                CurrentObject.Add( data );
 
                 // This op is ignored: everything is stored as patches to apply to the parent when it is compiled.
-				FObjectGenerationResult ThisResult;
-                GenerateObject(ThisChildOptions, ThisResult, pChildNode);
-				OutResult.AdditionalComponents.Append(ThisResult.AdditionalComponents);
+                Generate_Generic( pChildNode, Options );
+
+                CurrentObject.Pop();
             }
         }
 
@@ -1758,15 +1756,15 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		}
 
 		// Add the components in this node
-        for ( int32 ComponentIndex=0; ComponentIndex < InNode->Components.Num(); ++ComponentIndex)
+        for ( int32 t=0; t< InNode->Components.Num(); ++t )
         {
-			const NodeComponent* ComponentNode = InNode->Components[ComponentIndex].get();
+			const NodeComponent* ComponentNode = InNode->Components[t].get();
             if (ComponentNode)
             {
 				FComponentGenerationOptions ComponentOptions( Options, LastCompOp );
 				FGenericGenerationResult ComponentResult;
 				GenerateComponent(ComponentOptions, ComponentResult, ComponentNode);
-				LastCompOp = ComponentResult.Op;
+				LastCompOp = ComponentResult.op;
             }
         }
 
@@ -1778,12 +1776,12 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		}
 
 		// Add the components from child objects
-		FObjectGenerationResult::FAdditionalComponentKey ThisKey;
-		ThisKey.ObjectNode = InNode;
-		TArray<FObjectGenerationResult::FAdditionalComponentData>* ThisAdditionalComponents = OutResult.AdditionalComponents.Find(ThisKey);
+		FAdditionalComponentKey ThisKey;
+		ThisKey.ObjectNode = CurrentParents.Last().ObjectNode;
+		TArray<FAdditionalComponentData>* ThisAdditionalComponents = AdditionalComponents.Find(ThisKey);
 		if (LastCompOp && ThisAdditionalComponents)
 		{
-			for (const FObjectGenerationResult::FAdditionalComponentData& Additional : *ThisAdditionalComponents)
+			for (const FAdditionalComponentData& Additional : *ThisAdditionalComponents)
 			{
 				check(Additional.PlaceholderOp);
 				ASTOp::Replace(Additional.PlaceholderOp, LastCompOp);
@@ -1792,16 +1790,22 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 		}
 
 		// Store this chain of components for use in parent objects if necessary
+		// 2 is because there must be a parent and there is always a null element as well.
 		if (LastCompOp && bIsChildObject)
 		{
-			FObjectGenerationResult::FAdditionalComponentKey ParentKey;
-			ParentKey.ObjectNode = Options.ParentObjectNode;
+			// TODO: Directly to the root object?
+			const FParentKey& ParentObjectKey = CurrentParents[CurrentParents.Num() - 2];
+			FAdditionalComponentKey ParentKey;
+			ParentKey.ObjectNode = ParentObjectKey.ObjectNode;
 
-			FObjectGenerationResult::FAdditionalComponentData Data;
+			FAdditionalComponentData Data;
 			Data.ComponentOp = LastCompOp;
 			Data.PlaceholderOp = PlaceholderOp;
-			OutResult.AdditionalComponents.FindOrAdd(ParentKey).Add(Data);
+			AdditionalComponents.FindOrAdd(ParentKey).Add(Data);
 		}
+
+
+        Ptr<ASTOp> RootOp = LastCompOp;
 
 		// Add an ASTOpAddExtensionData for each connected ExtensionData node
 		for (const NodeObjectNew::FNamedExtensionDataNode& NamedNode : InNode->ExtensionDataNodes)
@@ -1825,14 +1829,15 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 			}
 
 			FConditionalExtensionDataOp& SavedOp = ConditionalExtensionDataOps.AddDefaulted_GetRef();
-			SavedOp.Condition = Options.CurrentObjectCondition;
+			if (CurrentObject.Num() > 0)
+			{
+				SavedOp.Condition = CurrentObject.Last().Condition;
+			}
 			SavedOp.ExtensionDataOp = ChildResult.Op;
 			SavedOp.ExtensionDataName = NamedNode.Name;
 		}
 
-		Ptr<ASTOp> RootOp = LastCompOp;
-
-		if (!Options.ParentObjectNode)
+		if (CurrentObject.Num() == 0)
 		{
 			for (const FConditionalExtensionDataOp& SavedOp : ConditionalExtensionDataOps)
 			{
@@ -1858,52 +1863,63 @@ void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FG
 			}
 		}
 
-		OutResult.Op = RootOp;
+        CurrentParents.Pop();
+
+        Result.op = RootOp;
     }
 
 
-	void CodeGenerator::GenerateObject_Group(const FObjectGenerationOptions& Options, FObjectGenerationResult& OutResult, const NodeObjectGroup* InNode)
+    //---------------------------------------------------------------------------------------------
+    //Ptr<ASTOp> CodeGenerator::Visit( const NodeObjectGroup::Private& node )
+	void CodeGenerator::Generate_ObjectGroup(const FGenericGenerationOptions& Options, FGenericGenerationResult& Result, const NodeObjectGroup* InNode)
 	{
 		const NodeObjectGroup::Private& node = *InNode->GetPrivate();
 
-		TArray<FString> UsedNames;
+		TArray<FString> usedNames;
 
         // Parse the child objects first, which will accumulate operations in the patching lists
-        for ( int32 ChildIndex=0; ChildIndex <node.m_children.Num(); ++ChildIndex)
+        for ( int32 t=0; t<node.m_children.Num(); ++t )
         {
-            if ( const NodeObject* pChildNode = node.m_children[ChildIndex].get() )
+            if ( const NodeObject* pChildNode = node.m_children[t].get() )
             {
 				// Look for the child condition in the first pass
-                Ptr<ASTOp> ConditionOp;
-				bool bFound = false;
-                for( int32 ObjectIndex = 0; !bFound && ObjectIndex<FirstPass.Objects.Num(); ObjectIndex++ )
+                Ptr<ASTOp> conditionOp;
+				bool found = false;
+                for( int32 i = 0; !found && i != FirstPass.Objects.Num(); i++ )
 				{
-					FirstPassGenerator::FObject& Candidate = FirstPass.Objects[ObjectIndex];
-					if (Candidate.Node == pChildNode)
+					FirstPassGenerator::FObject& it = FirstPass.Objects[i];
+					if (it.Node == pChildNode)
 					{
-						bFound = true;
-						ConditionOp = Candidate.Condition;
+						found = true;
+						conditionOp = it.Condition;
 					}
 				}
 
-				FObjectGenerationOptions ChildOptions = Options;
-				ChildOptions.CurrentObjectCondition = ConditionOp;
+                // \todo
+                // TrunkStraight_02_BranchTop crash
+                // It may happen with partial compilations?
+                // check(found);
 
-                // The result op is ignored: everything is stored as data to apply when the parent is compiled.
-				FObjectGenerationResult ChildResult;
-                GenerateObject( Options, ChildResult, pChildNode );
-				OutResult.AdditionalComponents.Append(ChildResult.AdditionalComponents);
+				FObjectGenerationData data;
+                data.Condition = conditionOp;
+                CurrentObject.Add( data );
+
+                // This op is ignored: everything is stored as patches to apply to the parent when
+                // it is compiled.
+                Generate_Generic( pChildNode, Options );
+
+                CurrentObject.Pop();
 
 				// Check for duplicated child names
-				FString ChildName = pChildNode->GetName();
-				if (UsedNames.Contains(ChildName))
+				FString strChildName = pChildNode->GetName();
+				if (usedNames.Contains(strChildName))
 				{
-					FString Msg = FString::Printf(TEXT("Object group has more than one children with the same name [%s]."), *ChildName );
+					FString Msg = FString::Printf(TEXT("Object group has more than one children with the same name [%s]."), *strChildName );
 					ErrorLog->Add(Msg, ELMT_WARNING, InNode->GetMessageContext());
 				}
 				else
 				{
-					UsedNames.Add(ChildName);
+					usedNames.Add(strChildName);
 				}
             }
         }

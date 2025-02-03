@@ -119,7 +119,7 @@ namespace mu
 
 		// See if it was already generated
 		FGeneratedImageCacheKey key(Options,Untyped);
-		FGeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Find(key);
+		GeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Find(key);
 		if (CachedPtr)
 		{
 			Result = *CachedPtr;
@@ -698,11 +698,9 @@ namespace mu
         Ptr<ASTOpImageInterpolate> op = new ASTOpImageInterpolate();
 
         // Factor
-        if ( NodeScalar* Factor = node.m_pFactor.get() )
+        if ( Node* Factor = node.m_pFactor.get() )
         {
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Factor);
-			op->Factor = ParamResult.op;
+            op->Factor = Generate_Generic(Factor, Options);
         }
         else
         {
@@ -931,12 +929,10 @@ namespace mu
 
 
         // Factor
-        if ( NodeScalar* Factor = node.m_pFactor.get() )
+        if ( Node* Factor = node.m_pFactor.get() )
         {
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Factor);
-			op->Factor = ParamResult.op;
-		}
+            op->Factor = Generate_Generic(Factor, Options);
+        }
         else
         {
             // This argument is required
@@ -1066,12 +1062,10 @@ namespace mu
         op->Base = BaseOp;
 
         // Threshold
-        Ptr<ASTOp> ThresholdOp;
-        if ( NodeScalar* ThresholdNode = node.m_pThreshold.get() )
+        Ptr<ASTOp> ThresholdOp = 0;
+        if ( Node* pScalar = node.m_pThreshold.get() )
         {
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, ThresholdNode);
-			ThresholdOp = ParamResult.op;
+			ThresholdOp = Generate_Generic( pScalar, Options);
         }
         else
         {
@@ -1091,7 +1085,7 @@ namespace mu
 
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageResize);
 
-        Ptr<ASTOp> at;
+        Ptr<ASTOp> at = 0;
 
         // Source image
         Ptr<ASTOp> base;
@@ -1164,12 +1158,10 @@ namespace mu
 		const NodeImagePlainColour::Private& node = *InNode->GetPrivate();
 
 		// Source colour
-        Ptr<ASTOp> base;
+        Ptr<ASTOp> base = 0;
         if ( node.m_pColour )
         {
-			FColorGenerationResult ColorResult;
-            GenerateColor( ColorResult, Options, node.m_pColour.get() );
-			base = ColorResult.op;
+            base = Generate_Generic( node.m_pColour.get(), Options);
         }
         else
         {
@@ -1230,7 +1222,8 @@ namespace mu
         if (node.Options.Num() == 0)
 		{
 			// No options in the switch!
-			Result.op = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
+            Ptr<ASTOp> missingOp = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
+			Result.op = missingOp;
 			return;
 		}
 
@@ -1240,9 +1233,7 @@ namespace mu
 		// Variable value
 		if ( node.m_pParameter )
 		{
-			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, node.m_pParameter.get());
-			op->variable = ParamResult.op;
+            op->variable = Generate_Generic( node.m_pParameter.get(), Options);
 		}
 		else
 		{
@@ -1251,14 +1242,14 @@ namespace mu
 		}
 
 		// Options
-        for ( int32 OptionIndex=0; OptionIndex < node.Options.Num(); ++OptionIndex)
+        for ( std::size_t t=0; t< node.Options.Num(); ++t )
         {
             Ptr<ASTOp> branch;
 
-            if (node.Options[OptionIndex])
+            if (node.Options[t])
             {
 				FImageGenerationResult BaseResult;
-				GenerateImage(Options, BaseResult, node.Options[OptionIndex]);
+				GenerateImage(Options, BaseResult, node.Options[t]);
 				branch = BaseResult.op;
 			}
             else
@@ -1267,7 +1258,7 @@ namespace mu
                 branch = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
             }
 
-            op->cases.Emplace(int16(OptionIndex),op,branch);
+            op->cases.Emplace((int16_t)t,op,branch);
         }
 
         Ptr<ASTOp> switchAt = op;
@@ -1287,10 +1278,8 @@ namespace mu
         // Condition
         if ( node.Parameter )
         {
-			FBoolGenerationResult ParamResult;
-			GenerateBool(ParamResult, Options, node.Parameter.get());
-			op->condition = ParamResult.op;
-		}
+            op->condition = Generate_Generic( node.Parameter.get(), Options);
+        }
         else
         {
             // This argument is required
@@ -1576,9 +1565,7 @@ namespace mu
 			if (node.m_pAngleFadeEnd) pPropsNode->Y = node.m_pAngleFadeEnd;
 			else pPropsNode->Y = pDefaultFade;
 
-			FColorGenerationResult ParamResult;
-			GenerateColor(ParamResult, Options, pPropsNode);
-			ImageRasterOp->angleFadeProperties = ParamResult.op;
+			ImageRasterOp->angleFadeProperties = Generate_Generic(pPropsNode, Options);
 		}
 
         // Seam correction operations
@@ -1876,88 +1863,92 @@ namespace mu
 
 	TSharedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(GenerateMissingImage);
-
-		// Make a checkered debug image
-		const FImageSize Size(16, 16);
-
-		TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
-
-		switch (Format)
+		// Create the image node if it hasn't been created yet.
+		if (!MissingImage[SIZE_T(Format)])
 		{
-		case EImageFormat::L_UByte:
-		{
-			uint8* DataPtr = GeneratedImage->GetLODData(0);
-			for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+			// Make a checkered debug image
+			const FImageSize Size(16, 16);
+
+			TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
+
+			switch (Format)
 			{
-				if ((P + P/Size[0]) % 2)
-				{
-					DataPtr[0] = 255;
-				}
-				else
-				{
-					DataPtr[0] = 64;
-				}
-
-				DataPtr++;
-			}
-			break;
-		}
-		case EImageFormat::RGB_UByte:
-		{
-			uint8* DataPtr = GeneratedImage->GetLODData(0);
-			for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+			case EImageFormat::L_UByte:
 			{
-				if ((P + P/Size[0]) % 2)
+				uint8* DataPtr = GeneratedImage->GetLODData(0);
+				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
 				{
-					DataPtr[0] = 255;
-					DataPtr[1] = 255;
-					DataPtr[2] = 64;
-				}
-				else
-				{
-					DataPtr[0] = 64;
-					DataPtr[1] = 64;
-					DataPtr[2] = 255;
-				}
+					if ((P + P/Size[0]) % 2)
+					{
+						DataPtr[0] = 255;
+					}
+					else
+					{
+						DataPtr[0] = 64;
+					}
 
-				DataPtr += 3;
+					DataPtr++;
+				}
+				break;
 			}
-			break;
-		}
-		case EImageFormat::BGRA_UByte:
-		case EImageFormat::RGBA_UByte:
-		{
-			uint8* DataPtr = GeneratedImage->GetLODData(0);
-			for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+			case EImageFormat::RGB_UByte:
 			{
-				if ((P + P/Size[0]) % 2)
+				uint8* DataPtr = GeneratedImage->GetLODData(0);
+				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
 				{
-					DataPtr[0] = 255;
-					DataPtr[1] = 255;
-					DataPtr[2] = 64;
-					DataPtr[3] = 255;
-				}
-				else
-				{
-					DataPtr[0] = 64;
-					DataPtr[1] = 64;
-					DataPtr[2] = 255;
-					DataPtr[3] = 128;
-				}
+					if ((P + P/Size[0]) % 2)
+					{
+						DataPtr[0] = 255;
+						DataPtr[1] = 255;
+						DataPtr[2] = 64;
+					}
+					else
+					{
+						DataPtr[0] = 64;
+						DataPtr[1] = 64;
+						DataPtr[2] = 255;
+					}
 
-				DataPtr += 4;
+					DataPtr += 3;
+				}
+				break;
 			}
-			break;
+			case EImageFormat::BGRA_UByte:
+			case EImageFormat::RGBA_UByte:
+			{
+				uint8* DataPtr = GeneratedImage->GetLODData(0);
+				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+				{
+					if ((P + P/Size[0]) % 2)
+					{
+						DataPtr[0] = 255;
+						DataPtr[1] = 255;
+						DataPtr[2] = 64;
+						DataPtr[3] = 255;
+					}
+					else
+					{
+						DataPtr[0] = 64;
+						DataPtr[1] = 64;
+						DataPtr[2] = 255;
+						DataPtr[3] = 128;
+					}
+
+					DataPtr += 4;
+				}
+				break;
+			}
+
+			default:
+				check( false );
+				break;
+
+			}
+
+			MissingImage[(SIZE_T)Format] = GeneratedImage;
 		}
 
-		default:
-			check( false );
-			break;
-
-		}
-
-		return GeneratedImage;
+		return MissingImage[(SIZE_T)Format];
 	}
 
 
