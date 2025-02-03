@@ -32,6 +32,7 @@ const TCHAR FMaterialXManager::TexturePayloadSeparator = TEXT('{');
 FMaterialXManager::FMaterialXManager()
 	: MatchingInputNames{
 	   {{TEXT(""),                            TEXT("amplitude")},   ExpressionInput(UE::Expressions::Inputs::Amplitude)},
+	   {{TEXT(""),                            TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::Amount)},
 	   {{TEXT(""),                            TEXT("bg")},          ExpressionInput(UE::Expressions::Inputs::B)},
 	   {{TEXT(""),                            TEXT("center")},      ExpressionInput(UE::Expressions::Inputs::Center)},
 	   {{TEXT(""),                            TEXT("diminish")},    ExpressionInput(UE::Expressions::Inputs::Diminish)},
@@ -51,6 +52,7 @@ FMaterialXManager::FMaterialXManager()
 	   {{TEXT(""),                            TEXT("lumacoeffs")},  ExpressionInput(UE::Expressions::Inputs::LuminanceFactors)}, // for the moment not yet handled by Interchange, because of the attribute being an advanced pin
 	   {{TEXT(""),                            TEXT("mix")},         ExpressionInput(UE::Expressions::Inputs::Alpha)},
 	   {{TEXT(""),                            TEXT("offset")},      ExpressionInput(UE::Expressions::Inputs::Offset)},
+	   {{TEXT(""),                            TEXT("pivot")},       ExpressionInput(UE::Expressions::Inputs::Pivot)},
 	   {{TEXT(""),                            TEXT("position")},    ExpressionInput(UE::Expressions::Inputs::Position)},
 	   {{TEXT(""),                            TEXT("texcoord")},    ExpressionInput(UE::Expressions::Inputs::Coordinates)},
 	   {{TEXT(""),                            TEXT("octaves")},     ExpressionInput(UE::Expressions::Inputs::Octaves)},
@@ -181,6 +183,7 @@ FMaterialXManager::FMaterialXManager()
 		// Geometric nodes 
 		{mx::Category::GeomColor,    UE::Expressions::Names::VertexColor},
 		// Adjustment nodes,
+		{mx::Category::Contrast,     UE::Expressions::Names::Contrast},
 		{mx::Category::HsvToRgb,     UE::Expressions::Names::HsvToRgb},
 		{mx::Category::Luminance,    UE::Expressions::Names::MaterialXLuminance},
 		{mx::Category::Range,        UE::Expressions::Names::MaterialXRange},
@@ -226,16 +229,19 @@ FMaterialXManager::FMaterialXManager()
 		// Math
 		{mx::Category::Place2D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D")}},
 		{mx::Category::Refract,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract")}},
-		//ColorTransform
+		// ColorTransform
 		{mx::Category::ACEScgToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709")}},
 		{mx::Category::AdobeRgbToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709")}},
 		{mx::Category::LinAdobeRgbToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709")}},
 		{mx::Category::LinDisplayP3ToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709")}},
 		{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709")}},
 		{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709")}},
-		//Procedural
+		// Procedural
 		{mx::Category::RandomFloat,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_RandomFloat.MX_RandomFloat")}},
 		{mx::Category::RandomColor,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_RandomColor.MX_RandomColor")}},
+		// Adjustment
+		{mx::Category::ColorCorrect,	        FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect")}},
+		{mx::Category::HsvAdjust,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust")}},
 	}
 	, bIsSubstrateEnabled{ IInterchangeImportModule::IsAvailable() ? IInterchangeImportModule::Get().IsSubstrateEnabled() : false }
 {
@@ -390,6 +396,9 @@ namespace UE::Interchange::MaterialX
 																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709'"),
 																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_RandomFloat.MX_RandomFloat'"),
 																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_RandomColor.MX_RandomColor'"),
+																TEXT("MaterialFunction'/Engine/Functions/Engine_MaterialFunctions03/Procedurals/HeightToNormalSmooth.HeightToNormalSmooth'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust'"),
 															  });
 
 		return bPackagesLoaded;

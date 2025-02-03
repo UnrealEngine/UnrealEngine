@@ -148,6 +148,7 @@ namespace UE
 			static constexpr const TCHAR* BlackBody = TEXT("BlackBody");
 			static constexpr const TCHAR* Ceil = TEXT("Ceil");
 			static constexpr const TCHAR* Clamp = TEXT("Clamp");
+			static constexpr const TCHAR* Contrast = TEXT("MaterialXContrast");
 			static constexpr const TCHAR* Cosine = TEXT("Cosine");
 			static constexpr const TCHAR* Crossproduct = TEXT("Crossproduct");
 			static constexpr const TCHAR* Desaturation = TEXT("Desaturation");
@@ -223,6 +224,7 @@ namespace UE
 			static constexpr const TCHAR* AGreaterThanB = TEXT("AGreaterThanB");
 			static constexpr const TCHAR* Alpha = TEXT("Alpha");
 			static constexpr const TCHAR* ALessThanB = TEXT("ALessThanB");
+			static constexpr const TCHAR* Amount= TEXT("Amount");
 			static constexpr const TCHAR* Amplitude = TEXT("Amplitude");
 			static constexpr const TCHAR* B = TEXT("B");
 			static constexpr const TCHAR* Background = TEXT("Background");
@@ -608,6 +610,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* NewName = "UE:NewName";
 		static constexpr const char* ParentName = "UE:ParentName";
 		static constexpr const char* UniqueName = "UE:UniqueName";
+		static constexpr const char* GeomPropImage = "UE:GeomPropImage";
 	}
 
 	namespace Category
@@ -727,6 +730,9 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* PointLight = "point_light";
 		static constexpr const char* SpotLight = "spot_light";
 		// Adjustment nodes
+		static constexpr const char* ColorCorrect = "colorcorrect";
+		static constexpr const char* Contrast = "contrast";
+		static constexpr const char* HsvAdjust = "hsvadjust";
 		static constexpr const char* HsvToRgb = "hsvtorgb";
 		static constexpr const char* Luminance = "luminance";
 		static constexpr const char* Range = "range";

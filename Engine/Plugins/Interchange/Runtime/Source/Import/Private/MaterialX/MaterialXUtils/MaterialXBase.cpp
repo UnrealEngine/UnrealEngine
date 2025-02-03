@@ -20,9 +20,12 @@ void FMaterialXBase::UpdateDocumentRecursively(MaterialX::GraphElementPtr Graph)
 	static std::set<std::string> SkippedCategories{
 		mx::Category::ACEScgToLinRec709,
 		mx::Category::AdobeRgbToLinRec709,
+		mx::Category::ColorCorrect,
+		mx::Category::Contrast,
 		mx::Category::Distance,
 		mx::Category::Extract,
 		mx::Category::Fractal3D,
+		mx::Category::HsvAdjust,
 		mx::Category::LinAdobeRgbToLinRec709,
 		mx::Category::LinDisplayP3ToLinRec709,
 		mx::Category::Noise2D,
