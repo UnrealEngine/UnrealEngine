@@ -265,11 +265,12 @@ FViewportCameraTransform::FViewportCameraTransform()
 	, LookAt( FVector::ZeroVector )
 	, StartLocation( FVector::ZeroVector )
 	, OrthoZoom( DEFAULT_ORTHOZOOM )
+	, MaxLocation( UE_DOUBLE_HUGE_DISTANCE )
 {}
 
 void FViewportCameraTransform::SetLocation( const FVector& Position )
 {
-	FVector ClampedPosition = Position.BoundToCube(WORLD_MAX);
+	FVector ClampedPosition = Position.BoundToCube(MaxLocation);
 	ViewLocation = ClampedPosition;
 	DesiredLocation = ViewLocation;
 }
@@ -549,6 +550,19 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	FSlateApplication::Get().OnWindowDPIScaleChanged().AddRaw(this, &FEditorViewportClient::HandleWindowDPIScaleChanged);
 
 	RegisterDragTools();
+
+	double MaxViewLocation = HALF_WORLD_MAX;
+	if(GetScene() != nullptr && GetScene()->GetWorld() != nullptr)
+	{
+		AWorldSettings* WorldSettings = GetScene()->GetWorld()->GetWorldSettings(false);
+		bool bEnableWorldBoundsChecks = WorldSettings ? WorldSettings->bEnableWorldBoundsChecks : true;
+		if (!bEnableWorldBoundsChecks)
+		{
+			MaxViewLocation = UE_DOUBLE_HUGE_DISTANCE;
+		}
+	}
+	ViewTransformPerspective.SetMaxLocation(MaxViewLocation);
+	ViewTransformOrthographic.SetMaxLocation(MaxViewLocation);
 }
 
 FEditorViewportClient::~FEditorViewportClient()

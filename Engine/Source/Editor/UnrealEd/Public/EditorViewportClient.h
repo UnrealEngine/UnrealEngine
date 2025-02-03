@@ -244,6 +244,11 @@ public:
 		OrthoZoom = InOrthoZoom;
 	}
 
+	void SetMaxLocation( double InMaxLocation )
+	{
+		MaxLocation = InMaxLocation;
+	}
+
 	/** Check if transition curve is playing. */
 	UNREALED_API bool IsPlaying();
 
@@ -297,6 +302,8 @@ private:
 	FVector StartLocation;
 	/** Ortho zoom amount */
 	float OrthoZoom;
+	/** Location is clamped to a box around the origin with this radius */
+	double MaxLocation;
 };
 
 /** Parameter struct for editor viewport view modifiers */
