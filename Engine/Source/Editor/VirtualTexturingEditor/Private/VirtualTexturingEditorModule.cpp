@@ -124,8 +124,9 @@ void FVirtualTexturingEditorModule::ConvertVirtualTextures(const TArray<UTexture
 {
 	FVirtualTextureConversionWorker VirtualTextureConversionWorker(bConvertBackToNonVirtual);
 	VirtualTextureConversionWorker.UserTextures = ObjectPtrWrap(Textures);
-	//We want all given texture to be added, so we put a minimum texture size of 0
-	VirtualTextureConversionWorker.FilterList(0);
+	// FilterList takes a threshold that is either greater or less than according to which direction we are converting in.
+	const int32 FilterListSizeThreshold = bConvertBackToNonVirtual ? MAX_int32 : 0;
+	VirtualTextureConversionWorker.FilterList(FilterListSizeThreshold);
 	if (RelatedMaterials)
 	{
 		VirtualTextureConversionWorker.Materials.Append(*RelatedMaterials);
