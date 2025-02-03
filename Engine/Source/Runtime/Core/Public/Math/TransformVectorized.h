@@ -1250,7 +1250,7 @@ public:
 		TMatrix<T> M = InMatrix;
 
 		// Get the 3D scale from the matrix
-		TVector<T> InScale = M.ExtractScaling();
+		TVector<T> InScale = M.ExtractScaling(0);
 		Scale3D = VectorLoadFloat3_W0(&InScale);
 
 		// If there is negative scaling going on, we handle that here

@@ -1138,7 +1138,7 @@ public:
 		TMatrix<T> M = InMatrix;
 
 		// Get the 3D scale from the matrix
-		Scale3D = M.ExtractScaling();
+		Scale3D = M.ExtractScaling(0);
 
 		// If there is negative scaling going on, we handle that here
 		if (InMatrix.Determinant() < 0.f)
