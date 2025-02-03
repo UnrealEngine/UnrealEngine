@@ -163,6 +163,10 @@ struct FContentBrowserConfig
 		, bCanShowLockButton(true)
 		, bCanSetAsPrimaryBrowser(true)
 	{ }
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FContentBrowserConfig& operator=(const FContentBrowserConfig&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 
