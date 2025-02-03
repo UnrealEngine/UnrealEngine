@@ -20,7 +20,6 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
-					"DeveloperSettings",
 					"UnrealEd",
 				}
 			);
