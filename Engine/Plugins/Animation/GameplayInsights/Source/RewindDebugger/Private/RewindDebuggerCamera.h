@@ -22,6 +22,7 @@ public:
 	void Initialize();
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
+	virtual FString GetName() { return TEXT("RewindDebuggerCamera"); }
 
 	ERewindDebuggerCameraMode CameraMode() const;
 	void SetCameraMode(ERewindDebuggerCameraMode Mode);

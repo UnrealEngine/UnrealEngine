@@ -17,6 +17,8 @@ public:
 	void OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player);
 	virtual ~FRewindDebuggerVLog();
 
+	virtual FString GetName() { return TEXT("FRewindDebuggerVLog"); }
+
 	void Initialize();
 	void MakeCategoriesMenu(UToolMenu* Menu);
 	void MakeLogLevelMenu(UToolMenu* Menu);

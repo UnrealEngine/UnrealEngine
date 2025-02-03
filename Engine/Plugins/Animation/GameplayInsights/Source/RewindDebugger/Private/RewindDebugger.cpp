@@ -1183,6 +1183,7 @@ void FRewindDebugger::Tick(float DeltaTime)
 		// update extensions
 		IterateExtensions([DeltaTime, this](IRewindDebuggerExtension* Extension)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Extension->GetName());
 				Extension->Update(DeltaTime, this);
 			}
 		);

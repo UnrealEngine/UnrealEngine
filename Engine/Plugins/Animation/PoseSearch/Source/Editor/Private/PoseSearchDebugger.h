@@ -30,7 +30,7 @@ public:
 	static FDebugger* Get() { return Debugger; }
 	static void Initialize();
 	static void Shutdown();
-	static const FName ModularFeatureName;
+	virtual FString GetName() { return TEXT("PoseSearchDebugger"); }
 
 	// Shared data from the Rewind Debugger singleton
 	static bool IsPIESimulating();

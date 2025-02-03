@@ -18,7 +18,10 @@ class REWINDDEBUGGERINTERFACE_API IRewindDebuggerExtension : public IModularFeat
 public:
 	static const FName ModularFeatureName;
 
-	// called while scrubbing, playing back, or paused
+	// debugging name for this extension
+	virtual FString GetName() { return TEXT("RewindDebugger Extension"); }
+
+ 	// called while scrubbing, playing back, or paused
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) {};
 
 	// called when recording has started

@@ -31,6 +31,7 @@ public:
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
 	virtual void Clear(IRewindDebugger* RewindDebugger) override;
+	virtual FString GetName() { return TEXT("RewindDebuggerAnimation"); }
 	
 	void OnPIEResumed(bool bSimulating);
 	void OnPIEStopped(bool bSimulating);
