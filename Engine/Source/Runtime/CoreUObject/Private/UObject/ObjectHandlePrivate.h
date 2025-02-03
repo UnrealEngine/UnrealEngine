@@ -43,26 +43,6 @@ namespace UE::CoreUObject::Private
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 			return FRemoteObjectId();
 		}
-
-		FORCEINLINE static FRemoteServerId GetRemoteOwnerServerId(const UObjectBase* Object)
-		{
-			FRemoteServerId Result;
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (Object)
-			{
-				if (UNLIKELY(Object->InternalIndex < 0))
-				{
-					Result = Object->GetPendingRegistrantRemoteOwnerServerId();
-				}
-				else
-				{
-					Result = GUObjectArray.GetRemoteOwnerServerId(Object->InternalIndex);
-				}
-			}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
-			return Result;
-		}
 	};
 }
 

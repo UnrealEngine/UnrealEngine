@@ -28,9 +28,9 @@ namespace UE::RemoteObject::Private
 	void MarkAsLocal(UObject* Object);
 
 	/**
-	* Registers a stub for a remote object that is known to be owned by a specific server
+	* Registers a stub for a remote object that is known to be resident on a specific server
 	*/
-	void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId);
+	void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId);
 
 	/**
 	* Registers object for sharing, marking it as owned by the current server

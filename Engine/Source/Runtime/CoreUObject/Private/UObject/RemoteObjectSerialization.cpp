@@ -612,7 +612,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const TAr
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteServerId OwnerServerId, const FRemoteObjectHeader& Header, FRemoteObjectConstructionOverrides* ConstructionOverrides)
+UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectConstructionOverrides* ConstructionOverrides)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -642,8 +642,6 @@ UObject* ConstructRemoteObject(const FRemoteServerId OwnerServerId, const FRemot
 			Name = FName();
 			Object = nullptr;
 		}
-
-		ChangeOwnerServerId(Object, OwnerServerId);
 	}
 	else
 	{
@@ -652,8 +650,6 @@ UObject* ConstructRemoteObject(const FRemoteServerId OwnerServerId, const FRemot
 		{
 			// The object already exists on this server but has been renamed
 			Name = Object->GetFName();
-
-			ChangeOwnerServerId(Object, OwnerServerId);
 		}
 	}
 
@@ -667,7 +663,6 @@ UObject* ConstructRemoteObject(const FRemoteServerId OwnerServerId, const FRemot
 		Params.Template = Header.Archetype.Get();
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		Params.RemoteId = Header.RemoteId;
-		Params.RemoteOwnerServerId = OwnerServerId;
 		Params.RemoteSubObjectOverrides = ConstructionOverrides;
 #endif
 
@@ -681,7 +676,6 @@ UObject* ConstructRemoteObject(const FRemoteServerId OwnerServerId, const FRemot
 	}
 
 	checkf(FRemoteObjectId(Object) == Header.RemoteId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *Header.RemoteId.ToString());
-	checkf(GetOwnerServerId(Object) == OwnerServerId, TEXT("Created an object with a different Owner:%s than requested:%s"), *GetOwnerServerId(Object).ToString(), *OwnerServerId.ToString());
 
 	MarkAsLocal(Object);
 
@@ -849,7 +843,15 @@ int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& Ob
 		OutObjects.Reserve(ObjectHeaders.Num());
 		for (int32 ObjectIndex = 0; ObjectIndex < ObjectHeaders.Num(); ++ObjectIndex)
 		{
-			OutObjects.Add(ConstructRemoteObject(OwnerServerId, ObjectHeaders[ObjectIndex], &ConstructionOverrides));
+			OutObjects.Add(ConstructRemoteObject(ObjectHeaders[ObjectIndex], &ConstructionOverrides));
+		}
+
+		// ensure remote object stubs are created and ownership is assigned
+		for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
+		{
+			UObject* Object = OutObjects[ObjectIndex];
+			UE::RemoteObject::Private::RegisterRemoteObjectId(FRemoteObjectId(Object), LocalServerId);
+			ChangeOwnerServerId(Object, OwnerServerId);
 		}
 
 		// Deserialize all objects

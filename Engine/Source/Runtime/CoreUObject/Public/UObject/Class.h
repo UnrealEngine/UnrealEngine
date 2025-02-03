@@ -3263,7 +3263,6 @@ public:
 	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		, FRemoteObjectId RemoteId
-		, FRemoteServerId RemoteOwnerServerId
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	) override;
 	COREUOBJECT_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;

@@ -484,9 +484,9 @@ void RegisterSharedObject(UObject* Object)
 	UE::RemoteObject::Private::RegisterSharedObject(Object);
 }
 
-void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId OwnerServerId)
+void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId)
 {
-	UE::RemoteObject::Private::RegisterRemoteObjectId(Id, OwnerServerId);
+	UE::RemoteObject::Private::RegisterRemoteObjectId(Id, ResidentServerId);
 }
 
 void MigrateObjectToRemoteServer(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)

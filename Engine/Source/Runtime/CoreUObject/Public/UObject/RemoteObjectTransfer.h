@@ -118,7 +118,7 @@ namespace UE::RemoteObject::Transfer
 	* @param ObjectId Remote object id
 	* @param OwnerServerId Id of a remote server that currently owns the object
 	*/
-	COREUOBJECT_API void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId OwnerServerId);
+	COREUOBJECT_API void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId);
 
 	/**
 	* Registers object for sharing, marking it as owned by the current server

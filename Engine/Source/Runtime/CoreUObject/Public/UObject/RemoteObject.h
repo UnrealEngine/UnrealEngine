@@ -41,6 +41,10 @@ namespace UE::RemoteObject::Handle
 		/** Server id that where the object currently resides */
 		FRemoteServerId ResidentServerId;
 
+		/** Server id of the server that has ownership of the object
+		    (note: only valid if the object is Local) */
+		FRemoteServerId OwningServerId;
+
 		FRemoteObjectStub() = default;
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
 	};

@@ -241,30 +241,54 @@ bool IsRemote(const UObject* Object)
 
 bool IsOwned(const UObject* Object)
 {
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Private;
+
 	bool Result = false;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
-	checkf(ObjectItem, TEXT("Attempting to get owner id for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
-	Result = (ObjectItem->RemoteOwnerServerId == GetGlobalServerId());
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	if (RemoteStub)
+	{
+		Result = (RemoteStub->OwningServerId == GetGlobalServerId());
+	}
+	else
+	{
+		// if the object wasn't received or ever migrated, we own it locally
+		Result = true;
+	}
 #endif
 	return Result;
 }
 
 FRemoteServerId GetOwnerServerId(const UObject* Object)
 {
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Private;
+
 	FRemoteServerId Result;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
-	Result = ObjectItem->RemoteOwnerServerId;
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	if (RemoteStub)
+	{
+		Result = RemoteStub->OwningServerId;
+	}
+	else
+	{
+		// if the object wasn't received or ever migrated, we own it locally
+		Result = GetGlobalServerId();
+	}
 #endif
 	return Result;
 }
 
 void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId)
 {
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Private;
+	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
-	ObjectItem->RemoteOwnerServerId = NewOwnerServerId;
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	RemoteStub->OwningServerId = NewOwnerServerId;
 #endif
 }
 

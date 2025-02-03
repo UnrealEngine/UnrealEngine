@@ -63,7 +63,6 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Globally unqiue id of this object
 	FRemoteObjectId RemoteId;
-	FRemoteServerId RemoteOwnerServerId;
 #endif
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
@@ -135,11 +134,6 @@ public:
 	FORCEINLINE FRemoteObjectId GetRemoteId() const
 	{
 		return RemoteId;
-	}
-
-	FORCEINLINE FRemoteServerId GetRemoteOwnerServerId() const
-	{
-		return RemoteOwnerServerId;
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
@@ -809,7 +803,7 @@ public:
 class FUObjectArray
 {
 	friend class UObject;
-	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, int32, FRemoteObjectId, FRemoteServerId, class FGCReconstructionGuard*);
+	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, int32, FRemoteObjectId, class FGCReconstructionGuard*);
 
 private:
 	/**
@@ -930,7 +924,7 @@ public:
 	 * @param	AlreadyAllocatedIndex already allocated internal index to use, negative value means allocate a new index
 	 * @param	SerialNumber serial number to use
 	 */
-	COREUOBJECT_API void AllocateUObjectIndex(class UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex = -1, int32 SerialNumber = 0, FRemoteObjectId RemoteId = FRemoteObjectId(), FRemoteServerId RemoteOwnerServerId = FRemoteServerId());
+	COREUOBJECT_API void AllocateUObjectIndex(class UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex = -1, int32 SerialNumber = 0, FRemoteObjectId RemoteId = FRemoteObjectId());
 
 	/**
 	 * Returns a UObject index top to the global uobject array
@@ -1187,13 +1181,6 @@ public:
 		FUObjectItem* ObjectItem = IndexToObject(Index);
 		checkSlow(ObjectItem);
 		return ObjectItem->GetRemoteId();
-	}
-
-	FORCEINLINE FRemoteServerId GetRemoteOwnerServerId(int32 Index)
-	{
-		FUObjectItem* ObjectItem = IndexToObject(Index);
-		checkSlow(ObjectItem);
-		return ObjectItem->GetRemoteOwnerServerId();
 	}
 #endif
 
