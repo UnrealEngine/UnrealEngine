@@ -46,7 +46,9 @@ void UCustomizableObjectNodeModifierRemoveMesh::PinConnectionListChanged(UEdGrap
 FText UCustomizableObjectNodeModifierRemoveMesh::GetTooltipText() const
 {
 	return LOCTEXT("Remove_Mesh_Tooltip",
-	"Removes the faces of a material that are defined only by vertexes shared by the material and the input mesh.It also removes any vertex\nand edge that only define deleted faces, they are not left dangling. If the mesh removed covers at least all the faces included in one or\nmore layout blocs, those blocs are removed, freeing final texture layout space.");
+	"Removes the faces of a mesh section that are defined only by the vertexes shared by said mesh section and the input mesh. \n"
+	"It also removes any vertex and edge that only define deleted faces. \n"
+	"If the removed mesh covers all the faces included in one or more layout blocks those blocks get removed, freeing layout space in the final texture.");
 }
 
 bool UCustomizableObjectNodeModifierRemoveMesh::IsSingleOutputNode() const

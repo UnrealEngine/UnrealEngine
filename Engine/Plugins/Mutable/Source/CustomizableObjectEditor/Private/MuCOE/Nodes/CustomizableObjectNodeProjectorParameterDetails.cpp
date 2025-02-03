@@ -31,9 +31,17 @@ void FCustomizableObjectNodeProjectorParameterDetails::CustomizeDetails( IDetail
 {
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
+	// Set the order in which the categories will be displayed. This is required because we are editing some of them and that makes them change order
+	DetailBuilder.SortCategories([](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap)
+	{
+		(*CategoryMap.FindChecked(FName("Clipboard"))).SetSortOrder(0);
+		(*CategoryMap.FindChecked(FName("CustomizableObject"))).SetSortOrder(1);
+		(*CategoryMap.FindChecked(FName("ProjectorSnapToBone"))).SetSortOrder(2);
+		(*CategoryMap.FindChecked(FName("UI"))).SetSortOrder(3);
+	});
+
 	NodeConstant = nullptr;
 	NodeParameter = nullptr;
-	DetailBuilderPtr = &DetailBuilder;
 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
@@ -48,9 +56,9 @@ void FCustomizableObjectNodeProjectorParameterDetails::CustomizeDetails( IDetail
 		}
 	}
 
+	
 	IDetailCategoryBuilder& BlocksCategory = DetailBuilder.EditCategory( "Clipboard" );
-	//BlocksCategory.CategoryIcon( "ActorClassIcon.CustomizableObject" );
-
+	
 	if ((NodeConstant != nullptr) || (NodeParameter != nullptr))
 	{
 		BlocksCategory.AddCustomRow( LOCTEXT("FCustomizableObjectNodeProjectorParameterDetails", "Projector Data") )
@@ -91,91 +99,35 @@ void FCustomizableObjectNodeProjectorParameterDetails::CustomizeDetails( IDetail
 	const FSimpleDelegate OnReferenceSkeletonComponentChangedDelegate =
 		FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeProjectorParameterDetails::OnReferenceSkeletonComponentChanged);
 	ReferenceSkeletonIndexPropertyHandle->SetOnPropertyValueChanged(OnReferenceSkeletonComponentChangedDelegate);
+	
+	CaptureContextData();
+	CacheSkeletalMeshBoneNames();
 
-	IDetailCategoryBuilder& SnapToBoneCategory = DetailBuilder.EditCategory("ProjectorSnapToBone");
-	DetailBuilder.HideProperty("ProjectorBone");
+	// Add them to the parent combo box
+	TSharedRef<IPropertyHandle> BoneProperty = DetailBuilder.GetProperty("ProjectorBone");
 
-	SkeletalMesh = nullptr;
-	TSharedPtr<FString> BoneToSelect;
+	DetailBuilder.EditDefaultProperty(BoneProperty)
+	->CustomWidget()
+	.Visibility(TAttribute<EVisibility>(this, &FCustomizableObjectNodeProjectorParameterDetails::ShouldBoneDropdownBeVisible))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text( LOCTEXT("FCustomizableObjectNodeRemoveMeshDetails", "Projector Bone"))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
 
-	UCustomizableObject* CustomizableObject = nullptr;
-	FName ProjectorBoneName;
-	FName ReferenceComponent;
-
-	if (NodeConstant != nullptr)
-	{
-		CustomizableObject = Cast<UCustomizableObject>(NodeConstant->GetCustomizableObjectGraph()->GetOuter());
-		ProjectorBoneName = NodeConstant->ProjectorBone;
-		ReferenceComponent = NodeConstant->ReferenceSkeletonComponent;
-	}
-	else if (NodeParameter != nullptr)
-	{
-		CustomizableObject = Cast<UCustomizableObject>(NodeParameter->GetCustomizableObjectGraph()->GetOuter());
-		ProjectorBoneName = NodeParameter->ProjectorBone;
-		ReferenceComponent = NodeParameter->ReferenceSkeletonComponent;
-	}
-
-	//UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(Node->GetCustomizableObjectGraph()->GetOuter());
-
-	if (CustomizableObject)
-	{
-		SkeletalMesh = CustomizableObject->GetComponentMeshReferenceSkeletalMesh(ReferenceComponent);
-	}
-
-	if (SkeletalMesh)
-	{
-		BoneComboOptions.Empty();
-			
-		for (int32 i = 0; i < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++i)
-		{
-			FName BoneName = SkeletalMesh->GetRefSkeleton().GetBoneName(i);
-			BoneComboOptions.Add(MakeShareable(new FString(BoneName.ToString())));
-
-			if (BoneName == ProjectorBoneName)
-			{
-				BoneToSelect = BoneComboOptions.Last();
-			}
-		}
-
-        BoneComboOptions.Sort(CompareNames);
-
-		// Add them to the parent combo box
-		TSharedRef<IPropertyHandle> BoneProperty = DetailBuilder.GetProperty("ProjectorBone");
-
-		SnapToBoneCategory.AddCustomRow(LOCTEXT("UCustomizableObjectNodeProjectorParameter", "Projector Bone"))
-		[
-			SNew(SProperty, BoneProperty)
-			.ShouldDisplayName(false)
-			.CustomWidget()
-			[
-				SNew(SBorder)
-				.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
-				.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
-				.HAlign(EHorizontalAlignment::HAlign_Fill)
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text( LOCTEXT("FCustomizableObjectNodeRemoveMeshDetails", "Projector Bone"))
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-					]
-					+SHorizontalBox::Slot().HAlign(HAlign_Fill)
-					[
-						SNew(STextComboBox)
-						.OptionsSource(&BoneComboOptions)
-						.InitiallySelectedItem(BoneToSelect)
-						.OnSelectionChanged(this, &FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionChanged, BoneProperty)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-					]
-				]
-			]
-		];
-	}
+	].ValueContent()
+	[
+		SAssignNew(BoneSelectionComboBox, STextComboBox)
+		.OptionsSource(&BoneComboOptions)
+		.InitiallySelectedItem(BoneToSelect)
+		.OnSelectionChanged(this, &FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionChanged, BoneProperty)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	];
+	
 }
 
 
-FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorCopyPressed()
+FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorCopyPressed() const
 {
 	FString ExportedText;
 
@@ -196,7 +148,7 @@ FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorCopyPressed(
 }
 
 
-FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorPastePressed()
+FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorPastePressed() const
 {
 	FScopedTransaction Transaction(LOCTEXT("PasteTransform", "Paste Transform"));
 	
@@ -231,11 +183,67 @@ FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorPastePressed
 	return FReply::Handled();
 }
 
-void FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, TSharedRef<IPropertyHandle> BoneProperty)
+
+void FCustomizableObjectNodeProjectorParameterDetails::CaptureContextData()
+{
+	UCustomizableObject* CustomizableObject = nullptr;
+	FName ReferenceComponent;
+
+	if (NodeConstant != nullptr)
+	{
+		CustomizableObject = Cast<UCustomizableObject>(NodeConstant->GetCustomizableObjectGraph()->GetOuter());
+		ProjectorBoneName = NodeConstant->ProjectorBone;
+		ReferenceComponent = NodeConstant->ReferenceSkeletonComponent;
+	}
+	else if (NodeParameter != nullptr)
+	{
+		CustomizableObject = Cast<UCustomizableObject>(NodeParameter->GetCustomizableObjectGraph()->GetOuter());
+		ProjectorBoneName = NodeParameter->ProjectorBone;
+		ReferenceComponent = NodeParameter->ReferenceSkeletonComponent;
+	}
+
+	SkeletalMesh = nullptr;
+	if (CustomizableObject)
+	{
+		SkeletalMesh = CustomizableObject->GetComponentMeshReferenceSkeletalMesh(ReferenceComponent);
+	}
+}
+
+
+void FCustomizableObjectNodeProjectorParameterDetails::CacheSkeletalMeshBoneNames()
+{
+	BoneComboOptions.Empty();
+	
+	BoneToSelect.Reset();
+	if (BoneSelectionComboBox)
+	{
+		// Ensure the combo box displayed element is reset when changing the data being pointed at by "BoneToSelect"
+		BoneSelectionComboBox->ClearSelection();
+	}
+	
+	if (SkeletalMesh)
+	{
+		for (int32 i = 0; i < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++i)
+		{
+			FName BoneName = SkeletalMesh->GetRefSkeleton().GetBoneName(i);
+			BoneComboOptions.Add(MakeShareable(new FString(BoneName.ToString())));
+	
+			if (BoneName == ProjectorBoneName)
+			{
+				BoneToSelect = BoneComboOptions.Last();
+			}
+		}
+	
+		BoneComboOptions.Sort(CompareNames);
+	}
+}
+
+
+void FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionChanged(TSharedPtr<FString> InSelection, ESelectInfo::Type InSelectInfo, TSharedRef<IPropertyHandle> InBoneProperty)
 {
 	for (int OptionIndex = 0; OptionIndex < BoneComboOptions.Num(); ++OptionIndex)
 	{
-		if (BoneComboOptions[OptionIndex] == Selection)
+		if (BoneComboOptions[OptionIndex] == InSelection)
 		{
 			FVector Location = FVector::ZeroVector;
 			FVector Direction = FVector::ForwardVector;
@@ -243,7 +251,7 @@ void FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionCh
 			if (SkeletalMesh)
 			{
 				const TArray<FTransform>& BoneArray = SkeletalMesh->GetRefSkeleton().GetRefBonePose();
-				int32 ParentIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(FName(**Selection));
+				int32 ParentIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(FName(**InSelection));
 
 				FVector ChildLocation = FVector::ForwardVector;
 
@@ -286,7 +294,7 @@ void FCustomizableObjectNodeProjectorParameterDetails::OnBoneComboBoxSelectionCh
 				}
 			}
 
-			BoneProperty->SetValue(*BoneComboOptions[OptionIndex].Get());
+			InBoneProperty->SetValue(*BoneComboOptions[OptionIndex].Get());
 
 			return;
 		}
@@ -304,8 +312,22 @@ void FCustomizableObjectNodeProjectorParameterDetails::OnReferenceSkeletonCompon
 	{
 		NodeParameter->ProjectorBone = FName();
 	}
-
-	DetailBuilderPtr->ForceRefreshDetails();
+	
+	CaptureContextData();
+	CacheSkeletalMeshBoneNames();
 }
+
+
+EVisibility FCustomizableObjectNodeProjectorParameterDetails::ShouldBoneDropdownBeVisible() const
+{
+	if (BoneComboOptions.Num() > 0)
+	{
+		return EVisibility::Visible;
+	}
+
+	return EVisibility::Collapsed;
+}
+
+
 
 #undef LOCTEXT_NAMESPACE
