@@ -39,12 +39,12 @@ struct FMeshDrawCommandPassStats
 {
 	friend class FMeshDrawCommandStatsManager;
 	
-	FName PassName;										//< Name of the pass
+	const TCHAR* PassName;										//< Name of the pass
 	bool bBuildRenderingCommandsCalled = false;			//< Have the final render commands been build and is the passed used
 	TArray<FVisibleMeshDrawCommandStatsData> DrawData;	//< All the draw commands
 	TSet<FRHIBuffer*> CustomIndirectArgsBuffers;		//< Set of all the custom indirect args used by the draw commands - needs manual readback requests
 
-	FMeshDrawCommandPassStats(FName InPassName) : PassName(InPassName)
+	FMeshDrawCommandPassStats(const TCHAR* InPassName) : PassName(InPassName)
 	{
 	}
 
@@ -74,7 +74,7 @@ public:
 	FMeshDrawCommandStatsManager();
 
 	/** Create the pass stats - object will only be returned when stat collection for this frame is enabled */
-	FMeshDrawCommandPassStats* CreatePassStats(FName PassName);
+	FMeshDrawCommandPassStats* CreatePassStats(const TCHAR* PassName);
 	/** Queue readback from GPU for given RDG managed indirect arg buffer */
 	FRHIGPUBufferReadback* QueueDrawRDGIndirectArgsReadback(FRDGBuilder& GraphBuilder, FRDGBuffer* DrawIndirectArgsRDG);
 	/** Queue readback from GPU for all custom indirect args buffers used in current frame */

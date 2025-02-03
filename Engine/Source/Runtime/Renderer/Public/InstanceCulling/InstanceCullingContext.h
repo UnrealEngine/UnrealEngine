@@ -113,7 +113,7 @@ public:
 	 *                  NOTE: only one PrevHZB target is allowed accross all passes currently, so either must be atlased or otherwise the same.
 	 */
 	RENDERER_API FInstanceCullingContext(
-		FName PassName,
+		const TCHAR* PassName,
 		EShaderPlatform ShaderPlatform,
 		FInstanceCullingManager* InInstanceCullingManager, 
 		TArrayView<const int32> InViewIds, 

@@ -223,7 +223,7 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 		});
 }
 
-FMeshDrawCommandPassStats* FMeshDrawCommandStatsManager::CreatePassStats(FName PassName)
+FMeshDrawCommandPassStats* FMeshDrawCommandStatsManager::CreatePassStats(const TCHAR* PassName)
 {
 	if (!bCollectStats)
 	{

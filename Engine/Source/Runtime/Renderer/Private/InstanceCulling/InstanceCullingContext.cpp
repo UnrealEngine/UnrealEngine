@@ -169,7 +169,7 @@ uint32 FInstanceCullingContext::GetInstanceIdNumElements() const
 }
 
 FInstanceCullingContext::FInstanceCullingContext(
-	FName PassName,
+	const TCHAR* PassName,
 	EShaderPlatform InShaderPlatform,
 	FInstanceCullingManager* InInstanceCullingManager, 
 	TArrayView<const int32> InViewIds, 
@@ -191,7 +191,7 @@ FInstanceCullingContext::FInstanceCullingContext(
 #if MESH_DRAW_COMMAND_STATS
 	if (FMeshDrawCommandStatsManager* Instance = FMeshDrawCommandStatsManager::Get())
 	{
-		if (FCString::Strcmp(*(PassName.ToString()), TEXT("HitProxy")) != 0)
+		if (FCString::Strcmp(PassName, TEXT("HitProxy")) != 0)
 		{
 			MeshDrawCommandPassStats = Instance->CreatePassStats(PassName);
 		}
