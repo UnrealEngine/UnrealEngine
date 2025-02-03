@@ -240,6 +240,7 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 
 void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 {
+	FScopeLock Lock(&Cs);
 	if (ShaderInfos.Num())
 	{
 		if (InfoFilePath.Len())
