@@ -125,6 +125,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void SetSearchText(const FText& NewText) override;
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) override;
 	virtual void DockContentBrowserDrawer() override;
+	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory) override;
+	virtual void UnregisterContentSourceFactory(const FName& InContentSourceName) override;
+	virtual void ForEachContentSourceFactory(const TFunctionRef<void(const FName&, const FContentSourceFactory&)>& InFunction) override;
+	virtual FOnContentSourceFactoriesChanged& OnContentSourceFactoriesChanged() override;
 
 	/** Broadcast that the favorites have changed. */
 	void BroadcastFavoritesChanged() const;
@@ -220,4 +224,7 @@ private:
 
 	DECLARE_MULTICAST_DELEGATE(FOnFavoritesChangedDelegate);
 	FOnFavoritesChangedDelegate OnFavoritesChanged;
+
+	TMap<FName, FContentSourceFactory> ContentSourceFactories;
+	FOnContentSourceFactoriesChanged ContentSourceFactoriesChangedEvent;
 };

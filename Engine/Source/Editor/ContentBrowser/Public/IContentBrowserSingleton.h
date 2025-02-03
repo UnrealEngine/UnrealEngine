@@ -47,6 +47,11 @@ namespace EAssetViewType
 	};
 }
 
+namespace UE::Editor::ContentBrowser
+{
+	class IContentSource;
+}
+
 
 /** A selection of items in the Content Browser */
 struct FContentBrowserSelection
@@ -142,7 +147,9 @@ struct FContentBrowserConfig
 		, ThumbnailScale(0.1f)
 		, InitialAssetViewType(EAssetViewType::Tile)
 		, SelectedCollection(nullptr, NAME_None, ECollectionShareType::CST_Local)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, SelectedCollectionName( NAME_None, ECollectionShareType::CST_Local )
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bShowBottomToolbar(true)
 		, bCanShowClasses(true)
 		, bUseSourcesView(true)
@@ -814,4 +821,20 @@ public:
 
 	/** Docks the current content browser drawer as a tabbed content browser in a layout */
 	virtual void DockContentBrowserDrawer() = 0;
+
+	/** Factory delegate that instantiates a content source  */
+	DECLARE_DELEGATE_RetVal(TSharedRef<UE::Editor::ContentBrowser::IContentSource>, FContentSourceFactory)
+
+	/** Register a content source by name, causing it to appear in the content sources bar as selectable (if the bar is enabled)  */
+	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory) = 0;
+
+	/** Unregister a content source by name */
+	virtual void UnregisterContentSourceFactory(const FName& InContentSourceName) = 0;
+
+	/** Execute a delegate for each registered content source factory */
+	virtual void ForEachContentSourceFactory(const TFunctionRef<void(const FName&, const FContentSourceFactory&)>& InFunction) = 0;
+
+	/** Delegate fired when a new content source factory is registered/unregistered */
+	DECLARE_MULTICAST_DELEGATE(FOnContentSourceFactoriesChanged)
+	virtual FOnContentSourceFactoriesChanged& OnContentSourceFactoriesChanged() = 0;
 };

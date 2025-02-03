@@ -29,11 +29,18 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/ParentWidgetSwitcher.h"
 
-namespace UE::Editor::ContentBrowser::Private
+namespace UE::Editor::ContentBrowser
 {
-	class SContentBrowserSourceTree;
-	class FContentBrowserSourceTreeEntry;
-	class SContentBrowserSourceTreeArea;
+	class SContentSourcesView;
+	class SLegacyContentSource;
+
+	namespace Private
+	{
+		class SContentBrowserSourceTree;
+		class FContentBrowserSourceTreeEntry;
+		class SContentBrowserSourceTreeArea;
+	}
+	
 }
 
 class FContentBrowserItemDataTemporaryContext;
@@ -589,6 +596,9 @@ private:
 	/** Bind our UI commands */
 	void BindCommands();
 
+	/** Unbind our UI commands */
+	void UnbindCommands();
+
 	/** Gets the visibility of the favorites view */
 	EVisibility GetFavoriteFolderVisibility() const;
 
@@ -666,7 +676,67 @@ private:
 	FContentBrowserInstanceConfig* CreateEditorConfigIfRequired();
 
 	void UpdatePrivateContentFeatureEnabled(bool bUpdateFilterIfChanged);
+
+	/** Executed when the legacy content source is enabled. */
+	void OnLegacyContentSourceEnabled();
+	
+	/** Executed when the legacy content source is enabled. */
+	void OnLegacyContentSourceDisabled();
+	
+	/** Create the content browser widgets (SPathView, SAssetView, search and filter bars etc) */
+	TSharedRef<SWidget> CreateLegacyAssetViewWidgets();
+	
 private:
+
+	/** Struct that contains the widgets used by content browser's default layout (i.e Legacy Content Source) */
+	struct FLegacyContentSourceWidgets
+	{
+		/** The context menu manager for the path view */
+		TSharedPtr<class FPathContextMenu> PathContextMenu;
+
+		/** The asset view widget */
+		TSharedPtr<SAssetView> AssetViewPtr;
+
+		/** The border that holds the content in AssetView */
+		TSharedPtr<SBorder> AssetViewBorder;
+		
+		/** A helper class to manage asset context menu options */
+		TSharedPtr<class FAssetContextMenu> AssetContextMenu;
+
+		/** The filter list */
+		TSharedPtr<SFilterList> FilterListPtr;
+		
+		/** The text box used to search for assets */
+		TSharedPtr<SAssetSearchBox> SearchBoxPtr;
+		
+		/** Combine breadcrumb/text-box widget for showing & changing location */
+		TSharedPtr<SNavigationBar> NavigationBar;
+
+		/** The favorites tree widget */
+		TSharedPtr<SFavoritePathView> FavoritePathViewPtr;
+
+		/** The asset tree widget */
+		TSharedPtr<SPathView> PathViewPtr;
+
+		TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTree> SourceTreePtr;
+
+		/** The generated navigation toolbar widget */
+		TSharedPtr<SWidget> NavigationToolBarWidget;
+		
+		/** The splitter between the path & asset view */
+		TSharedPtr<SSplitter> PathAssetSplitterPtr;
+
+		/** The splitter between the path, favorite and collection views */
+		TSharedPtr<SSplitter> PathFavoriteSplitterPtr;
+		
+		/** Handles the navigation bar location switching */
+		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>> NavigationToolBarParentSwitcher;
+
+		/** The number of fixed slots in the splitter, slots after this number are collection view slots */
+		int32 SourceTreeSplitterNumFixedSlots = 0;
+	};
+
+	TSharedPtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
 
 	/** The tab that contains this browser */
 	TWeakPtr<SDockTab> ContainingTab;
@@ -679,12 +749,6 @@ private:
 	 *  "find in content browser" or typing in a path should populate it 
 	 */
 	TMRUArray<FString> JumpMRU;
-	
-	/** A helper class to manage asset context menu options */
-	TSharedPtr<class FAssetContextMenu> AssetContextMenu;
-
-	/** The context menu manager for the path view */
-	TSharedPtr<class FPathContextMenu> PathContextMenu;
 
 	/** The sources search for favorites */
 	TSharedPtr<FSourcesSearch> FavoritesSearch;
@@ -692,37 +756,8 @@ private:
 	/** The sources search for paths */
 	TSharedPtr<FSourcesSearch> SourcesSearch;
 
-	TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTree> SourceTreePtr;
-
-	/** The asset tree widget */
-	TSharedPtr<SPathView> PathViewPtr;
-
-	/** The favorites tree widget */
-	TSharedPtr<SFavoritePathView> FavoritePathViewPtr;
-
-	/** The asset view widget */
-	TSharedPtr<SAssetView> AssetViewPtr;
-	
-	/** Combine breadcrumb/text-box widget for showing & changing location */
-	TSharedPtr<SNavigationBar> NavigationBar;
-
-	/** Handles the navigation bar location switching */
-	TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>> NavigationToolBarParentSwitcher;
-
-	/** The generated navigation toolbar widget */
-	TSharedPtr<SWidget> NavigationToolBarWidget;
-
-	/** The text box used to search for assets */
-	TSharedPtr<SAssetSearchBox> SearchBoxPtr;
-
-	/** The filter list */
-	TSharedPtr<SFilterList> FilterListPtr;
-
 	/** The Combo Button used to summon the filter dropdown */
 	TSharedPtr<SWidget> FilterComboButton;
-
-	/** The border that holds the content in AssetView */
-	TSharedPtr<SBorder> AssetViewBorder;
 
 	/** Favorites area widget */
 	TSharedPtr<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> FavoritesArea;
@@ -778,15 +813,6 @@ private:
 	/** Delegate used to create a new folder */
 	FOnCreateNewFolder OnCreateNewFolder;
 
-	/** The splitter between the path & asset view */
-	TSharedPtr<SSplitter> PathAssetSplitterPtr;
-
-	/** The splitter between the path, favorite and collection views */
-	TSharedPtr<SSplitter> PathFavoriteSplitterPtr;
-
-	/** The number of fixed slots in the splitter, slots after this number are collection view slots */
-	int32 SourceTreeSplitterNumFixedSlots = 0;
-
 	/** The list of plugin filters currently applied to the path view */
 	TSharedPtr<FPluginFilterCollectionType> PluginPathFilters;
 
@@ -795,6 +821,20 @@ private:
 
 	/** Handle to a callback for when CVars change */
 	FConsoleVariableSinkHandle CVarSinkHandle;
+
+	/** Widget that contains the content sources selector (if enabled) and the currently enabled content source */
+	TSharedPtr<UE::Editor::ContentBrowser::SContentSourcesView> ContentSourcesContainer;
+	
+	/** A legacy content source, which when enabled displays the default content browser widgets */
+	TSharedPtr<UE::Editor::ContentBrowser::SLegacyContentSource> LegacyContentSource;
+
+	/** A copy of the init params used by the content browser so we can re-create the widgets dynamically
+	 *  If no init params were provided, the default values will be used.
+	 */
+	FContentBrowserConfig InitConfig;
+
+	/** Whether this content browser was specified an init config */
+	bool bHasInitConfig = false;
 
 	/** Registers the "Add New" drop-down menu */
 	static FDelayedAutoRegisterHelper AddNewContextMenuRegistration;

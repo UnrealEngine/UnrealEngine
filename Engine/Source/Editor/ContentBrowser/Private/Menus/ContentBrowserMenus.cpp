@@ -97,7 +97,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
 
 						// Should have been initialized in SContentBrowser::CreateAssetView
-						if (!ensure(ContentBrowser->NavigationBar.IsValid()))
+						if (!ensure(ContentBrowser->LegacyContentSourceWidgets->NavigationBar.IsValid()))
 						{
 							return;
 						}
@@ -106,7 +106,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 							InSection.AddEntry(
 								FToolMenuEntry::InitWidget(
 									"PathBox",
-									ContentBrowser->NavigationBar.ToSharedRef(),
+									ContentBrowser->LegacyContentSourceWidgets->NavigationBar.ToSharedRef(),
 									FText::GetEmpty()));
 
 						PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
@@ -370,7 +370,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                             const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
 
                             // Should have been initialized in SContentBrowser::CreateAssetView
-                            if (!ensure(ContentBrowser->SearchBoxPtr.IsValid()))
+                            if (!ensure(ContentBrowser->LegacyContentSourceWidgets->SearchBoxPtr.IsValid()))
                             {
                                 return;
                             }
@@ -379,7 +379,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                                 InSection.AddEntry(
                                 FToolMenuEntry::InitWidget(
                                     "SearchBox",
-                                    ContentBrowser->SearchBoxPtr.ToSharedRef(),
+                                    ContentBrowser->LegacyContentSourceWidgets->SearchBoxPtr.ToSharedRef(),
                                     FText::GetEmpty()));
 
                             SearchBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;

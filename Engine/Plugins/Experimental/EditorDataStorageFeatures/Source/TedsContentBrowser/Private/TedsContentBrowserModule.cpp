@@ -4,7 +4,10 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementIndexHasher.h"
@@ -14,8 +17,10 @@
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsRowViewNode.h"
-#include "Elements/Columns/TypedElementFolderColumns.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/STedsTileViewer.h"
 #include "Widgets/Views/SListView.h"
@@ -27,7 +32,6 @@ namespace UE::Editor::ContentBrowser
 	using namespace DataStorage;
 
 	static bool bEnableTedsContentBrowser = false;
-	
 	static FAutoConsoleVariableRef CVarUseTEDSOutliner(
 		TEXT("TEDS.UI.EnableTedsContentBrowser"),
 		bEnableTedsContentBrowser,
@@ -64,6 +68,41 @@ namespace UE::Editor::ContentBrowser
 	{
 		return MakeShared<FTedsContentBrowserViewExtender>();
 	}
+	
+	static bool bEnableTestContentSource = false;
+	static FAutoConsoleVariableRef CVarEnableTestContentSource(
+		TEXT("TEDS.UI.EnableTestContentSource"),
+		bEnableTestContentSource,
+		TEXT("Add a test content source to the Content Browser")
+		, FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*CVar*/)
+		{
+			FTedsContentBrowserModule& TedsContentBrowserModule = FModuleManager::Get().GetModuleChecked<FTedsContentBrowserModule>(TEXT("TedsContentBrowser"));
+			
+			if(bEnableTestContentSource)
+			{
+				TedsContentBrowserModule.RegisterTestContentSource();
+			}
+			else
+			{
+				TedsContentBrowserModule.UnregisterTestContentSource();
+			}
+		}));
+
+	static const FName TestContentSourceName("TestContentSource");
+
+	void FTedsContentBrowserModule::RegisterTestContentSource()
+	{
+		IContentBrowserSingleton::Get().RegisterContentSourceFactory(TestContentSourceName, IContentBrowserSingleton::FContentSourceFactory::CreateLambda(
+			[]() -> TSharedRef<IContentSource>
+		{
+			return MakeShared<FTestContentSource>();
+		}));
+	}
+
+	void FTedsContentBrowserModule::UnregisterTestContentSource()
+	{
+		IContentBrowserSingleton::Get().UnregisterContentSourceFactory(TestContentSourceName);
+	}
 
 	void FTedsContentBrowserModule::StartupModule()
 	{
@@ -94,7 +133,7 @@ namespace UE::Editor::ContentBrowser
 
 			AddRow(Item);
 		}
-		
+
 		RowQueryStack->ResetView(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 	}
@@ -233,6 +272,40 @@ namespace UE::Editor::ContentBrowser
 				}
 			});
 		}
+	}
+
+	FName FTestContentSource::GetName()
+	{
+		return FName("TestContentSource");
+	}
+
+	FText FTestContentSource::GetDisplayName()
+	{
+		return LOCTEXT("TestContentSource", "Outliner");
+	}
+
+	FSlateIcon FTestContentSource::GetIcon()
+	{
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner");
+	}
+
+	void FTestContentSource::GetAssetViewInitParams(FTableViewerInitParams& OutInitParams)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		
+		OutInitParams.QueryDescription = Select()
+			.Where()
+				.All<FTypedElementClassTypeInfoColumn>() // The test content source is simply looking at all rows with type info for now
+			.Compile();
+
+		// A few columns shown in the Outliner as a sample
+		OutInitParams.Columns = { FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct(),
+			FTedsAlertColumn::StaticStruct(), FTedsChildAlertColumn::StaticStruct() };
+
+		// Same widget purposes as the Outliner for now
+		OutInitParams.WidgetPurposes = { FName("SceneOutliner.Cell"), FName("General.Cell") };
+
 	}
 
 	FTedsContentBrowserViewExtender::FTedsContentBrowserViewExtender()

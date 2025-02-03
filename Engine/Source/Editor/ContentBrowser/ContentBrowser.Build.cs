@@ -45,7 +45,8 @@ public class ContentBrowser : ModuleRules
 				"ToolMenus",
 				"StatusBar",
 				"ToolWidgets",
-				"TelemetryUtils"
+				"TelemetryUtils",
+				"TypedElementFramework"
 			}
 		);
 

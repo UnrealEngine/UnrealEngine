@@ -16,6 +16,7 @@
 #include "ContentBrowserModule.h"
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
+#include "ContentSources/IContentSource.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Editor.h"
@@ -1457,6 +1458,31 @@ void FContentBrowserSingleton::ToggleFolderFavorite(const TArray<FString>& Folde
 	{
 		PrimaryContentBrowser.Pin()->ToggleFolderFavorite(FolderPaths);
 	}
+}
+
+void FContentBrowserSingleton::RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory)
+{
+	ContentSourceFactories.Emplace(InContentSourceName, InContentSourceFactory);
+	ContentSourceFactoriesChangedEvent.Broadcast();
+}
+
+void FContentBrowserSingleton::UnregisterContentSourceFactory(const FName& InContentSourceName)
+{
+	ContentSourceFactories.Remove(InContentSourceName);
+	ContentSourceFactoriesChangedEvent.Broadcast();
+}
+
+void FContentBrowserSingleton::ForEachContentSourceFactory(const TFunctionRef<void(const FName&, const FContentSourceFactory&)>& InFunction)
+{
+	for(const TPair<FName, FContentSourceFactory>& Pair : ContentSourceFactories)
+	{
+		InFunction(Pair.Key, Pair.Value);
+	}
+}
+
+IContentBrowserSingleton::FOnContentSourceFactoriesChanged& FContentBrowserSingleton::OnContentSourceFactoriesChanged()
+{
+	return ContentSourceFactoriesChangedEvent;
 }
 
 #undef LOCTEXT_NAMESPACE

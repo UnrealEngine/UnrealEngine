@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ContentSources/IContentSource.h"
 #include "Elements/Common/TypedElementHandles.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "Modules/ModuleInterface.h"
@@ -13,6 +14,7 @@ namespace UE::Editor::DataStorage
 {
 	class FQueryStackNode_RowView;
 	class ITableViewer;
+
 	namespace QueryStack
 	{
 		class FRowViewNode;
@@ -23,6 +25,18 @@ class FAssetViewItem;
 
 namespace UE::Editor::ContentBrowser
 {
+
+	// A test content source that currently displays the query used by the Outliner
+	class FTestContentSource : public IContentSource
+	{
+	public:
+		virtual ~FTestContentSource() override = default;
+
+		virtual FName GetName() override;
+		virtual FText GetDisplayName() override;
+		virtual FSlateIcon GetIcon() override;
+		virtual void GetAssetViewInitParams(FTableViewerInitParams& OutInitParams) override;
+	};
 	
 	// A custom view for the content browser that uses the TEDS asset registry integration to display rows with widgets using TEDS UI
 	class FTedsContentBrowserViewExtender : public IContentBrowserViewExtender
@@ -105,6 +119,9 @@ namespace UE::Editor::ContentBrowser
 		FTedsContentBrowserModule() = default;
 		
 		static TSharedPtr<IContentBrowserViewExtender> CreateContentBrowserViewExtender();
+
+		void RegisterTestContentSource();
+		void UnregisterTestContentSource();
 
 		// IModuleInterface interface
 		virtual void StartupModule() override;

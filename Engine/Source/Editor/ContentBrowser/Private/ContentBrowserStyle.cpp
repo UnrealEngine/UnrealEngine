@@ -386,6 +386,26 @@ namespace UE::ContentBrowser::Private
 		Set("ContentBrowser.AssetViewOptions.Block.Padding", MenuBlockPadding);
 		Set("ContentBrowser.AssetViewOptions.Block.IndentedPadding", IndentedMenuBlockPadding);
 
+		// Content Sources
+		{
+			static const FVector2D DefaultIconSize = CoreStyleConstants::Icon24x24;
+			static constexpr float DefaultButtonSize = 56.0f;
+			
+			FToolBarStyle ContentBrowserSourceBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("FVerticalToolBar");
+			
+			ContentBrowserSourceBarStyle.SetIconSize(DefaultIconSize);
+			ContentBrowserSourceBarStyle.SetUniformBlockWidth(DefaultButtonSize);
+			ContentBrowserSourceBarStyle.SetButtonPadding(FMargin(2.0f));
+			ContentBrowserSourceBarStyle.ButtonStyle.SetNormalPadding(FMargin(0));
+			ContentBrowserSourceBarStyle.ButtonStyle.SetPressedPadding(FMargin(0));
+			
+			Set("ContentBrowser.SourceBar", ContentBrowserSourceBarStyle);
+			Set("ContentBrowser.Sources.PanelIcon.Opened", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeft", DefaultIconSize));
+			Set("ContentBrowser.Sources.PanelIcon.Closed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeftClosed", DefaultIconSize));
+			Set("ContentBrowser.Sources.ProjectIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-closed", DefaultIconSize));
+			Set("ContentBrowser.Sources.CreateIcon", new IMAGE_BRUSH_SVG("Starship/Common/PlaceActors", DefaultIconSize));
+		}
+
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
 
