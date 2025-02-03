@@ -47,7 +47,7 @@ float4 GetFinalLightcardColor(float4 InColor)
 	OutColor.rgb = DisplayGammaCorrection(OutColor.rgb, LightCardGamma);
 
 	// And finally premultiply it back
-	OutColor = InvertedPremultiply(InColor);
+	OutColor = InvertedPremultiply(OutColor);
 	
 	return OutColor;
 }
