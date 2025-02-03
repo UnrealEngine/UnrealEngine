@@ -5,7 +5,7 @@
 #include "MetaHumanSDKSettings.generated.h"
 
 /**
- *
+ * Project Settings for the MetaHuman SDK
  */
 UCLASS(defaultconfig, config = MetaHumanSDK, meta = (DisplayName = "MetaHuman SDK"))
 class METAHUMANSDKEDITOR_API UMetaHumanSDKSettings : public UObject

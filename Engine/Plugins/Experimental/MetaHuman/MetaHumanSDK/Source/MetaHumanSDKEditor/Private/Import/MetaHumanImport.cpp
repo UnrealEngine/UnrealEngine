@@ -3,7 +3,7 @@
 #include "Import/MetaHumanImport.h"
 
 #include "Import/MetaHumanImportUI.h"
-#include "Core/MetaHumanTypes.h"
+#include "MetaHumanTypes.h"
 #include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 

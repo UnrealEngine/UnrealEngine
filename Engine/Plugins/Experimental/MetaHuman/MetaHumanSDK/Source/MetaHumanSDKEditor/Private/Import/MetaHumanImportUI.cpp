@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Import/MetaHumanImportUI.h"
-#include "Core/MetaHumanTypes.h"
+#include "MetaHumanTypes.h"
 #include "MetaHumanVersionService.h"
 #include "Editor.h"
 #include "SPrimaryButton.h"

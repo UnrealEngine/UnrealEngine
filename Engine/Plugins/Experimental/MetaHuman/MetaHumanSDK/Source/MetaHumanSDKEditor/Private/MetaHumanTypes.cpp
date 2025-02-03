@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Core/MetaHumanTypes.h"
+#include "MetaHumanTypes.h"
 
 #include "EditorAssetLibrary.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
