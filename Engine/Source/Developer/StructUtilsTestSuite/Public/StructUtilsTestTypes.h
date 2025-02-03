@@ -157,6 +157,24 @@ struct FTestStructHashable1 : public FTestStructSimpleBase
 
 uint32 GetTypeHash(const FTestStructHashable1& other);
 
+USTRUCT()
+struct FTestStructNonTrivialDestructor
+{
+	GENERATED_BODY()
+
+	FTestStructNonTrivialDestructor()
+	{
+		NumConstructed++;
+	}
+
+	~FTestStructNonTrivialDestructor()
+	{
+		NumConstructed--;
+	}
+
+	static inline int32 NumConstructed = 0;
+};
+
 UCLASS()
 class UBagTestObject1 : public UObject
 {

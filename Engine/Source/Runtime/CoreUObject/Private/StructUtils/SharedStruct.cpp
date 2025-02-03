@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "StructUtils/SharedStruct.h"
-#include "StructUtils/StructView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SharedStruct)
 
@@ -24,20 +23,6 @@ void FConstSharedStruct::AddStructReferencedObjects(class FReferenceCollector& C
 
 ///////////////////////////////////////////////////////////////// FSharedStruct /////////////////////////////////////////////////////////////////
 
-FSharedStruct::FSharedStruct(const FConstStructView& InOther)
-{
-	InitializeAs(InOther.GetScriptStruct(), InOther.GetMemory());
-}
-
-FSharedStruct& FSharedStruct::operator=(const FConstStructView& InOther)
-{
-	if (*this != InOther)
-	{
-		InitializeAs(InOther.GetScriptStruct(), InOther.GetMemory());
-	}
-	return *this;
-}
-
 bool FSharedStruct::Identical(const FSharedStruct* Other, uint32 PortFlags) const
 {
 	// Only empty or strictly identical is considered equal
@@ -46,7 +31,7 @@ bool FSharedStruct::Identical(const FSharedStruct* Other, uint32 PortFlags) cons
 		&& GetScriptStruct() == Other->GetScriptStruct();
 }
 
-void FSharedStruct::AddStructReferencedObjects(class FReferenceCollector& Collector)
+void FSharedStruct::AddStructReferencedObjects(class FReferenceCollector& Collector) const
 {
 	if (auto* Struct = GetScriptStructPtr(); Struct && *Struct)
 	{
