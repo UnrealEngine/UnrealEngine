@@ -385,7 +385,7 @@ class FSkeletalMeshUpdateChannel
 			int32 NumPipeRefs = 0;
 		};
 
-		static FGlobalList GlobalList;
+		static FGlobalList& GetGlobalList();
 
 		ENGINE_API FBackend();
 		ENGINE_API virtual ~FBackend();
