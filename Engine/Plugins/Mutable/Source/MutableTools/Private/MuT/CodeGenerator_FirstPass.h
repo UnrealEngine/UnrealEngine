@@ -184,8 +184,8 @@ namespace mu
         };
         TArray<FTag> Tags;
 
-        /** Accumulate the model states found while generating code, with their generated root nodes. */
-        typedef TArray< TPair<FObjectState, const Node*> > StateList;
+        /** Accumulate the model states found while generating code. */
+        typedef TArray< FObjectState > StateList;
         StateList States;
 
 		/** FParameters added for every node. */

@@ -112,14 +112,13 @@ namespace mu
 
     public:
 
-        CodeGenerator( CompilerOptions::Private* options );
+        CodeGenerator( CompilerOptions::Private* );
 
         //! Data will be stored in States
         void GenerateRoot( const Ptr<const Node> );
 
 	public:
 
-		// Generic top-level nodes
 		struct FGenericGenerationOptions
 		{
 			friend FORCEINLINE uint32 GetTypeHash(const FGenericGenerationOptions& InKey)
@@ -137,6 +136,14 @@ namespace mu
 
 			// Variable to identify if an operation will end up generating an image.
 			bool bIsImage = false;
+		};
+
+		struct FObjectGenerationOptions : public FGenericGenerationOptions
+		{
+			const NodeObjectNew* ParentObjectNode = nullptr;
+
+			/** Condition that enables a specific object. */
+			Ptr<ASTOp> CurrentObjectCondition;
 		};
 
 		struct FComponentGenerationOptions : public FGenericGenerationOptions
@@ -190,7 +197,7 @@ namespace mu
 
 		struct FGenericGenerationResult
 		{
-			Ptr<ASTOp> op;
+			Ptr<ASTOp> Op;
 		};
 
 		struct FGeneratedCacheKey
@@ -209,28 +216,81 @@ namespace mu
 			FORCEINLINE bool operator==(const FGeneratedCacheKey& Other) const = default;
 		};
 
-		typedef TMap<FGeneratedCacheKey, FGenericGenerationResult> FGeneratedGenericNodesMap;
-		FGeneratedGenericNodesMap GeneratedGenericNodes;
 
-		Ptr<ASTOp> Generate_Generic(const Ptr<const Node>, const FGenericGenerationOptions& );
+		void GenerateGeneric(const FGenericGenerationOptions& Options, FGenericGenerationResult& OutResult, const Ptr<const Node> InNode);
 		void Generate_LOD(const FLODGenerationOptions&, FGenericGenerationResult&, const NodeLOD*);
-		void Generate_ObjectNew(const FGenericGenerationOptions&, FGenericGenerationResult&, const NodeObjectNew*);
-		void Generate_ObjectGroup(const FGenericGenerationOptions&, FGenericGenerationResult&, const NodeObjectGroup*);
+
+
+		struct FGeneratedObjectCacheKey
+		{
+			Ptr<const Node> Node;
+			FObjectGenerationOptions Options;
+
+			friend FORCEINLINE uint32 GetTypeHash(const FGeneratedObjectCacheKey& InKey)
+			{
+				uint32 KeyHash = 0;
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Node.get()));
+				KeyHash = HashCombineFast(KeyHash, GetTypeHash(InKey.Options));
+				return KeyHash;
+			}
+
+			FORCEINLINE bool operator==(const FGeneratedObjectCacheKey& Other) const
+			{
+				return Node == Other.Node && Options == Other.Options;
+			}
+		};
+
+		struct FObjectGenerationResult : public FGenericGenerationResult
+		{
+			/** List of additional components to add to an object that come from child objects.
+			 * The index is the object and lod that should receive the components.
+			 */
+			struct FAdditionalComponentKey
+			{
+				const NodeObjectNew* ObjectNode = nullptr;
+
+				FORCEINLINE bool operator==(const FAdditionalComponentKey& Other) const
+				{
+					return ObjectNode == Other.ObjectNode;
+				}
+
+				friend FORCEINLINE uint32 GetTypeHash(const FAdditionalComponentKey& InKey)
+				{
+					uint32 KeyHash = ::GetTypeHash(InKey.ObjectNode);
+					return KeyHash;
+				}
+			};
+
+			struct FAdditionalComponentData
+			{
+				Ptr<ASTOp> ComponentOp;
+				Ptr<ASTOp> PlaceholderOp;
+			};
+
+			TMap< FAdditionalComponentKey, TArray<FAdditionalComponentData> > AdditionalComponents;
+		};
+
+		typedef TMap<FGeneratedObjectCacheKey, FObjectGenerationResult> FGeneratedObjectsMap;
+		FGeneratedObjectsMap GeneratedObjects;
+
+		void GenerateObject(const FObjectGenerationOptions&, FObjectGenerationResult&, const NodeObject*);
+		void GenerateObject_New(const FObjectGenerationOptions&, FObjectGenerationResult&, const NodeObjectNew*);
+		void GenerateObject_Group(const FObjectGenerationOptions&, FObjectGenerationResult&, const NodeObjectGroup*);
 
     public:
 
-        //! Settings
-        CompilerOptions::Private* CompilerOptions = nullptr;
+        /** */
+        const CompilerOptions::Private* CompilerOptions = nullptr;
 
-		//!
+		/** */
 		FirstPassGenerator FirstPass;
 
-        //!
+        /** Used to accumulate all generation error messages. */
         TSharedPtr<FErrorLog> ErrorLog;
 
-        //! After the entire code generation this contains the information about all the states
-        typedef TArray< TPair<FObjectState, Ptr<ASTOp>> > StateList;
-        StateList States;
+        /** After the entire code generation this contains the information about all the states. */
+        typedef TArray< TPair<FObjectState, Ptr<ASTOp>> > FStateList;
+        FStateList States;
 
     private:
 
@@ -253,60 +313,10 @@ namespace mu
 			TSet<uint32> UniqueVertexIDGroups;
 		};
 		FGenerateMeshConstantState GenerateMeshConstantState;
+
+		/** Any task accessing GenerateMeshConstantState should run in this pipe. */
 		UE::Tasks::FPipe GenerateMeshConstantPipe;
 
-		/** List of image resources for every image formats that have been generated so far as palceholders for missing images. */
-		TSharedPtr<FImage> MissingImage[size_t(EImageFormat::Count)];
-
-		struct FParentKey
-		{
-			const NodeObjectNew* ObjectNode = nullptr;
-			int32 Lod = -1;
-		};
-
-		// TODO: complete move of this top-down state to method arguments.
-		TArray< FParentKey > CurrentParents;
-
-        /** List of additional components to add to an object that come from child objects.
-        * The index is the object and lod that should receive the components.
-		*/
-        struct FAdditionalComponentKey
-        {
-			FAdditionalComponentKey()
-            {
-				ObjectNode = nullptr;
-            }
-
-            const NodeObjectNew* ObjectNode;
-
-			FORCEINLINE bool operator==(const FAdditionalComponentKey& Other) const
-			{
-				return ObjectNode == Other.ObjectNode;
-			}
-
-			friend FORCEINLINE uint32 GetTypeHash(const FAdditionalComponentKey& InKey)
-			{
-				uint32 KeyHash = 0;
-				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.ObjectNode));
-				return KeyHash;
-			}
-		};
-
-		struct FAdditionalComponentData
-		{
-			Ptr<ASTOp> ComponentOp;
-			Ptr<ASTOp> PlaceholderOp;
-		};
-
-        TMap< FAdditionalComponentKey, TArray<FAdditionalComponentData> > AdditionalComponents;
-
-
-        struct FObjectGenerationData
-        {
-            // Condition that enables a specific object
-            Ptr<ASTOp> Condition;
-        };
-		TArray<FObjectGenerationData> CurrentObject;
 
 		/** The key for generated tables is made of the source table and a parameter name. */
 		struct FTableCacheKey
@@ -358,8 +368,8 @@ namespace mu
 			}
 		};
 
-		typedef TMap<FGeneratedComponentCacheKey, FGenericGenerationResult> GeneratedComponentMap;
-		GeneratedComponentMap GeneratedComponents;
+		typedef TMap<FGeneratedComponentCacheKey, FGenericGenerationResult> FGeneratedComponentMap;
+		FGeneratedComponentMap GeneratedComponents;
 
 		void GenerateComponent(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponent*);
 		void GenerateComponent_New(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponentNew*);
@@ -439,7 +449,7 @@ namespace mu
 			{
 			}
 
-			NodePtrConst Node;
+			Ptr<const Node> Node;
 			FImageGenerationOptions Options;
 
 			friend FORCEINLINE uint32 GetTypeHash(const FGeneratedImageCacheKey& InKey)
@@ -453,8 +463,8 @@ namespace mu
 			FORCEINLINE bool operator==(const FGeneratedImageCacheKey& Other) const = default;
 		};
 
-		typedef TMap<FGeneratedImageCacheKey, FImageGenerationResult> GeneratedImagesMap;
-		GeneratedImagesMap GeneratedImages;
+		typedef TMap<FGeneratedImageCacheKey, FImageGenerationResult> FGeneratedImagesMap;
+		FGeneratedImagesMap GeneratedImages;
 
 		void GenerateImage(const FImageGenerationOptions&, FImageGenerationResult& result, const NodeImagePtrConst& node);
 		void GenerateImage_Constant(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConstant*);
@@ -481,22 +491,22 @@ namespace mu
 		void GenerateImage_NormalComposite(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageNormalComposite*);
 		void GenerateImage_Transform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageTransform*);
 
-		//!
+		/** */
 		TSharedPtr<FImage> GenerateMissingImage(EImageFormat);
 
-		//!
+		/** */
 		Ptr<ASTOp> GenerateMissingImageCode(const TCHAR* strWhere, EImageFormat, const void* errorContext, const FImageGenerationOptions& Options);
 
-		//!
+		/** */
 		Ptr<ASTOp> GeneratePlainImageCode(const FVector4f& Color, const FImageGenerationOptions& Options);
 
-		//!
+		/** */
 		Ptr<ASTOp> GenerateImageFormat(Ptr<ASTOp>, EImageFormat);
 
-		//!
+		/** */
 		Ptr<ASTOp> GenerateImageUncompressed(Ptr<ASTOp>);
 
-		//!
+		/** */
 		Ptr<ASTOp> GenerateImageSize(Ptr<ASTOp>, UE::Math::TIntVector2<int32>);
 
 		/** Evaluate if the image to generate is big enough to be split in separate operations and tiled afterwards. */
