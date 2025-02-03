@@ -595,9 +595,9 @@ public:
 		return Id;
 	}
 
-	virtual void AssignId() override
+	virtual void AssignId( bool bOverrideExisting ) override
 	{
-		if (!Id.IsValid())
+		if (bOverrideExisting || !Id.IsValid())
 		{
 			Id = FGuid::NewGuid();
 		}

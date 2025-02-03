@@ -491,7 +491,7 @@ public:
 	/** 
 	 * Ensures this profile has an Id, if it doesn't already have one
 	 */
-	virtual void AssignId() = 0;
+	virtual void AssignId( bool bOverrideExisting = false) = 0;
 
 	/**
 	 * Updates the name of the profile.
