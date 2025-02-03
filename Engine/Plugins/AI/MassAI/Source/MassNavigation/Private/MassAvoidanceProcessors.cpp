@@ -436,6 +436,8 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 				const FVector::FReal AgentRadiusForEnvironment = NavEdges.bExtrudedEdges ? 0 : AgentRadius;
 
+				int32 EdgeIndex = 0;
+				
 				// Collect potential contacts between agent and environment edges.
 				for (const FNavigationAvoidanceEdge& Edge : NavEdges.AvoidanceEdges)
 				{
@@ -508,7 +510,8 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 					{
 						// Draw active edges
 						FVector ZOffset = FVector(0., 0., 7.);
-						DebugDrawLine(ObstacleDebugContext, ZOffset + Edge.Start, ZOffset + Edge.End, FColor::Yellow, /*Thickness=*/3.f);
+						DebugDrawLine(ObstacleDebugContext, ZOffset + Edge.Start, ZOffset + Edge.End, FColor::Yellow, /*Thickness=*/3.f,
+							/*bPersistent*/false, *LexToString(EdgeIndex));
 
 						// Draw environment separation distance
 						const FVector SeparationOffset = MovingAvoidanceParams.EnvironmentSeparationDistance * Edge.LeftDir;
@@ -545,7 +548,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						FVector AvoidRelPos = HitAgentPos - HitObPos;
 						AvoidRelPos.Z = 0.;	// @todo AT: ignore the z component for now until we clamp the height of obstacles
 						const FVector::FReal AvoidDist = AvoidRelPos.Size();
-						const FVector AvoidNormal = AvoidDist > 0. ? (AvoidRelPos / AvoidDist) : Edge.LeftDir;
+						const FVector AvoidNormal = AvoidDist > UE_KINDA_SMALL_NUMBER ? (AvoidRelPos / AvoidDist) : Edge.LeftDir;
 
 						const FVector::FReal AvoidPen = (EnvironmentPredictiveAvoidanceAgentRadius + MovingAvoidanceParams.PredictiveAvoidanceDistance) - AvoidDist;
 						FVector::FReal AvoidMag = 1.;
@@ -578,6 +581,9 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 					}
+
+					EdgeIndex++;
+					
 				} // edge loop
 
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
@@ -874,7 +880,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 				// Calculate penetration at CPA
 				const FVector AvoidRelPos = RelPos + RelVel * CPA;
 				const FVector::FReal AvoidDist = AvoidRelPos.Size();
-				const FVector AvoidConNormal = AvoidDist > 0. ? (AvoidRelPos / AvoidDist) : FVector::ForwardVector;
+				const FVector AvoidConNormal = AvoidDist > UE_KINDA_SMALL_NUMBER ? (AvoidRelPos / AvoidDist) : FVector::ForwardVector;
 
 				FVector AvoidNormal = AvoidConNormal;
 				if (bHasForcedNormal)
