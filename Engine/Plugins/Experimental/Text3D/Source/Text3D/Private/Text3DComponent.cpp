@@ -355,6 +355,20 @@ void UText3DComponent::OnUnregister()
 	Super::OnUnregister();
 }
 
+void UText3DComponent::PostEditImport()
+{
+	Super::PostEditImport();
+
+	ModifyFlags = EText3DModifyFlags::All;
+}
+
+void UText3DComponent::PostDuplicate(EDuplicateMode::Type InDuplicateMode)
+{
+	Super::PostDuplicate(InDuplicateMode);
+
+	ModifyFlags = EText3DModifyFlags::All;
+}
+
 #if WITH_EDITOR
 void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
