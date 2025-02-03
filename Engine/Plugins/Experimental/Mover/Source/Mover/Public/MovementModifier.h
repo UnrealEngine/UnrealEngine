@@ -182,7 +182,6 @@ struct MOVER_API FMovementModifierGroup
 	GENERATED_BODY()
 
 	FMovementModifierGroup() {}
-	virtual ~FMovementModifierGroup() {}
 	
 	bool HasAnyMoves() const { return (!ActiveModifiers.IsEmpty() || !QueuedModifiers.IsEmpty()); }
 
