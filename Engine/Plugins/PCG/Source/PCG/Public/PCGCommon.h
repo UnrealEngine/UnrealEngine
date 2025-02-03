@@ -167,6 +167,11 @@ enum class EPCGExclusiveDataType : uint8
 	DynamicMesh
 };
 
+namespace PCGValueConstants
+{
+	constexpr int32 DefaultSeed = 42;
+}
+
 namespace PCGPinConstants
 {
 	const FName DefaultInputLabel = TEXT("In");

@@ -717,6 +717,11 @@ UPCGBasePointData::UPCGBasePointData(const FObjectInitializer& ObjectInitializer
 {
 	check(Metadata);
 	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
+
+	// Default to Position as the "last attribute" on creation.
+	FPCGAttributePropertySelector DefaultSelector;
+	DefaultSelector.SetPointProperty(EPCGPointProperties::Position);
+	UPCGSpatialData::SetLastSelector(DefaultSelector);
 }
 
 FPCGAttributeAccessorMethods UPCGBasePointData::GetPointAccessorMethods()

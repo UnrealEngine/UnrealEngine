@@ -62,19 +62,19 @@ namespace EPCGElementLogMode
 #define PCGE_LOG_C(Verbosity, LogMode, CustomContext, Message) PCGE_LOG_BASE(Verbosity, CustomContext, Message)
 #endif
 
-enum EPCGElementExecutionLoopMode : uint8
+enum class EPCGElementExecutionLoopMode : uint8
 {
 	/** Not a trivial input -> output mapping, with respect to caching. */
 	NotALoop,
 	/** Loops on (singular) required pin. */
-	SinglePrimaryPin, 
+	SinglePrimaryPin,
 	/** Loops on matching indices on required pin(s). */
 	MatchingPrimaryPins,
 	/** Cartesian loop on required pins. */
 	// CartesianPins // TODO
 };
 
-enum EPCGCachingStatus : uint8
+enum class EPCGCachingStatus : uint8
 {
 	NotCacheable,
 	NotInCache,

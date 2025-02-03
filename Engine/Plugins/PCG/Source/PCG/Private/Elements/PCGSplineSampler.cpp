@@ -969,7 +969,7 @@ namespace PCGSplineSamplerHelpers
 			}
 		}
 
-		const int32 Seed = Context ? Context->GetSeed() : 42;
+		const int32 Seed = Context ? Context->GetSeed() : PCGValueConstants::DefaultSeed;
 
 		FSubdivisionStepSampler SubdivisionSampler(LineData, Params, Seed);
 		FDistanceStepSampler DistanceSampler(LineData, Params, Seed);
@@ -1399,7 +1399,7 @@ namespace PCGSplineSamplerHelpers
 			PointCount += InteriorData.Num();
 		}
 
-		const int32 Seed = Context ? Context->GetSeed() : 42;
+		const int32 Seed = Context ? Context->GetSeed() : PCGValueConstants::DefaultSeed;
 		int32 SampleIndex = 0;
 
 		// TODO: should we parallel for this too?

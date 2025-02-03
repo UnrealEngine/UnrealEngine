@@ -51,7 +51,7 @@ namespace PCGSurfaceSampler
 			return false;
 		}
 
-		Seed = Context ? Context->GetSeed() : 42;
+		Seed = Context ? Context->GetSeed() : PCGValueConstants::DefaultSeed;
 
 		// Conceptually, we will break down the surface bounds in a N x M grid
 		InterstitialDistance = Params.PointExtents * 2;

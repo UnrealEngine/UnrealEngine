@@ -7,7 +7,7 @@
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
 
-#include "Elements/PCGAttributeCast.h"
+#include "Elements/Metadata/PCGAttributeCast.h"
 
 class FPCGAttributeCastTestBase : public FPCGTestBaseClass
 {

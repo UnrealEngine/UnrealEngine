@@ -164,7 +164,7 @@ FPCGElementPtr UPCGMetadataCompareSettings::CreateElement() const
 
 bool FPCGMetadataCompareElement::DoOperation(PCGMetadataOps::FOperationData& OperationData) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataTrigElement::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataCompareElement::Execute);
 
 	const UPCGMetadataCompareSettings* Settings = CastChecked<UPCGMetadataCompareSettings>(OperationData.Settings);
 

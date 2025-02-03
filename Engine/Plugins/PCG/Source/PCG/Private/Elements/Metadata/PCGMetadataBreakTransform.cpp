@@ -109,7 +109,7 @@ FPCGElementPtr UPCGMetadataBreakTransformSettings::CreateElement() const
 
 bool FPCGMetadataBreakTransformElement::DoOperation(PCGMetadataOps::FOperationData& OperationData) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataBreakVectorElement::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataBreakTransformElement::Execute);
 
 	const UPCGMetadataBreakTransformSettings* Settings = static_cast<const UPCGMetadataBreakTransformSettings*>(OperationData.Settings);
 	check(Settings);
