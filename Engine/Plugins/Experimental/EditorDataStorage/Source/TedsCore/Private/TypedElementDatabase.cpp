@@ -469,7 +469,7 @@ void UEditorDataStorage::RemoveRow(RowHandle Row)
 			Environment->GetDirectDeferredCommands().Clear(Row);
 			ActiveEditorEntityManager->ReleaseReservedEntity(FMassEntityHandle::FromNumber(Row));
 		}
-		Environment->GetIndexTable().MarkDirty();
+		Environment->GetMappingTable().MarkDirty();
 	}
 }
 
@@ -480,7 +480,7 @@ void UEditorDataStorage::BatchRemoveRows(TConstArrayView<RowHandle> Rows)
 	if (ActiveEditorEntityManager)
 	{
 		ActiveEditorEntityManager->BatchDestroyEntities(RowsToMassEntitiesConversion(Rows));
-		Environment->GetIndexTable().MarkDirty();
+		Environment->GetMappingTable().MarkDirty();
 	}
 }
 
@@ -520,7 +520,7 @@ void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*
 
 			ActiveEditorEntityManager->BatchDestroyEntityChunks(Collections);
 
-			Environment->GetIndexTable().MarkDirty();
+			Environment->GetMappingTable().MarkDirty();
 		}
 	}
 }
@@ -1140,30 +1140,29 @@ void UEditorDataStorage::ActivateQueries(FName ActivationName)
 	}
 }
 
-UE::Editor::DataStorage::RowHandle UEditorDataStorage::FindIndexedRow(UE::Editor::DataStorage::IndexHash Index) const
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const
 {
-	return Environment->GetIndexTable().FindIndexedRow(UE::Editor::DataStorage::EGlobalLockScope::Public, Index);
+	return Environment->GetMappingTable().Lookup(UE::Editor::DataStorage::EGlobalLockScope::Public, Key);
 }
 
-void UEditorDataStorage::IndexRow(UE::Editor::DataStorage::IndexHash Index, RowHandle Row)
+void UEditorDataStorage::MapRow(UE::Editor::DataStorage::FMapKey Key, RowHandle Row)
 {
-	Environment->GetIndexTable().IndexRow(UE::Editor::DataStorage::EGlobalLockScope::Public, Index, Row);
+	Environment->GetMappingTable().Map(UE::Editor::DataStorage::EGlobalLockScope::Public, MoveTemp(Key), Row);
 }
 
-void UEditorDataStorage::BatchIndexRows(
-	TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs)
+void UEditorDataStorage::BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, RowHandle>> MapRowPairs)
 {
-	Environment->GetIndexTable().BatchIndexRows(UE::Editor::DataStorage::EGlobalLockScope::Public, IndexRowPairs);
+	Environment->GetMappingTable().BatchMap(UE::Editor::DataStorage::EGlobalLockScope::Public, MapRowPairs);
 }
 
-void UEditorDataStorage::Reindex(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex)
+void UEditorDataStorage::RemapRow(const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey)
 {
-	Environment->GetIndexTable().Reindex(UE::Editor::DataStorage::EGlobalLockScope::Public, OriginalIndex, NewIndex);
+	Environment->GetMappingTable().Remap(UE::Editor::DataStorage::EGlobalLockScope::Public, OriginalKey, MoveTemp(NewKey));
 }
 
-void UEditorDataStorage::RemoveIndex(UE::Editor::DataStorage::IndexHash Index)
+void UEditorDataStorage::RemoveRowMapping(const UE::Editor::DataStorage::FMapKeyView& Key)
 {
-	Environment->GetIndexTable().RemoveIndex(UE::Editor::DataStorage::EGlobalLockScope::Public, Index);
+	Environment->GetMappingTable().Remove(UE::Editor::DataStorage::EGlobalLockScope::Public, Key);
 }
 
 FTypedElementOnDataStorageUpdate& UEditorDataStorage::OnUpdate()

@@ -15,7 +15,7 @@ void UTypedElementHiearchyQueriesFactory::RegisterQueries(IEditorDataStorageProv
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
 			[](IQueryContext& Context, RowHandle Row, const FUnresolvedTableRowParentColumn& UnresolvedParent)
 			{
-				RowHandle ParentRow = Context.FindIndexedRow(UnresolvedParent.ParentIdHash);
+				RowHandle ParentRow = Context.LookupMappedRow(UnresolvedParent.ParentIdKey);
 				if (Context.IsRowAvailable(ParentRow))
 				{
 					Context.RemoveColumns<FUnresolvedTableRowParentColumn>(Row);

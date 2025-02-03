@@ -7,6 +7,7 @@
 
 namespace UE::Editor::DataStorage
 {
+	// UE_DEPRECATED(5.6, "Use FMapKey(View) with the new mapping functions.") // Disabled as it's used by the deprecated functions.
 	using IndexHash = uint64;
 
 	enum class EQueryTickPhase : uint8

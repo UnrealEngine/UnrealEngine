@@ -15,7 +15,6 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 namespace Chaos::VD::ParentDataStorageUtils::Private
@@ -83,8 +82,8 @@ void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorag
 							FChaosVDTableRowParentColumn ParentColumn;
 							ParentColumn.ParentObject = DefaultRoot->GetTedsRowHandle();
 
-							uint64 IdHash = GenerateIndexHash(CVDActor);
-							RowHandle ActorRow = Context.FindIndexedRow(IdHash);
+							FMapKeyView IdKey = FMapKeyView(CVDActor);
+							RowHandle ActorRow = Context.LookupMappedRow(IdKey);
 							ParentData->ChildrenSet.Emplace(ActorRow);
 							Context.AddColumn(Row, MoveTemp(ParentColumn));
 						}
@@ -120,8 +119,8 @@ void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(IEdito
 					}
 					else if (AChaosVDSolverInfoActor* NewParentActor = Cast<AChaosVDSolverInfoActor>(Particle->GetParentActor()))
 					{
-						uint64 IdHash = GenerateIndexHash(NewParentActor);
-						NewParentRowHandle = Context.FindIndexedRow(IdHash);
+						FMapKeyView IdKey = FMapKeyView(NewParentActor);
+						NewParentRowHandle = Context.LookupMappedRow(IdKey);
 					}
 
 					UpdateParentData(DataStorage, ParentColumn, Row, NewParentRowHandle);
@@ -144,8 +143,8 @@ void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(IEdito
 	
 					if (AActor* ParentActor = ActorPtr->GetAttachParentActor())
 					{
-						uint64 IdHash = GenerateIndexHash(ParentActor);
-						NewParentRowHandle = Context.FindIndexedRow(IdHash);
+						FMapKeyView IdKey = FMapKeyView(ParentActor);
+						NewParentRowHandle = Context.LookupMappedRow(IdKey);
 					}
 					
 					UpdateParentData(DataStorage, Parent, Row, NewParentRowHandle);

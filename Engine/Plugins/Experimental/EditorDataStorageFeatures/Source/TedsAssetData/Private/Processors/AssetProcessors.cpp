@@ -15,7 +15,6 @@
 #include "Experimental/ContentBrowserExtensionUtils.h"
 #include "TedsAssetDataColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "String/LexFromString.h"
 #include "TedsAlerts.h"
 
@@ -208,8 +207,8 @@ void UTedsAssetDataFactory::PreShutdown(IEditorDataStorageProvider& DataStorage)
 
 void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, IEditorDataStorageProvider* DataStorage)
 {
-	const UE::Editor::DataStorage::IndexHash PathHash = UE::Editor::DataStorage::GenerateIndexHash(FName(Path));
-	const UE::Editor::DataStorage::RowHandle Row = DataStorage->FindIndexedRow(PathHash);
+	const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(FName(Path));
+	const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(PathKey);
 
 	if (DataStorage->IsRowAvailable(Row))
 	{

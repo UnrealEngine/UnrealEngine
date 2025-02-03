@@ -27,7 +27,6 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementRevisionControlColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -2070,13 +2069,13 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 			FPaths::NormalizeFilename(Filename);
 			Filename = FPaths::ConvertRelativePathToFull(Filename);
 			
-			uint64 Index = GenerateIndexHash(Filename);
-			RowHandle Row = DataStorage->FindIndexedRow(Index);
+			FMapKey Key = FMapKey(Filename);
+			RowHandle Row = DataStorage->LookupMappedRow(Key);
 
 			if (!DataStorage->IsRowAvailable(Row))
 			{
 				Row = DataStorage->AddRow(RevisionControlTable);
-				DataStorage->IndexRow(Index, Row);
+				DataStorage->MapRow(Key, Row);
 			}
 			return Row;
 		};

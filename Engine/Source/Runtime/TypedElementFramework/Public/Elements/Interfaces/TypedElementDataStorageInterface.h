@@ -8,6 +8,7 @@
 #include "Delegates/Delegate.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "Elements/Common/TypedElementMapKey.h"
 #include "Elements/Common/TypedElementQueryConditions.h"
 #include "Elements/Common/TypedElementQueryDescription.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
@@ -407,31 +408,29 @@ public:
 	virtual void ActivateQueries(FName ActivationName) = 0;
 	
 	/**
-	 * @section Indexing
+	 * @section Mapping
 	 * @description
 	 * In order for rows to reference each other it's often needed to find a row based on the content of one of its columns. This can be
 	 * done by linearly searching through columns, though this comes at a performance cost. As an alternative the data storage allows
-	 * one or more indexes to be created for a row. An index is a 64-bit value and typically uses a hash value of an identifying value.
+	 * one or more key to be created for a row for fast retrieval.
 	 */
 
-	/** Retrieves the row for an indexed object. Returns an invalid row handle if the hash wasn't found. */
-	virtual RowHandle FindIndexedRow(UE::Editor::DataStorage::IndexHash Index) const = 0;
+	/** Retrieves the row for a mapped object. Returns an invalid row handle if the no row with the provided key was found. */
+	virtual RowHandle LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const = 0;
 	/** 
-	 * Registers a row under the index hash. The same row can be registered multiple, but an index hash can only be associated 
-	 * with a single row.
+	 * Registers a row under a key. The same row can be registered multiple, but an key can only be associated with a single row.
 	 */
-	virtual void IndexRow(UE::Editor::DataStorage::IndexHash Index, RowHandle Row) = 0;
+	virtual void MapRow(UE::Editor::DataStorage::FMapKey Key, RowHandle Row) = 0;
 	/**
-	 * Register multiple rows under their index hash. The same row can be registered multiple times,
-	 * but an index hash can only be associated with a single row.
+	 * Register multiple rows under their key. The same row can be registered multiple times, but key can only be associated with a single
+	 * row. During processing the keys will be moved out into the final location.
 	 */
-	virtual void BatchIndexRows(
-		TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs) = 0;
-	/** Updates the index of a row to a new value. Effectively this is the same as removing an index and adding a new one. */
-	virtual void Reindex(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex) = 0;
-	/** Removes a previously registered index hash from the index lookup table or does nothing if the hash no longer exists. */
-	virtual void RemoveIndex(UE::Editor::DataStorage::IndexHash Index) = 0;
-
+	virtual void BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, RowHandle>> MapRowPairs) = 0;
+	/** Updates the key of a row to a new value. Effectively this is the same as removing a key and adding a new one. */
+	virtual void RemapRow(const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey) = 0;
+	/** Removes a previously registered key from the mapping table or does nothing if the key no longer exists. */
+	virtual void RemoveRowMapping(const UE::Editor::DataStorage::FMapKeyView& Key) = 0;
+	
 	/**
 	 * @section Miscellaneous
 	 */
@@ -468,7 +467,18 @@ public:
 	/**
 	 * @section Deprecated
 	 */
-	UE_DEPRECATED(5.6, "Use 'Reindex' instead. The last argument 'Row' can be left out.")
+	UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	inline RowHandle FindIndexedRow(UE::Editor::DataStorage::IndexHash Index) const;
+	UE_DEPRECATED(5.6, "Use 'MapRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	inline void IndexRow(UE::Editor::DataStorage::IndexHash Index, RowHandle Row);
+	UE_DEPRECATED(5.6, "Use 'BatchMapRows' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	inline void BatchIndexRows(TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs);
+	UE_DEPRECATED(5.6, "Use 'RemapRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	inline void Reindex(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex);
+	UE_DEPRECATED(5.6, "Use 'RemovedRowMapping' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	inline void RemoveIndex(UE::Editor::DataStorage::IndexHash Index);
+
+	UE_DEPRECATED(5.6, "Use 'RemapRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions. The Row argument is no longer used.")
 	inline void ReindexRow(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex, RowHandle Row);
 };
 
@@ -706,5 +716,33 @@ SystemType* IEditorDataStorageProvider::GetExternalSystem()
 void IEditorDataStorageProvider::ReindexRow(
 	UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex, RowHandle Row)
 {
-	Reindex(OriginalIndex, NewIndex);
+	RemapRow(UE::Editor::DataStorage::FMapKeyView(OriginalIndex), UE::Editor::DataStorage::FMapKey(NewIndex));
+}
+
+UE::Editor::DataStorage::RowHandle IEditorDataStorageProvider::FindIndexedRow(UE::Editor::DataStorage::IndexHash Index) const
+{
+	return LookupMappedRow(UE::Editor::DataStorage::FMapKeyView(Index));
+}
+
+void IEditorDataStorageProvider::IndexRow(UE::Editor::DataStorage::IndexHash Index, RowHandle Row)
+{
+	MapRow(UE::Editor::DataStorage::FMapKey(Index), Row);
+}
+
+void IEditorDataStorageProvider::BatchIndexRows(TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs)
+{
+	for (const TPair<UE::Editor::DataStorage::IndexHash, RowHandle>& Pair : IndexRowPairs)
+	{
+		MapRow(UE::Editor::DataStorage::FMapKey(Pair.Key), Pair.Value);
+	}
+}
+
+void IEditorDataStorageProvider::Reindex(UE::Editor::DataStorage::IndexHash OriginalIndex, UE::Editor::DataStorage::IndexHash NewIndex)
+{
+	RemapRow(UE::Editor::DataStorage::FMapKeyView(OriginalIndex), UE::Editor::DataStorage::FMapKey(NewIndex));
+}
+
+void IEditorDataStorageProvider::RemoveIndex(UE::Editor::DataStorage::IndexHash Index)
+{
+	RemoveRowMapping(UE::Editor::DataStorage::FMapKeyView(Index));
 }

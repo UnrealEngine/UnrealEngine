@@ -5,7 +5,6 @@
 #include "Containers/UnrealString.h"
 #include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "HAL/IConsoleManager.h"
 #include "TedsAssetDataColumns.h"
 #include "UObject/NameTypes.h"
@@ -36,7 +35,7 @@ namespace UE::Editor::DataStorage::Debug::Private
 				for (const FString& Path : InArgs)
 				{
 					FName PathAsName(*Path);
-					RowHandle Row = Database->FindIndexedRow(GenerateIndexHash(PathAsName));
+					RowHandle Row = Database->LookupMappedRow(FMapKeyView(PathAsName));
 
 					if (Database->IsRowAssigned(Row))
 					{
@@ -98,7 +97,7 @@ namespace UE::Editor::DataStorage::Debug::Private
 					AssetRegistry.GetAssetsByPath(PathAsName, Assets);
 					for (const FAssetData& Asset : Assets)
 					{
-						RowHandle AssetRow = Database->FindIndexedRow(GenerateIndexHash(Asset.GetSoftObjectPath()));
+						RowHandle AssetRow = Database->LookupMappedRow(FMapKey(Asset.GetSoftObjectPath()));
 
 						if (const FUnresolvedAssetsInPathColumn_Experimental* UnresolvedAssetsInPathColumn = Database->GetColumn<FUnresolvedAssetsInPathColumn_Experimental>(AssetRow))
 						{

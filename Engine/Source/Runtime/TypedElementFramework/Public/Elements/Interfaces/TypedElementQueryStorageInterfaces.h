@@ -5,6 +5,7 @@
 #include "Containers/ContainersFwd.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "Elements/Common/TypedElementMapKey.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -358,8 +359,8 @@ namespace UE::Editor::DataStorage
 		virtual void GetDependencies(TArrayView<UObject*> RetrievedAddresses, TConstArrayView<TWeakObjectPtr<const UClass>> DependencyTypes,
 			TConstArrayView<EQueryAccessType> AccessTypes) = 0;
 
-		/** Retrieves the row for an indexed object. Returns an invalid row handle if the hash wasn't found. */
-		virtual RowHandle FindIndexedRow(IndexHash Index) const = 0;
+		/** Retrieves the row for a mapped object. Returns an invalid row handle if the key wasn't found. */
+		virtual RowHandle LookupMappedRow(const FMapKeyView& Index) const = 0;
 
 		/**
 		 * Runs a previously created query. This version takes an arbitrary query, but is limited to running queries that do not directly
@@ -384,6 +385,9 @@ namespace UE::Editor::DataStorage
 		 * are executed as part of their parent query and are not scheduled separately.
 		 */
 		virtual FQueryResult RunSubquery(int32 SubqueryIndex, RowHandle Row, SubqueryCallbackRef Callback) = 0;
+
+		UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+		inline RowHandle FindIndexedRow(IndexHash Index) const;
 	};
 } // namespace UE::Editor::DataStorage
 
@@ -674,6 +678,17 @@ namespace UE::Editor::DataStorage
 			void* EmplacedCommandContext = EmplaceObjectInScratch(Params);
 			PushCommand(CommandFunction, EmplacedCommandContext);
 		}
+	}
+
+
+
+	//
+	// IQueryContext
+	//
+
+	RowHandle IQueryContext::FindIndexedRow(IndexHash Index) const
+	{
+		return LookupMappedRow(FMapKeyView(Index));
 	}
 
 } // namespace UE::Editor::DataStorage

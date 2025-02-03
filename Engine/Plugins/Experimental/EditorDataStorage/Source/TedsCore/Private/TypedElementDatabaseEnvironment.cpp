@@ -9,7 +9,7 @@ namespace UE::Editor::DataStorage
 		FMassEntityManager& InMassEntityManager, FMassProcessingPhaseManager& InMassPhaseManager)
 		: DataStorage(InDataStorage)
 		, DirectDeferredCommands(*this)
-		, IndexTable(InDataStorage)
+		, MappingTable(InDataStorage)
 		, Queries(DynamicColumnGenerator)
 		, MementoSystem(InDataStorage)
 		, ValueTagManager(DynamicColumnGenerator)
@@ -29,14 +29,14 @@ namespace UE::Editor::DataStorage
 		return DirectDeferredCommands;
 	}
 
-	FIndexTable& FEnvironment::GetIndexTable()
+	FMappingTable& FEnvironment::GetMappingTable()
 	{
-		return IndexTable;
+		return MappingTable;
 	}
 
-	const FIndexTable& FEnvironment::GetIndexTable() const
+	const FMappingTable& FEnvironment::GetMappingTable() const
 	{
-		return IndexTable;
+		return MappingTable;
 	}
 
 	FScratchBuffer& FEnvironment::GetScratchBuffer()
@@ -119,7 +119,7 @@ namespace UE::Editor::DataStorage
 		Queries.UpdateActivatableQueries();
 		FlushCommands();
 		ScratchBuffer.BatchDelete();
-		IndexTable.RemoveInvalidRows();
+		MappingTable.RemoveInvalidRows();
 
 		UpdateCycleId++;
 	}

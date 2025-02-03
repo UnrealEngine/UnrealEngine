@@ -4,7 +4,6 @@
 
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
@@ -66,7 +65,7 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(IEditorDataStorageP
 			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object, const FTypedElementPackageUnresolvedReference& UnresolvedPackageReference)
 			{
-				RowHandle PackageRow = Context.FindIndexedRow(UnresolvedPackageReference.Index);
+				RowHandle PackageRow = Context.LookupMappedRow(FMapKeyView(UnresolvedPackageReference.PathOnDisk));
 				if (!Context.IsRowAvailable(PackageRow))
 				{
 					return;
@@ -126,8 +125,8 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(IEditorDat
 					{
 						FPaths::NormalizeFilename(PackageFilename);
 						FString FullPackageFilename = FPaths::ConvertRelativePathToFull(PackageFilename);
-						IndexHash Index = GenerateIndexHash(FullPackageFilename);
-						RowHandle PackageRow = Context.FindIndexedRow(Index);
+						FMapKeyView Key = FMapKeyView(FullPackageFilename);
+						RowHandle PackageRow = Context.LookupMappedRow(Key);
 						if (Context.IsRowAvailable(PackageRow))
 						{
 							const UPackage* Package = ObjectInstance->GetPackage();
@@ -136,7 +135,6 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(IEditorDat
 						else
 						{
 							FTypedElementPackageUnresolvedReference UnresolvedPackageReference;
-							UnresolvedPackageReference.Index = Index;
 							UnresolvedPackageReference.PathOnDisk = MoveTemp(FullPackageFilename);
 							Context.AddColumn(Row, MoveTemp(UnresolvedPackageReference));
 						}

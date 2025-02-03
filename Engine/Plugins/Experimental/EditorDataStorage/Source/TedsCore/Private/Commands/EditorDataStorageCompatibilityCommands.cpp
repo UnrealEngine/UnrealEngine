@@ -6,7 +6,6 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Memento/TypedElementMementoSystem.h"
@@ -267,8 +266,8 @@ namespace UE::Editor::DataStorage
 	{
 		if (Command.ObjectRow == InvalidRowHandle)
 		{
-			IndexHash Hash = GenerateIndexHash(Command.Object);
-			Command.ObjectRow = Storage.FindIndexedRow(Hash);
+			FMapKeyView Key = FMapKeyView(Command.Object);
+			Command.ObjectRow = Storage.LookupMappedRow(Key);
 			if (!Storage.IsRowAvailable(Command.ObjectRow))
 			{
 				Commands.ReplaceCommand<FNopCommand>(CurrentIndex);
@@ -278,8 +277,8 @@ namespace UE::Editor::DataStorage
 
 	void FPrepareCommands::operator()(FRemoveCompatibleExternalObject& Command)
 	{
-		IndexHash Hash = GenerateIndexHash(Command.Object);
-		Command.ObjectRow = Storage.FindIndexedRow(Hash);
+		FMapKeyView Key = FMapKeyView(Command.Object);
+		Command.ObjectRow = Storage.LookupMappedRow(Key);
 		if (!Storage.IsRowAvailable(Command.ObjectRow))
 		{
 			Commands.ReplaceCommand<FNopCommand>(CurrentIndex);

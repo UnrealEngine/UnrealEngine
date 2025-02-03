@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/VersePath.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
+#include "Elements/Common/TypedElementMapKey.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
@@ -71,7 +72,7 @@ struct FUnresolvedParentAssetPathColumn_Experimental : public FEditorDataStorage
 {
 	GENERATED_BODY()
 	
-	UE::Editor::DataStorage::IndexHash Hash;
+	UE::Editor::DataStorage::FMapKey Key;
 };
 
 USTRUCT()
@@ -79,7 +80,7 @@ struct FUnresolvedAssetsInPathColumn_Experimental : public FEditorDataStorageCol
 {
 	GENERATED_BODY()
 	
-	UE::Editor::DataStorage::IndexHash Hash;
+	UE::Editor::DataStorage::FMapKey Key;
 };
 
 // Tag to identify assets

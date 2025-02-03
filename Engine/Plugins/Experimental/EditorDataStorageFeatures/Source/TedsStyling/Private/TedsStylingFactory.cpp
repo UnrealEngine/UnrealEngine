@@ -6,7 +6,6 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "Styling/SlateBrush.h"
@@ -121,14 +120,14 @@ UE::Editor::DataStorage::RowHandle UTedsStylingFactory::AddOrGetStyleRow(IEditor
 	const FName& StyleName, const ISlateStyle& OwnerStyle)
 {
 	const FName StyleSetName = OwnerStyle.GetStyleSetName();
-	const UE::Editor::DataStorage::IndexHash Index = UE::Editor::DataStorage::GenerateIndexHash(ISlateStyle::Join(StyleSetName, TCHAR_TO_ANSI(*StyleName.ToString())));
-	UE::Editor::DataStorage::RowHandle Row = DataStorage->FindIndexedRow(Index);
+	const UE::Editor::DataStorage::FMapKey Key = UE::Editor::DataStorage::FMapKey(ISlateStyle::Join(StyleSetName, TCHAR_TO_ANSI(*StyleName.ToString())));
+	UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(Key);
 
 	if (!DataStorage->IsRowAssigned(Row))
 	{
 		static UE::Editor::DataStorage::RowHandle Table = DataStorage->FindTable(UE::TedsStylingFactory::Local::TableName);
 		Row = DataStorage->AddRow(Table);
-		DataStorage->IndexRow(Index, Row);
+		DataStorage->MapRow(Key, Row);
 
 		DataStorage->GetColumn<FNameColumn>(Row)->Name = StyleName;
 		DataStorage->GetColumn<FSlateStyleSetColumn>(Row)->StyleSetName = StyleSetName;

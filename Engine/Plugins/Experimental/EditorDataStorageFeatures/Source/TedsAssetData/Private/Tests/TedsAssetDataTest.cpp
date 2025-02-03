@@ -9,7 +9,6 @@
 #include "Containers/UnrealString.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Common/TypedElementHandles.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/ScopeExit.h"
@@ -71,7 +70,7 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 	
 	for (const TPair<FName, int32>& PathAndAssetCount : AssetRegistryPathsAndAssetCount)
 	{
-		RowHandle Row = Database->FindIndexedRow(GenerateIndexHash(PathAndAssetCount.Key));
+		RowHandle Row = Database->LookupMappedRow(FMapKeyView(PathAndAssetCount.Key));
 		bool bHadError = false;
 		bHadError |= !TestTrue(TEXT("Asset registry folder/path is indexed in TEDS"), Row != InvalidRowHandle);
 
@@ -109,7 +108,7 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 		// Verse package don't emit asset added event so we will ignore those for the test to avoid false errors
 		if (!FPackageName::IsVersePackage(Builder))
 		{ 
-			RowHandle Row = Database->FindIndexedRow(GenerateIndexHash(AssetData.GetSoftObjectPath()));
+			RowHandle Row = Database->LookupMappedRow(FMapKey(AssetData.GetSoftObjectPath()));
 
 			bool bHadError = false;
 
@@ -119,7 +118,7 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 
 			if (!Database->GetColumn<FUnresolvedAssetsInPathColumn_Experimental>(Row))
 			{
-				RowHandle PathRow = Database->FindIndexedRow(GenerateIndexHash(AssetData.PackagePath));
+				RowHandle PathRow = Database->LookupMappedRow(FMapKeyView(AssetData.PackagePath));
 			
 				const FAssetsInPathColumn_Experimental* AssetsInPathColumn = Database->GetColumn<FAssetsInPathColumn_Experimental>(PathRow);
 

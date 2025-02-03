@@ -10,7 +10,6 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "Modules/ModuleManager.h"
@@ -172,13 +171,13 @@ namespace UE::Editor::ContentBrowser
 		
 		if (Item->GetItem().Legacy_TryGetAssetData(ItemAssetData))
 		{
-			IndexHash IndexHash = GenerateIndexHash(ItemAssetData.GetSoftObjectPath());
-			RowHandle = DataStorage->FindIndexedRow(IndexHash);
+			FMapKey Key = FMapKey(ItemAssetData.GetSoftObjectPath());
+			RowHandle = DataStorage->LookupMappedRow(Key);
 		}
 		else if(Item->GetItem().Legacy_TryGetPackagePath(PackagePath))
 		{
-			IndexHash IndexHash = GenerateIndexHash(PackagePath);
-			RowHandle = DataStorage->FindIndexedRow(IndexHash);
+			FMapKeyView Key = FMapKeyView(PackagePath);
+			RowHandle = DataStorage->LookupMappedRow(Key);
 		}
 
 		return RowHandle;

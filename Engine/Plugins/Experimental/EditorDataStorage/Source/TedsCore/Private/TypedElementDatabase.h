@@ -158,14 +158,11 @@ public:
 		DirectQueryCallbackRef Callback) override;
 	virtual void ActivateQueries(FName ActivationName) override;
 
-	virtual RowHandle FindIndexedRow(UE::Editor::DataStorage::IndexHash Index) const override;
-	virtual void IndexRow(UE::Editor::DataStorage::IndexHash Index, RowHandle Row) override;
-	virtual void BatchIndexRows(
-		TConstArrayView<TPair<UE::Editor::DataStorage::IndexHash, RowHandle>> IndexRowPairs) override;
-	virtual void Reindex(
-		UE::Editor::DataStorage::IndexHash OriginalIndex, 
-		UE::Editor::DataStorage::IndexHash NewIndex) override;
-	virtual void RemoveIndex(UE::Editor::DataStorage::IndexHash Index) override;
+	virtual RowHandle LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const override;
+	virtual void MapRow(UE::Editor::DataStorage::FMapKey Key, RowHandle Row) override;
+	virtual void BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, RowHandle>> MapRowPairs) override;
+	virtual void RemapRow(const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey) override;
+	virtual void RemoveRowMapping(const UE::Editor::DataStorage::FMapKeyView& Key) override;
 
 	virtual FTypedElementOnDataStorageUpdate& OnUpdate() override;
 	virtual FTypedElementOnDataStorageUpdate& OnUpdateCompleted() override;

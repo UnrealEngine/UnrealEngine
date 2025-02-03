@@ -8,6 +8,7 @@
 #include "Containers/Deque.h"
 #include "Containers/MpscQueue.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "Elements/Common/TypedElementMapKey.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "GlobalLock.h"
 #include "Misc/Timespan.h"
@@ -17,21 +18,21 @@ class UEditorDataStorage;
 namespace UE::Editor::DataStorage
 {
 	/**
-	 * Storage for an index to row mapping.
-	 * Access to the index table is thread safe and guarded by the global lock.
+	 * Storage for a key to row mapping.
+	 * Access to the mapping table is thread safe and guarded by the global lock.
 	 */
 
-	class FIndexTable final
+	class FMappingTable final
 	{
 	public:
-		explicit FIndexTable(UEditorDataStorage& DataStorage);
+		explicit FMappingTable(UEditorDataStorage& DataStorage);
 
-		RowHandle FindIndexedRow(EGlobalLockScope LockScope, IndexHash Index) const;
-		void IndexRow(EGlobalLockScope LockScope, IndexHash Index, RowHandle Row);
-		void BatchIndexRows(EGlobalLockScope LockScope, TConstArrayView<TPair<IndexHash, RowHandle>> IndexRowPairs);
-		void Reindex(EGlobalLockScope LockScope, IndexHash OriginalIndex, IndexHash NewIndex);
-		void RemoveIndex(EGlobalLockScope LockScope, IndexHash Index);
-		
+		RowHandle Lookup(EGlobalLockScope LockScope, const FMapKeyView& Key) const;
+		void Map(EGlobalLockScope LockScope, FMapKey Key, RowHandle Row);
+		void BatchMap(EGlobalLockScope LockScope, TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs);
+		void Remap(EGlobalLockScope LockScope, const FMapKeyView& OriginalKey, FMapKey NewKey);
+		void Remove(EGlobalLockScope LockScope, const FMapKeyView& Key);
+
 		void MarkDirty();
 		void RemoveInvalidRows();
 
@@ -97,18 +98,24 @@ namespace UE::Editor::DataStorage
 			int32 RemainingJobs = 0;
 		};
 		
-		TMap<IndexHash, int32> IndexLookupMap;
+		using IndexLookupMapType = TMultiMap<uint64, int32>;
+		IndexLookupMapType IndexLookupMap;
 		TArray<RowHandle> Rows;
-		TArray<IndexHash> Hashes;
+		TArray<FMapKey> Keys;
 		TDeque<int32> FreeList;
-		
+
 		FCleanUpInfo CleanUpInfo;
 		
 		UEditorDataStorage& DataStorage;
 		std::atomic<bool> DirtyDueToRemoval = false;
 
+		int32 FindIndexUnguarded(const FMapKey& Key) const;
+		int32 FindIndexUnguarded(uint64 Hash, const FMapKey& Key) const;
+		int32 FindIndexUnguarded(const FMapKeyView& Key) const;
+		int32 FindIndexUnguarded(uint64 Hash, const FMapKeyView& Key) const;
+
 		bool IsDirty() const;
-		void IndexRowUnguarded(IndexHash Index, RowHandle Row);
+		void IndexRowUnguarded(FMapKey&& Key, RowHandle Row);
 		
 		void InspectRowBlockForCleanUp(int32 Block);
 		void DrainDeletionQueue(FTimespan RemainingFrameTime);

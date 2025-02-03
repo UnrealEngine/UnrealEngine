@@ -5,7 +5,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
+#include "Elements/Common/TypedElementMapKey.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GameFramework/Actor.h"
 
@@ -31,6 +31,7 @@ void UActorParentDataStorageFactory::RegisterQueries(IEditorDataStorageProvider&
 
 void UActorParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorageProvider& DataStorage) const
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 	
 	DataStorage.RegisterQuery(
@@ -44,15 +45,15 @@ void UActorParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorageP
 				{
 					if (AActor* Parent = ActorInstance->GetAttachParentActor())
 					{
-						uint64 IdHash = GenerateIndexHash(Parent);
-						RowHandle ParentRow = Context.FindIndexedRow(IdHash);
+						FMapKeyView IdKey = FMapKeyView(Parent);
+						RowHandle ParentRow = Context.LookupMappedRow(IdKey);
 						if (Context.IsRowAvailable(ParentRow))
 						{
 							Context.AddColumn(Row, FTableRowParentColumn{ .Parent = ParentRow });
 						}
 						else
 						{
-							Context.AddColumn(Row, FUnresolvedTableRowParentColumn{ .ParentIdHash = IdHash });
+							Context.AddColumn(Row, FUnresolvedTableRowParentColumn{ .ParentIdKey = FMapKey(Parent)});
 						}
 					}
 				}
@@ -78,8 +79,8 @@ void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(IEditorD
 				{
 					if (AActor* ParentActor = ActorInstance->GetAttachParentActor())
 					{
-						uint64 IdHash = GenerateIndexHash(ParentActor);
-						RowHandle ParentRow = Context.FindIndexedRow(IdHash);
+						FMapKeyView IdKey = FMapKeyView(ParentActor);
+						RowHandle ParentRow = Context.LookupMappedRow(IdKey);
 
 						if (Parent.Parent != ParentRow)
 						{
@@ -90,7 +91,7 @@ void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(IEditorD
 							else
 							{
 								Context.RemoveColumns<FTableRowParentColumn>(Row);
-								Context.AddColumn(Row, FUnresolvedTableRowParentColumn{ .ParentIdHash = IdHash });
+								Context.AddColumn(Row, FUnresolvedTableRowParentColumn{ .ParentIdKey = FMapKey(ParentActor)});
 							}
 						}
 						return;

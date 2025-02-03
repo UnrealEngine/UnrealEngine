@@ -25,8 +25,8 @@ namespace UE::Editor::DataStorage
 		Legacy::FCommandBuffer& GetDirectDeferredCommands();
 		const Legacy::FCommandBuffer& GetDirectDeferredCommands() const;
 
-		FIndexTable& GetIndexTable();
-		const FIndexTable& GetIndexTable() const;
+		FMappingTable& GetMappingTable();
+		const FMappingTable& GetMappingTable() const;
 
 		FScratchBuffer& GetScratchBuffer();
 		const FScratchBuffer& GetScratchBuffer() const;
@@ -76,7 +76,7 @@ namespace UE::Editor::DataStorage
 		
 		UEditorDataStorage& DataStorage;
 		Legacy::FCommandBuffer DirectDeferredCommands;
-		FIndexTable IndexTable;
+		FMappingTable MappingTable;
 		FScratchBuffer ScratchBuffer;
 		FDynamicColumnGenerator DynamicColumnGenerator;
 		FExtendedQueryStore Queries;

@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
+#include "Elements/Common/TypedElementMapKey.h"
 #include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "HAL/Platform.h"
@@ -22,8 +23,6 @@ struct FTypedElementPackageUnresolvedReference final : public FEditorDataStorage
 	GENERATED_BODY()
 
 	FString PathOnDisk;
-	
-	UE::Editor::DataStorage::IndexHash Index;
 };
 
 /**

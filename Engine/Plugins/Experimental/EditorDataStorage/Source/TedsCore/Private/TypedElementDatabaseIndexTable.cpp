@@ -5,96 +5,108 @@
 #include "Async/ParallelFor.h"
 #include "Elements/Common/TypedElementDataStorageLog.h"
 #include "GenericPlatform/GenericPlatformTime.h"
+#include "Hash/CityHash.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDataStorageProfilingMacros.h"
 
 namespace UE::Editor::DataStorage
 {
-	const FTimespan FIndexTable::FCleanUpInfo::TargetDuration = FTimespan::FromMicroseconds(2000.0);
-	const FTimespan FIndexTable::FCleanUpInfo::JobShrinkThreshold = FTimespan::FromMicroseconds(100);
-	const FTimespan FIndexTable::FCleanUpInfo::JobGrowthThreshold = FTimespan::FromMicroseconds(500);
+	const FTimespan FMappingTable::FCleanUpInfo::TargetDuration = FTimespan::FromMicroseconds(2000.0);
+	const FTimespan FMappingTable::FCleanUpInfo::JobShrinkThreshold = FTimespan::FromMicroseconds(100);
+	const FTimespan FMappingTable::FCleanUpInfo::JobGrowthThreshold = FTimespan::FromMicroseconds(500);
 
-	const FTimespan FIndexTable::FCleanUpInfo::MaxBatchDuration = FTimespan::FromMicroseconds(500);
-	const FTimespan FIndexTable::FCleanUpInfo::MinBatchDuration = FTimespan::FromMicroseconds(350);
+	const FTimespan FMappingTable::FCleanUpInfo::MaxBatchDuration = FTimespan::FromMicroseconds(500);
+	const FTimespan FMappingTable::FCleanUpInfo::MinBatchDuration = FTimespan::FromMicroseconds(350);
 
-	FIndexTable::FIndexTable(UEditorDataStorage& DataStorage)
+	FMappingTable::FMappingTable(UEditorDataStorage& DataStorage)
 		: DataStorage(DataStorage)
 	{
 	}
 
-	RowHandle FIndexTable::FindIndexedRow(
-		EGlobalLockScope LockScope, IndexHash Index) const
-	{	
+	RowHandle FMappingTable::Lookup(EGlobalLockScope LockScope, const FMapKeyView& Key) const
+	{
 		FScopedSharedLock Lock(LockScope);
-	
-		RowHandle Result = InvalidRowHandle;
-		if (const int32* RowIndex = IndexLookupMap.Find(Index))
+
+		if (int32 Index = FindIndexUnguarded(Key); Index >= 0)
 		{
-			Result = Rows[*RowIndex];
+			RowHandle Result = Rows[Index];
 			if (IsDirty() && !DataStorage.IsRowAvailableUnsafe(Result))
 			{
 				Result = InvalidRowHandle;
 			}
+			return Result;
 		}
-		return Result;
+		else
+		{
+			return InvalidRowHandle;
+		}
 	}
 
-	void FIndexTable::BatchIndexRows(EGlobalLockScope LockScope,
-		TConstArrayView<TPair<IndexHash, RowHandle>> IndexRowPairs)
+	void FMappingTable::Map(EGlobalLockScope LockScope, FMapKey Key, RowHandle Row)
 	{
 		FScopedExclusiveLock Lock(LockScope);
-	
-		IndexLookupMap.Reserve(IndexLookupMap.Num() + IndexRowPairs.Num());
-		
-		checkf(Rows.Num() >= FreeList.Num(), 
+		IndexRowUnguarded(MoveTemp(Key), Row);
+	}
+
+	void FMappingTable::BatchMap(EGlobalLockScope LockScope, TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs)
+	{
+		FScopedExclusiveLock Lock(LockScope);
+
+		IndexLookupMap.Reserve(IndexLookupMap.Num() + MapRowPairs.Num());
+
+		checkf(Rows.Num() >= FreeList.Num(),
 			TEXT("There can't be less rows than there are rows stored in the free list as free list is a subset of rows."));
-		int32 ArraySize = Rows.Num() - FreeList.Num() + IndexRowPairs.Num();
+		int32 ArraySize = Rows.Num() - FreeList.Num() + MapRowPairs.Num();
 		Rows.Reserve(ArraySize);
-		Hashes.Reserve(ArraySize);
+		Keys.Reserve(ArraySize);
 
-		for (const TPair<IndexHash, RowHandle>& IndexAndRow : IndexRowPairs)
+		for (TPair<FMapKey, RowHandle>& IndexAndRow : MapRowPairs)
 		{
-			IndexRowUnguarded(IndexAndRow.Key, IndexAndRow.Value);
+			IndexRowUnguarded(MoveTemp(IndexAndRow.Key), IndexAndRow.Value);
 		}
 	}
 
-	void FIndexTable::IndexRow(EGlobalLockScope LockScope,
-		IndexHash Index, RowHandle Row)
-	{
-
-		FScopedExclusiveLock Lock(LockScope);
-		IndexRowUnguarded(Index, Row);
-	}
-
-	void FIndexTable::Reindex(EGlobalLockScope LockScope,
-		IndexHash OriginalIndex, IndexHash NewIndex)
+	void FMappingTable::Remap(EGlobalLockScope LockScope, const FMapKeyView& OriginalKey, FMapKey NewKey)
 	{
 		FScopedExclusiveLock Lock(LockScope);
-	
-		int32 RowIndex;
-		if (IndexLookupMap.RemoveAndCopyValue(OriginalIndex, RowIndex))
+
+		uint64 Hash = OriginalKey.CalculateHash();
+		for (IndexLookupMapType::TKeyIterator It = IndexLookupMap.CreateKeyIterator(Hash); It; ++It)
 		{
-			IndexLookupMap.Add(NewIndex, RowIndex);
+			if (Keys[It->Value] == OriginalKey)
+			{
+				int32 Index = It->Value;
+				It.RemoveCurrent();
+				IndexLookupMap.Add(NewKey.CalculateHash(), Index);
+				Keys[Index] = MoveTemp(NewKey);
+			}
 		}
 	}
 
-	void FIndexTable::RemoveIndex(EGlobalLockScope LockScope, IndexHash Index)
+	void FMappingTable::Remove(EGlobalLockScope LockScope, const FMapKeyView& Key)
 	{
 		FScopedExclusiveLock Lock(LockScope);
 		
-		int32 RowIndex;
-		if (IndexLookupMap.RemoveAndCopyValue(Index, RowIndex))
+		uint64 Hash = Key.CalculateHash();
+		for (IndexLookupMapType::TKeyIterator It = IndexLookupMap.CreateKeyIterator(Hash); It; ++It)
 		{
-			FreeList.PushFirst(RowIndex);
+			if (Keys[It->Value] == Key)
+			{
+				int32 Index = It->Value;
+				Rows[Index] = InvalidRowHandle;
+				Keys[Index].Clear();
+				FreeList.PushFirst(Index);
+				It.RemoveCurrent();
+			}
 		}
 	}
 
-	void FIndexTable::MarkDirty()
+	void FMappingTable::MarkDirty()
 	{
 		DirtyDueToRemoval = true;
 	}
 
-	void FIndexTable::RemoveInvalidRows()
+	void FMappingTable::RemoveInvalidRows()
 	{
 		TEDS_EVENT_SCOPE("Index Table clean up");
 
@@ -158,31 +170,76 @@ namespace UE::Editor::DataStorage
 			CleanUpInfo.MaxNumJobs);
 	}
 
-	bool FIndexTable::IsDirty() const
+	int32 FMappingTable::FindIndexUnguarded(const FMapKey& Key) const
+	{
+		return FindIndexUnguarded(Key.CalculateHash(), Key);
+	}
+
+	int32 FMappingTable::FindIndexUnguarded(uint64 Hash, const FMapKey& Key) const
+	{
+		for (IndexLookupMapType::TConstKeyIterator It = IndexLookupMap.CreateConstKeyIterator(Hash); It; ++It)
+		{
+			if (Keys[It->Value] == Key)
+			{
+				return It->Value;
+			}
+		}
+		return -1;
+	}
+
+	int32 FMappingTable::FindIndexUnguarded(const FMapKeyView& Key) const
+	{
+		return FindIndexUnguarded(Key.CalculateHash(), Key);
+	}
+
+	int32 FMappingTable::FindIndexUnguarded(uint64 Hash, const FMapKeyView& Key) const
+	{
+		for (IndexLookupMapType::TConstKeyIterator It = IndexLookupMap.CreateConstKeyIterator(Hash); It; ++It)
+		{
+			if (Keys[It->Value] == Key)
+			{
+				return It->Value;
+			}
+		}
+		return -1;
+	}
+
+	bool FMappingTable::IsDirty() const
 	{
 		return CleanUpInfo.RemainingJobs > 0 || DirtyDueToRemoval || !CleanUpInfo.DeletionQueue.IsEmpty();
 	}
 
-	void FIndexTable::IndexRowUnguarded(IndexHash Index, RowHandle Row)
+	void FMappingTable::IndexRowUnguarded(FMapKey&& Key, RowHandle Row)
 	{
+		uint64 Hash = Key.CalculateHash();
+		if (int32 Index = FindIndexUnguarded(Hash, Key); Index >= 0)
+		{
+			bool bUpdatingAllowed = IsDirty() && !DataStorage.IsRowAvailableUnsafe(Rows[Index]);
+			if (ensureMsgf(bUpdatingAllowed || Row == Rows[Index], TEXT("Another row has already been registered under key '%s'."), *Key.ToString()))
+			{
+				Rows[Index] = Row; // Update the stored row to the new row.
+				return;
+			}
+		}
+		
+		// There's no existing row stored under the given key, so create a new one.
 		int32 RowIndex;
 		if (FreeList.IsEmpty())
 		{
 			RowIndex = Rows.Add(Row);
-			Hashes.Add(Index);
+			Keys.Add(MoveTemp(Key));
 		}
 		else
 		{
 			RowIndex = FreeList.Last();
 			FreeList.PopLast();
 			Rows[RowIndex] = Row;
-			Hashes[RowIndex] = Index;
+			Keys[RowIndex] = MoveTemp(Key);
 		}
-		
-		IndexLookupMap.Add(Index, RowIndex);
+		IndexLookupMap.Add(Hash, RowIndex);
 	}
 
-	void FIndexTable::InspectRowBlockForCleanUp(int32 Block)
+	void FMappingTable::InspectRowBlockForCleanUp(int32 Block)
 	{
 		TEDS_EVENT_SCOPE("Index Table inspect rows");
 
@@ -225,7 +282,7 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FIndexTable::DrainDeletionQueue(FTimespan RemainingFrameTime)
+	void FMappingTable::DrainDeletionQueue(FTimespan RemainingFrameTime)
 	{
 		TEDS_EVENT_SCOPE("Index Table drain deletion queue");
 
@@ -245,30 +302,18 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FIndexTable::ClearRow(int32 Index)
+	void FMappingTable::ClearRow(int32 Index)
 	{
-		IndexHash Hash = Hashes[Index];
-
-		int32 StoredIndex;
-		if (IndexLookupMap.RemoveAndCopyValue(Hash, StoredIndex) && StoredIndex == Index)
-		{
-			Rows[Index] = InvalidRowHandle;
-			Hashes[Index] = 0;
-
-			FreeList.PushFirst(Index);
-		}
-		else
-		{
-			// TODO: This case was hit in the "Test 'SceneGraph.EditorWorkflows.Non-OFPE.Level Editor.Viewport.Transform.Mirror",
-			//		indicating that hash collisions are happening. This fix ignores those for now at the cost of leaving some
-			//		old values in, but a more sustainable solution needs to be created.
-			// Original code:
-			// bool Result = IndexLookupMap.RemoveAndCopyValue(Hash, StoredIndex);
-			// checkf(Result && StoredIndex == Index, TEXT("Attempting to remove an invalid row but it doesn't exist in the lookup map."));
-		}
+		FMapKey& Key = Keys[Index];
+		uint64 Hash = Key.CalculateHash();
+		IndexLookupMap.RemoveSingle(Hash, Index);
+		
+		Rows[Index] = InvalidRowHandle;
+		Keys[Index].Clear();
+		FreeList.PushFirst(Index);
 	}
 
-	void FIndexTable::AdjustJobCount(FTimespan RemainingFrameTime)
+	void FMappingTable::AdjustJobCount(FTimespan RemainingFrameTime)
 	{
 		if (RemainingFrameTime >= FCleanUpInfo::JobGrowthThreshold)
 		{
@@ -282,7 +327,7 @@ namespace UE::Editor::DataStorage
 		CleanUpInfo.MaxNumJobs = FMath::Clamp(CleanUpInfo.MaxNumJobs, FCleanUpInfo::MinJobCount, FCleanUpInfo::MaxJobCount);
 	}
 
-	void FIndexTable::AdjustBatchSize(int32 JobCount)
+	void FMappingTable::AdjustBatchSize(int32 JobCount)
 	{
 		if (CleanUpInfo.BatchWentOverTime.load() >= FCleanUpInfo::BatchShrinkThreshold)
 		{

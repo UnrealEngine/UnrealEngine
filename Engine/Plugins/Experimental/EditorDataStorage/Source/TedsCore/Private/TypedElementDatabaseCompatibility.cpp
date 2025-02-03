@@ -13,7 +13,6 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
@@ -228,7 +227,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 	if (!Storage->IsRowAvailable(Result))
 	{
 		Result = Storage->ReserveRow();
-		Storage->IndexRow(GenerateIndexHash(Object), Result);
+		Storage->MapRow(FMapKey(Object), Result);
 		if (Private::bUseCommandBuffer)
 		{
 			QueuedCommands.AddCommand(FAddCompatibleExternalObject{ .Object = Object, .TypeInfo = TypeInfo, .Row = Result });
@@ -260,8 +259,7 @@ void UEditorDataStorageCompatibility::RemoveCompatibleObjectExplicit(void* Objec
 	{
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 
-		IndexHash Hash = GenerateIndexHash(Object);
-		RowHandle Row = Storage->FindIndexedRow(Hash);
+		RowHandle Row = Storage->LookupMappedRow(FMapKeyView(Object));
 		if (Storage->IsRowAvailable(Row))
 		{
 			const FTypedElementScriptStructTypeInfoColumn* TypeInfoColumn = Storage->GetColumn<FTypedElementScriptStructTypeInfoColumn>(Row);
@@ -282,7 +280,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::FindRowWithC
 	{
 		FScopedSharedLock Lock(EGlobalLockScope::Public);
 
-		RowHandle Row = Storage->FindIndexedRow(GenerateIndexHash(Object));
+		RowHandle Row = Storage->LookupMappedRow(FMapKeyView(Object));
 		return Storage->IsRowAvailable(Row) ? Row : DealiasObject(Object);
 	}
 	return InvalidRowHandle;
@@ -294,7 +292,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::FindRowWithC
 
 	using namespace UE::Editor::DataStorage;
 
-	return (Object && Storage && Storage->IsAvailable()) ? Storage->FindIndexedRow(GenerateIndexHash(Object)) : InvalidRowHandle;
+	return (Object && Storage && Storage->IsAvailable()) ? Storage->LookupMappedRow(FMapKeyView(Object)) : InvalidRowHandle;
 }
 
 bool UEditorDataStorageCompatibility::SupportsExtension(FName Extension) const
@@ -401,7 +399,7 @@ bool UEditorDataStorageCompatibility::ShouldAddObject(const UObject* Object) con
 	FScopedSharedLock Lock(EGlobalLockScope::Public);
 
 	bool Include = true;
-	if (!Storage->IsRowAvailable(Storage->FindIndexedRow(GenerateIndexHash(Object))))
+	if (!Storage->IsRowAvailable(Storage->LookupMappedRow(FMapKeyView(Object))))
 	{
 		const ObjectRegistrationFilter* Filter = ObjectRegistrationFilters.GetData();
 		const ObjectRegistrationFilter* FilterEnd = Filter + ObjectRegistrationFilters.Num();
@@ -442,7 +440,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 	if (!Storage->IsRowAvailable(Result))
 	{
 		Result = Storage->ReserveRow();
-		Storage->IndexRow(GenerateIndexHash(Object), Result);
+		Storage->MapRow(FMapKey(Object), Result);
 		if (Private::bUseCommandBuffer)
 		{
 			QueuedCommands.AddCommand(FAddCompatibleUObject{ .Object = Object, .Row = Result });
@@ -485,9 +483,7 @@ void UEditorDataStorageCompatibility::RemoveCompatibleObjectExplicitTransactiona
 	// non-buffered to reduce the additional locks/unlocks while the buffered version doesn't need any locking beyond the
 	// shared lock FindIndexedRow does. Not adding an exclusive here means some additional lock/unlocking but doesn't make
 	// the code thread unsafe.
-	IndexHash Hash = GenerateIndexHash(Object);
-	RowHandle Row = Storage->FindIndexedRow(Hash);
-
+	RowHandle Row = Storage->LookupMappedRow(FMapKeyView(Object));
 	if (Storage->IsRowAvailable(Row))
 	{
 		RemoveCompatibleObjectExplicitTransactionable<bEnableTransactions>(Object, Row);
