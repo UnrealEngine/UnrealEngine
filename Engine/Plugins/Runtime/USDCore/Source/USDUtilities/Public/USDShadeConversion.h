@@ -134,15 +134,6 @@ namespace UsdToUnreal
 		bool bShareAssetsForIdenticalPrims = true
 	);
 
-	/** Create a MaterialX Surface material. If the created shader graph is not valid according to MaterialX spec, return nullptr
-	 * We return the Document in order for the caller to search for the surface material, by just looking for the name will return the correct surface material.
-	 * We need to return the document instead of the node directly otherwise the Document will go out of scope and create an orphaned shader graph
-	 * @param UsdShadeMaterialPrim - The prim used to generate the shader graph, should be a valid pxr::UsdShadeMaterial
-	 * @param RenderContext - Which render context output to read from the UsdShadeMaterial
-	 */
-#if WITH_EDITOR && PLATFORM_WINDOWS
-	USDUTILITIES_API MaterialX::DocumentPtr CreateSurfaceMaterial(const pxr::UsdPrim& UsdShadeMaterialPrim, const TCHAR* RenderContext);
-#endif
 	/**
 	 * Attemps to assign the values of the surface shader inputs to the MaterialInstance parameters by matching the inputs display names to the
 	 * parameters names.

@@ -12,6 +12,7 @@
 #include "USDLayerUtils.h"
 #include "USDLightConversion.h"
 #include "USDLog.h"
+#include "USDMaterialXShaderGraph.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
 #include "USDShadeConversion.h"
@@ -21,7 +22,6 @@
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdEditContext.h"
-#include "UsdWrappers/UsdGeomXformable.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdRelationship.h"
 #include "UsdWrappers/UsdSkelAnimQuery.h"
@@ -41,7 +41,6 @@
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
-#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
@@ -283,11 +282,13 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		/**
 		 * Search for a MaterialX file embedded in the file, in case there's none, create a ShaderGraph using MaterialX
+		 * @param GeomPropValueNames - Array of the <geompropvalue> node names from the shader graph that has been converted to <image> nodes (used for baking later on by the Factory)
 		 */
 		bool AddMaterialXShaderGraph(
-			const UE::FUsdPrim& Prim,
+			const UE::FUsdPrim& InPrim,
 			UInterchangeUsdTranslatorSettings* TranslatorSettings,
-			UInterchangeBaseNodeContainer& NodeContainer
+			UInterchangeBaseNodeContainer& NodeContainer,
+			TArray<FUsdMaterialXShaderGraph::FGeomProp>& OutGeomPropValues
 		);
 
 		/**
@@ -298,6 +299,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			const FString& MaterialPrimName,
 			const FString& MaterialUid,
 			UInterchangeBaseNodeContainer& NodeContainer,
+			const TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues = {},
 			bool bIterateShaderGraphs = false
 		);
 
@@ -822,9 +824,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString& MaterialPrimName,
 		const FString& MaterialUid,
 		UInterchangeBaseNodeContainer& NodeContainer,
+		const TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues,
 		bool bIterateShaderGraphs
 	)
 	{
+		using namespace UE::Interchange;
 		if (bIterateShaderGraphs)
 		{
 			// The material from the MaterialXTranslator doesn't have the same UID, both the PrimPath have the same name but not the same path
@@ -853,6 +857,16 @@ namespace UE::InterchangeUsdTranslator::Private
 			{
 				for (const FMaterialSlotMesh& MaterialSlotMesh : *SlotMeshes)
 				{
+					if (!GeomPropValues.IsEmpty())
+					{
+						MaterialSlotMesh.MeshNode->AddInt32Attribute(USD::Primvar::Number, GeomPropValues.Num());
+
+						for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
+						{
+							MaterialSlotMesh.MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
+						}
+					}
+
 					if (!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
 					{
 						MaterialSlotMesh.MeshNode->SetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID);
@@ -865,7 +879,8 @@ namespace UE::InterchangeUsdTranslator::Private
 	bool UInterchangeUSDTranslatorImpl::AddMaterialXShaderGraph(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
-		UInterchangeBaseNodeContainer& NodeContainer
+		UInterchangeBaseNodeContainer& NodeContainer,
+		TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues
 	)
 	{
 		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UniversalRenderContext;
@@ -901,7 +916,9 @@ namespace UE::InterchangeUsdTranslator::Private
 			// Only enable the shader graph on Windows for the time being as it crashes on Linux cause of a probable double free
 #if PLATFORM_WINDOWS
 			bool bHasShaderGraph = false;
-			if (MaterialX::DocumentPtr Document = UsdToUnreal::CreateSurfaceMaterial(Prim, TranslatorSettings ? *RenderContext.ToString() : nullptr))
+			FUsdMaterialXShaderGraph ShaderGraph(Prim, *RenderContext.ToString());
+			GeomPropValues = ShaderGraph.GetGeomPropValueNames();
+			if (MaterialX::DocumentPtr Document = ShaderGraph.GetDocument())
 			{
 				if (MaterialX::NodePtr SurfaceMaterial = Document->getNode(TCHAR_TO_UTF8(*Prim.GetName().ToString())))
 				{
@@ -1102,9 +1119,9 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		// we only create material instances if we didn't find any MaterialX instances (including a shader graph)
-		if (AddMaterialXShaderGraph(Prim, TranslatorSettings, NodeContainer))
+		if (TArray<FUsdMaterialXShaderGraph::FGeomProp> GeomPropValues; AddMaterialXShaderGraph(Prim, TranslatorSettings, NodeContainer, GeomPropValues))
 		{
-			SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer, true);
+			SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer, GeomPropValues, true);
 			return;
 		}
 

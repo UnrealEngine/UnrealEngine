@@ -4,7 +4,8 @@
 
 #include "InterchangeManager.h"
 #include "InterchangeMaterialFactoryNode.h"
-#include "InterchangeMaterialInstanceNode.h"
+#include "InterchangeMeshNode.h"
+#include "InterchangeMeshFactoryNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
@@ -427,6 +428,40 @@ namespace UE::InterchangeUsdPipeline::Private
 			NodeContainer.ReplaceNode(FactoryNodeUid, nullptr);
 		}
 	}
+
+	/**
+	 * Add the primvar attributes from the mesh nodes to factory nodes
+	 */
+	void AddPrimvarAttributesToFactoryNodes(UInterchangeBaseNodeContainer* NodeContainer)
+	{
+		using namespace UE::Interchange;
+
+		NodeContainer->IterateNodesOfType<UInterchangeMeshNode>(
+			[NodeContainer](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+			{
+				if (FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID());
+					UInterchangeMeshFactoryNode * MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid)))
+				{
+					if (int32 NumPrimvar; MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvar))
+					{
+						MeshFactoryNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvar);
+						for (int32 Index = 0; Index < NumPrimvar; ++Index)
+						{
+							FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
+							if (FString PrimvarName; MeshNode->GetStringAttribute(PrimvarAttribute, PrimvarName))
+							{
+								MeshFactoryNode->AddStringAttribute(PrimvarAttribute, PrimvarName);
+							}
+
+							if (bool bTangentSpace; MeshNode->GetBooleanAttribute(PrimvarAttribute, bTangentSpace))
+							{
+								MeshFactoryNode->AddBooleanAttribute(PrimvarAttribute, bTangentSpace);
+							}
+						}
+					}
+				}
+			});
+	}
 }	 // namespace UE::InterchangeUsdPipeline::Private
 
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
@@ -458,6 +493,8 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 	{
 		RemovePseudoRootFactoryNode(*NodeContainer);
 	}
+
+	AddPrimvarAttributesToFactoryNodes(NodeContainer);
 }
 
 bool UInterchangeUsdPipeline::CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)

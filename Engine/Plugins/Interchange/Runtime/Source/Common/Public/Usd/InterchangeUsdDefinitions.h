@@ -31,4 +31,10 @@ namespace UE::Interchange::USD
 	// Note: To indicate TwoSided/Translucent we use the CustomTwoSided/BlendMode standard UInterchangeShaderGraphNode
 	// attributes.
 	const FString NeedsVTParentIdentifier = TEXT("USD_MI_NeedsVTParent");
+
+	namespace Primvar
+	{
+		const FString Number = TEXT("USD_PrimvarNumber");
+		const FString Name = TEXT("USD_PrimvarName"); // In case of "Number" primvars, the user should concatenate the Index to this attribute
+	}
 }
