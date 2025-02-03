@@ -222,7 +222,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubDiscoveryMessage
 	FString InstanceId;
 
 	/** Creation time used to calculate the machine time offset. */
-	UPROPERTY()
+	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	double CreationTime = FPlatformTime::Seconds();
 
 	/** LiveLink Version in use by this client. */
