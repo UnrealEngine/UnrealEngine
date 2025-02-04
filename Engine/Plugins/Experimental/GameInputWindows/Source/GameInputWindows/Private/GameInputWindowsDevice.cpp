@@ -25,6 +25,12 @@ FGameInputWindowsInputDevice::~FGameInputWindowsInputDevice()
 #endif
 }
 
+void FGameInputWindowsInputDevice::SetGameInputAndReinitialize(IGameInput* InGameInput)
+{
+	GameInput = InGameInput;
+	Initialize();
+}
+
 GameInputKind FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport() const
 {
 	GameInputKind RegisterInputKindMask = IGameInputDeviceInterface::GetCurrentGameInputKindSupport();

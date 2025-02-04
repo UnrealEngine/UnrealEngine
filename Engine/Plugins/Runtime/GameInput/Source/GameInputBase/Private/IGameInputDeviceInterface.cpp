@@ -67,8 +67,13 @@ void IGameInputDeviceInterface::Tick(float DeltaTime)
 
 	FScopeLock Lock(&DeviceInfoCS);
 
-	// At this point we should always have a valid Game Input object
-	check(GameInput);
+	// At this point we normally will have a valid game input object.
+	// However, during boot it may be still getting created in the background, 
+	// so early exit in that case.
+	if (!GameInput)
+	{
+		return;
+	}
 	
 	// Process any input devices so long as we are not constrained
 	if (!bIsAppCurrentlyConstrained)
@@ -88,8 +93,13 @@ void IGameInputDeviceInterface::SendControllerEvents()
 
 	FScopeLock Lock(&DeviceInfoCS);
 
-	// At this point we should always have a valid Game Input object
-	check(GameInput);
+	// At this point we normally will have a valid game input object.
+	// However, during boot it may be still getting created in the background, 
+	// so early exit in that case.
+	if (!GameInput)
+	{
+		return;
+	}
 
 	// On the first update coming back from being constrained, we want to reset
 	// the state of inputs

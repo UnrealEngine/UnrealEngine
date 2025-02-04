@@ -2,6 +2,7 @@
 
 #include "GameInputBaseModule.h"
 
+#include <atomic>
 #include "CoreGlobals.h"
 #include "GameInputBaseIncludes.h"
 #include "GameInputKeyTypes.h"
@@ -9,6 +10,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
+#include "Tasks/Task.h"
 
 #if GAME_INPUT_SUPPORT
 THIRD_PARTY_INCLUDES_START
@@ -35,6 +37,10 @@ namespace UE::GameInput
 
 #endif	// #if GAME_INPUT_SUPPORT	
 }
+
+#if PLATFORM_WINDOWS
+	FCriticalSection FGameInputBaseModule::GameInputCreationLock;
+#endif
 
 FGameInputBaseModule& FGameInputBaseModule::Get()
 {
@@ -95,14 +101,58 @@ void FGameInputBaseModule::StartupModule()
 // Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' getting the GameInputCreate function
 #pragma warning(push)
 #pragma warning(disable:4191)
-	
-	// Create the Game Input interface
-	typedef HRESULT(WINAPI* FGameInputCreateFn)(IGameInput**);
-	FGameInputCreateFn pfnGameInputCreate = (FGameInputCreateFn)GetProcAddress((HMODULE)GameInputDLLHandle, "GameInputCreate");
 
-	UE_CLOG(!pfnGameInputCreate, LogGameInput, Warning, TEXT("[%hs] Failed to GetProcAddress (GameInputCreate). Game Input will fail to be created."), __func__);
-	
-	const HRESULT HResult = pfnGameInputCreate ? pfnGameInputCreate(&UE::GameInput::GGameInputInterface) : E_FAIL;
+	// The GameInputCreate function can be expensive on windows (~5s on startup!) so run it in an async task
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [DllHandle = GameInputDLLHandle, FinishedDelegate = MakeShared<TMulticastDelegate<void(IGameInput*)>>(OnGameInputCreation)]()
+	{
+		// Create the Game Input interface
+		typedef HRESULT(WINAPI* FGameInputCreateFn)(IGameInput**);
+		FGameInputCreateFn pfnGameInputCreate = (FGameInputCreateFn)GetProcAddress((HMODULE)DllHandle, "GameInputCreate");
+
+		UE_CLOG(!pfnGameInputCreate, LogGameInput, Warning, TEXT("[%hs] Failed to GetProcAddress (GameInputCreate). Game Input will fail to be created."), __func__);
+
+		GameInputCreationLock.Lock();
+		const HRESULT HResult = pfnGameInputCreate ? pfnGameInputCreate(&UE::GameInput::GGameInputInterface) : E_FAIL;
+		GameInputCreationLock.Unlock();
+		
+		if (SUCCEEDED(HResult))
+		{
+			UE_LOG(LogGameInput, Log, TEXT("[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface"));
+		}
+		else
+		{
+			UE_LOG(LogGameInput, Warning, TEXT("Failed to initialize GameInput: 0x%X"), HResult);	
+		}
+
+		struct FBroadcastCreationDelegateFunctor
+		{
+			TSharedPtr<TMulticastDelegate<void(IGameInput*)>> DelegatePtr = nullptr;
+			
+			explicit FBroadcastCreationDelegateFunctor(TSharedPtr<TMulticastDelegate<void(IGameInput*)>> InDelegatePtr)
+				: DelegatePtr(InDelegatePtr)
+			{}
+			
+			void operator()()
+			{
+				if (DelegatePtr)
+				{
+					DelegatePtr->Broadcast(UE::GameInput::GGameInputInterface);
+				}
+			}
+		};
+		
+		// Broadcast the creation delegate on the game thread, because IInputDevice's run only on the game thread.
+		// This module start up is running on EnginePreinit. This object is not needed until the actual engine tick
+		// when we create our IInputDevices on the platform (IInputDevice::CreateInputDevice).
+		// Since we are within an async background task, we cannot gaurantee that this will actually finish
+		// by the time the first engine tick occurs. For that reason, we need to broadcast this creation
+		// delegate so that the IInputDevice can listen for it an handle it accordingly.
+		UE::Tasks::Launch(
+			UE_SOURCE_LOCATION,
+			FBroadcastCreationDelegateFunctor(FinishedDelegate),
+			LowLevelTasks::ETaskPriority::Normal,
+			UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	});
 
 #pragma warning(pop)
 
@@ -110,17 +160,13 @@ void FGameInputBaseModule::StartupModule()
 	
 	// Create the Game Input interface
 	const HRESULT HResult = GameInputCreate(&UE::GameInput::GGameInputInterface);
+	UE_CLOG(FAILED(HResult), LogGameInput, Error, TEXT("Failed to initialize GameInput: 0x%X"), HResult);
+	OnGameInputCreation.Broadcast(UE::GameInput::GGameInputInterface);
 	
 #endif	// !PLATFORM_WINDOWS
-
-	UE_CLOG(FAILED(HResult), LogGameInput, Warning, TEXT("Failed to initialize GameInput: 0x%X"), HResult);
-
-	if (SUCCEEDED(HResult))
-	{
-		UE_LOG(LogGameInput, Log, TEXT("[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface"));
-		InitializeGameInputKeys();
-	}
-
+	
+	InitializeGameInputKeys();
+	
 #else
 	UE_LOG(LogGameInput, Warning, TEXT("Failed to initalize GameInput! GAME_INPUT_SUPPORT is false!"));
 #endif	// #if GAME_INPUT_SUPPORT
@@ -129,8 +175,14 @@ void FGameInputBaseModule::StartupModule()
 void FGameInputBaseModule::ShutdownModule()
 {
 #if GAME_INPUT_SUPPORT
-	UE::GameInput::GGameInputInterface.Reset();
 
+#if PLATFORM_WINDOWS
+	FScopeLock Lock(&GameInputCreationLock);
+#endif
+
+	// GGameInputInterface must be reset before we release the DLL handle
+	UE::GameInput::GGameInputInterface.Reset();
+	
 #if PLATFORM_WINDOWS
 	if (GameInputDLLHandle)
 	{
@@ -144,6 +196,10 @@ void FGameInputBaseModule::ShutdownModule()
 #if GAME_INPUT_SUPPORT
 IGameInput* FGameInputBaseModule::GetGameInput()
 {
+#if PLATFORM_WINDOWS
+	FScopeLock ScopeLock(&GameInputCreationLock);
+#endif
+	
 	return UE::GameInput::GGameInputInterface;
 }
 #endif	// GAME_INPUT_SUPPORT

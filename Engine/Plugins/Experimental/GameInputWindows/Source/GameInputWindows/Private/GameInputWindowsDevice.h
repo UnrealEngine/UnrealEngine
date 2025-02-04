@@ -12,6 +12,8 @@ public:
 	explicit FGameInputWindowsInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, struct IGameInput* InGameInput);
 	virtual ~FGameInputWindowsInputDevice() override;
 
+	void SetGameInputAndReinitialize(IGameInput* InGameInput);
+
 protected:
 
 	//~Begin IGameInputDeviceInterface interface	
