@@ -182,13 +182,7 @@ public:
 				.OnBeginSliderMovement( CreatePerComponentSliderMovementEvent(InArgs._OnBeginSliderMovement, InArgs._OnRollBeginSliderMovement) )
 				.OnEndSliderMovement( CreatePerComponentSliderMovementEvent< FOnNumericValueChanged, NumericType >(InArgs._OnEndSliderMovement, InArgs._OnRollEndSliderMovement) )
 				.UndeterminedString( NSLOCTEXT("SRotatorInputBox", "MultipleValues", "Multiple Values") )
-				.ToolTipText_Lambda([RollAttr = InArgs._Roll]
-				{
-					const TOptional<NumericType>& RollValue = RollAttr.Get();
-					return RollValue.IsSet() 
-						? FText::Format(NSLOCTEXT("SRotatorInputBox", "Roll_ToolTip", "X(Roll): {0}"), RollValue.GetValue())
-						: NSLOCTEXT("SRotatorInputBox", "MultipleValues", "Multiple Values");
-				})
+				.ToolTipTextFormat(TAttribute<TOptional<FTextFormat>>(NSLOCTEXT("SRotatorInputBox", "Roll_ToolTipTextFormat", "Roll: {0}")))
 				.TypeInterface(InArgs._TypeInterface)
 				.DisplayToggle(InArgs._DisplayToggle)
 				.ToggleChecked(InArgs._ToggleRollChecked)
@@ -219,13 +213,7 @@ public:
 				.OnBeginSliderMovement( CreatePerComponentSliderMovementEvent( InArgs._OnBeginSliderMovement, InArgs._OnPitchBeginSliderMovement ) )
 				.OnEndSliderMovement( CreatePerComponentSliderMovementEvent< FOnNumericValueChanged, NumericType >( InArgs._OnEndSliderMovement, InArgs._OnPitchEndSliderMovement ) )
 				.UndeterminedString( NSLOCTEXT("SRotatorInputBox", "MultipleValues", "Multiple Values") )
-				.ToolTipText_Lambda([PitchAttr = InArgs._Pitch]
-				{
-					const TOptional<NumericType>& PitchValue = PitchAttr.Get();
-					return PitchValue.IsSet()
-						? FText::Format(NSLOCTEXT("SRotatorInputBox", "Pitch_ToolTip", "Y(Pitch): {0}"), PitchValue.GetValue())
-						: NSLOCTEXT("SRotatorInputBox", "MultipleValues", "Multiple Values");
-				})
+				.ToolTipTextFormat(TAttribute<TOptional<FTextFormat>>(NSLOCTEXT("SRotatorInputBox", "Pitch_ToolTipTextFormat", "Pitch: {0}")))
 				.TypeInterface(InArgs._TypeInterface)
 				.DisplayToggle(InArgs._DisplayToggle)
 				.ToggleChecked(InArgs._TogglePitchChecked)
@@ -256,13 +244,7 @@ public:
 				.OnBeginSliderMovement( CreatePerComponentSliderMovementEvent(InArgs._OnBeginSliderMovement, InArgs._OnYawBeginSliderMovement) )
 				.OnEndSliderMovement( CreatePerComponentSliderMovementEvent< FOnNumericValueChanged, NumericType >(InArgs._OnEndSliderMovement, InArgs._OnYawEndSliderMovement) )
 				.UndeterminedString( NSLOCTEXT("SRotatorInputBox", "MultipleValues", "Multiple Values") )
-				.ToolTipText_Lambda([YawAttr = InArgs._Yaw]
-				{
-					const TOptional<NumericType>& YawValue = YawAttr.Get();
-					return YawValue.IsSet()
-						? FText::Format(NSLOCTEXT("SRotatorInputBox", "Yaw_ToolTip", "Z(Yaw): {0}"), YawValue.GetValue())
-						: NSLOCTEXT("SRotatorInputBox", "MultipleValues", "Multiple Values");
-				})
+				.ToolTipTextFormat(TAttribute<TOptional<FTextFormat>>(NSLOCTEXT("SRotatorInputBox", "Yaw_ToolTipTextFormat", "Yaw: {0}")))
 				.TypeInterface(InArgs._TypeInterface)
 				.DisplayToggle(InArgs._DisplayToggle)
 				.ToggleChecked(InArgs._ToggleYawChecked)

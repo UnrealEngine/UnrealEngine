@@ -99,6 +99,7 @@ public:
 		, _DisplayToggle(false)
 		, _ToggleChecked(ECheckBoxState::Checked)
 		, _TogglePadding(FMargin(1.f,0.f,1.f,0.f) )
+		, _ToolTipTextFormat(TOptional<FTextFormat>())
 	{}
 
 		/** Style to use for the editable text box within this widget */
@@ -198,6 +199,8 @@ public:
 		SLATE_EVENT( FOnCheckStateChanged, OnToggleChanged )
 		/** Padding around the toggle checkbox */
 		SLATE_ARGUMENT( FMargin, TogglePadding )
+		/** An optional format pattern that is used to format the ToolTipText. If set, this is used with a single argument ({0} = the display value). */
+		SLATE_ATTRIBUTE(TOptional<FTextFormat>, ToolTipTextFormat)
 
 	SLATE_END_ARGS()
 	SNumericEntryBox()
@@ -229,6 +232,8 @@ public:
 		MaxFractionalDigits = (InArgs._MaxFractionalDigits.Get().IsSet()) ? InArgs._MaxFractionalDigits : DefaultMaxFractionalDigits;
 		SetMinFractionalDigits(MinFractionalDigits);
 		SetMaxFractionalDigits(MaxFractionalDigits);
+
+		ToolTipTextFormat = InArgs._ToolTipTextFormat;
 
 		CachedExternalValue = ValueAttribute.Get();
 		if (CachedExternalValue.IsSet())
@@ -281,13 +286,13 @@ public:
 				.OnEndSliderMovement(InArgs._OnEndSliderMovement)
 				.MinDesiredWidth(InArgs._MinDesiredValueWidth)
 				.TypeInterface(Interface)
-				.ToolTipText(this, &SNumericEntryBox<NumericType>::GetValueAsText);
+				.ToolTipText(this, &SNumericEntryBox<NumericType>::GetToolTipText);
 		}
 
 		// Always create an editable text box.  In the case of an undetermined value being passed in, we cant use the spinbox.
 		SAssignNew(EditableText, SEditableText)
 			.Text(this, &SNumericEntryBox<NumericType>::OnGetValueForTextBox)
-			.ToolTipText(this, &SNumericEntryBox<NumericType>::GetValueAsText)
+			.ToolTipText(this, &SNumericEntryBox<NumericType>::GetToolTipText)
 			.ColorAndOpacity(InArgs._EditableTextBoxStyle->ForegroundColor)
 			.Visibility(bAllowSpin ? EVisibility::Collapsed : EVisibility::Visible)
 			.Font(InArgs._Font.IsSet() ? InArgs._Font : InArgs._EditableTextBoxStyle->TextStyle.Font)
@@ -568,8 +573,7 @@ private:
 		return bUseCachedString ? CachedValueString : Interface->ToString(CurrentValue);  
 	}
 
-	/** @return the value being observed by the Numeric Entry Box as a FText */
-	FText GetValueAsText() const
+	FText GetToolTipText() const
 	{
 		const TOptional<NumericType>& Value = ValueAttribute.Get();
 
@@ -595,8 +599,17 @@ private:
 		if (Value.IsSet() == true)
 		{
 			NumericType CurrentValue = Value.GetValue();
-			return FText::FromString(GetCachedString(CurrentValue));
+
+			FText CurrentValueText = FText::FromString(GetCachedString(CurrentValue));
+
+			if (ToolTipTextFormat.Get().IsSet())
+			{
+				return FText::Format(ToolTipTextFormat.Get().GetValue(), CurrentValueText);
+			}
+
+			return CurrentValueText;
 		}
+
 		return FText::GetEmpty();
 	}
 
@@ -846,6 +859,7 @@ private:
 	bool bCachedValueStringDirty;
 	TAttribute< TOptional<int32> > MinFractionalDigits;
 	TAttribute< TOptional<int32> > MaxFractionalDigits;
+	TAttribute< TOptional<FTextFormat> > ToolTipTextFormat;
 };
 
 

@@ -166,8 +166,12 @@ protected:
 	 * @praram WeakHandlePtr Handle to the property to get the value from
 	 */
 	template <typename NumericType>
+	UE_DEPRECATED(5.6, "OnGetValueToolTip is deprecated and no longer called.")
 	FText OnGetValueToolTip(TWeakPtr<IPropertyHandle> WeakHandlePtr) const;
+
 private:
+
+	TOptional<FTextFormat> OnGetValueToolTipTextFormat(TWeakPtr<IPropertyHandle> WeakHandlePtr) const;
 
 	/** Gets the brush to use for the lock icon. */
 	const FSlateBrush* GetPreserveScaleRatioImage() const;

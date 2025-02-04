@@ -405,7 +405,7 @@ private:
 	void ConstructComponent(int32 ComponentIndex,
 		const FArguments& InArgs,
 		const FLinearColor& LabelColor,
-		const FText& TooltipText,
+		const FText& ComponentDisplayName,
 		TSharedRef<SHorizontalBox>& HorizontalBox,
 		const TAttribute<TOptional<NumericType>>& Component,
 		const FOnNumericValueChanged& OnComponentChanged,
@@ -422,6 +422,10 @@ private:
 			LabelWidget = SNumericEntryBox<NumericType>::BuildNarrowColorLabel(LabelColor);
 		}
 
+		TStringBuilder<32> ToolTipTextFormatString;
+		ToolTipTextFormatString.Append(ComponentDisplayName.ToString());
+		ToolTipTextFormatString.Append(TEXT(": {0}"));
+
 		TAttribute<TOptional<NumericType>> Value = CreatePerComponentGetter(ComponentIndex, Component, VectorAttribute);
 
 		// any other getter below can use the vector
@@ -437,14 +441,7 @@ private:
 			.Value(Value)
 			.OnValueChanged(CreatePerComponentChanged(ComponentIndex, OnComponentChanged, InArgs._ConstrainVector))
 			.OnValueCommitted(CreatePerComponentCommitted(ComponentIndex, OnComponentCommitted, InArgs._ConstrainVector))
-			.ToolTipText(MakeAttributeLambda([Value, TooltipText]
-			{
-				if (Value.Get().IsSet())
-				{
-					return FText::Format(TooltipText, Value.Get().GetValue());
-				}
-				return NSLOCTEXT("SVectorInputBox", "MultipleValues", "Multiple Values");
-			}))
+			.ToolTipTextFormat(TAttribute<TOptional<FTextFormat>>(FText::FromString(ToolTipTextFormatString.ToString())))
 			.UndeterminedString(NSLOCTEXT("SVectorInputBox", "MultipleValues", "Multiple Values"))
 			.ContextMenuExtender(OnContextMenuExtenderComponent)
 			.TypeInterface(InArgs._TypeInterface)
@@ -478,7 +475,7 @@ private:
 		ConstructComponent(0,
 			InArgs,
 			AxisDisplayInfo::GetAxisColor(EAxisList::X),
-			NSLOCTEXT("SVectorInputBox", "X_ToolTip", "X: {0}"),
+			AxisDisplayInfo::GetAxisDisplayName(EAxisList::X),
 			HorizontalBox,
 			InArgs._X,
 			InArgs._OnXChanged,
@@ -499,7 +496,7 @@ private:
 		ConstructComponent(1,
 			InArgs,
 			AxisDisplayInfo::GetAxisColor(EAxisList::Y),
-			NSLOCTEXT("SVectorInputBox", "Y_ToolTip", "Y: {0}"),
+			AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y),
 			HorizontalBox,
 			InArgs._Y,
 			InArgs._OnYChanged,
@@ -520,7 +517,7 @@ private:
 		ConstructComponent(2,
 			InArgs,
 			AxisDisplayInfo::GetAxisColor(EAxisList::Z),
-			NSLOCTEXT("SVectorInputBox", "Z_ToolTip", "Z: {0}"),
+			AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z),
 			HorizontalBox,
 			InArgs._Z,
 			InArgs._OnZChanged,
@@ -541,7 +538,7 @@ private:
 		ConstructComponent(3,
 			InArgs,
 			SNumericEntryBox<NumericType>::LilacLabelBackgroundColor,
-			NSLOCTEXT("SVectorInputBox", "W_ToolTip", "W: {0}"),
+			NSLOCTEXT("SVectorInputBox", "W_DisplayName", "W"),
 			HorizontalBox,
 			InArgs._W,
 			InArgs._OnWChanged,

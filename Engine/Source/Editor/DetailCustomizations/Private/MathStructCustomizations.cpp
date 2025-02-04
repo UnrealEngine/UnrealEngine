@@ -475,7 +475,7 @@ TSharedRef<SWidget> FMathStructCustomization::MakeNumericWidget(
 			.Delta(Metadata.Delta)
 			// LinearDeltaSensitivity must be left unset if not provided, rather than being set to some default
 			.LinearDeltaSensitivity(Metadata.LinearDeltaSensitivity != 0 ? Metadata.LinearDeltaSensitivity : TAttribute<int32>())
-			.ToolTipText(this, &FMathStructCustomization::OnGetValueToolTip<NumericType>, WeakHandlePtr)
+			.ToolTipTextFormat(this, &FMathStructCustomization::OnGetValueToolTipTextFormat, WeakHandlePtr)
 			.TypeInterface(Metadata.TypeInterface);
 }
 
@@ -694,16 +694,21 @@ void FMathStructCustomization::SetValue(NumericType NewValue, EPropertyValueSetF
 template <typename NumericType>
 FText FMathStructCustomization::OnGetValueToolTip(TWeakPtr<IPropertyHandle> WeakHandlePtr) const
 {
-	if(TSharedPtr<IPropertyHandle> PropertyHandle = WeakHandlePtr.Pin())
-	{
-		TOptional<NumericType> Value = OnGetValue<NumericType>(WeakHandlePtr);
-		if (Value.IsSet())
-		{
-			return FText::Format(LOCTEXT("ValueToolTip", "{0}: {1}"),  PropertyHandle->GetPropertyDisplayName(), FText::AsNumber(Value.GetValue()));
-		}
-	}
-	
 	return FText::GetEmpty();
+}
+
+TOptional<FTextFormat> FMathStructCustomization::OnGetValueToolTipTextFormat(TWeakPtr<IPropertyHandle> WeakHandlePtr) const
+{
+	if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakHandlePtr.Pin())
+	{
+		TStringBuilder<32> ToolTipTextFormatString;
+		ToolTipTextFormatString.Append(PropertyHandle->GetPropertyDisplayName().ToString());
+		ToolTipTextFormatString.Append(TEXT(": {0}"));
+
+		return TOptional<FTextFormat>(FText::FromString(ToolTipTextFormatString.ToString()));
+	}
+
+	return TOptional<FTextFormat>();
 }
 
 bool FMathStructCustomization::IsValueEnabled(TWeakPtr<IPropertyHandle> WeakHandlePtr) const
