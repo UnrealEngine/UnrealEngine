@@ -37,6 +37,7 @@ namespace uba
 		table.GetValueAsBool(sendOneBigFileAtTheTime, TC("SendOneBigAtTheTime"));
 		table.GetValueAsBool(checkExistsOnServer, TC("CheckExistsOnServer"));
 		table.GetValueAsBool(resendCas, TC("ResendCas"));
+		table.GetValueAsU32(proxyConnectionCount, TC("ProxyConnectionCount"));
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
@@ -53,6 +54,7 @@ namespace uba
 	,	m_startProxyCallback(info.startProxyCallback)
 	,	m_startProxyUserData(info.startProxyUserData)
 	,	m_proxyPort(info.proxyPort)
+	,	m_proxyConnectionCount(info.proxyConnectionCount)
 	{
 	}
 
@@ -422,8 +424,8 @@ namespace uba
 						continue;
 					}
 					
-					//for (u32 i=0;i!=4;++i)
-					//	proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort);
+					for (u32 i=1;i<m_proxyConnectionCount;++i)
+						proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort);
 
 					u64 connectTime = GetTime() - startTime;
 					if (connectTime > MsToTime(2000))
@@ -974,7 +976,7 @@ namespace uba
 					workManager.AddWork([&, filePath = TString(fullPath.data)](const WorkContext& context)
 						{
 							PopulateCasFromDirsRecursive(filePath.c_str(), workManager, seenIds, seenIdsLock, shouldExit);
-						}, 1, TC(""));
+						}, 1, TC(""), ColorWork);
 					return;
 				}
 
@@ -1034,7 +1036,7 @@ namespace uba
 							localFile.fileName = filePath;
 						}
 
-					}, 1, TC(""));
+					}, 1, TC(""), ColorWork);
 			});
 		return true;
 	}

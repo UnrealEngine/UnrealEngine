@@ -27,6 +27,7 @@ namespace uba
 		bool checkExistsOnServer = false; // There is no point having this enabled if server is not received cas files to disk (which is default)
 		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
+		u32 proxyConnectionCount = 4;
 		GetProxyBackendCallback* getProxyBackendCallback = nullptr;
 		void* getProxyBackendUserData = nullptr;
 		StartProxyCallback* startProxyCallback = nullptr;
@@ -93,6 +94,7 @@ namespace uba
 		void* m_getProxyBackendUserData = nullptr;
 		StartProxyCallback* m_startProxyCallback = nullptr;
 		void* m_startProxyUserData = nullptr;
+		u32 m_proxyConnectionCount;
 		u16 m_proxyPort = 0;
 	};
 
