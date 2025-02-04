@@ -11,6 +11,7 @@
 #include "GenericPlatform/ICursor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "SceneView.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "SnappingUtils.h"
@@ -32,9 +33,9 @@ FWidget::FWidget()
 	TotalDeltaRotation   = 0;
 	CurrentDeltaRotation = 0;
 
-	AxisColorX       = FLinearColor(0.594f, 0.0197f, 0.0f);
-	AxisColorY       = FLinearColor(0.1349f, 0.3959f, 0.0f);
-	AxisColorZ       = FLinearColor(0.0251f, 0.207f, 0.85f);
+	AxisColorX       = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+	AxisColorY       = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+	AxisColorZ       = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 	ScreenAxisColor  = FLinearColor(0.76, 0.72, 0.14f);
 	PlaneColorXY     = FColor::Yellow;
 	ArcBallColor     = FColor(128, 128, 128, 6);

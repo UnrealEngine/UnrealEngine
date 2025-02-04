@@ -8,6 +8,7 @@
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "PreviewScene.h"
 #include "HAL/FileManager.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/CoreDelegates.h"
@@ -3648,12 +3649,19 @@ void FEditorViewportClient::DrawAxes(FViewport* InViewport, FCanvas* Canvas, con
 	FVector2D OutsideCenterSize = FVector2D(4, 4);
 	FCanvasTileItem OutsideTileItem(FVector2D::ZeroVector, OutsideCenterSize, FLinearColor(0.05f, 0.05f, 0.05f));
 	
-	FLinearColor XBaseColor = FLinearColor(0.594f, 0.0197f, 0.0f);
-	FLinearColor XShadowColor = FLinearColor(0.086f, 0.012f, 0.004f);
-	FLinearColor YBaseColor = FLinearColor(0.1349f, 0.3959f, 0.0f);
-	FLinearColor YShadowColor = FLinearColor(0.039f, 0.075f, 0.008f);
-	FLinearColor ZBaseColor = FLinearColor(0.0251f, 0.207f, 0.85f);
-	FLinearColor ZShadowColor = FLinearColor(0.012f, 0.035f, 0.094f);
+	auto GetShadowColor = [](const FLinearColor& Color) -> FLinearColor
+		{
+			FLinearColor ColorHSV = Color.LinearRGBToHSV();
+			ColorHSV.B *= .2f;
+			return ColorHSV.HSVToLinearRGB();
+		};
+
+	FLinearColor XBaseColor = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+	FLinearColor XShadowColor = GetShadowColor(XBaseColor);
+	FLinearColor YBaseColor = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+	FLinearColor YShadowColor = GetShadowColor(YBaseColor);
+	FLinearColor ZBaseColor = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+	FLinearColor ZShadowColor = GetShadowColor(ZBaseColor);
 
 	auto GetShadowOffset = [this](FIntPoint EndPoint, FIntPoint OriginPoint) -> FIntPoint
 		{
@@ -3662,38 +3670,6 @@ void FEditorViewportClient::DrawAxes(FViewport* InViewport, FCanvas* Canvas, con
 			return FIntPoint(X, Y);
 		};
 		
-	const TStaticArray<FText, 3> AxisNames = []()
-	{
-		static bool bUseForwardRightUpDisplayNames = []()
-		{
-			if (IConsoleVariable* UseForwardRightUpDisplayNamesVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.UseForwardRightUpDisplayNames")))
-			{
-				return UseForwardRightUpDisplayNamesVariable->GetBool();
-			}
-			return false;
-		}();
-
-		if (bUseForwardRightUpDisplayNames)
-		{
-			return TStaticArray<FText, 3>({LOCTEXT("ForwardAxis","F"), LOCTEXT("RightAxis","R"), LOCTEXT("UpAxis","U")});
-		}
-		else
-		{
-			return TStaticArray<FText, 3>({LOCTEXT("XAxis","X"), LOCTEXT("YAxis","Y"), LOCTEXT("ZAxis","Z")});
-		}
-	}();
-	auto GetAxisName = [&AxisNames](EAxisList::Type InAxis) -> FText
-	{
-		switch (InAxis)
-		{
-		case EAxisList::X: return AxisNames[0];
-		case EAxisList::Y: return AxisNames[1];
-		case EAxisList::Z: return AxisNames[2];
-		default:
-			return FText();
-		}
-	};
-
 	if( ( InAxis & EAxisList::X ) ==  EAxisList::X)
 	{
 		AxisVec = AxisSize * ViewTM.InverseTransformVector( FVector(1,0,0) );
@@ -3704,7 +3680,7 @@ void FEditorViewportClient::DrawAxes(FViewport* InViewport, FCanvas* Canvas, con
 		LineItem.Draw(Canvas, AxisOrigin + GetShadowOffset(AxisEnd, AxisOrigin), AxisEnd + GetShadowOffset(AxisEnd, AxisOrigin));
 		LineItem.SetColor(XBaseColor);
 		LineItem.Draw( Canvas, AxisOrigin, AxisEnd );
-		TextItem.Text = GetAxisName(EAxisList::X);
+		TextItem.Text = AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::X);
 		TextItem.SetColor(XBaseColor);
 		TextItem.EnableShadow(XShadowColor);
 		TextItem.Draw( Canvas, FVector2D(TextCenter.X - 0.5*XL, TextCenter.Y - 0.5*YL) );
@@ -3720,7 +3696,7 @@ void FEditorViewportClient::DrawAxes(FViewport* InViewport, FCanvas* Canvas, con
 		LineItem.Draw(Canvas, AxisOrigin + GetShadowOffset(AxisEnd, AxisOrigin), AxisEnd + GetShadowOffset(AxisEnd, AxisOrigin));
 		LineItem.SetColor(YBaseColor);
 		LineItem.Draw( Canvas, AxisOrigin, AxisEnd );
-		TextItem.Text = GetAxisName(EAxisList::Y);
+		TextItem.Text = AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Y);
 		TextItem.SetColor(YBaseColor);
 		TextItem.EnableShadow(YShadowColor);
 		TextItem.Draw( Canvas, FVector2D(TextCenter.X - 0.5*XL, TextCenter.Y - 0.5*YL) );
@@ -3737,7 +3713,7 @@ void FEditorViewportClient::DrawAxes(FViewport* InViewport, FCanvas* Canvas, con
 		LineItem.Draw(Canvas, AxisOrigin + GetShadowOffset(AxisEnd, AxisOrigin), AxisEnd + GetShadowOffset(AxisEnd, AxisOrigin));
 		LineItem.SetColor(ZBaseColor);
 		LineItem.Draw( Canvas, AxisOrigin, AxisEnd );
-		TextItem.Text = GetAxisName(EAxisList::Z);
+		TextItem.Text = AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Z);
 		TextItem.SetColor(ZBaseColor);
 		TextItem.EnableShadow(ZShadowColor);
 		TextItem.Draw( Canvas, FVector2D(TextCenter.X - 0.5*XL, TextCenter.Y - 0.5*YL) );

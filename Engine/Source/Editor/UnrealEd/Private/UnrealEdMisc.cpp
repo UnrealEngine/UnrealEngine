@@ -96,6 +96,7 @@
 #include "DeveloperToolSettingsDelegates.h"
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
+#include "EditorAxisDisplayInfo.h"
 
 #define USE_UNIT_TESTS 0
 
@@ -254,6 +255,10 @@ void FUnrealEdMisc::OnInit()
 	// Register the command executor
 	CmdExec = MakeUnique<FConsoleCommandExecutor>();
 	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CmdExec.Get());
+
+	// Register the EditorAxisDisplayInfo modular feature
+	EditorAxisDisplayInfo = MakeUnique<FEditorAxisDisplayInfo>();
+	IModularFeatures::Get().RegisterModularFeature(IAxisDisplayInfo::GetModularFeatureName(), EditorAxisDisplayInfo.Get());
 
 	// Register all callback notifications
 	FEditorDelegates::SelectedProps.AddRaw(this, &FUnrealEdMisc::CB_SelectedProps);
@@ -1137,6 +1142,10 @@ void FUnrealEdMisc::OnExit()
 			return;
 		}
 	}
+
+	// Unregister the EditorAxisDisplayInfo modular feature
+	IModularFeatures::Get().UnregisterModularFeature(IAxisDisplayInfo::GetModularFeatureName(), EditorAxisDisplayInfo.Get());
+	EditorAxisDisplayInfo.Reset();
 
 	// Unregister the command executor
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CmdExec.Get());

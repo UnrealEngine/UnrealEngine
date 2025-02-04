@@ -20,8 +20,6 @@ public:
 	/** @return A new instance of this class */
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
-	static bool UseForwardRightUpDisplayNames();
-
 private:
 
 	/** IPropertyTypeCustomization interface */

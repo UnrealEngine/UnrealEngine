@@ -11,6 +11,7 @@ class FPerformanceAnalyticsStats;
 class FTickableEditorObject;
 class FUICommandInfo;
 class FConsoleCommandExecutor;
+class FEditorAxisDisplayInfo;
 
 enum class EMapChangeType : uint8
 {
@@ -330,6 +331,9 @@ private:
 
 	/** Pointer to the classic "Cmd" executor */
 	TUniquePtr<FConsoleCommandExecutor> CmdExec;
+
+	/** Pointer to the EditorAxisDisplayInfo implementation. */
+	TUniquePtr<FEditorAxisDisplayInfo> EditorAxisDisplayInfo;
 
 	/** Handle to the registered OnUserDefinedChordChanged delegate. */
 	FDelegateHandle OnUserDefinedChordChangedDelegateHandle;

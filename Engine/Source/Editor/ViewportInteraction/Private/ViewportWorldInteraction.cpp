@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportWorldInteraction.h"
+
 #include "Materials/MaterialInterface.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -350,9 +352,9 @@ void UViewportWorldInteraction::InitColors()
 	Colors.SetNumZeroed((int32)EColors::TotalCount);
 	{
 		Colors[(int32)EColors::DefaultColor] = FLinearColor(0.7f, 0.7f, 0.7f, 1.0f);
-		Colors[(int32)EColors::Forward] = FLinearColor(0.594f, 0.0197f, 0.0f, 1.0f);
-		Colors[(int32)EColors::Right] = FLinearColor(0.1349f, 0.3959f, 0.0f, 1.0f);
-		Colors[(int32)EColors::Up] = FLinearColor(0.0251f, 0.207f, 0.85f, 1.0f);
+		Colors[(int32)EColors::Forward] = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+		Colors[(int32)EColors::Right] = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+		Colors[(int32)EColors::Up] = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 		Colors[(int32)EColors::GizmoHover] = FLinearColor::Yellow;
 		Colors[(int32)EColors::GizmoDragging] = FLinearColor::Yellow;
 	}

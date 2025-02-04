@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Layout/Margin.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
@@ -172,7 +173,7 @@ public:
 				.LabelLocation(SNumericEntryBox<NumericType>::ELabelLocation::Inside)
 				.Label()
 				[
-					InArgs._bColorAxisLabels ? SNumericEntryBox<NumericType>::BuildNarrowColorLabel(SNumericEntryBox<NumericType>::RedLabelBackgroundColor) : SNullWidget::NullWidget
+					InArgs._bColorAxisLabels ? SNumericEntryBox<NumericType>::BuildNarrowColorLabel(AxisDisplayInfo::GetAxisColor(EAxisList::X)) : SNullWidget::NullWidget
 				]
 				.Font( InArgs._Font )
 				.Value( InArgs._Roll )
@@ -209,7 +210,7 @@ public:
 				.LabelLocation(SNumericEntryBox<NumericType>::ELabelLocation::Inside)
 				.Label()
 				[
-					InArgs._bColorAxisLabels ? SNumericEntryBox<NumericType>::BuildNarrowColorLabel(SNumericEntryBox<NumericType>::GreenLabelBackgroundColor) : SNullWidget::NullWidget
+					InArgs._bColorAxisLabels ? SNumericEntryBox<NumericType>::BuildNarrowColorLabel(AxisDisplayInfo::GetAxisColor(EAxisList::Y)) : SNullWidget::NullWidget
 				]
 				.Font( InArgs._Font )
 				.Value( InArgs._Pitch )
@@ -246,7 +247,7 @@ public:
 				.LabelLocation(SNumericEntryBox<NumericType>::ELabelLocation::Inside)
 				.Label()
 				[
-					InArgs._bColorAxisLabels ? SNumericEntryBox<NumericType>::BuildNarrowColorLabel(SNumericEntryBox<NumericType>::BlueLabelBackgroundColor) : SNullWidget::NullWidget
+					InArgs._bColorAxisLabels ? SNumericEntryBox<NumericType>::BuildNarrowColorLabel(AxisDisplayInfo::GetAxisColor(EAxisList::Z)) : SNullWidget::NullWidget
 				]
 				.Font( InArgs._Font )
 				.Value( InArgs._Yaw )

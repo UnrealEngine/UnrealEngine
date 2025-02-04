@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Layout/Margin.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/NumericTypeInterface.h"
@@ -476,7 +477,7 @@ private:
 	{
 		ConstructComponent(0,
 			InArgs,
-			SNumericEntryBox<NumericType>::RedLabelBackgroundColor,
+			AxisDisplayInfo::GetAxisColor(EAxisList::X),
 			NSLOCTEXT("SVectorInputBox", "X_ToolTip", "X: {0}"),
 			HorizontalBox,
 			InArgs._X,
@@ -497,7 +498,7 @@ private:
 	{
 		ConstructComponent(1,
 			InArgs,
-			SNumericEntryBox<NumericType>::GreenLabelBackgroundColor,
+			AxisDisplayInfo::GetAxisColor(EAxisList::Y),
 			NSLOCTEXT("SVectorInputBox", "Y_ToolTip", "Y: {0}"),
 			HorizontalBox,
 			InArgs._Y,
@@ -518,7 +519,7 @@ private:
 	{
 		ConstructComponent(2,
 			InArgs,
-			SNumericEntryBox<NumericType>::BlueLabelBackgroundColor,
+			AxisDisplayInfo::GetAxisColor(EAxisList::Z),
 			NSLOCTEXT("SVectorInputBox", "Z_ToolTip", "Z: {0}"),
 			HorizontalBox,
 			InArgs._Z,

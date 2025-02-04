@@ -76,6 +76,18 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Accessibility")
 	bool bColorVisionDeficiencyCorrectionPreviewWithDeficiency;
 
+	/** The color used for the X axis */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (ConfigRestartRequired = true))
+	FLinearColor XAxisColor;
+
+	/** The color used for the Y axis */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (ConfigRestartRequired = true))
+	FLinearColor YAxisColor;
+
+	/** The color used for the Z axis */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (ConfigRestartRequired = true))
+	FLinearColor ZAxisColor;
+
 	/** The color used to represent selection */
 	UPROPERTY(EditAnywhere, config, Category=UserInterface, meta=(DisplayName="Viewport Selection Color"))
 	FLinearColor SelectionColor;

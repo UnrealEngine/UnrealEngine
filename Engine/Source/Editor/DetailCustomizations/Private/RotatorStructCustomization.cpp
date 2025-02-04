@@ -2,10 +2,10 @@
 
 #include "RotatorStructCustomization.h"
 
-#include "Customizations/VectorStructCustomization.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "PropertyHandle.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
@@ -42,7 +42,7 @@ void FRotatorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> 
 	static const FName Pitch("Pitch");
 	static const FName Yaw("Yaw");
 
-	const bool bUseForwardRightUpDisplayNames = FVectorStructCustomization::UseForwardRightUpDisplayNames();
+	const bool bUseForwardRightUpDisplayNames = AxisDisplayInfo::UseForwardRightUpDisplayNames();
 
 	TSharedPtr< IPropertyHandle > RotatorChildren[3];
 

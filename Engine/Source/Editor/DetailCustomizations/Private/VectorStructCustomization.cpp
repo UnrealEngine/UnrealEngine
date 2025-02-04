@@ -5,13 +5,12 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "PropertyHandle.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 
 class IPropertyTypeCustomization;
-
-#define LOCTEXT_NAMESPACE "FVectorStructCustomization"
 
 namespace UE::Editor::DetailCustomizations::Private
 {
@@ -20,25 +19,11 @@ namespace UE::Editor::DetailCustomizations::Private
 		true,
 		TEXT("When true, the detail customizations for Vector3 variants expand to show children")
 	);
-
-	static TOptional<bool> UseForwardRightUpDisplayNames;
 }
 
 TSharedRef<IPropertyTypeCustomization> FVectorStructCustomization::MakeInstance() 
 {
 	return MakeShareable(new FVectorStructCustomization);
-}
-
-bool FVectorStructCustomization::UseForwardRightUpDisplayNames()
-{
-	if (!UE::Editor::DetailCustomizations::Private::UseForwardRightUpDisplayNames.IsSet())
-	{
-		if (IConsoleVariable* UseForwardRightUpDisplayNamesVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.UseForwardRightUpDisplayNames")))
-		{
-			UE::Editor::DetailCustomizations::Private::UseForwardRightUpDisplayNames = UseForwardRightUpDisplayNamesVariable->GetBool();
-		}
-	}
-	return UE::Editor::DetailCustomizations::Private::UseForwardRightUpDisplayNames.Get(false/*DefaultValue*/);
 }
 
 void FVectorStructCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
@@ -55,8 +40,6 @@ void FVectorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> S
 	static const FName Y("Y");
 	static const FName Z("Z");
 
-	const bool bUseForwardRightUpDisplayNames = UseForwardRightUpDisplayNames();
-	
 	TSharedPtr<IPropertyHandle> VectorChildren[3];
 
 	uint32 NumChildren;
@@ -69,21 +52,15 @@ void FVectorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> S
 
 		if (PropertyName == X)
 		{
-			if (bUseForwardRightUpDisplayNames)
-			{
-				ChildHandle->SetPropertyDisplayName(LOCTEXT("ForwardDisplayName", "Forward (was X)"));
-				ChildHandle->SetToolTipText(LOCTEXT("ForwardToolTip", "Forward (was X)"));
-			}
+			ChildHandle->SetPropertyDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::X));
+			ChildHandle->SetToolTipText(AxisDisplayInfo::GetAxisDisplayName(EAxisList::X));
 
 			VectorChildren[0] = ChildHandle;
 		}
 		else if (PropertyName == Y)
 		{
-			if (bUseForwardRightUpDisplayNames)
-			{
-				ChildHandle->SetPropertyDisplayName(LOCTEXT("RightDisplayName", "Right (was Y)"));
-				ChildHandle->SetToolTipText(LOCTEXT("RightToolTip", "Right (was Y)"));
-			}
+			ChildHandle->SetPropertyDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y));
+			ChildHandle->SetToolTipText(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y));
 
 			VectorChildren[1] = ChildHandle;
 		}
@@ -91,11 +68,8 @@ void FVectorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> S
 		{
 			check(PropertyName == Z);
 
-			if (bUseForwardRightUpDisplayNames)
-			{
-				ChildHandle->SetPropertyDisplayName(LOCTEXT("UpDisplayName", "Up (was Z)"));
-				ChildHandle->SetToolTipText(LOCTEXT("UpToolTip", "Up (was Z)"));
-			}
+			ChildHandle->SetPropertyDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z));
+			ChildHandle->SetToolTipText(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z));
 
 			VectorChildren[2] = ChildHandle;
 		}
@@ -105,5 +79,3 @@ void FVectorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> S
 	OutChildren.Add(VectorChildren[1].ToSharedRef());
 	OutChildren.Add(VectorChildren[2].ToSharedRef());
 }
-
-#undef LOCTEXT_NAMESPACE

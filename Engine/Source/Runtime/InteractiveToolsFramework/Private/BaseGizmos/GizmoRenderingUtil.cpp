@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/NumericLimits.h"
+#include "Misc/AxisDisplayInfo.h"
 
 // yuck global value set by Editor
 static const FSceneView* GlobalCurrentSceneView = nullptr;
@@ -224,11 +225,11 @@ FLinearColor UE::GizmoRenderingUtil::GetDefaultAxisColor(EAxis::Type Axis)
 	switch (Axis)
 	{
 	case EAxis::X:
-		return FLinearColor(0.594f, 0.0197f, 0.0f);
+		return AxisDisplayInfo::GetAxisColor(EAxisList::X);
 	case EAxis::Y:
-		return FLinearColor(0.1349f, 0.3959f, 0.0f);
+		return AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 	case EAxis::Z:
-		return FLinearColor(0.0251f, 0.207f, 0.85f);
+		return AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 	default:
 		return FLinearColor::White;
 	}

@@ -16,6 +16,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "UnrealEngine.h"
 #include "Behaviors/MultiButtonClickDragBehavior.h"
 #include "Intersection/IntersectionUtil.h"
@@ -340,13 +341,13 @@ void UTransformGizmo::SetupMaterials()
 	UMaterial* AxisMaterialBase = GetBaseMaterial(); 
 
 	AxisMaterialX = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
-	AxisMaterialX->SetVectorParameterValue("GizmoColor", AxisColorX);
+	AxisMaterialX->SetVectorParameterValue("GizmoColor", AxisDisplayInfo::GetAxisColor(EAxisList::X));
 
 	AxisMaterialY = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
-	AxisMaterialY->SetVectorParameterValue("GizmoColor", AxisColorY);
+	AxisMaterialY->SetVectorParameterValue("GizmoColor", AxisDisplayInfo::GetAxisColor(EAxisList::Y));
 
 	AxisMaterialZ = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
-	AxisMaterialZ->SetVectorParameterValue("GizmoColor", AxisColorZ);
+	AxisMaterialZ->SetVectorParameterValue("GizmoColor", AxisDisplayInfo::GetAxisColor(EAxisList::Z));
 
 	GreyMaterial = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
 	GreyMaterial->SetVectorParameterValue("GizmoColor", GreyColor);
@@ -805,15 +806,15 @@ void UTransformGizmo::EnablePlanarObjects(bool bTranslate, bool bEnableX, bool b
 
 	if (bTranslate)
 	{
-		EnablePlanarElement(TranslatePlanarXYElement, ETransformGizmoPartIdentifier::TranslateXYPlanar, XAxis, YAxis, ZAxis, AxisColorZ, bEnableXY);
-		EnablePlanarElement(TranslatePlanarYZElement, ETransformGizmoPartIdentifier::TranslateYZPlanar, YAxis, ZAxis, XAxis, AxisColorX, bEnableYZ);
-		EnablePlanarElement(TranslatePlanarXZElement, ETransformGizmoPartIdentifier::TranslateXZPlanar, ZAxis, XAxis, YAxis, AxisColorY, bEnableXZ);
+		EnablePlanarElement(TranslatePlanarXYElement, ETransformGizmoPartIdentifier::TranslateXYPlanar, XAxis, YAxis, ZAxis, AxisDisplayInfo::GetAxisColor(EAxisList::Z), bEnableXY);
+		EnablePlanarElement(TranslatePlanarYZElement, ETransformGizmoPartIdentifier::TranslateYZPlanar, YAxis, ZAxis, XAxis, AxisDisplayInfo::GetAxisColor(EAxisList::X), bEnableYZ);
+		EnablePlanarElement(TranslatePlanarXZElement, ETransformGizmoPartIdentifier::TranslateXZPlanar, ZAxis, XAxis, YAxis, AxisDisplayInfo::GetAxisColor(EAxisList::Y), bEnableXZ);
 	}
 	else
 	{
-		EnablePlanarElement(ScalePlanarXYElement, ETransformGizmoPartIdentifier::ScaleXYPlanar, XAxis, YAxis, ZAxis, AxisColorZ, bEnableXY);
-		EnablePlanarElement(ScalePlanarYZElement, ETransformGizmoPartIdentifier::ScaleYZPlanar, YAxis, ZAxis, XAxis, AxisColorX, bEnableYZ);
-		EnablePlanarElement(ScalePlanarXZElement, ETransformGizmoPartIdentifier::ScaleXZPlanar, ZAxis, XAxis, YAxis, AxisColorY, bEnableXZ);
+		EnablePlanarElement(ScalePlanarXYElement, ETransformGizmoPartIdentifier::ScaleXYPlanar, XAxis, YAxis, ZAxis, AxisDisplayInfo::GetAxisColor(EAxisList::Z), bEnableXY);
+		EnablePlanarElement(ScalePlanarYZElement, ETransformGizmoPartIdentifier::ScaleYZPlanar, YAxis, ZAxis, XAxis, AxisDisplayInfo::GetAxisColor(EAxisList::X), bEnableYZ);
+		EnablePlanarElement(ScalePlanarXZElement, ETransformGizmoPartIdentifier::ScaleXZPlanar, ZAxis, XAxis, YAxis, AxisDisplayInfo::GetAxisColor(EAxisList::Y), bEnableXZ);
 	}
 }
 
