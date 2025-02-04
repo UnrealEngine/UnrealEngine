@@ -143,7 +143,18 @@ namespace HordeServer.Server.Notices
 					{
 						if (update.Result != HealthStatus.Healthy)
 						{
-							string message = $"Server is reporting a {status.Name} issue. See status page for more info.";
+							string message = $"Server is reporting a {status.Name} issue.";
+
+							// Add links to relevant status pages within Horde
+							if (status.Name == "Perforce")
+							{
+								message += " See[Perforce servers page](/perforce/servers) for more info.";
+							}
+							else
+							{
+								message += " See[status page](/serverstatus) for more info.";
+							}
+
 							messages.Add(new GetNoticeResponse { Active = true, Message = message });
 						}
 					}
