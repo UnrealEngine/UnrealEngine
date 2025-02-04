@@ -2,67 +2,12 @@
 
 #pragma once
 
-#include "Containers/Array.h"
 #include "Containers/BitArray.h"
+#include "Stack.h"
 #include "Utils.h"
 
 namespace AutoRTFM
 {
-
-template<typename T> struct TIntervalTreeArray final
-{
-	FORCEINLINE void Empty()
-	{
-		Payload.Empty();
-	}
-
-	FORCEINLINE uint32 Num() const
-	{
-		return Payload.Num();
-	}
-
-	FORCEINLINE bool IsEmpty() const
-	{
-		return Payload.IsEmpty();
-	}
-
-	FORCEINLINE void Push(T Thing)
-	{
-		Payload.Push(Thing);
-	}
-
-	FORCEINLINE uint32 Add(T Thing)
-	{
-		return Payload.Add(Thing);
-	}
-
-	FORCEINLINE T Pop()
-	{
-		return Payload.Pop();
-	}
-
-	FORCEINLINE void Reset()
-	{
-		Payload.Reset();
-	}
-
-	FORCEINLINE T& operator[](uint32 Index)
-	{
-		// A bit nasty - but since we know we are in bounds, skip the check.
-		// This change alone accounted for a 13% uplift in performance in a
-		// tight loop of critical performance importance!
-		return Payload.GetData()[Index];
-	}
-
-	FORCEINLINE const T& operator[](uint32 Index) const
-	{
-		// Same as non-const version.
-		return Payload.GetData()[Index];
-	}
-
-private:
-	TArray<T> Payload;
-};
 
 struct FIntervalTree final
 {
@@ -135,7 +80,8 @@ struct FIntervalTree final
 
         do
         {
-            const FIntervalTreeNodeIndex Current = ToProcess.Pop();
+            const FIntervalTreeNodeIndex Current = ToProcess.Back();
+            ToProcess.Pop();
 
             FRange Range = Other.NodeRanges[Current];
 
@@ -157,7 +103,7 @@ struct FIntervalTree final
     }
 
 private:
-	template<typename T> using ArrayType = TIntervalTreeArray<T>;
+	template<typename T> using ArrayType = TStack<T, 8, EStackValidation::Disabled>;
 
     struct FRange final
     {
@@ -189,20 +135,22 @@ private:
 
 	FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange)
 	{
-		const FIntervalTreeNodeIndex Index = NodeRanges.Add(NewRange);
-		NodeLefts.Add(IntervalTreeNodeIndexNone);
-		NodeRights.Add(IntervalTreeNodeIndexNone);
-		NodeParents.Add(IntervalTreeNodeIndexNone);
+		const FIntervalTreeNodeIndex Index = NodeRanges.Num();
+        NodeRanges.Push(NewRange);
+		NodeLefts.Push(IntervalTreeNodeIndexNone);
+		NodeRights.Push(IntervalTreeNodeIndexNone);
+		NodeParents.Push(IntervalTreeNodeIndexNone);
 		NodeColors.Add(EColor::Black);
 		return Index;
 	}
 
 	FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange, FIntervalTreeNodeIndex Parent)
 	{
-		const FIntervalTreeNodeIndex Index = NodeRanges.Add(NewRange);
-		NodeLefts.Add(IntervalTreeNodeIndexNone);
-		NodeRights.Add(IntervalTreeNodeIndexNone);
-		NodeParents.Add(Parent);
+		const FIntervalTreeNodeIndex Index = NodeRanges.Num();
+        NodeRanges.Push(NewRange);
+		NodeLefts.Push(IntervalTreeNodeIndexNone);
+		NodeRights.Push(IntervalTreeNodeIndexNone);
+		NodeParents.Push(Parent);
 		NodeColors.Add(EColor::Red);
 		return Index;
 	}

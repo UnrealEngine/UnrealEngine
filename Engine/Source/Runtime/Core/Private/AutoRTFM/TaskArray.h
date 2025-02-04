@@ -4,6 +4,7 @@
 
 #include "HashMap.h"
 #include "Pool.h"
+#include "Stack.h"
 #include "Utils.h"
 #include <cstddef>
 
@@ -138,7 +139,7 @@ public:
 		{
 			KeyType Key = Iterator.Key;
 			TEntryStack& EntryStack = Iterator.Value;
-			Keyed.FindOrAdd(Key).Append(MoveTemp(EntryStack));
+			Keyed.FindOrAdd(Key).PushAll(MoveTemp(EntryStack));
 		}
 
 		// Add in OtherArray's count.
@@ -158,7 +159,8 @@ public:
 	{
 		if (TEntryStack* EntryStack = Keyed.Find(Key); EntryStack)
 		{
-			Release(EntryStack->Pop());
+			Release(EntryStack->Back());
+			EntryStack->Pop();
 			if (EntryStack->IsEmpty())
 			{
 				Keyed.Remove(Key);
@@ -178,7 +180,8 @@ public:
 		{
 			while (!EntryStack->IsEmpty())
 			{
-				Release(EntryStack->Pop());
+				Release(EntryStack->Back());
+				EntryStack->Pop();
 			}
 			Keyed.Remove(Key);
 			return true;
@@ -236,7 +239,7 @@ public:
 
 private:
 	// An stack of pointers to entries in the linked list.
-	using TEntryStack = TArray<FEntry*, TInlineAllocator<8>>;
+	using TEntryStack = TStack<FEntry*, 8>;
 
 	// Unlinks Entry and releases it back to the pool.
 	// Also decrements the count.

@@ -5,10 +5,10 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/AutoRTFMTask.h"
 #include "HAL/Platform.h"
-#include "CoreTypes.h"
 #include "HitSet.h"
 #include "IntervalTree.h"
 #include "IntrusivePool.h"
+#include "Stack.h"
 #include "StackRange.h"
 #include "Stats.h"
 #include "TaskArray.h"
@@ -200,19 +200,19 @@ private:
 
 	// If a call to `PopOnCommitHandler` could not find a commit to pop, it is deferred
 	// and tried again on the parent transaction.
-	TArray<const void*, TInlineAllocator<8>> DeferredPopOnCommitHandlers;
+	TStack<const void*, 8> DeferredPopOnCommitHandlers;
 
 	// If a call to `PopOnAbortHandler` could not find an abort to pop, it is deferred
 	// and tried again on the parent transaction.
-	TArray<const void*, TInlineAllocator<8>> DeferredPopOnAbortHandlers;
+	TStack<const void*, 8> DeferredPopOnAbortHandlers;
 
 	// If a call to `PopAllOnCommitHandlers` was used and our transaction successfully
 	// commits, we need to propagate this to the parent too.
-	TArray<const void*, TInlineAllocator<1>> DeferredPopAllOnCommitHandlers;
+	TStack<const void*, 1> DeferredPopAllOnCommitHandlers;
 
 	// If a call to `PopAllOnAbortHandlers` was used and our transaction successfully
 	// commits, we need to propagate this to the parent too.
-	TArray<const void*, TInlineAllocator<1>> DeferredPopAllOnAbortHandlers;
+	TStack<const void*, 1> DeferredPopAllOnAbortHandlers;
 
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
