@@ -1901,7 +1901,8 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	// ViewportLayoutToolbar
 	{
 		FToolBarStyle ViewportLayoutToolbar = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
-		ViewportLayoutToolbar.SetIconSize(Icon40x40);
+		ViewportLayoutToolbar.SetIconSize(Icon32x32);
+		ViewportLayoutToolbar.SetBackground(FSlateColorBrush(FStyleColors::Dropdown));
 
 		Set("ViewportLayoutToolbar", ViewportLayoutToolbar);
 	}
