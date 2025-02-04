@@ -149,12 +149,11 @@ void FUbaHordeConfig::ParseConfigFromIniFile()
 
 	GConfig->GetString(TEXT("Horde"), TEXT("UbaSentryUrl"), UbaSentryUrl, GEngineIni);
 
-	//@TODO-laura.hermanns: enable this as soon as UBT and shader compiler can both enable Horde connection via the same configuration source
-	/*FString UbaEnabledString;
+	FString UbaEnabledString;
 	if (GConfig->GetString(TEXT("Horde"), TEXT("UbaEnabled"), UbaEnabledString, GEngineIni))
 	{
 		LexFromString(HordeEnabled, *UbaEnabledString);
-	}*/
+	}
 }
 
 static bool ParseCmdLineBoolean(const TCHAR* CmdLine, const TCHAR* Parameter, bool& bOutValue)
@@ -296,7 +295,7 @@ void FUbaHordeConfig::Initialize()
 	if (IsHordeEnabled())
 	{
 		UE_LOG(
-			LogUbaHorde, Log,
+			LogUbaHorde, Display,
 			TEXT("UBA/Horde Configuration:")
 			TEXT("\n  Server:            %s")
 			TEXT("\n  Pool:              %s")
@@ -320,7 +319,7 @@ void FUbaHordeConfig::Initialize()
 	}
 	else
 	{
-		UE_LOG(LogUbaHorde, Log, TEXT("UBA/Horde Configuration: Not Enabled"));
+		UE_LOG(LogUbaHorde, Display, TEXT("UBA/Horde Configuration: Not Enabled"));
 	}
 }
 
