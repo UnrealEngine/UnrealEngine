@@ -22,6 +22,7 @@
 #include "ScreenPass.h"
 #include "SkyAtmosphereRendering.h"
 #include "MobileBasePassRendering.h"
+#include "MobileReflectionEnvironmentCapture.h"
 
 #if WITH_EDITOR
 #include "CanvasTypes.h"
@@ -910,49 +911,60 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 	auto RenderCubeFaces_GenCubeMips = [&](uint32 CubeMipStart, uint32 CubeMipEnd, TRefCountPtr<IPooledRenderTarget>& SkyRenderTarget)
 	{
-		check(CubeMipStart > 0);	// Never write to mip0 as it has just been redered into
-
-		FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
-
-		FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
-		TShaderMapRef<FDownsampleCubeFaceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
-
-		for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
+		// on mobile platforms use the pixel shader implementation as compute shaders might not be optimal
+		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+		if (bIsMobilePlatform)
 		{
-			const uint32 MipResolution = 1 << (CubeMipCount - MipIndex - 1);
-			FRDGTextureSRVRef SkyCubeTextureSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SkyCubeTexture, MipIndex - 1)); // slice/face selection is useless so remove from CreateForMipLevel
-
-			FDownsampleCubeFaceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDownsampleCubeFaceCS::FParameters>();
-			PassParameters->MipIndex = MipIndex;
-			PassParameters->NumMips = CubeMipCount;
-			PassParameters->CubeFace = 0; // unused
-			PassParameters->ValidDispatchCoord = FIntPoint(MipResolution, MipResolution);
-			PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-			PassParameters->SourceCubemapTexture = SkyCubeTextureSRV;
-			FRDGTextureUAVDesc OutTextureMipColorDesc(SkyCubeTexture, MipIndex);
-			OutTextureMipColorDesc.DimensionOverride = ETextureDimension::Texture2DArray;
-			PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(OutTextureMipColorDesc);
-
-			FIntVector NumGroups = FIntVector::DivideAndRoundUp(FIntVector(MipResolution, MipResolution, 1), FIntVector(FDownsampleCubeFaceCS::ThreadGroupSize, FDownsampleCubeFaceCS::ThreadGroupSize, 1));
-
-			// The groupd size per face with padding
-			PassParameters->FaceThreadGroupSize = NumGroups.X * FDownsampleCubeFaceCS::ThreadGroupSize;
-
-			// We are going to dispatch once for all faces 
-			NumGroups.X *= 6;
-
-			// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
-			ClearUnusedGraphResources(ComputeShader, PassParameters);
-			GraphBuilder.AddPass(
-				Forward<FRDGEventName>(RDG_EVENT_NAME("MipGen")),
-				PassParameters,
-				ERDGPassFlags::Compute,
-			[PassParameters, ComputeShader, NumGroups](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, NumGroups);
-			});
+			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
+			MobileReflectionEnvironmentCapture::CreateCubeMips(GraphBuilder, GetGlobalShaderMap(FeatureLevel), SkyCubeTexture);
 		}
+		else
+		{
+			check(CubeMipStart > 0);	// Never write to mip0 as it has just been redered into
+
+			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
+
+			FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
+			TShaderMapRef<FDownsampleCubeFaceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+
+			for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
+			{
+				const uint32 MipResolution = 1 << (CubeMipCount - MipIndex - 1);
+				FRDGTextureSRVRef SkyCubeTextureSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SkyCubeTexture, MipIndex - 1)); // slice/face selection is useless so remove from CreateForMipLevel
+
+				FDownsampleCubeFaceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDownsampleCubeFaceCS::FParameters>();
+				PassParameters->MipIndex = MipIndex;
+				PassParameters->NumMips = CubeMipCount;
+				PassParameters->CubeFace = 0; // unused
+				PassParameters->ValidDispatchCoord = FIntPoint(MipResolution, MipResolution);
+				PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Point>::GetRHI();
+
+				PassParameters->SourceCubemapTexture = SkyCubeTextureSRV;
+				FRDGTextureUAVDesc OutTextureMipColorDesc(SkyCubeTexture, MipIndex);
+				OutTextureMipColorDesc.DimensionOverride = ETextureDimension::Texture2DArray;
+				PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(OutTextureMipColorDesc);
+
+				FIntVector NumGroups = FIntVector::DivideAndRoundUp(FIntVector(MipResolution, MipResolution, 1), FIntVector(FDownsampleCubeFaceCS::ThreadGroupSize, FDownsampleCubeFaceCS::ThreadGroupSize, 1));
+
+				// The groupd size per face with padding
+				PassParameters->FaceThreadGroupSize = NumGroups.X * FDownsampleCubeFaceCS::ThreadGroupSize;
+
+				// We are going to dispatch once for all faces 
+				NumGroups.X *= 6;
+
+				// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
+				ClearUnusedGraphResources(ComputeShader, PassParameters);
+				GraphBuilder.AddPass(
+					Forward<FRDGEventName>(RDG_EVENT_NAME("MipGen")),
+					PassParameters,
+					ERDGPassFlags::Compute,
+				[PassParameters, ComputeShader, NumGroups](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, NumGroups);
+				});
+			}
+		}
+		
 	};
 
 	auto RenderCubeFaces_SpecularConvolution = [&](uint32 CubeMipStart, uint32 CubeMipEnd, uint32 FaceStart, uint32 FaceCount, TRefCountPtr<IPooledRenderTarget>& DstRenderTarget, TRefCountPtr<IPooledRenderTarget>& SrcRenderTarget)
@@ -961,36 +973,45 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		FRDGTextureRef RDGSrcRenderTarget = GraphBuilder.RegisterExternalTexture(SrcRenderTarget);
 		FRDGTextureRef RDGDstRenderTarget = GraphBuilder.RegisterExternalTexture(DstRenderTarget);
 
-		FRDGTextureSRVRef RDGSrcRenderTargetSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(RDGSrcRenderTarget));
-
-		FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
-		TShaderMapRef<FConvolveSpecularFaceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
-		for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
+		// on mobile platforms use the pixel shader convolution as compute shaders might not be optimal
+		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+		if (bIsMobilePlatform)
 		{
-			const uint32 MipResolution = 1 << (CubeMipCount - MipIndex - 1);
+			ConvolveCubeMap(GraphBuilder, GetGlobalShaderMap(FeatureLevel), CubeMipStart, CubeMipEnd, FaceStart, FaceCount, RDGSrcRenderTarget, RDGDstRenderTarget);
+		}
+		else
+		{
+			FRDGTextureSRVRef RDGSrcRenderTargetSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(RDGSrcRenderTarget));
 
-			FConvolveSpecularFaceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FConvolveSpecularFaceCS::FParameters>();
-			PassParameters->MipIndex = MipIndex;
-			PassParameters->NumMips = CubeMipCount;
-			PassParameters->CubeFace = 0; // unused
-			PassParameters->CubeFaceOffset = int(FaceStart);
-			PassParameters->ValidDispatchCoord = FIntPoint(MipResolution, MipResolution);
-			PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-			PassParameters->SourceCubemapTexture = RDGSrcRenderTargetSRV;
-			FRDGTextureUAVDesc OutTextureMipColorDesc(RDGDstRenderTarget, MipIndex);
-			OutTextureMipColorDesc.DimensionOverride = ETextureDimension::Texture2DArray;
-			PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(OutTextureMipColorDesc);
-
-			FIntVector NumGroups = FIntVector::DivideAndRoundUp(FIntVector(MipResolution, MipResolution, 1), FIntVector(FConvolveSpecularFaceCS::ThreadGroupSize, FConvolveSpecularFaceCS::ThreadGroupSize, 1));
-
-			// The groupd size per face with padding
-			PassParameters->FaceThreadGroupSize = NumGroups.X * FConvolveSpecularFaceCS::ThreadGroupSize;
-
-			// We are going to dispatch once for all faces 
-			NumGroups.X *= FaceCount;
-
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Convolve"), ComputeShader, PassParameters, NumGroups);
+			FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
+			TShaderMapRef<FConvolveSpecularFaceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+			for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
+			{
+				const uint32 MipResolution = 1 << (CubeMipCount - MipIndex - 1);
+		
+				FConvolveSpecularFaceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FConvolveSpecularFaceCS::FParameters>();
+				PassParameters->MipIndex = MipIndex;
+				PassParameters->NumMips = CubeMipCount;
+				PassParameters->CubeFace = 0; // unused
+				PassParameters->CubeFaceOffset = int(FaceStart);
+				PassParameters->ValidDispatchCoord = FIntPoint(MipResolution, MipResolution);
+				PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Point>::GetRHI();
+		
+				PassParameters->SourceCubemapTexture = RDGSrcRenderTargetSRV;
+				FRDGTextureUAVDesc OutTextureMipColorDesc(RDGDstRenderTarget, MipIndex);
+				OutTextureMipColorDesc.DimensionOverride = ETextureDimension::Texture2DArray;
+				PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(OutTextureMipColorDesc);
+		
+				FIntVector NumGroups = FIntVector::DivideAndRoundUp(FIntVector(MipResolution, MipResolution, 1), FIntVector(FConvolveSpecularFaceCS::ThreadGroupSize, FConvolveSpecularFaceCS::ThreadGroupSize, 1));
+		
+				// The groupd size per face with padding
+				PassParameters->FaceThreadGroupSize = NumGroups.X * FConvolveSpecularFaceCS::ThreadGroupSize;
+		
+				// We are going to dispatch once for all faces 
+				NumGroups.X *= FaceCount;
+		
+				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Convolve"), ComputeShader, PassParameters, NumGroups);
+			}
 		}
 	};
 

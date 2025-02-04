@@ -21,3 +21,5 @@ inline uint32 GetNumMips(uint32 MipSize)
 {
 	return FMath::CeilLogTwo(MipSize) + 1;
 }
+
+void ConvolveCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, uint32 CubeMipStart, uint32 CubeMipEnd, uint32 FaceStart, uint32 FaceCount, FRDGTexture* RDGSrcRenderTarget, FRDGTexture* RDGDstRenderTarget);
