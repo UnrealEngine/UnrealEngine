@@ -14,7 +14,6 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RigVMByteCode.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMFunction.h"
@@ -1013,9 +1012,14 @@ protected:
 	uint32 NumExecutions_DEPRECATED = 0;
 #endif
 
-	FTransactionallySafeCriticalSection ActiveExecutionLock;
+	std::atomic<int32> ActiveExecutions;
 
 public:
+	int32 GetActiveExecutions() const
+	{
+		return ActiveExecutions.load();
+	}
+
 	bool ValidateBytecode();
 	void RefreshArgumentNameCaches();
 
