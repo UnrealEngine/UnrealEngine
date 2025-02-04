@@ -3236,9 +3236,10 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 
 	// 2. Post-process inputs which are dependent on material data
 	//    Note: For PostProcess material we always return the first layer dataCalcSceneCustomStencil
-	#if SUBSTRATE_ENABLED && IS_DBUFFER_DECAL
+	#if SUBSTRATE_ENABLED && !SHADING_PATH_MOBILE && IS_DBUFFER_DECAL
 	{
 		// A special decal path to avoid requiring the binding of substrate data in the decal passes. Decals can only access depth, stencil and depth-from-normals or reprojected.
+		// But not on mobile that is not using dbuffer decal but the legacy GBuffer blending.
 		switch (SceneTextureIndex)
 		{
 		case PPI_DiffuseColor:			return 0.0f;
@@ -3260,7 +3261,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 		case PPI_IsFirstPerson:			return 0.0f;
 		}
 	}
-	#elif SUBSTRATE_ENABLED
+	#elif SUBSTRATE_ENABLED && !SHADING_PATH_MOBILE // Not on mobile that is not using dbuffer decal but the legacy GBuffer blending.
 	{
 		FSubstrateGBuffer SubstrateGBuffer = SubstratePublic_GetSubstrateGBufferFromFirstBSDF(PixelPos);
 		BRANCH

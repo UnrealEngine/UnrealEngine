@@ -2,21 +2,25 @@
 
 #include "/Engine/Private/DeferredShadingCommon.ush"
 
+#define NDIGBUFFER_HAS_GBUFFER				(FEATURE_LEVEL >= FEATURE_LEVEL_SM5)
+#define NDIGBUFFER_USE_GBUFFER_VELOCITY		(false && NDIGBUFFER_HAS_GBUFFER)
+#define NDIGBUFFER_IS_MOBILE				(FEATURE_LEVEL <= FEATURE_LEVEL_ES3_1)
+
+#define NIAGARA_SAMPLE_SUBSTRATE (SUBSTRATE_ENABLED && !NDIGBUFFER_IS_MOBILE)
+
+#if NIAGARA_SAMPLE_SUBSTRATE
 #define NEEDS_SCENE_TEXTURES 1
 #define SCENE_TEXTURES_DISABLED 0
 #define SubstratePublicStruct SubstratePublic
 #include "/Engine/Public/SubstratePublic.ush"
-
-#define NDIGBUFFER_HAS_GBUFFER				(FEATURE_LEVEL >= FEATURE_LEVEL_SM5)
-#define NDIGBUFFER_USE_GBUFFER_VELOCITY		(false && NDIGBUFFER_HAS_GBUFFER)
-#define NDIGBUFFER_IS_MOBILE				(FEATURE_LEVEL <= FEATURE_LEVEL_ES3_1)
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 Texture2D {ParameterName}_VelocityTexture;
 SamplerState {ParameterName}_VelocityTextureSampler;
 
-#if SUBSTRATE_ENABLED
+#if NIAGARA_SAMPLE_SUBSTRATE
 FSubstrateGBuffer GetNiagaraSubstrateGBuffer_{ParameterName}(in float2 ScreenUV)
 {
 	uint2 ScreenPos = uint2(ScreenUV * View.BufferSizeAndInvSize.xy);
@@ -39,7 +43,7 @@ void DecodeDiffuseColor_{ParameterName}(in float2 ScreenUV, in bool bApplyViewpo
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		uint2 ScreenPos = uint2(ScreenUV * View.BufferSizeAndInvSize.xy);
 		OutValue = SubstratePublic_GetWorldNormal(ScreenPos);
 	#else
@@ -58,7 +62,7 @@ void DecodeWorldNormal_{ParameterName}(in float2 ScreenUV, in bool bApplyViewpor
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		uint2 ScreenPos = uint2(ScreenUV * View.BufferSizeAndInvSize.xy);
 		OutValue = SubstratePublic_GetWorldNormal(ScreenPos);
 	#else
@@ -140,7 +144,7 @@ void DecodeBaseColor_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportO
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		OutValue = GetNiagaraSubstrateGBuffer_{ParameterName}(ScreenUV).BaseColor;
 	#else
 		FGBufferData GBufferData = GetGBufferData(ScreenUV);
@@ -159,7 +163,7 @@ void DecodeMetallic_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOf
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		OutValue = GetNiagaraSubstrateGBuffer_{ParameterName}(ScreenUV).Metallic;
 	#else
 		FGBufferData GBufferData = GetGBufferData(ScreenUV);
@@ -178,7 +182,7 @@ void DecodeSpecular_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOf
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		OutValue = GetNiagaraSubstrateGBuffer_{ParameterName}(ScreenUV).Specular;
 	#else
 		FGBufferData GBufferData = GetGBufferData(ScreenUV);
@@ -197,7 +201,7 @@ void DecodeRoughness_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportO
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		uint2 ScreenPos = uint2(ScreenUV * View.BufferSizeAndInvSize.xy);
 		OutValue = SubstratePublic_GetRoughness(ScreenPos);
 	#else
@@ -316,7 +320,7 @@ void DecodeShadingModelID_{ParameterName}(in float2 ScreenUV, in bool bApplyView
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
 	IsValid = true;
 
-	#if SUBSTRATE_ENABLED
+	#if NIAGARA_SAMPLE_SUBSTRATE
 		OutValue = int(GetNiagaraSubstrateGBuffer_{ParameterName}(ScreenUV).ShadingModelID);
 	#else
 		FGBufferData GBufferData = GetGBufferData(ScreenUV);
